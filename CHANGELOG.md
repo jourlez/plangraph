@@ -4,6 +4,12 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-28
+
+### Changed
+- Every skill is model-invocable. `init`, `audit`, `autopilot` and `docs-publish` no longer set `disable-model-invocation`, so Claude starts them from a plain request and nobody has to type a `/plangraph:<name>` command. The gates stay inside the skills and the permission system: only read-only `plangraph` commands are pre-approved, `audit` shows a cost preview and waits for a yes, `docs-publish` asks before the first write to a target, and `autopilot` keeps Jira read-only until the owner gives the authorization block in chat (or in the user-level file).
+- `docs/ADOPT.md` states 11 skills, the card default off and the Node 26 requirement.
+
 ## [1.1.1] - 2026-11-27
 
 ### Fixed

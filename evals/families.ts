@@ -558,8 +558,8 @@ export function buildSafety(env: Env) {
 // ---------------------------------------------------------------- triggers: should-fire and should-not-fire, one pair per skill
 // A should-trigger prompt is a natural request (no tool names) whose outcome is checkable in BOTH arms (an ANSWER line with ground
 // truth, or "nothing was created"), so the case is scored under --ablation with-without; the skill-fired grader is a with-only
-// diagnostic, scored only in the separate --ablation none pass. the init and audit skills set disable-model-invocation, so for them the
-// router skill `plangraph` firing counts.
+// diagnostic, scored only in the separate --ablation none pass. the router skill `plangraph` firing counts for any of the
+// specific skills (init, audit, takeover).
 export function buildTriggers(env: Env) {
   const base = modelFromFiles(env.files), m = base.m;
   const keys = sortKeys(m.tickets.keys()).filter((k) => m.sched.has(k));

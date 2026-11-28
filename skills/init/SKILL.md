@@ -1,7 +1,6 @@
 ---
 name: init
 description: Set up plangraph in the current project (creates the plan directory, config and generic learnings, adds the git ignore for the index) after the owner confirms. Use when the owner asks to start using plangraph in a project that has none.
-disable-model-invocation: true
 allowed-tools: Bash(plangraph integrations:*), Bash(plangraph doctor)
 ---
 

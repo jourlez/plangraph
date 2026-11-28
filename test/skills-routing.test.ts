@@ -202,10 +202,10 @@ test('no skill instructs writing under .wolf/ (another tool\'s files)', () => {
   for (const n of names) assert.doesNotMatch(skills[n].text, /write STATUS by hand/i, n);
 });
 
-test('docs-publish is owner-only, pre-approves only the read-only docs commands, and names registered commands', () => {
+test('docs-publish is model-invocable, pre-approves only the read-only docs commands, and names registered commands', () => {
   const s = skills['docs-publish'];
   assert.ok(s, 'skills/docs-publish is missing');
-  assert.equal(s.fm['disable-model-invocation'], 'true');
+  assert.equal(s.fm['disable-model-invocation'], undefined);
   assert.doesNotMatch(s.fm['allowed-tools'] ?? '', /docs-build|ingest|trust|sync-fetch|identity-map/, 'a writer is pre-approved');
   for (const c of ['docs', 'docs-build', 'identity', 'identity-map', 'ingest', 'sync-fetch', 'trust']) assert.ok(registry.has(c), `${c} is not registered`);
   assert.equal(registry.get('docs')?.writes, 'none');
