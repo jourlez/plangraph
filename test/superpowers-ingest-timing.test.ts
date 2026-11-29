@@ -24,6 +24,7 @@ const FAMILIES: Record<string, (n: number) => unknown> = {
   qualifierColons: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage:** ${'a:'.repeat(n / 2)}\n`, 'p.md'),
   labelSuffix: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage${' '.repeat(n)}(x):** CA1\n`, 'p.md'),
   labelOpen: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage (${'x'.repeat(n)}\n`, 'p.md'),
+  labelPlain: (n) => parsePlan(`# P\n### Task 1: x\n- Covers${' \t'.repeat(n / 2)}(${'x'.repeat(n)}\n`, 'p.md', { coverageLabels: ['Covers', 'Serves', 'Spec'] }),
   labelConfigured: (n) => parsePlan(`# P\n### Task 1: x\n**Covers${' \t'.repeat(n / 2)}(\n`, 'p.md', { coverageLabels: ['Covers', 'Serves', 'Spec', 'Spec coverage x'] }),
   ledgerDots: (n) => parseLedger(`Task ${'1.'.repeat(n / 2)}`, 'l'),
   ledgerTabs: (n) => parseLedger(`Task${'\t'.repeat(n)}1: complete`, 'l'),

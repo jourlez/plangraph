@@ -240,11 +240,14 @@ export function coverageLabels(raw: unknown): { labels: string[]; bad: string[] 
   return { labels, bad };
 }
 // The coverage-line regex: `**Spec coverage:**` and every valid configured label (case-insensitive, optional `(...)` suffix of at most 40 characters).
+// A configured label also matches its plain form, `Covers: CA1`, at the start of the line (after an optional list marker), with the colon right
+// after the label or its suffix; `Spec coverage` itself keeps only the bold form.
 function coverageLineRe(extra: readonly string[] | undefined): RegExp {
   const { labels } = coverageLabels(extra);
   if (!labels.length) return RX.coverage;
-  const alt = ['Spec coverage', ...labels].join('|'); // labels are letters, digits, spaces and '-' only: literal outside a character class
-  return new RegExp(`^\\s*(?:[-*]\\s+)?\\*\\*(?:${alt})(?:[ \\t]*\\([^)]{0,40}\\))?:\\*\\*\\s*(.*)$`, 'i');
+  const alt = ['Spec coverage', ...labels].join('|'), plain = labels.join('|'); // labels are letters, digits, spaces and '-' only: literal outside a character class
+  const sfx = '(?:[ \\t]*\\([^)]{0,40}\\))?';
+  return new RegExp(`^\\s*(?:[-*]\\s+)?(?:\\*\\*(?:${alt})${sfx}:\\*\\*|(?:${plain})${sfx}:)\\s*(.*)$`, 'i');
 }
 const CODE_EXT = /\.(md|mjs|cjs|js|jsx|ts|tsx|json|jsonl|py|sh|txt|ya?ml|toml|csv|css|html|sql|go|rs|rb|java|lock|cfg|ini)$/i;
 const fenceOpen = (l: string): (RegExpExecArray & { 1: string }) | null => /^ {0,3}(`{3,}|~{3,})/.exec(l) as (RegExpExecArray & { 1: string }) | null; // group 1 is not optional
@@ -323,7 +326,7 @@ function setMeta(into: Partial<SpTask> & Partial<PlanLinks>, label: string, raw:
 // parsePlan(text, name): name is the plan path (repo-relative; its basename gives the slug). Pure. Throws SpIngestError on an unclosed
 // fence, duplicate task ids, zero Task headings, too many tasks, or a file name that cannot be a key. Plan text is sanitized here.
 /** opts.idPattern: the criteria id pattern for `**Spec coverage:**` lines (config `requirements.id_pattern`); a bad one falls back to the default.
- * opts.coverageLabels: extra task-line labels read like `**Spec coverage:**` (config `requirements.coverage_labels`); invalid ones are ignored.
+ * opts.coverageLabels: extra task-line labels read like `**Spec coverage:**`, bold or plain at the line start (config `requirements.coverage_labels`); invalid ones are ignored.
  * Only inside a task body: the plan header's `**Spec:**` line stays the spec path even when `Spec` is a coverage label. */
 export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: string; coverageLabels?: string[] } = {}): ParsedPlan {
   const src = String(text ?? '').replace(/^﻿/, '');
