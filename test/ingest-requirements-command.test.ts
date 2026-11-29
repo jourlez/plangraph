@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { commands } from '../src/commands/ingest.ts';
 import { readNodeKind } from '../lib/ingest/write.ts';
+import { checkStore } from '../lib/store2/check.ts';
 
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
@@ -91,4 +92,13 @@ test('NO_CRITERIA is printed when the heading has no numbered criteria', async (
   f.put('docs/spec.md', '# Demo\n\n## Acceptance criteria\n\nTo be written.\n');
   await run(f.ctx, ['requirements', 'docs/spec.md']);
   assert.ok(f.out.some((l) => l === 'NO_CRITERIA docs/spec.md'));
+});
+
+test('a criterion whose ref the schema refuses prints BAD_REF, is not written, and the store stays clean for check', async () => {
+  const f = fixture({ requirements: { id_pattern: 'R#\\d+|CA\\d+' } });
+  f.put('docs/spec.md', `# Orders Demo\n\n## Acceptance criteria\n\n- CA${'1'.repeat(70)}: Too long.\n- R#1: Bad character.\n- CA2: Kept.\n- CA2: Repeated.\n`);
+  assert.equal(await run(f.ctx, ['requirements', 'docs/spec.md']), 0);
+  assert.deepEqual(refs(f.ctx), ['CA2']);
+  assert.deepEqual(f.out.filter((l) => /^(BAD_REF|DUP_REF) /.test(l)), ['BAD_REF docs/spec.md', 'BAD_REF docs/spec.md', 'DUP_REF docs/spec.md']);
+  assert.deepEqual(checkStore((f.ctx as { dir: string }).dir), []);
 });

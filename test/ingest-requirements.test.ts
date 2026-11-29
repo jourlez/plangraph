@@ -228,3 +228,50 @@ test('the jsonl requirement validator agrees with the node check on ref', () => 
   assert.equal(v({ id: 'R-1' }), null);
   for (const ref of [42, '', 'a'.repeat(65), '-x', 'a b']) assert.notEqual(v({ id: 'R-1', ref }), null, String(ref));
 });
+
+test('a ref the schema refuses is not written: BAD_REF, no node (over 64 characters, empty, or with a bad character)', () => {
+  const long = parseRequirementsDoc(`# Alfa\n\n## Criterios de aceptación\n\n- CA${'1'.repeat(70)}: Uno.\n- CA2: Dos.\n`, D);
+  assert.deepEqual(long.nodes.map((n) => n.ref), ['CA2']);
+  assert.ok(long.problems.some((p) => p.code === 'BAD_REF'));
+  const hash = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\n- R#1: Uno.\n', D, { idPattern: 'R#\\d+' });
+  assert.deepEqual(hash.nodes, []);
+  assert.ok(hash.problems.some((p) => p.code === 'BAD_REF'));
+  const empty = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\n- : Uno.\n', D, { idPattern: '\\d*' });
+  assert.deepEqual(empty.nodes, []);
+  assert.ok(empty.problems.some((p) => p.code === 'BAD_REF'));
+});
+
+test('the default id pattern takes at most 9 digits, the limit coverage ranges use', () => {
+  const r = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\n- CA123456789: Nueve.\n- CA1234567890: Diez.\n', D);
+  assert.deepEqual(r.nodes.map((n) => n.ref), ['CA123456789']);
+});
+
+// The ids below were produced by the parser at 038dd94 (before criteria existed) for these exact documents.
+test('criteria inside a Requirements section keep the ids they had before criteria were read (no ref)', () => {
+  const doc = '# Orders Demo\n\n## Requirements\n\n### Acceptance criteria\n\n- AC-1: The system shall hold an order over the limit.\n- AC-2: A held order is listed for review.\n';
+  const r = parseRequirementsDoc(doc, 'docs/spec.md');
+  assert.deepEqual(r.nodes.map((n) => [n.id, n.kind, n.ref]), [['R-7eb016', 'free', undefined], ['R-b75791', 'free', undefined]]);
+  assert.equal(r.problems.length, 0);
+});
+
+test('a criterion bullet that is an EARS sentence keeps its EARS id; the other rows are criteria', () => {
+  const doc = '# Orders Demo\n\n## Acceptance criteria\n\n- AC-1. The system shall hold an order over the limit.\n- AC-2: A held order is listed for review.\n';
+  const r = parseRequirementsDoc(doc, 'docs/spec.md');
+  assert.deepEqual(r.nodes.map((n) => [n.id, n.kind, n.ref]), [['R-8cdf3d', 'ears', undefined], [newId('requirement', 'orders-demo/AC-2'), 'free', 'AC-2']]);
+});
+
+test('dotted sub-criteria are not merged into their parent: BAD_REF, and NO_CRITERIA when nothing else is there', () => {
+  const only = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\n- CA1.1: uno\n- CA1.2: dos\n', D);
+  assert.deepEqual(only.nodes, []);
+  assert.ok(only.problems.some((p) => p.code === 'BAD_REF'));
+  assert.ok(only.problems.some((p) => p.code === 'NO_CRITERIA'));
+  const mixed = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\n- CA1: uno\n- CA1.2: dos\n', D);
+  assert.deepEqual(mixed.nodes.map((n) => [n.ref, n.text]), [['CA1', 'uno']]);
+  assert.deepEqual(mixed.problems.map((p) => p.code), ['BAD_REF']);
+});
+
+test('a ref that repeats in one document reports DUP_REF; the first row wins', () => {
+  const r = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\n- CA1: uno\n- CA1: otra vez\n', D);
+  assert.deepEqual(r.nodes.map((n) => [n.ref, n.text]), [['CA1', 'uno']]);
+  assert.deepEqual(r.problems.map((p) => p.code), ['DUP_REF']);
+});

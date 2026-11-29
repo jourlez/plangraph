@@ -10,15 +10,18 @@ import { createHash } from 'node:crypto';
 import { newId } from '../store2/layout.ts';
 import type { Node } from '../store2/pg.ts';
 import { MAX_DOC_BYTES, cleanSource, type IngestProblem } from './adr.ts';
+import { refProblem } from '../schema.ts';
 
-export interface RequirementsProblem { code: IngestProblem['code'] | 'NO_CRITERIA' | 'BAD_PATTERN'; message: string }
+export interface RequirementsProblem { code: IngestProblem['code'] | 'NO_CRITERIA' | 'BAD_PATTERN' | 'BAD_REF' | 'DUP_REF'; message: string }
 export interface RequirementsResult { nodes: Node[]; problems: RequirementsProblem[] }
 /** Where numbered criteria live and how their ids look. Both are regex sources, compiled once; a bad one falls back to the default. */
 export interface CriteriaOpts { headingPattern?: string; idPattern?: string }
 export const DEFAULT_CRITERIA: Required<CriteriaOpts> = {
   headingPattern: 'acceptance criteria|criterios de aceptaci[oó]n',
-  idPattern: '(?:[A-Z][A-Z0-9]{1,5}-)?(?:CA|AC)-?\\d+',
+  idPattern: '(?:[A-Z][A-Z0-9]{1,5}-)?(?:CA|AC)-?\\d{1,9}',
 };
+/** What may follow a criteria id: not a letter or digit, and not `.digit` (so `CA1.2` is never read as `CA1`). Coverage lines use the same boundary. */
+export const ID_END = '(?![A-Za-z0-9]|\\.\\d)';
 
 const TEXT_MAX = 2000, ACC_MAX = 200, ACC_LINES = 50, SEED_CHARS = 40;
 const EARS = /^(?:(?:the|a|an)\s+.+?\s+shall\b|(?:while|when|where)\s+.+\bshall\b|if\s+.+\bthen\b.+\bshall\b)/i;
@@ -32,7 +35,7 @@ const PATTERN_MAX = 200, LINE_TEST_MAX = 400;
 const CTRL = /[\u0000-\u001f\u007f]/g;
 
 /** Compile a user pattern; over 200 characters, invalid, falls back to the default and reports BAD_PATTERN. */
-function compilePattern(what: string, user: string | undefined, def: string, build: (src: string) => RegExp, problems: RequirementsProblem[]): RegExp {
+function compilePattern<T>(what: string, user: string | undefined, def: string, build: (src: string) => T, problems: RequirementsProblem[]): T {
   if (user !== undefined && user !== def) {
     if (user.length > PATTERN_MAX) problems.push({ code: 'BAD_PATTERN', message: `${what} over ${PATTERN_MAX} characters: default used` });
     else try { return build(user); } catch { problems.push({ code: 'BAD_PATTERN', message: `${what} is not a valid pattern: default used` }); }
@@ -61,7 +64,8 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   if (clean === undefined) problems.push({ code: 'SOURCE_URL', message: 'source is not a repo path: not stored' });
   // The id seed never carries the document path: moving or renaming a document keeps every id.
   const headRe = compilePattern('criteria heading pattern', opts.headingPattern, DEFAULT_CRITERIA.headingPattern, (p) => new RegExp(`^(?:${p})$`, 'i'), problems);
-  const idRe = compilePattern('criteria id pattern', opts.idPattern, DEFAULT_CRITERIA.idPattern, (p) => new RegExp(`^(?:${p})(?![A-Za-z0-9])`), problems);
+  // nearRe stops only at a letter: a row it matches and idRe does not (`CA1.2`, a 10-digit `CA1234567890`) is a bad id, reported (BAD_REF), never cut to `CA1`.
+  const [idRe, nearRe] = compilePattern('criteria id pattern', opts.idPattern, DEFAULT_CRITERIA.idPattern, (p) => [new RegExp(`^(?:${p})${ID_END}`), new RegExp(`^(?:${p})(?![A-Za-z])`)] as const, problems);
   const nodes: Node[] = [], seen = new Set<string>();
   const add = (kind: string, anchor: string, body: string, acceptance?: string[]): void => {
     const txt = cap(tidy(body), TEXT_MAX);
@@ -76,40 +80,48 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   };
 
   // Criteria: the id seed is `<H1 slug>/<ref>` (the file name stands in for a document without an H1), so the same ref in two documents never collides
-  // and rewording a criterion or moving the file keeps the node. The first row with a given ref wins.
-  let h1 = '', h1Raw: string | undefined, critLevel = 0, critRows = 0;
+  // and rewording a criterion or moving the file keeps the node. The first row with a given ref wins (DUP_REF for the others); a ref the schema
+  // refuses (refProblem) is never written (BAD_REF). A row is a candidate until its paragraph ends: when the reading that predates criteria takes
+  // that paragraph (an EARS sentence in it, or a bullet inside a `Requirements` section), that reading stands with its text and id unchanged and
+  // the candidate is dropped (it still counts as a row for NO_CRITERIA).
+  type Candidate = { ref: string; body: string } | { bad: true };
+  let h1 = '', h1Raw: string | undefined, critLevel = 0, critRows = 0, pending: Candidate[] = [];
+  const refs = new Set<string>();
   const closeCrit = (): void => {
     if (critLevel && critRows === 0) problems.push({ code: 'NO_CRITERIA', message: 'criteria heading found but no numbered criteria under it' });
     critLevel = 0; critRows = 0;
   };
+  const badRef = (): void => { problems.push({ code: 'BAD_REF', message: 'a criteria row whose id is not a valid ref (1 to 64 of letters, digits, ".", "_", "-"; no sub-criteria such as CA1.2): row skipped' }); };
   const addCriterion = (ref: string, body: string): void => {
+    if (refProblem(ref) !== null) { badRef(); return; }
     const txt = cap(tidy(body.replace(CTRL, ' ')), TEXT_MAX);
     if (!txt) return;
     // Both slugs empty (a fully non-ASCII H1 and file name): a short hash of the raw H1 (else the raw path) keeps documents apart.
     const base = h1 || slug(path.replace(/^.*\//, '').replace(/\.[^.]*$/, '')) || createHash('sha256').update(h1Raw || path).digest('hex').slice(0, 10);
     const id = newId('requirement', `${base}/${ref}`);
     critRows++;
+    if (refs.has(ref)) { problems.push({ code: 'DUP_REF', message: 'a criteria id repeats in the document: the first row is kept' }); return; }
+    refs.add(ref);
     if (seen.has(id)) return;
     seen.add(id);
     const n: Node = { id, text: txt, kind: 'free', ref, status: 'proposed' };
     if (clean !== undefined) n.source = `${clean}#${anchor}`.replace(/#$/, '');
     nodes.push(n);
   };
-  const criterionRow = (l: string): boolean => {
+  const criterionRow = (l: string): Candidate | null => {
     if (l.startsWith('|')) {
       const cells = tableCells(l);
       const first = tidy((cells[0] ?? '').replace(/`/g, '')).slice(0, LINE_TEST_MAX), m = idRe.exec(first);
-      if (!m || cells.length < 2) return false;
-      addCriterion(m[0], cells[1] as string);
-      return true;
+      if (cells.length < 2) return null;
+      if (!m) return nearRe.test(first) ? { bad: true } : null;
+      return { ref: m[0], body: cells[1] as string };
     }
     const b = /^[-*+]\s+(.*)$/.exec(l);
-    if (!b) return false;
-    const body = (b[1] as string).replace(/^(?:\*\*|__)/, ''), m = idRe.exec(body.slice(0, LINE_TEST_MAX));
-    if (!m) return false;
+    if (!b) return null;
+    const body = (b[1] as string).replace(/^(?:\*\*|__)/, ''), head = body.slice(0, LINE_TEST_MAX), m = idRe.exec(head);
+    if (!m) return nearRe.test(head) ? { bad: true } : null;
     const rest = body.slice(m[0].length).replace(/^\s*\([^)]*\)/, '').replace(/^[\s*_]*[.:\-–—]?[\s*_]*/, '');
-    addCriterion(m[0], rest);
-    return true;
+    return { ref: m[0], body: rest };
   };
 
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
@@ -120,14 +132,16 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     scen = null;
   };
   const flushPara = (): void => {
-    const block = para.join(' '); para = [];
+    const block = para.join(' '), cands = pending; para = []; pending = [];
     if (!block.trim()) { bulletIn = false; return; }
     const inReq = reqLevel > 0;
     const parts = block.split(/(?<=[.!?])\s+(?=[A-Z])/).map(tidy);
     let hit = false;
     for (const s of parts) if (EARS.test(s)) { add('ears', anchor, s); hit = true; }
     if (!hit && bulletIn && inReq) add('free', anchor, block);
+    const taken = hit || (bulletIn && inReq);
     bulletIn = false;
+    for (const c of cands) if ('bad' in c) { if (!taken) badRef(); } else if (taken) critRows++; else addCriterion(c.ref, c.body);
   };
 
   for (const raw of lines) {
@@ -159,9 +173,9 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
       continue;
     }
     if (l === '') { flushPara(); continue; }
-    if (critLevel && (l.startsWith('|') || /^[-*+]\s/.test(l))) { flushPara(); if (criterionRow(l)) continue; if (l.startsWith('|')) continue; }
     const b = BULLET.exec(raw);
     if (b) { flushPara(); bulletIn = true; para.push(b[1] as string); } else para.push(l);
+    if (critLevel && (l.startsWith('|') || /^[-*+]\s/.test(l))) { const c = criterionRow(l); if (c) pending.push(c); }
   }
   flushPara(); flushScen(); closeCrit();
   return { nodes, problems };
