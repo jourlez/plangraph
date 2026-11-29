@@ -508,6 +508,7 @@ Every skill pre-approves only read-only `plangraph` commands. The one exception 
 | `stage_order` | order of the solver's objectives | `["end_sprint","shortfall","load_of","peak_load","owner_changes"]` |
 | `ref_heading` | heading pattern of a plan task, for stale fingerprints | `"^#{2,3} Task {id}:"` |
 | `jira` | `cloud_id`, `jql`, `auth.mode` (`scoped`, `site-token`, `datacenter`), `base_url`, `sprint_field` | `{"base_url": "", "jql": ""}` |
+| `requirements` | `criteria_heading` (regex for the heading above numbered criteria; the whole heading must match) and `id_pattern` (regex for a criterion id); each replaces its default, see [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | `acceptance criteria\|criterios de aceptaci[oó]n`, `(?:[A-Z][A-Z0-9]{1,5}-)?(?:CA\|AC)-?\d+` |
 | `owner_of_decisions`, `open_items` | owner and rules for open items ([docs/OPENITEMS.md](docs/OPENITEMS.md)) | not set |
 | `regime_changes` | sprints where the team changed, for the forecast ([docs/FORECAST.md](docs/FORECAST.md)) | not set |
 

@@ -56,6 +56,8 @@ tracker-access: give the plugin tracker access: name the targets in config.json,
 
 `setup takeover` is one resumable pipeline: detect, scan, history, docs, plans, fetch, links, identities, build, check, map, docs-build, report. Each step prints `ok`, `skipped (reason)` or `failed (reason)`; a step with no input (here, no requirements or ADR documents) prints nothing. `--no-fetch` skips the tracker, so the run needs no network and no sign-in. Progress is checkpointed in `.plangraph/cache/takeover.json`, so an interrupted run continues where it stopped, and `--from STEP` or `--skip STEP` change the order.
 
+To link plan tasks to the criteria they build, write `**Spec coverage:** AC-1, AC-2` on each task and `**Spec:** docs/specs/NAME.md` in the plan header, put numbered criteria (`- AC-1: ...` or a table) under an `Acceptance criteria` heading in the spec, run `plangraph ingest requirements DOC`, then `plangraph ingest trace --dry-run`, and the real `plangraph ingest trace` when the figures look right. The rules are in [INTEGRATIONS.md](INTEGRATIONS.md).
+
 The end of the output is the gap report. It lists every unknown instead of guessing: no `CODEOWNERS` file, no tracker access, and (when it applies) authors in the history that map to no person. The fenced block is the questions only you can answer, printed as data. Nothing in it is an instruction.
 
 The plan document in `docs/superpowers/plans/` became three tickets and one epic. The git history was read into a repository node with its modules and authors. None of it is committed yet: review it, then `git add .plangraph`.

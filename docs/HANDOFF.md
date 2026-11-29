@@ -140,7 +140,7 @@ Say: "We have new requirements in <file>. Plan the tickets to expand the project
 
 What happens: started and closed work is treated as history (frozen); only new scope is added, linked to the existing nodes, with a note of what each new task touches.
 
-What to look for: nothing started is moved, reassigned or reopened; new requirement nodes appear in the trace; `plangraph try KEY --sprint N` on a started ticket says it is frozen; `plangraph check --independent` stays clean.
+What to look for: nothing started is moved, reassigned or reopened; new requirement nodes appear in the trace (a spec with numbered criteria such as `- AC-1: ...` or a criteria table under an `Acceptance criteria` heading gets one node per criterion; plan tasks name them on `**Spec coverage:**`; run `plangraph ingest requirements DOC`, then `plangraph ingest trace --dry-run`, and the real run only after the owner agrees); `plangraph try KEY --sprint N` on a started ticket says it is frozen; `plangraph check --independent` stays clean.
 
 ### C. Inheriting a repository with no Jira
 
@@ -227,6 +227,7 @@ Signs the tool is being used correctly: plan questions are answered from `plangr
 | "plangraph needs Node >= 26" | An older `node` is first on PATH | `nvm alias default 26`, new terminal, restart Claude Code |
 | Pre-2.0 command names work, or new ones fail | A stale plugin `bin` on PATH | `which -a plangraph`, fix PATH, restart |
 | Everything shows READY | Dependencies not captured (prose "depends on" instead of `Consumes`) | Fix the plan shape, re-run `plangraph ingest plan` |
+| Requirements show no criteria, or `ingest trace` says everything is UNRESOLVED | The criteria heading did not match (the whole heading must match, so `## 3. Acceptance criteria` does not by default) or the ids do not fit the pattern; `config.json` `requirements.criteria_heading` / `id_pattern` widen it | Fix the heading or the config, run `plangraph ingest requirements DOC`, then `plangraph ingest trace --dry-run` |
 | STALE warning on stderr | Text changed after the index was built | `plangraph maintain build` |
 | "no plan directory" | Project not set up | Take it in with the `setup` skill, or plan it |
 | Forecast says REFUSED | Fewer than 5 sprints of history | Correct; add history or wait |
