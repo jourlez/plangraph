@@ -31,16 +31,29 @@ test('ingest requirements reads criteria with the defaults', async () => {
   assert.match(f.out[0] ?? '', /^ingested 2 requirement\(s\) \(created 2, changed 0, same 0\)$/);
 });
 
+const refs = (ctx: never) => readNodeKind(ctx, 'requirement').map((n) => n.ref).sort();
+
 test('config requirements.id_pattern overrides the id', async () => {
-  const doc = '# Orders Demo\n\n## Acceptance criteria\n\n- REQ-7: An order over the limit is held.\n- AC-1: Not matched by the custom pattern.\n';
+  const doc = '# Orders Demo\n\n## Acceptance criteria\n\n- REQ-7: An order over the limit is held.\n- AC-1: Matched only by the default pattern.\n';
   const dflt = fixture(); dflt.put('docs/spec.md', doc);
   await run(dflt.ctx, ['requirements', 'docs/spec.md']);
+  assert.deepEqual(refs(dflt.ctx), ['AC-1']); // REQ-7 is not a criteria id by default
   const cfg = fixture({ requirements: { id_pattern: 'REQ-\\d+' } }); cfg.put('docs/spec.md', doc);
   await run(cfg.ctx, ['requirements', 'docs/spec.md']);
-  const a = readNodeKind(dflt.ctx as never, 'requirement').map((n) => n.id).sort();
-  const b = readNodeKind(cfg.ctx as never, 'requirement').map((n) => n.id).sort();
-  assert.notDeepEqual(a, b);
-  assert.ok(b.length >= 1);
+  assert.deepEqual(refs(cfg.ctx), ['REQ-7']);
+  assert.match(cfg.out[0] ?? '', /^ingested 1 requirement\(s\) \(created 1, changed 0, same 0\)$/);
+});
+
+test('config requirements.criteria_heading overrides the heading', async () => {
+  const doc = '# Parcels Demo\n\n## Success conditions\n\n- CA1 (H1). Parcels over the limit are rejected.\n- CA2 (H1): A label is printed.\n';
+  const dflt = fixture(); dflt.put('docs/spec.md', doc);
+  assert.equal(await run(dflt.ctx, ['requirements', 'docs/spec.md']), 0);
+  assert.deepEqual(refs(dflt.ctx), []); // not a criteria heading by default
+  assert.match(dflt.out[0] ?? '', /^ingested 0 requirement\(s\) \(created 0, changed 0, same 0\)$/);
+  const cfg = fixture({ requirements: { criteria_heading: 'success conditions' } }); cfg.put('docs/spec.md', doc);
+  await run(cfg.ctx, ['requirements', 'docs/spec.md']);
+  assert.deepEqual(refs(cfg.ctx), ['CA1', 'CA2']);
+  assert.match(cfg.out[0] ?? '', /^ingested 2 requirement\(s\) \(created 2, changed 0, same 0\)$/);
 });
 
 test('a bad pattern in config prints BAD_PATTERN and still ingests the other kinds', async () => {
