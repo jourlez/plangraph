@@ -4,6 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseRequirements, parseRequirementsDoc } from '../lib/ingest/requirements.ts';
 import { newId } from '../lib/store2/layout.ts';
+import os from 'node:os';
+import path from 'node:path';
+import { openStore } from '../lib/planstore.ts';
+import { loadExtras } from '../lib/extras.ts';
+import { validators } from '../lib/schema.ts';
 
 const fx = (n: string) => fs.readFileSync(new URL(`./fixtures/ingest/${n}`, import.meta.url), 'utf8');
 const D = 'docs/reqs.md';
@@ -204,4 +209,22 @@ test('criteria in two documents with fully non-ASCII H1s and file names do not m
 test('a non-ASCII first H1 does not stop a later H1 from seeding the id', () => {
   const [n] = parseRequirements('# 在庫\n\n# Inventory\n\n## Criterios de aceptación\n\n- CA1: Uno.\n', 'docs/在庫.md');
   assert.equal(n!.id, newId('requirement', 'inventory/CA1'));
+});
+
+test('loadExtras exposes ref', () => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-req-ref-')));
+  try {
+    fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":2,"min_reader":2,"storage":"entity"}\n');
+    openStore({ dir: d, root: d }).writeKind('requirement', [{ id: 'R-1', text: 'Uno.', ref: 'AC-1' }, { id: 'R-2', text: 'Dos.' }] as never);
+    const x = loadExtras({ dir: d, root: d }).requirements;
+    assert.equal(x.find((r) => r.id === 'R-1')!.ref, 'AC-1');
+    assert.equal(x.find((r) => r.id === 'R-2')!.ref, undefined);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('the jsonl requirement validator agrees with the node check on ref', () => {
+  const v = validators['requirements.jsonl']!;
+  assert.equal(v({ id: 'R-1', ref: 'AC-1' }), null);
+  assert.equal(v({ id: 'R-1' }), null);
+  for (const ref of [42, '', 'a'.repeat(65), '-x', 'a b']) assert.notEqual(v({ id: 'R-1', ref }), null, String(ref));
 });

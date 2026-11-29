@@ -83,6 +83,23 @@ test('BAD_SCHEMA: wrong types in reserved fields, bad link or xref shape, bad st
   assert.deepEqual(codes(), Array(7).fill('BAD_SCHEMA'));
 });
 
+test('check accepts a requirement with ref, and an older-style requirement without ref still passes', () => {
+  writeNode(root, 'requirement', { id: 'R-1', kind: 'free', text: 'Uno.', ref: 'AC-1.2_a' });
+  writeNode(root, 'requirement', { id: 'R-2', kind: 'free', text: 'Dos.' });
+  writeNode(root, 'requirement', { id: 'R-3', kind: 'free', text: 'Tres.', ref: 'AC-1', newer_field: 'kept' });
+  assert.deepEqual(codes(), []);
+});
+
+test('check reports BAD_SCHEMA for ref 42 (number) and for ref over 64 characters', () => {
+  writeNode(root, 'requirement', { id: 'R-1', ref: 42 });
+  writeNode(root, 'requirement', { id: 'R-2', ref: 'a'.repeat(65) });
+  writeNode(root, 'requirement', { id: 'R-3', ref: '-lead' });
+  writeNode(root, 'requirement', { id: 'R-4', ref: '' });
+  writeNode(root, 'requirement', { id: 'R-5', ref: 'has space' });
+  writeNode(root, 'requirement', { id: 'R-6', ref: 'a'.repeat(64) });
+  assert.deepEqual(codes(), Array(5).fill('BAD_SCHEMA'));
+});
+
 test('BAD_LINE, CONFLICT_MARKERS, OVERSIZE and SYMLINK are reported, not thrown', () => {
   put('ticket', 'B', 'id "B"\nowner nope\n');
   put('ticket', 'O', `id "O"\nnote "${'x'.repeat(300 * 1024)}"\n`);

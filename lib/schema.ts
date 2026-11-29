@@ -58,10 +58,15 @@ export function sourceProblem(v: unknown): string | null {
   const file = v.split('#')[0] as string;
   return file === '' || file.startsWith('/') || file.split('/').some((x) => x === '..') || PATH_BAD.test(v) ? '"source" must be a repo-relative path (no "..", no absolute path) with an optional #anchor, or <sys>:<xid>' : null;
 }
+/** Why a requirement `ref` (the id a criterion carries in its document, such as `AC-1`) is refused, or null: 1 to 64 characters of `[A-Za-z0-9._-]`, starting alphanumeric. */
+export function refProblem(v: unknown): string | null {
+  return typeof v === 'string' && v.length <= 64 && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v) ? null : '"ref" must be 1 to 64 characters of letters, digits, ".", "_" or "-", starting with a letter or digit';
+}
+const optRef: FieldCheck = (r, k) => (has(r, k) ? refProblem(r[k]) : null);
 const optSource: FieldCheck = (r, k) => (has(r, k) ? sourceProblem(r[k]) : null);
 
 export const validators: Record<string, (r: Rec) => string | null> = {
-  'requirements.jsonl': withVersion((x) => nonEmpty(x, 'id'), (x) => optStr(x, 'text'), (x) => optEnum(...REQ_KINDS)(x, 'kind'), (x) => optEnum(...REQ_STATUS)(x, 'status'), (x) => optSource(x, 'source'), (x) => optStrings(x, 'acceptance'), (x) => optStr(x, 'priority')),
+  'requirements.jsonl': withVersion((x) => nonEmpty(x, 'id'), (x) => optStr(x, 'text'), (x) => optEnum(...REQ_KINDS)(x, 'kind'), (x) => optEnum(...REQ_STATUS)(x, 'status'), (x) => optSource(x, 'source'), (x) => optRef(x, 'ref'), (x) => optStrings(x, 'acceptance'), (x) => optStr(x, 'priority')),
   'decisions.jsonl': withVersion((x) => nonEmpty(x, 'id'), (x) => optStr(x, 'title'), (x) => optEnum(...DEC_STATUS)(x, 'status'), (x) => optDate(x, 'date'), (x) => optGlobs(x, 'affects'), (x) => optStr(x, 'source'), (x) => optStr(x, 'derivation')),
   'teams.jsonl': withVersion((x) => nonEmpty(x, 'id'), (x) => optStr(x, 'name'), (x) => optStrings(x, 'members'), (x) => optStrings(x, 'owns')),
   'tickets.jsonl': (r: Rec) => first(r, [need('key'), (x: Rec) => optNonNeg(x, 'sp'), (x: Rec) => optNum(x, 'v2_sprint'), (x: Rec) => optStr(x, 'v2_owner'), (x: Rec) => (has(x, 'impl_status') && !(IMPL_STATUSES as readonly unknown[]).includes(x.impl_status) /* includes accepts any value; the cast only widens the list type */ ? '"impl_status" must be one of todo, in_progress, done, blocked' : null)]),

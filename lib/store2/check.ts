@@ -4,7 +4,7 @@ import path from 'node:path';
 import { assertInside, writeAtomicSafe } from '../fsafe.ts';
 import { readDataCapped } from '../jsonl.ts';
 import { parseNodeUri } from '../graph/uri.ts';
-import { sourceProblem, REQ_KINDS } from '../schema.ts';
+import { sourceProblem, refProblem, REQ_KINDS } from '../schema.ts';
 import { FIX, listBatchFiles, listKinds, listNodeFiles, loadRaw } from './nodes.ts';
 import { nodePath } from './layout.ts';
 import { canon, formatPg } from './pg.ts';
@@ -48,6 +48,7 @@ function schemaProblem(kind: string, n: Node): [string, string] | null {
   if (kind === 'requirement') {
     if (n.kind !== undefined && !REQ_KINDS.includes(n.kind as string)) return ['kind', `kind must be one of ${REQ_KINDS.join(', ')}`];
     if (n.source !== undefined) { const m = sourceProblem(n.source); if (m) return ['source', m.replace(/^"source" /, 'source ')]; }
+    if (n.ref !== undefined) { const m = refProblem(n.ref); if (m) return ['ref', m.replace(/^"ref" /, 'ref ')]; }
     for (const f of ['text', 'priority']) if (n[f] !== undefined && typeof n[f] !== 'string') return [f, `${f} must be a string`];
   }
   if (kind === 'decision') for (const f of ['title', 'date']) if (n[f] !== undefined && typeof n[f] !== 'string') return [f, `${f} must be a string`];
