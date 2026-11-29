@@ -43,7 +43,7 @@ function docsBuild(ctx: Ctx, args: Args<V>): number {
 
 const B = { type: 'boolean' };
 export const commands: CommandMap = {
-  'docs-build': {
+  'docs build': {
     run: docsBuild as never, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { force: B, 'commit-ready': B },
     summary: '[ID...] [--force] [--commit-ready]: write the generated documents to docs.out (or docs.commit_out); a hand edit inside a region is refused unless --force',
   },

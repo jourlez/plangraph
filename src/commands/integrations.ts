@@ -124,7 +124,7 @@ async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; 
     out(`ingested ${oneLine(p.key, 120)}: ${p.tasks} tasks, ${p.edges} edges, ${p.findings} findings, ${p.statuses} statuses from ledger${p.ledger ? '' : ` (${lo === 'none' ? '--ledger none' : 'no ledger found'}: ${p.kept ? `kept the previous impl_status of ${n(p.kept, 'task')}` : 'no impl_status set'}; plan checkboxes are never read as progress)`}${extra.length ? `; ${extra.join('; ')}` : ''}`);
     for (const x of p.problems) out(`${x.code} ${oneLine(x.key, 120)}: ${oneLine(x.detail, 300)}`);
     for (const w of discovery) out(`warning: ${oneLine(w, 300)}`);
-    if (p.seededWithPoints) out(`warning: seeded ${n(p.seeded, 'task')} for ${oneLine(owner, 80)} in sprint ${+(sprintArg as string)}: ${n(p.seededPoints, 'story point')} (capacity is not checked here)`); // seeded only when --sprint was given
+    if (p.seededWithPoints && owner !== undefined && sprintArg !== undefined) out(`warning: seeded ${n(p.seeded, 'task')} for ${oneLine(owner, 80)} in sprint ${+(sprintArg as string)}: ${n(p.seededPoints, 'story point')} (capacity is not checked here)`); // seeded only when --sprint was given
     // Parser warnings quote plan and ledger text: untrusted, so printed only inside a fence (research section 6.3).
     // A task hidden inside an HTML comment is silent data loss: that warning is always shown; the rest only with -v.
     const shownPlan = V ? p.planWarnings : p.planWarnings.filter((w) => /swallows a task heading/.test(w));
@@ -162,7 +162,7 @@ async function spLink(ctx: Ctx, args: Args<{ tasks?: string; track?: string }>):
     }
     const SP = await import('../../lib/integrations/superpowers.ts'), { planSection, DEFAULT_HEADING } = await import('../../lib/stale.ts');
     const [key, planArg] = args.positionals;
-    if (!key || !planArg) throw usage('usage: plangraph record link plan TICKET PLAN [--tasks 1,3] | sp-link sp:SLUG/N --track ABC-123');
+    if (!key || !planArg) throw usage('usage: plangraph record link plan TICKET PLAN [--tasks 1,3] | plangraph record link plan sp:SLUG/N --track ABC-123');
     needBrain(ctx);
     if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(key) || key.includes('..')) throw usage('invalid ticket key');
     if (!spRead(ctx, 'ticket').some((t) => t.key === key)) throw usage(`unknown ticket ${key}: not in tickets.jsonl`);
@@ -219,11 +219,11 @@ async function learn(ctx: Ctx, args: Args<{ 'from-wolf'?: string }>): Promise<nu
 
 export const commands: CommandMap = {
   integrations: { run: integrations, positionals: [0, 0], guard: 'none', summary: 'which companion tools are installed or active (files only)' },
-  'sp-ingest': {
+  'ingest plan': {
     run: spIngest, positionals: [0, 1], writes: 'text', summary: 'superpowers plan + ledger -> tickets, edges, findings, refs (read-only on superpowers files)',
     options: { ledger: { type: 'string', missing: '--ledger needs a file path or none' }, owner: { type: 'string', missing: '--owner needs a plain name (at most 80 characters)' }, sprint: { type: 'string', missing: '--sprint needs a whole number' }, reassign: { type: 'boolean' } },
   },
-  'sp-link': { run: spLink, positionals: [0, 2], writes: 'text', options: { tasks: { type: 'string', missing: '--tasks needs a comma-separated list of task ids' }, track: { type: 'string', missing: '--track needs a Jira key such as ABC-123' } }, summary: 'point a ticket at superpowers plan tasks (refs.plans, fingerprinted by `plangraph check --stale`); --track JIRA_KEY records the Jira ticket an sp: ticket tracks (an xref)' },
-  learn: { run: learn, positionals: [0, 0], writes: 'text', guard: 'strict', options: { 'from-wolf': { type: 'string', missing: LEARN_USAGE } }, summary: 'copy ONE repo rule from .wolf/cerebrum.md into learnings.jsonl' },
+  'record link plan': { run: spLink, positionals: [0, 2], writes: 'text', options: { tasks: { type: 'string', missing: '--tasks needs a comma-separated list of task ids' }, track: { type: 'string', missing: '--track needs a Jira key such as ABC-123' } }, summary: 'point a ticket at superpowers plan tasks (refs.plans, fingerprinted by `plangraph check --stale`); --track JIRA_KEY records the Jira ticket an sp: ticket tracks (an xref)' },
+  'record learning': { run: learn, positionals: [0, 0], writes: 'text', guard: 'strict', options: { 'from-wolf': { type: 'string', missing: LEARN_USAGE } }, summary: 'copy ONE repo rule from .wolf/cerebrum.md into learnings.jsonl' },
 };
 

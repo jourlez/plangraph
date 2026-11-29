@@ -60,9 +60,9 @@ test('identity list says 0 mapped for an empty map and lists several entries in 
   const w = idWorld([]);
   assert.equal(await call(idCmds, 'identity', w.ctx, ['list']), 0);
   assert.deepEqual(w.out, ['0 mapped']);
-  assert.equal(await call(idMapCmds, 'identity-map', w.ctx, ['jira:b', 'kai']), 0);
-  assert.equal(await call(idMapCmds, 'identity-map', w.ctx, ['jira:a', 'sam1']), 0);
-  assert.equal(await call(idMapCmds, 'identity-map', w.ctx, ['jira:c', 'sam2']), 0);
+  assert.equal(await call(idMapCmds, 'record link person', w.ctx, ['jira:b', 'kai']), 0);
+  assert.equal(await call(idMapCmds, 'record link person', w.ctx, ['jira:a', 'sam1']), 0);
+  assert.equal(await call(idMapCmds, 'record link person', w.ctx, ['jira:c', 'sam2']), 0);
   w.out.length = 0;
   await call(idCmds, 'identity', w.ctx, ['list']);
   const text = w.out.join('\n');
@@ -72,8 +72,8 @@ test('identity list says 0 mapped for an empty map and lists several entries in 
 
 test('record link person without a ref or a person is a usage error', async () => {
   const w = idWorld([]);
-  for (const pos of [[], ['jira:a'], ['', 'sam1'], ['jira:a', '']]) await assert.rejects(async () => call(idMapCmds, 'identity-map', w.ctx, pos), usage);
-  await assert.rejects(async () => call(idMapCmds, 'identity-map', w.ctx, ['jira:a', 'nobody']), (e: unknown) => usage(e) && /unknown person nobody/.test((e as Error).message));
+  for (const pos of [[], ['jira:a'], ['', 'sam1'], ['jira:a', '']]) await assert.rejects(async () => call(idMapCmds, 'record link person', w.ctx, pos), usage);
+  await assert.rejects(async () => call(idMapCmds, 'record link person', w.ctx, ['jira:a', 'nobody']), (e: unknown) => usage(e) && /unknown person nobody/.test((e as Error).message));
   for (const pos of [[], ['other']]) await assert.rejects(async () => call(idCmds, 'identity', w.ctx, pos), (e: unknown) => usage(e) && /needs a subcommand/.test((e as Error).message));
   assert.equal(fs.existsSync(path.join(w.dir, 'cache/identities.json')), false);
 });
@@ -81,18 +81,18 @@ test('record link person without a ref or a person is a usage error', async () =
 test('flow link refuses a bad SYS, a bad XID and an XID with two dots, and writes nothing', async () => {
   const f = flowFixture({ n: 3 });
   const before = fs.readdirSync(f.dir).sort();
-  assert.equal(await run(f, linkCmds, 'flow-link', ['T-1', 'Jira', 'ABC-1']), 2);
+  assert.equal(await run(f, linkCmds, 'flow link', ['T-1', 'Jira', 'ABC-1']), 2);
   assert.match(f.err.at(-1) as string, /SYS must be/);
-  assert.equal(await run(f, linkCmds, 'flow-link', ['T-1', 'jira', 'a b\u0001c']), 2);
+  assert.equal(await run(f, linkCmds, 'flow link', ['T-1', 'jira', 'a b\u0001c']), 2);
   assert.match(f.err.at(-1) as string, /XID must be 1 to 200/);
-  assert.equal(await run(f, linkCmds, 'flow-link', ['T-1', 'jira', '']), 2);
-  assert.equal(await run(f, linkCmds, 'flow-link', ['T-1', 'jira', 'a..b']), 2);
+  assert.equal(await run(f, linkCmds, 'flow link', ['T-1', 'jira', '']), 2);
+  assert.equal(await run(f, linkCmds, 'flow link', ['T-1', 'jira', 'a..b']), 2);
   assert.match(f.err.at(-1) as string, /XID must be 1 to 200/);
-  assert.equal(await run(f, linkCmds, 'flow-link', ['T-1', 'jira', 'x'.repeat(201)]), 2);
+  assert.equal(await run(f, linkCmds, 'flow link', ['T-1', 'jira', 'x'.repeat(201)]), 2);
   assert.deepEqual(fs.readdirSync(f.dir).sort(), before);
   const seen: unknown[] = [], g = { ...f, ctx: { ...(f.ctx as object), io: { ...(f.ctx as { io: object }).io, data: (d: unknown) => seen.push(d) } } as never };
-  assert.equal(await run(g, linkCmds, 'flow-link', ['T-1', 'jira:acme/proj', 'ABC-1']), 0);
-  assert.equal(await run(g, linkCmds, 'flow-link', ['T-1', 'jira:acme/proj', 'ABC-1']), 0);
+  assert.equal(await run(g, linkCmds, 'flow link', ['T-1', 'jira:acme/proj', 'ABC-1']), 0);
+  assert.equal(await run(g, linkCmds, 'flow link', ['T-1', 'jira:acme/proj', 'ABC-1']), 0);
   assert.deepEqual(seen.map((d) => (d as { written: boolean }).written), [true, false]);
   assert.deepEqual(f.out.slice(-2).map((l) => l.split(' ')[0]), ['linked', 'unchanged']);
 });
@@ -119,13 +119,13 @@ test('fmt rewrites non-canonical files and says how many (one, several, over twe
   const f = flowFixture({ n: 30 });
   const files = nodeFiles(f.dir);
   assert.ok(files.length > 25, `${files.length} node files`);
-  assert.equal(await run(f, fmtCmds, 'fmt'), 0);
+  assert.equal(await run(f, fmtCmds, 'maintain fmt'), 0);
   assert.deepEqual(f.out, ['fmt: nothing to rewrite']);
   f.out.length = 0;
   crlf(files[0] as string);
   const seen: unknown[] = [];
   const g = { ...f, ctx: { ...(f.ctx as object), io: { ...(f.ctx as { io: object }).io, data: (d: unknown, o: unknown) => seen.push([d, o]) } } as never };
-  assert.equal(await run(g, fmtCmds, 'fmt'), 0);
+  assert.equal(await run(g, fmtCmds, 'maintain fmt'), 0);
   assert.equal(f.out.length, 2);
   assert.match(f.out[0] as string, /^rewrote /);
   assert.equal(f.out[1], 'fmt: 1 file rewritten');
@@ -133,12 +133,12 @@ test('fmt rewrites non-canonical files and says how many (one, several, over twe
   assert.deepEqual((seen[0] as [unknown, { next: string[] }])[1].next, ['plangraph check']);
   f.out.length = 0;
   for (const file of files.slice(0, 3)) crlf(file);
-  assert.equal(await run(f, fmtCmds, 'fmt'), 0);
+  assert.equal(await run(f, fmtCmds, 'maintain fmt'), 0);
   assert.equal(f.out.at(-1), 'fmt: 3 files rewritten');
   assert.ok(!f.out.some((l) => /more$/.test(l)));
   f.out.length = 0;
   for (const file of files.slice(0, 23)) crlf(file);
-  assert.equal(await run(f, fmtCmds, 'fmt'), 0);
+  assert.equal(await run(f, fmtCmds, 'maintain fmt'), 0);
   assert.equal(f.out.filter((l) => l.startsWith('rewrote ')).length, 20);
   assert.ok(f.out.includes('... and 3 more'));
   assert.equal(f.out.at(-1), 'fmt: 23 files rewritten');
@@ -147,5 +147,5 @@ test('fmt rewrites non-canonical files and says how many (one, several, over twe
 test('fmt without a plan directory is the usual no-plan error', async () => {
   const f = flowFixture({ n: 2 });
   fs.rmSync(f.dir, { recursive: true, force: true });
-  assert.notEqual(await run(f, fmtCmds, 'fmt'), 0);
+  assert.notEqual(await run(f, fmtCmds, 'maintain fmt'), 0);
 });

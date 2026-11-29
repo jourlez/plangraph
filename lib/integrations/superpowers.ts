@@ -679,7 +679,7 @@ export function ledgerLayoutOf(version: unknown): { verified: boolean; layout: s
   const v = typeof version === 'string' ? oneLine(version, 64) : '';
   const hit = SP_LAYOUTS.find((x) => x.versions.includes(v));
   if (hit) return { verified: true, layout: hit.layout, line: `superpowers ${v} keeps it at ${hit.where} (verified; ${READS})` };
-  return { verified: false, layout: null, line: `superpowers ${v ? `${v} layout` : 'version unknown, layout'} not verified (${READS}; sp-ingest looks for each of them)` };
+  return { verified: false, layout: null, line: `superpowers ${v ? `${v} layout` : 'version unknown, layout'} not verified (${READS}; ingest plan looks for each of them)` };
 }
 
 // ---------- files (read-only) ----------

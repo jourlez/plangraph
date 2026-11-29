@@ -36,7 +36,7 @@ async function explain(ctx: Ctx, args: Args): Promise<number> {
   const out = ctx.io.out;
   const names = [...registry.keys()].toSorted();
   if (args.positionals.length) {
-    const hit = resolveCommand(registry, args.positionals), name = hit?.name ?? (args.positionals[0] as string), c = hit && hit.rest.length === 0 ? hit.command : undefined;
+    const hit = resolveCommand(registry, args.positionals), name = hit?.name ?? (args.positionals[0] as string), c = hit?.command; // `explain flow next` explains flow: the words after a resolved command are arguments of it
     if (!c) {
       const near = didYouMean(name, names);
       // the try line (src/cli.ts passes `explain` as the failing command) is replaced by the near command's explain

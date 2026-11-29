@@ -145,21 +145,21 @@
   "setup doctor --integrations": {
    "code": 0,
    "out": [
-    "superpowers: enabled 5.0.0 (installed superpowers@m; user enables superpowers@m)\n  ledger: superpowers 5.0.0 layout not verified (plangraph reads the 6.1.1 to 7.0.2 layouts; sp-ingest looks for each of them)\nopenwolf: active 1.2.3\ncaveman: enabled 1.0.0 (installed caveman@m; project enables caveman@m)\ncontext7: absent\ngitkraken: installed 2.0.0"
+    "superpowers: enabled 5.0.0 (installed superpowers@m; user enables superpowers@m)\n  ledger: superpowers 5.0.0 layout not verified (plangraph reads the 6.1.1 to 7.0.2 layouts; ingest plan looks for each of them)\nopenwolf: active 1.2.3\ncaveman: enabled 1.0.0 (installed caveman@m; project enables caveman@m)\ncontext7: absent\ngitkraken: installed 2.0.0"
    ],
    "err": []
   },
   "setup doctor --integrations -v": {
    "code": 0,
    "out": [
-    "superpowers: enabled 5.0.0 (installed superpowers@m; user enables superpowers@m)\n  ledger: superpowers 5.0.0 layout not verified (plangraph reads the 6.1.1 to 7.0.2 layouts; sp-ingest looks for each of them)\n  evidence: installed: superpowers@m\n  evidence: enabled: superpowers@m in user settings.json\nopenwolf: active 1.2.3\n  evidence: .wolf/ is a directory\n  evidence: .wolf/hooks/session-start.js exists\n  evidence: hook registered in project settings.json\n  evidence: .wolf/hooks/runtime.json version 1.2.3\ncaveman: enabled 1.0.0 (installed caveman@m; project enables caveman@m)\n  evidence: installed: caveman@m\n  evidence: enabled: caveman@m in project settings.json\ncontext7: absent\ngitkraken: installed 2.0.0\n  evidence: installed: gitkraken-hooks@m\n  note: disabled in settings\n  note: logs every prompt and tool result to ~/Library/Caches/GitKrakenCLI/sessions (per research); permission hook can wait up to 24 h without the desktop app\nconnector hints (connectors cannot be detected from a shell; match these against your own tool list):\n  atlassian: mcp__*Atlassian*__getJiraIssue (read one Jira issue)\n  atlassian: mcp__*Atlassian*__searchJiraIssuesUsingJql (search Jira issues by JQL (delta import))\n  slack: mcp__*Slack*__slack_send_message_draft (draft a message for a person to send)\n  meetings: mcp__*Meetings*__get_meeting_action_items (read meeting action items)\n  google-drive: mcp__*Google_Drive*__read_file_content (read a spec or plan document)\n  claude-docs: mcp__*Claude_Docs*__create (create an editable living document)\n  artifacts: Artifact (publish a private page (a tool named Artifact, not an MCP server))\nalways-on token budget, measured 2026-11-22 on one machine, not a live measurement:\n  superpowers 871\n  openwolf 1067\n  caveman 936\n  plangraph maintain card 185\n  total 3059"
+    "superpowers: enabled 5.0.0 (installed superpowers@m; user enables superpowers@m)\n  ledger: superpowers 5.0.0 layout not verified (plangraph reads the 6.1.1 to 7.0.2 layouts; ingest plan looks for each of them)\n  evidence: installed: superpowers@m\n  evidence: enabled: superpowers@m in user settings.json\nopenwolf: active 1.2.3\n  evidence: .wolf/ is a directory\n  evidence: .wolf/hooks/session-start.js exists\n  evidence: hook registered in project settings.json\n  evidence: .wolf/hooks/runtime.json version 1.2.3\ncaveman: enabled 1.0.0 (installed caveman@m; project enables caveman@m)\n  evidence: installed: caveman@m\n  evidence: enabled: caveman@m in project settings.json\ncontext7: absent\ngitkraken: installed 2.0.0\n  evidence: installed: gitkraken-hooks@m\n  note: disabled in settings\n  note: logs every prompt and tool result to ~/Library/Caches/GitKrakenCLI/sessions (per research); permission hook can wait up to 24 h without the desktop app\nconnector hints (connectors cannot be detected from a shell; match these against your own tool list):\n  atlassian: mcp__*Atlassian*__getJiraIssue (read one Jira issue)\n  atlassian: mcp__*Atlassian*__searchJiraIssuesUsingJql (search Jira issues by JQL (delta import))\n  slack: mcp__*Slack*__slack_send_message_draft (draft a message for a person to send)\n  meetings: mcp__*Meetings*__get_meeting_action_items (read meeting action items)\n  google-drive: mcp__*Google_Drive*__read_file_content (read a spec or plan document)\n  claude-docs: mcp__*Claude_Docs*__create (create an editable living document)\n  artifacts: Artifact (publish a private page (a tool named Artifact, not an MCP server))\nalways-on token budget, measured 2026-11-22 on one machine, not a live measurement:\n  superpowers 871\n  openwolf 1067\n  caveman 936\n  plangraph maintain card 185\n  total 3059"
    ],
    "err": []
   },
   "setup doctor --integrations --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"setup doctor\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"superpowers: enabled 5.0.0 (installed superpowers@m; user enables superpowers@m)\",\"  ledger: superpowers 5.0.0 layout not verified (plangraph reads the 6.1.1 to 7.0.2 layouts; sp-ingest looks for each of them)\",\"openwolf: active 1.2.3\",\"caveman: enabled 1.0.0 (installed caveman@m; project enables caveman@m)\",\"context7: absent\",\"gitkraken: installed 2.0.0\"]},\"fresh\":null,\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"setup doctor\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"superpowers: enabled 5.0.0 (installed superpowers@m; user enables superpowers@m)\",\"  ledger: superpowers 5.0.0 layout not verified (plangraph reads the 6.1.1 to 7.0.2 layouts; ingest plan looks for each of them)\",\"openwolf: active 1.2.3\",\"caveman: enabled 1.0.0 (installed caveman@m; project enables caveman@m)\",\"context7: absent\",\"gitkraken: installed 2.0.0\"]},\"fresh\":null,\"next\":[]}"
    ],
    "err": []
   },
@@ -242,7 +242,7 @@
    "code": 2,
    "out": [],
    "err": [
-    "error: usage: plangraph record link plan TICKET PLAN [--tasks 1,3] | sp-link sp:SLUG/N --track ABC-123",
+    "error: usage: plangraph record link plan TICKET PLAN [--tasks 1,3] | plangraph record link plan sp:SLUG/N --track ABC-123",
     "try: plangraph explain record link plan"
    ]
   },

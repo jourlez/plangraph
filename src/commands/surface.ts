@@ -3,6 +3,7 @@
 // the skills are checked against this registry (test/alignment.test.ts). A merged command (ticket, status, check, forecast) delegates to
 // the implementations it absorbs and copies no logic; a regrouped one (flow done, ingest plan, ...) is the same implementation under its new key.
 import { IMPL } from './impl.ts';
+import { oneLine } from '../../lib/sanitize.ts';
 import { usage } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -38,6 +39,19 @@ const pickOptions = (o: Options, names: string[]): Options => Object.fromEntries
 const openItemsReadOptions = pickOptions(impl('open-items').options ?? {}, ['suggest-from-status', 'mine', 'me', 'sprint', 'close', 'reopen', 'register']); // the last three exist only to be refused with a pointer to record open-item
 const pick = (values: Values, ...names: string[]): Values => Object.fromEntries(names.filter((n) => values[n] !== undefined).map((n) => [n, values[n]]));
 
+// Options every command takes (src/cli.ts GLOBAL_OPTIONS); the rest of a merged command's option set is checked per view or mode.
+const GLOBAL_KEYS: ReadonlySet<string> = new Set(['json', 'verbose', 'dir', 'if-present']);
+/** Refuses an option the chosen view or mode does not use, instead of answering as if it did. `home` says where an option belongs. */
+function allow(v: Values, allowed: readonly string[], who: string, home: Record<string, string> = {}): void {
+  for (const k of Object.keys(v)) if (!GLOBAL_KEYS.has(k) && !allowed.includes(k)) throw usage(`${who} does not take --${k}${home[k] ? `; it goes with ${home[k]}` : ''}`);
+}
+/** A command's structured answer gets a marker key (`view`, `mode`) so its shape says what it is; an answer that is not an object is left as it is. */
+async function marked<T>(ctx: Ctx, key: string, value: string, fn: () => T | Promise<T>): Promise<T> {
+  const io = ctx.io, saved = io.data;
+  if (saved) io.data = (d: unknown, o?: { next?: string[] }) => saved(d && typeof d === 'object' && !Array.isArray(d) ? { [key]: value, ...d } : d, o);
+  try { return await fn(); } finally { if (saved) io.data = saved; }
+}
+
 interface Part { lines: string[]; data?: unknown; next?: string[]; code: number }
 /** Runs an implementation and collects what it prints, so several can be shown as sections of one answer. */
 async function capture(ctx: Ctx, spec: Spec, positionals: string[], values: Values): Promise<Part> {
@@ -53,8 +67,8 @@ async function capture(ctx: Ctx, spec: Spec, positionals: string[], values: Valu
   } finally { Object.assign(io, saved); }
 }
 /** Prints captured sections under one heading line each, returns the worst exit code. Structured data is keyed by section for --json. */
-function show(ctx: Ctx, sections: [string, Part][]): number {
-  const data: Record<string, unknown> = {};
+function show(ctx: Ctx, sections: [string, Part][], extra: Record<string, unknown> = {}): number {
+  const data: Record<string, unknown> = { ...extra };
   for (const [title, p] of sections) {
     ctx.io.out(`== ${title}`);
     for (const l of p.lines) ctx.io.out(l);
@@ -69,29 +83,43 @@ const CLIP = 6; // lines of each section after the first in the terse answer; -v
 const clip = (lines: string[], n: number): string[] => (lines.length <= n ? lines : [...lines.slice(0, n), `  ... ${lines.length - n} more (-v)`]);
 async function ticket(ctx: Ctx, args: Args<{ depth?: number; jira?: string; verbose?: boolean }>): Promise<number> {
   const key = args.positionals[0] as string, { depth, jira, verbose: v } = args.values, long = v === true;
+  if (depth !== undefined && (depth < 1 || depth > 20)) throw usage('--depth must be a whole number from 1 to 20');
   const flags: Values = long ? { verbose: true } : {};
   const first = await capture(ctx, impl('ticket'), [key], flags);
-  if (first.lines.length === 1 && first.lines[0] === 'not in the plan') { ctx.io.out('not in the plan'); return 0; } // an unknown key is one line and exit 0, as `ticket` always was
+  if (first.lines.length === 1 && first.lines[0] === 'not in the plan') { ctx.io.out('not in the plan'); ctx.io.data?.({ found: false, key: oneLine(key, 120), lines: ['not in the plan'] }, { next: [] }); return 0; } // exit codes: a found ticket and an unknown key both exit 0 (a ticket that cannot start is an answer, `found:false` says the key is unknown); `status --ready KEY` exits 1 for a ticket that cannot start
   const sections: [string, Part][] = [['ticket', first]];  sections.push(['ready', await capture(ctx, impl('ready'), [key], jira === undefined ? {} : { jira })]); // -v adds detail to the ticket section only: the other sections stay bounded
   sections.push(['links', await capture(ctx, impl('neighbors'), depth === undefined ? [key] : [key, String(depth)], {})]);
   sections.push(['chain', await capture(ctx, impl('chain'), [key], {})]);
   sections.push(['context', await capture(ctx, impl('context'), [key], {})]); // the digest is bounded on purpose; -v would repeat the findings the ticket section already prints
   for (const [t, p] of sections) if (t !== 'ticket' || !long) p.lines = clip(p.lines, long && t !== 'ticket' ? 40 : CLIP);
-  show(ctx, sections);
+  show(ctx, sections, { found: true });
   return 0; // `ready` exits 1 for a ticket that cannot start; here that is an answer inside the section, not a failure
 }
 
 // ---------- status: the project, a sprint, a person, or one list ----------
 const VIEWS = ['line', 'blockers', 'findings', 'sprint', 'person', 'ready', 'open', 'rules', 'identities'] as const;
 const WRITING_OPEN_ITEMS = ['close', 'reopen', 'register'] as const;
-function status(ctx: Ctx, args: Args<Values>): Promise<number | void> | number | void {
+// What each view takes: the options it reads and how many arguments (the project view takes --repo ID only). An option of another view is refused.
+const VIEW_TAKES: Record<string, { options: readonly string[]; args: number }> = {
+  project: { options: ['repo'], args: 0 }, line: { options: ['line'], args: 0 }, blockers: { options: ['blockers'], args: 0 }, findings: { options: ['findings'], args: 1 },
+  sprint: { options: ['sprint'], args: 0 }, person: { options: ['person'], args: 0 }, ready: { options: ['ready', 'person', 'sprint', 'jira'], args: 1 },
+  open: { options: ['open', 'person', 'sprint', 'suggest-from-status', 'mine', 'me', ...WRITING_OPEN_ITEMS], args: 2 },
+  rules: { options: ['rules', 'wolf', 'max', 'topic', 'all'], args: 1 }, identities: { options: ['identities', 'propose', 'sys'], args: 0 },
+};
+const STATUS_HOME: Record<string, string> = { repo: 'the project view (no view flag)', wolf: '--rules', max: '--rules', topic: '--rules', all: '--rules', propose: '--identities', sys: '--identities', jira: '--ready', 'suggest-from-status': '--open', mine: '--open', me: '--open' };
+// biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
+async function status(ctx: Ctx, args: Args<Values>): Promise<number | void> {
   const v = args.values;
   let picked: string[] = VIEWS.filter((k) => v[k] !== undefined && v[k] !== false);
   if (picked.includes('ready') || picked.includes('open')) picked = picked.filter((k) => k !== 'person' && k !== 'sprint'); // --person and --sprint narrow --ready and --open
   if (picked.length > 1) throw usage(`status shows one view at a time, got --${picked.join(' and --')}`);
-  const run = (name: string, positionals: string[], values: Values) => impl(name).run(ctx, { values: { ...values, ...pick(v, 'verbose') }, positionals } as Args);
+  const view = picked[0] ?? 'project', takes = VIEW_TAKES[view] as { options: readonly string[]; args: number }, who = picked[0] ? `status --${view}` : 'status';
+  allow(v, takes.options, who, STATUS_HOME);
+  if (view === 'rules' && v.max !== undefined && !v.wolf) throw usage('status --rules does not take --max without --wolf'); // only the OpenWolf rules are counted
+  if (args.positionals.length > takes.args) throw usage(takes.args === 0 ? `${who} does not take an argument` : `${who} takes at most ${takes.args} argument${takes.args === 1 ? '' : 's'}`);
+  const run = (name: string, positionals: string[], values: Values) => marked(ctx, 'view', view, () => impl(name).run(ctx, { values: { ...values, ...pick(v, 'verbose') }, positionals } as Args));
   switch (picked[0]) {
-    case 'line': return run('card', [], { line: true });
+    case 'line': return run('maintain card', [], { line: true });
     case 'blockers': return run('blockers', [], {});
     case 'findings': return run('findings', args.positionals, {});
     case 'sprint': return run('sprint', [String(v.sprint)], {});
@@ -104,30 +132,44 @@ function status(ctx: Ctx, args: Args<Values>): Promise<number | void> | number |
     }
     case 'rules': return run('rules', args.positionals, { repo: v.wolf, ...pick(v, 'max', 'topic', 'all') });
     case 'identities': return run('identity', [v.propose ? 'propose' : 'list'], pick(v, 'sys'));
-    default: return run('map', [], pick(v, 'repo'));
+    default: { // the project view also says when files the readers skip are in the plan directory (the answer leaves them out)
+      const code = await run('map', [], pick(v, 'repo')), damaged = (await import('../../lib/store2/check.ts')).problemFiles(ctx.dir);
+      if (damaged) ctx.io.out(`warning: ${damaged} node file${damaged === 1 ? ' is' : 's are'} damaged; run plangraph check`);
+      return code;
+    }
   }
 }
 
 // ---------- check: is the plan sound ----------
+const CHECK_MODES = ['independent', 'drift', 'stale', 'docs'] as const;
+const CHECK_HOME: Record<string, string> = { 'enforce-min': '--independent', strict: '--independent', ref: '--stale', jira: '--stale', list: '--stale', full: '--stale' };
+// biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
   const v = args.values, all = v.all === true;
   if (args.positionals.length && !(all || v.independent)) throw usage('check takes a FILE only with --independent');
-  const want = (f: string) => all || v[f] === true;
+  const want = (f: string) => all || v[f] === true, rules = all || !(v.independent || v.drift || v.stale || v.docs);
+  // each mode takes only the options it reads (--all runs every mode, so it takes them all)
+  allow(v, [...CHECK_MODES, 'all', ...(rules ? ['quiet'] : []), ...(want('independent') ? ['enforce-min', 'strict'] : []), ...(want('stale') ? ['ref', 'jira', 'list', 'full'] : [])], v.all ? 'check --all' : `check${CHECK_MODES.filter((m) => v[m]).map((m) => ` --${m}`).join('')}`, CHECK_HOME);
   const parts: [string, Spec, string[], Values][] = [];
-  if (all || !(v.independent || v.drift || v.stale || v.docs)) parts.push(['rules', impl('check'), [], pick(v, 'quiet')]);
+  if (rules) parts.push(['rules', impl('check'), [], pick(v, 'quiet')]);
   if (want('independent')) parts.push(['independent', impl('verify'), args.positionals.slice(0, 1), pick(v, 'enforce-min', 'strict')]);
   if (want('drift')) parts.push(['drift', impl('sync'), [], { plan: true }]);
   if (want('stale')) parts.push(['stale', impl('stale'), [], pick(v, 'ref', 'jira', 'list', 'full')]);
   if (want('docs')) parts.push(['docs', impl('docs'), ['check'], {}]);
-  if (parts.length === 1) { const [, spec, positionals, values] = parts[0] as [string, Spec, string[], Values]; return spec.run(ctx, { values: { ...values, ...pick(v, 'verbose') }, positionals } as Args); }
-  const sections: [string, Part][] = [];
-  for (const [title, spec, positionals, values] of parts) sections.push([title, await capture(ctx, spec, positionals, { ...values, ...pick(v, 'verbose') })]);
-  return show(ctx, sections);
+  if (parts.length === 1) { const [mode, spec, positionals, values] = parts[0] as [string, Spec, string[], Values]; return marked(ctx, 'mode', mode, () => spec.run(ctx, { values: { ...values, ...pick(v, 'verbose') }, positionals } as Args)); }
+  const sections: [string, Part][] = []; let failed = false;
+  for (const [title, spec, positionals, values] of parts) {
+    try { sections.push([title, await capture(ctx, spec, positionals, { ...values, ...pick(v, 'verbose') })]); }
+    catch (e) { failed = true; const msg = e instanceof Error ? e.message : String(e); sections.push([title, { lines: [`error: ${oneLine(msg, 300)}`], data: { lines: [`error: ${oneLine(msg, 300)}`], error: oneLine(msg, 300) }, code: 2 }]); } // one section that throws leaves the others answering
+  }
+  return Math.max(show(ctx, sections, { mode: all ? 'all' : parts.map(([t]) => t).join('+') }), failed ? 2 : 0);
 }
 
 // ---------- forecast ----------
+// biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 function forecast(ctx: Ctx, args: Args<Values>): Promise<number | void> | number | void {
   const v = args.values;
+  allow(v, v.risk ? ['risk', 'runs', 'sigma', 'limit', 'seed'] : ['risk', 'seed'], v.risk ? 'forecast --risk' : 'forecast', { runs: '--risk', sigma: '--risk', limit: '--risk' });
   return v.risk ? impl('simulate').run(ctx, { values: pick(v, 'runs', 'sigma', 'limit', 'seed', 'verbose'), positionals: [] } as Args) : impl('forecast').run(ctx, { values: pick(v, 'seed', 'verbose'), positionals: [] } as Args);
 }
 
@@ -136,12 +178,24 @@ const tryDry = (ctx: Ctx, args: Args<Values>) => {
   if (args.values.write || args.values['apply-plan']) throw usage('try only simulates; use record repair to change the plan');
   return impl('whatif').run(ctx, args);
 };
-const REPAIR_OPTIONS: Options = { ...pickOptions(impl('whatif').options ?? {}, ['to', 'sprint', 'earlier', 'owner-change', 'slip', 'strict']), 'dry-run': { type: 'boolean' } };
-const tryApply = (ctx: Ctx, args: Args<Values>) => impl('whatif').run(ctx, { ...args, values: { ...args.values, 'apply-plan': true, write: args.values['dry-run'] !== true } } as Args); // --dry-run previews the repair without writing
+const REPAIR_OPTIONS: Options = { ...pickOptions(impl('whatif').options ?? {}, ['to', 'sprint', 'earlier', 'owner-change', 'slip', 'strict', 'find', 'relieve']), 'dry-run': { type: 'boolean' } }; // --find and --relieve exist only to be refused with a pointer to try
+const tryApply = (ctx: Ctx, args: Args<Values>) => {
+  if (args.values.find || args.values.relieve !== undefined) throw usage('--find and --relieve are dry runs: use try');
+  if (args.positionals[0] === undefined) throw usage('record repair needs a KEY');
+  // `repair` is an internal flag (not an option): the dry-run line then says to drop --dry-run, not to add --write, which record repair does not take
+  return impl('whatif').run(ctx, { ...args, values: { ...args.values, 'apply-plan': true, write: args.values['dry-run'] !== true, repair: true } } as Args); // --dry-run previews the repair without writing
+};
 
 // ---------- setup doctor (+ the companion check) and maintain units (+ the audit bundle) ----------
 const doctor = (ctx: Ctx, args: Args<Values>) => (args.values.integrations ? impl('integrations').run(ctx, { ...args, values: pick(args.values, 'verbose') } as Args) : impl('doctor').run(ctx, args));
-const units = (ctx: Ctx, args: Args<Values>) => (args.values.bundle ? impl('bundle').run(ctx, { ...args, values: pick(args.values, 'ref', 'text', 'verbose') } as Args) : impl('units').run(ctx, args));
+/** `maintain units --bundle`: one ticket per section on stdout. Keys come as arguments or as `--keys A,B`; a stale set is units' job (`--stale`), not a bundle's. */
+const bundle = (ctx: Ctx, args: Args<Values>) => {
+  const v = args.values;
+  if (v.stale || v['keys-file']) throw usage('--bundle prints the keys you name (arguments or --keys A,B); use maintain units --stale for a stale set');
+  const fromFlag = typeof v.keys === 'string' ? v.keys.split(',').map((k) => k.trim()).filter(Boolean) : [];
+  return impl('bundle').run(ctx, { values: pick(v, 'ref', 'text', 'verbose'), positionals: [...args.positionals, ...fromFlag] } as Args);
+};
+const units = (ctx: Ctx, args: Args<Values>) => (args.values.bundle ? bundle(ctx, args) : impl('units').run(ctx, args));
 
 export const commands: CommandMap = {
   // look and answer (read-only)
@@ -158,23 +212,23 @@ export const commands: CommandMap = {
     summary: 'honest delivery forecast from history (refuses on thin history); --risk runs the Monte Carlo risk simulation' },
   try: { run: tryDry as never, positionals: impl('whatif').positionals, writes: 'none', guard: 'soft', options: impl('whatif').options ?? {}, summary: `${impl('whatif').summary} (dry run only; record repair changes the plan)` },
   // run the work
-  flow: as('flow'), 'flow claim': as('flow-claim'), 'flow progress': as('flow-progress'), 'flow done': as('flow-done'), 'flow link': as('flow-link'),
+  flow: as('flow', { summary: `${impl('flow').summary}; the subcommands claim, progress, done and link write (see explain flow claim)` }), 'flow claim': as('flow claim'), 'flow progress': as('flow progress'), 'flow done': as('flow done'), 'flow link': as('flow link'),
   // bring data in
-  ingest: as('ingest'), 'ingest plan': as('sp-ingest'), 'ingest jira pull': as('jira-pull'), 'ingest jira import': as('jira-import'), 'ingest jira text': as('jira-text'),
-  'ingest fetch': as('sync-fetch'), 'ingest saved': as('import'), 'ingest repos': as('repo', { prefix: ['scan'], positionals: [0, 1], summary: '[PATH] [--all] [--check]: derive repos.jsonl rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); --check exits 1 on drift' }),
+  ingest: as('ingest'), 'ingest plan': as('ingest plan'), 'ingest jira pull': as('ingest jira pull'), 'ingest jira import': as('ingest jira import'), 'ingest jira text': as('ingest jira text'),
+  'ingest fetch': as('ingest fetch'), 'ingest saved': as('ingest saved'), 'ingest repos': as('repo', { prefix: ['scan'], positionals: [0, 1], summary: '[PATH] [--all] [--check]: derive repos.jsonl rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); --check exits 1 on drift' }),
   // write knowledge
-  'record link plan': as('sp-link'), 'record link repo': as('repo', { prefix: ['link'], positionals: [0, 2], summary: 'TICKET REPO [--conf N --why T] | --auto: record a touches link between a ticket and a repository' }),
-  'record link person': as('identity-map'), 'record open-item': as('open-items'), 'record learning': as('learn'), 'record fingerprints': as('refs-update'),
+  'record link plan': as('record link plan'), 'record link repo': as('repo', { prefix: ['link'], positionals: [0, 2], summary: 'TICKET REPO [--conf N --why T] | --auto: record a touches link between a ticket and a repository' }),
+  'record link person': as('record link person'), 'record open-item': as('open-items'), 'record learning': as('record learning'), 'record fingerprints': as('record fingerprints'),
   'record repair': as('whatif', { run: tryApply as never, options: REPAIR_OPTIONS, summary: '[KEY] [--to P] [--sprint N] [--earlier] [--owner-change] [--slip] [--strict] [--dry-run]: apply a move with its repair and write it to the index (the same arguments as try, which only simulates); --dry-run previews the repair without writing' }),
   // documents
-  docs: as('docs'), 'docs build': as('docs-build'), 'docs report': as('report'),
+  docs: as('docs'), 'docs build': as('docs build'), 'docs report': as('docs report'),
   // start, take over, check the environment
-  'setup init': as('init'), 'setup takeover': as('takeover'), 'setup trust': as('trust'), 'setup githooks': as('githooks-install'),
+  'setup init': as('setup init'), 'setup takeover': as('setup takeover'), 'setup trust': as('setup trust'), 'setup githooks': as('setup githooks'),
   'setup doctor': { ...impl('doctor'), run: doctor as never, options: union(impl('doctor').options, { integrations: { type: 'boolean' } }), summary: `${impl('doctor').summary}; --integrations lists the companion tools instead` },
-  'setup uninstall': { ...as('uninstall'), destructive: true },
+  'setup uninstall': { ...as('setup uninstall'), destructive: true },
   // plumbing: what the hooks and CI call
-  'maintain build': as('build'), 'maintain export': as('export'), 'maintain refresh': as('refresh'), 'maintain compact': as('compact'), 'maintain fmt': as('fmt'),
-  'maintain resolve': as('resolve'), 'maintain schedule': as('schedule-load'), 'maintain card': as('card'), 'maintain hook': as('hook-prompt'),
+  'maintain build': as('maintain build'), 'maintain export': as('maintain export'), 'maintain refresh': as('maintain refresh'), 'maintain compact': as('maintain compact'), 'maintain fmt': as('maintain fmt'),
+  'maintain resolve': as('maintain resolve'), 'maintain schedule': as('maintain schedule'), 'maintain card': as('maintain card'), 'maintain hook': as('maintain hook'),
   'maintain units': { ...impl('units'), run: units as never, positionals: [0, Infinity], options: union(impl('units').options, impl('bundle').options, { bundle: { type: 'boolean' } }), summary: `${impl('units').summary}; --bundle prints one ticket per section instead` },
   explain: as('explain'),
 };

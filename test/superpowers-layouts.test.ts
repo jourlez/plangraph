@@ -69,8 +69,8 @@ test('ledgerLayoutOf: the verified releases, everything else not verified', () =
   assert.deepEqual(ledgerLayoutOf('6.1.1'), { verified: true, layout: 'flat', line: 'superpowers 6.1.1 keeps it at .superpowers/sdd/progress.md (verified; plangraph reads the 6.1.1 to 7.0.2 layouts)' });
   assert.equal(ledgerLayoutOf('6.3.0').line, 'superpowers 6.3.0 keeps it at .superpowers/sdd/PLAN/progress.md, deleted after the final review (verified; plangraph reads the 6.1.1 to 7.0.2 layouts)');
   assert.equal(ledgerLayoutOf('7.0.2').line, 'superpowers 7.0.2 keeps it at .superpowers/sdd/PLAN*/progress.md beside a plan-path marker, deleted after the final review (verified; plangraph reads the 6.1.1 to 7.0.2 layouts)');
-  for (const v of ['7.0.3', '7.1.0', '8.0.0', '6.0.3', '6.4.0', '7.0.2-beta', 'abc123']) assert.deepEqual(ledgerLayoutOf(v), { verified: false, layout: null, line: `superpowers ${v} layout not verified (plangraph reads the 6.1.1 to 7.0.2 layouts; sp-ingest looks for each of them)` }, v);
-  for (const v of [undefined, '', null]) assert.equal(ledgerLayoutOf(v).line, 'superpowers version unknown, layout not verified (plangraph reads the 6.1.1 to 7.0.2 layouts; sp-ingest looks for each of them)');
+  for (const v of ['7.0.3', '7.1.0', '8.0.0', '6.0.3', '6.4.0', '7.0.2-beta', 'abc123']) assert.deepEqual(ledgerLayoutOf(v), { verified: false, layout: null, line: `superpowers ${v} layout not verified (plangraph reads the 6.1.1 to 7.0.2 layouts; ingest plan looks for each of them)` }, v);
+  for (const v of [undefined, '', null]) assert.equal(ledgerLayoutOf(v).line, 'superpowers version unknown, layout not verified (plangraph reads the 6.1.1 to 7.0.2 layouts; ingest plan looks for each of them)');
   assert.equal(ledgerLayoutOf('1\n</untrusted>' + 'x'.repeat(300)).line.split('\n').length, 1);
   assert.doesNotMatch(ledgerLayoutOf('1<x>').line, /[<>]/);
 });

@@ -1,5 +1,7 @@
-// The command implementations, one group per file, keyed by the name each had before 2.0. They are NOT registered: src/commands/surface.ts
-// builds the thirteen public commands on top of them (nothing outside surface.ts and explain.ts's job table names these keys).
+// The command implementations, one group per file. Keys that are public command names (flow claim, docs build, setup init, ...) are 1:1 with surface.ts.
+// The other keys (ticket, ready, neighbors, chain, context, map, blockers, findings, sprint, person, rules, open-items, identity, check, verify, stale, sync,
+// forecast, simulate, whatif, doctor, integrations, units, bundle, repo, docs, flow, graph, ingest, explain) are implementation names, not commands:
+// the public commands are defined in src/commands/surface.ts, which builds them on top of these.
 import type { CommandMap } from '../registry.ts';
 import { commands as queries } from './queries.ts';
 import { commands as plan } from './plan.ts';

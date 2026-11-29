@@ -1,6 +1,35 @@
 $ plangraph status --blockers
 exit: 0
 --- stdout
-1 tickets not READY
-BLOCKED (1): T-3
+30 tickets cannot start now
+T-10: waits for T-5
+T-12: open item [note]; open item [followup]
+T-13: waits for T-2, T-3, T-7
+T-16: waits for T-2, T-4, T-8
+T-17: waits for T-8
+T-19: waits for T-13, T-7
+T-21: waits for T-17
+T-22: waits for T-10, T-6, T-9
+T-23: waits for T-10, T-16, T-2
+T-24: waits for T-11, T-15, T-18 +2 more
+T-26: waits for T-11, T-24, T-3
+T-27: waits for T-1
+T-28: waits for T-10, T-23, T-27
+T-29: waits for T-16, T-22
+T-3: verdict BLOCKED; open item [plan_text]
+T-30: waits for T-12, T-7, T-8
+T-31: waits for T-1, T-12, T-13 +1 more
+T-32: waits for T-11
+T-33: waits for T-14, T-2, T-21
+T-34: waits for T-13, T-2, T-20 +2 more
+T-35: waits for T-15, T-25, T-5 +1 more
+T-36: waits for T-1, T-18, T-2 +3 more
+T-37: waits for T-1, T-10, T-16 +2 more
+T-38: waits for T-2, T-28, T-3
+T-39: waits for T-13, T-30, T-5
+T-40: waits for T-12, T-14, T-19 +1 more
+T-5: open item [external]; open item [plan_text]
+T-7: waits for T-1
+T-8: waits for T-2, T-6, T-7
+T-9: open item [export_clash]
 --- stderr

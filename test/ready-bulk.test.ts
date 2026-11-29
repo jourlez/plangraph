@@ -119,7 +119,7 @@ test('--json: the v2 envelope with the full structured lists and counts; next is
   const r = run('status', '--ready', '--person', 'Ana', '--sprint', '1', '--json'), e = JSON.parse(r.stdout);
   assert.deepEqual([e.v, e.cmd, e.ok, e.exit, r.status], [2, 'status', true, 0, 0]);
   assert.deepEqual(e.data, {
-    person: 'Ana Diaz', sprint: 1, total: 6,
+    view: 'ready', person: 'Ana Diaz', sprint: 1, total: 6,
     counts: { ready: 1, done: 1, notReady: 4, waiting: 2, openItems: 1, verdict: 2 },
     ready: ['A-2'], done: ['A-1'], notReady: ['A-3', 'A-4', 'A-5', 'A-6'], waiting: ['A-3', 'A-6'],
     openItems: [{ key: 'A-5', kinds: ['gap'] }], verdict: [{ key: 'A-4', verdict: 'BLOCKED' }, { key: 'A-6', verdict: 'NEEDS_INFO' }], statuses: 'last build',

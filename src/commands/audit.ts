@@ -9,7 +9,7 @@ import { openStore } from '../../lib/planstore.ts';
 import { oneLine, sanitizeText, fence, guardOutput } from '../../lib/sanitize.ts';
 import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
 import { checkRef, checkRepoPath } from '../../lib/gitsafe.ts';
-import { CUR, KEY_RE, MAX_DATA, needBrain, usage, dataError, readJsonInput, loadJiraSnap, jiraErrors, refuseWrite, fenceLines } from './shared.ts';
+import { CUR, KEY_RE, isTicketKey, MAX_DATA, needBrain, usage, dataError, readJsonInput, loadJiraSnap, jiraErrors, refuseWrite, fenceLines } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import { parseSnapshotJsonl, snapshotToJsonl } from '../../lib/tracker.ts';
@@ -52,7 +52,7 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean }>): Pr
 }
 async function refsUpdate(ctx: Ctx, args: Args<StaleValues>): Promise<number> {
   const { S, model, ref, deps, sopts } = await staleSetup(ctx, args);
-  const keys = args.positionals.filter((a) => KEY_RE.test(a));
+  const keys = args.positionals.filter(isTicketKey);
   let r: ReturnType<typeof S.refsUpdate>, commit: string;
   try { commit = deps.commit(ref); r = S.refsUpdate(model, model.refs, deps, { ...sopts, commit }, keys.length ? keys : null); } catch (e) { gitErrors(e); }
   openStore(ctx).writeKind('ref', r.rows, { precheck: true });
@@ -167,8 +167,10 @@ async function bundler(ctx: Ctx, args: Args<{ ref?: string; text?: string }>): P
     return md;
   };
 }
+const noKeys = (given: number): string => given ? `none of the ${given} given keys is a ticket key (a Jira key such as ABC-123 or an sp: key such as sp:SLUG/2)` : 'no ticket keys: name them as arguments or with --keys A,B (a Jira key such as ABC-123 or an sp: key such as sp:SLUG/2)';
 async function bundle(ctx: Ctx, args: Args<{ ref?: string; text?: string }>): Promise<number> {
-  const keys = [...new Set(args.positionals.filter((a) => KEY_RE.test(a)))];
+  const keys = [...new Set(args.positionals.filter(isTicketKey))];
+  if (!keys.length) throw usage(noKeys(args.positionals.length));
   if (keys.length > MAX_BUNDLE_KEYS) throw usage(`bundle takes at most ${MAX_BUNDLE_KEYS} keys (got ${keys.length}); use \`plangraph maintain units\` for larger sets`);
   const text = await bundler(ctx, args);
   ctx.io.raw(keys.map(text).join('')); // prepared text, bounded per ticket and by the key cap; not cut by the 40-line output bound
@@ -188,7 +190,9 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
       keys = S.staleKeys(res, done).sort();
     } catch (e) { gitErrors(e); }
   } else throw usage('give --keys, --keys-file or --stale');
-  keys = keys.filter((k: string) => KEY_RE.test(k)); // ticket keys only, as bundle: a key from data or a file never becomes a path
+  const given = keys.length;
+  keys = keys.filter(isTicketKey); // ticket keys only, as bundle: a key from data or a file never becomes a path
+  if (given && !keys.length) throw usage(noKeys(given)); // all rejected: say why; nothing selected (nothing stale) is an honest 0
   const out = v.out; if (!out) throw usage('--out <dir> is required');
   const text = await bundler(ctx, args);
   fs.mkdirSync(out, { recursive: true });
@@ -207,10 +211,10 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
 const B = { type: 'boolean' }, S = { type: 'string' };
 export const commands: CommandMap = {
   stale: { run: stale, positionals: [0, 0], options: { ref: S, jira: S, list: B, full: B }, summary: 'which verdicts no longer match their inputs (plan text, files, Jira, links, rules)' },
-  'refs-update': { run: refsUpdate, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { ref: S, jira: S, full: B }, summary: 'record fresh input fingerprints in refs.jsonl (all tickets, or the keys given)' },
+  'record fingerprints': { run: refsUpdate, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { ref: S, jira: S, full: B }, summary: 'record fresh input fingerprints in refs.jsonl (all tickets, or the keys given)' },
   units: { run: units, positionals: [0, 0], writes: 'file', options: { keys: S, 'keys-file': S, stale: B, jira: S, ref: S, full: B, size: { type: 'integer', min: 1, max: 1000 }, text: S, out: S, 'tokens-per-unit': { type: 'integer', min: 0, max: 100000000 } }, summary: 'audit units (bundles plus input lists) for agents' },
   bundle: { run: bundle, positionals: [0, Infinity], guard: 'none', options: { ref: S, text: S }, summary: 'one ticket per section: row, plan task text, needs with positions, findings, Jira text' },
-  'jira-pull': { run: jiraPull, positionals: [0, 0], writes: 'file', guard: 'none', options: { out: S, full: B }, summary: 'read-only Jira snapshot (delta by default; credentials from env, 1Password or keychain)' },
-  'jira-text': { run: jiraText, positionals: [0, Infinity], writes: 'file', guard: 'none', options: { out: S, 'from-json': S }, summary: 'full description and comments of tickets as text files (read-only)' },
-  'jira-import': { run: jiraImport, positionals: [0, Infinity], writes: 'file', guard: 'none', options: { out: S }, summary: 'merge issue JSON fetched elsewhere into a snapshot (no credentials, no network)' },
+  'ingest jira pull': { run: jiraPull, positionals: [0, 0], writes: 'file', guard: 'none', options: { out: S, full: B }, summary: 'read-only Jira snapshot (delta by default; credentials from env, 1Password or keychain)' },
+  'ingest jira text': { run: jiraText, positionals: [0, Infinity], writes: 'file', guard: 'none', options: { out: S, 'from-json': S }, summary: 'full description and comments of tickets as text files (read-only)' },
+  'ingest jira import': { run: jiraImport, positionals: [0, Infinity], writes: 'file', guard: 'none', options: { out: S }, summary: 'merge issue JSON fetched elsewhere into a snapshot (no credentials, no network)' },
 };

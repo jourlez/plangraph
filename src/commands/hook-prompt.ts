@@ -4,11 +4,12 @@
 // of the prompt. Opt-in (plugin option prompt_hook): silent exit 0 unless on. A node is injected once per session (cache/prompt-seen, keyed by session_id). Anything else: no output. Exit 0 always.
 import fs from 'node:fs';
 import path from 'node:path';
+import { ticketKeysIn } from './keys.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
 const MAX_STDIN = 64 * 1024, MAX_TOKENS = 200, MAX_NODES = 3, MAX_SESSIONS = 50, MAX_SEEN = 200;
-const KEY_RE = /\b[A-Z][A-Z0-9]{0,15}-\d{1,9}\b/g, URI_RE = /\bpg:[a-z][a-z0-9.-]{0,60}\/[^\s"'<>()[\]{}|\\^`]{1,200}/g;
+const URI_RE = /\bpg:[a-z][a-z0-9.-]{0,60}\/[^\s"'<>()[\]{}|\\^`]{1,200}/g;
 type Row = Record<string, unknown>;
 
 const word = async (s: unknown, n = 30): Promise<string> => (await import('../../lib/sanitize.ts')).ident(s, n);
@@ -51,7 +52,7 @@ async function hookPrompt(ctx: Ctx, _args: Args): Promise<number> {
     const prompt = input.prompt, session = typeof input.session_id === 'string' && /^[\w.-]{1,100}$/.test(input.session_id) ? input.session_id : '';
     const { parseNodeUri } = await import('../../lib/graph/uri.ts');
     const want = new Map<string, string | undefined>(); // id -> node type (undefined: a bare key)
-    for (const k of prompt.match(KEY_RE) ?? []) want.set(k, undefined);
+    for (const k of ticketKeysIn(prompt)) want.set(k, undefined);
     for (const u of prompt.match(URI_RE) ?? []) { const p = parseNodeUri(u); if (p) want.set(p.id, p.type); }
     if (!want.size) return 0;
     const { openIndex, INDEX_FILE } = await import('../db.ts');
@@ -104,7 +105,7 @@ async function saveSeen(ctx: Ctx, file: string, m: Seen): Promise<void> {
 }
 
 export const commands: CommandMap = {
-  'hook-prompt': {
+  'maintain hook': {
     run: hookPrompt as never, positionals: [0, 0], writes: 'file', guard: 'none',
     summary: 'UserPromptSubmit hook: reads the hook JSON on stdin; prints owner and blockers of a ticket or node named in the prompt, once per session, as additionalContext (at most 200 tokens)',
   },

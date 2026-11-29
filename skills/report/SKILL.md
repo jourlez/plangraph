@@ -1,6 +1,6 @@
 ---
 name: report
-description: Prepare a status report or generated document from plangraph, per audience, and propose how to publish it as a sprint review page, a handoff note or a mirror in Confluence, Google Docs, Notion, Claude Docs or an Artifact. Use when the owner wants a status for the client, a progress summary, a per-owner update, the roadmap, requirements matrix or decisions published, or a mirror refreshed after the plan changed. Nothing is sent without a yes. For one quick answer use ask, for new or changed plans use plan.
+description: Prepare status reports and documents from the plan, such as an update to forward to the client, a weekly progress summary, a handoff note for the next team, a sprint review page, a per-owner update, or the roadmap shared in Confluence, Google Docs, Notion or an Artifact. Use when the owner asks to write, draft, summarize, share or publish the project status or a plan document, or to refresh a mirror after the plan changed. Nothing is sent without a yes. For one quick answer use ask, for new or changed plans use plan. Load it for any status, handoff or update text, since the figures come from the plan graph.
 allowed-tools: Bash(plangraph status:*), Bash(plangraph ticket:*), Bash(plangraph graph:*), Bash(plangraph check:*), Bash(plangraph forecast:*), Bash(plangraph explain:*), Bash(plangraph docs list:*), Bash(plangraph docs check:*), Bash(plangraph docs export:*), Bash(plangraph setup doctor:*)
 ---
 
@@ -37,4 +37,4 @@ Put the `plangraph status --line` line in OpenWolf `/handoff` when OpenWolf is a
 1. `plangraph maintain build`, then `plangraph check`.
 2. `plangraph check --stale`.
 3. `plangraph docs check`; if any line is not `fresh`, `plangraph docs build` before exporting (a refused hand edit is the owner's to resolve; never pass `--force` without asking).
-4. Record decisions and open questions: `plangraph record open-item` for a decision or fix owed, `plangraph record learning` for a rule worth keeping.
+4. Record decisions and open questions: `plangraph record open-item --register KEY KIND --text "..." --write` for a decision or fix owed (a bare `plangraph record open-item` only lists), `plangraph record learning --from-wolf HANDLE` to copy one OpenWolf rule worth keeping (only when the owner asks).

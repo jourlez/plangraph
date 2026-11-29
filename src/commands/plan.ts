@@ -27,7 +27,7 @@ interface SlotRow { item: string; owner: string; sprint: number }
 type WhatifLib = typeof import('../../lib/whatif.ts');
 /** The options of whatif (see `commands` below), as parse() gives them. */
 type WhatifValues = { to?: string; sprint?: number; earlier?: boolean; 'owner-change'?: boolean; slip?: boolean; strict?: boolean; 'apply-plan'?: boolean; write?: boolean;
-  relieve?: string; find?: boolean };
+  relieve?: string; find?: boolean; repair?: boolean };
 
 // ---- reassignment safety ----
 // --json data of a dry run: the move, the broken rules (bounded like the text), the repair suggestion; next: the --apply-plan dry run of
@@ -119,7 +119,7 @@ async function whatif(ctx: Ctx, args: Args<WhatifValues>): Promise<number> {
   out(`PLAN: ${r.moves.length} move(s), ${r.shifted} others shifted, ${r.ownerChanges} owner changes${r.searchComplete === false ? ' (search budget hit: not proven minimal)' : ''}`);
   const first = (o: unknown) => oneLine(String(o).split(' ')[0], 40);
   for (const m of r.moves) out(`${oneLine(m.key, 120)} ${first(m.from.owner)} S${oneLine(m.from.sprint, 20)} > ${first(m.to.owner)} S${oneLine(m.to.sprint, 20)}`);
-  if (!v.write) { out('(dry run: add --write to change the index, then `plangraph maintain export` to save it as text)'); return 0; }
+  if (!v.write) { out(v.repair ? '(dry run: drop --dry-run to change the index, then `plangraph maintain export` to save it as text)' : '(dry run: add --write to change the index, then `plangraph maintain export` to save it as text)'); return 0; }
   const V = await import('../../lib/verify.ts'), next = W.applyMoves(model.sched, r.moves);
   const before = new Set(V.verifyPlan(model).map((x) => x.code + x.key)), fresh = V.verifyPlan(model, next).filter((x) => !before.has(x.code + x.key));
   if (fresh.length) throw new PlangraphError('REFUSED', `refusing to write: the verifier found ${fresh.length} new violation(s)`);
@@ -198,6 +198,8 @@ async function build(ctx: Ctx): Promise<number> {
   ctx.config(); // config.json is not an index source, but a bad one is refused here exactly as by every reader (exit 2)
   const r = buildIndex(ctx);
   ctx.io.out(`built ${rel(ctx, r.file)}: ${r.counts.ticket} tickets, ${r.counts.edge} links, ${r.counts.evidence} evidence rows, ${r.counts.finding} findings, ${r.counts.learning} learnings`);
+  const damaged = (await import('../../lib/store2/check.ts')).problemFiles(ctx.dir); // files the readers skipped (the same count `setup doctor` and the card report): the build still succeeded, but its answers leave them out
+  if (damaged) ctx.io.err(`warning: ${damaged} node file${damaged === 1 ? ' is' : 's are'} damaged; run plangraph check`);
   const { integrityOf, renderViolation } = await import('../../lib/graph/integrity.ts'); // the build above already refused a bad graph file (exit 2); a violation here is reported, never fatal
   for (const v of integrityOf(ctx.dir, ctx.config(), (await readItems(ctx)).items).violations) ctx.io.err(renderViolation(v));
   return 0;
@@ -282,7 +284,7 @@ async function approveAliasHere(ctx: Ctx, name: string): Promise<boolean> {
   let host = ''; try { host = entry.base_url ? new URL(entry.base_url).host.toLowerCase() : String(entry.cloud_id || '').toLowerCase(); } catch { host = ''; }
   const expect = host || name;
   ctx.io.out(`approve alias ${name} for the repository ${oneLine(ctx.root, 200)}`);
-  ctx.io.out(`alias ${name} points at ${host ? oneLine(host, 200) : '(no host: the credentials only)'}; approving lets this repository's jira-pull use the credentials you bound to it`);
+  ctx.io.out(`alias ${name} points at ${host ? oneLine(host, 200) : '(no host: the credentials only)'}; approving lets this repository's ingest jira pull use the credentials you bound to it`);
   ctx.io.out(`type ${oneLine(expect, 200)} to approve, anything else to cancel:`);
   let typed = '';
   try { typed = String(ctx.stdin.readTty ? ctx.stdin.readTty(256) : ctx.stdin.readLine ? ctx.stdin.readLine(256) : ctx.stdin.read(256)).trim().toLowerCase(); } // the real stdin reads /dev/tty, never fd 0
@@ -300,7 +302,7 @@ async function doctor(ctx: Ctx, args: Args<{ fix?: boolean; alias?: string }>): 
   }
   const f = S.readFormat(ctx.dir);
   ctx.config(); // a bad config.json is refused (exit 2) exactly as by every reader, after the data-format check
-  out(`data format v${f.format_version}; tool supports v${S.FORMAT_VERSION}`);
+  out(fs.existsSync(ctx.dir) ? `data format v${f.format_version}; tool supports v${S.FORMAT_VERSION}` : 'no plan directory yet (run plangraph setup init)');
   try { S.checkFormat(ctx.dir); } catch (e) {
     if (!(e instanceof S.FormatError)) throw e;
     if (e.code === 'PRE_1_0') { out(S.PRE_1_0_MESSAGE); bad++; } // the one-line refusal every other command prints, and the exit code of a problem
@@ -410,9 +412,9 @@ async function doctorWarnings(ctx: Ctx): Promise<void> {
 const B = { type: 'boolean' };
 export const commands: CommandMap = {
   whatif: { run: whatif, positionals: [0, 1], writes: 'index', options: { to: { type: 'string' }, sprint: { type: 'integer' }, earlier: B, 'owner-change': B, slip: B, strict: B, 'apply-plan': B, write: B, relieve: { type: 'string' }, find: B }, summary: 'dry run of one reassignment or move (exit 1 when unsafe); --apply-plan [--write] repairs; --relieve NAME --sprint N: fewest moves to get under cap; KEY --find: every valid slot, ranked (both read-only)' },
-  'schedule-load': { run: scheduleLoad, positionals: [2, 2], writes: 'index', summary: 'keep the current plan under an archive name and load a new schedule into the index' },
-  export: { run: exportText, positionals: [0, 0], writes: 'text', guard: 'strict', summary: 'index -> canonical text (stable order, diffable)' },
-  build: { run: build, positionals: [0, 0], writes: 'index', summary: 'text -> index (atomic; stores the source fingerprint)' },
-  init: { run: init, positionals: [0, 0], writes: 'text', guard: 'none', summary: 'create the plan directory, config, generic learnings and the entity-layout stamp' },
+  'maintain schedule': { run: scheduleLoad, positionals: [2, 2], writes: 'index', summary: 'keep the current plan under an archive name and load a new schedule into the index' },
+  'maintain export': { run: exportText, positionals: [0, 0], writes: 'text', guard: 'strict', summary: 'index -> canonical text (stable order, diffable)' },
+  'maintain build': { run: build, positionals: [0, 0], writes: 'index', summary: 'text -> index (atomic; stores the source fingerprint)' },
+  'setup init': { run: init, positionals: [0, 0], writes: 'text', guard: 'none', summary: 'create the plan directory, config, generic learnings and the entity-layout stamp' },
   doctor: { run: doctor, positionals: [0, 0], guard: 'none', options: { fix: B, alias: { type: 'string' } }, summary: 'data format, node and solver runtime checks (exit 1 on a problem)' },
 };

@@ -13,3 +13,10 @@ export function depsFromModel(model: Model, o: { items?: readonly PlanRecord[] }
     gated: (key) => why(key).some((r) => r.code !== 'WAITS'),
   };
 }
+
+/** The epic nodes of superpowers plans: an `sp:SLUG` ticket (no `/` task part) that other tickets name as their epic. It groups tasks and is never work to claim, so no ready list or brief offers it. */
+export function planEpics(model: Model): Set<string> {
+  const out = new Set<string>();
+  for (const t of model.tickets.values()) if (typeof t.epic === 'string' && t.epic !== t.key && t.epic.startsWith('sp:') && !t.epic.includes('/') && model.tickets.has(t.epic)) out.add(t.epic);
+  return out;
+}

@@ -18,7 +18,7 @@ function resolve(ctx: Ctx): number {
 }
 
 export const commands: CommandMap = {
-  resolve: {
+  'maintain resolve': {
     run: resolve as never, positionals: [0, 0], writes: 'text', guard: 'soft',
     summary: 'union-resolve merge conflicts in entity files when every hunk holds only collection-field lines (links, xrefs, ...); a scalar conflict is reported, exit 1',
   },

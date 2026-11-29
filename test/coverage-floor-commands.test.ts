@@ -33,29 +33,29 @@ const good = (n: number, month: string) => evRow(`sp:t${n}`, 'ana', n, `${month}
 
 test('compact with nothing sealed says so and returns 0', async () => {
   const w = planWithEvents({});
-  assert.equal(await call(compactCmds, 'compact', w.ctx), 0);
+  assert.equal(await call(compactCmds, 'maintain compact', w.ctx), 0);
   assert.deepEqual(w.out, ['nothing to compact']);
 });
 
 test('compact merges one sealed month: singular message and one compact file left', async () => {
   const w = planWithEvents({ '2020-01': [good(1, '2020-01'), good(2, '2020-01')] });
-  assert.equal(await call(compactCmds, 'compact', w.ctx), 0);
+  assert.equal(await call(compactCmds, 'maintain compact', w.ctx), 0);
   assert.deepEqual(w.out, ['compacted 1 file']);
   assert.deepEqual(fs.readdirSync(path.join(w.dir, 'events', '2020-01')).map((n) => /^_compact\.[0-9a-f]{8}\.jsonl$/.test(n)), [true]);
 });
 
 test('compact merges two sealed months: plural message', async () => {
   const w = planWithEvents({ '2020-01': [good(1, '2020-01'), good(2, '2020-01')], '2020-02': [good(3, '2020-02'), good(4, '2020-02')] });
-  assert.equal(await call(compactCmds, 'compact', w.ctx), 0);
+  assert.equal(await call(compactCmds, 'maintain compact', w.ctx), 0);
   assert.deepEqual(w.out, ['compacted 2 files']);
 });
 
 test('compact skips a month with a bad line and names it, singular then plural', async () => {
   const one = planWithEvents({ '2020-01': [good(1, '2020-01'), 'not json\n'] });
-  assert.equal(await call(compactCmds, 'compact', one.ctx), 0);
+  assert.equal(await call(compactCmds, 'maintain compact', one.ctx), 0);
   assert.deepEqual(one.out, ['nothing to compact', 'skipped 1 month with a bad line (run plangraph check): events/2020-01']);
   const two = planWithEvents({ '2020-01': ['nope\n'], '2020-02': ['nope\n'] });
-  await call(compactCmds, 'compact', two.ctx);
+  await call(compactCmds, 'maintain compact', two.ctx);
   assert.deepEqual(two.out, ['nothing to compact', 'skipped 2 months with a bad line (run plangraph check): events/2020-01, events/2020-02']);
 });
 
@@ -65,8 +65,8 @@ test('compact refuses outside CI as a REFUSED error with a hint; --ci lifts the 
   try {
     const w = planWithEvents({});
     (w.ctx as { env: Record<string, string> }).env = {};
-    await assert.rejects(() => call(compactCmds, 'compact', w.ctx), (e: Error & { code?: string; hint?: string }) => e.code === 'REFUSED' && /only in CI/.test(e.message) && /--ci/.test(String(e.hint ?? '')));
-    assert.equal(await call(compactCmds, 'compact', w.ctx, { ci: true }), 0);
+    await assert.rejects(() => call(compactCmds, 'maintain compact', w.ctx), (e: Error & { code?: string; hint?: string }) => e.code === 'REFUSED' && /only in CI/.test(e.message) && /--ci/.test(String(e.hint ?? '')));
+    assert.equal(await call(compactCmds, 'maintain compact', w.ctx, { ci: true }), 0);
     assert.deepEqual(w.out, ['nothing to compact']);
   } finally { if (saved === undefined) delete process.env.CI; else process.env.CI = saved; }
 });
@@ -74,7 +74,7 @@ test('compact refuses outside CI as a REFUSED error with a hint; --ci lifts the 
 test('compact rethrows an error that is not a refusal', async () => {
   const w = planWithEvents({});
   fs.rmSync(w.dir, { recursive: true, force: true });
-  await assert.rejects(() => call(compactCmds, 'compact', w.ctx), (e: Error & { code?: string }) => e.code !== 'REFUSED');
+  await assert.rejects(() => call(compactCmds, 'maintain compact', w.ctx), (e: Error & { code?: string }) => e.code !== 'REFUSED');
 });
 
 // ---- map
@@ -109,7 +109,7 @@ test('trust prints no target when the display pattern refuses what the trust lis
     if (this.source.startsWith('^[a-z][a-z0-9-]{0,23}:') && s === 'github:acme/web') { seen++; return seen === 1 ? realTest.call(this, s) : false; }
     return realTest.call(this, s);
   };
-  try { assert.equal(await call(trustCmds, 'trust', ctx, {}, ['github:acme/web']), 0); } finally { RegExp.prototype.test = realTest; }
+  try { assert.equal(await call(trustCmds, 'setup trust', ctx, {}, ['github:acme/web']), 0); } finally { RegExp.prototype.test = realTest; }
   assert.equal(seen, 2);
   assert.match(out[0] ?? '', /^trusted \(recorded in .+, outside the work tree\)$/);
   assert.doesNotMatch(out[0] ?? '', /github:acme\/web \(/);
@@ -124,7 +124,7 @@ function uWorld(config: unknown = {}, stdin: object = { isTTY: false }): World {
   const out: string[] = [];
   return { root, dir, out, ctx: { root, dir, flags: {}, env: {}, stdin, config: () => config, io: { out: (s: string) => out.push(s), err: () => undefined } } };
 }
-const uninstall = (w: World, values: object = {}): Promise<number> => call(uninstallCmds, 'uninstall', w.ctx, values);
+const uninstall = (w: World, values: object = {}): Promise<number> => call(uninstallCmds, 'setup uninstall', w.ctx, values);
 const rd = (...p: string[]): string => fs.readFileSync(path.join(...p), 'utf8');
 const canChmod = process.platform !== 'win32' && process.getuid?.() !== 0;
 

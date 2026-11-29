@@ -59,10 +59,11 @@ export function makeCollector({ maxStored = MAX_STORED, strict = false }: { maxS
 
 /** The text to print for collected output, or '' when there is none. --json: ALWAYS the v2 envelope (docs/CONTRACT.md: on any command),
  * with the command's structured data when it gave one, else { lines } (an empty list when the command printed nothing or failed first). */
-export function render(col: ReturnType<typeof makeCollector>, { name, code, json = false, verbose = false, fresh = null }: { name: string | undefined; code: number; json?: unknown; verbose?: unknown; fresh?: unknown }): string {
+export function render(col: ReturnType<typeof makeCollector>, { name, code, json = false, verbose = false, fresh = null, error }: { name: string | undefined; code: number; json?: unknown; verbose?: unknown; fresh?: unknown; error?: string }): string {
   // guardOutput (lib/sanitize.ts) over all collected lines at once (a fence may span several out() calls): a fence tag that is not part
   // of one of our own fences is neutralized here, whatever the command printed.
   const text = clean(guardOutput(col.lines.join('\n'))), st = col.structured;
+  if (json && error !== undefined) return envelope(name, { lines: text ? text.split('\n') : [], error }, { ok: false, exit: code, fresh }); // a failure carries its one-line message in the envelope as well as on stderr
   if (json && st) return envelope(name, st.data, { ok: code === 0, exit: code, fresh, next: st.next });
   const all = text ? text.split('\n') : [];
   if (json) return envelope(name, { lines: col.dropped ? [...all, `... ${col.dropped} more`] : all }, { ok: code === 0, exit: code, fresh });
@@ -129,9 +130,10 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
     if (hook) return EXIT.OK;
     code = exitCodeOf(e);
     if (e instanceof FormatError) e.message = relDir(shown, e.message); // doctor: lib format errors thrown by the command itself
-    const out = render(col, { name: cmdName, code, json: jsonAsked(), verbose: values.verbose, fresh: freshOf(shown) });
+    const lines = errorLines(e, { command, root: shown?.root }), message = (lines[0] ?? '').replace(/^error: /, '');
+    const out = render(col, { name: cmdName, code, json: jsonAsked(), verbose: values.verbose, fresh: freshOf(shown), error: message });
     if (out) io.out(out);
-    for (const l of errorLines(e, { command, root: shown?.root })) io.err(l);
+    for (const l of lines) io.err(l);
     return code;
   }
   const out = render(col, { name: cmdName, code, json: values.json, verbose: values.verbose, fresh: freshOf(shown) });

@@ -61,10 +61,10 @@ test('--track refuses a second Jira key for one ticket and a second ticket for o
   assert.equal(xrefs(d), before);
 });
 
-test('the DOUBLE_PLACED_WORK hint names sp-link --track', () => {
+test('the DOUBLE_PLACED_WORK hint names record link plan --track', () => {
   const d = repo();
   writePlanFile(path.join(d, '.plangraph'), 'schedule.jsonl', jl([{ key: 'sp:a/1', owner: 'Ana', sprint: 1 }, { key: 'J-1', owner: 'Ana', sprint: 1 }]));
   assert.equal(run(d, ['record', 'link', 'plan', 'sp:a/1', '--track', 'J-1']).status, 0);
   const r = run(d, ['maintain', 'build']);
-  assert.match(r.stdout + r.stderr, /DOUBLE_PLACED_WORK.*`sp-link --track`/);
+  assert.match(r.stdout + r.stderr, /DOUBLE_PLACED_WORK.*`record link plan --track`/);
 });

@@ -34,7 +34,7 @@ test('ticket --depth reaches further links, --jira is passed to the readiness pa
 test('ticket --json keys each section; an unknown key and a missing key are usage errors', async () => {
   const d = copy(), j = json(await run(d, ['ticket', 'T-5', '--json']));
   assert.equal(j.ok, true);
-  assert.deepEqual(Object.keys(j.data).sort(), ['chain', 'context', 'links', 'ready', 'ticket']);
+  assert.deepEqual(Object.keys(j.data).sort(), ['chain', 'context', 'found', 'links', 'ready', 'ticket']);
   const gone = await run(d, ['ticket', 'NOPE-1']);
   assert.equal(gone.code, 0);
   assert.equal(text(gone), 'not in the plan');
@@ -75,7 +75,7 @@ test('status --ready with no filter lists every task that can start now; a perso
 test('status --person NAME gives that person; --ready with --person narrows the ready list', async () => {
   const d = copy(), ctx = text(await run(d, ['ticket', 'T-6'])), owner = /\| ([^|]+) \| S\d+/.exec(sectionLines(ctx, 'context').join('\n'))?.[1]?.trim() ?? '';
   const p = await run(d, ['status', '--person', owner || 'nobody']);
-  assert.ok(p.code === 0 || p.code === 2);
+  assert.ok(p.code === 0 || p.code === 1 || p.code === 2); // 1: a name the plan never placed work with
   const r = await run(d, ['status', '--ready', '--person', owner || 'nobody']);
   assert.ok(r.code === 0 || r.code === 1 || r.code === 2);
 });
@@ -157,7 +157,8 @@ test('explain lists every command by job, resolves one to three words, and rejec
   const gone = await run(d, ['explain', 'flow-done']);
   assert.equal(gone.code, 2);
   assert.match(gone.err.join(' '), /did you mean flow done/);
-  assert.equal((await run(d, ['explain', 'flow', 'done', 'extra'])).code, 2);
+  assert.equal((await run(d, ['explain', 'flow', 'done', 'extra'])).code, 0); // words after a resolved command are its arguments: the command is explained
+  assert.equal((await run(d, ['explain', 'nonesuch', 'done'])).code, 2);
   const j = json(await run(d, ['explain', '--json']));
   const cmds = j.data.commands as { name: string; risk: string }[];
   assert.equal(cmds.length, registry.size);

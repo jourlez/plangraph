@@ -26,6 +26,7 @@ export { capOf } from '../../lib/model.ts';
 export const SEED = path.join(import.meta.dirname, '../../seed/learnings.seed.jsonl');
 export const CUR = "version='current'";
 export const KEY_RE = /^[A-Z][A-Z0-9]*-\d+$/;
+export { isTicketKey } from './keys.ts';
 export const MAX_DATA = 64 * 1024 * 1024;
 // Every file the index and the open-items list are derived from (the card's freshness line and `card --line` use the same list).
 export const SRC_FILES = Object.freeze(SRC_KINDS.map(kindFile));

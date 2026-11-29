@@ -97,7 +97,7 @@ export async function runRefresh(ctx: Ctx, { fast = false, budgetMs = DEFAULT_BU
       try {
         const quiet = { ...ctx, io: quietIo() } as Ctx;
         if (deps.syncFetch) await deps.syncFetch(quiet);
-        else await ((await import('./sync-fetch.ts')).commands['sync-fetch']!.run as (c: Ctx, a: Args) => unknown)(quiet, { values: {}, positionals: [] });
+        else await (((await import('./sync-fetch.ts')).commands['ingest fetch'] as { run: unknown }).run as (c: Ctx, a: Args) => unknown)(quiet, { values: {}, positionals: [] });
       } catch { /* a fetch failure never fails the session; the cache and the index stay as they were */ }
     };
     if (!(await step('fetch', fetchStep))) return;
@@ -117,7 +117,7 @@ async function refresh(ctx: Ctx, args: Args<Values>): Promise<number> {
 
 const B = { type: 'boolean' };
 export const commands: CommandMap = {
-  refresh: {
+  'maintain refresh': {
     run: refresh as never, positionals: [0, 0], writes: 'file', guard: 'none', options: { fast: B, budget: { type: 'integer', min: 1, max: 600 }, quiet: B },
     summary: '[--fast] [--budget SECONDS] [--quiet]: rebuild a stale index, fetch trusted targets (not with --fast), refresh the git-ignored live documents; silent, never fails with --quiet',
   },

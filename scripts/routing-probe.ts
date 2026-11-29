@@ -11,7 +11,7 @@ import { spawn, spawnSync } from 'node:child_process';
 export interface Expect { skill?: string[]; cmd?: string[]; none?: boolean }
 export interface Result { skill: string | null; cmd: string | null }
 
-/** First Skill and first plangraph command of a `claude -p --output-format stream-json` transcript. Pure. */
+/** First plangraph Skill and first plangraph command of a `claude -p --output-format stream-json` transcript. Pure. */
 export function parseStream(text: string): Result {
   let skill: string | null = null, cmd: string | null = null;
   for (const line of text.split('\n')) {
@@ -20,7 +20,7 @@ export function parseStream(text: string): Result {
     if (j.type !== 'assistant') continue;
     for (const c of j.message?.content ?? []) {
       if (c.type !== 'tool_use') continue;
-      if (c.name === 'Skill' && skill === null && typeof c.input?.skill === 'string') skill = c.input.skill.replace(/^plangraph:/, '');
+      if (c.name === 'Skill' && skill === null && typeof c.input?.skill === 'string' && !/^(?!plangraph:)[^:]+:/.test(c.input.skill)) skill = c.input.skill.replace(/^plangraph:/, ''); // another plugin's skill is not a plangraph route
       if (c.name === 'Bash' && cmd === null && typeof c.input?.command === 'string') {
         const m = /(?:^|[\s;&|(])(?:node\s+\S*\/)?plangraph\s+([a-z][a-z-]*)/.exec(c.input.command);
         if (m) cmd = m[1] as string;
@@ -45,7 +45,7 @@ async function main(): Promise<number> {
   const design = arg('design') === 'old' ? 'old' : 'new', plugin = arg('plugin'), model = arg('model', 'haiku') as string, jobs = Number(arg('jobs', '3')), outFile = arg('out');
   if (design === 'new' && !plugin) { process.stderr.write('--plugin DIR is required for --design new\n'); return 2; }
   const root = path.resolve(import.meta.dirname, '..');
-  const fx = JSON.parse(fs.readFileSync(path.join(root, 'test/fixtures/routing-probe.json'), 'utf8')) as { workspace: { plan: string }; cases: { id: string; say: string; new: Expect; old: Expect }[] };
+  const fx = JSON.parse(fs.readFileSync(path.join(root, 'test/fixtures/routing-probe.json'), 'utf8')) as { workspace: { plan: string }; cases: { id: string; say: string; new: Expect; old?: Expect }[] };
   const bin = fs.readdirSync(path.join(os.homedir(), '.vscode/extensions')).filter((d) => d.startsWith('anthropic.claude-code-')).sort().map((d) => path.join(os.homedir(), '.vscode/extensions', d, 'resources/native-binary/claude')).filter((p) => fs.existsSync(p)).at(-1);
   if (!bin) { process.stderr.write('no claude binary found\n'); return 3; }
   // the workspace: a git repo with one superpowers plan, taken in with the CLI of the design under test (the old CLI for the baseline)
@@ -78,7 +78,9 @@ async function main(): Promise<number> {
   const queue = [...fx.cases];
   await Promise.all(Array.from({ length: Math.max(1, jobs) }, async () => {
     for (let c = queue.shift(); c; c = queue.shift()) {
-      const { r } = await runCase(c), expect = c[design];
+      const expect = c[design];
+      if (!expect) continue; // a case written for the new design only is skipped by --design old
+      const { r } = await runCase(c);
       results.push({ id: c.id, say: c.say, expect, r, ok: grade(expect, r) });
     }
   }));

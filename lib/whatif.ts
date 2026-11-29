@@ -14,7 +14,7 @@ import type { Model, Placement, Ticket } from './model.ts';
 import { verifyPlan } from './verify.ts';
 import type { Violation } from './verify.ts';
 import { isClosed, frozenTest } from './frozen.ts';
-import { ident } from './sanitize.ts';
+import { ident, oneLine } from './sanitize.ts';
 import { blockedRow, sprintIsClosed } from './graph/blockers.ts';
 import { REL_SEMANTICS } from './graph/files.ts';
 import type { NodeType } from './graph/files.ts';
@@ -665,8 +665,9 @@ export function renderRelieve(r: RelieveResult, { cmd, limit = 15, keys = 5, nam
 export function renderWhatif(r: WhatifView, opts: { limit?: number } = {}): string {
   const lim = opts.limit ?? 8;
   const mv = r.ripple && r.ripple[0];
-  const head = mv ? `${mv.key} -> ${ident(mv.to.owner, 40)} S${mv.to.sprint}` : (r.reasons[0]?.key ?? '?');
-  const rs = r.reasons.map((x) => `${x.code} ${x.key} (${x.detail})`);
+  // keys and names reach this line from the command line (an unknown key, a person that does not exist) or from plan data: one line, no angle brackets, fenced when changed
+  const head = mv ? `${ident(mv.key, 120)} -> ${ident(mv.to.owner, 40)} S${mv.to.sprint}` : ident(r.reasons[0]?.key ?? '?', 120);
+  const rs = r.reasons.map((x) => `${x.code} ${ident(x.key, 120)} (${oneLine(x.detail, 300)})`);
   const shown = rs.slice(0, lim).join(' | ') + (rs.length > lim ? ` | ... ${rs.length - lim} more` : '');
   const warn = r.reasons.length && r.reasons.every((x) => x.warn);
   if (r.ok) {
@@ -685,7 +686,7 @@ export function renderWhatif(r: WhatifView, opts: { limit?: number } = {}): stri
     const need = g.flags && g.flags.length ? `; apply with ${g.flags.map((f) => `--${f}`).join(' ')}` : '';
     s += ` Fix: ${at} (${g.shifts} ${g.shifts === 1 ? 'other shifts' : 'others shift'}, ${g.ownerChanges} owner changes${need}).`;
   } else if (g && g.none) s += ' Fix: none found; try --earlier or --owner-change.';
-  else if (r.reasons[0] && r.reasons[0].fix) s += ` Fix: ${r.reasons[0].fix}.`;
+  else if (r.reasons[0] && r.reasons[0].fix) s += ` Fix: ${oneLine(r.reasons[0].fix, 300)}.`;
   if (r.notes?.length) s += ` Note: ${r.notes.join('; ')}.`;
   if (r.touches) s += ` ${r.touches}`;
   return s;

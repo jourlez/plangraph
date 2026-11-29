@@ -59,7 +59,7 @@ function project({ runner = jiraPages(), config = {}, shallow = false }: Opts = 
   const hooks: { afterStep?: (s: string) => void } = {};
   const fetchDeps = { github: () => offline, atlassian: { tenant: () => 'cloud-1234', runner: async () => runner } };
   const ctx = { ...makeContext({ cwd: root, env, now: () => NOW, io: { out: (l) => out.push(l), err: (l) => err.push(l), data: (d) => data.push(d) } }), fetchDeps, takeoverHooks: hooks } as never;
-  const go = (values: object = {}) => (commands.takeover as { run: (c: never, a: never) => Promise<number> }).run(ctx, { values, positionals: [] } as never);
+  const go = (values: object = {}) => (commands['setup takeover'] as { run: (c: never, a: never) => Promise<number> }).run(ctx, { values, positionals: [] } as never);
   const state = () => JSON.parse(fs.readFileSync(path.join(dir, 'cache', 'takeover.json'), 'utf8')) as { done: string[]; failed: { step: string; reason: string }[]; questions: { id: string; text: string }[]; skipped?: { step: string; reason: string }[]; capped?: boolean };
   return { root, dir, ctx, out, err, data, hooks, go, state, repo };
 }
@@ -75,9 +75,9 @@ const snapshot = (root: string): Map<string, string> => {
 };
 
 test('takeover is a writer command named takeover with no positionals', () => {
-  assert.equal(commands.takeover?.writes, 'text');
-  assert.equal(commands.takeover?.guard, 'strict');
-  assert.deepEqual(commands.takeover?.positionals, [0, 0]);
+  assert.equal(commands['setup takeover']?.writes, 'text');
+  assert.equal(commands['setup takeover']?.guard, 'strict');
+  assert.deepEqual(commands['setup takeover']?.positionals, [0, 0]);
 });
 
 test('a full run: stack facts, module facts, decisions, requirements, a plan with links and a map under its bound', async () => {

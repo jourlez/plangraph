@@ -1,6 +1,6 @@
 // The definition of ready lives in ONE pure function (lib/ready.ts): `plangraph ticket` and `plangraph docs report` both call it.
 // A ticket whose own status is closed (Jira status in Done + config.closed_statuses, or an sp: task with impl_status done) is DONE: not
-// ready to start (exit 1, a negative answer) and not under "Can start today". `plangraph status --blockers` stays the stored verdict list.
+// ready to start (exit 1, a negative answer) and not under "Can start today". `plangraph status --blockers` lists what cannot start now and leaves done tickets out.
 // Not covered here: the readiness rules over a generated plan against the CLI and an independent brute-force oracle (test/report.test.ts).
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -75,10 +75,10 @@ test('plangraph ticket on a Done ticket says DONE with exit 1 (a negative answer
   assert.equal(r.status, 0); assert.match(r.stdout, /^READY TO START R-1$/m);
 });
 
-test('report leaves done tickets out of Can start today; blockers keeps listing stored verdicts (a Closed BLOCKED ticket included)', () => {
+test('report leaves done tickets out of Can start today; status --blockers lists what cannot start now (a Closed BLOCKED ticket is done, so left out)', () => {
   const b = run('status', '--blockers');
   assert.equal(b.status, 0);
-  assert.equal(b.stdout, '2 tickets not READY\nBLOCKED (2): B-1 D-2\n', 'blockers is the verdict list (evals/ truth depends on it)');
+  assert.equal(b.stdout, '2 tickets cannot start now\nB-1: verdict BLOCKED\nW-1: waits for R-1\n', 'a verdict that is not READY and a producer not done, each with its reason; D-2 is closed');
   const m = buildModel({ tickets: TICKETS, edges: EDGES, config: CONFIG, schedule: TICKETS.map((t) => ({ key: t.key, owner: 'Ana', sprint: 1 })) });
   const rep = buildReport(m, {});
   assert.deepEqual(rep.data.ready.keys, ['R-1']);

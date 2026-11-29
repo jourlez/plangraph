@@ -360,14 +360,14 @@ test('open-items is strict on the data format whenever it writes (--write, --clo
   }
 });
 
-test('neighbors depth is a whole number from 0 to 50; maintain schedule refuses "current", long names and a bad row shape', () => {
+test('ticket --depth is a whole number from 1 to 20; maintain schedule refuses "current", long names and a bad row shape', () => {
   const d = repo(), b = path.join(d, '.plangraph');
-  for (const depth of ['51', '1.5', '999', 'x', '１']) {
+  for (const depth of ['0', '21', '51', '1.5', '999', 'x', '１']) {
     const r = run(d, ['ticket', 'T-1', `--depth=${depth}`]);
-    // a whole number outside 0..50 is the command's own error; a non-integer is refused earlier, by the option parser
-    assert.equal(r.status, 2, depth); assert.equal(r.stderr, /^\d+$/.test(depth) ? 'error: depth must be a whole number from 0 to 50\ntry: plangraph explain ticket\n' : 'error: --depth: expected an integer\ntry: plangraph explain ticket\n', depth);
+    // a whole number outside 1..20 is the command's own error; a non-integer is refused earlier, by the option parser
+    assert.equal(r.status, 2, depth); assert.equal(r.stderr, /^\d+$/.test(depth) ? 'error: --depth must be a whole number from 1 to 20\ntry: plangraph explain ticket\n' : 'error: --depth: expected an integer\ntry: plangraph explain ticket\n', depth);
   }
-  assert.equal(run(d, ['ticket', 'T-1', '--depth=0']).status, 0); assert.equal(run(d, ['ticket', 'T-1', '--depth=50']).status, 0);
+  assert.equal(run(d, ['ticket', 'T-1', '--depth=1']).status, 0); assert.equal(run(d, ['ticket', 'T-1', '--depth=20']).status, 0);
   const rows = genPlan({ n: 12, people: 2, seed: 3 }).schedule.map((s) => ({ item: s.key, owner: s.owner, sprint: s.sprint }));
   fs.writeFileSync(path.join(d, 's.json'), JSON.stringify(rows));
   const before = fs.readFileSync(path.join(b, INDEX_FILE));

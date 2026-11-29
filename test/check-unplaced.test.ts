@@ -43,7 +43,7 @@ test('check --json carries the structured counts, with `unplaced`', () => {
   const run = plan([tk('A-1'), tk('A-2'), tk('A-3')], [at('A-1', 'Ana', 1)]);
   const j = JSON.parse(run('check', '--json').stdout);
   assert.equal(j.ok, false); assert.equal(j.exit, 1);
-  assert.deepEqual(j.data, { tickets: 1, links: 0, violations: 0, overCap: 0, loopFree: true, lastSprint: 1, unplaced: 2 });
+  assert.deepEqual(j.data, { mode: 'rules', tickets: 1, links: 0, violations: 0, overCap: 0, loopFree: true, lastSprint: 1, unplaced: 2 });
   assert.deepEqual(j.next, ['plangraph check --independent']);
   const ok = JSON.parse(plan([tk('A-1')], [at('A-1', 'Ana', 1)])('check', '--json').stdout);
   assert.deepEqual([ok.ok, ok.data.unplaced, ok.next], [true, 0, []]);

@@ -2,7 +2,7 @@
 // through the vendor tool). Every title, summary, requirement and command from the plan or a tracker prints inside a fence.
 import { oneLine, fenceInline, ident } from '../../lib/sanitize.ts';
 import { deriveAll } from '../../lib/flow/state.ts';
-import { depsFromModel } from '../../lib/flow/deps.ts';
+import { depsFromModel, planEpics } from '../../lib/flow/deps.ts';
 import { buildBrief } from '../../lib/flow/brief.ts';
 import { rtm } from '../../lib/flow/rtm.ts';
 import { actions } from '../../lib/flow/actions.ts';
@@ -19,7 +19,7 @@ type V = { for?: string; limit?: number; req?: string };
 function next(ctx: Ctx, args: Args<V>): number {
   const { model, extras } = loadFlow(ctx), me = args.values.for, limit = args.values.limit ?? 10;
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw usage('--limit must be a whole number from 1 to 200');
-  const keys = [...model.tickets.keys()].filter((k) => !isClosed(model, k)).sort(cmp);
+  const epics = planEpics(model), keys = [...model.tickets.keys()].filter((k) => !isClosed(model, k) && !epics.has(k)).sort(cmp); // a plan epic groups tasks and is never work
   const st = deriveAll(keys, extras.events, depsFromModel(model), { now: ctx.now() });
   const rows = keys.filter((k) => st.get(k)?.state === 'ready').map((k) => ({ k, owner: String(model.sched.get(k)?.owner ?? ''), sprint: Number(model.sched.get(k)?.sprint ?? 1e9), t: model.tickets.get(k)?.summary ?? '' }));
   rows.sort((a, b) => Number(Boolean(me) && b.owner === me) - Number(Boolean(me) && a.owner === me) || a.sprint - b.sprint || cmp(a.k, b.k));
@@ -36,6 +36,7 @@ function brief(ctx: Ctx, args: Args): number {
   if (!key) throw usage('usage: plangraph flow brief KEY [-v]');
   const { model, extras } = loadFlow(ctx);
   needTask(model, key);
+  if (planEpics(model).has(key)) throw usage(`${oneLine(key, 80)} is a plan epic, not a task: plangraph flow next lists the tasks to brief`);
   const files = [...new Set(extras.repos.flatMap((r) => r.touched[key] ?? []))].sort(cmp);
   const b = buildBrief(model, key, { requirements: extras.requirements, decisions: extras.decisions, repos: extras.repos as unknown as Repo[], links: extras.links, task: { files } });
   const fz = (s: string): string => fenceInline(s, 300); // the text of a plan, a tracker or a repository is fenced in the data as it is in the text

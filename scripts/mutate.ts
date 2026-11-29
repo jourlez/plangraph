@@ -43,7 +43,6 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ['lib/openitems.ts', "(o.status === 'done' && !pruneClosed)", "(o.status === 'done')", [OI]],
   ['lib/sanitize.ts', ".replace(/[<>]/g, '?')", ".replace(/[<]/g, '?')", SAN],
   ['lib/sanitize.ts', '.slice(0, 8) !== m[1]) continue;', '.slice(0, 8) !== m[1] && false) continue;', SAN],
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: the text of the source line that is mutated
   ['src/db.ts', 'h.update(`${rel}\\0${(files.get(rel) as SrcRow).hash}\\0`);', 'h.update(`${rel}\\0`);', [...DB, 'test/index-incremental.test.ts']], // the fingerprint covers the content hash of every source file
   ['src/db.ts', "if (h.stale) h.exec('PRAGMA query_only = ON');", 'if (h.stale) { /* query_only left off */ }', DB],
   ['src/db.ts', 'info.some((c) => c.hidden !== 0) || ', '', DB],

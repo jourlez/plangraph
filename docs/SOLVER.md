@@ -268,7 +268,7 @@ The venv base (no uv) is `$CLAUDE_PLUGIN_DATA` when it is an absolute path, else
 which the launcher would run, so before the venv is first used the base must be a real directory (not a symlink) owned by you without group or
 world write; a missing base is created `0700` (`umask 077`). A group- or world-writable `$CLAUDE_PLUGIN_DATA` (Claude Code creates it with the
 default mode, so `775` under umask `002`) is not an error: the launcher prints one stderr line and uses `~/.cache/plangraph` instead, and never
-changes the other directory (the Node compile cache does the same, decision D19). Any other untrusted base (a symlink, not a
+changes the other directory (the Node compile cache does the same). Any other untrusted base (a symlink, not a
 directory, owned by another user, or `~/.cache/plangraph` itself writable by others) exits 3 with one line naming the reason; only the writable
 case names the fix, `chmod go-w <dir>`. The check uses `find` and `id`; when either is missing it fails closed. An existing `<base>/venv` and its
 `bin` directory must pass the same check before the venv is first used; one that fails (writable by others, a symlink, not a directory) is
@@ -385,5 +385,5 @@ setting; "after" has both.
 
 What this shows: the re-proof is cheap. It costs only the time it takes from the next stage (a few owner changes), never the end sprint. The
 presolve setting is expensive. It doubles or triples a proved stage's time at 60 tickets. At 150 tickets the end-sprint stage no longer proves
-within its budget and ends 2 to 3 sprints later. `HINT_NO_INCLUSION` at the top of `bin/plangraph-solve` is therefore `False` by default (decision of the 0.3.0 controller): the audit and the unhinted re-proof
+within its budget and ends 2 to 3 sprints later. `HINT_NO_INCLUSION` at the top of `bin/plangraph-solve` is therefore `False` by default: the audit and the unhinted re-proof
 of every hinted OPTIMAL keep the result honest, and the switch stays for anyone who prefers the upstream workaround over the schedule quality.

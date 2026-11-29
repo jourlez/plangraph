@@ -40,13 +40,13 @@ function fixture(config: object, deps: { github?: Runner; jira?: Runner; conflue
   const rows = (n: string) => fs.readFileSync(cache(n), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   return { ctx, root, dir, env, out, err, cache, rows };
 }
-const run = (ctx: never, values: object = {}) => (commands['sync-fetch'] as { run: (c: never, a: never) => Promise<number> }).run(ctx, { values, positionals: [] } as never);
+const run = (ctx: never, values: object = {}) => (commands['ingest fetch'] as { run: (c: never, a: never) => Promise<number> }).run(ctx, { values, positionals: [] } as never);
 const GH = { fetch: { github: ['example/widgets'] }, jira: { tenant: 'acme', jql: 'project = ABC' } };
 const TRUST_GH = 'plangraph setup trust github:example/widgets';
 
 test('sync-fetch is a writer command named sync-fetch with no positionals', () => {
-  assert.notEqual(commands['sync-fetch']?.writes, 'none');
-  assert.deepEqual(commands['sync-fetch']?.positionals, [0, 0]);
+  assert.notEqual(commands['ingest fetch']?.writes, 'none');
+  assert.deepEqual(commands['ingest fetch']?.positionals, [0, 0]);
 });
 
 test('an untrusted target is refused, the exact trust line is printed and no request is made', async () => {

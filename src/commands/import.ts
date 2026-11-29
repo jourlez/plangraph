@@ -95,7 +95,7 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
 
 const S = { type: 'string' };
 export const commands: CommandMap = {
-  import: {
+  'ingest saved': {
     run: importCmd as never, positionals: [0, Infinity], writes: 'text', guard: 'soft',
     options: { sys: S, tenant: S, ledger: S },
     summary: '--sys jira|sp|generic|github FILE... [--tenant ALIAS] [--ledger FILE]: saved tool output to observations in the git-ignored cache (advisory; never writes plan files)',

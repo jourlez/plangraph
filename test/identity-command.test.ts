@@ -28,7 +28,7 @@ const call = (cmds: typeof readCmds, name: string, ctx: never, positionals: stri
 
 test('commands are declared: identity read-only, record link person a writer', () => {
   assert.equal(readCmds.identity?.writes, 'none');
-  assert.notEqual(writeCmds['identity-map']?.writes, 'none');
+  assert.notEqual(writeCmds['record link person']?.writes, 'none');
 });
 test('identity propose prints proposals and writes nothing; --sys filters', async () => {
   const f = fixture();
@@ -43,7 +43,7 @@ test('identity propose prints proposals and writes nothing; --sys filters', asyn
 });
 test('record link person writes the map (0600); identity list shows it', async () => {
   const f = fixture();
-  assert.equal(await call(writeCmds, 'identity-map', f.ctx, ['jira:acme:Ana Lopez', 'ana']), 0);
+  assert.equal(await call(writeCmds, 'record link person', f.ctx, ['jira:acme:Ana Lopez', 'ana']), 0);
   assert.equal(fs.statSync(path.join(f.dir, 'cache/identities.json')).mode & 0o777, 0o600);
   assert.deepEqual(readIdentityMap(f.dir).byRef, { 'jira:acme:Ana Lopez': 'ana' });
   await call(readCmds, 'identity', f.ctx, ['list']);
@@ -51,7 +51,7 @@ test('record link person writes the map (0600); identity list shows it', async (
 });
 test('record link person of an unknown person exits 2 and writes nothing', async () => {
   const f = fixture();
-  await assert.rejects(async () => call(writeCmds, 'identity-map', f.ctx, ['r1', 'nobody']), (e: unknown) => e instanceof PlangraphError && e.exitCode === 2);
+  await assert.rejects(async () => call(writeCmds, 'record link person', f.ctx, ['r1', 'nobody']), (e: unknown) => e instanceof PlangraphError && e.exitCode === 2);
   assert.equal(fs.existsSync(path.join(f.dir, 'cache/identities.json')), false);
 });
 test('identity with no or an unknown subcommand is a usage error', async () => {

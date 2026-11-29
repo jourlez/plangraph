@@ -63,27 +63,27 @@ test('m5: done by a non-holder is refused too; a non-held state is open to every
 
 test('m5: flow progress, flow done and flow claim by another actor exit 2 naming the holder; --force goes through and is recorded', async () => {
   const f = flowFixture({ n: 3 });
-  assert.equal(await run(f, claim, 'flow-claim', ['T-1'], { by: 'ana' }), 0);
-  assert.equal(await run(f, progress, 'flow-progress', ['T-1'], { to: 'in_progress', by: 'ben' }), 2);
+  assert.equal(await run(f, claim, 'flow claim', ['T-1'], { by: 'ana' }), 0);
+  assert.equal(await run(f, progress, 'flow progress', ['T-1'], { to: 'in_progress', by: 'ben' }), 2);
   assert.match(f.err.join('\n'), /held by ana/);
-  assert.equal(await run(f, done, 'flow-done', ['T-1'], { by: 'ben', evidence: ['test:x'] }), 2);
-  assert.equal(await run(f, progress, 'flow-progress', ['T-1'], { to: 'ready', by: 'ben' }), 2);
+  assert.equal(await run(f, done, 'flow done', ['T-1'], { by: 'ben', evidence: ['test:x'] }), 2);
+  assert.equal(await run(f, progress, 'flow progress', ['T-1'], { to: 'ready', by: 'ben' }), 2);
   assert.equal(readEvents(f.dir).filter((e) => e.by === 'ben').length, 0, 'the refused moves wrote nothing');
-  assert.equal(await run(f, progress, 'flow-progress', ['T-1'], { to: 'in_progress', by: 'ana' }), 0);
-  assert.equal(await run(f, progress, 'flow-progress', ['T-1'], { to: 'in_progress', by: 'ben', force: true }), 0);
+  assert.equal(await run(f, progress, 'flow progress', ['T-1'], { to: 'in_progress', by: 'ana' }), 0);
+  assert.equal(await run(f, progress, 'flow progress', ['T-1'], { to: 'in_progress', by: 'ben', force: true }), 0);
   const last = readEvents(f.dir).filter((e) => e.by === 'ben');
   assert.equal(last.length, 1);
   assert.equal(last[0]?.force, true, 'the forced event says so');
-  assert.equal(await run(f, progress, 'flow-progress', ['T-1'], { to: 'in_review', by: 'ana' }), 2, 'ana no longer holds it');
-  assert.equal(await run(f, claim, 'flow-claim', ['T-2'], { by: 'ana' }), 0);
-  assert.equal(await run(f, claim, 'flow-claim', ['T-2'], { by: 'cy' }), 2, 'DOUBLE_CLAIM without force');
-  assert.equal(await run(f, claim, 'flow-claim', ['T-2'], { by: 'cy', force: true }), 0, 'force takes a claim over');
-  assert.equal(await run(f, done, 'flow-done', ['T-2'], { by: 'cy', evidence: ['test:x'] }), 0, 'the new holder finishes it');
+  assert.equal(await run(f, progress, 'flow progress', ['T-1'], { to: 'in_review', by: 'ana' }), 2, 'ana no longer holds it');
+  assert.equal(await run(f, claim, 'flow claim', ['T-2'], { by: 'ana' }), 0);
+  assert.equal(await run(f, claim, 'flow claim', ['T-2'], { by: 'cy' }), 2, 'DOUBLE_CLAIM without force');
+  assert.equal(await run(f, claim, 'flow claim', ['T-2'], { by: 'cy', force: true }), 0, 'force takes a claim over');
+  assert.equal(await run(f, done, 'flow done', ['T-2'], { by: 'cy', evidence: ['test:x'] }), 0, 'the new holder finishes it');
 });
 
 test('m5: an event written without force carries no force field', async () => {
   const f = flowFixture({ n: 3 });
-  assert.equal(await run(f, claim, 'flow-claim', ['T-2'], { by: 'ana' }), 0);
+  assert.equal(await run(f, claim, 'flow claim', ['T-2'], { by: 'ana' }), 0);
   assert.equal(Object.hasOwn(readEvents(f.dir)[0] as object, 'force'), false);
   void appendEvent;
 });

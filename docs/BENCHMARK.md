@@ -47,7 +47,7 @@ The prefix bisect (next section) found three flaws in the pilot; all are fixed i
 
 ## Ruling
 
-Final live pass, native binary 2.1.332, owner's login, `--parallel` 4 to 6, one repeat per cell (the controller trimmed the matrix to control cost). Wilson 95 percent intervals. Medians over cells; cost is the binary's list-price `total_cost_usd`.
+Final live pass, native binary 2.1.332, owner's login, `--parallel` 4 to 6, one repeat per cell (the matrix was trimmed to control cost). Wilson 95 percent intervals. Medians over cells; cost is the binary's list-price `total_cost_usd`.
 
 What ran (cells with a clean result, repeat 0):
 - Graph questions: 213 questions x arms {baseline, graph (hooks on, MCP off, as in the pilot), graph-pull-only} x {sonnet, haiku} = 1,278 cells, plus opus on a 40-question stratified subset (every 5th or 6th question, `--tasks`; 38 per arm completed in the ids list, 114 cells). Not 3 repeats.
@@ -89,7 +89,7 @@ Plain statement of results
 - The only supported claim is negative: the default maintain hook lowered accuracy on multi-blocker questions in this synthetic project.
 
 Caveats
-- One repeat per cell; coding n=30 per arm gives intervals of about 25 points. Haiku coding was not run. Opus ran a subset (38 per arm). The matrix was trimmed from the planned three repeats and two coding repeats on the controller's order; sonnet and haiku graph results at one repeat already show identical ordering of arms.
+- One repeat per cell; coding n=30 per arm gives intervals of about 25 points. Haiku coding was not run. Opus ran a subset (38 per arm). The matrix was trimmed from the planned three repeats and two coding repeats to control cost; sonnet and haiku graph results at one repeat already show identical ordering of arms.
 - The graph project is synthetic and has 30 tickets; a larger real plan may favour the plugin, and the multi-hop questions were not separated out. The graph arm never loaded the MCP server.
 - Coding: 4 of 30 tasks (packaging-defer-parse-messages, packaging-free-threaded-tags, pluggy-declined-entrypoint, pluggy-entrypoint-truthiness) fail in every arm, and rich-split-graphemes-loop passed only in plugin-off; the 4 are not investigated (possibly hard or a descriptor problem) and move all arms equally.
 - Harness bugs found and fixed in this pass: (1) a copy of the cached workspace rewrote `<cache>.bench` paths inside `.venv/pyvenv.cfg`, so uv-managed python could not start: every Python hidden test and every agent test run failed (first Python cells, discarded and rerun); (2) the graph grader scored the sprint label `S1` wrong for the answer `1` (the graph store holds sprint numbers); graph rows were regraded from the stored reply with the fixed grader; (3) a non-JSON stream line made a whole run a harness error ("no result (exit 0)", 17 percent of plugin coding cells on the first attempt; errored cells were rerun); (4) added `graph-pull-only`, `--repeats` and `--tasks` for graph.

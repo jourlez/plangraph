@@ -101,7 +101,7 @@ test('repo link --auto refuses a TICKET, --conf or --why', async () => {
   for (const [pos, values] of [[['T-1'], { auto: true }], [[], { auto: true, conf: 0.5 }], [[], { auto: true, why: 'x' }]] as Array<[string[], object]>) {
     assert.equal(await link(f, pos, values), 2);
   }
-  assert.match(f.err.join('\n'), /repo link --auto takes no TICKET, REPO, --conf or --why/);
+  assert.match(f.err.join('\n'), /record link repo --auto takes no TICKET, REPO, --conf or --why/);
 });
 
 test('repo catalog reads owners from catalog-info.yaml: a dry run writes nothing, --write adds the row, a second write adds nothing', async () => {

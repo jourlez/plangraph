@@ -145,6 +145,40 @@ jobs:
       # native binary. No secret is in this step's environment, and the validator needs no login (measured).
       - name: claude plugin validate (pinned Claude Code, no login)
         run: npx --yes @anthropic-ai/claude-code@2.1.329 plugin validate . --strict
+      # the real install path on Linux: add this checkout as a marketplace, install the plugin through the pinned Claude Code (no login, an
+      # isolated config), then run the first-run flow with the installed copy of the plugin on a synthetic repository
+      - name: claude plugin install from this checkout and a first run with the installed plugin (pinned Claude Code, no login)
+        run: |
+          set -euo pipefail
+          base="$RUNNER_TEMP/install-check"
+          mkdir -p "$base/home" "$base/config" "$base/repo"
+          cc() { env "HOME=$base/home" "CLAUDE_CONFIG_DIR=$base/config" npx --yes @anthropic-ai/claude-code@2.1.329 "$@"; }
+          cc plugin marketplace add "$GITHUB_WORKSPACE"
+          cc plugin install plangraph@plangraph-marketplace
+          cc plugin list | grep -F "plangraph@plangraph-marketplace"
+          bin=$(ls "$base"/config/plugins/cache/plangraph-marketplace/plangraph/*/bin/plangraph)
+          test -x "$bin"
+          cd "$base/repo"
+          git init -q
+          mkdir -p docs/superpowers/plans
+          cat > docs/superpowers/plans/checkout.md <<'PLAN'
+          # Checkout Implementation Plan
+          ### Task 1: Payment client
+          **Interfaces:**
+          - Produces: `payClient`
+          ### Task 2: Checkout page
+          **Interfaces:**
+          - Consumes: Task 1
+          PLAN
+          git add .
+          git -c user.name=ci -c user.email=ci@example.test commit -q -m plan
+          "$bin" setup init > /dev/null
+          "$bin" ingest plan docs/superpowers/plans/checkout.md | grep -F "2 tasks, 1 edges"
+          "$bin" maintain build > /dev/null
+          "$bin" status --ready | grep -F "Payment client"
+          "$bin" ticket sp:checkout/2 | grep -F "NOT READY"
+          "$bin" check | grep -F "loop-free true"
+          "$bin" setup takeover --no-fetch | grep -F "gaps:"
   macos:
     name: macos tests (shard ${{ matrix.shard }}/2, node 26)
     runs-on: macos-latest

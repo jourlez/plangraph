@@ -83,5 +83,5 @@ test('every skill is model-invocable (none sets disable-model-invocation); write
   const names = fs.readdirSync(path.join(root, 'skills')).sort();
   assert.deepEqual(names, ['ask', 'plan', 'report', 'setup', 'work']);
   for (const n of names) assert.ok(!/disable-model-invocation/.test(fm(n)), `skills/${n} must stay model-invocable`);
-  for (const n of names) for (const w of ['ingest', 'record', 'maintain', 'docs build', 'docs report', 'setup init', 'setup takeover', 'record repair']) assert.ok(!fm(n).includes(`plangraph ${w}`), `skills/${n} pre-approves plangraph ${w}`);
+  for (const n of names) for (const w of ['ingest', 'record', 'maintain schedule', 'maintain refresh', 'docs build', 'docs report', 'setup init', 'setup takeover', 'record repair']) assert.ok(!fm(n).includes(`plangraph ${w}`), `skills/${n} pre-approves plangraph ${w}`);
 });

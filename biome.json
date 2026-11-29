@@ -42,9 +42,18 @@
 			"linter": { "rules": { "correctness": { "noPrecisionLoss": "off" } } }
 		},
 		{
-			"includes": ["test/**/*.ts", "evals/**/*.ts", "scripts/baseline.ts"],
+			"includes": ["test/**/*.ts", "evals/**/*.ts", "scripts/baseline.ts", "scripts/mutate.ts"],
 			"linter": {
 				"rules": { "suspicious": { "noTemplateCurlyInString": "off" } }
+			}
+		},
+		{
+			"includes": ["test/**/*.ts"],
+			"linter": {
+				"rules": {
+					"style": { "noNonNullAssertion": "off" },
+					"suspicious": { "noExplicitAny": "off" }
+				}
 			}
 		}
 	],

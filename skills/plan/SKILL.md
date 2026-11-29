@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Plan new work with plangraph from requirements or a superpowers plan, placing tickets in sprints, checking the schedule and capacity, re-verifying only the tickets whose inputs changed with a cost preview, applying a what-if repair, or running hands-off from a specification to a verified plan. Use when the owner has a new feature or project, a requirements document, wants tickets scheduled, a sprint plan or capacity checked, a replan after things changed, or says to run the autopilot. Not for answering questions, use ask, and not for writing code, use work.
+description: Plan new work into sprints, such as a new feature, a whole new product from a spec, fresh client requirements to fold into the current plan, or a replan after people are out or dates slip. Use when the owner wants it planned out, schedule the tickets, place the work in sprints, add these requirements, replan the rest or run it hands off, and a requirements document or superpowers plan becomes verified tickets with owners. Not for questions about an existing plan, use ask, and not for writing code, use work. Load it before replying, since placing tickets in sprints needs the plangraph commands.
 allowed-tools: Bash(plangraph setup doctor:*), Bash(plangraph status:*), Bash(plangraph ticket:*), Bash(plangraph graph:*), Bash(plangraph check:*), Bash(plangraph forecast:*), Bash(plangraph explain:*), mcp__*Atlassian*__getJiraIssue, mcp__*Atlassian*__searchJiraIssuesUsingJql
 ---
 
@@ -32,7 +32,7 @@ In this order:
 
 ## Apply a what-if
 
-Propose, the owner confirms, then apply. Run the dry run first (the host asks permission for it; that prompt is expected): `plangraph try KEY --to "Name" --sprint N` (or `plangraph try --relieve "Name" --sprint N`, or `plangraph try KEY --find`), report every broken rule with its fix, and ask for a clear yes. Only then run `plangraph record repair` with the same arguments (it changes the plan and prompts; never run it without the yes in this conversation, and never run a `--write` flag any other way). Never edit the schedule or the plan files by hand, and never write to Jira. After applying, run the upkeep routine.
+Propose, the owner confirms, then apply. Run the dry run first (the host asks permission for it; that prompt is expected): `plangraph try KEY --to "Name" --sprint N` (or `plangraph try --relieve "Name" --sprint N`, or `plangraph try KEY --find`), report every broken rule with its fix, and ask for a clear yes. Only then apply. The forms `--to`, `--sprint`, `--earlier`, `--slip`, `--owner-change` and `--strict` apply by running `plangraph record repair KEY` with the same arguments; `plangraph record repair` accepts nothing else (`--dry-run` is its preview). A slot that `plangraph try KEY --find` printed, or a move that `plangraph try --relieve` printed, is applied by running the `plangraph record repair` line printed for that slot or move, not by retyping `--find` or `--relieve`. Applying changes the plan and prompts; never run it without the yes in this conversation, and never run a `--write` flag any other way). Never edit the schedule or the plan files by hand, and never write to Jira. After applying, run the upkeep routine.
 
 ## Rules
 
@@ -48,5 +48,5 @@ Propose, the owner confirms, then apply. Run the dry run first (the host asks pe
 1. `plangraph maintain build`, then `plangraph check` (loops, caps, handoff rule).
 2. `plangraph check --stale`: verdicts whose inputs changed; replan only those (`references/replan.md`).
 3. `plangraph docs check`; if a document is stale, `plangraph docs build` (a refused hand edit is the owner's to resolve; never pass `--force` without asking).
-4. Record decisions and open questions: `plangraph record open-item` for a decision or fix owed, `plangraph record learning` for a rule worth keeping.
+4. Record decisions and open questions: `plangraph record open-item --register KEY KIND --text "..." --write` for a decision or fix owed (a bare `plangraph record open-item` only lists), `plangraph record learning --from-wolf HANDLE` to copy one OpenWolf rule worth keeping (only when the owner asks).
 5. Handoff with the `plangraph status --line` line: OpenWolf `/handoff` when OpenWolf is active (`protocol-only` means no hooks run, so this skill prompts for it), otherwise the repository's own handoff file (any name, never under `.wolf/`) or chat.

@@ -61,8 +61,8 @@ export function listSchedule(items: readonly HItem[], opts: HOpts): HResult {
       const i = by.get(k) as HItem; if (!i.deps.every((d) => done.has(d))) continue;
       if (!pick || ((tail.get(k) as number) > (tail.get(pick.key) as number)) || (tail.get(k) === tail.get(pick.key) && k < pick.key)) pick = i;
     }
-    const i = pick!; let s = first;
-    for (const d of i.deps) s = Math.max(s, sprint.get(d)! + (by.get(d)!.owner === i.owner ? 0 : 1));
+    const i = pick as HItem; let s = first;
+    for (const d of i.deps) s = Math.max(s, (sprint.get(d) as number) + ((by.get(d) as HItem).owner === i.owner ? 0 : 1));
     const c = capOf(opts.cap, i.owner);
     for (;; s++) { const u = used.get(`${i.owner}|${s}`) ?? 0; if (u === 0 ? true : u + i.sp <= c) break; }
     used.set(`${i.owner}|${s}`, (used.get(`${i.owner}|${s}`) ?? 0) + i.sp);

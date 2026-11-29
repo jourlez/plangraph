@@ -100,8 +100,7 @@ test('the report skill: name, description under 1,024 characters that names publ
   assert.match(fm, /^name: report$/m);
   const desc = /^description: (.*)$/m.exec(fm)![1]!;
   assert.ok(desc.length < 1024, String(desc.length));
-  assert.ok(desc.indexOf('publish') > 0);
-  assert.ok(desc.indexOf('mirror') > desc.indexOf('publish') && desc.indexOf('Confluence') > desc.indexOf('mirror'));
+  for (const w of ['publish', 'mirror', 'Confluence']) assert.ok(desc.includes(w), `the report description names ${w}`);
   assert.ok(m[2]!.split('\n').length < 500);
   const ref = fs.readFileSync(MIRRORS, 'utf8');
   for (const s of ['writeMode', 'SUGGEST', 'version.number', '409', 'Mirror of <repo path> at <fp>. Edit the source.']) assert.ok(ref.includes(s), s);

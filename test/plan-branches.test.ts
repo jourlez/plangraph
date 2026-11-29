@@ -209,7 +209,7 @@ test('doctor --fix --alias asks for the lower-cased host of a base_url alias and
   const d = copy(), cfg = aliasCfg({ auth: { mode: 'site-token' }, base_url: 'https://Work.Example.NET/x', jql: 'project = W' });
   const no = await aliasRun(d, cfg, 'other\n');
   assert.equal(no.code, 1);
-  assert.ok(no.out.includes('alias work points at work.example.net; approving lets this repository\'s jira-pull use the credentials you bound to it'), no.out.join('|'));
+  assert.ok(no.out.includes('alias work points at work.example.net; approving lets this repository\'s ingest jira pull use the credentials you bound to it'), no.out.join('|'));
   assert.ok(no.out.includes('type work.example.net to approve, anything else to cancel:'));
   assert.ok(no.out.includes('alias work not approved; nothing was written'));
   const yes = await aliasRun(d, cfg, 'WORK.example.net\n');

@@ -14,7 +14,7 @@ import { CUR, MAX_DATA, capOf, dbFile, rel, verbose, isPlaced, needBrain, usage,
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import type { IndexHandle } from '../db.ts';
-import type { Model } from '../../lib/model.ts';
+import type { Model, PlanRecord } from '../../lib/model.ts';
 import type { Dense } from './shared.ts';
 /** Columns of the index rows read below, as each SELECT names them (unchecked rows: printed through w() and oneLine()). */
 interface Place { owner: unknown; sprint: unknown }
@@ -62,7 +62,7 @@ function ticket(ctx: Ctx, args: Args): number {
     return 0;
   }
   out(parts.join(' | '));
-  out(`needs: ${needs.map((n) => `${w(n.producer, 120)}${isPlaced(n) ? ` S${n.sprint}/${w(n.owner.split(' ')[0])}` : ''} [${w(n.kind)}]`).join(', ') || 'nothing'}`);
+  out(`needs: ${needs.map((n) => `${w(n.producer, 120)}${isPlaced(n) ? ` S${n.sprint}/${fenceInline(n.owner.split(' ')[0] as string, 40)}` : ''} [${w(n.kind)}]`).join(', ') || 'nothing'}`);
   out(`needed by: ${neededBy} tickets`);
   const max = 100, ev = d.all('SELECT source,verdict,resolution FROM evidence WHERE key=?', key) as Array<{ source: unknown; verdict: unknown; resolution: unknown }>; // the columns this SELECT names
   const lines = [
@@ -155,17 +155,39 @@ function sprint(ctx: Ctx, args: Args): number {
 function person(ctx: Ctx, args: Args): number {
   const d = ctx.db(), keys = held(d, { id: String(args.positionals[0]), type: 'person' }, 'assigned_to'); // the tickets the person holds now
   const rows = d.all(`SELECT s.sprint, SUM(t.sp) sp, COUNT(*) n FROM schedule s JOIN ticket t ON t.key=s.key WHERE s.${CUR} AND s.owner=? AND ${IN_KEYS} GROUP BY s.sprint ORDER BY s.sprint`, args.positionals[0], keys, keys) as Array<{ sprint: number; sp: number; n: number }>; // the columns this SELECT names
+  if (!rows.length && !d.get('SELECT 1 x FROM schedule WHERE owner=? LIMIT 1', args.positionals[0])) { ctx.io.out(`no such person: ${w(args.positionals[0], 60)}`); return 1; } // a name the plan never placed work with is not a person with no load
   ctx.io.out(`total ${rows.reduce((a, r) => a + r.sp, 0)} SP in ${rows.length} sprints`);
   for (const r of rows) ctx.io.out(`S${r.sprint}: ${r.sp} SP (${r.n})`);
   return 0;
 }
 
-function blockers(ctx: Ctx, args: Args): number {
-  // the verdict list as stored (a closed ticket with a non-READY verdict is listed too: `plangraph ticket` says DONE for it)
-  const d = ctx.db(), rows = d.all("SELECT key,verdict FROM ticket WHERE verdict<>'READY' AND verdict<>'' ORDER BY verdict,key") as Array<{ key: string; verdict: string }>, by = new Map<string, string[]>(); // the columns this SELECT names
-  for (const r of rows) { if (!by.has(r.verdict)) by.set(r.verdict, []); (by.get(r.verdict) as string[]).push(r.key); } // set just before
-  ctx.io.out(`${rows.length} tickets not READY`); const lim = verbose(args) ? Infinity : 150;
-  for (const [v, ks] of by) ctx.io.out(`${w(v)} (${ks.length}): ${ks.slice(0, lim).map((k: unknown) => w(k, 120)).join(' ')}${ks.length > lim ? ` +${ks.length - lim} more` : ''}`);
+// `status --blockers`: the tickets that cannot start now, each with why (the rules `ticket KEY` readiness uses, lib/ready.ts): a verdict that
+// is not READY, an open finding or item, a producer not done. Done tickets and plan epics (a ticket other tickets name as their epic) are left out.
+const MAX_BLOCKERS_DATA = 2000;
+async function blockers(ctx: Ctx, args: Args): Promise<number> {
+  const R = await import('../../lib/ready.ts'), { modelSource } = await import('../../lib/graph/blockers.ts');
+  const model = modelFromDb(ctx), { items } = await readItems(ctx), closed = R.closedStatuses(model.config), findingsOf = new Map<string, PlanRecord[]>();
+  for (const f of model.findings || []) { if (!findingsOf.has(f.key as string)) findingsOf.set(f.key as string, []); (findingsOf.get(f.key as string) as PlanRecord[]).push(f); } // findings rows are validated: key is a string; set just before
+  const source = modelSource(model, { items, findingsOf }), epics = new Set<string>();
+  for (const t of model.tickets.values()) if (t.epic) epics.add(String(t.epic));
+  const rows: Array<{ key: string; why: string[]; reasons: Array<Record<string, unknown>> }> = [];
+  for (const key of [...model.tickets.keys()].sort()) {
+    if (epics.has(key)) continue;
+    const r = R.readiness(model, key, { items, closed, findingsOf, source });
+    if (r.done || r.ready) continue;
+    const waits = r.reasons.filter((x) => x.code === 'WAITS') as Array<Extract<typeof r.reasons[number], { code: 'WAITS' }>>, why: string[] = [], reasons: Array<Record<string, unknown>> = [];
+    for (const x of r.reasons) {
+      if (x.code === 'VERDICT') { why.push(`verdict ${w(x.verdict)}`); reasons.push({ code: 'VERDICT', detail: w(x.verdict) }); }
+      else if (x.code === 'OPEN_ITEM') { why.push(`open item [${w(x.kind)}]`); reasons.push({ code: 'OPEN_ITEM', kind: w(x.kind) }); }
+    }
+    if (waits.length) why.push(`waits for ${waits.slice(0, 3).map((x) => w(x.key, 120)).join(', ')}${waits.length > 3 ? ` +${waits.length - 3} more` : ''}`);
+    for (const x of waits) reasons.push({ code: 'WAITS', key: w(x.key, 120) });
+    rows.push({ key, why: [...new Set(why)], reasons });
+  }
+  const out = ctx.io.out;
+  out(`${rows.length} ticket${rows.length === 1 ? '' : 's'} cannot start now`);
+  for (const r of rows) out(`${w(r.key, 120)}: ${r.why.join('; ')}`);
+  ctx.io.data?.({ view: 'blockers', count: rows.length, tickets: rows.slice(0, MAX_BLOCKERS_DATA).map((r) => ({ key: w(r.key, 120), reasons: r.reasons.slice(0, 20) })), more: Math.max(0, rows.length - MAX_BLOCKERS_DATA) }, { next: nextList(rows.length ? [nextCommand(['ticket', [rows[0]?.key]])] : []) });
   return 0;
 }
 
@@ -173,6 +195,7 @@ function findings(ctx: Ctx, args: Args): number {
   const d = ctx.db(), [kind] = args.positionals;
   if (!kind) { for (const r of d.all('SELECT kind, COUNT(*) c FROM finding GROUP BY kind') as Array<{ kind: unknown; c: number }>) ctx.io.out(`${w(r.kind, 48)}: ${r.c}`); return 0; } // the columns this SELECT names
   const v = verbose(args), rows = d.all('SELECT key,text FROM finding WHERE kind=? ORDER BY key', kind) as Array<{ key: unknown; text: unknown }>; // the columns this SELECT names
+  if (!rows.length) { ctx.io.out(`no findings of kind ${w(kind, 48)}`); return 1; }
   ctx.io.outBlock(fencedList(`findings:${kind}`, rows, v ? 2000 : 30, (r) => `${w(r.key, 120)}: ${oneLine(r.text, v ? 2000 : 100)}`, `findings${v ? '' : ' (-v for up to 2000)'}`));
   return 0;
 }
@@ -433,11 +456,11 @@ export const commands: CommandMap = {
   chain: { run: chain, positionals: [1, 1], summary: 'longest dependency chain behind a ticket' },
   sprint: { run: sprint, positionals: [1, 1], summary: 'load per person in one sprint' },
   person: { run: person, positionals: [1, 1], summary: "one person's load per sprint" },
-  blockers: { run: blockers, positionals: [0, 0], summary: 'tickets whose verdict is not READY' },
+  blockers: { run: blockers, positionals: [0, 0], summary: 'tickets that cannot start now: a verdict that is not READY, an open item or a producer not done' },
   findings: { run: findings, positionals: [0, 1], summary: 'finding counts by kind, or the findings of one kind' },
   rules: { run: rules, positionals: [0, 1], options: { repo: B, max: { type: 'string', missing: '--max needs a whole number from 1 to 30 (up to 200 with -v)' }, topic: { type: 'string', missing: TOPIC_USAGE }, all: B }, summary: 'learned rules by topic; --repo reads OpenWolf rules (--topic WORD, --all adds dated sections)' },
   check: { run: check, positionals: [0, 0], options: { quiet: B }, summary: 'strict handoff rule, capacity, loops and unplaced tickets of the current plan (exit 1 on a violation)' },
   verify: { run: verify, positionals: [0, 1], options: { 'enforce-min': B, strict: B }, summary: 'independent plan verifier (exit 1 on a violation; BLOCKED is a warning unless --strict)' },
   ready: { run: ready, positionals: [0, 1], options: { jira: { type: 'string' }, person: { type: 'string' }, sprint: { type: 'integer' } }, summary: 'may this ticket start now? (exit 1 with reasons); --person/--sprint: which of those tickets may start' },
-  card: { run: card, positionals: [0, 0], writes: 'file', options: { write: B, line: B, refresh: B }, guard: (v: Record<string, unknown>) => (v['if-present'] ? 'none' : 'soft'), summary: 'short plan summary for a session start' },
+  'maintain card': { run: card, positionals: [0, 0], writes: 'file', options: { write: B, line: B, refresh: B }, guard: (v: Record<string, unknown>) => (v['if-present'] ? 'none' : 'soft'), summary: 'short plan summary for a session start' },
 };

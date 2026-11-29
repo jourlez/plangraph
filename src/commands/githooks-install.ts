@@ -40,7 +40,7 @@ function githooksInstall(ctx: Ctx, args: Args<{ 'dry-run'?: boolean; 'pre-commit
 }
 
 export const commands: CommandMap = {
-  'githooks-install': {
+  'setup githooks': {
     run: githooksInstall as never, positionals: [0, 0], writes: 'file', guard: 'none', options: { 'dry-run': { type: 'boolean' }, 'pre-commit': { type: 'boolean' } },
     summary: '[--dry-run] [--pre-commit]: write post-commit, post-merge, post-checkout and post-rewrite scripts (and with --pre-commit a pre-commit check) into .githooks/ and print how to enable them',
   },

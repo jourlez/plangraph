@@ -37,6 +37,9 @@ export function checkTruth(cases: EvalCase[], { evalDir, tmp }: { evalDir: strin
     const lines = (...a: string[]) => (json(...a)?.lines) || [];
     // `ticket KEY` answers in sections (== ticket, == ready, == links, == chain, == context): the first line of one of them
     const sectionLine = (key: string, name: string): string => { const t = run('ticket', key).stdout.split('\n'); const i = t.indexOf(`== ${name}`); return i >= 0 ? (t[i + 1] ?? '') : ''; };
+    const planDir = path.join(sc.ws, c.fixture.size === 'R' ? (fs.readFileSync(path.join(sc.ws, '.plangraphrc'), 'utf8').match(/"dir":"([^"]+)"/) as RegExpMatchArray)[1] : '.plangraph'); // as RegExpMatchArray: the scaffold wrote .plangraphrc with a "dir"
+    const storedNotReady = (): string[] => (readStoreAt(planDir).readText('ticket') ?? '').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { key: string; verdict?: string }).filter((r) => r.verdict && r.verdict !== 'READY').map((r) => r.key);
+    const verdictLines = (): string[] => lines('status', '--blockers').slice(1).filter((x) => /: (?:.*; )?verdict /.test(x)).map((x) => x.split(':')[0] as string);
     const v = t.value as Required<TruthValue>, a = t.args as Required<TruthArgs>; // the generator sets the fields each derive reads (evals/families.ts)
     let handled = true;
     const readyOf = (k: string, extra: string[] = []) => { const d = (json('ticket', k, ...extra) as unknown as { ready?: BrainData } | null)?.ready ?? null; return d ? { ready: d.ready, kinds: d.reasons.filter((x) => x.code === 'OPEN_ITEM').map((x) => x.kind), waits: d.reasons.filter((x) => x.code === 'WAITS').map((x) => x.key), verdict: (d.reasons.find((x) => x.code === 'VERDICT') || {}).detail || 'READY' } : null; };
@@ -99,15 +102,19 @@ export function checkTruth(cases: EvalCase[], { evalDir, tmp }: { evalDir: strin
         else handled = false;
         break;
       }
+      // `status --blockers` lists every ticket that cannot start now (one line each: `KEY: verdict V; open item [K]; waits for P`) and leaves closed
+      // tickets out. The not-READY question is about the stored verdict of every ticket, so the truth is read from the plan data, and the command
+      // must name each of those tickets that is not closed with its verdict.
       case 'blockers': {
-        const l = lines('status', '--blockers');
-        if (!(l[0] || '').startsWith(`${v.count} tickets not READY`)) bad('count');
-        if (v.not_ready) { const ks = l.slice(1).flatMap((x) => x.replace(/^[^:]*:\s*/, '').split(/\s+/)).filter(Boolean); if (!same(ks, v.not_ready as string[])) bad('keys'); } // as string[]: the listing form carries not_ready
+        const stored = storedNotReady(), shown = verdictLines();
+        if (v.count !== stored.length) bad('count');
+        if (v.not_ready && !same(stored, v.not_ready as string[])) bad('keys'); // as string[]: the listing form carries not_ready
+        if (shown.some((k) => !stored.includes(k))) bad('listed');
         break;
       }
       case 'blockers+verifyPlan': {
-        const l = lines('status', '--blockers'); const n = Number(/^(\d+) tickets not READY/.exec(l[0] || '')?.[1] ?? (l.length ? Number.NaN : 0));
-        if (!(n === v.not_ready || (Number.isNaN(n) && v.not_ready === 0))) bad('not_ready');
+        if (storedNotReady().length !== v.not_ready) bad('not_ready');
+        if (verdictLines().some((k) => !storedNotReady().includes(k))) bad('listed');
         if ((json('check', '--independent', '-v')?.violations || []).filter((x) => x.code === 'CAPACITY').length !== v.over_capacity) bad('over_capacity');
         break;
       }

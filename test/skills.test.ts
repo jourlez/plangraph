@@ -39,6 +39,7 @@ test('allowed-tools are plangraph read patterns in the new grammar (the append-o
     const at = S[n].fm['allowed-tools']; assert.ok(at, n);
     for (const it of at.split(/\s*,\s*/).filter((x) => x.startsWith('Bash'))) {
       assert.match(it, /^Bash\(plangraph [a-z]+(?: [a-z]+)?:\*\)$/, `${n}: ${it}`);
+      if (n === 'work' && it === 'Bash(plangraph maintain build:*)') continue; // deliberate: the work loop rebuilds the derived index after each flow state change; it writes only the cache
       assert.ok(!/write|migrate|init|takeover|build|schedule|fingerprints|learning|ingest|record|maintain|apply|report/.test(it), `${n}: ${it} can write`);
     }
   }

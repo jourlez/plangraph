@@ -17,12 +17,12 @@ function fixture(planDir = true) {
   const ctx = { root, dir, flags: {}, env: { XDG_CONFIG_HOME: cfg }, config: () => ({}), io: { out: (s: string) => out.push(s), err: () => undefined, raw: () => undefined, outBlock: () => undefined } } as never;
   return { ctx, root, dir, cfg, out };
 }
-const run = (ctx: never, positionals: string[]) => (commands.trust as { run: (c: never, a: never) => unknown }).run(ctx, { values: {}, positionals } as never);
+const run = (ctx: never, positionals: string[]) => (commands['setup trust'] as { run: (c: never, a: never) => unknown }).run(ctx, { values: {}, positionals } as never);
 const exit = (code: number) => (e: Error & { exitCode?: number }) => e.exitCode === code;
 
 test('trust is its own writer command taking one target', () => {
-  assert.notEqual(commands.trust?.writes, 'none');
-  assert.deepEqual(commands.trust?.positionals, [1, 1]);
+  assert.notEqual(commands['setup trust']?.writes, 'none');
+  assert.deepEqual(commands['setup trust']?.positionals, [1, 1]);
 });
 test('trust records the target outside the work tree at 0600 and says so in one line', async () => {
   const f = fixture();

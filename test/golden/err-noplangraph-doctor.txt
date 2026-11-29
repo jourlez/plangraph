@@ -1,7 +1,7 @@
 $ plangraph setup doctor
 exit: 0
 --- stdout
-data format v0; tool supports v2
+no plan directory yet (run plangraph setup init)
 node v<NODE>: ok
 solver runtime: uv not found (plangraph-solve-run falls back to a python3.10-3.14 venv)
 jira: not configured (config.json "jira" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it

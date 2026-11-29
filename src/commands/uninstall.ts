@@ -1,4 +1,4 @@
-// plangraph setup uninstall [--yes]: undo what `init`, `githooks-install` and `docs-build` added to a repository, and nothing else.
+// plangraph setup uninstall [--yes]: undo what `setup init`, `setup githooks` and `docs build` added to a repository, and nothing else.
 // Removed: the .githooks scripts that still equal the template plangraph wrote (a script you edited is kept), the .gitignore lines plangraph
 // wrote (plan directory and repository root), and, only after confirmation (--yes, or a typed y on a terminal), the local derived files: the
 // observation cache `cache/`, the index `plangraph.sqlite*` and the staging directory `.txn/`. The ignore lines of a derived file that is
@@ -105,8 +105,8 @@ function uninstall(ctx: Ctx, args: Args<{ yes?: boolean }>): number {
 }
 
 export const commands: CommandMap = {
-  uninstall: {
+  'setup uninstall': {
     run: uninstall as never, positionals: [0, 0], writes: 'file', guard: 'none', options: { yes: { type: 'boolean' } },
-    summary: '[--yes]: remove what init and githooks-install added (unmodified .githooks scripts, the .gitignore lines) and, after confirmation, the local cache and index; never deletes nodes/, events/, runs/, schedules/, config.json or format.json',
+    summary: '[--yes]: remove what setup init and setup githooks added (unmodified .githooks scripts, the .gitignore lines) and, after confirmation, the local cache and index; never deletes nodes/, events/, runs/, schedules/, config.json or format.json',
   },
 };

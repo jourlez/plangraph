@@ -48,7 +48,7 @@ function link(ctx: Ctx, args: Args<Opts>): number {
   const has = (from: string, to: string): boolean => links.some((l) => l.rel === 'touches' && l.from === from && l.to === to);
   const add: Row[] = [], say: string[] = [];
   if (auto) {
-    if (ticket !== undefined || conf !== undefined || why !== undefined) throw usage('repo link --auto takes no TICKET, REPO, --conf or --why');
+    if (ticket !== undefined || conf !== undefined || why !== undefined) throw usage('record link repo --auto takes no TICKET, REPO, --conf or --why');
     const refs = store.readKind('ref', { defaults: false });
     const ids = repos.map((r) => ({ id: String(r.id), paths: Array.isArray(r.paths) ? (r.paths as Array<{ glob: string; sub: string }>) : [] })).filter((r) => r.paths.length);
     for (const ref of [...refs].sort((a, b) => (String(a.key) < String(b.key) ? -1 : 1))) {
@@ -59,11 +59,11 @@ function link(ctx: Ctx, args: Args<Opts>): number {
       for (const to of [...hit].sort()) if (!has(key, to) && !add.some((l) => l.from === key && l.to === to)) { add.push({ from: key, from_type: 'ticket', rel: 'touches', to, to_type: 'repo', attrs: { conf: 0.7, why: 'files' } }); say.push(`${oneLine(key, 120)} touches ${to} (conf 0.7, files)`); }
     }
   } else {
-    if (!ticket || !repoArg) throw usage('usage: plangraph record link repo TICKET REPO [--conf N --why T] | repo link --auto');
-    if (!TICKET.test(ticket) || ticket.includes('..')) throw usage('repo link needs a ticket key as the first argument');
+    if (!ticket || !repoArg) throw usage('usage: plangraph record link repo TICKET REPO [--conf N --why T] | plangraph record link repo --auto');
+    if (!TICKET.test(ticket) || ticket.includes('..')) throw usage('record link repo needs a ticket key as the first argument');
     if (conf !== undefined && !(conf >= 0 && conf <= 1)) throw usage('--conf must be a number from 0 to 1');
     const to = repoArg.startsWith('repo:') ? repoArg : `repo:${repoArg}`;
-    if (!repos.some((r) => r.id === to)) throw usage(`unknown repository ${oneLine(repoArg, 80)}: not in repos.jsonl (run repo scan first)`);
+    if (!repos.some((r) => r.id === to)) throw usage(`unknown repository ${oneLine(repoArg, 80)}: not in repos.jsonl (run plangraph ingest repos first)`);
     const known = store.readKind('ticket', { defaults: false }).some((t) => t.key === ticket) || store.readKind('ref', { defaults: false }).some((r) => r.key === ticket);
     if (!known) throw usage(`unknown ticket ${oneLine(ticket, 120)}: not in tickets.jsonl`);
     if (!has(ticket, to)) { add.push({ from: ticket, from_type: 'ticket', rel: 'touches', to, to_type: 'repo', attrs: { conf: conf ?? 1, why: oneLine(why ?? 'manual', 60) } }); say.push(`${oneLine(ticket, 120)} touches ${to}`); }

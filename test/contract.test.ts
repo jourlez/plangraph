@@ -103,7 +103,7 @@ test('ticket: default is exactly one line with summary, owner/sprint and verdict
   assert.equal(r.status, 0, r.stderr);
   assert.equal(section(r.stdout, 'ticket'), `T-5 | 5 SP | ${fenceInline('Jira To Do | verdict READY (audit) | plan S2 Ana', 400)} | needs 1 | needed by 0 | 1 finding | ${fenceInline('ticket 5')}\n`);
   const v = run(R, ['ticket', 'T-5', '-v']).stdout;
-  assert.match(v, /^needs: T-2 S1\/Ben \[plan_need\]$/m);
+  assert.match(v, new RegExp(`^needs: T-2 S1/${fenceInline('Ben', 40).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\[plan_need\\]$`, 'm')); // the owner is fenced as in the links section
   assert.match(v, /^evidence \[audit\] READY: checked by hand$/m);
   assert.match(v, /^finding \[missing_ac\]: acceptance criteria absent$/m);
   assert.match(v, /<untrusted src="ticket:T-5"/);

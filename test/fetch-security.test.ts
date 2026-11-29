@@ -33,7 +33,7 @@ function fixture(config: object, calls: string[][] = []) {
     io: { out: (s: string) => out.push(s), err: () => undefined, raw: () => undefined, outBlock: () => undefined } } as never;
   return { ctx, root, dir, env, out, calls };
 }
-const sync = (ctx: never) => (commands['sync-fetch'] as { run: (c: never, a: never) => Promise<number> }).run(ctx, { values: {}, positionals: [] } as never);
+const sync = (ctx: never) => (commands['ingest fetch'] as { run: (c: never, a: never) => Promise<number> }).run(ctx, { values: {}, positionals: [] } as never);
 const CFG = { fetch: { github: ['victim/repo'] } };
 
 test('a committed cache/trusted.json in the work tree trusts nothing and no request is made', async () => {
@@ -74,7 +74,7 @@ test('the trust command prints the location it wrote', async () => {
   const f = fixture(CFG);
   const out: string[] = [];
   const ctx = { ...(f.ctx as object), io: { out: (s: string) => out.push(s), err: () => undefined, raw: () => undefined, outBlock: () => undefined } } as never;
-  await (trustCommands.trust as { run: (c: never, a: never) => unknown }).run(ctx, { values: {}, positionals: ['github:victim/repo'] } as never);
+  await (trustCommands['setup trust'] as { run: (c: never, a: never) => unknown }).run(ctx, { values: {}, positionals: ['github:victim/repo'] } as never);
   assert.equal(isTrusted(f.root, 'github:victim/repo', f.env), true);
   assert.ok(out.some((l) => l.startsWith('trusted github:victim/repo') && l.includes(f.env.XDG_CONFIG_HOME)), out.join('|'));
   assert.equal(fs.existsSync(path.join(f.dir, 'cache', 'trusted.json')), false);

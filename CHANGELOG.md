@@ -4,6 +4,19 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-11-30
+
+### Fixed
+- Skills and routing: applying a what-if now says which forms `record repair` takes (`--to`, `--sprint`, `--earlier`, `--slip`, `--owner-change`, `--strict`), and that a `try --find` slot or a `try --relieve` move is applied by running the `record repair` line that was printed. The upkeep routine in every skill names the working forms `record open-item --register KEY KIND --text "..." --write` and `record learning --from-wolf HANDLE` (a bare `record open-item` only lists). The `setup` and `ask` skills say the five skills are not commands, that plan task tickets look like `sp:<plan-slug>/<n>`, and that `graph KEY --reverse` shows what depends on a ticket.
+- Flow safety: the `work` skill states why its append-only flow commands are pre-approved, that `--force` takes over another actor's task and needs the owner's word, and rebuilds the index with `maintain build` after each flow state change, so `ticket` no longer shows a finished task as ready. `flow claim` refuses blocked tasks, and `flow progress --to done` is refused in favor of `flow done`.
+- Status and blockers: `status --blockers` lists every ticket that cannot start now, `status --ready` leaves plan epics out, `maintain units` accepts `sp:` keys, and `ticket` exits 0 for any found or unknown ticket while `status --ready KEY` exits 1 when the ticket is not ready.
+- Text and docs: the plugin option for the MCP server names the current tools (`ticket, status, graph, check, forecast, try, flow`); HANDOFF describes the MCP `flow` tool correctly (it takes `for` and `limit` and returns `flow next`), states the one write exception of the `work` skill, the exit code rule, and an up-to-date list of known limits.
+
+### Added
+- `scripts/usage-tally.ts` counts the plangraph commands and skills in Claude Code transcripts, to measure which are used.
+- A Linux install-and-first-run check in CI.
+- A larger routing set of 48 sentences (Haiku 42 of 48, Sonnet 48 of 48).
+
 ## [2.0.1] - 2026-11-29
 
 ### Fixed

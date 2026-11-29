@@ -20,7 +20,7 @@ async function run(ctx: Ctx, args: Args<{ ci?: boolean }>): Promise<number> {
 }
 
 export const commands: CommandMap = {
-  compact: {
+  'maintain compact': {
     run: run as never, positionals: [0, 0], writes: 'text', guard: 'strict',
     options: { ci: { type: 'boolean' } },
     summary: 'compact [--ci]: merge sealed months of events and runs into one file per month and kind (CI on the default branch only)',

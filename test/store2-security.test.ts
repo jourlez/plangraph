@@ -300,7 +300,7 @@ test('M1: an actor or time that would build a path outside events/<yyyy-mm>/<act
 test('M1: the guard probes at the real append position, not at the end of time (a future-dated event is replayed after the new one)', async () => {
   const f = flowFixture({ n: 3 });
   putEvents(f.dir, 'events/2099-01/bo.00000000.01.jsonl', [{ at: '2099-01-01T00:00:00Z', by: 'bo', seq: 0, task: 'T-1', to: 'claimed' }]);
-  const code = await runCmd(f, claimCmd, 'flow-claim', ['T-1'], { by: 'ana' });
+  const code = await runCmd(f, claimCmd, 'flow claim', ['T-1'], { by: 'ana' });
   assert.equal(code, 0, f.err.join('\n'));
   const mine = readEvents(f.dir).filter((e) => e.by === 'ana');
   assert.equal(mine.length, 1);

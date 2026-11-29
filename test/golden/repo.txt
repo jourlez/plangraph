@@ -2,5 +2,5 @@ $ plangraph record link repo
 exit: 2
 --- stdout
 --- stderr
-error: usage: plangraph record link repo TICKET REPO [--conf N --why T] | repo link --auto
+error: usage: plangraph record link repo TICKET REPO [--conf N --why T] | plangraph record link repo --auto
 try: plangraph explain record link repo

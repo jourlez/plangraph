@@ -167,7 +167,7 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
 const B = { type: 'boolean' };
 export const commands: CommandMap = {
-  'sync-fetch': {
+  'ingest fetch': {
     run: syncFetch as never, positionals: [0, 0], writes: 'file', guard: 'soft',
     options: { sys: { type: 'string' }, full: B, strict: B },
     summary: '[--sys jira|github|confluence] [--full] [--strict]: read-only fetch of the trusted targets in config.json into the git-ignored cache (0600) with cursors; untrusted targets are refused with the `plangraph setup trust` line; --strict exits 1 on a failed fetch',

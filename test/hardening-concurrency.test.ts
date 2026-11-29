@@ -31,7 +31,9 @@ before(async () => {
 after(cleanup);
 
 test('Review Focus 6: two processes claiming the same task: exactly one wins, the loser exits 2, one claimed event is stored', async () => {
-  const tasks = ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4', 'ABC-5', 'ABC-6'];
+  // a blocked task cannot be claimed at all (flow claim refuses it), so the race runs over the tasks that can start
+  const tasks = (await child(['flow', 'next', '--limit', '200'])).out.split('\n').map((l) => l.split(' ')[0] as string).filter((k) => /^ABC-\d+$/.test(k)).slice(0, 6);
+  assert.ok(tasks.includes('ABC-1') && tasks.length >= 3, tasks.join(','));
   const rounds = await Promise.all(tasks.flatMap((t) => [child(['flow', 'claim', t, '--by', 'ana']), child(['flow', 'claim', t, '--by', 'bo'])]));
   tasks.forEach((t, i) => {
     const [a, b] = [rounds[2 * i] as Done, rounds[2 * i + 1] as Done];

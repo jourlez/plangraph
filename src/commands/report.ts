@@ -1,4 +1,4 @@
-// report: generate report.md and report.html from the plan (lib/report.ts, deterministic). It only writes the two files, atomically and
+// plangraph docs report: generate report.md and report.html from the plan (lib/report.ts, deterministic). It only writes the two files, atomically and
 // confined to the repository; publishing and sharing belong to the Artifact and Slack tools, proposed by the plangraph:report skill.
 // Race left: between the pre-check and the rename another process could swap a target for a symlink; the rename replaces the link itself.
 import fs from 'node:fs';
@@ -51,7 +51,7 @@ async function report(ctx: Ctx, args: Args<{ out?: string; jira?: string; 'as-of
 }
 
 export const commands: CommandMap = {
-  report: {
+  'docs report': {
     run: report, positionals: [0, 0], writes: 'text', guard: 'strict', options: { out: { type: 'string' }, jira: { type: 'string' }, 'as-of': { type: 'string' } },
     summary: 'write report.md and report.html (deterministic; sprint load, can-start, blockers, chain); publishing is separate',
   },

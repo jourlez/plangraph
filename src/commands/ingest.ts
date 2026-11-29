@@ -188,7 +188,7 @@ async function ingest(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (sub === 'links') return links(ctx, args);
   if (sub === 'docs') return docs(ctx, args);
   if (sub === 'requirements') return requirements(ctx, args);
-  throw usage(`usage: plangraph ingest git|links|docs|requirements (unknown subcommand ${oneLine(sub, 20)})`);
+  throw usage(`usage: plangraph ingest git|links|docs|requirements (unknown subcommand ${oneLine(sub, 20)}); ingest plan, ingest jira pull|import|text, ingest fetch, ingest saved and ingest repos are separate commands: plangraph explain ingest`);
 }
 
 export const commands: CommandMap = {

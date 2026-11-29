@@ -33,8 +33,8 @@ Detection checks P1 to P4:
 
 `~/.openwolf/registry.json` and `.wolf/hooks/runtime.json` (`version`) are recorded as evidence only. Decisions made where the sources disagree:
 
-- The research report says the disabled flag lives in `config.json` (`openwolf.enabled`); `runtime.json` only carries a version. The task brief mentioned a `runtime.json` disabled flag. Detection follows the research (the more conservative reading) and does not treat `runtime.json` as a disabled marker.
-- The research also lists a `degraded` state (hooks active but the heartbeat file shows failures, check P5). It is not implemented: the interface has four states and the heartbeat is not read.
+- The disabled flag lives in `config.json` (`openwolf.enabled`); `runtime.json` only carries a version. Detection does not treat `runtime.json` as a disabled marker.
+- A `degraded` state (hooks active but the heartbeat file shows failures, check P5) is not implemented: the interface has four states and the heartbeat is not read.
 - The registry is user-level and entries go stale, so it never decides a project's state.
 
 ## Why connectors are not detectable from a shell
@@ -69,7 +69,7 @@ Source: `other-tools.md` section 6, "Token stacking". Skill-list descriptions an
 
 ## Privacy note: gitkraken
 
-When the gitkraken-hooks plugin is installed, research found that it logs every prompt and tool result to `~/Library/Caches/GitKrakenCLI/sessions`, and that its permission hook can wait up to 24 hours when the desktop app is not running. Neither is verified by plangraph: detection only checks that the cache directory exists and never lists or reads it. Keep ticket text and any customer data in mind when that plugin is installed. `plangraph setup doctor` prints the note when the plugin is installed.
+When the gitkraken-hooks plugin is installed, the plugin logs every prompt and tool result to `~/Library/Caches/GitKrakenCLI/sessions`, and its permission hook can wait up to 24 hours when the desktop app is not running. Plangraph verifies neither: detection only checks that the cache directory exists and never lists or reads it. Keep ticket text and any customer data in mind when that plugin is installed. `plangraph setup doctor` prints the note when the plugin is installed.
 
 ## Doctor additions
 
@@ -110,7 +110,7 @@ Safety: superpowers' files are read through `readCapped` (regular files only, ca
 
 Not done, or not verified:
 - The per-plan formats (6.2.0 to 7.0.2) were checked against the release sources (the scripts that write the workspace, marker and ledger lines) and synthetic fixtures built from those format lines; no real per-plan workspace written by a superpowers run has been ingested. The 6.1.1 flat layout was checked structurally against the one real plan/ledger pair in this repository.
-- Not implemented from the research design: `--dry-run`, `--accept-renumber`, `--order-edges`, `--epic`, cross-plan or Jira-key `sp_external_dep` findings, `sp_no_interfaces` findings, the `done?` checkbox hint, `impl_range` and `alias` on tickets (unknown ticket fields break `plangraph maintain build`, see FORMAT.md section 6), recording `sp_format` in meta.jsonl, `sp_implements` edges from `record link plan`, and the card line for plan progress.
+- Not implemented: `--dry-run`, `--accept-renumber`, `--order-edges`, `--epic`, cross-plan or Jira-key `sp_external_dep` findings, `sp_no_interfaces` findings, the `done?` checkbox hint, `impl_range` and `alias` on tickets (unknown ticket fields break `plangraph maintain build`, see FORMAT.md section 6), recording `sp_format` in meta.jsonl, `sp_implements` edges from `record link plan`, and the card line for plan progress.
 - A commit range ending at `HEAD` is stored nowhere and only reported as a warning; it is never resolved.
 
 ## OpenWolf: read-through and explicit promotion
@@ -147,7 +147,7 @@ By detection state (see "The four OpenWolf states" above). These commands only r
 
 Drift check: when OpenWolf is `active` or `protocol-only`, `plangraph setup doctor` reads `.wolf/STATUS.md` (through `readWolfFile`: capped, no symlink) and takes its first plugin line (`statusBrainLine`: the first line that, after an optional `- `/`* `/`+ ` marker and an optional backtick, starts with `plangraph: `). When that line differs from what `plangraph status --line` prints now, doctor adds an `info:` line saying that OpenWolf STATUS.md mentions an older line and to run `/handoff`. It is an info line (never a failure, the exit code does not change), nothing from STATUS.md is printed, and nothing is written. No plugin line, no plan data, OpenWolf `absent` or `disabled`: no check. The `active` path is tested with a simulated hook registration (no OpenWolf hooks run on the development machine).
 
-Card compaction under an active OpenWolf: not built. OpenWolf's SessionStart digest injects the STATUS `## 🚀` section (at most 14 lines), index lines and a checkpoint delta (research section 3); none of that restates the plangraph maintain card (counts, verdicts, over-cap, findings, steer). The only overlap is the `plangraph status --line` line when an agent puts it under `## 🚀`, about 15 to 25 tokens, and its fix is placement (the `/handoff` rule above and the doctor drift check), not a shorter card: the card's own first line has a different format, so shortening the card would remove no duplicate. Neither the token bench nor any test runs OpenWolf's hooks, so no duplication could be shown, and the card stays the same in every OpenWolf state.
+Card compaction under an active OpenWolf: not built. OpenWolf's SessionStart digest injects the STATUS `## 🚀` section (at most 14 lines), index lines and a checkpoint delta; none of that restates the plangraph maintain card (counts, verdicts, over-cap, findings, steer). The only overlap is the `plangraph status --line` line when an agent puts it under `## 🚀`, about 15 to 25 tokens, and its fix is placement (the `/handoff` rule above and the doctor drift check), not a shorter card: the card's own first line has a different format, so shortening the card would remove no duplicate. Neither the token bench nor any test runs OpenWolf's hooks, so no duplication could be shown, and the card stays the same in every OpenWolf state.
 
 Not done, or not verified: the parsers were checked against the synthetic fixtures and, structurally only (no content kept or printed), against one real drifted cerebrum and STATUS (an optional test that is skipped when those files are absent; set `OPENWOLF_REAL_DIR` to point it elsewhere). The `record fingerprints` integration of the anatomy lookup is not implemented. TOCTOU: a `.wolf` file swapped for a symlink between the `lstat` check and the read could be read once; it is still read only through the capped regular-file reader and never written.
 

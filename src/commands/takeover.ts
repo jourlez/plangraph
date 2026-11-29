@@ -40,6 +40,7 @@ interface Checkpoint {
 const FILE = 'cache/takeover.json';
 const NEEDS: Partial<Record<Step, Step>> = { links: 'scan', check: 'build', map: 'build', 'docs-build': 'build' };
 const SKIP = Symbol('skip');
+// biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 type Outcome = void | { skip: string } | typeof SKIP;
 type Opts = { from?: string; skip?: string[]; 'no-fetch'?: boolean };
 /** Test seam, never set by the shell: a throw from afterStep aborts the run exactly as a kill would (the checkpoint of the finished step is already on disk). */
@@ -117,7 +118,7 @@ const must = (r: Ran, what: string): void => { if (r.code !== 0) throw new Error
 interface Run { ctx: Ctx; state: Checkpoint; opts: Opts }
 type Body = (r: Run) => Promise<Outcome>;
 const BODIES: Record<Step, Body> = {
-  async detect({ ctx }) { must(await run(ctx, planCmds, 'init'), 'init'); },
+  async detect({ ctx }) { must(await run(ctx, planCmds, 'setup init'), 'init'); },
   async scan({ ctx }) {
     must(await run(ctx, repoCmds, 'repo', ['scan', ctx.root]), 'repo scan');
     let kids: string[] = []; try { kids = fs.readdirSync(ctx.root).filter((n) => n !== 'node_modules' && isRepoDir(path.join(ctx.root, n))); } catch { /* unreadable */ }
@@ -138,12 +139,12 @@ const BODIES: Record<Step, Body> = {
     const plans = mdIn(path.join(ctx.root, 'docs', 'superpowers', 'plans'), /\.md$/i).slice(0, 50);
     if (!plans.length) return SKIP;
     let bad: string | undefined;
-    for (const f of plans) { try { must(await run(ctx, integrationCmds, 'sp-ingest', [relOf(ctx, f)]), 'sp-ingest'); } catch (e) { bad ??= one(e); } }
+    for (const f of plans) { try { must(await run(ctx, integrationCmds, 'ingest plan', [relOf(ctx, f)]), 'sp-ingest'); } catch (e) { bad ??= one(e); } }
     if (bad) throw new Error(bad);
   },
   async fetch(r) {
     if (r.opts['no-fetch']) return { skip: 'no-fetch' };
-    const res = await run(r.ctx, fetchCmds, 'sync-fetch', [], { strict: true });
+    const res = await run(r.ctx, fetchCmds, 'ingest fetch', [], { strict: true });
     if (res.lines.some((l) => l.startsWith('nothing to fetch'))) return { skip: 'no tracker configured' };
     const d = res.data[0] as { capped?: boolean } | undefined;
     if (d?.capped) r.state.capped = true;
@@ -162,7 +163,7 @@ const BODIES: Record<Step, Body> = {
     r.state.questions = [...r.state.questions.filter((x) => !x.id.startsWith('identity:')), ...q];
     if (!q.length) return SKIP;
   },
-  async build({ ctx }) { must(await run(ctx, planCmds, 'build'), 'build'); },
+  async build({ ctx }) { must(await run(ctx, planCmds, 'maintain build'), 'build'); },
   async check({ ctx }) { must(await run(ctx, queryCmds, 'check'), 'check'); },
   async map({ ctx }) {
     const res = await run(ctx, mapCmds, 'map');
@@ -170,7 +171,7 @@ const BODIES: Record<Step, Body> = {
     const tokens = Math.ceil(res.lines.join('\n').length / 4);
     if (tokens > MAP_BUDGET) throw new Error(`map is ${tokens} estimated tokens, over ${MAP_BUDGET}`);
   },
-  async 'docs-build'({ ctx }) { must(await run(ctx, docsBuildCmds, 'docs-build'), 'docs-build'); },
+  async 'docs-build'({ ctx }) { must(await run(ctx, docsBuildCmds, 'docs build'), 'docs-build'); },
   async report() { /* printed by the command after the loop */ },
 };
 
@@ -248,7 +249,7 @@ async function takeover(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
 const B = { type: 'boolean' };
 export const commands: CommandMap = {
-  takeover: {
+  'setup takeover': {
     run: takeover as never, positionals: [0, 0], writes: 'text', guard: 'strict',
     options: { from: { type: 'string' }, skip: { type: 'string', multiple: true }, 'no-fetch': B },
     summary: '[--from STEP] [--skip STEP] [--no-fetch]: resumable pipeline (detect, scan, history, docs, plans, fetch, links, identities, build, check, map, docs-build, report) with checkpoints in cache/takeover.json and a gap report of every unknown plus the questions only the owner can answer',

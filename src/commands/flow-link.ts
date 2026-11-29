@@ -22,7 +22,7 @@ function link(ctx: Ctx, args: Args): number {
   return 0;
 }
 export const commands: CommandMap = {
-  'flow-link': {
+  'flow link': {
     run: link as never, positionals: [3, 3], writes: 'text', guard: 'strict',
     summary: 'TASK SYS XID: record the tracker ticket made for a plan task as one xref (idempotent)',
   },

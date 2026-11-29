@@ -57,7 +57,7 @@ Tokenizer: est tok is an estimate, ceil(chars/4) x calibration factor 1 (test/to
 | 9 | Everything T-1200 needs within 3 levels (how many)? | 2658 | 664 | 347 | 87 | 694414 | 173604 | 0.1x | 261x | yes |
 | 10 | What kinds of findings are open (counts)? | 78 | 20 | 24608 | 6152 | 22189 | 5548 | 315x | 284x | yes |
 | 11 | Which tickets have a 'missing_ac' finding? | 2754 | 678 | 4042 | 1011 | 22189 | 5548 | 1.5x | 8.1x | yes |
-| 12 | Which tickets are not READY? | 1392 | 348 | 53814 | 13454 | 321297 | 80325 | 39x | 231x | yes |
+| 12 | Which tickets cannot start right now? | 1957 | 490 | 918239 | 229560 | 1015712 | 253928 | 469x | 519x | yes |
 | 13 | Is the plan valid (counts, violations)? | 116 | 29 | 1325651 | 331413 | 1103241 | 275811 | 11428x | 9511x | yes |
 | 14 | Session start: what is the plan (size, last sprint)? | 452 | 113 | 1325481 | 331371 | 1103085 | 275772 | 2932x | 2440x | yes |
 | 15 | Full picture of T-1200 (status, size, needs, evidence)? | 1420 | 354 | 1663 | 416 | 2001657 | 500415 | 1.2x | 1410x | yes |
@@ -70,14 +70,14 @@ Tokenizer: est tok is an estimate, ceil(chars/4) x calibration factor 1 (test/to
 | 22 | Is T-99999 in the plan? | 15 | 4 | 0 | 0 | 321297 | 80325 | 0.0x | 21420x | yes |
 | 23 | How many points in total is Ben planned? | 615 | 154 | 115888 | 28972 | 408670 | 102168 | 188x | 665x | yes |
 | 24 | Load per person in sprint 42? | 131 | 33 | 24083 | 6021 | 408670 | 102168 | 184x | 3120x | yes |
-| | **total (24 questions)** | **25657** | **6403** | **3593001** | **898259** | **14611133** | **3652796** | **140x** | **569x** | **24/24** |
+| | **total (24 questions)** | **26222** | **6545** | **4457426** | **1114365** | **15305548** | **3826399** | **170x** | **584x** | **24/24** |
 
 | output (no ground-truth check) | bytes | est tok |
 |---|--:|--:|
 | card (session start, printed once per session) | 452 | 113 |
 | explain | 1061 | 266 |
 | explain try | 564 | 141 |
-| ticket T-1200 -v | 2479 | 620 |
+| ticket T-1200 -v | 2623 | 656 |
 
 Plan shape: plan: 1400 tickets, 10062 links, 2253 evidence rows, 133 findings, last sprint 53, 4 people; raw files: tickets.jsonl 321297 bytes ~80325 est tok, edges.jsonl 694414 bytes ~173604 est tok, schedule.jsonl 87372 bytes ~21843 est tok, evidence.jsonl 876381 bytes ~219096 est tok, findings.jsonl 22189 bytes ~5548 est tok, config.json 155 bytes ~39 est tok; plan text 4181129 bytes (not used by any question: no CLI command answers from it).
 <!-- BENCH:END -->
@@ -90,7 +90,7 @@ Plan shape: plan: 1400 tickets, 10062 links, 2253 evidence rows, 133 findings, l
 - Rows below 1x vs grep: row 1 (the one-line ticket answer carries more fields than the single schedule line grep needs), row 9 (the grep
   baseline is one round of a three-level question, a lower bound) and row 22 (grep prints nothing for a key that does not exist).
 - `plangraph check --stale` needs git refs and a Jira snapshot, so "what is stale" is NOT in this table.
-- Before Task 14 (same data, chars/4): 3274 est tok over the 24 answers, card 109; after: 2828 est tok (11330 bytes), card 86.
+- Earlier measurement (same data, chars/4): 3274 est tok over the 24 answers, card 109; current at the time: 2828 est tok (11330 bytes), card 86.
 - Fencing the data tokens (safety over tokens: card verdicts, findings and over-cap lists, the ticket line's status/verdict/owner group, each
   inside one inline `<untrusted>` fence): card 86 -> 113 est tok, total over the 24 answers 2853 -> 2907 (+54, +1.9%), each one-line ticket
   answer +9.
@@ -127,7 +127,7 @@ full sentences for human-facing text).
 
 A saving of about 120 to 130 tok each time one of those four skills fires.
 
-## Calibration harness (task 4)
+## Calibration harness
 
 `calibrate(samples)` in `evals/ab/report.ts` turns `count_tokens` results into a characters-per-token constant, and `countTokens` in
 `evals/ab/run.ts` collects the samples (run it as `node evals/ab/pilot.ts tokens FILE...`; guarded by `EVAL_LIVE=1`, key from `ANTHROPIC_API_KEY`, never written anywhere). The constant is

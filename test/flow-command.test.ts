@@ -30,7 +30,7 @@ function fixture() {
 
 test('commands are declared: flow read-only, the four writers strict text writers', () => {
   assert.equal(flow.flow?.writes, 'none');
-  for (const c of [claim['flow-claim'], progress['flow-progress'], done['flow-done'], flink['flow-link']]) { assert.equal(c?.writes, 'text'); assert.equal(c?.guard, 'strict'); }
+  for (const c of [claim['flow claim'], progress['flow progress'], done['flow done'], flink['flow link']]) { assert.equal(c?.writes, 'text'); assert.equal(c?.guard, 'strict'); }
 });
 
 test('flow next lists only ready tasks, the caller own first', async () => {
@@ -50,20 +50,20 @@ test('flow next lists only ready tasks, the caller own first', async () => {
 
 test('flow claim removes the task from next; a second actor claim exits 2; the same actor may claim again', async () => {
   const f = fixture();
-  assert.equal(await run(f, claim, 'flow-claim', ['T-4'], { by: 'ana' }), 0);
+  assert.equal(await run(f, claim, 'flow claim', ['T-4'], { by: 'ana' }), 0);
   f.out.length = 0;
   await run(f, flow, 'flow', ['next']);
   assert.deepEqual(f.out.map((l) => l.split(' ')[0]), ['T-5']);
-  assert.equal(await run(f, claim, 'flow-claim', ['T-4'], { by: 'ben' }), 2);
+  assert.equal(await run(f, claim, 'flow claim', ['T-4'], { by: 'ben' }), 2);
   assert.match(f.err.join('\n'), /DOUBLE_CLAIM/);
   assert.equal(readEvents(f.dir).filter((e) => e.task === 'T-4').length, 1, 'the refused claim wrote nothing');
-  assert.equal(await run(f, claim, 'flow-claim', ['T-4'], { by: 'ana' }), 0);
+  assert.equal(await run(f, claim, 'flow claim', ['T-4'], { by: 'ana' }), 0);
 });
 
 test('actor defaults to the hashed git user name, never the name or an email', async () => {
   const plan = genPlan({ n: 2, people: 1, density: 0, seed: 3 });
   const f = flowFixture({ plan, git: () => 'Jane Doe\n' });
-  assert.equal(await run(f, claim, 'flow-claim', ['T-1']), 0);
+  assert.equal(await run(f, claim, 'flow claim', ['T-1']), 0);
   const e = readEvents(f.dir)[0] as { by: string; actor: string };
   assert.match(e.by, /^u[0-9a-f]{8}$/);
   assert.equal(e.actor, e.by);
@@ -72,29 +72,29 @@ test('actor defaults to the hashed git user name, never the name or an email', a
 
 test('unknown task and illegal transition exit 2 and write nothing', async () => {
   const f = fixture();
-  assert.equal(await run(f, claim, 'flow-claim', ['NOPE-1'], { by: 'ana' }), 2);
-  assert.equal(await run(f, progress, 'flow-progress', ['T-5'], { to: 'bogus', by: 'ana' }), 2);
+  assert.equal(await run(f, claim, 'flow claim', ['NOPE-1'], { by: 'ana' }), 2);
+  assert.equal(await run(f, progress, 'flow progress', ['T-5'], { to: 'bogus', by: 'ana' }), 2);
   const n = readEvents(f.dir).length;
-  assert.equal(await run(f, progress, 'flow-progress', ['T-1'], { to: 'claimed', by: 'ana' }), 2, 'done -> claimed is illegal');
+  assert.equal(await run(f, progress, 'flow progress', ['T-1'], { to: 'claimed', by: 'ana' }), 2, 'done -> claimed is illegal');
   assert.equal(readEvents(f.dir).length, n);
 });
 
 test('flow progress writes an event with evidence and note, and then the task is not ready', async () => {
   const f = fixture();
-  assert.equal(await run(f, progress, 'flow-progress', ['T-5'], { to: 'in_progress', by: 'ana', note: 'start', evidence: ['branch:feat/x'] }), 0);
+  assert.equal(await run(f, progress, 'flow progress', ['T-5'], { to: 'in_progress', by: 'ana', note: 'start', evidence: ['branch:feat/x'] }), 0);
   const e = readEvents(f.dir).find((x) => x.task === 'T-5') as { to: string; note: string; evidence: string[] };
   assert.deepEqual([e.to, e.note, e.evidence], ['in_progress', 'start', ['branch:feat/x']]);
-  assert.equal(await run(f, progress, 'flow-progress', ['T-5'], { to: 'done', by: 'ana' }), 2, 'done needs evidence');
+  assert.equal(await run(f, progress, 'flow progress', ['T-5'], { to: 'done', by: 'ana' }), 2, 'done needs evidence');
 });
 
 test('flow done without evidence exits 2; with evidence it writes done', async () => {
   const f = fixture();
-  await run(f, claim, 'flow-claim', ['T-5'], { by: 'ana' });
-  assert.equal(await run(f, done, 'flow-done', ['T-5'], { by: 'ana' }), 2);
-  assert.equal(await run(f, done, 'flow-done', ['T-5'], { by: 'ana', evidence: ['not-a-pair'] }), 2);
+  await run(f, claim, 'flow claim', ['T-5'], { by: 'ana' });
+  assert.equal(await run(f, done, 'flow done', ['T-5'], { by: 'ana' }), 2);
+  assert.equal(await run(f, done, 'flow done', ['T-5'], { by: 'ana', evidence: ['not-a-pair'] }), 2);
   assert.equal(readEvents(f.dir).filter((e) => e.task === 'T-5').length, 1);
-  assert.equal(await run(f, done, 'flow-done', ['T-4'], { by: 'ana', evidence: ['pr:o/r#9'] }), 2, 'ready -> done is not a legal move');
-  assert.equal(await run(f, done, 'flow-done', ['T-5'], { by: 'ana', evidence: ['pr:o/r#9'] }), 0);
+  assert.equal(await run(f, done, 'flow done', ['T-4'], { by: 'ana', evidence: ['pr:o/r#9'] }), 2, 'ready -> done is not a legal move');
+  assert.equal(await run(f, done, 'flow done', ['T-5'], { by: 'ana', evidence: ['pr:o/r#9'] }), 0);
   assert.equal((readEvents(f.dir).filter((e) => e.task === 'T-5').at(-1) as { to: string }).to, 'done');
 });
 
@@ -143,16 +143,16 @@ test('flow actions yields create_ticket and transition_ticket and writes nothing
 
 test('flow link writes one xref and a second identical call changes nothing', async () => {
   const f = fixture();
-  assert.equal(await run(f, flink, 'flow-link', ['T-5', 'jira', 'ABC-5']), 0);
+  assert.equal(await run(f, flink, 'flow link', ['T-5', 'jira', 'ABC-5']), 0);
   assert.match(f.out.at(-1) as string, /^linked/);
   const rows = () => f.store.readKind('xref', { defaults: false });
   const once = JSON.stringify(rows());
   assert.equal(rows().length, 1);
-  assert.equal(await run(f, flink, 'flow-link', ['T-5', 'jira', 'ABC-5']), 0);
+  assert.equal(await run(f, flink, 'flow link', ['T-5', 'jira', 'ABC-5']), 0);
   assert.match(f.out.at(-1) as string, /^unchanged/);
   assert.equal(JSON.stringify(rows()), once);
-  assert.equal(await run(f, flink, 'flow-link', ['NOPE-1', 'jira', 'ABC-5']), 2);
-  assert.equal(await run(f, flink, 'flow-link', ['T-5', 'https://x.test', 'ABC-5']), 2);
+  assert.equal(await run(f, flink, 'flow link', ['NOPE-1', 'jira', 'ABC-5']), 2);
+  assert.equal(await run(f, flink, 'flow link', ['T-5', 'https://x.test', 'ABC-5']), 2);
 });
 
 test('an unknown flow subcommand exits 2', async () => {

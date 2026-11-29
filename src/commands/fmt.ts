@@ -17,7 +17,7 @@ function fmt(ctx: Ctx): number {
 }
 
 export const commands: CommandMap = {
-  fmt: {
+  'maintain fmt': {
     run: fmt as never, positionals: [0, 0], writes: 'text', guard: 'soft',
     summary: 'rewrite every non-canonical entity file (nodes/**/*.pg) into canonical form; a damaged file is left alone',
   },

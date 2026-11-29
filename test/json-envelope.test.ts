@@ -110,7 +110,7 @@ test('an empty answer is an envelope with empty lines: findings of a plan with n
   assert.deepEqual([c.status, JSON.parse(c.stdout).data, c.stderr], [0, { lines: [] }, '']);
   const u = await run(FIXTURE, ['nope', '--json']); // an unknown command: cmd is null (never the untrusted name), the error stays on stderr
   assert.equal(u.status, 2);
-  assert.deepEqual(JSON.parse(u.stdout), { v: 2, cmd: null, ok: false, exit: 2, data: { lines: [] }, fresh: null, next: [] });
+  assert.deepEqual(JSON.parse(u.stdout), { v: 2, cmd: null, ok: false, exit: 2, data: { lines: [], error: 'unknown command nope' }, fresh: null, next: [] }); // the one-line message is in the envelope as well
   assert.match(u.stderr, /^error: unknown command nope/);
   const t = await run(FIXTURE, ['status', '--findings']); // the text output of an empty answer stays empty
   assert.deepEqual([t.status, t.stdout], [0, '']);

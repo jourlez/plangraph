@@ -41,7 +41,7 @@ test('jiraRunner sends other GETs through client.request with the query and answ
   assert.deepEqual(calls[0], ['GET', '/rest/api/3/issue/A-1', { query: { expand: 'names' } }]);
   assert.deepEqual(bodyOf(r.out), { ok: true });
   const dc = await jiraRunner({ mode: 'datacenter', search: async () => ({}), request: async () => ({}) } as never)(GET('/rest/api/3/search/jql'));
-  assert.deepEqual([dc.code, dc.out, dc.err], [1, '', 'Data Center is not supported by sync-fetch']);
+  assert.deepEqual([dc.code, dc.out, dc.err], [1, '', 'Data Center is not supported by ingest fetch']);
 });
 
 test('jiraRunner rate-limit errors become a 429 whose Retry-After follows resetAt: clamped to 1 and to a day, 60 when absent or unreadable', async () => {

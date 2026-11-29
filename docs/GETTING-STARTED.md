@@ -131,12 +131,11 @@ plangraph flow next   # runs
 ```
 
 ```text
-sp:2026-01-05-widget-export unowned <untrusted n="5f206347">Widget Export</untrusted>
 sp:2026-01-05-widget-export/1 unowned <untrusted n="7a2a5f1e">CSV formatter</untrusted>
 sp:2026-01-05-widget-export/2 unowned <untrusted n="9facf63a">Export query</untrusted>
 ```
 
-`flow next` lists the tasks that can start now. A task whose producers are not done does not appear. `plangraph flow brief KEY` prints a bounded brief for one task, and `plangraph flow claim`, `flow progress`, `flow done` and `flow link` record who took it, how far it is and the evidence that it is done, as append-only events under `.plangraph/events/`.
+`flow next` lists the tasks that can start now. A task whose producers are not done does not appear, and the plan itself (the parent row) is not a task, so it is not listed. `plangraph flow brief KEY` prints a bounded brief for one task, and `plangraph flow claim`, `flow progress`, `flow done` and `flow link` record who took it, how far it is and the evidence that it is done, as append-only events under `.plangraph/events/`.
 
 ```bash
 plangraph flow brief sp:2026-01-05-widget-export/3   # runs

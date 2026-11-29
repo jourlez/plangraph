@@ -17,14 +17,14 @@ function fixture(planDir = true) {
   const put = (id: string, text: string) => { const p = nodePath(dir, 'ticket', id); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
   return { ctx, dir, out, data, put };
 }
-const run = (ctx: never) => (commands.resolve as { run: (c: never, a: never) => number }).run(ctx, { values: {}, positionals: [] } as never);
+const run = (ctx: never) => (commands['maintain resolve'] as { run: (c: never, a: never) => number }).run(ctx, { values: {}, positionals: [] } as never);
 const SCALAR = (id: string) => `id "${id}"\n<<<<<<< HEAD\nowner "x"\n=======\nowner "y"\n>>>>>>> t\n`;
 const LINKS = (id: string) => `id "${id}"\n<<<<<<< HEAD\nmembers "a"\n=======\nmembers "b"\n>>>>>>> t\n`;
 
 test('resolve is a soft text writer taking no argument', () => {
-  assert.equal(commands.resolve?.guard, 'soft');
-  assert.equal(commands.resolve?.writes, 'text');
-  assert.deepEqual(commands.resolve?.positionals, [0, 0]);
+  assert.equal(commands['maintain resolve']?.guard, 'soft');
+  assert.equal(commands['maintain resolve']?.writes, 'text');
+  assert.deepEqual(commands['maintain resolve']?.positionals, [0, 0]);
 });
 test('resolve without a plan directory is refused', () => {
   assert.throws(() => run(fixture(false).ctx), (e: Error & { code?: string }) => e.code === 'NO_PLANGRAPH');

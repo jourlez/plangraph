@@ -6,7 +6,7 @@ import { oneLine } from '../../lib/sanitize.ts';
 import { loadExtras } from '../../lib/extras.ts';
 import type { Extras } from '../../lib/extras.ts';
 import { appendEvent, nextPosition } from '../../lib/store2/batches.ts';
-import { deriveState } from '../../lib/flow/state.ts';
+import { deriveAll, deriveState } from '../../lib/flow/state.ts';
 import type { FlowFinding } from '../../lib/flow/state.ts';
 import { depsFromModel } from '../../lib/flow/deps.ts';
 import { PlangraphError } from '../errors.ts';
@@ -47,7 +47,16 @@ export function needTask(model: Model, key: string): void {
 /** Throws exit 2 when the event would be an illegal transition or a double claim; returns the state before it. The probe sits where appendEvent would put the event (`now` is the clock it will use). */
 function checkEvent(model: Model, extras: Extras, key: string, e: { to: string; by: string; evidence: string[]; force?: boolean }, now: Date): string {
   const deps = depsFromModel(model);
-  const before = deriveState(key, extras.events, deps).state;
+  // the state with the producers' own events counted: a producer finished by an event no longer blocks (deriveState alone would still say blocked)
+  const producers = deps.openDeps(key), all = deriveAll([key, ...producers], extras.events, deps);
+  const before = (all.get(key) as { state: string }).state, open = producers.filter((p) => all.get(p)?.state !== 'done');
+  if (!e.force) {
+    const hint = 'finish the producers first, or pass --force to override';
+    const why = open.length ? `producers not done: ${open.slice(0, 5).map((p) => oneLine(p, 80)).join(', ')}${open.length > 5 ? ` and ${open.length - 5} more` : ''}` : 'an open gate (verdict, open item or finding)';
+    if ((e.to === 'claimed' || e.to === 'in_progress') && before === 'blocked') throw new PlangraphError('DATA', `BLOCKED ${oneLine(key, 80)}: cannot be ${e.to === 'claimed' ? 'claimed' : 'started'} while blocked (${why})`, { hint });
+    if (e.to === 'done' && !['claimed', 'in_progress', 'in_review'].includes(before)) throw new PlangraphError('DATA', `NOT_CLAIMED ${oneLine(key, 80)}: done needs the task claimed by the same actor first (state is ${before})`, { hint: 'plangraph flow claim KEY --by WHO, or pass --force' });
+    if (e.to === 'done' && open.length) throw new PlangraphError('DATA', `BLOCKED ${oneLine(key, 80)}: cannot be done while ${why}`, { hint });
+  }
   const pos = nextPosition(extras.events, now), where = `${pos.at}#${pos.seq}`;
   const probe = { at: pos.at, seq: pos.seq, actor: 'zzz', task: key, to: e.to, by: e.by, evidence: e.evidence, ...(e.force ? { force: true } : {}) };
   const mine = (f: FlowFinding): boolean => f.key === key && new RegExp(` at ${where}(?!\\d)`).test(f.detail); // `where` holds only digits and - : T Z #

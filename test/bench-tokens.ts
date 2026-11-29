@@ -90,8 +90,9 @@ function main() {
   const incoming = (k: string) => m.prods.get(k) || [], outgoing = (k: string) => m.cons.get(k) || [];
   const kindOf = 'missing_ac'; const fk = m.findings.filter((f) => f.kind === kindOf).map((f) => f.key as string); // findings rows carry a string key
   const kindCount: Record<string, number> = {}; for (const f of m.findings) kindCount[f.kind as string] = (kindCount[f.kind as string] || 0) + 1; // and a string kind
-  const nonReady = [...m.tickets.values()].filter((t) => t.verdict && t.verdict !== 'READY').map((t) => t.key);
+  const cannotStartKeys = (): string[] => [...m.tickets.values()].filter((t) => t.jira_status !== 'Done' && notReady(t.key as string)).map((t) => t.key as string);
   const notReady = (k: string) => ((m.tickets.get(k) as Ticket).verdict !== 'READY') || m.findings.some((f) => f.key === k) || incoming(k).some((p) => (m.tickets.get(p) as Ticket).jira_status !== 'Done');
+  const cannotStart = cannotStartKeys();
   const prodGrep = (k: string) => [[FILE.t, `"key":"(${[k, ...incoming(k)].join('|')})"`], [FILE.e, cons(k)], [FILE.f, eq(k)]];
 
   const Q = [
@@ -106,7 +107,7 @@ function main() {
     q(9, `Everything ${K2} needs within 3 levels (how many)?`, ['ticket', K2, '--depth', '3'], has(new RegExp(`needs \\(${reach(K2, m.prods, 3).size}\\)`)), [FILE.e], [[FILE.e, cons(K2)]]),
     q(10, `What kinds of findings are open (counts)?`, ['status', '--findings'], (out) => Object.entries(kindCount).every(([k, c]) => new RegExp(`${k}\\D{0,3}\\b${c}\\b`).test(out)), [FILE.f], [[FILE.f, '.']]),
     q(11, `Which tickets have a '${kindOf}' finding?`, ['status', '--findings', kindOf], keysIn(fk), [FILE.f], [[FILE.f, `"kind":"${kindOf}"`]]),
-    q(12, `Which tickets are not READY?`, ['status', '--blockers'], keysIn(nonReady), [FILE.t], [[FILE.t, '"verdict":"(?!READY")']]),
+    q(12, `Which tickets cannot start right now?`, ['status', '--blockers'], (out) => out.startsWith(`${cannotStart.length} tickets cannot start now`), [FILE.t, FILE.e], [[FILE.t, '"verdict":"(?!READY")'], [FILE.e, '"producer"']]),
     q(13, `Is the plan valid (counts, violations)?`, ['check'], has(new RegExp(`tickets ${m.tickets.size}\\b`), new RegExp(`links ${m.edges.length}\\b`), /violations 0\b/), [FILE.t, FILE.e, FILE.s, FILE.c], [[FILE.t, '.'], [FILE.e, '.'], [FILE.s, '.'], [FILE.c, '.']]),
     q(14, `Session start: what is the plan (size, last sprint)?`, ['maintain', 'card'], has(new RegExp(`\\b${m.tickets.size} tickets`), new RegExp(`\\b${m.edges.length} links`), new RegExp(`(?:\\b|S)${LAST}\\b`)), [FILE.t, FILE.e, FILE.s], [[FILE.t, '.'], [FILE.e, '.'], [FILE.s, '.']]),
     q(15, `Full picture of ${K2} (status, size, needs, evidence)?`, ['ticket', K2], has(new RegExp(`${sp(K2)} SP`), new RegExp((m.tickets.get(K2) as { verdict: string }).verdict), new RegExp(`${(m.tickets.get(K2) as Ticket).jira_status}`)), [FILE.t, FILE.s, FILE.e, FILE.f, FILE.v], [[FILE.t, eq(K2)], [FILE.s, eq(K2)], [FILE.e, `"(consumer|producer)":"${K2}"`], [FILE.f, eq(K2)], [FILE.v, eq(K2)]]),

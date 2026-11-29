@@ -51,6 +51,7 @@ function simulate(ctx: Ctx, args: Args<{ runs?: number; sigma?: number; limit?: 
   const ready = [...sch.keys()].filter((k) => left.get(k) === 0).sort(bySprint);
   while (ready.length) { const k = ready.shift() as string; order.push(k); for (const c of cons.get(k)) { left.set(c, left.get(c) - 1); if (!left.get(c)) { ready.push(c); ready.sort(bySprint); } } } // ready is not empty inside the loop
   if (order.length !== sch.size) throw dataError('links contain a loop', 'run `plangraph check`');
+  if (!sch.size) { out('FORECAST [REFUSED n=0] plan 0 pts: no probability: nothing to forecast: no ticket is placed in a sprint'); return 0; } // plain `forecast` refuses an empty plan the same way
   const planned = [...sch.values()].reduce((m, s) => Math.max(m, s.sprint), -Infinity), limit = v.limit ?? (cfg.end_sprint || planned) + 2;
   const once = (noise: boolean) => {
     const used = (new Map() as Map<string, number>), at = (new Map() as Dense<string, number>); let last = 0; // at: producers come first in order

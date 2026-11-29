@@ -8,7 +8,7 @@ the plugin option `mcp` defaults to `off` (the benchmark ruling in docs/BENCHMAR
 Turn it on with `/plugin configure plangraph@plangraph-marketplace` (`mcp` = `on`).
 Start it through `mcp/entry.js`, which is plain JavaScript: on a Node below the floor (26.0) it answers the handshake with no tools and an `instructions` line that says to install Node 26, instead of exiting, because Claude Code reports a server that exits at once as a failed connection in every session. On a supported Node it loads `mcp/plangraph-mcp.ts`.
 
-Known gaps: the server implements the legacy `initialize` flow and not `server/discover` (section Protocol); the seven-tool version was exercised by its test suite and a test client, not in a live Claude Code session (the three-tool version of 0.5.0 was).
+Known gaps: the server implements the legacy `initialize` flow and not `server/discover` (section Protocol); the seven-tool version was exercised by its test suite and a test client, and at 2.0.1 in a live Claude Code session (`claude mcp list` showed it connected).
 
 It duplicates part of the CLI. `plangraph ticket KEY`, `plangraph status`, `plangraph graph KEY`, `plangraph check`, `plangraph forecast`, `plangraph try KEY ...` and `plangraph flow next` answer
 through Bash with the same bytes. Turn it on only if your own evals show the MCP condition is no worse than the CLI (success within noise,
@@ -77,7 +77,7 @@ The result carries the command's text, then `structuredContent` (the `--json` da
 `detail: detailed`) and up to 10 `resource_link` entries (`plangraph://node/...`) for the nodes reached. When the second run does not give the
 envelope, the text stands alone.
 
-## Resources (read only, decision D25)
+## Resources (read only)
 
 `resources/templates/list` gives `plangraph://node/{type}/{id}` and `plangraph://graph/{type}/{id}{?rel,depth}`. `resources/read` returns
 the same text as `plangraph graph pg:<type>/<id>` (node form: depth 1; graph form: `--rel` and `--depth`) as `text/plain`.
@@ -207,12 +207,12 @@ Tokenizer: est tok = ceil(chars/4) x 1 (test/token-calibration.json, unverified)
 
 | # | call | cli bytes | mcp text bytes | same text | reply line bytes | wrapper bytes | cli est tok | reply est tok |
 |--:|---|--:|--:|:-:|--:|--:|--:|--:|
-| 1 | ticket {"key":"T-700"} | 1829 | 1829 | yes | 4564 | 2735 | 457 | 1139 |
-| 15 | ticket {"key":"T-1200"} | 1420 | 1420 | yes | 3392 | 1972 | 354 | 846 |
-| 21 | ticket {"key":"T-20"} | 2057 | 2057 | yes | 4600 | 2543 | 515 | 1150 |
-| 22 | ticket {"key":"T-99999"} | 15 | 15 | yes | 189 | 174 | 4 | 48 |
+| 1 | ticket {"key":"T-700"} | 1829 | 1829 | yes | 4577 | 2748 | 457 | 1143 |
+| 15 | ticket {"key":"T-1200"} | 1420 | 1420 | yes | 3405 | 1985 | 354 | 850 |
+| 21 | ticket {"key":"T-20"} | 2057 | 2057 | yes | 4613 | 2556 | 515 | 1154 |
+| 22 | ticket {"key":"T-99999"} | 15 | 15 | yes | 219 | 204 | 4 | 55 |
 | try (no bench question) | try {"key":"T-700","sprint":3} | 489 | 489 | yes | 1815 | 1326 | 123 | 454 |
-| | total | 5810 | | | 14560 | 8750 | | |
+| | total | 5810 | | | 14629 | 8819 | | |
 <!-- MCP-BENCH:END -->
 
 The `tools/list` reply stays under the 3,500-character bound (`test/mcp-tools.test.ts`). The per-call comparison against the CLI of the 1.x table (`node test/bench-mcp.ts`, 1400-ticket plan) was not re-measured for 2.0: until that script is re-run, no per-call number is claimed.

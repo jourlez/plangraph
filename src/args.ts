@@ -40,6 +40,8 @@ export function parse(spec: { options?: Record<string, OptionSpec>; positionals?
       // that message and no hint, instead of parseArgs' generic text.
       const o = defs[t.name] as OptionSpec; // Object.hasOwn(cfg, t.name) above: defs and cfg are filled with the same keys
       if (o.type === 'string' && typeof o.missing === 'string' && (t.value === undefined || (!t.inlineValue && t.value.length > 1 && t.value.startsWith('-')))) throw new PlangraphError('USAGE', o.missing);
+      // a number given with a leading minus (`--sprint -1`) is read by parseArgs as another option: say what is expected instead of its raw text
+      if ((o.type === 'integer' || o.type === 'number') && !t.inlineValue && typeof t.value === 'string' && t.value.startsWith('-') && DECIMAL.test(t.value)) throw usage(`--${t.name}: expected ${o.type === 'integer' ? 'a whole number' : 'a number'} of 0 or more`);
       continue;
     }
     const near = t.rawName.startsWith('--') ? didYouMean(t.name, Object.keys(cfg)) : null;

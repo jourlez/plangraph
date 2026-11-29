@@ -214,18 +214,24 @@ test('prompt_hook is opt-in: the registered hook, run as declared with the optio
   const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
   const p = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks/hooks.json'), 'utf8')).hooks.UserPromptSubmit[0].hooks[0];
   const input = JSON.stringify({ session_id: 's', prompt: 'look at ABC-1 T-1' });
-  const go = (extra: Record<string, string>) => { const t = performance.now(); const r = spawnSync(p.command, p.args.map(sub), { cwd: w.repo, env: { ...w.env, ...extra }, input, encoding: 'utf8' }); return { r, ms: performance.now() - t }; };
+  const cache = path.join(w.dataDir, 'compile-cache'); // entry.js creates it only once it goes on to load the CLI
+  const go = (extra: Record<string, string>) => spawnSync(p.command, p.args.map(sub), { cwd: w.repo, env: { ...w.env, ...extra }, input, encoding: 'utf8' });
+  fs.rmSync(cache, { recursive: true, force: true });
   for (const extra of [{}, { CLAUDE_PLUGIN_OPTION_PROMPT_HOOK: 'off' }, { PLANGRAPH_PROMPT_HOOK: 'off' }]) {
-    const { r, ms } = go(extra); assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], JSON.stringify(extra)); assert.ok(ms < 300, `${ms} ms`);
+    const r = go(extra); assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], JSON.stringify(extra));
+    assert.equal(fs.existsSync(cache), false, `${JSON.stringify(extra)}: the CLI was not loaded (no compile cache made)`); // not a clock: a fast exit means entry.js stopped before the CLI, whatever the machine load
   }
-  assert.equal(go({ CLAUDE_PLUGIN_OPTION_PROMPT_HOOK: 'on' }).r.status, 0);
+  assert.equal(go({ CLAUDE_PLUGIN_OPTION_PROMPT_HOOK: 'on' }).status, 0);
+  assert.equal(fs.existsSync(cache), true, 'on: the CLI was loaded');
 });
 
 test('card is opt-in: with the variable unset, empty or anything but auto/on, the registered hook is a silent fast exit 0 even with an index', () => {
   const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
   const { PLANGRAPH_CARD: _c, ...rest } = w.env, unset = rest as typeof w.env;
+  const cache = path.join(w.dataDir, 'compile-cache');
+  fs.rmSync(cache, { recursive: true, force: true });
   for (const e of [unset, { ...unset, PLANGRAPH_CARD: '' }, { ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'yes' }, { ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'off' }] as Array<typeof w.env>) {
-    const t = performance.now(); const r = ok(w.run(e)); assert.equal(r.stdout, ''); assert.ok(performance.now() - t < 300, 'quick');
+    const r = ok(w.run(e)); assert.equal(r.stdout, ''); assert.equal(fs.existsSync(cache), false, 'the CLI was not loaded (no compile cache made)');
   }
   assert.ok(ok(w.run({ ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'auto' } as typeof w.env)).stdout.length > 0);
 });

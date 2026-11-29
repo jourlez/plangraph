@@ -675,7 +675,7 @@ What is verified live, and what only against fixtures:
 | `setup takeover`, `flow`, `docs build`, `status`, `ticket`, `maintain refresh`, `setup uninstall`, the git hooks | tested on synthetic repositories and run in the documented examples ([docs/GETTING-STARTED.md](docs/GETTING-STARTED.md)); not run on a real project |
 | Claude Code hooks (`SessionStart`, `UserPromptSubmit`) | their commands are tested through the CLI and a hook test world; not run in a live 1.0 session |
 | MCP server | three-tool version connected and called in one owner-run Claude Code 2.1.329 session; the seven-tool version only by its test suite |
-| superpowers, OpenWolf | fixtures from release sources and research; no live run |
+| superpowers, OpenWolf | fixtures from release sources; no live run |
 | Atlassian, Slack, Docs, Artifact, Meetings connectors | skill text and routing tests only |
 | Jira token client (`ingest jira pull`, `ingest jira text`) | tests against a local mock server only |
 | Claude Code releases newer than 2.1.329, Windows | not tested |

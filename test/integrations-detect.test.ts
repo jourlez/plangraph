@@ -408,7 +408,7 @@ test('hostile registry: `plangraph setup doctor --integrations -v` and `plangrap
   const lines = v.stdout.split('\n');
   assert.deepEqual(lines.slice(0, 6), [
     'superpowers: installed',
-    '  ledger: superpowers version unknown, layout not verified (plangraph reads the 6.1.1 to 7.0.2 layouts; sp-ingest looks for each of them)',
+    '  ledger: superpowers version unknown, layout not verified (plangraph reads the 6.1.1 to 7.0.2 layouts; ingest plan looks for each of them)',
     '  evidence: installed: superpowers@ok',
     '  note: ignored 2 entries with unsafe names',
     'openwolf: absent', 'caveman: absent',

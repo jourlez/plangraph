@@ -55,7 +55,7 @@ export function jiraRunner(client: Pick<JiraClient, 'mode' | 'search' | 'request
     const u = new URL(ok.path, 'https://x.invalid'), q = Object.fromEntries(u.searchParams);
     try {
       if (u.pathname === '/rest/api/3/search/jql') {
-        if (client.mode === AUTH_MODES.DATACENTER) return { code: 1, out: '', err: 'Data Center is not supported by sync-fetch' };
+        if (client.mode === AUTH_MODES.DATACENTER) return { code: 1, out: '', err: 'Data Center is not supported by ingest fetch' };
         const page = await client.search({ jql: q.jql ?? '', fields: (q.fields ?? '').split(',').filter(Boolean), pageSize: Number(q.maxResults) || 100, ...(q.nextPageToken ? { cursor: q.nextPageToken } : {}) });
         return reply(200, JSON.stringify({ issues: page.issues, ...(page.cursor !== null && page.cursor !== undefined ? { nextPageToken: String(page.cursor) } : {}), isLast: page.last }));
       }
