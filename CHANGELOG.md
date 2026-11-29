@@ -8,9 +8,9 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 - Plan task ids with a hyphen, such as `GEN-1`, are accepted in `ingest plan` and by the key checks (CLI and MCP).
 
 ### Added
-- `ingest requirements` reads numbered acceptance criteria (a bullet or a table row under an `Acceptance criteria` heading) into requirement nodes with an optional `ref`; the heading and id patterns are set in the `requirements` section of `config.json` (`criteria_heading`, `id_pattern`). Problems: `NO_CRITERIA`, `BAD_PATTERN`.
+- `ingest requirements` reads numbered acceptance criteria (a bullet or a table row under an `Acceptance criteria` heading) into requirement nodes with an optional `ref`; the heading and id patterns are set in the `requirements` section of `config.json` (`criteria_heading`, `id_pattern`). Problems: `NO_CRITERIA`, `BAD_PATTERN`, `BAD_REF` (a row whose id is not a valid ref, such as `CA1.2`), `DUP_REF` (a ref repeated in one document).
 - Plan tasks may record `**Spec coverage:**` (refs, ranges, or `none directly (enabling: ...)`) and the plan header `**Spec:**` names its spec files.
-- `plangraph ingest trace [--dry-run]` writes `satisfies` links (`why: "coverage"`) from plan tasks to the criteria they cover and reports unresolved and ambiguous refs.
+- `plangraph ingest trace [--dry-run]` writes `satisfies` links (`why: "coverage"`) from plan tasks to the criteria they cover and reports unresolved and ambiguous refs, and `NO_REFS` for a coverage line that names no criteria; coverage lines use the configured `id_pattern`.
 
 ## [2.0.2] - 2026-11-30
 
