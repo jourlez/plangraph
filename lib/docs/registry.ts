@@ -2,7 +2,7 @@
 // Each generator output sits in one marker region whose fingerprint covers exactly the facts it prints plus its template version.
 import type { Model, PlanConfig } from '../model.ts';
 import { cmp, idText } from './fence.ts';
-import { policyFromList, policyKey, scanDocs, type DataPolicy, type Known, type Violation } from './policy.ts';
+import { knownOf, policyFromList, policyKey, scanDocs, type DataPolicy, type Violation } from './policy.ts';
 import { checkRegions, fingerprint, injectRegions, type Region, type RefusalReason, type RegionStatus } from './regions.ts';
 import type { Ctx, Extras, Generator } from './types.ts';
 import { docsOut } from './generators/common.ts';
@@ -16,6 +16,7 @@ import { onboarding } from './generators/onboarding.ts';
 import { releaseNotes } from './generators/release-notes.ts';
 
 export type { DataPolicy } from './policy.ts';
+export { knownOf } from './policy.ts';
 export type { Generator, Extras } from './types.ts';
 
 /** The file operations a build needs. read is only called for a path that exists. */
@@ -52,17 +53,6 @@ export function planDocs(model: Model, cfg: PlanConfig, extras: Extras = {}, gen
     }
   }
   return units.sort((a, b) => cmp(a.path, b.path));
-}
-
-/** What the data-class scan must not see in a document under this policy. */
-export function knownOf(model: Model, extras: Extras): Known {
-  const names = new Set<string>();
-  for (const p of model.sched.values()) if (p.owner) names.add(p.owner);
-  for (const t of model.tickets.values()) if (t.v2_owner) names.add(t.v2_owner);
-  const texts = [...model.tickets.values()].map((t) => t.summary).filter((s): s is string => typeof s === 'string');
-  const authors = new Set<string>();
-  for (const m of extras.modules ?? []) for (const a of m.authors ?? []) authors.add(a);
-  return { names: [...names].sort(), texts: texts.sort(), authors: [...authors].sort() };
 }
 
 export type BuildResult = {

@@ -439,7 +439,7 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 | Command | Purpose | Key arguments and flags | Writes |
 |---|---|---|---|
 | `plangraph docs` | generated documents: `list`, `check` (one line per generator, exit 1 when a region is stale, edited or missing), `export ID` (neutral blocks for a remote mirror) | `list\|check\|export ID` | none |
-| `plangraph docs build` | write the generated documents to `docs.out` (default `docs/plangraph/`, git-ignored by `setup init` unless `docs.commit` is true); a hand edit inside a region is refused unless forced | `[ID...]`, `--force`, `--commit-ready` | text |
+| `plangraph docs build` | write the generated documents to `docs.out` (default `docs/plangraph/`, git-ignored by `setup init` unless `docs.commit` is true); `rtm.md` lists every stored requirement with its state and satisfying tickets (the text of the first 500); a hand edit inside a region is refused unless forced | `[ID...]`, `--force`, `--commit-ready` | text |
 | `plangraph docs report` | write `report.md` and `report.html` (deterministic); publishing is separate | `--out DIR`, `--jira SNAPSHOT --as-of YYYY-MM-DD` | text |
 
 **Set up.**

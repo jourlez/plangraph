@@ -32,6 +32,13 @@ const FAMILIES: Record<string, (n: number) => unknown> = {
   reqSubBullets: (n) => parseRequirementsDoc(`# G\n\n## Acceptance criteria\n\n- **CA1.**\n${'  - The system shall x.\n'.repeat(n / 96)}`, 'docs/g.md'),
   reqOpenRows: (n) => parseRequirementsDoc(`# G\n\n## Acceptance criteria\n\n${Array.from({ length: n / 128 }, (_, i) => `- **CA${i + 1}.**\n  - Text ${i}.\n`).join('')}`, 'docs/g.md'),
   reqLongSub: (n) => parseRequirementsDoc(`# G\n\n## Acceptance criteria\n\n- **CA1.**\n  - ${'a '.repeat(n / 8)}\n`, 'docs/g.md'),
+  // wave 3: path and URL qualifiers (a walk back over `/` and a scheme), Consumes by a bare task id, wrapped criterion text
+  qualifierPath: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage:** ${'a/'.repeat(n / 2)}:CA1\n`, 'p.md'),
+  qualifierUrl: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage:** ${'x://'.repeat(n / 4)}:CA1\n`, 'p.md'),
+  consumesBare: (n) => parsePlan(`# P\n### Task A-1: x\n### Task A-2: y\n**Interfaces:**\n- Consumes: ${'A-1 '.repeat(n / 4)}\n`, 'p.md'),
+  consumesBareRun: (n) => parsePlan(`# P\n### Task A-1: x\n### Task A-2: y\n**Interfaces:**\n- Consumes: ${'A-'.repeat(n / 2)}1\n`, 'p.md'),
+  reqWrapped: (n) => parseRequirementsDoc(`# G\n\n## Acceptance criteria\n\n- CA1: x\n${'  more wrapped text.\n'.repeat(n / 84)}`, 'docs/g.md'),
+  reqWrappedRows: (n) => parseRequirementsDoc(`# G\n\n## Acceptance criteria\n\n${Array.from({ length: n / 128 }, (_, i) => `1. CA${i + 1}: Row\n   wrapped ${i}.\n`).join('')}`, 'docs/g.md'),
   ledgerDots: (n) => parseLedger(`Task ${'1.'.repeat(n / 2)}`, 'l'),
   ledgerTabs: (n) => parseLedger(`Task${'\t'.repeat(n)}1: complete`, 'l'),
   ledgerId: (n) => parseLedger(`# SDD ledger \u2014 plan: a${' '.repeat(n)}b\n`, 'l'),

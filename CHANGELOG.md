@@ -11,9 +11,17 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 - `ingest trace`: a spec-qualified ref (`gadget-rules:CA66`) resolves only in the spec whose file stem is the qualifier; it previously dropped the qualifier and could link the plan's own `CA66`. No match is `UNRESOLVED` (printed with the qualifier), more than one `AMBIGUOUS`.
 - `ingest trace`: a ref named only inside a parenthetical note on a coverage line (`CA30 (CA27 removed)`) is no longer linked and is reported as `NOTE_REF key ref`; an unmatched `(` leaves the rest of the line read as before.
 - A `**Spec coverage (this part):**` label (a parenthesised suffix of at most 40 characters) is a coverage line; it was ignored.
+- `ingest plan` accepts a plan file name longer than 48 characters: the key slug is shortened to its first 38 characters, a `-` and 8 hex digits of the sha256 of the whole name (stable, at most 48, the same key grammar), where the plan was refused before. `refs.plans` keeps the real path and the ledger is found by the real file name.
+- `ingest plan`: a `Consumes` line that names a task by its bare id (`Consumes: GAD-14`, a token that is exactly a task id of the plan with a letter and a digit) makes the same `sp_needs` edge and warnings as `Task GAD-14`; it made none before. A bare number is never a reference.
+- `ingest requirements`: a criterion bullet whose text wraps onto deeper-indented lines keeps the whole text (joined with one space, at most 2,000 characters); an ordered-list row (`1. CA7: ...`, `1) CA7: ...`) under a criteria heading is a criterion row.
+- `ingest trace`: a qualifier written as a file name or a path (`gadget-rules.md:CA3`, `docs/specs/gadget-rules:CA3`, `docs/specs/gadget-rules.md:CA3`) is reduced to its file stem and resolves; a URL-looking qualifier (one with `//`) stays `UNRESOLVED`.
 
 ### Fixed
 - Plan task ids with a hyphen, such as `GEN-1`, are accepted in `ingest plan` and by the key checks (CLI and MCP).
+- `docs build`: rtm now lists requirements (with the tickets that satisfy them, from `satisfies` links); it printed "No requirements recorded." whatever was stored. The table lists every requirement; the text section prints the first 500 and a `... N more requirement texts` line; a text that holds a ticket summary, owner name or author the docs policy leaves out is withheld instead of stopping the build.
+- `flow status` and `flow actions` keep their `omitted N` line visible: the row cap leaves room for it inside the 40-line output bound, which used to cut it.
+- `ingest requirements`: a criteria row whose id has letters glued to it (`CA2ab`, `PAT-CA2ab`, `CA1A`) is reported as `BAD_REF`; it was dropped silently.
+- `ingest trace` prints `BAD_PATTERN requirements.id_pattern` once when the configured `id_pattern` is invalid or over 200 characters (the default is used), as `ingest requirements` does; it fell back silently.
 
 ### Added
 - `ingest requirements` reads numbered acceptance criteria (a bullet or a table row under an `Acceptance criteria` heading) into requirement nodes with an optional `ref`; the heading and id patterns are set in the `requirements` section of `config.json` (`criteria_heading`, `id_pattern`). Problems: `NO_CRITERIA`, `BAD_PATTERN`, `BAD_REF` (a row whose id is not a valid ref, such as `CA1.2`), `DUP_REF` (a ref repeated in one document), `EMPTY_TEXT <ref>` (a row with no text), `ID_COLLISION <ref>` (the id is held by another criterion, which is kept), `HEADING_NEAR_MISS` (a heading names acceptance criteria but does not match the criteria heading).

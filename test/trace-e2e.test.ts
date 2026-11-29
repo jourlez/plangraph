@@ -100,12 +100,18 @@ test('a spec-to-plan project traces from its criteria to flow status', async () 
   assert.equal(snapshot(root), settled, 'a second run wrote nothing');
   assert.equal(again[0], SUMMARY);
 
-  // the traceability rows of `flow status`: one per criterion, the orphans are the criteria without a link. (docs/plangraph/rtm.md from
-  // `docs build` does not list requirements yet: lib/docs/extras.ts loadExtras is a stub that reads repos only, see its TODO(task 12).)
+  // the traceability rows of `flow status`: one per criterion, the orphans are the criteria without a link.
   const status = ok(await run(root, ['flow', 'status']), 'flow status');
   const rows = status.map((l) => /^<untrusted [^>]*>(R-[0-9a-f]+)<\/untrusted> (\S+)/.exec(l)).filter((m) => m !== null).map((m) => ({ id: m[1], state: m[2] }));
   assert.equal(rows.length, CRITERIA, status.join('\n'));
   assert.equal(rows.filter((r) => r.state !== 'orphan').length, COVERED, status.join('\n'));
   assert.deepEqual(rows.filter((r) => r.state === 'orphan').map((r) => r.id), [idOf('CA1', SPEC_AUDIT)], 'the one orphan is the audit CA1 that only the ambiguous ref names');
   assert.equal(ORPHANS, 1);
+
+  // docs/plangraph/rtm.md from `docs build` lists the same rows: one per criterion, the same one orphan.
+  ok(await run(root, ['docs', 'build']), 'docs build');
+  const md = fs.readFileSync(path.join(root, 'docs/plangraph/rtm.md'), 'utf8');
+  const table = md.split('\n').filter((l) => /^\| R-[0-9a-f]+ \|/.test(l)).map((l) => l.split('|').map((c) => c.trim()));
+  assert.equal(table.length, CRITERIA, md);
+  assert.deepEqual(table.filter((c) => c[4] === 'orphan').map((c) => c[1]), [idOf('CA1', SPEC_AUDIT)], md);
 });

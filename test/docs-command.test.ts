@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { commands as readCmds } from '../src/commands/docs.ts';
 import { commands as writeCmds } from '../src/commands/docs-build.ts';
+import { openStore } from '../lib/planstore.ts';
 
 const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
@@ -152,4 +153,52 @@ test('docs export prints blocks and --json the neutral document; unknown id exit
 test('docs without a subcommand is a usage error', () => {
   const f = fixture();
   assert.throws(() => call(readCmds, 'docs', f.ctx, []), /subcommand/);
+});
+
+test('docs build lists the stored requirements in rtm.md with the state their satisfies links give; an empty store is unchanged', async () => {
+  const empty = fixture();
+  assert.equal(await call(writeCmds, 'docs build', empty.ctx), 0);
+  assert.match(read(empty.root, 'docs/plangraph/rtm.md'), /No requirements recorded\./);
+  const f = fixture();
+  fs.writeFileSync(path.join(f.root, '.plangraph', 'format.json'), '{"format_version":2,"min_reader":2,"storage":"entity"}\n');
+  const st = openStore({ dir: path.join(f.root, '.plangraph'), root: f.root });
+  st.writeKind('requirement', [{ id: 'R-3', text: 'An orphan criterion.', kind: 'free', ref: 'CA3', status: 'proposed' }, { id: 'R-1', text: 'Done work.', status: 'proposed' }, { id: 'R-2', text: 'Open work.', status: 'proposed' }]);
+  st.writeKind('link', [
+    { from: 'A-2', from_type: 'ticket', rel: 'satisfies', to: 'R-1', to_type: 'requirement', attrs: { why: 'coverage' } },
+    { from: 'A-1', from_type: 'ticket', rel: 'satisfies', to: 'R-2', to_type: 'requirement' },
+  ]);
+  assert.equal(await call(writeCmds, 'docs build', f.ctx), 0);
+  const md = read(f.root, 'docs/plangraph/rtm.md');
+  const rows = md.split('\n').filter((l) => /^\| R-\d \|/.test(l)).map((l) => l.split('|').map((c) => c.trim()).slice(1, 6));
+  assert.deepEqual(rows, [['R-1', 'proposed', '', 'implemented', 'A-2 (done)'], ['R-2', 'proposed', '', 'open', 'A-1 (todo)'], ['R-3', 'proposed', '', 'orphan', '']], md);
+  assert.match(md, /An orphan criterion\./, 'the text section is there, fenced');
+  f.out.length = 0;
+  assert.equal(await call(readCmds, 'docs', f.ctx, ['check']), 0);
+  assert.ok(f.out.includes('rtm fresh'), f.out.join('|'));
+  st.writeKind('link', [{ from: 'A-1', from_type: 'ticket', rel: 'satisfies', to: 'R-3', to_type: 'requirement' }]);
+  f.out.length = 0;
+  assert.equal(await call(readCmds, 'docs', f.ctx, ['check']), 1);
+  assert.ok(f.out.includes('rtm stale'), 'a changed link makes rtm stale, as any changed fact does');
+});
+
+test('rtm withholds a requirement text that holds a ticket summary (tracker text the docs policy leaves out), so docs build still writes; docs.include lifts it', async () => {
+  const tickets = [{ key: 'A-1', impl_status: 'todo', epic: 'E-1', sp: 3, summary: 'Export the gadget catalog' }];
+  const build = async (config: Record<string, unknown>) => {
+    const f = fixture(config, tickets);
+    fs.writeFileSync(path.join(f.root, '.plangraph', 'format.json'), '{"format_version":2,"min_reader":2,"storage":"entity"}\n');
+    const st = openStore({ dir: path.join(f.root, '.plangraph'), root: f.root });
+    st.writeKind('requirement', [{ id: 'R-1', text: 'Users can Export the gadget catalog as a file.', status: 'proposed', acceptance: ['plain line'] }, { id: 'R-2', text: 'Nothing private here.', status: 'proposed' }]);
+    st.writeKind('link', [{ from: 'A-1', from_type: 'ticket', rel: 'satisfies', to: 'R-1', to_type: 'requirement' }]);
+    return { code: await call(writeCmds, 'docs build', f.ctx), f };
+  };
+  const strict = await build({});
+  assert.equal(strict.code, 0, strict.f.err.join('\n'));
+  const md = read(strict.f.root, 'docs/plangraph/rtm.md');
+  assert.ok(!md.includes('Export the gadget catalog'), 'the summary is not printed');
+  assert.match(md, /withheld: contains data the docs policy leaves out/);
+  assert.match(md, /Nothing private here\./);
+  assert.match(md, /\| R-1 \| proposed \| {2}\| open \| A-1 \(todo\) \|/, 'the row itself stays');
+  const open = await build({ docs: { include: ['tracker_text'] } });
+  assert.equal(open.code, 0, open.f.err.join('\n'));
+  assert.match(read(open.f.root, 'docs/plangraph/rtm.md'), /Users can Export the gadget catalog as a file\./);
 });

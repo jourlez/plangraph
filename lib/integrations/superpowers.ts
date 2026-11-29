@@ -2,6 +2,7 @@
 // See docs/INTEGRATIONS.md ("Ingesting superpowers plans") and docs/research/integrations/superpowers.md sections 2, 5 and 7.
 // parsePlan, parseLedger and ingestPlan are pure. findLedgers and readSpFile read through the fs object they are handed (read-only:
 // superpowers' files are never written, and nothing found in a plan or ledger is ever executed). No printing, no process.exit.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -64,7 +65,8 @@ export { IMPL_STATUSES } from '../schema.ts';
 export const PLAN_KINDS = ['sp_constraint', 'sp_review_focus'];
 export const LEDGER_KINDS = ['sp_ruling', 'sp_parked', 'sp_deferred'];
 export const EDGE_KIND = 'sp_needs';
-// idChars and slugChars cap the parts of a key `sp:<slug>/<id>` (so a key is at most 3 + 48 + 1 + 24 = 76 characters).
+// idChars and slugChars cap the parts of a key `sp:<slug>/<id>` (so a key is at most 3 + 48 + 1 + 24 = 76 characters). A plan file name longer
+// than slugChars is shortened (planSlug), never refused: the 2.0.2 key grammar and length hold for every key written.
 export const LIMITS = { planBytes: 8 << 20, ledgerBytes: 2 << 20, tasks: 500, ledgerLines: 2000, summary: 200, finding: 500, note: 120, idChars: 24, slugChars: 48 };
 
 const fail = (msgs: string | string[]) => new IngestError(Array.isArray(msgs) ? msgs : [msgs], 'SpIngestError');
@@ -151,12 +153,14 @@ const RX = {
 // Criteria refs of one `**Spec coverage:**` line. A token scan: at each token start (after a non-alphanumeric) the criteria id pattern is tried
 // sticky; a ref may be followed by `-` or an en dash and a second ref (or bare digits) to make a range with the same prefix. Human story ids
 // (H1) match no criteria pattern and are ignored. At most COVERAGE_MAX refs; a range that would go past it sets capped. Pure and linear.
-// A spec qualifier: `<stem>:<ref>` (stem = letters, digits, `.`, `_`, `-`, starting with a letter or digit, right before the colon) is kept on
-// the ref as `<stem>:<ref>` (and on every ref of a range it starts); ingest trace resolves it only in the spec whose file stem it names.
+// A spec qualifier: `<stem>:<ref>` (stem = letters, digits, `.`, `_`, `-` and `/`, starting with a letter or digit, right before the colon) is
+// kept on the ref as `<qualifier>:<ref>` (and on every ref of a range it starts), as written: a spec path (`docs/specs/a.md:CA3`) or a file name
+// with `.md` stays whole, and a URL keeps its scheme (`http://x:CA3`). ingest trace reduces it to a file stem and resolves it only in that spec.
 // A ref whose token starts inside a balanced `( ... )` is a note (`CA27 removed`), returned in notes unless the line also names it outside a
 // note. An unmatched `(` opens nothing, so the rest of the line is read as before; a stray `)` is ignored.
 const COVERAGE_MAX = 200, COVERAGE_LINE = 4000;
 const isQual = (c: string | undefined): boolean => isAlnum(c) || c === '.' || c === '_' || c === '-';
+const isQualPath = (c: string | undefined): boolean => isQual(c) || c === '/';
 // inside[i] = 1 when position i is inside a balanced pair of parentheses (difference array over the matched pairs; linear), or null without '('.
 function parenMask(s: string): Uint8Array | null {
   if (!s.includes('(')) return null;
@@ -169,30 +173,51 @@ function parenMask(s: string): Uint8Array | null {
   for (let i = 0, d = 0; i < s.length; i++) { d += diff[i] as number; inside[i] = d > 0 ? 1 : 0; } // i < s.length + 1
   return inside;
 }
-// qual[b] = the index of the colon that ends a qualifier starting at b, else -1. Each walk back stops at the previous colon: linear.
+// qual[b] = the index of the colon that ends a qualifier starting at b, else -1. Each walk back stops at the previous colon; a run that starts
+// with `//` right after a colon is a URL and takes the scheme before that colon too (`http://x`), a walk that stops at the colon before it.
+// Every character is visited at most twice: linear.
 function qualifierStarts(s: string): Int32Array | null {
   if (!s.includes(':')) return null;
   const qual = new Int32Array(s.length).fill(-1);
   for (let c = s.indexOf(':'); c >= 0; c = s.indexOf(':', c + 1)) {
-    let b = c; while (b > 0 && isQual(s[b - 1])) b--;
+    let b = c; while (b > 0 && isQualPath(s[b - 1])) b--;
+    if (b > 0 && s[b - 1] === ':' && s[b] === '/' && s[b + 1] === '/') { let a = b - 1; while (a > 0 && isQual(s[a - 1])) a--; if (a < b - 1) b = a; }
     while (b < c && !isAlnum(s[b])) b++;
     if (b < c) qual[b] = c;
   }
   return qual;
 }
 const isDigit = (c: string | undefined): boolean => c !== undefined && c >= '0' && c <= '9';
+// A Consumes text that names a task by its bare id (`Consumes: GAD-14`, no `Task`): every id-shaped token (scanId: alphanumeric runs joined by
+// single `.` or `-`, longest match, not part of a path or a longer name) that is exactly the id of a task of the plan and has a letter and a digit. A bare number (`2 helpers`) or a
+// word is never a task reference, so ordinary text adds no edge and no warning. Linear: one left-to-right scan.
+function bareTaskIds(text: string, ids: ReadonlyMap<string, unknown>): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < text.length;) {
+    if (!isAlnum(text[i])) { i++; continue; }
+    const e = scanId(text, i), tok = text.slice(i, e), b = text[i - 1], a = text[e]; // a sentence may end right after the id (`GAD-3.`)
+    if (ids.has(tok) && hasDigit(tok) && /[A-Za-z]/.test(tok) && b !== '_' && b !== '/' && b !== '.' && b !== '-' && a !== '_' && a !== '/') out.push(tok); // not part of a path or a longer name
+    i = e;
+  }
+  return out;
+}
 // width: the digit count of a zero-padded number (`CA01` gives 2), else 0, so a range from `CA01` keeps the padding (`CA02`, `CA03`).
 function splitRef(r: string): { pre: string; n: number; width: number } | null {
   let e = r.length; while (e > 0 && isDigit(r[e - 1])) e--;
   const digits = r.length - e;
   return digits === 0 || digits > 9 ? null : { pre: r.slice(0, e), n: Number(r.slice(e)), width: digits > 1 && r[e] === '0' ? digits : 0 };
 }
+const buildIdRe = (body: string): [RegExp, RegExp] => [new RegExp(`(?:${body})${ID_END}`, 'y'), new RegExp(`^(?:${body})$`)];
+/** Whether coverage lines use a configured criteria id pattern (config `requirements.id_pattern`): 1 to 200 characters that compile. Otherwise
+ * expandCoverage falls back to the default pattern, and ingest trace says so once (BAD_PATTERN). */
+export function idPatternUsable(p: string): boolean {
+  if (!p || p.length > 200) return false;
+  try { buildIdRe(p); return true; } catch { return false; }
+}
 export function expandCoverage(line: string, idPattern?: string): { refs: string[]; enabling: boolean; capped: boolean; notes?: string[] } {
   const s = String(line ?? '').slice(0, COVERAGE_LINE);
   if (/^\s*none\s+directly\b/i.test(s)) return { refs: [], enabling: true, capped: false };
-  const build = (body: string): [RegExp, RegExp] => [new RegExp(`(?:${body})${ID_END}`, 'y'), new RegExp(`^(?:${body})$`)];
-  let re: RegExp, full: RegExp;
-  try { [re, full] = build(idPattern && idPattern.length <= 200 ? idPattern : DEFAULT_CRITERIA.idPattern); } catch { [re, full] = build(DEFAULT_CRITERIA.idPattern); }
+  const [re, full] = buildIdRe(idPattern !== undefined && idPatternUsable(idPattern) ? idPattern : DEFAULT_CRITERIA.idPattern);
   const at = (i: number): string | null => { if (i > 0 && isAlnum(s[i - 1])) return null; re.lastIndex = i; const m = re.exec(s); return m && m[0] ? m[0] : null; };
   const out = new Set<string>(), notes = new Set<string>(); let capped = false;
   const inside = parenMask(s), qual = qualifierStarts(s);
@@ -324,17 +349,25 @@ function setMeta(into: Partial<SpTask> & Partial<PlanLinks>, label: string, raw:
   else { const ids = v.split(/[\s,]+/).filter(Boolean), good = ids.filter((x) => REQ_ID.test(x)); if (good.length !== ids.length) bad(); into.requirements = [...new Set([...(into.requirements ?? []), ...good])]; }
 }
 
+/** The key slug of a plan file name without `.md` (already checked against the key grammar). At most LIMITS.slugChars characters it is the name
+ * itself; longer, it is the first 38 characters (a trailing `-` or `.` trimmed), a `-` and the first 8 hex digits of the sha256 of the whole name:
+ * at most 48 characters, the same on every run and machine, and two long names that share their first 38 characters still differ. */
+function planSlug(full: string): string {
+  if (full.length <= LIMITS.slugChars) return full;
+  return `${full.slice(0, 38).replace(/[-.]+$/, '')}-${createHash('sha256').update(full).digest('hex').slice(0, 8)}`;
+}
+
 // parsePlan(text, name): name is the plan path (repo-relative; its basename gives the slug). Pure. Throws SpIngestError on an unclosed
-// fence, duplicate task ids, zero Task headings, too many tasks, or a file name that cannot be a key. Plan text is sanitized here.
+// fence, duplicate task ids, zero Task headings, too many tasks, or a file name that cannot be a key (a long one is shortened: planSlug). Plan text is sanitized here.
 /** opts.idPattern: the criteria id pattern for `**Spec coverage:**` lines (config `requirements.id_pattern`); a bad one falls back to the default.
  * opts.coverageLabels: extra task-line labels read like `**Spec coverage:**`, bold or plain at the line start (config `requirements.coverage_labels`); invalid ones are ignored.
  * Only inside a task body: the plan header's `**Spec:**` line stays the spec path even when `Spec` is a coverage label. */
 export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: string; coverageLabels?: string[] } = {}): ParsedPlan {
   const src = String(text ?? '').replace(/^﻿/, '');
   const base = path.posix.basename(String(name || '').replace(/\\/g, '/'));
-  const slug = base.replace(/\.md$/i, '');
-  if (slug.length > LIMITS.slugChars) throw fail(`plan file name longer than ${LIMITS.slugChars} characters (the name is part of every key)`);
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug) || slug.includes('..')) throw fail(`plan file name cannot be used as a key: ${oneLine(base, 60)}`);
+  const full = base.replace(/\.md$/i, '');
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(full) || full.includes('..')) throw fail(`plan file name cannot be used as a key: ${oneLine(base, 60)}`);
+  const slug = planSlug(full);
   const { skip, text: lines, unclosed, unclosedComment, swallowed } = blockMap(src.split(/\r?\n/).map(normLine));
   if (unclosed) throw fail(`${oneLine(base, 80)}: unclosed fence at line ${unclosed}`);
   if (unclosedComment) throw fail(`${oneLine(base, 80)}: unclosed HTML comment at line ${unclosedComment}`);
@@ -431,7 +464,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   if (dups.length) throw fail(dups);
   for (const t of tasks) {
     t.files = [...new Set(t.files)];
-    t.refs = [...new Set(t.consumes.flatMap((c) => [...c.matchAll(RX.taskRef)].map((m) => m[1] as string).filter(hasDigit)))]; // group 1 of RX.taskRef is not optional
+    t.refs = [...new Set([...t.consumes.flatMap((c) => [...c.matchAll(RX.taskRef)].map((m) => m[1] as string).filter(hasDigit)), ...t.consumes.flatMap((c) => bareTaskIds(c, seen))])]; // group 1 of RX.taskRef is not optional
     t.consumes = t.consumes.map((c) => oneLine(c, LIMITS.finding)); t.produces = t.produces.map((c) => oneLine(c, LIMITS.finding));
     if (t.noteRefs) { const cov = new Set(t.coverage), n = t.noteRefs.filter((r) => !cov.has(r)).sort(lt); if (n.length) t.noteRefs = n; else delete t.noteRefs; } // a ref covered on another line is not a note
   }

@@ -6,6 +6,7 @@ import { commands as flow } from '../src/commands/flow.ts';
 import { genPlan } from './fixtures/gen.ts';
 import { appendEvent } from '../lib/store2/batches.ts';
 import { flowFixture, run, cleanup } from './helpers/flow-ctx.ts';
+import { makeCollector, render } from '../src/cli.ts';
 import type { GenPlan } from './fixtures/gen.ts';
 
 after(cleanup);
@@ -80,13 +81,13 @@ test('flow brief needs a key and a known task; -v prints the state, its evidence
 const reqs = (n: number) => Array.from({ length: n }, (_v, i) => ({ id: `R-${String(i).padStart(3, '0')}`, text: `requirement ${i}` }));
 const sat = (from: string, to: string) => ({ from, from_type: 'ticket', rel: 'satisfies', to, to_type: 'requirement' });
 
-test('flow status counts by status, shows at most 6 tasks per requirement and 40 rows, and -v lifts the row cap', async () => {
+test('flow status counts by status, shows at most 6 tasks per requirement and 39 rows plus the omitted line (40 lines), and -v lifts the row cap', async () => {
   const keys = Array.from({ length: 8 }, (_v, i) => `T-${i + 1}`);
   const f = withData(flowFixture({ plan: planOf(keys), extras: { requirement: reqs(45) as never, link: keys.map((k) => sat(k, 'R-000')) as never } }));
   assert.equal(await run(f, flow, 'flow', ['status']), 0);
-  assert.equal(f.out.length, 41);
+  assert.equal(f.out.length, 40);
   assert.match(f.out[0] as string, /R-000.* proposed T-1:ready .* \+2$/);
-  assert.equal(f.out.at(-1), 'omitted 5, -v lifts the cap');
+  assert.equal(f.out.at(-1), 'omitted 6, -v lifts the cap');
   assert.deepEqual((f.sink[0] as { counts: object }).counts, { proposed: 1, orphan: 44 });
   f.out.length = 0;
   await run(f, flow, 'flow', ['status'], { verbose: true });
@@ -108,12 +109,13 @@ test('flow status --req picks one requirement; an unknown one is a usage error; 
 
 const spKeys = (n: number): string[] => Array.from({ length: n }, (_v, i) => `sp:t${String(i).padStart(3, '0')}`);
 
-test('flow actions lists tracker operations in a fence, caps them at 40 (200 with -v) and says what was left out', async () => {
+test('flow actions lists tracker operations in a fence, caps them so the fence and the omitted line fit 40 lines (200 with -v) and says what was left out', async () => {
   const f = withData(flowFixture({ plan: planOf(spKeys(45)) }));
   assert.equal(await run(f, flow, 'flow', ['actions']), 0);
   assert.equal((f.sink[0] as { actions: unknown[] }).actions.length, 45);
-  assert.equal(f.out.filter((l) => l.startsWith('create_ticket jira sp:')).length, 40);
-  assert.equal(f.out.at(-1), 'omitted 5');
+  assert.equal(f.out.filter((l) => l.startsWith('create_ticket jira sp:')).length, 37);
+  assert.equal(f.out.length, 40);
+  assert.equal(f.out.at(-1), 'omitted 8');
   f.out.length = 0;
   await run(f, flow, 'flow', ['actions'], { verbose: true });
   assert.equal(f.out.filter((l) => l.startsWith('create_ticket jira sp:')).length, 45);
@@ -133,4 +135,24 @@ test('flow actions with nothing to do says so, and an older index contributes no
   await run(h, flow, 'flow', ['actions']);
   assert.ok(h.out.some((l) => l.startsWith('create_ticket jira sp:t000')), h.out.join('\n'));
   assert.equal(h.out.some((l) => l.startsWith('link ')), false);
+});
+
+// The command's lines go through the CLI's 40-line output bound (src/cli.ts render): the omitted line must survive it.
+const rendered = (lines: string[]): string[] => { const col = makeCollector(); col.outBlock(lines); return render(col, { name: 'flow', code: 0 }).split('\n'); };
+test('flow status and flow actions keep the omitted line visible through the 40-line output bound; up to the bound nothing is omitted', async () => {
+  for (const [n, rows, last] of [[40, 40, null], [41, 39, 'omitted 2, -v lifts the cap'], [3000, 39, 'omitted 2961, -v lifts the cap']] as const) {
+    const f = flowFixture({ plan: planOf(['T-1']), extras: { requirement: reqs(n) as never } });
+    assert.equal(await run(f, flow, 'flow', ['status']), 0);
+    const shown = rendered(f.out);
+    assert.equal(shown.length, 40, String(n));
+    assert.equal(shown.filter((l) => / orphan$/.test(l)).length, rows, String(n));
+    if (last) assert.equal(shown.at(-1), last); else assert.ok(!shown.some((l) => l.startsWith('omitted') || l.startsWith('...')));
+  }
+  for (const [n, rows, last] of [[38, 38, null], [39, 37, 'omitted 2'], [45, 37, 'omitted 8']] as const) {
+    const f = flowFixture({ plan: planOf(spKeys(n)) });
+    assert.equal(await run(f, flow, 'flow', ['actions']), 0);
+    const shown = rendered(f.out);
+    assert.equal(shown.filter((l) => l.startsWith('create_ticket jira sp:')).length, rows, String(n));
+    if (last) assert.equal(shown.at(-1), last); else assert.ok(!shown.some((l) => l.startsWith('omitted') || l.startsWith('...')), String(n));
+  }
 });

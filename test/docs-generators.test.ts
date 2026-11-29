@@ -139,3 +139,14 @@ test('prose outside the markers survives a rebuild', () => {
   assert.ok(get(fs, 'roadmap.md').endsWith('Outro.\n'));
   assert.match(get(fs, 'roadmap.md'), /\| A-2 \| done \|/);
 });
+
+test('rtm lists every requirement in its table and prints the text of the first 500 only, then says how many more', () => {
+  const many = Array.from({ length: 503 }, (_v, i) => ({ id: `R-${String(i).padStart(4, '0')}`, text: `criterion text ${i}`, status: 'proposed' }));
+  const t = get(build(mk(), {}, { requirements: many }).fs, 'rtm.md');
+  assert.equal(t.split('\n').filter((l) => /^\| R-\d{4} \|/.test(l)).length, 503);
+  assert.equal(t.split('\n').filter((l) => /^### R-\d{4}$/.test(l)).length, 500);
+  assert.ok(t.includes('criterion text 499') && !t.includes('criterion text 500'));
+  assert.match(t, /^\.\.\. 3 more requirement texts \(the table above lists every requirement; its text is in the source document\)$/m);
+  const few = get(build(mk(), {}, { requirements: many.slice(0, 500) }).fs, 'rtm.md');
+  assert.ok(!few.includes('more requirement texts'));
+});

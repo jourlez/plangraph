@@ -101,7 +101,8 @@ async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; 
     if (lo && lo !== 'none') files = [spFile(ctx, lo, 'ledger').real];
     else if (!lo) {
       let worktrees = ([] as string[]); try { worktrees = makeGit(ctx.root)('worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)); } catch { /* not a git repo */ } // an empty list of this element type
-      const found = SP.findLedgers(ctx.root, { planSlug: parsed.slug, planPath: plan.rel, worktrees, warnings: discovery });
+      // superpowers names a ledger directory after the plan file, never after the shortened key slug of a long name
+      const found = SP.findLedgers(ctx.root, { planSlug: path.posix.basename(plan.rel).replace(/\.md$/i, ''), planPath: plan.rel, worktrees, warnings: discovery });
       const perPlan = found.filter((f) => f.layout === 'per-plan');
       files = (perPlan.length ? perPlan : found).map((f) => readInside(f.root, f.path));
     }

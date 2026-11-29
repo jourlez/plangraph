@@ -194,9 +194,9 @@ test('confluence provider needs a tenant and a pages list, keeps a numeric space
 import { loadExtras as loadDocsExtras } from '../lib/docs/extras.ts';
 import type { ExtrasStore } from '../lib/docs/extras.ts';
 
-test('docs loadExtras reads repos only: no kind, a store that throws, bad ids, duplicate ids, odd stack and commands', () => {
+test('docs loadExtras reads repos: no kind, a store that throws, bad ids, duplicate ids, odd stack and commands', () => {
   const store = (rows: Record<string, unknown>[] | 'throws' | 'missing'): ExtrasStore => ({
-    exists: () => rows !== 'missing',
+    exists: (k) => k === 'repo' && rows !== 'missing',
     readKind: () => { if (rows === 'throws') throw new Error('unreadable'); return rows as Record<string, unknown>[]; },
   });
   assert.deepEqual(loadDocsExtras(store('missing')), {});
@@ -213,4 +213,13 @@ test('docs loadExtras reads repos only: no kind, a store that throws, bad ids, d
   assert.equal(x.repos?.find((r) => r.id === 'a')?.stack, undefined);
   assert.equal(x.repos?.find((r) => r.id === 'a')?.commands, undefined);
   assert.equal(x.repos?.find((r) => r.id === 'c')?.commands, undefined);
+});
+test('docs loadExtras reads requirements with their satisfying tickets (the lib/extras.ts mapping); rows without an id are skipped; no rows leave the field out', () => {
+  const kinds: Record<string, Record<string, unknown>[]> = {
+    requirement: [{ id: 'R-2', text: 'two', ref: 'CA2', acceptance: ['b', 'a'] }, { id: '' }, { text: 'no id' }, { id: 'R-1', status: 'dropped', priority: 'high' }],
+    link: [{ from: 'T-9', from_type: 'ticket', rel: 'satisfies', to: 'R-2', to_type: 'requirement' }, { from: 'T-1', from_type: 'ticket', rel: 'satisfies', to: 'R-2', to_type: 'requirement' }, { from: 'T-1', from_type: 'ticket', rel: 'touches', to: 'R-1', to_type: 'requirement' }],
+  };
+  const x = loadDocsExtras({ exists: (k) => k in kinds, readKind: (k) => kinds[k] ?? [] });
+  assert.deepEqual(x.requirements, [{ id: 'R-1', status: 'dropped', priority: 'high', acceptance: [], satisfiedBy: [] }, { id: 'R-2', text: 'two', ref: 'CA2', acceptance: ['b', 'a'], satisfiedBy: ['T-1', 'T-9'] }]);
+  assert.equal(loadDocsExtras({ exists: (k) => k === 'link', readKind: () => kinds.link ?? [] }).requirements, undefined);
 });

@@ -5,6 +5,8 @@ import { fence, fenceInline, oneLine, sanitizeText } from '../sanitize.ts';
 import { hasD24 } from './policy.ts';
 
 export const WITHHELD = '[withheld: contains a URL, host, email or token]';
+/** In place of a text that holds a value of a data class the docs policy leaves out (docs.include): an owner name, a ticket summary, an author. */
+export const WITHHELD_CLASS = '[withheld: contains data the docs policy leaves out]';
 export const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 export const hash8 = (s: string): string => crypto.createHash('sha256').update(s).digest('hex').slice(0, 8);
 

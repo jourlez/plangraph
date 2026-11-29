@@ -245,3 +245,40 @@ test('requirements.coverage_labels adds task-line labels; a bad label prints BAD
   assert.equal(f.out[0], 'traced 4 link(s), 0 unresolved, 0 ambiguous; covered 4 of 5 requirement(s)');
   assert.deepEqual(f.out.filter((l) => /^BAD_LABEL/.test(l)), ['BAD_LABEL #4'], 'the entry position, not its text');
 });
+
+// ---- wave 3 ----
+test('a qualifier given as a spec path or file name with .md is reduced to the file stem; a URL qualifier stays unresolved', () => {
+  const reqs = [req('ra3', 'CA3', A), req('rg3', 'CA3', G), req('rg4', 'CA4', G), req('rg5', 'CA5', G)];
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['gadget-rules.md:CA3', 'docs/specs/gadget-rules:CA4', 'docs/specs/Gadget-Rules.MD:CA5', 'http://gadget-rules:CA3', '//gadget-rules:CA4'], [A])], requirements: reqs });
+  assert.deepEqual(r.links, [{ from: 'sp:p/1', to: 'rg3' }, { from: 'sp:p/1', to: 'rg4' }, { from: 'sp:p/1', to: 'rg5' }]);
+  assert.deepEqual(r.unresolved, [{ key: 'sp:p/1', ref: 'http://gadget-rules:CA3' }, { key: 'sp:p/1', ref: '//gadget-rules:CA4' }], 'never the plan\'s own spec, never a stem guessed from a URL');
+});
+test('ingest trace resolves path and .md qualifiers from a plan; a URL one is printed whole as unresolved', async () => {
+  const f = await fixture();
+  f.put('docs/specs/widget-audit.md', '# Widget Ledger\n\n## Acceptance criteria\n\n- CA1: Every copy is counted.\n- CA9: The count is kept.\n');
+  assert.equal(await run(f.ctx, ['requirements', 'docs/specs/widget-audit.md']), 0);
+  f.put(PLAN_REL, PLAN('widget-audit.md:CA1, docs/specs/widget-audit:CA9, http://widget-audit:CA3'));
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.equal(f.out[0], 'traced 3 link(s), 2 unresolved, 0 ambiguous; covered 3 of 7 requirement(s)');
+  assert.ok(f.out.includes('UNRESOLVED sp:widget-sync/1 http://widget-audit:CA3'), f.out.join('\n'));
+  const reqs = openStore({ dir: f.dir, root: f.root }).readKind('requirement', { defaults: false });
+  const idOf = (ref: string) => String(reqs.find((r) => r.ref === ref && String(r.source).startsWith('docs/specs/widget-audit.md#'))?.id);
+  assert.deepEqual(f.links().filter((l) => l.from === 'sp:widget-sync/1').map((l) => l.to).sort(), [idOf('CA1'), idOf('CA9')].sort());
+});
+test('a bad requirements.id_pattern prints BAD_PATTERN once and falls back to the default', async () => {
+  for (const id_pattern of ['CA(', 'x'.repeat(201)]) {
+    const f = await fixture({ config: { requirements: { id_pattern } } });
+    f.put('docs/superpowers/plans/other.md', PLAN('CA1'));
+    const store = openStore({ dir: f.dir, root: f.root });
+    store.addRows('ticket', [{ key: 'sp:other/1', summary: 'Copy', epic: '', sp: 1 }]);
+    store.addRows('ref', [{ key: 'sp:other/1', plans: [{ plan: 'docs/superpowers/plans/other.md', task: '1' }], files: {} }]);
+    f.out.length = 0;
+    assert.equal(await run(f.ctx, ['trace']), 0);
+    assert.equal(f.out[0], 'traced 4 link(s), 1 unresolved, 0 ambiguous; covered 3 of 5 requirement(s)', 'the default pattern is used');
+    assert.deepEqual(f.out.filter((l) => /BAD_PATTERN/.test(l)), ['BAD_PATTERN requirements.id_pattern'], 'once, never the config text');
+  }
+  const ok = await fixture({ config: { requirements: { id_pattern: 'CA\\d+' } } });
+  assert.equal(await run(ok.ctx, ['trace']), 0);
+  assert.ok(!ok.out.some((l) => /BAD_PATTERN/.test(l)));
+});

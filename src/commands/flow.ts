@@ -14,6 +14,11 @@ import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+// The CLI prints at most 40 lines without -v (src/cli.ts OUTPUT_LIMIT): a capped list keeps one of them for its `omitted N` line, so that line is
+// never the one the output bound cuts.
+const SHOWN = 40;
+/** How many of n items fit in `room` lines, one line kept for the omitted line when not all of them fit. */
+const fits = (n: number, room: number): number => (n <= room ? n : room - 1);
 type V = { for?: string; limit?: number; req?: string };
 
 function next(ctx: Ctx, args: Args<V>): number {
@@ -58,7 +63,7 @@ function status(ctx: Ctx, args: Args<V>): number {
   for (const r of rows) counts[r.status] = (counts[r.status] ?? 0) + 1;
   ctx.io.data?.({ requirements: rows.map((r) => ({ id: r.requirement, status: r.status, tasks: r.tasks })), counts }, { next: [] });
   if (!rows.length) { ctx.io.out('no requirement'); return 0; }
-  const cap = verbose(args) ? 500 : 40;
+  const cap = verbose(args) ? 500 : fits(rows.length, SHOWN);
   for (const r of rows.slice(0, cap)) ctx.io.out(`${fenceInline(r.requirement, 40)} ${r.status}${r.tasks.length ? ` ${r.tasks.slice(0, 6).map((t) => `${oneLine(t.key, 40)}:${t.state}`).join(' ')}${r.tasks.length > 6 ? ` +${r.tasks.length - 6}` : ''}` : ''}`);
   if (rows.length > cap) ctx.io.out(`omitted ${rows.length - cap}, -v lifts the cap`);
   return 0;
@@ -71,7 +76,7 @@ function acts(ctx: Ctx, args: Args): number {
   const list = actions(model, obs, { xrefs: extras.xrefs as never, events: extras.events });
   ctx.io.data?.({ actions: list.slice(0, 2000) }, { next: [] });
   if (!list.length) { ctx.io.out('no tracker action'); return 0; }
-  const cap = verbose(args) ? 200 : 40;
+  const cap = verbose(args) ? 200 : fits(list.length, SHOWN - 2); // the fence takes two lines
   const lines = list.slice(0, cap).map((a) => `${a.op} ${oneLine(a.sys, 60)} ${oneLine(a.task, 80)} ${oneLine(JSON.stringify(a.fields), 200)}`);
   ctx.io.outBlock(fenceBlock('flow', lines));
   if (list.length > cap) ctx.io.out(`omitted ${list.length - cap}`);

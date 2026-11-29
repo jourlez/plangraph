@@ -72,8 +72,9 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   if (clean === undefined) problems.push({ code: 'SOURCE_URL', message: 'source is not a repo path: not stored' });
   // The id seed never carries the document path: moving or renaming a document keeps every id.
   const headRe = compilePattern('criteria heading pattern', opts.headingPattern, DEFAULT_CRITERIA.headingPattern, (p) => new RegExp(`^(?:${p})$`, 'i'), problems);
-  // nearRe stops only at a letter: a row it matches and idRe does not (`CA1.2`, a 10-digit `CA1234567890`) is a bad id, reported (BAD_REF), never cut to `CA1`.
-  const [idRe, nearRe] = compilePattern('criteria id pattern', opts.idPattern, DEFAULT_CRITERIA.idPattern, (p) => [new RegExp(`^(?:${p})${ID_END}`), new RegExp(`^(?:${p})(?![A-Za-z])`)] as const, problems);
+  // nearRe is the pattern at the start of the row with no boundary: a row it matches and idRe does not (`CA1.2`, a 10-digit `CA1234567890`, letters
+  // glued to the id as in `CA2ab` or `PAT-CA2ab`) is a bad id, reported (BAD_REF), never cut to `CA1` and never dropped silently.
+  const [idRe, nearRe] = compilePattern('criteria id pattern', opts.idPattern, DEFAULT_CRITERIA.idPattern, (p) => [new RegExp(`^(?:${p})${ID_END}`), new RegExp(`^(?:${p})`)] as const, problems);
   const nodes: Node[] = [], seen = new Set<string>();
   const add = (kind: string, anchor: string, body: string, acceptance?: string[]): void => {
     const txt = cap(tidy(body), TEXT_MAX);
@@ -124,7 +125,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
       if (!m) return nearRe.test(first) ? { bad: true } : null;
       return { ref: m[0], body: cells[1] as string };
     }
-    const b = /^[-*+]\s+(.*)$/.exec(l);
+    const b = /^(?:[-*+]|\d{1,9}[.)])\s+(.*)$/.exec(l); // a bullet or an ordered-list marker (`1.`, `1)`)
     if (!b) return null;
     const body = (b[1] as string).replace(/^(?:\*\*|__)/, ''), head = body.slice(0, LINE_TEST_MAX), m = idRe.exec(head);
     if (!m) return nearRe.test(head) ? { bad: true } : null;
@@ -140,7 +141,11 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   const resolve = (c: Row, taken: boolean): void => { if (taken) critRows++; else addCriterion(c.ref, c.body); };
   const closeCont = (): void => { const h = held; cont = null; held = null; if (h) resolve(h.row, h.taken); };
   const indentOf = (raw: string): number => (/^[ \t]*/.exec(raw) as RegExpExecArray)[0].replace(/\t/g, '    ').length;
-  const isRowLine = (l: string): boolean => l.startsWith('|') || /^[-*+]\s/.test(l);
+  const isRowLine = (l: string): boolean => l.startsWith('|') || /^(?:[-*+]|\d{1,9}[.)])\s/.test(l);
+  // A row with text of its own may wrap: the next lines indented deeper than its marker that are not a list item, a table row, a heading or a
+  // fence are more of its text (joined with one space, capped with the rest). A blank line or any other line ends it. The lines stay in the
+  // paragraph too, so the reading that predates criteria (EARS, Requirements bullets) sees the same text as before.
+  let wrap: { row: Row; indent: number } | null = null;
 
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   if (lines[0]?.trim() === '---') { const e = lines.findIndex((l, i) => i > 0 && l.trim() === '---'); if (e > 0) lines.splice(0, e + 1); }
@@ -164,6 +169,10 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
 
   for (const raw of lines) {
     const l = raw.trim();
+    if (wrap) {
+      if (l !== '' && indentOf(raw) > wrap.indent && !BULLET.test(raw) && !l.startsWith('|') && !/^#{1,6}\s/.test(l) && !l.startsWith('```') && !l.startsWith('~~~') && !fence) { if (wrap.row.body.length <= TEXT_MAX) wrap.row.body += ` ${l}`; }
+      else wrap = null;
+    }
     let fed = false; // the line is text of the open criterion: it is not read again as a paragraph (EARS, Requirements bullet)
     if (cont && l !== '') {
       if (indentOf(raw) <= cont.indent || /^#{1,6}\s/.test(l) || l.startsWith('```') || l.startsWith('~~~') || (isRowLine(l) && criterionRow(l))) closeCont();
@@ -202,7 +211,10 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     if (b) { flushPara(); bulletIn = true; para.push(b[1] as string); } else para.push(l);
     if (critLevel && isRowLine(l)) {
       const c = criterionRow(l);
-      if (c) { pending.push(c); if (!('bad' in c) && !l.startsWith('|') && !tidy(c.body.replace(CTRL, ' '))) cont = { row: c, indent: indentOf(raw) }; }
+      if (c) {
+        pending.push(c);
+        if (!('bad' in c) && !l.startsWith('|')) { if (!tidy(c.body.replace(CTRL, ' '))) cont = { row: c, indent: indentOf(raw) }; else wrap = { row: c, indent: indentOf(raw) }; }
+      }
     }
   }
   flushPara(); closeCont(); flushScen(); closeCrit();

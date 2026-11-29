@@ -6,8 +6,9 @@
 // a candidate is never picked. An enabling task (`none directly (enabling: ...)`) is counted, never unresolved. A task with neither coverage nor
 // enabling is not traced and not counted.
 // A spec-qualified ref (`gadget-rules:CA66`, as parsePlan keeps it) resolves only among the criteria whose spec file stem (the basename without
-// `.md`) is the qualifier, compared case-insensitively, whatever specs the plan names: never in the plan's own spec. No match is unresolved
-// (the whole qualified ref is reported), more than one is ambiguous.
+// `.md`) is the qualifier reduced to a stem the same way (`gadget-rules.md`, `docs/specs/gadget-rules` and `docs/specs/Gadget-Rules.MD` all give
+// `gadget-rules`), compared case-insensitively, whatever specs the plan names: never in the plan's own spec. A URL-looking qualifier (`http://x`,
+// `//x`) names no spec and is unresolved. No match is unresolved (the whole qualified ref is reported), more than one is ambiguous.
 // Linear: the two maps are built once over the requirements, then each ref is one lookup.
 
 export interface TraceTask { key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[] }
@@ -52,8 +53,8 @@ export function resolveTrace(input: { tasks: TraceTask[]; requirements: TraceReq
     const specs = [...new Set(t.specPaths)];
     for (const ref of new Set(t.coverage)) {
       let hits: string[];
-      const c = ref.indexOf(':');
-      if (c > 0) hits = byStem.get(`${ref.slice(0, c).toLowerCase()}\u0000${ref.slice(c + 1)}`) ?? [];
+      const c = ref.lastIndexOf(':'); // a criterion ref never holds ':' (refProblem), a URL qualifier may
+      if (c > 0) { const q = ref.slice(0, c); hits = q.includes('//') || q.includes(':') ? [] : byStem.get(`${stemOf(q)}\u0000${ref.slice(c + 1)}`) ?? []; }
       else if (isPrefixedRef(ref)) hits = byRef.get(ref) ?? [];
       else { const m = bySpec.get(ref); hits = m ? specs.flatMap((s) => m.get(s) ?? []) : []; }
       const uniq = [...new Set(hits)];

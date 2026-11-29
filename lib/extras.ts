@@ -17,7 +17,9 @@ import type { ModuleFact } from './history/git.ts';
 import type { Extras as DocsExtras } from './docs/types.ts';
 
 type Row = Record<string, unknown>;
-interface ExtraRequirement { id: string; text?: string; status?: string; kind?: string; priority?: string; source?: string; /** the criterion's id in its document, such as `AC-1` */ ref?: string; acceptance: string[]; /** ticket keys that satisfy it, from `satisfies` links */ satisfiedBy: string[]; /** the traceability state: orphan, proposed, implemented or verified */ state: string ; [k: string]: unknown }
+/** A requirement row as every library reads it (requirementsOf); loadExtras adds the traceability state. */
+interface RequirementFacts { id: string; text?: string; status?: string; kind?: string; priority?: string; source?: string; /** the criterion's id in its document, such as `AC-1` */ ref?: string; acceptance: string[]; /** ticket keys that satisfy it, from `satisfies` links */ satisfiedBy: string[]; [k: string]: unknown }
+interface ExtraRequirement extends RequirementFacts { /** the traceability state: orphan, proposed, implemented or verified */ state: string }
 interface ExtraDecision { id: string; title?: string; status?: string; date?: string; source?: string; derivation?: string; affects: string[]; supersedes: string[] ; [k: string]: unknown }
 interface ExtraRepo { id: string; name?: string; pm?: string; cmds?: Record<string, string>; commands?: Record<string, string>; owners: string[]; stack: string[]; /** tickets with a `touches` link to the repo */ tickets: string[]; /** ticket key to the paths (ticket refs files) inside this repo */ touched: Record<string, string[]> ; [k: string]: unknown }
 interface ExtraTeam { id: string; name?: string; members: string[]; owns: string[] ; [k: string]: unknown }
@@ -41,6 +43,22 @@ function readModules(dir: string): ExtraModule[] {
   return parseModuleFacts(text) as ExtraModule[];
 }
 
+/** The requirement rows in the shape the libraries take: the fields that are non-empty strings, the acceptance lines, and the tickets that satisfy
+ * each one (`satisfies` links from a ticket), sorted by id. Shared by loadExtras here and lib/docs/extras.ts (docs build); the traceability state
+ * needs the model and the events, so it is added by loadExtras only (the rtm document derives its own from satisfiedBy and the ticket statuses). */
+export function requirementsOf(reqRows: readonly Row[], links: readonly Row[]): RequirementFacts[] {
+  const satisfiers = new Map<string, string[]>();
+  for (const l of links) {
+    if (String(l.rel) !== 'satisfies' || String(l.from_type) !== 'ticket' || String(l.to_type) !== 'requirement') continue;
+    const to = String(l.to), list = satisfiers.get(to);
+    if (list) list.push(String(l.from)); else satisfiers.set(to, [String(l.from)]);
+  }
+  return reqRows.map((r): RequirementFacts => {
+    const id = String(r.id);
+    return { id, ...opt('text', r.text), ...opt('status', r.status), ...opt('kind', r.kind), ...opt('priority', r.priority), ...opt('source', r.source), ...opt('ref', r.ref), acceptance: strs(r.acceptance), satisfiedBy: uniq(satisfiers.get(id) ?? []) };
+  }).sort((a, b) => cmp(a.id, b.id));
+}
+
 /** Every extra of a plan directory. `model` is the loaded model when the caller has one (else it is loaded here, for the requirement states). */
 export function loadExtras(ctx: StoreCtx, { model }: { model?: Model } = {}): Extras {
   const st = openStore(ctx), rows = (k: Parameters<typeof st.readKind>[0]): Row[] => st.readKind(k, { defaults: false });
@@ -52,14 +70,10 @@ export function loadExtras(ctx: StoreCtx, { model }: { model?: Model } = {}): Ex
     return m;
   };
   const events: ExtraEvent[] = readEvents(ctx.dir).map((e) => ({ ...e, evidence: strs(e.evidence) }));
-  const satisfiers = by('satisfies', 'ticket', 'requirement');
   const reqRows = rows('requirement');
   const states = new Map<string, string>();
   for (const r of rtm(model ?? loadModel(ctx.dir), events, { requirements: reqRows.map((r) => ({ id: String(r.id) })), links })) states.set(r.requirement, r.status);
-  const requirements = reqRows.map((r): ExtraRequirement => {
-    const id = String(r.id);
-    return { id, ...opt('text', r.text), ...opt('status', r.status), ...opt('kind', r.kind), ...opt('priority', r.priority), ...opt('source', r.source), ...opt('ref', r.ref), acceptance: strs(r.acceptance), satisfiedBy: uniq(satisfiers.get(id) ?? []), state: states.get(id) ?? 'orphan' };
-  }).sort((a, b) => cmp(a.id, b.id));
+  const requirements = requirementsOf(reqRows, links).map((r): ExtraRequirement => ({ ...r, state: states.get(r.id) ?? 'orphan' }));
   const supersedes = new Map<string, string[]>(), affected = new Map<string, string[]>();
   for (const l of links) if (l.from_type === 'decision') { const m = l.rel === 'supersedes' ? supersedes : l.rel === 'affects' ? affected : null; if (m) m.set(l.from, [...(m.get(l.from) ?? []), l.to]); }
   const decisions = rows('decision').map((r): ExtraDecision => {

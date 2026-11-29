@@ -340,7 +340,7 @@ test('a criterion id may end in one lowercase letter (CA24a, PAT-CA2a); two lett
   assert.deepEqual(r.problems, []);
   const two = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\n- CA24ab: Dos letras.\n- CA1A: Mayúscula.\n', D);
   assert.deepEqual(two.nodes, []);
-  assert.deepEqual(two.problems.map((p) => p.code), ['BAD_REF', 'NO_CRITERIA']);
+  assert.deepEqual(two.problems.map((p) => p.code), ['BAD_REF', 'BAD_REF', 'NO_CRITERIA'], 'an uppercase letter glued to the id is a bad id too, reported');
 });
 
 // Wave 2A W3: a criterion whose text sits on the indented lines of its own bullet.
@@ -394,4 +394,37 @@ test('a sub-heading that names criteria inside a matched criteria section is not
   assert.deepEqual(r.problems, []);
   const after = parseRequirementsDoc(`${doc}\n## Criterios de aceptación (v2)\n\n- CA3: Later.\n`, D);
   assert.deepEqual(after.problems.map((p) => p.code), ['HEADING_NEAR_MISS'], 'a near miss outside the section still counts');
+});
+
+// ---- wave 3 ----
+test('an id with two letters after a one-digit number (CA2ab, PAT-CA2ab) is reported as BAD_REF, not dropped silently; the row text is not echoed', () => {
+  const r = parseRequirementsDoc(doc3('- PAT-CA2ab: Texto secreto uno.\n- CA2ab: Texto secreto dos.\n- CA3: Tres.\n'), D);
+  assert.deepEqual(r.nodes.map((n) => n.ref), ['CA3']);
+  assert.deepEqual(r.problems.map((p) => [p.code, p.ref]), [['BAD_REF', undefined], ['BAD_REF', undefined]]);
+  assert.ok(!JSON.stringify(r.problems).includes('secreto'), 'no row text in a problem');
+  assert.deepEqual(parseRequirementsDoc(doc3('- CA2a: Una letra.\n- PAT-CA2a: Otra.\n'), D).problems, [], 'one letter is still a valid id');
+});
+
+test('a criterion bullet whose text wraps onto deeper-indented lines keeps the whole text, joined with one space (LF and CRLF)', () => {
+  const body = '- CA1: Primera parte\n  continúa aquí\n    y aquí.\n- CA2: Dos.\n  - Nota anidada que no se toma.\n    con su propia continuación.\n- CA3: Tres.\n\n  Párrafo tras una línea en blanco.\n- CA4: Cuatro.\nLínea sin sangría.\n- CA5: Cinco.\n  | CA9 | tabla |\n- CA6: Seis.\n  ### Encabezado\n- CA7: Siete.\n  ```\n  código\n  ```\n';
+  const lf = parseRequirementsDoc(doc3(body), D);
+  assert.deepEqual(lf.nodes.filter((n) => n.ref).map((n) => [n.ref, n.text]), [['CA1', 'Primera parte continúa aquí y aquí.'], ['CA2', 'Dos.'], ['CA3', 'Tres.'], ['CA4', 'Cuatro.'], ['CA5', 'Cinco.'], ['CA9', 'tabla'], ['CA6', 'Seis.'], ['CA7', 'Siete.']], 'the table row stays a row of its own');
+  assert.deepEqual(parseRequirementsDoc(doc3(body).replace(/\n/g, '\r\n'), D), lf);
+  const long = parseRequirementsDoc(doc3(`- CA1: Inicio.\n${'  una línea larga de texto inventado que continúa el criterio sin fin.\n'.repeat(60)}`), D);
+  assert.equal(String(long.nodes[0]!.text).length, 2000);
+  assert.equal(parseRequirementsDoc(doc3('- CA1: Uno\u0007\n  dos\u0000 tres.\n'), D).nodes[0]!.text, 'Uno dos tres.', 'control characters are removed');
+});
+
+test('a wrapped criterion that the earlier reading takes (EARS, Requirements section) keeps its earlier node and id', () => {
+  const ears = parseRequirementsDoc('# Orders Demo\n\n## Acceptance criteria\n\n- AC-1. The system shall hold\n  an order over the limit.\n- AC-2: A held order\n  is listed.\n', 'docs/spec.md');
+  assert.deepEqual(ears.nodes.map((n) => [n.kind, n.ref, n.text]), [['ears', undefined, 'The system shall hold an order over the limit.'], ['free', 'AC-2', 'A held order is listed.']]);
+  const inReq = parseRequirementsDoc('# Orders Demo\n\n## Requirements\n\n### Acceptance criteria\n\n- AC-1: Hold an order\n  over the limit.\n', 'docs/spec.md');
+  assert.deepEqual(inReq.nodes.map((n) => [n.kind, n.ref, n.text]), [['free', undefined, 'AC-1: Hold an order over the limit.']]);
+});
+
+test('an ordered-list row under a criteria heading is a criterion row (1. CA7 and 1) CA8)', () => {
+  const r = parseRequirementsDoc(doc3('1. CA7: Siete.\n2) **CA8.** Ocho\n   envuelto.\n3. Sin id.\n'), D);
+  assert.deepEqual(r.nodes.map((n) => [n.ref, n.text]), [['CA7', 'Siete.'], ['CA8', 'Ocho envuelto.']]);
+  assert.deepEqual(r.problems, []);
+  assert.deepEqual(parseRequirementsDoc('# Alfa\n\n## Notas\n\n1. CA7: Siete.\n', D).nodes, [], 'outside a criteria heading nothing changes');
 });

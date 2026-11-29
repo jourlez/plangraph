@@ -1,5 +1,7 @@
 // D24 and data-class scan for generated documents. Pure string functions. A finding never repeats the offending value (it could be a token):
 // it names the kind and the line only.
+import type { Model } from '../model.ts';
+import type { Extras } from './types.ts';
 type DataClass = 'names' | 'tracker_text' | 'authors';
 export type DataPolicy = { include: ReadonlySet<DataClass> };
 export type Violation = { code: 'D24_VIOLATION' | 'DATA_CLASS_VIOLATION'; kind: string; line: number };
@@ -44,10 +46,9 @@ function hasWord(line: string, w: string): boolean {
   return false;
 }
 
-/** Scan the generated body (markers excluded). D24 always; data classes only when the policy does not list them. */
-export function scanDocs(text: string, policy: DataPolicy, known: Known = {}): Violation[] {
-  const out: Violation[] = [];
-  const lines = text.split('\n');
+/** The data-class tests of a policy: for each class it leaves out, a test that is true when a line holds one of its known values (names and
+ * authors as whole words of at least 2 characters, tracker texts of at least 8 characters anywhere). Built once; each test costs the line's length. */
+export function classTests(policy: DataPolicy, known: Known = {}): Array<[DataClass, (line: string) => boolean]> {
   const names = policy.include.has('names') ? [] : (known.names ?? []).filter((n) => n.length >= 2);
   const texts = policy.include.has('tracker_text') ? [] : (known.texts ?? []).filter((n) => n.length >= 8);
   const authors = policy.include.has('authors') ? [] : (known.authors ?? []).filter((n) => n.length >= 2);
@@ -59,11 +60,31 @@ export function scanDocs(text: string, policy: DataPolicy, known: Known = {}): V
     for (let j = 0; j + 8 <= line.length; j++) { const g = byPrefix.get(line.slice(j, j + 8)); if (g?.some((t) => line.startsWith(t, j))) return true; }
     return false;
   };
-  lines.forEach((line, i) => {
+  return [
+    ['names', (line) => names.some((n) => hasWord(line, n))],
+    ['tracker_text', (line) => byPrefix.size > 0 && hasText(line)],
+    ['authors', (line) => authors.some((n) => hasWord(line, n))],
+  ];
+}
+
+/** Scan the generated body (markers excluded). D24 always; data classes only when the policy does not list them. */
+export function scanDocs(text: string, policy: DataPolicy, known: Known = {}): Violation[] {
+  const out: Violation[] = [];
+  const tests = classTests(policy, known);
+  text.split('\n').forEach((line, i) => {
     for (const k of d24Kinds(line)) out.push({ code: 'D24_VIOLATION', kind: k, line: i + 1 });
-    if (names.some((n) => hasWord(line, n))) out.push({ code: 'DATA_CLASS_VIOLATION', kind: 'names', line: i + 1 });
-    if (byPrefix.size > 0 && hasText(line)) out.push({ code: 'DATA_CLASS_VIOLATION', kind: 'tracker_text', line: i + 1 });
-    if (authors.some((n) => hasWord(line, n))) out.push({ code: 'DATA_CLASS_VIOLATION', kind: 'authors', line: i + 1 });
+    for (const [kind, hit] of tests) if (hit(line)) out.push({ code: 'DATA_CLASS_VIOLATION', kind, line: i + 1 });
   });
   return out;
+}
+
+/** What the data-class scan must not see in a document under this policy: owners, ticket summaries and history authors. */
+export function knownOf(model: Model, extras: Extras): Known {
+  const names = new Set<string>();
+  for (const p of model.sched.values()) if (p.owner) names.add(p.owner);
+  for (const t of model.tickets.values()) if (t.v2_owner) names.add(t.v2_owner);
+  const texts = [...model.tickets.values()].map((t) => t.summary).filter((s): s is string => typeof s === 'string');
+  const authors = new Set<string>();
+  for (const m of extras.modules ?? []) for (const a of m.authors ?? []) authors.add(a);
+  return { names: [...names].sort(), texts: texts.sort(), authors: [...authors].sort() };
 }

@@ -1,6 +1,8 @@
 // The facts the generators read that lib/model.ts does not carry: requirements, decisions, repos, teams, events, modules.
 // loadExtras reads each from the store that holds it and leaves the field out when that node kind does not exist yet or has no rows.
-// Task 12 adds the requirement, decision, team, event and module kinds: fill the marked branches then (map a stored row to the shape in types.ts).
+// Requirements are read with their `satisfies` links through the mapping of lib/extras.ts (requirementsOf), so rtm.md lists what flow status lists.
+// Task 12 adds the decision, team, event and module kinds: fill the marked branches then (map a stored row to the shape in types.ts).
+import { requirementsOf } from '../extras.ts';
 import type { Extras, Repo } from './types.ts';
 
 /** What the loader needs of a plan store (PlanStore of lib/planstore.ts satisfies it). exists is asked first; a kind the store does not know is never read. */
@@ -26,11 +28,14 @@ function repoOf(r: Record<string, unknown>): Repo | null {
   return out;
 }
 
-/** Extras from a plan store. Today only `repo` exists; requirement, decision, team, event and module stay absent (generators print their Unknown lines). */
+/** Extras from a plan store: repos, and requirements with the tickets that satisfy them (a row without a string id is skipped). Decision, team,
+ * event and module stay absent (generators print their Unknown lines). */
 export function loadExtras(store: ExtrasStore): Extras {
   const out: Extras = {};
   const repos = rows(store, 'repo').map(repoOf).filter((r): r is Repo => r !== null).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   if (repos.length > 0) out.repos = repos;
-  // TODO(task 12): requirements, decisions, teams, events and modules, each read with rows(store, '<kind>') and mapped to its type in ./types.ts.
+  const reqs = rows(store, 'requirement').filter((r) => typeof r.id === 'string' && r.id !== '');
+  if (reqs.length > 0) out.requirements = requirementsOf(reqs, rows(store, 'link'));
+  // TODO(task 12): decisions, teams, events and modules, each read with rows(store, '<kind>') and mapped to its type in ./types.ts.
   return out;
 }

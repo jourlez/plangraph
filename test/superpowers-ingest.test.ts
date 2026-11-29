@@ -15,6 +15,8 @@ import type { Mode, OpenMode } from 'node:fs';
 import type { Ticket } from '../lib/model.ts';
 import type { SpFinding, SpRecords } from '../lib/integrations/superpowers.ts';
 import { adoptPlanDir, readPlanFile, putFile } from './helpers/plan-dir.ts';
+import { isTicketKey } from '../src/commands/keys.ts';
+import { toolArgv } from '../src/mcp.ts';
 
 // Fixtures are synthetic (invented names, no real data).
 const HERE = import.meta.dirname;
@@ -532,13 +534,13 @@ test('ticket output for an unplaced sp: task never prints Snull, null or an empt
 });
 
 // ---------- 4. key caps ----------
-test('keys: task id at most 24 characters, slug at most 48; a 5,000-digit id is a loud failure that does not echo the id', () => {
+test('keys: task id at most 24 characters, slug at most 48 (a longer file name is shortened); a 5,000-digit id is a loud failure that does not echo the id', () => {
   const plan = (id: string) => `# P\n### Task 1: a\n### Task ${id}: b\n`;
   assert.equal(parsePlan(plan('9'.repeat(24)), PLAN_REL).tasks[1].id.length, 24);
   assert.throws(() => parsePlan(plan('9'.repeat(25)), PLAN_REL), /task 2 \(line 3\): id longer than 24 characters/);
   assert.throws(() => parsePlan(plan('9'.repeat(5000)), PLAN_REL), (e: Error) => /task 2 \(line 3\): id longer than 24 characters/.test(e.message) && !e.message.includes('9'.repeat(25)));
   assert.equal(parsePlan(plan('2'), `p/${'s'.repeat(48)}.md`).slug.length, 48);
-  assert.throws(() => parsePlan(plan('2'), `p/${'s'.repeat(49)}.md`), /plan file name longer than 48 characters/);
+  assert.equal(parsePlan(plan('2'), `p/${'s'.repeat(49)}.md`).slug.length, 47, 'a longer name is shortened (38 + dash + 8 hex), never refused');
   const key = `sp:${'s'.repeat(48)}/${'9'.repeat(24)}`; assert.equal(key.length, 76, 'sp: + 48 + / + 24');
   assert.equal(validators['tickets.jsonl']({ key }), null); assert.equal(validators['findings.jsonl']({ key, kind: 'sp_ruling', text: 't' }), null);
   const root = repo({ ledger: 'none' }); put(root, 'docs/superpowers/plans/long.md', plan('7'.repeat(5000)));
@@ -820,4 +822,76 @@ test('coverageLabels validates the config value', () => {
   assert.deepEqual(coverageLabels('Covers'), { labels: [], bad: ['(not a list)'] });
   const nine = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9'];
   assert.deepEqual(coverageLabels(nine), { labels: nine.slice(0, 8), bad: ['#9'] }, 'at most 8');
+});
+
+// ---- wave 3: long plan file names get a shortened, stable slug (keys stay within the 2.0.2 grammar and length) ----
+const LONG_BASE = '2026-11-29-widget-export-and-import-for-the-gadget-catalog-store'; // 63 characters, invented
+const shortSlug = (s: string): string => `${s.slice(0, 38).replace(/[-.]+$/, '')}-${crypto.createHash('sha256').update(s).digest('hex').slice(0, 8)}`;
+test('a plan file name over 48 characters gets a shortened slug: first 38 characters, a dash and 8 hex of the full name', () => {
+  const plan = '# P\n### Task 1: a\n### Task 2: b\n';
+  assert.ok(LONG_BASE.length > 48);
+  const p = parsePlan(plan, `docs/superpowers/plans/${LONG_BASE}.md`);
+  assert.equal(p.slug, shortSlug(LONG_BASE));
+  assert.ok(p.slug.length <= 48, p.slug);
+  assert.equal(p.path, `docs/superpowers/plans/${LONG_BASE}.md`, 'the path is the real one');
+  assert.equal(parsePlan(plan, `x/${LONG_BASE}.md`).slug, p.slug, 'stable: depends on the file name only');
+  const other = parsePlan(plan, `x/${LONG_BASE}-two.md`).slug;
+  assert.equal(other.slice(0, 38), p.slug.slice(0, 38));
+  assert.notEqual(other, p.slug, 'two long names with a common prefix get different slugs');
+  assert.equal(parsePlan(plan, `p/${'s'.repeat(48)}.md`).slug, 's'.repeat(48), 'at most 48: unchanged');
+  assert.equal(parsePlan(plan, `p/${'a'.repeat(37)}.-${'b'.repeat(20)}.md`).slug, shortSlug(`${'a'.repeat(37)}.-${'b'.repeat(20)}`), 'a trailing . or - of the prefix is trimmed');
+  assert.match(parsePlan(plan, `p/${'a'.repeat(37)}.-${'b'.repeat(20)}.md`).slug, /^a{37}-[0-9a-f]{8}$/);
+  assert.throws(() => parsePlan(plan, `p/${'s'.repeat(50)} x.md`), /plan file name cannot be used as a key/, 'the grammar is still checked on the full name');
+  for (const key of [`sp:${p.slug}`, `sp:${p.slug}/${'9'.repeat(24)}`]) {
+    assert.ok(key.length <= 76, key);
+    assert.equal(validators['tickets.jsonl']({ key }), null);
+    assert.equal(isTicketKey(key), true, key);
+    assert.doesNotThrow(() => toolArgv('ticket', { key }), key);
+  }
+});
+test('ingest plan accepts a long plan file name, finds its ledger by the real name, writes nothing the second time, and trace links through the shortened key', () => {
+  const root = repo({ ledger: 'none' }), rel = `docs/superpowers/plans/${LONG_BASE}.md`, slug = shortSlug(LONG_BASE);
+  put(root, 'docs/specs/gadget-catalog.md', '# Gadget Catalog\n\n## Acceptance criteria\n\n- CA1: A gadget is listed.\n- CA2: A gadget is exported.\n');
+  put(root, rel, '# Gadget Catalog Implementation Plan\n\n**Goal:** Export.\n\n**Spec:** docs/specs/gadget-catalog.md\n\n---\n\n### Task 1: List\n\n**Spec coverage:** CA1\n\n- [ ] **Step 1: List**\n\n### Task 2: Export\n\n**Interfaces:**\n- Consumes: Task 1\n\n**Spec coverage:** CA2\n\n- [ ] **Step 1: Export**\n');
+  put(root, `.superpowers/sdd/${LONG_BASE}/progress.md`, `# SDD ledger — plan: ${rel}\nTask 1: complete (commits a1b2c3d..b2c3d4e, review clean)\n`);
+  put(root, `.superpowers/sdd/${LONG_BASE}/plan-path`, `${rel}\n`);
+  const r = run(root, 'ingest', 'plan', rel); assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, new RegExp(`^ingested sp:${slug}: 2 tasks, 1 edges, 0 findings, 1 statuses from ledger`, 'm'));
+  const t = readRecs(root, 'tickets.jsonl').filter((x) => String(x.key).startsWith(`sp:${slug}`)).map((x) => [x.key, x.impl_status]);
+  assert.deepEqual(t, [[`sp:${slug}`, undefined], [`sp:${slug}/1`, 'done'], [`sp:${slug}/2`, 'todo']]);
+  assert.ok(readRecs(root, 'refs.jsonl').some((x) => x.key === `sp:${slug}/1` && x.plans[0].plan === rel), 'refs.plans holds the real path');
+  const before = snapshot(root), again = run(root, 'ingest', 'plan', rel);
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(snapshot(root), before, 'the second ingest writes nothing');
+  assert.equal(run(root, 'ingest', 'requirements', 'docs/specs/gadget-catalog.md').status, 0);
+  const tr = run(root, 'ingest', 'trace'); assert.equal(tr.status, 0, tr.stderr);
+  assert.match(tr.stdout, /^traced 2 link\(s\), 0 unresolved, 0 ambiguous; covered 2 of 2 requirement\(s\)$/m);
+  assert.deepEqual(readRecs(root, 'links.jsonl').filter((l) => l.rel === 'satisfies').map((l) => l.from).sort(), [`sp:${slug}/1`, `sp:${slug}/2`]);
+});
+
+// ---- wave 3: a qualifier may be a spec path or a file name with .md; a URL is kept whole ----
+test('expandCoverage keeps a path or .md qualifier whole and a URL with its scheme', () => {
+  assert.deepEqual(expandCoverage('gadget-rules.md:CA3').refs, ['gadget-rules.md:CA3']);
+  assert.deepEqual(expandCoverage('docs/specs/gadget-rules:CA3, docs/specs/gadget-rules.md:CA4').refs, ['docs/specs/gadget-rules.md:CA4', 'docs/specs/gadget-rules:CA3']);
+  assert.deepEqual(expandCoverage('see ./docs/specs/gadget-rules.md:CA5').refs, ['docs/specs/gadget-rules.md:CA5']);
+  assert.deepEqual(expandCoverage('http://x:CA3, CA1').refs, ['CA1', 'http://x:CA3']);
+  assert.deepEqual(expandCoverage('(docs/specs/gadget-rules.md:CA9 later) CA1'), { refs: ['CA1'], enabling: false, capped: false, notes: ['docs/specs/gadget-rules.md:CA9'] });
+});
+
+// ---- wave 3: Consumes by a bare task id ----
+const BARE = (consumes: string) => `# P\n\n### Task GAD-1: a\n\n**Interfaces:**\n- Produces: x\n\n### Task GAD-2: b\n\n**Interfaces:**\n- Consumes: ${consumes}\n\n### Task GAD-3: c\n`;
+test('Consumes names a task by its bare id only when the token is exactly a task id of the plan (with a letter and a digit)', () => {
+  const p = parsePlan(BARE('GAD-1 (the parser), and 2 helpers from GAD-14, not GAD-1x or xGAD-1'), PLAN_REL);
+  assert.deepEqual(p.tasks[1]?.refs, ['GAD-1']);
+  const r = ingestPlan({ plan: p });
+  assert.deepEqual(r.edges.map((e) => [e.consumer, e.producer, e.note]), [[`${EPIC}/GAD-2`, `${EPIC}/GAD-1`, 'Task GAD-1']]);
+  assert.deepEqual(r.report.warnings, [], 'no warning for ordinary words or ids not in the plan');
+  const later = ingestPlan({ plan: parsePlan(BARE('GAD-3.'), PLAN_REL) });
+  assert.deepEqual(later.edges, []);
+  assert.deepEqual(later.report.warnings, ['task GAD-2: Consumes names the later Task GAD-3 (no edge)'], 'the same warning as the Task form');
+  const same = ingestPlan({ plan: parsePlan(BARE('Task GAD-1 and GAD-1'), PLAN_REL) });
+  assert.equal(same.edges.length, 1, 'one edge for both forms');
+  const numeric = parsePlan('# P\n\n### Task 1: a\n\n### Task 2: b\n\n**Interfaces:**\n- Consumes: 1 map from the store, 3 rows\n\n### Task 3: c\n', PLAN_REL);
+  assert.deepEqual(numeric.tasks[1]?.refs, [], 'a bare number is an ordinary word, never a task reference');
+  assert.deepEqual(ingestPlan({ plan: numeric }).report.warnings, []);
 });

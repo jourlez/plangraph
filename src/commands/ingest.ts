@@ -215,7 +215,7 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
 // ---- trace ----
 type LinkRow = Record<string, unknown> & { from?: unknown; from_type?: unknown; rel?: unknown; to?: unknown; to_type?: unknown; attrs?: unknown };
 // A ref as printed: a spec-qualified one (`gadget-rules:CA66`) keeps its qualifier, so its cap is wider than a bare ref's.
-const showRef = (r: string): string => { const c = r.indexOf(':'); return c > 0 ? `${oneLine(r.slice(0, c), 100)}:${oneLine(r.slice(c + 1), 40)}` : oneLine(r, 40); };
+const showRef = (r: string): string => { const c = r.lastIndexOf(':'); return c > 0 ? `${oneLine(r.slice(0, c), 100)}:${oneLine(r.slice(c + 1), 40)}` : oneLine(r, 40); }; // a ref has no ':', a URL qualifier may
 const coverageLink = (l: LinkRow): boolean => l.rel === 'satisfies' && l.from_type === 'ticket' && (l.attrs as { why?: unknown } | undefined)?.why === 'coverage';
 
 async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
@@ -247,6 +247,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const planOpts = { ...(typeof idp === 'string' ? { idPattern: idp } : {}), ...(cl.labels.length ? { coverageLabels: cl.labels } : {}) };
   const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[] }> = [], read = new Set<string>(), failed = new Set<string>(), noRefs: string[] = [], say: string[] = [];
   const notes: Array<{ key: string; ref: string }> = [];
+  if (typeof idp === 'string' && !SP.idPatternUsable(idp)) say.push('BAD_PATTERN requirements.id_pattern'); // once per run: the default is used; never the config text
   for (const b of cl.bad) say.push(`BAD_LABEL ${b}`); // once per run, before any plan is read; the entry's position (`#3`), never its config text
   for (const plan of [...byPlan.keys()].sort(sorted)) {
     let parsed: ReturnType<typeof SP.parsePlan>;
