@@ -15,15 +15,13 @@ const OLD = new RegExp(`(?<![A-Za-z0-9_])${W}(?![A-Za-z0-9_])|${W.toUpperCase()}
 
 const EXEMPT = new Set([
   'test/env-names.test.ts', 'scripts/baseline.ts', 'test/baseline.test.ts', 'scripts/repin.ts', 'test/repin.test.ts',
-  'docs/audit/compat-inventory.md', // lists the old names it proposes to remove
   'test/superpowers-ingest.test.ts', // cites the historical plan file `2026-11-22-project-<old>-excellence.md`
-  'CHANGELOG.md', 'PENDING_DECISIONS.md', // history
-  'docs/superpowers/plans/2026-11-26-graph-v2-requoted.md', // the graph brief carries the old-to-new name map
+  'CHANGELOG.md', // history
 ]);
 const RENAME_DATE = '2026-11-25'; // plans and specs of that day define the rename (the name map) or amend plans that predate it, so they name the old names too
 /** True for a file that may name the old names: the exempt list, research, the controller's reports and dated plans and specs before the rename. */
 export function exempt(file: string): boolean {
-  if (EXEMPT.has(file) || file.startsWith('docs/research/') || file.startsWith('.superpowers/') || file.startsWith('test/fixtures/release-')) return true; // a frozen release keeps the names of its time (scripts/freeze-release.ts)
+  if (EXEMPT.has(file) || file.startsWith('.superpowers/') || file.startsWith('test/fixtures/release-')) return true; // a frozen release keeps the names of its time (scripts/freeze-release.ts)
   const m = /^docs\/superpowers\/(?:plans|specs)\/(\d{4}-\d{2}-\d{2})-/.exec(file);
   return m !== null && m[1] <= RENAME_DATE;
 }
@@ -51,6 +49,5 @@ test('the scan can fail: it flags the word, the variable prefix and the old conf
   assert.equal(exempt('docs/superpowers/plans/2026-11-26-later.md'), false);
   assert.equal(exempt('docs/ADOPT.md'), false);
   assert.equal(exempt('docs/superpowers/plans/2026-11-24-zero-gaps-0.3.0.md'), true);
-  assert.equal(exempt('docs/research/x/y.md'), true);
   assert.equal(exempt('CHANGELOG.md'), true);
 });

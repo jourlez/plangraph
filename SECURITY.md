@@ -7,7 +7,7 @@ Use GitHub private vulnerability reporting: open the repository's Security tab, 
 ## Platforms, telemetry and your data
 
 - Supported platforms: macOS and Linux. Windows is not supported and nothing was run there. The Claude Code hooks of the plugin run `node` directly; the optional git hook scripts are POSIX `sh` wrappers.
-- Telemetry: none. A search of the code for network access finds one HTTP client (`lib/jira/client.ts`, read-only Atlassian requests for a target you named and trusted) and your own `gh` for GitHub reads; see `docs/audit/1.0-audit.md`. This is a source search, not a network capture.
+- Telemetry: none. A search of the code for network access finds one HTTP client (`lib/jira/client.ts`, read-only Atlassian requests for a target you named and trusted) and your own `gh` for GitHub reads; see `docs/LAUNCH.md`. This is a source search, not a network capture.
 - Your plan data is plain text in your repository. `plangraph setup uninstall` removes what plangraph added there and never your plan; removing a person's data from the plan and from git history is `docs/ERASURE.md`.
 
 ## Response
@@ -47,7 +47,7 @@ Only the latest release receives fixes. The package is distributed through git (
 
 ## Limits you should know
 
-- 1.0 was verified by tests and documented examples on synthetic projects. The new hooks, skills and MCP tools were not run in a live Claude Code session, no third party has reviewed the code, and the known gaps are listed in `docs/audit/1.0-audit.md`.
+- 1.0 was verified by tests and documented examples on synthetic projects. The new hooks, skills and MCP tools were not run in a live Claude Code session, no third party has reviewed the code, and the known gaps are listed in `docs/LAUNCH.md`.
 - `plangraph setup takeover` reads documents, commit messages and tracker text from the repository and from trackers you trust. All of it is untrusted: it is capped and fenced before it is printed, and nothing in it is executed. A fence bypass would be a vulnerability: report it.
 
 - Hooks and the commands in `bin/` run as you, unsandboxed, with your permissions. The session hook runs `bin/plangraph maintain card --if-present` at session start. Read the code before you install it.

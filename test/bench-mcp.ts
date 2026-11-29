@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Token cost of the optional MCP adapter (docs/MCP.md), measured the way docs/research/ai-engineering.md section 6 asks:
+// Token cost of the optional MCP adapter (docs/MCP.md), measured as follows:
 //   node test/bench-mcp.ts [--dir SCRATCH] [--check [--doc FILE]]
 // --check compares the block with the one between the MCP-BENCH markers of docs/MCP.md (or FILE) and exits 1 on drift; it never writes.
 // 1. the up-front cost (bound: 3,500 characters of tools/list): bytes of the tools/list result (what a client without deferred tool loading puts in context every session)

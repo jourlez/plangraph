@@ -1,6 +1,6 @@
 # Plan data layout (format 2)
 
-The plan is a directory of small text files in the repository (`.plangraph/` by default, or the `dir` of `.plangraphrc`). The text files are the source of truth. The SQLite index, the observation cache and the solver input are derived, git-ignored and rebuilt by `plangraph maintain build`. Implemented in `lib/store2/`, `lib/planstore.ts` (the one door every read and write goes through), `lib/store.ts` (format stamp, canonical text of a row, locks) and `src/db.ts` (index). Spec: `docs/superpowers/specs/2026-11-26-plangraph-1.0-design.md`, section 4.0.
+The plan is a directory of small text files in the repository (`.plangraph/` by default, or the `dir` of `.plangraphrc`). The text files are the source of truth. The SQLite index, the observation cache and the solver input are derived, git-ignored and rebuilt by `plangraph maintain build`. Implemented in `lib/store2/`, `lib/planstore.ts` (the one door every read and write goes through), `lib/store.ts` (format stamp, canonical text of a row, locks) and `src/db.ts` (index).
 
 ## 1. Directory tree
 

@@ -24,7 +24,7 @@ Caveman adds a note when `~/.claude/.caveman-active` exists. That file is global
 
 ### The four OpenWolf states
 
-Per `docs/research/integrations/openwolf.md` section 4 (checks P1 to P4):
+Detection checks P1 to P4:
 
 - `absent`: no `.wolf/` directory in the project root.
 - `disabled`: `.wolf/` exists and `.wolf/config.json` has `openwolf.enabled === false`. This wins over every other state.
@@ -50,7 +50,7 @@ Hosted connectors (Atlassian, Slack, Meetings, Google Drive, Claude Docs) and th
 | claude-docs | `mcp__*Claude_Docs*__create` |
 | artifacts | a tool named `Artifact` (not an MCP server) |
 
-These are copied from `docs/research/integrations/other-tools.md` sections 4 and 5. The context7 glob in that report (`mcp__*context7*__query-docs`) belongs to its section 2 and is not included.
+The context7 glob (`mcp__*context7*__query-docs`) is not included.
 
 ## Token budget
 
@@ -88,7 +88,7 @@ Warnings only; they never change the exit code. Every file name printed goes thr
 
 `plangraph record link plan sp:SLUG/N --track ABC-123` links an `sp:` ticket to the Jira ticket it tracks: it adds one `xrefs` line to the ticket node (`sys` jira, `xid` the Jira key), the `tracked_by` relation. It takes no PLAN and no `--tasks`, refuses a ticket not in tickets.jsonl, a key that is not `ABC-123` shaped, a second Jira key for the same `sp:` ticket and a Jira key already tracked by another ticket (exit 2, nothing written), and is a no-op when the row exists. It does not unplace anything: when both tickets are placed, `DOUBLE_PLACED_WORK` still warns until one is dropped from the schedule.
 
-Source: `lib/integrations/superpowers.ts` (`parsePlan`, `parseLedger`, `mergeLedgers`, `ingestPlan`, `findLedgers`, `readSpFile`); design in `docs/research/integrations/superpowers.md` sections 2, 5 and 7. Record shapes and ownership are in `docs/FORMAT.md` section 6.
+Source: `lib/integrations/superpowers.ts` (`parsePlan`, `parseLedger`, `mergeLedgers`, `ingestPlan`, `findLedgers`, `readSpFile`). Record shapes and ownership are in `docs/FORMAT.md` section 6.
 
 What the ingest does:
 - Plan: H1 (minus "Implementation Plan") becomes the epic ticket `sp:<slug>`, where the slug is the plan file name without `.md` (at most 48 characters). Each `Task <id>` heading (levels 2 to 4, id must contain a digit and is at most 24 characters; a `[A1]` label after the id is accepted and dropped, with or without a colon before or after it) becomes `sp:<slug>/<id>` with the title as summary and `sp` from an optional `Points: N` line (else the stored value, else null). `Files:` items (list or inline form, `:12-40` ranges stripped) become `refs.files`; each task gets a `refs.plans` entry; `**Spec:**` becomes a file ref on the epic. Edges `sp_needs` come only from explicit `Task M` references in Consumes and from exact backticked names that exactly one earlier task Produces. Task order alone is never an edge; a reference to a later or unknown task, or a name produced by two earlier tasks, is a warning, not an edge.
@@ -115,7 +115,7 @@ Not done, or not verified:
 
 ## OpenWolf: read-through and explicit promotion
 
-Source: `lib/integrations/openwolf.ts` (`readWolfFile`, `parseCerebrum`, `parseStatus`, `scanKeys`, `readAnatomyIndex`, `anatomyLookup`, `repoRuleList`, `renderRepoRules`); `anatomyLookup` is library-only (no CLI command uses it); design in `docs/research/integrations/openwolf.md` sections 2, 5 and 7. Tests: `test/openwolf-readthrough.test.ts` on the synthetic fixtures in `test/fixtures/openwolf/` (copied from research section 7).
+Source: `lib/integrations/openwolf.ts` (`readWolfFile`, `parseCerebrum`, `parseStatus`, `scanKeys`, `readAnatomyIndex`, `anatomyLookup`, `repoRuleList`, `renderRepoRules`); `anatomyLookup` is library-only (no CLI command uses it). Tests: `test/openwolf-readthrough.test.ts` on the synthetic fixtures in `test/fixtures/openwolf/`.
 
 License: OpenWolf is AGPL-3.0-only. No OpenWolf code, parser or regex is copied here; the parsers are written independently from the documented file formats.
 

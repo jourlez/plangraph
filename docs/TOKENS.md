@@ -27,7 +27,7 @@ adds before the first question), `plangraph explain`, `plangraph explain try` an
 ## Tokenizer and calibration (UNVERIFIED)
 
 There is no offline tokenizer for current Claude models; the only authoritative count is the API `count_tokens` endpoint, and the
-newer tokenizer is documented to produce more tokens for the same text than older ones (docs/research/ai-engineering.md 5.1, 5.2).
+newer tokenizer is documented to produce more tokens for the same text than older ones.
 So `est tok` = `ceil(chars / 4 x factor)`, with `factor` read from `test/token-calibration.json`. The factor is **1.0 and marked
 `"verified": false`**: nobody has run `count_tokens` on this output yet, so every `est tok` here is a convention, not a measurement,
 and is probably low for pipe tables, keys and digits. To calibrate (owner only, needs an API key in the environment, never written to
@@ -42,7 +42,7 @@ The Done tickets are those in the first 40% of sprints.
 ## Results
 
 <!-- BENCH:START -->
-Tokenizer: est tok is an estimate, ceil(chars/4) x calibration factor 1 (test/token-calibration.json, unverified): no count_tokens run yet against the current Claude tokenizer, which may count more tokens for this output than chars/4 (docs/research/ai-engineering.md 5.2). Bytes are exact; reductions are computed on bytes.
+Tokenizer: est tok is an estimate, ceil(chars/4) x calibration factor 1 (test/token-calibration.json, unverified): no count_tokens run yet against the current Claude tokenizer, which may count more tokens for this output than chars/4. Bytes are exact; reductions are computed on bytes.
 
 | # | question | cli bytes | cli est tok | grep bytes | grep est tok | file bytes | file est tok | reduction vs grep | vs files | correct |
 |--:|---|--:|--:|--:|--:|--:|--:|--:|--:|:-:|

@@ -4,7 +4,7 @@
 
 plangraph is a Claude Code plugin that keeps a project's plan as a small graph in git: requirements, decisions, tasks and tickets, people, repositories and history, as one small text file per node. It takes over an existing repository (`plangraph setup takeover`) or starts from one plan document, answers plan questions with one local command that prints a few lines ("can this start?", "who owns this?", "what breaks if it moves to Ben?"), generates documents from the graph, and checks every answer against two exact rules (a handoff rule and a capacity rule). It never calls a model and never writes to Jira, GitHub or Confluence.
 
-Status: 2.0, the redesigned surface (thirteen commands, seven read-only MCP tools, five skills; the migration table is in [CHANGELOG.md](CHANGELOG.md)). What was verified, and what was not, is listed in [docs/audit/1.0-audit.md](docs/audit/1.0-audit.md) and in [Known limits](#known-limits-and-roadmap). No token or accuracy benefit has been measured (see [Measured results](#measured-results)); nothing here claims one.
+Status: 2.0, the redesigned surface (thirteen commands, seven read-only MCP tools, five skills; the migration table is in [CHANGELOG.md](CHANGELOG.md)). What was verified, and what was not, is listed in [docs/LAUNCH.md](docs/LAUNCH.md) and in [Known limits](#known-limits-and-roadmap). No token or accuracy benefit has been measured (see [Measured results](#measured-results)); nothing here claims one.
 
 ## Contents
 
@@ -70,7 +70,7 @@ What it deliberately does not do (decision record: [docs/REUSE.md](docs/REUSE.md
 
 In short: Node 26.0 or newer, git, and Claude Code 2.1.329 or newer. (`engines.node` is `>=26.0` in `package.json`.) The plugin was installed and run on Claude Code 2.1.329; releases after 2.1.329 have not been tested. There are no runtime npm dependencies.
 
-**Telemetry: none.** The plugin collects and sends nothing about you or your project. This was checked by searching the code (`src/`, `lib/`, `bin/`, `mcp/`, `hooks/`) for network access: the only HTTP client is `lib/jira/client.ts` (read-only Atlassian requests, run only by `ingest jira pull`, `ingest jira text` and `ingest fetch` for a Jira target you named in `config.json` and trusted with `plangraph setup trust`), GitHub is read through your own `gh` by `ingest fetch` the same way, and the solver's first run downloads pinned packages through uv. Nothing else opens a socket. The check is a search of the source, not a network capture; see [docs/audit/1.0-audit.md](docs/audit/1.0-audit.md).
+**Telemetry: none.** The plugin collects and sends nothing about you or your project. This was checked by searching the code (`src/`, `lib/`, `bin/`, `mcp/`, `hooks/`) for network access: the only HTTP client is `lib/jira/client.ts` (read-only Atlassian requests, run only by `ingest jira pull`, `ingest jira text` and `ingest fetch` for a Jira target you named in `config.json` and trusted with `plangraph setup trust`), GitHub is read through your own `gh` by `ingest fetch` the same way, and the solver's first run downloads pinned packages through uv. Nothing else opens a socket. The check is a search of the source, not a network capture; see [docs/LAUNCH.md](docs/LAUNCH.md).
 
 ## Installation
 
@@ -149,7 +149,7 @@ The plugin declares three options:
 
 The GitHub and local-path installs, `configure`, `update`, `uninstall` and `marketplace remove` above were run with the `claude plugin` CLI of Claude Code 2.1.329 in an isolated configuration. The interactive `/plugin` menu was not exercised for this README.
 
-Adopting it in another project takes one install and one pasted prompt: see [docs/ADOPT.md](docs/ADOPT.md).
+Adopting it in another project takes one install and one pasted prompt: see [docs/ADOPT.md](docs/ADOPT.md). To run it across many projects (new, expanding, or inherited with or without Jira), paste or point a session at [docs/HANDOFF.md](docs/HANDOFF.md): it carries the playbooks, what to look for, the Jira rules and first-run prompts.
 
 ## Quickstart
 
@@ -712,7 +712,7 @@ What is verified live, and what only against fixtures:
 
 ## Known limits and roadmap
 
-What was verified, and how, is in [docs/audit/1.0-audit.md](docs/audit/1.0-audit.md). The honest short list:
+What was verified, and how, is in [docs/LAUNCH.md](docs/LAUNCH.md). The honest short list:
 
 - `setup takeover` has no per-step rollback: a failed step is recorded and the rest continue, and a re-run resumes from the checkpoint, but the files an earlier step wrote stay.
 - The MCP server implements the legacy `initialize` flow, not `server/discover`; its default (on or off) is a placeholder until the benchmark ruling.

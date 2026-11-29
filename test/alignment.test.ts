@@ -1,6 +1,6 @@
 // The proof gate of the 2.0 surface: the registry is the one definition of every operation, and everything else is an adapter over it.
 // The CLI help, the MCP tools, the hooks, the skills and the documents may only name operations the registry has, and the registry may not
-// carry an operation nobody uses (design: docs/superpowers/specs/2026-11-28-plangraph-2-surface-design.md).
+// carry an operation nobody uses (design: docs/DESIGN.md).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -101,7 +101,7 @@ test('every registered command is used by a skill, a hook, a workflow or the CLI
 });
 
 test('README and the docs name only registered commands in their command lines', () => {
-  for (const f of ['README.md', 'docs/GETTING-STARTED.md', 'docs/ADOPT.md', 'docs/AUTOPILOT.md', 'docs/INTEGRATIONS.md', 'docs/MCP.md', 'docs/JIRA.md']) {
+  for (const f of ['README.md', 'docs/GETTING-STARTED.md', 'docs/ADOPT.md', 'docs/AUTOPILOT.md', 'docs/INTEGRATIONS.md', 'docs/MCP.md', 'docs/JIRA.md', 'docs/HANDOFF.md']) {
     if (!fs.existsSync(path.join(root, f))) continue;
     for (const toks of commandsIn(read(f))) assert.equal(problem(toks), null, `${f}: plangraph ${toks.join(' ')}`);
   }

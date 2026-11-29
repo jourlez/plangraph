@@ -6,7 +6,7 @@
 // envelope with structured `data`, exact `next` commands (each one is run and must parse) and a real `fresh` {fp, built};
 // (f) the benchmark report labels bytes, estimated tokens and the tokenizer (estimate, calibration unverified).
 // Real runs of bin/plangraph in mkdtemp git repos (removed in `after`); no network, no real HOME.
-// NOT covered: the cache-hit effect itself on a real Claude session (docs/research/ai-engineering.md 1.4, UNVERIFIED experiment).
+// NOT covered: the cache-hit effect itself on a real Claude session (an unverified experiment).
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

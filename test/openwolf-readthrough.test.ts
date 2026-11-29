@@ -12,7 +12,7 @@ import type { RepoRule } from '../lib/integrations/openwolf.ts';
 import { canonFile, SCHEMAS } from '../lib/store.ts';
 import { adoptPlanDir, readPlanFile } from './helpers/plan-dir.ts';
 
-// Fixtures are the synthetic ones from docs/research/integrations/openwolf.md section 7 (invented names, no real data).
+// Fixtures are synthetic (invented names, no real data).
 const HERE = import.meta.dirname;
 const FIX = path.join(HERE, 'fixtures/openwolf');
 const BRAIN = path.join(HERE, '../bin/plangraph');

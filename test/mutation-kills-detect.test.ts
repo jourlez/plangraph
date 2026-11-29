@@ -3,7 +3,7 @@
 // for synthetic worlds covering every branch: all plugins at different settings layers, unsafe keys, other-project entries, the 1 MiB
 // read cap, caveman and GitKraken hints, every OpenWolf state, the OpenWolf registry, unreadable files and a throwing fs.
 // Paths are replaced by <root> and <home> so the goldens do not depend on the temp directory. All names are invented.
-// NOT covered: real installations (the shapes follow docs/research; nothing here reads the real home directory).
+// NOT covered: real installations (the shapes follow real installations; nothing here reads the real home directory).
 import { test, after } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';

@@ -12,7 +12,7 @@ Known gaps: the server implements the legacy `initialize` flow and not `server/d
 
 It duplicates part of the CLI. `plangraph ticket KEY`, `plangraph status`, `plangraph graph KEY`, `plangraph check`, `plangraph forecast`, `plangraph try KEY ...` and `plangraph flow next` answer
 through Bash with the same bytes. Turn it on only if your own evals show the MCP condition is no worse than the CLI (success within noise,
-median total tokens not worse by more than 25%; docs/research/ai-engineering.md section 6.3). Two reasons you might: a client with no
+median total tokens not worse by more than 25%). Two reasons you might: a client with no
 shell, or a locked-down session where you would rather grant seven read-only tools than `Bash(plangraph *)`.
 
 ## Turning it on or off, or on without the plugin

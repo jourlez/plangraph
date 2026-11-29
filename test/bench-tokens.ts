@@ -177,7 +177,7 @@ export function reportBlock(rows: BenchRow[], { calibration, shape, fixed = [] }
     ...m.map((r) => `| ${r.id} | ${r.text.replace(/\|/g, '/')} | ${r.cb} | ${r.ct} | ${r.gb} | ${r.gt} | ${r.fb} | ${r.ft} | ${ratio(r.gb, r.cb)} | ${ratio(r.fb, r.cb)} | ${r.ok ? 'yes' : 'NO'} |`),
     `| | **total (${m.length} questions)** | **${sum('cb')}** | **${sum('ct')}** | **${sum('gb')}** | **${sum('gt')}** | **${sum('fb')}** | **${sum('ft')}** | **${ratio(sum('gb'), sum('cb'))}** | **${ratio(sum('fb'), sum('cb'))}** | **${m.filter((r) => r.ok).length}/${m.length}** |`];
   const fx = fixed.length ? ['', '| output (no ground-truth check) | bytes | est tok |', '|---|--:|--:|', ...fixed.map(([label, text]) => `| ${String(label).replace(/\|/g, '/')} | ${bytes(text)} | ${est(text)} |`)] : [];
-  const tokenizer = `Tokenizer: est tok is an estimate, ceil(chars/4) x calibration factor ${calibration.factor} (test/token-calibration.json, ${calibration.verified ? 'verified' : 'unverified'}): no count_tokens run yet against the current Claude tokenizer, which may count more tokens for this output than chars/4 (docs/research/ai-engineering.md 5.2). Bytes are exact; reductions are computed on bytes.`;
+  const tokenizer = `Tokenizer: est tok is an estimate, ceil(chars/4) x calibration factor ${calibration.factor} (test/token-calibration.json, ${calibration.verified ? 'verified' : 'unverified'}): no count_tokens run yet against the current Claude tokenizer, which may count more tokens for this output than chars/4. Bytes are exact; reductions are computed on bytes.`;
   return [tokenizer, '', md.join('\n'), ...fx, '', `Plan shape: ${shape}.`].join('\n');
 }
 

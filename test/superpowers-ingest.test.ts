@@ -16,7 +16,7 @@ import type { Ticket } from '../lib/model.ts';
 import type { SpFinding, SpRecords } from '../lib/integrations/superpowers.ts';
 import { adoptPlanDir, readPlanFile, putFile } from './helpers/plan-dir.ts';
 
-// Fixtures are the synthetic ones from docs/research/integrations/superpowers.md section 7 (invented names, no real data).
+// Fixtures are synthetic (invented names, no real data).
 const HERE = import.meta.dirname;
 const FIX = path.join(HERE, 'fixtures/superpowers');
 const BRAIN = path.join(HERE, '../bin/plangraph');
