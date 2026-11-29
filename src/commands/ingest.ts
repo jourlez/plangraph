@@ -160,7 +160,12 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const { parseRequirementsDoc } = await import('../../lib/ingest/requirements.ts');
   const { updateNodes } = await import('../../lib/ingest/write.ts');
   const { rel, text } = readDoc(ctx, args.positionals[1] as string);
-  const r = parseRequirementsDoc(text, rel);
+  const sec = (ctx.config() as { requirements?: unknown }).requirements; // config text: only strings count, the parser validates and caps them
+  const o = sec !== null && typeof sec === 'object' && !Array.isArray(sec) ? sec as { criteria_heading?: unknown; id_pattern?: unknown } : {};
+  const r = parseRequirementsDoc(text, rel, {
+    ...(typeof o.criteria_heading === 'string' ? { headingPattern: o.criteria_heading } : {}),
+    ...(typeof o.id_pattern === 'string' ? { idPattern: o.id_pattern } : {}),
+  });
   const c = { created: 0, changed: 0, same: 0 }, ids = new Set<string>();
   const mine = (n: Node): boolean => typeof n.source === 'string' && (n.source === rel || n.source.startsWith(`${rel}#`));
   let gone: Node[] = [];
