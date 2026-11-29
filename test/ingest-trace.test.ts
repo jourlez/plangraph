@@ -1,0 +1,155 @@
+// `ingest trace`: plan task coverage resolved against requirement criteria (resolveTrace, pure) and the command that writes the satisfies links.
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { resolveTrace } from '../lib/ingest/trace.ts';
+import { commands } from '../src/commands/ingest.ts';
+import { adoptPlanDir } from './helpers/plan-dir.ts';
+import { openStore } from '../lib/planstore.ts';
+import { loadExtras, docsExtras } from '../lib/extras.ts';
+import { loadModel } from '../lib/model.ts';
+import { buildDocs } from '../lib/docs/registry.ts';
+import { memfs } from './helpers/docsfs.ts';
+
+// ---- resolveTrace ----
+const req = (id: string, ref: string, spec: string) => ({ id, ref, source: `${spec}#acceptance-criteria` });
+const task = (key: string, coverage: string[], specPaths: string[], enabling = false) => ({ key, plan: 'docs/superpowers/plans/p.md', coverage, enabling, specPaths });
+const A = 'docs/specs/a.md', B = 'docs/specs/b.md';
+
+test('a bare ref resolves inside the specs the plan names', () => {
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['CA1'], [A])], requirements: [req('ra1', 'CA1', A), req('ra2', 'CA2', A)] });
+  assert.deepEqual(r.links, [{ from: 'sp:p/1', to: 'ra1' }]);
+  assert.deepEqual([r.unresolved, r.ambiguous], [[], []]);
+  assert.deepEqual([r.coveredRequirements, r.totalRequirements], [1, 2]);
+});
+test('the same bare ref in another spec is not linked', () => {
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['CA1'], [A])], requirements: [req('ra1', 'CA1', A), req('rb1', 'CA1', B)] });
+  assert.deepEqual(r.links, [{ from: 'sp:p/1', to: 'ra1' }]);
+  const none = resolveTrace({ tasks: [task('sp:p/1', ['CA1'], [A])], requirements: [req('rb1', 'CA1', B)] });
+  assert.deepEqual(none.links, []);
+  assert.deepEqual(none.unresolved, [{ key: 'sp:p/1', ref: 'CA1' }]);
+});
+test('a prefixed ref resolves to the unique criterion with that ref', () => {
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['PAT-CA1'], [A])], requirements: [req('ra1', 'CA1', A), req('rb9', 'PAT-CA1', B)] });
+  assert.deepEqual(r.links, [{ from: 'sp:p/1', to: 'rb9' }]);
+});
+test('two criteria with one ref are ambiguous and write no link', () => {
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['PAT-CA1'], [])], requirements: [req('rb9', 'PAT-CA1', B), req('rc9', 'PAT-CA1', 'docs/specs/c.md')] });
+  assert.deepEqual(r.links, []);
+  assert.deepEqual(r.ambiguous, [{ key: 'sp:p/1', ref: 'PAT-CA1', candidates: ['rb9', 'rc9'] }]);
+  assert.deepEqual(r.unresolved, []);
+});
+test('an unknown ref is unresolved', () => {
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['CA7', 'PAT-CA7'], [A])], requirements: [req('ra1', 'CA1', A)] });
+  assert.deepEqual(r.links, []);
+  assert.deepEqual(r.unresolved, [{ key: 'sp:p/1', ref: 'CA7' }, { key: 'sp:p/1', ref: 'PAT-CA7' }]);
+});
+test('an enabling task is counted, not unresolved', () => {
+  const r = resolveTrace({ tasks: [task('sp:p/2', [], [A], true), task('sp:p/3', [], [A])], requirements: [req('ra1', 'CA1', A)] });
+  assert.equal(r.enablingTasks, 1);
+  assert.deepEqual([r.links, r.unresolved, r.ambiguous], [[], [], []]);
+  assert.deepEqual([r.coveredRequirements, r.totalRequirements], [0, 1]);
+});
+test('a task with a ref in two named specs is ambiguous', () => {
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['CA1'], [A, B])], requirements: [req('ra1', 'CA1', A), req('rb1', 'CA1', B)] });
+  assert.deepEqual(r.links, []);
+  assert.deepEqual(r.ambiguous, [{ key: 'sp:p/1', ref: 'CA1', candidates: ['ra1', 'rb1'] }]);
+});
+
+// ---- the command ----
+const bases: string[] = [];
+after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
+const SPEC_A = '# Widget Sync\n\n## Acceptance criteria\n\n- CA1: A widget is copied to the second store.\n- CA2: A deleted widget is removed there too.\n- CA3: A conflict is reported.\n';
+const SPEC_B = '# Widget Audit\n\n## Acceptance criteria\n\n- CA1: Every copy is logged.\n- PAT-CA9: The log is kept for a year.\n';
+const PLAN = (t1: string) => `# Widget Sync Implementation Plan\n\n**Goal:** Sync widgets.\n\n**Spec:** docs/specs/a.md\n\n---\n\n### Task 1: Copy\n\n**Spec coverage:** ${t1}\n\n- [ ] **Step 1: Copy**\n\n### Task 2: Plumbing\n\n**Spec coverage:** none directly (enabling: H2)\n\n- [ ] **Step 1: Wire**\n\n### Task 3: Later\n\n**Spec coverage:** CA7\n\n- [ ] **Step 1: Later**\n\n### Task 4: Audit\n\n**Spec coverage:** PAT-CA9\n\n- [ ] **Step 1: Audit**\n`;
+const PLAN_REL = 'docs/superpowers/plans/widget-sync.md';
+type LinkRow = { from: string; from_type: string; rel: string; to: string; to_type: string; attrs?: Record<string, unknown> };
+const run = (ctx: never, positionals: string[], values: object = {}) => (commands.ingest as { run: (c: never, a: never) => unknown }).run(ctx, { values, positionals } as never);
+
+async function fixture(opts: { extraPlan?: string } = {}) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trace-'))); bases.push(root);
+  const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
+  adoptPlanDir(dir);
+  const out: string[] = [], err: string[] = [];
+  const ctx = { root, cwd: root, dir, flags: {}, env: {}, config: () => ({}), now: () => new Date('2026-11-29T00:00:00Z'),
+    io: { out: (s: string) => out.push(s), err: (s: string) => err.push(s), raw: (s: string) => out.push(s), outBlock: (l: string[]) => out.push(...l) } } as never;
+  const put = (rel: string, text: string) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+  put('docs/specs/a.md', SPEC_A); put('docs/specs/b.md', SPEC_B); put(PLAN_REL, PLAN('CA1, CA2'));
+  assert.equal(await run(ctx, ['requirements', 'docs/specs/a.md']), 0);
+  assert.equal(await run(ctx, ['requirements', 'docs/specs/b.md']), 0);
+  const store = openStore({ dir, root }), keys = ['1', '2', '3', '4'].map((id) => `sp:widget-sync/${id}`);
+  store.addRows('ticket', [{ key: 'sp:widget-sync', summary: 'Widget Sync', epic: '', sp: 0 }, ...keys.map((key, i) => ({ key, summary: ['Copy', 'Plumbing', 'Later', 'Audit'][i], epic: 'sp:widget-sync', sp: 1 }))]);
+  store.addRows('ref', keys.map((key) => ({ key, plans: [{ plan: PLAN_REL, task: key.split('/')[1] }], files: {} })));
+  if (opts.extraPlan) {
+    store.addRows('ticket', [{ key: 'sp:gone/1', summary: 'gone', epic: '', sp: 1 }]);
+    store.addRows('ref', [{ key: 'sp:gone/1', plans: [{ plan: opts.extraPlan, task: '1' }], files: {} }]);
+  }
+  out.length = 0;
+  const links = (): LinkRow[] => (openStore({ dir, root }).readKind('link', { defaults: false }) as LinkRow[]);
+  const snapshot = (): string => fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => { const f = path.join(e.parentPath, e.name); return `${f}\0${fs.statSync(f).mtimeMs}\0${fs.readFileSync(f, 'utf8')}`; }).sort().join('\n');
+  return { ctx, dir, root, out, err, put, links, snapshot };
+}
+const SUMMARY = 'traced 3 link(s), 1 unresolved, 0 ambiguous; covered 3 of 5 requirement(s)';
+
+test('--dry-run writes nothing and prints the same summary', async () => {
+  const f = await fixture(), before = f.snapshot();
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
+  assert.equal(f.snapshot(), before);
+  assert.equal(f.out[0], SUMMARY);
+  assert.ok(f.out.some((l) => l === 'UNRESOLVED sp:widget-sync/3 CA7'), f.out.join('\n'));
+  assert.ok(f.out.some((l) => /^<untrusted /.test(l)), 'problem lines are fenced');
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.equal(f.out[0], SUMMARY);
+});
+
+test('a real run writes satisfies links with why coverage and a second run writes none', async () => {
+  const f = await fixture();
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  const reqs = openStore({ dir: f.dir, root: f.root }).readKind('requirement', { defaults: false });
+  const idOf = (ref: string, spec: string) => String(reqs.find((r) => r.ref === ref && String(r.source).startsWith(`${spec}#`))?.id);
+  const got = f.links().filter((l) => l.rel === 'satisfies').map((l) => [l.from, l.from_type, l.to, l.to_type, l.attrs?.why]).sort();
+  assert.deepEqual(got, [
+    ['sp:widget-sync/1', 'ticket', idOf('CA1', 'docs/specs/a.md'), 'requirement', 'coverage'],
+    ['sp:widget-sync/1', 'ticket', idOf('CA2', 'docs/specs/a.md'), 'requirement', 'coverage'],
+    ['sp:widget-sync/4', 'ticket', idOf('PAT-CA9', 'docs/specs/b.md'), 'requirement', 'coverage'],
+  ].sort());
+  const before = f.snapshot();
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.equal(f.snapshot(), before, 'unchanged input writes nothing');
+  assert.equal(f.out[0], SUMMARY);
+  // a changed plan drops the stale link in the same run
+  f.put(PLAN_REL, PLAN('CA1'));
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.equal(f.out[0], 'traced 2 link(s), 1 unresolved, 0 ambiguous; covered 2 of 5 requirement(s)');
+  assert.deepEqual(f.links().filter((l) => l.rel === 'satisfies' && l.from === 'sp:widget-sync/1').map((l) => l.to), [idOf('CA1', 'docs/specs/a.md')]);
+});
+
+test('docs build rtm shows covered and orphan counts that match the summary', async () => {
+  const f = await fixture();
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  const m = /covered (\d+) of (\d+) requirement/.exec(f.out[0] ?? '');
+  assert.ok(m, f.out[0]);
+  const ctx = { dir: f.dir, root: f.root }, model = loadModel(f.dir);
+  const mem = memfs();
+  buildDocs(model, {}, mem, docsExtras(loadExtras(ctx, { model })));
+  const md = mem.files.get('docs/plangraph/rtm.md') ?? '';
+  assert.ok(md, 'rtm.md written');
+  const rows = md.split('\n').filter((l) => /^\| R-/.test(l));
+  const state = (r: string) => r.split('|').map((c) => c.trim())[4];
+  assert.equal(rows.length, Number(m[2]));
+  assert.equal(rows.filter((r) => state(r) === 'orphan').length, Number(m[2]) - Number(m[1]));
+  assert.equal(rows.filter((r) => state(r) !== 'orphan').length, Number(m[1]));
+});
+
+test('a missing plan file prints PLAN_MISSING and continues', async () => {
+  const f = await fixture({ extraPlan: 'docs/superpowers/plans/gone.md' });
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.ok(f.out.includes('PLAN_MISSING docs/superpowers/plans/gone.md'), f.out.join('\n'));
+  assert.ok(f.out.includes(SUMMARY), f.out.join('\n'));
+  assert.equal(f.links().filter((l) => l.rel === 'satisfies').length, 3);
+});

@@ -1,7 +1,8 @@
 // plangraph ingest git [--repo ID] [--since DAYS] [--full]: mine git history into cache/git.jsonl (module facts) and cache/git.cursor,
 // both 0600 and git-ignored caches. ingest links [--repo ID]: touches links from commit messages and pull request observations. ingest docs
-// [PATH...] and ingest requirements DOC [--prune]: decision and requirement nodes from documents. The one writer command of ingest: every
-// subcommand writes. Prints summary lines and codes, never history or document text.
+// [PATH...] and ingest requirements DOC [--prune]: decision and requirement nodes from documents. ingest trace [--dry-run]: satisfies links
+// (why coverage) from plan task coverage to requirement criteria. The one writer command of ingest: every subcommand writes (trace --dry-run
+// does not). Prints summary lines and codes, never history or document text.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped, parseJsonl } from '../../lib/jsonl.ts';
@@ -12,7 +13,7 @@ import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import type { Node } from '../../lib/store2/pg.ts';
 
-type Opts = { repo?: string; since?: number; full?: boolean; prune?: boolean };
+type Opts = { repo?: string; since?: number; full?: boolean; prune?: boolean; 'dry-run'?: boolean };
 const REPO_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 
 const MAX_DOC_READ = 1024 * 1024;
@@ -187,19 +188,86 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
   return 0;
 }
 
+// ---- trace ----
+type LinkRow = Record<string, unknown> & { from?: unknown; from_type?: unknown; rel?: unknown; to?: unknown; to_type?: unknown; attrs?: unknown };
+const coverageLink = (l: LinkRow): boolean => l.rel === 'satisfies' && l.from_type === 'ticket' && (l.attrs as { why?: unknown } | undefined)?.why === 'coverage';
+
+async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
+  if (args.positionals.length !== 1) throw usage('usage: plangraph ingest trace [--dry-run]');
+  if (args.values.prune) throw usage('--prune goes with `ingest requirements DOC`');
+  needBrain(ctx);
+  const SP = await import('../../lib/integrations/superpowers.ts');
+  const { resolveTrace } = await import('../../lib/ingest/trace.ts');
+  const { checkRepoPath } = await import('../../lib/gitsafe.ts');
+  const { assertInside } = await import('../../lib/fsafe.ts');
+  const { fenceBlock } = await import('./shared.ts');
+  const store = openStore(ctx);
+  const [ticketRows, refRows, reqRows] = store.readKinds(['ticket', 'ref', 'requirement'], { defaults: false });
+  const tickets = new Set((ticketRows ?? []).map((t) => str(t.key)).filter(Boolean));
+  const requirements = (reqRows ?? []).filter((r) => r.status !== 'dropped' && str(r.id)).map((r) => ({ id: str(r.id), ...(typeof r.ref === 'string' ? { ref: r.ref } : {}), ...(typeof r.source === 'string' ? { source: r.source } : {}) }));
+  // plan path -> [ticket key, task id]: each plan is read and parsed once
+  const byPlan = new Map<string, Array<[string, string]>>();
+  for (const r of refRows ?? []) {
+    const key = str(r.key);
+    if (!tickets.has(key) || !Array.isArray(r.plans)) continue;
+    for (const e of r.plans as unknown[]) {
+      const plan = str((e as { plan?: unknown } | null)?.plan), task = (e as { task?: unknown } | null)?.task;
+      if (!plan || (typeof task !== 'string' && typeof task !== 'number')) continue;
+      const list = byPlan.get(plan);
+      if (list) list.push([key, String(task)]); else byPlan.set(plan, [[key, String(task)]]);
+    }
+  }
+  const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[] }> = [], traced = new Set<string>(), say: string[] = [];
+  for (const plan of [...byPlan.keys()].sort(sorted)) {
+    let parsed: ReturnType<typeof SP.parsePlan>;
+    try {
+      const abs = path.resolve(ctx.root, checkRepoPath(plan));
+      if (!fs.existsSync(abs)) { say.push(`PLAN_MISSING ${oneLine(plan, 200)}`); continue; }
+      parsed = SP.parsePlan(SP.readSpFile(assertInside(ctx.root, abs), { max: SP.LIMITS.planBytes }), plan);
+    } catch { say.push(`PLAN_UNREADABLE ${oneLine(plan, 200)}`); continue; }
+    const byId = new Map(parsed.tasks.map((t) => [t.id, t] as const));
+    for (const [key, id] of byPlan.get(plan) ?? []) {
+      traced.add(key); // its plan was read: its earlier coverage links are replaced, so a task that lost its coverage loses its links
+      const t = byId.get(id);
+      if (t && (t.coverage.length || t.enabling)) tasks.push({ key, plan, coverage: t.coverage, enabling: t.enabling, specPaths: parsed.specPaths });
+    }
+  }
+  tasks.sort((a, b) => sorted(a.key, b.key));
+  const res = resolveTrace({ tasks, requirements });
+
+  // the link kind as it will be: earlier coverage links of the traced tickets dropped, the resolved ones added (a pair another link already holds is kept as is)
+  const old = store.readKind('link', { defaults: false }) as LinkRow[];
+  const next = old.filter((l) => !(coverageLink(l) && traced.has(str(l.from))));
+  const held = new Set(next.filter((l) => l.rel === 'satisfies' && l.from_type === 'ticket').map((l) => `${str(l.from)}\u0000${str(l.to)}`));
+  for (const l of res.links) if (!held.has(`${l.from}\u0000${l.to}`)) next.push({ from: l.from, from_type: 'ticket', rel: 'satisfies', to: l.to, to_type: 'requirement', attrs: { why: 'coverage' } });
+  const live = new Set(requirements.map((r) => r.id)), covered = new Set(next.filter((l) => l.rel === 'satisfies' && l.from_type === 'ticket' && l.to_type === 'requirement' && live.has(str(l.to))).map((l) => str(l.to)));
+  if (!args.values['dry-run']) store.writeChanged([{ kind: 'link', rows: next, old }], { validate: true }); // one transaction under the store lock; unchanged rows write nothing
+
+  ctx.io.out(`traced ${res.links.length} link(s), ${res.unresolved.length} unresolved, ${res.ambiguous.length} ambiguous; covered ${covered.size} of ${requirements.length} requirement(s)`);
+  for (const l of say.slice(0, MAX_LINES)) ctx.io.out(l);
+  const problems = [
+    ...res.unresolved.map((u) => `UNRESOLVED ${oneLine(u.key, 80)} ${oneLine(u.ref, 40)}`),
+    ...res.ambiguous.map((a) => `AMBIGUOUS ${oneLine(a.key, 80)} ${oneLine(a.ref, 40)} (candidates ${a.candidates.slice(0, 5).map((c) => oneLine(c, 80)).join(', ')}${a.candidates.length > 5 ? ', ...' : ''})`),
+  ];
+  if (problems.length) ctx.io.outBlock(fenceBlock('ingest-trace', problems.slice(0, MAX_LINES))); // refs come from plan text: fenced
+  if (problems.length > MAX_LINES) ctx.io.out(`truncated ${problems.length - MAX_LINES} problem line(s)`);
+  return 0;
+}
+
 async function ingest(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const [sub] = args.positionals;
   if (sub === 'git') return git(ctx, args);
   if (sub === 'links') return links(ctx, args);
   if (sub === 'docs') return docs(ctx, args);
   if (sub === 'requirements') return requirements(ctx, args);
-  throw usage(`usage: plangraph ingest git|links|docs|requirements (unknown subcommand ${oneLine(sub, 20)}); ingest plan, ingest jira pull|import|text, ingest fetch, ingest saved and ingest repos are separate commands: plangraph explain ingest`);
+  if (sub === 'trace') return trace(ctx, args);
+  throw usage(`usage: plangraph ingest git|links|docs|requirements|trace (unknown subcommand ${oneLine(sub, 20)}); ingest plan, ingest jira pull|import|text, ingest fetch, ingest saved and ingest repos are separate commands: plangraph explain ingest`);
 }
 
 export const commands: CommandMap = {
   ingest: {
     run: ingest as never, positionals: [1, Infinity], writes: 'text', guard: 'strict',
-    options: { repo: { type: 'string' }, since: { type: 'integer', min: 1, max: 36500 }, full: { type: 'boolean' }, prune: { type: 'boolean' } },
-    summary: 'git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...]: decision nodes from ADRs; requirements DOC [--prune]: requirement nodes from a document',
+    options: { repo: { type: 'string' }, since: { type: 'integer', min: 1, max: 36500 }, full: { type: 'boolean' }, prune: { type: 'boolean' }, 'dry-run': { type: 'boolean' } },
+    summary: 'git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...]: decision nodes from ADRs; requirements DOC [--prune]: requirement nodes from a document; trace [--dry-run]: satisfies links from plan task coverage to requirement criteria',
   },
 };
