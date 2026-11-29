@@ -153,7 +153,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
       const level = (h[1] as string).length, title = h[2] as string;
       if (critLevel && level <= critLevel) closeCrit();
       anchor = slug(title);
-      if (level === 1 && h1Raw === undefined) { h1Raw = title; h1 = anchor; }
+      if (level === 1 && !h1) { h1 = anchor; if (!anchor && h1Raw === undefined) h1Raw = title; }
       if (headRe.test(title.slice(0, LINE_TEST_MAX))) { closeCrit(); critLevel = level; }
       if (/(?:^|\s)requirements?$/i.test(title)) reqLevel = level; else if (reqLevel && level <= reqLevel) reqLevel = 0;
       continue;

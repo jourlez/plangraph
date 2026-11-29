@@ -200,3 +200,8 @@ test('criteria in two documents with fully non-ASCII H1s and file names do not m
   assert.equal(parseRequirements(doc('在庫管理デモ', 'Uno, reescrito.'), 'docs/在庫.md')[0]!.id, a.id);
   assert.equal(parseRequirements(doc('配送モジュール', 'Otro texto.'), 'docs/配送.md')[0]!.id, b.id);
 });
+
+test('a non-ASCII first H1 does not stop a later H1 from seeding the id', () => {
+  const [n] = parseRequirements('# 在庫\n\n# Inventory\n\n## Criterios de aceptación\n\n- CA1: Uno.\n', 'docs/在庫.md');
+  assert.equal(n!.id, newId('requirement', 'inventory/CA1'));
+});
