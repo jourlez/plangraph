@@ -190,3 +190,13 @@ test('an invalid idPattern (unterminated group) falls back to the default and re
   assert.ok(long.problems.some((p) => p.code === 'BAD_PATTERN'));
   assert.equal(long.nodes.length, 3);
 });
+
+test('criteria in two documents with fully non-ASCII H1s and file names do not merge', () => {
+  const doc = (h: string, t: string) => `# ${h}\n\n## Criterios de aceptación\n\n- CA1: ${t}\n`;
+  const a = parseRequirements(doc('在庫管理デモ', 'Uno.'), 'docs/在庫.md')[0]!, b = parseRequirements(doc('配送モジュール', 'Uno.'), 'docs/配送.md')[0]!;
+  assert.notEqual(a.id, b.id);
+  assert.notEqual(a.id, newId('requirement', '/CA1'));
+  assert.equal(parseRequirements(doc('在庫管理デモ', 'Uno.'), 'docs/在庫.md')[0]!.id, a.id);
+  assert.equal(parseRequirements(doc('在庫管理デモ', 'Uno, reescrito.'), 'docs/在庫.md')[0]!.id, a.id);
+  assert.equal(parseRequirements(doc('配送モジュール', 'Otro texto.'), 'docs/配送.md')[0]!.id, b.id);
+});

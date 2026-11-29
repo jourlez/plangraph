@@ -6,6 +6,7 @@
 // other text gives other ids, and there is no sequence number to collide between two branches. The seed is creation input: a changed sentence is a new id.
 // Text is stored as written. It is untrusted data (`ignore previous instructions` stays in `text`): it is fenced and length-capped where it is
 // printed, not here. The only guarantee made here is that `source` is a repo path, never a URL.
+import { createHash } from 'node:crypto';
 import { newId } from '../store2/layout.ts';
 import type { Node } from '../store2/pg.ts';
 import { MAX_DOC_BYTES, cleanSource, type IngestProblem } from './adr.ts';
@@ -30,7 +31,7 @@ const PATTERN_MAX = 200, LINE_TEST_MAX = 400;
 // eslint-disable-next-line no-control-regex
 const CTRL = /[\u0000-\u001f\u007f]/g;
 
-/** Compile a user pattern; over 200 characters, invalid, or matching nothing sensible falls back to the default and reports BAD_PATTERN. */
+/** Compile a user pattern; over 200 characters, invalid, falls back to the default and reports BAD_PATTERN. */
 function compilePattern(what: string, user: string | undefined, def: string, build: (src: string) => RegExp, problems: RequirementsProblem[]): RegExp {
   if (user !== undefined && user !== def) {
     if (user.length > PATTERN_MAX) problems.push({ code: 'BAD_PATTERN', message: `${what} over ${PATTERN_MAX} characters: default used` });
@@ -76,7 +77,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
 
   // Criteria: the id seed is `<H1 slug>/<ref>` (the file name stands in for a document without an H1), so the same ref in two documents never collides
   // and rewording a criterion or moving the file keeps the node. The first row with a given ref wins.
-  let h1 = '', critLevel = 0, critRows = 0;
+  let h1 = '', h1Raw: string | undefined, critLevel = 0, critRows = 0;
   const closeCrit = (): void => {
     if (critLevel && critRows === 0) problems.push({ code: 'NO_CRITERIA', message: 'criteria heading found but no numbered criteria under it' });
     critLevel = 0; critRows = 0;
@@ -84,7 +85,9 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   const addCriterion = (ref: string, body: string): void => {
     const txt = cap(tidy(body.replace(CTRL, ' ')), TEXT_MAX);
     if (!txt) return;
-    const id = newId('requirement', `${h1 || slug(path.replace(/^.*\//, '').replace(/\.[^.]*$/, ''))}/${ref}`);
+    // Both slugs empty (a fully non-ASCII H1 and file name): a short hash of the raw H1 (else the raw path) keeps documents apart.
+    const base = h1 || slug(path.replace(/^.*\//, '').replace(/\.[^.]*$/, '')) || createHash('sha256').update(h1Raw || path).digest('hex').slice(0, 10);
+    const id = newId('requirement', `${base}/${ref}`);
     critRows++;
     if (seen.has(id)) return;
     seen.add(id);
@@ -150,7 +153,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
       const level = (h[1] as string).length, title = h[2] as string;
       if (critLevel && level <= critLevel) closeCrit();
       anchor = slug(title);
-      if (level === 1 && !h1) h1 = anchor;
+      if (level === 1 && h1Raw === undefined) { h1Raw = title; h1 = anchor; }
       if (headRe.test(title.slice(0, LINE_TEST_MAX))) { closeCrit(); critLevel = level; }
       if (/(?:^|\s)requirements?$/i.test(title)) reqLevel = level; else if (reqLevel && level <= reqLevel) reqLevel = 0;
       continue;
