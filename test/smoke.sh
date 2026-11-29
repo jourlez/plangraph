@@ -39,7 +39,7 @@ printf '{"key":"T-1","plans":[{"plan":"docs/plan.md","task":"1","fp":""}],"files
 "$BRAIN" ticket T-3 --depth 2 | grep -q "T-1" || fail neighbors
 "$BRAIN" ticket T-3 | grep -q "2 hops" || fail chain
 "$BRAIN" status --sprint 2 | grep -q "Ben: 5 SP" || fail sprint
-"$BRAIN" status --blockers | grep -q "BLOCKED (1): T-3" || fail blockers
+"$BRAIN" status --blockers | grep -q "T-3: verdict BLOCKED" || fail blockers
 "$BRAIN" status --rules | grep -q "solver" || fail rules
 "$BRAIN" maintain card --write >/dev/null && grep -q "3 tickets" .plangraph/CARD.md || fail card
 PLANGRAPH_CARD=auto "$BRAIN" maintain card --if-present | grep -q "3 tickets" || fail "session-start hook command"
