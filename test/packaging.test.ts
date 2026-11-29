@@ -115,10 +115,11 @@ test('every plangraph command in the README quickstart is a registered command',
     else if (!fenced && /^## /.test(lines[k] as string)) { end = k; break; }
   }
   const section = lines.slice(start, end).join('\n');
-  const cmds = [...section.matchAll(/`plangraph ([a-z][a-z-]*)/g)].map((m) => m[1]);
+  const cmds = [...section.matchAll(/`plangraph ([a-z][a-z-]*(?: [a-z][a-z-]*)?)/g)].map((m) => m[1] as string);
   assert.ok(cmds.length >= 3, `quickstart names ${cmds.length} plangraph commands`);
-  for (const c of cmds) assert.ok(registry.has(c), `plangraph ${c} is not a registered command`);
-  for (const c of ['build', 'doctor', 'integrations']) assert.ok(cmds.includes(c), `quickstart lacks plangraph ${c}`);
+  const known = (c: string) => registry.has(c) || registry.has(c.split(' ')[0] as string) || [...registry.keys()].some((k) => k.startsWith(`${c} `));
+  for (const c of cmds) assert.ok(known(c), `plangraph ${c} is not a registered command`);
+  for (const c of ['maintain build', 'setup doctor']) assert.ok(cmds.includes(c), `quickstart lacks plangraph ${c}`);
 });
 
 test('quickstart skill commands exist as skills', () => {
@@ -126,7 +127,7 @@ test('quickstart skill commands exist as skills', () => {
   for (const m of t.matchAll(/\/plangraph:([a-z-]+)/g)) {
     assert.ok(fs.existsSync(path.join(root, 'skills', m[1], 'SKILL.md')), `no skill ${m[1]}`);
   }
-  assert.match(t, /\/plangraph:init/);
+  assert.match(t, /\/plangraph:setup/);
 });
 
 test('README states the real status: what was verified, what was not, and the untested newer releases', () => {
@@ -231,7 +232,7 @@ test('README lists every skill and every registry command; REUSE.md does not cal
 });
 
 test('SECURITY.md states that plangraph doctor spawns uv and git', () => {
-  const line = read('SECURITY.md').split('\n').find((l) => /plangraph doctor/.test(l) && /spawn/.test(l)) || '';
+  const line = read('SECURITY.md').split('\n').find((l) => /plangraph setup doctor/.test(l) && /spawn/.test(l)) || '';
   assert.match(line, /uv/);
   assert.match(line, /git/);
   assert.doesNotMatch(read('SECURITY.md'), /never start another program/);

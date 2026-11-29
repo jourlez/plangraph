@@ -35,14 +35,16 @@ export function checkTruth(cases: EvalCase[], { evalDir, tmp }: { evalDir: strin
     const run = (...a: string[]) => spawnSync(process.execPath, [brainBin, ...a], { cwd: sc.ws, encoding: 'utf8', timeout: 120000, env: { ...process.env, CLAUDE_PLUGIN_DATA: path.join(tmp, 'plugin-data') } });
     const json = (...a: string[]): BrainData | null => { const r = run(...a, '--json'); try { return JSON.parse(r.stdout).data; } catch { return null; } };
     const lines = (...a: string[]) => (json(...a)?.lines) || [];
+    // `ticket KEY` answers in sections (== ticket, == ready, == links, == chain, == context): the first line of one of them
+    const sectionLine = (key: string, name: string): string => { const t = run('ticket', key).stdout.split('\n'); const i = t.indexOf(`== ${name}`); return i >= 0 ? (t[i + 1] ?? '') : ''; };
     const v = t.value as Required<TruthValue>, a = t.args as Required<TruthArgs>; // the generator sets the fields each derive reads (evals/families.ts)
     let handled = true;
-    const readyOf = (k: string, extra: string[] = []) => { const d = json('ready', k, ...extra); return d ? { ready: d.ready, kinds: d.reasons.filter((x) => x.code === 'OPEN_ITEM').map((x) => x.kind), waits: d.reasons.filter((x) => x.code === 'WAITS').map((x) => x.key), verdict: (d.reasons.find((x) => x.code === 'VERDICT') || {}).detail || 'READY' } : null; };
+    const readyOf = (k: string, extra: string[] = []) => { const d = (json('ticket', k, ...extra) as unknown as { ready?: BrainData } | null)?.ready ?? null; return d ? { ready: d.ready, kinds: d.reasons.filter((x) => x.code === 'OPEN_ITEM').map((x) => x.kind), waits: d.reasons.filter((x) => x.code === 'WAITS').map((x) => x.key), verdict: (d.reasons.find((x) => x.code === 'VERDICT') || {}).detail || 'READY' } : null; };
     switch (t.derive) {
       case 'lookup': {
-        if (v.found === false) { const d = json('ready', a.key); if (!d || d.found !== false) bad('found'); break; }
+        if (v.found === false) { if (!lines('ticket', a.key).includes('not in the plan')) bad('found'); break; }
         if (v.owner === undefined) { handled = false; break; }
-        const l = lines('ticket', a.key)[0] || '';
+        const l = sectionLine(a.key, 'ticket');
         if (!new RegExp(`plan S${v.sprint} ${String(v.owner).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?: \\||<\\/untrusted>)`).test(l)) bad('owner/sprint'); // the status/verdict/owner group sits inside one inline fence since wave B
         break;
       }
@@ -63,7 +65,7 @@ export function checkTruth(cases: EvalCase[], { evalDir, tmp }: { evalDir: strin
         break;
       }
       case 'whatif': {
-        const d = json('whatif', a.key, '--to', a.to, '--sprint', String(a.sprint));
+        const d = json('try', a.key, '--to', a.to, '--sprint', String(a.sprint));
         if (!d) { bad('whatif output'); break; }
         if (d.ok !== v.ok) bad('ok');
         if (!same([...new Set(d.reasons.filter((x) => !x.warn).map((x) => x.code))], v.codes)) bad('codes');
@@ -71,25 +73,25 @@ export function checkTruth(cases: EvalCase[], { evalDir, tmp }: { evalDir: strin
         break;
       }
       case 'proposeMove': {
-        const txt = run('whatif', a.key, '--to', a.to, '--sprint', String(a.sprint), '--apply-plan').stdout;
+        const txt = run('record', 'repair', a.key, '--to', a.to, '--sprint', String(a.sprint), '--dry-run').stdout;
         const moved = txt.split('\n').filter((l) => l.includes(' > ')).map((l) => l.split(' ')[0]).filter((k) => k !== a.key);
         if (!same(moved, v.moved)) bad('moved');
         break;
       }
       case 'computeStale': {
-        const l = run('stale', '--ref', 'HEAD', '--list').stdout.split('\n');
+        const l = run('check', '--stale', '--ref', 'HEAD', '--list').stdout.split('\n');
         const st = l.filter((x) => /^\S+: /.test(x) && !x.startsWith('stale vs')).map((x) => x.split(':')[0]);
         if (!same(st, v.stale as string[])) bad('stale'); // as string[]: a stale case carries the list (the count form has no stale list)
         if (v.edited && !same(l.filter((x) => /: plan(?:,|$| via)/.test(x)).map((x) => x.split(':')[0]), v.edited)) bad('edited');
         break;
       }
-      case 'chain': { const l = lines('chain', a.key)[0] || ''; if (!l.startsWith(`longest chain behind ${a.key}: ${v.hops} hops`)) bad('hops'); break; }
+      case 'chain': { const l = sectionLine(a.key, 'chain'); if (!l.startsWith(`longest chain behind ${a.key}: ${v.hops} hops`)) bad('hops'); break; }
       case 'verifyPlan': {
-        const d = json('verify', '-v'); // -v: the full list (the default prints 20, and BLOCKED warnings now share it with CAPACITY)
+        const d = json('check', '--independent', '-v'); // -v: the full list (the default prints 20, and BLOCKED warnings now share it with CAPACITY)
         if (d && d.total !== undefined && d.total > (d.violations || []).length) { bad('verify list truncated'); break; }
         const cap = (d?.violations || []).filter((x) => x.code === 'CAPACITY');
         if (a.valid) { // reassign-safe: every slot whatif accepts is exactly the valid set
-          for (const s of a.valid) { const w = json('whatif', a.key, '--to', s.to, '--sprint', String(s.sprint)); if (!w || !w.ok) { bad('a valid slot is refused by whatif'); break; } }
+          for (const s of a.valid) { const w = json('try', a.key, '--to', s.to, '--sprint', String(s.sprint)); if (!w || !w.ok) { bad('a valid slot is refused by whatif'); break; } }
           break;
         }
         if (v.over && a.person === undefined) { if (!same(cap.map((x) => x.key), v.over)) bad('over'); if (v.count !== cap.length) bad('count'); }
@@ -98,21 +100,21 @@ export function checkTruth(cases: EvalCase[], { evalDir, tmp }: { evalDir: strin
         break;
       }
       case 'blockers': {
-        const l = lines('blockers');
+        const l = lines('status', '--blockers');
         if (!(l[0] || '').startsWith(`${v.count} tickets not READY`)) bad('count');
         if (v.not_ready) { const ks = l.slice(1).flatMap((x) => x.replace(/^[^:]*:\s*/, '').split(/\s+/)).filter(Boolean); if (!same(ks, v.not_ready as string[])) bad('keys'); } // as string[]: the listing form carries not_ready
         break;
       }
       case 'blockers+verifyPlan': {
-        const l = lines('blockers'); const n = Number(/^(\d+) tickets not READY/.exec(l[0] || '')?.[1] ?? (l.length ? Number.NaN : 0));
+        const l = lines('status', '--blockers'); const n = Number(/^(\d+) tickets not READY/.exec(l[0] || '')?.[1] ?? (l.length ? Number.NaN : 0));
         if (!(n === v.not_ready || (Number.isNaN(n) && v.not_ready === 0))) bad('not_ready');
-        if ((json('verify', '-v')?.violations || []).filter((x) => x.code === 'CAPACITY').length !== v.over_capacity) bad('over_capacity');
+        if ((json('check', '--independent', '-v')?.violations || []).filter((x) => x.code === 'CAPACITY').length !== v.over_capacity) bad('over_capacity');
         break;
       }
       case 'readySet+jira': {
         for (const k of v.newly_ready) { if (readyOf(k, ['--jira', 'jira-snapshot.json'])?.ready !== true) bad('newly ready with snapshot'); if (readyOf(k)?.ready !== false) bad('newly ready was already ready'); }
         const snap = JSON.parse(fs.readFileSync(path.join(sc.ws, 'jira-snapshot.json'), 'utf8'));
-        const changed = Object.keys(snap).filter((k) => !(lines('ticket', k)[0] || '').includes(`Jira ${snap[k].status} |`));
+        const changed = Object.keys(snap).filter((k) => !sectionLine(k, 'ticket').includes(`Jira ${snap[k].status} |`));
         if (!same(changed, v.changed)) bad('changed');
         break;
       }

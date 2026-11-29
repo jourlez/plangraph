@@ -1,4 +1,4 @@
-// plangraph context [KEY] [--branch] [-v] [--json]: the bounded digest for one task (lib/digest.ts buildContext), at most 400 estimated tokens.
+// plangraph ticket [KEY] [--branch] [-v] [--json]: the bounded digest for one task (lib/digest.ts buildContext), at most 400 estimated tokens.
 // No KEY: the ticket named by the branch (`git rev-parse --abbrev-ref HEAD` through ctx.git); none found prints one line and exits 0. Read-only.
 import { buildContext, render, ticketFromBranch, CONTEXT_BUDGET } from '../../lib/digest.ts';
 import { modelFromDb, needBrain } from './shared.ts';

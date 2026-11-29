@@ -1,6 +1,6 @@
 // evals/run-p.ts, evals/trace.ts and the prompt styles, offline (no model call). Trace fixtures in test/fixtures/evals-p/ are pilot #1
 // traces of `claude plugin eval` reduced to their event structure, with every ticket key, person, path and output replaced by invented
-// text: pilot-a-plangraph-127 (plugin arm: the whatif skill fired, every plangraph call exited 127, generic Bash denied), pilot-a-overload-heredoc
+// text: pilot-a-plangraph-127 (plugin arm: the ask skill fired, every plangraph call exited 127, generic Bash denied), pilot-a-overload-heredoc
 // (plugin arm: a read-only python heredoc in a subagent that the native write regex flagged), pilot-b-lookup (bare arm lookup).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,7 +33,7 @@ test('parseTrace: plugin arm of pilot #1 = skill fired, plangraph exited 127, a 
   assert.equal(t.plugin.brainCalls, 1);
   assert.equal(t.plugin.brainRan, 0);
   assert.equal(t.plugin.brainNotFound, 1);
-  assert.deepEqual(t.plugin.skills, ['plangraph:whatif']);
+  assert.deepEqual(t.plugin.skills, ['plangraph:ask']);
   assert.equal(pluginUsed(t.plugin), false, 'a skill without a working plangraph is not plugin evidence');
   assert.equal(t.denials, 1);
   assert.ok(t.init && t.init.plugins.length > 0);
@@ -49,9 +49,9 @@ test('parseTrace: a plangraph call that ran counts as plugin use; denied and 127
   const lines = [
     'not json', '{"broken":', ev({ type: 'system', subtype: 'init', plugins: [{ name: 'plangraph' }], skills: [], tools: ['Bash'] }),
     ev({ type: 'system', subtype: 'hook_response', hook_event: 'SessionStart', exit_code: 0, stdout: 'plangraph 1a2b | 60 tickets' }),
-    ev({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'cd plan && plangraph ready ZED-1' } }] } }),
+    ev({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'cd plan && plangraph ticket ZED-1' } }] } }),
     ev({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'ZED-1 not ready: waits ZED-2' }], is_error: true }] } }),
-    ev({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'b', name: 'Bash', input: { command: 'plangraph chain ZED-1' } }] } }),
+    ev({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'b', name: 'Bash', input: { command: 'plangraph ticket ZED-1' } }] } }),
     ev({ type: 'system', subtype: 'permission_denied', tool_use_id: 'b' }),
     ev({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'b', content: 'Tool use rejected', is_error: true }] } }), // only the permission_denied event says it was a denial
     ev({ type: 'assistant', message: { content: [{ type: 'text', text: 'ANSWER: {"blockers":["ZED-2"]}' }] } }),
@@ -63,7 +63,7 @@ test('parseTrace: a plangraph call that ran counts as plugin use; denied and 127
   assert.equal(pluginUsed(t.plugin), true, 'exit 1 from plangraph (a verdict) still means plangraph ran');
   assert.equal(t.result, null);
   assert.equal(t.message, 'ANSWER: {"blockers":["ZED-2"]}', 'without a result event the last assistant text is the message');
-  assert.equal(callInput('Skill', { skill: 'whatif' }), '{"skill":"whatif"}');
+  assert.equal(callInput('Skill', { skill: 'ask' }), '{"skill":"ask"}');
   assert.equal(parseTrace('').calls.length, 0);
 });
 
@@ -239,7 +239,7 @@ test('scaffold: a git workspace with the plan converted to entity files and comm
   const st = spawnSync('git', ['status', '--porcelain'], { cwd: ws, encoding: 'utf8' });
   assert.equal(st.stdout, '', 'the workspace is clean after the scaffold (index ignored, everything committed)');
   assert.ok(!fs.existsSync(path.join(ws, '.gitattributes')), 'no merge attribute is written'); assert.ok(fs.existsSync(path.join(ws, '.plangraph', 'nodes', 'ticket')));
-  const card = spawnSync(process.execPath, [path.join(suite, 'plugin', 'bin', 'plangraph'), 'card', '--if-present', '--refresh'], { cwd: ws, encoding: 'utf8', env: { ...process.env, CLAUDE_PLUGIN_DATA: path.join(suite, 'plugin-data') } });
+  const card = spawnSync(process.execPath, [path.join(suite, 'plugin', 'bin', 'plangraph'), 'maintain', 'card', '--if-present', '--refresh'], { cwd: ws, encoding: 'utf8', env: { ...process.env, CLAUDE_PLUGIN_DATA: path.join(suite, 'plugin-data') } });
   assert.equal(card.status, 0);
   assert.equal(spawnSync('git', ['status', '--porcelain'], { cwd: ws, encoding: 'utf8' }).stdout, '', 'the session hook writes nothing in arm A');
 });

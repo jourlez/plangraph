@@ -51,7 +51,7 @@ export function integrity(files: GraphFiles, v1: ModelRecords, items: readonly O
     const k = `${x.type}\0${x.sys}\0${x.xid}`;
     (byXid.get(k) ?? byXid.set(k, new Set()).get(k) as Set<string>).add(x.id);
   }
-  for (const [k, ids] of byXid) if (ids.size > 1) { const [type, sys, xid] = k.split('\0') as [string, string, string]; put('XREF_DUPLICATE', 'xrefs.jsonl', `${s(sys, 60)} ${s(xid)} is on ${ids.size} ${s(type, 40)} nodes (${[...ids].sort().map((i) => s(i, 60)).join(', ')}); keep one row, then run plangraph build`); }
+  for (const [k, ids] of byXid) if (ids.size > 1) { const [type, sys, xid] = k.split('\0') as [string, string, string]; put('XREF_DUPLICATE', 'xrefs.jsonl', `${s(sys, 60)} ${s(xid)} is on ${ids.size} ${s(type, 40)} nodes (${[...ids].sort().map((i) => s(i, 60)).join(', ')}); keep one row, then run plangraph maintain build`); }
   const dated = files.sprints.filter((x) => text(x.start) && text(x.end)).length;
   if (dated > 0 && dated < files.sprints.length) put('UNDATED_SPRINT', 'sprints.jsonl', `${files.sprints.length - dated} of ${files.sprints.length} sprints have no start and end date; give every sprint both, or none`, true);
   const placed = new Set((v1.schedule ?? []).filter((r) => (r.version ?? 'current') === 'current' && Number.isInteger(r.sprint)).map((r) => r.key));

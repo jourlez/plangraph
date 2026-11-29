@@ -47,8 +47,8 @@ export function frozenTest(model: Model, opts: { frozen?: { has: (k: string) => 
   };
 }
 
-/** The frozen tickets of the CURRENT schedule with their slots: Map key -> {owner, sprint} (only placed tickets). `plangraph verify FILE`
- * passes it as opts.frozen (so FROZEN_MOVED fires) and `plangraph schedule-load` refuses a schedule that moves one. */
+/** The frozen tickets of the CURRENT schedule with their slots: Map key -> {owner, sprint} (only placed tickets). `plangraph check --independent FILE`
+ * passes it as opts.frozen (so FROZEN_MOVED fires) and `plangraph maintain schedule` refuses a schedule that moves one. */
 export function frozenSlots(model: Model): Map<string, { owner: string; sprint: number }> {
   const frozen = frozenTest(model), out = new Map<string, { owner: string; sprint: number }>();
   for (const [k, p] of model.sched) if (model.tickets.has(k) && placed(p) && frozen(k)) out.set(k, { owner: p.owner, sprint: p.sprint });

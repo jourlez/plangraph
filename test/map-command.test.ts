@@ -22,7 +22,7 @@ test('map on the largest fixture is at most 500 estimated tokens and states what
   const f = big();
   assert.equal(await run(f, commands, 'map'), 0);
   assert.ok(est(f.out) <= 500, `${est(f.out)} tokens`);
-  assert.match(f.out.join('\n'), /^plangraph map \| 120 tickets, 60 repos/);
+  assert.match(f.out.join('\n'), /^plangraph status \| 120 tickets, 60 repos/);
   assert.match(f.out.join('\n'), /omitted \d+, narrow with --repo or -v/);
 });
 

@@ -1,4 +1,4 @@
-// plangraph flow-link TASK SYS XID: write the xref the agent got back from the vendor tool (the tracker ticket made for a plan task).
+// plangraph flow link TASK SYS XID: write the xref the agent got back from the vendor tool (the tracker ticket made for a plan task).
 // One row through the store; the same call again changes nothing.
 import { oneLine } from '../../lib/sanitize.ts';
 import { openStore } from '../../lib/planstore.ts';

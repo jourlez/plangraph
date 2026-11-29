@@ -2,5 +2,5 @@ $ plangraph ingest links
 exit: 2
 --- stdout
 --- stderr
-error: no repository in <FILE>: run `plangraph repo scan` first, or name one with --repo ID
+error: no repository in <FILE>: run `plangraph ingest repos` first, or name one with --repo ID
 try: plangraph explain ingest

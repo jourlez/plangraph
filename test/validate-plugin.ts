@@ -9,12 +9,15 @@ must(/^[a-z][a-z0-9-]*$/.test(man.name), "plugin name must be kebab-case");
 const mk = JSON.parse(fs.readFileSync(path.join(root, ".claude-plugin/marketplace.json"), "utf8"));
 must(Array.isArray(mk.plugins) && mk.plugins.length > 0, "marketplace lists no plugin");
 for (const p of mk.plugins) { const src = path.resolve(root, p.source || "."); must(fs.existsSync(path.join(src, ".claude-plugin/plugin.json")), `marketplace source ${p.source} has no plugin.json`); must(p.name === man.name, "marketplace plugin name differs from the manifest"); }
+// skills: exactly the five of plangraph 2.0, each model-invocable
+must(JSON.stringify(fs.readdirSync(path.join(root, "skills")).sort()) === JSON.stringify(["ask", "plan", "report", "setup", "work"]), "skills must be exactly ask, plan, report, setup, work");
 // skills: SKILL.md with frontmatter, description within the documented 1,536-character listing limit, body under 500 lines
 for (const d of fs.readdirSync(path.join(root, "skills"))) {
   const f = path.join(root, "skills", d, "SKILL.md"); must(fs.existsSync(f), `skills/${d} has no SKILL.md`); if (!fs.existsSync(f)) continue;
   const t = fs.readFileSync(f, "utf8"); const m = /^---\n([\s\S]*?)\n---\n/.exec(t); must(!!m, `skills/${d}: no frontmatter`);
   const desc = (/^description:\s*(.+)$/m.exec(m?.[1] || "") || [])[1] || ""; must(desc.length > 20 && desc.length <= 1536, `skills/${d}: description length ${desc.length}`);
   must(t.split("\n").length < 500, `skills/${d}: over 500 lines`);
+  must(!/disable-model-invocation/.test(m?.[1] || ""), `skills/${d}: every skill must stay model-invocable`);
 }
 // hooks: top-level "hooks", commands point inside the plugin root and exist
 const hk = JSON.parse(fs.readFileSync(path.join(root, "hooks/hooks.json"), "utf8")); must(!!hk.hooks, "hooks.json needs a top-level hooks key");

@@ -1,4 +1,4 @@
-// plangraph resolve: finds entity files with merge conflict markers. A file whose conflict hunks hold only collection-field lines (links,
+// plangraph maintain resolve: finds entity files with merge conflict markers. A file whose conflict hunks hold only collection-field lines (links,
 // xrefs, acceptance, members, owns, affects) is resolved by union and rewritten canonical; a hunk that touches a scalar field is left in
 // place and reported with file and field. Exit 1 when anything is left for a person.
 import { resolveConflicts } from '../../lib/store2/resolve.ts';

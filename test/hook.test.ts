@@ -43,16 +43,16 @@ test('the declared hook is exec form node with the stable event, matcher and tim
   const entry = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks/hooks.json'), 'utf8')).hooks.SessionStart[0];
   assert.equal(entry.matcher, 'startup|resume|clear|compact|fork');
   assert.equal(hook.command, 'node'); assert.equal(hook.timeout, 10);
-  assert.deepEqual(hook.args, ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'card', '--if-present', '--refresh']);
+  assert.deepEqual(hook.args, ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'card', '--if-present', '--refresh']);
 });
 
-test('hooks.json declares exactly SessionStart and UserPromptSubmit; UserPromptSubmit runs hook-prompt in exec form with timeout 5 and no matcher', () => {
+test('hooks.json declares exactly SessionStart and UserPromptSubmit; UserPromptSubmit runs maintain hook in exec form with timeout 5 and no matcher', () => {
   const all = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks/hooks.json'), 'utf8')).hooks;
   assert.deepEqual(Object.keys(all).sort(), ['SessionStart', 'UserPromptSubmit']);
   assert.equal(all.UserPromptSubmit.length, 1);
   const entry = all.UserPromptSubmit[0]; // UserPromptSubmit takes no matcher (hooks reference)
   assert.equal('matcher' in entry, false);
-  assert.deepEqual(entry.hooks, [{ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'hook-prompt'], timeout: 5 }]);
+  assert.deepEqual(entry.hooks, [{ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'hook'], timeout: 5 }]);
 });
 
 test('the UserPromptSubmit hook, run as declared, is silent with exit 0 when there is no plan directory (and in any directory)', () => {
@@ -76,23 +76,23 @@ test('outside any git repo: exit 0 and silent', () => {
 });
 
 test('with a plangraph: stdout starts with the card, exit 0, stderr empty', () => {
-  const w = world(); ok(w.plangraph(['init'])); ok(w.plangraph(['build']));
-  const plain = ok(w.plangraph(['card', '--if-present']));
+  const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
+  const plain = ok(w.plangraph(['maintain', 'card', '--if-present']));
   const r = ok(w.run());
   assert.ok(r.stdout.length > 0); assert.equal(r.stdout, plain.stdout);
 });
 
 test('a plan dir with a corrupt index still exits 0 and prints nothing to stderr', () => {
-  const w = world(); ok(w.plangraph(['init'])); ok(w.plangraph(['build']));
+  const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
   fs.writeFileSync(path.join(w.repo, '.plangraph', 'plangraph.sqlite'), 'not a database'); // the index file (src/db.ts INDEX_FILE)
   const r = w.run(); assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
-  assert.equal(w.plangraph(['card']).status, 2, 'a manual card reports the corrupt index');
+  assert.equal(w.plangraph(['maintain', 'card']).status, 2, 'a manual card reports the corrupt index');
 });
 
 // Every failure before or inside the command (a bad .plangraphrc, a refused plan dir from PLANGRAPH_DIR or .plangraphrc, an unknown option) is
 // thrown and caught in src/cli.ts main(): the hook form returns 0 with no output from that catch; the manual form reports it.
 test('the real hook command stays silent with exit 0 on a bad .plangraphrc, PLANGRAPH_DIR=/etc, PLANGRAPH_DIR=../x and a .plangraphrc escaping the repo', () => {
-  const w = world(); ok(w.plangraph(['init'])); ok(w.plangraph(['build']));
+  const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
   const rc = path.join(w.repo, '.plangraphrc');
   const cases = ([
     ['bad .plangraphrc', {}, '{bad json'], ['.plangraphrc dir array', {}, '{"dir": [1]}'], ['.plangraphrc escaping', {}, '{"dir": "../x"}'],
@@ -102,7 +102,7 @@ test('the real hook command stays silent with exit 0 on a bad .plangraphrc, PLAN
     if (text === null) fs.rmSync(rc, { force: true }); else fs.writeFileSync(rc, text);
     const r = w.run({ ...w.env, ...extra });
     assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], what);
-    const m = spawnSync(process.execPath, [path.join(PLUGIN, 'bin/plangraph'), 'card'], { cwd: w.repo, env: { ...w.env, ...extra }, encoding: 'utf8' });
+    const m = spawnSync(process.execPath, [path.join(PLUGIN, 'bin/plangraph'), 'maintain', 'card'], { cwd: w.repo, env: { ...w.env, ...extra }, encoding: 'utf8' });
     assert.ok(m.status === 2 || m.status === 4, `${what}: the manual card reports it (exit ${m.status})`);
     assert.match(m.stderr, /^error: /, what);
   }
@@ -111,12 +111,12 @@ test('the real hook command stays silent with exit 0 on a bad .plangraphrc, PLAN
   assert.deepEqual([u.status, u.stdout, u.stderr], [0, '', ''], 'an unknown option in hook form');
 });
 
-test('card off never silences a manual card: CLAUDE_PLUGIN_OPTION_CARD=off or PLANGRAPH_CARD=off with `plangraph card` still prints it', () => {
-  const w = world(); ok(w.plangraph(['init'])); ok(w.plangraph(['build']));
-  const plain = ok(w.plangraph(['card'])).stdout;
+test('card off never silences a manual card: CLAUDE_PLUGIN_OPTION_CARD=off or PLANGRAPH_CARD=off with `plangraph maintain card` still prints it', () => {
+  const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
+  const plain = ok(w.plangraph(['maintain', 'card'])).stdout;
   assert.match(plain, /^plangraph [0-9a-f]{8} \| /);
   for (const key of ['CLAUDE_PLUGIN_OPTION_CARD', 'PLANGRAPH_CARD']) {
-    const m = spawnSync(process.execPath, [path.join(PLUGIN, 'bin/plangraph'), 'card'], { cwd: w.repo, env: { ...w.env, [key]: 'off' }, encoding: 'utf8' });
+    const m = spawnSync(process.execPath, [path.join(PLUGIN, 'bin/plangraph'), 'maintain', 'card'], { cwd: w.repo, env: { ...w.env, [key]: 'off' }, encoding: 'utf8' });
     assert.deepEqual([m.status, m.stdout, m.stderr], [0, plain, ''], key);
     assert.equal(ok(w.run({ ...w.env, PLANGRAPH_CARD: '', [key]: 'OFF ' })).stdout, '', `${key}: case and spaces do not matter for the hook`);
   }
@@ -140,7 +140,7 @@ test('plugin.json userConfig.card: string, options auto and off, default off (op
 });
 
 test('running the hook writes nothing: no git config, no .gitattributes, no plan file, and a second run prints the same card', () => {
-  const w = world(); ok(w.plangraph(['init'])); ok(w.plangraph(['build']));
+  const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
   const cfg = fs.readFileSync(path.join(w.repo, '.git/config'), 'utf8');
   const first = ok(w.run()).stdout; assert.ok(first.length > 0);
   assert.equal(ok(w.run()).stdout, first);
@@ -148,13 +148,13 @@ test('running the hook writes nothing: no git config, no .gitattributes, no plan
 });
 
 test('card is off: CLAUDE_PLUGIN_OPTION_CARD=off and PLANGRAPH_CARD=off silence the hook only', () => {
-  const w = world(); ok(w.plangraph(['init'])); ok(w.plangraph(['build']));
+  const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
   for (const key of ['CLAUDE_PLUGIN_OPTION_CARD', 'PLANGRAPH_CARD']) {
     const r = ok(w.run({ ...w.env, PLANGRAPH_CARD: '', [key]: 'off' })); assert.equal(r.stdout, '');
     assert.ok(ok(w.run({ ...w.env, PLANGRAPH_CARD: '', [key]: 'auto' })).stdout.length > 0);
   }
   assert.ok(ok(w.run({ ...w.env, PLANGRAPH_CARD: 'on' })).stdout.length > 0, 'on is accepted too');
-  assert.ok(ok(w.plangraph(['card'])).stdout.length > 0); // a manual card is unaffected
+  assert.ok(ok(w.plangraph(['maintain', 'card'])).stdout.length > 0); // a manual card is unaffected
 });
 
 // Size axis: the hook path (card --if-present --refresh: index open with its source fingerprint, the store scan, model, card) on a plan of n and
@@ -164,16 +164,16 @@ test('card is off: CLAUDE_PLUGIN_OPTION_CARD=off and PLANGRAPH_CARD=off silence 
 test('timing: the hook path scales linearly with the plan size (n vs 4n tickets, in process, min of 3)', async () => {
   const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
   const planned = (n: number) => {
-    const w = world(); ok(w.plangraph(['init']));
+    const w = world(); ok(w.plangraph(['setup', 'init']));
     const p = genPlan({ n, people: 5, seed: 3 });
     for (const [f, rows] of ([['tickets', p.tickets], ['edges', p.edges], ['schedule', p.schedule]] as Array<[string, object[]]>)) fs.writeFileSync(path.join(w.repo, '.plangraph', `${f}.jsonl`), jl(rows)); // a literal list of these tuples
     adoptOldLayout(path.join(w.repo, '.plangraph'));
-    ok(w.plangraph(['build']));
+    ok(w.plangraph(['maintain', 'build']));
     return w;
   };
   const once = async (w: ReturnType<typeof world>) => {
     const out = ([] as string[]), t = performance.now(); // an empty list of this element type
-    const code = await main(['card', '--if-present', '--refresh'], { env: { ...w.env, PLANGRAPH_DIR: '' }, cwd: w.repo, io: { out: (l) => out.push(l), err: (l) => out.push(`stderr: ${l}`) } });
+    const code = await main(['maintain', 'card', '--if-present', '--refresh'], { env: { ...w.env, PLANGRAPH_DIR: '' }, cwd: w.repo, io: { out: (l) => out.push(l), err: (l) => out.push(`stderr: ${l}`) } });
     const ms = performance.now() - t;
     assert.equal(code, 0); assert.match(out[0] ?? '', /^plangraph [0-9a-f]{8} \| \d+ tickets/);
     return ms;
@@ -193,16 +193,16 @@ test('work: the hook path touches linearly many elements in the plan size (n vs 
   const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
   const worlds = new Map<number, ReturnType<typeof world>>();
   for (const m of [500, 2000]) {
-    const w = world(); ok(w.plangraph(['init']));
+    const w = world(); ok(w.plangraph(['setup', 'init']));
     const p = genPlan({ n: m, people: 5, seed: 3 });
     for (const [f, rows] of ([['tickets', p.tickets], ['edges', p.edges], ['schedule', p.schedule]] as Array<[string, object[]]>)) fs.writeFileSync(path.join(w.repo, '.plangraph', `${f}.jsonl`), jl(rows)); // a literal list of these tuples
     adoptOldLayout(path.join(w.repo, '.plangraph'));
-    ok(w.plangraph(['build']));
+    ok(w.plangraph(['maintain', 'build']));
     worlds.set(m, w);
   }
   const once = async (m: number) => {
     const w = worlds.get(m) as ReturnType<typeof world>, out: string[] = []; // both sizes were built above
-    const code = await main(['card', '--if-present', '--refresh'], { env: { ...w.env, PLANGRAPH_DIR: '' }, cwd: w.repo, io: { out: (l) => out.push(l), err: (l) => out.push(`stderr: ${l}`) } });
+    const code = await main(['maintain', 'card', '--if-present', '--refresh'], { env: { ...w.env, PLANGRAPH_DIR: '' }, cwd: w.repo, io: { out: (l) => out.push(l), err: (l) => out.push(`stderr: ${l}`) } });
     assert.equal(code, 0); assert.match(out[0] ?? '', /^plangraph [0-9a-f]{8} \| \d+ tickets/);
   };
   const s = await workScaling(once, 500);
@@ -211,7 +211,7 @@ test('work: the hook path touches linearly many elements in the plan size (n vs 
 });
 
 test('prompt_hook is opt-in: the registered hook, run as declared with the option off or unset, is a silent fast exit 0 even in a repo with a plan; on, it answers', () => {
-  const w = world(); ok(w.plangraph(['init'])); ok(w.plangraph(['build']));
+  const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
   const p = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks/hooks.json'), 'utf8')).hooks.UserPromptSubmit[0].hooks[0];
   const input = JSON.stringify({ session_id: 's', prompt: 'look at ABC-1 T-1' });
   const go = (extra: Record<string, string>) => { const t = performance.now(); const r = spawnSync(p.command, p.args.map(sub), { cwd: w.repo, env: { ...w.env, ...extra }, input, encoding: 'utf8' }); return { r, ms: performance.now() - t }; };
@@ -222,7 +222,7 @@ test('prompt_hook is opt-in: the registered hook, run as declared with the optio
 });
 
 test('card is opt-in: with the variable unset, empty or anything but auto/on, the registered hook is a silent fast exit 0 even with an index', () => {
-  const w = world(); ok(w.plangraph(['init'])); ok(w.plangraph(['build']));
+  const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
   const { PLANGRAPH_CARD: _c, ...rest } = w.env, unset = rest as typeof w.env;
   for (const e of [unset, { ...unset, PLANGRAPH_CARD: '' }, { ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'yes' }, { ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'off' }] as Array<typeof w.env>) {
     const t = performance.now(); const r = ok(w.run(e)); assert.equal(r.stdout, ''); assert.ok(performance.now() - t < 300, 'quick');

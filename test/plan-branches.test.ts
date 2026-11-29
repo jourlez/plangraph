@@ -21,94 +21,94 @@ const data = (r: { out: string[] }) => JSON.parse(r.out.join('\n')) as { ok: boo
 
 test('whatif --find --json lists the valid slots of a ticket with their commands, and -v keeps the same list', async () => {
   const d = copy();
-  const r = await run(d, ['whatif', 'T-12', '--find', '--json']);
+  const r = await run(d, ['try', 'T-12', '--find', '--json']);
   assert.equal(r.code, 0);
   const j = data(r);
   assert.equal(j.data.status, 'found');
   assert.deepEqual(j.data.from, { owner: 'Ben', sprint: 2 });
-  assert.deepEqual(j.data.slots.map((s) => [s.sprint, s.command]), [[3, 'plangraph whatif T-12 --sprint 3'], [4, 'plangraph whatif T-12 --sprint 4']]);
-  assert.deepEqual(j.next, ['plangraph whatif T-12 --sprint 3', 'plangraph whatif T-12 --sprint 4']);
-  const v = await run(d, ['whatif', 'T-12', '--find', '-v']);
+  assert.deepEqual(j.data.slots.map((s) => [s.sprint, s.command]), [[3, 'plangraph try T-12 --sprint 3'], [4, 'plangraph try T-12 --sprint 4']]);
+  assert.deepEqual(j.next, ['plangraph try T-12 --sprint 3', 'plangraph try T-12 --sprint 4']);
+  const v = await run(d, ['try', 'T-12', '--find', '-v']);
   assert.equal(v.code, 0);
   assert.match(v.out.join('\n'), /^FIND T-12/);
 });
 
 test('whatif --find on a key that is not in the plan exits 1 with an empty slot list', async () => {
   const d = copy();
-  const r = await run(d, ['whatif', 'NOPE', '--find', '--json']);
+  const r = await run(d, ['try', 'NOPE', '--find', '--json']);
   assert.equal(r.code, 1);
   const j = data(r);
   assert.deepEqual([j.data.status, j.data.from, j.data.slots, j.next], ['unknown', null, [], []]);
-  assert.deepEqual((await run(d, ['whatif', 'NOPE', '--find'])).out, ['NO: NOPE is not in the plan']);
+  assert.deepEqual((await run(d, ['try', 'NOPE', '--find'])).out, ['NO: NOPE is not in the plan']);
 });
 
 test('whatif on an unknown ticket reports no ripple, no suggestion and no next command', async () => {
   const d = copy();
-  const r = await run(d, ['whatif', 'NOPE', '--sprint', '2', '--json']);
+  const r = await run(d, ['try', 'NOPE', '--sprint', '2', '--json']);
   assert.equal(r.code, 1);
   const j = data(r);
   assert.deepEqual([j.data.ripple, j.data.suggestion, j.data.to, j.next], [0, null, null, []]);
   assert.deepEqual(j.data.reasons, [{ code: 'UNKNOWN_TICKET', key: 'NOPE', detail: 'not in plan', fix: 'check the key' }]);
 });
 
-test('whatif --apply-plan names the refusal when no repair exists', async () => {
+test('record repair --dry-run names the refusal when no repair exists', async () => {
   const d = copy();
-  const bad = await run(d, ['whatif', 'T-5', '--to', 'Zed', '--sprint', '2', '--apply-plan']);
+  const bad = await run(d, ['record', 'repair', 'T-5', '--to', 'Zed', '--sprint', '2', '--dry-run']);
   assert.equal(bad.code, 1);
   assert.deepEqual(bad.out, ['NO PLAN: UNKNOWN_PERSON Zed not an owner or capacity person']);
-  const far = await run(d, ['whatif', 'T-5', '--sprint', '9', '--apply-plan']);
+  const far = await run(d, ['record', 'repair', 'T-5', '--sprint', '9', '--dry-run']);
   assert.equal(far.code, 1);
   assert.match(far.out[0] as string, /^NO PLAN: OUT_OF_RANGE T-5 S9/);
 });
 
-test('whatif --apply-plan --write moves the tickets in the index only, then export saves them as text', async () => {
+test('record repair moves the tickets in the index only, then export saves them as text', async () => {
   const d = copy();
   const before = readPlanFile(plan(d), 'schedule.jsonl');
-  const r = await run(d, ['whatif', 'T-5', '--sprint', '3', '--apply-plan', '--write']);
+  const r = await run(d, ['record', 'repair', 'T-5', '--sprint', '3']);
   assert.equal(r.code, 0);
   assert.equal(L(r)[0], 'PLAN: 3 move(s), 2 others shifted, 0 owner changes');
-  assert.equal(L(r).at(-1), 'written to the index; run `plangraph export` to save it as text');
+  assert.equal(L(r).at(-1), 'written to the index; run `plangraph maintain export` to save it as text');
   assert.equal(readPlanFile(plan(d), 'schedule.jsonl'), before);
-  assert.equal((await run(d, ['export'])).code, 0);
+  assert.equal((await run(d, ['maintain', 'export'])).code, 0);
   assert.equal(currentRows(d).find((x) => x.key === 'T-5')?.sprint, 3);
 });
 
 test('schedule-load refuses a name that is already an archive, owners that are not in the plan, and a file the index rejects', async () => {
   const d = copy(), rows = currentRows(d).map((x) => ({ item: x.key, owner: x.owner, sprint: x.sprint }));
   fs.writeFileSync(path.join(d, 's.json'), JSON.stringify(rows));
-  const ok = await run(d, ['schedule-load', 's.json', 'old1']);
+  const ok = await run(d, ['maintain', 'schedule', 's.json', 'old1']);
   assert.equal(ok.code, 0);
-  assert.equal(L(ok)[0], 'loaded as current; previous plan kept as old1; run `plangraph export` to save it as text');
-  const again = await run(d, ['schedule-load', 's.json', 'old1']);
+  assert.equal(L(ok)[0], 'loaded as current; previous plan kept as old1; run `plangraph maintain export` to save it as text');
+  const again = await run(d, ['maintain', 'schedule', 's.json', 'old1']);
   assert.equal(again.code, 2);
   assert.match(again.err.join('\n'), /archive name already used: old1/);
   // 12 owners that are no people in the plan: ten are named, the rest counted
   const many = [...rows, ...Array.from({ length: 12 }, (_, i) => ({ item: `X-${i}`, owner: `Ghost${i}`, sprint: 1 }))];
   fs.writeFileSync(path.join(d, 'many.json'), JSON.stringify(many));
-  const bad = await run(d, ['schedule-load', 'many.json', 'old2']);
+  const bad = await run(d, ['maintain', 'schedule', 'many.json', 'old2']);
   assert.equal(bad.code, 2);
   assert.match(bad.err.join('\n'), /schedule has owners that are not people in the plan: Ghost0, Ghost1, .*Ghost9 \(\+2 more\)/);
   // a duplicate key breaks the insert: rolled back, the current plan and archives are unchanged
   fs.writeFileSync(path.join(d, 'dup.json'), JSON.stringify([...rows, rows[0]]));
-  const dup = await run(d, ['schedule-load', 'dup.json', 'old3']);
+  const dup = await run(d, ['maintain', 'schedule', 'dup.json', 'old3']);
   assert.equal(dup.code, 2);
   assert.match(dup.err.join('\n'), /^error: schedule file could not be loaded: /);
-  const after = await run(d, ['schedule-load', 's.json', 'old3']);
+  const after = await run(d, ['maintain', 'schedule', 's.json', 'old3']);
   assert.equal(after.code, 0, 'the failed load left no archive named old3 behind');
 });
 
 test('init adds only the missing ignore lines, keeping the file own line ending and a missing final newline', async () => {
   const d = copy(), gi = path.join(plan(d), '.gitignore');
   fs.writeFileSync(gi, 'keep.me');
-  assert.match(L(await run(d, ['init']))[0] as string, /^already initialised: \.plangraph \(added cache\/, plangraph\.sqlite\*, \.txn\/ to \.gitignore\)$/);
+  assert.match(L(await run(d, ['setup', 'init']))[0] as string, /^already initialised: \.plangraph \(added cache\/, plangraph\.sqlite\*, \.txn\/ to \.gitignore\)$/);
   assert.equal(fs.readFileSync(gi, 'utf8'), 'keep.me\ncache/\nplangraph.sqlite*\n.txn/\n');
   fs.writeFileSync(gi, 'cache/\r\nother');
-  await run(d, ['init']);
+  await run(d, ['setup', 'init']);
   assert.equal(fs.readFileSync(gi, 'utf8'), 'cache/\r\nother\r\nplangraph.sqlite*\r\n.txn/\r\n');
   fs.writeFileSync(gi, '');
-  await run(d, ['init']);
+  await run(d, ['setup', 'init']);
   assert.equal(fs.readFileSync(gi, 'utf8'), 'cache/\nplangraph.sqlite*\n.txn/\n');
-  const none = await run(d, ['init']);
+  const none = await run(d, ['setup', 'init']);
   assert.equal(L(none)[0], 'already initialised: .plangraph (no changes)');
 });
 
@@ -117,7 +117,7 @@ test('init refuses a symlinked format.json with exit 4 and writes nothing', asyn
   git(d, 'init', '-q');
   fs.mkdirSync(path.join(d, '.plangraph'));
   fs.symlinkSync(path.join(d, 'elsewhere.json'), path.join(plan(d), 'format.json'));
-  const r = await run(d, ['init']);
+  const r = await run(d, ['setup', 'init']);
   assert.equal(r.code, 4);
   assert.match(r.err.join('\n'), /refusing to write/);
   assert.equal(fs.existsSync(path.join(plan(d), 'config.json')), false);
@@ -134,7 +134,7 @@ test('doctor reports a committed index and journal, a stale ignore file, problem
   fs.writeFileSync(path.join(P, '.gitignore'), '*.sqlite');
   fs.writeFileSync(path.join(P, 'plangraph.sqlite-journal'), '');
   git(d, 'add', '-f', '.plangraph/plangraph.sqlite', '.plangraph/plangraph.sqlite-journal');
-  const r = await run(d, ['doctor'], { HOME: home });
+  const r = await run(d, ['setup', 'doctor'], { HOME: home });
   assert.equal(r.code, 1);
   const t = r.out.join('\n');
   assert.match(t, /tracked index: \.plangraph\/plangraph\.sqlite is committed; untrack it with `git rm --cached \.plangraph\/plangraph\.sqlite`/);
@@ -152,7 +152,7 @@ test('doctor reports a committed index and journal, a stale ignore file, problem
 test('doctor lists at most five stray files', async () => {
   const d = copy();
   for (let i = 0; i < 7; i++) fs.writeFileSync(path.join(d, `s${i}.original.md`), 'x');
-  const t = (await run(d, ['doctor'])).out.join('\n');
+  const t = (await run(d, ['setup', 'doctor'])).out.join('\n');
   assert.match(t, / {2}\.\.\. and 2 more/);
   assert.equal((t.match(/warning: stray file/g) || []).length, 5);
 });
@@ -172,7 +172,7 @@ test('doctor names the credential source of a registry entry without printing a 
   for (const [entry, want] of [[{ token_env: 'ACME_TOKEN' }, 'bound by registry (ACME_TOKEN MISSING)'], [{ token_env: 'ACME_TOKEN' }, 'bound by registry (ACME_TOKEN set)'], [{ op_ref: 'op://v/i/f' }, 'bound by registry (op ref)'], [{ email_env: 'ACME_MAIL' }, 'bound by registry (keychain)']] as const) {
     const { d, env } = withJira(SITE, { sites: { 'acme.atlassian.net': entry } });
     if (want.endsWith('set)')) env.ACME_TOKEN = 'secret-value-1';
-    const r = await run(d, ['doctor'], env);
+    const r = await run(d, ['setup', 'doctor'], env);
     assert.equal(jiraLine(r), `jira: site-token, tenant acme.atlassian.net, jql set, ${want}`, want);
     assert.ok(!r.out.join('\n').includes('secret-value-1') && !r.out.join('\n').includes('op://v/i/f'));
   }
@@ -180,22 +180,22 @@ test('doctor names the credential source of a registry entry without printing a 
 
 test('doctor names a tenant-bound env credential, a generic op reference, missing generic credentials and an unknown tenant', async () => {
   const { d, env } = withJira(SITE);
-  const tagged = await run(d, ['doctor'], { ...env, JIRA_API_TOKEN__ACME: 'secret-value-2' });
+  const tagged = await run(d, ['setup', 'doctor'], { ...env, JIRA_API_TOKEN__ACME: 'secret-value-2' });
   assert.match(jiraLine(tagged), /^jira: site-token, tenant acme\.atlassian\.net, jql set, bound by env JIRA_\*__ACME$/);
   assert.ok(!tagged.out.join('\n').includes('secret-value-2'));
-  const op = await run(d, ['doctor'], { ...env, JIRA_OP_REF__ACME: 'op://v/i/f' });
+  const op = await run(d, ['setup', 'doctor'], { ...env, JIRA_OP_REF__ACME: 'op://v/i/f' });
   assert.match(jiraLine(op), /bound by env JIRA_\*__ACME$/);
   const generic = { ...env, PLANGRAPH_JIRA_SITES: 'acme.atlassian.net' };
-  assert.match(jiraLine(await run(d, ['doctor'], { ...generic, JIRA_OP_REF: 'op://v/i/f' })), /generic env JIRA_OP_REF set$/);
-  assert.match(jiraLine(await run(d, ['doctor'], generic)), /no credentials in env \(OS keychain not checked\)$/);
+  assert.match(jiraLine(await run(d, ['setup', 'doctor'], { ...generic, JIRA_OP_REF: 'op://v/i/f' })), /generic env JIRA_OP_REF set$/);
+  assert.match(jiraLine(await run(d, ['setup', 'doctor'], generic)), /no credentials in env \(OS keychain not checked\)$/);
   const unknown = withJira({ jql: 'project = ABC' });
-  assert.match(jiraLine(await run(unknown.d, ['doctor'])), /^jira: \S+, tenant \?, jql set, tenant unknown \(base_url or cloud_id missing\)$/);
+  assert.match(jiraLine(await run(unknown.d, ['setup', 'doctor'])), /^jira: \S+, tenant \?, jql set, tenant unknown \(base_url or cloud_id missing\)$/);
 });
 
 // ---- doctor --fix --alias: the host shown for each kind of alias, and a registry that cannot be written ----
 
 const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync(path.join(root, '.git'))).digest('hex');
-async function aliasRun(d: string, cfg: string, line: string, argv: string[] = ['doctor', '--fix', '--alias', 'work']) {
+async function aliasRun(d: string, cfg: string, line: string, argv: string[] = ['setup', 'doctor', '--fix', '--alias', 'work']) {
   const out: string[] = [], err: string[] = [];
   const io = { out: (l: string) => out.push(l), err: (l: string) => err.push(l), raw: (t: string) => out.push(t) };
   const stdin: Stdin = { isTTY: true, read() { return line; } };
@@ -243,23 +243,23 @@ test('doctor --fix --alias reports a registry that cannot be written as a usage 
 test('init ignores the live docs directory in the repository .gitignore unless docs.commit is true, keeping user lines and adding it once', async () => {
   const d = copy(), gi = path.join(d, '.gitignore'), cfg = path.join(plan(d), 'config.json');
   fs.rmSync(gi, { force: true });
-  await run(d, ['init']);
+  await run(d, ['setup', 'init']);
   assert.equal(fs.readFileSync(gi, 'utf8'), '/docs/plangraph/\n', 'default docs.out');
-  await run(d, ['init']);
+  await run(d, ['setup', 'init']);
   assert.equal(fs.readFileSync(gi, 'utf8'), '/docs/plangraph/\n', 'idempotent');
   fs.writeFileSync(gi, 'node_modules\r\ndocs/plangraph');
-  await run(d, ['init']);
+  await run(d, ['setup', 'init']);
   assert.equal(fs.readFileSync(gi, 'utf8'), 'node_modules\r\ndocs/plangraph', 'an equivalent line already there is left alone');
   const c = JSON.parse(fs.readFileSync(cfg, 'utf8'));
   fs.writeFileSync(cfg, JSON.stringify({ ...c, docs: { out: 'site/pg/' } }));
   fs.writeFileSync(gi, 'node_modules');
-  await run(d, ['init']);
+  await run(d, ['setup', 'init']);
   assert.equal(fs.readFileSync(gi, 'utf8'), 'node_modules\n/site/pg/\n', 'a configured docs.out, the missing final newline kept as a separator');
   fs.writeFileSync(cfg, JSON.stringify({ ...c, docs: { commit: true } }));
   fs.writeFileSync(gi, 'node_modules\n');
-  await run(d, ['init']);
+  await run(d, ['setup', 'init']);
   assert.equal(fs.readFileSync(gi, 'utf8'), 'node_modules\n', 'docs.commit true: nothing added');
   fs.writeFileSync(cfg, JSON.stringify({ ...c, docs: { out: '../x' } }));
-  await run(d, ['init']);
+  await run(d, ['setup', 'init']);
   assert.equal(fs.readFileSync(gi, 'utf8'), 'node_modules\n', 'an out path outside the repository is not ignored (docs-build refuses it)');
 });

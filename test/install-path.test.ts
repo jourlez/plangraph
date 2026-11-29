@@ -1,6 +1,6 @@
 // The plugin as Claude Code installs it: copied (no node_modules, no .git) under a path with a space and a non-ASCII letter, run with the
 // real node from a working directory that declares "type": "commonjs" and holds a stray tsconfig.json.
-// Covered: `plangraph doctor` and `plangraph card --if-present` exit 0 with EMPTY stderr (any Node warning would break the SessionStart hook output),
+// Covered: `plangraph setup doctor` and `plangraph maintain card --if-present` exit 0 with EMPTY stderr (any Node warning would break the SessionStart hook output),
 // the working directory's package.json and tsconfig.json do not change how the plugin loads, and a Node older than the floor gets exit 3 with
 // the floor message (exit 0 and silent with --if-present) because the guard is plain JavaScript.
 // NOT covered: a real old Node binary (the version is overridden by an --import preload, as in test/floor.test.ts).
@@ -35,8 +35,8 @@ before(() => {
   fs.mkdirSync(work); fs.mkdirSync(home);
   fs.writeFileSync(path.join(work, 'package.json'), '{ "name": "stray", "type": "commonjs" }\n');
   fs.writeFileSync(path.join(work, 'tsconfig.json'), '{ "compilerOptions": { "module": "commonjs", "strict": true } }\n');
-  execFileSync('git', ['init', '-q'], { cwd: work }); // a healthy plangraph for doctor: `plangraph init` from the copy
-  const r = run(['init']);
+  execFileSync('git', ['init', '-q'], { cwd: work }); // a healthy plangraph for doctor: `plangraph setup init` from the copy
+  const r = run(['setup', 'init']);
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
   assert.equal(r.stderr, '');
 });
@@ -49,15 +49,15 @@ test('the copy sits under a path with a space and a non-ASCII letter and has no 
   assert.ok(!fs.existsSync(path.join(plugin, 'node_modules')) && !fs.existsSync(path.join(plugin, '.git')));
 });
 
-test('plangraph doctor runs from the copy: exit 0, empty stderr (cwd package.json says commonjs)', () => {
-  const r = run(['doctor']);
+test('plangraph setup doctor runs from the copy: exit 0, empty stderr (cwd package.json says commonjs)', () => {
+  const r = run(['setup', 'doctor']);
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
   assert.equal(r.stderr, '');
   assert.match(r.stdout, /node v\d+\.\d+\.\d+: ok/);
 });
 
-test('plangraph card --if-present runs from the copy: exit 0, empty stderr', () => {
-  const r = run(['card', '--if-present']);
+test('plangraph maintain card --if-present runs from the copy: exit 0, empty stderr', () => {
+  const r = run(['maintain', 'card', '--if-present']);
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
   assert.equal(r.stderr, '');
 });
@@ -66,11 +66,11 @@ test('too-old Node via an --import stub: exit 3 with the floor message; exit 0 a
   const stub = path.join(base, 'old node.mjs');
   fs.writeFileSync(stub, 'Object.defineProperty(process.versions, "node", { value: "22.0.0" });\nObject.defineProperty(process, "version", { value: "v22.0.0" });\n');
   const pre = ['--import', pathToFileURL(stub).href];
-  let r = run(['doctor'], pre);
+  let r = run(['setup', 'doctor'], pre);
   assert.equal(r.status, 3, `${r.stdout}\n${r.stderr}`);
   assert.equal(r.stdout, '');
   assert.equal(r.stderr, `${floorMessage('v22.0.0')}\n${floorTry}\n`);
-  r = run(['card', '--if-present'], pre);
+  r = run(['maintain', 'card', '--if-present'], pre);
   assert.equal(r.status, 0);
   assert.equal(r.stdout, 'plangraph: needs Node >= 26.0, found v22.0.0; install Node 26\n');
   assert.equal(r.stderr, '');

@@ -1,4 +1,4 @@
-$ plangraph open-items --findings - --write
+$ plangraph record open-item --findings - --write
 exit: 0
 --- stdout
 <FILE> and OPEN-ITEMS.md written (7 open)

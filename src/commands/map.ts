@@ -1,4 +1,4 @@
-// plangraph map [--repo ID] [-v] [--json]: the bounded repository digest (lib/digest.ts buildMap), at most 500 estimated tokens. Read-only.
+// plangraph status [--repo ID] [-v] [--json]: the bounded repository digest (lib/digest.ts buildMap), at most 500 estimated tokens. Read-only.
 import { buildMap, render, MAP_BUDGET } from '../../lib/digest.ts';
 import { modelFromDb, needBrain, verbose } from './shared.ts';
 import { loadExtras } from '../../lib/extras.ts';

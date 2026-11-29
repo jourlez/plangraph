@@ -42,7 +42,7 @@ function repo({ ledger = '7x', plan = PLAN } = {}) {
   execFileSync('git', ['init', '-q'], { cwd: root });
   put(root, PLAN_REL, plan); put(root, SPEC_REL, fx('specs/2026-11-20-widget-export-design.md'));
   if (ledger === '7x') { put(root, `.superpowers/sdd/${SLUG}/progress.md`, LEDGER); put(root, `.superpowers/sdd/${SLUG}/plan-path`, fx('ledger-7x/plan-path')); }
-  const r = run(root, 'init'); assert.equal(r.status, 0, r.stderr);
+  const r = run(root, 'setup', 'init'); assert.equal(r.status, 0, r.stderr);
   // records this ingest does not own: must never be touched
   put(root, '.plangraph/tickets.jsonl', '{"key":"T-1","summary":"first","epic":"E","sp":3,"jira_status":"To Do","verdict":"READY"}\n{"key":"sp:other-plan/1","summary":"x","epic":"sp:other-plan"}\n');
   put(root, '.plangraph/edges.jsonl', '{"consumer":"T-1","producer":"sp:other-plan/1","kind":"plan_need","note":""}\n');
@@ -261,11 +261,11 @@ test('build and export: a legacy tickets.jsonl without impl_status round-trips b
   const root = repo({ ledger: 'none' });
   const legacy = '{"key":"T-1","summary":"first","epic":"E","sp":3,"jira_status":"To Do","v2_owner":"Ana","v2_sprint":1,"verdict":"READY","verdict_source":"audit","first_verdict":"READY"}\n';
   put(root, '.plangraph/tickets.jsonl', legacy); put(root, '.plangraph/edges.jsonl', ''); put(root, '.plangraph/findings.jsonl', '');
-  assert.equal(run(root, 'build').status, 0); assert.equal(run(root, 'export').status, 0);
+  assert.equal(run(root, 'maintain', 'build').status, 0); assert.equal(run(root, 'maintain', 'export').status, 0);
   assert.equal(readPlanFile(path.join(root, '.plangraph'), 'tickets.jsonl'), legacy);
   const withImpl = legacy.replace('"first_verdict":"READY"}', '"first_verdict":"READY","impl_status":"done"}') + '{"key":"T-2","summary":"s","epic":"E","sp":1,"jira_status":"","v2_owner":"Ana","v2_sprint":1,"verdict":"","verdict_source":"","first_verdict":""}\n';
   put(root, '.plangraph/tickets.jsonl', withImpl);
-  const b = run(root, 'build'); assert.equal(b.status, 0, b.stderr); assert.equal(run(root, 'export').status, 0);
+  const b = run(root, 'maintain', 'build'); assert.equal(b.status, 0, b.stderr); assert.equal(run(root, 'maintain', 'export').status, 0);
   assert.equal(readPlanFile(path.join(root, '.plangraph'), 'tickets.jsonl'), withImpl);
 });
 
@@ -274,7 +274,7 @@ test('sp-ingest: one summary line, records merged, non-owned records untouched, 
   const root = repo();
   const keep = { t: readRecs(root, 'tickets.jsonl').filter((t) => !t.key.startsWith(EPIC)), e: readRecs(root, 'edges.jsonl'), f: readRecs(root, 'findings.jsonl') };
   const sp0 = snapshot(root).sp, docs0 = snapshot(root).docs;
-  const r = run(root, 'sp-ingest', PLAN_REL);
+  const r = run(root, 'ingest', 'plan', PLAN_REL);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, `ingested ${EPIC}: 3 tasks, 2 edges, 6 findings, 3 statuses from ledger\n`);
   assert.deepEqual(snapshot(root).sp, sp0, 'superpowers files: same bytes and mtimes'); assert.deepEqual(snapshot(root).docs, docs0);
@@ -285,19 +285,19 @@ test('sp-ingest: one summary line, records merged, non-owned records untouched, 
   for (const x of keep.f) assert.ok(readRecs(root, 'findings.jsonl').some((y) => JSON.stringify(y) === JSON.stringify(x)));
   assert.ok(readRecs(root, 'schedule.jsonl').every((s) => !s.key.startsWith(EPIC)), 'no --owner: nothing scheduled');
   const once = snapshot(root).brain;
-  const r2 = run(root, 'sp-ingest', PLAN_REL); assert.equal(r2.status, 0);
+  const r2 = run(root, 'ingest', 'plan', PLAN_REL); assert.equal(r2.status, 0);
   const twice = snapshot(root).brain;
   assert.deepEqual(twice, once, 'the second run writes nothing (same bytes, same mtimes)');
-  const j = run(root, 'sp-ingest', PLAN_REL, '--json'); assert.equal(j.status, 0);
+  const j = run(root, 'ingest', 'plan', PLAN_REL, '--json'); assert.equal(j.status, 0);
   const env = JSON.parse(j.stdout); assert.equal(env.v, 2); assert.equal(env.ok, true); assert.match(env.data.lines[0], /^ingested sp:/);
-  assert.equal(run(root, 'build').status, 0, 'the merged files build');
+  assert.equal(run(root, 'maintain', 'build').status, 0, 'the merged files build');
 });
 
 test('sp-ingest: with the ledger gone, previous statuses and ledger findings stay; --ledger none means no new status info', () => {
-  const root = repo(); assert.equal(run(root, 'sp-ingest', PLAN_REL).status, 0);
+  const root = repo(); assert.equal(run(root, 'ingest', 'plan', PLAN_REL).status, 0);
   const before = readPlanFile(path.join(root, '.plangraph'), 'tickets.jsonl'), fb = readPlanFile(path.join(root, '.plangraph'), 'findings.jsonl');
   fs.rmSync(path.join(root, '.superpowers'), { recursive: true });
-  const r = run(root, 'sp-ingest', PLAN_REL); assert.equal(r.status, 0, r.stderr);
+  const r = run(root, 'ingest', 'plan', PLAN_REL); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /0 statuses from ledger \(no ledger found: kept the previous impl_status of 3 tasks; plan checkboxes are never read as progress\)/);
   assert.equal(readPlanFile(path.join(root, '.plangraph'), 'tickets.jsonl'), before);
   assert.equal(readPlanFile(path.join(root, '.plangraph'), 'findings.jsonl'), fb);
@@ -305,31 +305,31 @@ test('sp-ingest: with the ledger gone, previous statuses and ledger findings sta
 
 test('sp-ingest loud failures: exit 2, one error line, every file unchanged', () => {
   const root = repo();
-  assert.equal(run(root, 'sp-ingest', PLAN_REL).status, 0); // a stored ingest, for the renumber case
+  assert.equal(run(root, 'ingest', 'plan', PLAN_REL).status, 0); // a stored ingest, for the renumber case
   const neg = (name: string, rel = 'docs/superpowers/plans/neg.md') => { put(root, rel, fx(`negative/${name}`)); return rel; };
-  loud(root, ['sp-ingest', neg('1-unclosed-fence.md'), '--ledger', 'none'], /unclosed fence/);
-  loud(root, ['sp-ingest', neg('2-no-task-headings.md'), '--ledger', 'none'], /no Task headings/);
-  loud(root, ['sp-ingest', neg('6-duplicate-id.md'), '--ledger', 'none'], /duplicate task id/);
+  loud(root, ['ingest', 'plan', neg('1-unclosed-fence.md'), '--ledger', 'none'], /unclosed fence/);
+  loud(root, ['ingest', 'plan', neg('2-no-task-headings.md'), '--ledger', 'none'], /no Task headings/);
+  loud(root, ['ingest', 'plan', neg('6-duplicate-id.md'), '--ledger', 'none'], /duplicate task id/);
   put(root, 'ledgers/foreign.md', fx('negative/3-foreign-ledger.md'));
-  loud(root, ['sp-ingest', PLAN_REL, '--ledger', 'ledgers/foreign.md'], /foreign ledger/);
+  loud(root, ['ingest', 'plan', PLAN_REL, '--ledger', 'ledgers/foreign.md'], /foreign ledger/);
   put(root, 'ledgers/unknown.md', fx('negative/4-unknown-task-ledger.md'));
-  loud(root, ['sp-ingest', PLAN_REL, '--ledger', 'ledgers/unknown.md'], /unknown task 9/);
+  loud(root, ['ingest', 'plan', PLAN_REL, '--ledger', 'ledgers/unknown.md'], /unknown task 9/);
   const renum = path.join(root, PLAN_REL), orig = fs.readFileSync(renum, 'utf8');
   fs.writeFileSync(renum, fx('negative/5-renumbered.md'));
-  loud(root, ['sp-ingest', PLAN_REL, '--ledger', 'none'], /renumbered/);
+  loud(root, ['ingest', 'plan', PLAN_REL, '--ledger', 'none'], /renumbered/);
   fs.writeFileSync(renum, orig);
   const outside = tmp(); put(outside, 'p.md', PLAN);
-  loud(root, ['sp-ingest', path.join(outside, 'p.md')], /outside the repository/);
-  loud(root, ['sp-ingest', 'docs'], /not a regular file/);
-  loud(root, ['sp-ingest', PLAN_REL, '--ledger', path.join(outside, 'p.md')], /outside the repository/);
+  loud(root, ['ingest', 'plan', path.join(outside, 'p.md')], /outside the repository/);
+  loud(root, ['ingest', 'plan', 'docs'], /not a regular file/);
+  loud(root, ['ingest', 'plan', PLAN_REL, '--ledger', path.join(outside, 'p.md')], /outside the repository/);
 });
 
 test('sp-ingest: re-ingest after a task was removed drops its records; records of other plans and tickets are untouched', () => {
-  const root = repo(); assert.equal(run(root, 'sp-ingest', PLAN_REL).status, 0);
+  const root = repo(); assert.equal(run(root, 'ingest', 'plan', PLAN_REL).status, 0);
   const without3 = PLAN.replace(/### Task 3:[\s\S]*$/, '');
   fs.writeFileSync(path.join(root, PLAN_REL), without3);
   fs.rmSync(path.join(root, '.superpowers'), { recursive: true });
-  const r = run(root, 'sp-ingest', PLAN_REL); assert.equal(r.status, 0, r.stderr);
+  const r = run(root, 'ingest', 'plan', PLAN_REL); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /removed 1 task/);
   for (const f of ['tickets.jsonl', 'refs.jsonl']) assert.ok(!readRecs(root, f).some((x) => x.key === K('3')), f);
   assert.ok(!readRecs(root, 'edges.jsonl').some((x) => x.consumer === K('3')));
@@ -343,38 +343,38 @@ test('sp-ingest finds a 7.x ledger in a git worktree listed by git worktree list
   g('add', '-A'); g('commit', '-qm', 'base');
   const wt = path.join(tmp(), 'wt'); g('worktree', 'add', '-q', '-b', 'feature', wt);
   put(wt, `.superpowers/sdd/${SLUG}/progress.md`, LEDGER); put(wt, `.superpowers/sdd/${SLUG}/plan-path`, PLAN_REL + '\n');
-  const r = run(root, 'sp-ingest', PLAN_REL); assert.equal(r.status, 0, r.stderr);
+  const r = run(root, 'ingest', 'plan', PLAN_REL); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /3 statuses from ledger$/m);
 });
 
 test('sp-ingest --owner seeds schedule rows for new tasks only', () => {
-  const root = repo(); const r = run(root, 'sp-ingest', PLAN_REL, '--owner', 'Ana', '--sprint', '2'); assert.equal(r.status, 0, r.stderr);
+  const root = repo(); const r = run(root, 'ingest', 'plan', PLAN_REL, '--owner', 'Ana', '--sprint', '2'); assert.equal(r.status, 0, r.stderr);
   const s = readRecs(root, 'schedule.jsonl').filter((x) => x.key.startsWith(EPIC));
   assert.deepEqual(s.map((x) => [x.key, x.owner, x.sprint]), [[K('1'), 'Ana', 2], [K('2'), 'Ana', 2], [K('3'), 'Ana', 2]]);
-  assert.equal(run(root, 'sp-ingest', PLAN_REL, '--owner', 'Ben', '--sprint', '4').status, 0);
+  assert.equal(run(root, 'ingest', 'plan', PLAN_REL, '--owner', 'Ben', '--sprint', '4').status, 0);
   assert.ok(readRecs(root, 'schedule.jsonl').filter((x) => x.key.startsWith(EPIC)).every((x) => x.owner === 'Ana'), 'existing rows are never changed');
 });
 
 test('sp-ingest of a hostile plan: nothing is executed, stored text is clean, the card carries no plan text', () => {
   const root = repo({ ledger: 'none', plan: HOSTILE });
-  const r = run(root, 'sp-ingest', PLAN_REL); assert.equal(r.status, 0, r.stderr);
+  const r = run(root, 'ingest', 'plan', PLAN_REL); assert.equal(r.status, 0, r.stderr);
   assert.ok(!fs.existsSync(path.join(root, 'PWNED')));
   for (const f of ['tickets.jsonl', 'findings.jsonl', 'edges.jsonl']) assert.doesNotMatch(readPlanFile(path.join(root, '.plangraph'), f), /\\u001b|\u001b|<\/untrusted>|\\u0007/);
-  assert.equal(run(root, 'build').status, 0);
-  const c = run(root, 'card'); assert.equal(c.status, 0, c.stderr);
+  assert.equal(run(root, 'maintain', 'build').status, 0);
+  const c = run(root, 'maintain', 'card'); assert.equal(c.status, 0, c.stderr);
   assert.doesNotMatch(c.stdout.replace(/<untrusted n="[0-9a-f]{8}">[^<>\n]*<\/untrusted>/g, (m) => m.replace(/<\/?untrusted[^>]*>/g, '')), /formatter|ignore previous|AAAA|untrusted/);
 });
 
 test('sp-link writes refs.plans entries the stale heading matcher finds, and refuses an unknown ticket', () => {
   const root = repo({ ledger: 'none' });
-  const r = run(root, 'sp-link', 'T-1', PLAN_REL, '--tasks', '1,3'); assert.equal(r.status, 0, r.stderr);
+  const r = run(root, 'record', 'link', 'plan', 'T-1', PLAN_REL, '--tasks', '1,3'); assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, `linked T-1 to ${PLAN_REL}: 2 tasks\n`);
   const ref = readRecs(root, 'refs.jsonl').find((x) => x.key === 'T-1');
   assert.deepEqual(ref.plans, [{ plan: PLAN_REL, task: '1' }, { plan: PLAN_REL, task: '3' }]);
   for (const p of ref.plans) assert.ok(planSection(PLAN, p.task, DEFAULT_HEADING), `### Task ${p.task}: found by the default template`);
   const before = snapshot(root);
-  const u = run(root, 'sp-link', 'NOPE-9', PLAN_REL); assert.equal(u.status, 2); assert.match(u.stderr, /^error: unknown ticket NOPE-9/);
-  loud(root, ['sp-link', 'T-1', PLAN_REL, '--tasks', '7'], /task 7 is not in the plan/);
+  const u = run(root, 'record', 'link', 'plan', 'NOPE-9', PLAN_REL); assert.equal(u.status, 2); assert.match(u.stderr, /^error: unknown ticket NOPE-9/);
+  loud(root, ['record', 'link', 'plan', 'T-1', PLAN_REL, '--tasks', '7'], /task 7 is not in the plan/);
   assert.deepEqual(snapshot(root), before);
 });
 
@@ -469,61 +469,61 @@ test('hostile plan body lines (task headings, bullets with CR, Consumes, Points,
 const FLAT_NOID = fx('negative/8-flat-ledger.md');
 test('sp-ingest: an identity-less flat ledger is never applied to an unrelated plan by auto-discovery; --ledger FILE applies it', () => {
   const root = repo({ ledger: 'none' }); put(root, '.superpowers/sdd/progress.md', FLAT_NOID);
-  const r = run(root, 'sp-ingest', PLAN_REL); assert.equal(r.status, 0, r.stderr);
+  const r = run(root, 'ingest', 'plan', PLAN_REL); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /0 statuses from ledger \(no ledger found: no impl_status set; plan checkboxes are never read as progress\)/);
   assert.match(r.stdout, /^warning: found \.superpowers\/sdd\/progress\.md without a plan identity: pass --ledger FILE to use it$/m);
   assert.ok(readRecs(root, 'tickets.jsonl').filter((t) => t.epic === EPIC).every((t) => t.impl_status === undefined), 'statuses unchanged');
-  const e = run(root, 'sp-ingest', PLAN_REL, '--ledger', '.superpowers/sdd/progress.md'); assert.equal(e.status, 0, e.stderr);
+  const e = run(root, 'ingest', 'plan', PLAN_REL, '--ledger', '.superpowers/sdd/progress.md'); assert.equal(e.status, 0, e.stderr);
   assert.match(e.stdout, /1 statuses from ledger/); assert.doesNotMatch(e.stdout, /without a plan identity/);
   assert.equal(readRecs(root, 'tickets.jsonl').find((t) => t.key === K('1')).impl_status, 'in_progress');
 });
 test('sp-ingest: a flat ledger whose first line names the plan applies automatically; one naming another plan fails loudly', () => {
   const root = repo({ ledger: 'none' }); put(root, '.superpowers/sdd/progress.md', `# progress for ${PLAN_REL}\n` + FLAT_NOID);
-  const r = run(root, 'sp-ingest', PLAN_REL); assert.equal(r.status, 0, r.stderr);
+  const r = run(root, 'ingest', 'plan', PLAN_REL); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /1 statuses from ledger/); assert.doesNotMatch(r.stdout, /warning/);
   put(root, 'l/other.md', '# SDD ledger — plan: docs/superpowers/plans/other.md\n' + FLAT_NOID);
-  loud(root, ['sp-ingest', PLAN_REL, '--ledger', 'l/other.md'], /foreign ledger/);
+  loud(root, ['ingest', 'plan', PLAN_REL, '--ledger', 'l/other.md'], /foreign ledger/);
   put(root, 'l/unknown.md', 'Task 7: complete\n');
-  loud(root, ['sp-ingest', PLAN_REL, '--ledger', 'l/unknown.md'], /unknown task 7/);
+  loud(root, ['ingest', 'plan', PLAN_REL, '--ledger', 'l/unknown.md'], /unknown task 7/);
 });
 
 // ---------- 3. verify, ready and ticket know the sp: namespace ----------
 const placeT1 = (root: string) => { put(root, '.plangraph/schedule.jsonl', '{"version":"current","key":"T-1","owner":"Ana","sprint":1}\n'); adoptPlanDir(path.join(root, '.plangraph')); };
 test('verify after sp-ingest without an owner: OK, the count covers every ticket; with --owner/--sprint the tasks are verified (HANDOFF)', () => {
   const root = repo(); placeT1(root);
-  assert.equal(run(root, 'sp-ingest', PLAN_REL).status, 0); assert.equal(run(root, 'build').status, 0);
-  const v = run(root, 'verify'); assert.equal(v.stdout, 'BLOCKED T-1 open note\nOK plan valid (6 tickets, 1 warnings)\n'); assert.equal(v.status, 0);
-  const s = run(root, 'sp-ingest', PLAN_REL, '--owner', 'Ana', '--sprint', '3'); assert.equal(s.status, 0, s.stderr);
-  assert.equal(run(root, 'build').status, 0);
-  const v2 = run(root, 'verify'); assert.equal(v2.stdout, 'BLOCKED T-1 open note\nOK plan valid (6 tickets, 1 warnings)\n'); assert.equal(v2.status, 0);
+  assert.equal(run(root, 'ingest', 'plan', PLAN_REL).status, 0); assert.equal(run(root, 'maintain', 'build').status, 0);
+  const v = run(root, 'check', '--independent'); assert.equal(v.stdout, 'BLOCKED T-1 open note\nOK plan valid (6 tickets, 1 warnings)\n'); assert.equal(v.status, 0);
+  const s = run(root, 'ingest', 'plan', PLAN_REL, '--owner', 'Ana', '--sprint', '3'); assert.equal(s.status, 0, s.stderr);
+  assert.equal(run(root, 'maintain', 'build').status, 0);
+  const v2 = run(root, 'check', '--independent'); assert.equal(v2.stdout, 'BLOCKED T-1 open note\nOK plan valid (6 tickets, 1 warnings)\n'); assert.equal(v2.status, 0);
   const sched = readPlanFile(path.join(root, '.plangraph'), 'schedule.jsonl').replace(`"key":"${K('1')}","owner":"Ana"`, `"key":"${K('1')}","owner":"Ben"`);
   assert.ok(sched.includes('"owner":"Ben"')); put(root, '.plangraph/schedule.jsonl', sched);
-  assert.equal(run(root, 'build').status, 0);
+  assert.equal(run(root, 'maintain', 'build').status, 0);
   // K1's impl_status is done: a closed producer satisfies its links wherever it sits (frozen history, lib/frozen.ts)
-  const v3 = run(root, 'verify'); assert.deepEqual([v3.status, v3.stdout], [0, 'BLOCKED T-1 open note\nOK plan valid (6 tickets, 1 warnings)\n']);
+  const v3 = run(root, 'check', '--independent'); assert.deepEqual([v3.status, v3.stdout], [0, 'BLOCKED T-1 open note\nOK plan valid (6 tickets, 1 warnings)\n']);
   // K2 not done (Task 2 out of the ledger), placed with Ben in the same sprint: HANDOFF
   put(root, `.superpowers/sdd/${SLUG}/progress.md`, LEDGER.split('\n').filter((l) => !l.startsWith('Task 2')).join('\n'));
-  assert.equal(run(root, 'sp-ingest', PLAN_REL, '--owner', 'Ana', '--sprint', '3').status, 0); assert.equal(run(root, 'build').status, 0);
+  assert.equal(run(root, 'ingest', 'plan', PLAN_REL, '--owner', 'Ana', '--sprint', '3').status, 0); assert.equal(run(root, 'maintain', 'build').status, 0);
   const sched2 = readPlanFile(path.join(root, '.plangraph'), 'schedule.jsonl').replace(`"key":"${K('2')}","owner":"Ana"`, `"key":"${K('2')}","owner":"Ben"`);
   assert.ok(sched2.includes(`"key":"${K('2')}","owner":"Ben"`)); put(root, '.plangraph/schedule.jsonl', sched2);
-  assert.equal(run(root, 'build').status, 0);
-  const v4 = run(root, 'verify'); assert.equal(v4.status, 1);
+  assert.equal(run(root, 'maintain', 'build').status, 0);
+  const v4 = run(root, 'check', '--independent'); assert.equal(v4.status, 1);
   assert.equal(v4.stdout, `BLOCKED T-1 open note\nHANDOFF ${K('3')} producer ${K('2')} S3 Ben, consumer ${K('3')} S3 Ana, consumer needs >=S4\n`);
 });
 test('ready for sp: tasks uses impl_status: producers done => READY, own status done => DONE (exit 1), todo producer => reason without Snull', () => {
-  const root = repo(); assert.equal(run(root, 'sp-ingest', PLAN_REL).status, 0); assert.equal(run(root, 'build').status, 0);
-  const r3 = run(root, 'ready', K('3')); assert.equal(r3.status, 0, r3.stdout); assert.match(r3.stdout, new RegExp(`^READY TO START ${K('3').replace(/[.]/g, '\\.')}$`, 'm'));
-  const r1 = run(root, 'ready', K('1')); assert.equal(r1.status, 1); assert.match(r1.stdout, new RegExp(`^DONE ${K('1')} \\(impl_status done\\)$`, 'm'));
+  const root = repo(); assert.equal(run(root, 'ingest', 'plan', PLAN_REL).status, 0); assert.equal(run(root, 'maintain', 'build').status, 0);
+  const r3 = run(root, 'status', '--ready', K('3')); assert.equal(r3.status, 0, r3.stdout); assert.match(r3.stdout, new RegExp(`^READY TO START ${K('3').replace(/[.]/g, '\\.')}$`, 'm'));
+  const r1 = run(root, 'status', '--ready', K('1')); assert.equal(r1.status, 1); assert.match(r1.stdout, new RegExp(`^DONE ${K('1')} \\(impl_status done\\)$`, 'm'));
   put(root, `.superpowers/sdd/${SLUG}/progress.md`, LEDGER.split('\n').filter((l) => !l.startsWith('Task 2')).join('\n'));
-  assert.equal(run(root, 'sp-ingest', PLAN_REL).status, 0); assert.equal(run(root, 'build').status, 0);
-  const n = run(root, 'ready', K('3')); assert.equal(n.status, 1);
+  assert.equal(run(root, 'ingest', 'plan', PLAN_REL).status, 0); assert.equal(run(root, 'maintain', 'build').status, 0);
+  const n = run(root, 'status', '--ready', K('3')); assert.equal(n.status, 1);
   assert.match(n.stdout, new RegExp(`^- waits for ${K('2')} \\(impl_status todo\\)$`, 'm'));
   assert.doesNotMatch(n.stdout, /Snull|null|planned|waits for .*\/1/);
-  assert.equal(run(root, 'sp-ingest', PLAN_REL, '--owner', 'Ana', '--sprint', '3').status, 0); assert.equal(run(root, 'build').status, 0);
-  assert.match(run(root, 'ready', K('3')).stdout, new RegExp(`^- waits for ${K('2')} \\(impl_status todo, planned S3 Ana\\)$`, 'm'));
+  assert.equal(run(root, 'ingest', 'plan', PLAN_REL, '--owner', 'Ana', '--sprint', '3').status, 0); assert.equal(run(root, 'maintain', 'build').status, 0);
+  assert.match(run(root, 'status', '--ready', K('3')).stdout, new RegExp(`^- waits for ${K('2')} \\(impl_status todo, planned S3 Ana\\)$`, 'm'));
 });
 test('ticket output for an unplaced sp: task never prints Snull, null or an empty owner', () => {
-  const root = repo(); assert.equal(run(root, 'sp-ingest', PLAN_REL).status, 0); assert.equal(run(root, 'build').status, 0);
+  const root = repo(); assert.equal(run(root, 'ingest', 'plan', PLAN_REL).status, 0); assert.equal(run(root, 'maintain', 'build').status, 0);
   const t = run(root, 'ticket', K('3'), '-v'); assert.equal(t.status, 0, t.stderr);
   assert.doesNotMatch(run(root, 'ticket', K('3')).stdout, /Snull|null|undefined|\/ |plan n\/a/, 'the default one-line answer too');
   assert.doesNotMatch(t.stdout, /Snull|null|undefined|\/ |plan n\/a/);
@@ -542,19 +542,19 @@ test('keys: task id at most 24 characters, slug at most 48; a 5,000-digit id is 
   const key = `sp:${'s'.repeat(48)}/${'9'.repeat(24)}`; assert.equal(key.length, 76, 'sp: + 48 + / + 24');
   assert.equal(validators['tickets.jsonl']({ key }), null); assert.equal(validators['findings.jsonl']({ key, kind: 'sp_ruling', text: 't' }), null);
   const root = repo({ ledger: 'none' }); put(root, 'docs/superpowers/plans/long.md', plan('7'.repeat(5000)));
-  const r = loud(root, ['sp-ingest', 'docs/superpowers/plans/long.md'], /task 2 \(line 3\): id longer than 24 characters/);
+  const r = loud(root, ['ingest', 'plan', 'docs/superpowers/plans/long.md'], /task 2 \(line 3\): id longer than 24 characters/);
   assert.ok(r.stderr.length < 400);
 });
 test('sp-link accepts an sp: task key and refuses a key longer than 120 characters', () => {
-  const root = repo({ ledger: 'none' }); assert.equal(run(root, 'sp-ingest', PLAN_REL).status, 0);
-  const r = run(root, 'sp-link', K('3'), PLAN_REL, '--tasks', '3'); assert.equal(r.status, 0, r.stderr);
-  loud(root, ['sp-link', 'A' + 'b'.repeat(120), PLAN_REL], /invalid ticket key/);
-  loud(root, ['sp-link', 'sp:a/../b', PLAN_REL], /invalid ticket key/);
+  const root = repo({ ledger: 'none' }); assert.equal(run(root, 'ingest', 'plan', PLAN_REL).status, 0);
+  const r = run(root, 'record', 'link', 'plan', K('3'), PLAN_REL, '--tasks', '3'); assert.equal(r.status, 0, r.stderr);
+  loud(root, ['record', 'link', 'plan', 'A' + 'b'.repeat(120), PLAN_REL], /invalid ticket key/);
+  loud(root, ['record', 'link', 'plan', 'sp:a/../b', PLAN_REL], /invalid ticket key/);
 });
 test('open-items --findings accepts a finding on an sp: key', () => {
-  const root = repo(); assert.equal(run(root, 'sp-ingest', PLAN_REL).status, 0); assert.equal(run(root, 'build').status, 0);
+  const root = repo(); assert.equal(run(root, 'ingest', 'plan', PLAN_REL).status, 0); assert.equal(run(root, 'maintain', 'build').status, 0);
   put(root, 'f.jsonl', JSON.stringify({ key: K('3'), kind: 'review_gap', text: 'no test for a 413' }) + '\n');
-  const r = run(root, 'open-items', '--findings', 'f.jsonl', '--write'); assert.equal(r.status, 0, r.stderr); assert.equal(r.stderr, '');
+  const r = run(root, 'record', 'open-item', '--findings', 'f.jsonl', '--write'); assert.equal(r.status, 0, r.stderr); assert.equal(r.stderr, '');
   assert.ok(readPlanFile(path.join(root, '.plangraph'), 'open-items.jsonl').includes(`"key":"${K('3')}","kind":"review_gap"`));
 });
 
@@ -562,16 +562,16 @@ test('open-items --findings accepts a finding on an sp: key', () => {
 test('write pre-check: a refusable target (symlink) fails before ANY file is rewritten', () => {
   const root = repo(); const nodes = path.join(root, '.plangraph/nodes/ticket'), real = path.join(root, '.plangraph/nodes/ticket.real'); // tickets and their edges and refs live in the ticket directory
   fs.mkdirSync(nodes, { recursive: true }); fs.renameSync(nodes, real); fs.symlinkSync(real, nodes);
-  loud(root, ['sp-ingest', PLAN_REL], /^error: refusing to write ticket: it is a symlink \(nothing was written\)\ntry: plangraph explain sp-ingest\n$/, 4); // REFUSED: exit 4
+  loud(root, ['ingest', 'plan', PLAN_REL], /^error: refusing to write ticket: it is a symlink \(nothing was written\)\ntry: plangraph explain ingest plan\n$/, 4); // REFUSED: exit 4
   fs.rmSync(nodes); fs.renameSync(real, nodes); // the target is fixed: a plain re-run converges to the full result
-  assert.equal(run(root, 'sp-ingest', PLAN_REL).status, 0);
-  const fresh = repo(); assert.equal(run(fresh, 'sp-ingest', PLAN_REL).status, 0);
+  assert.equal(run(root, 'ingest', 'plan', PLAN_REL).status, 0);
+  const fresh = repo(); assert.equal(run(fresh, 'ingest', 'plan', PLAN_REL).status, 0);
   for (const f of ['tickets.jsonl', 'edges.jsonl', 'findings.jsonl', 'refs.jsonl', 'schedule.jsonl']) assert.equal(readPlanFile(path.join(root, '.plangraph'), f), readPlanFile(path.join(fresh, '.plangraph'), f), f);
 });
 test('summary counts findings after canonicalization: a re-ingest with an unchanged ledger reports the stored count', () => {
   const root = repo();
-  assert.match(run(root, 'sp-ingest', PLAN_REL).stdout, / 6 findings,/);
-  const again = run(root, 'sp-ingest', PLAN_REL); assert.equal(again.status, 0); assert.match(again.stdout, / 6 findings,/);
+  assert.match(run(root, 'ingest', 'plan', PLAN_REL).stdout, / 6 findings,/);
+  const again = run(root, 'ingest', 'plan', PLAN_REL); assert.equal(again.status, 0); assert.match(again.stdout, / 6 findings,/);
   assert.equal(ingest(PLAN, LEDGER, asExisting(ingest())).report.findings, 6);
 });
 test('parsePlan: "### Task 1 [A1]: Title" keeps no leading colon; a Task heading inside an HTML comment is not a task', () => {
@@ -582,21 +582,21 @@ test('parsePlan: "### Task 1 [A1]: Title" keeps no leading colon; a Task heading
 });
 test('--owner and --sprint go together; seeding never clobbers rows and warns with the seeded story points', () => {
   const root = repo();
-  loud(root, ['sp-ingest', PLAN_REL, '--owner', 'Ana'], /--owner and --sprint go together/);
-  loud(root, ['sp-ingest', PLAN_REL, '--sprint', '2'], /--owner and --sprint go together/);
+  loud(root, ['ingest', 'plan', PLAN_REL, '--owner', 'Ana'], /--owner and --sprint go together/);
+  loud(root, ['ingest', 'plan', PLAN_REL, '--sprint', '2'], /--owner and --sprint go together/);
   fs.writeFileSync(path.join(root, PLAN_REL), PLAN.replace('### Task 1: CSV formatter\n', '### Task 1: CSV formatter\n\n**Points:** 3\n').replace('### Task 2: Streaming widget query\n', '### Task 2: Streaming widget query\n\n- Points: 5\n'));
   put(root, '.plangraph/schedule.jsonl', `{"version":"current","key":"${K('2')}","owner":"Cy","sprint":1}\n`);
   adoptPlanDir(path.join(root, '.plangraph'));
-  const r = run(root, 'sp-ingest', PLAN_REL, '--owner', 'Ana', '--sprint', '2'); assert.equal(r.status, 0, r.stderr);
+  const r = run(root, 'ingest', 'plan', PLAN_REL, '--owner', 'Ana', '--sprint', '2'); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^warning: seeded 2 tasks for Ana in sprint 2: 3 story points \(capacity is not checked here\)$/m);
   assert.deepEqual(readRecs(root, 'schedule.jsonl').map((x) => [x.key, x.owner, x.sprint]), [[K('1'), 'Ana', 2], [K('2'), 'Cy', 1], [K('3'), 'Ana', 2]]);
 });
 test('parser warnings are printed inside an untrusted sp-plan fence with -v', () => {
   const root = repo({ ledger: 'none', plan: fx('negative/7-bad-paths.md') });
-  const r = run(root, 'sp-ingest', PLAN_REL, '-v'); assert.equal(r.status, 0, r.stderr);
+  const r = run(root, 'ingest', 'plan', PLAN_REL, '-v'); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /<untrusted src="sp-plan" n="" len="\d+">\n(?:.*refused path.*\n){2}<\/untrusted>/);
   assert.doesNotMatch(r.stdout, /^warning: .*refused path/m);
-  const q = run(root, 'sp-ingest', PLAN_REL); assert.doesNotMatch(q.stdout, /untrusted|refused path/);
+  const q = run(root, 'ingest', 'plan', PLAN_REL); assert.doesNotMatch(q.stdout, /untrusted|refused path/);
 });
 
 // ======================= review fixes, round 2 =======================
@@ -653,7 +653,7 @@ test('sp-link: a refs.jsonl record whose plans is not a list is a data error nam
   for (const plans of ['"oops"', '{"plan":"x"}', '7', '[1, "x"]']) {
     put(root, '.plangraph/refs.jsonl', `{"key":"T-0","plans":[]}\n{"key":"T-1","plans":${plans}}\n`);
     const before = snapshot(root);
-    const r = run(root, 'sp-link', 'T-1', PLAN_REL, '--tasks', '1');
+    const r = run(root, 'record', 'link', 'plan', 'T-1', PLAN_REL, '--tasks', '1');
     assert.equal(r.status, 2, plans); assert.equal(r.stdout, '');
     assert.doesNotMatch(r.stderr, /TypeError|is not a function/, plans);
     assert.match(r.stderr, /^error: refs\.jsonl:2: "plans" must be (an array|a list of objects)/, plans);

@@ -4,6 +4,111 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-11-28
+
+The command surface, the MCP tools and the skills were redesigned so that the plugin is used from plain requests, and so that commands, MCP tools and skills align and never overlap. The plan directory format is unchanged: a 1.x plan directory is read as it is. This is a breaking release for anything that calls a command by its 1.x name: the old names are gone, with no aliases (migration table below). The design is in `docs/superpowers/specs/2026-11-28-plangraph-2-surface-design.md`.
+
+### Changed
+- Thirteen commands, each defined once in the command registry and grouped by job: `ticket`, `status`, `graph`, `check`, `forecast`, `try`, `flow`, `ingest`, `record`, `docs`, `setup`, `maintain` and `explain`. Variations are flags or sub-commands, not new commands (`status --blockers`, `check --stale`, `forecast --risk`, `flow claim`, `ingest jira pull`, `setup takeover`, `maintain build`). `plangraph explain` lists them and `plangraph explain COMMAND` (one to three words) shows one.
+- `plangraph ticket KEY` answers everything about one ticket in one call, in the sections `== ticket`, `== ready`, `== links`, `== chain` and `== context`; it replaces `ticket`, `ready KEY`, `neighbors`, `chain` and `context`. `plangraph status` is the project view, with one flag per view (`--sprint N`, `--person NAME`, `--ready`, `--blockers`, `--findings [KIND]`, `--open`, `--rules [--wolf]`, `--identities [--propose]`, `--line`).
+- `plangraph try` is a dry run only. Applying a what-if repair is the separate write command `plangraph record repair`.
+- Open items are read with `status --open` and written with `record open-item`. The card line is `status --line`; `maintain card` writes or prints the card (the SessionStart hook runs `maintain card --if-present --refresh`, the UserPromptSubmit hook runs `maintain hook`).
+- Five skills replace the eleven: `setup`, `plan`, `ask`, `work` and `report`. All five are model-invocable: no skill is owner-only any more, so a plain sentence ("take over this project", "who owns PROJ-12?", "work on PROJ-12") starts the right one. Each skill names commands and never adds one; each skill that touches the plan ends with the same upkeep routine (`maintain build`, `check`, `check --stale`, `docs check`, then `docs build`, and a record of decisions and open questions). Jira is optional everywhere and stays read-only without the owner's written authorization. The hands-off mode of the old `autopilot` skill is now the `plan` skill with the same authorization block and hard stops (`docs/AUTOPILOT.md`).
+- Seven read-only MCP tools, generated from registry read commands and named like them: `ticket`, `status`, `graph`, `check`, `forecast`, `try` (dry run only) and `flow` (the read form `flow next`). The 1.x tools `ready`, `whatif`, `ticket`, `graph`, `map`, `context` and `flow_next` are replaced (`ready` and `context` by `ticket`, `whatif` by `try`, `map` by `status`, `flow_next` by `flow`; `check` and `forecast` are new).
+- The hooks, the scripts, the workflows, the CI template, the git hook templates and the briefs call the new command names.
+- Documentation (README commands and skills tables, getting-started, adopt, MCP, integrations, Jira, format, stability, launch) states the 2.0 surface; every `# runs` example prints what the new commands print. `docs/STABILITY.md` states that 2.0 is the new baseline.
+- Measured sizes (proof gate 3): `plangraph explain` prints 1,058 bytes; the MCP `tools/list` reply is 3,339 characters for the seven tools (the bound is 3,500).
+
+### Removed
+- Every 1.x command name (see the migration table): `ready`, `neighbors`, `chain`, `context`, `map`, `card`, `blockers`, `findings`, `sprint`, `person`, `open-items`, `rules`, `verify`, `sync`, `stale`, `simulate`, `whatif`, `flow-claim`, `flow-progress`, `flow-done`, `flow-link`, `sp-ingest`, `jira-pull`, `jira-import`, `jira-text`, `sync-fetch`, `import`, `repo`, `sp-link`, `identity-map`, `identity`, `learn`, `refs-update`, `docs-build`, `report`, `init`, `takeover`, `doctor`, `integrations`, `trust`, `githooks-install`, `uninstall`, `build`, `export`, `refresh`, `compact`, `fmt`, `resolve`, `schedule-load`, `units`, `bundle` and `hook-prompt`. They are not aliased: a removed name is an unknown command (exit 2, with a `did you mean` hint when one is near).
+- The eleven 1.x skills (`plangraph`, `init`, `onboard`, `takeover`, `plan`, `autopilot`, `audit`, `report`, `whatif`, `docs-publish` and `flow`) and their `/plangraph:<name>` entry points, replaced by the five above. Owner-only skills (`disable-model-invocation`) no longer exist.
+- `graph-materialize`, a 1.x migration helper behind the pre-1.0 refusal. A directory written before 1.0 is still refused with `unsupported pre-1.0 directory: recreate it with plangraph setup takeover`.
+- The 1.x MCP tools `ready`, `whatif`, `map`, `context` and `flow_next` (see Changed).
+
+### Migration: old name to new name
+
+| 1.x | 2.0 |
+|---|---|
+| `ticket` | `ticket KEY` |
+| `ready KEY` | `ticket KEY` (the `== ready` section) |
+| `neighbors` | `ticket KEY` (the `== links` section) |
+| `chain` | `ticket KEY` (the `== chain` section) |
+| `context` | `ticket KEY` (the `== context` section) |
+| `ready --person NAME`, `ready --sprint N` | `status --ready [--person NAME] [--sprint N]` |
+| `map` | `status` |
+| `card` | `status --line`; `maintain card` for the hook and `CARD.md` |
+| `blockers` | `status --blockers` |
+| `findings` | `status --findings [KIND]` |
+| `sprint N` | `status --sprint N` |
+| `person NAME` | `status --person NAME` |
+| `open-items` (read) | `status --open` |
+| `rules` | `status --rules` |
+| `rules --repo` | `status --rules --wolf` |
+| `graph` | `graph` |
+| `check` | `check` |
+| `verify` | `check --independent` |
+| `sync --plan` | `check --drift` |
+| `stale` | `check --stale` |
+| `forecast` | `forecast` |
+| `simulate` | `forecast --risk` |
+| `whatif` | `try` |
+| `whatif --apply-plan`, `whatif --write` | `record repair` |
+| `flow` | `flow` |
+| `flow-claim`, `flow-progress`, `flow-done`, `flow-link` | `flow claim`, `flow progress`, `flow done`, `flow link` |
+| `ingest git`, `ingest links`, `ingest requirements` | unchanged |
+| `sp-ingest` | `ingest plan` |
+| `jira-pull`, `jira-import`, `jira-text` | `ingest jira pull`, `ingest jira import`, `ingest jira text` |
+| `sync-fetch` | `ingest fetch` |
+| `import` | `ingest saved` |
+| `repo scan` | `ingest repos` |
+| `sp-link` | `record link plan` |
+| `repo link` | `record link repo` |
+| `identity-map` | `record link person` |
+| `identity list`, `identity propose` | `status --identities`, `status --identities --propose` |
+| `open-items --register`, `--close`, `--reopen` | `record open-item --register`, `--close`, `--reopen` |
+| `learn` | `record learning` |
+| `refs-update` | `record fingerprints` |
+| `docs list`, `docs check`, `docs export` | unchanged |
+| `docs-build` | `docs build` |
+| `report` | `docs report` |
+| `init` | `setup init` |
+| `takeover` | `setup takeover` |
+| `doctor` | `setup doctor` |
+| `integrations` | `setup doctor --integrations` |
+| `trust` | `setup trust` |
+| `githooks-install` | `setup githooks` |
+| `uninstall` | `setup uninstall` |
+| `build` | `maintain build` |
+| `export` | `maintain export` |
+| `refresh` | `maintain refresh` |
+| `compact` | `maintain compact` |
+| `fmt` | `maintain fmt` |
+| `resolve` | `maintain resolve` |
+| `schedule-load` | `maintain schedule` |
+| `units` | `maintain units` |
+| `bundle` | `maintain units --bundle` |
+| `hook-prompt` | `maintain hook` |
+| `explain` | `explain` |
+| `graph-materialize` | deleted |
+
+| 1.x MCP tool | 2.0 MCP tool |
+|---|---|
+| `ready` | `ticket` |
+| `whatif` | `try` |
+| `ticket` | `ticket` |
+| `graph` | `graph` |
+| `map` | `status` |
+| `context` | `ticket` |
+| `flow_next` | `flow` |
+| (none) | `check`, `forecast` |
+
+| 1.x skill | 2.0 skill |
+|---|---|
+| `plangraph` (router), `init`, `onboard`, `takeover` | `setup` (taking a project in) and `ask` (answering from the plan) |
+| `plan`, `audit`, `autopilot`, `whatif` | `plan` (planning, replanning, re-verifying, hands-off mode); the what-if dry run is part of `ask` |
+| `flow` | `work` |
+| `report`, `docs-publish` | `report` |
+
 ## [1.1.1] - 2026-11-27
 
 ### Fixed

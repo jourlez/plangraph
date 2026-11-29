@@ -1,4 +1,4 @@
-// plangraph flow-done KEY --evidence K:V ...: finish a task. Evidence is required (exit 2 without), as a done event with none is DONE_WITHOUT_EVIDENCE.
+// plangraph flow done KEY --evidence K:V ...: finish a task. Evidence is required (exit 2 without), as a done event with none is DONE_WITHOUT_EVIDENCE.
 import { evidenceOf, writeEvent } from './flow-util.ts';
 import { usage } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';

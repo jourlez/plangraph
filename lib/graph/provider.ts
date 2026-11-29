@@ -17,7 +17,7 @@ export interface Observation { sys: string; xid: string; type: NodeType; fields:
 interface ProviderBatch { observations: Observation[]; warnings: string[]; dropped: number }
 export interface GraphProvider {
   readonly sys: string; readonly schema: 1;
-  /** How `plangraph import` reads a file for this provider: parsed JSON, or the text itself. */
+  /** How `plangraph ingest saved` reads a file for this provider: parsed JSON, or the text itself. */
   readonly input: 'json' | 'text';
   validXid(xid: string): boolean;
   normalize(input: unknown, opts: { tenant: string; now: string; prev: ReadonlyMap<string, Observation> | null }): ProviderBatch;

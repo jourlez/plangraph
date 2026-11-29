@@ -89,7 +89,7 @@ function neighbors(ctx: Ctx, args: Args): number {
     for (let i = 0; i < depth && frontier.length; i++) { const next: string[] = []; for (const k of frontier) for (const n of adj.get(k) ?? []) if (!seen.has(n)) { seen.add(n); out.push(n); next.push(n); } frontier = next; }
     return out.sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)).map((k) => ({ k }));
   };
-  const fmt = (r: { k: string }) => { const s = placeOf(d, r.k); return `${w(r.k, 120)}${s ? ` S${w(s.sprint, 20)}/${w(String(s.owner).split(' ')[0])}` : ''}`; };
+  const fmt = (r: { k: string }) => { const s = placeOf(d, r.k); return `${w(r.k, 120)}${s ? ` S${w(s.sprint, 20)}/${fenceInline(String(s.owner).split(' ')[0] as string, 40)}` : ''}`; };
   const down = walk(fwd), up = walk(back);
   const lim = verbose(args) ? Infinity : 25, lst = (a: Array<{ k: string }>) => a.slice(0, lim).map(fmt).join(', ') + (a.length > lim ? ` +${a.length - lim} more` : '');
   ctx.io.out(`${w(key, 120)} needs (${down.length}): ${lst(down)}`);
@@ -129,7 +129,7 @@ function chain(ctx: Ctx, args: Args): number {
   const rev = list.reverse(), show = rev.length > 12 ? [...rev.slice(0, 5), null, ...rev.slice(-5)] : rev;
   for (const k of show) {
     if (k === null) { out(`  ... ${rev.length - 10} more`); continue; }
-    const s = placeOf(d, k); out(`  ${w(k, 120)} ${s ? `S${w(s.sprint, 20)} ${w(String(s.owner).split(' ')[0])}` : ''}`);
+    const s = placeOf(d, k); out(`  ${w(k, 120)} ${s ? `S${w(s.sprint, 20)} ${fenceInline(String(s.owner).split(' ')[0] as string, 40)}` : ''}`);
   }
   return 0;
 }
@@ -148,7 +148,7 @@ function sprint(ctx: Ctx, args: Args): number {
     ctx.io.out(`sprint ${w(args.positionals[0], 40)}: no tickets${none ? `; plan covers S${none.first}-S${none.last}` : '; the plan has no scheduled tickets'}`);
   }
   ctx.io.data?.({ sprint: Number.isFinite(n) ? n : null, ...(rows.length ? {} : { empty: true, covers: none }), rows: rows.map((r) => ({ owner: w(r.owner, 60), sp: r.sp, cap: capOf(cfg, r.owner), tickets: r.n })), over: over.map((r) => w(r.owner, 60)) },
-    { next: nextList(over.map((r) => nextCommand(['person', [r.owner]]))) });
+    { next: nextList(over.map((r) => nextCommand(['status', '--person', [r.owner]]))) });
   return 0;
 }
 
@@ -161,7 +161,7 @@ function person(ctx: Ctx, args: Args): number {
 }
 
 function blockers(ctx: Ctx, args: Args): number {
-  // the verdict list as stored (a closed ticket with a non-READY verdict is listed too: `plangraph ready` says DONE for it)
+  // the verdict list as stored (a closed ticket with a non-READY verdict is listed too: `plangraph ticket` says DONE for it)
   const d = ctx.db(), rows = d.all("SELECT key,verdict FROM ticket WHERE verdict<>'READY' AND verdict<>'' ORDER BY verdict,key") as Array<{ key: string; verdict: string }>, by = new Map<string, string[]>(); // the columns this SELECT names
   for (const r of rows) { if (!by.has(r.verdict)) by.set(r.verdict, []); (by.get(r.verdict) as string[]).push(r.key); } // set just before
   ctx.io.out(`${rows.length} tickets not READY`); const lim = verbose(args) ? Infinity : 150;
@@ -240,8 +240,8 @@ async function checkBody(ctx: Ctx): Promise<number> {
   const { integrityOf, renderViolation } = await import('../../lib/graph/integrity.ts'), gv = integrityOf(ctx.dir, cfg, (await readItems(ctx)).items).violations;
   for (const x of gv) ctx.io.out(renderViolation(x));
   const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) ? 1 : 0;
-  ctx.io.out(`tickets ${sched.size} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph verify lists them)` : ''}`);
-  ctx.io.data?.({ tickets: sched.size, links: edges.length, violations: viol, overCap: over, loopFree, lastSprint, unplaced, ...(gv.length ? { integrity: gv.map(renderViolation) } : {}), ...(sv.length ? { store: sv.map(renderStoreProblem) } : {}) }, { next: unplaced ? ['plangraph verify'] : [] });
+  ctx.io.out(`tickets ${sched.size} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
+  ctx.io.data?.({ tickets: sched.size, links: edges.length, violations: viol, overCap: over, loopFree, lastSprint, unplaced, ...(gv.length ? { integrity: gv.map(renderViolation) } : {}), ...(sv.length ? { store: sv.map(renderStoreProblem) } : {}) }, { next: unplaced ? ['plangraph check --independent'] : [] });
   return code; // CI fails on any violation, and on any unplaced ticket (verify exits 1 on UNPLACED too)
 }
 
@@ -269,7 +269,7 @@ async function verify(ctx: Ctx, args: Args<{ 'enforce-min'?: boolean; strict?: b
 }
 
 // ---- definition of ready: may this ticket be started now? (the rules: lib/ready.ts, shared with blockers and report) ----
-// Bulk form: `plangraph ready --person NAME --sprint N` (either filter alone or both, no KEY). The same rules (lib/ready.ts readyScope over
+// Bulk form: `plangraph ticket --person NAME --sprint N` (either filter alone or both, no KEY). The same rules (lib/ready.ts readyScope over
 // readySet), one answer: counts first, the ready keys (capped, -v more), each not-ready reason with a few example keys, the freshness note.
 // Exit 0 when at least one ticket may start, 1 when none (also when nothing is placed there). --json: every list (capped at 2000) and counts.
 const BULK = { ready: 25, readyV: 500, ex: 5, exV: 50, json: 2000 };
@@ -279,7 +279,7 @@ async function readyBulk(ctx: Ctx, args: Args<ReadyValues>, R: typeof import('..
   if (v.person !== undefined) {
     const W = await import('../../lib/whatif.ts');
     owner = W.resolvePerson(model, v.person);
-    if (owner === null) throw new PlangraphError('USAGE', '--person matches no single person in the plan (exact, case-insensitive or a unique first name)', sprintN === undefined ? {} : { hint: `\`plangraph sprint ${sprintN}\` lists its owners` });
+    if (owner === null) throw new PlangraphError('USAGE', '--person matches no single person in the plan (exact, case-insensitive or a unique first name)', sprintN === undefined ? {} : { hint: `\`plangraph status --sprint ${sprintN}\` lists its owners` });
   }
   const snap = v.jira !== undefined ? await loadJiraSnap((v.jira as string)) : null; // a string option
   const { items } = await readItems(ctx), s = R.readyScope(model, { owner, sprint: sprintN } as { owner?: string; sprint?: number }, items, snap); // a null owner threw above; readyScope destructures owner and sprint without defaults, so undefined reads as absent
@@ -294,7 +294,7 @@ async function readyBulk(ctx: Ctx, args: Args<ReadyValues>, R: typeof import('..
     openItems: J(s.blocked).map((b: { key: string; kinds: string[] }) => ({ key: w(b.key, 120), kinds: b.kinds.map((x) => w(x)) })), verdict: J(s.verdict).map((k) => ({ key: w(k, 120), verdict: verdictOf(k) })),
     statuses: snap ? 'jira snapshot' : 'last build',
   };
-  const next = nextList([s.ready.length ? nextCommand(['ticket', [s.ready[0]]]) : null, s.notReady.length ? nextCommand(['ready', [s.notReady[0]]]) : null]);
+  const next = nextList([s.ready.length ? nextCommand(['ticket', [s.ready[0]]]) : null, s.notReady.length ? nextCommand(['ticket', [s.notReady[0]]]) : null]);
   if (!s.keys.length) { out(`${head}: no placed tickets`); ctx.io.data?.(data, { next: [] }); return 1; }
   const groups = ([['waiting on producers', s.waiting], ['open items', s.blocked.map((b: { key: string }) => b.key)], ['verdict not READY', s.verdict]] as Array<[string, string[]]>).filter(([, ks]) => ks.length); // a literal list of these tuples
   out(`${head}: ready ${s.ready.length} of ${s.keys.length}, done ${s.done.length}, not ready ${s.notReady.length}${groups.length ? ` (${groups.map(([n, ks]) => `${n} ${ks.length}`).join(', ')})` : ''}`);
@@ -344,13 +344,13 @@ async function ready(ctx: Ctx, args: Args<ReadyValues>): Promise<number> {
   }
   if (verbose(args) || !snap) out(snap ? '(statuses from the Jira snapshot given)' : '(statuses as of the last build: pass --jira snapshot.json for live ones)');
   data({ found: true, ready: !why.length, reasons: reasons.slice(0, maxWhy), more: Math.max(0, reasons.length - maxWhy), statuses: snap ? 'jira snapshot' : 'last build' },
-    why.length ? nextList([...waits.slice(0, 2).map((p) => nextCommand(['ready', [p]])), ...kinds.map((k) => nextCommand(['findings', [k]]))]) : nextList([nextCommand(['ticket', [key]])]));
+    why.length ? nextList([...waits.slice(0, 2).map((p) => nextCommand(['ticket', [p]])), ...kinds.map((k) => nextCommand(['status', '--findings', [k]]))]) : nextList([nextCommand(['ticket', [key]])]));
   return why.length ? 1 : 0;
 }
 
 // ---- session card ----
 // One deterministic line for the agent to place under `## Context` in STATUS (never under OpenWolf's injected section). Plan data only.
-/** The card line text (also compared by `plangraph doctor` with the line in OpenWolf's STATUS.md). */
+/** The card line text (also compared by `plangraph setup doctor` with the line in OpenWolf's STATUS.md). */
 export async function cardLineText(ctx: Ctx): Promise<string> {
   needBrain(ctx);
   const { loadModel, CONFIG_MAX } = await import('../../lib/model.ts'), V = await import('../../lib/verify.ts');
@@ -396,15 +396,15 @@ async function firstUseLine(ctx: Ctx): Promise<string | null> {
   }
   if (!data) return null;
   const relDir = rel(ctx, ctx.dir), where = SAFE_ATTR_DIR.test(relDir) && relDir.length <= 40 ? relDir : 'the plan directory', head = `plangraph: plan data found in ${where} but no index: run`;
-  try { checkFormat(ctx.dir); return `${head} plangraph build`; } catch { return null; }
+  try { checkFormat(ctx.dir); return `${head} plangraph maintain build`; } catch { return null; }
 }
 
 // Hook only (--if-present): the card is opt-in, printed only when `card` is `auto` or `on` (plugin userConfig, exported as CLAUDE_PLUGIN_OPTION_CARD, or PLANGRAPH_CARD); off, unset or anything else is a silent exit 0; a manual
-// `plangraph card` is never affected. --refresh runs the quiet refresh (src/commands/refresh.ts) AFTER the card is printed, so the card line
+// `plangraph maintain card` is never affected. --refresh runs the quiet refresh (src/commands/refresh.ts) AFTER the card is printed, so the card line
 // stays the last fingerprint the session saw; it is bounded by the refresh budget and never changes the card's exit code or output.
 async function card(ctx: Ctx, args: Args<{ write?: boolean; line?: boolean; refresh?: boolean; 'if-present'?: boolean }>): Promise<number> {
   if (args.values['if-present'] && ![ctx.env.CLAUDE_PLUGIN_OPTION_CARD, ctx.env.PLANGRAPH_CARD].some((v) => ['auto', 'on'].includes(String(v ?? '').trim().toLowerCase()))) return 0;
-  const hadIndex = fs.existsSync(dbFile(ctx)); // first use (data, no index) stays the one nudge line: the hook builds nothing, `plangraph build` or `refresh` does
+  const hadIndex = fs.existsSync(dbFile(ctx)); // first use (data, no index) stays the one nudge line: the hook builds nothing, `plangraph maintain build` or `refresh` does
   const code = await cardBody(ctx, args);
   if (code === 0 && args.values.refresh && hadIndex) { try { await (await import('./refresh.ts')).runRefresh(ctx); } catch { /* the card already printed; a refresh never fails it */ } }
   return code;

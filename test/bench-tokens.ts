@@ -3,7 +3,7 @@
 //   node test/bench-tokens.ts [--dir SCRATCH] [--no-write | --check]
 // --check compares the block with docs/TOKENS.md and exits 1 on drift without writing (used by test/packaging.test.ts).
 // Generates a synthetic plan (1400 tickets, 4 people, ~10k links, ~1.6 evidence rows per ticket, ~3k chars of plan text per ticket),
-// runs `bin/plangraph build` on it, then for a FIXED list of questions records the CLI answer, a grep baseline (only the matching lines,
+// runs `bin/plangraph maintain build` on it, then for a FIXED list of questions records the CLI answer, a grep baseline (only the matching lines,
 // with file:line: prefixes, the generous baseline) and a file baseline (cat of the whole files needed).
 // Each CLI answer is checked against a ground truth computed straight from the JSONL with an independent JS implementation.
 // Reported per answer: bytes (exact, the source of truth) and `est tok` = ceil(chars/4 x factor), factor from
@@ -65,7 +65,7 @@ const run = (args: string[]) => {
 function main() {
   const calibration = loadCalibration();
   generate();
-  const built = run(['build']); if (built.code !== 0) { console.error('build failed:\n' + built.out); process.exit(2); }
+  const built = run(['maintain', 'build']); if (built.code !== 0) { console.error('build failed:\n' + built.out); process.exit(2); }
 
   // ---------- 2. ground truth (independent of the CLI and SQLite) ----------
   const m = loadModel(BRAIN);
@@ -96,29 +96,29 @@ function main() {
 
   const Q = [
     q(1, `Who owns ${K1} and in which sprint?`, ['ticket', K1], has(new RegExp(own(K1)), new RegExp(`S${spr(K1)}\\b`, 'i')), [FILE.s], [[FILE.s, eq(K1)]]),
-    q(2, `What does ${K1} directly need?`, ['neighbors', K1, '1'], keysIn(incoming(K1)), [FILE.e], [[FILE.e, cons(K1)]]),
-    q(3, `What directly depends on ${K3}?`, ['neighbors', K3, '1', '-v'], keysIn(outgoing(K3)), [FILE.e], [[FILE.e, prod(K3)]]),
-    q(4, `Is ${K1} ready to start?`, ['ready', K1], has(notReady(K1) ? /NOT READY/i : /READY TO START/i), [FILE.t, FILE.e, FILE.f], prodGrep(K1)),
-    q(5, `What is in sprint ${S_MID} (load per person)?`, ['sprint', String(S_MID)], (out) => Object.entries(sprintLoad(S_MID)).every(([o, v]) => new RegExp(`${o}\\D{0,12}\\b${v}\\b`).test(out)), [FILE.s, FILE.t], [[FILE.s, `"sprint":${S_MID}}`], [FILE.t, `"key":"(${[...m.sched].filter(([, s]) => s.sprint === S_MID).map(([k]) => k).join('|')})"`]]),
+    q(2, `What does ${K1} directly need?`, ['ticket', K1, '--depth', '1'], keysIn(incoming(K1)), [FILE.e], [[FILE.e, cons(K1)]]),
+    q(3, `What directly depends on ${K3}?`, ['graph', K3, '--reverse', '--depth', '1', '-v'], keysIn(outgoing(K3)), [FILE.e], [[FILE.e, prod(K3)]]),
+    q(4, `Is ${K1} ready to start?`, ['ticket', K1], has(notReady(K1) ? /NOT READY/i : /READY TO START/i), [FILE.t, FILE.e, FILE.f], prodGrep(K1)),
+    q(5, `What is in sprint ${S_MID} (load per person)?`, ['status', '--sprint', String(S_MID)], (out) => Object.entries(sprintLoad(S_MID)).every(([o, v]) => new RegExp(`${o}\\D{0,12}\\b${v}\\b`).test(out)), [FILE.s, FILE.t], [[FILE.s, `"sprint":${S_MID}}`], [FILE.t, `"key":"(${[...m.sched].filter(([, s]) => s.sprint === S_MID).map(([k]) => k).join('|')})"`]]),
     q(6, `How many person-sprints are over capacity?`, ['check'], has(new RegExp(`over cap\\D{0,6}\\b${overCap()}\\b`)), [FILE.s, FILE.t, FILE.c], [[FILE.s, '.'], [FILE.t, '.'], [FILE.c, '.']]),
-    q(7, `How many points in total is ${people[0]} planned?`, ['person', people[0]], has(new RegExp(`total\\D{0,3}\\b${personTotal(people[0])}\\b`)), [FILE.s, FILE.t], [[FILE.s, `"owner":"${people[0]}"`], [FILE.t, `"v2_owner":"${people[0]}"`]]),
-    q(8, `Critical chain behind ${K2}: how many hops?`, ['chain', K2], has(new RegExp(`\\b${hops(K2)} hops`)), [FILE.e], [[FILE.e, cons(K2)]]),
-    q(9, `Everything ${K2} needs within 3 levels (how many)?`, ['neighbors', K2, '3'], has(new RegExp(`needs \\(${reach(K2, m.prods, 3).size}\\)`)), [FILE.e], [[FILE.e, cons(K2)]]),
-    q(10, `What kinds of findings are open (counts)?`, ['findings'], (out) => Object.entries(kindCount).every(([k, c]) => new RegExp(`${k}\\D{0,3}\\b${c}\\b`).test(out)), [FILE.f], [[FILE.f, '.']]),
-    q(11, `Which tickets have a '${kindOf}' finding?`, ['findings', kindOf], keysIn(fk), [FILE.f], [[FILE.f, `"kind":"${kindOf}"`]]),
-    q(12, `Which tickets are not READY?`, ['blockers'], keysIn(nonReady), [FILE.t], [[FILE.t, '"verdict":"(?!READY")']]),
+    q(7, `How many points in total is ${people[0]} planned?`, ['status', '--person', people[0]], has(new RegExp(`total\\D{0,3}\\b${personTotal(people[0])}\\b`)), [FILE.s, FILE.t], [[FILE.s, `"owner":"${people[0]}"`], [FILE.t, `"v2_owner":"${people[0]}"`]]),
+    q(8, `Critical chain behind ${K2}: how many hops?`, ['ticket', K2], has(new RegExp(`\\b${hops(K2)} hops`)), [FILE.e], [[FILE.e, cons(K2)]]),
+    q(9, `Everything ${K2} needs within 3 levels (how many)?`, ['ticket', K2, '--depth', '3'], has(new RegExp(`needs \\(${reach(K2, m.prods, 3).size}\\)`)), [FILE.e], [[FILE.e, cons(K2)]]),
+    q(10, `What kinds of findings are open (counts)?`, ['status', '--findings'], (out) => Object.entries(kindCount).every(([k, c]) => new RegExp(`${k}\\D{0,3}\\b${c}\\b`).test(out)), [FILE.f], [[FILE.f, '.']]),
+    q(11, `Which tickets have a '${kindOf}' finding?`, ['status', '--findings', kindOf], keysIn(fk), [FILE.f], [[FILE.f, `"kind":"${kindOf}"`]]),
+    q(12, `Which tickets are not READY?`, ['status', '--blockers'], keysIn(nonReady), [FILE.t], [[FILE.t, '"verdict":"(?!READY")']]),
     q(13, `Is the plan valid (counts, violations)?`, ['check'], has(new RegExp(`tickets ${m.tickets.size}\\b`), new RegExp(`links ${m.edges.length}\\b`), /violations 0\b/), [FILE.t, FILE.e, FILE.s, FILE.c], [[FILE.t, '.'], [FILE.e, '.'], [FILE.s, '.'], [FILE.c, '.']]),
-    q(14, `Session start: what is the plan (size, last sprint)?`, ['card'], has(new RegExp(`\\b${m.tickets.size} tickets`), new RegExp(`\\b${m.edges.length} links`), new RegExp(`(?:\\b|S)${LAST}\\b`)), [FILE.t, FILE.e, FILE.s], [[FILE.t, '.'], [FILE.e, '.'], [FILE.s, '.']]),
+    q(14, `Session start: what is the plan (size, last sprint)?`, ['maintain', 'card'], has(new RegExp(`\\b${m.tickets.size} tickets`), new RegExp(`\\b${m.edges.length} links`), new RegExp(`(?:\\b|S)${LAST}\\b`)), [FILE.t, FILE.e, FILE.s], [[FILE.t, '.'], [FILE.e, '.'], [FILE.s, '.']]),
     q(15, `Full picture of ${K2} (status, size, needs, evidence)?`, ['ticket', K2], has(new RegExp(`${sp(K2)} SP`), new RegExp((m.tickets.get(K2) as { verdict: string }).verdict), new RegExp(`${(m.tickets.get(K2) as Ticket).jira_status}`)), [FILE.t, FILE.s, FILE.e, FILE.f, FILE.v], [[FILE.t, eq(K2)], [FILE.s, eq(K2)], [FILE.e, `"(consumer|producer)":"${K2}"`], [FILE.f, eq(K2)], [FILE.v, eq(K2)]]),
-    q(16, `How many tickets does ${K3} unblock within 2 levels?`, ['neighbors', K3, '2'], has(new RegExp(`needed by \\(${reach(K3, m.cons, 2).size}\\)`)), [FILE.e], [[FILE.e, prod(K3)]]),
+    q(16, `How many tickets does ${K3} unblock within 2 levels?`, ['ticket', K3, '--depth', '2'], has(new RegExp(`needed by \\(${reach(K3, m.cons, 2).size}\\)`)), [FILE.e], [[FILE.e, prod(K3)]]),
     q(17, `Which is the last planned sprint?`, ['check'], has(new RegExp(`last sprint\\D{0,3}\\b${LAST}\\b`)), [FILE.s], [[FILE.s, '.']]),
-    q(18, `Load per person in the last sprint (${LAST})?`, ['sprint', String(LAST)], (out) => Object.entries(sprintLoad(LAST)).every(([o, v]) => new RegExp(`${o}\\D{0,12}\\b${v}\\b`).test(out)), [FILE.s, FILE.t], [[FILE.s, `"sprint":${LAST}}`], [FILE.t, `"key":"(${[...m.sched].filter(([, s]) => s.sprint === LAST).map(([k]) => k).join('|')})"`]]),
-    q(19, `Who owns each producer of ${K2}, and when?`, ['neighbors', K2, '1'], (out) => incoming(K2).every((p) => new RegExp(`\\b${p}\\s+S${spr(p)}\\b`).test(out)), [FILE.e, FILE.s], [[FILE.e, cons(K2)], [FILE.s, `"key":"(${incoming(K2).join('|')})"`]]),
-    q(20, `Critical chain behind ${K1}: how many hops?`, ['chain', K1], has(new RegExp(`\\b${hops(K1)} hops`)), [FILE.e], [[FILE.e, cons(K1)]]),
+    q(18, `Load per person in the last sprint (${LAST})?`, ['status', '--sprint', String(LAST)], (out) => Object.entries(sprintLoad(LAST)).every(([o, v]) => new RegExp(`${o}\\D{0,12}\\b${v}\\b`).test(out)), [FILE.s, FILE.t], [[FILE.s, `"sprint":${LAST}}`], [FILE.t, `"key":"(${[...m.sched].filter(([, s]) => s.sprint === LAST).map(([k]) => k).join('|')})"`]]),
+    q(19, `Who owns each producer of ${K2}, and when?`, ['ticket', K2, '--depth', '1'], (out) => incoming(K2).every((p) => new RegExp(`\\b${p}\\s+S${spr(p)}\\b`).test(out)), [FILE.e, FILE.s], [[FILE.e, cons(K2)], [FILE.s, `"key":"(${incoming(K2).join('|')})"`]]),
+    q(20, `Critical chain behind ${K1}: how many hops?`, ['ticket', K1], has(new RegExp(`\\b${hops(K1)} hops`)), [FILE.e], [[FILE.e, cons(K1)]]),
     q(21, `How many tickets need ${K3} (direct)?`, ['ticket', K3], has(new RegExp(`needed by\\D{0,3}\\b${outgoing(K3).length}\\b`)), [FILE.e, FILE.t, FILE.s], [[FILE.e, prod(K3)], [FILE.t, eq(K3)], [FILE.s, eq(K3)]]),
     q(22, `Is T-99999 in the plan?`, ['ticket', 'T-99999'], has(/not in the plan/i), [FILE.t], [[FILE.t, '"key":"T-99999"']]),
-    q(23, `How many points in total is ${people[1]} planned?`, ['person', people[1]], has(new RegExp(`total\\D{0,3}\\b${personTotal(people[1])}\\b`)), [FILE.s, FILE.t], [[FILE.s, `"owner":"${people[1]}"`], [FILE.t, `"v2_owner":"${people[1]}"`]]),
-    q(24, `Load per person in sprint ${S_ALT}?`, ['sprint', String(S_ALT)], (out) => Object.entries(sprintLoad(S_ALT)).every(([o, v]) => new RegExp(`${o}\\D{0,12}\\b${v}\\b`).test(out)), [FILE.s, FILE.t], [[FILE.s, `"sprint":${S_ALT}}`], [FILE.t, `"key":"(${[...m.sched].filter(([, s]) => s.sprint === S_ALT).map(([k]) => k).join('|')})"`]]),
+    q(23, `How many points in total is ${people[1]} planned?`, ['status', '--person', people[1]], has(new RegExp(`total\\D{0,3}\\b${personTotal(people[1])}\\b`)), [FILE.s, FILE.t], [[FILE.s, `"owner":"${people[1]}"`], [FILE.t, `"v2_owner":"${people[1]}"`]]),
+    q(24, `Load per person in sprint ${S_ALT}?`, ['status', '--sprint', String(S_ALT)], (out) => Object.entries(sprintLoad(S_ALT)).every(([o, v]) => new RegExp(`${o}\\D{0,12}\\b${v}\\b`).test(out)), [FILE.s, FILE.t], [[FILE.s, `"sprint":${S_ALT}}`], [FILE.t, `"key":"(${[...m.sched].filter(([, s]) => s.sprint === S_ALT).map(([k]) => k).join('|')})"`]]),
   ];
 
   // ---------- 3. measure ----------
@@ -127,7 +127,7 @@ function main() {
   const fileOut = (files: string[]) => [...new Set(files)].map((f) => lines[f].join('\n')).join('\n');
   const rows = Q.map((x) => { const r = run(x.args); return { ...x, out: r.out, grepOut: grepOut(x.grep), fileOut: fileOut(x.files), ok: !!x.check(r.out) }; });
   // Outputs with no ground-truth question: the per-session fixed overhead (the card the SessionStart hook prints) and self-description.
-  const fixed = [['card (session start, printed once per session)', run(['card']).out], ['explain', run(['explain']).out], ['explain whatif', run(['explain', 'whatif']).out], [`ticket ${K2} -v`, run(['ticket', K2, '-v']).out]];
+  const fixed = [['card (session start, printed once per session)', run(['maintain', 'card']).out], ['explain', run(['explain']).out], ['explain try', run(['explain', 'try']).out], [`ticket ${K2} -v`, run(['ticket', K2, '-v']).out]];
   const est = estimator(calibration);
   const shape = `plan: ${m.tickets.size} tickets, ${m.edges.length} links, ${m.evidence.length} evidence rows, ${m.findings.length} findings, last sprint ${LAST}, ${people.length} people; raw files: ${Object.values(FILE).map((f) => `${f} ${bytes(lines[f].join('\n'))} bytes ~${est(lines[f].join('\n'))} est tok`).join(', ')}; plan text ${bytes(fs.readFileSync(path.join(SCRATCH, 'plan/plan.md'), 'utf8'))} bytes (not used by any question: no CLI command answers from it)`;
   const block = reportBlock(rows, { calibration, shape, fixed });

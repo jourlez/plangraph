@@ -20,7 +20,7 @@ function repo() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-btime-'));
   tmps.push(d);
   execFileSync('git', ['init', '-q'], { cwd: d });
-  run(d, 'init');
+  run(d, 'setup', 'init');
   return d;
 }
 const bdir = (d: string) => path.join(d, '.plangraph');
@@ -35,7 +35,7 @@ test('(e) 16k ticket nodes build in linear time (4k vs 16k, min of 3)', () => {
     fs.writeFileSync(path.join(bdir(d), 'tickets.jsonl'), lines.join('\n') + '\n');
     adoptPlanDir(bdir(d));
     let best = Infinity;
-    for (let k = 0; k < reps; k++) { const t0 = performance.now(); run(d, 'build'); best = Math.min(best, performance.now() - t0); }
+    for (let k = 0; k < reps; k++) { const t0 = performance.now(); run(d, 'maintain', 'build'); best = Math.min(best, performance.now() - t0); }
     assert.equal(count(d, 'ticket'), n);
     return best;
   };

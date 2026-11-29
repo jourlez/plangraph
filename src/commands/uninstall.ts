@@ -1,4 +1,4 @@
-// plangraph uninstall [--yes]: undo what `init`, `githooks-install` and `docs-build` added to a repository, and nothing else.
+// plangraph setup uninstall [--yes]: undo what `init`, `githooks-install` and `docs-build` added to a repository, and nothing else.
 // Removed: the .githooks scripts that still equal the template plangraph wrote (a script you edited is kept), the .gitignore lines plangraph
 // wrote (plan directory and repository root), and, only after confirmation (--yes, or a typed y on a terminal), the local derived files: the
 // observation cache `cache/`, the index `plangraph.sqlite*` and the staging directory `.txn/`. The ignore lines of a derived file that is
@@ -55,7 +55,7 @@ function docsIgnoreLine(ctx: Ctx): string | null {
 function confirmed(ctx: Ctx, yes: boolean): boolean {
   if (yes) return true;
   if (!ctx.stdin.isTTY) return false;
-  ctx.io.out('remove the local cache and the index? they are rebuilt by plangraph build; type y to confirm, anything else to keep them:');
+  ctx.io.out('remove the local cache and the index? they are rebuilt by plangraph maintain build; type y to confirm, anything else to keep them:');
   let typed = '';
   try { typed = String(ctx.stdin.readTty ? ctx.stdin.readTty(16) : ctx.stdin.readLine ? ctx.stdin.readLine(16) : ctx.stdin.read(16)).trim().toLowerCase(); } catch { return false; }
   return typed === 'y';

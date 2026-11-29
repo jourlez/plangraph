@@ -81,7 +81,7 @@ const refKey = (type: string, id: string): string => JSON.stringify([type, id]);
 type Row = { a: string; a_type: string; rel: string; b: string; b_type: string };
 
 function refuseOld(db: Queryable): void {
-  if (db.older) throw new PlangraphError('STALE', 'the index was built by an older plangraph', { hint: 'run `plangraph build`' });
+  if (db.older) throw new PlangraphError('STALE', 'the index was built by an older plangraph', { hint: 'run `plangraph maintain build`' });
 }
 
 // A relation name and a node type are written into the statement as literals, never bound: with a literal SQLite compares it with the

@@ -50,4 +50,4 @@ export function trust(root: string, target: string, env: Env = process.env): str
 }
 
 /** The exact line the user must run to trust a target. */
-export const trustLine = (target: string): string => `plangraph trust ${target}`;
+export const trustLine = (target: string): string => `plangraph setup trust ${target}`;

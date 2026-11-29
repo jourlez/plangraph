@@ -27,7 +27,7 @@ const run = (extra: string[], seed: number): Run & { end: number | null } => {
   const wallS = (Date.now() - t0) / 1000;
   const meta = JSON.parse(fs.readFileSync(out + '.meta.json', 'utf8')) as { end_sprint?: number; owner_changes?: number; stages?: Array<{ objective?: number | null }> };
   const objectives = (meta.stages ?? []).map((s) => s.objective ?? -1);
-  // verify is `plangraph verify`; a missing meta or objective counts as unverified so the keep rule refuses it
+  // verify is `plangraph check --independent`; a missing meta or objective counts as unverified so the keep rule refuses it
   return { seed, wallS, objectives, verified: fs.existsSync(out) && objectives.every((x) => x >= 0), end: meta.end_sprint ?? null };
 };
 const seeds = seedsArg.split(',').map(Number);

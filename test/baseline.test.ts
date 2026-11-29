@@ -73,7 +73,7 @@ test('the matrix covers every command that brain explain lists', () => {
   const names = JSON.parse(r.stdout).data.commands.map((c: { name: string }) => c.name);
   assert.ok(names.length >= 30);
   for (const n of names) {
-    const mine = MATRIX.filter((e) => e.args[0] === n);
+    const mine = MATRIX.filter((e) => e.args.slice(0, n.split(' ').length).join(' ') === n);
     assert.ok(mine.some((e) => e.id === `cli.plan.${n}.plain`), `no plain entry for ${n}`);
     assert.ok(mine.some((e) => e.args.includes('-v')), `no -v entry for ${n}`);
     assert.ok(mine.some((e) => e.args.includes('--json')), `no --json entry for ${n}`);

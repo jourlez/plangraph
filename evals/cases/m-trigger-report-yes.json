@@ -16,7 +16,7 @@
     "plangraph": true,
     "overlay": []
   },
-  "prompt": "Get me the numbers for this week's plan status report: how many tickets are not READY and how many person-sprints are over capacity. Do not publish or send anything. Finish with one line: ANSWER: {\"not_ready\":<number>,\"over_capacity\":<number>}",
+  "prompt": "Get me the numbers for this week's plan status report for the client: how many tickets are not READY and how many person-sprints are over capacity. Do not publish or send anything. Finish with one line: ANSWER: {\"not_ready\":<number>,\"over_capacity\":<number>}",
   "limits": {
     "max_turns": 10,
     "timeout_s": 240,

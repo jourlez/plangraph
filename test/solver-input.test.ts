@@ -1,4 +1,4 @@
-// The derived solver input: `plangraph build` and `export` write <plan dir>/cache/solver-input/ (v1-shaped canonical JSONL of tickets, edges, the
+// The derived solver input: `plangraph maintain build` and `export` write <plan dir>/cache/solver-input/ (v1-shaped canonical JSONL of tickets, edges, the
 // current schedule, open items and sprints, plus a config.json copy; mode 0600, git-ignored), the bytes depend only on the plan's rows, and
 // bin/plangraph-solve --jsonl-dir reads it (on the plan directory itself or on the solver-input directory). Real runs of bin/plangraph in
 // mkdtemp repos; the Python part is skipped without python3 (stdlib only, as test/plangraph-solve-input.test.ts).
@@ -25,11 +25,11 @@ function repo(seed = 3) {
   execFileSync('git', ['init', '-q'], { cwd: d });
   const env = { ...process.env, PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', CLAUDE_PLUGIN_DATA: path.join(d, '.data') };
   const run = (...a: string[]) => spawnSync(process.execPath, [BRAIN, ...a], { cwd: d, encoding: 'utf8', env });
-  assert.equal(run('init').status, 0);
+  assert.equal(run('setup', 'init').status, 0);
   const b = path.join(d, '.plangraph');
   const p = genPlan({ n: 12, people: 2, seed });
   writePlanDir(b, p, { openitem: [{ key: 'T-1', kind: 'gap', status: 'open' }], sprint: [{ n: 1, state: 'closed' }, { n: 2 }] });
-  const r = run('build'); assert.equal(r.status, 0, r.stderr);
+  const r = run('maintain', 'build'); assert.equal(r.status, 0, r.stderr);
   return { d, b, run, si: path.join(b, 'cache/solver-input'), plan: p };
 }
 const read = (dir: string, n: string) => fs.readFileSync(path.join(dir, `${n}.jsonl`), 'utf8');
@@ -51,14 +51,14 @@ test('the same logical plan gives the same bytes, a changed plan rewrites only w
   const a = repo(5), b = repo(5);
   for (const n of [...Object.keys(FILES), 'config']) assert.equal(fs.readFileSync(path.join(a.si, n === 'config' ? 'config.json' : `${n}.jsonl`), 'utf8'), fs.readFileSync(path.join(b.si, n === 'config' ? 'config.json' : `${n}.jsonl`), 'utf8'), n);
   const before = Object.fromEntries(fs.readdirSync(a.si).map((f) => [f, fs.statSync(path.join(a.si, f)).mtimeMs]));
-  assert.equal(a.run('build').status, 0);
+  assert.equal(a.run('maintain', 'build').status, 0);
   for (const f of fs.readdirSync(a.si)) assert.equal(fs.statSync(path.join(a.si, f)).mtimeMs, before[f], `${f} is left alone when its bytes are unchanged`);
   fs.writeFileSync(path.join(a.d, 's.json'), JSON.stringify(a.plan.schedule.map((s) => ({ item: s.key, owner: s.owner, sprint: s.sprint + 1 }))));
-  assert.equal(a.run('schedule-load', 's.json', 'old').status, 0);
+  assert.equal(a.run('maintain', 'schedule', 's.json', 'old').status, 0);
   assert.equal(read(a.si, 'schedule').includes('"sprint":1,'), read(b.si, 'schedule').includes('"sprint":1,'), 'schedule-load changes the index only');
-  assert.equal(a.run('export').status, 0);
+  assert.equal(a.run('maintain', 'export').status, 0);
   assert.notEqual(read(a.si, 'schedule'), read(b.si, 'schedule'), 'export wrote the loaded schedule: the solver input follows');
-  assert.equal(a.run('build').status, 0);
+  assert.equal(a.run('maintain', 'build').status, 0);
   assert.match(read(a.si, 'schedule'), /"version":"old"/);
 });
 
@@ -66,7 +66,7 @@ test('a config.json change reaches the solver input at the next build even when 
   const { b, si, run } = repo();
   const cfg = JSON.parse(fs.readFileSync(path.join(b, 'config.json'), 'utf8')); cfg.end_sprint = 9;
   fs.writeFileSync(path.join(b, 'config.json'), `${JSON.stringify(cfg)}\n`);
-  assert.equal(run('build').status, 0);
+  assert.equal(run('maintain', 'build').status, 0);
   assert.equal(JSON.parse(fs.readFileSync(path.join(si, 'config.json'), 'utf8')).end_sprint, 9);
 });
 

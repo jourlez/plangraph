@@ -1,4 +1,4 @@
-$ plangraph identity propose
+$ plangraph status --identities --propose
 exit: 0
 --- stdout
 0 proposed, 0 ambiguous

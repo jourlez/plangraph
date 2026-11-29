@@ -58,9 +58,9 @@ test('PLANGRAPH_STRICT_OUT=0 turns strict output off under the test runner; the 
 
 test('PLANGRAPH_CARD=off silences the session card; the old variable does not', async () => {
   const d = tmp(); execFileSync('git', ['init', '-q'], { cwd: d });
-  assert.equal((await run(d, ['init'])).code, 0); assert.equal((await run(d, ['build'])).code, 0);
-  assert.deepEqual((await run(d, ['card', '--if-present'], { PLANGRAPH_CARD: 'off' })).out, []);
-  assert.notDeepEqual((await run(d, ['card', '--if-present'], { [OLD('CARD')]: 'off', PLANGRAPH_CARD: 'auto' })).out, []);
+  assert.equal((await run(d, ['setup', 'init'])).code, 0); assert.equal((await run(d, ['maintain', 'build'])).code, 0);
+  assert.deepEqual((await run(d, ['maintain', 'card', '--if-present'], { PLANGRAPH_CARD: 'off' })).out, []);
+  assert.notDeepEqual((await run(d, ['maintain', 'card', '--if-present'], { [OLD('CARD')]: 'off', PLANGRAPH_CARD: 'auto' })).out, []);
 });
 
 test('PLANGRAPH_SOLVE_SCRIPT overrides the solver script of the launcher; the old variable does not', { skip: process.platform === 'win32' }, () => {

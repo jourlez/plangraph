@@ -25,13 +25,13 @@ before(() => {
   for (const d of ['home', 'data', 'repo']) fs.mkdirSync(path.join(BASE, d));
   REPO = path.join(BASE, 'repo');
   execFileSync('git', ['init', '-q'], { cwd: REPO, env: env() });
-  assert.equal(run('init').status, 0);
+  assert.equal(run('setup', 'init').status, 0);
   const B = path.join(REPO, '.plangraph');
   fs.writeFileSync(path.join(B, 'tickets.jsonl'), jl([{ key: 'T-1', sp: 3, verdict: 'READY', summary: 's' }]));
   fs.writeFileSync(path.join(B, 'schedule.jsonl'), jl([{ key: 'T-1', owner: 'Ana', sprint: 1 }]));
   adoptPlanDir(B);
   fs.writeFileSync(path.join(REPO, 'issue.json'), JSON.stringify({ 'T-1': { fields: { summary: 'x', description: 'y' } } }));
-  assert.equal(run('build').status, 0);
+  assert.equal(run('maintain', 'build').status, 0);
 });
 after(() => { fs.rmSync(BASE, { recursive: true, force: true }); });
 
@@ -41,11 +41,11 @@ const clean = (s: string, what: string) => {
   assert.doesNotMatch(s, /[\u001b\r]/, what);
 };
 
-test('units, jira-text and report echo a hostile --out as one sanitized line', () => {
+test('units, ingest jira text and report echo a hostile --out as one sanitized line', () => {
   const cases = [
-    { args: ['units', '--keys', 'T-1', '--out', EVIL], shown: oneLine(EVIL, 200) },
-    { args: ['jira-text', 'T-1', '--out', `${EVIL}-j`, '--from-json', 'issue.json'], shown: null }, // --from-json prints a count only
-    { args: ['report', '--out', `${EVIL}-r`], shown: oneLine(`${EVIL}-r/report.md`, 200), mk: `${EVIL}-r` },
+    { args: ['maintain', 'units', '--keys', 'T-1', '--out', EVIL], shown: oneLine(EVIL, 200) },
+    { args: ['ingest', 'jira', 'text', 'T-1', '--out', `${EVIL}-j`, '--from-json', 'issue.json'], shown: null }, // --from-json prints a count only
+    { args: ['docs', 'report', '--out', `${EVIL}-r`], shown: oneLine(`${EVIL}-r/report.md`, 200), mk: `${EVIL}-r` },
   ];
   for (const c of cases) {
     if (c.mk) fs.mkdirSync(path.join(REPO, c.mk), { recursive: true });

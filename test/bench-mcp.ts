@@ -4,7 +4,7 @@
 // --check compares the block with the one between the MCP-BENCH markers of docs/MCP.md (or FILE) and exits 1 on drift; it never writes.
 // 1. the up-front cost (bound: 3,500 characters of tools/list): bytes of the tools/list result (what a client without deferred tool loading puts in context every session)
 //    and of the initialize result; 2. the per-call cost on the token benchmark's plan (test/bench-tokens.ts, 1400 tickets): for each
-//    of its 24 questions that one of the tools can answer (ticket, ready), the CLI answer vs the MCP tool text and the whole
+//    of its 24 questions that one of the tools can answer (ticket), the CLI answer vs the MCP tool text and the whole
 //    JSON-RPC reply line. est tok = ceil(chars/4 x factor) from test/token-calibration.json (UNVERIFIED until the owner calibrates it).
 // Prints a markdown block; docs/MCP.md holds a copy. Limits: what a client adds around a tool result (tool-use framing, the
 // mcp__server__tool name) is client-specific and not measured; no live model call is made.
@@ -29,9 +29,9 @@ const est = estimator(loadCalibration());
 /** @type {Array<[number | string, string, Record<string, unknown>, string[]]>} */
 /** One measured call: bench question id (or a label), tool, tool arguments, the matching CLI argv. */
 type Call = [number | string, string, Record<string, unknown>, string[]];
-const Q: Call[] = [[1, 'ticket', { key: 'T-700' }, ['ticket', 'T-700']], [4, 'ready', { key: 'T-700' }, ['ready', 'T-700']], [15, 'ticket', { key: 'T-1200' }, ['ticket', 'T-1200']],
+const Q: Call[] = [[1, 'ticket', { key: 'T-700' }, ['ticket', 'T-700']], [15, 'ticket', { key: 'T-1200' }, ['ticket', 'T-1200']],
   [21, 'ticket', { key: 'T-20' }, ['ticket', 'T-20']], [22, 'ticket', { key: 'T-99999' }, ['ticket', 'T-99999']]];
-const EXTRA: Call[] = [['whatif (no bench question)', 'whatif', { key: 'T-700', sprint: 3 }, ['whatif', 'T-700', '--sprint', '3']]];
+const EXTRA: Call[] = [['try (no bench question)', 'try', { key: 'T-700', sprint: 3 }, ['try', 'T-700', '--sprint', '3']]];
 
 const lines = [JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'bench', version: '0' } } }),
   JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),

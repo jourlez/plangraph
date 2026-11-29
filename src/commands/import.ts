@@ -1,4 +1,4 @@
-// plangraph import --sys S FILE... [--tenant ALIAS] [--ledger FILE]: turn data another tool saved to a file (a Jira issue export, a superpowers plan,
+// plangraph ingest saved --sys S FILE... [--tenant ALIAS] [--ledger FILE]: turn data another tool saved to a file (a Jira issue export, a superpowers plan,
 // a plangraph-ext-batch@1 batch) into observations in the uncommitted cache <dir>/cache/<S>.jsonl (git-ignored, mode 0600). No network, no
 // credentials. An observation is advisory: this command never writes tickets, edges, schedule or any other plan file, and never prints text
 // from the input. Re-importing the same input gives the same cache bytes (the `seen` day aside).
@@ -34,7 +34,7 @@ function ignoreCache(ctx: Ctx): void {
 async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; ledger?: string }>): Promise<number> {
   const { providerOf, MAX_INPUT_BYTES, MAX_OBSERVATIONS, OBS_COLUMNS, obsProblem } = await import('../../lib/graph/provider.ts');
   const v = args.values, files = args.positionals;
-  if (!v.sys || !files.length) throw usage('usage: plangraph import --sys jira|sp|generic|github FILE... [--tenant ALIAS] [--ledger FILE]');
+  if (!v.sys || !files.length) throw usage('usage: plangraph ingest saved --sys jira|sp|generic|github FILE... [--tenant ALIAS] [--ledger FILE]');
   const provider = providerOf(v.sys);
   if (!provider) throw usage(`unknown provider ${oneLine(v.sys, 40)}; known: generic, github, jira, sp`);
   if (v.ledger !== undefined && (v.sys !== 'sp' || files.length !== 1)) throw usage('--ledger goes with --sys sp and exactly one plan file');

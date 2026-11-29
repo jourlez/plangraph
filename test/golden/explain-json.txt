@@ -1,5 +1,5 @@
 $ plangraph explain ticket --json
 exit: 0
 --- stdout
-{"v":2,"cmd":"explain","ok":true,"exit":0,"data":{"commands":[{"name":"ticket","summary":"one ticket: size, status, verdict, placement, needs, findings, evidence","positionals":[1,1],"options":[],"writes":"none"}],"exit":{"0":"ok","1":"negative answer","2":"usage or data error","3":"environment missing","4":"refused","5":"internal error"}},"fresh":null,"next":[]}
+{"v":2,"cmd":"explain","ok":true,"exit":0,"data":{"commands":[{"name":"ticket","summary":"KEY [--depth N] [--jira FILE]: everything about one ticket in one call: status and owner, can it start and why, what it needs and what needs it, the longest chain, repos, requirements and decisions","positionals":[1,1],"options":[{"name":"depth","type":"integer"},{"name":"jira","type":"string"}],"writes":"none","risk":"read"}],"exit":{"0":"ok","1":"negative answer","2":"usage or data error","3":"environment missing","4":"refused","5":"internal error"}},"fresh":null,"next":[]}
 --- stderr

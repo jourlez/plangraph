@@ -10,7 +10,7 @@ Goal: the best planning memory for AI coding agents. Hard rules, in priority ord
 6. **Determinism.** Same input gives byte-identical output. Sort with plain `<` comparison (not localeCompare). Seeded RNG only (`rng` from the fixtures file; copy the tiny function into lib if the module needs randomness).
 7. **Merge-friendly data.** Text files are JSONL, one record per line, sorted by primary key, canonical key order, `\n` endings, trailing newline.
 
-Exhaustive small-scope suite: `npm run assure` (minutes; `test/assure/`) checks verify, check/verify CLI agreement, whatif/proposeMove, whatif --relieve, merge, stale, ready (single and bulk), forecast gates and the canonical round trip against clean-room oracles on EVERY instance up to small bounds (each file's header states them; a reduced variant runs in every `npm test` run as `test/assure.test.ts`). It is exhaustive within those bounds, not a proof beyond them.
+Exhaustive small-scope suite: `npm run assure` (minutes; `test/assure/`) checks `lib/verify`, `check` against `check --independent` agreement, `try` (`proposeMove`), `try --relieve`, merge, stale, ready (single and bulk), forecast gates and the canonical round trip against clean-room oracles on EVERY instance up to small bounds (each file's header states them; a reduced variant runs in every `npm test` run as `test/assure.test.ts`). It is exhaustive within those bounds, not a proof beyond them.
 
 CI (`.github/workflows/ci.yml`) runs parallel jobs so that no job is long: `unit` (ubuntu; every test file but the slow no-coverage group,
 with the coverage floors), `slow` (ubuntu with uv; smoke, then the solver, evals and icon tests, which reach no `lib/` or `src/` code the
@@ -52,14 +52,14 @@ Ownership: each worker edits ONLY the files assigned to it (new files under `lib
 
 Model shape (`lib/model.ts`): `{ tickets: Map<key,row>, edges: [{consumer,producer,kind,note}], prods: Map<consumer,[producer]>, cons: Map<producer,[consumer]>, sched: Map<key,{owner,sprint}> (current schedule), config, findings, evidence, learnings, refs }`. `config.caps[person] ?? config.caps.default` is capacity in story points per person per sprint (`capOf`). `ticket.sp` is story points. A link "consumer needs producer". **Strict handoff rule:** `sprint[consumer] >= sprint[producer] + (owner[consumer] !== owner[producer] ? 1 : 0)`: another person's output must land in an earlier sprint; the same person may share the sprint.
 
-**Verify gate and slot** (1.0): `verify` also reports `SPRINT_CLOSED` (an error) and `BLOCKED` (a warning: listed, exit 0, an error only with `--strict`, as in `whatif`). A schedule row is checked only when its ticket is not done, not frozen, and its sprint is `first_sprint` or later. `SPRINT_CLOSED`: the row sits in a sprint whose state is `closed`. `BLOCKED`: the ticket has an open `held_by` item (or an open finding) or a verdict other than READY. A done ticket in a past sprint is never flagged. `whatif` reads the same two predicates (`blockedRow`, `closedSprintRow` in `lib/graph/blockers.ts`) and the Python `verify` in `bin/plangraph-solve` mirrors `SPRINT_CLOSED` (sprint states from the index or `sprints.jsonl`) and the solver never places a free ticket in a closed sprint; it ignores `BLOCKED`, since a ticket waiting on an open item is normally planned.
+**Verify gate and slot** (1.0): `check --independent` also reports `SPRINT_CLOSED` (an error) and `BLOCKED` (a warning: listed, exit 0, an error only with `--strict`, as in `try`). A schedule row is checked only when its ticket is not done, not frozen, and its sprint is `first_sprint` or later. `SPRINT_CLOSED`: the row sits in a sprint whose state is `closed`. `BLOCKED`: the ticket has an open `held_by` item (or an open finding) or a verdict other than READY. A done ticket in a past sprint is never flagged. `try` reads the same two predicates (`blockedRow`, `closedSprintRow` in `lib/graph/blockers.ts`) and the Python verifier in `bin/plangraph-solve` mirrors `SPRINT_CLOSED` (sprint states from the index or `sprints.jsonl`) and the solver never places a free ticket in a closed sprint; it ignores `BLOCKED`, since a ticket waiting on an open item is normally planned.
 
 **Whatif gate and slot** (0.5.0): `BLOCKED` when the moved ticket has an open `held_by` item or a verdict other than READY (a warning; a stop under `--strict`), `SPRINT_CLOSED` when the target sprint's state is `closed` or its `end` is before today (a stop). Neither is repairable by moving tickets, so a stop gives no suggestion. The result may carry one `touches:` line (at most 40 estimated tokens) from a depth-2 walk over trace and identity relations (group, info and extension relations are never read); it never changes a verdict.
 
-**Frozen history** (stated once, in `lib/frozen.ts`; `bin/plangraph-solve` mirrors it and `test/frozen.test.ts` compares the two on a grid; verify, `whatif` (STARTED and the tickets a
-repair may move), `proposeMove` and `--relieve` all read this one predicate. In `plangraph whatif`, a closed ticket, a ticket below
+**Frozen history** (stated once, in `lib/frozen.ts`; `bin/plangraph-solve` mirrors it and `test/frozen.test.ts` compares the two on a grid; `check --independent`, `try` (STARTED and the tickets a
+repair may move), `proposeMove` and `--relieve` all read this one predicate. In `plangraph try`, a closed ticket, a ticket below
 `frozen_before_sprint` or one frozen by the caller is a hard `STARTED` stop; `In Progress` always warns (`STARTED`, warn: someone
-started it, whatever `frozen_statuses` says; `plangraph init` writes `["Done"]`), and so does any status listed in `frozen_statuses` (a
+started it, whatever `frozen_statuses` says; `plangraph setup init` writes `["Done"]`), and so does any status listed in `frozen_statuses` (a
 stop under `--strict`); only a listed status is frozen for verify, the solver, repairs and relief). CLOSED: an
 `sp:` task with `impl_status` done, or a ticket whose `jira_status` is `Done` or in `closed_statuses`. FROZEN (keeps its slot): closed, or
 `jira_status` in `frozen_statuses` (only what config lists), or `--freeze` / `opts.frozen`, or a current sprint below `frozen_before_sprint`.
@@ -67,9 +67,9 @@ A constraint exists only where at least one side is FREE: a link whose producer 
 finished producer cannot be late); a link between two frozen tickets is a fixed fact, never a violation and never a constraint; every other
 link obeys the strict handoff rule. A person-sprint cell's capacity binds only its free load, which must fit in `max(0, cap - frozen load)`:
 a cell of frozen tickets only is never over capacity, and no free story point joins a cell whose frozen load already reaches cap (a 0-SP
-ticket may). `plangraph verify`/`check`, `plangraph whatif` (and `--relieve`), `plangraph ready` and the solver all apply this rule, and the solver never
-moves a frozen ticket or delays a consumer because of a closed producer's slot. `plangraph verify FILE` checks the file against the frozen
-tickets of the current schedule (`FROZEN_MOVED KEY was O Sn, now ...` for each one it moves or drops), and `plangraph schedule-load FILE NAME`
+ticket may). `plangraph check --independent`/`check`, `plangraph try` (and `--relieve`), `plangraph ticket` and the solver all apply this rule, and the solver never
+moves a frozen ticket or delays a consumer because of a closed producer's slot. `plangraph check --independent FILE` checks the file against the frozen
+tickets of the current schedule (`FROZEN_MOVED KEY was O Sn, now ...` for each one it moves or drops), and `plangraph maintain schedule FILE NAME`
 refuses such a file (exit 4, `refusing to load: the schedule moves N frozen ticket(s) (KEYS); a frozen ticket keeps its slot`, nothing
 written; there is no override flag: unfreeze the ticket in the data first).
 
@@ -87,37 +87,37 @@ Exit codes:
 | code | meaning |
 |---|---|
 | 0 | ok |
-| 1 | a negative verdict: `check`, `verify`, `ready`, `whatif`, `doctor` found a problem |
+| 1 | a negative verdict: `check`, `check --independent`, `status --ready`, `try` or `setup doctor` found a problem |
 | 2 | usage or data error: unknown command or option, missing or bad argument, unreadable or invalid input file, no index, corrupt index, `export` over a stale index, data format too new for a writing command |
 | 3 | environment missing: Node older than 26.0 (with `--if-present`, any command: exit 0 and one line `plangraph: needs Node >= 26.0, found <v>; install Node 26` instead), Jira credentials or configuration missing or rejected |
-| 4 | refused: a plan directory outside the repository (absolute, or escaping it through `..` or a symlink), a write target that is a symlink, not a regular file or outside the repository (nothing is written), a whatif write that would add violations |
+| 4 | refused: a plan directory outside the repository (absolute, or escaping it through `..` or a symlink), a write target that is a symlink, not a regular file or outside the repository (nothing is written), a `record repair` write that would add violations |
 | 5 | unexpected internal error (`error: internal error: ...`) |
 
-Clock: every date the commands print or store (`closed_at` of `open-items --close`, `imported_at` of `jira-import`, `fetched_at` of
-`jira-pull`) comes from `ctx.now()`. `SOURCE_DATE_EPOCH` (whole seconds since the epoch, digits only; anything else is ignored) makes
+Clock: every date the commands print or store (`closed_at` of `record open-item --close`, `imported_at` of `ingest jira import`, `fetched_at` of
+`ingest jira pull`) comes from `ctx.now()`. `SOURCE_DATE_EPOCH` (whole seconds since the epoch, digits only; anything else is ignored) makes
 that clock fixed, so a run is reproducible: the same value gives the same bytes and card fingerprint. Lock, temp-file and timeout code
 keeps the real clock. The golden tests force their own value whatever the parent environment says.
 
 `plangraph check` and the CI gate: `check` exits 1 on any strict-rule violation, person-sprint over cap, loop, or **unplaced ticket** (a ticket with no valid
-schedule row; an `sp:` task is exempt until someone places it). Its one line adds ` | unplaced N (plangraph verify lists them)` only when N > 0, and
+schedule row; an `sp:` task is exempt until someone places it). Its one line adds ` | unplaced N (plangraph check --independent lists them)` only when N > 0, and
 `--json` data is `{ tickets, links, violations, overCap, loopFree, lastSprint, unplaced }` (`tickets` counts the placed ones, as the line does). N is
-`plangraph verify`'s own UNPLACED count (check calls `verifyPlan`, the function behind the card's violation count), so `verify` exiting 1 on UNPLACED
+`plangraph check --independent`'s own UNPLACED count (check calls `verifyPlan`, the function behind the card's violation count), so `check --independent` exiting 1 on UNPLACED
 and `check` saying all is well can no longer both happen.
 
-Session hook: `plangraph card --if-present` (with or without `--refresh`) prints nothing and exits 0 whenever anything fails: a too-old Node, a bad
+Session hook: `plangraph maintain card --if-present` (with or without `--refresh`) prints nothing and exits 0 whenever anything fails: a too-old Node, a bad
 `.plangraphrc`, a refused plan directory (`PLANGRAPH_DIR` or `--dir` absolute or escaping), a missing or corrupt index, a bad option, or any
 thrown error. On success it prints the card (a last `STALE:` line when the index is stale). With no index but plan data present (the plangraph
 directory resolves inside the repository and holds `tickets.jsonl` or `config.json`) it prints ONE fixed first-use line instead, still exit 0:
-`plangraph: plan data found in <dir> but no index: run plangraph build` (`<dir>` is the plan directory relative
+`plangraph: plan data found in <dir> but no index: run plangraph maintain build` (`<dir>` is the plan directory relative
 to the repository, one sanitized line; nothing from the data files is in it). The line is decided from `lstat` and sizes only, with no git process;
 the hook never writes or builds. It stays silent (exit 0) for no plangraph, a plan directory with no data file, a newer format, and every
 refusal above plus a symlink, FIFO, directory, unreadable or over-cap data file, `config.json` or `format.json`, a bad `format.json`, and anything
-at the index path. A manual `plangraph card` is unchanged (`error: no index`, exit 2). Only `card` has
+at the index path. A manual `plangraph maintain card` is unchanged (`error: no index`, exit 2). Only `card` has
 this guarantee: other commands given `--if-present` still report errors (it only suppresses their STALE warning).
 
 Errors print `error: <what>` on stderr, optionally `hint: <what to do>` (prose), and always a last line `try: <exact command>`
-(the error table in `src/errors.ts`: a hint that names a `plangraph ...` command becomes the try line; otherwise `plangraph init` when there is no
-plan directory, `plangraph build` for a missing index, `plangraph doctor` for environment and internal errors, else `plangraph explain <the command that failed>`). A mistyped command gets
+(the error table in `src/errors.ts`: a hint that names a `plangraph ...` command becomes the try line; otherwise `plangraph setup init` when there is no
+plan directory, `plangraph maintain build` for a missing index, `plangraph setup doctor` for environment and internal errors, else `plangraph explain <the command that failed>`). A mistyped command gets
 `did you mean <name>?` (edit distance at most 2); the command list itself is `plangraph explain`. A line never carries a newline or a forged
 `<untrusted>` tag from the data, and untrusted text never reaches the try line. Commands print through `ctx.io.out(line)`, which takes
 exactly one line: a line break of any kind (LF, CR, VT, FF, NEL, U+2028, U+2029) is a programmer error that fails the tests
@@ -128,13 +128,13 @@ carries a line injection.
 `plangraph explain [COMMAND] [--json]` describes the CLI from the registry (summary, options, argument count, `writes` class, exit codes),
 bounded (the full list under 400 estimated tokens). `--json` on any command prints exactly one v2 envelope on stdout
 `{"v":2,"cmd","ok","exit","data","fresh","next"}`, also when the command printed nothing (`data` is `{ "lines": [] }`) and when it failed
-(the error lines stay on stderr; `cmd` is null for an unknown command; `test/json-envelope.test.ts` runs every registered command): `data` is structured for `sprint`, `ready` (one ticket or the bulk form), `whatif` (dry run, also `--relieve`), `verify` and
+(the error lines stay on stderr; `cmd` is null for an unknown command; `test/json-envelope.test.ts` runs every registered command): `data` is structured for `status --sprint`, `status --ready` (one ticket or the bulk form), `try` (dry run, also `--relieve`), `check --independent` and
 `explain`, and `{ "lines": [...] }` for the others (card and bundle included: their prepared text, line by line); `fresh` is `{ "fp", "built" }` (first 8 hex of the source fingerprint of the text
 now and of the text the index was built from; they differ when the index is stale) or null when the command read no index; `next` holds
 0 to 3 exact follow-up commands, built only from shell-safe values.
 
-Bulk ready (`plangraph ready --person NAME --sprint N`, either filter alone or both, never with a KEY): the scope is every ticket placed with
-that owner (resolved like `whatif --to`: exact, else a unique case-insensitive match, else a unique first name; anything else is a usage
+Bulk ready (`plangraph status --ready --person NAME --sprint N`, either filter alone or both, never with a KEY): the scope is every ticket placed with
+that owner (resolved like `try --to`: exact, else a unique case-insensitive match, else a unique first name; anything else is a usage
 error that never echoes the name) and/or in that sprint. Each ticket of the scope is exactly one of ready, done or not ready, by
 `lib/ready.ts` `readyScope` over the shared `readySet` (no second implementation; `test/assure/ready.assure.ts` checks it against a
 clean-room oracle on every small instance). Text: one count line first (`<owner> S<n>: ready R of T, done D, not ready N (waiting on
@@ -144,9 +144,9 @@ done keys, and the freshness note. Exit 0 when at least one ticket may start, 1 
 `person`, `sprint`, `total`, `counts`, and the lists `ready`, `done`, `notReady`, `waiting`, `openItems` (`{key, kinds}`), `verdict`
 (`{key, verdict}`), each capped at 2000 (the counts are never capped). A KEY together with a filter, or neither, is a usage error.
 
-Relieve (`plangraph whatif --relieve NAME --sprint N [--earlier] [--owner-change]`, read-only, never with a KEY; `--to`, `--apply-plan` and
-`--write` are usage errors; `--slip` is implied and `--strict` has no effect: frozen tickets never move): `lib/whatif.ts` `relieve`.
-The name resolves like `whatif --to`. Move space: only the tickets of that cell move, each once, to one slot: the same owner in a later
+Relieve (`plangraph try --relieve NAME --sprint N [--earlier] [--owner-change]`, read-only, never with a KEY; `--to`, `--apply-plan` and
+`--write` are usage errors; `--slip` is implied and `--strict` has no effect: frozen tickets never move): `lib/whatif.ts` `relieve` (behind `try --relieve`).
+The name resolves like `try --to`. Move space: only the tickets of that cell move, each once, to one slot: the same owner in a later
 sprint; with `--earlier` an earlier one; with `--owner-change` another person (an owner or a caps person) in sprint N or later (earlier too
 with both flags); every sprint in first_sprint..end_sprint. Frozen tickets stay (the one predicate of `lib/frozen.ts`: closed statuses,
 an `sp:` task with impl_status done, frozen_statuses as config lists them, N below frozen_before_sprint). Frozen history: only the free load of the cell must fit in max(0, cap -
@@ -158,10 +158,10 @@ before; an internal error otherwise). Choice: fewest moves, then least total |to
 (moves sorted by key, compared by key, owner, sprint). Search: subsets by size, depth-first assignment with a bound; budget 1,000,000
 steps, each subset step and slot try (`RELIEVE_BUDGET`; `nodes` in --json is what was spent); when it is hit the header says `search budget ... hit: not proven minimal` or `no relief found within the
 search budget ...; not proven impossible`. Text: `RELIEF: <owner> S<n> L/C -> A/C with k moves (slip s, o owner changes)`, one line per
-move with its exact `plangraph whatif` dry-run command (or `no shell-safe command` when a key or name is not shell-safe), in an order where
-each passes `plangraph whatif` alone on the plan so far (else a note that the moves only work together and that plangraph cannot apply moves
-together, since `whatif --apply-plan` applies one move with its own repair; the safe path is a hand-edited schedule checked with `plangraph
-verify FILE` and loaded with `plangraph schedule-load`), then the dry-run note; `NO RELIEF`
+move with its exact `plangraph try` dry-run command (or `no shell-safe command` when a key or name is not shell-safe), in an order where
+each passes `plangraph try` alone on the plan so far (else a note that the moves only work together and that plangraph cannot apply moves
+together, since `record repair --apply-plan` applies one move with its own repair; the safe path is a hand-edited schedule checked with `plangraph
+check --independent FILE` and loaded with `plangraph maintain schedule`), then the dry-run note; `NO RELIEF`
 lists the reasons (FROZEN, NO_SLOT, LINKS, FULL, then NOT_ENOUGH, NO_ROOM (`the targets have room for X of Y SP`: the target cells
 together have less room than the excess) or CONFLICT) with 5 example keys (`-v` 50) and the flags to try (never `--earlier` when N is
 first_sprint); `OK:
@@ -170,74 +170,74 @@ first_sprint); `OK:
 `allowed`, `moves` (with `command`), `reasons`; `next` holds the move commands, or the relieve command with a wider flag.
 `test/assure/relieve.assure.ts` checks it against a clean-room brute force on every small instance (minimality, validity, order).
 
-Find (`plangraph whatif KEY --find [--earlier] [--owner-change] [--strict]`, read-only; `--to`, `--sprint`, `--relieve`, `--apply-plan` and
+Find (`plangraph try KEY --find [--earlier] [--owner-change] [--strict]`, read-only; `--to`, `--sprint`, `--relieve`, `--apply-plan` and
 `--write` are usage errors; `--slip` is implied): `lib/whatif.ts` `findSlots`. Slot space (relieve's for one ticket): the same owner in
 every later sprint; with `--earlier` an earlier one; with `--owner-change` every other person (an owner or a caps person) in the current
 sprint or later (earlier too with both); sprints first_sprint..end_sprint; at most `FIND_MAX` (5000) slots are tried. A slot is valid when
-`whatif` says OK (a STARTED warning keeps it, marked; `--strict` makes it a stop) and, applied to a copy, verifyPlan finds nothing it did not
+`try` says OK (a STARTED warning keeps it, marked; `--strict` makes it a stop) and, applied to a copy, verifyPlan finds nothing it did not
 already find (an internal error otherwise). Ranked by |to sprint - current sprint|, the same owner first, the least load on the target cell,
 owner name, sprint. Text: `FIND KEY (O Sn): V valid slots of T tried (space); best: S5 Ana (no change), ...`, the best 5 (`-v` 20) with
-slip, load and the exact `plangraph whatif` dry-run command, then the dry-run note; none valid: the reason counts and the flags to try; a key
-whatif stops with STARTED: `no slot: KEY keeps its slot (STARTED: ...)`. Exit 0 when a slot is valid, 1 otherwise. `--json` data: `key`,
+slip, load and the exact `plangraph try` dry-run command, then the dry-run note; none valid: the reason counts and the flags to try; a key
+`try` stops with STARTED: `no slot: KEY keeps its slot (STARTED: ...)`. Exit 0 when a slot is valid, 1 otherwise. `--json` data: `key`,
 `status` (`found`, `none`, `frozen`, `unknown`), `from`, `tried`, `valid`, `allowed`, `searchComplete`, `slots` (up to 200, with `command`),
 `reasons` ({code: count}); `next` holds the best three commands. `test/assure/find.assure.ts` checks it against a clean-room brute force.
 
-Session card (`plangraph card`, the SessionStart hook): a pure function of the data, byte-identical across runs (no clock, no age, no
+Session card (`plangraph maintain card`, the SessionStart hook): a pure function of the data, byte-identical across runs (no clock, no age, no
 modification time): `plangraph <fp> | N tickets, M links, S<first>-S<last>, P people`, verdicts, over-cap, findings, the steer
-line `plan questions: use plangraph (ticket, ready, whatif, blockers, sprint, person); do not read <plan dir>/*.jsonl` (lib/steer.ts; the
-directory as the repo configures it, default `.plangraph`), and a last `STALE: index older than text, run \`plangraph build\`` line only when the fingerprint check fails.
+line `plan questions: use plangraph (ticket, status, try, check); do not read <plan dir>/*.jsonl` (lib/steer.ts; the
+directory as the repo configures it, default `.plangraph`), and a last `STALE: index older than text, run \`plangraph maintain build\`` line only when the fingerprint check fails.
 
 Plan directory: `--dir`, else a non-empty `PLANGRAPH_DIR`, else `{"dir": "..."}` in `.plangraphrc` at the repository root, else `.plangraph`. It must be
 a relative path inside the repository: an absolute or escaping directory is refused with exit 4 (`plan directory is outside the repository`), and so is a name with whitespace, a control character or any of `* ? [ ] \ ! # "` (`plan directory name has a character that is not allowed`; the merge driver is only wired for names made of `A-Z a-z 0-9 . _ / -`), except under
-`plangraph card --if-present`, which stays silent with exit 0.
+`plangraph maintain card --if-present`, which stays silent with exit 0.
 
 Staleness: the index stores a source fingerprint (sha256 of the index source files: the eight text files of format 1, always, and each of the seven graph files of `docs/FORMAT.md` section 7 that is present; a missing graph file adds no bytes, so a directory without graph files keeps the fingerprint 0.3.0 computed). When the text no longer matches,
-index-reading commands still answer, and print `STALE: the text files changed since the index was built; run \`plangraph build\`` on stderr
-(once), unless `--if-present` is given. `plangraph export` rewrites the text from the index and records the new fingerprint, so the next query
-is not stale; it refuses a stale index (exit 2, hint `plangraph build`), because writing it would overwrite the edited text. `schedule-load`
-and `whatif --write` change only the index, so export after them goes ahead. `plangraph forecast` also warns when `open-items.jsonl` is newer than the index; the card uses the fingerprint only (no modification times).
+index-reading commands still answer, and print `STALE: the text files changed since the index was built; run \`plangraph maintain build\`` on stderr
+(once), unless `--if-present` is given. `plangraph maintain export` rewrites the text from the index and records the new fingerprint, so the next query
+is not stale; it refuses a stale index (exit 2, hint `plangraph maintain build`), because writing it would overwrite the edited text. `maintain schedule`
+and `record repair --write` change only the index, so export after them goes ahead. `plangraph forecast` also warns when `open-items.jsonl` is newer than the index; the card uses the fingerprint only (no modification times).
 
-Index integrity: the fingerprint covers the text only, so `plangraph build` also stores a content digest (sha256 over every row of every
+Index integrity: the fingerprint covers the text only, so `plangraph maintain build` also stores a content digest (sha256 over every row of every
 table of `plangraph.sqlite`, `index_meta` included except the digest row, in a canonical order: primary key, then every column) in `index_meta`
-under `content_digest`. Every index open (every index-reading command, `whatif --write`, `schedule-load`, `export`, and the session hook's
+under `content_digest`. Every index open (every index-reading command, `record repair --write`, `maintain schedule`, `export`, and the session hook's
 card) recomputes it. A mismatch, meaning a row was inserted, deleted or changed inside the sqlite file outside plangraph, is refused: exit 2,
-`error: the index content does not match its integrity digest (it was edited outside plangraph)`, `try: plangraph build`; the hook prints nothing
+`error: the index content does not match its integrity digest (it was edited outside plangraph)`, `try: plangraph maintain build`; the hook prints nothing
 (exit 0), so a tampered index is never served. An index without a digest (built by an older version) is treated as stale (the STALE line,
-query-only, `export` refused), and `whatif --write` / `schedule-load` refuse it (exit 2, `plangraph build`). Those two commands and export's
+query-only, `export` refused), and `record repair --write` / `maintain schedule` refuse it (exit 2, `plangraph maintain build`). Those two commands and export's
 fingerprint stamp re-stamp the digest inside their transaction. Cost: a full digest on every open, never sampled, streamed in 64 KiB batches;
 measured on the dev machine (Apple silicon, other load present) at 1,400 tickets (7.5k rows) open 6 ms, digest 5 ms; at 100,000 tickets
 (533k rows, 39 MB index) open 0.43 to 0.50 s, digest 0.40 to 0.50 s (build 1.8 to 3.3 s). Stated budget: under 1 s at 100,000 tickets; a
 test bounds the 1,400-ticket digest. Limit: the digest is unkeyed, so it detects direct edits and accidental tools, not a forger who edits
-rows and then recomputes the digest the same way; the text files in git remain the source of truth, and `plangraph build` rebuilds from them.
+rows and then recomputes the digest the same way; the text files in git remain the source of truth, and `plangraph maintain build` rebuilds from them.
 
 Graph views: the index holds the seven graph tables (`person`, `sprint`, `epic`, `repo`, `capacity`, `link`, `xref`) next to the eight tables of
 format 1, and exactly two views, `g_nodes(id, type)` and `g_links(src, src_type, rel, dst, dst_type, version, kind)` (`lib/graph/views.ts`). A
 view holds no rows, so the content digest still covers tables only; instead the schema check compares the `sql` of each view byte for byte with
 the DDL this build writes, so a planted or changed view, an extra view and any trigger are refused like any other unexpected schema (exit 2,
-`plangraph build`; the solver does the same). Every column name in SQL is double-quoted (`from` and `to` are keywords). An index built by 0.3.0 (the
+`plangraph maintain build`; the solver does the same). Every column name in SQL is double-quoted (`from` and `to` are keywords). An index built by 0.3.0 (the
 eight v1 tables, no view) is a known older schema: its digest is checked over the 0.3.0 table list, it opens stale and query-only, the commands that
-read only v1 tables answer with the STALE line, `schedule-load`, `whatif --write` and the fingerprint stamp refuse it (exit 2, `STALE`, `try:
-plangraph build`), and every reader of `g_nodes` or `g_links` refuses it with the same error (the solver: `the index was built by an older
-plangraph`). Run `plangraph build` once after upgrading from 0.3.0.
+read only v1 tables answer with the STALE line, `maintain schedule`, `record repair --write` and the fingerprint stamp refuse it (exit 2, `STALE`, `try:
+plangraph maintain build`), and every reader of `g_nodes` or `g_links` refuses it with the same error (the solver: `the index was built by an older
+plangraph`). Run `plangraph maintain build` once after upgrading from 0.3.0.
 
 SQLite sidecars: SQLite replays a hot rollback journal (`plangraph.sqlite-journal`) into the database on the first read-write open, whatever
 database it came from, and a read-only open of a database with a hot journal fails. A planted or committed journal holding every page of a
-forged index (digest recomputed as above) would otherwise become the index on the next `schedule-load` or `whatif --write`, and block every
+forged index (digest recomputed as above) would otherwise become the index on the next `maintain schedule` or `record repair --write`, and block every
 read until removed by hand. plangraph never uses WAL, builds with `journal_mode=OFF` (no journal at all for the temp file), and its own writes
 (journal mode DELETE) remove their journal on commit, so no sidecar is ever legitimately beside the index when a command starts (tested:
-build, reads, `whatif --write`, `schedule-load` and `export` leave none). So: every index open (reads, writes, the hook's card) refuses a
+build, reads, `record repair --write`, `maintain schedule` and `export` leave none). So: every index open (reads, writes, the hook's card) refuses a
 `plangraph.sqlite-journal`, `-wal` or `-shm` beside the index before SQLite sees the file: exit 2, `error: the index has a SQLite journal file
-beside it (plangraph.sqlite-journal); it is never replayed`, `try: plangraph build` (the hook prints nothing, exit 0). `plangraph build` removes a
+beside it (plangraph.sqlite-journal); it is never replayed`, `try: plangraph maintain build` (the hook prints nothing, exit 0). `plangraph maintain build` removes a
 regular sidecar of the index and of its own temp name right before the rename (it belongs to a prior or foreign index and is never
 replayed), and refuses a symlinked or non-file sidecar (exit 4, `refusing to build the index: plangraph.sqlite-wal is a symlink; remove it by
-hand, then run ...`), following and removing nothing. `plangraph init` writes `*.sqlite`, `*.sqlite-journal`, `*.sqlite-wal` and
-`*.sqlite-shm` to the plan directory's `.gitignore` (appending only the missing lines to an existing one), and `plangraph doctor` warns about a
+hand, then run ...`), following and removing nothing. `plangraph setup init` writes `*.sqlite`, `*.sqlite-journal`, `*.sqlite-wal` and
+`*.sqlite-shm` to the plan directory's `.gitignore` (appending only the missing lines to an existing one), and `plangraph setup doctor` warns about a
 sidecar beside the index, a git-tracked sidecar, and a `.gitignore` without the sidecar lines (warnings, exit code unchanged). Consequences:
-a crash in the middle of `schedule-load` or `whatif --write` leaves a real hot journal; it is refused like a planted one, and `plangraph build`
+a crash in the middle of `maintain schedule` or `record repair --write` leaves a real hot journal; it is refused like a planted one, and `plangraph maintain build`
 rebuilds from the text, so index-only changes not yet exported are lost (export after every index write, as above). A reader that starts
 while another process is inside an index write sees that writer's journal and is refused (exit 2) for that moment.
 
-`plangraph report [--out DIR] [--jira SNAPSHOT --as-of YYYY-MM-DD]` writes `report.md` and `report.html` (default: the plan directory; `--out` must be an existing directory inside the repository) atomically, after checking both targets (a symlink or non-file target: exit 4, nothing written). Same inputs give the same bytes: no clock, sorted order, no randomness. Sections: sprint load against cap, can start today (the same set `plangraph ready` accepts: one shared function, `lib/ready.ts`, checked against the CLI and an independent brute-force oracle; a ticket whose own status is closed (`Done` or a `closed_statuses` entry; an `sp:` task with `impl_status` done) is `DONE` for `plangraph ready`, exit 1, and never listed), blocked by an open item, per person, critical chain, stale count, forecast state tag. Each section carries a source label: `computed`, `from jira snapshot dated X` (X is the `--as-of` you gave; the file's own age is not read), `from history n=N`, or `not computed`. All free text is sanitized and escaped; the HTML has no script, handler or external resource. The stale count and forecast state are computed when possible and shown as `not computed` when git or history is unavailable. Publishing and sharing are not done by the command (see the plangraph:report skill). Race left: a target swapped for a symlink between the pre-check and the rename is replaced by the rename, not followed.
+`plangraph docs report [--out DIR] [--jira SNAPSHOT --as-of YYYY-MM-DD]` writes `report.md` and `report.html` (default: the plan directory; `--out` must be an existing directory inside the repository) atomically, after checking both targets (a symlink or non-file target: exit 4, nothing written). Same inputs give the same bytes: no clock, sorted order, no randomness. Sections: sprint load against cap, can start today (the same set `plangraph ticket` accepts: one shared function, `lib/ready.ts`, checked against the CLI and an independent brute-force oracle; a ticket whose own status is closed (`Done` or a `closed_statuses` entry; an `sp:` task with `impl_status` done) is `DONE` for `plangraph ticket`, exit 1, and never listed), blocked by an open item, per person, critical chain, stale count, forecast state tag. Each section carries a source label: `computed`, `from jira snapshot dated X` (X is the `--as-of` you gave; the file's own age is not read), `from history n=N`, or `not computed`. All free text is sanitized and escaped; the HTML has no script, handler or external resource. The stale count and forecast state are computed when possible and shown as `not computed` when git or history is unavailable. Publishing and sharing are not done by the command (see the plangraph:report skill). Race left: a target swapped for a symlink between the pre-check and the rename is replaced by the rename, not followed.
 
 ## Symlink and swap races
 
@@ -267,14 +267,14 @@ after the check, asserting the outside file is never read or written):
   `lstat`ed again (a symlink is refused) and the temp path must still be the descriptor written (`lstat` against `fstat`); after the rename
   the destination must be that same file. `rename(2)` replaces a symlink at the destination itself, so a swap in the last instant before the
   rename is replaced, not followed (tested).
-- The index: a `plangraph.sqlite` that is a symlink is refused on open (exit 2, `plangraph build`); so is one that is not a regular file (a FIFO,
-  a directory, a device: exit 2, `error: the index is not a regular file`, `try: plangraph build`; the session hook prints nothing, exit 0),
+- The index: a `plangraph.sqlite` that is a symlink is refused on open (exit 2, `plangraph maintain build`); so is one that is not a regular file (a FIFO,
+  a directory, a device: exit 2, `error: the index is not a regular file`, `try: plangraph maintain build`; the session hook prints nothing, exit 0),
   because SQLite opens without `O_NONBLOCK` and a FIFO with no writer would block every index command and the hook until its 10 s kill.
   Before SQLite sees the path, plangraph `lstat`s it, opens it itself with `O_RDONLY|O_NONBLOCK|O_NOFOLLOW` (never blocks, never follows), requires
   the `fstat` of that descriptor to be a regular file with the `lstat`'s device and inode, and closes it (tested with `mkfifo`; skipped where
   there is none). Residual: SQLite then opens the index again BY PATH, so a FIFO or another file swapped in between that check and SQLite's
   own open is not detected (Node's SQLite binding cannot take a descriptor); a local attacker able to do that can replace the index directly.
-  The sidecar files beside it are only `lstat`ed, never opened (see "SQLite sidecars" above); `plangraph build` creates its temp file itself with
+  The sidecar files beside it are only `lstat`ed, never opened (see "SQLite sidecars" above); `plangraph maintain build` creates its temp file itself with
   `O_CREAT|O_EXCL|O_NOFOLLOW` before SQLite opens it. A regular file already at that predictable name with this process's pid (or a dead
   pid, or older than 10 minutes) is a leftover of a crashed build and is removed first (only that name is unlinked: a hard link to an
   outside file loses the link, the file is untouched); a symlink or any other non-file there, and a file that appears at the name after

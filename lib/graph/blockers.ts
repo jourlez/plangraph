@@ -1,4 +1,4 @@
-// The one blocker definition (lib/ready.ts, `plangraph ready`, `plangraph report` all reach it). `blockersOf` reads only gate and order
+// The one blocker definition (lib/ready.ts, `plangraph ticket`, `plangraph docs report` all reach it). `blockersOf` reads only gate and order
 // relations through a BlockerSource: the verdict, the findings and open items of a ticket (held_by), and its producers (needs). A relation
 // of any other meaning (REL_SEMANTICS in files.ts: trace, identity, info, group, load, slot) is never asked, so no link, xref or repo
 // edge can change an answer. The source is the index (graphReader) or the in-memory model (modelSource): the same rules over both.

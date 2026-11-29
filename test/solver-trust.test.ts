@@ -119,7 +119,7 @@ const instance = (seed: number): Plan => {
 function compare(label: string, p: Plan, ref: ReturnType<typeof solve>, r: ReturnType<typeof solve>) {
   assert.ok([0, 4].includes(r.code as number), `${label}: exit ${r.code}\n${r.stdout}${r.stderr}`);
   assert.equal(r.meta.verified, true, label);
-  assert.deepEqual(verifyOut(p, r.schedule), [], `${label}: the schedule fails plangraph verify`);
+  assert.deepEqual(verifyOut(p, r.schedule), [], `${label}: the schedule fails plangraph check --independent`);
   let same = true, caught = 0;
   r.meta.stages.forEach((s, k) => {
     const want = ref.meta.stages[k];
@@ -221,7 +221,7 @@ test('trust: a reported objective that differs from the schedule, or a bound the
   }
 });
 
-test('trust: the solver verify() flags SPRINT_CLOSED rows exactly as plangraph verify does and ignores BLOCKED', { skip: SKIP, timeout: 300000 }, () => {
+test('trust: the solver verify() flags SPRINT_CLOSED rows exactly as plangraph check --independent does and ignores BLOCKED', { skip: SKIP, timeout: 300000 }, () => {
   const p = genPlan({ n: 4, people: 2, density: 0, seed: 3, cap: 99 }), dir = writePlan(p);
   const [t1, t2, t3, t4] = p.tickets.map((t) => t.key as string), owner = p.schedule[0].owner;
   wjl(path.join(dir, 'sprints.jsonl'), [{ n: 2, state: 'closed' }]);

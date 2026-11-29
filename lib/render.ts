@@ -73,7 +73,7 @@ export function outputMode(argv: readonly string[]): { verbose: boolean; json: b
 // card line that lists them holds the list inside one inline <untrusted> fence (fenceInline); our labels and `none` stay outside.
 const short = (s: unknown, n: number = 16): string => oneLine(s, 4000).slice(0, n);
 const top = (entries: readonly string[], limit: number): string => bound(entries, { limit, marker: '+{n} more' }).join(', ');
-export const CARD_STALE = 'STALE: index older than text, run `plangraph build`';
+export const CARD_STALE = 'STALE: index older than text, run `plangraph maintain build`';
 /** The card identity: the first 8 hex digits of the source fingerprint (anything else in the input is dropped), or `unbuilt`. */
 const cardId = (fp: unknown): string => String(fp ?? '').replace(/[^0-9a-f]/g, '').slice(0, 8) || 'unbuilt';
 

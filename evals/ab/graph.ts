@@ -37,5 +37,5 @@ export function buildGraphProject(ws: string, bin = path.resolve(import.meta.dir
   const run = (cmd: string, args: string[]): void => { const p = spawnSync(cmd, args, { cwd: ws, encoding: 'utf8' }); if (p.status !== 0) throw new Error(`${path.basename(cmd)} ${args[0]} failed: ${p.stderr.slice(0, 200)}`); };
   run('git', ['init', '-q']); run('git', ['add', '-A']);
   run('git', ['-c', 'user.name=bench', '-c', 'user.email=bench@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'plan']);
-  run(process.execPath, [bin, 'build']);
+  run(process.execPath, [bin, 'maintain', 'build']);
 }

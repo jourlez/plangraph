@@ -1,4 +1,4 @@
-$ plangraph open-items
+$ plangraph status --open
 exit: 0
 --- stdout
 open items: 6 (due S1: 5)

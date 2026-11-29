@@ -15,13 +15,13 @@ only the work that must sit in sprints `first_sprint` and later.
 bin/plangraph-solve-run --out schedule.json [--end 14] [--time 400] [--workers 8] [--seed 1] [--deterministic]
                     [--baseline current|v2|<archive>] [--freeze K1,K2] [--freeze-file f.json] [--jsonl-dir DIR] [--no-reduce] [--balance]
                     [--lns] [--decompose] [--verbose]
-plangraph schedule-load schedule.json <archive-name>
+plangraph maintain schedule schedule.json <archive-name>
 ```
 
-`plangraph schedule-load` refuses (exit 4, nothing written) a schedule that moves or drops a frozen ticket of the current plan (docs/CONTRACT.md,
-Frozen history); `plangraph verify schedule.json` names each one as `FROZEN_MOVED`.
+`plangraph maintain schedule` refuses (exit 4, nothing written) a schedule that moves or drops a frozen ticket of the current plan (docs/CONTRACT.md,
+Frozen history); `plangraph check --independent schedule.json` names each one as `FROZEN_MOVED`.
 
-`--jsonl-dir DIR` reads `tickets.jsonl edges.jsonl schedule.jsonl sprints.jsonl config.json` directly (no SQLite). `plangraph build` (and `export`) writes exactly such a directory, derived and git-ignored, to `<plan dir>/cache/solver-input/` (v1-shaped canonical files, the schedule of the current version, `open-items.jsonl`, and a copy of `config.json`); `--jsonl-dir <plan dir>` uses it when the directory holds no `tickets.jsonl` of its own. Without it the solver reads
+`--jsonl-dir DIR` reads `tickets.jsonl edges.jsonl schedule.jsonl sprints.jsonl config.json` directly (no SQLite). `plangraph maintain build` (and `export`) writes exactly such a directory, derived and git-ignored, to `<plan dir>/cache/solver-input/` (v1-shaped canonical files, the schedule of the current version, `open-items.jsonl`, and a copy of `config.json`); `--jsonl-dir <plan dir>` uses it when the directory holds no `tickets.jsonl` of its own. Without it the solver reads
 `plangraph.sqlite` and `config.json` from the plan dir (as before). `--end 0` and `--time 0` are real values.
 
 ## Status (never inflated)
@@ -43,9 +43,9 @@ Exit codes: 0 proved or feasible within the target end sprint; 1 infeasible; 2 u
 
 ## Output
 
-`--out` is the array `[{item, owner, sprint}]` that `plangraph schedule-load` reads, written atomically (temp file + `os.replace`).
+`--out` is the array `[{item, owner, sprint}]` that `plangraph maintain schedule` reads, written atomically (temp file + `os.replace`).
 Metadata is in `<out>.meta.json` (`--meta none` to skip), or inside `{"schedule":[...],"meta":{...}}` with `--format object` (then
-`plangraph schedule-load` must be taught the object form; it reads arrays today). Meta fields: `status proved stages[{name,status,objective,bound,gap_pct,
+`plangraph maintain schedule` must be taught the object form; it reads arrays today). Meta fields: `status proved stages[{name,status,objective,bound,gap_pct,
 wall_s|det_time,conflicts,budget}] objective bound gap_pct end_sprint end_sprint_bound end_sprint_proved target_end target_met owner_changes
 shortfall conflicts seed workers deterministic ortools_version input_hash wall_s links_total links_modeled horizon explanation verified source
 stage_order`, plus `lns decompose components polish{method,rounds,improved,components,before,after}` when those options are used. Each stage
@@ -123,7 +123,7 @@ SIGKILL that lands inside the one-process solver's own write leaves a `.plangrap
 
 Stage order: `stage_order` in config.json is a list of `end_sprint shortfall load_of peak_load owner_changes`. Listed stages run first, in that
 order; stages left out follow in the default order; stages that do not apply (no `min_per_sprint`, no `minimize_load_of`, no balance, no
-baseline owners) are dropped; `load_of` wins over `peak_load` as before. Unset, or the value `plangraph init` writes
+baseline owners) are dropped; `load_of` wins over `peak_load` as before. Unset, or the value `plangraph setup init` writes
 (`["end_sprint","shortfall","load_of","peak_load","owner_changes"]`), gives the order above. For a replan where keeping people on their tickets
 matters more than spreading load, use `["end_sprint","shortfall","owner_changes","load_of"]`: with every stage proved, owner changes are then
 never more than with the default order (tested against brute force on tiny plans and on 26-ticket replans whose current plan is feasible).
@@ -133,7 +133,7 @@ with a fixed message that does not echo the value: `stage_order must be a list o
 
 Frozen tickets: `--freeze`, `--freeze-file` (JSON array of keys), config `frozen_statuses` (by `jira_status`), config `frozen_before_sprint`
 (current sprint below it). All use the current schedule slot. Closed tickets (`jira_status` Done, or one listed in config `closed_statuses`,
-or an `sp:` task with `impl_status` done) with a current slot are always frozen, whatever `frozen_statuses` says; `plangraph verify` and `plangraph
+or an `sp:` task with `impl_status` done) with a current slot are always frozen, whatever `frozen_statuses` says; `plangraph check --independent` and `plangraph
 whatif` pin them the same way. The links that constrain are filtered by the frozen-history rule before the transitive reduction (reducing
 first could drop `c>p` as implied by `c>m>p` and then drop `c>m` because `m` is closed). An INFEASIBLE whose culprit link ends at a frozen
 consumer says that no later end sprint fixes it (the free producer cannot start before `first_sprint`), instead of blaming the end sprint.
@@ -147,11 +147,11 @@ Fractional story points: `sp`, `caps` and `min_per_sprint` may be any non-negati
 non-number, exits 2 `story points, caps and min_per_sprint must be numbers with at most 4 decimal places`). They are read as exact decimals and
 scaled by the smallest power of ten that makes all of them whole numbers, so the integer model is exact (an all-integer plan is not scaled, and its
 model, output and `input_hash` are unchanged); load figures in the output (`shortfall`, `load_of`, `peak_load`, their stage objectives and bounds)
-are reported in story points. `plangraph verify` sums story points as binary floats, where `0.1 + 0.2` is above `0.3`; so a person-sprint cell
+are reported in story points. `plangraph check --independent` sums story points as binary floats, where `0.1 + 0.2` is above `0.3`; so a person-sprint cell
 that holds a story point which is not exactly a binary float (0.1, 2.6; unlike 0.5 or 0.25) is kept strictly below its capacity, never at an
-exact tie. That is the safe side: the solver may leave a tie unused that `plangraph verify` would have accepted, never the reverse. A 0-SP
+exact tie. That is the safe side: the solver may leave a tie unused that `plangraph check --independent` would have accepted, never the reverse. A 0-SP
 ticket adds nothing to the float sum, so it may still join such a cell at a tie held by frozen tickets (its placement adds no violation `plangraph
-verify` did not already report), and `plangraph whatif` likewise allows a 0-SP move into a cell that is already over capacity.
+verify` did not already report), and `plangraph try` likewise allows a 0-SP move into a cell that is already over capacity.
 
 ## Cost to know
 
@@ -225,9 +225,9 @@ instance; with a deterministic budget it tied at 60 s and gained 3 owner changes
 not better either (20.8 s vs 12.6 s, 14.8 s vs 15.9 s). It may help when components are large and truly independent (no shared people); that
 case is not measured here.
 
-## Repair mode: the whatif repair suggestion
+## Repair mode: the `try` repair suggestion
 
-`plangraph whatif` checks a move by propagation (the cone of the moved ticket and the target cell), without the solver. The solver is only
+`plangraph try` checks a move by propagation (the cone of the moved ticket and the target cell), without the solver. The solver is only
 called to suggest a repair, with `--repair KEY --repair-to OWNER --repair-sprint N [--repair-owner-change] [--repair-earlier]` and
 `--baseline current` (anything else is MODEL_INVALID, exit 2):
 
@@ -242,7 +242,7 @@ called to suggest a repair, with `--repair KEY --repair-to OWNER --repair-sprint
   later until the handoff rule holds; capacity ignored), every ticket placed. It is only a hint: the trust rules above still apply (the audit,
   and the unhinted re-proof of a hinted OPTIMAL), and a valid candidate schedule found by the constructions is preferred when it is better.
 - `lib/whatif.ts` `repairSpec` builds the call (scope, hint, flags) and `suggestionFromSchedule` turns the solver's schedule into the same
-  suggestion `whatif` prints (the other tickets that moved, owner changes, a `slip` flag), after checking it with `verifyPlan`.
+  suggestion `try` prints (the other tickets that moved, owner changes, a `slip` flag), after checking it with `verifyPlan`.
   `meta.repair` records the request and the number of free tickets.
 
 ## Environment (PEP 723 notes)
@@ -301,7 +301,7 @@ any other view, for example one over an infinite `WITH RECURSIVE`, and any trigg
 SQL are compared with `src/db.ts` by a test), and its content digest must match (the same canonical rows as `contentDigest`; the JSON row text
 comes from SQLite itself; an index without a digest is refused). An index with exactly the eight tables of 0.3.0 and no view passes the schema
 and digest checks over that table list and is then refused as `the index was built by an older plangraph` (the solver reads only v1 tables, but
-the whole tool treats an index of the older schema as out of date, so a stale answer is never mistaken for a current one). Each refusal exits 2 `MODEL_INVALID: <what>: run \`plangraph build\``. JSONL files and the plan dir's `config.json` are read like
+the whole tool treats an index of the older schema as out of date, so a stale answer is never mistaken for a current one). Each refusal exits 2 `MODEL_INVALID: <what>: run \`plangraph maintain build\``. JSONL files and the plan dir's `config.json` are read like
 `readDataCapped`: lstat (a symlink is refused), `O_NOFOLLOW|O_NONBLOCK` open, fstat must be a regular file with the lstat's device, inode and
 ctime, at most 64 MiB; errors name the base name only. A `--config` named on the command line may be a symlink (it is still regular-file
 only and capped). Residual: SQLite opens the index again by path after the check, as in `openIndex`; `.plangraphrc` is still read with a plain
@@ -367,7 +367,7 @@ does not upgrade. It guards against both defects instead:
 
 Tests: `test/solver-trust.test.ts` (real OR-Tools, faults injected through a driver that loads the solver as a module). A deliberately wrong
 hint (every free ticket on one person in the first sprint) must not beat a proven bound or claim a false optimum, and its output must pass
-`plangraph verify`. A fake solver that claims OPTIMAL for its own hint must be caught. A misreported objective and a bound above the
+`plangraph check --independent`. A fake solver that claims OPTIMAL for its own hint must be caught. A misreported objective and a bound above the
 schedule's value must both be refused. N injected impossible links must be explained as exactly that set. Deletion must shrink a superset of
 them to that set, and refuse a set too small to verify.
 

@@ -30,12 +30,12 @@ test('argument parsing over a grid of specs and argv', () => {
 });
 
 test('errors: classification, text, suggestions, try lines, full lines', () => {
-  const errs = [new PlangraphError('USAGE', 'bad <x>\nthing'), new PlangraphError('DATA', 'broken', { hint: 'run `plangraph build` now' }), new PlangraphError('NO_INDEX', 'no index'), new PlangraphError('ENV', 'no node'), new PlangraphError('REFUSED', 'outside'), new PlangraphError('NOPE', 'odd'),
+  const errs = [new PlangraphError('USAGE', 'bad <x>\nthing'), new PlangraphError('DATA', 'broken', { hint: 'run `plangraph maintain build` now' }), new PlangraphError('NO_INDEX', 'no index'), new PlangraphError('ENV', 'no node'), new PlangraphError('REFUSED', 'outside'), new PlangraphError('NOPE', 'odd'),
     Object.assign(new Error('x'), { code: 'OUTSIDE_REPO' }), Object.assign(new Error('y'), { code: 'SYMLINK' }), Object.assign(new Error('z'), { code: 'BAD_DIR_NAME' }), new TypeError('t'), 'string error', null, Object.assign(new Error('fmt'), { name: 'FormatError', code: 'TOO_NEW' }), Object.assign(new Error('i'), { name: 'IngestError' })];
   G('exit-codes', () => [EXIT, EXIT_MEANING, errs.map((e) => exitCodeOf(e))]);
   G('err-text', () => [errText('a\n b\t<untrusted>c', 100), errText('x'.repeat(50), 10), errText(null, 5)]);
-  G('did-you-mean', () => [didYouMean('tickt', ['ticket', 'chain']), didYouMean('xyzzy', ['ticket']), didYouMean('stal', ['stale', 'state']), didYouMean('', ['a']), didYouMean('ab', ['a', 'abc']), didYouMean('verifyy', ['verify'])]);
-  G('try-of', () => errs.map((e) => [tryOf(e), tryOf(e, { command: 'ready' })]));
+  G('did-you-mean', () => [didYouMean('tickt', ['ticket', 'graph']), didYouMean('xyzzy', ['ticket']), didYouMean('stal', ['stale', 'state']), didYouMean('', ['a']), didYouMean('ab', ['a', 'abc']), didYouMean('verifyy', ['verify'])]);
+  G('try-of', () => errs.map((e) => [tryOf(e), tryOf(e, { command: 'ticket' })]));
   G('error-lines', () => errs.map((e) => [errorLines(e), errorLines(e, { command: 'stale', root: '/r' })]));
 });
 
@@ -63,17 +63,17 @@ test('MCP: tool argv, every message shape, framing with oversized and partial li
   fs.mkdirSync(path.join(scratch, '.plangraph')); process.chdir(scratch);
   try {
     G('tools', () => [TOOLS.map((t) => t.name), PROTOCOL_VERSIONS]);
-    G('tool-argv', () => [['ready', { key: 'T-1' }], ['ready', { key: 'T-1', jira: 'x' }], ['ready', {}], ['ready', { key: 5 }], ['whatif', { key: 'T-1', sprint: 3, to: 'Ana' }], ['whatif', { key: 'T-1', sprint: 'x' }], ['whatif', { key: 'T-1', sprint: 1.5 }], ['whatif', { key: 'T-1', write: true }],
+    G('tool-argv', () => [['ticket', { key: 'T-1' }], ['ticket', { key: 'T-1', jira: 'x' }], ['ticket', {}], ['ticket', { key: 5 }], ['try', { key: 'T-1', sprint: 3, to: 'Ana' }], ['try', { key: 'T-1', sprint: 'x' }], ['try', { key: 'T-1', sprint: 1.5 }], ['try', { key: 'T-1', write: true }],
       ['ticket', { key: 'T-1' }], ['ticket', { key: '-x' }], ['ticket', { key: 'a'.repeat(300) }], ['ticket', { key: 'T-1', extra: 1 }], ['nope', {}]].map(([n, a]) => outcome(() => toolArgv((n as string), (a as Record<string, unknown>))))); // each case is [tool name, arguments object]
     const calls: Array<[string[], unknown]> = [];
     const run = async (argv: string[], io: RunIO, ctx: { cwd: string }) => { calls.push([argv, ctx.cwd]); io.out(`ran ${argv.join(' ')}`); io.err('warn'); return argv.includes('T-2') ? 2 : 0; };
     const s = createServer({ env: { PLANGRAPH_MCP: 'on' }, cwd: '.', run });
     const enc = (o: unknown) => new TextEncoder().encode(typeof o === 'string' ? o : JSON.stringify(o));
     const msgs = ['not json', [], [1], 5, { jsonrpc: '1.0', id: 1, method: 'ping' }, { jsonrpc: '2.0', id: { x: 1 }, method: 'ping' }, { jsonrpc: '2.0', id: 1.5, method: 'ping' }, { jsonrpc: '2.0', id: 1, method: 'tools/list' },
-      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'ready' } }, { jsonrpc: '2.0', id: 3, method: 'initialize', params: {} }, { jsonrpc: '2.0', id: 4, method: 'initialize', params: { protocolVersion: '1999-01-01' } }, { jsonrpc: '2.0', id: 5, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
-      { jsonrpc: '2.0', method: 'notifications/initialized' }, { jsonrpc: '2.0', id: 'p', method: 'ping' }, { jsonrpc: '2.0', id: 6, method: 'tools/list' }, { jsonrpc: '2.0', id: 7, method: 'tools/list', params: { cursor: 'x' } }, { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'ready', arguments: { key: 'T-1' } } },
-      { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'ready', arguments: { key: 'T-2' } } }, { jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'ready', arguments: { key: 5 } } }, { jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'nope' } }, { jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 5 } },
-      { jsonrpc: '2.0', id: 13, method: 'tools/call', params: { name: 'ready', arguments: [1] } }, { jsonrpc: '2.0', id: 14, method: 'other' }, { jsonrpc: '2.0', id: 15, result: {} }, { jsonrpc: '2.0', id: 16 }, { jsonrpc: '2.0' }, { jsonrpc: '2.0', id: 17, error: {} }];
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'ticket' } }, { jsonrpc: '2.0', id: 3, method: 'initialize', params: {} }, { jsonrpc: '2.0', id: 4, method: 'initialize', params: { protocolVersion: '1999-01-01' } }, { jsonrpc: '2.0', id: 5, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
+      { jsonrpc: '2.0', method: 'notifications/initialized' }, { jsonrpc: '2.0', id: 'p', method: 'ping' }, { jsonrpc: '2.0', id: 6, method: 'tools/list' }, { jsonrpc: '2.0', id: 7, method: 'tools/list', params: { cursor: 'x' } }, { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'ticket', arguments: { key: 'T-1' } } },
+      { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'ticket', arguments: { key: 'T-2' } } }, { jsonrpc: '2.0', id: 10, method: 'tools/call', params: { name: 'ticket', arguments: { key: 5 } } }, { jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'nope' } }, { jsonrpc: '2.0', id: 12, method: 'tools/call', params: { name: 5 } },
+      { jsonrpc: '2.0', id: 13, method: 'tools/call', params: { name: 'ticket', arguments: [1] } }, { jsonrpc: '2.0', id: 14, method: 'other' }, { jsonrpc: '2.0', id: 15, result: {} }, { jsonrpc: '2.0', id: 16 }, { jsonrpc: '2.0' }, { jsonrpc: '2.0', id: 17, error: {} }];
     const out = [];
     for (const m of msgs) out.push(await s.handle(enc(m)));
     out.push(await s.handle(new Uint8Array([0xff, 0xfe])));

@@ -39,7 +39,7 @@ test('the launcher turns a failed load into exit code 5 with one stderr line', (
 test('the SessionStart hook runs src/entry.js, not bin/plangraph', () => {
   const hook = JSON.parse(read('hooks/hooks.json')).hooks.SessionStart[0].hooks[0];
   assert.equal(hook.command, 'node');
-  assert.deepEqual(hook.args, ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'card', '--if-present', '--refresh']);
+  assert.deepEqual(hook.args, ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'card', '--if-present', '--refresh']);
 });
 
 test('workflows/audit.workflow.js parses as the body of an async function', () => {
@@ -63,9 +63,9 @@ test('biome and tsc cover src/entry.js, and keep the workflow out', () => {
   for (const f of ['src/entry.js']) assert.ok(knip.includes(f), `knip entry ${f}`);
 });
 
-test('src/entry.js card --if-present --refresh on a pretended Node 20 exits 0, prints the one floor line and writes nothing', () => {
+test('src/entry.js maintain card --if-present --refresh on a pretended Node 20 exits 0, prints the one floor line and writes nothing', () => {
   const cwd = tmp('plangraph-hook20-');
-  const r = spawnSync(process.execPath, ['--import', pretend('20.11.0'), path.join(root, 'src/entry.js'), 'card', '--if-present', '--refresh'], { cwd, encoding: 'utf8', env: { ...process.env, PLANGRAPH_DIR: '' } });
+  const r = spawnSync(process.execPath, ['--import', pretend('20.11.0'), path.join(root, 'src/entry.js'), 'maintain', 'card', '--if-present', '--refresh'], { cwd, encoding: 'utf8', env: { ...process.env, PLANGRAPH_DIR: '' } });
   assert.deepEqual([r.status, r.stdout, r.stderr], [0, 'plangraph: needs Node >= 26.0, found v20.11.0; install Node 26\n', '']);
   assert.deepEqual(fs.readdirSync(cwd), []);
 });
@@ -81,7 +81,7 @@ test('start-up loads a small fraction of the code a command loads: size ratio of
     const files = new Set(fs.readFileSync(log, 'utf8').split('\n').filter((f) => f.startsWith(root)));
     return { files, bytes: [...files].reduce((n, f) => n + fs.statSync(f).size, 0) };
   };
-  const floorOnly = loadedBytes('20.11.0', ['card', '--if-present']);
+  const floorOnly = loadedBytes('20.11.0', ['maintain', 'card', '--if-present']);
   assert.deepEqual([...floorOnly.files].map((f) => path.relative(root, f)).sort(), ['src/entry.js', 'src/floor.js'], 'below the floor only the two plain files load');
   const full = loadedBytes(null, ['explain']);
   assert.ok(full.files.size > 20, `the full path loads the command tree (${full.files.size} files)`);

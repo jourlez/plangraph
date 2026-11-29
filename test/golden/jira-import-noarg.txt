@@ -1,6 +1,6 @@
-$ plangraph jira-import
+$ plangraph ingest jira import
 exit: 2
 --- stdout
 --- stderr
-error: usage: plangraph jira-import FILE... --out snapshot.jsonl
-try: plangraph explain jira-import
+error: usage: plangraph ingest jira import FILE... --out snapshot.jsonl
+try: plangraph explain ingest jira import

@@ -1,6 +1,6 @@
-$ plangraph learn --from-wolf w000000
+$ plangraph record learning --from-wolf w000000
 exit: 2
 --- stdout
 --- stderr
-error: no repo rule has that handle (run `plangraph rules --repo`)
-try: plangraph explain learn
+error: no repo rule has that handle (run `plangraph status --rules --wolf`)
+try: plangraph explain record learning

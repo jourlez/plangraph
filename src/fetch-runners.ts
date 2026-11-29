@@ -1,4 +1,4 @@
-// The real runners behind `plangraph sync-fetch` (lib/fetch/* take a Runner and never touch a process or the network themselves).
+// The real runners behind `plangraph ingest fetch` (lib/fetch/* take a Runner and never touch a process or the network themselves).
 // ghRunner: the user's own `gh` through execFile, argv only (no shell), GET only. jiraRunner: the same request shape answered by the existing
 // read-only Jira client (its allowlist, credentials and redaction stay the only path to Atlassian). A runner never throws: a failed request
 // is a result, and a request that is not a plain GET is refused before anything is run (code 126).

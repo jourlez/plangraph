@@ -1,7 +1,7 @@
-$ plangraph schedule-load new-schedule.json archive-a
+$ plangraph maintain schedule new-schedule.json archive-a
 exit: 0
 --- stdout
-loaded as current; previous plan kept as archive-a; run `plangraph export` to save it as text
+loaded as current; previous plan kept as archive-a; run `plangraph maintain export` to save it as text
 --- stderr
 --- file .plangraph/<FILE>
 {"version":"current","key":"T-1","owner":"Ana","sprint":1}

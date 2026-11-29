@@ -1,4 +1,4 @@
-// lib/graph/repo.ts: the pure parsers of `plangraph repo scan` (docs/superpowers/plans/2026-11-25-graph-v2-amendment.md section 3.10).
+// lib/graph/repo.ts: the pure parsers of `plangraph ingest repos` (docs/superpowers/plans/2026-11-25-graph-v2-amendment.md section 3.10).
 // Not covered here: reading blobs through git (test/repo-scan-command.test.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';

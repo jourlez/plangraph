@@ -48,5 +48,5 @@ test('a corrupt or hostile file trusts nothing and does not throw', () => {
 });
 
 test('trustLine prints the exact command the user must run', () => {
-  assert.equal(trustLine('jira:ABC'), 'plangraph trust jira:ABC');
+  assert.equal(trustLine('jira:ABC'), 'plangraph setup trust jira:ABC');
 });

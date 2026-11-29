@@ -1,4 +1,4 @@
-// plangraph hook-prompt: the UserPromptSubmit hook. Reads the hook JSON on stdin ({ session_id, prompt, ... }). When the prompt names a ticket key
+// plangraph maintain hook: the UserPromptSubmit hook. Reads the hook JSON on stdin ({ session_id, prompt, ... }). When the prompt names a ticket key
 // or a pg: URI that exists in the graph it prints ONE JSON object, { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } },
 // of at most 200 estimated tokens: facts from the plan graph only (owner, sprint, status, open blockers), never ticket free text, never any text
 // of the prompt. Opt-in (plugin option prompt_hook): silent exit 0 unless on. A node is injected once per session (cache/prompt-seen, keyed by session_id). Anything else: no output. Exit 0 always.

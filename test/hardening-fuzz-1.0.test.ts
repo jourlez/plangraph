@@ -29,7 +29,7 @@ before(async () => {
   fs.mkdirSync(path.join(root, 'docs/adr'), { recursive: true });
   fs.writeFileSync(path.join(root, 'docs/reqs.md'), '# R\n\nThe system shall be fast.\n\nThe system shall be safe.\n');
   fs.writeFileSync(path.join(root, 'docs/adr/0001-x.md'), '# 1. Use x\n\nDate: 2026-01-01\n\n## Status\n\nAccepted\n\n## Decision\n\nWe use x.\n');
-  for (const argv of [['ingest', 'requirements', 'docs/reqs.md'], ['ingest', 'docs', 'docs/adr/0001-x.md'], ['build'], ['flow-claim', 'ABC-1', '--by', 'ana'], ['flow-progress', 'ABC-1', '--to', 'in_progress', '--by', 'ana'], ['flow-link', 'ABC-2', 'jira', 'ABC-2'], ['docs-build'], ['refresh', '--fast', '--quiet']]) {
+  for (const argv of [['ingest', 'requirements', 'docs/reqs.md'], ['ingest', 'docs', 'docs/adr/0001-x.md'], ['maintain', 'build'], ['flow', 'claim', 'ABC-1', '--by', 'ana'], ['flow', 'progress', 'ABC-1', '--to', 'in_progress', '--by', 'ana'], ['flow', 'link', 'ABC-2', 'jira', 'ABC-2'], ['docs', 'build'], ['maintain', 'refresh', '--fast', '--quiet']]) {
     const r = await run(root, argv, { env });
     assert.ok(r.code === 0, `${argv.join(' ')}: ${r.code} ${r.err.join('|')}`);
   }
@@ -112,12 +112,12 @@ const MUTS: Mut[] = [
 ];
 
 const CMDS: string[][] = [
-  ['check'], ['build'], ['map'], ['map', '-v'], ['context', 'ABC-1'], ['context', '--branch'], ['flow', 'next'], ['flow', 'brief', 'ABC-1'], ['flow', 'status'], ['flow', 'actions'],
-  ['flow-claim', 'ABC-4', '--by', 'bo'], ['flow-progress', 'ABC-1', '--to', 'done', '--evidence', 'test:x', '--by', 'ana'], ['flow-done', 'ABC-2', '--evidence', 'test:x', '--by', 'ana'], ['flow-link', 'ABC-3', 'jira', 'ABC-3'],
-  ['docs', 'list'], ['docs', 'check'], ['docs', 'export', 'roadmap'], ['docs-build'], ['docs-build', '--commit-ready'],
+  ['check'], ['maintain', 'build'], ['status'], ['status', '-v'], ['ticket', 'ABC-1'], ['flow', 'next'], ['flow', 'brief', 'ABC-1'], ['flow', 'status'], ['flow', 'actions'],
+  ['flow', 'claim', 'ABC-4', '--by', 'bo'], ['flow', 'progress', 'ABC-1', '--to', 'done', '--evidence', 'test:x', '--by', 'ana'], ['flow', 'done', 'ABC-2', '--evidence', 'test:x', '--by', 'ana'], ['flow', 'link', 'ABC-3', 'jira', 'ABC-3'],
+  ['docs', 'list'], ['docs', 'check'], ['docs', 'export', 'roadmap'], ['docs', 'build'], ['docs', 'build', '--commit-ready'],
   ['ingest', 'docs'], ['ingest', 'docs', 'docs/adr/0001-x.md'], ['ingest', 'requirements', 'docs/reqs.md'], ['ingest', 'requirements', 'docs/reqs.md', '--prune'], ['ingest', 'links'], ['ingest', 'git'],
-  ['identity', 'list'], ['identity', 'propose'], ['identity-map', 'jira:x', 'Ana'], ['sync-fetch'], ['trust', 'github:example/widgets'],
-  ['refresh', '--fast'], ['refresh', '--fast', '--quiet'], ['hook-prompt'], ['githooks-install', '--dry-run'], ['githooks-install'], ['resolve'], ['fmt'], ['compact', '--ci'], ['takeover', '--no-fetch'],
+  ['status', '--identities'], ['status', '--identities', '--propose'], ['record', 'link', 'person', 'jira:x', 'Ana'], ['ingest', 'fetch'], ['setup', 'trust', 'github:example/widgets'],
+  ['maintain', 'refresh', '--fast'], ['maintain', 'refresh', '--fast', '--quiet'], ['maintain', 'hook'], ['setup', 'githooks', '--dry-run'], ['setup', 'githooks'], ['maintain', 'resolve'], ['maintain', 'fmt'], ['maintain', 'compact', '--ci'], ['setup', 'takeover', '--no-fetch'],
 ];
 
 const CRASH = /\n\s+at\s+\S+.*:\d+|\b(TypeError|ReferenceError|RangeError|SyntaxError|AssertionError)\b|node:internal|\bE(NOENT|ISDIR|LOOP|ACCES|NXIO|PERM|XDEV)\b|\.ts:\d+|Cannot read prop|undefined is not|\[object Object\]|SQLITE_|unhandled/;
@@ -151,7 +151,7 @@ for (const m of MUTS) {
       bad.push(...verdict(m.name, ['check'], c as R));
     }
     for (const argv of CMDS) {
-      const stdin = argv[0] === 'hook-prompt' ? JSON.stringify({ session_id: 'z', prompt: 'look at ABC-1' }) : undefined;
+      const stdin = (argv[0] === 'maintain' && argv[1] === 'hook') ? JSON.stringify({ session_id: 'z', prompt: 'look at ABC-1' }) : undefined;
       const r = m.spawn ? viaChild(w.root, argv, stdin ?? '') : await run(w.root, argv, { env, ...(stdin !== undefined ? { stdin } : {}) });
       bad.push(...verdict(m.name, argv, r as R));
     }
@@ -166,7 +166,7 @@ test('the trust list outside the work tree (garbage in its config directory): tr
   const w = copy(), cfg = path.join(w.root, '..', `${path.basename(w.root)}-cfg`); copies.push(cfg);
   fs.mkdirSync(cfg, { recursive: true });
   const e = { ...env, CLAUDE_PLUGIN_DATA: cfg };
-  const tr = await run(w.root, ['trust', 'github:example/widgets'], { env: e });
+  const tr = await run(w.root, ['setup', 'trust', 'github:example/widgets'], { env: e });
   const f = trustFile(w.root, e);
   assert.ok(fs.existsSync(f) && f.startsWith(cfg), `trust wrote its list in the config directory: ${tr.code} ${[...tr.out, ...tr.err].join('|')}`);
   fs.writeFileSync(f, '\u0000{"a":[1,');
@@ -179,7 +179,7 @@ test('no plan directory, no repository: every new command exits 0 or 2 with one 
   const root = fs.realpathSync(fs.mkdtempSync(path.join(path.dirname(BASE.root), 'fz-'))); copies.push(root);
   const bad: string[] = [];
   for (const argv of CMDS) {
-    const r = await run(root, argv, { env, ...(argv[0] === 'hook-prompt' ? { stdin: '{"prompt":"ABC-1"}' } : {}) });
+    const r = await run(root, argv, { env, ...((argv[0] === 'maintain' && argv[1] === 'hook') ? { stdin: '{"prompt":"ABC-1"}' } : {}) });
     bad.push(...verdict('empty', argv, r as R));
     if ((r.code as number) > 2 && r.code !== 4) bad.push(`empty ${argv.join(' ')}: ${r.code}`);
   }

@@ -1,4 +1,4 @@
-$ plangraph integrations
+$ plangraph setup doctor --integrations
 exit: 0
 --- stdout
 superpowers: absent

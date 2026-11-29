@@ -1,11 +1,11 @@
-# Autopilot: one prompt from specification or existing project to plan, roadmap docs and Jira
+# Autopilot: one prompt from specification or existing project to plan, roadmap docs and Jira (hands-off mode of the plan skill)
 
-The procedure lives in the plugin as the `plangraph:autopilot` skill, so it is written once and reused by every project and every Jira site. This page holds the short prompt that starts it, the authorization it needs, and what it does and does not guarantee.
+The procedure lives in the plugin as the hands-off mode of the `plangraph:plan` skill (`skills/plan/references/hands-off.md`), so it is written once and reused by every project and every Jira site. This page holds the short prompt that starts it, the authorization it needs, and what it does and does not guarantee.
 
 ## The prompt (copy, fill the three blocks, paste into Claude Code in the project)
 
 ````text
-Use the plangraph plugin's plangraph:autopilot skill on THIS project. I will not answer questions during the run: decide from the skill's defaults, write every assumption to docs/roadmap/ASSUMPTIONS.md, and finish with docs/roadmap/REPORT.md. If the skill is not available in this session, say so in one line and stop.
+Use the plangraph plugin's plangraph:plan skill in hands-off mode on THIS project. I will not answer questions during the run: decide from the skill's defaults, write every assumption to docs/roadmap/ASSUMPTIONS.md, and finish with docs/roadmap/REPORT.md. If the plan skill is not available in this session, say so in one line and stop.
 
 SPECIFICATION (text, file paths, or document links; or "none, the project already exists"):
 <paste here>
@@ -36,9 +36,9 @@ Always a hard stop, whatever the block says: deleting anything in Jira, starting
 | Phase | Output | Needs Jira write |
 |---|---|---|
 | 0 Detect | classification (GREENFIELD or BROWNFIELD) with evidence, `AUTOPILOT-STATE.md` resume file | no |
-| 1 Baseline (existing project) | Jira snapshot, ingested plans, `plangraph check` and `plangraph verify` of the current state, rollback baseline | no (read) |
+| 1 Baseline (existing project) | Jira snapshot, ingested plans, `plangraph check` and `plangraph check --independent` of the current state, rollback baseline | no (read) |
 | 2 Roadmap documents | `docs/roadmap/` (SPEC, ROADMAP, RISKS, DECISIONS, epics, TRACEABILITY, ASSUMPTIONS) and task plans in `docs/superpowers/plans/` | no |
-| 3 Plan data and schedule | plan data, solver schedule, `plangraph verify`, forecast or REFUSED, `SPRINT-PLAN.md` | no |
+| 3 Plan data and schedule | plan data, solver schedule, `plangraph check --independent`, forecast or REFUSED, `SPRINT-PLAN.md` | no |
 | 4 Jira | epics, issues, links, future sprints created or reconciled, with a diff, a journal for rollback and a read-back check | yes, per the block |
 | 5 Report | `REPORT.md`, handoff line, optional private Artifact page | no |
 

@@ -1,4 +1,4 @@
-// plangraph sync --plan: the read-only drift report between the plan files and the observation cache (lib/graph/drift.ts). One bounded line
+// plangraph check --drift: the read-only drift report between the plan files and the observation cache (lib/graph/drift.ts). One bounded line
 // per finding, then a push list: what the agent would set in the tracker (through the Atlassian connector, after the user approves). Nothing
 // is written. Tracker text (the real assignee, status, sprint) is untrusted and is printed inside a fence, never on a finding line.
 import { oneLine } from '../../lib/sanitize.ts';
@@ -11,13 +11,13 @@ const MAX_LINES = 40, MAX_LINES_V = 500, MAX_PUSH = 20, MAX_JSON = 2000;
 const PUSH_OF: Record<string, string> = { DRIFT_ASSIGNEE: 'assignee', DRIFT_SPRINT: 'sprint' }; // the plan is authoritative for these two
 
 async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
-  if (!args.values.plan) throw usage('usage: plangraph sync --plan');
+  if (!args.values.plan) throw usage('usage: plangraph check --drift');
   const { drift, DEFAULT_STALE_DAYS } = await import('../../lib/graph/drift.ts');
   const { closedStatuses } = await import('../../lib/ready.ts');
   const { isoDay } = await import('../../lib/clock.ts');
   const { readIdentityMap } = await import('../../lib/identity.ts');
   const db = ctx.db();
-  if (db.older) throw new PlangraphError('STALE', 'the index was built by an older plangraph', { hint: 'run `plangraph build`' });
+  if (db.older) throw new PlangraphError('STALE', 'the index was built by an older plangraph', { hint: 'run `plangraph maintain build`' });
   const cfg = ctx.config() as { graph?: { stale_days?: unknown } }, sd = cfg.graph?.stale_days;
   const staleDays = Number.isSafeInteger(sd) && (sd as number) >= 0 ? (sd as number) : DEFAULT_STALE_DAYS;
   let identities: ReturnType<typeof readIdentityMap>;

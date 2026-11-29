@@ -32,7 +32,7 @@ function makeFixture(root: string): void {
   git(root, 'init', '-q'); git(root, 'checkout', '-q', '-b', 'main');
   put(root, 'docs/plan.md', '# Plan\n\n### Task 1: first\nbuild a\n\n### Task 2: second\nbuild b using a\n');
   put(root, '.plangraphrc', '{"dir":".plangraph"}\n');
-  const ini = run(root, ['init']); assert.equal(ini.status, 0, ini.stderr);
+  const ini = run(root, ['setup', 'init']); assert.equal(ini.status, 0, ini.stderr);
   const B = '.plangraph/';
   put(root, B + 'tickets.jsonl', jl(p.tickets.map((t, i) => (i === 2 ? { ...t, verdict: 'BLOCKED', verdict_source: 'refute' } : t))));
   put(root, B + 'edges.jsonl', jl(p.edges)); put(root, B + 'schedule.jsonl', jl(p.schedule));
@@ -49,11 +49,11 @@ function makeFixture(root: string): void {
   put(root, '.wolf/cerebrum.md', fx('openwolf/cerebrum.template.md').replace('## Key Learnings\n', '## Key Learnings\n\n- Prices are computed on the server in minor units.\n').replace('## Do-Not-Repeat\n', '## Do-Not-Repeat\n\n[2026-01-02] Never confirm a checkout from the redirect; wait for the webhook.\n[2026-01-03] Do not hardcode a client brand in public copy.\n'));
   put(root, '.wolf/STATUS.md', '---\ndescription: handoff\n---\n# STATUS\n\n## Done\n\n- T-1 shipped.\n\n## Next quest\n\n### Open decisions\n- Should T-12 move to sprint 4? (T-12)\n\n### Blockers\n- T-3 waits on T-1 (T-3 and ZZ-9)\n\n## Context\n\n- Branch main.\n<!-- plangraph:card:begin -->\nold line\n<!-- plangraph:card:end -->\n');
   git(root, 'add', '-A'); git(root, 'commit', '-qm', 'base');
-  const b = run(root, ['build']); assert.equal(b.status, 0, b.stderr);
+  const b = run(root, ['maintain', 'build']); assert.equal(b.status, 0, b.stderr);
   // one registered open item so open-items has a table and a closed list
-  let r = run(root, ['open-items', '--register', 'T-12', 'followup', '--owner', 'Ana', '--due', '3', '--text', 'confirm scope', '--write']); assert.equal(r.status, 0, r.stderr);
-  r = run(root, ['open-items', '--register', 'T-20', 'decision', '--owner', 'Ben', '--due', '5', '--text', 'pick a vendor', '--write']); assert.equal(r.status, 0, r.stderr);
-  r = run(root, ['open-items', '--close', 'T-20', 'decision', '--note', 'done', '--write']); assert.equal(r.status, 0, r.stderr);
+  let r = run(root, ['record', 'open-item', '--register', 'T-12', 'followup', '--owner', 'Ana', '--due', '3', '--text', 'confirm scope', '--write']); assert.equal(r.status, 0, r.stderr);
+  r = run(root, ['record', 'open-item', '--register', 'T-20', 'decision', '--owner', 'Ben', '--due', '5', '--text', 'pick a vendor', '--write']); assert.equal(r.status, 0, r.stderr);
+  r = run(root, ['record', 'open-item', '--close', 'T-20', 'decision', '--note', 'done', '--write']); assert.equal(r.status, 0, r.stderr);
 }
 
 before(() => {
@@ -64,7 +64,7 @@ before(() => {
   fs.symlinkSync(process.execPath, path.join(PATHDIR, 'node'));
   fs.symlinkSync(execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), path.join(PATHDIR, 'git'));
   TEMPLATE = path.join(BASE, 'template'); fs.mkdirSync(TEMPLATE); makeFixture(TEMPLATE);
-  SPREPO = path.join(BASE, 'sp'); fs.mkdirSync(SPREPO); git(SPREPO, 'init', '-q'); assert.equal(run(SPREPO, ['init']).status, 0);
+  SPREPO = path.join(BASE, 'sp'); fs.mkdirSync(SPREPO); git(SPREPO, 'init', '-q'); assert.equal(run(SPREPO, ['setup', 'init']).status, 0);
   put(SPREPO, 'docs/superpowers/plans/2026-11-20-widget-export.md', fx('superpowers/plans/2026-11-20-widget-export.md'));
   EMPTY = path.join(BASE, 'empty'); fs.mkdirSync(EMPTY); git(EMPTY, 'init', '-q');
 });
@@ -101,101 +101,101 @@ interface Case { name: string; args: string[]; repo?: 'sp' | 'empty'; stdin?: st
 const CASES: Case[] = [
   // read commands, default and --json
   { name: 'ticket', args: ['ticket', 'T-5'] }, { name: 'ticket-json', args: J('ticket', 'T-5') },
-  { name: 'ticket-verbose', args: ['ticket', 'T-5', '-v'] }, { name: 'ready-json-blocked', args: J('ready', 'T-3') },
-  { name: 'explain', args: ['explain'] }, { name: 'explain-whatif', args: ['explain', 'whatif'] }, { name: 'explain-json', args: J('explain', 'ticket') },
+  { name: 'ticket-verbose', args: ['ticket', 'T-5', '-v'] }, { name: 'ready-json-blocked', args: J('ticket', 'T-3') },
+  { name: 'explain', args: ['explain'] }, { name: 'explain-whatif', args: ['explain', 'try'] }, { name: 'explain-json', args: J('explain', 'ticket') },
   { name: 'err-typo', args: ['tikcet', 'T-5'] }, { name: 'explain-unknown', args: ['explain', 'nope'] },
   { name: 'ticket-missing', args: ['ticket', 'T-999'] }, { name: 'ticket-noarg', args: ['ticket'] },
-  { name: 'neighbors', args: ['neighbors', 'T-12', '2'] }, { name: 'neighbors-json', args: J('neighbors', 'T-12', '2') },
-  { name: 'chain', args: ['chain', 'T-30'] }, { name: 'chain-json', args: J('chain', 'T-30') },
+  { name: 'neighbors', args: ['ticket', 'T-12', '--depth', '2'] }, { name: 'neighbors-json', args: J('ticket', 'T-12', '--depth', '2') },
+  { name: 'chain', args: ['ticket', 'T-30'] }, { name: 'chain-json', args: J('ticket', 'T-30') },
   { name: 'graph', args: ['graph', 'T-12', '--depth', '2'] }, { name: 'graph-json', args: J('graph', 'T-12', '--depth', '2') }, { name: 'graph-uri-bad', args: ['graph', 'pg:ticket/%2e%2e'] },
-  { name: 'graph-materialize', args: ['graph-materialize'], files: ['.plangraph/people.jsonl', '.plangraph/sprints.jsonl', '.plangraph/epics.jsonl'] },
   { name: 'docs-list', args: ['docs', 'list'] }, { name: 'docs-check', args: ['docs', 'check'] }, { name: 'docs-export', args: ['docs', 'export', 'roadmap'] }, { name: 'docs-export-unknown', args: ['docs', 'export', 'nope'] },
-  { name: 'docs-build', args: ['docs-build'] }, { name: 'docs-build-check', args: ['docs-build'], files: ['docs/plangraph/roadmap.md'] },
-  { name: 'ingest-links', args: ['ingest', 'links'] }, { name: 'ingest-links-scanned', args: ['ingest', 'links'], setup: (r) => { assert.equal(run(r, ['repo', 'scan']).status, 0); } },
+  { name: 'docs-build', args: ['docs', 'build'] }, { name: 'docs-build-check', args: ['docs', 'build'], files: ['docs/plangraph/roadmap.md'] },
+  { name: 'ingest-links', args: ['ingest', 'links'] }, { name: 'ingest-links-scanned', args: ['ingest', 'links'], setup: (r) => { assert.equal(run(r, ['ingest', 'repos']).status, 0); } },
   { name: 'ingest-docs', args: ['ingest', 'docs', 'docs/plan.md'] }, { name: 'ingest-requirements', args: ['ingest', 'requirements', 'docs/plan.md'] },
-  { name: 'ingest-git', args: ['ingest', 'git'], files: ['.plangraph/cache/git.jsonl'] }, { name: 'ingest-noarg', args: ['ingest'] }, { name: 'sync-fetch', args: ['sync-fetch'] }, { name: 'trust-bad', args: ['trust', 'nope'] },
-  { name: 'identity-propose', args: ['identity', 'propose'] }, { name: 'identity-list', args: ['identity', 'list'] }, { name: 'identity-map-unknown', args: ['identity-map', 'jira:u1', 'Nobody'] },
+  { name: 'ingest-git', args: ['ingest', 'git'], files: ['.plangraph/cache/git.jsonl'] }, { name: 'ingest-noarg', args: ['ingest'] }, { name: 'sync-fetch', args: ['ingest', 'fetch'] }, { name: 'trust-bad', args: ['setup', 'trust', 'nope'] },
+  { name: 'identity-propose', args: ['status', '--identities', '--propose'] }, { name: 'identity-list', args: ['status', '--identities'] }, { name: 'identity-map-unknown', args: ['record', 'link', 'person', 'jira:u1', 'Nobody'] },
   { name: 'flow-next', args: ['flow', 'next'] }, { name: 'flow-next-json', args: J('flow', 'next') }, { name: 'flow-brief', args: ['flow', 'brief', 'T-3'] }, { name: 'flow-brief-json', args: J('flow', 'brief', 'T-3') },
   { name: 'flow-status', args: ['flow', 'status'] }, { name: 'flow-status-json', args: J('flow', 'status') }, { name: 'flow-actions', args: ['flow', 'actions'] }, { name: 'flow-noarg', args: ['flow'] },
-  { name: 'flow-claim', args: ['flow-claim', 'T-1', '--by', 'ana'] }, { name: 'flow-claim-unknown', args: ['flow-claim', 'T-999', '--by', 'ana'] },
-  { name: 'flow-progress', args: ['flow-progress', 'T-1', '--to', 'claimed', '--by', 'ana'] }, { name: 'flow-progress-unknown', args: ['flow-progress', 'T-999', '--to', 'claimed', '--by', 'ana'] },
-  { name: 'flow-done-noevidence', args: ['flow-done', 'T-1', '--by', 'ana'] }, { name: 'flow-done-unknown', args: ['flow-done', 'T-999', '--evidence', 'test:suite', '--by', 'ana'] },
-  { name: 'flow-link', args: ['flow-link', 'T-1', 'jira:u1', 'ABC-1'] }, { name: 'flow-link-unknown', args: ['flow-link', 'T-999', 'jira:u1', 'ABC-1'] },
-  { name: 'map', args: ['map'] }, { name: 'map-json', args: J('map') },
-  { name: 'context', args: ['context'] }, { name: 'context-json', args: J('context') }, { name: 'context-key', args: ['context', 'T-3'] }, { name: 'context-branch', args: ['context', '--branch'] },
-  { name: 'refresh-quiet', args: ['refresh', '--quiet'] }, { name: 'refresh-fast', args: ['refresh', '--fast'] },
-  { name: 'hook-prompt', args: ['hook-prompt'], stdin: JSON.stringify({ session_id: 's1', prompt: 'who owns T-3?' }) }, { name: 'hook-prompt-nokey', args: ['hook-prompt'], stdin: JSON.stringify({ session_id: 's2', prompt: 'hello' }) },
-  { name: 'githooks-install-dry', args: ['githooks-install', '--dry-run'] },
-  { name: 'takeover-nofetch', args: ['takeover', '--no-fetch'] },
-  { name: 'uninstall', args: ['uninstall'] }, { name: 'uninstall-yes', args: ['uninstall', '--yes'] },
-  { name: 'fmt', args: ['fmt'] }, { name: 'resolve', args: ['resolve'] }, { name: 'compact-refused', args: ['compact'] },
-  { name: 'resolve-scalar-left', args: ['resolve'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } },
-  { name: 'repo', args: ['repo'] }, { name: 'repo-badpath', args: ['repo', 'scan', 'nope'] },
-  { name: 'sync-noarg', args: ['sync'] }, { name: 'import-noarg', args: ['import'] }, { name: 'import-unknown-sys', args: ['import', '--sys', 'nope', 'x.json'] },
-  { name: 'sprint', args: ['sprint', '3'] }, { name: 'sprint-json', args: ['sprint', '3', '--json'] }, { name: 'sprint-verbose', args: ['sprint', '3', '-v'] },
-  { name: 'person', args: ['person', 'Ana'] }, { name: 'person-json', args: J('person', 'Ana') },
-  { name: 'blockers', args: ['blockers'] }, { name: 'blockers-json', args: J('blockers') },
-  { name: 'findings', args: ['findings'] }, { name: 'findings-kind', args: ['findings', 'external'] }, { name: 'findings-json', args: J('findings') },
-  { name: 'rules', args: ['rules'] }, { name: 'rules-topic', args: ['rules', 'loops'] }, { name: 'rules-json', args: J('rules') },
-  { name: 'rules-repo', args: ['rules', '--repo'] }, { name: 'rules-repo-json', args: J('rules', '--repo') }, { name: 'rules-repo-max', args: ['rules', '--repo', '--max', '1'] },
-  { name: 'rules-repo-nowolf', args: ['rules', '--repo'], setup: (r) => fs.rmSync(path.join(r, '.wolf'), { recursive: true }) },
+  { name: 'flow-claim', args: ['flow', 'claim', 'T-1', '--by', 'ana'] }, { name: 'flow-claim-unknown', args: ['flow', 'claim', 'T-999', '--by', 'ana'] },
+  { name: 'flow-progress', args: ['flow', 'progress', 'T-1', '--to', 'claimed', '--by', 'ana'] }, { name: 'flow-progress-unknown', args: ['flow', 'progress', 'T-999', '--to', 'claimed', '--by', 'ana'] },
+  { name: 'flow-done-noevidence', args: ['flow', 'done', 'T-1', '--by', 'ana'] }, { name: 'flow-done-unknown', args: ['flow', 'done', 'T-999', '--evidence', 'test:suite', '--by', 'ana'] },
+  { name: 'flow-link', args: ['flow', 'link', 'T-1', 'jira:u1', 'ABC-1'] }, { name: 'flow-link-unknown', args: ['flow', 'link', 'T-999', 'jira:u1', 'ABC-1'] },
+  { name: 'map', args: ['status'] }, { name: 'map-json', args: J('status') },
+  { name: 'context-key', args: ['ticket', 'T-3'] },
+  { name: 'refresh-quiet', args: ['maintain', 'refresh', '--quiet'] }, { name: 'refresh-fast', args: ['maintain', 'refresh', '--fast'] },
+  { name: 'hook-prompt', args: ['maintain', 'hook'], stdin: JSON.stringify({ session_id: 's1', prompt: 'who owns T-3?' }) }, { name: 'hook-prompt-nokey', args: ['maintain', 'hook'], stdin: JSON.stringify({ session_id: 's2', prompt: 'hello' }) },
+  { name: 'githooks-install-dry', args: ['setup', 'githooks', '--dry-run'] },
+  { name: 'takeover-nofetch', args: ['setup', 'takeover', '--no-fetch'] },
+  { name: 'uninstall', args: ['setup', 'uninstall'] }, { name: 'uninstall-yes', args: ['setup', 'uninstall', '--yes'] },
+  { name: 'fmt', args: ['maintain', 'fmt'] }, { name: 'resolve', args: ['maintain', 'resolve'] }, { name: 'compact-refused', args: ['maintain', 'compact'] },
+  { name: 'resolve-scalar-left', args: ['maintain', 'resolve'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } },
+  { name: 'repo', args: ['record', 'link', 'repo'] }, { name: 'repo-badpath', args: ['ingest', 'repos', 'nope'] },
+  { name: 'import-noarg', args: ['ingest', 'saved'] }, { name: 'import-unknown-sys', args: ['ingest', 'saved', '--sys', 'nope', 'x.json'] },
+  { name: 'sprint', args: ['status', '--sprint', '3'] }, { name: 'sprint-json', args: ['status', '--sprint', '3', '--json'] }, { name: 'sprint-verbose', args: ['status', '--sprint', '3', '-v'] },
+  { name: 'person', args: ['status', '--person', 'Ana'] }, { name: 'person-json', args: J('status', '--person', 'Ana') },
+  { name: 'blockers', args: ['status', '--blockers'] }, { name: 'blockers-json', args: J('status', '--blockers') },
+  { name: 'findings', args: ['status', '--findings'] }, { name: 'findings-kind', args: ['status', '--findings', 'external'] }, { name: 'findings-json', args: J('status', '--findings') },
+  { name: 'rules', args: ['status', '--rules'] }, { name: 'rules-topic', args: ['status', '--rules', 'loops'] }, { name: 'rules-json', args: J('status', '--rules') },
+  { name: 'rules-repo', args: ['status', '--rules', '--wolf'] }, { name: 'rules-repo-json', args: J('status', '--rules', '--wolf') }, { name: 'rules-repo-max', args: ['status', '--rules', '--wolf', '--max', '1'] },
+  { name: 'rules-repo-nowolf', args: ['status', '--rules', '--wolf'], setup: (r) => fs.rmSync(path.join(r, '.wolf'), { recursive: true }) },
   { name: 'check', args: ['check'] }, { name: 'check-json', args: J('check') },
-  { name: 'ready', args: ['ready', 'T-8'] }, { name: 'ready-ok', args: ['ready', 'T-1'] }, { name: 'whatif-ok', args: ['whatif', 'T-40', '--sprint', '6'] }, { name: 'ready-json', args: J('ready', 'T-8') }, { name: 'ready-blocked', args: ['ready', 'T-3'] }, { name: 'ready-noarg', args: ['ready'] },
-  { name: 'ready-bulk', args: ['ready', '--person', 'Ana', '--sprint', '1'] }, { name: 'ready-bulk-json', args: J('ready', '--sprint', '3') }, { name: 'ready-bulk-both', args: ['ready', 'T-8', '--sprint', '3'] },
-  { name: 'verify', args: ['verify'] }, { name: 'verify-json', args: J('verify') },
-  { name: 'whatif', args: ['whatif', 'T-9', '--sprint', '4'] }, { name: 'whatif-json', args: J('whatif', 'T-9', '--sprint', '4') },
-  { name: 'whatif-to', args: ['whatif', 'T-9', '--to', 'Ben'] }, { name: 'whatif-noarg', args: ['whatif'] },
-  { name: 'whatif-relieve', args: ['whatif', '--relieve', 'Ana', '--sprint', '3'], setup: (r) => capAna(r, 12) }, { name: 'whatif-relieve-json', args: J('whatif', '--relieve', 'Ana', '--sprint', '3'), setup: (r) => capAna(r, 12) },
-  { name: 'whatif-relieve-none', args: ['whatif', '--relieve', 'Ana', '--sprint', '1'], setup: (r) => capAna(r, 4) }, { name: 'whatif-relieve-write', args: ['whatif', '--relieve', 'Ana', '--sprint', '3', '--write'] },
+  { name: 'ready', args: ['ticket', 'T-8'] }, { name: 'ready-ok', args: ['ticket', 'T-1'] }, { name: 'whatif-ok', args: ['try', 'T-40', '--sprint', '6'] }, { name: 'ready-json', args: J('ticket', 'T-8') }, { name: 'ready-blocked', args: ['ticket', 'T-3'] }, { name: 'ready-noarg', args: ['status', '--ready'] },
+  { name: 'ready-bulk', args: ['status', '--ready', '--person', 'Ana', '--sprint', '1'] }, { name: 'ready-bulk-json', args: J('status', '--ready', '--sprint', '3') }, { name: 'ready-bulk-both', args: ['status', '--ready', 'T-8', '--sprint', '3'] },
+  { name: 'verify', args: ['check', '--independent'] }, { name: 'verify-json', args: J('check', '--independent') },
+  { name: 'whatif', args: ['try', 'T-9', '--sprint', '4'] }, { name: 'whatif-json', args: J('try', 'T-9', '--sprint', '4') },
+  { name: 'whatif-to', args: ['try', 'T-9', '--to', 'Ben'] }, { name: 'whatif-noarg', args: ['try'] },
+  { name: 'whatif-relieve', args: ['try', '--relieve', 'Ana', '--sprint', '3'], setup: (r) => capAna(r, 12) }, { name: 'whatif-relieve-json', args: J('try', '--relieve', 'Ana', '--sprint', '3'), setup: (r) => capAna(r, 12) },
+  { name: 'whatif-relieve-none', args: ['try', '--relieve', 'Ana', '--sprint', '1'], setup: (r) => capAna(r, 4) }, { name: 'whatif-relieve-write', args: ['try', '--relieve', 'Ana', '--sprint', '3', '--write'] },
+  { name: 'repair-noarg', args: ['record', 'repair'] }, { name: 'repair-unknown', args: ['record', 'repair', 'T-999', '--sprint', '2'] },
   { name: 'forecast', args: ['forecast'] }, { name: 'forecast-json', args: J('forecast') },
   { name: 'forecast-nohistory', args: ['forecast'], setup: (r) => fs.rmSync(path.join(r, '.plangraph/history.jsonl')) },
-  { name: 'simulate', args: ['simulate', '--runs', '50', '--seed', '3'] }, { name: 'simulate-json', args: J('simulate', '--runs', '50', '--seed', '3') },
-  { name: 'open-items', args: ['open-items'] }, { name: 'open-items-json', args: J('open-items') },
-  { name: 'open-items-mine', args: ['open-items', '--mine', '--me', 'Ana'] },
-  { name: 'open-items-suggest', args: ['open-items', '--suggest-from-status'] }, { name: 'open-items-suggest-json', args: J('open-items', '--suggest-from-status') },
-  { name: 'open-items-suggest-write', args: ['open-items', '--suggest-from-status', '--write'] },
-  { name: 'open-items-findings', args: ['open-items', '--findings', '-', '--write'], stdin: jl([{ key: 'T-30', kind: 'plan_text', text: 'late finding' }]), files: ['.plangraph/open-items.jsonl'] },
-  { name: 'open-items-reopen', args: ['open-items', '--reopen', 'T-20', 'decision', '--write'], files: ['.plangraph/open-items.jsonl'] },
-  { name: 'card', args: ['card'] }, { name: 'card-json', args: J('card') }, { name: 'card-line', args: ['card', '--line'] }, { name: 'card-line-json', args: J('card', '--line') },
-  { name: 'card-write', args: ['card', '--write'], files: ['.wolf/STATUS.md'] }, { name: 'card-if-present', args: ['card', '--if-present'] },
-  { name: 'card-if-present-noindex', args: ['card', '--if-present'], repo: 'empty' },
-  { name: 'stale', args: ['stale', '--ref', 'HEAD'] }, { name: 'stale-list', args: ['stale', '--ref', 'HEAD', '--list'] },
-  { name: 'refs-update', args: ['refs-update', '--ref', 'HEAD'], files: ['.plangraph/refs.jsonl'] },
-  { name: 'bundle', args: ['bundle', 'T-3', 'T-5'] }, { name: 'bundle-missing', args: ['bundle', 'T-999'] },
-  { name: 'units', args: ['units', '--keys', 'T-3,T-5,T-9', '--size', '2', '--out', 'units-out'], files: ['units-out/u001.md', 'units-out/u001.in.json', 'units-out/units.json'] },
-  { name: 'schedule-load', args: ['schedule-load', 'new-schedule.json', 'archive-a'], setup: (r) => put(r, 'new-schedule.json', JSON.stringify(genPlan({ n: 40, people: 3, seed: 7 }).schedule.map((s) => ({ item: s.key, owner: s.owner, sprint: s.key === 'T-9' ? s.sprint + 1 : s.sprint })))), files: ['.plangraph/schedule.jsonl'] },
-  { name: 'report', args: ['report'], files: ['.plangraph/report.md', '.plangraph/report.html'] }, { name: 'report-badflag', args: ['report', '--jira', 'x.json'] },
-  { name: 'build', args: ['build'] }, { name: 'build-json', args: J('build') },
-  { name: 'export', args: ['export'] },
-  { name: 'doctor', args: ['doctor'] }, { name: 'doctor-json', args: J('doctor') },
-  { name: 'doctor-fix', args: ['doctor', '--fix'] },
-  { name: 'doctor-conflict', args: ['doctor'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } }, // a conflicted node file: doctor counts the problem files
-  { name: 'integrations', args: ['integrations'] }, { name: 'integrations-verbose', args: ['integrations', '-v'] }, { name: 'integrations-json', args: J('integrations') },
-  { name: 'init', args: ['init'], repo: 'empty', files: ['.plangraph/config.json', '.plangraph/.gitignore', '.plangraph/format.json'] }, { name: 'init-json', args: J('init'), repo: 'empty' },
-  { name: 'learn-from-wolf-text', args: ['learn', '--from-wolf', 'Never confirm a checkout from the redirect; wait for the webhook.'], files: ['.plangraph/learnings.jsonl'] },
-  { name: 'learn-from-wolf-nomatch', args: ['learn', '--from-wolf', 'no such rule'] }, { name: 'learn-noarg', args: ['learn'] }, { name: 'learn-number', args: ['learn', '--from-wolf', '3'] },
-  { name: 'learn-bad-handle', args: ['learn', '--from-wolf', 'w000000'] },
-  { name: 'sp-ingest', args: ['sp-ingest', 'docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none'], repo: 'sp', files: ['.plangraph/tickets.jsonl', '.plangraph/edges.jsonl', '.plangraph/refs.jsonl'] },
-  { name: 'sp-ingest-json', args: J('sp-ingest', 'docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none', '--owner', 'Ana', '--sprint', '2'), repo: 'sp' },
-  { name: 'sp-ingest-missing', args: ['sp-ingest', 'docs/nope.md'], repo: 'sp' }, { name: 'sp-ingest-noarg', args: ['sp-ingest'], repo: 'sp' },
-  { name: 'sp-link', args: ['sp-link', 'T-3', 'docs/plan.md', '--tasks', '1,2'], files: ['.plangraph/refs.jsonl'] },
-  { name: 'sp-link-missing', args: ['sp-link', 'T-3', 'docs/none.md'] }, { name: 'sp-link-noarg', args: ['sp-link'] },
-  { name: 'jira-import', args: ['jira-import', 'issue.json', '--out', 'snap.jsonl'], setup: (r) => put(r, 'issue.json', fx('jira-connector-issue.json')), files: ['snap.jsonl'] },
-  { name: 'jira-import-noarg', args: ['jira-import'] }, { name: 'jira-import-badfile', args: ['jira-import', 'nope.json', '--out', 'snap.jsonl'] },
-  { name: 'jira-text', args: ['jira-text', 'DEMO-1', '--out', 'jt', '--from-json', 'issue.json'], setup: (r) => put(r, 'issue.json', fx('jira-connector-issue.json')), files: ['jt/DEMO-1.txt'] },
-  { name: 'jira-text-noarg', args: ['jira-text'] },
-  { name: 'jira-pull-nocreds', args: ['jira-pull', '--out', 'snap.jsonl'] },
+  { name: 'simulate', args: ['forecast', '--risk', '--runs', '50', '--seed', '3'] }, { name: 'simulate-json', args: J('forecast', '--risk', '--runs', '50', '--seed', '3') },
+  { name: 'open-items', args: ['status', '--open'] }, { name: 'open-items-json', args: J('status', '--open') },
+  { name: 'open-items-mine', args: ['status', '--open', '--mine', '--me', 'Ana'] },
+  { name: 'open-items-suggest', args: ['status', '--open', '--suggest-from-status'] }, { name: 'open-items-suggest-json', args: J('status', '--open', '--suggest-from-status') },
+  { name: 'open-items-suggest-write', args: ['record', 'open-item', '--suggest-from-status', '--write'] },
+  { name: 'open-items-findings', args: ['record', 'open-item', '--findings', '-', '--write'], stdin: jl([{ key: 'T-30', kind: 'plan_text', text: 'late finding' }]), files: ['.plangraph/open-items.jsonl'] },
+  { name: 'open-items-reopen', args: ['record', 'open-item', '--reopen', 'T-20', 'decision', '--write'], files: ['.plangraph/open-items.jsonl'] },
+  { name: 'card', args: ['maintain', 'card'] }, { name: 'card-json', args: J('maintain', 'card') }, { name: 'card-line', args: ['status', '--line'] }, { name: 'card-line-json', args: J('status', '--line') },
+  { name: 'card-write', args: ['maintain', 'card', '--write'], files: ['.wolf/STATUS.md'] }, { name: 'card-if-present', args: ['maintain', 'card', '--if-present'] },
+  { name: 'card-if-present-noindex', args: ['maintain', 'card', '--if-present'], repo: 'empty' },
+  { name: 'stale', args: ['check', '--stale', '--ref', 'HEAD'] }, { name: 'stale-list', args: ['check', '--stale', '--ref', 'HEAD', '--list'] },
+  { name: 'refs-update', args: ['record', 'fingerprints', '--ref', 'HEAD'], files: ['.plangraph/refs.jsonl'] },
+  { name: 'bundle', args: ['maintain', 'units', '--bundle', 'T-3', 'T-5'] }, { name: 'bundle-missing', args: ['maintain', 'units', '--bundle', 'T-999'] },
+  { name: 'units', args: ['maintain', 'units', '--keys', 'T-3,T-5,T-9', '--size', '2', '--out', 'units-out'], files: ['units-out/u001.md', 'units-out/u001.in.json', 'units-out/units.json'] },
+  { name: 'schedule-load', args: ['maintain', 'schedule', 'new-schedule.json', 'archive-a'], setup: (r) => put(r, 'new-schedule.json', JSON.stringify(genPlan({ n: 40, people: 3, seed: 7 }).schedule.map((s) => ({ item: s.key, owner: s.owner, sprint: s.key === 'T-9' ? s.sprint + 1 : s.sprint })))), files: ['.plangraph/schedule.jsonl'] },
+  { name: 'report', args: ['docs', 'report'], files: ['.plangraph/report.md', '.plangraph/report.html'] }, { name: 'report-badflag', args: ['docs', 'report', '--jira', 'x.json'] },
+  { name: 'build', args: ['maintain', 'build'] }, { name: 'build-json', args: J('maintain', 'build') },
+  { name: 'export', args: ['maintain', 'export'] },
+  { name: 'doctor', args: ['setup', 'doctor'] }, { name: 'doctor-json', args: J('setup', 'doctor') },
+  { name: 'doctor-fix', args: ['setup', 'doctor', '--fix'] },
+  { name: 'doctor-conflict', args: ['setup', 'doctor'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } }, // a conflicted node file: doctor counts the problem files
+  { name: 'integrations', args: ['setup', 'doctor', '--integrations'] }, { name: 'integrations-verbose', args: ['setup', 'doctor', '--integrations', '-v'] }, { name: 'integrations-json', args: J('setup', 'doctor', '--integrations') },
+  { name: 'init', args: ['setup', 'init'], repo: 'empty', files: ['.plangraph/config.json', '.plangraph/.gitignore', '.plangraph/format.json'] }, { name: 'init-json', args: J('setup', 'init'), repo: 'empty' },
+  { name: 'learn-from-wolf-text', args: ['record', 'learning', '--from-wolf', 'Never confirm a checkout from the redirect; wait for the webhook.'], files: ['.plangraph/learnings.jsonl'] },
+  { name: 'learn-from-wolf-nomatch', args: ['record', 'learning', '--from-wolf', 'no such rule'] }, { name: 'learn-noarg', args: ['record', 'learning'] }, { name: 'learn-number', args: ['record', 'learning', '--from-wolf', '3'] },
+  { name: 'learn-bad-handle', args: ['record', 'learning', '--from-wolf', 'w000000'] },
+  { name: 'sp-ingest', args: ['ingest', 'plan', 'docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none'], repo: 'sp', files: ['.plangraph/tickets.jsonl', '.plangraph/edges.jsonl', '.plangraph/refs.jsonl'] },
+  { name: 'sp-ingest-json', args: J('ingest', 'plan', 'docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none', '--owner', 'Ana', '--sprint', '2'), repo: 'sp' },
+  { name: 'sp-ingest-missing', args: ['ingest', 'plan', 'docs/nope.md'], repo: 'sp' }, { name: 'sp-ingest-noarg', args: ['ingest', 'plan'], repo: 'sp' },
+  { name: 'sp-link', args: ['record', 'link', 'plan', 'T-3', 'docs/plan.md', '--tasks', '1,2'], files: ['.plangraph/refs.jsonl'] },
+  { name: 'sp-link-missing', args: ['record', 'link', 'plan', 'T-3', 'docs/none.md'] }, { name: 'sp-link-noarg', args: ['record', 'link', 'plan'] },
+  { name: 'jira-import', args: ['ingest', 'jira', 'import', 'issue.json', '--out', 'snap.jsonl'], setup: (r) => put(r, 'issue.json', fx('jira-connector-issue.json')), files: ['snap.jsonl'] },
+  { name: 'jira-import-noarg', args: ['ingest', 'jira', 'import'] }, { name: 'jira-import-badfile', args: ['ingest', 'jira', 'import', 'nope.json', '--out', 'snap.jsonl'] },
+  { name: 'jira-text', args: ['ingest', 'jira', 'text', 'DEMO-1', '--out', 'jt', '--from-json', 'issue.json'], setup: (r) => put(r, 'issue.json', fx('jira-connector-issue.json')), files: ['jt/DEMO-1.txt'] },
+  { name: 'jira-text-noarg', args: ['ingest', 'jira', 'text'] },
+  { name: 'jira-pull-nocreds', args: ['ingest', 'jira', 'pull', '--out', 'snap.jsonl'] },
   // error paths: bad arguments, unknown command, missing data
   { name: 'err-nocommand', args: [] }, { name: 'err-unknown', args: ['frobnicate'] }, { name: 'err-badflag', args: ['ticket', 'T-5', '--bogus'] },
-  { name: 'err-badflag-sprint', args: ['sprint', '--bogus'] }, { name: 'err-sprint-nan', args: ['sprint', 'abc'] }, { name: 'err-person-noarg', args: ['person'] },
-  { name: 'err-noplangraph-ticket', args: ['ticket', 'T-1'], repo: 'empty' }, { name: 'err-noplangraph-build', args: ['build'], repo: 'empty' },
-  { name: 'err-noplangraph-check', args: ['check'], repo: 'empty' }, { name: 'err-noplangraph-doctor', args: ['doctor'], repo: 'empty' },
-  { name: 'err-noplangraph-learn', args: ['learn', '--from-wolf', 'x'], repo: 'empty' },
+  { name: 'err-badflag-sprint', args: ['status', '--sprint', '--bogus'] }, { name: 'err-sprint-nan', args: ['status', '--sprint', 'abc'] }, { name: 'err-person-noarg', args: ['status', '--person'] },
+  { name: 'err-noplangraph-ticket', args: ['ticket', 'T-1'], repo: 'empty' }, { name: 'err-noplangraph-build', args: ['maintain', 'build'], repo: 'empty' },
+  { name: 'err-noplangraph-check', args: ['check'], repo: 'empty' }, { name: 'err-noplangraph-doctor', args: ['setup', 'doctor'], repo: 'empty' },
+  { name: 'err-noplangraph-learn', args: ['record', 'learning', '--from-wolf', 'x'], repo: 'empty' },
   { name: 'err-pre-1-0', args: ['ticket', 'T-5'], setup: (r) => put(r, '.plangraph/format.json', '{"format_version":1,"min_reader":1}\n') },
-  { name: 'err-pre-1-0-doctor', args: ['doctor'], setup: (r) => put(r, '.plangraph/format.json', '{"format_version":1,"min_reader":1}\n') },
-  { name: 'err-pre-1-0-unstamped', args: ['build'], setup: (r) => { fs.rmSync(path.join(r, '.plangraph/format.json')); put(r, '.plangraph/tickets.jsonl', '{"key":"T-1"}\n'); } },
-  { name: 'err-pre-1-0-init', args: ['init'], setup: (r) => put(r, '.plangraph/format.json', '{"format_version":1,"min_reader":1}\n') },
-  { name: 'card-store-problem', args: ['card'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } },
+  { name: 'err-pre-1-0-doctor', args: ['setup', 'doctor'], setup: (r) => put(r, '.plangraph/format.json', '{"format_version":1,"min_reader":1}\n') },
+  { name: 'err-pre-1-0-unstamped', args: ['maintain', 'build'], setup: (r) => { fs.rmSync(path.join(r, '.plangraph/format.json')); put(r, '.plangraph/tickets.jsonl', '{"key":"T-1"}\n'); } },
+  { name: 'err-pre-1-0-init', args: ['setup', 'init'], setup: (r) => put(r, '.plangraph/format.json', '{"format_version":1,"min_reader":1}\n') },
+  { name: 'card-store-problem', args: ['maintain', 'card'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } },
   { name: 'check-store-problem', args: ['check'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } },
   { name: 'err-newer-format', args: ['ticket', 'T-5'], setup: (r) => put(r, '.plangraph/format.json', '{"format_version":99,"min_reader":99}\n') },
 ];
@@ -218,8 +218,8 @@ for (const c of CASES) {
 }
 
 test('golden: every registered command is exercised', async () => {
-  const { registry } = await import('../src/registry.ts');
-  const used = new Set(CASES.map((c) => c.args[0]).filter(Boolean));
+  const { registry, resolveCommand } = await import('../src/registry.ts');
+  const used = new Set(CASES.map((c) => resolveCommand(registry, c.args)?.name).filter(Boolean)); // a command line names the longest registered key (`flow done`, `ingest jira pull`)
   const missing = [...registry.keys()].filter((h) => !used.has(h));
   assert.deepEqual(missing, []);
   assert.ok(registry.size >= 33);

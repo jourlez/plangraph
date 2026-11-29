@@ -1,6 +1,6 @@
-$ plangraph learn --from-wolf x
+$ plangraph record learning --from-wolf x
 exit: 2
 --- stdout
 --- stderr
-error: no plan directory: run `plangraph init`
-try: plangraph init
+error: no plan directory: run `plangraph setup init`
+try: plangraph setup init

@@ -1,14 +1,16 @@
 # Read-only MCP server
 
-`mcp/plangraph-mcp.ts` is a small MCP server (stdio) with seven read-only tools: `ready`, `whatif` (dry run only), `ticket`, `graph`, `map`,
-`context` and `flow_next`, and two read-only resource templates. The plugin bundles it in `mcp/servers.json` (declared in `plugin.json` as `mcpServers`; there is no `.mcp.json` at the repository root, which Claude Code would load as a broken project server), and it is opt-in:
+`mcp/plangraph-mcp.ts` is a small MCP server (stdio) with seven read-only tools, `ticket`, `status`, `graph`, `check`, `forecast`, `try` (dry run only)
+and `flow` (the read form `flow next`), and two read-only resource templates. They are exactly the registry's read commands that an agent benefits from
+(the command registry marks them for MCP); every write command (`ingest`, `record`, `docs build`, `setup`, `maintain`, `record repair`, `flow claim|progress|done|link`) is
+absent. The 1.x tools `ready`, `whatif`, `map`, `context` and `flow_next` are gone (see the migration table in the CHANGELOG). The plugin bundles it in `mcp/servers.json` (declared in `plugin.json` as `mcpServers`; there is no `.mcp.json` at the repository root, which Claude Code would load as a broken project server), and it is opt-in:
 the plugin option `mcp` defaults to `off` (the benchmark ruling in docs/BENCHMARK.md: no benefit measured, +25 percent cost in the coding arm).
 Turn it on with `/plugin configure plangraph@plangraph-marketplace` (`mcp` = `on`).
 Start it through `mcp/entry.js`, which is plain JavaScript: on a Node below the floor (26.0) it answers the handshake with no tools and an `instructions` line that says to install Node 26, instead of exiting, because Claude Code reports a server that exits at once as a failed connection in every session. On a supported Node it loads `mcp/plangraph-mcp.ts`.
 
-Known gaps for 1.0: the server implements the legacy `initialize` flow and not `server/discover` (section Protocol); the seven-tool version was exercised by its test suite and a test client, not in a live Claude Code session (the three-tool version of 0.5.0 was).
+Known gaps: the server implements the legacy `initialize` flow and not `server/discover` (section Protocol); the seven-tool version was exercised by its test suite and a test client, not in a live Claude Code session (the three-tool version of 0.5.0 was).
 
-It duplicates part of the CLI. `plangraph ready KEY`, `plangraph whatif KEY ...`, `plangraph ticket KEY` and `plangraph graph KEY` answer
+It duplicates part of the CLI. `plangraph ticket KEY`, `plangraph status`, `plangraph graph KEY`, `plangraph check`, `plangraph forecast`, `plangraph try KEY ...` and `plangraph flow next` answer
 through Bash with the same bytes. Turn it on only if your own evals show the MCP condition is no worse than the CLI (success within noise,
 median total tokens not worse by more than 25%; docs/research/ai-engineering.md section 6.3). Two reasons you might: a client with no
 shell, or a locked-down session where you would rather grant seven read-only tools than `Bash(plangraph *)`.
@@ -19,8 +21,8 @@ shell, or a locked-down session where you would rather grant seven read-only too
   `PLANGRAPH_MCP_OPTION=${user_config.mcp}` (`${user_config.KEY}` substitution in MCP `env` is documented at code.claude.com plugins-reference); it uses its own variable name so that a `PLANGRAPH_MCP=on` in your shell is not overridden.
   With `off` the server still connects: `initialize` succeeds with `capabilities` `{ "tools": {} }` and a one-line `instructions` saying it is off, `tools/list` is empty, a `tools/call` gets one fixed error result, nothing goes to stderr and it exits 0 when stdin ends. You can also toggle
   the plugin's server off in `/mcp`.
-- No plan directory in the repository: the same connected, empty server (its `instructions` say "no plan directory: run `plangraph init`"), so a project
-  that does not use plangraph pays nothing and sees no noise.
+- No plan directory in the repository: the same connected, empty server (its `instructions` say "no plan directory: run `plangraph setup init`"), so a project
+  that does not use the plugin pays nothing and sees no noise.
 - Without the plugin, the server finds the repository from its working directory, the way `plangraph` does (the nearest `.git`, then
   `PLANGRAPH_DIR`, `.plangraphrc` or `.plangraph`):
 
@@ -53,24 +55,24 @@ eval plan), so other servers do not skew the token counts.
 
 | tool | arguments | same text as |
 |---|---|---|
-| `ready` | `key`, `verbose` | `plangraph ready KEY [-v]` |
-| `whatif` | `key`, `to`, `sprint`, `earlier`, `owner_change`, `slip`, `strict`, `verbose` | `plangraph whatif KEY [--to P] [--sprint N] [flags] [-v]`, never `--apply-plan` or `--write` |
-| `ticket` | `key`, `verbose` | `plangraph ticket KEY [-v]` |
+| `ticket` | `key`, `verbose` | `plangraph ticket KEY [-v]` (the sections `== ticket`, `== ready`, `== links`, `== chain`, `== context`) |
+| `status` | `detail` | `plangraph status`, the repository and plan overview of `lib/digest.ts` `buildMap`, bound 500 est tokens (detailed: 1,500, repos listed) |
 | `graph` | `key`, `rel`, `depth`, `reverse`, `detail` | `plangraph graph KEY [--rel R,..] [--depth N] [--reverse]`; `detailed` adds `-v` and, without `depth`, `--depth=2` |
-| `map` | `detail` | the repository and plan overview of `lib/digest.ts` `buildMap`, bound 500 est tokens (detailed: 1,500, repos listed) |
-| `context` | `key`, `detail` | the one-ticket digest of `buildContext`, bound 400 est tokens (detailed: 1,200); without `key`, the "no task detected" line |
-| `flow_next` | `for`, `limit` | tasks in state `ready` (events, dependencies and closed status through `lib/flow`), the person's own first, then by sprint and key; default 5, at most 50 |
+| `check` | `verbose` | `plangraph check [-v]`: is the plan sound (handoff rule, capacity, loops) |
+| `forecast` | `verbose` | `plangraph forecast [-v]`: delivery forecast from history; refuses on thin history |
+| `try` | `key`, `to`, `sprint`, `earlier`, `owner_change`, `slip`, `strict`, `verbose` | `plangraph try KEY [--to P] [--sprint N] [flags] [-v]`, never `record repair`, `--apply-plan` or `--write` |
+| `flow` | `for`, `limit` | `plangraph flow next [--for PERSON] [--limit N]`: tasks in state `ready` (events, dependencies and closed status through `lib/flow`), the person's own first, then by sprint and key; default 5, at most 50 |
 
-`map`, `context` and `flow_next` call the libraries on the model read from the plan files (`lib/model.ts`, `lib/extras.ts`); they do
-not run a command and write nothing (no index is written; the index is opened read-only for the fingerprint of `map`). Every tool has an
+`status` and `flow` call the libraries on the model read from the plan files (`lib/model.ts`, `lib/extras.ts`); they do
+not run a command and write nothing (no index is written; the index is opened read-only for the fingerprint of `status`). Every tool has an
 `outputSchema` and returns `structuredContent` next to the text copy: the command tools `{ key, exit, data }` (`data` is the command's
-`--json` data), `graph` `{ start, nodes, truncated }`, `map` and `context` `{ data, omitted }`, `flow_next` `{ total, ready }`. Summaries and other
+`--json` data), `graph` `{ start, nodes, truncated }`, `status` `{ data, omitted }`, `flow` `{ total, ready }`. Summaries and other
 free text inside `structuredContent` are fenced inline (`<untrusted n="..">..</untrusted>`) exactly as in the text. `resource_link`
-entries (`plangraph://node/...`) carry the bulk detail: the nodes of a `graph` answer, the ready tasks of `flow_next`, the ticket of
-`context`. `detail` is `concise` (default) or `detailed`. The server `instructions` (1,500 characters at most) lead with search keywords.
+entries (`plangraph://node/...`) carry the bulk detail: the nodes of a `graph` answer and the ready tasks of `flow`. `detail` is `concise` (default) or `detailed`.
+The server `instructions` (1,500 characters at most) lead with search keywords.
 
 `graph`: `key` is a ticket key or a canonical `pg:<type>/<id>` URI (a bare id of another node type must be given as the URI; this also
-keeps the writing `graph-materialize` command out of reach). `rel` is known relation names, comma separated; `depth` is 1 to 20.
+keeps every non-graph node id out of reach). `rel` is known relation names, comma separated; `depth` is 1 to 20.
 The result carries the command's text, then `structuredContent` (the `--json` data of the same call, at most 50 nodes, 500 with
 `detail: detailed`) and up to 10 `resource_link` entries (`plangraph://node/...`) for the nodes reached. When the second run does not give the
 envelope, the text stands alone.
@@ -83,10 +85,10 @@ the same text as `plangraph graph pg:<type>/<id>` (node form: depth 1; graph for
 `encodeURIComponent` writes it, one spelling per node; `{type}` is a node type; the id follows the graph id rule. A URI outside this
 grammar (other scheme or path, wrong encoding, unknown or repeated query key, `rel` or `depth` out of range, a query on the node form)
 gets -32602 "resource URI is not in the grammar"; a node that is not in the graph gets -32002 "resource not found". Both messages are
-fixed and never repeat the input. The `tools/list` reply is bounded at 3,500 characters (`test/bench-mcp.ts` and `test/mcp-tools.test.ts` fail above it).
+fixed and never repeat the input. The `tools/list` reply is bounded at 3,500 characters (measured for 2.0: 3,339) (`test/bench-mcp.ts` and `test/mcp-tools.test.ts` fail above it).
 
-Not exposed: `ready --jira FILE` (a path), `--dir`, `--json`, and every command that writes. The bulk forms `plangraph ready --person NAME
---sprint N` and `plangraph whatif --relieve NAME --sprint N` are read-only and bounded, but they are CLI-only on purpose: adding their
+Not exposed: `--jira FILE` (a path), `--dir`, `--json`, and every command that writes. The bulk forms `plangraph status --ready --person NAME
+--sprint N` and `plangraph try --relieve NAME --sprint N` are read-only and bounded, but they are CLI-only on purpose: adding their
 arguments would raise the up-front tool-definition cost every MCP session pays (the table below).
 
 A call runs the same command through the CLI runner (`src/cli.ts`) with a collecting output, so fencing of untrusted text, output
@@ -104,7 +106,7 @@ not errors.
 - The argv is built from a fixed list: the command name, `--to=`/`--sprint=` with the checked value, the allowed flags, then `--` and
   the key. `--write`, `--apply-plan`, `--jira` and `--dir` cannot be built (checked twice). No shell, no paths from arguments.
 - Read-only: no tool writes. `test/mcp.test.ts` hashes the whole fixture repository before and after a session of every tool,
-  `whatif` included, and finds it byte-identical; it also checks that nothing appears in HOME.
+  `try` included, and finds it byte-identical; it also checks that nothing appears in HOME.
 - No network. A command never reads stdin (stdin is the protocol stream; commands get an empty one).
 - One message line may be at most 1 MiB; a longer one is answered with one error and skipped up to its newline without being kept.
   Messages are handled one at a time, in order, and input is only read after the previous chunk is answered, so memory stays bounded.
@@ -147,7 +149,7 @@ Read on 2026-11-26 at modelcontextprotocol.io (basic, basic/versioning, server/d
 | `ttlMs` and `cacheScope` | MUST appear on `complete` results of `server/discover`, `tools/list`, `resources/list`, `resources/templates/list`, `resources/read` for modern results; `ttlMs` absent is read as 0 and "should only occur in older server versions"; `cacheScope` is `public` or `private` | not sent: legacy results do not carry them, and the legacy revisions do not define them. Needed together with `server/discover` and `resultType: "complete"` (also MUST in modern results) |
 | `outputSchema` | optional; if given, the server MUST return conforming `structuredContent` and clients SHOULD validate | implemented on all seven tools; `test/mcp-tools.test.ts` validates every result with an in-test validator |
 | `structuredContent` | optional; a tool that returns it SHOULD also return the JSON (text) in a text block | implemented; the text copy is the compact CLI or digest text, not the JSON (unverified: whether a client needs the JSON text) |
-| `resource_link` | optional ("MAY") | graph, context, flow_next |
+| `resource_link` | optional ("MAY") | graph, flow |
 | `readOnlyHint` | optional annotation, untrusted unless the server is trusted | `true` on every tool |
 | dual-era routing | "An `initialize` request selects legacy semantics" | this server answers `initialize` as before; no per-request `_meta` path |
 
@@ -185,44 +187,41 @@ and any other MCP client.
 
 ## Token cost (measured, with limits)
 
-`node test/bench-mcp.ts` (2026-11-22). The plan is the token benchmark's synthetic one (test/bench-tokens.ts: 1400 tickets). Of its 24
-questions, the five that `ticket` or `ready` answer are measured; the others need commands that are not exposed. `whatif` has no bench
-question, so one dry run is listed for size only.
+`node test/bench-mcp.ts` (2026-11-28). The plan is the token benchmark's synthetic one (test/bench-tokens.ts: 1400 tickets). Of its questions, the ones that `ticket` answers are measured against the CLI; `try` has no benchmark question, so one dry run is listed for size only.
 
 <!-- MCP-BENCH:START -->
 Tokenizer: est tok = ceil(chars/4) x 1 (test/token-calibration.json, unverified). Bytes are exact.
 
 | up-front item | bytes | est tok |
 |---|--:|--:|
-| tool definitions (JSON of the 7 tools) | 3363 | 841 |
-| - ready | 400 | 100 |
-| - whatif | 593 | 149 |
-| - ticket | 393 | 99 |
+| tool definitions (JSON of the 7 tools) | 3295 | 824 |
+| - try | 590 | 148 |
+| - ticket | 460 | 115 |
 | - graph | 593 | 149 |
-| - map | 419 | 105 |
-| - context | 448 | 112 |
-| - flow_next | 509 | 128 |
-| tools/list reply line | 3407 | 852 |
+| - status | 422 | 106 |
+| - flow | 516 | 129 |
+| - check | 348 | 87 |
+| - forecast | 358 | 90 |
+| tools/list reply line | 3339 | 835 |
 | initialize reply line | 609 | 153 |
 
 | # | call | cli bytes | mcp text bytes | same text | reply line bytes | wrapper bytes | cli est tok | reply est tok |
 |--:|---|--:|--:|:-:|--:|--:|--:|--:|
-| 1 | ticket {"key":"T-700"} | 244 | 244 | yes | 653 | 409 | 61 | 163 |
-| 4 | ready {"key":"T-700"} | 428 | 428 | yes | 1231 | 803 | 107 | 308 |
-| 15 | ticket {"key":"T-1200"} | 238 | 238 | yes | 642 | 404 | 59 | 160 |
-| 21 | ticket {"key":"T-20"} | 216 | 216 | yes | 596 | 380 | 54 | 149 |
+| 1 | ticket {"key":"T-700"} | 1829 | 1829 | yes | 4564 | 2735 | 457 | 1139 |
+| 15 | ticket {"key":"T-1200"} | 1420 | 1420 | yes | 3392 | 1972 | 354 | 846 |
+| 21 | ticket {"key":"T-20"} | 2057 | 2057 | yes | 4600 | 2543 | 515 | 1150 |
 | 22 | ticket {"key":"T-99999"} | 15 | 15 | yes | 189 | 174 | 4 | 48 |
-| whatif (no bench question) | whatif {"key":"T-700","sprint":3} | 489 | 489 | yes | 1815 | 1326 | 123 | 454 |
-| | total | 1630 | | | 5126 | 3496 | | |
+| try (no bench question) | try {"key":"T-700","sprint":3} | 489 | 489 | yes | 1815 | 1326 | 123 | 454 |
+| | total | 5810 | | | 14560 | 8750 | | |
 <!-- MCP-BENCH:END -->
+
+The `tools/list` reply stays under the 3,500-character bound (`test/mcp-tools.test.ts`). The per-call comparison against the CLI of the 1.x table (`node test/bench-mcp.ts`, 1400-ticket plan) was not re-measured for 2.0: until that script is re-run, no per-call number is claimed.
 
 Reading it:
 
-- Up front: about 840 est tok of tool definitions (seven tools with output schemas) per session on a client that loads them eagerly, against 0 for the CLI (whose cost is
-  the card and the skill description, paid either way). This is above the 360-540 estimate of ai-engineering.md 6.2, which was for four tools without output schemas. Claude Code 2.1.329
+- Up front: about 820 est tok of tool definitions (seven tools with output schemas) per session on a client that loads them eagerly, against 0 for the CLI (whose cost is
+  the card and the skill descriptions, paid either way). Claude Code 2.1.329
   was seen to defer them (above): it pays a short entry until the model selects the tools with `ToolSearch`, then the definitions of
   the selected tools. The size of that entry is not measured here; the table is the eager-client cost.
-- Per call: the answer text is the same bytes as the CLI. The JSON-RPC reply adds about 90-100 bytes of envelope and escaping; how much
-  of that a client shows to the model is client-specific and not measured. On the CLI side, the Bash tool call and its framing are not
-  measured either. So the per-call difference is small and its sign is not established here.
+- Per call: the answer text is the same bytes as the CLI. How much of the JSON-RPC envelope a client shows to the model is client-specific and not measured.
 - Not measured: success rate, turns, or total session tokens with a real model. That is what the owner-run evals decide.

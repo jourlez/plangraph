@@ -78,7 +78,7 @@ export type GraphFiles = {
   people: readonly Person[]; sprints: readonly Sprint[]; epics: readonly Epic[]; repos: readonly Repo[]; capacity: readonly CapacityRow[]; links: readonly Link[]; xrefs: readonly Xref[];
   /** requirement, decision and team node rows (unvalidated: `check` reports a bad one as BAD_SCHEMA); absent in a hand-built value */
   requirements?: readonly Rec[]; decisions?: readonly Rec[]; teams?: readonly Rec[];
-  /** rows that hold an extension type, relation or sys: accepted, never read (`plangraph doctor` prints `ext ignored N`) */
+  /** rows that hold an extension type, relation or sys: accepted, never read (`plangraph setup doctor` prints `ext ignored N`) */
   ext: number;
   /** ids outside the id rule in rows that were already there (a warning, never an error) */
   warnings: readonly string[];
@@ -126,7 +126,7 @@ export function parseGraphFile(name: string, text: string, notes?: GraphNotes): 
     if (keyOf) {
       const k = keyOf.map((f) => String(r[f])).join('\x00'), line = canonLine(r), prev = seen.get(k);
       if (prev === undefined) { seen.set(k, line); out.push(r); }
-      else if (prev !== line) bad(i, `duplicate ${keyOf.length > 1 ? 'key' : keyOf[0]} ${oneLine(keyOf.map((f) => String(r[f])).join(' | '), 80)} (a merge by an older plangraph can leave two rows; keep one row, then run plangraph build)`, 'DUPLICATE_NODE');
+      else if (prev !== line) bad(i, `duplicate ${keyOf.length > 1 ? 'key' : keyOf[0]} ${oneLine(keyOf.map((f) => String(r[f])).join(' | '), 80)} (a merge by an older plangraph can leave two rows; keep one row, then run plangraph maintain build)`, 'DUPLICATE_NODE');
     } else out.push(r);
   });
   if (errs.length) throw new IngestError(errs, 'IngestError', { total: errs.length });

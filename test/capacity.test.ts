@@ -89,7 +89,7 @@ test('modelFromDb reads capacity.jsonl through the index (CLI)', async () => {
   assert.ok(tk);
   writePlanFile(dir, 'capacity.jsonl', jl([{ person: tk.owner, sprint: tk.sprint, sp: 0 }]));
   adoptPlanDir(dir);
-  assert.equal((await run(d, ['build'])).code, 0);
-  const r = await run(d, ['whatif', '--relieve', tk.owner, '--sprint', String(tk.sprint), '--json']);
+  assert.equal((await run(d, ['maintain', 'build'])).code, 0);
+  const r = await run(d, ['try', '--relieve', tk.owner, '--sprint', String(tk.sprint), '--json']);
   assert.match(r.out.join('\n'), /"cap":0/);
 });

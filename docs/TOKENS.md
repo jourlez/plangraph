@@ -22,7 +22,7 @@ source of truth) and in **est tok** (an estimate, see Tokenizer below):
   rows are kept.
 
 A second table lists outputs with no ground-truth question: the session card (the fixed per-session overhead the SessionStart hook
-adds before the first question), `plangraph explain`, `plangraph explain whatif` and `ticket KEY -v`.
+adds before the first question), `plangraph explain`, `plangraph explain try` and `ticket KEY -v`.
 
 ## Tokenizer and calibration (UNVERIFIED)
 
@@ -46,38 +46,38 @@ Tokenizer: est tok is an estimate, ceil(chars/4) x calibration factor 1 (test/to
 
 | # | question | cli bytes | cli est tok | grep bytes | grep est tok | file bytes | file est tok | reduction vs grep | vs files | correct |
 |--:|---|--:|--:|--:|--:|--:|--:|--:|--:|:-:|
-| 1 | Who owns T-700 and in which sprint? | 244 | 61 | 81 | 21 | 87372 | 21843 | 0.3x | 358x | yes |
-| 2 | What does T-700 directly need? | 253 | 64 | 773 | 194 | 694414 | 173604 | 3.1x | 2745x | yes |
-| 3 | What directly depends on T-20? | 465 | 117 | 2371 | 593 | 694414 | 173604 | 5.1x | 1493x | yes |
-| 4 | Is T-700 ready to start? | 428 | 107 | 3260 | 815 | 1037902 | 259476 | 7.6x | 2425x | yes |
+| 1 | Who owns T-700 and in which sprint? | 1829 | 457 | 81 | 21 | 87372 | 21843 | 0.0x | 48x | yes |
+| 2 | What does T-700 directly need? | 1829 | 457 | 773 | 194 | 694414 | 173604 | 0.4x | 380x | yes |
+| 3 | What directly depends on T-20? | 579 | 145 | 2371 | 593 | 694414 | 173604 | 4.1x | 1199x | yes |
+| 4 | Is T-700 ready to start? | 1829 | 457 | 3260 | 815 | 1037902 | 259476 | 1.8x | 567x | yes |
 | 5 | What is in sprint 26 (load per person)? | 127 | 32 | 6895 | 1724 | 408670 | 102168 | 54x | 3218x | yes |
 | 6 | How many person-sprints are over capacity? | 116 | 29 | 461226 | 115307 | 408826 | 102207 | 3976x | 3524x | yes |
 | 7 | How many points in total is Ana planned? | 611 | 153 | 121378 | 30345 | 408670 | 102168 | 199x | 669x | yes |
-| 8 | Critical chain behind T-1200: how many hops? | 231 | 58 | 347 | 87 | 694414 | 173604 | 1.5x | 3006x | yes |
-| 9 | Everything T-1200 needs within 3 levels (how many)? | 508 | 127 | 347 | 87 | 694414 | 173604 | 0.7x | 1367x | yes |
+| 8 | Critical chain behind T-1200: how many hops? | 1420 | 354 | 347 | 87 | 694414 | 173604 | 0.2x | 489x | yes |
+| 9 | Everything T-1200 needs within 3 levels (how many)? | 2658 | 664 | 347 | 87 | 694414 | 173604 | 0.1x | 261x | yes |
 | 10 | What kinds of findings are open (counts)? | 78 | 20 | 24608 | 6152 | 22189 | 5548 | 315x | 284x | yes |
 | 11 | Which tickets have a 'missing_ac' finding? | 2754 | 678 | 4042 | 1011 | 22189 | 5548 | 1.5x | 8.1x | yes |
 | 12 | Which tickets are not READY? | 1392 | 348 | 53814 | 13454 | 321297 | 80325 | 39x | 231x | yes |
 | 13 | Is the plan valid (counts, violations)? | 116 | 29 | 1325651 | 331413 | 1103241 | 275811 | 11428x | 9511x | yes |
-| 14 | Session start: what is the plan (size, last sprint)? | 473 | 119 | 1325481 | 331371 | 1103085 | 275772 | 2802x | 2332x | yes |
-| 15 | Full picture of T-1200 (status, size, needs, evidence)? | 238 | 59 | 1663 | 416 | 2001657 | 500415 | 7.0x | 8410x | yes |
-| 16 | How many tickets does T-20 unblock within 2 levels? | 497 | 125 | 2371 | 593 | 694414 | 173604 | 4.8x | 1397x | yes |
+| 14 | Session start: what is the plan (size, last sprint)? | 452 | 113 | 1325481 | 331371 | 1103085 | 275772 | 2932x | 2440x | yes |
+| 15 | Full picture of T-1200 (status, size, needs, evidence)? | 1420 | 354 | 1663 | 416 | 2001657 | 500415 | 1.2x | 1410x | yes |
+| 16 | How many tickets does T-20 unblock within 2 levels? | 2234 | 559 | 2371 | 593 | 694414 | 173604 | 1.1x | 311x | yes |
 | 17 | Which is the last planned sprint? | 116 | 29 | 114265 | 28567 | 87372 | 21843 | 985x | 753x | yes |
 | 18 | Load per person in the last sprint (53)? | 30 | 8 | 320 | 80 | 408670 | 102168 | 11x | 13622x | yes |
-| 19 | Who owns each producer of T-1200, and when? | 134 | 34 | 675 | 169 | 781787 | 195447 | 5.0x | 5834x | yes |
-| 20 | Critical chain behind T-700: how many hops? | 228 | 57 | 773 | 194 | 694414 | 173604 | 3.4x | 3046x | yes |
-| 21 | How many tickets need T-20 (direct)? | 216 | 54 | 2689 | 673 | 1103085 | 275772 | 12x | 5107x | yes |
+| 19 | Who owns each producer of T-1200, and when? | 1420 | 354 | 675 | 169 | 781787 | 195447 | 0.5x | 551x | yes |
+| 20 | Critical chain behind T-700: how many hops? | 1829 | 457 | 773 | 194 | 694414 | 173604 | 0.4x | 380x | yes |
+| 21 | How many tickets need T-20 (direct)? | 2057 | 515 | 2689 | 673 | 1103085 | 275772 | 1.3x | 536x | yes |
 | 22 | Is T-99999 in the plan? | 15 | 4 | 0 | 0 | 321297 | 80325 | 0.0x | 21420x | yes |
 | 23 | How many points in total is Ben planned? | 615 | 154 | 115888 | 28972 | 408670 | 102168 | 188x | 665x | yes |
 | 24 | Load per person in sprint 42? | 131 | 33 | 24083 | 6021 | 408670 | 102168 | 184x | 3120x | yes |
-| | **total (24 questions)** | **10016** | **2499** | **3593001** | **898259** | **14611133** | **3652796** | **359x** | **1459x** | **24/24** |
+| | **total (24 questions)** | **25657** | **6403** | **3593001** | **898259** | **14611133** | **3652796** | **140x** | **569x** | **24/24** |
 
 | output (no ground-truth check) | bytes | est tok |
 |---|--:|--:|
-| card (session start, printed once per session) | 473 | 119 |
-| explain | 896 | 224 |
-| explain whatif | 517 | 130 |
-| ticket T-1200 -v | 1038 | 260 |
+| card (session start, printed once per session) | 452 | 113 |
+| explain | 1061 | 266 |
+| explain try | 564 | 141 |
+| ticket T-1200 -v | 2479 | 620 |
 
 Plan shape: plan: 1400 tickets, 10062 links, 2253 evidence rows, 133 findings, last sprint 53, 4 people; raw files: tickets.jsonl 321297 bytes ~80325 est tok, edges.jsonl 694414 bytes ~173604 est tok, schedule.jsonl 87372 bytes ~21843 est tok, evidence.jsonl 876381 bytes ~219096 est tok, findings.jsonl 22189 bytes ~5548 est tok, config.json 155 bytes ~39 est tok; plan text 4181129 bytes (not used by any question: no CLI command answers from it).
 <!-- BENCH:END -->
@@ -89,7 +89,7 @@ Plan shape: plan: 1400 tickets, 10062 links, 2253 evidence rows, 133 findings, l
 - `ticket KEY` answers in one line by default (rows 1, 15, 21); `-v` adds needs, findings and evidence (second table).
 - Rows below 1x vs grep: row 1 (the one-line ticket answer carries more fields than the single schedule line grep needs), row 9 (the grep
   baseline is one round of a three-level question, a lower bound) and row 22 (grep prints nothing for a key that does not exist).
-- `plangraph stale` needs git refs and a Jira snapshot, so "what is stale" is NOT in this table.
+- `plangraph check --stale` needs git refs and a Jira snapshot, so "what is stale" is NOT in this table.
 - Before Task 14 (same data, chars/4): 3274 est tok over the 24 answers, card 109; after: 2828 est tok (11330 bytes), card 86.
 - Fencing the data tokens (safety over tokens: card verdicts, findings and over-cap lists, the ticket line's status/verdict/owner group, each
   inside one inline `<untrusted>` fence): card 86 -> 113 est tok, total over the 24 answers 2853 -> 2907 (+54, +1.9%), each one-line ticket
@@ -132,3 +132,7 @@ A saving of about 120 to 130 tok each time one of those four skills fires.
 `calibrate(samples)` in `evals/ab/report.ts` turns `count_tokens` results into a characters-per-token constant, and `countTokens` in
 `evals/ab/run.ts` collects the samples (run it as `node evals/ab/pilot.ts tokens FILE...`; guarded by `EVAL_LIVE=1`, key from `ANTHROPIC_API_KEY`, never written anywhere). The constant is
 `CHARS_PER_TOKEN` in `lib/render.ts`; it stays 4 until the owner runs the measurement. Output budgets stay stated in estimated tokens.
+
+## Surface size in 2.0
+
+The 2.0 surface is smaller to list: `plangraph explain` prints 1,058 bytes (about 265 est tok, chars/4) for the thirteen commands and their sub-commands; `plangraph explain try` prints 561 bytes, `plangraph explain flow done` 417 bytes and `plangraph explain status` 660 bytes. The MCP `tools/list` reply is 3,339 characters for seven tools (see [docs/MCP.md](MCP.md)). The tables above were measured on the 1.x surface and are not re-measured here; the table row labelled `explain whatif` is the 1.x `whatif` help, which 2.0 renames `try`.

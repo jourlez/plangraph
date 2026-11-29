@@ -1,4 +1,4 @@
-// The docs a second teammate reads must name only commands and scripts that exist, and the skills that write must not be model-invocable.
+// The docs a second teammate reads must name only commands and scripts that exist, and every skill is model-invocable with its writing commands left to prompt.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,7 +17,7 @@ const scriptsIn = (text: string): string[] => [...text.matchAll(/npm run ([A-Za-
 
 test('docs/TEAM.md exists and covers the second-teammate path', () => {
   const t = read('docs/TEAM.md');
-  for (const needle of ['--scope project', 'plangraph check', 'plangraph resolve', 'JIRA.md', '.gitattributes', 'plangraph.sqlite', 'v0.3.0', 'conflict']) {
+  for (const needle of ['--scope project', 'plangraph check', 'plangraph maintain resolve', 'JIRA.md', '.gitattributes', 'plangraph.sqlite', 'v0.3.0', 'conflict']) {
     assert.ok(t.includes(needle), `TEAM.md does not mention ${needle}`);
   }
 });
@@ -27,7 +27,7 @@ test('every `plangraph <command>` the docs name is a registered command', () => 
   for (const f of docs) {
     for (const c of commandsIn(read(f))) {
       seen++;
-      assert.ok(registry.has(c), `${f} names \`plangraph ${c}\`, which is not a command`);
+      assert.ok(registry.has(c) || [...registry.keys()].some((k) => k.startsWith(`${c} `)), `${f} names \`plangraph ${c}\`, which is not a command`);
     }
   }
   assert.ok(seen >= 10, 'the scan found almost no commands: the regex is broken');
@@ -78,10 +78,10 @@ test('dependabot: labels, grouped updates, and no version ignored (every depende
   assert.match(t, /groups:/);
 });
 
-test('skills that write to Jira, plan data or the schedule are not model-invocable; read-only skills are', () => {
-  const flag = (n: string): boolean => /^disable-model-invocation: true$/m.test((/^---\n([\s\S]*?)\n---/.exec(read(`skills/${n}/SKILL.md`)) as RegExpExecArray)[1] as string);
-  for (const n of ['autopilot', 'audit', 'init']) assert.ok(flag(n), `skills/${n} must set disable-model-invocation: true`);
-  // plan and onboard only write local plan files that git can revert, so the model may offer them
-  for (const n of ['onboard', 'plan', 'plangraph', 'report', 'whatif']) assert.ok(!flag(n), `skills/${n} stays model-invocable`);
-  for (const n of ['plangraph', 'report', 'whatif']) assert.ok(!flag(n), `skills/${n} is read-only and must stay invocable`);
+test('every skill is model-invocable (none sets disable-model-invocation); writes are gated by command prompts and the authorization block, not by hiding the skill', () => {
+  const fm = (n: string): string => (/^---\n([\s\S]*?)\n---/.exec(read(`skills/${n}/SKILL.md`)) as RegExpExecArray)[1] as string;
+  const names = fs.readdirSync(path.join(root, 'skills')).sort();
+  assert.deepEqual(names, ['ask', 'plan', 'report', 'setup', 'work']);
+  for (const n of names) assert.ok(!/disable-model-invocation/.test(fm(n)), `skills/${n} must stay model-invocable`);
+  for (const n of names) for (const w of ['ingest', 'record', 'maintain', 'docs build', 'docs report', 'setup init', 'setup takeover', 'record repair']) assert.ok(!fm(n).includes(`plangraph ${w}`), `skills/${n} pre-approves plangraph ${w}`);
 });

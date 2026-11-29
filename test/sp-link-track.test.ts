@@ -18,7 +18,7 @@ const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '
 function repo() {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-track-'))); tmps.push(d);
   execFileSync('git', ['init', '-q'], { cwd: d });
-  assert.equal(run(d, ['init']).status, 0);
+  assert.equal(run(d, ['setup', 'init']).status, 0);
   writePlanFile(path.join(d, '.plangraph'), 'tickets.jsonl', jl([{ key: 'sp:a/1', title: 'one', points: 1 }, { key: 'J-1', title: 'jira one', points: 1 }]));
   return d;
 }
@@ -26,14 +26,14 @@ const xrefs = (d: string) => { try { return readPlanFile(path.join(d, '.plangrap
 
 test('--track writes one jira xref row and a second run is a no-op', () => {
   const d = repo();
-  let r = run(d, ['sp-link', 'sp:a/1', '--track', 'J-1']);
+  let r = run(d, ['record', 'link', 'plan', 'sp:a/1', '--track', 'J-1']);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^linked sp:a\/1 to J-1 \(tracked_by\)/);
   const rows = xrefs(d).trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(rows.length, 1);
   assert.deepEqual({ type: rows[0].type, id: rows[0].id, sys: rows[0].sys, xid: rows[0].xid }, { type: 'ticket', id: 'sp:a/1', sys: 'jira', xid: 'J-1' });
   const before = xrefs(d);
-  r = run(d, ['sp-link', 'sp:a/1', '--track', 'J-1']);
+  r = run(d, ['record', 'link', 'plan', 'sp:a/1', '--track', 'J-1']);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /already tracks J-1, nothing written/);
   assert.equal(xrefs(d), before);
@@ -42,21 +42,21 @@ test('--track writes one jira xref row and a second run is a no-op', () => {
 test('--track refusals exit 2 and write nothing', () => {
   const d = repo();
   const bad = (args: string[], msg: RegExp) => { const r = run(d, args); assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, msg); assert.equal(xrefs(d), ''); };
-  bad(['sp-link', 'sp:a/1', '--track', 'nope'], /needs a Jira key/);
-  bad(['sp-link', 'J-1', '--track', 'J-2'], /needs an sp: ticket/);
-  bad(['sp-link', 'sp:zzz/9', '--track', 'J-1'], /unknown ticket sp:zzz\/9/);
-  bad(['sp-link', 'sp:a/1', 'docs/p.md', '--track', 'J-1'], /no PLAN, no --tasks/);
-  bad(['sp-link', 'sp:a/1', '--tasks', '1', '--track', 'J-1'], /no PLAN, no --tasks/);
+  bad(['record', 'link', 'plan', 'sp:a/1', '--track', 'nope'], /needs a Jira key/);
+  bad(['record', 'link', 'plan', 'J-1', '--track', 'J-2'], /needs an sp: ticket/);
+  bad(['record', 'link', 'plan', 'sp:zzz/9', '--track', 'J-1'], /unknown ticket sp:zzz\/9/);
+  bad(['record', 'link', 'plan', 'sp:a/1', 'docs/p.md', '--track', 'J-1'], /no PLAN, no --tasks/);
+  bad(['record', 'link', 'plan', 'sp:a/1', '--tasks', '1', '--track', 'J-1'], /no PLAN, no --tasks/);
 });
 
 test('--track refuses a second Jira key for one ticket and a second ticket for one Jira key', () => {
   const d = repo();
-  assert.equal(run(d, ['sp-link', 'sp:a/1', '--track', 'J-1']).status, 0);
+  assert.equal(run(d, ['record', 'link', 'plan', 'sp:a/1', '--track', 'J-1']).status, 0);
   const before = xrefs(d);
-  let r = run(d, ['sp-link', 'sp:a/1', '--track', 'J-2']);
+  let r = run(d, ['record', 'link', 'plan', 'sp:a/1', '--track', 'J-2']);
   assert.equal(r.status, 2); assert.match(r.stderr, /already tracks J-1/);
   writePlanFile(path.join(d, '.plangraph'), 'tickets.jsonl', readPlanFile(path.join(d, '.plangraph'), 'tickets.jsonl') + jl([{ key: 'sp:a/2', title: 'two', points: 1 }]));
-  r = run(d, ['sp-link', 'sp:a/2', '--track', 'J-1']);
+  r = run(d, ['record', 'link', 'plan', 'sp:a/2', '--track', 'J-1']);
   assert.equal(r.status, 2); assert.match(r.stderr, /J-1 is already tracked by sp:a\/1/);
   assert.equal(xrefs(d), before);
 });
@@ -64,7 +64,7 @@ test('--track refuses a second Jira key for one ticket and a second ticket for o
 test('the DOUBLE_PLACED_WORK hint names sp-link --track', () => {
   const d = repo();
   writePlanFile(path.join(d, '.plangraph'), 'schedule.jsonl', jl([{ key: 'sp:a/1', owner: 'Ana', sprint: 1 }, { key: 'J-1', owner: 'Ana', sprint: 1 }]));
-  assert.equal(run(d, ['sp-link', 'sp:a/1', '--track', 'J-1']).status, 0);
-  const r = run(d, ['build']);
+  assert.equal(run(d, ['record', 'link', 'plan', 'sp:a/1', '--track', 'J-1']).status, 0);
+  const r = run(d, ['maintain', 'build']);
   assert.match(r.stdout + r.stderr, /DOUBLE_PLACED_WORK.*`sp-link --track`/);
 });

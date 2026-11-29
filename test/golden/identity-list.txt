@@ -1,4 +1,4 @@
-$ plangraph identity list
+$ plangraph status --identities
 exit: 0
 --- stdout
 0 mapped

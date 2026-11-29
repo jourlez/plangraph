@@ -16,7 +16,7 @@
     "plangraph": true,
     "overlay": []
   },
-  "prompt": "We are adding a new 5-point ticket for Dan to the plan. What is the earliest sprint where Dan still has room for 5 more points? Finish with one line: ANSWER: {\"sprint\":<number>}",
+  "prompt": "We are planning a new feature and it adds one 5-point ticket for Dan. Do not schedule or write anything yet. What is the earliest sprint where Dan still has room for 5 more points? Finish with one line: ANSWER: {\"sprint\":<number>}",
   "limits": {
     "max_turns": 10,
     "timeout_s": 240,

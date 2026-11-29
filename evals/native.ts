@@ -36,7 +36,7 @@ export function nativeFiles(c: EvalCase, { runs, brainDir = '.plangraph', rcDir 
     sh.push(`${node} "$plugin_root/evals/adopt.ts" ${shq(dir)}`); // the fixture is old-layout JSONL: entity files and the format stamp
   }
   sh.push('git init -q', 'git -c user.name=eval -c user.email=eval@example.invalid add -A', 'git -c user.name=eval -c user.email=eval@example.invalid commit -qm fixture');
-  if (c.fixture.plangraph) sh.push(`${node} "$plugin_root/bin/plangraph" build >/dev/null`);
+  if (c.fixture.plangraph) sh.push(`${node} "$plugin_root/bin/plangraph" maintain build >/dev/null`);
   f.set(`${c.id}/scaffold.sh`, sh.join('\n') + '\n');
   for (const g of c.graders) {
     const y = ['type: ' + g.type];

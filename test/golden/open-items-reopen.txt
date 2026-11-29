@@ -1,4 +1,4 @@
-$ plangraph open-items --reopen T-20 decision --write
+$ plangraph record open-item --reopen T-20 decision --write
 exit: 0
 --- stdout
 <FILE> and OPEN-ITEMS.md written (7 open)

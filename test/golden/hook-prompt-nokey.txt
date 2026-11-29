@@ -1,4 +1,4 @@
-$ plangraph hook-prompt
+$ plangraph maintain hook
 exit: 0
 --- stdout
 --- stderr

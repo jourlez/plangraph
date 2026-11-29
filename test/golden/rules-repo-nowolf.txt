@@ -1,4 +1,4 @@
-$ plangraph rules --repo
+$ plangraph status --rules --wolf
 exit: 0
 --- stdout
 no repo rules: .wolf/cerebrum.md not found

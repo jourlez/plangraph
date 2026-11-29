@@ -1,4 +1,4 @@
-// A plangraph.sqlite that is not a regular file (a FIFO, a directory) is refused on open (DATA, `plangraph build` hint) before SQLite opens it:
+// A plangraph.sqlite that is not a regular file (a FIFO, a directory) is refused on open (DATA, `plangraph maintain build` hint) before SQLite opens it:
 // SQLite opens without O_NONBLOCK, so a FIFO with no writer used to block every index command forever and hang the SessionStart hook until
 // its 10 s kill (the hook contract: nothing printed, exit 0, on any failure). openIndex lstats the path, refuses a non-file, then opens it
 // O_RDONLY|O_NONBLOCK|O_NOFOLLOW, requires a regular file by fstat with the lstat's device and inode, closes it, and only then hands the path
@@ -29,29 +29,29 @@ const run = (cwd: string, args: string[]) => {
 function repo() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fifo-')); tmps.push(d);
   execFileSync('git', ['init', '-q'], { cwd: d });
-  assert.equal(run(d, ['init']).status, 0);
+  assert.equal(run(d, ['setup', 'init']).status, 0);
   const b = path.join(d, '.plangraph');
   fs.writeFileSync(path.join(b, 'tickets.jsonl'), `${JSON.stringify({ key: 'T-1', summary: 'one', sp: 1, v2_owner: 'Ana', v2_sprint: 1 })}\n`);
   adoptPlanDir(b);
   return { d, b, file: path.join(b, INDEX_FILE) };
 }
-const NOT_FILE = (e: unknown) => e instanceof PlangraphError && e.code === 'DATA' && e.message === 'the index is not a regular file' && e.hint === 'run `plangraph build` to rebuild it';
+const NOT_FILE = (e: unknown) => e instanceof PlangraphError && e.code === 'DATA' && e.message === 'the index is not a regular file' && e.hint === 'run `plangraph maintain build` to rebuild it';
 
 test('a FIFO at plangraph.sqlite: the hook (card --if-present --heal) is silent with exit 0 and the commands exit 2 (DATA), all in well under 5 s', { skip: SKIP }, () => {
   const { d, b, file } = repo();
   execFileSync('mkfifo', [file]);
-  const hook = run(d, ['card', '--if-present', '--heal']);
+  const hook = run(d, ['maintain', 'card', '--if-present', '--heal']);
   assert.ok(hook.ms < 5000, `the hook took ${hook.ms} ms (signal ${hook.signal})`);
   assert.deepEqual([hook.status, hook.stdout, hook.stderr], [0, '', '']);
-  for (const args of [['ticket', 'T-1'], ['card'], ['whatif', 'T-1', '--sprint', '2', '--write', '--apply-plan']]) {
+  for (const args of [['ticket', 'T-1'], ['maintain', 'card'], ['record', 'repair', 'T-1', '--sprint', '2']]) {
     const r = run(d, args);
     assert.ok(r.ms < 5000, `${args.join(' ')} took ${r.ms} ms (signal ${r.signal})`);
-    assert.deepEqual([r.status, r.stdout, r.stderr], [2, '', 'error: the index is not a regular file\ntry: plangraph build\n'], args.join(' '));
+    assert.deepEqual([r.status, r.stdout, r.stderr], [2, '', 'error: the index is not a regular file\ntry: plangraph maintain build\n'], args.join(' '));
   }
   assert.throws(() => openIndex(file, { dir: b }), NOT_FILE);
   assert.throws(() => openIndex(file, { readOnly: false }), NOT_FILE);
-  // `plangraph build` replaces the FIFO with a real index (rename replaces the name, it never opens the FIFO)
-  const bl = run(d, ['build']); assert.equal(bl.status, 0, bl.stderr); assert.ok(bl.ms < 5000);
+  // `plangraph maintain build` replaces the FIFO with a real index (rename replaces the name, it never opens the FIFO)
+  const bl = run(d, ['maintain', 'build']); assert.equal(bl.status, 0, bl.stderr); assert.ok(bl.ms < 5000);
   assert.equal(run(d, ['ticket', 'T-1']).status, 0);
 });
 
@@ -63,11 +63,11 @@ test('a directory at plangraph.sqlite is refused the same way (DATA, not a regul
 
 test('a FIFO sidecar beside the index is refused without opening it (sidecar refusal), quickly', { skip: SKIP }, () => {
   const { d, file } = repo();
-  assert.equal(run(d, ['build']).status, 0);
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
   execFileSync('mkfifo', [`${file}-journal`]);
   const r = run(d, ['ticket', 'T-1']);
   assert.ok(r.ms < 5000, `${r.ms} ms`);
-  assert.deepEqual([r.status, r.stderr], [2, `error: the index has a SQLite journal file beside it (${INDEX_FILE}-journal); it is never replayed\ntry: plangraph build\n`]);
-  const hook = run(d, ['card', '--if-present', '--heal']);
+  assert.deepEqual([r.status, r.stderr], [2, `error: the index has a SQLite journal file beside it (${INDEX_FILE}-journal); it is never replayed\ntry: plangraph maintain build\n`]);
+  const hook = run(d, ['maintain', 'card', '--if-present', '--heal']);
   assert.deepEqual([hook.status, hook.stdout, hook.stderr], [0, '', '']);
 });

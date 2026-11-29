@@ -52,7 +52,7 @@ const LEAD = String.raw`^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:sudo|command
 const WRITE_CMD = new RegExp(`${LEAD}(?:rm|rmdir|mv|cp|touch|mkdir|tee|truncate|ln|install|chmod|chown|dd|unlink|patch|shred|rsync)\\b`);
 const SED_I = new RegExp(`${LEAD}(?:g?sed|perl)\\b[^\\n]*\\s-[A-Za-z]*i`);
 const GIT_W = new RegExp(`${LEAD}git\\b(?:\\s+-[cC]\\s+\\S+)*\\s+(?:commit|add|rm|mv|checkout|switch|reset|restore|apply|am|stash|merge|rebase|cherry-pick|revert|clean|push|pull|tag|config|init|worktree|update-index|notes)\\b`);
-const PLANGRAPH_W = new RegExp(`${LEAD}(?:node\\s+)?(?:\\S*/)?plangraph\\s+(?:-\\S+\\s+)*(?:init|learn|migrate|refs-update|export|report|sp-ingest|sp-link|schedule-load|jira-pull|jira-import|units)\\b`);
+const PLANGRAPH_W = new RegExp(`${LEAD}(?:node\\s+)?(?:\\S*/)?plangraph\\s+(?:-\\S+\\s+)*(?:setup\\s+(?:init|takeover|trust|githooks|uninstall)|record|ingest|maintain\\s+(?!card\\b)|docs\\s+(?:build|report)|try\\s+apply|flow\\s+(?:claim|progress|done|link))\\b`);
 const FIND_W = new RegExp(`${LEAD}find\\b[^\\n]*\\s-(?:delete|exec(?:dir)?\\s+(?:rm|mv|cp|sed\\s+-i|tee|truncate)\\b|fprint)`);
 const INTERP = new RegExp(`${LEAD}(?:\\S*/)?(?:python[0-9.]*|node|nodejs|deno|bun|ruby|perl|php|osascript|sqlite3)\\b`);
 // code-level writes in a script body (python, node, ruby, perl); SQL writes only where the code talks to sqlite

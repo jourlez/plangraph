@@ -1,4 +1,4 @@
-// plangraph trust SYS:TARGET: record a fetch target (github:owner/repo, jira:TENANT, confluence:TENANT/SPACE) in the user's own trust list, outside the
+// plangraph setup trust SYS:TARGET: record a fetch target (github:owner/repo, jira:TENANT, confluence:TENANT/SPACE) in the user's own trust list, outside the
 // work tree (CLAUDE_PLUGIN_DATA, else the user config directory; 0600; keyed by the real repository root). `sync-fetch` refuses any target named by committed config until the user runs this, so a hostile repository cannot aim the
 // user's credentials at a target of its choice. The one thing this command writes. Never echoes the argument it refuses.
 import { trust as recordTrust } from '../../lib/fetch/trust.ts';

@@ -45,7 +45,7 @@ async function links(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const want = repo === undefined ? undefined : repo.startsWith('repo:') ? repo : `repo:${repo}`;
   const slug = path.basename(ctx.root).toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
   const target = want ?? (repos.length === 1 ? repos[0]?.id : repos.find((r) => r.id === `repo:${slug}`)?.id);
-  if (!target) throw usage(repos.length ? 'several repositories in repos.jsonl: name one with --repo ID' : 'no repository in repos.jsonl: run `plangraph repo scan` first, or name one with --repo ID');
+  if (!target) throw usage(repos.length ? 'several repositories in repos.jsonl: name one with --repo ID' : 'no repository in repos.jsonl: run `plangraph ingest repos` first, or name one with --repo ID');
   if (!repos.some((r) => r.id === target)) throw usage(`unknown repository ${oneLine(target, 80)}: not in repos.jsonl`);
 
   const cfg = ctx.config() as { project_keys?: unknown; history?: { window_days?: unknown } };

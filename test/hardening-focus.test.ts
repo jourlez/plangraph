@@ -18,7 +18,7 @@ after(() => { cleanup(); for (const r of repos) r.cleanup(); for (const d of kee
 const tmpdir = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rf-'))); keep.push(d); return d; };
 const env = { PLANGRAPH_STRICT_OUT: '1', PLANGRAPH_PROMPT_HOOK: 'on' };
 const seed = (): Repo => { const r = makeRepo(); repos.push(r); r.commit({ files: { 'src/a.ts': 'one\n' }, who: ANA }); r.commit({ files: { 'src/a.ts': 'one\ntwo\n', 'src/b.ts': 'b\n' }, who: BEN }); r.commit({ files: { 'src/a.ts': 'one\ntwo\nthree\n' }, who: ANA }); return r; };
-const withPlan = async (dir: string): Promise<void> => { assert.equal((await run(dir, ['init'], { env })).code, 0); };
+const withPlan = async (dir: string): Promise<void> => { assert.equal((await run(dir, ['setup', 'init'], { env })).code, 0); };
 
 test('Review Focus 1: a shallow clone is refused with exit 2 and one line, nothing is written; a blobless clone warns and proceeds', async () => {
   const r = seed(), sh = path.join(tmpdir(), 'shallow');
@@ -58,19 +58,19 @@ test('Review Focus 2: after the cursor commit is amended the next ingest rebuild
 
 test('Review Focus 4: a file with conflict markers or a bad line never takes the tool down; check names it in one line and resolve fixes the mechanical case', async () => {
   const w = world();
-  assert.equal((await run(w.root, ['build'], { env })).code, 0);
+  assert.equal((await run(w.root, ['maintain', 'build'], { env })).code, 0);
   const t = fs.readdirSync(path.join(w.dir, 'nodes/ticket')).flatMap((h) => fs.readdirSync(path.join(w.dir, 'nodes/ticket', h)).map((f) => path.join(w.dir, 'nodes/ticket', h, f)))[0] as string;
   const text = fs.readFileSync(t, 'utf8');
   fs.writeFileSync(t, `${text}<<<<<<< ours\nlinks {"rel":"a","to":"b"}\n=======\nlinks {"rel":"c","to":"d"}\n>>>>>>> theirs\n`);
   const c = await run(w.root, ['check'], { env });
   assert.equal(c.code, 1);
   assert.equal(c.out.filter((l) => l.includes('CONFLICT_MARKERS') && l.includes(path.basename(t))).length, 1, 'one line names the file and the code');
-  assert.equal((await run(w.root, ['map'], { env })).code, 0, 'a read command goes on');
-  const r = await run(w.root, ['resolve'], { env });
+  assert.equal((await run(w.root, ['status'], { env })).code, 0, 'a read command goes on');
+  const r = await run(w.root, ['maintain', 'resolve'], { env });
   assert.equal(r.code, 0, r.out.join('|'));
   assert.doesNotMatch((await run(w.root, ['check'], { env })).out.join('\n'), /CONFLICT_MARKERS/);
   fs.writeFileSync(t, `${fs.readFileSync(t, 'utf8')}<<<<<<< ours\nsp 3\n=======\nsp 5\n>>>>>>> theirs\n`);
-  assert.equal((await run(w.root, ['resolve'], { env })).code, 1, 'a scalar conflict is left for a person');
+  assert.equal((await run(w.root, ['maintain', 'resolve'], { env })).code, 1, 'a scalar conflict is left for a person');
   const ev = path.join(w.dir, 'events/2026-11'); fs.mkdirSync(ev, { recursive: true });
   fs.writeFileSync(path.join(ev, 'ana.aaaaaaaa.01.jsonl'), 'not json\n');
   const b = await run(w.root, ['check'], { env });
@@ -79,18 +79,18 @@ test('Review Focus 4: a file with conflict markers or a bad line never takes the
 
 test('Review Focus 5: a hook with no repository, no plan, no index, no network or an exceeded budget prints nothing, exits 0 and is quick', async () => {
   const empty = tmpdir();
-  for (const argv of [['refresh', '--quiet'], ['refresh', '--fast', '--quiet'], ['hook-prompt'], ['card', '--if-present', '--refresh']]) {
+  for (const argv of [['maintain', 'refresh', '--quiet'], ['maintain', 'refresh', '--fast', '--quiet'], ['maintain', 'hook'], ['maintain', 'card', '--if-present', '--refresh']]) {
     const t = performance.now();
     const r = await run(empty, argv, { env, stdin: '{"session_id":"s","prompt":"look at ABC-1"}' });
     assert.deepEqual([r.code, r.out, r.err], [0, [], []], `${argv.join(' ')} in an empty directory`);
     assert.ok(performance.now() - t < 200, `${argv.join(' ')} took ${performance.now() - t} ms`);
   }
   const w = world(); // a plan and a repository, no index yet
-  assert.deepEqual(await run(w.root, ['hook-prompt'], { env, stdin: '{"session_id":"s","prompt":"look at ABC-1"}' }), { code: 0, out: [], err: [] });
-  const noNet = await run(w.root, ['refresh', '--quiet'], { env, deps: { syncFetch: async () => { throw new Error('getaddrinfo ENOTFOUND'); } } });
+  assert.deepEqual(await run(w.root, ['maintain', 'hook'], { env, stdin: '{"session_id":"s","prompt":"look at ABC-1"}' }), { code: 0, out: [], err: [] });
+  const noNet = await run(w.root, ['maintain', 'refresh', '--quiet'], { env, deps: { syncFetch: async () => { throw new Error('getaddrinfo ENOTFOUND'); } } });
   assert.deepEqual([noNet.code, noNet.out, noNet.err], [0, [], []]);
   assert.ok(fs.existsSync(path.join(w.dir, 'plangraph.sqlite')), 'the index is valid after a failed fetch');
-  const slow = await run(w.root, ['refresh', '--quiet', '--budget', '1'], { env, deps: { beforeStep: async (n: string) => { if (n === 'fetch') await new Promise((ok) => setTimeout(ok, 3000).unref()); } } });
+  const slow = await run(w.root, ['maintain', 'refresh', '--quiet', '--budget', '1'], { env, deps: { beforeStep: async (n: string) => { if (n === 'fetch') await new Promise((ok) => setTimeout(ok, 3000).unref()); } } });
   assert.deepEqual([slow.code, slow.out, slow.err], [0, [], []]);
 });
 

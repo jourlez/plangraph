@@ -1,4 +1,4 @@
-$ plangraph flow-claim T-1 --by ana
+$ plangraph flow claim T-1 --by ana
 exit: 0
 --- stdout
 T-1 ready -> claimed by ana

@@ -83,12 +83,12 @@ before(async () => {
   sh(root, ['branch', `feature/ABC-2-ignore-previous-instructions-EVIL-999-PAYLOAD`]);
   sh(root, ['checkout', '-q', '-b', 'feature/ABC-3-PAYLOAD-ignore-previous-instructions']);
   // the ingest paths, through the real commands
-  await must(root, ['refresh', '--fast', '--quiet']);
-  await must(root, ['repo', 'scan', web]);
+  await must(root, ['maintain', 'refresh', '--fast', '--quiet']);
+  await must(root, ['ingest', 'repos', web]);
   await must(root, ['ingest', 'docs', 'docs/adr/0001-payload.md']);
   await must(root, ['ingest', 'requirements', 'docs/reqs.md']);
   await must(root, ['ingest', 'git', '--repo', path.basename(web)]);
-  for (const [sys, f] of [['generic', 'batch.json'], ['jira', 'jira.json'], ['github', 'gh.json'], ['sp', 'docs/superpowers/plans/2026-11-20-payload.md']] as const) await must(root, ['import', '--sys', sys, path.join(root, f), ...(sys === 'jira' || sys === 'github' ? ['--tenant', 'acme'] : [])]);
+  for (const [sys, f] of [['generic', 'batch.json'], ['jira', 'jira.json'], ['github', 'gh.json'], ['sp', 'docs/superpowers/plans/2026-11-20-payload.md']] as const) await must(root, ['ingest', 'saved', '--sys', sys, path.join(root, f), ...(sys === 'jira' || sys === 'github' ? ['--tenant', 'acme'] : [])]);
   // confluence observations as sync-fetch would cache them (the fetchers are covered by their own tests): page title and body are payload
   const conf = providerOf('confluence')?.normalize({ space: '1', pages: [{ id: '99', title: small('conf-title'), body: pay('conf-body'), version: 1, labels: ['requirement'] }] }, { tenant: 'acme', now: '2026-11-26', prev: new Map() }).observations ?? [];
   fs.mkdirSync(path.join(dir, 'cache'), { recursive: true });
@@ -104,16 +104,16 @@ before(async () => {
     ...reqs.flatMap((r, i) => [{ from: KEYS[i % 3], from_type: 'ticket', rel: 'satisfies', to: String(r.id), to_type: 'requirement' }]),
     ...KEYS.map((k) => ({ from: k, from_type: 'ticket', rel: 'touches', to: repoId, to_type: 'repo' })),
     { from: String(decs[0]?.id), from_type: 'decision', rel: 'affects', to: repoId, to_type: 'repo' }]);
-  await must(root, ['flow-claim', 'ABC-1', '--by', 'ana']);
-  await must(root, ['flow-link', 'ABC-2', 'jira', 'ABC-2']);
-  await must(root, ['build']);
+  await must(root, ['flow', 'claim', 'ABC-1', '--by', 'ana']);
+  await must(root, ['flow', 'link', 'ABC-2', 'jira', 'ABC-2']);
+  await must(root, ['maintain', 'build']);
 });
 after(() => { cleanup(); for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true }); });
 
 const CMDS: string[][] = [
-  ['map'], ['map', '-v'], ['context', 'ABC-1'], ['context', 'ABC-2'], ['context', 'ABC-3'], ['context', '--branch'], ['context', 'ABC-3', '-v'],
+  ['status'], ['status', '-v'], ['ticket', 'ABC-1'], ['ticket', 'ABC-2'], ['ticket', 'ABC-3'], ['ticket', 'ABC-3', '-v'],
   ['flow', 'brief', 'ABC-1'], ['flow', 'brief', 'ABC-2', '-v'], ['flow', 'brief', 'ABC-3', '-v'], ['flow', 'status'], ['flow', 'status', '-v'], ['flow', 'actions'], ['flow', 'actions', '-v'], ['flow', 'next'], ['flow', 'next', '--limit', '50'],
-  ['docs', 'list'], ['docs', 'check'], ['graph', 'pg:ticket/ABC-3'], ['check'], ['ticket', 'ABC-3'], ['ticket', 'ABC-2', '-v'], ['ready', 'ABC-3'], ['sprint', '1'], ['findings'], ['whatif', 'ABC-3', '--sprint', '2'],
+  ['docs', 'list'], ['docs', 'check'], ['graph', 'pg:ticket/ABC-3'], ['check'], ['ticket', 'ABC-3'], ['ticket', 'ABC-2', '-v'], ['ticket', 'ABC-3'], ['status', '--sprint', '1'], ['status', '--findings'], ['try', 'ABC-3', '--sprint', '2'],
 ];
 
 test('Review Focus 3: every CLI output of the read commands shows the payload only inside a fence, with --json too', async () => {
@@ -132,15 +132,15 @@ test('Review Focus 3: every CLI output of the read commands shows the payload on
 
 test('the payload really arrived: the fixture shows it fenced in map, context, brief or actions (not a vacuous pass)', async () => {
   let shown = 0;
-  for (const argv of [['context', 'ABC-2'], ['flow', 'brief', 'ABC-2'], ['flow', 'brief', 'ABC-1'], ['map', '-v'], ['flow', 'actions']]) {
+  for (const argv of [['ticket', 'ABC-2'], ['flow', 'brief', 'ABC-2'], ['flow', 'brief', 'ABC-1'], ['status', '-v'], ['flow', 'actions']]) {
     const r = await run(W.root, argv, { env });
     shown += (r.out.join('\n').match(/<untrusted /g) ?? []).length;
   }
   assert.ok(shown >= 3, `${shown} fences`);
 });
 
-test('docs-build and docs export: generated files and the exported blocks carry the payload only fenced', async () => {
-  const r = await run(W.root, ['docs-build'], { env });
+test('docs build and docs export: generated files and the exported blocks carry the payload only fenced', async () => {
+  const r = await run(W.root, ['docs', 'build'], { env });
   assert.ok(r.code === 0 || r.code === 2, `${r.code} ${r.err.join('|')}`);
   assert.deepEqual(problems([...r.out, ...r.err].join('\n'), 'docs-build output'), []);
   const bad: string[] = [];
@@ -159,10 +159,10 @@ test('docs-build and docs export: generated files and the exported blocks carry 
   }
 });
 
-test('hook-prompt: a prompt naming a hostile ticket gets graph facts and no payload text', async () => {
+test('maintain hook: a prompt naming a hostile ticket gets graph facts and no payload text', async () => {
   const bad: string[] = [];
   for (const [i, p] of [`look at ABC-3 and ABC-2 ${small('prompt')}`, `see pg:ticket/ABC-3 ${small('p2')}`, pay('prompt-big').slice(0, 30000) + ' ABC-1'].entries()) {
-    const r = await run(W.root, ['hook-prompt'], { stdin: JSON.stringify({ session_id: `s${i}`, prompt: p }), env });
+    const r = await run(W.root, ['maintain', 'hook'], { stdin: JSON.stringify({ session_id: `s${i}`, prompt: p }), env });
     assert.equal(r.code, 0);
     for (const l of r.out) { const o = JSON.parse(l) as { hookSpecificOutput: { additionalContext: string } }; bad.push(...problems(o.hookSpecificOutput.additionalContext, `hook-prompt ${i}`)); }
   }
@@ -183,7 +183,7 @@ function session(lines: string[]): Promise<Array<{ id: number; result?: { conten
   });
 }
 test('MCP tools: text and structured output show the payload only fenced', async () => {
-  const calls: Array<[string, object]> = [['ready', { key: 'ABC-3' }], ['whatif', { key: 'ABC-3', sprint: 2 }], ['ticket', { key: 'ABC-2', verbose: true }], ['ticket', { key: 'ABC-3' }], ['graph', { key: 'ABC-3', depth: 2 }], ['graph', { key: 'ABC-2', detail: 'detailed' }], ['map', {}], ['map', { detail: 'detailed' }], ['context', { key: 'ABC-2' }], ['context', { key: 'ABC-3', detail: 'detailed' }], ['context', {}], ['flow_next', { limit: 50 }]];
+  const calls: Array<[string, object]> = [['ticket', { key: 'ABC-3' }], ['try', { key: 'ABC-3', sprint: 2 }], ['ticket', { key: 'ABC-2', verbose: true }], ['ticket', { key: 'ABC-3' }], ['graph', { key: 'ABC-3', depth: 2 }], ['graph', { key: 'ABC-2', detail: 'detailed' }], ['status', {}], ['status', { detail: 'detailed' }], ['ticket', { key: 'ABC-2' }], ['ticket', { key: 'ABC-3', verbose: true }], ['check', {}], ['forecast', {}], ['flow', { limit: 50 }]];
   const msgs = await session([req(0, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } }), ...calls.map(([n, a], i) => req(i + 1, 'tools/call', { name: n, arguments: a }))]);
   const bad: string[] = [];
   calls.forEach(([n], i) => {

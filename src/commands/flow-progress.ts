@@ -1,4 +1,4 @@
-// plangraph flow-progress KEY --to STATE [--evidence K:V] [--note T]: append one state event. An illegal transition exits 2.
+// plangraph flow progress KEY --to STATE [--evidence K:V] [--note T]: append one state event. An illegal transition exits 2.
 import { evidenceOf, writeEvent } from './flow-util.ts';
 import { usage } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -10,7 +10,7 @@ function progress(ctx: Ctx, args: Args<V>): number {
   const to = args.values.to;
   if (!to || !STATES.includes(to)) throw usage(`--to must be one of: ${STATES.join(', ')}`);
   const evidence = evidenceOf(args.values.evidence);
-  if (to === 'done' && !evidence.length) throw usage('done needs --evidence KIND:VALUE; use plangraph flow-done');
+  if (to === 'done' && !evidence.length) throw usage('done needs --evidence KIND:VALUE; use plangraph flow done');
   return writeEvent(ctx, { key: args.positionals[0] as string, to, by: args.values.by, evidence, note: args.values.note, force: args.values.force });
 }
 export const commands: CommandMap = {

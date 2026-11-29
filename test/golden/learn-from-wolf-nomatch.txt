@@ -1,6 +1,6 @@
-$ plangraph learn --from-wolf no such rule
+$ plangraph record learning --from-wolf no such rule
 exit: 2
 --- stdout
 --- stderr
-error: no repo rule has exactly that text (run `plangraph rules --repo`)
-try: plangraph explain learn
+error: no repo rule has exactly that text (run `plangraph status --rules --wolf`)
+try: plangraph explain record learning

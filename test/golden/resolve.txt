@@ -1,4 +1,4 @@
-$ plangraph resolve
+$ plangraph maintain resolve
 exit: 0
 --- stdout
 resolve: no conflicts

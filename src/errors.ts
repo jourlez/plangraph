@@ -18,14 +18,14 @@ export const ERRORS = new Map<string, { exit: number; try: string | null }>([
   ['NOT_OK', { exit: EXIT.NOT_OK, try: null }],
   ['USAGE', { exit: EXIT.USAGE, try: null }],
   ['DATA', { exit: EXIT.DATA, try: null }],
-  ['NO_INDEX', { exit: EXIT.NO_INDEX, try: 'plangraph build' }],
-  ['NO_PLANGRAPH', { exit: EXIT.NO_PLANGRAPH, try: 'plangraph init' }],
-  ['STALE', { exit: EXIT.STALE, try: 'plangraph build' }],
-  ['ENV', { exit: EXIT.ENV, try: 'plangraph doctor' }],
+  ['NO_INDEX', { exit: EXIT.NO_INDEX, try: 'plangraph maintain build' }],
+  ['NO_PLANGRAPH', { exit: EXIT.NO_PLANGRAPH, try: 'plangraph setup init' }],
+  ['STALE', { exit: EXIT.STALE, try: 'plangraph maintain build' }],
+  ['ENV', { exit: EXIT.ENV, try: 'plangraph setup doctor' }],
   ['REFUSED', { exit: EXIT.REFUSED, try: null }],
-  ['UNKNOWN', { exit: EXIT.UNKNOWN, try: 'plangraph doctor' }],
+  ['UNKNOWN', { exit: EXIT.UNKNOWN, try: 'plangraph setup doctor' }],
   ['ABORTED', { exit: EXIT.ABORTED, try: null }],
-  ['VERIFY_FAILED', { exit: EXIT.VERIFY_FAILED, try: 'plangraph verify' }],
+  ['VERIFY_FAILED', { exit: EXIT.VERIFY_FAILED, try: 'plangraph check --independent' }],
 ]);
 
 export class PlangraphError extends Error {
@@ -84,15 +84,15 @@ function commandIn(hint: unknown): string | null {
   const j = s.indexOf('`', i + 1);
   return j > i ? s.slice(i + 1, j) : null;
 }
-const COMMAND = /^[a-z][a-z0-9-]{0,39}$/;
+const COMMAND = /^[a-z][a-z0-9-]{0,39}( [a-z][a-z0-9-]{0,39}){0,2}$/;
 
 /** The exact command of the `try:` line. `command` is the name of the command that failed, only when it is registered (checked by the
  * caller and again here by shape), so untrusted argv never reaches it. */
 export function tryOf(e: unknown, { command }: { command?: string | undefined } = {}): string {
   const explain = typeof command === 'string' && COMMAND.test(command) ? `plangraph explain ${command}` : 'plangraph explain';
   if (e instanceof PlangraphError) return commandIn(e.hint) ?? ERRORS.get(e.code)?.try ?? explain;
-  if (e instanceof FormatError || (e instanceof Error && e.name === 'IngestError')) return 'plangraph doctor';
-  return 'plangraph doctor';
+  if (e instanceof FormatError || (e instanceof Error && e.name === 'IngestError')) return 'plangraph setup doctor';
+  return 'plangraph setup doctor';
 }
 
 /** The stderr lines for an error: one `error:` line per message line (IngestError keeps its file:line list), a `hint:` line when the

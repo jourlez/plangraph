@@ -1,5 +1,5 @@
 #!/bin/sh
-# plangraph: optional pre-commit check, installed only by `plangraph githooks-install --pre-commit`.
+# plangraph: optional pre-commit check, installed only by `plangraph setup githooks --pre-commit`.
 # Fails the commit when `plangraph check` finds a violation in the plan; a missing plangraph never blocks.
 command -v plangraph >/dev/null 2>&1 || exit 0
 plangraph check --quiet || exit 1

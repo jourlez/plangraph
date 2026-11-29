@@ -39,7 +39,7 @@ export function checkBatches(root: string): StoreViolation[] {
   for (const kind of runKinds(root)) for (const f of runFiles(root, kind)) {
     lineProblems(f, root, out);
     for (let i = 1; i < f.rows.length; i++) {
-      if (cmp((f.rows[i - 1] as { raw: string }).raw, (f.rows[i] as { raw: string }).raw) > 0) { out.push({ code: 'UNSORTED_BATCH', path: f.rel, line: (f.rows[i] as { line: number }).line, fix: 'sort the lines (plangraph compact rewrites a sealed month in order)' }); break; }
+      if (cmp((f.rows[i - 1] as { raw: string }).raw, (f.rows[i] as { raw: string }).raw) > 0) { out.push({ code: 'UNSORTED_BATCH', path: f.rel, line: (f.rows[i] as { line: number }).line, fix: 'sort the lines (plangraph maintain compact rewrites a sealed month in order)' }); break; }
     }
   }
   const versions = scheduleVersions(root);

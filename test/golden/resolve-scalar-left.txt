@@ -1,4 +1,4 @@
-$ plangraph resolve
+$ plangraph maintain resolve
 exit: 1
 --- stdout
 left nodes/ticket/ab/x~00000000.pg: field owner (line 2) needs a person

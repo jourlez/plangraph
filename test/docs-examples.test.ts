@@ -50,9 +50,9 @@ function runDoc(file: string, mustRun: string[][]): void {
 }
 
 test('the example parser finds runs blocks, their exit code and the block after them', () => {
-  const steps = parseSteps('x\n\n```bash\nplangraph check   # runs\n```\n\n```text\nok\n```\n\n```bash\nplangraph verify --strict # runs exit 1\n```\n```text\nbad\n```\n\n```bash\nplangraph map\n```\n');
-  assert.deepEqual(steps.map((s) => [s.args, s.exit, s.expected]), [[['check'], 0, 'ok'], [['verify', '--strict'], 1, 'bad']]);
-  assert.throws(() => parseSteps('```bash\nplangraph map # runs\n```\n'), /no output block/);
+  const steps = parseSteps('x\n\n```bash\nplangraph check   # runs\n```\n\n```text\nok\n```\n\n```bash\nplangraph check --independent --strict # runs exit 1\n```\n```text\nbad\n```\n\n```bash\nplangraph status\n```\n');
+  assert.deepEqual(steps.map((s) => [s.args, s.exit, s.expected]), [[['check'], 0, 'ok'], [['check', '--independent', '--strict'], 1, 'bad']]);
+  assert.throws(() => parseSteps('```bash\nplangraph status # runs\n```\n'), /no output block/);
 });
 
 test('normalization keeps a changed count and drops only a fingerprint and the temp path', () => {
@@ -61,9 +61,9 @@ test('normalization keeps a changed count and drops only a fingerprint and the t
 });
 
 test('docs/GETTING-STARTED.md: every runs block prints what the document shows', () => {
-  runDoc('docs/GETTING-STARTED.md', [['init'], ['takeover', '--no-fetch'], ['build'], ['check'], ['map'], ['context'], ['flow', 'next'], ['docs-build'], ['docs', 'check']]);
+  runDoc('docs/GETTING-STARTED.md', [['setup', 'init'], ['setup', 'takeover', '--no-fetch'], ['maintain', 'build'], ['check'], ['status'], ['ticket'], ['flow', 'next'], ['docs', 'build'], ['docs', 'check']]);
 });
 
 test('README.md: every runs block prints what the README shows', () => {
-  runDoc('README.md', [['init'], ['sp-ingest'], ['build'], ['check'], ['verify'], ['ready'], ['whatif']]);
+  runDoc('README.md', [['setup', 'init'], ['ingest', 'plan'], ['maintain', 'build'], ['check'], ['check', '--independent'], ['status', '--ready'], ['try']]);
 });

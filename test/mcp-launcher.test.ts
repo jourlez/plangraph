@@ -27,7 +27,7 @@ async function run(lines: string[], version = 'v20.20.2'): Promise<{ out: Array<
 const req = (id: unknown, method: string, params?: unknown) => JSON.stringify({ jsonrpc: '2.0', id, method, ...(params === undefined ? {} : { params }) });
 
 test('below the floor: initialize succeeds with no tools, tools/list is empty, tools/call is one fixed error result, ping works', async () => {
-  const { out } = await run([req(1, 'initialize', { protocolVersion: '2025-06-18' }), JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), req('a', 'tools/list'), req(3, 'tools/call', { name: 'map' }), req(4, 'ping'), req(5, 'nope')]);
+  const { out } = await run([req(1, 'initialize', { protocolVersion: '2025-06-18' }), JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), req('a', 'tools/list'), req(3, 'tools/call', { name: 'status' }), req(4, 'ping'), req(5, 'nope')]);
   assert.equal(out.length, 5, 'the notification gets no reply');
   assert.equal(out[0].id, 1);
   assert.equal(out[0].result.protocolVersion, '2025-06-18');

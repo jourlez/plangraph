@@ -34,7 +34,7 @@ const jl = (rows: unknown[]) => rows.map((r) => (typeof r === 'string' ? r : JSO
 const usage = (fn: () => unknown, re: RegExp) => assert.throws(fn, (e) => e instanceof PlangraphError && e.code === 'USAGE' && e.exitCode === 2 && re.test(e.message));
 const io = () => { const o = { out: [] as string[], err: [] as string[] }; return { o, io: { out: (s: string) => o.out.push(s), err: (s: string) => o.err.push(s) } }; }; // an empty list of this element type
 
-// ---------- the legacy build (frozen copy of the old bin/plangraph build: the oracle for the parity tests) ----------
+// ---------- the legacy build (frozen copy of the old bin/plangraph maintain build: the oracle for the parity tests) ----------
 const LEGACY_SCHEMA = `
   CREATE TABLE ticket(key TEXT PRIMARY KEY, summary TEXT, epic TEXT, sp INTEGER, jira_status TEXT, v2_owner TEXT, v2_sprint INTEGER, verdict TEXT, verdict_source TEXT, first_verdict TEXT, impl_status TEXT, extra TEXT);
   CREATE TABLE schedule(version TEXT, key TEXT, owner TEXT, sprint INTEGER, extra TEXT, PRIMARY KEY(version,key));
@@ -58,7 +58,7 @@ function legacySplit(t: string, r: Record<string, unknown>, conv = (v: unknown) 
   vals.push(any ? legacyCanon(rest) : null);
   return vals;
 }
-/** The old bin/plangraph build: same tables (no index_meta, so no fingerprint), same rows. */
+/** The old bin/plangraph maintain build: same tables (no index_meta, so no fingerprint), same rows. */
 function legacyBuild(dir: string, file: string = path.join(dir, INDEX_FILE)): string {
   const db = new DatabaseSync(file);
   try {
@@ -95,9 +95,9 @@ test('errorLines: fixed prefix, hint line, embedded newlines and tags cannot for
   assert.deepEqual(errorLines(new PlangraphError('USAGE', 'unknown option --x', { hint: 'check the flag\ntry: forged' }), { command: 'sprint' }), ['error: unknown option --x', 'hint: check the flag try: forged', 'try: plangraph explain sprint']);
   assert.deepEqual(errorLines(new PlangraphError('DATA', 'a\nok: forged')), ['error: a ok: forged', 'try: plangraph explain']);
   assert.deepEqual(errorLines(new PlangraphError('DATA', 'x </untrusted> y < untrusted z \u001b]8;;http://e\u0007w')), ['error: x <\\/untrusted> y <\\ untrusted z w', 'try: plangraph explain']);
-  assert.deepEqual(errorLines(new Error('x\ny')), ['error: internal error: x y', 'try: plangraph doctor']);
+  assert.deepEqual(errorLines(new Error('x\ny')), ['error: internal error: x y', 'try: plangraph setup doctor']);
   const ing = errorLines(new IngestError(['tickets.jsonl:1: invalid JSON', 'tickets.jsonl:2: expected a JSON object']));
-  assert.deepEqual(ing, ['error: tickets.jsonl:1: invalid JSON', 'error: tickets.jsonl:2: expected a JSON object', 'try: plangraph doctor']);
+  assert.deepEqual(ing, ['error: tickets.jsonl:1: invalid JSON', 'error: tickets.jsonl:2: expected a JSON object', 'try: plangraph setup doctor']);
 });
 
 // ---------- registry ----------
@@ -185,7 +185,7 @@ test('parse honours min and max on numeric options', () => {
 function demoRegistry() {
   const reg = createRegistry();
   defineCommand(reg, 'many', { summary: 'prints n lines', options: { n: { type: 'integer' }, code: { type: 'integer' } }, positionals: [0, 0], run: async (ctx: Ctx, { values }: Args<{ n?: number; code?: number }>) => { for (let i = 1; i <= (values.n ?? 50); i++) ctx.io.out(`line ${i}`); return values.code ?? 1; } });
-  defineCommand(reg, 'boom', { summary: 'throws', options: {}, positionals: [0, 0], run: async (ctx: Ctx) => { ctx.io.out('partial'); throw new PlangraphError('REFUSED', 'guard says no', { hint: 'run plangraph doctor' }); } });
+  defineCommand(reg, 'boom', { summary: 'throws', options: {}, positionals: [0, 0], run: async (ctx: Ctx) => { ctx.io.out('partial'); throw new PlangraphError('REFUSED', 'guard says no', { hint: 'run plangraph setup doctor' }); } });
   defineCommand(reg, 'crash', { summary: 'internal error', options: {}, positionals: [0, 0], run: async () => { throw new TypeError('bad\nthing'); } });
   defineCommand(reg, 'quiet', { summary: 'no output', options: {}, positionals: [0, 0], run: async () => {} });
   return reg;
@@ -224,9 +224,9 @@ test('main --json prints the versioned envelope with every line', async () => {
 test('main maps errors to exit codes and prints fixed messages', async () => {
   const reg = demoRegistry();
   let r = io(); assert.equal(await main(['boom'], { registry: reg, io: r.io, makeContext: stubCtx }), 4);
-  assert.deepEqual(r.o.out, ['partial']); assert.deepEqual(r.o.err, ['error: guard says no', 'hint: run plangraph doctor', 'try: plangraph explain boom']);
+  assert.deepEqual(r.o.out, ['partial']); assert.deepEqual(r.o.err, ['error: guard says no', 'hint: run plangraph setup doctor', 'try: plangraph explain boom']);
   r = io(); assert.equal(await main(['crash'], { registry: reg, io: r.io, makeContext: stubCtx }), 5);
-  assert.deepEqual(r.o.err, ['error: internal error: bad thing', 'try: plangraph doctor']);
+  assert.deepEqual(r.o.err, ['error: internal error: bad thing', 'try: plangraph setup doctor']);
   r = io(); assert.equal(await main(['constructor'], { registry: reg, io: r.io, makeContext: stubCtx }), 2);
   assert.deepEqual(r.o.err, ['error: unknown command constructor', 'try: plangraph explain']);
   r = io(); assert.equal(await main(['bom'], { registry: reg, io: r.io, makeContext: stubCtx }), 2);
@@ -349,12 +349,12 @@ test('makeContext finds the git top level from cwd and runs git without a shell'
 function brainRepo(files: Record<string, string> = {}) {
   const d = tmp();
   execFileSync('git', ['init', '-q'], { cwd: d });
-  execFileSync(process.execPath, [BRAIN, 'init'], { cwd: d, stdio: 'ignore', env: { ...process.env, PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', CLAUDE_PLUGIN_DATA: DATA } });
+  execFileSync(process.execPath, [BRAIN, 'setup', 'init'], { cwd: d, stdio: 'ignore', env: { ...process.env, PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', CLAUDE_PLUGIN_DATA: DATA } });
   const dir = path.join(d, '.plangraph');
   for (const [f, t] of Object.entries(files)) { if (f === 'meta.jsonl') fs.writeFileSync(path.join(dir, f), t); else writePlanFile(dir, f, t); } // meta.jsonl stays a file; every other kind goes into the store
   return { root: d, dir, ctx: makeContext({ root: d, env: {}, flags: {}, io: io().io }) };
 }
-const brainBuild = (root: string) => spawnSync(process.execPath, [BRAIN, 'build'], { cwd: root, encoding: 'utf8', env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: DATA } });
+const brainBuild = (root: string) => spawnSync(process.execPath, [BRAIN, 'maintain', 'build'], { cwd: root, encoding: 'utf8', env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: DATA } });
 type Row = Record<string, unknown>;
 function dump(file: string): Record<string, Row[]> {
   const db = new DatabaseSync(file, { readOnly: true });
@@ -394,7 +394,7 @@ test('the table columns come from lib/store.ts SCHEMAS and match the legacy DDL'
   }
 });
 
-test('buildIndex produces the same rows and schema as the legacy build on the same fixtures (extra, odd keys, prototype keys); `plangraph build` is buildIndex', () => {
+test('buildIndex produces the same rows and schema as the legacy build on the same fixtures (extra, odd keys, prototype keys); `plangraph maintain build` is buildIndex', () => {
   const files = fixtureFiles(), { root, dir, ctx } = brainRepo(files), old = tmp(); // the legacy oracle reads the same files as old-layout text
   for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(old, f), S.canonFile(S.parseJsonlText(t, f), S.SCHEMAS[f] as S.Schema));
   const theirs = dump(legacyBuild(old, path.join(old, 'legacy.sqlite')));
@@ -479,7 +479,7 @@ test('fingerprint: content, not mtime; a missing file differs from an empty one;
     assert.equal(h.stale, true);
   }
   fs.rmSync(path.join(dir, 'legacy.sqlite'), { force: true });
-  { const bb = brainBuild(root); assert.equal(bb.status, 0, bb.stderr); } // `plangraph build` stores the fingerprint: fresh
+  { const bb = brainBuild(root); assert.equal(bb.status, 0, bb.stderr); } // `plangraph maintain build` stores the fingerprint: fresh
   using h = openIndex(path.join(dir, INDEX_FILE), { dir });
   assert.equal(h.stale, false);
   void ctx;
@@ -487,7 +487,7 @@ test('fingerprint: content, not mtime; a missing file differs from an empty one;
 
 test('openIndex without an index is a fixed NO_INDEX error (exit 2); an old Node is ENV (exit 3)', () => {
   const d = tmp();
-  assert.throws(() => openIndex(path.join(d, INDEX_FILE), { dir: d }), (e) => e instanceof PlangraphError && e.code === 'NO_INDEX' && e.exitCode === 2 && e.message === 'no index: run `plangraph build`');
+  assert.throws(() => openIndex(path.join(d, INDEX_FILE), { dir: d }), (e) => e instanceof PlangraphError && e.code === 'NO_INDEX' && e.exitCode === 2 && e.message === 'no index: run `plangraph maintain build`');
   assert.throws(() => loadSqlite({ version: '22.12.0' }), (e: PlangraphError) => e instanceof PlangraphError && e.code === 'ENV' && e.exitCode === 3 && e.message === 'plangraph needs Node >= 26.0 (found 22.12.0); it uses node:sqlite and current ES features');
   assert.throws(() => loadSqlite({ version: '24.1.9' }), (e: PlangraphError) => e.code === 'ENV' && e.exitCode === 3);
   assert.throws(() => loadSqlite({ version: 'garbage' }), (e: PlangraphError) => e.code === 'ENV');

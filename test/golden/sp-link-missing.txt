@@ -1,6 +1,6 @@
-$ plangraph sp-link T-3 docs/none.md
+$ plangraph record link plan T-3 docs/none.md
 exit: 2
 --- stdout
 --- stderr
 error: none.md: no such file
-try: plangraph explain sp-link
+try: plangraph explain record link plan

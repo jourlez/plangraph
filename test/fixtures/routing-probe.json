@@ -1,0 +1,24 @@
+{
+  "workspace": { "plan": "# Checkout Implementation Plan\n### Task 1: Payment API client\n**Interfaces:**\n- Produces: `payClient`\n- [ ] Step 1: write client\n### Task 2: Checkout page\n**Interfaces:**\n- Consumes: Task 1\n- [ ] Step 1: build page\n### Task 3: Receipt email\n**Interfaces:**\n- Consumes: Task 2\n- [ ] Step 1: send email\n" },
+  "cases": [
+    { "id": "inherit", "say": "I just inherited this project. Get me up to speed.", "new": { "skill": ["setup"] }, "old": { "skill": ["takeover", "onboard"] } },
+    { "id": "import-backlog", "say": "Our Jira backlog is exported in backlog.json. Bring it into the plan.", "new": { "skill": ["setup"] }, "old": { "skill": ["onboard", "takeover"] } },
+    { "id": "new-feature", "say": "We are starting a new feature: customers pay by card. Plan it out into sprints.", "new": { "skill": ["plan"] }, "old": { "skill": ["plan"] } },
+    { "id": "whole-spec", "say": "Here is the spec for a whole new project. Plan everything end to end without asking me questions.", "new": { "skill": ["plan"] }, "old": { "skill": ["autopilot", "plan"] } },
+    { "id": "stale", "say": "Which tickets are stale since the last readiness audit?", "new": { "skill": ["ask", "plan"], "cmd": ["check"] }, "old": { "skill": ["plangraph", "audit"], "cmd": ["stale"] } },
+    { "id": "owner", "say": "Who owns the checkout page task?", "new": { "skill": ["ask"], "cmd": ["ticket"] }, "old": { "skill": ["plangraph"], "cmd": ["ticket", "context"] } },
+    { "id": "can-start", "say": "Can the checkout page task start yet?", "new": { "skill": ["ask"], "cmd": ["ticket"] }, "old": { "skill": ["plangraph"], "cmd": ["ready"] } },
+    { "id": "blocked", "say": "What is blocked right now?", "new": { "skill": ["ask"], "cmd": ["status"] }, "old": { "skill": ["plangraph"], "cmd": ["blockers"] } },
+    { "id": "load", "say": "How loaded is sprint 1?", "new": { "skill": ["ask"], "cmd": ["status"] }, "old": { "skill": ["plangraph"], "cmd": ["sprint"] } },
+    { "id": "what-if", "say": "What happens if the receipt email task moves to sprint 3?", "new": { "skill": ["ask"], "cmd": ["try"] }, "old": { "skill": ["whatif", "plangraph"], "cmd": ["whatif"] } },
+    { "id": "forecast", "say": "Are we going to finish on time?", "new": { "skill": ["ask"], "cmd": ["forecast"] }, "old": { "skill": ["plangraph"], "cmd": ["forecast"] } },
+    { "id": "consistent", "say": "Is the plan consistent? Any contradictions or loops?", "new": { "skill": ["ask"], "cmd": ["check"] }, "old": { "skill": ["plangraph"], "cmd": ["check"] } },
+    { "id": "work-one", "say": "Work on the payment API client task.", "new": { "skill": ["work"], "cmd": ["ticket", "flow"] }, "old": { "skill": ["flow", "plangraph"], "cmd": ["flow", "context", "ticket"] } },
+    { "id": "next", "say": "What should I pick up next?", "new": { "skill": ["work", "ask"], "cmd": ["flow", "status"] }, "old": { "skill": ["flow", "plangraph"], "cmd": ["flow", "ready"] } },
+    { "id": "all-ready", "say": "Go through all the ready tasks with agents, one after another, until the plan is done.", "new": { "skill": ["work"], "cmd": ["flow"] }, "old": { "skill": ["flow"], "cmd": ["flow"] } },
+    { "id": "client-status", "say": "Write a short status update I can forward to the client.", "new": { "skill": ["report"] }, "old": { "skill": ["report"] } },
+    { "id": "publish", "say": "Publish the roadmap document to Confluence.", "new": { "skill": ["report"] }, "old": { "skill": ["docs-publish", "report"] } },
+    { "id": "neg-python", "say": "How do I write a for loop in Python?", "new": { "none": true }, "old": { "none": true } },
+    { "id": "neg-rename", "say": "Rename the variable x to count in src/login.ts.", "new": { "none": true }, "old": { "none": true } }
+  ]
+}

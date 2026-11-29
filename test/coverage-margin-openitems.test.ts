@@ -22,7 +22,7 @@ async function oi(d: string, argv: string[], stdin: Stdin = pipe('')): Promise<{
   const prev = process.cwd();
   process.chdir(d);
   try {
-    const code = await main(['open-items', ...argv], { io, env: ENV, cwd: d, makeContext: (o: ContextOptions) => makeContext({ ...o, stdin }) } as never);
+    const code = await main(argv.some((a) => ['--findings', '--write', '--close', '--reopen', '--register'].includes(a)) ? ['record', 'open-item', ...argv] : ['status', '--open', ...argv], { io, env: ENV, cwd: d, makeContext: (o: ContextOptions) => makeContext({ ...o, stdin }) } as never);
     return { code, out: flat(), err };
   } finally { process.chdir(prev); }
 }

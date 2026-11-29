@@ -26,13 +26,13 @@ before(async () => {
   W = world();
   fs.mkdirSync(path.join(W.root, 'docs'), { recursive: true });
   for (const n of ['a', 'b', 'c', 'd']) fs.writeFileSync(path.join(W.root, `docs/req-${n}.md`), `# R\n\nThe system shall do thing ${n} one.\n\nThe system shall do thing ${n} two.\n\nThe system shall do thing ${n} three.\n`);
-  assert.equal((await run(W.root, ['build'])).code, 0);
+  assert.equal((await run(W.root, ['maintain', 'build'])).code, 0);
 });
 after(cleanup);
 
 test('Review Focus 6: two processes claiming the same task: exactly one wins, the loser exits 2, one claimed event is stored', async () => {
   const tasks = ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4', 'ABC-5', 'ABC-6'];
-  const rounds = await Promise.all(tasks.flatMap((t) => [child(['flow-claim', t, '--by', 'ana']), child(['flow-claim', t, '--by', 'bo'])]));
+  const rounds = await Promise.all(tasks.flatMap((t) => [child(['flow', 'claim', t, '--by', 'ana']), child(['flow', 'claim', t, '--by', 'bo'])]));
   tasks.forEach((t, i) => {
     const [a, b] = [rounds[2 * i] as Done, rounds[2 * i + 1] as Done];
     const wins = [a, b].filter((r) => r.code === 0).length;
@@ -47,13 +47,13 @@ test('Review Focus 6: two processes claiming the same task: exactly one wins, th
   assert.deepEqual(leftovers(W.dir), []);
 });
 
-test('ingest writers in parallel with flow-claim and each other: every node and event is on disk, every file parses, check finds no bad line', async () => {
+test('ingest writers in parallel with flow claim and each other: every node and event is on disk, every file parses, check finds no bad line', async () => {
   const before = readEvents(W.dir).length;
   const holder = (readEvents(W.dir).find((e) => e.task === 'ABC-1' && e.to === 'claimed') as { by: string }).by; // whoever won the claim above: only the holder moves the task
   const jobs = await Promise.all([
     ...['a', 'b', 'c', 'd'].map((n) => child(['ingest', 'requirements', `docs/req-${n}.md`])),
     child(['ingest', 'requirements', 'docs/req-a.md']), child(['ingest', 'requirements', 'docs/req-a.md']), // the same document twice at once
-    child(['flow-progress', 'ABC-1', '--to', 'in_progress', '--by', holder]), ...['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4', 'ABC-5', 'ABC-6', 'ABC-3'].map((t) => child(['flow-link', t, 'jira', t])),
+    child(['flow', 'progress', 'ABC-1', '--to', 'in_progress', '--by', holder]), ...['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4', 'ABC-5', 'ABC-6', 'ABC-3'].map((t) => child(['flow', 'link', t, 'jira', t])),
   ]);
   for (const j of jobs) assert.equal(j.code, 0, `${j.err} ${j.out}`);
   assert.equal(readNodeKind({ dir: W.dir }, 'requirement').length, 12, '4 documents of 3 requirements, nothing lost, no duplicate');
@@ -69,16 +69,16 @@ test('refresh --quiet beside build, claims and ingest: nothing printed, exit 0, 
   const claims0 = readEvents(W.dir).filter((e) => e.to === 'claimed').length;
   for (let round = 0; round < 3; round++) {
     const jobs = await Promise.all([
-      child(['refresh', '--quiet']), child(['build']), child(['refresh', '--fast', '--quiet']), child(['build']), child(['refresh', '--quiet']),
-      child(['ingest', 'requirements', 'docs/req-b.md']), child(['flow-claim', `ABC-${round + 1}`, '--by', `late${round}`]),
+      child(['maintain', 'refresh', '--quiet']), child(['maintain', 'build']), child(['maintain', 'refresh', '--fast', '--quiet']), child(['maintain', 'build']), child(['maintain', 'refresh', '--quiet']),
+      child(['ingest', 'requirements', 'docs/req-b.md']), child(['flow', 'claim', `ABC-${round + 1}`, '--by', `late${round}`]),
     ]);
     for (const [i, j] of jobs.entries()) {
       if (i === 6) { assert.equal(j.code, 2, 'the task was claimed above: refused, not lost or crashed'); continue; }
       assert.equal(j.code, 0, `job ${i}: ${j.err} ${j.out}`);
       if (i === 0 || i === 2 || i === 4) { assert.equal(j.out, ''); assert.equal(j.err, ''); }
     }
-    const m = await child(['map']);
-    assert.equal(m.code, 0, m.err); assert.match(m.out, /^plangraph map/);
+    const m = await child(['status']);
+    assert.equal(m.code, 0, m.err); assert.match(m.out, /^plangraph status/);
     const c = await child(['check']);
     assert.ok(c.code === 0 || c.code === 1, c.err);
     assert.doesNotMatch(c.out + c.err, /BAD_LINE|CONFLICT_MARKERS|corrupt|malformed|not a database/i);
@@ -91,8 +91,8 @@ test('refresh --quiet beside build, claims and ingest: nothing printed, exit 0, 
 
 test('a free task claimed by two processes while refresh and build run: one winner, the index agrees', async () => {
   const w2 = world();
-  assert.equal((await run(w2.root, ['build'])).code, 0);
-  const rs = await Promise.all([child(['flow-claim', 'ABC-5', '--by', 'x1'], w2.root), child(['flow-claim', 'ABC-5', '--by', 'x2'], w2.root), child(['flow-claim', 'ABC-5', '--by', 'x3'], w2.root), child(['refresh', '--quiet'], w2.root), child(['build'], w2.root)]);
+  assert.equal((await run(w2.root, ['maintain', 'build'])).code, 0);
+  const rs = await Promise.all([child(['flow', 'claim', 'ABC-5', '--by', 'x1'], w2.root), child(['flow', 'claim', 'ABC-5', '--by', 'x2'], w2.root), child(['flow', 'claim', 'ABC-5', '--by', 'x3'], w2.root), child(['maintain', 'refresh', '--quiet'], w2.root), child(['maintain', 'build'], w2.root)]);
   assert.equal(rs.slice(0, 3).filter((r) => r.code === 0).length, 1, JSON.stringify(rs.slice(0, 3)));
   assert.equal(readEvents(w2.dir).filter((e) => e.to === 'claimed' && e.task === 'ABC-5').length, 1);
 });

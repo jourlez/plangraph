@@ -12,7 +12,7 @@ const NAMES = ['post-checkout', 'post-commit', 'post-merge', 'post-rewrite'];
 
 test('--dry-run lists the files and writes none', async () => {
   const w = world();
-  const r = await run(w.root, ['githooks-install', '--dry-run', '--pre-commit']);
+  const r = await run(w.root, ['setup', 'githooks', '--dry-run', '--pre-commit']);
   assert.equal(r.code, 0);
   for (const n of [...NAMES, 'pre-commit']) assert.ok(r.out.includes(`would write .githooks/${n}`), r.out.join('\n'));
   assert.equal(fs.existsSync(path.join(w.root, '.githooks')), false);
@@ -22,7 +22,7 @@ test('--dry-run lists the files and writes none', async () => {
 test('install writes executable scripts into .githooks, no pre-commit by default, and never touches git config', async () => {
   const w = world();
   const cfg = fs.readFileSync(path.join(w.root, '.git/config'), 'utf8');
-  const r = await run(w.root, ['githooks-install']);
+  const r = await run(w.root, ['setup', 'githooks']);
   assert.equal(r.code, 0);
   assert.deepEqual(fs.readdirSync(path.join(w.root, '.githooks')).sort(), NAMES);
   for (const n of NAMES) assert.ok(fs.statSync(path.join(w.root, '.githooks', n)).mode & 0o100, `${n} is executable`);
@@ -34,12 +34,12 @@ test('install writes executable scripts into .githooks, no pre-commit by default
 
 test('--pre-commit adds the check script; a rerun changes nothing; an edited script is kept', async () => {
   const w = world();
-  await run(w.root, ['githooks-install', '--pre-commit']);
+  await run(w.root, ['setup', 'githooks', '--pre-commit']);
   assert.ok(fs.existsSync(path.join(w.root, '.githooks/pre-commit')));
-  const again = await run(w.root, ['githooks-install', '--pre-commit']);
+  const again = await run(w.root, ['setup', 'githooks', '--pre-commit']);
   assert.ok(again.out.every((l) => !l.startsWith('wrote ')));
   fs.appendFileSync(path.join(w.root, '.githooks/post-commit'), '# mine\n');
-  const kept = await run(w.root, ['githooks-install']);
+  const kept = await run(w.root, ['setup', 'githooks']);
   assert.ok(kept.out.some((l) => l.startsWith('kept .githooks/post-commit')));
   assert.match(fs.readFileSync(path.join(w.root, '.githooks/post-commit'), 'utf8'), /# mine/);
 });
@@ -51,7 +51,7 @@ test('every automatic script ends with exit 0 and runs refresh --fast --quiet ||
     const t = tpl(n);
     assert.ok(t.startsWith('#!/bin/sh\n'), n);
     assert.ok(t.trimEnd().endsWith('exit 0'), n);
-    assert.match(t, /plangraph refresh --fast --quiet \|\| true/, n);
+    assert.match(t, /plangraph maintain refresh --fast --quiet \|\| true/, n);
   }
   const pc = tpl('pre-commit');
   assert.match(pc, /plangraph check --quiet/); assert.ok(pc.trimEnd().endsWith('exit 0'));
@@ -83,6 +83,6 @@ test('post-rewrite with a closed stdin exits 0', () => {
 
 test('the CI template carries the required steps', () => {
   const y = fs.readFileSync(path.join(PLUGIN, 'templates/ci/plangraph.yml'), 'utf8');
-  for (const needle of ['fetch-depth: 0', 'plangraph build', 'plangraph check', 'plangraph docs-build --commit-ready', 'schedule:', 'plangraph refresh', 'commit_out', 'plangraph compact --ci', 'default_branch']) assert.ok(y.includes(needle), needle);
+  for (const needle of ['fetch-depth: 0', 'plangraph maintain build', 'plangraph check', 'plangraph docs build --commit-ready', 'schedule:', 'plangraph maintain refresh', 'commit_out', 'plangraph maintain compact --ci', 'default_branch']) assert.ok(y.includes(needle), needle);
   assert.ok(!/https?:\/\//.test(y.replace(/^\s*#.*$/gm, '')), 'no URL or host in the template (D24)');
 });

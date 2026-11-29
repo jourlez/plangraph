@@ -49,7 +49,7 @@ test('ingest git over 20,000 commits stays under its bound, and the build of 5,0
   assert.equal(g.code, 0, g.err.join('|'));
   assert.match(g.out.join(' '), /from 2000[01] commits/);
   t = performance.now();
-  const b = await run(root, ['build']);
+  const b = await run(root, ['maintain', 'build']);
   const build = performance.now() - t;
   assert.equal(b.code, 0, b.err.join('|'));
   process.stderr.write(`perf: ingest git ${ingest.toFixed(0)} ms, build ${build.toFixed(0)} ms\n`);
@@ -59,9 +59,9 @@ test('ingest git over 20,000 commits stays under its bound, and the build of 5,0
 });
 
 test('map and context answer within 10x their measured median warm on the large plan', { skip }, async () => {
-  const m = await timed(['map'], 7);
+  const m = await timed(['status'], 7);
   assert.equal(m.last.code, 0, m.last.err.join('|'));
-  const c = await timed(['context', 'ABC-100'], 7);
+  const c = await timed(['ticket', 'ABC-100'], 7);
   assert.equal(c.last.code, 0, c.last.err.join('|'));
   process.stderr.write(`perf: map median ${m.med.toFixed(0)} ms, context median ${c.med.toFixed(0)} ms\n`);
   assert.ok(m.med < BOUND.map, `map median ${m.med} ms`);
@@ -69,11 +69,11 @@ test('map and context answer within 10x their measured median warm on the large 
 });
 
 test('refresh --fast: a no-op on a fresh index, and under 3 s when the index must be rebuilt', { skip }, async () => {
-  const noop = await timed(['refresh', '--fast', '--quiet'], 5);
+  const noop = await timed(['maintain', 'refresh', '--fast', '--quiet'], 5);
   assert.deepEqual(noop.last.out, []);
   fs.rmSync(path.join(dir, 'plangraph.sqlite'), { force: true }); // a missing index: the rebuild path
   const t = performance.now();
-  const r = await run(root, ['refresh', '--fast', '--quiet']);
+  const r = await run(root, ['maintain', 'refresh', '--fast', '--quiet']);
   const rebuild = performance.now() - t;
   assert.equal(r.code, 0);
   assert.deepEqual(r.out, []);
@@ -83,7 +83,7 @@ test('refresh --fast: a no-op on a fresh index, and under 3 s when the index mus
 });
 
 test('check on the large plan stays under its bound', { skip }, async () => {
-  await run(root, ['build']);
+  await run(root, ['maintain', 'build']);
   const c = await timed(['check'], 3);
   assert.ok(c.last.code === 0 || c.last.code === 1, c.last.err.join('|'));
   process.stderr.write(`perf: check median ${c.med.toFixed(0)} ms\n`);

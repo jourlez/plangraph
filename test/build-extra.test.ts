@@ -1,4 +1,4 @@
-// Task 30: `plangraph build` keeps unknown record fields (in the `extra` column) and never takes SQL identifiers from data.
+// Task 30: `plangraph maintain build` keeps unknown record fields (in the `extra` column) and never takes SQL identifiers from data.
 // NOT covered: learnings/refs are never rewritten from the index (export writes only FILES), so their `extra` is checked in the index only.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +19,7 @@ function repo() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-extra-'));
   tmps.push(d);
   execFileSync('git', ['init', '-q'], { cwd: d });
-  run(d, 'init');
+  run(d, 'setup', 'init');
   return d;
 }
 const run = (cwd: string, ...args: string[]) => execFileSync('node', [BRAIN, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CLAUDE_PLUGIN_DATA: DATA } });
@@ -34,10 +34,10 @@ test('(a) unknown scalar, object and array fields build and round-trip byte-stab
   const recs = [tk('T-1', { zeta: 'z', alpha: { b: 2, a: [1, { y: 1, x: null }] }, list: [3, 1, 2], flag: true, nothing: null }), tk('T-2')];
   const text = canonTickets(recs);
   writePlanFile(bdir(d), 'tickets.jsonl', text);
-  run(d, 'build'); run(d, 'export');
+  run(d, 'maintain', 'build'); run(d, 'maintain', 'export');
   const first = readPlanFile(bdir(d), 'tickets.jsonl');
   assert.equal(first, text);
-  run(d, 'build'); run(d, 'export');
+  run(d, 'maintain', 'build'); run(d, 'maintain', 'export');
   assert.equal(readPlanFile(bdir(d), 'tickets.jsonl'), first);
   const db = new DatabaseSync(path.join(bdir(d), 'plangraph.sqlite'), { readOnly: true });
   const x = db.prepare("SELECT key, extra FROM ticket ORDER BY key").all();
@@ -54,11 +54,11 @@ test('(b) record keys containing SQL never reach a statement: the entity layout 
   const recs = [tk('T-1', { 'summary-VALUES-DROP_TABLE-ticket': 'x', a_b: 1, 'x-y': 2 }), tk('T-2')];
   const text = canonTickets(recs);
   writePlanFile(bdir(d), 'tickets.jsonl', text);
-  run(d, 'build');
+  run(d, 'maintain', 'build');
   assert.equal(count(d, 'ticket'), 2);
   assert.equal(count(d, 'edge'), 1);
   assert.equal(count(d, 'schedule'), 0);
-  run(d, 'export');
+  run(d, 'maintain', 'export');
   assert.equal(readPlanFile(bdir(d), 'tickets.jsonl'), text);
   assert.ok(text.includes('DROP_TABLE'));
 });
@@ -69,11 +69,11 @@ test('(b2) prototype keys and a field literally named extra survive as unknown f
   assert.ok(!readPlanFile(bdir(d), 'tickets.jsonl').includes('__proto__'));
   const line = '{"key":"T-1","summary":"s","constructor":{"a":1},"extra":"mine","toString":5}';
   writePlanFile(bdir(d), 'tickets.jsonl', line + '\n');
-  run(d, 'build'); run(d, 'export');
+  run(d, 'maintain', 'build'); run(d, 'maintain', 'export');
   const out = readPlanFile(bdir(d), 'tickets.jsonl');
   for (const frag of ['"constructor":{"a":1}', '"extra":"mine"', '"toString":5']) assert.ok(out.includes(frag), frag + ' in ' + out);
   assert.equal(({} as Record<string, unknown>).polluted, undefined); // reads a key a fresh object does not have
-  run(d, 'build'); run(d, 'export');
+  run(d, 'maintain', 'build'); run(d, 'maintain', 'export');
   assert.equal(readPlanFile(bdir(d), 'tickets.jsonl'), out);
 });
 
@@ -86,7 +86,7 @@ test('(c) a legacy file with only known fields exports byte-identical to its can
   put(d, 'meta.jsonl', [{ k: 'a', v: 'b' }]);
   const sched = readPlanFile(bdir(d), 'schedule.jsonl');
   const meta = fs.readFileSync(path.join(bdir(d), 'meta.jsonl'), 'utf8'); // meta.jsonl stays a file
-  run(d, 'build'); run(d, 'export');
+  run(d, 'maintain', 'build'); run(d, 'maintain', 'export');
   assert.equal(readPlanFile(bdir(d), 'tickets.jsonl'), text);
   assert.ok(!text.includes('extra'));
   assert.equal(readPlanFile(bdir(d), 'schedule.jsonl'), sched);
@@ -96,13 +96,13 @@ test('(c) a legacy file with only known fields exports byte-identical to its can
 test('(d) a known text field with an object value is a data error (security review M3); other tables keep unknown fields', () => {
   const d = repo();
   put(d, 'tickets.jsonl', [tk('T-1', { summary: { not: 'a string' } })]);
-  const bad = spawnSync(process.execPath, [BRAIN, 'build'], { cwd: d, encoding: 'utf8', env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: DATA } });
-  assert.equal(bad.status, 2); assert.equal(bad.stderr, 'error: tickets.jsonl:1: "summary" must be a string or a number\ntry: plangraph doctor\n');
+  const bad = spawnSync(process.execPath, [BRAIN, 'maintain', 'build'], { cwd: d, encoding: 'utf8', env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: DATA } });
+  assert.equal(bad.status, 2); assert.equal(bad.stderr, 'error: tickets.jsonl:1: "summary" must be a string or a number\ntry: plangraph setup doctor\n');
   put(d, 'tickets.jsonl', [tk('T-1')]);
   put(d, 'edges.jsonl', [{ consumer: 'T-2', producer: 'T-1', kind: 'plan_need', note: '', weight: 2 }]);
   put(d, 'findings.jsonl', [{ key: 'T-1', kind: 'risk', text: 't', sev: { n: 1 } }]);
   put(d, 'evidence.jsonl', [{ key: 'T-1', source: 's', verdict: 'READY', resolution: '', needs: '', conf: 0.5 }]);
-  run(d, 'build');
+  run(d, 'maintain', 'build');
   const db = new DatabaseSync(path.join(bdir(d), 'plangraph.sqlite'), { readOnly: true });
   assert.equal((db.prepare('SELECT summary FROM ticket').get() as Record<string, unknown>).summary, 'sT-1'); // the query has a row
   assert.equal((db.prepare('SELECT extra FROM ticket').get() as Record<string, unknown>).extra, null); // the query has a row
@@ -111,7 +111,7 @@ test('(d) a known text field with an object value is a data error (security revi
   assert.equal((db.prepare('SELECT extra FROM evidence').get() as Record<string, unknown>).extra, '{"conf":0.5}'); // the query has a row
   db.close();
   const before = ['edges', 'findings', 'evidence'].map((f) => readPlanFile(bdir(d), f + '.jsonl'));
-  run(d, 'export');
+  run(d, 'maintain', 'export');
   for (const f of ['edges', 'findings', 'evidence']) assert.ok(readPlanFile(bdir(d), f + '.jsonl').includes(f === 'edges' ? '"weight":2' : f === 'findings' ? '"sev":{"n":1}' : '"conf":0.5'));
   assert.equal(before.length, 3);
 });
@@ -120,7 +120,7 @@ test('(d2) learnings and refs keep unknown fields in the index extra column', ()
   const d = repo();
   put(d, 'learnings.jsonl', [{ id: 'L1', kind: 'rule', topic: 't', text: 'x', why: 'w', source: 's', tag: ['a'] }, { id: 'L2', kind: 'rule', topic: 't', text: 'y' }]);
   put(d, 'refs.jsonl', [{ key: 'T-1', plans: [], files: {}, fp_files: '', jira_updated: '', audited_at: '', note: 'n' }]);
-  run(d, 'build');
+  run(d, 'maintain', 'build');
   const db = new DatabaseSync(path.join(bdir(d), 'plangraph.sqlite'), { readOnly: true });
   assert.equal((db.prepare("SELECT extra FROM learning WHERE id='L1'").get() as Record<string, unknown>).extra, '{"tag":["a"]}'); // the query has a row
   assert.equal((db.prepare("SELECT extra FROM learning WHERE id='L2'").get() as Record<string, unknown>).extra, null); // the query has a row
@@ -129,7 +129,7 @@ test('(d2) learnings and refs keep unknown fields in the index extra column', ()
 });
 
 test('(f) source scan: the INSERT column lists come from constants, never from record keys', () => {
-  // `plangraph build` is src/db.ts buildIndex (bin/plangraph only dispatches to src/cli.ts).
+  // `plangraph maintain build` is src/db.ts buildIndex (bin/plangraph only dispatches to src/cli.ts).
   const code = fs.readFileSync(path.join(import.meta.dirname, '../src/db.ts'), 'utf8');
   assert.match(code, /const columns(?:: [^=]+)? = Object\.freeze\((?:file === OBS_FILE \? \[\.\.\.OBS_COLUMNS\] : )?\[\.\.\.(?:SCHEMAS\[file\]|\(SCHEMAS\[file\] as \w+\))\.order\]\)/, 'columns come from the frozen SCHEMAS lists');
   assert.ok(!/Object\.keys\(r(ec)?\)\s*\.(map|join)|\bcols\b/.test(code), 'no per-record column list');

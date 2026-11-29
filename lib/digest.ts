@@ -57,7 +57,7 @@ export function buildMap(model: Model, { maxTokens = MAP_BUDGET, extras = {}, fr
   const repos = (extras.repos ?? []).filter((r) => repo === undefined || r.id === repo).slice().sort((a, b) => cmp(a.id, b.id));
   const mods = (extras.modules ?? []).filter((m) => repo === undefined || m.repo === repo);
   const owners = countBy([...model.sched.values()].map((s) => s.owner).filter((o): o is string => typeof o === 'string' && o !== ''));
-  add(0, `plangraph map | ${model.tickets.size} tickets, ${extras.repos?.length ?? 0} repos, ${owners.length} ${owners.length === 1 ? 'person' : 'people'}`);
+  add(0, `plangraph status | ${model.tickets.size} tickets, ${extras.repos?.length ?? 0} repos, ${owners.length} ${owners.length === 1 ? 'person' : 'people'}`);
 
   if (owners.length) add(1, 'owners: ' + more(owners.map(([o, n]) => `${idTxt(o)} ${n}`), 8));
   const teams = (extras.teams ?? []).slice().sort((a, b) => cmp(a.id, b.id));
@@ -130,7 +130,7 @@ export interface ContextOpts { maxTokens?: number; extras?: Extras; repo?: strin
 export function buildContext(model: Model, target: string | null, { maxTokens = CONTEXT_BUDGET, extras = {}, repo }: ContextOpts = {}): ContextDigest {
   const one = (text: string): ContextDigest => ({ kind: 'context', lines: [], single: text, data: { none: true }, maxTokens });
   if (isEmpty(model, extras)) return one(NUDGE);
-  if (target === null) return one('plangraph: no task detected, pass a ticket key: `plangraph context KEY`');
+  if (target === null) return one('plangraph: no task detected, pass a ticket key: `plangraph ticket KEY`');
   const t = model.tickets.get(target);
   if (!t) return one(`plangraph: no ticket ${idTxt(target)} in the graph`);
   const lines: Line[] = []; const add = (p: number, text: string) => lines.push({ p, text });

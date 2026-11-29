@@ -82,7 +82,7 @@ test('relieve and proposeMove pin the same tickets as verify: an sp: task with i
   assert.deepEqual(w.reasons.map((x) => [x.code, x.warn ?? false]), [['STARTED', false]]);
 });
 
-// Review M2: `plangraph init` writes frozen_statuses ["Done"]. In Progress always warns in whatif (STARTED, warn; a stop only under --strict),
+// Review M2: `plangraph setup init` writes frozen_statuses ["Done"]. In Progress always warns in whatif (STARTED, warn; a stop only under --strict),
 // whatever frozen_statuses says; verify, the solver, proposeMove and relieve freeze only what config lists.
 test('In Progress always gives the STARTED warning in whatif, whatever frozen_statuses says; only a listed status is frozen', () => {
   for (const fs of [undefined, [], ['Done'], ['In Progress']]) {

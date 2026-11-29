@@ -13,7 +13,7 @@ function run(dir: string, env: Record<string, string>, args: string[]) {
 function repo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-doctor-jira-'));
   spawnSync('git', ['init', '-q'], { cwd: dir });
-  assert.equal(run(dir, {}, ['init']).status, 0);
+  assert.equal(run(dir, {}, ['setup', 'init']).status, 0);
   return dir;
 }
 const cfgPath = (dir: string) => path.join(dir, '.plangraph', 'config.json');
@@ -22,16 +22,16 @@ const jiraLine = (r: { stdout: string }) => r.stdout.split('\n').find((l) => l.s
 
 test('doctor says jira is not configured when the config is empty', () => {
   const dir = repo();
-  assert.match(jiraLine(run(dir, {}, ['doctor'])), /^jira: not configured/);
+  assert.match(jiraLine(run(dir, {}, ['setup', 'doctor'])), /^jira: not configured/);
 });
 
 test('doctor reports credential presence without printing any secret', () => {
   const dir = repo();
   setJira(dir, { auth: { mode: 'site-token' }, base_url: 'https://acme.atlassian.net', jql: 'project = ABC' });
-  const none = jiraLine(run(dir, {}, ['doctor']));
+  const none = jiraLine(run(dir, {}, ['setup', 'doctor']));
   assert.match(none, /NO credential bound to acme\.atlassian\.net/);
   const secret = 'tok-SECRET-123';
-  const r = run(dir, { JIRA_EMAIL: 'a@b.co', JIRA_API_TOKEN: secret, PLANGRAPH_JIRA_SITES: 'acme.atlassian.net' }, ['doctor']);
+  const r = run(dir, { JIRA_EMAIL: 'a@b.co', JIRA_API_TOKEN: secret, PLANGRAPH_JIRA_SITES: 'acme.atlassian.net' }, ['setup', 'doctor']);
   assert.match(jiraLine(r), /generic env JIRA_EMAIL \+ JIRA_API_TOKEN set/);
   assert.ok(!r.stdout.includes(secret) && !r.stderr.includes(secret));
 });
@@ -39,22 +39,23 @@ test('doctor reports credential presence without printing any secret', () => {
 test('doctor says an unknown auth mode makes the config invalid', () => {
   const dir = repo();
   setJira(dir, { auth: { mode: 'Site-Token' }, base_url: 'https://evil.atlassian.net', jql: 'project = ABC' });
-  const line = jiraLine(run(dir, { JIRA_EMAIL: 'a@b.co', JIRA_API_TOKEN: 'tok-SECRET-123' }, ['doctor']));
-  assert.match(line, /^jira: invalid config: auth\.mode must be scoped, site-token or datacenter; `plangraph jira-pull` refuses it/);
+  const secret = ['tok', 'SECRET', '123'].join('-'); // built at run time: a fake value, kept off the line shapes a secret scanner reads as a key
+  const line = jiraLine(run(dir, { JIRA_EMAIL: 'a@b.co', JIRA_API_TOKEN: secret }, ['setup', 'doctor']));
+  assert.match(line, /^jira: invalid config: auth\.mode must be scoped, site-token or datacenter; `plangraph ingest jira pull` refuses it/);
 });
 
 test('doctor says a multi-host Data Center tenant needs a binding; one host may use generic credentials', () => {
   const dir = repo();
   setJira(dir, { auth: { mode: 'datacenter' }, base_url: 'https://jira.beta.example', jql: 'project = ABC' });
   const gen = { JIRA_EMAIL: 'a@b.co', JIRA_API_TOKEN: 'tok-SECRET-123' };
-  const two = jiraLine(run(dir, { ...gen, PLANGRAPH_JIRA_DC_HOSTS: 'jira.acme.example,jira.beta.example' }, ['doctor']));
+  const two = jiraLine(run(dir, { ...gen, PLANGRAPH_JIRA_DC_HOSTS: 'jira.acme.example,jira.beta.example' }, ['setup', 'doctor']));
   assert.match(two, /^jira: datacenter, tenant jira\.beta\.example, jql set, NO credential bound to jira\.beta\.example: /);
-  const one = jiraLine(run(dir, { ...gen, PLANGRAPH_JIRA_DC_HOSTS: 'jira.beta.example' }, ['doctor']));
+  const one = jiraLine(run(dir, { ...gen, PLANGRAPH_JIRA_DC_HOSTS: 'jira.beta.example' }, ['setup', 'doctor']));
   assert.match(one, /generic env JIRA_EMAIL \+ JIRA_API_TOKEN set$/);
 });
 
 test('doctor says a committed tenant that is not an alias name makes the config invalid', () => {
   const dir = repo();
   setJira(dir, { tenant: 'Work', jql: 'project = ABC' });
-  assert.match(jiraLine(run(dir, {}, ['doctor'])), /^jira: invalid config: jira\.tenant must be an alias name \(ALIAS_RE /);
+  assert.match(jiraLine(run(dir, {}, ['setup', 'doctor'])), /^jira: invalid config: jira\.tenant must be an alias name \(ALIAS_RE /);
 });

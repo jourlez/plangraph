@@ -1,4 +1,4 @@
-$ plangraph uninstall --yes
+$ plangraph setup uninstall --yes
 exit: 0
 --- stdout
 removed .plangraph/cache, .plangraph/plangraph.sqlite, .plangraph/.txn

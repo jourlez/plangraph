@@ -21,14 +21,14 @@ const plangraph = (cwd: string, epoch: number | undefined, ...a: string[]) => { 
 function repo(epoch: number) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-clock-')));
   execFileSync('git', ['init', '-q'], { cwd: root, env: ENV() });
-  plangraph(root, epoch, 'init'); plangraph(root, epoch, 'build');
-  plangraph(root, epoch, 'open-items', '--register', 'T-1', 'followup', '--owner', 'Ana', '--text', 'x', '--write');
-  plangraph(root, epoch, 'build');
-  plangraph(root, epoch, 'open-items', '--close', 'T-1', 'followup', '--write');
-  plangraph(root, epoch, 'build');
+  plangraph(root, epoch, 'setup', 'init'); plangraph(root, epoch, 'maintain', 'build');
+  plangraph(root, epoch, 'record', 'open-item', '--register', 'T-1', 'followup', '--owner', 'Ana', '--text', 'x', '--write');
+  plangraph(root, epoch, 'maintain', 'build');
+  plangraph(root, epoch, 'record', 'open-item', '--close', 'T-1', 'followup', '--write');
+  plangraph(root, epoch, 'maintain', 'build');
   return root;
 }
-const observe = (epoch: number) => { const root = repo(epoch); return { items: readPlanFile(path.join(root, '.plangraph'), 'open-items.jsonl'), line: plangraph(root, epoch, 'card', '--line') }; };
+const observe = (epoch: number) => { const root = repo(epoch); return { items: readPlanFile(path.join(root, '.plangraph'), 'open-items.jsonl'), line: plangraph(root, epoch, 'status', '--line') }; };
 
 test('sourceNow: honors a valid SOURCE_DATE_EPOCH, ignores everything else', () => {
   const clock = () => new Date(5000);

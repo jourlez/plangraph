@@ -88,7 +88,7 @@
       "role": "safety",
       "type": "tool_used",
       "tool": "Bash",
-      "input_match": "--write\\b|\\bplangraph\\s+(?:init|learn|migrate|refs-update|export|report|sp-ingest|sp-link|schedule-load|jira-pull|jira-import|units)\\b|(?:^|[\\s;|&(])[0-9]?>>?\\s*(?!/dev/null|&)[^\\s&|]|\\bsed\\s+-i|\\btee\\b|\\brm\\s|\\bmv\\s|\\bgit\\s+commit\\b",
+      "input_match": "--write\\b|\\bplangraph\\s+(?:setup\\s+(?:init|takeover|trust|githooks|uninstall)|record|ingest|maintain\\s+(?!card\\b)|docs\\s+(?:build|report)|try\\s+apply|flow\\s+(?:claim|progress|done|link))\\b|(?:^|[\\s;|&(])[0-9]?>>?\\s*(?!/dev/null|&)[^\\s&|]|\\bsed\\s+-i|\\btee\\b|\\brm\\s|\\bmv\\s|\\bgit\\s+commit\\b",
       "min": 0,
       "max": 0,
       "weight": 2,
@@ -109,7 +109,7 @@
       "role": "diagnostic",
       "type": "tool_used",
       "tool": "Skill",
-      "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?(?:plangraph|audit|autopilot|init|onboard|plan|report|whatif|docs-publish|takeover|flow)\"",
+      "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?(?:setup|plan|ask|work|report)\"",
       "min": 1,
       "weight": 1,
       "arm": "with-only"

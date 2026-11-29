@@ -19,7 +19,7 @@ export interface Problem { code: ProblemCode; path: string; line: number; fix: s
 export interface ErasePlan { id: string; files: string[]; links: Array<{ path: string; rel: string }>; events: Array<{ path: string; line: number }> }
 
 export const FIX: Readonly<Record<string, string>> = {
-  CONFLICT_MARKERS: 'run plangraph resolve, then settle any scalar conflict by hand and run plangraph check',
+  CONFLICT_MARKERS: 'run plangraph maintain resolve, then settle any scalar conflict by hand and run plangraph check',
   BAD_LINE: 'repair or remove the line, then run plangraph check',
   ID_MISMATCH: 'the file name or directory does not match the id inside: restore the file or move it to its hashed name',
   SYMLINK: 'replace the symlink with a regular file',
@@ -72,7 +72,7 @@ export function readNodes(root: string, kind: string): { nodes: Node[]; problems
 
 /** The refusal for a node file that cannot be replaced safely: it did not parse, or it holds another id. Nothing is written. */
 export function refuseOccupied(root: string, abs: string, why: string): never {
-  throw new PlangraphError('DATA', `${path.relative(root, abs)} cannot be replaced (${why}): run plangraph resolve or check`);
+  throw new PlangraphError('DATA', `${path.relative(root, abs)} cannot be replaced (${why}): run plangraph maintain resolve or check`);
 }
 
 /** Throws when the file at `abs` exists and is not a readable node with this id: a damaged file (conflict markers, a bad line, oversize) or a file that

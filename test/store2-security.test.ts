@@ -118,7 +118,7 @@ function plantNode(dir: string, id: string, text: string): string {
 for (const [name, text] of [['conflict markers', CONFLICT], ['a bad line', 'id "T-1"\nthis is not a field\n'], ['an oversize file', `id "T-1"\nnote "${'x'.repeat(300 * 1024)}"\n`]] as const) {
   test(`B2: writeKind xref on a node with ${name} refuses with a DATA error and writes nothing`, () => {
     const dir = entityDir(), f = plantNode(dir, 'T-1', text);
-    assert.throws(() => store(dir).writeKind('xref', [{ type: 'ticket', id: 'T-1', sys: 'jira', xid: 'X-1' }]), (e: { code?: string; message?: string }) => e.code === 'DATA' && /run plangraph resolve or check/.test(e.message ?? ''));
+    assert.throws(() => store(dir).writeKind('xref', [{ type: 'ticket', id: 'T-1', sys: 'jira', xid: 'X-1' }]), (e: { code?: string; message?: string }) => e.code === 'DATA' && /run plangraph maintain resolve or check/.test(e.message ?? ''));
     assert.equal(fs.readFileSync(f, 'utf8'), text, 'both sides of the conflict are still on disk');
     assert.deepEqual(fs.readdirSync(dir).filter((n) => n !== 'format.json' && n !== 'nodes' && n !== '.txn'), []);
   });
@@ -126,9 +126,9 @@ for (const [name, text] of [['conflict markers', CONFLICT], ['a bad line', 'id "
 
 test('B2: addRows and a primary kind write also refuse, and a write that does not touch the file still works', () => {
   const dir = entityDir(), f = plantNode(dir, 'T-1', CONFLICT);
-  assert.throws(() => store(dir).addRows('xref', [{ type: 'ticket', id: 'T-1', sys: 'jira', xid: 'X-1' }]), /run plangraph resolve or check/);
-  assert.throws(() => store(dir).writeKind('ticket', [{ key: 'T-1', summary: 's' }]), /run plangraph resolve or check/);
-  assert.throws(() => writeNode(dir, 'ticket', { id: 'T-1', summary: 's' }), /run plangraph resolve or check/);
+  assert.throws(() => store(dir).addRows('xref', [{ type: 'ticket', id: 'T-1', sys: 'jira', xid: 'X-1' }]), /run plangraph maintain resolve or check/);
+  assert.throws(() => store(dir).writeKind('ticket', [{ key: 'T-1', summary: 's' }]), /run plangraph maintain resolve or check/);
+  assert.throws(() => writeNode(dir, 'ticket', { id: 'T-1', summary: 's' }), /run plangraph maintain resolve or check/);
   store(dir).writeKind('ticket', [{ key: 'T-2', summary: 'other' }]);
   assert.equal(fs.readFileSync(f, 'utf8'), CONFLICT);
   assert.deepEqual(store(dir).readKind('ticket', { defaults: false }).map((r) => r.key), ['T-2']);
@@ -137,8 +137,8 @@ test('B2: addRows and a primary kind write also refuse, and a write that does no
 // ---------- m1: a file that holds another id is never replaced ----------
 test('m1: a file at the computed path that holds a different id is refused by writeNode and by the store', () => {
   const dir = entityDir(), f = plantNode(dir, 'A', 'id "B"\nsummary "victim"\n'); // what a crafted colliding id would leave at A\'s path
-  assert.throws(() => writeNode(dir, 'ticket', { id: 'A', summary: 'new' }), /run plangraph resolve or check|different id/);
-  assert.throws(() => store(dir).writeKind('ticket', [{ key: 'A', summary: 'new' }]), /run plangraph resolve or check|different id/);
+  assert.throws(() => writeNode(dir, 'ticket', { id: 'A', summary: 'new' }), /run plangraph maintain resolve or check|different id/);
+  assert.throws(() => store(dir).writeKind('ticket', [{ key: 'A', summary: 'new' }]), /run plangraph maintain resolve or check|different id/);
   assert.equal(fs.readFileSync(f, 'utf8'), 'id "B"\nsummary "victim"\n');
 });
 

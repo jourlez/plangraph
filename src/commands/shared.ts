@@ -73,7 +73,7 @@ export const dataText = (s: unknown, max = 200): string => errText(String(s ?? '
 /** The first `max` distinct non-null commands. */
 export const nextList = (cmds: Array<string | null | undefined>, max = 3): string[] => [...new Set((cmds.filter(Boolean) as string[]))].slice(0, max); // filter(Boolean) dropped null and undefined
 
-/** No plan directory: exit 2 with `try: plangraph init` (src/errors.ts NO_PLANGRAPH). Throws when ctx.dir is not a directory. */
+/** No plan directory: exit 2 with `try: plangraph setup init` (src/errors.ts NO_PLANGRAPH). Throws when ctx.dir is not a directory. */
 export function needBrain(ctx: Ctx): void {
   let ok = false; try { ok = fs.statSync(ctx.dir).isDirectory(); } catch { /* missing */ }
   if (!ok) throw new PlangraphError('NO_PLANGRAPH', NO_PLANGRAPH_MESSAGE);

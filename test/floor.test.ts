@@ -1,5 +1,5 @@
 // The Node floor is one value (src/floor.js NODE_FLOOR) and every place that states it agrees: package.json engines, README,
-// CONTRIBUTING, docs/CONTRACT.md, CHANGELOG, the `plangraph doctor` line, the src/db.ts ENV error and the src/entry.js guard. The guard is run for
+// CONTRIBUTING, docs/CONTRACT.md, CHANGELOG, the `plangraph setup doctor` line, the src/db.ts ENV error and the src/entry.js guard. The guard is run for
 // real under a pretended old Node (process.versions overridden by an --import preload, since no old Node binary is assumed on the host).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -57,7 +57,7 @@ test('src/entry.js on a pretended old Node: exit 3 with one line; with --if-pres
     assert.equal(r.stderr.split('\n').length, 3, 'message and try line only');
     // 50: the floor guard plus the private compile-cache setup, which must stay inline (plain JavaScript) so no .ts file loads before the cache
     assert.ok(read('src/entry.js').split('\n').length <= 50, 'src/entry.js stays a thin entry');
-    r = run('card', '--if-present', '--heal');
+    r = run('maintain', 'card', '--if-present', '--heal');
     assert.equal(r.status, 0); assert.equal(r.stdout, 'plangraph: needs Node >= 26.0, found v24.1.0; install Node 26\n'); assert.equal(r.stderr, '');
     assert.equal(r.stdout, `${floorHookLine('v24.1.0')}\n`);
     r = run('ticket', 'T-1', '--if-present');

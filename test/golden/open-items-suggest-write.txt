@@ -1,6 +1,6 @@
-$ plangraph open-items --suggest-from-status --write
+$ plangraph record open-item --suggest-from-status --write
 exit: 2
 --- stdout
 --- stderr
 error: --suggest-from-status only prints; it cannot be combined with --write, --register, --close or --reopen
-try: plangraph explain open-items
+try: plangraph explain record open-item

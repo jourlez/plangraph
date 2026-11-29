@@ -1,6 +1,6 @@
-$ plangraph whatif
+$ plangraph try
 exit: 2
 --- stdout
 --- stderr
-error: whatif needs a KEY, or --relieve NAME --sprint N
-try: plangraph explain whatif
+error: try needs a KEY, or --relieve NAME --sprint N
+try: plangraph explain try

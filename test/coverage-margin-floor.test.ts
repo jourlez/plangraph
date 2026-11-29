@@ -43,9 +43,9 @@ test('noPlanDir is false for every switch that can name a plan directory, from t
   try {
     assert.equal(await within(d, [], {}, noPlanDir), true);
     for (const k of KEYS) assert.equal(await within(d, [], { [k]: '/somewhere' }, noPlanDir), false, k);
-    assert.equal(await within(d, ['card', '--dir', 'x'], {}, noPlanDir), false);
-    assert.equal(await within(d, ['card', '--dir=x'], {}, noPlanDir), false);
-    assert.equal(await within(d, ['card', '--directory'], {}, noPlanDir), true);
+    assert.equal(await within(d, ['maintain', 'card', '--dir', 'x'], {}, noPlanDir), false);
+    assert.equal(await within(d, ['maintain', 'card', '--dir=x'], {}, noPlanDir), false);
+    assert.equal(await within(d, ['maintain', 'card', '--directory'], {}, noPlanDir), true);
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
 
@@ -77,18 +77,18 @@ test('noPlanDir errs towards false when the working directory cannot be read', a
   } finally { process.cwd = real; fs.rmSync(d, { recursive: true, force: true }); }
 });
 
-test('hookOptedIn: card needs auto or on, hook-prompt needs on, other commands always run', () => {
-  const card = ['node', 'entry', 'card', '--if-present'];
+test('hookOptedIn: maintain card needs auto or on, maintain hook needs on, other commands always run', () => {
+  const card = ['node', 'entry', 'maintain', 'card', '--if-present'];
   assert.equal(hookOptedIn(card, {}), false);
   assert.equal(hookOptedIn(card, { CLAUDE_PLUGIN_OPTION_CARD: ' AUTO ' }), true);
   assert.equal(hookOptedIn(card, { PLANGRAPH_CARD: 'on' }), true);
   assert.equal(hookOptedIn(card, { PLANGRAPH_CARD: 'off', CLAUDE_PLUGIN_OPTION_CARD: '' }), false);
-  assert.equal(hookOptedIn(['node', 'entry', 'card'], {}), true, 'card without --if-present is not a hook');
-  assert.equal(hookOptedIn(['node', 'entry', 'hook-prompt'], {}), false);
-  assert.equal(hookOptedIn(['node', 'entry', 'hook-prompt'], { PLANGRAPH_PROMPT_HOOK: 'auto' }), false);
-  assert.equal(hookOptedIn(['node', 'entry', 'hook-prompt'], { CLAUDE_PLUGIN_OPTION_PROMPT_HOOK: 'On' }), true);
-  assert.equal(hookOptedIn(['node', 'entry', 'hook-prompt'], { PLANGRAPH_PROMPT_HOOK: 'on' }), true);
-  assert.equal(hookOptedIn(['node', 'entry', 'refresh', '--quiet'], {}), true);
+  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'card'], {}), true, 'card without --if-present is not a hook');
+  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'hook'], {}), false);
+  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'hook'], { PLANGRAPH_PROMPT_HOOK: 'auto' }), false);
+  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'hook'], { CLAUDE_PLUGIN_OPTION_PROMPT_HOOK: 'On' }), true);
+  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'hook'], { PLANGRAPH_PROMPT_HOOK: 'on' }), true);
+  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'refresh', '--quiet'], {}), true);
 });
 
 test('newId prefixes by kind, is stable per seed, extends by two hex per taken id and gives up after the full hash', () => {

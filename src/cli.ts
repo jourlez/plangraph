@@ -13,7 +13,7 @@ import { clean, envelope } from '../lib/render.ts';
 import { oneLine, guardOutput, sanitizeText } from '../lib/sanitize.ts';
 import { FormatError, checkFormat } from '../lib/store.ts';
 import { PlangraphError, EXIT, exitCodeOf, errorLines, didYouMean } from './errors.ts';
-import { registry as defaultRegistry, lookup } from './registry.ts';
+import { registry as defaultRegistry, resolveCommand } from './registry.ts';
 import { parse } from './args.ts';
 import { makeContext as defaultMakeContext } from './context.ts';
 import type { Ctx, ShellCtx, IO, ContextOptions } from './context.ts';
@@ -97,16 +97,17 @@ const rawOf = (io: IO) => (text: unknown): void => { const s = rawText(text); if
 /** Run one command line. Returns the exit code; never exits the process. */
 export async function main(argv: string[], { registry = defaultRegistry, makeContext = defaultMakeContext, io = processIo(), env = process.env, cwd = process.cwd() }:
   { registry?: Map<string, Command>; makeContext?: (opts: ContextOptions) => ShellCtx; io?: IO; env?: Record<string, string | undefined>; cwd?: string } = {}): Promise<number> {
-  const [name, ...rest] = argv;
-  // The SessionStart hook runs `card --if-present --refresh`: it must never print and never exit non-zero. Any failure there (a bad
+  const resolved = resolveCommand(registry, argv);
+  const name: string | undefined = resolved?.name ?? argv[0], rest: string[] = resolved ? resolved.rest : argv.slice(1);
+  // The SessionStart hook runs `maintain card --if-present --refresh`: it must never print and never exit non-zero. Any failure there (a bad
   // .plangraphrc, a refused plan dir, a corrupt index, a bad option, any thrown error) returns 0 with no output; success prints the card.
-  const hook = (name === 'card' && rest.includes('--if-present')) || name === 'hook-prompt' || (name === 'refresh' && rest.includes('--quiet')); // hook-prompt and refresh --quiet obey the same rule
+  const hook = (name === 'maintain card' && rest.includes('--if-present')) || name === 'maintain hook' || (name === 'maintain refresh' && rest.includes('--quiet')); // the hook commands obey the same rule
   const col = makeCollector({ strict: strictOutput(env) });
   let values: Record<string, unknown> = Object.create(null), code: number, shown: ShellCtx | undefined, command: string | undefined;
   // --json seen on the command line: an error before or during option parsing still prints the envelope (cmd: a registered name or null)
-  const cmdName = lookup(registry, name) ? name : undefined, jsonAsked = () => (values.json === undefined ? rest.includes('--json') : Boolean(values.json));
+  const cmdName = resolved ? name : undefined, jsonAsked = () => (values.json === undefined ? rest.includes('--json') : Boolean(values.json));
   try {
-    const cmd = lookup(registry, name);
+    const cmd = resolved?.command;
     if (!cmd) {
       // No command list here (that is `plangraph explain`): a near name is suggested, and the try line explains it.
       const near = didYouMean(name, registry.keys());

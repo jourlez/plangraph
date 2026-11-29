@@ -1,4 +1,4 @@
-// plangraph identity propose [--sys S] | list: read-only. `propose` matches the assignees seen in the observation cache against plan people
+// plangraph status --identities --propose [--sys S] | list: read-only. `propose` matches the assignees seen in the observation cache against plan people
 // and prints suggestions (writes nothing); `list` prints the local map (cache/identities.json). Tracker text is untrusted: printed fenced.
 import { oneLine } from '../../lib/sanitize.ts';
 import { proposeIdentities, matchIdentity } from '../../lib/identity.ts';
@@ -14,7 +14,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof
 /** Observed assignees of the obs cache: one entry per distinct `<sys>:<assignee>`, sorted. */
 function observed(ctx: Ctx, sys: string | undefined): { ref: string; display: string }[] {
   const db = ctx.db();
-  if (db.older) throw new PlangraphError('STALE', 'the index was built by an older plangraph', { hint: 'run `plangraph build`' });
+  if (db.older) throw new PlangraphError('STALE', 'the index was built by an older plangraph', { hint: 'run `plangraph maintain build`' });
   const seen = new Map<string, string>();
   for (const r of db.all('SELECT sys, fields FROM obs') as { sys: string; fields: unknown }[]) {
     if (sys !== undefined && r.sys !== sys && !r.sys.startsWith(`${sys}:`)) continue;
@@ -43,7 +43,7 @@ function identity(ctx: Ctx, args: Args<{ sys?: string }>): number {
   const lines = [...props.map((p) => `${oneLine(p.ref, 120)} ${oneLine(p.person, 60)} ${p.conf} ${p.why}`), ...ambiguous.map((o) => `${oneLine(o.ref, 120)} ambiguous`)];
   if (lines.length) ctx.io.outBlock(fenceBlock('proposals', lines.slice(0, MAX_LINES)));
   if (lines.length > MAX_LINES) ctx.io.out(`truncated ${lines.length - MAX_LINES}`);
-  if (props.length) ctx.io.out('apply with: plangraph identity-map REF PERSON');
+  if (props.length) ctx.io.out('apply with: plangraph record link person REF PERSON');
   return 0;
 }
 

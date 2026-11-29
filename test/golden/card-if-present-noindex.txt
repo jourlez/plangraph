@@ -1,4 +1,4 @@
-$ plangraph card --if-present
+$ plangraph maintain card --if-present
 exit: 0
 --- stdout
 --- stderr

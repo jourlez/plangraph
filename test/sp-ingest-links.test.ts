@@ -33,11 +33,11 @@ function project(text: string) {
   const write = (t: string) => fs.writeFileSync(path.join(root, REL), t);
   write(text);
   const pg = (...a: string[]) => spawnSync(process.execPath, [BRAIN, ...a], { cwd: root, encoding: 'utf8', env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: DATA } });
-  assert.equal(pg('init').status, 0);
+  assert.equal(pg('setup', 'init').status, 0);
   const file = (n: string) => path.join(root, '.plangraph', n);
   const KIND: Record<string, Kind> = { tickets: 'ticket', schedule: 'schedule', xrefs: 'xref', links: 'link' };
   const rows = (k: string) => openStore({ dir: path.join(root, '.plangraph'), root }).readKind(KIND[k] as Kind) as Record<string, unknown>[];
-  const ingest = (...a: string[]) => pg('sp-ingest', REL, '--ledger', 'none', ...a);
+  const ingest = (...a: string[]) => pg('ingest', 'plan', REL, '--ledger', 'none', ...a);
   const walk = (d: string, base = d): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? (e.name === 'cache' || e.name === '.txn' ? [] : walk(path.join(d, e.name), base)) : e.name.startsWith('plangraph.sqlite') ? [] : [path.relative(base, path.join(d, e.name))]);
   const snap = () => Object.fromEntries(walk(path.join(root, '.plangraph')).map((n) => [n, fs.readFileSync(file(n), 'utf8')]));
   return { root, pg, rows, ingest, write, file, snap };
@@ -111,7 +111,7 @@ test('Requirements become satisfies links only for ids of the id grammar (no exi
 test('a missing requirement is LINK_MISSING_NODE in check', { skip: HAS_SATISFIES ? false : 'skipped: the satisfies relation and requirement nodes arrive with task 12' }, () => {
   const p = project(plan('**Requirements:** R-a1b2c3\n', ''));
   assert.equal(p.ingest().status, 0);
-  assert.equal(p.pg('build').status, 0);
+  assert.equal(p.pg('maintain', 'build').status, 0);
   const r = p.pg('check'); assert.match(r.stdout + r.stderr, /LINK_MISSING_NODE/);
 });
 
@@ -129,7 +129,7 @@ test('graph answers assigned_to, tracked_by and touches for a plan task in one c
   fs.writeFileSync(p.file('repos.jsonl'), JSON.stringify({ id: 'repo:web', name: 'web' }) + '\n');
   adoptPlanDir(path.join(p.root, '.plangraph'));
   assert.equal(p.ingest().status, 0);
-  const b = p.pg('build'); assert.equal(b.status, 0, b.stdout + b.stderr);
+  const b = p.pg('maintain', 'build'); assert.equal(b.status, 0, b.stdout + b.stderr);
   const g = p.pg('graph', URI, '--depth', '2'); assert.equal(g.status, 0, g.stdout + g.stderr);
   assert.match(g.stdout, /assigned_to ana person/); assert.match(g.stdout, /tracked_by jira:ABC-9/); assert.match(g.stdout, /touches repo:web repo/);
 });

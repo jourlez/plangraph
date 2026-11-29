@@ -1,4 +1,4 @@
-$ plangraph rules
+$ plangraph status --rules
 exit: 0
 --- stdout
 agents: 4

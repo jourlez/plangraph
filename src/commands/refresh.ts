@@ -1,4 +1,4 @@
-// plangraph refresh [--fast] [--budget SECONDS] [--quiet]: bring the derived state up to date without ever blocking a session or a git operation.
+// plangraph maintain refresh [--fast] [--budget SECONDS] [--quiet]: bring the derived state up to date without ever blocking a session or a git operation.
 // Order (cheap and local first, so a stop at the budget loses the least): rebuild the index when stale, fetch the trusted targets (not with
 // --fast), rebuild the index again when the fetch changed the cache, regenerate stale generated documents into the git-ignored live copy.
 // It writes only the index, cache/ and the live copy (docs.out, and only when git ignores it; docs.commit_out when docs.commit is true).
@@ -34,7 +34,7 @@ async function indexStale(ctx: Ctx): Promise<boolean> {
   try { using h = openIndex(file, { readOnly: true, dir: ctx.dir }); return Boolean(h.stale || h.older); } catch { return true; }
 }
 
-/** The index build runs in a child process (`plangraph build`) with a hard deadline: buildIndex is synchronous, so inside this process the budget
+/** The index build runs in a child process (`plangraph maintain build`) with a hard deadline: buildIndex is synchronous, so inside this process the budget
  *  could never fire while it ran, and a hook killed by its own timeout would stop it partway. At the deadline the child gets SIGKILL and the temp
  *  files it made (`<index>.tmp-<its pid>` and the SQLite sidecars of that name) are removed; the build writes a temp file and renames it, so the
  *  old index is untouched. A failed build throws (the command turns that into exit 0 under --quiet). */
@@ -44,7 +44,7 @@ async function rebuildIndex(ctx: Ctx, ms: number, command?: readonly string[]): 
   checkFormat(ctx.dir); // a directory of another format version is left alone
   ctx.config(); // a bad config.json is refused as everywhere
   const { INDEX_FILE } = await import('../db.ts');
-  const [exe, ...argv] = command ?? [process.execPath, fileURLToPath(new URL('../entry.js', import.meta.url)), 'build'];
+  const [exe, ...argv] = command ?? [process.execPath, fileURLToPath(new URL('../entry.js', import.meta.url)), 'maintain', 'build'];
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(ctx.env)) if (typeof v === 'string') env[k] = v;
   const child = spawn(exe as string, argv, { cwd: ctx.root, env, stdio: 'ignore', windowsHide: true });

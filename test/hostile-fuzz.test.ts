@@ -48,7 +48,7 @@ const run = (cwd: string, args: string[]): Promise<{ status: number | null; stdo
 
 async function makeFixture(root: string) {
   git(root, 'init', '-q'); git(root, 'checkout', '-q', '-b', 'main');
-  assert.equal((await run(root, ['init'])).status, 0);
+  assert.equal((await run(root, ['setup', 'init'])).status, 0);
   const B = '.plangraph/', T = (o: Record<string, unknown>) => ({ epic: '', jira_status: 'To Do', verdict: '', ...o });
   put(root, B + 'config.json', JSON.stringify({
     _doc: M('doc'), first_sprint: 1, end_sprint: 6, caps: { default: 10, [OWNER]: 0, [M('capname')]: 3 }, min_per_sprint: { [M('minname')]: 1 }, minimize_load_of: M('minload'),
@@ -96,7 +96,7 @@ async function makeFixture(root: string) {
   const spPlan = fs.readFileSync(path.join(FX, 'superpowers/plans/2026-11-20-widget-export.md'), 'utf8').replace('# Widget Export Implementation Plan', `# Widget Export ${M('sptitle')}`).replace('### Task 1: CSV formatter', `### Task 1: CSV formatter ${M('sptask')}`);
   put(root, 'docs/superpowers/plans/2026-11-20-widget-export.md', spPlan);
   git(root, 'add', '-A'); git(root, 'commit', '-qm', 'base');
-  const b = await run(root, ['build']); assert.equal(b.status, 0, b.stderr);
+  const b = await run(root, ['maintain', 'build']); assert.equal(b.status, 0, b.stderr);
 }
 
 before(async () => {
@@ -106,7 +106,7 @@ before(async () => {
   fs.symlinkSync(process.execPath, path.join(PATHDIR, 'node'));
   fs.symlinkSync(execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), path.join(PATHDIR, 'git'));
   FIXTURE = path.join(BASE, 'fixture'); fs.mkdirSync(FIXTURE); await makeFixture(FIXTURE);
-  const handle = /\b(w[0-9a-f]{6}) \[wolf:do-not-repeat\]/.exec((await run(FIXTURE, ['rules', '--repo'])).stdout)?.[1];
+  const handle = /\b(w[0-9a-f]{6}) \[wolf:do-not-repeat\]/.exec((await run(FIXTURE, ['status', '--rules', '--wolf'])).stdout)?.[1];
   assert.ok(handle, 'the hostile repo rule has a handle');
   HANDLE = handle;
 });
@@ -115,20 +115,33 @@ after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 // Plausible argument shapes per registered command (each also run with -v and with --json). A command missing here fails the first test.
 /** @type {Record<string, string[][]>} */
 const SHAPES = {
-  ticket: [['H-1'], [KEY], ['H-3']], neighbors: [['H-2', '2'], [KEY]], chain: [['H-3'], [KEY]], sprint: [['2'], ['1']], person: [[OWNER], ['Ana']],
-  blockers: [[]], findings: [[], [FKIND], ['gap']], rules: [[], [LTOPIC], ['--repo']], check: [[]], verify: [[], ['sched.json']],
-  ready: [['H-2'], ['H-3'], [KEY], ['H-2', '--jira', 'snap.json'], [OWNER], ['--person', OWNER], ['--person', OWNER, '--sprint', '2'], ['--sprint', '2'], ['--person', 'Ana', '--sprint', '3', '--jira', 'snap.json'], ['--person', M('nobody'), '--sprint', '2']], card: [[], ['--line'], ['--write'], ['--if-present']],
-  whatif: [['H-2', '--sprint', '1'], ['H-1', '--to', 'Ana', '--sprint', '3'], ['H-2', '--to', OWNER], ['H-2', '--sprint', '4', '--apply-plan'], ['H-1', '--sprint', '2', '--slip', '--apply-plan', '--write'], [KEY, '--sprint', '5'],
+  ticket: [['H-1'], [KEY], ['H-3'], ['H-2', '--depth', '2'], ['H-2', '--jira', 'snap.json'], [OWNER]],
+  status: [[], ['--sprint', '2'], ['--sprint', '1'], ['--person', OWNER], ['--person', 'Ana'], ['--blockers'], ['--findings'], ['--findings', FKIND], ['--findings', 'gap'],
+    ['--rules'], ['--rules', LTOPIC], ['--rules', '--wolf'], ['--line'], ['--ready', '--person', OWNER], ['--ready', '--person', OWNER, '--sprint', '2'], ['--ready', '--sprint', '2'],
+    ['--ready', '--person', 'Ana', '--sprint', '3', '--jira', 'snap.json'], ['--ready', '--person', M('nobody'), '--sprint', '2'], ['--ready', 'H-2'], ['--ready', KEY],
+    ['--open'], ['--open', '--suggest-from-status'], ['--open', '--mine', '--me', OWNER], ['--identities'], ['--identities', '--propose']],
+  graph: [['T-2'], ['T-2', '--depth', '2', '--reverse'], [FKIND], ['pg:ticket/T-2']],
+  check: [[], ['--independent'], ['--independent', 'sched.json'], ['--drift'], ['--stale'], [SAFE_REFS, '--stale'], [SAFE_REFS, '--stale', '--list', '--full'], [SAFE_REFS, '--stale', '--jira', 'snap.json'], ['--docs']],
+  forecast: [[], ['--risk', '--runs', '50']],
+  try: [['H-2', '--sprint', '1'], ['H-1', '--to', 'Ana', '--sprint', '3'], ['H-2', '--to', OWNER], ['H-2', '--sprint', '4', '--apply-plan'], [KEY, '--sprint', '5'],
     ['--relieve', OWNER, '--sprint', '2', '--owner-change'], ['--relieve', OWNER, '--sprint', '1'], ['--relieve', OWNER, '--sprint', '1', '--owner-change', '--earlier'], ['--relieve', 'Ana', '--sprint', '2'], ['--relieve', M('nobody'), '--sprint', '1']],
-  'schedule-load': [['sched.json', ARCHIVE]], export: [[]], build: [[]], init: [[]], doctor: [[]],
-  stale: [[], [SAFE_REFS], [SAFE_REFS, '--list', '--full'], [SAFE_REFS, '--jira', 'snap.json']], 'refs-update': [[], [SAFE_REFS], [SAFE_REFS, 'H-1']],
-  units: [['--keys', 'H-1,H-2,H-3', '--out', 'u', '--text', 'jt'], [SAFE_REFS, '--stale', '--full', '--out', 'u2']], bundle: [['H-1', 'H-2', '--text', 'jt'], ['H-3']],
-  'jira-pull': [['--out', 'snap.jsonl']], 'jira-text': [['H-1', '--out', 'jtout', '--from-json', 'issue.json']], 'jira-import': [['issue.json', '--out', 'imp.jsonl']],
-  'open-items': [[], ['--write'], ['--suggest-from-status'], ['--close', 'H-2', OIKIND], ['--register', 'H-1', 'newkind', '--owner', M('regowner'), '--text', M('regtext')], ['--findings', 'f.jsonl'], ['--mine', '--me', OWNER]],
-  forecast: [[]], simulate: [['--runs', '50']], integrations: [[]], 'graph-materialize': [[]], fmt: [[]], resolve: [[]], compact: [[]], flow: [['next'], ['brief', 'H-1'], ['status'], ['actions']], 'flow-claim': [['H-404'], ['H-1', '--by', 'ana']], 'flow-progress': [['H-404', '--to', 'in_progress'], ['H-1', '--to', 'in_progress']], 'flow-done': [['H-404', '--evidence', 'test:suite']], 'flow-link': [['H-1', 'jira:u1', 'ABC-1']], map: [[], ['--json']], context: [[], ['--json'], ['--branch']], refresh: [['--quiet'], ['--fast']], 'hook-prompt': [[]], takeover: [['--no-fetch']], uninstall: [[]], 'githooks-install': [['--dry-run']], docs: [['list'], ['check'], ['export', 'roadmap'], ['export', 'status'], ['export', 'nope']], 'docs-build': [[], ['roadmap', '--force'], ['--commit-ready']], ingest: [['links'], ['docs', 'docs/plan.md'], ['requirements', 'docs/plan.md'], ['git'], ['nope']], 'sync-fetch': [[]], trust: [['nope'], ['github:o/r']], identity: [['propose'], ['list']], 'identity-map': [['jira:u1', 'Nobody'], ['jira:u1', 'Ana']], repo: [['scan'], ['scan', '--check'], ['scan', '--all']], sync: [['--plan']], import: [['--sys', 'generic', 'batch.json'], ['--sys', 'jira', 'issue.json', '--tenant', 'work'], ['--sys', 'sp', 'docs/superpowers/plans/2026-11-20-widget-export.md']], graph: [['T-2'], ['T-2', '--depth', '2', '--reverse'], [FKIND], ['pg:ticket/T-2'], ['materialize']],
-  'sp-ingest': [['docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none']], 'sp-link': [['H-1', 'docs/plan.md']],
-  // @handle: the handle `rules --repo` prints for the hostile rule (its exact text holds line breaks, so the text form finds no rule)
-  learn: [['--from-wolf', RULE_TEXT], ['--from-wolf', '@handle']], report: [[]], explain: [[], ['ticket']],
+  flow: [['next'], ['brief', 'H-1'], ['status'], ['actions']], 'flow claim': [['H-404'], ['H-1', '--by', 'ana']], 'flow progress': [['H-404', '--to', 'in_progress'], ['H-1', '--to', 'in_progress']],
+  'flow done': [['H-404', '--evidence', 'test:suite']], 'flow link': [['H-1', 'jira:u1', 'ABC-1']],
+  ingest: [['links'], ['docs', 'docs/plan.md'], ['requirements', 'docs/plan.md'], ['git'], ['nope']], 'ingest plan': [['docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none']],
+  'ingest jira pull': [['--out', 'snap.jsonl']], 'ingest jira text': [['H-1', '--out', 'jtout', '--from-json', 'issue.json']], 'ingest jira import': [['issue.json', '--out', 'imp.jsonl']],
+  'ingest fetch': [[]], 'ingest repos': [[], ['--check'], ['--all']],
+  'ingest saved': [['--sys', 'generic', 'batch.json'], ['--sys', 'jira', 'issue.json', '--tenant', 'work'], ['--sys', 'sp', 'docs/superpowers/plans/2026-11-20-widget-export.md']],
+  'record link plan': [['H-1', 'docs/plan.md']], 'record link repo': [[]], 'record link person': [['jira:u1', 'Nobody'], ['jira:u1', 'Ana']],
+  'record open-item': [['--write'], ['--close', 'H-2', OIKIND], ['--register', 'H-1', 'newkind', '--owner', M('regowner'), '--text', M('regtext')], ['--findings', 'f.jsonl']],
+  'record learning': [['--from-wolf', RULE_TEXT], ['--from-wolf', '@handle']], 'record fingerprints': [[], [SAFE_REFS], [SAFE_REFS, 'H-1']],
+  'record repair': [['H-1', '--sprint', '2', '--slip']],
+  docs: [['list'], ['check'], ['export', 'roadmap'], ['export', 'status'], ['export', 'nope']], 'docs build': [[], ['roadmap', '--force'], ['--commit-ready']], 'docs report': [[]],
+  'setup init': [[]], 'setup doctor': [[], ['--integrations']], 'setup takeover': [['--no-fetch']], 'setup trust': [['nope'], ['github:o/r']], 'setup githooks': [['--dry-run']], 'setup uninstall': [[]],
+  'maintain build': [[]], 'maintain export': [[]], 'maintain schedule': [['sched.json', ARCHIVE]], 'maintain card': [[], ['--write'], ['--if-present']],
+  'maintain units': [['--keys', 'H-1,H-2,H-3', '--out', 'u', '--text', 'jt'], [SAFE_REFS, '--stale', '--full', '--out', 'u2'], ['--bundle', 'H-1', 'H-2', '--text', 'jt'], ['--bundle', 'H-3']],
+  'maintain fmt': [[]], 'maintain resolve': [[]], 'maintain compact': [[]], 'maintain refresh': [['--quiet'], ['--fast']], 'maintain hook': [[]],
+  // @handle: the handle `status --rules --wolf` prints for the hostile rule (its exact text holds line breaks, so the text form finds no rule)
+  explain: [[], ['ticket']],
 };
 // Files a command writes for an agent to read, checked like stdout when present after the run.
 const OUTPUT_FILES = ['.plangraph/report.md', '.plangraph/report.html', '.plangraph/OPEN-ITEMS.md', '.plangraph/CARD.md'];
@@ -178,7 +191,7 @@ test('every registered command has fuzz argument shapes (a new command must be a
 
 test('hostile fixture: no command forges a line, a fence or a control sequence in stdout, stderr, --json or the files it writes', async () => {
   const cases: string[][] = [];
-  for (const [name, shapes] of Object.entries(SHAPES)) for (const s of shapes) for (const v of [[], ['-v'], ['--json']]) cases.push([name, ...s, ...v]);
+  for (const [name, shapes] of Object.entries(SHAPES)) for (const s of shapes) for (const v of [[], ['-v'], ['--json']]) cases.push([...name.split(' '), ...s, ...v]);
   const found: string[] = []; let n = 0, crashed = 0; const checked = new Set<string>();
   const one = async (shape: string[]) => {
     const dir = path.join(BASE, `run-${n++}`);
@@ -209,36 +222,36 @@ test('hostile fixture: no command forges a line, a fence or a control sequence i
 
 // ---------- holes the fuzz found, each with its own exact test ----------
 test('hole: ready echoes the KEY argument as one sanitized line (it printed it raw: a key from the data forged lines)', async () => {
-  let r = await run(FIXTURE, ['ready', KEY]);
+  let r = await run(FIXTURE, ['status', '--ready', KEY]);
   assert.equal(r.status, 1, r.stderr);
   assert.equal(r.stdout.split('\n')[0], `NOT READY ${ident(KEY, 120)}`); // a name of free text is one inline fence
-  r = await run(FIXTURE, ['ready', OWNER]);
+  r = await run(FIXTURE, ['status', '--ready', OWNER]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, `${ident(OWNER, 120)}: not an open plan ticket (done, or not in the plan)\n`);
 });
 test('hole: card --json and bundle --json print the v2 envelope (they printed raw text), with the same lines as the text output', async () => {
-  for (const args of [['card'], ['bundle', 'H-1', 'H-2', '--text', 'jt']]) {
+  for (const args of [['maintain', 'card'], ['maintain', 'units', '--bundle', 'H-1', 'H-2', '--text', 'jt']]) {
     const text = await run(FIXTURE, args), json = await run(FIXTURE, [...args, '--json']);
     assert.equal(json.status, 0, json.stderr);
     const env = JSON.parse(json.stdout);
-    assert.deepEqual([env.v, env.cmd, env.ok, env.exit], [2, args[0], true, 0]);
+    assert.deepEqual([env.v, env.cmd, env.ok, env.exit], [2, args.slice(0, 2).join(' '), true, 0]);
     assert.deepEqual(env.data.lines, text.stdout.replace(/\n$/, '').split('\n'));
   }
 });
-test('hole: schedule-load echoes the archive name as one sanitized line (it printed it raw)', async () => {
+test('hole: maintain schedule echoes the archive name as one sanitized line (it printed it raw)', async () => {
   const dir = path.join(BASE, 'hole-schedule-load'); fs.cpSync(FIXTURE, dir, { recursive: true });
-  const r = await run(dir, ['schedule-load', 'sched.json', ARCHIVE]);
+  const r = await run(dir, ['maintain', 'schedule', 'sched.json', ARCHIVE]);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, `loaded as current; previous plan kept as ${oneLine(ARCHIVE, 200)}; run \`plangraph export\` to save it as text\n`);
+  assert.equal(r.stdout, `loaded as current; previous plan kept as ${oneLine(ARCHIVE, 200)}; run \`plangraph maintain export\` to save it as text\n`);
 });
 test('relieve and bulk ready with hostile names: one sanitized line per name, and no command built from an unsafe key or name', async () => {
-  let r = await run(FIXTURE, ['whatif', '--relieve', OWNER, '--sprint', '2', '--owner-change']);
+  let r = await run(FIXTURE, ['try', '--relieve', OWNER, '--sprint', '2', '--owner-change']);
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.stdout.split('\n').slice(0, 2), [
     `RELIEF: ${oneLine(OWNER, 60)} S2 1/0 -> 0/0 with 1 move (slip 0, 1 owner change)`,
     `${oneLine(KEY, 120)} 1 SP: ${oneLine(OWNER, 60)} S2 > Ana S2 | (no shell-safe command: a key or name has unsafe characters)`]);
-  const j = JSON.parse((await run(FIXTURE, ['whatif', '--relieve', OWNER, '--sprint', '2', '--owner-change', '--json'])).stdout);
+  const j = JSON.parse((await run(FIXTURE, ['try', '--relieve', OWNER, '--sprint', '2', '--owner-change', '--json'])).stdout);
   assert.deepEqual([j.data.moves[0].command, j.next], [null, []]);
-  r = await run(FIXTURE, ['ready', '--person', OWNER, '--sprint', '2']);
+  r = await run(FIXTURE, ['status', '--ready', '--person', OWNER, '--sprint', '2']);
   assert.equal(r.stdout.split('\n')[0], `${ident(OWNER, 60)} S2: ready 0 of 1, done 0, not ready 1 (waiting on producers 1, open items 1, verdict not READY 1)`);
 });

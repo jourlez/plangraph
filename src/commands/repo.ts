@@ -1,4 +1,4 @@
-// plangraph repo link TICKET REPO [--conf N --why T] | link --auto | catalog [PATH] [--write]; plangraph repo scan [PATH] [--all] [--check]: derive repos.jsonl rows from allowlisted files of a git repository (lib/graph/repo.ts has the
+// plangraph record link repo TICKET REPO [--conf N --why T] | link --auto | catalog [PATH] [--write]; plangraph ingest repos [PATH] [--all] [--check]: derive repos.jsonl rows from allowlisted files of a git repository (lib/graph/repo.ts has the
 // parsers). Reads tracked blobs through `git` only (no script, package manager or other subprocess), never follows a symlink, writes only
 // repos.jsonl. --check writes nothing and exits 1 when a row is missing or its fingerprint drifted. --all scans each child directory of PATH that is a repository.
 import fs from 'node:fs';
@@ -59,7 +59,7 @@ function link(ctx: Ctx, args: Args<Opts>): number {
       for (const to of [...hit].sort()) if (!has(key, to) && !add.some((l) => l.from === key && l.to === to)) { add.push({ from: key, from_type: 'ticket', rel: 'touches', to, to_type: 'repo', attrs: { conf: 0.7, why: 'files' } }); say.push(`${oneLine(key, 120)} touches ${to} (conf 0.7, files)`); }
     }
   } else {
-    if (!ticket || !repoArg) throw usage('usage: plangraph repo link TICKET REPO [--conf N --why T] | repo link --auto');
+    if (!ticket || !repoArg) throw usage('usage: plangraph record link repo TICKET REPO [--conf N --why T] | repo link --auto');
     if (!TICKET.test(ticket) || ticket.includes('..')) throw usage('repo link needs a ticket key as the first argument');
     if (conf !== undefined && !(conf >= 0 && conf <= 1)) throw usage('--conf must be a number from 0 to 1');
     const to = repoArg.startsWith('repo:') ? repoArg : `repo:${repoArg}`;

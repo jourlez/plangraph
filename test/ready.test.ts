@@ -1,6 +1,6 @@
-// The definition of ready lives in ONE pure function (lib/ready.ts): `plangraph ready` and `plangraph report` both call it.
+// The definition of ready lives in ONE pure function (lib/ready.ts): `plangraph ticket` and `plangraph docs report` both call it.
 // A ticket whose own status is closed (Jira status in Done + config.closed_statuses, or an sp: task with impl_status done) is DONE: not
-// ready to start (exit 1, a negative answer) and not under "Can start today". `plangraph blockers` stays the stored verdict list.
+// ready to start (exit 1, a negative answer) and not under "Can start today". `plangraph status --blockers` stays the stored verdict list.
 // Not covered here: the readiness rules over a generated plan against the CLI and an independent brute-force oracle (test/report.test.ts).
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,13 +33,13 @@ before(() => {
   for (const d of ['home', 'data', 'repo']) fs.mkdirSync(path.join(BASE, d));
   REPO = path.join(BASE, 'repo');
   execFileSync('git', ['init', '-q'], { cwd: REPO, env: env() });
-  assert.equal(run('init').status, 0);
+  assert.equal(run('setup', 'init').status, 0);
   const B = path.join(REPO, '.plangraph');
   writePlanFile(B, 'tickets.jsonl', jl(TICKETS)); writePlanFile(B, 'edges.jsonl', jl(EDGES));
   writePlanFile(B, 'schedule.jsonl', jl(TICKETS.map((t, i) => ({ key: t.key, owner: 'Ana', sprint: 1 + (i % 3) }))));
   fs.writeFileSync(path.join(B, 'config.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(B, 'config.json'), 'utf8')), ...CONFIG }));
   adoptPlanDir(B);
-  const b = run('build'); assert.equal(b.status, 0, b.stderr);
+  const b = run('maintain', 'build'); assert.equal(b.status, 0, b.stderr);
 });
 after(() => { fs.rmSync(BASE, { recursive: true, force: true }); });
 
@@ -62,21 +62,21 @@ test('readiness: own status closed -> done, never ready; the Jira snapshot statu
   assert.deepEqual(readySet(m).done, ['D-1', 'D-2', 'sp:a']);
 });
 
-test('plangraph ready on a Done ticket says DONE with exit 1 (a negative answer), also in --json', () => {
-  let r = run('ready', 'D-1');
+test('plangraph ticket on a Done ticket says DONE with exit 1 (a negative answer), also in --json', () => {
+  let r = run('status', '--ready', 'D-1');
   assert.deepEqual([r.status, r.stdout, r.stderr], [1, 'DONE D-1 (status Done)\n', '']);
-  r = run('ready', 'D-2');
+  r = run('status', '--ready', 'D-2');
   assert.deepEqual([r.status, r.stdout], [1, 'DONE D-2 (status Closed)\n']);
-  r = run('ready', 'sp:a');
+  r = run('status', '--ready', 'sp:a');
   assert.deepEqual([r.status, r.stdout], [1, 'DONE sp:a (impl_status done)\n']);
-  const j = JSON.parse(run('ready', 'D-1', '--json').stdout);
+  const j = JSON.parse(run('status', '--ready', 'D-1', '--json').stdout);
   assert.deepEqual([j.exit, j.ok, j.data.found, j.data.ready, j.data.done], [1, false, true, false, true]);
-  r = run('ready', 'R-1');
+  r = run('status', '--ready', 'R-1');
   assert.equal(r.status, 0); assert.match(r.stdout, /^READY TO START R-1$/m);
 });
 
 test('report leaves done tickets out of Can start today; blockers keeps listing stored verdicts (a Closed BLOCKED ticket included)', () => {
-  const b = run('blockers');
+  const b = run('status', '--blockers');
   assert.equal(b.status, 0);
   assert.equal(b.stdout, '2 tickets not READY\nBLOCKED (2): B-1 D-2\n', 'blockers is the verdict list (evals/ truth depends on it)');
   const m = buildModel({ tickets: TICKETS, edges: EDGES, config: CONFIG, schedule: TICKETS.map((t) => ({ key: t.key, owner: 'Ana', sprint: 1 })) });

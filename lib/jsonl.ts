@@ -50,7 +50,7 @@ export function parseJsonl(text: string, name: string = 'input', { maxLine = 1 <
 }
 
 // A plan data file is read only as a regular file inside the plan directory: a symlink (even a dangling one, or one to a file outside the
-// repository) is refused before any read, as `plangraph build` does. Returns false when the file is missing, true when it is there.
+// repository) is refused before any read, as `plangraph maintain build` does. Returns false when the file is missing, true when it is there.
 export function presentDataFile(f: string): boolean {
   let st: fs.Stats; try { st = fs.lstatSync(f); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT' || (e as NodeJS.ErrnoException).code === 'ENOTDIR') return false; throw e; } // whatever was thrown: read its code
   if (st.isSymbolicLink()) throw new IngestError(`${path.basename(f)}: is a symlink, not a regular file`);

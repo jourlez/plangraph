@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { registry } from '../src/registry.ts';
+import { registry, resolveCommand } from '../src/registry.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -24,21 +24,21 @@ const pkg = JSON.parse(read('package.json'));
 /** GitHub's heading anchor: lowercase, punctuation dropped (hyphens and spaces kept), spaces to hyphens. */
 export const slug = (h: string): string => h.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
 
-/** The command names after `plangraph ` in inline code and in code-block lines. */
+/** The words after `plangraph ` (up to three, the longest command key) in inline code and in code-block lines. */
 export function brainCommands(text: string): string[] {
   const out: string[] = [];
-  for (const m of text.matchAll(/`plangraph ([a-z][a-z-]*)/g)) out.push(m[1]);
+  for (const m of text.matchAll(/`plangraph ([a-z][a-z-]*(?: [a-z][a-z-]*){0,2})/g)) out.push(m[1]);
   let inBlock = false;
   for (const line of text.split('\n')) {
     if (/^\s*```/.test(line)) { inBlock = !inBlock; continue; }
     if (!inBlock) continue;
-    const m = /^\s*(?:\$\s+)?plangraph ([a-z][a-z-]*)/.exec(line);
+    const m = /^\s*(?:\$\s+)?plangraph ([a-z][a-z-]*(?: [a-z][a-z-]*){0,2})/.exec(line);
     if (m) out.push(m[1]);
   }
   return out;
 }
 
-/** The headings of the README: lines inside a fenced block (such as the `## Plan questions` line `plangraph init` prints) are output, not headings. */
+/** The headings of the README: lines inside a fenced block (such as the `## Plan questions` line `plangraph setup init` prints) are output, not headings. */
 export function headingsOf(text: string): { level: number; text: string }[] {
   const out: { level: number; text: string }[] = [];
   let inBlock = false;
@@ -54,9 +54,9 @@ const headings = () => headingsOf(readme);
 test('every plangraph command the README names is a registered command, and the scan is not vacuous', () => {
   const cmds = brainCommands(readme);
   assert.ok(cmds.length > 50, `only ${cmds.length} plangraph commands found: the scan is broken`);
-  for (const c of cmds) assert.ok(registry.has(c), `README names plangraph ${c}, which is not a registered command`);
+  for (const c of cmds) assert.ok(resolveCommand(registry, c.split(' ')), `README names plangraph ${c}, which is not a registered command`);
   // the scanner itself: a planted unknown command in a block and inline is found
-  assert.deepEqual(brainCommands('`plangraph nope x`\n```console\n$ plangraph zap\nplangraph zip --y\n```\nplangraph outside'), ['nope', 'zap', 'zip']);
+  assert.deepEqual(brainCommands('`plangraph nope x`\n```console\n$ plangraph zap\nplangraph zip --y\n```\nplangraph outside'), ['nope x', 'zap', 'zip']);
 });
 
 test('a heading-shaped line inside a fenced block is output, not a heading', () => {
@@ -130,7 +130,7 @@ test('the exit-code line is the one plangraph explain prints, and the table has 
 test('every skill has a row in the Skills table, and the card option is documented', () => {
   const sec = readme.split('## Skills')[1].split('\n## ')[0];
   const skills = fs.readdirSync(path.join(root, 'skills')).filter((n) => fs.existsSync(path.join(root, 'skills', n, 'SKILL.md')));
-  assert.ok(skills.length >= 7);
+  assert.ok(skills.length >= 5);
   for (const n of skills) assert.match(sec, new RegExp(`^\\| \`${n}\` \\|`, 'm'), `no Skills row for ${n}`);
   const opt = plugin.userConfig.card;
   for (const v of opt.options) assert.ok(readme.includes(`\`${v}\``), `card value ${v} not documented`);

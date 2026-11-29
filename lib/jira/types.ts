@@ -30,7 +30,7 @@ export interface SiteEntry { email_env?: string; token_env?: string; op_ref?: st
 export interface ProjectEntry { auth?: { mode: AuthMode }; base_url?: string; cloud_id?: string; jql?: string; sprint_field?: string }
 /** One named tenant in the registry's `aliases` map (a committed `"tenant": "work"` names it). `credentials` names the credential source of
  * the alias host; `repos` lists the approved repositories (each the SHA-256 hex of the real path of a git common directory), written only by
- * `plangraph doctor --fix --alias NAME` after an interactive confirmation; `invalid` is the first bad credentials field (resolution refuses it). */
+ * `plangraph setup doctor --fix --alias NAME` after an interactive confirmation; `invalid` is the first bad credentials field (resolution refuses it). */
 export interface AliasEntry extends ProjectEntry { credentials?: SiteEntry; repos?: string[]; invalid?: string }
 export interface ParsedRegistry { reg: Record<string, SiteEntry>; projects: Record<string, ProjectEntry>; aliases: Record<string, AliasEntry>; problems: string[] }
 /** Overrides of the variable names and helper references getCredentials reads (getCredentialsFor binds them to one host). */

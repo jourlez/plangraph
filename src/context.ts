@@ -99,7 +99,7 @@ function brainDir(root: string, flags: Record<string, unknown>, env: Record<stri
 // The single staleness policy of every index-reading command (ctx.db()): an index whose source fingerprint no longer matches the
 // text is still answered from, and this one warning goes to stderr, unless the global --if-present is set (the session-start hook
 // must stay silent). The handle is query-only in that case.
-export const STALE_WARNING = 'STALE: the text files changed since the index was built; run `plangraph build`';
+export const STALE_WARNING = 'STALE: the text files changed since the index was built; run `plangraph maintain build`';
 
 // An IO given without outBlock (a test sink) gets one that prints each line through out().
 const withBlock = (io: IO | undefined) => (io && !io.outBlock ? { ...io, outBlock: (ls: string[]) => { for (const l of ls) io.out(l); } } : io);

@@ -1,4 +1,4 @@
-// plangraph docs-build [ID...] [--force] [--commit-ready]: write the generated documents. The live copy goes to docs.out (default docs/plangraph/),
+// plangraph docs build [ID...] [--force] [--commit-ready]: write the generated documents. The live copy goes to docs.out (default docs/plangraph/),
 // --commit-ready to docs.commit_out (default docs/generated/); both must be inside the repository root (exit 2 otherwise, nothing written).
 // A hand edit inside a region is refused and that file left alone (--force overwrites it). A D24 or data-class finding in any document stops the
 // whole build with exit 2 and one line per finding (kind and line, never the value); nothing is written.

@@ -1,5 +1,23 @@
 $ plangraph ticket T-5
 exit: 0
 --- stdout
+== ticket
 T-5 | 5 SP | <untrusted n="6d9eebe2">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 3 | 2 findings | <untrusted n="d71730c7">ticket 5</untrusted>
+== ready
+NOT READY T-5
+- open item [external]
+- open item [plan_text]
+<\untrusted src="ready:T-5" n="7bff2a1f" len="58">
+[external] needs an outside login
+[plan_text] second issue
+  ... 2 more (-v)
+== links
+T-5 needs (0):
+T-5 is needed by (3): T-10 S2/<untrusted n="a86b18c7">Cleo</untrusted>, T-35 S2/<untrusted n="a86b18c7">Cleo</untrusted>, T-39 S4/<untrusted n="a86b18c7">Cleo</untrusted>
+== chain
+longest chain behind T-5: 0 hops, 0 handoffs, 1 critical path
+  T-5 S1 <untrusted n="dea210f0">Ana</untrusted>
+== context
+context T-5 <untrusted n="d71730c7">ticket 5</untrusted> | owner Ana | S1 | 5sp
+blockers: none
 --- stderr

@@ -1,7 +1,7 @@
 // Property (b): the CLI `check` and `verify` agree with each other and with the library, on a stratified subset of the verify families
 // (process spawn is slow, so the strata run in-process through src/cli.ts main over a built index, and a few also through bin/plangraph).
 // Strata: every distinct combination of oracle violation kinds (plus "has a loop" and --enforce-min) in the quick verify enumeration,
-// first instance of each (full: up to 3 per combination). Only instances that `plangraph build` accepts are used (whole sprints, numeric sp,
+// first instance of each (full: up to 3 per combination). Only instances that `plangraph maintain build` accepts are used (whole sprints, numeric sp,
 // no duplicate link key, no opts.frozen, which has no CLI flag).
 // Per instance: `verify --json -v` lists exactly lib verifyPlan's violations (code, key, detail), its exit is 1 iff any; and `check`
 // agrees with it: strict-rule violations == HANDOFF count, person-sprints over cap == CAPACITY count, loop-free == no CYCLE, the
@@ -53,10 +53,10 @@ export async function assureCli(lvl: Level): Promise<{ strata: number; instances
     for (const inst of picks) {
       const rows = [...inst.sched].map(([key, p]) => ({ key, owner: p.owner, sprint: p.sprint }));
       const root = makeRepo(base, { 'format.json': '{"format_version":1,"min_reader":1}\n', 'tickets.jsonl': inst.tickets, 'edges.jsonl': inst.edges, 'schedule.jsonl': rows, 'config.json': JSON.stringify(inst.config) });
-      const b = await run(root, ['build']);
+      const b = await run(root, ['maintain', 'build']);
       if (b.code !== 0) fail('build failed', { inst: { ...inst, sched: rows }, err: b.err });
       const flags = inst.enforceMin ? ['--enforce-min'] : [];
-      const v = await run(root, ['verify', '--json', '-v', ...flags]), c = await run(root, ['check']);
+      const v = await run(root, ['check', '--independent', '--json', '-v', ...flags]), c = await run(root, ['check']);
       // the oracle's ticket and edge types are looser than the library's (a junk sp the library tolerates), so the casts below hold
       const env = JSON.parse(v.out), model = buildModel({ tickets: inst.tickets as Ticket[], edges: inst.edges as Edge[], schedule: rows, config: inst.config as PlanConfig }); // oracle types allow a junk sp the library tolerates; config may be undefined, which buildModel defaults to {}
       const lib = verifyPlan(model, model.sched, { enforceMin: !!inst.enforceMin });
@@ -64,7 +64,7 @@ export async function assureCli(lvl: Level): Promise<{ strata: number; instances
       if (show(env.data.violations) !== show(lib) || env.data.total !== lib.length || v.code !== (lib.length ? 1 : 0)) fail('verify CLI differs from the library', { rows, cli: env.data, lib });
       const m = /strict-rule violations (\d+) \| person-sprints over cap (\d+) \| loop-free (true|false)/.exec(c.out);
       if (!m) fail('check output not recognized', { out: c.out });
-      const [hv, ov, lf] = [+m[1], +m[2], m[3] === 'true'], up = +(/ \| unplaced (\d+) \(plangraph verify lists them\)$/.exec(c.out)?.[1] ?? 0);
+      const [hv, ov, lf] = [+m[1], +m[2], m[3] === 'true'], up = +(/ \| unplaced (\d+) \(plangraph check --independent lists them\)$/.exec(c.out)?.[1] ?? 0);
       const n = (code: string): number => lib.filter((x) => x.code === code).length;
       if (up !== n('UNPLACED')) fail('check unplaced differs from verify UNPLACED', { rows, check: c.out, lib });
       const exact = [...inst.sched].every(([k, p]) => inst.tickets.some((t) => t.key === k) && validPlacement(p)) && inst.tickets.every((t) => validPlacement(inst.sched.get(t.key)));
@@ -72,9 +72,9 @@ export async function assureCli(lvl: Level): Promise<{ strata: number; instances
         if (hv !== n('HANDOFF') || ov !== n('CAPACITY') || lf !== !n('CYCLE') || c.code !== (hv || ov || up || !lf ? 1 : 0)) fail('check disagrees with verify', { rows, check: c.out, code: c.code, lib });
       } else if ((!lf && !n('CYCLE')) || c.code !== (hv || ov || up || !lf ? 1 : 0)) fail('check reports a loop verify does not see', { rows, check: c.out, lib });
       if (counts.spawned < (lvl === 'full' ? 6 : 1)) { // the real entry point gives the same bytes
-        for (const argv of [['check'], ['verify', '--json', '-v', ...flags]]) {
+        for (const argv of [['check'], ['check', '--independent', '--json', '-v', ...flags]]) {
           const p = spawnSync(process.execPath, [BIN, ...argv], { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: root, SOURCE_DATE_EPOCH: '1' } });
-          const inproc = argv[0] === 'check' ? c : v;
+          const inproc = argv.length === 1 ? c : v;
           if (p.stdout.trimEnd() !== inproc.out || p.status !== inproc.code) fail('bin/plangraph differs from in-process main', { argv, spawned: p.stdout, inproc: inproc.out });
         }
         counts.spawned++;

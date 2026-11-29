@@ -36,7 +36,7 @@ const TEAM: Row[] = [{ id: 'TEAM-1', name: 'core', members: ['Ben', 'Ana'], owns
 /** A plan directory in a git repository with the given extra rows written through the store; returns the repo root. */
 function plan(rows: Partial<Record<(typeof KINDS)[number], Row[]>> = {}, { build = true }: { build?: boolean } = {}): string {
   const d = path.join(BASE, `p-${n++}`); fs.mkdirSync(d); execFileSync('git', ['init', '-q'], { cwd: d, env: env() });
-  assert.equal(run(d, ['init']).status, 0);
+  assert.equal(run(d, ['setup', 'init']).status, 0);
   const dir = path.join(d, '.plangraph'), st = openStore({ dir, root: d });
   st.writeKind('ticket', [tk('T-1'), tk('T-2')]);
   st.writeKind('edge', [{ consumer: 'T-2', producer: 'T-1', kind: 'plan_need' }]);
@@ -45,7 +45,7 @@ function plan(rows: Partial<Record<(typeof KINDS)[number], Row[]>> = {}, { build
   st.writeKind('repo', [{ id: 'api' }]);
   for (const k of ['requirement', 'decision', 'team'] as const) if (rows[k]) st.writeKind(k, rows[k]);
   if (rows.link) st.writeKind('link', rows.link);
-  if (build) assert.equal(run(d, ['build']).status, 0);
+  if (build) assert.equal(run(d, ['maintain', 'build']).status, 0);
   return d;
 }
 
@@ -88,7 +88,7 @@ test('satisfies to a missing requirement is DANGLING_LINK and LINK_MISSING_NODE;
   const c1 = run(ok, ['check']);
   assert.equal(c1.status, 0, c1.stdout + c1.stderr);
   const d = plan({ requirement: REQ, link: [link('R-404')] }, { build: false });
-  run(d, ['build']); // reports the same violations; check needs an index to read
+  run(d, ['maintain', 'build']); // reports the same violations; check needs an index to read
   const c = run(d, ['check']);
   assert.notEqual(c.status, 0);
   assert.match(c.stdout + c.stderr, /DANGLING_LINK/);
@@ -119,7 +119,7 @@ test('the index holds the advisory tables, the views list the new nodes, and a b
   assert.deepEqual(all("SELECT id, type FROM g_nodes WHERE type IN ('requirement', 'decision', 'team') ORDER BY id"), [{ id: 'D-1', type: 'decision' }, { id: 'R-1', type: 'requirement' }, { id: 'R-2', type: 'requirement' }, { id: 'TEAM-1', type: 'team' }]);
   assert.deepEqual(all("SELECT src, rel, dst, dst_type FROM g_links WHERE rel IN ('satisfies', 'member_of') ORDER BY rel"), [{ src: 'Ana', rel: 'member_of', dst: 'TEAM-1', dst_type: 'team' }, { src: 'T-1', rel: 'satisfies', dst: 'R-1', dst_type: 'requirement' }]);
   db.close();
-  for (const args of [['blockers', 'T-2'], ['blockers', 'T-1'], ['verify']]) {
+  for (const args of [['status', '--blockers', 'T-2'], ['status', '--blockers', 'T-1'], ['check', '--independent']]) {
     const a = run(base, args), b = run(withNew, args);
     assert.equal(a.status, b.status, args.join(' '));
     assert.equal(a.stdout, b.stdout, `${args.join(' ')}: same answer with the new kinds`);
@@ -137,7 +137,7 @@ test('the index file is mode 0600, and a rebuild keeps the advisory tables curre
   const d = plan({ requirement: REQ }), idx = path.join(d, '.plangraph', INDEX_FILE);
   assert.equal(fs.statSync(idx).mode & 0o777, 0o600);
   openStore({ dir: path.join(d, '.plangraph'), root: d }).writeKind('requirement', [...REQ, { id: 'R-3', text: 'new' }]);
-  assert.equal(run(d, ['build']).status, 0);
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
   const db = new DatabaseSync(idx, { readOnly: true });
   assert.equal((db.prepare('SELECT COUNT(*) c FROM requirement').get() as { c: number }).c, 3);
   db.close();
@@ -150,7 +150,7 @@ test('module and identity rows come from cache/git.jsonl and cache/identities.js
   const m = { repo: 'api', path: 'src/a.ts', commits: 3, churn: 40, authors: [{ person: 'Ana', share: 1 }], last: '2026-03-01', coupled: ['src/b.ts'], hotspot: true, bus1: true, window: 365, min_cochange: 5, hot_percentile: 90 };
   fs.writeFileSync(path.join(dir, 'cache', 'git.jsonl'), `${JSON.stringify(m)}\n`);
   fs.writeFileSync(path.join(dir, 'cache', 'identities.json'), JSON.stringify({ version: 1, byRef: { 'jira:Ann L': 'Ana' } }));
-  assert.equal(run(d, ['build']).status, 0);
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
   const db = new DatabaseSync(path.join(dir, INDEX_FILE), { readOnly: true });
   assert.deepEqual((db.prepare('SELECT repo, path, commits, hotspot, bus1, authors FROM module').all() as object[]).map((r) => ({ ...r })), [{ repo: 'api', path: 'src/a.ts', commits: 3, hotspot: 1, bus1: 1, authors: '[{"person":"Ana","share":1}]' }]);
   assert.deepEqual((db.prepare('SELECT ref, person FROM identity').all() as object[]).map((r) => ({ ...r })), [{ ref: 'jira:Ann L', person: 'Ana' }]);
@@ -159,7 +159,7 @@ test('module and identity rows come from cache/git.jsonl and cache/identities.js
   assert.equal((obs.prepare('SELECT COUNT(*) c FROM obs').get() as { c: number }).c, 0, 'git.jsonl is not an observation cache');
   obs.close();
   fs.writeFileSync(path.join(dir, 'cache', 'git.jsonl'), `${JSON.stringify({ ...m, hotspot: 'yes' })}\n`);
-  const bad = run(d, ['build']);
+  const bad = run(d, ['maintain', 'build']);
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /git\.jsonl/);
 });
@@ -169,7 +169,7 @@ test('the event table follows events/ on every build, with its evidence', () => 
   assert.equal(count(), 0);
   appendEvent(dir, 'ana', { task: 'T-1', to: 'in_progress', by: 'ana' }, { now: new Date('2026-03-01T09:00:00Z'), branch: 'main' });
   appendEvent(dir, 'ana', { task: 'T-1', to: 'done', by: 'ana', evidence: ['pr:o/r#1'] }, { now: new Date('2026-03-01T10:00:00Z'), branch: 'main' });
-  assert.equal(run(d, ['build']).status, 0);
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
   assert.equal(count(), 2);
   const db = new DatabaseSync(path.join(dir, INDEX_FILE), { readOnly: true });
   assert.equal((db.prepare("SELECT evidence FROM event WHERE \"to\" = 'done'").get() as { evidence: string }).evidence, '["pr:o/r#1"]');

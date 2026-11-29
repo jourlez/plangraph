@@ -1,4 +1,4 @@
-$ plangraph person Ana
+$ plangraph status --person Ana
 exit: 0
 --- stdout
 total 38 SP in 5 sprints

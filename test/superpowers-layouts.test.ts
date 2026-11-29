@@ -80,21 +80,21 @@ const run = (cwd: string, env: Record<string, string | undefined>, ...args: stri
 function spRepo() {
   const root = tmp(); execFileSync('git', ['init', '-q'], { cwd: root });
   put(root, PLAN_REL, fx('plans/2026-11-20-widget-export.md'));
-  assert.equal(run(root, { HOME: root }, 'init').status, 0);
+  assert.equal(run(root, { HOME: root }, 'setup', 'init').status, 0);
   return root;
 }
 
 test('sp-ingest without a ledger says so plainly: no impl_status set, or how many previous ones were kept; checkboxes are never progress', () => {
   const root = spRepo();
-  let r = run(root, { HOME: root }, 'sp-ingest', PLAN_REL); assert.equal(r.status, 0, r.stderr);
+  let r = run(root, { HOME: root }, 'ingest', 'plan', PLAN_REL); assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, 'ingested sp:2026-11-20-widget-export: 3 tasks, 2 edges, 4 findings, 0 statuses from ledger (no ledger found: no impl_status set; plan checkboxes are never read as progress)\n');
   put(root, `.superpowers/sdd/${SLUG}/progress.md`, ID(PLAN_REL) + DONE1); put(root, `.superpowers/sdd/${SLUG}/plan-path`, PLAN_REL + '\n');
-  r = run(root, { HOME: root }, 'sp-ingest', PLAN_REL); assert.equal(r.status, 0, r.stderr);
+  r = run(root, { HOME: root }, 'ingest', 'plan', PLAN_REL); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^ingested [^\n]*, 1 statuses from ledger\n$/);
   fs.rmSync(path.join(root, '.superpowers'), { recursive: true }); // 7.x deletes the workspace after a clean final review
-  r = run(root, { HOME: root }, 'sp-ingest', PLAN_REL); assert.equal(r.status, 0, r.stderr);
+  r = run(root, { HOME: root }, 'ingest', 'plan', PLAN_REL); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /0 statuses from ledger \(no ledger found: kept the previous impl_status of 3 tasks; plan checkboxes are never read as progress\)\n$/);
-  r = run(root, { HOME: root }, 'sp-ingest', PLAN_REL, '--ledger', 'none'); assert.equal(r.status, 0, r.stderr);
+  r = run(root, { HOME: root }, 'ingest', 'plan', PLAN_REL, '--ledger', 'none'); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /\(--ledger none: kept the previous impl_status of 3 tasks; plan checkboxes are never read as progress\)\n$/);
 });
 
@@ -103,11 +103,11 @@ test('integrations: the ledger layout line for the installed version, and an ena
   const root = tmp(), home = tmp();
   for (const [v, want] of [['7.0.2', ledgerLayoutOf('7.0.2').line], ['7.1.0', ledgerLayoutOf('7.1.0').line], ['6.2.0', ledgerLayoutOf('6.2.0').line]]) {
     registry(home, { 'superpowers@dev': [{ scope: 'user', version: v }] });
-    const r = run(root, { HOME: home }, 'integrations'); assert.equal(r.status, 0, r.stderr);
+    const r = run(root, { HOME: home }, 'setup', 'doctor', '--integrations'); assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(r.stdout.split('\n').slice(0, 2), [`superpowers: installed ${v}`, `  ledger: ${want}`], v);
   }
   registry(home, {}); put(root, '.claude/settings.json', JSON.stringify({ enabledPlugins: { 'superpowers@market': true } }));
-  const r = run(root, { HOME: home }, 'integrations');
+  const r = run(root, { HOME: home }, 'setup', 'doctor', '--integrations');
   assert.equal(r.stdout.split('\n')[0], 'superpowers: absent (enabled but not installed: superpowers@market (project))');
   assert.doesNotMatch(r.stdout, /ledger:/, 'no layout line when superpowers is not installed');
 });

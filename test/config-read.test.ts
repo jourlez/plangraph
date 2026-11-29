@@ -26,14 +26,14 @@ before(() => {
   fs.writeFileSync(path.join(OUTSIDE, 'secret.json'), '{"first_sprint": 1, "SECRET": "s3cr3t"}');
   REPO = path.join(BASE, 'repo'); fs.mkdirSync(REPO);
   execFileSync('git', ['init', '-q'], { cwd: REPO, env: env() });
-  assert.equal(run(REPO, 'init').status, 0);
+  assert.equal(run(REPO, 'setup', 'init').status, 0);
   const B = path.join(REPO, '.plangraph');
   fs.writeFileSync(path.join(B, 'tickets.jsonl'), jl([{ key: 'T-1', sp: 3, verdict: 'READY' }, { key: 'T-2', sp: 2, verdict: 'READY' }]));
   fs.writeFileSync(path.join(B, 'edges.jsonl'), jl([{ consumer: 'T-2', producer: 'T-1', kind: 'code' }]));
   fs.writeFileSync(path.join(B, 'schedule.jsonl'), jl([{ key: 'T-1', owner: 'Ana', sprint: 1 }, { key: 'T-2', owner: 'Ana', sprint: 1 }]));
   adoptPlanDir(B);
   execFileSync('git', ['add', '-A'], { cwd: REPO, env: env() }); execFileSync('git', ['commit', '-qm', 'base'], { cwd: REPO, env: env() });
-  const b = run(REPO, 'build'); assert.equal(b.status, 0, b.stderr);
+  const b = run(REPO, 'maintain', 'build'); assert.equal(b.status, 0, b.stderr);
 });
 after(() => { fs.rmSync(BASE, { recursive: true, force: true }); });
 
@@ -69,7 +69,7 @@ test('readConfig: one capped reader, base-name messages, a typed code; missing f
 });
 
 // Every command that reads config.json, with the arguments it needs. card --line reads it through loadModel, card through the index model.
-const COMMANDS = [['stale'], ['card'], ['card', '--line'], ['units', '--stale', '--out', 'u'], ['verify'], ['build'], ['doctor'], ['check'], ['ready', 'T-2']];
+const COMMANDS = [['check', '--stale'], ['maintain', 'card'], ['status', '--line'], ['maintain', 'units', '--stale', '--out', 'u'], ['check', '--independent'], ['maintain', 'build'], ['setup', 'doctor'], ['check'], ['ticket', 'T-2']];
 for (const kind of Object.keys(MESSAGE)) {
   test(`a ${kind} config.json: every reader exits 2 with the fixed base-name message (never internal error)`, () => {
     withBad(kind, () => {
@@ -80,17 +80,17 @@ for (const kind of Object.keys(MESSAGE)) {
         assert.ok(err.includes(`error: ${MESSAGE[kind]}`), `${what}\n${r.stderr}`);
         assert.doesNotMatch(r.stderr, /internal error|s3cr3t|SECRET|outside/, what);
         assert.ok(!r.stderr.includes(BASE), what);
-        assert.equal(err.at(-2), `try: plangraph explain ${args[0]}`, what); // one mapping: a DATA error of the command, not a lib error
+        assert.equal(err.at(-2), `try: plangraph explain ${['maintain', 'setup'].includes(args[0]!) ? args.slice(0, 2).join(' ') : args[0]}`, what); // one mapping: a DATA error of the command, not a lib error
       }
       // the session hook stays silent whatever the config is
-      const h = run(REPO, 'card', '--if-present');
+      const h = run(REPO, 'maintain', 'card', '--if-present');
       assert.deepEqual([h.status, h.stdout, h.stderr], [0, '', ''], kind);
     });
   });
 }
 
 test('a good config.json still reads (control): verify 0, build 0, doctor reads it', () => {
-  assert.equal(run(REPO, 'verify').status, 0);
-  assert.equal(run(REPO, 'build').status, 0);
-  assert.notEqual(run(REPO, 'doctor').status, 2);
+  assert.equal(run(REPO, 'check', '--independent').status, 0);
+  assert.equal(run(REPO, 'maintain', 'build').status, 0);
+  assert.notEqual(run(REPO, 'setup', 'doctor').status, 2);
 });

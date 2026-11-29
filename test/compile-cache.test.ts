@@ -33,17 +33,17 @@ function repo(): string {
   const d = tmp('cc-repo-');
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: d, env: { ...process.env, ...GIT_ENV }, stdio: 'ignore' });
   const plangraph = (args: string[]) => spawnSync(process.execPath, [BRAIN, ...args], { cwd: d, env: { ...BASE_ENV, CLAUDE_PLUGIN_DATA: tmp('cc-data-') }, encoding: 'utf8' });
-  assert.equal(plangraph(['init']).status, 0);
+  assert.equal(plangraph(['setup', 'init']).status, 0);
   const p = genPlan({ n: 12, people: 3, seed: 4, cap: 40 });
   fs.writeFileSync(path.join(d, '.plangraph', 'tickets.jsonl'), jl(p.tickets));
   fs.writeFileSync(path.join(d, '.plangraph', 'edges.jsonl'), jl(p.edges));
   fs.writeFileSync(path.join(d, '.plangraph', 'schedule.jsonl'), jl(p.schedule));
   adoptPlanDir(path.join(d, '.plangraph'));
-  assert.equal(plangraph(['build']).status, 0);
+  assert.equal(plangraph(['maintain', 'build']).status, 0);
   return d;
 }
-/** `plangraph card --if-present` (the hook's command) as a child process with the given extra environment. */
-const card = (cwd: string, extra: Record<string, string>) => spawnSync(process.execPath, [BRAIN, 'card', '--if-present'], { cwd, env: { ...BASE_ENV, ...extra }, encoding: 'utf8' });
+/** `plangraph maintain card --if-present` (the hook's command) as a child process with the given extra environment. */
+const card = (cwd: string, extra: Record<string, string>) => spawnSync(process.execPath, [BRAIN, 'maintain', 'card', '--if-present'], { cwd, env: { ...BASE_ENV, ...extra }, encoding: 'utf8' });
 const unwritableDir = (p: string) => { const d = tmp(p); fs.chmodSync(d, 0o500); return d; };
 
 test('an unwritable NODE_COMPILE_CACHE directory: exit 0, empty stderr and identical stdout on every run', () => {
@@ -56,7 +56,7 @@ test('an unwritable NODE_COMPILE_CACHE directory: exit 0, empty stderr and ident
 });
 
 /** The same command with Node preload arguments (an --import module that runs before the launcher). */
-const cardWith = (nodeArgs: string[], cwd: string, extra: Record<string, string>) => spawnSync(process.execPath, [...nodeArgs, BRAIN, 'card', '--if-present'], { cwd, env: { ...BASE_ENV, ...extra }, encoding: 'utf8' });
+const cardWith = (nodeArgs: string[], cwd: string, extra: Record<string, string>) => spawnSync(process.execPath, [...nodeArgs, BRAIN, 'maintain', 'card', '--if-present'], { cwd, env: { ...BASE_ENV, ...extra }, encoding: 'utf8' });
 const entries = (dir: string) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
 /** A preload that makes process.getuid report `delta` added to the real uid (0: the real one, a control run). */
 const uidPreload = (delta: number) => ['--import', `data:text/javascript,const u=process.getuid();process.getuid=()=>u+${delta}`];

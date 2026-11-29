@@ -1,6 +1,6 @@
-// plangraph sync-fetch [--sys jira|github|confluence] [--full] [--strict]: read-only requests (GET only, serial, at most 100 items per page) to the
+// plangraph ingest fetch [--sys jira|github|confluence] [--full] [--strict]: read-only requests (GET only, serial, at most 100 items per page) to the
 // trackers named in committed config, with the user's own credentials, into the git-ignored cache/<sys>.jsonl (mode 0600) and cache/<sys>.cursor.
-// A target named by committed config runs only after `plangraph trust` recorded it locally; an untrusted one is refused with the exact trust
+// A target named by committed config runs only after `plangraph setup trust` recorded it locally; an untrusted one is refused with the exact trust
 // line. Network errors, rate limits and bad answers change no file and exit 0 (--strict: exit 1). Caps (fetch.max_items, fetch.max_bytes) are
 // reported, never silent. Tracker text is never printed here: only counts, codes and capped, scrubbed notes. `sync` stays the compare-only report.
 //
@@ -170,6 +170,6 @@ export const commands: CommandMap = {
   'sync-fetch': {
     run: syncFetch as never, positionals: [0, 0], writes: 'file', guard: 'soft',
     options: { sys: { type: 'string' }, full: B, strict: B },
-    summary: '[--sys jira|github|confluence] [--full] [--strict]: read-only fetch of the trusted targets in config.json into the git-ignored cache (0600) with cursors; untrusted targets are refused with the `plangraph trust` line; --strict exits 1 on a failed fetch',
+    summary: '[--sys jira|github|confluence] [--full] [--strict]: read-only fetch of the trusted targets in config.json into the git-ignored cache (0600) with cursors; untrusted targets are refused with the `plangraph setup trust` line; --strict exits 1 on a failed fetch',
   },
 };

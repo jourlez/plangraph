@@ -10,7 +10,7 @@
 //   handle.stale = true and turns on PRAGMA query_only.
 // - Content integrity: buildIndex also stores a sha256 digest of the index CONTENT (every row of every table, index_meta included except the
 //   digest row itself, in a canonical order: primary key, then every column) under index_meta key content_digest. openIndex recomputes it
-//   (streaming, one row at a time) and refuses a mismatch as DATA with the `plangraph build` hint, so a row edited directly inside plangraph.sqlite is
+//   (streaming, one row at a time) and refuses a mismatch as DATA with the `plangraph maintain build` hint, so a row edited directly inside plangraph.sqlite is
 //   never served. An index without a digest (an older build) is flagged stale (query-only) and index writes refuse it. The legitimate index
 //   writers (whatif --write, schedule-load, stampFingerprint) re-stamp the digest with stampContent before COMMIT. The digest is unkeyed: it
 //   detects direct edits, not a forger who recomputes it (docs/CONTRACT.md).
@@ -55,7 +55,7 @@ import { nodeSupported, floorMessage } from './floor.js';
 import type { DatabaseSync, StatementSync, SQLInputValue } from 'node:sqlite';
 
 export const INDEX_FILE = 'plangraph.sqlite';
-export const NO_PLANGRAPH_MESSAGE = 'no plan directory: run `plangraph init`';
+export const NO_PLANGRAPH_MESSAGE = 'no plan directory: run `plangraph setup init`';
 export const FINGERPRINT_KEY = 'source_fingerprint';
 export const CONTENT_KEY = 'content_digest';
 const MAX_SOURCE_BYTES = 64 * 1024 * 1024;
@@ -386,7 +386,7 @@ export function removeStaleTemps(where: string, prefix: string, now: number = Da
 // replayed into the database on the first read-write open (and makes every read-only open fail), whatever database it came from: a planted
 // or committed `plangraph.sqlite-journal` could turn a freshly built index into an attacker's copy with a valid digest. plangraph never uses WAL and
 // its own writes (journal_mode DELETE) remove their journal on commit, so a sidecar beside the index is never legitimate when an index
-// command starts: openIndex refuses it (DATA, `plangraph build`) before SQLite sees the file, and buildIndex removes regular ones (they belong to
+// command starts: openIndex refuses it (DATA, `plangraph maintain build`) before SQLite sees the file, and buildIndex removes regular ones (they belong to
 // a prior or foreign index and must never be replayed) and refuses a symlink or non-file (REFUSED: removing it is left to a person).
 export const SIDECARS = Object.freeze(['-journal', '-wal', '-shm']);
 /** Existing sidecars of `base` as [path, lstat]. */
@@ -402,7 +402,7 @@ export function sidecarsOf(base: string): Array<[string, fs.Stats]> {
  * the lstat is removed itself, never followed). */
 function clearSidecars(base: string, remove: boolean): void {
   for (const [p, st] of sidecarsOf(base)) {
-    if (!st.isFile()) throw new PlangraphError('REFUSED', `refusing to build the index: ${path.basename(p)} is ${st.isSymbolicLink() ? 'a symlink' : 'not a regular file'}; remove it by hand, then run \`plangraph build\``);
+    if (!st.isFile()) throw new PlangraphError('REFUSED', `refusing to build the index: ${path.basename(p)} is ${st.isSymbolicLink() ? 'a symlink' : 'not a regular file'}; remove it by hand, then run \`plangraph maintain build\``);
     if (remove) fs.rmSync(p, { force: true });
   }
 }
@@ -448,7 +448,7 @@ function summaryOf(h: IndexHandle): { counts: Record<string, number>; fingerprin
 export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, INDEX_FILE), now = Date.now(), incremental = true }: { file?: string; now?: number; incremental?: boolean } = {}): { file: string; counts: Record<string, number>; fingerprint: string; digest: string; rebuilt: string[] } {
   let st = null;
   try { st = fs.statSync(ctx.dir); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT' && (e as NodeJS.ErrnoException).code !== 'ENOTDIR') throw e; } // fs throws errno errors
-  if (!st?.isDirectory()) throw new PlangraphError('DATA', 'no plan directory', { hint: 'run `plangraph init` first' });
+  if (!st?.isDirectory()) throw new PlangraphError('DATA', 'no plan directory', { hint: 'run `plangraph setup init` first' });
   const { DatabaseSync } = loadSqlite();
   removeStaleTemps(path.dirname(file), `${path.basename(file)}.tmp-`, now);
   clearSidecars(file, false); // fail fast on a symlinked or non-file sidecar; regular ones are removed only right before the rename
@@ -540,7 +540,7 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
 
 // ---------- schema check ----------
 // An index is derived and git-ignored, but a committed or planted plangraph.sqlite is attacker-controlled, and its stored fingerprint can match
-// the text. Before any query its sqlite_master must be exactly what buildIndex (or the old bin/plangraph build, which lacks index_meta) writes:
+// the text. Before any query its sqlite_master must be exactly what buildIndex (or the old bin/plangraph maintain build, which lacks index_meta) writes:
 // every table of TABLES as a plain table with exactly its columns plus `extra` (no hidden or generated column), optionally index_meta(k, v),
 // the indexes edge_p and ev_k, the automatic primary-key indexes, and exactly the two views g_nodes and g_links with `sql` byte-equal to
 // lib/graph/views.ts; no other view, no trigger, virtual table or any other object. The one other accepted shape is the schema of 0.3.0 and
@@ -581,30 +581,30 @@ function schemaKind(h: IndexHandle): 'current' | 'prev' | 'older' | null {
 export function openIndex(file: string, { readOnly = true, dir }: { readOnly?: boolean; dir?: string | undefined } = {}): IndexHandle {
   let lst = null; try { lst = fs.lstatSync(file); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT' && (e as NodeJS.ErrnoException).code !== 'ENOTDIR') throw e; } // fs throws errno errors
   if (!lst) {
-    // no plan directory at all: the first step is `plangraph init` (a `plangraph build` there would fail and say so itself)
+    // no plan directory at all: the first step is `plangraph setup init` (a `plangraph maintain build` there would fail and say so itself)
     let dirOk = false; try { dirOk = fs.statSync(dir ?? path.dirname(file)).isDirectory(); } catch { /* missing */ }
     if (!dirOk) throw new PlangraphError('NO_PLANGRAPH', NO_PLANGRAPH_MESSAGE);
-    throw new PlangraphError('NO_INDEX', 'no index: run `plangraph build`');
+    throw new PlangraphError('NO_INDEX', 'no index: run `plangraph maintain build`');
   }
   // a symlinked index (to a file anywhere, or dangling) is never opened; the SQLite build in Node refuses one too, this does not depend on it
-  if (lst.isSymbolicLink()) throw new PlangraphError('DATA', 'the index is a symlink, not a regular file', { hint: 'run `plangraph build` to rebuild it' });
+  if (lst.isSymbolicLink()) throw new PlangraphError('DATA', 'the index is a symlink, not a regular file', { hint: 'run `plangraph maintain build` to rebuild it' });
   // SQLite opens without O_NONBLOCK: a FIFO at the index path would block the open forever (every index command, the session hook). Only a
   // regular file is handed to SQLite: lstat, then open it ourselves O_RDONLY|O_NONBLOCK|O_NOFOLLOW (never blocks, never follows), fstat must be
   // a regular file with the lstat's device and inode, close. Residual (docs/CONTRACT.md): the path is swapped between this check and SQLite's
   // own open by path.
-  const notFile = () => new PlangraphError('DATA', 'the index is not a regular file', { hint: 'run `plangraph build` to rebuild it' });
+  const notFile = () => new PlangraphError('DATA', 'the index is not a regular file', { hint: 'run `plangraph maintain build` to rebuild it' });
   if (!lst.isFile()) throw notFile();
   {
     let fd: number;
     try { fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0) | (fs.constants.O_NOFOLLOW || 0)); }
-    catch (e) { if ((e as NodeJS.ErrnoException).code === 'ELOOP' || (e as NodeJS.ErrnoException).code === 'EMLINK') throw new PlangraphError('DATA', 'the index is a symlink, not a regular file', { hint: 'run `plangraph build` to rebuild it' }); // fs and the readers throw errno-style errors with a code
-      throw new PlangraphError('DATA', 'the index is not a readable SQLite database', { hint: 'run `plangraph build` to rebuild it', cause: e }); }
+    catch (e) { if ((e as NodeJS.ErrnoException).code === 'ELOOP' || (e as NodeJS.ErrnoException).code === 'EMLINK') throw new PlangraphError('DATA', 'the index is a symlink, not a regular file', { hint: 'run `plangraph maintain build` to rebuild it' }); // fs and the readers throw errno-style errors with a code
+      throw new PlangraphError('DATA', 'the index is not a readable SQLite database', { hint: 'run `plangraph maintain build` to rebuild it', cause: e }); }
     try { const st = fs.fstatSync(fd); if (!st.isFile() || st.dev !== lst.dev || st.ino !== lst.ino) throw notFile(); }
     finally { fs.closeSync(fd); }
   }
   // a sidecar is never handed to SQLite: a hot journal would be replayed (read-write) or fail the open (read-only); see SIDECARS
   const side = sidecarsOf(file);
-  if (side.length) throw new PlangraphError('DATA', `the index has a SQLite journal file beside it (${path.basename((side[0] as [string, fs.Stats])[0])}); it is never replayed`, { hint: 'run `plangraph build` to rebuild it' }); // side.length was checked
+  if (side.length) throw new PlangraphError('DATA', `the index has a SQLite journal file beside it (${path.basename((side[0] as [string, fs.Stats])[0])}); it is never replayed`, { hint: 'run `plangraph maintain build` to rebuild it' }); // side.length was checked
   const { DatabaseSync } = loadSqlite();
   let h: IndexHandle | undefined;
   try {
@@ -612,24 +612,24 @@ export function openIndex(file: string, { readOnly = true, dir }: { readOnly?: b
     h.get('SELECT COUNT(*) n FROM sqlite_master'); // a non-SQLite or corrupt file fails here, not in the middle of a command
   } catch (e) {
     h?.close();
-    throw new PlangraphError('DATA', 'the index is not a readable SQLite database', { hint: 'run `plangraph build` to rebuild it', cause: e });
+    throw new PlangraphError('DATA', 'the index is not a readable SQLite database', { hint: 'run `plangraph maintain build` to rebuild it', cause: e });
   }
   let kind: 'current' | 'prev' | 'older' | null = null;
   try { kind = schemaKind(h); } catch { kind = null; }
   const older = kind === 'older', prev = kind === 'prev'; // prev: built by 0.4.0 (no obs table); older: 0.3.0 (the eight v1 tables)
-  if (!kind) { h.close(); throw new PlangraphError('DATA', 'the index has an unexpected schema (not built by plangraph build)', { hint: 'run `plangraph build` to rebuild it' }); }
+  if (!kind) { h.close(); throw new PlangraphError('DATA', 'the index has an unexpected schema (not built by plangraph maintain build)', { hint: 'run `plangraph maintain build` to rebuild it' }); }
   try {
     const has = h.get("SELECT 1 x FROM sqlite_master WHERE type='table' AND name='index_meta'");
     const meta = (k: string) => (has ? (h.get('SELECT v FROM index_meta WHERE k=?', k) as { v: unknown } | undefined)?.v : undefined); // one row or none
     const want = meta(CONTENT_KEY);
     if (want === undefined) {
-      if (!readOnly) throw new PlangraphError('DATA', 'the index has no integrity digest (built by an older plangraph)', { hint: 'run `plangraph build` to rebuild it' });
+      if (!readOnly) throw new PlangraphError('DATA', 'the index has no integrity digest (built by an older plangraph)', { hint: 'run `plangraph maintain build` to rebuild it' });
     } else {
       let got = null;
       try { got = contentDigest(h, older ? V1_TABLES : prev ? PREV_TABLES : undefined); } catch { got = null; } // an older index holds the 0.3.0 table list only // a value SQLite cannot hand back (an out-of-range integer) is tampering too
-      if (got !== want) throw new PlangraphError('DATA', 'the index content does not match its integrity digest (it was edited outside plangraph)', { hint: 'run `plangraph build` to rebuild it' });
+      if (got !== want) throw new PlangraphError('DATA', 'the index content does not match its integrity digest (it was edited outside plangraph)', { hint: 'run `plangraph maintain build` to rebuild it' });
     }
-    if ((older || prev) && !readOnly) throw new PlangraphError('STALE', 'the index was built by an older plangraph', { hint: 'run `plangraph build`' }); // before any write
+    if ((older || prev) && !readOnly) throw new PlangraphError('STALE', 'the index was built by an older plangraph', { hint: 'run `plangraph maintain build`' }); // before any write
     if (dir !== undefined) {
       const stored = meta(FINGERPRINT_KEY);
       h.fingerprint = sourceFingerprint(dir, priorOf(h, file)); h.builtFingerprint = stored ?? null;
@@ -642,7 +642,7 @@ export function openIndex(file: string, { readOnly = true, dir }: { readOnly?: b
 }
 
 // ---------- stamp ----------
-/** Record that the index is current with the text in dir (after `plangraph export` wrote that text FROM this index): store the source
+/** Record that the index is current with the text in dir (after `plangraph maintain export` wrote that text FROM this index): store the source
  * fingerprint in index_meta and re-stamp the content digest. Nothing else in the index changes. */
 export function stampFingerprint(file: string, dir: string): string {
   const fingerprint = sourceFingerprint(dir);

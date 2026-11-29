@@ -31,7 +31,7 @@ test('LINK_MISSING_NODE: a link endpoint that is no node; implicit nodes, open i
 test('XREF_MISSING_NODE and XREF_DUPLICATE', () => {
   const x = (id: string, xid = 'ABC-1') => ({ type: 'ticket', id, sys: 'jira:acme', xid }) as GraphFiles['xrefs'][number];
   assert.deepEqual(lines({ xrefs: [x('T-9')] }), ['error: XREF_MISSING_NODE xrefs.jsonl: ticket T-9 is not a node (xref jira:acme ABC-1)']);
-  assert.deepEqual(lines({ xrefs: [x('T-1'), x('J-1')] }), ['error: XREF_DUPLICATE xrefs.jsonl: jira:acme ABC-1 is on 2 ticket nodes (J-1, T-1); keep one row, then run plangraph build']);
+  assert.deepEqual(lines({ xrefs: [x('T-1'), x('J-1')] }), ['error: XREF_DUPLICATE xrefs.jsonl: jira:acme ABC-1 is on 2 ticket nodes (J-1, T-1); keep one row, then run plangraph maintain build']);
   assert.deepEqual(lines({ xrefs: [x('T-1'), x('T-1', 'ABC-2')] }), []);
 });
 
@@ -55,7 +55,7 @@ const sprints = [{ n: 1, start: '2026-01-05', end: '2026-01-16' }, { n: 2 }];
 test('build prints violations on stderr and exits 0; check exits 1 on an error and 0 on a warning alone', async () => {
   const d = copy();
   put(d, 'links.jsonl', [link('Zed', 'person')]);
-  const b = await run(d, ['build']);
+  const b = await run(d, ['maintain', 'build']);
   assert.equal(b.code, 0);
   assert.ok(b.err.includes('error: LINK_MISSING_NODE links.jsonl: person Zed is not a node (link T-1 relates_to Zed)'), b.err.join('\n'));
   const base = (await run(copy(), ['check'])).code;
@@ -63,7 +63,7 @@ test('build prints violations on stderr and exits 0; check exits 1 on an error a
   assert.ok(c.err.concat(flat(c)).some((l) => l.startsWith('error: LINK_MISSING_NODE '))); // the output holds the lines as one text: split it
   const w = copy();
   put(w, 'sprints.jsonl', sprints);
-  const wb = await run(w, ['build']);
+  const wb = await run(w, ['maintain', 'build']);
   assert.equal(wb.code, 0); assert.ok(wb.err.some((l) => l.startsWith('warning: UNDATED_SPRINT sprints.jsonl: ')));
   assert.equal((await run(w, ['check'])).code, base);
 });
@@ -74,19 +74,19 @@ test('build exits 2 on XREF_BAD_ID and LINK_DERIVED_REL (a duplicate id cannot b
     ['links.jsonl', [{ from: 'T-1', from_type: 'ticket', rel: 'needs', to: 'T-2', to_type: 'ticket' }], 'LINK_DERIVED_REL'],
   ] as const) {
     const d = copy(); put(d, f, rows);
-    assert.equal((await run(d, ['build'])).code, 2, code);
+    assert.equal((await run(d, ['maintain', 'build'])).code, 2, code);
   }
 });
 
 test('doctor: count and check hint only above 0, ext ignored, capacity warning; v1-only unchanged', async () => {
-  const base = await run(copy(), ['doctor']);
+  const base = await run(copy(), ['setup', 'doctor']);
   assert.ok(!flat(base).some((l) => /integrity|ext ignored|capacity/.test(l)));
   const v = copy(); put(v, 'sprints.jsonl', sprints); put(v, 'links.jsonl', [link('Zed', 'person'), { from: 'a', from_type: 'x-gh.pr', rel: 'x-gh/closes', to: 'T-1', to_type: 'ticket' }]);
-  const rv = await run(v, ['doctor']);
+  const rv = await run(v, ['setup', 'doctor']);
   assert.ok(flat(rv).includes('graph integrity: 2 violations; run `plangraph check` to list them'));
   assert.ok(flat(rv).includes('ext ignored 1'));
   const cap = copy(); put(cap, 'capacity.jsonl', [{ person: 'Ana', sprint: 1, sp: 99 }]);
-  assert.ok(flat(await run(cap, ['doctor'])).some((l) => l.startsWith('warning: capacity.jsonl: Ana sprint 1 has 99 sp')));
+  assert.ok(flat(await run(cap, ['setup', 'doctor'])).some((l) => l.startsWith('warning: capacity.jsonl: Ana sprint 1 has 99 sp')));
 });
 
 test('the baseline probes integrity-missing-node and integrity-undated-sprint print the expected lines', async () => {

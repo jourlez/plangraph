@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderFind, renderRelieve, renderWhatif } from '../lib/whatif.ts';
 
-const cmd = (s: { sprint: number }): string | null => (s.sprint === 9 ? null : `plangraph whatif K --sprint ${s.sprint}`);
+const cmd = (s: { sprint: number }): string | null => (s.sprint === 9 ? null : `plangraph try K --sprint ${s.sprint}`);
 const slot = (sprint: number, over: Record<string, unknown> = {}) => ({ owner: 'Ana', sprint, slip: 1, sameOwner: true, load: 2, cap: 5, warn: false, ...over });
 const find = (over: Record<string, unknown> = {}) => ({ status: 'found', key: 'K-1', from: { owner: 'Ana', sprint: 2 }, first: 1, tried: 4, valid: 2, allowed: [], reasons: {}, searchComplete: true, slots: [slot(3), slot(9, { owner: 'Bo', sameOwner: false, warn: true })], ...over }) as never;
 
@@ -12,16 +12,16 @@ test('renderFind: unknown, frozen, none with and without flags, and found with e
   assert.match(renderFind(find({ status: 'frozen', frozen: 'S2 started' }), { cmd })[0]!, /keeps its slot \(STARTED: S2 started\)/);
   const none = renderFind(find({ status: 'none', valid: 0, slots: [], reasons: { CAPACITY: 2, LINKS: 2, STARTED: 5 }, searchComplete: false }), { cmd });
   assert.match(none[0]!, /no valid slot among 4 tried \(later sprints, same owner\): STARTED 5, CAPACITY 2, LINKS 2 \(stopped after 4 slots/);
-  assert.match(none[1]!, /try: --earlier, --owner-change, or plangraph whatif K-1/);
+  assert.match(none[1]!, /try: --earlier, --owner-change, or plangraph record repair K-1/);
   const bare = renderFind(find({ status: 'none', valid: 0, slots: [], first: 5, allowed: ['owner-change'] }), { cmd });
   assert.match(bare[0]!, /\(later sprints, any owner\)$/);
   assert.match(bare[1]!, /^try: --earlier, or|^try: plangraph/);
   const all = renderFind(find({ status: 'none', valid: 0, slots: [], allowed: ['earlier', 'owner-change'] }), { cmd });
   assert.match(all[0]!, /later or earlier sprints, any owner/);
-  assert.match(all[1]!, /^try: plangraph whatif/);
+  assert.match(all[1]!, /^try: plangraph record repair/);
   const ok = renderFind(find({ valid: 7, searchComplete: false }), { cmd, top: 2, name: (s) => `<${String(s)}>`, key: (s) => `[${String(s)}]` });
   assert.match(ok[0]!, /^FIND \[K-1\] \(<Ana> S2\): 7 valid slots of 4 tried .*best: S3 <Ana> \(no change\), S9 <Bo>.*stopped after 4 slots/);
-  assert.match(ok[1]!, /slip 1, load 2\/5 \| plangraph whatif K --sprint 3/);
+  assert.match(ok[1]!, /slip 1, load 2\/5 \| plangraph try K --sprint 3/);
   assert.match(ok[2]!, /started: confirm with the assignee \| \(no shell-safe command/);
   assert.match(ok[3]!, /5 more valid slots/);
   assert.match(ok[4]!, /dry run/);
@@ -31,7 +31,7 @@ test('renderFind: unknown, frozen, none with and without flags, and found with e
 });
 
 const relieve = (over: Record<string, unknown> = {}) => ({ status: 'relieved', person: 'Ana', sprint: 2, load: 9, cap: 5, after: 5, slip: 2, ownerChanges: 1, allowed: [], searchComplete: true, budget: 100, first: 1, reasons: [], order: 'sequential', moves: [{ key: 'K-1', sp: 3, from: { owner: 'Ana', sprint: 2 }, to: { owner: 'Bo', sprint: 3 } }], ...over }) as never;
-const mcmd = (m: { sp: number }): string | null => (m.sp === 3 ? 'plangraph whatif K-1 --sprint 3' : null);
+const mcmd = (m: { sp: number }): string | null => (m.sp === 3 ? 'plangraph try K-1 --sprint 3' : null);
 
 test('renderRelieve: none needed, no relief with every reason, and a relief in both orders', () => {
   assert.match(renderRelieve(relieve({ status: 'none_needed', load: 9 }), { cmd: mcmd })[0]!, /only by frozen tickets/);
@@ -42,7 +42,7 @@ test('renderRelieve: none needed, no relief with every reason, and a relief in b
   assert.equal(no[2], '- the targets have room for 2 of 4 SP');
   assert.equal(no[3], '- frozen (started or closed) 7: A B C +4 more');
   assert.equal(no[4], '- every target breaks a link 1: A');
-  assert.match(no[5]!, /^try: --earlier, --owner-change, or plangraph whatif KEY/);
+  assert.match(no[5]!, /^try: --earlier, --owner-change, or plangraph record repair KEY/);
   const budget = renderRelieve(relieve({ status: 'no_relief', searchComplete: false, allowed: ['earlier', 'owner-change'], first: 2 }), { cmd: mcmd });
   assert.match(budget[0]!, /within the search budget \(100 steps\); not proven impossible/);
   assert.match(budget[1]!, /^try: plangraph/);
@@ -50,10 +50,10 @@ test('renderRelieve: none needed, no relief with every reason, and a relief in b
   assert.match(firstSprint[1]!, /^try: --owner-change, or/);
   const seq = renderRelieve(relieve({ moves: Array.from({ length: 3 }, (_, i) => ({ key: `K-${i}`, sp: i === 0 ? 3 : 1, from: { owner: 'Ana', sprint: 2 }, to: { owner: 'Bo', sprint: 3 } })) }), { cmd: mcmd, limit: 2 });
   assert.match(seq[0]!, /RELIEF: Ana S2 9\/5 -> 5\/5 with 3 moves \(slip 2, 1 owner change\)/);
-  assert.match(seq[1]!, /K-0 3 SP: Ana S2 > Bo S3 \| plangraph whatif K-1 --sprint 3/);
+  assert.match(seq[1]!, /K-0 3 SP: Ana S2 > Bo S3 \| plangraph try K-1 --sprint 3/);
   assert.match(seq[2]!, /\(no shell-safe command/);
   assert.match(seq[3]!, /1 more moves/);
-  assert.match(seq[4]!, /in this order with --apply-plan --write/);
+  assert.match(seq[4]!, /in this order as plangraph record repair/);
   const together = renderRelieve(relieve({ order: 'together', searchComplete: false, ownerChanges: 2 }), { cmd: mcmd });
   assert.match(together[0]!, /with 1 move \(slip 2, 2 owner changes\)/);
   assert.match(together[0]!, /search budget 100 hit/);

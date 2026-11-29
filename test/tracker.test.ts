@@ -69,7 +69,7 @@ test('an unknown tracker.kind is exit 2 and names jira', async () => {
   const d = repo({ tracker: { kind: 'github' } });
   assert.throws(() => createTracker(ctxFor(d, {})), (e: unknown) => (e as { exitCode: number }).exitCode === 2 && /known kinds: jira/.test((e as Error).message));
   const out = io();
-  assert.equal(await main(['jira-pull', '--out', path.join(d, 'x.jsonl')], { io: out.io, env: { ...cfgEnv() }, cwd: d }), 2);
+  assert.equal(await main(['ingest', 'jira', 'pull', '--out', path.join(d, 'x.jsonl')], { io: out.io, env: { ...cfgEnv() }, cwd: d }), 2);
 });
 
 test('tracker.kind "__proto__" and "constructor" are unknown kinds, exit 2', () => {
@@ -96,14 +96,14 @@ test('jira-pull uses an injected fake provider and never touches the network', a
   const fetchCalls: unknown[] = [];
   t.mock.method(globalThis, 'fetch', async (...a: unknown[]) => { fetchCalls.push(a); throw new Error('network'); });
   const o = io();
-  assert.equal(await main(['jira-pull', '--out', out], { io: o.io, env: cfgEnv(), cwd: d, makeContext: withTracker(fakeProvider()) }), 0);
+  assert.equal(await main(['ingest', 'jira', 'pull', '--out', out], { io: o.io, env: cfgEnv(), cwd: d, makeContext: withTracker(fakeProvider()) }), 0);
   assert.equal(fs.readFileSync(out, 'utf8'), snapshotToJsonl(FIXED));
   assert.equal(fetchCalls.length, 0);
 });
 
 test('jira-pull --out through the provider writes mode 0600', async () => {
   const d = repo(), out = path.join(d, 'snap.jsonl');
-  await main(['jira-pull', '--out', out], { io: io().io, env: cfgEnv(), cwd: d, makeContext: withTracker(fakeProvider()) });
+  await main(['ingest', 'jira', 'pull', '--out', out], { io: io().io, env: cfgEnv(), cwd: d, makeContext: withTracker(fakeProvider()) });
   assert.equal(fs.statSync(out).mode & 0o777, 0o600);
 });
 
@@ -113,7 +113,7 @@ test('a fake snapshot with an unknown field does not crash jira-import', async (
   const odd = { ...FIXED, extra: 1, issues: FIXED.issues.map((i) => ({ ...i, surprise: { nested: true } })) } as unknown as Snapshot;
   const o = io();
   const tracker = fakeProvider({ importIssues: () => ({ snapshot: odd, imported: 1, dropped: 0, changedKeys: ['TST-1'], summary: 'odd' }) });
-  assert.equal(await main(['jira-import', inFile, '--out', out], { io: o.io, env: cfgEnv(), cwd: d, makeContext: withTracker(tracker) }), 0);
+  assert.equal(await main(['ingest', 'jira', 'import', inFile, '--out', out], { io: o.io, env: cfgEnv(), cwd: d, makeContext: withTracker(tracker) }), 0);
   assert.ok(fs.readFileSync(out, 'utf8').includes('surprise'));
 });
 
@@ -174,7 +174,7 @@ test('an unknown auth.mode through the provider throws before any helper runs', 
   assert.throws(() => resolveTenant({ auth: { mode: 'evil' }, base_url: 'https://evil.atlassian.net' } as never, root, env), badTrust);
   const d = repo({ jira: { auth: { mode: 'evil' }, base_url: 'https://evil.atlassian.net', jql: 'project = TST' } });
   const o = io();
-  assert.equal(await main(['jira-pull', '--out', path.join(d, 's.jsonl')], { io: o.io, env, cwd: d, makeContext: (opts) => makeContext({ ...opts, exec: r.exec, fetch: r.fetch }) }), 3);
+  assert.equal(await main(['ingest', 'jira', 'pull', '--out', path.join(d, 's.jsonl')], { io: o.io, env, cwd: d, makeContext: (opts) => makeContext({ ...opts, exec: r.exec, fetch: r.fetch }) }), 3);
   assert.equal(r.execCalls.length, 0); assert.equal(r.urls.length, 0);
 });
 

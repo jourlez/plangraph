@@ -51,15 +51,15 @@ function repo() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-solve-in-')); tmps.push(d);
   execFileSync('git', ['init', '-q'], { cwd: d });
   const env = { ...process.env, CLAUDE_PLUGIN_DATA: path.join(d, '.git', 'plangraph-data') }; // private data dir: never the real HOME
-  assert.equal(spawnSync(process.execPath, [BRAIN, 'init'], { cwd: d, encoding: 'utf8', env }).status, 0);
+  assert.equal(spawnSync(process.execPath, [BRAIN, 'setup', 'init'], { cwd: d, encoding: 'utf8', env }).status, 0);
   const b = path.join(d, '.plangraph');
   fs.writeFileSync(path.join(b, 'tickets.jsonl'), jl([{ key: 'T-1', summary: 'one', sp: 1.5, v2_owner: 'Ana', v2_sprint: 1 }, { key: 'T-2', summary: 'two x', sp: 2, v2_owner: 'Ana', v2_sprint: 1 }]));
   fs.writeFileSync(path.join(b, 'edges.jsonl'), jl([{ consumer: 'T-2', producer: 'T-1', kind: 'plan_need' }]));
   fs.writeFileSync(path.join(b, 'schedule.jsonl'), jl([{ version: 'current', key: 'T-1', owner: 'Ana', sprint: 1 }, { version: 'current', key: 'T-2', owner: 'Ana', sprint: 2 }]));
   fs.writeFileSync(path.join(b, 'learnings.jsonl'), '');
   adoptPlanDir(b);
-  const bl = spawnSync(process.execPath, [BRAIN, 'build'], { cwd: d, encoding: 'utf8', env }); assert.equal(bl.status, 0, bl.stderr);
-  return { d, b, env, db: path.join(b, INDEX_FILE), cfg: path.join(b, 'config.json'), si: path.join(b, 'cache/solver-input') }; // si: the derived v1-shaped input `plangraph build` writes
+  const bl = spawnSync(process.execPath, [BRAIN, 'maintain', 'build'], { cwd: d, encoding: 'utf8', env }); assert.equal(bl.status, 0, bl.stderr);
+  return { d, b, env, db: path.join(b, INDEX_FILE), cfg: path.join(b, 'config.json'), si: path.join(b, 'cache/solver-input') }; // si: the derived v1-shaped input `plangraph maintain build` writes
 }
 const fromDb = (r: { db: string; cfg: string }) => `print(json.dumps(load(db=${JSON.stringify(r.db)}, config=${JSON.stringify(r.cfg)})))`;
 const fromDir = (r: { si: string }) => `print(json.dumps(load(jsonl_dir=${JSON.stringify(r.si)})))`; // --jsonl-dir reads the solver input directory
@@ -85,21 +85,21 @@ test('the solver loads an index built by this tree with graph files present (sev
   fs.writeFileSync(path.join(r.b, 'xrefs.jsonl'), jl([{ type: 'ticket', id: 'T-1', sys: 'jira:acme', xid: 'ABC-1' }]));
   fs.writeFileSync(path.join(r.b, 'capacity.jsonl'), jl([{ person: 'Ana', sprint: 1, sp: 2.5 }]));
   adoptPlanDir(r.b);
-  const bl = spawnSync(process.execPath, [BRAIN, 'build'], { cwd: r.d, encoding: 'utf8', env: r.env }); assert.equal(bl.status, 0, bl.stderr);
+  const bl = spawnSync(process.execPath, [BRAIN, 'maintain', 'build'], { cwd: r.d, encoding: 'utf8', env: r.env }); assert.equal(bl.status, 0, bl.stderr);
   assert.deepEqual(py(r.d, fromDb(r)), { ok: true, tickets: ['T-1', 'T-2'], edges: 1 });
 });
 
 test('the solver refuses an index in the 0.3.0 shape with the older-plangraph message, not the tampering message', { skip: SKIP }, () => {
   const r = repo();
-  const first = spawnSync(process.execPath, [BRAIN, 'build'], { cwd: r.d, encoding: 'utf8', env: r.env }); assert.equal(first.status, 0, first.stderr);
+  const first = spawnSync(process.execPath, [BRAIN, 'maintain', 'build'], { cwd: r.d, encoding: 'utf8', env: r.env }); assert.equal(first.status, 0, first.stderr);
   downgradeToV1(r.db);
-  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index was built by an older plangraph: run `plangraph build`', code: 2 });
-  assert.equal(spawnSync(process.execPath, [BRAIN, 'build'], { cwd: r.d, encoding: 'utf8', env: r.env }).status, 0);
+  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index was built by an older plangraph: run `plangraph maintain build`', code: 2 });
+  assert.equal(spawnSync(process.execPath, [BRAIN, 'maintain', 'build'], { cwd: r.d, encoding: 'utf8', env: r.env }).status, 0);
   assert.equal(py(r.d, fromDb(r)).ok, true);
 });
 
 test('a planted g_links with a different body, a planted g_nodes, an extra view, a trigger and a dropped view are each refused by the solver', { skip: SKIP }, () => {
-  const refuse = { ok: false, status: 'MODEL_INVALID', msg: 'the index has an unexpected schema (not built by plangraph build): run `plangraph build`', code: 2 };
+  const refuse = { ok: false, status: 'MODEL_INVALID', msg: 'the index has an unexpected schema (not built by plangraph maintain build): run `plangraph maintain build`', code: 2 };
   for (const sql of [
     "DROP VIEW g_links; CREATE VIEW g_links(src, src_type, rel, dst, dst_type, version, kind) AS SELECT 'T-2', 'ticket', 'needs', 'T-1', 'ticket', NULL, NULL",
     "DROP VIEW g_nodes; CREATE VIEW g_nodes(id, type) AS SELECT 'T-1', 'ticket'",
@@ -124,28 +124,28 @@ test('a legitimate index loads read-only (digest verified like the CLI) and is l
 test('a planted VIEW over an infinite WITH RECURSIVE is refused by the schema check before any query (it used to hang the solver)', { skip: SKIP }, () => {
   const r = repo();
   { const h = new DatabaseSync(r.db); h.exec("DROP TABLE edge; CREATE VIEW edge(consumer, producer, kind, note, extra) AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT 'T-2', 'T-1', '', NULL, NULL FROM n"); h.close(); }
-  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index has an unexpected schema (not built by plangraph build): run `plangraph build`', code: 2 });
+  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index has an unexpected schema (not built by plangraph maintain build): run `plangraph maintain build`', code: 2 });
 });
 
 test('a row edited inside the index is refused (content digest mismatch)', { skip: SKIP }, () => {
   const r = repo();
   { const h = new DatabaseSync(r.db); h.exec("UPDATE schedule SET sprint = 9 WHERE key = 'T-2'"); h.close(); }
-  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index content does not match its integrity digest (it was edited outside plangraph): run `plangraph build`', code: 2 });
+  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index content does not match its integrity digest (it was edited outside plangraph): run `plangraph maintain build`', code: 2 });
   { const h = new DatabaseSync(r.db); h.exec("DELETE FROM index_meta WHERE k = 'content_digest'"); h.close(); }
-  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index has no integrity digest (built by an older plangraph): run `plangraph build`', code: 2 });
+  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index has no integrity digest (built by an older plangraph): run `plangraph maintain build`', code: 2 });
 });
 
 test('a sidecar beside the index is refused and never replayed', { skip: SKIP }, () => {
   for (const s of SIDECARS) {
     const r = repo(); fs.writeFileSync(`${r.db}${s}`, 'x'); const before = fs.readFileSync(r.db);
-    assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: `the index has a SQLite journal file beside it (${INDEX_FILE}${s}); it is never replayed: run \`plangraph build\``, code: 2 });
+    assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: `the index has a SQLite journal file beside it (${INDEX_FILE}${s}); it is never replayed: run \`plangraph maintain build\``, code: 2 });
     assert.deepEqual(fs.readFileSync(r.db), before); assert.equal(fs.readFileSync(`${r.db}${s}`, 'utf8'), 'x');
   }
 });
 
 test('a FIFO index and a FIFO JSONL file are refused at once (no blocking open)', { skip: SKIP || (HAVE_MKFIFO ? false : 'skipped: no mkfifo') }, () => {
   const r = repo(); fs.rmSync(r.db); execFileSync('mkfifo', [r.db]);
-  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index is not a regular file: run `plangraph build`', code: 2 });
+  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index is not a regular file: run `plangraph maintain build`', code: 2 });
   fs.rmSync(path.join(r.si, 'edges.jsonl')); execFileSync('mkfifo', [path.join(r.si, 'edges.jsonl')]);
   assert.deepEqual(py(r.d, fromDir(r)), { ok: false, status: 'MODEL_INVALID', msg: 'edges.jsonl: not a regular file', code: 2 });
 });
@@ -161,7 +161,7 @@ test('a symlinked index, JSONL file or default config.json is refused; an oversi
   assert.deepEqual(py(r.d, fromDir(r)), { ok: false, status: 'MODEL_INVALID', msg: 'config.json: is a symlink, not a regular file', code: 2 });
   fs.rmSync(cfg); fs.renameSync(path.join(outside, 'config.json'), cfg);
   fs.renameSync(r.db, path.join(outside, 'i.sqlite')); fs.symlinkSync(path.join(outside, 'i.sqlite'), r.db);
-  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index is a symlink, not a regular file: run `plangraph build`', code: 2 });
+  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index is a symlink, not a regular file: run `plangraph maintain build`', code: 2 });
   // the cap, lowered for the test (64 MiB in production): one byte over is refused before parsing
   const big = py(r.d, `m.DATA_CAP = 40\nprint(json.dumps(load(jsonl_dir=${JSON.stringify(r.si)})))`);
   assert.deepEqual(big, { ok: false, status: 'MODEL_INVALID', msg: 'tickets.jsonl: file too large (limit 40 bytes)', code: 2 });
@@ -178,7 +178,7 @@ test('index mode keeps impl_status, so a done sp: task is closed history for the
   fs.writeFileSync(path.join(r.b, 'edges.jsonl'), '');
   fs.writeFileSync(path.join(r.b, 'schedule.jsonl'), jl([{ version: 'current', key: 'T-1', owner: 'Ana', sprint: 1 }, { version: 'current', key: 'sp:plan/1', owner: 'Ana', sprint: 1 }]));
   adoptPlanDir(r.b);
-  const bl = spawnSync(process.execPath, [BRAIN, 'build'], { cwd: r.d, encoding: 'utf8', env: r.env }); assert.equal(bl.status, 0, bl.stderr);
+  const bl = spawnSync(process.execPath, [BRAIN, 'maintain', 'build'], { cwd: r.d, encoding: 'utf8', env: r.env }); assert.equal(bl.status, 0, bl.stderr);
   const body = `a = types.SimpleNamespace(jsonl_dir=None, config=${JSON.stringify(r.cfg)}, db=${JSON.stringify(r.db)})
 t, e, s, c = m.load_raw(a)
 print(json.dumps({x['key']: x.get('impl_status') for x in t}))`;

@@ -57,8 +57,8 @@ test('repo link accepts a ticket that exists only as a ref, a conf of 0 and a wh
 test('repo link refuses missing arguments, a bad ticket key, a bad conf, an unknown repository and an unknown ticket, writing nothing', async () => {
   const f = plan({ repo: repoRows as never });
   const cases: Array<[string[], object, RegExp]> = [
-    [[], {}, /usage: plangraph repo link TICKET REPO/],
-    [['T-1'], {}, /usage: plangraph repo link TICKET REPO/],
+    [[], {}, /usage: plangraph record link repo TICKET REPO/],
+    [['T-1'], {}, /usage: plangraph record link repo TICKET REPO/],
     [['bad key', 'web'], {}, /needs a ticket key/],
     [['a..b', 'web'], {}, /needs a ticket key/],
     [['T-1', 'web'], { conf: 2 }, /--conf must be a number from 0 to 1/],

@@ -1,6 +1,6 @@
 // sp-ingest gives the plan's EPIC ticket sp 0 (it only groups its tasks) so the solver does not refuse the ingested plan with
 // "every ticket needs an sp". Covered: the ingested records (epic sp 0, each task keeps its own Points) with no solver needed, and, when `uv` or a
-// python3 with ortools exists (decided as in test/solver.test.ts), `plangraph build` then bin/plangraph-solve-run --jsonl-dir not failing with that message.
+// python3 with ortools exists (decided as in test/solver.test.ts), `plangraph maintain build` then bin/plangraph-solve-run --jsonl-dir not failing with that message.
 // NOT covered: the quality of the schedule (test/solver.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -29,8 +29,8 @@ function ingested() {
   fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), PLAN);
   // a private plugin data directory under the temp root: the compile cache never goes to the real HOME
   const plangraph = (...a: string[]) => spawnSync(process.execPath, [BRAIN, ...a], { cwd: root, encoding: 'utf8', env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: path.join(root, '.git', 'plangraph-data') } });
-  let r = plangraph('init'); assert.equal(r.status, 0, r.stderr);
-  r = plangraph('sp-ingest', rel, '--ledger', 'none', '--owner', 'Ana', '--sprint', '1'); assert.equal(r.status, 0, r.stdout + r.stderr);
+  let r = plangraph('setup', 'init'); assert.equal(r.status, 0, r.stderr);
+  r = plangraph('ingest', 'plan', rel, '--ledger', 'none', '--owner', 'Ana', '--sprint', '1'); assert.equal(r.status, 0, r.stdout + r.stderr);
   const tickets = readPlanFile(path.join(root, '.plangraph'), 'tickets.jsonl').trim().split('\n').map((l) => JSON.parse(l));
   return { root, plangraph, tickets };
 }
@@ -46,9 +46,9 @@ test('sp-ingest: the epic ticket has sp 0 and each task keeps its own points', (
   }
 });
 
-test('sp-ingest then plangraph build then plangraph-solve-run: the solver does not refuse the plan for a ticket without sp', { skip: SKIP, timeout: 900000 }, () => {
+test('sp-ingest then plangraph maintain build then plangraph-solve-run: the solver does not refuse the plan for a ticket without sp', { skip: SKIP, timeout: 900000 }, () => {
   const { root, plangraph } = ingested();
-  const b = plangraph('build'); assert.equal(b.status, 0, b.stdout + b.stderr);
+  const b = plangraph('maintain', 'build'); assert.equal(b.status, 0, b.stdout + b.stderr);
   const dir = path.join(root, '.plangraph'), out = path.join(dir, 'solve-out.json');
   const r = spawnSync(RUN, ['--jsonl-dir', dir, '--out', out, '--time', '10'], { cwd: root, encoding: 'utf8', timeout: 600000 });
   const text = `${r.stdout}\n${r.stderr}`;

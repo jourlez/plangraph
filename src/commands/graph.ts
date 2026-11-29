@@ -2,17 +2,13 @@
 // with its relation path (breadth first, shortest path, `current` schedule version only). KEY is a raw id or a `pg:<type>/<id>` URI. Ids are
 // untrusted text: a ticket key prints through oneLine, every other id inside a fence (an xref under its system's name). The answer stays
 // under about 250 tokens by default; what is left out is counted on a last line, `-v` lifts the cap.
-// plangraph graph-materialize (the only writer of this file; `graph` itself is read-only): appends the people, sprints and epics that the v1 files name (schedule owners and sprints, ticket epics) and that
-// have no row in people.jsonl, sprints.jsonl or epics.jsonl, one bare row each (decision D23: no format bump, no v1 file written, idempotent).
 import { oneLine } from '../../lib/sanitize.ts';
-import { openStore } from '../../lib/planstore.ts';
-import type { Kind, PlanStore } from '../../lib/planstore.ts';
-import { CORE_NODE_TYPES, DERIVED_RELATIONS, EXT_REL_RE, RELATIONS, idProblem, isNodeType } from '../../lib/graph/files.ts';
+import { CORE_NODE_TYPES, DERIVED_RELATIONS, EXT_REL_RE, RELATIONS, isNodeType } from '../../lib/graph/files.ts';
 import type { NodeType } from '../../lib/graph/files.ts';
 import { GRAPH_MAX_DEPTH, graphReader } from '../../lib/graph/views.ts';
 import type { NodeRef, Rel } from '../../lib/graph/views.ts';
 import { nodeUri, parseNodeUri } from '../../lib/graph/uri.ts';
-import { fenceBlock, needBrain, nextCommand, nextList, readItems, usage, verbose } from './shared.ts';
+import { fenceBlock, nextCommand, nextList, readItems, usage, verbose } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -23,47 +19,6 @@ const typeHelp = `${CORE_NODE_TYPES.join(', ')}, x-<sys>.<kind>`;
 const uriOf = (type: string, id: string): string | null => { try { return nodeUri(type, id); } catch { return null; } }; // an id outside the id rule has no URI
 
 type Values = { rel?: string; depth?: number; reverse?: boolean; type?: string };
-
-type Row = Record<string, unknown>;
-const MATERIALIZE: ReadonlyArray<{ kind: Kind; key: 'id' | 'n'; label: string }> = [{ kind: 'person', key: 'id', label: 'people' }, { kind: 'sprint', key: 'n', label: 'sprints' }, { kind: 'epic', key: 'id', label: 'epics' }];
-
-/** The nodes the v1 files name, per node file: the schedule's owners (all versions) and sprints, the tickets' epics. Sorted, each once. */
-function namedNodes(store: PlanStore): Record<string, Array<string | number>> {
-  const sched = store.readKind('schedule', { defaults: false }), tickets = store.readKind('ticket', { defaults: false });
-  const text = (v: unknown): string[] => (typeof v === 'string' && v ? [v] : []);
-  const strs = (xs: string[]) => [...new Set(xs)].sort();
-  return {
-    person: strs(sched.flatMap((r) => text(r.owner))),
-    sprint: [...new Set(sched.flatMap((r) => (Number.isSafeInteger(r.sprint) ? [r.sprint as number] : [])))].sort((a, b) => a - b),
-    epic: strs(tickets.flatMap((r) => text(r.epic))),
-  };
-}
-
-function materialize(ctx: Ctx): number {
-  needBrain(ctx);
-  const store = openStore(ctx), named = namedNodes(store), writes: Array<{ kind: Kind; rows: Row[] }> = [], counts: Record<string, number> = {};
-  let skipped = 0;
-  for (const m of MATERIALIZE) {
-    const rows: Row[] = store.readKind(m.kind, { defaults: false });
-    const have = new Set(rows.map((r) => String(r[m.key]))), add: Row[] = [];
-    for (const v of named[m.kind] as Array<string | number>) {
-      if (have.has(String(v))) continue;
-      if (typeof v === 'string' && idProblem(v)) { skipped++; continue; } // the id rule applies to a new row
-      add.push({ [m.key]: v });
-    }
-    counts[m.label] = add.length;
-    if (add.length) writes.push({ kind: m.kind, rows: [...rows, ...add] });
-  }
-  const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  if (skipped) ctx.io.err(`warning: ${skipped} name${skipped === 1 ? '' : 's'} outside the id rule left out`);
-  if (writes.length) {
-    store.precheck(writes.map((w) => w.kind));
-    for (const w of writes) store.writeKind(w.kind, w.rows);
-  }
-  ctx.io.data?.({ added: total, ...counts, skipped }, { next: nextList(total ? ['plangraph build'] : []) });
-  ctx.io.out(total ? `materialized ${total} node row${total === 1 ? '' : 's'} (${MATERIALIZE.map((m) => `${m.label} ${counts[m.label]}`).join(', ')})` : 'nothing to materialize');
-  return 0;
-}
 
 async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
   const raw = args.positionals[0] as string, v = args.values, out = ctx.io.out;
@@ -115,9 +70,5 @@ export const commands: CommandMap = {
   graph: {
     run: graph as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { rel: { type: 'string' }, depth: { type: 'integer' }, reverse: B, type: { type: 'string' } },
     summary: 'KEY [--rel R,..] [--depth N] [--reverse] [--type T]: nodes reachable from a key (id or pg: URI) with their relation path; current schedule version only',
-  },
-  'graph-materialize': {
-    run: materialize as never, positionals: [0, 0], writes: 'text', guard: 'strict',
-    summary: 'append the people, sprints and epics the v1 files name to their node files, one bare row each (idempotent; decision D23)',
   },
 };

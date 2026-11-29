@@ -48,7 +48,7 @@ test('flow next lists only ready tasks, the caller own first', async () => {
   assert.match(f.out[1] as string, /^omitted 1/);
 });
 
-test('flow-claim removes the task from next; a second actor claim exits 2; the same actor may claim again', async () => {
+test('flow claim removes the task from next; a second actor claim exits 2; the same actor may claim again', async () => {
   const f = fixture();
   assert.equal(await run(f, claim, 'flow-claim', ['T-4'], { by: 'ana' }), 0);
   f.out.length = 0;
@@ -79,7 +79,7 @@ test('unknown task and illegal transition exit 2 and write nothing', async () =>
   assert.equal(readEvents(f.dir).length, n);
 });
 
-test('flow-progress writes an event with evidence and note, and then the task is not ready', async () => {
+test('flow progress writes an event with evidence and note, and then the task is not ready', async () => {
   const f = fixture();
   assert.equal(await run(f, progress, 'flow-progress', ['T-5'], { to: 'in_progress', by: 'ana', note: 'start', evidence: ['branch:feat/x'] }), 0);
   const e = readEvents(f.dir).find((x) => x.task === 'T-5') as { to: string; note: string; evidence: string[] };
@@ -87,7 +87,7 @@ test('flow-progress writes an event with evidence and note, and then the task is
   assert.equal(await run(f, progress, 'flow-progress', ['T-5'], { to: 'done', by: 'ana' }), 2, 'done needs evidence');
 });
 
-test('flow-done without evidence exits 2; with evidence it writes done', async () => {
+test('flow done without evidence exits 2; with evidence it writes done', async () => {
   const f = fixture();
   await run(f, claim, 'flow-claim', ['T-5'], { by: 'ana' });
   assert.equal(await run(f, done, 'flow-done', ['T-5'], { by: 'ana' }), 2);
@@ -141,7 +141,7 @@ test('flow actions yields create_ticket and transition_ticket and writes nothing
   assert.equal(readEvents(f.dir).length, before);
 });
 
-test('flow-link writes one xref and a second identical call changes nothing', async () => {
+test('flow link writes one xref and a second identical call changes nothing', async () => {
   const f = fixture();
   assert.equal(await run(f, flink, 'flow-link', ['T-5', 'jira', 'ABC-5']), 0);
   assert.match(f.out.at(-1) as string, /^linked/);

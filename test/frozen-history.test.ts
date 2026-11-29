@@ -79,7 +79,7 @@ test('relieve: a cell over capacity only by frozen tickets needs no relief; free
   assert.deepEqual(r.moves.map((x) => `${x.key} ${x.to.owner} S${x.to.sprint}`), ['F-1 Ana S2']);
 });
 
-// CLI: `plangraph verify` and `plangraph check` read the same rule (check counts on its own, so it is tested on its own).
+// CLI: `plangraph check --independent` and `plangraph check` read the same rule (check counts on its own, so it is tested on its own).
 const BRAIN = path.join(import.meta.dirname, '..', 'bin', 'plangraph'), made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const GIT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
@@ -89,20 +89,20 @@ function brainRepo(tickets: Ticket[], edges: Edge[], schedule: ScheduleRow[], co
   const repo = path.join(base, 'repo'), env = { PATH: process.env.PATH, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: path.join(base, 'data'), LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: base, ...GIT };
   const run = (...a: string[]) => spawnSync(process.execPath, [BRAIN, ...a], { cwd: repo, env, encoding: 'utf8', timeout: 60000 });
   execFileSync('git', ['init', '-q'], { cwd: repo, env });
-  assert.equal(run('init').status, 0);
+  assert.equal(run('setup', 'init').status, 0);
   const B = path.join(repo, '.plangraph'), jl = (rows: readonly unknown[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
   fs.writeFileSync(path.join(B, 'tickets.jsonl'), jl(tickets.map((t) => ({ verdict: 'READY', ...t }))));
   fs.writeFileSync(path.join(B, 'edges.jsonl'), jl(edges));
   fs.writeFileSync(path.join(B, 'schedule.jsonl'), jl(schedule.map((r) => ({ version: 'current', ...r }))));
   adoptPlanDir(B);
   fs.writeFileSync(path.join(B, 'config.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(B, 'config.json'), 'utf8')), ...config }));
-  const b = run('build'); assert.equal(b.status, 0, b.stderr);
+  const b = run('maintain', 'build'); assert.equal(b.status, 0, b.stderr);
   return { run, repo };
 }
-test('CLI repro (a) and (b): plangraph verify and plangraph check pass on frozen history, and still fail on a free violation', () => {
+test('CLI repro (a) and (b): plangraph check --independent and plangraph check pass on frozen history, and still fail on a free violation', () => {
   const { run } = brainRepo([tk('API-1', 3, 'Done'), tk('UI-1', 2, 'Done'), tk('D-1', 6, 'Done'), tk('D-2', 6, 'Done'), tk('F-1', 1)], [need('UI-1', 'API-1')],
     [at('API-1', 'Ana', 1), at('UI-1', 'Ben', 1), at('D-1', 'Cleo', 1), at('D-2', 'Cleo', 1), at('F-1', 'Cleo', 2)], { first_sprint: 2, caps: { default: 10 } });
-  let r = run('verify'); assert.deepEqual([r.status, r.stdout], [0, 'OK plan valid (5 tickets)\n']);
+  let r = run('check', '--independent'); assert.deepEqual([r.status, r.stdout], [0, 'OK plan valid (5 tickets)\n']);
   r = run('check'); assert.equal(r.status, 0, r.stdout); assert.match(r.stdout, /strict-rule violations 0 \| person-sprints over cap 0 /);
   const bad = brainRepo([tk('API-1', 3, 'Done'), tk('UI-1', 2), tk('D-1', 6, 'Done'), tk('D-2', 6, 'Done'), tk('F-1', 1)], [need('UI-1', 'API-1'), need('F-1', 'UI-1')],
     [at('API-1', 'Ana', 1), at('UI-1', 'Ben', 2), at('D-1', 'Cleo', 2), at('D-2', 'Cleo', 2), at('F-1', 'Cleo', 2)], { first_sprint: 1, caps: { default: 10 } });

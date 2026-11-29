@@ -1,4 +1,4 @@
-$ plangraph fmt
+$ plangraph maintain fmt
 exit: 0
 --- stdout
 fmt: nothing to rewrite

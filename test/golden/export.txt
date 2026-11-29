@@ -1,4 +1,4 @@
-$ plangraph export
+$ plangraph maintain export
 exit: 0
 --- stdout
 exported canonical text (<FILE> and <FILE> are edited or generated separately)

@@ -1,4 +1,4 @@
-// `plangraph whatif KEY --find` (review M5): every (owner, sprint) slot KEY may move to with no violation anywhere, ranked (slip, same owner
+// `plangraph try KEY --find` (review M5): every (owner, sprint) slot KEY may move to with no violation anywhere, ranked (slip, same owner
 // first, least target load, name, sprint), read-only and bounded. Library examples, a property test against brute force on random small
 // plans (each listed slot applied to a copy passes verifyPlan with nothing new), the CLI text, --json, usage errors and nothing written.
 // The exhaustive small-scope check is test/assure/find.assure.ts.
@@ -44,7 +44,7 @@ test('lib: later sprints of the same owner by default; --owner-change and --earl
 test('lib: none valid gives the reason groups; a closed ticket never moves; strict turns the In Progress warning into a stop; unknown key', () => {
   const none = findSlots(buildModel({ tickets: TICKETS, edges: EDGES, schedule: SCHEDULE, config: { ...CONFIG, end_sprint: 3 } }), 'A-1');
   assert.deepEqual([none.status, none.tried, none.reasons], ['none', 1, { CAPACITY: 1 }]);
-  assert.deepEqual(renderFind(none, { cmd: () => null }), ['FIND A-1 (Ana S2): no valid slot among 1 tried (later sprints, same owner): CAPACITY 1', 'try: --earlier, --owner-change, or plangraph whatif A-1 --sprint M --slip --apply-plan to shift other tickets too']);
+  assert.deepEqual(renderFind(none, { cmd: () => null }), ['FIND A-1 (Ana S2): no valid slot among 1 tried (later sprints, same owner): CAPACITY 1', 'try: --earlier, --owner-change, or plangraph record repair A-1 --sprint M --slip --dry-run to shift other tickets too']);
   const done = findSlots(model(), 'P-1', { allowOwnerChange: true, allowEarlier: true });
   assert.deepEqual([done.status, done.valid, done.tried, done.frozen], ['frozen', 0, 1, 'status Done']);
   assert.deepEqual(renderFind(done, { cmd: () => null }), ['FIND P-1 (Ana S1): no slot: P-1 keeps its slot (STARTED: status Done)']);
@@ -93,44 +93,46 @@ before(() => {
   for (const d of ['home', 'data', 'repo']) fs.mkdirSync(path.join(BASE, d));
   REPO = path.join(BASE, 'repo');
   execFileSync('git', ['init', '-q'], { cwd: REPO, env: env() });
-  assert.equal(run('init').status, 0);
+  assert.equal(run('setup', 'init').status, 0);
   const B = path.join(REPO, '.plangraph'), jl = (rows: readonly unknown[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
   writePlanFile(B, 'tickets.jsonl', jl(TICKETS)); writePlanFile(B, 'edges.jsonl', jl(EDGES)); writePlanFile(B, 'schedule.jsonl', jl(SCHEDULE));
   fs.writeFileSync(path.join(B, 'config.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(B, 'config.json'), 'utf8')), ...CONFIG }));
   adoptPlanDir(B);
-  assert.equal(run('build').status, 0);
+  assert.equal(run('maintain', 'build').status, 0);
 });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
-test('plangraph whatif KEY --find: the ranked slots with their commands, exit 0, nothing written; none found: exit 1 with the reasons', () => {
+test('plangraph try KEY --find: the ranked slots with their commands, exit 0, nothing written; none found: exit 1 with the reasons', () => {
   const d = digest();
-  let r = run('whatif', 'A-1', '--find', '--owner-change', '--earlier');
+  let r = run('try', 'A-1', '--find', '--owner-change', '--earlier');
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, [
     'FIND A-1 (Ana S2): 7 valid slots of 9 tried (later or earlier sprints, any owner); best: S2 Ben, S1 Ana (no change), S1 Ben, S3 Ben, S4 Ana (no change)',
-    'S2 Ben: slip 0, load 0/3 | plangraph whatif A-1 --to Ben --sprint 2', 'S1 Ana (no change): slip 1, load 1/3 | plangraph whatif A-1 --sprint 1',
-    'S1 Ben: slip 1, load 0/3 | plangraph whatif A-1 --to Ben --sprint 1', 'S3 Ben: slip 1, load 1/3 | plangraph whatif A-1 --to Ben --sprint 3',
-    'S4 Ana (no change): slip 2, load 0/3 | plangraph whatif A-1 --sprint 4', '... 2 more valid slots (--json lists up to 200)',
-    '(dry run, nothing changed: each slot was checked with whatif and plangraph verify on a copy; to apply one, run its command with --apply-plan --write, then plangraph export)', ''].join('\n'));
-  r = run('whatif', 'D-1', '--find');
+    'S2 Ben: slip 0, load 0/3 | plangraph try A-1 --to Ben --sprint 2', 'S1 Ana (no change): slip 1, load 1/3 | plangraph try A-1 --sprint 1',
+    'S1 Ben: slip 1, load 0/3 | plangraph try A-1 --to Ben --sprint 1', 'S3 Ben: slip 1, load 1/3 | plangraph try A-1 --to Ben --sprint 3',
+    'S4 Ana (no change): slip 2, load 0/3 | plangraph try A-1 --sprint 4', '... 2 more valid slots (--json lists up to 200)',
+    '(dry run, nothing changed: each slot was checked with whatif and plangraph check --independent on a copy; to apply one, run its command as plangraph record repair with the same arguments, then plangraph maintain export)', ''].join('\n'));
+  r = run('try', 'D-1', '--find');
   assert.equal(r.status, 0, r.stderr);
   assert.equal(digest(), d, 'nothing written');
-  r = run('whatif', 'P-1', '--find');
+  r = run('try', 'P-1', '--find');
   assert.deepEqual([r.status, r.stdout], [1, 'FIND P-1 (Ana S1): no slot: P-1 keeps its slot (STARTED: status Done)\n']);
 });
 
-test('plangraph whatif KEY --find --json: the v2 envelope with every slot and its command, the counts and next = the best commands', () => {
-  const e = JSON.parse(run('whatif', 'A-1', '--find', '--json').stdout);
-  assert.deepEqual([e.v, e.cmd, e.ok, e.exit], [2, 'whatif', true, 0]);
+test('plangraph try KEY --find --json: the v2 envelope with every slot and its command, the counts and next = the best commands', () => {
+  const e = JSON.parse(run('try', 'A-1', '--find', '--json').stdout);
+  assert.deepEqual([e.v, e.cmd, e.ok, e.exit], [2, 'try', true, 0]);
   assert.deepEqual(e.data, { key: 'A-1', status: 'found', from: { owner: 'Ana', sprint: 2 }, tried: 3, valid: 1, allowed: ['later'], searchComplete: true,
-    slots: [{ owner: 'Ana', sprint: 4, slip: 2, sameOwner: true, load: 0, cap: 3, command: 'plangraph whatif A-1 --sprint 4' }], reasons: { CAPACITY: 1, CONSUMER_EARLY: 1 } });
-  assert.deepEqual(e.next, ['plangraph whatif A-1 --sprint 4']);
+    slots: [{ owner: 'Ana', sprint: 4, slip: 2, sameOwner: true, load: 0, cap: 3, command: 'plangraph try A-1 --sprint 4' }], reasons: { CAPACITY: 1, CONSUMER_EARLY: 1 } });
+  assert.deepEqual(e.next, ['plangraph try A-1 --sprint 4']);
 });
 
 test('--find usage errors: with --to, --sprint, --relieve, --apply-plan or --write: exit 2, fixed message', () => {
-  const NOT = 'error: --find is a dry run over every slot of KEY: --to, --sprint, --relieve, --apply-plan and --write are not supported (it prints the whatif command of each slot)';
+  const NOT = 'error: --find is a dry run over every slot of KEY: --to, --sprint, --relieve, --apply-plan and --write are not supported (it prints the try command of each slot)';
   for (const extra of [['--to', 'Ben'], ['--sprint', '3'], ['--apply-plan'], ['--write']]) {
-    const r = run('whatif', 'A-1', '--find', ...extra);
-    assert.equal(r.status, 2, extra.join(' ')); assert.equal(r.stderr.split('\n')[0], NOT);
+    const r = run('try', 'A-1', '--find', ...extra);
+    assert.equal(r.status, 2, extra.join(' '));
+    // `try` itself refuses the writing flags and points at record repair; the --find refusal covers the options that do not combine with it
+    assert.equal(r.stderr.split('\n')[0], extra[0] === '--apply-plan' || extra[0] === '--write' ? 'error: try only simulates; use record repair to change the plan' : NOT);
   }
 });

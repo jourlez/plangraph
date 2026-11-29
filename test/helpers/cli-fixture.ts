@@ -49,7 +49,7 @@ export async function fixture(): Promise<string> {
   fs.writeFileSync(path.join(d, 'snap.jsonl'), `${JSON.stringify({ schema: 1, meta: { jql: 'p' } })}\n${JSON.stringify({ key: 'T-1', summary: 's', status: 'Done', assignee: '', updated: '2026-01-01T00:00:00Z', resolutiondate: '', issuelinks: [] })}\n`);
   fs.writeFileSync(path.join(d, 'big.jsonl'), 'x'.repeat(8 * 1024 * 1024 + 1));
   git(d, 'add', '-A'); git(d, 'commit', '-qm', 'docs');
-  assert.equal((await run(d, ['init'])).code, 0);
+  assert.equal((await run(d, ['setup', 'init'])).code, 0);
   const b = path.join(d, '.plangraph');
   fs.writeFileSync(path.join(b, 'tickets.jsonl'), jl(p.tickets)); fs.writeFileSync(path.join(b, 'edges.jsonl'), jl(p.edges)); fs.writeFileSync(path.join(b, 'schedule.jsonl'), jl(p.schedule));
   fs.writeFileSync(path.join(b, 'findings.jsonl'), jl([{ key: 'T-2', kind: 'risk', text: 'needs a decision' }, { key: 'T-3', kind: 'question', text: 'who owns it?' }]));
@@ -57,7 +57,7 @@ export async function fixture(): Promise<string> {
   fs.writeFileSync(path.join(b, 'learnings.jsonl'), jl([{ id: 'L1', kind: 'rule', topic: 'db', text: 'use migrations', why: 'history', source: 'retro' }]));
   fs.writeFileSync(path.join(b, 'config.json'), JSON.stringify({ ...p.config, owner_of_decisions: 'Ana' }));
   adoptPlanDir(b);
-  assert.equal((await run(d, ['build'])).code, 0);
+  assert.equal((await run(d, ['maintain', 'build'])).code, 0);
   return d;
 }
 export const copy = (): string => { const d = tmp(); fs.cpSync(state.FIX, d, { recursive: true }); return d; };

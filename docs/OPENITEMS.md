@@ -9,11 +9,11 @@ Decisions and fixes owed by a named person before a ticket may start. Module: `l
 `key, kind, owner, due_sprint (int|null), status ("open"|"done"), text, closed_at?, closed_by?, close_note?, source? ("manual")`. Unknown extra fields are kept and sorted last. Reading checks that `key` and `kind` are strings, `owner` is a string or absent (or null), and `status` is a non-empty string when present; anything else is a data error naming the line (exit 2).
 An item is identified by `key|kind`, one item per pair (several findings of the same pair merge into one text, sorted, joined by ` | `, max 300 chars).
 
-## Contract with `plangraph ready`
-`ready` reads exactly `status`, `key`, `kind`. An item is closed iff `status === "done"`; every other status blocks. A finding blocks its ticket unless a
+## Contract with the ready verdict
+The ready verdict (`plangraph ticket`, `plangraph status --ready`) reads exactly `status`, `key`, `kind`. An item is closed iff `status === "done"`; every other status blocks. A finding blocks its ticket unless a
 closed item with the same `key|kind` exists. A manual open item (no finding behind it) also blocks. Reuse `blocksReady(items, key, {findings})`
 (true when blocked), `blockingItems(items, key)` (reasons) and `closedSet(items)` (the `key|kind` set `ready` builds inline today).
-`config.ignore_link_kinds` only skips link waits in `ready`; it never hides findings and never changes the derived items.
+`config.ignore_link_kinds` only skips link waits in the ready verdict; it never hides findings and never changes the derived items.
 
 ## Config
 ```json
@@ -26,7 +26,7 @@ closed item with the same `key|kind` exists. A manual open item (no finding behi
 ```
 Owner: `decision-owner` = `config.owner_of_decisions` (unset gives `unassigned`), `ticket-owner` = owner in the current schedule, else a literal name.
 Due: `before_ticket_sprint` = ticket sprint, `n_before` = ticket sprint minus `n` (default 1), `sprint:N` = N. Unscheduled ticket gives `due_sprint: null` (never due).
-Kinds with no rule use `default_rule`, so every finding that blocks `ready` has an item that can be closed.
+Kinds with no rule use `default_rule`, so every finding that blocks the ready verdict has an item that can be closed.
 
 ## Due logic
 Effective due = the ticket's CURRENT schedule sprint through its rule (so schedule moves are honoured); stored `due_sprint` for manual items or unscheduled tickets.
@@ -43,11 +43,11 @@ An open item is DUE when `due - lead_time <= currentSprint`; `late` is `due < cu
 - The plugin never executes commands. Checks (schema clashes etc.) run in CI or via Claude's own Bash tool under its normal permission prompts, and write a findings JSONL file; a `checks` section in config is ignored.
 
 ## CLI wiring (as implemented in `src/commands/openitems.ts`)
-`plangraph open-items [--mine] [--close KEY KIND [--note TEXT] | --reopen KEY KIND | --register KEY KIND --owner O --due N --text T] [--findings FILE|-] [--write] [--sprint N] [--me NAME]` (one action per run)
+`plangraph status --open [--mine] [--sprint N] [--me NAME]` reads and prints the register (read-only). `plangraph record open-item [--mine] [--close KEY KIND [--note TEXT] | --reopen KEY KIND | --register KEY KIND --owner O --due N --text T] [--findings FILE|-] [--write] [--sprint N] [--me NAME]` writes it (one action per run; with no action it prints the same compact view)
 1. load model; `const {findings, errors} = parseFindings(readFileSync(file, 'utf8'), file)` (print errors to stderr); `derived = openItemsFromFindings(model, config, {extraFindings: findings})`;
 2. `items = reconcileItems(parseItems(file), derived)`; apply one of `--close`, `--reopen` or `--register` (one action per run: giving two is a usage error, exit 2); `--mine` filters to `owner === me`;
 3. `--write`, or any one action, writes `serializeItems(items)` to `open-items.jsonl` and `renderOpenItems(items)` to `OPEN-ITEMS.md`; otherwise print `renderCompact(items, {me, currentSprint})`, its item lines (which carry free text) inside one `<untrusted>` fence; exit 1 if anything is late (optional).
-4. In `ready`: replace the inline closed set by `blocksReady`/`blockingItems`/`closedSet`, and list manual open items as reasons.
+4. In the ready verdict: replace the inline closed set by `blocksReady`/`blockingItems`/`closedSet`, and list manual open items as reasons.
 
 Example (the renderCompact text measured 40 tokens for 3 items, hard cap 120; the CLI fence adds about 15):
 ```

@@ -28,7 +28,7 @@ test('map on 60 repos is at most 500 estimated tokens and says how many it omitt
 
 test('map sections come in a fixed order', () => {
   const t = render(buildMap(model, { extras: big(2), fresh }), 500).text;
-  const at = ['plangraph map', 'owners:', 'teams:', 'requirements:', 'decisions:', 'epics:', 'hot ', 'stack differs', 'fresh:'].map((s) => t.indexOf(s));
+  const at = ['plangraph status', 'owners:', 'teams:', 'requirements:', 'decisions:', 'epics:', 'hot ', 'stack differs', 'fresh:'].map((s) => t.indexOf(s));
   assert.ok(at.every((i) => i >= 0), t);
   assert.deepEqual(at.slice().sort((a, b) => a - b), at);
 });

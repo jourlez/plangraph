@@ -3,7 +3,7 @@
 // V (absent, null, string, integer, fraction, boolean, object with unsorted keys, array) plus an unknown field (absent, string, nested
 // object), and a duplicate-line file: canonLine == a clean-room canonical serializer (known fields in schema order, unknown sorted, nested
 // keys sorted, set fields sorted and deduplicated, arrays otherwise in order), and canon(parse(canon(x))) == canon(x) (idempotent).
-// Layer 2 (CLI, in-process): `plangraph build` then `plangraph export` for every exported table, every known column x V x unknown field:
+// Layer 2 (CLI, in-process): `plangraph maintain build` then `plangraph maintain export` for every exported table, every known column x V x unknown field:
 //   a boolean, object or array in a known TEXT column is a data error (exit 2, `file:line: "field" must be a string or a number`);
 //   an integer column follows its validator (sp: number >= 0, fractions allowed; sprint: whole number; v2_sprint: number);
 //   everything else round-trips byte for byte (canonical file of the exported table == canonical input), except that a schedule row
@@ -115,9 +115,9 @@ export async function assureBuildExport(lvl: Level): Promise<{ valid: number; in
       }
       // one build + export for all valid records of the table
       const root = makeRepo(base, { 'format.json': '{"format_version":1,"min_reader":1}\n', [file]: valid.map((x) => x.r) });
-      const b = await run(root, ['build']); counts.builds++;
+      const b = await run(root, ['maintain', 'build']); counts.builds++;
       if (b.code !== 0) fail(`${file}: build of valid records failed`, { err: b.err, out: b.out });
-      const e = await run(root, ['export']);
+      const e = await run(root, ['maintain', 'export']);
       if (e.code !== 0) fail(`${file}: export failed`, { err: e.err });
       const got = file === 'meta.jsonl' ? fs.readFileSync(path.join(root, '.plangraph', file), 'utf8') : readPlanFile(path.join(root, '.plangraph'), file); // meta.jsonl is the one plan file that stays a file
       // schedule: a row without `version` (absent, or null: model.ts and build both read it with `??`) comes back as "current"
@@ -132,7 +132,7 @@ export async function assureBuildExport(lvl: Level): Promise<{ valid: number; in
         let root2: string;
         try { root2 = makeRepo(base, { 'format.json': '{"format_version":1,"min_reader":1}\n', [file]: [x.r] }); }
         catch (e) { if (e instanceof TypeError) { counts.invalid++; continue; } throw e; } // a row the entity layout cannot hold (no key, a name outside the grammar) is refused when it is written
-        const r = await run(root2, ['build']); counts.builds++;
+        const r = await run(root2, ['maintain', 'build']); counts.builds++;
         if (r.code !== 2 || !r.err.includes(`${file}:1: ${x.err}`)) fail(`${file}: expected data error`, { r: x.r, want: x.err, code: r.code, err: r.err });
         counts.invalid++;
       }

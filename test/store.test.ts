@@ -113,7 +113,7 @@ test('format: an empty dir without format.json reads as v0 and passes checkForma
   assert.equal(S.checkFormat(d).status, 'ok');
 });
 test('format: a directory below format 2, or unstamped beside old-layout files, is refused as pre-1.0 (and a stamped or empty one is not)', () => {
-  const MSG = 'unsupported pre-1.0 directory: recreate it with plangraph takeover';
+  const MSG = 'unsupported pre-1.0 directory: recreate it with plangraph setup takeover';
   const pre = (e: unknown) => e instanceof S.FormatError && e.code === 'PRE_1_0' && e.message === MSG;
   const v1 = tmp('v1-'); fs.writeFileSync(path.join(v1, 'format.json'), '{"format_version":1,"min_reader":1}\n');
   assert.throws(() => S.checkFormat(v1), pre);

@@ -13,13 +13,15 @@ type Guard = GuardMode | ((values: Record<string, unknown>) => GuardMode);
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts); `async () => {}` is Promise<void>
 interface Handler { run(ctx: Ctx, args: Args): Promise<number | void> | number | void }
 /** One command as a group of src/commands/ declares it (defineCommand fills the defaults). */
-interface CommandSpec { run: Handler['run']; summary: string; positionals: readonly number[]; options?: Options; writes?: Writes; guard?: Guard }
+interface CommandSpec { run: Handler['run']; summary: string; positionals: readonly number[]; options?: Options; writes?: Writes; guard?: Guard; destructive?: true }
 /** A group of src/commands/: command name -> spec. */
 export type CommandMap = Record<string, CommandSpec>;
 /** A registered command: frozen, every default filled. */
-export interface Command { run: Handler['run']; options: Options; positionals: readonly [number, number]; summary: string; writes: Writes; guard: Guard }
+type Risk = 'read' | 'write' | 'destructive';
+export interface Command { run: Handler['run']; options: Options; positionals: readonly [number, number]; summary: string; writes: Writes; guard: Guard; risk: Risk }
 
-const NAME = /^[a-z][a-z0-9-]{0,39}$/;
+// One to three tokens, one space apart: `ticket`, `flow done`, `ingest jira pull`.
+const NAME = /^[a-z][a-z0-9-]{0,39}( [a-z][a-z0-9-]{0,39}){0,2}$/;
 // writes: text/index = plan data; file = no plan data, but output files on request (--out, card --write); none = read-only.
 const WRITES = new Set(['text', 'index', 'file', 'none']);
 // Data-format guard (lib/store.ts checkFormat) run by src/cli.ts before the command when the plan dir exists:
@@ -33,11 +35,22 @@ export const registry = createRegistry();
 
 export const lookup = (reg: Map<string, Command>, name: unknown): Command | undefined => (typeof name === 'string' ? reg.get(name) : undefined);
 
+/** The command a command line names: the longest registered key (three tokens, then two, then one) that the leading tokens spell; the rest are
+ * its arguments. `flow done K` is the key `flow done`; `flow next` has no key of its own, so it is `flow` with the argument `next`. */
+export function resolveCommand(reg: Map<string, Command>, argv: readonly string[]): { name: string; command: Command; rest: string[] } | undefined {
+  for (let n = Math.min(3, argv.length); n >= 1; n--) {
+    const name = argv.slice(0, n).join(' ');
+    const command = lookup(reg, name);
+    if (command && argv.slice(0, n).every((t) => typeof t === 'string')) return { name, command, rest: argv.slice(n) as string[] };
+  }
+  return undefined;
+}
+
 /** Validate and register one command. Throws TypeError on a malformed spec (a programming error, not a user error). */
 export function defineCommand(reg: Map<string, Command>, name: unknown, spec: unknown): Command {
-  if (typeof name !== 'string' || !NAME.test(name)) throw new TypeError('command name must be lowercase letters, digits and dashes');
+  if (typeof name !== 'string' || !NAME.test(name)) throw new TypeError('command name must be one to three lowercase tokens (letters, digits, dashes) separated by single spaces');
   if (reg.has(name)) throw new TypeError(`command ${name} is already registered`);
-  const { run, options = {}, positionals, summary, writes = 'none', guard = 'soft' } = (spec ?? {}) as Partial<CommandSpec>; // untrusted spec: every field is checked below
+  const { run, options = {}, positionals, summary, writes = 'none', guard = 'soft', destructive } = (spec ?? {}) as Partial<CommandSpec>; // untrusted spec: every field is checked below
   if (typeof run !== 'function') throw new TypeError(`${name}: run must be a function`);
   if (typeof summary !== 'string' || !summary) throw new TypeError(`${name}: summary must be a non-empty string`);
   if (!WRITES.has(writes)) throw new TypeError(`${name}: writes must be text, index, file or none`);
@@ -49,7 +62,8 @@ export function defineCommand(reg: Map<string, Command>, name: unknown, spec: un
     if (!OPTION_TYPES.has(o?.type)) throw new TypeError(`${name}: option type of --${k} must be string, boolean, integer or number`);
     opts[k] = Object.freeze({ ...o });
   }
-  const cmd = Object.freeze({ run, options: Object.freeze(opts), positionals: Object.freeze([min, max] as const), summary, writes, guard });
+  const risk: Risk = destructive === true ? 'destructive' : writes === 'none' ? 'read' : 'write';
+  const cmd = Object.freeze({ run, options: Object.freeze(opts), positionals: Object.freeze([min, max] as const), summary, writes, guard, risk });
   reg.set(name, cmd);
   return cmd;
 }

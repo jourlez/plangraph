@@ -1,4 +1,4 @@
-// `plangraph repo scan [--check]` end to end on throwaway git repositories: rows written, only git spawned, determinism across paths,
+// `plangraph ingest repos [--check]` end to end on throwaway git repositories: rows written, only git spawned, determinism across paths,
 // --check drift, rename keeps hand-written fields, branch merge order. Not covered: GitHub linking and `touches` (0.5.0).
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +18,7 @@ const run = (cwd: string, args: string[]) => spawnSync(process.execPath, [BRAIN,
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, env: env(), stdio: 'ignore' });
 const put = (root: string, rel: string, text: string) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
 /** A plan repository (initialised) holding the .plangraph directory. */
-const plan = (): string => { const d = path.join(BASE, `plan-${n++}`); fs.mkdirSync(d); git(d, 'init', '-q'); assert.equal(run(d, ['init']).status, 0); return d; };
+const plan = (): string => { const d = path.join(BASE, `plan-${n++}`); fs.mkdirSync(d); git(d, 'init', '-q'); assert.equal(run(d, ['setup', 'init']).status, 0); return d; };
 /** A committed repository `name` under a fresh parent directory. */
 const repo = (name: string, files: Record<string, string>, parent = path.join(BASE, `p-${n++}`)): string => {
   const d = path.join(parent, name); fs.mkdirSync(d, { recursive: true }); git(d, 'init', '-q');
@@ -33,31 +33,31 @@ after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 test('scan writes one canonical row; a second scan is byte-identical', () => {
   const p = plan(), r = repo('web', { 'package.json': PKG, 'src/a.ts': 'x', 'README.md': 'hi' });
-  const s = run(p, ['repo', 'scan', r]);
+  const s = run(p, ['ingest', 'repos', r]);
   assert.equal(s.status, 0, s.stderr);
   const row = JSON.parse(rows(p));
   assert.deepEqual([row.id, row.name, row.src, row.pm, row.runtime, row.frameworks, row.langs, row.scanned_at, row.scanner], ['repo:web', 'web', 'scan', 'npm', 'node', ['react'], ['typescript'], '2026-11-22', 'plangraph-scan/1']);
-  const first = rows(p); run(p, ['repo', 'scan', r]);
+  const first = rows(p); run(p, ['ingest', 'repos', r]);
   assert.equal(rows(p), first);
 });
 
 test('two scans of the same content on different paths are byte-identical', () => {
   const [p1, p2] = [plan(), plan()], files = { 'package.json': PKG, 'a.ts': 'x' };
-  assert.equal(run(p1, ['repo', 'scan', repo('svc', files)]).status, 0);
-  assert.equal(run(p2, ['repo', 'scan', repo('svc', files)]).status, 0);
+  assert.equal(run(p1, ['ingest', 'repos', repo('svc', files)]).status, 0);
+  assert.equal(run(p2, ['ingest', 'repos', repo('svc', files)]).status, 0);
   assert.equal(rows(p1), rows(p2));
 });
 
 test('--check: a script or dependency change fails it, a README change does not, nothing is written', () => {
   const p = plan(), r = repo('web', { 'package.json': PKG, 'README.md': 'a' });
-  const miss = run(p, ['repo', 'scan', r, '--check']);
+  const miss = run(p, ['ingest', 'repos', r, '--check']);
   assert.equal(miss.status, 1); assert.match(miss.stdout, /repo:web: missing/);
   assert.equal(fs.existsSync(path.join(p, '.plangraph/repos.jsonl')), false);
-  run(p, ['repo', 'scan', r]);
+  run(p, ['ingest', 'repos', r]);
   put(r, 'README.md', 'changed'); git(r, 'commit', '-qam', 'readme');
-  assert.equal(run(p, ['repo', 'scan', r, '--check']).status, 0);
+  assert.equal(run(p, ['ingest', 'repos', r, '--check']).status, 0);
   put(r, 'package.json', PKG.replace('tsc', 'tsc -b')); git(r, 'commit', '-qam', 'script');
-  const d = run(p, ['repo', 'scan', r, '--check']);
+  const d = run(p, ['ingest', 'repos', r, '--check']);
   assert.equal(d.status, 1); assert.match(d.stdout, /repo:web: drift/);
 });
 
@@ -68,7 +68,7 @@ test('only git is spawned: a planted postinstall and Makefile run nothing', () =
   for (const t of ['npm', 'npx', 'node-gyp', 'make', 'sh-planted', 'python3', 'pnpm', 'yarn']) fs.writeFileSync(path.join(shims, t), `#!/bin/sh\necho ${t} >> '${log}'\n`, { mode: 0o755 });
   const p = plan(), r = repo('hostile', { 'package.json': fx('hostile-package.json.txt'), Makefile: fx('Makefile.txt'), CODEOWNERS: fx('hostile-CODEOWNERS.txt') });
   PATHVAR = `${shims}:${process.env.PATH}`;
-  try { const s = run(p, ['repo', 'scan', r]); assert.equal(s.status, 0, s.stderr); } finally { PATHVAR = process.env.PATH as string; }
+  try { const s = run(p, ['ingest', 'repos', r]); assert.equal(s.status, 0, s.stderr); } finally { PATHVAR = process.env.PATH as string; }
   const seen = new Set(fs.readFileSync(log, 'utf8').split('\n').filter(Boolean));
   assert.deepEqual([...seen], ['git']);
   assert.equal(fs.existsSync(path.join(r, 'PLANTED')), false);
@@ -79,7 +79,7 @@ test('CODEOWNERS owners resolve against people.jsonl; the rest is dropped; an ov
   const p = plan(); put(p, '.plangraph/people.jsonl', '{"id":"alice"}\n');
   adoptPlanDir(path.join(p, '.plangraph'));
   const r = repo('svc', { CODEOWNERS: '* @alice @ghost\n', 'package.json': ' '.repeat(300 * 1024) + '{}' });
-  const s = run(p, ['repo', 'scan', r]);
+  const s = run(p, ['ingest', 'repos', r]);
   assert.equal(s.status, 0, s.stderr); assert.match(s.stderr, /package\.json: over 256 KB/);
   const row = JSON.parse(rows(p));
   assert.deepEqual([row.owners, row.pm], [['alice'], undefined]);
@@ -89,7 +89,7 @@ test('a tracked symlink manifest is never read', () => {
   const p = plan(), outside = path.join(BASE, 'outside.json'); fs.writeFileSync(outside, '{"name":"leak","dependencies":{"react":"1"}}');
   const d = path.join(BASE, `p-${n++}`, 'lnk'); fs.mkdirSync(d, { recursive: true }); git(d, 'init', '-q'); fs.symlinkSync(outside, path.join(d, 'package.json'));
   git(d, 'add', '-A'); git(d, 'commit', '-qm', 'c');
-  assert.equal(run(p, ['repo', 'scan', d]).status, 0);
+  assert.equal(run(p, ['ingest', 'repos', d]).status, 0);
   const row = JSON.parse(rows(p)); assert.deepEqual([row.name, row.frameworks], ['lnk', undefined]);
 });
 
@@ -97,7 +97,7 @@ test('a rescan keeps the id and hand-written fields; --all scans each child repo
   const p = plan(); put(p, '.plangraph/repos.jsonl', '{"id":"repo:web","name":"old","paths":[{"glob":"a/**","sub":"a"}],"role":"app"}\n');
   adoptPlanDir(path.join(p, '.plangraph'));
   const parent = path.join(BASE, `p-${n++}`); repo('web', { 'package.json': '{"name":"renamed"}' }, parent); repo('lib', { 'go.mod': 'module x/lib\n' }, parent);
-  const s = run(p, ['repo', 'scan', parent, '--all']);
+  const s = run(p, ['ingest', 'repos', parent, '--all']);
   assert.equal(s.status, 0, s.stderr);
   const all = rows(p).trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(all.map((r) => r.id), ['repo:lib', 'repo:web']);
@@ -117,14 +117,14 @@ test('one alias for three repos and one repo with two aliases collide nowhere; b
 test('usage errors: no subcommand, not a repository', () => {
   const p = plan();
   assert.equal(run(p, ['repo']).status, 2);
-  assert.equal(run(p, ['repo', 'scan', path.join(BASE, 'home')]).status, 2);
+  assert.equal(run(p, ['ingest', 'repos', path.join(BASE, 'home')]).status, 2);
 });
 
 test('usage errors: --all with an unreadable path or no repository; a bare scan uses the plan root; two repos with one id', () => {
   const p = plan();
-  assert.equal(run(p, ['repo', 'scan', path.join(BASE, 'missing'), '--all']).status, 2);
-  assert.equal(run(p, ['repo', 'scan', path.join(BASE, 'home'), '--all']).status, 2);
-  assert.equal(run(p, ['repo', 'scan', '--check']).status, 1);
+  assert.equal(run(p, ['ingest', 'repos', path.join(BASE, 'missing'), '--all']).status, 2);
+  assert.equal(run(p, ['ingest', 'repos', path.join(BASE, 'home'), '--all']).status, 2);
+  assert.equal(run(p, ['ingest', 'repos', '--check']).status, 1);
   const parent = path.join(BASE, `p-${n++}`); repo('web-', { 'go.mod': 'module x\n' }, parent); repo('web_', { 'go.mod': 'module x\n' }, parent);
-  assert.equal(run(p, ['repo', 'scan', parent, '--all']).status, 2);
+  assert.equal(run(p, ['ingest', 'repos', parent, '--all']).status, 2);
 });

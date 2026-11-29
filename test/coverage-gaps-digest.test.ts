@@ -19,7 +19,7 @@ test('an empty graph and no extras give the nudge, a graph with only extras does
   assert.equal(render(e).text.startsWith('plangraph: empty graph'), true);
   assert.deepEqual(mapJson(e), { empty: true });
   const m = buildMap(buildModel({ tickets: [] }), { extras: { teams: [{ id: 'T-1' }] } });
-  assert.match(render(m).text, /^plangraph map \| 0 tickets, 0 repos, 0 people/);
+  assert.match(render(m).text, /^plangraph status \| 0 tickets, 0 repos, 0 people/);
   assert.match(render(m).text, /teams: T-1 0m\/0r/);
   assert.match(render(m).text, /cache age unknown/);
 });

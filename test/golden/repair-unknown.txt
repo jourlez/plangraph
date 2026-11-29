@@ -1,0 +1,5 @@
+$ plangraph record repair T-999 --sprint 2
+exit: 1
+--- stdout
+NO PLAN: UNKNOWN_TICKET T-999 not in plan
+--- stderr

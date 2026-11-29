@@ -1,4 +1,4 @@
-// `plangraph resolve` called through the `commands` export with a minimal fake ctx: the exit code, the missing plan directory and the line caps.
+// `plangraph maintain resolve` called through the `commands` export with a minimal fake ctx: the exit code, the missing plan directory and the line caps.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

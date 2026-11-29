@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
-import { registry } from '../src/registry.ts';
+import { registry, resolveCommand } from '../src/registry.ts';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph'), FX = path.join(import.meta.dirname, 'fixtures');
@@ -31,7 +31,7 @@ before(async () => {
   FIXTURE = path.join(BASE, 'fixture'); fs.mkdirSync(FIXTURE);
   const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, env: env(), stdio: 'ignore' });
   git(FIXTURE, 'init', '-q');
-  assert.equal((await run(FIXTURE, ['init'])).status, 0);
+  assert.equal((await run(FIXTURE, ['setup', 'init'])).status, 0);
   put(FIXTURE, '.plangraph/tickets.jsonl', jl([{ key: 'T-1', sp: 3, verdict: 'READY', jira_status: 'Done' }, { key: 'T-2', sp: 2, verdict: 'READY' }, { key: 'T-3', sp: 1, verdict: 'BLOCKED' }]));
   put(FIXTURE, '.plangraph/edges.jsonl', jl([{ consumer: 'T-2', producer: 'T-1', kind: 'code' }]));
   put(FIXTURE, '.plangraph/schedule.jsonl', jl([{ key: 'T-1', owner: 'Ana', sprint: 1 }, { key: 'T-2', owner: 'Ana', sprint: 1 }, { key: 'T-3', owner: 'Ben', sprint: 2 }]));
@@ -46,7 +46,7 @@ before(async () => {
   put(FIXTURE, '.wolf/cerebrum.md', fs.readFileSync(path.join(FX, 'openwolf/cerebrum.template.md'), 'utf8'));
   put(FIXTURE, 'docs/superpowers/plans/2026-11-20-widget-export.md', fs.readFileSync(path.join(FX, 'superpowers/plans/2026-11-20-widget-export.md'), 'utf8'));
   git(FIXTURE, 'add', '-A'); git(FIXTURE, 'commit', '-qm', 'base');
-  assert.equal((await run(FIXTURE, ['build'])).status, 0);
+  assert.equal((await run(FIXTURE, ['maintain', 'build'])).status, 0);
   EMPTY = path.join(BASE, 'empty'); fs.mkdirSync(EMPTY); git(EMPTY, 'init', '-q');
 });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
@@ -54,17 +54,23 @@ after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 // Argument shapes per command; '@empty' runs in a git repo without a plan directory.
 /** @type {Record<string, string[][]>} */
 const SHAPES = {
-  ticket: [['T-1'], ['T-404']], neighbors: [['T-2']], chain: [['T-2']], sprint: [['1'], ['99']], person: [['Ana']], blockers: [[]],
-  findings: [[], ['gap']], rules: [[], ['--repo']], check: [[]], verify: [[], ['sched.json']], ready: [['T-2'], ['T-404']],
-  card: [[], ['--line'], ['--if-present'], ['@empty', '--if-present']], whatif: [['T-2', '--sprint', '2']], 'schedule-load': [['sched.json', 'old']],
-  export: [[]], build: [[]], init: [[]], doctor: [[]], stale: [[]], 'refs-update': [[]], units: [['--keys', 'T-1', '--out', 'u']],
-  bundle: [['T-1']], 'jira-pull': [['--out', 'snap.jsonl']], 'jira-text': [['T-1', '--out', 'jt', '--from-json', 'issue.json']], 'jira-import': [['issue.json', '--out', 'imp.jsonl']],
-  'open-items': [[], ['--findings', 'f.jsonl']], forecast: [[]], simulate: [['--runs', '20']], integrations: [[]],
-  'sp-ingest': [['docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none']], 'sp-link': [['T-1', 'docs/plan.md']],
-  learn: [['--from-wolf', 'w000000']], report: [[]], explain: [[], ['ticket'], ['nope']], 'graph-materialize': [[]], fmt: [[]], resolve: [[]], compact: [[]], flow: [['next'], ['brief', 'T-1'], ['status'], ['actions']], 'flow-claim': [['T-404'], ['T-1', '--by', 'ana']], 'flow-progress': [['T-404', '--to', 'in_progress'], ['T-1', '--to', 'in_progress']], 'flow-done': [['T-404', '--evidence', 'test:suite']], 'flow-link': [['T-1', 'jira:u1', 'ABC-1']], map: [[], ['--json']], context: [[], ['--json'], ['--branch']], refresh: [['--quiet'], ['--fast']], 'hook-prompt': [[]], takeover: [['--no-fetch']], uninstall: [[]], 'githooks-install': [['--dry-run']], docs: [['list'], ['check'], ['export', 'roadmap'], ['export', 'status'], ['export', 'nope']], 'docs-build': [[], ['roadmap', '--force'], ['--commit-ready']], ingest: [['links'], ['docs', 'docs/plan.md'], ['requirements', 'docs/plan.md'], ['git'], ['nope']], 'sync-fetch': [[]], trust: [['nope'], ['github:o/r']], identity: [['propose'], ['list']], 'identity-map': [['jira:u1', 'Nobody'], ['jira:u1', 'Ana']], repo: [['scan'], ['scan', '--check'], ['scan', '--all'], []], sync: [['--plan'], []], import: [['--sys', 'generic', 'batch.json'], ['--sys', 'jira', 'issue.json', '--tenant', 'work'], ['--sys', 'sp', 'docs/plan.md'], ['--sys', 'nope', 'batch.json'], []], graph: [['T-2'], ['T-2', '--depth', '2', '--reverse'], ['T-404'], ['pg:ticket/T-2'], ['T-2', '--rel', 'nope'], ['materialize']],
+  ticket: [['T-1'], ['T-404'], ['T-2', '--depth', '1']], status: [[], ['--sprint', '1'], ['--sprint', '99'], ['--person', 'Ana'], ['--blockers'], ['--findings'], ['--findings', 'gap'], ['--rules'], ['--rules', '--wolf'], ['--line'],
+    ['--ready', 'T-2'], ['--ready', 'T-404'], ['--ready', '--person', 'Ana', '--sprint', '1'], ['--open'], ['--identities'], ['--identities', '--propose']],
+  check: [[], ['--independent'], ['--independent', 'sched.json'], ['--drift'], ['--stale']], try: [['T-2', '--sprint', '2']], 'record repair': [['T-2', '--sprint', '2']], forecast: [[], ['--risk', '--runs', '20']],
+  'maintain card': [[], ['--if-present'], ['@empty', '--if-present']], 'maintain schedule': [['sched.json', 'old']], 'maintain export': [[]], 'maintain build': [[]], 'setup init': [[]], 'setup doctor': [[], ['--integrations']],
+  'record fingerprints': [[]], 'maintain units': [['--keys', 'T-1', '--out', 'u'], ['--bundle', 'T-1']], 'ingest jira pull': [['--out', 'snap.jsonl']], 'ingest jira text': [['T-1', '--out', 'jt', '--from-json', 'issue.json']],
+  'ingest jira import': [['issue.json', '--out', 'imp.jsonl']], 'record open-item': [['--findings', 'f.jsonl']], 'ingest plan': [['docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none']],
+  'record link plan': [['T-1', 'docs/plan.md']], 'record learning': [['--from-wolf', 'w000000']], 'docs report': [[]], explain: [[], ['ticket'], ['nope']], 'maintain fmt': [[]], 'maintain resolve': [[]], 'maintain compact': [[]],
+  flow: [['next'], ['brief', 'T-1'], ['status'], ['actions']], 'flow claim': [['T-404'], ['T-1', '--by', 'ana']], 'flow progress': [['T-404', '--to', 'in_progress'], ['T-1', '--to', 'in_progress']],
+  'flow done': [['T-404', '--evidence', 'test:suite']], 'flow link': [['T-1', 'jira:u1', 'ABC-1']], 'maintain refresh': [['--quiet'], ['--fast']], 'maintain hook': [[]], 'setup takeover': [['--no-fetch']], 'setup uninstall': [[]],
+  'setup githooks': [['--dry-run']], docs: [['list'], ['check'], ['export', 'roadmap'], ['export', 'status'], ['export', 'nope']], 'docs build': [[], ['roadmap', '--force'], ['--commit-ready']],
+  ingest: [['links'], ['docs', 'docs/plan.md'], ['requirements', 'docs/plan.md'], ['git'], ['nope']], 'ingest fetch': [[]], 'setup trust': [['nope'], ['github:o/r']], 'record link person': [['jira:u1', 'Nobody'], ['jira:u1', 'Ana']],
+  'ingest repos': [[], ['--check'], ['--all']], 'record link repo': [[]],
+  'ingest saved': [['--sys', 'generic', 'batch.json'], ['--sys', 'jira', 'issue.json', '--tenant', 'work'], ['--sys', 'sp', 'docs/plan.md'], ['--sys', 'nope', 'batch.json'], []],
+  graph: [['T-2'], ['T-2', '--depth', '2', '--reverse'], ['T-404'], ['pg:ticket/T-2'], ['T-2', '--rel', 'nope']],
 };
 // Failures after --json was seen: no index, a bad positional count, a bad option value.
-const FAILURES = [['@empty', 'ticket', 'T-1'], ['@empty', 'check'], ['sprint'], ['sprint', '1', '2'], ['simulate', '--runs', 'x']];
+const FAILURES = [['@empty', 'ticket', 'T-1'], ['@empty', 'check'], ['status', '--sprint'], ['status', '--sprint', '1', '2'], ['forecast', '--risk', '--runs', 'x']];
 
 test('the shapes cover every registered command', () => {
   assert.deepEqual([...registry.keys()].filter((n) => !Object.hasOwn(SHAPES, n)), []);
@@ -73,11 +79,11 @@ test('the shapes cover every registered command', () => {
 
 test('--json (plain and -v) prints exactly one v2 envelope on every registered command, failures and empty answers included', async () => {
   const cases = [];
-  for (const [name, shapes] of Object.entries(SHAPES)) for (const s of shapes) for (const v of [['--json'], ['--json', '-v']]) cases.push([name, ...s, ...v]);
+  for (const [name, shapes] of Object.entries(SHAPES)) for (const s of shapes) for (const v of [['--json'], ['--json', '-v']]) cases.push([...name.split(' '), ...s, ...v]);
   for (const f of FAILURES) cases.push([...f, '--json']);
   const bad: string[] = []; let n = 0, failed = 0;
   const one = async (c: string[]) => {
-    const inEmpty = c.includes('@empty'), args = c.filter((a) => a !== '@empty'), name = args[0];
+    const inEmpty = c.includes('@empty'), args = c.filter((a) => a !== '@empty'), name = resolveCommand(registry, args)?.name ?? args[0];
     let cwd = EMPTY;
     if (!inEmpty) { cwd = path.join(BASE, `run-${n++}`); fs.cpSync(FIXTURE, cwd, { recursive: true }); }
     const r = await run(cwd, args), what = `plangraph ${args.join(' ')}${inEmpty ? ' (no plangraph)' : ''} -> exit ${r.status}`;
@@ -97,15 +103,15 @@ test('--json (plain and -v) prints exactly one v2 envelope on every registered c
 });
 
 test('an empty answer is an envelope with empty lines: findings of a plan with no findings, card --if-present with no index', async () => {
-  const r = await run(FIXTURE, ['findings', '--json']);
+  const r = await run(FIXTURE, ['status', '--findings', '--json']);
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout).data, { lines: [] });
-  const c = await run(EMPTY, ['card', '--if-present', '--json']);
+  const c = await run(EMPTY, ['maintain', 'card', '--if-present', '--json']);
   assert.deepEqual([c.status, JSON.parse(c.stdout).data, c.stderr], [0, { lines: [] }, '']);
   const u = await run(FIXTURE, ['nope', '--json']); // an unknown command: cmd is null (never the untrusted name), the error stays on stderr
   assert.equal(u.status, 2);
   assert.deepEqual(JSON.parse(u.stdout), { v: 2, cmd: null, ok: false, exit: 2, data: { lines: [] }, fresh: null, next: [] });
   assert.match(u.stderr, /^error: unknown command nope/);
-  const t = await run(FIXTURE, ['findings']); // the text output of an empty answer stays empty
+  const t = await run(FIXTURE, ['status', '--findings']); // the text output of an empty answer stays empty
   assert.deepEqual([t.status, t.stdout], [0, '']);
 });

@@ -1,4 +1,4 @@
-$ plangraph refresh --fast
+$ plangraph maintain refresh --fast
 exit: 0
 --- stdout
 --- stderr

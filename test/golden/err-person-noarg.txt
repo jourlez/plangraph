@@ -1,6 +1,6 @@
-$ plangraph person
+$ plangraph status --person
 exit: 2
 --- stdout
 --- stderr
-error: expected 1 argument, got 0
-try: plangraph explain person
+error: Option '--person ?value?' argument missing
+try: plangraph explain status

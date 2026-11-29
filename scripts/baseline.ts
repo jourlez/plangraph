@@ -3,7 +3,7 @@
 //   node scripts/baseline.ts capture --out DIR [--data DIR]    record every observation as one JSON file per id under DIR
 //   node scripts/baseline.ts compare [--only-common] --a DIR --b DIR   print `same: N`, `differing: M` and one line per differing id (exit 1 when M > 0 or when --only-common compared nothing);
 //                                                              with --only-common an id on one side only is not differing: `new: K` counts them
-//   node scripts/baseline.ts bench [--runs N]                  print `median_ms: X` and `runs: N`: the warm median of `plangraph card --if-present`
+//   node scripts/baseline.ts bench [--runs N]                  print `median_ms: X` and `runs: N`: the warm median of `plangraph maintain card --if-present`
 //                                                                on the plan fixture (one untimed warm-up run first; N defaults to 30)
 // Observations: (a) a CLI matrix built from `plangraph explain --json` (each command plain, -v, --json, with a bad flag, with a bad argument,
 // and on an empty repository and one whose plan directory has no format.json), (b) the SessionStart hook and a scripted MCP stdio session, (c) library
@@ -75,14 +75,14 @@ const COMMANDS = listCommands();
 // Placeholders resolved per capture (a real plan directory has other keys): @KEY@ a ticket key, @PERSON@ an owner, @SPRINT@ a sprint
 // number, @BRAINDIR@ the plan directory of the fixture.
 /** Valid positional arguments for the commands that need some; every other command takes none. */
-const GOOD_ARGS = Object.freeze({ bundle: ['@KEY@'], chain: ['@KEY@'], neighbors: ['@KEY@'], person: ['@PERSON@'], sprint: ['@SPRINT@'], ticket: ['@KEY@'], 'schedule-load': ['baseline-old', '@BRAINDIR@/schedule.jsonl'] });
+const GOOD_ARGS = Object.freeze({ ticket: ['@KEY@'], 'maintain schedule': ['baseline-old', '@BRAINDIR@/schedule.jsonl'] });
 /** Hand-picked invocations with option values, run on the plan fixture. */
 const EXTRA = Object.freeze([
-  ['ready', '@KEY@'], ['ready', '--person', '@PERSON@'], ['ready', '--sprint', '@SPRINT@'], ['findings', 'risk'], ['rules', '--repo'], ['rules', '--all'],
-  ['stale', '--list'], ['stale', '--full'], ['verify', '--enforce-min'], ['forecast', '--seed', '3'], ['simulate', '--runs', '50', '--seed', '2'],
-  ['whatif', '@KEY@', '--sprint', '2'], ['whatif', '@KEY@', '--to', '@PERSON@'], ['whatif', '@KEY@', '--find'], ['whatif', '--relieve', '@PERSON@', '--sprint', '@SPRINT@'], ['whatif', '@KEY@', '--slip'],
-  ['neighbors', '@KEY@', '2'], ['bundle', '@KEY@', '--ref', 'HEAD'], ['units', '--keys', '@KEY@'], ['units', '--stale'], ['card', '--line'], ['card', '--write'], ['card', '--refresh'], ['doctor', '--fix'],
-  ['open-items', '--mine'], ['open-items', '--suggest-from-status'], ['report', '--as-of', '2026-01-01'], ['export'], ['sp-ingest'], ['sp-link', '@KEY@'], ['refs-update', '--full'],
+  ['status', '--ready', '--person', '@PERSON@'], ['status', '--ready', '--sprint', '@SPRINT@'], ['status', '--findings', 'risk'], ['status', '--rules', '--wolf'], ['status', '--rules', '--all'],
+  ['check', '--stale', '--list'], ['check', '--stale', '--full'], ['check', '--independent', '--enforce-min'], ['forecast', '--seed', '3'], ['forecast', '--risk', '--runs', '50', '--seed', '2'],
+  ['try', '@KEY@', '--sprint', '2'], ['try', '@KEY@', '--to', '@PERSON@'], ['try', '@KEY@', '--find'], ['try', '--relieve', '@PERSON@', '--sprint', '@SPRINT@'], ['try', '@KEY@', '--slip'],
+  ['ticket', '@KEY@', '--depth', '2'], ['maintain', 'units', '--bundle', '@KEY@', '--ref', 'HEAD'], ['maintain', 'units', '--keys', '@KEY@'], ['maintain', 'units', '--stale'], ['status', '--line'], ['maintain', 'card', '--write'], ['maintain', 'card', '--refresh'], ['setup', 'doctor', '--fix'],
+  ['status', '--open', '--mine'], ['status', '--open', '--suggest-from-status'], ['docs', 'report', '--as-of', '2026-01-01'], ['maintain', 'export'], ['ingest', 'plan'], ['record', 'link', 'plan', '@KEY@'], ['record', 'fingerprints', '--full'],
 ].map((a) => Object.freeze([...a])));
 
 const slug = (a: readonly string[]) => a.join('.').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '');
@@ -94,11 +94,11 @@ function buildMatrix() {
     const [min, max] = c.positionals;
     const good = (GOOD_ARGS as Record<string, string[]>)[c.name] ?? Array.from({ length: min }, () => 'x'); // as Record: GOOD_ARGS is looked up by command name
     const tooMany = max === null ? ['T-0-bad'] : Array.from({ length: max + 1 }, () => 'x');
-    for (const [tag, rest] of [['plain', []], ['v', ['-v']], ['json', ['--json']], ['badflag', ['--no-such-flag']]]) add('plan', `${c.name}.${tag}`, [c.name, ...good, ...rest]);
-    add('plan', `${c.name}.badarg`, [c.name, ...tooMany]);
-    if (min > 0) add('plan', `${c.name}.missing`, [c.name]);
+    for (const [tag, rest] of [['plain', []], ['v', ['-v']], ['json', ['--json']], ['badflag', ['--no-such-flag']]]) add('plan', `${c.name}.${tag}`, [...c.name.split(' '), ...good, ...rest]);
+    add('plan', `${c.name}.badarg`, [...c.name.split(' '), ...tooMany]);
+    if (min > 0) add('plan', `${c.name}.missing`, c.name.split(' '));
     // a missing index, and a pre-1.0 plan directory (old-layout files, no format.json: the unsupported pre-1.0 refusal), with the same valid arguments
-    for (const fx of ((['empty', 'unstamped']) as const)) { add(fx, `${c.name}.plain`, [c.name, ...good]); add(fx, `${c.name}.json`, [c.name, ...good, '--json']); }
+    for (const fx of ((['empty', 'unstamped']) as const)) { add(fx, `${c.name}.plain`, [...c.name.split(' '), ...good]); add(fx, `${c.name}.json`, [...c.name.split(' '), ...good, '--json']); }
   }
   for (const a of EXTRA) add('plan', slug(a), [...a]);
   // global flags without a command, and an unknown command
@@ -173,7 +173,7 @@ export function runMcpSession(root: string): string[] {
     msg({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'baseline', version: '0' } } }),
     msg({ method: 'notifications/initialized' }),
     msg({ id: 2, method: 'tools/list' }),
-    msg({ id: 3, method: 'tools/call', params: { name: 'ready', arguments: { key: 'T-3' } } }),
+    msg({ id: 3, method: 'tools/call', params: { name: 'ticket', arguments: { key: 'T-3' } } }),
   ]);
   const r = spawnSync(process.execPath, [MCP], { cwd: root, env: { ...childEnv(hookHome(root)), PLANGRAPH_MCP: 'on' }, input, encoding: 'utf8', timeout: 60000 });
   return (r.stdout ?? '').split('\n').filter(Boolean);
@@ -359,7 +359,7 @@ export const PROBES: Probe[] = [
       const fake = { kind: 'fake', pull: async () => ({ ok: true, complete: true, snapshot, mode: 'full', windowMinutes: 0, reason: 'fake', received: 1, warnings: [], changedKeys: [], removedKeys: [], summary: 'fake pull: 1 issue' }) };
       const out = path.join(w, 'snap.jsonl'), lines: string[] = [];
       const io = { out: (l: string) => lines.push(l), err: (l: string) => lines.push(l), raw: (l: string) => lines.push(l) };
-      const code = await main(['jira-pull', '--out', out], { io, env: { PLANGRAPH_CONFIG_DIR: path.join(w, 'cfg') }, cwd: w, makeContext: (o: object) => makeContext({ ...o, tracker: fake }) });
+      const code = await main(['ingest', 'jira', 'pull', '--out', out], { io, env: { PLANGRAPH_CONFIG_DIR: path.join(w, 'cfg') }, cwd: w, makeContext: (o: object) => makeContext({ ...o, tracker: fake }) });
       return { code, lines, file: fs.readFileSync(out, 'utf8'), expected: snapshotToJsonl(snapshot) };
     } finally { fs.rmSync(w, { recursive: true, force: true }); }
   } },
@@ -377,7 +377,7 @@ export const PROBES: Probe[] = [
         return new Response('{}', { status: 404 });
       };
       const exec = async (f: string, a: string[]) => { execCalls.push(`${f} ${a.join(' ')}`); throw new Error('no helper'); };
-      const r = await aliasRun(['jira-pull', '--out', path.join(w.root, 'snap.jsonl')], w, env, { exec, fetch });
+      const r = await aliasRun(['ingest', 'jira', 'pull', '--out', path.join(w.root, 'snap.jsonl')], w, env, { exec, fetch });
       return { alias: t.alias, tenant: t.tenant, jql: t.jira.jql, entry: t.entry, userTenant: t.jira.userTenant, urlsAllOnTenant: urls.length > 0 && urls.every((u) => u.startsWith('https://api.atlassian.com/ex/jira/probe-cloud-0001/')) && execCalls.length === 0, code: r.code };
     } finally { w.done(); }
   } },
@@ -391,7 +391,7 @@ export const PROBES: Probe[] = [
   { id: 'alias-missing-pull', run: async () => {
     const w = aliasWorld({ tenant: 'work', cloud_id: 'committed-cloud-1', jql: 'project = TST' }, () => ({}));
     try {
-      const r = await aliasRun(['jira-pull', '--out', path.join(w.root, 'snap.jsonl')], w, w.env, {});
+      const r = await aliasRun(['ingest', 'jira', 'pull', '--out', path.join(w.root, 'snap.jsonl')], w, w.env, {});
       return { code: r.code, err: r.err.filter((l) => l.startsWith('error:')).map((l) => l.split(w.cfg).join('<cfg>')) };
     } finally { w.done(); }
   } },
@@ -401,7 +401,7 @@ export const PROBES: Probe[] = [
       const codes: Record<string, number> = {}, messages = new Set<string>();
       for (const name of ['__proto__', 'constructor', 'toString', 'Work', 'a b']) {
         fs.writeFileSync(path.join(w.root, '.plangraph', 'config.json'), JSON.stringify({ jira: { tenant: name, jql: 'project = TST' } }));
-        const r = await aliasRun(['jira-pull', '--out', path.join(w.root, 'snap.jsonl')], w, w.env, {});
+        const r = await aliasRun(['ingest', 'jira', 'pull', '--out', path.join(w.root, 'snap.jsonl')], w, w.env, {});
         codes[name] = r.code as number; for (const l of r.err) if (l.startsWith('error:')) messages.add(l.split(w.cfg).join('<cfg>'));
       }
       return { codes, messages: [...messages] };
@@ -429,7 +429,7 @@ export async function captureAll({ root, outDir, dataDir }: { root: string; outD
   try {
     planSrc = await planFixture();
     const tpl = buildTemplates(work, planSrc, dataDir);
-    const writes = new Map(COMMANDS.map((c) => [c.name, c.writes !== 'none' || c.name === 'card' || c.name === 'doctor']));
+    const writes = new Map(COMMANDS.map((c) => [c.name, c.writes !== 'none' || c.name === 'maintain card' || c.name === 'setup doctor']));
     let n = 0;
     for (const e of MATRIX) {
       const cmd = e.args[0] ?? '';
@@ -478,11 +478,11 @@ const median = (xs: number[]): number => { const s = xs.toSorted((a, b) => a - b
 
 /**
  * Startup benchmark (the spec's budget: warm median at most 15 ms over the pre-migration median). Builds the plan fixture once, runs
- * `node bin/plangraph card --if-present` once untimed (so a compile cache, when the entry enables one, is warm), then `runs` timed times.
+ * `node bin/plangraph maintain card --if-present` once untimed (so a compile cache, when the entry enables one, is warm), then `runs` timed times.
  * @param {{ runs: number, runOnce?: (cwd: string, env: Record<string, string>) => { code: number | string } }} opts runOnce: injectable for tests
  * @returns {Promise<{ median: number, samples: number[] }>} milliseconds
  */
-export async function bench({ runs, runOnce = (cwd: string, env: Record<string, string>) => brainRun(['card', '--if-present'], cwd, env) }: { runs: number; runOnce?: (cwd: string, env: Record<string, string>) => { code: number | string } }): Promise<{ median: number; samples: number[] }> {
+export async function bench({ runs, runOnce = (cwd: string, env: Record<string, string>) => brainRun(['maintain', 'card', '--if-present'], cwd, env) }: { runs: number; runOnce?: (cwd: string, env: Record<string, string>) => { code: number | string } }): Promise<{ median: number; samples: number[] }> {
   if (!Number.isSafeInteger(runs) || runs < 1) throw new Error('bench: --runs must be a whole number of at least 1');
   const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-bench-')));
   let planSrc = '';
@@ -492,7 +492,7 @@ export async function bench({ runs, runOnce = (cwd: string, env: Record<string, 
     const env = childEnv(home), cwd = path.join(work, 'repo');
     clone(planSrc, cwd);
     const warm = runOnce(cwd, env);
-    if (warm.code !== 0) throw new Error(`bench: plangraph card --if-present exited ${warm.code} on the plan fixture`);
+    if (warm.code !== 0) throw new Error(`bench: plangraph maintain card --if-present exited ${warm.code} on the plan fixture`);
     const samples: number[] = [];
     for (let i = 0; i < runs; i++) { const t = process.hrtime.bigint(); runOnce(cwd, env); samples.push(Number(process.hrtime.bigint() - t) / 1e6); }
     return { median: median(samples), samples };

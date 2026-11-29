@@ -15,8 +15,8 @@ const load = (n: string) => {
 };
 const S = Object.fromEntries(names.map((n) => [n, load(n)]));
 
-test('whatif and report exist, and no review, planning or agent files overlap superpowers', () => {
-  for (const n of ['whatif', 'report']) assert.ok(names.includes(n), n);
+test('the five skills exist, and no review, planning or agent files overlap superpowers', () => {
+  assert.deepEqual(names, ['ask', 'plan', 'report', 'setup', 'work']);
   assert.ok(!fs.existsSync(path.join(root, 'agents', 'plan-reviewer.md')));
   for (const n of names) assert.ok(!/review|tdd|debug|writing-plans/i.test(n), `${n}: name overlaps superpowers`);
 });
@@ -34,12 +34,12 @@ test('descriptions begin with a capitalised verb and contain a Use when clause',
   }
 });
 
-test('allowed-tools are read-only plangraph patterns, never whatif, never a write flag', () => {
+test('allowed-tools are plangraph read patterns in the new grammar (the append-only flow writers only in work), never a write flag', () => {
   for (const n of names) {
     const at = S[n].fm['allowed-tools']; assert.ok(at, n);
     for (const it of at.split(/\s*,\s*/).filter((x) => x.startsWith('Bash'))) {
-      assert.match(it, /^Bash\(plangraph [a-z-]+(?::\*| --line|)\)$/, `${n}: ${it}`);
-      assert.ok(!/whatif|write|apply|migrate|init|build|export|schedule-load|refs-update|learn|jira-pull/.test(it), `${n}: ${it} can write`);
+      assert.match(it, /^Bash\(plangraph [a-z]+(?: [a-z]+)?:\*\)$/, `${n}: ${it}`);
+      assert.ok(!/write|migrate|init|takeover|build|schedule|fingerprints|learning|ingest|record|maintain|apply|report/.test(it), `${n}: ${it} can write`);
     }
   }
 });
@@ -47,10 +47,11 @@ test('allowed-tools are read-only plangraph patterns, never whatif, never a writ
 test('no skill passes --run-checks, and no skill runs a --write command itself', () => {
   for (const n of names) {
     assert.ok(!S[n].text.includes('--run-checks'), n);
-    if (n === 'whatif') {
-      assert.match(S[n].body, /WITHOUT `--write`/); assert.match(S[n].body, /tell the owner the exact command/i); assert.match(S[n].body, /never run a command with `--write` yourself/i);
-    }
+    assert.ok(!/--write/.test(S[n].fm['allowed-tools']), n);
   }
+  assert.match(S.ask.body, /never runs a command with `--write`/);
+  assert.match(S.ask.body, /Never run `plangraph record repair` from this skill/);
+  assert.match(S.plan.body, /never run it without the yes in this conversation/i);
 });
 
 test('every skill carries the untrusted-data sentence', () => {
@@ -59,17 +60,16 @@ test('every skill carries the untrusted-data sentence', () => {
 
 test('report proposes publishing and sends nothing; it names only commands that exist', () => {
   const b = S.report.body.replace(/\s+/g, ' ');
-  assert.match(b, /never automatic/i); assert.match(b, /this skill never sends/i); assert.match(b, /`plangraph report` generates the report files/);
-  assert.match(b, /propose the command to the owner/i); assert.match(b, /only after a yes/i);
-  assert.ok(!/report/.test(S.report.fm['allowed-tools']), 'plangraph report writes files: never in allowed-tools');
-  assert.ok(!/Task 22/.test(b), 'the placeholder about Task 22 is gone');
+  assert.match(b, /never automatic/i); assert.match(b, /this skill never sends/i); assert.match(b, /propose `plangraph docs report` to the owner/);
+  assert.match(b, /only after a yes/i);
+  assert.ok(!/docs report|docs build/.test(S.report.fm['allowed-tools']), 'docs report and docs build write files: never in allowed-tools');
 });
 
-test('connector duplication is gone: only the router lists connector globs; allowed-tools of the other skills are untouched by the pointer', () => {
+test('connector globs are named only where a skill reads Jira, and never a write tool', () => {
   for (const n of names) {
-    const hasGlobList = (S[n].body.match(/`mcp__\*[A-Za-z_]+\*__\w+`/g) || []).length;
-    if (n === 'plangraph') assert.ok(hasGlobList >= 6, 'router keeps the full block'); else assert.ok(hasGlobList <= 1, `${n}: connector glob list duplicated`);
     assert.ok(!/--write/.test(S[n].fm['allowed-tools']), `${n}: --write in allowed-tools`);
     assert.ok(!/\.wolf/.test(S[n].fm['allowed-tools']), `${n}: .wolf in allowed-tools`);
+    for (const g of S[n].fm['allowed-tools'].split(/\s*,\s*/).filter((x) => x.startsWith('mcp__'))) assert.match(g, /__(getJiraIssue|searchJiraIssuesUsingJql)$/, `${n}: ${g}`);
   }
+  for (const n of ['report', 'work', 'ask']) assert.ok(!/mcp__/.test(S[n].fm['allowed-tools']), `${n}: reads no connector`);
 });

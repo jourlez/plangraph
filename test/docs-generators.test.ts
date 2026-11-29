@@ -50,7 +50,7 @@ test('byte-identical across runs and a changed cwd; no absolute path, timestamp 
   for (const t of a.files.values()) { assert.doesNotMatch(t, /\/(Users|home|tmp|private)\//); assert.doesNotMatch(t, /https?:/); assert.doesNotMatch(t, /\d{2}:\d{2}:\d{2}/); assert.ok(!t.includes('\r')); }
 });
 
-test('docs-build then check is ok', () => {
+test('docs build then check is ok', () => {
   const { fs } = build();
   assert.equal(checkDocs(mk(), {}, fs, extras()).ok, true);
 });

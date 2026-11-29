@@ -1,6 +1,6 @@
-$ plangraph import --sys nope x.json
+$ plangraph ingest saved --sys nope x.json
 exit: 2
 --- stdout
 --- stderr
 error: unknown provider nope; known: generic, github, jira, sp
-try: plangraph explain import
+try: plangraph explain ingest saved

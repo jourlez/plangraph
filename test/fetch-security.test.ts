@@ -44,7 +44,7 @@ test('a committed cache/trusted.json in the work tree trusts nothing and no requ
   assert.equal(isTrusted(f.root, 'github:victim/repo', f.env), false);
   await sync(f.ctx);
   assert.equal(f.calls.length, 0);
-  assert.ok(f.out.includes('plangraph trust github:victim/repo'), f.out.join('|'));
+  assert.ok(f.out.includes('plangraph setup trust github:victim/repo'), f.out.join('|'));
 });
 
 test('trust() writes outside the work tree (CLAUDE_PLUGIN_DATA first, else the user config dir) keyed by the real repo root', () => {

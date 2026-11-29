@@ -1,6 +1,6 @@
-// Bulk ready: `plangraph ready --person NAME --sprint N` (either filter alone or both, no KEY) answers "which of these tickets can start now"
+// Bulk ready: `plangraph status --ready --person NAME --sprint N` (either filter alone or both, no KEY) answers "which of these tickets can start now"
 // in ONE call, from the SHARED lib/ready.ts readySet (keys option), never a second implementation. Exact text, caps, -v, --json data,
-// exit codes, usage errors and the agreement with `plangraph ready KEY` on every ticket of the fixture are asserted here.
+// exit codes, usage errors and the agreement with `plangraph ticket KEY` on every ticket of the fixture are asserted here.
 // Not covered here: the exhaustive small-scope agreement with the clean-room oracle (test/assure/ready.assure.ts, bulk family), hostile
 // names (test/hostile-fuzz.test.ts), the -v cap of 500 ready keys and the 2000-key cap of the --json lists (no fixture that large).
 import test, { before, after } from 'node:test';
@@ -36,14 +36,14 @@ before(() => {
   for (const d of ['home', 'data', 'repo']) fs.mkdirSync(path.join(BASE, d));
   REPO = path.join(BASE, 'repo');
   execFileSync('git', ['init', '-q'], { cwd: REPO, env: env() });
-  assert.equal(run('init').status, 0);
+  assert.equal(run('setup', 'init').status, 0);
   const B = path.join(REPO, '.plangraph');
   fs.writeFileSync(path.join(B, 'tickets.jsonl'), jl(TICKETS)); fs.writeFileSync(path.join(B, 'edges.jsonl'), jl(EDGES));
   fs.writeFileSync(path.join(B, 'schedule.jsonl'), jl(SCHEDULE)); fs.writeFileSync(path.join(B, 'findings.jsonl'), jl(FINDINGS));
   fs.writeFileSync(path.join(REPO, 'snap.json'), JSON.stringify({ 'A-2': { status: 'Done' } }));
   fs.writeFileSync(path.join(REPO, 'reopened.json'), JSON.stringify({ 'A-1': { status: 'To Do' } }));
   adoptPlanDir(B);
-  const b = run('build'); assert.equal(b.status, 0, b.stderr);
+  const b = run('maintain', 'build'); assert.equal(b.status, 0, b.stderr);
 });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
@@ -72,8 +72,8 @@ test('readyScope: placed tickets of the owner and/or sprint; every ticket counte
   assert.throws(() => readyScope(model(), {}), /owner or a sprint/);
 });
 
-test('plangraph ready --person --sprint: counts first, the ready keys, each not-ready reason with example keys, freshness; exit 0', () => {
-  const r = run('ready', '--person', 'Ana Diaz', '--sprint', '1');
+test('plangraph status --ready --person --sprint: counts first, the ready keys, each not-ready reason with example keys, freshness; exit 0', () => {
+  const r = run('status', '--ready', '--person', 'Ana Diaz', '--sprint', '1');
   assert.equal(r.stderr, '');
   assert.equal(r.stdout, [
     'Ana Diaz S1: ready 1 of 6, done 1, not ready 4 (waiting on producers 2, open items 1, verdict not READY 2)',
@@ -82,68 +82,68 @@ test('plangraph ready --person --sprint: counts first, the ready keys, each not-
 });
 
 test('a unique first name or a case-insensitive name resolves the person; the header names the owner as planned', () => {
-  for (const name of ['Ana', 'ana diaz', 'ANA']) assert.match(run('ready', '--person', name, '--sprint', '1').stdout, /^Ana Diaz S1: ready 1 of 6,/, name);
+  for (const name of ['Ana', 'ana diaz', 'ANA']) assert.match(run('status', '--ready', '--person', name, '--sprint', '1').stdout, /^Ana Diaz S1: ready 1 of 6,/, name);
 });
 
 test('one filter alone: --sprint lists every owner of the sprint, --person every sprint; the ready list is capped with +N more, -v lifts it', () => {
-  let r = run('ready', '--sprint', '3');
+  let r = run('status', '--ready', '--sprint', '3');
   assert.equal(r.stdout, ['S3: ready 30 of 30, done 0, not ready 0', `ready: ${R30.slice(0, 25).join(' ')} +5 more`, FRESH, ''].join('\n'));
   assert.equal(r.status, 0);
-  r = run('ready', '--sprint', '3', '-v');
+  r = run('status', '--ready', '--sprint', '3', '-v');
   assert.equal(r.stdout, ['S3: ready 30 of 30, done 0, not ready 0', `ready: ${R30.join(' ')}`, FRESH, ''].join('\n'));
-  r = run('ready', '--person', 'ben');
+  r = run('status', '--ready', '--person', 'ben');
   assert.equal(r.stdout.split('\n')[0], 'Ben: ready 32 of 32, done 0, not ready 0');
   assert.equal(r.stdout.split('\n')[1], `ready: B-1 B-2 ${R30.slice(0, 23).join(' ')} +7 more`);
 });
 
 test('example keys per reason are capped at 5 (+N more), -v shows up to 50 and the done keys', () => {
-  const r = run('ready', '--sprint', '1', '-v');
+  const r = run('status', '--ready', '--sprint', '1', '-v');
   assert.equal(r.stdout, [
     'S1: ready 2 of 7, done 1, not ready 4 (waiting on producers 2, open items 1, verdict not READY 2)',
     'ready: A-2 B-1', 'waiting on producers (2): A-3 A-6', 'open items (1): A-5', 'verdict not READY (2): A-4 A-6', 'done (1): A-1', FRESH, ''].join('\n'));
 });
 
 test('nothing ready, or nothing placed in that cell: exit 1 (a negative answer)', () => {
-  let r = run('ready', '--person', 'Ana', '--sprint', '9');
+  let r = run('status', '--ready', '--person', 'Ana', '--sprint', '9');
   assert.deepEqual([r.status, r.stdout, r.stderr], [1, 'Ana Diaz S9: no placed tickets\n', '']);
-  r = run('ready', '--person', 'Ana', '--sprint', '1', '--jira', 'snap.json');
+  r = run('status', '--ready', '--person', 'Ana', '--sprint', '1', '--jira', 'snap.json');
   assert.equal(r.status, 0);
   assert.equal(r.stdout.split('\n')[0], 'Ana Diaz S1: ready 1 of 6, done 2, not ready 3 (open items 1, verdict not READY 2)', 'A-2 Done in the snapshot: A-3 may start, A-6 still has its verdict');
   assert.ok(!r.stdout.includes(FRESH), 'a snapshot was given: no freshness note without -v');
-  r = run('ready', '--person', 'Ben', '--sprint', '2', '--jira', 'reopened.json');
+  r = run('status', '--ready', '--person', 'Ben', '--sprint', '2', '--jira', 'reopened.json');
   assert.deepEqual([r.status, r.stdout], [1, 'Ben S2: ready 0 of 1, done 0, not ready 1 (waiting on producers 1)\nready: none\nwaiting on producers (1): B-2\n'], 'A-1 reopened: B-2 waits, nothing may start');
-  assert.equal(JSON.parse(run('ready', '--person', 'Ben', '--sprint', '2', '--jira', 'reopened.json', '--json').stdout).exit, 1);
+  assert.equal(JSON.parse(run('status', '--ready', '--person', 'Ben', '--sprint', '2', '--jira', 'reopened.json', '--json').stdout).exit, 1);
 });
 
 test('--json: the v2 envelope with the full structured lists and counts; next is a ticket and a ready command', () => {
-  const r = run('ready', '--person', 'Ana', '--sprint', '1', '--json'), e = JSON.parse(r.stdout);
-  assert.deepEqual([e.v, e.cmd, e.ok, e.exit, r.status], [2, 'ready', true, 0, 0]);
+  const r = run('status', '--ready', '--person', 'Ana', '--sprint', '1', '--json'), e = JSON.parse(r.stdout);
+  assert.deepEqual([e.v, e.cmd, e.ok, e.exit, r.status], [2, 'status', true, 0, 0]);
   assert.deepEqual(e.data, {
     person: 'Ana Diaz', sprint: 1, total: 6,
     counts: { ready: 1, done: 1, notReady: 4, waiting: 2, openItems: 1, verdict: 2 },
     ready: ['A-2'], done: ['A-1'], notReady: ['A-3', 'A-4', 'A-5', 'A-6'], waiting: ['A-3', 'A-6'],
     openItems: [{ key: 'A-5', kinds: ['gap'] }], verdict: [{ key: 'A-4', verdict: 'BLOCKED' }, { key: 'A-6', verdict: 'NEEDS_INFO' }], statuses: 'last build',
   });
-  assert.deepEqual(e.next, ['plangraph ticket A-2', 'plangraph ready A-3']);
-  const all = JSON.parse(run('ready', '--sprint', '3', '--json').stdout);
+  assert.deepEqual(e.next, ['plangraph ticket A-2', 'plangraph ticket A-3']);
+  const all = JSON.parse(run('status', '--ready', '--sprint', '3', '--json').stdout);
   assert.equal(all.data.ready.length, 30, '--json is not capped like the text');
   assert.equal(all.data.person, null);
 });
 
-test('the bulk answer agrees with `plangraph ready KEY` on every placed ticket of the fixture', () => {
+test('the bulk answer agrees with `plangraph ticket KEY` on every placed ticket of the fixture', () => {
   const bulk = new Set();
-  for (const s of [1, 2, 3]) for (const k of JSON.parse(run('ready', '--sprint', String(s), '--json').stdout).data.ready) bulk.add(k);
-  for (const { key } of SCHEDULE) assert.equal(run('ready', key).status === 0, bulk.has(key), key);
+  for (const s of [1, 2, 3]) for (const k of JSON.parse(run('status', '--ready', '--sprint', String(s), '--json').stdout).data.ready) bulk.add(k);
+  for (const { key } of SCHEDULE) assert.equal(run('status', '--ready', key).status === 0, bulk.has(key), key);
 });
 
 test('usage errors: KEY with a filter, no KEY and no filter, an unknown person, a bad sprint: exit 2 with a fixed message and a try line', () => {
   const cases: Array<[string[], string, string]> = [
-    [['ready', 'A-2', '--person', 'Ana'], 'error: ready takes a KEY or --person/--sprint, not both', 'try: plangraph explain ready'],
-    [['ready', 'A-2', '--sprint', '1'], 'error: ready takes a KEY or --person/--sprint, not both', 'try: plangraph explain ready'],
-    [['ready'], 'error: ready needs a KEY, or --person NAME and/or --sprint N', 'try: plangraph explain ready'],
-    [['ready', '--person', 'Zed\nINJECTED'], 'error: --person matches no single person in the plan (exact, case-insensitive or a unique first name)', 'try: plangraph explain ready'],
-    [['ready', '--person', 'Zed', '--sprint', '2'], 'error: --person matches no single person in the plan (exact, case-insensitive or a unique first name)', 'try: plangraph sprint 2'],
-    [['ready', '--person', 'Ana', '--sprint', 'x'], 'error: --sprint: expected an integer', 'try: plangraph explain ready'],
+    [['status', '--ready', 'A-2', '--person', 'Ana'], 'error: ready takes a KEY or --person/--sprint, not both', 'try: plangraph explain status'],
+    [['status', '--ready', 'A-2', '--sprint', '1'], 'error: ready takes a KEY or --person/--sprint, not both', 'try: plangraph explain status'],
+    [['status', '--ready'], 'error: ready needs a KEY, or --person NAME and/or --sprint N', 'try: plangraph explain status'],
+    [['status', '--ready', '--person', 'Zed\nINJECTED'], 'error: --person matches no single person in the plan (exact, case-insensitive or a unique first name)', 'try: plangraph explain status'],
+    [['status', '--ready', '--person', 'Zed', '--sprint', '2'], 'error: --person matches no single person in the plan (exact, case-insensitive or a unique first name)', 'try: plangraph status --sprint 2'],
+    [['status', '--ready', '--person', 'Ana', '--sprint', 'x'], 'error: --sprint: expected an integer', 'try: plangraph explain status'],
   ];
   for (const [args, err, tryLine] of cases) {
     const r = run(...args);
@@ -151,7 +151,7 @@ test('usage errors: KEY with a filter, no KEY and no filter, an unknown person, 
   }
 });
 
-test('plangraph ready KEY is unchanged by the bulk options', () => {
-  assert.equal(run('ready', 'A-2').stdout, `READY TO START A-2\n${FRESH}\n`);
-  assert.equal(run('ready', 'A-3').status, 1);
+test('plangraph ticket KEY is unchanged by the bulk options', () => {
+  assert.equal(run('status', '--ready', 'A-2').stdout, `READY TO START A-2\n${FRESH}\n`);
+  assert.equal(run('status', '--ready', 'A-3').status, 1);
 });

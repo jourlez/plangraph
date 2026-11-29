@@ -33,35 +33,35 @@ async function run(d: string, argv: string[], env: Record<string, string> = {}, 
 
 test('a git failure is one data line: a bad ref is a usage error, an unknown ref names git, and a missing git binary says git failed', async () => {
   const d = copy();
-  for (const cmd of ['stale', 'refs-update', 'units']) {
-    const extra = cmd === 'units' ? ['--stale', '--out', path.join(d, 'u')] : [];
-    const bad = await run(d, [cmd, '--ref=-bad', ...extra]);
+  for (const cmd of [['check', '--stale'], ['record', 'fingerprints'], ['maintain', 'units']]) {
+    const extra = cmd[1] === 'units' ? ['--stale', '--out', path.join(d, 'u')] : [];
+    const bad = await run(d, [...cmd, '--ref=-bad', ...extra]);
     assert.equal(bad.code, 2, `${cmd}: ${bad.text}`);
     assert.match(bad.err.join('\n'), /invalid git ref/);
-    const unknown = await run(d, [cmd, '--ref', 'no-such-ref', ...extra]);
+    const unknown = await run(d, [...cmd, '--ref', 'no-such-ref', ...extra]);
     assert.equal(unknown.code, 2, `${cmd}: ${unknown.text}`);
     assert.match(unknown.err.join('\n'), /^error: git: .+/m);
   }
   const savedPath = process.env.PATH;
   try {
     process.env.PATH = path.join(d, 'no-such-bin');
-    const none = await run(d, ['stale'], { PATH: process.env.PATH });
+    const none = await run(d, ['check', '--stale'], { PATH: process.env.PATH });
     assert.equal(none.code, 2, none.text);
     assert.match(none.err.join('\n'), /^error: git: /m);
   } finally { process.env.PATH = savedPath; }
-  const heading = await run(d, ['bundle', 'T-1', '--ref=-bad']);
+  const heading = await run(d, ['maintain', 'units', '--bundle', 'T-1', '--ref=-bad']);
   assert.equal(heading.code, 2);
 });
 
-test('refs-update records every ticket without keys and only the named ones with keys, and ignores a word that is not a key', async () => {
+test('record fingerprints records every ticket without keys and only the named ones with keys, and ignores a word that is not a key', async () => {
   const d = copy();
-  const all = await run(d, ['refs-update']);
+  const all = await run(d, ['record', 'fingerprints']);
   assert.equal(all.code, 0, all.text);
-  assert.match(all.out.join('\n'), /^refs\.jsonl updated for \S+ tickets at [0-9a-f]+ \(ref HEAD\); run `plangraph build`$/m);
-  const some = await run(d, ['refs-update', 'T-1', 'T-2', 'not-a-key']);
+  assert.match(all.out.join('\n'), /^refs\.jsonl updated for \S+ tickets at [0-9a-f]+ \(ref HEAD\); run `plangraph maintain build`$/m);
+  const some = await run(d, ['record', 'fingerprints', 'T-1', 'T-2', 'not-a-key']);
   assert.equal(some.code, 0, some.text);
   assert.match(some.out.join('\n'), /refs\.jsonl updated for \S+ tickets at /);
-  const none = await run(d, ['refs-update', 'not-a-key', '--full']);
+  const none = await run(d, ['record', 'fingerprints', 'not-a-key', '--full']);
   assert.equal(none.code, 0, none.text);
 });
 
@@ -71,14 +71,14 @@ test('units and bundle cover a ticket outside the plan, a ticket nobody schedule
   store.writeKind('ticket', [...store.readKind('ticket'), { key: 'U-1', summary: 'unscheduled', epic: '', sp: 1, jira_status: 'To Do', verdict: 'READY' }]);
   store.writeKind('finding', [...store.readKind('finding'), ...Array.from({ length: 52 }, (_, i) => ({ key: 'U-1', kind: 'risk', text: `finding ${i}` }))]);
   store.writeKind('ref', [...store.readKind('ref'), { key: 'U-1', plans: [{ plan: 'docs/plan.md', task: '9' }, { plan: 'missing/plan.md', task: '1' }], files: Object.fromEntries(Array.from({ length: 55 }, (_, i) => [`src/f${i}.js`, 1])), fp_files: '', jira_updated: '', audited_at: '' }]);
-  assert.equal((await run(d, ['build'])).code, 0);
+  assert.equal((await run(d, ['maintain', 'build'])).code, 0);
   const texts = path.join(d, 'texts');
   fs.mkdirSync(texts);
   fs.writeFileSync(path.join(texts, 'T-1.txt'), 'jira text for T-1');
   fs.mkdirSync(path.join(texts, 'T-3.txt'));
   fs.writeFileSync(path.join(texts, 'real.txt'), 'x');
   fs.symlinkSync('real.txt', path.join(texts, 'T-4.txt'));
-  const b = await run(d, ['bundle', 'U-1', 'T-1', 'T-3', 'T-4', 'T-5', 'Z-404', '--text', texts]);
+  const b = await run(d, ['maintain', 'units', '--bundle', 'U-1', 'T-1', 'T-3', 'T-4', 'T-5', 'Z-404', '--text', texts]);
   assert.equal(b.code, 0, b.text);
   const t = b.text;
   assert.match(t, /TICKET U-1 \|.* \| plan n\/a \|/);
@@ -90,22 +90,22 @@ test('units and bundle cover a ticket outside the plan, a ticket nobody schedule
   assert.match(t, /--- JIRA TEXT T-3: not readable/);
   assert.match(t, /# Z-404: not in the plan/);
   const many = Array.from({ length: 101 }, (_, i) => `T-${i + 1}`);
-  const tooMany = await run(d, ['bundle', ...many]);
+  const tooMany = await run(d, ['maintain', 'units', '--bundle', ...many]);
   assert.equal(tooMany.code, 2);
   assert.match(tooMany.err.join('\n'), /bundle takes at most 100 keys/);
   const out = path.join(d, 'units');
-  const u = await run(d, ['units', '--keys', 'T-1, T-2 ,bad key,,U-1', '--out', out, '--size', '2', '--text', texts, '--tokens-per-unit', '1000']);
+  const u = await run(d, ['maintain', 'units', '--keys', 'T-1, T-2 ,bad key,,U-1', '--out', out, '--size', '2', '--text', texts, '--tokens-per-unit', '1000']);
   assert.equal(u.code, 0, u.text);
   assert.match(u.out.join('\n'), /^3 tickets -> 2 units in .*units\. Cost preview: 2 units x 1,000 tokens/m);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(out, 'units.json'), 'utf8')), [{ id: 'u001', keys: ['T-1', 'T-2'] }, { id: 'u002', keys: ['U-1'] }]);
   fs.writeFileSync(path.join(d, 'keys.txt'), 'T-1\nT-2\n\n');
-  const kf = await run(d, ['units', '--keys-file', 'keys.txt', '--out', path.join(d, 'units2')]);
+  const kf = await run(d, ['maintain', 'units', '--keys-file', 'keys.txt', '--out', path.join(d, 'units2')]);
   assert.equal(kf.code, 0, kf.text);
   assert.match(kf.out.join('\n'), /^2 tickets -> 1 units/m);
-  assert.match((await run(d, ['units', '--keys-file', 'nope.txt', '--out', out])).err.join('\n'), /cannot read nope\.txt/);
-  assert.match((await run(d, ['units', '--out', out])).err.join('\n'), /give --keys, --keys-file or --stale/);
-  assert.match((await run(d, ['units', '--keys', 'T-1'])).err.join('\n'), /--out <dir> is required/);
-  const stale = await run(d, ['units', '--stale', '--out', path.join(d, 'units3')]);
+  assert.match((await run(d, ['maintain', 'units', '--keys-file', 'nope.txt', '--out', out])).err.join('\n'), /cannot read nope\.txt/);
+  assert.match((await run(d, ['maintain', 'units', '--out', out])).err.join('\n'), /give --keys, --keys-file or --stale/);
+  assert.match((await run(d, ['maintain', 'units', '--keys', 'T-1'])).err.join('\n'), /--out <dir> is required/);
+  const stale = await run(d, ['maintain', 'units', '--stale', '--out', path.join(d, 'units3')]);
   assert.equal(stale.code, 0, stale.text);
 });
 
@@ -124,67 +124,67 @@ const stub = (answer: (u: URL, method: string) => Response): FetchLike => async 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const goodFetch = stub((u, m) => (u.pathname.endsWith('/myself') ? json({ accountId: 'acct-1', timeZone: 'UTC' }) : m === 'POST' && /\/search\/(jql|approximate-count)$/.test(u.pathname) ? json({ issues: [], isLast: true, count: 0 }) : json({}, 404)));
 
-test('jira-pull ignores an earlier snapshot it cannot read, refuses to write when the pull fails, and refuses an output it cannot write', async () => {
+test('ingest jira pull ignores an earlier snapshot it cannot read, refuses to write when the pull fails, and refuses an output it cannot write', async () => {
   const { d, env } = jiraWorld();
   const out = path.join(d, 'snap.jsonl');
   fs.writeFileSync(out, 'not a snapshot\n');
-  const ok = await run(d, ['jira-pull', '--out', out], env, { exec: noExec, fetch: goodFetch });
+  const ok = await run(d, ['ingest', 'jira', 'pull', '--out', out], env, { exec: noExec, fetch: goodFetch });
   assert.equal(ok.code, 0, ok.text);
   fs.rmSync(out);
   fs.mkdirSync(out);
-  const dirOut = await run(d, ['jira-pull', '--out', out], env, { exec: noExec, fetch: goodFetch });
+  const dirOut = await run(d, ['ingest', 'jira', 'pull', '--out', out], env, { exec: noExec, fetch: goodFetch });
   assert.notEqual(dirOut.code, 0, 'an output that is a directory is refused');
   fs.rmSync(out, { recursive: true });
-  const failing = await run(d, ['jira-pull', '--out', out], env, { exec: noExec, fetch: stub((u) => (u.pathname.endsWith('/myself') ? json({ accountId: 'a' }) : json({ errorMessages: ['boom'] }, 500))) });
+  const failing = await run(d, ['ingest', 'jira', 'pull', '--out', out], env, { exec: noExec, fetch: stub((u) => (u.pathname.endsWith('/myself') ? json({ accountId: 'a' }) : json({ errorMessages: ['boom'] }, 500))) });
   assert.notEqual(failing.code, 0, failing.text);
   assert.equal(fs.existsSync(out), false, 'a failed pull writes no snapshot');
-  const denied = await run(d, ['jira-pull', '--out', out], env, { exec: noExec, fetch: stub(() => json({ message: 'no' }, 401)) });
+  const denied = await run(d, ['ingest', 'jira', 'pull', '--out', out], env, { exec: noExec, fetch: stub(() => json({ message: 'no' }, 401)) });
   assert.notEqual(denied.code, 0);
   assert.equal(fs.existsSync(out), false);
-  const none = await run(d, ['jira-pull'], env, { exec: noExec, fetch: goodFetch });
+  const none = await run(d, ['ingest', 'jira', 'pull'], env, { exec: noExec, fetch: goodFetch });
   assert.equal(none.code, 2);
   assert.match(none.err.join('\n'), /needs --out/);
 });
 
-test('jira-text fetches from the tracker, names the directory, and turns a failing fetch into one error line', async () => {
+test('ingest jira text fetches from the tracker, names the directory, and turns a failing fetch into one error line', async () => {
   const { d, env } = jiraWorld();
   const issue = { key: 'ABC-1', fields: { summary: 'S', description: 'D', status: { name: 'To Do' }, comment: { comments: [] } } };
   const good = stub((u) => (u.pathname.endsWith('/myself') ? json({ accountId: 'a' }) : /\/issue\/ABC-1/.test(u.pathname) ? json(issue) : json({}, 404)));
   const out = path.join(d, 'jt');
-  const ok = await run(d, ['jira-text', 'ABC-1', '--out', out], env, { exec: noExec, fetch: good });
+  const ok = await run(d, ['ingest', 'jira', 'text', 'ABC-1', '--out', out], env, { exec: noExec, fetch: good });
   assert.equal(ok.code, 0, ok.text);
   assert.match(ok.out.join('\n'), /^wrote 1 files to /m);
   assert.ok(fs.existsSync(path.join(out, 'ABC-1.txt')));
-  const bad = await run(d, ['jira-text', 'ABC-2', '--out', out], env, { exec: noExec, fetch: good });
+  const bad = await run(d, ['ingest', 'jira', 'text', 'ABC-2', '--out', out], env, { exec: noExec, fetch: good });
   assert.notEqual(bad.code, 0, bad.text);
-  assert.match((await run(d, ['jira-text', '--out', out], env)).err.join('\n'), /usage: plangraph jira-text/);
-  assert.match((await run(d, ['jira-text', 'ABC-1'], env)).err.join('\n'), /usage: plangraph jira-text/);
+  assert.match((await run(d, ['ingest', 'jira', 'text', '--out', out], env)).err.join('\n'), /usage: plangraph ingest jira text/);
+  assert.match((await run(d, ['ingest', 'jira', 'text', 'ABC-1'], env)).err.join('\n'), /usage: plangraph ingest jira text/);
 });
 
-test('jira-text --from-json reads one issue for every key or one per key, and jira-import refuses an unreadable snapshot and an unwritable output', async () => {
+test('ingest jira text --from-json reads one issue for every key or one per key, and ingest jira import refuses an unreadable snapshot and an unwritable output', async () => {
   const d = copy();
   const issue = (key: string) => ({ key, fields: { summary: key, status: { name: 'To Do' }, updated: '2026-11-20T10:00:00.000+0000' } });
   fs.writeFileSync(path.join(d, 'one.json'), JSON.stringify(issue('ABC-1')));
   fs.writeFileSync(path.join(d, 'map.json'), JSON.stringify({ 'ABC-1': issue('ABC-1'), 'ABC-2': issue('ABC-2') }));
   fs.writeFileSync(path.join(d, 'null.json'), 'null');
   fs.writeFileSync(path.join(d, 'list.json'), JSON.stringify([issue('ABC-3'), issue('ABC-4')]));
-  assert.equal((await run(d, ['jira-text', 'ABC-1', '--out', 'jt1', '--from-json', 'one.json'])).code, 0);
-  const both = await run(d, ['jira-text', 'ABC-1', 'ABC-2', '--out', 'jt2', '--from-json', 'map.json']);
+  assert.equal((await run(d, ['ingest', 'jira', 'text', 'ABC-1', '--out', 'jt1', '--from-json', 'one.json'])).code, 0);
+  const both = await run(d, ['ingest', 'jira', 'text', 'ABC-1', 'ABC-2', '--out', 'jt2', '--from-json', 'map.json']);
   assert.equal(both.code, 0, both.text);
   assert.match(both.out.join('\n'), /^wrote 2 files$/m);
   assert.ok(fs.existsSync(path.join(d, 'jt2', 'ABC-2.txt')));
-  const nul = await run(d, ['jira-text', 'ABC-1', '--out', 'jt3', '--from-json', 'null.json']);
+  const nul = await run(d, ['ingest', 'jira', 'text', 'ABC-1', '--out', 'jt3', '--from-json', 'null.json']);
   assert.equal(typeof nul.code, 'number');
   // jira-import: a snapshot path that is a directory cannot be read; an output inside a missing, unwritable place is refused
   fs.mkdirSync(path.join(d, 'snapdir'));
-  const dirSnap = await run(d, ['jira-import', 'one.json', '--out', 'snapdir']);
+  const dirSnap = await run(d, ['ingest', 'jira', 'import', 'one.json', '--out', 'snapdir']);
   assert.notEqual(dirSnap.code, 0);
   assert.match(dirSnap.err.join('\n'), /cannot read the snapshot snapdir/);
   fs.writeFileSync(path.join(d, 'file.txt'), 'x');
-  const blocked = await run(d, ['jira-import', 'one.json', '--out', path.join(d, 'file.txt', 'snap.jsonl')]);
+  const blocked = await run(d, ['ingest', 'jira', 'import', 'one.json', '--out', path.join(d, 'file.txt', 'snap.jsonl')]);
   assert.notEqual(blocked.code, 0);
-  const merged = await run(d, ['jira-import', 'one.json', 'list.json', '--out', 'snap.jsonl']);
+  const merged = await run(d, ['ingest', 'jira', 'import', 'one.json', 'list.json', '--out', 'snap.jsonl']);
   assert.equal(merged.code, 0, merged.text);
   assert.match(merged.out.join('\n'), /^imported \d+ issue\(s\) from 2 file\(s\)/m);
-  assert.match((await run(d, ['jira-import', '--out', 'snap.jsonl'])).err.join('\n'), /usage: plangraph jira-import/);
+  assert.match((await run(d, ['ingest', 'jira', 'import', '--out', 'snap.jsonl'])).err.join('\n'), /usage: plangraph ingest jira import/);
 });

@@ -232,7 +232,7 @@ export function writeFormat(dir: string, { format_version, min_reader, storage }
 // when its min_reader <= our version (additive changes only; unknown fields are ignored).
 export interface FormatCheck { version: number; min_reader: number; status: 'newer-readable' | 'ok' }
 /** The refusal text for a directory written by a pre-1.0 tool (format below 2, or no stamp beside old-layout files). */
-export const PRE_1_0_MESSAGE = 'unsupported pre-1.0 directory: recreate it with plangraph takeover';
+export const PRE_1_0_MESSAGE = 'unsupported pre-1.0 directory: recreate it with plangraph setup takeover';
 /** The plan files of the old (one JSONL file per kind) layout; meta.jsonl is also a file of the entity layout and is not one of them. */
 export const OLD_LAYOUT_FILES: readonly string[] = Object.freeze(Object.keys(SCHEMAS).filter((f) => f !== 'meta.jsonl'));
 const hasOldLayout = (dir: string): boolean => OLD_LAYOUT_FILES.some((f) => { try { fs.lstatSync(path.join(dir, f)); return true; } catch { return false; } }); // lstat: only presence matters, nothing is read

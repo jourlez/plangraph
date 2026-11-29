@@ -1,4 +1,4 @@
-// plangraph takeover [--from STEP] [--skip STEP] [--no-fetch] [--json]: an existing project into the graph, in one resumable pipeline:
+// plangraph setup takeover [--from STEP] [--skip STEP] [--no-fetch] [--json]: an existing project into the graph, in one resumable pipeline:
 // detect, scan, history, docs, plans, fetch, links, identities, build, check, map, docs-build, report. Each step calls the function of its
 // own command directly (no subprocess). A checkpoint is committed after each step in cache/takeover.json (0600) through one withTxn
 // transaction; a failed step is recorded and the later steps that do not need it still run. A step with no input is skipped silently. The run
@@ -102,7 +102,7 @@ function identityQuestions(ctx: Ctx): { id: string; text: string }[] {
   const props = new Map(proposeIdentities(obs, people).map((p) => [p.ref, p]));
   return obs.map((o) => {
     const p = props.get(o.ref), amb = (matchIdentity(o.display, people)?.persons.length ?? 0) > 1;
-    return { id: `identity:${oneLine(o.ref, 120)}`, text: p ? `confirm ${oneLine(o.ref, 120)} is ${oneLine(p.person, 60)} (${p.conf}, ${p.why}): plangraph identity-map REF PERSON` : amb ? `${oneLine(o.ref, 120)} matches several people: pick one with plangraph identity-map REF PERSON` : `${oneLine(o.ref, 120)} matches no plan person: add the person or map it with plangraph identity-map REF PERSON` };
+    return { id: `identity:${oneLine(o.ref, 120)}`, text: p ? `confirm ${oneLine(o.ref, 120)} is ${oneLine(p.person, 60)} (${p.conf}, ${p.why}): plangraph record link person REF PERSON` : amb ? `${oneLine(o.ref, 120)} matches several people: pick one with plangraph record link person REF PERSON` : `${oneLine(o.ref, 120)} matches no plan person: add the person or map it with plangraph record link person REF PERSON` };
   });
 }
 
@@ -201,7 +201,7 @@ function gapReport(ctx: Ctx, state: Checkpoint): string[] {
 
 async function takeover(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const { from, skip = [], 'no-fetch': noFetch } = args.values;
-  if (args.positionals.length !== 0) throw usage('usage: plangraph takeover [--from STEP] [--skip STEP] [--no-fetch]');
+  if (args.positionals.length !== 0) throw usage('usage: plangraph setup takeover [--from STEP] [--skip STEP] [--no-fetch]');
   const known = (s: string): boolean => (STEPS as readonly string[]).includes(s);
   if (from !== undefined && !known(from)) throw usage(`--from: one of ${STEPS.join(' ')}`);
   for (const s of skip) if (!known(s)) throw usage(`--skip: one of ${STEPS.join(' ')}`);
@@ -234,7 +234,7 @@ async function takeover(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const gaps = gapReport(ctx, state);
   const base = state.questions.filter((q) => q.id !== 'tracker-access');
   const needTracker = gaps.some((g) => g.startsWith('no tracker access'));
-  state.questions = needTracker ? [...base, { id: 'tracker-access', text: 'give plangraph tracker access: name the targets in config.json, trust them with `plangraph trust`, and sign in to gh or the Atlassian tenant' }] : base;
+  state.questions = needTracker ? [...base, { id: 'tracker-access', text: 'give the plugin tracker access: name the targets in config.json, trust them with `plangraph setup trust`, and sign in to gh or the Atlassian tenant' }] : base;
   state.failed = state.failed.filter((f) => f.step !== 'report');
   if (!state.done.includes('report') && !state.failed.length) state.done.push('report');
   saveCheckpoint(ctx.dir, state);

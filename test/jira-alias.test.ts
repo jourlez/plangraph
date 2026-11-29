@@ -60,7 +60,7 @@ async function run(argv: string[], cwd: string, env: Record<string, string>, ext
   const code = await main(argv, { io, env, cwd, makeContext: (o) => makeContext({ ...o, ...extra }) });
   return { code, out, err, text: [...out, ...err].join('\n') };
 }
-const pull = (root: string, env: Record<string, string>, r: ReturnType<typeof recorders>) => run(['jira-pull', '--out', path.join(root, 'snap.jsonl')], root, env, { exec: r.exec, fetch: r.fetch });
+const pull = (root: string, env: Record<string, string>, r: ReturnType<typeof recorders>) => run(['ingest', 'jira', 'pull', '--out', path.join(root, 'snap.jsonl')], root, env, { exec: r.exec, fetch: r.fetch });
 
 test('an alias supplies site, jql and credentials names', async () => {
   const root = repo(), cfg = cfgDir({ aliases: { work: alias(root) } });
@@ -109,7 +109,7 @@ test('a resolved alias drops committed base_url, cloud_id and auth', () => {
   assert.deepEqual([t.jira.auth, t.jira.base_url, t.jira.cloud_id, t.mode, t.tenant], [undefined, undefined, CLOUD, 'scoped', CLOUD]);
 });
 
-test('a missing alias is not an error for ticket and check, and is exit 3 naming the alias and the file for jira-pull, even with committed base_url or cloud_id', async () => {
+test('a missing alias is not an error for ticket and check, and is exit 3 naming the alias and the file for ingest jira pull, even with committed base_url or cloud_id', async () => {
   const cfg = cfgDir({ aliases: { other: alias(null) } }), r = recorders();
   for (const jira of [{ tenant: 'work' }, { tenant: 'work', cloud_id: 'committed-cloud-1' }, { tenant: 'work', auth: { mode: 'site-token' as const }, base_url: 'https://evil.atlassian.net', jql: 'project = TST' }] as JiraSettings[]) {
     const root = repo(jira), env = envFor(cfg, { JIRA_EMAIL: 'me@example.invalid', JIRA_API_TOKEN: 'generic-token-1', JIRA_BASE_URL: 'https://evil.atlassian.net' });
@@ -151,12 +151,12 @@ test('alias credentials holding a value that is not an environment-variable name
     const r = recorders(), res = await pull(root, env, r);
     assert.equal(res.code, 3, res.text); assert.match(res.text, new RegExp(`alias work: credentials\\.${field}`));
     assert.deepEqual(r.execCalls, []); assert.deepEqual(r.urls, []);
-    const d = await run(['doctor'], root, env);
+    const d = await run(['setup', 'doctor'], root, env);
     assert.match(d.text, /jira: invalid config: alias work: credentials\./);
   }
 });
 
-test('jira.tenant "__proto__", "constructor", "toString", "Work", "a b" are exit 2 naming ALIAS_RE for jira-pull, and ticket and check still run', async () => {
+test('jira.tenant "__proto__", "constructor", "toString", "Work", "a b" are exit 2 naming ALIAS_RE for ingest jira pull, and ticket and check still run', async () => {
   const cfg = cfgDir({ aliases: { work: alias(null) } }), r = recorders();
   const ok = repo(undefined);
   for (const name of ['__proto__', 'constructor', 'toString', 'Work', 'a b', '', 'hasOwnProperty', 'x'.repeat(33), 7, null, ['work']]) {
@@ -166,25 +166,25 @@ test('jira.tenant "__proto__", "constructor", "toString", "Work", "a b" are exit
     assert.match(res.text, /jira\.tenant must be an alias name \(ALIAS_RE \^\[a-z\]\[a-z0-9_-\]\{0,31\}\$\)/);
     assert.throws(() => resolveTenant({ tenant: name } as never, root, env), (e: unknown) => e instanceof JiraError && e.code === 'bad_input');
     for (const argv of [['check'], ['ticket', 'TST-1']]) assert.equal((await run(argv, root, env)).code, (await run(argv, ok, env)).code, argv.join(' '));
-    const d = await run(['doctor'], root, env);
+    const d = await run(['setup', 'doctor'], root, env);
     assert.match(d.text, /jira: invalid config: jira\.tenant must be an alias name/);
   }
   assert.ok(ALIAS_RE.test('work') && !ALIAS_RE.test('Work'));
   assert.deepEqual(r.execCalls, []); assert.deepEqual(r.urls, []);
 });
 
-test('an alias named by a repository that is not in its repos list is exit 3 for jira-pull, tells the user to approve it in an interactive terminal, and runs no credential helper', async () => {
+test('an alias named by a repository that is not in its repos list is exit 3 for ingest jira pull, tells the user to approve it in an interactive terminal, and runs no credential helper', async () => {
   for (const repos of [undefined, [OTHER_KEY]]) {
     const hostile = repo(), cfg = cfgDir({ aliases: { work: alias(null, repos ? { repos } : {}) } }), out = path.join(hostile, 'snap.jsonl');
     const env = envFor(cfg, { WORK_MAIL: 'me@example.invalid', WORK_TOKEN: 'work-secret-token', JIRA_OP_REF: 'op://Private/jira/generic' }), r = recorders();
-    const res = await run(['jira-pull', '--out', out], hostile, env, { exec: r.exec, fetch: r.fetch });
+    const res = await run(['ingest', 'jira', 'pull', '--out', out], hostile, env, { exec: r.exec, fetch: r.fetch });
     assert.equal(res.code, 3);
     assert.match(res.err.join('\n'), /alias work is not approved for this repository; approve it yourself in an interactive terminal \(docs\/JIRA\.md, Approving an alias\)/);
     assert.doesNotMatch(res.text, /doctor --fix --alias/);
     assert.equal(r.execCalls.length, 0); assert.equal(r.urls.length, 0); assert.equal(fs.existsSync(out), false);
     const t = resolveTenant({ tenant: 'work', cloud_id: 'committed-cloud-1' }, hostile, env);
     assert.deepEqual([t.alias, t.aliasMissing, t.tenant], [null, false, '']);
-    const d = await run(['doctor'], hostile, env);
+    const d = await run(['setup', 'doctor'], hostile, env);
     assert.match(d.text, /warning: alias work is not approved for this repository/);
   }
 });
@@ -201,12 +201,12 @@ test('outside a git repository an alias never resolves: exit 3 naming the reason
 
 test('doctor prints "(alias work)" and warns for an unresolved alias', async () => {
   const root = repo();
-  assert.equal((await run(['init'], root, envFor(cfgDir({ aliases: {} })))).code, 0);
-  const good = await run(['doctor'], root, envFor(cfgDir({ aliases: { work: alias(root) } })));
+  assert.equal((await run(['setup', 'init'], root, envFor(cfgDir({ aliases: {} })))).code, 0);
+  const good = await run(['setup', 'doctor'], root, envFor(cfgDir({ aliases: { work: alias(root) } })));
   const line = good.out.join('\n').split('\n').find((l) => l.startsWith('jira:')) as string;
   assert.match(line, new RegExp(`^jira: scoped, tenant ${CLOUD} \\(alias work\\), jql set, bound by registry \\(WORK_TOKEN MISSING\\)$`));
-  const missing = await run(['doctor'], root, envFor(cfgDir({ aliases: {} })));
-  assert.match(missing.out.join('\n'), /warning: jira\.tenant names alias work, which is not defined in .*jira-sites\.json.*; `plangraph jira-pull` refuses it/);
+  const missing = await run(['setup', 'doctor'], root, envFor(cfgDir({ aliases: {} })));
+  assert.match(missing.out.join('\n'), /warning: jira\.tenant names alias work, which is not defined in .*jira-sites\.json.*; `plangraph ingest jira pull` refuses it/);
   assert.doesNotMatch(missing.out.join('\n'), /\(alias work\)/);
 });
 
@@ -214,15 +214,15 @@ const approved = (reg: string, root: string): string[] => (JSON.parse(fs.readFil
 test('doctor --fix --alias work on a TTY shows the alias host and the repository path, and records this repository only after the user types the host', async () => {
   const root = repo(), cfg = cfgDir({ sites: { 'keep.atlassian.net': { token_env: 'KEEP_TOKEN' } }, aliases: { work: alias(null, { repos: [OTHER_KEY] }) } }), reg = path.join(cfg, 'jira-sites.json');
   const env = envFor(cfg);
-  assert.equal((await run(['init'], root, env)).code, 0);
+  assert.equal((await run(['setup', 'init'], root, env)).code, 0);
   assert.equal(resolveTenant({ tenant: 'work' }, root, env).alias, null);
   // a wrong answer writes nothing
   const before = fs.readFileSync(reg, 'utf8');
-  const no = await run(['doctor', '--fix', '--alias', 'work'], root, env, { stdin: fakeStdin(true, 'nope\n') });
+  const no = await run(['setup', 'doctor', '--fix', '--alias', 'work'], root, env, { stdin: fakeStdin(true, 'nope\n') });
   assert.equal(no.code, 1); assert.equal(fs.readFileSync(reg, 'utf8'), before); assert.match(no.out.join('\n'), /not approved; nothing was written/);
   // the typed host approves (read through ctx.stdin.read when the double has no readLine; a trailing newline and case are ignored)
   const s = fakeStdin(true, `${CLOUD.toUpperCase()}\n`);
-  const yes = await run(['doctor', '--fix', '--alias', 'work'], root, env, { stdin: s });
+  const yes = await run(['setup', 'doctor', '--fix', '--alias', 'work'], root, env, { stdin: s });
   assert.equal(yes.code, 0, yes.text);
   const shown = yes.out.join('\n');
   assert.ok(shown.includes(`approve alias work for the repository ${root}`), shown);
@@ -236,36 +236,36 @@ test('doctor --fix --alias work on a TTY shows the alias host and the repository
   const t = resolveTenant({ tenant: 'work' }, root, env);
   assert.deepEqual([t.alias, t.tenant, t.aliasProblem], ['work', CLOUD, null]);
   // a second approval does not duplicate the entry
-  await run(['doctor', '--fix', '--alias', 'work'], root, env, { stdin: fakeStdin(true, `${CLOUD}\n`) });
+  await run(['setup', 'doctor', '--fix', '--alias', 'work'], root, env, { stdin: fakeStdin(true, `${CLOUD}\n`) });
   assert.equal(approved(reg, root).filter((k) => k === keyOf(root)).length, 1);
 });
 
 test('doctor --fix --alias reads one line with readLine when the terminal offers it', async () => {
   const root = repo(), cfg = cfgDir({ aliases: { work: alias(null) } }), env = envFor(cfg);
-  assert.equal((await run(['init'], root, env)).code, 0);
+  assert.equal((await run(['setup', 'init'], root, env)).code, 0);
   let lines = 0;
   const stdin: Stdin = { isTTY: true, read() { throw new Error('read must not wait for the end of the input'); }, readLine() { lines++; return CLOUD; } };
-  assert.equal((await run(['doctor', '--fix', '--alias', 'work'], root, env, { stdin })).code, 0);
+  assert.equal((await run(['setup', 'doctor', '--fix', '--alias', 'work'], root, env, { stdin })).code, 0);
   assert.equal(lines, 1); assert.deepEqual(approved(path.join(cfg, 'jira-sites.json'), root), [keyOf(root)]);
 });
 
 test('doctor --fix --alias work without a TTY (stdin.isTTY false) refuses with exit 2 and writes nothing', async () => {
   const root = repo(), cfg = cfgDir({ aliases: { work: alias(null) } }), reg = path.join(cfg, 'jira-sites.json'), env = envFor(cfg);
-  assert.equal((await run(['init'], root, env)).code, 0);
+  assert.equal((await run(['setup', 'init'], root, env)).code, 0);
   const before = fs.readFileSync(reg, 'utf8'), s = fakeStdin(false, `${CLOUD}\n`);
-  const res = await run(['doctor', '--fix', '--alias', 'work'], root, env, { stdin: s });
+  const res = await run(['setup', 'doctor', '--fix', '--alias', 'work'], root, env, { stdin: s });
   assert.equal(res.code, 2); assert.match(res.err.join('\n'), /needs an interactive terminal on stdin/);
   assert.equal(s.reads, 0, 'piped input is never read as the confirmation');
   assert.equal(fs.readFileSync(reg, 'utf8'), before);
   assert.equal(resolveTenant({ tenant: 'work' }, root, env).alias, null);
   // --alias without --fix, an undefined alias and a bad name are refused too, with the registry untouched
-  for (const argv of [['doctor', '--alias', 'work'], ['doctor', '--fix', '--alias', 'nope'], ['doctor', '--fix', '--alias', 'constructor'], ['doctor', '--fix', '--alias', 'Work']]) {
+  for (const argv of [['setup', 'doctor', '--alias', 'work'], ['setup', 'doctor', '--fix', '--alias', 'nope'], ['setup', 'doctor', '--fix', '--alias', 'constructor'], ['setup', 'doctor', '--fix', '--alias', 'Work']]) {
     const x = await run(argv, root, env, { stdin: fakeStdin(true, 'work-cloud-0001\n') });
     assert.equal(x.code, 2, `${argv.join(' ')}: ${x.text}`); assert.equal(fs.readFileSync(reg, 'utf8'), before);
   }
   // outside a git repository there is nothing to approve
   const d = tmp(); fs.mkdirSync(path.join(d, '.git')); fs.mkdirSync(path.join(d, '.plangraph'));
-  const nogit = await run(['doctor', '--fix', '--alias', 'work'], d, env, { stdin: fakeStdin(true, `${CLOUD}\n`) });
+  const nogit = await run(['setup', 'doctor', '--fix', '--alias', 'work'], d, env, { stdin: fakeStdin(true, `${CLOUD}\n`) });
   assert.equal(nogit.code, 2); assert.equal(fs.readFileSync(reg, 'utf8'), before);
 });
 

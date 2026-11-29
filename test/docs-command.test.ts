@@ -25,13 +25,13 @@ type Cmds = Record<string, { run: (c: never, a: never) => unknown; writes?: stri
 const call = (cmds: unknown, name: string, ctx: never, positionals: string[] = [], values: object = {}) => (cmds as Cmds)[name]!.run(ctx, { values, positionals } as never);
 const read = (root: string, p: string) => fs.readFileSync(path.join(root, p), 'utf8');
 
-test('commands are declared: docs read-only, docs-build a strict text writer', () => {
+test('commands are declared: docs read-only, docs build a strict text writer', () => {
   assert.equal((readCmds as Cmds).docs?.writes, 'none');
   assert.equal((writeCmds as Cmds)['docs-build']?.writes, 'text');
   assert.equal((writeCmds as Cmds)['docs-build']?.guard, 'strict');
 });
 
-test('docs-build then docs check exits 0 and prints one line per generator', async () => {
+test('docs build then docs check exits 0 and prints one line per generator', async () => {
   const f = fixture();
   assert.equal(await call(writeCmds, 'docs-build', f.ctx), 0);
   assert.ok(fs.existsSync(path.join(f.root, 'docs/plangraph/roadmap.md')));

@@ -17,7 +17,7 @@ Restart Claude Code. See the README, section Installation, for the other scopes 
 
 The plan is a directory of small text files (one file per ticket, person, sprint, and so on). Stock git merges them: there is no merge driver and no `.gitattributes` entry, so a fresh clone, the GitHub merge button, CI and an agent sandbox all behave alike. After a merge, run `plangraph check`: it lists any conflicted or inconsistent file with its file and line.
 
-`plangraph doctor` exits 0 when the data format and Node are fine.
+`plangraph setup doctor` exits 0 when the data format and Node are fine.
 
 ## 3. Jira credentials are per person and never committed
 
@@ -28,7 +28,7 @@ Each person puts their own Jira token in their own environment, 1Password or key
 Commit:
 - the plan files (`nodes/`, `events/`, `runs/`, `schedules/`, `meta.jsonl`), `config.json` and `format.json`.
 
-Never commit `plangraph.sqlite` (nor its journal files) or `cache/`. They are derived: `plangraph build` recreates it from the text. `plangraph init` adds the ignore lines to the plan directory's `.gitignore`. Never commit a Jira token, an email address or a keychain export.
+Never commit `plangraph.sqlite` (nor its journal files) or `cache/`. They are derived: `plangraph maintain build` recreates it from the text. `plangraph setup init` adds the ignore lines to the plan directory's `.gitignore`. Never commit a Jira token, an email address or a keychain export.
 
 ## 5. Upgrade together
 
@@ -37,7 +37,7 @@ Everyone on the repository runs the same plugin version. Update before pulling a
 ```bash
 claude plugin marketplace update plangraph-marketplace
 claude plugin update plangraph@plangraph-marketplace
-plangraph doctor
+plangraph setup doctor
 ```
 
 Then restart Claude Code. An older reader of a newer data format refuses it rather than guessing, and one teammate on the old version means a plain text merge for that person.
@@ -57,6 +57,6 @@ The GitHub marketplace source follows the default branch. To move to another rel
 ## 7. When a merge conflicts
 
 1. Run `plangraph check`: it names every conflicted file with its file and line (`CONFLICT_MARKERS`).
-2. Run `plangraph resolve`: when every conflicting hunk of a file only adds or removes lines of a collection field (links, cross references), it keeps both sides, sorted. A conflict on a scalar field (an owner, a status) is left in the file and reported with the file and field: open it, keep one side, and remove the markers.
-3. Run `plangraph check` and `plangraph verify`: they catch an invalid file or a broken dependency before you commit.
-4. Run `plangraph build` to refresh the index, then commit the plan files.
+2. Run `plangraph maintain resolve`: when every conflicting hunk of a file only adds or removes lines of a collection field (links, cross references), it keeps both sides, sorted. A conflict on a scalar field (an owner, a status) is left in the file and reported with the file and field: open it, keep one side, and remove the markers.
+3. Run `plangraph check` and `plangraph check --independent`: they catch an invalid file or a broken dependency before you commit.
+4. Run `plangraph maintain build` to refresh the index, then commit the plan files.

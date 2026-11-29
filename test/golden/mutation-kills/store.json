@@ -92,12 +92,12 @@
    },
    {
     "(error)": "FormatError",
-    "message": "unsupported pre-1.0 directory: recreate it with plangraph takeover",
+    "message": "unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
     "code": "PRE_1_0"
    },
    {
     "(error)": "FormatError",
-    "message": "unsupported pre-1.0 directory: recreate it with plangraph takeover",
+    "message": "unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
     "code": "PRE_1_0"
    }
   ],
@@ -110,12 +110,12 @@
    },
    {
     "(error)": "FormatError",
-    "message": "unsupported pre-1.0 directory: recreate it with plangraph takeover",
+    "message": "unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
     "code": "PRE_1_0"
    },
    {
     "(error)": "FormatError",
-    "message": "unsupported pre-1.0 directory: recreate it with plangraph takeover",
+    "message": "unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
     "code": "PRE_1_0"
    }
   ],
@@ -339,12 +339,12 @@
    },
    {
     "(error)": "FormatError",
-    "message": "unsupported pre-1.0 directory: recreate it with plangraph takeover",
+    "message": "unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
     "code": "PRE_1_0"
    },
    {
     "(error)": "FormatError",
-    "message": "unsupported pre-1.0 directory: recreate it with plangraph takeover",
+    "message": "unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
     "code": "PRE_1_0"
    }
   ],

@@ -70,7 +70,7 @@ test('identity list says 0 mapped for an empty map and lists several entries in 
   assert.ok(text.indexOf('jira:a sam1') < text.indexOf('jira:b kai') && text.indexOf('jira:b kai') < text.indexOf('jira:c sam2'));
 });
 
-test('identity-map without a ref or a person is a usage error', async () => {
+test('record link person without a ref or a person is a usage error', async () => {
   const w = idWorld([]);
   for (const pos of [[], ['jira:a'], ['', 'sam1'], ['jira:a', '']]) await assert.rejects(async () => call(idMapCmds, 'identity-map', w.ctx, pos), usage);
   await assert.rejects(async () => call(idMapCmds, 'identity-map', w.ctx, ['jira:a', 'nobody']), (e: unknown) => usage(e) && /unknown person nobody/.test((e as Error).message));
@@ -78,7 +78,7 @@ test('identity-map without a ref or a person is a usage error', async () => {
   assert.equal(fs.existsSync(path.join(w.dir, 'cache/identities.json')), false);
 });
 
-test('flow-link refuses a bad SYS, a bad XID and an XID with two dots, and writes nothing', async () => {
+test('flow link refuses a bad SYS, a bad XID and an XID with two dots, and writes nothing', async () => {
   const f = flowFixture({ n: 3 });
   const before = fs.readdirSync(f.dir).sort();
   assert.equal(await run(f, linkCmds, 'flow-link', ['T-1', 'Jira', 'ABC-1']), 2);
@@ -100,7 +100,7 @@ test('flow-link refuses a bad SYS, a bad XID and an XID with two dots, and write
 test('report writes the files and says nothing about a forecast when the history cannot be read', async () => {
   const d = copy();
   fs.mkdirSync(path.join(d, '.plangraph', 'history.jsonl')); // not a regular file: reading it throws, the forecast tag falls back to "not computed"
-  const r = await cli(d, ['report']);
+  const r = await cli(d, ['docs', 'report']);
   assert.equal(r.code, 0, r.err.join('|'));
   assert.match(r.out.join('\n'), /^wrote \.plangraph\/report\.md and \.plangraph\/report\.html /);
   assert.ok(fs.existsSync(path.join(d, '.plangraph', 'report.md')));

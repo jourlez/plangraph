@@ -1,6 +1,6 @@
-$ plangraph jira-text
+$ plangraph ingest jira text
 exit: 2
 --- stdout
 --- stderr
-error: usage: plangraph jira-text KEY... --out DIR [--from-json FILE]
-try: plangraph explain jira-text
+error: usage: plangraph ingest jira text KEY... --out DIR [--from-json FILE]
+try: plangraph explain ingest jira text

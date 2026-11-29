@@ -167,7 +167,7 @@ export function scaffold(ws: string, c: Pick<EvalCase, 'fixture'>, { suite, rcDi
   if (git(ws, ['init', '-q'], env).status !== 0) throw new Error('git init failed in the workspace');
   git(ws, ['add', '-A'], env);
   if (git(ws, ['commit', '-qm', 'fixture'], env).status !== 0) throw new Error('git commit failed in the workspace');
-  if (c.fixture.plangraph && spawnSync(process.execPath, [brainBin, 'build'], { cwd: ws, env, encoding: 'utf8', timeout: 300000 }).status !== 0) throw new Error('plangraph build failed in the workspace');
+  if (c.fixture.plangraph && spawnSync(process.execPath, [brainBin, 'maintain', 'build'], { cwd: ws, env, encoding: 'utf8', timeout: 300000 }).status !== 0) throw new Error('plangraph build failed in the workspace');
   return dir;
 }
 

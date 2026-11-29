@@ -35,14 +35,14 @@ What it does not find: a name that sits in the value of a field of another node 
 git grep -n -i -- 'the person' -- .plangraph docs
 ```
 
-Also search generated documents (`docs/plangraph/`, which is git-ignored unless `docs.commit` is true; regenerate with `plangraph docs-build` after the plan is clean) and your Jira, GitHub and Confluence data, which plangraph only reads.
+Also search generated documents (`docs/plangraph/`, which is git-ignored unless `docs.commit` is true; regenerate with `plangraph docs build` after the plan is clean) and your Jira, GitHub and Confluence data, which plangraph only reads.
 
 ## Procedure for the current tree
 
 1. Run `eraseNode` for the person's node id and for each tracker id (`jira:...`, `github:...`) you know, and the `git grep` above for the name and email.
-2. Edit the files it lists. Replace the person in `owner` and `by` fields with a neutral value that still keeps the plan valid (for example another person, or an id such as `former-member`), delete the node file, and remove the `links` and `xrefs` lines that point to it. Event, run and schedule files are append-only for plangraph, not for you: you may rewrite a line by hand. Keep each file sorted and canonical; `plangraph fmt` rewrites what is not canonical.
+2. Edit the files it lists. Replace the person in `owner` and `by` fields with a neutral value that still keeps the plan valid (for example another person, or an id such as `former-member`), delete the node file, and remove the `links` and `xrefs` lines that point to it. Event, run and schedule files are append-only for plangraph, not for you: you may rewrite a line by hand. Keep each file sorted and canonical; `plangraph maintain fmt` rewrites what is not canonical.
 3. Run `plangraph check`. A `DANGLING_LINK` means a link still points at the removed node.
-4. Delete the local cache (`plangraph uninstall --yes` removes `cache/` and the index) and rebuild with `plangraph build`. The cache can hold tracker data (names, assignees) that was never committed but is on your disk.
+4. Delete the local cache (`plangraph setup uninstall --yes` removes `cache/` and the index) and rebuild with `plangraph maintain build`. The cache can hold tracker data (names, assignees) that was never committed but is on your disk.
 5. Commit. This removes the person from the tree at that commit and every later one.
 
 ## History

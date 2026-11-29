@@ -1,6 +1,6 @@
-$ plangraph whatif --relieve Ana --sprint 3 --write
+$ plangraph try --relieve Ana --sprint 3 --write
 exit: 2
 --- stdout
 --- stderr
-error: --relieve is a dry run: --to, --apply-plan and --write are not supported (it prints the whatif command of each move)
-try: plangraph explain whatif
+error: try only simulates; use record repair to change the plan
+try: plangraph explain try

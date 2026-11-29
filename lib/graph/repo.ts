@@ -1,4 +1,4 @@
-// Pure parsers behind `plangraph repo scan` (docs/superpowers/plans/2026-11-25-graph-v2-amendment.md section 3.10): allowlisted file text in, one canonical
+// Pure parsers behind `plangraph ingest repos` (docs/superpowers/plans/2026-11-25-graph-v2-amendment.md section 3.10): allowlisted file text in, one canonical
 // repos.jsonl row out. No I/O. Scanned text is untrusted data: only allowlisted tokens (enums, short names matched by a strict pattern, person ids
 // already in people.jsonl) reach the row; nothing else from a file is copied.
 import { createHash } from 'node:crypto';

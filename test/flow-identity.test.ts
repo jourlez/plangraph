@@ -61,7 +61,7 @@ test('m5: done by a non-holder is refused too; a non-held state is open to every
   assert.equal(open.state, 'ready');
 });
 
-test('m5: flow-progress, flow-done and flow-claim by another actor exit 2 naming the holder; --force goes through and is recorded', async () => {
+test('m5: flow progress, flow done and flow claim by another actor exit 2 naming the holder; --force goes through and is recorded', async () => {
   const f = flowFixture({ n: 3 });
   assert.equal(await run(f, claim, 'flow-claim', ['T-1'], { by: 'ana' }), 0);
   assert.equal(await run(f, progress, 'flow-progress', ['T-1'], { to: 'in_progress', by: 'ben' }), 2);

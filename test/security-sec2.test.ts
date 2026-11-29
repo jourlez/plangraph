@@ -90,27 +90,27 @@ test('I1: doctor --fix --alias refuses inside Claude Code and writes nothing', a
     const root = repo(), c = cfgWith(root); fs.writeFileSync(c.file, JSON.stringify({ aliases: { work: { cloud_id: CLOUD, repos: [] } } }));
     const before = fs.readFileSync(c.file, 'utf8'); let reads = 0;
     const stdin: Stdin = { isTTY: true, read() { reads++; return CLOUD; }, readTty() { reads++; return CLOUD; } };
-    const res = await run(['doctor', '--fix', '--alias', 'work'], root, envFor(c.dir, { [k]: '1' }), stdin);
+    const res = await run(['setup', 'doctor', '--fix', '--alias', 'work'], root, envFor(c.dir, { [k]: '1' }), stdin);
     assert.equal(res.code, 2, res.text); assert.match(res.err, /approve it in your own terminal outside Claude Code/);
     assert.equal(reads, 0); assert.equal(fs.readFileSync(c.file, 'utf8'), before);
   }
 });
 test('I1: the typed host comes from readTty when the terminal offers it, never from read or readLine; a tty that cannot open refuses', async () => {
   const root = repo(), c = cfgWith(root); fs.writeFileSync(c.file, JSON.stringify({ aliases: { work: { cloud_id: CLOUD } } }));
-  const env = envFor(c.dir); assert.equal((await run(['init'], root, env, { isTTY: false, read: () => '' })).code, 0);
+  const env = envFor(c.dir); assert.equal((await run(['setup', 'init'], root, env, { isTTY: false, read: () => '' })).code, 0);
   const bad: Stdin = { isTTY: true, read() { throw new Error('fd 0'); }, readLine() { throw new Error('fd 0'); }, readTty() { throw new Error('ENXIO'); } };
-  const no = await run(['doctor', '--fix', '--alias', 'work'], root, env, bad);
+  const no = await run(['setup', 'doctor', '--fix', '--alias', 'work'], root, env, bad);
   assert.equal(no.code, 2); assert.match(no.err, /could not open the terminal \(\/dev\/tty\)/);
   assert.deepEqual(JSON.parse(fs.readFileSync(c.file, 'utf8')).aliases.work.repos ?? [], []);
   const ok: Stdin = { isTTY: true, read() { throw new Error('fd 0'); }, readLine() { throw new Error('fd 0'); }, readTty: () => CLOUD };
-  assert.equal((await run(['doctor', '--fix', '--alias', 'work'], root, env, ok)).code, 0);
+  assert.equal((await run(['setup', 'doctor', '--fix', '--alias', 'work'], root, env, ok)).code, 0);
   assert.deepEqual(JSON.parse(fs.readFileSync(c.file, 'utf8')).aliases.work.repos, [keyOf(root)]);
 });
 test('I1: the documentation states the limit and the deny rule', () => {
   const dir = path.resolve(import.meta.dirname, '..');
   for (const f of ['docs/JIRA.md', 'SECURITY.md']) {
     const t = fs.readFileSync(path.join(dir, f), 'utf8');
-    assert.ok(t.includes('pty-capable agent'), f); assert.ok(t.includes('Bash(plangraph doctor --fix*)'), f);
+    assert.ok(t.includes('pty-capable agent'), f); assert.ok(t.includes('Bash(plangraph setup doctor --fix*)'), f);
   }
   const sec = fs.readFileSync(path.join(dir, 'SECURITY.md'), 'utf8');
   assert.match(sec, /Alias approval/); assert.match(sec, /keyed by the git common directory/); assert.match(sec, /D16/);

@@ -7,7 +7,7 @@
 
   plangraph-solve-run --out schedule.json [--end 14] [--time 400] [--workers 10] [--seed 1] [--deterministic]
                   [--baseline current|v2|<archive>] [--freeze K1,K2] [--freeze-file f.json] [--jsonl-dir DIR] [--lns] [--decompose]
-  plangraph schedule-load schedule.json <archive-name>
+  plangraph maintain schedule schedule.json <archive-name>
 
 Strict handoff rule: sprint[consumer] >= sprint[producer] + (owner differs ? 1 : 0).
 Stages (lexicographic, each later stage keeps the optimum of the earlier ones as a constraint):
@@ -20,7 +20,7 @@ Repair mode (whatif repair suggestion, docs/SOLVER.md): --repair KEY --repair-to
 Status is honest: OPTIMAL only when every stage was proved; FEASIBLE otherwise (gap and bound reported); INFEASIBLE; UNKNOWN; MODEL_INVALID.
 Exit codes: 0 ok (proved, or feasible within the target end sprint), 1 infeasible, 2 usage / invalid model, 3 solver not installed,
 4 target end sprint missed (schedule still written), 5 unknown (no schedule found), 6 independent verifier rejected the result (nothing written).
-Output: --out is the JSON array [{item, owner, sprint}] that `plangraph schedule-load` reads; metadata goes to <out>.meta.json
+Output: --out is the JSON array [{item, owner, sprint}] that `plangraph maintain schedule` reads; metadata goes to <out>.meta.json
 (or into {"schedule":..., "meta":...} with --format object).
 """
 import argparse, copy, errno, hashlib, heapq, io, json, math, os, random, re, sqlite3, stat, subprocess, sys, tempfile, threading, time, urllib.parse
@@ -202,7 +202,7 @@ def index_order(t):
 
 def schema_kind(db):
     """src/db.ts schemaKind: 'current' (every table, plus exactly the two views with their exact SQL), 'prev' (0.4.0: no obs table), 'older' (only the eight tables of
-    0.3.0 and no view: an index built before the graph existed) or None. Only the tables, columns and indexes `plangraph build` writes; no
+    0.3.0 and no view: an index built before the graph existed) or None. Only the tables, columns and indexes `plangraph maintain build` writes; no
     other view, trigger, virtual table or hidden column."""
     objects = list(db.execute('SELECT type, name, tbl_name, sql FROM sqlite_master'))
     current = any(typ == 'table' and name in INDEX_TABLES and name not in V1_TABLES for typ, name, _, _ in objects)
@@ -251,9 +251,9 @@ def open_index(dbp):
     """Open the index READ-ONLY with src/db.ts openIndex's guards: a regular file (never a symlink or FIFO; checked by our own non-blocking,
     non-following open), no SQLite sidecar beside it (a hot journal would be replayed by a read-write open), the schema allowlist, and the
     content digest. Residual, as in openIndex: SQLite opens the path again after the check."""
-    def refuse(what): return invalid(f'{what}: run `plangraph build`')
+    def refuse(what): return invalid(f'{what}: run `plangraph maintain build`')
     try: pre = os.lstat(dbp)
-    except FileNotFoundError: raise invalid('index not found (run `plangraph build`)')
+    except FileNotFoundError: raise invalid('index not found (run `plangraph maintain build`)')
     if stat.S_ISLNK(pre.st_mode): raise refuse('the index is a symlink, not a regular file')
     if not stat.S_ISREG(pre.st_mode): raise refuse('the index is not a regular file')
     try: fd = os.open(dbp, os.O_RDONLY | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_NOFOLLOW', 0))
@@ -271,7 +271,7 @@ def open_index(dbp):
     try:
         try: kind = schema_kind(db)
         except sqlite3.Error: kind = None
-        if not kind: raise refuse('the index has an unexpected schema (not built by plangraph build)')
+        if not kind: raise refuse('the index has an unexpected schema (not built by plangraph maintain build)')
         row = db.execute('SELECT v FROM index_meta WHERE k = ?', (CONTENT_KEY,)).fetchone() if 'index_meta' in {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")} else None
         if row is None: raise refuse('the index has no integrity digest (built by an older plangraph)')
         try: got = content_digest(db, V1_TABLES if kind == 'older' else tuple(t for t in INDEX_TABLES if t != 'obs') if kind == 'prev' else None)
@@ -318,7 +318,7 @@ def load_raw(a):
 
 def gate_rows(cfg, sprints):
     """The fact verify() needs for SPRINT_CLOSED, mirroring lib/graph/blockers.ts closedSprintRow: cfg gets `_closed_sprints` (a private key:
-    prepare() reads it and the input hash does not). BLOCKED is a warning in plangraph verify, so the solver neither checks nor avoids it."""
+    prepare() reads it and the input hash does not). BLOCKED is a warning in plangraph check --independent, so the solver neither checks nor avoids it."""
     cfg['_closed_sprints'] = sorted(n for n, st in sprints if isinstance(n, int) and not isinstance(n, bool) and str(st if st is not None else '').lower() == 'closed')
 
 
@@ -363,7 +363,7 @@ def us(pr, v):
 
 
 def over(load, cap, nd):
-    """Capacity rule on scaled integers. `plangraph verify` sums story points as binary floats, so a cell holding a story point that is not
+    """Capacity rule on scaled integers. `plangraph check --independent` sums story points as binary floats, so a cell holding a story point that is not
     exactly a binary float (0.1, 2.6) may round above an exact tie (0.1 + 0.2 > 0.3): such a cell must stay strictly below its capacity."""
     return load > cap or (nd and load == cap)
 

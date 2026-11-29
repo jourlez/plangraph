@@ -1,5 +1,5 @@
-// Index content integrity: `plangraph build` stores a sha256 digest of every table of plangraph.sqlite (canonical row order) in index_meta, and
-// openIndex verifies it, so a row edited directly inside the sqlite file is refused (DATA, exit 2, hint `plangraph build`) instead of being
+// Index content integrity: `plangraph maintain build` stores a sha256 digest of every table of plangraph.sqlite (canonical row order) in index_meta, and
+// openIndex verifies it, so a row edited directly inside the sqlite file is refused (DATA, exit 2, hint `plangraph maintain build`) instead of being
 // served. The legitimate index writers (whatif --write, schedule-load, export's fingerprint stamp) re-stamp the digest.
 // NOT covered: a deliberate forger who recomputes the digest after editing (the digest is unkeyed; docs/CONTRACT.md says so).
 import test, { after } from 'node:test';
@@ -23,7 +23,7 @@ const run = (cwd: string, args: string[]) => spawnSync(process.execPath, [BRAIN,
 function repo() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-integrity-')); tmps.push(d);
   execFileSync('git', ['init', '-q'], { cwd: d });
-  assert.equal(run(d, ['init']).status, 0);
+  assert.equal(run(d, ['setup', 'init']).status, 0);
   const b = path.join(d, '.plangraph');
   const put = (f: string, rows: object[]) => fs.writeFileSync(path.join(b, f), jl(rows));
   put('tickets.jsonl', [{ key: 'T-1', summary: 'one', sp: 3, v2_owner: 'Ana', v2_sprint: 1 }, { key: 'T-2', summary: 'two', sp: 2, v2_owner: 'Ana', v2_sprint: 1 }]);
@@ -44,7 +44,7 @@ function repo() {
   fs.mkdirSync(path.join(b, 'cache'));
   put('cache/generic.jsonl', [{ sys: 'x-demo', xid: 'item-1', type: 'x-demo.item', fields: { state: 'open' }, links: [], fp: '0123456789abcdef', seen: '2026-11-26' }]);
   adoptPlanDir(b);
-  assert.equal(run(d, ['build']).status, 0);
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
   return { d, b, file: path.join(b, INDEX_FILE) };
 }
 const edit = (file: string, sql: string) => { const db = new DatabaseSync(file); try { db.exec(sql); } finally { db.close(); } };
@@ -74,21 +74,21 @@ test('every table has a direct-edit case', () => {
 });
 
 for (const [table, sql] of Object.entries(EDITS)) {
-  test(`a direct UPDATE of ${table} inside plangraph.sqlite is refused on open (DATA, plangraph build hint), by the CLI (exit 2) and the hook (silent)`, () => {
+  test(`a direct UPDATE of ${table} inside plangraph.sqlite is refused on open (DATA, plangraph maintain build hint), by the CLI (exit 2) and the hook (silent)`, () => {
     const { d, b, file } = repo();
     { using h = openIndex(file, { dir: b }); assert.equal(h.stale, false); }
     edit(file, sql);
     for (const opts of [{ dir: b }, {}, { readOnly: false }]) {
       assert.throws(() => openIndex(file, opts), (e) => e instanceof PlangraphError && e.code === 'DATA'
-        && e.message === 'the index content does not match its integrity digest (it was edited outside plangraph)' && e.hint === 'run `plangraph build` to rebuild it', JSON.stringify(opts));
+        && e.message === 'the index content does not match its integrity digest (it was edited outside plangraph)' && e.hint === 'run `plangraph maintain build` to rebuild it', JSON.stringify(opts));
     }
     const r = run(d, ['ticket', 'T-1']);
     assert.equal(r.status, 2, r.stdout);
     assert.equal(r.stdout, '');
-    assert.equal(r.stderr, 'error: the index content does not match its integrity digest (it was edited outside plangraph)\ntry: plangraph build\n');
-    const hook = run(d, ['card', '--if-present']);
+    assert.equal(r.stderr, 'error: the index content does not match its integrity digest (it was edited outside plangraph)\ntry: plangraph maintain build\n');
+    const hook = run(d, ['maintain', 'card', '--if-present']);
     assert.deepEqual([hook.status, hook.stdout], [0, '']);
-    assert.equal(run(d, ['build']).status, 0); // the text is the truth: a rebuild repairs it
+    assert.equal(run(d, ['maintain', 'build']).status, 0); // the text is the truth: a rebuild repairs it
     assert.equal(run(d, ['ticket', 'T-1']).status, 0);
   });
 }
@@ -122,15 +122,15 @@ test('an index without a digest (an older build) is flagged stale and query-only
   assert.equal(r.status, 0); assert.match(r.stderr, /STALE/);
 });
 
-test('legitimate index writes re-stamp the digest: whatif --write, schedule-load and export leave a verifiable index', () => {
+test('legitimate index writes re-stamp the digest: record repair, maintain schedule and export leave a verifiable index', () => {
   const { d, b, file } = repo();
-  let r = run(d, ['whatif', 'T-2', '--sprint', '2', '--write', '--apply-plan']);
+  let r = run(d, ['record', 'repair', 'T-2', '--sprint', '2']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   { using h = openIndex(file, { dir: b }); assert.equal((h.get("SELECT sprint FROM schedule WHERE key='T-2' AND version='current'") as { sprint: unknown }).sprint, 2); } // T-2 is scheduled in the fixture
   fs.writeFileSync(path.join(d, 's.json'), JSON.stringify([{ item: 'T-1', owner: 'Ana', sprint: 1 }, { item: 'T-2', owner: 'Ana', sprint: 3 }]));
-  r = run(d, ['schedule-load', 's.json', 'old']); assert.equal(r.status, 0, r.stderr);
+  r = run(d, ['maintain', 'schedule', 's.json', 'old']); assert.equal(r.status, 0, r.stderr);
   { using h = openIndex(file, { dir: b }); assert.equal(h.stale, false); }
-  r = run(d, ['export']); assert.equal(r.status, 0, r.stderr);
+  r = run(d, ['maintain', 'export']); assert.equal(r.status, 0, r.stderr);
   { using h = openIndex(file, { dir: b }); assert.equal(h.stale, false); }
   assert.equal(run(d, ['ticket', 'T-2']).status, 0);
 });

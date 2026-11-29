@@ -1,5 +1,5 @@
 // The observation cache rows (docs/superpowers/plans/2026-11-25-graph-v2-amendment.md section 3.3): the cheap half of the provider seam, imported by
-// src/db.ts at start-up, so it holds no reader of any tracker. lib/graph/provider.ts (the providers themselves) is loaded only by `plangraph import`.
+// src/db.ts at start-up, so it holds no reader of any tracker. lib/graph/provider.ts (the providers themselves) is loaded only by `plangraph ingest saved`.
 import { EXT_REL_RE, isNodeType, sysOk, xidOk } from './files.ts';
 
 export const MAX_FIELDS = 40, MAX_LINKS = 100, TEXT = 200;

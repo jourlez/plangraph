@@ -1,4 +1,4 @@
-// exportDoc: neutral blocks for remote mirrors, and the docs-publish skill file.
+// exportDoc: neutral blocks for remote mirrors, and the report skill and its mirrors reference.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -90,17 +90,19 @@ test('loadExtras reads the stores that exist and leaves the rest empty', () => {
   assert.deepEqual(loadExtras({ exists: () => false, readKind: () => { throw new Error('must not read'); } } as never), {});
 });
 
-const SKILL = path.join(import.meta.dirname, '../skills/docs-publish/SKILL.md');
-test('the docs-publish skill: name, description under 1,024 characters leading with publish, mirror, Confluence, body under 500 lines', () => {
+const SKILL = path.join(import.meta.dirname, '../skills/report/SKILL.md');
+const MIRRORS = path.join(import.meta.dirname, '../skills/report/references/mirrors.md');
+test('the report skill: name, description under 1,024 characters that names publishing, mirror and Confluence in that order, body under 500 lines; the mirror rules live in its reference', () => {
   const t = fs.readFileSync(SKILL, 'utf8');
   const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(t);
   assert.ok(m);
   const fm = m[1]!;
-  assert.match(fm, /^name: docs-publish$/m);
+  assert.match(fm, /^name: report$/m);
   const desc = /^description: (.*)$/m.exec(fm)![1]!;
   assert.ok(desc.length < 1024, String(desc.length));
-  assert.match(desc, /^(Use to )?publish/i);
-  assert.ok(desc.indexOf('mirror') > 0 && desc.indexOf('Confluence') > desc.indexOf('mirror'));
+  assert.ok(desc.indexOf('publish') > 0);
+  assert.ok(desc.indexOf('mirror') > desc.indexOf('publish') && desc.indexOf('Confluence') > desc.indexOf('mirror'));
   assert.ok(m[2]!.split('\n').length < 500);
-  for (const s of ['writeMode', 'SUGGEST', 'version.number', '409', 'Mirror of <repo path> at <fp>. Edit the source.']) assert.ok(t.includes(s), s);
+  const ref = fs.readFileSync(MIRRORS, 'utf8');
+  for (const s of ['writeMode', 'SUGGEST', 'version.number', '409', 'Mirror of <repo path> at <fp>. Edit the source.']) assert.ok(ref.includes(s), s);
 });

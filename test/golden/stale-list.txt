@@ -1,4 +1,4 @@
-$ plangraph stale --ref HEAD --list
+$ plangraph check --stale --ref HEAD --list
 exit: 0
 --- stdout
 stale vs HEAD (<SHA7>): 21 of 21 need re-audit {"plan":1,"files":1,"producer_changed":20} | not checked: jira

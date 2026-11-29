@@ -46,22 +46,22 @@ function whatifData(W: WhatifLib, r: ReturnType<WhatifLib['whatif']>, key: strin
   const repairable = (r.ok || (g && !g.none)) && !r.reasons.some((x) => W.HARD.has(x.code) || (x.code === 'BLOCKED' && !x.warn)) && (v.sprint === undefined || v.sprint >= 0);
   // a suggestion was searched with slip allowed: its --apply-plan runs the same search (--slip), or it would not find the same repair
   const need = (f: typeof FLAGS[number]) => v[f] || (f === 'slip' && !r.ok && g && !g.none);
-  const apply = repairable ? nextCommand(['whatif', [key], ...(v.to !== undefined ? ['--to', [v.to]] : []), ...(v.sprint !== undefined ? ['--sprint', String(v.sprint)] : []), ...FLAGS.filter(need).map((f) => `--${f}`), '--apply-plan']) : null;
+  const apply = repairable ? nextCommand(['record', 'repair', [key], ...(v.to !== undefined ? ['--to', [v.to]] : []), ...(v.sprint !== undefined ? ['--sprint', String(v.sprint)] : []), ...FLAGS.filter(need).map((f) => `--${f}`), '--dry-run']) : null;
   return { data, next: nextList([apply, known ? nextCommand(['ticket', [key], '-v']) : null]) };
 }
 // --relieve PERSON --sprint N: a read-only search (lib/whatif.ts relieve) for the smallest valid set of single-ticket moves that brings that
-// cell to <= cap; it prints the exact `plangraph whatif` dry-run command of each move and never writes (--to, --apply-plan, --write refused).
+// cell to <= cap; it prints the exact `plangraph try` dry-run command of each move and never writes (--to, --apply-plan, --write refused).
 // Exit 0 when relief was found or none is needed, 1 when none was found. Names and keys are one sanitized line; commands are shell-safe.
 function relieveCmd(ctx: Ctx, args: Args<WhatifValues>, W: WhatifLib, model: Model): number {
   const v = args.values, out = ctx.io.out, sprint = (v.sprint as number), s = (x: unknown, n = 60) => oneLine(x ?? '', n); // whatif checked --sprint before the call
   const person = W.resolvePerson(model, v.relieve as string); // whatif calls relieveCmd only when --relieve was given
-  if (person === null) throw new PlangraphError('USAGE', '--relieve matches no single person in the plan (exact, case-insensitive or a unique first name)', { hint: `\`plangraph sprint ${sprint}\` lists its owners` });
+  if (person === null) throw new PlangraphError('USAGE', '--relieve matches no single person in the plan (exact, case-insensitive or a unique first name)', { hint: `\`plangraph status --sprint ${sprint}\` lists its owners` });
   const r = W.relieve(model, { person, sprint }, { allowEarlier: Boolean(v.earlier), allowOwnerChange: Boolean(v['owner-change']) });
-  const cmd = (m: ReturnType<WhatifLib['relieve']>['moves'][number]) => nextCommand(['whatif', [m.key], ...(m.to.owner !== m.from.owner ? ['--to', [m.to.owner]] : []), '--sprint', String(m.to.sprint)]);
+  const cmd = (m: ReturnType<WhatifLib['relieve']>['moves'][number]) => nextCommand(['try', [m.key], ...(m.to.owner !== m.from.owner ? ['--to', [m.to.owner]] : []), '--sprint', String(m.to.sprint)]);
   const limit = verbose(args) ? 100 : 15, keys = verbose(args) ? 50 : 5;
   for (const line of W.renderRelieve(r, { cmd, limit, keys, name: (x: unknown) => s(x), key: (x: unknown) => s(x, 120) })) out(line);
   const flags = (['earlier', 'owner-change'] as const).filter((f) => !v[f] && !(f === 'earlier' && sprint <= r.first)); // no earlier sprint than first_sprint
-  const retry = flags.map((f) => nextCommand(['whatif', '--relieve', [person], '--sprint', String(sprint), ...FLAGS.filter((g) => v[g] && g !== 'strict').map((g) => `--${g}`), `--${f}`]));
+  const retry = flags.map((f) => nextCommand(['try', '--relieve', [person], '--sprint', String(sprint), ...FLAGS.filter((g) => v[g] && g !== 'strict').map((g) => `--${g}`), `--${f}`]));
   const rs = (a: ReturnType<WhatifLib['relieve']>['reasons']) => a.map((x) => ({ code: x.code, keys: x.keys.slice(0, 2000).map((k: unknown) => s(k, 120)), ...(x.code === 'NOT_ENOUGH' ? { freeable: x.freeable, needed: x.needed } : {}), ...(x.code === 'NO_ROOM' ? { room: x.room, needed: x.needed } : {}) }));
   ctx.io.data?.({
     relieve: { person: s(person), sprint }, status: r.status, load: r.load, cap: r.cap, after: r.after, slip: r.slip, ownerChanges: r.ownerChanges, order: r.order, searchComplete: r.searchComplete, budget: r.budget, nodes: r.nodes, allowed: r.allowed,
@@ -75,7 +75,7 @@ function relieveCmd(ctx: Ctx, args: Args<WhatifValues>, W: WhatifLib, model: Mod
 function findCmd(ctx: Ctx, args: Args<WhatifValues>, W: WhatifLib, model: Model, key: string, gate: { items: readonly PlanRecord[]; asOf: string }): number {
   const v = args.values, s = (x: unknown, n = 60) => oneLine(x ?? '', n);
   const r = W.findSlots(model, key, { allowEarlier: Boolean(v.earlier), allowOwnerChange: Boolean(v['owner-change']), strict: Boolean(v.strict), ...gate });
-  const cmd = (x: ReturnType<WhatifLib['findSlots']>['slots'][number]) => nextCommand(['whatif', [key], ...(x.sameOwner ? [] : ['--to', [x.owner]]), '--sprint', String(x.sprint)]);
+  const cmd = (x: ReturnType<WhatifLib['findSlots']>['slots'][number]) => nextCommand(['try', [key], ...(x.sameOwner ? [] : ['--to', [x.owner]]), '--sprint', String(x.sprint)]);
   for (const line of W.renderFind(r, { cmd, top: verbose(args) ? 20 : 5, name: (x: unknown) => s(x), key: (x: unknown) => s(x, 120) })) ctx.io.out(line);
   ctx.io.data?.({
     key: s(key, 120), status: r.status, from: r.from ? { owner: s(r.from.owner), sprint: r.from.sprint } : null, tried: r.tried, valid: r.valid, allowed: r.allowed, searchComplete: r.searchComplete,
@@ -88,17 +88,17 @@ function findCmd(ctx: Ctx, args: Args<WhatifValues>, W: WhatifLib, model: Model,
 async function whatif(ctx: Ctx, args: Args<WhatifValues>): Promise<number> {
   const v = args.values, key = args.positionals[0];
   if (v.relieve !== undefined) {
-    if (key !== undefined) throw usage('whatif takes a KEY or --relieve NAME, not both');
-    if (v.to !== undefined || v['apply-plan'] || v.write) throw usage('--relieve is a dry run: --to, --apply-plan and --write are not supported (it prints the whatif command of each move)');
+    if (key !== undefined) throw usage('try takes a KEY or --relieve NAME, not both');
+    if (v.to !== undefined || v['apply-plan'] || v.write) throw usage('--relieve is a dry run: --to, --apply-plan and --write are not supported (it prints the try command of each move)');
     if (v.sprint === undefined) throw usage('--relieve needs --sprint N');
-  } else if (key === undefined) throw usage('whatif needs a KEY, or --relieve NAME --sprint N');
-  if (v.find && (v.relieve !== undefined || v.to !== undefined || v.sprint !== undefined || v['apply-plan'] || v.write)) throw usage('--find is a dry run over every slot of KEY: --to, --sprint, --relieve, --apply-plan and --write are not supported (it prints the whatif command of each slot)');
+  } else if (key === undefined) throw usage('try needs a KEY, or --relieve NAME --sprint N');
+  if (v.find && (v.relieve !== undefined || v.to !== undefined || v.sprint !== undefined || v['apply-plan'] || v.write)) throw usage('--find is a dry run over every slot of KEY: --to, --sprint, --relieve, --apply-plan and --write are not supported (it prints the try command of each slot)');
   const W = await import('../../lib/whatif.ts'), model = modelFromDb(ctx), out = ctx.io.out;
   const mv = { key, to: v.to, sprint: v.sprint };
   // the schema refuses both at build time; an index built by an older version may still hold them, and whatif must not crash on bad data
   const badSprint = [...model.sched.values()].some((p) => p.sprint != null && !Number.isSafeInteger(p.sprint));
   if (badSprint || [...model.tickets.values()].some((t) => t.sp != null && !(Number.isFinite(t.sp) && t.sp >= 0))) {
-    throw dataError('the index holds a sprint that is not a whole number or a negative sp', 'fix schedule.jsonl / tickets.jsonl, then `plangraph build` (it names the line)');
+    throw dataError('the index holds a sprint that is not a whole number or a negative sp', 'fix schedule.jsonl / tickets.jsonl, then `plangraph maintain build` (it names the line)');
   }
   const { items } = await readItems(ctx), asOf = ctx.now().toISOString().slice(0, 10);
   if (v.relieve !== undefined) return relieveCmd(ctx, args, W, model);
@@ -119,7 +119,7 @@ async function whatif(ctx: Ctx, args: Args<WhatifValues>): Promise<number> {
   out(`PLAN: ${r.moves.length} move(s), ${r.shifted} others shifted, ${r.ownerChanges} owner changes${r.searchComplete === false ? ' (search budget hit: not proven minimal)' : ''}`);
   const first = (o: unknown) => oneLine(String(o).split(' ')[0], 40);
   for (const m of r.moves) out(`${oneLine(m.key, 120)} ${first(m.from.owner)} S${oneLine(m.from.sprint, 20)} > ${first(m.to.owner)} S${oneLine(m.to.sprint, 20)}`);
-  if (!v.write) { out('(dry run: add --write to change the index, then `plangraph export` to save it as text)'); return 0; }
+  if (!v.write) { out('(dry run: add --write to change the index, then `plangraph maintain export` to save it as text)'); return 0; }
   const V = await import('../../lib/verify.ts'), next = W.applyMoves(model.sched, r.moves);
   const before = new Set(V.verifyPlan(model).map((x) => x.code + x.key)), fresh = V.verifyPlan(model, next).filter((x) => !before.has(x.code + x.key));
   if (fresh.length) throw new PlangraphError('REFUSED', `refusing to write: the verifier found ${fresh.length} new violation(s)`);
@@ -131,11 +131,11 @@ async function whatif(ctx: Ctx, args: Args<WhatifValues>): Promise<number> {
     stampContent(db); // a legitimate index write: the content digest follows it
     db.exec('COMMIT');
   }
-  out('written to the index; run `plangraph export` to save it as text');
+  out('written to the index; run `plangraph maintain export` to save it as text');
   return 0;
 }
 
-// ---- keep the current plan under an archive name, load a new one (index only; `plangraph export` saves it as text) ----
+// ---- keep the current plan under an archive name, load a new one (index only; `plangraph maintain export` saves it as text) ----
 async function scheduleLoad(ctx: Ctx, args: Args): Promise<number> {
   const [file, archive] = args.positionals;
   if (!archive || archive === 'current' || archive.length > 200) throw usage('archive name must be non-empty, at most 200 characters and not "current"');
@@ -147,7 +147,7 @@ async function scheduleLoad(ctx: Ctx, args: Args): Promise<number> {
   // before the index is opened for writing (no override flag: unfreeze the ticket in the data first)
   const F = await import('../../lib/frozen.ts'), at = new Map((rows as SlotRow[]).map((r) => [r.item, r])); // every row was checked above
   const moved = [...F.frozenSlots(modelFromDb(ctx))].filter(([k, f]) => { const r = at.get(k); return !r || r.owner !== f.owner || r.sprint !== f.sprint; }).map(([k]) => k).sort();
-  if (moved.length) throw new PlangraphError('REFUSED', `refusing to load: the schedule moves ${moved.length} frozen ticket${moved.length === 1 ? '' : 's'} (${moved.slice(0, 10).map((k) => oneLine(k, 60)).join(' ')}${moved.length > 10 ? ` +${moved.length - 10} more` : ''}); a frozen ticket keeps its slot`, { hint: '`plangraph verify FILE` lists each one (FROZEN_MOVED)' });
+  if (moved.length) throw new PlangraphError('REFUSED', `refusing to load: the schedule moves ${moved.length} frozen ticket${moved.length === 1 ? '' : 's'} (${moved.slice(0, 10).map((k) => oneLine(k, 60)).join(' ')}${moved.length > 10 ? ` +${moved.length - 10} more` : ''}); a frozen ticket keeps its slot`, { hint: '`plangraph check --independent FILE` lists each one (FROZEN_MOVED)' });
   using db = openIndex(dbFile(ctx), { readOnly: false });
   if ((db.get('SELECT COUNT(*) c FROM schedule WHERE version=?', archive) as { c: number }).c) throw usage(`archive name already used: ${oneLine(archive, 80)}`); // COUNT(*) returns one row
   const people = new Set((db.all("SELECT DISTINCT v2_owner o FROM ticket WHERE v2_owner<>''") as Array<{ o: unknown }>).map((r) => r.o)); // the columns this SELECT names
@@ -161,7 +161,7 @@ async function scheduleLoad(ctx: Ctx, args: Args): Promise<number> {
     stampContent(db); // a legitimate index write: the content digest follows it
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw dataError(`schedule file could not be loaded: ${oneLine(String((e as Error).message).split('\n')[0], 160)}`); } // node:sqlite throws an Error
-  ctx.io.out(`loaded as current; previous plan kept as ${oneLine(archive, 200)}; run \`plangraph export\` to save it as text`);
+  ctx.io.out(`loaded as current; previous plan kept as ${oneLine(archive, 200)}; run \`plangraph maintain export\` to save it as text`);
   return 0;
 }
 
@@ -175,7 +175,7 @@ async function exportText(ctx: Ctx): Promise<number> {
     using d = openIndex(file, { readOnly: true, dir: ctx.dir });
     // A stale index means the text was edited after the build: exporting would silently overwrite those edits with the older index.
     // (schedule-load and whatif --write change only the index, so the fingerprint still matches and export goes ahead.)
-    if (d.stale) throw dataError('the index is stale: the text files changed since it was built, and export would overwrite them', 'run `plangraph build` first (it reads the text), then export');
+    if (d.stale) throw dataError('the index is stale: the text files changed since it was built, and export would overwrite them', 'run `plangraph maintain build` first (it reads the text), then export');
     for (const [t, order] of EXPORT) {
       const rows = (d.all(`SELECT * FROM ${t} ORDER BY ${order}`) as Array<Record<string, unknown>>).map((row) => { // one object per row
         // NULL in a known column means the field was absent: it stays absent. `extra` holds unknown fields and the exact values a column could
@@ -262,7 +262,7 @@ async function init(ctx: Ctx): Promise<number> {
   if (!store.exists('meta')) { store.writeKind('meta', []); changes.push(`created ${kindFile('meta')}`); } // the one plan file that stays a single file
   if (missing(fmt)) { try { S.writeFormat(dir, { format_version: S.FORMAT_VERSION, min_reader: S.FORMAT_VERSION, storage: 'entity' }); changes.push('created format.json'); } catch (e) { refuseWrite(e); } }
   if (existing) ctx.io.out(`already initialised: ${rel(ctx, dir)} (${changes.length ? changes.join('; ') : 'no changes'})`);
-  else ctx.io.out(`initialised ${rel(ctx, dir)}: edit config.json, then fill the plan with \`plangraph takeover\` (an existing project) or \`plangraph sp-ingest PLAN\` (a plan document), then \`plangraph build\``);
+  else ctx.io.out(`initialised ${rel(ctx, dir)}: edit config.json, then fill the plan with \`plangraph setup takeover\` (an existing project) or \`plangraph ingest plan PLAN\` (a plan document), then \`plangraph maintain build\``);
   // Print-only: plangraph never writes a repo's CLAUDE.md. Shown until a CLAUDE.md carries the steer.
   if (!claudeSteer(ctx).steered) ctx.io.outBlock(["suggested lines for this repo's CLAUDE.md (printed only, nothing written):", ...claudeSnippet(rel(ctx, dir))]);
   return 0;
@@ -295,7 +295,7 @@ async function approveAliasHere(ctx: Ctx, name: string): Promise<boolean> {
 async function doctor(ctx: Ctx, args: Args<{ fix?: boolean; alias?: string }>): Promise<number> {
   const S = await import('../../lib/store.ts'), out = ctx.io.out; let bad = 0;
   if (args.values.alias !== undefined) {
-    if (!args.values.fix) throw usage('--alias goes with --fix: plangraph doctor --fix --alias NAME');
+    if (!args.values.fix) throw usage('--alias goes with --fix: plangraph setup doctor --fix --alias NAME');
     if (!(await approveAliasHere(ctx, args.values.alias))) return 1;
   }
   const f = S.readFormat(ctx.dir);
@@ -333,20 +333,20 @@ async function doctorGraph(ctx: Ctx): Promise<void> {
   const cfg = ctx.config();
   listMore(out, r.files.capacity.filter((c) => c.sp !== capOf(cfg, c.person)).map((c) => `warning: capacity.jsonl: ${oneLine(c.person, 60)} sprint ${c.sprint} has ${c.sp} sp but config.json caps say ${capOf(cfg, c.person)}`), 5, (l) => l);
 }
-// Jira status line, info only (never changes the exit code, no network, no process, no secret read or printed): says whether `plangraph jira-pull`
-// is set up, so nobody has to guess. The Atlassian connector (MCP) is separate: `plangraph` never uses it, `plangraph integrations` cannot see it.
+// Jira status line, info only (never changes the exit code, no network, no process, no secret read or printed): says whether `plangraph ingest jira pull`
+// is set up, so nobody has to guess. The Atlassian connector (MCP) is separate: `plangraph` never uses it, `plangraph setup doctor --integrations` cannot see it.
 function doctorJira(ctx: Ctx): void {
   const out = ctx.io.out, env = ctx.env || {};
   let committed: JiraSettings | undefined; try { committed = ctx.config().jira as JiraSettings | undefined; } catch { return; /* a bad config is reported by the data checks */ } // config.json's jira block: PlanConfig does not type it
   let t: ReturnType<typeof resolveTenant>;
   try { t = resolveTenant(committed, ctx.root, env); } catch (e) {
-    if (e instanceof Error && e.name === 'JiraError' && ['bad_config', 'bad_input'].includes((e as Error & { code: string }).code)) out(`jira: invalid config: ${oneLine(e.message, 160)}; \`plangraph jira-pull\` refuses it (fix config.json "jira" or your projects entry; see docs/JIRA.md)`); // a JiraError has a code
+    if (e instanceof Error && e.name === 'JiraError' && ['bad_config', 'bad_input'].includes((e as Error & { code: string }).code)) out(`jira: invalid config: ${oneLine(e.message, 160)}; \`plangraph ingest jira pull\` refuses it (fix config.json "jira" or your projects entry; see docs/JIRA.md)`); // a JiraError has a code
     return;
   }
   const { jira: j, tenant, mode, registry: reg, entry: e, allowGeneric } = t;
   const set = (k: string) => String(env[k] || '').trim() !== '';
-  if (t.aliasProblem) out(`warning: ${oneLine(t.aliasProblem, 300)}; \`plangraph jira-pull\` refuses it`);
-  if (!j.jql && !j.cloud_id && !j.base_url) { out('jira: not configured (config.json "jira" is empty): `plangraph jira-pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it'); return; }
+  if (t.aliasProblem) out(`warning: ${oneLine(t.aliasProblem, 300)}; \`plangraph ingest jira pull\` refuses it`);
+  if (!j.jql && !j.cloud_id && !j.base_url) { out('jira: not configured (config.json "jira" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it'); return; }
   const tag = tenant ? siteTag(tenant) : '';
   let cred: string;
   if (!tenant) cred = 'tenant unknown (base_url or cloud_id missing)';
@@ -355,7 +355,7 @@ function doctorJira(ctx: Ctx): void {
   else if (allowGeneric) cred = set('JIRA_EMAIL') && set('JIRA_API_TOKEN') ? 'generic env JIRA_EMAIL + JIRA_API_TOKEN set' : set('JIRA_OP_REF') ? 'generic env JIRA_OP_REF set' : 'no credentials in env (OS keychain not checked)';
   else cred = `NO credential bound to ${tenant}: add it to ${reg.file} or set JIRA_EMAIL__${tag} and JIRA_API_TOKEN__${tag}`;
   out(`jira: ${mode}, tenant ${tenant || '?'}${t.alias ? ` (alias ${t.alias})` : ''}, jql ${j.jql ? 'set' : 'missing'}, ${cred}`);
-  if (tenant) out(`jira connector: use the Atlassian connector only if getAccessibleAtlassianResources lists ${tenant === (j.cloud_id || '').toLowerCase() ? `cloud id ${tenant}` : tenant}; otherwise use \`plangraph jira-pull\` (read-only) and make no Jira write`);
+  if (tenant) out(`jira connector: use the Atlassian connector only if getAccessibleAtlassianResources lists ${tenant === (j.cloud_id || '').toLowerCase() ? `cloud id ${tenant}` : tenant}; otherwise use \`plangraph ingest jira pull\` (read-only) and make no Jira write`);
   for (const p of reg.problems) out(`warning: ${oneLine(p, 160)} (${reg.file})`);
 }
 // The index is derived and machine-local (init writes `*.sqlite` and its sidecar patterns to the plan dir's .gitignore): a committed one goes stale for everyone
@@ -365,17 +365,17 @@ function trackedIndex(ctx: Ctx, name: string = INDEX_FILE): string {
   const relIdx = path.relative(ctx.root, path.join(ctx.dir, name)).split(path.sep).join('/');
   try { return ctx.git('--literal-pathspecs', 'ls-files', '-z', '--', checkRepoPath(relIdx)) ? oneLine(relIdx, 200) : ''; } catch { return ''; }
 }
-// Warnings only (the exit code is unchanged): a SQLite sidecar beside the index (every index command refuses it; `plangraph build` removes a
+// Warnings only (the exit code is unchanged): a SQLite sidecar beside the index (every index command refuses it; `plangraph maintain build` removes a
 // regular one), a committed sidecar (a journal in git is replayed by SQLite into whoever's index sits beside it, if plangraph did not refuse it),
-// and a plangraph-dir .gitignore that lacks the sidecar lines (`plangraph init` appends them). Names come from constants, never from the directory.
+// and a plangraph-dir .gitignore that lacks the sidecar lines (`plangraph setup init` appends them). Names come from constants, never from the directory.
 function doctorSidecars(ctx: Ctx): void {
   const out = ctx.io.out, base = path.join(ctx.dir, INDEX_FILE), shown = (p: string) => oneLine(path.relative(ctx.root, p).split(path.sep).join('/'), 200);
-  try { for (const [p] of sidecarsOf(base)) out(`warning: ${shown(p)}: a SQLite journal file beside the index; every index command refuses it until \`plangraph build\` removes it`); } catch { /* unreadable: skip */ }
+  try { for (const [p] of sidecarsOf(base)) out(`warning: ${shown(p)}: a SQLite journal file beside the index; every index command refuses it until \`plangraph maintain build\` removes it`); } catch { /* unreadable: skip */ }
   for (const s of SIDECARS) { const t = trackedIndex(ctx, INDEX_FILE + s); if (t) out(`warning: tracked journal: ${t} is committed; untrack it with \`git rm --cached ${t}\``); }
   const gi = path.join(ctx.dir, '.gitignore');
   let text = null; try { text = readCapped(gi, 1024 * 1024, { follow: false }); } catch { /* missing or refused */ }
   if (text !== null && missingIgnoreLines(text).length) {
-    out(`warning: ${shown(gi)} does not ignore the derived files (${IGNORE_LINES.join(', ')}): run \`plangraph init\` to add the missing lines`);
+    out(`warning: ${shown(gi)} does not ignore the derived files (${IGNORE_LINES.join(', ')}): run \`plangraph setup init\` to add the missing lines`);
   }
 }
 const listMore = (out: (line: string) => void, found: string[], max: number, line: (x: string) => string): void => { for (const x of found.slice(0, max)) out(line(x)); if (found.length > max) out(`  ... and ${found.length - max} more`); };
@@ -395,7 +395,7 @@ async function doctorWarnings(ctx: Ctx): Promise<void> {
   const gk = tools.gitkraken; if (gk.state !== 'absent') out(`gitkraken: ${oneLine(gk.state, 20)}${gk.version ? ` ${oneLine(gk.version, 64)}` : ''}: ${oneLine(gk.notes.find((n: string) => n.startsWith('logs every prompt')) ?? '', 200)}`);
   if (tools.openwolf.state === 'protocol-only') out('warning: openwolf: rules only: its hooks are not registered');
   // Info only (never a failure, never a write): a CLAUDE.md exists but does not steer plan questions to plangraph.
-  // Info only: OpenWolf's STATUS.md carries a plangraph line that is not the one `plangraph card --line` prints now (the handoff is older than the
+  // Info only: OpenWolf's STATUS.md carries a plangraph line that is not the one `plangraph maintain card --line` prints now (the handoff is older than the
   // data). Only when OpenWolf is active or protocol-only (disabled injects nothing); STATUS.md is read through readWolfFile (capped, no
   // symlink) and nothing from it is printed. Any failure (no plan data, an unreadable file) skips the check silently.
   if (tools.openwolf.state === 'active' || tools.openwolf.state === 'protocol-only') {
@@ -404,7 +404,7 @@ async function doctorWarnings(ctx: Ctx): Promise<void> {
       if (seen !== null) { const { cardLineText } = await import('./queries.ts'); if (seen !== await cardLineText(ctx)) out('info: OpenWolf STATUS.md mentions an older plangraph line: run /handoff'); }
     } catch { /* no plan data or an unreadable file: nothing to compare */ }
   }
-  const cs = claudeSteer(ctx); if (cs.exists && !cs.steered) out('info: CLAUDE.md does not steer plan questions to plangraph: `plangraph init` prints a 3-line snippet to add (nothing is written)');
+  const cs = claudeSteer(ctx); if (cs.exists && !cs.steered) out('info: CLAUDE.md does not steer plan questions to plangraph: `plangraph setup init` prints a 3-line snippet to add (nothing is written)');
 }
 
 const B = { type: 'boolean' };

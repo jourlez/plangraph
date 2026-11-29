@@ -182,7 +182,7 @@ test('DUPLICATE_NODE names the file and the id for every keyed file; an identica
   const shown: Record<string, string> = { 'people.jsonl': 'id Ana', 'sprints.jsonl': 'n 3', 'epics.jsonl': 'id E-1', 'repos.jsonl': 'id repo:a', 'capacity.jsonl': 'key Ana | 2', 'xrefs.jsonl': 'key ticket | T-1 | jira:acme | ABC-12' };
   for (const [f, [a, b]] of Object.entries(dup)) {
     const m = msg(() => parse(f, [a, b])) as string;
-    assert.equal(m, `DUPLICATE_NODE ${f}:2: duplicate ${shown[f]} (a merge by an older plangraph can leave two rows; keep one row, then run plangraph build)`, f);
+    assert.equal(m, `DUPLICATE_NODE ${f}:2: duplicate ${shown[f]} (a merge by an older plangraph can leave two rows; keep one row, then run plangraph maintain build)`, f);
     assert.equal(parse(f, [a, a]).length, 1, `${f}: identical twice is one row`);
   }
   assert.equal(parse('links.jsonl', [ROW['links.jsonl'] as object, ROW['links.jsonl'] as object, { ...(ROW['links.jsonl'] as object), to: 'T-3' }]).length, 3, 'links is a set: no key, nothing is a duplicate (identical lines collapse at merge and canonicalisation)');
@@ -277,7 +277,7 @@ const ENV = { ...process.env, PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null',
 const runIn = (cwd: string, args: string[]) => spawnSync(process.execPath, [path.join(ROOT, 'bin/plangraph'), ...args], { cwd, encoding: 'utf8', env: { ...ENV, CLAUDE_PLUGIN_DATA: path.join(cwd, '.data') } });
 function v1Repo(): string {
   const d = tmp('graphv1-'); execFileSync('git', ['init', '-q'], { cwd: d });
-  assert.equal(runIn(d, ['init']).status, 0);
+  assert.equal(runIn(d, ['setup', 'init']).status, 0);
   const p = genPlan({ n: 12, people: 3, seed: 5, cap: 9 }), b = path.join(d, '.plangraph');
   writePlanFile(b, 'tickets.jsonl', jl(p.tickets)); writePlanFile(b, 'edges.jsonl', jl(p.edges)); writePlanFile(b, 'schedule.jsonl', jl(p.schedule));
   fs.writeFileSync(path.join(b, 'config.json'), JSON.stringify(p.config));
@@ -286,7 +286,7 @@ function v1Repo(): string {
 
 test('card line of a v1-only directory: a present graph file changes only its digest, a removed one gives the line back', () => {
   const d = v1Repo();
-  const old = runIn(d, ['card', '--line']), now = runIn(d, ['card', '--line']);
+  const old = runIn(d, ['status', '--line']), now = runIn(d, ['status', '--line']);
   assert.equal(old.status, 0, old.stderr);
   assert.deepEqual([now.status, now.stdout, now.stderr], [0, old.stdout, old.stderr], 'identical bytes without a graph file');
   assert.match(now.stdout, /^plangraph: 12 tickets, last sprint \d+, \d+ violations @[0-9a-f]{8}\n$/);
@@ -295,12 +295,12 @@ test('card line of a v1-only directory: a present graph file changes only its di
   for (const f of GRAPH_FILES) {
     const b = path.join(d, '.plangraph');
     writePlanFile(b, f, jl([ROW[f] as object]));
-    const r = runIn(d, ['card', '--line']);
+    const r = runIn(d, ['status', '--line']);
     assert.equal(r.status, 0, `${f}: ${r.stderr}`);
     assert.equal(digest(r.stdout), digest(now.stdout), `${f}: only the digest changes`);
     assert.ok(!seen.has(r.stdout), `${f}: the digest changed`); seen.add(r.stdout);
     writePlanFile(b, f, ''); // no row left: the kind has no data again
-    assert.equal(runIn(d, ['card', '--line']).stdout, old.stdout, `${f}: removed again, the first line is back`);
+    assert.equal(runIn(d, ['status', '--line']).stdout, old.stdout, `${f}: removed again, the first line is back`);
   }
 });
 

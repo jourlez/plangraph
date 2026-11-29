@@ -1,6 +1,6 @@
-// plangraph githooks-install [--dry-run] [--pre-commit]: write the git hook scripts of templates/githooks/ into the tracked .githooks/ directory of the
+// plangraph setup githooks [--dry-run] [--pre-commit]: write the git hook scripts of templates/githooks/ into the tracked .githooks/ directory of the
 // repository and print how to enable them. It never changes core.hooksPath (or any git config) itself. Every script ends with `exit 0` and runs
-// `plangraph refresh --fast --quiet || true`, so a hook never blocks git; the optional pre-commit runs `plangraph check --quiet` and can fail a
+// `plangraph maintain refresh --fast --quiet || true`, so a hook never blocks git; the optional pre-commit runs `plangraph check --quiet` and can fail a
 // commit, so it is written only with --pre-commit. A script already in .githooks/ that differs from the template is kept and reported (never overwritten).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +32,7 @@ function githooksInstall(ctx: Ctx, args: Args<{ 'dry-run'?: boolean; 'pre-commit
     'to enable them, pick one (this command never changes git config):',
     `  git:      git config core.hooksPath ${HOOKS_DIR}`,
     '  lefthook: add to lefthook.yml, one block per hook, e.g.',
-    '              post-commit: { commands: { plangraph: { run: plangraph refresh --fast --quiet || true } } }',
+    '              post-commit: { commands: { plangraph: { run: plangraph maintain refresh --fast --quiet || true } } }',
     '              (also post-merge, post-checkout, post-rewrite; for the check: pre-commit: plangraph check --quiet)',
     `  husky:    copy a script to .husky/<hook> (for example cp ${HOOKS_DIR}/post-commit .husky/post-commit)`,
   ]);

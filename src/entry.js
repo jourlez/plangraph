@@ -18,11 +18,11 @@ import { nodeSupported, floorMessage, floorTry, floorHookLine } from './floor.js
 if (!nodeSupported(process.versions.node)) {
   const quiet = process.argv.includes('--if-present');
   if (!quiet) process.stderr.write(`${floorMessage(process.version)}\n${floorTry}\n`);
-  else if (process.argv[2] === 'card') process.stdout.write(`${floorHookLine(process.version)}\n`);
+  else if (process.argv[2] === 'maintain' && process.argv[3] === 'card') process.stdout.write(`${floorHookLine(process.version)}\n`);
   process.exitCode = quiet ? 0 : 3;
 } else if (!(await import('./floor.js')).hookOptedIn(process.argv, process.env)) {
   // The session card (option card = auto) and the prompt hook (prompt_hook = on) are opt-in: unset, empty or any other value exits 0, silent, before anything else loads.
-} else if ((process.argv[2] === 'refresh' || process.argv[2] === 'hook-prompt') && await (await import('./floor.js')).noPlanDir()) {
+} else if ((process.argv[2] === 'maintain' && (process.argv[3] === 'refresh' || process.argv[3] === 'hook')) && await (await import('./floor.js')).noPlanDir()) {
   // Hooks that need a plan: with no plan directory there is nothing to do, so nothing else loads (no compile cache, no CLI): exit 0, silent.
 } else {
   try {

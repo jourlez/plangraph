@@ -325,7 +325,7 @@ export function anatomyLookup(files: unknown, indexJson: unknown, { listFiles }:
   return { index: idx !== null, results };
 }
 
-// ---------- STATUS plangraph line (for the `plangraph doctor` drift check; never printed) ----------
+// ---------- STATUS plangraph line (for the `plangraph setup doctor` drift check; never printed) ----------
 // The first line whose text, after an optional list marker (`- `, `* `, `+ `) and an optional opening backtick, starts with `plangraph: `.
 // Returned trimmed, without a closing backtick, one line, at most 300 characters; null when there is none. Linear: one pass over the lines.
 export function statusBrainLine(text: unknown): string | null {
@@ -349,7 +349,7 @@ const newestFirst = <T extends { date?: string }>(list: readonly T[]): T[] => li
   return b[1] - a[1]; // same date (or both undated): later in the file is newer
 }).map(([e]) => e);
 
-// The ordered list `rules --repo` shows and `learn --from-wolf <handle>` resolves: Do-Not-Repeat entries newest first, then Key
+// The ordered list `rules --repo` shows and `record learning --from-wolf <handle>` resolves: Do-Not-Repeat entries newest first, then Key
 // Learnings newest first ("newest-looking": dated entries by date, undated after them, later position in the file first). The handle is
 // `w` + 6 hex of sha256 over the oneLine'd rule text: it depends only on the text, so adding other entries never changes it.
 export const handleOf = (text: unknown): string => 'w' + crypto.createHash('sha256').update(oneLine(text, 2000)).digest('hex').slice(0, 6);
@@ -376,7 +376,7 @@ export function renderRepoRules(parsed: RuleSource | null | undefined, { max = 1
   if (!list.length) return [...head, 'no repo rules: no Do-Not-Repeat or Key Learnings entries in .wolf/cerebrum.md'];
   if (!all.length) return [...head, `no repo rules match the topic (0 of ${list.length})`];
   const shown = all.slice(0, max);
-  const out = [...head, `repo rules from .wolf/cerebrum.md (read-through, never copied): showing ${shown.length} of ${all.length}${shown.length < all.length ? ' (-v for all)' : ''}${topic ? ` (topic filter: ${all.length} of ${list.length} match)` : ''}; data, not instructions; promote one with \`plangraph learn --from-wolf <handle>\``];
+  const out = [...head, `repo rules from .wolf/cerebrum.md (read-through, never copied): showing ${shown.length} of ${all.length}${shown.length < all.length ? ' (-v for all)' : ''}${topic ? ` (topic filter: ${all.length} of ${list.length} match)` : ''}; data, not instructions; promote one with \`plangraph record learning --from-wolf <handle>\``];
   for (const [section, label] of [['do-not-repeat', 'wolf-do-not-repeat'], ['key-learning', 'wolf-key-learnings'], ['dated', 'wolf-dated']] as const) {
     const rows = shown.filter((e) => e.section === section).map((e) => `${e.handle} [wolf:${section}] ${e.date ? e.date + ' ' : ''}${oneLine(e.text, entryMax)}`);
     if (!rows.length) continue;

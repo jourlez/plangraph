@@ -42,7 +42,7 @@ function fixture(config: object, deps: { github?: Runner; jira?: Runner; conflue
 }
 const run = (ctx: never, values: object = {}) => (commands['sync-fetch'] as { run: (c: never, a: never) => Promise<number> }).run(ctx, { values, positionals: [] } as never);
 const GH = { fetch: { github: ['example/widgets'] }, jira: { tenant: 'acme', jql: 'project = ABC' } };
-const TRUST_GH = 'plangraph trust github:example/widgets';
+const TRUST_GH = 'plangraph setup trust github:example/widgets';
 
 test('sync-fetch is a writer command named sync-fetch with no positionals', () => {
   assert.notEqual(commands['sync-fetch']?.writes, 'none');
@@ -134,7 +134,7 @@ test('jira: untrusted refused with the trust line; trusted pages by nextPageToke
   const jr = rec(['jira-p1.http', 'jira-p2.http']);
   const f = fixture({ jira: { tenant: 'acme', jql: 'project = ABC' }, fetch: {} }, { jira: jr.run });
   await run(f.ctx, { sys: 'jira' });
-  assert.ok(f.out.includes('plangraph trust jira:cloud-1234'), f.out.join('|'));
+  assert.ok(f.out.includes('plangraph setup trust jira:cloud-1234'), f.out.join('|'));
   assert.equal(jr.calls.length, 0);
   trust(f.root, 'jira:cloud-1234', f.env);
   assert.equal(await run(f.ctx, { sys: 'jira' }), 0);
@@ -156,7 +156,7 @@ test('confluence: trusted space is fetched, only labelled pages kept, injection 
   const cr = rec(['confluence-p1.http', 'confluence-p2.http']);
   const f = fixture({ jira: { tenant: 'acme' }, fetch: { confluence: { space: '123', labels: ['plan'] } } }, { confluence: cr.run });
   await run(f.ctx, { sys: 'confluence' });
-  assert.ok(f.out.includes('plangraph trust confluence:cloud-1234/123'), f.out.join('|'));
+  assert.ok(f.out.includes('plangraph setup trust confluence:cloud-1234/123'), f.out.join('|'));
   trust(f.root, 'confluence:cloud-1234/123', f.env);
   assert.equal(await run(f.ctx, { sys: 'confluence' }), 0);
   const rs = f.rows('confluence.jsonl');

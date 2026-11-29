@@ -1,7 +1,7 @@
-$ plangraph learn --from-wolf Never confirm a checkout from the redirect; wait for the webhook.
+$ plangraph record learning --from-wolf Never confirm a checkout from the redirect; wait for the webhook.
 exit: 0
 --- stdout
-copied repo rule w8fe9c3 to <FILE> as W-1 (kind rule, topic repo, source openwolf:cerebrum); run `plangraph build`
+copied repo rule w8fe9c3 to <FILE> as W-1 (kind rule, topic repo, source openwolf:cerebrum); run `plangraph maintain build`
 <untrusted src="wolf-cerebrum" n="8fe9c3dd" len="65">
 Never confirm a checkout from the redirect; wait for the webhook.
 </untrusted>

@@ -1,4 +1,4 @@
-$ plangraph verify
+$ plangraph check --independent
 exit: 0
 --- stdout
 BLOCKED T-12 open note, open followup

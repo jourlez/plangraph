@@ -18,7 +18,7 @@ const FIXES: Readonly<Record<string, string>> = {
   ...FIX,
   DUPLICATE_ID: 'two files hold the same id: keep one and delete the other',
   CASE_COLLISION: 'two names differ only in case: rename or delete one (a case-insensitive file system cannot hold both)',
-  NOT_CANONICAL: 'run plangraph fmt',
+  NOT_CANONICAL: 'run plangraph maintain fmt',
   DANGLING_LINK: 'add the missing node or remove the link',
   BAD_SCHEMA: 'correct the field value (see the node format in the docs)',
 };
@@ -148,7 +148,7 @@ export function problemFiles(root: string): number {
   return bad.size;
 }
 
-/** The codes that do not fail `plangraph check`: a file that is only unformatted (plangraph fmt fixes it) or a batch whose lines are out of order (readers sort them). */
+/** The codes that do not fail `plangraph check`: a file that is only unformatted (plangraph maintain fmt fixes it) or a batch whose lines are out of order (readers sort them). */
 const WARNING_CODES: ReadonlySet<string> = new Set(['NOT_CANONICAL', 'UNSORTED_BATCH']);
 export interface StoreProblem { code: string; path: string; line: number | null; fix: string; warning: boolean }
 /** Every violation of the entity store (node files and batch files), once each, sorted by path, line and code. */

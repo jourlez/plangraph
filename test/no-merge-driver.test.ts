@@ -31,31 +31,31 @@ test('no file under lib, src, bin or scripts mentions the merge driver or --heal
 
 test('init writes no .gitattributes and no git config, and stamps format 2 with the entity storage', () => {
   const d = repo(), cfg = fs.readFileSync(path.join(d, '.git/config'), 'utf8');
-  const r = run(d, ['init']); assert.equal(r.status, 0, r.stderr);
+  const r = run(d, ['setup', 'init']); assert.equal(r.status, 0, r.stderr);
   assert.equal(fs.existsSync(path.join(d, '.gitattributes')), false);
   assert.equal(fs.readFileSync(path.join(d, '.git/config'), 'utf8'), cfg);
   assert.equal(fs.readFileSync(path.join(d, '.plangraph/format.json'), 'utf8'), '{"format_version":2,"min_reader":2,"storage":"entity"}\n');
   assert.equal(fs.readFileSync(path.join(d, '.plangraph/.gitignore'), 'utf8'), 'cache/\nplangraph.sqlite*\n.txn/\n');
 });
 
-test('the SessionStart command in hooks/hooks.json is `card --if-present --refresh`, runs, and prints the card or nothing', () => {
+test('the SessionStart command in hooks/hooks.json is `maintain card --if-present --refresh`, runs, and prints the card or nothing', () => {
   const hook = JSON.parse(fs.readFileSync(path.join(ROOT, 'hooks/hooks.json'), 'utf8')).hooks.SessionStart[0].hooks[0] as { command: string; args: string[] };
   assert.equal(hook.command, 'node');
-  assert.deepEqual(hook.args, ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'card', '--if-present', '--refresh']);
+  assert.deepEqual(hook.args, ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'card', '--if-present', '--refresh']);
   const args = hook.args.map((a) => a.replace('${CLAUDE_PLUGIN_ROOT}', ROOT));
   const d = repo();
   let r = spawnSync(hook.command, args, { cwd: d, encoding: 'utf8', env: ENV });
   assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], 'no plangraph: silent');
-  assert.equal(run(d, ['init']).status, 0);
-  assert.equal(run(d, ['build']).status, 0);
+  assert.equal(run(d, ['setup', 'init']).status, 0);
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
   r = spawnSync(hook.command, args, { cwd: d, encoding: 'utf8', env: { ...ENV, CLAUDE_PLUGIN_DATA: path.join(d, '.data') } });
   assert.equal(r.status, 0); assert.equal(r.stderr, ''); assert.match(r.stdout, /^plangraph [0-9a-f]{8} \| 0 tickets/);
 });
 
-test('card --refresh is accepted and changes nothing; --heal is an unknown option', () => {
-  const d = repo(); assert.equal(run(d, ['init']).status, 0); assert.equal(run(d, ['build']).status, 0);
-  const a = run(d, ['card']), b = run(d, ['card', '--refresh']);
+test('maintain card --refresh is accepted and changes nothing; --heal is an unknown option', () => {
+  const d = repo(); assert.equal(run(d, ['setup', 'init']).status, 0); assert.equal(run(d, ['maintain', 'build']).status, 0);
+  const a = run(d, ['maintain', 'card']), b = run(d, ['maintain', 'card', '--refresh']);
   assert.deepEqual([b.status, b.stdout, b.stderr], [a.status, a.stdout, a.stderr]);
-  const h = run(d, ['card', '--heal']);
+  const h = run(d, ['maintain', 'card', '--heal']);
   assert.equal(h.status, 2); assert.match(h.stderr, /unknown option --heal/);
 });

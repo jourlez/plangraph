@@ -1,6 +1,23 @@
-$ plangraph context T-3
+$ plangraph ticket T-3
 exit: 0
 --- stdout
+== ticket
+T-3 | 3 SP | <untrusted n="4428c5b4">Jira To Do | verdict BLOCKED (refute) | plan S1 Ben</untrusted> | needs 0 | needed by 4 | 1 finding | <untrusted n="24d2c227">ticket 3</untrusted>
+== ready
+NOT READY T-3
+- readiness verdict is BLOCKED
+- open item [plan_text]
+<untrusted src="ready:T-3" n="0bb1fc11" len="38">
+[plan_text] step needs a missing thing
+</untrusted>
+  ... 1 more (-v)
+== links
+T-3 needs (0):
+T-3 is needed by (4): T-13 S3/<untrusted n="dea210f0">Ana</untrusted>, T-24 S2/<untrusted n="dea210f0">Ana</untrusted>, T-26 S3/<untrusted n="030d7562">Ben</untrusted>, T-38 S5/<untrusted n="030d7562">Ben</untrusted>
+== chain
+longest chain behind T-3: 0 hops, 0 handoffs, 1 critical path
+  T-3 S1 <untrusted n="030d7562">Ben</untrusted>
+== context
 context T-3 <untrusted n="24d2c227">ticket 3</untrusted> | owner Ben | S1 | 3sp
 blockers: none
 --- stderr

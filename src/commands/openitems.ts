@@ -30,7 +30,7 @@ async function suggestFromStatus(ctx: Ctx, args: Args<OpenItemsValues>): Promise
     for (const k of b.keys) {
       if (!known.has(k)) { unknown.add(k); continue; }
       if (openPairs.has(`${k}|${kind}`)) continue;
-      const line = `plangraph open-items --register ${k} ${kind} --owner OWNER --due N --text ${shq(cap80(b.text))}`;
+      const line = `plangraph record open-item --register ${k} ${kind} --owner OWNER --due N --text ${shq(cap80(b.text))}`;
       if (!seen.has(line)) { seen.add(line); lines.push(line); }
     }
   }

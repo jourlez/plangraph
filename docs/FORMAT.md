@@ -1,6 +1,6 @@
 # Plan data layout (format 2)
 
-The plan is a directory of small text files in the repository (`.plangraph/` by default, or the `dir` of `.plangraphrc`). The text files are the source of truth. The SQLite index, the observation cache and the solver input are derived, git-ignored and rebuilt by `plangraph build`. Implemented in `lib/store2/`, `lib/planstore.ts` (the one door every read and write goes through), `lib/store.ts` (format stamp, canonical text of a row, locks) and `src/db.ts` (index). Spec: `docs/superpowers/specs/2026-11-26-plangraph-1.0-design.md`, section 4.0.
+The plan is a directory of small text files in the repository (`.plangraph/` by default, or the `dir` of `.plangraphrc`). The text files are the source of truth. The SQLite index, the observation cache and the solver input are derived, git-ignored and rebuilt by `plangraph maintain build`. Implemented in `lib/store2/`, `lib/planstore.ts` (the one door every read and write goes through), `lib/store.ts` (format stamp, canonical text of a row, locks) and `src/db.ts` (index). Spec: `docs/superpowers/specs/2026-11-26-plangraph-1.0-design.md`, section 4.0.
 
 ## 1. Directory tree
 
@@ -34,7 +34,7 @@ Content: line 1 is `id <json string>`; then one line per field, `<name> <json va
 - Unknown fields are kept and sorted with the rest, never interpreted. A newer tool's field survives an older tool's edit.
 - Reserved fields: `schema_version`, `src`, `fp`, `derivation` (`extracted`, `inferred`, `human`), `valid_to`, `superseded_by`, `links` (`{rel, to, attrs?, until?}`), `xrefs` (`{sys, xid, src?, seen?, note?}`).
 - A node file is at most 256 KiB.
-- Idempotent: formatting a parsed file gives the same bytes. `plangraph fmt` rewrites every non-canonical file; a hand edit is allowed and checked.
+- Idempotent: formatting a parsed file gives the same bytes. `plangraph maintain fmt` rewrites every non-canonical file; a hand edit is allowed and checked.
 
 ### Where each kind lives
 
@@ -56,14 +56,14 @@ Every column of every old row is kept. The old file names survive only as names 
 
 ### Volatile fields
 
-`jira_status`, `jira_updated` and `audited_at` change often and belong to the tracker. They are written only by explicit commands (`refs-update` writes `audited_at` and `jira_updated`; a later release adds the tracker fetch), never by `card` or a hook. `jira-import` and `units` write no plan data: `jira-import --out` writes a snapshot file you name, and `units` writes its units directory, so no tracker history ever becomes a committed node.
+`jira_status`, `jira_updated` and `audited_at` change often and belong to the tracker. They are written only by explicit commands (`record fingerprints` writes `audited_at` and `jira_updated`; a later release adds the tracker fetch), never by `maintain card` or a hook. `ingest jira import` and `maintain units` write no plan data: `ingest jira import --out` writes a snapshot file you name, and `maintain units` writes its units directory, so no tracker history ever becomes a committed node.
 
 ### Fields of the existing kinds
 
 Defaults for missing optional fields are applied on read, never written. A numeric string for `sp` or `sprint` (`"5"`) is rejected by the validators; use a JSON number. A schedule `sprint` is a whole number; a ticket `sp` is not negative and may be fractional.
 
 - ticket: `key`, `summary`, `epic`, `sp`, `jira_status`, `v2_owner`, `v2_sprint`, `verdict`, `verdict_source`, `first_verdict`, `impl_status` (`todo`, `in_progress`, `done`, `blocked`; implementation progress taken only from a superpowers ledger, never from checkboxes, and a different thing from `jira_status`).
-- Keys `sp:<plan-slug>` (one epic per plan) and `sp:<plan-slug>/<task-id>` are superpowers tasks. Jira keys never contain `:`. An `sp:` ticket is placed only when someone assigns it; `plangraph verify` does not report `UNPLACED` for one without a placement.
+- Keys `sp:<plan-slug>` (one epic per plan) and `sp:<plan-slug>/<task-id>` are superpowers tasks. Jira keys never contain `:`. An `sp:` ticket is placed only when someone assigns it; `plangraph check --independent` does not report `UNPLACED` for one without a placement.
 - Edge kinds: `plan_need` (default), `sp_needs` (a superpowers task needs another), any other word you use.
 - Finding kinds: free words; the ingest uses `sp_constraint`, `sp_review_focus`, `sp_ruling`, `sp_parked`, `sp_deferred`.
 - people: `id`, `name`, `active`. sprints: `n` (a whole number, 0 and negatives allowed), `name`, `start`, `end` (`YYYY-MM-DD`, `start <= end`), `state`. epics: `id`, `name`. repos: `id`, `name`, `role` (`service lib app infra docs monorepo`), `langs`, `pm`, `runtime`, `frameworks`, `cmds` (`{build,test,lint}`: script names, never bodies), `entry`, `deploy`, `owners`, `paths` (`[{glob, sub}]`), `src` (`scan manual catalog`), `fp`, `scanned_at`, `scanner`.
@@ -77,7 +77,7 @@ Defaults for missing optional fields are applied on read, never written. A numer
 - Events: `events/<yyyy-mm>/<actor>.<bh8>.<dd>.jsonl`, where `bh8` is the first 8 hex of the sha256 of the branch name at write time and `dd` the day. One writer per file, so two branches never append to one file. A line is one JSON object with `at`, `seq`, `task`, `to`, `by`, and `force: true` when a flow command was run with `--force`. `at` is exactly `yyyy-mm-ddThh:mm:ssZ`; a row with any other `at` is not an event and `check` reports it. `at` is the maximum of the wall clock (to the second) and the latest `at` already read that is at most 24 hours ahead of the wall clock, with a per-file `seq`, so a clone with a fast clock cannot outrank events it has seen, and one wrong clock cannot pin every later event to its month. In a file named for an actor, `by` is that actor: a row by someone else is not an event. A task held by one actor (`claimed`, `in_progress`, `in_review`) is not moved by another actor unless the event carries `force`. Readers sort by `(at, seq, actor, bh8)` and drop exact duplicates.
 - Runs: `runs/<kind>/<yyyy-mm>/<h8>.jsonl`, `h8` the content hash, lines sorted. Identical runs are one file.
 - Schedules: `schedules/<version>.jsonl` with `version = v<n>-<h8 of content>`, immutable. `schedules/CURRENT` holds one version name; two branches that both change it conflict there, on purpose.
-- `plangraph compact` merges sealed months into one content-hashed file per month and kind. It refuses unless `CI=true` or `--ci`, so two clones cannot race; events later than a compacted month land in a fresh file.
+- `plangraph maintain compact` merges sealed months into one content-hashed file per month and kind. It refuses unless `CI=true` or `--ci`, so two clones cannot race; events later than a compacted month land in a fresh file.
 - Every line of a batch file is one JSON object of at most 1 MiB.
 
 ## 4. Violation codes (`plangraph check`)
@@ -89,10 +89,10 @@ Defaults for missing optional fields are applied on read, never written. A numer
 | `ID_MISMATCH` | the file name's hash differs from the id inside, or the file is in the wrong directory |
 | `DUPLICATE_ID` | two files hold one id |
 | `CASE_COLLISION` | two names are equal ignoring case |
-| `NOT_CANONICAL` | the bytes differ from the canonical form: run `plangraph fmt` |
+| `NOT_CANONICAL` | the bytes differ from the canonical form: run `plangraph maintain fmt` |
 | `DANGLING_LINK` | a link names a node that does not exist |
 | `BAD_SCHEMA` | a reserved field has a wrong shape (`derivation`, `status`, `links`, `xrefs`, ...) |
-| `CONFLICT_MARKERS` | `<<<<<<<`, `=======` or `>>>>>>>` in the file: run `plangraph resolve` |
+| `CONFLICT_MARKERS` | `<<<<<<<`, `=======` or `>>>>>>>` in the file: run `plangraph maintain resolve` |
 | `BAD_LINE` | a line that is not `<name> <json>` (node) or not one JSON object (batch), a NUL, or a line over its limit |
 | `UNSORTED_BATCH` | lines out of order in an event or run file |
 | `SYMLINK` | the file is a symlink: never read, never followed |
@@ -110,12 +110,12 @@ Backstage names are a mapping for catalog import and export, not extra relations
 
 A `satisfies` link to a requirement that does not exist is `DANGLING_LINK` (node check) and `LINK_MISSING_NODE` (graph check).
 
-Graph rules checked on the plan (`LINK_MISSING_NODE`, `UNDATED_SPRINT`, `XREF_BAD_ID`, ...) are printed by `check` and `build` as before.
+Graph rules checked on the plan (`LINK_MISSING_NODE`, `UNDATED_SPRINT`, `XREF_BAD_ID`, ...) are printed by `check` and `maintain build` as before.
 
 ## 5. Cache and index (derived, git-ignored)
 
-- `cache/<sys>.jsonl`: observations from `plangraph import` (generic, jira, sp, github), mode 0600. Row: `sys`, `xid`, `type`, `fields` (at most 40 scalars), `links` (extension relations only), `fp`, `seen`. Advisory: never read as plan data. `plangraph sync --plan` joins observations to the plan and prints drift (`DRIFT_ASSIGNEE`, `DRIFT_SPRINT`, `DRIFT_DONE`, `DRIFT_LINK`, `XREF_STALE`, `XREF_ORPHAN`) with a tracker push list.
-- `cache/solver-input/`: v1-shaped canonical JSONL (`tickets`, `edges`, `schedule` of the current version, `open-items`, `sprints`) and a copy of `config.json`, written by `plangraph build` and `export`, mode 0600. `bin/plangraph-solve --jsonl-dir <plan dir>` reads it (docs/SOLVER.md). The bytes depend only on the plan's rows, so the same logical plan gives the same solver input digest.
+- `cache/<sys>.jsonl`: observations from `plangraph ingest saved` (generic, jira, sp, github), mode 0600. Row: `sys`, `xid`, `type`, `fields` (at most 40 scalars), `links` (extension relations only), `fp`, `seen`. Advisory: never read as plan data. `plangraph check --drift` joins observations to the plan and prints drift (`DRIFT_ASSIGNEE`, `DRIFT_SPRINT`, `DRIFT_DONE`, `DRIFT_LINK`, `XREF_STALE`, `XREF_ORPHAN`) with a tracker push list.
+- `cache/solver-input/`: v1-shaped canonical JSONL (`tickets`, `edges`, `schedule` of the current version, `open-items`, `sprints`) and a copy of `config.json`, written by `plangraph maintain build` and `export`, mode 0600. `bin/plangraph-solve --jsonl-dir <plan dir>` reads it (docs/SOLVER.md). The bytes depend only on the plan's rows, so the same logical plan gives the same solver input digest.
 - `plangraph.sqlite` and its `-journal`, `-wal`, `-shm` files: the index. Built incrementally: per source file `(size, mtime)` is compared with the `source_file` table, only files that differ are re-hashed and re-read, deleted files are seen from the directory walk, and it works in and out of git. Open items are read from the store, not the index, and are not in the source fingerprint.
 - Advisory index tables, never read by the solver and not in its content digest (listed in `ADVISORY_TABLES` in `src/db.ts` and `bin/plangraph-solve`, kept equal by `test/solver-contract.test.ts`): `source_file`; `requirement`, `decision`, `team` (the node kinds); `event` (from `events/`); `module` (from `cache/git.jsonl`, rows of `ingest git`, checked by its own validator; the file is not an observation cache); `identity` (from `cache/identities.json`). They are rebuilt on every build that changes any source. The index file is mode 0600 because it embeds identity refs.
 - `.txn/`: the staging area of a multi-file write. An interrupted write rolls forward or back on the next call to any command.
@@ -126,7 +126,7 @@ Graph rules checked on the plan (`LINK_MISSING_NODE`, `UNDATED_SPRINT`, `XREF_BA
 
 `checkFormat(dir, {version}, {mode})` rules:
 
-- A directory with `format_version` below 2, or with no `format.json` but old-layout files (`tickets.jsonl`, `edges.jsonl`, `schedule.jsonl`, `learnings.jsonl`, `open-items.jsonl`, ...) beside it, is refused everywhere (exit 2): `unsupported pre-1.0 directory: recreate it with plangraph takeover`. `plangraph doctor` prints the same line. An empty directory with no stamp is accepted (a fresh start).
+- A directory with `format_version` below 2, or with no `format.json` but old-layout files (`tickets.jsonl`, `edges.jsonl`, `schedule.jsonl`, `learnings.jsonl`, `open-items.jsonl`, ...) beside it, is refused everywhere (exit 2): `unsupported pre-1.0 directory: recreate it with plangraph setup takeover`. `plangraph setup doctor` prints the same line. An empty directory with no stamp is accepted (a fresh start).
 - A directory newer than the tool is a hard error `TOO_NEW` (`upgrade the plangraph tool`). In `mode:'read'` it is allowed when `min_reader <= tool version` (additive changes only); writing to a newer directory is never allowed.
 
 ### Expand, migrate, contract (how a future format version ships)
@@ -152,7 +152,7 @@ The store lock file is created exclusively and holds `{pid, token}`. A lock is s
 - Reading: error messages name the file by base name only, never a path. More than 1000 bad lines stops the scan (`... and at least 990 more`).
 - Canonical text of a row (what `readText` gives and the solver input holds): one JSON object per line, `\n`, trailing newline, no spaces, records sorted by primary key with plain `<` (so `T-10` sorts before `T-2`), per-kind fixed key order, unknown fields appended sorted, set fields (`refs.plans`) sorted and de-duplicated. `canon(parse(canon(x))) === canon(x)`. Serialization is manual, so a `__proto__` field cannot pollute anything.
 
-## 9. Merge behavior, stated honestly, and `resolve`
+## 9. Merge behavior, stated honestly, and `maintain resolve`
 
 Stock git does every merge: no driver, no attribute, so the GitHub and GitLab merge buttons, CI merge queues, fresh clones and agent sandboxes behave the same as a terminal.
 
@@ -161,5 +161,5 @@ Stock git does every merge: no driver, no attribute, so the GitHub and GitLab me
 - Two branches changing `schedules/CURRENT` conflict there by design.
 - Events from two branches land in different files (different `bh8`) and merge clean.
 - A conflict never takes the tool down: the file is skipped (`CONFLICT_MARKERS`), the other files load, and `check` and the card say so.
-- `plangraph resolve` finds files with conflict markers. When every conflicting hunk consists only of lines of collection fields it resolves by union and sorts; a hunk that touches a scalar field is left in place and reported with the file and field, for a person to settle. Run `plangraph check` afterwards.
-- A clean merge can still break a hand-off or a capacity rule (two people placing work in one sprint): `plangraph check` and `plangraph verify` are the guard, in CI and before a commit.
+- `plangraph maintain resolve` finds files with conflict markers. When every conflicting hunk consists only of lines of collection fields it resolves by union and sorts; a hunk that touches a scalar field is left in place and reported with the file and field, for a person to settle. Run `plangraph check` afterwards.
+- A clean merge can still break a hand-off or a capacity rule (two people placing work in one sprint): `plangraph check` and `plangraph check --independent` are the guard, in CI and before a commit.

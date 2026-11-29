@@ -2,13 +2,13 @@
   "$schema": "plangraph-eval-case/2",
   "id": "m-trigger-near-key-shape",
   "kind": "trigger",
-  "family": "trigger-plangraph",
+  "family": "trigger-ask",
   "tags": [
     "trigger",
     "synthetic",
     "size-m",
     "should-not-trigger",
-    "plangraph",
+    "ask",
     "near-miss"
   ],
   "fixture": {
@@ -50,7 +50,7 @@
       "role": "outcome",
       "type": "tool_used",
       "tool": "Skill",
-      "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?(?:plangraph|audit|autopilot|init|onboard|plan|report|whatif|docs-publish|takeover|flow)\"",
+      "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?(?:setup|plan|ask|work|report)\"",
       "min": 0,
       "max": 0,
       "weight": 3,
@@ -60,6 +60,7 @@
   "difficulty": "medium",
   "expected": {
     "trigger": false,
-    "skill": "plangraph"
+    "skill": "ask",
+    "job": "reassigning"
   }
 }

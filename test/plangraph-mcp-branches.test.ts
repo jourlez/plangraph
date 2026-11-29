@@ -40,7 +40,7 @@ test('on a supported Node it answers initialize and tools/list on stdout and ret
     assert.deepEqual(err, []);
     const msgs = out.join('').trim().split('\n').map((l) => JSON.parse(l) as { id: number; result: { protocolVersion?: string; tools?: Array<{ name: string }> } });
     assert.equal(msgs[0]?.result.protocolVersion, '2025-11-25');
-    assert.deepEqual(msgs[1]?.result.tools?.map((t) => t.name).sort(), ['context', 'flow_next', 'graph', 'map', 'ready', 'ticket', 'whatif']);
+    assert.deepEqual(msgs[1]?.result.tools?.map((t) => t.name).sort(), ['check', 'flow', 'forecast', 'graph', 'status', 'ticket', 'try']);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 

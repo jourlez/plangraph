@@ -1,6 +1,6 @@
-$ plangraph learn --from-wolf 3
+$ plangraph record learning --from-wolf 3
 exit: 2
 --- stdout
 --- stderr
-error: a position number is not accepted (positions shift): use the handle from `plangraph rules --repo` or the exact text
-try: plangraph explain learn
+error: a position number is not accepted (positions shift): use the handle from `plangraph status --rules --wolf` or the exact text
+try: plangraph explain record learning

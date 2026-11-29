@@ -1,4 +1,4 @@
-$ plangraph findings
+$ plangraph status --findings
 exit: 0
 --- stdout
 export_clash: 1

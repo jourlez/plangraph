@@ -1,4 +1,4 @@
-$ plangraph uninstall
+$ plangraph setup uninstall
 exit: 0
 --- stdout
 kept cache/, plangraph.sqlite*, .txn/ in .plangraph (pass --yes to remove the local cache and the index)

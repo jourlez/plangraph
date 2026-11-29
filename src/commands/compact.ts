@@ -1,4 +1,4 @@
-// plangraph compact [--ci]: merge sealed months of events and runs into one content-hashed file per month and kind (lib/store2/batches.ts).
+// plangraph maintain compact [--ci]: merge sealed months of events and runs into one content-hashed file per month and kind (lib/store2/batches.ts).
 // Refuses unless CI=true or --ci, so two clones cannot race: CI runs it on the default branch only. Writes plan data, so it is its own writer command.
 import { compact } from '../../lib/store2/batches.ts';
 import { PlangraphError } from '../errors.ts';

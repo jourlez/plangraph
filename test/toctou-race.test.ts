@@ -166,7 +166,7 @@ test('index: a plangraph.sqlite symlink is refused on open, and a planted symlin
   const w = world(); const dir = path.join(w.root, '.plangraph'), file = path.join(dir, INDEX_FILE);
   const target = path.join(w.out, 'planted.sqlite'); const before = w.secretBytes();
   fs.symlinkSync(w.secret, file);
-  assert.throws(() => openIndex(file, { dir }), (e: PlangraphError) => e.code === 'DATA' && e.message === 'the index is a symlink, not a regular file' && e.hint === 'run `plangraph build` to rebuild it');
+  assert.throws(() => openIndex(file, { dir }), (e: PlangraphError) => e.code === 'DATA' && e.message === 'the index is a symlink, not a regular file' && e.hint === 'run `plangraph maintain build` to rebuild it');
   fs.rmSync(file);
   const tmp = `${file}.tmp-${process.pid}`; fs.symlinkSync(target, tmp);
   assert.throws(() => buildIndex({ dir }), (e: PlangraphError) => e.code === 'REFUSED' && e.message === 'refusing to build the index: its temp path already exists and was not created by this build');

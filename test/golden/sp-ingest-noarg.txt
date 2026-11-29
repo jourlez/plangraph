@@ -1,6 +1,6 @@
-$ plangraph sp-ingest
+$ plangraph ingest plan
 exit: 2
 --- stdout
 --- stderr
-error: usage: plangraph sp-ingest PLAN [--ledger FILE|none] [--owner NAME --sprint N] [--reassign]
-try: plangraph explain sp-ingest
+error: usage: plangraph ingest plan PLAN [--ledger FILE|none] [--owner NAME --sprint N] [--reassign]
+try: plangraph explain ingest plan

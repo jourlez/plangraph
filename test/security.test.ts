@@ -1,8 +1,9 @@
 // Task 12: the CLI wiring of the safety helpers, proven through real runs of bin/plangraph in mkdtemp git repos (removed in `after`).
 // One test per verified finding of the brief (1-9), plus: format.json read through readCapped with symlink/non-regular refusal (a),
 // fencing of every free-text output and none in `card` (b), the plan dir shown relative to the repo root in format notes (c) and the
-// first-sprint window of `plangraph verify` (d; its oracle agreement with the solver's rule is in test/verify.test.ts).
+// first-sprint window of `plangraph check --independent` (d; its oracle agreement with the solver's rule is in test/verify.test.ts).
 // NOT covered here: jira-pull and jira-text against a live Jira (network); jira-text is driven through --from-json.
+import { section } from './helpers/ticket-sections.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -48,21 +49,21 @@ const PLAN = '# Plan\n\n### Task 1: first\nbuild a\n\n### Task 2: second\nbuild 
 function repo({ build = true } = {}) {
   const d = tmp();
   git(d, 'init', '-q');
-  ok(run(d, ['init']), 'init');
+  ok(run(d, ['setup', 'init']), 'init');
   const p = genPlan({ n: 6, people: 2, seed: 3 }), b = '.plangraph/';
   put(d, b + 'tickets.jsonl', jl(p.tickets)); put(d, b + 'edges.jsonl', jl(p.edges)); put(d, b + 'schedule.jsonl', jl(p.schedule));
   put(d, b + 'refs.jsonl', jl([{ key: 'T-1', plans: [{ plan: 'docs/plan.md', task: '1', fp: '' }], files: {}, fp_files: '', jira_updated: '', audited_at: 'base' }]));
   put(d, 'docs/plan.md', PLAN);
   adoptPlanDir(path.join(d, b));
   git(d, 'add', '-A'); git(d, 'commit', '-qm', 'base');
-  if (build) ok(run(d, ['build']), 'build');
+  if (build) ok(run(d, ['maintain', 'build']), 'build');
   return d;
 }
 
 // ---------- (1) a ref that looks like an option never reaches git as one ----------
 test('(1) --ref=--output=<file> exits 2 for every ref-taking command and writes no file', () => {
   const d = repo(), victim = path.join(d, 'out.txt'), before = snapshot(d);
-  for (const args of [['bundle', 'T-1'], ['stale'], ['refs-update'], ['units', '--keys', 'T-1', '--out', 'u']]) {
+  for (const args of [['maintain', 'units', '--bundle', 'T-1'], ['check', '--stale'], ['record', 'fingerprints'], ['maintain', 'units', '--keys', 'T-1', '--out', 'u']]) {
     const r = run(d, [...args, `--ref=--output=${victim}`]);
     assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, /^error: invalid git ref: /, args.join(' '));
@@ -77,7 +78,7 @@ test('(2) config ref_heading ^(a+)+{id}$ exits 2 quickly naming the allowed gram
   const d = repo();
   put(d, 'docs/plan.md', `${'a'.repeat(50000)}!\n${PLAN}`); git(d, 'commit', '-qam', 'long line');
   editJson(path.join(d, '.plangraph/config.json'), (c) => { c.ref_heading = '^(a+)+{id}$'; });
-  for (const args of [['bundle', 'T-1'], ['stale'], ['units', '--keys', 'T-1', '--out', 'u']]) {
+  for (const args of [['maintain', 'units', '--bundle', 'T-1'], ['check', '--stale'], ['maintain', 'units', '--keys', 'T-1', '--out', 'u']]) {
     const t0 = Date.now(), r = run(d, args);
     assert.equal(r.status, 2, `${args.join(' ')}: ${r.stderr}`);
     assert.match(r.stderr, /error: ref_heading: only literal text, #\{a,b\} repetitions and one \{id\} are allowed/, args.join(' '));
@@ -90,10 +91,10 @@ test('(2) config ref_heading ^(a+)+{id}$ exits 2 quickly naming the allowed gram
 test('(3) .plangraphrc {"dir":"../../x"} (and --dir, PLANGRAPH_DIR) exits 4 "outside the repository", nothing created', () => {
   const d = repo(), x = `x-${path.basename(d)}`; // a unique name: the host may already hold a ../../x
   put(d, '.plangraphrc', `{"dir":"../../${x}"}\n`);
-  for (const [args, env] of ([[['ticket', 'T-1'], {}], [['init'], {}], [['ticket', 'T-1', '--dir', `../${x}`], {}], [['build'], { PLANGRAPH_DIR: `../${x}` }]] as Array<[string[], Record<string, string>]>)) { // a literal list of these tuples
+  for (const [args, env] of ([[['ticket', 'T-1'], {}], [['setup', 'init'], {}], [['ticket', 'T-1', '--dir', `../${x}`], {}], [['maintain', 'build'], { PLANGRAPH_DIR: `../${x}` }]] as Array<[string[], Record<string, string>]>)) { // a literal list of these tuples
     const r = run(d, args, env);
     assert.equal(r.status, 4, args.join(' '));
-    assert.equal(r.stderr, `error: plan directory is outside the repository\nhint: use a relative --dir inside the repository\ntry: plangraph explain ${args[0]}\n`, args.join(' '));
+    assert.equal(r.stderr, `error: plan directory is outside the repository\nhint: use a relative --dir inside the repository\ntry: plangraph explain ${args.slice(0, args[0] === 'setup' || args[0] === 'maintain' ? 2 : 1).join(' ')}\n`, args.join(' '));
   }
   assert.equal(fs.existsSync(path.join(path.dirname(path.dirname(d)), x)), false);
   assert.equal(fs.existsSync(path.join(path.dirname(d), x)), false);
@@ -106,12 +107,12 @@ test('(4) .plangraph/runs/findings symlinked to a victim directory: export exits
   const body = jl([{ key: 'T-1', kind: 'note', text: 'victim content' }]);
   fs.writeFileSync(path.join(victim, 'x.jsonl'), body);
   put(d, '.plangraph/findings.jsonl', body);
-  ok(run(d, ['build']), 'build'); // built from a regular directory
+  ok(run(d, ['maintain', 'build']), 'build'); // built from a regular directory
   const runs = path.join(d, '.plangraph/runs/findings'); fs.rmSync(runs, { recursive: true }); fs.symlinkSync(victim, runs);
   const before = snapshot(path.join(d, '.plangraph'));
-  const r = run(d, ['export']);
+  const r = run(d, ['maintain', 'export']);
   assert.equal(r.status, 4);
-  assert.match(r.stderr, /^error: refusing to write: path is outside the repository: .*\(nothing was written\)\ntry: plangraph explain export\n$/);
+  assert.match(r.stderr, /^error: refusing to write: path is outside the repository: .*\(nothing was written\)\ntry: plangraph explain maintain export\n$/);
   assert.equal(fs.readFileSync(path.join(victim, 'x.jsonl'), 'utf8'), body);
   assert.deepEqual(fs.readdirSync(victim), ['x.jsonl']);
   assert.deepEqual(snapshot(path.join(d, '.plangraph')), before);
@@ -123,17 +124,17 @@ test('(5) a summary with an OSC-8 escape prints without it and inside <untrusted
   const d = repo();
   editTickets(d, (rows) => { rows[0].summary = EVIL; });
   adoptPlanDir(path.join(d, '.plangraph'));
-  ok(run(d, ['build']), 'build');
-  for (const args of [['ticket', 'T-1', '-v'], ['bundle', 'T-1']]) {
+  ok(run(d, ['maintain', 'build']), 'build');
+  for (const args of [['ticket', 'T-1', '-v'], ['maintain', 'units', '--bundle', 'T-1']]) {
     const r = run(d, args); ok(r, args[0]);
     assert.ok(!r.stdout.includes('\u001b') && !r.stdout.includes('\u0007'), `${args[0]}: escape removed`);
     assert.ok(fenced(r.stdout, 'hi x'), `${args[0]}: summary fenced\n${r.stdout}`);
   }
   // the default ticket line carries the summary inside one compact inline fence (sanitized, capped, nonce from the content)
   const t = run(d, ['ticket', 'T-1']); ok(t, 'ticket');
-  assert.ok(!t.stdout.includes('\u001b') && !t.stdout.includes('\u0007') && /\| <untrusted n="[0-9a-f]{8}">hi x<\/untrusted>\n$/.test(t.stdout), t.stdout);
+  assert.ok(!t.stdout.includes('\u001b') && !t.stdout.includes('\u0007') && /\| <untrusted n="[0-9a-f]{8}">hi x<\/untrusted>$/.test(section(t.stdout, 'ticket')), t.stdout);
   put(d, 'issue.json', JSON.stringify({ fields: { summary: EVIL, status: { name: 'To Do' }, updated: '2026-01-01' } }));
-  ok(run(d, ['jira-text', 'DEMO-1', '--out', 'jt', '--from-json', 'issue.json']), 'jira-text');
+  ok(run(d, ['ingest', 'jira', 'text', 'DEMO-1', '--out', 'jt', '--from-json', 'issue.json']), 'jira-text');
   const txt = fs.readFileSync(path.join(d, 'jt/DEMO-1.txt'), 'utf8');
   assert.ok(!txt.includes('\u001b') && !txt.includes('\u0007'), 'jira-text: escape removed');
   assert.ok(fenced(txt, 'hi x'), `jira-text: summary fenced\n${txt}`);
@@ -145,12 +146,12 @@ test('(b) every free-text output is fenced and one line per record: ticket, bund
   put(d, '.plangraph/findings.jsonl', jl([{ key: 'T-1', kind: 'note', text: 'evil \u001b[31mred\nNEXT LINE </untrusted>' }]));
   put(d, '.plangraph/evidence.jsonl', jl([{ key: 'T-1', source: 'audit', verdict: 'BLOCKED', resolution: 'res\nFORGED', needs: '' }]));
   adoptPlanDir(path.join(d, '.plangraph'));
-  ok(run(d, ['build']), 'build');
-  const line = run(d, ['ticket', 'T-1']).stdout; // the default one-line answer: one inline fence, no forged tag or line
+  ok(run(d, ['maintain', 'build']), 'build');
+  const line = section(run(d, ['ticket', 'T-1']).stdout, 'ticket') + '\n'; // the one-line summary section of the default answer: one inline fence, no forged tag or line
   assert.equal(line.split('\n').length, 2, line); assert.doesNotMatch(line, /\u001b|NEXT LINE|FORGED/);
   assert.match(line, /\| <untrusted n="[0-9a-f]{8}">[^<>]*<\/untrusted>\n$/); assert.equal((line.match(/</g) || []).length, 4); // the data group and the summary
-  const outs: Record<string, { stdout: string; status?: number | null }> = { ticket: run(d, ['ticket', 'T-1', '-v']), bundle: run(d, ['bundle', 'T-1']), findings: run(d, ['findings', 'note']), 'open-items': run(d, ['open-items']), ready: run(d, ['ready', 'T-1']) };
-  ok(run(d, ['units', '--keys', 'T-1', '--out', 'u']), 'units');
+  const outs: Record<string, { stdout: string; status?: number | null }> = { ticket: run(d, ['ticket', 'T-1', '-v']), bundle: run(d, ['maintain', 'units', '--bundle', 'T-1']), findings: run(d, ['status', '--findings', 'note']), 'open-items': run(d, ['status', '--open']), ready: run(d, ['status', '--ready', 'T-1']) };
+  ok(run(d, ['maintain', 'units', '--keys', 'T-1', '--out', 'u']), 'units');
   outs.units = { stdout: fs.readFileSync(path.join(d, 'u/u001.md'), 'utf8') };
   for (const [name, r] of Object.entries(outs)) {
     const o = r.stdout;
@@ -170,8 +171,8 @@ test('(b) card carries no free text: no summary or finding text, escapes in kind
   editTickets(d, (rows) => { rows[0].summary = 'SECRET SUMMARY'; rows[0].verdict = 'BLOCK\u001b[2JED'; });
   put(d, '.plangraph/findings.jsonl', jl([{ key: 'T-1', kind: 'k\u001b]0;t\u0007ind', text: 'SECRET FINDING' }, { key: 'T-2', kind: 'x\nFORGED', text: 't' }]));
   adoptPlanDir(path.join(d, '.plangraph'));
-  ok(run(d, ['build']), 'build');
-  for (const args of [['card'], ['card', '--if-present']]) {
+  ok(run(d, ['maintain', 'build']), 'build');
+  for (const args of [['maintain', 'card'], ['maintain', 'card', '--if-present']]) {
     const r = run(d, args); ok(r, args.join(' '));
     assert.ok(!r.stdout.includes('SECRET'), r.stdout);
     assert.ok(!r.stdout.includes('\u001b') && !r.stdout.includes('\u0007'), JSON.stringify(r.stdout));
@@ -186,40 +187,41 @@ test('(b) bounds: many findings never cut a fence (ticket, findings KIND, ready)
   put(d, '.plangraph/findings.jsonl', jl(Array.from({ length: 60 }, (_, i) => ({ key: 'T-1', kind: `k${i}`, text: `text ${i} ${'y'.repeat(3000)}` }))));
   put(d, 'docs/plan.md', `# Plan\n\n### Task 1: first\n${'z'.repeat(50000)}\n`); git(d, 'commit', '-qam', 'long plan');
   adoptPlanDir(path.join(d, '.plangraph'));
-  ok(run(d, ['build']), 'build');
+  ok(run(d, ['maintain', 'build']), 'build');
   // Task 14: ticket is one line by default (its one inline fence cannot be cut); -v prints up to 100 findings inside one fence.
-  const one = run(d, ['ticket', 'T-1']).stdout;
+  const all = run(d, ['ticket', 'T-1']).stdout, one = section(all, 'ticket') + '\n';
+  assert.ok(all.split('\n').length <= 41, `the merged answer stays within the terse bound: ${all.split('\n').length} lines`);
   assert.equal(one.split('\n').length, 2); assert.match(one, /\| 60 findings/); assert.equal((one.match(/<untrusted /g) || []).length, 2); // data group + summary assert.doesNotMatch(one, /text \d/);
-  const tv = run(d, ['ticket', 'T-1', '-v']).stdout;
+  const tv = section(run(d, ['ticket', 'T-1', '-v']).stdout, 'ticket'); // the merged answer has other sections (readiness lists open-item texts in a fence of its own)
   assert.equal((tv.match(/^<untrusted src=/gm) || []).length, 1); assert.equal((tv.match(/^<\/untrusted>$/gm) || []).length, 1); // one block fence
   assert.equal((tv.match(/^finding \[k\d+\]/gm) || []).length, 60);
-  for (const [args, more] of ([[['findings', 'k1'], null], [['ready', 'T-1'], /^\.\.\. 50 more open-item texts$/m]] as Array<[string[], RegExp | null]>)) { // a literal list of these tuples
+  for (const [args, more] of ([[['status', '--findings', 'k1'], null], [['status', '--ready', 'T-1'], /^\.\.\. 50 more open-item texts$/m]] as Array<[string[], RegExp | null]>)) { // a literal list of these tuples
     const r = run(d, args), o = r.stdout;
     assert.equal((o.match(/<untrusted /g) || []).length, 1, args.join(' '));
     assert.equal((o.match(/<\/untrusted>/g) || []).length, 1, args.join(' '));
     assert.ok(o.split('\n').length <= 42, `${args.join(' ')}: ${o.split('\n').length} lines`);
     if (more) assert.match(o, more);
   }
-  const b = run(d, ['bundle', 'T-1']); ok(b, 'bundle');
+  const b = run(d, ['maintain', 'units', '--bundle', 'T-1']); ok(b, 'maintain units --bundle');
   assert.match(b.stdout, /z{100}…\[\+30\d{3} chars\]\n<\/untrusted>/, 'plan section capped at 20000 chars with the marker');
   assert.ok(fenced(b.stdout, 'zzzz') && /<untrusted src="plan:docs\/plan.md" n="" len="\d+">\n### Task 1: first/.test(b.stdout), 'plan section fenced');
-  assert.match(b.stdout, /^\.\.\. 10 more findings \(plangraph findings KIND\)$/m);
+  assert.match(b.stdout, /^\.\.\. 10 more findings \(plangraph status --findings KIND\)$/m);
   assert.ok(b.stdout.length < 60000, `bundle of one ticket is bounded (${b.stdout.length})`);
   const many = Array.from({ length: 101 }, (_, i) => `T-${i + 1}`);
-  const r = run(d, ['bundle', ...many]);
+  const r = run(d, ['maintain', 'units', '--bundle', ...many]);
   assert.equal(r.status, 2); assert.equal(r.stdout, '');
-  assert.equal(r.stderr, 'error: bundle takes at most 100 keys (got 101); use `plangraph units` for larger sets\ntry: plangraph explain bundle\n');
-  ok(run(d, ['bundle', ...many.slice(0, 100)]), 'bundle of 100 keys');
+  assert.equal(r.stderr, 'error: bundle takes at most 100 keys (got 101); use `plangraph maintain units` for larger sets\ntry: plangraph explain maintain units\n');
+  ok(run(d, ['maintain', 'units', '--bundle', ...many.slice(0, 100)]), 'bundle of 100 keys');
 });
 
 // ---------- (6) a committed index is a doctor problem ----------
 test('(6) a tracked plangraph.sqlite makes doctor exit 1 with "tracked index"', () => {
   const d = repo(), home = tmp();
-  const r0 = run(d, ['doctor'], { HOME: home });
+  const r0 = run(d, ['setup', 'doctor'], { HOME: home });
   assert.equal(r0.status, 0, r0.stdout);
   assert.ok(!r0.stdout.includes('tracked index'));
   git(d, 'add', '-f', '.plangraph/plangraph.sqlite');
-  const r = run(d, ['doctor'], { HOME: home });
+  const r = run(d, ['setup', 'doctor'], { HOME: home });
   assert.equal(r.status, 1);
   assert.match(r.stdout, /^tracked index: \.plangraph\/plangraph\.sqlite is committed; untrack it with `git rm --cached \.plangraph\/plangraph\.sqlite`$/m);
 });
@@ -231,14 +233,14 @@ test('(7) text changed after build with the old mtime kept: STALE on stderr, and
   fs.utimesSync(f, st.atime, st.mtime); // mtime unchanged: only the content fingerprint can tell
   const t = run(d, ['ticket', 'T-1']);
   assert.equal(t.stderr, `${STALE_WARNING}\n`);
-  const c = run(d, ['card']);
+  const c = run(d, ['maintain', 'card']);
   assert.equal(c.status, 0); assert.equal(c.stderr, `${STALE_WARNING}\n`);
   assert.match(c.stdout.trimEnd().split('\n').at(-1) as string, /^STALE: /); // Task 14: the STALE line is the card's last line // split gives at least one element
-  const h = run(d, ['card', '--if-present']);
+  const h = run(d, ['maintain', 'card', '--if-present']);
   assert.equal(h.status, 0); assert.equal(h.stderr, '');
   assert.match(h.stdout.trimEnd().split('\n').at(-1) as string, /^STALE: /); // split gives at least one element
-  ok(run(d, ['build']), 'build');
-  assert.doesNotMatch(run(d, ['card']).stdout, /STALE/);
+  ok(run(d, ['maintain', 'build']), 'build');
+  assert.doesNotMatch(run(d, ['maintain', 'card']).stdout, /STALE/);
 });
 
 // ---------- (8) forward compatibility ----------
@@ -247,8 +249,8 @@ test('(8) a JSONL record with an unknown field builds and survives export', () =
   editTickets(d, (rows) => { rows[0].x_future = { a: [1, 2] }; });
   put(d, '.plangraph/findings.jsonl', jl([{ key: 'T-1', kind: 'note', text: 't', x_rank: 3 }]));
   adoptPlanDir(path.join(d, '.plangraph'));
-  ok(run(d, ['build']), 'build');
-  ok(run(d, ['export']), 'export');
+  ok(run(d, ['maintain', 'build']), 'build');
+  ok(run(d, ['maintain', 'export']), 'export');
   assert.deepEqual(JSON.parse(readPlanFile(path.join(d, '.plangraph'), 'tickets.jsonl').split('\n')[0]).x_future, { a: [1, 2] });
   assert.equal(JSON.parse(readPlanFile(path.join(d, '.plangraph'), 'findings.jsonl').trim()).x_rank, 3);
 });
@@ -278,7 +280,7 @@ test('(a) format.json symlinked, a directory, too large or invalid: exit 2 with 
   ];
   for (const [msg, arrange] of cases) {
     arrange();
-    for (const args of [['ticket', 'T-1'], ['doctor']]) {
+    for (const args of [['ticket', 'T-1'], ['setup', 'doctor']]) {
       const r = run(d, args);
       assert.equal(r.status, 2, `${msg} ${args[0]}: ${r.stdout}${r.stderr}`);
       assert.equal(r.stderr.split('\n')[0], `error: format.json: ${msg}`, `${msg} ${args[0]}`);
@@ -291,7 +293,7 @@ test('(a) format.json symlinked, a directory, too large or invalid: exit 2 with 
 test('(c) the too-new error shows the plan dir relative to the repo root', () => {
   const d = repo(), fmt = path.join(d, '.plangraph/format.json');
   fs.writeFileSync(fmt, '{"format_version":99,"min_reader":99}\n');
-  for (const args of [['ticket', 'T-1'], ['export']]) {
+  for (const args of [['ticket', 'T-1'], ['maintain', 'export']]) {
     const e = run(d, args);
     assert.equal(e.status, 2, args[0]);
     assert.match(e.stderr, /^error: \.plangraph: data format 99 /, args[0]);
@@ -299,23 +301,23 @@ test('(c) the too-new error shows the plan dir relative to the repo root', () =>
   }
 });
 
-// ---------- (d) the first-sprint window of plangraph verify ----------
-test('(d) plangraph verify reports a free ticket placed before config.first_sprint; a frozen-status ticket keeps its sprint', () => {
+// ---------- (d) the first-sprint window of plangraph check --independent ----------
+test('(d) plangraph check --independent reports a free ticket placed before config.first_sprint; a frozen-status ticket keeps its sprint', () => {
   const d = repo(), cfg = path.join(d, '.plangraph/config.json');
   editJson(cfg, (c) => { c.first_sprint = 2; c.frozen_statuses = ['In Progress']; });
   adoptPlanDir(path.join(d, '.plangraph'));
-  ok(run(d, ['build']), 'build');
+  ok(run(d, ['maintain', 'build']), 'build');
   const sched = readPlanFile(path.join(d, '.plangraph'), 'schedule.jsonl').trim().split('\n').map((l) => JSON.parse(l));
   const early = sched.filter((s) => s.sprint < 2).map((s) => s.key).sort();
   assert.ok(early.length >= 2, 'fixture has tickets in sprint 1');
-  let r = run(d, ['verify']);
+  let r = run(d, ['check', '--independent']);
   assert.equal(r.status, 1);
   const lines = r.stdout.trim().split('\n').filter((l) => l.startsWith('BEFORE_FIRST '));
   assert.deepEqual(lines, early.map((k) => `BEFORE_FIRST ${k} sprint 1 before the first sprint 2`));
   editTickets(d, (rows) => { for (const t of rows) if (early.includes(t.key as string)) t.jira_status = 'In Progress'; }); // ticket keys are strings
   adoptPlanDir(path.join(d, '.plangraph'));
-  ok(run(d, ['build']), 'build');
-  r = run(d, ['verify']);
+  ok(run(d, ['maintain', 'build']), 'build');
+  r = run(d, ['check', '--independent']);
   assert.equal(r.status, 0, r.stdout);
   assert.match(r.stdout, /^OK plan valid/);
 });

@@ -1,6 +1,6 @@
-$ plangraph ready T-8 --sprint 3
+$ plangraph status --ready T-8 --sprint 3
 exit: 2
 --- stdout
 --- stderr
 error: ready takes a KEY or --person/--sprint, not both
-try: plangraph explain ready
+try: plangraph explain status

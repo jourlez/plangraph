@@ -1,4 +1,4 @@
-// plangraph fmt: rewrites every entity file whose only problem is NOT_CANONICAL (sorted fields, LF, trailing newline) into canonical form.
+// plangraph maintain fmt: rewrites every entity file whose only problem is NOT_CANONICAL (sorted fields, LF, trailing newline) into canonical form.
 // A file with a conflict, a bad line or any other problem is left alone (plangraph check names it).
 import { fmtStore } from '../../lib/store2/check.ts';
 import { oneLine } from '../../lib/sanitize.ts';

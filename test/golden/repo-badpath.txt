@@ -1,6 +1,6 @@
-$ plangraph repo scan nope
+$ plangraph ingest repos nope
 exit: 2
 --- stdout
 --- stderr
 error: the path is not a git repository
-try: plangraph explain repo
+try: plangraph explain ingest repos
