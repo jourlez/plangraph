@@ -660,3 +660,30 @@ test('sp-link: a refs.jsonl record whose plans is not a list is a data error nam
     assert.deepEqual(snapshot(root), before);
   }
 });
+
+test('parsePlan accepts hyphenated task ids', () => {
+  const text = fx('hyphen-ids-plan.md');
+  const p = parsePlan(text, PLAN_REL);
+  assert.deepEqual(p.tasks.map((t) => t.id), ['GEN-1', 'GEN-2']);
+  const r = ingest(text, null);
+  const needs = r.edges.filter((e) => e.kind === 'sp_needs');
+  assert.equal(needs.length, 1);
+  assert.deepEqual([needs[0]?.consumer, needs[0]?.producer], [K('GEN-2'), K('GEN-1')]);
+});
+
+test('a hyphenated id still needs a digit', () => {
+  const text = fx('hyphen-ids-plan.md').replace(/GEN-1/g, 'A-B').replace(/GEN-2/g, 'C-D');
+  assert.throws(() => parsePlan(text, PLAN_REL), /no Task headings/);
+});
+
+test('an id over 24 characters is refused', () => {
+  const id = `${'A'.repeat(11)}-${'B'.repeat(11)}-1`;
+  assert.equal(id.length, 25);
+  const text = fx('hyphen-ids-plan.md').replace(/GEN-1/g, id);
+  assert.throws(() => parsePlan(text, PLAN_REL), /id longer than 24 characters/);
+});
+
+test('a trailing hyphen is not part of the id', () => {
+  const text = '# Gadget Sync Implementation Plan\n\n### Task GEN-1-: x\n\n- [ ] **Step 1: y**\n';
+  assert.throws(() => parsePlan(text, PLAN_REL), /no Task headings/);
+});

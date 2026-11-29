@@ -64,7 +64,7 @@ export const EDGE_KIND = 'sp_needs';
 export const LIMITS = { planBytes: 8 << 20, ledgerBytes: 2 << 20, tasks: 500, ledgerLines: 2000, summary: 200, finding: 500, note: 120, idChars: 24, slugChars: 48 };
 
 const fail = (msgs: string | string[]) => new IngestError(Array.isArray(msgs) ? msgs : [msgs], 'SpIngestError');
-const ID = '[A-Za-z0-9]+(?:\\.[A-Za-z0-9]+)*';
+const ID = '[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*';
 const hasDigit = (id: string): boolean => /[0-9]/.test(id);
 const lt = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -82,11 +82,11 @@ const normLine = (l: string): string => l.replace(/[\r\u2028\u2029]/g, ' ');
 // ASCII case-insensitive comparison of s at i with a lowercase word (no toLowerCase: it can change string length and shift indexes).
 const eqCI = (s: string, i: number, w: string): boolean => { if (i < 0 || i + w.length > s.length) return false; for (let k = 0; k < w.length; k++) { const c = s.charCodeAt(i + k), d = w.charCodeAt(k); if (c !== d && !(d >= 97 && d <= 122 && c === d - 32)) return false; } return true; };
 const wordAt = (s: string, i: number, w: string): boolean => eqCI(s, i, w) && !isWord(s[i - 1]) && !isWord(s[i + w.length]);
-// End of a task id starting at i (`[A-Za-z0-9]+(\.[A-Za-z0-9]+)*`, longest match), or i when there is none.
+// End of a task id starting at i (`[A-Za-z0-9]+([.-][A-Za-z0-9]+)*`, longest match: runs joined by single '.' or '-', never ending on one), or i when there is none.
 function scanId(s: string, i: number): number {
   let j = i; while (isAlnum(s[j])) j++;
   if (j === i) return i;
-  while (s[j] === '.' && isAlnum(s[j + 1])) { j++; while (isAlnum(s[j])) j++; }
+  while ((s[j] === '.' || s[j] === '-') && isAlnum(s[j + 1])) { j++; while (isAlnum(s[j])) j++; }
   return j;
 }
 const skipWs = (s: string, i: number): number => { while (isWs(s[i])) i++; return i; };
