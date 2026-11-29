@@ -101,7 +101,7 @@ test('every registered command is used by a skill, a hook, a workflow or the CLI
 });
 
 test('README and the docs name only registered commands in their command lines', () => {
-  for (const f of ['README.md', 'docs/GETTING-STARTED.md', 'docs/ADOPT.md', 'docs/AUTOPILOT.md', 'docs/INTEGRATIONS.md', 'docs/MCP.md', 'docs/JIRA.md']) {
+  for (const f of ['README.md', 'docs/GETTING-STARTED.md', 'docs/ADOPT.md', 'docs/AUTOPILOT.md', 'docs/INTEGRATIONS.md', 'docs/MCP.md', 'docs/JIRA.md', 'docs/HANDOFF.md']) {
     if (!fs.existsSync(path.join(root, f))) continue;
     for (const toks of commandsIn(read(f))) assert.equal(problem(toks), null, `${f}: plangraph ${toks.join(' ')}`);
   }
