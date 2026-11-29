@@ -180,7 +180,7 @@ test('messages name the 2.0 command forms, not the removed ones', () => {
   assert.equal(done.status, 2);
   assert.match(done.stderr, /flow done needs --evidence/);
   const ing = pg(['ingest', 'zzz']);
-  assert.match(all(ing), /ingest git\|links\|docs\|requirements .*ingest plan, ingest jira pull\|import\|text, ingest fetch, ingest saved and ingest repos are separate commands: plangraph explain ingest/);
+  assert.match(all(ing), /ingest git\|links\|docs\|requirements\|trace .*ingest plan, ingest jira pull\|import\|text, ingest fetch, ingest saved and ingest repos are separate commands: plangraph explain ingest/);
   assert.match(all(pg(['explain', 'setup', 'trust'])), /allow ingest fetch to read/);
   assert.match(all(pg(['explain', 'setup', 'uninstall'])), /setup init and setup githooks added/);
 });
