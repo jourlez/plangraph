@@ -4,6 +4,11 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-11-29
+
+### Fixed
+- `plangraph status --ready` with no KEY, person or sprint lists every task that can start now (it ended in a usage error, and the `ask` skill sends that exact command for "what can the team start on right now"). A KEY, `--person` or `--sprint` narrows it as before. Found by running the published 2.0.0 plugin in Claude Code with plain sentences.
+
 ## [2.0.0] - 2026-11-28
 
 The command surface, the MCP tools and the skills were redesigned so that the plugin is used from plain requests, and so that commands, MCP tools and skills align and never overlap. The plan directory format is unchanged: a 1.x plan directory is read as it is. This is a breaking release for anything that calls a command by its 1.x name: the old names are gone, with no aliases (migration table below). The design is in `docs/superpowers/specs/2026-11-28-plangraph-2-surface-design.md`.

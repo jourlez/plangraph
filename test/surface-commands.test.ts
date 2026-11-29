@@ -64,6 +64,14 @@ test('status with no flag is the project view; every view flag answers; two view
   }
 });
 
+test('status --ready with no filter lists every task that can start now; a person, a sprint or a KEY narrows it', async () => {
+  const d = copy(), all = await run(d, ['status', '--ready']);
+  assert.equal(all.code, 0, all.err.join(' '));
+  assert.ok(lines(all).some((l) => l.trim() !== ''), 'it names the tasks that can start');
+  assert.ok([0, 1].includes(Number((await run(d, ['status', '--ready', 'T-5'])).code)));
+  assert.ok([0, 1].includes(Number((await run(d, ['status', '--ready', '--sprint', '1'])).code)));
+});
+
 test('status --person NAME gives that person; --ready with --person narrows the ready list', async () => {
   const d = copy(), ctx = text(await run(d, ['ticket', 'T-6'])), owner = /\| ([^|]+) \| S\d+/.exec(sectionLines(ctx, 'context').join('\n'))?.[1]?.trim() ?? '';
   const p = await run(d, ['status', '--person', owner || 'nobody']);

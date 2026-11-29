@@ -17,7 +17,7 @@ Ask the graph before reading files or searching. The session card, the prompt ho
 | Everything about one ticket: who owns it, sprint, status, can it start and why, what it needs and what needs it, longest chain, repositories, requirements, decisions | `plangraph ticket KEY` |
 | The project at a glance: owners, requirements, decisions, epics, hotspots | `plangraph status` |
 | A sprint's load, or one person's | `plangraph status --sprint N`, `plangraph status --person "Name"` |
-| Which tickets can start now (add a person or sprint to narrow it) | `plangraph status --ready --person "Name" --sprint N` |
+| Which tickets can start now (add a person or sprint to narrow it) | `plangraph status --ready`, narrowed with `--person "Name"` and `--sprint N` |
 | What is stuck, which findings are open | `plangraph status --blockers`, `plangraph status --findings` |
 | Decisions and fixes owed | `plangraph status --open` |
 | The plan rules in force, OpenWolf's repository rules | `plangraph status --rules`, `plangraph status --rules --wolf` |

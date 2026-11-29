@@ -96,7 +96,8 @@ function status(ctx: Ctx, args: Args<Values>): Promise<number | void> | number |
     case 'findings': return run('findings', args.positionals, {});
     case 'sprint': return run('sprint', [String(v.sprint)], {});
     case 'person': return run('person', [String(v.person)], {});
-    case 'ready': return run('ready', args.positionals, pick(v, 'person', 'sprint', 'jira'));
+    case 'ready': // with no KEY, person or sprint: every task that can start now (flow next); a filter narrows it as `ready` always did
+      return args.positionals.length === 0 && v.person === undefined && v.sprint === undefined ? run('flow', ['next'], {}) : run('ready', args.positionals, pick(v, 'person', 'sprint', 'jira'));
     case 'open': {
       for (const w of WRITING_OPEN_ITEMS) if (v[w]) throw usage(`status --open only reads; use record open-item --${w}`);
       return run('open-items', args.positionals, pick(v, 'suggest-from-status', 'mine', 'me', 'sprint'));
