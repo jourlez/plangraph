@@ -124,3 +124,69 @@ test('a source with no clean path stores no source on the node', () => {
   assert.equal(ns.length, 1);
   assert.equal('source' in (ns[0] as object), false);
 });
+
+// Numbered acceptance criteria (spec traceability): kind free, `ref`, id seed `<H1 slug>/<ref>`.
+test('bullet criteria in Spanish become nodes with ref', () => {
+  const ns = parseRequirements(fx('criteria-es.md'), 'docs/specs/inventario.md');
+  assert.deepEqual(ns.map((n) => n.ref), ['CA1', 'CA2', 'CA3']);
+  assert.ok(ns.every((n) => n.kind === 'free' && n.status === 'proposed'));
+  assert.equal(ns[0]!.text, 'Dado que el almacén tiene existencias, cuando se registra una salida, entonces el saldo baja.');
+  assert.equal(ns[1]!.text, 'El sistema muestra un aviso si el saldo queda en cero.');
+  assert.equal(ns[2]!.text, 'Un usuario sin permiso no puede borrar artículos.');
+  assert.equal(ns[0]!.source, 'docs/specs/inventario.md#criterios-de-aceptaci-n');
+});
+
+test('table criteria use the first column as ref and the second as text', () => {
+  const doc = '# Pat Demo\n\n## Criterios de aceptación\n\n| ID | Criterio |\n|---|---|\n| PAT-CA1 | El parte se cierra. |\n| CA2 | Otro criterio. |\n';
+  const ns = parseRequirements(doc, D);
+  assert.deepEqual(ns.map((n) => [n.ref, n.text]), [['PAT-CA1', 'El parte se cierra.'], ['CA2', 'Otro criterio.']]);
+});
+
+test('the id seed is the H1 slug plus the ref', () => {
+  const [n] = parseRequirements(fx('criteria-es.md'), D);
+  assert.equal(n!.id, newId('requirement', 'm-dulo-de-inventario-demo/CA1'));
+});
+
+test('the same ref in two documents gives two ids', () => {
+  const a = parseRequirements('# Alfa\n\n## Criterios de aceptación\n\n- CA1: Uno.\n', 'a.md');
+  const b = parseRequirements('# Beta\n\n## Criterios de aceptación\n\n- CA1: Uno.\n', 'b.md');
+  assert.notEqual(a[0]!.id, b[0]!.id);
+});
+
+test('rewording a criterion keeps its id and updates the text', () => {
+  const a = parseRequirements('# Alfa\n\n## Criterios de aceptación\n\n- CA1: Uno.\n', D);
+  const b = parseRequirements('# Alfa\n\n## Criterios de aceptación\n\n- CA1: Uno, reescrito.\n', 'otro/lugar.md');
+  assert.equal(a[0]!.id, b[0]!.id);
+  assert.equal(b[0]!.text, 'Uno, reescrito.');
+});
+
+test('a criteria heading with no rows reports NO_CRITERIA', () => {
+  const r = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\nPendiente de definir.\n', D);
+  assert.deepEqual(r.nodes, []);
+  assert.ok(r.problems.some((p) => p.code === 'NO_CRITERIA'));
+  assert.equal(parseRequirementsDoc('# Alfa\n\n## Notas\n\ntexto\n', D).problems.length, 0);
+});
+
+test('a CRLF table and an empty text cell yield no junk node', () => {
+  const ns = parseRequirements(fx('criteria-en.md').replace(/\n/g, '\r\n'), D);
+  // AC-2 holds a pipe inside backticks: still one criterion. AC-3 has an empty text cell; header and separator rows are skipped.
+  assert.deepEqual(ns.map((n) => n.ref), ['AC-1', 'AC-2']);
+  assert.equal(ns[1]!.text, 'The label shows the `a|b` route code.');
+});
+
+test('English "Acceptance criteria" works with idPattern override \'AC-\\d+\'', () => {
+  const ns = parseRequirements(fx('criteria-en.md'), D, { idPattern: 'AC-\\d+' });
+  assert.deepEqual(ns.map((n) => n.ref), ['AC-1', 'AC-2']);
+  assert.equal(ns[1]!.text, 'The label shows the `a|b` route code.');
+  const crlf = parseRequirements(fx('criteria-en.md').replace(/\n/g, '\r\n'), D, { idPattern: 'AC-\\d+' });
+  assert.deepEqual(crlf, ns);
+});
+
+test('an invalid idPattern (unterminated group) falls back to the default and reports BAD_PATTERN', () => {
+  const r = parseRequirementsDoc(fx('criteria-es.md'), D, { idPattern: '(CA' });
+  assert.deepEqual(r.nodes.map((n) => n.ref), ['CA1', 'CA2', 'CA3']);
+  assert.ok(r.problems.some((p) => p.code === 'BAD_PATTERN'));
+  const long = parseRequirementsDoc(fx('criteria-es.md'), D, { headingPattern: 'a'.repeat(201) });
+  assert.ok(long.problems.some((p) => p.code === 'BAD_PATTERN'));
+  assert.equal(long.nodes.length, 3);
+});
