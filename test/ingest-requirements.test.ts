@@ -1,6 +1,7 @@
 // lib/ingest/requirements.ts: requirement documents (EARS, Gherkin, free bullets) to requirement nodes. Pure: no I/O.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { parseRequirements, parseRequirementsDoc } from '../lib/ingest/requirements.ts';
 import { newId } from '../lib/store2/layout.ts';
@@ -147,9 +148,9 @@ test('table criteria use the first column as ref and the second as text', () => 
   assert.deepEqual(ns.map((n) => [n.ref, n.text]), [['PAT-CA1', 'El parte se cierra.'], ['CA2', 'Otro criterio.']]);
 });
 
-test('the id seed is the H1 slug plus the ref', () => {
+test('the id seed is the H1 slug plus the ref, hashed to 12 hex (criteria ids are longer than the 6-hex ids of other requirements)', () => {
   const [n] = parseRequirements(fx('criteria-es.md'), D);
-  assert.equal(n!.id, newId('requirement', 'm-dulo-de-inventario-demo/CA1'));
+  assert.equal(n!.id, newId('requirement', 'm-dulo-de-inventario-demo/CA1', undefined, 12));
 });
 
 test('the same ref in two documents gives two ids', () => {
@@ -200,7 +201,7 @@ test('criteria in two documents with fully non-ASCII H1s and file names do not m
   const doc = (h: string, t: string) => `# ${h}\n\n## Criterios de aceptación\n\n- CA1: ${t}\n`;
   const a = parseRequirements(doc('在庫管理デモ', 'Uno.'), 'docs/在庫.md')[0]!, b = parseRequirements(doc('配送モジュール', 'Uno.'), 'docs/配送.md')[0]!;
   assert.notEqual(a.id, b.id);
-  assert.notEqual(a.id, newId('requirement', '/CA1'));
+  assert.notEqual(a.id, newId('requirement', '/CA1', undefined, 12));
   assert.equal(parseRequirements(doc('在庫管理デモ', 'Uno.'), 'docs/在庫.md')[0]!.id, a.id);
   assert.equal(parseRequirements(doc('在庫管理デモ', 'Uno, reescrito.'), 'docs/在庫.md')[0]!.id, a.id);
   assert.equal(parseRequirements(doc('配送モジュール', 'Otro texto.'), 'docs/配送.md')[0]!.id, b.id);
@@ -208,7 +209,7 @@ test('criteria in two documents with fully non-ASCII H1s and file names do not m
 
 test('a non-ASCII first H1 does not stop a later H1 from seeding the id', () => {
   const [n] = parseRequirements('# 在庫\n\n# Inventory\n\n## Criterios de aceptación\n\n- CA1: Uno.\n', 'docs/在庫.md');
-  assert.equal(n!.id, newId('requirement', 'inventory/CA1'));
+  assert.equal(n!.id, newId('requirement', 'inventory/CA1', undefined, 12));
 });
 
 test('loadExtras exposes ref', () => {
@@ -257,7 +258,7 @@ test('criteria inside a Requirements section keep the ids they had before criter
 test('a criterion bullet that is an EARS sentence keeps its EARS id; the other rows are criteria', () => {
   const doc = '# Orders Demo\n\n## Acceptance criteria\n\n- AC-1. The system shall hold an order over the limit.\n- AC-2: A held order is listed for review.\n';
   const r = parseRequirementsDoc(doc, 'docs/spec.md');
-  assert.deepEqual(r.nodes.map((n) => [n.id, n.kind, n.ref]), [['R-8cdf3d', 'ears', undefined], [newId('requirement', 'orders-demo/AC-2'), 'free', 'AC-2']]);
+  assert.deepEqual(r.nodes.map((n) => [n.id, n.kind, n.ref]), [['R-8cdf3d', 'ears', undefined], [newId('requirement', 'orders-demo/AC-2', undefined, 12), 'free', 'AC-2']]);
 });
 
 test('dotted sub-criteria are not merged into their parent: BAD_REF, and NO_CRITERIA when nothing else is there', () => {
@@ -274,4 +275,28 @@ test('a ref that repeats in one document reports DUP_REF; the first row wins', (
   const r = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\n- CA1: uno\n- CA1: otra vez\n', D);
   assert.deepEqual(r.nodes.map((n) => [n.ref, n.text]), [['CA1', 'uno']]);
   assert.deepEqual(r.problems.map((p) => p.code), ['DUP_REF']);
+});
+
+// Wave 2A: criteria ids are 12 hex, independent of ingestion order, and a hash collision is reported, never an overwrite.
+test('criteria ids do not depend on which document is read first', () => {
+  const a = '# Alpha Demo\n\n## Criterios de aceptación\n\n- CA1: Uno.\n- CA2: Dos.\n', b = '# Beta Demo\n\n## Criterios de aceptación\n\n- CA1: Uno.\n';
+  const ab = [...parseRequirements(a, 'a.md'), ...parseRequirements(b, 'b.md')].map((n) => n.id);
+  const ba = [...parseRequirements(b, 'b.md'), ...parseRequirements(a, 'a.md')].map((n) => n.id);
+  assert.deepEqual([...ba].sort(), [...ab].sort());
+  assert.equal(new Set(ab).size, 3);
+  for (const id of ab) assert.match(id, /^R-[0-9a-f]{12}$/);
+});
+
+test('two criteria in one document whose ids collide: the second is skipped with ID_COLLISION and its ref, the first is kept', () => {
+  // Force sha256 of both seeds to the same digest; every other hash is the real one.
+  const real = crypto.createHash.bind(crypto), forced = new Set(['alfa/CA1', 'alfa/CA2']);
+  const m = mock.method(crypto, 'createHash', (alg: string) => {
+    const h = real(alg); let seed = '';
+    return { update(s: string) { seed += s; h.update(s); return this; }, digest(enc: 'hex') { return forced.has(seed) ? '0'.repeat(64) : h.digest(enc); } } as never;
+  });
+  try {
+    const r = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\n- CA1: Uno.\n- CA2: Dos.\n- CA3: Tres.\n', D);
+    assert.deepEqual(r.nodes.map((n) => [n.id, n.ref]), [['R-000000000000', 'CA1'], [newId('requirement', 'alfa/CA3', undefined, 12), 'CA3']]);
+    assert.deepEqual(r.problems.map((p) => [p.code, p.ref]), [['ID_COLLISION', 'CA2']]);
+  } finally { m.mock.restore(); }
 });

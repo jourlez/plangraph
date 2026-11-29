@@ -12,7 +12,8 @@ import type { Node } from '../store2/pg.ts';
 import { MAX_DOC_BYTES, cleanSource, type IngestProblem } from './adr.ts';
 import { refProblem } from '../schema.ts';
 
-export interface RequirementsProblem { code: IngestProblem['code'] | 'NO_CRITERIA' | 'BAD_PATTERN' | 'BAD_REF' | 'DUP_REF'; message: string }
+/** `ref` is set on problems about one criterion (a valid ref, so printable as is): ID_COLLISION and EMPTY_TEXT. */
+export interface RequirementsProblem { code: IngestProblem['code'] | 'NO_CRITERIA' | 'BAD_PATTERN' | 'BAD_REF' | 'DUP_REF' | 'ID_COLLISION'; message: string; ref?: string }
 export interface RequirementsResult { nodes: Node[]; problems: RequirementsProblem[] }
 /** Where numbered criteria live and how their ids look. Both are regex sources, compiled once; a bad one falls back to the default. */
 export interface CriteriaOpts { headingPattern?: string; idPattern?: string }
@@ -24,6 +25,9 @@ export const DEFAULT_CRITERIA: Required<CriteriaOpts> = {
 export const ID_END = '(?![A-Za-z0-9]|\\.\\d)';
 
 const TEXT_MAX = 2000, ACC_MAX = 200, ACC_LINES = 50, SEED_CHARS = 40;
+/** Hex digits of a criterion id (`R-` plus 12 hex, 48 bits): no collision is expected below millions of criteria, so the id never depends on
+ * what is already stored or on the order documents are read. Other requirements keep their 6-hex ids. */
+export const CRITERIA_ID_HEX = 12;
 const EARS = /^(?:(?:the|a|an)\s+.+?\s+shall\b|(?:while|when|where)\s+.+\bshall\b|if\s+.+\bthen\b.+\bshall\b)/i;
 const BULLET = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
 const STEP = /^(?:Given|When|Then|And|But|\*)\s/;
@@ -98,11 +102,11 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     if (!txt) return;
     // Both slugs empty (a fully non-ASCII H1 and file name): a short hash of the raw H1 (else the raw path) keeps documents apart.
     const base = h1 || slug(path.replace(/^.*\//, '').replace(/\.[^.]*$/, '')) || createHash('sha256').update(h1Raw || path).digest('hex').slice(0, 10);
-    const id = newId('requirement', `${base}/${ref}`);
+    const id = newId('requirement', `${base}/${ref}`, undefined, CRITERIA_ID_HEX);
     critRows++;
     if (refs.has(ref)) { problems.push({ code: 'DUP_REF', message: 'a criteria id repeats in the document: the first row is kept' }); return; }
     refs.add(ref);
-    if (seen.has(id)) return;
+    if (seen.has(id)) { problems.push({ code: 'ID_COLLISION', ref, message: 'two criteria in the document hash to the same id: the later row is skipped' }); return; }
     seen.add(id);
     const n: Node = { id, text: txt, kind: 'free', ref, status: 'proposed' };
     if (clean !== undefined) n.source = `${clean}#${anchor}`.replace(/#$/, '');

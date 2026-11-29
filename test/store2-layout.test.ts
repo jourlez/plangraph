@@ -50,3 +50,23 @@ test('newId is the kind prefix plus 6 hex of sha256(seed), stable, and extended 
   assert.match(newId('decision', 's'), /^D-[0-9a-f]{6}$/);
   assert.match(newId('team', 's'), /^TEAM-[0-9a-f]{6}$/);
 });
+
+test('newId minLen starts the hash longer; the default stays 6 and minLen 6 is byte-identical', () => {
+  const seed = 'docs/spec.md#a first line';
+  assert.equal(newId('requirement', seed, undefined, 6), newId('requirement', seed));
+  assert.equal(newId('requirement', seed, undefined, 12), `R-${sha(seed).slice(0, 12)}`);
+  const taken = new Set([`R-${sha(seed).slice(0, 12)}`]);
+  assert.equal(newId('requirement', seed, (x) => taken.has(x), 12), `R-${sha(seed).slice(0, 14)}`);
+  for (const bad of [0, 4, 7, 13, 66, 1.5, Number.NaN]) assert.throws(() => newId('requirement', seed, undefined, bad), RangeError, String(bad));
+});
+
+test('two seeds with the same 6-hex hash get distinct ids at minLen 12, whatever order they are made in', () => {
+  // Invented seeds found by search: their sha256 share the first 6 hex (5ae10b).
+  const a = 'alpha-demo/CA3704', b = 'beta-demo/CA4151';
+  assert.equal(newId('requirement', a), newId('requirement', b));
+  const ab = [newId('requirement', a, undefined, 12), newId('requirement', b, undefined, 12)];
+  const ba = [newId('requirement', b, undefined, 12), newId('requirement', a, undefined, 12)].reverse();
+  assert.notEqual(ab[0], ab[1]);
+  assert.deepEqual(ba, ab);
+  for (const id of ab) assert.match(id as string, /^R-[0-9a-f]{12}$/);
+});

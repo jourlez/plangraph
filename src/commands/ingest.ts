@@ -161,25 +161,39 @@ function requirementsConfig(ctx: Ctx): { criteria_heading?: unknown; id_pattern?
   return sec !== null && typeof sec === 'object' && !Array.isArray(sec) ? sec as { criteria_heading?: unknown; id_pattern?: unknown } : {};
 }
 
+/** Whether writing criterion `ref` of document `rel` over the stored requirement `old` (same id) would overwrite another requirement.
+ * Another ref is always a clash. The same ref from another document is a clash while that document is still in the repository (two specs
+ * with the same H1 title); when it is gone the document was moved and the node follows it. A dropped node may be taken over. */
+function criterionClash(rel: string, old: Node, ref: string, inRepo: (file: string) => boolean): boolean {
+  if (old.ref !== ref) return true;
+  if (old.status === 'dropped' || typeof old.source !== 'string') return false;
+  const file = old.source.split('#')[0] as string;
+  return file !== rel && inRepo(file);
+}
+
 async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (args.positionals.length !== 2) throw usage('usage: plangraph ingest requirements DOC [--prune]');
   needBrain(ctx);
   const { parseRequirementsDoc } = await import('../../lib/ingest/requirements.ts');
   const { updateNodes } = await import('../../lib/ingest/write.ts');
+  const { checkRepoPath } = await import('../../lib/gitsafe.ts');
   const { rel, text } = readDoc(ctx, args.positionals[1] as string);
   const o = requirementsConfig(ctx);
+  // A stored source is untrusted text: a path that is not a clean repo path counts as present (a clash), never probed outside the root.
+  const inRepo = (file: string): boolean => { try { return fs.existsSync(path.resolve(ctx.root, checkRepoPath(file))); } catch { return true; } };
   const r = parseRequirementsDoc(text, rel, {
     ...(typeof o.criteria_heading === 'string' ? { headingPattern: o.criteria_heading } : {}),
     ...(typeof o.id_pattern === 'string' ? { idPattern: o.id_pattern } : {}),
   });
-  const c = { created: 0, changed: 0, same: 0 }, ids = new Set<string>();
+  const c = { created: 0, changed: 0, same: 0 }, ids = new Set<string>(), clashes: string[] = [];
   const mine = (n: Node): boolean => typeof n.source === 'string' && (n.source === rel || n.source.startsWith(`${rel}#`));
   let gone: Node[] = [];
   updateNodes(ctx, (t) => { // the requirements on disk are read and rewritten under the store lock
     const existing = new Map(t.read('requirement').map((n) => [n.id, n] as const));
     for (const n of r.nodes) {
-      ids.add(n.id);
       const old = existing.get(n.id);
+      if (old && typeof n.ref === 'string' && criterionClash(rel, old, n.ref, inRepo)) { clashes.push(`ID_COLLISION ${oneLine(rel, 100)} ${oneLine(n.ref, 64)}`); continue; }
+      ids.add(n.id);
       const merged: Node = old ? { ...old, ...n, status: old.status === 'dropped' || old.status === undefined ? 'proposed' : old.status } : n;
       if (old && n.acceptance === undefined) delete merged.acceptance;
       c[t.write('requirement', merged)]++;
@@ -187,8 +201,9 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
     gone = [...existing.values()].filter((n) => mine(n) && !ids.has(n.id) && n.status !== 'dropped');
     if (args.values.prune) for (const n of gone) t.write('requirement', { ...n, status: 'dropped' });
   });
-  ctx.io.out(`ingested ${r.nodes.length} requirement(s) (created ${c.created}, changed ${c.changed}, same ${c.same})`);
-  for (const p of r.problems) ctx.io.out(`${p.code} ${oneLine(rel, 100)}`);
+  ctx.io.out(`ingested ${ids.size} requirement(s) (created ${c.created}, changed ${c.changed}, same ${c.same})`);
+  for (const p of r.problems) ctx.io.out(`${p.code} ${oneLine(rel, 100)}${p.ref === undefined ? '' : ` ${oneLine(p.ref, 64)}`}`);
+  for (const l of clashes) ctx.io.out(l);
   if (args.values.prune) { if (gone.length) ctx.io.out(`dropped ${gone.length}`); } else if (gone.length) ctx.io.out(`${gone.length} requirement(s) missing from the document, kept (run with --prune to drop them)`);
   return 0;
 }

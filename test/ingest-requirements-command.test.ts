@@ -7,6 +7,8 @@ import path from 'node:path';
 import { commands } from '../src/commands/ingest.ts';
 import { readNodeKind } from '../lib/ingest/write.ts';
 import { checkStore } from '../lib/store2/check.ts';
+import { newId } from '../lib/store2/layout.ts';
+import { updateNodes } from '../lib/ingest/write.ts';
 
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
@@ -101,4 +103,58 @@ test('a criterion whose ref the schema refuses prints BAD_REF, is not written, a
   assert.deepEqual(refs(f.ctx), ['CA2']);
   assert.deepEqual(f.out.filter((l) => /^(BAD_REF|DUP_REF) /.test(l)), ['BAD_REF docs/spec.md', 'BAD_REF docs/spec.md', 'DUP_REF docs/spec.md']);
   assert.deepEqual(checkStore((f.ctx as { dir: string }).dir), []);
+});
+
+// Wave 2A: the write path never overwrites a requirement that belongs to another criterion.
+const ORDERS = (text: string) => `# Orders Demo\n\n## Acceptance criteria\n\n- AC-1: ${text}\n- AC-2: Second.\n`;
+
+test('a stored requirement with the same id but another ref is kept: ID_COLLISION, the row is skipped', async () => {
+  const f = fixture();
+  const id = newId('requirement', 'orders-demo/AC-1', undefined, 12);
+  updateNodes(f.ctx as never, (t) => { t.write('requirement', { id, text: 'Someone else.', kind: 'free', ref: 'AC-9', status: 'proposed', source: 'docs/other.md#acceptance-criteria' }); });
+  f.put('docs/spec.md', ORDERS('First.'));
+  assert.equal(await run(f.ctx, ['requirements', 'docs/spec.md']), 0);
+  assert.match(f.out[0] ?? '', /^ingested 1 requirement\(s\) \(created 1, changed 0, same 0\)$/);
+  assert.ok(f.out.includes('ID_COLLISION docs/spec.md AC-1'), f.out.join('\n'));
+  const kept = readNodeKind(f.ctx as never, 'requirement').find((n) => n.id === id)!;
+  assert.equal(kept.ref, 'AC-9');
+  assert.equal(kept.text, 'Someone else.');
+});
+
+test('two live documents with the same H1 and ref: the second gives ID_COLLISION and does not overwrite the first', async () => {
+  const f = fixture();
+  f.put('docs/a.md', ORDERS('From a.'));
+  f.put('docs/b.md', ORDERS('From b.'));
+  await run(f.ctx, ['requirements', 'docs/a.md']);
+  await run(f.ctx, ['requirements', 'docs/b.md']);
+  assert.deepEqual(f.out.filter((l) => l.startsWith('ID_COLLISION')), ['ID_COLLISION docs/b.md AC-1', 'ID_COLLISION docs/b.md AC-2']);
+  const ns = readNodeKind(f.ctx as never, 'requirement');
+  assert.deepEqual(ns.map((n) => [n.ref, n.text, n.source]).sort(), [['AC-1', 'From a.', 'docs/a.md#acceptance-criteria'], ['AC-2', 'Second.', 'docs/a.md#acceptance-criteria']]);
+});
+
+test('a moved document keeps its criteria nodes: no ID_COLLISION when the old file is gone', async () => {
+  const f = fixture();
+  f.put('docs/a.md', ORDERS('First.'));
+  await run(f.ctx, ['requirements', 'docs/a.md']);
+  const before = readNodeKind(f.ctx as never, 'requirement').map((n) => n.id).sort();
+  fs.renameSync(path.join((f.ctx as { root: string }).root, 'docs/a.md'), path.join((f.ctx as { root: string }).root, 'docs/b.md'));
+  await run(f.ctx, ['requirements', 'docs/b.md']);
+  assert.equal(f.out.filter((l) => l.startsWith('ID_COLLISION')).length, 0);
+  assert.match(f.out.at(-1) ?? '', /\(created 0, changed 2, same 0\)/);
+  const ns = readNodeKind(f.ctx as never, 'requirement');
+  assert.deepEqual(ns.map((n) => n.id).sort(), before);
+  assert.ok(ns.every((n) => n.source === 'docs/b.md#acceptance-criteria'));
+});
+
+test('ingesting two specs in either order gives the same requirement ids', async () => {
+  const docs: Array<[string, string]> = [['docs/a.md', '# Alpha Demo\n\n## Acceptance criteria\n\n- AC-1: One.\n'], ['docs/b.md', '# Beta Demo\n\n## Acceptance criteria\n\n- AC-1: One.\n']];
+  const ids = async (order: Array<[string, string]>) => {
+    const f = fixture();
+    for (const [p, t] of order) f.put(p, t);
+    for (const [p] of order) await run(f.ctx, ['requirements', p]);
+    return readNodeKind(f.ctx as never, 'requirement').map((n) => n.id).sort();
+  };
+  const ab = await ids(docs);
+  assert.equal(ab.length, 2);
+  assert.deepEqual(await ids([...docs].reverse()), ab);
 });

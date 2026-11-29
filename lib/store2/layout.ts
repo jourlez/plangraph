@@ -27,10 +27,12 @@ export function nodePath(root: string, kind: string, id: string): string {
 
 const PREFIX: Readonly<Record<string, string>> = { requirement: 'R', decision: 'D', team: 'TEAM' };
 
-/** A new local id: kind prefix plus 6 hex of sha256(seed), extended by 2 hex per collision (`exists` says an id is taken).
- * The seed is creation input (a source anchor plus its first 40 characters, a source path), never later-edited content. */
-export function newId(kind: string, seed: string, exists: (id: string) => boolean = () => false): string {
+/** A new local id: kind prefix plus `minLen` (default 6) hex of sha256(seed), extended by 2 hex per collision (`exists` says an id is taken).
+ * The seed is creation input (a source anchor plus its first 40 characters, a source path), never later-edited content.
+ * `minLen` is an even number from 6 to 64; a larger one makes a hash collision unlikely without `exists`, so the id does not depend on what is already stored. */
+export function newId(kind: string, seed: string, exists: (id: string) => boolean = () => false, minLen = 6): string {
   const prefix = PREFIX[assertKind(kind)] ?? kind.slice(0, 1).toUpperCase(), h = sha(seed);
-  for (let len = 6; len <= h.length; len += 2) { const id = `${prefix}-${h.slice(0, len)}`; if (!exists(id)) return id; }
+  if (!Number.isInteger(minLen) || minLen < 6 || minLen > h.length || minLen % 2 !== 0) throw new RangeError('minLen must be an even whole number from 6 to 64');
+  for (let len = minLen; len <= h.length; len += 2) { const id = `${prefix}-${h.slice(0, len)}`; if (!exists(id)) return id; }
   throw new Error('no free id for this seed');
 }
