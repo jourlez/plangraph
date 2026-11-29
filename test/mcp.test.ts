@@ -404,3 +404,8 @@ test('resourceArgv builds the fixed argv and never reaches the writing subcomman
   assert.equal(resourceArgv('plangraph://node/ticket/T-3?'), null);
   assert.equal(resourceArgv('x'.repeat(900)), null);
 });
+
+test('a key with a hyphenated task id is accepted, and a trailing hyphen is not', () => {
+  assert.deepEqual(toolArgv('ticket', { key: 'sp:widget-export/GEN-1' }), ['ticket', '--', 'sp:widget-export/GEN-1']);
+  assert.throws(() => toolArgv('ticket', { key: 'sp:widget-export/GEN-1-' }));
+});

@@ -36,9 +36,9 @@ const MAX_TEXT = 256 * 1024; // bytes of one tool result text
 const ERR = Object.freeze({ PARSE: -32700, INVALID: -32600, METHOD: -32601, PARAMS: -32602, INTERNAL: -32603 });
 
 // Ticket keys: a Jira key (src/commands/shared.ts KEY_RE) or a superpowers key sp:<slug>[/<id>] (lib/integrations/superpowers.ts:
-// slug [A-Za-z0-9][A-Za-z0-9._-]* up to 48, id dot-separated alphanumerics up to 24). No `..`, no second `/`, nothing else.
+// slug [A-Za-z0-9][A-Za-z0-9._-]* up to 48, id alphanumeric runs joined by single . or - up to 24). No `..`, no second `/`, nothing else.
 const JIRA_KEY = /^[A-Z][A-Z0-9]*-\d+$/;
-const SP_KEY = /^sp:[A-Za-z0-9][A-Za-z0-9._-]{0,47}(?:\/[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*)?$/;
+const SP_KEY = /^sp:[A-Za-z0-9][A-Za-z0-9._-]{0,47}(?:\/[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?$/;
 const MAX_KEY = 120;
 const validKey = (k: unknown): boolean => typeof k === 'string' && k.length <= MAX_KEY && (JIRA_KEY.test(k) || (SP_KEY.test(k) && !k.includes('..') && k.length <= 76));
 // A person (whatif --to): letters, marks, digits, space, . _ ' - ; starts with a letter or digit, no trailing space, at most 80.

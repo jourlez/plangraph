@@ -240,3 +240,9 @@ test('no string literal in src/ or lib/ names a removed command (a bare registry
   for (const f of files) for (const s of literals(fs.readFileSync(f, 'utf8'))) if (NAME.test(s) && /\s/.test(s) && !STEP_IDS.test(s)) bad.push(`${path.relative(root, f)}: ${s.slice(0, 100)}`);
   assert.deepEqual(bad, []);
 });
+
+test('keys: a hyphenated task id is part of an sp key', () => {
+  assert.equal(isTicketKey('sp:x/GEN-1'), true);
+  assert.equal(isTicketKey('sp:x/GEN-1-'), false);
+  assert.deepEqual(ticketKeysIn('see sp:x/GEN-1 and sp:y/GEN-2.1.'), ['sp:x/GEN-1', 'sp:y/GEN-2.1']);
+});
