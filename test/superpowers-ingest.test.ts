@@ -737,3 +737,10 @@ test('parsePlan reads coverage with a configured id pattern; the default call is
   assert.deepEqual(dflt.tasks.map((t) => t.noRefs), [true, true]);
   assert.equal(parsePlan(text, PLAN_REL, { idPattern: '(' }).tasks[0]!.coverage.length, 0); // a bad pattern falls back to the default
 });
+
+test('expandCoverage reads an id with one trailing lowercase letter; only numeric ranges expand', () => {
+  assert.deepEqual(expandCoverage('CA24a, LIC-CA2a, H3').refs, ['CA24a', 'LIC-CA2a']);
+  assert.deepEqual(expandCoverage('CA24a–CA24c').refs, ['CA24a', 'CA24c']);
+  assert.deepEqual(expandCoverage('CA24–CA24a').refs, ['CA24', 'CA24a']);
+  assert.deepEqual(expandCoverage('CA3–CA5, CA7ab').refs, ['CA3', 'CA4', 'CA5']);
+});

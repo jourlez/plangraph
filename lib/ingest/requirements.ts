@@ -13,14 +13,18 @@ import { MAX_DOC_BYTES, cleanSource, type IngestProblem } from './adr.ts';
 import { refProblem } from '../schema.ts';
 
 /** `ref` is set on problems about one criterion (a valid ref, so printable as is): ID_COLLISION and EMPTY_TEXT. */
-export interface RequirementsProblem { code: IngestProblem['code'] | 'NO_CRITERIA' | 'BAD_PATTERN' | 'BAD_REF' | 'DUP_REF' | 'ID_COLLISION'; message: string; ref?: string }
+export interface RequirementsProblem { code: IngestProblem['code'] | 'NO_CRITERIA' | 'BAD_PATTERN' | 'BAD_REF' | 'DUP_REF' | 'ID_COLLISION' | 'EMPTY_TEXT' | 'HEADING_NEAR_MISS'; message: string; ref?: string }
 export interface RequirementsResult { nodes: Node[]; problems: RequirementsProblem[] }
 /** Where numbered criteria live and how their ids look. Both are regex sources, compiled once; a bad one falls back to the default. */
 export interface CriteriaOpts { headingPattern?: string; idPattern?: string }
+// The heading may start with a section number (`8.`, `8)`, `8`, `8.1`, `8.1.`) and a space; nothing may follow the phrase. An id may end in one
+// lowercase letter (`CA24a`, an inserted criterion); only numeric ranges expand in coverage lines, so `CA24a–CA24c` is its two endpoints.
 export const DEFAULT_CRITERIA: Required<CriteriaOpts> = {
-  headingPattern: 'acceptance criteria|criterios de aceptaci[oó]n',
-  idPattern: '(?:[A-Z][A-Z0-9]{1,5}-)?(?:CA|AC)-?\\d{1,9}',
+  headingPattern: '(?:\\d+(?:\\.\\d+)*[.)]?\\s+)?(?:acceptance criteria|criterios de aceptaci[oó]n)',
+  idPattern: '(?:[A-Z][A-Z0-9]{1,5}-)?(?:CA|AC)-?\\d{1,9}[a-z]?',
 };
+/** A heading that names criteria (substring, any case). When the criteria heading pattern does not match it, HEADING_NEAR_MISS is reported. */
+const NEAR_HEADING = /acceptance criteria|criterios de aceptaci[oó]n/i;
 /** What may follow a criteria id: not a letter or digit, and not `.digit` (so `CA1.2` is never read as `CA1`). Coverage lines use the same boundary. */
 export const ID_END = '(?![A-Za-z0-9]|\\.\\d)';
 
@@ -89,7 +93,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   // that paragraph (an EARS sentence in it, or a bullet inside a `Requirements` section), that reading stands with its text and id unchanged and
   // the candidate is dropped (it still counts as a row for NO_CRITERIA).
   type Candidate = { ref: string; body: string } | { bad: true };
-  let h1 = '', h1Raw: string | undefined, critLevel = 0, critRows = 0, pending: Candidate[] = [];
+  let h1 = '', h1Raw: string | undefined, critLevel = 0, critRows = 0, pending: Candidate[] = [], nearMiss = false;
   const refs = new Set<string>();
   const closeCrit = (): void => {
     if (critLevel && critRows === 0) problems.push({ code: 'NO_CRITERIA', message: 'criteria heading found but no numbered criteria under it' });
@@ -99,7 +103,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   const addCriterion = (ref: string, body: string): void => {
     if (refProblem(ref) !== null) { badRef(); return; }
     const txt = cap(tidy(body.replace(CTRL, ' ')), TEXT_MAX);
-    if (!txt) return;
+    if (!txt) { critRows++; problems.push({ code: 'EMPTY_TEXT', ref, message: 'a criteria row with no text (on its line or on the indented lines below it): row skipped' }); return; }
     // Both slugs empty (a fully non-ASCII H1 and file name): a short hash of the raw H1 (else the raw path) keeps documents apart.
     const base = h1 || slug(path.replace(/^.*\//, '').replace(/\.[^.]*$/, '')) || createHash('sha256').update(h1Raw || path).digest('hex').slice(0, 10);
     const id = newId('requirement', `${base}/${ref}`, undefined, CRITERIA_ID_HEX);
@@ -128,6 +132,16 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     return { ref: m[0], body: rest };
   };
 
+  // A bullet row with no text of its own (`- **CA7 (H3).**`) is open: the indented lines of its block (sub-bullets, wrapped text, nested deeper)
+  // become its text, joined with one space, until a line at its indent or less, a heading, a fence, or another criteria row. Its paragraph may be
+  // flushed before the block ends (a sub-bullet starts a paragraph); then it is held and resolved when the block closes.
+  type Row = { ref: string; body: string };
+  let cont: { row: Row; indent: number } | null = null, held: { row: Row; taken: boolean } | null = null;
+  const resolve = (c: Row, taken: boolean): void => { if (taken) critRows++; else addCriterion(c.ref, c.body); };
+  const closeCont = (): void => { const h = held; cont = null; held = null; if (h) resolve(h.row, h.taken); };
+  const indentOf = (raw: string): number => (/^[ \t]*/.exec(raw) as RegExpExecArray)[0].replace(/\t/g, '    ').length;
+  const isRowLine = (l: string): boolean => l.startsWith('|') || /^[-*+]\s/.test(l);
+
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   if (lines[0]?.trim() === '---') { const e = lines.findIndex((l, i) => i > 0 && l.trim() === '---'); if (e > 0) lines.splice(0, e + 1); }
   let anchor = '', reqLevel = 0, fence = false, feature = '', rule = '', scen: { name: string; steps: string[] } | null = null, para: string[] = [], bulletIn = false;
@@ -145,11 +159,15 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     if (!hit && bulletIn && inReq) add('free', anchor, block);
     const taken = hit || (bulletIn && inReq);
     bulletIn = false;
-    for (const c of cands) if ('bad' in c) { if (!taken) badRef(); } else if (taken) critRows++; else addCriterion(c.ref, c.body);
+    for (const c of cands) if ('bad' in c) { if (!taken) badRef(); } else if (cont?.row === c) held = { row: c, taken }; else resolve(c, taken);
   };
 
   for (const raw of lines) {
     const l = raw.trim();
+    if (cont && l !== '') {
+      if (indentOf(raw) <= cont.indent || /^#{1,6}\s/.test(l) || l.startsWith('```') || l.startsWith('~~~') || (isRowLine(l) && criterionRow(l))) closeCont();
+      else if (cont.row.body.length <= TEXT_MAX) cont.row.body += ` ${BULLET.exec(raw)?.[1] ?? l}`;
+    }
     const g = /^(Feature|Rule|Scenario Outline|Scenario|Example|Background):\s*(.*)$/.exec(l);
     if (g) {
       flushPara();
@@ -172,16 +190,21 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
       if (critLevel && level <= critLevel) closeCrit();
       anchor = slug(title);
       if (level === 1 && !h1) { h1 = anchor; if (!anchor && h1Raw === undefined) h1Raw = title; }
-      if (headRe.test(title.slice(0, LINE_TEST_MAX))) { closeCrit(); critLevel = level; }
+      const t = title.slice(0, LINE_TEST_MAX);
+      if (headRe.test(t)) { closeCrit(); critLevel = level; } else if (NEAR_HEADING.test(t)) nearMiss = true;
       if (/(?:^|\s)requirements?$/i.test(title)) reqLevel = level; else if (reqLevel && level <= reqLevel) reqLevel = 0;
       continue;
     }
     if (l === '') { flushPara(); continue; }
     const b = BULLET.exec(raw);
     if (b) { flushPara(); bulletIn = true; para.push(b[1] as string); } else para.push(l);
-    if (critLevel && (l.startsWith('|') || /^[-*+]\s/.test(l))) { const c = criterionRow(l); if (c) pending.push(c); }
+    if (critLevel && isRowLine(l)) {
+      const c = criterionRow(l);
+      if (c) { pending.push(c); if (!('bad' in c) && !l.startsWith('|') && !tidy(c.body.replace(CTRL, ' '))) cont = { row: c, indent: indentOf(raw) }; }
+    }
   }
-  flushPara(); flushScen(); closeCrit();
+  flushPara(); closeCont(); flushScen(); closeCrit();
+  if (nearMiss) problems.push({ code: 'HEADING_NEAR_MISS', message: 'a heading names acceptance criteria but does not match the criteria heading pattern: nothing under it was read as criteria' });
   return { nodes, problems };
 }
 

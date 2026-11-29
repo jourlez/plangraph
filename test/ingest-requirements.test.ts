@@ -300,3 +300,82 @@ test('two criteria in one document whose ids collide: the second is skipped with
     assert.deepEqual(r.problems.map((p) => [p.code, p.ref]), [['ID_COLLISION', 'CA2']]);
   } finally { m.mock.restore(); }
 });
+
+// Wave 2A W2: the default heading also takes a leading section number; a heading that names criteria but is not matched is reported.
+const under = (h: string) => `# Alfa\n\n${h}\n\n- CA1: Uno.\n`;
+test('the default criteria heading matches plain and numbered headings, English and Spanish, any case', () => {
+  for (const h of ['## Acceptance criteria', '## Criterios de aceptación', '## criterios de aceptacion', '## ACCEPTANCE CRITERIA', '## 8. Criterios de aceptación', '## 8) Acceptance criteria',
+    '## 8 Acceptance criteria', '### 8.1 Criterios de aceptación', '### 8.1. Acceptance criteria', '## 12.3.4 Acceptance criteria', '## 8.  Criterios de aceptación']) {
+    const r = parseRequirementsDoc(under(h), D);
+    assert.deepEqual(r.nodes.map((n) => n.ref), ['CA1'], h);
+    assert.deepEqual(r.problems, [], h);
+  }
+});
+
+test('the default criteria heading does not match other headings; one naming criteria gives HEADING_NEAR_MISS once per document', () => {
+  for (const h of ['## Notes', '## 8. Notas', '## Criterios de compra', '## 8.Criterios de aceptación', '## A. Acceptance criteria', '## §8 Acceptance criteria', '## VIII. Acceptance criteria']) {
+    const r = parseRequirementsDoc(under(h), D);
+    assert.deepEqual(r.nodes, [], h);
+  }
+  assert.deepEqual(parseRequirementsDoc(under('## 8. Notas'), D).problems, []);
+  for (const h of ['## Acceptance criteria for the migration plan', '## Acceptance criteria (v2)', '## **Acceptance criteria**', '## 8.Criterios de aceptación', '## Otros criterios de aceptación', '## VIII. Acceptance criteria']) {
+    const r = parseRequirementsDoc(under(h), D);
+    assert.deepEqual(r.problems.map((p) => p.code), ['HEADING_NEAR_MISS'], h);
+  }
+  const twice = parseRequirementsDoc('# Alfa\n\n## Acceptance criteria (draft)\n\n- CA1: Uno.\n\n## Acceptance criteria (old)\n\n- CA2: Dos.\n', D);
+  assert.deepEqual(twice.problems.map((p) => p.code), ['HEADING_NEAR_MISS']);
+});
+
+test('a criteria_heading override replaces the numbered default; the near-miss check still runs', () => {
+  const r = parseRequirementsDoc(under('## 8. Acceptance criteria'), D, { headingPattern: 'acceptance criteria' });
+  assert.deepEqual(r.nodes, []);
+  assert.deepEqual(r.problems.map((p) => p.code), ['HEADING_NEAR_MISS']);
+  assert.deepEqual(parseRequirementsDoc(under('## Success conditions'), D, { headingPattern: 'success conditions' }).nodes.map((n) => n.ref), ['CA1']);
+});
+
+// Wave 2A W4: one trailing lowercase letter is part of a criterion id.
+test('a criterion id may end in one lowercase letter (CA24a, PAT-CA2a); two letters stay a bad id', () => {
+  const r = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\n- **CA24 (H3).** Base.\n- **CA24a (H3).** Variante.\n- **LIC-CA2a (LIC-H1).** Licencia.\n| CA25b | Tabla. |\n', D);
+  assert.deepEqual(r.nodes.map((n) => [n.ref, n.text]), [['CA24', 'Base.'], ['CA24a', 'Variante.'], ['LIC-CA2a', 'Licencia.'], ['CA25b', 'Tabla.']]);
+  assert.deepEqual(r.problems, []);
+  const two = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\n- CA24ab: Dos letras.\n- CA1A: Mayúscula.\n', D);
+  assert.deepEqual(two.nodes, []);
+  assert.deepEqual(two.problems.map((p) => p.code), ['BAD_REF', 'NO_CRITERIA']);
+});
+
+// Wave 2A W3: a criterion whose text sits on the indented lines of its own bullet.
+const doc3 = (body: string) => `# Alfa\n\n## Criterios de aceptación\n\n${body}`;
+test('a criterion with no text on its line takes the text of its indented sub-bullets, joined with one space', () => {
+  const r = parseRequirementsDoc(doc3('- **CA1 (H1).**\n  - Primera condición.\n  - Segunda condición.\n- **CA2 (H1).** Texto propio.\n  - Nota que no se toma.\n- CA3:\n    texto envuelto\n    en dos líneas.\n'), D);
+  assert.deepEqual(r.nodes.map((n) => [n.ref, n.text]), [['CA1', 'Primera condición. Segunda condición.'], ['CA2', 'Texto propio.'], ['CA3', 'texto envuelto en dos líneas.']]);
+  assert.deepEqual(r.problems, []);
+});
+
+test('sub-bullet text: deeper nesting, wrapped sub-bullets, a blank line inside the block, CRLF; siblings and headings are not swallowed', () => {
+  const body = '- **CA1 (H1).**\n  - Uno.\n    - Uno punto uno,\n      continúa.\n\n  - Dos.\n- **CA2 (H2).**\n  - Tres.\n\nPárrafo suelto.\n- **CA3.**\n  - Cuatro.\n### Otra\n  - No es texto de CA3.\n';
+  const lf = parseRequirementsDoc(doc3(body), D);
+  assert.deepEqual(lf.nodes.map((n) => [n.ref, n.text]), [['CA1', 'Uno. Uno punto uno, continúa. Dos.'], ['CA2', 'Tres.'], ['CA3', 'Cuatro.']]);
+  assert.deepEqual(parseRequirementsDoc(doc3(body).replace(/\n/g, '\r\n'), D), lf);
+});
+
+test('a sub-bullet that is itself a criterion row is not swallowed by an empty parent', () => {
+  const r = parseRequirementsDoc(doc3('- **CA1.**\n  - CA2: Hija.\n'), D);
+  assert.deepEqual(r.nodes.map((n) => [n.ref, n.text]), [['CA2', 'Hija.']]);
+  assert.deepEqual(r.problems.map((p) => [p.code, p.ref]), [['EMPTY_TEXT', 'CA1']]);
+});
+
+test('a criterion row that still has no text reports EMPTY_TEXT with its ref (bullet and table), never a silent drop', () => {
+  const r = parseRequirementsDoc(doc3('- **CA1 (H1).**\n- CA2: Dos.\n\n| ID | Texto |\n|---|---|\n| CA3 |  |\n'), D);
+  assert.deepEqual(r.nodes.map((n) => n.ref), ['CA2']);
+  assert.deepEqual(r.problems.map((p) => [p.code, p.ref]), [['EMPTY_TEXT', 'CA1'], ['EMPTY_TEXT', 'CA3']]);
+  const en = parseRequirementsDoc(fx('criteria-en.md'), D);
+  assert.deepEqual(en.problems.map((p) => [p.code, p.ref]), [['EMPTY_TEXT', 'AC-3']]);
+  const only = parseRequirementsDoc(doc3('- CA1:\n'), D);
+  assert.deepEqual(only.problems.map((p) => p.code), ['EMPTY_TEXT']);
+});
+
+test('sub-bullet text is capped at 2000 characters', () => {
+  const r = parseRequirementsDoc(doc3(`- **CA1.**\n${'  - Una línea bastante larga de texto inventado para el límite.\n'.repeat(80)}`), D);
+  assert.equal(String(r.nodes[0]!.text).length, 2000);
+  assert.ok(String(r.nodes[0]!.text).endsWith('…'));
+});

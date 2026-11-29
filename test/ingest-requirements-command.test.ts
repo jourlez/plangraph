@@ -79,7 +79,8 @@ test('re-running writes nothing (same N)', async () => {
   f.put('docs/spec.md', fx('criteria-en.md'));
   await run(f.ctx, ['requirements', 'docs/spec.md']);
   await run(f.ctx, ['requirements', 'docs/spec.md']);
-  assert.match(f.out[1] ?? '', /\(created 0, changed 0, same 2\)/);
+  assert.match(f.out.filter((l) => l.startsWith('ingested'))[1] ?? '', /\(created 0, changed 0, same 2\)/);
+  assert.deepEqual(f.out.filter((l) => l.startsWith('EMPTY_TEXT')), ['EMPTY_TEXT docs/spec.md AC-3', 'EMPTY_TEXT docs/spec.md AC-3']);
 });
 
 test('a Spanish spec with a criteria list reports created N', async () => {
@@ -157,4 +158,12 @@ test('ingesting two specs in either order gives the same requirement ids', async
   const ab = await ids(docs);
   assert.equal(ab.length, 2);
   assert.deepEqual(await ids([...docs].reverse()), ab);
+});
+
+test('a numbered criteria heading works with the default config; a near miss and an empty row are printed', async () => {
+  const f = fixture();
+  f.put('docs/spec.md', '# Parcels Demo\n\n## 8. Criterios de aceptación\n\n- **CA1 (H1).**\n  - Un paquete pesado se rechaza.\n- **CA2 (H1).**\n\n## Acceptance criteria (draft)\n');
+  assert.equal(await run(f.ctx, ['requirements', 'docs/spec.md']), 0);
+  assert.deepEqual(refs(f.ctx), ['CA1']);
+  assert.deepEqual(f.out.slice(1), ['EMPTY_TEXT docs/spec.md CA2', 'HEADING_NEAR_MISS docs/spec.md']);
 });

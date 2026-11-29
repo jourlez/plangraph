@@ -4,11 +4,16 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+### Changed
+- The default `criteria_heading` also matches a heading with a leading section number (`## 8. Criterios de aceptación`, `## 8) Acceptance criteria`, `### 8.1 Acceptance criteria`); such a spec previously yielded no criteria and printed nothing. The default `id_pattern` accepts one trailing lowercase letter (`CA24a`); only numeric coverage ranges expand.
+- Criteria node ids are `R-` plus 12 hex (other requirement ids keep 6 hex), so two criteria no longer share an id and the id does not depend on the order specs are ingested.
+- A criterion bullet with no text of its own takes the text of its indented sub-bullets and wrapped lines.
+
 ### Fixed
 - Plan task ids with a hyphen, such as `GEN-1`, are accepted in `ingest plan` and by the key checks (CLI and MCP).
 
 ### Added
-- `ingest requirements` reads numbered acceptance criteria (a bullet or a table row under an `Acceptance criteria` heading) into requirement nodes with an optional `ref`; the heading and id patterns are set in the `requirements` section of `config.json` (`criteria_heading`, `id_pattern`). Problems: `NO_CRITERIA`, `BAD_PATTERN`, `BAD_REF` (a row whose id is not a valid ref, such as `CA1.2`), `DUP_REF` (a ref repeated in one document).
+- `ingest requirements` reads numbered acceptance criteria (a bullet or a table row under an `Acceptance criteria` heading) into requirement nodes with an optional `ref`; the heading and id patterns are set in the `requirements` section of `config.json` (`criteria_heading`, `id_pattern`). Problems: `NO_CRITERIA`, `BAD_PATTERN`, `BAD_REF` (a row whose id is not a valid ref, such as `CA1.2`), `DUP_REF` (a ref repeated in one document), `EMPTY_TEXT <ref>` (a row with no text), `ID_COLLISION <ref>` (the id is held by another criterion, which is kept), `HEADING_NEAR_MISS` (a heading names acceptance criteria but does not match the criteria heading).
 - Plan tasks may record `**Spec coverage:**` (refs, ranges, or `none directly (enabling: ...)`) and the plan header `**Spec:**` names its spec files.
 - `plangraph ingest trace [--dry-run]` writes `satisfies` links (`why: "coverage"`) from plan tasks to the criteria they cover and reports unresolved and ambiguous refs, and `NO_REFS` for a coverage line that names no criteria; coverage lines use the configured `id_pattern`.
 
