@@ -920,7 +920,7 @@
  ],
  "sp-limits": [
   "d3c6f520938bb488",
-  "6b49c2563deb0c7c",
+  "8e6fe0bb78753024",
   "0346248e0748c0b9"
  ],
  "sp-merge-ledgers": [
@@ -1528,7 +1528,9 @@
      "steps": 5,
      "ticked": 0,
      "refs": [],
-     "points": null
+     "points": null,
+     "coverage": [],
+     "enabling": false
     },
     {
      "id": "2",
@@ -1548,7 +1550,9 @@
      "steps": 1,
      "ticked": 0,
      "refs": [],
-     "points": null
+     "points": null,
+     "coverage": [],
+     "enabling": false
     },
     {
      "id": "3",
@@ -1569,7 +1573,9 @@
      "steps": 5,
      "ticked": 0,
      "refs": [],
-     "points": null
+     "points": null,
+     "coverage": [],
+     "enabling": false
     },
     {
      "id": "4",
@@ -1593,10 +1599,15 @@
       "1",
       "2"
      ],
-     "points": null
+     "points": null,
+     "coverage": [],
+     "enabling": false
     }
    ],
-   "warnings": []
+   "warnings": [],
+   "specPaths": [
+    "docs/superpowers/specs/2026-11-20-widget-export-design.md"
+   ]
   },
   "ledger": {
    "plan": null,
@@ -1974,7 +1985,9 @@
      "steps": 5,
      "ticked": 0,
      "refs": [],
-     "points": null
+     "points": null,
+     "coverage": [],
+     "enabling": false
     },
     {
      "id": "2",
@@ -1995,7 +2008,9 @@
      "steps": 5,
      "ticked": 0,
      "refs": [],
-     "points": null
+     "points": null,
+     "coverage": [],
+     "enabling": false
     },
     {
      "id": "3",
@@ -2019,12 +2034,17 @@
       "1",
       "2"
      ],
-     "points": null
+     "points": null,
+     "coverage": [],
+     "enabling": false
     }
    ],
    "warnings": [
     "task 1: refused path ../../etc/passwd",
     "task 1: refused path /abs/path"
+   ],
+   "specPaths": [
+    "docs/superpowers/specs/2026-11-20-widget-export-design.md"
    ]
   },
   "ledger": {
@@ -2553,7 +2573,9 @@
     "steps": 5,
     "ticked": 0,
     "refs": [],
-    "points": null
+    "points": null,
+    "coverage": [],
+    "enabling": false
    },
    {
     "id": "2",
@@ -2574,7 +2596,9 @@
     "steps": 5,
     "ticked": 0,
     "refs": [],
-    "points": null
+    "points": null,
+    "coverage": [],
+    "enabling": false
    },
    {
     "id": "3",
@@ -2598,103 +2622,108 @@
      "1",
      "2"
     ],
-    "points": null
+    "points": null,
+    "coverage": [],
+    "enabling": false
    }
   ],
-  "warnings": []
+  "warnings": [],
+  "specPaths": [
+   "docs/superpowers/specs/2026-11-20-widget-export-design.md"
+  ]
  },
  "sp-plan-sweep": [
-  "drop0 b787c331eaccaa66",
-  "drop1 2e6a525250a46750",
-  "drop2 6fe87a06b73106d6",
-  "drop3 2e6a525250a46750",
-  "drop4 81666f6e8d2164ff",
-  "drop5 2e6a525250a46750",
-  "drop6 48f0b3ba553bf1e2",
-  "drop7 2e6a525250a46750",
-  "drop8 75b859050e1b9cb0",
-  "drop9 2e6a525250a46750",
-  "drop10 bf814537dcc44844",
-  "drop11 2e6a525250a46750",
-  "drop12 65beecfc6d8e0c76",
-  "drop13 2e6a525250a46750",
-  "drop14 d25b606dec4c7311",
-  "drop15 edc661e56f762c42",
-  "drop16 d4090030f95631b1",
-  "drop17 2e6a525250a46750",
-  "drop18 32e4b6deb2ceb7d0",
-  "drop19 2e6a525250a46750",
-  "drop20 2ac51a0fd5251f24",
-  "drop21 2e6a525250a46750",
-  "drop22 2e6a525250a46750",
-  "drop23 2e6a525250a46750",
-  "drop24 ba43ff3a56c9f8c5",
-  "drop25 19366295768a54dd",
-  "drop26 bc1810b4a5f3a6bd",
-  "drop27 59e1e4318265a476",
-  "drop28 537ddf62fb9a4ac5",
-  "drop29 19366295768a54dd",
-  "drop30 3f794d9f615db50c",
-  "drop31 83b30201931a7915",
-  "drop32 179fa145373f4b17",
-  "drop33 19366295768a54dd",
-  "drop34 008ff52660cacc68",
-  "drop35 19366295768a54dd",
+  "drop0 7e2e56fcbffa065a",
+  "drop1 3d86562e0d8a78e8",
+  "drop2 a6a02c848eba3b6e",
+  "drop3 3d86562e0d8a78e8",
+  "drop4 aaa586205f62f8a8",
+  "drop5 3d86562e0d8a78e8",
+  "drop6 d103b995266276c5",
+  "drop7 3d86562e0d8a78e8",
+  "drop8 f380660ccef59e0d",
+  "drop9 3d86562e0d8a78e8",
+  "drop10 93392f80a9c5a602",
+  "drop11 3d86562e0d8a78e8",
+  "drop12 eb8d72d08f838e93",
+  "drop13 3d86562e0d8a78e8",
+  "drop14 2b0c5fd18fc66449",
+  "drop15 506f985ad7d0d389",
+  "drop16 6b23c7337b531fa3",
+  "drop17 3d86562e0d8a78e8",
+  "drop18 21598910751a95a9",
+  "drop19 3d86562e0d8a78e8",
+  "drop20 2cb694cc88fcbc08",
+  "drop21 3d86562e0d8a78e8",
+  "drop22 3d86562e0d8a78e8",
+  "drop23 3d86562e0d8a78e8",
+  "drop24 394c7fa09f41222e",
+  "drop25 9988c4f8660d6401",
+  "drop26 3d21eec820fda0fe",
+  "drop27 54febaf93746a000",
+  "drop28 7f53f84519140fa8",
+  "drop29 9988c4f8660d6401",
+  "drop30 f51af9a85d929da3",
+  "drop31 5a9fb40da1a8c4a6",
+  "drop32 8d666d8ae5585a9d",
+  "drop33 9988c4f8660d6401",
+  "drop34 1cb1a24c6531eede",
+  "drop35 9988c4f8660d6401",
   "drop36 7b3f59509189f99e",
-  "drop37 19366295768a54dd",
-  "drop38 19366295768a54dd",
-  "drop39 19366295768a54dd",
+  "drop37 9988c4f8660d6401",
+  "drop38 9988c4f8660d6401",
+  "drop39 9988c4f8660d6401",
   "drop40 4477729ab8380710",
-  "drop41 19366295768a54dd",
-  "drop42 008ff52660cacc68",
-  "drop43 19366295768a54dd",
-  "drop44 19366295768a54dd",
-  "drop45 19366295768a54dd",
-  "drop46 19366295768a54dd",
-  "drop47 008ff52660cacc68",
-  "drop48 19366295768a54dd",
-  "drop49 008ff52660cacc68",
-  "drop50 19366295768a54dd",
-  "drop51 19366295768a54dd",
-  "drop52 19366295768a54dd",
-  "drop53 19366295768a54dd",
-  "drop54 008ff52660cacc68",
-  "drop55 19366295768a54dd",
-  "drop56 c42c6f64b4f37ae2",
-  "drop57 b496fc2c4b62ee2f",
-  "drop58 727b059d320aa7e7",
-  "drop59 9413596a2eb39ec6",
-  "drop60 7dc79713b326cc71",
-  "drop61 b496fc2c4b62ee2f",
-  "drop62 fd88fdff60d05086",
-  "drop63 afac3d1ef4998bb3",
-  "drop64 9ceae43e39e092e5",
-  "drop65 b496fc2c4b62ee2f",
-  "drop66 00a767595b7a7335",
-  "drop67 00a767595b7a7335",
-  "drop68 00a767595b7a7335",
-  "drop69 00a767595b7a7335",
-  "drop70 00a767595b7a7335",
-  "drop71 b496fc2c4b62ee2f",
-  "drop72 2aa23dbdac45435a",
-  "drop73 88c42182769760f5",
-  "drop74 f00645344a4da659",
-  "drop75 e81b0dad901a7b0d",
-  "drop76 3efa09d7b075a046",
-  "drop77 88c42182769760f5",
-  "drop78 1a04ea23bec76837",
-  "drop79 c4765fae8244c611",
-  "drop80 d2a3ec57667a2b9d",
-  "drop81 88c42182769760f5",
-  "drop82 abe3ead7f858b881",
-  "drop83 abe3ead7f858b881",
-  "drop84 abe3ead7f858b881",
-  "drop85 abe3ead7f858b881",
-  "drop86 abe3ead7f858b881",
-  "drop87 88c42182769760f5",
-  "crlf 88c42182769760f5",
+  "drop41 9988c4f8660d6401",
+  "drop42 1cb1a24c6531eede",
+  "drop43 9988c4f8660d6401",
+  "drop44 9988c4f8660d6401",
+  "drop45 9988c4f8660d6401",
+  "drop46 9988c4f8660d6401",
+  "drop47 1cb1a24c6531eede",
+  "drop48 9988c4f8660d6401",
+  "drop49 1cb1a24c6531eede",
+  "drop50 9988c4f8660d6401",
+  "drop51 9988c4f8660d6401",
+  "drop52 9988c4f8660d6401",
+  "drop53 9988c4f8660d6401",
+  "drop54 1cb1a24c6531eede",
+  "drop55 9988c4f8660d6401",
+  "drop56 76443060b4591469",
+  "drop57 00e87be4cb7123a6",
+  "drop58 658c0ec19924c015",
+  "drop59 16b449fa59b4a0fe",
+  "drop60 84e38bbe05c5c2a1",
+  "drop61 00e87be4cb7123a6",
+  "drop62 1856bfcaf8163dd7",
+  "drop63 cb12d55ea84a1e7c",
+  "drop64 2e532be2dbb8ec48",
+  "drop65 00e87be4cb7123a6",
+  "drop66 a2f2f62ebe0b94ee",
+  "drop67 a2f2f62ebe0b94ee",
+  "drop68 a2f2f62ebe0b94ee",
+  "drop69 a2f2f62ebe0b94ee",
+  "drop70 a2f2f62ebe0b94ee",
+  "drop71 00e87be4cb7123a6",
+  "drop72 27c95d146d1542d7",
+  "drop73 7fe0f366a4e6a9e2",
+  "drop74 210ca70da631a114",
+  "drop75 2b2db897a7ea3027",
+  "drop76 e6fd48eeec72d21e",
+  "drop77 7fe0f366a4e6a9e2",
+  "drop78 5f7f82ab2790f8ca",
+  "drop79 19ac3447d2818153",
+  "drop80 5ba9c20e15f1a77f",
+  "drop81 7fe0f366a4e6a9e2",
+  "drop82 7b6232948a39bfcb",
+  "drop83 7b6232948a39bfcb",
+  "drop84 7b6232948a39bfcb",
+  "drop85 7b6232948a39bfcb",
+  "drop86 7b6232948a39bfcb",
+  "drop87 7fe0f366a4e6a9e2",
+  "crlf 7fe0f366a4e6a9e2",
   "double 5f1f742f84dfd4c3",
-  "half 5149a91b5f8fd971",
+  "half 936804d65c31f251",
   "empty bd16c1aa6129e99b"
  ],
  "sp-read": [
@@ -2923,7 +2952,9 @@
     "steps": 0,
     "ticked": 0,
     "refs": [],
-    "points": null
+    "points": null,
+    "coverage": [],
+    "enabling": false
    },
    {
     "id": "2",
@@ -2937,7 +2968,9 @@
     "steps": 0,
     "ticked": 0,
     "refs": [],
-    "points": null
+    "points": null,
+    "coverage": [],
+    "enabling": false
    },
    {
     "id": "3",
@@ -2951,9 +2984,12 @@
     "steps": 0,
     "ticked": 0,
     "refs": [],
-    "points": null
+    "points": null,
+    "coverage": [],
+    "enabling": false
    }
   ],
-  "warnings": []
+  "warnings": [],
+  "specPaths": []
  }
 }

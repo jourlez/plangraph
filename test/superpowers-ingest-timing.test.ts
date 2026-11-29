@@ -15,6 +15,8 @@ const FAMILIES: Record<string, (n: number) => unknown> = {
   consumes: (n) => parsePlan(`# P\n### Task 2: x\n**Interfaces:**\n- Consumes: Task${' '.repeat(n)}x\n`, 'p.md'),
   points: (n) => parsePlan(`# P\n### Task 1: x\n- Points: 1${' '.repeat(n)}x\n`, 'p.md'),
   comment: (n) => parsePlan(`# P\n<!--${'-'.repeat(n)}-->\n### Task 1: x\n`, 'p.md'),
+  coverage: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage:** ${'CA1-'.repeat(n / 4)}\n`, 'p.md'),
+  coverageIds: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage:** ${'AB-'.repeat(n / 3)}\n`, 'p.md'),
   ledgerDots: (n) => parseLedger(`Task ${'1.'.repeat(n / 2)}`, 'l'),
   ledgerTabs: (n) => parseLedger(`Task${'\t'.repeat(n)}1: complete`, 'l'),
   ledgerId: (n) => parseLedger(`# SDD ledger \u2014 plan: a${' '.repeat(n)}b\n`, 'l'),

@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync, execFileSync } from 'node:child_process';
 
-import { parsePlan, parseLedger, ingestPlan, findLedgers, readSpFile, firstLineNamesPlan, LIMITS } from '../lib/integrations/superpowers.ts';
+import { parsePlan, parseLedger, ingestPlan, findLedgers, readSpFile, firstLineNamesPlan, expandCoverage, LIMITS } from '../lib/integrations/superpowers.ts';
 import { canonFile, SCHEMAS } from '../lib/store.ts';
 import type { Rec } from '../lib/store.ts';
 import { validators } from '../lib/schema.ts';
@@ -686,4 +686,29 @@ test('an id over 24 characters is refused', () => {
 test('a trailing hyphen is not part of the id', () => {
   const text = '# Gadget Sync Implementation Plan\n\n### Task GEN-1-: x\n\n- [ ] **Step 1: y**\n';
   assert.throws(() => parsePlan(text, PLAN_REL), /no Task headings/);
+});
+
+test('expandCoverage reads criteria ids, ranges, prefixes and the enabling line', () => {
+  assert.deepEqual(expandCoverage('H1, H5; CA3, CA10, CA52'), { refs: ['CA10', 'CA3', 'CA52'], enabling: false, capped: false });
+  assert.deepEqual(expandCoverage('LIC-CA3, LIC-CA4').refs, ['LIC-CA3', 'LIC-CA4']);
+  assert.deepEqual(expandCoverage('CA7\u2013CA9').refs, ['CA7', 'CA8', 'CA9']);
+  assert.deepEqual(expandCoverage('CA7-CA9').refs, ['CA7', 'CA8', 'CA9']);
+  assert.deepEqual(expandCoverage('LIC-CA3\u2013LIC-CA5').refs, ['LIC-CA3', 'LIC-CA4', 'LIC-CA5']);
+  const big = expandCoverage('CA1\u2013CA99999999');
+  assert.equal(big.capped, true);
+  assert.ok(big.refs.length <= 200);
+  assert.deepEqual(expandCoverage('none directly (enabling: H8)'), { refs: [], enabling: true, capped: false });
+});
+
+test('parsePlan records per-task coverage and the spec paths of the header', () => {
+  const p = parsePlan(fx('coverage-plan.md'), 'docs/superpowers/plans/gadget-sync.md');
+  assert.deepEqual(p.specPaths, ['docs/specs/a.md', 'docs/specs/b.md']);
+  const t = (id: string) => p.tasks.find((x) => x.id === id)!;
+  assert.deepEqual(t('1').coverage, ['CA10', 'CA3', 'CA52']);
+  assert.equal(t('1').enabling, false);
+  assert.deepEqual(t('2').coverage, []);
+  assert.equal(t('2').enabling, true);
+  assert.deepEqual(t('3').coverage, ['CA7', 'CA8', 'CA9']);
+  const plain = parsePlan(PLAN, PLAN_REL);
+  assert.deepEqual(plain.tasks.map((x) => [x.coverage, x.enabling]), plain.tasks.map(() => [[], false]));
 });

@@ -12,11 +12,13 @@ import type { Edge, ImplStatus, ScheduleRow, Ticket } from '../model.ts';
 import type { PlanRef, RefsRow } from '../stale.ts';
 import { touchesFor } from '../graph/touches.ts';
 import { RELATIONS } from '../graph/files.ts';
+import { DEFAULT_CRITERIA } from '../ingest/requirements.ts';
 
 /** One task of a parsed plan. */
 export interface SpTask {
   id: string; alias: string | null; title: string; level: number; line: number; files: string[]; consumes: string[]; produces: string[]; steps: number; ticked: number;
   refs: string[]; points: number | null;
+  coverage: string[]; enabling: boolean; // criteria refs from `**Spec coverage:**` (sorted, unique); true for a `none directly (enabling: ...)` line
   assignee?: string; sprint?: number; ticket?: string; repo?: string; requirements?: string[]; // set only when the plan names them
 }
 /** A plan's header fields (a type alias, so the header-field loop can write it by name). */
@@ -24,7 +26,7 @@ export type PlanHeader = { title: string; goal: string; architecture: string; te
 /** The optional plan-level link fields (`**Sprint:**`, `**Ticket:**`, `**Repo:**`, `**Requirements:**`; plan-level ones attach to the epic ticket). */
 export interface PlanLinks { sprint?: number; ticket?: string; repo?: string; requirements?: string[] }
 /** parsePlan's answer. */
-export interface ParsedPlan { slug: string; path: string; format: string; header: PlanHeader; links?: PlanLinks; globalConstraints: string[]; reviewFocus: string[]; tasks: SpTask[]; warnings: string[] }
+export interface ParsedPlan { slug: string; path: string; format: string; header: PlanHeader; links?: PlanLinks; globalConstraints: string[]; reviewFocus: string[]; tasks: SpTask[]; warnings: string[]; specPaths: string[] }
 /** One task status derived from a ledger. */
 export interface LedgerEntry { task: string; status: ImplStatus; commits?: string; notes: string[] }
 /** A ruling, parked or deferred line; task is null for a plan-level line. */
@@ -139,10 +141,52 @@ const RX = {
   step: /^\s*[-*]\s+\[([ xX])\]\s+(?:\*\*)?Step\s+\d+/,
   points: /^\s*(?:[-*]\s+)?\*{0,2}Points:\*{0,2}\s*(\d+(?:\.\d+)?)\s*$/i,
   meta: /^\s*(?:[-*]\s+)?\*\*(Assignee|Sprint|Ticket|Repo|Requirements):\*\*\s*(.*)$/i,
+  coverage: /^\s*(?:[-*]\s+)?\*\*Spec coverage:\*\*\s*(.*)$/i,
   label: /^\*\*[A-Za-z][\w ]{0,30}:\*\*/,
   taskRef: new RegExp(`\\bTask\\s+(${ID})\\b`, 'g'),
   taskShaped: /^#{2,4}\s+\S+\s+[A-Za-z]?\d/,
 };
+// Criteria refs of one `**Spec coverage:**` line. A token scan: at each token start (after a non-alphanumeric) the criteria id pattern is tried
+// sticky; a ref may be followed by `-` or an en dash and a second ref (or bare digits) to make a range with the same prefix. Human story ids
+// (H1) match no criteria pattern and are ignored. At most COVERAGE_MAX refs; a range that would go past it sets capped. Pure and linear.
+const COVERAGE_MAX = 200, COVERAGE_LINE = 4000;
+const isDigit = (c: string | undefined): boolean => c !== undefined && c >= '0' && c <= '9';
+function splitRef(r: string): { pre: string; n: number } | null {
+  let e = r.length; while (e > 0 && isDigit(r[e - 1])) e--;
+  const digits = r.length - e;
+  return digits === 0 || digits > 9 ? null : { pre: r.slice(0, e), n: Number(r.slice(e)) };
+}
+export function expandCoverage(line: string, idPattern?: string): { refs: string[]; enabling: boolean; capped: boolean } {
+  const s = String(line ?? '').slice(0, COVERAGE_LINE);
+  if (/\bnone\s+directly\b/i.test(s)) return { refs: [], enabling: true, capped: false };
+  const build = (body: string): [RegExp, RegExp] => [new RegExp(`(?:${body})(?![A-Za-z0-9])`, 'y'), new RegExp(`^(?:${body})$`)];
+  let re: RegExp, full: RegExp;
+  try { [re, full] = build(idPattern && idPattern.length <= 200 ? idPattern : DEFAULT_CRITERIA.idPattern); } catch { [re, full] = build(DEFAULT_CRITERIA.idPattern); }
+  const at = (i: number): string | null => { if (i > 0 && isAlnum(s[i - 1])) return null; re.lastIndex = i; const m = re.exec(s); return m && m[0] ? m[0] : null; };
+  const out = new Set<string>(); let capped = false;
+  const add = (r: string): void => { if (out.size >= COVERAGE_MAX) capped = true; else out.add(r); };
+  for (let i = 0; i < s.length;) {
+    let a = at(i);
+    if (!a) { i++; continue; }
+    const k = a.indexOf('-', 1); // `CA7-CA9` also fits the optional-prefix form of an id pattern: when both sides are ids on their own, it is a range
+    if (k > 0 && full.test(a.slice(0, k)) && full.test(a.slice(k + 1))) a = a.slice(0, k);
+    i += a.length;
+    let j = skipWs(s, i); const d = s[j];
+    if (d === '-' || d === '–') {
+      j = skipWs(s, j + 1);
+      const b = at(j), sa = splitRef(a);
+      let nb: number | null = null, end = j;
+      if (b) { const sb = splitRef(b); if (sa && sb && sa.pre === sb.pre) { nb = sb.n; end = j + b.length; } }
+      else if (sa) { let k = j; while (isDigit(s[k])) k++; if (k > j && k - j <= 9 && !isAlnum(s[k])) { nb = Number(s.slice(j, k)); end = k; } }
+      if (sa && nb !== null && nb >= sa.n) {
+        for (let n = sa.n; n <= nb; n++) { if (out.size >= COVERAGE_MAX) { capped = true; break; } out.add(`${sa.pre}${n}`); }
+        i = end; continue;
+      }
+    }
+    add(a);
+  }
+  return { refs: [...out].sort(lt), enabling: false, capped };
+}
 const CODE_EXT = /\.(md|mjs|cjs|js|jsx|ts|tsx|json|jsonl|py|sh|txt|ya?ml|toml|csv|css|html|sql|go|rs|rb|java|lock|cfg|ini)$/i;
 const fenceOpen = (l: string): (RegExpExecArray & { 1: string }) | null => /^ {0,3}(`{3,}|~{3,})/.exec(l) as (RegExpExecArray & { 1: string }) | null; // group 1 is not optional
 
@@ -247,7 +291,7 @@ export function parsePlan(text: unknown, name: unknown): ParsedPlan {
       if (id.length > LIMITS.idChars) throw fail(`${oneLine(base, 80)}: task ${tasks.length + (task ? 2 : 1)} (line ${i + 1}): id longer than ${LIMITS.idChars} characters`);
       closeTask(); section = null;
       const tm = taskTitle(t.rest);
-      task = { id, alias: tm.alias ? oneLine(tm.alias, 20) : null, title: oneLine(tm.title, LIMITS.summary), level, line: i + 1, files: [], consumes: [], produces: [], steps: 0, ticked: 0, refs: [], points: null };
+      task = { id, alias: tm.alias ? oneLine(tm.alias, 20) : null, title: oneLine(tm.title, LIMITS.summary), level, line: i + 1, files: [], consumes: [], produces: [], steps: 0, ticked: 0, refs: [], points: null, coverage: [], enabling: false };
       continue;
     }
     const h = RX.heading.exec(l);
@@ -288,6 +332,14 @@ export function parsePlan(text: unknown, name: unknown): ParsedPlan {
       for (const m of (ih[1] as string).matchAll(/\b(Consumes|Produces)\b:?\s*(.*?)(?=\bConsumes\b|\bProduces\b|$)/gi)) (/^c/i.test(m[1] as string) ? task.consumes : task.produces).push((m[2] as string).trim()); // both groups are not optional, as is group 1 of RX.ifaceHdr
       continue;
     }
+    const cv = RX.coverage.exec(l);
+    if (cv) {
+      mode = null; const r = expandCoverage(cv[1] as string);
+      if (r.enabling) task.enabling = true;
+      task.coverage = [...new Set([...task.coverage, ...r.refs])].sort(lt);
+      if (r.capped) warnings.push(`${where}: spec coverage capped at ${COVERAGE_MAX} refs`);
+      continue;
+    }
     if (RX.label.test(l)) { mode = null; continue; }
     if (mode === 'files') {
       const fi = RX.fileItem.exec(l);
@@ -314,13 +366,15 @@ export function parsePlan(text: unknown, name: unknown): ParsedPlan {
     t.refs = [...new Set(t.consumes.flatMap((c) => [...c.matchAll(RX.taskRef)].map((m) => m[1] as string).filter(hasDigit)))]; // group 1 of RX.taskRef is not optional
     t.consumes = t.consumes.map((c) => oneLine(c, LIMITS.finding)); t.produces = t.produces.map((c) => oneLine(c, LIMITS.finding));
   }
+  const specPaths: string[] = [];
+  for (const tok of (header.spec ?? '').split(/[\s,;`()]+/)) { if (/^docs\/\S*\.md$/.test(tok)) { try { const c = checkRepoPath(tok); if (!specPaths.includes(c)) specPaths.push(c); } catch { /* refused path: not recorded */ } } }
   let spec: string | null = null;
   if (header.spec) spec = cleanPath(header.spec.replace(/^`|`$/g, ''), 'spec', warnings);
   header.spec = spec;
   return {
     slug, path: String(name), format: header.spec || reviewFocus.length ? '7' : '6.1', header, ...(Object.keys(links).length ? { links } : {}),
     globalConstraints: globalConstraints.map((c) => oneLine(c, LIMITS.finding)), reviewFocus: reviewFocus.map((c) => oneLine(c, LIMITS.finding)),
-    tasks, warnings,
+    tasks, warnings, specPaths,
   };
 }
 
