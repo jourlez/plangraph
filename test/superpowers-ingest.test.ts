@@ -712,3 +712,28 @@ test('parsePlan records per-task coverage and the spec paths of the header', () 
   const plain = parsePlan(PLAN, PLAN_REL);
   assert.deepEqual(plain.tasks.map((x) => [x.coverage, x.enabling]), plain.tasks.map(() => [[], false]));
 });
+
+test('expandCoverage keeps the zero padding of a range start; single refs stay verbatim', () => {
+  assert.deepEqual(expandCoverage('CA01–CA03').refs, ['CA01', 'CA02', 'CA03']);
+  assert.deepEqual(expandCoverage('CA08-10').refs, ['CA08', 'CA09', 'CA10']);
+  assert.deepEqual(expandCoverage('CA7–CA9').refs, ['CA7', 'CA8', 'CA9']);
+  assert.deepEqual(expandCoverage('CA01, CA7').refs, ['CA01', 'CA7']);
+});
+
+test('expandCoverage is enabling only when the line starts with none directly', () => {
+  assert.deepEqual(expandCoverage('CA1, CA2 (none directly for H3)'), { refs: ['CA1', 'CA2'], enabling: false, capped: false });
+  assert.deepEqual(expandCoverage('  None directly (enabling: H8)'), { refs: [], enabling: true, capped: false });
+});
+
+test('expandCoverage does not read a sub-criterion CA1.2 as CA1', () => {
+  assert.deepEqual(expandCoverage('CA1.2, CA3').refs, ['CA3']);
+});
+
+test('parsePlan reads coverage with a configured id pattern; the default call is unchanged', () => {
+  const text = '# Gadget Implementation Plan\n\n**Spec:** docs/specs/c.md\n\n### Task 1: x\n\n**Spec coverage:** R-1, R-2\n\n- [ ] **Step 1: y**\n\n### Task 2: z\n\n**Spec coverage:** H3\n\n- [ ] **Step 1: w**\n';
+  assert.deepEqual(parsePlan(text, PLAN_REL, { idPattern: 'R-\\d+' }).tasks.map((t) => t.coverage), [['R-1', 'R-2'], []]);
+  const dflt = parsePlan(text, PLAN_REL);
+  assert.deepEqual(dflt.tasks.map((t) => t.coverage), [[], []]);
+  assert.deepEqual(dflt.tasks.map((t) => t.noRefs), [true, true]);
+  assert.equal(parsePlan(text, PLAN_REL, { idPattern: '(' }).tasks[0]!.coverage.length, 0); // a bad pattern falls back to the default
+});

@@ -155,14 +155,19 @@ async function docs(ctx: Ctx, args: Args<Opts>): Promise<number> {
   return 0;
 }
 
+/** The `requirements` section of config.json; config text: only strings count, the parsers validate and cap them (a bad pattern falls back to the default). */
+function requirementsConfig(ctx: Ctx): { criteria_heading?: unknown; id_pattern?: unknown } {
+  const sec = (ctx.config() as { requirements?: unknown }).requirements;
+  return sec !== null && typeof sec === 'object' && !Array.isArray(sec) ? sec as { criteria_heading?: unknown; id_pattern?: unknown } : {};
+}
+
 async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (args.positionals.length !== 2) throw usage('usage: plangraph ingest requirements DOC [--prune]');
   needBrain(ctx);
   const { parseRequirementsDoc } = await import('../../lib/ingest/requirements.ts');
   const { updateNodes } = await import('../../lib/ingest/write.ts');
   const { rel, text } = readDoc(ctx, args.positionals[1] as string);
-  const sec = (ctx.config() as { requirements?: unknown }).requirements; // config text: only strings count, the parser validates and caps them
-  const o = sec !== null && typeof sec === 'object' && !Array.isArray(sec) ? sec as { criteria_heading?: unknown; id_pattern?: unknown } : {};
+  const o = requirementsConfig(ctx);
   const r = parseRequirementsDoc(text, rel, {
     ...(typeof o.criteria_heading === 'string' ? { headingPattern: o.criteria_heading } : {}),
     ...(typeof o.id_pattern === 'string' ? { idPattern: o.id_pattern } : {}),
@@ -217,21 +222,27 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
       if (list) list.push([key, String(task)]); else byPlan.set(plan, [[key, String(task)]]);
     }
   }
-  const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[] }> = [], traced = new Set<string>(), say: string[] = [];
+  const idp = requirementsConfig(ctx).id_pattern, planOpts = typeof idp === 'string' ? { idPattern: idp } : {};
+  const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[] }> = [], read = new Set<string>(), failed = new Set<string>(), noRefs: string[] = [], say: string[] = [];
   for (const plan of [...byPlan.keys()].sort(sorted)) {
     let parsed: ReturnType<typeof SP.parsePlan>;
     try {
       const abs = path.resolve(ctx.root, checkRepoPath(plan));
-      if (!fs.existsSync(abs)) { say.push(`PLAN_MISSING ${oneLine(plan, 200)}`); continue; }
-      parsed = SP.parsePlan(SP.readSpFile(assertInside(ctx.root, abs), { max: SP.LIMITS.planBytes }), plan);
-    } catch { say.push(`PLAN_UNREADABLE ${oneLine(plan, 200)}`); continue; }
+      if (!fs.existsSync(abs)) { say.push(`PLAN_MISSING ${oneLine(plan, 200)}`); for (const [key] of byPlan.get(plan) ?? []) failed.add(key); continue; }
+      parsed = SP.parsePlan(SP.readSpFile(assertInside(ctx.root, abs), { max: SP.LIMITS.planBytes }), plan, planOpts);
+    } catch { say.push(`PLAN_UNREADABLE ${oneLine(plan, 200)}`); for (const [key] of byPlan.get(plan) ?? []) failed.add(key); continue; }
     const byId = new Map(parsed.tasks.map((t) => [t.id, t] as const));
     for (const [key, id] of byPlan.get(plan) ?? []) {
-      traced.add(key); // its plan was read: its earlier coverage links are replaced, so a task that lost its coverage loses its links
+      read.add(key);
       const t = byId.get(id);
       if (t && (t.coverage.length || t.enabling)) tasks.push({ key, plan, coverage: t.coverage, enabling: t.enabling, specPaths: parsed.specPaths });
+      else if (t?.noRefs) noRefs.push(key);
     }
   }
+  // every plan of the ticket was read: its earlier coverage links are replaced, so a task that lost its coverage loses its links. A ticket with
+  // a plan that could not be read keeps its earlier links (the new ones from its readable plans are still added).
+  const traced = new Set([...read].filter((k) => !failed.has(k)));
+  for (const k of [...new Set(noRefs)].sort(sorted)) say.push(`NO_REFS ${oneLine(k, 80)}`);
   tasks.sort((a, b) => sorted(a.key, b.key));
   const res = resolveTrace({ tasks, requirements });
 

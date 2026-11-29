@@ -12,13 +12,14 @@ import type { Edge, ImplStatus, ScheduleRow, Ticket } from '../model.ts';
 import type { PlanRef, RefsRow } from '../stale.ts';
 import { touchesFor } from '../graph/touches.ts';
 import { RELATIONS } from '../graph/files.ts';
-import { DEFAULT_CRITERIA } from '../ingest/requirements.ts';
+import { DEFAULT_CRITERIA, ID_END } from '../ingest/requirements.ts';
 
 /** One task of a parsed plan. */
 export interface SpTask {
   id: string; alias: string | null; title: string; level: number; line: number; files: string[]; consumes: string[]; produces: string[]; steps: number; ticked: number;
   refs: string[]; points: number | null;
   coverage: string[]; enabling: boolean; // criteria refs from `**Spec coverage:**` (sorted, unique); true for a `none directly (enabling: ...)` line
+  noRefs?: true; // set only when a `**Spec coverage:**` line named no criteria and was not an enabling line
   assignee?: string; sprint?: number; ticket?: string; repo?: string; requirements?: string[]; // set only when the plan names them
 }
 /** A plan's header fields (a type alias, so the header-field loop can write it by name). */
@@ -151,15 +152,16 @@ const RX = {
 // (H1) match no criteria pattern and are ignored. At most COVERAGE_MAX refs; a range that would go past it sets capped. Pure and linear.
 const COVERAGE_MAX = 200, COVERAGE_LINE = 4000;
 const isDigit = (c: string | undefined): boolean => c !== undefined && c >= '0' && c <= '9';
-function splitRef(r: string): { pre: string; n: number } | null {
+// width: the digit count of a zero-padded number (`CA01` gives 2), else 0, so a range from `CA01` keeps the padding (`CA02`, `CA03`).
+function splitRef(r: string): { pre: string; n: number; width: number } | null {
   let e = r.length; while (e > 0 && isDigit(r[e - 1])) e--;
   const digits = r.length - e;
-  return digits === 0 || digits > 9 ? null : { pre: r.slice(0, e), n: Number(r.slice(e)) };
+  return digits === 0 || digits > 9 ? null : { pre: r.slice(0, e), n: Number(r.slice(e)), width: digits > 1 && r[e] === '0' ? digits : 0 };
 }
 export function expandCoverage(line: string, idPattern?: string): { refs: string[]; enabling: boolean; capped: boolean } {
   const s = String(line ?? '').slice(0, COVERAGE_LINE);
-  if (/\bnone\s+directly\b/i.test(s)) return { refs: [], enabling: true, capped: false };
-  const build = (body: string): [RegExp, RegExp] => [new RegExp(`(?:${body})(?![A-Za-z0-9])`, 'y'), new RegExp(`^(?:${body})$`)];
+  if (/^\s*none\s+directly\b/i.test(s)) return { refs: [], enabling: true, capped: false };
+  const build = (body: string): [RegExp, RegExp] => [new RegExp(`(?:${body})${ID_END}`, 'y'), new RegExp(`^(?:${body})$`)];
   let re: RegExp, full: RegExp;
   try { [re, full] = build(idPattern && idPattern.length <= 200 ? idPattern : DEFAULT_CRITERIA.idPattern); } catch { [re, full] = build(DEFAULT_CRITERIA.idPattern); }
   const at = (i: number): string | null => { if (i > 0 && isAlnum(s[i - 1])) return null; re.lastIndex = i; const m = re.exec(s); return m && m[0] ? m[0] : null; };
@@ -179,7 +181,7 @@ export function expandCoverage(line: string, idPattern?: string): { refs: string
       if (b) { const sb = splitRef(b); if (sa && sb && sa.pre === sb.pre) { nb = sb.n; end = j + b.length; } }
       else if (sa) { let k = j; while (isDigit(s[k])) k++; if (k > j && k - j <= 9 && !isAlnum(s[k])) { nb = Number(s.slice(j, k)); end = k; } }
       if (sa && nb !== null && nb >= sa.n) {
-        for (let n = sa.n; n <= nb; n++) { if (out.size >= COVERAGE_MAX) { capped = true; break; } out.add(`${sa.pre}${n}`); }
+        for (let n = sa.n; n <= nb; n++) { if (out.size >= COVERAGE_MAX) { capped = true; break; } out.add(`${sa.pre}${String(n).padStart(sa.width, '0')}`); }
         i = end; continue;
       }
     }
@@ -263,7 +265,8 @@ function setMeta(into: Partial<SpTask> & Partial<PlanLinks>, label: string, raw:
 
 // parsePlan(text, name): name is the plan path (repo-relative; its basename gives the slug). Pure. Throws SpIngestError on an unclosed
 // fence, duplicate task ids, zero Task headings, too many tasks, or a file name that cannot be a key. Plan text is sanitized here.
-export function parsePlan(text: unknown, name: unknown): ParsedPlan {
+/** opts.idPattern: the criteria id pattern for `**Spec coverage:**` lines (config `requirements.id_pattern`); a bad one falls back to the default. */
+export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: string } = {}): ParsedPlan {
   const src = String(text ?? '').replace(/^﻿/, '');
   const base = path.posix.basename(String(name || '').replace(/\\/g, '/'));
   const slug = base.replace(/\.md$/i, '');
@@ -334,8 +337,9 @@ export function parsePlan(text: unknown, name: unknown): ParsedPlan {
     }
     const cv = RX.coverage.exec(l);
     if (cv) {
-      mode = null; const r = expandCoverage(cv[1] as string);
+      mode = null; const r = expandCoverage(cv[1] as string, opts.idPattern);
       if (r.enabling) task.enabling = true;
+      else if (!r.refs.length) task.noRefs = true;
       task.coverage = [...new Set([...task.coverage, ...r.refs])].sort(lt);
       if (r.capped) warnings.push(`${where}: spec coverage capped at ${COVERAGE_MAX} refs`);
       continue;
