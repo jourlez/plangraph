@@ -156,9 +156,9 @@ async function docs(ctx: Ctx, args: Args<Opts>): Promise<number> {
 }
 
 /** The `requirements` section of config.json; config text: only strings count, the parsers validate and cap them (a bad pattern falls back to the default). */
-function requirementsConfig(ctx: Ctx): { criteria_heading?: unknown; id_pattern?: unknown } {
+function requirementsConfig(ctx: Ctx): { criteria_heading?: unknown; id_pattern?: unknown; coverage_labels?: unknown } {
   const sec = (ctx.config() as { requirements?: unknown }).requirements;
-  return sec !== null && typeof sec === 'object' && !Array.isArray(sec) ? sec as { criteria_heading?: unknown; id_pattern?: unknown } : {};
+  return sec !== null && typeof sec === 'object' && !Array.isArray(sec) ? sec as { criteria_heading?: unknown; id_pattern?: unknown; coverage_labels?: unknown } : {};
 }
 
 /** Whether writing criterion `ref` of document `rel` over the stored requirement `old` (same id) would overwrite another requirement.
@@ -210,6 +210,8 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
 // ---- trace ----
 type LinkRow = Record<string, unknown> & { from?: unknown; from_type?: unknown; rel?: unknown; to?: unknown; to_type?: unknown; attrs?: unknown };
+// A ref as printed: a spec-qualified one (`gadget-rules:CA66`) keeps its qualifier, so its cap is wider than a bare ref's.
+const showRef = (r: string): string => { const c = r.indexOf(':'); return c > 0 ? `${oneLine(r.slice(0, c), 100)}:${oneLine(r.slice(c + 1), 40)}` : oneLine(r, 40); };
 const coverageLink = (l: LinkRow): boolean => l.rel === 'satisfies' && l.from_type === 'ticket' && (l.attrs as { why?: unknown } | undefined)?.why === 'coverage';
 
 async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
@@ -237,8 +239,11 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
       if (list) list.push([key, String(task)]); else byPlan.set(plan, [[key, String(task)]]);
     }
   }
-  const idp = requirementsConfig(ctx).id_pattern, planOpts = typeof idp === 'string' ? { idPattern: idp } : {};
+  const rc = requirementsConfig(ctx), idp = rc.id_pattern, cl = SP.coverageLabels(rc.coverage_labels);
+  const planOpts = { ...(typeof idp === 'string' ? { idPattern: idp } : {}), ...(cl.labels.length ? { coverageLabels: cl.labels } : {}) };
   const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[] }> = [], read = new Set<string>(), failed = new Set<string>(), noRefs: string[] = [], say: string[] = [];
+  const notes: Array<{ key: string; ref: string }> = [];
+  for (const b of cl.bad) say.push(`BAD_LABEL ${oneLine(b, 60)}`); // once per run, before any plan is read
   for (const plan of [...byPlan.keys()].sort(sorted)) {
     let parsed: ReturnType<typeof SP.parsePlan>;
     try {
@@ -252,6 +257,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
       const t = byId.get(id);
       if (t && (t.coverage.length || t.enabling)) tasks.push({ key, plan, coverage: t.coverage, enabling: t.enabling, specPaths: parsed.specPaths });
       else if (t?.noRefs) noRefs.push(key);
+      for (const ref of t?.noteRefs ?? []) notes.push({ key, ref });
     }
   }
   // every plan of the ticket was read: its earlier coverage links are replaced, so a task that lost its coverage loses its links. A ticket with
@@ -271,9 +277,11 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
   ctx.io.out(`traced ${res.links.length} link(s), ${res.unresolved.length} unresolved, ${res.ambiguous.length} ambiguous; covered ${covered.size} of ${requirements.length} requirement(s)`);
   for (const l of say.slice(0, MAX_LINES)) ctx.io.out(l);
+  notes.sort((a, b) => sorted(a.key, b.key) || sorted(a.ref, b.ref));
   const problems = [
-    ...res.unresolved.map((u) => `UNRESOLVED ${oneLine(u.key, 80)} ${oneLine(u.ref, 40)}`),
-    ...res.ambiguous.map((a) => `AMBIGUOUS ${oneLine(a.key, 80)} ${oneLine(a.ref, 40)} (candidates ${a.candidates.slice(0, 5).map((c) => oneLine(c, 80)).join(', ')}${a.candidates.length > 5 ? ', ...' : ''})`),
+    ...res.unresolved.map((u) => `UNRESOLVED ${oneLine(u.key, 80)} ${showRef(u.ref)}`),
+    ...res.ambiguous.map((a) => `AMBIGUOUS ${oneLine(a.key, 80)} ${showRef(a.ref)} (candidates ${a.candidates.slice(0, 5).map((c) => oneLine(c, 80)).join(', ')}${a.candidates.length > 5 ? ', ...' : ''})`),
+    ...notes.map((n) => `NOTE_REF ${oneLine(n.key, 80)} ${showRef(n.ref)}`), // a ref named only inside ( ... ) on a coverage line: not linked
   ];
   if (problems.length) ctx.io.outBlock(fenceBlock('ingest-trace', problems.slice(0, MAX_LINES))); // refs come from plan text: fenced
   if (problems.length > MAX_LINES) ctx.io.out(`truncated ${problems.length - MAX_LINES} problem line(s)`);

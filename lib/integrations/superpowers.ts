@@ -18,8 +18,9 @@ import { DEFAULT_CRITERIA, ID_END } from '../ingest/requirements.ts';
 export interface SpTask {
   id: string; alias: string | null; title: string; level: number; line: number; files: string[]; consumes: string[]; produces: string[]; steps: number; ticked: number;
   refs: string[]; points: number | null;
-  coverage: string[]; enabling: boolean; // criteria refs from `**Spec coverage:**` (sorted, unique); true for a `none directly (enabling: ...)` line
-  noRefs?: true; // set only when a `**Spec coverage:**` line named no criteria and was not an enabling line
+  coverage: string[]; enabling: boolean; // criteria refs from `**Spec coverage:**` (sorted, unique; a spec-qualified ref is kept as `<spec-stem>:<ref>`); true for a `none directly (enabling: ...)` line
+  noRefs?: true; // set only when a `**Spec coverage:**` line named no criteria (not even in a note) and was not an enabling line
+  noteRefs?: string[]; // set only when refs appear on coverage lines only inside balanced `( ... )`: not coverage (sorted, unique, none of them in coverage)
   assignee?: string; sprint?: number; ticket?: string; repo?: string; requirements?: string[]; // set only when the plan names them
 }
 /** A plan's header fields (a type alias, so the header-field loop can write it by name). */
@@ -142,7 +143,7 @@ const RX = {
   step: /^\s*[-*]\s+\[([ xX])\]\s+(?:\*\*)?Step\s+\d+/,
   points: /^\s*(?:[-*]\s+)?\*{0,2}Points:\*{0,2}\s*(\d+(?:\.\d+)?)\s*$/i,
   meta: /^\s*(?:[-*]\s+)?\*\*(Assignee|Sprint|Ticket|Repo|Requirements):\*\*\s*(.*)$/i,
-  coverage: /^\s*(?:[-*]\s+)?\*\*Spec coverage:\*\*\s*(.*)$/i,
+  coverage: /^\s*(?:[-*]\s+)?\*\*Spec coverage(?:[ \t]*\([^)]{0,40}\))?:\*\*\s*(.*)$/i, // an optional `(...)` suffix: `**Spec coverage (this part):**`
   label: /^\*\*[A-Za-z][\w ]{0,30}:\*\*/,
   taskRef: new RegExp(`\\bTask\\s+(${ID})\\b`, 'g'),
   taskShaped: /^#{2,4}\s+\S+\s+[A-Za-z]?\d/,
@@ -150,7 +151,35 @@ const RX = {
 // Criteria refs of one `**Spec coverage:**` line. A token scan: at each token start (after a non-alphanumeric) the criteria id pattern is tried
 // sticky; a ref may be followed by `-` or an en dash and a second ref (or bare digits) to make a range with the same prefix. Human story ids
 // (H1) match no criteria pattern and are ignored. At most COVERAGE_MAX refs; a range that would go past it sets capped. Pure and linear.
+// A spec qualifier: `<stem>:<ref>` (stem = letters, digits, `.`, `_`, `-`, starting with a letter or digit, right before the colon) is kept on
+// the ref as `<stem>:<ref>` (and on every ref of a range it starts); ingest trace resolves it only in the spec whose file stem it names.
+// A ref whose token starts inside a balanced `( ... )` is a note (`CA27 removed`), returned in notes unless the line also names it outside a
+// note. An unmatched `(` opens nothing, so the rest of the line is read as before; a stray `)` is ignored.
 const COVERAGE_MAX = 200, COVERAGE_LINE = 4000;
+const isQual = (c: string | undefined): boolean => isAlnum(c) || c === '.' || c === '_' || c === '-';
+// inside[i] = 1 when position i is inside a balanced pair of parentheses (difference array over the matched pairs; linear), or null without '('.
+function parenMask(s: string): Uint8Array | null {
+  if (!s.includes('(')) return null;
+  const open: number[] = [], diff = new Int32Array(s.length + 1);
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '(') open.push(i);
+    else if (s[i] === ')' && open.length) { const o = open.pop() as number; diff[o] = (diff[o] as number) + 1; diff[i + 1] = (diff[i + 1] as number) - 1; } // length tested; both indexes < s.length + 1
+  }
+  const inside = new Uint8Array(s.length);
+  for (let i = 0, d = 0; i < s.length; i++) { d += diff[i] as number; inside[i] = d > 0 ? 1 : 0; } // i < s.length + 1
+  return inside;
+}
+// qual[b] = the index of the colon that ends a qualifier starting at b, else -1. Each walk back stops at the previous colon: linear.
+function qualifierStarts(s: string): Int32Array | null {
+  if (!s.includes(':')) return null;
+  const qual = new Int32Array(s.length).fill(-1);
+  for (let c = s.indexOf(':'); c >= 0; c = s.indexOf(':', c + 1)) {
+    let b = c; while (b > 0 && isQual(s[b - 1])) b--;
+    while (b < c && !isAlnum(s[b])) b++;
+    if (b < c) qual[b] = c;
+  }
+  return qual;
+}
 const isDigit = (c: string | undefined): boolean => c !== undefined && c >= '0' && c <= '9';
 // width: the digit count of a zero-padded number (`CA01` gives 2), else 0, so a range from `CA01` keeps the padding (`CA02`, `CA03`).
 function splitRef(r: string): { pre: string; n: number; width: number } | null {
@@ -158,18 +187,21 @@ function splitRef(r: string): { pre: string; n: number; width: number } | null {
   const digits = r.length - e;
   return digits === 0 || digits > 9 ? null : { pre: r.slice(0, e), n: Number(r.slice(e)), width: digits > 1 && r[e] === '0' ? digits : 0 };
 }
-export function expandCoverage(line: string, idPattern?: string): { refs: string[]; enabling: boolean; capped: boolean } {
+export function expandCoverage(line: string, idPattern?: string): { refs: string[]; enabling: boolean; capped: boolean; notes?: string[] } {
   const s = String(line ?? '').slice(0, COVERAGE_LINE);
   if (/^\s*none\s+directly\b/i.test(s)) return { refs: [], enabling: true, capped: false };
   const build = (body: string): [RegExp, RegExp] => [new RegExp(`(?:${body})${ID_END}`, 'y'), new RegExp(`^(?:${body})$`)];
   let re: RegExp, full: RegExp;
   try { [re, full] = build(idPattern && idPattern.length <= 200 ? idPattern : DEFAULT_CRITERIA.idPattern); } catch { [re, full] = build(DEFAULT_CRITERIA.idPattern); }
   const at = (i: number): string | null => { if (i > 0 && isAlnum(s[i - 1])) return null; re.lastIndex = i; const m = re.exec(s); return m && m[0] ? m[0] : null; };
-  const out = new Set<string>(); let capped = false;
-  const add = (r: string): void => { if (out.size >= COVERAGE_MAX) capped = true; else out.add(r); };
+  const out = new Set<string>(), notes = new Set<string>(); let capped = false;
+  const inside = parenMask(s), qual = qualifierStarts(s);
   for (let i = 0; i < s.length;) {
-    let a = at(i);
+    const into = inside && inside[i] ? notes : out, c = qual ? qual[i] as number : -1; // i < s.length
+    let q = '', a = c >= 0 ? at(c + 1) : null;
+    if (a) { q = s.slice(i, c + 1); i = c + 1; } else a = at(i);
     if (!a) { i++; continue; }
+    const add = (r: string): void => { if (into.size >= COVERAGE_MAX) capped = true; else into.add(q + r); };
     const k = a.indexOf('-', 1); // `CA7-CA9` also fits the optional-prefix form of an id pattern: when both sides are ids on their own, it is a range
     if (k > 0 && full.test(a.slice(0, k)) && full.test(a.slice(k + 1))) a = a.slice(0, k);
     i += a.length;
@@ -181,13 +213,38 @@ export function expandCoverage(line: string, idPattern?: string): { refs: string
       if (b) { const sb = splitRef(b); if (sa && sb && sa.pre === sb.pre) { nb = sb.n; end = j + b.length; } }
       else if (sa) { let k = j; while (isDigit(s[k])) k++; if (k > j && k - j <= 9 && !isAlnum(s[k])) { nb = Number(s.slice(j, k)); end = k; } }
       if (sa && nb !== null && nb >= sa.n) {
-        for (let n = sa.n; n <= nb; n++) { if (out.size >= COVERAGE_MAX) { capped = true; break; } out.add(`${sa.pre}${String(n).padStart(sa.width, '0')}`); }
+        for (let n = sa.n; n <= nb; n++) { if (into.size >= COVERAGE_MAX) { capped = true; break; } into.add(`${q}${sa.pre}${String(n).padStart(sa.width, '0')}`); }
         i = end; continue;
       }
     }
     add(a);
   }
-  return { refs: [...out].sort(lt), enabling: false, capped };
+  const noted = [...notes].filter((r) => !out.has(r)).sort(lt);
+  return { refs: [...out].sort(lt), enabling: false, capped, ...(noted.length ? { notes: noted } : {}) };
+}
+/** Extra coverage labels (config `requirements.coverage_labels`): 1 to 40 letters, digits, spaces or `-`; at most COVERAGE_LABELS_MAX distinct
+ * (case-insensitive) labels. Pure: labels are the valid ones in order, bad the rejected entries as display text (a non-list gives `(not a list)`). */
+export const COVERAGE_LABELS_MAX = 8;
+const LABEL_RE = /^[A-Za-z0-9 -]{1,40}$/;
+export function coverageLabels(raw: unknown): { labels: string[]; bad: string[] } {
+  if (raw === undefined || raw === null) return { labels: [], bad: [] };
+  if (!Array.isArray(raw)) return { labels: [], bad: ['(not a list)'] };
+  const labels: string[] = [], bad: string[] = [], seen = new Set<string>();
+  for (const x of raw as unknown[]) {
+    if (typeof x !== 'string' || !LABEL_RE.test(x)) { bad.push(typeof x === 'string' ? x : String(JSON.stringify(x))); continue; }
+    const k = x.toLowerCase();
+    if (seen.has(k)) continue;
+    if (labels.length >= COVERAGE_LABELS_MAX) { bad.push(x); continue; }
+    seen.add(k); labels.push(x);
+  }
+  return { labels, bad };
+}
+// The coverage-line regex: `**Spec coverage:**` and every valid configured label (case-insensitive, optional `(...)` suffix of at most 40 characters).
+function coverageLineRe(extra: readonly string[] | undefined): RegExp {
+  const { labels } = coverageLabels(extra);
+  if (!labels.length) return RX.coverage;
+  const alt = ['Spec coverage', ...labels].join('|'); // labels are letters, digits, spaces and '-' only: literal outside a character class
+  return new RegExp(`^\\s*(?:[-*]\\s+)?\\*\\*(?:${alt})(?:[ \\t]*\\([^)]{0,40}\\))?:\\*\\*\\s*(.*)$`, 'i');
 }
 const CODE_EXT = /\.(md|mjs|cjs|js|jsx|ts|tsx|json|jsonl|py|sh|txt|ya?ml|toml|csv|css|html|sql|go|rs|rb|java|lock|cfg|ini)$/i;
 const fenceOpen = (l: string): (RegExpExecArray & { 1: string }) | null => /^ {0,3}(`{3,}|~{3,})/.exec(l) as (RegExpExecArray & { 1: string }) | null; // group 1 is not optional
@@ -265,8 +322,10 @@ function setMeta(into: Partial<SpTask> & Partial<PlanLinks>, label: string, raw:
 
 // parsePlan(text, name): name is the plan path (repo-relative; its basename gives the slug). Pure. Throws SpIngestError on an unclosed
 // fence, duplicate task ids, zero Task headings, too many tasks, or a file name that cannot be a key. Plan text is sanitized here.
-/** opts.idPattern: the criteria id pattern for `**Spec coverage:**` lines (config `requirements.id_pattern`); a bad one falls back to the default. */
-export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: string } = {}): ParsedPlan {
+/** opts.idPattern: the criteria id pattern for `**Spec coverage:**` lines (config `requirements.id_pattern`); a bad one falls back to the default.
+ * opts.coverageLabels: extra task-line labels read like `**Spec coverage:**` (config `requirements.coverage_labels`); invalid ones are ignored.
+ * Only inside a task body: the plan header's `**Spec:**` line stays the spec path even when `Spec` is a coverage label. */
+export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: string; coverageLabels?: string[] } = {}): ParsedPlan {
   const src = String(text ?? '').replace(/^﻿/, '');
   const base = path.posix.basename(String(name || '').replace(/\\/g, '/'));
   const slug = base.replace(/\.md$/i, '');
@@ -281,7 +340,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   const globalConstraints: string[] = [], reviewFocus: string[] = [], tasks: SpTask[] = [];
   for (const [start, at] of swallowed.slice(0, 20)) warnings.push(`HTML comment starting at line ${start} swallows a task heading (line ${at}): tasks inside comments are not ingested`);
   let section: string[] | null = null, task: SpTask | null = null, mode: string | null = null, item: number | [string[], number] | null = null, headerSeen = false;
-  const shaped: number[] = [];
+  const shaped: number[] = [], covRe = coverageLineRe(opts.coverageLabels);
   const closeTask = () => { if (task) tasks.push(task); task = null; mode = null; item = null; };
   for (let i = 0; i < lines.length; i++) {
     if (skip[i]) continue;
@@ -335,12 +394,13 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
       for (const m of (ih[1] as string).matchAll(/\b(Consumes|Produces)\b:?\s*(.*?)(?=\bConsumes\b|\bProduces\b|$)/gi)) (/^c/i.test(m[1] as string) ? task.consumes : task.produces).push((m[2] as string).trim()); // both groups are not optional, as is group 1 of RX.ifaceHdr
       continue;
     }
-    const cv = RX.coverage.exec(l);
+    const cv = covRe.exec(l);
     if (cv) {
       mode = null; const r = expandCoverage(cv[1] as string, opts.idPattern);
       if (r.enabling) task.enabling = true;
-      else if (!r.refs.length) task.noRefs = true;
+      else if (!r.refs.length && !r.notes) task.noRefs = true;
       task.coverage = [...new Set([...task.coverage, ...r.refs])].sort(lt);
+      if (r.notes) task.noteRefs = [...new Set([...(task.noteRefs ?? []), ...r.notes])];
       if (r.capped) warnings.push(`${where}: spec coverage capped at ${COVERAGE_MAX} refs`);
       continue;
     }
@@ -369,6 +429,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     t.files = [...new Set(t.files)];
     t.refs = [...new Set(t.consumes.flatMap((c) => [...c.matchAll(RX.taskRef)].map((m) => m[1] as string).filter(hasDigit)))]; // group 1 of RX.taskRef is not optional
     t.consumes = t.consumes.map((c) => oneLine(c, LIMITS.finding)); t.produces = t.produces.map((c) => oneLine(c, LIMITS.finding));
+    if (t.noteRefs) { const cov = new Set(t.coverage), n = t.noteRefs.filter((r) => !cov.has(r)).sort(lt); if (n.length) t.noteRefs = n; else delete t.noteRefs; } // a ref covered on another line is not a note
   }
   const specPaths: string[] = [];
   for (const tok of (header.spec ?? '').split(/[\s,;`()]+/)) { if (/^docs\/\S*\.md$/.test(tok)) { try { const c = checkRepoPath(tok); if (!specPaths.includes(c)) specPaths.push(c); } catch { /* refused path: not recorded */ } } }

@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync, execFileSync } from 'node:child_process';
 
-import { parsePlan, parseLedger, ingestPlan, findLedgers, readSpFile, firstLineNamesPlan, expandCoverage, LIMITS } from '../lib/integrations/superpowers.ts';
+import { parsePlan, parseLedger, ingestPlan, findLedgers, readSpFile, firstLineNamesPlan, expandCoverage, coverageLabels, LIMITS } from '../lib/integrations/superpowers.ts';
 import { canonFile, SCHEMAS } from '../lib/store.ts';
 import type { Rec } from '../lib/store.ts';
 import { validators } from '../lib/schema.ts';
@@ -743,4 +743,71 @@ test('expandCoverage reads an id with one trailing lowercase letter; only numeri
   assert.deepEqual(expandCoverage('CA24a–CA24c').refs, ['CA24a', 'CA24c']);
   assert.deepEqual(expandCoverage('CA24–CA24a').refs, ['CA24', 'CA24a']);
   assert.deepEqual(expandCoverage('CA3–CA5, CA7ab').refs, ['CA3', 'CA4', 'CA5']);
+});
+
+// ---- spec-qualified refs (`<spec-stem>:CA66`) ----
+test('expandCoverage keeps a spec-file-stem qualifier on the ref', () => {
+  assert.deepEqual(expandCoverage('gadget-rules:CA66, CA1'), { refs: ['CA1', 'gadget-rules:CA66'], enabling: false, capped: false });
+  assert.deepEqual(expandCoverage('gadget-rules:PAT-CA1').refs, ['gadget-rules:PAT-CA1']);
+  assert.deepEqual(expandCoverage('gadget_rules.v2:CA3').refs, ['gadget_rules.v2:CA3']);
+  assert.deepEqual(expandCoverage('gadget-rules:CA1\u2013CA3').refs, ['gadget-rules:CA1', 'gadget-rules:CA2', 'gadget-rules:CA3']);
+  assert.deepEqual(expandCoverage('see gadget-rules:CA4; CA5').refs, ['CA5', 'gadget-rules:CA4']);
+  assert.deepEqual(expandCoverage('spec-CA1-x:CA2').refs, ['spec-CA1-x:CA2'], 'an id inside the qualifier is not read on its own');
+  assert.deepEqual(expandCoverage('H3: CA1, at 10:30').refs, ['CA1'], 'a colon not followed by a ref qualifies nothing');
+});
+test('expandCoverage with a configured id pattern that contains a colon reads the whole id', () => {
+  assert.deepEqual(expandCoverage('X:1, X:2', 'X:\\d+').refs, ['X:1', 'X:2']);
+});
+
+// ---- refs only inside a parenthetical note ----
+test('expandCoverage reports a ref found only inside (...) as a note, not a ref', () => {
+  assert.deepEqual(expandCoverage('CA1 (CA2 removed)'), { refs: ['CA1'], enabling: false, capped: false, notes: ['CA2'] });
+  assert.deepEqual(expandCoverage('CA1, CA2 (CA2 unchanged)'), { refs: ['CA1', 'CA2'], enabling: false, capped: false }, 'a ref also outside is a ref, once');
+  assert.deepEqual(expandCoverage('(CA2 unchanged) CA2').refs, ['CA2']);
+  assert.deepEqual(expandCoverage('CA1 (CA5\u2013CA7 built in Tasks 27\u201333)'), { refs: ['CA1'], enabling: false, capped: false, notes: ['CA5', 'CA6', 'CA7'] });
+  assert.deepEqual(expandCoverage('(a (CA2) b) CA3, (CA4)'), { refs: ['CA3'], enabling: false, capped: false, notes: ['CA2', 'CA4'] }, 'nested notes');
+  assert.deepEqual(expandCoverage('CA1 (gadget-rules:CA9 not built here)'), { refs: ['CA1'], enabling: false, capped: false, notes: ['gadget-rules:CA9'] });
+});
+test('expandCoverage treats an unbalanced ( as outside: the rest of the line is read as before', () => {
+  assert.deepEqual(expandCoverage('CA1 (CA2 and CA3'), { refs: ['CA1', 'CA2', 'CA3'], enabling: false, capped: false });
+  assert.deepEqual(expandCoverage('CA1) CA2'), { refs: ['CA1', 'CA2'], enabling: false, capped: false }, 'a stray ) opens nothing');
+  assert.deepEqual(expandCoverage('CA1 ((CA2) CA3'), { refs: ['CA1', 'CA3'], enabling: false, capped: false, notes: ['CA2'] }, 'only the balanced pair is a note');
+});
+test('expandCoverage still finds an enabling line that has a parenthesis', () => {
+  assert.deepEqual(expandCoverage('none directly (enabling: CA3)'), { refs: [], enabling: true, capped: false });
+  assert.deepEqual(expandCoverage('none directly (enabling: H8) CA4'), { refs: [], enabling: true, capped: false });
+});
+test('parsePlan records note-only refs per task and does not call such a line NO_REFS', () => {
+  const text = '# Gadget Implementation Plan\n\n**Spec:** docs/specs/a.md\n\n### Task 1: x\n\n**Spec coverage:** CA1 (CA2 removed, CA3 unchanged)\n\n### Task 2: y\n\n**Spec coverage:** (CA4 is built later)\n\n### Task 3: z\n\n**Spec coverage:** (CA5 first)\n**Spec coverage:** CA5\n\n### Task 4: w\n\n**Spec coverage:** CA6\n';
+  const p = parsePlan(text, PLAN_REL);
+  assert.deepEqual(p.tasks.map((t) => [t.id, t.coverage, t.noteRefs, t.noRefs]), [
+    ['1', ['CA1'], ['CA2', 'CA3'], undefined], ['2', [], ['CA4'], undefined], ['3', ['CA5'], undefined, undefined], ['4', ['CA6'], undefined, undefined],
+  ]);
+  assert.ok(!('noteRefs' in (p.tasks[3] as object)), 'no noteRefs key without notes');
+});
+
+// ---- coverage labels ----
+const LABELS_PLAN = '# Gadget Implementation Plan\n\n**Spec:** docs/specs/a.md\n\n### Task 1: x\n\n**Spec coverage (this part):** CA1\n\n### Task 2: y\n\n**Covers:** CA2\n\n### Task 3: z\n\n- **Serves (part two):** CA3\n\n### Task 4: w\n\n**Spec:** CA4\n\n### Task 5: v\n\n**spec coverage (' + 'x'.repeat(41) + '):** CA5\n';
+test('a Spec coverage label with a parenthesised suffix is a coverage line', () => {
+  const p = parsePlan(LABELS_PLAN, PLAN_REL);
+  assert.deepEqual(p.tasks.map((t) => t.coverage), [['CA1'], [], [], [], []], 'default: only Spec coverage, a suffix of at most 40 characters');
+  assert.deepEqual(p.specPaths, ['docs/specs/a.md']);
+});
+test('configured coverage labels are coverage lines inside task bodies; the header Spec line stays the spec path', () => {
+  const p = parsePlan(LABELS_PLAN, PLAN_REL, { coverageLabels: ['Covers', 'Serves', 'Spec'] });
+  assert.deepEqual(p.tasks.map((t) => t.coverage), [['CA1'], ['CA2'], ['CA3'], ['CA4'], []]);
+  assert.deepEqual(p.specPaths, ['docs/specs/a.md']);
+  assert.equal(p.header.spec, 'docs/specs/a.md');
+  const dup = parsePlan(LABELS_PLAN, PLAN_REL, { coverageLabels: ['covers', 'Covers', 'COVERS', 'Spec coverage'] });
+  assert.deepEqual(dup.tasks.map((t) => t.coverage), [['CA1'], ['CA2'], [], [], []], 'duplicates and case do not matter');
+  const bad = parsePlan(LABELS_PLAN, PLAN_REL, { coverageLabels: ['Cov*', 'Serves'] as string[] });
+  assert.deepEqual(bad.tasks.map((t) => t.coverage), [['CA1'], [], ['CA3'], [], []], 'a bad label is ignored');
+});
+test('coverageLabels validates the config value', () => {
+  assert.deepEqual(coverageLabels(undefined), { labels: [], bad: [] });
+  assert.deepEqual(coverageLabels(['Covers', 'covers', 'Serves', 'Spec']), { labels: ['Covers', 'Serves', 'Spec'], bad: [] });
+  assert.deepEqual(coverageLabels(['Cov*', '', 'x'.repeat(41), 7, 'Fine-label 2']), { labels: ['Fine-label 2'], bad: ['Cov*', '', 'x'.repeat(41), '7'] });
+  assert.deepEqual(coverageLabels('Covers'), { labels: [], bad: ['(not a list)'] });
+  const nine = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9'];
+  assert.deepEqual(coverageLabels(nine), { labels: nine.slice(0, 8), bad: ['A9'] }, 'at most 8');
 });

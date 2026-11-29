@@ -5,6 +5,9 @@
 // criterion with that `ref` anywhere. No match is unresolved; more than one is ambiguous with every candidate listed, and no link is written:
 // a candidate is never picked. An enabling task (`none directly (enabling: ...)`) is counted, never unresolved. A task with neither coverage nor
 // enabling is not traced and not counted.
+// A spec-qualified ref (`gadget-rules:CA66`, as parsePlan keeps it) resolves only among the criteria whose spec file stem (the basename without
+// `.md`) is the qualifier, compared case-insensitively, whatever specs the plan names: never in the plan's own spec. No match is unresolved
+// (the whole qualified ref is reported), more than one is ambiguous. A ref that is itself a known criterion ref (an id pattern with `:`) is not split.
 // Linear: the two maps are built once over the requirements, then each ref is one lookup.
 
 export interface TraceTask { key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[] }
@@ -23,9 +26,11 @@ export const isPrefixedRef = (ref: string): boolean => /^[A-Z][A-Z0-9]{1,5}-[A-Z
 /** The document path of a requirement source (`docs/specs/a.md#acceptance-criteria` gives `docs/specs/a.md`). */
 const specOf = (source: string): string => { const i = source.indexOf('#'); return i < 0 ? source : source.slice(0, i); };
 const lt = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** The file stem of a spec path, lowercased (`docs/specs/Gadget-Rules.md` gives `gadget-rules`). */
+const stemOf = (spec: string): string => { const b = spec.slice(spec.lastIndexOf('/') + 1); return (/\.md$/i.test(b) ? b.slice(0, -3) : b).toLowerCase(); };
 
 export function resolveTrace(input: { tasks: TraceTask[]; requirements: TraceRequirement[] }): TraceResult {
-  const bySpec = new Map<string, Map<string, string[]>>(), byRef = new Map<string, string[]>();
+  const bySpec = new Map<string, Map<string, string[]>>(), byRef = new Map<string, string[]>(), byStem = new Map<string, string[]>();
   for (const r of input.requirements) {
     if (typeof r.ref !== 'string' || !r.ref) continue;
     const all = byRef.get(r.ref);
@@ -36,6 +41,8 @@ export function resolveTrace(input: { tasks: TraceTask[]; requirements: TraceReq
     if (!m) { m = new Map(); bySpec.set(r.ref, m); }
     const ids = m.get(spec);
     if (ids) ids.push(r.id); else m.set(spec, [r.id]);
+    const sk = `${stemOf(spec)}\u0000${r.ref}`, st = byStem.get(sk);
+    if (st) st.push(r.id); else byStem.set(sk, [r.id]);
   }
   const links: TraceResult['links'] = [], unresolved: TraceResult['unresolved'] = [], ambiguous: TraceResult['ambiguous'] = [];
   const seen = new Set<string>(), covered = new Set<string>();
@@ -45,7 +52,9 @@ export function resolveTrace(input: { tasks: TraceTask[]; requirements: TraceReq
     const specs = [...new Set(t.specPaths)];
     for (const ref of new Set(t.coverage)) {
       let hits: string[];
-      if (isPrefixedRef(ref)) hits = byRef.get(ref) ?? [];
+      const c = ref.indexOf(':');
+      if (c > 0 && !byRef.has(ref)) hits = byStem.get(`${ref.slice(0, c).toLowerCase()}\u0000${ref.slice(c + 1)}`) ?? [];
+      else if (isPrefixedRef(ref)) hits = byRef.get(ref) ?? [];
       else { const m = bySpec.get(ref); hits = m ? specs.flatMap((s) => m.get(s) ?? []) : []; }
       const uniq = [...new Set(hits)];
       if (uniq.length === 0) { unresolved.push({ key: t.key, ref }); continue; }

@@ -58,6 +58,29 @@ test('a task with a ref in two named specs is ambiguous', () => {
   assert.deepEqual(r.ambiguous, [{ key: 'sp:p/1', ref: 'CA1', candidates: ['ra1', 'rb1'] }]);
 });
 
+// ---- spec-qualified refs ----
+const G = 'docs/specs/gadget-rules.md';
+test('a qualified ref resolves only in the spec whose file stem is the qualifier', () => {
+  const reqs = [req('ra66', 'CA66', A), req('rg66', 'CA66', G), req('rg1', 'PAT-CA1', G), req('rb1', 'PAT-CA1', B)];
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['gadget-rules:CA66', 'Gadget-Rules:PAT-CA1'], [A])], requirements: reqs });
+  assert.deepEqual(r.links, [{ from: 'sp:p/1', to: 'rg66' }, { from: 'sp:p/1', to: 'rg1' }], 'the plan names a.md, which also has CA66: not linked');
+  assert.deepEqual([r.unresolved, r.ambiguous], [[], []]);
+});
+test('a qualified ref that its spec does not have is unresolved, never looked up in the plan\'s own spec', () => {
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['gadget-rules:CA7', 'no-such-spec:CA1'], [A])], requirements: [req('ra7', 'CA7', A), req('ra1', 'CA1', A), req('rg1', 'CA1', G)] });
+  assert.deepEqual(r.links, []);
+  assert.deepEqual(r.unresolved, [{ key: 'sp:p/1', ref: 'gadget-rules:CA7' }, { key: 'sp:p/1', ref: 'no-such-spec:CA1' }]);
+});
+test('a qualified ref that two specs with the same file stem have is ambiguous', () => {
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['gadget-rules:CA1'], [])], requirements: [req('rg1', 'CA1', G), req('ro1', 'CA1', 'docs/old/gadget-rules.md')] });
+  assert.deepEqual(r.links, []);
+  assert.deepEqual(r.ambiguous, [{ key: 'sp:p/1', ref: 'gadget-rules:CA1', candidates: ['rg1', 'ro1'] }]);
+});
+test('a ref that is itself a known criterion ref with a colon is not split', () => {
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['X:1'], [A])], requirements: [req('rx1', 'X:1', A)] });
+  assert.deepEqual(r.links, [{ from: 'sp:p/1', to: 'rx1' }]);
+});
+
 // ---- the command ----
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
@@ -192,4 +215,37 @@ test('a ticket with two plans, one of them missing, keeps its earlier coverage l
   assert.equal(await run(f.ctx, ['trace']), 0);
   assert.ok(f.out.includes('PLAN_MISSING docs/superpowers/plans/gone.md'), f.out.join('\n'));
   assert.deepEqual(mine(), before);
+});
+
+test('a ref only inside a parenthetical note is not linked and prints NOTE_REF; a qualified unresolved ref is shown whole', async () => {
+  const f = await fixture();
+  f.put(PLAN_REL, PLAN('CA1 (CA2 removed; widget-audit:CA9 not built here), CA3, (CA3 unchanged), widget-audit:CA1, widget-audit:CA5'));
+  f.put('docs/specs/widget-audit.md', '# Widget Ledger\n\n## Acceptance criteria\n\n- CA1: Every copy is counted.\n- CA9: The count is kept.\n');
+  assert.equal(await run(f.ctx, ['requirements', 'docs/specs/widget-audit.md']), 0);
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.equal(f.out[0], 'traced 4 link(s), 2 unresolved, 0 ambiguous; covered 4 of 7 requirement(s)');
+  assert.ok(f.out.includes('UNRESOLVED sp:widget-sync/1 widget-audit:CA5'), f.out.join('\n'));
+  assert.ok(f.out.includes('NOTE_REF sp:widget-sync/1 CA2'), f.out.join('\n'));
+  assert.ok(f.out.includes('NOTE_REF sp:widget-sync/1 widget-audit:CA9'), f.out.join('\n'));
+  assert.ok(!f.out.some((l) => /^NOTE_REF .* CA3$/.test(l)), 'a ref also outside the note is linked, not a note');
+  const reqs = openStore({ dir: f.dir, root: f.root }).readKind('requirement', { defaults: false });
+  const idOf = (ref: string, spec: string) => String(reqs.find((r) => r.ref === ref && String(r.source).startsWith(`${spec}#`))?.id);
+  assert.deepEqual(f.links().filter((l) => l.from === 'sp:widget-sync/1').map((l) => l.to).sort(), [idOf('CA1', 'docs/specs/a.md'), idOf('CA3', 'docs/specs/a.md'), idOf('CA1', 'docs/specs/widget-audit.md')].sort());
+  const fenced = f.out.indexOf('NOTE_REF sp:widget-sync/1 CA2');
+  assert.ok(f.out.slice(0, fenced).some((l) => /^<untrusted /.test(l)), 'NOTE_REF lines are inside the fence');
+});
+
+test('requirements.coverage_labels adds task-line labels; a bad label prints BAD_LABEL once', async () => {
+  const plan = '# Widget Sync Implementation Plan\n\n**Goal:** Sync widgets.\n\n**Spec:** docs/specs/a.md\n\n---\n\n### Task 1: Copy\n\n**Covers:** CA1\n\n### Task 2: Plumbing\n\n**Spec:** CA2\n\n### Task 3: Later\n\n**Serves (part one):** CA3\n\n### Task 4: Audit\n\n**Spec coverage:** PAT-CA9\n';
+  const plain = await fixture();
+  plain.put(PLAN_REL, plan);
+  assert.equal(await run(plain.ctx, ['trace']), 0);
+  assert.equal(plain.out[0], 'traced 1 link(s), 0 unresolved, 0 ambiguous; covered 1 of 5 requirement(s)', 'without the config only Spec coverage counts');
+  assert.ok(!plain.out.some((l) => /^BAD_LABEL/.test(l)));
+  const f = await fixture({ config: { requirements: { coverage_labels: ['Covers', 'Serves', 'Spec', 'Cov*', 'covers'] } } });
+  f.put(PLAN_REL, plan);
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.equal(f.out[0], 'traced 4 link(s), 0 unresolved, 0 ambiguous; covered 4 of 5 requirement(s)');
+  assert.deepEqual(f.out.filter((l) => /^BAD_LABEL/.test(l)), ['BAD_LABEL Cov*']);
 });
