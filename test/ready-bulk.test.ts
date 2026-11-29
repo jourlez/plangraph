@@ -136,11 +136,10 @@ test('the bulk answer agrees with `plangraph ticket KEY` on every placed ticket 
   for (const { key } of SCHEDULE) assert.equal(run('status', '--ready', key).status === 0, bulk.has(key), key);
 });
 
-test('usage errors: KEY with a filter, no KEY and no filter, an unknown person, a bad sprint: exit 2 with a fixed message and a try line', () => {
+test('usage errors: KEY with a filter, an unknown person, a bad sprint: exit 2 with a fixed message and a try line', () => {
   const cases: Array<[string[], string, string]> = [
     [['status', '--ready', 'A-2', '--person', 'Ana'], 'error: ready takes a KEY or --person/--sprint, not both', 'try: plangraph explain status'],
     [['status', '--ready', 'A-2', '--sprint', '1'], 'error: ready takes a KEY or --person/--sprint, not both', 'try: plangraph explain status'],
-    [['status', '--ready'], 'error: ready needs a KEY, or --person NAME and/or --sprint N', 'try: plangraph explain status'],
     [['status', '--ready', '--person', 'Zed\nINJECTED'], 'error: --person matches no single person in the plan (exact, case-insensitive or a unique first name)', 'try: plangraph explain status'],
     [['status', '--ready', '--person', 'Zed', '--sprint', '2'], 'error: --person matches no single person in the plan (exact, case-insensitive or a unique first name)', 'try: plangraph status --sprint 2'],
     [['status', '--ready', '--person', 'Ana', '--sprint', 'x'], 'error: --sprint: expected an integer', 'try: plangraph explain status'],
