@@ -222,19 +222,20 @@ export function expandCoverage(line: string, idPattern?: string): { refs: string
   const noted = [...notes].filter((r) => !out.has(r)).sort(lt);
   return { refs: [...out].sort(lt), enabling: false, capped, ...(noted.length ? { notes: noted } : {}) };
 }
-/** Extra coverage labels (config `requirements.coverage_labels`): 1 to 40 letters, digits, spaces or `-`; at most COVERAGE_LABELS_MAX distinct
- * (case-insensitive) labels. Pure: labels are the valid ones in order, bad the rejected entries as display text (a non-list gives `(not a list)`). */
+/** Extra coverage labels (config `requirements.coverage_labels`): 1 to 40 letters, digits, spaces or `-`, starting and ending with a letter or
+ * digit; at most COVERAGE_LABELS_MAX distinct (case-insensitive) labels. Pure: labels are the valid ones in order, bad the 1-based positions of
+ * the rejected entries (`#3`; a non-list gives `(not a list)`), so the config text itself is never printed. */
 export const COVERAGE_LABELS_MAX = 8;
-const LABEL_RE = /^[A-Za-z0-9 -]{1,40}$/;
+const LABEL_RE = /^[A-Za-z0-9](?:[A-Za-z0-9 -]{0,38}[A-Za-z0-9])?$/;
 export function coverageLabels(raw: unknown): { labels: string[]; bad: string[] } {
   if (raw === undefined || raw === null) return { labels: [], bad: [] };
   if (!Array.isArray(raw)) return { labels: [], bad: ['(not a list)'] };
   const labels: string[] = [], bad: string[] = [], seen = new Set<string>();
-  for (const x of raw as unknown[]) {
-    if (typeof x !== 'string' || !LABEL_RE.test(x)) { bad.push(typeof x === 'string' ? x : String(JSON.stringify(x))); continue; }
+  for (const [i, x] of (raw as unknown[]).entries()) {
+    if (typeof x !== 'string' || !LABEL_RE.test(x)) { bad.push(`#${i + 1}`); continue; }
     const k = x.toLowerCase();
     if (seen.has(k)) continue;
-    if (labels.length >= COVERAGE_LABELS_MAX) { bad.push(x); continue; }
+    if (labels.length >= COVERAGE_LABELS_MAX) { bad.push(`#${i + 1}`); continue; }
     seen.add(k); labels.push(x);
   }
   return { labels, bad };

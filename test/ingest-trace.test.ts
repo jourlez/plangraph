@@ -76,10 +76,6 @@ test('a qualified ref that two specs with the same file stem have is ambiguous',
   assert.deepEqual(r.links, []);
   assert.deepEqual(r.ambiguous, [{ key: 'sp:p/1', ref: 'gadget-rules:CA1', candidates: ['rg1', 'ro1'] }]);
 });
-test('a ref that is itself a known criterion ref with a colon is not split', () => {
-  const r = resolveTrace({ tasks: [task('sp:p/1', ['X:1'], [A])], requirements: [req('rx1', 'X:1', A)] });
-  assert.deepEqual(r.links, [{ from: 'sp:p/1', to: 'rx1' }]);
-});
 
 // ---- the command ----
 const bases: string[] = [];
@@ -247,5 +243,5 @@ test('requirements.coverage_labels adds task-line labels; a bad label prints BAD
   f.put(PLAN_REL, plan);
   assert.equal(await run(f.ctx, ['trace']), 0);
   assert.equal(f.out[0], 'traced 4 link(s), 0 unresolved, 0 ambiguous; covered 4 of 5 requirement(s)');
-  assert.deepEqual(f.out.filter((l) => /^BAD_LABEL/.test(l)), ['BAD_LABEL Cov*']);
+  assert.deepEqual(f.out.filter((l) => /^BAD_LABEL/.test(l)), ['BAD_LABEL #4'], 'the entry position, not its text');
 });

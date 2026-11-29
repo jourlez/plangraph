@@ -7,7 +7,7 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 ### Changed
 - The default `criteria_heading` also matches a heading with a leading section number (`## 8. Criterios de aceptación`, `## 8) Acceptance criteria`, `### 8.1 Acceptance criteria`); such a spec previously yielded no criteria and printed nothing. The default `id_pattern` accepts one trailing lowercase letter (`CA24a`); only numeric coverage ranges expand.
 - Criteria node ids are `R-` plus 12 hex (other requirement ids keep 6 hex), so two criteria no longer share an id and the id does not depend on the order specs are ingested.
-- A criterion bullet with no text of its own takes the text of its indented sub-bullets and wrapped lines.
+- A criterion bullet with no text of its own takes the text of its indented sub-bullets and wrapped lines; those lines are not also read as EARS sentences.
 - `ingest trace`: a spec-qualified ref (`gadget-rules:CA66`) resolves only in the spec whose file stem is the qualifier; it previously dropped the qualifier and could link the plan's own `CA66`. No match is `UNRESOLVED` (printed with the qualifier), more than one `AMBIGUOUS`.
 - `ingest trace`: a ref named only inside a parenthetical note on a coverage line (`CA30 (CA27 removed)`) is no longer linked and is reported as `NOTE_REF key ref`; an unmatched `(` leaves the rest of the line read as before.
 - A `**Spec coverage (this part):**` label (a parenthesised suffix of at most 40 characters) is a coverage line; it was ignored.
@@ -19,7 +19,7 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 - `ingest requirements` reads numbered acceptance criteria (a bullet or a table row under an `Acceptance criteria` heading) into requirement nodes with an optional `ref`; the heading and id patterns are set in the `requirements` section of `config.json` (`criteria_heading`, `id_pattern`). Problems: `NO_CRITERIA`, `BAD_PATTERN`, `BAD_REF` (a row whose id is not a valid ref, such as `CA1.2`), `DUP_REF` (a ref repeated in one document), `EMPTY_TEXT <ref>` (a row with no text), `ID_COLLISION <ref>` (the id is held by another criterion, which is kept), `HEADING_NEAR_MISS` (a heading names acceptance criteria but does not match the criteria heading).
 - Plan tasks may record `**Spec coverage:**` (refs, ranges, or `none directly (enabling: ...)`) and the plan header `**Spec:**` names its spec files.
 - `plangraph ingest trace [--dry-run]` writes `satisfies` links (`why: "coverage"`) from plan tasks to the criteria they cover and reports unresolved and ambiguous refs, and `NO_REFS` for a coverage line that names no criteria; coverage lines use the configured `id_pattern`.
-- Optional `requirements.coverage_labels` in `config.json`: extra task-line labels (such as `Covers`) read like `**Spec coverage:**`, bold (`**Covers:**`) or plain at the line start (`Covers:`), only inside task bodies; at most 8 labels of 1 to 40 letters, digits, spaces or `-`; an invalid entry prints `BAD_LABEL`. The default adds none.
+- Optional `requirements.coverage_labels` in `config.json`: extra task-line labels (such as `Covers`) read like `**Spec coverage:**`, bold (`**Covers:**`) or plain at the line start (`Covers:`), only inside task bodies; at most 8 labels of 1 to 40 letters, digits, spaces or `-`, starting and ending with a letter or digit; an invalid entry prints `BAD_LABEL #N` (its position). The default adds none.
 
 ## [2.0.2] - 2026-11-30
 

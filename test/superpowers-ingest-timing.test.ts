@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parsePlan, parseLedger } from '../lib/integrations/superpowers.ts';
+import { parseRequirementsDoc } from '../lib/ingest/requirements.ts';
 import { scaling } from './helpers/perf.ts';
 
 const T1 = '\n### Task 1: x\n';
@@ -26,6 +27,11 @@ const FAMILIES: Record<string, (n: number) => unknown> = {
   labelOpen: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage (${'x'.repeat(n)}\n`, 'p.md'),
   labelPlain: (n) => parsePlan(`# P\n### Task 1: x\n- Covers${' \t'.repeat(n / 2)}(${'x'.repeat(n)}\n`, 'p.md', { coverageLabels: ['Covers', 'Serves', 'Spec'] }),
   labelConfigured: (n) => parsePlan(`# P\n### Task 1: x\n**Covers${' \t'.repeat(n / 2)}(\n`, 'p.md', { coverageLabels: ['Covers', 'Serves', 'Spec', 'Spec coverage x'] }),
+  // the requirements-side sub-bullet scanner: an open criterion fed by many indented lines, and many open criteria with one sub-bullet each
+  // (about n/4 characters, so 4n stays under the 256 KiB document cap and is really parsed)
+  reqSubBullets: (n) => parseRequirementsDoc(`# G\n\n## Acceptance criteria\n\n- **CA1.**\n${'  - The system shall x.\n'.repeat(n / 96)}`, 'docs/g.md'),
+  reqOpenRows: (n) => parseRequirementsDoc(`# G\n\n## Acceptance criteria\n\n${Array.from({ length: n / 128 }, (_, i) => `- **CA${i + 1}.**\n  - Text ${i}.\n`).join('')}`, 'docs/g.md'),
+  reqLongSub: (n) => parseRequirementsDoc(`# G\n\n## Acceptance criteria\n\n- **CA1.**\n  - ${'a '.repeat(n / 8)}\n`, 'docs/g.md'),
   ledgerDots: (n) => parseLedger(`Task ${'1.'.repeat(n / 2)}`, 'l'),
   ledgerTabs: (n) => parseLedger(`Task${'\t'.repeat(n)}1: complete`, 'l'),
   ledgerId: (n) => parseLedger(`# SDD ledger \u2014 plan: a${' '.repeat(n)}b\n`, 'l'),

@@ -379,3 +379,19 @@ test('sub-bullet text is capped at 2000 characters', () => {
   assert.equal(String(r.nodes[0]!.text).length, 2000);
   assert.ok(String(r.nodes[0]!.text).endsWith('…'));
 });
+
+test('an EARS sentence in the sub-bullets of an open criterion is the criterion text only, not also an EARS node', () => {
+  const doc = '# Gadget Rules\n\n## Acceptance criteria\n\n- **CA7.**\n  - The system shall weigh every gadget.\n- CA8: A heavy gadget is flagged.\n';
+  const ns = parseRequirements(doc, D);
+  assert.deepEqual(ns.map((n) => [n.kind, n.ref, n.text]), [['free', 'CA7', 'The system shall weigh every gadget.'], ['free', 'CA8', 'A heavy gadget is flagged.']]);
+  const wrapped = parseRequirements('# Gadget Rules\n\n## Acceptance criteria\n\n- **CA7.**\n  The system shall weigh every gadget.\n', D);
+  assert.deepEqual(wrapped.map((n) => [n.kind, n.ref]), [['free', 'CA7']]);
+});
+test('a sub-heading that names criteria inside a matched criteria section is not a near miss', () => {
+  const doc = '# Gadget Rules\n\n## 8. Criterios de aceptación\n\n### Criterios de aceptación: pagos\n\n- CA1: Un pago se registra.\n- CA2: Un pago doble se rechaza.\n';
+  const r = parseRequirementsDoc(doc, D);
+  assert.deepEqual(r.nodes.map((n) => n.ref), ['CA1', 'CA2']);
+  assert.deepEqual(r.problems, []);
+  const after = parseRequirementsDoc(`${doc}\n## Criterios de aceptación (v2)\n\n- CA3: Later.\n`, D);
+  assert.deepEqual(after.problems.map((p) => p.code), ['HEADING_NEAR_MISS'], 'a near miss outside the section still counts');
+});

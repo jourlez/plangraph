@@ -147,6 +147,20 @@ test('a moved document keeps its criteria nodes: no ID_COLLISION when the old fi
   assert.ok(ns.every((n) => n.source === 'docs/b.md#acceptance-criteria'));
 });
 
+test('a case-only rename of a spec keeps its criteria nodes on a case-insensitive or a case-sensitive file system', async () => {
+  const f = fixture(), root = (f.ctx as { root: string }).root;
+  f.put('docs/Spec.md', ORDERS('First.'));
+  await run(f.ctx, ['requirements', 'docs/Spec.md']);
+  const before = readNodeKind(f.ctx as never, 'requirement').map((n) => n.id).sort();
+  fs.renameSync(path.join(root, 'docs/Spec.md'), path.join(root, 'docs/spec.md'));
+  f.out.length = 0;
+  await run(f.ctx, ['requirements', 'docs/spec.md']);
+  assert.equal(f.out.filter((l) => l.startsWith('ID_COLLISION')).length, 0, f.out.join('\n'));
+  const ns = readNodeKind(f.ctx as never, 'requirement');
+  assert.deepEqual(ns.map((n) => n.id).sort(), before);
+  assert.ok(ns.every((n) => n.source === 'docs/spec.md#acceptance-criteria'), JSON.stringify(ns.map((n) => n.source)));
+});
+
 test('ingesting two specs in either order gives the same requirement ids', async () => {
   const docs: Array<[string, string]> = [['docs/a.md', '# Alpha Demo\n\n## Acceptance criteria\n\n- AC-1: One.\n'], ['docs/b.md', '# Beta Demo\n\n## Acceptance criteria\n\n- AC-1: One.\n']];
   const ids = async (order: Array<[string, string]>) => {

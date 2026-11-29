@@ -815,8 +815,9 @@ test('a configured label also matches its plain form at the start of a task-body
 test('coverageLabels validates the config value', () => {
   assert.deepEqual(coverageLabels(undefined), { labels: [], bad: [] });
   assert.deepEqual(coverageLabels(['Covers', 'covers', 'Serves', 'Spec']), { labels: ['Covers', 'Serves', 'Spec'], bad: [] });
-  assert.deepEqual(coverageLabels(['Cov*', '', 'x'.repeat(41), 7, 'Fine-label 2']), { labels: ['Fine-label 2'], bad: ['Cov*', '', 'x'.repeat(41), '7'] });
+  assert.deepEqual(coverageLabels(['Cov*', '', 'x'.repeat(41), 7, 'Fine-label 2']), { labels: ['Fine-label 2'], bad: ['#1', '#2', '#3', '#4'] }, 'a bad entry is named by its position, never by its text');
+  assert.deepEqual(coverageLabels([' ', '-', ' Covers', 'Covers ', '-Covers', 'Co  vers', 'A']), { labels: ['Co  vers', 'A'], bad: ['#1', '#2', '#3', '#4', '#5'] }, 'a label starts and ends with a letter or digit');
   assert.deepEqual(coverageLabels('Covers'), { labels: [], bad: ['(not a list)'] });
   const nine = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9'];
-  assert.deepEqual(coverageLabels(nine), { labels: nine.slice(0, 8), bad: ['A9'] }, 'at most 8');
+  assert.deepEqual(coverageLabels(nine), { labels: nine.slice(0, 8), bad: ['#9'] }, 'at most 8');
 });

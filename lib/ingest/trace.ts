@@ -7,7 +7,7 @@
 // enabling is not traced and not counted.
 // A spec-qualified ref (`gadget-rules:CA66`, as parsePlan keeps it) resolves only among the criteria whose spec file stem (the basename without
 // `.md`) is the qualifier, compared case-insensitively, whatever specs the plan names: never in the plan's own spec. No match is unresolved
-// (the whole qualified ref is reported), more than one is ambiguous. A ref that is itself a known criterion ref (an id pattern with `:`) is not split.
+// (the whole qualified ref is reported), more than one is ambiguous.
 // Linear: the two maps are built once over the requirements, then each ref is one lookup.
 
 export interface TraceTask { key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[] }
@@ -53,7 +53,7 @@ export function resolveTrace(input: { tasks: TraceTask[]; requirements: TraceReq
     for (const ref of new Set(t.coverage)) {
       let hits: string[];
       const c = ref.indexOf(':');
-      if (c > 0 && !byRef.has(ref)) hits = byStem.get(`${ref.slice(0, c).toLowerCase()}\u0000${ref.slice(c + 1)}`) ?? [];
+      if (c > 0) hits = byStem.get(`${ref.slice(0, c).toLowerCase()}\u0000${ref.slice(c + 1)}`) ?? [];
       else if (isPrefixedRef(ref)) hits = byRef.get(ref) ?? [];
       else { const m = bySpec.get(ref); hits = m ? specs.flatMap((s) => m.get(s) ?? []) : []; }
       const uniq = [...new Set(hits)];

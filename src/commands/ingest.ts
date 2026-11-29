@@ -163,12 +163,13 @@ function requirementsConfig(ctx: Ctx): { criteria_heading?: unknown; id_pattern?
 
 /** Whether writing criterion `ref` of document `rel` over the stored requirement `old` (same id) would overwrite another requirement.
  * Another ref is always a clash. The same ref from another document is a clash while that document is still in the repository (two specs
- * with the same H1 title); when it is gone the document was moved and the node follows it. A dropped node may be taken over. */
-function criterionClash(rel: string, old: Node, ref: string, inRepo: (file: string) => boolean): boolean {
+ * with the same H1 title); when it is gone the document was moved and the node follows it. A dropped node may be taken over. A path that
+ * names the same file as `rel` (a case-only rename on a case-insensitive file system, where the old spelling still exists) is not a clash. */
+function criterionClash(rel: string, old: Node, ref: string, inRepo: (file: string) => boolean, sameFile: (a: string, b: string) => boolean): boolean {
   if (old.ref !== ref) return true;
   if (old.status === 'dropped' || typeof old.source !== 'string') return false;
   const file = old.source.split('#')[0] as string;
-  return file !== rel && inRepo(file);
+  return file !== rel && inRepo(file) && !sameFile(file, rel);
 }
 
 async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
@@ -181,6 +182,9 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const o = requirementsConfig(ctx);
   // A stored source is untrusted text: a path that is not a clean repo path counts as present (a clash), never probed outside the root.
   const inRepo = (file: string): boolean => { try { return fs.existsSync(path.resolve(ctx.root, checkRepoPath(file))); } catch { return true; } };
+  // Two repo paths name one file when their real paths are equal (realpathSync.native gives the spelling on disk); any error: not the same file.
+  const real = (file: string): string => fs.realpathSync.native(path.resolve(ctx.root, checkRepoPath(file)));
+  const sameFile = (a: string, b: string): boolean => { try { return real(a) === real(b); } catch { return false; } };
   const r = parseRequirementsDoc(text, rel, {
     ...(typeof o.criteria_heading === 'string' ? { headingPattern: o.criteria_heading } : {}),
     ...(typeof o.id_pattern === 'string' ? { idPattern: o.id_pattern } : {}),
@@ -192,7 +196,7 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
     const existing = new Map(t.read('requirement').map((n) => [n.id, n] as const));
     for (const n of r.nodes) {
       const old = existing.get(n.id);
-      if (old && typeof n.ref === 'string' && criterionClash(rel, old, n.ref, inRepo)) { clashes.push(`ID_COLLISION ${oneLine(rel, 100)} ${oneLine(n.ref, 64)}`); continue; }
+      if (old && typeof n.ref === 'string' && criterionClash(rel, old, n.ref, inRepo, sameFile)) { clashes.push(`ID_COLLISION ${oneLine(rel, 100)} ${oneLine(n.ref, 64)}`); continue; }
       ids.add(n.id);
       const merged: Node = old ? { ...old, ...n, status: old.status === 'dropped' || old.status === undefined ? 'proposed' : old.status } : n;
       if (old && n.acceptance === undefined) delete merged.acceptance;
@@ -243,7 +247,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const planOpts = { ...(typeof idp === 'string' ? { idPattern: idp } : {}), ...(cl.labels.length ? { coverageLabels: cl.labels } : {}) };
   const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[] }> = [], read = new Set<string>(), failed = new Set<string>(), noRefs: string[] = [], say: string[] = [];
   const notes: Array<{ key: string; ref: string }> = [];
-  for (const b of cl.bad) say.push(`BAD_LABEL ${oneLine(b, 60)}`); // once per run, before any plan is read
+  for (const b of cl.bad) say.push(`BAD_LABEL ${b}`); // once per run, before any plan is read; the entry's position (`#3`), never its config text
   for (const plan of [...byPlan.keys()].sort(sorted)) {
     let parsed: ReturnType<typeof SP.parsePlan>;
     try {

@@ -164,9 +164,10 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
 
   for (const raw of lines) {
     const l = raw.trim();
+    let fed = false; // the line is text of the open criterion: it is not read again as a paragraph (EARS, Requirements bullet)
     if (cont && l !== '') {
       if (indentOf(raw) <= cont.indent || /^#{1,6}\s/.test(l) || l.startsWith('```') || l.startsWith('~~~') || (isRowLine(l) && criterionRow(l))) closeCont();
-      else if (cont.row.body.length <= TEXT_MAX) cont.row.body += ` ${BULLET.exec(raw)?.[1] ?? l}`;
+      else { fed = true; if (cont.row.body.length <= TEXT_MAX) cont.row.body += ` ${BULLET.exec(raw)?.[1] ?? l}`; }
     }
     const g = /^(Feature|Rule|Scenario Outline|Scenario|Example|Background):\s*(.*)$/.exec(l);
     if (g) {
@@ -183,6 +184,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     }
     if (l.startsWith('```') || l.startsWith('~~~')) { flushPara(); fence = !fence; continue; }
     if (fence) continue;
+    if (fed) { flushPara(); continue; } // the criterion's own paragraph ends here (held until its block closes)
     const h = /^(#{1,6})\s+(.*?)\s*#*$/.exec(l);
     if (h) {
       flushPara();
@@ -191,7 +193,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
       anchor = slug(title);
       if (level === 1 && !h1) { h1 = anchor; if (!anchor && h1Raw === undefined) h1Raw = title; }
       const t = title.slice(0, LINE_TEST_MAX);
-      if (headRe.test(t)) { closeCrit(); critLevel = level; } else if (NEAR_HEADING.test(t)) nearMiss = true;
+      if (headRe.test(t)) { closeCrit(); critLevel = level; } else if (NEAR_HEADING.test(t) && !critLevel) nearMiss = true; // a sub-heading inside a matched section is read as criteria: no near miss
       if (/(?:^|\s)requirements?$/i.test(title)) reqLevel = level; else if (reqLevel && level <= reqLevel) reqLevel = 0;
       continue;
     }
