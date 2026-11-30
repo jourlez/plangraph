@@ -87,6 +87,7 @@ export const EXTRA_RULES: readonly Extra[] = [
   { id: 'title-rules', kind: 'rules', why: 'first heading says rules or conventions', test: (_l, t) => /^(reglas|rules|convenciones|conventions|project rules)\b/.test(t) },
 ];
 
+const MADE_NAME = /^(decisiones-tomadas|decisions-made)([-_.]?\d+)?$/;
 const KIND_OF_ROLE: Partial<Record<Role, DocKind>> = { spec: 'requirements', decision: 'decisions', register: 'openitems', errata: 'errata', rule: 'rules', source: 'source', generated: 'generated' };
 /** The census role a kind is shown as. */
 export const ROLE_OF_KIND: Readonly<Record<DocKind, Role>> = { requirements: 'spec', decisions: 'decision', openitems: 'register', errata: 'errata', rules: 'rule', source: 'source', generated: 'generated' };
@@ -97,8 +98,9 @@ export function classify(p: string, head?: string, sets: readonly DocumentSet[] 
   const done = (kind: DocKind | null, why: string, rule: string, role: Role, other = false): Classification => ({ kind, mined: kind === null ? other : MINED_KINDS.has(kind), why, rule, role });
   if (hit) return done(hit.kind, `config documents: ${hit.path}`, 'config', ROLE_OF_KIND[hit.kind]);
   const r = roleOf(p, head);
-  if (r.rule === 'generated-head') { // a header marker never hides a document that its name says is a requirements or register document
+  if (r.rule === 'generated-head') { // a header marker never hides a document that its name says is a requirements or register document 
     const lower = p.toLowerCase();
+    if (MADE_NAME.test(baseOf(lower).replace(MD, ''))) return done('decisions', 'file name says decisions made (a generated list is still read)', 'name-decisions-made', 'decision'); // `decisiones-tomadas.md` is generated from the specs, and is the list
     for (const x of EXTRA_RULES) if ((x.id === 'name-openitems' || x.id === 'name-requirements' || x.id === 'dir-requirements') && x.test(lower, '', head)) return done(x.kind, x.why, x.id, ROLE_OF_KIND[x.kind]);
   }
   const k = KIND_OF_ROLE[r.role];

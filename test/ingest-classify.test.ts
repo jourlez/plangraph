@@ -38,6 +38,10 @@ test('mined only for the kinds a reader in this build reads', () => {
   assert.equal(g.kind, 'requirements'); // the census rule order stands: a spec path is read as a spec
   const g2 = classify('docs/decisiones.md', `# D\n${GEN_ES}\n`);
   assert.deepEqual([g2.kind, g2.mined, g2.rule], ['generated', false, 'generated-head']);
+  const g3 = classify('docs/decisiones-tomadas.md', `# Decisiones tomadas\n${GEN_ES}\n`);
+  assert.deepEqual([g3.kind, g3.mined, g3.rule], ['decisions', true, 'name-decisions-made'], 'a generated decisions-made list is the list');
+  for (const n of ['docs/decisions-made-policy.md', 'docs/decisiones-tomadas-2025-notas.md']) assert.equal(classify(n, `# X\n${GEN_ES}\n`).kind, 'generated', n);
+  assert.equal(classify('docs/decisions-made-2.md', `# X\n${GEN_ES}\n`).kind, 'decisions');
 });
 test('a pending-decisions register is not read as decisions made', () => {
   kindIs('docs/decisions-pending-owner.md', 'openitems'); kindIs('docs/pending-decisions.md', 'openitems');

@@ -450,3 +450,33 @@ test('history-reqs is skipped with a plain reason when no criteria exist and on 
   await b.go({ 'no-fetch': true });
   assert.ok(b.state().skipped?.some((x) => x.step === 'history-reqs' && x.reason === 'shallow clone'), JSON.stringify(b.state().skipped));
 });
+
+// ---- real document shapes: a generated decisions-made list, an errata table inside a register, rule rows that are not "requirements without tasks" ----
+const GEN_DECISIONS = '# Decisiones tomadas\n\nGenerado por `scripts/decisions.mjs`; no se edita a mano.\nTotal: 2.\n\n## alpha (2)\n\n- [L40](specs/alpha.md#L40) **Retención.** ¿Cuánto? **Decisión tomada K7 (cartel):** treinta días, ver CA1.\n- [L52](specs/alpha.md#L52) **Aviso.** ¿Quién avisa? **Decisión tomada:** el sistema.\n';
+const MIXED_REGISTER = '# Decisiones pendientes: registro\n\n| Id | Pendiente | Estado |\n| --- | --- | --- |\n| R-Q1 | Definir el plazo de retención | OPEN-OWNER |\n| TES-02 | Elegir el proveedor de correo | RESOLVED |\n\n## Errors found\n\n| # | Where | Wrong | Correct (source) |\n|---|---|---|---|\n| E1 | **Built code** `src/core/rules.ts:12`, alpha CA2 | texto malo | texto bueno (fuente) |\n| E2 | K7 (decisions doc), alpha-spec | otro malo | otro bueno |\n\nCA1 de alpha contradice la decisión K7.\n';
+const REAL = { 'docs/specs/alpha.md': SPEC_TABLE('alpha'), 'docs/decisiones-tomadas.md': GEN_DECISIONS, 'docs/decisiones-pendientes.md': MIXED_REGISTER, 'AGENTS.md': RULES_DOC };
+
+test('real shapes: a generated list gives one decision per entry, a register holds an errata table, rules are not gaps', async () => {
+  const p = project({ files: REAL });
+  assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
+  assert.deepEqual(p.state().failed, [], p.out.join('\n'));
+  const ds = readNodeKind(p.ctx, 'decision').filter((d) => d.source === 'docs/decisiones-tomadas.md');
+  assert.equal(ds.length, 2, 'one per bullet, although the file header says generated');
+  assert.deepEqual(ds.map((d) => d.ref ?? 'none').sort(), ['K7', 'none']);
+  const reqs = readNodeKind(p.ctx, 'requirement'), ca1 = reqs.find((r) => r.ref === 'CA1' && String(r.source).includes('alpha'));
+  assert.deepEqual(((ds.find((d) => d.ref === 'K7') as { links?: Array<{ to: string }> }).links ?? []).map((l) => l.to), [String(ca1?.id)]);
+  assert.deepEqual(openStore(p.ctx).readKind('openitem', { defaults: false }).filter((r) => r.kind === 'register').map((r) => r.key).sort(), ['R-Q1', 'TES-02']);
+  const fs2 = readNodeKind(p.ctx, 'finding');
+  assert.deepEqual(fs2.map((n) => `${n.ref}:${n.origin}:${n.state}`).sort(), ['E1:erratum:open', 'E2:erratum:open'], 'tables only from the register: no heuristic lead from its prose');
+  const e2 = fs2.find((n) => n.ref === 'E2') as { links?: Array<{ to: string; to_type: string }> };
+  assert.deepEqual((e2.links ?? []).map((l) => [l.to_type, l.to]), [['decision', String(ds.find((d) => d.ref === 'K7')?.id)]]);
+  const d = p.data.at(-1) as { gaps: string[] };
+  assert.ok(d.gaps.includes('errata corrections open: 2'), d.gaps.join('|'));
+  const rules = new Set(reqs.filter((r) => r.scope === 'cross-cutting').map((r) => r.id)), want = (await import('../lib/extras.ts')).loadExtras(p.ctx).requirements.filter((q) => q.status !== 'dropped' && q.satisfiedBy.length === 0 && !rules.has(q.id)).length;
+  assert.ok(rules.size > 0 && want > 0);
+  assert.ok(d.gaps.includes(`requirements without tasks: ${want}`), `the criteria, not the ${rules.size} rule(s): ${d.gaps.join('|')}`);
+  const before = snapshot(p.root);
+  assert.equal(await p.go({ 'no-fetch': true, from: 'detect' }), 0, p.out.join('\n'));
+  const after = snapshot(p.root);
+  for (const [f, h] of before) assert.equal(after.get(f), h, f);
+});

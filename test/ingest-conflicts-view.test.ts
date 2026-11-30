@@ -34,11 +34,11 @@ test('status --open (open-items) lists open conflict findings with both sides, f
   const r = pg(d, 'status', '--open');
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /conflicts: 2 open conflict finding\(s\)/);
-  assert.match(r.stdout, /CONFLICT candidate docs\/specs\/widget-rules\.md:5 <-> docs\/errata\.md:1 refs widget-rules:CA1 \(erratum\)/);
+  assert.match(r.stdout, /CONFLICT open docs\/specs\/widget-rules\.md:5 <-> docs\/errata\.md:1 refs widget-rules:CA1 \(erratum\)/);
   assert.match(r.stdout, /CONFLICT candidate docs\/errata\.md:3 <-> docs\/specs\/widget-rules\.md refs widget-rules:CA2 \(heuristic\)/);
   assert.match(r.stdout, /<untrusted src="open-conflicts"/);
   const j = JSON.parse(pg(d, 'status', '--open', '--json').stdout) as { data: { lines: string[] } };
-  assert.ok(j.data.lines.some((l) => l.startsWith('CONFLICT candidate docs/specs/widget-rules.md:5 <-> docs/errata.md:1')), JSON.stringify(j.data));
+  assert.ok(j.data.lines.some((l) => l.startsWith('CONFLICT open docs/specs/widget-rules.md:5 <-> docs/errata.md:1')), JSON.stringify(j.data));
   assert.equal(j.data.lines.filter((l) => l.startsWith('CONFLICT ')).length, 2);
 });
 
@@ -59,7 +59,7 @@ test('status --findings counts conflicts and lists them by kind', () => {
   assert.match(all.stdout, /conflict \(stored findings, see plangraph open-items\): 2/);
   const one = pg(d, 'status', '--findings', 'conflict');
   assert.equal(one.status, 0, one.stderr);
-  assert.match(one.stdout, /CONFLICT candidate docs\/specs\/widget-rules\.md:5 <-> docs\/errata\.md:1/);
+  assert.match(one.stdout, /CONFLICT open docs\/specs\/widget-rules\.md:5 <-> docs\/errata\.md:1/);
   const j = JSON.parse(pg(d, 'status', '--findings', 'conflict', '--json').stdout) as { data: { lines: string[] } };
   assert.equal(j.data.lines.filter((l) => l.startsWith('CONFLICT ')).length, 2);
 });

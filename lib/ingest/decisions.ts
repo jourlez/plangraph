@@ -7,13 +7,31 @@
 import { newId } from '../store2/layout.ts';
 import type { Node } from '../store2/pg.ts';
 import { MAX_DOC_BYTES, cleanSource } from './adr.ts';
-import { ROW_MAX, criteriaOf, knownStems, refsInDetailed, resolveRefs, stemOf, type ReqLite } from './refresolve.ts';
+import { ROW_MAX, criteriaOf, knownStems, refsInDetailed, resolveRefs, specOf, stemOf, type ReqLite } from './refresolve.ts';
 
-export interface ListRow { ref: string; title: string; statusText: string; cite: string; line: number }
-export interface DecisionProblem { code: 'TOO_LARGE' | 'DUP_REF' | 'UNKNOWN_REF' | 'AMBIGUOUS_REF' | 'NO_LINK' | 'ROW_TOO_LONG'; ref?: string; line?: number; message: string }
-export interface DecisionList { nodes: Node[]; problems: DecisionProblem[]; rows: number }
+/** `ref` is the K or D id ('' for a generated entry that names none). `gen`: a generated entry (`- [L985](specs/stem.md#L985) **Title.** ...`): its spec stem, spec line, the cite as a repo path, the text of the entry (scanned, never stored) and the marker phrase. */
+export interface ListRow { ref: string; title: string; statusText: string; cite: string /* generated entry: the href as written */; line: number; gen?: { specLine: number; text: string; decided: boolean; held: boolean; titleSeed: string; bodySeed: string } }
+export interface DecisionProblem { code: 'TOO_LARGE' | 'DUP_REF' | 'UNKNOWN_REF' | 'AMBIGUOUS_REF' | 'NO_LINK' | 'ROW_TOO_LONG' | 'BAD_HREF'; ref?: string; line?: number; message: string }
+/** `generated`: the list has generated entries and was read whole (nothing too long, not too large): the caller may drop nodes of this list that this parse no longer makes. */
+export interface DecisionList { nodes: Node[]; problems: DecisionProblem[]; rows: number; generated: boolean }
 
-const ID = /^(?:K|D)\d+$/, TITLE_MAX = 300, CITE_MAX = 200;
+const ID = /^(?:K|D)\d+$/, TITLE_MAX = 300, CITE_MAX = 200, GEN_MAX = 20000;
+// A generated entry: a bullet that starts with a link to a spec line, `- [L985](specs/stem.md#L985) **Title.** question ... **Decisión tomada K11 (cartel 2020):** ...`
+const GEN_HEAD = /^[-*+]\s+\[L\d/;
+const GEN = /^[-*+]\s+\[L(\d{1,9})\]\(([^)\s]{1,300})#L(\d{1,9})\)\s*(.*)$/;
+const MARKER = /(?<!\p{L})(decisi[oó]n tomada|decision made)(?:[\s:(]{0,4}([KD]\d+)(?![A-Za-z0-9]))?(?:\s*\(([^)]{0,40})\))?/giu;
+/** A pending or negated answer: the words `mapStatus` keeps as proposed, but only when they OPEN the answer (`pendiente de aprobación`), not anywhere in it (`solo cargos pendientes`). */
+const HELD = /^(?:a[uú]n\s+|todav[ií]a\s+|still\s+)?(?:pendient|pending|parcial|partial|abiert|open\b|propuest|proposed|por decidir|tbd|(?:no|sin|not|un|not yet)\s*-?\s*(?:acept|aprob|approv|accept|resuelt|resolv|decid|cerrad|closed))/i;
+/** The answer marker of an entry: the first `Decisión tomada` that opens a segment (start, after `.?!:;)` or emphasis marks), never one inside a sentence (`la decisión tomada`, `sin decisión tomada`, `no hay decisión tomada`). */
+function markerOf(raw: string): { m: RegExpExecArray; held: boolean } | null {
+  for (const m of raw.matchAll(MARKER)) {
+    const before = raw.slice(Math.max(0, (m.index as number) - 40), m.index).trimEnd(), c = before.slice(-1);
+    if (before !== '' && !'*_.?!:;)»"”'.includes(c)) continue;
+    const after = raw.slice((m.index as number) + m[0].length, (m.index as number) + m[0].length + 80).replace(/^[\s:.,;)*_-]+/, '');
+    return { m: m as RegExpExecArray, held: HELD.test(after) };
+  }
+  return null;
+}
 const tidy = (s: string): string => s.replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
 const cap = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -36,6 +54,18 @@ export function parseDecisionRows(text: string): { rows: ListRow[]; dups: string
     const l = raw.trim();
     if (l.startsWith('```') || l.startsWith('~~~')) { fence = !fence; return; }
     if (fence) return;
+    if (GEN_HEAD.test(l)) { // checked for length first: a generated entry is never run through a pattern when it is over the cap
+      if (l.length > GEN_MAX) { long.push(i + 1); return; }
+      const g = GEN.exec(l);
+      if (g && /\.md$/i.test(g[2] as string)) {
+        const raw = g[4] as string, body = raw.replace(/\*\*|__|`/g, ' ').replace(/\s+/g, ' ').trim();
+        const k = markerOf(raw), bold = /^(?:[-*+]\s+)?\*\*(.+?)\*\*/.exec(raw), t = tidy(bold?.[1] ?? '').replace(/[.:\s]+$/, ''), m = k?.m;
+        const statusText = m ? `${m[1]}${m[2] ? ` ${m[2]}` : ''}${m[3] ? ` (${m[3].trim()})` : ''}` : '';
+        const named = t && !new RegExp(MARKER.source, 'iu').test(t) ? t : '';
+        rows.push({ ref: m?.[2] ?? '', title: named || `${stemOf(g[2] as string)} L${g[3]}`, statusText, cite: g[2] as string, line: i + 1, gen: { specLine: Number(g[3]), text: body, decided: m !== undefined, held: k?.held ?? false, titleSeed: (named || body.slice(0, 120)).toLowerCase().replace(/\s+/g, ' ').trim(), bodySeed: body.slice(0, 120).toLowerCase() } });
+        return;
+      }
+    }
     if (l.length > ROW_MAX && (/^\|\s*(?:K|D)\d+\b/.test(l) || /^(?:[-*+]|\d+[.)])\s+\**(?:K|D)\d+\b/.test(l))) { long.push(i + 1); return; } // a decision row too long to read: reported, never cut
     if (l.startsWith('|')) {
       const c = cells(l), first = tidy(c[0] ?? '');
@@ -81,13 +111,56 @@ export function citeStem(cite: string, stems: ReadonlySet<string>): string | und
   return undefined;
 }
 
+/** The repo path an href names, from the list's folder; null for anything that is not a plain relative path (a scheme, a colon, a leading slash, a `..` that leaves the repository, a backslash). */
+export function resolveHref(dir: string, href: string): string | null {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.includes(':') || href.startsWith('/') || href.includes('\\') || href.includes('%')) return null;
+  const out = dir.split('/').filter(Boolean);
+  for (const seg of href.split('/')) { if (seg === '' || seg === '.') continue; if (seg === '..') { if (!out.length) return null; out.pop(); } else out.push(seg); }
+  return out.join('/');
+}
+const wholeWord = (id: string): RegExp => new RegExp(`(?<![A-Za-z0-9_-])${id}(?![A-Za-z0-9_])`);
+/** One node for a generated entry. `seed` and `stem` come from the caller (list path + spec stem + id, or + title when the entry has no id; never the line, which only goes into `spec_line`). `ref` is the K or D id when the entry names one. Only the title, the status words and the cite are stored; the spec holds the decision. Status: accepted when the answer marker opens a segment, proposed when the words after it say pending or partial. Links `affects` (why 'decision'), only when the href is a relative path to a stored spec: to the criteria of that spec whose own text names the same id (whole word), and to the criterion ids the entry writes (the spec's stem qualifies a bare one). Never from line numbers. */
+function genNode(row: ListRow, seed: string, stem: string, cite: string | null, known: boolean, here: string, source: string | undefined, reqs: readonly ReqLite[], crit: readonly ReqLite[], stems: ReadonlySet<string>, problems: DecisionProblem[]): Node {
+  const g = row.gen as NonNullable<ListRow['gen']>, who = row.ref || `${stem} L${g.specLine}`, to = new Set<string>();
+  if (!known) problems.push({ code: 'BAD_HREF', ref: who, line: row.line, message: `${who} cites a href that is not a relative path to a stored spec: no link` });
+  else {
+    if (row.ref) { const re = wholeWord(row.ref); for (const c of crit) if (typeof c.source === 'string' && stemOf(c.source) === stem && typeof c.text === 'string' && re.test(c.text)) to.add(c.id); }
+    const { refs, competing } = refsInDetailed(g.text, stems, stem);
+    for (const c of competing) problems.push({ code: 'AMBIGUOUS_REF', ref: who, line: row.line, message: `${who} cites ${c} with two different specs around it: name one` });
+    const r = resolveRefs(reqs, refs);
+    for (const ids of r.ids.values()) for (const id of ids) to.add(id);
+    for (const u of r.unresolved) problems.push({ code: 'UNKNOWN_REF', ref: who, line: row.line, message: `${who} cites ${u}, no such criterion is stored` });
+    for (const a of r.ambiguous.keys()) problems.push({ code: 'AMBIGUOUS_REF', ref: who, line: row.line, message: `${who} cites ${a}, more than one spec holds it: name the spec` });
+  }
+  if (!to.size) problems.push({ code: 'NO_LINK', ref: who, line: row.line, message: `${who} names no criterion` });
+  const n: Node = { id: newId('decision', `${here}/${seed}`), title: cap(row.title, TITLE_MAX), status: g.decided && !g.held ? 'accepted' : 'proposed', derivation: 'extracted' };
+  if (cite !== null) n.spec_line = cap(`${cite}#L${g.specLine}`, CITE_MAX);
+  if (row.ref) n.ref = row.ref;
+  if (row.statusText) n.status_text = cap(row.statusText, 80);
+  if (source !== undefined) n.source = source;
+  if (to.size) n.links = [...to].sort().map((id) => ({ rel: 'affects', to: id, to_type: 'requirement', attrs: { why: 'decision' } }));
+  return n;
+}
+
 /** Read one decisions-made list. `reqs` are the stored requirements (criteria with a ref). `path` is the repo path of the list. */
 export function parseDecisionsList(text: string, path: string, reqs: readonly ReqLite[] = []): DecisionList {
-  if (Buffer.byteLength(text) > MAX_DOC_BYTES) return { nodes: [], rows: 0, problems: [{ code: 'TOO_LARGE', message: `decisions list over ${MAX_DOC_BYTES / 1024} KiB: not read` }] };
+  if (Buffer.byteLength(text) > MAX_DOC_BYTES) return { nodes: [], rows: 0, generated: false, problems: [{ code: 'TOO_LARGE', message: `decisions list over ${MAX_DOC_BYTES / 1024} KiB: not read` }] };
   const { rows, dups, long } = parseDecisionRows(text), problems: DecisionProblem[] = [...dups.map((r) => ({ code: 'DUP_REF' as const, ref: r, message: 'an id repeats in the list: the first row is kept' })), ...long.map((n) => ({ code: 'ROW_TOO_LONG' as const, line: n, message: `row over ${ROW_MAX} characters: not read` }))];
   const stems = knownStems(reqs), crit = criteriaOf(reqs), source = cleanSource(path), here = source ?? path;
   const nodes: Node[] = [];
+  const specs = new Set(reqs.filter((r) => typeof r.source === 'string').map((r) => specOf(r.source as string))), dir = here.includes('/') ? here.slice(0, here.lastIndexOf('/')) : '';
+  const gens = rows.filter((r) => r.gen).map((row) => { const path = resolveHref(dir, row.cite); return { row, path, known: path !== null && specs.has(path), stem: stemOf(path ?? row.cite) }; });
+  const bases = new Map<string, number>(), seeds = new Set<string>();
+  const baseOf = (x: { row: ListRow; stem: string }): string => (x.row.ref ? `${x.stem}/${x.row.ref}` : `${x.stem}/t:${(x.row.gen as NonNullable<ListRow['gen']>).titleSeed}`);
+  for (const x of gens) bases.set(baseOf(x), (bases.get(baseOf(x)) ?? 0) + 1);
   for (const row of rows) {
+    const x = gens.find((y) => y.row === row);
+    if (x) { // the seed is the same whatever the order or the line: an id or a title repeated in one spec seeds with its title and the start of its text too
+      const gen = row.gen as NonNullable<ListRow['gen']>, seed = (bases.get(baseOf(x)) ?? 0) > 1 ? `${baseOf(x)}/t:${gen.titleSeed}/b:${gen.bodySeed}` : baseOf(x);
+      if (seeds.has(seed)) { problems.push({ code: 'DUP_REF', ref: row.ref || `${x.stem} L${gen.specLine}`, line: row.line, message: 'the same decision (same id or title and the same text start in one spec) repeats in the list: the first is kept' }); continue; }
+      seeds.add(seed);
+      nodes.push(genNode(row, seed, x.stem, x.path !== null ? x.path : null, x.known, here, source, reqs, crit, stems, problems)); continue;
+    }
     const stem = citeStem(row.cite, stems), { refs, competing } = refsInDetailed(`${row.cite} ${row.title}`, stems, stem);
     for (const c of competing) problems.push({ code: 'AMBIGUOUS_REF', ref: row.ref, message: `${row.ref} cites ${c} with two different specs around it: name one` });
     const r = resolveRefs(reqs, refs);
@@ -108,7 +181,7 @@ export function parseDecisionsList(text: string, path: string, reqs: readonly Re
     if (to.size) n.links = [...to].sort().map((id) => ({ rel: 'affects', to: id, to_type: 'requirement', attrs: { why: 'decision' } }));
     nodes.push(n);
   }
-  return { nodes, problems, rows: rows.length };
+  return { nodes, problems, rows: rows.length, generated: gens.length > 0 && !problems.some((p) => p.code === 'ROW_TOO_LONG') };
 }
 
 /** The stored node `old` updated with the fields of `next`. Its links with attrs.why `why` are replaced by those of `next`; every other link is kept. */

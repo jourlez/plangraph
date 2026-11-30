@@ -117,3 +117,118 @@ test('parseDecisionRows ignores prose, code fences and ids of other shapes', () 
   assert.deepEqual(r.rows.map((x) => x.ref), ['K1', 'D5']);
   assert.equal(parseDecisionsList('| K1 | a | b |\n', 'docs/x.md').nodes[0]?.id.startsWith('D-'), true);
 });
+
+// ---- a generated list: one bullet per decision, headed by the spec stem, each bullet cites a spec line ----
+const WIDGET_IDS = '# Widget Rules\n\n## Criterios de aceptación\n\n- CA1: Un pedido sobre el límite queda retenido, regla K7.\n- CA2: Se imprime una etiqueta por paquete. Decisión K70.\n';
+const E40 = '- [L40](specs/widget-rules.md#L40) **Retención de pedidos.** ¿Qué pasa con un pedido grande? **Decisión tomada K7 (cartel):** se retiene hasta revisión, ver CA1. **Artículo respondido (2026-01-01):** texto largo que el spec ya tiene.';
+const E52 = '- [L52](specs/widget-rules.md#L52) **Etiqueta.** ¿Cuántas etiquetas? **Decisión tomada:** una por paquete, sin id propio.';
+const E61 = '- [L61](specs/widget-rules.md#L61) Sin título en negrita. **Decisión tomada (D9):** nada que enlazar.';
+const E12 = '- [L12](specs/gadget-rules.md#L12) **Recibo.** ¿Se imprime? *Decisión tomada (D3).* Sí; criterio CA2 de gadget-rules.';
+const E13 = '- [L13](specs/gadget-rules.md#L13) **Repetida.** Otra fila. **Decisión tomada K7:** repite el id en otro spec.';
+const list = (...es: string[]) => `# Decisiones tomadas\n\nGenerado por \`scripts/decisions.mjs\`; no se edita a mano.\n\n${es.join('\n')}\n`;
+const GEN_LIST = list(E40, E52, E61, E12, E13);
+const withSpecs = async () => { const f = fixture(); await f.specs(); f.put('docs/specs/widget-rules.md', WIDGET_IDS); await f.run(['requirements', 'docs/specs/widget-rules.md', 'docs/specs/gadget-rules.md']); return f; };
+const shift = (e: string, by: number) => e.replace(/\[L(\d+)\]\(([^)]*)#L(\d+)\)/, (_m, a, h, b) => `[L${Number(a) + by}](${h}#L${Number(b) + by})`);
+
+test('a generated list gives one node per entry: ref only when an id is named, links only by the same id or a written criterion id, no decision text stored', async () => {
+  const f = await withSpecs(); f.put('docs/decisiones-tomadas.md', GEN_LIST);
+  assert.equal(await f.run(['docs', 'docs/decisiones-tomadas.md']), 0);
+  const ds = readNodeKind(f.ctx, 'decision'), reqs = readNodeKind(f.ctx, 'requirement');
+  assert.equal(ds.length, 5);
+  const crit = (spec: string, ref: string) => String(reqs.find((r) => r.ref === ref && String(r.source).includes(spec))?.id);
+  const at = (stem: string, line: number) => ds.find((d) => d.spec_line === `docs/specs/${stem}.md#L${line}`);
+  const a = at('widget-rules', 40), b = at('widget-rules', 52), c = at('widget-rules', 61), d = at('gadget-rules', 12), e = at('gadget-rules', 13);
+  assert.ok(a && b && c && d && e);
+  assert.equal(a?.ref, 'K7'); assert.equal(a?.title, 'Retención de pedidos'); assert.equal(a?.status, 'accepted'); assert.equal(a?.status_text, 'Decisión tomada K7 (cartel)');
+  assert.deepEqual(targets(a).map((l) => l.to), [crit('widget', 'CA1')]);
+  assert.equal(b?.ref, undefined); assert.deepEqual(targets(b), []);
+  assert.equal(c?.ref, 'D9'); assert.equal(c?.title, 'widget-rules L61');
+  assert.deepEqual(targets(c), []);
+  assert.equal(d?.ref, 'D3'); assert.deepEqual(targets(d).map((l) => l.to), [crit('gadget', 'CA2')]);
+  assert.equal(e?.ref, 'K7', 'the same id in another spec is another decision'); assert.deepEqual(targets(e), [], 'gadget-rules has no criterion that names K7');
+  assert.equal(JSON.stringify(ds).includes('texto largo'), false);
+  assert.match(f.out[0] ?? '', /with id 4, linked 2, no link 3/);
+  assert.match(f.out.join('\n'), /NO_LINK docs\/decisiones-tomadas\.md:\d+ widget-rules L52/);
+  assert.deepEqual(checkStore(f.dir), []);
+});
+
+test('regeneration: shifted spec lines and reordered entries keep ids and nodes; a removed entry goes; an edited run writes nothing new', async () => {
+  const f = await withSpecs(); f.put('docs/decisiones-tomadas.md', GEN_LIST);
+  await f.run(['docs', 'docs/decisiones-tomadas.md']);
+  const ids = readNodeKind(f.ctx, 'decision').map((d) => d.id).sort();
+  await f.run(['docs', 'docs/decisiones-tomadas.md']);
+  assert.match(f.out[0] ?? '', /created 0, changed 0, same 5/);
+  f.put('docs/decisiones-tomadas.md', list(...[E13, E12, E61, E52, E40].map((e) => shift(e, 100))));
+  await f.run(['docs', 'docs/decisiones-tomadas.md']);
+  const ds = readNodeKind(f.ctx, 'decision');
+  assert.deepEqual(ds.map((d) => d.id).sort(), ids, 'same ids, no stale node');
+  assert.ok(ds.every((d) => /#L1\d\d$/.test(String(d.spec_line))), 'the line moved into spec_line');
+  assert.equal(ds.reduce((n, d) => n + targets(d).length, 0), 2, 'no link piled up');
+  f.put('docs/decisiones-tomadas.md', list(E40, E12));
+  await f.run(['docs', 'docs/decisiones-tomadas.md']);
+  assert.equal(readNodeKind(f.ctx, 'decision').length, 2, 'the removed entries went');
+  assert.match(f.out[0] ?? '', /3 stale decision\(s\) removed/);
+});
+
+test('a repeated id inside one spec keeps both entries (the title tells them apart, in any order); the same title twice is DUP_REF, first kept', () => {
+  const x = '- [L1](specs/widget-rules.md#L1) **Uno.** q **Decisión tomada K7:** a', y = '- [L2](specs/widget-rules.md#L2) **Dos.** q **Decisión tomada K7:** b';
+  const reqs = [{ id: 'r1', ref: 'CA1', source: 'docs/specs/widget-rules.md#x' }];
+  const a = parseDecisionsList(list(x, y), 'docs/l.md', reqs), b = parseDecisionsList(list(y, x), 'docs/l.md', reqs);
+  assert.deepEqual(a.nodes.map((n) => n.id).sort(), b.nodes.map((n) => n.id).sort());
+  assert.equal(a.nodes.length, 2);
+  const d = parseDecisionsList(list(x, x.replace('L1', 'L9').replace('#L1', '#L9')), 'docs/l.md', reqs);
+  assert.equal(d.nodes.length, 1);
+  assert.deepEqual(d.problems.filter((p) => p.code === 'DUP_REF').length, 1);
+});
+
+test('status comes from the words after the answer marker: pending and negations are not accepted; a marker inside the question is not the answer', () => {
+  const reqs = [{ id: 'r1', ref: 'CA1', source: 'docs/specs/widget-rules.md#x' }];
+  const st = (body: string) => parseDecisionsList(list(`- [L1](specs/widget-rules.md#L1) ${body}`), 'docs/l.md', reqs).nodes[0]?.status;
+  assert.equal(st('**T.** q **Decisión tomada K7:** se hace así'), 'accepted');
+  assert.equal(st('**T.** q **Decisión tomada K7:** pendiente de aprobación'), 'proposed');
+  assert.equal(st('**T.** q **Decisión tomada:** pending approval of the owner'), 'proposed');
+  assert.equal(st('**T.** q No hay decisión tomada todavía.'), 'proposed');
+  assert.equal(st('**T.** q Sin decisión tomada: se espera.'), 'proposed');
+  assert.equal(st('**T.** q Aún no decisión tomada.'), 'proposed');
+  assert.equal(st('**T.** q The owner has not decided.'), 'proposed');
+  assert.equal(st('**T.** ¿Se confirma la decisión tomada en el cartel? **Decisión tomada:** sí'), 'accepted', 'the marker inside the question is skipped, the answer is read');
+  assert.equal(st('**T.** ¿Se confirma la decisión tomada en el cartel?'), 'proposed', 'only a question');
+  assert.equal(st('**T.** q indecisión tomada por la comisión'), 'proposed', 'no left word boundary, no marker');
+});
+
+test('hrefs: only a relative path to a stored spec links; a URL, an absolute or escaping path is BAD_HREF, no link, no spec_line', () => {
+  const reqs = [{ id: 'r1', ref: 'CA1', source: 'docs/specs/widget-rules.md#x', text: 'regla K7' }];
+  const one = (href: string) => parseDecisionsList(list(`- [L1](${href}#L1) **T.** q **Decisión tomada K7:** ok`), 'docs/l.md', reqs);
+  const ok = one('specs/widget-rules.md');
+  assert.deepEqual([(ok.nodes[0] as { links?: unknown[] }).links?.length, ok.nodes[0]?.spec_line], [1, 'docs/specs/widget-rules.md#L1']);
+  for (const h of ['https://x.example/widget-rules.md', '/etc/widget-rules.md', '../../../widget-rules.md', 'file:widget-rules.md', 'specs/other.md']) {
+    const r = one(h), n = r.nodes[0] as { links?: unknown[]; spec_line?: string };
+    assert.equal(n.links, undefined, h);
+    assert.ok(r.problems.some((p) => p.code === 'BAD_HREF'), h);
+    assert.ok(!/^[a-z]+:|^\//i.test(n.spec_line ?? ''), `no URL in spec_line: ${h}`);
+  }
+});
+
+test('a long generated line without a closing parenthesis is rejected fast', () => {
+  const t0 = Date.now();
+  const r = parseDecisionRows(`- [L1](${'a'.repeat(19990)}\n- [L2](${'b/'.repeat(9000)}\n`);
+  assert.ok(Date.now() - t0 < 200);
+  assert.equal(r.rows.length, 0);
+  assert.deepEqual(parseDecisionRows(`- [L1](x/${'a'.repeat(30000)}.md#L1) **T.** q\n`).long, [1]);
+});
+
+test('both shapes are read by content: a table list and a generated list in one reader', () => {
+  const r = parseDecisionRows(`${TABLE}\n- [L5](specs/x-y.md#L5) **Algo.** Decisión tomada K9: ok\n`);
+  assert.deepEqual(r.rows.map((x) => x.ref), ['K1', 'D2', 'K3', 'D4', 'K9']);
+  assert.equal(r.rows[4]?.gen?.specLine, 5);
+  assert.equal(parseDecisionRows('# Notas\n\n- [L5](otra.txt#L5) no es un spec\n').rows.length, 0);
+});
+
+test('a generated entry whose id is in no criterion text is NO_LINK; the same id as a whole word only', () => {
+  const reqs = [{ id: 'r1', ref: 'CA1', source: 'docs/specs/widget-rules.md#x', text: 'regla K70 aplica' }, { id: 'r2', ref: 'CA2', source: 'docs/specs/widget-rules.md#x', text: 'regla K7 aplica' }, { id: 'r3', ref: 'CA1', source: 'docs/specs/gadget-rules.md#x', text: 'regla K7 aplica' }];
+  const r = parseDecisionsList(list('- [L1](specs/widget-rules.md#L1) **T.** q **Decisión tomada K7:** x', '- [L2](specs/widget-rules.md#L2) **U.** q **Decisión tomada K8:** x'), 'docs/l.md', reqs);
+  const link = (n: number) => ((r.nodes[n] as { links?: Array<{ to: string }> }).links ?? []).map((l) => l.to);
+  assert.deepEqual(link(0), ['r2']);
+  assert.deepEqual(link(1), []);
+  assert.deepEqual(r.problems.filter((p) => p.code === 'NO_LINK').map((p) => p.ref), ['K8']);
+});

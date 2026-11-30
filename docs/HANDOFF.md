@@ -152,7 +152,7 @@ What to look for in the gap report (each line is something plangraph does not kn
 - no CODEOWNERS file (no owners from code);
 - no tracker access (fetch skipped or not trusted);
 - authors in git history that map to no person (answer with `plangraph record link person REF PERSON` after the owner confirms each mapping);
-- requirements without tasks; decisions whose `affects` point nowhere;
+- requirements without tasks (cross-cutting rules excluded); errata corrections open; decisions whose `affects` point nowhere;
 - a shallow clone.
 
 Red flag: assigning owners from git authors. Ownership comes from the owner, from CODEOWNERS or from the tracker.

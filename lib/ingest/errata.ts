@@ -29,9 +29,13 @@ const normLine = (s: string): string => s.normalize('NFKD').replace(/[\u0300-\u0
 const tidy = (s: string): string => s.replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
 const cap = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const cellsOf = (line: string): string[] => { const c = line.split(/(?<!\\)\|/).map((x) => x.replace(/\\\|/g, '|').trim()); if (c[0] === '') c.shift(); if (c.length && c[c.length - 1] === '') c.pop(); return c; };
+/** Words too common to name a spec by prefix (`plan`, `spec`, `rules`...): only a whole stem names a spec through them. */
+const GENERIC = new Set(['plan', 'plans', 'planes', 'spec', 'specs', 'rules', 'code', 'built', 'module', 'modulo', 'default', 'docs', 'doc', 'test', 'tests', 'data', 'datos']);
+const plainWord = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const KD_ID = /(?<![A-Za-z0-9_-])((?:K|D)\d+)(?![A-Za-z0-9_])/g;
 const lineNo = (s: string): number | undefined => { const m = /(?::|\b(?:l[ií]nea|line|ln|l)\.?\s*)(\d{1,6})\b/i.exec(s); return m ? Number(m[1]) : undefined; };
 
-export function parseErrata(text: string, path: string, reqs: readonly ReqLite[] = [], decisions: readonly DecisionLite[] = []): ErrataResult {
+export function parseErrata(text: string, path: string, reqs: readonly ReqLite[] = [], decisions: readonly DecisionLite[] = [], opts: { tablesOnly?: boolean } = {}): ErrataResult {
   if (Buffer.byteLength(text) > MAX_DOC_BYTES) return { nodes: [], tableRows: 0, candidates: [], problems: [{ code: 'TOO_LARGE', line: 0, message: `errata document over ${MAX_DOC_BYTES / 1024} KiB: not read` }] };
   const stems = knownStems(reqs), crit = criteriaOf(reqs), reqById = new Map(reqs.map((r) => [r.id, r] as const));
   const specPaths = (stem: string): string[] => [...new Set(crit.filter((r) => typeof r.source === 'string' && stemOf(r.source) === stem).map((r) => specOf(r.source as string)))];
@@ -43,35 +47,58 @@ export function parseErrata(text: string, path: string, reqs: readonly ReqLite[]
   lines.forEach((raw, i) => { const l = raw.trim(); if (l.startsWith('```') || l.startsWith('~~~')) { fence = !fence; fenced.add(i + 1); } else if (fence) fenced.add(i + 1); });
   const links = (ids: string[], why: string): Array<{ rel: string; to: string; to_type: string; attrs: { why: string } }> => [...new Set(ids)].sort().map((to) => ({ rel: 'affects', to, to_type: 'requirement', attrs: { why } }));
 
-  // 1. the table
+  // 1. the table: any row whose first cell is `E<n>`. The columns come from the header when it names them (Where/Dónde, Wrong/Incorrecto/Error, Correct/Correcto); else the row id is followed by the place and the correction.
+  const decByRef = new Map<string, DecisionLite[]>();
+  for (const d of decisions) if (typeof d.ref === 'string') decByRef.set(d.ref, [...(decByRef.get(d.ref) ?? []), d]);
+  const stemList = [...stems].map((st) => [st, plainWord(st)] as const);
+  let head: string[] | null = null;
   lines.forEach((raw, i) => {
     const l = raw.trim(), n = i + 1;
-    if (!l.startsWith('|') || fenced.has(n)) return;
+    if (!l.startsWith('|') || fenced.has(n)) { head = null; return; }
     const c = cellsOf(l), ref = tidy(c[0] ?? '');
+    if (c.length > 0 && c.every((x) => /^:?-{2,}:?$/.test(x) || x === '')) { const prev = i > 0 ? cellsOf((lines[i - 1] as string).trim()) : []; head = prev.length > 1 ? prev : null; return; }
     if (!/^E\d+$/.test(ref)) return;
+    // header cells are matched to row cells: a header without the id column (`Dónde | Incorrecto | Correcto`) sits one cell to the left of the row's cells
+    const hs = (head ?? []).map((h) => plainWord(h)), shift = c.length === hs.length + 1 ? 1 : 0;
+    const find = (re: RegExp, not = -1): number => { const k = hs.findIndex((h, j) => j + shift > 0 && j + shift !== not && re.test(h)); return k < 0 ? -1 : k + shift; };
+    const wrongAt = find(/wrong|incorrect|error|equivoc/), correctAt = find(/correct|corrig/, wrongAt), whereAt = Math.max(1, find(/where|donde|ubicacion|lugar/));
+    if (opts.tablesOnly && !(wrongAt > 0 && correctAt > 0)) return; // a register or another mixed document: only a table that names Wrong and Correct is an errata table
     tableLines.add(n);
     if (l.length > ROW_MAX) { problems.push({ code: 'ROW_TOO_LONG', line: n, ref, message: `${ref} row over ${ROW_MAX} characters: not read` }); return; }
     if (seen.has(ref)) { problems.push({ code: 'DUP_REF', line: n, ref, message: `${ref} repeats an earlier row: the first is kept` }); return; }
     seen.add(ref);
-    const specCell = tidy(c[1] ?? ''), correction = tidy(c.slice(2).join(' | '));
-    const stem = citeStem(specCell, stems), { refs: ids, competing } = refsInDetailed(`${specCell} ${correction}`, stems, stem), r = resolveRefs(reqs, ids);
+    const labelled = wrongAt > 0 && correctAt > 0;
+    const rawWhere = c[whereAt] ?? '', whereText = tidy(rawWhere), whereClean = tidy(rawWhere.replace(/`[^`]*`/g, ' ')); // a path in backticks is text only: no line number, no id is read from it
+    const correction = tidy(c.filter((_, k) => k > 0 && k !== whereAt).join(' | '));
+    const scan = labelled ? whereClean : `${whereClean} ${correction}`;
+    const stem = citeStem(whereClean, stems), { refs: ids, competing } = refsInDetailed(scan, stems, stem), r = resolveRefs(reqs, ids);
     for (const c of competing) problems.push({ code: 'AMBIGUOUS_REF', line: n, ref: c, message: `${ref} names ${c} with two different specs around it` });
     for (const u of r.unresolved) problems.push({ code: 'STALE_REF', line: n, ref: u, message: `${ref} names ${u}, no such criterion is stored` });
     for (const a of r.ambiguous.keys()) problems.push({ code: 'AMBIGUOUS_REF', line: n, ref: a, message: `${ref} names ${a}, more than one spec holds it` });
-    if (!ids.length && !competing.length) problems.push({ code: 'NO_REF', line: n, message: `${ref} names no criterion id` });
-    const file = stem !== undefined ? (specPaths(stem).length === 1 ? specPaths(stem)[0] as string : cleanSource(/[A-Za-z0-9._/-]+\.md/i.exec(specCell)?.[0] ?? '') ?? `${stem}.md`) : undefined, ln = lineNo(specCell);
+    // decision ids named in the place cell link to the decision node that has the id (when two lists hold it: AMBIGUOUS_REF, no link)
+    const dids = decisions.length ? [...new Set([...whereClean.matchAll(KD_ID)].map((m) => m[1] as string))] : [], dnodes: string[] = [], dgood: string[] = [];
+    for (const d of dids) { const hit = decByRef.get(d); if (hit?.length === 1) { dgood.push(d); dnodes.push((hit[0] as DecisionLite).id); } else problems.push({ code: hit ? 'AMBIGUOUS_REF' : 'STALE_REF', line: n, ref: d, message: hit ? `${ref} names ${d}, held by more than one decision: no link` : `${ref} names ${d}, not a stored decision` }); }
+    // a spec named by its stem or by a prefix of it (4 letters or more, exactly one stem): recorded as text, links nothing
+    const named = new Set<string>(), have = new Set(ids.filter((x) => x.includes(':')).map((x) => x.slice(0, x.indexOf(':')))); // a stem that already qualifies a criterion ref is not repeated
+    for (const w of new Set(plainWord(whereClean).split(/[^a-z0-9-]+/).map((x) => x.replace(/^-+|-+$/g, '')))) {
+      if (!/^[a-z]{4}[a-z-]*$/.test(w) || GENERIC.has(w)) continue;
+      const hit = stemList.filter(([, p]) => p === w || p.startsWith(w));
+      if (hit.length === 1 && !have.has((hit[0] as readonly [string, string])[0])) named.add((hit[0] as readonly [string, string])[0]);
+    }
+    if (!ids.length && !competing.length && !dgood.length) problems.push({ code: 'NO_REF', line: n, message: `${ref} names no criterion id` });
+    const file = stem !== undefined ? (specPaths(stem).length === 1 ? specPaths(stem)[0] as string : cleanSource(/[A-Za-z0-9._/-]+\.md/i.exec(whereClean)?.[0] ?? '') ?? `${stem}.md`) : undefined, ln = lineNo(whereClean);
     const to = [...r.ids.values()].flat();
     const node: Node = {
-      id: newId('finding', `${here}/${ref}`), kind: 'conflict', ref, origin: 'erratum', state: 'candidate', derivation: 'extracted',
-      left: file !== undefined ? `${file}${ln !== undefined ? `:${ln}` : ''}` : cap(specCell, 120), right: `${here}:${n}`, refs: ids, text: cap(correction, TEXT_MAX), source: here,
+      id: newId('finding', `${here}/${ref}`), kind: 'conflict', ref, origin: 'erratum', state: 'open', derivation: 'extracted',
+      left: file !== undefined ? `${file}${ln !== undefined ? `:${ln}` : ''}` : cap(whereText, 120), right: `${here}:${n}`, refs: [...ids, ...dgood, ...[...named].sort().map((x) => `spec:${x}`)], text: cap(correction, TEXT_MAX), source: here,
     };
-    if (to.length) node.links = links(to, 'erratum');
+    const lk = [...links(to, 'erratum'), ...[...new Set(dnodes)].sort().map((id) => ({ rel: 'affects', to: id, to_type: 'decision', attrs: { why: 'erratum' } }))];
+    if (lk.length) node.links = lk;
     nodes.push(node);
   });
 
-  // 2. heuristic candidates: every other line with an id and a conflict word
-  const decByRef = new Map<string, DecisionLite[]>();
-  for (const d of decisions) if (typeof d.ref === 'string') decByRef.set(d.ref, [...(decByRef.get(d.ref) ?? []), d]);
+  // 2. heuristic candidates: every other line with an id and a conflict word (not for a document read for its tables only, such as a register)
+  if (opts.tablesOnly) return { nodes, problems, tableRows: seen.size, candidates };
   lines.forEach((raw, i) => {
     const n = i + 1, l = raw.trim();
     if (tableLines.has(n) || fenced.has(n) || l === '') return;

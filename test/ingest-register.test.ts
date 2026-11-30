@@ -93,6 +93,30 @@ test('same id with different content in two parts, or twice in one file, is AMBI
   assert.deepEqual(m.problems.map((p) => `${p.code} ${p.ref} ${p.detail}`), ['AMBIGUOUS_ID ABC-1 in several documents', 'AMBIGUOUS_ID ABC-2 twice in one document']);
 });
 
+test('area-letter ids with a kind letter (R-Q1, CT-Q10, P-C3) are register ids; one-letter ids with only digits are not', () => {
+  const r = parseRegister('| id | status | text |\n|---|---|---|\n| R-Q1 | OPEN | uno |\n| CT-Q10 | RESOLVED | dos |\n| P-C3 | PENDIENTE | tres |\n| T-1 | OPEN | no es id |\n| ABC-QXY9 | OPEN | no |\n', 'docs/r.md');
+  assert.deepEqual(r.items.map((i) => [i.ref, i.area, i.status]), [['R-Q1', 'R', 'open'], ['CT-Q10', 'CT', 'done'], ['P-C3', 'P', 'open']]);
+  assert.deepEqual(r.problems.map((p) => `${p.code} ${p.ref}`), ['UNREADABLE_ROW ABC-QXY9'], 'a near id (three kind letters) is reported, never dropped silently; T-1 is no id and no near id');
+});
+test('an annex row (same id, no status cell, other table) never contradicts the register row that has a status', () => {
+  const doc = '| id | source | text | status |\n|---|---|---|---|\n| FIN-15 | a.md:1 | Pregunta | RESOLVED - APPLIED |\n\n## Annex\n\n| id | file:line | suggested wording |\n|---|---|---|\n| FIN-15 | a.md:1 | «texto nuevo» |\n';
+  const r = parseRegister(doc, 'docs/f.md');
+  assert.equal(r.items.length, 2);
+  const m = mergeRegisters([{ file: 'docs/f.md', items: r.items }]);
+  assert.deepEqual(m.items.map((i) => [i.ref, i.status, i.text]), [['FIN-15', 'done', 'Pregunta']]);
+  assert.deepEqual(m.problems, []);
+  const two = mergeRegisters([{ file: 'a.md', items: [item('ABC-1', 'a.md', 'x'), item('ABC-1', 'a.md', 'y')] }]);
+  assert.equal(two.problems[0]?.code, 'AMBIGUOUS_ID', 'two rows that both have a status and differ still disagree');
+});
+test('a merged copy made of numbered prose (no ids) makes no second set: only the parts give items', () => {
+  const tj = parseRegister('# Todo junto\n\n1. **Quién licita** [K22]\n2. Otra cosa\n\n| Bucket | Items |\n|---|---|\n| **1. Decidir** | 21 |\n', 'docs/TODO-JUNTO.md');
+  const part = parseRegister('| id | status | text |\n|---|---|---|\n| TES-01 | OPEN | uno |\n', 'docs/tes.md');
+  assert.equal(tj.items.length, 0);
+  const m = mergeRegisters([{ file: 'docs/TODO-JUNTO.md', items: tj.items }, { file: 'docs/tes.md', items: part.items }]);
+  assert.deepEqual(m.items.map((i) => i.ref), ['TES-01']);
+  assert.deepEqual(m.problems, []);
+});
+
 // ---- refs ----
 const REQS = [{ id: 'r1', ref: 'CA1', source: 'docs/specs/gadget-rules.md#acceptance-criteria' }, { id: 'r2', ref: 'CA2', source: 'docs/specs/gadget-rules.md#acceptance-criteria' }, { id: 'r3', ref: 'CA2', source: 'docs/specs/other.md#acceptance-criteria' }, { id: 'r4', ref: 'PAT-CA1', source: 'docs/specs/other.md#acceptance-criteria' }];
 test('qualified refs and prefixed refs resolve like trace; a bare ref after a weak stem word, and the rest, is reported, never linked', () => {

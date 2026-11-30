@@ -165,9 +165,10 @@ async function docs(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
 // ---- errata and rules ---- (src/commands/errata-io.ts, rules-io.ts)
 async function errata(ctx: Ctx, args: Args<Opts>): Promise<number> {
-  if (args.positionals.length < 2) throw usage('usage: plangraph ingest errata FILE [FILE...]');
+  if (args.positionals.length < 2) throw usage('usage: plangraph ingest errata [--as tables] FILE [FILE...]');
+  if (args.values.as !== undefined && args.values.as !== 'tables') throw usage('--as: tables (errata table rows only, no candidate leads)');
   needBrain(ctx);
-  return (await import('./errata-io.ts')).ingestErrata(ctx, [...new Map(args.positionals.slice(1).map((a) => readDoc(ctx, a)).map((d) => [d.rel, d] as const)).values()]);
+  return (await import('./errata-io.ts')).ingestErrata(ctx, [...new Map(args.positionals.slice(1).map((a) => readDoc(ctx, a)).map((d) => [d.rel, d] as const)).values()], { tablesOnly: args.values.as === 'tables' });
 }
 async function rules(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (args.positionals.length < 2) throw usage('usage: plangraph ingest rules FILE [FILE...]');

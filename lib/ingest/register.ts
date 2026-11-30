@@ -1,4 +1,4 @@
-// Decision register reader: rows of Markdown tables whose first cell is an id (`TES-02`: 2 to 5 capital letters, a hyphen, digits) become open items.
+// Decision register reader: rows of Markdown tables whose first cell is an id (`TES-02`: 2 to 5 capital letters, a hyphen, digits; or `R-Q1`: up to 5 capital letters, a hyphen, one or two capital letters, digits) become open items.
 // Pure: texts are handed in, nothing here touches the disk, the store, prints or exits; the command (src/commands/register-io.ts) does that.
 // Status words (Spanish and English, accents ignored) map to `open` or `done`; the original word is kept as `status_text`. A word that is not
 // known is UNKNOWN_STATUS: the item is kept open (never closed on a guess) and the problem is reported. Row text that names criteria through a
@@ -9,8 +9,8 @@ import { resolveTrace } from './trace.ts';
 import type { TraceRequirement } from './trace.ts';
 import { oneLine } from '../sanitize.ts';
 
-export const ID_RE = /^[A-Z]{2,5}-\d+$/;
-const NEAR_ID_RE = /^[A-Za-z]{2,5}-\d+[A-Za-z0-9._]*$/; // looks like an id but is not one (`tes-02`, `TES-02b`): UNREADABLE_ROW, never silently dropped
+export const ID_RE = /^(?:[A-Z]{2,5}-\d+|[A-Z]{1,5}-[A-Z]{1,2}\d+)$/; // `TES-02`, and an area letter with a kind letter: `R-Q1`, `CT-Q10`, `P-C3`
+const NEAR_ID_RE = /^(?:[A-Za-z]{2,5}-\d+|[A-Za-z]{1,5}-[A-Za-z]{1,3}\d+)[A-Za-z0-9._]*$/; // looks like an id but is not one (`tes-02`, `TES-02b`): UNREADABLE_ROW, never silently dropped
 export type RegStatus = 'open' | 'done';
 const strip = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
 const CLOSED = new Set(['RESOLVED', 'APPLIED', 'CLOSED', 'DONE', 'DECIDED', 'RESUELTO', 'RESUELTA', 'APLICADO', 'APLICADA', 'CERRADO', 'CERRADA', 'HECHO', 'DECIDIDO', 'DECIDIDA']);
@@ -177,7 +177,9 @@ export function mergeRegisters(docs: ReadonlyArray<{ file: string; items: readon
   const same = (a: RegItem, b: RegItem): boolean => a.text === b.text && a.status === b.status && a.status_text === b.status_text;
   for (const [ref, all] of [...by].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const parts = all.filter((i) => !merged.has(i.file)), copies = all.filter((i) => merged.has(i.file));
-    const pool = parts.length ? parts : copies;
+    let pool = parts.length ? parts : copies;
+    const known = pool.filter((i) => i.status_text !== ''); // a row with no status cell (an annex table: `id | file:line | suggested wording`) never contradicts the register row that has one
+    if (known.length && known.length < pool.length) pool = known;
     if (parts.length) for (const c of copies) dup.set(c.file, (dup.get(c.file) ?? 0) + 1);
     if (pool.every((i) => same(i, pool[0] as RegItem))) out.push(pool[0] as RegItem);
     else problems.push({ code: 'AMBIGUOUS_ID', file: (pool[0] as RegItem).file, ref, detail: [...new Set(pool.map((i) => i.file))].length > 1 ? 'in several documents' : 'twice in one document' });

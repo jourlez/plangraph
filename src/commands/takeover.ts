@@ -174,8 +174,8 @@ const BODIES: Record<Step, Body> = {
     const hk = (ctx as Ctx & { takeoverHooks?: Hooks }).takeoverHooks?.caps, cap = hk?.docs ?? MAX_REQ_DOCS;
     const rows = state.done.includes('census') ? liveCensus(ctx) : undefined; // a census that did not finish in this run or an earlier one is not trusted
     const kind = (k: string): string[] => (rows ?? []).filter((r) => KIND_OF_ROLE[r.role] === k).map((r) => r.path).sort(cmp);
-    let all: string[], decisions: string[] | undefined, registers: string[] = [], errata: string[] = [], adr = false;
-    if (rows) { all = kind('requirements'); decisions = kind('decisions'); registers = kind('openitems'); errata = kind('errata'); }
+    let all: string[], decisions: string[] | undefined, registers: string[] = [], errata: string[] = [], regTables: string[] = [], adr = false;
+    if (rows) { all = kind('requirements'); decisions = kind('decisions'); registers = kind('openitems'); errata = kind('errata'); regTables = registers.filter((f) => !errata.includes(f)); } // an errata table can sit in a register document: tables of the register files are read by content, candidate leads only in errata files
     else {
       (state.skipped ??= []).push({ step: 'docs', reason: 'no census: only the spec and ADR folders were read' }); // no census (it failed or was skipped): the spec folders and the ADR folders
       all = [...new Set([
@@ -197,6 +197,7 @@ const BODIES: Record<Step, Body> = {
     }
     if (registers.length) must(await run(ctx, ingestCmds, 'ingest', ['registers', ...registers]), 'ingest registers');
     if (errata.length) must(await run(ctx, ingestCmds, 'ingest', ['errata', ...errata]), 'ingest errata');
+    if (regTables.length) must(await run(ctx, ingestCmds, 'ingest', ['errata', ...regTables], { as: 'tables' }), 'ingest errata');
     const lost = (rows ?? []).filter((r) => r.role === 'unaccounted').length;
     if (lost) (state.skipped ??= []).push({ step: 'docs', reason: `${lost} unaccounted file(s) not read (unreadable): plangraph ingest census` });
     if (all.length > reqs.length) (state.skipped ??= []).push({ step: 'docs', reason: `${all.length - reqs.length} more requirement document(s) not read (cap ${cap})` });
@@ -305,10 +306,12 @@ function gapReport(ctx: Ctx, state: Checkpoint, c: Counts): string[] {
   if (x) {
     const unmapped = x.modules.filter((m) => m.authors.some((a) => a.person === 'other')).length;
     if (unmapped) gaps.push(`unmapped authors: ${unmapped} module(s) with commits by authors that map to no person`);
-    const open = x.requirements.filter((q) => q.status !== 'dropped' && q.satisfiedBy.length === 0).length;
+    let rules = new Set<string>(); try { rules = new Set(openStore(ctx).readKind('requirement', { defaults: false }).filter((r) => r.scope === 'cross-cutting').map((r) => String(r.id))); } catch { /* no store */ } // a cross-cutting rule is not a criterion a task satisfies: it has its own line
+    const open = x.requirements.filter((q) => q.status !== 'dropped' && q.satisfiedBy.length === 0 && !rules.has(q.id)).length;
     if (open) gaps.push(`requirements without tasks: ${open}`);
     let files: string[] = []; try { files = ctx.git('ls-files').split('\n').filter(Boolean); } catch { /* no repository */ }
-    const dangling = x.decisions.filter((d) => d.affects.some((g) => { try { const re = globRe(g); return !files.some((f) => re.test(f)); } catch { return true; } })).length;
+    const reqIds = new Set(x.requirements.map((q) => q.id)); // a decision that `affects` a criterion (ingest docs) is not a file glob
+    const dangling = x.decisions.filter((d) => d.affects.some((g) => { if (reqIds.has(g)) return false; try { const re = globRe(g); return !files.some((f) => re.test(f)); } catch { return true; } })).length;
     if (dangling) gaps.push(`decisions with dangling affects: ${dangling}`);
   }
   for (const f of state.failed) gaps.push(`step ${f.step} failed: ${oneLine(f.reason, 160)}`);
