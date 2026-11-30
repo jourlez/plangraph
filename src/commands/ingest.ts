@@ -245,7 +245,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   }
   const rc = requirementsConfig(ctx), idp = rc.id_pattern, cl = SP.coverageLabels(rc.coverage_labels);
   const planOpts = { ...(typeof idp === 'string' ? { idPattern: idp } : {}), ...(cl.labels.length ? { coverageLabels: cl.labels } : {}) };
-  const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[] }> = [], read = new Set<string>(), failed = new Set<string>(), noRefs: string[] = [], say: string[] = [];
+  const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]> }> = [], read = new Set<string>(), failed = new Set<string>(), noRefs: string[] = [], say: string[] = [];
   const notes: Array<{ key: string; ref: string }> = [];
   if (typeof idp === 'string' && !SP.idPatternUsable(idp)) say.push('BAD_PATTERN requirements.id_pattern'); // once per run: the default is used; never the config text
   for (const b of cl.bad) say.push(`BAD_LABEL ${b}`); // once per run, before any plan is read; the entry's position (`#3`), never its config text
@@ -260,7 +260,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
     for (const [key, id] of byPlan.get(plan) ?? []) {
       read.add(key);
       const t = byId.get(id);
-      if (t && (t.coverage.length || t.enabling)) tasks.push({ key, plan, coverage: t.coverage, enabling: t.enabling, specPaths: parsed.specPaths });
+      if (t && (t.coverage.length || t.enabling)) tasks.push({ key, plan, coverage: t.coverage, enabling: t.enabling, specPaths: parsed.specPaths, ...(t.coverageSpecs ? { labels: t.coverageSpecs } : {}) });
       else if (t?.noRefs) noRefs.push(key);
       for (const ref of t?.noteRefs ?? []) notes.push({ key, ref });
     }

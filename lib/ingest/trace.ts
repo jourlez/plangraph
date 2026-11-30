@@ -9,9 +9,12 @@
 // `.md`) is the qualifier reduced to a stem the same way (`gadget-rules.md`, `docs/specs/gadget-rules` and `docs/specs/Gadget-Rules.MD` all give
 // `gadget-rules`), compared case-insensitively, whatever specs the plan names: never in the plan's own spec. A URL-looking qualifier (`http://x`,
 // `//x`) names no spec and is unresolved. No match is unresolved (the whole qualified ref is reported), more than one is ambiguous.
+// Rule R-b1: a task of a plan that names several specs may carry labels (ref -> spec file stems, from a leading spec word on its coverage
+// line; parsePlan coverageSpecs). Only a bare ref with more than one hit uses them: the hits are narrowed per labelled stem, and when every
+// labelled stem leaves exactly one hit, each of those is linked. Otherwise the ref stays ambiguous; a ref that resolves without labels never changes.
 // Linear: the two maps are built once over the requirements, then each ref is one lookup.
 
-export interface TraceTask { key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[] }
+export interface TraceTask { key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]> }
 export interface TraceRequirement { id: string; ref?: string; source?: string }
 export interface TraceResult {
   links: { from: string; to: string }[];
@@ -59,12 +62,20 @@ export function resolveTrace(input: { tasks: TraceTask[]; requirements: TraceReq
       else { const m = bySpec.get(ref); hits = m ? specs.flatMap((s) => m.get(s) ?? []) : []; }
       const uniq = [...new Set(hits)];
       if (uniq.length === 0) { unresolved.push({ key: t.key, ref }); continue; }
-      if (uniq.length > 1) { ambiguous.push({ key: t.key, ref, candidates: uniq.sort(lt) }); continue; }
-      const to = uniq[0] as string, k = `${t.key}\u0000${to}`;
-      covered.add(to);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      links.push({ from: t.key, to });
+      let tos = uniq;
+      if (uniq.length > 1) {
+        const stems = c < 0 && !isPrefixedRef(ref) && t.labels && Object.hasOwn(t.labels, ref) ? t.labels[ref] as string[] : null; // hasOwn tested
+        const m = bySpec.get(ref), picked = stems?.map((st) => [...new Set(specs.filter((s) => stemOf(s) === st).flatMap((s) => m?.get(s) ?? []))]);
+        if (!picked?.length || picked.some((p) => p.length !== 1)) { ambiguous.push({ key: t.key, ref, candidates: uniq.sort(lt) }); continue; }
+        tos = [...new Set(picked.map((p) => p[0] as string))]; // each has exactly one
+      }
+      for (const to of tos) {
+        const k = `${t.key}\u0000${to}`;
+        covered.add(to);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        links.push({ from: t.key, to });
+      }
     }
   }
   return { links, unresolved, ambiguous, coveredRequirements: covered.size, totalRequirements: input.requirements.length, enablingTasks };

@@ -22,6 +22,7 @@ export interface SpTask {
   coverage: string[]; enabling: boolean; // criteria refs from `**Spec coverage:**` (sorted, unique; a spec-qualified ref is kept as `<spec-stem>:<ref>`); true for a `none directly (enabling: ...)` line
   noRefs?: true; // set only when a `**Spec coverage:**` line named no criteria (not even in a note) and was not an enabling line
   noteRefs?: string[]; // set only when refs appear on coverage lines only inside balanced `( ... )`: not coverage (sorted, unique, none of them in coverage)
+  coverageSpecs?: Record<string, string[]>; // set only in a plan whose header names 2+ specs: a bare coverage ref -> the lowercase file stems of the specs that label every occurrence of it (rule R-b1, labelRefs)
   assignee?: string; sprint?: number; ticket?: string; repo?: string; requirements?: string[]; // set only when the plan names them
 }
 /** A plan's header fields (a type alias, so the header-field loop can write it by name). */
@@ -207,7 +208,12 @@ function splitRef(r: string): { pre: string; n: number; width: number } | null {
   const digits = r.length - e;
   return digits === 0 || digits > 9 ? null : { pre: r.slice(0, e), n: Number(r.slice(e)), width: digits > 1 && r[e] === '0' ? digits : 0 };
 }
-const buildIdRe = (body: string): [RegExp, RegExp] => [new RegExp(`(?:${body})${ID_END}`, 'y'), new RegExp(`^(?:${body})$`)];
+const idRes = new Map<string, [RegExp, RegExp]>(); // compiled once per pattern (a coverage line may be read segment by segment); the sticky one's lastIndex is set before each exec
+const buildIdRe = (body: string): [RegExp, RegExp] => {
+  let r = idRes.get(body);
+  if (!r) { r = [new RegExp(`(?:${body})${ID_END}`, 'y'), new RegExp(`^(?:${body})$`)]; if (idRes.size < 16) idRes.set(body, r); }
+  return r;
+};
 /** Whether coverage lines use a configured criteria id pattern (config `requirements.id_pattern`): 1 to 200 characters that compile. Otherwise
  * expandCoverage falls back to the default pattern, and ingest trace says so once (BAD_PATTERN). */
 export function idPatternUsable(p: string): boolean {
@@ -274,6 +280,54 @@ function coverageLineRe(extra: readonly string[] | undefined): RegExp {
   const alt = ['Spec coverage', ...labels].join('|'), plain = labels.join('|'); // labels are letters, digits, spaces and '-' only: literal outside a character class
   const sfx = '(?:[ \\t]*\\([^)]{0,40}\\))?';
   return new RegExp(`^\\s*(?:[-*]\\s+)?(?:\\*\\*(?:${alt})${sfx}:\\*\\*|(?:${plain})${sfx}:)\\s*(.*)$`, 'i');
+}
+// Rule R-b1 (a plan whose `**Spec:**` header names two or more specs). A spec word: a word of at least 4 letters that, ignoring case and accents
+// (NFD, combining marks stripped), equals a whole `-`-separated word of the file stem of exactly one named spec. A coverage line is split on
+// `;` outside balanced parentheses; a segment whose first word (no `(` before it) is a spec word labels its refs and those of the following
+// segments with that spec's stem, until the next segment that starts with a spec word. A word naming 2+ specs, or a spec word inside
+// parentheses anywhere in a segment, labels nothing and stops the carry (`CA60 (alpha); CA62 (beta)` is never guessed). A ref gets an entry only
+// when every occurrence of it in the task (every coverage line, whole-line refs included) is labelled: the union of those stems. Linear per line.
+const foldWord = (w: string): string => w.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
+const fileStem = (p: string): string => { const b = p.slice(p.lastIndexOf('/') + 1); return (/\.md$/i.test(b) ? b.slice(0, -3) : b).toLowerCase(); };
+function specWords(specPaths: string[]): Map<string, Set<string>> {
+  const words = new Map<string, Set<string>>();
+  for (const stem of new Set(specPaths.map(fileStem))) for (const w of stem.split('-')) { const k = foldWord(w), s = words.get(k); if (s) s.add(stem); else words.set(k, new Set([stem])); }
+  return words;
+}
+// the stems a word names (empty when it is not a spec word)
+const wordSpecs = (w: string, words: Map<string, Set<string>>): Set<string> | undefined => { const k = foldWord(w); return /^\p{L}{4,}$/u.test(k) ? words.get(k) : undefined; };
+function labelRefs(lines: Array<{ text: string; refs: string[]; capped: boolean }>, words: Map<string, Set<string>>, keep: string[], idPattern?: string): Record<string, string[]> | null {
+  const occ = new Map<string, Set<string> | null>(); // ref -> its labels, null once an unlabelled occurrence is seen
+  const note = (ref: string, label: string | null): void => {
+    if (ref.includes(':')) return; // a qualified ref names its spec already
+    const cur = occ.get(ref);
+    if (cur === null) return;
+    if (label === null) occ.set(ref, null); else if (cur) cur.add(label); else occ.set(ref, new Set([label]));
+  };
+  for (const { text, refs, capped } of lines) {
+    const s = text.slice(0, COVERAGE_LINE), inside = parenMask(s), seen = new Set<string>();
+    let carry: string | null = null;
+    for (let b = 0; b <= s.length && !capped;) {
+      let e = b; while (e < s.length && !(s[e] === ';' && !(inside && inside[e]))) e++; // e < s.length is tested first
+      const seg = s.slice(b, e);
+      let lead: string | null = null, first = true, paren = false;
+      for (const m of seg.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
+        const at = b + (m.index as number), hit = wordSpecs(m[0], words);
+        if (inside && inside[at]) { if (hit) paren = true; } // at < s.length
+        else if (first && !seg.slice(0, m.index).includes('(')) lead = m[0];
+        first = false;
+      }
+      if (paren) carry = null;
+      else if (lead !== null) { const hit = wordSpecs(lead, words); if (hit) carry = hit.size === 1 ? [...hit][0] as string : null; } // size tested
+      const label = paren ? null : carry;
+      for (const r of expandCoverage(seg, idPattern).refs) { seen.add(r); note(r, label); }
+      b = e + 1;
+    }
+    for (const r of refs) if (!seen.has(r)) note(r, null); // a ref the segments did not see (or a capped line): unlabelled
+  }
+  const out: Record<string, string[]> = {}, cov = new Set(keep);
+  for (const [r, l] of [...occ].sort((x, y) => lt(x[0], y[0]))) if (l && cov.has(r)) out[r] = [...l].sort(lt);
+  return Object.keys(out).length ? out : null;
 }
 const CODE_EXT = /\.(md|mjs|cjs|js|jsx|ts|tsx|json|jsonl|py|sh|txt|ya?ml|toml|csv|css|html|sql|go|rs|rb|java|lock|cfg|ini)$/i;
 const fenceOpen = (l: string): (RegExpExecArray & { 1: string }) | null => /^ {0,3}(`{3,}|~{3,})/.exec(l) as (RegExpExecArray & { 1: string }) | null; // group 1 is not optional
@@ -378,6 +432,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   for (const [start, at] of swallowed.slice(0, 20)) warnings.push(`HTML comment starting at line ${start} swallows a task heading (line ${at}): tasks inside comments are not ingested`);
   let section: string[] | null = null, task: SpTask | null = null, mode: string | null = null, item: number | [string[], number] | null = null, headerSeen = false;
   const shaped: number[] = [], covRe = coverageLineRe(opts.coverageLabels);
+  const covLines = new Map<SpTask, Array<{ text: string; refs: string[]; capped: boolean }>>(); // the non-enabling coverage lines of each task, for rule R-b1
   const closeTask = () => { if (task) tasks.push(task); task = null; mode = null; item = null; };
   for (let i = 0; i < lines.length; i++) {
     if (skip[i]) continue;
@@ -436,6 +491,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
       mode = null; const r = expandCoverage(cv[1] as string, opts.idPattern);
       if (r.enabling) task.enabling = true;
       else if (!r.refs.length && !r.notes) task.noRefs = true;
+      if (!r.enabling) { const cl = covLines.get(task), row = { text: cv[1] as string, refs: r.refs, capped: r.capped }; if (cl) cl.push(row); else covLines.set(task, [row]); }
       task.coverage = [...new Set([...task.coverage, ...r.refs])].sort(lt);
       if (r.notes) task.noteRefs = [...new Set([...(task.noteRefs ?? []), ...r.notes])];
       if (r.capped) warnings.push(`${where}: spec coverage capped at ${COVERAGE_MAX} refs`);
@@ -470,6 +526,10 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   }
   const specPaths: string[] = [];
   for (const tok of (header.spec ?? '').split(/[\s,;`()]+/)) { if (/^docs\/\S*\.md$/.test(tok)) { try { const c = checkRepoPath(tok); if (!specPaths.includes(c)) specPaths.push(c); } catch { /* refused path: not recorded */ } } }
+  if (specPaths.length >= 2) {
+    const words = specWords(specPaths);
+    for (const t of tasks) { const cl = covLines.get(t); const m = cl ? labelRefs(cl, words, t.coverage, opts.idPattern) : null; if (m) t.coverageSpecs = m; }
+  }
   let spec: string | null = null;
   if (header.spec) spec = cleanPath(header.spec.replace(/^`|`$/g, ''), 'spec', warnings);
   header.spec = spec;

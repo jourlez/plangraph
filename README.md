@@ -723,6 +723,7 @@ What was verified, and how, is in [docs/LAUNCH.md](docs/LAUNCH.md). The honest s
 - The benchmark ruling is pending: `results pending`.
 - A person's data can be removed from the current tree with a plan, but not from git history without rewriting it ([docs/ERASURE.md](docs/ERASURE.md)).
 - Format policy after 1.0: [docs/STABILITY.md](docs/STABILITY.md).
+- `ingest trace` does not read plan-level coverage tables, and a plan that names several specs labels a bare ref only by a word that leads its `;` segment and names exactly one spec's file stem (rule R-b1); a spec word in parentheses or after the refs stays `AMBIGUOUS`. A qualified ref (`stem:CA12`) always resolves; a task line written `Spec H28, CA48` without the colon is not a coverage line (write `Spec: H28, CA48`). Details in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 - Validated on one real plan by its owner (version 0.5.0); 1.0 has not been validated on a real project end to end.
 - Claude Code releases after 2.1.329 and the interactive `/plugin` menu flow are not tested; Windows is not supported.

@@ -895,3 +895,47 @@ test('Consumes names a task by its bare id only when the token is exactly a task
   assert.deepEqual(numeric.tasks[1]?.refs, [], 'a bare number is an ordinary word, never a task reference');
   assert.deepEqual(ingestPlan({ plan: numeric }).report.warnings, []);
 });
+
+// ---- wave 4: a plan that names several specs labels its coverage refs by a leading spec word (rule R-b1) ----
+const RES = 'gestion-integral-residuos', TRA = 'tramites-en-linea-integral';
+const MULTI = (...lines: string[]) => `# P\n\n**Spec:** docs/specs/${RES}.md, docs/specs/${TRA}.md\n\n### Task 1: x\n\n${lines.map((l) => `**Spec coverage:** ${l}`).join('\n')}\n`;
+const labelsOf = (...lines: string[]) => parsePlan(MULTI(...lines), PLAN_REL).tasks[0]?.coverageSpecs;
+test('R-b1: a leading spec word labels the refs of its segment and the following ones (shape A, a range inherits the label)', () => {
+  const p = parsePlan(MULTI('Residuos H48, H51; rules 36, 39; CA60, CA61–CA62.'), PLAN_REL);
+  assert.deepEqual(p.tasks[0]?.coverage, ['CA60', 'CA61', 'CA62'], 'coverage is unchanged');
+  assert.deepEqual(p.tasks[0]?.coverageSpecs, { CA60: [RES], CA61: [RES], CA62: [RES] });
+});
+test('R-b1: the spec word may change mid-line; a ref under two labels gets both stems (shape B)', () => {
+  assert.deepEqual(labelsOf('residuos H46, rules 35; CA58, CA81; Trámites rule 37, CA80, CA82.'), { CA58: [RES], CA81: [RES], CA80: [TRA], CA82: [TRA] }, 'accents ignored: trámites names tramites-en-linea-integral');
+  assert.deepEqual(labelsOf('tramites H36; CA70, CA82; residuos H47; CA59, CA70, CA82'), { CA70: [RES, TRA], CA82: [RES, TRA], CA59: [RES] });
+  assert.deepEqual(labelsOf('linea CA1'), { CA1: [TRA] }, 'any whole stem word, not only the first');
+});
+test('R-b1: a spec word in parentheses labels nothing and stops the carry (shape C)', () => {
+  assert.equal(labelsOf('CA60, CA70 (residuos); CA62, CA63 (trámites).'), undefined);
+  assert.equal(labelsOf('CA82 (residuos), CA61, CA75 (trámites).'), undefined);
+  assert.equal(labelsOf('residuos H1; CA60 (tramites); CA61'), undefined, 'the following unlabelled segment stays unlabelled');
+  assert.deepEqual(labelsOf('residuos H1; CA60 (tramites); CA61; tramites CA62'), { CA62: [TRA] }, 'a new leading word labels again');
+  assert.equal(labelsOf('residuos CA1 (tramites)'), undefined, 'a leading word with a paren spec word in the same segment');
+});
+test('R-b1: short, unknown or shared words label nothing; a 2-match word stops the carry', () => {
+  assert.equal(labelsOf('y CA1; CA2'), undefined);
+  assert.equal(labelsOf('en CA1'), undefined, 'a stem word shorter than 4 letters');
+  assert.equal(labelsOf('rules CA1'), undefined);
+  assert.equal(labelsOf('integral CA1'), undefined, 'a word of both stems');
+  assert.deepEqual(labelsOf('residuos CA1; integral CA2; CA3'), { CA1: [RES] });
+  assert.equal(labelsOf('CA1x residuos CA1'), undefined, 'the word must lead the segment');
+});
+test('R-b1: a ref also named without a label stays unlabelled; qualified refs and notes get no entry', () => {
+  assert.equal(labelsOf('residuos CA1', 'CA1'), undefined, 'a second coverage line starts unlabelled');
+  assert.deepEqual(labelsOf('residuos CA1', 'tramites CA1'), { CA1: [RES, TRA] });
+  assert.deepEqual(labelsOf(`residuos ${TRA}:CA5, CA6 (CA7 later)`), { CA6: [RES] });
+  assert.equal(labelsOf('none directly (enabling: residuos CA1)'), undefined);
+});
+test('R-b1: a plan that names one spec, or none, gets no labels', () => {
+  const one = parsePlan(`# P\n\n**Spec:** docs/specs/${RES}.md\n\n### Task 1: x\n\n**Spec coverage:** residuos CA1\n`, PLAN_REL);
+  assert.ok(!('coverageSpecs' in (one.tasks[0] as object)));
+  const none = parsePlan('# P\n\n### Task 1: x\n\n**Spec coverage:** residuos CA1\n', PLAN_REL);
+  assert.ok(!('coverageSpecs' in (none.tasks[0] as object)));
+  const twice = parsePlan(`# P\n\n**Spec:** docs/specs/${RES}.md, docs/specs/${TRA}.md\n\n### Task 1: x\n\n- Spec: residuos CA1; CA2\n`, PLAN_REL, { coverageLabels: ['Spec'] });
+  assert.deepEqual(twice.tasks[0]?.coverageSpecs, { CA1: [RES], CA2: [RES] }, 'a configured plain label reads the same way');
+});

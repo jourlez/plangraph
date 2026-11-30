@@ -282,3 +282,38 @@ test('a bad requirements.id_pattern prints BAD_PATTERN once and falls back to th
   assert.equal(await run(ok.ctx, ['trace']), 0);
   assert.ok(!ok.out.some((l) => /BAD_PATTERN/.test(l)));
 });
+
+// ---- wave 4: labels from a plan that names several specs (rule R-b1) ----
+const W = 'docs/specs/widget-ledger.md', R = 'docs/specs/gadget-rules.md';
+const ltask = (coverage: string[], labels: Record<string, string[]>, specPaths = [W, R]) => ({ ...task('sp:p/1', coverage, specPaths), labels });
+test('a label picks the one criterion of its spec among the ambiguous candidates', () => {
+  const reqs = [req('rw1', 'CA1', W), req('rr1', 'CA1', R), req('rw2', 'CA2', W), req('rr2', 'CA2', R)];
+  const r = resolveTrace({ tasks: [ltask(['CA1', 'CA2'], { CA1: ['widget-ledger'], CA2: ['gadget-rules', 'widget-ledger'] })], requirements: reqs });
+  assert.deepEqual(r.links, [{ from: 'sp:p/1', to: 'rw1' }, { from: 'sp:p/1', to: 'rr2' }, { from: 'sp:p/1', to: 'rw2' }]);
+  assert.deepEqual(r.ambiguous, []);
+});
+test('a label never changes a ref that resolves without it, and a label with no unique hit stays ambiguous', () => {
+  const once = resolveTrace({ tasks: [ltask(['CA1'], { CA1: ['gadget-rules'] })], requirements: [req('rw1', 'CA1', W)] });
+  assert.deepEqual(once.links, [{ from: 'sp:p/1', to: 'rw1' }]);
+  const miss = resolveTrace({ tasks: [ltask(['CA1'], { CA1: ['other-spec'] })], requirements: [req('rw1', 'CA1', W), req('rr1', 'CA1', R)] });
+  assert.deepEqual([miss.links, miss.ambiguous.length], [[], 1]);
+  const twoPaths = resolveTrace({ tasks: [ltask(['CA1'], { CA1: ['widget-ledger'] }, [W, 'docs/other/widget-ledger.md', R])], requirements: [req('rw1', 'CA1', W), req('ro1', 'CA1', 'docs/other/widget-ledger.md'), req('rr1', 'CA1', R)] });
+  assert.deepEqual([twoPaths.links, twoPaths.ambiguous.length], [[], 1], 'one stem, two candidates');
+  const partial = resolveTrace({ tasks: [ltask(['CA1'], { CA1: ['widget-ledger', 'other-spec'] })], requirements: [req('rw1', 'CA1', W), req('rr1', 'CA1', R)] });
+  assert.deepEqual([partial.links, partial.ambiguous.length], [[], 1], 'every labelled stem must leave exactly one hit');
+});
+test('ingest trace links refs labelled by a leading spec word in a plan that names several specs', async () => {
+  const f = await fixture();
+  f.put(W, '# Widget Ledger\n\n## Acceptance criteria\n\n- CA1: Every copy is counted.\n- CA2: The count is kept.\n');
+  f.put(R, '# Gadget Rules\n\n## Acceptance criteria\n\n- CA1: A gadget has a rule.\n- CA2: A rule is checked.\n');
+  for (const s of [W, R]) assert.equal(await run(f.ctx, ['requirements', s]), 0);
+  f.put(PLAN_REL, `# Widget Sync Implementation Plan\n\n**Spec:** ${W}, ${R}\n\n### Task 1: Copy\n\n**Spec coverage:** ledger H1; CA1; rules CA2\n\n### Task 2: Plumbing\n\n**Spec coverage:** none directly (enabling: H2)\n\n### Task 3: Later\n\n**Spec coverage:** CA1, CA2 (ledger)\n\n### Task 4: Audit\n\n**Spec coverage:** gadget H4; CA1\n`);
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.equal(f.out[0], 'traced 3 link(s), 0 unresolved, 2 ambiguous; covered 3 of 9 requirement(s)');
+  const reqs = openStore({ dir: f.dir, root: f.root }).readKind('requirement', { defaults: false });
+  const idOf = (ref: string, spec: string) => String(reqs.find((r) => r.ref === ref && String(r.source).startsWith(`${spec}#`))?.id);
+  assert.deepEqual(f.links().filter((l) => l.from === 'sp:widget-sync/1').map((l) => l.to).sort(), [idOf('CA1', W), idOf('CA2', R)].sort());
+  assert.deepEqual(f.links().filter((l) => l.from === 'sp:widget-sync/4').map((l) => l.to), [idOf('CA1', R)], 'the label carries to the next segment');
+  assert.ok(f.out.includes(`AMBIGUOUS sp:widget-sync/3 CA1 (candidates ${[idOf('CA1', W), idOf('CA1', R)].sort().join(', ')})`), f.out.join('\n'));
+});

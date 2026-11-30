@@ -8,6 +8,8 @@ import { parseRequirementsDoc } from '../lib/ingest/requirements.ts';
 import { scaling } from './helpers/perf.ts';
 
 const T1 = '\n### Task 1: x\n';
+// a plan header that names two specs (rule R-b1)
+const MS = '# P\n**Spec:** docs/specs/gestion-integral-residuos.md, docs/specs/tramites-en-linea.md\n### Task 1: x\n';
 const FAMILIES: Record<string, (n: number) => unknown> = {
   h1Spaces: (n) => parsePlan(`# a${' '.repeat(n)}b${T1}`, 'p.md'),
   h1Hashes: (n) => parsePlan(`# a ${'#'.repeat(n)} x${T1}`, 'p.md'),
@@ -39,6 +41,11 @@ const FAMILIES: Record<string, (n: number) => unknown> = {
   consumesBareRun: (n) => parsePlan(`# P\n### Task A-1: x\n### Task A-2: y\n**Interfaces:**\n- Consumes: ${'A-'.repeat(n / 2)}1\n`, 'p.md'),
   reqWrapped: (n) => parseRequirementsDoc(`# G\n\n## Acceptance criteria\n\n- CA1: x\n${'  more wrapped text.\n'.repeat(n / 84)}`, 'docs/g.md'),
   reqWrappedRows: (n) => parseRequirementsDoc(`# G\n\n## Acceptance criteria\n\n${Array.from({ length: n / 128 }, (_, i) => `1. CA${i + 1}: Row\n   wrapped ${i}.\n`).join('')}`, 'docs/g.md'),
+  // wave 4: rule R-b1 in a plan that names two specs, many lines so the work is not hidden by the 4000-character line cut: `;` segments, paren
+  // spec words, long words and a long word run
+  multiSemis: (n) => parsePlan(`${MS}${'**Spec coverage:** residuos CA1;;; CA2 (tramites); linea CA3\n'.repeat(n / 64)}`, 'p.md'),
+  multiWords: (n) => parsePlan(`${MS}**Spec coverage:** ${'residuos '.repeat(n / 9)}CA1\n`, 'p.md'),
+  multiParens: (n) => parsePlan(`${MS}**Spec coverage:** ${'(residuos; '.repeat(n / 11)}CA1\n`, 'p.md'),
   ledgerDots: (n) => parseLedger(`Task ${'1.'.repeat(n / 2)}`, 'l'),
   ledgerTabs: (n) => parseLedger(`Task${'\t'.repeat(n)}1: complete`, 'l'),
   ledgerId: (n) => parseLedger(`# SDD ledger \u2014 plan: a${' '.repeat(n)}b\n`, 'l'),
