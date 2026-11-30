@@ -33,8 +33,8 @@ const bigTracker = (n: number): Runner => async (argv) => {
   return { code: 0, out: `HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ issues, ...(last ? {} : { nextPageToken: `p${at + 1}` }), isLast: last })}`, err: '' };
 };
 
-interface Opts { runner?: Runner; config?: object; shallow?: boolean }
-function project({ runner = jiraPages(), config = {}, shallow = false }: Opts = {}) {
+interface Opts { runner?: Runner; config?: object; shallow?: boolean; files?: Record<string, string> }
+function project({ runner = jiraPages(), config = {}, shallow = false, files = {} }: Opts = {}) {
   const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-takeover-'))); bases.push(parent);
   const root = path.join(parent, 'widgets');
   const repo = makeRepo({ dir: root });
@@ -45,6 +45,7 @@ function project({ runner = jiraPages(), config = {}, shallow = false }: Opts = 
     'docs/adr/0001-use-postgres.md': '---\nstatus: accepted\ndate: 2024-03-02\naffects: [src/api/**, gone/**]\n---\n# 1. Use PostgreSQL\n\n## Decision\n\nWe use PostgreSQL.\n',
     'docs/requirements.md': fx('ingest', 'requirements.md'),
     'docs/superpowers/plans/2026-11-20-widget-export.md': fx('superpowers', 'plans', '2026-11-20-widget-export.md'),
+    ...files,
   } });
   for (let i = 0; i < 6; i++) repo.commit({ who: i % 2 ? BEN : ANA, message: `ABC-${(i % 3) + 1} change ${i}`, files: { 'src/api/handler.ts': `export const a = ${i + 2};\n`, 'src/core/store.ts': `export const s = ${i + 2};\n` } });
   if (shallow) { // a clone with its history cut off: .git/shallow names the cut commit
@@ -232,4 +233,41 @@ test('a 20,000-ticket tracker is capped, reported and still completes', { skip: 
   assert.equal(p.state().capped, true);
   assert.ok((p.data.at(-1) as { gaps: string[] }).gaps.includes('tracker history beyond the fetch caps'));
   assert.ok(p.state().done.includes('report'));
+});
+
+const SPEC_TABLE = (id: string): string => `# ${id} spec\n\n## 8. Criterios de aceptación\n\n| Id | Criterio | Historia |\n| --- | --- | --- |\n| CA1 | El sistema guarda el registro. | H1 |\n| CA2 | El sistema avisa al usuario. | H1 |\n`;
+const TINY_PLAN = (n: number): string => `# Tiny ${n} Implementation Plan\n\n### Task 1: Work ${n}\n\n**Files:**\n- Create: \`src/t${n}.ts\`\n`;
+
+test('takeover ingests every markdown file of docs/specs as a requirements document', async () => {
+  const p = project({ files: { 'docs/specs/alpha.md': SPEC_TABLE('alpha'), 'docs/specs/beta.md': SPEC_TABLE('beta') } });
+  assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
+  const refs = readNodeKind(p.ctx, 'requirement').filter((n) => typeof n.ref === 'string');
+  assert.equal(refs.length, 4, 'two specs, two criteria each, no collision between the two CA1');
+  assert.deepEqual(p.state().failed, []);
+});
+
+test('a spec file with no criteria adds no criterion', async () => {
+  const p = project({ files: { 'docs/specs/README.md': '# Specs\n\nThis folder holds the specs.\n', 'docs/specs/alpha.md': SPEC_TABLE('alpha') } });
+  assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
+  assert.equal(readNodeKind(p.ctx, 'requirement').filter((n) => typeof n.ref === 'string').length, 2);
+});
+
+test('takeover ingests more than 50 plans', async () => {
+  const files: Record<string, string> = {};
+  for (let i = 1; i <= 55; i++) files[`docs/superpowers/plans/2026-11-2${i % 10}-tiny-${String(i).padStart(2, '0')}.md`] = TINY_PLAN(i);
+  const p = project({ files });
+  assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
+  const epics = openStore(p.ctx).readKind('ticket', { defaults: false }).filter((t) => /^sp:[^/]*tiny-/.test(String(t.key)) && !String(t.key).includes('/'));
+  assert.equal(epics.length, 55);
+});
+
+test('a cap on plans and on requirement documents is reported, never silent', async () => {
+  const files: Record<string, string> = { 'docs/specs/a.md': SPEC_TABLE('a'), 'docs/specs/b.md': SPEC_TABLE('b'), 'docs/specs/c.md': SPEC_TABLE('c') };
+  for (let i = 1; i <= 5; i++) files[`docs/superpowers/plans/2026-11-2${i}-tiny-${i}.md`] = TINY_PLAN(i);
+  const p = project({ files });
+  (p.hooks as { caps?: object }).caps = { docs: 2, plans: 3 };
+  assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
+  const sk = p.state().skipped ?? [];
+  assert.ok(sk.some((x) => x.step === 'plans' && /3 more plan\(s\) not read \(cap 3\)/.test(x.reason)), JSON.stringify(sk));
+  assert.ok(sk.some((x) => x.step === 'docs' && /2 more requirement document\(s\) not read \(cap 2\)/.test(x.reason)), JSON.stringify(sk));
 });

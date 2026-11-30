@@ -40,11 +40,14 @@ interface Checkpoint {
 const FILE = 'cache/takeover.json';
 const NEEDS: Partial<Record<Step, Step>> = { links: 'scan', check: 'build', map: 'build', 'docs-build': 'build' };
 const SKIP = Symbol('skip');
+/** Folders whose Markdown files are specifications: every file is read as a requirements document (a file with no criteria adds none). */
+const SPEC_DIRS = ['docs/specs', 'docs/spec', 'docs/specifications'];
+const MAX_REQ_DOCS = 200, MAX_PLANS = 300;
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 type Outcome = void | { skip: string } | typeof SKIP;
 type Opts = { from?: string; skip?: string[]; 'no-fetch'?: boolean };
 /** Test seam, never set by the shell: a throw from afterStep aborts the run exactly as a kill would (the checkpoint of the finished step is already on disk). */
-type Hooks = { afterStep?: (step: string) => void };
+type Hooks = { afterStep?: (step: string) => void; caps?: { docs?: number; plans?: number } };
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const one = (e: unknown): string => oneLine(String((e as { message?: unknown } | null)?.message ?? e).split('\n')[0], 200);
@@ -128,18 +131,26 @@ const BODIES: Record<Step, Body> = {
     if (isShallow(ctx.git)) return { skip: 'shallow clone' };
     must(await run(ctx, ingestCmds, 'ingest', ['git'], { repo: repoId(ctx) }), 'ingest git');
   },
-  async docs({ ctx }) {
-    const reqs = [...mdIn(path.join(ctx.root, 'docs', 'requirements'), /\.md$/i), ...mdIn(path.join(ctx.root, 'docs'), /^(requirements|prd)[^/]*\.md$/i), ...mdIn(ctx.root, /^(requirements|prd)[^/]*\.md$/i)].slice(0, 20);
+  async docs({ ctx, state }) {
+    const hk = (ctx as Ctx & { takeoverHooks?: Hooks }).takeoverHooks?.caps, cap = hk?.docs ?? MAX_REQ_DOCS;
+    const all = [...new Set([
+      ...mdIn(path.join(ctx.root, 'docs', 'requirements'), /\.md$/i), ...mdIn(path.join(ctx.root, 'docs'), /^(requirements|prd)[^/]*\.md$/i), ...mdIn(ctx.root, /^(requirements|prd)[^/]*\.md$/i),
+      ...SPEC_DIRS.flatMap((d) => mdIn(path.join(ctx.root, d), /\.md$/i)),
+    ])];
+    const reqs = all.slice(0, cap);
     const adr = ['docs/adr', 'docs/decisions', 'doc/adr', 'adr'].some((d) => { try { return fs.statSync(path.join(ctx.root, d)).isDirectory(); } catch { return false; } });
     if (!reqs.length && !adr) return SKIP;
     if (adr) must(await run(ctx, ingestCmds, 'ingest', ['docs']), 'ingest docs');
-    for (const f of reqs) must(await run(ctx, ingestCmds, 'ingest', ['requirements', relOf(ctx, f)]), 'ingest requirements');
+    if (reqs.length) must(await run(ctx, ingestCmds, 'ingest', ['requirements', ...reqs.map((f) => relOf(ctx, f))]), 'ingest requirements');
+    if (all.length > reqs.length) (state.skipped ??= []).push({ step: 'docs', reason: `${all.length - reqs.length} more requirement document(s) not read (cap ${cap})` });
   },
-  async plans({ ctx }) {
-    const plans = mdIn(path.join(ctx.root, 'docs', 'superpowers', 'plans'), /\.md$/i).slice(0, 50);
+  async plans({ ctx, state }) {
+    const hk = (ctx as Ctx & { takeoverHooks?: Hooks }).takeoverHooks?.caps, cap = hk?.plans ?? MAX_PLANS;
+    const all = mdIn(path.join(ctx.root, 'docs', 'superpowers', 'plans'), /\.md$/i), plans = all.slice(0, cap);
     if (!plans.length) return SKIP;
     let bad: string | undefined;
     for (const f of plans) { try { must(await run(ctx, integrationCmds, 'ingest plan', [relOf(ctx, f)]), 'sp-ingest'); } catch (e) { bad ??= one(e); } }
+    if (all.length > plans.length) (state.skipped ??= []).push({ step: 'plans', reason: `${all.length - plans.length} more plan(s) not read (cap ${cap})` });
     if (bad) throw new Error(bad);
   },
   async fetch(r) {
