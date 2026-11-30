@@ -172,13 +172,14 @@ plangraph setup init   # runs
 
 ```text
 initialised .plangraph: edit config.json, then fill the plan with `plangraph setup takeover` (an existing project) or `plangraph ingest plan PLAN` (a plan document), then `plangraph maintain build`
+added /docs/plangraph/ to .gitignore
 suggested lines for this repo's CLAUDE.md (printed only, nothing written):
 ## Plan questions
 Use `plangraph` for plan questions (ticket, status, try, check); do not read .plangraph/*.jsonl or the index.
 Run `plangraph explain` for the full command list.
 ```
 
-   It writes `config.json`, `format.json` (format 2, entity storage), the generic learnings and a `.gitignore` for the cache, the index and the staging directory. It writes no `.gitattributes`, no git config and no CLAUDE.md (it prints the lines to add). Use `.plangraphrc` (`{"dir": "docs/plan-graph"}`) for another directory.
+   It writes `config.json`, `format.json` (format 2, entity storage), the generic learnings and a `.gitignore` for the cache, the index and the staging directory, and adds the generated documents directory to the repository `.gitignore` (the `added` line). It writes no `.gitattributes`, no git config and no CLAUDE.md (it prints the lines to add). Use `.plangraphrc` (`{"dir": "docs/plan-graph"}`) for another directory.
 
 2. Ingest the plan document. `--owner` and `--sprint` place the tasks that have no slot yet:
 

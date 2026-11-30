@@ -596,7 +596,7 @@ test('--owner and --sprint go together; seeding never clobbers rows and warns wi
 test('parser warnings are printed inside an untrusted sp-plan fence with -v', () => {
   const root = repo({ ledger: 'none', plan: fx('negative/7-bad-paths.md') });
   const r = run(root, 'ingest', 'plan', PLAN_REL, '-v'); assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /<untrusted src="sp-plan" n="" len="\d+">\n(?:.*refused path.*\n){2}<\/untrusted>/);
+  assert.match(r.stdout, /<untrusted src="sp-plan" n="[0-9a-f]{8}" len="\d+">\n(?:.*refused path.*\n){2}<\/untrusted>/);
   assert.doesNotMatch(r.stdout, /^warning: .*refused path/m);
   const q = run(root, 'ingest', 'plan', PLAN_REL); assert.doesNotMatch(q.stdout, /untrusted|refused path/);
 });

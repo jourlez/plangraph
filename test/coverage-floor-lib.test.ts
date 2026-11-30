@@ -126,12 +126,12 @@ test('rtm: no extras at all gives no rows; links alone name their requirements',
   assert.deepEqual(rows.map((r) => [r.requirement, r.status, r.tasks.map((t) => t.key)]), [['R2', 'proposed', ['sp:a', 'sp:b']]]);
 });
 
-test('rtm: implemented without proof, verified with a pr or test proof, and merged is passed to the state machine', () => {
+test('rtm: implemented without proof or with a pr only, verified with a test proof, and merged is passed to the state machine', () => {
   const links = [S('sp:a', 'R1'), S('sp:b', 'R2'), S('sp:c', 'R3')];
   const events = [...done('sp:a', ['note:x']), ...done('sp:b', ['test:t1']), ...done('sp:c', ['pr:o/r#1'])];
   const st = (merged?: (r: string) => boolean) => Object.fromEntries(rtm(rmodel, events, { links, ...(merged ? { merged } : {}) }).map((r) => [r.requirement, r.status]));
-  assert.deepEqual(st(), { R1: 'implemented', R2: 'verified', R3: 'verified' });
-  assert.deepEqual(st(() => true), { R1: 'implemented', R2: 'verified', R3: 'verified' });
+  assert.deepEqual(st(), { R1: 'implemented', R2: 'verified', R3: 'implemented' }, 'a pr: is delivery evidence, not verification (2.1.1)');
+  assert.deepEqual(st(() => true), { R1: 'implemented', R2: 'verified', R3: 'implemented' });
 });
 
 test('rtm: a requirement whose only task is skipped is proposed, not implemented; an unlinked declared one is an orphan', () => {

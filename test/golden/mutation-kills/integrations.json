@@ -1777,7 +1777,7 @@
  "sp-neg-6-duplicate-id.md": {
   "plan": {
    "(error)": "IngestError",
-   "message": "duplicate task id 2 (lines 57 and 73)"
+   "message": "6-duplicate-id.md: duplicate task id 2 (lines 57 and 73)"
   },
   "ledger": {
    "plan": null,
@@ -2722,7 +2722,7 @@
   "drop86 7b6232948a39bfcb",
   "drop87 7fe0f366a4e6a9e2",
   "crlf 7fe0f366a4e6a9e2",
-  "double 5f1f742f84dfd4c3",
+  "double 527ea4a175789636",
   "half 936804d65c31f251",
   "empty bd16c1aa6129e99b"
  ],

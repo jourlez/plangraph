@@ -33,7 +33,7 @@ function docsBuild(ctx: Ctx, args: Args<V>): number {
     throw e;
   }
   if (res.violations.length > 0) {
-    for (const v of res.violations) ctx.io.err(`${v.code} ${oneLine(v.id, 60)} ${v.kind} at line ${v.line}`);
+    for (const v of res.violations) ctx.io.err(`${v.code} ${oneLine(v.id, 60)} ${v.kind} at line ${v.line}${v.key === undefined ? '' : ` (the summary of ${oneLine(v.key, 80)})`}`);
     return 2;
   }
   for (const r of res.refused) ctx.io.err(`refused ${oneLine(r.path, 120)} ${oneLine(r.id, 60)} ${r.reason}`);

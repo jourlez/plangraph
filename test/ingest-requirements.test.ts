@@ -252,7 +252,7 @@ test('criteria inside a Requirements section keep the ids they had before criter
   const doc = '# Orders Demo\n\n## Requirements\n\n### Acceptance criteria\n\n- AC-1: The system shall hold an order over the limit.\n- AC-2: A held order is listed for review.\n';
   const r = parseRequirementsDoc(doc, 'docs/spec.md');
   assert.deepEqual(r.nodes.map((n) => [n.id, n.kind, n.ref]), [['R-7eb016', 'free', undefined], ['R-b75791', 'free', undefined]]);
-  assert.equal(r.problems.length, 0);
+  assert.deepEqual(r.problems.map((p) => p.code), ['CRITERIA_TAKEN'], '2.1.1: the rows went to the older reading, and that is said (no silent NO_CRITERIA)');
 });
 
 test('a criterion bullet that is an EARS sentence keeps its EARS id; the other rows are criteria', () => {

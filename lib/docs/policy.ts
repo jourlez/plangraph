@@ -4,9 +4,10 @@ import type { Model } from '../model.ts';
 import type { Extras } from './types.ts';
 type DataClass = 'names' | 'tracker_text' | 'authors';
 export type DataPolicy = { include: ReadonlySet<DataClass> };
-export type Violation = { code: 'D24_VIOLATION' | 'DATA_CLASS_VIOLATION'; kind: string; line: number };
+/** key: for a tracker_text finding, the ticket whose summary the line holds (a key is printed in documents anyway). */
+export type Violation = { code: 'D24_VIOLATION' | 'DATA_CLASS_VIOLATION'; kind: string; line: number; key?: string };
 /** Values a document must not print unless the policy lists their class. */
-export type Known = { names?: readonly string[]; texts?: readonly string[]; authors?: readonly string[] };
+export type Known = { names?: readonly string[]; texts?: readonly string[]; authors?: readonly string[]; textKeys?: ReadonlyMap<string, string> };
 
 const CLASSES: readonly string[] = ['names', 'tracker_text', 'authors'];
 /** The policy from the `docs.include` config list (unknown entries ignored). Default: empty. */
@@ -73,18 +74,26 @@ export function scanDocs(text: string, policy: DataPolicy, known: Known = {}): V
   const tests = classTests(policy, known);
   text.split('\n').forEach((line, i) => {
     for (const k of d24Kinds(line)) out.push({ code: 'D24_VIOLATION', kind: k, line: i + 1 });
-    for (const [kind, hit] of tests) if (hit(line)) out.push({ code: 'DATA_CLASS_VIOLATION', kind, line: i + 1 });
+    for (const [kind, hit] of tests) {
+      if (!hit(line)) continue;
+      const key = kind === 'tracker_text' ? known.texts?.find((t) => t.length >= 8 && line.includes(t)) : undefined; // only on a finding: the loop is not on the clean path
+      const k = key === undefined ? undefined : known.textKeys?.get(key);
+      out.push({ code: 'DATA_CLASS_VIOLATION', kind, line: i + 1, ...(k === undefined ? {} : { key: k }) });
+    }
   });
   return out;
 }
 
-/** What the data-class scan must not see in a document under this policy: owners, ticket summaries and history authors. */
+/** What the data-class scan must not see in a document under this policy: owners, ticket summaries and history authors. A summary that equals a
+ * ticket key, or a plan slug (`sp:<summary>` is a key: the epic of a plan without a title), is not tracker text: keys are printed in documents. */
 export function knownOf(model: Model, extras: Extras): Known {
   const names = new Set<string>();
   for (const p of model.sched.values()) if (p.owner) names.add(p.owner);
   for (const t of model.tickets.values()) if (t.v2_owner) names.add(t.v2_owner);
-  const texts = [...model.tickets.values()].map((t) => t.summary).filter((s): s is string => typeof s === 'string');
+  const keys = new Set(model.tickets.keys()), textKeys = new Map<string, string>();
+  for (const t of [...model.tickets.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))) if (typeof t.summary === 'string' && !keys.has(t.summary) && !keys.has(`sp:${t.summary}`) && !textKeys.has(t.summary)) textKeys.set(t.summary, t.key);
+  const texts = [...model.tickets.values()].map((t) => t.summary).filter((s): s is string => typeof s === 'string' && !keys.has(s) && !keys.has(`sp:${s}`));
   const authors = new Set<string>();
   for (const m of extras.modules ?? []) for (const a of m.authors ?? []) authors.add(a);
-  return { names: [...names].sort(), texts: texts.sort(), authors: [...authors].sort() };
+  return { names: [...names].sort(), texts: texts.sort(), authors: [...authors].sort(), textKeys };
 }

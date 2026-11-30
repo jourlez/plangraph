@@ -230,14 +230,16 @@ function docsIgnoreLine(cfgFile: string): string | null {
   if (p.startsWith('/') || /^[A-Za-z]:/.test(p) || p.split('/').includes('..') || p === '.' || /[\0\r\n]/.test(p)) return null; // docs-build refuses it too
   return `/${p}/`;
 }
-function ignoreDocsOut(ctx: Ctx, cfgFile: string): void {
+/** Adds the docs line to the repository root .gitignore; returns the line when it wrote it (setup init prints it), else null. */
+function ignoreDocsOut(ctx: Ctx, cfgFile: string): string | null {
   const line = docsIgnoreLine(cfgFile);
-  if (!line) return;
+  if (!line) return null;
   const gi = path.join(ctx.root, '.gitignore'), old = fs.existsSync(gi) ? readCapped(gi, 1024 * 1024) : null;
   const bare = line.slice(1, -1), have = new Set((old ?? '').split(/\r?\n/).map((l) => l.trim()));
-  if ([line, `${bare}/`, `/${bare}`, bare].some((l) => have.has(l))) return;
+  if ([line, `${bare}/`, `/${bare}`, bare].some((l) => have.has(l))) return null;
   const eol = old !== null && old.includes('\r\n') ? '\r\n' : '\n';
   writeState(ctx, gi, `${old ?? ''}${old === null || old === '' || old.endsWith('\n') ? '' : eol}${line}${eol}`);
+  return line;
 }
 async function init(ctx: Ctx): Promise<number> {
   const S = await import('../../lib/store.ts'), dir = ctx.dir, cfg = path.join(dir, 'config.json'), fmt = path.join(dir, S.FORMAT_FILE);
@@ -248,7 +250,7 @@ async function init(ctx: Ctx): Promise<number> {
   const store = openStore(ctx), existing = !missing(cfg) || store.exists('ticket'); // a plangraph that was set up before: init must not read as a first set-up
   precheckTargets(ctx, [gi, path.join(ctx.root, '.gitignore')]);
   if (missing(cfg)) writeState(ctx, cfg, `${JSON.stringify(CONFIG, null, 2)}\n`);
-  ignoreDocsOut(ctx, cfg);
+  const docsLine = ignoreDocsOut(ctx, cfg); // printed below: everything init does not print, it did not do
   if (!store.exists('learning') && fs.existsSync(SEED)) store.writeText('learning', readCapped(SEED, 1024 * 1024));
   // Only ADD the lines init needs (cache, index and its SQLite sidecars, staging): every user line in an existing .gitignore stays, in order, byte for
   // byte; the missing lines are appended in IGNORE_LINES order with the file's own line ending; nothing is written when all are there.
@@ -265,6 +267,7 @@ async function init(ctx: Ctx): Promise<number> {
   if (missing(fmt)) { try { S.writeFormat(dir, { format_version: S.FORMAT_VERSION, min_reader: S.FORMAT_VERSION, storage: 'entity' }); changes.push('created format.json'); } catch (e) { refuseWrite(e); } }
   if (existing) ctx.io.out(`already initialised: ${rel(ctx, dir)} (${changes.length ? changes.join('; ') : 'no changes'})`);
   else ctx.io.out(`initialised ${rel(ctx, dir)}: edit config.json, then fill the plan with \`plangraph setup takeover\` (an existing project) or \`plangraph ingest plan PLAN\` (a plan document), then \`plangraph maintain build\``);
+  if (docsLine) ctx.io.out(`added ${oneLine(docsLine, 200)} to .gitignore`); // the repository root one; docs.out is config text: one sanitized line
   // Print-only: plangraph never writes a repo's CLAUDE.md. Shown until a CLAUDE.md carries the steer.
   if (!claudeSteer(ctx).steered) ctx.io.outBlock(["suggested lines for this repo's CLAUDE.md (printed only, nothing written):", ...claudeSnippet(rel(ctx, dir))]);
   return 0;

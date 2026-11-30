@@ -217,7 +217,7 @@ test('I7 an H1 change that gives most criteria new ids prints ID_CHANGED once', 
   const f = await fixture();
   f.put('docs/specs/a.md', SPEC_A.replace('# Widget Sync', '# Widget Sync Two'));
   assert.equal(await run(f.ctx, ['requirements', 'docs/specs/a.md']), 0);
-  assert.equal(f.out.filter((l) => l === 'ID_CHANGED docs/specs/a.md 3').length, 1, f.out.join('\n'));
+  assert.equal(f.out.filter((l) => l === 'ID_CHANGED docs/specs/a.md 3: run ingest requirements docs/specs/a.md --prune, then ingest trace').length, 1, f.out.join('\n'));
   f.out.length = 0;
   assert.equal(await run(f.ctx, ['requirements', 'docs/specs/a.md']), 0);
   assert.ok(!f.out.some((l) => l.startsWith('ID_CHANGED')), 'a second run is quiet');
@@ -231,7 +231,7 @@ test('I8 ingest requirements takes several documents: one summary each, the same
   assert.equal(await run(one.ctx, ['requirements', 'docs/specs/b.md']), 0);
   assert.equal(await run(one.ctx, ['requirements', 'docs/specs/c.md']), 0);
   assert.equal(await run(many.ctx, ['requirements', 'docs/specs/b.md', 'docs/specs/c.md', 'docs/specs/b.md']), 0);
-  assert.deepEqual(many.out, ['ingested 1 requirement(s) (created 1, changed 0, same 0)', 'ingested 2 requirement(s) (created 2, changed 0, same 0)']);
+  assert.deepEqual(many.out, ['docs/specs/b.md: ingested 1 requirement(s) (created 1, changed 0, same 0)', 'docs/specs/c.md: ingested 2 requirement(s) (created 2, changed 0, same 0)'], 'several documents: each summary names its document (2.1.1)');
   const ids = (f: typeof one) => openStore({ dir: f.dir, root: f.root }).readKind('requirement', { defaults: false }).map((r) => `${r.id} ${r.source}`).sort();
   assert.deepEqual(ids(many), ids(one));
 });

@@ -19,6 +19,7 @@ const REPO_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 
 const MAX_DOC_READ = 1024 * 1024;
 const MAX_LINES = 20;
+const SHIFTED_SHOWN = 5; // REF_SHIFTED lines per document; the rest are counted
 const DOC_DIRS = ['docs/adr', 'docs/decisions', 'doc/adr', 'adr'];
 
 async function git(ctx: Ctx, args: Args<Opts>): Promise<number> {
@@ -191,15 +192,19 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const real = (file: string): string => fs.realpathSync.native(path.resolve(ctx.root, checkRepoPath(file)));
   const sameFile = (a: string, b: string): boolean => { try { return real(a) === real(b); } catch { return false; } };
   const popts = { ...(typeof o.criteria_heading === 'string' ? { headingPattern: o.criteria_heading } : {}), ...(typeof o.id_pattern === 'string' ? { idPattern: o.id_pattern } : {}) };
-  const runs = docs.map(({ rel, text }) => ({ rel, r: parseRequirementsDoc(text, rel, popts), c: { created: 0, changed: 0, same: 0 }, ids: new Set<string>(), clashes: [] as string[], gone: [] as Node[], moved: 0 }));
+  const runs = docs.map(({ rel, text }) => ({ rel, r: parseRequirementsDoc(text, rel, popts), c: { created: 0, changed: 0, same: 0 }, ids: new Set<string>(), clashes: [] as string[], gone: [] as Node[], moved: 0, shifted: [] as string[] }));
   updateNodes(ctx, (t) => { // the requirements on disk are read once and rewritten under the store lock
     const existing = new Map(t.read('requirement').map((n) => [n.id, n] as const));
     for (const run of runs) {
       const { rel, r, c, ids, clashes } = run;
       const mine = (n: Node): boolean => typeof n.source === 'string' && (n.source === rel || n.source.startsWith(`${rel}#`));
       // an H1 change gives the criteria new ids: the refs this document already holds under another id (same document, not dropped)
-      const before = new Map<string, string>();
-      for (const n of existing.values()) if (mine(n) && typeof n.ref === 'string' && n.status !== 'dropped') before.set(n.ref, n.id);
+      const before = new Map<string, string>(), oldText = new Map<string, string>(); // ref -> id, and the text before this run (REF_SHIFTED)
+      for (const n of existing.values()) if (mine(n) && typeof n.ref === 'string' && n.status !== 'dropped') { before.set(n.ref, n.id); if (typeof n.text === 'string') oldText.set(n.ref, n.text); }
+      // a criterion whose new text is the old text of another ref of this document: criteria were inserted or renumbered (the nodes are still updated)
+      const byText = new Map<string, string>();
+      for (const [ref, txt] of [...oldText].sort((a, b) => sorted(a[0], b[0]))) if (!byText.has(txt)) byText.set(txt, ref);
+      for (const n of r.nodes) { if (typeof n.ref !== 'string' || typeof n.text !== 'string' || oldText.get(n.ref) === n.text) continue; const was = byText.get(n.text); if (was !== undefined && was !== n.ref) run.shifted.push(`${n.ref}\u0000${was}`); }
       let crit = 0, fresh = 0;
       for (const n of r.nodes) {
         const old = existing.get(n.id);
@@ -211,20 +216,24 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
         c[t.write('requirement', merged)]++;
         existing.set(merged.id, merged);
       }
-      if (run.moved && fresh * 2 > crit) clashes.push(`ID_CHANGED ${oneLine(rel, 100)} ${run.moved}`); else run.moved = 0;
+      if (run.moved && fresh * 2 > crit) { clashes.push(`ID_CHANGED ${oneLine(rel, 100)} ${run.moved}: run ingest requirements ${oneLine(rel, 100)} --prune, then ingest trace`); run.shifted = []; } else run.moved = 0; // new ids: nothing shifted in place
       run.gone = [...existing.values()].filter((n) => mine(n) && !ids.has(n.id) && n.status !== 'dropped');
       if (args.values.prune) for (const n of run.gone) { const d = { ...n, status: 'dropped' }; t.write('requirement', d); existing.set(n.id, d); }
     }
   });
-  const bad = badConfig(o, ['criteria_heading', 'id_pattern']);
-  for (const [i, { rel, r, c, ids, clashes, gone }] of runs.entries()) {
-    ctx.io.out(`ingested ${ids.size} requirement(s) (created ${c.created}, changed ${c.changed}, same ${c.same})`);
+  const bad = badConfig(o, ['criteria_heading', 'id_pattern']), many = runs.length > 1;
+  for (const [i, { rel, r, c, ids, clashes, gone, shifted }] of runs.entries()) {
+    // several documents: each summary names its document (sanitized, one line); one document prints as before
+    ctx.io.out(`${many ? `${oneLine(rel, 100)}: ` : ''}ingested ${ids.size} requirement(s) (created ${c.created}, changed ${c.changed}, same ${c.same})`);
     if (i === 0) for (const l of bad) ctx.io.out(l); // once per run, the key name only
     // problem lines carry the document path (a name the caller chose, possibly from data): fenced, as ingest trace does
-    const lines = [...r.problems.map((p) => `${p.code} ${oneLine(rel, 100)}${p.ref === undefined ? '' : ` ${oneLine(p.ref, 64)}`}`), ...clashes];
+    const sh = shifted.sort(sorted), lines = [...r.problems.map((p) => `${p.code} ${oneLine(rel, 100)}${p.ref === undefined ? '' : ` ${oneLine(p.ref, 64)}`}`), ...clashes,
+      ...sh.slice(0, SHIFTED_SHOWN).map((x) => { const [a, b] = x.split('\u0000'); return `REF_SHIFTED ${oneLine(rel, 100)} ${oneLine(a, 64)} ${oneLine(b, 64)}`; })];
     if (lines.length) ctx.io.outBlock(fenceBlock('ingest-requirements', lines));
+    if (sh.length > SHIFTED_SHOWN) ctx.io.out(`... ${sh.length - SHIFTED_SHOWN} more REF_SHIFTED`);
     if (args.values.prune) { if (gone.length) ctx.io.out(`dropped ${gone.length}`); } else if (gone.length) ctx.io.out(`${gone.length} requirement(s) missing from the document, kept (run with --prune to drop them)`);
   }
+  if (many && !runs.some((x) => x.r.criteriaHeading)) ctx.io.out('hint: no document has a criteria heading (default: "Acceptance criteria" or "Criterios de aceptación", optionally numbered); set requirements.criteria_heading in .plangraph/config.json for another heading');
   return 0;
 }
 
@@ -234,7 +243,8 @@ type LinkRow = Record<string, unknown> & { from?: unknown; from_type?: unknown; 
 const showRef = (r: string): string => { const c = r.lastIndexOf(':'); return c > 0 ? `${oneLine(r.slice(0, c), 100)}:${oneLine(r.slice(c + 1), 40)}` : oneLine(r, 40); }; // a ref has no ':', a URL qualifier may
 // Problem lines of `ingest trace`, grouped by type in this order. Without -v or --json each type that occurs shows at most PER_TYPE lines (fewer
 // when needed to keep every type and its `... N more TYPE` line within the SCREEN lines of plain output: src/cli.ts OUTPUT_LIMIT); -v and --json show all.
-const PROBLEM_ORDER = ['AMBIGUOUS', 'UNRESOLVED', 'NOTE_REF', 'NO_REFS', 'PLAN_MISSING', 'PLAN_UNREADABLE'], PER_TYPE = 10, SCREEN = 40;
+const PROBLEM_ORDER = ['AMBIGUOUS', 'UNRESOLVED', 'DROPPED_REF', 'NOTE_REF', 'MIXED_REF', 'SPEC_UNKNOWN', 'NO_REFS', 'PLAN_MISSING', 'PLAN_UNREADABLE'], PER_TYPE = 10, SCREEN = 40;
+const ALSO_SHOWN = 3, ORPHAN_STEMS = 10; // stems named on an UNRESOLVED hint; stems on the `orphans by spec` line
 /** The most lines per type (at most PER_TYPE, at least 1) such that the fence (2 lines), the shown lines and one `more` line per cut type fit in `room`. */
 function problemBudget(sizes: number[], room: number): number {
   if (room === Infinity) return Infinity;
@@ -255,7 +265,9 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const store = openStore(ctx);
   const [ticketRows, refRows, reqRows] = store.readKinds(['ticket', 'ref', 'requirement'], { defaults: false });
   const tickets = new Set((ticketRows ?? []).map((t) => str(t.key)).filter(Boolean));
-  const requirements = (reqRows ?? []).filter((r) => r.status !== 'dropped' && str(r.id)).map((r) => ({ id: str(r.id), ...(typeof r.ref === 'string' ? { ref: r.ref } : {}), ...(typeof r.source === 'string' ? { source: r.source } : {}) }));
+  const asReq = (r: Record<string, unknown>) => ({ id: str(r.id), ...(typeof r.ref === 'string' ? { ref: r.ref } : {}), ...(typeof r.source === 'string' ? { source: r.source } : {}) });
+  const requirements = (reqRows ?? []).filter((r) => r.status !== 'dropped' && str(r.id)).map(asReq);
+  const dropped = (reqRows ?? []).filter((r) => r.status === 'dropped' && str(r.id) && typeof r.ref === 'string').map(asReq); // DROPPED_REF only, never linked
   // plan path -> [ticket key, task id]: each plan is read and parsed once
   const byPlan = new Map<string, Array<[string, string]>>();
   for (const r of refRows ?? []) {
@@ -272,6 +284,10 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const planOpts = { ...(typeof idp === 'string' ? { idPattern: idp } : {}), ...(cl.labels.length ? { coverageLabels: cl.labels } : {}) };
   const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]>; stems?: Record<string, string[]> }> = [], read = new Set<string>(), failed = new Set<string>(), noRefs: string[] = [], say: string[] = [];
   const notes: Array<{ key: string; ref: string }> = [], planLines: string[] = []; // plan paths and keys come from stored data: printed inside the fence
+  // a spec a plan names that holds no stored criteria (SPEC_UNKNOWN, once per plan and spec: a path counted from another root, or not ingested)
+  const specOfSource = (src: string): string => { const i = src.indexOf('#'); return i < 0 ? src : src.slice(0, i); };
+  const withCriteria = new Set(requirements.filter((r) => r.ref !== undefined && r.source !== undefined).map((r) => specOfSource(r.source as string)));
+  const named = new Set<string>();
   say.push(...badConfig(rc, ['id_pattern'])); // once per run: a non-string id_pattern, the default is used
   if (typeof idp === 'string' && !SP.idPatternUsable(idp)) say.push('BAD_PATTERN requirements.id_pattern'); // once per run: the default is used; never the config text
   for (const b of cl.bad) say.push(`BAD_LABEL ${b}`); // once per run, before any plan is read; the entry's position (`#3`), never its config text
@@ -282,8 +298,13 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
       if (!fs.existsSync(abs)) { planLines.push(`PLAN_MISSING ${oneLine(plan, 200)}`); for (const [key] of byPlan.get(plan) ?? []) failed.add(key); continue; }
       parsed = SP.parsePlan(SP.readSpFile(assertInside(ctx.root, abs), { max: SP.LIMITS.planBytes }), plan, planOpts);
     } catch { planLines.push(`PLAN_UNREADABLE ${oneLine(plan, 200)}`); for (const [key] of byPlan.get(plan) ?? []) failed.add(key); continue; }
-    const byId = new Map(parsed.tasks.map((t) => [t.id, t] as const));
-    for (const [key, id] of byPlan.get(plan) ?? []) {
+    const byId = new Map(parsed.tasks.map((t) => [t.id, t] as const)), mine = byPlan.get(plan) ?? [];
+    for (const sp of parsed.specPaths) named.add(sp);
+    if (mine.some(([, id]) => byId.get(id)?.coverage.length)) {
+      const first = mine.map(([k]) => k).sort(sorted)[0] as string, slash = first.lastIndexOf('/'), epic = first.startsWith('sp:') && slash > 0 ? first.slice(0, slash) : first;
+      for (const sp of parsed.specPaths) if (!withCriteria.has(sp)) planLines.push(`SPEC_UNKNOWN ${oneLine(epic, 80)} ${oneLine(sp, 200)}`);
+    }
+    for (const [key, id] of mine) {
       read.add(key);
       const t = byId.get(id);
       if (t && (t.coverage.length || t.enabling)) tasks.push({ key, plan, coverage: t.coverage, enabling: t.enabling, specPaths: parsed.specPaths, ...(t.coverageSpecs ? { labels: t.coverageSpecs } : {}), ...(t.coverageWords ? { stems: t.coverageWords } : {}) });
@@ -296,29 +317,44 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const traced = new Set([...read].filter((k) => !failed.has(k)));
   for (const k of [...new Set(noRefs)].sort(sorted)) planLines.push(`NO_REFS ${oneLine(k, 80)}`);
   tasks.sort((a, b) => sorted(a.key, b.key));
-  const res = resolveTrace({ tasks, requirements });
+  const res = resolveTrace({ tasks, requirements, dropped });
 
   // the link kind as it will be: earlier coverage links of the traced tickets dropped, the resolved ones added (a pair another link already holds is kept as is)
   const old = store.readKind('link', { defaults: false }) as LinkRow[];
   const next = old.filter((l) => !(coverageLink(l) && traced.has(str(l.from))));
   const held = new Set(next.filter((l) => l.rel === 'satisfies' && l.from_type === 'ticket').map((l) => `${str(l.from)}\u0000${str(l.to)}`));
   for (const l of res.links) if (!held.has(`${l.from}\u0000${l.to}`)) next.push({ from: l.from, from_type: 'ticket', rel: 'satisfies', to: l.to, to_type: 'requirement', attrs: { why: 'coverage' } });
-  const live = new Set(requirements.map((r) => r.id)), covered = new Set(next.filter((l) => l.rel === 'satisfies' && l.from_type === 'ticket' && l.to_type === 'requirement' && live.has(str(l.to))).map((l) => str(l.to)));
+  // the denominator: the requirements that carry a ref (criteria, what trace can link) when there is one, else every requirement as before
+  const counted = requirements.some((r) => r.ref !== undefined) ? requirements.filter((r) => r.ref !== undefined) : requirements;
+  const live = new Set(counted.map((r) => r.id)), covered = new Set(next.filter((l) => l.rel === 'satisfies' && l.from_type === 'ticket' && l.to_type === 'requirement' && live.has(str(l.to))).map((l) => str(l.to)));
   // the change from `old` to `next` is applied to the links as they are under the store lock (writeDelta), so a link another writer
   // (`ingest plan`) added or removed after `old` was read survives; unchanged rows write nothing
   const nextIds = new Set(next.map((l) => `${str(l.from)}\u0000${str(l.to)}\u0000${str(l.rel)}\u0000${str(l.from_type)}`));
   const removed = old.filter((l) => coverageLink(l) && !nextIds.has(`${str(l.from)}\u0000${str(l.to)}\u0000${str(l.rel)}\u0000${str(l.from_type)}`)).length;
   if (!args.values['dry-run']) store.writeDelta('link', old, next, { validate: true });
 
-  ctx.io.out(`traced ${res.links.length} link(s), ${res.unresolved.length} unresolved, ${res.ambiguous.length} ambiguous; covered ${covered.size} of ${requirements.length} requirement(s)`);
+  ctx.io.out(`traced ${res.links.length} link(s), ${res.unresolved.length} unresolved, ${res.ambiguous.length} ambiguous; covered ${covered.size} of ${counted.length} requirement(s)`);
   if (!args.values['dry-run'] && removed) ctx.io.out(`removed ${removed} stale coverage link(s)`);
+  if (!requirements.length || (named.size > 0 && ![...named].some((sp) => withCriteria.has(sp)))) say.unshift('hint: no criteria are stored for the specs the plans name: run plangraph ingest requirements on those specs first');
+  const orphans = new Map<string, number>(); // stem of the source file -> criteria nobody covers
+  for (const r of counted) if (!covered.has(r.id)) { const f = specOfSource(r.source ?? ''), b = f.slice(f.lastIndexOf('/') + 1), st = (/\.md$/i.test(b) ? b.slice(0, -3) : b) || '-'; orphans.set(st, (orphans.get(st) ?? 0) + 1); }
+  if (orphans.size) {
+    const top = [...orphans].sort((a, b) => b[1] - a[1] || sorted(a[0], b[0]));
+    say.unshift(`orphans by spec: ${top.slice(0, ORPHAN_STEMS).map(([st, n]) => `${oneLine(st, 60)} ${n}`).join(', ')}${top.length > ORPHAN_STEMS ? `, ... ${top.length - ORPHAN_STEMS} more` : ''}`);
+  }
   const head = say.slice(0, MAX_LINES);
   for (const l of head) ctx.io.out(l);
   notes.sort((a, b) => sorted(a.key, b.key) || sorted(a.ref, b.ref));
   const groups = new Map<string, string[]>(PROBLEM_ORDER.map((t) => [t, []] as [string, string[]]));
-  const put = (l: string): void => { groups.get(l.slice(0, l.indexOf(' ')))?.push(l); }; // every line starts with one of PROBLEM_ORDER
+  const once = new Set<string>(); // a key with two plan paths gives the same line twice: printed once
+  const put = (l: string): void => { if (once.has(l)) return; once.add(l); groups.get(l.slice(0, l.indexOf(' ')))?.push(l); }; // every line starts with one of PROBLEM_ORDER
   for (const l of planLines) put(l);
-  for (const u of res.unresolved) put(`UNRESOLVED ${oneLine(u.key, 80)} ${showRef(u.ref)}`);
+  for (const u of res.unresolved) {
+    if (u.dropped) { put(`DROPPED_REF ${oneLine(u.key, 80)} ${showRef(u.ref)}`); continue; } // counted with the unresolved in the summary
+    const a = u.also ?? [], hint = a.length ? ` (also in ${a.slice(0, ALSO_SHOWN).map((x) => oneLine(x, 60)).join(', ')}${a.length > ALSO_SHOWN ? ', ...' : ''}: write ${a.length === 1 ? oneLine(a[0], 60) : '<stem>'}:${showRef(u.ref)})` : '';
+    put(`UNRESOLVED ${oneLine(u.key, 80)} ${showRef(u.ref)}${hint}`);
+  }
+  for (const m of res.mixed) put(`MIXED_REF ${oneLine(m.key, 80)} ${showRef(m.ref)} ${oneLine(m.stem, 60)}`);
   for (const a of res.ambiguous) put(`AMBIGUOUS ${oneLine(a.key, 80)} ${showRef(a.ref)} (candidates ${a.candidates.slice(0, 5).map((c) => oneLine(c, 80)).join(', ')}${a.candidates.length > 5 ? ', ...' : ''})`);
   for (const n of notes) put(`NOTE_REF ${oneLine(n.key, 80)} ${showRef(n.ref)}`); // a ref named only inside ( ... ) on a coverage line: not linked
   const all = Boolean(args.values.verbose || args.values.json);

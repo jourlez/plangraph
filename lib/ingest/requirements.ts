@@ -13,9 +13,11 @@ import { MAX_DOC_BYTES, cleanSource, type IngestProblem } from './adr.ts';
 import { refProblem } from '../schema.ts';
 import { regexSafe } from '../regexsafe.ts';
 
-/** `ref` is set on problems about one criterion (a valid ref, so printable as is): ID_COLLISION and EMPTY_TEXT. */
-interface RequirementsProblem { code: IngestProblem['code'] | 'NO_CRITERIA' | 'BAD_PATTERN' | 'BAD_REF' | 'DUP_REF' | 'ID_COLLISION' | 'EMPTY_TEXT' | 'HEADING_NEAR_MISS'; message: string; ref?: string }
-export interface RequirementsResult { nodes: Node[]; problems: RequirementsProblem[] }
+/** `ref` is set on problems about one criterion (a valid ref, so printable as is): ID_COLLISION, EMPTY_TEXT and RANGE_ROW; on BAD_REF it is the
+ * id-shaped token the pattern refused (letters, digits, `.` and `-` only, at most 64 characters). */
+interface RequirementsProblem { code: IngestProblem['code'] | 'NO_CRITERIA' | 'BAD_PATTERN' | 'BAD_REF' | 'DUP_REF' | 'ID_COLLISION' | 'EMPTY_TEXT' | 'HEADING_NEAR_MISS' | 'CRITERIA_TAKEN' | 'RANGE_ROW'; message: string; ref?: string }
+/** criteriaHeading: true when a heading matched the criteria heading pattern (the document has a criteria section, read or not). */
+export interface RequirementsResult { nodes: Node[]; problems: RequirementsProblem[]; criteriaHeading?: true }
 /** Where numbered criteria live and how their ids look. Both are regex sources, compiled once; a bad one falls back to the default. */
 export interface CriteriaOpts { headingPattern?: string; idPattern?: string }
 // The heading may start with a section number (`8.`, `8)`, `8`, `8.1`, `8.1.`) and a space; nothing may follow the phrase. An id may end in one
@@ -102,14 +104,22 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   // refuses (refProblem) is never written (BAD_REF). A row is a candidate until its paragraph ends: when the reading that predates criteria takes
   // that paragraph (an EARS sentence in it, or a bullet inside a `Requirements` section), that reading stands with its text and id unchanged and
   // the candidate is dropped (it still counts as a row for NO_CRITERIA).
-  type Candidate = { ref: string; body: string } | { bad: true };
-  let h1 = '', h1Raw: string | undefined, critLevel = 0, critRows = 0, pending: Candidate[] = [], nearMiss = false;
+  // A bad row: `token` is set for an id-shaped first token the pattern refused (`GAD-413-AC-3`, `QAX-007`); `range` for a row whose id is followed
+  // by a range or a shorthand (`AC-2–AC-4`, `AC-5/6`): skipped, never cut into a mangled criterion, never expanded (its meaning is ambiguous).
+  type Candidate = { ref: string; body: string } | { bad: true; token?: string; range?: string };
+  let h1 = '', h1Raw: string | undefined, critLevel = 0, critRows = 0, critTaken = 0, critRead = 0, pending: Candidate[] = [], nearMiss = false, headingSeen = false, takenSaid = false;
   const refs = new Set<string>();
   const closeCrit = (): void => {
     if (critLevel && critRows === 0) problems.push({ code: 'NO_CRITERIA', message: 'criteria heading found but no numbered criteria under it' });
-    critLevel = 0; critRows = 0;
+    // every row of the section went to the reading that predates criteria (a `Requirements` heading above it, or EARS sentences): say so once
+    if (critLevel && critTaken > 0 && critRead === 0 && !takenSaid) { takenSaid = true; problems.push({ code: 'CRITERIA_TAKEN', message: 'the criteria rows were read as ordinary requirements without refs (a Requirements heading above the criteria heading, or EARS sentences): give the criteria a heading of their own outside the Requirements section, or set requirements.criteria_heading' }); }
+    critLevel = 0; critRows = 0; critTaken = 0; critRead = 0;
   };
-  const badRef = (): void => { problems.push({ code: 'BAD_REF', message: 'a criteria row whose id is not a valid ref (1 to 64 of letters, digits, ".", "_", "-"; no sub-criteria such as CA1.2): row skipped' }); };
+  const badRef = (c?: { token?: string; range?: string }): void => {
+    if (c?.range !== undefined) { critRows++; problems.push({ code: 'RANGE_ROW', ref: c.range, message: 'a criteria row whose id is followed by a range or a shorthand (AC-2–AC-4, AC-5/6): row skipped; write one row per criterion' }); return; }
+    if (c?.token !== undefined) { problems.push({ code: 'BAD_REF', ref: c.token, message: 'a criteria row whose first token looks like an id that the criteria id pattern does not accept: row skipped; widen requirements.id_pattern in .plangraph/config.json to read it' }); return; }
+    problems.push({ code: 'BAD_REF', message: 'a criteria row whose id is not a valid ref (1 to 64 of letters, digits, ".", "_", "-"; no sub-criteria such as CA1.2): row skipped' });
+  };
   const addCriterion = (ref: string, body: string): void => {
     if (refProblem(ref) !== null) { badRef(); return; }
     const txt = cap(tidy(body.replace(CTRL, ' ')), TEXT_MAX);
@@ -128,18 +138,34 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   };
   // a row whose first token is an id only once look-alike letters are folded (`СА4`, `CA１`): a bad id, reported, never dropped silently
   const lookalike = (t: string): boolean => /[^\u0000-\u007f]/.test(t.slice(0, 64)) && idRe.test(foldLookalike(t.slice(0, 64)));
+  // an id-shaped first token (letters, digits, `.` and `-`, a letter and a digit, with a hyphen or two capitals first, 3 to 64 characters) followed by
+  // `:`, `.` or a dash separator: an id the pattern refused. A bullet that starts with a plain word, or with `2FA is`, is prose.
+  const idShaped = (t: string): string | null => {
+    const m = /^([A-Za-z0-9][A-Za-z0-9.-]{1,62}[A-Za-z0-9])[*_]*(?::|\.(?:\s|$)|\s+[-–—]\s)/.exec(t);
+    const k = m?.[1];
+    return k !== undefined && /[0-9]/.test(k) && /[A-Za-z]/.test(k) && (k.includes('-') || /^[A-Z]{2}/.test(k)) ? k : null;
+  };
+  // after the id: a range (`–AC-4`, ` - AC-8`, `-4` glued) or a shorthand (`/6`, `,10`, `/AC-6`): the ref of a RANGE_ROW
+  const ranged = (rest: string): boolean => {
+    const g = /^(?:\s*[-–—]\s*|[/,]\s*)/.exec(rest);
+    if (!g) return false;
+    const after = rest.slice(g[0].length);
+    return idRe.test(after.slice(0, LINE_TEST_MAX)) || (/^[-–—/,]\d{1,9}(?![A-Za-z0-9])/.test(rest)) || (/^[/,]/.test(rest) && /^\d/.test(after));
+  };
   const criterionRow = (l: string): Candidate | null => {
     if (l.startsWith('|')) {
       const cells = tableCells(l);
       const first = tidy((cells[0] ?? '').replace(/`/g, '')).slice(0, LINE_TEST_MAX), m = idRe.exec(first);
       if (cells.length < 2) return null;
-      if (!m) return nearRe.test(first) || lookalike(first) ? { bad: true } : null;
+      if (!m) { if (nearRe.test(first) || lookalike(first)) return { bad: true }; const k = /^[A-Za-z0-9][A-Za-z0-9.-]{1,62}[A-Za-z0-9]$/.test(first) ? idShaped(`${first}:`) : null; return k ? { bad: true, token: k } : null; }
+      if (ranged(first.slice(m[0].length))) return { bad: true, range: m[0] };
       return { ref: m[0], body: cells[1] as string };
     }
     const b = /^(?:[-*+]|\d{1,9}[.)])\s+(.*)$/.exec(l); // a bullet or an ordered-list marker (`1.`, `1)`)
     if (!b) return null;
     const body = (b[1] as string).replace(/^(?:\*\*|__)/, ''), head = body.slice(0, LINE_TEST_MAX), m = idRe.exec(head);
-    if (!m) return nearRe.test(head) || lookalike(head) ? { bad: true } : null;
+    if (!m) { if (nearRe.test(head) || lookalike(head)) return { bad: true }; const k = idShaped(head); return k ? { bad: true, token: k } : null; }
+    if (ranged(body.slice(m[0].length, m[0].length + LINE_TEST_MAX))) return { bad: true, range: m[0] };
     const rest = body.slice(m[0].length).replace(/^\s*\([^)]*\)/, '').replace(/^[\s*_]*[.:\-–—]?[\s*_]*/, '');
     return { ref: m[0], body: rest };
   };
@@ -149,7 +175,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   // flushed before the block ends (a sub-bullet starts a paragraph); then it is held and resolved when the block closes.
   type Row = { ref: string; body: string };
   let cont: { row: Row; indent: number } | null = null, held: { row: Row; taken: boolean } | null = null;
-  const resolve = (c: Row, taken: boolean): void => { if (taken) critRows++; else addCriterion(c.ref, c.body); };
+  const resolve = (c: Row, taken: boolean): void => { if (taken) { critRows++; critTaken++; } else { critRead++; addCriterion(c.ref, c.body); } };
   const closeCont = (): void => { const h = held; cont = null; held = null; if (h) resolve(h.row, h.taken); };
   const indentOf = (raw: string): number => (/^[ \t]*/.exec(raw) as RegExpExecArray)[0].replace(/\t/g, '    ').length;
   const isRowLine = (l: string): boolean => l.startsWith('|') || /^(?:[-*+]|\d{1,9}[.)])\s/.test(l);
@@ -175,7 +201,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     if (!hit && bulletIn && inReq) add('free', anchor, block);
     const taken = hit || (bulletIn && inReq);
     bulletIn = false;
-    for (const c of cands) if ('bad' in c) { if (!taken) badRef(); } else if (cont?.row === c) held = { row: c, taken }; else resolve(c, taken);
+    for (const c of cands) if ('bad' in c) { if (!taken) badRef(c); } else if (cont?.row === c) held = { row: c, taken }; else resolve(c, taken);
   };
 
   for (const raw of lines) {
@@ -216,8 +242,11 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
       const nfc = title.normalize('NFC');
       if (level === 1 && !h1) { h1 = slug(nfc); if (!h1 && h1Raw === undefined) h1Raw = nfc; }
       const t = nfc.slice(0, LINE_TEST_MAX);
-      if (headRe.test(t)) { closeCrit(); critLevel = level; } else if (NEAR_HEADING.test(t) && !critLevel) nearMiss = true; // a sub-heading inside a matched section is read as criteria: no near miss
-      if (/(?:^|\s)requirements?$/i.test(title)) reqLevel = level; else if (reqLevel && level <= reqLevel) reqLevel = 0;
+      const crit = headRe.test(t);
+      if (crit) { closeCrit(); critLevel = level; headingSeen = true; } else if (NEAR_HEADING.test(t) && !critLevel) nearMiss = true; // a sub-heading inside a matched section is read as criteria: no near miss
+      // a heading that is itself the criteria heading (`3. Functional Requirements` under a configured pattern) opens no Requirements section:
+      // its rows are criteria. A criteria heading nested under a `Requirements` heading keeps the older reading (CRITERIA_TAKEN says so).
+      if (/(?:^|\s)requirements?$/i.test(title) && !crit) reqLevel = level; else if (reqLevel && level <= reqLevel) reqLevel = 0;
       continue;
     }
     if (l === '') { flushPara(); continue; }
@@ -233,7 +262,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   }
   flushPara(); closeCont(); flushScen(); closeCrit();
   if (nearMiss) problems.push({ code: 'HEADING_NEAR_MISS', message: 'a heading names acceptance criteria but does not match the criteria heading pattern: nothing under it was read as criteria' });
-  return { nodes, problems };
+  return { nodes, problems, ...(headingSeen ? { criteriaHeading: true as const } : {}) };
 }
 
 /** The requirement nodes in one document (empty when it is too large; see parseRequirementsDoc for the problem). */

@@ -1,10 +1,12 @@
-// rtm: requirements traceability matrix. State is derived, never stored: orphan (no satisfying ticket), open, implemented (all
-// satisfying tickets done) or verified (also each has test or human evidence). Requirement text is fenced and capped; a text or acceptance line
+// rtm: requirements traceability matrix. State is derived, never stored, by the one definition `flow status` also uses (lib/flow/rtm.ts
+// requirementState over taskFacts): orphan (no satisfying ticket), open, implemented (all satisfying tickets done, by their flow events or their
+// impl_status) or verified (also each has test: or human: evidence); a dropped requirement shows `dropped`. Requirement text is fenced and capped; a text or acceptance line
 // that holds a value of a data class the docs policy leaves out (a ticket summary, an owner name, an author: the build scan's own rules) is
 // withheld here, so one such requirement never stops the whole build.
 import { WITHHELD_CLASS, fencedLines, idText } from '../fence.ts';
 import { classTests, knownOf } from '../policy.ts';
 import { defineGenerator, mdTable, sorted, statusOf } from './common.ts';
+import { requirementState, taskFacts } from '../../flow/rtm.ts';
 
 /** The table lists every requirement; the text section prints the first TEXT_SHOWN (by id), so a project with thousands of criteria gets a
  * readable document (about 0.5 MB for 3,000) instead of one fenced block per requirement. */
@@ -15,11 +17,11 @@ export const rtm = defineGenerator({
   data: (model, policy, c) => {
     const ev = c.extras.events ?? [];
     const tests = classTests(policy, knownOf(model, c.extras)), keep = (t: string): string => (tests.some(([, hit]) => hit(t)) ? WITHHELD_CLASS : t);
-    const proven = (k: string): boolean => ev.some((e) => e.task === k && (e.evidence ?? []).some((x) => x.startsWith('test:') || x.startsWith('human:')));
-    return sorted(c.extras.requirements ?? [], (r) => r.id).map((r, i) => {
-      const ks = [...new Set(r.satisfiedBy ?? [])].sort();
-      const st = ks.map((k) => { const t = model.tickets.get(k); return { k: idText(k), s: model.tickets.has(k) ? statusOf(t as NonNullable<typeof t>) : 'missing', p: proven(k) }; });
-      const state = r.status === 'dropped' ? 'dropped' : st.length === 0 ? 'orphan' : st.every((x) => x.s === 'done') ? (st.every((x) => x.p) ? 'verified' : 'implemented') : 'open';
+    const reqs = c.extras.requirements ?? [], facts = taskFacts(model, ev as never, [...new Set(reqs.flatMap((r) => r.satisfiedBy ?? []))].sort()); // events in the shape deriveAll reads
+    return sorted(reqs, (r) => r.id).map((r, i) => {
+      const ks = [...new Set(r.satisfiedBy ?? [])].sort(), f = ks.map((k) => facts.get(k) as { done: boolean; proven: boolean; ignored: boolean }); // every key has facts
+      const st = ks.map((k, j) => { const t = model.tickets.get(k); return { k: idText(k), s: model.tickets.has(k) ? statusOf(t as NonNullable<typeof t>) : 'missing', p: (f[j] as { proven: boolean }).proven }; });
+      const state = r.status === 'dropped' ? 'dropped' : requirementState(f);
       return { id: idText(r.id), status: r.status ?? 'proposed', pr: r.priority ?? '', state, st, text: i < TEXT_SHOWN ? keep(r.text ?? '') : '', acc: i < TEXT_SHOWN ? (r.acceptance ?? []).map(keep) : [] }; // a text not printed is not an input either
     });
   },

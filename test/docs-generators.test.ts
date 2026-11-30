@@ -27,7 +27,7 @@ export const extras = (): Extras => ({
     { id: 'D-2', title: 'Use SQLite', status: 'accepted', date: '2026-01-02', affects: ['svc/db'] },
     { id: 'D-1', title: 'Pick a queue', status: 'superseded', date: '2025-12-01' },
   ],
-  events: [{ task: 'A-1', to: 'done', evidence: ['test:unit', 'pr:42'] }],
+  events: [{ task: 'A-1', to: 'in_progress', at: '2026-01-01T00:00:00Z', seq: 1, actor: 'x', by: 'x' }, { task: 'A-1', to: 'done', at: '2026-01-01T00:00:00Z', seq: 2, actor: 'x', by: 'x', evidence: ['test:unit', 'pr:42'] }] as never,
 });
 
 const build = (m = mk(), cfg = {}, ex = extras()) => { const fs = memfs(); const r = buildDocs(m, cfg, fs, ex); return { fs, r }; };

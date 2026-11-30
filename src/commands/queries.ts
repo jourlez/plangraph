@@ -35,8 +35,14 @@ const IN_KEYS = '(? IS NULL OR s.key IN (SELECT value FROM json_each(?)))';
 // evidence resolution) only inside one <untrusted> fence, one record per line, with the number of records bounded.
 const w = (x: unknown, n = 40) => ident(x, n);
 function ticket(ctx: Ctx, args: Args): number {
-  const d = ctx.db(), [key] = args.positionals, out = ctx.io.out, v = verbose(args);
-  const t = d.get('SELECT * FROM ticket WHERE key=?', key) as Record<string, unknown> | undefined; // one row or none
+  const d = ctx.db(), out = ctx.io.out, v = verbose(args);
+  let [key] = args.positionals, t = d.get('SELECT * FROM ticket WHERE key=?', key) as Record<string, unknown> | undefined; // one row or none
+  // a tracker key that a plan ticket tracks (`**Ticket:** ABC-12`, a tracked_by xref): shown through the plan ticket that tracks it
+  if (!t && !d.older) {
+    const x = d.get("SELECT id FROM xref WHERE type='ticket' AND xid=? ORDER BY id LIMIT 1", key) as { id: unknown } | undefined; // one row or none
+    const tk = x === undefined ? undefined : d.get('SELECT * FROM ticket WHERE key=?', x.id) as Record<string, unknown> | undefined;
+    if (tk) { out(`${w(key, 60)} is tracked by ${w(tk.key, 120)}`); key = String(tk.key); t = tk; }
+  }
   if (!t) { out('not in the plan'); return 0; }
   const s = placeOf(d, key);
   // Fragments with no value are omitted (an unplaced or freshly ingested sp: task has no points, Jira status, verdict or placement).

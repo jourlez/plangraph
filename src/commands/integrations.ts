@@ -7,11 +7,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { openStore } from '../../lib/planstore.ts';
 import type { Kind } from '../../lib/planstore.ts';
-import { oneLine, fence } from '../../lib/sanitize.ts';
+import { oneLine } from '../../lib/sanitize.ts';
 import { assertInside } from '../../lib/fsafe.ts';
 import { checkRepoPath, makeGit } from '../../lib/gitsafe.ts';
 import { PlangraphError } from '../errors.ts';
-import { verbose, usage, needBrain, refuseWrite } from './shared.ts';
+import { verbose, usage, needBrain, refuseWrite, fenceBlock } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import type { BudgetItem } from '../../lib/integrations/detect.ts';
@@ -91,6 +91,27 @@ function spWrite(ctx: Ctx, next: Array<[Kind, Rec[], Rec[]]>): number {
   return openStore(ctx).writeChangedWithDelta(next.filter(([kind]) => kind !== 'link').map(([kind, rows, old]) => ({ kind, rows, old })), links && { kind: 'link', old: links[2], next: links[1] }, { validate: true });
 }
 
+/** A plan file whose key slug (its file name) an ingested plan at another path still in the repository already uses: the keys `sp:<slug>/<id>` of
+ * the two would overwrite each other (two clones of one repository under one store, or two plans with one file name). Refused before anything is
+ * written. A stored path that is gone (the plan was moved or renamed) or names the same file keeps today's behaviour: the keys follow the plan. */
+function siblingPlan(ctx: Ctx, slug: string, rel: string, refs: readonly Rec[]): void {
+  const epic = `sp:${slug}`, here = normalized(rel);
+  const real = (p: string): string | null => { try { return fs.realpathSync.native(path.resolve(ctx.root, checkRepoPath(p))); } catch { return null; } };
+  const mine = real(rel);
+  for (const r of refs) {
+    const k = String(r.key);
+    if (k !== epic && !k.startsWith(`${epic}/`) || !Array.isArray(r.plans)) continue;
+    for (const e of r.plans as Array<{ plan?: unknown } | null>) {
+      const other = typeof e?.plan === 'string' ? e.plan : '';
+      if (!other || normalized(other) === here) continue;
+      const o = real(other);
+      if (o !== null && o !== mine) throw new PlangraphError('DATA', `plan ${oneLine(rel, 120)} and the ingested plan ${oneLine(other, 120)} have one file name, so one key slug (${oneLine(epic, 60)}): ingesting it would overwrite the other's tasks. Keep one store per repository, or give one of the plans another file name; nothing was written`);
+    }
+  }
+}
+const WARN_SHOWN = 200; // plan or ledger warning lines in one -v fence (each one line, capped)
+const normalized = (p: string): string => p.replace(/\\/g, '/').replace(/^\.\//, '');
+
 async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; sprint?: string; reassign?: boolean }>): Promise<number> {
   const v = args.values, out = ctx.io.out, V = verbose(args);
   try {
@@ -117,6 +138,7 @@ async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; 
     if (sprintArg !== undefined && !/^\d{1,4}$/.test(sprintArg)) throw usage('--sprint needs a whole number');
     const names: Record<'tickets' | 'edges' | 'findings' | 'refs' | 'schedule' | 'links' | 'xrefs', Kind> = { tickets: 'ticket', edges: 'edge', findings: 'finding', refs: 'ref', schedule: 'schedule', links: 'link', xrefs: 'xref' };
     const existing = Object.fromEntries(Object.entries(names).map(([k, kind]) => [k, spReadTarget(ctx, kind)]));
+    siblingPlan(ctx, parsed.slug, plan.rel, existing.refs as Rec[]);
     const r = SP.ingestPlan({ plan: parsed, ledger, existing: { ...existing, repos: spRead(ctx, 'repo') }, reassign: Boolean(v.reassign), owner, sprint: sprintArg !== undefined ? +sprintArg : undefined } as IngestOpts); // ingestPlan destructures owner and sprint without defaults: undefined and absent read the same
     spWrite(ctx, Object.entries(names).map(([k, kind]) => [kind, r[k as keyof typeof names], existing[k]] as [Kind, Rec[], Rec[]])); // k is a key of names; ingestPlan returns one record list per name
     const p = r.report, n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`, extra: string[] = [];
@@ -127,6 +149,7 @@ async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; 
     if (p.links) extra.push(`${n(p.links, 'link')} (touches, satisfies)`);
     if (p.xrefs) extra.push(`${n(p.xrefs, 'xref')} (tracked_by)`);
     if (p.warnings.length) extra.push(n(p.warnings.length, 'warning') + (V ? '' : ' (-v lists them)'));
+    const refusedMeta = p.planWarnings.filter((x) => / value not recorded \(not a valid /.test(x)).length; // a **Repo:**, **Ticket:**, ... value that was refused
     out(`ingested ${oneLine(p.key, 120)}: ${p.tasks} tasks, ${p.edges} edges, ${p.findings} findings, ${p.statuses} statuses from ledger${p.ledger ? '' : ` (${lo === 'none' ? '--ledger none' : 'no ledger found'}: ${p.kept ? `kept the previous impl_status of ${n(p.kept, 'task')}` : 'no impl_status set'}; plan checkboxes are never read as progress)`}${extra.length ? `; ${extra.join('; ')}` : ''}`);
     for (const x of p.problems) out(`${x.code} ${oneLine(x.key, 120)}: ${oneLine(x.detail, 300)}`);
     for (const w of discovery) out(`warning: ${oneLine(w, 300)}`);
@@ -134,8 +157,9 @@ async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; 
     // Parser warnings quote plan and ledger text: untrusted, so printed only inside a fence (research section 6.3).
     // A task hidden inside an HTML comment is silent data loss: that warning is always shown; the rest only with -v.
     const shownPlan = V ? p.planWarnings : p.planWarnings.filter((w) => /swallows a task heading/.test(w));
-    if (shownPlan.length) ctx.io.outBlock(fence('sp-plan', shownPlan.join('\n'), { max: 20000 }).split('\n'));
-    if (V && p.ledgerWarnings.length) ctx.io.outBlock(fence('sp-ledger', p.ledgerWarnings.join('\n'), { max: 20000 }).split('\n'));
+    if (!V && refusedMeta) out(`${refusedMeta} plan meta line(s) refused (-v lists them)`);
+    if (shownPlan.length) ctx.io.outBlock(fenceBlock('sp-plan', shownPlan.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400)))); // fenceBlock gives the fence its nonce
+    if (V && p.ledgerWarnings.length) ctx.io.outBlock(fenceBlock('sp-ledger', p.ledgerWarnings.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400))));
   } catch (e) { spErrors(e); }
   return 0;
 }

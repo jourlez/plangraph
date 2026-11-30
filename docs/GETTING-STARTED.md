@@ -20,13 +20,14 @@ plangraph setup init   # runs
 
 ```text
 initialised .plangraph: edit config.json, then fill the plan with `plangraph setup takeover` (an existing project) or `plangraph ingest plan PLAN` (a plan document), then `plangraph maintain build`
+added /docs/plangraph/ to .gitignore
 suggested lines for this repo's CLAUDE.md (printed only, nothing written):
 ## Plan questions
 Use `plangraph` for plan questions (ticket, status, try, check); do not read .plangraph/*.jsonl or the index.
 Run `plangraph explain` for the full command list.
 ```
 
-`setup init` creates `.plangraph/` with `config.json`, `format.json`, the generic learnings and a `.gitignore` for the derived files. It writes no git config and no CLAUDE.md. Everything it does not print, it did not do.
+`setup init` creates `.plangraph/` with `config.json`, `format.json`, the generic learnings and a `.gitignore` for the derived files, and adds the generated documents directory to the repository `.gitignore` (the `added ...` line). It writes no git config and no CLAUDE.md. Everything it does not print, it did not do.
 
 ## 2. Take over the project
 

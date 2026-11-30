@@ -239,7 +239,18 @@ export function expandCoverage(line: string, idPattern?: string): { refs: string
   const s = String(line ?? '').slice(0, COVERAGE_LINE);
   if (/^\s*none\s+directly\b/i.test(s)) return { refs: [], enabling: true, capped: false };
   const [re, full] = buildIdRe(idPattern !== undefined && idPatternUsable(idPattern) ? idPattern : DEFAULT_CRITERIA.idPattern);
-  const at = (i: number): string | null => { if (i > 0 && isAlnum(s[i - 1])) return null; re.lastIndex = i; const m = re.exec(s); return m && m[0] ? m[0] : null; };
+  // A ref starts at a token boundary only: never right after a letter, a digit, `-`, `_` or `.` (so `GAD-413-AC-3` is not read as `AC-3`); the
+  // second end of a range follows its dash (dash set).
+  const at = (i: number, dash = false): string | null => { const p = s[i - 1]; if (i > 0 && (isAlnum(p) || (!dash && (p === '-' || p === '_' || p === '.')))) return null; re.lastIndex = i; const m = re.exec(s); return m && m[0] ? m[0] : null; };
+  // An id-shaped token (letters, digits, `-`, `_` and `.`, ending in a letter or digit) that holds a ref after one of its inner `-`, `_` or `.` but
+  // is not one itself: its end, else -1. The token is then one ref as written (it resolves to nothing: UNRESOLVED), never a ref cut out of it.
+  // Each inner position is one sticky match of the bounded id pattern: linear in the token.
+  const tokenEnd = (i: number): number => {
+    let e = i; while (isAlnum(s[e]) || s[e] === '-' || s[e] === '_' || s[e] === '.') e++;
+    while (e > i && !isAlnum(s[e - 1])) e--;
+    for (let k = i + 1; k < e; k++) if ((s[k - 1] === '-' || s[k - 1] === '_' || s[k - 1] === '.') && isAlnum(s[k])) { re.lastIndex = k; const m = re.exec(s); if (m && m[0] && k + m[0].length <= e) return e; }
+    return -1;
+  };
   const out = new Set<string>(), notes = new Set<string>(), words = new Map<string, Set<string>>(); let capped = false, worded = false;
   const inside = parenMask(s), qual = qualifierStarts(s);
   // A qualifier's ref may follow its colon after spaces (`facturacion: CA2`). A qualifier glued to the colon of another one joins it
@@ -255,7 +266,11 @@ export function expandCoverage(line: string, idPattern?: string): { refs: string
     const r = c >= 0 ? skipWs(s, c + 1) : -1;
     let q = '', a = c >= 0 ? at(r) : null;
     if (a) { q = s.slice(i, c + 1); i = r; } else a = at(i);
-    if (!a) { i++; continue; }
+    if (!a) {
+      const p = s[i - 1], e = isAlnum(s[i]) && !(i > 0 && (isAlnum(p) || p === '-' || p === '_' || p === '.')) ? tokenEnd(i) : -1; // a token start only
+      if (e > 0) { if (into.size >= COVERAGE_MAX) capped = true; else into.add(s.slice(i, e)); i = e; continue; }
+      i++; continue;
+    }
     const w = q === '' && into === out ? stemWordBefore(s, i) : ''; // a qualified ref names its spec already; a note is not coverage
     if (w) worded = true;
     const add = (r: string): void => {
@@ -269,7 +284,7 @@ export function expandCoverage(line: string, idPattern?: string): { refs: string
     let j = skipWs(s, i); const d = s[j];
     if (d === '-' || d === '–') {
       j = skipWs(s, j + 1);
-      const b = at(j), sa = splitRef(a);
+      const b = at(j, true), sa = splitRef(a);
       let nb: number | null = null, end = j;
       if (b) { const sb = splitRef(b); if (sa && sb && sa.pre === sb.pre) { nb = sb.n; end = j + b.length; } }
       else if (sa) { let k = j; while (isDigit(s[k])) k++; if (k > j && k - j <= 9 && !isAlnum(s[k])) { nb = Number(s.slice(j, k)); end = k; } }
@@ -279,6 +294,11 @@ export function expandCoverage(line: string, idPattern?: string): { refs: string
       }
     }
     add(a);
+    // a shorthand glued to the ref (`FR-2.2/2.3`, `CA5/6`, `CA7,8`): the whole text is one ref as written (UNRESOLVED), the first ref still counts
+    if ((s[i] === '/' || s[i] === ',') && isDigit(s[i + 1]) && !at(i + 1)) {
+      let k = i + 1; while (isAlnum(s[k]) || (s[k] === '.' && isDigit(s[k + 1]))) k++;
+      if (k - i <= 24) { if (into.size >= COVERAGE_MAX) capped = true; else into.add(q + a + s.slice(i, k)); i = k; }
+    }
   }
   const noted = [...notes].filter((r) => !out.has(r)).sort(lt);
   const said: Record<string, string[]> = {};
@@ -527,8 +547,10 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   for (let i = 0; i < lines.length; i++) {
     if (skip[i]) continue;
     const l = lines[i] as string; // i < lines.length
-    if (!headerSeen && l.trim()) { headerSeen = true; const h1 = h1Title(l); if (h1 !== null) { header.title = oneLine(h1, LIMITS.summary); continue; } }
+    // the title: the first H1 before the first task, wherever it sits (a banner, a blockquote or front matter may come first)
+    if (!headerSeen && !task && !tasks.length) { const h1 = h1Title(l); if (h1 !== null) { headerSeen = true; header.title = oneLine(h1, LIMITS.summary); continue; } }
     const t = taskHeading(l);
+    if (t && !hasDigit(t.id)) warnings.push(`heading "Task ${oneLine(t.id, LIMITS.idChars)}" is not a task id (an id needs a digit); the task is not ingested`);
     if (t && hasDigit(t.id)) {
       const { level, id } = t;
       if (task && level > task.level && id.startsWith(task.id) && id !== task.id) continue; // `#### Task 7a` stays inside `### Task 7`
@@ -606,7 +628,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   if (!tasks.length) throw fail(`${oneLine(base, 80)}: no Task headings${shaped.length ? ` (task-shaped headings at lines ${shaped.slice(0, 5).join(', ')})` : ''}`);
   if (tasks.length > LIMITS.tasks) throw fail(`${oneLine(base, 80)}: too many tasks (${tasks.length} > ${LIMITS.tasks})`);
   const seen = new Map<string, number>(), dups: string[] = [];
-  for (const t of tasks) { if (seen.has(t.id)) dups.push(`duplicate task id ${t.id} (lines ${seen.get(t.id)} and ${t.line})`); else seen.set(t.id, t.line); }
+  for (const t of tasks) { if (seen.has(t.id)) dups.push(`${oneLine(base, 80)}: duplicate task id ${t.id} (lines ${seen.get(t.id)} and ${t.line})`); else seen.set(t.id, t.line); }
   if (dups.length) throw fail(dups);
   for (const t of tasks) {
     t.files = [...new Set(t.files)];
@@ -937,8 +959,9 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   for (const x of subjects) {
     if (x.ticket) {
       const mine = xrefs.find((r) => jiraX(r) && r.id === x.key), other = xrefs.find((r) => jiraX(r) && r.xid === x.ticket && r.id !== x.key);
-      if (other) problems.push({ code: 'XREF_DUPLICATE', key: x.key, detail: `${x.ticket} is already tracked by ${oneLine(String(other.id), 120)} (one Jira ticket is one work item; no xref written)` });
-      else if (mine && mine.xid !== x.ticket) problems.push({ code: 'XREF_DUPLICATE', key: x.key, detail: `already tracks ${oneLine(String(mine.xid), 60)}, not ${x.ticket} (one work item is one Jira ticket; no xref written)` });
+      // a tracked_by xref is kept when the plan line changes or goes (no data loss): the message says how to change it
+      if (other) problems.push({ code: 'XREF_DUPLICATE', key: x.key, detail: `${x.ticket} is already tracked by ${oneLine(String(other.id), 120)} (one Jira ticket is one work item; no xref written: remove the tracked_by xref of ${oneLine(String(other.id), 120)} in the plan store to change it)` });
+      else if (mine && mine.xid !== x.ticket) problems.push({ code: 'XREF_DUPLICATE', key: x.key, detail: `already tracks ${oneLine(String(mine.xid), 60)}, not ${x.ticket} (one work item is one Jira ticket; no xref written: remove the tracked_by xref of ${oneLine(x.key, 120)} in the plan store to change it)` });
       else if (!mine) xrefs.push({ type: 'ticket', id: x.key, sys: 'jira', xid: x.ticket });
     }
     if (x.repo) addLink(x.key, 'touches', x.repo, 'repo', { conf: 1, why: 'plan' });

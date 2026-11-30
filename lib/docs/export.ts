@@ -44,7 +44,7 @@ export function exportDoc(id: string, model: Model, cfg: PlanConfig, extras: Ext
   if (!u) throw fail('UNKNOWN_DOC', 'no such document id');
   const policy = policyOf(cfg);
   const found = scanDocs(u.body, policy, knownOf(model, extras))[0];
-  if (found) throw fail(found.code, `${found.code} ${found.kind} at line ${found.line} of ${u.region.id}`);
+  if (found) throw fail(found.code, `${found.code} ${found.kind} at line ${found.line} of ${u.region.id}${found.key === undefined ? '' : ` (the summary of ${found.key})`}`);
   return { id, title: u.title.replace(/^#+ /, ''), blocks: toBlocks(u.body), fp: u.region.fp, source: u.path };
 }
 

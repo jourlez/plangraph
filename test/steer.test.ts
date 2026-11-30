@@ -76,7 +76,7 @@ test('init prints the CLAUDE.md snippet and never writes CLAUDE.md; with the ste
   const d = tmp(); execFileSync('git', ['init', '-q'], { cwd: d }); fs.mkdirSync(path.join(d, '.home'));
   let r = run(d, ['setup', 'init']);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(r.stdout.trimEnd().split('\n').slice(1), SNIPPET);
+  assert.deepEqual(r.stdout.trimEnd().split('\n').slice(1), ['added /docs/plangraph/ to .gitignore', ...SNIPPET], 'the root .gitignore line it wrote is printed (2.1.1)');
   assert.equal(fs.existsSync(path.join(d, 'CLAUDE.md')), false, 'no CLAUDE.md is created');
   fs.writeFileSync(path.join(d, 'CLAUDE.md'), '# Repo rules\n\nBe brief.\n');
   const before = snap(path.join(d, 'CLAUDE.md'));

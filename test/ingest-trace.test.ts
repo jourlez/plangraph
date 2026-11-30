@@ -29,7 +29,7 @@ test('the same bare ref in another spec is not linked', () => {
   assert.deepEqual(r.links, [{ from: 'sp:p/1', to: 'ra1' }]);
   const none = resolveTrace({ tasks: [task('sp:p/1', ['CA1'], [A])], requirements: [req('rb1', 'CA1', B)] });
   assert.deepEqual(none.links, []);
-  assert.deepEqual(none.unresolved, [{ key: 'sp:p/1', ref: 'CA1' }]);
+  assert.deepEqual(none.unresolved, [{ key: 'sp:p/1', ref: 'CA1', also: ['b'] }], 'the spec that holds it is named as a hint, never linked');
 });
 test('a prefixed ref resolves to the unique criterion with that ref', () => {
   const r = resolveTrace({ tasks: [task('sp:p/1', ['PAT-CA1'], [A])], requirements: [req('ra1', 'CA1', A), req('rb9', 'PAT-CA1', B)] });
