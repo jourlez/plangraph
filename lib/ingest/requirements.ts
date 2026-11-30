@@ -14,7 +14,7 @@ import { refProblem } from '../schema.ts';
 import { regexSafe } from '../regexsafe.ts';
 
 /** `ref` is set on problems about one criterion (a valid ref, so printable as is): ID_COLLISION and EMPTY_TEXT. */
-export interface RequirementsProblem { code: IngestProblem['code'] | 'NO_CRITERIA' | 'BAD_PATTERN' | 'BAD_REF' | 'DUP_REF' | 'ID_COLLISION' | 'EMPTY_TEXT' | 'HEADING_NEAR_MISS'; message: string; ref?: string }
+interface RequirementsProblem { code: IngestProblem['code'] | 'NO_CRITERIA' | 'BAD_PATTERN' | 'BAD_REF' | 'DUP_REF' | 'ID_COLLISION' | 'EMPTY_TEXT' | 'HEADING_NEAR_MISS'; message: string; ref?: string }
 export interface RequirementsResult { nodes: Node[]; problems: RequirementsProblem[] }
 /** Where numbered criteria live and how their ids look. Both are regex sources, compiled once; a bad one falls back to the default. */
 export interface CriteriaOpts { headingPattern?: string; idPattern?: string }
@@ -32,7 +32,7 @@ export const ID_END = '(?![A-Za-z0-9]|\\.\\d)';
 const TEXT_MAX = 2000, ACC_MAX = 200, ACC_LINES = 50, SEED_CHARS = 40;
 /** Hex digits of a criterion id (`R-` plus 12 hex, 48 bits): no collision is expected below millions of criteria, so the id never depends on
  * what is already stored or on the order documents are read. Other requirements keep their 6-hex ids. */
-export const CRITERIA_ID_HEX = 12;
+const CRITERIA_ID_HEX = 12;
 const EARS = /^(?:(?:the|a|an)\s+.+?\s+shall\b|(?:while|when|where)\s+.+\bshall\b|if\s+.+\bthen\b.+\bshall\b)/i;
 const BULLET = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
 const STEP = /^(?:Given|When|Then|And|But|\*)\s/;

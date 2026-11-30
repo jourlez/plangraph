@@ -428,3 +428,12 @@ test('an ordered-list row under a criteria heading is a criterion row (1. CA7 an
   assert.deepEqual(r.problems, []);
   assert.deepEqual(parseRequirementsDoc('# Alfa\n\n## Notas\n\n1. CA7: Siete.\n', D).nodes, [], 'outside a criteria heading nothing changes');
 });
+
+test('a criterion source is a repo path too: a URL path stores no source on a criterion and is reported', () => {
+  const r = parseRequirementsDoc(doc3('- CA1: Uno.\n- CA2: Dos.\n'), 'https://example.com/r.md');
+  assert.deepEqual(r.nodes.map((n) => n.ref), ['CA1', 'CA2']);
+  assert.ok(r.nodes.every((n) => n.source === undefined));
+  assert.ok(r.problems.some((p) => p.code === 'SOURCE_URL'));
+  assert.ok(r.nodes.every((n) => !JSON.stringify(n).includes('example.com')));
+  assert.ok(parseRequirementsDoc(doc3('- CA1: Uno.\n'), D).nodes.every((n) => n.source === `${D}#criterios-de-aceptaci-n`));
+});
