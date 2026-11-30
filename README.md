@@ -4,7 +4,7 @@
 
 plangraph is a Claude Code plugin that keeps a project's plan as a small graph in git: requirements, decisions, tasks and tickets, people, repositories and history, as one small text file per node. It takes over an existing repository (`plangraph setup takeover`) or starts from one plan document, answers plan questions with one local command that prints a few lines ("can this start?", "who owns this?", "what breaks if it moves to Ben?"), generates documents from the graph, and checks every answer against two exact rules (a handoff rule and a capacity rule). It never calls a model and never writes to Jira, GitHub or Confluence.
 
-Status: 2.0, the redesigned surface (thirteen commands, seven read-only MCP tools, five skills; the migration table is in [CHANGELOG.md](CHANGELOG.md)). What was verified, and what was not, is listed in [docs/LAUNCH.md](docs/LAUNCH.md) and in [Known limits](#known-limits-and-roadmap). No token or accuracy benefit has been measured (see [Measured results](#measured-results)); nothing here claims one.
+Status: 2.1: the 2.0 surface (thirteen commands, seven read-only MCP tools, five skills; the migration table is in [CHANGELOG.md](CHANGELOG.md)) plus spec traceability (`ingest trace`). What was verified, and what was not, is listed in [docs/LAUNCH.md](docs/LAUNCH.md) and in [Known limits](#known-limits-and-roadmap). No token or accuracy benefit has been measured (see [Measured results](#measured-results)); nothing here claims one.
 
 ## Contents
 
