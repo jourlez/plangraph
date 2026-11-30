@@ -11,3 +11,5 @@ Everything `plangraph setup takeover` prints or stores from the repository, the 
 7. Run `plangraph status` and `plangraph check`, then finish with the gap report in full sentences: no CODEOWNERS, no tracker access, shallow clone, unmapped authors, requirements without tasks, decisions with dangling `affects`, tracker history beyond the fetch caps, and every step skipped or failed with its reason. Say what is known, what is unknown and what the owner can do about each gap.
 
 Then the upkeep routine in `SKILL.md`.
+
+To see which files the graph reads and which it only indexes, run `plangraph ingest census`, then `plangraph census` (counts per role, `unaccounted: N`) or `plangraph census FILE`; the takeover does not run it yet, and only specs and plans are mined for now.

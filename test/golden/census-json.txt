@@ -1,0 +1,5 @@
+$ plangraph census --json
+exit: 0
+--- stdout
+{"v":2,"cmd":"census","ok":true,"exit":0,"data":{"lines":["no census built: run `plangraph ingest census`"]},"fresh":null,"next":[]}
+--- stderr

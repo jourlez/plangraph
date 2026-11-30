@@ -4,6 +4,9 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+### Added
+- `plangraph ingest census` gives every file of the repository a role (`spec`, `plan`, `register`, `decision`, `errata`, `rule`, `doc`, `code`, `test`, `config`, `generated`, `vendored`, `source`, `other`), a `mined` flag and a reason, from `git ls-files` (tracked and untracked) plus ignored paths listed once as `vendored`; a file that cannot be read is `unaccounted`, never dropped. The rows are derived data in `.plangraph/cache/census.json`. `plangraph census [FILE]` prints the counts per role, or one file's role and the criteria, tasks and decisions that name it. `plangraph check` fails with `CENSUS_UNACCOUNTED` when the last census has an unaccounted file and prints per role the files nothing names. Only specs and plans are mined for now.
+
 ## [2.2.0] - 2026-11-30
 
 The owner is the only user, so this release changes defaults and output wherever the result is better, with no compatibility shims. Checked by running one `setup takeover` on a copy of a real project (40 spec files, 55 plans): 3140 criteria, 1463 tasks, 6068 coverage links, covered 3139 of 3140 (was 3137 with 2.1.1), 66 ambiguous (was 81 when table rows were first read, 0 with 2.1.1 before tables), none of the 5228 links of 2.1.1 lost, 151 criteria cited in files their tasks list, 591 not built yet.

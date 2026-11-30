@@ -67,6 +67,7 @@ const SHAPES = {
   ingest: [['links'], ['docs', 'docs/plan.md'], ['requirements', 'docs/plan.md'], ['git'], ['nope']], 'ingest fetch': [[]], 'setup trust': [['nope'], ['github:o/r']], 'record link person': [['jira:u1', 'Nobody'], ['jira:u1', 'Ana']],
   'ingest repos': [[], ['--check'], ['--all']], 'record link repo': [[]],
   'ingest saved': [['--sys', 'generic', 'batch.json'], ['--sys', 'jira', 'issue.json', '--tenant', 'work'], ['--sys', 'sp', 'docs/plan.md'], ['--sys', 'nope', 'batch.json'], []],
+  census: [[], ['lib/a.ts']], // no census built in the fixture: the answer is one line
   graph: [['T-2'], ['T-2', '--depth', '2', '--reverse'], ['T-404'], ['pg:ticket/T-2'], ['T-2', '--rel', 'nope']],
 };
 // Failures after --json was seen: no index, a bad positional count, a bad option value.

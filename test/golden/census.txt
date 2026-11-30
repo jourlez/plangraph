@@ -1,0 +1,5 @@
+$ plangraph census
+exit: 0
+--- stdout
+no census built: run `plangraph ingest census`
+--- stderr

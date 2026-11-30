@@ -4,7 +4,7 @@
 
 plangraph is a Claude Code plugin that keeps a project's plan as a small graph in git: requirements, decisions, tasks and tickets, people, repositories and history, as one small text file per node. It takes over an existing repository (`plangraph setup takeover`) or starts from one plan document, answers plan questions with one local command that prints a few lines ("can this start?", "who owns this?", "what breaks if it moves to Ben?"), generates documents from the graph, and checks every answer against two exact rules (a handoff rule and a capacity rule). It never calls a model and never writes to Jira, GitHub or Confluence.
 
-Status: 2.1: the 2.0 surface (thirteen commands, seven read-only MCP tools, five skills; the migration table is in [CHANGELOG.md](CHANGELOG.md)) plus spec traceability (`ingest trace`). What was verified, and what was not, is listed in [docs/LAUNCH.md](docs/LAUNCH.md) and in [Known limits](#known-limits-and-roadmap). No token or accuracy benefit has been measured (see [Measured results](#measured-results)); nothing here claims one.
+Status: 2.1: the 2.0 surface (thirteen commands in 2.0, fourteen since 2.2 with `census`; seven read-only MCP tools, five skills; the migration table is in [CHANGELOG.md](CHANGELOG.md)) plus spec traceability (`ingest trace`). What was verified, and what was not, is listed in [docs/LAUNCH.md](docs/LAUNCH.md) and in [Known limits](#known-limits-and-roadmap). No token or accuracy benefit has been measured (see [Measured results](#measured-results)); nothing here claims one.
 
 ## Contents
 
@@ -380,7 +380,7 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 
 ## Commands
 
-`plangraph` prints the smallest useful answer: counts first, lists capped (`-v` shows more), one line for a yes or no. `--json` prints one versioned envelope (`{"v":2,"cmd","ok","exit","data","fresh","next"}`) on any command. There are thirteen commands, each defined once in the registry; the CLI, the MCP server and the skills are adapters over it. `plangraph explain` lists them and `plangraph explain COMMAND` shows one (one to three words, for example `explain flow done`). Global options: `--json`, `-v`, `--dir DIR`, `--if-present`.
+`plangraph` prints the smallest useful answer: counts first, lists capped (`-v` shows more), one line for a yes or no. `--json` prints one versioned envelope (`{"v":2,"cmd","ok","exit","data","fresh","next"}`) on any command. There are fourteen commands, each defined once in the registry; the CLI, the MCP server and the skills are adapters over it. `plangraph explain` lists them and `plangraph explain COMMAND` shows one (one to three words, for example `explain flow done`). Global options: `--json`, `-v`, `--dir DIR`, `--if-present`.
 
 "Writes" is the registry's class: **none** (read-only), **index** (`plangraph.sqlite` only; run `plangraph maintain export` to keep it), **text** (files in the plan directory), **file** (an output file you name, `CARD.md`, the cache or a hook script). The risk is `read`, `write` or `destructive`. Every row below is one registered command; modifiers are flags, not new commands.
 
@@ -391,6 +391,7 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 | `plangraph ticket` | everything about one ticket in one call: status and owner, can it start and why, what it needs and what needs it, the longest chain, repos, requirements and decisions (sections `== ticket`, `== ready`, `== links`, `== chain`, `== context`) | `KEY`, `--depth N`, `-v` | none |
 | `plangraph status` | the project: counts, epics with progress, owners and how fresh the index is, at most 500 estimated tokens; one view per flag | `--sprint N` (load per person), `--person NAME` (load per sprint), `--ready [--person N] [--sprint N]` (may these start), `--blockers`, `--findings [KIND]`, `--open` (open items; `--mine`, `--me`, `--sprint N`), `--rules [TOPIC] [--wolf]` (learned rules; `--wolf` reads OpenWolf repo rules), `--identities [--propose]`, `--line` (the one-line card), `--repo ID`, `--jira SNAPSHOT` | none |
 | `plangraph graph` | nodes reachable from a key (id or `pg:` URI) with their relation path; `current` schedule version only; ids fenced, answer capped | `KEY`, `--rel R,..`, `--depth N` (1-20), `--reverse`, `--type T` | none |
+| `plangraph census` | a role for every file of the repository, from the last `ingest census`: counts per role (mined or indexed only) and `unaccounted: N`; with a FILE, its role, why, and the criteria, tasks and decisions that name it (ids inside a fence). Read-only: it never rebuilds the census | `[FILE]`, `-v` (every listed path) | none |
 
 **Judge: is it sound, will we finish, what if.**
 
@@ -414,7 +415,7 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 
 | Command | Purpose | Key arguments and flags | Writes |
 |---|---|---|---|
-| `plangraph ingest` | local facts and plan nodes: `git` (module facts from history into the git-ignored cache), `links` (ticket links from commit and pull request keys), `docs` (decision nodes from ADRs), `requirements` (requirement nodes from a document) | `git\|links\|docs\|requirements`, `--repo ID`, `--since DAYS`, `--full`, `--prune` | text |
+| `plangraph ingest` | local facts and plan nodes: `git` (module facts from history into the git-ignored cache), `links` (ticket links from commit and pull request keys), `docs` (decision nodes from ADRs), `requirements` (requirement nodes from a document) | `git\|links\|docs\|requirements\|trace\|census`, `--repo ID`, `--since DAYS`, `--full`, `--prune` | text |
 | `plangraph ingest plan` | superpowers plan and ledger to tickets, edges, findings and refs (read-only on superpowers files) | `PLAN`, `--ledger FILE\|none`, `--owner NAME --sprint N`, `--reassign` | text |
 | `plangraph ingest fetch` | read-only fetch of the trusted targets named in `config.json` into the git-ignored cache; no targets, nothing to do | `--sys jira\|github\|confluence`, `--full`, `--strict` | file |
 | `plangraph ingest jira pull` | read-only Jira snapshot (delta by default) | `--out FILE`, `--full` | file |
@@ -474,6 +475,10 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 One more executable ships in `bin/`:
 
 - `plangraph-solve-run --out schedule.json [--end N] [--time S] [--deterministic] [--seed N] [--freeze K1,K2] ...`: the solver (see [The solver](#the-solver)).
+
+### Census of every file
+
+`plangraph ingest census` gives every file of the repository a role, so none is invisible: `spec`, `plan`, `register`, `decision`, `errata`, `rule`, `doc`, `code`, `test`, `config`, `generated`, `vendored`, `source` or `other`, with a reason (`why`) and a `mined` flag. It lists tracked files and untracked files git does not ignore (`git ls-files`, run with an argument list), then ignored paths as `vendored` ("ignored by git"; a directory once, never walked), and a symlink as `other` ("symlink, not read"). Only the first 2 KiB of a text file is read, to see a generated marker. The invariant is `unaccounted: 0`: a file that cannot be read is `unaccounted` with a reason, never dropped, and `plangraph check` fails with `CENSUS_UNACCOUNTED` when the last census has one. The rows are derived data in `.plangraph/cache/census.json` (git-ignored, 0600, written atomically, a symlink refused), not nodes in the committed graph; run `ingest census` again to rebuild. `mined` is true only for specs and plans: the readers for registers, decisions, errata and rules are later work, so those roles are indexed only for now. `plangraph census FILE` lists what names a file: criteria and decisions by their `source` path, tasks by their plan `Files:` list or plan path. When a census exists, `check` also prints per role how many files nothing in the graph names (information, not an error).
 
 ## Skills
 

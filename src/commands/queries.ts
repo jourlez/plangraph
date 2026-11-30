@@ -250,6 +250,29 @@ async function check(ctx: Ctx, args: Args<{ quiet?: boolean }>): Promise<number>
   if (code !== 0) for (const l of held) ctx.io.out(l);
   return code;
 }
+// The census invariant: when a census was built, every file is accounted for (CENSUS_UNACCOUNTED fails the check), and the files nothing in
+// the graph names are counted per role as information. No census, no lines: the check never builds one.
+async function censusLines(ctx: Ctx): Promise<{ lines: string[]; fail: boolean; summary?: Record<string, unknown> }> {
+  const C = await import('./census-io.ts'), rows = C.readCensus(ctx);
+  if (rows === undefined) return { lines: [], fail: false };
+  if (rows === null) return { lines: ['CENSUS_UNREADABLE the census cache is damaged or cannot be read: run `plangraph ingest census` to rebuild it'], fail: true, summary: { unreadable: true } };
+  const { summarize } = await import('../../lib/ingest/census.ts'), s = summarize(rows), lines: string[] = [];
+  const unmentioned = Object.fromEntries(Object.entries(s.byRole).filter(([, c]) => c.unmentioned > 0).map(([r, c]) => [r, c.unmentioned]));
+  if (s.unaccounted.length) {
+    lines.push(`CENSUS_UNACCOUNTED ${s.unaccounted.length} file(s) have no role or cannot be read (plangraph census lists them)`);
+    lines.push(...fenceBlock('census', s.unaccounted.slice(0, 10).map((u) => `${oneLine(u.path, 200)} (${oneLine(u.why, 80)})`)));
+  }
+  // names only, no reads: a file added or removed after the last census cannot slip through on the saved rows
+  let added = 0, removed = 0;
+  try {
+    const stored = new Set(rows.map((r) => r.path)), fresh = new Set(C.listNames(ctx.root, C.cachePaths(ctx).rel).map((n) => n.path));
+    for (const p of fresh) if (!stored.has(p)) added++;
+    for (const p of stored) if (!fresh.has(p)) removed++;
+  } catch { /* not a git repository here: nothing to compare with */ }
+  if (added || removed) lines.push(`CENSUS_STALE ${added} new and ${removed} removed path(s) since the last census: run \`plangraph ingest census\``);
+  if (Object.keys(unmentioned).length) lines.push(`census: files no criterion, task or decision names: ${Object.entries(unmentioned).map(([r, n]) => `${r} ${n}`).join(', ')}`);
+  return { lines, fail: s.unaccounted.length > 0 || added + removed > 0, summary: { unaccounted: s.unaccounted.length, added, removed, unmentioned } };
+}
 async function checkBody(ctx: Ctx): Promise<number> {
   // the damaged files first: a file the model cannot load is named here before the load stops the check
   const { storeProblems, renderStoreProblem } = await import('../../lib/store2/check.ts'), sv = storeProblems(ctx.dir); // node and batch files: one line each, file and line
@@ -273,9 +296,11 @@ async function checkBody(ctx: Ctx): Promise<number> {
   const unplaced = (await import('../../lib/verify.ts')).verifyPlan(model).filter((x) => x.code === 'UNPLACED').length;
   const { integrityOf, renderViolation } = await import('../../lib/graph/integrity.ts'), gv = integrityOf(ctx.dir, cfg, (await readItems(ctx)).items).violations;
   for (const x of gv) ctx.io.out(renderViolation(x));
-  const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) ? 1 : 0;
+  const cn = await censusLines(ctx); // empty when no census was built
+  for (const l of cn.lines) ctx.io.out(l);
+  const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail ? 1 : 0;
   ctx.io.out(`tickets ${sched.size} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
-  ctx.io.data?.({ tickets: sched.size, links: edges.length, violations: viol, overCap: over, loopFree, lastSprint, unplaced, ...(gv.length ? { integrity: gv.map(renderViolation) } : {}), ...(sv.length ? { store: sv.map(renderStoreProblem) } : {}) }, { next: unplaced ? ['plangraph check --independent'] : [] });
+  ctx.io.data?.({ tickets: sched.size, links: edges.length, violations: viol, overCap: over, loopFree, lastSprint, unplaced, ...(gv.length ? { integrity: gv.map(renderViolation) } : {}), ...(sv.length ? { store: sv.map(renderStoreProblem) } : {}), ...(cn.summary ? { census: cn.summary } : {}) }, { next: unplaced ? ['plangraph check --independent'] : [] });
   return code; // CI fails on any violation, and on any unplaced ticket (verify exits 1 on UNPLACED too)
 }
 
@@ -460,6 +485,31 @@ async function cardBody(ctx: Ctx, args: Args<{ write?: boolean; line?: boolean; 
   return 0;
 }
 
+// census [FILE]: the counts per role of the last `ingest census`, or what the graph knows about one file. Read only: the rows come from the
+// derived cache and the mentions from the store at this moment; nothing is rebuilt here.
+async function census(ctx: Ctx, args: Args): Promise<number> {
+  needBrain(ctx);
+  const C = await import('./census-io.ts'), rows = C.readCensus(ctx), all = verbose(args) || Boolean(args.values.json), [file] = args.positionals;
+  if (rows === undefined) { ctx.io.out('no census built: run `plangraph ingest census`'); return 0; }
+  if (rows === null) throw dataError('census cache is damaged: run `plangraph ingest census` to rebuild it');
+  if (file === undefined) {
+    const s = C.printCensus(ctx, rows, all);
+    ctx.io.data?.({ total: s.total, byRole: s.byRole, unaccounted: s.unaccounted.map((u) => ({ path: oneLine(u.path, 200), why: oneLine(u.why, 80) })), noRole: s.noRole.map((p) => oneLine(p, 200)) });
+    return 0;
+  }
+  const p = file.replace(/^\.\//, '');
+  if (!p || p.startsWith('/') || p.split('/').includes('..') || /[\u0000-\u001f]/.test(p)) throw usage('census FILE: a repo-relative path, no `..`');
+  const row = rows.find((r) => r.path === p);
+  if (!row) { ctx.io.out('not in the census (new file? run `plangraph ingest census`)'); ctx.io.outBlock(fenceBlock('census', [oneLine(p, 200)])); return 0; } // the path was typed by the caller: fenced like any other path
+  const m = C.readMentions(openStore(ctx), new Set(rows.map((r) => r.path))).get(p) ?? { criteria: [], tasks: [], decisions: [] };
+  ctx.io.out(`role ${row.role}, ${row.mined ? 'mined' : 'indexed only'}, ${row.bytes} byte(s)`);
+  const lines = [`why: ${oneLine(row.why, 120)}`], cap = all ? Infinity : 20;
+  for (const [label, ids] of [['criteria', m.criteria], ['tasks', m.tasks], ['decisions', m.decisions]] as const) lines.push(`${label} (${ids.length}): ${ids.length ? ids.slice(0, cap).map((i) => oneLine(i, 60)).join(', ') + (ids.length > cap ? ', ...' : '') : 'none'}`);
+  ctx.io.outBlock(fenceBlock('census', lines)); // the reason and the ids come from repository files: fenced
+  ctx.io.data?.({ path: oneLine(p, 200), role: row.role, mined: row.mined, bytes: row.bytes, why: oneLine(row.why, 120), criteria: m.criteria.length, tasks: m.tasks.length, decisions: m.decisions.length });
+  return 0;
+}
+
 const B = { type: 'boolean' };
 export const commands: CommandMap = {
   ticket: { run: ticket, positionals: [1, 1], summary: 'one ticket: size, status, verdict, placement, needs, findings, evidence' },
@@ -470,6 +520,7 @@ export const commands: CommandMap = {
   blockers: { run: blockers, positionals: [0, 0], summary: 'tickets that cannot start now: a verdict that is not READY, an open item or a producer not done' },
   findings: { run: findings, positionals: [0, 1], summary: 'finding counts by kind, or the findings of one kind' },
   rules: { run: rules, positionals: [0, 1], options: { repo: B, max: { type: 'string', missing: '--max needs a whole number from 1 to 30 (up to 200 with -v)' }, topic: { type: 'string', missing: TOPIC_USAGE }, all: B }, summary: 'learned rules by topic; --repo reads OpenWolf rules (--topic WORD, --all adds dated sections)' },
+  census: { run: census, positionals: [0, 1], summary: 'a role for every file of the repository (last `ingest census`): counts per role and unaccounted files, or one FILE: its role and the criteria, tasks and decisions that name it' },
   check: { run: check, positionals: [0, 0], options: { quiet: B }, summary: 'strict handoff rule, capacity, loops and unplaced tickets of the current plan (exit 1 on a violation)' },
   verify: { run: verify, positionals: [0, 1], options: { 'enforce-min': B, strict: B }, summary: 'independent plan verifier (exit 1 on a violation; BLOCKED is a warning unless --strict)' },
   ready: { run: ready, positionals: [0, 1], options: { jira: { type: 'string' }, person: { type: 'string' }, sprint: { type: 'integer' } }, summary: 'may this ticket start now? (exit 1 with reasons); --person/--sprint: which of those tickets may start' },

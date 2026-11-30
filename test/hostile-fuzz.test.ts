@@ -120,6 +120,7 @@ const SHAPES = {
     ['--rules'], ['--rules', LTOPIC], ['--rules', '--wolf'], ['--line'], ['--ready', '--person', OWNER], ['--ready', '--person', OWNER, '--sprint', '2'], ['--ready', '--sprint', '2'],
     ['--ready', '--person', 'Ana', '--sprint', '3', '--jira', 'snap.json'], ['--ready', '--person', M('nobody'), '--sprint', '2'], ['--ready', 'H-2'], ['--ready', KEY],
     ['--open'], ['--open', '--suggest-from-status'], ['--open', '--mine', '--me', OWNER], ['--identities'], ['--identities', '--propose']],
+  census: [[], ['README.md'], ['../x'], ['--', '-x']],
   graph: [['T-2'], ['T-2', '--depth', '2', '--reverse'], [FKIND], ['pg:ticket/T-2']],
   check: [[], ['--independent'], ['--independent', 'sched.json'], ['--drift'], ['--stale'], [SAFE_REFS, '--stale'], [SAFE_REFS, '--stale', '--list', '--full'], [SAFE_REFS, '--stale', '--jira', 'snap.json'], ['--docs']],
   forecast: [[], ['--risk', '--runs', '50']],

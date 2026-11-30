@@ -3,7 +3,7 @@ exit: 0
 --- stdout
 plangraph: one plan question per command. terse by default; -v detail; --json envelope v2 {v,cmd,ok,exit,data,fresh,next}
 exit: 0 ok, 1 negative answer, 2 usage or data error, 3 environment missing, 4 refused, 5 internal error
-look: graph, status, ticket
+look: census, graph, status, ticket
 judge: check, forecast, try
 run work: flow, flow claim, flow done, flow link, flow progress
 bring data in: ingest, ingest fetch, ingest jira import, ingest jira pull, ingest jira text, ingest plan, ingest repos, ingest saved

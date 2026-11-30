@@ -1,4 +1,4 @@
-// The public command surface: thirteen commands by job, built over the implementations of src/commands/impl.ts
+// The public command surface: fourteen commands by job, built over the implementations of src/commands/impl.ts
 // (design: docs/superpowers/specs/2026-11-28-plangraph-2-surface-design.md). One definition of each operation; the CLI, the MCP server and
 // the skills are checked against this registry (test/alignment.test.ts). A merged command (ticket, status, check, forecast) delegates to
 // the implementations it absorbs and copies no logic; a regrouped one (flow done, ingest plan, ...) is the same implementation under its new key.
@@ -210,6 +210,7 @@ export const commands: CommandMap = {
       impl('map').options, rulesOptions, openItemsReadOptions, impl('ready').options, impl('identity').options, { line: { type: 'boolean' } }),
     summary: 'the project; one view with --blockers, --findings [KIND], --sprint N, --person NAME, --ready, --open, --rules [--wolf], --identities [--propose] or --line' },
   graph: as('graph'),
+  census: as('census'),
   check: { run: check as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: union(impl('check').options, impl('verify').options, impl('stale').options, { independent: { type: 'boolean' }, drift: { type: 'boolean' }, stale: { type: 'boolean' }, docs: { type: 'boolean' }, all: { type: 'boolean' } }),
     summary: 'is the plan sound: handoff rule, capacity, loops (default); --independent verifier, --drift against the tracker cache, --stale verdicts, --docs freshness, --all' },
   forecast: { run: forecast as never, positionals: [0, 0], writes: 'none', guard: 'soft', options: union(impl('forecast').options, impl('simulate').options, { risk: { type: 'boolean' } }),

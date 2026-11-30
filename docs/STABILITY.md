@@ -32,7 +32,7 @@ If 3.0 ever has to change a shape, it follows the expand, migrate, contract sequ
 |---|---|
 | Plan directory layout, node and batch file syntax, reserved fields | stable under the rule above |
 | `config.json` keys | additive; an unknown key is kept and ignored |
-| Command names (the thirteen of 2.0 and their sub-commands), options and their meaning | additive; a command or option is removed or renamed only in a major version. The 1.x names are gone since 2.0 and will not return as aliases |
+| Command names (the thirteen of 2.0, `census` added in 2.2, and their sub-commands), options and their meaning | additive; a command or option is removed or renamed only in a major version. The 1.x names are gone since 2.0 and will not return as aliases |
 | MCP tools (`ticket`, `status`, `graph`, `check`, `forecast`, `try`, `flow`) and skills (`setup`, `plan`, `ask`, `work`, `report`) | names stay; they are read-only (MCP) and model-invocable; a new tool or skill may be added in a minor release |
 | `--json` envelope (`v`, `cmd`, `ok`, `exit`, `data`, `fresh`, `next`) | `v` changes only in a major version; `data` may gain keys |
 | Exit codes 0 to 5 | stable |

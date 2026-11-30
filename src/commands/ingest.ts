@@ -1,7 +1,7 @@
 // plangraph ingest git [--repo ID] [--since DAYS] [--full]: mine git history into cache/git.jsonl (module facts) and cache/git.cursor,
 // both 0600 and git-ignored caches. ingest links [--repo ID]: touches links from commit messages and pull request observations. ingest docs
 // [PATH...] and ingest requirements DOC [--prune]: decision and requirement nodes from documents. ingest trace [--dry-run]: satisfies links
-// (why coverage) from plan task coverage to requirement criteria. The one writer command of ingest: every subcommand writes (trace --dry-run
+// (why coverage) from plan task coverage to requirement criteria. ingest census: a role per file into cache/census.json. The one writer command of ingest: every subcommand writes (trace --dry-run
 // does not; --dry-run is refused for every other subcommand). Prints summary lines and codes, never history or document text; a path or key
 // that comes from data or a document name is printed inside a fence.
 import fs from 'node:fs';
@@ -421,6 +421,23 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   return 0;
 }
 
+// ---- census ----
+// Every file of the repository gets a role (lib/ingest/census.ts); the rows are rebuilt on each run into the derived cache cache/census.json,
+// and only that file is written (no plan data), so the command is safe to repeat: the same tree gives the same bytes.
+async function census(ctx: Ctx, args: Args<Opts>): Promise<number> {
+  if (args.positionals.length !== 1) throw usage('usage: plangraph ingest census');
+  if (args.values.prune) throw usage('--prune goes with `ingest requirements DOC`');
+  needBrain(ctx);
+  const C = await import('./census-io.ts'), L = await import('../../lib/ingest/census.ts');
+  const files = C.listFiles(ctx.root, C.cachePaths(ctx).rel), rfs = C.repoFs(ctx.root);
+  const mentions = C.readMentions(openStore(ctx), new Set(files.map((f) => f.path)));
+  const rows = L.buildCensus({ files, headOf: C.headReader(ctx.root, files, rfs), mentions: new Map([...mentions].map(([p, m]) => [p, { criteria: m.criteria.length, tasks: m.tasks.length, decisions: m.decisions.length }])) });
+  C.writeCensus(ctx, rows);
+  const s = C.printCensus(ctx, rows, Boolean(args.values.verbose || args.values.json));
+  ctx.io.data?.({ total: s.total, byRole: s.byRole, unaccounted: s.unaccounted.map((u) => ({ path: oneLine(u.path, 200), why: oneLine(u.why, 80) })), noRole: s.noRole.map((p) => oneLine(p, 200)) });
+  return 0;
+}
+
 async function ingest(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const [sub] = args.positionals;
   if (args.values['dry-run'] && sub !== 'trace') throw usage('--dry-run goes with `ingest trace` only: the other ingest subcommands have no dry run');
@@ -429,13 +446,14 @@ async function ingest(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (sub === 'docs') return docs(ctx, args);
   if (sub === 'requirements') return requirements(ctx, args);
   if (sub === 'trace') return trace(ctx, args);
-  throw usage(`usage: plangraph ingest git|links|docs|requirements|trace (unknown subcommand ${oneLine(sub, 20)}); ingest plan, ingest jira pull|import|text, ingest fetch, ingest saved and ingest repos are separate commands: plangraph explain ingest`);
+  if (sub === 'census') return census(ctx, args);
+  throw usage(`usage: plangraph ingest git|links|docs|requirements|trace|census (unknown subcommand ${oneLine(sub, 20)}); ingest plan, ingest jira pull|import|text, ingest fetch, ingest saved and ingest repos are separate commands: plangraph explain ingest`);
 }
 
 export const commands: CommandMap = {
   ingest: {
     run: ingest as never, positionals: [1, Infinity], writes: 'text', guard: 'strict',
     options: { repo: { type: 'string' }, since: { type: 'integer', min: 1, max: 36500 }, full: { type: 'boolean' }, prune: { type: 'boolean' }, 'dry-run': { type: 'boolean' } },
-    summary: 'git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...]: decision nodes from ADRs; requirements DOC [DOC...] [--prune]: requirement nodes from documents; trace [--dry-run] (the only dry run of ingest): satisfies links from plan task coverage to requirement criteria',
+    summary: 'git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...]: decision nodes from ADRs; requirements DOC [DOC...] [--prune]: requirement nodes from documents; trace [--dry-run] (the only dry run of ingest): satisfies links from plan task coverage to requirement criteria; census: a role for every file of the repository (spec, plan, code, test, config, generated, vendored, ...), counts per role and `unaccounted: N`, stored in the derived cache cache/census.json',
   },
 };
