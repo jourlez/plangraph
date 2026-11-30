@@ -244,7 +244,7 @@ type LinkRow = Record<string, unknown> & { from?: unknown; from_type?: unknown; 
 const showRef = (r: string): string => { const c = r.lastIndexOf(':'); return c > 0 ? `${oneLine(r.slice(0, c), 100)}:${oneLine(r.slice(c + 1), 40)}` : oneLine(r, 40); }; // a ref has no ':', a URL qualifier may
 // Problem lines of `ingest trace`, grouped by type in this order. Without -v or --json each type that occurs shows at most PER_TYPE lines (fewer
 // when needed to keep every type and its `... N more TYPE` line within the SCREEN lines of plain output: src/cli.ts OUTPUT_LIMIT); -v and --json show all.
-const PROBLEM_ORDER = ['AMBIGUOUS', 'UNRESOLVED', 'DROPPED_REF', 'NOTE_REF', 'MIXED_REF', 'SPEC_UNKNOWN', 'NO_REFS', 'PLAN_MISSING', 'PLAN_UNREADABLE', 'ORPHAN'], PER_TYPE = 10, SCREEN = 40;
+const PROBLEM_ORDER = ['AMBIGUOUS', 'UNRESOLVED', 'DROPPED_REF', 'NOTE_REF', 'MIXED_REF', 'SPEC_UNKNOWN', 'NO_REFS', 'PLAN_MISSING', 'PLAN_UNREADABLE', 'TABLE_ROW', 'ORPHAN'], PER_TYPE = 10, SCREEN = 40;
 const ALSO_SHOWN = 3, ORPHAN_STEMS = 10, ORPHAN_MAX = 5000, ORPHAN_MENTIONS = 3; // stems named on an UNRESOLVED hint; stems on the `orphans by spec` line
 /** The most lines per type (at most PER_TYPE, at least 1) such that the fence (2 lines), the shown lines and one `more` line per cut type fit in `room`. */
 function problemBudget(sizes: number[], room: number): number {
@@ -307,9 +307,13 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
       const first = mine.map(([k]) => k).sort(sorted)[0] as string, slash = first.lastIndexOf('/'), epic = first.startsWith('sp:') && slash > 0 ? first.slice(0, slash) : first;
       for (const sp of parsed.specPaths) if (!withCriteria.has(sp)) planLines.push(`SPEC_UNKNOWN ${oneLine(epic, 80)} ${oneLine(sp, 200)}`);
     }
+    const tbl = new Map<string, string[]>(); // task id -> refs from the plan's coverage tables
+    for (const row of parsed.tableCoverage.rows) tbl.set(row.task, [...(tbl.get(row.task) ?? []), ...row.refs]);
+    for (const ln of parsed.tableCoverage.unreadable) planLines.push(`TABLE_ROW ${oneLine(plan.slice(plan.lastIndexOf('/') + 1), 80)}:${ln}`);
     for (const [key, id] of mine) {
       read.add(key);
-      const t = byId.get(id);
+      const t0 = byId.get(id), extra = tbl.get(id) ?? [];
+      const t = t0 && extra.length ? { ...t0, coverage: [...new Set([...t0.coverage, ...extra])].sort() } : t0;
       if (t && (t.coverage.length || t.enabling)) tasks.push({ key, plan, coverage: t.coverage, enabling: t.enabling, specPaths: parsed.specPaths, ...(t.coverageSpecs ? { labels: t.coverageSpecs } : {}), ...(t.coverageWords ? { stems: t.coverageWords } : {}) });
       else if (t?.noRefs) noRefs.push(key);
       for (const ref of t?.noteRefs ?? []) notes.push({ key, ref });

@@ -475,3 +475,14 @@ test('the default shows at most 10 ORPHAN lines and -v shows every one', async (
   assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true, verbose: true }), 0);
   assert.equal(f.out.filter((l) => /^ORPHAN CA1\d\d big /.test(l)).length, 30);
 });
+
+// ---- coverage tables feed the trace ----
+test('trace links a criterion cited only in a coverage table, and reports a row it cannot read', async () => {
+  const f = await fixture();
+  const plan = '# Widget Sync Implementation Plan\n\n**Spec:** docs/specs/a.md\n\n---\n\n### Task 1: Copy\n\n**Spec coverage:** CA1\n\n### Task 2: Plumbing\n\nx\n\n## Spec coverage\n\n| Criterion | Tasks |\n| --- | --- |\n| CA3 | 2 |\n| CA2 | CA1 | words |\n';
+  f.put(PLAN_REL, plan);
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.ok(/^traced 2 link\(s\)/.test(f.out[0] as string), f.out[0]);
+  assert.ok(f.links().some((l) => l.from === 'sp:widget-sync/2' && l.rel === 'satisfies'), 'CA3 is linked to task 2 by the table');
+  assert.ok(f.out.some((l) => /^TABLE_ROW widget-sync\.md:\d+$/.test(l)), f.out.join('\n'));
+});

@@ -62,6 +62,10 @@ const FAMILIES: Record<string, (n: number) => unknown> = {
   colonlessLines: (n) => parsePlan(`# P\n### Task 1: x\n${'Covers 6.1.2.3 x. Y\n'.repeat(n / 20)}`, 'p.md', { coverageLabels: ['Covers', 'Serves', 'Spec'] }),
   stemWords: (n) => parsePlan(`# P\n### Task 1: x\n${'**Spec coverage:** abcd-efgh CA1 a-b-c-d-e CA2\n'.repeat(n / 46)}`, 'p.md'),
   stemRun: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage:** ${'a-'.repeat(n / 2)} ${' '.repeat(n)}CA1\n`, 'p.md'),
+  // coverage tables: one huge cell, a long run of `;` segments in a task cell, many rows
+  tableCell: (n) => parsePlan(`# P\n### Task 1: x\n## Spec coverage\n| CA1 | ${'1 a '.repeat(n / 4)} |\n`, 'p.md'),
+  tableSegments: (n) => parsePlan(`# P\n### Task 1: x\n## Spec coverage\n| CA1 | ${'1 x; '.repeat(n / 5)} |\n`, 'p.md'),
+  tableRows: (n) => parsePlan(`# P\n### Task 1: x\n## Spec coverage\n${'| CA1 | 1 |\n'.repeat(n / 12)}`, 'p.md'),
   ledgerDots: (n) => parseLedger(`Task ${'1.'.repeat(n / 2)}`, 'l'),
   ledgerTabs: (n) => parseLedger(`Task${'\t'.repeat(n)}1: complete`, 'l'),
   ledgerId: (n) => parseLedger(`# SDD ledger \u2014 plan: a${' '.repeat(n)}b\n`, 'l'),

@@ -32,7 +32,9 @@ export type PlanHeader = { title: string; goal: string; architecture: string; te
 /** The optional plan-level link fields (`**Sprint:**`, `**Ticket:**`, `**Repo:**`, `**Requirements:**`; plan-level ones attach to the epic ticket). */
 export interface PlanLinks { sprint?: number; ticket?: string; repo?: string; requirements?: string[] }
 /** parsePlan's answer. */
-export interface ParsedPlan { slug: string; path: string; format: string; header: PlanHeader; links?: PlanLinks; globalConstraints: string[]; reviewFocus: string[]; tasks: SpTask[]; warnings: string[]; specPaths: string[] }
+/** Coverage read from tables outside the tasks: a task id and the refs a row of a coverage table maps to it; unreadable are the 1-based lines of rows that name refs but no clear task. */
+export interface TableCoverage { rows: Array<{ task: string; refs: string[] }>; unreadable: number[] }
+export interface ParsedPlan { slug: string; path: string; format: string; header: PlanHeader; links?: PlanLinks; globalConstraints: string[]; reviewFocus: string[]; tasks: SpTask[]; warnings: string[]; specPaths: string[]; tableCoverage: TableCoverage }
 /** One task status derived from a ledger. */
 export interface LedgerEntry { task: string; status: ImplStatus; commits?: string; notes: string[] }
 /** A ruling, parked or deferred line; task is null for a plan-level line. */
@@ -658,8 +660,61 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   return {
     slug, path: String(name), format: header.spec || reviewFocus.length ? '7' : '6.1', header, ...(Object.keys(links).length ? { links } : {}),
     globalConstraints: globalConstraints.map((c) => oneLine(c, LIMITS.finding)), reviewFocus: reviewFocus.map((c) => oneLine(c, LIMITS.finding)),
-    tasks, warnings, specPaths,
+    tasks, warnings, specPaths, tableCoverage: parseCoverageTables(lines, skip, tasks.map((t) => t.id), opts.idPattern),
   };
+}
+
+// ---------- coverage tables (outside the tasks) ----------
+const TABLE_HEADING = /coverage|cobertura|traceab|trazab|reconcil|mapping|→|->|criteria|criterios|\btasks\b|\btareas\b/i;
+/** A single capital letter before a ref (`S CA59`, `R N31`) tags it with another spec's letter: such a row is reported, never linked. */
+const SCOPE_LETTER = /(?:^|[\s;,(])[A-Z]\s+(?:N\d|H\d|CA\d|AC-?\d|rules?\b)/;
+const TABLE_ROWS_MAX = 5000, TABLE_CELLS_MAX = 40;
+const splitRow = (l: string): string[] => { const t = l.trim().replace(/^\|/, '').replace(/\|$/, ''); return t.split('|').slice(0, TABLE_CELLS_MAX).map((c) => c.trim()); };
+/** The task ids a table cell names, or null: the cell (parentheses removed) is only known task ids, `Task`/`Tasks`, ranges `3-5`, and separators; or, as the first cell of a row, a known id followed by a title (`20 Revert a load`). */
+function tableTasks(cell: string, known: ReadonlySet<string>, first: boolean): string[] | null {
+  let c = cell.replace(/\([^()]*\)/g, ' ').replace(/[`*_]/g, '').trim();
+  if (!c) return null;
+  c = c.replace(/^tasks?\s+/i, '');
+  const toks = c.split(/[\s,;/·]+|\band\b|\by\b/i).filter(Boolean), out: string[] = [];
+  let ok = toks.length > 0;
+  for (const t of toks) {
+    if (known.has(t)) { out.push(t); continue; }
+    const r = /^(\d{1,4})[–-](\d{1,4})$/.exec(t);
+    const lo = r ? Number(r[1]) : 0, hi = r ? Number(r[2]) : 0, inRange: string[] = [];
+    if (r && hi >= lo && hi - lo < 200) for (let n = lo; n <= hi; n++) if (known.has(String(n))) inRange.push(String(n));
+    if (inRange.length) out.push(...inRange); else { ok = false; break; }
+  }
+  if (ok && out.length) return [...new Set(out)];
+  if (first) { const m = /^(\S+)\s+\S/.exec(c); if (m && known.has(m[1] as string)) return [m[1] as string]; }
+  // `27 test «x»; 28 test «y»`: segments that start with a known task id and then prose; other segments are ignored (under-linking is safe)
+  const seg = c.split(';').map((x) => /^\s*(?:tasks?\s+)?(\S+?)[\s:.](?=\S)/i.exec(`${x} `)?.[1]).filter((x): x is string => x !== undefined && known.has(x));
+  return seg.length ? [...new Set(seg)] : null;
+}
+/** Tables under a coverage-like heading: a refs cell next to the task cell after it (`| CA5 | 1, 3 | CA36 | 6 |`, `| H9 · CA36 | 8 | text |`), or a first cell `<task> <title>` next to a refs cell. A row that names refs and no clear task is reported, never guessed. */
+export function parseCoverageTables(lines: readonly string[], skip: readonly boolean[], taskIds: readonly string[], idPattern?: string): TableCoverage {
+  const known = new Set(taskIds), rows: TableCoverage['rows'] = [], unreadable: number[] = [];
+  let inCoverage = false, seen = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (skip[i]) continue;
+    const l = lines[i] as string;
+    const h = /^#{1,6}\s+(.*)$/.exec(l);
+    if (h) { inCoverage = TABLE_HEADING.test(h[1] as string); continue; }
+    if (!inCoverage || !l.trimStart().startsWith('|') || /^\s*\|?[\s:|-]+\|?\s*$/.test(l)) continue;
+    if (++seen > TABLE_ROWS_MAX) break;
+    const cells = splitRow(l);
+    if (cells.some((c) => SCOPE_LETTER.test(c))) { if (cells.some((c) => expandCoverage(c, idPattern).refs.length)) unreadable.push(i + 1); continue; }
+    const tasks = cells.map((c, k) => tableTasks(c, known, k === 0 || (k === 1 && !cells[0]))), refs = cells.map((c, k) => (tasks[k] ? [] : expandCoverage(c, idPattern).refs));
+    let linked = false;
+    const used = cells.flatMap((c, k) => (c ? [k] : [])); // an empty cell between two cells does not separate them
+    for (let u = 0; u + 1 < used.length; u++) {
+      const k = used[u] as number, n = used[u + 1] as number;
+      const a = refs[k] as string[], b = tasks[n], at = tasks[k], br = refs[n] as string[];
+      if (a.length && b) { for (const t of b) rows.push({ task: t, refs: a }); linked = true; }
+      else if (at && br.length && u === 0) { for (const t of at) rows.push({ task: t, refs: br }); linked = true; }
+    }
+    if (!linked && refs.some((r) => r.length)) unreadable.push(i + 1);
+  }
+  return { rows, unreadable };
 }
 
 // ---------- ledger ----------
