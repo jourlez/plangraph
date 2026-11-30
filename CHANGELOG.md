@@ -4,6 +4,8 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.3.4] - 2026-11-30
+
 Fixes from an independent review of 2.2.0 to 2.3.3: two slow regexes that one hostile line could turn into minutes, coverage tables that linked priority numbers as tasks, default labels that turned prose into coverage, a `check` that refused stores 2.1 accepted, and documents that called breaking changes additive.
 
 ### Fixed
