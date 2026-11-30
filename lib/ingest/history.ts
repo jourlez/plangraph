@@ -26,7 +26,7 @@ const NEAR = 0.8; // token overlap from which a vanished ref and a new ref read 
 export const PAIR_BUDGET = 50_000; // added x removed pairs compared per commit; beyond it no more candidates are looked for (CUT_PAIRS)
 const TICKET = /\b[A-Z][A-Z0-9]{1,9}-\d+\b/g, KEEP = 5;
 
-export const hashText = (t: string): string => createHash('sha256').update(t).digest('hex').slice(0, 16);
+const hashText = (t: string): string => createHash('sha256').update(t).digest('hex').slice(0, 16);
 const tokens = (t: string): Set<string> => new Set(t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
 const overlap = (x: ReadonlySet<string>, y: ReadonlySet<string>): number => {
   if (!x.size && !y.size) return 1;
@@ -42,11 +42,10 @@ const cmpS = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 export const stemOf = (p: string): string => p.replace(/^.*\//, '').replace(/\.[^.]*$/, '');
 
 /** An ISO-8601 instant in milliseconds. A date-only value (`2026-02-01`) is the END of that day in UTC, so a change made the same day is not later than it. NaN when unreadable. */
-export const instant = (s: string): number => Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T23:59:59.999Z` : s);
-const later = (a: string, b: string): boolean => { const x = instant(a), y = instant(b); return !Number.isNaN(x) && !Number.isNaN(y) && x > y; };
+const instant = (s: string): number => Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T23:59:59.999Z` : s);
 
 /** Criteria of one document as ref -> text (the first row of a ref wins, as in the parser). */
-export function criteriaOf(text: string | null, path: string, opts: CriteriaOpts = {}): Map<string, string> {
+function criteriaOf(text: string | null, path: string, opts: CriteriaOpts = {}): Map<string, string> {
   const m = new Map<string, string>();
   if (text === null) return m;
   for (const n of parseRequirementsDoc(text, path, opts).nodes) if (typeof n.ref === 'string' && typeof n.text === 'string' && !m.has(n.ref)) m.set(n.ref, n.text);
@@ -97,13 +96,6 @@ export function fileHistoryBuilder(spec: string, opts: HistoryOpts = {}, pairBud
   };
 }
 
-/** Revisions of every criterion of one spec file, from its snapshots (oldest first). Deterministic: the same snapshots give the same bytes. */
-export function buildFileHistory(spec: string, snaps: readonly Snapshot[], opts: HistoryOpts = {}, pairBudget: number = PAIR_BUDGET): FileHistory {
-  const b = fileHistoryBuilder(spec, opts, pairBudget);
-  for (const s of snaps) b.add(s);
-  return b.done();
-}
-
 /** Own-property lookup for a key that came from a person or a file (`constructor`, `__proto__` are plain keys, never inherited). */
 export const own = <T>(o: Readonly<Record<string, T>> | undefined, k: string): T | undefined => (o && Object.hasOwn(o, k) ? o[k] : undefined);
 
@@ -113,25 +105,3 @@ export function changedSince(h: Readonly<Record<string, readonly Revision[]>>, s
   return Object.keys(h).filter((ref) => { const last = [...(h[ref] as readonly Revision[])].reverse().find((r) => r.change !== 'moved'); return !!last && instant(last.date) >= t; }).sort();
 }
 
-export interface StaleTask { key: string; doneAt: string; covers: readonly string[] } // covers: `spec path/ref` (the spec key of the cache, then the ref)
-export interface StaleCoverage { task: string; criterion: string; doneAt: string; changedAt: string; change: Change }
-/** A task done before a criterion it covers was reworded, renumbered or removed: STALE_COVERAGE, one row per task and criterion, with both dates. */
-export function staleCoverage(tasks: readonly StaleTask[], history: Readonly<Record<string, Readonly<Record<string, readonly Revision[]>>>>): StaleCoverage[] {
-  const out: StaleCoverage[] = [];
-  for (const t of tasks) for (const c of t.covers) {
-    const i = c.lastIndexOf('/'), revs = own(own(history, c.slice(0, i)), c.slice(i + 1)) ?? [];
-    const late = revs.filter((r) => later(r.date, t.doneAt) && r.change !== 'moved' && r.change !== 'added').at(-1);
-    if (late) out.push({ task: t.key, criterion: c, doneAt: t.doneAt, changedAt: late.date, change: late.change });
-  }
-  return out.sort((a, b) => (a.task < b.task ? -1 : a.task > b.task ? 1 : a.criterion < b.criterion ? -1 : a.criterion > b.criterion ? 1 : 0));
-}
-export interface CodeBehind { criterion: string; file: string; changedAt: string; codeAt: string }
-/** CODE_BEHIND_SPEC: a criterion changed (words, not a move) after the last commit that touched a file it cites. */
-export function codeBehindSpec(cites: ReadonlyArray<{ criterion: string; file: string }>, codeAt: ReadonlyMap<string, string>, history: Readonly<Record<string, Readonly<Record<string, readonly Revision[]>>>>): CodeBehind[] {
-  const out: CodeBehind[] = [];
-  for (const { criterion, file } of cites) {
-    const i = criterion.lastIndexOf('/'), at = codeAt.get(file), last = [...(own(own(history, criterion.slice(0, i)), criterion.slice(i + 1)) ?? [])].reverse().find((r) => r.change !== 'moved');
-    if (at !== undefined && last && later(last.date, at)) out.push({ criterion, file, changedAt: last.date, codeAt: at });
-  }
-  return out;
-}

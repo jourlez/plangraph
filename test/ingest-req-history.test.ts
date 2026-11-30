@@ -7,9 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { buildFileHistory, changedSince, codeBehindSpec, own, similarity, staleCoverage, stemOf } from '../lib/ingest/history.ts';
+import { changedSince, own, similarity, stemOf } from '../lib/ingest/history.ts';
+import { buildFileHistory } from './helpers/file-history.ts';
 import type { Revision, Snapshot } from '../lib/ingest/history.ts';
-import { blobs, collectHistory, logOf, serializeHistory, specFiles } from '../src/commands/history-io.ts';
+import { blobs, collectHistory, logOf, readHistory, serializeHistory, specFiles } from '../src/commands/history-io.ts';
 import type { HistoryCache } from '../src/commands/history-io.ts';
 
 const doc = (rows: Record<string, string>): string => `# Widgets\n\n## Acceptance criteria\n\n${Object.entries(rows).map(([r, t]) => `- ${r}: ${t}`).join('\n')}\n`;
@@ -62,15 +63,11 @@ test('only hashes, refs, dates and a sanitized name are kept; a forged name or m
   assert.deepEqual(r.tickets, ['ECO-1']);
 });
 
-test('similarity, stemOf, changedSince, staleCoverage and codeBehindSpec', () => {
+test('similarity, stemOf and changedSince', () => {
   assert.equal(similarity('a b c', 'a b c'), 1); assert.equal(similarity('a b', 'c d'), 0); assert.equal(stemOf('docs/specs/x/widgets.v2.md'), 'widgets.v2');
   const R = (date: string, change: Revision['change']): Revision => ({ commit: 'c', date, change, text_hash: 'h' });
   const hist = { CA1: [R('2026-01-01T00:00:00Z', 'added'), R('2026-03-01T00:00:00Z', 'reworded')], CA2: [R('2026-01-01T00:00:00Z', 'added'), R('2026-04-01T00:00:00Z', 'moved')] };
   assert.deepEqual(changedSince(hist, '2026-02-01T00:00:00Z'), ['CA1']);
-  const stale = staleCoverage([{ key: 'T-1', doneAt: '2026-02-01T00:00:00Z', covers: ['widgets/CA1', 'widgets/CA2', 'widgets/CA7'] }, { key: 'T-2', doneAt: '2026-03-02T00:00:00Z', covers: ['widgets/CA1'] }], { widgets: hist });
-  assert.deepEqual(stale, [{ task: 'T-1', criterion: 'widgets/CA1', doneAt: '2026-02-01T00:00:00Z', changedAt: '2026-03-01T00:00:00Z', change: 'reworded' }]);
-  const cb = codeBehindSpec([{ criterion: 'widgets/CA1', file: 'lib/w.ts' }, { criterion: 'widgets/CA2', file: 'lib/w.ts' }, { criterion: 'widgets/CA1', file: 'lib/gone.ts' }], new Map([['lib/w.ts', '2026-02-15T00:00:00Z']]), { widgets: hist });
-  assert.deepEqual(cb, [{ criterion: 'widgets/CA1', file: 'lib/w.ts', changedAt: '2026-03-01T00:00:00Z', codeAt: '2026-02-15T00:00:00Z' }]);
 });
 
 // ---- a real git repository ----
@@ -188,7 +185,6 @@ test('a criterion named like an inherited property is an ordinary lookup, never 
     assert.equal(c.status, 0, `${name}: ${c.stderr}`); assert.match(c.stdout, /no history for/);
   }
   assert.equal(own({ a: 1 }, 'constructor'), undefined); assert.equal(own(undefined, 'a'), undefined);
-  assert.deepEqual(staleCoverage([{ key: 'T', doneAt: '2026-01-01', covers: ['constructor/CA1', '__proto__/CA1', 'toString/valueOf'] }], {}), []);
 });
 
 test('first-parent walk: a side branch is not interleaved, a conflict-resolving merge counts, a merge equal to its first parent does not', () => {
@@ -323,11 +319,28 @@ test('--json: the envelope carries the criterion, the specs and the shallow flag
 test('dates are ISO instants: a date-only value is the end of that day in UTC, an offset is honoured', () => {
   const R = (date: string): Revision => ({ commit: 'c', date, change: 'reworded', text_hash: 'h' });
   const hist = { w: { CA1: [R('2026-03-01T12:00:00Z')], CA2: [R('2026-03-02T00:00:00Z')], CA3: [R('2026-03-01T09:00:00Z')] } };
-  const stale = (doneAt: string, c: string) => staleCoverage([{ key: 'T', doneAt, covers: [`w/${c}`] }], hist).length;
-  assert.equal(stale('2026-03-01', 'CA1'), 0, 'same day is not later');
-  assert.equal(stale('2026-03-01', 'CA2'), 1, 'next day is later');
-  assert.equal(stale('2026-03-01T10:00:00+02:00', 'CA3'), 1, '10:00+02:00 is 08:00Z: a 09:00Z change is later');
-  assert.equal(stale('2026-03-01T10:00:00Z', 'CA3'), 0);
-  assert.equal(stale('not a date', 'CA1'), 0, 'an unreadable date is never reported stale');
-  assert.deepEqual(codeBehindSpec([{ criterion: 'w/CA1', file: 'f.ts' }], new Map([['f.ts', '2026-03-01']]), hist), []);
+  assert.deepEqual(changedSince(hist.w, '2026-03-01'), ['CA2'], 'a date-only since is the end of that day: the same day is not later');
+  assert.deepEqual(changedSince(hist.w, '2026-03-01T10:00:00+02:00'), ['CA1', 'CA2', 'CA3'], '10:00+02:00 is 08:00Z: a 09:00Z change is later');
+  assert.deepEqual(changedSince(hist.w, '2026-03-01T10:00:00Z'), ['CA1', 'CA2']);
+  assert.deepEqual(changedSince(hist.w, 'not a date'), [], 'an unreadable date reports nothing');
+});
+
+test('history-reqs refuses a second argument and --prune; readHistory tells a missing cache from a damaged one', () => {
+  const r = repo();
+  const extra = r.run('ingest', 'history-reqs', 'CA1', 'CA2');
+  assert.equal(extra.status, 2); assert.match(extra.stderr, /usage: plangraph ingest history-reqs/);
+  const prune = r.run('ingest', 'history-reqs', '--prune');
+  assert.equal(prune.status, 2); assert.match(prune.stderr, /--prune goes with `ingest requirements DOC`/);
+  const dir = path.join(r.root, '.plangraph'), cache = path.join(dir, 'cache');
+  fs.mkdirSync(cache, { recursive: true });
+  const ctx = { dir } as never;
+  const file = path.join(cache, 'req-history.json');
+  fs.rmSync(file, { force: true });
+  assert.equal(readHistory(ctx), undefined);
+  const put = (v: unknown) => fs.writeFileSync(file, typeof v === 'string' ? v : JSON.stringify(v));
+  put('not json'); assert.equal(readHistory(ctx), null);
+  put({ version: 2 }); assert.equal(readHistory(ctx), null);
+  put({ version: 1, specs: { a: 1 }, cut: { revisions: [] } }); assert.equal(readHistory(ctx), null);
+  put({ version: 1, specs: { a: { path: 'a', criteria: { CA1: 'x' }, candidates: [] } }, cut: { revisions: [] } }); assert.equal(readHistory(ctx), null);
+  put({ version: 1, specs: { a: { path: 'a', criteria: { CA1: [{ date: 'd', commit: 'c', change: 'bogus' }] }, candidates: [] } }, cut: { revisions: [] } }); assert.equal(readHistory(ctx), null);
 });

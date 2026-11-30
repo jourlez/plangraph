@@ -13,7 +13,7 @@ import { roleOf } from './census.ts';
 export interface RepoCriterion { id: string; ref: string; stem: string }
 export interface RepoFile { path: string; bytes: number }
 export type EvidenceClass = 'code' | 'test' | 'doc';
-export interface CriterionFiles { code: string[]; test: string[]; doc: string[]; n: Record<EvidenceClass, number> }
+interface CriterionFiles { code: string[]; test: string[]; doc: string[]; n: Record<EvidenceClass, number> }
 export interface RepoEvidence {
   byCriterion: Map<string, CriterionFiles>;
   scanned: number;
@@ -26,7 +26,7 @@ export interface RepoEvidence {
 
 export const REPO_EVIDENCE_MAX_FILES = 20000;
 export const REPO_EVIDENCE_MAX_BYTES = 256 << 20;
-export const FILES_LISTED = 3; // paths kept per class and criterion
+const FILES_LISTED = 3; // paths kept per class and criterion
 const CLASS_OF: Record<string, EvidenceClass | undefined> = { code: 'code', test: 'test', doc: 'doc', register: 'doc', decision: 'doc', errata: 'doc', rule: 'doc' };
 const esc = (x: string): string => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const isPrefixedRef = (ref: string): boolean => /^[A-Z][A-Z0-9]{1,5}-[A-Z]/.test(ref);

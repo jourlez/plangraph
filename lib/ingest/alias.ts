@@ -4,7 +4,7 @@
 // right after the marker; the first token that is not an id ends the list. The criterion's own ref is never its alias. At most ALIASES_MAX.
 import { DEFAULT_CRITERIA, ID_END } from './requirements.ts';
 
-export const ALIASES_MAX = 8;
+const ALIASES_MAX = 8;
 const MARK = /(?:\balias(?:es)?\b(?:\s+(?:de|of|for))?|\balso\s+known\s+as|\btambi[eé]n\s+(?:como|llamad[ao]))\s*[:=]?\s*/giu;
 const compiled = new Map<string, RegExp>();
 function idRe(pattern: string): RegExp {
@@ -31,5 +31,5 @@ export function aliasesOf(text: string, own?: string, idPattern?: string): strin
       i += sep[0].length;
     }
   }
-  return [...out].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, ALIASES_MAX);
+  return [...out].sort().slice(0, ALIASES_MAX);
 }

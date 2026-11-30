@@ -118,7 +118,7 @@ const trimTok = (t: string): string => {
 };
 const stemOf = (s: string): string => { const b = s.slice(s.lastIndexOf('/') + 1); return (/\.md$/i.test(b) ? b.slice(0, -3) : b).toLowerCase(); };
 /** Refs of a row as the resolver of `ingest trace` takes them: `stem:REF` (a qualifier may be a path), `PREFIX-CAn`, or `REF` right after a word. A bare ref the resolver cannot place is kept as is only after a word (the caller keeps those whose word is a known stem). */
-export function refsOf(text: string, own: string): string[] {
+function refsOf(text: string, own: string): string[] {
   const toks = text.split(/\s+/).filter(Boolean).slice(0, MAX_TOKENS), out: string[] = [];
   for (let i = 0; i < toks.length; i++) {
     const t = trimTok(toks[i] as string);

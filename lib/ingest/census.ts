@@ -7,7 +7,6 @@ export const ROLES = ['spec', 'plan', 'register', 'decision', 'errata', 'rule', 
 export type Role = (typeof ROLES)[number];
 export interface RoleResult { role: Role; mined: boolean; why: string }
 export interface Mentions { criteria: number; tasks: number; decisions: number }
-export interface CensusFile { path: string; bytes: number }
 /** `unaccounted`: the file could not be classified or read; `why` is the reason. Never dropped from the rows. */
 export interface CensusRow { path: string; bytes: number; role: Role | 'unaccounted'; mined: boolean; why: string; mentionedBy: Mentions }
 export const HEAD_BYTES = 2048;
@@ -93,7 +92,7 @@ export function buildCensus(input: { files: readonly CensusInput[]; headOf: (pat
   return rows;
 }
 
-export interface RoleCount { files: number; mined: number; indexed: number; unmentioned: number }
+interface RoleCount { files: number; mined: number; indexed: number; unmentioned: number }
 export interface CensusSummary {
   total: number;
   /** per role, roles with no file omitted, in ROLES order */

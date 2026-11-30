@@ -185,7 +185,7 @@ test('ingest docs without --as reads a criteria table and an index of links as n
 });
 
 // ---- history-reqs: decision and errata ids in commit messages and criterion text ----
-import { buildFileHistory } from '../lib/ingest/history.ts';
+import { buildFileHistory } from './helpers/file-history.ts';
 import { readHistoryIds } from '../lib/ingest/formats.ts';
 const SNAP = (message: string, text: string) => ({ commit: 'c1', date: '2026-01-01T00:00:00Z', by: 'Ana', message, path: 'docs/specs/alpha.md', text: `# Alpha\n\n## Acceptance criteria\n\n- CA1: ${text}\n` });
 const decisionsOf = (cfg: object, message: string, text: string): string[] | undefined => buildFileHistory('docs/specs/alpha.md', [SNAP(message, text)], { ids: readHistoryIds(cfg) }).criteria.CA1?.[0]?.decisions;

@@ -7,7 +7,7 @@
 import { roleOf, REGISTER_NAME } from './census.ts';
 import type { Role } from './census.ts';
 
-export const DOC_KINDS = ['requirements', 'decisions', 'openitems', 'errata', 'rules', 'source', 'generated'] as const;
+const DOC_KINDS = ['requirements', 'decisions', 'openitems', 'errata', 'rules', 'source', 'generated'] as const;
 export type DocKind = (typeof DOC_KINDS)[number];
 export interface DocumentSet { path: string; kind: DocKind }
 export interface Classification { kind: DocKind | null; mined: boolean; why: string; rule: string; role: Role }
@@ -18,7 +18,7 @@ export const MINED_KINDS: ReadonlySet<DocKind> = new Set<DocKind>(['requirements
 // ---- config: documents ----
 const MAX_SETS = 200, MAX_GLOB = 200;
 /** A glob is repo-relative: no leading `/`, no `..` segment, no backslash, no NUL, bounded. Only `*`, `**` and `?` are special; nothing is expanded by a shell. */
-export function globProblem(g: unknown): string | null {
+function globProblem(g: unknown): string | null {
   if (typeof g !== 'string' || !g || g.length > MAX_GLOB) return 'a glob of 1 to 200 characters';
   if (g.startsWith('/') || /^[A-Za-z]:/.test(g) || g.includes('\\') || g.includes('\0')) return 'a repo-relative glob';
   if (g.split('/').some((s) => s === '..')) return 'no ".." segment';
@@ -90,7 +90,7 @@ export const EXTRA_RULES: readonly Extra[] = [
 const MADE_NAME = /^(decisiones-tomadas|decisions-made)([-_.]?\d+)?$/;
 const KIND_OF_ROLE: Partial<Record<Role, DocKind>> = { spec: 'requirements', decision: 'decisions', register: 'openitems', errata: 'errata', rule: 'rules', source: 'source', generated: 'generated' };
 /** The census role a kind is shown as. */
-export const ROLE_OF_KIND: Readonly<Record<DocKind, Role>> = { requirements: 'spec', decisions: 'decision', openitems: 'register', errata: 'errata', rules: 'rule', source: 'source', generated: 'generated' };
+const ROLE_OF_KIND: Readonly<Record<DocKind, Role>> = { requirements: 'spec', decisions: 'decision', openitems: 'register', errata: 'errata', rules: 'rule', source: 'source', generated: 'generated' };
 
 /** Kind of one file. `head` is the first 2 KiB (may be undefined for a binary file); `sets` are the validated config overrides. Always returns; never throws. */
 export function classify(p: string, head?: string, sets: readonly DocumentSet[] = []): Classification {

@@ -11,11 +11,12 @@ import crypto from 'node:crypto';
 
 export const VERDICT_STATUSES = ['met', 'partial', 'missing', 'unverified'] as const;
 export type VerdictStatus = (typeof VERDICT_STATUSES)[number];
-export type VerdictState = VerdictStatus | 'disputed';
+type VerdictState = VerdictStatus | 'disputed';
 /** The label shown in rtm.md and flow status. */
-export type VerdictLabel = VerdictState | 'met, no test';
+type VerdictLabel = VerdictState | 'met, no test';
 
-export const REVIEWER_MAX = 40, NOTE_MAX = 400, PATH_MAX = 300, RANGE_MAX = 1_000_000;
+const REVIEWER_MAX = 40, PATH_MAX = 300, RANGE_MAX = 1_000_000;
+export const NOTE_MAX = 400;
 
 /** One verdict as stored (the fields of the evidence node that folding reads). */
 export interface VerdictRow { id: string; criterion: string; by: string; n: number; status: VerdictStatus; file?: string; test?: string; note?: string }
@@ -65,7 +66,7 @@ export function parseRepoRef(raw: string): { path: string; line?: number; lineEn
 
 /** Up to MAX_REFS `F[:L]` values. The whole value is ONE path when `isFile` says it names a file (`docs/plan, v2.md`); otherwise it is split on a separator
  * followed by a space (`; ` or `, `), and when there is none, on a bare `;` or `,` (a blank element is an error). Each part is checked by parseRepoRef at the call site. */
-export const MAX_REFS = 5;
+const MAX_REFS = 5;
 export function splitRefs(raw: string, isFile: (whole: string) => boolean = () => false): { parts: string[] } | { error: string } {
   if (!/[;,]/.test(raw) || isFile(raw)) return { parts: [raw] };
   const spaced = raw.split(/[;,]\s+/), parts = (spaced.length > 1 ? spaced : raw.split(/[;,]/)).map((x) => (spaced.length > 1 ? x : x.trim()));
@@ -104,7 +105,7 @@ export function verdictId(v: { criterion: string; by: string; n: number; status:
 }
 
 /** The latest verdict of each reviewer (highest `n`; the id breaks a tie), in reviewer order. */
-export function latestByReviewer(rows: readonly VerdictRow[]): VerdictRow[] {
+function latestByReviewer(rows: readonly VerdictRow[]): VerdictRow[] {
   const best = new Map<string, VerdictRow>();
   for (const r of rows) {
     const k = reviewerKey(r.by), cur = best.get(k);

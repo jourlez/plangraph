@@ -15,7 +15,7 @@ import { fenceBlock, usage } from './shared.ts';
 import type { Ctx } from '../context.ts';
 import type { PlanStore } from '../../lib/planstore.ts';
 
-export const CENSUS_FILE = 'census.json';
+const CENSUS_FILE = 'census.json';
 const CACHE_MAX = 256 * 1024 * 1024;
 const LISTED = 20; // paths printed per list without -v
 

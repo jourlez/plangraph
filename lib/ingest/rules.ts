@@ -8,7 +8,7 @@ import { newId } from '../store2/layout.ts';
 import type { Node } from '../store2/pg.ts';
 import { MAX_DOC_BYTES, cleanSource } from './adr.ts';
 
-export interface RulesProblem { code: 'TOO_LARGE' | 'NO_RULES' | 'DUP_RULE'; ref?: string; message: string }
+interface RulesProblem { code: 'TOO_LARGE' | 'NO_RULES' | 'DUP_RULE'; ref?: string; message: string }
 export interface RulesResult { nodes: Node[]; problems: RulesProblem[]; files: Map<string, string[]> }
 
 const TEXT_MAX = 2000, MIN_WORDS = 3;

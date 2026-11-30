@@ -55,7 +55,7 @@ export function commitFilesForKeys(root: string, wanted: ReadonlySet<string>): {
     commits++;
     const keys = new Set((chunk.slice(a + 1, b).match(KEY_TOKEN) ?? []).filter((k) => wanted.has(k)));
     if (!keys.size) continue;
-    const names = chunk.slice(b + 1).split('\0').filter(Boolean);
+    const raw = chunk.slice(b + 1).split('\0'), at0 = raw.findIndex(Boolean), names = raw.map((n, i) => (i === at0 ? n.replace(/^\n/, '') : n)).filter(Boolean); // `--name-only -z` leaves the format's line break in front of the first name
     for (const k of keys) { const set = sets.get(k) ?? new Set<string>(); for (const n of names) set.add(n); sets.set(k, set); }
   }
   for (const [k, set] of sets) byKey.set(k, [...set].sort().slice(0, INFERRED_FILES));

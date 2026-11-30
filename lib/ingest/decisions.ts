@@ -12,7 +12,7 @@ import { ROW_MAX, criteriaOf, knownStems, refsInDetailed, resolveRefs, specOf, s
 
 /** `ref` is the decision id ('' for a generated entry that names none). `gen`: a generated entry (`- [text](specs/stem.md#anchor) **Title.** ...`): its spec stem, the link fragment, the cite as a repo path, the text of the entry (scanned, never stored) and the marker phrase. */
 export interface ListRow { ref: string; title: string; statusText: string; cite: string /* generated entry: the href as written */; line: number; gen?: { fragment: string; text: string; decided: boolean; held: boolean; titleSeed: string; bodySeed: string } }
-export interface DecisionProblem { code: 'TOO_LARGE' | 'DUP_REF' | 'UNKNOWN_REF' | 'AMBIGUOUS_REF' | 'NO_LINK' | 'ROW_TOO_LONG' | 'BAD_HREF'; ref?: string; line?: number; message: string }
+interface DecisionProblem { code: 'TOO_LARGE' | 'DUP_REF' | 'UNKNOWN_REF' | 'AMBIGUOUS_REF' | 'NO_LINK' | 'ROW_TOO_LONG' | 'BAD_HREF'; ref?: string; line?: number; message: string }
 /** `generated`: the list has generated entries and was read whole (nothing too long, not too large): the caller may drop nodes of this list that this parse no longer makes. */
 export interface DecisionList { nodes: Node[]; problems: DecisionProblem[]; rows: number; generated: boolean }
 
@@ -121,7 +121,7 @@ export function citeStem(cite: string, stems: ReadonlySet<string>): string | und
 }
 
 /** The repo path an href names, from the list's folder; null for anything that is not a plain relative path (a scheme, a colon, a leading slash, a `..` that leaves the repository, a backslash). */
-export function resolveHref(dir: string, href: string): string | null {
+function resolveHref(dir: string, href: string): string | null {
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.includes(':') || href.startsWith('/') || href.includes('\\') || href.includes('%')) return null;
   const out = dir.split('/').filter(Boolean);
   for (const seg of href.split('/')) { if (seg === '' || seg === '.') continue; if (seg === '..') { if (!out.length) return null; out.pop(); } else out.push(seg); }

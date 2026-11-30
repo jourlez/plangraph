@@ -6,7 +6,7 @@ import type { Folded, VerdictRow } from './verdict.ts';
 
 export const VERDICT_KIND = 'evidence';
 
-export function readVerdicts(dir: string): VerdictRow[] {
+function readVerdicts(dir: string): VerdictRow[] {
   return verdictRows(readNodes(dir, VERDICT_KIND).nodes);
 }
 /** criterion id -> the label shown in rtm.md and flow status; a criterion with no verdict has no entry (not reviewed). */

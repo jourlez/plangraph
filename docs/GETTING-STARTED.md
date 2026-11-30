@@ -38,15 +38,27 @@ plangraph setup takeover --no-fetch   # runs
 ```text
 detect: ok
 scan: ok
+census: ok
 history: ok
 plans: ok
 fetch: skipped (no-fetch)
 links: ok
+history-reqs: skipped (no criteria)
 build: ok
 check: ok
 map: ok
 docs-build: ok
-gaps: 2
+census: 21 file(s), 1 mined, 20 indexed only
+  plan            1 files  1 mined, 0 indexed only, 0 not named by the graph
+  doc             1 files  0 mined, 1 indexed only, 1 not named by the graph
+  code            3 files  0 mined, 3 indexed only, 0 not named by the graph
+  config          1 files  0 mined, 1 indexed only, 1 not named by the graph
+  vendored        4 files  0 mined, 4 indexed only, 4 not named by the graph
+  graph          11 files  0 mined, 11 indexed only, 11 not named by the graph
+unaccounted: 0
+gaps: 4
+- documents indexed but not mined: doc 1
+- history-reqs: no criteria
 - no CODEOWNERS
 - no tracker access (fetch skipped by --no-fetch)
 questions: 1
@@ -55,7 +67,7 @@ tracker-access: give the plugin tracker access: name the targets in config.json,
 </untrusted>
 ```
 
-`setup takeover` is one resumable pipeline: detect, scan, history, docs, plans, fetch, links, identities, build, check, map, docs-build, report. Each step prints `ok`, `skipped (reason)` or `failed (reason)`; a step with no input (here, no requirements or ADR documents) prints nothing. `--no-fetch` skips the tracker, so the run needs no network and no sign-in. Progress is checkpointed in `.plangraph/cache/takeover.json`, so an interrupted run continues where it stopped, and `--from STEP` or `--skip STEP` change the order.
+`setup takeover` is one resumable pipeline: detect, scan, census, history, docs, plans, fetch, links, identities, history-reqs, build, check, map, docs-build, report. Each step prints `ok`, `skipped (reason)` or `failed (reason)`; a step with no input (here, no requirements or ADR documents) prints nothing. `--no-fetch` skips the tracker, so the run needs no network and no sign-in. Progress is checkpointed in `.plangraph/cache/takeover.json`, so an interrupted run continues where it stopped, and `--from STEP` or `--skip STEP` change the order.
 
 To link plan tasks to the criteria they build, write `**Spec coverage:** AC-1, AC-2` on each task and `**Spec:** docs/specs/NAME.md` in the plan header, put numbered criteria (`- AC-1: ...` or a table) under an `Acceptance criteria` heading in the spec, run `plangraph ingest requirements DOC`, then `plangraph ingest trace --dry-run`, and the real `plangraph ingest trace` when the figures look right. The rules are in [INTEGRATIONS.md](INTEGRATIONS.md).
 
@@ -80,6 +92,7 @@ plangraph check   # runs
 ```
 
 ```text
+census: files no criterion, task or decision names: doc 1, config 1, vendored 4, graph 11
 tickets 0 | links 2 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 0
 ```
 

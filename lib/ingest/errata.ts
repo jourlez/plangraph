@@ -14,8 +14,8 @@ import { ROW_MAX, criteriaOf, knownStems, refsInDetailed, resolveRefs, specOf, s
 import { citeStem } from './decisions.ts';
 import { DEFAULT_DECISION_FORMAT, DEFAULT_ERRATA_FORMAT, type DecisionFormat, type ErrataFormat } from './formats.ts';
 
-export interface ErrataProblem { code: 'TOO_LARGE' | 'STALE_REF' | 'AMBIGUOUS_REF' | 'NO_REF' | 'DUP_REF' | 'ROW_TOO_LONG'; line: number; ref?: string; message: string }
-export interface Candidate { line: number; word: string; refs: string[] }
+interface ErrataProblem { code: 'TOO_LARGE' | 'STALE_REF' | 'AMBIGUOUS_REF' | 'NO_REF' | 'DUP_REF' | 'ROW_TOO_LONG'; line: number; ref?: string; message: string }
+interface Candidate { line: number; word: string; refs: string[] }
 export interface ErrataResult { nodes: Node[]; problems: ErrataProblem[]; tableRows: number; candidates: Candidate[] }
 export interface DecisionLite { id: string; ref?: string; source?: string; title?: string }
 
