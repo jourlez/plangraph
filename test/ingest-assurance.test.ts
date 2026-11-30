@@ -48,11 +48,11 @@ async function fixture(opts: { config?: object; plan?: string } = {}) {
   return { ctx, dir, root, out, err, put, links, reqId, snapshot };
 }
 /** Runs `fn` with a second writer injected into the store write: `inject` runs right before writeDelta applies its change. */
-async function withSecondWriter<T>(inject: () => void, fn: () => Promise<T>): Promise<T> {
-  const orig = EntityStore.prototype.writeDelta;
+async function withSecondWriter<T>(inject: () => void, fn: () => Promise<T>, method: 'writeDelta' | 'writeChangedWithDelta' = 'writeDelta'): Promise<T> {
+  const proto = EntityStore.prototype as unknown as Record<string, (...a: unknown[]) => unknown>, orig = proto[method] as (...a: unknown[]) => unknown;
   let done = false;
-  EntityStore.prototype.writeDelta = function (this: EntityStore, ...a: Parameters<typeof orig>) { if (!done) { done = true; inject(); } return orig.apply(this, a); };
-  try { return await fn(); } finally { EntityStore.prototype.writeDelta = orig; }
+  proto[method] = function (this: EntityStore, ...a: unknown[]) { if (!done) { done = true; inject(); } return orig.apply(this, a); };
+  try { return await fn(); } finally { proto[method] = orig; }
 }
 const fencedAfter = (out: string[], line: string): boolean => { const i = out.indexOf(line); return i > 0 && out.slice(0, i).some((l) => l.startsWith('<untrusted ')) && out.slice(i).some((l) => l.startsWith('</untrusted>')); };
 
@@ -82,10 +82,49 @@ test('C1 ingest plan: coverage links `ingest trace` writes between the read and 
   f.put(rel, `# Gadget Implementation Plan\n\n**Goal:** Weigh.\n\n---\n\n### Task 1: Weigh\n\n**Requirements:** ${f.reqId('CA3')}\n\n- [ ] **Step 1: Weigh**\n`);
   const trace = { from: 'sp:widget-sync/1', from_type: 'ticket', rel: 'satisfies', to: f.reqId('CA1'), to_type: 'requirement', attrs: { why: 'coverage' } };
   await withSecondWriter(() => { openStore({ dir: f.dir, root: f.root }).addRows('link', [trace]); },
-    async () => assert.equal(await (spCommands['ingest plan'] as Cmd).run(f.ctx, { values: { ledger: 'none' }, positionals: [rel] } as never), 0));
+    async () => assert.equal(await (spCommands['ingest plan'] as Cmd).run(f.ctx, { values: { ledger: 'none' }, positionals: [rel] } as never), 0), 'writeChangedWithDelta');
   const got = f.links().filter((l) => l.rel === 'satisfies').map((l) => [l.from, l.to, l.attrs?.why]);
   assert.ok(got.some((g) => g[0] === 'sp:widget-sync/1' && g[2] === 'coverage'), JSON.stringify(got));
   assert.ok(got.some((g) => String(g[0]).startsWith('sp:gadget') && g[1] === f.reqId('CA3')), JSON.stringify(got));
+});
+
+// ---- C1b: ingest plan writes tickets, edges, refs, xrefs and the link delta in one transaction ----
+const GADGET = 'docs/superpowers/plans/gadget.md';
+const gadgetPlan = (f: { put: (r: string, t: string) => void; reqId: (r: string) => string }) => f.put(GADGET, `# Gadget Implementation Plan\n\n**Goal:** Weigh.\n\n---\n\n### Task 1: Weigh\n\n**Requirements:** ${f.reqId('CA3')}\n\n- [ ] **Step 1: Weigh**\n\n### Task 2: Show\n\n**Consumes:** Task 1\n\n- [ ] **Step 1: Show**\n`);
+const ingestGadget = (f: { ctx: never }) => (spCommands['ingest plan'] as Cmd).run(f.ctx, { values: { ledger: 'none' }, positionals: [GADGET] } as never);
+const BAD_LINK = { from: 'sp:gadget/1', from_type: 'ticket', rel: 'satisfies', to_type: 'requirement' }; // no `to`: the link validator refuses it
+
+test('C1b writeChangedWithDelta: a link row that fails validation leaves the other kinds unwritten too', async () => {
+  const f = await fixture(), store = openStore({ dir: f.dir, root: f.root }), before = f.snapshot();
+  const tickets = store.readKind('ticket', { defaults: false });
+  assert.throws(() => store.writeChangedWithDelta([{ kind: 'ticket', rows: [...tickets, { key: 'sp:gadget', summary: 'Gadget', epic: '', sp: 0 }], old: tickets }],
+    { kind: 'link', old: [], next: [BAD_LINK] }, { validate: true }));
+  assert.equal(f.snapshot(), before);
+});
+
+test('C1b ingest plan: a failure in the link step writes no tickets, edges or refs', async () => {
+  const f = await fixture(); gadgetPlan(f);
+  const before = f.snapshot();
+  const proto = EntityStore.prototype as unknown as Record<string, (...a: unknown[]) => unknown>, orig = proto.writeChangedWithDelta as (...a: unknown[]) => unknown;
+  proto.writeChangedWithDelta = function (this: EntityStore, entries: unknown, delta: { next: unknown[] }, opts: unknown) { return orig.call(this, entries, { ...delta, next: [...delta.next, BAD_LINK] }, opts); } as (...a: unknown[]) => unknown;
+  let threw = false;
+  try { await ingestGadget(f); } catch { threw = true; } finally { proto.writeChangedWithDelta = orig; }
+  assert.ok(threw || f.err.length > 0, 'the injected failure surfaced');
+  assert.equal(f.snapshot(), before);
+});
+
+test('C1b ingest plan: the files written are byte-identical to the earlier writeChanged-then-writeDelta path', async () => {
+  const rel = (f: { dir: string; snapshot: () => string }) => f.snapshot().split(f.dir).join('<dir>');
+  const a = await fixture(); gadgetPlan(a);
+  assert.equal(await ingestGadget(a), 0);
+  const b = await fixture(); gadgetPlan(b);
+  const proto = EntityStore.prototype as unknown as Record<string, (...a: unknown[]) => unknown>, orig = proto.writeChangedWithDelta as (...a: unknown[]) => unknown;
+  proto.writeChangedWithDelta = function (this: EntityStore, entries: Parameters<EntityStore['writeChanged']>[0], delta: { kind: 'link'; old: never[]; next: never[] } | undefined, opts: { validate?: boolean }) {
+    return this.writeChanged(entries, opts) + (delta && this.writeDelta(delta.kind, delta.old, delta.next, opts) ? 1 : 0);
+  } as (...a: unknown[]) => unknown;
+  try { assert.equal(await ingestGadget(b), 0); } finally { proto.writeChangedWithDelta = orig; }
+  assert.ok(a.links().some((l) => String(l.from).startsWith('sp:gadget')), 'the plan wrote links');
+  assert.equal(rel(a), rel(b));
 });
 
 // ---- C2: --dry-run only for trace ----

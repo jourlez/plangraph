@@ -82,12 +82,13 @@ const spRead = (ctx: Ctx, kind: Kind, validate?: (r: Rec) => string | null) => o
 // read's own symlink refusal (exit 2), so the contract for write targets holds.
 const spReadTarget = (ctx: Ctx, kind: Kind, validate?: (r: Rec) => string | null) => { openStore(ctx).precheck([kind]); return spRead(ctx, kind, validate); };
 // next: [[kind, records, old records]]; validate every kind, then write only the ones whose canonical rows changed (one precheck of every target first).
-// The link kind is written as a delta under the store lock (writeDelta): a link another writer (`ingest trace`) added or removed after this
-// command read the links is kept as that writer left it, never replaced by the stale list.
+// The link kind is written as a delta under the store lock: a link another writer (`ingest trace`) added or removed after this command read the
+// links is kept as that writer left it, never replaced by the stale list. Tickets, edges, refs, xrefs and the link delta go in ONE transaction
+// (writeChangedWithDelta), so a failure in the link step leaves none of them written; the schedule and findings are written after it, each
+// in its own transaction (a crash between them leaves those two stale until the next run).
 function spWrite(ctx: Ctx, next: Array<[Kind, Rec[], Rec[]]>): number {
-  const store = openStore(ctx), links = next.find(([kind]) => kind === 'link');
-  const n = store.writeChanged(next.filter(([kind]) => kind !== 'link').map(([kind, rows, old]) => ({ kind, rows, old })), { validate: true });
-  return n + (links && store.writeDelta('link', links[2], links[1], { validate: true }) ? 1 : 0);
+  const links = next.find(([kind]) => kind === 'link');
+  return openStore(ctx).writeChangedWithDelta(next.filter(([kind]) => kind !== 'link').map(([kind, rows, old]) => ({ kind, rows, old })), links && { kind: 'link', old: links[2], next: links[1] }, { validate: true });
 }
 
 async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; sprint?: string; reassign?: boolean }>): Promise<number> {

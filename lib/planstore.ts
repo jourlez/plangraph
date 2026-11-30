@@ -59,6 +59,9 @@ export interface PlanStore {
   writeText(kind: Kind, text: string, opts?: WriteOpts): WriteResult;
   /** Validates (optionally) and writes only the kinds whose canonical rows differ from `old`, after one precheck of every target; returns how many were written. */
   writeChanged(entries: ReadonlyArray<{ kind: Kind; rows: readonly Row[]; old: readonly Row[] }>, opts?: { validate?: boolean }): number;
+  /** writeChanged plus writeDelta of one node kind: everything is validated and prechecked first, then the changed node kinds and the delta are
+   * written in one transaction under the store lock; schedule and run kinds follow, each as writeKind does. Returns how many kinds were written. */
+  writeChangedWithDelta(entries: ReadonlyArray<{ kind: Kind; rows: readonly Row[]; old: readonly Row[] }>, delta: { kind: Kind; old: readonly Row[]; next: readonly Row[] } | undefined, opts?: { validate?: boolean }): number;
   /** Refuses (REFUSED, nothing written) a target that is a symlink, not a regular file, or outside the repository; extra: further absolute paths checked after the kinds. */
   precheck(kinds: readonly Kind[], extra?: readonly string[]): void;
   exists(kind: Kind): boolean;

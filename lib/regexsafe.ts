@@ -8,8 +8,14 @@
 // - a repeated group (`+ * {n,}`, or `{n}`/`{n,m}` with a maximum above 1) that holds an alternation, a lookahead, another quantified group, or
 //   a quantified atom, unless the group starts with a plain one-character atom that none of its quantified atoms can match (`(?:\.\d+)*` is
 //   allowed: each repetition starts with a `.` that `\d` never takes);
-// - an unbounded quantified atom followed, across optional atoms and atoms it can match itself, by another quantified atom that can match a
-//   character the first one matches (`\d+\d+`, `.*x.*`, `\d+\s*\d+`);
+// - a repeated group whose body can match nothing (`(?:)*`);
+// - two choice points next to each other that can trade characters. A choice point is an atom or group with a quantifier whose maximum
+//   exceeds its minimum (`? * + {n,m}`), an alternation whose branches can start with the same character or be empty, or a group holding
+//   one. After each choice point the items that follow are scanned, skipping anchors, lookaheads, items that can match nothing (`x?`,
+//   `(?:x)*`) and plain items the choice point can end with (`1` after `\d+`); another choice point reached that can start with a character
+//   the first can end with (or, for two groups, start with) is refused (`\d+\d+`, `\d+(?:x)?\d+`, `.*x.*`, `(?:.)*(?:.)*`, `a?a?`,
+//   `\d{1,9}\d{1,9}`, `(?:a+)?a+`). The scan stops at a plain item or choice point that cannot overlap. Character sets are computed
+//   exactly (with the flags), so `.` and negated classes overlap nearly everything;
 // - backreferences (`\1`, `\k<x>`), lookbehind (`(?<= )`, `(?<! )`), named groups, `\p{...}`, `\c`, octal escapes, a `{` that is not a
 //   quantifier, a stray `]` or `}`, an empty class, and anything else the parser does not know: it fails closed.
 type Quant = { min: number; max: number };
@@ -117,7 +123,6 @@ function overlap(a: Atom, b: Atom, flags: string): boolean {
 }
 
 const repeats = (q: Quant | undefined): boolean => q !== undefined && q.max > 1;
-const unbounded = (q: Quant | undefined): boolean => q !== undefined && q.max === Infinity;
 
 /** Every quantified atom inside a repeated group's body; refuses an alternation, a lookahead or a quantified group anywhere in it. */
 function bodyAtoms(items: Item[], out: Atom[]): void {
@@ -130,30 +135,84 @@ function bodyAtoms(items: Item[], out: Atom[]): void {
   }
 }
 
-function checkSeq(items: Item[], flags: string): void {
+// ---- first and last character sets of items, for the choice-point scan ----
+type Bytes = Uint8Array;
+const EMPTY: Bytes = new Uint8Array(0x10000);
+function union(a: Bytes, b: Bytes): Bytes {
+  if (a === EMPTY) return b;
+  if (b === EMPTY) return a;
+  const o = new Uint8Array(0x10000);
+  for (let c = 0; c < 0x10000; c++) o[c] = (a[c] as number) | (b[c] as number);
+  return o;
+}
+function meets(a: Bytes, b: Bytes): boolean {
+  if (a === EMPTY || b === EMPTY) return false;
+  for (let c = 0; c < 0x10000; c++) if (a[c] && b[c]) return true;
+  return false;
+}
+/** first/last: the characters a match of the item can start/end with; nullable: it can match nothing; choice: matching it involves a
+ * choice (a quantifier whose maximum exceeds its minimum, an alternation whose branches can start alike or be empty, or such an item inside
+ * a group); skip: an anchor or a lookahead, which consumes nothing. */
+type Info = { first: Bytes; last: Bytes; nullable: boolean; choice: boolean; skip: boolean };
+const SKIP: Info = { first: EMPTY, last: EMPTY, nullable: true, choice: false, skip: true };
+function info(it: Item, flags: string, memo: Map<Item, Info>): Info {
+  const hit = memo.get(it);
+  if (hit) return hit;
+  let r: Info;
+  if (it.t === 'anchor' || (it.t === 'group' && it.look)) r = SKIP;
+  else if (it.t === 'atom') {
+    const s = setOf(it.src, flags);
+    r = { first: s, last: s, nullable: it.q?.min === 0, choice: !!it.q && it.q.max > it.q.min, skip: false };
+  } else {
+    let first: Bytes = EMPTY, last: Bytes = EMPTY, bodyNull = false, inner = false;
+    const firsts: Bytes[] = [];
+    for (const alt of it.alts) {
+      const infos = alt.map((x) => info(x, flags, memo)).filter((x) => !x.skip);
+      let f: Bytes = EMPTY, l: Bytes = EMPTY;
+      for (const x of infos) { f = union(f, x.first); if (!x.nullable) break; }
+      for (let k = infos.length - 1; k >= 0; k--) { const x = infos[k] as Info; l = union(l, x.last); if (!x.nullable) break; }
+      if (infos.every((x) => x.nullable)) bodyNull = true;
+      if (infos.some((x) => x.choice)) inner = true;
+      firsts.push(f); first = union(first, f); last = union(last, l);
+    }
+    let alike = false;
+    for (let a = 0; a < firsts.length && !alike; a++) for (let b = a + 1; b < firsts.length && !alike; b++) alike = meets(firsts[a] as Bytes, firsts[b] as Bytes);
+    const q = it.q;
+    r = { first, last, nullable: bodyNull || q?.min === 0, choice: (!!q && q.max > q.min) || inner || (it.alts.length > 1 && (alike || bodyNull)), skip: false };
+  }
+  memo.set(it, r);
+  return r;
+}
+
+function checkSeq(items: Item[], flags: string, memo: Map<Item, Info>): void {
   for (let i = 0; i < items.length; i++) {
     const it = items[i] as Item;
     if (it.t === 'group') {
       if (repeats(it.q)) {
         if (it.look || it.alts.length > 1) refuse();
         const body = it.alts[0] as Item[], quantified: Atom[] = [];
+        if (body.every((x) => info(x, flags, memo).nullable)) refuse(); // a repeated group that can match nothing: `(?:)*`, `(?:^)+`
         bodyAtoms(body, quantified);
         if (quantified.length) {
           const first = body[0];
           if (!first || first.t !== 'atom' || first.q || quantified.some((a) => overlap(first, a, flags))) refuse();
         }
       }
-      for (const alt of it.alts) checkSeq(alt, flags);
-      continue;
+      for (const alt of it.alts) checkSeq(alt, flags, memo);
     }
-    if (it.t !== 'atom' || !unbounded(it.q)) continue;
-    // an unbounded atom: what follows it, until something it cannot match, must not be a quantified atom it overlaps
+    const a = info(it, flags, memo);
+    if (!a.choice) continue;
+    // a choice point: scan what follows it, across items that can match nothing and items it could take over itself; another choice point
+    // that can start with a character this one can end with (or, for two groups, start with) is refused (`\d+\d+`, `\d+(?:x)?\d+`,
+    // `.*x.*`, `(?:.)*(?:.)*`, `a?a?`, `\d{1,9}\d{1,9}`)
     for (let j = i + 1; j < items.length; j++) {
-      const b = items[j] as Item;
-      if (b.t === 'anchor') continue;
-      if (b.t === 'group') break;
-      if (!overlap(it, b, flags)) { if (b.q && b.q.min === 0) continue; break; }
-      if (b.q) refuse();
+      const b = items[j] as Item, bi = info(b, flags, memo);
+      if (bi.skip) continue;
+      const hit = meets(a.last, bi.first) || (it.t === 'group' && b.t === 'group' && meets(a.first, bi.first));
+      if (bi.choice && hit) refuse();
+      if (bi.nullable) continue;
+      if (!bi.choice && meets(a.last, bi.first)) continue; // `\d+1\d+`: the first `\d+` can take the `1`
+      break;
     }
   }
 }
@@ -167,7 +226,8 @@ export function regexSafe(src: string, flags = ''): boolean {
   try {
     new RegExp(src, flags); // the engine's own syntax check first
     const { alts } = parseSeq(src, 0, 0);
-    for (const alt of alts) checkSeq(alt, flags);
+    const memo = new Map<Item, Info>();
+    for (const alt of alts) checkSeq(alt, flags, memo);
     ok = true;
   } catch { ok = false; }
   if (verdicts.size < 256) verdicts.set(k, ok);

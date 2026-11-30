@@ -435,6 +435,41 @@ export class EntityStore implements PlanStore {
     return out.length;
   }
 
+  /** writeChanged plus writeDelta of one node kind, validated and prechecked together before anything is written; the changed node kinds and
+   * the delta are applied in ONE transaction under the store lock (a failure in the delta leaves the other node kinds unwritten too). Kinds
+   * that are not node kinds (schedule, run kinds) are written after it, as writeKind does. The files written are the ones the separate calls
+   * would write. Returns how many kinds were written. */
+  writeChangedWithDelta(entries: ReadonlyArray<{ kind: Kind; rows: readonly Row[]; old: readonly Row[] }>, delta: { kind: Kind; old: readonly Row[]; next: readonly Row[] } | undefined, { validate = false }: { validate?: boolean } = {}): number {
+    const out: Array<{ kind: Kind; rows: readonly Row[] }> = [];
+    for (const { kind, rows, old } of entries) {
+      const f = kindFile(kind), sch = SCHEMAS[f] as Schema, text = canonFile(rows, sch);
+      if (validate) parseJsonl(text, f, { validate: validators[f] } as { validate?: (r: Row) => string | null });
+      if (text !== canonFile(old, sch)) out.push({ kind, rows });
+    }
+    let gone: Row[] = [], put: Row[] = [];
+    if (delta) {
+      this.#nodeKind(delta.kind);
+      const f = kindFile(delta.kind);
+      if (validate) parseJsonl(canonFile(delta.next, SCHEMAS[f] as Schema), f, { validate: validators[f] } as { validate?: (r: Row) => string | null });
+      const o = canonRows(delta.kind, delta.old), n = canonRows(delta.kind, delta.next), id = identityOf(delta.kind), row = (r: Row): string => JSON.stringify(r);
+      const keep = new Set(n.map(id)), had = new Set(o.map(row));
+      gone = o.filter((r) => !keep.has(id(r))); put = n.filter((r) => !had.has(row(r)));
+    }
+    const moved = Boolean(delta && (gone.length || put.length));
+    this.precheck([...out.map((o) => o.kind), ...(delta && moved ? [delta.kind] : [])]);
+    const isNode = (k: Kind): boolean => !(k === 'meta' || k === 'schedule' || RUN_NAMES[k]);
+    const nodes = out.filter((o) => isNode(o.kind));
+    if (nodes.length || moved) {
+      this.#mutate([...nodes.map((o) => o.kind), ...(delta && moved ? [delta.kind] : [])], (m) => {
+        for (const o of nodes) this.#apply(m, o.kind, canonRows(o.kind, o.rows));
+        if (delta && gone.length) this.#remove(m, delta.kind, gone);
+        if (delta && put.length) this.#add(m, delta.kind, put);
+      });
+    }
+    for (const o of out) if (!isNode(o.kind)) this.writeKind(o.kind, o.rows);
+    return out.length + (moved ? 1 : 0);
+  }
+
   // ---------- files ----------
   #files(kind: Kind): string[] {
     if (kind === 'meta') return this.#m.exists() ? [this.#m.path] : [];
