@@ -33,7 +33,7 @@ export type PlanHeader = { title: string; goal: string; architecture: string; te
 export interface PlanLinks { sprint?: number; ticket?: string; repo?: string; requirements?: string[] }
 /** parsePlan's answer. */
 /** Coverage read from tables outside the tasks: a task id and the refs a row of a coverage table maps to it; unreadable are the 1-based lines of rows that name refs but no clear task. */
-/** why: for each line of `unreadable` (key: the line number) a reason code, set only when a row is unreadable: SCOPE_LETTER (a single capital letter tags another spec), NO_TASK (no cell reads as task ids), TASK_PROSE (a cell speaks of tasks in prose, not as plain ids), NOT_ADJACENT (task cells exist but the refs cell is not right before one) */
+/** why: for each line of `unreadable` (key: the line number) a reason code, set only when a row is unreadable: SCOPE_LETTER (a single capital letter tags another spec), NO_TASK (no cell reads as task ids), TASK_PROSE (a cell speaks of tasks in prose, not as plain ids), NOT_ADJACENT (task cells exist but not in the task column the refs cell pairs with), NO_HEADER (the table's header row does not name both a task column and a criteria column) */
 export interface TableCoverage { rows: Array<{ task: string; refs: string[]; stem?: string }>; unreadable: number[]; why?: Record<number, string> }
 export interface ParsedPlan { slug: string; path: string; format: string; header: PlanHeader; links?: PlanLinks; globalConstraints: string[]; reviewFocus: string[]; tasks: SpTask[]; warnings: string[]; specPaths: string[]; tableCoverage: TableCoverage }
 /** One task status derived from a ledger. */
@@ -331,7 +331,9 @@ export function expandCoverage(line: string, idPattern?: string): { refs: string
  * digit; at most COVERAGE_LABELS_MAX distinct (case-insensitive) labels. Pure: labels are the valid ones in order, bad the 1-based positions of
  * the rejected entries (`#3`; a non-list gives `(not a list)`), so the config text itself is never printed. */
 export const COVERAGE_LABELS_MAX = 8;
-/** The labels `ingest trace` reads when config `requirements.coverage_labels` is absent (an explicit list, even `[]`, replaces them). */
+/** The labels `ingest trace` reads when config `requirements.coverage_labels` is absent, in their bold form only (`**Covers:** CA1`, inside a
+ *  task body); the plain forms (`Covers: CA1`, `Covers CA1, CA2. <prose>`) are read only for labels the owner configured. An explicit list,
+ *  even `[]`, replaces them. */
 export const DEFAULT_COVERAGE_LABELS: readonly string[] = Object.freeze(['Covers', 'Serves', 'Spec']);
 const LABEL_RE = /^[A-Za-z0-9](?:[A-Za-z0-9 -]{0,38}[A-Za-z0-9])?$/;
 export function coverageLabels(raw: unknown): { labels: string[]; bad: string[] } {
@@ -350,12 +352,13 @@ export function coverageLabels(raw: unknown): { labels: string[]; bad: string[] 
 // The coverage-line regex: `**Spec coverage:**` and every valid configured label (case-insensitive, optional `(...)` suffix of at most 40 characters).
 // A configured label also matches its plain form, `Covers: CA1`, at the start of the line (after an optional list marker), with the colon right
 // after the label or its suffix; `Spec coverage` itself keeps only the bold form.
-function coverageLineRe(extra: readonly string[] | undefined): RegExp {
-  const { labels } = coverageLabels(extra);
-  if (!labels.length) return RX.coverage;
-  const alt = ['Spec coverage', ...labels].join('|'), plain = labels.join('|'); // labels are letters, digits, spaces and '-' only: literal outside a character class
+function coverageLineRe(extra: readonly string[] | undefined, boldOnly: readonly string[] = []): RegExp {
+  const { labels } = coverageLabels(extra), bold = coverageLabels(boldOnly).labels;
+  if (!labels.length && !bold.length) return RX.coverage;
+  const alt = ['Spec coverage', ...labels, ...bold].join('|'); // labels are letters, digits, spaces and '-' only: literal outside a character class
   const sfx = '(?:[ \\t]*\\([^)]{0,40}\\))?';
-  return new RegExp(`^\\s*(?:[-*]\\s+)?(?:\\*\\*(?:${alt})${sfx}:\\*\\*|(?:${plain})${sfx}:)\\s*(.*)$`, 'i');
+  const plain = labels.length ? `|(?:${labels.join('|')})${sfx}:` : ''; // the plain form only for configured labels
+  return new RegExp(`^\\s*(?:[-*]\\s+)?(?:\\*\\*(?:${alt})${sfx}:\\*\\*${plain})\\s*(.*)$`, 'i');
 }
 // A configured label without a colon (2.1.1): `Spec H26, CA44, CA45. <prose>` at the start of a task-body line (after an optional list marker),
 // the label (never `Spec coverage`, no `(...)` suffix), whitespace, then a ref-shaped first token: a criteria id, a story token such as `H26` or a
@@ -549,8 +552,9 @@ function planSlug(full: string): string {
 // fence, duplicate task ids, zero Task headings, too many tasks, or a file name that cannot be a key (a long one is shortened: planSlug). Plan text is sanitized here.
 /** opts.idPattern: the criteria id pattern for `**Spec coverage:**` lines (config `requirements.id_pattern`); a bad one falls back to the default.
  * opts.coverageLabels: extra task-line labels read like `**Spec coverage:**`, bold or plain at the line start (config `requirements.coverage_labels`); invalid ones are ignored.
+ * opts.boldLabels: labels read in their bold form only (`**Covers:** CA1`): `ingest trace` passes DEFAULT_COVERAGE_LABELS here when the config has no list.
  * Only inside a task body: the plan header's `**Spec:**` line stays the spec path even when `Spec` is a coverage label. */
-export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: string; coverageLabels?: string[] } = {}): ParsedPlan {
+export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: string; coverageLabels?: string[]; boldLabels?: readonly string[] } = {}): ParsedPlan {
   const src = String(text ?? '').replace(/^﻿/, '');
   const base = path.posix.basename(String(name || '').replace(/\\/g, '/'));
   const full = base.replace(/\.md$/i, '');
@@ -565,7 +569,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   const globalConstraints: string[] = [], reviewFocus: string[] = [], tasks: SpTask[] = [];
   for (const [start, at] of swallowed.slice(0, 20)) warnings.push(`HTML comment starting at line ${start} swallows a task heading (line ${at}): tasks inside comments are not ingested`);
   let section: string[] | null = null, task: SpTask | null = null, mode: string | null = null, item: number | [string[], number] | null = null, headerSeen = false;
-  const shaped: number[] = [], covRe = coverageLineRe(opts.coverageLabels), bareRe = bareLabelRe(opts.coverageLabels);
+  const shaped: number[] = [], covRe = coverageLineRe(opts.coverageLabels, opts.boldLabels), bareRe = bareLabelRe(opts.coverageLabels);
   const covLines = new Map<SpTask, Array<{ text: string; refs: string[]; capped: boolean; words?: Record<string, string[]> }>>(); // the non-enabling coverage lines of each task, for rule R-b1 and coverageWords
   const closeTask = () => { if (task) tasks.push(task); task = null; mode = null; item = null; };
   for (let i = 0; i < lines.length; i++) {
@@ -684,6 +688,31 @@ const TABLE_HEADING = /coverage|cobertura|traceab|trazab|reconcil|mapping|→|->
 const SCOPE_LETTER = /(?:^|[\s;,(])[A-Z]\s+(?:N\d|H\d|CA\d|AC-?\d|rules?\b)/;
 const TABLE_ROWS_MAX = 5000, TABLE_CELLS_MAX = 40;
 const splitRow = (l: string): string[] => { const t = l.trim().replace(/^\|/, '').replace(/\|$/, ''); return t.split('|').slice(0, TABLE_CELLS_MAX).map((c) => c.trim()); };
+/** A table separator row (`| --- | :-: |`): only `|`, `:`, `-`, spaces and tabs, with at least one `-`. Linear (one class, no nested repeat). */
+const isSeparator = (l: string): boolean => { const t = l.trim(); return t.includes('-') && /^[|:\- \t]+$/.test(t); };
+/** A header cell as a column name: `*`, `_` and backticks removed, lowercased, spaces folded, a trailing `(...)` note dropped (`CA (2026-10-30)` is `ca`), `(s)` kept. */
+function headerName(cell: string): string {
+  let s = cell.replace(/[`*_]/g, '').trim().toLowerCase();
+  if (s.endsWith(')') && !s.endsWith('(s)')) { const o = s.lastIndexOf('('); if (o > 0) s = s.slice(0, o).trim(); }
+  return s.replace(/\s+/g, ' ');
+}
+/** Header names of a task column and of a criteria column. A coverage table needs both; only a cell under a task column is read as task ids. */
+const TASK_HEADERS: ReadonlySet<string> = new Set(['task', 'tasks', 'task(s)', 'tarea', 'tareas', 'tarea(s)', 't#', 'plan task', 'plan tasks', 'plan task(s)', '→ task', '→ tasks', '-> task', '-> tasks']);
+const CRIT_HEADERS: ReadonlySet<string> = new Set(['criterion', 'criteria', 'criterio', 'criterios', 'acceptance criteria', 'acceptance criterion', 'criterios de aceptación', 'requirement', 'requirements', 'requisito', 'requisitos', 'spec', 'spec item', 'spec items', 'spec id', 'spec ids', 'id', 'ids', 'ca', 'ac', 'story', 'stories', 'historia', 'historias', 'need', 'needs', 'necesidad', 'necesidades', 'serves', 'covers', 'spec coverage']);
+type Role = 'task' | 'crit' | null;
+/** The column roles of a header row, and for each criteria column the task column it pairs with: the nearest task column to its right before
+ *  the next criteria column, else the nearest one to its left after the previous criteria column. Null unless the header has both roles. */
+function headerRoles(cells: readonly string[]): { roles: Role[]; pair: Map<number, number> } | null {
+  const roles: Role[] = cells.map((c) => { const n = headerName(c); return TASK_HEADERS.has(n) ? 'task' : CRIT_HEADERS.has(n) ? 'crit' : null; });
+  if (!roles.includes('task') || !roles.includes('crit')) return null;
+  const pair = new Map<number, number>();
+  roles.forEach((r, k) => {
+    if (r !== 'crit') return;
+    for (let j = k + 1; j < roles.length && roles[j] !== 'crit'; j++) if (roles[j] === 'task') { pair.set(k, j); return; }
+    for (let j = k - 1; j >= 0 && roles[j] !== 'crit'; j--) if (roles[j] === 'task') { pair.set(k, j); return; }
+  });
+  return { roles, pair };
+}
 /** The task ids a table cell names, or null: the cell (parentheses removed) is only known task ids, `Task`/`Tasks`, ranges `3-5`, and separators; or, as the first cell of a row, a known id followed by a title (`20 Revert a load`). */
 function tableTasks(cell: string, known: ReadonlySet<string>, first: boolean): string[] | null {
   let c = cell.replace(/\([^()]*\)/g, ' ').replace(/[`*_]/g, '').trim();
@@ -738,44 +767,58 @@ function cellGroups(cell: string, words: ReadonlyMap<string, ReadonlySet<string>
   }
   return any ? out : null;
 }
-/** Tables under a coverage-like heading: a refs cell next to the task cell after it (`| CA5 | 1, 3 | CA36 | 6 |`, `| H9 · CA36 | 8 | text |`), or a first cell `<task> <title>` next to a refs cell. A row that names refs and no clear task is reported with a reason (`why`), never guessed. */
+/** Tables under a coverage-like heading, outside every task body (a table under `### Task 2` belongs to that task, never to plan-level
+ *  coverage). Only a table whose header row names a task column (`Task`, `Tasks`, `Tarea`, `T#`, `Plan task`) and a criteria column
+ *  (`Criterion`, `Requirement`, `Spec item`, `CA`, `AC`, `Id`, `Story`, ...) is read: each criteria cell pairs with its task column
+ *  (headerRoles), and only a cell under a task column is read as task ids, so a number under `Priority`, `Phase` or `Points` is never a task.
+ *  A row that names refs and no clear task is reported with a reason (`why`), never guessed; a row of a table without both roles is `NO_HEADER`. */
 export function parseCoverageTables(lines: readonly string[], skip: readonly boolean[], taskIds: readonly string[], idPattern?: string, words?: ReadonlyMap<string, ReadonlySet<string>>): TableCoverage {
   const known = new Set(taskIds), rows: TableCoverage['rows'] = [], unreadable: number[] = [], why: Record<number, string> = {};
-  let inCoverage = false, seen = 0;
+  let inCoverage = false, seen = 0, taskLevel = 0, inTable = false, head: ReturnType<typeof headerRoles> = null;
+  const bad = (i: number, code: string): void => { unreadable.push(i + 1); why[i + 1] = code; };
   for (let i = 0; i < lines.length; i++) {
-    if (skip[i]) continue;
+    if (skip[i]) { inTable = false; continue; }
     const l = lines[i] as string;
-    const h = /^#{1,6}\s+(.*)$/.exec(l);
-    if (h) { inCoverage = TABLE_HEADING.test(h[1] as string); continue; }
-    if (!inCoverage || !l.trimStart().startsWith('|') || /^\s*\|?[\s:|-]+\|?\s*$/.test(l)) continue;
+    let lv = 0; while (lv < 7 && l[lv] === '#') lv++;
+    if (lv >= 1 && lv <= 6 && (l[lv] === ' ' || l[lv] === '\t')) { // a heading: a task heading opens a task body, a heading at its level or above closes it
+      inTable = false;
+      const t = taskHeading(l);
+      if (t && hasDigit(t.id)) { if (!taskLevel || t.level <= taskLevel) taskLevel = t.level; inCoverage = false; continue; }
+      if (taskLevel && lv <= taskLevel) taskLevel = 0;
+      inCoverage = !taskLevel && TABLE_HEADING.test(l.slice(lv));
+      continue;
+    }
+    if (taskLevel || !inCoverage || !l.trimStart().startsWith('|')) { inTable = false; continue; }
+    if (!inTable) { // the first row of a table is its header when a separator row follows; a table without one has no header
+      inTable = true;
+      const next = lines[i + 1], sep = next !== undefined && !skip[i + 1] && isSeparator(next);
+      head = sep ? headerRoles(splitRow(l)) : null;
+      if (sep) { i++; continue; }
+    }
+    if (isSeparator(l)) continue;
     if (++seen > TABLE_ROWS_MAX) break;
     const cells = splitRow(l);
-    if (cells.some((c) => SCOPE_LETTER.test(c))) { if (cells.some((c) => expandCoverage(c, idPattern).refs.length)) { unreadable.push(i + 1); why[i + 1] = 'SCOPE_LETTER'; } continue; }
-    const tasks = cells.map((c, k) => tableTasks(c, known, k === 0 || (k === 1 && !cells[0]))), refs = cells.map((c, k) => (tasks[k] ? [] : expandCoverage(c, idPattern).refs));
-    let linked = false;
+    if (!head) { if (cells.some((c) => expandCoverage(c, idPattern).refs.length)) bad(i, 'NO_HEADER'); continue; }
+    const { roles, pair } = head;
+    if (cells.some((c) => SCOPE_LETTER.test(c))) { if (cells.some((c) => expandCoverage(c, idPattern).refs.length)) bad(i, 'SCOPE_LETTER'); continue; }
+    const tasks = cells.map((c, k) => (roles[k] === 'task' ? tableTasks(c, known, k === 0 || (k === 1 && !cells[0])) : null));
+    const refs = cells.map((c, k) => (roles[k] === 'crit' ? expandCoverage(c, idPattern).refs : []));
     // a cell that is exactly one word of exactly one spec file stem (`gizmo`) says which spec the row's refs belong to
     const stems = new Set<string>();
     if (words) cells.forEach((c, k) => { if (!tasks[k] && !(refs[k] as string[]).length) { const st = words.get(foldWord(c.replace(/[`*_]/g, '').trim())); if (st?.size === 1) stems.add([...st][0] as string); } });
     const stem = stems.size === 1 ? [...stems][0] : undefined;
-    const used = cells.flatMap((c, k) => (c ? [k] : [])); // an empty cell between two cells does not separate them
     const push = (task: string, k: number): void => { // the rows of one refs cell: one per spec-labelled segment, else one with the row's stem
       const g = cellGroups(cells[k] as string, words, idPattern);
       if (g) for (const x of g) rows.push({ task, refs: x.refs, ...(x.stem ? { stem: x.stem } : stem ? { stem } : {}) });
       else rows.push({ task, refs: refs[k] as string[], ...(stem ? { stem } : {}) });
     };
-    for (let u = 0; u + 1 < used.length; u++) {
-      const k = used[u] as number, n = used[u + 1] as number;
-      const a = refs[k] as string[], b = tasks[n], at = tasks[k], br = refs[n] as string[];
-      if (a.length && b) { for (const t of b) push(t, k); linked = true; }
-      else if (at && br.length && u === 0) { for (const t of at) push(t, n); linked = true; }
-    }
-    // one refs cell and one task cell with only text cells between them (`| CA1 text | Missing | T1, T3 |`, `| H1 title | 2, 9 | CA1, CA2 |`): the row says what it covers
-    const refCells = cells.flatMap((_c, k) => ((refs[k] as string[]).length ? [k] : [])), taskCells = cells.flatMap((_c, k) => (tasks[k] ? [k] : []));
-    if (!linked && refCells.length === 1 && taskCells.length === 1) {
-      const r = refCells[0] as number, t = taskCells[0] as number;
-      if (cells.slice(Math.min(r, t) + 1, Math.max(r, t)).every((c, x) => !(refs[Math.min(r, t) + 1 + x] as string[]).length && !tasks[Math.min(r, t) + 1 + x] && c !== undefined)) { for (const task of tasks[t] as string[]) push(task, r); linked = true; }
-    }
-    if (!linked && refs.some((r) => r.length)) { unreadable.push(i + 1); why[i + 1] = tasks.some(Boolean) ? 'NOT_ADJACENT' : cells.some((c) => /\btasks?\b|\bT\d+\b/i.test(c)) ? 'TASK_PROSE' : 'NO_TASK'; }
+    let missed = false;
+    refs.forEach((r, k) => {
+      if (!r.length) return;
+      const p = pair.get(k), ts = p === undefined ? null : tasks[p];
+      if (ts) for (const t of ts) push(t, k); else missed = true;
+    });
+    if (missed) bad(i, tasks.some(Boolean) ? 'NOT_ADJACENT' : cells.some((c, k) => roles[k] === 'task' && /\btasks?\b|\bT\d+\b/i.test(c)) ? 'TASK_PROSE' : 'NO_TASK');
   }
   return { rows, unreadable, ...(unreadable.length ? { why } : {}) };
 }

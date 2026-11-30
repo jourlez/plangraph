@@ -50,14 +50,17 @@ function schemaProblem(kind: string, n: Node): [string, string] | null {
     if (n.source !== undefined) { const m = sourceProblem(n.source); if (m) return ['source', m.replace(/^"source" /, 'source ')]; }
     if (n.ref !== undefined) { const m = refProblem(n.ref); if (m) return ['ref', m.replace(/^"ref" /, 'ref ')]; }
     for (const f of ['text', 'priority']) if (n[f] !== undefined && typeof n[f] !== 'string') return [f, `${f} must be a string`];
-    if (n.scope !== undefined && n.scope !== 'cross-cutting') return ['scope', 'scope must be cross-cutting (or left out)'];
+    // only on the nodes the rules reader writes (ref `RULE-<n>`): elsewhere `scope` is a field 2.3 did not define, and unknown data survives
+    if (n.scope !== undefined && typeof n.ref === 'string' && /^RULE-\d+$/.test(n.ref) && n.scope !== 'cross-cutting') return ['scope', 'scope must be cross-cutting (or left out) on a RULE-<n> node'];
   }
+  // `refs` is a field of finding nodes (the errata reader); on any other kind it is unknown data and survives, as in 2.1
+  if (kind === 'finding' && n.refs !== undefined && (!Array.isArray(n.refs) || (n.refs as unknown[]).some((e) => typeof e !== 'string'))) return ['refs', 'refs must be a list of strings'];
   if (kind === 'finding') for (const f of ['kind', 'left', 'right', 'state', 'text']) if (n[f] !== undefined && typeof n[f] !== 'string') return [f, `${f} must be a string`];
   if (kind === 'decision') for (const f of ['title', 'date']) if (n[f] !== undefined && typeof n[f] !== 'string') return [f, `${f} must be a string`];
   if (kind === 'team' && n.name !== undefined && typeof n.name !== 'string') return ['name', 'name must be a string'];
   for (const l of (n.links ?? []) as unknown[]) if (!isObj(l) || !str(l.rel) || !str(l.to) || (l.attrs !== undefined && !isObj(l.attrs)) || !optStr(l, 'until')) return ['links', 'a link is {rel, to, attrs?, until?} with string rel and to'];
   for (const x of (n.xrefs ?? []) as unknown[]) if (!isObj(x) || !str(x.sys) || !str(x.xid) || !optStr(x, 'src') || !optStr(x, 'seen') || !optStr(x, 'note')) return ['xrefs', 'an xref is {sys, xid, src?, seen?, note?} with string sys and xid'];
-  for (const f of ['acceptance', 'members', 'owns', 'affects', 'refs']) {
+  for (const f of ['acceptance', 'members', 'owns', 'affects']) {
     if (n[f] !== undefined && !Array.isArray(n[f])) return [f, `${f} must be a list of strings`];
     if (((n[f] ?? []) as unknown[]).some((e) => typeof e !== 'string')) return [f, `every ${f} element must be a string`];
   }

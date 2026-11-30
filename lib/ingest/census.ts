@@ -118,7 +118,7 @@ export function summarize(rows: readonly CensusRow[]): CensusSummary {
 }
 
 // The exact path wins when it is a known file (a folder named `C#`); an anchor or `:line` is stripped otherwise.
-const norm = (raw: string, known?: ReadonlySet<string>): string => { const s = raw.replace(/^\.\//, ''); return known?.has(s) ? s : s.replace(/#.*$/, '').replace(/:\d+(?:-\d+)?$/, ''); };
+const norm = (raw: string, known?: ReadonlySet<string>): string => { const s = raw.replace(/^\.\//, ''); return known?.has(s) ? s : (s.includes('#') ? s.slice(0, s.indexOf('#')) : s).replace(/:\d+(?:-\d+)?$/, ''); };
 /**
  * Which criteria, tasks and decisions name which repo path: a criterion or decision by its `source`, a task by the files of its plan `Files:`
  * list (the refs row's `files`) and by its plan path. Qualified references only (a path, never a bare word); ids are sorted and distinct.

@@ -19,7 +19,7 @@ const ID_RE = new RegExp(`(?<![A-Za-z0-9_-])(?:${DEFAULT_CRITERIA.idPattern})${I
 export const ROW_MAX = 2000;
 const NEAR = 80; // how far from an id a stem word is looked for
 const SEP = /[\s:]/;
-const stemWord = (w: string, stems: ReadonlySet<string>): string => { const t = w.replace(/[.,;:)\]]+$/, '').replace(/^[(\[]+/, ''), st = stemOf(t); return stems.has(st) ? st : ''; };
+const stemWord = (w: string, stems: ReadonlySet<string>): string => { let e = w.length; while (e > 0 && '.,;:)]'.includes(w[e - 1] as string)) e--; const t = w.slice(0, e).replace(/^[(\[]+/, ''), st = stemOf(t); return stems.has(st) ? st : ''; };
 /** The word right before `at` (skipping spaces and one colon), by a bounded scan back: at most NEAR characters, never a regex over the text. */
 function wordBefore(text: string, at: number): string {
   let i = at;

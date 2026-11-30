@@ -32,6 +32,8 @@ function markerOf(raw: string, fmt: DecisionFormat): { m: RegExpExecArray; held:
   return null;
 }
 const tidy = (s: string): string => s.replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim();
+/** `s` without its trailing characters of class `c` (one character tested at a time): linear, where `/[c]+$/` is quadratic on a long run that does not reach the end. */
+const dropEnd = (s: string, c: RegExp): string => { let e = s.length; while (e > 0 && c.test(s[e - 1] as string)) e--; return s.slice(0, e); };
 const cap = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 function cells(line: string): string[] {
@@ -62,7 +64,7 @@ export function parseDecisionRows(text: string, fmt: DecisionFormat = DEFAULT_DE
       const href = head[1] ?? '', hash = href.indexOf('#'), target = hash < 0 ? href : href.slice(0, hash), fragment = hash < 0 ? '' : href.slice(hash + 1);
       if (/\.md$/i.test(target)) {
         const raw = l.slice(head[0].length).trim(), body = raw.replace(/\*\*|__|`/g, ' ').replace(/\s+/g, ' ').trim();
-        const k = markerOf(raw, fmt), bold = /^(?:[-*+]\s+)?\*\*(.+?)\*\*/.exec(raw), t = tidy(bold?.[1] ?? '').replace(/[.:\s]+$/, ''), m = k?.m;
+        const k = markerOf(raw, fmt), bold = /^(?:[-*+]\s+)?\*\*(.+?)\*\*/.exec(raw), t = dropEnd(tidy(bold?.[1] ?? ''), /[.:\s]/), m = k?.m;
         const statusText = m ? `${m[1]}${m[2] ? ` ${m[2]}` : ''}${m[m.length - 1] ? ` (${(m[m.length - 1] as string).trim()})` : ''}` : '';
         const named = t && !new RegExp(fmt.marker.source, 'iu').test(t) ? t : '';
         rows.push({ ref: m?.[2] ?? '', title: named || `${stemOf(target)}${fragOf(fragment)}`, statusText, cite: target, line: i + 1, gen: { fragment, text: body, decided: m !== undefined, held: k?.held ?? false, titleSeed: (named || body.slice(0, 120)).toLowerCase().replace(/\s+/g, ' ').trim(), bodySeed: body.slice(0, 120).toLowerCase() } });
@@ -80,9 +82,15 @@ export function parseDecisionRows(text: string, fmt: DecisionFormat = DEFAULT_DE
     }
     const b = fmt.bullet.exec(l);
     if (!b) return;
-    const rest = l.slice(b[0].length), cite = /(?:fuente|source|spec|origen)\s*:\s*(.*)$/i.exec(rest), st = /\b(?:estado|status)\s*:\s*([^;|—–]+)/i.exec(rest);
-    const title = rest.replace(/(?:fuente|source|spec|origen)\s*:.*$/i, '').replace(/\b(?:estado|status)\s*:\s*[^;|—–]+/i, '').replace(/[\s;|—–-]+$/, '');
-    put({ ref: b[1] as string, title: tidy(title), statusText: tidy(st?.[1] ?? ''), cite: tidy(cite?.[1] ?? ''), line: i + 1 });
+    const rest = l.slice(b[0].length), st = /\b(?:estado|status)\s*:\s*([^;|—–]+)/i.exec(rest);
+    // the cite label and all after it. As `label\s*:.*$` read it, only a label after the last U+2028/U+2029 reaches the end of the line, so the
+    // search starts there: one linear pass (the regex retried every earlier label to the end of the line: quadratic)
+    let brk = -1; for (let k = 0; k < rest.length; k++) { const x = rest.charCodeAt(k); if (x === 0x2028 || x === 0x2029) brk = k; }
+    const cm = /(?:fuente|source|spec|origen)\s*:/i.exec(rest.slice(brk + 1)), cAt = cm ? brk + 1 + cm.index : -1;
+    const cite = cm ? rest.slice(cAt + cm[0].length).trimStart() : '';
+    const title = (cm ? rest.slice(0, cAt) : rest).replace(/\b(?:estado|status)\s*:\s*[^;|—–]+/i, '');
+    const titleEnd = dropEnd(title, /[\s;|—–-]/);
+    put({ ref: b[1] as string, title: tidy(titleEnd), statusText: tidy(st?.[1] ?? ''), cite: tidy(cite), line: i + 1 });
   });
   return { rows, dups, long };
 }

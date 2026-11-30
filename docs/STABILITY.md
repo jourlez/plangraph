@@ -42,11 +42,23 @@ If 3.0 ever has to change a shape, it follows the expand, migrate, contract sequ
 | `plangraph.sqlite`, `cache/`, `cache/solver-input/` | not stable; derived and rebuilt |
 | Library modules under `lib/` and `src/` | internal; not a public API |
 
+## Where 2.2 and 2.3 broke the rule, and the rule from 2.3.4
+
+2.2 and 2.3 did not keep the rule above in every place. The 2.2.0 changelog said that release "changes defaults ... with no compatibility shims"; that was a decision against this document, not an exception it allows. The places where a 2.2 or 2.3 release changed behaviour instead of adding to it, and what to do about each, are listed in [CHANGELOG.md](../CHANGELOG.md) under "Breaking changes in 2.2 to 2.3 and what to do" (2.3.4):
+
+- 2.2.0 changed a default: `ingest trace` read `Covers`, `Serves` and `Spec` as coverage labels without the config key, in every form, so prose such as `Spec CA1 wording is ambiguous` became a link. 2.3.4 narrows the default to the bold forms (`**Covers:**`, `**Serves:**`, `**Spec:**` inside a task body); the plain forms need `requirements.coverage_labels`.
+- 2.2.0 read plan-level coverage tables by cell position; 2.3.4 reads only tables whose header names a task column and a criteria column, and never a table inside a task body.
+- 2.3.1 changed the value written for table errata from `state: candidate` to `state: open`. Every reader accepts both values, and a re-ingest turns a stored 2.3.0 `candidate` erratum row into `open`.
+- 2.3.3, a patch release, stopped reading `K` decision ids by default (2.3.0 read them). A project with `K` ids sets `decisions.id_pattern`; without it a re-ingest gives those decisions new ids and removes the old nodes.
+- 2.3.0 to 2.3.3 `check` refused `refs` that was not a list of strings on every node kind and any `scope` other than `cross-cutting` on every requirement, so a store 2.1 accepted failed with `BAD_SCHEMA`. 2.3.4 checks `refs` only on `finding` nodes and `scope` only on `RULE-<n>` requirements; elsewhere they are unknown data and survive.
+
+From 2.3.4 the rule is enforced again: a minor or patch release only adds, a changed default is a new option or a config key the owner sets, and a release that cannot avoid a break says so under "Breaking changes" in the changelog before it ships.
+
 ## 2.3: additive forms and output changes
 
 The 2.3 commands and options (`ingest registers`, `ingest errata`, `ingest rules`, `ingest history-reqs`, `status --verdicts`, `status --findings conflict`), the `documents` config key, the node fields they write (`scope` on a requirement; `finding` nodes with `kind: conflict`; `decision` fields `status_text` and `spec_line`; register open items with `kind: register`; `evidence` nodes of kind `verdict`) and the new problem codes are additive under the rule above. The `setup takeover` step list gained `census`, `rules` and `history-reqs`, and the checkpoint a `steps` signature (an older checkpoint re-runs `docs` and every later step); `--from` and `--skip` accept them, and the old step names stay.
 
-2.3.1 adds the `--as tables` option of `ingest errata`. Table errata findings are now written with `state: open` where 2.3.0 wrote `candidate`; this is an output change of a value the reader sets, and a state already stored is kept on re-ingest (listed in the changelog).
+2.3.1 adds the `--as tables` option of `ingest errata`. Table errata findings are now written with `state: open` where 2.3.0 wrote `candidate`: a changed value, not an addition (see the section above). Every reader (`status --open`, `status --findings`, the takeover gap report) accepts both values; a stored 2.3.0 `candidate` erratum row becomes `open` on re-ingest and any other stored state is kept.
 
 2.3.3 changes the defaults of decision reading: the default decision id is `(?:D|DEC|ADR)-?\d+` and excludes anything the project's criteria pattern accepts, so `K` ids (and ids such as `TES-02`) are not read by default (set `decisions.id_pattern`, for example `(?:K|D)\d+`); link entries need a `#fragment`; decision-list detection by content needs id rows or fragment entries, and a generated list whose entries are all unanswered is detected again. The new `decisions`, `errata` and `registers` config keys are additive (an unknown key is kept and ignored by older tools).
 
@@ -57,6 +69,7 @@ The change in how `ingest trace` reads plans is an output change, not a format c
 A 2.x tool reads what a later 2.x tool writes, but it cannot always act on data shapes that appeared later. Known cases since 2.0.2:
 
 - Plan task ids with a hyphen (`GEN-1`) and the keys made from them (`sp:<plan>/GEN-1`) are written by 2.1 and later. A 2.0.2 tool does not accept a key whose task id has a hyphen: its `record fingerprints sp:<plan>/GEN-1` reads the list as empty, which means every ticket, and records fresh fingerprints for all tickets. (The shortened slug of a plan file name over 48 characters is within the 2.0.2 key format, so 2.0.2 accepts those keys.) Before a 2.1 tool writes hyphenated task ids, upgrade every tool that shares the store to a release that accepts them (a 2.0.3 patch, when published, or 2.1 and later); until then, do not run `record fingerprints sp:...` with such keys on 2.0.2. From 2.1 a key list in which no key is valid is a usage error (exit 2) with nothing written.
+- Coverage links that only the 2.2 and later default labels give (`**Covers:**`, `**Serves:**` and `**Spec:**` task lines, with no `requirements.coverage_labels` in config) and links that only coverage tables give (`via: table`, 2.2 and later) are removed as stale by a 2.1.x `ingest trace` on the same store (`removed N stale coverage link(s)`), and a 2.2 or later `ingest trace` puts them back. So `flow status`, `rtm.md` and the covered count flip with whichever tool ran last. Upgrade every tool that shares a store together; a project that wants the label links under 2.1.x too sets `requirements.coverage_labels` (2.1.1 reads it).
 - A 2.0.2 `ingest requirements X --prune` marks the criteria nodes it does not read as `dropped`; re-ingesting the document with 2.1 brings them back as `proposed`, and an earlier `accepted` status is lost.
 
 ## What is not verified

@@ -5,6 +5,7 @@
 // 3. EXTRA_RULES below, for a text document the census calls plain `doc`: Spanish and English names and headings.
 // `kind` is null for a file that is not a project document of these kinds (a plan, code, a test, configuration, a plain document).
 import { roleOf, REGISTER_NAME } from './census.ts';
+import { atxHeading } from './heading.ts';
 import type { Role } from './census.ts';
 
 export const DOC_KINDS = ['requirements', 'decisions', 'openitems', 'errata', 'rules', 'source', 'generated'] as const;
@@ -69,7 +70,8 @@ export function globMatch(glob: string, file: string): boolean {
 const MD = /\.(md|mdx|markdown|txt|rst|adoc|org)$/;
 const baseOf = (l: string): string => l.slice(l.lastIndexOf('/') + 1);
 const headTitle = (h: string | undefined): string => { // the first heading of the head, lowercased, accents removed
-  for (const ln of (h ?? '').split('\n', 12)) { const m = /^\s{0,3}#{1,3}\s+(.+?)\s*#*\s*$/.exec(ln); if (m) return (m[1] as string).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+  // an ATX heading of level 1 to 3 with up to 3 leading spaces, read by a linear scan (lib/ingest/heading.ts); a heading with no text is skipped
+  for (const ln of (h ?? '').split('\n', 12)) { const t = atxHeading(ln, 1, 3, { indent: 3 })?.text; if (t) return t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
   return '';
 };
 interface Extra { id: string; kind: DocKind; why: string; test: (lower: string, title: string, head: string | undefined) => boolean }

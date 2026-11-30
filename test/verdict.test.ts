@@ -210,6 +210,13 @@ test('status --verdicts table: counts per spec, disputed listed with who said wh
   assert.ok(f.out.includes('widget-orders | 2 | 1 | 0 | 0 | 1 | 0 | 0'));
   assert.ok(f.out.some((l) => /CA1 .*ana met, .*bo partial/.test(l)));
 });
+test('cross-cutting rules are not counted as criteria in status --verdicts, as in ingest trace (2.3.4)', () => {
+  const f = fixture();
+  updateNodes({ dir: f.dir }, (t) => { t.write('requirement', { id: 'R-rule01', kind: 'free', ref: 'RULE-1', source: 'docs/specs/gadget-rules.md#rules', text: 'Every write is logged.', scope: 'cross-cutting' }); });
+  assert.equal(tbl(f.ctx), 0);
+  assert.ok(f.out.includes('gadget-rules | 2 | 0 | 0 | 0 | 0 | 0 | 2'), f.out.join('\n'));
+  assert.ok(f.out.includes('criteria 4; met without a test 0; met needs two different reviewers'), f.out.join('\n'));
+});
 test('no criterion: the table says so', () => {
   const f = fixture();
   fs.rmSync(path.join(f.dir, 'nodes'), { recursive: true });

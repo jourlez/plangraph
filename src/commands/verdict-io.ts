@@ -105,8 +105,9 @@ function record(ctx: Ctx, args: Args<V>): number {
 const COLS = ['spec', 'criteria', 'met', 'partial', 'missing', 'unverified', 'disputed', 'not reviewed'] as const;
 const SHOWN = 60, DISPUTED_SHOWN = 20;
 function table(ctx: Ctx, args: Args): number {
-  const reqs = readNodes(ctx.dir, 'requirement').nodes.map((n) => ({ id: n.id, ...(typeof n.ref === 'string' ? { ref: n.ref } : {}), ...(typeof n.source === 'string' ? { source: n.source } : {}) }));
-  const read = readNodes(ctx.dir, VERDICT_KIND), scan = scanVerdicts(read.nodes), rows = scan.rows, folded = foldAll(rows), counts = countBySpec(reqs, folded);
+  const nodes = readNodes(ctx.dir, 'requirement').nodes, asReq = (n: (typeof nodes)[number]) => ({ id: n.id, ...(typeof n.ref === 'string' ? { ref: n.ref } : {}), ...(typeof n.source === 'string' ? { source: n.source } : {}) });
+  const reqs = nodes.map(asReq), criteria = nodes.filter((n) => n.scope !== 'cross-cutting').map(asReq); // cross-cutting rules are not criteria, as in ingest trace
+  const read = readNodes(ctx.dir, VERDICT_KIND), scan = scanVerdicts(read.nodes), rows = scan.rows, folded = foldAll(rows), counts = countBySpec(criteria, folded);
   const known = new Set(reqs.map((q) => q.id)), orphaned = rows.filter((r) => !known.has(r.criterion)).length, damaged = scan.dropped.length + read.problems.length;
   const disputed = reqs.filter((q) => folded.get(q.id)?.state === 'disputed').map((q) => ({ id: q.id, ref: q.ref ?? '', reviewers: (folded.get(q.id) as ReturnType<typeof foldCriterion>).stances }));
   ctx.io.data?.({ specs: counts, disputed: disputed.map((d) => ({ criterion: d.id, reviewers: d.reviewers })), orphaned, damaged }, { next: [] });

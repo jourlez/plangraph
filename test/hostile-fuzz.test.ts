@@ -257,3 +257,14 @@ test('relieve and bulk ready with hostile names: one sanitized line per name, an
   r = await run(FIXTURE, ['status', '--ready', '--person', OWNER, '--sprint', '2']);
   assert.equal(r.stdout.split('\n')[0], `${ident(OWNER, 60)} S2: ready 0 of 1, done 0, not ready 1 (waiting on producers 1, open items 1, verdict not READY 1)`);
 });
+
+// 2.3.4: hostile coverage-table lines (spaces, a pipe, spaces, a letter; dashes and pipes; 16 KiB) used to stall every command that parses
+// plans for minutes (a cubic separator regex). They are read as rows of a table without a header now, reported, never linked. The ratio
+// check lives in test/superpowers-ingest-timing.test.ts; this one only needs the parse to come back (a hang fails at the test timeout).
+test('hostile coverage-table lines parse and link nothing', { timeout: 30000 }, async () => {
+  const { parsePlan } = await import('../lib/integrations/superpowers.ts');
+  const rows = [`${' '.repeat(3000)}|${' '.repeat(3000)}x`, `${' '.repeat(8192)}|${' '.repeat(8192)}x`, `|${' -'.repeat(8192)}|x`, `| CA1 ${'| '.repeat(8192)}x`, `|${':'.repeat(16384)}x|`];
+  const p = parsePlan(`# Hostile\n\n### Task 1: One\n\nx\n\n## Coverage\n\n${rows.join('\n')}\n`, 'docs/superpowers/plans/hostile.md');
+  assert.deepEqual(p.tableCoverage.rows, []);
+  assert.deepEqual(p.tableCoverage.unreadable.map((n) => p.tableCoverage.why?.[n]), ['NO_HEADER'], 'only the row that names a ref is reported');
+});
