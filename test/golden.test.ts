@@ -107,6 +107,7 @@ const CASES: Case[] = [
   { name: 'ticket-missing', args: ['ticket', 'T-999'] }, { name: 'ticket-noarg', args: ['ticket'] },
   { name: 'neighbors', args: ['ticket', 'T-12', '--depth', '2'] }, { name: 'neighbors-json', args: J('ticket', 'T-12', '--depth', '2') },
   { name: 'chain', args: ['ticket', 'T-30'] }, { name: 'chain-json', args: J('ticket', 'T-30') },
+  { name: 'verdict-usage', args: ['record', 'verdict'] }, { name: 'verdict-bad-status', args: ['record', 'verdict', 'T-1', 'nope', '--by', 'Ana'] },
   { name: 'census', args: ['census'] }, { name: 'census-json', args: J('census') }, { name: 'graph', args: ['graph', 'T-12', '--depth', '2'] }, { name: 'graph-json', args: J('graph', 'T-12', '--depth', '2') }, { name: 'graph-uri-bad', args: ['graph', 'pg:ticket/%2e%2e'] },
   { name: 'docs-list', args: ['docs', 'list'] }, { name: 'docs-check', args: ['docs', 'check'] }, { name: 'docs-export', args: ['docs', 'export', 'roadmap'] }, { name: 'docs-export-unknown', args: ['docs', 'export', 'nope'] },
   { name: 'docs-build', args: ['docs', 'build'] }, { name: 'docs-build-check', args: ['docs', 'build'], files: ['docs/plangraph/roadmap.md'] },

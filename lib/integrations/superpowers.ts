@@ -33,7 +33,8 @@ export type PlanHeader = { title: string; goal: string; architecture: string; te
 export interface PlanLinks { sprint?: number; ticket?: string; repo?: string; requirements?: string[] }
 /** parsePlan's answer. */
 /** Coverage read from tables outside the tasks: a task id and the refs a row of a coverage table maps to it; unreadable are the 1-based lines of rows that name refs but no clear task. */
-export interface TableCoverage { rows: Array<{ task: string; refs: string[]; stem?: string }>; unreadable: number[] }
+/** why: for each line of `unreadable` (key: the line number) a reason code, set only when a row is unreadable: SCOPE_LETTER (a single capital letter tags another spec), NO_TASK (no cell reads as task ids), TASK_PROSE (a cell speaks of tasks in prose, not as plain ids), NOT_ADJACENT (task cells exist but the refs cell is not right before one) */
+export interface TableCoverage { rows: Array<{ task: string; refs: string[]; stem?: string }>; unreadable: number[]; why?: Record<number, string> }
 export interface ParsedPlan { slug: string; path: string; format: string; header: PlanHeader; links?: PlanLinks; globalConstraints: string[]; reviewFocus: string[]; tasks: SpTask[]; warnings: string[]; specPaths: string[]; tableCoverage: TableCoverage }
 /** One task status derived from a ledger. */
 export interface LedgerEntry { task: string; status: ImplStatus; commits?: string; notes: string[] }
@@ -229,6 +230,8 @@ export function idPatternUsable(p: string): boolean {
 // The word right before a ref, after whitespace, when it may be a spec file stem (`widget-ledger CA36`): letters, digits and `-`, at least 8
 // characters with a hyphen, starting and ending with a letter or digit, not part of a path or qualifier; lowercased, else ''. Each walk covers the
 // whitespace and the word before one ref token only: linear.
+const AFTER_STOP = new Set(['this', 'that', 'these', 'those', 'each', 'every', 'esta', 'este', 'estos', 'estas', 'cada', 'plan', 'spec', 'task', 'tarea', 'with', 'with', 'para', 'from']);
+const AFTER_WORD = /^\s+(?:de|del|of|from|en|in)\s+([\p{L}][\p{L}\p{N}-]{2,60})/iu;
 function stemWordBefore(s: string, i: number): string {
   let e = i; while (e > 0 && isWs(s[e - 1])) e--;
   if (e === i) return '';
@@ -277,28 +280,39 @@ export function expandCoverage(line: string, idPattern?: string): { refs: string
       if (e > 0) { if (into.size >= COVERAGE_MAX) capped = true; else into.add(s.slice(i, e)); i = e; last = e; continue; }
       i++; continue;
     }
-    const w = q === '' && into === out ? stemWordBefore(s, i) : ''; // a qualified ref names its spec already; a note is not coverage
-    if (w) worded = true;
+    const w0 = q === '' && into === out ? stemWordBefore(s, i) : ''; // a qualified ref names its spec already; a note is not coverage
+    // `CA109 de <stem>` (also del, of, from, en, in): the word after the ref names its spec like a word before it; trace keeps it only when it is a spec stem
+    const wordAfter = (p: number): string => { if (q !== '' || into !== out) return ''; const m = AFTER_WORD.exec(s.slice(p, p + 90)), x = m?.[1]; return x && x.length >= 4 && !AFTER_STOP.has(x.toLowerCase()) && isWordChar(x[x.length - 1]) ? x.toLowerCase() : ''; };
+    let w = w0;
     const add = (r: string): void => {
       if (into.size >= COVERAGE_MAX) { capped = true; return; }
       into.add(q + r);
+      if (w) worded = true;
       if (into === out && q === '') { const ws = words.get(r); if (ws) ws.add(w); else words.set(r, new Set([w])); }
     };
     const k = a.indexOf('-', 1); // `CA7-CA9` also fits the optional-prefix form of an id pattern: when both sides are ids on their own, it is a range
     if (k > 0 && full.test(a.slice(0, k)) && full.test(a.slice(k + 1))) a = a.slice(0, k);
     i += a.length;
     let j = skipWs(s, i); const d = s[j];
-    if (d === '-' || d === '–') {
-      j = skipWs(s, j + 1);
+    // a range runs over `-` or `–`; the words `to`, `a`, `through`, `hasta` only drop the project prefix of the second end (`WID-CA17 to CA20`)
+    const rw = /^(?:to|a|through|hasta)(?=\s)/i.exec(s.slice(j, j + 8));
+    if (d === '-' || d === '–' || rw) {
+      const spaced = rw ? true : d === '–'; // the prefix may drop only after an en dash or one of the words: a plain hyphen keeps the second end as its own ref
+      j = skipWs(s, j + (rw ? rw[0].length : 1));
       const b = at(j, true), sa = splitRef(a);
       let nb: number | null = null, end = j;
-      if (b) { const sb = splitRef(b); if (sa && sb && sa.pre === sb.pre) { nb = sb.n; end = j + b.length; } }
-      else if (sa) { let k = j; while (isDigit(s[k])) k++; if (k > j && k - j <= 9 && !isAlnum(s[k])) { nb = Number(s.slice(j, k)); end = k; } }
+      if (b) {
+        const sb = splitRef(b);
+        const dropped = spaced && sa && sb && sb.n > sa.n && sa.pre.length > sb.pre.length && sa.pre.endsWith(sb.pre) && sa.pre[sa.pre.length - sb.pre.length - 1] === '-'; // `WID-CA17–CA20`
+        if (sa && sb && ((!rw && sa.pre === sb.pre) || dropped)) { nb = sb.n; end = j + b.length; }
+      } else if (sa && !rw) { let k = j; while (isDigit(s[k])) k++; if (k > j && k - j <= 9 && !isAlnum(s[k])) { nb = Number(s.slice(j, k)); end = k; } }
       if (sa && nb !== null && nb >= sa.n) {
+        if (!w0) w = wordAfter(end);
         for (let n = sa.n; n <= nb; n++) { if (into.size >= COVERAGE_MAX) { capped = true; break; } add(`${sa.pre}${String(n).padStart(sa.width, '0')}`); }
         i = end; last = end; continue;
       }
     }
+    if (!w0) w = wordAfter(i);
     add(a); last = i;
     // a shorthand glued to the ref (`FR-2.2/2.3`, `CA1/2/3`, `CA10,11,12`): the whole attached text, up to the first space or other character, is
     // one ref as written (UNRESOLVED), and the first ref still counts
@@ -674,11 +688,13 @@ const splitRow = (l: string): string[] => { const t = l.trim().replace(/^\|/, ''
 function tableTasks(cell: string, known: ReadonlySet<string>, first: boolean): string[] | null {
   let c = cell.replace(/\([^()]*\)/g, ' ').replace(/[`*_]/g, '').trim();
   if (!c) return null;
-  c = c.replace(/^tasks?\s+/i, '');
+  c = c.replace(/^tasks?\s+/i, '').replace(/(?<=\s|^)tasks?(?=\s)/gi, ' '); // `Task 7 and Task 8`: the word may repeat
   const toks = c.split(/[\s,;/·]+|\band\b|\by\b/i).filter(Boolean), out: string[] = [];
   let ok = toks.length > 0;
   for (const t of toks) {
     if (known.has(t)) { out.push(t); continue; }
+    const tn = /^T(\d{1,4})$/.exec(t)?.[1]; // `T8`
+    if (tn !== undefined && known.has(tn)) { out.push(tn); continue; }
     const r = /^(\d{1,4})[–-](\d{1,4})$/.exec(t);
     const lo = r ? Number(r[1]) : 0, hi = r ? Number(r[2]) : 0, inRange: string[] = [];
     if (r && hi >= lo && hi - lo < 200) for (let n = lo; n <= hi; n++) if (known.has(String(n))) inRange.push(String(n));
@@ -691,8 +707,40 @@ function tableTasks(cell: string, known: ReadonlySet<string>, first: boolean): s
   return seg.length ? [...new Set(seg)] : null;
 }
 /** Tables under a coverage-like heading: a refs cell next to the task cell after it (`| CA5 | 1, 3 | CA36 | 6 |`, `| H9 · CA36 | 8 | text |`), or a first cell `<task> <title>` next to a refs cell. A row that names refs and no clear task is reported, never guessed. */
+/** The stem of the plan's own specs that one word names: exactly a word of one stem (`servicios`), or, with 4 letters or more, the start of exactly one stem name (`insp` for `inspect-engine`). Null otherwise. */
+function claimOf(word: string, words: ReadonlyMap<string, ReadonlySet<string>>): string | null {
+  const w = foldWord(word), hit = words.get(w);
+  if (hit) return hit.size === 1 ? ([...hit][0] as string) : null;
+  if (w.length < 4) return null;
+  const stems = new Set<string>();
+  for (const v of words.values()) for (const st of v) if (foldWord(st).startsWith(w)) stems.add(st);
+  return stems.size === 1 ? ([...stems][0] as string) : null;
+}
+/** The stem a refs segment names: its leading word claims one stem and no other word of the segment claims another. */
+function leadStem(seg: string, words: ReadonlyMap<string, ReadonlySet<string>>): string | null {
+  const m = /^[\s`*_(]*(\p{L}{3,})(?=[\s,:])/u.exec(seg);
+  if (!m) return null;
+  const lead = claimOf(m[1] as string, words);
+  if (!lead) return null;
+  for (const o of seg.matchAll(/\p{L}{3,}/gu)) { const c = claimOf(o[0], words); if (c && c !== lead) return null; }
+  return lead;
+}
+/** A refs cell whose `;` segments start with a spec word or its unique abbreviation (`gad N28, CA81; wid rule 33, CA109`): the refs of each segment with the stem it names (a later segment without a word keeps the stem before it). Null when no segment names a spec. */
+function cellGroups(cell: string, words: ReadonlyMap<string, ReadonlySet<string>> | undefined, idPattern?: string): Array<{ refs: string[]; stem?: string }> | null {
+  if (!words || !cell.includes(';')) return words && leadStem(cell, words) ? [{ refs: expandCoverage(cell, idPattern).refs, stem: leadStem(cell, words) as string }] : null;
+  const out: Array<{ refs: string[]; stem?: string }> = [];
+  let carry: string | null = null, any = false;
+  for (const seg of cell.split(';')) {
+    const st = leadStem(seg, words);
+    if (st) { carry = st; any = true; }
+    const refs = expandCoverage(seg, idPattern).refs;
+    if (refs.length) out.push({ refs, ...(carry ? { stem: carry } : {}) });
+  }
+  return any ? out : null;
+}
+/** Tables under a coverage-like heading: a refs cell next to the task cell after it (`| CA5 | 1, 3 | CA36 | 6 |`, `| H9 · CA36 | 8 | text |`), or a first cell `<task> <title>` next to a refs cell. A row that names refs and no clear task is reported with a reason (`why`), never guessed. */
 export function parseCoverageTables(lines: readonly string[], skip: readonly boolean[], taskIds: readonly string[], idPattern?: string, words?: ReadonlyMap<string, ReadonlySet<string>>): TableCoverage {
-  const known = new Set(taskIds), rows: TableCoverage['rows'] = [], unreadable: number[] = [];
+  const known = new Set(taskIds), rows: TableCoverage['rows'] = [], unreadable: number[] = [], why: Record<number, string> = {};
   let inCoverage = false, seen = 0;
   for (let i = 0; i < lines.length; i++) {
     if (skip[i]) continue;
@@ -702,7 +750,7 @@ export function parseCoverageTables(lines: readonly string[], skip: readonly boo
     if (!inCoverage || !l.trimStart().startsWith('|') || /^\s*\|?[\s:|-]+\|?\s*$/.test(l)) continue;
     if (++seen > TABLE_ROWS_MAX) break;
     const cells = splitRow(l);
-    if (cells.some((c) => SCOPE_LETTER.test(c))) { if (cells.some((c) => expandCoverage(c, idPattern).refs.length)) unreadable.push(i + 1); continue; }
+    if (cells.some((c) => SCOPE_LETTER.test(c))) { if (cells.some((c) => expandCoverage(c, idPattern).refs.length)) { unreadable.push(i + 1); why[i + 1] = 'SCOPE_LETTER'; } continue; }
     const tasks = cells.map((c, k) => tableTasks(c, known, k === 0 || (k === 1 && !cells[0]))), refs = cells.map((c, k) => (tasks[k] ? [] : expandCoverage(c, idPattern).refs));
     let linked = false;
     // a cell that is exactly one word of exactly one spec file stem (`servicios`) says which spec the row's refs belong to
@@ -710,15 +758,26 @@ export function parseCoverageTables(lines: readonly string[], skip: readonly boo
     if (words) cells.forEach((c, k) => { if (!tasks[k] && !(refs[k] as string[]).length) { const st = words.get(foldWord(c.replace(/[`*_]/g, '').trim())); if (st?.size === 1) stems.add([...st][0] as string); } });
     const stem = stems.size === 1 ? [...stems][0] : undefined;
     const used = cells.flatMap((c, k) => (c ? [k] : [])); // an empty cell between two cells does not separate them
+    const push = (task: string, k: number): void => { // the rows of one refs cell: one per spec-labelled segment, else one with the row's stem
+      const g = cellGroups(cells[k] as string, words, idPattern);
+      if (g) for (const x of g) rows.push({ task, refs: x.refs, ...(x.stem ? { stem: x.stem } : stem ? { stem } : {}) });
+      else rows.push({ task, refs: refs[k] as string[], ...(stem ? { stem } : {}) });
+    };
     for (let u = 0; u + 1 < used.length; u++) {
       const k = used[u] as number, n = used[u + 1] as number;
       const a = refs[k] as string[], b = tasks[n], at = tasks[k], br = refs[n] as string[];
-      if (a.length && b) { for (const t of b) rows.push({ task: t, refs: a, ...(stem ? { stem } : {}) }); linked = true; }
-      else if (at && br.length && u === 0) { for (const t of at) rows.push({ task: t, refs: br, ...(stem ? { stem } : {}) }); linked = true; }
+      if (a.length && b) { for (const t of b) push(t, k); linked = true; }
+      else if (at && br.length && u === 0) { for (const t of at) push(t, n); linked = true; }
     }
-    if (!linked && refs.some((r) => r.length)) unreadable.push(i + 1);
+    // one refs cell and one task cell with only text cells between them (`| CA1 text | Missing | T1, T3 |`, `| H1 title | 2, 9 | CA1, CA2 |`): the row says what it covers
+    const refCells = cells.flatMap((_c, k) => ((refs[k] as string[]).length ? [k] : [])), taskCells = cells.flatMap((_c, k) => (tasks[k] ? [k] : []));
+    if (!linked && refCells.length === 1 && taskCells.length === 1) {
+      const r = refCells[0] as number, t = taskCells[0] as number;
+      if (cells.slice(Math.min(r, t) + 1, Math.max(r, t)).every((c, x) => !(refs[Math.min(r, t) + 1 + x] as string[]).length && !tasks[Math.min(r, t) + 1 + x] && c !== undefined)) { for (const task of tasks[t] as string[]) push(task, r); linked = true; }
+    }
+    if (!linked && refs.some((r) => r.length)) { unreadable.push(i + 1); why[i + 1] = tasks.some(Boolean) ? 'NOT_ADJACENT' : cells.some((c) => /\btasks?\b|\bT\d+\b/i.test(c)) ? 'TASK_PROSE' : 'NO_TASK'; }
   }
-  return { rows, unreadable };
+  return { rows, unreadable, ...(unreadable.length ? { why } : {}) };
 }
 
 // ---------- ledger ----------

@@ -95,6 +95,14 @@ async function openItems(ctx: Ctx, args: Args<OpenItemsValues>): Promise<number>
   ctx.io.out(R.clean(head));
   if (lines.length) ctx.io.outBlock(fenceBlock('open-items', lines.map((l) => oneLine(l, 300))));
   for (const l of tail) ctx.io.out(R.clean(l));
+  // conflict findings (nodes/finding, `ingest errata`): listed read-only, both sides fenced; they have no KEY KIND, so close/reopen/register do not apply
+  const CF = await import('./conflicts-io.ts'), cs = v.mine ? [] : CF.openConflicts(ctx);
+  if (cs.length) {
+    const max = verbose(args) ? 200 : 20;
+    ctx.io.out(`conflicts: ${cs.length} open conflict finding(s) (leads, not facts; settled by the owner)`);
+    ctx.io.outBlock(fenceBlock('open-conflicts', CF.conflictLines(cs, max)));
+    if (cs.length > max) ctx.io.out(`... ${cs.length - max} more (-v for up to 200)`);
+  }
   return 0;
 }
 

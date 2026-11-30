@@ -11,7 +11,7 @@ export interface AdrResult {
   node: Node | null;
   problems: IngestProblem[];
   /** Set when status is `superseded by ADR-<n>`: put `link` in the `links` of the decision whose ADR number is `adr` (this id is superseded by it). */
-  supersededBy?: { adr: string; link: { rel: 'supersedes'; to: string } };
+  supersededBy?: { adr: string; link: { rel: 'supersedes'; to: string; to_type: 'decision' } };
 }
 
 const STATUSES = ['accepted', 'deprecated', 'rejected', 'proposed'] as const;
@@ -82,7 +82,7 @@ export function parseAdrDoc(text: string, path: string): AdrResult {
   if (affects.length) node.affects = affects;
   if (dec) node.text = dec;
   if (source !== undefined) node.source = source;
-  return { node, problems, ...(by ? { supersededBy: { adr: by, link: { rel: 'supersedes' as const, to: node.id } } } : {}) };
+  return { node, problems, ...(by ? { supersededBy: { adr: by, link: { rel: 'supersedes' as const, to: node.id, to_type: 'decision' as const } } } : {}) };
 }
 
 /** The decision node for one record, or null when the text is not a decision record (see parseAdrDoc for the reason). */

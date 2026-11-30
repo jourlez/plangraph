@@ -10,8 +10,8 @@ import { depsFromModel } from './deps.ts';
 /** The state of a requirement, by the names docs/INTEGRATIONS.md documents. `flow status` prints `open` as `proposed` (its name since 2.0). */
 export type RequirementState = 'orphan' | 'open' | 'implemented' | 'verified';
 type RtmStatus = 'proposed' | 'implemented' | 'verified' | 'orphan';
-export interface RtmRow { requirement: string; tasks: { key: string; state: TaskState }[]; status: RtmStatus }
-export interface RtmExtras { requirements?: readonly { id: string }[]; links?: readonly FlowLink[]; merged?: (ref: string) => boolean }
+export interface RtmRow { requirement: string; tasks: { key: string; state: TaskState }[]; status: RtmStatus; /** the reviewers' verdict label (lib/flow/verdict.ts); absent when nobody reviewed the criterion */ verdict?: string }
+export interface RtmExtras { requirements?: readonly { id: string }[]; links?: readonly FlowLink[]; merged?: (ref: string) => boolean; /** criterion id -> verdict label */ verdicts?: ReadonlyMap<string, string> }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /** Evidence of verification: a test result (`test:`), a person's check (`human:`) or a pull request (`pr:`, accepted as `flow status` always did). */
@@ -44,6 +44,6 @@ export function rtm(model: Model, events: readonly EventIn[], extras: RtmExtras 
   return reqs.map((requirement): RtmRow => {
     const all = [...(by.get(requirement) ?? [])].sort(cmp), f = all.map((key) => facts.get(key) as { state: TaskState; done: boolean; proven: boolean; ignored: boolean }); // every linked key has facts
     const st = requirementState(f);
-    return { requirement, tasks: all.map((key, i) => ({ key, state: (f[i] as { state: TaskState }).state })), status: st === 'open' ? 'proposed' : st };
+    return { requirement, tasks: all.map((key, i) => ({ key, state: (f[i] as { state: TaskState }).state })), status: st === 'open' ? 'proposed' : st, ...(extras.verdicts?.has(requirement) ? { verdict: extras.verdicts.get(requirement) as string } : {}) };
   });
 }

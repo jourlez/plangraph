@@ -1,5 +1,5 @@
 // plangraph setup takeover [--from STEP] [--skip STEP] [--no-fetch] [--json]: an existing project into the graph, in one resumable pipeline:
-// detect, scan, history, docs, plans, fetch, links, identities, build, check, map, docs-build, report. Each step calls the function of its
+// detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, build, check, map, docs-build, report. Each step calls the function of its
 // own command directly (no subprocess). A checkpoint is committed after each step in cache/takeover.json (0600) through one withTxn
 // transaction; a failed step is recorded and the later steps that do not need it still run. A step with no input is skipped silently. The run
 // ends with a deterministic gap report: every unknown listed, never guessed, and the questions only the owner can answer. The whole tracker
@@ -16,7 +16,15 @@ import { readIdentityMap, proposeIdentities, matchIdentity } from '../../lib/ide
 import { slugOf, globRe } from '../../lib/graph/repo.ts';
 import { isShallow } from '../../lib/history/git.ts';
 import { MAP_BUDGET } from '../../lib/digest.ts';
-import { fenceBlock, needBrain, usage } from './shared.ts';
+import { fenceBlock, needBrain, usage, writeState } from './shared.ts';
+import { readConfig } from '../../lib/model.ts';
+import { readCensus, printCensus } from './census-io.ts';
+import { summarize } from '../../lib/ingest/census.ts';
+import type { CensusRow } from '../../lib/ingest/census.ts';
+import { openConflicts } from './conflicts-io.ts';
+import { readHistory } from './history-io.ts';
+import { changedSince } from '../../lib/ingest/history.ts';
+import { parseDecisionRows } from '../../lib/ingest/decisions.ts';
 import { commands as repoCmds } from './repo.ts';
 import { commands as ingestCmds } from './ingest.ts';
 import { commands as fetchCmds } from './sync-fetch.ts';
@@ -28,21 +36,26 @@ import { commands as integrationCmds } from './integrations.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
-const STEPS = ['detect', 'scan', 'history', 'docs', 'plans', 'fetch', 'links', 'trace', 'identities', 'build', 'check', 'map', 'docs-build', 'report'] as const;
+const STEPS = ['detect', 'scan', 'census', 'history', 'docs', 'plans', 'fetch', 'links', 'rules', 'trace', 'history-reqs', 'identities', 'build', 'check', 'map', 'docs-build', 'report'] as const;
 type Step = (typeof STEPS)[number];
 interface Checkpoint {
-  version: 1; done: string[]; failed: { step: string; reason: string }[]; questions: { id: string; text: string }[];
+  version: 1; /** the step list the checkpoint was written for: a different one is a checkpoint of an older build */ steps?: string; done: string[]; failed: { step: string; reason: string }[]; questions: { id: string; text: string }[];
   /** steps that ran without their input (no network, a shallow clone, --no-fetch): done, but listed so the report can say why */
   skipped?: { step: string; reason: string }[];
   /** a fetch stopped at fetch.max_items or fetch.max_bytes */
   capped?: boolean;
 }
 const FILE = 'cache/takeover.json';
-const NEEDS: Partial<Record<Step, Step>> = { links: 'scan', check: 'build', map: 'build', 'docs-build': 'build' };
+const NEEDS: Partial<Record<Step, Step>> = { links: 'scan', rules: 'plans', 'history-reqs': 'docs', check: 'build', map: 'build', 'docs-build': 'build' };
 const SKIP = Symbol('skip');
 /** Folders whose Markdown files are specifications: every file is read as a requirements document (a file with no criteria adds none). */
 const SPEC_DIRS = ['docs/specs', 'docs/spec', 'docs/specifications'];
-const MAX_REQ_DOCS = 200, MAX_PLANS = 300;
+const MAX_REQ_DOCS = 200, MAX_PLANS = 300, MAX_DOC_ENTRIES = 200, RECENT_DAYS = 30;
+/** The census role of a file the classifier gave a document kind, and the reader of that kind (null: indexed only, no reader in this build). */
+const KIND_OF_ROLE: Partial<Record<CensusRow['role'], string>> = { spec: 'requirements', decision: 'decisions', register: 'openitems', errata: 'errata', rule: 'rules' };
+/** Roles that are documents: a file here that is not mined is indexed only (counted in the gap report). */
+const DOC_ROLES = ['doc', 'decision', 'errata', 'rule', 'source'];
+const liveCensus = (ctx: Ctx): CensusRow[] | undefined => { try { const r = readCensus(ctx); return r ?? undefined; } catch { return undefined; } };
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 type Outcome = void | { skip: string } | { note: string } | typeof SKIP;
 type Opts = { from?: string; skip?: string[]; 'no-fetch'?: boolean };
@@ -53,19 +66,27 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const one = (e: unknown): string => oneLine(String((e as { message?: unknown } | null)?.message ?? e).split('\n')[0], 200);
 const call = (cmds: CommandMap, name: string, ctx: Ctx, positionals: string[] = [], values: object = {}): Promise<number> => Promise.resolve((cmds[name] as unknown as { run: (c: Ctx, a: Args) => number | Promise<number> }).run(ctx, { values: values as Record<string, unknown>, positionals }));
 
+const SIGNATURE = STEPS.join(',');
 function readState(dir: string): Checkpoint {
   const empty: Checkpoint = { version: 1, done: [], failed: [], questions: [] };
   try {
     const j = JSON.parse(readCapped(path.join(dir, FILE), 1 << 20, { follow: false })) as Partial<Checkpoint>;
     if (j.version !== 1 || !Array.isArray(j.done) || !Array.isArray(j.failed) || !Array.isArray(j.questions)) return empty;
-    const s: Checkpoint = { version: 1, done: j.done.filter((x): x is string => typeof x === 'string'), failed: j.failed.filter((f) => typeof f?.step === 'string' && typeof f?.reason === 'string'), questions: j.questions.filter((q) => typeof q?.id === 'string' && typeof q?.text === 'string') };
-    if (Array.isArray(j.skipped)) s.skipped = j.skipped.filter((f) => typeof f?.step === 'string' && typeof f?.reason === 'string');
+    const known = (x: unknown): x is string => typeof x === 'string' && (STEPS as readonly string[]).includes(x);
+    let done = j.done.filter(known);
+    const s: Checkpoint = { version: 1, done, failed: j.failed.filter((f) => known(f?.step) && typeof f?.reason === 'string'), questions: j.questions.filter((q) => typeof q?.id === 'string' && typeof q?.text === 'string') };
+    if (j.steps !== SIGNATURE) { // written by another step list: what it did not run is missing, and `docs` and everything after the first missing step run again (a step that read before a new reader existed would otherwise stay done)
+      const first = STEPS.findIndex((x) => !done.includes(x));
+      done = done.filter((x) => x !== 'docs' && (first < 0 || STEPS.indexOf(x as Step) < first));
+      s.done = done;
+    }
+    if (Array.isArray(j.skipped)) s.skipped = j.skipped.filter((f) => known(f?.step) && typeof f?.reason === 'string');
     if (j.capped === true) s.capped = true;
     return s;
   } catch { return empty; }
 }
 function saveCheckpoint(dir: string, s: Checkpoint): void {
-  const norm: Checkpoint = { version: 1, done: STEPS.filter((x) => s.done.includes(x)), failed: [...s.failed].sort((a, b) => cmp(a.step, b.step)), questions: [...s.questions].sort((a, b) => cmp(a.id, b.id)), ...(s.skipped?.length ? { skipped: [...s.skipped].sort((a, b) => cmp(a.step, b.step)) } : {}), ...(s.capped ? { capped: true } : {}) };
+  const norm: Checkpoint = { version: 1, steps: SIGNATURE, done: STEPS.filter((x) => s.done.includes(x)), failed: [...s.failed].sort((a, b) => cmp(a.step, b.step)), questions: [...s.questions].sort((a, b) => cmp(a.id, b.id)), ...(s.skipped?.length ? { skipped: [...s.skipped].sort((a, b) => cmp(a.step, b.step)) } : {}), ...(s.capped ? { capped: true } : {}) };
   const text = `${JSON.stringify(norm, null, 2)}\n`;
   const file = path.join(dir, FILE);
   try { if (fs.readFileSync(file, 'utf8') === text) return; } catch { /* not written yet */ }
@@ -110,13 +131,20 @@ function identityQuestions(ctx: Ctx): { id: string; text: string }[] {
   });
 }
 
+/** Rebuilds the census cache; a failure is recorded (skipped, step census) and the printed table is marked stale, never swallowed. */
+async function refreshCensus(ctx: Ctx, state: Checkpoint): Promise<boolean> {
+  state.skipped = (state.skipped ?? []).filter((x) => !(x.step === 'census' && x.reason.startsWith('refresh failed')));
+  try { must(await run(ctx, ingestCmds, 'ingest', ['census']), 'ingest census'); return true; }
+  catch (e) { state.skipped.push({ step: 'census', reason: `refresh failed (${one(e)}): the census table may be stale` }); return false; }
+}
 type Ran = { code: number; lines: string[]; errs: string[]; data: unknown[] };
 async function run(ctx: Ctx, cmds: CommandMap, name: string, positionals: string[] = [], values: object = {}): Promise<Ran> {
   const lines: string[] = [], errs: string[] = [], data: unknown[] = [];
   const sc = stepCtx(ctx, lines, errs, data);
   try { return { code: await call(cmds, name, sc, positionals, values), lines, errs, data }; } finally { sc[Symbol.dispose]?.(); }
 }
-const must = (r: Ran, what: string): void => { if (r.code !== 0) throw new Error(`${what} exited ${r.code}${r.errs[0] ? `: ${oneLine(r.errs[0], 160)}` : r.lines.at(-1) ? `: ${oneLine(r.lines.at(-1) as string, 160)}` : ''}`); };
+/** A failed command: the reason is the command and its exit code only; the last output line (it can hold repository text) rides in `detail` and is printed fenced. */
+const must = (r: Ran, what: string): void => { if (r.code !== 0) throw Object.assign(new Error(`${what} exited ${r.code}`), { detail: oneLine(r.errs[0] ?? r.lines.at(-1) ?? '', 160) }); };
 
 interface Run { ctx: Ctx; state: Checkpoint; opts: Opts }
 type Body = (r: Run) => Promise<Outcome>;
@@ -127,21 +155,50 @@ const BODIES: Record<Step, Body> = {
     let kids: string[] = []; try { kids = fs.readdirSync(ctx.root).filter((n) => n !== 'node_modules' && isRepoDir(path.join(ctx.root, n))); } catch { /* unreadable */ }
     if (kids.length) must(await run(ctx, repoCmds, 'repo', ['scan', ctx.root], { all: true }), 'repo scan --all');
   },
+  async census({ ctx, state }) {
+    must(await run(ctx, ingestCmds, 'ingest', ['census']), 'ingest census');
+    // First takeover: the classifier's guess becomes the `documents` key so the owner can correct it once. Never overwrites a key that exists.
+    const file = path.join(ctx.dir, 'config.json'), cfg = readConfig(file), rows = liveCensus(ctx);
+    if (!rows || 'documents' in cfg) return;
+    const guess = rows.filter((r) => KIND_OF_ROLE[r.role] && !/[*?]/.test(r.path) && !r.path.startsWith('/') && !r.path.split('/').includes('..') && !r.path.includes('\\')).map((r) => ({ path: r.path, kind: KIND_OF_ROLE[r.role] as string }));
+    if (!guess.length) return;
+    if (guess.length > MAX_DOC_ENTRIES) { (state.skipped ??= []).push({ step: 'census', reason: `documents key not written: ${guess.length} classified files, over ${MAX_DOC_ENTRIES} entries` }); return; }
+    writeState(ctx, file, `${JSON.stringify({ ...cfg, documents: guess }, null, 2)}\n`);
+    must(await run(ctx, ingestCmds, 'ingest', ['census']), 'ingest census'); // rebuilt with the key in place, so a re-run writes the same cache
+  },
   async history({ ctx }) {
     if (isShallow(ctx.git)) return { skip: 'shallow clone' };
     must(await run(ctx, ingestCmds, 'ingest', ['git'], { repo: repoId(ctx) }), 'ingest git');
   },
   async docs({ ctx, state }) {
     const hk = (ctx as Ctx & { takeoverHooks?: Hooks }).takeoverHooks?.caps, cap = hk?.docs ?? MAX_REQ_DOCS;
-    const all = [...new Set([
-      ...mdIn(path.join(ctx.root, 'docs', 'requirements'), /\.md$/i), ...mdIn(path.join(ctx.root, 'docs'), /^(requirements|prd)[^/]*\.md$/i), ...mdIn(ctx.root, /^(requirements|prd)[^/]*\.md$/i),
-      ...SPEC_DIRS.flatMap((d) => mdIn(path.join(ctx.root, d), /\.md$/i)),
-    ])];
+    const rows = state.done.includes('census') ? liveCensus(ctx) : undefined; // a census that did not finish in this run or an earlier one is not trusted
+    const kind = (k: string): string[] => (rows ?? []).filter((r) => KIND_OF_ROLE[r.role] === k).map((r) => r.path).sort(cmp);
+    let all: string[], decisions: string[] | undefined, registers: string[] = [], errata: string[] = [], adr = false;
+    if (rows) { all = kind('requirements'); decisions = kind('decisions'); registers = kind('openitems'); errata = kind('errata'); }
+    else {
+      (state.skipped ??= []).push({ step: 'docs', reason: 'no census: only the spec and ADR folders were read' }); // no census (it failed or was skipped): the spec folders and the ADR folders
+      all = [...new Set([
+        ...mdIn(path.join(ctx.root, 'docs', 'requirements'), /\.md$/i), ...mdIn(path.join(ctx.root, 'docs'), /^(requirements|prd)[^/]*\.md$/i), ...mdIn(ctx.root, /^(requirements|prd)[^/]*\.md$/i),
+        ...SPEC_DIRS.flatMap((d) => mdIn(path.join(ctx.root, d), /\.md$/i)),
+      ])].map((f) => relOf(ctx, f));
+      adr = ['docs/adr', 'docs/decisions', 'doc/adr', 'adr'].some((d) => { try { return fs.statSync(path.join(ctx.root, d)).isDirectory(); } catch { return false; } });
+    }
     const reqs = all.slice(0, cap);
-    const adr = ['docs/adr', 'docs/decisions', 'doc/adr', 'adr'].some((d) => { try { return fs.statSync(path.join(ctx.root, d)).isDirectory(); } catch { return false; } });
-    if (!reqs.length && !adr) return SKIP;
+    if (!reqs.length && !adr && !decisions?.length && !registers.length && !errata.length) return SKIP;
+    // criteria first: decisions, register rows and errata link to them, so one run stores what a second run would
+    if (reqs.length) must(await run(ctx, ingestCmds, 'ingest', ['requirements', ...reqs]), 'ingest requirements');
     if (adr) must(await run(ctx, ingestCmds, 'ingest', ['docs']), 'ingest docs');
-    if (reqs.length) must(await run(ctx, ingestCmds, 'ingest', ['requirements', ...reqs.map((f) => relOf(ctx, f))]), 'ingest requirements');
+    if (decisions?.length) { // by the classifier's kind, never by the content test: a decisions list with an ADR-like heading is still a list
+      const isList = (f: string): boolean => !f.split('/').slice(0, -1).some((d) => /^(adr|adrs)$/i.test(d)) && parseDecisionRows(readCapped(path.join(ctx.root, f), 1 << 20)).rows.length > 0;
+      const lists = decisions.filter(isList), adrs = decisions.filter((f) => !lists.includes(f));
+      if (adrs.length) must(await run(ctx, ingestCmds, 'ingest', ['docs', ...adrs], { as: 'adr' }), 'ingest docs');
+      if (lists.length) must(await run(ctx, ingestCmds, 'ingest', ['docs', ...lists], { as: 'decisions-list' }), 'ingest docs');
+    }
+    if (registers.length) must(await run(ctx, ingestCmds, 'ingest', ['registers', ...registers]), 'ingest registers');
+    if (errata.length) must(await run(ctx, ingestCmds, 'ingest', ['errata', ...errata]), 'ingest errata');
+    const lost = (rows ?? []).filter((r) => r.role === 'unaccounted').length;
+    if (lost) (state.skipped ??= []).push({ step: 'docs', reason: `${lost} unaccounted file(s) not read (unreadable): plangraph ingest census` });
     if (all.length > reqs.length) (state.skipped ??= []).push({ step: 'docs', reason: `${all.length - reqs.length} more requirement document(s) not read (cap ${cap})` });
   },
   async plans({ ctx, state }) {
@@ -176,13 +233,29 @@ const BODIES: Record<Step, Body> = {
     must(res, 'ingest trace');
     return { note: oneLine(res.lines[0] ?? 'traced', 200) };
   },
+  async rules({ ctx, state }) {
+    // after the plans and the tracker: a rule links to the tasks that touch the files it names (rules-io reads the ticket and ref rows); registers, errata and decisions link to criteria only
+    const rows = state.done.includes('census') ? liveCensus(ctx) : undefined;
+    const files = (rows ?? []).filter((r) => KIND_OF_ROLE[r.role] === 'rules').map((r) => r.path).sort(cmp);
+    if (!files.length) return SKIP;
+    must(await run(ctx, ingestCmds, 'ingest', ['rules', ...files]), 'ingest rules');
+  },
+  async 'history-reqs'({ ctx }) {
+    if (isShallow(ctx.git)) return { skip: 'shallow clone' };
+    if (!openStore(ctx).readKind('requirement', { defaults: false }).some((r) => typeof r.ref === 'string')) return { skip: 'no criteria' };
+    const res = await run(ctx, ingestCmds, 'ingest', ['history-reqs']);
+    must(res, 'ingest history-reqs');
+  },
   async identities(r) {
     needBrain(r.ctx);
     const q = identityQuestions(r.ctx);
     r.state.questions = [...r.state.questions.filter((x) => !x.id.startsWith('identity:')), ...q];
     if (!q.length) return SKIP;
   },
-  async build({ ctx }) { must(await run(ctx, planCmds, 'maintain build'), 'build'); },
+  async build({ ctx, state }) {
+    must(await run(ctx, planCmds, 'maintain build'), 'build');
+    if (state.done.includes('census')) await refreshCensus(ctx, state); // the nodes written above are new paths and mentions: `check` compares the census with the tree
+  },
   async check({ ctx }) { must(await run(ctx, queryCmds, 'check'), 'check'); },
   async map({ ctx }) {
     const res = await run(ctx, mapCmds, 'map');
@@ -194,9 +267,32 @@ const BODIES: Record<Step, Body> = {
   async report() { /* printed by the command after the loop */ },
 };
 
+/** Counts only, no document text: what the reading of the documents left over. */
+interface Counts { unaccounted: number; notMined: [string, number][]; errata: number; leads: number; openRegister: number; recentCriteria: number }
+function countsOf(ctx: Ctx, rows: readonly CensusRow[] | undefined): Counts {
+  const by = new Map<string, number>(); let unaccounted = 0;
+  for (const r of rows ?? []) { if (r.role === 'unaccounted') unaccounted++; else if (DOC_ROLES.includes(r.role) && !r.mined) by.set(r.role, (by.get(r.role) ?? 0) + 1); }
+  const notMined = [...by].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0])).slice(0, 5);
+  let errata = 0, leads = 0, openRegister = 0, recentCriteria = 0;
+  try { for (const n of openConflicts(ctx)) { if (n.origin === 'erratum') errata++; else leads++; } } catch { /* unreadable nodes: `check` reports them */ }
+  try { openRegister = openStore(ctx).readKind('openitem', { defaults: false }).filter((r) => r.kind === 'register' && r.status === 'open').length; } catch { /* no store */ }
+  try {
+    const h = readHistory(ctx), since = new Date(ctx.now().getTime() - RECENT_DAYS * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    if (h) for (const sp of Object.values(h.specs)) recentCriteria += changedSince(sp.criteria, since).length;
+  } catch { /* no history cache */ }
+  return { unaccounted, notMined, errata, leads, openRegister, recentCriteria };
+}
+
 /** Every unknown, one line each, sorted: nothing here is guessed. */
-function gapReport(ctx: Ctx, state: Checkpoint): string[] {
+function gapReport(ctx: Ctx, state: Checkpoint, c: Counts): string[] {
   const gaps: string[] = [];
+  if (c.notMined.length) gaps.push(`documents indexed but not mined: ${c.notMined.map(([r, n]) => `${r} ${n}`).join(', ')}`);
+  if (c.errata) gaps.push(`errata corrections open: ${c.errata}`);
+  if (c.leads) gaps.push(`possible conflicts to review: ${c.leads}`);
+  for (const k of state.skipped ?? []) if (k.step !== 'fetch' && k.step !== 'history' && k.reason !== 'shallow clone') gaps.push(`${k.step}: ${oneLine(k.reason, 200)}`); // caps, a documents key not written, a stale census: every cut is listed
+  if (c.openRegister) gaps.push(`open register items: ${c.openRegister}`);
+  if (c.recentCriteria) gaps.push(`criteria changed in the last ${RECENT_DAYS} days: ${c.recentCriteria}`);
+  if (c.unaccounted) gaps.push(`unaccounted files: ${c.unaccounted}`);
   if (!hasCodeowners(ctx)) gaps.push('no CODEOWNERS');
   const sk = (s: string): string | undefined => state.skipped?.find((x) => x.step === s)?.reason;
   const cfg = ctx.config() as { fetch?: unknown; jira?: { jql?: unknown } };
@@ -236,7 +332,7 @@ async function takeover(ctx: Ctx, args: Args<Opts>): Promise<number> {
     if (step === 'report') continue; // the report is always printed, below
     state.done = state.done.filter((s) => s !== step); state.failed = state.failed.filter((f) => f.step !== step); if (state.skipped) state.skipped = state.skipped.filter((f) => f.step !== step);
     const need = NEEDS[step];
-    let line: string;
+    let line: string, detail = '';
     if (need !== undefined && (failedNow.has(need) || state.failed.some((f) => f.step === need))) {
       state.failed.push({ step, reason: `needs ${need}` }); failedNow.add(step); line = `${step}: failed (needs ${need})`;
     } else {
@@ -244,17 +340,22 @@ async function takeover(ctx: Ctx, args: Args<Opts>): Promise<number> {
         const out = await BODIES[step]({ ctx, state, opts: { ...(noFetch ? { 'no-fetch': true } : {}) } });
         state.done.push(step);
         if (out && out !== SKIP && 'skip' in out) { (state.skipped ??= []).push({ step, reason: out.skip }); line = `${step}: skipped (${out.skip})`; } else if (out && out !== SKIP) line = `${step}: ok (${out.note})`; else line = out === SKIP ? '' : `${step}: ok`;
-      } catch (e) { state.failed.push({ step, reason: one(e) }); failedNow.add(step); line = `${step}: failed (${one(e)})`; }
+      } catch (e) { state.failed.push({ step, reason: one(e) }); failedNow.add(step); line = `${step}: failed (${one(e)})`; const d = (e as { detail?: unknown } | null)?.detail; if (typeof d === 'string' && d) detail = d; }
     }
     saveCheckpoint(ctx.dir, state);
     if (line) say(line);
+    if (detail) ctx.io.outBlock(fenceBlock('takeover-failure', [`${step}: ${oneLine(detail, 160)}`])); // output of the failed command: repository text, fenced
     hooks?.afterStep?.(step);
   }
   // the report: gaps and owner questions, computed from the files as they are now
-  const gaps = gapReport(ctx, state);
-  const base = state.questions.filter((q) => q.id !== 'tracker-access');
+  const fresh = !state.done.includes('census') || await refreshCensus(ctx, state); // after docs-build: the table and `check` see the finished tree
+  if (!fresh) say('census: stale (the final refresh failed)');
+  const rows = liveCensus(ctx), counts = countsOf(ctx, rows);
+  if (rows) printCensus(ctx, rows, false); // the census table (files per role, mined or indexed only) and `unaccounted: N`
+  const gaps = gapReport(ctx, state, counts);
+  const base = state.questions.filter((q) => q.id !== 'tracker-access' && q.id !== 'conflicts');
   const needTracker = gaps.some((g) => g.startsWith('no tracker access'));
-  state.questions = needTracker ? [...base, { id: 'tracker-access', text: 'give the plugin tracker access: name the targets in config.json, trust them with `plangraph setup trust`, and sign in to gh or the Atlassian tenant' }] : base;
+  state.questions = [...base, ...(needTracker ? [{ id: 'tracker-access', text: 'give the plugin tracker access: name the targets in config.json, trust them with `plangraph setup trust`, and sign in to gh or the Atlassian tenant' }] : []), ...(counts.errata || counts.leads ? [{ id: 'conflicts', text: `${counts.errata} errata correction(s) to apply to the plan and ${counts.leads} possible conflict(s) to review (leads, not facts): plangraph status --findings conflict` }] : [])];
   state.failed = state.failed.filter((f) => f.step !== 'report');
   if (!state.done.includes('report') && !state.failed.length) state.done.push('report');
   saveCheckpoint(ctx.dir, state);
@@ -262,7 +363,7 @@ async function takeover(ctx: Ctx, args: Args<Opts>): Promise<number> {
   for (const g of gaps) say(`- ${g}`);
   say(`questions: ${state.questions.length}`);
   if (state.questions.length) ctx.io.outBlock(fenceBlock('takeover-questions', [...state.questions].sort((a, b) => cmp(a.id, b.id)).map((q) => `${q.id}: ${q.text}`)));
-  ctx.io.data?.({ done: state.done, failed: state.failed, skipped: state.skipped ?? [], gaps, questions: [...state.questions].sort((a, b) => cmp(a.id, b.id)) }, { next: [] });
+  ctx.io.data?.({ census: rows ? summarize(rows).byRole : {}, counts, done: state.done, failed: state.failed, skipped: state.skipped ?? [], gaps, questions: [...state.questions].sort((a, b) => cmp(a.id, b.id)) }, { next: [] });
   return 0;
 }
 
@@ -271,6 +372,6 @@ export const commands: CommandMap = {
   'setup takeover': {
     run: takeover as never, positionals: [0, 0], writes: 'text', guard: 'strict',
     options: { from: { type: 'string' }, skip: { type: 'string', multiple: true }, 'no-fetch': B },
-    summary: '[--from STEP] [--skip STEP] [--no-fetch]: resumable pipeline (detect, scan, history, docs, plans, fetch, links, trace, identities, build, check, map, docs-build, report) with checkpoints in cache/takeover.json and a gap report of every unknown plus the questions only the owner can answer',
+    summary: '[--from STEP] [--skip STEP] [--no-fetch]: resumable pipeline (detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, build, check, map, docs-build, report) with checkpoints in cache/takeover.json and a gap report of every unknown plus the questions only the owner can answer',
   },
 };

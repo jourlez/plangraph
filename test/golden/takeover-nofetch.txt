@@ -3,14 +3,25 @@ exit: 0
 --- stdout
 detect: ok
 scan: ok
+census: ok
 history: ok
 fetch: skipped (no-fetch)
 links: ok
+history-reqs: skipped (no criteria)
 build: ok
 check: ok
 map: ok
 docs-build: ok
-gaps: 3
+census: 68 file(s), 0 mined, 68 indexed only
+  doc             3 files  0 mined, 3 indexed only, 2 not named by the graph
+  config          1 files  0 mined, 1 indexed only, 1 not named by the graph
+  vendored        4 files  0 mined, 4 indexed only, 4 not named by the graph
+  graph          59 files  0 mined, 59 indexed only, 59 not named by the graph
+  other           1 files  0 mined, 1 indexed only, 1 not named by the graph
+unaccounted: 0
+gaps: 5
+- documents indexed but not mined: doc 3
+- history-reqs: no criteria
 - no CODEOWNERS
 - no tracker access (fetch skipped by --no-fetch)
 - unmapped authors: 55 module(s) with commits by authors that map to no person

@@ -6,7 +6,7 @@ import type { NodeTx } from '../store2/nodes.ts';
 import { refuseWrite } from '../planstore.ts';
 import type { Node } from '../store2/pg.ts';
 
-export type DocKind = 'decision' | 'requirement';
+export type DocKind = 'decision' | 'requirement' | 'finding';
 
 /** The readable nodes of a document kind, sorted by id (a damaged file is left out; `plangraph check` reports it). */
 export function readNodeKind(ctx: { dir: string }, kind: DocKind): Node[] {

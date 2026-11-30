@@ -14,7 +14,7 @@ import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import type { Node } from '../../lib/store2/pg.ts';
 
-type Opts = { repo?: string; since?: number; full?: boolean; prune?: boolean; 'dry-run'?: boolean; verbose?: boolean; json?: boolean }; // verbose and json: the global options
+type Opts = { as?: string; repo?: string; spec?: string; since?: number; full?: boolean; prune?: boolean; 'dry-run'?: boolean; verbose?: boolean; json?: boolean }; // verbose and json: the global options
 const REPO_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 
 const MAX_DOC_READ = 1024 * 1024;
@@ -96,7 +96,7 @@ async function links(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
 // ---- documents ----
 /** A document the user named, as a repo-relative posix path and its text. Outside the repository, a URL, a symlink leaving it or a non-file is a usage error. */
-function readDoc(ctx: Ctx, arg: string): { rel: string; text: string } {
+export function readDoc(ctx: Ctx, arg: string): { rel: string; text: string } {
   const base = ctx.cwd ?? ctx.root;
   const fail = (): never => { throw usage(`cannot read ${oneLine(arg, 80)}: not a file inside the repository`); };
   let real: string, root: string;
@@ -126,9 +126,14 @@ async function docs(ctx: Ctx, args: Args<Opts>): Promise<number> {
   needBrain(ctx);
   const { parseAdrDoc } = await import('../../lib/ingest/adr.ts');
   const { updateNodes } = await import('../../lib/ingest/write.ts');
+  const { parseDecisionRows, looksLikeAdr } = await import('../../lib/ingest/decisions.ts');
+  const as = args.values.as;
+  if (as !== undefined && as !== 'decisions-list' && as !== 'adr') throw usage('--as: decisions-list or adr (it overrides the content test for every file named)');
+  const lists: Array<{ rel: string; text: string }> = []; // decisions-made lists (ids K1, D3): src/commands/decisions-io.ts
   const say: string[] = [], parsed: Array<{ node: Node; supersededBy?: { adr: string; link: { rel: string; to: string } } | undefined }> = [];
   for (const file of docFiles(ctx, args.positionals.slice(1))) {
     const { rel, text } = readDoc(ctx, file);
+    if (as === 'decisions-list' || (as === undefined && !looksLikeAdr(text) && parseDecisionRows(text).rows.length)) { lists.push({ rel, text }); continue; }
     const r = parseAdrDoc(text, rel);
     for (const p of r.problems) say.push(`${p.code} ${oneLine(rel, 100)}`);
     if (r.node) parsed.push({ node: r.node, supersededBy: r.supersededBy });
@@ -151,10 +156,23 @@ async function docs(ctx: Ctx, args: Args<Opts>): Promise<number> {
     }
     for (const n of [...next.values()].sort((a, b) => sorted(a.id, b.id))) c[t.write('decision', n)]++;
   });
-  ctx.io.out(`ingested ${next.size} decision(s) (created ${c.created}, changed ${c.changed}, same ${c.same})`);
+  if (next.size || !lists.length) ctx.io.out(`ingested ${next.size} decision(s) (created ${c.created}, changed ${c.changed}, same ${c.same})`);
   for (const l of say.slice(0, MAX_LINES)) ctx.io.out(l);
   for (const a of [...missing].sort()) ctx.io.out(`SUPERSEDER_MISSING ${oneLine(a, 20)}`);
+  if (lists.length) (await import('./decisions-io.ts')).ingestDecisionLists(ctx, lists);
   return 0;
+}
+
+// ---- errata and rules ---- (src/commands/errata-io.ts, rules-io.ts)
+async function errata(ctx: Ctx, args: Args<Opts>): Promise<number> {
+  if (args.positionals.length < 2) throw usage('usage: plangraph ingest errata FILE [FILE...]');
+  needBrain(ctx);
+  return (await import('./errata-io.ts')).ingestErrata(ctx, [...new Map(args.positionals.slice(1).map((a) => readDoc(ctx, a)).map((d) => [d.rel, d] as const)).values()]);
+}
+async function rules(ctx: Ctx, args: Args<Opts>): Promise<number> {
+  if (args.positionals.length < 2) throw usage('usage: plangraph ingest rules FILE [FILE...]');
+  needBrain(ctx);
+  return (await import('./rules-io.ts')).ingestRules(ctx, [...new Map(args.positionals.slice(1).map((a) => readDoc(ctx, a)).map((d) => [d.rel, d] as const)).values()]);
 }
 
 /** The `requirements` section of config.json; config text: only strings count, the parsers validate and cap them (a bad pattern falls back to the default). */
@@ -244,7 +262,7 @@ type LinkRow = Record<string, unknown> & { from?: unknown; from_type?: unknown; 
 const showRef = (r: string): string => { const c = r.lastIndexOf(':'); return c > 0 ? `${oneLine(r.slice(0, c), 100)}:${oneLine(r.slice(c + 1), 40)}` : oneLine(r, 40); }; // a ref has no ':', a URL qualifier may
 // Problem lines of `ingest trace`, grouped by type in this order. Without -v or --json each type that occurs shows at most PER_TYPE lines (fewer
 // when needed to keep every type and its `... N more TYPE` line within the SCREEN lines of plain output: src/cli.ts OUTPUT_LIMIT); -v and --json show all.
-const PROBLEM_ORDER = ['AMBIGUOUS', 'UNRESOLVED', 'DROPPED_REF', 'NOTE_REF', 'MIXED_REF', 'SPEC_UNKNOWN', 'NO_REFS', 'PLAN_MISSING', 'PLAN_UNREADABLE', 'TABLE_ROW', 'NO_EVIDENCE', 'UNBUILT', 'ORPHAN'], PER_TYPE = 10, SCREEN = 40;
+const PROBLEM_ORDER = ['AMBIGUOUS', 'UNRESOLVED', 'DROPPED_REF', 'NOTE_REF', 'MIXED_REF', 'SPEC_UNKNOWN', 'NO_REFS', 'PLAN_MISSING', 'PLAN_UNREADABLE', 'TABLE_ROW', 'NO_EVIDENCE', 'UNBUILT', 'ORPHAN', 'CITED', 'INFERRED', 'ALIAS_CONFLICT'], PER_TYPE = 10, SCREEN = 40;
 const ALSO_SHOWN = 3, ORPHAN_STEMS = 10, ORPHAN_MAX = 5000, ORPHAN_MENTIONS = 3; // stems named on an UNRESOLVED hint; stems on the `orphans by spec` line
 /** The most lines per type (at most PER_TYPE, at least 1) such that the fence (2 lines), the shown lines and one `more` line per cut type fit in `room`. */
 function problemBudget(sizes: number[], room: number): number {
@@ -266,8 +284,10 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const store = openStore(ctx);
   const [ticketRows, refRows, reqRows] = store.readKinds(['ticket', 'ref', 'requirement'], { defaults: false });
   const tickets = new Set((ticketRows ?? []).map((t) => str(t.key)).filter(Boolean));
-  const asReq = (r: Record<string, unknown>) => ({ id: str(r.id), ...(typeof r.ref === 'string' ? { ref: r.ref } : {}), ...(typeof r.source === 'string' ? { source: r.source } : {}) });
-  const requirements = (reqRows ?? []).filter((r) => r.status !== 'dropped' && str(r.id)).map(asReq);
+  const asReq = (r: Record<string, unknown>): { id: string; ref?: string; source?: string; scope?: string; aliases?: string[] } => ({ id: str(r.id), ...(typeof r.ref === 'string' ? { ref: r.ref } : {}), ...(typeof r.source === 'string' ? { source: r.source } : {}), ...(r.scope === 'cross-cutting' ? { scope: 'cross-cutting' } : {}) });
+  const liveReqs = (reqRows ?? []).filter((r) => r.status !== 'dropped' && str(r.id)).map(asReq);
+  // cross-cutting rules (scope, `ingest rules`) are constraints, not criteria a task covers: never resolved, counted or an orphan; printed on their own line
+  const crossCutting = liveReqs.filter((r) => r.scope === 'cross-cutting'), requirements = liveReqs.filter((r) => r.scope !== 'cross-cutting');
   const dropped = (reqRows ?? []).filter((r) => r.status === 'dropped' && str(r.id) && typeof r.ref === 'string').map(asReq); // DROPPED_REF only, never linked
   // plan path -> [ticket key, task id]: each plan is read and parsed once
   const byPlan = new Map<string, Array<[string, string]>>();
@@ -282,6 +302,10 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
     }
   }
   const rc = requirementsConfig(ctx), idp = rc.id_pattern, cl = SP.coverageLabels(rc.coverage_labels === undefined ? [...SP.DEFAULT_COVERAGE_LABELS] : rc.coverage_labels);
+  { // `Alias: X` in a criterion's text (lib/ingest/alias.ts): the same criterion under another ref
+    const { aliasesOf } = await import('../../lib/ingest/alias.ts'), textOf = new Map((reqRows ?? []).map((r) => [str(r.id), r.text] as const));
+    for (const q of requirements) { const t = textOf.get(q.id); const a = typeof t === 'string' && q.ref !== undefined && /alias|also\s+known|tambi/i.test(t) ? aliasesOf(t, q.ref, typeof idp === 'string' && SP.idPatternUsable(idp) ? idp : undefined) : []; if (a.length) q.aliases = a; }
+  }
   const planOpts = { ...(typeof idp === 'string' ? { idPattern: idp } : {}), ...(cl.labels.length ? { coverageLabels: cl.labels } : {}) };
   const lineTasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]>; stems?: Record<string, string[]> }> = [];
   const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]>; stems?: Record<string, string[]> }> = [], read = new Set<string>(), failed = new Set<string>(), noRefs: string[] = [], say: string[] = [];
@@ -311,7 +335,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
     }
     const tbl = new Map<string, string[]>(); // task id -> refs from the plan's coverage tables
     for (const row of parsed.tableCoverage.rows) tbl.set(row.task, [...(tbl.get(row.task) ?? []), ...row.refs.map((r) => (row.stem ? `${row.stem}:${r}` : r))]); // a row naming its spec qualifies its refs
-    for (const ln of parsed.tableCoverage.unreadable) planLines.push(`TABLE_ROW ${oneLine(plan.slice(plan.lastIndexOf('/') + 1), 80)}:${ln}`);
+    for (const ln of parsed.tableCoverage.unreadable) planLines.push(`TABLE_ROW ${oneLine(plan.slice(plan.lastIndexOf('/') + 1), 80)}:${ln} ${parsed.tableCoverage.why?.[ln] ?? 'NO_TASK'}`);
     for (const [key, id] of mine) {
       read.add(key);
       const t0 = byId.get(id), extra = tbl.get(id) ?? [];
@@ -345,6 +369,8 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const refOf = new Map(requirements.map((r) => [r.id, r.ref] as const)), filesByKey = new Map<string, string[]>();
   for (const r of refRows ?? []) { const f = (r as { files?: unknown }).files; if (f !== null && typeof f === 'object' && !Array.isArray(f)) filesByKey.set(str(r.key), Object.keys(f as object).sort(sorted)); }
   const ev = findEvidence({ root: ctx.root, links: res.links.flatMap((l) => { const ref = refOf.get(l.to); return ref ? [{ from: l.from, to: l.to, ref }] : []; }), filesOf: (k) => filesByKey.get(k) ?? [] });
+  // the same criteria over every file of the repository (code, test, doc) and files inferred from commits for tasks that list none (src/commands/evidence-io.ts)
+  const repoRep = res.links.length ? await (await import('./evidence-io.ts')).repoEvidence(ctx, { criteria: requirements.filter((r): r is typeof r & { ref: string } => r.ref !== undefined), covered: new Set(res.links.map((l) => l.to)), links: res.links, refOf: new Map([...refOf].flatMap(([k, v]) => (v ? [[k, v] as [string, string]] : []))), listedBy: filesByKey, show: showRef, clean: oneLine }) : null;
   for (const l of res.links) if (!held.has(`${l.from}\u0000${l.to}`)) next.push({ from: l.from, from_type: 'ticket', rel: 'satisfies', to: l.to, to_type: 'requirement', attrs: { why: 'coverage', ...(viaTable.has(`${l.from}\u0000${l.to}`) ? { via: 'table' } : {}), ...(ev.linkHits.has(`${l.from}\u0000${l.to}`) ? { evidence: true } : {}) } });
   // the denominator: the requirements that carry a ref (criteria, what trace can link) when there is one, else every requirement as before
   const counted = requirements.some((r) => r.ref !== undefined) ? requirements.filter((r) => r.ref !== undefined) : requirements;
@@ -357,8 +383,10 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
   ctx.io.out(`traced ${res.links.length} link(s), ${res.unresolved.length} unresolved, ${res.ambiguous.length} ambiguous; covered ${covered.size} of ${counted.length} requirement(s)`);
   if (!args.values['dry-run'] && removed) ctx.io.out(`removed ${removed} stale coverage link(s)`);
+  if (crossCutting.length) ctx.io.out(`cross-cutting rules: ${crossCutting.length} (constraints on all work, not counted in covered ${covered.size} of ${counted.length})`);
   if (viaTable.size) { const lineCovered = new Set(res.links.filter((l) => !viaTable.has(`${l.from}\u0000${l.to}`)).map((l) => l.to)); ctx.io.out(`tables: ${viaTable.size} link(s) come only from coverage tables (marked via: table), ${new Set(res.links.filter((l) => viaTable.has(`${l.from}\u0000${l.to}`) && !lineCovered.has(l.to)).map((l) => l.to)).size} of them to criteria no task line covers`); }
-  { const c = [...ev.perCriterion.values()]; if (c.length) ctx.io.out(`evidence: ${c.filter((x) => x === 'cited').length} of ${c.length} covered criteria are cited in files their tasks list (${c.filter((x) => x === 'uncited').length} not cited, ${c.filter((x) => x === 'unbuilt').length} not built yet, ${c.filter((x) => x === 'nofiles').length} with no files listed)`); }
+  { const c = [...ev.perCriterion.values()]; if (c.length) ctx.io.out(`evidence: ${c.filter((x) => x === 'cited').length} of ${c.length} covered criteria are cited in files their tasks list (${c.filter((x) => x === 'uncited').length} not cited, ${c.filter((x) => x === 'unbuilt').length} not built yet, ${c.filter((x) => x === 'nofiles').length} with no files listed)${repoRep?.summary ?? ''}`); else if (repoRep) ctx.io.out(`evidence: ${repoRep.summary.slice(2)}`); }
+  say.push(...(repoRep?.cuts ?? [])); // a cut repository scan is said, never silent
   if (!requirements.length || (named.size > 0 && ![...named].some((sp) => withCriteria.has(sp)))) say.unshift('hint: no criteria are stored for the specs the plans name: run plangraph ingest requirements on those specs first');
   const orphans = new Map<string, number>(); // stem of the source file -> criteria nobody covers
   // a requirement without a source names no spec: left out of the line (it is still counted in T and not in C)
@@ -379,6 +407,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
     const a = u.also ?? [], hint = a.length ? ` (also in ${a.slice(0, ALSO_SHOWN).map((x) => oneLine(x, 60)).join(', ')}${a.length > ALSO_SHOWN ? ', ...' : ''}: write ${a.length === 1 ? oneLine(a[0], 60) : '<stem>'}:${showRef(u.ref)})` : '';
     put(`UNRESOLVED ${oneLine(u.key, 80)} ${showRef(u.ref)}${hint}`);
   }
+  for (const a of res.aliasConflicts) put(`ALIAS_CONFLICT ${showRef(a.alias)} (criteria ${a.criteria.slice(0, 5).map((c) => oneLine(c, 80)).join(', ')}${a.criteria.length > 5 ? ', ...' : ''}): not used`); // claimed twice, or a real criterion's ref
   for (const m of res.mixed) put(`MIXED_REF ${oneLine(m.key, 80)} ${showRef(m.ref)} ${oneLine(m.stem, 60)}`);
   for (const a of res.ambiguous) put(`AMBIGUOUS ${oneLine(a.key, 80)} ${showRef(a.ref)} (candidates ${a.candidates.slice(0, 5).map((c) => oneLine(c, 80)).join(', ')}${a.candidates.length > 5 ? ', ...' : ''})`);
   for (const n of notes) put(`NOTE_REF ${oneLine(n.key, 80)} ${showRef(n.ref)}`); // a ref named only inside ( ... ) on a coverage line: not linked
@@ -413,7 +442,8 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
     put(`${ev.perCriterion.get(id) === 'unbuilt' ? 'UNBUILT' : 'NO_EVIDENCE'} ${showRef(refOf.get(id) ?? id)} ${oneLine(st, 60)} (tasks ${[...new Set(keys)].sort(sorted).slice(0, 3).map((k) => oneLine(k, 60)).join(', ')}${new Set(keys).size > 3 ? ', ...' : ''})`);
   }
   const all = Boolean(args.values.verbose || args.values.json);
-  const used = 1 + (!args.values['dry-run'] && removed ? 1 : 0) + head.length;
+  if (all) for (const l of repoRep?.verbose ?? []) put(l); // per criterion: the files that cite it by class; per task: inferred files
+  const used = 1 + (!args.values['dry-run'] && removed ? 1 : 0) + (crossCutting.length ? 1 : 0) + head.length;
   const cut = problemBudget([...groups.values()].map((g) => g.length).filter(Boolean), all ? Infinity : SCREEN - used);
   const shown = [...groups.values()].flatMap((g) => g.slice(0, cut));
   if (shown.length) ctx.io.outBlock(fenceBlock('ingest-trace', shown)); // refs come from plan text: fenced
@@ -431,10 +461,16 @@ async function census(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const C = await import('./census-io.ts'), L = await import('../../lib/ingest/census.ts');
   const files = C.listFiles(ctx.root, C.cachePaths(ctx).rel), rfs = C.repoFs(ctx.root);
   const mentions = C.readMentions(openStore(ctx), new Set(files.map((f) => f.path)));
-  const rows = L.buildCensus({ files, headOf: C.headReader(ctx.root, files, rfs), mentions: new Map([...mentions].map(([p, m]) => [p, { criteria: m.criteria.length, tasks: m.tasks.length, decisions: m.decisions.length }])) });
+  const { fenceBlock } = await import('./shared.ts'), CL = await import('../../lib/ingest/classify.ts'), docSets = CL.readDocumentSets((ctx.config() as { documents?: unknown }).documents), headOf = C.headReader(ctx.root, files, rfs);
+  const built = L.buildCensus({ files, headOf, mentions: new Map([...mentions].map(([p, m]) => [p, { criteria: m.criteria.length, tasks: m.tasks.length, decisions: m.decisions.length }])) });
+  const rows = CL.refineCensus(built, docSets.sets, headOf); // mined follows the classifier: true only for a kind a reader in this build reads
   C.writeCensus(ctx, rows);
   const s = C.printCensus(ctx, rows, Boolean(args.values.verbose || args.values.json));
-  ctx.io.data?.({ total: s.total, byRole: s.byRole, unaccounted: s.unaccounted.map((u) => ({ path: oneLine(u.path, 200), why: oneLine(u.why, 80) })), noRole: s.noRole.map((p) => oneLine(p, 200)) });
+  // the documents key: BAD_CONFIG once (the key name only, no overrides used), and DOCUMENTS_UNUSED for an entry that matches no file; under --json both ride in the data envelope
+  const unused = CL.unusedSets(docSets.sets, rows.map((r) => r.path)).map((u) => `DOCUMENTS_UNUSED ${oneLine(u.path, 200)} ${u.kind}`);
+  if (docSets.bad) ctx.io.out('BAD_CONFIG documents');
+  if (unused.length) ctx.io.outBlock?.(fenceBlock('census-documents', unused)); // config text: fenced
+  ctx.io.data?.({ ...(docSets.bad ? { badConfig: ['documents'] } : {}), ...(unused.length ? { documentsUnused: unused } : {}), total: s.total, byRole: s.byRole, unaccounted: s.unaccounted.map((u) => ({ path: oneLine(u.path, 200), why: oneLine(u.why, 80) })), noRole: s.noRole.map((p) => oneLine(p, 200)) });
   return 0;
 }
 
@@ -447,13 +483,17 @@ async function ingest(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (sub === 'requirements') return requirements(ctx, args);
   if (sub === 'trace') return trace(ctx, args);
   if (sub === 'census') return census(ctx, args);
-  throw usage(`usage: plangraph ingest git|links|docs|requirements|trace|census (unknown subcommand ${oneLine(sub, 20)}); ingest plan, ingest jira pull|import|text, ingest fetch, ingest saved and ingest repos are separate commands: plangraph explain ingest`);
+  if (sub === 'history-reqs') return (await import('./history-io.ts')).historyReqs(ctx, args);
+  if (sub === 'registers') return (await import('./register-io.ts')).registers(ctx, args);
+  if (sub === 'errata') return errata(ctx, args);
+  if (sub === 'rules') return rules(ctx, args);
+  throw usage(`usage: plangraph ingest git|links|docs|requirements|registers|trace|census|history-reqs|errata|rules (unknown subcommand ${oneLine(sub, 20)}); ingest plan, ingest jira pull|import|text, ingest fetch, ingest saved and ingest repos are separate commands: plangraph explain ingest`);
 }
 
 export const commands: CommandMap = {
   ingest: {
     run: ingest as never, positionals: [1, Infinity], writes: 'text', guard: 'strict',
-    options: { repo: { type: 'string' }, since: { type: 'integer', min: 1, max: 36500 }, full: { type: 'boolean' }, prune: { type: 'boolean' }, 'dry-run': { type: 'boolean' } },
-    summary: 'git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...]: decision nodes from ADRs; requirements DOC [DOC...] [--prune]: requirement nodes from documents; trace [--dry-run] (the only dry run of ingest): satisfies links from plan task coverage to requirement criteria; census: a role for every file of the repository (spec, plan, code, test, config, generated, vendored, ...), counts per role and `unaccounted: N`, stored in the derived cache cache/census.json',
+    options: { as: { type: 'string' }, repo: { type: 'string' }, since: { type: 'integer', min: 1, max: 36500 }, full: { type: 'boolean' }, prune: { type: 'boolean' }, spec: { type: 'string' }, 'dry-run': { type: 'boolean' } },
+    summary: 'git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...] [--as decisions-list|adr]: decision nodes from ADRs (--as overrides the content test that tells a decisions-made list from an ADR); requirements DOC [DOC...] [--prune]: requirement nodes from documents; registers FILE...: open items and affects links from decision register tables; trace [--dry-run] (the only dry run of ingest): satisfies links from plan task coverage to requirement criteria; census: a role for every file of the repository (spec, plan, code, test, config, generated, vendored, ...), counts per role and `unaccounted: N`, stored in the derived cache cache/census.json; errata FILE...: one conflict finding per errata row (E1 | spec line | correction) plus unresolved candidates; rules FILE...: cross-cutting rule requirements (RULE-n); docs also reads decisions-made lists (K1, D3); history-reqs [CRITERION [--spec STEM]] [--since DAYS]: revisions of every criterion from git history of the spec files into cache/req-history.json (added, reworded, moved, renumbered, removed), or one criterion\'s table',
   },
 };

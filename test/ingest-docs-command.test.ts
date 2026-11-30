@@ -63,9 +63,9 @@ test('a superseded record adds a supersedes link to the target ADR number, kept 
   const ns = readNodeKind(f.ctx as never, 'decision');
   const old = ns.find((n) => n.source === 'docs/adr/0006-old.md')!, nw = ns.find((n) => n.source === 'docs/adr/0007-new.md')!;
   assert.equal(old.status, 'superseded');
-  assert.deepEqual(nw.links, [{ rel: 'supersedes', to: old.id }]);
+  assert.deepEqual(nw.links, [{ rel: 'supersedes', to: old.id, to_type: 'decision' }]);
   await run(f.ctx, ['docs', 'docs/adr/0007-new.md']);
-  assert.deepEqual(readNodeKind(f.ctx as never, 'decision').find((n) => n.source === 'docs/adr/0007-new.md')!.links, [{ rel: 'supersedes', to: old.id }]);
+  assert.deepEqual(readNodeKind(f.ctx as never, 'decision').find((n) => n.source === 'docs/adr/0007-new.md')!.links, [{ rel: 'supersedes', to: old.id, to_type: 'decision' }]);
 });
 
 test('a superseding ADR that is not ingested is reported, nothing is invented', async () => {

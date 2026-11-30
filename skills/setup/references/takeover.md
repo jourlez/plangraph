@@ -12,4 +12,20 @@ Everything `plangraph setup takeover` prints or stores from the repository, the 
 
 Then the upkeep routine in `SKILL.md`.
 
-To see which files the graph reads and which it only indexes, run `plangraph ingest census`, then `plangraph census` (counts per role, `unaccounted: N`) or `plangraph census FILE`; the takeover does not run it yet, and only specs and plans are mined for now.
+## What the 2.3 takeover reads and what the owner reviews
+
+The steps are `detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, build, check, map, docs-build, report`. The `census` step gives every file a role and, on the first run, writes the classifier's guess as the `documents` key of `.plangraph/config.json`. The `docs` step then reads the classified files: requirements first, then decisions (ADRs and `K`/`D` lists, routed by classifier role), registers (`ingest registers`) and errata. Rules are read by the `rules` step after `links` and before `trace`, because rule-to-task links need the tickets. An older checkpoint re-runs `docs` and every later step. `history-reqs` keeps the revisions of each criterion (skipped in a shallow clone: run `git fetch --unshallow`).
+
+Show the owner, as data and in full sentences:
+
+- The classification: run `plangraph census` (counts per role, `unaccounted: N`) and list the files under `documents` in `config.json` with their kind. The owner corrects a wrong kind by editing that key (`{"path": GLOB, "kind": KIND}`, first match wins); then re-run `plangraph ingest census` and `plangraph setup takeover --from docs`. Say `DOCUMENTS_UNUSED` lines (an entry matching nothing) and `BAD_CONFIG documents` (the key is ignored). The takeover never overwrites an existing `documents` key; a guess over 200 entries is not written, and the gap report says so.
+- Gap lines `errata corrections open` and `possible conflicts to review` are leads, never facts; `<step>: <reason>` lines say what was skipped (caps, `documents key not written`, `no census`), and `census: stale` means the final refresh failed. A register id equal to a ticket key is found one run later on a first takeover, since tickets exist only after `plans`.
+- Conflict findings: `plangraph status --findings conflict` (also in `status --open`). A finding in state `candidate` is a lead from an errata row or a line with a conflict word; it is not a fact, plangraph resolves none of them, and a person decides each one. Do not call a candidate a conflict until the owner confirms it.
+- Open register items (`status --open`) and `UNKNOWN_STATUS`, `AMBIGUOUS_ID`, `UNRESOLVED_REF` lines from `ingest registers`.
+- `RENUMBER_CANDIDATE` lines from `ingest history-reqs`: nothing is merged; the owner confirms each one.
+- The `evidence:` line of `ingest trace`: the repository part counts files that name a criterion (code, test, doc), which is a citation check and not proof that the code does what the criterion says. Verdicts come from reviewers outside the tool, recorded with `plangraph record verdict`; two different reviewers must say `met` for a criterion to count, and `plangraph status --verdicts` shows the table.
+- `ALIAS_CONFLICT` and the `TABLE_ROW` reason codes (`SCOPE_LETTER`, `NO_TASK`, `TASK_PROSE`, `NOT_ADJACENT`): a plan row the tool would not guess; the plan text is what to fix. `AMBIGUOUS` lines stay until the plan names the spec in full or by a unique prefix of at least 4 letters.
+
+Not built yet, so do not promise it: `STALE_COVERAGE` and `CODE_BEHIND_SPEC` in `check`, a "changed since" column in `rtm.md`.
+
+To see which files the graph reads and which it only indexes, run `plangraph census` (counts per role, `unaccounted: N`) or `plangraph census FILE`; the takeover runs `ingest census` in its `census` step.

@@ -184,7 +184,7 @@ export function printCensus(ctx: Ctx, rows: readonly CensusRow[], all: boolean):
   out(`census: ${s.total} file(s), ${Object.values(s.byRole).reduce((n, c) => n + c.mined, 0)} mined, ${Object.values(s.byRole).reduce((n, c) => n + c.indexed, 0)} indexed only`);
   for (const [role, c] of Object.entries(s.byRole)) out(`  ${role.padEnd(10)} ${String(c.files).padStart(6)} files  ${c.mined} mined, ${c.indexed} indexed only, ${c.unmentioned} not named by the graph`);
   out(`unaccounted: ${s.unaccounted.length}`);
-  const lines = [...s.unaccounted.map((u) => `UNACCOUNTED ${oneLine(u.path, 200)} (${oneLine(u.why, 80)})`), ...s.noRole.map((p) => `NO_ROLE ${oneLine(p, 200)}`)];
+  const lines = [...s.unaccounted.map((u) => `UNACCOUNTED ${oneLine(u.path, 200)} (${oneLine(u.why, 80)})`), ...(all ? s.noRole.map((p) => `NO_ROLE ${oneLine(p, 200)}`) : [])]; // files with role `other` are counted in the table; only -v lists them, so a plain run stays inside the 40-line output
   const shown = all ? lines : lines.slice(0, LISTED);
   if (shown.length) ctx.io.outBlock(fenceBlock('census', shown)); // paths come from the repository: fenced
   if (lines.length > shown.length) out(`... ${lines.length - shown.length} more (-v prints all)`);

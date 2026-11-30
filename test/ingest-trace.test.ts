@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { resolveTrace } from '../lib/ingest/trace.ts';
 import { commands } from '../src/commands/ingest.ts';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
@@ -484,7 +485,7 @@ test('trace links a criterion cited only in a coverage table, and reports a row 
   assert.equal(await run(f.ctx, ['trace']), 0);
   assert.ok(/^traced 2 link\(s\)/.test(f.out[0] as string), f.out[0]);
   assert.ok(f.links().some((l) => l.from === 'sp:widget-sync/2' && l.rel === 'satisfies'), 'CA3 is linked to task 2 by the table');
-  assert.ok(f.out.some((l) => /^TABLE_ROW widget-sync\.md:\d+$/.test(l)), f.out.join('\n'));
+  assert.ok(f.out.some((l) => /^TABLE_ROW widget-sync\.md:\d+ NO_TASK$/.test(l)), f.out.join('\n'));
 });
 
 // ---- code evidence ----
@@ -569,4 +570,63 @@ test('a link only a coverage table gives is marked via table, and the tables lin
   assert.equal(sat.length, 3);
   assert.equal(sat.filter((l) => l.attrs?.via === 'table').length, 2, 'task 1 CA1 is its own claim; the two links of task 2 come from the table');
   assert.ok(f.out.includes('tables: 2 link(s) come only from coverage tables (marked via: table), 1 of them to criteria no task line covers'), f.out.join('\n'));
+});
+
+// ---- strict cases and whole-repository evidence ----
+test('a criterion row that says `Alias: X` is reached only by a plan that names its spec; a clash with a real criterion is an ALIAS_CONFLICT', async () => {
+  const f = await fixture();
+  f.put('docs/specs/c.md', '# Widget Rules\n\n## Acceptance criteria\n\n- CA1: Rule one. Alias: ZED-CA4\n- CA2: Rule two. Alias: PAT-CA9\n');
+  assert.equal(await run(f.ctx, ['requirements', 'docs/specs/c.md']), 0);
+  f.put(PLAN_REL, PLAN('CA1, ZED-CA4, ZED-CA5').replace('docs/specs/a.md', 'docs/specs/c.md'));
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
+  assert.ok(!f.out.some((l) => /^UNRESOLVED sp:widget-sync\/1 ZED-CA4/.test(l)), f.out.join('\n'));
+  assert.ok(f.out.some((l) => /^UNRESOLVED sp:widget-sync\/1 ZED-CA5/.test(l)), 'a prefixed ref no criterion or alias holds is still unresolved');
+  assert.ok(f.out.some((l) => /^ALIAS_CONFLICT PAT-CA9 \(criteria .*\): not used/.test(l)), f.out.join('\n'));
+  f.put(PLAN_REL, PLAN('CA1, ZED-CA4'));
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
+  assert.ok(f.out.some((l) => /^UNRESOLVED sp:widget-sync\/1 ZED-CA4/.test(l)), 'the plan names a.md, not the holder\'s spec: the alias is not guessed');
+});
+
+const git = (root: string, ...a: string[]) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { stdio: 'pipe' });
+test('the evidence line splits whole-repository citations into code, test and doc, and shows files inferred from commits apart from listed ones', async () => {
+  const f = await fixture();
+  const store = openStore({ dir: f.dir, root: f.root });
+  store.addRows('ticket', [{ key: 'ECO-12', summary: 'Audit', epic: 'sp:widget-sync', sp: 1 }]);
+  store.addRows('ref', [{ key: 'ECO-12', plans: [{ plan: PLAN_REL, task: '4' }], files: {} }]);
+  f.put('src/copy.ts', '// a:CA1\nexport const a = 1;\n');
+  f.put('src/copy.test.ts', 'it("CA1 in a.md copy", () => {});\n');
+  f.put('docs/guide.md', 'The guide cites PAT-CA9.\n');
+  f.put('src/audit.ts', '// PAT-CA9\nexport const b = 1;\n');
+  git(f.root, 'init', '-q'); git(f.root, 'add', '-A'); git(f.root, 'commit', '-q', '-m', 'feat: copy and audit. Refs ECO-12');
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true, verbose: true }), 0);
+  const line = f.out.find((l) => l.startsWith('evidence:')) as string;
+  assert.ok(/; repository: \d+ of \d+ covered criteria are cited in files \(code \d+, test \d+, doc \d+; \d+ files scanned\)/.test(line), line);
+  const m = /code (\d+), test (\d+), doc (\d+)/.exec(line);
+  assert.ok(m && Number(m[1]) >= 1 && Number(m[2]) >= 1 && Number(m[3]) >= 1, line);
+  assert.ok(/inferred from commits, not listed: 1 of \d+ task\(s\) without listed files, 1 criteria cited there/.test(line), line);
+  assert.ok(f.out.some((l) => /^INFERRED ECO-12 \d+ file\(s\) from commits that name it, listed none/.test(l)), f.out.join('\n'));
+  assert.ok(f.out.some((l) => /^CITED PAT-CA9 .* code 1, test 0, doc 1/.test(l)), f.out.join('\n'));
+  assert.ok(f.out.some((l) => /^evidence:.*with no files listed/.test(l)), 'listed counts stay in the line');
+});
+test('a repository without git still traces, with no repository part in the evidence line', async () => {
+  const f = await fixture();
+  f.put(PLAN_REL, PLAN('CA1'));
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
+  assert.ok(!f.out.some((l) => l.includes('; repository:')), f.out.join('\n'));
+});
+
+test('the repository part of the evidence line is printed when no task lists a file; a bare ref two specs hold is not credited to the covered one', async () => {
+  const f = await fixture();
+  f.put(PLAN_REL, PLAN('CA1'));
+  f.put('src/shared.ts', '// CA1 holds here\n');
+  f.put('src/qualified.ts', '// a:CA1 holds here\n');
+  git(f.root, 'init', '-q'); git(f.root, 'add', '-A'); git(f.root, 'commit', '-q', '-m', 'init');
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
+  const line = f.out.find((l) => l.startsWith('evidence:')) as string;
+  assert.ok(/with no files listed\); repository: 1 of \d+ covered criteria are cited in files \(code 1, test 0, doc 0;/.test(line), line);
 });

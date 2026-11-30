@@ -28,3 +28,12 @@ test('rows list tasks with state, sorted; skipped tasks do not hold a requiremen
   const rows = rtm(model, [...dn('sp:a', ['test:t']), ...dn('sp:b', [], 'skipped')], { requirements, links });
   assert.deepEqual(rows[0], { requirement: 'R1', tasks: [{ key: 'sp:a', state: 'done' }, { key: 'sp:b', state: 'skipped' }], status: 'verified' });
 });
+
+test('a verdict label rides on the row; a criterion nobody reviewed has none, and the state is unchanged', () => {
+  const rows = rtm(model, [...dn('sp:a', ['test:t'])], { requirements, links, verdicts: new Map([['R1', 'met, no test'], ['R3', 'disputed']]) });
+  assert.equal(rows[0]?.verdict, 'met, no test');
+  assert.equal(rows[1]?.verdict, undefined);
+  assert.equal(rows[2]?.verdict, 'disputed');
+  assert.deepEqual(rows.map((r) => r.status), ['proposed', 'proposed', 'orphan', 'orphan'], 'a verdict never changes the requirement state `verified` means');
+  assert.ok(!('verdict' in (rtm(model, [], { requirements, links })[0] as object)));
+});

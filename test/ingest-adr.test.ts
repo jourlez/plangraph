@@ -32,7 +32,7 @@ test('superseded by ADR-0007 gives status superseded and a supersedes link for t
   assert.equal(r.node!.status, 'superseded');
   assert.deepEqual(r.node!.affects, ['src/old/**']);
   assert.equal(r.node!['decision-makers'], 'ana');
-  assert.deepEqual(r.supersededBy, { adr: 'ADR-0007', link: { rel: 'supersedes', to: r.node!.id } });
+  assert.deepEqual(r.supersededBy, { adr: 'ADR-0007', link: { rel: 'supersedes', to: r.node!.id, to_type: 'decision' } });
 });
 
 test('ids: different paths differ, same path is stable, no sequence numbers', () => {

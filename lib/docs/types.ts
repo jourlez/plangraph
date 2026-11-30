@@ -2,7 +2,7 @@
 import type { Model, PlanConfig } from '../model.ts';
 import type { DataPolicy } from './policy.ts';
 
-type Requirement = { id: string; text?: string; status?: string; kind?: string; priority?: string; acceptance?: string[]; satisfiedBy?: string[] };
+type Requirement = { id: string; text?: string; status?: string; kind?: string; priority?: string; acceptance?: string[]; satisfiedBy?: string[]; source?: string; /** the reviewers' verdict label (lib/flow/verdict.ts); absent when not reviewed */ verdict?: string };
 type Decision = { id: string; title?: string; status?: string; date?: string; affects?: string[]; supersedes?: string[]; derivation?: string };
 export type Repo = { id: string; stack?: string[]; commands?: Record<string, string> };
 type Team = { id: string; name?: string; members?: string[]; owns?: string[] };

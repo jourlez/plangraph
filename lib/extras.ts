@@ -12,6 +12,7 @@ import { readEvents } from './store2/batches.ts';
 import { readCapped } from './jsonl.ts';
 import { globRe } from './graph/repo.ts';
 import { rtm } from './flow/rtm.ts';
+import { verdictLabels } from './flow/verdict-store.ts';
 import { parseModuleFacts, MODULE_FILE } from './history/module-facts.ts';
 import type { ModuleFact } from './history/git.ts';
 import type { Extras as DocsExtras } from './docs/types.ts';
@@ -46,7 +47,7 @@ function readModules(dir: string): ExtraModule[] {
 /** The requirement rows in the shape the libraries take: the fields that are non-empty strings, the acceptance lines, and the tickets that satisfy
  * each one (`satisfies` links from a ticket), sorted by id. Shared by loadExtras here and lib/docs/extras.ts (docs build); the traceability state
  * needs the model and the events, so it is added by loadExtras only (the rtm document derives its own from satisfiedBy and the ticket statuses). */
-export function requirementsOf(reqRows: readonly Row[], links: readonly Row[]): RequirementFacts[] {
+export function requirementsOf(reqRows: readonly Row[], links: readonly Row[], verdicts?: ReadonlyMap<string, string>): RequirementFacts[] {
   const satisfiers = new Map<string, string[]>();
   for (const l of links) {
     if (String(l.rel) !== 'satisfies' || String(l.from_type) !== 'ticket' || String(l.to_type) !== 'requirement') continue;
@@ -55,7 +56,7 @@ export function requirementsOf(reqRows: readonly Row[], links: readonly Row[]): 
   }
   return reqRows.map((r): RequirementFacts => {
     const id = String(r.id);
-    return { id, ...opt('text', r.text), ...opt('status', r.status), ...opt('kind', r.kind), ...opt('priority', r.priority), ...opt('source', r.source), ...opt('ref', r.ref), acceptance: strs(r.acceptance), satisfiedBy: uniq(satisfiers.get(id) ?? []) };
+    return { id, ...opt('text', r.text), ...opt('status', r.status), ...opt('kind', r.kind), ...opt('priority', r.priority), ...opt('source', r.source), ...opt('ref', r.ref), acceptance: strs(r.acceptance), satisfiedBy: uniq(satisfiers.get(id) ?? []), ...(verdicts?.has(id) ? { verdict: verdicts.get(id) as string } : {}) };
   }).sort((a, b) => cmp(a.id, b.id));
 }
 
@@ -73,7 +74,7 @@ export function loadExtras(ctx: StoreCtx, { model }: { model?: Model } = {}): Ex
   const reqRows = rows('requirement');
   const states = new Map<string, string>();
   for (const r of rtm(model ?? loadModel(ctx.dir), events, { requirements: reqRows.map((r) => ({ id: String(r.id) })), links })) states.set(r.requirement, r.status);
-  const requirements = requirementsOf(reqRows, links).map((r): ExtraRequirement => ({ ...r, state: states.get(r.id) ?? 'orphan' }));
+  const verdicts = verdictLabels(ctx.dir), requirements = requirementsOf(reqRows, links, verdicts).map((r): ExtraRequirement => ({ ...r, state: states.get(r.id) ?? 'orphan' }));
   const supersedes = new Map<string, string[]>(), affected = new Map<string, string[]>();
   for (const l of links) if (l.from_type === 'decision') { const m = l.rel === 'supersedes' ? supersedes : l.rel === 'affects' ? affected : null; if (m) m.set(l.from, [...(m.get(l.from) ?? []), l.to]); }
   const decisions = rows('decision').map((r): ExtraDecision => {

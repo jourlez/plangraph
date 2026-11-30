@@ -18,12 +18,21 @@ export interface EvidenceResult {
 export const EVIDENCE_MAX_BYTES = 1 << 20;
 const esc = (x: string): string => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** Whether the real path of a file's parent directory is `root` or inside it: a directory that is a symlink out of the tree is never followed. */
+function parentInside(root: string, abs: string): boolean {
+  try {
+    const real = fs.realpathSync(root), parent = fs.realpathSync(path.dirname(abs));
+    return parent === real || parent.startsWith(real + path.sep);
+  } catch { return false; }
+}
+
 /** Whether a repo-relative path is a regular file inside `root` (a symlink or a path that climbs out counts as absent). */
 export function repoFileExists(root: string, rel: string): boolean {
   try {
     if (!rel || path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..')) return false;
     const abs = path.resolve(root, rel);
     if (abs !== root && !abs.startsWith(root + path.sep)) return false;
+    if (!parentInside(root, abs)) return false;
     const st = fs.lstatSync(abs);
     return st.isFile() && !st.isSymbolicLink();
   } catch { return false; }
@@ -35,6 +44,7 @@ export function readRepoText(root: string, rel: string): string | null {
     if (!rel || path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..')) return null;
     const abs = path.resolve(root, rel);
     if (abs !== root && !abs.startsWith(root + path.sep)) return null;
+    if (!parentInside(root, abs)) return null;
     const st = fs.lstatSync(abs);
     if (!st.isFile() || st.isSymbolicLink() || st.size > EVIDENCE_MAX_BYTES) return null;
     const text = fs.readFileSync(abs, 'utf8');

@@ -13,11 +13,13 @@ import { trust } from '../lib/fetch/trust.ts';
 import { readNodeKind } from '../lib/ingest/write.ts';
 import { openStore } from '../lib/planstore.ts';
 import { loadExtras } from '../lib/extras.ts';
+import { DatabaseSync } from 'node:sqlite';
 import type { Runner } from '../lib/fetch/gh.ts';
 
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
 const fx = (...p: string[]): string => fs.readFileSync(new URL(`./fixtures/${p.join('/')}`, import.meta.url), 'utf8');
+const STEP_ORDER = ['detect', 'scan', 'census', 'history', 'docs', 'plans', 'fetch', 'links', 'rules', 'trace', 'history-reqs', 'identities', 'build', 'check', 'map', 'docs-build', 'report'];
 const NOW = new Date('2023-12-20T00:00:00Z');
 
 const jiraPages = (): Runner => {
@@ -65,12 +67,20 @@ function project({ runner = jiraPages(), config = {}, shallow = false, files = {
   return { root, dir, ctx, out, err, data, hooks, go, state, repo };
 }
 
+/** The rows of every table of the index, sorted, without the file-stat columns (mtime, ctime, ino): the file's bytes carry page layout and times, its content is what a re-run must keep. */
+const dumpDb = (file: string): string => {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string }[]).map((t) => t.name);
+    return tables.map((t) => `${t}\n${(db.prepare(`SELECT * FROM "${t}"`).all() as Record<string, unknown>[]).map((r) => JSON.stringify(r, (k, v) => (k === 'mtime' || k === 'ctime' || k === 'ino' ? undefined : v))).sort().join('\n')}`).join('\n--\n');
+  } finally { db.close(); }
+};
 const snapshot = (root: string): Map<string, string> => {
   const m = new Map<string, string>();
   const walk = (d: string): void => { for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
     const p = path.join(d, e.name), rel = path.relative(root, p).split(path.sep).join('/');
     if (rel === '.git' || rel.startsWith('.plangraph/.txn')) continue;
-    if (e.isDirectory()) walk(p); else m.set(rel, crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex'));
+    if (e.isDirectory()) walk(p); else m.set(rel, crypto.createHash('sha256').update(rel.endsWith('.sqlite') ? dumpDb(p) : fs.readFileSync(p)).digest('hex'));
   } };
   walk(root); return m;
 };
@@ -86,7 +96,7 @@ test('a full run: stack facts, module facts, decisions, requirements, a plan wit
   assert.equal(await p.go(), 0, p.out.join('\n'));
   const s = p.state();
   assert.deepEqual(s.failed, [], p.out.join('\n'));
-  assert.deepEqual(s.done, ['detect', 'scan', 'history', 'docs', 'plans', 'fetch', 'links', 'trace', 'identities', 'build', 'check', 'map', 'docs-build', 'report']);
+  assert.deepEqual(s.done, STEP_ORDER);
   assert.equal(fs.statSync(path.join(p.dir, 'cache', 'takeover.json')).mode & 0o777, 0o600);
   const x = loadExtras(p.ctx);
   const repo = x.repos.find((r) => r.id === 'repo:widgets');
@@ -114,7 +124,7 @@ test('a re-run changes nothing: every file is byte-equal', async () => {
   // every step again, from the first: still byte-equal (no random names, no build timestamps)
   assert.equal(await p.go({ from: 'detect' }), 0);
   const after = snapshot(p.root);
-  for (const [f, h] of before) if (!f.endsWith('.sqlite')) assert.equal(after.get(f), h, f);
+  for (const [f, h] of before) assert.equal(after.get(f), h, f);
   assert.deepEqual([...after.keys()], [...before.keys()]);
 });
 
@@ -122,7 +132,7 @@ test('a run killed after history resumes at the next step', async () => {
   const p = project();
   p.hooks.afterStep = (s) => { if (s === 'history') throw new Error('killed'); };
   await assert.rejects(p.go(), /killed/);
-  assert.deepEqual(p.state().done, ['detect', 'scan', 'history']);
+  assert.deepEqual(p.state().done, ['detect', 'scan', 'census', 'history']);
   assert.ok(fs.existsSync(path.join(p.dir, 'cache', 'git.jsonl')));
   p.hooks.afterStep = (s) => { p.out.push(`ran ${s}`); };
   p.out.length = 0;
@@ -170,16 +180,16 @@ test('a failed step is recorded and the later independent steps still run; a ret
   fs.chmodSync(path.join(p.root, 'docs', 'requirements.md'), 0o000); // unreadable: ingest requirements fails
   await p.go();
   const s = p.state();
-  assert.deepEqual(s.failed.map((f) => f.step), ['docs']);
+  assert.deepEqual(s.failed.map((f) => f.step), ['check'], JSON.stringify(s.failed)); // the unreadable file is unaccounted in the census, so the census check fails and docs reports it
   assert.ok(s.done.includes('build') && s.done.includes('map'));
   assert.ok(s.done.includes('plans'));
-  assert.ok(!s.done.includes('docs'));
+  assert.ok(s.skipped?.some((x) => x.step === 'docs' && /unaccounted/.test(x.reason)), JSON.stringify(s.skipped));
   fs.chmodSync(path.join(p.root, 'docs', 'requirements.md'), 0o644);
   fs.writeFileSync(path.join(p.root, 'docs', 'requirements.md'), fx('ingest', 'requirements.md'));
   p.out.length = 0;
-  await p.go();
+  await p.go({ from: 'census' });
   assert.deepEqual(p.state().failed, []);
-  assert.ok(p.state().done.includes('docs'));
+  assert.ok(readNodeKind(p.ctx, 'requirement').length >= 4);
 });
 
 test('a shallow clone ends with the gap `shallow clone` and no module facts', async () => {
@@ -293,7 +303,7 @@ test('a checkpoint written before the trace step existed resumes and runs it', a
   const p = project({ files: { 'docs/specs/alpha.md': SPEC_TABLE('alpha'), 'docs/superpowers/plans/2026-11-25-cover.md': COVER_PLAN } });
   assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
   const f = path.join(p.dir, 'cache', 'takeover.json'), j = JSON.parse(fs.readFileSync(f, 'utf8')) as { done: string[] };
-  j.done = j.done.filter((s) => s !== 'trace' && s !== 'identities' && s !== 'build' && s !== 'check' && s !== 'map' && s !== 'docs-build' && s !== 'report');
+  j.done = j.done.filter((s) => s !== 'trace' && s !== 'history-reqs' && s !== 'identities' && s !== 'build' && s !== 'check' && s !== 'map' && s !== 'docs-build' && s !== 'report');
   fs.writeFileSync(f, JSON.stringify(j));
   p.out.length = 0;
   assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
@@ -304,4 +314,139 @@ test('--skip trace leaves no coverage links', async () => {
   const p = project({ files: { 'docs/specs/alpha.md': SPEC_TABLE('alpha'), 'docs/superpowers/plans/2026-11-25-cover.md': COVER_PLAN } });
   assert.equal(await p.go({ 'no-fetch': true, skip: ['trace'] }), 0, p.out.join('\n'));
   assert.equal(openStore(p.ctx).readKind('link', { defaults: false }).filter((l) => l.rel === 'satisfies').length, 0);
+});
+
+// ---- the document readers wired into takeover (census, classifier kinds, history-reqs) ----
+const REGISTER = '# Decisiones pendientes\n\n| Id | Pendiente | Estado |\n| --- | --- | --- |\n| TES-01 | Definir el plazo de retención | OPEN-OWNER |\n| TES-02 | Elegir el proveedor de correo | RESOLVED |\n';
+const ERRATA_DOC = '# Fe de erratas\n\n| ID | Línea de la especificación | Corrección |\n|---|---|---|\n| E1 | alpha.md:7 | CA1 dice "guarda el registro"; debe decir "guarda el registro y lo confirma" |\n';
+const RULES_DOC = '# Reglas de implementación\n\n- Todo contenido público debe estar en español neutro.\n- Every new tool needs its entry in `src/core/store.ts` (the test fails if missing).\n';
+const DECISIONS_MADE = '# Decisiones tomadas\n\n## Decisión\n\nLa lista de abajo es el registro.\n\n| ID | Decisión | Estado | Fuente |\n|---|---|---|---|\n| K1 | Retener el registro | Aceptada | alpha.md:7 CA1 |\n';
+const RULE_PLAN = '# Rule Implementation Plan\n\n### Task 1: Store\n\n**Files:**\n- Modify: `src/core/store.ts`\n';
+const WIRED = { 'docs/superpowers/plans/2026-11-26-rules.md': RULE_PLAN, 'docs/specs/alpha.md': SPEC_TABLE('alpha'), 'docs/decisiones-pendientes.md': REGISTER, 'docs/errata.md': ERRATA_DOC, 'AGENTS.md': RULES_DOC, 'docs/decisions-made.md': DECISIONS_MADE };
+const cfgOf = (dir: string): { documents?: { path: string; kind: string }[] } => JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
+
+test('the classifier kinds reach their readers: requirements, decisions, registers, errata and rules', async () => {
+  const p = project({ files: WIRED });
+  assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
+  assert.deepEqual(p.state().failed, [], p.out.join('\n'));
+  assert.deepEqual(p.state().done, STEP_ORDER);
+  assert.ok(readNodeKind(p.ctx, 'requirement').some((n) => n.ref === 'CA1'), 'requirements');
+  assert.ok(readNodeKind(p.ctx, 'decision').some((n) => n.ref === 'K1'), 'decisions-made list');
+  assert.ok(readNodeKind(p.ctx, 'decision').length >= 2, 'the ADR and the decisions-made list');
+  assert.deepEqual(openStore(p.ctx).readKind('openitem', { defaults: false }).filter((r) => r.kind === 'register').map((r) => r.key).sort(), ['TES-01', 'TES-02'], 'register');
+  assert.ok(readNodeKind(p.ctx, 'finding').some((n) => n.kind === 'conflict'), 'errata');
+  assert.ok(readNodeKind(p.ctx, 'requirement').some((n) => n.scope === 'cross-cutting'), 'rules');
+  assert.ok(fs.existsSync(path.join(p.dir, 'cache', 'req-history.json')), 'history-reqs');
+  assert.ok(p.out.includes('unaccounted: 0'), p.out.join('\n'));
+  assert.ok(p.out.some((l) => /^census: \d+ file\(s\)/.test(l)), 'the census table is printed');
+  const d = p.data.at(-1) as { gaps: string[]; questions: { id: string; text: string }[] };
+  assert.ok(d.gaps.some((g) => /^errata corrections open: \d+$/.test(g)), d.gaps.join('|'));
+  assert.ok(d.gaps.includes('open register items: 1'), d.gaps.join('|'));
+  assert.equal(d.questions.filter((q) => q.id === 'conflicts').length, 1);
+  assert.match(d.questions.find((q) => q.id === 'conflicts')?.text ?? '', /possible conflict\(s\) to review \(leads, not facts\): plangraph status --findings conflict$/);
+});
+
+test('the documents key is written on the first takeover only and never overwritten', async () => {
+  const p = project({ files: WIRED });
+  await p.go({ 'no-fetch': true });
+  const first = cfgOf(p.dir);
+  assert.ok(first.documents?.some((e) => e.path === 'docs/decisiones-pendientes.md' && e.kind === 'openitems'), JSON.stringify(first.documents));
+  assert.ok(first.documents?.some((e) => e.path === 'AGENTS.md' && e.kind === 'rules'));
+  const owner = [{ path: 'docs/decisiones-pendientes.md', kind: 'openitems' }];
+  fs.writeFileSync(path.join(p.dir, 'config.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(p.dir, 'config.json'), 'utf8')), documents: owner }));
+  assert.equal(await p.go({ 'no-fetch': true, from: 'detect' }), 0, p.out.join('\n'));
+  assert.deepEqual(cfgOf(p.dir).documents, owner, 'the owner correction survives a second run');
+});
+
+test('a second takeover leaves the whole graph identical', async () => {
+  const p = project({ files: WIRED });
+  await p.go({ 'no-fetch': true });
+  const before = snapshot(p.root);
+  assert.equal(await p.go({ 'no-fetch': true, from: 'detect' }), 0, p.out.join('\n'));
+  const after = snapshot(p.root);
+  for (const [f, h] of before) assert.equal(after.get(f), h, f);
+  assert.deepEqual([...after.keys()], [...before.keys()]);
+});
+
+test('a checkpoint with the old step list resumes and reads the decisions, registers, errata and rules it never read', async () => {
+  const p = project({ files: WIRED });
+  await p.go({ 'no-fetch': true, skip: ['census', 'docs', 'rules', 'history-reqs'] }); // the old build: those readers did not exist
+  assert.equal(readNodeKind(p.ctx, 'finding').length, 0);
+  const f = path.join(p.dir, 'cache', 'takeover.json'), j = JSON.parse(fs.readFileSync(f, 'utf8')) as { done: string[]; steps?: string; failed: { step: string; reason: string }[] };
+  delete j.steps; // an old checkpoint has no signature, and says docs is done
+  j.done = ['detect', 'scan', 'history', 'docs', 'plans', 'fetch', 'links', 'trace', 'identities', 'build', 'check', 'map', 'docs-build', 'report', 'registers-legacy'];
+  j.failed.push({ step: 'retired-step', reason: 'x' });
+  fs.writeFileSync(f, JSON.stringify(j));
+  p.out.length = 0;
+  assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
+  assert.ok(p.out.some((l) => l === 'census: ok'), p.out.join('\n'));
+  assert.deepEqual(p.state().done, STEP_ORDER);
+  assert.deepEqual(p.state().failed, []);
+  assert.ok(readNodeKind(p.ctx, 'decision').some((n) => n.ref === 'K1'), 'decision');
+  assert.equal(openStore(p.ctx).readKind('openitem', { defaults: false }).filter((r) => r.kind === 'register').length, 2, 'register');
+  assert.ok(readNodeKind(p.ctx, 'finding').some((n) => n.origin === 'erratum'), 'errata');
+  assert.ok(readNodeKind(p.ctx, 'requirement').some((n) => n.scope === 'cross-cutting'), 'rule');
+});
+
+test('rules link to the tasks that touch their files on the first takeover, and a second takeover changes nothing', async () => {
+  const p = project({ files: WIRED });
+  await p.go({ 'no-fetch': true });
+  const links = (): number => readNodeKind(p.ctx, 'requirement').filter((n) => n.scope === 'cross-cutting').reduce((n, r) => n + (Array.isArray(r.links) ? (r.links as { rel: string; to_type?: string }[]).filter((l) => l.rel === 'affects' && l.to_type === 'ticket').length : 0), 0);
+  assert.ok(links() > 0, 'a rule to task affects link after the first run');
+  const first = links(), before = snapshot(p.root);
+  await p.go({ 'no-fetch': true, from: 'detect' });
+  assert.equal(links(), first);
+  const after = snapshot(p.root);
+  for (const [f, h] of before) assert.equal(after.get(f), h, f);
+});
+
+test('after a full takeover `maintain build` and `check` exit 0: no link without its types', async () => {
+  const p = project({ files: WIRED });
+  await p.go({ 'no-fetch': true });
+  const { commands: planCmds } = await import('../src/commands/plan.ts'), { commands: queryCmds } = await import('../src/commands/queries.ts');
+  const fresh = () => { const lines: string[] = []; return { lines, ctx: makeContext({ cwd: p.root, env: (p.ctx as { env: Record<string, string | undefined> }).env, now: () => NOW, io: { out: (l) => lines.push(l), err: (l) => lines.push(l), data: () => {} } }) }; };
+  for (const [cmds, name] of [[planCmds, 'maintain build'], [queryCmds, 'check']] as const) {
+    const f = fresh();
+    assert.equal(await (cmds[name] as unknown as { run: (c: never, a: never) => Promise<number> }).run(f.ctx as never, { values: {}, positionals: [] } as never), 0, `${name}: ${f.lines.join('\n')}`);
+  }
+});
+
+test('census marks decisions, errata and rules as mined: no false gap, and a failed census is not trusted by docs', async () => {
+  const p = project({ files: WIRED });
+  await p.go({ 'no-fetch': true });
+  const rows = (JSON.parse(fs.readFileSync(path.join(p.dir, 'cache', 'census.json'), 'utf8')) as { rows: { path: string; role: string; mined: boolean }[] }).rows;
+  for (const role of ['decision', 'errata', 'rule', 'register', 'spec']) assert.ok(rows.filter((r) => r.role === role).every((r) => r.mined) && rows.some((r) => r.role === role), role);
+  const gaps = (p.data.at(-1) as { gaps: string[] }).gaps;
+  assert.ok(!gaps.some((g) => /^documents indexed but not mined: .*\b(decision|errata|rule|register|spec)\b/.test(g)), gaps.join('|'));
+  const q = project({ files: WIRED });
+  await q.go({ 'no-fetch': true, skip: ['census'] });
+  assert.ok(q.state().skipped?.some((x) => x.step === 'docs' && /^no census/.test(x.reason)), JSON.stringify(q.state().skipped));
+  assert.ok((q.data.at(-1) as { gaps: string[] }).gaps.some((g) => g.startsWith('docs: no census')));
+});
+
+test('the report counts errata corrections and possible conflicts apart and never calls a lead a decision', async () => {
+  const p = project({ files: WIRED });
+  await p.go({ 'no-fetch': true });
+  const d = p.data.at(-1) as { gaps: string[]; questions: { id: string; text: string }[] };
+  assert.ok(d.gaps.some((g) => /^errata corrections open: [1-9]/.test(g)), d.gaps.join('|'));
+  const q = d.questions.find((x) => x.id === 'conflicts');
+  assert.match(q?.text ?? '', /^\d+ errata correction\(s\) to apply to the plan and \d+ possible conflict\(s\) to review \(leads, not facts\): plangraph status --findings conflict$/);
+  assert.ok(!/decision/.test(q?.text ?? ''));
+});
+
+test('a failed command prints its step and exit code in the reason, and its output only fenced', async () => {
+  const p = project();
+  fs.chmodSync(path.join(p.root, 'docs', 'requirements.md'), 0o000);
+  await p.go({ 'no-fetch': true });
+  fs.chmodSync(path.join(p.root, 'docs', 'requirements.md'), 0o644);
+  for (const f of p.state().failed) assert.match(f.reason, /^[\w -]+ exited \d+$/);
+});
+
+test('history-reqs is skipped with a plain reason when no criteria exist and on a shallow clone', async () => {
+  const a = project();
+  await a.go({ 'no-fetch': true });
+  assert.ok(a.state().skipped?.some((x) => x.step === 'history-reqs' && x.reason === 'no criteria'), JSON.stringify(a.state().skipped));
+  const b = project({ shallow: true, files: WIRED });
+  await b.go({ 'no-fetch': true });
+  assert.ok(b.state().skipped?.some((x) => x.step === 'history-reqs' && x.reason === 'shallow clone'), JSON.stringify(b.state().skipped));
 });

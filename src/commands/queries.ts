@@ -13,6 +13,7 @@ import { reach } from '../../lib/graph/views.ts';
 import { CUR, MAX_DATA, capOf, dbFile, rel, verbose, isPlaced, needBrain, usage, dataError, readJsonInput, modelFromDb, readItems, loadJiraSnap, precheckTargets, writeState, fenceBlock, fencedList, nextCommand, nextList, dataText } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
+import { openConflicts, conflictLines } from './conflicts-io.ts';
 import type { IndexHandle } from '../db.ts';
 import type { Model, PlanRecord } from '../../lib/model.ts';
 import type { Dense } from './shared.ts';
@@ -203,10 +204,11 @@ async function blockers(ctx: Ctx, args: Args): Promise<number> {
 }
 
 function findings(ctx: Ctx, args: Args): number {
-  const d = ctx.db(), [kind] = args.positionals;
-  if (!kind) { for (const r of d.all('SELECT kind, COUNT(*) c FROM finding GROUP BY kind') as Array<{ kind: unknown; c: number }>) ctx.io.out(`${w(r.kind, 48)}: ${r.c}`); return 0; } // the columns this SELECT names
+  const d = ctx.db(), [kind] = args.positionals, cf = openConflicts(ctx); // conflict findings stored as nodes (ingest errata)
+  if (!kind) { for (const r of d.all('SELECT kind, COUNT(*) c FROM finding GROUP BY kind') as Array<{ kind: unknown; c: number }>) ctx.io.out(`${w(r.kind, 48)}: ${r.c}`); if (cf.length) ctx.io.out(`conflict (stored findings, see plangraph open-items): ${cf.length}`); return 0; } // the columns this SELECT names
   const v = verbose(args), rows = d.all('SELECT key,text FROM finding WHERE kind=? ORDER BY key', kind) as Array<{ key: unknown; text: unknown }>; // the columns this SELECT names
-  if (!rows.length) { ctx.io.out(`no findings of kind ${w(kind, 48)}`); return 1; }
+  if (kind === 'conflict' && cf.length) ctx.io.outBlock(fencedList('findings:conflict', conflictLines(cf, 200), v ? 200 : 30, (l) => l, `conflict findings${v ? '' : ' (-v for up to 200)'}`));
+  if (!rows.length) { if (kind === 'conflict' && cf.length) return 0; ctx.io.out(`no findings of kind ${w(kind, 48)}`); return 1; }
   ctx.io.outBlock(fencedList(`findings:${kind}`, rows, v ? 2000 : 30, (r) => `${w(r.key, 120)}: ${oneLine(r.text, v ? 2000 : 100)}`, `findings${v ? '' : ' (-v for up to 2000)'}`));
   return 0;
 }

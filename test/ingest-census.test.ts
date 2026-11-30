@@ -29,8 +29,9 @@ test('each role from a synthetic path', () => {
   roleIs('dist/app.js', 'generated'); roleIs('app.js.map', 'generated'); roleIs('coverage/lcov.info', 'generated');
   roleIs('node_modules/x/index.js', 'vendored'); roleIs('vendor/x/a.go', 'vendored'); roleIs('.claude/skills/other/SKILL.md', 'vendored'); roleIs('web/app.min.js', 'vendored');
   roleIs('legacy/brief.pdf', 'source'); roleIs('legacy/brief.docx', 'source');
+  roleIs('.plangraph/nodes/ticket/ab/t-1~ab12.pg', 'graph'); roleIs('.plangraph/config.json', 'graph'); roleIs('docs/plangraph/roadmap.md', 'generated'); roleIs('docs/plangraph-notes.md', 'doc'); roleIs('sub/.plangraph/x.json', 'config');
   roleIs('data/blob.bin', 'other'); roleIs('Makefile.in', 'other');
-  assert.deepEqual([...new Set(['spec', 'plan', 'register', 'decision', 'errata', 'rule', 'doc', 'code', 'test', 'config', 'generated', 'vendored', 'source', 'other'])].sort(), [...ROLES].sort());
+  assert.deepEqual([...new Set(['spec', 'plan', 'register', 'decision', 'errata', 'rule', 'doc', 'code', 'test', 'config', 'generated', 'vendored', 'source', 'graph', 'other'])].sort(), [...ROLES].sort());
 });
 test('a spec word outside docs/specs is a test, inside it a spec; a vendored folder wins over everything', () => {
   roleIs('lib/a.spec.ts', 'test'); roleIs('docs/specs/a.spec.md', 'spec');
@@ -192,7 +193,7 @@ test('census prints counts; census FILE prints role, why and the graph mentions 
   assert.equal(r.run('ingest', 'requirements', 'docs/specs/widgets.md').status, 0);
   assert.equal(r.run('ingest', 'census').status, 0);
   const t = r.run('census'); assert.equal(t.status, 0, t.stderr);
-  assert.match(t.stdout, /^census: \d+ file\(s\), 2 mined, \d+ indexed only$/m);
+  assert.match(t.stdout, /^census: \d+ file\(s\), \d+ mined, \d+ indexed only$/m);
   assert.match(t.stdout, /spec +1 files {2}1 mined, 0 indexed only, 0 not named/);
   const f = r.run('census', 'docs/specs/widgets.md'); assert.equal(f.status, 0, f.stderr);
   assert.match(f.stdout, /role spec, mined/); assert.match(f.stdout, /criteria \(1\):/); assert.match(f.stdout, /<untrusted/);

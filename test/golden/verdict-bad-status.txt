@@ -1,0 +1,6 @@
+$ plangraph record verdict T-1 nope --by Ana
+exit: 2
+--- stdout
+--- stderr
+error: the verdict must be one of met, partial, missing, unverified
+try: plangraph explain record verdict

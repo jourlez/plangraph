@@ -136,6 +136,7 @@ const SHAPES = {
   'record open-item': [['--write'], ['--close', 'H-2', OIKIND], ['--register', 'H-1', 'newkind', '--owner', M('regowner'), '--text', M('regtext')], ['--findings', 'f.jsonl']],
   'record learning': [['--from-wolf', RULE_TEXT], ['--from-wolf', '@handle']], 'record fingerprints': [[], [SAFE_REFS], [SAFE_REFS, 'H-1']],
   'record repair': [['H-1', '--sprint', '2', '--slip']],
+  'record verdict': [['H-1', 'met', '--by', 'Ana', '--file', 'README.md'], ['H-1', 'nope', '--by', 'Ana'], ['H-1', 'met'], ['x:CA1', 'missing', '--by', M('rev'), '--file', '../x']],
   docs: [['list'], ['check'], ['export', 'roadmap'], ['export', 'status'], ['export', 'nope']], 'docs build': [[], ['roadmap', '--force'], ['--commit-ready']], 'docs report': [[]],
   'setup init': [[]], 'setup doctor': [[], ['--integrations']], 'setup takeover': [['--no-fetch']], 'setup trust': [['nope'], ['github:o/r']], 'setup githooks': [['--dry-run']], 'setup uninstall': [[]],
   'maintain build': [[]], 'maintain export': [[]], 'maintain schedule': [['sched.json', ARCHIVE]], 'maintain card': [[], ['--write'], ['--if-present']],

@@ -32,7 +32,7 @@ If 3.0 ever has to change a shape, it follows the expand, migrate, contract sequ
 |---|---|
 | Plan directory layout, node and batch file syntax, reserved fields | stable under the rule above |
 | `config.json` keys | additive; an unknown key is kept and ignored |
-| Command names (the thirteen of 2.0, `census` added in 2.2, and their sub-commands), options and their meaning | additive; a command or option is removed or renamed only in a major version. The 1.x names are gone since 2.0 and will not return as aliases |
+| Command names (the thirteen of 2.0, `census` added in 2.2, and their sub-commands), options and their meaning (2.3 adds `ingest registers`, `ingest errata`, `ingest rules`, `ingest history-reqs`, `status --verdicts` and the `documents` config key; `record verdict` is in the 2.0 table) | additive; a command or option is removed or renamed only in a major version. The 1.x names are gone since 2.0 and will not return as aliases |
 | MCP tools (`ticket`, `status`, `graph`, `check`, `forecast`, `try`, `flow`) and skills (`setup`, `plan`, `ask`, `work`, `report`) | names stay; they are read-only (MCP) and model-invocable; a new tool or skill may be added in a minor release |
 | `--json` envelope (`v`, `cmd`, `ok`, `exit`, `data`, `fresh`, `next`) | `v` changes only in a major version; `data` may gain keys |
 | Exit codes 0 to 5 | stable |
@@ -41,6 +41,12 @@ If 3.0 ever has to change a shape, it follows the expand, migrate, contract sequ
 | Generated documents (`docs/plangraph/`) | content may change; the `<!-- plangraph:begin ... -->` and `<!-- plangraph:end ... -->` region markers are stable |
 | `plangraph.sqlite`, `cache/`, `cache/solver-input/` | not stable; derived and rebuilt |
 | Library modules under `lib/` and `src/` | internal; not a public API |
+
+## 2.3: additive forms and output changes
+
+The 2.3 commands and options (`ingest registers`, `ingest errata`, `ingest rules`, `ingest history-reqs`, `status --verdicts`, `status --findings conflict`), the `documents` config key, the node fields they write (`scope` on a requirement; `finding` nodes with `kind: conflict`; `decision` fields `status_text` and `spec_line`; register open items with `kind: register`; `evidence` nodes of kind `verdict`) and the new problem codes are additive under the rule above. The `setup takeover` step list gained `census`, `rules` and `history-reqs`, and the checkpoint a `steps` signature (an older checkpoint re-runs `docs` and every later step); `--from` and `--skip` accept them, and the old step names stay.
+
+The change in how `ingest trace` reads plans is an output change, not a format change: it no longer guesses a spec from a word or an abbreviation, so a link that 2.2 wrote by a guess may not be written again, and some `AMBIGUOUS` or `UNRESOLVED` lines appear or go (the counts on one real project are in [CHANGELOG.md](../CHANGELOG.md)). Plain-text output is not a contract, and the links keep the same shape (`satisfies`, `why: "coverage"`). The derived caches `cache/census.json` and `cache/req-history.json` are not stable files and are rebuilt by their commands. What was not built is listed in the changelog (`STALE_COVERAGE` and `CODE_BEHIND_SPEC` in `check`, among others), so no output or code of 2.3 should be relied on for it.
 
 ## Mixed tool versions on one store
 

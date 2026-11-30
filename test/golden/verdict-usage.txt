@@ -1,0 +1,6 @@
+$ plangraph record verdict
+exit: 2
+--- stdout
+--- stderr
+error: expected 2 arguments, got 0
+try: plangraph explain record verdict

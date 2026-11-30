@@ -3,6 +3,7 @@
 // Requirements are read with their `satisfies` links through the mapping of lib/extras.ts (requirementsOf), so rtm.md lists what flow status lists.
 // Task 12 adds the decision, team, event and module kinds: fill the marked branches then (map a stored row to the shape in types.ts).
 import { requirementsOf } from '../extras.ts';
+import { verdictLabels } from '../flow/verdict-store.ts';
 import type { Extras, Repo } from './types.ts';
 
 /** What the loader needs of a plan store (PlanStore of lib/planstore.ts satisfies it). exists is asked first; a kind the store does not know is never read. */
@@ -35,7 +36,12 @@ export function loadExtras(store: ExtrasStore): Extras {
   const repos = rows(store, 'repo').map(repoOf).filter((r): r is Repo => r !== null).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   if (repos.length > 0) out.repos = repos;
   const reqs = rows(store, 'requirement').filter((r) => typeof r.id === 'string' && r.id !== '');
-  if (reqs.length > 0) out.requirements = requirementsOf(reqs, rows(store, 'link'));
+  if (reqs.length > 0) {
+    const root = (store as { describe?: () => { root: string } }).describe?.().root; // the plan directory of a PlanStore: the verdicts live in its node files
+    let verdicts: Map<string, string> | undefined;
+    try { verdicts = root === undefined ? undefined : verdictLabels(root); } catch { verdicts = undefined; } // an unreadable verdict file is check's business, never a failed build
+    out.requirements = requirementsOf(reqs, rows(store, 'link'), verdicts);
+  }
   // TODO(task 12): decisions, teams, events and modules, each read with rows(store, '<kind>') and mapped to its type in ./types.ts.
   return out;
 }

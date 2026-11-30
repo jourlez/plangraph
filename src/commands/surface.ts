@@ -101,14 +101,14 @@ async function ticket(ctx: Ctx, args: Args<{ depth?: number; jira?: string; verb
 }
 
 // ---------- status: the project, a sprint, a person, or one list ----------
-const VIEWS = ['line', 'blockers', 'findings', 'sprint', 'person', 'ready', 'open', 'rules', 'identities'] as const;
+const VIEWS = ['line', 'blockers', 'findings', 'sprint', 'person', 'ready', 'open', 'rules', 'identities', 'verdicts'] as const;
 const WRITING_OPEN_ITEMS = ['close', 'reopen', 'register'] as const;
 // What each view takes: the options it reads and how many arguments (the project view takes --repo ID only). An option of another view is refused.
 const VIEW_TAKES: Record<string, { options: readonly string[]; args: number }> = {
   project: { options: ['repo'], args: 0 }, line: { options: ['line'], args: 0 }, blockers: { options: ['blockers'], args: 0 }, findings: { options: ['findings'], args: 1 },
   sprint: { options: ['sprint'], args: 0 }, person: { options: ['person'], args: 0 }, ready: { options: ['ready', 'person', 'sprint', 'jira'], args: 1 },
   open: { options: ['open', 'person', 'sprint', 'suggest-from-status', 'mine', 'me', ...WRITING_OPEN_ITEMS], args: 2 },
-  rules: { options: ['rules', 'wolf', 'max', 'topic', 'all'], args: 1 }, identities: { options: ['identities', 'propose', 'sys'], args: 0 },
+  rules: { options: ['rules', 'wolf', 'max', 'topic', 'all'], args: 1 }, identities: { options: ['identities', 'propose', 'sys'], args: 0 }, verdicts: { options: ['verdicts'], args: 0 },
 };
 const STATUS_HOME: Record<string, string> = { repo: 'the project view (no view flag)', wolf: '--rules', max: '--rules', topic: '--rules', all: '--rules', propose: '--identities', sys: '--identities', jira: '--ready', 'suggest-from-status': '--open', mine: '--open', me: '--open' };
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
@@ -135,6 +135,7 @@ async function status(ctx: Ctx, args: Args<Values>): Promise<number | void> {
       return run('open-items', args.positionals, pick(v, 'suggest-from-status', 'mine', 'me', 'sprint'));
     }
     case 'rules': return run('rules', args.positionals, { repo: v.wolf, ...pick(v, 'max', 'topic', 'all') });
+    case 'verdicts': return run('verdict table', [], {});
     case 'identities': return run('identity', [v.propose ? 'propose' : 'list'], pick(v, 'sys'));
     default: { // the project view also says when files the readers skip are in the plan directory (the answer leaves them out)
       const code = await run('map', [], pick(v, 'repo')), damaged = (await import('../../lib/store2/check.ts')).problemFiles(ctx.dir);
@@ -206,7 +207,7 @@ export const commands: CommandMap = {
   ticket: { run: ticket as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, jira: { type: 'string' } },
     summary: 'KEY [--depth N] [--jira FILE]: everything about one ticket in one call: status and owner, can it start and why, what it needs and what needs it, the longest chain, repos, requirements and decisions' },
   status: { run: status as never, positionals: [0, 2], writes: 'none', guard: 'soft',
-    options: union({ line: { type: 'boolean' }, blockers: { type: 'boolean' }, findings: { type: 'boolean' }, sprint: { type: 'integer' }, person: { type: 'string' }, ready: { type: 'boolean' }, open: { type: 'boolean' }, rules: { type: 'boolean' }, wolf: { type: 'boolean' }, identities: { type: 'boolean' }, propose: { type: 'boolean' } },
+    options: union({ verdicts: { type: 'boolean' }, line: { type: 'boolean' }, blockers: { type: 'boolean' }, findings: { type: 'boolean' }, sprint: { type: 'integer' }, person: { type: 'string' }, ready: { type: 'boolean' }, open: { type: 'boolean' }, rules: { type: 'boolean' }, wolf: { type: 'boolean' }, identities: { type: 'boolean' }, propose: { type: 'boolean' } },
       impl('map').options, rulesOptions, openItemsReadOptions, impl('ready').options, impl('identity').options, { line: { type: 'boolean' } }),
     summary: 'the project; one view with --blockers, --findings [KIND], --sprint N, --person NAME, --ready, --open, --rules [--wolf], --identities [--propose] or --line' },
   graph: as('graph'),
@@ -223,7 +224,7 @@ export const commands: CommandMap = {
   'ingest fetch': as('ingest fetch'), 'ingest saved': as('ingest saved'), 'ingest repos': as('repo', { prefix: ['scan'], positionals: [0, 1], summary: '[PATH] [--all] [--check]: derive repos.jsonl rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); --check exits 1 on drift' }),
   // write knowledge
   'record link plan': as('record link plan'), 'record link repo': as('repo', { prefix: ['link'], positionals: [0, 2], summary: 'TICKET REPO [--conf N --why T] | --auto: record a touches link between a ticket and a repository' }),
-  'record link person': as('record link person'), 'record open-item': as('open-items'), 'record learning': as('record learning'), 'record fingerprints': as('record fingerprints'),
+  'record link person': as('record link person'), 'record open-item': as('open-items'), 'record learning': as('record learning'), 'record verdict': as('record verdict'), 'record fingerprints': as('record fingerprints'),
   'record repair': as('whatif', { run: tryApply as never, options: REPAIR_OPTIONS, summary: '[KEY] [--to P] [--sprint N] [--earlier] [--owner-change] [--slip] [--strict] [--dry-run]: apply a move with its repair and write it to the index (the same arguments as try, which only simulates); --dry-run previews the repair without writing' }),
   // documents
   docs: as('docs'), 'docs build': as('docs build'), 'docs report': as('docs report'),
