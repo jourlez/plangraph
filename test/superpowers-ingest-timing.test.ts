@@ -10,6 +10,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { parsePlan, parseLedger } from '../lib/integrations/superpowers.ts';
 import { parseRequirementsDoc } from '../lib/ingest/requirements.ts';
 import { classify } from '../lib/ingest/classify.ts';
+import { parseAdrDoc } from '../lib/ingest/adr.ts';
 import { scaling } from './helpers/perf.ts';
 
 const T1 = '\n### Task 1: x\n';
@@ -75,6 +76,14 @@ const FAMILIES: Record<string, (n: number) => unknown> = {
   // 2.3.4: the classifier's first-heading test was quadratic (`(.+?)\s*#*\s*$`) on a long run of spaces
   classifyHeadSpaces: (n) => classify('docs/x.md', `# a${' '.repeat(n)}x\r`),
   classifyHeadHashes: (n) => classify('docs/x.md', `# a${' #'.repeat(n / 2)}x\r`),
+  // 2.3.4: the ADR reader (`ingest docs`, the takeover docs step): `Superseded by` then a run of spaces, and the Status/Date line search over
+  // blank lines (both quadratic before). n / 8 keeps 4n under the 256 KiB document cap, so the text is really parsed.
+  adrSupersededSpaces: (n) => parseAdrDoc(`# ADR 1: X\n\n## Status\n\nSuperseded by${' '.repeat(n / 8)}x\n`, 'docs/adr/0001-x.md'),
+  adrSupersedRepeat: (n) => parseAdrDoc(`# ADR 1: X\n\n## Status\n\n${'supersed'.repeat(n / 64)}\n`, 'docs/adr/0001-x.md'),
+  adrStatusNewlines: (n) => parseAdrDoc(`# ADR 1: X\n${'\n'.repeat(n / 8)}x\n`, 'docs/adr/0001-x.md'),
+  // 2.3.4: the EARS test of a requirements paragraph (`An ... shall`) was cubic on a long sentence with no `shall`
+  reqEarsSentence: (n) => parseRequirementsDoc(`# G\n\n## Requirements\n\nAn ${'a '.repeat(n / 16)}x.\n`, 'docs/g.md'),
+  adrStatusSpacedLines: (n) => parseAdrDoc(`# ADR 1: X\n${' \n'.repeat(n / 16)}x\n`, 'docs/adr/0001-x.md'),
   ledgerDots: (n) => parseLedger(`Task ${'1.'.repeat(n / 2)}`, 'l'),
   ledgerTabs: (n) => parseLedger(`Task${'\t'.repeat(n)}1: complete`, 'l'),
   ledgerId: (n) => parseLedger(`# SDD ledger \u2014 plan: a${' '.repeat(n)}b\n`, 'l'),

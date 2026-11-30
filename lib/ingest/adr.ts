@@ -55,10 +55,29 @@ function sections(lines: string[]): Map<string, string[]> {
 
 const normStatus = (raw: string): { status: string; by?: string } => {
   const s = raw.toLowerCase();
-  const by = /supersed\w*\s+by\s+\[?\s*(?:adr)?[-\s]?0*(\d+)/i.exec(raw);
+  // `\s+\[?\s*` became `\s+(?:\[\s*)?` (the same strings, no two neighbouring space runs) and `\w*` became `\w{0,20}`: linear on a long run
+  // of spaces after `by` (the old pattern took seconds at 16 KiB, minutes at the 256 KiB cap)
+  const by = /supersed\w{0,20}\s+by\s+(?:\[\s*)?(?:adr)?[-\s]?0*(\d+)/i.exec(raw);
   if (/supersed/.test(s)) return by ? { status: 'superseded', by: `ADR-${(by[1] as string).padStart(4, '0')}` } : { status: 'superseded' };
   return { status: STATUSES.find((x) => s.includes(x.slice(0, 5))) ?? 'proposed' };
 };
+
+/** The value of the first `Label: value` line (case-insensitive; an optional `*` or `-` at the line start, then spaces): the text from the first
+ *  non-space character after the colon to the end of its line, which may be a later line when the rest of this one is blank. What
+ *  `/^[*-]?\s*Label:\s*(.+)$/im` captured, by one pass over the lines (the regex spanned newlines with `\s*` and was quadratic on blank lines). */
+function labelValue(lines: readonly string[], label: string): string | undefined {
+  for (let i = 0; i < lines.length; i++) {
+    let t = lines[i] as string;
+    if (t[0] === '*' || t[0] === '-') t = t.slice(1);
+    t = t.trimStart();
+    if (t.slice(0, label.length).toLowerCase() !== label) continue;
+    const v = t.slice(label.length).trimStart();
+    if (v) return v;
+    for (let j = i + 1; j < lines.length; j++) { const w = (lines[j] as string).trimStart(); if (w) return w; }
+    return undefined;
+  }
+  return undefined;
+}
 
 /** Parse one decision record. Never throws; a too-large or non-ADR text gives `node: null` and a problem. */
 export function parseAdrDoc(text: string, path: string): AdrResult {
@@ -67,11 +86,11 @@ export function parseAdrDoc(text: string, path: string): AdrResult {
   const head = rest.find((l) => /^#\s+\S/.test(l));
   if (head === undefined) return { node: null, problems: [{ code: 'NOT_ADR', message: 'no title heading' }] };
   const problems: IngestProblem[] = [];
-  const title = (atxHeading(head, 1, 1)?.text ?? '').replace(/^(?:ADR[-\s]?)?\d+[.:)]\s*/i, '').trim(); // the closing `#` run dropped by a linear scan
-  const sec = sections(rest), body = rest.join('\n');
+  const title = (atxHeading(head, 1, 1, { keepBreaks: true })?.text ?? '').replace(/^(?:ADR[-\s]?)?\d+[.:)]\s*/i, '').trim(); // the closing `#` run dropped by a linear scan
+  const sec = sections(rest);
   const firstLine = (k: string): string => (sec.get(k) ?? []).map((l) => l.trim()).find(Boolean) ?? '';
-  const { status, by } = normStatus(fm.status?.[0] || firstLine('status') || /^[*-]?\s*Status:\s*(.+)$/im.exec(body)?.[1] || '');
-  const date = [fm.date?.[0], /^[*-]?\s*Date:\s*(\S+)/im.exec(body)?.[1]].find((d) => d !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(d));
+  const { status, by } = normStatus(fm.status?.[0] || firstLine('status') || labelValue(rest, 'status:') || '');
+  const date = [fm.date?.[0], /^\S+/.exec(labelValue(rest, 'date:') ?? '')?.[0]].find((d) => d !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(d));
   const makers = fm['decision-makers']?.join(', ');
   const affects = (fm.affects ?? []).filter((g) => cleanSource(g) !== undefined);
   const dec = (sec.get('decision') ?? sec.get('decision outcome') ?? []).map((l) => l.trim()).filter(Boolean).join(' ').slice(0, TEXT_MAX);

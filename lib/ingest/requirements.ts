@@ -36,7 +36,19 @@ const TEXT_MAX = 2000, ACC_MAX = 200, ACC_LINES = 50, SEED_CHARS = 40;
 /** Hex digits of a criterion id (`R-` plus 12 hex, 48 bits): no collision is expected below millions of criteria, so the id never depends on
  * what is already stored or on the order documents are read. Other requirements keep their 6-hex ids. */
 const CRITERIA_ID_HEX = 12;
-const EARS = /^(?:(?:the|a|an)\s+.+?\s+shall\b|(?:while|when|where)\s+.+\bshall\b|if\s+.+\bthen\b.+\bshall\b)/i;
+/** An EARS sentence: what `/^(?:(?:the|a|an)\s+.+?\s+shall\b|(?:while|when|where)\s+.+\bshall\b|if\s+.+\bthen\b.+\bshall\b)/i` read on a
+ *  tidied sentence (whitespace runs folded to one space, so no line break inside), found by forward searches for the later words: linear (the
+ *  regex was cubic on a long sentence: 12 s on 4 KiB). */
+function isEars(s: string): boolean {
+  const m = /^(?:the|a|an|while|when|where|if)(?=\s)/i.exec(s);
+  if (!m) return false;
+  const w = m[0].toLowerCase(), t = s.slice(m[0].length); // t starts with the space after the word
+  const from = (re: RegExp, at: number): RegExpExecArray | null => { re.lastIndex = at; return re.exec(t); };
+  if (w === 'the' || w === 'a' || w === 'an') return from(/\sshall\b/gi, 2) !== null; // one space, one character at least, a space, `shall`
+  if (w !== 'if') return from(/\bshall\b/gi, 2) !== null;
+  const th = from(/\bthen\b/gi, 2);
+  return th !== null && from(/\bshall\b/gi, th.index + 5) !== null;
+}
 const BULLET = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/;
 const STEP = /^(?:Given|When|Then|And|But|\*)\s/;
 const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
@@ -204,7 +216,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     const inReq = reqLevel > 0;
     const parts = block.split(/(?<=[.!?])\s+(?=[A-Z])/).map(tidy);
     let hit = false;
-    for (const s of parts) if (EARS.test(s)) { add('ears', anchor, s); hit = true; }
+    for (const s of parts) if (isEars(s)) { add('ears', anchor, s); hit = true; }
     if (!hit && bulletIn && inReq) add('free', anchor, block);
     const taken = hit || (bulletIn && inReq);
     bulletIn = false;

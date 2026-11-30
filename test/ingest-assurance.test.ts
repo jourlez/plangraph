@@ -207,10 +207,11 @@ test('I7 a real trace that removes stale coverage links says how many; the summa
   f.out.length = 0;
   assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
   assert.ok(!f.out.some((l) => /^removed /.test(l)), 'a dry run removes nothing');
+  assert.equal(f.out[1], 'would remove 1 stale coverage link(s) (labels or table headers no longer read; see requirements.coverage_labels)', 'and says what a real run would remove (2.3.4)');
   f.out.length = 0;
   assert.equal(await run(f.ctx, ['trace']), 0);
   assert.equal(f.out[0], 'traced 2 link(s), 0 unresolved, 0 ambiguous; covered 2 of 3 requirement(s)');
-  assert.equal(f.out[1], 'removed 1 stale coverage link(s)');
+  assert.equal(f.out[1], 'removed 1 stale coverage link(s) (labels or table headers no longer read; see requirements.coverage_labels)');
 });
 
 test('I7 an H1 change that gives most criteria new ids prints ID_CHANGED once', async () => {

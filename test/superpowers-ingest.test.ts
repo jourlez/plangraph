@@ -1006,6 +1006,32 @@ test('a coverage table row maps a refs cell to the task cell after it, pair by p
   assert.deepEqual(p.tableCoverage.rows, [{ task: '1', refs: ['CA5'] }, { task: '3', refs: ['CA5'] }, { task: '20', refs: ['CA36'] }]);
   assert.deepEqual(p.tableCoverage.unreadable, []);
 });
+test('2.3.4: refs outside the criteria columns are reported NO_CRIT_COLUMN, never linked and never silent', () => {
+  const OLD = '| Criterion | Tasks | Other | Tasks |';
+  const a = parsePlan(TBL_PLAN('| CA5 | 1, 3 | CA36 | 20 |', '## Spec coverage', OLD), 'p.md').tableCoverage;
+  assert.deepEqual(a.rows, [{ task: '1', refs: ['CA5'] }, { task: '3', refs: ['CA5'] }], 'CA36 sits under Other: not linked');
+  assert.deepEqual(a.unreadable.map((n) => a.why?.[n]), ['NO_CRIT_COLUMN']);
+  const b = parsePlan(TBL_PLAN('| 20 Revert a load | H11; CA33–CA35 |', '## Spec coverage', OLD), 'p.md').tableCoverage;
+  assert.deepEqual([b.rows, b.unreadable.map((n) => b.why?.[n])], [[], ['NO_CRIT_COLUMN']]);
+  const c = parsePlan(TBL_PLAN('| 3 | CA7 |', '## Spec coverage', '| Criterion | Tasks |'), 'p.md').tableCoverage;
+  assert.deepEqual([c.rows, c.unreadable.map((n) => c.why?.[n])], [[], ['NO_CRIT_COLUMN']], 'swapped columns: the refs sit in the task column');
+  const d = parsePlan(TBL_PLAN('| CA5 | 1 | notes on CA5 |', '## Spec coverage', '| Criterion | Tasks | Notes |'), 'p.md').tableCoverage;
+  assert.deepEqual(d.unreadable, [], 'a note that repeats a linked ref is not a problem');
+});
+test('2.3.4: plural headers, a coverage sub-heading after the last task, and one blank line around the separator', () => {
+  for (const h of ['Requirement(s)', 'Criterio(s)', 'Spec item(s)', 'Historia(s)', 'Need(s)', 'Necesidad(es)']) {
+    assert.deepEqual(parsePlan(TBL_PLAN('| CA1 | 1 |', '## Spec coverage', `| ${h} | Tasks |`), 'p.md').tableCoverage.rows, [{ task: '1', refs: ['CA1'] }], h);
+  }
+  const sub = parsePlan('# P\n\n## Task 1: A\n\nx\n\n## Task 3: B\n\nx\n\n### Coverage matrix\n\n| Criterion | Task |\n| --- | --- |\n| CA1 | 1 |\n', 'p.md').tableCoverage;
+  assert.deepEqual(sub.rows, [{ task: '1', refs: ['CA1'] }]);
+  const inner = parsePlan('# P\n\n## Task 1: A\n\n### Notes\n\n| Criterion | Task |\n| --- | --- |\n| CA1 | 1 |\n', 'p.md').tableCoverage;
+  assert.deepEqual(inner, { rows: [], unreadable: [] }, 'any other sub-heading stays in the task body');
+  const pre = '# P\n\n### Task 3: B\n\nx\n\n## Spec coverage\n\n';
+  assert.deepEqual(parsePlan(`${pre}| Criterion | Tasks |\n\n| --- | --- |\n| CA1 | 3 |\n`, 'p.md').tableCoverage.rows, [{ task: '3', refs: ['CA1'] }]);
+  assert.deepEqual(parsePlan(`${pre}| Criterion | Tasks |\n| --- | --- |\n\n| CA1 | 3 |\n`, 'p.md').tableCoverage.rows, [{ task: '3', refs: ['CA1'] }]);
+  const two = parsePlan(`${pre}| Criterion | Tasks |\n| --- | --- |\n| CA1 | 3 |\n\n| CA2 | 3 |\n`, 'p.md').tableCoverage;
+  assert.deepEqual([two.rows.length, two.unreadable.map((n) => two.why?.[n])], [1, ['NO_HEADER']], 'the blank line is tolerated only right after the separator');
+});
 test('a row with a refs cell, a task cell and text maps the refs to the task', () => {
   assert.deepEqual(parsePlan(TBL_PLAN('| H9 · CA36, CA41 | 3 | Tool output |'), 'p.md').tableCoverage.rows, [{ task: '3', refs: ['CA36', 'CA41'] }]);
 });

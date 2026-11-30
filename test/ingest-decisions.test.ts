@@ -241,3 +241,14 @@ test('a generated entry whose id is in no criterion text is NO_LINK; the same id
   assert.deepEqual(link(1), []);
   assert.deepEqual(r.problems.filter((p) => p.code === 'NO_LINK').map((p) => p.ref), ['K8']);
 });
+
+// 2.3.4: a row that starts with an id the pattern refuses (`K1` under the default) is reported, not skipped silently
+test('a table row or bullet whose id the decisions pattern refuses is UNREAD_ID; with the pattern set it is read', () => {
+  const list = '# Decisions made\n\n| ID | Decision | Status |\n|---|---|---|\n| K1 | Hold big orders | accepted |\n| D2 | Label each parcel | accepted |\n| CA3 | not a decision | x |\n\n- K4: Theme. Status: pending\n- Plain bullet without an id\n';
+  const dflt = D.parseDecisionsList(list, 'docs/decisions-made.md');
+  assert.deepEqual(dflt.nodes.map((n) => n.ref), ['D2']);
+  assert.deepEqual(dflt.problems.filter((p) => p.code === 'UNREAD_ID').map((p) => `${p.ref}:${p.line}`), ['K1:5', 'K4:9'], 'a criteria id and a plain bullet are not reported');
+  const kd = parseDecisionsList(list, 'docs/decisions-made.md');
+  assert.deepEqual(kd.nodes.map((n) => n.ref).sort(), ['D2', 'K1', 'K4']);
+  assert.ok(!kd.problems.some((p) => p.code === 'UNREAD_ID'));
+});
