@@ -28,7 +28,7 @@ import { commands as integrationCmds } from './integrations.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
-const STEPS = ['detect', 'scan', 'history', 'docs', 'plans', 'fetch', 'links', 'identities', 'build', 'check', 'map', 'docs-build', 'report'] as const;
+const STEPS = ['detect', 'scan', 'history', 'docs', 'plans', 'fetch', 'links', 'trace', 'identities', 'build', 'check', 'map', 'docs-build', 'report'] as const;
 type Step = (typeof STEPS)[number];
 interface Checkpoint {
   version: 1; done: string[]; failed: { step: string; reason: string }[]; questions: { id: string; text: string }[];
@@ -44,7 +44,7 @@ const SKIP = Symbol('skip');
 const SPEC_DIRS = ['docs/specs', 'docs/spec', 'docs/specifications'];
 const MAX_REQ_DOCS = 200, MAX_PLANS = 300;
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
-type Outcome = void | { skip: string } | typeof SKIP;
+type Outcome = void | { skip: string } | { note: string } | typeof SKIP;
 type Opts = { from?: string; skip?: string[]; 'no-fetch'?: boolean };
 /** Test seam, never set by the shell: a throw from afterStep aborts the run exactly as a kill would (the checkpoint of the finished step is already on disk). */
 type Hooks = { afterStep?: (step: string) => void; caps?: { docs?: number; plans?: number } };
@@ -168,6 +168,14 @@ const BODIES: Record<Step, Body> = {
     if (!id) return SKIP;
     must(await run(ctx, ingestCmds, 'ingest', ['links'], { repo: id }), 'ingest links');
   },
+  async trace({ ctx }) {
+    const st = openStore(ctx);
+    if (!st.readKind('requirement', { defaults: false }).some((r) => typeof r.ref === 'string')) return SKIP; // no criteria: nothing to link
+    if (!st.readKind('ref', { defaults: false }).some((r) => Array.isArray(r.plans) && r.plans.length)) return SKIP; // no plan tasks
+    const res = await run(ctx, ingestCmds, 'ingest', ['trace']);
+    must(res, 'ingest trace');
+    return { note: oneLine(res.lines[0] ?? 'traced', 200) };
+  },
   async identities(r) {
     needBrain(r.ctx);
     const q = identityQuestions(r.ctx);
@@ -235,7 +243,7 @@ async function takeover(ctx: Ctx, args: Args<Opts>): Promise<number> {
       try {
         const out = await BODIES[step]({ ctx, state, opts: { ...(noFetch ? { 'no-fetch': true } : {}) } });
         state.done.push(step);
-        if (out && out !== SKIP) { (state.skipped ??= []).push({ step, reason: out.skip }); line = `${step}: skipped (${out.skip})`; } else line = out === SKIP ? '' : `${step}: ok`;
+        if (out && out !== SKIP && 'skip' in out) { (state.skipped ??= []).push({ step, reason: out.skip }); line = `${step}: skipped (${out.skip})`; } else if (out && out !== SKIP) line = `${step}: ok (${out.note})`; else line = out === SKIP ? '' : `${step}: ok`;
       } catch (e) { state.failed.push({ step, reason: one(e) }); failedNow.add(step); line = `${step}: failed (${one(e)})`; }
     }
     saveCheckpoint(ctx.dir, state);
@@ -263,6 +271,6 @@ export const commands: CommandMap = {
   'setup takeover': {
     run: takeover as never, positionals: [0, 0], writes: 'text', guard: 'strict',
     options: { from: { type: 'string' }, skip: { type: 'string', multiple: true }, 'no-fetch': B },
-    summary: '[--from STEP] [--skip STEP] [--no-fetch]: resumable pipeline (detect, scan, history, docs, plans, fetch, links, identities, build, check, map, docs-build, report) with checkpoints in cache/takeover.json and a gap report of every unknown plus the questions only the owner can answer',
+    summary: '[--from STEP] [--skip STEP] [--no-fetch]: resumable pipeline (detect, scan, history, docs, plans, fetch, links, trace, identities, build, check, map, docs-build, report) with checkpoints in cache/takeover.json and a gap report of every unknown plus the questions only the owner can answer',
   },
 };

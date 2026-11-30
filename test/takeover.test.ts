@@ -86,7 +86,7 @@ test('a full run: stack facts, module facts, decisions, requirements, a plan wit
   assert.equal(await p.go(), 0, p.out.join('\n'));
   const s = p.state();
   assert.deepEqual(s.failed, [], p.out.join('\n'));
-  assert.deepEqual(s.done, ['detect', 'scan', 'history', 'docs', 'plans', 'fetch', 'links', 'identities', 'build', 'check', 'map', 'docs-build', 'report']);
+  assert.deepEqual(s.done, ['detect', 'scan', 'history', 'docs', 'plans', 'fetch', 'links', 'trace', 'identities', 'build', 'check', 'map', 'docs-build', 'report']);
   assert.equal(fs.statSync(path.join(p.dir, 'cache', 'takeover.json')).mode & 0o777, 0o600);
   const x = loadExtras(p.ctx);
   const repo = x.repos.find((r) => r.id === 'repo:widgets');
@@ -270,4 +270,38 @@ test('a cap on plans and on requirement documents is reported, never silent', as
   const sk = p.state().skipped ?? [];
   assert.ok(sk.some((x) => x.step === 'plans' && /3 more plan\(s\) not read \(cap 3\)/.test(x.reason)), JSON.stringify(sk));
   assert.ok(sk.some((x) => x.step === 'docs' && /2 more requirement document\(s\) not read \(cap 2\)/.test(x.reason)), JSON.stringify(sk));
+});
+
+const COVER_PLAN = '# Cover Implementation Plan\n\n**Spec:** docs/specs/alpha.md\n\n### Task 1: Save\n\n**Spec coverage:** CA1\n\n### Task 2: Notify\n\n**Covers:** CA2\n\n**Files:**\n- Create: `src/n.ts`\n';
+
+test('a full run links plan tasks to criteria and prints the trace summary', async () => {
+  const p = project({ files: { 'docs/specs/alpha.md': SPEC_TABLE('alpha'), 'docs/superpowers/plans/2026-11-25-cover.md': COVER_PLAN } });
+  assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
+  assert.ok(p.out.some((l) => /^trace: ok \(traced 2 link\(s\), 0 unresolved, 0 ambiguous; covered 2 of 2 requirement\(s\)\)$/.test(l)), p.out.join('\n'));
+  const links = openStore(p.ctx).readKind('link', { defaults: false }).filter((l) => l.rel === 'satisfies');
+  assert.equal(links.length, 2);
+});
+
+test('trace is skipped when there are no criteria', async () => {
+  const p = project();
+  assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
+  assert.ok((p.state().done as string[]).includes('trace'));
+  assert.equal(openStore(p.ctx).readKind('link', { defaults: false }).filter((l) => l.rel === 'satisfies').length, 0);
+});
+
+test('a checkpoint written before the trace step existed resumes and runs it', async () => {
+  const p = project({ files: { 'docs/specs/alpha.md': SPEC_TABLE('alpha'), 'docs/superpowers/plans/2026-11-25-cover.md': COVER_PLAN } });
+  assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
+  const f = path.join(p.dir, 'cache', 'takeover.json'), j = JSON.parse(fs.readFileSync(f, 'utf8')) as { done: string[] };
+  j.done = j.done.filter((s) => s !== 'trace' && s !== 'identities' && s !== 'build' && s !== 'check' && s !== 'map' && s !== 'docs-build' && s !== 'report');
+  fs.writeFileSync(f, JSON.stringify(j));
+  p.out.length = 0;
+  assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
+  assert.ok(p.out.some((l) => l.startsWith('trace: ok')), p.out.join('\n'));
+});
+
+test('--skip trace leaves no coverage links', async () => {
+  const p = project({ files: { 'docs/specs/alpha.md': SPEC_TABLE('alpha'), 'docs/superpowers/plans/2026-11-25-cover.md': COVER_PLAN } });
+  assert.equal(await p.go({ 'no-fetch': true, skip: ['trace'] }), 0, p.out.join('\n'));
+  assert.equal(openStore(p.ctx).readKind('link', { defaults: false }).filter((l) => l.rel === 'satisfies').length, 0);
 });
