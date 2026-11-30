@@ -4,7 +4,7 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
-## [2.1.1] - 2026-11-29
+## [2.1.1] - 2026-11-30
 
 Problem-line budget for `ingest trace`, the remaining coverage forms found on a real project, the defects found by running 2.1.0 on other repositories and on a workspace of several clones, and traceability help taken from mature requirements tools.
 
