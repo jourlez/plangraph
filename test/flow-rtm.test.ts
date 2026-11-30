@@ -19,10 +19,10 @@ test('implemented only when all satisfying tasks are done', () => {
   assert.equal(status([...dn('sp:a', ['note:x'])]).R1, 'proposed');
   assert.equal(status([...dn('sp:a', ['note:x']), ...dn('sp:b', ['note:y'])]).R1, 'implemented');
 });
-test('verified when each done task also has test or human evidence; a pr is delivery evidence only', () => {
+test('verified when each done task also has pr, test or human evidence', () => {
   assert.equal(status([...dn('sp:a', ['pr:o/r#1']), ...dn('sp:b', ['note:y'])]).R1, 'implemented');
-  assert.equal(status([...dn('sp:a', ['pr:o/r#1']), ...dn('sp:b', ['test:unit'])]).R1, 'implemented');
-  assert.equal(status([...dn('sp:a', ['pr:o/r#1', 'human:qa']), ...dn('sp:b', ['test:unit'])]).R1, 'verified');
+  assert.equal(status([...dn('sp:a', ['pr:o/r#1']), ...dn('sp:b', ['test:unit'])]).R1, 'verified');
+  assert.equal(status([...dn('sp:a', ['human:qa']), ...dn('sp:b', ['test:unit'])]).R1, 'verified', 'human: counts too (2.1.1)');
 });
 test('rows list tasks with state, sorted; skipped tasks do not hold a requirement back', () => {
   const rows = rtm(model, [...dn('sp:a', ['test:t']), ...dn('sp:b', [], 'skipped')], { requirements, links });

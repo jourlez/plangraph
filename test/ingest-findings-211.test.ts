@@ -120,10 +120,10 @@ test('C3: an id-shaped first token the pattern refuses is reported as BAD_REF wi
 test('B6: the duplicate task id error names the plan file', () => {
   assert.throws(() => parsePlan('# P\n\n### Task 1: a\n\n### Task 1: b\n', 'docs/plans/dup-plan.md'), /^.*dup-plan\.md: duplicate task id 1 \(lines 3 and 5\)/);
 });
-test('C6: a Task heading without a digit is warned about, never dropped silently', () => {
-  const p = parsePlan('# P\n\n### Task 1: a\n\n### Task A: b\n\n## Task Two\n', 'docs/plans/p.md');
+test('C6: a task-shaped heading without a digit (`Task <id>:`) is warned about, never dropped silently; prose headings are not', () => {
+  const p = parsePlan('# P\n\n### Task 1: a\n\n### Task A: b\n\n## Task B.c-d : e\n\n## Task Two\n\n## Task overview\n\n## Task list\n\n### Task notes: later\n', 'docs/plans/p.md');
   assert.deepEqual(p.tasks.map((t) => t.id), ['1']);
-  assert.deepEqual(p.warnings, ['heading "Task A" is not a task id (an id needs a digit); the task is not ingested', 'heading "Task Two" is not a task id (an id needs a digit); the task is not ingested']);
+  assert.deepEqual(p.warnings, ['heading "Task A" is not a task id (an id needs a digit); the task is not ingested', 'heading "Task B.c-d" is not a task id (an id needs a digit); the task is not ingested', 'heading "Task notes" is not a task id (an id needs a digit); the task is not ingested']);
 });
 
 // ---- the command: requirements ----
@@ -249,8 +249,8 @@ test('C8: -v plan warnings carry a nonce; refused meta lines are counted in the 
 });
 
 // ---- R5: one verified definition ----
-test('R5: one requirement state definition: verified needs test: or human: evidence on every done task', () => {
-  assert.deepEqual(['pr:o/r#1', 'test:unit', 'human:qa', 'note:x'].map(verifies), [false, true, true, false]);
+test('R5: one requirement state definition: verified needs test:, human: or pr: evidence on every done task', () => {
+  assert.deepEqual(['pr:o/r#1', 'test:unit', 'human:qa', 'note:x', 'commit:abc'].map(verifies), [true, true, true, false, false]);
   assert.equal(requirementState([]), 'orphan');
   assert.equal(requirementState([{ done: false, proven: false }]), 'open');
   assert.equal(requirementState([{ done: true, proven: true }, { done: true, proven: false }]), 'implemented');

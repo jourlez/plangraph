@@ -550,7 +550,8 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     // the title: the first H1 before the first task, wherever it sits (a banner, a blockquote or front matter may come first)
     if (!headerSeen && !task && !tasks.length) { const h1 = h1Title(l); if (h1 !== null) { headerSeen = true; header.title = oneLine(h1, LIMITS.summary); continue; } }
     const t = taskHeading(l);
-    if (t && !hasDigit(t.id)) warnings.push(`heading "Task ${oneLine(t.id, LIMITS.idChars)}" is not a task id (an id needs a digit); the task is not ingested`);
+    // a task-shaped heading whose id has no digit (`### Task A:`, the id then a colon) is not a task: warned; prose (`## Task overview`) is not
+    if (t && !hasDigit(t.id) && /^[ \t]*:/.test(t.rest)) warnings.push(`heading "Task ${oneLine(t.id, LIMITS.idChars)}" is not a task id (an id needs a digit); the task is not ingested`);
     if (t && hasDigit(t.id)) {
       const { level, id } = t;
       if (task && level > task.level && id.startsWith(task.id) && id !== task.id) continue; // `#### Task 7a` stays inside `### Task 7`

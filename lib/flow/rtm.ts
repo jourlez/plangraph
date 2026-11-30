@@ -14,8 +14,8 @@ export interface RtmRow { requirement: string; tasks: { key: string; state: Task
 export interface RtmExtras { requirements?: readonly { id: string }[]; links?: readonly FlowLink[]; merged?: (ref: string) => boolean }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-/** Evidence of verification: a test result (`test:`) or a person's check (`human:`). A pull request (`pr:`) is delivery evidence, not verification. */
-export const verifies = (ref: string): boolean => ref.startsWith('test:') || ref.startsWith('human:');
+/** Evidence of verification: a test result (`test:`), a person's check (`human:`) or a pull request (`pr:`, accepted as `flow status` always did). */
+export const verifies = (ref: string): boolean => ref.startsWith('test:') || ref.startsWith('human:') || ref.startsWith('pr:');
 /** orphan: no satisfying task. open: a counted task is not done. implemented: every counted task is done. verified: implemented and every
  * counted task has evidence of verification. An ignored task (skipped or removed) is not counted; when every task is ignored, the requirement is open. */
 export function requirementState(tasks: readonly { done: boolean; proven: boolean; ignored?: boolean }[]): RequirementState {

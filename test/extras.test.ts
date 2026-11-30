@@ -68,14 +68,11 @@ test('loadExtras returns every kind in sorted, library-ready shapes', () => {
   assert.deepEqual(loadExtras({ dir: d, root: d }), x, 'deterministic');
 });
 
-test('a requirement whose satisfying tasks are done with test or human proof is verified, a pr alone is not', () => {
+test('a requirement whose satisfying tasks are done with proof is verified', () => {
   const d = fixture();
   appendEvent(d, 'ben', { task: 'T-2', to: 'in_progress', by: 'ben' }, { now: new Date('2026-03-01T09:30:00Z'), branch: 'main' });
   appendEvent(d, 'ben', { task: 'T-2', to: 'done', by: 'ben', evidence: ['test:t1'] }, { now: NOW, branch: 'main' });
-  assert.equal(loadExtras({ dir: d, root: d }).requirements[0]?.state, 'implemented', 'T-1 has a pr: only: delivered, not verified (2.1.1)');
-  appendEvent(d, 'ana', { task: 'T-1', to: 'in_progress', by: 'ana' }, { now: new Date('2026-03-01T11:00:00Z'), branch: 'main' });
-  appendEvent(d, 'ana', { task: 'T-1', to: 'done', by: 'ana', evidence: ['pr:o/r#1', 'human:qa'] }, { now: new Date('2026-03-01T11:30:00Z'), branch: 'main' });
-  assert.equal(loadExtras({ dir: d, root: d }).requirements[0]?.state, 'verified');
+  assert.equal(loadExtras({ dir: d, root: d }).requirements[0]?.state, 'verified', 'T-1 has pr: evidence, T-2 test: evidence');
 });
 
 test('a plan with none of the new kinds gives empty extras and no error', () => {

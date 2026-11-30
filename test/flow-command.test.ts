@@ -24,7 +24,7 @@ function fixture() {
       { from: 'T-1', from_type: 'ticket', rel: 'satisfies', to: 'R-1', to_type: 'requirement' }, { from: 'T-2', from_type: 'ticket', rel: 'satisfies', to: 'R-1', to_type: 'requirement' },
       { from: 'T-3', from_type: 'ticket', rel: 'satisfies', to: 'R-2', to_type: 'requirement' },
     ] } });
-  for (const [t, who, e] of [['T-1', 'ana', 'human:qa'], ['T-2', 'ben', 'test:unit'], ['T-3', 'ana', 'commit:abc1234']] as const) { ev(f, t, 'claimed', who, [], '2026-10-31T00:00:00Z'); ev(f, t, 'done', who, [e]); }
+  for (const [t, who, e] of [['T-1', 'ana', 'pr:o/r#1'], ['T-2', 'ben', 'test:unit'], ['T-3', 'ana', 'commit:abc1234']] as const) { ev(f, t, 'claimed', who, [], '2026-10-31T00:00:00Z'); ev(f, t, 'done', who, [e]); }
   return f;
 }
 

@@ -1,6 +1,6 @@
 // rtm: requirements traceability matrix. State is derived, never stored, by the one definition `flow status` also uses (lib/flow/rtm.ts
 // requirementState over taskFacts): orphan (no satisfying ticket), open, implemented (all satisfying tickets done, by their flow events or their
-// impl_status) or verified (also each has test: or human: evidence); a dropped requirement shows `dropped`. Requirement text is fenced and capped; a text or acceptance line
+// impl_status) or verified (also each has test:, human: or pr: evidence); a dropped requirement shows `dropped`. Requirement text is fenced and capped; a text or acceptance line
 // that holds a value of a data class the docs policy leaves out (a ticket summary, an owner name, an author: the build scan's own rules) is
 // withheld here, so one such requirement never stops the whole build.
 import { WITHHELD_CLASS, fencedLines, idText } from '../fence.ts';
