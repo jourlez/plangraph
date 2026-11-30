@@ -240,16 +240,31 @@ test('a ref only inside a parenthetical note is not linked and prints NOTE_REF; 
 
 test('requirements.coverage_labels adds task-line labels; a bad label prints BAD_LABEL once', async () => {
   const plan = '# Widget Sync Implementation Plan\n\n**Goal:** Sync widgets.\n\n**Spec:** docs/specs/a.md\n\n---\n\n### Task 1: Copy\n\n**Covers:** CA1\n\n### Task 2: Plumbing\n\n**Spec:** CA2\n\n### Task 3: Later\n\n**Serves (part one):** CA3\n\n### Task 4: Audit\n\n**Spec coverage:** PAT-CA9\n';
-  const plain = await fixture();
+  const plain = await fixture({ config: { requirements: { coverage_labels: [] } } });
   plain.put(PLAN_REL, plan);
   assert.equal(await run(plain.ctx, ['trace']), 0);
-  assert.equal(plain.out[0], 'traced 1 link(s), 0 unresolved, 0 ambiguous; covered 1 of 5 requirement(s)', 'without the config only Spec coverage counts');
+  assert.equal(plain.out[0], 'traced 1 link(s), 0 unresolved, 0 ambiguous; covered 1 of 5 requirement(s)', 'an empty list keeps only Spec coverage');
   assert.ok(!plain.out.some((l) => /^BAD_LABEL/.test(l)));
   const f = await fixture({ config: { requirements: { coverage_labels: ['Covers', 'Serves', 'Spec', 'Cov*', 'covers'] } } });
   f.put(PLAN_REL, plan);
   assert.equal(await run(f.ctx, ['trace']), 0);
   assert.equal(f.out[0], 'traced 4 link(s), 0 unresolved, 0 ambiguous; covered 4 of 5 requirement(s)');
   assert.deepEqual(f.out.filter((l) => /^BAD_LABEL/.test(l)), ['BAD_LABEL #4'], 'the entry position, not its text');
+});
+
+test('with no coverage_labels in config the Covers, Serves and Spec lines link their criteria', async () => {
+  const plan = '# Widget Sync Implementation Plan\n\n**Goal:** Sync widgets.\n\n**Spec:** docs/specs/a.md\n\n---\n\n### Task 1: Copy\n\n**Covers:** CA1\n\n### Task 2: Plumbing\n\n**Spec:** CA2\n\n### Task 3: Later\n\n**Serves (part one):** CA3\n';
+  const f = await fixture();
+  f.put(PLAN_REL, plan);
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.equal(f.out[0], 'traced 3 link(s), 0 unresolved, 0 ambiguous; covered 3 of 5 requirement(s)');
+});
+test('an explicit coverage_labels list replaces the defaults', async () => {
+  const plan = '# Widget Sync Implementation Plan\n\n**Spec:** docs/specs/a.md\n\n---\n\n### Task 1: Copy\n\n**Covers:** CA1\n\n### Task 2: Later\n\n**Serves:** CA3\n';
+  const f = await fixture({ config: { requirements: { coverage_labels: ['Serves'] } } });
+  f.put(PLAN_REL, plan);
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.equal(f.out[0], 'traced 1 link(s), 0 unresolved, 0 ambiguous; covered 1 of 5 requirement(s)', 'Covers is not read when the list names only Serves');
 });
 
 // ---- wave 3 ----

@@ -281,7 +281,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
       if (list) list.push([key, String(task)]); else byPlan.set(plan, [[key, String(task)]]);
     }
   }
-  const rc = requirementsConfig(ctx), idp = rc.id_pattern, cl = SP.coverageLabels(rc.coverage_labels);
+  const rc = requirementsConfig(ctx), idp = rc.id_pattern, cl = SP.coverageLabels(rc.coverage_labels === undefined ? [...SP.DEFAULT_COVERAGE_LABELS] : rc.coverage_labels);
   const planOpts = { ...(typeof idp === 'string' ? { idPattern: idp } : {}), ...(cl.labels.length ? { coverageLabels: cl.labels } : {}) };
   const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]>; stems?: Record<string, string[]> }> = [], read = new Set<string>(), failed = new Set<string>(), noRefs: string[] = [], say: string[] = [];
   const notes: Array<{ key: string; ref: string }> = [], planLines: string[] = []; // plan paths and keys come from stored data: printed inside the fence

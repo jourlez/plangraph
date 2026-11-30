@@ -315,6 +315,8 @@ export function expandCoverage(line: string, idPattern?: string): { refs: string
  * digit; at most COVERAGE_LABELS_MAX distinct (case-insensitive) labels. Pure: labels are the valid ones in order, bad the 1-based positions of
  * the rejected entries (`#3`; a non-list gives `(not a list)`), so the config text itself is never printed. */
 export const COVERAGE_LABELS_MAX = 8;
+/** The labels `ingest trace` reads when config `requirements.coverage_labels` is absent (an explicit list, even `[]`, replaces them). */
+export const DEFAULT_COVERAGE_LABELS: readonly string[] = Object.freeze(['Covers', 'Serves', 'Spec']);
 const LABEL_RE = /^[A-Za-z0-9](?:[A-Za-z0-9 -]{0,38}[A-Za-z0-9])?$/;
 export function coverageLabels(raw: unknown): { labels: string[]; bad: string[] } {
   if (raw === undefined || raw === null) return { labels: [], bad: [] };
