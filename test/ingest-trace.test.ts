@@ -354,7 +354,7 @@ async function manyProblems(f: Awaited<ReturnType<typeof fixture>>) {
   store.addRows('ref', keys.map((key) => ({ key, plans: [{ plan: rel, task: key.split('/')[1] }], files: {} })));
   f.out.length = 0;
 }
-const TYPES = ['AMBIGUOUS', 'UNRESOLVED', 'NOTE_REF', 'NO_REFS'];
+const TYPES = ['AMBIGUOUS', 'UNRESOLVED', 'NOTE_REF', 'NO_REFS', 'ORPHAN'];
 test('the default output shows every problem type that occurs, at most 10 lines each with a `... N more TYPE` line, inside the output bound', async () => {
   const { OUTPUT_LIMIT } = await import('../src/cli.ts');
   const f = await fixture();
@@ -378,7 +378,7 @@ test('-v and --json print every problem line of every type, still fenced', async
     assert.equal(f.out[0], 'traced 5 link(s), 16 unresolved, 2 ambiguous; covered 3 of 5 requirement(s)');
     const open = f.out.findIndex((l) => /^<untrusted /.test(l)), close = f.out.indexOf('</untrusted>');
     const body = f.out.slice(open + 1, close);
-    assert.deepEqual(TYPES.map((t) => body.filter((l) => l.startsWith(`${t} `)).length), [2, 16, 2, 15], flag);
+    assert.deepEqual(TYPES.map((t) => body.filter((l) => l.startsWith(`${t} `)).length), [2, 16, 2, 15, 2], flag);
     assert.equal(close, f.out.length - 1, 'nothing is cut');
   }
 });
@@ -426,4 +426,52 @@ test('ingest trace corrects a link: `<stem> CA36` on a coverage line links the o
   const reqs = openStore({ dir: f.dir, root: f.root }).readKind('requirement', { defaults: false });
   const idOf = (ref: string, spec: string) => String(reqs.find((r) => r.ref === ref && String(r.source).startsWith(`${spec}#`))?.id);
   assert.deepEqual(f.links().filter((l) => l.from === 'sp:widget-sync/1').map((l) => l.to).sort(), [idOf('CA1', 'docs/specs/a.md'), idOf('CA3', W)].sort(), 'a.md also has CA3: not linked');
+});
+
+// ---- ORPHAN lines: where an uncovered criterion is mentioned (report only) ----
+const orphanPlan = (extra: string) => `# Widget Sync Implementation Plan\n\n**Spec:** docs/specs/a.md\n\n---\n\n### Task 1: Copy\n\n**Spec coverage:** CA1, CA2\n\n${extra}\n`;
+
+test('an uncovered criterion cited only in a prose line prints ORPHAN with the plan line', async () => {
+  const f = await fixture();
+  f.put(PLAN_REL, orphanPlan('Task 1 also touches CA3 in passing.'));
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
+  assert.ok(f.out.some((l) => /^ORPHAN CA3 a \(mentioned widget-sync\.md:\d+\)$/.test(l)), f.out.join('\n'));
+});
+
+test('an uncovered criterion no plan mentions says so', async () => {
+  const f = await fixture();
+  f.put(PLAN_REL, orphanPlan('Nothing else.'));
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
+  assert.ok(f.out.includes('ORPHAN CA3 a (no plan mentions it)'), f.out.join('\n'));
+  assert.ok(f.out.includes('ORPHAN PAT-CA9 b (no plan mentions it)'), f.out.join('\n'));
+});
+
+test('CA3 does not match inside CA33 or CA3x', async () => {
+  const f = await fixture();
+  f.put(PLAN_REL, orphanPlan('See CA33 and CA3x and xCA3 and CA3_y.'));
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
+  assert.ok(f.out.includes('ORPHAN CA3 a (no plan mentions it)'), f.out.join('\n'));
+});
+
+test('ORPHAN lines write no link', async () => {
+  const f = await fixture();
+  f.put(PLAN_REL, orphanPlan('Task 1 also touches CA3 in passing.'));
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  const n = Number(/^traced (\d+) link/.exec(f.out[0] as string)?.[1]);
+  assert.equal(f.links().filter((l) => l.rel === 'satisfies').length, n, 'only coverage lines make links');
+});
+
+test('the default shows at most 10 ORPHAN lines and -v shows every one', async () => {
+  const f = await fixture();
+  const many = `# Big\n\n## Acceptance criteria\n\n${Array.from({ length: 30 }, (_, i) => `- CA${i + 100}: Criterion ${i}.`).join('\n')}\n`;
+  f.put('docs/specs/big.md', many);
+  assert.equal(await run(f.ctx, ['requirements', 'docs/specs/big.md']), 0);
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
+  const body = f.out.filter((l) => l.startsWith('ORPHAN big ') || /^ORPHAN CA1\d\d big /.test(l));
+  assert.ok(body.length <= 10, `${body.length} shown`);
+  assert.ok(f.out.some((l) => /^\.\.\. \d+ more ORPHAN \(-v prints all\)$/.test(l)), f.out.join('\n'));
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true, verbose: true }), 0);
+  assert.equal(f.out.filter((l) => /^ORPHAN CA1\d\d big /.test(l)).length, 30);
 });

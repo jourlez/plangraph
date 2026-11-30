@@ -244,8 +244,8 @@ type LinkRow = Record<string, unknown> & { from?: unknown; from_type?: unknown; 
 const showRef = (r: string): string => { const c = r.lastIndexOf(':'); return c > 0 ? `${oneLine(r.slice(0, c), 100)}:${oneLine(r.slice(c + 1), 40)}` : oneLine(r, 40); }; // a ref has no ':', a URL qualifier may
 // Problem lines of `ingest trace`, grouped by type in this order. Without -v or --json each type that occurs shows at most PER_TYPE lines (fewer
 // when needed to keep every type and its `... N more TYPE` line within the SCREEN lines of plain output: src/cli.ts OUTPUT_LIMIT); -v and --json show all.
-const PROBLEM_ORDER = ['AMBIGUOUS', 'UNRESOLVED', 'DROPPED_REF', 'NOTE_REF', 'MIXED_REF', 'SPEC_UNKNOWN', 'NO_REFS', 'PLAN_MISSING', 'PLAN_UNREADABLE'], PER_TYPE = 10, SCREEN = 40;
-const ALSO_SHOWN = 3, ORPHAN_STEMS = 10; // stems named on an UNRESOLVED hint; stems on the `orphans by spec` line
+const PROBLEM_ORDER = ['AMBIGUOUS', 'UNRESOLVED', 'DROPPED_REF', 'NOTE_REF', 'MIXED_REF', 'SPEC_UNKNOWN', 'NO_REFS', 'PLAN_MISSING', 'PLAN_UNREADABLE', 'ORPHAN'], PER_TYPE = 10, SCREEN = 40;
+const ALSO_SHOWN = 3, ORPHAN_STEMS = 10, ORPHAN_MAX = 5000, ORPHAN_MENTIONS = 3; // stems named on an UNRESOLVED hint; stems on the `orphans by spec` line
 /** The most lines per type (at most PER_TYPE, at least 1) such that the fence (2 lines), the shown lines and one `more` line per cut type fit in `room`. */
 function problemBudget(sizes: number[], room: number): number {
   if (room === Infinity) return Infinity;
@@ -288,7 +288,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   // a spec a plan names that holds no stored criteria (SPEC_UNKNOWN, once per plan and spec: a path counted from another root, or not ingested)
   const specOfSource = (src: string): string => { const i = src.indexOf('#'); return i < 0 ? src : src.slice(0, i); };
   const withCriteria = new Set(requirements.filter((r) => r.ref !== undefined && r.source !== undefined).map((r) => specOfSource(r.source as string)));
-  const named = new Set<string>();
+  const named = new Set<string>(), planTexts = new Map<string, string>(); // plan path -> its text, for the ORPHAN mentions
   say.push(...badConfig(rc, ['id_pattern'])); // once per run: a non-string id_pattern, the default is used
   if (typeof idp === 'string' && !SP.idPatternUsable(idp)) say.push('BAD_PATTERN requirements.id_pattern'); // once per run: the default is used; never the config text
   for (const b of cl.bad) say.push(`BAD_LABEL ${b}`); // once per run, before any plan is read; the entry's position (`#3`), never its config text
@@ -297,7 +297,9 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
     try {
       const abs = path.resolve(ctx.root, checkRepoPath(plan));
       if (!fs.existsSync(abs)) { planLines.push(`PLAN_MISSING ${oneLine(plan, 200)}`); for (const [key] of byPlan.get(plan) ?? []) failed.add(key); continue; }
-      parsed = SP.parsePlan(SP.readSpFile(assertInside(ctx.root, abs), { max: SP.LIMITS.planBytes }), plan, planOpts);
+      const text = SP.readSpFile(assertInside(ctx.root, abs), { max: SP.LIMITS.planBytes });
+      planTexts.set(plan, text);
+      parsed = SP.parsePlan(text, plan, planOpts);
     } catch { planLines.push(`PLAN_UNREADABLE ${oneLine(plan, 200)}`); for (const [key] of byPlan.get(plan) ?? []) failed.add(key); continue; }
     const byId = new Map(parsed.tasks.map((t) => [t.id, t] as const)), mine = byPlan.get(plan) ?? [];
     for (const sp of parsed.specPaths) named.add(sp);
@@ -359,6 +361,27 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   for (const m of res.mixed) put(`MIXED_REF ${oneLine(m.key, 80)} ${showRef(m.ref)} ${oneLine(m.stem, 60)}`);
   for (const a of res.ambiguous) put(`AMBIGUOUS ${oneLine(a.key, 80)} ${showRef(a.ref)} (candidates ${a.candidates.slice(0, 5).map((c) => oneLine(c, 80)).join(', ')}${a.candidates.length > 5 ? ', ...' : ''})`);
   for (const n of notes) put(`NOTE_REF ${oneLine(n.key, 80)} ${showRef(n.ref)}`); // a ref named only inside ( ... ) on a coverage line: not linked
+  // one ORPHAN line per uncovered criterion: where its id is mentioned in the plans (report only, never a link). One pass per plan over a single
+  // whole-word alternation of the uncovered refs, so the cost does not grow with the number of criteria.
+  const uncovered = counted.filter((r) => r.ref !== undefined && !covered.has(r.id) && r.source !== undefined).slice(0, ORPHAN_MAX);
+  if (uncovered.length) {
+    const esc = (x: string): string => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const refs = [...new Set(uncovered.map((r) => r.ref as string))].sort((a, b) => b.length - a.length);
+    const re = new RegExp(`(?<![A-Za-z0-9_-])(?:${refs.map(esc).join('|')})(?![A-Za-z0-9_])`, 'g');
+    const seen = new Map<string, string[]>();
+    for (const [plan, text] of [...planTexts].sort((a, b) => sorted(a[0], b[0]))) {
+      const lines = text.split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i] as string;
+        if (line.length > 4000) continue;
+        for (const m of line.matchAll(re)) { const g = seen.get(m[0]) ?? []; const at = `${plan.slice(plan.lastIndexOf('/') + 1)}:${i + 1}`; if (g.length < ORPHAN_MENTIONS && !g.includes(at)) g.push(at); seen.set(m[0], g); }
+      }
+    }
+    for (const r of uncovered) {
+      const f = specOfSource(r.source as string), b = f.slice(f.lastIndexOf('/') + 1), st = /\.md$/i.test(b) ? b.slice(0, -3) : b, g = seen.get(r.ref as string) ?? [];
+      put(`ORPHAN ${showRef(r.ref as string)} ${oneLine(st, 60)} (${g.length ? `mentioned ${g.map((x) => oneLine(x, 80)).join(', ')}` : 'no plan mentions it'})`);
+    }
+  }
   const all = Boolean(args.values.verbose || args.values.json);
   const used = 1 + (!args.values['dry-run'] && removed ? 1 : 0) + head.length;
   const cut = problemBudget([...groups.values()].map((g) => g.length).filter(Boolean), all ? Infinity : SCREEN - used);

@@ -174,7 +174,7 @@ test('R3, R6, R4, C4: hints for typos and dropped refs, MIXED_REF, the criteria 
   assert.ok(out.includes('MIXED_REF sp:ledger-plan/3 CA36 gadget-rules'), out.join('\n'));
   assert.ok(out.includes('SPEC_UNKNOWN sp:ledger-plan docs/specs/notes.md'), out.join('\n'));
   const body = out.slice(out.findIndex((l) => l.startsWith('<untrusted')) + 1, out.indexOf('</untrusted>')).map((l) => l.split(' ')[0]);
-  assert.deepEqual([...new Set(body)], ['UNRESOLVED', 'DROPPED_REF', 'MIXED_REF', 'SPEC_UNKNOWN']);
+  assert.deepEqual([...new Set(body)], ['UNRESOLVED', 'DROPPED_REF', 'MIXED_REF', 'SPEC_UNKNOWN', 'ORPHAN']);
 });
 test('B5: trace hints at ingest requirements when no named spec holds criteria', () => {
   const root = traceRepo();
