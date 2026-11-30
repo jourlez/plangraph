@@ -112,6 +112,12 @@ async function fixture(opts: { extraPlan?: string; config?: object } = {}) {
 }
 const SUMMARY = 'traced 3 link(s), 1 unresolved, 0 ambiguous; covered 3 of 5 requirement(s)';
 
+test('--prune is a usage error for trace and writes nothing', async () => {
+  const f = await fixture(), before = f.snapshot();
+  await assert.rejects(async () => run(f.ctx, ['trace'], { prune: true }), (e: { code?: string; exitCode?: number }) => e.code === 'USAGE' && e.exitCode === 2);
+  assert.equal(f.snapshot(), before);
+});
+
 test('--dry-run writes nothing and prints the same summary', async () => {
   const f = await fixture(), before = f.snapshot();
   assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
