@@ -486,3 +486,46 @@ test('trace links a criterion cited only in a coverage table, and reports a row 
   assert.ok(f.links().some((l) => l.from === 'sp:widget-sync/2' && l.rel === 'satisfies'), 'CA3 is linked to task 2 by the table');
   assert.ok(f.out.some((l) => /^TABLE_ROW widget-sync\.md:\d+$/.test(l)), f.out.join('\n'));
 });
+
+// ---- code evidence ----
+test('trace reports which covered criteria are cited in the files their tasks list and marks the link', async () => {
+  const f = await fixture();
+  f.put(PLAN_REL, PLAN('CA1, CA2'));
+  f.put('src/copy.test.ts', 'it("copies a widget (CA1)", () => {});\n');
+  f.put('src/plumb.ts', 'export const x = 1;\n');
+  const store = openStore({ dir: f.dir, root: f.root });
+  store.writeKind('ref', ['1', '2', '3', '4'].map((id) => ({ key: `sp:widget-sync/${id}`, plans: [{ plan: PLAN_REL, task: id }], files: id === '1' ? { 'src/copy.test.ts': true } : id === '2' ? { 'src/plumb.ts': true } : {} })));
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.ok(f.out.some((l) => /^evidence: 1 of 3 covered criteria are cited in files their tasks list \(1 not cited, 1 with no files listed\)$/.test(l)), f.out.join('\n'));
+  const sat = f.links().filter((l) => l.rel === 'satisfies');
+  assert.ok(sat.some((l) => l.attrs?.evidence === true), 'the evidenced link carries evidence: true');
+  assert.ok(sat.some((l) => l.attrs?.evidence !== true), 'a link with no citing file does not');
+});
+
+test('a second trace writes nothing, and a file that starts citing a criterion flips its link', async () => {
+  const f = await fixture();
+  f.put(PLAN_REL, PLAN('CA1'));
+  f.put('src/copy.ts', 'export const a = 1;\n');
+  const store = openStore({ dir: f.dir, root: f.root });
+  store.writeKind('ref', ['1', '2', '3', '4'].map((id) => ({ key: `sp:widget-sync/${id}`, plans: [{ plan: PLAN_REL, task: id }], files: id === '1' ? { 'src/copy.ts': true } : {} })));
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  const before = f.snapshot();
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.equal(f.snapshot(), before, 'an unchanged run writes nothing');
+  assert.ok(f.links().filter((l) => l.rel === 'satisfies').every((l) => l.attrs?.evidence !== true));
+  f.put('src/copy.ts', '// covers CA1\n');
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.ok(f.links().filter((l) => l.rel === 'satisfies').some((l) => l.attrs?.evidence === true), 'the link is now evidenced');
+});
+
+test('a criterion whose tasks list files that never cite it prints NO_EVIDENCE', async () => {
+  const f = await fixture();
+  f.put(PLAN_REL, PLAN('CA1'));
+  f.put('src/copy.ts', 'export const a = 1;\n');
+  const store = openStore({ dir: f.dir, root: f.root });
+  store.writeKind('ref', ['1', '2', '3', '4'].map((id) => ({ key: `sp:widget-sync/${id}`, plans: [{ plan: PLAN_REL, task: id }], files: id === '1' ? { 'src/copy.ts': true } : {} })));
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
+  assert.ok(f.out.some((l) => /^NO_EVIDENCE CA1 a \(tasks sp:widget-sync\/1\)$/.test(l)), f.out.join('\n'));
+});

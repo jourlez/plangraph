@@ -244,7 +244,7 @@ type LinkRow = Record<string, unknown> & { from?: unknown; from_type?: unknown; 
 const showRef = (r: string): string => { const c = r.lastIndexOf(':'); return c > 0 ? `${oneLine(r.slice(0, c), 100)}:${oneLine(r.slice(c + 1), 40)}` : oneLine(r, 40); }; // a ref has no ':', a URL qualifier may
 // Problem lines of `ingest trace`, grouped by type in this order. Without -v or --json each type that occurs shows at most PER_TYPE lines (fewer
 // when needed to keep every type and its `... N more TYPE` line within the SCREEN lines of plain output: src/cli.ts OUTPUT_LIMIT); -v and --json show all.
-const PROBLEM_ORDER = ['AMBIGUOUS', 'UNRESOLVED', 'DROPPED_REF', 'NOTE_REF', 'MIXED_REF', 'SPEC_UNKNOWN', 'NO_REFS', 'PLAN_MISSING', 'PLAN_UNREADABLE', 'TABLE_ROW', 'ORPHAN'], PER_TYPE = 10, SCREEN = 40;
+const PROBLEM_ORDER = ['AMBIGUOUS', 'UNRESOLVED', 'DROPPED_REF', 'NOTE_REF', 'MIXED_REF', 'SPEC_UNKNOWN', 'NO_REFS', 'PLAN_MISSING', 'PLAN_UNREADABLE', 'TABLE_ROW', 'NO_EVIDENCE', 'ORPHAN'], PER_TYPE = 10, SCREEN = 40;
 const ALSO_SHOWN = 3, ORPHAN_STEMS = 10, ORPHAN_MAX = 5000, ORPHAN_MENTIONS = 3; // stems named on an UNRESOLVED hint; stems on the `orphans by spec` line
 /** The most lines per type (at most PER_TYPE, at least 1) such that the fence (2 lines), the shown lines and one `more` line per cut type fit in `room`. */
 function problemBudget(sizes: number[], room: number): number {
@@ -330,7 +330,12 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const old = store.readKind('link', { defaults: false }) as LinkRow[];
   const next = old.filter((l) => !(coverageLink(l) && traced.has(str(l.from))));
   const held = new Set(next.filter((l) => l.rel === 'satisfies' && l.from_type === 'ticket').map((l) => `${str(l.from)}\u0000${str(l.to)}`));
-  for (const l of res.links) if (!held.has(`${l.from}\u0000${l.to}`)) next.push({ from: l.from, from_type: 'ticket', rel: 'satisfies', to: l.to, to_type: 'requirement', attrs: { why: 'coverage' } });
+  // code evidence: does a file the task lists cite the criterion's ref? (report only; the link gets `evidence: true` when it does)
+  const { findEvidence } = await import('../../lib/ingest/evidence.ts');
+  const refOf = new Map(requirements.map((r) => [r.id, r.ref] as const)), filesByKey = new Map<string, string[]>();
+  for (const r of refRows ?? []) { const f = (r as { files?: unknown }).files; if (f !== null && typeof f === 'object' && !Array.isArray(f)) filesByKey.set(str(r.key), Object.keys(f as object).sort(sorted)); }
+  const ev = findEvidence({ root: ctx.root, links: res.links.flatMap((l) => { const ref = refOf.get(l.to); return ref ? [{ from: l.from, to: l.to, ref }] : []; }), filesOf: (k) => filesByKey.get(k) ?? [] });
+  for (const l of res.links) if (!held.has(`${l.from}\u0000${l.to}`)) next.push({ from: l.from, from_type: 'ticket', rel: 'satisfies', to: l.to, to_type: 'requirement', attrs: { why: 'coverage', ...(ev.linkHits.has(`${l.from}\u0000${l.to}`) ? { evidence: true } : {}) } });
   // the denominator: the requirements that carry a ref (criteria, what trace can link) when there is one, else every requirement as before
   const counted = requirements.some((r) => r.ref !== undefined) ? requirements.filter((r) => r.ref !== undefined) : requirements;
   const live = new Set(counted.map((r) => r.id)), covered = new Set(next.filter((l) => l.rel === 'satisfies' && l.from_type === 'ticket' && l.to_type === 'requirement' && live.has(str(l.to))).map((l) => str(l.to)));
@@ -342,6 +347,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
   ctx.io.out(`traced ${res.links.length} link(s), ${res.unresolved.length} unresolved, ${res.ambiguous.length} ambiguous; covered ${covered.size} of ${counted.length} requirement(s)`);
   if (!args.values['dry-run'] && removed) ctx.io.out(`removed ${removed} stale coverage link(s)`);
+  { const c = [...ev.perCriterion.values()]; if (c.length) ctx.io.out(`evidence: ${c.filter((x) => x === 'cited').length} of ${c.length} covered criteria are cited in files their tasks list (${c.filter((x) => x === 'uncited').length} not cited, ${c.filter((x) => x === 'nofiles').length} with no files listed)`); }
   if (!requirements.length || (named.size > 0 && ![...named].some((sp) => withCriteria.has(sp)))) say.unshift('hint: no criteria are stored for the specs the plans name: run plangraph ingest requirements on those specs first');
   const orphans = new Map<string, number>(); // stem of the source file -> criteria nobody covers
   // a requirement without a source names no spec: left out of the line (it is still counted in T and not in C)
@@ -385,6 +391,11 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
       const f = specOfSource(r.source as string), b = f.slice(f.lastIndexOf('/') + 1), st = /\.md$/i.test(b) ? b.slice(0, -3) : b, g = seen.get(r.ref as string) ?? [];
       put(`ORPHAN ${showRef(r.ref as string)} ${oneLine(st, 60)} (${g.length ? `mentioned ${g.map((x) => oneLine(x, 80)).join(', ')}` : 'no plan mentions it'})`);
     }
+  }
+  const reqById = new Map(requirements.map((r) => [r.id, r] as const));
+  for (const [id, keys] of [...ev.uncitedTasks].sort((a, b) => sorted(refOf.get(a[0]) ?? '', refOf.get(b[0]) ?? ''))) {
+    const r = reqById.get(id), f = r?.source ? specOfSource(r.source) : '', b = f.slice(f.lastIndexOf('/') + 1), st = /\.md$/i.test(b) ? b.slice(0, -3) : b;
+    put(`NO_EVIDENCE ${showRef(refOf.get(id) ?? id)} ${oneLine(st, 60)} (tasks ${[...new Set(keys)].sort(sorted).slice(0, 3).map((k) => oneLine(k, 60)).join(', ')}${new Set(keys).size > 3 ? ', ...' : ''})`);
   }
   const all = Boolean(args.values.verbose || args.values.json);
   const used = 1 + (!args.values['dry-run'] && removed ? 1 : 0) + head.length;
