@@ -53,7 +53,7 @@ test('a git failure is one data line: a bad ref is a usage error, an unknown ref
   assert.equal(heading.code, 2);
 });
 
-test('record fingerprints records every ticket without keys and only the named ones with keys, and ignores a word that is not a key', async () => {
+test('record fingerprints records every ticket without keys and only the named ones with keys, ignores a word that is not a key, and refuses a list with no key', async () => {
   const d = copy();
   const all = await run(d, ['record', 'fingerprints']);
   assert.equal(all.code, 0, all.text);
@@ -61,8 +61,8 @@ test('record fingerprints records every ticket without keys and only the named o
   const some = await run(d, ['record', 'fingerprints', 'T-1', 'T-2', 'not-a-key']);
   assert.equal(some.code, 0, some.text);
   assert.match(some.out.join('\n'), /refs\.jsonl updated for \S+ tickets at /);
-  const none = await run(d, ['record', 'fingerprints', 'not-a-key', '--full']);
-  assert.equal(none.code, 0, none.text);
+  const none = await run(d, ['record', 'fingerprints', 'not-a-key', '--full']); // keys given, none valid: a usage error, never "all tickets"
+  assert.equal(none.code, 2, none.text);
 });
 
 test('units and bundle cover a ticket outside the plan, a ticket nobody scheduled, many findings and files, and every kind of text file', async () => {

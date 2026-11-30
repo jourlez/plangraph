@@ -2,7 +2,8 @@
 // both 0600 and git-ignored caches. ingest links [--repo ID]: touches links from commit messages and pull request observations. ingest docs
 // [PATH...] and ingest requirements DOC [--prune]: decision and requirement nodes from documents. ingest trace [--dry-run]: satisfies links
 // (why coverage) from plan task coverage to requirement criteria. The one writer command of ingest: every subcommand writes (trace --dry-run
-// does not). Prints summary lines and codes, never history or document text.
+// does not; --dry-run is refused for every other subcommand). Prints summary lines and codes, never history or document text; a path or key
+// that comes from data or a document name is printed inside a fence.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped, parseJsonl } from '../../lib/jsonl.ts';
@@ -160,6 +161,8 @@ function requirementsConfig(ctx: Ctx): { criteria_heading?: unknown; id_pattern?
   const sec = (ctx.config() as { requirements?: unknown }).requirements;
   return sec !== null && typeof sec === 'object' && !Array.isArray(sec) ? sec as { criteria_heading?: unknown; id_pattern?: unknown; coverage_labels?: unknown } : {};
 }
+/** `BAD_CONFIG requirements.<key>` for each pattern key set to something other than a string (the default is used): the key name only, never the value. */
+const badConfig = (rc: Record<string, unknown>, keys: readonly string[]): string[] => keys.filter((k) => rc[k] !== undefined && typeof rc[k] !== 'string').map((k) => `BAD_CONFIG requirements.${k}`);
 
 /** Whether writing criterion `ref` of document `rel` over the stored requirement `old` (same id) would overwrite another requirement.
  * Another ref is always a clash. The same ref from another document is a clash while that document is still in the repository (two specs
@@ -173,42 +176,55 @@ function criterionClash(rel: string, old: Node, ref: string, inRepo: (file: stri
 }
 
 async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
-  if (args.positionals.length !== 2) throw usage('usage: plangraph ingest requirements DOC [--prune]');
+  if (args.positionals.length < 2) throw usage('usage: plangraph ingest requirements DOC [DOC...] [--prune]');
   needBrain(ctx);
   const { parseRequirementsDoc } = await import('../../lib/ingest/requirements.ts');
   const { updateNodes } = await import('../../lib/ingest/write.ts');
   const { checkRepoPath } = await import('../../lib/gitsafe.ts');
-  const { rel, text } = readDoc(ctx, args.positionals[1] as string);
+  const { fenceBlock } = await import('./shared.ts');
+  // several documents share one read of the stored requirements and one write; a document named twice is read once
+  const docs = [...new Map(args.positionals.slice(1).map((a) => readDoc(ctx, a)).map((d) => [d.rel, d] as const)).values()];
   const o = requirementsConfig(ctx);
   // A stored source is untrusted text: a path that is not a clean repo path counts as present (a clash), never probed outside the root.
   const inRepo = (file: string): boolean => { try { return fs.existsSync(path.resolve(ctx.root, checkRepoPath(file))); } catch { return true; } };
   // Two repo paths name one file when their real paths are equal (realpathSync.native gives the spelling on disk); any error: not the same file.
   const real = (file: string): string => fs.realpathSync.native(path.resolve(ctx.root, checkRepoPath(file)));
   const sameFile = (a: string, b: string): boolean => { try { return real(a) === real(b); } catch { return false; } };
-  const r = parseRequirementsDoc(text, rel, {
-    ...(typeof o.criteria_heading === 'string' ? { headingPattern: o.criteria_heading } : {}),
-    ...(typeof o.id_pattern === 'string' ? { idPattern: o.id_pattern } : {}),
-  });
-  const c = { created: 0, changed: 0, same: 0 }, ids = new Set<string>(), clashes: string[] = [];
-  const mine = (n: Node): boolean => typeof n.source === 'string' && (n.source === rel || n.source.startsWith(`${rel}#`));
-  let gone: Node[] = [];
-  updateNodes(ctx, (t) => { // the requirements on disk are read and rewritten under the store lock
+  const popts = { ...(typeof o.criteria_heading === 'string' ? { headingPattern: o.criteria_heading } : {}), ...(typeof o.id_pattern === 'string' ? { idPattern: o.id_pattern } : {}) };
+  const runs = docs.map(({ rel, text }) => ({ rel, r: parseRequirementsDoc(text, rel, popts), c: { created: 0, changed: 0, same: 0 }, ids: new Set<string>(), clashes: [] as string[], gone: [] as Node[], moved: 0 }));
+  updateNodes(ctx, (t) => { // the requirements on disk are read once and rewritten under the store lock
     const existing = new Map(t.read('requirement').map((n) => [n.id, n] as const));
-    for (const n of r.nodes) {
-      const old = existing.get(n.id);
-      if (old && typeof n.ref === 'string' && criterionClash(rel, old, n.ref, inRepo, sameFile)) { clashes.push(`ID_COLLISION ${oneLine(rel, 100)} ${oneLine(n.ref, 64)}`); continue; }
-      ids.add(n.id);
-      const merged: Node = old ? { ...old, ...n, status: old.status === 'dropped' || old.status === undefined ? 'proposed' : old.status } : n;
-      if (old && n.acceptance === undefined) delete merged.acceptance;
-      c[t.write('requirement', merged)]++;
+    for (const run of runs) {
+      const { rel, r, c, ids, clashes } = run;
+      const mine = (n: Node): boolean => typeof n.source === 'string' && (n.source === rel || n.source.startsWith(`${rel}#`));
+      // an H1 change gives the criteria new ids: the refs this document already holds under another id (same document, not dropped)
+      const before = new Map<string, string>();
+      for (const n of existing.values()) if (mine(n) && typeof n.ref === 'string' && n.status !== 'dropped') before.set(n.ref, n.id);
+      let crit = 0, fresh = 0;
+      for (const n of r.nodes) {
+        const old = existing.get(n.id);
+        if (old && typeof n.ref === 'string' && criterionClash(rel, old, n.ref, inRepo, sameFile)) { clashes.push(`ID_COLLISION ${oneLine(rel, 100)} ${oneLine(n.ref, 64)}`); continue; }
+        ids.add(n.id);
+        if (typeof n.ref === 'string') { crit++; if (!old) { fresh++; const was = before.get(n.ref); if (was !== undefined && was !== n.id) run.moved++; } }
+        const merged: Node = old ? { ...old, ...n, status: old.status === 'dropped' || old.status === undefined ? 'proposed' : old.status } : n;
+        if (old && n.acceptance === undefined) delete merged.acceptance;
+        c[t.write('requirement', merged)]++;
+        existing.set(merged.id, merged);
+      }
+      if (run.moved && fresh * 2 > crit) clashes.push(`ID_CHANGED ${oneLine(rel, 100)} ${run.moved}`); else run.moved = 0;
+      run.gone = [...existing.values()].filter((n) => mine(n) && !ids.has(n.id) && n.status !== 'dropped');
+      if (args.values.prune) for (const n of run.gone) { const d = { ...n, status: 'dropped' }; t.write('requirement', d); existing.set(n.id, d); }
     }
-    gone = [...existing.values()].filter((n) => mine(n) && !ids.has(n.id) && n.status !== 'dropped');
-    if (args.values.prune) for (const n of gone) t.write('requirement', { ...n, status: 'dropped' });
   });
-  ctx.io.out(`ingested ${ids.size} requirement(s) (created ${c.created}, changed ${c.changed}, same ${c.same})`);
-  for (const p of r.problems) ctx.io.out(`${p.code} ${oneLine(rel, 100)}${p.ref === undefined ? '' : ` ${oneLine(p.ref, 64)}`}`);
-  for (const l of clashes) ctx.io.out(l);
-  if (args.values.prune) { if (gone.length) ctx.io.out(`dropped ${gone.length}`); } else if (gone.length) ctx.io.out(`${gone.length} requirement(s) missing from the document, kept (run with --prune to drop them)`);
+  const bad = badConfig(o, ['criteria_heading', 'id_pattern']);
+  for (const [i, { rel, r, c, ids, clashes, gone }] of runs.entries()) {
+    ctx.io.out(`ingested ${ids.size} requirement(s) (created ${c.created}, changed ${c.changed}, same ${c.same})`);
+    if (i === 0) for (const l of bad) ctx.io.out(l); // once per run, the key name only
+    // problem lines carry the document path (a name the caller chose, possibly from data): fenced, as ingest trace does
+    const lines = [...r.problems.map((p) => `${p.code} ${oneLine(rel, 100)}${p.ref === undefined ? '' : ` ${oneLine(p.ref, 64)}`}`), ...clashes];
+    if (lines.length) ctx.io.outBlock(fenceBlock('ingest-requirements', lines));
+    if (args.values.prune) { if (gone.length) ctx.io.out(`dropped ${gone.length}`); } else if (gone.length) ctx.io.out(`${gone.length} requirement(s) missing from the document, kept (run with --prune to drop them)`);
+  }
   return 0;
 }
 
@@ -246,16 +262,17 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const rc = requirementsConfig(ctx), idp = rc.id_pattern, cl = SP.coverageLabels(rc.coverage_labels);
   const planOpts = { ...(typeof idp === 'string' ? { idPattern: idp } : {}), ...(cl.labels.length ? { coverageLabels: cl.labels } : {}) };
   const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]> }> = [], read = new Set<string>(), failed = new Set<string>(), noRefs: string[] = [], say: string[] = [];
-  const notes: Array<{ key: string; ref: string }> = [];
+  const notes: Array<{ key: string; ref: string }> = [], planLines: string[] = []; // plan paths and keys come from stored data: printed inside the fence
+  say.push(...badConfig(rc, ['id_pattern'])); // once per run: a non-string id_pattern, the default is used
   if (typeof idp === 'string' && !SP.idPatternUsable(idp)) say.push('BAD_PATTERN requirements.id_pattern'); // once per run: the default is used; never the config text
   for (const b of cl.bad) say.push(`BAD_LABEL ${b}`); // once per run, before any plan is read; the entry's position (`#3`), never its config text
   for (const plan of [...byPlan.keys()].sort(sorted)) {
     let parsed: ReturnType<typeof SP.parsePlan>;
     try {
       const abs = path.resolve(ctx.root, checkRepoPath(plan));
-      if (!fs.existsSync(abs)) { say.push(`PLAN_MISSING ${oneLine(plan, 200)}`); for (const [key] of byPlan.get(plan) ?? []) failed.add(key); continue; }
+      if (!fs.existsSync(abs)) { planLines.push(`PLAN_MISSING ${oneLine(plan, 200)}`); for (const [key] of byPlan.get(plan) ?? []) failed.add(key); continue; }
       parsed = SP.parsePlan(SP.readSpFile(assertInside(ctx.root, abs), { max: SP.LIMITS.planBytes }), plan, planOpts);
-    } catch { say.push(`PLAN_UNREADABLE ${oneLine(plan, 200)}`); for (const [key] of byPlan.get(plan) ?? []) failed.add(key); continue; }
+    } catch { planLines.push(`PLAN_UNREADABLE ${oneLine(plan, 200)}`); for (const [key] of byPlan.get(plan) ?? []) failed.add(key); continue; }
     const byId = new Map(parsed.tasks.map((t) => [t.id, t] as const));
     for (const [key, id] of byPlan.get(plan) ?? []) {
       read.add(key);
@@ -268,7 +285,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   // every plan of the ticket was read: its earlier coverage links are replaced, so a task that lost its coverage loses its links. A ticket with
   // a plan that could not be read keeps its earlier links (the new ones from its readable plans are still added).
   const traced = new Set([...read].filter((k) => !failed.has(k)));
-  for (const k of [...new Set(noRefs)].sort(sorted)) say.push(`NO_REFS ${oneLine(k, 80)}`);
+  for (const k of [...new Set(noRefs)].sort(sorted)) planLines.push(`NO_REFS ${oneLine(k, 80)}`);
   tasks.sort((a, b) => sorted(a.key, b.key));
   const res = resolveTrace({ tasks, requirements });
 
@@ -278,12 +295,18 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const held = new Set(next.filter((l) => l.rel === 'satisfies' && l.from_type === 'ticket').map((l) => `${str(l.from)}\u0000${str(l.to)}`));
   for (const l of res.links) if (!held.has(`${l.from}\u0000${l.to}`)) next.push({ from: l.from, from_type: 'ticket', rel: 'satisfies', to: l.to, to_type: 'requirement', attrs: { why: 'coverage' } });
   const live = new Set(requirements.map((r) => r.id)), covered = new Set(next.filter((l) => l.rel === 'satisfies' && l.from_type === 'ticket' && l.to_type === 'requirement' && live.has(str(l.to))).map((l) => str(l.to)));
-  if (!args.values['dry-run']) store.writeChanged([{ kind: 'link', rows: next, old }], { validate: true }); // one transaction under the store lock; unchanged rows write nothing
+  // the change from `old` to `next` is applied to the links as they are under the store lock (writeDelta), so a link another writer
+  // (`ingest plan`) added or removed after `old` was read survives; unchanged rows write nothing
+  const nextIds = new Set(next.map((l) => `${str(l.from)}\u0000${str(l.to)}\u0000${str(l.rel)}\u0000${str(l.from_type)}`));
+  const removed = old.filter((l) => coverageLink(l) && !nextIds.has(`${str(l.from)}\u0000${str(l.to)}\u0000${str(l.rel)}\u0000${str(l.from_type)}`)).length;
+  if (!args.values['dry-run']) store.writeDelta('link', old, next, { validate: true });
 
   ctx.io.out(`traced ${res.links.length} link(s), ${res.unresolved.length} unresolved, ${res.ambiguous.length} ambiguous; covered ${covered.size} of ${requirements.length} requirement(s)`);
+  if (!args.values['dry-run'] && removed) ctx.io.out(`removed ${removed} stale coverage link(s)`);
   for (const l of say.slice(0, MAX_LINES)) ctx.io.out(l);
   notes.sort((a, b) => sorted(a.key, b.key) || sorted(a.ref, b.ref));
   const problems = [
+    ...planLines,
     ...res.unresolved.map((u) => `UNRESOLVED ${oneLine(u.key, 80)} ${showRef(u.ref)}`),
     ...res.ambiguous.map((a) => `AMBIGUOUS ${oneLine(a.key, 80)} ${showRef(a.ref)} (candidates ${a.candidates.slice(0, 5).map((c) => oneLine(c, 80)).join(', ')}${a.candidates.length > 5 ? ', ...' : ''})`),
     ...notes.map((n) => `NOTE_REF ${oneLine(n.key, 80)} ${showRef(n.ref)}`), // a ref named only inside ( ... ) on a coverage line: not linked
@@ -295,6 +318,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
 async function ingest(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const [sub] = args.positionals;
+  if (args.values['dry-run'] && sub !== 'trace') throw usage('--dry-run goes with `ingest trace` only: the other ingest subcommands have no dry run');
   if (sub === 'git') return git(ctx, args);
   if (sub === 'links') return links(ctx, args);
   if (sub === 'docs') return docs(ctx, args);
@@ -307,6 +331,6 @@ export const commands: CommandMap = {
   ingest: {
     run: ingest as never, positionals: [1, Infinity], writes: 'text', guard: 'strict',
     options: { repo: { type: 'string' }, since: { type: 'integer', min: 1, max: 36500 }, full: { type: 'boolean' }, prune: { type: 'boolean' }, 'dry-run': { type: 'boolean' } },
-    summary: 'git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...]: decision nodes from ADRs; requirements DOC [--prune]: requirement nodes from a document; trace [--dry-run]: satisfies links from plan task coverage to requirement criteria',
+    summary: 'git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...]: decision nodes from ADRs; requirements DOC [DOC...] [--prune]: requirement nodes from documents; trace [--dry-run] (the only dry run of ingest): satisfies links from plan task coverage to requirement criteria',
   },
 };

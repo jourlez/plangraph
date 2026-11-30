@@ -11,6 +11,7 @@ import { newId } from '../store2/layout.ts';
 import type { Node } from '../store2/pg.ts';
 import { MAX_DOC_BYTES, cleanSource, type IngestProblem } from './adr.ts';
 import { refProblem } from '../schema.ts';
+import { regexSafe } from '../regexsafe.ts';
 
 /** `ref` is set on problems about one criterion (a valid ref, so printable as is): ID_COLLISION and EMPTY_TEXT. */
 export interface RequirementsProblem { code: IngestProblem['code'] | 'NO_CRITERIA' | 'BAD_PATTERN' | 'BAD_REF' | 'DUP_REF' | 'ID_COLLISION' | 'EMPTY_TEXT' | 'HEADING_NEAR_MISS'; message: string; ref?: string }
@@ -41,11 +42,19 @@ const cap = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 
 const PATTERN_MAX = 200, LINE_TEST_MAX = 400;
 // eslint-disable-next-line no-control-regex
 const CTRL = /[\u0000-\u001f\u007f]/g;
+// Look-alike letters (Cyrillic and Greek capitals that print as Latin ones) for spotting an id typed with them (`СА4`); full-width forms
+// (`CA１`) fold with NFKC. Only used to report such a row as BAD_REF, never to read it as an id.
+const LOOKALIKE: Readonly<Record<string, string>> = {
+  А: 'A', В: 'B', С: 'C', Е: 'E', Н: 'H', І: 'I', Ј: 'J', К: 'K', М: 'M', О: 'O', Р: 'P', Ѕ: 'S', Т: 'T', Х: 'X', Ү: 'Y',
+  Α: 'A', Β: 'B', Ε: 'E', Ζ: 'Z', Η: 'H', Ι: 'I', Κ: 'K', Μ: 'M', Ν: 'N', Ο: 'O', Ρ: 'P', Τ: 'T', Υ: 'Y', Χ: 'X',
+};
+const foldLookalike = (s: string): string => s.normalize('NFKC').replace(/[^\u0000-\u007f]/g, (c) => LOOKALIKE[c] ?? c);
 
-/** Compile a user pattern; over 200 characters, invalid, falls back to the default and reports BAD_PATTERN. */
-function compilePattern<T>(what: string, user: string | undefined, def: string, build: (src: string) => T, problems: RequirementsProblem[]): T {
+/** Compile a user pattern; over 200 characters, invalid, or refused by the backtracking check (lib/regexsafe.ts) falls back to the default and reports BAD_PATTERN. */
+function compilePattern<T>(what: string, user: string | undefined, def: string, flags: string, build: (src: string) => T, problems: RequirementsProblem[]): T {
   if (user !== undefined && user !== def) {
     if (user.length > PATTERN_MAX) problems.push({ code: 'BAD_PATTERN', message: `${what} over ${PATTERN_MAX} characters: default used` });
+    else if (!regexSafe(user, flags)) problems.push({ code: 'BAD_PATTERN', message: `${what} is invalid or uses a construct that can backtrack for a long time: default used` });
     else try { return build(user); } catch { problems.push({ code: 'BAD_PATTERN', message: `${what} is not a valid pattern: default used` }); }
   }
   return build(def);
@@ -71,10 +80,10 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   const problems: RequirementsProblem[] = [], clean = cleanSource(path);
   if (clean === undefined) problems.push({ code: 'SOURCE_URL', message: 'source is not a repo path: not stored' });
   // The id seed never carries the document path: moving or renaming a document keeps every id.
-  const headRe = compilePattern('criteria heading pattern', opts.headingPattern, DEFAULT_CRITERIA.headingPattern, (p) => new RegExp(`^(?:${p})$`, 'i'), problems);
+  const headRe = compilePattern('criteria heading pattern', opts.headingPattern, DEFAULT_CRITERIA.headingPattern, 'i', (p) => new RegExp(`^(?:${p})$`, 'i'), problems);
   // nearRe is the pattern at the start of the row with no boundary: a row it matches and idRe does not (`CA1.2`, a 10-digit `CA1234567890`, letters
   // glued to the id as in `CA2ab` or `PAT-CA2ab`) is a bad id, reported (BAD_REF), never cut to `CA1` and never dropped silently.
-  const [idRe, nearRe] = compilePattern('criteria id pattern', opts.idPattern, DEFAULT_CRITERIA.idPattern, (p) => [new RegExp(`^(?:${p})${ID_END}`), new RegExp(`^(?:${p})`)] as const, problems);
+  const [idRe, nearRe] = compilePattern('criteria id pattern', opts.idPattern, DEFAULT_CRITERIA.idPattern, '', (p) => [new RegExp(`^(?:${p})${ID_END}`), new RegExp(`^(?:${p})`)] as const, problems);
   const nodes: Node[] = [], seen = new Set<string>();
   const add = (kind: string, anchor: string, body: string, acceptance?: string[]): void => {
     const txt = cap(tidy(body), TEXT_MAX);
@@ -117,18 +126,20 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     if (clean !== undefined) n.source = `${clean}#${anchor}`.replace(/#$/, '');
     nodes.push(n);
   };
+  // a row whose first token is an id only once look-alike letters are folded (`СА4`, `CA１`): a bad id, reported, never dropped silently
+  const lookalike = (t: string): boolean => /[^\u0000-\u007f]/.test(t.slice(0, 64)) && idRe.test(foldLookalike(t.slice(0, 64)));
   const criterionRow = (l: string): Candidate | null => {
     if (l.startsWith('|')) {
       const cells = tableCells(l);
       const first = tidy((cells[0] ?? '').replace(/`/g, '')).slice(0, LINE_TEST_MAX), m = idRe.exec(first);
       if (cells.length < 2) return null;
-      if (!m) return nearRe.test(first) ? { bad: true } : null;
+      if (!m) return nearRe.test(first) || lookalike(first) ? { bad: true } : null;
       return { ref: m[0], body: cells[1] as string };
     }
     const b = /^(?:[-*+]|\d{1,9}[.)])\s+(.*)$/.exec(l); // a bullet or an ordered-list marker (`1.`, `1)`)
     if (!b) return null;
     const body = (b[1] as string).replace(/^(?:\*\*|__)/, ''), head = body.slice(0, LINE_TEST_MAX), m = idRe.exec(head);
-    if (!m) return nearRe.test(head) ? { bad: true } : null;
+    if (!m) return nearRe.test(head) || lookalike(head) ? { bad: true } : null;
     const rest = body.slice(m[0].length).replace(/^\s*\([^)]*\)/, '').replace(/^[\s*_]*[.:\-–—]?[\s*_]*/, '');
     return { ref: m[0], body: rest };
   };
@@ -200,8 +211,11 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
       const level = (h[1] as string).length, title = h[2] as string;
       if (critLevel && level <= critLevel) closeCrit();
       anchor = slug(title);
-      if (level === 1 && !h1) { h1 = anchor; if (!anchor && h1Raw === undefined) h1Raw = title; }
-      const t = title.slice(0, LINE_TEST_MAX);
+      // criteria only: the H1 seed and the heading test read the NFC form, so an NFD copy of a spec (`Módulo` as o + U+0301) keeps its
+      // criterion ids and its heading; every other requirement keeps the anchor as before
+      const nfc = title.normalize('NFC');
+      if (level === 1 && !h1) { h1 = slug(nfc); if (!h1 && h1Raw === undefined) h1Raw = nfc; }
+      const t = nfc.slice(0, LINE_TEST_MAX);
       if (headRe.test(t)) { closeCrit(); critLevel = level; } else if (NEAR_HEADING.test(t) && !critLevel) nearMiss = true; // a sub-heading inside a matched section is read as criteria: no near miss
       if (/(?:^|\s)requirements?$/i.test(title)) reqLevel = level; else if (reqLevel && level <= reqLevel) reqLevel = 0;
       continue;

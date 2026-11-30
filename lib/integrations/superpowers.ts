@@ -14,6 +14,7 @@ import type { PlanRef, RefsRow } from '../stale.ts';
 import { touchesFor } from '../graph/touches.ts';
 import { RELATIONS } from '../graph/files.ts';
 import { DEFAULT_CRITERIA, ID_END } from '../ingest/requirements.ts';
+import { regexSafe } from '../regexsafe.ts';
 
 /** One task of a parsed plan. */
 export interface SpTask {
@@ -160,7 +161,9 @@ const RX = {
 // A ref whose token starts inside a balanced `( ... )` is a note (`CA27 removed`), returned in notes unless the line also names it outside a
 // note. An unmatched `(` opens nothing, so the rest of the line is read as before; a stray `)` is ignored.
 const COVERAGE_MAX = 200, COVERAGE_LINE = 4000;
-const isQual = (c: string | undefined): boolean => isAlnum(c) || c === '.' || c === '_' || c === '-';
+// A qualifier word may hold any letter (`menú`, `facturación`), not only ASCII ones.
+const isWordChar = (c: string | undefined): boolean => isAlnum(c) || (c !== undefined && c > '\u007f' && /[\p{L}\p{M}\p{N}]/u.test(c));
+const isQual = (c: string | undefined): boolean => isWordChar(c) || c === '.' || c === '_' || c === '-';
 const isQualPath = (c: string | undefined): boolean => isQual(c) || c === '/';
 // inside[i] = 1 when position i is inside a balanced pair of parentheses (difference array over the matched pairs; linear), or null without '('.
 function parenMask(s: string): Uint8Array | null {
@@ -183,7 +186,7 @@ function qualifierStarts(s: string): Int32Array | null {
   for (let c = s.indexOf(':'); c >= 0; c = s.indexOf(':', c + 1)) {
     let b = c; while (b > 0 && isQualPath(s[b - 1])) b--;
     if (b > 0 && s[b - 1] === ':' && s[b] === '/' && s[b + 1] === '/') { let a = b - 1; while (a > 0 && isQual(s[a - 1])) a--; if (a < b - 1) b = a; }
-    while (b < c && !isAlnum(s[b])) b++;
+    while (b < c && !isWordChar(s[b])) b++;
     if (b < c) qual[b] = c;
   }
   return qual;
@@ -217,7 +220,7 @@ const buildIdRe = (body: string): [RegExp, RegExp] => {
 /** Whether coverage lines use a configured criteria id pattern (config `requirements.id_pattern`): 1 to 200 characters that compile. Otherwise
  * expandCoverage falls back to the default pattern, and ingest trace says so once (BAD_PATTERN). */
 export function idPatternUsable(p: string): boolean {
-  if (!p || p.length > 200) return false;
+  if (!p || p.length > 200 || !regexSafe(p)) return false; // a pattern that can backtrack for a long time on an untrusted line (lib/regexsafe.ts)
   try { buildIdRe(p); return true; } catch { return false; }
 }
 export function expandCoverage(line: string, idPattern?: string): { refs: string[]; enabling: boolean; capped: boolean; notes?: string[] } {
@@ -227,10 +230,19 @@ export function expandCoverage(line: string, idPattern?: string): { refs: string
   const at = (i: number): string | null => { if (i > 0 && isAlnum(s[i - 1])) return null; re.lastIndex = i; const m = re.exec(s); return m && m[0] ? m[0] : null; };
   const out = new Set<string>(), notes = new Set<string>(); let capped = false;
   const inside = parenMask(s), qual = qualifierStarts(s);
+  // A qualifier's ref may follow its colon after spaces (`facturacion: CA2`). A qualifier glued to the colon of another one joins it
+  // (`a:b:CA1` is qualified by `a:b`, which names no spec): a chain is never cut down to its last word. ends[c] = the colon of the chain
+  // starting at colon c whose ref reads, else -1; each colon is resolved once (right to left): linear.
+  const ends = qual ? new Int32Array(s.length).fill(-1) : null;
+  if (qual && ends) for (let c = s.lastIndexOf(':'); c >= 0; c = c > 0 ? s.lastIndexOf(':', c - 1) : -1) {
+    const nx = c + 1 < s.length ? qual[c + 1] as number : -1; // c + 1 < s.length
+    ends[c] = at(skipWs(s, c + 1)) ? c : nx >= 0 ? ends[nx] as number : -1; // nx < s.length
+  }
   for (let i = 0; i < s.length;) {
-    const into = inside && inside[i] ? notes : out, c = qual ? qual[i] as number : -1; // i < s.length
-    let q = '', a = c >= 0 ? at(c + 1) : null;
-    if (a) { q = s.slice(i, c + 1); i = c + 1; } else a = at(i);
+    const into = inside && inside[i] ? notes : out, c = qual && ends && (qual[i] as number) >= 0 ? ends[qual[i] as number] as number : -1; // i < s.length
+    const r = c >= 0 ? skipWs(s, c + 1) : -1;
+    let q = '', a = c >= 0 ? at(r) : null;
+    if (a) { q = s.slice(i, c + 1); i = r; } else a = at(i);
     if (!a) { i++; continue; }
     const add = (r: string): void => { if (into.size >= COVERAGE_MAX) capped = true; else into.add(q + r); };
     const k = a.indexOf('-', 1); // `CA7-CA9` also fits the optional-prefix form of an id pattern: when both sides are ids on their own, it is a range
@@ -524,8 +536,8 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     t.consumes = t.consumes.map((c) => oneLine(c, LIMITS.finding)); t.produces = t.produces.map((c) => oneLine(c, LIMITS.finding));
     if (t.noteRefs) { const cov = new Set(t.coverage), n = t.noteRefs.filter((r) => !cov.has(r)).sort(lt); if (n.length) t.noteRefs = n; else delete t.noteRefs; } // a ref covered on another line is not a note
   }
-  const specPaths: string[] = [];
-  for (const tok of (header.spec ?? '').split(/[\s,;`()]+/)) { if (/^docs\/\S*\.md$/.test(tok)) { try { const c = checkRepoPath(tok); if (!specPaths.includes(c)) specPaths.push(c); } catch { /* refused path: not recorded */ } } }
+  const specPaths: string[] = []; // a Windows separator (`docs\specs\x.md`) reads as `/`; checkRepoPath still refuses `..`, absolute paths and URLs
+  for (const raw of (header.spec ?? '').split(/[\s,;`()]+/)) { const tok = raw.replace(/\\/g, '/'); if (/^docs\/\S*\.md$/.test(tok)) { try { const c = checkRepoPath(tok); if (!specPaths.includes(c)) specPaths.push(c); } catch { /* refused path: not recorded */ } } }
   if (specPaths.length >= 2) {
     const words = specWords(specPaths);
     for (const t of tasks) { const cl = covLines.get(t); const m = cl ? labelRefs(cl, words, t.coverage, opts.idPattern) : null; if (m) t.coverageSpecs = m; }

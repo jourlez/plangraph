@@ -3,6 +3,10 @@
 // The results on 1-2 MiB lines are checked in test/superpowers-ingest.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync, execFileSync } from 'node:child_process';
 import { parsePlan, parseLedger } from '../lib/integrations/superpowers.ts';
 import { parseRequirementsDoc } from '../lib/ingest/requirements.ts';
 import { scaling } from './helpers/perf.ts';
@@ -46,6 +50,10 @@ const FAMILIES: Record<string, (n: number) => unknown> = {
   multiSemis: (n) => parsePlan(`${MS}${'**Spec coverage:** residuos CA1;;; CA2 (tramites); linea CA3\n'.repeat(n / 64)}`, 'p.md'),
   multiWords: (n) => parsePlan(`${MS}**Spec coverage:** ${'residuos '.repeat(n / 9)}CA1\n`, 'p.md'),
   multiParens: (n) => parsePlan(`${MS}**Spec coverage:** ${'(residuos; '.repeat(n / 11)}CA1\n`, 'p.md'),
+  // assurance bundle: qualifier chains (`a:a:a:...:CA1`), spaces after a qualifier's colon, accented qualifier words
+  qualifierChain: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage:** ${'a:'.repeat(n / 2)}CA1\n`, 'p.md'),
+  qualifierSpaces: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage:** ${'a:   '.repeat(n / 5)}CA1\n`, 'p.md'),
+  qualifierAccents: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage:** ${'facturación:'.repeat(n / 12)}x CA1\n`, 'p.md'),
   ledgerDots: (n) => parseLedger(`Task ${'1.'.repeat(n / 2)}`, 'l'),
   ledgerTabs: (n) => parseLedger(`Task${'\t'.repeat(n)}1: complete`, 'l'),
   ledgerId: (n) => parseLedger(`# SDD ledger \u2014 plan: a${' '.repeat(n)}b\n`, 'l'),
@@ -58,3 +66,28 @@ for (const [name, fn] of Object.entries(FAMILIES)) {
     assert.ok(s.ratio < s.maxRatio, `${name} scaling ratio ${s.ratio.toFixed(1)} (${s.small.toFixed(1)} ms at n, ${s.large.toFixed(1)} ms at 4n; linear ~4, quadratic ~16)`);
   });
 }
+
+// C3: a configured pattern that backtracks exponentially (`(a+)+$`) is refused before it is compiled, so a hostile 400-character spec line
+// and plan coverage line cost nothing: the whole CLI run (ingest requirements, then ingest trace) ends well inside 1 s each, in a child
+// process with a kill timer (a hang would be killed at 10 s and fail).
+test('a hostile configured id pattern against 400-character lines: the CLI finishes in under 1 s', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-redos-')));
+  try {
+    const BIN = path.join(import.meta.dirname, '..', 'bin', 'plangraph');
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-redos-data-'));
+    const pg = (...a: string[]) => spawnSync(process.execPath, [BIN, ...a], { cwd: root, encoding: 'utf8', timeout: 10000, killSignal: 'SIGKILL', env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: data } });
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    assert.equal(pg('setup', 'init').status, 0);
+    const cfg = path.join(root, '.plangraph', 'config.json'), c = JSON.parse(fs.readFileSync(cfg, 'utf8'));
+    fs.writeFileSync(cfg, JSON.stringify({ ...c, requirements: { id_pattern: '(a+)+$', criteria_heading: '([a-z ]+)+$' } }));
+    fs.mkdirSync(path.join(root, 'docs/specs'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'docs/specs/h.md'), `# H\n\n## ${'a'.repeat(399)}!\n\n## Acceptance criteria\n\n- ${'a'.repeat(399)}!\n- CA1: x.\n`);
+    for (const args of [['ingest', 'requirements', 'docs/specs/h.md'], ['ingest', 'trace', '--dry-run']]) {
+      const t0 = performance.now(), r = pg(...args), ms = performance.now() - t0;
+      assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}${r.signal ?? ''}`);
+      assert.ok(/BAD_PATTERN/.test(r.stdout), r.stdout);
+      assert.ok(ms < 1000, `${args.join(' ')} took ${ms.toFixed(0)} ms`);
+    }
+    fs.rmSync(data, { recursive: true, force: true });
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

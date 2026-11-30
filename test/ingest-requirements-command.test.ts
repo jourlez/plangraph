@@ -179,5 +179,5 @@ test('a numbered criteria heading works with the default config; a near miss and
   f.put('docs/spec.md', '# Parcels Demo\n\n## 8. Criterios de aceptación\n\n- **CA1 (H1).**\n  - Un paquete pesado se rechaza.\n- **CA2 (H1).**\n\n## Acceptance criteria (draft)\n');
   assert.equal(await run(f.ctx, ['requirements', 'docs/spec.md']), 0);
   assert.deepEqual(refs(f.ctx), ['CA1']);
-  assert.deepEqual(f.out.slice(1), ['EMPTY_TEXT docs/spec.md CA2', 'HEADING_NEAR_MISS docs/spec.md']);
+  assert.deepEqual(f.out.slice(1).filter((l) => !/^<\/?untrusted/.test(l)), ['EMPTY_TEXT docs/spec.md CA2', 'HEADING_NEAR_MISS docs/spec.md']); // problem lines are fenced
 });

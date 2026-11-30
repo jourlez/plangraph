@@ -170,6 +170,18 @@ class MetaFile {
   exists(): boolean { return fs.existsSync(this.path); }
 }
 
+/** The identity of a node-kind row, as addRows and removeRows match it. */
+function identityOf(kind: Kind): (r: Row) => string {
+  const j = (...v: unknown[]): string => JSON.stringify(v);
+  if (kind in PRIMARY) { const pr = PRIMARY[kind] as (typeof PRIMARY)[string]; return (r) => j(...pr.idCols.map((c) => r[c])); }
+  if (kind === 'edge') return (r) => j(r.consumer, r.producer);
+  if (kind === 'ref') return (r) => j(r.key);
+  if (kind === 'capacity') return (r) => j(r.person, r.sprint);
+  if (kind === 'link') return (r) => j(r.from_type, r.from, r.rel, r.to);
+  if (kind === 'xref') return (r) => j(r.type, r.id, r.sys, r.xid);
+  throw new TypeError(`${kind} is not a node kind`);
+}
+
 const canonRows = (kind: Kind, rows: readonly Row[]): Row[] => parseJsonlText(canonFile(rows, SCHEMAS[kindFile(kind)] as Schema), kindFile(kind));
 
 export class EntityStore implements PlanStore {
@@ -290,6 +302,22 @@ export class EntityStore implements PlanStore {
     this.#nodeKind(kind);
     if (opts.precheck) this.precheck([kind]);
     return this.#mutate([kind], (m) => this.#remove(m, kind, keys));
+  }
+
+  /** Applies the change from `old` to `next` (the rows of `old` whose identity `next` lacks are removed; the rows of `next` that are not in `old`
+   * as they are, added or replaced by identity) to the rows as they are on disk, in one read-modify-write under the store lock: a row another
+   * writer added, changed or removed after `old` was read keeps that writer's version unless this change touches the same identity. validate:
+   * `next` is checked by the kind's validator first. Returns how many files changed (0 when `next` equals `old`). */
+  writeDelta(kind: Kind, old: readonly Row[], next: readonly Row[], { validate = false }: { validate?: boolean } = {}): number {
+    this.#nodeKind(kind);
+    const f = kindFile(kind), sch = SCHEMAS[f] as Schema;
+    if (validate) parseJsonl(canonFile(next, sch), f, { validate: validators[f] } as { validate?: (r: Row) => string | null });
+    const o = canonRows(kind, old), n = canonRows(kind, next), id = identityOf(kind), row = (r: Row): string => JSON.stringify(r);
+    const keep = new Set(n.map(id)), had = new Set(o.map(row));
+    const gone = o.filter((r) => !keep.has(id(r))), put = n.filter((r) => !had.has(row(r)));
+    if (!gone.length && !put.length) return 0;
+    this.precheck([kind]);
+    return this.#mutate([kind], (m) => { if (gone.length) this.#remove(m, kind, gone); if (put.length) this.#add(m, kind, put); });
   }
 
   #nodeKind(kind: Kind): void { if (kind === 'meta' || kind === 'schedule' || RUN_NAMES[kind]) throw new TypeError(`${kind} is not a node kind: write it with writeKind`); }

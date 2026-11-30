@@ -755,7 +755,8 @@ test('expandCoverage keeps a spec-file-stem qualifier on the ref', () => {
   assert.deepEqual(expandCoverage('gadget-rules:CA1\u2013CA3').refs, ['gadget-rules:CA1', 'gadget-rules:CA2', 'gadget-rules:CA3']);
   assert.deepEqual(expandCoverage('see gadget-rules:CA4; CA5').refs, ['CA5', 'gadget-rules:CA4']);
   assert.deepEqual(expandCoverage('spec-CA1-x:CA2').refs, ['spec-CA1-x:CA2'], 'an id inside the qualifier is not read on its own');
-  assert.deepEqual(expandCoverage('H3: CA1, at 10:30').refs, ['CA1'], 'a colon not followed by a ref qualifies nothing');
+  assert.deepEqual(expandCoverage('H3 CA1, at 10:30').refs, ['CA1'], 'a colon not followed by a ref qualifies nothing');
+  assert.deepEqual(expandCoverage('H3: CA1').refs, ['H3:CA1'], 'a qualifier with a space after its colon still qualifies: never read as a bare ref');
 });
 test('expandCoverage with a configured id pattern that contains a colon reads the whole id', () => {
   assert.deepEqual(expandCoverage('X:1, X:2', 'X:\\d+').refs, ['X:1', 'X:2']);

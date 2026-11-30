@@ -51,8 +51,10 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean }>): Pr
   return 0;
 }
 async function refsUpdate(ctx: Ctx, args: Args<StaleValues>): Promise<number> {
-  const { S, model, ref, deps, sopts } = await staleSetup(ctx, args);
   const keys = args.positionals.filter(isTicketKey);
+  // keys given but none is a ticket key: an error with nothing written, never "all tickets" (an empty list means all only when no key was given)
+  if (args.positionals.length && !keys.length) throw usage(noKeys(args.positionals.length));
+  const { S, model, ref, deps, sopts } = await staleSetup(ctx, args);
   let r: ReturnType<typeof S.refsUpdate>, commit: string;
   try { commit = deps.commit(ref); r = S.refsUpdate(model, model.refs, deps, { ...sopts, commit }, keys.length ? keys : null); } catch (e) { gitErrors(e); }
   openStore(ctx).writeKind('ref', r.rows, { precheck: true });

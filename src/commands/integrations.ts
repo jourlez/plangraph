@@ -82,8 +82,12 @@ const spRead = (ctx: Ctx, kind: Kind, validate?: (r: Rec) => string | null) => o
 // read's own symlink refusal (exit 2), so the contract for write targets holds.
 const spReadTarget = (ctx: Ctx, kind: Kind, validate?: (r: Rec) => string | null) => { openStore(ctx).precheck([kind]); return spRead(ctx, kind, validate); };
 // next: [[kind, records, old records]]; validate every kind, then write only the ones whose canonical rows changed (one precheck of every target first).
+// The link kind is written as a delta under the store lock (writeDelta): a link another writer (`ingest trace`) added or removed after this
+// command read the links is kept as that writer left it, never replaced by the stale list.
 function spWrite(ctx: Ctx, next: Array<[Kind, Rec[], Rec[]]>): number {
-  return openStore(ctx).writeChanged(next.map(([kind, rows, old]) => ({ kind, rows, old })), { validate: true });
+  const store = openStore(ctx), links = next.find(([kind]) => kind === 'link');
+  const n = store.writeChanged(next.filter(([kind]) => kind !== 'link').map(([kind, rows, old]) => ({ kind, rows, old })), { validate: true });
+  return n + (links && store.writeDelta('link', links[2], links[1], { validate: true }) ? 1 : 0);
 }
 
 async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; sprint?: string; reassign?: boolean }>): Promise<number> {

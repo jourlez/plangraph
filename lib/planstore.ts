@@ -52,6 +52,9 @@ export interface PlanStore {
   addRows(kind: Kind, rows: readonly Row[], opts?: WriteOpts): number;
   /** Removes the rows named by `keys` (rows holding the identity columns) of a node kind, under the store lock. Returns the number of files changed. */
   removeRows(kind: Kind, keys: readonly Row[], opts?: WriteOpts): number;
+  /** Applies the change from `old` to `next` (removed, added and changed rows, by the identity addRows uses) to the rows on disk under the store lock:
+   * a row another writer added or changed after `old` was read is kept. A node kind only. Returns the number of files changed. */
+  writeDelta(kind: Kind, old: readonly Row[], next: readonly Row[], opts?: { validate?: boolean }): number;
   /** Writes text as given: for a kind that has its own serializer (open-items) and for seed text. JSONL only. */
   writeText(kind: Kind, text: string, opts?: WriteOpts): WriteResult;
   /** Validates (optionally) and writes only the kinds whose canonical rows differ from `old`, after one precheck of every target; returns how many were written. */

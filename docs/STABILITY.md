@@ -42,6 +42,13 @@ If 3.0 ever has to change a shape, it follows the expand, migrate, contract sequ
 | `plangraph.sqlite`, `cache/`, `cache/solver-input/` | not stable; derived and rebuilt |
 | Library modules under `lib/` and `src/` | internal; not a public API |
 
+## Mixed tool versions on one store
+
+A 2.x tool reads what a later 2.x tool writes, but it cannot always act on data shapes that appeared later. Known cases since 2.0.2:
+
+- Plan task ids with a hyphen (`GEN-1`), the keys made from them (`sp:<plan>/GEN-1`), and the shortened key slug of a plan file name over 48 characters are written by 2.1 and later. A 2.0.2 tool does not accept them as keys: its `record fingerprints sp:<plan>/GEN-1` reads the list as empty, which means every ticket, and records fresh fingerprints for all tickets. Upgrade every tool that shares a store; until then, do not run `record fingerprints sp:...` with such keys on 2.0.2. From 2.1 a key list in which no key is valid is a usage error (exit 2) with nothing written.
+- A 2.0.2 `ingest requirements X --prune` marks the criteria nodes it does not read as `dropped`; re-ingesting the document with 2.1 brings them back as `proposed`, and an earlier `accepted` status is lost.
+
 ## What is not verified
 
 The rule above is a policy and the tests around it are narrow: `test/store2-pg.test.ts` checks that an unknown field is kept and sorted with the rest, `test/graph-files.test.ts` that `schema_version` and an unknown field survive a round trip, `test/store2-check.test.ts` that a malformed `schema_version` is reported, and `test/store.test.ts` that a directory with a newer `format_version` is refused for writing. No test replays a directory written by a 1.x release against the current tool, and nothing tests that a reader reads a `schema_version` above the highest one it knows beyond keeping the fields. The first minor release must add that test (a directory written by the previous release, read and rewritten by the new one, byte for byte on the fields it does not know).
