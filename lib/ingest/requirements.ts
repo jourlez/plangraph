@@ -50,6 +50,8 @@ const LOOKALIKE: Readonly<Record<string, string>> = {
   А: 'A', В: 'B', С: 'C', Е: 'E', Н: 'H', І: 'I', Ј: 'J', К: 'K', М: 'M', О: 'O', Р: 'P', Ѕ: 'S', Т: 'T', Х: 'X', Ү: 'Y',
   Α: 'A', Β: 'B', Ε: 'E', Ζ: 'Z', Η: 'H', Ι: 'I', Κ: 'K', Μ: 'M', Ν: 'N', Ο: 'O', Ρ: 'P', Τ: 'T', Υ: 'Y', Χ: 'X',
 };
+/** Technical names a criteria section may start a bullet with (`- UTF-8: ...`): never reported as an id the pattern refused. */
+const TECH = /^(?:UTF|UCS|ISO|IEC|IEEE|EN|RFC|COVID|SARS|HTTP|TLS|SSL|SHA|MD|AES|RSA|DES|X|IPV|WCAG|PCI|ES|ECMA|H|MPEG|PDF|ODF|CP|WIN)-[0-9][0-9.]*$/;
 const foldLookalike = (s: string): string => s.normalize('NFKC').replace(/[^\u0000-\u007f]/g, (c) => LOOKALIKE[c] ?? c);
 
 /** Compile a user pattern; over 200 characters, invalid, or refused by the backtracking check (lib/regexsafe.ts) falls back to the default and reports BAD_PATTERN. */
@@ -138,19 +140,23 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   };
   // a row whose first token is an id only once look-alike letters are folded (`СА4`, `CA１`): a bad id, reported, never dropped silently
   const lookalike = (t: string): boolean => /[^\u0000-\u007f]/.test(t.slice(0, 64)) && idRe.test(foldLookalike(t.slice(0, 64)));
-  // an id-shaped first token (letters, digits, `.` and `-`, a letter and a digit, with a hyphen or two capitals first, 3 to 64 characters) followed by
-  // `:`, `.` or a dash separator: an id the pattern refused. A bullet that starts with a plain word, or with `2FA is`, is prose.
+  // an id-shaped first token followed by `:`, `.` or a dash separator: an id the pattern refused. Id-shaped: capitals and digits in parts joined by
+  // `-` or `.` (at least two parts), starting with a capital, with a digit, 3 to 64 characters, and not a common technical name (TECH: `UTF-8`,
+  // `ISO-8601`, `COVID-19`, `SHA-256`, ...). A heuristic: `OAuth2`, `2FA`, `MP3` or a plain word start prose, never reported.
   const idShaped = (t: string): string | null => {
-    const m = /^([A-Za-z0-9][A-Za-z0-9.-]{1,62}[A-Za-z0-9])[*_]*(?::|\.(?:\s|$)|\s+[-–—]\s)/.exec(t);
+    const m = /^([A-Z][A-Z0-9]{0,62}(?:[-.][A-Z0-9]{1,62}){1,8})[*_]*(?::|\.(?:\s|$)|\s+[-–—]\s)/.exec(t.slice(0, LINE_TEST_MAX));
     const k = m?.[1];
-    return k !== undefined && /[0-9]/.test(k) && /[A-Za-z]/.test(k) && (k.includes('-') || /^[A-Z]{2}/.test(k)) ? k : null;
+    return k !== undefined && k.length <= 64 && /[0-9]/.test(k) && !TECH.test(k) ? k : null;
   };
-  // after the id: a range (`–AC-4`, ` - AC-8`, `-4` glued) or a shorthand (`/6`, `,10`, `/AC-6`): the ref of a RANGE_ROW
-  const ranged = (rest: string): boolean => {
-    const g = /^(?:\s*[-–—]\s*|[/,]\s*)/.exec(rest);
-    if (!g) return false;
-    const after = rest.slice(g[0].length);
-    return idRe.test(after.slice(0, LINE_TEST_MAX)) || (/^[-–—/,]\d{1,9}(?![A-Za-z0-9])/.test(rest)) || (/^[/,]/.test(rest) && /^\d/.test(after));
+  // after the id: a range (`–AC-4`, ` - AC-8`, `-4` glued) or a shorthand (`/6`, `,10`, `/AC-6`) whose second side has the same prefix, a greater
+  // number, and ends the id part (`:`, `.`, `)` or the end of the row): the ref of a RANGE_ROW. `CA5 - CA4 also applies` is an ordinary row.
+  const numOf = (r: string): { pre: string; n: number } | null => { const x = /^(.*?)(\d{1,9})[a-z]?$/.exec(r); return x ? { pre: x[1] as string, n: Number(x[2]) } : null; };
+  const ranged = (ref: string, rest: string): boolean => {
+    const g = /^(?:\s*[-–—]\s*|\s*[/,]\s*)/.exec(rest), a = numOf(ref);
+    if (!g || !a) return false;
+    const after = rest.slice(g[0].length, g[0].length + LINE_TEST_MAX), id = idRe.exec(after), d = id ? null : /^\d{1,9}(?![A-Za-z0-9])/.exec(after);
+    const b = id ? numOf(id[0]) : d ? { pre: a.pre, n: Number(d[0]) } : null, end = (id ?? d)?.[0].length ?? 0;
+    return b !== null && b.pre === a.pre && b.n > a.n && /^[*_]*(?:[:.)]|\s*$)/.test(after.slice(end));
   };
   const criterionRow = (l: string): Candidate | null => {
     if (l.startsWith('|')) {
@@ -158,14 +164,14 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
       const first = tidy((cells[0] ?? '').replace(/`/g, '')).slice(0, LINE_TEST_MAX), m = idRe.exec(first);
       if (cells.length < 2) return null;
       if (!m) { if (nearRe.test(first) || lookalike(first)) return { bad: true }; const k = /^[A-Za-z0-9][A-Za-z0-9.-]{1,62}[A-Za-z0-9]$/.test(first) ? idShaped(`${first}:`) : null; return k ? { bad: true, token: k } : null; }
-      if (ranged(first.slice(m[0].length))) return { bad: true, range: m[0] };
+      if (ranged(m[0], first.slice(m[0].length))) return { bad: true, range: m[0] };
       return { ref: m[0], body: cells[1] as string };
     }
     const b = /^(?:[-*+]|\d{1,9}[.)])\s+(.*)$/.exec(l); // a bullet or an ordered-list marker (`1.`, `1)`)
     if (!b) return null;
     const body = (b[1] as string).replace(/^(?:\*\*|__)/, ''), head = body.slice(0, LINE_TEST_MAX), m = idRe.exec(head);
     if (!m) { if (nearRe.test(head) || lookalike(head)) return { bad: true }; const k = idShaped(head); return k ? { bad: true, token: k } : null; }
-    if (ranged(body.slice(m[0].length, m[0].length + LINE_TEST_MAX))) return { bad: true, range: m[0] };
+    if (ranged(m[0], body.slice(m[0].length, m[0].length + LINE_TEST_MAX))) return { bad: true, range: m[0] };
     const rest = body.slice(m[0].length).replace(/^\s*\([^)]*\)/, '').replace(/^[\s*_]*[.:\-–—]?[\s*_]*/, '');
     return { ref: m[0], body: rest };
   };

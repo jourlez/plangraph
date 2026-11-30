@@ -202,9 +202,10 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
       const before = new Map<string, string>(), oldText = new Map<string, string>(); // ref -> id, and the text before this run (REF_SHIFTED)
       for (const n of existing.values()) if (mine(n) && typeof n.ref === 'string' && n.status !== 'dropped') { before.set(n.ref, n.id); if (typeof n.text === 'string') oldText.set(n.ref, n.text); }
       // a criterion whose new text is the old text of another ref of this document: criteria were inserted or renumbered (the nodes are still updated)
-      const byText = new Map<string, string>();
-      for (const [ref, txt] of [...oldText].sort((a, b) => sorted(a[0], b[0]))) if (!byText.has(txt)) byText.set(txt, ref);
-      for (const n of r.nodes) { if (typeof n.ref !== 'string' || typeof n.text !== 'string' || oldText.get(n.ref) === n.text) continue; const was = byText.get(n.text); if (was !== undefined && was !== n.ref) run.shifted.push(`${n.ref}\u0000${was}`); }
+      // a text that two old refs shared (`TBD`) points at neither: not reported
+      const byText = new Map<string, string | null>();
+      for (const [ref, txt] of [...oldText].sort((a, b) => sorted(a[0], b[0]))) byText.set(txt, byText.has(txt) ? null : ref);
+      for (const n of r.nodes) { if (typeof n.ref !== 'string' || typeof n.text !== 'string' || oldText.get(n.ref) === n.text) continue; const was = byText.get(n.text); if (typeof was === 'string' && was !== n.ref) run.shifted.push(`${n.ref}\u0000${was}`); }
       let crit = 0, fresh = 0;
       for (const n of r.nodes) {
         const old = existing.get(n.id);
@@ -337,7 +338,8 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (!args.values['dry-run'] && removed) ctx.io.out(`removed ${removed} stale coverage link(s)`);
   if (!requirements.length || (named.size > 0 && ![...named].some((sp) => withCriteria.has(sp)))) say.unshift('hint: no criteria are stored for the specs the plans name: run plangraph ingest requirements on those specs first');
   const orphans = new Map<string, number>(); // stem of the source file -> criteria nobody covers
-  for (const r of counted) if (!covered.has(r.id)) { const f = specOfSource(r.source ?? ''), b = f.slice(f.lastIndexOf('/') + 1), st = (/\.md$/i.test(b) ? b.slice(0, -3) : b) || '-'; orphans.set(st, (orphans.get(st) ?? 0) + 1); }
+  // a requirement without a source names no spec: left out of the line (it is still counted in T and not in C)
+  for (const r of counted) if (!covered.has(r.id) && r.source !== undefined) { const f = specOfSource(r.source), b = f.slice(f.lastIndexOf('/') + 1), st = /\.md$/i.test(b) ? b.slice(0, -3) : b; if (st) orphans.set(st, (orphans.get(st) ?? 0) + 1); }
   if (orphans.size) {
     const top = [...orphans].sort((a, b) => b[1] - a[1] || sorted(a[0], b[0]));
     say.unshift(`orphans by spec: ${top.slice(0, ORPHAN_STEMS).map(([st, n]) => `${oneLine(st, 60)} ${n}`).join(', ')}${top.length > ORPHAN_STEMS ? `, ... ${top.length - ORPHAN_STEMS} more` : ''}`);

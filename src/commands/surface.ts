@@ -79,20 +79,24 @@ function show(ctx: Ctx, sections: [string, Part][], extra: Record<string, unknow
 }
 
 // ---------- ticket: everything about one ticket in one call ----------
+const trackedTicket = async (ctx: Ctx, key: string): Promise<string | null> => (await import('./queries.ts')).trackedBy(ctx, key);
 const CLIP = 6; // lines of each section after the first in the terse answer; -v lifts it
 const clip = (lines: string[], n: number): string[] => (lines.length <= n ? lines : [...lines.slice(0, n), `  ... ${lines.length - n} more (-v)`]);
 async function ticket(ctx: Ctx, args: Args<{ depth?: number; jira?: string; verbose?: boolean }>): Promise<number> {
-  const key = args.positionals[0] as string, { depth, jira, verbose: v } = args.values, long = v === true;
+  const asked = args.positionals[0] as string, { depth, jira, verbose: v } = args.values, long = v === true;
   if (depth !== undefined && (depth < 1 || depth > 20)) throw usage('--depth must be a whole number from 1 to 20');
   const flags: Values = long ? { verbose: true } : {};
+  // a tracker key that a plan ticket tracks: every section (and --json, and the MCP tool) reads that plan ticket
+  const by = await trackedTicket(ctx, asked), key = by ?? asked;
   const first = await capture(ctx, impl('ticket'), [key], flags);
+  if (by !== null) first.lines.unshift(`${oneLine(asked, 60)} is tracked by ${oneLine(by, 120)}`);
   if (first.lines.length === 1 && first.lines[0] === 'not in the plan') { ctx.io.out('not in the plan'); ctx.io.data?.({ found: false, key: oneLine(key, 120), lines: ['not in the plan'] }, { next: [] }); return 0; } // exit codes: a found ticket and an unknown key both exit 0 (a ticket that cannot start is an answer, `found:false` says the key is unknown); `status --ready KEY` exits 1 for a ticket that cannot start
   const sections: [string, Part][] = [['ticket', first]];  sections.push(['ready', await capture(ctx, impl('ready'), [key], jira === undefined ? {} : { jira })]); // -v adds detail to the ticket section only: the other sections stay bounded
   sections.push(['links', await capture(ctx, impl('neighbors'), depth === undefined ? [key] : [key, String(depth)], {})]);
   sections.push(['chain', await capture(ctx, impl('chain'), [key], {})]);
   sections.push(['context', await capture(ctx, impl('context'), [key], {})]); // the digest is bounded on purpose; -v would repeat the findings the ticket section already prints
   for (const [t, p] of sections) if (t !== 'ticket' || !long) p.lines = clip(p.lines, long && t !== 'ticket' ? 40 : CLIP);
-  show(ctx, sections, { found: true });
+  show(ctx, sections, { found: true, ...(by === null ? {} : { tracked: { key: oneLine(asked, 120), by: oneLine(by, 120) } }) });
   return 0; // `ready` exits 1 for a ticket that cannot start; here that is an answer inside the section, not a failure
 }
 

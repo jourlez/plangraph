@@ -239,9 +239,13 @@ export function expandCoverage(line: string, idPattern?: string): { refs: string
   const s = String(line ?? '').slice(0, COVERAGE_LINE);
   if (/^\s*none\s+directly\b/i.test(s)) return { refs: [], enabling: true, capped: false };
   const [re, full] = buildIdRe(idPattern !== undefined && idPatternUsable(idPattern) ? idPattern : DEFAULT_CRITERIA.idPattern);
-  // A ref starts at a token boundary only: never right after a letter, a digit, `-`, `_` or `.` (so `GAD-413-AC-3` is not read as `AC-3`); the
-  // second end of a range follows its dash (dash set).
-  const at = (i: number, dash = false): string | null => { const p = s[i - 1]; if (i > 0 && (isAlnum(p) || (!dash && (p === '-' || p === '_' || p === '.')))) return null; re.lastIndex = i; const m = re.exec(s); return m && m[0] ? m[0] : null; };
+  // A ref starts at a token boundary only: never right after a letter, a digit, `-`, `_` or `.` (so `GAD-413-AC-3` is not read as `AC-3`), except
+  // right after the one character that follows a ref already read (`CA3-CA1`, `CA3.CA4`: both refs, as before 2.1.1; `last` is that ref's end)
+  // or a separator with no letter or digit before it (`(CA5).CA3`);
+  // the second end of a range follows its dash (dash set).
+  let last = -1;
+  const joined = (p: string | undefined, i: number): boolean => i > 0 && (isAlnum(p) || ((p === '-' || p === '_' || p === '.') && i - 1 !== last && isAlnum(s[i - 2])));
+  const at = (i: number, dash = false): string | null => { const p = s[i - 1]; if (i > 0 && (isAlnum(p) || (!dash && joined(p, i)))) return null; re.lastIndex = i; const m = re.exec(s); return m && m[0] ? m[0] : null; };
   // An id-shaped token (letters, digits, `-`, `_` and `.`, ending in a letter or digit) that holds a ref after one of its inner `-`, `_` or `.` but
   // is not one itself: its end, else -1. The token is then one ref as written (it resolves to nothing: UNRESOLVED), never a ref cut out of it.
   // Each inner position is one sticky match of the bounded id pattern: linear in the token.
@@ -267,8 +271,8 @@ export function expandCoverage(line: string, idPattern?: string): { refs: string
     let q = '', a = c >= 0 ? at(r) : null;
     if (a) { q = s.slice(i, c + 1); i = r; } else a = at(i);
     if (!a) {
-      const p = s[i - 1], e = isAlnum(s[i]) && !(i > 0 && (isAlnum(p) || p === '-' || p === '_' || p === '.')) ? tokenEnd(i) : -1; // a token start only
-      if (e > 0) { if (into.size >= COVERAGE_MAX) capped = true; else into.add(s.slice(i, e)); i = e; continue; }
+      const e = isAlnum(s[i]) && !joined(s[i - 1], i) ? tokenEnd(i) : -1; // a token start only
+      if (e > 0) { if (into.size >= COVERAGE_MAX) capped = true; else into.add(s.slice(i, e)); i = e; last = e; continue; }
       i++; continue;
     }
     const w = q === '' && into === out ? stemWordBefore(s, i) : ''; // a qualified ref names its spec already; a note is not coverage
@@ -290,14 +294,16 @@ export function expandCoverage(line: string, idPattern?: string): { refs: string
       else if (sa) { let k = j; while (isDigit(s[k])) k++; if (k > j && k - j <= 9 && !isAlnum(s[k])) { nb = Number(s.slice(j, k)); end = k; } }
       if (sa && nb !== null && nb >= sa.n) {
         for (let n = sa.n; n <= nb; n++) { if (into.size >= COVERAGE_MAX) { capped = true; break; } add(`${sa.pre}${String(n).padStart(sa.width, '0')}`); }
-        i = end; continue;
+        i = end; last = end; continue;
       }
     }
-    add(a);
-    // a shorthand glued to the ref (`FR-2.2/2.3`, `CA5/6`, `CA7,8`): the whole text is one ref as written (UNRESOLVED), the first ref still counts
-    if ((s[i] === '/' || s[i] === ',') && isDigit(s[i + 1]) && !at(i + 1)) {
-      let k = i + 1; while (isAlnum(s[k]) || (s[k] === '.' && isDigit(s[k + 1]))) k++;
-      if (k - i <= 24) { if (into.size >= COVERAGE_MAX) capped = true; else into.add(q + a + s.slice(i, k)); i = k; }
+    add(a); last = i;
+    // a shorthand glued to the ref (`FR-2.2/2.3`, `CA1/2/3`, `CA10,11,12`): the whole attached text, up to the first space or other character, is
+    // one ref as written (UNRESOLVED), and the first ref still counts
+    if ((s[i] === '/' || s[i] === ',') && isDigit(s[i + 1])) {
+      let k = i + 1; while (isAlnum(s[k]) || ((s[k] === '.' || s[k] === '/' || s[k] === ',') && isDigit(s[k + 1]))) k++;
+      if (into.size >= COVERAGE_MAX) capped = true; else into.add(q + a + s.slice(i, k));
+      i = k; last = k;
     }
   }
   const noted = [...notes].filter((r) => !out.has(r)).sort(lt);
@@ -335,7 +341,7 @@ function coverageLineRe(extra: readonly string[] | undefined): RegExp {
 }
 // A configured label without a colon (2.1.1): `Spec H26, CA44, CA45. <prose>` at the start of a task-body line (after an optional list marker),
 // the label (never `Spec coverage`, no `(...)` suffix), whitespace, then a ref-shaped first token: a criteria id, a story token such as `H26` or a
-// section number such as `6.12` (`[A-Z]{0,2}` and digits with `.digits` parts). The coverage text runs to the first `:`, or to a `.` followed by
+// section number such as `6.12` (`[A-Z]{1,2}` and digits with optional `.digits` parts, or digits with at least one `.digits` part; never a bare integer). The coverage text runs to the first `:`, or to a `.` followed by
 // whitespace and an uppercase letter or by the end of the line, so the prose after it is not read. Linear: one forward scan.
 function bareLabelRe(extra: readonly string[] | undefined): RegExp | null {
   const labels = coverageLabels(extra).labels.filter((x) => x.toLowerCase() !== 'spec coverage').sort((a, b) => b.length - a.length); // the longest label first
@@ -352,8 +358,8 @@ function bareCoverageText(l: string, re: RegExp | null, idPattern?: string): str
     let k = 0; while (k < 2 && s[k] !== undefined && (s[k] as string) >= 'A' && (s[k] as string) <= 'Z') k++;
     const d = k; while (isDigit(s[k])) k++;
     if (k === d) return null;
-    while (s[k] === '.' && isDigit(s[k + 1])) { k++; while (isDigit(s[k])) k++; }
-    if (isAlnum(s[k])) return null;
+    const dots = k; while (s[k] === '.' && isDigit(s[k + 1])) { k++; while (isDigit(s[k])) k++; }
+    if (isAlnum(s[k]) || (d === 0 && k === dots)) return null; // a bare integer (`Covers 3 edge cases`) is prose: a section number has a dot
   }
   for (let k = 0; k < s.length; k++) {
     if (s[k] === ':') return s.slice(0, k);

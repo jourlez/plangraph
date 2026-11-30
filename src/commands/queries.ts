@@ -34,15 +34,20 @@ const IN_KEYS = '(? IS NULL OR s.key IN (SELECT value FROM json_each(?)))';
 // Short data fields (status, verdict, owner, kind) are printed as one sanitized capped line each; free text (summary, finding text,
 // evidence resolution) only inside one <untrusted> fence, one record per line, with the number of records bounded.
 const w = (x: unknown, n = 40) => ident(x, n);
+/** The plan ticket that tracks a tracker key (`**Ticket:** ABC-12`, a tracked_by xref) when `key` is not itself a ticket of the plan, else null.
+ * `ticket` (and every section of the composed `ticket` answer, src/commands/surface.ts) reads that plan ticket. */
+export function trackedBy(ctx: Ctx, key: string): string | null {
+  const d = ctx.db();
+  if (d.older || d.get('SELECT 1 FROM ticket WHERE key=?', key)) return null;
+  const x = d.get("SELECT x.id FROM xref x JOIN ticket t ON t.key = x.id WHERE x.type='ticket' AND x.xid=? ORDER BY x.id LIMIT 1", key) as { id: unknown } | undefined; // one row or none
+  return x === undefined ? null : String(x.id);
+}
 function ticket(ctx: Ctx, args: Args): number {
   const d = ctx.db(), out = ctx.io.out, v = verbose(args);
-  let [key] = args.positionals, t = d.get('SELECT * FROM ticket WHERE key=?', key) as Record<string, unknown> | undefined; // one row or none
-  // a tracker key that a plan ticket tracks (`**Ticket:** ABC-12`, a tracked_by xref): shown through the plan ticket that tracks it
-  if (!t && !d.older) {
-    const x = d.get("SELECT id FROM xref WHERE type='ticket' AND xid=? ORDER BY id LIMIT 1", key) as { id: unknown } | undefined; // one row or none
-    const tk = x === undefined ? undefined : d.get('SELECT * FROM ticket WHERE key=?', x.id) as Record<string, unknown> | undefined;
-    if (tk) { out(`${w(key, 60)} is tracked by ${w(tk.key, 120)}`); key = String(tk.key); t = tk; }
-  }
+  let [key] = args.positionals;
+  const by = trackedBy(ctx, String(key)); // called on its own (not through the composed answer): name the tracked key here
+  if (by !== null) { out(`${w(key, 60)} is tracked by ${w(by, 120)}`); key = by; }
+  const t = d.get('SELECT * FROM ticket WHERE key=?', key) as Record<string, unknown> | undefined; // one row or none
   if (!t) { out('not in the plan'); return 0; }
   const s = placeOf(d, key);
   // Fragments with no value are omitted (an unplaced or freshly ingested sp: task has no points, Jira status, verdict or placement).

@@ -105,7 +105,7 @@ function siblingPlan(ctx: Ctx, slug: string, rel: string, refs: readonly Rec[]):
       const other = typeof e?.plan === 'string' ? e.plan : '';
       if (!other || normalized(other) === here) continue;
       const o = real(other);
-      if (o !== null && o !== mine) throw new PlangraphError('DATA', `plan ${oneLine(rel, 120)} and the ingested plan ${oneLine(other, 120)} have one file name, so one key slug (${oneLine(epic, 60)}): ingesting it would overwrite the other's tasks. Keep one store per repository, or give one of the plans another file name; nothing was written`);
+      if (o !== null && o !== mine) throw new PlangraphError('DATA', `plan ${oneLine(rel, 120)} and the ingested plan ${oneLine(other, 120)} have one file name, so one key slug (${oneLine(epic, 60)}): ingesting it would overwrite the other's tasks. Keep one store per repository, give one of the plans another file name, or remove the other copy; nothing was written`);
     }
   }
 }

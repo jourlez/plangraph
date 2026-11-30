@@ -230,6 +230,16 @@ test('C7: ticket KEY resolves a tracked key through the xref; an unknown key kee
   const t = ok(root, 'ticket', 'GAD-414');
   assert.match(t, /^GAD-414 is tracked by sp:p\/1$/m);
   assert.match(t, /^sp:p\/1 \|/m);
+  assert.match(t, /^== ready\nREADY TO START sp:p\/1$/m, 'every section reads the plan ticket');
+  assert.match(t, /^== links\nsp:p\/1 needs \(0\):$/m);
+  assert.match(t, /^== chain\nlongest chain behind sp:p\/1:/m);
+  assert.match(t, /^== context\ncontext sp:p\/1 /m);
+  assert.doesNotMatch(t, /not an open plan ticket|no ticket GAD-414/);
+  const j = JSON.parse(ok(root, 'ticket', 'GAD-414', '--json')).data;
+  assert.equal(j.found, true);
+  assert.deepEqual(j.tracked, { key: 'GAD-414', by: 'sp:p/1' });
+  assert.notEqual(j.ready?.found, false);
+  assert.notEqual(j.context?.none, true);
   assert.equal(ok(root, 'ticket', 'GAD-999').trim(), 'not in the plan');
   put(root, 'docs/plans/p.md', '# P Implementation Plan\n\n**Ticket:** GAD-413\n\n### Task 1: a\n\n**Ticket:** GAD-415\n');
   assert.match(ok(root, 'ingest', 'plan', 'docs/plans/p.md'), /XREF_DUPLICATE sp:p\/1: already tracks GAD-414, not GAD-415 \(one work item is one Jira ticket; no xref written: remove the tracked_by xref of sp:p\/1 in the plan store to change it\)/);
@@ -255,4 +265,80 @@ test('R5: one requirement state definition: verified needs test:, human: or pr: 
   assert.equal(requirementState([{ done: false, proven: false }]), 'open');
   assert.equal(requirementState([{ done: true, proven: true }, { done: true, proven: false }]), 'implemented');
   assert.equal(requirementState([{ done: true, proven: true }, { done: false, proven: false, ignored: true }]), 'verified');
+});
+
+// ---- review fixes ----
+test('2a: a ref right after a consumed ref and `-` or `.` is read as in 2.1.0; an epic-prefixed token stays one unresolved ref', () => {
+  assert.deepEqual(expandCoverage('CA3-CA1').refs, ['CA1', 'CA3']);
+  assert.deepEqual(expandCoverage('CA4-CA2, CA9').refs, ['CA2', 'CA4', 'CA9']);
+  assert.deepEqual(expandCoverage('CA3.CA4').refs, ['CA3', 'CA4']);
+  assert.deepEqual(expandCoverage('CA1-CA3-CA5').refs, ['CA1', 'CA3', 'CA4', 'CA5'], 'as 2.1.0 read it');
+  assert.deepEqual(expandCoverage('GAD-413-AC-3').refs, ['GAD-413-AC-3']);
+  assert.deepEqual(expandCoverage('(CA1), CA2; CA3/CA4, PAT-CA1, LIC-AC-7, AC-5-7, CA7–CA9, gadget-rules:CA12').refs, ['AC-5', 'AC-6', 'AC-7', 'CA2', 'CA3', 'CA4', 'CA7', 'CA8', 'CA9', 'LIC-AC-7', 'PAT-CA1', 'gadget-rules:CA12']);
+  assert.deepEqual(expandCoverage('FR-1.1-3', 'FR-\\d+(?:\\.\\d+)*').refs, ['FR-1.1', 'FR-1.2', 'FR-1.3']);
+});
+test('2a: differential: over generated lines of valid refs, every written ref is still read (2.1.0 read them all)', () => {
+  let x = 7; const r = () => { x = (x * 1103515245 + 12345) % 2147483648; return x / 2147483648; };
+  const REFS = ['CA1', 'CA2', 'CA7', 'CA12', 'AC-3', 'AC-9', 'PAT-CA1', 'LIC-AC-7', 'CA24a'], SEP = [', ', '; ', ' ', '-', '.', '–', ' - ', ' / '];
+  for (let n = 0; n < 400; n++) {
+    const parts = Array.from({ length: 2 + Math.floor(r() * 5) }, () => REFS[Math.floor(r() * REFS.length)] as string);
+    let line = parts[0] as string; for (const p of parts.slice(1)) line += `${SEP[Math.floor(r() * SEP.length)]}${p}`;
+    const got = new Set(expandCoverage(line).refs);
+    for (const p of parts) assert.ok(got.has(p), `${line}: ${p} missing from ${[...got].join(',')}`);
+  }
+});
+test('M1: an attached shorthand is one unresolved token as written; the first ref still counts', () => {
+  assert.deepEqual(expandCoverage('CA1/2/3').refs, ['CA1', 'CA1/2/3']);
+  assert.deepEqual(expandCoverage('CA10,11,12 and CA20').refs, ['CA10', 'CA10,11,12', 'CA20']);
+});
+test('2b: a criteria row is a range row only when the second side has the same prefix, a greater number and ends the id part', () => {
+  const r = parseRequirementsDoc(SPEC('Widget', ['CA5 - CA4 also applies to exports.', 'CA6 – CA4 applies when exporting', 'AC-2–AC-4: as specified.', 'AC-5/6: both.', 'CA8 - CA9 is related.', 'AC-7 - AC-8.']), 'docs/w.md');
+  assert.deepEqual(r.nodes.map((n) => [n.ref, n.text]), [['CA5', 'CA4 also applies to exports.'], ['CA6', 'CA4 applies when exporting'], ['CA8', 'CA9 is related.']]);
+  assert.deepEqual(r.problems.map((p) => [p.code, p.ref]), [['RANGE_ROW', 'AC-2'], ['RANGE_ROW', 'AC-5'], ['RANGE_ROW', 'AC-7']]);
+});
+test('M2: technical words in a criteria section are not reported as refused ids', () => {
+  const r = parseRequirementsDoc(SPEC('Epic', ['OAuth2: login.', 'COVID-19: rules.', 'UTF-8: text.', 'ISO-8601: dates.', 'SHA-256: hashes.', 'HTTP-2: transport.', 'QAX-007: kept.']), 'docs/e.md');
+  assert.deepEqual(r.problems.filter((p) => p.code === 'BAD_REF').map((p) => p.ref), ['QAX-007']);
+});
+test('M3: a colon-less label followed by a bare integer is prose', () => {
+  const p = parsePlan(NOCOLON2('Covers 3 edge cases.', 'Spec 6.12, H20, CA49, CA50, C4: the report.', 'Covers N3, CA1.'), 'docs/plans/p.md', { coverageLabels: ['Covers', 'Spec'] });
+  assert.deepEqual(p.tasks.map((t) => [t.coverage, t.noRefs ?? false]), [[[], false], [['CA49', 'CA50'], false], [['CA1'], false]]);
+});
+const NOCOLON2 = (...lines: string[]) => `# P\n\n**Spec:** docs/specs/a.md\n\n${lines.map((l, i) => `### Task ${i + 1}: t\n\n${l}\n`).join('\n')}`;
+test('M4: the plan refusal also says to remove the other copy', () => {
+  const root = repo(), a = 'svc/docs/plans/net-plan.md', b = 'svc-copy/docs/plans/net-plan.md';
+  put(root, a, PLAN('Net', 'docs/specs/x.md', ['CA1'])); put(root, b, PLAN('Net', 'docs/specs/x.md', ['CA1']));
+  ok(root, 'ingest', 'plan', a);
+  assert.match(cli(root, 'ingest', 'plan', b).stderr, /or remove the other copy/);
+});
+test('M6 and M8: orphans by spec leaves out requirements without a source; a repeated placeholder text shifts nothing', () => {
+  const root = traceRepo();
+  put(root, 'docs/s.md', SPEC('Holder', ['CA1: TBD', 'CA2: TBD', 'CA3: Real text.']));
+  ok(root, 'ingest', 'requirements', 'docs/s.md');
+  put(root, 'docs/s.md', SPEC('Holder', ['CA1: Real text.', 'CA2: Other.', 'CA3: TBD']));
+  const out = ok(root, 'ingest', 'requirements', 'docs/s.md');
+  assert.match(out, /REF_SHIFTED docs\/s\.md CA1 CA3/);
+  assert.doesNotMatch(out, /REF_SHIFTED docs\/s\.md CA3 /, 'TBD was the old text of two refs: ambiguous, not reported');
+  const reqDir = path.join(root, '.plangraph/nodes/requirement'), f = fs.readdirSync(reqDir, { recursive: true }).map(String).find((n) => n.endsWith('.pg')) as string;
+  const file = path.join(reqDir, f); fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^source .*\n/m, ''));
+  put(root, 'docs/plans/p.md', PLAN('P', 'docs/s.md', ['CA9']));
+  ok(root, 'ingest', 'plan', 'docs/plans/p.md');
+  const line = traceOut(root).find((l) => l.startsWith('orphans by spec: ')) as string;
+  assert.doesNotMatch(line, /(?:: |, )- \d/, line);
+});
+test('M9: flow status and rtm.md agree for tasks done through impl_status, with pr:, test:, human: or no evidence', async () => {
+  const { buildModel } = await import('../lib/model.ts');
+  const { rtm } = await import('../lib/flow/rtm.ts');
+  const { buildDocs } = await import('../lib/docs/registry.ts');
+  const { memfs } = await import('./helpers/docsfs.ts');
+  const keys = ['T-1', 'T-2', 'T-3', 'T-4'], ev = ['pr:o/r#1', 'test:unit', 'human:qa', null];
+  const model = buildModel({ tickets: keys.map((key) => ({ key, epic: 'E', sp: 1, impl_status: 'done' as const })) });
+  const events = keys.flatMap((task, i) => [{ task, to: 'in_progress', at: '2026-01-01T00:00:00Z', seq: 1, actor: 'a', by: 'a' }, { task, to: 'in_review', at: '2026-01-01T00:00:00Z', seq: 2, actor: 'a', by: 'a', evidence: ev[i] ? [ev[i] as string] : [] }]);
+  const reqs = keys.map((k, i) => ({ id: `R-${i + 1}`, text: `r ${i + 1}`, status: 'accepted', satisfiedBy: [k] }));
+  const flow = Object.fromEntries(rtm(model, events as never, { requirements: reqs, links: reqs.map((r) => ({ from: r.satisfiedBy[0] as string, rel: 'satisfies', to: r.id, to_type: 'requirement' })) }).map((r) => [r.requirement, r.status === 'proposed' ? 'open' : r.status]));
+  const fsx = memfs(); buildDocs(model, {}, fsx, { requirements: reqs, events: events as never });
+  const doc = fsx.files.get('docs/plangraph/rtm.md') as string;
+  const docState = Object.fromEntries([...doc.matchAll(/^\| (R-\d) \| [^|]*\| [^|]*\| (\w+) \|/gm)].map((m) => [m[1], m[2]]));
+  assert.deepEqual(flow, { 'R-1': 'verified', 'R-2': 'verified', 'R-3': 'verified', 'R-4': 'implemented' });
+  assert.deepEqual(docState, flow);
 });
