@@ -497,7 +497,7 @@ test('trace reports which covered criteria are cited in the files their tasks li
   store.writeKind('ref', ['1', '2', '3', '4'].map((id) => ({ key: `sp:widget-sync/${id}`, plans: [{ plan: PLAN_REL, task: id }], files: id === '1' ? { 'src/copy.test.ts': true } : id === '2' ? { 'src/plumb.ts': true } : {} })));
   f.out.length = 0;
   assert.equal(await run(f.ctx, ['trace']), 0);
-  assert.ok(f.out.some((l) => /^evidence: 1 of 3 covered criteria are cited in files their tasks list \(1 not cited, 1 with no files listed\)$/.test(l)), f.out.join('\n'));
+  assert.ok(f.out.some((l) => /^evidence: 1 of 3 covered criteria are cited in files their tasks list \(1 not cited, 0 not built yet, 1 with no files listed\)$/.test(l)), f.out.join('\n'));
   const sat = f.links().filter((l) => l.rel === 'satisfies');
   assert.ok(sat.some((l) => l.attrs?.evidence === true), 'the evidenced link carries evidence: true');
   assert.ok(sat.some((l) => l.attrs?.evidence !== true), 'a link with no citing file does not');
@@ -528,4 +528,45 @@ test('a criterion whose tasks list files that never cite it prints NO_EVIDENCE',
   f.out.length = 0;
   assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
   assert.ok(f.out.some((l) => /^NO_EVIDENCE CA1 a \(tasks sp:widget-sync\/1\)$/.test(l)), f.out.join('\n'));
+});
+
+test('a table row naming its spec resolves a ref that two specs of the plan share', async () => {
+  const f = await fixture();
+  const plan = '# Widget Sync Implementation Plan\n\n**Spec:** `docs/specs/a.md` and `docs/specs/b.md`\n\n---\n\n### Task 1: Copy\n\nx\n\n## Spec ids → tasks\n\n| Spec | Criteria | Tasks |\n| --- | --- | --- |\n| a | CA1 | 1 |\n';
+  f.put(PLAN_REL, plan);
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.ok(/^traced 1 link\(s\), 0 unresolved, 0 ambiguous/.test(f.out[0] as string), f.out[0]);
+  assert.deepEqual(f.links().filter((l) => l.rel === 'satisfies').map((l) => l.from), ['sp:widget-sync/1']);
+});
+
+test('a criterion whose tasks list only files that do not exist yet prints UNBUILT, not NO_EVIDENCE', async () => {
+  const f = await fixture();
+  f.put(PLAN_REL, PLAN('CA1'));
+  const store = openStore({ dir: f.dir, root: f.root });
+  store.writeKind('ref', ['1', '2', '3', '4'].map((id) => ({ key: `sp:widget-sync/${id}`, plans: [{ plan: PLAN_REL, task: id }], files: id === '1' ? { 'src/not-yet.ts': true } : {} })));
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
+  assert.ok(f.out.some((l) => /^UNBUILT CA1 a \(tasks sp:widget-sync\/1\)$/.test(l)), f.out.join('\n'));
+  assert.ok(!f.out.some((l) => /^NO_EVIDENCE /.test(l)));
+  assert.ok(f.out.some((l) => /^evidence: 0 of 2 covered criteria are cited in files their tasks list \(0 not cited, 1 not built yet, 1 with no files listed\)$/.test(l)), f.out.join('\n'));
+});
+
+test('an ORPHAN mention in a plan that does not name the criterion\'s spec is listed apart as maybe another spec\'s id', async () => {
+  const f = await fixture();
+  // b.md has CA1 and PAT-CA9; the plan names only a.md and mentions CA1 in prose, so b's CA1 is only mentioned elsewhere
+  f.put(PLAN_REL, orphanPlan('Also see CA1 and CA3 here.'));
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
+  assert.ok(f.out.some((l) => /^ORPHAN CA1 b \(no plan naming this spec mentions it; other plans, maybe another spec's id: widget-sync\.md:\d+/.test(l)), f.out.join('\n'));
+  assert.ok(f.out.some((l) => /^ORPHAN CA3 a \(mentioned widget-sync\.md:\d+\)$/.test(l)), f.out.join('\n'));
+});
+
+test('a link only a coverage table gives is marked via table, and the tables line counts the criteria only tables cover', async () => {
+  const f = await fixture();
+  const plan = '# Widget Sync Implementation Plan\n\n**Spec:** docs/specs/a.md\n\n---\n\n### Task 1: Copy\n\n**Spec coverage:** CA1\n\n### Task 2: Plumbing\n\nx\n\n## Spec coverage\n\n| Criterion | Tasks |\n| --- | --- |\n| CA1 | 2 |\n| CA3 | 2 |\n';
+  f.put(PLAN_REL, plan);
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  const sat = f.links().filter((l) => l.rel === 'satisfies');
+  assert.equal(sat.length, 3);
+  assert.equal(sat.filter((l) => l.attrs?.via === 'table').length, 2, 'task 1 CA1 is its own claim; the two links of task 2 come from the table');
+  assert.ok(f.out.includes('tables: 2 link(s) come only from coverage tables (marked via: table), 1 of them to criteria no task line covers'), f.out.join('\n'));
 });

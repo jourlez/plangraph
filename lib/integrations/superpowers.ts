@@ -33,7 +33,7 @@ export type PlanHeader = { title: string; goal: string; architecture: string; te
 export interface PlanLinks { sprint?: number; ticket?: string; repo?: string; requirements?: string[] }
 /** parsePlan's answer. */
 /** Coverage read from tables outside the tasks: a task id and the refs a row of a coverage table maps to it; unreadable are the 1-based lines of rows that name refs but no clear task. */
-export interface TableCoverage { rows: Array<{ task: string; refs: string[] }>; unreadable: number[] }
+export interface TableCoverage { rows: Array<{ task: string; refs: string[]; stem?: string }>; unreadable: number[] }
 export interface ParsedPlan { slug: string; path: string; format: string; header: PlanHeader; links?: PlanLinks; globalConstraints: string[]; reviewFocus: string[]; tasks: SpTask[]; warnings: string[]; specPaths: string[]; tableCoverage: TableCoverage }
 /** One task status derived from a ledger. */
 export interface LedgerEntry { task: string; status: ImplStatus; commits?: string; notes: string[] }
@@ -660,7 +660,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   return {
     slug, path: String(name), format: header.spec || reviewFocus.length ? '7' : '6.1', header, ...(Object.keys(links).length ? { links } : {}),
     globalConstraints: globalConstraints.map((c) => oneLine(c, LIMITS.finding)), reviewFocus: reviewFocus.map((c) => oneLine(c, LIMITS.finding)),
-    tasks, warnings, specPaths, tableCoverage: parseCoverageTables(lines, skip, tasks.map((t) => t.id), opts.idPattern),
+    tasks, warnings, specPaths, tableCoverage: parseCoverageTables(lines, skip, tasks.map((t) => t.id), opts.idPattern, specWords(specPaths)),
   };
 }
 
@@ -691,7 +691,7 @@ function tableTasks(cell: string, known: ReadonlySet<string>, first: boolean): s
   return seg.length ? [...new Set(seg)] : null;
 }
 /** Tables under a coverage-like heading: a refs cell next to the task cell after it (`| CA5 | 1, 3 | CA36 | 6 |`, `| H9 · CA36 | 8 | text |`), or a first cell `<task> <title>` next to a refs cell. A row that names refs and no clear task is reported, never guessed. */
-export function parseCoverageTables(lines: readonly string[], skip: readonly boolean[], taskIds: readonly string[], idPattern?: string): TableCoverage {
+export function parseCoverageTables(lines: readonly string[], skip: readonly boolean[], taskIds: readonly string[], idPattern?: string, words?: ReadonlyMap<string, ReadonlySet<string>>): TableCoverage {
   const known = new Set(taskIds), rows: TableCoverage['rows'] = [], unreadable: number[] = [];
   let inCoverage = false, seen = 0;
   for (let i = 0; i < lines.length; i++) {
@@ -705,12 +705,16 @@ export function parseCoverageTables(lines: readonly string[], skip: readonly boo
     if (cells.some((c) => SCOPE_LETTER.test(c))) { if (cells.some((c) => expandCoverage(c, idPattern).refs.length)) unreadable.push(i + 1); continue; }
     const tasks = cells.map((c, k) => tableTasks(c, known, k === 0 || (k === 1 && !cells[0]))), refs = cells.map((c, k) => (tasks[k] ? [] : expandCoverage(c, idPattern).refs));
     let linked = false;
+    // a cell that is exactly one word of exactly one spec file stem (`servicios`) says which spec the row's refs belong to
+    const stems = new Set<string>();
+    if (words) cells.forEach((c, k) => { if (!tasks[k] && !(refs[k] as string[]).length) { const st = words.get(foldWord(c.replace(/[`*_]/g, '').trim())); if (st?.size === 1) stems.add([...st][0] as string); } });
+    const stem = stems.size === 1 ? [...stems][0] : undefined;
     const used = cells.flatMap((c, k) => (c ? [k] : [])); // an empty cell between two cells does not separate them
     for (let u = 0; u + 1 < used.length; u++) {
       const k = used[u] as number, n = used[u + 1] as number;
       const a = refs[k] as string[], b = tasks[n], at = tasks[k], br = refs[n] as string[];
-      if (a.length && b) { for (const t of b) rows.push({ task: t, refs: a }); linked = true; }
-      else if (at && br.length && u === 0) { for (const t of at) rows.push({ task: t, refs: br }); linked = true; }
+      if (a.length && b) { for (const t of b) rows.push({ task: t, refs: a, ...(stem ? { stem } : {}) }); linked = true; }
+      else if (at && br.length && u === 0) { for (const t of at) rows.push({ task: t, refs: br, ...(stem ? { stem } : {}) }); linked = true; }
     }
     if (!linked && refs.some((r) => r.length)) unreadable.push(i + 1);
   }

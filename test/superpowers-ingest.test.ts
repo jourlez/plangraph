@@ -1045,3 +1045,10 @@ test('a task cell that is a task number and prose maps the refs before it', () =
 test('a prose cell that starts with an unknown number is not a task cell', () => {
   assert.deepEqual(parsePlan(TBL_PLAN('| CA57 | 99 test «x» |'), 'p.md').tableCoverage.rows, []);
 });
+test('a table row whose first cell is a spec word (`servicios`) carries that spec stem', () => {
+  const plan = '# T Implementation Plan\n\n**Spec:** `docs/specs/servicios-con-contrato.md` and `docs/specs/gestion-residuos.md`\n\n### Task 5: A\n\nx\n\n### Task 18: B\n\nx\n\n## Spec ids → tasks\n\n| Spec | Criteria | Tasks |\n| --- | --- | --- |\n| servicios | H49 / CA62, CA63 | 5, 18 |\n| residuos | H31 / CA62 | 5 |\n| nothing | H1 / CA70 | 5 |\n';
+  const p = parsePlan(plan, 'p.md');
+  assert.deepEqual(p.tableCoverage.rows, [
+    { task: '5', refs: ['CA62', 'CA63'], stem: 'servicios-con-contrato' }, { task: '18', refs: ['CA62', 'CA63'], stem: 'servicios-con-contrato' },
+    { task: '5', refs: ['CA62'], stem: 'gestion-residuos' }, { task: '5', refs: ['CA70'] }]);
+});

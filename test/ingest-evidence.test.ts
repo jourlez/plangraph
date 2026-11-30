@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findEvidence, readRepoText, EVIDENCE_MAX_BYTES } from '../lib/ingest/evidence.ts';
+import { findEvidence, readRepoText, repoFileExists, EVIDENCE_MAX_BYTES } from '../lib/ingest/evidence.ts';
 
 const files = (m: Record<string, string>) => (rel: string): string | null => (rel in m ? (m[rel] as string) : null);
 const L = (from: string, to: string, ref: string) => ({ from, to, ref });
@@ -41,9 +41,24 @@ test('a task that lists no file is nofiles, never uncited', () => {
   assert.equal(r.uncitedTasks.size, 0);
 });
 
-test('a missing file is not evidence and not an error', () => {
-  const r = findEvidence({ root: '/r', links: [L('t1', 'r1', 'CA7')], filesOf: () => ['gone.ts'], read: files({}) });
+test('a missing file is not evidence and not an error: the criterion is unbuilt', () => {
+  const r = findEvidence({ root: '/r', links: [L('t1', 'r1', 'CA7')], filesOf: () => ['gone.ts'], read: files({}), exists: () => false });
+  assert.equal(r.perCriterion.get('r1'), 'unbuilt');
+  assert.deepEqual(r.uncitedTasks.get('r1'), ['t1']);
+});
+
+test('an existing file that does not cite the ref is uncited, and uncited beats unbuilt across tasks', () => {
+  const r = findEvidence({ root: '/r', links: [L('t1', 'r1', 'CA7'), L('t2', 'r1', 'CA7')], filesOf: (k) => [k === 't1' ? 'gone.ts' : 'here.ts'], read: files({ 'here.ts': 'x' }), exists: (f) => f === 'here.ts' });
   assert.equal(r.perCriterion.get('r1'), 'uncited');
+});
+
+test('repoFileExists is true only for a regular file inside the root', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-exists-')));
+  try {
+    fs.mkdirSync(path.join(root, 'd')); fs.writeFileSync(path.join(root, 'ok.ts'), 'x'); fs.symlinkSync(path.join(root, 'ok.ts'), path.join(root, 'l.ts'));
+    assert.equal(repoFileExists(root, 'ok.ts'), true);
+    for (const bad of ['', '/etc/passwd', '../x', 'd', 'l.ts', 'nope.ts']) assert.equal(repoFileExists(root, bad), false, bad);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('one citing task is enough: the criterion is cited and lists no uncited tasks', () => {

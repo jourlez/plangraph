@@ -4,6 +4,17 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+The owner is the only user, so this release changes defaults and output wherever the result is better, with no compatibility shims. Checked by running one `setup takeover` on a copy of a real project (40 spec files, 55 plans): 3140 criteria, 1463 tasks, 6068 coverage links, covered 3139 of 3140 (was 3137 with 2.1.1), 66 ambiguous (was 81 when table rows were first read, 0 with 2.1.1 before tables), none of the 5228 links of 2.1.1 lost, 151 criteria cited in files their tasks list, 591 not built yet.
+
+### Changed
+- `ingest trace` reads `Covers`, `Serves` and `Spec` coverage lines unless `requirements.coverage_labels` says otherwise (`[]` keeps only `**Spec coverage:**`).
+- `setup takeover` reads every Markdown file in `docs/specs`, `docs/spec` and `docs/specifications` as a requirements document, ingests up to 300 plans and 200 requirement documents (the 50-plan and 20-document caps are gone; a cut is reported), and has a `trace` step between `links` and `identities`: one takeover now gives the spec-to-plan graph.
+
+### Added
+- Plan-level coverage tables are read: a refs cell next to the task cell after it, or a first cell `<task> <title>` next to a refs cell; a row whose first cell is a spec word qualifies its refs; a row it cannot read is `TABLE_ROW`, and a row that tags refs with a spec letter is reported, never linked. A link only a table gives carries `via: table` and is counted in a `tables:` line (on one real project 838 of 840 such links pointed at criteria the task lines already covered, so tables add pairs, almost no new coverage).
+- `ingest trace` code evidence: `evidence: E of C covered criteria are cited in files their tasks list (...)`, `evidence: true` on a link whose task's own files cite the criterion, and `NO_EVIDENCE` and `UNBUILT` lines.
+- `ORPHAN` lines name where an uncovered criterion is mentioned, scoped to plans that name its spec.
+
 ## [2.1.1] - 2026-11-30
 
 Problem-line budget for `ingest trace`, the remaining coverage forms found on a real project, the defects found by running 2.1.0 on other repositories and on a workspace of several clones, and traceability help taken from mature requirements tools.

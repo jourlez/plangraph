@@ -244,7 +244,7 @@ type LinkRow = Record<string, unknown> & { from?: unknown; from_type?: unknown; 
 const showRef = (r: string): string => { const c = r.lastIndexOf(':'); return c > 0 ? `${oneLine(r.slice(0, c), 100)}:${oneLine(r.slice(c + 1), 40)}` : oneLine(r, 40); }; // a ref has no ':', a URL qualifier may
 // Problem lines of `ingest trace`, grouped by type in this order. Without -v or --json each type that occurs shows at most PER_TYPE lines (fewer
 // when needed to keep every type and its `... N more TYPE` line within the SCREEN lines of plain output: src/cli.ts OUTPUT_LIMIT); -v and --json show all.
-const PROBLEM_ORDER = ['AMBIGUOUS', 'UNRESOLVED', 'DROPPED_REF', 'NOTE_REF', 'MIXED_REF', 'SPEC_UNKNOWN', 'NO_REFS', 'PLAN_MISSING', 'PLAN_UNREADABLE', 'TABLE_ROW', 'NO_EVIDENCE', 'ORPHAN'], PER_TYPE = 10, SCREEN = 40;
+const PROBLEM_ORDER = ['AMBIGUOUS', 'UNRESOLVED', 'DROPPED_REF', 'NOTE_REF', 'MIXED_REF', 'SPEC_UNKNOWN', 'NO_REFS', 'PLAN_MISSING', 'PLAN_UNREADABLE', 'TABLE_ROW', 'NO_EVIDENCE', 'UNBUILT', 'ORPHAN'], PER_TYPE = 10, SCREEN = 40;
 const ALSO_SHOWN = 3, ORPHAN_STEMS = 10, ORPHAN_MAX = 5000, ORPHAN_MENTIONS = 3; // stems named on an UNRESOLVED hint; stems on the `orphans by spec` line
 /** The most lines per type (at most PER_TYPE, at least 1) such that the fence (2 lines), the shown lines and one `more` line per cut type fit in `room`. */
 function problemBudget(sizes: number[], room: number): number {
@@ -283,12 +283,13 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   }
   const rc = requirementsConfig(ctx), idp = rc.id_pattern, cl = SP.coverageLabels(rc.coverage_labels === undefined ? [...SP.DEFAULT_COVERAGE_LABELS] : rc.coverage_labels);
   const planOpts = { ...(typeof idp === 'string' ? { idPattern: idp } : {}), ...(cl.labels.length ? { coverageLabels: cl.labels } : {}) };
+  const lineTasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]>; stems?: Record<string, string[]> }> = [];
   const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]>; stems?: Record<string, string[]> }> = [], read = new Set<string>(), failed = new Set<string>(), noRefs: string[] = [], say: string[] = [];
   const notes: Array<{ key: string; ref: string }> = [], planLines: string[] = []; // plan paths and keys come from stored data: printed inside the fence
   // a spec a plan names that holds no stored criteria (SPEC_UNKNOWN, once per plan and spec: a path counted from another root, or not ingested)
   const specOfSource = (src: string): string => { const i = src.indexOf('#'); return i < 0 ? src : src.slice(0, i); };
   const withCriteria = new Set(requirements.filter((r) => r.ref !== undefined && r.source !== undefined).map((r) => specOfSource(r.source as string)));
-  const named = new Set<string>(), planTexts = new Map<string, string>(); // plan path -> its text, for the ORPHAN mentions
+  const named = new Set<string>(), planTexts = new Map<string, string>(), planSpecs = new Map<string, string[]>(); // plan path -> its text and the specs it names, for the ORPHAN mentions
   say.push(...badConfig(rc, ['id_pattern'])); // once per run: a non-string id_pattern, the default is used
   if (typeof idp === 'string' && !SP.idPatternUsable(idp)) say.push('BAD_PATTERN requirements.id_pattern'); // once per run: the default is used; never the config text
   for (const b of cl.bad) say.push(`BAD_LABEL ${b}`); // once per run, before any plan is read; the entry's position (`#3`), never its config text
@@ -300,6 +301,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
       const text = SP.readSpFile(assertInside(ctx.root, abs), { max: SP.LIMITS.planBytes });
       planTexts.set(plan, text);
       parsed = SP.parsePlan(text, plan, planOpts);
+      planSpecs.set(plan, parsed.specPaths);
     } catch { planLines.push(`PLAN_UNREADABLE ${oneLine(plan, 200)}`); for (const [key] of byPlan.get(plan) ?? []) failed.add(key); continue; }
     const byId = new Map(parsed.tasks.map((t) => [t.id, t] as const)), mine = byPlan.get(plan) ?? [];
     for (const sp of parsed.specPaths) named.add(sp);
@@ -308,13 +310,17 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
       for (const sp of parsed.specPaths) if (!withCriteria.has(sp)) planLines.push(`SPEC_UNKNOWN ${oneLine(epic, 80)} ${oneLine(sp, 200)}`);
     }
     const tbl = new Map<string, string[]>(); // task id -> refs from the plan's coverage tables
-    for (const row of parsed.tableCoverage.rows) tbl.set(row.task, [...(tbl.get(row.task) ?? []), ...row.refs]);
+    for (const row of parsed.tableCoverage.rows) tbl.set(row.task, [...(tbl.get(row.task) ?? []), ...row.refs.map((r) => (row.stem ? `${row.stem}:${r}` : r))]); // a row naming its spec qualifies its refs
     for (const ln of parsed.tableCoverage.unreadable) planLines.push(`TABLE_ROW ${oneLine(plan.slice(plan.lastIndexOf('/') + 1), 80)}:${ln}`);
     for (const [key, id] of mine) {
       read.add(key);
       const t0 = byId.get(id), extra = tbl.get(id) ?? [];
       const t = t0 && extra.length ? { ...t0, coverage: [...new Set([...t0.coverage, ...extra])].sort() } : t0;
-      if (t && (t.coverage.length || t.enabling)) tasks.push({ key, plan, coverage: t.coverage, enabling: t.enabling, specPaths: parsed.specPaths, ...(t.coverageSpecs ? { labels: t.coverageSpecs } : {}), ...(t.coverageWords ? { stems: t.coverageWords } : {}) });
+      if (t && (t.coverage.length || t.enabling)) {
+        const entry = { key, plan, coverage: t.coverage, enabling: t.enabling, specPaths: parsed.specPaths, ...(t.coverageSpecs ? { labels: t.coverageSpecs } : {}), ...(t.coverageWords ? { stems: t.coverageWords } : {}) };
+        tasks.push(entry);
+        if (t0 && (t0.coverage.length || t0.enabling)) lineTasks.push({ ...entry, coverage: t0.coverage }); // what the task's own lines say, without the tables
+      }
       else if (t?.noRefs) noRefs.push(key);
       for (const ref of t?.noteRefs ?? []) notes.push({ key, ref });
     }
@@ -325,6 +331,10 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   for (const k of [...new Set(noRefs)].sort(sorted)) planLines.push(`NO_REFS ${oneLine(k, 80)}`);
   tasks.sort((a, b) => sorted(a.key, b.key));
   const res = resolveTrace({ tasks, requirements, dropped });
+  // a link only a coverage table gives (not the task's own lines) is marked `via: table`: it says the task is listed for the criterion, not that the task claims it
+  lineTasks.sort((a, b) => sorted(a.key, b.key));
+  const fromLines = new Set(resolveTrace({ tasks: lineTasks, requirements, dropped }).links.map((l) => `${l.from}\u0000${l.to}`));
+  const viaTable = new Set(res.links.map((l) => `${l.from}\u0000${l.to}`).filter((x) => !fromLines.has(x)));
 
   // the link kind as it will be: earlier coverage links of the traced tickets dropped, the resolved ones added (a pair another link already holds is kept as is)
   const old = store.readKind('link', { defaults: false }) as LinkRow[];
@@ -335,7 +345,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const refOf = new Map(requirements.map((r) => [r.id, r.ref] as const)), filesByKey = new Map<string, string[]>();
   for (const r of refRows ?? []) { const f = (r as { files?: unknown }).files; if (f !== null && typeof f === 'object' && !Array.isArray(f)) filesByKey.set(str(r.key), Object.keys(f as object).sort(sorted)); }
   const ev = findEvidence({ root: ctx.root, links: res.links.flatMap((l) => { const ref = refOf.get(l.to); return ref ? [{ from: l.from, to: l.to, ref }] : []; }), filesOf: (k) => filesByKey.get(k) ?? [] });
-  for (const l of res.links) if (!held.has(`${l.from}\u0000${l.to}`)) next.push({ from: l.from, from_type: 'ticket', rel: 'satisfies', to: l.to, to_type: 'requirement', attrs: { why: 'coverage', ...(ev.linkHits.has(`${l.from}\u0000${l.to}`) ? { evidence: true } : {}) } });
+  for (const l of res.links) if (!held.has(`${l.from}\u0000${l.to}`)) next.push({ from: l.from, from_type: 'ticket', rel: 'satisfies', to: l.to, to_type: 'requirement', attrs: { why: 'coverage', ...(viaTable.has(`${l.from}\u0000${l.to}`) ? { via: 'table' } : {}), ...(ev.linkHits.has(`${l.from}\u0000${l.to}`) ? { evidence: true } : {}) } });
   // the denominator: the requirements that carry a ref (criteria, what trace can link) when there is one, else every requirement as before
   const counted = requirements.some((r) => r.ref !== undefined) ? requirements.filter((r) => r.ref !== undefined) : requirements;
   const live = new Set(counted.map((r) => r.id)), covered = new Set(next.filter((l) => l.rel === 'satisfies' && l.from_type === 'ticket' && l.to_type === 'requirement' && live.has(str(l.to))).map((l) => str(l.to)));
@@ -347,7 +357,8 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
   ctx.io.out(`traced ${res.links.length} link(s), ${res.unresolved.length} unresolved, ${res.ambiguous.length} ambiguous; covered ${covered.size} of ${counted.length} requirement(s)`);
   if (!args.values['dry-run'] && removed) ctx.io.out(`removed ${removed} stale coverage link(s)`);
-  { const c = [...ev.perCriterion.values()]; if (c.length) ctx.io.out(`evidence: ${c.filter((x) => x === 'cited').length} of ${c.length} covered criteria are cited in files their tasks list (${c.filter((x) => x === 'uncited').length} not cited, ${c.filter((x) => x === 'nofiles').length} with no files listed)`); }
+  if (viaTable.size) { const lineCovered = new Set(res.links.filter((l) => !viaTable.has(`${l.from}\u0000${l.to}`)).map((l) => l.to)); ctx.io.out(`tables: ${viaTable.size} link(s) come only from coverage tables (marked via: table), ${new Set(res.links.filter((l) => viaTable.has(`${l.from}\u0000${l.to}`) && !lineCovered.has(l.to)).map((l) => l.to)).size} of them to criteria no task line covers`); }
+  { const c = [...ev.perCriterion.values()]; if (c.length) ctx.io.out(`evidence: ${c.filter((x) => x === 'cited').length} of ${c.length} covered criteria are cited in files their tasks list (${c.filter((x) => x === 'uncited').length} not cited, ${c.filter((x) => x === 'unbuilt').length} not built yet, ${c.filter((x) => x === 'nofiles').length} with no files listed)`); }
   if (!requirements.length || (named.size > 0 && ![...named].some((sp) => withCriteria.has(sp)))) say.unshift('hint: no criteria are stored for the specs the plans name: run plangraph ingest requirements on those specs first');
   const orphans = new Map<string, number>(); // stem of the source file -> criteria nobody covers
   // a requirement without a source names no spec: left out of the line (it is still counted in T and not in C)
@@ -378,24 +389,28 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
     const esc = (x: string): string => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const refs = [...new Set(uncovered.map((r) => r.ref as string))].sort((a, b) => b.length - a.length);
     const re = new RegExp(`(?<![A-Za-z0-9_-])(?:${refs.map(esc).join('|')})(?![A-Za-z0-9_])`, 'g');
-    const seen = new Map<string, string[]>();
+    // ref -> plan path -> its first mention lines; a mention counts for a criterion only in a plan that names the criterion's spec, the rest
+    // are listed apart (the id may belong to another spec)
+    const seen = new Map<string, Map<string, number[]>>();
     for (const [plan, text] of [...planTexts].sort((a, b) => sorted(a[0], b[0]))) {
       const lines = text.split('\n');
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i] as string;
         if (line.length > 4000) continue;
-        for (const m of line.matchAll(re)) { const g = seen.get(m[0]) ?? []; const at = `${plan.slice(plan.lastIndexOf('/') + 1)}:${i + 1}`; if (g.length < ORPHAN_MENTIONS && !g.includes(at)) g.push(at); seen.set(m[0], g); }
+        for (const m of line.matchAll(re)) { const byPlan = seen.get(m[0]) ?? new Map<string, number[]>(), at = byPlan.get(plan) ?? []; if (at.length < ORPHAN_MENTIONS && !at.includes(i + 1)) at.push(i + 1); byPlan.set(plan, at); seen.set(m[0], byPlan); }
       }
     }
+    const fmt = (m: Map<string, number[]>, keep: (plan: string) => boolean): string[] => [...m].filter(([pl]) => keep(pl)).flatMap(([pl, at]) => at.map((n) => `${pl.slice(pl.lastIndexOf('/') + 1)}:${n}`)).slice(0, ORPHAN_MENTIONS).map((x) => oneLine(x, 80));
     for (const r of uncovered) {
-      const f = specOfSource(r.source as string), b = f.slice(f.lastIndexOf('/') + 1), st = /\.md$/i.test(b) ? b.slice(0, -3) : b, g = seen.get(r.ref as string) ?? [];
-      put(`ORPHAN ${showRef(r.ref as string)} ${oneLine(st, 60)} (${g.length ? `mentioned ${g.map((x) => oneLine(x, 80)).join(', ')}` : 'no plan mentions it'})`);
+      const f = specOfSource(r.source as string), b = f.slice(f.lastIndexOf('/') + 1), st = /\.md$/i.test(b) ? b.slice(0, -3) : b, m = seen.get(r.ref as string) ?? new Map<string, number[]>();
+      const mine = fmt(m, (pl) => (planSpecs.get(pl) ?? []).includes(f)), other = fmt(m, (pl) => !(planSpecs.get(pl) ?? []).includes(f));
+      put(`ORPHAN ${showRef(r.ref as string)} ${oneLine(st, 60)} (${mine.length ? `mentioned ${mine.join(', ')}` : other.length ? `no plan naming this spec mentions it; other plans, maybe another spec's id: ${other.join(', ')}` : 'no plan mentions it'})`);
     }
   }
   const reqById = new Map(requirements.map((r) => [r.id, r] as const));
   for (const [id, keys] of [...ev.uncitedTasks].sort((a, b) => sorted(refOf.get(a[0]) ?? '', refOf.get(b[0]) ?? ''))) {
     const r = reqById.get(id), f = r?.source ? specOfSource(r.source) : '', b = f.slice(f.lastIndexOf('/') + 1), st = /\.md$/i.test(b) ? b.slice(0, -3) : b;
-    put(`NO_EVIDENCE ${showRef(refOf.get(id) ?? id)} ${oneLine(st, 60)} (tasks ${[...new Set(keys)].sort(sorted).slice(0, 3).map((k) => oneLine(k, 60)).join(', ')}${new Set(keys).size > 3 ? ', ...' : ''})`);
+    put(`${ev.perCriterion.get(id) === 'unbuilt' ? 'UNBUILT' : 'NO_EVIDENCE'} ${showRef(refOf.get(id) ?? id)} ${oneLine(st, 60)} (tasks ${[...new Set(keys)].sort(sorted).slice(0, 3).map((k) => oneLine(k, 60)).join(', ')}${new Set(keys).size > 3 ? ', ...' : ''})`);
   }
   const all = Boolean(args.values.verbose || args.values.json);
   const used = 1 + (!args.values['dry-run'] && removed ? 1 : 0) + head.length;
