@@ -12,9 +12,12 @@
 // Rule R-b1: a task of a plan that names several specs may carry labels (ref -> spec file stems, from a leading spec word on its coverage
 // line; parsePlan coverageSpecs). Only a bare ref with more than one hit uses them: the hits are narrowed per labelled stem, and when every
 // labelled stem leaves exactly one hit, each of those is linked. Otherwise the ref stays ambiguous; a ref that resolves without labels never changes.
+// A spec file stem written right before a ref (`widget-ledger CA36`; parsePlan coverageWords, ref -> the words before its mentions, '' for a
+// mention without one): a word that is exactly the file stem of a spec with criteria makes that mention the qualified ref `<stem>:<ref>`, resolved
+// only in that spec, never in the plan's own one. Any other word is ignored: the mention stays bare. A ref mentioned both ways resolves both ways.
 // Linear: the two maps are built once over the requirements, then each ref is one lookup.
 
-export interface TraceTask { key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]> }
+export interface TraceTask { key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]>; stems?: Record<string, string[]> }
 export interface TraceRequirement { id: string; ref?: string; source?: string }
 export interface TraceResult {
   links: { from: string; to: string }[];
@@ -49,12 +52,17 @@ export function resolveTrace(input: { tasks: TraceTask[]; requirements: TraceReq
     if (st) st.push(r.id); else byStem.set(sk, [r.id]);
   }
   const links: TraceResult['links'] = [], unresolved: TraceResult['unresolved'] = [], ambiguous: TraceResult['ambiguous'] = [];
-  const seen = new Set<string>(), covered = new Set<string>();
+  const seen = new Set<string>(), covered = new Set<string>(), known = new Set([...byStem.keys()].map((k) => k.slice(0, k.indexOf('\u0000'))));
+  // a mention after a known stem word is that stem's qualified ref; a bare mention (or one after any other word) stays as written
+  const mentions = (ref: string, words: string[] | undefined): string[] => {
+    const q = (words ?? []).filter((w) => known.has(w)).map((w) => `${w}:${ref}`);
+    return q.length && (words ?? []).every((w) => known.has(w)) ? q : [...q, ref];
+  };
   let enablingTasks = 0;
   for (const t of input.tasks) {
     if (t.enabling) enablingTasks++;
     const specs = [...new Set(t.specPaths)];
-    for (const ref of new Set(t.coverage)) {
+    for (const ref of new Set(t.coverage.flatMap((r) => (t.stems && Object.hasOwn(t.stems, r) ? mentions(r, t.stems[r]) : [r])))) {
       let hits: string[];
       const c = ref.lastIndexOf(':'); // a criterion ref never holds ':' (refProblem), a URL qualifier may
       if (c > 0) { const q = ref.slice(0, c); hits = q.includes('//') || q.includes(':') ? [] : byStem.get(`${stemOf(q)}\u0000${ref.slice(c + 1)}`) ?? []; }

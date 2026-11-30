@@ -811,7 +811,7 @@ test('a configured label also matches its plain form at the start of a task-body
   const dflt = parsePlan(PLAIN_PLAN, PLAN_REL);
   assert.deepEqual(dflt.tasks.map((t) => t.coverage), [[], [], [], [], []], 'without config no plain label counts, not even Spec coverage');
   const p = parsePlan(PLAIN_PLAN, PLAN_REL, { coverageLabels: ['Covers', 'Serves', 'Spec'] });
-  assert.deepEqual(p.tasks.map((t) => t.coverage), [['CA1'], ['CA2'], [], [], ['CA7']], 'mid-sentence words, a missing colon and plain Spec coverage are not coverage');
+  assert.deepEqual(p.tasks.map((t) => t.coverage), [['CA1'], ['CA2'], [], ['CA5'], ['CA7']], 'mid-sentence words and plain Spec coverage are not coverage; a label without a colon before a ref is (2.1.1)');
   assert.deepEqual(p.specPaths, ['docs/specs/a.md'], 'header Spec lines stay spec paths');
   assert.equal(p.header.spec, 'docs/specs/a.md');
 });
@@ -911,12 +911,28 @@ test('R-b1: the spec word may change mid-line; a ref under two labels gets both 
   assert.deepEqual(labelsOf('tramites H36; CA70, CA82; residuos H47; CA59, CA70, CA82'), { CA70: [RES, TRA], CA82: [RES, TRA], CA59: [RES] });
   assert.deepEqual(labelsOf('linea CA1'), { CA1: [TRA] }, 'any whole stem word, not only the first');
 });
-test('R-b1: a spec word in parentheses labels nothing and stops the carry (shape C)', () => {
-  assert.equal(labelsOf('CA60, CA70 (residuos); CA62, CA63 (trámites).'), undefined);
-  assert.equal(labelsOf('CA82 (residuos), CA61, CA75 (trámites).'), undefined);
-  assert.equal(labelsOf('residuos H1; CA60 (tramites); CA61'), undefined, 'the following unlabelled segment stays unlabelled');
-  assert.deepEqual(labelsOf('residuos H1; CA60 (tramites); CA61; tramites CA62'), { CA62: [TRA] }, 'a new leading word labels again');
-  assert.equal(labelsOf('residuos CA1 (tramites)'), undefined, 'a leading word with a paren spec word in the same segment');
+test('2.1.1: a parenthesised spec word labels the refs before it in its segment, back to the previous label or the segment start (shape C)', () => {
+  assert.deepEqual(labelsOf('CA60, CA61, CA70, CA73 (residuos); CA62, CA63, CA64, CA67 (trámites).'), { CA60: [RES], CA61: [RES], CA70: [RES], CA73: [RES], CA62: [TRA], CA63: [TRA], CA64: [TRA], CA67: [TRA] });
+  assert.deepEqual(labelsOf('CA82 (residuos), CA61, CA75 (trámites).'), { CA82: [RES], CA61: [TRA], CA75: [TRA] }, 'a ref binds to the closest following label');
+  assert.deepEqual(labelsOf('CA70 (residuos); CA70 (tramites)'), { CA70: [RES, TRA] }, 'a ref labelled for both specs');
+  assert.deepEqual(labelsOf('CA1 (part one), CA2 (residuos)'), { CA1: [RES], CA2: [RES] }, 'a note without a spec word is not a label');
+  assert.deepEqual(labelsOf('CA1 (residuos) CA2'), { CA1: [RES] }, 'a ref after the last label of its segment is not labelled by it');
+  assert.deepEqual(labelsOf('residuos H1; CA60 (tramites); CA61'), { CA60: [TRA] }, 'the label does not carry forward, and the segment still stops the leading-word carry');
+  assert.deepEqual(labelsOf('residuos H1; CA60 (tramites); CA61; tramites CA62'), { CA60: [TRA], CA62: [TRA] }, 'a new leading word labels again');
+  assert.equal(labelsOf('residuos CA1 (tramites)'), undefined, 'a leading word and a parenthesised word that disagree: no label');
+  assert.deepEqual(labelsOf('residuos CA1 (Residuos)'), { CA1: [RES] }, 'they agree');
+});
+test('2.1.1: a parenthesised word that names two specs or none, or a note that does not start with a spec word, labels nothing', () => {
+  assert.equal(labelsOf('CA1 (integral)'), undefined, 'a word of both stems');
+  assert.deepEqual(labelsOf('CA1 (integral), CA2 (residuos)'), { CA2: [RES] }, 'it still ends the span of the next label');
+  assert.equal(labelsOf('CA1 (rules)'), undefined);
+  assert.equal(labelsOf('CA1 (moved from residuos)'), undefined);
+  assert.equal(labelsOf('CA1 (residuos y tramites)'), undefined, 'two specs in one note');
+  assert.equal(labelsOf('CA1 (en)'), undefined, 'a short word');
+  assert.deepEqual(labelsOf('CA1 (residuos, CA2 later)'), { CA1: [RES] }, 'a ref inside the note stays a note');
+  const one = parsePlan(`# P\n\n**Spec:** docs/specs/${RES}.md\n\n### Task 1: x\n\n**Spec coverage:** CA60, CA61 (residuos); CA62 (trámites)\n`, PLAN_REL);
+  assert.deepEqual(one.tasks[0]?.coverage, ['CA60', 'CA61', 'CA62']);
+  assert.ok(!('coverageSpecs' in (one.tasks[0] as object)), 'a plan that names one spec reads as before');
 });
 test('R-b1: short, unknown or shared words label nothing; a 2-match word stops the carry', () => {
   assert.equal(labelsOf('y CA1; CA2'), undefined);
@@ -939,4 +955,46 @@ test('R-b1: a plan that names one spec, or none, gets no labels', () => {
   assert.ok(!('coverageSpecs' in (none.tasks[0] as object)));
   const twice = parsePlan(`# P\n\n**Spec:** docs/specs/${RES}.md, docs/specs/${TRA}.md\n\n### Task 1: x\n\n- Spec: residuos CA1; CA2\n`, PLAN_REL, { coverageLabels: ['Spec'] });
   assert.deepEqual(twice.tasks[0]?.coverageSpecs, { CA1: [RES], CA2: [RES] }, 'a configured plain label reads the same way');
+});
+
+// ---- 2.1.1: a configured label without a colon, before a ref-shaped first token (G3) ----
+const NOCOLON = (...lines: string[]) => `# P\n\nSpec H1, CA90\n**Spec:** docs/specs/a.md\n\n${lines.map((l, i) => `### Task ${i + 1}: t\n\n${l}\n`).join('\n')}`;
+const LBL = { coverageLabels: ['Covers', 'Serves', 'Spec'] };
+test('a configured label followed by a ref-shaped token reads the line as coverage, up to the first sentence end or colon', () => {
+  const p = parsePlan(NOCOLON(
+    'Spec H26, CA44, CA45. El sistema muestra CA99 en la lista.',
+    '- Spec 6.12, H20, CA49, CA50, C4: el informe cita CA98.',
+    'Covers CA1. Then CA2 is next.',
+    '  * serves CA3, CA4',
+    'Spec CA5, CA6. otra frase CA7. Y fin CA8',
+    'Covers CA9.',
+  ), PLAN_REL, LBL);
+  assert.deepEqual(p.tasks.map((t) => t.coverage), [['CA44', 'CA45'], ['CA49', 'CA50'], ['CA1'], ['CA3', 'CA4'], ['CA5', 'CA6', 'CA7'], ['CA9']]);
+  assert.deepEqual(p.specPaths, ['docs/specs/a.md'], 'a header line without a colon is not read');
+});
+test('without a ref-shaped first token, without the config, or for Spec coverage, a label without a colon is prose', () => {
+  const lines = ['Spec is out of scope for CA12', 'The Spec CA12 is fine.', 'Covers: the list, CA13', 'Spec coverage CA14', 'Specs CA15', 'Covers\tCA16', 'Covers (part) CA17'];
+  const p = parsePlan(NOCOLON(...lines), PLAN_REL, LBL);
+  assert.deepEqual(p.tasks.map((t) => t.coverage), [[], [], ['CA13'], [], [], ['CA16'], []]);
+  assert.deepEqual(parsePlan(NOCOLON(...lines), PLAN_REL).tasks.map((t) => t.coverage), [[], [], [], [], [], [], []], 'the default reads none of them');
+  const sc = parsePlan(NOCOLON('Spec coverage CA14'), PLAN_REL, { coverageLabels: ['Spec coverage'] });
+  assert.deepEqual(sc.tasks[0]?.coverage, [], 'never for Spec coverage, even when configured');
+  const nr = parsePlan(NOCOLON('Spec H26, 6.12.'), PLAN_REL, LBL);
+  assert.equal(nr.tasks[0]?.noRefs, true, 'a story or section token only: NO_REFS, as with a colon');
+});
+
+// ---- 2.1.1: the word right before a ref, a candidate spec file stem (G4) ----
+test('parsePlan records a hyphenated word of 8 or more characters right before a ref; coverage is unchanged', () => {
+  const p = parsePlan(NOCOLON(
+    '**Spec coverage:** CA1, widget-ledger CA36: prose',
+    '**Spec coverage:** CA36; Widget-Ledger CA36–CA37',
+    '**Spec coverage:** a-b CA1, widgetledger CA2, (widget-ledger CA3), widget-ledger:CA4, gadget-rules LIC-CA2',
+    '**Spec coverage:** CA1, CA2',
+  ), PLAN_REL);
+  assert.deepEqual(p.tasks[0]?.coverage, ['CA1', 'CA36']);
+  assert.deepEqual(p.tasks[0]?.coverageWords, { CA36: ['widget-ledger'] });
+  assert.deepEqual(p.tasks[1]?.coverageWords, { CA36: ['', 'widget-ledger'], CA37: ['widget-ledger'] }, 'lowercased; a range keeps the word; a bare mention adds an empty word');
+  assert.deepEqual(p.tasks[2]?.coverage, ['CA1', 'CA2', 'LIC-CA2', 'widget-ledger:CA4']);
+  assert.deepEqual(p.tasks[2]?.coverageWords, { 'LIC-CA2': ['gadget-rules'] }, 'short, unhyphenated, noted and qualified refs get no word');
+  assert.ok(!('coverageWords' in (p.tasks[3] as object)), 'a task without such text has no field');
 });

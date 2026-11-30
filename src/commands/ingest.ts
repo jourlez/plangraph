@@ -14,7 +14,7 @@ import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import type { Node } from '../../lib/store2/pg.ts';
 
-type Opts = { repo?: string; since?: number; full?: boolean; prune?: boolean; 'dry-run'?: boolean };
+type Opts = { repo?: string; since?: number; full?: boolean; prune?: boolean; 'dry-run'?: boolean; verbose?: boolean; json?: boolean }; // verbose and json: the global options
 const REPO_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 
 const MAX_DOC_READ = 1024 * 1024;
@@ -232,6 +232,15 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
 type LinkRow = Record<string, unknown> & { from?: unknown; from_type?: unknown; rel?: unknown; to?: unknown; to_type?: unknown; attrs?: unknown };
 // A ref as printed: a spec-qualified one (`gadget-rules:CA66`) keeps its qualifier, so its cap is wider than a bare ref's.
 const showRef = (r: string): string => { const c = r.lastIndexOf(':'); return c > 0 ? `${oneLine(r.slice(0, c), 100)}:${oneLine(r.slice(c + 1), 40)}` : oneLine(r, 40); }; // a ref has no ':', a URL qualifier may
+// Problem lines of `ingest trace`, grouped by type in this order. Without -v or --json each type that occurs shows at most PER_TYPE lines (fewer
+// when needed to keep every type and its `... N more TYPE` line within the SCREEN lines of plain output: src/cli.ts OUTPUT_LIMIT); -v and --json show all.
+const PROBLEM_ORDER = ['AMBIGUOUS', 'UNRESOLVED', 'NOTE_REF', 'NO_REFS', 'PLAN_MISSING', 'PLAN_UNREADABLE'], PER_TYPE = 10, SCREEN = 40;
+/** The most lines per type (at most PER_TYPE, at least 1) such that the fence (2 lines), the shown lines and one `more` line per cut type fit in `room`. */
+function problemBudget(sizes: number[], room: number): number {
+  if (room === Infinity) return Infinity;
+  for (let b = PER_TYPE; b > 1; b--) if (2 + sizes.reduce((n, k) => n + Math.min(k, b) + (k > b ? 1 : 0), 0) <= room) return b;
+  return 1;
+}
 const coverageLink = (l: LinkRow): boolean => l.rel === 'satisfies' && l.from_type === 'ticket' && (l.attrs as { why?: unknown } | undefined)?.why === 'coverage';
 
 async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
@@ -261,7 +270,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   }
   const rc = requirementsConfig(ctx), idp = rc.id_pattern, cl = SP.coverageLabels(rc.coverage_labels);
   const planOpts = { ...(typeof idp === 'string' ? { idPattern: idp } : {}), ...(cl.labels.length ? { coverageLabels: cl.labels } : {}) };
-  const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]> }> = [], read = new Set<string>(), failed = new Set<string>(), noRefs: string[] = [], say: string[] = [];
+  const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]>; stems?: Record<string, string[]> }> = [], read = new Set<string>(), failed = new Set<string>(), noRefs: string[] = [], say: string[] = [];
   const notes: Array<{ key: string; ref: string }> = [], planLines: string[] = []; // plan paths and keys come from stored data: printed inside the fence
   say.push(...badConfig(rc, ['id_pattern'])); // once per run: a non-string id_pattern, the default is used
   if (typeof idp === 'string' && !SP.idPatternUsable(idp)) say.push('BAD_PATTERN requirements.id_pattern'); // once per run: the default is used; never the config text
@@ -277,7 +286,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
     for (const [key, id] of byPlan.get(plan) ?? []) {
       read.add(key);
       const t = byId.get(id);
-      if (t && (t.coverage.length || t.enabling)) tasks.push({ key, plan, coverage: t.coverage, enabling: t.enabling, specPaths: parsed.specPaths, ...(t.coverageSpecs ? { labels: t.coverageSpecs } : {}) });
+      if (t && (t.coverage.length || t.enabling)) tasks.push({ key, plan, coverage: t.coverage, enabling: t.enabling, specPaths: parsed.specPaths, ...(t.coverageSpecs ? { labels: t.coverageSpecs } : {}), ...(t.coverageWords ? { stems: t.coverageWords } : {}) });
       else if (t?.noRefs) noRefs.push(key);
       for (const ref of t?.noteRefs ?? []) notes.push({ key, ref });
     }
@@ -303,16 +312,21 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
   ctx.io.out(`traced ${res.links.length} link(s), ${res.unresolved.length} unresolved, ${res.ambiguous.length} ambiguous; covered ${covered.size} of ${requirements.length} requirement(s)`);
   if (!args.values['dry-run'] && removed) ctx.io.out(`removed ${removed} stale coverage link(s)`);
-  for (const l of say.slice(0, MAX_LINES)) ctx.io.out(l);
+  const head = say.slice(0, MAX_LINES);
+  for (const l of head) ctx.io.out(l);
   notes.sort((a, b) => sorted(a.key, b.key) || sorted(a.ref, b.ref));
-  const problems = [
-    ...planLines,
-    ...res.unresolved.map((u) => `UNRESOLVED ${oneLine(u.key, 80)} ${showRef(u.ref)}`),
-    ...res.ambiguous.map((a) => `AMBIGUOUS ${oneLine(a.key, 80)} ${showRef(a.ref)} (candidates ${a.candidates.slice(0, 5).map((c) => oneLine(c, 80)).join(', ')}${a.candidates.length > 5 ? ', ...' : ''})`),
-    ...notes.map((n) => `NOTE_REF ${oneLine(n.key, 80)} ${showRef(n.ref)}`), // a ref named only inside ( ... ) on a coverage line: not linked
-  ];
-  if (problems.length) ctx.io.outBlock(fenceBlock('ingest-trace', problems.slice(0, MAX_LINES))); // refs come from plan text: fenced
-  if (problems.length > MAX_LINES) ctx.io.out(`truncated ${problems.length - MAX_LINES} problem line(s)`);
+  const groups = new Map<string, string[]>(PROBLEM_ORDER.map((t) => [t, []] as [string, string[]]));
+  const put = (l: string): void => { groups.get(l.slice(0, l.indexOf(' ')))?.push(l); }; // every line starts with one of PROBLEM_ORDER
+  for (const l of planLines) put(l);
+  for (const u of res.unresolved) put(`UNRESOLVED ${oneLine(u.key, 80)} ${showRef(u.ref)}`);
+  for (const a of res.ambiguous) put(`AMBIGUOUS ${oneLine(a.key, 80)} ${showRef(a.ref)} (candidates ${a.candidates.slice(0, 5).map((c) => oneLine(c, 80)).join(', ')}${a.candidates.length > 5 ? ', ...' : ''})`);
+  for (const n of notes) put(`NOTE_REF ${oneLine(n.key, 80)} ${showRef(n.ref)}`); // a ref named only inside ( ... ) on a coverage line: not linked
+  const all = Boolean(args.values.verbose || args.values.json);
+  const used = 1 + (!args.values['dry-run'] && removed ? 1 : 0) + head.length;
+  const cut = problemBudget([...groups.values()].map((g) => g.length).filter(Boolean), all ? Infinity : SCREEN - used);
+  const shown = [...groups.values()].flatMap((g) => g.slice(0, cut));
+  if (shown.length) ctx.io.outBlock(fenceBlock('ingest-trace', shown)); // refs come from plan text: fenced
+  for (const [t, g] of groups) if (g.length > cut) ctx.io.out(`... ${g.length - cut} more ${t} (-v prints all)`);
   return 0;
 }
 

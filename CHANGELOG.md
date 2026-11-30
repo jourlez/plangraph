@@ -4,6 +4,28 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-11-29
+
+Problem-line budget for `ingest trace`, and the remaining coverage forms found on a real project.
+
+### Changed
+- `ingest trace` problem lines are grouped by type (`AMBIGUOUS`, `UNRESOLVED`, `NOTE_REF`, `NO_REFS`, `PLAN_MISSING`, `PLAN_UNREADABLE`). Without `-v` each type that occurs shows at most 10 lines (fewer when needed so that every type fits the 40-line plain output) and a cut type prints `... N more TYPE (-v prints all)` after the fence; with `-v` or `--json` every line of every type is printed, still fenced. The output used to stop after the first 20 lines (`truncated N problem line(s)`, also with `-v` and `--json`), so whole types could be invisible. The summary line is unchanged.
+- A ref written right after the file stem of another spec (`gadget-exports CA36`) now resolves in that spec, like `gadget-exports:CA36`; it used to resolve in the plan's own spec, which links a different criterion when that spec has the same ref. A ref also mentioned bare in the same task still resolves bare as well.
+
+### Added
+- Rule R-b1, shape C: in a plan whose `**Spec:**` header names several specs, a parenthesised spec word after the refs labels the refs before it in its `;` segment, back to the previous parenthesised spec word or the segment start (`CA60, CA61 (alpha); CA62 (beta)`, `CA82 (alpha), CA61, CA75 (beta)`). A group whose first word does not name exactly one spec, or that names two, labels nothing; a group without a spec word is skipped; a leading spec word of the same segment that names another spec cancels the label; the label never carries forward. As before, a label only narrows a ref that is otherwise `AMBIGUOUS`, and a plan that names one spec reads as before.
+- A label configured in `requirements.coverage_labels` is also read without a colon when a ref-like token follows it at the start of a task-body line (`Spec H26, CA44, CA45. <prose>`, `Spec 6.12, H20, CA49, CA50, C4: <prose>`): the first token must be a criteria id, a story token (`H26`) or a section number (`6.12`), and the coverage text ends at the first `:` or at a `.` followed by an uppercase letter or the end of the line. Never for `Spec coverage` or the plan header `**Spec:**`.
+- The word right before a coverage ref is kept while parsing a plan (in memory only, nothing new is stored) when it has at least 8 characters and a hyphen; `ingest trace` uses it only when it is exactly the file stem of a spec with criteria in the store.
+
+### Fixed
+- docs/INTEGRATIONS.md and the README no longer list the colon-less label line and the parenthesised spec word as limits, and describe the per-type problem lines.
+
+**Compatibility.** Additive: no format change, no new enum value, no new stored field; a 2.0.2 or 2.1.0 tool reads and keeps what 2.1.1 writes (the extra links are ordinary `satisfies` links with `why: "coverage"`). Plain-text output is not a contract (docs/STABILITY.md): the order and the cap of the problem lines changed.
+
+**Known limits.** Plan-level coverage tables are still not read, a ref named only inside parentheses is still a `NOTE_REF`, and two specs with the same H1 still give `ID_COLLISION`. A spec stem before a ref is honoured per mention: a later bare mention of the same ref in the task still resolves in the plan's own spec.
+
+Checked on a copy of a real project with Spanish specs (40 spec files, 55 plans), against 2.1.0 on the same copy: 5228 coverage links (previously 5195; 33 added, none removed), 70 unresolved (unchanged), 0 ambiguous (previously 13), 3137 of 3140 criteria covered (previously 3119: 17 from label lines without a colon, 1 from a spec stem before a ref); the default output shows every problem type (46 NOTE_REF, 70 UNRESOLVED, 12 NO_REFS with `-v`); a second run changed nothing.
+
 ## [2.1.0] - 2026-11-29
 
 Spec traceability: numbered acceptance criteria in spec documents become requirement nodes, plan tasks record which criteria they cover, and `ingest trace` links the two.

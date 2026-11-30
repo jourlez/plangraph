@@ -316,10 +316,99 @@ test('ingest trace links refs labelled by a leading spec word in a plan that nam
   f.put(PLAN_REL, `# Widget Sync Implementation Plan\n\n**Spec:** ${W}, ${R}\n\n### Task 1: Copy\n\n**Spec coverage:** ledger H1; CA1; rules CA2\n\n### Task 2: Plumbing\n\n**Spec coverage:** none directly (enabling: H2)\n\n### Task 3: Later\n\n**Spec coverage:** CA1, CA2 (ledger)\n\n### Task 4: Audit\n\n**Spec coverage:** gadget H4; CA1\n`);
   f.out.length = 0;
   assert.equal(await run(f.ctx, ['trace']), 0);
-  assert.equal(f.out[0], 'traced 3 link(s), 0 unresolved, 2 ambiguous; covered 3 of 9 requirement(s)');
+  assert.equal(f.out[0], 'traced 5 link(s), 0 unresolved, 0 ambiguous; covered 4 of 9 requirement(s)');
   const reqs = openStore({ dir: f.dir, root: f.root }).readKind('requirement', { defaults: false });
   const idOf = (ref: string, spec: string) => String(reqs.find((r) => r.ref === ref && String(r.source).startsWith(`${spec}#`))?.id);
   assert.deepEqual(f.links().filter((l) => l.from === 'sp:widget-sync/1').map((l) => l.to).sort(), [idOf('CA1', W), idOf('CA2', R)].sort());
   assert.deepEqual(f.links().filter((l) => l.from === 'sp:widget-sync/4').map((l) => l.to), [idOf('CA1', R)], 'the label carries to the next segment');
-  assert.ok(f.out.includes(`AMBIGUOUS sp:widget-sync/3 CA1 (candidates ${[idOf('CA1', W), idOf('CA1', R)].sort().join(', ')})`), f.out.join('\n'));
+  assert.deepEqual(f.links().filter((l) => l.from === 'sp:widget-sync/3').map((l) => l.to).sort(), [idOf('CA1', W), idOf('CA2', W)].sort(), '2.1.1: a parenthesised spec word labels the refs before it');
+});
+
+// ---- 2.1.1: every problem type stays visible (G1), parenthesised spec labels (G2), a spec stem before a ref (G4) ----
+async function manyProblems(f: Awaited<ReturnType<typeof fixture>>) {
+  // 15 NO_REFS, 15 UNRESOLVED, 2 AMBIGUOUS (CA1 is in a.md and b.md), 2 NOTE_REF: in 2.1.0 the first 20 lines hid both of the last types
+  const rows: string[] = [];
+  for (let i = 1; i <= 34; i++) {
+    const cov = i <= 15 ? 'H1' : i <= 30 ? `CA${70 + i}` : i <= 32 ? 'CA1' : `CA2 (CA${i} later)`;
+    rows.push(`### Task ${i}: t${i}\n\n**Spec coverage:** ${cov}\n`);
+  }
+  const rel = 'docs/superpowers/plans/many.md';
+  f.put(rel, `# Many Implementation Plan\n\n**Spec:** docs/specs/a.md, docs/specs/b.md\n\n${rows.join('\n')}`);
+  const store = openStore({ dir: f.dir, root: f.root }), keys = Array.from({ length: 34 }, (_, i) => `sp:many/${i + 1}`);
+  store.addRows('ticket', keys.map((key) => ({ key, summary: 'x', epic: '', sp: 1 })));
+  store.addRows('ref', keys.map((key) => ({ key, plans: [{ plan: rel, task: key.split('/')[1] }], files: {} })));
+  f.out.length = 0;
+}
+const TYPES = ['AMBIGUOUS', 'UNRESOLVED', 'NOTE_REF', 'NO_REFS'];
+test('the default output shows every problem type that occurs, at most 10 lines each with a `... N more TYPE` line, inside the output bound', async () => {
+  const { OUTPUT_LIMIT } = await import('../src/cli.ts');
+  const f = await fixture();
+  await manyProblems(f);
+  assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
+  assert.equal(f.out[0], 'traced 5 link(s), 16 unresolved, 2 ambiguous; covered 3 of 5 requirement(s)', 'the summary wording is unchanged');
+  for (const t of TYPES) assert.ok(f.out.some((l) => l.startsWith(`${t} `)), `${t} is shown:\n${f.out.join('\n')}`);
+  const open = f.out.findIndex((l) => /^<untrusted /.test(l)), close = f.out.indexOf('</untrusted>');
+  const body = f.out.slice(open + 1, close);
+  assert.deepEqual([...new Set(body.map((l) => l.split(' ')[0]))], TYPES, 'grouped by type, in a stable order');
+  for (const t of TYPES) assert.ok(body.filter((l) => l.startsWith(`${t} `)).length <= 10, t);
+  assert.deepEqual(f.out.slice(close + 1), ['... 6 more UNRESOLVED (-v prints all)', '... 5 more NO_REFS (-v prints all)'], 'one line per cut type, after the fence');
+  assert.ok(f.out.length <= OUTPUT_LIMIT, `${f.out.length} lines fit the ${OUTPUT_LIMIT}-line bound`);
+  assert.ok(!f.out.some((l) => /^truncated/.test(l)));
+});
+test('-v and --json print every problem line of every type, still fenced', async () => {
+  for (const flag of ['verbose', 'json']) {
+    const f = await fixture();
+    await manyProblems(f);
+    assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true, [flag]: true }), 0);
+    assert.equal(f.out[0], 'traced 5 link(s), 16 unresolved, 2 ambiguous; covered 3 of 5 requirement(s)');
+    const open = f.out.findIndex((l) => /^<untrusted /.test(l)), close = f.out.indexOf('</untrusted>');
+    const body = f.out.slice(open + 1, close);
+    assert.deepEqual(TYPES.map((t) => body.filter((l) => l.startsWith(`${t} `)).length), [2, 16, 2, 15], flag);
+    assert.equal(close, f.out.length - 1, 'nothing is cut');
+  }
+});
+test('a parenthesised spec word after the refs labels them (shape C): both shapes link, nothing is ambiguous', async () => {
+  const f = await fixture();
+  f.put(W, '# Widget Ledger\n\n## Acceptance criteria\n\n- CA1: Every copy is counted.\n- CA2: The count is kept.\n- CA3: A count is shown.\n');
+  f.put(R, '# Gadget Rules\n\n## Acceptance criteria\n\n- CA1: A gadget has a rule.\n- CA2: A rule is checked.\n- CA3: A rule is shown.\n');
+  for (const s of [W, R]) assert.equal(await run(f.ctx, ['requirements', s]), 0);
+  f.put(PLAN_REL, `# Widget Sync Implementation Plan\n\n**Spec:** ${W}, ${R}\n\n### Task 1: Copy\n\n**Spec coverage:** CA1, CA2 (ledger); CA2, CA3 (rules).\n\n### Task 2: Plumbing\n\n**Spec coverage:** CA3 (ledger), CA1, CA2 (rules).\n\n### Task 3: Later\n\n**Spec coverage:** CA1 (moved from ledger)\n\n### Task 4: Audit\n\n**Spec coverage:** CA1 (later)\n`);
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.equal(f.out[0], 'traced 7 link(s), 0 unresolved, 2 ambiguous; covered 6 of 11 requirement(s)');
+  const reqs = openStore({ dir: f.dir, root: f.root }).readKind('requirement', { defaults: false });
+  const idOf = (ref: string, spec: string) => String(reqs.find((r) => r.ref === ref && String(r.source).startsWith(`${spec}#`))?.id);
+  const of = (k: string) => f.links().filter((l) => l.from === k).map((l) => l.to).sort();
+  assert.deepEqual(of('sp:widget-sync/1'), [idOf('CA1', W), idOf('CA2', W), idOf('CA2', R), idOf('CA3', R)].sort(), 'a ref labelled for both specs links both');
+  assert.deepEqual(of('sp:widget-sync/2'), [idOf('CA3', W), idOf('CA1', R), idOf('CA2', R)].sort());
+  assert.deepEqual(of('sp:widget-sync/3'), [], 'a note whose first word is not a spec word labels nothing');
+  assert.ok(f.out.some((l) => l.startsWith('AMBIGUOUS sp:widget-sync/3 CA1')), f.out.join('\n'));
+  assert.deepEqual(of('sp:widget-sync/4'), [], 'a note that names no spec labels nothing');
+});
+const stask = (coverage: string[], stems: Record<string, string[]>, specPaths = [A]) => ({ ...task('sp:p/1', coverage, specPaths), stems });
+test('a spec file stem right before a ref resolves the ref in that spec only, never in the plan\'s own spec', () => {
+  const reqs = [req('ra36', 'CA36', A), req('rw36', 'CA36', W), req('rr2', 'LIC-CA2', R), req('rb2', 'LIC-CA2', B)];
+  const r = resolveTrace({ tasks: [stask(['CA36', 'LIC-CA2'], { CA36: ['widget-ledger'], 'LIC-CA2': ['gadget-rules'] })], requirements: reqs });
+  assert.deepEqual(r.links, [{ from: 'sp:p/1', to: 'rw36' }, { from: 'sp:p/1', to: 'rr2' }], 'the own spec a.md also has CA36: the stem wins');
+  assert.deepEqual([r.unresolved, r.ambiguous], [[], []]);
+  const unknown = resolveTrace({ tasks: [stask(['CA36'], { CA36: ['read-only-mode'] })], requirements: reqs });
+  assert.deepEqual(unknown.links, [{ from: 'sp:p/1', to: 'ra36' }], 'a word that is not a known stem is ignored');
+  const both = resolveTrace({ tasks: [stask(['CA36'], { CA36: ['', 'widget-ledger'] })], requirements: reqs });
+  assert.deepEqual(both.links, [{ from: 'sp:p/1', to: 'rw36' }, { from: 'sp:p/1', to: 'ra36' }], 'a bare mention as well: both');
+  const missing = resolveTrace({ tasks: [stask(['CA9'], { CA9: ['widget-ledger'] })], requirements: [...reqs, req('ra9', 'CA9', A)] });
+  assert.deepEqual([missing.links, missing.unresolved], [[], [{ key: 'sp:p/1', ref: 'widget-ledger:CA9' }]], 'a known stem without the ref: unresolved, no fallback');
+  const noCriteria = resolveTrace({ tasks: [stask(['CA36'], { CA36: ['widget-sync'] })], requirements: [...reqs, { id: 'rx', source: 'docs/specs/widget-sync.md' }] });
+  assert.deepEqual(noCriteria.links, [{ from: 'sp:p/1', to: 'ra36' }], 'a stem whose spec has no criteria is not known');
+});
+test('ingest trace corrects a link: `<stem> CA36` on a coverage line links the other spec\'s criterion', async () => {
+  const f = await fixture();
+  f.put(W, '# Widget Ledger\n\n## Acceptance criteria\n\n- CA1: Every copy is counted.\n- CA3: The count is kept.\n');
+  assert.equal(await run(f.ctx, ['requirements', W]), 0);
+  f.put(PLAN_REL, PLAN('CA1, widget-ledger CA3: the count from the ledger is shown'));
+  f.out.length = 0;
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.equal(f.out[0], 'traced 3 link(s), 1 unresolved, 0 ambiguous; covered 3 of 7 requirement(s)');
+  const reqs = openStore({ dir: f.dir, root: f.root }).readKind('requirement', { defaults: false });
+  const idOf = (ref: string, spec: string) => String(reqs.find((r) => r.ref === ref && String(r.source).startsWith(`${spec}#`))?.id);
+  assert.deepEqual(f.links().filter((l) => l.from === 'sp:widget-sync/1').map((l) => l.to).sort(), [idOf('CA1', 'docs/specs/a.md'), idOf('CA3', W)].sort(), 'a.md also has CA3: not linked');
 });
