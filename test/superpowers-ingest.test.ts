@@ -1000,7 +1000,7 @@ test('parsePlan records a hyphenated word of 8 or more characters right before a
 });
 
 // ---- coverage tables outside the tasks ----
-const TBL_PLAN = (rows: string, heading = '## Spec coverage') => `# T Implementation Plan\n\n### Task 1: A\n\nx\n\n### Task 3: B\n\nx\n\n### Task 20: C\n\nx\n\n${heading}\n\n| Criterion | Tasks | Other | Tasks |\n| --- | --- | --- | --- |\n${rows}\n`;
+const TBL_PLAN = (rows: string, heading = '## Spec coverage', header = '| Criterion | Tasks | Criterion | Tasks |') => `# T Implementation Plan\n\n### Task 1: A\n\nx\n\n### Task 3: B\n\nx\n\n### Task 20: C\n\nx\n\n${heading}\n\n${header}\n| --- | --- | --- | --- |\n${rows}\n`;
 test('a coverage table row maps a refs cell to the task cell after it, pair by pair', () => {
   const p = parsePlan(TBL_PLAN('| CA5 | 1, 3 | CA36 | 20 |'), 'p.md');
   assert.deepEqual(p.tableCoverage.rows, [{ task: '1', refs: ['CA5'] }, { task: '3', refs: ['CA5'] }, { task: '20', refs: ['CA36'] }]);
@@ -1010,7 +1010,7 @@ test('a row with a refs cell, a task cell and text maps the refs to the task', (
   assert.deepEqual(parsePlan(TBL_PLAN('| H9 · CA36, CA41 | 3 | Tool output |'), 'p.md').tableCoverage.rows, [{ task: '3', refs: ['CA36', 'CA41'] }]);
 });
 test('a first cell `<task> <title>` maps to the refs cell next to it', () => {
-  assert.deepEqual(parsePlan(TBL_PLAN('| 20 Revert a load | H11; CA33–CA35 |'), 'p.md').tableCoverage.rows, [{ task: '20', refs: ['CA33', 'CA34', 'CA35'] }]);
+  assert.deepEqual(parsePlan(TBL_PLAN('| 20 Revert a load | H11; CA33–CA35 |', '## Spec coverage', '| Task | Serves |'), 'p.md').tableCoverage.rows, [{ task: '20', refs: ['CA33', 'CA34', 'CA35'] }]);
 });
 test('a task cell with a range and a parenthesis keeps only known task ids', () => {
   assert.deepEqual(parsePlan(TBL_PLAN('| CA7 | 1, 3 (control, T13–T16), 99 |'), 'p.md').tableCoverage.rows, [], 'an unknown id (99) makes the cell not a task cell: the row is unreadable, not guessed');
@@ -1039,7 +1039,7 @@ test('arrow headings such as `Acceptance criteria → tasks` are coverage tables
   assert.deepEqual(parsePlan(TBL_PLAN('| CA5 | 1 |', '### Acceptance criteria → tasks'), 'p.md').tableCoverage.rows, [{ task: '1', refs: ['CA5'] }]);
 });
 test('a task cell that is a task number and prose maps the refs before it', () => {
-  const p = parsePlan(TBL_PLAN('| CA57 | | 3 test «subgroups»; Step 8 |\n| CA58 | | 1 test «a»; 20 test «b» |'), 'p.md');
+  const p = parsePlan(TBL_PLAN('| CA57 | 3 test «subgroups»; Step 8 |\n| CA58 | 1 test «a»; 20 test «b» |'), 'p.md');
   assert.deepEqual(p.tableCoverage.rows, [{ task: '3', refs: ['CA57'] }, { task: '1', refs: ['CA58'] }, { task: '20', refs: ['CA58'] }]);
 });
 test('a prose cell that starts with an unknown number is not a task cell', () => {

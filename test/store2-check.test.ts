@@ -83,6 +83,19 @@ test('BAD_SCHEMA: wrong types in reserved fields, bad link or xref shape, bad st
   assert.deepEqual(codes(), Array(7).fill('BAD_SCHEMA'));
 });
 
+test('2.3.4: a 2.1-valid store with refs on a ticket and scope on a requirement passes; the fields stay checked where their readers write them', () => {
+  writeNode(root, 'ticket', { id: 'T-1', refs: 'see wiki' as never });
+  writeNode(root, 'requirement', { id: 'R-1', kind: 'free', text: 'Uno.', scope: 'module' });
+  writeNode(root, 'requirement', { id: 'R-2', kind: 'free', text: 'Dos.', ref: 'CA2', scope: 'module' });
+  assert.deepEqual(codes(), [], 'unknown data survives (docs/STABILITY.md)');
+  writeNode(root, 'finding', { id: 'F-1', kind: 'conflict', refs: [1] as never });
+  writeNode(root, 'requirement', { id: 'R-3', kind: 'free', text: 'Rule.', ref: 'RULE-3', scope: 'module' });
+  writeNode(root, 'requirement', { id: 'R-4', kind: 'free', text: 'Rule.', ref: 'RULE-4', scope: 'cross-cutting' });
+  const v = checkStore(root);
+  assert.deepEqual(v.map((x) => x.code), ['BAD_SCHEMA', 'BAD_SCHEMA']);
+  assert.match(v.map((x) => x.fix).join('\n'), /refs must be a list of strings[\s\S]*scope must be cross-cutting|scope must be cross-cutting[\s\S]*refs must be a list of strings/);
+});
+
 test('check accepts a requirement with ref, and an older-style requirement without ref still passes', () => {
   writeNode(root, 'requirement', { id: 'R-1', kind: 'free', text: 'Uno.', ref: 'AC-1.2_a' });
   writeNode(root, 'requirement', { id: 'R-2', kind: 'free', text: 'Dos.' });

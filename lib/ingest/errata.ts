@@ -31,6 +31,21 @@ const tidy = (s: string): string => s.replace(/\*\*|__|`/g, '').replace(/\s+/g, 
 const cap = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const cellsOf = (line: string): string[] => { const c = line.split(/(?<!\\)\|/).map((x) => x.replace(/\\\|/g, '|').trim()); if (c[0] === '') c.shift(); if (c.length && c[c.length - 1] === '') c.pop(); return c; };
 /** Words too common to name a spec by prefix (`plan`, `spec`, `rules`...): only a whole stem names a spec through them. */
+/** `w` without leading and trailing `-`: linear, where `/^-+|-+$/g` is quadratic on a long run of `-` inside a word. */
+const trimDashes = (w: string): string => { let a = 0, e = w.length; while (a < e && w[a] === '-') a++; while (e > a && w[e - 1] === '-') e--; return w.slice(a, e); };
+const PATH_CHAR = /[A-Za-z0-9._/-]/;
+/** The first match of `/[A-Za-z0-9._/-]+\.md/i` in `s` ('' when none), found in one pass: the first run of path characters holding `.md` after
+ *  its first character, up to the last such `.md` of the run (the greedy run then backtracks to it). The regex is quadratic on a long run without `.md`. */
+function mdPathIn(s: string): string {
+  for (let a = 0; a < s.length;) {
+    if (!PATH_CHAR.test(s[a] as string)) { a++; continue; }
+    let b = a; while (b < s.length && PATH_CHAR.test(s[b] as string)) b++;
+    const q = s.slice(a, b).toLowerCase().lastIndexOf('.md');
+    if (q >= 1) return s.slice(a, a + q + 3);
+    a = b;
+  }
+  return '';
+}
 const GENERIC = new Set(['plan', 'plans', 'planes', 'spec', 'specs', 'rules', 'code', 'built', 'module', 'modulo', 'default', 'docs', 'doc', 'test', 'tests', 'data', 'datos']);
 const plainWord = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const lineNo = (s: string): number | undefined => { const m = /(?::|\b(?:l[ií]nea|line|ln|l)\.?\s*)(\d{1,6})\b/i.exec(s); return m ? Number(m[1]) : undefined; };
@@ -82,13 +97,13 @@ export function parseErrata(text: string, path: string, reqs: readonly ReqLite[]
     for (const d of dids) { const hit = decByRef.get(d); if (hit?.length === 1) { dgood.push(d); dnodes.push((hit[0] as DecisionLite).id); } else problems.push({ code: hit ? 'AMBIGUOUS_REF' : 'STALE_REF', line: n, ref: d, message: hit ? `${ref} names ${d}, held by more than one decision: no link` : `${ref} names ${d}, not a stored decision` }); }
     // a spec named by its stem or by a prefix of it (4 letters or more, exactly one stem): recorded as text, links nothing
     const named = new Set<string>(), have = new Set(ids.filter((x) => x.includes(':')).map((x) => x.slice(0, x.indexOf(':')))); // a stem that already qualifies a criterion ref is not repeated
-    for (const w of new Set(plainWord(whereClean).split(/[^a-z0-9-]+/).map((x) => x.replace(/^-+|-+$/g, '')))) {
+    for (const w of new Set(plainWord(whereClean).split(/[^a-z0-9-]+/).map(trimDashes))) {
       if (!/^[a-z]{4}[a-z-]*$/.test(w) || GENERIC.has(w)) continue;
       const hit = stemList.filter(([, p]) => p === w || p.startsWith(w));
       if (hit.length === 1 && !have.has((hit[0] as readonly [string, string])[0])) named.add((hit[0] as readonly [string, string])[0]);
     }
     if (!ids.length && !competing.length && !dgood.length) problems.push({ code: 'NO_REF', line: n, message: `${ref} names no criterion id` });
-    const file = stem !== undefined ? (specPaths(stem).length === 1 ? specPaths(stem)[0] as string : cleanSource(/[A-Za-z0-9._/-]+\.md/i.exec(whereClean)?.[0] ?? '') ?? `${stem}.md`) : undefined, ln = lineNo(whereClean);
+    const file = stem !== undefined ? (specPaths(stem).length === 1 ? specPaths(stem)[0] as string : cleanSource(mdPathIn(whereClean)) ?? `${stem}.md`) : undefined, ln = lineNo(whereClean);
     const to = [...r.ids.values()].flat();
     const node: Node = {
       id: newId('finding', `${here}/${ref}`), kind: 'conflict', ref, origin: 'erratum', state: 'open', derivation: 'extracted',

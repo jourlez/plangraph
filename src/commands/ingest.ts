@@ -302,12 +302,13 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
       if (list) list.push([key, String(task)]); else byPlan.set(plan, [[key, String(task)]]);
     }
   }
-  const rc = requirementsConfig(ctx), idp = rc.id_pattern, cl = SP.coverageLabels(rc.coverage_labels === undefined ? [...SP.DEFAULT_COVERAGE_LABELS] : rc.coverage_labels);
+  // without the config key the default labels are read in their bold form only (`**Covers:** CA1`); the plain forms need the owner's list
+  const rc = requirementsConfig(ctx), idp = rc.id_pattern, cl = SP.coverageLabels(rc.coverage_labels === undefined ? [] : rc.coverage_labels);
   { // `Alias: X` in a criterion's text (lib/ingest/alias.ts): the same criterion under another ref
     const { aliasesOf } = await import('../../lib/ingest/alias.ts'), textOf = new Map((reqRows ?? []).map((r) => [str(r.id), r.text] as const));
     for (const q of requirements) { const t = textOf.get(q.id); const a = typeof t === 'string' && q.ref !== undefined && /alias|also\s+known|tambi/i.test(t) ? aliasesOf(t, q.ref, typeof idp === 'string' && SP.idPatternUsable(idp) ? idp : undefined) : []; if (a.length) q.aliases = a; }
   }
-  const planOpts = { ...(typeof idp === 'string' ? { idPattern: idp } : {}), ...(cl.labels.length ? { coverageLabels: cl.labels } : {}) };
+  const planOpts = { ...(typeof idp === 'string' ? { idPattern: idp } : {}), ...(cl.labels.length ? { coverageLabels: cl.labels } : {}), ...(rc.coverage_labels === undefined ? { boldLabels: SP.DEFAULT_COVERAGE_LABELS } : {}) };
   const lineTasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]>; stems?: Record<string, string[]> }> = [];
   const tasks: Array<{ key: string; plan: string; coverage: string[]; enabling: boolean; specPaths: string[]; labels?: Record<string, string[]>; stems?: Record<string, string[]> }> = [], read = new Set<string>(), failed = new Set<string>(), noRefs: string[] = [], say: string[] = [];
   const notes: Array<{ key: string; ref: string }> = [], planLines: string[] = []; // plan paths and keys come from stored data: printed inside the fence

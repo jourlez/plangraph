@@ -23,7 +23,8 @@ const EXT = '(?:tsx?|jsx?|mjs|cjs|md|json|ya?ml|sql|prisma|sh|css|html|toml|txt)
 export function filesNamed(text: string): string[] {
   const out = new Set<string>();
   const ok = (t: string): boolean => t.length <= 200 && !t.includes('..') && !t.startsWith('/') && !/^[a-z]+:\/\//i.test(t) && (new RegExp(`\\.${EXT}$`, 'i').test(t) || (t.includes('/') && /^[A-Za-z0-9@._/-]+$/.test(t)));
-  for (const m of text.matchAll(/`([^`\s]+)`/g)) { const t = (m[1] as string).replace(/^\.\//, '').replace(/[.,;:]+$/, ''); if (ok(t) && /[A-Za-z]/.test(t)) out.add(t); }
+  // trailing `.,;:` dropped by a loop: linear, unlike /[.,;:]+$/ on a long token
+  for (const m of text.matchAll(/`([^`\s]+)`/g)) { let t = (m[1] as string).replace(/^\.\//, ''), e = t.length; while (e > 0 && '.,;:'.includes(t[e - 1] as string)) e--; t = t.slice(0, e); if (ok(t) && /[A-Za-z]/.test(t)) out.add(t); }
   for (const m of text.matchAll(new RegExp(`(?<![A-Za-z0-9@._/-])([A-Za-z0-9@._-]+(?:/[A-Za-z0-9@._-]+)+\\.${EXT})(?![A-Za-z0-9_/-])`, 'gi'))) if (!(m[1] as string).split('/').some((x) => x === '..' || x === '.')) out.add(m[1] as string);
   return [...out].sort().slice(0, 20);
 }

@@ -488,6 +488,42 @@ test('trace links a criterion cited only in a coverage table, and reports a row 
   assert.ok(f.out.some((l) => /^TABLE_ROW widget-sync\.md:\d+ NO_TASK$/.test(l)), f.out.join('\n'));
 });
 
+// a spec with CA1 to CA5 in place of a.md: 5 criteria there plus the 2 of b.md
+async function fiveFixture(opts: { config?: object } = {}) {
+  const f = await fixture(opts);
+  f.put('docs/specs/a.md', '# Widget Sync\n\n## Acceptance criteria\n\n- CA1: One.\n- CA2: Two.\n- CA3: Three.\n- CA4: Four.\n- CA5: Five.\n');
+  assert.equal(await run(f.ctx, ['requirements', 'docs/specs/a.md']), 0);
+  f.out.length = 0;
+  const reqs = openStore({ dir: f.dir, root: f.root }).readKind('requirement', { defaults: false });
+  const idOf = (ref: string) => String(reqs.find((r) => r.ref === ref && String(r.source).startsWith(`${A}#`))?.id);
+  return { ...f, idOf };
+}
+test('a priority table and a table inside a task body link nothing; a Criterion/Task table after the tasks still links (2.3.4)', async () => {
+  const f = await fiveFixture(), idOf = (ref: string, _s?: string) => f.idOf(ref);
+  const plan = '# Widget Sync Implementation Plan\n\n**Spec:** docs/specs/a.md\n\n---\n\n## Acceptance criteria by priority\n\n| Criterion | Priority |\n| --- | --- |\n| CA4 | 2 |\n| CA5 | 3 |\n\n'
+    + '### Task 1: Copy\n\n**Spec coverage:** CA1\n\n### Task 2: Coverage report screen\n\n**Spec coverage:** CA2\n\nThe screen shows:\n\n| Criterion | Task |\n| --- | --- |\n| CA3 | 1 |\n\n'
+    + '### Task 3: Later\n\n**Spec coverage:** CA3\n\n## Spec coverage\n\n| Criterion | Task |\n| --- | --- |\n| CA2 | 3 |\n';
+  f.put(PLAN_REL, plan);
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.equal(f.out[0], 'traced 4 link(s), 0 unresolved, 0 ambiguous; covered 3 of 7 requirement(s)', f.out.join('\n'));
+  const sat = f.links().filter((l) => l.rel === 'satisfies').map((l) => `${l.from}>${l.to}`).sort();
+  assert.deepEqual(sat, [`sp:widget-sync/1>${idOf('CA1', A)}`, `sp:widget-sync/2>${idOf('CA2', A)}`, `sp:widget-sync/3>${idOf('CA2', A)}`, `sp:widget-sync/3>${idOf('CA3', A)}`].sort(), 'no CA4, CA5 from priorities; no task 1 > CA3 from the task body table');
+  assert.ok(f.out.some((l) => /^TABLE_ROW widget-sync\.md:\d+ NO_HEADER$/.test(l)), 'the priority rows are reported, not linked');
+});
+
+test('without coverage_labels only the bold labels are read: a plain `Spec CA1 ...` sentence or `Covers: CA4` is prose (2.3.4)', async () => {
+  const plan = '# Widget Sync Implementation Plan\n\n**Spec:** docs/specs/a.md\n\n---\n\n### Task 1: Copy\n\n**Covers:** CA1\n\n### Task 2: Plumbing\n\n**Serves:** CA2\n\n### Task 3: Later\n\n**Spec:** CA3\n\n- Spec CA5 wording is ambiguous; ask the owner.\n\n### Task 4: Audit\n\nCovers: CA4\n';
+  const f = await fiveFixture();
+  f.put(PLAN_REL, plan);
+  assert.equal(await run(f.ctx, ['trace']), 0);
+  assert.equal(f.out[0], 'traced 3 link(s), 0 unresolved, 0 ambiguous; covered 3 of 7 requirement(s)', f.out.join('\n'));
+  assert.ok(!f.links().some((l) => l.rel === 'satisfies' && (l.to === f.idOf('CA5') || l.to === f.idOf('CA4'))), 'the plain forms are read only for configured labels');
+  const c = await fiveFixture({ config: { requirements: { coverage_labels: ['Covers', 'Serves', 'Spec'] } } });
+  c.put(PLAN_REL, plan);
+  assert.equal(await run(c.ctx, ['trace']), 0);
+  assert.equal(c.out[0], 'traced 5 link(s), 0 unresolved, 0 ambiguous; covered 5 of 7 requirement(s)', 'configured labels keep the plain forms (with and without a colon)');
+});
+
 // ---- code evidence ----
 test('trace reports which covered criteria are cited in the files their tasks list and marks the link', async () => {
   const f = await fixture();

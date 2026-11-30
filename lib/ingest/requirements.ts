@@ -12,6 +12,7 @@ import type { Node } from '../store2/pg.ts';
 import { MAX_DOC_BYTES, cleanSource, type IngestProblem } from './adr.ts';
 import { refProblem } from '../schema.ts';
 import { regexSafe } from '../regexsafe.ts';
+import { atxHeading } from './heading.ts';
 
 /** `ref` is set on problems about one criterion (a valid ref, so printable as is): ID_COLLISION, EMPTY_TEXT and RANGE_ROW; on BAD_REF it is the
  * id-shaped token the pattern refused (letters, digits, `.` and `-` only, at most 64 characters). */
@@ -237,10 +238,10 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     if (l.startsWith('```') || l.startsWith('~~~')) { flushPara(); fence = !fence; continue; }
     if (fence) continue;
     if (fed) { flushPara(); continue; } // the criterion's own paragraph ends here (held until its block closes)
-    const h = /^(#{1,6})\s+(.*?)\s*#*$/.exec(l);
+    const h = atxHeading(l, 1, 6, { closeWs: false }); // linear (lib/ingest/heading.ts), as `^(#{1,6})\s+(.*?)\s*#*$` read it
     if (h) {
       flushPara();
-      const level = (h[1] as string).length, title = h[2] as string;
+      const level = h.level, title = h.text;
       if (critLevel && level <= critLevel) closeCrit();
       anchor = slug(title);
       // criteria only: the H1 seed and the heading test read the NFC form, so an NFD copy of a spec (`Módulo` as o + U+0301) keeps its

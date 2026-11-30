@@ -206,3 +206,17 @@ test('census --json with a bad documents key: the whole stdout parses and names 
   assert.deepEqual(env.data.badConfig, ['documents']);
   assert.ok(run('ingest', 'census').stdout.split('\n').includes('BAD_CONFIG documents'));
 });
+
+// 2.3.4: headings are read by a linear scan (lib/ingest/heading.ts) with the results of the regexes it replaced
+test('atxHeading reads level, text and a closing # run like the old heading regexes', async () => {
+  const { atxHeading } = await import('../lib/ingest/heading.ts');
+  assert.deepEqual(atxHeading('## Title ##', 2, 6), { level: 2, text: 'Title' });
+  assert.deepEqual(atxHeading('## Title ##  ', 1, 6, { closeWs: false }), { level: 2, text: 'Title ##' }, 'without closeWs a space after the run stays text');
+  assert.deepEqual(atxHeading('   # Errata', 1, 3, { indent: 3 }), { level: 1, text: 'Errata' });
+  assert.equal(atxHeading('    # Code', 1, 3, { indent: 3 }), null, 'four spaces of indent is not a heading');
+  assert.equal(atxHeading('####### seven', 1, 6), null);
+  assert.equal(atxHeading('#NoSpace', 1, 6), null);
+  assert.deepEqual(atxHeading('##   ', 2, 6), { level: 2, text: '' });
+  assert.equal(atxHeading('# Ti\rtle', 1, 6), null, 'a line break inside the text was never a heading');
+  kindIs('docs/x.md', 'errata', `#${' '.repeat(3000)}\n# Errata`);
+});

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { parsePlan, parseLedger } from '../lib/integrations/superpowers.ts';
 import { parseRequirementsDoc } from '../lib/ingest/requirements.ts';
+import { classify } from '../lib/ingest/classify.ts';
 import { scaling } from './helpers/perf.ts';
 
 const T1 = '\n### Task 1: x\n';
@@ -66,6 +67,14 @@ const FAMILIES: Record<string, (n: number) => unknown> = {
   tableCell: (n) => parsePlan(`# P\n### Task 1: x\n## Spec coverage\n| CA1 | ${'1 a '.repeat(n / 4)} |\n`, 'p.md'),
   tableSegments: (n) => parsePlan(`# P\n### Task 1: x\n## Spec coverage\n| CA1 | ${'1 x; '.repeat(n / 5)} |\n`, 'p.md'),
   tableRows: (n) => parsePlan(`# P\n### Task 1: x\n## Spec coverage\n${'| CA1 | 1 |\n'.repeat(n / 12)}`, 'p.md'),
+  // 2.3.4: the separator test was a cubic regex (`^\s*\|?[\s:|-]+\|?\s*$`): spaces, a pipe, spaces and a letter under a coverage heading
+  tableSepSpaces: (n) => parsePlan(`# P\n### Task 1: x\n## Coverage\n${' '.repeat(n)}|${' '.repeat(n)}x\n`, 'p.md'),
+  tableSepDashes: (n) => parsePlan(`# P\n### Task 1: x\n## Coverage\n| ${'- '.repeat(n / 2)}|${' -'.repeat(n / 2)} x\n`, 'p.md'),
+  tableSepPipes: (n) => parsePlan(`# P\n### Task 1: x\n## Coverage\n${'| '.repeat(n / 2)}x\n${'|-'.repeat(n / 2)}\n${'| '.repeat(n / 2)}CA1\n`, 'p.md'),
+  tableHeaderWide: (n) => parsePlan(`# P\n### Task 1: x\n## Coverage\n| Criterion | ${'(x '.repeat(n / 3)}) |\n| --- | --- |\n| CA1 | 1 |\n`, 'p.md'),
+  // 2.3.4: the classifier's first-heading test was quadratic (`(.+?)\s*#*\s*$`) on a long run of spaces
+  classifyHeadSpaces: (n) => classify('docs/x.md', `# a${' '.repeat(n)}x\r`),
+  classifyHeadHashes: (n) => classify('docs/x.md', `# a${' #'.repeat(n / 2)}x\r`),
   ledgerDots: (n) => parseLedger(`Task ${'1.'.repeat(n / 2)}`, 'l'),
   ledgerTabs: (n) => parseLedger(`Task${'\t'.repeat(n)}1: complete`, 'l'),
   ledgerId: (n) => parseLedger(`# SDD ledger \u2014 plan: a${' '.repeat(n)}b\n`, 'l'),
@@ -78,6 +87,25 @@ for (const [name, fn] of Object.entries(FAMILIES)) {
     assert.ok(s.ratio < s.maxRatio, `${name} scaling ratio ${s.ratio.toFixed(1)} (${s.small.toFixed(1)} ms at n, ${s.large.toFixed(1)} ms at 4n; linear ~4, quadratic ~16)`);
   });
 }
+
+// 2.3.4: a hostile table line under a coverage heading (3000 spaces, a pipe, 3000 spaces, a letter; and 16 KiB variants) took 26 s in
+// `ingest plan` (minutes at 16 KiB). The whole CLI run now ends well inside 2 s, in a child process with a kill timer (a hang fails at 20 s).
+test('a hostile coverage-table line: ingest plan finishes in under 2 s', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-table-redos-')));
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-table-redos-data-'));
+  try {
+    const BIN = path.join(import.meta.dirname, '..', 'bin', 'plangraph');
+    const pg = (...a: string[]) => spawnSync(process.execPath, [BIN, ...a], { cwd: root, encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL', env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: data } });
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    assert.equal(pg('setup', 'init').status, 0);
+    fs.mkdirSync(path.join(root, 'docs/superpowers/plans'), { recursive: true });
+    const lines = [`${' '.repeat(3000)}|${' '.repeat(3000)}x`, `${' '.repeat(8192)}|${' '.repeat(8192)}x`, `|${' -'.repeat(8192)}|x`, `${'| '.repeat(8192)}x`];
+    fs.writeFileSync(path.join(root, 'docs/superpowers/plans/hostile-table.md'), `# Hostile Table\n\n### Task 1: One\n\nx\n\n## Coverage\n\n${lines.join('\n')}\n`);
+    const t0 = performance.now(), r = pg('ingest', 'plan', 'docs/superpowers/plans/hostile-table.md'), ms = performance.now() - t0;
+    assert.equal(r.status, 0, `${r.stderr}${r.signal ?? ''}`);
+    assert.ok(ms < 2000, `ingest plan took ${ms.toFixed(0)} ms`);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(data, { recursive: true, force: true }); }
+});
 
 // C3: a configured pattern that backtracks exponentially (`(a+)+$`) is refused before it is compiled, so a hostile 400-character spec line
 // and plan coverage line cost nothing: the whole CLI run (ingest requirements, then ingest trace) ends well inside 1 s each, in a child

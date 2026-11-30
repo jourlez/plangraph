@@ -4,6 +4,7 @@
 // printed (map, context, brief), not here. The only thing this parser guarantees is that `source` is a repo path, never a URL.
 import { newId } from '../store2/layout.ts';
 import type { Node } from '../store2/pg.ts';
+import { atxHeading } from './heading.ts';
 
 export const MAX_DOC_BYTES = 256 * 1024;
 export interface IngestProblem { code: 'TOO_LARGE' | 'SOURCE_URL' | 'NOT_ADR'; message: string }
@@ -46,8 +47,8 @@ function sections(lines: string[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
   let cur: string[] | null = null;
   for (const l of lines) {
-    const h = /^#{2,6}\s+(.*?)\s*#*\s*$/.exec(l);
-    if (h) { cur = []; if (!out.has((h[1] as string).toLowerCase())) out.set((h[1] as string).toLowerCase(), cur); } else if (cur) cur.push(l);
+    const h = atxHeading(l, 2, 6); // linear (lib/ingest/heading.ts), as `^#{2,6}\s+(.*?)\s*#*\s*$` read it
+    if (h) { cur = []; if (!out.has(h.text.toLowerCase())) out.set(h.text.toLowerCase(), cur); } else if (cur) cur.push(l);
   }
   return out;
 }
@@ -66,7 +67,7 @@ export function parseAdrDoc(text: string, path: string): AdrResult {
   const head = rest.find((l) => /^#\s+\S/.test(l));
   if (head === undefined) return { node: null, problems: [{ code: 'NOT_ADR', message: 'no title heading' }] };
   const problems: IngestProblem[] = [];
-  const title = head.replace(/^#\s+/, '').replace(/\s*#*\s*$/, '').replace(/^(?:ADR[-\s]?)?\d+[.:)]\s*/i, '').trim();
+  const title = (atxHeading(head, 1, 1)?.text ?? '').replace(/^(?:ADR[-\s]?)?\d+[.:)]\s*/i, '').trim(); // the closing `#` run dropped by a linear scan
   const sec = sections(rest), body = rest.join('\n');
   const firstLine = (k: string): string => (sec.get(k) ?? []).map((l) => l.trim()).find(Boolean) ?? '';
   const { status, by } = normStatus(fm.status?.[0] || firstLine('status') || /^[*-]?\s*Status:\s*(.+)$/im.exec(body)?.[1] || '');

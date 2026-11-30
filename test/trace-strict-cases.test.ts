@@ -112,17 +112,39 @@ test('`T3`, `Task 1 and Task 2`, and a status cell between the refs and the task
 test('a title cell, the tasks, then the refs cell is read; two refs cells or two task cells in a row are not guessed', () => {
   const ok = rowsOf('| Story | Tasks | Criteria |\n| --- | --- | --- |\n| H1 title | 1, 2 | CA5 |\n');
   assert.deepEqual(ok.rows.map((r) => r.task), ['1', '2']);
-  const bad = rowsOf('| A | B | C | D |\n| --- | --- | --- | --- |\n| CA5 | 1 | CA6 | 2 |\n| CA7 | text | 1 | 2 |\n');
+  const bad = rowsOf('| CA | Tasks | CA | Tasks |\n| --- | --- | --- | --- |\n| CA5 | 1 | CA6 | 2 |\n| CA7 | text | 1 | 2 |\n');
   assert.equal(bad.unreadable.length, 1, 'the CA5/CA6 row is read pairwise as before; the row with a text cell and two task cells is not guessed');
   assert.equal(bad.why?.[bad.unreadable[0] as number], 'NOT_ADJACENT');
 });
 test('an unreadable row carries a reason: SCOPE_LETTER, TASK_PROSE, NO_TASK', () => {
-  const t = rowsOf('| X | Y |\n| --- | --- |\n| S CA5, R CA6 | 1 |\n| CA7 | see Task 9 of the other plan |\n| CA8 | nothing |\n');
+  const t = rowsOf('| Criterion | Tasks |\n| --- | --- |\n| S CA5, R CA6 | 1 |\n| CA7 | see Task 9 of the other plan |\n| CA8 | nothing |\n');
   const why = t.unreadable.map((n) => t.why?.[n]);
   assert.deepEqual(why, ['SCOPE_LETTER', 'TASK_PROSE', 'NO_TASK']);
 });
 test('a plan with every row readable carries no `why`', () => {
-  assert.equal(rowsOf('| X | Y |\n| --- | --- |\n| CA1 | 1 |\n').why, undefined);
+  assert.equal(rowsOf('| Criterion | Tasks |\n| --- | --- |\n| CA1 | 1 |\n').why, undefined);
+});
+
+// ---- tables need a task column and a criteria column (2.3.4) ----
+test('a table without a task column header links nothing: its rows are NO_HEADER, a number under Priority is never a task', () => {
+  const t = rowsOf('| Criterion | Priority |\n| --- | --- |\n| CA4 | 2 |\n| CA5 | 3 |\n\n| X | Y |\n| --- | --- |\n| CA1 | 1 |\n\n| CA2 | 1 |\n');
+  assert.deepEqual(t.rows, []);
+  assert.deepEqual(t.unreadable.map((n) => t.why?.[n]), ['NO_HEADER', 'NO_HEADER', 'NO_HEADER', 'NO_HEADER'], 'a priority column, unnamed columns and a table with no header row');
+});
+test('a bare number under Phase, Sprint, Estimate or Points is never read, even next to a task column', () => {
+  const t = rowsOf('| Criterion | Phase | Points | Tasks |\n| --- | --- | --- | --- |\n| CA4 | 2 | 3 | 1 |\n');
+  assert.deepEqual(t.rows, [{ task: '1', refs: ['CA4'] }]);
+  assert.deepEqual(rowsOf('| Criterion | Sprint | Estimate |\n| --- | --- | --- |\n| CA4 | 2 | 3 |\n').rows, []);
+});
+test('a table inside a task body is never plan-level coverage, even under a coverage-like heading', () => {
+  const body = '# Gizmo Plan\n\n**Spec:** `docs/specs/sprocket-rules.md`\n\n### Task 1: One\n\nx\n\n### Task 2: Coverage report screen\n\n| Criterion | Task |\n| --- | --- |\n| CA3 | 1 |\n\n#### Coverage mapping\n\n| Criterion | Task |\n| --- | --- |\n| CA4 | 1 |\n\n### Task 3: Three\n\nx\n\n## Spec coverage\n\n| Criterion | Task |\n| --- | --- |\n| CA5 | 3 |\n';
+  const t = parsePlan(body, 'docs/superpowers/plans/gizmo.md').tableCoverage;
+  assert.deepEqual(t.rows, [{ task: '3', refs: ['CA5'] }], 'only the table after the tasks');
+  assert.deepEqual(t.unreadable, []);
+});
+test('header names: a trailing note, Task(s), Spec item, CA, Story, Needs and an arrow column are read', () => {
+  const t = rowsOf('| CA (2026-10-30) | Task(s) | Spec item | → task | Story | Plan tasks |\n| --- | --- | --- | --- | --- | --- |\n| CA1 | 1 | CA2 | T2 | CA3 | 3 |\n');
+  assert.deepEqual(t.rows.map((r) => `${r.task}:${r.refs.join('+')}`), ['1:CA1', '2:CA2', '3:CA3']);
 });
 
 // ---- whole-repository evidence ----
