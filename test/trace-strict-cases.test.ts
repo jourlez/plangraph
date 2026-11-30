@@ -136,8 +136,8 @@ test('a bare number under Phase, Sprint, Estimate or Points is never read, even 
   assert.deepEqual(t.rows, [{ task: '1', refs: ['CA4'] }]);
   assert.deepEqual(rowsOf('| Criterion | Sprint | Estimate |\n| --- | --- | --- |\n| CA4 | 2 | 3 |\n').rows, []);
 });
-test('a table inside a task body is never plan-level coverage, even under a coverage-like heading', () => {
-  const body = '# Gizmo Plan\n\n**Spec:** `docs/specs/sprocket-rules.md`\n\n### Task 1: One\n\nx\n\n### Task 2: Coverage report screen\n\n| Criterion | Task |\n| --- | --- |\n| CA3 | 1 |\n\n#### Coverage mapping\n\n| Criterion | Task |\n| --- | --- |\n| CA4 | 1 |\n\n### Task 3: Three\n\nx\n\n## Spec coverage\n\n| Criterion | Task |\n| --- | --- |\n| CA5 | 3 |\n';
+test('a table inside a task body is never plan-level coverage, even under a mapping sub-heading (a heading that starts with Coverage ends the body)', () => {
+  const body = '# Gizmo Plan\n\n**Spec:** `docs/specs/sprocket-rules.md`\n\n### Task 1: One\n\nx\n\n### Task 2: Coverage report screen\n\n| Criterion | Task |\n| --- | --- |\n| CA3 | 1 |\n\n#### Mapping of criteria\n\n| Criterion | Task |\n| --- | --- |\n| CA4 | 1 |\n\n### Task 3: Three\n\nx\n\n## Spec coverage\n\n| Criterion | Task |\n| --- | --- |\n| CA5 | 3 |\n';
   const t = parsePlan(body, 'docs/superpowers/plans/gizmo.md').tableCoverage;
   assert.deepEqual(t.rows, [{ task: '3', refs: ['CA5'] }], 'only the table after the tasks');
   assert.deepEqual(t.unreadable, []);

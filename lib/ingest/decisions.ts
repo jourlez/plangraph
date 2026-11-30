@@ -12,7 +12,7 @@ import { ROW_MAX, criteriaOf, knownStems, refsInDetailed, resolveRefs, specOf, s
 
 /** `ref` is the decision id ('' for a generated entry that names none). `gen`: a generated entry (`- [text](specs/stem.md#anchor) **Title.** ...`): its spec stem, the link fragment, the cite as a repo path, the text of the entry (scanned, never stored) and the marker phrase. */
 export interface ListRow { ref: string; title: string; statusText: string; cite: string /* generated entry: the href as written */; line: number; gen?: { fragment: string; text: string; decided: boolean; held: boolean; titleSeed: string; bodySeed: string } }
-export interface DecisionProblem { code: 'TOO_LARGE' | 'DUP_REF' | 'UNKNOWN_REF' | 'AMBIGUOUS_REF' | 'NO_LINK' | 'ROW_TOO_LONG' | 'BAD_HREF'; ref?: string; line?: number; message: string }
+export interface DecisionProblem { code: 'TOO_LARGE' | 'UNREAD_ID' | 'DUP_REF' | 'UNKNOWN_REF' | 'AMBIGUOUS_REF' | 'NO_LINK' | 'ROW_TOO_LONG' | 'BAD_HREF'; ref?: string; line?: number; message: string }
 /** `generated`: the list has generated entries and was read whole (nothing too long, not too large): the caller may drop nodes of this list that this parse no longer makes. */
 export interface DecisionList { nodes: Node[]; problems: DecisionProblem[]; rows: number; generated: boolean }
 
@@ -45,9 +45,14 @@ function cells(line: string): string[] {
   return out.map((c) => c.trim());
 }
 
-/** The rows of a decisions-made list: table rows whose first cell is an id, and bullets that start with one. Never throws. */
-export function parseDecisionRows(text: string, fmt: DecisionFormat = DEFAULT_DECISION_FORMAT): { rows: ListRow[]; dups: string[]; long: number[] } {
-  const rows: ListRow[] = [], dups: string[] = [], long: number[] = [], seen = new Set<string>();
+/** A token shaped like a decision id (one to three capitals, an optional `-`, digits): a table row or bullet that starts with one the id pattern
+ *  refuses is UNREAD_ID, so a list numbered `K1` under the default pattern is said, not skipped silently. Criteria ids (`CA1`, `AC-1`) are not. */
+const ID_SHAPE = /^[A-Z]{1,3}-?\d{1,6}$/, CRIT_SHAPE = /^(?:CA|AC)-?\d/;
+const UNREAD_BULLET = /^(?:[-*+]|\d{1,3}[.)])[ \t]+\**([A-Z]{1,3}-?\d{1,6})(?![A-Za-z0-9])/;
+/** The rows of a decisions-made list: table rows whose first cell is an id, and bullets that start with one; `unread` the rows that start
+ *  with an id-shaped token the pattern refuses. Never throws. */
+export function parseDecisionRows(text: string, fmt: DecisionFormat = DEFAULT_DECISION_FORMAT): { rows: ListRow[]; dups: string[]; long: number[]; unread: Array<{ line: number; token: string }> } {
+  const rows: ListRow[] = [], dups: string[] = [], long: number[] = [], seen = new Set<string>(), unread: Array<{ line: number; token: string }> = [];
   let cols = { title: 1, status: 2, cite: 3 };
   const put = (r: ListRow): void => { if (seen.has(r.ref)) { dups.push(r.ref); return; } seen.add(r.ref); rows.push(r); };
   let fence = false;
@@ -75,13 +80,14 @@ export function parseDecisionRows(text: string, fmt: DecisionFormat = DEFAULT_DE
     if (l.startsWith('|')) {
       const c = cells(l), first = tidy(c[0] ?? '');
       if (fmt.id.test(first)) { put({ ref: first, title: tidy(c[cols.title] ?? ''), statusText: tidy(c[cols.status] ?? ''), cite: tidy(c[cols.cite] ?? ''), line: i + 1 }); return; }
+      if (ID_SHAPE.test(first) && !CRIT_SHAPE.test(first)) { unread.push({ line: i + 1, token: first }); return; } // an id the pattern refuses (`K1` under the default): said, never silent
       const idx = (re: RegExp): number => c.findIndex((x, k) => k > 0 && re.test(x.toLowerCase()));
       const t = idx(/t[ií]tulo|title|decisi[oó]n|decision/), s = idx(/estado|status/), f = idx(/fuente|source|origen|spec|l[ií]nea|line/);
       if (t > 0 || s > 0 || f > 0) cols = { title: t > 0 ? t : 1, status: s > 0 ? s : 2, cite: f > 0 ? f : 3 };
       return;
     }
     const b = fmt.bullet.exec(l);
-    if (!b) return;
+    if (!b) { const u = UNREAD_BULLET.exec(l)?.[1]; if (u !== undefined && !CRIT_SHAPE.test(u)) unread.push({ line: i + 1, token: u }); return; }
     const rest = l.slice(b[0].length), st = /\b(?:estado|status)\s*:\s*([^;|—–]+)/i.exec(rest);
     // the cite label and all after it. As `label\s*:.*$` read it, only a label after the last U+2028/U+2029 reaches the end of the line, so the
     // search starts there: one linear pass (the regex retried every earlier label to the end of the line: quadratic)
@@ -92,7 +98,7 @@ export function parseDecisionRows(text: string, fmt: DecisionFormat = DEFAULT_DE
     const titleEnd = dropEnd(title, /[\s;|—–-]/);
     put({ ref: b[1] as string, title: tidy(titleEnd), statusText: tidy(st?.[1] ?? ''), cite: tidy(cite), line: i + 1 });
   });
-  return { rows, dups, long };
+  return { rows, dups, long, unread };
 }
 
 /** Whether a text is a decisions-made list by content: id rows (table or bullets) or generated entries (a link with a fragment, answered or not). A plain index of links to documents has neither. */
@@ -162,7 +168,8 @@ function genNode(row: ListRow, seed: string, stem: string, cite: string | null, 
 /** Read one decisions-made list. `reqs` are the stored requirements (criteria with a ref). `path` is the repo path of the list. */
 export function parseDecisionsList(text: string, path: string, reqs: readonly ReqLite[] = [], fmt: DecisionFormat = DEFAULT_DECISION_FORMAT): DecisionList {
   if (Buffer.byteLength(text) > MAX_DOC_BYTES) return { nodes: [], rows: 0, generated: false, problems: [{ code: 'TOO_LARGE', message: `decisions list over ${MAX_DOC_BYTES / 1024} KiB: not read` }] };
-  const { rows, dups, long } = parseDecisionRows(text, fmt), problems: DecisionProblem[] = [...dups.map((r) => ({ code: 'DUP_REF' as const, ref: r, message: 'an id repeats in the list: the first row is kept' })), ...long.map((n) => ({ code: 'ROW_TOO_LONG' as const, line: n, message: `row over ${ROW_MAX} characters: not read` }))];
+  const { rows, dups, long, unread } = parseDecisionRows(text, fmt), problems: DecisionProblem[] = [...dups.map((r) => ({ code: 'DUP_REF' as const, ref: r, message: 'an id repeats in the list: the first row is kept' })), ...long.map((n) => ({ code: 'ROW_TOO_LONG' as const, line: n, message: `row over ${ROW_MAX} characters: not read` })),
+    ...unread.map((u) => ({ code: 'UNREAD_ID' as const, ref: u.token, line: u.line, message: `${u.token} is not a decision id under decisions.id_pattern: the row is not read (set the pattern)` }))];
   const stems = knownStems(reqs), crit = criteriaOf(reqs), source = cleanSource(path), here = source ?? path;
   const nodes: Node[] = [];
   const specs = new Set(reqs.filter((r) => typeof r.source === 'string').map((r) => specOf(r.source as string))), dir = here.includes('/') ? here.slice(0, here.lastIndexOf('/')) : '';

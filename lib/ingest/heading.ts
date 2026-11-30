@@ -8,8 +8,9 @@ const breaks = (s: string): boolean => { for (let k = 0; k < s.length; k++) { co
 /** `line` as an ATX heading of level `min` to `max`: its level and text, or null. The same result as the regex
  *  `^\s{0,indent}#{min,max}\s+(.*?)<close>$`, where `<close>` is `\s*#*\s*` (closing `#` run with spaces on both sides dropped) or, with
  *  `closeWs: false`, `\s*#*` (a space after the closing run is kept as text). `indent` is how many leading whitespace characters are allowed
- *  (default 0). A heading with no text gives `text: ''`. */
-export function atxHeading(line: string, min: number, max: number, opts: { indent?: number; closeWs?: boolean } = {}): { level: number; text: string } | null {
+ *  (default 0). A heading with no text gives `text: ''`. `keepBreaks`: a CR, U+2028 or U+2029 inside the text is kept (the ADR title strip,
+ *  `replace(/\s*#*\s*$/, '')`, never refused them) instead of giving null. */
+export function atxHeading(line: string, min: number, max: number, opts: { indent?: number; closeWs?: boolean; keepBreaks?: boolean } = {}): { level: number; text: string } | null {
   let i = 0; while (i < (opts.indent ?? 0) && ws(line[i])) i++;
   let h = 0; while (line[i + h] === '#') h++;
   if (h < min || h > max || !ws(line[i + h])) return null;
@@ -20,5 +21,5 @@ export function atxHeading(line: string, min: number, max: number, opts: { inden
   while (e > 0 && c[e - 1] === '#') e--;
   while (e > 0 && ws(c[e - 1])) e--;
   const text = c.slice(0, e);
-  return breaks(text) ? null : { level: h, text };
+  return !opts.keepBreaks && breaks(text) ? null : { level: h, text };
 }
