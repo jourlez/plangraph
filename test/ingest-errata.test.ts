@@ -3,7 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readNodeKind, updateNodes } from '../lib/ingest/write.ts';
 import { checkStore } from '../lib/store2/check.ts';
-import { CONFLICT_RE, parseErrata } from '../lib/ingest/errata.ts';
+import * as E from '../lib/ingest/errata.ts';
+import { readDecisionFormat } from '../lib/ingest/formats.ts';
+const { CONFLICT_RE } = E;
+/** These tests use K and D decision ids: a project shape, set through decisions.id_pattern. */
+const KD = readDecisionFormat({ decisions: { id_pattern: '[KD]\\d+' } }).fmt;
+const parseErrata = (t: string, p: string, r: Parameters<typeof E.parseErrata>[2] = [], d: Parameters<typeof E.parseErrata>[3] = [], o: Parameters<typeof E.parseErrata>[4] = {}) => E.parseErrata(t, p, r, d, { decisionFormat: KD, ...o });
 import { fixture } from './helpers/doc-readers.ts';
 
 const ERRATA = `# Fe de erratas
@@ -261,11 +266,11 @@ test('an errata table is read by its first column, whatever the file; ids are st
 });
 
 test('parseErrata: a generic word (plan) never names a spec by prefix; a prefix of fewer than 4 letters or of two stems names none', () => {
-  const reqs = [{ id: 'a', ref: 'CA1', source: 'docs/specs/planificacion-urbana.md#x' }, { id: 'b', ref: 'CA1', source: 'docs/specs/recaudacion-tributaria.md#x' }, { id: 'c', ref: 'CA1', source: 'docs/specs/recaudacion-especial.md#x' }, { id: 'd', ref: 'CA1', source: 'docs/specs/urbanismo.md#x' }];
+  const reqs = [{ id: 'a', ref: 'CA1', source: 'docs/specs/planner-widgets.md#x' }, { id: 'b', ref: 'CA1', source: 'docs/specs/gadget-billing.md#x' }, { id: 'c', ref: 'CA1', source: 'docs/specs/gadget-special.md#x' }, { id: 'd', ref: 'CA1', source: 'docs/specs/sprocket.md#x' }];
   const t = (where: string) => parseErrata(`| # | Where | Wrong | Correct |\n|---|---|---|---|\n| E1 | ${where} | x | y |\n`, 'docs/r.md', reqs).nodes[0]?.refs;
   assert.deepEqual(t('plan notes'), []);
-  assert.deepEqual(t('recaud notes'), [], 'two stems share the prefix');
-  assert.deepEqual(t('urb notes'), [], 'three letters');
-  assert.deepEqual(t('Urbanismo notes'), ['spec:urbanismo']);
-  assert.deepEqual(t('recaudacion-t notes'), ['spec:recaudacion-tributaria']);
+  assert.deepEqual(t('gadg notes'), [], 'two stems share the prefix');
+  assert.deepEqual(t('spr notes'), [], 'three letters');
+  assert.deepEqual(t('Sprocket notes'), ['spec:sprocket']);
+  assert.deepEqual(t('gadget-b notes'), ['spec:gadget-billing']);
 });

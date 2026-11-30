@@ -337,3 +337,50 @@ test('flow status shows the verdict label and counts', async () => {
   assert.deepEqual(d.verdicts, { 'met, no test': 1 });
   assert.deepEqual(d.requirements.map((r) => [r.id, r.verdict]), [['R-1', 'met, no test'], ['R-2', undefined]]);
 });
+
+// ---- 2.3.3: --file optional for missing and unverified, line ranges, several values ----
+test('--file is required for met and partial, optional for missing and unverified', () => {
+  const f = fixture();
+  assert.throws(() => rec(f.ctx, ['R-aaa111', 'met'], { by: 'ana' }), /needs --file/);
+  assert.throws(() => rec(f.ctx, ['R-aaa111', 'partial'], { by: 'ana' }), /needs --file/);
+  assert.equal(nodes(f.dir).length, 0);
+  assert.equal(rec(f.ctx, ['R-aaa111', 'missing'], { by: 'ana' }), 0);
+  assert.equal(rec(f.ctx, ['R-aaa111', 'unverified'], { by: 'bo' }), 0);
+  assert.equal(nodes(f.dir).length, 2);
+  assert.ok(nodes(f.dir).every((n) => (n as { file?: string }).file === undefined));
+});
+test('a line range F:A-B is stored as written; a bad range is refused', () => {
+  const f = fixture();
+  assert.equal(rec(f.ctx, ['R-aaa111', 'met'], { file: 'src/a.ts:3-9', by: 'ana' }), 0);
+  assert.equal((nodes(f.dir)[0] as { file?: string }).file, 'src/a.ts:3-9');
+  assert.ok(f.out.some((l) => l.includes('src/a.ts:3-9')), 'shown in the output');
+  assert.equal(rec(f.ctx, ['R-aaa111', 'met'], { file: 'src/a.ts:7-7', by: 'bo' }), 0, 'A equal to B');
+  for (const bad of ['src/a.ts:9-3', 'src/a.ts:0-3', 'src/a.ts:1-1000001', 'src/a.ts:3-', 'src/a.ts:-3']) assert.throws(() => rec(f.ctx, ['R-aaa111', 'met'], { file: bad, by: 'cy' }), /line range|line must|not a file/, bad);
+  assert.equal(rec(f.ctx, ['R-aaa111', 'met'], { file: 'src/a.ts:1-1000000', by: 'di' }), 0, 'the cap itself is allowed');
+  assert.equal(nodes(f.dir).length, 3);
+});
+test('--file and --test take up to 5 comma or semicolon separated values, each confined to the repository', () => {
+  const f = fixture();
+  assert.equal(rec(f.ctx, ['R-aaa111', 'met'], { file: 'src/a.ts:1-2, src/a.ts:9; src/a.ts', test: 'src/a.ts,src/a.ts:4', by: 'ana' }), 0);
+  const n = nodes(f.dir)[0] as { file?: string; test?: string };
+  assert.equal(n.file, 'src/a.ts:1-2; src/a.ts:9; src/a.ts'); assert.equal(n.test, 'src/a.ts; src/a.ts:4');
+  assert.ok(f.out.some((l) => l.includes('src/a.ts:1-2; src/a.ts:9; src/a.ts')) && f.out.some((l) => l.includes('src/a.ts; src/a.ts:4')), 'all values are shown');
+  const before = nodes(f.dir).length;
+  assert.throws(() => rec(f.ctx, ['R-aaa111', 'met'], { file: 'src/a.ts,../outside.txt', by: 'bo' }), /repository path|\.\./, 'a path escaping the repository in the second element');
+  assert.throws(() => rec(f.ctx, ['R-aaa111', 'met'], { file: 'src/a.ts', test: 'src/a.ts;/etc/hosts', by: 'bo' }), /repository path/);
+  assert.throws(() => rec(f.ctx, ['R-aaa111', 'met'], { file: 'src/a.ts,src/none.ts', by: 'bo' }), /not a file in the repository/);
+  assert.throws(() => rec(f.ctx, ['R-aaa111', 'met'], { file: 'src/a.ts,src/a.ts,src/a.ts,src/a.ts,src/a.ts,src/a.ts', by: 'bo' }), /at most 5/);
+  assert.throws(() => rec(f.ctx, ['R-aaa111', 'met'], { file: 'src/a.ts,,src/a.ts', by: 'bo' }), /empty value/);
+  assert.equal(nodes(f.dir).length, before, 'nothing written by a refused call');
+});
+test('a file name with a comma is one path; two files given with a separator and a space are two; a separator without a space splits when no whole name exists', () => {
+  const f = fixture();
+  fs.writeFileSync(path.join(f.root, 'src/plan, v2.md'), 'x'); fs.writeFileSync(path.join(f.root, 'src/b.ts'), 'x');
+  assert.equal(rec(f.ctx, ['R-aaa111', 'met'], { file: 'src/plan, v2.md', by: 'ana' }), 0);
+  assert.equal((nodes(f.dir)[0] as { file?: string }).file, 'src/plan, v2.md');
+  assert.equal(rec(f.ctx, ['R-aaa111', 'met'], { file: 'src/a.ts, src/b.ts', by: 'bo' }), 0);
+  assert.equal((nodes(f.dir).find((n) => (n as { by?: string }).by === 'bo') as { file?: string }).file, 'src/a.ts; src/b.ts');
+  assert.equal(rec(f.ctx, ['R-aaa111', 'met'], { file: 'src/a.ts,src/b.ts', by: 'cy' }), 0);
+  assert.equal((nodes(f.dir).find((n) => (n as { by?: string }).by === 'cy') as { file?: string }).file, 'src/a.ts; src/b.ts');
+  assert.throws(() => rec(f.ctx, ['R-aaa111', 'met'], { file: 'src/a.ts, ../x', by: 'di' }), /repository path|\.\./);
+});

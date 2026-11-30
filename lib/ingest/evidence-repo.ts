@@ -1,7 +1,7 @@
 // Whole-repository evidence for criteria (`ingest trace`): which files of the repository cite a criterion, split into code, test and doc. Pure
 // apart from the injected `read`: the caller lists the files and reads them (confined to the repository). Report only: a citation proves that a
 // file names the criterion, not that it does what the criterion says.
-// A file cites a criterion by its qualified id: a ref with a project prefix (`PAT-CA20`) that one criterion holds; a stem-qualified ref
+// A file cites a criterion by its qualified id: a ref with a project prefix (`PIX-CA20`) that one criterion holds; a stem-qualified ref
 // (`gadget-rules:CA66`, the qualifier reduced to a stem as trace does; a known stem that does not hold the ref credits nobody); or a bare ref that one
 // criterion holds, or, when several specs hold it, that the file's path or text pairs, as a whole word, with exactly one of their spec stems. Pass every
 // criterion, covered or not: a bare ref another spec holds is then seen as shared. A bare ref that stays ambiguous is not counted.
@@ -33,7 +33,7 @@ const isPrefixedRef = (ref: string): boolean => /^[A-Z][A-Z0-9]{1,5}-[A-Z]/.test
 const stemOf = (spec: string): string => { const b = spec.slice(spec.lastIndexOf('/') + 1); return (/\.md$/i.test(b) ? b.slice(0, -3) : b).toLowerCase(); };
 
 const stemRes = new Map<string, RegExp>();
-/** A stem as a whole word (`rules` is not in `rulesets` or `urbanism-rules`), lowercase text. */
+/** A stem as a whole word (`rules` is not in `rulesets` or `sprocket-rules`), lowercase text. */
 function stemRe(st: string): RegExp { let r = stemRes.get(st); if (!r) { r = new RegExp(`(?<![a-z0-9_-])${esc(st)}(?![a-z0-9_-])`); if (stemRes.size < 5000) stemRes.set(st, r); } return r; }
 
 /** The class of a repo-relative path for evidence, or null when the file is not scanned. */

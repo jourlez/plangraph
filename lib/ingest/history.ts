@@ -7,6 +7,11 @@ import { createHash } from 'node:crypto';
 import { oneLine } from '../sanitize.ts';
 import { parseRequirementsDoc } from './requirements.ts';
 import type { CriteriaOpts } from './requirements.ts';
+import { readHistoryIds } from './formats.ts';
+
+/** Criteria options plus the decision and errata ids read from messages and texts (config decisions.id_pattern and errata.id_pattern; see readHistoryIds). */
+export type HistoryOpts = CriteriaOpts & { ids?: { re: RegExp; tickets: boolean } };
+const DEFAULT_IDS = readHistoryIds({});
 
 export const CHANGES = ['added', 'reworded', 'moved', 'renumbered', 'removed'] as const;
 export type Change = (typeof CHANGES)[number];
@@ -19,7 +24,7 @@ export interface FileHistory { criteria: Record<string, Revision[]>; candidates:
 
 const NEAR = 0.8; // token overlap from which a vanished ref and a new ref read as one criterion
 export const PAIR_BUDGET = 50_000; // added x removed pairs compared per commit; beyond it no more candidates are looked for (CUT_PAIRS)
-const TICKET = /\b[A-Z][A-Z0-9]{1,9}-\d+\b/g, DECISION = /\b[KDE]\d{1,4}\b/g, KEEP = 5;
+const TICKET = /\b[A-Z][A-Z0-9]{1,9}-\d+\b/g, KEEP = 5;
 
 export const hashText = (t: string): string => createHash('sha256').update(t).digest('hex').slice(0, 16);
 const tokens = (t: string): Set<string> => new Set(t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
@@ -29,7 +34,8 @@ const overlap = (x: ReadonlySet<string>, y: ReadonlySet<string>): number => {
   return both / (x.size + y.size - both);
 };
 export const similarity = (a: string, b: string): number => overlap(tokens(a), tokens(b));
-const uniq = (s: string, re: RegExp): string[] => [...new Set(s.match(re) ?? [])].sort().slice(0, KEEP);
+const TICKET_SHAPE = /^[A-Z][A-Z0-9]{1,9}-\d+$/;
+const uniq = (s: string, re: RegExp, not?: RegExp): string[] => [...new Set(s.match(re) ?? [])].filter((x) => !not?.test(x)).sort().slice(0, KEEP);
 const cmpS = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The stem of a spec path: the file name without directories and extension, the name `--spec` takes. */
@@ -49,7 +55,8 @@ export function criteriaOf(text: string | null, path: string, opts: CriteriaOpts
 
 /** Incremental history of one spec file: `add` takes one snapshot (oldest first) and keeps only the criteria of the last one, so the texts of a long history never sit in memory together.
  * Refs index a null-prototype object: a ref named `__proto__` or `constructor` is an ordinary key. */
-export function fileHistoryBuilder(spec: string, opts: CriteriaOpts = {}, pairBudget: number = PAIR_BUDGET) {
+export function fileHistoryBuilder(spec: string, opts: HistoryOpts = {}, pairBudget: number = PAIR_BUDGET) {
+  const ids = opts.ids ?? DEFAULT_IDS;
   const criteria: Record<string, Revision[]> = Object.create(null) as Record<string, Revision[]>, candidates: RenumberCandidate[] = [], problems: string[] = [];
   let prev = new Map<string, string>(), prevPath: string | undefined, cutSaid = false;
   const push = (ref: string, r: Revision): void => { (criteria[ref] ??= []).push(r); };
@@ -57,7 +64,7 @@ export function fileHistoryBuilder(spec: string, opts: CriteriaOpts = {}, pairBu
     add(s: Snapshot): void {
       const cur = criteriaOf(s.text, s.path, opts), by = oneLine(s.by, 60), base = { commit: s.commit, date: s.date, ...(by ? { by } : {}) };
       const links = (text: string): Pick<Revision, 'tickets' | 'decisions'> => {
-        const tickets = uniq(s.message, TICKET), decisions = uniq(`${s.message}\n${text}`, DECISION);
+        const tickets = uniq(s.message, TICKET), decisions = uniq(`${s.message}\n${text}`, ids.re, ids.tickets ? TICKET_SHAPE : undefined);
         return { ...(tickets.length ? { tickets } : {}), ...(decisions.length ? { decisions } : {}) };
       };
       const added = [...cur.keys()].filter((r) => !prev.has(r)).sort(), gone = [...prev.keys()].filter((r) => !cur.has(r)).sort();
@@ -91,7 +98,7 @@ export function fileHistoryBuilder(spec: string, opts: CriteriaOpts = {}, pairBu
 }
 
 /** Revisions of every criterion of one spec file, from its snapshots (oldest first). Deterministic: the same snapshots give the same bytes. */
-export function buildFileHistory(spec: string, snaps: readonly Snapshot[], opts: CriteriaOpts = {}, pairBudget: number = PAIR_BUDGET): FileHistory {
+export function buildFileHistory(spec: string, snaps: readonly Snapshot[], opts: HistoryOpts = {}, pairBudget: number = PAIR_BUDGET): FileHistory {
   const b = fileHistoryBuilder(spec, opts, pairBudget);
   for (const s of snaps) b.add(s);
   return b.done();

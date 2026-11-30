@@ -692,10 +692,10 @@ test('a trailing hyphen is not part of the id', () => {
 
 test('expandCoverage reads criteria ids, ranges, prefixes and the enabling line', () => {
   assert.deepEqual(expandCoverage('H1, H5; CA3, CA10, CA52'), { refs: ['CA10', 'CA3', 'CA52'], enabling: false, capped: false });
-  assert.deepEqual(expandCoverage('LIC-CA3, LIC-CA4').refs, ['LIC-CA3', 'LIC-CA4']);
+  assert.deepEqual(expandCoverage('LUX-CA3, LUX-CA4').refs, ['LUX-CA3', 'LUX-CA4']);
   assert.deepEqual(expandCoverage('CA7\u2013CA9').refs, ['CA7', 'CA8', 'CA9']);
   assert.deepEqual(expandCoverage('CA7-CA9').refs, ['CA7', 'CA8', 'CA9']);
-  assert.deepEqual(expandCoverage('LIC-CA3\u2013LIC-CA5').refs, ['LIC-CA3', 'LIC-CA4', 'LIC-CA5']);
+  assert.deepEqual(expandCoverage('LUX-CA3\u2013LUX-CA5').refs, ['LUX-CA3', 'LUX-CA4', 'LUX-CA5']);
   const big = expandCoverage('CA1\u2013CA99999999');
   assert.equal(big.capped, true);
   assert.ok(big.refs.length <= 200);
@@ -741,7 +741,7 @@ test('parsePlan reads coverage with a configured id pattern; the default call is
 });
 
 test('expandCoverage reads an id with one trailing lowercase letter; only numeric ranges expand', () => {
-  assert.deepEqual(expandCoverage('CA24a, LIC-CA2a, H3').refs, ['CA24a', 'LIC-CA2a']);
+  assert.deepEqual(expandCoverage('CA24a, LUX-CA2a, H3').refs, ['CA24a', 'LUX-CA2a']);
   assert.deepEqual(expandCoverage('CA24a–CA24c').refs, ['CA24a', 'CA24c']);
   assert.deepEqual(expandCoverage('CA24–CA24a').refs, ['CA24', 'CA24a']);
   assert.deepEqual(expandCoverage('CA3–CA5, CA7ab').refs, ['CA3', 'CA4', 'CA5']);
@@ -750,7 +750,7 @@ test('expandCoverage reads an id with one trailing lowercase letter; only numeri
 // ---- spec-qualified refs (`<spec-stem>:CA66`) ----
 test('expandCoverage keeps a spec-file-stem qualifier on the ref', () => {
   assert.deepEqual(expandCoverage('gadget-rules:CA66, CA1'), { refs: ['CA1', 'gadget-rules:CA66'], enabling: false, capped: false });
-  assert.deepEqual(expandCoverage('gadget-rules:PAT-CA1').refs, ['gadget-rules:PAT-CA1']);
+  assert.deepEqual(expandCoverage('gadget-rules:PIX-CA1').refs, ['gadget-rules:PIX-CA1']);
   assert.deepEqual(expandCoverage('gadget_rules.v2:CA3').refs, ['gadget_rules.v2:CA3']);
   assert.deepEqual(expandCoverage('gadget-rules:CA1\u2013CA3').refs, ['gadget-rules:CA1', 'gadget-rules:CA2', 'gadget-rules:CA3']);
   assert.deepEqual(expandCoverage('see gadget-rules:CA4; CA5').refs, ['CA5', 'gadget-rules:CA4']);
@@ -898,39 +898,39 @@ test('Consumes names a task by its bare id only when the token is exactly a task
 });
 
 // ---- wave 4: a plan that names several specs labels its coverage refs by a leading spec word (rule R-b1) ----
-const RES = 'gestion-integral-residuos', TRA = 'tramites-en-linea-integral';
+const RES = 'gadget-integral-widgets', TRA = 'modulos-en-linea-integral';
 const MULTI = (...lines: string[]) => `# P\n\n**Spec:** docs/specs/${RES}.md, docs/specs/${TRA}.md\n\n### Task 1: x\n\n${lines.map((l) => `**Spec coverage:** ${l}`).join('\n')}\n`;
 const labelsOf = (...lines: string[]) => parsePlan(MULTI(...lines), PLAN_REL).tasks[0]?.coverageSpecs;
 test('R-b1: a leading spec word labels the refs of its segment and the following ones (shape A, a range inherits the label)', () => {
-  const p = parsePlan(MULTI('Residuos H48, H51; rules 36, 39; CA60, CA61–CA62.'), PLAN_REL);
+  const p = parsePlan(MULTI('Widgets H48, H51; rules 36, 39; CA60, CA61–CA62.'), PLAN_REL);
   assert.deepEqual(p.tasks[0]?.coverage, ['CA60', 'CA61', 'CA62'], 'coverage is unchanged');
   assert.deepEqual(p.tasks[0]?.coverageSpecs, { CA60: [RES], CA61: [RES], CA62: [RES] });
 });
 test('R-b1: the spec word may change mid-line; a ref under two labels gets both stems (shape B)', () => {
-  assert.deepEqual(labelsOf('residuos H46, rules 35; CA58, CA81; Trámites rule 37, CA80, CA82.'), { CA58: [RES], CA81: [RES], CA80: [TRA], CA82: [TRA] }, 'accents ignored: trámites names tramites-en-linea-integral');
-  assert.deepEqual(labelsOf('tramites H36; CA70, CA82; residuos H47; CA59, CA70, CA82'), { CA70: [RES, TRA], CA82: [RES, TRA], CA59: [RES] });
+  assert.deepEqual(labelsOf('widgets H46, rules 35; CA58, CA81; Módulos rule 37, CA80, CA82.'), { CA58: [RES], CA81: [RES], CA80: [TRA], CA82: [TRA] }, 'accents ignored: módulos names modulos-en-linea-integral');
+  assert.deepEqual(labelsOf('modulos H36; CA70, CA82; widgets H47; CA59, CA70, CA82'), { CA70: [RES, TRA], CA82: [RES, TRA], CA59: [RES] });
   assert.deepEqual(labelsOf('linea CA1'), { CA1: [TRA] }, 'any whole stem word, not only the first');
 });
 test('2.1.1: a parenthesised spec word labels the refs before it in its segment, back to the previous label or the segment start (shape C)', () => {
-  assert.deepEqual(labelsOf('CA60, CA61, CA70, CA73 (residuos); CA62, CA63, CA64, CA67 (trámites).'), { CA60: [RES], CA61: [RES], CA70: [RES], CA73: [RES], CA62: [TRA], CA63: [TRA], CA64: [TRA], CA67: [TRA] });
-  assert.deepEqual(labelsOf('CA82 (residuos), CA61, CA75 (trámites).'), { CA82: [RES], CA61: [TRA], CA75: [TRA] }, 'a ref binds to the closest following label');
-  assert.deepEqual(labelsOf('CA70 (residuos); CA70 (tramites)'), { CA70: [RES, TRA] }, 'a ref labelled for both specs');
-  assert.deepEqual(labelsOf('CA1 (part one), CA2 (residuos)'), { CA1: [RES], CA2: [RES] }, 'a note without a spec word is not a label');
-  assert.deepEqual(labelsOf('CA1 (residuos) CA2'), { CA1: [RES] }, 'a ref after the last label of its segment is not labelled by it');
-  assert.deepEqual(labelsOf('residuos H1; CA60 (tramites); CA61'), { CA60: [TRA] }, 'the label does not carry forward, and the segment still stops the leading-word carry');
-  assert.deepEqual(labelsOf('residuos H1; CA60 (tramites); CA61; tramites CA62'), { CA60: [TRA], CA62: [TRA] }, 'a new leading word labels again');
-  assert.equal(labelsOf('residuos CA1 (tramites)'), undefined, 'a leading word and a parenthesised word that disagree: no label');
-  assert.deepEqual(labelsOf('residuos CA1 (Residuos)'), { CA1: [RES] }, 'they agree');
+  assert.deepEqual(labelsOf('CA60, CA61, CA70, CA73 (widgets); CA62, CA63, CA64, CA67 (módulos).'), { CA60: [RES], CA61: [RES], CA70: [RES], CA73: [RES], CA62: [TRA], CA63: [TRA], CA64: [TRA], CA67: [TRA] });
+  assert.deepEqual(labelsOf('CA82 (widgets), CA61, CA75 (módulos).'), { CA82: [RES], CA61: [TRA], CA75: [TRA] }, 'a ref binds to the closest following label');
+  assert.deepEqual(labelsOf('CA70 (widgets); CA70 (modulos)'), { CA70: [RES, TRA] }, 'a ref labelled for both specs');
+  assert.deepEqual(labelsOf('CA1 (part one), CA2 (widgets)'), { CA1: [RES], CA2: [RES] }, 'a note without a spec word is not a label');
+  assert.deepEqual(labelsOf('CA1 (widgets) CA2'), { CA1: [RES] }, 'a ref after the last label of its segment is not labelled by it');
+  assert.deepEqual(labelsOf('widgets H1; CA60 (modulos); CA61'), { CA60: [TRA] }, 'the label does not carry forward, and the segment still stops the leading-word carry');
+  assert.deepEqual(labelsOf('widgets H1; CA60 (modulos); CA61; modulos CA62'), { CA60: [TRA], CA62: [TRA] }, 'a new leading word labels again');
+  assert.equal(labelsOf('widgets CA1 (modulos)'), undefined, 'a leading word and a parenthesised word that disagree: no label');
+  assert.deepEqual(labelsOf('widgets CA1 (Widgets)'), { CA1: [RES] }, 'they agree');
 });
 test('2.1.1: a parenthesised word that names two specs or none, or a note that does not start with a spec word, labels nothing', () => {
   assert.equal(labelsOf('CA1 (integral)'), undefined, 'a word of both stems');
-  assert.deepEqual(labelsOf('CA1 (integral), CA2 (residuos)'), { CA2: [RES] }, 'it still ends the span of the next label');
+  assert.deepEqual(labelsOf('CA1 (integral), CA2 (widgets)'), { CA2: [RES] }, 'it still ends the span of the next label');
   assert.equal(labelsOf('CA1 (rules)'), undefined);
-  assert.equal(labelsOf('CA1 (moved from residuos)'), undefined);
-  assert.equal(labelsOf('CA1 (residuos y tramites)'), undefined, 'two specs in one note');
+  assert.equal(labelsOf('CA1 (moved from widgets)'), undefined);
+  assert.equal(labelsOf('CA1 (widgets y modulos)'), undefined, 'two specs in one note');
   assert.equal(labelsOf('CA1 (en)'), undefined, 'a short word');
-  assert.deepEqual(labelsOf('CA1 (residuos, CA2 later)'), { CA1: [RES] }, 'a ref inside the note stays a note');
-  const one = parsePlan(`# P\n\n**Spec:** docs/specs/${RES}.md\n\n### Task 1: x\n\n**Spec coverage:** CA60, CA61 (residuos); CA62 (trámites)\n`, PLAN_REL);
+  assert.deepEqual(labelsOf('CA1 (widgets, CA2 later)'), { CA1: [RES] }, 'a ref inside the note stays a note');
+  const one = parsePlan(`# P\n\n**Spec:** docs/specs/${RES}.md\n\n### Task 1: x\n\n**Spec coverage:** CA60, CA61 (widgets); CA62 (módulos)\n`, PLAN_REL);
   assert.deepEqual(one.tasks[0]?.coverage, ['CA60', 'CA61', 'CA62']);
   assert.ok(!('coverageSpecs' in (one.tasks[0] as object)), 'a plan that names one spec reads as before');
 });
@@ -939,21 +939,21 @@ test('R-b1: short, unknown or shared words label nothing; a 2-match word stops t
   assert.equal(labelsOf('en CA1'), undefined, 'a stem word shorter than 4 letters');
   assert.equal(labelsOf('rules CA1'), undefined);
   assert.equal(labelsOf('integral CA1'), undefined, 'a word of both stems');
-  assert.deepEqual(labelsOf('residuos CA1; integral CA2; CA3'), { CA1: [RES] });
-  assert.equal(labelsOf('CA1x residuos CA1'), undefined, 'the word must lead the segment');
+  assert.deepEqual(labelsOf('widgets CA1; integral CA2; CA3'), { CA1: [RES] });
+  assert.equal(labelsOf('CA1x widgets CA1'), undefined, 'the word must lead the segment');
 });
 test('R-b1: a ref also named without a label stays unlabelled; qualified refs and notes get no entry', () => {
-  assert.equal(labelsOf('residuos CA1', 'CA1'), undefined, 'a second coverage line starts unlabelled');
-  assert.deepEqual(labelsOf('residuos CA1', 'tramites CA1'), { CA1: [RES, TRA] });
-  assert.deepEqual(labelsOf(`residuos ${TRA}:CA5, CA6 (CA7 later)`), { CA6: [RES] });
-  assert.equal(labelsOf('none directly (enabling: residuos CA1)'), undefined);
+  assert.equal(labelsOf('widgets CA1', 'CA1'), undefined, 'a second coverage line starts unlabelled');
+  assert.deepEqual(labelsOf('widgets CA1', 'modulos CA1'), { CA1: [RES, TRA] });
+  assert.deepEqual(labelsOf(`widgets ${TRA}:CA5, CA6 (CA7 later)`), { CA6: [RES] });
+  assert.equal(labelsOf('none directly (enabling: widgets CA1)'), undefined);
 });
 test('R-b1: a plan that names one spec, or none, gets no labels', () => {
-  const one = parsePlan(`# P\n\n**Spec:** docs/specs/${RES}.md\n\n### Task 1: x\n\n**Spec coverage:** residuos CA1\n`, PLAN_REL);
+  const one = parsePlan(`# P\n\n**Spec:** docs/specs/${RES}.md\n\n### Task 1: x\n\n**Spec coverage:** widgets CA1\n`, PLAN_REL);
   assert.ok(!('coverageSpecs' in (one.tasks[0] as object)));
-  const none = parsePlan('# P\n\n### Task 1: x\n\n**Spec coverage:** residuos CA1\n', PLAN_REL);
+  const none = parsePlan('# P\n\n### Task 1: x\n\n**Spec coverage:** widgets CA1\n', PLAN_REL);
   assert.ok(!('coverageSpecs' in (none.tasks[0] as object)));
-  const twice = parsePlan(`# P\n\n**Spec:** docs/specs/${RES}.md, docs/specs/${TRA}.md\n\n### Task 1: x\n\n- Spec: residuos CA1; CA2\n`, PLAN_REL, { coverageLabels: ['Spec'] });
+  const twice = parsePlan(`# P\n\n**Spec:** docs/specs/${RES}.md, docs/specs/${TRA}.md\n\n### Task 1: x\n\n- Spec: widgets CA1; CA2\n`, PLAN_REL, { coverageLabels: ['Spec'] });
   assert.deepEqual(twice.tasks[0]?.coverageSpecs, { CA1: [RES], CA2: [RES] }, 'a configured plain label reads the same way');
 });
 
@@ -988,14 +988,14 @@ test('parsePlan records a hyphenated word of 8 or more characters right before a
   const p = parsePlan(NOCOLON(
     '**Spec coverage:** CA1, widget-ledger CA36: prose',
     '**Spec coverage:** CA36; Widget-Ledger CA36–CA37',
-    '**Spec coverage:** a-b CA1, widgetledger CA2, (widget-ledger CA3), widget-ledger:CA4, gadget-rules LIC-CA2',
+    '**Spec coverage:** a-b CA1, widgetledger CA2, (widget-ledger CA3), widget-ledger:CA4, gadget-rules LUX-CA2',
     '**Spec coverage:** CA1, CA2',
   ), PLAN_REL);
   assert.deepEqual(p.tasks[0]?.coverage, ['CA1', 'CA36']);
   assert.deepEqual(p.tasks[0]?.coverageWords, { CA36: ['widget-ledger'] });
   assert.deepEqual(p.tasks[1]?.coverageWords, { CA36: ['', 'widget-ledger'], CA37: ['widget-ledger'] }, 'lowercased; a range keeps the word; a bare mention adds an empty word');
-  assert.deepEqual(p.tasks[2]?.coverage, ['CA1', 'CA2', 'LIC-CA2', 'widget-ledger:CA4']);
-  assert.deepEqual(p.tasks[2]?.coverageWords, { 'LIC-CA2': ['gadget-rules'] }, 'short, unhyphenated, noted and qualified refs get no word');
+  assert.deepEqual(p.tasks[2]?.coverage, ['CA1', 'CA2', 'LUX-CA2', 'widget-ledger:CA4']);
+  assert.deepEqual(p.tasks[2]?.coverageWords, { 'LUX-CA2': ['gadget-rules'] }, 'short, unhyphenated, noted and qualified refs get no word');
   assert.ok(!('coverageWords' in (p.tasks[3] as object)), 'a task without such text has no field');
 });
 
@@ -1045,10 +1045,10 @@ test('a task cell that is a task number and prose maps the refs before it', () =
 test('a prose cell that starts with an unknown number is not a task cell', () => {
   assert.deepEqual(parsePlan(TBL_PLAN('| CA57 | 99 test «x» |'), 'p.md').tableCoverage.rows, []);
 });
-test('a table row whose first cell is a spec word (`servicios`) carries that spec stem', () => {
-  const plan = '# T Implementation Plan\n\n**Spec:** `docs/specs/servicios-con-contrato.md` and `docs/specs/gestion-residuos.md`\n\n### Task 5: A\n\nx\n\n### Task 18: B\n\nx\n\n## Spec ids → tasks\n\n| Spec | Criteria | Tasks |\n| --- | --- | --- |\n| servicios | H49 / CA62, CA63 | 5, 18 |\n| residuos | H31 / CA62 | 5 |\n| nothing | H1 / CA70 | 5 |\n';
+test('a table row whose first cell is a spec word (`gizmo`) carries that spec stem', () => {
+  const plan = '# T Implementation Plan\n\n**Spec:** `docs/specs/gizmo-service-plan.md` and `docs/specs/gadget-widgets.md`\n\n### Task 5: A\n\nx\n\n### Task 18: B\n\nx\n\n## Spec ids → tasks\n\n| Spec | Criteria | Tasks |\n| --- | --- | --- |\n| gizmo | H49 / CA62, CA63 | 5, 18 |\n| widgets | H31 / CA62 | 5 |\n| nothing | H1 / CA70 | 5 |\n';
   const p = parsePlan(plan, 'p.md');
   assert.deepEqual(p.tableCoverage.rows, [
-    { task: '5', refs: ['CA62', 'CA63'], stem: 'servicios-con-contrato' }, { task: '18', refs: ['CA62', 'CA63'], stem: 'servicios-con-contrato' },
-    { task: '5', refs: ['CA62'], stem: 'gestion-residuos' }, { task: '5', refs: ['CA70'] }]);
+    { task: '5', refs: ['CA62', 'CA63'], stem: 'gizmo-service-plan' }, { task: '18', refs: ['CA62', 'CA63'], stem: 'gizmo-service-plan' },
+    { task: '5', refs: ['CA62'], stem: 'gadget-widgets' }, { task: '5', refs: ['CA70'] }]);
 });

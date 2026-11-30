@@ -3,7 +3,8 @@
 import { oneLine } from '../../lib/sanitize.ts';
 import { updateNodes } from '../../lib/ingest/write.ts';
 import { parseDecisionsList, mergeLinks } from '../../lib/ingest/decisions.ts';
-import { fenceBlock } from './shared.ts';
+import { readDecisionFormat } from '../../lib/ingest/formats.ts';
+import { fenceBlock, sayBadConfig } from './shared.ts';
 import type { Ctx } from '../context.ts';
 import type { Node } from '../../lib/store2/pg.ts';
 
@@ -11,13 +12,14 @@ const PER_CODE = 5;
 export const reqLite = (n: Node) => ({ id: n.id, ...(typeof n.ref === 'string' ? { ref: n.ref } : {}), ...(typeof n.source === 'string' ? { source: n.source } : {}), ...(typeof n.text === 'string' ? { text: n.text } : {}), ...(typeof n.scope === 'string' ? { scope: n.scope } : {}), ...(typeof n.status === 'string' ? { status: n.status } : {}) });
 
 export function ingestDecisionLists(ctx: Ctx, lists: ReadonlyArray<{ rel: string; text: string }>): void {
-  const c = { created: 0, changed: 0, same: 0 }, lines: string[] = [];
+  const c = { created: 0, changed: 0, same: 0 }, lines: string[] = [], { fmt, bad } = readDecisionFormat(ctx.config());
+  sayBadConfig(ctx, bad); // once per run: the key name only, the default is used
   let total = 0, linked = 0, withId = 0, linkedNodes = 0, pruned = 0;
   const by = new Map<string, string[]>();
   updateNodes(ctx, (t) => {
     const reqs = t.read('requirement').map(reqLite), old = new Map(t.read('decision').map((n) => [n.id, n] as const));
     for (const { rel, text } of lists) {
-      const r = parseDecisionsList(text, rel, reqs);
+      const r = parseDecisionsList(text, rel, reqs, fmt);
       for (const p of r.problems) { const l = by.get(p.code) ?? []; l.push(`${p.code} ${oneLine(rel, 100)}${p.line ? `:${p.line}` : ''}${p.ref ? ` ${oneLine(p.ref, 20)}` : ''}`); by.set(p.code, l); }
       for (const n of r.nodes) {
         const merged = mergeLinks(old.get(n.id), n, 'decision');

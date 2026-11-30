@@ -2,15 +2,14 @@
 // Pure: texts are handed in, nothing here touches the disk, the store, prints or exits; the command (src/commands/register-io.ts) does that.
 // Status words (Spanish and English, accents ignored) map to `open` or `done`; the original word is kept as `status_text`. A word that is not
 // known is UNKNOWN_STATUS: the item is kept open (never closed on a guess) and the problem is reported. Row text that names criteria through a
-// spec stem (`gadget-rules:CA12`, `gadget-rules CA12`) or a project prefix (`PAT-CA1`) is resolved by the ref resolver of `ingest trace`
+// spec stem (`gadget-rules:CA12`, `gadget-rules CA12`) or a project prefix (`PIX-CA1`) is resolved by the ref resolver of `ingest trace`
 // (resolveTrace); a ref that does not resolve is reported (UNRESOLVED_REF, AMBIGUOUS_REF), never linked. A bare ref with no spec named is
 // not looked for: without a spec it could mean any spec, and register ids have the same shape.
 import { resolveTrace } from './trace.ts';
 import type { TraceRequirement } from './trace.ts';
 import { oneLine } from '../sanitize.ts';
+import { DEFAULT_REGISTER_FORMAT, type RegisterFormat } from './formats.ts';
 
-export const ID_RE = /^(?:[A-Z]{2,5}-\d+|[A-Z]{1,5}-[A-Z]{1,2}\d+)$/; // `TES-02`, and an area letter with a kind letter: `R-Q1`, `CT-Q10`, `P-C3`
-const NEAR_ID_RE = /^(?:[A-Za-z]{2,5}-\d+|[A-Za-z]{1,5}-[A-Za-z]{1,3}\d+)[A-Za-z0-9._]*$/; // looks like an id but is not one (`tes-02`, `TES-02b`): UNREADABLE_ROW, never silently dropped
 export type RegStatus = 'open' | 'done';
 const strip = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
 const CLOSED = new Set(['RESOLVED', 'APPLIED', 'CLOSED', 'DONE', 'DECIDED', 'RESUELTO', 'RESUELTA', 'APLICADO', 'APLICADA', 'CERRADO', 'CERRADA', 'HECHO', 'DECIDIDO', 'DECIDIDA']);
@@ -59,7 +58,7 @@ const hasPipe = (l: string): boolean => l.includes('|') && l.length <= MAX_LINE 
  * is an alignment row (`---|---`), so a table without outer pipes counts. A row whose first cell is not an id (a header, a note row) says nothing;
  * a table that yields no row and no other problem is one UNREADABLE_ROW (at its first line). Tables inside code fences are not read.
  */
-export function parseRegister(text: string, file: string): { items: RegItem[]; problems: RegProblem[] } {
+export function parseRegister(text: string, file: string, fmt: RegisterFormat = DEFAULT_REGISTER_FORMAT): { items: RegItem[]; problems: RegProblem[] } {
   const items: RegItem[] = [], problems: RegProblem[] = [], lines = text.split('\n');
   let inFence = false;
   for (let n = 0; n < lines.length;) {
@@ -75,7 +74,7 @@ export function parseRegister(text: string, file: string): { items: RegItem[]; p
       for (let k = sepAt > 0 ? sepAt + 1 : 0; k < block.length; k++) {
         const ln = block[k] as string, cells = cellsOf(ln);
         if (isSep(cells)) continue;
-        rowOf(cells, ln, n + k + 1, head && head.length > 1 ? head : null, file, items, problems);
+        rowOf(cells, ln, n + k + 1, head && head.length > 1 ? head : null, file, items, problems, fmt);
       }
       if (items.length + problems.length === before) problems.push({ code: 'UNREADABLE_ROW', file, line: n + 1, detail: 'table without register rows' });
     }
@@ -83,11 +82,11 @@ export function parseRegister(text: string, file: string): { items: RegItem[]; p
   }
   return { items, problems };
 }
-function rowOf(cells: string[], raw: string, line: number, head: string[] | null, file: string, items: RegItem[], problems: RegProblem[]): void {
+function rowOf(cells: string[], raw: string, line: number, head: string[] | null, file: string, items: RegItem[], problems: RegProblem[], fmt: RegisterFormat): void {
   if (raw.length > MAX_LINE) { problems.push({ code: 'UNREADABLE_ROW', file, line }); return; }
   const id = plain(cells[0] ?? '');
-  if (!ID_RE.test(id)) {
-    if (NEAR_ID_RE.test(id) && head) problems.push({ code: 'UNREADABLE_ROW', file, line, ref: id.slice(0, 40) });
+  if (!fmt.id.test(id)) {
+    if (fmt.near.test(id) && head) problems.push({ code: 'UNREADABLE_ROW', file, line, ref: id.slice(0, 40) });
     return;
   }
   if (cells.length < 2 || cells.slice(1).every((c) => !plain(c))) { problems.push({ code: 'UNREADABLE_ROW', file, line, ref: id }); return; }

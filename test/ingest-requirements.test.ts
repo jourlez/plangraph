@@ -143,9 +143,9 @@ test('bullet criteria in Spanish become nodes with ref', () => {
 });
 
 test('table criteria use the first column as ref and the second as text', () => {
-  const doc = '# Pat Demo\n\n## Criterios de aceptación\n\n| ID | Criterio |\n|---|---|\n| PAT-CA1 | El parte se cierra. |\n| CA2 | Otro criterio. |\n';
+  const doc = '# Pix Demo\n\n## Criterios de aceptación\n\n| ID | Criterio |\n|---|---|\n| PIX-CA1 | El parte se cierra. |\n| CA2 | Otro criterio. |\n';
   const ns = parseRequirements(doc, D);
-  assert.deepEqual(ns.map((n) => [n.ref, n.text]), [['PAT-CA1', 'El parte se cierra.'], ['CA2', 'Otro criterio.']]);
+  assert.deepEqual(ns.map((n) => [n.ref, n.text]), [['PIX-CA1', 'El parte se cierra.'], ['CA2', 'Otro criterio.']]);
 });
 
 test('the id seed is the H1 slug plus the ref, hashed to 12 hex (criteria ids are longer than the 6-hex ids of other requirements)', () => {
@@ -334,9 +334,9 @@ test('a criteria_heading override replaces the numbered default; the near-miss c
 });
 
 // Wave 2A W4: one trailing lowercase letter is part of a criterion id.
-test('a criterion id may end in one lowercase letter (CA24a, PAT-CA2a); two letters stay a bad id', () => {
-  const r = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\n- **CA24 (H3).** Base.\n- **CA24a (H3).** Variante.\n- **LIC-CA2a (LIC-H1).** Licencia.\n| CA25b | Tabla. |\n', D);
-  assert.deepEqual(r.nodes.map((n) => [n.ref, n.text]), [['CA24', 'Base.'], ['CA24a', 'Variante.'], ['LIC-CA2a', 'Licencia.'], ['CA25b', 'Tabla.']]);
+test('a criterion id may end in one lowercase letter (CA24a, PIX-CA2a); two letters stay a bad id', () => {
+  const r = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\n- **CA24 (H3).** Base.\n- **CA24a (H3).** Variante.\n- **LUX-CA2a (LUX-H1).** Licencia.\n| CA25b | Tabla. |\n', D);
+  assert.deepEqual(r.nodes.map((n) => [n.ref, n.text]), [['CA24', 'Base.'], ['CA24a', 'Variante.'], ['LUX-CA2a', 'Licencia.'], ['CA25b', 'Tabla.']]);
   assert.deepEqual(r.problems, []);
   const two = parseRequirementsDoc('# Alfa\n\n## Criterios de aceptación\n\n- CA24ab: Dos letras.\n- CA1A: Mayúscula.\n', D);
   assert.deepEqual(two.nodes, []);
@@ -397,12 +397,12 @@ test('a sub-heading that names criteria inside a matched criteria section is not
 });
 
 // ---- wave 3 ----
-test('an id with two letters after a one-digit number (CA2ab, PAT-CA2ab) is reported as BAD_REF, not dropped silently; the row text is not echoed', () => {
-  const r = parseRequirementsDoc(doc3('- PAT-CA2ab: Texto secreto uno.\n- CA2ab: Texto secreto dos.\n- CA3: Tres.\n'), D);
+test('an id with two letters after a one-digit number (CA2ab, PIX-CA2ab) is reported as BAD_REF, not dropped silently; the row text is not echoed', () => {
+  const r = parseRequirementsDoc(doc3('- PIX-CA2ab: Texto secreto uno.\n- CA2ab: Texto secreto dos.\n- CA3: Tres.\n'), D);
   assert.deepEqual(r.nodes.map((n) => n.ref), ['CA3']);
   assert.deepEqual(r.problems.map((p) => [p.code, p.ref]), [['BAD_REF', undefined], ['BAD_REF', undefined]]);
   assert.ok(!JSON.stringify(r.problems).includes('secreto'), 'no row text in a problem');
-  assert.deepEqual(parseRequirementsDoc(doc3('- CA2a: Una letra.\n- PAT-CA2a: Otra.\n'), D).problems, [], 'one letter is still a valid id');
+  assert.deepEqual(parseRequirementsDoc(doc3('- CA2a: Una letra.\n- PIX-CA2a: Otra.\n'), D).problems, [], 'one letter is still a valid id');
 });
 
 test('a criterion bullet whose text wraps onto deeper-indented lines keeps the whole text, joined with one space (LF and CRLF)', () => {

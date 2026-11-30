@@ -99,7 +99,7 @@ function story() {
   const r = repo();
   r.put('.gitignore', '.plangraph/\n');
   r.put(SPEC, doc({ CA1: 'A widget is stored and a widget is listed by owner.', CA2: 'A widget can be listed.', CA3: T3 })); r.git('add', '-A'); r.commit('ECO-1: add widgets spec');
-  r.put(SPEC, doc({ CA1: 'A widget is stored and a widget is listed by owner.', CA2: 'A widget can be listed by owner.', CA3: T3 })); r.git('add', '-A'); r.commit('ECO-2: reword CA2 per K3');
+  r.put(SPEC, doc({ CA1: 'A widget is stored and a widget is listed by owner.', CA2: 'A widget can be listed by owner.', CA3: T3 })); r.git('add', '-A'); r.commit('ECO-2: reword CA2 per D3');
   r.put(SPEC, doc({ CA1: 'A widget is stored and a widget is listed by owner.', CA2: 'A widget can be listed by owner.', CA4: T3 })); r.git('add', '-A'); r.commit('renumber CA3');
   r.put(SPEC, doc({ CA1: 'A widget is stored.', CA1b: 'Listing by owner shows every widget of that owner, newest first.', CA2: 'A widget can be listed by owner.', CA4: T3 })); r.git('add', '-A'); r.commit('split CA1');
   r.put(SPEC, doc({ CA1: 'A widget is stored.', CA1b: 'Listing by owner shows every widget of that owner, newest first.', CA4: T3 })); r.git('add', '-A'); r.commit('drop CA2');
@@ -122,13 +122,13 @@ test('real repository: every change kind, tickets and decisions, a table per cri
   assert.deepEqual(kinds(c, 'CA3'), ['added', 'removed']);
   assert.deepEqual(kinds(c, 'CA4'), ['renumbered', 'moved']);
   assert.deepEqual(kinds(c, 'CA1b'), ['added', 'moved']);
-  assert.deepEqual(c.CA2?.[1]?.tickets, ['ECO-2']); assert.deepEqual(c.CA2?.[1]?.decisions, ['K3']);
+  assert.deepEqual(c.CA2?.[1]?.tickets, ['ECO-2']); assert.deepEqual(c.CA2?.[1]?.decisions, ['D3']);
   assert.ok(!bytes.includes('catalog'), 'criterion text is not stored');
   const b = r.run('ingest', 'history-reqs');
   assert.equal(b.status, 0); assert.equal(fs.readFileSync(file, 'utf8'), bytes, 'a second run writes the same bytes'); assert.equal(b.stdout, a.stdout);
   const show = r.run('ingest', 'history-reqs', 'CA2', '--spec', 'widgets');
   assert.equal(show.status, 0, show.stderr);
-  assert.match(show.stdout, /docs\/specs\/old\/widgets\.md CA2: 3 revision\(s\)/); assert.match(show.stdout, /reworded/); assert.match(show.stdout, /tickets ECO-2; decisions K3/);
+  assert.match(show.stdout, /docs\/specs\/old\/widgets\.md CA2: 3 revision\(s\)/); assert.match(show.stdout, /reworded/); assert.match(show.stdout, /tickets ECO-2; decisions D3/);
   assert.match(show.stdout, /<untrusted/);
   assert.match(r.run('ingest', 'history-reqs', 'CA2', '--spec', 'nope').stdout, /no history for CA2 in nope/);
   assert.notEqual(r.run('ingest', 'history-reqs', 'CA2;rm', '--spec', 'widgets').status, 0);

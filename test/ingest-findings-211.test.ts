@@ -93,7 +93,7 @@ test('B4: a shorthand after a coverage ref is reported whole as an unresolved re
 });
 test('C2: a ref never starts inside a longer id-shaped token; such a token is one unresolved ref', () => {
   assert.deepEqual(expandCoverage('GAD-413-AC-3').refs, ['GAD-413-AC-3']);
-  assert.deepEqual(expandCoverage('GAD413-AC-2, WID-AC-4, LIC-AC-7, PAT-CA1').refs, ['GAD413-AC-2', 'LIC-AC-7', 'PAT-CA1', 'WID-AC-4']);
+  assert.deepEqual(expandCoverage('GAD413-AC-2, WID-AC-4, LUX-AC-7, PIX-CA1').refs, ['GAD413-AC-2', 'LUX-AC-7', 'PIX-CA1', 'WID-AC-4']);
   assert.deepEqual(expandCoverage('AC-5-7, CA7–CA9, widget-ledger:CA12, x_CA4.').refs, ['AC-5', 'AC-6', 'AC-7', 'CA7', 'CA8', 'CA9', 'widget-ledger:CA12', 'x_CA4']);
   assert.deepEqual(expandCoverage('FR-1.1-3, FR-1.4–FR-1.5', 'FR-\\d+(?:\\.\\d+)*').refs, ['FR-1.1', 'FR-1.2', 'FR-1.3', 'FR-1.4', 'FR-1.5']);
   assert.deepEqual(expandCoverage('H26, 6.12, v2.1, ab-12').refs, [], 'id-shaped tokens without a ref inside are not refs');
@@ -274,23 +274,23 @@ test('2a: a ref right after a consumed ref and `-` or `.` is read as in 2.1.0; a
   assert.deepEqual(expandCoverage('CA3.CA4').refs, ['CA3', 'CA4']);
   assert.deepEqual(expandCoverage('CA1-CA3-CA5').refs, ['CA1', 'CA3', 'CA4', 'CA5'], 'as 2.1.0 read it');
   assert.deepEqual(expandCoverage('GAD-413-AC-3').refs, ['GAD-413-AC-3']);
-  assert.deepEqual(expandCoverage('(CA1), CA2; CA3/CA4, PAT-CA1, LIC-AC-7, AC-5-7, CA7–CA9, gadget-rules:CA12').refs, ['AC-5', 'AC-6', 'AC-7', 'CA2', 'CA3', 'CA4', 'CA7', 'CA8', 'CA9', 'LIC-AC-7', 'PAT-CA1', 'gadget-rules:CA12']);
+  assert.deepEqual(expandCoverage('(CA1), CA2; CA3/CA4, PIX-CA1, LUX-AC-7, AC-5-7, CA7–CA9, gadget-rules:CA12').refs, ['AC-5', 'AC-6', 'AC-7', 'CA2', 'CA3', 'CA4', 'CA7', 'CA8', 'CA9', 'LUX-AC-7', 'PIX-CA1', 'gadget-rules:CA12']);
   assert.deepEqual(expandCoverage('FR-1.1-3', 'FR-\\d+(?:\\.\\d+)*').refs, ['FR-1.1', 'FR-1.2', 'FR-1.3']);
 });
 test('2a: a prefixed ref and an en dash to the same id without the prefix is a range over the prefix; with a hyphen both ends stay refs', () => {
-  assert.deepEqual(expandCoverage('PAT-CA1–CA3').refs, ['PAT-CA1', 'PAT-CA2', 'PAT-CA3'], 'the bare end is not a ref of its own');
-  assert.deepEqual(expandCoverage('PAT-CA1-CA3').refs, ['CA3', 'PAT-CA1'], 'a hyphen: two refs, as 2.1.0 read it');
-  assert.deepEqual(expandCoverage('PAT-CA1 - CA3').refs, ['CA3', 'PAT-CA1']);
+  assert.deepEqual(expandCoverage('PIX-CA1–CA3').refs, ['PIX-CA1', 'PIX-CA2', 'PIX-CA3'], 'the bare end is not a ref of its own');
+  assert.deepEqual(expandCoverage('PIX-CA1-CA3').refs, ['CA3', 'PIX-CA1'], 'a hyphen: two refs, as 2.1.0 read it');
+  assert.deepEqual(expandCoverage('PIX-CA1 - CA3').refs, ['CA3', 'PIX-CA1']);
 });
 test('2a: differential: over generated lines of valid refs, every written ref is still read (2.1.0 read them all), except the bare end of a prefixed en-dash range', () => {
   let x = 7; const r = () => { x = (x * 1103515245 + 12345) % 2147483648; return x / 2147483648; };
-  const REFS = ['CA1', 'CA2', 'CA7', 'CA12', 'AC-3', 'AC-9', 'PAT-CA1', 'LIC-AC-7', 'CA24a'], SEP = [', ', '; ', ' ', '-', '.', '–', ' - ', ' / '];
+  const REFS = ['CA1', 'CA2', 'CA7', 'CA12', 'AC-3', 'AC-9', 'PIX-CA1', 'LUX-AC-7', 'CA24a'], SEP = [', ', '; ', ' ', '-', '.', '–', ' - ', ' / '];
   for (let n = 0; n < 400; n++) {
     const parts = Array.from({ length: 2 + Math.floor(r() * 5) }, () => REFS[Math.floor(r() * REFS.length)] as string);
     let line = parts[0] as string; const inherits = new Set<number>();
     parts.slice(1).forEach((p, i) => {
       const sep = SEP[Math.floor(r() * SEP.length)] as string, prev = parts[i] as string, pn = Number(/\d+$/.exec(prev)?.[0]), n = Number(/\d+$/.exec(p)?.[0]);
-      // `PAT-CA1–CA12`: a prefixed ref, an en dash and a ref with a higher number and the same id without the project prefix is one range (the second end drops the prefix), so that ref is not its own ref
+      // `PIX-CA1–CA12`: a prefixed ref, an en dash and a ref with a higher number and the same id without the project prefix is one range (the second end drops the prefix), so that ref is not its own ref
       const pre = (x: string): string => x.replace(/\d+$/, '');
       if (sep === '–' && n > pn && pre(prev).length > pre(p).length && pre(prev).endsWith(`-${pre(p)}`)) inherits.add(i + 1);
       line += `${sep}${p}`;

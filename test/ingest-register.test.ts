@@ -10,7 +10,7 @@ import { adoptPlanDir } from './helpers/plan-dir.ts';
 import { openStore } from '../lib/planstore.ts';
 
 const ES = ['| ID | Área | Decisión pendiente | Estado | Responsable |', '|----|------|--------------------|--------|-------------|',
-  '| TES-01 | Tesorería | Definir el cierre mensual | RESUELTO | Ana Prueba |', '| TES-02 | Tesorería | Definir la moneda del reporte, ver gadget-rules:CA2 | PARCIAL | |',
+  '| TES-01 | Módulo | Definir el cierre mensual | RESUELTO | Ana Prueba |', '| TES-02 | Módulo | Definir la moneda del reporte, ver gadget-rules:CA2 | PARCIAL | |',
   '| LEG-03 | Legal | Revisar el plazo legal | OPEN-LEGAL | Legal |', '| LEG-04 | Legal | Aplicar la reforma | APLICADO | |'].join('\n');
 const EN = ['| Id | Question | Status | Owner |', '| --- | --- | --- | --- |', '| ABC-1 | Pick the retention period | RESOLVED | Sam Example |', '| ABC-2 | Confirm the vendor | OPEN-OWNER | Sam Example |',
   '| ABC-3 | Apply the patch | APPLIED | |', '| ABC-4 | Review limits | PARTIAL | |', '| ABC-5 | Open item | Open | |'].join('\n');
@@ -118,10 +118,10 @@ test('a merged copy made of numbered prose (no ids) makes no second set: only th
 });
 
 // ---- refs ----
-const REQS = [{ id: 'r1', ref: 'CA1', source: 'docs/specs/gadget-rules.md#acceptance-criteria' }, { id: 'r2', ref: 'CA2', source: 'docs/specs/gadget-rules.md#acceptance-criteria' }, { id: 'r3', ref: 'CA2', source: 'docs/specs/other.md#acceptance-criteria' }, { id: 'r4', ref: 'PAT-CA1', source: 'docs/specs/other.md#acceptance-criteria' }];
+const REQS = [{ id: 'r1', ref: 'CA1', source: 'docs/specs/gadget-rules.md#acceptance-criteria' }, { id: 'r2', ref: 'CA2', source: 'docs/specs/gadget-rules.md#acceptance-criteria' }, { id: 'r3', ref: 'CA2', source: 'docs/specs/other.md#acceptance-criteria' }, { id: 'r4', ref: 'PIX-CA1', source: 'docs/specs/other.md#acceptance-criteria' }];
 test('qualified refs and prefixed refs resolve like trace; a bare ref after a weak stem word, and the rest, is reported, never linked', () => {
   const p = parseRegister(['| Id | Text | Status |', '|---|---|---|',
-    '| ABC-1 | see gadget-rules:CA2 and other CA2 | OPEN |', '| ABC-2 | docs/specs/gadget-rules.md:CA1, PAT-CA1 | OPEN |', '| ABC-3 | gadget-rules:CA99 and ZZZ-CA4 | OPEN |', '| ABC-4 | bare CA1 and ABC-1 and unknown-stem CA2 | OPEN |', '| ABC-5 | per gadget-rules CA1 | OPEN |'].join('\n'), 'a.md');
+    '| ABC-1 | see gadget-rules:CA2 and other CA2 | OPEN |', '| ABC-2 | docs/specs/gadget-rules.md:CA1, PIX-CA1 | OPEN |', '| ABC-3 | gadget-rules:CA99 and ZZZ-CA4 | OPEN |', '| ABC-4 | bare CA1 and ABC-1 and unknown-stem CA2 | OPEN |', '| ABC-5 | per gadget-rules CA1 | OPEN |'].join('\n'), 'a.md');
   const r = resolveRegisterRefs(p.items, REQS);
   assert.deepEqual(r.links.map((l) => `${l.from}>${l.to}`).sort(), ['ABC-1>r2', 'ABC-2>r1', 'ABC-2>r4', 'ABC-5>r1']);
   assert.deepEqual(r.problems.map((x) => `${x.code} ${x.ref} ${x.detail}`).sort(), ['UNRESOLVED_REF ABC-1 other CA2', 'UNRESOLVED_REF ABC-3 ZZZ-CA4', 'UNRESOLVED_REF ABC-3 gadget-rules:CA99']);

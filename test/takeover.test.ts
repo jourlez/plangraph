@@ -55,7 +55,7 @@ function project({ runner = jiraPages(), config = {}, shallow = false, files = {
     fs.writeFileSync(path.join(root, '.git', 'shallow'), `${head}\n`);
   }
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ jira: { tenant: 'acme', jql: 'project = ABC' }, ...config }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ jira: { tenant: 'acme', jql: 'project = ABC' }, decisions: { id_pattern: '[KD]\\d+' }, ...config }));
   const cfgHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-tk-cfg-')), env = { ...process.env, XDG_CONFIG_HOME: cfgHome };
   trust(root, 'jira:cloud-1234', env);
   const out: string[] = [], err: string[] = [], data: unknown[] = [];
@@ -452,7 +452,7 @@ test('history-reqs is skipped with a plain reason when no criteria exist and on 
 });
 
 // ---- real document shapes: a generated decisions-made list, an errata table inside a register, rule rows that are not "requirements without tasks" ----
-const GEN_DECISIONS = '# Decisiones tomadas\n\nGenerado por `scripts/decisions.mjs`; no se edita a mano.\nTotal: 2.\n\n## alpha (2)\n\n- [L40](specs/alpha.md#L40) **Retención.** ¿Cuánto? **Decisión tomada K7 (cartel):** treinta días, ver CA1.\n- [L52](specs/alpha.md#L52) **Aviso.** ¿Quién avisa? **Decisión tomada:** el sistema.\n';
+const GEN_DECISIONS = '# Decisiones tomadas\n\nGenerado por `scripts/decisions.mjs`; no se edita a mano.\nTotal: 2.\n\n## alpha (2)\n\n- [L40](specs/alpha.md#L40) **Retención.** ¿Cuánto? **Decisión tomada K7 (alpha):** treinta días, ver CA1.\n- [L52](specs/alpha.md#L52) **Aviso.** ¿Quién avisa? **Decisión tomada:** el sistema.\n';
 const MIXED_REGISTER = '# Decisiones pendientes: registro\n\n| Id | Pendiente | Estado |\n| --- | --- | --- |\n| R-Q1 | Definir el plazo de retención | OPEN-OWNER |\n| TES-02 | Elegir el proveedor de correo | RESOLVED |\n\n## Errors found\n\n| # | Where | Wrong | Correct (source) |\n|---|---|---|---|\n| E1 | **Built code** `src/core/rules.ts:12`, alpha CA2 | texto malo | texto bueno (fuente) |\n| E2 | K7 (decisions doc), alpha-spec | otro malo | otro bueno |\n\nCA1 de alpha contradice la decisión K7.\n';
 const REAL = { 'docs/specs/alpha.md': SPEC_TABLE('alpha'), 'docs/decisiones-tomadas.md': GEN_DECISIONS, 'docs/decisiones-pendientes.md': MIXED_REGISTER, 'AGENTS.md': RULES_DOC };
 
@@ -479,4 +479,33 @@ test('real shapes: a generated list gives one decision per entry, a register hol
   assert.equal(await p.go({ 'no-fetch': true, from: 'detect' }), 0, p.out.join('\n'));
   const after = snapshot(p.root);
   for (const [f, h] of before) assert.equal(after.get(f), h, f);
+});
+
+// ---- config shapes: takeover runs the readers as commands, so config.json `decisions` reaches each of them ----
+const CFG_LIST = '# Decisiones tomadas\n\n1. [x](specs/alpha.md#sec-a) **Retención.** ¿Cuánto? **Resuelto DR.3 (beta):** treinta días, ver CA1.\n';
+test('takeover: a decisions.id_pattern, entry_pattern and answer_marker override changes what is read; without it the list is not read as one', async () => {
+  const files = { 'docs/specs/alpha.md': SPEC_TABLE('alpha'), 'docs/decisiones-tomadas.md': CFG_LIST };
+  const on = project({ files, config: { decisions: { id_pattern: 'DR\\.\\d+', entry_pattern: '^\\d+\\.\\s+\\[[^\\]]+\\]\\(([^)\\s]{1,300})\\)', answer_marker: ['Resuelto'] } } });
+  assert.equal(await on.go({ 'no-fetch': true }), 0, on.out.join('\n'));
+  assert.deepEqual(on.state().failed, [], on.out.join('\n'));
+  const d = readNodeKind(on.ctx, 'decision').find((n) => n.ref === 'DR.3') as { status?: string; spec_line?: string; links?: Array<{ to: string }> } | undefined;
+  assert.equal(d?.status, 'accepted'); assert.equal(d?.spec_line, 'docs/specs/alpha.md#sec-a');
+  assert.equal(d?.links?.length, 1);
+  const off = project({ files, config: { decisions: {} } });
+  assert.equal(await off.go({ 'no-fetch': true }), 0, off.out.join('\n'));
+  const mine = (q: typeof on) => readNodeKind(q.ctx, 'decision').filter((n) => n.source === 'docs/decisiones-tomadas.md');
+  // the file is not a list for the defaults, so it goes to the ADR reader: one ADR-shaped node at most, never a list entry (no id, no cite, no link)
+  assert.equal(mine(off).filter((n) => n.ref !== undefined || n.spec_line !== undefined || n.links !== undefined).length, 0, 'the defaults read no list entry from the numbered list');
+  assert.equal(mine(on).filter((n) => n.ref === 'DR.3' && Array.isArray(n.links)).length, 1, 'with the override it reads the entry');
+});
+
+test('takeover: a plain index of links in a file the classifier calls decisions is not read as a decisions list', async () => {
+  const p = project({ files: { 'docs/specs/alpha.md': SPEC_TABLE('alpha'), 'docs/decisiones-tomadas.md': '# Decisiones tomadas\n\n- [Alpha](specs/alpha.md) el spec alpha\n- [Beta](specs/beta.md) el spec beta\n' }, config: { decisions: {} } });
+  assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
+  assert.ok(!readNodeKind(p.ctx, 'decision').some((n) => typeof n.spec_line === 'string' && n.source === 'docs/decisiones-tomadas.md'), 'no list entries');
+});
+test('takeover: a bad decisions.id_pattern is named once, however many commands read it', async () => {
+  const p = project({ files: { 'docs/specs/alpha.md': SPEC_TABLE('alpha'), 'docs/decisiones-tomadas.md': CFG_LIST, 'docs/errata.md': '# Errata\n\n| ID | Dónde | Incorrecto | Correcto |\n|---|---|---|---|\n| E1 | alpha CA1 | x | y |\n' }, config: { decisions: { id_pattern: 7 } } });
+  assert.equal(await p.go({ 'no-fetch': true }), 0, p.out.join('\n'));
+  assert.equal(p.out.filter((l) => l === 'BAD_CONFIG decisions.id_pattern').length, 1, p.out.join('\n'));
 });

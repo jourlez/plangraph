@@ -34,6 +34,13 @@ export const SRC_FILES = Object.freeze(SRC_KINDS.map(kindFile));
  * Kept apart from SRC_FILES: a graph file adds to the card digest only when it is present, so a directory without one keeps its 0.3.0 digest. */
 export const GRAPH_SRC_FILES = Object.freeze(GRAPH_KINDS.map(kindFile));
 
+const SAID_BAD = new WeakMap<object, Set<string>>();
+/** Prints `BAD_CONFIG <key>` lines once per run: a run is the context's `flags` object, which `setup takeover` shares with every command it calls, so a bad key is named once, not once per command. */
+export function sayBadConfig(ctx: Ctx, lines: readonly string[]): void {
+  const k = (ctx.flags ?? ctx) as object, seen = SAID_BAD.get(k) ?? new Set<string>();
+  SAID_BAD.set(k, seen);
+  for (const l of lines) if (!seen.has(l)) { seen.add(l); ctx.io.out(l); }
+}
 export const dbFile = (ctx: Ctx): string => path.join(ctx.dir, INDEX_FILE);
 export const rel = (ctx: Ctx, p: string): string => path.relative(ctx.root, p) || '.';
 export const verbose = (args: Args): boolean => Boolean(args.values.verbose);

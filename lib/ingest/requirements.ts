@@ -86,7 +86,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   // The id seed never carries the document path: moving or renaming a document keeps every id.
   const headRe = compilePattern('criteria heading pattern', opts.headingPattern, DEFAULT_CRITERIA.headingPattern, 'i', (p) => new RegExp(`^(?:${p})$`, 'i'), problems);
   // nearRe is the pattern at the start of the row with no boundary: a row it matches and idRe does not (`CA1.2`, a 10-digit `CA1234567890`, letters
-  // glued to the id as in `CA2ab` or `PAT-CA2ab`) is a bad id, reported (BAD_REF), never cut to `CA1` and never dropped silently.
+  // glued to the id as in `CA2ab` or `PIX-CA2ab`) is a bad id, reported (BAD_REF), never cut to `CA1` and never dropped silently.
   const [idRe, nearRe] = compilePattern('criteria id pattern', opts.idPattern, DEFAULT_CRITERIA.idPattern, '', (p) => [new RegExp(`^(?:${p})${ID_END}`), new RegExp(`^(?:${p})`)] as const, problems);
   const nodes: Node[] = [], seen = new Set<string>();
   const add = (kind: string, anchor: string, body: string, acceptance?: string[]): void => {

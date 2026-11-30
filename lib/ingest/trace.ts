@@ -1,7 +1,7 @@
 // Plan task coverage to requirement criteria (spec "Resolution"): the pure join behind `plangraph ingest trace`. No I/O; the command reads the
 // plans and the requirement nodes, calls resolveTrace and writes the links.
 // A bare ref (`CA12`, `AC-3`) resolves only inside the specs the task's plan names on its `**Spec:**` line: the path part of a requirement's
-// `source` (before `#`) must be one of the plan's specPaths. A prefixed ref (`PAT-CA1`: a project prefix, a hyphen, then a letter) resolves to the
+// `source` (before `#`) must be one of the plan's specPaths. A prefixed ref (`PIX-CA1`: a project prefix, a hyphen, then a letter) resolves to the
 // criterion with that `ref` anywhere. No match is unresolved; more than one is ambiguous with every candidate listed, and no link is written:
 // a candidate is never picked. An enabling task (`none directly (enabling: ...)`) is counted, never unresolved. A task with neither coverage nor
 // enabling is not traced and not counted.
@@ -39,7 +39,7 @@ export interface TraceResult {
   enablingTasks: number;
 }
 
-/** A ref that carries a project prefix (`PAT-CA1`, `PAT-AC-1`): letters and digits, a hyphen, then a letter. `AC-1` and `CA12` are bare. */
+/** A ref that carries a project prefix (`PIX-CA1`, `PIX-AC-1`): letters and digits, a hyphen, then a letter. `AC-1` and `CA12` are bare. */
 const isPrefixedRef = (ref: string): boolean => /^[A-Z][A-Z0-9]{1,5}-[A-Z]/.test(ref);
 /** The document path of a requirement source (`docs/specs/a.md#acceptance-criteria` gives `docs/specs/a.md`). */
 const specOf = (source: string): string => { const i = source.indexOf('#'); return i < 0 ? source : source.slice(0, i); };

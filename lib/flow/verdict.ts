@@ -15,7 +15,7 @@ export type VerdictState = VerdictStatus | 'disputed';
 /** The label shown in rtm.md and flow status. */
 export type VerdictLabel = VerdictState | 'met, no test';
 
-export const REVIEWER_MAX = 40, NOTE_MAX = 400, PATH_MAX = 300;
+export const REVIEWER_MAX = 40, NOTE_MAX = 400, PATH_MAX = 300, RANGE_MAX = 1_000_000;
 
 /** One verdict as stored (the fields of the evidence node that folding reads). */
 export interface VerdictRow { id: string; criterion: string; by: string; n: number; status: VerdictStatus; file?: string; test?: string; note?: string }
@@ -42,18 +42,36 @@ export function cleanReviewer(raw: string): { ok: string } | { error: string } {
   return { ok: s };
 }
 
-/** `path` or `path:LINE` into its parts. Refuses an empty path, an absolute one, a `..` segment, a backslash, a control character, a leading dash, a
+/** `path`, `path:LINE` or `path:A-B` (a line range: whole numbers from 1 to 1,000,000, A <= B) into its parts. Refuses an empty path, an absolute one, a `..` segment, a backslash, a control character, a leading dash, a
  * `.git` segment, and a path longer than PATH_MAX; the line is a whole number from 1 to 10,000,000. Existence and symlinks are the caller's check. */
-export function parseRepoRef(raw: string): { path: string; line?: number } | { error: string } {
-  let p = raw, line: number | undefined;
-  const m = /^(.*):(\d+)$/.exec(raw);
-  if (m) { p = m[1] as string; line = Number(m[2]); if (line < 1 || line > 10_000_000) return { error: 'the line must be a whole number from 1 to 10000000' }; }
+export function parseRepoRef(raw: string): { path: string; line?: number; lineEnd?: number } | { error: string } {
+  let p = raw, line: number | undefined, lineEnd: number | undefined;
+  const m = /^(.*):(\d{1,12})-(\d{1,12})$/.exec(raw);
+  if (m) {
+    p = m[1] as string; line = Number(m[2]); lineEnd = Number(m[3]);
+    if (line < 1 || lineEnd > RANGE_MAX || line > lineEnd) return { error: `a line range is A-B, whole numbers from 1 to ${RANGE_MAX} with A not above B` };
+  } else {
+    const n = /^(.*):(\d+)$/.exec(raw);
+    if (n) { p = n[1] as string; line = Number(n[2]); if (line < 1 || line > 10_000_000) return { error: 'the line must be a whole number from 1 to 10000000' }; }
+    else if (/:\d*-\d*$/.test(raw)) return { error: `a line range is A-B, whole numbers from 1 to ${RANGE_MAX} with A not above B` };
+  }
   if (p === '' || p.length > PATH_MAX) return { error: `the path must be 1 to ${PATH_MAX} characters` };
   if (/[\u0000-\u001f\u007f\\]/.test(p)) return { error: 'the path holds a control character or a backslash' };
   if (p.startsWith('/') || /^[A-Za-z]:/.test(p) || p.startsWith('-') || p.startsWith('~')) return { error: 'the path must be a repository path (relative, not absolute)' };
   const parts = p.split('/');
   if (parts.some((s) => s === '..' || s === '.' || s === '' || s.toLowerCase() === '.git')) return { error: 'the path must not hold .., ., an empty segment or .git' };
-  return line === undefined ? { path: p } : { path: p, line };
+  return line === undefined ? { path: p } : lineEnd === undefined ? { path: p, line } : { path: p, line, lineEnd };
+}
+
+/** Up to MAX_REFS `F[:L]` values. The whole value is ONE path when `isFile` says it names a file (`docs/plan, v2.md`); otherwise it is split on a separator
+ * followed by a space (`; ` or `, `), and when there is none, on a bare `;` or `,` (a blank element is an error). Each part is checked by parseRepoRef at the call site. */
+export const MAX_REFS = 5;
+export function splitRefs(raw: string, isFile: (whole: string) => boolean = () => false): { parts: string[] } | { error: string } {
+  if (!/[;,]/.test(raw) || isFile(raw)) return { parts: [raw] };
+  const spaced = raw.split(/[;,]\s+/), parts = (spaced.length > 1 ? spaced : raw.split(/[;,]/)).map((x) => (spaced.length > 1 ? x : x.trim()));
+  if (parts.some((x) => x === '')) return { error: 'an empty value in the list (values are separated by one comma or semicolon)' };
+  if (parts.length > MAX_REFS) return { error: `at most ${MAX_REFS} values` };
+  return { parts };
 }
 
 /** The spec stem of a requirement source (`docs/specs/Gadget-Rules.md#anchor` gives `gadget-rules`), the same reduction `ingest trace` uses. */

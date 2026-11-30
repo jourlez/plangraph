@@ -10,10 +10,10 @@ import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { roleOf } from '../../lib/ingest/census.ts';
 import { CHANGES, PAIR_BUDGET, changedSince, fileHistoryBuilder, own, stemOf } from '../../lib/ingest/history.ts';
-import type { Change, RenumberCandidate, Revision } from '../../lib/ingest/history.ts';
-import type { CriteriaOpts } from '../../lib/ingest/requirements.ts';
+import type { Change, HistoryOpts, RenumberCandidate, Revision } from '../../lib/ingest/history.ts';
+import { readHistoryIds } from '../../lib/ingest/formats.ts';
 import { PlangraphError } from '../errors.ts';
-import { fenceBlock, usage } from './shared.ts';
+import { fenceBlock, sayBadConfig, usage } from './shared.ts';
 import type { Ctx } from '../context.ts';
 
 export const HISTORY_FILE = 'req-history.json';
@@ -103,7 +103,7 @@ export function isShallow(root: string): boolean { return git(root, ['rev-parse'
 
 /** Walk the first-parent history of every spec file. A shallow clone gives `SHALLOW` and no cache; an unborn HEAD gives an empty cache; a file with no commit is skipped;
  * cuts (files, revisions, pairs) are reported, never silent. Blobs are read and parsed in chunks, so a long history never sits in memory at once. */
-export function collectHistory(root: string, opts: CriteriaOpts, limits: Limits = {}): HistoryResult {
+export function collectHistory(root: string, opts: HistoryOpts, limits: Limits = {}): HistoryResult {
   if (isShallow(root)) return { cache: null, problems: ['SHALLOW the clone is shallow: history is incomplete; run `git fetch --unshallow` and repeat'] };
   const maxFiles = limits.files ?? MAX_FILES, maxRevs = limits.revisions ?? MAX_REVISIONS, chunk = limits.chunk ?? CHUNK;
   const cache: HistoryCache = { version: 1, cut: { files: 0, revisions: [] }, specs: Object.create(null) as Record<string, SpecEntry> };
@@ -233,7 +233,9 @@ export async function historyReqs(ctx: Ctx, args: { values: HistOpts; positional
   const { needBrain } = await import('./shared.ts');
   needBrain(ctx);
   const sec = (ctx.config() as { requirements?: unknown }).requirements as { criteria_heading?: unknown; id_pattern?: unknown } | null | undefined;
-  const opts: CriteriaOpts = { ...(typeof sec?.criteria_heading === 'string' ? { headingPattern: sec.criteria_heading } : {}), ...(typeof sec?.id_pattern === 'string' ? { idPattern: sec.id_pattern } : {}) };
+  const hid = readHistoryIds(ctx.config());
+  sayBadConfig(ctx, hid.bad); // once per run: the key name only, the default is used
+  const opts: HistoryOpts = { ids: hid, ...(typeof sec?.criteria_heading === 'string' ? { headingPattern: sec.criteria_heading } : {}), ...(typeof sec?.id_pattern === 'string' ? { idPattern: sec.id_pattern } : {}) };
   const { cache, problems } = collectHistory(ctx.root, opts);
   if (!cache) { for (const p of problems) ctx.io.out(line(p, 200)); ctx.io.data?.({ shallow: true }); return 0; } // no history in a shallow clone: a plain problem, nothing written
   const days = args.values.since ?? 30, text = serializeHistory(cache);

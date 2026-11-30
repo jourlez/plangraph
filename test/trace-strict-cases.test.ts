@@ -87,22 +87,22 @@ test('the prefix carries to the second end only after an en dash or to/a/through
   assert.deepEqual(expandCoverage('WID-CA17-CA20').refs, ['CA20', 'WID-CA17']);
   assert.deepEqual(expandCoverage('SEC-CA1 - CA9').refs, ['CA9', 'SEC-CA1']);
   assert.deepEqual(expandCoverage('CA1 to CA3').refs, ['CA1', 'CA3'], 'the words never make an ordinary range');
-  assert.deepEqual(expandCoverage('PAT-CA5–CA5').refs, ['CA5', 'PAT-CA5']);
-  assert.deepEqual(expandCoverage('PAT-CA5–CA2').refs, ['CA2', 'PAT-CA5']);
+  assert.deepEqual(expandCoverage('PIX-CA5–CA5').refs, ['CA5', 'PIX-CA5']);
+  assert.deepEqual(expandCoverage('PIX-CA5–CA2').refs, ['CA2', 'PIX-CA5']);
 });
 
 // ---- tables ----
-const plan = (tables: string, extra = '') => `# Gizmo Plan\n\n**Spec:** \`docs/specs/urbanism-rules.md\`, \`docs/specs/inspect-engine.md\`${extra}\n\n### Task 1: One\n\n**Spec coverage:** CA1\n\n### Task 2: Two\n\n**Spec coverage:** CA2\n\n### Task 3: Three\n\n**Spec coverage:** CA3\n\n## Spec coverage\n\n${tables}\n`;
+const plan = (tables: string, extra = '') => `# Gizmo Plan\n\n**Spec:** \`docs/specs/sprocket-rules.md\`, \`docs/specs/inspect-engine.md\`${extra}\n\n### Task 1: One\n\n**Spec coverage:** CA1\n\n### Task 2: Two\n\n**Spec coverage:** CA2\n\n### Task 3: Three\n\n**Spec coverage:** CA3\n\n## Spec coverage\n\n${tables}\n`;
 const rowsOf = (tables: string, extra = '') => parsePlan(plan(tables, extra), 'docs/superpowers/plans/gizmo.md').tableCoverage;
-test('spec abbreviations lead each segment of a refs cell: `urban CA5; inspe CA9` labels per segment', () => {
-  const t = rowsOf('| Line | Spec ids | Tasks |\n| --- | --- | --- |\n| L1 | urban N1, CA5, CA6; inspe rule 2, CA9 | 1, 2 |\n');
-  assert.deepEqual(t.rows.filter((r) => r.task === '1'), [{ task: '1', refs: ['CA5', 'CA6'], stem: 'urbanism-rules' }, { task: '1', refs: ['CA9'], stem: 'inspect-engine' }]);
+test('spec abbreviations lead each segment of a refs cell: `sprock CA5; inspe CA9` labels per segment', () => {
+  const t = rowsOf('| Line | Spec ids | Tasks |\n| --- | --- | --- |\n| L1 | sprock N1, CA5, CA6; inspe rule 2, CA9 | 1, 2 |\n');
+  assert.deepEqual(t.rows.filter((r) => r.task === '1'), [{ task: '1', refs: ['CA5', 'CA6'], stem: 'sprocket-rules' }, { task: '1', refs: ['CA9'], stem: 'inspect-engine' }]);
   assert.equal(t.unreadable.length, 0);
 });
 test('an abbreviation that starts two stems, is shorter than 4 letters, or is an ordinary word names nothing', () => {
   const two = ', `docs/specs/inspection-rules.md`';
-  const t = rowsOf('| Line | Spec ids | Tasks |\n| --- | --- | --- |\n| L1 | ins CA5 | 1 |\n| L2 | inspe CA6 | 2 |\n| L3 | inspec CA7 | 3 |\n| L4 | inspect CA8 | 1 |\n| L5 | rule CA9 | 2 |\n| L6 | urb CA4 | 3 |\n| L7 | urba CA3 | 1 |\n', two);
-  assert.deepEqual(t.rows.map((r) => `${r.refs[0]}:${r.stem ?? '-'}`), ['CA5:-', 'CA6:-', 'CA7:-', 'CA8:inspect-engine', 'CA9:-', 'CA4:-', 'CA3:urbanism-rules'], 'ins/inspe/inspec start two stems; `inspect` starts one; rule and urb name none');
+  const t = rowsOf('| Line | Spec ids | Tasks |\n| --- | --- | --- |\n| L1 | ins CA5 | 1 |\n| L2 | inspe CA6 | 2 |\n| L3 | inspec CA7 | 3 |\n| L4 | inspect CA8 | 1 |\n| L5 | rule CA9 | 2 |\n| L6 | spr CA4 | 3 |\n| L7 | spro CA3 | 1 |\n', two);
+  assert.deepEqual(t.rows.map((r) => `${r.refs[0]}:${r.stem ?? '-'}`), ['CA5:-', 'CA6:-', 'CA7:-', 'CA8:inspect-engine', 'CA9:-', 'CA4:-', 'CA3:sprocket-rules'], 'ins/inspe/inspec start two stems; `inspect` starts one; rule and spr name none');
 });
 test('`T3`, `Task 1 and Task 2`, and a status cell between the refs and the tasks are read', () => {
   const t = rowsOf('| Criterion | Status | Tasks |\n| --- | --- | --- |\n| CA1 text | Missing | T3 |\n| CA2 text | Built | Task 1 and Task 2 |\n');
@@ -143,12 +143,12 @@ test('a qualified id cites in code, test and doc; a unique bare ref cites; a sha
   const m = {
     'src/a.ts': '// alpha-rules:CA1 holds\nexport const x = 1;',
     'src/a.test.ts': 'it("CA2 only here", () => {})',
-    'docs/guide.md': 'Cites PAT-CA9 and CA5 for alpha-rules.',
+    'docs/guide.md': 'Cites PIX-CA9 and CA5 for alpha-rules.',
     'src/shared.ts': '// CA5 without a spec word',
     'docs/specs/alpha-rules.md': 'CA1 CA2 CA5',
-    'src/two.ts': '// PAT-CA7',
+    'src/two.ts': '// PIX-CA7',
   };
-  const r = findRepoEvidence({ criteria: [crit('a1', 'CA1', 'alpha-rules'), crit('a2', 'CA2', 'alpha-rules'), crit('a5', 'CA5', 'alpha-rules'), crit('b5', 'CA5', 'beta-engine'), crit('p9', 'PAT-CA9', 'beta-engine'), crit('p7a', 'PAT-CA7', 'alpha-rules'), crit('p7b', 'PAT-CA7', 'beta-engine')], files: sized(m), read: reader(m) });
+  const r = findRepoEvidence({ criteria: [crit('a1', 'CA1', 'alpha-rules'), crit('a2', 'CA2', 'alpha-rules'), crit('a5', 'CA5', 'alpha-rules'), crit('b5', 'CA5', 'beta-engine'), crit('p9', 'PIX-CA9', 'beta-engine'), crit('p7a', 'PIX-CA7', 'alpha-rules'), crit('p7b', 'PIX-CA7', 'beta-engine')], files: sized(m), read: reader(m) });
   assert.deepEqual(r.byCriterion.get('a1')?.code, ['src/a.ts']);
   assert.deepEqual(r.byCriterion.get('a2')?.test, ['src/a.test.ts']);
   assert.deepEqual(r.byCriterion.get('p9')?.doc, ['docs/guide.md']);
@@ -187,9 +187,9 @@ test('a ref is a whole word: not inside CA12, xCA1 or CA1_x', () => {
   const r = findRepoEvidence({ criteria: [crit('a1', 'CA1', 's')], files: sized(m), read: reader(m) });
   assert.deepEqual(r.byCriterion.get('a1')?.code, ['src/b.ts']);
 });
-test('a stem pairs with a shared bare ref as a whole word: `rules` is not in `rulesets`, nor a part of `urbanism-rules`', () => {
+test('a stem pairs with a shared bare ref as a whole word: `rules` is not in `rulesets`, nor a part of `sprocket-rules`', () => {
   const cs = [crit('a5', 'CA5', 'rules'), crit('b5', 'CA5', 'beta-engine')];
-  const none = { 'src/a.ts': '// CA5 in rulesets and urbanism-rules' };
+  const none = { 'src/a.ts': '// CA5 in rulesets and sprocket-rules' };
   assert.equal(findRepoEvidence({ criteria: cs, files: sized(none), read: reader(none) }).byCriterion.size, 0);
   const some = { 'src/a.ts': '// CA5 of the rules module' };
   assert.deepEqual(findRepoEvidence({ criteria: cs, files: sized(some), read: reader(some) }).byCriterion.get('a5')?.code, ['src/a.ts']);

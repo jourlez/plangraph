@@ -707,7 +707,7 @@ function tableTasks(cell: string, known: ReadonlySet<string>, first: boolean): s
   return seg.length ? [...new Set(seg)] : null;
 }
 /** Tables under a coverage-like heading: a refs cell next to the task cell after it (`| CA5 | 1, 3 | CA36 | 6 |`, `| H9 · CA36 | 8 | text |`), or a first cell `<task> <title>` next to a refs cell. A row that names refs and no clear task is reported, never guessed. */
-/** The stem of the plan's own specs that one word names: exactly a word of one stem (`servicios`), or, with 4 letters or more, the start of exactly one stem name (`insp` for `inspect-engine`). Null otherwise. */
+/** The stem of the plan's own specs that one word names: exactly a word of one stem (`gizmo`), or, with 4 letters or more, the start of exactly one stem name (`insp` for `inspect-engine`). Null otherwise. */
 function claimOf(word: string, words: ReadonlyMap<string, ReadonlySet<string>>): string | null {
   const w = foldWord(word), hit = words.get(w);
   if (hit) return hit.size === 1 ? ([...hit][0] as string) : null;
@@ -753,7 +753,7 @@ export function parseCoverageTables(lines: readonly string[], skip: readonly boo
     if (cells.some((c) => SCOPE_LETTER.test(c))) { if (cells.some((c) => expandCoverage(c, idPattern).refs.length)) { unreadable.push(i + 1); why[i + 1] = 'SCOPE_LETTER'; } continue; }
     const tasks = cells.map((c, k) => tableTasks(c, known, k === 0 || (k === 1 && !cells[0]))), refs = cells.map((c, k) => (tasks[k] ? [] : expandCoverage(c, idPattern).refs));
     let linked = false;
-    // a cell that is exactly one word of exactly one spec file stem (`servicios`) says which spec the row's refs belong to
+    // a cell that is exactly one word of exactly one spec file stem (`gizmo`) says which spec the row's refs belong to
     const stems = new Set<string>();
     if (words) cells.forEach((c, k) => { if (!tasks[k] && !(refs[k] as string[]).length) { const st = words.get(foldWord(c.replace(/[`*_]/g, '').trim())); if (st?.size === 1) stems.add([...st][0] as string); } });
     const stem = stems.size === 1 ? [...stems][0] : undefined;

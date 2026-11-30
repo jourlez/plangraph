@@ -48,6 +48,8 @@ The 2.3 commands and options (`ingest registers`, `ingest errata`, `ingest rules
 
 2.3.1 adds the `--as tables` option of `ingest errata`. Table errata findings are now written with `state: open` where 2.3.0 wrote `candidate`; this is an output change of a value the reader sets, and a state already stored is kept on re-ingest (listed in the changelog).
 
+2.3.3 changes the defaults of decision reading: the default decision id is `(?:D|DEC|ADR)-?\d+` and excludes anything the project's criteria pattern accepts, so `K` ids (and ids such as `TES-02`) are not read by default (set `decisions.id_pattern`, for example `(?:K|D)\d+`); link entries need a `#fragment`; decision-list detection by content needs id rows or fragment entries, and a generated list whose entries are all unanswered is detected again. The new `decisions`, `errata` and `registers` config keys are additive (an unknown key is kept and ignored by older tools).
+
 The change in how `ingest trace` reads plans is an output change, not a format change: it no longer guesses a spec from a word or an abbreviation, so a link that 2.2 wrote by a guess may not be written again, and some `AMBIGUOUS` or `UNRESOLVED` lines appear or go (the counts on one real project are in [CHANGELOG.md](../CHANGELOG.md)). Plain-text output is not a contract, and the links keep the same shape (`satisfies`, `why: "coverage"`). The derived caches `cache/census.json` and `cache/req-history.json` are not stable files and are rebuilt by their commands. What was not built is listed in the changelog (`STALE_COVERAGE` and `CODE_BEHIND_SPEC` in `check`, among others), so no output or code of 2.3 should be relied on for it.
 
 ## Mixed tool versions on one store

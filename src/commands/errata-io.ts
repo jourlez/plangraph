@@ -5,19 +5,21 @@ import { updateNodes } from '../../lib/ingest/write.ts';
 import { parseErrata } from '../../lib/ingest/errata.ts';
 import { mergeLinks } from '../../lib/ingest/decisions.ts';
 import { reqLite } from './decisions-io.ts';
-import { fenceBlock } from './shared.ts';
+import { readDecisionFormat, readErrataFormat } from '../../lib/ingest/formats.ts';
+import { fenceBlock, sayBadConfig } from './shared.ts';
 import type { Ctx } from '../context.ts';
 
 const MAX_LINES = 30;
 
 export function ingestErrata(ctx: Ctx, docs: ReadonlyArray<{ rel: string; text: string }>, opts: { tablesOnly?: boolean } = {}): number {
-  const c = { created: 0, changed: 0, same: 0 }, lines: string[] = [], ids = new Set<string>();
+  const c = { created: 0, changed: 0, same: 0 }, lines: string[] = [], ids = new Set<string>(), ef = readErrataFormat(ctx.config()), df = readDecisionFormat(ctx.config());
+  sayBadConfig(ctx, [...ef.bad, ...df.bad.filter((x) => x === 'BAD_CONFIG decisions.id_pattern' || x === 'BAD_CONFIG decisions')]); // once per run: the key name only, the default is used
   let rows = 0, cands = 0, pruned = 0, gone = 0;
   updateNodes(ctx, (t) => {
     const reqs = t.read('requirement').map(reqLite), decs = t.read('decision').map((n) => ({ id: n.id, ...(typeof n.ref === 'string' ? { ref: n.ref } : {}), ...(typeof n.source === 'string' ? { source: n.source } : {}) }));
     const old = new Map(t.read('finding').map((n) => [n.id, n] as const));
     for (const { rel, text } of docs) {
-      const r = parseErrata(text, rel, reqs, decs, opts);
+      const r = parseErrata(text, rel, reqs, decs, { ...opts, format: ef.fmt, decisionFormat: df.fmt });
       rows += r.tableRows; cands += r.candidates.length;
       for (const p of r.problems) lines.push(`${p.code} ${oneLine(rel, 100)}:${p.line}${p.ref ? ` ${oneLine(p.ref, 64)}` : ''}`);
       for (const cd of r.candidates) { const n = r.nodes.find((x) => x.left === `${rel}:${cd.line}`); lines.push(`CANDIDATE ${oneLine(rel, 100)}:${cd.line} ${oneLine(cd.word, 20)} refs ${cd.refs.map((x) => oneLine(x, 40)).join(',')} vs ${oneLine(String(n?.right ?? 'unknown'), 100)} (a lead, not a fact)`); }

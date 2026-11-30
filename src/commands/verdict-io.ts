@@ -1,4 +1,4 @@
-// plangraph record verdict CRITERION met|partial|missing|unverified --file F[:L] [--test T] --by REVIEWER [--note TEXT]
+// plangraph record verdict CRITERION met|partial|missing|unverified [--file F[:L|:A-B][,F2...]] [--test T[,T2...]] --by REVIEWER [--note TEXT]
 // plangraph status --verdicts (impl key `verdict table`): verdict counts per spec.
 // Records what a reviewer reports and nothing else: no model call, no judgement. One append-only evidence node per verdict
 // (nodes/evidence/..., kind `verdict`, linked to the criterion by `evidences`), written in one transaction under the store lock. The same
@@ -9,7 +9,7 @@ import { oneLine, fenceInline } from '../../lib/sanitize.ts';
 import { assertInside } from '../../lib/fsafe.ts';
 import { readNodes, withNodes } from '../../lib/store2/nodes.ts';
 import { refuseWrite } from '../../lib/planstore.ts';
-import { cleanReviewer, countBySpec, foldAll, foldCriterion, NOTE_MAX, parseRepoRef, resolveCriterion, reviewerKey, scanVerdicts, verdictId, VERDICT_STATUSES } from '../../lib/flow/verdict.ts';
+import { cleanReviewer, countBySpec, splitRefs, foldAll, foldCriterion, NOTE_MAX, parseRepoRef, resolveCriterion, reviewerKey, scanVerdicts, verdictId, VERDICT_STATUSES } from '../../lib/flow/verdict.ts';
 import { VERDICT_KIND } from '../../lib/flow/verdict-store.ts';
 import type { VerdictRow, VerdictStatus } from '../../lib/flow/verdict.ts';
 import { usage, dataError, fenceBlock } from './shared.ts';
@@ -35,7 +35,14 @@ function confined(ctx: Ctx, raw: string, flag: string, mustExist: boolean): stri
   try { st = fs.lstatSync(abs); } catch { st = null; }
   if (st && st.isSymbolicLink()) throw dataError(`${flag} ${oneLine(p.path, 120)} is a symlink`);
   if (mustExist && !(st && st.isFile())) throw dataError(`${flag} ${oneLine(p.path, 120)} is not a file in the repository`, `the file must exist unless the verdict is missing`);
-  return p.line === undefined ? p.path : `${p.path}:${p.line}`;
+  return p.line === undefined ? p.path : p.lineEnd === undefined ? `${p.path}:${p.line}` : `${p.path}:${p.line}-${p.lineEnd}`;
+}
+
+/** One or several `F[:L]` / `F[:A-B]` values (comma or semicolon separated, at most 5), each confined to the repository; stored joined with `; `. A value that names one existing file (even with a comma in its name) is that one file. */
+function confinedList(ctx: Ctx, raw: string, flag: string, mustExist: boolean): string {
+  const s = splitRefs(raw, (whole) => { try { confined(ctx, whole, flag, true); return true; } catch { return false; } });
+  if ('error' in s) throw usage(`${flag}: ${s.error}`);
+  return s.parts.map((x) => confined(ctx, x, flag, mustExist)).join('; ');
 }
 
 const STANCE_MAX = 8, REVIEWER_SHOW = 40;
@@ -51,9 +58,10 @@ function record(ctx: Ctx, args: Args<V>): number {
   const cleaned = cleanReviewer(rawBy);
   if ('error' in cleaned) throw usage(cleaned.error);
   const by = cleaned.ok;
-  if (file === undefined || file === '') throw usage('record verdict needs --file F[:LINE], the file the verdict is about');
+  const noFile = file === undefined || file === '';
+  if (noFile && (v === 'met' || v === 'partial')) throw usage(`record verdict ${v} needs --file F[:LINE|:A-B], the file the verdict is about (--file is optional for missing and unverified)`);
   const note = (rawNote === undefined ? '' : oneLine(rawNote, NOTE_MAX)) || undefined; // a blank note is no note
-  const fileText = confined(ctx, file, '--file', v !== 'missing'), testText = test === undefined || test === '' ? undefined : confined(ctx, test, '--test', v !== 'missing');
+  const fileText = noFile ? undefined : confinedList(ctx, file as string, '--file', v !== 'missing'), testText = test === undefined || test === '' ? undefined : confinedList(ctx, test, '--test', v !== 'missing');
   const reqs = readNodes(ctx.dir, 'requirement').nodes.map((n) => ({ id: n.id, ...(typeof n.ref === 'string' ? { ref: n.ref } : {}), ...(typeof n.source === 'string' ? { source: n.source } : {}) }));
   const r = resolveCriterion(reqs, input);
   if ('error' in r) {
@@ -87,6 +95,8 @@ function record(ctx: Ctx, args: Args<V>): number {
   ctx.io.data?.({ criterion, status: v, by, written, state: folded.label, reviewers: folded.stances, ...(damaged ? { damaged } : {}) }, { next: [] });
   ctx.io.out(`${written ? 'recorded' : 'unchanged'} ${shown}`);
   ctx.io.out(`criterion is now ${folded.label}${folded.stances.length ? `: ${stanceLines(folded).join(', ')}` : ''}`);
+  if (fileText) ctx.io.out(`file: ${fenceInline(fileText, 400)}`);
+  if (testText) ctx.io.out(`test: ${fenceInline(testText, 400)}`);
   if (damaged) ctx.io.out(`damaged verdict nodes: ${damaged}`);
   if (note) ctx.io.outBlock(fenceBlock('verdict-note', [oneLine(note, NOTE_MAX)]));
   return 0;
@@ -122,7 +132,7 @@ export const commands: CommandMap = {
   'record verdict': {
     run: record as never, positionals: [2, 2], writes: 'text', guard: 'strict',
     options: { file: { type: 'string' }, test: { type: 'string' }, by: { type: 'string' }, note: { type: 'string' } },
-    summary: 'CRITERION met|partial|missing|unverified --file F[:L] [--test T] --by REVIEWER [--note TEXT]: record what a reviewer reports about one criterion (append-only; met counts after two different reviewers; no model call)',
+    summary: 'CRITERION met|partial|missing|unverified [--file F[:L|:A-B]] [--test T] --by REVIEWER [--note TEXT]: record what a reviewer reports about one criterion; --file (F[:LINE|:A-B]; up to 5 values separated by "; " or ", ", or bare ; or , when no value has a space; a value that names one existing file is that file; same for --test) is required for met and partial only (append-only; met counts after two different reviewers; no model call)',
   },
   'verdict table': {
     run: table as never, positionals: [0, 0], writes: 'none', guard: 'soft',

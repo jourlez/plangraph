@@ -126,14 +126,14 @@ async function docs(ctx: Ctx, args: Args<Opts>): Promise<number> {
   needBrain(ctx);
   const { parseAdrDoc } = await import('../../lib/ingest/adr.ts');
   const { updateNodes } = await import('../../lib/ingest/write.ts');
-  const { parseDecisionRows, looksLikeAdr } = await import('../../lib/ingest/decisions.ts');
+  const { looksLikeDecisionsList, looksLikeAdr } = await import('../../lib/ingest/decisions.ts'), dfmt = (await import('../../lib/ingest/formats.ts')).readDecisionFormat(ctx.config()).fmt;
   const as = args.values.as;
   if (as !== undefined && as !== 'decisions-list' && as !== 'adr') throw usage('--as: decisions-list or adr (it overrides the content test for every file named)');
-  const lists: Array<{ rel: string; text: string }> = []; // decisions-made lists (ids K1, D3): src/commands/decisions-io.ts
+  const lists: Array<{ rel: string; text: string }> = []; // decisions-made lists (ids from config decisions.id_pattern): src/commands/decisions-io.ts
   const say: string[] = [], parsed: Array<{ node: Node; supersededBy?: { adr: string; link: { rel: string; to: string } } | undefined }> = [];
   for (const file of docFiles(ctx, args.positionals.slice(1))) {
     const { rel, text } = readDoc(ctx, file);
-    if (as === 'decisions-list' || (as === undefined && !looksLikeAdr(text) && parseDecisionRows(text).rows.length)) { lists.push({ rel, text }); continue; }
+    if (as === 'decisions-list' || (as === undefined && !looksLikeAdr(text) && looksLikeDecisionsList(text, dfmt))) { lists.push({ rel, text }); continue; }
     const r = parseAdrDoc(text, rel);
     for (const p of r.problems) say.push(`${p.code} ${oneLine(rel, 100)}`);
     if (r.node) parsed.push({ node: r.node, supersededBy: r.supersededBy });

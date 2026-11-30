@@ -12,6 +12,7 @@ import type { Node } from '../store2/pg.ts';
 import { MAX_DOC_BYTES, cleanSource } from './adr.ts';
 import { ROW_MAX, criteriaOf, knownStems, refsInDetailed, resolveRefs, specOf, stemOf, type ReqLite } from './refresolve.ts';
 import { citeStem } from './decisions.ts';
+import { DEFAULT_DECISION_FORMAT, DEFAULT_ERRATA_FORMAT, type DecisionFormat, type ErrataFormat } from './formats.ts';
 
 export interface ErrataProblem { code: 'TOO_LARGE' | 'STALE_REF' | 'AMBIGUOUS_REF' | 'NO_REF' | 'DUP_REF' | 'ROW_TOO_LONG'; line: number; ref?: string; message: string }
 export interface Candidate { line: number; word: string; refs: string[] }
@@ -32,12 +33,12 @@ const cellsOf = (line: string): string[] => { const c = line.split(/(?<!\\)\|/).
 /** Words too common to name a spec by prefix (`plan`, `spec`, `rules`...): only a whole stem names a spec through them. */
 const GENERIC = new Set(['plan', 'plans', 'planes', 'spec', 'specs', 'rules', 'code', 'built', 'module', 'modulo', 'default', 'docs', 'doc', 'test', 'tests', 'data', 'datos']);
 const plainWord = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const KD_ID = /(?<![A-Za-z0-9_-])((?:K|D)\d+)(?![A-Za-z0-9_])/g;
 const lineNo = (s: string): number | undefined => { const m = /(?::|\b(?:l[ií]nea|line|ln|l)\.?\s*)(\d{1,6})\b/i.exec(s); return m ? Number(m[1]) : undefined; };
 
-export function parseErrata(text: string, path: string, reqs: readonly ReqLite[] = [], decisions: readonly DecisionLite[] = [], opts: { tablesOnly?: boolean } = {}): ErrataResult {
+export function parseErrata(text: string, path: string, reqs: readonly ReqLite[] = [], decisions: readonly DecisionLite[] = [], opts: { tablesOnly?: boolean; format?: ErrataFormat; decisionFormat?: DecisionFormat } = {}): ErrataResult {
+  const fmt = opts.format ?? DEFAULT_ERRATA_FORMAT, dfmt = opts.decisionFormat ?? DEFAULT_DECISION_FORMAT;
   if (Buffer.byteLength(text) > MAX_DOC_BYTES) return { nodes: [], tableRows: 0, candidates: [], problems: [{ code: 'TOO_LARGE', line: 0, message: `errata document over ${MAX_DOC_BYTES / 1024} KiB: not read` }] };
-  const stems = knownStems(reqs), crit = criteriaOf(reqs), reqById = new Map(reqs.map((r) => [r.id, r] as const));
+  const stems = knownStems(reqs), crit = criteriaOf(reqs), critRefs = new Set(reqs.flatMap((r) => (typeof r.ref === 'string' ? [r.ref] : []))), reqById = new Map(reqs.map((r) => [r.id, r] as const));
   const specPaths = (stem: string): string[] => [...new Set(crit.filter((r) => typeof r.source === 'string' && stemOf(r.source) === stem).map((r) => specOf(r.source as string)))];
   const here = cleanSource(path) ?? 'errata';
   const nodes: Node[] = [], problems: ErrataProblem[] = [], candidates: Candidate[] = [], tableLines = new Set<number>(), seen = new Set<string>();
@@ -47,7 +48,7 @@ export function parseErrata(text: string, path: string, reqs: readonly ReqLite[]
   lines.forEach((raw, i) => { const l = raw.trim(); if (l.startsWith('```') || l.startsWith('~~~')) { fence = !fence; fenced.add(i + 1); } else if (fence) fenced.add(i + 1); });
   const links = (ids: string[], why: string): Array<{ rel: string; to: string; to_type: string; attrs: { why: string } }> => [...new Set(ids)].sort().map((to) => ({ rel: 'affects', to, to_type: 'requirement', attrs: { why } }));
 
-  // 1. the table: any row whose first cell is `E<n>`. The columns come from the header when it names them (Where/Dónde, Wrong/Incorrecto/Error, Correct/Correcto); else the row id is followed by the place and the correction.
+  // 1. the table: any row whose first cell is an errata id (config `errata.id_pattern`, default `E<n>`). The columns come from the header when it names them (config `errata.columns`; default Where/Dónde, Wrong/Incorrecto/Error, Correct/Correcto); else the row id is followed by the place and the correction.
   const decByRef = new Map<string, DecisionLite[]>();
   for (const d of decisions) if (typeof d.ref === 'string') decByRef.set(d.ref, [...(decByRef.get(d.ref) ?? []), d]);
   const stemList = [...stems].map((st) => [st, plainWord(st)] as const);
@@ -57,11 +58,11 @@ export function parseErrata(text: string, path: string, reqs: readonly ReqLite[]
     if (!l.startsWith('|') || fenced.has(n)) { head = null; return; }
     const c = cellsOf(l), ref = tidy(c[0] ?? '');
     if (c.length > 0 && c.every((x) => /^:?-{2,}:?$/.test(x) || x === '')) { const prev = i > 0 ? cellsOf((lines[i - 1] as string).trim()) : []; head = prev.length > 1 ? prev : null; return; }
-    if (!/^E\d+$/.test(ref)) return;
+    if (!fmt.id.test(ref)) return;
     // header cells are matched to row cells: a header without the id column (`Dónde | Incorrecto | Correcto`) sits one cell to the left of the row's cells
     const hs = (head ?? []).map((h) => plainWord(h)), shift = c.length === hs.length + 1 ? 1 : 0;
     const find = (re: RegExp, not = -1): number => { const k = hs.findIndex((h, j) => j + shift > 0 && j + shift !== not && re.test(h)); return k < 0 ? -1 : k + shift; };
-    const wrongAt = find(/wrong|incorrect|error|equivoc/), correctAt = find(/correct|corrig/, wrongAt), whereAt = Math.max(1, find(/where|donde|ubicacion|lugar/));
+    const wrongAt = find(fmt.wrong), correctAt = find(fmt.correct, wrongAt), whereAt = Math.max(1, find(fmt.where));
     if (opts.tablesOnly && !(wrongAt > 0 && correctAt > 0)) return; // a register or another mixed document: only a table that names Wrong and Correct is an errata table
     tableLines.add(n);
     if (l.length > ROW_MAX) { problems.push({ code: 'ROW_TOO_LONG', line: n, ref, message: `${ref} row over ${ROW_MAX} characters: not read` }); return; }
@@ -76,7 +77,8 @@ export function parseErrata(text: string, path: string, reqs: readonly ReqLite[]
     for (const u of r.unresolved) problems.push({ code: 'STALE_REF', line: n, ref: u, message: `${ref} names ${u}, no such criterion is stored` });
     for (const a of r.ambiguous.keys()) problems.push({ code: 'AMBIGUOUS_REF', line: n, ref: a, message: `${ref} names ${a}, more than one spec holds it` });
     // decision ids named in the place cell link to the decision node that has the id (when two lists hold it: AMBIGUOUS_REF, no link)
-    const dids = decisions.length ? [...new Set([...whereClean.matchAll(KD_ID)].map((m) => m[1] as string))] : [], dnodes: string[] = [], dgood: string[] = [];
+    const isCrit = (t: string): boolean => ids.some((x) => x === t || x.endsWith(`:${t}`)) || critRefs.has(t); // a token read as a criterion id is never also a decision id
+    const dids = decisions.length ? [...new Set([...whereClean.matchAll(dfmt.inText)].map((m) => m[1] as string).filter((t) => !isCrit(t)))] : [], dnodes: string[] = [], dgood: string[] = [];
     for (const d of dids) { const hit = decByRef.get(d); if (hit?.length === 1) { dgood.push(d); dnodes.push((hit[0] as DecisionLite).id); } else problems.push({ code: hit ? 'AMBIGUOUS_REF' : 'STALE_REF', line: n, ref: d, message: hit ? `${ref} names ${d}, held by more than one decision: no link` : `${ref} names ${d}, not a stored decision` }); }
     // a spec named by its stem or by a prefix of it (4 letters or more, exactly one stem): recorded as text, links nothing
     const named = new Set<string>(), have = new Set(ids.filter((x) => x.includes(':')).map((x) => x.slice(0, x.indexOf(':')))); // a stem that already qualifies a criterion ref is not repeated
@@ -108,7 +110,7 @@ export function parseErrata(text: string, path: string, reqs: readonly ReqLite[]
     if ((/contradic/i.test(w[1] as string) && NEGATED.test(l)) || SETTLED.test(l)) return;
     const { refs: crits, competing } = refsInDetailed(l, stems, citeStem(l, stems));
     for (const c of competing) problems.push({ code: 'AMBIGUOUS_REF', line: n, ref: c, message: `${c} has two different specs around it` });
-    const dids = decisions.length ? [...new Set([...l.matchAll(/(?<![A-Za-z0-9_-])((?:K|D)\d+)(?![A-Za-z0-9_])/g)].map((m) => m[1] as string))] : [];
+    const dids = decisions.length ? [...new Set([...l.matchAll(dfmt.inText)].map((m) => m[1] as string).filter((t) => !crits.some((x) => x === t || x.endsWith(`:${t}`)) && !critRefs.has(t)))] : [];
     if (!crits.length && !dids.length) return;
     const r = resolveRefs(reqs, crits), to: string[] = [], good: string[] = [];
     let right: string | undefined;

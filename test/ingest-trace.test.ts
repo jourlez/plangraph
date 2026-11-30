@@ -33,19 +33,19 @@ test('the same bare ref in another spec is not linked', () => {
   assert.deepEqual(none.unresolved, [{ key: 'sp:p/1', ref: 'CA1', also: ['b'] }], 'the spec that holds it is named as a hint, never linked');
 });
 test('a prefixed ref resolves to the unique criterion with that ref', () => {
-  const r = resolveTrace({ tasks: [task('sp:p/1', ['PAT-CA1'], [A])], requirements: [req('ra1', 'CA1', A), req('rb9', 'PAT-CA1', B)] });
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['PIX-CA1'], [A])], requirements: [req('ra1', 'CA1', A), req('rb9', 'PIX-CA1', B)] });
   assert.deepEqual(r.links, [{ from: 'sp:p/1', to: 'rb9' }]);
 });
 test('two criteria with one ref are ambiguous and write no link', () => {
-  const r = resolveTrace({ tasks: [task('sp:p/1', ['PAT-CA1'], [])], requirements: [req('rb9', 'PAT-CA1', B), req('rc9', 'PAT-CA1', 'docs/specs/c.md')] });
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['PIX-CA1'], [])], requirements: [req('rb9', 'PIX-CA1', B), req('rc9', 'PIX-CA1', 'docs/specs/c.md')] });
   assert.deepEqual(r.links, []);
-  assert.deepEqual(r.ambiguous, [{ key: 'sp:p/1', ref: 'PAT-CA1', candidates: ['rb9', 'rc9'] }]);
+  assert.deepEqual(r.ambiguous, [{ key: 'sp:p/1', ref: 'PIX-CA1', candidates: ['rb9', 'rc9'] }]);
   assert.deepEqual(r.unresolved, []);
 });
 test('an unknown ref is unresolved', () => {
-  const r = resolveTrace({ tasks: [task('sp:p/1', ['CA7', 'PAT-CA7'], [A])], requirements: [req('ra1', 'CA1', A)] });
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['CA7', 'PIX-CA7'], [A])], requirements: [req('ra1', 'CA1', A)] });
   assert.deepEqual(r.links, []);
-  assert.deepEqual(r.unresolved, [{ key: 'sp:p/1', ref: 'CA7' }, { key: 'sp:p/1', ref: 'PAT-CA7' }]);
+  assert.deepEqual(r.unresolved, [{ key: 'sp:p/1', ref: 'CA7' }, { key: 'sp:p/1', ref: 'PIX-CA7' }]);
 });
 test('an enabling task is counted, not unresolved', () => {
   const r = resolveTrace({ tasks: [task('sp:p/2', [], [A], true), task('sp:p/3', [], [A])], requirements: [req('ra1', 'CA1', A)] });
@@ -62,8 +62,8 @@ test('a task with a ref in two named specs is ambiguous', () => {
 // ---- spec-qualified refs ----
 const G = 'docs/specs/gadget-rules.md';
 test('a qualified ref resolves only in the spec whose file stem is the qualifier', () => {
-  const reqs = [req('ra66', 'CA66', A), req('rg66', 'CA66', G), req('rg1', 'PAT-CA1', G), req('rb1', 'PAT-CA1', B)];
-  const r = resolveTrace({ tasks: [task('sp:p/1', ['gadget-rules:CA66', 'Gadget-Rules:PAT-CA1'], [A])], requirements: reqs });
+  const reqs = [req('ra66', 'CA66', A), req('rg66', 'CA66', G), req('rg1', 'PIX-CA1', G), req('rb1', 'PIX-CA1', B)];
+  const r = resolveTrace({ tasks: [task('sp:p/1', ['gadget-rules:CA66', 'Gadget-Rules:PIX-CA1'], [A])], requirements: reqs });
   assert.deepEqual(r.links, [{ from: 'sp:p/1', to: 'rg66' }, { from: 'sp:p/1', to: 'rg1' }], 'the plan names a.md, which also has CA66: not linked');
   assert.deepEqual([r.unresolved, r.ambiguous], [[], []]);
 });
@@ -82,8 +82,8 @@ test('a qualified ref that two specs with the same file stem have is ambiguous',
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
 const SPEC_A = '# Widget Sync\n\n## Acceptance criteria\n\n- CA1: A widget is copied to the second store.\n- CA2: A deleted widget is removed there too.\n- CA3: A conflict is reported.\n';
-const SPEC_B = '# Widget Audit\n\n## Acceptance criteria\n\n- CA1: Every copy is logged.\n- PAT-CA9: The log is kept for a year.\n';
-const PLAN = (t1: string) => `# Widget Sync Implementation Plan\n\n**Goal:** Sync widgets.\n\n**Spec:** docs/specs/a.md\n\n---\n\n### Task 1: Copy\n\n**Spec coverage:** ${t1}\n\n- [ ] **Step 1: Copy**\n\n### Task 2: Plumbing\n\n**Spec coverage:** none directly (enabling: H2)\n\n- [ ] **Step 1: Wire**\n\n### Task 3: Later\n\n**Spec coverage:** CA7\n\n- [ ] **Step 1: Later**\n\n### Task 4: Audit\n\n**Spec coverage:** PAT-CA9\n\n- [ ] **Step 1: Audit**\n`;
+const SPEC_B = '# Widget Audit\n\n## Acceptance criteria\n\n- CA1: Every copy is logged.\n- PIX-CA9: The log is kept for a year.\n';
+const PLAN = (t1: string) => `# Widget Sync Implementation Plan\n\n**Goal:** Sync widgets.\n\n**Spec:** docs/specs/a.md\n\n---\n\n### Task 1: Copy\n\n**Spec coverage:** ${t1}\n\n- [ ] **Step 1: Copy**\n\n### Task 2: Plumbing\n\n**Spec coverage:** none directly (enabling: H2)\n\n- [ ] **Step 1: Wire**\n\n### Task 3: Later\n\n**Spec coverage:** CA7\n\n- [ ] **Step 1: Later**\n\n### Task 4: Audit\n\n**Spec coverage:** PIX-CA9\n\n- [ ] **Step 1: Audit**\n`;
 const PLAN_REL = 'docs/superpowers/plans/widget-sync.md';
 type LinkRow = { from: string; from_type: string; rel: string; to: string; to_type: string; attrs?: Record<string, unknown> };
 const run = (ctx: never, positionals: string[], values: object = {}) => (commands.ingest as { run: (c: never, a: never) => unknown }).run(ctx, { values, positionals } as never);
@@ -140,7 +140,7 @@ test('a real run writes satisfies links with why coverage and a second run write
   assert.deepEqual(got, [
     ['sp:widget-sync/1', 'ticket', idOf('CA1', 'docs/specs/a.md'), 'requirement', 'coverage'],
     ['sp:widget-sync/1', 'ticket', idOf('CA2', 'docs/specs/a.md'), 'requirement', 'coverage'],
-    ['sp:widget-sync/4', 'ticket', idOf('PAT-CA9', 'docs/specs/b.md'), 'requirement', 'coverage'],
+    ['sp:widget-sync/4', 'ticket', idOf('PIX-CA9', 'docs/specs/b.md'), 'requirement', 'coverage'],
   ].sort());
   const before = f.snapshot();
   f.out.length = 0;
@@ -240,7 +240,7 @@ test('a ref only inside a parenthetical note is not linked and prints NOTE_REF; 
 });
 
 test('requirements.coverage_labels adds task-line labels; a bad label prints BAD_LABEL once', async () => {
-  const plan = '# Widget Sync Implementation Plan\n\n**Goal:** Sync widgets.\n\n**Spec:** docs/specs/a.md\n\n---\n\n### Task 1: Copy\n\n**Covers:** CA1\n\n### Task 2: Plumbing\n\n**Spec:** CA2\n\n### Task 3: Later\n\n**Serves (part one):** CA3\n\n### Task 4: Audit\n\n**Spec coverage:** PAT-CA9\n';
+  const plan = '# Widget Sync Implementation Plan\n\n**Goal:** Sync widgets.\n\n**Spec:** docs/specs/a.md\n\n---\n\n### Task 1: Copy\n\n**Covers:** CA1\n\n### Task 2: Plumbing\n\n**Spec:** CA2\n\n### Task 3: Later\n\n**Serves (part one):** CA3\n\n### Task 4: Audit\n\n**Spec coverage:** PIX-CA9\n';
   const plain = await fixture({ config: { requirements: { coverage_labels: [] } } });
   plain.put(PLAN_REL, plan);
   assert.equal(await run(plain.ctx, ['trace']), 0);
@@ -403,8 +403,8 @@ test('a parenthesised spec word after the refs labels them (shape C): both shape
 });
 const stask = (coverage: string[], stems: Record<string, string[]>, specPaths = [A]) => ({ ...task('sp:p/1', coverage, specPaths), stems });
 test('a spec file stem right before a ref resolves the ref in that spec only, never in the plan\'s own spec', () => {
-  const reqs = [req('ra36', 'CA36', A), req('rw36', 'CA36', W), req('rr2', 'LIC-CA2', R), req('rb2', 'LIC-CA2', B)];
-  const r = resolveTrace({ tasks: [stask(['CA36', 'LIC-CA2'], { CA36: ['widget-ledger'], 'LIC-CA2': ['gadget-rules'] })], requirements: reqs });
+  const reqs = [req('ra36', 'CA36', A), req('rw36', 'CA36', W), req('rr2', 'LUX-CA2', R), req('rb2', 'LUX-CA2', B)];
+  const r = resolveTrace({ tasks: [stask(['CA36', 'LUX-CA2'], { CA36: ['widget-ledger'], 'LUX-CA2': ['gadget-rules'] })], requirements: reqs });
   assert.deepEqual(r.links, [{ from: 'sp:p/1', to: 'rw36' }, { from: 'sp:p/1', to: 'rr2' }], 'the own spec a.md also has CA36: the stem wins');
   assert.deepEqual([r.unresolved, r.ambiguous], [[], []]);
   const unknown = resolveTrace({ tasks: [stask(['CA36'], { CA36: ['read-only-mode'] })], requirements: reqs });
@@ -444,7 +444,7 @@ test('an uncovered criterion no plan mentions says so', async () => {
   f.put(PLAN_REL, orphanPlan('Nothing else.'));
   assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
   assert.ok(f.out.includes('ORPHAN CA3 a (no plan mentions it)'), f.out.join('\n'));
-  assert.ok(f.out.includes('ORPHAN PAT-CA9 b (no plan mentions it)'), f.out.join('\n'));
+  assert.ok(f.out.includes('ORPHAN PIX-CA9 b (no plan mentions it)'), f.out.join('\n'));
 });
 
 test('CA3 does not match inside CA33 or CA3x', async () => {
@@ -554,7 +554,7 @@ test('a criterion whose tasks list only files that do not exist yet prints UNBUI
 
 test('an ORPHAN mention in a plan that does not name the criterion\'s spec is listed apart as maybe another spec\'s id', async () => {
   const f = await fixture();
-  // b.md has CA1 and PAT-CA9; the plan names only a.md and mentions CA1 in prose, so b's CA1 is only mentioned elsewhere
+  // b.md has CA1 and PIX-CA9; the plan names only a.md and mentions CA1 in prose, so b's CA1 is only mentioned elsewhere
   f.put(PLAN_REL, orphanPlan('Also see CA1 and CA3 here.'));
   assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
   assert.ok(f.out.some((l) => /^ORPHAN CA1 b \(no plan naming this spec mentions it; other plans, maybe another spec's id: widget-sync\.md:\d+/.test(l)), f.out.join('\n'));
@@ -575,14 +575,14 @@ test('a link only a coverage table gives is marked via table, and the tables lin
 // ---- strict cases and whole-repository evidence ----
 test('a criterion row that says `Alias: X` is reached only by a plan that names its spec; a clash with a real criterion is an ALIAS_CONFLICT', async () => {
   const f = await fixture();
-  f.put('docs/specs/c.md', '# Widget Rules\n\n## Acceptance criteria\n\n- CA1: Rule one. Alias: ZED-CA4\n- CA2: Rule two. Alias: PAT-CA9\n');
+  f.put('docs/specs/c.md', '# Widget Rules\n\n## Acceptance criteria\n\n- CA1: Rule one. Alias: ZED-CA4\n- CA2: Rule two. Alias: PIX-CA9\n');
   assert.equal(await run(f.ctx, ['requirements', 'docs/specs/c.md']), 0);
   f.put(PLAN_REL, PLAN('CA1, ZED-CA4, ZED-CA5').replace('docs/specs/a.md', 'docs/specs/c.md'));
   f.out.length = 0;
   assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
   assert.ok(!f.out.some((l) => /^UNRESOLVED sp:widget-sync\/1 ZED-CA4/.test(l)), f.out.join('\n'));
   assert.ok(f.out.some((l) => /^UNRESOLVED sp:widget-sync\/1 ZED-CA5/.test(l)), 'a prefixed ref no criterion or alias holds is still unresolved');
-  assert.ok(f.out.some((l) => /^ALIAS_CONFLICT PAT-CA9 \(criteria .*\): not used/.test(l)), f.out.join('\n'));
+  assert.ok(f.out.some((l) => /^ALIAS_CONFLICT PIX-CA9 \(criteria .*\): not used/.test(l)), f.out.join('\n'));
   f.put(PLAN_REL, PLAN('CA1, ZED-CA4'));
   f.out.length = 0;
   assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true }), 0);
@@ -597,8 +597,8 @@ test('the evidence line splits whole-repository citations into code, test and do
   store.addRows('ref', [{ key: 'ECO-12', plans: [{ plan: PLAN_REL, task: '4' }], files: {} }]);
   f.put('src/copy.ts', '// a:CA1\nexport const a = 1;\n');
   f.put('src/copy.test.ts', 'it("CA1 in a.md copy", () => {});\n');
-  f.put('docs/guide.md', 'The guide cites PAT-CA9.\n');
-  f.put('src/audit.ts', '// PAT-CA9\nexport const b = 1;\n');
+  f.put('docs/guide.md', 'The guide cites PIX-CA9.\n');
+  f.put('src/audit.ts', '// PIX-CA9\nexport const b = 1;\n');
   git(f.root, 'init', '-q'); git(f.root, 'add', '-A'); git(f.root, 'commit', '-q', '-m', 'feat: copy and audit. Refs ECO-12');
   f.out.length = 0;
   assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true, verbose: true }), 0);
@@ -608,7 +608,7 @@ test('the evidence line splits whole-repository citations into code, test and do
   assert.ok(m && Number(m[1]) >= 1 && Number(m[2]) >= 1 && Number(m[3]) >= 1, line);
   assert.ok(/inferred from commits, not listed: 1 of \d+ task\(s\) without listed files, 1 criteria cited there/.test(line), line);
   assert.ok(f.out.some((l) => /^INFERRED ECO-12 \d+ file\(s\) from commits that name it, listed none/.test(l)), f.out.join('\n'));
-  assert.ok(f.out.some((l) => /^CITED PAT-CA9 .* code 1, test 0, doc 1/.test(l)), f.out.join('\n'));
+  assert.ok(f.out.some((l) => /^CITED PIX-CA9 .* code 1, test 0, doc 1/.test(l)), f.out.join('\n'));
   assert.ok(f.out.some((l) => /^evidence:.*with no files listed/.test(l)), 'listed counts stay in the line');
 });
 test('a repository without git still traces, with no repository part in the evidence line', async () => {

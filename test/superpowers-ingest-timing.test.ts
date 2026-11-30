@@ -13,7 +13,7 @@ import { scaling } from './helpers/perf.ts';
 
 const T1 = '\n### Task 1: x\n';
 // a plan header that names two specs (rule R-b1)
-const MS = '# P\n**Spec:** docs/specs/gestion-integral-residuos.md, docs/specs/tramites-en-linea.md\n### Task 1: x\n';
+const MS = '# P\n**Spec:** docs/specs/gadget-integral-widgets.md, docs/specs/modulos-en-linea.md\n### Task 1: x\n';
 const FAMILIES: Record<string, (n: number) => unknown> = {
   h1Spaces: (n) => parsePlan(`# a${' '.repeat(n)}b${T1}`, 'p.md'),
   h1Hashes: (n) => parsePlan(`# a ${'#'.repeat(n)} x${T1}`, 'p.md'),
@@ -47,16 +47,16 @@ const FAMILIES: Record<string, (n: number) => unknown> = {
   reqWrappedRows: (n) => parseRequirementsDoc(`# G\n\n## Acceptance criteria\n\n${Array.from({ length: n / 128 }, (_, i) => `1. CA${i + 1}: Row\n   wrapped ${i}.\n`).join('')}`, 'docs/g.md'),
   // wave 4: rule R-b1 in a plan that names two specs, many lines so the work is not hidden by the 4000-character line cut: `;` segments, paren
   // spec words, long words and a long word run
-  multiSemis: (n) => parsePlan(`${MS}${'**Spec coverage:** residuos CA1;;; CA2 (tramites); linea CA3\n'.repeat(n / 64)}`, 'p.md'),
-  multiWords: (n) => parsePlan(`${MS}**Spec coverage:** ${'residuos '.repeat(n / 9)}CA1\n`, 'p.md'),
-  multiParens: (n) => parsePlan(`${MS}**Spec coverage:** ${'(residuos; '.repeat(n / 11)}CA1\n`, 'p.md'),
+  multiSemis: (n) => parsePlan(`${MS}${'**Spec coverage:** widgets CA1;;; CA2 (modulos); linea CA3\n'.repeat(n / 64)}`, 'p.md'),
+  multiWords: (n) => parsePlan(`${MS}**Spec coverage:** ${'widgets '.repeat(n / 9)}CA1\n`, 'p.md'),
+  multiParens: (n) => parsePlan(`${MS}**Spec coverage:** ${'(widgets; '.repeat(n / 11)}CA1\n`, 'p.md'),
   // assurance bundle: qualifier chains (`a:a:a:...:CA1`), spaces after a qualifier's colon, accented qualifier words
   qualifierChain: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage:** ${'a:'.repeat(n / 2)}CA1\n`, 'p.md'),
   qualifierSpaces: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage:** ${'a:   '.repeat(n / 5)}CA1\n`, 'p.md'),
   qualifierAccents: (n) => parsePlan(`# P\n### Task 1: x\n**Spec coverage:** ${'facturación:'.repeat(n / 12)}x CA1\n`, 'p.md'),
   // 2.1.1: parenthesised spec labels (shape C), a configured label without a colon (the sentence-end scan), the word before a ref
-  multiParenLabels: (n) => parsePlan(`${MS}${'**Spec coverage:** CA1, CA2 (residuos), CA3 (tramites); CA4 (integral) CA5 (x)\n'.repeat(n / 72)}`, 'p.md'),
-  multiParenLong: (n) => parsePlan(`${MS}**Spec coverage:** ${'CA1 (residuos) '.repeat(n / 15)}\n`, 'p.md'),
+  multiParenLabels: (n) => parsePlan(`${MS}${'**Spec coverage:** CA1, CA2 (widgets), CA3 (modulos); CA4 (integral) CA5 (x)\n'.repeat(n / 72)}`, 'p.md'),
+  multiParenLong: (n) => parsePlan(`${MS}**Spec coverage:** ${'CA1 (widgets) '.repeat(n / 15)}\n`, 'p.md'),
   colonlessSpaces: (n) => parsePlan(`# P\n### Task 1: x\n- Spec${' \t'.repeat(n / 2)}CA1\n`, 'p.md', { coverageLabels: ['Covers', 'Serves', 'Spec'] }),
   colonlessDots: (n) => parsePlan(`# P\n### Task 1: x\nSpec CA1${'. a'.repeat(n / 3)}\n`, 'p.md', { coverageLabels: ['Covers', 'Serves', 'Spec'] }),
   colonlessLines: (n) => parsePlan(`# P\n### Task 1: x\n${'Covers 6.1.2.3 x. Y\n'.repeat(n / 20)}`, 'p.md', { coverageLabels: ['Covers', 'Serves', 'Spec'] }),

@@ -30,9 +30,9 @@ test('CA1 does not match inside CA12, xCA1 or CA1_x, but a range like CA1-CA3 ci
 });
 
 test('a longer ref wins over a shorter one it contains', () => {
-  const r = findEvidence({ root: '/r', links: [L('t1', 'r1', 'CA1'), L('t1', 'r2', 'PAT-CA1')], filesOf: () => ['a.ts'], read: files({ 'a.ts': 'PAT-CA1' }) });
+  const r = findEvidence({ root: '/r', links: [L('t1', 'r1', 'CA1'), L('t1', 'r2', 'PIX-CA1')], filesOf: () => ['a.ts'], read: files({ 'a.ts': 'PIX-CA1' }) });
   assert.equal(r.perCriterion.get('r2'), 'cited');
-  assert.equal(r.perCriterion.get('r1'), 'uncited', 'PAT-CA1 is not CA1');
+  assert.equal(r.perCriterion.get('r1'), 'uncited', 'PIX-CA1 is not CA1');
 });
 
 test('a task that lists no file is nofiles, never uncited', () => {

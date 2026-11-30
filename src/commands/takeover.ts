@@ -25,6 +25,7 @@ import { openConflicts } from './conflicts-io.ts';
 import { readHistory } from './history-io.ts';
 import { changedSince } from '../../lib/ingest/history.ts';
 import { parseDecisionRows } from '../../lib/ingest/decisions.ts';
+import { readDecisionFormat } from '../../lib/ingest/formats.ts';
 import { commands as repoCmds } from './repo.ts';
 import { commands as ingestCmds } from './ingest.ts';
 import { commands as fetchCmds } from './sync-fetch.ts';
@@ -141,7 +142,11 @@ type Ran = { code: number; lines: string[]; errs: string[]; data: unknown[] };
 async function run(ctx: Ctx, cmds: CommandMap, name: string, positionals: string[] = [], values: object = {}): Promise<Ran> {
   const lines: string[] = [], errs: string[] = [], data: unknown[] = [];
   const sc = stepCtx(ctx, lines, errs, data);
-  try { return { code: await call(cmds, name, sc, positionals, values), lines, errs, data }; } finally { sc[Symbol.dispose]?.(); }
+  try {
+    const code = await call(cmds, name, sc, positionals, values);
+    for (const l of lines) if (/^BAD_CONFIG [a-z_]+(\.[a-z_]+)?$/.test(l)) ctx.io.out(l); // a bad config key is told to the owner, once per takeover (the commands print each key once per run)
+    return { code, lines, errs, data };
+  } finally { sc[Symbol.dispose]?.(); }
 }
 /** A failed command: the reason is the command and its exit code only; the last output line (it can hold repository text) rides in `detail` and is printed fenced. */
 const must = (r: Ran, what: string): void => { if (r.code !== 0) throw Object.assign(new Error(`${what} exited ${r.code}`), { detail: oneLine(r.errs[0] ?? r.lines.at(-1) ?? '', 160) }); };
@@ -190,7 +195,7 @@ const BODIES: Record<Step, Body> = {
     if (reqs.length) must(await run(ctx, ingestCmds, 'ingest', ['requirements', ...reqs]), 'ingest requirements');
     if (adr) must(await run(ctx, ingestCmds, 'ingest', ['docs']), 'ingest docs');
     if (decisions?.length) { // by the classifier's kind, never by the content test: a decisions list with an ADR-like heading is still a list
-      const isList = (f: string): boolean => !f.split('/').slice(0, -1).some((d) => /^(adr|adrs)$/i.test(d)) && parseDecisionRows(readCapped(path.join(ctx.root, f), 1 << 20)).rows.length > 0;
+      const dfmt = readDecisionFormat(ctx.config()).fmt, isList = (f: string): boolean => !f.split('/').slice(0, -1).some((d) => /^(adr|adrs)$/i.test(d)) && parseDecisionRows(readCapped(path.join(ctx.root, f), 1 << 20), dfmt).rows.length > 0;
       const lists = decisions.filter(isList), adrs = decisions.filter((f) => !lists.includes(f));
       if (adrs.length) must(await run(ctx, ingestCmds, 'ingest', ['docs', ...adrs], { as: 'adr' }), 'ingest docs');
       if (lists.length) must(await run(ctx, ingestCmds, 'ingest', ['docs', ...lists], { as: 'decisions-list' }), 'ingest docs');

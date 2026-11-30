@@ -27,6 +27,8 @@ Show the owner, as data and in full sentences:
 - The `evidence:` line of `ingest trace`: the repository part counts files that name a criterion (code, test, doc), which is a citation check and not proof that the code does what the criterion says. Verdicts come from reviewers outside the tool, recorded with `plangraph record verdict`; two different reviewers must say `met` for a criterion to count, and `plangraph status --verdicts` shows the table.
 - `ALIAS_CONFLICT` and the `TABLE_ROW` reason codes (`SCOPE_LETTER`, `NO_TASK`, `TASK_PROSE`, `NOT_ADJACENT`): a plan row the tool would not guess; the plan text is what to fix. `AMBIGUOUS` lines stay until the plan names the spec in full or by a unique prefix of at least 4 letters.
 
+If a project writes decision, erratum or register ids in another shape, the owner can set `decisions.id_pattern`, `decisions.entry_pattern`, `decisions.answer_marker`, `errata.id_pattern`, `errata.columns` or `registers.id_pattern` in `.plangraph/config.json` (see docs/INTEGRATIONS.md); a `BAD_CONFIG <section>.<key>` line means the key was refused and its default used.
+
 Not built yet, so do not promise it: `STALE_COVERAGE` and `CODE_BEHIND_SPEC` in `check`, a "changed since" column in `rtm.md`.
 
 To see which files the graph reads and which it only indexes, run `plangraph census` (counts per role, `unaccounted: N`) or `plangraph census FILE`; the takeover runs `ingest census` in its `census` step.

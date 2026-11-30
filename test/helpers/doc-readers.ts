@@ -12,7 +12,10 @@ after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true
 export const WIDGET = '# Widget Rules\n\n## Criterios de aceptación\n\n- CA1: Un pedido sobre el límite queda retenido.\n- CA2: Se imprime una etiqueta por paquete.\n';
 export const GADGET = '# Gadget Rules\n\n## Acceptance criteria\n\n- CA1: A gadget over the weight limit is rejected.\n- CA2: A receipt is printed for each gadget.\n';
 
+/** The decision id shape of these fixtures (K1, D3): a project shape, set in the project's config like any other (the defaults are DEC/ADR/D ids). */
+export const KD_CONFIG = { decisions: { id_pattern: '[KD]\\d+' } };
 export function fixture(config: object = {}, opts: { plan?: boolean } = {}) {
+  config = { ...KD_CONFIG, ...config };
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-docread-'))); bases.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
   if (opts.plan) adoptPlanDir(dir);

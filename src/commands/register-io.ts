@@ -6,9 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { openStore } from '../../lib/planstore.ts';
 import { oneLine } from '../../lib/sanitize.ts';
+import { readRegisterFormat } from '../../lib/ingest/formats.ts';
 import { parseRegister, mergeRegisters, resolveRegisterRefs } from '../../lib/ingest/register.ts';
 import type { RegItem, RegProblem } from '../../lib/ingest/register.ts';
-import { needBrain, usage, fenceBlock } from './shared.ts';
+import { needBrain, usage, fenceBlock, sayBadConfig } from './shared.ts';
 import { readDoc } from './ingest.ts';
 import type { Ctx, Args } from '../context.ts';
 
@@ -40,9 +41,10 @@ export async function registers(ctx: Ctx, args: Args<{ prune?: boolean; verbose?
   if (!files.length) throw usage('usage: plangraph ingest registers FILE [FILE...]');
   if (args.values.prune) throw usage('--prune goes with `ingest requirements DOC`');
   needBrain(ctx);
-  const store = openStore(ctx), problems: RegProblem[] = [], docs: Array<{ file: string; items: RegItem[] }> = [];
+  const store = openStore(ctx), problems: RegProblem[] = [], docs: Array<{ file: string; items: RegItem[] }> = [], rf = readRegisterFormat(ctx.config());
+  sayBadConfig(ctx, rf.bad); // once per run: the key name only, the default is used
   for (const f of [...new Set(files)]) {
-    const { rel, text } = readDoc(ctx, f), r = parseRegister(text, rel);
+    const { rel, text } = readDoc(ctx, f), r = parseRegister(text, rel, rf.fmt);
     docs.push({ file: rel, items: r.items });
     problems.push(...r.problems);
   }

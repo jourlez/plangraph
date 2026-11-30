@@ -3,7 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readNodeKind } from '../lib/ingest/write.ts';
 import { checkStore } from '../lib/store2/check.ts';
-import { parseDecisionRows, parseDecisionsList, mapStatus } from '../lib/ingest/decisions.ts';
+import * as D from '../lib/ingest/decisions.ts';
+import { readDecisionFormat, type DecisionFormat } from '../lib/ingest/formats.ts';
+const { mapStatus } = D;
+/** These tests use K and D ids: a project shape, set through decisions.id_pattern. */
+const KD = readDecisionFormat({ decisions: { id_pattern: '[KD]\\d+' } }).fmt;
+const parseDecisionRows = (t: string, f: DecisionFormat = KD) => D.parseDecisionRows(t, f);
+const parseDecisionsList = (t: string, p: string, r: Parameters<typeof D.parseDecisionsList>[2] = [], f: DecisionFormat = KD) => D.parseDecisionsList(t, p, r, f);
 import { fixture } from './helpers/doc-readers.ts';
 
 const TABLE = `# Decisiones tomadas
@@ -112,15 +118,18 @@ test('a cite with a stem after the id and one before it is not linked', () => {
   assert.ok(ok.problems.some((p) => p.code === 'AMBIGUOUS_REF' && p.ref === 'K2'));
 });
 
-test('parseDecisionRows ignores prose, code fences and ids of other shapes', () => {
+test('parseDecisionRows ignores prose, code fences and ids of other shapes; the defaults read DEC, ADR and D ids only', () => {
+  const dflt = (t: string) => D.parseDecisionRows(t).rows.map((x) => x.ref);
   const r = parseDecisionRows('| K1 | a | b | c |\n```\n| K2 | x | y | z |\n```\nK3 plain text\n| DEC-4 | no | no | no |\n- D5 Title (accepted)\n');
-  assert.deepEqual(r.rows.map((x) => x.ref), ['K1', 'D5']);
+  assert.deepEqual(r.rows.map((x) => x.ref), ['K1', 'D5'], 'with decisions.id_pattern [KD]\\d+');
+  assert.deepEqual(dflt('| K11 | a |\n| TES-02 | a |\n| 4-DEC | a |\n```\n| D2 | a |\n```\n| DEC-4 | a |\n- D5 Title\n'), ['DEC-4', 'D5'], 'the defaults do not read K11, TES-02 or 4-DEC');
+  assert.deepEqual(D.parseDecisionRows('| K11 | a |\n', readDecisionFormat({ decisions: { id_pattern: 'K\\d+' } }).fmt).rows.map((x) => x.ref), ['K11']);
   assert.equal(parseDecisionsList('| K1 | a | b |\n', 'docs/x.md').nodes[0]?.id.startsWith('D-'), true);
 });
 
 // ---- a generated list: one bullet per decision, headed by the spec stem, each bullet cites a spec line ----
 const WIDGET_IDS = '# Widget Rules\n\n## Criterios de aceptación\n\n- CA1: Un pedido sobre el límite queda retenido, regla K7.\n- CA2: Se imprime una etiqueta por paquete. Decisión K70.\n';
-const E40 = '- [L40](specs/widget-rules.md#L40) **Retención de pedidos.** ¿Qué pasa con un pedido grande? **Decisión tomada K7 (cartel):** se retiene hasta revisión, ver CA1. **Artículo respondido (2026-01-01):** texto largo que el spec ya tiene.';
+const E40 = '- [L40](specs/widget-rules.md#L40) **Retención de pedidos.** ¿Qué pasa con un pedido grande? **Decisión tomada K7 (alpha):** se retiene hasta revisión, ver CA1. **Artículo respondido (2026-01-01):** texto largo que el spec ya tiene.';
 const E52 = '- [L52](specs/widget-rules.md#L52) **Etiqueta.** ¿Cuántas etiquetas? **Decisión tomada:** una por paquete, sin id propio.';
 const E61 = '- [L61](specs/widget-rules.md#L61) Sin título en negrita. **Decisión tomada (D9):** nada que enlazar.';
 const E12 = '- [L12](specs/gadget-rules.md#L12) **Recibo.** ¿Se imprime? *Decisión tomada (D3).* Sí; criterio CA2 de gadget-rules.';
@@ -139,7 +148,7 @@ test('a generated list gives one node per entry: ref only when an id is named, l
   const at = (stem: string, line: number) => ds.find((d) => d.spec_line === `docs/specs/${stem}.md#L${line}`);
   const a = at('widget-rules', 40), b = at('widget-rules', 52), c = at('widget-rules', 61), d = at('gadget-rules', 12), e = at('gadget-rules', 13);
   assert.ok(a && b && c && d && e);
-  assert.equal(a?.ref, 'K7'); assert.equal(a?.title, 'Retención de pedidos'); assert.equal(a?.status, 'accepted'); assert.equal(a?.status_text, 'Decisión tomada K7 (cartel)');
+  assert.equal(a?.ref, 'K7'); assert.equal(a?.title, 'Retención de pedidos'); assert.equal(a?.status, 'accepted'); assert.equal(a?.status_text, 'Decisión tomada K7 (alpha)');
   assert.deepEqual(targets(a).map((l) => l.to), [crit('widget', 'CA1')]);
   assert.equal(b?.ref, undefined); assert.deepEqual(targets(b), []);
   assert.equal(c?.ref, 'D9'); assert.equal(c?.title, 'widget-rules L61');
@@ -191,8 +200,8 @@ test('status comes from the words after the answer marker: pending and negations
   assert.equal(st('**T.** q Sin decisión tomada: se espera.'), 'proposed');
   assert.equal(st('**T.** q Aún no decisión tomada.'), 'proposed');
   assert.equal(st('**T.** q The owner has not decided.'), 'proposed');
-  assert.equal(st('**T.** ¿Se confirma la decisión tomada en el cartel? **Decisión tomada:** sí'), 'accepted', 'the marker inside the question is skipped, the answer is read');
-  assert.equal(st('**T.** ¿Se confirma la decisión tomada en el cartel?'), 'proposed', 'only a question');
+  assert.equal(st('**T.** ¿Se confirma la decisión tomada en alpha? **Decisión tomada:** sí'), 'accepted', 'the marker inside the question is skipped, the answer is read');
+  assert.equal(st('**T.** ¿Se confirma la decisión tomada en alpha?'), 'proposed', 'only a question');
   assert.equal(st('**T.** q indecisión tomada por la comisión'), 'proposed', 'no left word boundary, no marker');
 });
 
@@ -220,7 +229,7 @@ test('a long generated line without a closing parenthesis is rejected fast', () 
 test('both shapes are read by content: a table list and a generated list in one reader', () => {
   const r = parseDecisionRows(`${TABLE}\n- [L5](specs/x-y.md#L5) **Algo.** Decisión tomada K9: ok\n`);
   assert.deepEqual(r.rows.map((x) => x.ref), ['K1', 'D2', 'K3', 'D4', 'K9']);
-  assert.equal(r.rows[4]?.gen?.specLine, 5);
+  assert.equal(r.rows[4]?.gen?.fragment, 'L5'); // 2.3.3: the fragment as written, not a line number
   assert.equal(parseDecisionRows('# Notas\n\n- [L5](otra.txt#L5) no es un spec\n').rows.length, 0);
 });
 
