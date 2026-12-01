@@ -213,6 +213,8 @@ const BODIES: Record<Step, Body> = {
     if (!plans.length) return SKIP;
     let bad: string | undefined;
     for (const f of plans) { try { must(await run(ctx, integrationCmds, 'ingest plan', [relOf(ctx, f)]), 'sp-ingest'); } catch (e) { bad ??= one(e); } }
+    const labels = await coverageLabelsOf(ctx, plans.map((f) => relOf(ctx, f)));
+    if (labels) ctx.io.out(labels);
     if (all.length > plans.length) (state.skipped ??= []).push({ step: 'plans', reason: `${all.length - plans.length} more plan(s) not read (cap ${cap})` });
     if (bad) throw new Error(bad);
   },
@@ -272,6 +274,43 @@ const BODIES: Record<Step, Body> = {
   async 'docs-build'({ ctx }) { must(await run(ctx, docsBuildCmds, 'docs build'), 'docs-build'); },
   async report() { /* printed by the command after the loop */ },
 };
+
+// `requirements.coverage_labels` (2.4.0). Without the key `ingest trace` reads only the bold `**Covers:**`, `**Serves:**` and `**Spec:**`, so a
+// project whose plans write the plain forms (`Spec CA1, CA2.`, `Covers: CA1`) loses that coverage on a zero-config takeover. After the plans
+// are ingested, the task-body lines of every plan are counted per default label word in its plain form followed by a ref-shaped token (the
+// predicate of the colon-less label line, lib/integrations/superpowers.ts). A word with at least PLAIN_MIN such lines is evidence of a habit:
+// one or two lines can be prose that starts with the word (`Spec CA1 wording is ambiguous; ask the owner`), which a configured label would
+// read as coverage, so they are only reported. Without the key the list is written once: the three default words, so their bold forms stay
+// read, through the same writer as the `documents` key (an unreadable or invalid config.json is never written). A list the owner set is never
+// changed: a word it lacks is suggested in one line. A second run finds every word configured and prints nothing.
+const PLAIN_MIN = 3;
+async function coverageLabelsOf(ctx: Ctx, plans: readonly string[]): Promise<string | null> {
+  const file = path.join(ctx.dir, 'config.json');
+  let cfg: Record<string, unknown>;
+  try { cfg = readConfig(file) as Record<string, unknown>; } catch (e) { return `coverage_labels: not checked (config.json: ${oneLine((e as { code?: unknown }).code ?? 'unreadable', 40)})`; } // readConfig throws a coded IngestError
+  const SP = await import('../../lib/integrations/superpowers.ts'), { assertInside } = await import('../../lib/fsafe.ts');
+  const rq = cfg.requirements, sec = rq !== null && typeof rq === 'object' && !Array.isArray(rq) ? rq as Record<string, unknown> : undefined;
+  const set = rq !== undefined && (sec === undefined || sec.coverage_labels !== undefined); // the owner's list (or a requirements value that is not an object): never written
+  const mine = set && sec ? SP.coverageLabels(sec.coverage_labels).labels : [];
+  const probe = SP.DEFAULT_COVERAGE_LABELS.filter((w) => !mine.some((m) => m.toLowerCase() === w.toLowerCase()));
+  if (!probe.length) return null;
+  const idPattern = typeof sec?.id_pattern === 'string' ? sec.id_pattern : undefined;
+  const opts = { ...(idPattern !== undefined ? { idPattern } : {}), ...(mine.length ? { coverageLabels: mine } : {}), ...(set ? {} : { boldLabels: SP.DEFAULT_COVERAGE_LABELS }), plainProbe: probe };
+  const lines = new Map<string, number>(), inPlans = new Map<string, number>();
+  for (const rel of plans) {
+    let counts: Record<string, number> | undefined;
+    try { counts = SP.parsePlan(SP.readSpFile(assertInside(ctx.root, path.join(ctx.root, rel)), { max: SP.LIMITS.planBytes }), rel, opts).plainLabels; } catch { continue; } // a plan that does not parse was reported by its ingest
+    for (const [w, n] of Object.entries(counts ?? {})) if (n > 0) { lines.set(w, (lines.get(w) ?? 0) + n); inPlans.set(w, (inPlans.get(w) ?? 0) + 1); }
+  }
+  const seen = probe.filter((w) => lines.has(w)), found = seen.filter((w) => (lines.get(w) as number) >= PLAIN_MIN);
+  if (!seen.length) return null;
+  const sum = (ws: string[]): string => { const n = ws.reduce((a, w) => a + (lines.get(w) as number), 0), p = Math.max(...ws.map((w) => inPlans.get(w) as number)); return `${n} plain line${n === 1 ? '' : 's'} in ${p} plan${p === 1 ? '' : 's'}`; };
+  if (!found.length) return `coverage_labels: not written [${seen.join(', ')}] (${sum(seen)}, under the ${PLAIN_MIN} needed; prose can start with the word)`;
+  if (set) return `coverage_labels: suggest [${found.join(', ')}] (${sum(found)}): add ${found.length === 1 ? 'it' : 'them'} to requirements.coverage_labels in config.json (a list you set is never changed)`;
+  const list = [...SP.DEFAULT_COVERAGE_LABELS], kept = list.filter((w) => !found.includes(w));
+  writeState(ctx, file, `${JSON.stringify({ ...cfg, requirements: { ...(sec ?? {}), coverage_labels: list } }, null, 2)}\n`);
+  return `coverage_labels: wrote [${found.join(', ')}] (${sum(found)})${kept.length ? `, with ${kept.join(', ')} kept from the defaults` : ''}`;
+}
 
 /** Counts only, no document text: what the reading of the documents left over. */
 interface Counts { unaccounted: number; notMined: [string, number][]; errata: number; leads: number; openRegister: number; recentCriteria: number }

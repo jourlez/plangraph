@@ -35,7 +35,7 @@ export interface PlanLinks { sprint?: number; ticket?: string; repo?: string; re
 /** Coverage read from tables outside the tasks: a task id and the refs a row of a coverage table maps to it; unreadable are the 1-based lines of rows that name refs but no clear task. */
 /** why: for each line of `unreadable` (key: the line number) a reason code, set only when a row is unreadable: SCOPE_LETTER (a single capital letter tags another spec), NO_TASK (no cell reads as task ids), TASK_PROSE (a cell speaks of tasks in prose, not as plain ids), NOT_ADJACENT (task cells exist but not in the task column the refs cell pairs with), NO_HEADER (the table's header row does not name both a task column and a criteria column), NO_CRIT_COLUMN (a cell outside the criteria columns names refs the row does not link) */
 export interface TableCoverage { rows: Array<{ task: string; refs: string[]; stem?: string }>; unreadable: number[]; why?: Record<number, string> }
-export interface ParsedPlan { slug: string; path: string; format: string; header: PlanHeader; links?: PlanLinks; globalConstraints: string[]; reviewFocus: string[]; tasks: SpTask[]; warnings: string[]; specPaths: string[]; tableCoverage: TableCoverage }
+export interface ParsedPlan { slug: string; path: string; format: string; header: PlanHeader; links?: PlanLinks; globalConstraints: string[]; reviewFocus: string[]; tasks: SpTask[]; warnings: string[]; specPaths: string[]; tableCoverage: TableCoverage; /** with opts.plainProbe only: probe word -> task-body lines in its plain form */ plainLabels?: Record<string, number> }
 /** One task status derived from a ledger. */
 export interface LedgerEntry { task: string; status: ImplStatus; commits?: string; notes: string[] }
 /** A ruling, parked or deferred line; task is null for a plan-level line. */
@@ -369,19 +369,33 @@ function bareLabelRe(extra: readonly string[] | undefined): RegExp | null {
   return labels.length ? new RegExp(`^\\s*(?:[-*]\\s+)?(?:${labels.join('|')})(?=[ \\t])`, 'i') : null;
 }
 const UPPER = /^\p{Lu}$/u;
+/** A plain label line (2.4.0, for `setup takeover`): the label word at the start of a task-body line (after optional indent and a `-` or `*`
+ *  list marker), case-insensitive, then a `:` or whitespace, then a ref-shaped token (refShapedHead). The bold form is not plain. Linear. */
+function plainLabelLine(l: string, re: RegExp, idPattern?: string): boolean {
+  const m = re.exec(l);
+  if (!m) return false;
+  let j = m[0].length;
+  if (l[j] === ':') j++;
+  j = skipWs(l, j);
+  return refShapedHead(l.slice(j, j + COVERAGE_LINE), idPattern);
+}
+/** Whether a text starts with a ref-shaped token: a criteria id of the pattern, a story token (`H26`) or a section number with a dot (`6.12`);
+ *  a bare integer (`3 edge cases`) is prose. The one predicate of the colon-less label line and of the takeover's plain-label count. Linear. */
+function refShapedHead(s: string, idPattern?: string): boolean {
+  const [id] = buildIdRe(idPattern !== undefined && idPatternUsable(idPattern) ? idPattern : DEFAULT_CRITERIA.idPattern);
+  id.lastIndex = 0;
+  if (id.exec(s)?.[0]) return true;
+  let k = 0; while (k < 2 && s[k] !== undefined && (s[k] as string) >= 'A' && (s[k] as string) <= 'Z') k++;
+  const d = k; while (isDigit(s[k])) k++;
+  if (k === d) return false;
+  const dots = k; while (s[k] === '.' && isDigit(s[k + 1])) { k++; while (isDigit(s[k])) k++; }
+  return !(isAlnum(s[k]) || (d === 0 && k === dots)); // a bare integer (`Covers 3 edge cases`) is prose: a section number has a dot
+}
 function bareCoverageText(l: string, re: RegExp | null, idPattern?: string): string | null {
   const m = re?.exec(l);
   if (!m) return null;
   const j = skipWs(l, m[0].length), s = l.slice(j, j + COVERAGE_LINE);
-  const [id] = buildIdRe(idPattern !== undefined && idPatternUsable(idPattern) ? idPattern : DEFAULT_CRITERIA.idPattern);
-  id.lastIndex = 0;
-  if (!id.exec(s)?.[0]) { // else a story or section token
-    let k = 0; while (k < 2 && s[k] !== undefined && (s[k] as string) >= 'A' && (s[k] as string) <= 'Z') k++;
-    const d = k; while (isDigit(s[k])) k++;
-    if (k === d) return null;
-    const dots = k; while (s[k] === '.' && isDigit(s[k + 1])) { k++; while (isDigit(s[k])) k++; }
-    if (isAlnum(s[k]) || (d === 0 && k === dots)) return null; // a bare integer (`Covers 3 edge cases`) is prose: a section number has a dot
-  }
+  if (!refShapedHead(s, idPattern)) return null;
   for (let k = 0; k < s.length; k++) {
     if (s[k] === ':') return s.slice(0, k);
     if (s[k] === '.') { const n = skipWs(s, k + 1); if (n === s.length || (n > k + 1 && UPPER.test(s[n] as string))) return s.slice(0, k); } // n < s.length
@@ -553,8 +567,10 @@ function planSlug(full: string): string {
 /** opts.idPattern: the criteria id pattern for `**Spec coverage:**` lines (config `requirements.id_pattern`); a bad one falls back to the default.
  * opts.coverageLabels: extra task-line labels read like `**Spec coverage:**`, bold or plain at the line start (config `requirements.coverage_labels`); invalid ones are ignored.
  * opts.boldLabels: labels read in their bold form only (`**Covers:** CA1`): `ingest trace` passes DEFAULT_COVERAGE_LABELS here when the config has no list.
+ * opts.plainProbe: label words (letters only) to count in their plain form (`Spec CA1, CA2.`, `Covers: CA1`) on task-body lines that no coverage
+ *   form read; the counts come back in `plainLabels` (word -> lines). `setup takeover` uses it to decide `requirements.coverage_labels`.
  * Only inside a task body: the plan header's `**Spec:**` line stays the spec path even when `Spec` is a coverage label. */
-export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: string; coverageLabels?: string[]; boldLabels?: readonly string[] } = {}): ParsedPlan {
+export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: string; coverageLabels?: string[]; boldLabels?: readonly string[]; plainProbe?: readonly string[] } = {}): ParsedPlan {
   const src = String(text ?? '').replace(/^﻿/, '');
   const base = path.posix.basename(String(name || '').replace(/\\/g, '/'));
   const full = base.replace(/\.md$/i, '');
@@ -570,6 +586,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   for (const [start, at] of swallowed.slice(0, 20)) warnings.push(`HTML comment starting at line ${start} swallows a task heading (line ${at}): tasks inside comments are not ingested`);
   let section: string[] | null = null, task: SpTask | null = null, mode: string | null = null, item: number | [string[], number] | null = null, headerSeen = false;
   const shaped: number[] = [], covRe = coverageLineRe(opts.coverageLabels, opts.boldLabels), bareRe = bareLabelRe(opts.coverageLabels);
+  const probes = (opts.plainProbe ?? []).filter((w) => /^[A-Za-z]{1,20}$/.test(w)).map((w) => [w, new RegExp(`^\\s*(?:[-*]\\s+)?${w}(?=[ \\t:])`, 'i')] as const), plainLabels: Record<string, number> = {};
   const covLines = new Map<SpTask, Array<{ text: string; refs: string[]; capped: boolean; words?: Record<string, string[]> }>>(); // the non-enabling coverage lines of each task, for rule R-b1 and coverageWords
   const closeTask = () => { if (task) tasks.push(task); task = null; mode = null; item = null; };
   for (let i = 0; i < lines.length; i++) {
@@ -628,6 +645,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
       continue;
     }
     const cv = covRe.exec(l)?.[1] ?? bareCoverageText(l, bareRe, opts.idPattern); // group 1 of the coverage regex is not optional
+    if (cv === null) for (const [w, re] of probes) if (plainLabelLine(l, re, opts.idPattern)) plainLabels[w] = (plainLabels[w] ?? 0) + 1;
     if (cv !== null) {
       mode = null; const r = expandCoverage(cv, opts.idPattern);
       if (r.enabling) task.enabling = true;
@@ -679,6 +697,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     slug, path: String(name), format: header.spec || reviewFocus.length ? '7' : '6.1', header, ...(Object.keys(links).length ? { links } : {}),
     globalConstraints: globalConstraints.map((c) => oneLine(c, LIMITS.finding)), reviewFocus: reviewFocus.map((c) => oneLine(c, LIMITS.finding)),
     tasks, warnings, specPaths, tableCoverage: parseCoverageTables(lines, skip, tasks.map((t) => t.id), opts.idPattern, specWords(specPaths)),
+    ...(probes.length ? { plainLabels } : {}),
   };
 }
 
