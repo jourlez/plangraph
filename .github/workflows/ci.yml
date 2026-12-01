@@ -17,7 +17,7 @@ jobs:
   unit:
     name: unit tests with coverage (ubuntu, node ${{ matrix.node }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 15 # estimated about 4 minutes
+    timeout-minutes: 30 # 8 to 12 minutes observed on shared runners (the same job has taken 4 to 12); the limit leaves room for a slow runner
     strategy:
       fail-fast: false
       matrix:
@@ -39,7 +39,7 @@ jobs:
   slow:
     name: solver, evals and icon tests, smoke (ubuntu, python ${{ matrix.python }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 15 # estimated about 4 minutes
+    timeout-minutes: 30 # 8 to 12 minutes observed on shared runners; the limit leaves room for a slow runner
     strategy:
       fail-fast: false
       matrix:
@@ -183,7 +183,7 @@ jobs:
   macos:
     name: macos tests (shard ${{ matrix.shard }}/2, node 26)
     runs-on: macos-latest
-    timeout-minutes: 15 # estimated about 2 minutes per shard
+    timeout-minutes: 30 # 4 to 12 minutes per shard observed on shared runners; the limit leaves room for a slow runner
     strategy:
       fail-fast: false
       matrix:
@@ -212,7 +212,7 @@ jobs:
   compat:
     name: portable tests on node ${{ matrix.node }} (ubuntu, no runtime warning)
     runs-on: ubuntu-26.04
-    timeout-minutes: 15 # estimated about 3 minutes
+    timeout-minutes: 30 # 7 to 12 minutes observed on shared runners; the limit leaves room for a slow runner
     strategy:
       fail-fast: false
       matrix:
@@ -302,7 +302,7 @@ jobs:
   mutation:
     name: mutation
     runs-on: ubuntu-26.04
-    timeout-minutes: 25 # about 14 minutes on a shared runner: the unmutated baseline of every listed test file takes about 3 minutes (limit 10 in scripts/mutate.ts), then the mutants run on min(cores, 4) workers
+    timeout-minutes: 30 # 9 to 13 minutes observed on shared runners: the unmutated baseline of every listed test file takes about 3 minutes (limit 10 in scripts/mutate.ts), then the mutants run on min(cores, 4) workers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

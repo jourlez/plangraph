@@ -265,14 +265,14 @@ test('ci.yml: the unit job runs the coverage group once with the floors; `npm te
   assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts.test, 'node --test $(node scripts/ci-tests.ts nontiming) && node --test --test-concurrency=1 $(node scripts/ci-tests.ts timing)', 'local npm test: the non-timing files, then the timing files serially');
 });
 
-test('ci.yml: the mutation job is its own required job, ubuntu only, same Node and uv setup, 25 minute cap, never allowed to fail', () => {
+test('ci.yml: the mutation job is its own required job, ubuntu only, same Node and uv setup, 30 minute cap, never allowed to fail', () => {
   const t = read('workflows', 'ci.yml');
   const m = job(t, 'mutation');
   assert.match(m, /^ {4}runs-on: ubuntu-26\.04$/m, 'mutation runs on ubuntu only, not the OS matrix');
   assert.ok(!/matrix/.test(m) && !/strategy:/.test(m));
   assert.ok(!/^ {4}needs:/m.test(m), 'it runs in parallel with the test job');
   assert.ok(!/^ {4}if:/m.test(m), 'it always runs');
-  assert.match(m, /^ {4}timeout-minutes: 25\b/m);
+  assert.match(m, /^ {4}timeout-minutes: 30\b/m);
   assert.match(m, /actions\/setup-node@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+node-version: '26'/);
   assert.match(m, /astral-sh\/setup-uv@[0-9a-f]{40}/);
   assert.match(m, /^ {6}- name: mutation run[^\n]*\n {8}run: npm run mutate$/m, 'a named step runs exactly `npm run mutate`');
@@ -284,7 +284,7 @@ test('ci.yml: the mutation job is its own required job, ubuntu only, same Node a
 test('ci.yml: every job has a timeout; concurrency cancels superseded runs but never on main', () => {
   const t = read('workflows', 'ci.yml');
   assert.deepEqual(jobNames(t).filter((n) => !/^ {4}timeout-minutes: \d+\b/m.test(job(t, n))), [], 'a job without a timeout');
-  for (const [name, mins] of ([['unit', 15], ['slow', 15], ['static', 10], ['macos', 15], ['compat', 15], ['floor', 5], ['mutation', 25], ['secrets', 10], ['release-dry-run', 10]] as Array<[string, number]>)) {
+  for (const [name, mins] of ([['unit', 30], ['slow', 30], ['static', 10], ['macos', 30], ['compat', 30], ['floor', 5], ['mutation', 30], ['secrets', 10], ['release-dry-run', 10]] as Array<[string, number]>)) {
     assert.match(job(t, name), new RegExp(`^ {4}timeout-minutes: ${mins}\\b`, 'm'), `${name} timeout`);
   }
   assert.match(t, /^concurrency:\n {2}group: .+\n {2}cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}$/m);
