@@ -4,7 +4,7 @@ import { oneLine, fenceInline, ident } from '../../lib/sanitize.ts';
 import { deriveAll } from '../../lib/flow/state.ts';
 import { depsFromModel, planEpics } from '../../lib/flow/deps.ts';
 import { buildBrief } from '../../lib/flow/brief.ts';
-import { rtm } from '../../lib/flow/rtm.ts';
+import { rtm, stateText } from '../../lib/flow/rtm.ts';
 import { verdictLabels } from '../../lib/flow/verdict-store.ts';
 import { actions } from '../../lib/flow/actions.ts';
 import { isClosed } from '../../lib/frozen.ts';
@@ -64,10 +64,11 @@ function status(ctx: Ctx, args: Args<V>): number {
   for (const r of rows) counts[r.status] = (counts[r.status] ?? 0) + 1;
   const vc: Record<string, number> = {};
   for (const r of rows) if (r.verdict) vc[r.verdict] = (vc[r.verdict] ?? 0) + 1;
-  ctx.io.data?.({ requirements: rows.map((r) => ({ id: r.requirement, status: r.status, tasks: r.tasks, ...(r.verdict ? { verdict: r.verdict } : {}) })), counts, ...(Object.keys(vc).length ? { verdicts: vc } : {}) }, { next: [] });
+  const rules = rows.filter((r) => r.crossCutting === true).length; // `counts` keeps every row (its 2.3 meaning); `crossCutting` says how many of them are rules
+  ctx.io.data?.({ requirements: rows.map((r) => ({ id: r.requirement, status: r.status, tasks: r.tasks, ...(r.verdict ? { verdict: r.verdict } : {}), ...(r.crossCutting ? { crossCutting: true } : {}) })), counts, ...(rules ? { crossCutting: rules } : {}), ...(Object.keys(vc).length ? { verdicts: vc } : {}) }, { next: [] });
   if (!rows.length) { ctx.io.out('no requirement'); return 0; }
   const cap = verbose(args) ? 500 : fits(rows.length, SHOWN);
-  for (const r of rows.slice(0, cap)) ctx.io.out(`${fenceInline(r.requirement, 40)} ${r.status}${r.tasks.length ? ` ${r.tasks.slice(0, 6).map((t) => `${oneLine(t.key, 40)}:${t.state}`).join(' ')}${r.tasks.length > 6 ? ` +${r.tasks.length - 6}` : ''}` : ''}${r.verdict ? ` verdict ${r.verdict}` : ''}`);
+  for (const r of rows.slice(0, cap)) ctx.io.out(`${fenceInline(r.requirement, 40)} ${stateText(r.status, r.crossCutting)}${r.tasks.length ? ` ${r.tasks.slice(0, 6).map((t) => `${oneLine(t.key, 40)}:${t.state}`).join(' ')}${r.tasks.length > 6 ? ` +${r.tasks.length - 6}` : ''}` : ''}${r.verdict ? ` verdict ${r.verdict}` : ''}`);
   if (rows.length > cap) ctx.io.out(`omitted ${rows.length - cap}, -v lifts the cap`);
   if (Object.keys(vc).length) ctx.io.out(`verdicts ${Object.entries(vc).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, n]) => `${k} ${n}`).join(', ')} (plangraph status --verdicts: per spec)`);
   return 0;

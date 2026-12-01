@@ -10,7 +10,7 @@ import { nodeUri } from './graph/uri.ts';
 import type { Model } from './model.ts';
 
 // ---- inputs the controller feeds from the new node kinds and the history cache ----
-interface ReqX { id: string; text?: string; status?: string; /** derived: implemented, verified, orphan */ state?: string; /** ticket keys that satisfy it */ satisfiedBy?: string[] }
+interface ReqX { id: string; text?: string; status?: string; /** derived: implemented, verified, orphan */ state?: string; /** ticket keys that satisfy it */ satisfiedBy?: string[]; /** a cross-cutting rule (`RULE-<n>`) */ crossCutting?: boolean }
 interface DecX { id: string; title?: string; status?: string; date?: string; affects?: string[] }
 export interface RepoX { id: string; name?: string; pm?: string; cmds?: Record<string, string>; owners?: string[]; /** tickets that work in this repo */ tickets?: string[]; /** ticket key to the paths its work touches */ touched?: Record<string, string[]> }
 interface TeamX { id: string; name?: string; members?: string[]; owns?: string[] }
@@ -65,7 +65,9 @@ export function buildMap(model: Model, { maxTokens = MAP_BUDGET, extras = {}, fr
 
   const reqs = extras.requirements ?? [];
   const byStatus = countBy(reqs.map((r) => r.status ?? 'proposed')), byState = countBy(reqs.flatMap((r) => (r.state ? [r.state] : [])));
-  if (reqs.length) add(1, `requirements: ${reqs.length} (${byStatus.map(([s, n]) => `${idTxt(s)} ${n}`).join(', ')})` + (byState.length ? `; ${byState.map(([s, n]) => `${idTxt(s)} ${n}`).join(', ')}` : ''));
+  // the text leaves cross-cutting rules out of the orphan count and names them apart (nothing satisfies a rule); `byState` keeps its 2.3 meaning
+  const rules = reqs.filter((r) => r.crossCutting === true).length, textState = countBy(reqs.flatMap((r) => (r.state && !(r.crossCutting === true && r.state === 'orphan') ? [r.state] : [])));
+  if (reqs.length) add(1, `requirements: ${reqs.length} (${byStatus.map(([s, n]) => `${idTxt(s)} ${n}`).join(', ')})` + (textState.length ? `; ${textState.map(([s, n]) => `${idTxt(s)} ${n}`).join(', ')}` : '') + (rules ? `; cross-cutting rules ${rules}` : ''));
 
   const decs = (extras.decisions ?? []).slice().sort((a, b) => cmp(b.date ?? '', a.date ?? '') || cmp(b.id, a.id));
   if (decs.length) { add(2, `decisions: ${decs.length}`); for (const d of decs.slice(0, 3)) add(3, `latest ${idTxt(d.id)} ${fi(d.title ?? '')}`); }
@@ -88,7 +90,7 @@ export function buildMap(model: Model, { maxTokens = MAP_BUDGET, extras = {}, fr
     fp: hex8(fresh.fp), ageDays: fresh.ageDays ?? null, tickets: model.tickets.size,
     owners: owners.map(([o, n]) => ({ id: ref('person', o), n })),
     teams: teams.map((t) => ({ id: ref('team', t.id), members: t.members?.length ?? 0, owns: t.owns?.length ?? 0 })),
-    requirements: { total: reqs.length, byStatus: Object.fromEntries(byStatus), byState: Object.fromEntries(byState) },
+    requirements: { total: reqs.length, byStatus: Object.fromEntries(byStatus), byState: Object.fromEntries(byState), ...(rules ? { crossCutting: rules } : {}) },
     decisions: { count: decs.length, latest: decs.slice(0, 3).map((d) => ({ id: ref('decision', d.id), title: fi(d.title ?? '') })) },
     epics: epics.map(([e, v]) => ({ id: ref('epic', e), done: v.done, total: v.n })),
     hotspots: hot.map((m) => ({ repo: ref('repo', m.repo), path: m.path.length > 200 ? fi(m.path, 200) : m.path, churn: m.churn ?? 0, bus1: m.bus1 === true })),
