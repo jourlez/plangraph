@@ -259,7 +259,7 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ["src/commands/identity-map.ts", "  writeIdentityMap(ctx.dir, map);\n", "", ["test/identity-command.test.ts"]],
   ["src/commands/ingest.ts", "if (repo !== undefined && !REPO_ID.test(repo)) throw usage('--repo: an id of letters, digits and . _ : - (at most 64)');\n  needBrain(ctx);\n  const { ingestGit }", "needBrain(ctx);\n  const { ingestGit }", ["test/ingest-git-command.test.ts"]],
   ["src/commands/ingest.ts", "Promise<number> {\n  if (args.values.prune) throw usage('--prune goes with", "Promise<number> {\n  if (false) throw usage('--prune goes with", ["test/ingest-docs-command.test.ts"]],
-  ["src/commands/ingest.ts", "[--dry-run]');\n  if (args.values.prune) throw usage('--prune goes with", "[--dry-run]');\n  if (false) throw usage('--prune goes with", ["test/ingest-trace.test.ts", "test/ingest-assurance.test.ts"]],
+  ["src/commands/ingest.ts", "[--dry-run] [--strict]');\n  if (args.values.prune) throw usage('--prune goes with", "[--dry-run] [--strict]');\n  if (false) throw usage('--prune goes with", ["test/ingest-trace.test.ts", "test/ingest-assurance.test.ts"]],
   ["src/commands/ingest.ts", "if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return fail();", "", ["test/ingest-docs-command.test.ts"]],
   ["src/commands/ingest.ts", "if (!tickets.has(l.key)) { unknown++; continue; }", "", ["test/ingest-links-command.test.ts"]],
   ["src/commands/ingest.ts", "if (has(l.key, l.repo) || add.some((a) => a.from === l.key && a.to === l.repo)) continue;", "", ["test/ingest-links-command.test.ts"]],

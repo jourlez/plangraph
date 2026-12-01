@@ -14,7 +14,7 @@ import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import type { Node } from '../../lib/store2/pg.ts';
 
-type Opts = { as?: string; repo?: string; spec?: string; since?: number; full?: boolean; prune?: boolean; 'dry-run'?: boolean; verbose?: boolean; json?: boolean }; // verbose and json: the global options
+type Opts = { as?: string; repo?: string; spec?: string; since?: number; full?: boolean; prune?: boolean; 'dry-run'?: boolean; strict?: boolean; verbose?: boolean; json?: boolean }; // verbose and json: the global options
 const REPO_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 
 const MAX_DOC_READ = 1024 * 1024;
@@ -263,6 +263,10 @@ type LinkRow = Record<string, unknown> & { from?: unknown; from_type?: unknown; 
 const showRef = (r: string): string => { const c = r.lastIndexOf(':'); return c > 0 ? `${oneLine(r.slice(0, c), 100)}:${oneLine(r.slice(c + 1), 40)}` : oneLine(r, 40); }; // a ref has no ':', a URL qualifier may
 // Problem lines of `ingest trace`, grouped by type in this order. Without -v or --json each type that occurs shows at most PER_TYPE lines (fewer
 // when needed to keep every type and its `... N more TYPE` line within the SCREEN lines of plain output: src/cli.ts OUTPUT_LIMIT); -v and --json show all.
+/** The problem types `ingest trace --strict` fails on: a coverage ref that links nothing (`UNRESOLVED`, `AMBIGUOUS`, `DROPPED_REF`), a ref
+ *  linked two ways (`MIXED_REF`), or a plan that names a spec with no stored criteria (`SPEC_UNKNOWN`). Notes in parentheses, coverage lines
+ *  without ids, unread table rows, orphans and the evidence lines are reported but never fail: they are not a wrong or missing link. */
+const STRICT_FAILS = ['UNRESOLVED', 'AMBIGUOUS', 'DROPPED_REF', 'MIXED_REF', 'SPEC_UNKNOWN'] as const;
 const PROBLEM_ORDER = ['AMBIGUOUS', 'UNRESOLVED', 'DROPPED_REF', 'NOTE_REF', 'MIXED_REF', 'SPEC_UNKNOWN', 'NO_REFS', 'PLAN_MISSING', 'PLAN_UNREADABLE', 'TABLE_ROW', 'NO_EVIDENCE', 'UNBUILT', 'ORPHAN', 'CITED', 'INFERRED', 'ALIAS_CONFLICT'], PER_TYPE = 10, SCREEN = 40;
 const ALSO_SHOWN = 3, ORPHAN_STEMS = 10, ORPHAN_MAX = 5000, ORPHAN_MENTIONS = 3; // stems named on an UNRESOLVED hint; stems on the `orphans by spec` line
 /** The most lines per type (at most PER_TYPE, at least 1) such that the fence (2 lines), the shown lines and one `more` line per cut type fit in `room`. */
@@ -274,7 +278,7 @@ function problemBudget(sizes: number[], room: number): number {
 const coverageLink = (l: LinkRow): boolean => l.rel === 'satisfies' && l.from_type === 'ticket' && (l.attrs as { why?: unknown } | undefined)?.why === 'coverage';
 
 async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
-  if (args.positionals.length !== 1) throw usage('usage: plangraph ingest trace [--dry-run]');
+  if (args.positionals.length !== 1) throw usage('usage: plangraph ingest trace [--dry-run] [--strict]');
   if (args.values.prune) throw usage('--prune goes with `ingest requirements DOC`');
   needBrain(ctx);
   const SP = await import('../../lib/integrations/superpowers.ts');
@@ -450,7 +454,12 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const shown = [...groups.values()].flatMap((g) => g.slice(0, cut));
   if (shown.length) ctx.io.outBlock(fenceBlock('ingest-trace', shown)); // refs come from plan text: fenced
   for (const [t, g] of groups) if (g.length > cut) ctx.io.out(`... ${g.length - cut} more ${t} (-v prints all)`);
-  return 0;
+  if (!args.values.strict) return 0;
+  // --strict (CI): exit 1 when a coverage ref links nothing or links twice; the output above is unchanged and the reason goes to stderr
+  const bad = STRICT_FAILS.flatMap((t) => { const n = groups.get(t)?.length ?? 0; return n ? [`${t} ${n}`] : []; });
+  if (!bad.length) return 0;
+  ctx.io.err(`strict: reference problems (${bad.join(', ')}): exit 1`);
+  return 1;
 }
 
 // ---- census ----
@@ -479,6 +488,7 @@ async function census(ctx: Ctx, args: Args<Opts>): Promise<number> {
 async function ingest(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const [sub] = args.positionals;
   if (args.values['dry-run'] && sub !== 'trace') throw usage('--dry-run goes with `ingest trace` only: the other ingest subcommands have no dry run');
+  if (args.values.strict && sub !== 'trace') throw usage('--strict goes with `ingest trace` only: it fails the trace on reference problems');
   if (sub === 'git') return git(ctx, args);
   if (sub === 'links') return links(ctx, args);
   if (sub === 'docs') return docs(ctx, args);
@@ -495,7 +505,7 @@ async function ingest(ctx: Ctx, args: Args<Opts>): Promise<number> {
 export const commands: CommandMap = {
   ingest: {
     run: ingest as never, positionals: [1, Infinity], writes: 'text', guard: 'strict',
-    options: { as: { type: 'string' }, repo: { type: 'string' }, since: { type: 'integer', min: 1, max: 36500 }, full: { type: 'boolean' }, prune: { type: 'boolean' }, spec: { type: 'string' }, 'dry-run': { type: 'boolean' } },
-    summary: 'git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...] [--as decisions-list|adr]: decision nodes from ADRs (--as overrides the content test that tells a decisions-made list from an ADR); requirements DOC [DOC...] [--prune]: requirement nodes from documents; registers FILE...: open items and affects links from decision register tables; trace [--dry-run] (the only dry run of ingest): satisfies links from plan task coverage to requirement criteria; census: a role for every file of the repository (spec, plan, code, test, config, generated, vendored, ...), counts per role and `unaccounted: N`, stored in the derived cache cache/census.json; errata FILE...: one conflict finding per errata row (E1 | spec line | correction) plus unresolved candidates; rules FILE...: cross-cutting rule requirements (RULE-n); docs also reads decisions-made lists (K1, D3); history-reqs [CRITERION [--spec STEM]] [--since DAYS]: revisions of every criterion from git history of the spec files into cache/req-history.json (added, reworded, moved, renumbered, removed), or one criterion\'s table',
+    options: { as: { type: 'string' }, repo: { type: 'string' }, since: { type: 'integer', min: 1, max: 36500 }, full: { type: 'boolean' }, prune: { type: 'boolean' }, spec: { type: 'string' }, 'dry-run': { type: 'boolean' }, strict: { type: 'boolean' } },
+    summary: 'git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...] [--as decisions-list|adr]: decision nodes from ADRs (--as overrides the content test that tells a decisions-made list from an ADR); requirements DOC [DOC...] [--prune]: requirement nodes from documents; registers FILE...: open items and affects links from decision register tables; trace [--dry-run] [--strict] (the only dry run of ingest; --strict exits 1 on UNRESOLVED, AMBIGUOUS, DROPPED_REF, MIXED_REF or SPEC_UNKNOWN): satisfies links from plan task coverage to requirement criteria; census: a role for every file of the repository (spec, plan, code, test, config, generated, vendored, ...), counts per role and `unaccounted: N`, stored in the derived cache cache/census.json; errata FILE...: one conflict finding per errata row (E1 | spec line | correction) plus unresolved candidates; rules FILE...: cross-cutting rule requirements (RULE-n); docs also reads decisions-made lists (K1, D3); history-reqs [CRITERION [--spec STEM]] [--since DAYS]: revisions of every criterion from git history of the spec files into cache/req-history.json (added, reworded, moved, renumbered, removed), or one criterion\'s table',
   },
 };
