@@ -20,7 +20,7 @@ Start with `plangraph setup doctor --integrations` (which of Slack, Docs, Drive 
 
 ## Generated documents and mirrors
 
-`plangraph docs list` names the generated documents (roadmap, requirements matrix, decisions, status, architecture, onboarding, release notes). To publish one, follow `references/mirrors.md`: check freshness, export, compare the stored fingerprint, write with the rule of the target, and stop when the fingerprint is unchanged. The mirror rules below hold for every target.
+`plangraph docs list` names the generated documents (roadmap, requirements matrix, decisions, status, architecture, onboarding, release notes, and `impact.md`: the requirements that changed and the tickets to review, by epic). To publish one, follow `references/mirrors.md`: check freshness, export, compare the stored fingerprint, write with the rule of the target, and stop when the fingerprint is unchanged. The mirror rules below hold for every target.
 
 - Every mirror starts with exactly `Mirror of <repo path> at <fp>. Edit the source.` (`<repo path>` is the export's `source`, `<fp>` its `fp`). Never put a URL, host, e-mail, token or account id into a mirror and never copy a link from the remote system back into the repository.
 - Never write a mirror whose stored `fp` equals the current one. Ask the owner for a yes before the first write to a target.

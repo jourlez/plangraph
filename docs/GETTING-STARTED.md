@@ -176,7 +176,7 @@ plangraph docs build   # runs
 wrote 0 documents to docs/plangraph
 ```
 
-`setup takeover` already generated the documents, so this run finds everything current. `docs build` writes the roadmap, status, requirements trace, architecture and onboarding pages, the decision index, release notes and one page per repository into `docs/plangraph/`, from the plan files. The directory is derived, so it is git-ignored unless `docs.commit` is true in `config.json`.
+`setup takeover` already generated the documents, so this run finds everything current. `docs build` writes the roadmap, status, requirements trace, architecture and onboarding pages, the decision index, release notes, the change-impact report (`impact.md`: which tickets to review when a requirement changed) and one page per repository into `docs/plangraph/`, from the plan files. The directory is derived, so it is git-ignored unless `docs.commit` is true in `config.json`.
 
 ```bash
 plangraph docs check   # runs
@@ -185,6 +185,7 @@ plangraph docs check   # runs
 ```text
 architecture fresh
 adr-index fresh
+impact fresh
 onboarding fresh
 release-notes fresh
 repo-page fresh
