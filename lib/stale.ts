@@ -221,6 +221,18 @@ function changedReqs(rec: unknown, pairs: ReadonlyArray<readonly [string, string
   const cur: Record<string, string> = Object.fromEntries(pairs);
   return [...new Set([...Object.keys(old), ...Object.keys(cur)])].filter((id) => old[id] !== cur[id]).sort(lt);
 }
+/** The suspect links of a store without git (2.4.0, the change-impact report): per ticket whose row carries an `fp_reqs` stamp, the ids of the
+ *  criteria that changed since (`*` alone for an aggregate stamp). Rows stamped before 2.4.0 have none. Pure, linear in rows and links. */
+export function reqChanges(refs: readonly Record<string, unknown>[], reqTexts: NonNullable<StaleDeps['reqTexts']>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const r of refs) {
+    if (typeof r.key !== 'string' || r.fp_reqs === undefined) continue;
+    const pairs = [...reqTexts(r.key)].sort((a, b) => lt(a.id, b.id)).map((q) => [q.id, reqDigest(q.text, q.acceptance)] as [string, string]);
+    const ids = changedReqs(r.fp_reqs, pairs);
+    if (ids.length) out.set(r.key, ids);
+  }
+  return out;
+}
 function directReasons(row: RefsRow, fp: TicketFingerprint, a: ReturnType<typeof analyze>, k: string, opts: StaleOpts): { rs: Set<StaleReason>; mism: string[]; reqs: string[] } {
   const rs = new Set<StaleReason>();
   const rec = new Map((row.plans || []).map((p) => [planKey(p), p.fp]));

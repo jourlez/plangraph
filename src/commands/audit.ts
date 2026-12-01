@@ -37,18 +37,31 @@ async function staleSetup(ctx: Ctx, args: Args<StaleValues>) {
   const cfg = ctx.config(), model = loadModel(ctx.dir, { config: cfg }), v = args.values;
   let ref: string; try { ref = S.resolveRef(cfg as { default_ref?: unknown }, v.ref); } catch (e) { gitErrors(e); } // config.json's default_ref sits in PlanConfig's index signature: lib/model.ts does not name it (concern)
   const jira = (v.jira !== undefined ? await loadJiraSnap(v.jira) : undefined) as Record<string, JiraSnapEntry> | undefined; // every LegacyIssue field fits the looser JiraSnapEntry (the interface only lacks an implicit index signature)
-  const [reqRows, linkRows] = openStore(ctx).readKinds(['requirement', 'link'], { defaults: false }) as [Record<string, unknown>[], Record<string, unknown>[]]; // one array per kind asked
+  const [reqRows, linkRows, xrefRows] = openStore(ctx).readKinds(['requirement', 'link', 'xref'], { defaults: false }) as [Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[]]; // one array per kind asked
   const deps = { ...S.gitDeps(ctx.root, ref, { jira } as GitDepsExtra), reqTexts: S.reqTextDep(reqRows, linkRows) }; // a fresh instance per command: it caches git reads; gitDeps reads `extra.jira || null`, so an undefined jira acts as an absent one. reqTexts: the criteria each ticket satisfies (the `reqs` input, 2.4.0)
   const sopts = { ref, heading: cfg.ref_heading, rulesVersion: cfg.brain_rules_version, full: Boolean(v.full) } as StaleOpts; // ref_heading is config text: computeStale uses `heading || DEFAULT_HEADING` and compileHeading refuses a non-string (StaleOpts.heading should be unknown, concern)
-  return { S, model, cfg, ref, jira, deps, sopts };
+  return { S, model, cfg, ref, jira, deps, sopts, reqRows, linkRows, xrefRows };
 }
-async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean }>): Promise<number> {
-  const { S, model, ref, jira, deps, sopts } = await staleSetup(ctx, args);
+async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact?: boolean; verbose?: boolean }>): Promise<number> {
+  const { S, model, ref, jira, deps, sopts, reqRows, linkRows, xrefRows } = await staleSetup(ctx, args);
+  let lines: string[] = [];
   try {
     const res = S.computeStale(model, model.refs, deps, sopts);
     const txt = S.formatStale(res, { list: Boolean(args.values.list), json: false, commit: deps.commit(ref), jiraChecked: !!jira });
-    ctx.io.outBlock(String(txt).replace(/\n+$/, '').split('\n'));
+    lines = String(txt).replace(/\n+$/, '').split('\n');
+    ctx.io.outBlock(lines);
   } catch (e) { gitErrors(e); }
+  if (!args.values.impact) return 0;
+  // --impact: the change-impact report, read-only, exit 0 whatever it finds (a changed requirement is normal work, not an error)
+  const { changeImpact } = await import('../../lib/impact.ts'), { impactLines } = await import('./impact-io.ts');
+  const cons = new Map<string, string[]>();
+  for (const [c, ps] of model.prods) for (const p of ps) cons.set(p, [...(cons.get(p) ?? []), c]);
+  const report = changeImpact({ refs: model.refs as unknown as Record<string, unknown>[], requirements: reqRows, links: linkRows, xrefs: xrefRows, epicOf: (k) => model.tickets.get(k)?.epic || undefined, consumers: (k) => cons.get(k) ?? [] }); // refs rows passed lib/schema's refs check on load
+  const out = impactLines(report, (k) => { const t = model.tickets.get(k), p = model.sched.get(k); return { status: t?.jira_status, owner: p?.owner, sprint: p?.sprint }; }, Boolean(args.values.verbose));
+  for (const l of out.head) ctx.io.out(l);
+  if (out.block.length) ctx.io.outBlock(out.block);
+  for (const l of out.tail) ctx.io.out(l);
+  ctx.io.data?.({ lines: [...lines, ...out.head, ...out.block, ...out.tail], impact: out.data }, { next: [] }); // `lines` as without --impact, plus the new `impact` object
   return 0;
 }
 async function refsUpdate(ctx: Ctx, args: Args<StaleValues>): Promise<number> {
@@ -214,7 +227,7 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
 
 const B = { type: 'boolean' }, S = { type: 'string' };
 export const commands: CommandMap = {
-  stale: { run: stale, positionals: [0, 0], options: { ref: S, jira: S, list: B, full: B }, summary: 'which verdicts no longer match their inputs (plan text, files, Jira, links, rules)' },
+  stale: { run: stale, positionals: [0, 0], options: { ref: S, jira: S, list: B, full: B, impact: B }, summary: 'which verdicts no longer match their inputs (plan text, files, Jira, links, rules)' },
   'record fingerprints': { run: refsUpdate, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { ref: S, jira: S, full: B }, summary: 'record fresh input fingerprints in refs.jsonl (all tickets, or the keys given)' },
   units: { run: units, positionals: [0, 0], writes: 'file', options: { keys: S, 'keys-file': S, stale: B, jira: S, ref: S, full: B, size: { type: 'integer', min: 1, max: 1000 }, text: S, out: S, 'tokens-per-unit': { type: 'integer', min: 0, max: 100000000 } }, summary: 'audit units (bundles plus input lists) for agents' },
   bundle: { run: bundle, positionals: [0, Infinity], guard: 'none', options: { ref: S, text: S }, summary: 'one ticket per section: row, plan task text, needs with positions, findings, Jira text' },

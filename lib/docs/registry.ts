@@ -14,6 +14,7 @@ import { architecture } from './generators/architecture.ts';
 import { repoPage } from './generators/repo-page.ts';
 import { onboarding } from './generators/onboarding.ts';
 import { releaseNotes } from './generators/release-notes.ts';
+import { impact } from './generators/impact.ts';
 
 export type { DataPolicy } from './policy.ts';
 export { knownOf } from './policy.ts';
@@ -22,7 +23,7 @@ export type { Generator, Extras } from './types.ts';
 /** The file operations a build needs. read is only called for a path that exists. */
 export type FsLike = { read(path: string): string; write(path: string, text: string): void; exists(path: string): boolean; mkdirp(dir: string): void };
 
-export const GENERATORS: readonly Generator[] = [roadmap, rtm, adrIndex, status, architecture, repoPage, onboarding, releaseNotes];
+export const GENERATORS: readonly Generator[] = [roadmap, rtm, adrIndex, status, architecture, repoPage, onboarding, releaseNotes, impact];
 
 export const policyOf = (cfg: PlanConfig): DataPolicy => policyFromList(((cfg.docs ?? {}) as { include?: unknown }).include);
 

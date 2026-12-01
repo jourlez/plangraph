@@ -4,6 +4,7 @@
 // Task 12 adds the decision, team, event and module kinds: fill the marked branches then (map a stored row to the shape in types.ts).
 import { requirementsOf } from '../extras.ts';
 import { verdictLabels } from '../flow/verdict-store.ts';
+import { changeImpact } from '../impact.ts';
 import type { Extras, Repo } from './types.ts';
 
 /** What the loader needs of a plan store (PlanStore of lib/planstore.ts satisfies it). exists is asked first; a kind the store does not know is never read. */
@@ -41,6 +42,14 @@ export function loadExtras(store: ExtrasStore): Extras {
     let verdicts: Map<string, string> | undefined;
     try { verdicts = root === undefined ? undefined : verdictLabels(root); } catch { verdicts = undefined; } // an unreadable verdict file is check's business, never a failed build
     out.requirements = requirementsOf(reqs, rows(store, 'link'), verdicts);
+  }
+  // the change-impact report, once some ticket carries an `fp_reqs` stamp (record fingerprints, 2.4.0)
+  const refs = rows(store, 'ref');
+  if (refs.some((r) => r.fp_reqs !== undefined)) {
+    const epic = new Map(rows(store, 'ticket').flatMap((t) => (typeof t.key === 'string' && typeof t.epic === 'string' && t.epic !== '' ? [[t.key, t.epic] as const] : [])));
+    const cons = new Map<string, string[]>();
+    for (const e of rows(store, 'edge')) if (typeof e.consumer === 'string' && typeof e.producer === 'string') cons.set(e.producer, [...(cons.get(e.producer) ?? []), e.consumer]);
+    out.impact = changeImpact({ refs, requirements: reqs, links: rows(store, 'link'), xrefs: rows(store, 'xref'), epicOf: (k) => epic.get(k), consumers: (k) => cons.get(k) ?? [] });
   }
   // TODO(task 12): decisions, teams, events and modules, each read with rows(store, '<kind>') and mapped to its type in ./types.ts.
   return out;

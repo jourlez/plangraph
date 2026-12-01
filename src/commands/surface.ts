@@ -147,19 +147,19 @@ async function status(ctx: Ctx, args: Args<Values>): Promise<number | void> {
 
 // ---------- check: is the plan sound ----------
 const CHECK_MODES = ['independent', 'drift', 'stale', 'docs'] as const;
-const CHECK_HOME: Record<string, string> = { 'enforce-min': '--independent', strict: '--independent', ref: '--stale', jira: '--stale', list: '--stale', full: '--stale' };
+const CHECK_HOME: Record<string, string> = { 'enforce-min': '--independent', strict: '--independent', ref: '--stale', jira: '--stale', list: '--stale', full: '--stale', impact: '--stale' };
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
   const v = args.values, all = v.all === true;
   if (args.positionals.length && !(all || v.independent)) throw usage('check takes a FILE only with --independent');
   const want = (f: string) => all || v[f] === true, rules = all || !(v.independent || v.drift || v.stale || v.docs);
   // each mode takes only the options it reads (--all runs every mode, so it takes them all)
-  allow(v, [...CHECK_MODES, 'all', ...(rules ? ['quiet'] : []), ...(want('independent') ? ['enforce-min', 'strict'] : []), ...(want('stale') ? ['ref', 'jira', 'list', 'full'] : [])], v.all ? 'check --all' : `check${CHECK_MODES.filter((m) => v[m]).map((m) => ` --${m}`).join('')}`, CHECK_HOME);
+  allow(v, [...CHECK_MODES, 'all', ...(rules ? ['quiet'] : []), ...(want('independent') ? ['enforce-min', 'strict'] : []), ...(want('stale') ? ['ref', 'jira', 'list', 'full', 'impact'] : [])], v.all ? 'check --all' : `check${CHECK_MODES.filter((m) => v[m]).map((m) => ` --${m}`).join('')}`, CHECK_HOME);
   const parts: [string, Spec, string[], Values][] = [];
   if (rules) parts.push(['rules', impl('check'), [], pick(v, 'quiet')]);
   if (want('independent')) parts.push(['independent', impl('verify'), args.positionals.slice(0, 1), pick(v, 'enforce-min', 'strict')]);
   if (want('drift')) parts.push(['drift', impl('sync'), [], { plan: true }]);
-  if (want('stale')) parts.push(['stale', impl('stale'), [], pick(v, 'ref', 'jira', 'list', 'full')]);
+  if (want('stale')) parts.push(['stale', impl('stale'), [], pick(v, 'ref', 'jira', 'list', 'full', 'impact')]);
   if (want('docs')) parts.push(['docs', impl('docs'), ['check'], {}]);
   if (parts.length === 1) { const [mode, spec, positionals, values] = parts[0] as [string, Spec, string[], Values]; return marked(ctx, 'mode', mode, () => spec.run(ctx, { values: { ...values, ...pick(v, 'verbose') }, positionals } as Args)); }
   const sections: [string, Part][] = []; let failed = false;
@@ -213,7 +213,7 @@ export const commands: CommandMap = {
   graph: as('graph'),
   census: as('census'),
   check: { run: check as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: union(impl('check').options, impl('verify').options, impl('stale').options, { independent: { type: 'boolean' }, drift: { type: 'boolean' }, stale: { type: 'boolean' }, docs: { type: 'boolean' }, all: { type: 'boolean' } }),
-    summary: 'is the plan sound: handoff rule, capacity, loops (default); --independent verifier, --drift against the tracker cache, --stale verdicts, --docs freshness, --all' },
+    summary: 'is the plan sound: handoff rule, capacity, loops (default); --independent verifier, --drift against the tracker cache, --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --all' },
   forecast: { run: forecast as never, positionals: [0, 0], writes: 'none', guard: 'soft', options: union(impl('forecast').options, impl('simulate').options, { risk: { type: 'boolean' } }),
     summary: 'honest delivery forecast from history (refuses on thin history); --risk runs the Monte Carlo risk simulation' },
   try: { run: tryDry as never, positionals: impl('whatif').positionals, writes: 'none', guard: 'soft', options: impl('whatif').options ?? {}, summary: `${impl('whatif').summary} (dry run only; record repair changes the plan)` },

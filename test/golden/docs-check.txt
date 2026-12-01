@@ -3,6 +3,7 @@ exit: 1
 --- stdout
 architecture missing
 adr-index missing
+impact missing
 onboarding missing
 release-notes missing
 roadmap missing
