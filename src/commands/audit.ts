@@ -37,7 +37,8 @@ async function staleSetup(ctx: Ctx, args: Args<StaleValues>) {
   const cfg = ctx.config(), model = loadModel(ctx.dir, { config: cfg }), v = args.values;
   let ref: string; try { ref = S.resolveRef(cfg as { default_ref?: unknown }, v.ref); } catch (e) { gitErrors(e); } // config.json's default_ref sits in PlanConfig's index signature: lib/model.ts does not name it (concern)
   const jira = (v.jira !== undefined ? await loadJiraSnap(v.jira) : undefined) as Record<string, JiraSnapEntry> | undefined; // every LegacyIssue field fits the looser JiraSnapEntry (the interface only lacks an implicit index signature)
-  const deps = S.gitDeps(ctx.root, ref, { jira } as GitDepsExtra); // a fresh instance per command: it caches git reads; gitDeps reads `extra.jira || null`, so an undefined jira acts as an absent one
+  const [reqRows, linkRows] = openStore(ctx).readKinds(['requirement', 'link'], { defaults: false }) as [Record<string, unknown>[], Record<string, unknown>[]]; // one array per kind asked
+  const deps = { ...S.gitDeps(ctx.root, ref, { jira } as GitDepsExtra), reqTexts: S.reqTextDep(reqRows, linkRows) }; // a fresh instance per command: it caches git reads; gitDeps reads `extra.jira || null`, so an undefined jira acts as an absent one. reqTexts: the criteria each ticket satisfies (the `reqs` input, 2.4.0)
   const sopts = { ref, heading: cfg.ref_heading, rulesVersion: cfg.brain_rules_version, full: Boolean(v.full) } as StaleOpts; // ref_heading is config text: computeStale uses `heading || DEFAULT_HEADING` and compileHeading refuses a non-string (StaleOpts.heading should be unknown, concern)
   return { S, model, cfg, ref, jira, deps, sopts };
 }

@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { oneLine } from '../../lib/sanitize.ts';
+import { openStore } from '../../lib/planstore.ts';
 import { needBrain, usage, dataError, modelFromDb, readItems, loadJiraSnap, precheckTargets, writeState, rel } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -25,7 +26,8 @@ async function forecastTag(ctx: Ctx, model: Model) {
 async function staleCount(ctx: Ctx) {
   try {
     const S = await import('../../lib/stale.ts'), { loadModel } = await import('../../lib/model.ts'), cfg = ctx.config(), ref = S.resolveRef(cfg as { default_ref?: unknown }); // config.json's default_ref sits in PlanConfig's index signature: lib/model.ts does not name it (concern)
-    const m = loadModel(ctx.dir, { config: cfg }), deps = S.gitDeps(ctx.root, ref, {});
+    const [reqRows, linkRows] = openStore(ctx).readKinds(['requirement', 'link'], { defaults: false }) as [Record<string, unknown>[], Record<string, unknown>[]]; // one array per kind asked
+    const m = loadModel(ctx.dir, { config: cfg }), deps = { ...S.gitDeps(ctx.root, ref, {}), reqTexts: S.reqTextDep(reqRows, linkRows) }; // the same inputs as check --stale
     const res = S.computeStale(m, m.refs, deps, { ref, heading: cfg.ref_heading, rulesVersion: cfg.brain_rules_version, full: false } as StaleOpts); // ref_heading is config text: computeStale uses `heading || DEFAULT_HEADING` and compileHeading refuses a non-string (StaleOpts.heading should be unknown, concern)
     return { count: res.stale.length, ref: oneLine(ref, 60) };
   } catch { return null; }

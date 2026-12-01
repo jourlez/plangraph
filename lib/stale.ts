@@ -5,7 +5,7 @@ import { checkRef, checkRepoPath, compileHeading, makeGit } from './gitsafe.ts';
 import { oneLine } from './sanitize.ts';
 import type { Model, PlanRecord } from './model.ts';
 
-export const REASONS = ['plan', 'files', 'jira', 'links', 'rules', 'full', 'producer_changed'] as const;
+export const REASONS = ['plan', 'files', 'jira', 'links', 'rules', 'reqs', 'full', 'producer_changed'] as const;
 export const CLASSES = ['plan', 'files', 'jira', 'links', 'rules'] as const; // input classes carried through producers (fp_prods)
 export const DEFAULT_HEADING = '^#{2,3} Task {id}:';
 /** Why a ticket is stale: one of REASONS. */
@@ -21,7 +21,7 @@ export interface PlanRef { plan: string; task: string; fp?: unknown; [extra: str
  * (every read compares them, converts them or hands them to a function taking unknown); unknown fields are kept. */
 export interface RefsRow {
   key: string; plans?: PlanRef[] | null; files?: Record<string, unknown> | null; fp_files?: unknown; jira_updated?: unknown; fp_links?: unknown;
-  rules?: unknown; fp_prods?: Record<string, unknown> | null; audited_at?: unknown; [extra: string]: unknown; // unchecked: fp_prods is used as an object with Object.keys and `in` (pre-existing)
+  rules?: unknown; fp_prods?: Record<string, unknown> | null; audited_at?: unknown; /** 2.4.0: requirement id -> digest of its text, for the criteria the ticket satisfies */ fp_reqs?: unknown; [extra: string]: unknown; // unchecked: fp_prods is used as an object with Object.keys and `in` (pre-existing)
 }
 /** The model fields computeStale reads; each one is tested before use. */
 export interface StaleModel { tickets?: Model['tickets'] | Map<string, unknown> | null; prods?: Map<string, string[]> | null; refs?: readonly PlanRecord[] | null }
@@ -33,19 +33,21 @@ export interface StaleDeps {
   linkSet?: ((key: string) => readonly unknown[] | null | undefined) | null;
   status?: ((key: string) => unknown) | null;
   commit?: (ref?: string | null) => string;
+  /** 2.4.0: the live requirements a ticket satisfies, with their texts (reqTextDep). Absent: the `reqs` input is not checked. */
+  reqTexts?: ((key: string) => ReadonlyArray<{ id: string; text: string }>) | null;
 }
 /** The real-git adapter: every member present. */
 export interface GitDeps extends StaleDeps {
   jiraStamp: (key: string) => unknown; linkSet: (key: string) => readonly unknown[] | null; status: (key: string) => unknown; commit: (ref?: string | null) => string;
 }
 /** What formatStale reads of a result (a StaleResult fits). */
-export interface StaleView { ref: string | null; clean: number; stale: ReadonlyArray<{ key: string; reasons: readonly string[]; via?: string | null }> }
+export interface StaleView { ref: string | null; clean: number; stale: ReadonlyArray<{ key: string; reasons: readonly string[]; via?: string | null; reqs?: readonly string[] }> }
 /** computeStale/refsUpdate options. */
 export interface StaleOpts { ref?: string | null; heading?: string; rulesVersion?: unknown; full?: boolean; commit?: string | null }
 /** A ticket's own fingerprint (producers not included). */
-export interface TicketFingerprint { plans: PlanRef[]; fp_files: string; jira_updated: string | null; fp_links: string | null; rules: string | null }
+export interface TicketFingerprint { plans: PlanRef[]; fp_files: string; jira_updated: string | null; fp_links: string | null; rules: string | null; /** requirement id -> text digest, sorted by id; absent when the ticket satisfies nothing or reqs are not checked */ fp_reqs?: Record<string, string> }
 /** One stale ticket: why, and the producer it inherits staleness from (null when it changed itself). */
-export interface StaleEntry { key: string; reasons: StaleReason[]; via: string | null }
+export interface StaleEntry { key: string; reasons: StaleReason[]; via: string | null; /** with reason `reqs`: the ids of the changed, added or removed criteria (at most REQS_SHOWN, sorted) */ reqs?: string[] }
 /** computeStale's answer: the stale tickets, the count of clean audited ones, the ref used. */
 export interface StaleResult { stale: StaleEntry[]; clean: number; ref: string | null }
 /** refsUpdate's answer. */
@@ -60,6 +62,23 @@ export interface JiraSnapEntry { updated?: unknown; links?: readonly unknown[]; 
 export interface GitDepsExtra { git?: (...args: string[]) => string; jira?: Record<string, JiraSnapEntry> | null }
 
 const sha = (s: string): string => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
+/** Requirement text normalization for the `reqs` input (2.4.0): NFC, every run of whitespace one space, trimmed. A reflow or an indent is not a
+ *  change; a changed word, a changed letter case or punctuation is. Linear (one class, no nested repeat). */
+const normalizeReqText = (t: unknown): string => String(t ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+/** At most this many criterion ids ride on one stale entry. */
+const REQS_SHOWN = 20;
+/** The `reqTexts` dependency from stored rows: per ticket, the live (not dropped) requirements its `satisfies` links reach, any `why`, with
+ *  their texts. A link to a requirement that is not stored is left out (its id has no text). Pure. */
+export function reqTextDep(reqRows: readonly Record<string, unknown>[], linkRows: readonly Record<string, unknown>[]): (key: string) => Array<{ id: string; text: string }> {
+  const text = new Map<string, string>();
+  for (const r of reqRows) if (typeof r.id === 'string' && r.status !== 'dropped') text.set(r.id, typeof r.text === 'string' ? r.text : '');
+  const by = new Map<string, Set<string>>();
+  for (const l of linkRows) {
+    if (l.rel !== 'satisfies' || l.to_type !== 'requirement' || typeof l.from !== 'string' || typeof l.to !== 'string' || !text.has(l.to)) continue;
+    const s = by.get(l.from); if (s) s.add(l.to); else by.set(l.from, new Set([l.to]));
+  }
+  return (key) => [...(by.get(key) ?? [])].sort(lt).map((id) => ({ id, text: text.get(id) as string })); // every id in `by` has a text
+}
 const lt = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 // Canonical JSON: object keys sorted, so digests never depend on insertion order.
@@ -104,7 +123,9 @@ export function fingerprintTicket(row: RefsRow, deps: StaleDeps, opts: StaleOpts
   const fp_files = sha(paths.map((p) => p + ':' + (tree[p] || 'absent')).join('\n'));
   const j = deps.jiraStamp ? deps.jiraStamp(row.key) : null;
   const l = deps.linkSet ? deps.linkSet(row.key) : null;
-  return { plans, fp_files, jira_updated: j == null ? null : String(j), fp_links: l == null ? null : linkSetFp(l), rules: opts.rulesVersion == null ? null : String(opts.rulesVersion) };
+  const rq = deps.reqTexts ? deps.reqTexts(row.key) : [];
+  const fp_reqs = rq.length ? Object.fromEntries([...rq].sort((a, b) => lt(a.id, b.id)).map((r) => [r.id, sha(normalizeReqText(r.text))])) : null;
+  return { plans, fp_files, jira_updated: j == null ? null : String(j), fp_links: l == null ? null : linkSetFp(l), rules: opts.rulesVersion == null ? null : String(opts.rulesVersion), ...(fp_reqs ? { fp_reqs } : {}) };
 }
 
 const planKey = (p: PlanRef): string => p.plan + '\0' + p.task;
@@ -167,11 +188,18 @@ function analyze(model: StaleModel, refs: readonly RefsRow[], deps: StaleDeps, o
   const fps = new Map<string, TicketFingerprint>(), own = new Map<string, ClassDigests>();
   for (const k of [...rows.keys()].sort(lt)) { const fp = fingerprintTicket(rows.get(k) as RefsRow, deps, opts); fps.set(k, fp); own.set(k, classDigests(fp)); } // k is a key of rows
   const eff = effective(g, own);
-  return { rows, g, fps, eff };
+  return { rows, g, fps, eff, reqsChecked: typeof deps.reqTexts === 'function' };
 }
 
 // Direct reasons of one row against its record (own inputs only, plus the recorded producer digests).
-function directReasons(row: RefsRow, fp: TicketFingerprint, a: ReturnType<typeof analyze>, k: string, opts: StaleOpts): { rs: Set<StaleReason>; mism: string[] } {
+/** The criteria whose recorded digest differs from now: changed text, added, removed or dropped. A row without a recorded `fp_reqs` (stamped
+ *  before 2.4.0) is never stale for `reqs`: the next `record fingerprints` stamps it. */
+function changedReqs(rec: unknown, now: Record<string, string> | null): string[] {
+  if (rec === null || typeof rec !== 'object' || Array.isArray(rec)) return [];
+  const old = rec as Record<string, unknown>, cur = now ?? {};
+  return [...new Set([...Object.keys(old), ...Object.keys(cur)])].filter((id) => old[id] !== cur[id]).sort(lt);
+}
+function directReasons(row: RefsRow, fp: TicketFingerprint, a: ReturnType<typeof analyze>, k: string, opts: StaleOpts): { rs: Set<StaleReason>; mism: string[]; reqs: string[] } {
   const rs = new Set<StaleReason>();
   const rec = new Map((row.plans || []).map((p) => [planKey(p), p.fp]));
   for (const p of fp.plans) if (rec.get(planKey(p)) !== p.fp) { rs.add('plan'); break; }
@@ -179,6 +207,8 @@ function directReasons(row: RefsRow, fp: TicketFingerprint, a: ReturnType<typeof
   if (fp.jira_updated != null && fp.jira_updated !== (row.jira_updated ?? '')) rs.add('jira');
   if (fp.fp_links != null && fp.fp_links !== row.fp_links) rs.add('links');
   if (fp.rules != null && fp.rules !== row.rules) rs.add('rules');
+  const reqs = a.reqsChecked ? changedReqs(row.fp_reqs, fp.fp_reqs ?? null) : [];
+  if (reqs.length) rs.add('reqs');
   if (opts.full) rs.add('full');
   const prods = a.g.prods.get(k) as string[]; // every row key is a node
   const mism: string[] = [];
@@ -193,17 +223,17 @@ function directReasons(row: RefsRow, fp: TicketFingerprint, a: ReturnType<typeof
       }
     }
   }
-  return { rs, mism: [...new Set(mism)].sort(lt) };
+  return { rs, mism: [...new Set(mism)].sort(lt), reqs };
 }
 
 // ONE function computing the stale set (used by `plangraph check --stale`, `units --stale`, refs-update).
 // model: buildModel() result; refs: array of refs rows (default model.refs); opts: {ref, heading, rulesVersion, full}.
 export function computeStale(model: StaleModel, refs: readonly PlanRecord[] | null | undefined, deps: StaleDeps, opts: StaleOpts = {}): StaleResult {
   const a = analyze(model, (refs || model.refs || []) as readonly RefsRow[], deps, opts); // refs rows passed lib/schema's refs check on load
-  const reasons = new Map<string, Set<StaleReason>>(), seedMism = new Map<string, string[]>();
+  const reasons = new Map<string, Set<StaleReason>>(), seedMism = new Map<string, string[]>(), reqIds = new Map<string, string[]>();
   for (const k of [...a.rows.keys()].sort(lt)) {
-    const { rs, mism } = directReasons(a.rows.get(k) as RefsRow, a.fps.get(k) as TicketFingerprint, a, k, opts); // k is a key of rows, fingerprinted in analyze
-    if (rs.size || mism.length) { reasons.set(k, rs); if (mism.length) seedMism.set(k, mism); }
+    const { rs, mism, reqs } = directReasons(a.rows.get(k) as RefsRow, a.fps.get(k) as TicketFingerprint, a, k, opts); // k is a key of rows, fingerprinted in analyze
+    if (rs.size || mism.length) { reasons.set(k, rs); if (mism.length) seedMism.set(k, mism); if (reqs.length) reqIds.set(k, reqs); }
   }
   // transitive propagation through producers: multi-source BFS over consumers; dist = hops from a changed source
   const dist = new Map<string, number>([...reasons.keys()].map((k) => [k, 0]));
@@ -221,7 +251,8 @@ export function computeStale(model: StaleModel, refs: readonly PlanRecord[] | nu
     let via: string | null = null;
     if (inS.length) via = inS[0] as string; else if (seedMism.has(k)) via = (seedMism.get(k) as string[])[0] as string; // non-empty: tested on the same line
     const rs: StaleReason[] = [...own]; if (via != null) rs.push('producer_changed');
-    stale.push({ key: k, reasons: REASONS.filter((r) => rs.includes(r)), via });
+    const ids = reqIds.get(k);
+    stale.push({ key: k, reasons: REASONS.filter((r) => rs.includes(r)), via, ...(ids ? { reqs: ids.slice(0, REQS_SHOWN).map((x) => oneLine(x, 80)) } : {}) });
   }
   const audited = [...a.rows.keys()].filter((k) => !dist.has(k)).length;
   return { stale, clean: audited, ref: opts.ref ?? null };
@@ -236,11 +267,18 @@ export function refsUpdate(model: StaleModel, refs: readonly PlanRecord[] | null
   const ORDER = ['key', 'plans', 'files', 'fp_files', 'jira_updated', 'fp_links', 'rules', 'fp_prods', 'audited_at'];
   const rows = [...a.rows.keys()].sort(lt).map((k) => {
     const r = a.rows.get(k) as RefsRow; // k is a key of rows
-    if (!want.has(k)) return r;
+    if (!want.has(k)) {
+      // a row stamped before 2.4.0 has no `fp_reqs`: it is never stale for reqs, so `record fingerprints` adds the stamp alone (nothing else changes)
+      const now = (a.fps.get(k) as TicketFingerprint).fp_reqs; // every row was fingerprinted in analyze
+      if (keys || !a.reqsChecked || now === undefined || r.fp_reqs !== undefined) return r;
+      updated.push(k);
+      const o: Record<string, unknown> = {}; for (const f of ORDER) if (f in r) o[f] = r[f]; for (const f of [...Object.keys(r), 'fp_reqs'].sort(lt)) if (!(f in o)) o[f] = f === 'fp_reqs' ? now : r[f];
+      return o as RefsRow; // a key-ordered copy of r with the stamp
+    }
     const fp = a.fps.get(k) as TicketFingerprint; const fp_prods: Record<string, string> = {}; // every row was fingerprinted in analyze
     for (const p of a.g.prods.get(k) as string[]) fp_prods[p] = packEff(a.eff.get(p) as ClassDigests); // k and its producers are nodes
-    const out: RefsRow = { ...r, plans: fp.plans, fp_files: fp.fp_files, jira_updated: fp.jira_updated ?? r.jira_updated ?? '', rules: fp.rules ?? r.rules, fp_links: fp.fp_links ?? r.fp_links, fp_prods, audited_at: opts.commit ?? r.audited_at ?? '' };
-    for (const f of ['rules', 'fp_links']) if (out[f] === undefined) delete out[f];
+    const out: RefsRow = { ...r, plans: fp.plans, fp_files: fp.fp_files, jira_updated: fp.jira_updated ?? r.jira_updated ?? '', rules: fp.rules ?? r.rules, fp_links: fp.fp_links ?? r.fp_links, fp_prods, audited_at: opts.commit ?? r.audited_at ?? '', fp_reqs: a.reqsChecked ? fp.fp_reqs ?? undefined : r.fp_reqs }; // reqs not checked: the old record is kept
+    for (const f of ['rules', 'fp_links', 'fp_reqs']) if (out[f] === undefined) delete out[f];
     updated.push(k);
     const o: Record<string, unknown> = {}; for (const f of ORDER) if (f in out) o[f] = out[f]; for (const f of Object.keys(out).sort(lt)) if (!(f in o)) o[f] = out[f];
     return o as RefsRow; // a key-reordered copy of out
@@ -260,7 +298,7 @@ export function formatStale(res: StaleView, opts: FormatStaleOpts = {}): string 
   let out = `stale vs ${res.ref}${opts.commit ? ' (' + opts.commit + ')' : ''}: ${res.stale.length} of ${res.stale.length + res.clean} need re-audit${res.stale.length ? ' ' + JSON.stringify(by) : ''}${unchecked.length ? ' | not checked: ' + unchecked.join(',') : ''}\n`;
   if (opts.list) {
     const lim = opts.limit ?? 40;
-    for (const s of res.stale.slice(0, lim)) out += `${oneLine(s.key, 120)}: ${s.reasons.join(',')}${s.via ? ' via ' + oneLine(s.via, 120) : ''}\n`; // keys are data
+    for (const s of res.stale.slice(0, lim)) out += `${oneLine(s.key, 120)}: ${s.reasons.join(',')}${s.via ? ' via ' + oneLine(s.via, 120) : ''}${s.reqs?.length ? ' criteria ' + s.reqs.map((x) => oneLine(x, 80)).join(' ') : ''}\n`; // keys are data
     if (res.stale.length > lim) out += `... ${res.stale.length - lim} more\n`;
   }
   return out;
