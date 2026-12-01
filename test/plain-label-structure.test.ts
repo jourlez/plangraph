@@ -22,7 +22,7 @@ test('a ref list ended by `.`, `:`, `;`, a dash, ` - `, `(`, a trailing comma or
     ['Spec CA1 – the export', ['CA1']], ['Spec CA1 — the export', ['CA1']], ['Spec CA1 (first part)', ['CA1']],
     ['Spec H26, CA44, CA45. Tasks 0, 8 and 9 follow.', ['CA44', 'CA45']], ['Spec 6.12, H20, CA49, CA50, C4: the demo flow', ['CA49', 'CA50']],
     ['- Covers CA3, CA1.', ['CA1', 'CA3']], ['Serves AC-2, AC-5-7.', ['AC-2', 'AC-5', 'AC-6', 'AC-7']], ['Spec CA2–CA4.', ['CA2', 'CA3', 'CA4']],
-    ['Spec CA1 - the export', ['CA1']], ['Spec CA1, CA2,', ['CA1', 'CA2']],
+    ['Spec CA1 - the export', ['CA1']], ['Spec CA1 -', ['CA1']], ['Spec CA1 - ', ['CA1']], ['Spec CA1, CA2,', ['CA1', 'CA2']],
   ] as const) assert.deepEqual(coverage(line), refs, line);
   assert.deepEqual(coverage('Spec FR-1.1, FR-1.2.', 'FR-\\d+(?:\\.\\d+)*'), ['FR-1.1', 'FR-1.2']);
 });

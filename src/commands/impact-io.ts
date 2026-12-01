@@ -49,7 +49,8 @@ export function impactLines(r: ChangeImpact, facts: TicketFacts, verbose: boolea
   section('newly linked', r.added, true);
   section('no longer linked', r.unlinked, false);
   section('removed requirement', r.removed, false);
-  if (notKept.length) body.push(`criteria changed (ids not kept), ${notKept.length} ticket(s): compare the specs they satisfy`, ...epicGroups(notKept.map((t) => t.key)));
+  const keptSpecs = [...new Set(notKept.flatMap((t) => t.specs ?? []))].sort();
+  if (notKept.length) body.push(`criteria changed (ids not kept), ${notKept.length} ticket(s): compare ${keptSpecs.length ? `${keptSpecs.slice(0, 5).map((x) => oneLine(x, 120)).join(' ')}${keptSpecs.length > 5 ? ' ...' : ''}` : 'the specs they satisfy'}`, ...epicGroups(notKept.map((t) => t.key)));
   if (r.downstream.length) {
     body.push(`downstream (may need adjusting, up to ${r.depth} levels):`);
     for (const d of r.downstream.slice(0, cap)) body.push(`  ${who(d.key)} via ${k(d.via)} (level ${d.depth})`);
@@ -57,7 +58,7 @@ export function impactLines(r: ChangeImpact, facts: TicketFacts, verbose: boolea
     if (more) body.push(`  +${more} more downstream ticket(s)`);
   }
   // the old text: each impacted ticket's stamp names the commit it was stamped at (`audited_at`)
-  const specs = [...new Set([...r.changed, ...r.removed].map((c) => c.spec).filter((x): x is string => x !== undefined))].sort();
+  const specs = [...new Set([...[...r.changed, ...r.removed].map((c) => c.spec).filter((x): x is string => x !== undefined), ...keptSpecs])].sort();
   const stamps = [...new Set(r.tickets.map((t) => t.at).filter((x): x is string => x !== undefined))].sort();
   const tail = r.tickets.length ? [
     'after review: plangraph record fingerprints KEY... marks those tickets reviewed (without keys: every ticket)',

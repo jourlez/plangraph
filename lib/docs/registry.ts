@@ -2,7 +2,7 @@
 // Each generator output sits in one marker region whose fingerprint covers exactly the facts it prints plus its template version.
 import type { Model, PlanConfig } from '../model.ts';
 import { cmp, idText } from './fence.ts';
-import { knownOf, policyFromList, policyKey, scanDocs, type DataPolicy, type Violation } from './policy.ts';
+import { knownOf, policyFromList, policyKey, scanData, scanDocs, type DataPolicy, type Violation } from './policy.ts';
 import { checkRegions, fingerprint, injectRegions, type Region, type RefusalReason, type RegionStatus } from './regions.ts';
 import type { Ctx, Extras, Generator } from './types.ts';
 import { docsOut } from './generators/common.ts';
@@ -71,7 +71,7 @@ export function buildDocs(model: Model, cfg: PlanConfig, fs: FsLike, extras: Ext
   const policy = policyOf(cfg);
   const known = knownOf(model, extras);
   const violations: BuildResult['violations'] = [];
-  for (const u of units) for (const v of scanDocs(u.scan ?? u.body, policy, known)) violations.push({ ...v, id: u.region.id });
+  for (const u of units) for (const v of u.scan === undefined ? scanDocs(u.body, policy, known) : scanData(u.body, u.scan, policy, known)) violations.push({ ...v, id: u.region.id });
   const res: BuildResult = { written: [], refused: [], violations };
   if (violations.length > 0) return res;
   for (const u of units) {

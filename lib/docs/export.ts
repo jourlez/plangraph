@@ -2,7 +2,7 @@
 // graph gives the same bytes. `source` is the repository path of the live copy, never a URL; a D24 or data-class finding refuses the export.
 import type { Model, PlanConfig } from '../model.ts';
 import { planDocs, policyOf, knownOf } from './registry.ts';
-import { scanDocs } from './policy.ts';
+import { scanData, scanDocs } from './policy.ts';
 import type { Extras } from './types.ts';
 
 type Block = { type: 'heading' | 'paragraph' | 'table' | 'code'; text: string };
@@ -43,7 +43,7 @@ export function exportDoc(id: string, model: Model, cfg: PlanConfig, extras: Ext
   const u = planDocs(model, cfg, extras).find((x) => x.region.id === id);
   if (!u) throw fail('UNKNOWN_DOC', 'no such document id');
   const policy = policyOf(cfg);
-  const found = scanDocs(u.scan ?? u.body, policy, knownOf(model, extras))[0];
+  const found = (u.scan === undefined ? scanDocs(u.body, policy, knownOf(model, extras)) : scanData(u.body, u.scan, policy, knownOf(model, extras)))[0];
   if (found) throw fail(found.code, `${found.code} ${found.kind} at line ${found.line} of ${u.region.id}${found.key === undefined ? '' : ` (the summary of ${found.key})`}`);
   return { id, title: u.title.replace(/^#+ /, ''), blocks: toBlocks(u.body), fp: u.region.fp, source: u.path };
 }

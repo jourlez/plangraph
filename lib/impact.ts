@@ -11,7 +11,7 @@ type Row = Record<string, unknown>;
 export interface ImpactCriterion { id: string; ref?: string; spec?: string; text?: string; tickets: string[] }
 /** One directly impacted ticket: its plan epic, the tracker keys that track it (`**Ticket:**`), the criteria of each category (ids), the commit
  *  it was stamped at. `idsNotKept`: its stamp is the aggregate form, so which criteria changed is not known. */
-interface ImpactTicket { key: string; epic?: string; tracked?: string[]; changed: string[]; added: string[]; unlinked: string[]; removed: string[]; at?: string; idsNotKept?: true }
+interface ImpactTicket { key: string; epic?: string; tracked?: string[]; changed: string[]; added: string[]; unlinked: string[]; removed: string[]; at?: string; idsNotKept?: true; /** with idsNotKept: the specs of the criteria it satisfies now (at most 5) */ specs?: string[] }
 /** One downstream ticket: it consumes (directly or through others) from an impacted ticket; `via` is the producer it was reached from. */
 interface ImpactDownstream { key: string; via: string; depth: number; epic?: string; tracked?: string[] }
 export interface ChangeImpact {
@@ -33,7 +33,8 @@ export function changeImpact(input: ImpactInput): ChangeImpact {
   const byId = new Map(input.requirements.filter((r) => typeof r.id === 'string').map((r) => [r.id as string, r] as const));
   const live = (id: string): boolean => { const r = byId.get(id); return r !== undefined && r.status !== 'dropped'; };
   const rule = (id: string): boolean => byId.get(id)?.scope === 'cross-cutting'; // a cross-cutting rule is not a criterion a ticket satisfies
-  const diffs = reqDiffs(input.refs, reqTextDep(input.requirements, input.links));
+  const texts = reqTextDep(input.requirements, input.links), diffs = reqDiffs(input.refs, texts);
+  const specOf = (id: string): string | undefined => { const src = str(byId.get(id)?.source); return src === undefined ? undefined : src.includes('#') ? src.slice(0, src.indexOf('#')) : src; };
   const tracked = new Map<string, string[]>();
   for (const x of input.xrefs) { const id = str(x.id), xid = str(x.xid); if (x.type === 'ticket' && id && xid) { const l = tracked.get(id); if (l) l.push(xid); else tracked.set(id, [xid]); } }
   for (const l of tracked.values()) l.sort(lt);
@@ -47,7 +48,7 @@ export function changeImpact(input: ImpactInput): ChangeImpact {
     if (epic) t.epic = epic;
     if (tr) t.tracked = tr;
     if (d.at) t.at = d.at;
-    if (d.agg) t.idsNotKept = true;
+    if (d.agg) { t.idsNotKept = true; const sp = [...new Set(texts(key).map((q) => specOf(q.id)).filter((x): x is string => x !== undefined))].sort(lt).slice(0, 5); if (sp.length) t.specs = sp; }
     tickets.push(t);
     for (const c of ['changed', 'added', 'unlinked', 'removed'] as const) for (const id of t[c]) put(cats[c], id, key);
   }

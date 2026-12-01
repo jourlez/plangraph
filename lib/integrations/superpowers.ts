@@ -433,7 +433,7 @@ function refListEnds(s: string, idPattern?: string): boolean {
     while (k < s.length && (isAlnum(s[k]) || s[k] === '_' || ((s[k] === '.' || s[k] === '-' || s[k] === '\u2013' || s[k] === '/') && isAlnum(s[k - 1]) && isAlnum(s[k + 1])))) k++;
     const end = k;
     k = skipWs(s, k);
-    if (s[k] === '-' && k > end && (s[k + 1] === ' ' || s[k + 1] === '\t')) return true; // ` - `: an ASCII hyphen between spaces ends the list like a dash
+    if (s[k] === '-' && k > end && (s[k + 1] === ' ' || s[k + 1] === '\t' || k + 1 === s.length)) return true; // ` - ` (or ` -` at the line end): an ASCII hyphen after a space ends the list like a dash
     if (s[k] !== ',') return k === s.length || LIST_END.has(s[k] as string);
     k = skipWs(s, k + 1);
     if (k === s.length) return true; // a trailing comma at the end of the line

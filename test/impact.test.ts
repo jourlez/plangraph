@@ -136,6 +136,34 @@ test('tasks titled like the fixed headings and sentences of impact.md never stop
   assert.match(md, /## Downstream \(may need adjusting\)/);
 });
 
+test('lowercase, Title and UPPER titles equal to the category words of impact.md never stop docs build; a violation names a document line', async () => {
+  const words = ['no longer linked', 'newly linked', 'compare the specs', 'removed requirements', 'criteria changed (ids not kept)', 'downstream (may need adjusting)', 'changed requirement', 'tickets to review'];
+  const titles = words.flatMap((w) => [w, w.replace(/\b\w/g, (c) => c.toUpperCase()), w.toUpperCase()]);
+  const w = await stamped('b', (t) => `${t}\n${titles.map((x, i) => `### Task ${i + 3}: ${x}\n\n**Interfaces:**\n- Consumes: Task 1\n\n- [ ] **Step 1: Do**\n`).join('\n')}`);
+  const plan = path.join(w.p.root, w.p.plans[0] as string);
+  fs.writeFileSync(plan, fs.readFileSync(plan, 'utf8').replace('**Covers:** AC-1, AC-3', '**Covers:** AC-1').replace('**Covers:** AC-2', '**Covers:** AC-2, AC-3'));
+  for (const argv of [['ingest', 'plan', w.p.plans[0] as string, '--ledger', 'none'], ['maintain', 'build'], ['ingest', 'trace'], ['maintain', 'build']]) await w.ok(argv);
+  await w.reword('A report exports to CSV.', 'A report exports to CSV with a header row.');
+  const r = await run(w.p.root, ['docs', 'build']);
+  assert.equal(r.code, 0, [...r.out, ...r.err].join('\n'));
+  assert.match(fs.readFileSync(path.join(w.p.root, 'docs/plangraph/impact.md'), 'utf8'), /no longer linked AC-3/);
+});
+
+test('a data-class violation in impact.md names the document line that holds it', async () => {
+  const { buildDocs } = await import('../lib/docs/registry.ts');
+  const st = store(3);
+  for (const q of st.requirements) q.text = `${q.text} changed`;
+  const xrefs = [{ type: 'ticket', id: 'T-0', xid: 'Secret summary text' }]; // a tracker key equal to a ticket summary: data the scan must catch
+  const tickets = new Map([['T-0', { key: 'T-0', summary: 'Secret summary text' }], ['T-1', { key: 'T-1' }], ['T-2', { key: 'T-2' }]]);
+  const model = { tickets, cons: new Map(), sched: new Map(), edges: [], prods: new Map(), config: {}, findings: [], evidence: [], learnings: [], refs: [] } as never;
+  const files = new Map<string, string>(), fsx = { read: (p: string) => files.get(p) as string, write: (p: string, t: string) => { files.set(p, t); }, exists: (p: string) => files.has(p), mkdirp: () => {} };
+  const res = buildDocs(model, {}, fsx, { impactRows: { refs: st.refs, requirements: st.requirements, links: st.links, xrefs } } as never, { generators: [impactDoc] });
+  const v = res.violations.find((x) => x.id === 'impact');
+  assert.ok(v, JSON.stringify(res.violations));
+  const body = impactDoc.render(model, policyFromList([]), { extras: { impactRows: { refs: st.refs, requirements: st.requirements, links: st.links, xrefs } }, cfg: {}, policy: policyFromList([]) } as never).split('\n');
+  assert.ok((body[v.line - 1] ?? '').includes('Secret summary text'), `line ${v.line} of the document: ${body[v.line - 1]}`);
+});
+
 test('downstream follows the model: an ignored link kind is left out of the CLI and of impact.md alike', async () => {
   const w = await stamped('b', (t) => t.replace('### Task 2: Date range\n\n', '### Task 2: Date range\n\n**Interfaces:**\n- Consumes: Task 1\n\n'));
   await w.reword('A report exports to CSV.', 'A report exports to CSV with a header row.');
@@ -200,7 +228,7 @@ function big(): ChangeImpact {
   return {
     changed, removed: Array.from({ length: 25 }, (_, i) => ({ id: `R-x${i}`, tickets: ['T-000'] })),
     stamped: true, added: [], unlinked: [],
-    tickets: keys.map((key, i) => ({ key, changed: ['R-0'], added: [], unlinked: [], removed: [], ...(i % 2 ? { epic: 'E1' } : {}), ...(i === 3 ? { tracked: ['ABC-1'] } : {}), ...(i === 5 ? { idsNotKept: true as const } : {}), at: 'abc1234' })),
+    tickets: keys.map((key, i) => ({ key, changed: ['R-0'], added: [], unlinked: [], removed: [], ...(i % 2 ? { epic: 'E1' } : {}), ...(i === 3 ? { tracked: ['ABC-1'] } : {}), ...(i === 5 ? { idsNotKept: true as const, specs: ['docs/specs/s.md'] } : {}), at: 'abc1234' })),
     downstream: Array.from({ length: 30 }, (_, i) => ({ key: `D-${i}`, via: 'T-000', depth: 1 + (i % 3) })), downstreamMore: 7, depth: 3,
   };
 }
@@ -208,7 +236,7 @@ test('impactLines: every list is bounded with +N more; -v lifts the bounds; the 
   const facts = (k: string) => (k === 'T-003' ? { title: 'Export rows', status: 'In Progress', owner: 'Ana', sprint: 2 } : {});
   const r = impactLines(big(), facts, false), text = [...r.head, ...r.block, ...r.tail].join('\n');
   assert.match(r.head[0] ?? '', /^impact: 320 changed requirement\(s\), 700 ticket\(s\) to review, 37 downstream \(may need adjusting\); also 25 removed, criteria changed \(ids not kept\) on 1 ticket\(s\)$/);
-  for (const re of [/\+300 more changed requirement/, /\+5 more removed requirement/, /\+2 more ticket\(s\)/, /\+17 more downstream ticket\(s\)/, /criteria changed \(ids not kept\), 1 ticket\(s\): compare the specs they satisfy\n {2}epic E1: T-005/, /T-003 \[ABC-1\] "Export rows" In Progress S2 Ana/, /epic \(no epic\): /, /git diff abc1234 -- docs\/specs\/s\.md/]) assert.match(text, re);
+  for (const re of [/criteria changed \(ids not kept\), 1 ticket\(s\): compare docs\/specs\/s\.md/, /\+300 more changed requirement/, /\+5 more removed requirement/, /\+2 more ticket\(s\)/, /\+17 more downstream ticket\(s\)/, /T-003 \[ABC-1\] "Export rows" In Progress S2 Ana/, /epic \(no epic\): /, /git diff abc1234 -- docs\/specs\/s\.md/]) assert.match(text, re);
   const v = impactLines(big(), facts, true);
   assert.ok(!v.block.some((l) => /\+\d+ more changed/.test(l)), '-v shows every changed requirement up to 500');
   const d = r.data as { counts: Record<string, number>; changed: unknown[]; tickets: { key: string; status?: string }[] };
@@ -232,4 +260,22 @@ test('impact.md: bounded tables, removed and downstream sections, pseudonymous o
   assert.match(impactDoc.render(model, policyFromList([]), ctx()), /^No requirement changed since/);
   const unstamped = st.refs.map((r) => { const { fp_reqs: _x, ...rest } = r; return rest; });
   assert.match(impactDoc.render(model, policyFromList([]), ctx({ refs: unstamped, requirements: st.requirements, links: st.links, xrefs: [] })), /^No ticket has a criteria stamp yet/);
+});
+
+test('only aggregate stamps changed: the specs they satisfy are named and the git diff hint is printed', () => {
+  const r = impactLines({ stamped: true, changed: [], added: [], unlinked: [], removed: [], tickets: [{ key: 'T-1', changed: [], added: [], unlinked: [], removed: [], idsNotKept: true, specs: ['docs/specs/a.md', 'docs/specs/b.md'], at: 'abc1234' }], downstream: [], downstreamMore: 0, depth: 3 }, () => ({}), false);
+  const text = [...r.head, ...r.block, ...r.tail].join('\n');
+  assert.match(text, /criteria changed \(ids not kept\), 1 ticket\(s\): compare docs\/specs\/a\.md docs\/specs\/b\.md/);
+  assert.match(text, /the old text: git diff abc1234 -- docs\/specs\/a\.md docs\/specs\/b\.md/);
+});
+
+test('impact.md for aggregate stamps: the specs of the satisfied criteria are named, and `the specs` when none are left', () => {
+  const st = store(2);
+  const refs = [{ key: 'T-0', plans: [], files: {}, fp_reqs: { '*': 'stale', n: 300 }, audited_at: 'abc1234' }, { key: 'T-9', plans: [], files: {}, fp_reqs: { '*': 'stale', n: 300 } }];
+  const model = { tickets: new Map([['T-0', { key: 'T-0', epic: 'E' }], ['T-9', { key: 'T-9' }]]), cons: new Map(), sched: new Map() } as never;
+  const md = impactDoc.render(model, policyFromList([]), { extras: { impactRows: { refs, requirements: st.requirements, links: st.links, xrefs: [] } }, cfg: {}, policy: policyFromList([]) } as never);
+  assert.match(md, /^0 changed requirement\(s\), 2 ticket\(s\) to review, .*criteria changed \(ids not kept\) on 2 ticket\(s\)\./m);
+  assert.match(md, /\| T-0 \| {2}\| todo \| {2}\| {2}\| criteria changed \(ids not kept\): compare docs\/specs\/s0\.md docs\/specs\/s1\.md \|/);
+  assert.match(md, /\| T-9 \| {2}\| todo \| {2}\| {2}\| criteria changed \(ids not kept\): compare the specs \|/);
+  assert.match(md, /git diff abc1234 -- docs\/specs\/s0\.md docs\/specs\/s1\.md/);
 });

@@ -29,20 +29,21 @@ export const impact = defineGenerator({
     const byEpic = new Map<string, typeof r.tickets>();
     for (const t of r.tickets) { const e = t.epic ?? '', l = byEpic.get(e); if (l) l.push(t); else byEpic.set(e, [t]); } // in place: linear in the tickets
     const refs = (ids: readonly string[]): string => ids.map((id) => idText(refOf.get(id) ?? id)).join(', ');
-    const what = (t: (typeof r.tickets)[number]): string => (t.idsNotKept ? 'criteria changed (ids not kept): compare the specs' : [t.changed.length ? `changed ${refs(t.changed)}` : '', t.added.length ? `newly linked ${refs(t.added)}` : '', t.unlinked.length ? `no longer linked ${refs(t.unlinked)}` : '', t.removed.length ? `removed ${refs(t.removed)}` : ''].filter(Boolean).join('; '));
+    const dataOf = (t: (typeof r.tickets)[number]): string[] => (t.idsNotKept ? (t.specs ?? []).map(idText) : [...t.changed, ...t.added, ...t.unlinked, ...t.removed].map((id) => idText(refOf.get(id) ?? id))); // the data in the cell, without its category words
+    const what = (t: (typeof r.tickets)[number]): string => (t.idsNotKept ? `criteria changed (ids not kept): compare ${(t.specs ?? []).map(idText).join(' ') || 'the specs'}` : [t.changed.length ? `changed ${refs(t.changed)}` : '', t.added.length ? `newly linked ${refs(t.added)}` : '', t.unlinked.length ? `no longer linked ${refs(t.unlinked)}` : '', t.removed.length ? `removed ${refs(t.removed)}` : ''].filter(Boolean).join('; '));
     return {
       kind: 'report' as const,
       counts: { changed: r.changed.length, added: r.added.length, unlinked: r.unlinked.length, removed: r.removed.length, tickets: r.tickets.length, notKept: r.tickets.filter((t) => t.idsNotKept).length, downstream: r.downstream.length + r.downstreamMore, depth: r.depth },
       changed: crit(r.changed, true), added: crit(r.added, false), unlinked: crit(r.unlinked, false), removed: crit(r.removed, false),
-      epics: [...byEpic].sort((a, b) => cmp(a[0], b[0])).map(([e, ts]) => ({ epic: e === '' ? '' : idText(e), rows: ts.slice(0, ROWS).map((t) => ({ k: idText(t.key), tr: (t.tracked ?? []).map(idText).join(', '), ...facts(t.key), c: what(t) })), more: Math.max(0, ts.length - ROWS) })),
+      epics: [...byEpic].sort((a, b) => cmp(a[0], b[0])).map(([e, ts]) => ({ epic: e === '' ? '' : idText(e), rows: ts.slice(0, ROWS).map((t) => ({ k: idText(t.key), tr: (t.tracked ?? []).map(idText).join(', '), ...facts(t.key), c: what(t), cd: dataOf(t) })), more: Math.max(0, ts.length - ROWS) })),
       downstream: r.downstream.slice(0, ROWS).map((d) => ({ k: idText(d.key), tr: (d.tracked ?? []).map(idText).join(', '), e: idText(d.epic ?? ''), via: idText(d.via), l: d.depth })),
-      specs: [...new Set([...r.changed, ...r.removed].map((x) => x.spec).filter((x): x is string => x !== undefined))].sort().slice(0, 10).map(idText),
+      specs: [...new Set([...[...r.changed, ...r.removed].map((x) => x.spec).filter((x): x is string => x !== undefined), ...r.tickets.flatMap((t) => t.specs ?? [])])].sort().slice(0, 10).map(idText),
       stamps: [...new Set(r.tickets.map((t) => t.at).filter((x): x is string => x !== undefined))].sort().slice(0, 5).map(idText),
     };
   },
   scan: (d) => (d.kind !== 'report' ? [] : [
     ...[...d.changed, ...d.added, ...d.unlinked, ...d.removed].flatMap((c) => [c.id, c.ref, c.spec, c.text]),
-    ...d.epics.flatMap((e) => [e.epic, ...e.rows.flatMap((t) => [t.k, t.tr, t.s, t.sp, t.o, t.c])]),
+    ...d.epics.flatMap((e) => [e.epic, ...e.rows.flatMap((t) => [t.k, t.tr, t.s, t.sp, t.o, ...t.cd])]),
     ...d.downstream.flatMap((x) => [x.k, x.tr, x.e, x.via]), ...d.specs, ...d.stamps,
   ].filter((x) => x !== '')),
   view: (d) => {

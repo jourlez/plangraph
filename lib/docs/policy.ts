@@ -68,6 +68,12 @@ export function classTests(policy: DataPolicy, known: Known = {}): Array<[DataCl
   ];
 }
 
+/** A scan of `scan` (the data values a generator printed) reported against `body`: each violation's line is the first document line that holds
+ *  the value scanned, so the number points into the document. */
+export function scanData(body: string, scan: string, policy: DataPolicy, known: Known = {}): Violation[] {
+  const values = scan.split('\n'), lines = body.split('\n');
+  return scanDocs(scan, policy, known).map((v) => { const val = values[v.line - 1] ?? '', at = val === '' ? -1 : lines.findIndex((l) => l.includes(val)); return { ...v, line: at + 1 || 1 }; });
+}
 /** Scan the generated body (markers excluded). D24 always; data classes only when the policy does not list them. */
 export function scanDocs(text: string, policy: DataPolicy, known: Known = {}): Violation[] {
   const out: Violation[] = [];

@@ -64,6 +64,15 @@ test('under CI a skip is a failure; locally it is exit 0', () => {
   assert.match(l.stdout, /^compat: skipped \(not a git checkout/);
 });
 
+test('a --prev-dir whose version cannot be read fails with a clear message, never a guessed version', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-no-version-'));
+  try {
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'compat-check.ts'), '--prev-dir', d], { cwd: ROOT, encoding: 'utf8' });
+    assert.equal(r.status, 2, r.stdout);
+    assert.match(r.stderr, /^compat: cannot read the version of /);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
 test('a bad argument is a usage error', () => {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'compat-check.ts'), '--nope'], { cwd: ROOT, encoding: 'utf8' });
   assert.equal(r.status, 2);
