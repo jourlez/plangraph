@@ -302,7 +302,7 @@ jobs:
   mutation:
     name: mutation
     runs-on: ubuntu-26.04
-    timeout-minutes: 15 # estimated about 3 minutes (mutants run on min(cores, 4) workers)
+    timeout-minutes: 25 # about 14 minutes on a shared runner: the unmutated baseline of every listed test file takes about 3 minutes (limit 10 in scripts/mutate.ts), then the mutants run on min(cores, 4) workers
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
