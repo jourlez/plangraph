@@ -36,6 +36,7 @@
     "bulletproof:check": "npm run lint:check && npm run typecheck && npm run test",
     "knip": "knip",
     "lint:sh": "node scripts/lint-sh.ts",
+    "compat": "node scripts/compat-check.ts",
     "prepare": "lefthook install"
   },
   "devDependencies": {

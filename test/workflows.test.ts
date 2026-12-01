@@ -89,7 +89,7 @@ test('every reusable-workflow caller grants every permission the called workflow
 test('ci.yml: the parallel jobs, their commands and gates', () => {
   const t = read('workflows', 'ci.yml');
   assert.match(t, /workflow_call:/);
-  assert.deepEqual(jobNames(t), ['unit', 'slow', 'static', 'macos', 'compat', 'floor', 'mutation', 'secrets', 'release-dry-run']);
+  assert.deepEqual(jobNames(t), ['unit', 'slow', 'static', 'macos', 'compat', 'floor', 'compat-release', 'mutation', 'secrets', 'release-dry-run']);
   assert.deepEqual(jobNames(t).filter((n) => /^ {4}needs:/m.test(job(t, n))), ['release-dry-run'], 'every CI job starts at once but the dry run');
   assert.deepEqual(jobNames(t).filter((n) => /^ {4}if:/m.test(job(t, n))), ['release-dry-run'], 'every other CI job always runs');
   for (const [name, cmds] of ([
@@ -99,12 +99,13 @@ test('ci.yml: the parallel jobs, their commands and gates', () => {
     ['macos', ['node scripts/ci-tests.ts portable', 'npm run smoke']],
     ['compat', ['node scripts/ci-tests.ts portable', 'node --test $files']],
     ['floor', ['node src/entry.js maintain card --if-present --refresh']],
+    ['compat-release', ['npm run compat', 'fetch-depth: 0']],
     ['release-dry-run', ['git archive', 'sha256sum', 'node scripts/check-package.ts']],
     ['mutation', ['npm run mutate']],
     ['secrets', ['gitleaks/gitleaks-action@']],
   ] as Array<[string, string[]]>)) for (const c of cmds) assert.ok(job(t, name).includes(c), `job ${name} is missing ${c}`);
-  for (const name of ['unit', 'slow', 'static', 'compat', 'floor', 'mutation', 'secrets', 'release-dry-run']) assert.match(job(t, name), /^ {4}runs-on: ubuntu-26\.04$/m, `${name} on ubuntu`);
-  assert.equal((t.match(/actions\/setup-node@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+node-version: '26'\n/g) ?? []).length, 5, 'slow, static, macos, mutation and the dry run set up Node 26 (unit, compat and floor through a matrix; gitleaks needs none)');
+  for (const name of ['unit', 'slow', 'static', 'compat', 'floor', 'compat-release', 'mutation', 'secrets', 'release-dry-run']) assert.match(job(t, name), /^ {4}runs-on: ubuntu-26\.04$/m, `${name} on ubuntu`);
+  assert.equal((t.match(/actions\/setup-node@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+node-version: '26'\n/g) ?? []).length, 6, 'slow, static, macos, compat-release, mutation and the dry run set up Node 26 (unit, compat and floor through a matrix; gitleaks needs none)');
   assert.match(job(t, 'unit'), /^ {8}node: \['26'(?:, '\d+')*\]/m, 'the unit job runs a Node matrix of the floor major');
   assert.match(job(t, 'unit'), /node-version: \$\{\{ matrix\.node \}\}\n/);
   assert.equal(/typecheck skipped|lint skipped|if \[ -f (tsconfig|biome)\.json \]/.test(t), false, 'typecheck and lint always run (their configs are committed)');

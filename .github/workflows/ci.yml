@@ -1,7 +1,8 @@
 name: ci
 # Parallel jobs so that no single job is long (wall time to a green result is what counts). Every test file runs on Linux in exactly one
 # of `unit` (with the coverage floors) and `slow` (no coverage); scripts/ci-tests.ts makes the split and test/ci-tests.test.ts pins it.
-# Only `release-dry-run` waits for other jobs. `compat` and `floor` run the supported newer Node majors and the old ones the session hook must survive.
+# Only `release-dry-run` waits for other jobs. `compat` and `floor` run the supported newer Node majors and the old ones the session hook must survive;
+# `compat-release` runs this release and the previous release tag against each other's stores.
 on:
   push:
     branches: [main]
@@ -279,6 +280,21 @@ jobs:
           grep -Eq '"instructions":"plangraph needs Node >= 26\.0 \(found v' "$out"
           grep -Fq '"tools":[]' "$out"
           test -z "$(git status --porcelain)"
+  compat-release:
+    name: compat with the previous release (ubuntu, node 26)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 8 # estimated about 1 minute
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the previous release is a tag: scripts/compat-check.ts extracts it with git archive (a shallow clone is skipped)
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      # No npm ci: both releases run on Node alone. The new release writes a store that the previous one reads, and the reverse (docs/STABILITY.md)
+      - name: both directions against the highest release tag below package.json's version
+        run: npm run compat
   mutation:
     name: mutation
     runs-on: ubuntu-26.04
