@@ -89,6 +89,11 @@ test('numbers, story tokens, browser names and indented code are not label lines
   assert.equal(cfgOf(p.root).requirements, undefined);
 });
 
+test('ids that are not stored criteria are not counted, though they have the shape of one', async () => {
+  const { out } = await styleB((t) => t.replace('- [ ] **Step 1: Write rows**', 'Serves AC-7.\n\nServes: AC-8\n\nServes AC-9, AC-10.\n\n- [ ] **Step 1: Write rows**'));
+  assert.equal(say(out), undefined, out.join('\n'));
+});
+
 test('a project without criteria counts nothing, whatever its plans say', async () => {
   const p = project('d');
   const plan = path.join(p.root, p.plans[0] as string);

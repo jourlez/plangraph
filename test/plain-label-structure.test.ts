@@ -16,18 +16,19 @@ const coverage = (line: string, idPattern?: string): string[] => {
   return p.tasks[0]?.coverage ?? [];
 };
 
-test('a ref list ended by `.`, `:`, `;`, a dash, `(` or the end of the line is coverage', () => {
+test('a ref list ended by `.`, `:`, `;`, a dash, ` - `, `(`, a trailing comma or the end of the line is coverage', () => {
   for (const [line, refs] of [
     ['Spec CA1.', ['CA1']], ['Spec CA1', ['CA1']], ['Spec CA1: the export', ['CA1']], ['Spec CA1; see the note', ['CA1']],
     ['Spec CA1 – the export', ['CA1']], ['Spec CA1 — the export', ['CA1']], ['Spec CA1 (first part)', ['CA1']],
     ['Spec H26, CA44, CA45. Tasks 0, 8 and 9 follow.', ['CA44', 'CA45']], ['Spec 6.12, H20, CA49, CA50, C4: the demo flow', ['CA49', 'CA50']],
     ['- Covers CA3, CA1.', ['CA1', 'CA3']], ['Serves AC-2, AC-5-7.', ['AC-2', 'AC-5', 'AC-6', 'AC-7']], ['Spec CA2–CA4.', ['CA2', 'CA3', 'CA4']],
+    ['Spec CA1 - the export', ['CA1']], ['Spec CA1, CA2,', ['CA1', 'CA2']],
   ] as const) assert.deepEqual(coverage(line), refs, line);
   assert.deepEqual(coverage('Spec FR-1.1, FR-1.2.', 'FR-\\d+(?:\\.\\d+)*'), ['FR-1.1', 'FR-1.2']);
 });
 
 test('a plain word after the ref list makes the line prose; the colon and bold forms are unchanged', () => {
-  for (const line of ['Spec CA1 wording is ambiguous; ask the owner.', 'Spec CA1, CA2 are covered by task 3.', 'Covers CA1 and CA2.', 'Spec CA1, see below.', 'Spec 3 edge cases.']) assert.deepEqual(coverage(line), [], line);
+  for (const line of ['Spec CA1 wording is ambiguous; ask the owner.', 'Spec CA1, CA2 are covered by task 3.', 'Covers CA1 and CA2.', 'Spec CA1, CA2 and CA3.', 'Spec CA1, see below.', 'Spec 3 edge cases.', 'Spec CA1-only wording', 'Spec CA1, CA2, and more']) assert.deepEqual(coverage(line), [], line);
   assert.deepEqual(coverage('Spec: CA1 wording is ambiguous'), ['CA1'], 'the colon form reads as before');
   assert.deepEqual(coverage('**Spec:** CA1 wording is ambiguous'), ['CA1'], 'the bold form reads as before');
 });

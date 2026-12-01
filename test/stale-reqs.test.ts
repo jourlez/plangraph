@@ -82,14 +82,14 @@ for (const style of ['a', 'b', 'c'] as const) {
     await w.edit(c.drop, '', true);
     const d = await w.stale();
     assert.deepEqual(d.rows.map((l) => l.slice(0, l.indexOf(': '))).sort(), dropped, d.rows.join('\n'));
-    for (const l of d.rows) assert.ok(l.includes(dropId), l);
+    for (const l of d.rows) assert.ok(l.includes(`${dropRef} (${dropId})`), `the ref of a dropped criterion comes from its node: ${l}`);
   });
 }
 
-test('style d (no criteria): every ticket is stamped with an empty fp_reqs and nothing is stale for reqs', async () => {
+test('style d (no criteria): no ticket gets fp_reqs (no new field, no churn) and nothing is stale for reqs', async () => {
   const w = await traced('d');
   await w.ok(['record', 'fingerprints']);
-  assert.ok((w.store().readKind('ref', { defaults: false }) as Row[]).every((r) => JSON.stringify(r.fp_reqs) === '{}'));
+  assert.ok((w.store().readKind('ref', { defaults: false }) as Row[]).every((r) => r.fp_reqs === undefined));
   assert.match((await w.stale()).head, /: 0 of \d+ need re-audit/);
 });
 

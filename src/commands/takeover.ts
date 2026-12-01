@@ -308,8 +308,8 @@ async function coverageLabelsOf(ctx: Ctx, plans: readonly string[], cut: number)
     for (const [w, n] of Object.entries(parsed.boldLabels ?? {})) if (n > 0) bold.set(w, (bold.get(w) ?? 0) + n);
   }
   const seen = probe.filter((w) => lines.has(w)), found = seen.filter((w) => (lines.get(w) as number) >= PLAIN_MIN);
-  if (!seen.length) return null;
   const tail = cut ? `; the ${cut} plan(s) past the cap were not read` : '';
+  if (!seen.length) return cut ? `coverage_labels: no plain label line in the first ${plans.length} plan(s)${tail}` : null;
   const per = (ws: string[]): string => ws.map((w) => `${w} ${lines.get(w) as number} in ${(inPlans.get(w) as Set<string>).size} plan(s)`).join(', '); // per word: lines, plans
   if (!found.length) return `coverage_labels: not written (plain lines ${per(seen)}: under the ${PLAIN_MIN} needed per word; check they are coverage, then add the list yourself)${tail}`;
   if (notObject) return `coverage_labels: suggest [${found.join(', ')}] (plain lines ${per(found)}): requirements in config.json is ${rq === null ? 'null' : Array.isArray(rq) ? 'a list' : `a ${typeof rq}`}, not an object, so nothing was written${tail}`;

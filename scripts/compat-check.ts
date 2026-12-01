@@ -156,11 +156,11 @@ function check(tag: string | undefined, keep: boolean, prevDir?: string): number
     prev ??= previousTag(git('tag', '--list', 'v*').stdout.split('\n').filter(Boolean), version);
     if (!prev) return skip(`no release tag below ${version}`);
   }
+  if (prevDir !== undefined) { try { prev = `v${(JSON.parse(fs.readFileSync(path.join(prevDir, 'package.json'), 'utf8')) as { version: string }).version}`; } catch { prev = 'v0.0.0'; } } // the extracted release's own version (it decides the allow-list)
   prev ??= 'v0.0.0';
   const pv = parse(prev);
   if (!pv) { process.stderr.write(`compat: --tag must be vX.Y.Z, got ${prev.slice(0, 40)}\n`); return 2; }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-compat-')), old = prevDir ?? path.join(work, 'prev');
-  if (prevDir !== undefined) prev = path.basename(prevDir);
   try {
     if (prevDir === undefined) { try { freeze(ROOT, prev, old); } catch (e) { process.stderr.write(`compat: cannot extract ${prev}: ${(e as Error).message}\n`); return 2; } }
     const apply = ALLOWED.filter((a) => below(pv, parse(`v${a.before}`) as [number, number, number]));

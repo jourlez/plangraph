@@ -422,7 +422,8 @@ function refShapedHead(s: string, idPattern?: string): boolean {
 }
 /** 2.4.0: whether the leading ref list of a colon-less label line ends by structure. The list is ref-shaped tokens (refShapedHead) joined by
  *  `,` (a token is letters, digits and `_`, with `.`, `-`, `–` or `/` inside it only between two letters or digits: `6.12`, `CA5-7`, `FR-1.2`);
- *  after its last token, past spaces, must come `.`, `:`, `;`, an en or em dash, `(` or the end of the line. A plain word there (`Spec CA1 wording
+ *  after its last token, past spaces, must come `.`, `:`, `;`, an en or em dash, ` - ` (a hyphen between spaces), `(`, a comma that ends the
+ *  line, or the end of the line. A plain word there (`Spec CA1 wording
  *  is ambiguous`, `Spec CA1, CA2 are covered by task 3`) makes the line prose, so a configured label never turns it into coverage. One forward scan. */
 const LIST_END = new Set(['.', ':', ';', '\u2013', '\u2014', '(']);
 function refListEnds(s: string, idPattern?: string): boolean {
@@ -430,9 +431,12 @@ function refListEnds(s: string, idPattern?: string): boolean {
   for (;;) {
     if (!refShapedHead(s.slice(k, k + 200), idPattern)) return false;
     while (k < s.length && (isAlnum(s[k]) || s[k] === '_' || ((s[k] === '.' || s[k] === '-' || s[k] === '\u2013' || s[k] === '/') && isAlnum(s[k - 1]) && isAlnum(s[k + 1])))) k++;
+    const end = k;
     k = skipWs(s, k);
+    if (s[k] === '-' && k > end && (s[k + 1] === ' ' || s[k + 1] === '\t')) return true; // ` - `: an ASCII hyphen between spaces ends the list like a dash
     if (s[k] !== ',') return k === s.length || LIST_END.has(s[k] as string);
     k = skipWs(s, k + 1);
+    if (k === s.length) return true; // a trailing comma at the end of the line
   }
 }
 function bareCoverageText(l: string, re: RegExp | null, idPattern?: string): string | null {

@@ -2331,7 +2331,7 @@
    ],
    "err": [],
    "changed": {
-    ".plangraph/refs.jsonl": "{\"key\":\"T-1\",\"plans\":[{\"fp\":\"94a3472472384bad\",\"plan\":\"docs/plan.md\",\"task\":\"1\"}],\"files\":{\"src.js\":1},\"fp_files\":\"de16e18460f90764\",\"jira_updated\":\"\",\"audited_at\":\"eb51bcc\",\"fp_prods\":{},\"fp_reqs\":{}}\n"
+    ".plangraph/refs.jsonl": "{\"key\":\"T-1\",\"plans\":[{\"fp\":\"94a3472472384bad\",\"plan\":\"docs/plan.md\",\"task\":\"1\"}],\"files\":{\"src.js\":1},\"fp_files\":\"de16e18460f90764\",\"jira_updated\":\"\",\"audited_at\":\"eb51bcc\",\"fp_prods\":{}}\n"
    },
    "removed": []
   },
@@ -2342,7 +2342,7 @@
    ],
    "err": [],
    "changed": {
-    ".plangraph/refs.jsonl": "{\"key\":\"T-1\",\"plans\":[{\"fp\":\"94a3472472384bad\",\"plan\":\"docs/plan.md\",\"task\":\"1\"}],\"files\":{\"src.js\":1},\"fp_files\":\"de16e18460f90764\",\"jira_updated\":\"\",\"audited_at\":\"eb51bcc\",\"fp_prods\":{},\"fp_reqs\":{}}\n"
+    ".plangraph/refs.jsonl": "{\"key\":\"T-1\",\"plans\":[{\"fp\":\"94a3472472384bad\",\"plan\":\"docs/plan.md\",\"task\":\"1\"}],\"files\":{\"src.js\":1},\"fp_files\":\"de16e18460f90764\",\"jira_updated\":\"\",\"audited_at\":\"eb51bcc\",\"fp_prods\":{}}\n"
    },
    "removed": []
   },
