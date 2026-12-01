@@ -37,6 +37,8 @@ type Spec<D> = {
   keys?: (model: Model, extras: Extras) => string[];
   data: (model: Model, policy: DataPolicy, c: Ctx) => D;
   view: (d: D, c: Ctx) => string[];
+  /** the values printed from the data (Generator.scanText) */
+  scan?: (d: D) => string[];
 };
 export function defineGenerator<D>(s: Spec<D>): Generator {
   const g: Generator = {
@@ -45,5 +47,7 @@ export function defineGenerator<D>(s: Spec<D>): Generator {
     render: (model, policy, c) => s.view(s.data(model, policy, c), c).join('\n'),
   };
   if (s.keys) g.keys = s.keys;
+  const scan = s.scan;
+  if (scan) g.scanText = (model, policy, c) => scan(s.data(model, policy, c)).join('\n');
   return g;
 }

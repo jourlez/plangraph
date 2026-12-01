@@ -38,7 +38,8 @@ async function staleSetup(ctx: Ctx, args: Args<StaleValues>) {
   let ref: string; try { ref = S.resolveRef(cfg as { default_ref?: unknown }, v.ref); } catch (e) { gitErrors(e); } // config.json's default_ref sits in PlanConfig's index signature: lib/model.ts does not name it (concern)
   const jira = (v.jira !== undefined ? await loadJiraSnap(v.jira) : undefined) as Record<string, JiraSnapEntry> | undefined; // every LegacyIssue field fits the looser JiraSnapEntry (the interface only lacks an implicit index signature)
   const [reqRows, linkRows, xrefRows] = openStore(ctx).readKinds(['requirement', 'link', 'xref'], { defaults: false }) as [Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[]]; // one array per kind asked
-  const deps = { ...S.gitDeps(ctx.root, ref, { jira } as GitDepsExtra), reqTexts: S.reqTextDep(reqRows, linkRows) }; // a fresh instance per command: it caches git reads; gitDeps reads `extra.jira || null`, so an undefined jira acts as an absent one. reqTexts: the criteria each ticket satisfies (the `reqs` input, 2.4.0)
+  const criteria = reqRows.some((r) => typeof r.ref === 'string' && r.ref !== ''); // a project without criteria gets no `fp_reqs` stamps at all (no churn)
+  const deps = { ...S.gitDeps(ctx.root, ref, { jira } as GitDepsExtra), ...(criteria ? { reqTexts: S.reqTextDep(reqRows, linkRows) } : {}) }; // a fresh instance per command: it caches git reads; gitDeps reads `extra.jira || null`, so an undefined jira acts as an absent one. reqTexts: the criteria each ticket satisfies (the `reqs` input, 2.4.0)
   const sopts = { ref, heading: cfg.ref_heading, rulesVersion: cfg.brain_rules_version, full: Boolean(v.full) } as StaleOpts; // ref_heading is config text: computeStale uses `heading || DEFAULT_HEADING` and compileHeading refuses a non-string (StaleOpts.heading should be unknown, concern)
   return { S, model, cfg, ref, jira, deps, sopts, reqRows, linkRows, xrefRows };
 }
@@ -54,10 +55,8 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
   if (!args.values.impact) return 0;
   // --impact: the change-impact report, read-only, exit 0 whatever it finds (a changed requirement is normal work, not an error)
   const { changeImpact } = await import('../../lib/impact.ts'), { impactLines } = await import('./impact-io.ts');
-  const cons = new Map<string, string[]>();
-  for (const [c, ps] of model.prods) for (const p of ps) cons.set(p, [...(cons.get(p) ?? []), c]);
-  const report = changeImpact({ refs: model.refs as unknown as Record<string, unknown>[], requirements: reqRows, links: linkRows, xrefs: xrefRows, epicOf: (k) => model.tickets.get(k)?.epic || undefined, consumers: (k) => cons.get(k) ?? [] }); // refs rows passed lib/schema's refs check on load
-  const out = impactLines(report, (k) => { const t = model.tickets.get(k), p = model.sched.get(k); return { status: t?.jira_status, owner: p?.owner, sprint: p?.sprint }; }, Boolean(args.values.verbose));
+  const report = changeImpact({ refs: model.refs as unknown as Record<string, unknown>[], requirements: reqRows, links: linkRows, xrefs: xrefRows, epicOf: (k) => model.tickets.get(k)?.epic || undefined, consumers: (k) => model.cons.get(k) ?? [] }); // refs rows passed lib/schema's refs check on load; cons leaves ignored link kinds out
+  const out = impactLines(report, (k) => { const t = model.tickets.get(k), p = model.sched.get(k); return { title: typeof t?.summary === 'string' && t.summary !== k ? t.summary : undefined, status: t?.jira_status, owner: p?.owner, sprint: p?.sprint }; }, Boolean(args.values.verbose));
   for (const l of out.head) ctx.io.out(l);
   if (out.block.length) ctx.io.outBlock(out.block);
   for (const l of out.tail) ctx.io.out(l);

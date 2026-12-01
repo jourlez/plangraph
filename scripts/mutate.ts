@@ -294,6 +294,10 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ["src/commands/trust.ts", "  needBrain(ctx);\n", "", ["test/trust-command.test.ts"]],
   ["src/commands/trust.ts", "catch { throw usage(", "catch { return 2; throw usage(", ["test/trust-command.test.ts"]],
   ["src/commands/trust.ts", "try { where = recordTrust(ctx.root, target, ctx.env); }", "try { }", ["test/trust-command.test.ts"]],
+  // 2.4.0: the takeover counts only label lines that name a stored criterion; the change-impact report fences the data it prints
+  ["lib/integrations/superpowers.ts", "return first !== undefined && known.has(first) && (colon", "return first !== undefined && (colon", ["test/takeover-labels.test.ts"]],
+  ["lib/docs/generators/impact.ts", "...fencedLines(`requirement:${c.id}`, c.text, 600)", "c.text", ["test/impact.test.ts"]],
+  ["src/commands/impact-io.ts", "block: body.length ? fenceBlock('stale-impact', body) : []", "block: body", ["test/impact.test.ts"]],
 ];
 
 if (process.argv.includes('--list')) { for (const [f, a, b] of MUTATIONS) console.log(`${f}: ${a} -> ${b}`); process.exit(0); }

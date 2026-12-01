@@ -78,7 +78,8 @@ const aggDigest = (pairs: ReadonlyArray<readonly [string, string]>): string => s
 const reqDigest = (text: string, acceptance: readonly string[] | undefined): string => sha(acceptance?.length ? [normalizeReqText(text), ...acceptance.map(normalizeReqText)].join('\0') : normalizeReqText(text));
 /** The `reqTexts` dependency from stored rows: per ticket, the live (not dropped) requirements its `satisfies` links reach, any `why`, with
  *  their texts, acceptance lines and refs. A link to a requirement that is not stored is left out (its id has no text). Pure. */
-export function reqTextDep(reqRows: readonly Record<string, unknown>[], linkRows: readonly Record<string, unknown>[]): (key: string) => Array<{ id: string; text: string; acceptance?: string[]; ref?: string }> {
+export function reqTextDep(reqRows: readonly Record<string, unknown>[], linkRows: readonly Record<string, unknown>[]): ((key: string) => Array<{ id: string; text: string; acceptance?: string[]; ref?: string }>) & { refOf: (id: string) => string | undefined } {
+  const refs = new Map(reqRows.flatMap((r) => (typeof r.id === 'string' && typeof r.ref === 'string' && r.ref !== '' ? [[r.id, r.ref] as const] : []))); // also of dropped criteria: a removed id still shows its ref
   const text = new Map<string, { id: string; text: string; acceptance?: string[]; ref?: string }>();
   for (const r of reqRows) {
     if (typeof r.id !== 'string' || r.status === 'dropped') continue;
@@ -90,7 +91,7 @@ export function reqTextDep(reqRows: readonly Record<string, unknown>[], linkRows
     if (l.rel !== 'satisfies' || l.to_type !== 'requirement' || typeof l.from !== 'string' || typeof l.to !== 'string' || !text.has(l.to)) continue;
     const s = by.get(l.from); if (s) s.add(l.to); else by.set(l.from, new Set([l.to]));
   }
-  return (key) => [...(by.get(key) ?? [])].sort(lt).map((id) => text.get(id) as { id: string; text: string }); // every id in `by` has a row
+  return Object.assign((key: string) => [...(by.get(key) ?? [])].sort(lt).map((id) => text.get(id) as { id: string; text: string }), { refOf: (id: string) => refs.get(id) }); // every id in `by` has a row
 }
 const lt = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -221,15 +222,25 @@ function changedReqs(rec: unknown, pairs: ReadonlyArray<readonly [string, string
   const cur: Record<string, string> = Object.fromEntries(pairs);
   return [...new Set([...Object.keys(old), ...Object.keys(cur)])].filter((id) => old[id] !== cur[id]).sort(lt);
 }
-/** The suspect links of a store without git (2.4.0, the change-impact report): per ticket whose row carries an `fp_reqs` stamp, the ids of the
- *  criteria that changed since (`*` alone for an aggregate stamp). Rows stamped before 2.4.0 have none. Pure, linear in rows and links. */
-export function reqChanges(refs: readonly Record<string, unknown>[], reqTexts: NonNullable<StaleDeps['reqTexts']>): Map<string, string[]> {
-  const out = new Map<string, string[]>();
+/** One ticket's criteria against its `fp_reqs` stamp, id by id: `changed` (in both, another digest), `added` (linked since the stamp), `gone` (in
+ *  the stamp, no longer among the live criteria it satisfies: unlinked, dropped or deleted); `agg` for an aggregate stamp that differs (ids not
+ *  kept). The stamp commit is `audited_at`. */
+export interface ReqDiff { changed: string[]; added: string[]; gone: string[]; agg: boolean; at?: string }
+/** The suspect links of a store without git (2.4.0, the change-impact report): per ticket whose row carries an `fp_reqs` stamp and whose
+ *  criteria differ from it, the difference id by id. Rows stamped before 2.4.0 have none. Pure, linear in rows and links. */
+export function reqDiffs(refs: readonly Record<string, unknown>[], reqTexts: NonNullable<StaleDeps['reqTexts']>): Map<string, ReqDiff> {
+  const out = new Map<string, ReqDiff>();
   for (const r of refs) {
-    if (typeof r.key !== 'string' || r.fp_reqs === undefined) continue;
+    const rec = r.fp_reqs;
+    if (typeof r.key !== 'string' || rec === null || typeof rec !== 'object' || Array.isArray(rec)) continue;
     const pairs = [...reqTexts(r.key)].sort((a, b) => lt(a.id, b.id)).map((q) => [q.id, reqDigest(q.text, q.acceptance)] as [string, string]);
-    const ids = changedReqs(r.fp_reqs, pairs);
-    if (ids.length) out.set(r.key, ids);
+    const at = typeof r.audited_at === 'string' && r.audited_at !== '' ? { at: r.audited_at } : {};
+    const old = rec as Record<string, unknown>;
+    if (Object.hasOwn(old, AGG)) { if (changedReqs(old, pairs).length) out.set(r.key, { changed: [], added: [], gone: [], agg: true, ...at }); continue; }
+    const cur = new Map(pairs), d: ReqDiff = { changed: [], added: [], gone: [], agg: false, ...at };
+    for (const [id, dg] of cur) { if (!Object.hasOwn(old, id)) d.added.push(id); else if (old[id] !== dg) d.changed.push(id); }
+    for (const id of Object.keys(old).sort(lt)) if (!cur.has(id)) d.gone.push(id);
+    if (d.changed.length || d.added.length || d.gone.length) out.set(r.key, d);
   }
   return out;
 }
@@ -289,7 +300,9 @@ export function computeStale(model: StaleModel, refs: readonly PlanRecord[] | nu
     if (inS.length) via = inS[0] as string; else if (seedMism.has(k)) via = (seedMism.get(k) as string[])[0] as string; // non-empty: tested on the same line
     const rs: StaleReason[] = [...own]; if (via != null) rs.push('producer_changed');
     const all = reqIds.get(k), ids = all?.slice(0, REQS_SHOWN), known = (a.fps.get(k) as TicketFingerprint | undefined)?.reqRefs ?? {};
-    const refs = ids ? Object.fromEntries(ids.filter((x) => Object.hasOwn(known, x)).map((x) => [oneLine(x, 80), oneLine(known[x], 40)])) : {};
+    const refOf = (deps.reqTexts as { refOf?: (id: string) => string | undefined } | null | undefined)?.refOf; // the ref of an id no longer linked, from its node
+    const label = (x: string): string | undefined => (Object.hasOwn(known, x) ? known[x] : refOf?.(x));
+    const refs = ids ? Object.fromEntries(ids.flatMap((x) => { const r = label(x); return r === undefined ? [] : [[oneLine(x, 80), oneLine(r, 40)]]; })) : {};
     stale.push({ key: k, reasons: REASONS.filter((r) => rs.includes(r)), via, ...(ids ? { reqs: ids.map((x) => oneLine(x, 80)) } : {}), ...(all && all.length > REQS_SHOWN ? { reqsMore: all.length - REQS_SHOWN } : {}), ...(Object.keys(refs).length ? { reqRefs: refs } : {}) });
   }
   const audited = [...a.rows.keys()].filter((k) => !dist.has(k) && !reasons.has(k)).length;

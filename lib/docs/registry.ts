@@ -36,7 +36,7 @@ export function checkOut(cfg: PlanConfig): string {
   return out;
 }
 
-export type Unit = { gen: string; path: string; title: string; region: Region; body: string };
+export type Unit = { gen: string; path: string; title: string; region: Region; body: string; /** what the data-class scan reads, when the generator gives it (Generator.scanText) */ scan?: string };
 
 /** Every document to write, sorted by path. */
 export function planDocs(model: Model, cfg: PlanConfig, extras: Extras = {}, generators: readonly Generator[] = GENERATORS): Unit[] {
@@ -50,7 +50,7 @@ export function planDocs(model: Model, cfg: PlanConfig, extras: Extras = {}, gen
       const body = g.render(model, policy, c);
       const fp = fingerprint([...g.inputs(model, c), `policy:${policyKey(policy)}`], g.v);
       const id = key === undefined ? g.id : `${g.id}.${key}`;
-      units.push({ gen: g.id, path: `${out}/${g.out(cfg, key)}`, title: g.title(key), region: { id, fp, v: g.v, body }, body });
+      units.push({ gen: g.id, path: `${out}/${g.out(cfg, key)}`, title: g.title(key), region: { id, fp, v: g.v, body }, body, ...(g.scanText ? { scan: g.scanText(model, policy, c) } : {}) });
     }
   }
   return units.sort((a, b) => cmp(a.path, b.path));
@@ -71,7 +71,7 @@ export function buildDocs(model: Model, cfg: PlanConfig, fs: FsLike, extras: Ext
   const policy = policyOf(cfg);
   const known = knownOf(model, extras);
   const violations: BuildResult['violations'] = [];
-  for (const u of units) for (const v of scanDocs(u.body, policy, known)) violations.push({ ...v, id: u.region.id });
+  for (const u of units) for (const v of scanDocs(u.scan ?? u.body, policy, known)) violations.push({ ...v, id: u.region.id });
   const res: BuildResult = { written: [], refused: [], violations };
   if (violations.length > 0) return res;
   for (const u of units) {
