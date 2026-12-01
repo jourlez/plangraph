@@ -806,12 +806,12 @@ test('configured coverage labels are coverage lines inside task bodies; the head
   const bad = parsePlan(LABELS_PLAN, PLAN_REL, { coverageLabels: ['Cov*', 'Serves'] as string[] });
   assert.deepEqual(bad.tasks.map((t) => t.coverage), [['CA1'], [], ['CA3'], [], []], 'a bad label is ignored');
 });
-const PLAIN_PLAN = '# Gadget Implementation Plan\n\nSpec: docs/specs/b.md\n**Spec:** docs/specs/a.md\n\n### Task 1: x\n\nCovers: CA1\n\n### Task 2: y\n\n- Spec (part two): CA2\n\n### Task 3: z\n\nThis step covers: CA3 and its Spec: CA4 as prose.\n\n### Task 4: w\n\nCovers CA5 without a colon.\nSpec coverage: CA6\n\n### Task 5: v\n\n  serves:CA7\n';
+const PLAIN_PLAN = '# Gadget Implementation Plan\n\nSpec: docs/specs/b.md\n**Spec:** docs/specs/a.md\n\n### Task 1: x\n\nCovers: CA1\n\n### Task 2: y\n\n- Spec (part two): CA2\n\n### Task 3: z\n\nThis step covers: CA3 and its Spec: CA4 as prose.\n\n### Task 4: w\n\nCovers CA5. Written without a colon.\nCovers CA8 without a colon is prose.\nSpec coverage: CA6\n\n### Task 5: v\n\n  serves:CA7\n';
 test('a configured label also matches its plain form at the start of a task-body line; the default reads neither', () => {
   const dflt = parsePlan(PLAIN_PLAN, PLAN_REL);
   assert.deepEqual(dflt.tasks.map((t) => t.coverage), [[], [], [], [], []], 'without config no plain label counts, not even Spec coverage');
   const p = parsePlan(PLAIN_PLAN, PLAN_REL, { coverageLabels: ['Covers', 'Serves', 'Spec'] });
-  assert.deepEqual(p.tasks.map((t) => t.coverage), [['CA1'], ['CA2'], [], ['CA5'], ['CA7']], 'mid-sentence words and plain Spec coverage are not coverage; a label without a colon before a ref is (2.1.1)');
+  assert.deepEqual(p.tasks.map((t) => t.coverage), [['CA1'], ['CA2'], [], ['CA5'], ['CA7']], 'mid-sentence words and plain Spec coverage are not coverage; a label without a colon before a ref list that ends by structure is (2.1.1, 2.4.0: `Covers CA8 without ...` is prose)');
   assert.deepEqual(p.specPaths, ['docs/specs/a.md'], 'header Spec lines stay spec paths');
   assert.equal(p.header.spec, 'docs/specs/a.md');
 });

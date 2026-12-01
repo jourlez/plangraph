@@ -33,7 +33,9 @@ export const kindOfFile = (file: string): Kind | undefined => BY_FILE.get(file);
 
 export interface WriteResult { kind: Kind; file: string; bytes: number }
 export interface WriteOpts { precheck?: boolean }
-export interface StoreCtx { dir: string; root: string }
+/** now: the clock of the run (a command passes its ctx, whose `now` honours SOURCE_DATE_EPOCH); it names the month folder of a new run file
+ *  (`runs/<kind>/YYYY-MM/`). Without it the wall clock is used. */
+export interface StoreCtx { dir: string; root: string; now?: () => Date }
 export interface ReadTextOpts { maxBytes?: number; bare?: boolean }
 
 export interface PlanStore {

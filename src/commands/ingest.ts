@@ -384,11 +384,14 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   // the change from `old` to `next` is applied to the links as they are under the store lock (writeDelta), so a link another writer
   // (`ingest plan`) added or removed after `old` was read survives; unchanged rows write nothing
   const nextIds = new Set(next.map((l) => `${str(l.from)}\u0000${str(l.to)}\u0000${str(l.rel)}\u0000${str(l.from_type)}`));
-  const removed = old.filter((l) => coverageLink(l) && !nextIds.has(`${str(l.from)}\u0000${str(l.to)}\u0000${str(l.rel)}\u0000${str(l.from_type)}`)).length;
+  const gone = old.filter((l) => coverageLink(l) && !nextIds.has(`${str(l.from)}\u0000${str(l.to)}\u0000${str(l.rel)}\u0000${str(l.from_type)}`));
+  // a removed link whose criterion is no longer a live criterion (an H1 or id change, a dropped or deleted criterion) is told apart from one whose label or table is no longer read
+  const liveIds = new Set(requirements.map((r) => r.id)), removed = gone.length, noTarget = gone.filter((l) => !liveIds.has(str(l.to))).length;
+  const why = noTarget === removed ? 'their criteria are no longer stored or are dropped: an H1 or id change, or a removed criterion' : noTarget ? `${noTarget} to criteria no longer stored or dropped; ${removed - noTarget} whose labels or table headers are no longer read; see requirements.coverage_labels` : 'labels or table headers no longer read; see requirements.coverage_labels';
   if (!args.values['dry-run']) store.writeDelta('link', old, next, { validate: true });
 
   ctx.io.out(`traced ${res.links.length} link(s), ${res.unresolved.length} unresolved, ${res.ambiguous.length} ambiguous; covered ${covered.size} of ${counted.length} requirement(s)`);
-  if (removed) ctx.io.out(`${args.values['dry-run'] ? 'would remove' : 'removed'} ${removed} stale coverage link(s) (labels or table headers no longer read; see requirements.coverage_labels)`);
+  if (removed) ctx.io.out(`${args.values['dry-run'] ? 'would remove' : 'removed'} ${removed} stale coverage link(s) (${why})`);
   if (crossCutting.length) ctx.io.out(`cross-cutting rules: ${crossCutting.length} (constraints on all work, not counted in covered ${covered.size} of ${counted.length})`);
   if (viaTable.size) { const lineCovered = new Set(res.links.filter((l) => !viaTable.has(`${l.from}\u0000${l.to}`)).map((l) => l.to)); ctx.io.out(`tables: ${viaTable.size} link(s) come only from coverage tables (marked via: table), ${new Set(res.links.filter((l) => viaTable.has(`${l.from}\u0000${l.to}`) && !lineCovered.has(l.to)).map((l) => l.to)).size} of them to criteria no task line covers`); }
   { const c = [...ev.perCriterion.values()]; if (c.length) ctx.io.out(`evidence: ${c.filter((x) => x === 'cited').length} of ${c.length} covered criteria are cited in files their tasks list (${c.filter((x) => x === 'uncited').length} not cited, ${c.filter((x) => x === 'unbuilt').length} not built yet, ${c.filter((x) => x === 'nofiles').length} with no files listed)${repoRep?.summary ?? ''}`); else if (repoRep) ctx.io.out(`evidence: ${repoRep.summary.slice(2)}`); }

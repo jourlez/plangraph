@@ -521,7 +521,8 @@ test('without coverage_labels only the bold labels are read: a plain `Spec CA1 .
   const c = await fiveFixture({ config: { requirements: { coverage_labels: ['Covers', 'Serves', 'Spec'] } } });
   c.put(PLAN_REL, plan);
   assert.equal(await run(c.ctx, ['trace']), 0);
-  assert.equal(c.out[0], 'traced 5 link(s), 0 unresolved, 0 ambiguous; covered 5 of 7 requirement(s)', 'configured labels keep the plain forms (with and without a colon)');
+  assert.equal(c.out[0], 'traced 4 link(s), 0 unresolved, 0 ambiguous; covered 4 of 7 requirement(s)', 'configured labels keep the plain forms (with and without a colon)');
+  assert.ok(!c.links().some((l) => l.rel === 'satisfies' && l.to === c.idOf('CA5')), 'the prose line `Spec CA5 wording is ambiguous` is not coverage even with the labels configured (2.4.0: its ref list does not end by structure)');
 });
 
 // ---- code evidence ----

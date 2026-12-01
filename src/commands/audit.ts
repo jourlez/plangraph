@@ -59,7 +59,8 @@ async function refsUpdate(ctx: Ctx, args: Args<StaleValues>): Promise<number> {
   let r: ReturnType<typeof S.refsUpdate>, commit: string;
   try { commit = deps.commit(ref); r = S.refsUpdate(model, model.refs, deps, { ...sopts, commit }, keys.length ? keys : null); } catch (e) { gitErrors(e); }
   openStore(ctx).writeKind('ref', r.rows, { precheck: true });
-  ctx.io.out(`refs.jsonl updated for ${r.updated?.length ?? keys.length ?? '?'} tickets at ${oneLine(commit, 64)} (ref ${oneLine(ref, 200)}); run \`plangraph maintain build\``);
+  const first = r.stamped.length; // rows stamped before 2.4.0 that only got their first criteria stamp (nothing else in them changed)
+  ctx.io.out(`refs.jsonl updated for ${r.updated?.length ?? keys.length ?? '?'} tickets at ${oneLine(commit, 64)} (ref ${oneLine(ref, 200)})${first ? `, criteria stamp added to ${first} more` : ''}; run \`plangraph maintain build\``);
   return 0;
 }
 

@@ -6,14 +6,17 @@
 //      fingerprints), then the OLD code runs check, check --stale, maintain build, flow status, docs build, status, an idempotent re-ingest of
 //      the same documents and ingest trace --dry-run;
 //   2. the OLD code writes, the NEW code runs the same list.
-// Every command must exit 0 and print no BAD_SCHEMA, and the store files (everything under .plangraph but the derived cache/ and the index)
-// must be byte-identical before and after the reader's commands. Usage: node scripts/compat-check.ts [--tag vX.Y.Z] [--keep]
+// Every command must exit 0 and print no BAD_SCHEMA; the reader's read-only commands must leave the store files (everything under .plangraph but
+// the derived cache/ and the index) byte-identical, and after each of its writing commands (record fingerprints with and without a key, a
+// re-ingest of the same documents, a real ingest trace, record verdict) every field the store held must still be there with its value.
+// Usage: node scripts/compat-check.ts [--tag vX.Y.Z | --prev-dir DIR] [--keep]
 // Exit 0 ok (or skipped: no git, a shallow clone, no previous tag), 1 a difference, 2 usage or setup failure.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { freeze } from './freeze-release.ts';
+import { openStore, KINDS } from '../lib/planstore.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const RELEASE = /^v(\d+)\.(\d+)\.(\d+)$/;
@@ -31,10 +34,12 @@ export function previousTag(tags: readonly string[], version: string): string | 
 
 /** Known, documented differences that would make a check fail against an older release; the fixtures avoid them. Each entry applies only
  *  when the previous release is below `before`. Keep this list tiny: anything else is a compatibility break to fix or to announce. */
-const ALLOWED: ReadonlyArray<{ before: string; file: RegExp; why: string }> = [
-  // 2.2.0 to 2.3.3 read plain label lines (`Covers: CA1`) without config; 2.3.4 does not (CHANGELOG 2.3.4, "Breaking changes"): a trace by
-  // either tool changes the coverage links the other wrote. The fixtures use only `**Spec coverage:**` and the bold labels.
-  { before: '2.3.4', file: /^nodes\/link\//, why: 'plain coverage labels without config (2.3.4 narrowed the default)' },
+// An entry is { before: 'X.Y.Z', file?: /^path-in-.plangraph/ (byte check), row?: /^kind id/ (field check), why: the changelog entry }. Against
+// the previous release (2.3.4) nothing is allowed; the entry below matters only for an older --tag.
+const ALLOWED: ReadonlyArray<{ before: string; file?: RegExp; row?: RegExp; why: string }> = [
+  // a 2.1.x `ingest trace` removes the coverage links that only the 2.2+ bold default labels give (`**Covers:**` without config), and the next
+  // 2.2+ trace puts them back: docs/STABILITY.md, "Mixed tool versions on one store"
+  { before: '2.2.0', row: /^link link:ticket:/, why: 'bold default labels read from 2.2.0' },
 ];
 
 const PROJECTS = ['trace-project', 'compat-style'] as const;
@@ -50,11 +55,36 @@ const writes = (d: ReturnType<typeof documents>): string[][] => [
   ['setup', 'init'], ['ingest', 'requirements', ...d.specs], ...d.plans.map((p) => ['ingest', 'plan', p, '--ledger', 'none']),
   ...(d.rules.length ? [['ingest', 'rules', ...d.rules]] : []), ['maintain', 'build'], ['ingest', 'trace'], ['record', 'fingerprints'], ['maintain', 'build'],
 ];
-const reads = (d: ReturnType<typeof documents>): string[][] => [
-  ['check'], ['check', '--stale', '--list'], ['maintain', 'build'], ['flow', 'status'], ['docs', 'build'], ['status'],
-  ['ingest', 'requirements', ...d.specs], ...d.plans.map((p) => ['ingest', 'plan', p, '--ledger', 'none']), ['maintain', 'build'],
-  ['ingest', 'trace', '--dry-run'], ['check'],
+/** The reader's read-only commands: the store must stay byte-identical. */
+const reads = (): string[][] => [['check'], ['check', '--stale', '--list'], ['maintain', 'build'], ['flow', 'status'], ['docs', 'build'], ['status'], ['ingest', 'trace', '--dry-run']];
+/** The reader's writing commands: every field the writer stored must still be there with its value (field level; a reader may add fields).
+ *  `key` is a ticket of the store and `crit` a criterion of it; `record verdict` runs only where the reader has it. */
+const rewrites = (d: ReturnType<typeof documents>, key: string, crit: string | undefined, verdict: boolean): string[][] => [
+  ['record', 'fingerprints'], ['record', 'fingerprints', key], ['ingest', 'requirements', ...d.specs], ...d.plans.map((p) => ['ingest', 'plan', p, '--ledger', 'none']),
+  ['maintain', 'build'], ['ingest', 'trace'], ...(verdict && crit ? [['record', 'verdict', crit, 'missing', '--by', 'compat-reviewer']] : []), ['maintain', 'build'], ['check'],
 ];
+/** Fields a reader rewrites by design when it re-stamps a ticket (`record fingerprints KEY` stamps the commit it ran at). Keep this tiny. */
+const REWRITTEN: Readonly<Record<string, readonly string[]>> = { ref: ['audited_at'] };
+
+type Rows = Map<string, Map<string, Record<string, unknown>>>;
+const canon = (x: unknown): string => JSON.stringify(x, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, (v as Record<string, unknown>)[k]])) : v));
+const rowId = (r: Record<string, unknown>): string => typeof r.id === 'string' ? `id:${r.id}` : typeof r.key === 'string' && !('kind' in r && 'text' in r) ? `key:${r.key}` : typeof r.from === 'string' ? `link:${String(r.from_type)}:${r.from}:${String(r.rel)}:${String(r.to)}` : canon(r);
+/** Every row of every kind, by kind and identity, read with this release's store reader. */
+function storeRows(root: string): Rows {
+  const st = openStore({ dir: path.join(root, '.plangraph'), root }), out: Rows = new Map();
+  for (const k of KINDS) { let rows: Record<string, unknown>[] = []; try { rows = st.readKind(k, { defaults: false }) as Record<string, unknown>[]; } catch { continue; } out.set(k, new Map(rows.map((r) => [rowId(r), r]))); }
+  return out;
+}
+/** The fields of `before` that `after` lost or changed, except REWRITTEN; at most 10 lines. */
+function lostFields(before: Rows, after: Rows): string[] {
+  const out: string[] = [];
+  for (const [kind, rows] of before) for (const [id, r] of rows) {
+    const now = after.get(kind)?.get(id);
+    if (!now) { out.push(`${kind} ${id.slice(0, 80)}: row gone`); continue; }
+    for (const f of Object.keys(r)) if (!(REWRITTEN[kind] ?? []).includes(f) && canon(r[f]) !== canon(now[f])) out.push(`${kind} ${id.slice(0, 80)}: field ${f} ${f in now ? 'changed' : 'dropped'}`);
+  }
+  return out.slice(0, 10);
+}
 
 /** Every file of the store but the derived ones (cache/, the SQLite index and its journals): path -> bytes. */
 function storeFiles(root: string): Map<string, Buffer> {
@@ -78,7 +108,7 @@ function cli(code: string, cwd: string, home: string, argv: string[]): { code: n
 }
 
 /** One direction on one fixture: `writer` builds the store, `reader` runs the read list. Returns the problems found (empty: ok). */
-function direction(fixture: string, writer: string, reader: string, work: string, allowed: readonly RegExp[]): { problems: string[]; steps: number } {
+function direction(fixture: string, writer: string, reader: string, work: string, allowed: readonly RegExp[], allowedRows: readonly RegExp[]): { problems: string[]; steps: number } {
   const root = fs.mkdtempSync(path.join(work, 'project-')), home = fs.mkdtempSync(path.join(work, 'home-'));
   fs.cpSync(fixture, root, { recursive: true });
   const git = (...a: string[]): void => { const r = spawnSync('git', a, { cwd: root, env: { ...process.env, ...GIT_ENV }, encoding: 'utf8' }); if (r.status !== 0) throw new Error(`git ${a[0]} failed: ${r.stderr}`); };
@@ -94,32 +124,52 @@ function direction(fixture: string, writer: string, reader: string, work: string
   };
   for (const argv of writes(d)) if (!go(writer, argv, 'writer')) return { problems, steps };
   const before = storeFiles(root);
-  for (const argv of reads(d)) go(reader, argv, 'reader');
+  for (const argv of reads()) go(reader, argv, 'reader');
   const changed = diffStores(before, storeFiles(root)).filter((f) => !allowed.some((re) => re.test(f)));
   if (changed.length) problems.push(`reader changed store files: ${changed.slice(0, 10).join(', ')}${changed.length > 10 ? `, ... ${changed.length - 10} more` : ''}`);
+  // the reader's writing commands: field level, after each one
+  const rows = storeRows(root), key = [...(rows.get('ref')?.values() ?? [])].map((r) => String(r.key)).sort()[0] ?? '', crit = [...(rows.get('requirement')?.values() ?? [])].filter((r) => typeof r.ref === 'string' && r.scope !== 'cross-cutting').map((r) => String(r.id)).sort()[0];
+  const verdict = cli(reader, root, home, ['explain', 'record', 'verdict']).code === 0;
+  for (const argv of rewrites(d, key, crit, verdict)) {
+    const was = storeRows(root);
+    if (!go(reader, argv, 'reader')) continue;
+    const lost = lostFields(was, storeRows(root)).filter((l) => !allowedRows.some((re) => re.test(l)));
+    if (lost.length) problems.push(`reader ${argv.join(' ')} lost what the store held:\n${lost.join('\n')}`);
+  }
   return { problems, steps };
 }
 
-/** Runs the whole check: the summary lines and the problems. `tag` overrides the previous-release choice. */
-function check(tag: string | undefined, keep: boolean): number {
+/** Runs the whole check: the summary lines and the problems. `tag` overrides the previous-release choice; `prevDir` uses an already extracted
+ *  release (a test seam: a patched copy must make the check fail). Under CI (GITHUB_ACTIONS=true) a missing git checkout, a shallow clone, a
+ *  pre-release version or no previous tag fails, because a green skip would hide a broken gate; locally they skip with exit 0. */
+function check(tag: string | undefined, keep: boolean, prevDir?: string): number {
   const say = (l: string): void => { process.stdout.write(`${l}\n`); };
+  const ci = process.env.GITHUB_ACTIONS === 'true';
+  const skip = (why: string): number => { if (ci) { process.stderr.write(`compat: FAILED under CI: ${why}\n`); return 1; } say(`compat: skipped (${why})`); return 0; };
   const git = (...a: string[]) => spawnSync('git', a, { cwd: ROOT, encoding: 'utf8' });
-  if (git('rev-parse', '--is-inside-work-tree').status !== 0) { say('compat: skipped (not a git checkout: no release tags to compare with)'); return 0; }
-  if (git('rev-parse', '--is-shallow-repository').stdout.trim() === 'true') { say('compat: skipped (shallow clone: fetch the history and tags, for example actions/checkout with fetch-depth: 0)'); return 0; }
   const version = (JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { version: string }).version;
-  const prev = tag ?? previousTag(git('tag', '--list', 'v*').stdout.split('\n').filter(Boolean), version);
-  if (!prev) { say(`compat: skipped (no release tag below ${version})`); return 0; }
+  let prev: string | null = tag ?? null;
+  if (prevDir === undefined) {
+    if (git('rev-parse', '--is-inside-work-tree').status !== 0) return skip('not a git checkout: no release tags to compare with');
+    if (git('rev-parse', '--is-shallow-repository').stdout.trim() === 'true') return skip('shallow clone: fetch the history and tags, for example actions/checkout with fetch-depth: 0');
+    if (!parse(`v${version}`)) return skip(`package.json version ${version.slice(0, 40)} is not X.Y.Z (a pre-release has no previous release to compare with)`);
+    prev ??= previousTag(git('tag', '--list', 'v*').stdout.split('\n').filter(Boolean), version);
+    if (!prev) return skip(`no release tag below ${version}`);
+  }
+  prev ??= 'v0.0.0';
   const pv = parse(prev);
   if (!pv) { process.stderr.write(`compat: --tag must be vX.Y.Z, got ${prev.slice(0, 40)}\n`); return 2; }
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-compat-')), old = path.join(work, 'prev');
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-compat-')), old = prevDir ?? path.join(work, 'prev');
+  if (prevDir !== undefined) prev = path.basename(prevDir);
   try {
-    try { freeze(ROOT, prev, old); } catch (e) { process.stderr.write(`compat: cannot extract ${prev}: ${(e as Error).message}\n`); return 2; }
-    const allowed = ALLOWED.filter((a) => below(pv, parse(`v${a.before}`) as [number, number, number])).map((a) => a.file);
+    if (prevDir === undefined) { try { freeze(ROOT, prev, old); } catch (e) { process.stderr.write(`compat: cannot extract ${prev}: ${(e as Error).message}\n`); return 2; } }
+    const apply = ALLOWED.filter((a) => below(pv, parse(`v${a.before}`) as [number, number, number]));
+    const allowed = apply.flatMap((a) => (a.file ? [a.file] : [])), allowedRows = apply.flatMap((a) => (a.row ? [a.row] : []));
     let failed = 0, steps = 0;
     for (const p of PROJECTS) {
       const fixture = path.join(ROOT, 'test', 'fixtures', p);
       for (const [name, writer, reader] of [[`${version} writes, ${prev} reads`, ROOT, old], [`${prev} writes, ${version} reads`, old, ROOT]] as const) {
-        const r = direction(fixture, writer, reader, work, allowed);
+        const r = direction(fixture, writer, reader, work, allowed, allowedRows);
         steps += r.steps;
         if (r.problems.length) { failed++; say(`${p}: ${name}: FAILED`); for (const x of r.problems) say(`  ${x.split('\n').join('\n  ')}`); }
         else say(`${p}: ${name}: ok (${r.steps} commands)`);
@@ -132,8 +182,8 @@ function check(tag: string | undefined, keep: boolean): number {
 
 if (import.meta.main) {
   const a = process.argv.slice(2);
-  let tag: string | undefined, keep = false, bad = false;
-  for (let i = 0; i < a.length; i++) { if (a[i] === '--tag' && a[i + 1]) tag = a[++i]; else if (a[i] === '--keep') keep = true; else bad = true; }
-  if (bad) { process.stderr.write('usage: node scripts/compat-check.ts [--tag vX.Y.Z] [--keep]\n'); process.exit(2); }
-  process.exit(check(tag, keep));
+  let tag: string | undefined, prevDir: string | undefined, keep = false, bad = false;
+  for (let i = 0; i < a.length; i++) { if (a[i] === '--tag' && a[i + 1]) tag = a[++i]; else if (a[i] === '--prev-dir' && a[i + 1]) prevDir = path.resolve(a[++i] as string); else if (a[i] === '--keep') keep = true; else bad = true; }
+  if (bad) { process.stderr.write('usage: node scripts/compat-check.ts [--tag vX.Y.Z | --prev-dir DIR] [--keep]\n'); process.exit(2); }
+  process.exit(check(tag, keep, prevDir));
 }

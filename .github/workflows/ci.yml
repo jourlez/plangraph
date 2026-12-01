@@ -295,6 +295,10 @@ jobs:
       # No npm ci: both releases run on Node alone. The new release writes a store that the previous one reads, and the reverse (docs/STABILITY.md)
       - name: both directions against the highest release tag below package.json's version
         run: npm run compat
+      - name: the compat-check tests, the full run included
+        env:
+          PLANGRAPH_COMPAT_FULL: '1'
+        run: node --test test/compat-check.test.ts
   mutation:
     name: mutation
     runs-on: ubuntu-26.04

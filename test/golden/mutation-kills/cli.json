@@ -17,7 +17,7 @@
   "ticket T-1 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-1 | 5 SP | <untrusted n=\\\"e3d2f717\\\">Jira To Do | verdict BLOCKED (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 1 | <untrusted n=\\\"77e0e4b7\\\">ticket 1</untrusted>\"]},\"ready\":{\"key\":\"T-1\",\"found\":true,\"ready\":false,\"reasons\":[{\"code\":\"VERDICT\",\"detail\":\"BLOCKED\"}],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-1 needs (0): \",\"T-1 is needed by (1): T-14 S2/<untrusted n=\\\"030d7562\\\">Ben</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-1: 0 hops, 0 handoffs, 1 critical path\",\"  T-1 S1 <untrusted n=\\\"dea210f0\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-1\",\"summary\":\"<untrusted n=\\\"77e0e4b7\\\">ticket 1</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-1 | 5 SP | <untrusted n=\\\"e3d2f717\\\">Jira To Do | verdict BLOCKED (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 1 | <untrusted n=\\\"77e0e4b7\\\">ticket 1</untrusted>\"]},\"ready\":{\"key\":\"T-1\",\"found\":true,\"ready\":false,\"reasons\":[{\"code\":\"VERDICT\",\"detail\":\"BLOCKED\"}],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-1 needs (0): \",\"T-1 is needed by (1): T-14 S2/<untrusted n=\\\"030d7562\\\">Ben</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-1: 0 hops, 0 handoffs, 1 critical path\",\"  T-1 S1 <untrusted n=\\\"dea210f0\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-1\",\"summary\":\"<untrusted n=\\\"77e0e4b7\\\">ticket 1</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -38,7 +38,7 @@
   "ticket T-99 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":false,\"key\":\"T-99\",\"lines\":[\"not in the plan\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":false,\"key\":\"T-99\",\"lines\":[\"not in the plan\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -59,7 +59,7 @@
   "ticket T-5 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-5 | 5 SP | <untrusted n=\\\"6d9eebe2\\\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 2 | <untrusted n=\\\"d71730c7\\\">ticket 5</untrusted>\"]},\"ready\":{\"key\":\"T-5\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-5 needs (0): \",\"T-5 is needed by (2): T-12 S2/<untrusted n=\\\"030d7562\\\">Ben</untrusted>, T-13 S2/<untrusted n=\\\"a86b18c7\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\",\"  T-5 S1 <untrusted n=\\\"dea210f0\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-5\",\"summary\":\"<untrusted n=\\\"d71730c7\\\">ticket 5</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[\"plangraph ticket T-5\"]}"
+    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-5 | 5 SP | <untrusted n=\\\"6d9eebe2\\\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 2 | <untrusted n=\\\"d71730c7\\\">ticket 5</untrusted>\"]},\"ready\":{\"key\":\"T-5\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-5 needs (0): \",\"T-5 is needed by (2): T-12 S2/<untrusted n=\\\"030d7562\\\">Ben</untrusted>, T-13 S2/<untrusted n=\\\"a86b18c7\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\",\"  T-5 S1 <untrusted n=\\\"dea210f0\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-5\",\"summary\":\"<untrusted n=\\\"d71730c7\\\">ticket 5</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-5\"]}"
    ],
    "err": []
   },
@@ -80,7 +80,7 @@
   "ticket T-5 --depth 2 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-5 | 5 SP | <untrusted n=\\\"6d9eebe2\\\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 2 | <untrusted n=\\\"d71730c7\\\">ticket 5</untrusted>\"]},\"ready\":{\"key\":\"T-5\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-5 needs (0): \",\"T-5 is needed by (2): T-12 S2/<untrusted n=\\\"030d7562\\\">Ben</untrusted>, T-13 S2/<untrusted n=\\\"a86b18c7\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\",\"  T-5 S1 <untrusted n=\\\"dea210f0\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-5\",\"summary\":\"<untrusted n=\\\"d71730c7\\\">ticket 5</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[\"plangraph ticket T-5\"]}"
+    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-5 | 5 SP | <untrusted n=\\\"6d9eebe2\\\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 2 | <untrusted n=\\\"d71730c7\\\">ticket 5</untrusted>\"]},\"ready\":{\"key\":\"T-5\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-5 needs (0): \",\"T-5 is needed by (2): T-12 S2/<untrusted n=\\\"030d7562\\\">Ben</untrusted>, T-13 S2/<untrusted n=\\\"a86b18c7\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\",\"  T-5 S1 <untrusted n=\\\"dea210f0\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-5\",\"summary\":\"<untrusted n=\\\"d71730c7\\\">ticket 5</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-5\"]}"
    ],
    "err": []
   },
@@ -127,7 +127,7 @@
   "ticket T-9 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-9 | 1 SP | <untrusted n=\\\"55ba88f2\\\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted> | needs 0 | needed by 1 | <untrusted n=\\\"8bc0230a\\\">ticket 9</untrusted>\"]},\"ready\":{\"key\":\"T-9\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-9 needs (0): \",\"T-9 is needed by (1): T-10 S2/<untrusted n=\\\"a86b18c7\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-9: 0 hops, 0 handoffs, 1 critical path\",\"  T-9 S1 <untrusted n=\\\"030d7562\\\">Ben</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-9\",\"summary\":\"<untrusted n=\\\"8bc0230a\\\">ticket 9</untrusted>\",\"owner\":\"pg:person/Ben\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[\"plangraph ticket T-9\"]}"
+    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-9 | 1 SP | <untrusted n=\\\"55ba88f2\\\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted> | needs 0 | needed by 1 | <untrusted n=\\\"8bc0230a\\\">ticket 9</untrusted>\"]},\"ready\":{\"key\":\"T-9\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-9 needs (0): \",\"T-9 is needed by (1): T-10 S2/<untrusted n=\\\"a86b18c7\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-9: 0 hops, 0 handoffs, 1 critical path\",\"  T-9 S1 <untrusted n=\\\"030d7562\\\">Ben</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-9\",\"summary\":\"<untrusted n=\\\"8bc0230a\\\">ticket 9</untrusted>\",\"owner\":\"pg:person/Ben\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-9\"]}"
    ],
    "err": []
   },
@@ -148,7 +148,7 @@
   "status --sprint 1 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"view\":\"sprint\",\"sprint\":1,\"rows\":[{\"owner\":\"Ana\",\"sp\":15,\"cap\":8,\"tickets\":4},{\"owner\":\"Ben\",\"sp\":10,\"cap\":8,\"tickets\":3},{\"owner\":\"Cleo\",\"sp\":2,\"cap\":8,\"tickets\":2}],\"over\":[\"Ana\",\"Ben\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[\"plangraph status --person Ana\",\"plangraph status --person Ben\"]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"view\":\"sprint\",\"sprint\":1,\"rows\":[{\"owner\":\"Ana\",\"sp\":15,\"cap\":8,\"tickets\":4},{\"owner\":\"Ben\",\"sp\":10,\"cap\":8,\"tickets\":3},{\"owner\":\"Cleo\",\"sp\":2,\"cap\":8,\"tickets\":2}],\"over\":[\"Ana\",\"Ben\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph status --person Ana\",\"plangraph status --person Ben\"]}"
    ],
    "err": []
   },
@@ -195,7 +195,7 @@
   "status --person Ana --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"total 15 SP in 1 sprints\",\"S1: 15 SP (4)\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"total 15 SP in 1 sprints\",\"S1: 15 SP (4)\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -216,7 +216,7 @@
   "status --person Nobody --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":1,\"data\":{\"lines\":[\"no such person: Nobody\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":1,\"data\":{\"lines\":[\"no such person: Nobody\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -237,7 +237,7 @@
   "status --blockers --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"view\":\"blockers\",\"count\":7,\"tickets\":[{\"key\":\"T-1\",\"reasons\":[{\"code\":\"VERDICT\",\"detail\":\"BLOCKED\"}]},{\"key\":\"T-10\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-7\"},{\"code\":\"WAITS\",\"key\":\"T-9\"}]},{\"key\":\"T-12\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-5\"}]},{\"key\":\"T-13\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-5\"}]},{\"key\":\"T-14\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-1\"}]},{\"key\":\"T-2\",\"reasons\":[{\"code\":\"OPEN_ITEM\",\"kind\":\"risk\"}]},{\"key\":\"T-7\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-4\"}]}],\"more\":0},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[\"plangraph ticket T-1\"]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"view\":\"blockers\",\"count\":7,\"tickets\":[{\"key\":\"T-1\",\"reasons\":[{\"code\":\"VERDICT\",\"detail\":\"BLOCKED\"}]},{\"key\":\"T-10\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-7\"},{\"code\":\"WAITS\",\"key\":\"T-9\"}]},{\"key\":\"T-12\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-5\"}]},{\"key\":\"T-13\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-5\"}]},{\"key\":\"T-14\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-1\"}]},{\"key\":\"T-2\",\"reasons\":[{\"code\":\"OPEN_ITEM\",\"kind\":\"risk\"}]},{\"key\":\"T-7\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-4\"}]}],\"more\":0},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-1\"]}"
    ],
    "err": []
   },
@@ -258,7 +258,7 @@
   "status --findings --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"question: 1\",\"risk: 1\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"question: 1\",\"risk: 1\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -279,7 +279,7 @@
   "status --findings T-2 --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":1,\"data\":{\"lines\":[\"no findings of kind T-2\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":1,\"data\":{\"lines\":[\"no findings of kind T-2\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -300,7 +300,7 @@
   "status --rules --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"db: 1\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"db: 1\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -321,7 +321,7 @@
   "status --rules db --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"<untrusted src=\\\"rules:db\\\" n=\\\"016930dc\\\" len=\\\"40\\\">\",\"L1 [rule] use migrations\",\"   why: history\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"<untrusted src=\\\"rules:db\\\" n=\\\"016930dc\\\" len=\\\"40\\\">\",\"L1 [rule] use migrations\",\"   why: history\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -389,7 +389,7 @@
   "check --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"check\",\"ok\":false,\"exit\":1,\"data\":{\"mode\":\"rules\",\"tickets\":14,\"links\":6,\"violations\":0,\"overCap\":2,\"loopFree\":true,\"lastSprint\":2,\"unplaced\":0},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"check\",\"ok\":false,\"exit\":1,\"data\":{\"mode\":\"rules\",\"tickets\":14,\"links\":6,\"violations\":0,\"overCap\":2,\"loopFree\":true,\"lastSprint\":2,\"unplaced\":0},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -410,7 +410,7 @@
   "check --independent --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"check\",\"ok\":false,\"exit\":1,\"data\":{\"mode\":\"independent\",\"ok\":false,\"warnings\":2,\"tickets\":14,\"violations\":[{\"code\":\"BLOCKED\",\"key\":\"T-1\",\"detail\":\"verdict BLOCKED\"},{\"code\":\"BLOCKED\",\"key\":\"T-2\",\"detail\":\"open risk\"},{\"code\":\"CAPACITY\",\"key\":\"Ana S1\",\"detail\":\"15/8\"},{\"code\":\"CAPACITY\",\"key\":\"Ben S1\",\"detail\":\"10/8\"}],\"total\":4},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[\"plangraph ticket T-1 -v\",\"plangraph check\"]}"
+    "{\"v\":2,\"cmd\":\"check\",\"ok\":false,\"exit\":1,\"data\":{\"mode\":\"independent\",\"ok\":false,\"warnings\":2,\"tickets\":14,\"violations\":[{\"code\":\"BLOCKED\",\"key\":\"T-1\",\"detail\":\"verdict BLOCKED\"},{\"code\":\"BLOCKED\",\"key\":\"T-2\",\"detail\":\"open risk\"},{\"code\":\"CAPACITY\",\"key\":\"Ana S1\",\"detail\":\"15/8\"},{\"code\":\"CAPACITY\",\"key\":\"Ben S1\",\"detail\":\"10/8\"}],\"total\":4},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-1 -v\",\"plangraph check\"]}"
    ],
    "err": []
   },
@@ -431,7 +431,7 @@
   "check --independent --enforce-min --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"check\",\"ok\":false,\"exit\":1,\"data\":{\"mode\":\"independent\",\"ok\":false,\"warnings\":2,\"tickets\":14,\"violations\":[{\"code\":\"BLOCKED\",\"key\":\"T-1\",\"detail\":\"verdict BLOCKED\"},{\"code\":\"BLOCKED\",\"key\":\"T-2\",\"detail\":\"open risk\"},{\"code\":\"CAPACITY\",\"key\":\"Ana S1\",\"detail\":\"15/8\"},{\"code\":\"CAPACITY\",\"key\":\"Ben S1\",\"detail\":\"10/8\"}],\"total\":4},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[\"plangraph ticket T-1 -v\",\"plangraph check\"]}"
+    "{\"v\":2,\"cmd\":\"check\",\"ok\":false,\"exit\":1,\"data\":{\"mode\":\"independent\",\"ok\":false,\"warnings\":2,\"tickets\":14,\"violations\":[{\"code\":\"BLOCKED\",\"key\":\"T-1\",\"detail\":\"verdict BLOCKED\"},{\"code\":\"BLOCKED\",\"key\":\"T-2\",\"detail\":\"open risk\"},{\"code\":\"CAPACITY\",\"key\":\"Ana S1\",\"detail\":\"15/8\"},{\"code\":\"CAPACITY\",\"key\":\"Ben S1\",\"detail\":\"10/8\"}],\"total\":4},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-1 -v\",\"plangraph check\"]}"
    ],
    "err": []
   },
@@ -452,7 +452,7 @@
   "ticket T-4 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-4 | 5 SP | <untrusted n=\\\"55ba88f2\\\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted> | needs 0 | needed by 1 | <untrusted n=\\\"0670f238\\\">ticket 4</untrusted>\"]},\"ready\":{\"key\":\"T-4\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-4 needs (0): \",\"T-4 is needed by (1): T-7 S2/<untrusted n=\\\"a86b18c7\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-4: 0 hops, 0 handoffs, 1 critical path\",\"  T-4 S1 <untrusted n=\\\"030d7562\\\">Ben</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-4\",\"summary\":\"<untrusted n=\\\"0670f238\\\">ticket 4</untrusted>\",\"owner\":\"pg:person/Ben\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[\"plangraph ticket T-4\"]}"
+    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-4 | 5 SP | <untrusted n=\\\"55ba88f2\\\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted> | needs 0 | needed by 1 | <untrusted n=\\\"0670f238\\\">ticket 4</untrusted>\"]},\"ready\":{\"key\":\"T-4\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-4 needs (0): \",\"T-4 is needed by (1): T-7 S2/<untrusted n=\\\"a86b18c7\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-4: 0 hops, 0 handoffs, 1 critical path\",\"  T-4 S1 <untrusted n=\\\"030d7562\\\">Ben</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-4\",\"summary\":\"<untrusted n=\\\"0670f238\\\">ticket 4</untrusted>\",\"owner\":\"pg:person/Ben\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-4\"]}"
    ],
    "err": []
   },
@@ -473,28 +473,28 @@
   "ticket T-2 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-2 | 4 SP | <untrusted n=\\\"6d9eebe2\\\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 0 | 1 finding | <untrusted n=\\\"9c622254\\\">ticket 2</untrusted>\"]},\"ready\":{\"key\":\"T-2\",\"found\":true,\"ready\":false,\"reasons\":[{\"code\":\"OPEN_ITEM\",\"kind\":\"risk\"}],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-2 needs (0): \",\"T-2 is needed by (0): \"]},\"chain\":{\"lines\":[\"longest chain behind T-2: 0 hops, 0 handoffs, 1 critical path\",\"  T-2 S1 <untrusted n=\\\"dea210f0\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-2\",\"summary\":\"<untrusted n=\\\"9c622254\\\">ticket 2</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[\"plangraph status --findings risk\"]}"
+    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-2 | 4 SP | <untrusted n=\\\"6d9eebe2\\\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 0 | 1 finding | <untrusted n=\\\"9c622254\\\">ticket 2</untrusted>\"]},\"ready\":{\"key\":\"T-2\",\"found\":true,\"ready\":false,\"reasons\":[{\"code\":\"OPEN_ITEM\",\"kind\":\"risk\"}],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-2 needs (0): \",\"T-2 is needed by (0): \"]},\"chain\":{\"lines\":[\"longest chain behind T-2: 0 hops, 0 handoffs, 1 critical path\",\"  T-2 S1 <untrusted n=\\\"dea210f0\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-2\",\"summary\":\"<untrusted n=\\\"9c622254\\\">ticket 2</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph status --findings risk\"]}"
    ],
    "err": []
   },
   "maintain card": {
    "code": 0,
    "out": [
-    "plangraph 7a416d5a | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"8232fb9d\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"0f5ab7cf\">Ana S1 +7, Ben S1 +2</untrusted>\nfindings: <untrusted n=\"9ff6a48a\">question 1, risk 1</untrusted>\nplan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl"
+    "plangraph b713894a | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"8232fb9d\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"0f5ab7cf\">Ana S1 +7, Ben S1 +2</untrusted>\nfindings: <untrusted n=\"9ff6a48a\">question 1, risk 1</untrusted>\nplan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl"
    ],
    "err": []
   },
   "maintain card -v": {
    "code": 0,
    "out": [
-    "plangraph 7a416d5a | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"8232fb9d\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"0f5ab7cf\">Ana S1 +7, Ben S1 +2</untrusted>\nfindings: <untrusted n=\"9ff6a48a\">question 1, risk 1</untrusted>\nplan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl"
+    "plangraph b713894a | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"8232fb9d\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"0f5ab7cf\">Ana S1 +7, Ben S1 +2</untrusted>\nfindings: <untrusted n=\"9ff6a48a\">question 1, risk 1</untrusted>\nplan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl"
    ],
    "err": []
   },
   "maintain card --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"maintain card\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"plangraph 7a416d5a | 14 tickets, 6 links, S1-S2, 3 people\",\"verdicts: <untrusted n=\\\"8232fb9d\\\">13 READY, 1 BLOCKED</untrusted>\",\"over cap: <untrusted n=\\\"0f5ab7cf\\\">Ana S1 +7, Ben S1 +2</untrusted>\",\"findings: <untrusted n=\\\"9ff6a48a\\\">question 1, risk 1</untrusted>\",\"plan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"maintain card\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"plangraph b713894a | 14 tickets, 6 links, S1-S2, 3 people\",\"verdicts: <untrusted n=\\\"8232fb9d\\\">13 READY, 1 BLOCKED</untrusted>\",\"over cap: <untrusted n=\\\"0f5ab7cf\\\">Ana S1 +7, Ben S1 +2</untrusted>\",\"findings: <untrusted n=\\\"9ff6a48a\\\">question 1, risk 1</untrusted>\",\"plan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -629,7 +629,7 @@
   "maintain units --bundle T-1 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"maintain units\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"\",\"\",\"=============== TICKET T-1 | 5 SP | plan S1 Ana | earlier verdict BLOCKED\",\"Needs (producer, plan position, kind): none\",\"<untrusted src=\\\"ticket:T-1\\\" n=\\\"838b78ce\\\" len=\\\"17\\\">\",\"Summary: ticket 1\",\"</untrusted>\",\"\",\"--- PLAN docs/plan.md task 1 ---\",\"<untrusted src=\\\"plan:docs/plan.md\\\" n=\\\"\\\" len=\\\"27\\\">\",\"### Task 1: first\",\"build a\",\"\",\"\",\"</untrusted>\",\"\",\"Files it modifies: src.js\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"maintain units\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"\",\"\",\"=============== TICKET T-1 | 5 SP | plan S1 Ana | earlier verdict BLOCKED\",\"Needs (producer, plan position, kind): none\",\"<untrusted src=\\\"ticket:T-1\\\" n=\\\"838b78ce\\\" len=\\\"17\\\">\",\"Summary: ticket 1\",\"</untrusted>\",\"\",\"--- PLAN docs/plan.md task 1 ---\",\"<untrusted src=\\\"plan:docs/plan.md\\\" n=\\\"\\\" len=\\\"27\\\">\",\"### Task 1: first\",\"build a\",\"\",\"\",\"</untrusted>\",\"\",\"Files it modifies: src.js\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -676,7 +676,7 @@
   "forecast --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"FORECAST [REFUSED n=0] plan 36 pts: no probability: insufficient history\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"FORECAST [REFUSED n=0] plan 36 pts: no probability: insufficient history\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -697,7 +697,7 @@
   "forecast --risk --runs 200 --seed 2 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\",\"200 runs, lognormal noise sigma 0.35 on ticket size (an assumption, not a measurement; mean-preserving):\",\"end sprint P50 3 | P80 4 | P90 4 | P95 4 | worst 5\",\"probability of finishing by sprint 2: 1% | by 3: 56% | by the limit 6: 100%\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\",\"200 runs, lognormal noise sigma 0.35 on ticket size (an assumption, not a measurement; mean-preserving):\",\"end sprint P50 3 | P80 4 | P90 4 | P95 4 | worst 5\",\"probability of finishing by sprint 2: 1% | by 3: 56% | by the limit 6: 100%\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -718,7 +718,7 @@
   "forecast --risk --sigma 0.3 --limit 3 --runs 200 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\",\"200 runs, lognormal noise sigma 0.3 on ticket size (an assumption, not a measurement; mean-preserving):\",\"end sprint P50 3 | P80 4 | P90 4 | P95 4 | worst 4\",\"probability of finishing by sprint 2: 1% | by 3: 55% | by the limit 3: 55%\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\",\"200 runs, lognormal noise sigma 0.3 on ticket size (an assumption, not a measurement; mean-preserving):\",\"end sprint P50 3 | P80 4 | P90 4 | P95 4 | worst 4\",\"probability of finishing by sprint 2: 1% | by 3: 55% | by the limit 3: 55%\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -810,7 +810,7 @@
   "try T-3 --sprint 4 --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"try\",\"ok\":false,\"exit\":1,\"data\":{\"key\":\"T-3\",\"ok\":false,\"to\":{\"owner\":\"Cleo\",\"sprint\":4},\"reasons\":[{\"code\":\"STARTED\",\"key\":\"T-3\",\"detail\":\"status Done\",\"fix\":\"reopen first or leave it\"}],\"more\":0,\"ripple\":1,\"suggestion\":null},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[\"plangraph ticket T-3 -v\"]}"
+    "{\"v\":2,\"cmd\":\"try\",\"ok\":false,\"exit\":1,\"data\":{\"key\":\"T-3\",\"ok\":false,\"to\":{\"owner\":\"Cleo\",\"sprint\":4},\"reasons\":[{\"code\":\"STARTED\",\"key\":\"T-3\",\"detail\":\"status Done\",\"fix\":\"reopen first or leave it\"}],\"more\":0,\"ripple\":1,\"suggestion\":null},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-3 -v\"]}"
    ],
    "err": []
   },
@@ -831,7 +831,7 @@
   "try T-3 --to Ben --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"try\",\"ok\":false,\"exit\":1,\"data\":{\"key\":\"T-3\",\"ok\":false,\"to\":{\"owner\":\"Ben\",\"sprint\":1},\"reasons\":[{\"code\":\"STARTED\",\"key\":\"T-3\",\"detail\":\"status Done\",\"fix\":\"reopen first or leave it\"},{\"code\":\"CAPACITY\",\"key\":\"Ben S1\",\"detail\":\"11/8\",\"fix\":\"Ben has room in S2\"}],\"more\":0,\"ripple\":1,\"suggestion\":null},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[\"plangraph ticket T-3 -v\"]}"
+    "{\"v\":2,\"cmd\":\"try\",\"ok\":false,\"exit\":1,\"data\":{\"key\":\"T-3\",\"ok\":false,\"to\":{\"owner\":\"Ben\",\"sprint\":1},\"reasons\":[{\"code\":\"STARTED\",\"key\":\"T-3\",\"detail\":\"status Done\",\"fix\":\"reopen first or leave it\"},{\"code\":\"CAPACITY\",\"key\":\"Ben S1\",\"detail\":\"11/8\",\"fix\":\"Ben has room in S2\"}],\"more\":0,\"ripple\":1,\"suggestion\":null},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-3 -v\"]}"
    ],
    "err": []
   },
@@ -852,7 +852,7 @@
   "try T-3 --sprint 1 --earlier --owner-change --slip --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"try\",\"ok\":false,\"exit\":1,\"data\":{\"key\":\"T-3\",\"ok\":false,\"to\":null,\"reasons\":[{\"code\":\"SAME_SLOT\",\"key\":\"T-3\",\"detail\":\"already Cleo S1\",\"fix\":\"nothing to do\"}],\"more\":0,\"ripple\":0,\"suggestion\":null},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[\"plangraph ticket T-3 -v\"]}"
+    "{\"v\":2,\"cmd\":\"try\",\"ok\":false,\"exit\":1,\"data\":{\"key\":\"T-3\",\"ok\":false,\"to\":null,\"reasons\":[{\"code\":\"SAME_SLOT\",\"key\":\"T-3\",\"detail\":\"already Cleo S1\",\"fix\":\"nothing to do\"}],\"more\":0,\"ripple\":0,\"suggestion\":null},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-3 -v\"]}"
    ],
    "err": []
   },
@@ -899,7 +899,7 @@
   "status --open --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"open items: 2 (due S1: 2)\",\"<untrusted src=\\\"open-items\\\" n=\\\"9d3cf589\\\" len=\\\"72\\\">\",\"- T-2 risk S1 Ana: needs a decision\",\"- T-3 question S1 Cleo: who owns it?\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"open items: 2 (due S1: 2)\",\"<untrusted src=\\\"open-items\\\" n=\\\"9d3cf589\\\" len=\\\"72\\\">\",\"- T-2 risk S1 Ana: needs a decision\",\"- T-3 question S1 Cleo: who owns it?\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -920,7 +920,7 @@
   "status --open --mine --me Ana --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"open items: 1 (1 yours, due S1: 1)\",\"<untrusted src=\\\"open-items\\\" n=\\\"eff65458\\\" len=\\\"35\\\">\",\"- T-2 risk S1 Ana: needs a decision\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"open items: 1 (1 yours, due S1: 1)\",\"<untrusted src=\\\"open-items\\\" n=\\\"eff65458\\\" len=\\\"35\\\">\",\"- T-2 risk S1 Ana: needs a decision\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -941,7 +941,7 @@
   "status --open --sprint 2 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"open items: 2 (due S2: 2)\",\"<untrusted src=\\\"open-items\\\" n=\\\"9d3cf589\\\" len=\\\"72\\\">\",\"- T-2 risk S1 Ana: needs a decision\",\"- T-3 question S1 Cleo: who owns it?\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"open items: 2 (due S2: 2)\",\"<untrusted src=\\\"open-items\\\" n=\\\"9d3cf589\\\" len=\\\"72\\\">\",\"- T-2 risk S1 Ana: needs a decision\",\"- T-3 question S1 Cleo: who owns it?\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -985,7 +985,7 @@
   "record open-item --findings missing.jsonl --json": {
    "code": 2,
    "out": [
-    "{\"v\":2,\"cmd\":\"record open-item\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"cannot read missing.jsonl\"},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"record open-item\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"cannot read missing.jsonl\"},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": [
     "error: cannot read missing.jsonl",
@@ -1011,7 +1011,7 @@
   "record open-item --findings docs --json": {
    "code": 2,
    "out": [
-    "{\"v\":2,\"cmd\":\"record open-item\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"findings path is not a regular file\"},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"record open-item\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"findings path is not a regular file\"},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": [
     "error: findings path is not a regular file",
@@ -1037,7 +1037,7 @@
   "record open-item --findings big.jsonl --json": {
    "code": 2,
    "out": [
-    "{\"v\":2,\"cmd\":\"record open-item\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"findings file too large (limit 8 MiB)\"},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"record open-item\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"findings file too large (limit 8 MiB)\"},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": [
     "error: findings file too large (limit 8 MiB)",
@@ -1061,7 +1061,7 @@
   "status --ready T-1 --jira snap.jsonl --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":1,\"data\":{\"view\":\"ready\",\"key\":\"T-1\",\"found\":true,\"ready\":false,\"done\":true,\"reasons\":[]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":1,\"data\":{\"view\":\"ready\",\"key\":\"T-1\",\"found\":true,\"ready\":false,\"done\":true,\"reasons\":[]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -1134,7 +1134,7 @@
   "forecast --risk --sigma 5 --runs 100 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\",\"100 runs, lognormal noise sigma 5 on ticket size (an assumption, not a measurement; mean-preserving):\",\"end sprint P50 2 | P80 2 | P90 2 | P95 2 | worst 3\",\"probability of finishing by sprint 2: 96% | by 3: 100% | by the limit 6: 100%\"]},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\",\"100 runs, lognormal noise sigma 5 on ticket size (an assumption, not a measurement; mean-preserving):\",\"end sprint P50 2 | P80 2 | P90 2 | P95 2 | worst 3\",\"probability of finishing by sprint 2: 96% | by 3: 100% | by the limit 6: 100%\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -1237,7 +1237,7 @@
   "status --ready T-2 --jira none.jsonl --json": {
    "code": 2,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"cannot read the Jira snapshot none.jsonl\"},\"fresh\":{\"fp\":\"7a416d5a\",\"built\":\"7a416d5a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"cannot read the Jira snapshot none.jsonl\"},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
    ],
    "err": [
     "error: cannot read the Jira snapshot none.jsonl",
@@ -2284,14 +2284,14 @@
    ],
    "err": [],
    "changed": {
-    ".plangraph/CARD.md": "plangraph 7a416d5a | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"8232fb9d\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"0f5ab7cf\">Ana S1 +7, Ben S1 +2</untrusted>\nfindings: <untrusted n=\"9ff6a48a\">question 1, risk 1</untrusted>\nplan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl\n"
+    ".plangraph/CARD.md": "plangraph b713894a | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"8232fb9d\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"0f5ab7cf\">Ana S1 +7, Ben S1 +2</untrusted>\nfindings: <untrusted n=\"9ff6a48a\">question 1, risk 1</untrusted>\nplan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl\n"
    },
    "removed": []
   },
   "maintain card --refresh": {
    "code": 0,
    "out": [
-    "plangraph 7a416d5a | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"8232fb9d\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"0f5ab7cf\">Ana S1 +7, Ben S1 +2</untrusted>\nfindings: <untrusted n=\"9ff6a48a\">question 1, risk 1</untrusted>\nplan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl"
+    "plangraph b713894a | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"8232fb9d\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"0f5ab7cf\">Ana S1 +7, Ben S1 +2</untrusted>\nfindings: <untrusted n=\"9ff6a48a\">question 1, risk 1</untrusted>\nplan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl"
    ],
    "err": [],
    "changed": {},
@@ -2331,7 +2331,7 @@
    ],
    "err": [],
    "changed": {
-    ".plangraph/refs.jsonl": "{\"key\":\"T-1\",\"plans\":[{\"fp\":\"94a3472472384bad\",\"plan\":\"docs/plan.md\",\"task\":\"1\"}],\"files\":{\"src.js\":1},\"fp_files\":\"de16e18460f90764\",\"jira_updated\":\"\",\"audited_at\":\"eb51bcc\",\"fp_prods\":{}}\n"
+    ".plangraph/refs.jsonl": "{\"key\":\"T-1\",\"plans\":[{\"fp\":\"94a3472472384bad\",\"plan\":\"docs/plan.md\",\"task\":\"1\"}],\"files\":{\"src.js\":1},\"fp_files\":\"de16e18460f90764\",\"jira_updated\":\"\",\"audited_at\":\"eb51bcc\",\"fp_prods\":{},\"fp_reqs\":{}}\n"
    },
    "removed": []
   },
@@ -2342,7 +2342,7 @@
    ],
    "err": [],
    "changed": {
-    ".plangraph/refs.jsonl": "{\"key\":\"T-1\",\"plans\":[{\"fp\":\"94a3472472384bad\",\"plan\":\"docs/plan.md\",\"task\":\"1\"}],\"files\":{\"src.js\":1},\"fp_files\":\"de16e18460f90764\",\"jira_updated\":\"\",\"audited_at\":\"eb51bcc\",\"fp_prods\":{}}\n"
+    ".plangraph/refs.jsonl": "{\"key\":\"T-1\",\"plans\":[{\"fp\":\"94a3472472384bad\",\"plan\":\"docs/plan.md\",\"task\":\"1\"}],\"files\":{\"src.js\":1},\"fp_files\":\"de16e18460f90764\",\"jira_updated\":\"\",\"audited_at\":\"eb51bcc\",\"fp_prods\":{},\"fp_reqs\":{}}\n"
    },
    "removed": []
   },

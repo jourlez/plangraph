@@ -13,7 +13,9 @@ export type Extras = Partial<Record<Kind, readonly Row[]>>;
 
 /** Converts old-layout plan files under the plan directory `dir` (what a fixture writes inline) into entity files and stamps format.json as init
  * does; the old file is removed. A directory that holds no old file is only stamped, so the call is safe to repeat. */
-export const adoptPlanDir = adoptOldLayout;
+/** The fixtures' run files are named by a fixed clock (SOURCE_DATE_EPOCH of the CLI fixtures, 2026-11-22), never by the real date. */
+const FIXTURE_NOW = new Date(1795305600 * 1000);
+export const adoptPlanDir = (dir: string): void => adoptOldLayout(dir, { now: () => FIXTURE_NOW });
 
 /** The canonical text of a kind under its old file name (`tickets.jsonl`, ...), as the plan holds it now ('' when the kind has no data). The
  * entity layout keeps no such file: this is what a reader of the old file saw. */
@@ -53,6 +55,7 @@ export function normalizeGolden(text: string): string {
 /** Test files that mention old-layout names only as text or in memory, or that test the raw JSONL readers and canonical-text functions that remain
  * (lib/jsonl.ts, lib/store.ts), or that author the solver's own v1-shaped input directory: no plan directory is authored, so there is nothing to adopt. */
 export const TEXT_ONLY: readonly string[] = [
+  'run-clock.test.ts', // calls adoptOldLayout itself, with an explicit clock: the clock is what it tests
   'glob-linear.test.ts', // in-memory validators['repos.jsonl'] calls, no plan files
   'assure-regressions.test.ts', // canonical-text functions of lib/store.ts, in memory
   'mutation-kills-jsonl.test.ts', // the raw JSONL reader and parser of lib/jsonl.ts

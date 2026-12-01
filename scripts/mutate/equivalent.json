@@ -667,8 +667,8 @@
  },
  {
   "file": "lib/stale.ts",
-  "line": "const dist = new Map<string, number>([...reasons.keys()].map((k) => [k, 0]));",
-  "mutated": "const dist = new Map<string, number>([...reasons.keys()].map((k) => [k, 1]));",
+  "line": "const dist = new Map<string, number>(seeds.map((k) => [k, 0]));",
+  "mutated": "const dist = new Map<string, number>(seeds.map((k) => [k, 1]));",
   "why": "distances are only compared with each other to pick the nearest changed producer, so a uniform offset of 1 changes nothing"
  },
  {

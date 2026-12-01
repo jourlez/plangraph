@@ -43,6 +43,9 @@ for (const style of ['a', 'b', 'c', 'd'] as const) {
     const criteriaOrphans = rows.filter((r) => r.crossCutting !== true && r.status === 'orphan').length;
     if (criteriaOrphans) assert.match(summary, new RegExp(`orphan ${criteriaOrphans}\\b`), summary);
     else assert.doesNotMatch(summary, /orphan/, summary);
+    const st = JSON.parse((await run(p.root, ['status', '--json'])).out.join('\n')) as { data: { requirements: { crossCutting?: number; byState: Record<string, number> } } };
+    assert.equal(st.data.requirements.crossCutting, 2, 'status --json counts the rules apart');
+    assert.equal(st.data.requirements.byState.orphan, criteriaOrphans + 2, 'byState keeps counting them (its 2.3 meaning)');
 
     await ok(['docs', 'build']);
     const md = fs.readFileSync(path.join(p.root, 'docs/plangraph/rtm.md'), 'utf8');

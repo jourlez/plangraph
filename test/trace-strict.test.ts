@@ -83,3 +83,31 @@ test('--strict goes with `ingest trace` only: every other ingest subcommand refu
     assert.ok([...r.out, ...r.err].some((l) => l.includes('--strict goes with `ingest trace` only')), [...r.out, ...r.err].join('\n'));
   }
 });
+
+test('a dropped criterion still cited (DROPPED_REF) and a ref written two ways (MIXED_REF) each fail --strict', async () => {
+  const p = await ready('b');
+  edit(p.root, p.specs[0] as string, '| AC-3 | An empty report exports a header row only. |\n', '');
+  assert.equal((await run(p.root, ['ingest', 'requirements', p.specs[0] as string, '--prune'])).code, 0);
+  assert.equal((await run(p.root, ['maintain', 'build'])).code, 0);
+  const dropped = await run(p.root, ['ingest', 'trace', '--dry-run', '--strict']);
+  assert.ok(lines(dropped).some((l) => l.startsWith('DROPPED_REF ')), lines(dropped).join('\n'));
+  assert.equal(dropped.code, 1);
+  assert.ok(dropped.err.includes('strict: reference problems (DROPPED_REF 1): exit 1'), dropped.err.join('\n'));
+  const q = await ready('b');
+  fs.writeFileSync(path.join(q.root, 'docs/specs/import-reports.md'), '# Import reports\n\n## Acceptance criteria\n\n- AC-2: An import names its source.\n');
+  edit(q.root, q.plans[0] as string, '**Covers:** AC-2', '**Covers:** AC-2, import-reports:AC-2');
+  for (const argv of [['ingest', 'requirements', 'docs/specs/import-reports.md'], ['ingest', 'plan', q.plans[0] as string, '--ledger', 'none'], ['maintain', 'build']]) assert.equal((await run(q.root, argv)).code, 0, argv.join(' '));
+  const mixed = await run(q.root, ['ingest', 'trace', '--dry-run', '--strict']);
+  assert.ok(lines(mixed).some((l) => l.startsWith('MIXED_REF ')), lines(mixed).join('\n'));
+  assert.equal(mixed.code, 1);
+  assert.ok(mixed.err.includes('strict: reference problems (MIXED_REF 1): exit 1'), mixed.err.join('\n'));
+});
+
+test('links removed because their criteria changed id are told apart from links whose label is no longer read', async () => {
+  const p = await ready('b');
+  assert.equal((await run(p.root, ['ingest', 'trace'])).code, 0);
+  edit(p.root, p.specs[0] as string, '# Export reports', '# Report exports');
+  for (const argv of [['ingest', 'requirements', p.specs[0] as string, '--prune'], ['maintain', 'build']]) assert.equal((await run(p.root, argv)).code, 0, argv.join(' '));
+  const r = lines(await run(p.root, ['ingest', 'trace']));
+  assert.ok(r.includes('removed 3 stale coverage link(s) (their criteria are no longer stored or are dropped: an H1 or id change, or a removed criterion)'), r.join('\n'));
+});

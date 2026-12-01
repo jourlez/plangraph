@@ -397,7 +397,7 @@ export class EntityStore implements PlanStore {
 
   #replaceRuns(name: string, rows: readonly Row[]): void {
     const before = runFiles(this.#dir, name).map((f) => f.rel);
-    const keep = rows.length ? writeRun(this.#dir, name, rows) : '';
+    const now = this.ctx.now?.(), keep = rows.length ? writeRun(this.#dir, name, rows, now ? { now } : {}) : ''; // the run's clock names the month folder
     const stale = before.filter((r) => r !== keep);
     if (stale.length) withTxn(this.#dir, (tx) => { for (const r of stale) tx.remove(r); }, this.#txn);
   }

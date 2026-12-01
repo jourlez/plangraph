@@ -34,24 +34,24 @@ export interface StaleDeps {
   status?: ((key: string) => unknown) | null;
   commit?: (ref?: string | null) => string;
   /** 2.4.0: the live requirements a ticket satisfies, with their texts (reqTextDep). Absent: the `reqs` input is not checked. */
-  reqTexts?: ((key: string) => ReadonlyArray<{ id: string; text: string }>) | null;
+  reqTexts?: ((key: string) => ReadonlyArray<{ id: string; text: string; acceptance?: readonly string[]; ref?: string }>) | null;
 }
 /** The real-git adapter: every member present. */
 export interface GitDeps extends StaleDeps {
   jiraStamp: (key: string) => unknown; linkSet: (key: string) => readonly unknown[] | null; status: (key: string) => unknown; commit: (ref?: string | null) => string;
 }
 /** What formatStale reads of a result (a StaleResult fits). */
-export interface StaleView { ref: string | null; clean: number; stale: ReadonlyArray<{ key: string; reasons: readonly string[]; via?: string | null; reqs?: readonly string[] }> }
+export interface StaleView { ref: string | null; clean: number; stale: ReadonlyArray<{ key: string; reasons: readonly string[]; via?: string | null; reqs?: readonly string[]; reqRefs?: Readonly<Record<string, string>>; reqsMore?: number }> }
 /** computeStale/refsUpdate options. */
 export interface StaleOpts { ref?: string | null; heading?: string; rulesVersion?: unknown; full?: boolean; commit?: string | null }
 /** A ticket's own fingerprint (producers not included). */
-export interface TicketFingerprint { plans: PlanRef[]; fp_files: string; jira_updated: string | null; fp_links: string | null; rules: string | null; /** requirement id -> text digest, sorted by id; absent when the ticket satisfies nothing or reqs are not checked */ fp_reqs?: Record<string, string> }
+export interface TicketFingerprint { plans: PlanRef[]; fp_files: string; jira_updated: string | null; fp_links: string | null; rules: string | null; /** requirement id -> text digest, sorted by id (`{}` when the ticket satisfies nothing; the aggregate form above REQS_LINE_MAX); absent when reqs are not checked */ fp_reqs?: Record<string, string | number>; /** every (id, digest) pair, never stored */ reqPairs?: Array<[string, string]>; /** requirement id -> its ref, for the messages; never stored */ reqRefs?: Record<string, string> }
 /** One stale ticket: why, and the producer it inherits staleness from (null when it changed itself). */
-export interface StaleEntry { key: string; reasons: StaleReason[]; via: string | null; /** with reason `reqs`: the ids of the changed, added or removed criteria (at most REQS_SHOWN, sorted) */ reqs?: string[] }
+export interface StaleEntry { key: string; reasons: StaleReason[]; via: string | null; /** with reason `reqs`: the ids of the changed, added or removed criteria (at most REQS_SHOWN, sorted; `*` alone when the stamp is the aggregate form: ids not kept) */ reqs?: string[]; /** id -> criterion ref, for the ids of `reqs` that have one now */ reqRefs?: Record<string, string>; /** how many changed criteria are past the REQS_SHOWN listed */ reqsMore?: number }
 /** computeStale's answer: the stale tickets, the count of clean audited ones, the ref used. */
 export interface StaleResult { stale: StaleEntry[]; clean: number; ref: string | null }
 /** refsUpdate's answer. */
-export interface RefsUpdateResult { rows: RefsRow[]; updated: string[]; skipped: string[] }
+export interface RefsUpdateResult { rows: RefsRow[]; updated: string[]; skipped: string[]; /** rows that only got their first `fp_reqs` stamp (stamped before 2.4.0, not stale) */ stamped: string[] }
 /** formatStale options. */
 export interface FormatStaleOpts { list?: boolean; json?: boolean; limit?: number; jiraChecked?: boolean; linksChecked?: boolean; commit?: string | null }
 /** A failure thrown by the git runner (child_process fields); every field is tested before use. */
@@ -64,20 +64,33 @@ export interface GitDepsExtra { git?: (...args: string[]) => string; jira?: Reco
 const sha = (s: string): string => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
 /** Requirement text normalization for the `reqs` input (2.4.0): NFC, every run of whitespace one space, trimmed. A reflow or an indent is not a
  *  change; a changed word, a changed letter case or punctuation is. Linear (one class, no nested repeat). */
-const normalizeReqText = (t: unknown): string => String(t ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+const normalizeReqText = (t: unknown): string => String(t ?? '').normalize('NFC').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').replace(/\s+/g, ' ').trim(); // invisible characters (zero-width space, joiners, word joiner, BOM) are not a change
 /** At most this many criterion ids ride on one stale entry. */
 const REQS_SHOWN = 20;
+/** A ref row is one line of a ticket's node file and a line holds at most 8 KiB (lib/store2/pg.ts). `fp_reqs` keeps one digest per criterion
+ *  (about 36 bytes each) while its JSON stays under REQS_LINE_MAX; above it (about 200 criteria) it becomes one aggregate object,
+ *  `{"*": <digest of every id and digest>, "n": <count>}`: a change is still found, but its criteria are reported as `*` (ids not kept). */
+const REQS_LINE_MAX = 7 * 1024;
+const AGG = '*';
+const aggDigest = (pairs: ReadonlyArray<readonly [string, string]>): string => sha(pairs.map(([i, d]) => `${i}=${d}`).join('\n'));
+/** The digest of one criterion: its normalised text, then its normalised acceptance lines in order (Gherkin steps) when it has any, so a
+ *  criterion without acceptance lines keeps the digest of its text alone. */
+const reqDigest = (text: string, acceptance: readonly string[] | undefined): string => sha(acceptance?.length ? [normalizeReqText(text), ...acceptance.map(normalizeReqText)].join('\0') : normalizeReqText(text));
 /** The `reqTexts` dependency from stored rows: per ticket, the live (not dropped) requirements its `satisfies` links reach, any `why`, with
- *  their texts. A link to a requirement that is not stored is left out (its id has no text). Pure. */
-export function reqTextDep(reqRows: readonly Record<string, unknown>[], linkRows: readonly Record<string, unknown>[]): (key: string) => Array<{ id: string; text: string }> {
-  const text = new Map<string, string>();
-  for (const r of reqRows) if (typeof r.id === 'string' && r.status !== 'dropped') text.set(r.id, typeof r.text === 'string' ? r.text : '');
+ *  their texts, acceptance lines and refs. A link to a requirement that is not stored is left out (its id has no text). Pure. */
+export function reqTextDep(reqRows: readonly Record<string, unknown>[], linkRows: readonly Record<string, unknown>[]): (key: string) => Array<{ id: string; text: string; acceptance?: string[]; ref?: string }> {
+  const text = new Map<string, { id: string; text: string; acceptance?: string[]; ref?: string }>();
+  for (const r of reqRows) {
+    if (typeof r.id !== 'string' || r.status === 'dropped') continue;
+    const acc = Array.isArray(r.acceptance) ? r.acceptance.filter((x): x is string => typeof x === 'string') : [];
+    text.set(r.id, { id: r.id, text: typeof r.text === 'string' ? r.text : '', ...(acc.length ? { acceptance: acc } : {}), ...(typeof r.ref === 'string' && r.ref ? { ref: r.ref } : {}) });
+  }
   const by = new Map<string, Set<string>>();
   for (const l of linkRows) {
     if (l.rel !== 'satisfies' || l.to_type !== 'requirement' || typeof l.from !== 'string' || typeof l.to !== 'string' || !text.has(l.to)) continue;
     const s = by.get(l.from); if (s) s.add(l.to); else by.set(l.from, new Set([l.to]));
   }
-  return (key) => [...(by.get(key) ?? [])].sort(lt).map((id) => ({ id, text: text.get(id) as string })); // every id in `by` has a text
+  return (key) => [...(by.get(key) ?? [])].sort(lt).map((id) => text.get(id) as { id: string; text: string }); // every id in `by` has a row
 }
 const lt = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -123,9 +136,16 @@ export function fingerprintTicket(row: RefsRow, deps: StaleDeps, opts: StaleOpts
   const fp_files = sha(paths.map((p) => p + ':' + (tree[p] || 'absent')).join('\n'));
   const j = deps.jiraStamp ? deps.jiraStamp(row.key) : null;
   const l = deps.linkSet ? deps.linkSet(row.key) : null;
-  const rq = deps.reqTexts ? deps.reqTexts(row.key) : [];
-  const fp_reqs = rq.length ? Object.fromEntries([...rq].sort((a, b) => lt(a.id, b.id)).map((r) => [r.id, sha(normalizeReqText(r.text))])) : null;
-  return { plans, fp_files, jira_updated: j == null ? null : String(j), fp_links: l == null ? null : linkSetFp(l), rules: opts.rulesVersion == null ? null : String(opts.rulesVersion), ...(fp_reqs ? { fp_reqs } : {}) };
+  let fp_reqs: Record<string, string | number> | null = null, reqRefs: Record<string, string> | null = null, reqPairs: Array<[string, string]> | null = null;
+  if (deps.reqTexts) { // checked: `{}` for a ticket that satisfies nothing, so a criterion added later is a change (an absent field means "stamped before 2.4.0")
+    const rq = [...deps.reqTexts(row.key)].sort((a, b) => lt(a.id, b.id));
+    reqPairs = rq.map((r) => [r.id, reqDigest(r.text, r.acceptance)] as [string, string]);
+    fp_reqs = Object.fromEntries(reqPairs);
+    if (JSON.stringify(fp_reqs).length > REQS_LINE_MAX) fp_reqs = { [AGG]: aggDigest(reqPairs), n: reqPairs.length }; // one line of a node file holds at most 8 KiB
+    const withRef = rq.filter((r) => r.ref !== undefined);
+    if (withRef.length) reqRefs = Object.fromEntries(withRef.map((r) => [r.id, r.ref as string]));
+  }
+  return { plans, fp_files, jira_updated: j == null ? null : String(j), fp_links: l == null ? null : linkSetFp(l), rules: opts.rulesVersion == null ? null : String(opts.rulesVersion), ...(fp_reqs ? { fp_reqs } : {}), ...(reqPairs ? { reqPairs } : {}), ...(reqRefs ? { reqRefs } : {}) };
 }
 
 const planKey = (p: PlanRef): string => p.plan + '\0' + p.task;
@@ -192,11 +212,13 @@ function analyze(model: StaleModel, refs: readonly RefsRow[], deps: StaleDeps, o
 }
 
 // Direct reasons of one row against its record (own inputs only, plus the recorded producer digests).
-/** The criteria whose recorded digest differs from now: changed text, added, removed or dropped. A row without a recorded `fp_reqs` (stamped
- *  before 2.4.0) is never stale for `reqs`: the next `record fingerprints` stamps it. */
-function changedReqs(rec: unknown, now: Record<string, string> | null): string[] {
+/** The criteria whose recorded digest differs from now: changed text or acceptance lines, added, removed or dropped. A row without a recorded
+ *  `fp_reqs` (stamped before 2.4.0) is never stale for `reqs`: the next `record fingerprints` stamps it. `{}` means "stamped, satisfied nothing". */
+function changedReqs(rec: unknown, pairs: ReadonlyArray<readonly [string, string]>): string[] {
   if (rec === null || typeof rec !== 'object' || Array.isArray(rec)) return [];
-  const old = rec as Record<string, unknown>, cur = now ?? {};
+  const old = rec as Record<string, unknown>;
+  if (Object.hasOwn(old, AGG)) return old[AGG] === aggDigest(pairs) && old.n === pairs.length ? [] : [AGG]; // stamped in the aggregate form: changed, ids not kept
+  const cur: Record<string, string> = Object.fromEntries(pairs);
   return [...new Set([...Object.keys(old), ...Object.keys(cur)])].filter((id) => old[id] !== cur[id]).sort(lt);
 }
 function directReasons(row: RefsRow, fp: TicketFingerprint, a: ReturnType<typeof analyze>, k: string, opts: StaleOpts): { rs: Set<StaleReason>; mism: string[]; reqs: string[] } {
@@ -207,7 +229,7 @@ function directReasons(row: RefsRow, fp: TicketFingerprint, a: ReturnType<typeof
   if (fp.jira_updated != null && fp.jira_updated !== (row.jira_updated ?? '')) rs.add('jira');
   if (fp.fp_links != null && fp.fp_links !== row.fp_links) rs.add('links');
   if (fp.rules != null && fp.rules !== row.rules) rs.add('rules');
-  const reqs = a.reqsChecked ? changedReqs(row.fp_reqs, fp.fp_reqs ?? null) : [];
+  const reqs = a.reqsChecked ? changedReqs(row.fp_reqs, fp.reqPairs ?? []) : [];
   if (reqs.length) rs.add('reqs');
   if (opts.full) rs.add('full');
   const prods = a.g.prods.get(k) as string[]; // every row key is a node
@@ -235,26 +257,30 @@ export function computeStale(model: StaleModel, refs: readonly PlanRecord[] | nu
     const { rs, mism, reqs } = directReasons(a.rows.get(k) as RefsRow, a.fps.get(k) as TicketFingerprint, a, k, opts); // k is a key of rows, fingerprinted in analyze
     if (rs.size || mism.length) { reasons.set(k, rs); if (mism.length) seedMism.set(k, mism); if (reqs.length) reqIds.set(k, reqs); }
   }
-  // transitive propagation through producers: multi-source BFS over consumers; dist = hops from a changed source
-  const dist = new Map<string, number>([...reasons.keys()].map((k) => [k, 0]));
-  let frontier = [...reasons.keys()].sort(lt);
+  // transitive propagation through producers: multi-source BFS over consumers; dist = hops from a changed source. A ticket stale only for `reqs`
+  // (a criterion it satisfies changed: a suspect link) is listed but does not seed the walk: its consumers depend on its output, not on its
+  // criteria. Every other reason propagates as before, so a store without `fp_reqs` gives the same answer as 2.3.4.
+  const seeds = [...reasons.keys()].filter((k) => seedMism.has(k) || [...(reasons.get(k) as Set<StaleReason>)].some((r) => r !== 'reqs')); // keys of reasons
+  const dist = new Map<string, number>(seeds.map((k) => [k, 0]));
+  let frontier = [...seeds].sort(lt);
   while (frontier.length) {
     const next: string[] = [];
     for (const p of frontier) for (const c of a.g.cons.get(p) as string[]) if (!dist.has(c)) { dist.set(c, (dist.get(p) as number) + 1); next.push(c); } // p is a node with a distance
     frontier = next.sort(lt);
   }
   const stale: StaleEntry[] = [];
-  for (const k of [...dist.keys()].sort(lt)) {
+  for (const k of [...new Set([...dist.keys(), ...reasons.keys()])].sort(lt)) {
     if (!a.rows.has(k) && !(model.tickets && model.tickets.has(k))) continue; // not a plan ticket: carries propagation only
     const own = reasons.get(k) || new Set();
     const inS = (a.g.prods.get(k) as string[]).filter((p) => dist.has(p)).sort((x, y) => (dist.get(x) as number) - (dist.get(y) as number) || lt(x, y)); // k is a node; filtered to keys with a distance
     let via: string | null = null;
     if (inS.length) via = inS[0] as string; else if (seedMism.has(k)) via = (seedMism.get(k) as string[])[0] as string; // non-empty: tested on the same line
     const rs: StaleReason[] = [...own]; if (via != null) rs.push('producer_changed');
-    const ids = reqIds.get(k);
-    stale.push({ key: k, reasons: REASONS.filter((r) => rs.includes(r)), via, ...(ids ? { reqs: ids.slice(0, REQS_SHOWN).map((x) => oneLine(x, 80)) } : {}) });
+    const all = reqIds.get(k), ids = all?.slice(0, REQS_SHOWN), known = (a.fps.get(k) as TicketFingerprint | undefined)?.reqRefs ?? {};
+    const refs = ids ? Object.fromEntries(ids.filter((x) => Object.hasOwn(known, x)).map((x) => [oneLine(x, 80), oneLine(known[x], 40)])) : {};
+    stale.push({ key: k, reasons: REASONS.filter((r) => rs.includes(r)), via, ...(ids ? { reqs: ids.map((x) => oneLine(x, 80)) } : {}), ...(all && all.length > REQS_SHOWN ? { reqsMore: all.length - REQS_SHOWN } : {}), ...(Object.keys(refs).length ? { reqRefs: refs } : {}) });
   }
-  const audited = [...a.rows.keys()].filter((k) => !dist.has(k)).length;
+  const audited = [...a.rows.keys()].filter((k) => !dist.has(k) && !reasons.has(k)).length;
   return { stale, clean: audited, ref: opts.ref ?? null };
 }
 
@@ -263,28 +289,28 @@ export function refsUpdate(model: StaleModel, refs: readonly PlanRecord[] | null
   refs = refs || model.refs || [];
   const a = analyze(model, refs as readonly RefsRow[], deps, opts); // refs rows passed lib/schema's refs check on load
   const want = keys ? new Set(keys) : new Set(computeStale(model, refs, deps, opts).stale.map((s) => s.key));
-  const updated: string[] = [], skipped: string[] = [];
+  const updated: string[] = [], skipped: string[] = [], stamped: string[] = [];
   const ORDER = ['key', 'plans', 'files', 'fp_files', 'jira_updated', 'fp_links', 'rules', 'fp_prods', 'audited_at'];
   const rows = [...a.rows.keys()].sort(lt).map((k) => {
     const r = a.rows.get(k) as RefsRow; // k is a key of rows
     if (!want.has(k)) {
       // a row stamped before 2.4.0 has no `fp_reqs`: it is never stale for reqs, so `record fingerprints` adds the stamp alone (nothing else changes)
       const now = (a.fps.get(k) as TicketFingerprint).fp_reqs; // every row was fingerprinted in analyze
-      if (keys || !a.reqsChecked || now === undefined || r.fp_reqs !== undefined) return r;
-      updated.push(k);
+      if (keys || now === undefined || r.fp_reqs !== undefined) return r; // `now` is set exactly when reqs are checked
+      stamped.push(k);
       const o: Record<string, unknown> = {}; for (const f of ORDER) if (f in r) o[f] = r[f]; for (const f of [...Object.keys(r), 'fp_reqs'].sort(lt)) if (!(f in o)) o[f] = f === 'fp_reqs' ? now : r[f];
       return o as RefsRow; // a key-ordered copy of r with the stamp
     }
     const fp = a.fps.get(k) as TicketFingerprint; const fp_prods: Record<string, string> = {}; // every row was fingerprinted in analyze
     for (const p of a.g.prods.get(k) as string[]) fp_prods[p] = packEff(a.eff.get(p) as ClassDigests); // k and its producers are nodes
-    const out: RefsRow = { ...r, plans: fp.plans, fp_files: fp.fp_files, jira_updated: fp.jira_updated ?? r.jira_updated ?? '', rules: fp.rules ?? r.rules, fp_links: fp.fp_links ?? r.fp_links, fp_prods, audited_at: opts.commit ?? r.audited_at ?? '', fp_reqs: a.reqsChecked ? fp.fp_reqs ?? undefined : r.fp_reqs }; // reqs not checked: the old record is kept
+    const out: RefsRow = { ...r, plans: fp.plans, fp_files: fp.fp_files, jira_updated: fp.jira_updated ?? r.jira_updated ?? '', rules: fp.rules ?? r.rules, fp_links: fp.fp_links ?? r.fp_links, fp_prods, audited_at: opts.commit ?? r.audited_at ?? '', fp_reqs: a.reqsChecked ? fp.fp_reqs : r.fp_reqs }; // reqs not checked: the old record is kept
     for (const f of ['rules', 'fp_links', 'fp_reqs']) if (out[f] === undefined) delete out[f];
     updated.push(k);
     const o: Record<string, unknown> = {}; for (const f of ORDER) if (f in out) o[f] = out[f]; for (const f of Object.keys(out).sort(lt)) if (!(f in o)) o[f] = out[f];
     return o as RefsRow; // a key-reordered copy of out
   });
   for (const k of want) if (!a.rows.has(k)) skipped.push(k);
-  return { rows, updated, skipped: skipped.sort(lt) };
+  return { rows, updated, skipped: skipped.sort(lt), stamped };
 }
 
 // Keys to hand to `units --stale`, same set as `stale`; `exclude` (e.g. tickets Done in Jira) is applied AFTER propagation.
@@ -298,7 +324,7 @@ export function formatStale(res: StaleView, opts: FormatStaleOpts = {}): string 
   let out = `stale vs ${res.ref}${opts.commit ? ' (' + opts.commit + ')' : ''}: ${res.stale.length} of ${res.stale.length + res.clean} need re-audit${res.stale.length ? ' ' + JSON.stringify(by) : ''}${unchecked.length ? ' | not checked: ' + unchecked.join(',') : ''}\n`;
   if (opts.list) {
     const lim = opts.limit ?? 40;
-    for (const s of res.stale.slice(0, lim)) out += `${oneLine(s.key, 120)}: ${s.reasons.join(',')}${s.via ? ' via ' + oneLine(s.via, 120) : ''}${s.reqs?.length ? ' criteria ' + s.reqs.map((x) => oneLine(x, 80)).join(' ') : ''}\n`; // keys are data
+    for (const s of res.stale.slice(0, lim)) out += `${oneLine(s.key, 120)}: ${s.reasons.join(',')}${s.via ? ' via ' + oneLine(s.via, 120) : ''}${s.reqs?.length ? (s.reqs[0] === AGG ? ' criteria changed (ids not kept)' : ' criteria ' + s.reqs.map((x) => (s.reqRefs && Object.hasOwn(s.reqRefs, x) ? `${oneLine(s.reqRefs[x], 40)} (${oneLine(x, 80)})` : oneLine(x, 80))).join(', ') + (s.reqsMore ? ` +${s.reqsMore} more` : '')) : ''}\n`; // keys are data
     if (res.stale.length > lim) out += `... ${res.stale.length - lim} more\n`;
   }
   return out;

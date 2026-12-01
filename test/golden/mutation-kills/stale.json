@@ -294,7 +294,8 @@
    "Y",
    "ZP"
   ],
-  "skipped": []
+  "skipped": [],
+  "stamped": []
  },
  "deep-jira-empty": {
   "stale": [],
@@ -316,7 +317,8 @@
   "updated": [
    "A"
   ],
-  "skipped": []
+  "skipped": [],
+  "stamped": []
  },
  "deep-partial": {
   "stale": [
@@ -913,7 +915,8 @@
    "C",
    "F"
   ],
-  "skipped": []
+  "skipped": [],
+  "stamped": []
  },
  "refs-update-extra-order": [
   {
@@ -1079,7 +1082,8 @@
   ],
   "skipped": [
    "NOPE"
-  ]
+  ],
+  "stamped": []
  },
  "refs-update-keep": {
   "rows": [
@@ -1100,7 +1104,8 @@
   "updated": [
    "A"
   ],
-  "skipped": []
+  "skipped": [],
+  "stamped": []
  },
  "section-adjacent": [
   "Task 1:",

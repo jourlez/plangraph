@@ -9,8 +9,9 @@ import type { Row } from '../planstore.ts';
 import { EntityStore } from './entitystore.ts';
 
 /** Moves every old-layout file of `dir` (meta.jsonl stays a file in the entity layout) into entity files; a directory with no old file is only stamped, so the call is safe to repeat. */
-export function adoptOldLayout(dir: string): void {
-  const entity = new EntityStore({ dir, root: dir }, { durable: false }); // a fixture conversion: no fsync per file
+/** now: the clock that names the month folder of the run files it writes (default: the wall clock). */
+export function adoptOldLayout(dir: string, { now }: { now?: () => Date } = {}): void {
+  const entity = new EntityStore({ dir, root: dir, ...(now ? { now } : {}) }, { durable: false }); // a fixture conversion: no fsync per file
   const found = KINDS.filter((k) => k !== 'meta' && fs.existsSync(path.join(dir, kindFile(k))));
   const rows = new Map(found.map((k) => [k, readRecords(dir, kindFile(k), { defaults: false }) as Row[]]));
   writeFormat(dir, { format_version: FORMAT_VERSION, min_reader: FORMAT_VERSION, storage: 'entity' });

@@ -56,7 +56,7 @@ for (const style of ['a', 'b', 'c'] as const) {
     const refs = w.store().readKind('ref', { defaults: false }) as Row[];
     const linked = new Set((w.store().readKind('link', { defaults: false }) as Row[]).filter((l) => l.rel === 'satisfies').map((l) => String(l.from)));
     assert.ok(linked.size > 0);
-    for (const r of refs) assert.equal(r.fp_reqs !== undefined, linked.has(String(r.key)), `fp_reqs only on tickets that satisfy something: ${String(r.key)}`);
+    for (const r of refs) assert.equal(Object.keys(r.fp_reqs as object).length > 0, linked.has(String(r.key)), `fp_reqs on every ticket, empty when it satisfies nothing: ${String(r.key)}`);
     assert.match((await w.stale()).head, /: 0 of \d+ need re-audit/);
 
     await w.edit(c.from, c.spaced); // whitespace only: normalises equal
@@ -72,7 +72,7 @@ for (const style of ['a', 'b', 'c'] as const) {
     const s = await w.stale(), want = w.satisfiers(c.ref);
     assert.ok(want.length > 0);
     assert.deepEqual(s.rows.map((l) => l.slice(0, l.indexOf(': '))).sort(), want, s.rows.join('\n'));
-    for (const l of s.rows) assert.match(l, new RegExp(`: reqs criteria ${w.idOf(c.ref)}$`));
+    for (const l of s.rows) assert.ok(l.endsWith(`criteria ${c.ref} (${w.idOf(c.ref)})`), l); // the ref first, the node id in parentheses
     assert.match(s.head, /"reqs":\d+/);
 
     await w.ok(['record', 'fingerprints']);
@@ -86,10 +86,10 @@ for (const style of ['a', 'b', 'c'] as const) {
   });
 }
 
-test('style d (no criteria): no ticket gets fp_reqs and nothing is stale for reqs', async () => {
+test('style d (no criteria): every ticket is stamped with an empty fp_reqs and nothing is stale for reqs', async () => {
   const w = await traced('d');
   await w.ok(['record', 'fingerprints']);
-  assert.ok((w.store().readKind('ref', { defaults: false }) as Row[]).every((r) => r.fp_reqs === undefined));
+  assert.ok((w.store().readKind('ref', { defaults: false }) as Row[]).every((r) => JSON.stringify(r.fp_reqs) === '{}'));
   assert.match((await w.stale()).head, /: 0 of \d+ need re-audit/);
 });
 
@@ -103,13 +103,35 @@ test('a ticket stamped before 2.4.0 (no fp_reqs) is not flagged; the next record
   await w.edit(CASES.b.from, CASES.b.reworded);
   assert.match((await w.stale()).head, /: 0 of \d+ need re-audit/, 'no flood after an upgrade');
   const out = await w.ok(['record', 'fingerprints']);
-  assert.ok(out.some((l) => /^refs\.jsonl updated for 2 tickets/.test(l)), out.join('\n'));
+  assert.ok(out.some((l) => /^refs\.jsonl updated for 0 tickets .*, criteria stamp added to \d+ more;/.test(l)), out.join('\n'));
   const now = w.store().readKind('ref', { defaults: false }) as Row[];
   for (const r of now) {
     const before = old.find((o) => o.key === r.key) as Row, { fp_reqs, ...rest } = r;
     assert.deepEqual(rest, before, 'only the stamp was added');
-    assert.equal(typeof fp_reqs, w.satisfiers('AC-1').includes(String(r.key)) || w.satisfiers('AC-2').includes(String(r.key)) ? 'object' : 'undefined');
+    assert.equal(Object.keys(fp_reqs as object).length > 0, w.satisfiers('AC-1').includes(String(r.key)) || w.satisfiers('AC-2').includes(String(r.key)));
   }
+});
+
+test('docs report counts the tickets stale for reqs, like check --stale', async () => {
+  const w = await traced('b');
+  await w.ok(['record', 'fingerprints']);
+  await w.edit(CASES.b.from, CASES.b.reworded);
+  await w.ok(['docs', 'report']);
+  const md = fs.readFileSync(path.join(w.p.root, '.plangraph', 'report.md'), 'utf8');
+  assert.match(md, new RegExp(`${w.satisfiers('AC-2').length} tickets have inputs that changed since their last audit`), md);
+});
+
+test('record fingerprints on a ticket that satisfies 200 criteria writes the aggregate stamp and exits 0 (an 8 KiB node line)', async () => {
+  const w = await traced('b');
+  const rows = Array.from({ length: 200 }, (_, i) => `| AC-${i + 1} | Criterion number ${i + 1} of the export. |`).join('\n');
+  fs.writeFileSync(path.join(w.p.root, w.p.specs[0] as string), `# Export reports\n\n## Acceptance criteria\n\n| Id | Criterion |\n|----|-----------|\n${rows}\n`);
+  const plan = path.join(w.p.root, w.p.plans[0] as string);
+  fs.writeFileSync(plan, fs.readFileSync(plan, 'utf8').replace('**Covers:** AC-1, AC-3', '**Covers:** AC-1-200'));
+  for (const argv of [['ingest', 'requirements', w.p.specs[0] as string], ['ingest', 'plan', w.p.plans[0] as string, '--ledger', 'none'], ['maintain', 'build'], ['ingest', 'trace'], ['maintain', 'build'], ['record', 'fingerprints']]) await w.ok(argv);
+  const big = (w.store().readKind('ref', { defaults: false }) as Row[]).find((r) => r.key === 'sp:2026-10-05-export/1');
+  assert.deepEqual(Object.keys(big?.fp_reqs as object).sort(), ['*', 'n']);
+  await w.ok(['maintain', 'build']);
+  assert.match((await w.stale()).head, /: 0 of \d+ need re-audit/);
 });
 
 // ---- lib/stale.ts directly ----
@@ -136,25 +158,97 @@ test('reqTextDep: satisfies links of any why to live requirements, sorted by id;
   assert.deepEqual(dep('T-2'), []);
 });
 
-test('computeStale and formatStale: reason reqs with the changed ids, bounded; the JSON entry only gains `reqs`', () => {
+test('computeStale and formatStale: reason reqs with the changed ids, bounded; the JSON entry only gains `reqs` (and `reqsMore` past 20)', () => {
   const texts = new Map<string, string>(Array.from({ length: 25 }, (_, i) => [`R-${String(i).padStart(2, '0')}`, `text ${i}`]));
   const deps = (): StaleDeps => ({ ...NO_IO, reqTexts: (k) => (k === 'T-1' ? [...texts].map(([id, text]) => ({ id, text })) : []) });
   const stamped = refsUpdate(MODEL, [{ key: 'T-1', plans: [], files: {} }, { key: 'T-2', plans: [], files: {} }], deps(), {}, ['T-1', 'T-2']).rows;
   assert.equal(Object.keys(stamped[0]?.fp_reqs as object).length, 25);
-  assert.equal(stamped[1]?.fp_reqs, undefined, 'a ticket that satisfies nothing has no reqs input');
+  assert.deepEqual(stamped[1]?.fp_reqs, {}, 'a ticket that satisfies nothing is stamped empty');
   assert.equal(computeStale(MODEL, stamped as never, deps()).stale.length, 0);
   for (const [id, t] of texts) texts.set(id, `${t} changed`);
   const res = computeStale(MODEL, stamped as never, deps());
   assert.deepEqual(res.stale.map((s) => [s.key, s.reasons]), [['T-1', ['reqs']]]);
   assert.equal(res.stale[0]?.reqs?.length, 20, 'at most 20 ids per entry');
   const json = JSON.parse(formatStale(res, { json: true })) as { stale: Row[] };
-  assert.deepEqual(Object.keys(json.stale[0] as Row).sort(), ['key', 'reasons', 'reqs', 'via']);
-  assert.match(formatStale(res, { list: true }), /^T-1: reqs criteria R-00 R-01 /m);
+  assert.deepEqual(Object.keys(json.stale[0] as Row).sort(), ['key', 'reasons', 'reqs', 'reqsMore', 'via']);
+  assert.match(formatStale(res, { list: true }), /^T-1: reqs criteria R-00, R-01, /m);
   // reqs not checked (no reqTexts): never a reason, and the stamp is kept by a re-stamp
   assert.equal(computeStale(MODEL, stamped as never, NO_IO).stale.length, 0);
   assert.deepEqual(refsUpdate(MODEL, stamped as never, NO_IO, {}, ['T-1']).rows[0]?.fp_reqs, stamped[0]?.fp_reqs);
   // every criterion gone: the stamp names them all, and a re-stamp removes the field
   const none: StaleDeps = { ...NO_IO, reqTexts: () => [] };
   assert.deepEqual(computeStale(MODEL, stamped as never, none).stale.map((s) => s.reasons), [['reqs']]);
-  assert.equal(refsUpdate(MODEL, stamped as never, none, {}, ['T-1']).rows[0]?.fp_reqs, undefined);
+  assert.deepEqual(refsUpdate(MODEL, stamped as never, none, {}, ['T-1']).rows[0]?.fp_reqs, {});
+});
+
+test('a criterion added to a ticket stamped while it satisfied nothing is flagged; a row stamped before 2.4.0 is not', () => {
+  let links: Array<{ id: string; text: string; ref?: string }> = [];
+  const deps = (): StaleDeps => ({ ...NO_IO, reqTexts: () => links });
+  const rows = refsUpdate(MODEL, [{ key: 'T-1', plans: [], files: {} }], deps(), {}, ['T-1']).rows;
+  assert.deepEqual(rows[0]?.fp_reqs, {});
+  links = [{ id: 'R-1', text: 'one', ref: 'AC-1' }];
+  const res = computeStale(MODEL, rows as never, deps());
+  assert.deepEqual(res.stale.map((x) => [x.key, x.reasons, x.reqs, x.reqRefs]), [['T-1', ['reqs'], ['R-1'], { 'R-1': 'AC-1' }]]);
+  assert.match(formatStale(res, { list: true }), /^T-1: reqs criteria AC-1 \(R-1\)$/m);
+  const old = rows.map((r) => { const { fp_reqs: _drop, ...rest } = r; return rest; }); // as 2.3.4 wrote it: no fp_reqs at all
+  assert.equal(computeStale(MODEL, old as never, deps()).stale.length, 0, 'no flood after an upgrade');
+  const up = refsUpdate(MODEL, old as never, deps(), {}, null);
+  assert.deepEqual([up.updated, up.stamped], [[], ['T-1']]);
+  assert.equal(Object.keys(up.rows[0]?.fp_reqs as object).length, 1);
+});
+
+test('a Gherkin step (acceptance line) change is flagged; a criterion without acceptance lines keeps the digest of its text', () => {
+  let acc = ['Given a report', 'When it is exported'];
+  const deps = (a: string[] | undefined): StaleDeps => ({ ...NO_IO, reqTexts: () => [{ id: 'R-1', text: 'Export', ...(a ? { acceptance: a } : {}) }] });
+  const rows = refsUpdate(MODEL, [{ key: 'T-1', plans: [], files: {} }], deps(acc), {}, ['T-1']).rows;
+  acc = ['Given  a report', 'When it is\texported'];
+  assert.equal(computeStale(MODEL, rows as never, deps(acc)).stale.length, 0, 'whitespace in a step');
+  acc = ['Given a report', 'When it is exported twice'];
+  assert.deepEqual(computeStale(MODEL, rows as never, deps(acc)).stale.map((x) => x.reasons), [['reqs']]);
+  const plain = refsUpdate(MODEL, [{ key: 'T-1', plans: [], files: {} }], deps(undefined), {}, ['T-1']).rows;
+  const empty = refsUpdate(MODEL, [{ key: 'T-1', plans: [], files: {} }], deps([]), {}, ['T-1']).rows;
+  assert.deepEqual(plain[0]?.fp_reqs, empty[0]?.fp_reqs, 'no acceptance lines: the text alone');
+});
+
+for (const n of [300, 5000]) {
+  test(`${n} criteria on one ticket: the stamp is one aggregate object that fits a node line, still flags a change, ids not kept`, () => {
+    const texts = Array.from({ length: n }, (_, i) => ({ id: `R-${String(i).padStart(12, '0')}`, text: `t${i}` }));
+    const deps = (): StaleDeps => ({ ...NO_IO, reqTexts: () => texts });
+    const rows = refsUpdate(MODEL, [{ key: 'T-1', plans: [], files: {} }], deps(), {}, ['T-1']).rows;
+    const fp = rows[0]?.fp_reqs as Record<string, unknown>;
+    assert.deepEqual(Object.keys(fp).sort(), ['*', 'n']);
+    assert.equal(fp.n, n);
+    assert.ok(JSON.stringify(rows[0]).length < 8 * 1024, 'the whole ref row fits one 8 KiB line');
+    assert.equal(computeStale(MODEL, rows as never, deps()).stale.length, 0);
+    (texts[n - 1] as { text: string }).text = 'changed';
+    const res = computeStale(MODEL, rows as never, deps());
+    assert.deepEqual(res.stale[0]?.reqs, ['*']);
+    assert.match(formatStale(res, { list: true }), /^T-1: reqs criteria changed \(ids not kept\)$/m);
+  });
+}
+
+test('more than 20 changed criteria print `+N more`, in text and JSON; invisible characters are not a change', () => {
+  const texts = Array.from({ length: 25 }, (_, i) => ({ id: `R-${String(i).padStart(2, '0')}`, text: `text ${i}` }));
+  const deps = (): StaleDeps => ({ ...NO_IO, reqTexts: () => texts });
+  const rows = refsUpdate(MODEL, [{ key: 'T-1', plans: [], files: {} }], deps(), {}, ['T-1']).rows;
+  for (const t of texts) t.text = `${t.text.replace(' ', '\u200B \u2060')}\uFEFF`;
+  assert.equal(computeStale(MODEL, rows as never, deps()).stale.length, 0, 'zero-width characters only');
+  for (const t of texts) t.text = `${t.text} changed`;
+  const res = computeStale(MODEL, rows as never, deps());
+  assert.equal(res.stale[0]?.reqsMore, 5);
+  assert.match(formatStale(res, { list: true }), /R-19 \+5 more$/m);
+  assert.equal((JSON.parse(formatStale(res, { json: true })) as { stale: { reqsMore: number }[] }).stale[0]?.reqsMore, 5);
+});
+
+test('a ticket stale only for reqs does not make its consumers stale; a ticket whose files changed still does', () => {
+  const chain = { tickets: new Map([['T-1', {}], ['T-2', {}], ['T-3', {}]]), prods: new Map<string, string[]>([['T-2', ['T-1']], ['T-3', ['T-2']]]) };
+  let text = 'one', blob = 'b1';
+  const deps = (): StaleDeps => ({ readPlanText: () => null, listFiles: () => ({ 'a.ts': blob }), reqTexts: (k) => (k === 'T-1' ? [{ id: 'R-1', text, ref: 'AC-1' }] : []) });
+  const rows = refsUpdate(chain, ['T-1', 'T-2', 'T-3'].map((key) => ({ key, plans: [], files: key === 'T-1' ? { 'a.ts': 1 } : {} })), deps(), {}, null).rows;
+  assert.equal(computeStale(chain, rows as never, deps()).stale.length, 0);
+  text = 'one, reworded';
+  assert.deepEqual(computeStale(chain, rows as never, deps()).stale.map((x) => [x.key, x.reasons]), [['T-1', ['reqs']]], 'the consumers T-2 and T-3 stay clean');
+  assert.equal(computeStale(chain, rows as never, deps()).clean, 2);
+  blob = 'b2';
+  assert.deepEqual(computeStale(chain, rows as never, deps()).stale.map((x) => [x.key, x.reasons, x.via]), [['T-1', ['files', 'reqs'], null], ['T-2', ['producer_changed'], 'T-1'], ['T-3', ['producer_changed'], 'T-2']]);
 });
