@@ -123,11 +123,16 @@ function fakeHelpers(): { bin: string; log: string } {
   for (const h of ['op', 'security', 'secret-tool']) { fs.writeFileSync(path.join(bin, h), `#!/bin/sh\n{ echo "== ${h}"; env | sed 's/=.*//' | sort; } >> '${log}'\necho 'me@example.invalid:helper-secret-token-1'\n`); fs.chmodSync(path.join(bin, h), 0o755); }
   return { bin, log };
 }
-const helperEnvs = (log: string): Record<string, string[]> => Object.fromEntries(fs.readFileSync(log, 'utf8').split('== ').filter(Boolean).map((b) => { const [h, ...names] = b.trim().split('\n'); return [h as string, names.filter((n) => !['PWD', 'SHLVL', '_', 'OLDPWD', '__CF_USER_TEXT_ENCODING'].includes(n))]; }));
+// Names the child sees that childEnv did not pass: the shell's own (PWD, SHLVL, _, OLDPWD), macOS's (__CF_USER_TEXT_ENCODING), and
+// NODE_V8_COVERAGE, which Node's child_process copies from its own process into every child, even with an explicit `env`, when the test run
+// itself collects coverage (`node --test --experimental-test-coverage`). The test asserts below that the ambient value never has it.
+const ADDED = ['PWD', 'SHLVL', '_', 'OLDPWD', '__CF_USER_TEXT_ENCODING', 'NODE_V8_COVERAGE'];
+const helperEnvs = (log: string): Record<string, string[]> => Object.fromEntries(fs.readFileSync(log, 'utf8').split('== ').filter(Boolean).map((b) => { const [h, ...names] = b.trim().split('\n'); return [h as string, names.filter((n) => !ADDED.includes(n))]; }));
 
 test('the real credential helpers (op, then the keychain helper) are started with the allowlisted environment, not the ambient one', { skip: !posix }, async () => {
   const { bin, log } = fakeHelpers();
   const ambient = { ...AMBIENT, PATH: `${bin}:/usr/bin:/bin`, JIRA_OP_REF: 'op://Private/jira/token', JIRA_API_TOKEN: '' };
+  assert.equal(Object.hasOwn(childEnv('op', { ...ambient, NODE_V8_COVERAGE: '/tmp/cov' }), 'NODE_V8_COVERAGE'), false, 'the allowlist does not pass NODE_V8_COVERAGE; under coverage Node adds it to the child by itself');
   const t = resolveTenant({ cloud_id: 'cloud-a', jql: 'x' } as JiraSettings, '/work/repo', { ...ambient, PLANGRAPH_CONFIG_DIR: tmp() });
   const c = await tenantCredentials(t, proofFor('jira:cloud-a'), ambient, { platform: 'win32' }); // no exec seam: the real runner (win32: no keychain helper, so op is the source)
   assert.equal(c.source, 'generic:op');
