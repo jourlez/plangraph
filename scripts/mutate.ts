@@ -1,7 +1,7 @@
 // Tiny mutation runner: applies a fixed list of one-line source mutations to a COPY of the repo (the working tree is never touched),
 // runs the relevant test files against each, and prints killed/survived counts. A mutation is killed when its tests fail or time out.
 // The mutants run in parallel, one repository copy per worker (scripts/mutate-pool.ts); the report lists survivors in mutant order.
-// Usage: node scripts/mutate.ts [--list] [--jobs N] (default: min(available cores, 4)).
+// Usage: node scripts/mutate.ts [--list] [--stale] [--jobs N] (default: min(available cores, 4)). --stale only checks that every entry still matches its file.
 // Exit 0 when all mutants are killed, 1 when any survived, 2 on a stale mutation, a red baseline or a bad --jobs.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -228,11 +228,11 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ["lib/fetch/jira.ts", "if (bytes > maxBytes) { sync(); return fail('capped', `fetch.max_bytes", "if (false) { sync(); return fail('capped', `fetch.max_bytes", ["test/fetch-jira.test.ts"]],
   ["lib/fetch/jira.ts", "const OVERLAP_MS = 5 * 60 * 1000;", "const OVERLAP_MS = 0;", ["test/fetch-jira.test.ts"]],
   ["lib/fetch/jira.ts", "filter((k) => KEY_RE.test(k)).sort()", "filter((k) => true).sort()", ["test/fetch-jira.test.ts"]],
-  ["lib/fetch/trust.ts", "return Array.isArray(t) && t.every(targetOk) ? t : [];", "return Array.isArray(t) ? t : [];", ["test/fetch-trust.test.ts"]],
+  ["lib/fetch/trust.ts", "const bad = t.findIndex((x) => !targetOk(x));", "const bad = -1;", ["test/fetch-trust.test.ts"]],
   ["lib/fetch/trust.ts", "&& !t.includes('..') && !t.includes('://') && t === t.trim();", "&& !t.includes('://') && t === t.trim();", ["test/fetch-trust.test.ts"]],
   ["lib/fetch/trust.ts", "&& !t.includes('://') && t === t.trim();", "&& !t.includes('..') && t === t.trim();", ["test/fetch-trust.test.ts"]],
-  ["lib/fetch/trust.ts", "[...new Set([...load(root, env), target])].sort()", "[...load(root, env), target].sort()", ["test/fetch-trust.test.ts"]],
-  ["lib/fetch/trust.ts", "writeAtomicSafe(f, `${JSON.stringify({ root: realOf(root), targets: list })}\\n`, { mode: 0o600 });", "writeAtomicSafe(f, `${JSON.stringify({ root: realOf(root), targets: list })}\\n`);", ["test/fetch-trust.test.ts"]],
+  ["lib/fetch/trust.ts", "[...new Set([...cur.targets, c])].sort()", "[...cur.targets, c].sort()", ["test/fetch-trust.test.ts"]],
+  ["lib/fetch/trust.ts", "writeAtomicSafe(f, `${JSON.stringify({ targets: list })}\\n`, { mode: 0o600 });", "writeAtomicSafe(f, `${JSON.stringify({ targets: list })}\\n`);", ["test/fetch-trust.test.ts"]],
   // 1.0 gitsafe spawnLines: the byte cap and the exit handling
   ["lib/gitsafe.ts", "if (total > maxBytes) { fail(", "if (total >= maxBytes) { fail(", ["test/gitsafe-spawn.test.ts"]],
   ["lib/gitsafe.ts", "if (code !== 0) { reject(Object.assign(new Error(`git exited", "if (false) { reject(Object.assign(new Error(`git exited", ["test/gitsafe-spawn.test.ts"]],
@@ -273,14 +273,23 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ["src/commands/resolve.ts", "for (const f of resolved.slice(0, 20))", "for (const f of resolved.slice(0))", ["test/resolve-command.test.ts"]],
   ["src/commands/resolve.ts", "guard: 'soft',", "guard: 'strict',", ["test/resolve-command.test.ts"]],
   ["src/commands/sync-fetch.ts", "return strict && failed ? 1 : 0;", "return 0;", ["test/sync-fetch-command.test.ts"]],
-  ["src/commands/sync-fetch.ts", "if (isTrusted(ctx.root, target, ctx.env)) return true;", "return true;", ["test/sync-fetch-command.test.ts"]],
+  // the trust boundary (2.5.0): the choke point, the gh runner, the trust variables and the config directory inside Claude Code
+  ["src/jira-tenant.ts", "  if (!proofCovers(proof, t.tenant)) throw notTrusted(t, env); // the boundary: nothing below runs for a site that is not trusted\n", "", ["test/trust-boundary.test.ts"]],
+  ["src/fetch-runners.ts", "if (!ok.path.startsWith(`repos/${repo}/`)) return refused('the request is not for the trusted repository');", "", ["test/trust-boundary.test.ts"]],
+  ["lib/trustenv.ts", "return insideClaudeCode(env) ? undefined : env[name];", "return env[name];", ["test/trust-boundary.test.ts"]],
+  ["lib/fetch/trust.ts", "if (realish(dir) === realish(fixed)) return { dir, problem: null };", "if (dir !== '') return { dir, problem: null };", ["test/trust-boundary.test.ts"]],
+  ["lib/fetch/trust.ts", "if (c === null || !isTrusted(c, env, stat)) return null;", "if (c === null) return null;", ["test/trust-boundary.test.ts"]],
+  ["src/fetch-runners.ts", "['api', '--hostname', 'github.com', ...argv.slice(1)], { env: childEnv('gh', env),", "[...argv], { env: { ...env },", ["test/child-env.test.ts"]],
+  ["lib/jira/credentials.ts", "{ env: childEnv(file, env), timeout: 10000,", "{ timeout: 10000,", ["test/child-env.test.ts"]],
+  ["lib/trustenv.ts", "Boolean(env.CLAUDECODE) || Boolean(env.CLAUDE_CODE_ENTRYPOINT);", "Object.keys(env).some((k) => k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_'));", ["test/child-env.test.ts"]],
+  ["src/jira-tenant.ts", "  if (intercept !== null) throw new JiraError('bad_config', intercept);\n", "", ["test/child-env.test.ts"]],
   ["src/commands/sync-fetch.ts", "if (sys !== undefined && !(SYSTEMS as readonly string[]).includes(sys)) throw usage(", "if (false) throw usage(", ["test/sync-fetch-command.test.ts"]],
   ["src/commands/sync-fetch.ts", "ctx.git('--literal-pathspecs', 'ls-files', '--error-unmatch', '--', path.relative(ctx.root, f)); return true;", "return false;", ["test/fetch-security.test.ts"]],
   ["src/commands/sync-fetch.ts", "{ root: ctx.root, mode: 0o600 }); } catch (e) { refuseWrite(e); }", "{ root: ctx.root }); } catch (e) { refuseWrite(e); }", ["test/sync-fetch-command.test.ts"]],
   // review fixes: trust outside the work tree, pinned resume page, linear globs, fenced flow_next, spawnLines line cap, killable index build
   ["lib/fetch/gh.ts", "&& !pg.includes('://')", "&& true", ["test/fetch-security.test.ts"]],
   ["lib/fetch/cursor.ts", "if (tracked?.(f)) return null;", "", ["test/fetch-security.test.ts"]],
-  ["lib/fetch/trust.ts", "readCapped(trustFile(root, env), 1024 * 1024, { follow: false })", "readCapped(trustFile(root, env), 1024 * 1024)", ["test/fetch-security.test.ts"]],
+  ["lib/fetch/trust.ts", "fd = fs.openSync(f, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));", "fd = fs.openSync(f, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));", ["test/fetch-security.test.ts"]],
   ["src/fetch-runners.ts", "path.includes('://') || !GH_PATH.test(path)", "!GH_PATH.test(path)", ["test/fetch-security.test.ts"]],
   ["lib/graph/repo.ts", "if (!LINE_END.test(ch)) nxt[t] = 1;", "nxt[t] = 1;", ["test/glob-linear.test.ts"]],
   ["lib/graph/repo.ts", "if (n % 2) toks.push('*');", "toks.push('*');", ["test/glob-linear.test.ts"]],
@@ -292,14 +301,21 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ["src/commands/refresh.ts", "late = true; child.kill('SIGKILL');", "late = true; child.kill('SIGCONT');", ["test/refresh-budget.test.ts"]],
   ["src/commands/refresh.ts", "f.startsWith(`${prefix}-`)", "false", ["test/refresh-budget.test.ts"]],
   ["src/commands/trust.ts", "  needBrain(ctx);\n", "", ["test/trust-command.test.ts"]],
-  ["src/commands/trust.ts", "catch { throw usage(", "catch { return 2; throw usage(", ["test/trust-command.test.ts"]],
-  ["src/commands/trust.ts", "try { where = recordTrust(ctx.root, target, ctx.env); }", "try { }", ["test/trust-command.test.ts"]],
+  ["src/commands/trust.ts", "catch (e) { const m = String(", "catch (e) { return 2; const m = String(", ["test/trust-command.test.ts"]],
+  ["src/commands/trust.ts", "try { where = recordTrust(target, ctx.env); }", "try { }", ["test/trust-command.test.ts"]],
   // 2.4.0: the takeover counts only label lines that name a stored criterion; the change-impact report fences the data it prints
   ["lib/integrations/superpowers.ts", "return first !== undefined && known.has(first) && (colon", "return first !== undefined && (colon", ["test/takeover-labels.test.ts"]],
   ["lib/docs/generators/impact.ts", "...fencedLines(`requirement:${c.id}`, c.text, 600)", "c.text", ["test/impact.test.ts"]],
   ["src/commands/impact-io.ts", "block: body.length ? fenceBlock('stale-impact', body) : []", "block: body", ["test/impact.test.ts"]],
 ];
 
+// --stale: every entry whose `from` text does not occur exactly once in its file, all of them (the run itself stops at the first), no test run.
+// test/mutate-stale.test.ts runs it, so an entry left behind by an edited line fails the local suite and not only the CI mutation job.
+if (process.argv.includes('--stale')) {
+  const stale = MUTATIONS.filter(([file, from]) => { try { return fs.readFileSync(path.join(ROOT, file), 'utf8').split(from).length !== 2; } catch { return true; } });
+  for (const [f, a] of stale) console.error(`stale mutation (not exactly one match): ${f}: ${a}`);
+  process.exit(stale.length ? 2 : 0);
+}
 if (process.argv.includes('--list')) { for (const [f, a, b] of MUTATIONS) console.log(`${f}: ${a} -> ${b}`); process.exit(0); }
 let jobs = 1;
 try { jobs = parseJobs(process.argv, Math.min(os.availableParallelism(), 4)); } catch (e) { console.error(String((e as Error).message)); process.exit(2); } // as Error: whatever parseJobs threw

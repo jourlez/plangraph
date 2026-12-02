@@ -366,6 +366,7 @@ export const PROBES: Probe[] = [
   // The neutral tenant alias (Task 19): in-process runs of the real commands in a real git repository, a recording exec and a stub fetch.
   { id: 'alias-resolved', run: async () => {
     const w = aliasWorld({ tenant: 'work', cloud_id: 'committed-cloud-1', jql: 'project = COMMITTED' }, (key) => ({ work: { cloud_id: 'probe-cloud-0001', jql: 'project = PRB', credentials: { email_env: 'PROBE_MAIL', token_env: 'PROBE_TOKEN' }, repos: [key] } }));
+    (await lib('lib/fetch/trust.ts')).trust('jira:probe-cloud-0001', w.env); // an approved alias is not enough since 2.5.0: the site is trusted too (in the probe's own temporary directory)
     try {
       const { resolveTenant } = await lib('src/jira-tenant.ts'), env = { ...w.env, PROBE_MAIL: 'p@example.invalid', PROBE_TOKEN: 'probe-token-0123456789' };
       const t = resolveTenant({ tenant: 'work', cloud_id: 'committed-cloud-1', jql: 'project = COMMITTED' }, w.root, env), urls: string[] = [], execCalls: string[] = [];

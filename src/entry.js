@@ -13,13 +13,14 @@
 // directories (lstat: no symlink) owned by this uid; <data> without group or world write (the driver's trust-root rule), the cache without any
 // group or world bit (win32: owner and mode not checked). When NODE_COMPILE_CACHE is set, Node's own behavior is left untouched. Any error
 // or refusal means no cache: it prints nothing, never throws and never changes the exit code (test/compile-cache.test.ts).
-import { nodeSupported, floorMessage, floorTry, floorHookLine } from './floor.js';
+import { nodeSupported, floorMessage, floorTry, floorHookLine, floorConsentLine } from './floor.js';
 
 if (!nodeSupported(process.versions.node)) {
-  const quiet = process.argv.includes('--if-present');
-  if (!quiet) process.stderr.write(`${floorMessage(process.version)}\n${floorTry}\n`);
+  const quiet = process.argv.includes('--if-present'), consent = process.argv[2] === 'maintain' && process.argv[3] === 'consent-hook';
+  if (consent) process.stdout.write(`${floorConsentLine(process.version)}\n`); // the consent hook fails closed: a deny, exit 0
+  else if (!quiet) process.stderr.write(`${floorMessage(process.version)}\n${floorTry}\n`);
   else if (process.argv[2] === 'maintain' && process.argv[3] === 'card') process.stdout.write(`${floorHookLine(process.version)}\n`);
-  process.exitCode = quiet ? 0 : 3;
+  process.exitCode = quiet || consent ? 0 : 3;
 } else if (!(await import('./floor.js')).hookOptedIn(process.argv, process.env)) {
   // The session card (option card = auto) and the prompt hook (prompt_hook = on) are opt-in: unset, empty or any other value exits 0, silent, before anything else loads.
 } else if ((process.argv[2] === 'maintain' && (process.argv[3] === 'refresh' || process.argv[3] === 'hook')) && await (await import('./floor.js')).noPlanDir()) {
@@ -43,6 +44,6 @@ if (!nodeSupported(process.versions.node)) {
       }
     }
   } catch { /* the cache is optional: any error means no cache */ }
-  const { main } = await import('./cli.ts');
-  process.exitCode = await main(process.argv.slice(2), { env: process.env, cwd: process.cwd(), io: { out: (l) => process.stdout.write(`${l}\n`), err: (l) => process.stderr.write(`${l}\n`) } });
+  if (process.argv.length === 4 && process.argv[2] === 'maintain' && process.argv[3] === 'consent-hook') process.stdout.write(`${(await import('./commands/consent.ts')).consentMain()}\n`); // the consent hook, before the CLI loads (no .plangraphrc); extra arguments go to the CLI: a usage error, exit 2, which blocks in PreToolUse
+  else process.exitCode = await (await import('./cli.ts')).main(process.argv.slice(2), { env: process.env, cwd: process.cwd(), io: { out: (l) => process.stdout.write(`${l}\n`), err: (l) => process.stderr.write(`${l}\n`) } });
 }

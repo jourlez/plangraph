@@ -2,14 +2,16 @@
 // The registry lives outside every repository (never committed) and holds NAMES and references only: env var names, an op:// ref or a
 // keychain service. A secret is never stored here. lib/jira.ts stays free of fs; this module does the reading.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { AUTH_MODES, JiraError, dcHostsFromEnv, getCredentialsFor, isAuthMode, parseSiteRegistry, siteHostsFromEnv, validateBase } from '../lib/jira.ts';
 import type { AliasEntry, AuthMode, Exec, JiraCredentials, ProjectEntry, SiteEntry } from '../lib/jira.ts';
-import { ALIAS_RE, isAliasName } from '../lib/jira/registry.ts';
+import { ALIAS_RE, isAliasName, isEnvName, withAliasEntry } from '../lib/jira/registry.ts';
 import { gitCommonDir } from '../lib/gitsafe.ts';
 import { writeAtomicSafe } from '../lib/fsafe.ts';
+import { canonicalTarget, configRoot, isSiteProof, userConfigDir } from '../lib/fetch/trust.ts';
+import type { SiteProof } from '../lib/fetch/trust.ts';
+import { ignoredTrustLine, insideClaudeCode, interceptProblem, trustVar } from '../lib/trustenv.ts';
 
 /** The Jira settings of one project: the committed config.jira block with the user's `projects` entry laid over it. */
 export interface JiraSettings extends ProjectEntry {
@@ -50,16 +52,16 @@ export function resolutionOf(t: Trust): TenantResolution {
 
 const MAX_REGISTRY = 64 * 1024;
 
-/** Directory of the user-level config: PLANGRAPH_CONFIG_DIR, else $XDG_CONFIG_HOME/plangraph, else ~/.config/plangraph. */
+/** Directory of the user-level config: PLANGRAPH_CONFIG_DIR, else $XDG_CONFIG_HOME/plangraph, else ~/.config/plangraph (lib/fetch/trust.ts userConfigDir: one rule with the trust list and the consent tokens). Inside Claude Code only the fixed directory is read or written (configRoot; readRegistryText refuses another one). */
 export function configDir(env: Record<string, string | undefined> = {}): string {
-  if (env.PLANGRAPH_CONFIG_DIR) return path.resolve(String(env.PLANGRAPH_CONFIG_DIR));
-  const base = env.XDG_CONFIG_HOME ? String(env.XDG_CONFIG_HOME) : path.join(env.HOME || os.homedir(), '.config');
-  return path.join(base, 'plangraph');
+  return userConfigDir(env);
 }
 export const registryFile = (env: Record<string, string | undefined> = {}): string => path.join(configDir(env), 'jira-sites.json');
 
 /** Reads the user registry as a trust root: the config directory and the file must belong to the current user and carry no group or world write bit, and the file is opened with O_NOFOLLOW (a symlink is refused) and checked with fstat on the open descriptor. Returns `missing` when there is no file, a fixed one-line `problem` (never any content) when it is refused. */
-function readRegistryText(file: string): { text: string } | { missing: true } | { problem: string } {
+function readRegistryText(file: string, env: Record<string, string | undefined>): { text: string } | { missing: true } | { problem: string } {
+  const root = configRoot(env).problem; // inside Claude Code the environment cannot move the registry: before any file is touched
+  if (root !== null) return { problem: `${root}; jira-sites.json was not read` };
   const posix = process.platform !== 'win32' && typeof process.getuid === 'function';
   const unsafe = (st: fs.Stats): boolean => posix && (st.uid !== (process.getuid as () => number)() || (st.mode & 0o022) !== 0);
   try { const d = fs.statSync(path.dirname(file)); if (!d.isDirectory() || unsafe(d)) return { problem: 'the config directory is not owned by you or is group or world writable; jira-sites.json was not read' }; }
@@ -82,7 +84,7 @@ function readRegistryText(file: string): { text: string } | { missing: true } | 
 export function loadRegistry(env: Record<string, string | undefined> = {}): LoadedRegistry {
   const file = registryFile(env);
   const none = (exists: boolean, problems: string[]): LoadedRegistry => ({ file, exists, reg: Object.create(null), projects: Object.create(null), aliases: Object.create(null), problems });
-  const r = readRegistryText(file);
+  const r = readRegistryText(file, env);
   if ('missing' in r) return none(false, []);
   if ('problem' in r) return none(true, [r.problem]);
   const { reg, projects, aliases, problems } = parseSiteRegistry(r.text);
@@ -93,7 +95,7 @@ export function loadRegistry(env: Record<string, string | undefined> = {}): Load
 export function tenantOf(cfg: JiraSettings = {}, env: Record<string, string | undefined> = {}): string {
   const mode = cfg.auth?.mode || AUTH_MODES.SCOPED;
   if (mode === AUTH_MODES.SCOPED) return String(cfg.cloud_id || '').toLowerCase();
-  const url = env.JIRA_BASE_URL || cfg.base_url;
+  const url = trustVar(env, 'JIRA_BASE_URL') || cfg.base_url;
   try { return new URL(String(url)).host.toLowerCase(); } catch { return ''; }
 }
 
@@ -141,7 +143,7 @@ export function aliasNamed(committed: JiraSettings): string | null {
 export function approveAlias(env: Record<string, string | undefined>, name: string, key: string): void {
   const file = registryFile(env);
   let j: { aliases?: Record<string, { repos?: unknown } | null> } | null;
-  const r = readRegistryText(file);
+  const r = readRegistryText(file, env);
   if (!('text' in r)) throw new JiraError('bad_config', `${file} is missing or refused: ${'problem' in r ? r.problem : 'no such file'}`);
   try { j = JSON.parse(r.text); } catch { throw new JiraError('bad_config', `${file} is not valid JSON`); }
   const e = j && typeof j === 'object' && j.aliases && typeof j.aliases === 'object' && isAliasName(name) && Object.hasOwn(j.aliases, name) ? j.aliases[name] : null;
@@ -152,7 +154,34 @@ export function approveAlias(env: Record<string, string | undefined>, name: stri
   writeAtomicSafe(file, `${JSON.stringify(j, null, 2)}\n`, { mode: 0o600 });
 }
 
-export { AUTH_MODES, ALIAS_RE, isAliasName };
+/**
+ * Writes alias `name` = `entry` into the user's registry file (`plangraph setup connect`): host, query and credential NAMES only, never a
+ * secret. The file is read with the same checks as loadRegistry (owned by you, no group or world write bit, no symlink, at most 64 KiB; a
+ * refused file is never overwritten), rewritten whole with every other key kept (lib/jira/registry.ts withAliasEntry), atomically, mode
+ * 0600; the config directory is created 0700 when missing. A registry that would live inside the repository at `root` is refused: the
+ * repository must not be able to hold its own registry. Returns the file written. @throws JiraError bad_config (nothing written).
+ */
+export function writeAliasEntry(name: string, entry: AliasEntry, root: string, env: Record<string, string | undefined> = {}): string {
+  const { file, text } = prepareAliasEntry(name, entry, root, env);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  writeAtomicSafe(file, text, { mode: 0o600 });
+  return file;
+}
+/** Every check of writeAliasEntry, nothing written: the file and the text it would write. `setup connect` calls it before it asks for consent. @throws JiraError bad_config */
+export function prepareAliasEntry(name: string, entry: AliasEntry, root: string, env: Record<string, string | undefined> = {}): { file: string; text: string } {
+  const file = registryFile(env), dir = path.dirname(file);
+  const real = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+  const inside = (p: string): boolean => { const r = path.relative(real(root), p); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+  if (root && (inside(path.resolve(dir)) || inside(real(dir)))) throw new JiraError('bad_config', `${file} would be inside the repository; your registry must live outside every repository (set PLANGRAPH_CONFIG_DIR elsewhere)`);
+  const r = readRegistryText(file, env);
+  if ('problem' in r) throw new JiraError('bad_config', `${file} was refused: ${r.problem}`);
+  let text: string;
+  try { text = withAliasEntry('text' in r ? r.text : null, name, entry); } catch (e) { throw new JiraError('bad_config', `${file}: ${(e as Error).message}`); }
+  if (Buffer.byteLength(text) > MAX_REGISTRY) throw new JiraError('bad_config', `${file} would be larger than 64 KiB`);
+  return { file, text };
+}
+
+export { AUTH_MODES, ALIAS_RE, isAliasName, isEnvName };
 
 // committed is untrusted at runtime: its auth.mode is checked here, before any credential helper runs (makeClient checks it again).
 /**
@@ -172,7 +201,7 @@ export function resolveTenant(committed: JiraSettings | undefined, root: string,
     else {
       const key = repoKey(root);
       if (!key) aliasProblem = `alias ${named} needs a git repository (its approval is keyed by the repository's common directory); this directory is not one`;
-      else if (!ae.repos?.includes(key)) aliasProblem = `alias ${named} is not approved for this repository; approve it yourself in an interactive terminal (docs/JIRA.md, Approving an alias)`;
+      else if (!ae.repos?.includes(key)) aliasProblem = `alias ${named} is not approved for this repository; only you can approve it: inside Claude Code through the permission dialog (ask Claude to run \`plangraph setup connect ...\` or \`plangraph setup doctor --fix --alias ${named}\`), elsewhere in an interactive terminal (docs/JIRA.md, Approving an alias)`;
       else if (ae.invalid) throw new JiraError('bad_config', `alias ${named}: ${ae.invalid} (${registry.file})`);
       else { alias = named; aliasEntry = ae; }
     }
@@ -184,7 +213,7 @@ export function resolveTenant(committed: JiraSettings | undefined, root: string,
   const mode = raw, tenant = tenantOf(jira, env);
   const aliasDecides = alias !== null && !projectDecides && Boolean(aliasFields.base_url || aliasFields.cloud_id || aliasFields.auth);
   const entry = aliasDecides && aliasCreds ? aliasCreds : tenant && Object.hasOwn(registry.reg, tenant) ? registry.reg[tenant] as SiteEntry : null; // the alias's own credentials names only for the tenant it decided; Object.hasOwn on the same line
-  const pins = String(env.PLANGRAPH_JIRA_SITES || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
+  const pins = String(trustVar(env, 'PLANGRAPH_JIRA_SITES') || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
   const pinned = tenant !== '' && pins.includes(tenant.split(':')[0] as string); // split always returns at least one item
   const dcHosts = dcHostsFromEnv(env);
   // Generic credentials only go where the host is NOT chosen by a committed config (a positive list, so an unknown mode never qualifies):
@@ -197,32 +226,75 @@ export function resolveTenant(committed: JiraSettings | undefined, root: string,
   return res;
 }
 
+/** true when the tenant of `t` was decided by the person's own registry file (an approved alias or a projects entry), not by the committed config. */
+const userDecided = (t: TenantResolution): boolean => t.alias !== null || t.jira.userTenant === true;
+
 /**
- * The credentials for a resolved tenant, bound to it (lib/jira.ts getCredentialsFor). An empty tenant (no cloud id in scoped mode, no usable
+ * The host lists the client checks a base URL against. Outside Claude Code: the environment's (PLANGRAPH_JIRA_DC_HOSTS, PLANGRAPH_JIRA_SITES),
+ * as before. Inside Claude Code PLANGRAPH_JIRA_DC_HOSTS reads as unset (lib/trustenv.ts), so the only Data Center host is the one the
+ * person's own registry decided for this repository; PLANGRAPH_JIRA_SITES still narrows (it can only refuse a site).
+ */
+export function hostLists(t: TenantResolution, env: Record<string, string | undefined> = {}): { dcHosts: string[]; siteHosts: string[] } {
+  const own = insideClaudeCode(env) && t.mode === AUTH_MODES.DATACENTER && userDecided(t) && t.tenant !== '';
+  return { dcHosts: own ? [t.tenant] : dcHostsFromEnv(env), siteHosts: siteHostsFromEnv(env) };
+}
+
+/** true only when `proof` is a proof lib/fetch/trust.ts proveTrusted made for this tenant: `jira:<tenant>`, or `confluence:<tenant>/<space>` (the same site and credentials). */
+export function proofCovers(proof: unknown, tenant: string): proof is SiteProof {
+  const site = tenant ? canonicalTarget(`jira:${tenant}`) : null;
+  return site !== null && isSiteProof(proof) && (proof.target === site || proof.target.startsWith(`confluence:${site.slice('jira:'.length)}/`));
+}
+
+/** The refusal of an untrusted site: the exact command to run. A site the committed config chose is never printed (a repository cannot word the command the person is told to run); a site the person's own registry decided is. */
+function notTrusted(t: TenantResolution, env: Record<string, string | undefined>): JiraError {
+  const site = canonicalTarget(`jira:${t.tenant}`), ignored = ignoredTrustLine(env), tail = ignored === null ? '' : ` (${ignored})`;
+  if (site === null) return new JiraError('not_trusted', `the Jira site of this repository is not a plain host, so it cannot be trusted and no credential was read (see docs/JIRA.md)${tail}`);
+  if (userDecided(t)) return new JiraError('not_trusted', `${site} is not trusted yet on this machine, so no credential was read; to allow it run: plangraph setup trust ${site}${tail}`);
+  const named = isAliasName(t.jira.tenant) ? t.jira.tenant : '<name>';
+  return new JiraError('not_trusted', `the Jira site this repository names is not trusted on this machine, so no credential was read: a repository cannot choose where your credentials go. Connect the site yourself: plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias ${named} (to keep a scoped token instead, name the cloud id in your own jira-sites.json and run plangraph setup trust jira:<your-cloud-id>; docs/JIRA.md)${tail}`);
+}
+
+/**
+ * THE choke point of credentials: the only function of lib/ and src/ that calls a credential getter (lib/jira/credentials.ts), so every
+ * path that attaches a credential to a request passes here (`ingest fetch` for Jira and Confluence, `ingest jira pull`, `ingest jira text`,
+ * any later command; test/trust-boundary.test.ts pins it). It reads NO credential (no environment value, no `op`, no keychain helper) until
+ * `proof` shows the site is trusted: a proof only lib/fetch/trust.ts proveTrusted makes, after isTrusted said yes (this user's trust file
+ * or the organisation allowlist), and only for this tenant. A committed config alone (a cloud id, a host, an alias name) is never enough.
+ * The credentials are bound to the tenant (lib/jira.ts getCredentialsFor). An empty tenant (no cloud id in scoped mode, no usable
  * base_url otherwise) is refused HERE, before any credential helper (op, security, secret-tool) runs: the client would refuse it anyway, so
- * running a helper first only leaks that a pull was tried. The error names what is missing and points to docs/JIRA.md.
+ * running a helper first only leaks that a pull was tried. The error names what is missing and points to docs/JIRA.md. The same holds for a
+ * base URL the client would refuse (a Data Center host that is not allowed) and, inside Claude Code, for a proxy or certificate variable
+ * (lib/trustenv.ts interceptProblem): both are refused before any helper.
  * @param t the decision of resolveTenant
+ * @param proof what proveTrusted returned for `jira:<tenant>` (or `confluence:<tenant>/<space>`); null or anything else is refused (not_trusted)
  * @param opts exec and platform: test seams for the helper calls
  */
-export async function tenantCredentials(t: TenantResolution, env: Record<string, string | undefined> = {}, opts: { exec?: Exec; platform?: string } = {}): Promise<JiraCredentials> {
+export async function tenantCredentials(t: TenantResolution, proof: SiteProof | null, env: Record<string, string | undefined> = {}, opts: { exec?: Exec; platform?: string } = {}): Promise<JiraCredentials> {
   if (t.aliasProblem) throw new JiraError('bad_config', t.aliasProblem); // a named alias that does not resolve never falls back to the committed fields, and no helper runs
+  const baseUrl = trustVar(env, 'JIRA_BASE_URL') || t.jira.base_url;
   if (!t.tenant) {
     if (t.mode === AUTH_MODES.SCOPED) {
-      if (env.JIRA_BASE_URL || t.jira.base_url) throw new JiraError('bad_config', 'scoped mode (the default auth.mode) needs cloud_id; for a site URL alone add "auth": {"mode": "site-token"} (see docs/JIRA.md)');
+      if (baseUrl) throw new JiraError('bad_config', 'scoped mode (the default auth.mode) needs cloud_id; for a site URL alone add "auth": {"mode": "site-token"} (see docs/JIRA.md)');
       throw new JiraError('bad_config', 'scoped mode needs a cloud_id (see docs/JIRA.md)');
     }
     // site-token or datacenter: validateBase names what is wrong with the URL (empty, not absolute, not allowlisted)
-    const url = env.JIRA_BASE_URL || t.jira.base_url;
-    try { validateBase(url, { mode: t.mode, dcHosts: dcHostsFromEnv(env), siteHosts: siteHostsFromEnv(env) }); } catch (e) { throw new JiraError('bad_host', `${(e as Error).message} (see docs/JIRA.md)`); } // validateBase throws only JiraError bad_host
+    try { validateBase(baseUrl, { mode: t.mode, ...hostLists(t, env) }); } catch (e) { throw new JiraError('bad_host', `${(e as Error).message} (see docs/JIRA.md)`); } // validateBase throws only JiraError bad_host
     throw new JiraError('bad_host', `base URL rejected: no host (see docs/JIRA.md)`);
   }
+  if (!proofCovers(proof, t.tenant)) throw notTrusted(t, env); // the boundary: nothing below runs for a site that is not trusted
+  const intercept = interceptProblem(env); // inside Claude Code a proxy or certificate variable could read the token on its way
+  if (intercept !== null) throw new JiraError('bad_config', intercept);
+  // The host check the client makes (lib/jira/client.ts makeClient), made here first: no helper runs for a request that would be refused.
+  const DC_INSIDE = 'inside Claude Code a Data Center host is read only when your own registry names it for this repository (an approved alias or a projects entry: plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias <name>); PLANGRAPH_JIRA_DC_HOSTS is ignored there';
+  try { validateBase(baseUrl || (t.mode === AUTH_MODES.SCOPED ? 'https://api.atlassian.com' : ''), { mode: t.mode, ...hostLists(t, env), ...(insideClaudeCode(env) ? { dcRefusal: DC_INSIDE } : {}) }); }
+  catch (e) { throw new JiraError('bad_host', `${(e as Error).message} (see docs/JIRA.md)`); } // validateBase throws only JiraError bad_host
   const registry: Record<string, SiteEntry> = Object.create(null);
   if (t.entry) registry[t.tenant] = t.entry;
   return getCredentialsFor(t.tenant, { env, registry, allowGeneric: t.allowGeneric, ...opts });
 }
 
-/** What makeClient is given for a resolved tenant. JIRA_BASE_URL overrides base_url; an empty base_url (as `plangraph setup init` writes it) counts as
- * unset, so scoped mode uses the fixed gateway instead of failing with bad_host "empty". */
-export function clientBase(t: TenantResolution, env: Record<string, string | undefined> = {}): { auth: { mode?: unknown } | undefined; cloudId: unknown; baseUrl: string | undefined } {
-  return { auth: t.jira.auth, cloudId: t.jira.cloud_id, baseUrl: env.JIRA_BASE_URL || t.jira.base_url || undefined };
+/** What makeClient is given for a resolved tenant. JIRA_BASE_URL overrides base_url outside Claude Code (inside it reads as unset, lib/trustenv.ts); an empty base_url (as `plangraph setup init` writes it) counts as
+ * unset, so scoped mode uses the fixed gateway instead of failing with bad_host "empty". dcHosts and siteHosts: hostLists. */
+export function clientBase(t: TenantResolution, env: Record<string, string | undefined> = {}): { auth: { mode?: unknown } | undefined; cloudId: unknown; baseUrl: string | undefined; dcHosts: string[]; siteHosts: string[] } {
+  return { auth: t.jira.auth, cloudId: t.jira.cloud_id, baseUrl: trustVar(env, 'JIRA_BASE_URL') || t.jira.base_url || undefined, ...hostLists(t, env) };
 }

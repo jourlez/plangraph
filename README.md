@@ -149,7 +149,7 @@ The plugin declares three options:
 
 The GitHub and local-path installs, `configure`, `update`, `uninstall` and `marketplace remove` above were run with the `claude plugin` CLI of Claude Code 2.1.329 in an isolated configuration. The interactive `/plugin` menu was not exercised for this README.
 
-Adopting it in another project takes one install and one pasted prompt: see [docs/ADOPT.md](docs/ADOPT.md). To run it across many projects (new, expanding, or inherited with or without Jira), paste or point a session at [docs/HANDOFF.md](docs/HANDOFF.md): it carries the playbooks, what to look for, the Jira rules and first-run prompts.
+For a whole team (who connects a tracker, what the administrator sets once, what CI needs, what the consent gate does and does not stop, and the move from 2.4.0), see [docs/TEAM-SETUP.md](docs/TEAM-SETUP.md). Adopting it in another project takes one install and one pasted prompt: see [docs/ADOPT.md](docs/ADOPT.md). To run it across many projects (new, expanding, or inherited with or without Jira), paste or point a session at [docs/HANDOFF.md](docs/HANDOFF.md): it carries the playbooks, what to look for, the Jira rules and first-run prompts.
 
 ## Quickstart
 
@@ -365,13 +365,14 @@ Everything runs as you, unsandboxed, with your permissions. Read the code before
 |---|---|---|---|
 | `node src/entry.js maintain card --if-present --refresh` (timeout 10 s) | the plugin's SessionStart hook | session start, resume, clear, compact and fork, while the plugin is enabled; prints nothing unless the option `card` is `auto` (default `off`) | none |
 | `node src/entry.js maintain hook` (timeout 5 s) | the plugin's UserPromptSubmit hook | each prompt, while the plugin is enabled; exits silently at once unless the option `prompt_hook` is `on` (default `off`); when on, prints at most 200 tokens, once per session per ticket | none |
+| `node src/entry.js maintain consent-hook` (timeout 5 s) | the plugin's PreToolUse hook (Bash, Write, Edit, MultiEdit, NotebookEdit) | before each such tool call, while the plugin is enabled; prints `{}` unless the call grants trust, approves an alias, connects a site or writes a trust file, then asks you in Claude Code's permission dialog; it denies instead in any mode but `default`, `plan` and `acceptEdits` (so in `auto`, `dontAsk`, `bypassPermissions`, with no mode named, and in any mode it does not know); on a Node below the floor it denies every Bash, Write, Edit, MultiEdit and NotebookEdit call. Limit: the gate is best effort, and an agent that clears the `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT` variables, or edits your trust file directly, is not stopped (SECURITY.md) | none |
 | `plangraph`, `plangraph-solve-run` (in `bin/`, on the Bash PATH in Claude Code sessions) | you, or Claude through the Bash tool | when run | none, except the rows below |
 | `git`, with an argument list and no shell | `plangraph` (for example `setup init`, `setup takeover`, `ingest git`, `setup doctor`, `check --stale`, `record fingerprints`, `maintain units`, `ingest plan`) | when those commands run | none |
 | `uv --version` | `plangraph setup doctor` | when run | none |
 | `op read`, `security find-generic-password` (macOS) or `secret-tool lookup` (Linux) | `plangraph ingest jira pull`, `plangraph ingest jira text` | only to read your Jira credential, in that order, when the environment does not hold it | none from plangraph; the helper is your own tool |
-| HTTPS requests from `lib/jira.ts` | `plangraph ingest jira pull`, `plangraph ingest jira text` | only when you run them | `api.atlassian.com`, `<site>.atlassian.net`, or a Data Center host you allow in `PLANGRAPH_JIRA_DC_HOSTS` |
+| HTTPS requests from `lib/jira.ts` | `plangraph ingest jira pull`, `plangraph ingest jira text` | only when you run them, for a site you trusted | `api.atlassian.com`, `<site>.atlassian.net`, or a Data Center host you allow (in a terminal or CI with `PLANGRAPH_JIRA_DC_HOSTS`; inside Claude Code the host your own registry names for the repository) |
 | `uv run --locked --script bin/plangraph-solve`, or a Python venv with `pip install --require-hashes` | `plangraph-solve-run` | when run; packages are downloaded on the first run and cached | first run only: `pypi.org`, `files.pythonhosted.org`; and, if uv must download a Python, `github.com` and `release-assets.githubusercontent.com` |
-| `gh api --method GET ...` | `plangraph ingest fetch` (also in `takeover` without `--no-fetch`, and in `refresh` without `--fast`) | only for a GitHub target you named in `config.json` and trusted with `plangraph setup trust`; your own `gh` token | whatever `gh` contacts (`github.com`); the plugin opens no socket itself |
+| `gh api --hostname github.com --method GET ...` (with an allowlisted environment: no `GH_HOST`, no enterprise token) | `plangraph ingest fetch` (also in `takeover` without `--no-fetch`, and in `refresh` without `--fast`) | only for a GitHub target you named in `config.json` and trusted with `plangraph setup trust`; your own `gh` token | whatever `gh` contacts (`github.com`); the plugin opens no socket itself |
 | `node mcp/entry.js` | Claude Code, from the plugin's `mcp/servers.json`; or your MCP client | only while the plugin option `mcp` is `on` (default `off`, see [docs/MCP.md](docs/MCP.md)) | none |
 
 What the session hook does when `card` is `auto`: if the project has a plangraph index, it prints the plan card; otherwise it prints nothing. It exits 0 and prints nothing on any failure, so it never breaks a session. With `card` off (the default) it prints nothing.
@@ -417,7 +418,7 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 |---|---|---|---|
 | `plangraph ingest` | local facts and plan nodes: `git` (module facts from history into the git-ignored cache), `links` (ticket links from commit and pull request keys), `docs` (decision nodes from ADRs and from decisions-made lists with `D1`-style ids; `K1`-style ids need `decisions.id_pattern`), `requirements` (requirement nodes from a document), `registers` (open items from open-decision register tables), `errata [--as tables]` (conflict findings from errata tables, state `open`; other candidates are leads, not facts), `rules` (cross-cutting rule requirements from a rules file), `history-reqs` (the revisions of each criterion from git; `history-reqs CRITERION [--spec STEM]` prints one), `trace`, `census` | `git\|links\|docs\|requirements\|registers\|errata\|rules\|history-reqs\|trace\|census`, `--repo ID`, `--since DAYS`, `--full`, `--prune` | text |
 | `plangraph ingest plan` | superpowers plan and ledger to tickets, edges, findings and refs (read-only on superpowers files) | `PLAN`, `--ledger FILE\|none`, `--owner NAME --sprint N`, `--reassign` | text |
-| `plangraph ingest fetch` | read-only fetch of the trusted targets named in `config.json` into the git-ignored cache; no targets, nothing to do | `--sys jira\|github\|confluence`, `--full`, `--strict` | file |
+| `plangraph ingest fetch` | read-only fetch of the trusted targets named in `config.json` into the git-ignored cache; no targets, nothing to do. Fetched issues are observations, never tickets: for Jira one line says how many match a plan ticket (by key or by the task's `**Ticket:**` xref), how many are not in the plan, that the plan did not change, and the next commands (`maintain build`, then `check --drift`) | `--sys jira\|github\|confluence`, `--full`, `--strict` | file |
 | `plangraph ingest jira pull` | read-only Jira snapshot (delta by default) | `--out FILE`, `--full` | file |
 | `plangraph ingest jira import` | merge issue JSON fetched elsewhere (for example by the Atlassian connector) into a snapshot; no network, no credentials | `FILE...`, `--out FILE` | file |
 | `plangraph ingest jira text` | full description and comments of tickets as text files (read-only) | `KEY...`, `--out DIR`, `--from-json FILE` | file |
@@ -451,8 +452,9 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 |---|---|---|---|
 | `plangraph setup init` | create the plan directory, config, generic learnings, the `.gitignore` lines and the entity-layout stamp | | text |
 | `plangraph setup takeover` | resumable takeover of an existing project: detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, build, check, map, docs-build, report (census classifies every file and writes the `documents` config key once; docs reads the files the census classified as requirements, decisions, registers and errata, up to 200 requirement documents and 300 plans; rules reads the rules files after links, before trace; trace links plan tasks to criteria; history-reqs reads the revisions of each criterion); checkpoints in `cache/takeover.json`; ends with a gap report that lists every unknown | `--from STEP`, `--skip STEP`, `--no-fetch`, `--json` | text |
-| `plangraph setup doctor` | data format, Node and solver runtime checks (exit 1 on a problem); `--integrations` lists the companion tools that are installed or active (files only) instead | `--fix`, `--integrations` (`-v` adds connector name patterns and a token budget), `--alias A` | none |
-| `plangraph setup trust` | allow `ingest fetch` to read one target with your own credentials, recorded in your own trust list outside the work tree | `SYS:TARGET` | file |
+| `plangraph setup doctor` | data format, Node and solver runtime checks (exit 1 on a problem); `--integrations` lists the companion tools that are installed or active (files only) instead | `--fix`, `--integrations` (`-v` adds connector name patterns and a token budget), `--alias A`, `--consent TOKEN` (added by the consent hook) | none |
+| `plangraph setup trust` | allow `ingest fetch` to read one target with your own credentials, recorded in your own trust list outside the work tree | `SYS:TARGET`, `--consent TOKEN` (added by the consent hook; needed inside Claude Code or without a terminal on stdin) | file |
+| `plangraph setup connect` | connect a tracker in one approved step: trust the site, write the alias (host, query and the NAMES of your credential variables, never a secret) to your own registry, approve it for this repository and leave only `"tenant"` (plus `sprint_field` and `full_reconcile_every`) in the committed `jira` block; all or nothing; each option once; `github` and `confluence` only trust the target | `jira --host H --jql QUERY --alias NAME [--email-env E --token-env T]`, `github --repo OWNER/NAME`, `confluence --host H --space ID`, `--consent TOKEN` (added by the consent hook) | file |
 | `plangraph setup githooks` | write the post-commit, post-merge, post-checkout and post-rewrite scripts into `.githooks/` and print how to enable them; never changes git config | `--dry-run`, `--pre-commit` | file |
 | `plangraph setup uninstall` | undo what `setup init` and `setup githooks` added: unmodified `.githooks/` scripts and the `.gitignore` lines the plugin wrote; after confirmation the local cache, the index and the staging directory; never deletes `nodes/`, `events/`, `runs/`, `schedules/`, `config.json` or `format.json` | `--yes` | file (risk: destructive) |
 
@@ -470,6 +472,7 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 | `plangraph maintain units` | audit units (bundles plus input lists) for agents, with a cost preview; `--bundle` prints one ticket per section instead | `--stale` or `--keys A,B`, `--size N`, `--text DIR`, `--out DIR`, `--jira SNAPSHOT`, `--bundle KEY...` | file |
 | `plangraph maintain card` | write or print the short plan summary for a session start | `--write` (`CARD.md`), `--line` (one line), `--refresh` | file |
 | `plangraph maintain hook` | the UserPromptSubmit hook: reads the hook JSON on stdin and prints owner and blockers of a ticket named in the prompt, once per session, at most 200 tokens | | file |
+| `plangraph maintain consent-hook` | the PreToolUse hook: reads the hook JSON on stdin and asks the person (Claude Code's permission dialog) before trust is granted, an alias approved, a site connected or a trust file written; denies in any mode but `default`, `plan` and `acceptEdits`, including a mode it does not know | | none |
 
 **Help.** `plangraph explain [COMMAND]` prints what each command does, from the registry: options, arguments, what it writes, exit codes. It writes nothing.
 
@@ -523,7 +526,7 @@ Every skill pre-approves only read-only `plangraph` commands. The one exception 
 | `owner_of_decisions`, `open_items` | owner and rules for open items ([docs/OPENITEMS.md](docs/OPENITEMS.md)) | not set |
 | `regime_changes` | sprints where the team changed, for the forecast ([docs/FORECAST.md](docs/FORECAST.md)) | not set |
 
-`config.json` is committed and treated as untrusted: it can never make plangraph run a command, and it cannot aim a Jira credential at an arbitrary host.
+`config.json` is committed and treated as untrusted: it can never make plangraph run a command, and it cannot aim a Jira credential at an arbitrary host: no credential is read for a site you did not trust yourself.
 
 ### Plan directory
 
@@ -539,9 +542,9 @@ Every skill pre-approves only read-only `plangraph` commands. The one exception 
 | `CLAUDE_PLUGIN_DATA` | data directory for the Node compile cache and the solver venv (set by Claude Code; default `~/.cache/plangraph`) |
 | `JIRA_EMAIL`, `JIRA_API_TOKEN` | Jira credential from your shell |
 | `JIRA_OP_REF` | 1Password reference (`op://vault/item/field`) for the token |
-| `JIRA_BASE_URL` | overrides `jira.base_url` for site tokens |
-| `PLANGRAPH_JIRA_SITES` | pins the `*.atlassian.net` sites a site token may reach |
-| `PLANGRAPH_JIRA_DC_HOSTS` | allowlist of Data Center hosts (never read from the repository) |
+| `JIRA_BASE_URL` | overrides `jira.base_url` for site tokens (ignored inside Claude Code) |
+| `PLANGRAPH_JIRA_SITES` | pins the `*.atlassian.net` sites a site token may reach (inside Claude Code it only narrows) |
+| `PLANGRAPH_JIRA_DC_HOSTS` | allowlist of Data Center hosts (never read from the repository; ignored inside Claude Code, where the host of your own registry counts) |
 | `SOURCE_DATE_EPOCH` | fixed clock for every printed or stored date, for reproducible output |
 
 ### Exit codes
@@ -581,7 +584,8 @@ Every error prints `error: ...` on stderr and a last line `try: <exact command>`
    - environment: `export JIRA_EMAIL=you@example.com JIRA_API_TOKEN=...`, typed in your own shell;
    - 1Password: `export JIRA_OP_REF=op://Vault/Jira/token`;
    - OS keychain: on macOS `security add-generic-password -s plangraph-jira -a "$JIRA_EMAIL" -w`, on Linux `secret-tool store --label plangraph-jira service plangraph-jira`.
-4. Run `plangraph ingest jira pull --out snapshot.jsonl`.
+4. Trust the site once, on your own machine: `plangraph setup trust jira:<cloud id>` (or `plangraph setup connect jira --host H --jql QUERY --alias NAME`, which also keeps the host out of the repository). Without it the pull reads no credential and names this step.
+5. Run `plangraph ingest jira pull --out snapshot.jsonl`.
 
 The credential is never written to a file, logged, or accepted as a command-line argument. Requests are HTTPS only, to a fixed host rule, through a read-only method and path allowlist, and redirects are never followed. For one or a few tickets, use the Atlassian connector instead (no token at all); [docs/JIRA.md](docs/JIRA.md) has a slim `getJiraIssue` call shape (marked unverified) and the bulk rule.
 

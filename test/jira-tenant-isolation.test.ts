@@ -1,7 +1,9 @@
 // Credential isolation between Jira tenants, end to end: resolveTenant decides, getCredentialsFor binds, makeClient sends (a stub fetch counts
 // requests). GENERIC credentials (JIRA_EMAIL/JIRA_API_TOKEN, JIRA_OP_REF, the generic keychain item) must never reach a host chosen only by a
 // committed (untrusted) config, and a hostile auth.mode must be refused before any credential helper runs. Synthetic names only.
+import { outsideClaudeCode } from './helpers/outside-claude.ts';
 import { test } from 'node:test';
+import { proofFor } from './helpers/site-proof.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,6 +26,8 @@ function cfgEnv(obj?: unknown): Record<string, string> {
   return { PLANGRAPH_CONFIG_DIR: dir };
 }
 
+/** The trust proof of a tenant (null when it has no trustable form: tenantCredentials then refuses with not_trusted). */
+const trusted = (tenant: string) => { try { return proofFor(`jira:${tenant}`); } catch { return null; } };
 interface Attempt { t: TenantResolution | null; source: string; outcome: string; message: string; hits: string[]; calls: string[] }
 /** The jira-pull path of src/commands/audit.ts (jiraClient + verify) with a recording exec and a counting fetch. */
 async function attempt(committed: unknown, env: Record<string, string>): Promise<Attempt> {
@@ -33,7 +37,7 @@ async function attempt(committed: unknown, env: Record<string, string>): Promise
   let t: TenantResolution | null = null, source = '', outcome = 'ok', message = '';
   try {
     t = resolveTenant(committed as JiraSettings, ROOT, env); // untrusted committed JSON under test: resolveTenant must test every field
-    const creds = await tenantCredentials(t, env, { exec, platform: 'darwin' });
+    const creds = await tenantCredentials(t, trusted(t.tenant), env, { exec, platform: 'darwin' }); // the site is trusted here: this file tests the layer below (which credentials a trusted site gets)
     source = creds.source;
     const client = makeClient({ baseConfig: clientBase(t, env), creds, fetchImpl, dcHosts: dcHostsFromEnv(env), siteHosts: siteHostsFromEnv(env) });
     await client.verify();
@@ -160,7 +164,7 @@ test('plangraph ingest jira pull with no tenant configured runs no credential he
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-iso-cli-'))), bin = path.join(root, 'fakebin'), log = path.join(root, 'helper.log');
   fs.mkdirSync(bin);
   for (const h of ['op', 'security', 'secret-tool']) { fs.writeFileSync(path.join(bin, h), `#!/bin/sh\necho "${h} $*" >> '${log}'\nexit 1\n`); fs.chmodSync(path.join(bin, h), 0o755); }
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, HOME: root, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: path.join(root, '.data'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', JIRA_EMAIL: 'me@example.invalid', JIRA_OP_REF: 'op://Private/jira/generic', JIRA_API_TOKEN: '', ...cfgEnv() };
+  const env = { ...outsideClaudeCode(), PATH: `${bin}:${process.env.PATH ?? ''}`, HOME: root, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: path.join(root, '.data'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', JIRA_EMAIL: 'me@example.invalid', JIRA_OP_REF: 'op://Private/jira/generic', JIRA_API_TOKEN: '', ...cfgEnv() };
   try {
     execFileSync('git', ['init', '-q'], { cwd: root, env });
     const plangraph = path.join(import.meta.dirname, '../bin/plangraph');

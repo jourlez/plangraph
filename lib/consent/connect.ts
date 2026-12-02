@@ -1,0 +1,69 @@
+// lib/consent/connect.ts: what `plangraph setup connect` approves, computed by ONE function for both sides of the consent token: the hook
+// (lib/consent/classify.ts, from the words of the command) and the command (src/commands/connect.ts, from its parsed options). The subject
+// is the canonical trust target (lib/fetch/trust.ts canonicalTarget: the host lower-cased, without a trailing dot or the default port 443)
+// and, for Jira, the alias name, so `--host EcoWork.atlassian.net.` and `--host ecowork.atlassian.net` bind the same token.
+// connectProblem holds the other checks of the command that are pure (options allowed per kind, the query, the credential NAMES), so the
+// hook mints no token for a command the command would refuse before it spends the token.
+// Layering: lib/consent imports lib/jira/registry.ts (isAliasName, isEnvName). That module is pure (no fs, no network, no process); keep
+// it that way, or move the two name checks out of lib/jira.
+import { canonicalTarget, REPO_RE } from '../fetch/trust.ts';
+import { isAliasName, isEnvName } from '../jira/registry.ts';
+
+/** The options of `setup connect` that decide where the credentials go (the query and the credential names do not). */
+export interface ConnectOptions { host?: unknown; alias?: unknown; repo?: unknown; space?: unknown }
+/** The canonical trust target and, for Jira, the alias name. */
+export interface ConnectSubject { target: string; alias?: string }
+
+const HOST_RE = /^[a-z0-9](?:[a-z0-9.-]{0,120}[a-z0-9])?(?::\d{1,5})?$/; // the registry's host shape (lib/jira/registry.ts)
+const SPACE_RE = /^\d{1,20}$/; // ingest fetch reads a numeric Confluence space id
+
+/** The canonical host of `h` for system `sys`, or null when it is not a plain host (no path, no URL, no `..`). */
+function connectHost(sys: 'jira' | 'confluence', h: unknown): string | null {
+  if (typeof h !== 'string' || h.includes('/') || h.includes('@')) return null;
+  const c = canonicalTarget(`${sys}:${h}`), host = c === null ? '' : c.slice(sys.length + 1);
+  return HOST_RE.test(host) ? host : null;
+}
+
+/** What `setup connect KIND` with these options approves, or null when a needed option is missing or malformed. */
+export function connectSubject(kind: unknown, o: ConnectOptions): ConnectSubject | null {
+  if (kind === 'jira') { const h = connectHost('jira', o.host); return h !== null && isAliasName(o.alias) ? { target: `jira:${h}`, alias: o.alias } : null; }
+  if (kind === 'github') { const r = typeof o.repo === 'string' && REPO_RE.test(o.repo) && !o.repo.includes('..') ? canonicalTarget(`github:${o.repo}`) : null; return r === null ? null : { target: r }; }
+  if (kind === 'confluence') { const h = connectHost('confluence', o.host); return h !== null && typeof o.space === 'string' && SPACE_RE.test(o.space) ? { target: `confluence:${h}/${o.space}` } : null; }
+  return null;
+}
+
+/** The subject text of the consent action (`connect <subject>`): the target, then the alias when there is one. */
+export const connectBinding = (s: ConnectSubject): string => (s.alias === undefined ? s.target : `${s.target} ${s.alias}`);
+
+/** The options each kind takes (besides --consent and the global ones). The command and the hook read this one table. */
+const CONNECT_ALLOWED: Readonly<Record<string, readonly string[]>> = Object.freeze({ jira: ['host', 'alias', 'jql', 'email-env', 'token-env'], github: ['repo'], confluence: ['host', 'space'] });
+export const CONNECT_OPTIONS: readonly string[] = Object.freeze(['host', 'alias', 'jql', 'email-env', 'token-env', 'repo', 'space']);
+const MAX_JQL = 2000; // the registry keeps a field of at most 2000 characters (lib/jira/registry.ts)
+// Known token prefixes (Atlassian, GitHub, GitLab, Slack), a run of 32 or more hex digits, and long mixed-case strings with digits: a secret
+// pasted where a NAME belongs.
+const TOKEN_PREFIX = /^(?:ATATT|ATCTT|ATBB|ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat|xox[abprs])/i;
+const looksSecret = (s: string): boolean => TOKEN_PREFIX.test(s) || /[0-9a-fA-F]{32,}/.test(s) || (s.length >= 20 && /[a-z]/.test(s) && /[A-Z]/.test(s) && /\d/.test(s));
+
+/**
+ * Why `setup connect KIND` would refuse these option values (one line that never echoes a value), or null. `o` holds the given options by
+ * name (`host`, `jql`, `email-env`, ...). The checks are pure: the subject (connectSubject) and what needs the file system (the registry,
+ * config.json, the git repository) are checked elsewhere.
+ */
+export function connectProblem(kind: string, o: Readonly<Record<string, string | undefined>>): string | null {
+  const allowed = Object.hasOwn(CONNECT_ALLOWED, kind) ? CONNECT_ALLOWED[kind] as readonly string[] : null;
+  if (!allowed) return 'connect needs jira, github or confluence: plangraph setup connect jira --host H --jql QUERY --alias NAME';
+  for (const k of CONNECT_OPTIONS) if (o[k] !== undefined && !allowed.includes(k)) return `connect ${kind} does not take --${k}`;
+  if (kind !== 'jira') return null;
+  const jql = typeof o.jql === 'string' ? o.jql.trim() : '';
+  if (!jql) return 'connect jira needs --jql QUERY (a JQL filter such as "project = ABC"); the query is kept in your own registry, not in the repository';
+  if (jql.length > MAX_JQL || /[\x00-\x1f\x7f]/.test(jql)) return `--jql: at most ${MAX_JQL} characters on one line`;
+  if (/\border\s+by\b/i.test(jql)) return '--jql: give a filter without ORDER BY (ingest fetch orders the query itself)';
+  const email = o['email-env'], token = o['token-env'];
+  if ((email === undefined) !== (token === undefined)) return '--email-env and --token-env go together: the NAMES of the two environment variables that hold your Jira email and API token';
+  for (const [flag, x] of [['--email-env', email], ['--token-env', token]] as const) {
+    if (x === undefined) continue;
+    if (looksSecret(x)) return `${flag} takes the NAME of an environment variable, never the secret itself; this value looks like a token and was not written anywhere. Revoke it if it was a real token`;
+    if (!isEnvName(x)) return `${flag} takes the NAME of an environment variable (letters, digits and _, not starting with a digit), never a secret`;
+  }
+  return null;
+}

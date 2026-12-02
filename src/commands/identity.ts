@@ -39,11 +39,14 @@ function identity(ctx: Ctx, args: Args<{ sys?: string }>): number {
   const map = identityMapOf(ctx), obs = observed(ctx, args.values.sys).filter((o) => map.byRef[o.ref] === undefined);
   const props = proposeIdentities(obs, people), got = new Set(props.map((p) => p.ref));
   const ambiguous = obs.filter((o) => !got.has(o.ref) && (matchIdentity(o.display, people)?.persons.length ?? 0) > 1);
-  ctx.io.out(`${props.length} proposed, ${ambiguous.length} ambiguous`);
-  const lines = [...props.map((p) => `${oneLine(p.ref, 120)} ${oneLine(p.person, 60)} ${p.conf} ${p.why}`), ...ambiguous.map((o) => `${oneLine(o.ref, 120)} ambiguous`)];
+  // an assignee that matches no plan person (a fetched tracker's people before the plan names them) is a people candidate, not dropped
+  const amb = new Set(ambiguous.map((o) => o.ref)), unmatched = obs.filter((o) => !got.has(o.ref) && !amb.has(o.ref));
+  ctx.io.out(`${props.length} proposed, ${ambiguous.length} ambiguous${unmatched.length ? `, ${unmatched.length} unmatched` : ''}`);
+  const lines = [...props.map((p) => `${oneLine(p.ref, 120)} ${oneLine(p.person, 60)} ${p.conf} ${p.why}`), ...ambiguous.map((o) => `${oneLine(o.ref, 120)} ambiguous`), ...unmatched.map((o) => `${oneLine(o.ref, 120)} no match`)];
   if (lines.length) ctx.io.outBlock(fenceBlock('proposals', lines.slice(0, MAX_LINES)));
   if (lines.length > MAX_LINES) ctx.io.out(`truncated ${lines.length - MAX_LINES}`);
   if (props.length) ctx.io.out('apply with: plangraph record link person REF PERSON');
+  if (unmatched.length) ctx.io.out('add the person, or map it: plangraph record link person REF PERSON');
   return 0;
 }
 

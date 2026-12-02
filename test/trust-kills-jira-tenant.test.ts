@@ -2,6 +2,7 @@
 // the mutants of the trust-root run: the 64 KiB edge, symlink and non-file refusals with their exact reasons, the exact rewrite of the file on
 // approval (2-space JSON, mode 0600, other content kept, once only), and refusals that name the file. Real files in a scratch directory.
 // NOT covered: tenant resolution (test/jira-tenants.test.ts, test/jira-tenant-isolation.test.ts, test/jira-alias.test.ts).
+import { proofFor } from './helpers/site-proof.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -138,7 +139,7 @@ const hand = (over: Partial<TenantResolution> & { jira?: Record<string, unknown>
 test('tenantCredentials: an empty tenant is refused before any helper, with the reason for its mode', async () => {
   const calls: string[] = [];
   const exec = async (f: string) => { calls.push(f); throw new Error('no'); };
-  const t = (r: TenantResolution, env: Record<string, string> = {}) => tenantCredentials(r, env, { exec, platform: 'darwin' });
+  const t = (r: TenantResolution, env: Record<string, string> = {}) => tenantCredentials(r, null, env, { exec, platform: 'darwin' });
   await assert.rejects(() => t(hand({ aliasProblem: 'alias x is not approved' })), bad('bad_config', 'alias x is not approved'));
   await assert.rejects(() => t(hand({})), bad('bad_config', 'scoped mode needs a cloud_id (see docs/JIRA.md)'));
   await assert.rejects(() => t(hand({ jira: { base_url: 'https://a.atlassian.net' } })), bad('bad_config', 'scoped mode (the default auth.mode) needs cloud_id; for a site URL alone add "auth": {"mode": "site-token"} (see docs/JIRA.md)'));
@@ -156,13 +157,13 @@ test('tenantCredentials: an empty tenant is refused before any helper, with the 
 test('tenantCredentials: the registry entry is bound to the tenant, generic credentials only when allowed; clientBase prefers the environment URL', async () => {
   const exec = async () => { throw new Error('no'); };
   const entry = { token_env: 'MY_T' };
-  const c = await tenantCredentials(hand({ tenant: 'acme.atlassian.net', mode: 'site-token', entry }), { MY_T: 'tok-for-the-tenant-123', JIRA_EMAIL: 'a@b.co' }, { exec, platform: 'win32' });
+  const c = await tenantCredentials(hand({ tenant: 'acme.atlassian.net', mode: 'site-token', jira: { base_url: 'https://acme.atlassian.net' }, entry }), proofFor('jira:acme.atlassian.net'), { MY_T: 'tok-for-the-tenant-123', JIRA_EMAIL: 'a@b.co' }, { exec, platform: 'win32' });
   assert.equal(c.source, 'registry acme.atlassian.net:env');
-  await assert.rejects(() => tenantCredentials(hand({ tenant: 'acme.atlassian.net', mode: 'site-token', entry: null }), { JIRA_EMAIL: 'a@b.co', JIRA_API_TOKEN: 'generic-token-12345' }, { exec, platform: 'win32' }), bad('no_credentials', /^no credentials bound to acme\.atlassian\.net/));
-  const g = await tenantCredentials(hand({ tenant: 'acme.atlassian.net', mode: 'site-token', allowGeneric: true }), { JIRA_EMAIL: 'a@b.co', JIRA_API_TOKEN: 'generic-token-12345' }, { exec, platform: 'win32' });
+  await assert.rejects(() => tenantCredentials(hand({ tenant: 'acme.atlassian.net', mode: 'site-token', jira: { base_url: 'https://acme.atlassian.net' }, entry: null }), proofFor('jira:acme.atlassian.net'), { JIRA_EMAIL: 'a@b.co', JIRA_API_TOKEN: 'generic-token-12345' }, { exec, platform: 'win32' }), bad('no_credentials', /^no credentials bound to acme\.atlassian\.net/));
+  const g = await tenantCredentials(hand({ tenant: 'acme.atlassian.net', mode: 'site-token', jira: { base_url: 'https://acme.atlassian.net' }, allowGeneric: true }), proofFor('jira:acme.atlassian.net'), { JIRA_EMAIL: 'a@b.co', JIRA_API_TOKEN: 'generic-token-12345' }, { exec, platform: 'win32' });
   assert.equal(g.source, 'generic:env');
   const t = hand({ jira: { auth: { mode: 'site-token' }, cloud_id: 'c', base_url: 'https://file.example' } });
-  assert.deepEqual(clientBase(t), { auth: { mode: 'site-token' }, cloudId: 'c', baseUrl: 'https://file.example' });
+  assert.deepEqual(clientBase(t), { auth: { mode: 'site-token' }, cloudId: 'c', baseUrl: 'https://file.example', dcHosts: [], siteHosts: [] });
   assert.equal(clientBase(t, { JIRA_BASE_URL: 'https://env.example' }).baseUrl, 'https://env.example');
   assert.equal(clientBase(hand({ jira: { base_url: '' } })).baseUrl, undefined);
   assert.equal(clientBase(hand({ jira: {} }), { JIRA_BASE_URL: '' }).baseUrl, undefined);

@@ -1,0 +1,2 @@
+# Not shipped in the release tarball (git archive): build plans of this repository, kept in git for the record.
+/docs/superpowers/ export-ignore

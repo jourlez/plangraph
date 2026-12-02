@@ -35,7 +35,7 @@ test('identity refuses an index built by an older plangraph', async () => {
   await assert.rejects(async () => call(idCmds, 'identity', w.ctx, ['propose']), (e: unknown) => e instanceof PlangraphError && /older plangraph/.test(e.message));
 });
 
-test('identity propose skips rows it cannot read, names ambiguous assignees, ignores unmatched ones and caps the list at 200 lines', async () => {
+test('identity propose skips rows it cannot read, names ambiguous assignees, lists unmatched ones last as people candidates and caps the list at 200 lines', async () => {
   const many = Array.from({ length: 201 }, (_, i) => ({ sys: 'jira:acme', fields: { assignee: `Sam ${i}` } }));
   const rows = [
     { sys: 'jira:acme', fields: '{not json' }, { sys: 'jira:acme', fields: '"text"' }, { sys: 'jira:acme', fields: JSON.stringify({ assignee: '  ' }) },
@@ -44,16 +44,18 @@ test('identity propose skips rows it cannot read, names ambiguous assignees, ign
   ];
   const w = idWorld(rows);
   assert.equal(await call(idCmds, 'identity', w.ctx, ['propose']), 0);
-  assert.match(w.out[0] as string, /^3 proposed, 201 ambiguous$/);
+  assert.match(w.out[0] as string, /^3 proposed, 201 ambiguous, 1 unmatched$/);
   assert.ok(w.out.some((l) => /^jira:acme:Sam 0 ambiguous$/.test(l)));
-  assert.ok(w.out.includes('truncated 4'), w.out.slice(-3).join('|'));
-  assert.ok(!w.out.some((l) => l.includes('Zed Nobody')));
+  assert.ok(w.out.includes('truncated 5'), w.out.slice(-3).join('|'));
+  assert.ok(!w.out.some((l) => l.includes('Zed Nobody')), 'the unmatched line comes last and is past the 200-line cap');
   const only = idWorld(rows);
   assert.equal(await call(idCmds, 'identity', only.ctx, ['propose'], { sys: 'jira' }), 0);
   assert.ok(!only.out.some((l) => /^gh:/.test(l)));
   const small = idWorld([{ sys: 'jira', fields: { assignee: 'Zed Nobody' } }]);
   await call(idCmds, 'identity', small.ctx, ['propose']);
-  assert.deepEqual(small.out, ['0 proposed, 0 ambiguous']);
+  assert.equal(small.out[0], '0 proposed, 0 ambiguous, 1 unmatched');
+  assert.ok(small.out.includes('jira:Zed Nobody no match'), small.out.join('|'));
+  assert.equal(small.out.at(-1), 'add the person, or map it: plangraph record link person REF PERSON');
 });
 
 test('identity list says 0 mapped for an empty map and lists several entries in order', async () => {

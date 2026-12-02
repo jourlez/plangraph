@@ -75,7 +75,7 @@ Tokenizer: est tok is an estimate, ceil(chars/4) x calibration factor 1 (test/to
 | output (no ground-truth check) | bytes | est tok |
 |---|--:|--:|
 | card (session start, printed once per session) | 452 | 113 |
-| explain | 1085 | 272 |
+| explain | 1123 | 281 |
 | explain try | 564 | 141 |
 | ticket T-1200 -v | 2623 | 656 |
 

@@ -1,0 +1,5 @@
+$ plangraph maintain consent-hook
+exit: 0
+--- stdout
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"plangraph is about to trust the site jira:fake.example: approving lets plangraph send your credentials to the site jira:fake.example, from the repository folder /work/repo. Approve only if you started this and you know the site."}}
+--- stderr

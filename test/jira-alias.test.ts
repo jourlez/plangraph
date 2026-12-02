@@ -2,6 +2,8 @@
 // keeps the company host out of the repository; each person binds the alias in their own jira-sites.json, and an alias resolves only for a
 // repository the user approved in an interactive terminal. Every trust decision has an attack test: a recording exec counts credential-helper
 // calls and a stub fetch counts requests, through the production wiring (makeContext({ exec, fetch, stdin }) and main).
+import { trust } from '../lib/fetch/trust.ts';
+import './helpers/account-home.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -15,6 +17,8 @@ import { resolveTenant, repoKey, effectiveJira } from '../src/jira-tenant.ts';
 import { JiraError, parseSiteRegistry } from '../lib/jira.ts';
 import { ALIAS_RE } from '../lib/jira/registry.ts';
 import { PROBES } from '../scripts/baseline.ts';
+import { mintConsentToken, consentAction } from '../lib/consent/token.ts';
+import { consentHook } from '../src/commands/consent.ts';
 import type { ContextOptions, Stdin } from '../src/context.ts';
 import type { JiraSettings } from '../src/jira-tenant.ts';
 import type { Exec, FetchLike } from '../lib/jira.ts';
@@ -38,8 +42,9 @@ const OTHER_KEY = 'ab'.repeat(32);
 const CLOUD = 'work-cloud-0001';
 const alias = (root: string | null, over: Record<string, unknown> = {}) => ({ cloud_id: CLOUD, jql: 'project = WORK', credentials: { email_env: 'WORK_MAIL', token_env: 'WORK_TOKEN' }, ...(root ? { repos: [keyOf(root)] } : {}), ...over });
 /** A user config dir holding jira-sites.json. */
-function cfgDir(obj: unknown): string { const d = tmp(); fs.writeFileSync(path.join(d, 'jira-sites.json'), typeof obj === 'string' ? obj : JSON.stringify(obj)); return d; }
-const envFor = (cfg: string, extra: Record<string, string> = {}): Record<string, string> => { const h = tmp(); return { PATH: process.env.PATH as string, HOME: h, CLAUDE_PLUGIN_DATA: path.join(h, 'data'), PLANGRAPH_CONFIG_DIR: cfg, ...extra }; };
+function cfgDir(obj: unknown): string { const d = path.join(tmp(), '.config', 'plangraph'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'jira-sites.json'), typeof obj === 'string' ? obj : JSON.stringify(obj)); return d; }
+// HOME is the directory that holds this config dir as `.config/plangraph`: the one place read inside Claude Code (lib/fetch/trust.ts configRoot)
+const envFor = (cfg: string, extra: Record<string, string> = {}): Record<string, string> => { const h = path.resolve(cfg, '..', '..'); return { PATH: process.env.PATH as string, HOME: h, CLAUDE_PLUGIN_DATA: path.join(h, 'data'), PLANGRAPH_CONFIG_DIR: cfg, ...extra }; };
 function recorders() {
   const execCalls: string[] = [], urls: string[] = [], auth: string[] = [];
   const exec: Exec = async (file, args) => { execCalls.push([file, ...args].join(' ')); throw new Error('no helper item'); };
@@ -68,7 +73,11 @@ test('an alias supplies site, jql and credentials names', async () => {
   const t = resolveTenant({ tenant: 'work' }, root, env);
   assert.deepEqual([t.alias, t.aliasMissing, t.aliasProblem, t.tenant, t.jira.jql, t.jira.userTenant, t.allowGeneric], ['work', false, null, CLOUD, 'project = WORK', true, true]);
   assert.deepEqual(t.entry, { email_env: 'WORK_MAIL', token_env: 'WORK_TOKEN' });
-  const r = recorders(), res = await pull(root, env, r);
+  const r = recorders(), before = await pull(root, env, r);
+  assert.equal(before.code, 3, 'an approved alias is not enough: the site must be trusted too'); assert.match(before.text, new RegExp(`plangraph setup trust jira:${CLOUD}$`, 'm'));
+  assert.deepEqual([r.urls, r.execCalls], [[], []], 'no request and no credential helper before trust');
+  trust(`jira:${CLOUD}`, env);
+  const res = await pull(root, env, r);
   assert.equal(res.code, 0, res.text);
   assert.ok(r.urls.length > 0 && r.urls.every((u) => u.startsWith(`https://api.atlassian.com/ex/jira/${CLOUD}/`)), r.urls.join());
   assert.ok(r.auth.every((a) => Buffer.from(a.replace('Basic ', ''), 'base64').toString() === 'me@example.invalid:work-secret-token'));
@@ -173,14 +182,14 @@ test('jira.tenant "__proto__", "constructor", "toString", "Work", "a b" are exit
   assert.deepEqual(r.execCalls, []); assert.deepEqual(r.urls, []);
 });
 
-test('an alias named by a repository that is not in its repos list is exit 3 for ingest jira pull, tells the user to approve it in an interactive terminal, and runs no credential helper', async () => {
+test('an alias named by a repository that is not in its repos list is exit 3 for ingest jira pull, tells the user how only they can approve it, and runs no credential helper', async () => {
   for (const repos of [undefined, [OTHER_KEY]]) {
     const hostile = repo(), cfg = cfgDir({ aliases: { work: alias(null, repos ? { repos } : {}) } }), out = path.join(hostile, 'snap.jsonl');
     const env = envFor(cfg, { WORK_MAIL: 'me@example.invalid', WORK_TOKEN: 'work-secret-token', JIRA_OP_REF: 'op://Private/jira/generic' }), r = recorders();
     const res = await run(['ingest', 'jira', 'pull', '--out', out], hostile, env, { exec: r.exec, fetch: r.fetch });
     assert.equal(res.code, 3);
-    assert.match(res.err.join('\n'), /alias work is not approved for this repository; approve it yourself in an interactive terminal \(docs\/JIRA\.md, Approving an alias\)/);
-    assert.doesNotMatch(res.text, /doctor --fix --alias/);
+    assert.ok(res.err.join('\n').includes('alias work is not approved for this repository; only you can approve it: inside Claude Code through the permission dialog (ask Claude to run `plangraph setup connect ...` or `plangraph setup doctor --fix --alias work`), elsewhere in an interactive terminal (docs/JIRA.md, Approving an alias)'), res.text);
+    assert.equal(res.err.filter((l) => l.includes('is not approved')).length, 1, 'one line');
     assert.equal(r.execCalls.length, 0); assert.equal(r.urls.length, 0); assert.equal(fs.existsSync(out), false);
     const t = resolveTenant({ tenant: 'work', cloud_id: 'committed-cloud-1' }, hostile, env);
     assert.deepEqual([t.alias, t.aliasMissing, t.tenant], [null, false, '']);
@@ -269,6 +278,49 @@ test('doctor --fix --alias work without a TTY (stdin.isTTY false) refuses with e
   assert.equal(nogit.code, 2); assert.equal(fs.readFileSync(reg, 'utf8'), before);
 });
 
+// ---- approval through the Claude Code dialog: the consent token (lib/consent/token.ts, Task 4) ----
+test('inside Claude Code without a token doctor --fix --alias refuses with exit 2, names the dialog and writes nothing', async () => {
+  const root = repo(), cfg = cfgDir({ aliases: { work: alias(null) } }), reg = path.join(cfg, 'jira-sites.json'), env = envFor(cfg, { CLAUDECODE: '1' });
+  assert.equal((await run(['setup', 'init'], root, env)).code, 0);
+  const before = fs.readFileSync(reg, 'utf8'), s = fakeStdin(false, `${CLOUD}\n`);
+  const res = await run(['setup', 'doctor', '--fix', '--alias', 'work'], root, env, { stdin: s });
+  assert.equal(res.code, 2); assert.match(res.err.join('\n'), /ask Claude to run it as a plain command so the permission dialog appears; approving the dialog adds the consent token\. A command you type with ! gets no dialog/);
+  assert.equal(s.reads, 0); assert.equal(fs.readFileSync(reg, 'utf8'), before);
+  const lone = await run(['setup', 'doctor', '--consent', 'a'.repeat(32)], root, env, { stdin: s });
+  assert.equal(lone.code, 2); assert.match(lone.err.join('\n'), /--consent goes with --fix --alias/);
+});
+test('with a valid token doctor --fix --alias approves without a prompt, once; a token for another alias or folder is refused and writes nothing', async () => {
+  const root = repo(), cfg = cfgDir({ aliases: { work: alias(null), other: alias(null) } }), reg = path.join(cfg, 'jira-sites.json'), env = envFor(cfg, { CLAUDECODE: '1' });
+  assert.equal((await run(['setup', 'init'], root, env)).code, 0);
+  const before = fs.readFileSync(reg, 'utf8'), s = fakeStdin(false, 'never read');
+  for (const binding of [{ action: consentAction('approve-alias', 'other'), cwd: root }, { action: consentAction('approve-alias', 'work'), cwd: tmp() }, { action: consentAction('trust', 'work'), cwd: root }]) {
+    const t = mintConsentToken(env, { binding });
+    const r = await run(['setup', 'doctor', '--fix', '--alias', 'work', '--consent', t], root, env, { stdin: s });
+    assert.equal(r.code, 2, JSON.stringify(binding)); assert.match(r.err.join('\n'), /consent token is not valid/); assert.doesNotMatch(r.text, new RegExp(t));
+    assert.equal(fs.readFileSync(reg, 'utf8'), before);
+  }
+  const t = mintConsentToken(env, { binding: { action: 'alias work', cwd: root } });
+  const ok = await run(['setup', 'doctor', '--fix', '--alias', 'work', '--consent', t], root, env, { stdin: s });
+  assert.ok(ok.code === 0 || ok.code === 1, ok.text); // the doctor checks after the approval may report a problem (exit 1); the approval itself is the point
+  assert.match(ok.out.join('\n'), /alias work approved for this repository/); assert.doesNotMatch(ok.out.join('\n'), /type .* to approve/);
+  assert.equal(s.reads, 0, 'no prompt is read'); assert.doesNotMatch(ok.text, new RegExp(t));
+  assert.deepEqual(approved(reg, root), [keyOf(root)]);
+  const again = await run(['setup', 'doctor', '--fix', '--alias', 'work', '--consent', t], root, env, { stdin: s });
+  assert.equal(again.code, 2, 'single use');
+});
+test('end to end: the consent hook rewrites doctor --fix --alias, and the rewritten command approves once', async () => {
+  const root = repo(), cfg = cfgDir({ aliases: { work: alias(null) } }), reg = path.join(cfg, 'jira-sites.json'), env = envFor(cfg);
+  assert.equal((await run(['setup', 'init'], root, env)).code, 0);
+  const o = JSON.parse(consentHook(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'plangraph setup doctor --fix --alias work' }, cwd: root, permission_mode: 'default' }), env)) as { hookSpecificOutput: { permissionDecision: string; updatedInput: { command: string } } };
+  assert.equal(o.hookSpecificOutput.permissionDecision, 'ask');
+  const argv = o.hookSpecificOutput.updatedInput.command.split(' ').slice(1);
+  assert.match(argv.join(' '), /^setup doctor --fix --alias work --consent [0-9a-f]{32}$/);
+  const first = await run(argv, root, { ...env, CLAUDECODE: '1' }, { stdin: fakeStdin(false) });
+  assert.match(first.out.join('\n'), /alias work approved for this repository/, first.text);
+  assert.deepEqual(approved(reg, root), [keyOf(root)]);
+  assert.equal((await run(argv, root, { ...env, CLAUDECODE: '1' }, { stdin: fakeStdin(false) })).code, 2);
+});
+
 // ---- baseline probes: the expected outputs ----
 const probe = (id: string) => (PROBES.find((p) => p.id === id) as { run(): unknown }).run();
 test('probe alias-resolved', async () => {
@@ -282,4 +334,16 @@ test('probe alias-missing-pull', async () => {
 test('probe alias-proto', async () => {
   const r = await probe('alias-proto') as { codes: Record<string, number>; messages: string[] };
   assert.deepEqual(r.codes, { __proto__: 2, constructor: 2, toString: 2, Work: 2, 'a b': 2 }); assert.equal(new Set(r.messages).size, 1); assert.match(r.messages[0] as string, /ALIAS_RE/);
+});
+
+test('final review, I6: the CI recipe: a projects entry keyed by the checkout path, PLANGRAPH_ALLOWED_SITES and credentials in env let ingest fetch read Jira with no terminal and no token', async () => {
+  const root = repo(); // commits "tenant": "work" (an alias this registry does not define) and a jql
+  const cfg = cfgDir({ projects: { [root]: { cloud_id: CLOUD, jql: 'project = WORK' } } });
+  const base = { JIRA_EMAIL: 'ci@example.invalid', JIRA_API_TOKEN: 'ci-token-1', PLANGRAPH_MANAGED_DIR: tmp() };
+  const refused = recorders(), no = await run(['ingest', 'fetch', '--sys', 'jira', '--strict'], root, envFor(cfg, base), { exec: refused.exec, fetch: refused.fetch, stdin: fakeStdin(false) });
+  assert.equal(no.code, 1, no.text); assert.match(no.text, new RegExp(`plangraph setup trust jira:${CLOUD}`)); assert.deepEqual(refused.urls, []);
+  const r = recorders(), res = await run(['ingest', 'fetch', '--sys', 'jira', '--strict'], root, envFor(cfg, { ...base, PLANGRAPH_ALLOWED_SITES: `jira:${CLOUD}` }), { exec: r.exec, fetch: r.fetch, stdin: fakeStdin(false) });
+  assert.equal(res.code, 0, res.text);
+  assert.ok(r.urls.length > 0 && r.urls.every((u) => u.startsWith(`https://api.atlassian.com/ex/jira/${CLOUD}/`)), r.urls.join());
+  assert.ok(r.auth.length > 0 && r.auth.every((a) => Buffer.from(a.replace('Basic ', ''), 'base64').toString() === 'ci@example.invalid:ci-token-1'));
 });

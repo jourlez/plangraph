@@ -9,8 +9,8 @@ run work: flow, flow claim, flow done, flow link, flow progress
 bring data in: ingest, ingest fetch, ingest jira import, ingest jira pull, ingest jira text, ingest plan, ingest repos, ingest saved
 record: record fingerprints, record learning, record link person, record link plan, record link repo, record open-item, record repair, record verdict
 documents: docs, docs build, docs report
-setup: setup doctor, setup githooks, setup init, setup takeover, setup trust, setup uninstall
-maintain: maintain build, maintain card, maintain compact, maintain export, maintain fmt, maintain hook, maintain refresh, maintain resolve, maintain schedule, maintain units
+setup: setup connect, setup doctor, setup githooks, setup init, setup takeover, setup trust, setup uninstall
+maintain: maintain build, maintain card, maintain compact, maintain consent-hook, maintain export, maintain fmt, maintain hook, maintain refresh, maintain resolve, maintain schedule, maintain units
 help: explain
 global: --json -v --dir DIR --if-present
 more: plangraph explain COMMAND (for example flow done) | plangraph explain --json

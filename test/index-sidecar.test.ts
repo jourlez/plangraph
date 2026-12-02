@@ -7,6 +7,7 @@
 // Covered: replay never happens (openIndex refuses any sidecar before SQLite sees the file, read-only and read-write), `plangraph maintain build` removes a
 // regular sidecar and so cures the state, refuses a symlinked or non-file sidecar (exit 4, nothing followed), clears sidecars at its temp
 // name, never leaves a sidecar itself, and normal index writes leave none; init writes the sidecar ignore lines, doctor warns about sidecars.
+import { outsideClaudeCode } from './helpers/outside-claude.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -23,7 +24,7 @@ const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-sidecar-')); tmps.push(d); return d; };
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const run = (cwd: string, args: string[], env = {}) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, encoding: 'utf8', env: { ...process.env, CLAUDE_PLUGIN_DATA: path.join(cwd, '.data'), ...env } });
+const run = (cwd: string, args: string[], env = {}) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, encoding: 'utf8', env: { ...outsideClaudeCode(), CLAUDE_PLUGIN_DATA: path.join(cwd, '.data'), ...env } });
 const SIDE = ['-journal', '-wal', '-shm'];
 const sidecarsIn = (dir: string) => fs.readdirSync(dir).filter((f) => SIDE.some((s) => f.endsWith(s))).sort();
 

@@ -1,5 +1,6 @@
 // Per-file coverage floor: the search defaults, the page cursor, the rate-limit headers and the error shapes of jiraRunner, and the successful
 // Atlassian runner built by defaultFetchDeps over an injected fetch. Synthetic tenant and token; no network.
+import { proofFor } from './helpers/site-proof.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -78,13 +79,13 @@ test('the Atlassian runner from defaultFetchDeps answers through the injected fe
       config: () => ({ jira: { auth: { mode: 'scoped' }, cloud_id: 'cloud-id-0001' } }), root: dir, now: () => new Date('2026-01-01T00:00:00Z'), fetch: fetchStub,
       exec: async (): Promise<string> => { throw new Error('item not found'); }, env: { XDG_CONFIG_HOME: path.join(dir, 'cfg'), JIRA_EMAIL: 'user@example.invalid', JIRA_API_TOKEN: 'synthetic-token-1' },
     };
-    const runner = await defaultFetchDeps(ctx as never).atlassian.runner();
+    const runner = await defaultFetchDeps(ctx as never).atlassian.runner(proofFor('jira:cloud-id-0001'));
     const r = await runner(GET('/rest/api/3/myself'));
     assert.equal(r.code, 0, r.err);
     assert.deepEqual(bodyOf(r.out), { accountId: 'acct-1' });
     assert.equal(urls.length, 1);
     assert.match(urls[0] as string, /cloud-id-0001\/rest\/api\/3\/myself/);
     const bare = { ...ctx, exec: undefined, fetch: undefined };
-    assert.equal(typeof (await defaultFetchDeps(bare as never).atlassian.runner()), 'function');
+    assert.equal(typeof (await defaultFetchDeps(bare as never).atlassian.runner(proofFor('jira:cloud-id-0001'))), 'function');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

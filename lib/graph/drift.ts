@@ -52,7 +52,8 @@ export function drift(inp: DriftInput): Finding[] {
   for (const x of inp.xrefs) if (x.type === 'ticket') { const k = `${x.sys}\0${x.xid}`, l = byRef.get(k); if (l) l.push(x.id); else byRef.set(k, [x.id]); }
   const obsKeys = new Set(inp.obs.map((o) => `${o.sys}\0${o.xid}`)), obsSys = new Set(inp.obs.map((o) => o.sys));
   const planKeysOf = (sys: string, xid: string): string[] => {
-    const out = new Set(byRef.get(`${sys}\0${xid}`) ?? []);
+    // a plan's `**Ticket:**` line and `record link plan --track` write the bare `jira` system; a fetched observation is `jira:<alias>`
+    const out = new Set([...(byRef.get(`${sys}\0${xid}`) ?? []), ...(sysName(sys) === 'jira' && sys !== 'jira' ? byRef.get(`jira\0${xid}`) ?? [] : [])]);
     if (DIRECT.has(sysName(sys)) && tickets.has(xid)) out.add(xid);
     return [...out].filter((k) => tickets.has(k)).sort();
   };
@@ -92,7 +93,10 @@ export function drift(inp: DriftInput): Finding[] {
     }
   }
   // an xref whose target the cache does not hold, in a system the cache does hold something for (no cache for the system: nothing to compare)
-  for (const x of inp.xrefs) if (obsSys.has(x.sys) && !obsKeys.has(`${x.sys}\0${x.xid}`)) push({ code: 'XREF_ORPHAN', key: x.type === 'ticket' ? x.id : `${x.type}/${x.id}`, sys: x.sys, xid: x.xid });
+  const jiraSys = [...obsSys].filter((s) => sysName(s) === 'jira' && s !== 'jira');
+  const held = (x: DriftXref): boolean => obsSys.has(x.sys) || (x.sys === 'jira' && jiraSys.length > 0);
+  const found = (x: DriftXref): boolean => obsKeys.has(`${x.sys}\0${x.xid}`) || (x.sys === 'jira' && jiraSys.some((s) => obsKeys.has(`${s}\0${x.xid}`)));
+  for (const x of inp.xrefs) if (held(x) && !found(x)) push({ code: 'XREF_ORPHAN', key: x.type === 'ticket' ? x.id : `${x.type}/${x.id}`, sys: x.sys, xid: x.xid });
   const order = new Map(DRIFT_CODES.map((c, i) => [c, i]));
   const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
   return out.sort((a, b) => (order.get(a.code) as number) - (order.get(b.code) as number) || cmp(a.key, b.key) || cmp(a.sys, b.sys) || cmp(a.xid, b.xid));

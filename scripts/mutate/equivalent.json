@@ -1333,20 +1333,20 @@
  },
  {
   "file": "lib/jira/credentials.ts",
-  "line": "return new Promise<string>((resolve, reject) => execFile(file, args, { timeout: 10000, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));",
-  "mutated": "return new Promise<string>((resolve, reject) => execFile(file, args, { timeout: 10001, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));",
+  "line": "return new Promise<string>((resolve, reject) => execFile(file, args, { env: childEnv(file, env), timeout: 10000, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));",
+  "mutated": "return new Promise<string>((resolve, reject) => execFile(file, args, { env: childEnv(file, env), timeout: 10001, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));",
   "why": "the helper options and message are not observable without a clock or a real helper: a 1 ms timeout change, windowsHide off Windows, and an error text both callers discard"
  },
  {
   "file": "lib/jira/credentials.ts",
-  "line": "return new Promise<string>((resolve, reject) => execFile(file, args, { timeout: 10000, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));",
-  "mutated": "return new Promise<string>((resolve, reject) => execFile(file, args, { timeout: 10000, maxBuffer: 65536, windowsHide: false }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));",
+  "line": "return new Promise<string>((resolve, reject) => execFile(file, args, { env: childEnv(file, env), timeout: 10000, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));",
+  "mutated": "return new Promise<string>((resolve, reject) => execFile(file, args, { env: childEnv(file, env), timeout: 10000, maxBuffer: 65536, windowsHide: false }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));",
   "why": "the helper options and message are not observable without a clock or a real helper: a 1 ms timeout change, windowsHide off Windows, and an error text both callers discard"
  },
  {
   "file": "lib/jira/credentials.ts",
-  "line": "return new Promise<string>((resolve, reject) => execFile(file, args, { timeout: 10000, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));",
-  "mutated": "return new Promise<string>((resolve, reject) => execFile(file, args, { timeout: 10000, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('')) : resolve(String(out)))));",
+  "line": "return new Promise<string>((resolve, reject) => execFile(file, args, { env: childEnv(file, env), timeout: 10000, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));",
+  "mutated": "return new Promise<string>((resolve, reject) => execFile(file, args, { env: childEnv(file, env), timeout: 10000, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('')) : resolve(String(out)))));",
   "why": "the helper options and message are not observable without a clock or a real helper: a 1 ms timeout change, windowsHide off Windows, and an error text both callers discard"
  },
  {

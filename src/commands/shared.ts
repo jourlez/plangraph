@@ -18,6 +18,9 @@ import type { LegacyIssue } from '../../lib/tracker.ts';
 import type { CapacityRow, Sprint } from '../../lib/graph/files.ts';
 import type { OpenItem } from '../../lib/openitems.ts';
 import { readIdentityMap, IDENTITY_FILE } from '../../lib/identity.ts';
+import { consumeConsentToken } from '../../lib/consent/token.ts';
+import { configRoot } from '../../lib/fetch/trust.ts';
+import { insideClaudeCode } from '../../lib/trustenv.ts';
 import type { IdentityMap } from '../../lib/identity.ts';
 /** A Map that the code reads only with keys it holds (built from the same key list, or checked with has() first): get() is never undefined. */
 export type Dense<K, V> = Omit<Map<K, V>, 'get'> & { get(key: K): V };
@@ -99,6 +102,35 @@ export function claudeSteer(ctx: Ctx): { exists: boolean; steered: boolean } {
 }
 /** A usage or data error with a long-standing message and no hint (the message already says what to do). */
 export const usage = (message: string): PlangraphError => new PlangraphError('USAGE', message);
+
+const ALLOWLIST_HINT = 'In CI or a script, list the site in the organisation allowlist (PLANGRAPH_ALLOWED_SITES or the managed plangraph-allowed-sites.json) instead';
+/**
+ * The consent rule of the three gated actions: `setup trust`, `setup doctor --fix --alias` and `setup connect` (controller ruling, Task 4;
+ * lib/consent/token.ts). `action` is what the command is about to approve (consentAction: `trust jira:host`, `alias NAME`, `connect T`).
+ * - `--consent TOKEN` given: the token must be valid, unused, at most 120 s old and bound to this action and this folder (its real path), or
+ *   the command refuses (exit 2) and writes nothing. The token is spent by the attempt either way. Returns true (approved by the dialog).
+ * - No token inside Claude Code (lib/trustenv.ts insideClaudeCode: CLAUDECODE or CLAUDE_CODE_ENTRYPOINT): refuses (exit 2), even with a terminal on stdin (a pseudo-terminal from
+ *   script(1) is not a person). A `!` command the person types has no dialog: the message says to use a terminal outside Claude Code.
+ * - No token, outside Claude Code, an interactive terminal on stdin: returns false; the command's own terminal path runs unchanged.
+ * - No token and no terminal (a script, CI): refuses (exit 2), naming what to do. The organisation allowlist
+ *   (PLANGRAPH_ALLOWED_SITES, the managed plangraph-allowed-sites.json; lib/fetch/allowlist.ts) is read by ingest fetch itself and needs no
+ *   command, so CI keeps working through it (inside Claude Code only the managed file counts: lib/trustenv.ts).
+ * - Inside Claude Code, a config directory the environment moved away from the fixed one (lib/fetch/trust.ts configRoot): refuses first.
+ * Never prints the token.
+ */
+export function consentGate(ctx: Ctx, command: string, action: string, token: unknown, elsewhere = ALLOWLIST_HINT): boolean {
+  const root = configRoot(ctx.env).problem; // inside Claude Code the environment cannot move the trust files: said before the token is looked at
+  if (root !== null) throw usage(`${command}: ${root}; nothing was written`);
+  if (token !== undefined) {
+    let cwd = ''; try { cwd = fs.realpathSync.native(ctx.cwd ?? process.cwd()); } catch { cwd = ''; }
+    if (typeof token === 'string' && cwd && consumeConsentToken(token, ctx.env, { expect: { action, cwd } })) return true;
+    throw usage(`${command}: the consent token is not valid (unknown, already used, older than 120 seconds, or approved for another command or folder); nothing was written. Inside Claude Code, run the command again and approve the dialog: the plangraph consent hook adds a new token`);
+  }
+  // Inside Claude Code a terminal proves nothing (a script wrapped in script(1) has a pseudo-terminal): refuse without a token, even on a TTY.
+  if (insideClaudeCode(ctx.env)) throw usage(`${command} needs your approval inside Claude Code: ask Claude to run it as a plain command so the permission dialog appears; approving the dialog adds the consent token. A command you type with ! gets no dialog: approve it in your own terminal outside Claude Code instead. Nothing was written`);
+  if (ctx.stdin?.isTTY) return false;
+  throw usage(`${command} needs an interactive terminal on stdin or a consent token from the Claude Code dialog; nothing was written. ${elsewhere}`);
+}
 export const dataError = (message: string, hint?: string): PlangraphError => new PlangraphError('DATA', message, hint ? { hint } : {});
 
 /** A small JSON input file named by the user (schedule.json, issue JSON): capped read, short fixed messages that never echo content. */

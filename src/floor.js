@@ -26,6 +26,9 @@ export const floorTry = `try: install Node ${NODE_FLOOR} or newer`;
 /** The one stdout line the SessionStart hook prints below the floor (the hook stays exit 0 and writes nothing). The version is capped. */
 export const floorHookLine = (/** @type {unknown} */ version) => `plangraph: needs Node >= ${NODE_FLOOR}, found ${String(version).slice(0, 20)}; install Node 26`;
 
+/** The PreToolUse consent hook below the floor fails closed: one deny answer on stdout (exit 0), since a hook that only errors lets the tool call run. */
+export const floorConsentLine = (/** @type {unknown} */ version) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `${floorHookLine(version)}; plangraph cannot check this tool call for a trust or credentials change, so it was denied` } });
+
 /** Hook fast path (kept in this plain-JS file so entry.js stays thin). True when no plan directory can exist for this run: no --dir, PLANGRAPH_DIR, GIT_DIR or .plangraphrc, and no .plangraph in the repository root (the nearest ancestor with .git, else the cwd). Errs towards false. */
 export async function noPlanDir() {
   try {

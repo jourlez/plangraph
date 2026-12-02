@@ -4,8 +4,12 @@
 // is a result, and a request that is not a plain GET is refused before anything is run (code 126).
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { AUTH_MODES, JiraError, dcHostsFromEnv, makeClient, siteHostsFromEnv } from '../lib/jira.ts';
-import { clientBase, isMintedTrust, resolutionOf, resolveTenant, tenantCredentials } from './jira-tenant.ts';
+import { AUTH_MODES, JiraError, makeClient } from '../lib/jira.ts';
+import { clientBase, isMintedTrust, proofCovers, resolutionOf, resolveTenant, tenantCredentials } from './jira-tenant.ts';
+import { isSiteProof } from '../lib/fetch/trust.ts';
+import type { SiteProof } from '../lib/fetch/trust.ts';
+import { childEnv } from '../lib/childenv.ts';
+import { interceptProblem } from '../lib/trustenv.ts';
 import type { JiraSettings } from './jira-tenant.ts';
 import type { Runner } from '../lib/fetch/gh.ts';
 import type { JiraClient } from '../lib/jira.ts';
@@ -28,13 +32,23 @@ function plainGet(argv: readonly string[]): { path: string } | string {
 type ExecFileLike = (file: string, args: string[], opts: Record<string, unknown>) => Promise<{ stdout: string; stderr: string }>;
 const execP = promisify(execFile) as unknown as ExecFileLike;
 
-/** `gh` with the user's own token. `exec` is a test seam. */
-export function ghRunner(exec: ExecFileLike = execP): Runner {
+/** `gh` with the user's own token, for ONE trusted repository: `proof` is what lib/fetch/trust.ts proveTrusted returned for `github:<owner>/<name>`.
+ *  Without it nothing is run, and a request for any other repository is refused before `gh` starts. The proof binds the repository, so the
+ *  host is fixed too: `gh` gets `--hostname github.com` and an environment built by allowlist from `env` (lib/childenv.ts: no GH_HOST, no
+ *  GH_ENTERPRISE_TOKEN, no GH_REPO), never the ambient one. Inside Claude Code a proxy or certificate variable refuses first. `exec` is a test seam. */
+export function ghRunner(proof: SiteProof | null, exec: ExecFileLike = execP, env: Readonly<Record<string, string | undefined>> = {}): Runner {
+  const repo = isSiteProof(proof) && proof.target.startsWith('github:') ? proof.target.slice('github:'.length) : null;
   return async (argv): Promise<Result> => {
+    if (repo === null) return refused('the repository is not trusted (plangraph setup trust github:OWNER/NAME)');
     const ok = plainGet(argv);
     if (typeof ok === 'string') return refused(ok);
+    if (!ok.path.startsWith(`repos/${repo}/`)) return refused('the request is not for the trusted repository');
+    const route = (ok.path.split('?')[0] as string); // split always returns at least one item
+    if (/%2e|%2f|%5c/i.test(route) || route.split('/').some((seg) => seg === '..' || seg === '.')) return refused('the request path leaves the trusted repository');
+    const intercept = interceptProblem(env);
+    if (intercept !== null) return refused(intercept);
     try {
-      const r = await exec('gh', [...argv], { shell: false, maxBuffer: 64 * 1024 * 1024, timeout: 60_000, windowsHide: true });
+      const r = await exec('gh', ['api', '--hostname', 'github.com', ...argv.slice(1)], { env: childEnv('gh', env), shell: false, maxBuffer: 64 * 1024 * 1024, timeout: 60_000, windowsHide: true });
       return { code: 0, out: String(r.stdout), err: String(r.stderr) };
     } catch (e) {
       const x = e as { code?: unknown; stdout?: unknown; stderr?: unknown };
@@ -73,25 +87,34 @@ export function jiraRunner(client: Pick<JiraClient, 'mode' | 'search' | 'request
 
 /** What sync-fetch needs from the outside world. Production builds it from the context; a test passes its own as `ctx.fetchDeps`. */
 export interface FetchDeps {
-  github(): Runner;
-  atlassian: { tenant(): string; runner(): Promise<Runner> };
+  /** proof: the trust proof of the repository this runner will read (lib/fetch/trust.ts proveTrusted) */
+  github(proof: SiteProof): Runner;
+  /** runner(proof): the trust proof of the Jira site or Confluence space (same tenant); jql: the resolved query (the alias in the user's registry over the committed fields), optional for test stand-ins (then the committed one) */
+  atlassian: { tenant(): string; runner(proof: SiteProof): Promise<Runner>; jql?(): string };
 }
 
-/** The tenant (cloud id or host) is decided without credentials; credentials are read only when `runner()` is called, after the trust check. */
+/** The tenant (cloud id or host) is decided without credentials; credentials are read only when `runner(proof)` is called, and only with a trust proof for that tenant (src/jira-tenant.ts tenantCredentials, the choke point). */
 export function defaultFetchDeps(ctx: Ctx): FetchDeps {
   const committed = (): JiraSettings | undefined => ctx.config().jira as JiraSettings | undefined;
   let cached: Promise<Runner> | undefined;
   return {
-    github: () => ghRunner(),
+    github: (proof) => ghRunner(proof, execP, ctx.env),
     atlassian: {
       tenant: () => resolveTenant(committed(), ctx.root, ctx.env).tenant,
-      runner: () => (cached ??= (async () => {
-        const res = resolveTenant(committed(), ctx.root, ctx.env);
-        if (!isMintedTrust(res.trust)) throw new JiraError('bad_config', 'the tracker needs a tenant decision minted by resolveTenant');
-        const r = resolutionOf(res.trust), base = clientBase(r, ctx.env), creds = await tenantCredentials(r, ctx.env, ctx.exec ? { exec: ctx.exec } : {});
-        const client = makeClient({ baseConfig: base, creds, dcHosts: dcHostsFromEnv(ctx.env), siteHosts: siteHostsFromEnv(ctx.env), now: ctx.now, ...(ctx.fetch ? { fetchImpl: ctx.fetch } : {}) });
-        return jiraRunner(client);
-      })()),
+      jql: () => { const q: unknown = resolveTenant(committed(), ctx.root, ctx.env).jira.jql; return typeof q === 'string' ? q : ''; }, // a committed jql of another type is no query
+      runner: (proof) => {
+        try {
+          const res = resolveTenant(committed(), ctx.root, ctx.env);
+          if (!isMintedTrust(res.trust)) throw new JiraError('bad_config', 'the tracker needs a tenant decision minted by resolveTenant');
+          const r = resolutionOf(res.trust);
+          // every call shows its own proof (the Jira step and the Confluence step each have one); the client is built once, by the first, and every covered call gets that same promise
+          if (!proofCovers(proof, r.tenant)) return tenantCredentials(r, proof, ctx.env).then(() => { throw new JiraError('not_trusted', 'the Jira site is not trusted on this machine'); }); // tenantCredentials refuses with the reason and the command; the throw after it is unreachable by design and fails closed
+          return (cached ??= (async () => {
+            const { dcHosts, siteHosts, ...base } = clientBase(r, ctx.env), creds = await tenantCredentials(r, proof, ctx.env, ctx.exec ? { exec: ctx.exec } : {});
+            return jiraRunner(makeClient({ baseConfig: base, creds, dcHosts, siteHosts, now: ctx.now, ...(ctx.fetch ? { fetchImpl: ctx.fetch } : {}) }));
+          })());
+        } catch (e) { return Promise.reject(e); }
+      },
     },
   };
 }

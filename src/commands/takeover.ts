@@ -28,12 +28,13 @@ import { parseDecisionRows } from '../../lib/ingest/decisions.ts';
 import { readDecisionFormat } from '../../lib/ingest/formats.ts';
 import { commands as repoCmds } from './repo.ts';
 import { commands as ingestCmds } from './ingest.ts';
-import { commands as fetchCmds } from './sync-fetch.ts';
+import { commands as fetchCmds, accessHint } from './sync-fetch.ts';
 import { commands as planCmds } from './plan.ts';
 import { commands as queryCmds } from './queries.ts';
 import { commands as docsBuildCmds } from './docs-build.ts';
 import { commands as mapCmds } from './map.ts';
 import { commands as integrationCmds } from './integrations.ts';
+import type { PlanMatch } from './sync-fetch.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -48,6 +49,9 @@ interface Checkpoint {
 }
 const FILE = 'cache/takeover.json';
 const NEEDS: Partial<Record<Step, Step>> = { links: 'scan', rules: 'plans', 'history-reqs': 'docs', check: 'build', map: 'build', 'docs-build': 'build' };
+/** The command a fetch skip reason carries (`...; run: <command>`), or null. */
+const hintOf = (reason: string | undefined): string | null => { const i = reason?.indexOf('; run: ') ?? -1; return reason !== undefined && i >= 0 ? reason.slice(i + 7) : null; };
+
 const SKIP = Symbol('skip');
 /** Folders whose Markdown files are specifications: every file is read as a requirements document (a file with no criteria adds none). */
 const SPEC_DIRS = ['docs/specs', 'docs/spec', 'docs/specifications'];
@@ -222,9 +226,16 @@ const BODIES: Record<Step, Body> = {
     if (r.opts['no-fetch']) return { skip: 'no-fetch' };
     const res = await run(r.ctx, fetchCmds, 'ingest fetch', [], { strict: true });
     if (res.lines.some((l) => l.startsWith('nothing to fetch'))) return { skip: 'no tracker configured' };
-    const d = res.data[0] as { capped?: boolean } | undefined;
+    const d = res.data[0] as { capped?: boolean; jira?: PlanMatch } | undefined;
     if (d?.capped) r.state.capped = true;
-    if (res.code !== 0) return { skip: 'tracker not reachable or not trusted' };
+    if (res.code !== 0) {
+      const nc = res.lines.findIndex((l) => l.startsWith('jira: not connected for this repository: ')); // the fetch printed the exact command on the next line (sync-fetch.ts accessHint)
+      const said = nc >= 0 ? res.lines[nc + 1] : undefined;
+      const h = said !== undefined && /^plangraph setup (?:connect jira --host <your-jira-host> --jql "<query>" --alias (?:<name>|[a-z][a-z0-9_-]{0,31})|doctor --fix --alias [a-z][a-z0-9_-]{0,31})$/.test(said) ? said
+        : res.lines.some((l) => /not trusted yet|set jira\.tenant/.test(l)) ? accessHint(r.ctx) : null; // only when the fetch itself said trust or a connection is missing
+      return { skip: h === null ? 'tracker not reachable or not trusted' : `tracker not reachable or not trusted; run: ${h}` }; }
+    const m = d?.jira; // fetched issues are observations: the line says how many the plan holds, so a count is never read as tickets added
+    if (m?.fetched) return { note: `jira ${m.fetched} fetched, ${m.matched} match a plan ticket, ${m.unmatched} not in the plan; the plan did not change; drift: plangraph check --drift` };
   },
   async links({ ctx }) {
     const st = openStore(ctx), repos = st.readKind('repo', { defaults: false }).map((x) => String(x.id));
@@ -349,7 +360,8 @@ function gapReport(ctx: Ctx, state: Checkpoint, c: Counts): string[] {
   const sk = (s: string): string | undefined => state.skipped?.find((x) => x.step === s)?.reason;
   const cfg = ctx.config() as { fetch?: unknown; jira?: { jql?: unknown } };
   const targets = cfg.fetch && typeof cfg.fetch === 'object' && Object.keys(cfg.fetch).length > 0 || (typeof cfg.jira?.jql === 'string' && cfg.jira.jql.trim() !== '');
-  if (!targets || sk('fetch')) gaps.push(sk('fetch') === 'no-fetch' ? 'no tracker access (fetch skipped by --no-fetch)' : 'no tracker access');
+  const hint = hintOf(sk('fetch'));
+  if (!targets || sk('fetch')) gaps.push(sk('fetch') === 'no-fetch' ? 'no tracker access (fetch skipped by --no-fetch)' : hint === null ? 'no tracker access' : `no tracker access; run: ${hint}`);
   if (isShallow(ctx.git)) gaps.push('shallow clone');
   if (state.capped) gaps.push('tracker history beyond the fetch caps');
   let x: ReturnType<typeof loadExtras> | undefined;
@@ -409,7 +421,8 @@ async function takeover(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const gaps = gapReport(ctx, state, counts);
   const base = state.questions.filter((q) => q.id !== 'tracker-access' && q.id !== 'conflicts');
   const needTracker = gaps.some((g) => g.startsWith('no tracker access'));
-  state.questions = [...base, ...(needTracker ? [{ id: 'tracker-access', text: 'give the plugin tracker access: name the targets in config.json, trust them with `plangraph setup trust`, and sign in to gh or the Atlassian tenant' }] : []), ...(counts.errata || counts.leads ? [{ id: 'conflicts', text: `${counts.errata} errata correction(s) to apply to the plan and ${counts.leads} possible conflict(s) to review (leads, not facts): plangraph status --findings conflict` }] : [])];
+  const hint = needTracker ? hintOf(state.skipped?.find((x) => x.step === 'fetch')?.reason) : null;
+  state.questions = [...base, ...(needTracker ? [{ id: 'tracker-access', text: `give the plugin tracker access: name the targets in config.json, trust them with \`plangraph setup trust\`, and sign in to gh or the Atlassian tenant${hint === null ? '' : `; have Claude run \`${hint}\``}` }] : []), ...(counts.errata || counts.leads ? [{ id: 'conflicts', text: `${counts.errata} errata correction(s) to apply to the plan and ${counts.leads} possible conflict(s) to review (leads, not facts): plangraph status --findings conflict` }] : [])];
   state.failed = state.failed.filter((f) => f.step !== 'report');
   if (!state.done.includes('report') && !state.failed.length) state.done.push('report');
   saveCheckpoint(ctx.dir, state);

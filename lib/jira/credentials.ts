@@ -1,14 +1,16 @@
 // lib/jira/credentials.ts: credential resolution (environment, 1Password, OS keychain) and the binding of credentials to one host.
-// defaultExec and finishCreds stay module-private.
+// execWith and finishCreds stay module-private. A helper (op, security, secret-tool) never inherits the ambient environment: lib/childenv.ts builds it.
 import { execFile } from 'node:child_process';
 import { JiraError } from './error.ts';
 import { registerSecret } from './redact.ts';
+import { childEnv } from '../childenv.ts';
 import type { CredentialOptions, Exec, JiraCredentials, SiteEntry } from './types.ts';
 
 // ---------------------------------------------------------------- credentials
-function defaultExec(file: string, args: string[]): Promise<string> {
-  return new Promise<string>((resolve, reject) => execFile(file, args, { timeout: 10000, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));
-}
+/** The real helper runner for `env`: the child gets the allowlisted environment of its helper, never `env` itself. */
+const execWith = (env: Record<string, string | undefined>): Exec => (file, args) => {
+  return new Promise<string>((resolve, reject) => execFile(file, args, { env: childEnv(file, env), timeout: 10000, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));
+};
 const EMAIL_RE = /^[^\s:@]+@[^\s:@]+$/, TOKEN_RE = /^[\x21-\x7e]{8,}$/;
 function finishCreds(email: string, token: string, source: string): JiraCredentials {
   if (email && !EMAIL_RE.test(email)) throw new JiraError('bad_credentials', 'JIRA_EMAIL is not an email address');
@@ -18,7 +20,7 @@ function finishCreds(email: string, token: string, source: string): JiraCredenti
   Object.defineProperty(c, 'token', { value: token, enumerable: false }); // keeps the token out of JSON.stringify / inspect
   return c as JiraCredentials; // token was defined on the line above (non-enumerable, so TypeScript cannot see it)
 }
-export async function getCredentials({ env = {}, exec = defaultExec, platform = process.platform, names = {} }: CredentialOptions = {}): Promise<JiraCredentials> {
+export async function getCredentials({ env = {}, exec = execWith(env), platform = process.platform, names = {} }: CredentialOptions = {}): Promise<JiraCredentials> {
   const N = { emailVar: 'JIRA_EMAIL', tokenVar: 'JIRA_API_TOKEN', opVar: 'JIRA_OP_REF', opRef: undefined as string | undefined, service: 'plangraph-jira', ...names };
   const envEmail = String(env[N.emailVar] || '').trim(), envTok = String(env[N.tokenVar] || '').trim();
   let tokenOnly: JiraCredentials | null = null;
@@ -51,7 +53,7 @@ export async function getCredentials({ env = {}, exec = defaultExec, platform = 
 //      site pinned in PLANGRAPH_JIRA_SITES, or the tenant named in the user's own projects entry)
 export const siteTag = (host: string): string => String(host).replace(/\.atlassian\.net$/i, '').toUpperCase().replace(/[^A-Z0-9]/g, '_');
 /** Credentials for one host. `source` of the result says where they came from (never the secret). */
-export async function getCredentialsFor(host: string, { env = {}, exec = defaultExec, platform = process.platform, registry = {}, allowGeneric = false }: { env?: Record<string, string | undefined>; exec?: Exec; platform?: string; registry?: Record<string, SiteEntry>; allowGeneric?: boolean } = {}): Promise<JiraCredentials> {
+export async function getCredentialsFor(host: string, { env = {}, exec = execWith(env), platform = process.platform, registry = {}, allowGeneric = false }: { env?: Record<string, string | undefined>; exec?: Exec; platform?: string; registry?: Record<string, SiteEntry>; allowGeneric?: boolean } = {}): Promise<JiraCredentials> {
   const h = String(host).toLowerCase(), e = Object.hasOwn(registry, h) ? registry[h] : null;
   const labelled = (c: JiraCredentials, how: string): JiraCredentials => { c.source = `${how}:${c.source}`; return c; };
   if (e) {

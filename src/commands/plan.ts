@@ -15,7 +15,9 @@ import { NODE_FLOOR, nodeSupported } from '../floor.js';
 import { claudeSnippet } from '../../lib/steer.ts';
 import { resolveTenant, loadRegistry, repoKey, approveAlias, isAliasName } from '../jira-tenant.ts';
 import { siteTag } from '../../lib/tracker.ts';
-import { CUR, SEED, claudeSteer, dbFile, rel, verbose, usage, dataError, readJsonInput, modelFromDb, readItems, capOf, precheckTargets, writeState, refuseWrite, nextCommand, nextList, dataText } from './shared.ts';
+import { consentAction } from '../../lib/consent/token.ts';
+import { trustProblems } from '../../lib/fetch/trust.ts';
+import { CUR, SEED, claudeSteer, consentGate, dbFile, rel, verbose, usage, dataError, readJsonInput, modelFromDb, readItems, capOf, precheckTargets, writeState, refuseWrite, nextCommand, nextList, dataText } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import type { Model, PlanRecord } from '../../lib/model.ts';
@@ -274,12 +276,15 @@ async function init(ctx: Ctx): Promise<number> {
 }
 
 // ---- doctor: data format, node, solver runtime; warnings never change the exit code ----
-// `doctor --fix --alias NAME`: the user approves the alias for THIS repository. It needs a terminal on stdin (an agent that follows a printed hint
-// has none) and a typed host, and writes nothing before the confirmation. Returns false when the user did not confirm.
-async function approveAliasHere(ctx: Ctx, name: string): Promise<boolean> {
+// `doctor --fix --alias NAME`: the user approves the alias for THIS repository, in one of two ways (src/commands/shared.ts consentGate):
+// - `--consent TOKEN`: the person approved the Claude Code dialog and the plangraph consent hook appended a single-use token bound to
+//   `alias NAME` and this folder (lib/consent/token.ts); no prompt. A token that is not valid refuses with exit 2, nothing written.
+// - no token: outside Claude Code only (inside it, consentGate refuses even on a terminal), a terminal on stdin (an agent that follows a
+//   printed hint has none) and a typed host; nothing is written before the confirmation. Without a terminal it refuses (exit 2).
+// Returns false when the user did not confirm.
+async function approveAliasHere(ctx: Ctx, name: string, token: string | undefined): Promise<boolean> {
   if (!isAliasName(name)) throw usage(`--alias needs an alias name (ALIAS_RE ^[a-z][a-z0-9_-]{0,31}$)`);
-  if (Object.keys(ctx.env).some((k) => k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_'))) throw usage('doctor --fix --alias refuses to run inside Claude Code: approve it in your own terminal outside Claude Code; nothing was written (docs/JIRA.md, Approving an alias)');
-  if (!ctx.stdin.isTTY) throw usage(`doctor --fix --alias needs an interactive terminal on stdin: the user approves an alias there; nothing was written (docs/JIRA.md, Approving an alias)`);
+  const viaDialog = consentGate(ctx, 'doctor --fix --alias', consentAction('approve-alias', name), token, 'The user approves an alias in an interactive terminal (docs/JIRA.md, Approving an alias)');
   const reg = loadRegistry(ctx.env), entry = Object.hasOwn(reg.aliases, name) ? reg.aliases[name] : undefined;
   if (!entry) throw usage(`alias ${name} is not defined in ${reg.file}; add it under "aliases" first (docs/JIRA.md, Keep the tenant out of the repository, portably)`);
   const key = repoKey(ctx.root);
@@ -288,20 +293,23 @@ async function approveAliasHere(ctx: Ctx, name: string): Promise<boolean> {
   const expect = host || name;
   ctx.io.out(`approve alias ${name} for the repository ${oneLine(ctx.root, 200)}`);
   ctx.io.out(`alias ${name} points at ${host ? oneLine(host, 200) : '(no host: the credentials only)'}; approving lets this repository's ingest jira pull use the credentials you bound to it`);
-  ctx.io.out(`type ${oneLine(expect, 200)} to approve, anything else to cancel:`);
-  let typed = '';
-  try { typed = String(ctx.stdin.readTty ? ctx.stdin.readTty(256) : ctx.stdin.readLine ? ctx.stdin.readLine(256) : ctx.stdin.read(256)).trim().toLowerCase(); } // the real stdin reads /dev/tty, never fd 0
-  catch { throw usage('doctor --fix --alias could not open the terminal (/dev/tty) to read your answer; nothing was written'); }
-  if (typed !== expect.toLowerCase()) { ctx.io.out(`alias ${name} not approved; nothing was written`); return false; }
+  if (!viaDialog) {
+    ctx.io.out(`type ${oneLine(expect, 200)} to approve, anything else to cancel:`);
+    let typed = '';
+    try { typed = String(ctx.stdin.readTty ? ctx.stdin.readTty(256) : ctx.stdin.readLine ? ctx.stdin.readLine(256) : ctx.stdin.read(256)).trim().toLowerCase(); } // the real stdin reads /dev/tty, never fd 0
+    catch { throw usage('doctor --fix --alias could not open the terminal (/dev/tty) to read your answer; nothing was written'); }
+    if (typed !== expect.toLowerCase()) { ctx.io.out(`alias ${name} not approved; nothing was written`); return false; }
+  }
   try { approveAlias(ctx.env, name, key); } catch (e) { throw usage(oneLine(String((e as Error).message).split('\n')[0], 300)); } // a JiraError: its message names the file or the alias
   ctx.io.out(`alias ${name} approved for this repository`);
   return true;
 }
-async function doctor(ctx: Ctx, args: Args<{ fix?: boolean; alias?: string }>): Promise<number> {
+async function doctor(ctx: Ctx, args: Args<{ fix?: boolean; alias?: string; consent?: string }>): Promise<number> {
   const S = await import('../../lib/store.ts'), out = ctx.io.out; let bad = 0;
+  if (args.values.consent !== undefined && args.values.alias === undefined) throw usage('--consent goes with --fix --alias: plangraph setup doctor --fix --alias NAME');
   if (args.values.alias !== undefined) {
     if (!args.values.fix) throw usage('--alias goes with --fix: plangraph setup doctor --fix --alias NAME');
-    if (!(await approveAliasHere(ctx, args.values.alias))) return 1;
+    if (!(await approveAliasHere(ctx, args.values.alias, args.values.consent))) return 1;
   }
   const f = S.readFormat(ctx.dir);
   ctx.config(); // a bad config.json is refused (exit 2) exactly as by every reader, after the data-format check
@@ -318,6 +326,7 @@ async function doctor(ctx: Ctx, args: Args<{ fix?: boolean; alias?: string }>): 
   const uv = spawnSync('uv', ['--version'], { encoding: 'utf8', timeout: 10000 });
   out(`solver runtime: ${uv.status === 0 ? 'uv found (plangraph-solve-run will use it)' : 'uv not found (plangraph-solve-run falls back to a python3.10-3.14 venv)'}`);
   doctorJira(ctx);
+  for (const p of trustProblems(ctx.env || {})) out(`warning: trust source ignored: ${oneLine(p, 400)}`); // the personal trust file and the organisation allowlist (info only: paths and entry numbers, never content)
   await doctorGraph(ctx);
   await doctorWarnings(ctx);
   return bad ? 1 : 0;
@@ -419,5 +428,5 @@ export const commands: CommandMap = {
   'maintain export': { run: exportText, positionals: [0, 0], writes: 'text', guard: 'strict', summary: 'index -> canonical text (stable order, diffable)' },
   'maintain build': { run: build, positionals: [0, 0], writes: 'index', summary: 'text -> index (atomic; stores the source fingerprint)' },
   'setup init': { run: init, positionals: [0, 0], writes: 'text', guard: 'none', summary: 'create the plan directory, config, generic learnings and the entity-layout stamp' },
-  doctor: { run: doctor, positionals: [0, 0], guard: 'none', options: { fix: B, alias: { type: 'string' } }, summary: 'data format, node and solver runtime checks (exit 1 on a problem)' },
+  doctor: { run: doctor, positionals: [0, 0], guard: 'none', options: { fix: B, alias: { type: 'string' }, consent: { type: 'string' } }, summary: 'data format, node and solver runtime checks (exit 1 on a problem)' },
 };

@@ -1,6 +1,9 @@
 # gitleaks configuration: the default ruleset plus a narrow allowlist.
 # Every entry names one test file and the declared line shape of one fake value, and needs both to match (condition = "AND").
 # There is no blanket test/ exclusion: a real secret added to any other test line, or any other file, is still reported.
+# `[[allowlists]]` (plural, with `condition` and `regexTarget`) needs gitleaks 8.25.0 or later: an older gitleaks reads this file without an
+# error and applies NONE of the entries. CI therefore pins the gitleaks version (GITLEAKS_VERSION in .github/workflows/ci.yml); keep the
+# two in step. A path ending in `(ts|mjs)` covers the same fixture in the commits made before the test files were renamed from .mjs.
 # `.superpowers/` is untracked local scratch (agent review diffs that quote the same fakes); it is gitignored and never part of the repository.
 
 title = "plangraph gitleaks config"
@@ -9,9 +12,16 @@ title = "plangraph gitleaks config"
 useDefault = true
 
 [[allowlists]]
+description = "test/connect-command.test.ts: two fake token-looking strings given as the NAME of a credential variable, to prove that setup connect refuses a value that looks like a token; made-up letters, not credentials"
+condition = "AND"
+paths = ['''^test/connect-command\.test\.ts$''']
+regexTarget = "line"
+regexes = ['''jira\(\{ '(email|token)-env': '(ATATT3xFfGF0abcdefghijklmnop|Zx9QwErTy7UiOp3AsDfGh)' \}\), /looks like a token/''']
+
+[[allowlists]]
 description = "test/doctor-jira.test.ts: fake Jira token literals (a short word-and-number string, not a credential) fed to the doctor checks"
 condition = "AND"
-paths = ['''^test/doctor-jira\.test\.ts$''']
+paths = ['''^test/doctor-jira\.test\.(ts|mjs)$''']
 regexTarget = "line"
 regexes = ['''(secret|JIRA_API_TOKEN)\W+['"]tok-[A-Za-z]+-\d+['"]''']
 
@@ -23,18 +33,25 @@ regexTarget = "line"
 regexes = ['''process\.env\.SOME_API_TOKEN = ''']
 
 [[allowlists]]
+description = "test/fetch-gh.test.ts: a sentinel that only looks like a GitHub token (the word SENTINEL twice and the digits 0 to 9), put in the environment to prove no fetch result carries it"
+condition = "AND"
+paths = ['''^test/fetch-gh\.test\.ts$''']
+regexTarget = "line"
+regexes = ['''TOKEN = 'ghp[_]SENTINELSENTINEL0123456789';'''] # `[_]`: the same underscore, written so this file does not itself hold a token-shaped string (test/public-clean.test.ts)
+
+[[allowlists]]
 description = "test/mutation-kills-jira-edges.test.ts: fake Jira token, 'tok-' word-and-number placeholder"
 condition = "AND"
-paths = ['''^test/mutation-kills-jira-edges\.test\.ts$''']
+paths = ['''^test/mutation-kills-jira-edges\.test\.(ts|mjs)$''']
 regexTarget = "line"
-regexes = ['''TOKEN = 'tok-[A-Za-z]+-\d+';''']
+regexes = ['''TOKEN = 'tok-[A-Za-z]+-\d+'[;,]''']
 
 [[allowlists]]
 description = "test/mutation-kills-jira.test.ts: fake Jira token, 'tok-' word-and-number placeholder"
 condition = "AND"
-paths = ['''^test/mutation-kills-jira\.test\.ts$''']
+paths = ['''^test/mutation-kills-jira\.test\.(ts|mjs)$''']
 regexTarget = "line"
-regexes = ['''TOKEN = 'tok-[A-Za-z]+-\d+';''']
+regexes = ['''TOKEN = 'tok-[A-Za-z]+-\d+'[;,]''']
 
 [[allowlists]]
 description = "test/redact-forms.test.ts: two synthetic tokens (TOKEN and CLIENT_TOKEN), marked synthetic in the line comment, used as redaction inputs"
