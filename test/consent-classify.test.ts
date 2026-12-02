@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { classifyCommand, classifyAll, touchesProtectedFile } from '../lib/consent/classify.ts';
-import { SLOW_WRITES } from './helpers/consent-shapes.ts';
+import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUSPECT_CD } from './helpers/consent-shapes.ts';
 
 const trustOf = (cmd: string) => classifyCommand(cmd);
 
@@ -284,4 +284,53 @@ test('fix round 3: the worst real-path shape under the caps (120 paths of 60 com
     assert.equal(touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' }), false);
     assert.ok(Date.now() - t < 1000, `${Date.now() - t} ms`);
   }
+});
+
+test('fix round 4, A: an operand over the path caps is checked by its text only, a redirection target or a Write path that long is gated', () => {
+  for (const c of LONG_ARGS) {
+    assert.ok(c.length < 16 * 1024, c.slice(0, 30));
+    const t = Date.now();
+    assert.equal(touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' }), false, c.slice(0, 60));
+    assert.equal(classifyCommand(c).kind, 'none', c.slice(0, 60));
+    assert.ok(Date.now() - t < 1000, `${c.slice(0, 30)}: ${Date.now() - t} ms`);
+  }
+  const deep = 'a/'.repeat(70), text = 'x'.repeat(4400);
+  const yes = [
+    `cp /tmp/evil ~/.config/plangraph/${deep}x`, // text: under a protected directory
+    `cp /tmp/evil $HOME/.config/plangraph/${text}`,
+    `cp /tmp/evil /cfg/${deep}x`,
+    `cp /tmp/evil /tmp/${deep}jira-sites.json`, // text: a protected file name
+    `cp /tmp/evil /tmp/${deep}plangraph/trust/x`, // text: a plangraph trust directory
+    `git commit -m "${text}" > /tmp/${text}`, // a redirection target over the caps
+    `echo x > /tmp/${deep}x`,
+    `V=${text}; echo x > /tmp/$V`, // an oversize variable in a redirection
+    `A=aaaaaaaa; ${Array.from({ length: 12 }, () => 'A=$A$A$A$A').join('; ')}; echo x > $A`, // grown past 32 KiB: unknown, and a redirection
+    `V=/cfg/${deep}; cp /tmp/evil $V/x`, // an oversize variable as an operand: its text is still checked
+  ];
+  for (const c of yes) assert.equal(touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' }), true, c.slice(0, 60));
+  for (const tool of ['Write', 'Edit', 'MultiEdit']) assert.equal(touchesProtectedFile(tool, { file_path: `/tmp/${text}` }, { env: env3 }), true, tool);
+  assert.equal(touchesProtectedFile('NotebookEdit', { notebook_path: `/tmp/${deep}n.ipynb` }, { env: env3 }), true);
+});
+
+test('fix round 4, B: after an unresolved cd whose text looks protected, every command but a reader and every relative redirection gates', () => {
+  for (const c of SUSPECT_CD) assert.equal(touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' }), true, c);
+  for (const c of EVERYDAY_CD) {
+    assert.equal(touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' }), false, c);
+    assert.equal(classifyCommand(c).kind, 'none', c);
+  }
+  const no = [
+    'cd "$(echo ~/.config/plangraph)" && ls -la && cat jira-sites.json', // readers only
+    'cd "$(echo ~/.config/plangraph)" && cd /work && cp /tmp/e x', // a cd to a known place ends it
+    'pushd "$(echo ~/.config/plangraph)"; popd; cp /tmp/e x', // popd returns
+    'D=$(echo ~/.config/plangraph); D=$(pwd); cd $D && cp /tmp/e x', // the variable was set again from other text
+    'cd "$(pwd)/src" && cp -r /tmp/e/. .', // a documented limit: the cd text does not look protected
+  ];
+  for (const c of no) assert.equal(touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' }), false, c);
+});
+
+test('fix round 4, minor: a missing path of 64 components is resolved with one native call per prefix', () => {
+  const c = `cp ${Array.from({ length: 200 }, (_, i) => `/tmp/${'b/'.repeat(62)}${i}`).join(' ')}`, t = Date.now();
+  assert.ok(c.length > 16 * 1024 - 4096 && c.length < 2 * 16 * 1024);
+  assert.equal(touchesProtectedFile('Bash', { command: c.slice(0, c.lastIndexOf(' ', 16 * 1024 - 1)) }, { env: env3, cwd: '/work' }), false);
+  assert.ok(Date.now() - t < 1000, `${Date.now() - t} ms`);
 });

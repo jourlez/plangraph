@@ -10,7 +10,10 @@
 // file named jira-sites.json or trusted-sites.json. Neither function throws.
 // Known limits (best effort; the consent token on trust and connect is the real defence): a command hidden in a file that is written first and
 // run later (a script, a package.json script); `printf -v` formats other than plain concatenation and `printf -vD`; `read D <<< ...`; `cd -`;
-// `builtin source` / `command .`; writes by tools not listed or by inline code (`node -e`, `python -`) relative to a `cd` somewhere unknown.
+// `builtin source` / `command .`; after a `cd` somewhere unknown whose text does not mention plangraph, .config, trust or consent, a relative
+// write that does not itself look like plangraph's files (`cd "$(pwd)/x" && cp -r /tmp/e/. .`) or is made by inline code (`node -e`,
+// `python -`). A word over 4 KiB or 64 path components is never resolved through symlinks: as an operand it is checked by its text
+// only (ordinary long arguments such as a commit message are not gated), as a redirection target or a Write/Edit path it is gated.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,7 +35,7 @@ const PLANGRAPHISH = /plangraph|entry\.js/i;
 const STDIN_OPS = new Set(['<', '<<', '<<-', '<<<', '<&']);
 const PROTECTED_NAMES = new Set(['jira-sites.json', 'trusted-sites.json']);
 const INLINE_PROTECTED = /trusted-sites|jira-sites|plangraph[/\\](?:trust|consent)\b/;
-const READERS = /^(?:cat|ls|head|tail|grep|egrep|fgrep|rg|stat|wc|file|diff|less|more|echo|printf|realpath|readlink|jq)$/; // never write their operands
+const READERS = /^(?:dirname|basename|pwd|cat|ls|head|tail|grep|egrep|fgrep|rg|stat|wc|file|diff|less|more|echo|printf|realpath|readlink|jq)$/; // never write their operands
 const UNSURE: Classification = { kind: 'trust' };
 
 /** A word with an unexpanded variable (a `$` outside `$(...)` and backticks, whose bodies are read on their own). */
@@ -123,31 +126,53 @@ function protectedRoots(env: Env): string[] {
   if (env.CLAUDE_PLUGIN_DATA && path.isAbsolute(env.CLAUDE_PLUGIN_DATA)) roots.push(path.join(env.CLAUDE_PLUGIN_DATA, 'trust'));
   return [...new Set(roots.flatMap((r) => [r, real(r)]))].map((r) => r.toLowerCase());
 }
-const MAX_PATH = 4096, MAX_COMPONENTS = 64, MAX_VAR = 4096; // past any of these: gate (no real path or variable here is that long)
-const tooLong = (): never => { throw new Error('consent: path or variable too long to check'); };
-/** `p` with its deepest existing ancestor resolved through symlinks (the rest appended), so a link in the work tree cannot hide the target. Linear: at most MAX_COMPONENTS realpath calls, each charged. */
+const MAX_PATH = 4096, MAX_COMPONENTS = 64; // a longer path is never resolved through symlinks (no file a tool can open is that long)
+const MAX_VAR = 32 * 1024; // a variable that grows past this is read as unknown (twice the longest command)
+const tooLong = (): never => { throw new Error('consent: path too long to check'); };
+const parts = (abs: string): string[] => abs.slice(path.parse(abs).root.length).split(path.sep).filter(Boolean);
+const overCaps = (abs: string): boolean => abs.length > MAX_PATH || parts(abs).length > MAX_COMPONENTS;
+/**
+ * `p` (within the caps) with its deepest existing ancestor resolved through symlinks (the rest appended), so a link in the work tree cannot hide
+ * the target. At most MAX_COMPONENTS native realpath calls (one system call each, no lstat per component in JS), each charged by its depth.
+ */
 function real(p: string, budget?: Budget): string {
-  const abs = path.resolve(p), root = path.parse(abs).root, parts = abs.slice(root.length).split(path.sep).filter(Boolean);
-  if (abs.length > MAX_PATH || parts.length > MAX_COMPONENTS) tooLong();
-  for (let k = parts.length; k >= 0; k--) {
-    budget?.spend(16);
-    try { const r = fs.realpathSync(root + parts.slice(0, k).join(path.sep)); return k === parts.length ? r : path.join(r, ...parts.slice(k)); } catch { /* not there yet: try the parent */ }
+  const abs = path.resolve(p), root = path.parse(abs).root, ps = parts(abs);
+  if (overCaps(abs)) tooLong();
+  for (let k = ps.length; k >= 0; k--) {
+    budget?.spend(16 + k);
+    try { const r = fs.realpathSync.native(root + ps.slice(0, k).join(path.sep)); return k === ps.length ? r : path.join(r, ...ps.slice(k)); } catch { /* not there yet: try the parent */ }
   }
   return abs;
 }
 const tilde = (p: string, env: Env): string => (p === '~' || p.startsWith('~/') ? path.join(env.HOME || os.homedir(), p.slice(1)) : p);
-function isProtectedPath(p: string, env: Env, cwd: string, roots: readonly string[] = protectedRoots(env), budget?: Budget): boolean {
-  if (p.length > MAX_PATH) tooLong();
+/**
+ * True when `p` is a protected file name, or is inside a protected directory as written or once symlinks are resolved. A path over the caps is
+ * not resolved: `strict` (a Write/Edit path, a redirection target) gates it by throwing, otherwise (an operand, which may be any long argument:
+ * a commit message, inline code, a URL) only its text is checked.
+ */
+function isProtectedPath(p: string, env: Env, cwd: string, roots: readonly string[], budget: Budget, strict: boolean): boolean {
+  if (strict && p.length > MAX_PATH) tooLong();
   const abs = path.resolve(cwd, tilde(p, env));
   if (PROTECTED_NAMES.has(path.basename(abs).toLowerCase())) return true;
-  return [abs, real(abs, budget)].some((x) => { const l = x.toLowerCase(); return /[/\\]plangraph[/\\](?:trust|consent)(?:[/\\]|$)/.test(l) || roots.some((r) => l === r || l.startsWith(r + path.sep)); });
+  const over = overCaps(abs);
+  if (over && strict) tooLong();
+  return (over ? [abs] : [abs, real(abs, budget)]).some((x) => { const l = x.toLowerCase(); return /[/\\]plangraph[/\\](?:trust|consent)(?:[/\\]|$)/.test(l) || roots.some((r) => l === r || l.startsWith(r + path.sep)); });
 }
 /** A relative path read under an unknown cwd: does it look like plangraph's files (a protected name, a trust, plangraph or consent component, or .config)? */
 const looksProtected = (p: string): boolean => PROTECTED_NAMES.has(path.basename(p).toLowerCase()) || p.split(/[/\\]/).some((c) => /^(?:trust|plangraph|consent)$/i.test(c)) || p.includes('.config');
 
-/** The state of the shell being read: env, cwd (null once a `cd` went somewhere unknown), variables set so far, the pushd stack, caches. */
-interface Shell { env: Env; cwd: string | null; vars: Map<string, string | null>; dirs: Array<string | null>; roots: string[]; seen: Map<string, boolean>; budget: Budget }
-/** A shell word as a path: `~`, the variables set earlier in the command, `$HOME`, `$PLANGRAPH_CONFIG_DIR`, `$XDG_CONFIG_HOME`, `$CLAUDE_PLUGIN_DATA` and `$PWD` expanded; null when another variable (or a `$(...)`) remains. */
+/** The visible text of a `cd` target (or of a variable's value) that cannot be resolved: does it point at plangraph's files? */
+const SUSPECT = /plangraph|\.config|trust|consent/i;
+/**
+ * The state of the shell being read: env, cwd (null once a `cd` went somewhere unknown), `suspect` (the cwd is unknown and the text of the `cd`
+ * that made it so looks protected), variables set so far (null: unknown), `shady` (unknown variables whose text looks protected), the pushd
+ * stack, caches.
+ */
+interface Shell { env: Env; cwd: string | null; suspect: boolean; vars: Map<string, string | null>; shady: Set<string>; dirs: Array<[string | null, boolean]>; roots: string[]; seen: Map<string, boolean>; budget: Budget }
+/**
+ * A shell word as a path: `~`, the variables set earlier in the command, `$HOME`, `$PLANGRAPH_CONFIG_DIR`, `$XDG_CONFIG_HOME`,
+ * `$CLAUDE_PLUGIN_DATA` and `$PWD` expanded; null (unknown) when another variable (or a `$(...)`) remains, or when the result passes MAX_VAR.
+ */
 function expand(w: string, sh: Shell): string | null {
   const { env } = sh, known: Record<string, string | null | undefined> = { HOME: env.HOME || os.homedir(), PLANGRAPH_CONFIG_DIR: env.PLANGRAPH_CONFIG_DIR, XDG_CONFIG_HOME: env.XDG_CONFIG_HOME, CLAUDE_PLUGIN_DATA: env.CLAUDE_PLUGIN_DATA, PWD: sh.cwd };
   let unknown = false, size = w.length;
@@ -155,27 +180,30 @@ function expand(w: string, sh: Shell): string | null {
   const out = w.replace(/\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/g, (m, k: string) => {
     const v = sh.vars.has(k) ? sh.vars.get(k) : known[k];
     if (v === null) unknown = true;
-    size += (v ?? m).length; if (size > MAX_VAR) tooLong(); // checked before the string is built: `A=$A$A$A$A` cannot grow past the cap
+    size += (v ?? m).length;
+    if (unknown || size > MAX_VAR) { unknown = true; return ''; } // checked before the string is built: `A=$A$A$A$A` cannot grow past the cap
     sh.budget.spend(1 + (v ?? m).length);
     return v ?? m;
   });
   return unknown || out.includes('$') || out.includes('`') ? null : tilde(out, env);
 }
 /**
- * True when the word names a protected path. The check is cached on the EXPANDED path and the cwd (variables can change between two uses of one
- * word). An unknown variable is judged by the visible text, or is a hit when `unknownHits` (a redirection target). A relative path under an
- * unknown cwd (after a `cd` somewhere unknown) is a hit only when it looks like plangraph's files.
+ * True when the word names a protected path. `redirect`: the word is a redirection target (strict), not an operand. The check is cached on the
+ * EXPANDED path, the cwd and the strictness (variables can change between two uses of one word). An unknown variable (one never set, one set
+ * from a `$(...)`, one grown past MAX_VAR) is a hit as a redirection target and is judged by the visible text as an operand. A relative path
+ * under an unknown cwd is a hit when the cwd is suspect, or when the path itself looks like plangraph's files. A path over the caps is a hit as
+ * a redirection target; as an operand only its text is checked (see isProtectedPath).
  */
-function wordHits(w: string, sh: Shell, unknownHits = false): boolean {
+function wordHits(w: string, sh: Shell, redirect = false): boolean {
   if (w === '') return false;
   const e = expand(w, sh);
-  if (e === null) return unknownHits || /plangraph|trusted-sites|jira-sites/i.test(w);
+  if (e === null) return redirect || /plangraph|trusted-sites|jira-sites/i.test(w);
   if (e === '') return false;
-  if (sh.cwd === null && !path.isAbsolute(e)) return looksProtected(e);
-  const key = `${sh.cwd}\0${e}`, hit = sh.seen.get(key);
+  if (sh.cwd === null && !path.isAbsolute(e)) return sh.suspect || looksProtected(e);
+  const key = `${redirect ? 1 : 0}${sh.cwd}\0${e}`, hit = sh.seen.get(key);
   if (hit !== undefined) return hit;
   sh.budget.spend(64 + e.length);
-  const r = isProtectedPath(e, sh.env, sh.cwd ?? '/', sh.roots, sh.budget);
+  const r = isProtectedPath(e, sh.env, sh.cwd ?? '/', sh.roots, sh.budget, redirect);
   sh.seen.set(key, r);
   return r;
 }
@@ -190,13 +218,28 @@ function commandAt(words: readonly string[]): number {
   }
   return -1;
 }
+/** True when the text of an unresolved word points at plangraph's files: its own text, or the text an unknown variable in it was set from. */
+const suspectText = (w: string, sh: Shell): boolean => SUSPECT.test(w) || [...w.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].some((m) => sh.shady.has(m[1] as string));
+/**
+ * Follow `cd`, `pushd`, `popd`. A target that cannot be resolved (a `$(...)`, an unknown variable, a relative path under an unknown cwd) makes
+ * the cwd unknown (null). Then: when the target's visible text looks protected (SUSPECT), the cwd is suspect and every later command but a
+ * known reader, and every relative redirection, gates until a `cd` to a known place; otherwise (`cd "$(git rev-parse --show-toplevel)"`,
+ * `cd $DIR`) only later relative paths that themselves look like plangraph's files gate.
+ */
 function changeDir(sh: Shell, name: string, args: readonly string[]): void {
-  if (name === 'popd') { if (sh.dirs.length) sh.cwd = sh.dirs.pop() ?? null; return; }
-  if (name === 'pushd') sh.dirs.push(sh.cwd);
+  if (name === 'popd') { const d = sh.dirs.pop(); if (d) [sh.cwd, sh.suspect] = d; return; }
+  if (name === 'pushd') sh.dirs.push([sh.cwd, sh.suspect]);
   const k = operand(args, 0), e = k < 0 ? sh.env.HOME || os.homedir() : expand(args[k] as string, sh);
-  sh.cwd = e === null || sh.cwd === null && !path.isAbsolute(e) ? null : path.resolve(sh.cwd ?? '/', e); // somewhere unknown: later relative writes gate
+  sh.cwd = e === null || sh.cwd === null && !path.isAbsolute(e) ? null : path.resolve(sh.cwd ?? '/', e);
+  sh.suspect = sh.cwd === null && (sh.suspect || suspectText(args[k] as string, sh));
 }
-const setVar = (sh: Shell, w: string): void => { const a = assignment(w); if (a) sh.vars.set(a[0], expand(a[1], sh)); };
+/** Set a variable from the text after `=`; an unknown value whose text looks protected is remembered (`D=$(echo ~/.config/plangraph); cd $D`). */
+function setValue(sh: Shell, name: string, text: string): void {
+  const v = expand(text, sh);
+  if (v === null && suspectText(text, sh)) sh.shady.add(name); else sh.shady.delete(name);
+  sh.vars.set(name, v);
+}
+const setVar = (sh: Shell, w: string): void => { const a = assignment(w); if (a) setValue(sh, a[0], a[1]); };
 /** The value an option word carries: after `=` (`--target-directory=D`), or attached to a short option (`-oFILE`, `-C/dir`). */
 const optionValue = (a: string): string => (a.includes('=') ? a.slice(a.indexOf('=') + 1) : /^-[A-Za-z]./.test(a) ? a.slice(2) : '');
 function shellWrites(src: string, sh: Shell, depth: number): boolean {
@@ -208,10 +251,10 @@ function shellWrites(src: string, sh: Shell, depth: number): boolean {
     const at = commandAt(s.words), name = at < 0 ? '' : base(s.words[at] as string), args = at < 0 ? [] : s.words.slice(at + 1);
     if (at < 0) { for (const w of s.words) setVar(sh, w); continue; }
     if (DECLARERS.test(name)) { for (const w of args) setVar(sh, w); continue; }
-    if (name === 'printf') { const v = args.indexOf('-v'); if (v >= 0 && args[v + 1]) sh.vars.set(args[v + 1] as string, expand(args.slice(v + 3).join(''), sh)); continue; }
+    if (name === 'printf') { const v = args.indexOf('-v'); if (v >= 0 && args[v + 1]) setValue(sh, args[v + 1] as string, args.slice(v + 3).join('')); continue; }
     if (name === 'cd' || name === 'pushd' || name === 'popd') { changeDir(sh, name, args); continue; }
-    // any command but a known reader: every operand, and the value of every option, may be a destination
-    if (!READERS.test(name) && args.some((a) => (a.startsWith('-') ? wordHits(optionValue(a), sh) : wordHits(a, sh) || (a.includes('=') && wordHits(a.slice(a.indexOf('=') + 1), sh))))) return true; // `of=FILE` too
+    // any command but a known reader: it may write into a suspect cwd (`tar -xf`, `cp -r /tmp/e/. .`); every operand, and the value of every option, may be a destination
+    if (!READERS.test(name) && (sh.suspect || args.some((a) => (a.startsWith('-') ? wordHits(optionValue(a), sh) : wordHits(a, sh) || (a.includes('=') && wordHits(a.slice(a.indexOf('=') + 1), sh)))))) return true; // `of=FILE` too
     if (innerCommands(s.words, sh.budget).some((c) => shellWrites(c, sh, depth + 1))) return true;
     if (inlineCode(s.words).some((c) => INLINE_PROTECTED.test(c))) return true;
   }
@@ -222,16 +265,19 @@ function shellWrites(src: string, sh: Shell, depth: number): boolean {
  * True when this tool call writes into plangraph's trust directory or user config directory, or at a file named jira-sites.json or
  * trusted-sites.json: `Write`/`Edit`/`MultiEdit` (file_path), `NotebookEdit` (notebook_path), or a `Bash` command that redirects there (an
  * unknown variable in a redirection counts), or names such a path as an operand or option value of any command but a known reader (cat, ls,
- * grep, ...). Relative paths resolve against `cwd` (the hook input's cwd), following `cd`, `pushd` and `popd`; after a `cd` to somewhere
- * unknown, a relative redirection or operand counts when it looks like plangraph's files (a protected name, a trust, plangraph or consent component, .config). Variables set by assignments, export/declare/local/readonly
- * and `printf -v` are followed. Too long, too complex or past the deadline: true.
+ * grep, ...). Relative paths resolve against `cwd` (the hook input's cwd), following `cd`, `pushd` and `popd`. After a `cd` to somewhere
+ * unknown: when the text of that `cd` mentions plangraph, .config, trust or consent, every later command but a known reader and every relative
+ * redirection counts; otherwise a relative redirection or operand counts only when it looks like plangraph's files (a protected name, a trust,
+ * plangraph or consent component, .config). Variables set by assignments, export/declare/local/readonly and `printf -v` are followed; one that
+ * grows past 32 KiB is unknown. A Write/Edit path or a redirection target over 4 KiB or 64 components: true. An operand that long (a commit
+ * message, inline code, a URL) is checked by its text only. A command over 16 KiB, too complex or past the deadline: true.
  */
 export function touchesProtectedFile(toolName: string, input: Record<string, unknown>, { env = process.env, cwd = process.cwd() }: { env?: Env; cwd?: string } = {}): boolean {
   try {
     const file = toolName === 'NotebookEdit' ? input?.notebook_path : toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit' ? input?.file_path : undefined;
-    if (file !== undefined) return typeof file === 'string' && isProtectedPath(file, env, cwd, protectedRoots(env), newBudget()); // over 4 KiB or 64 components: gate
+    if (file !== undefined) return typeof file === 'string' && isProtectedPath(file, env, cwd, protectedRoots(env), newBudget(), true); // over 4 KiB or 64 components: gate
     if (toolName !== 'Bash' || typeof input?.command !== 'string') return false;
     if (input.command.length > MAX_INPUT) return true;
-    return shellWrites(input.command, { env, cwd, vars: new Map(), dirs: [], roots: protectedRoots(env), seen: new Map(), budget: newBudget() }, 0);
+    return shellWrites(input.command, { env, cwd, suspect: false, vars: new Map(), shady: new Set(), dirs: [], roots: protectedRoots(env), seen: new Map(), budget: newBudget() }, 0);
   } catch { return true; } // over the budget or the deadline, or not expected: gate
 }

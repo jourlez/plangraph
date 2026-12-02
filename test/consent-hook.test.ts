@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { consentHook } from '../src/commands/consent.ts';
 import { spawnSync } from 'node:child_process';
 import { run, cleanup, tmp } from './helpers/hook-world.ts';
-import { SLOW_WRITES } from './helpers/consent-shapes.ts';
+import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUSPECT_CD } from './helpers/consent-shapes.ts';
 
 after(cleanup);
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-hook-')));
@@ -216,4 +216,34 @@ test('fix round 3, I-2: everyday commands after a cd somewhere unknown get {} in
   }
   assert.equal(decision(decide(bash('cd $X && cp /tmp/a trust/x'))), 'ask');
   assert.equal(decision(decide(bash('cd $X && echo x > jira-sites.json', 'auto'))), 'deny');
+});
+
+test('fix round 4, A: long ordinary arguments get {} in default, bypass and auto, through the entry command in under 2 s', () => {
+  for (const c of LONG_ARGS) {
+    for (const m of ['default', 'bypassPermissions', 'auto']) assert.equal(consentHook(bash(c, m), env), '{}', `${c.slice(0, 40)} (${m})`);
+    const t = Date.now(), r = viaEntry(bash(c, 'auto'));
+    assert.deepEqual([r.status, r.stdout, r.stderr], [0, '{}\n', ''], c.slice(0, 40));
+    assert.ok(Date.now() - t < 2000, `${c.slice(0, 40)}: ${Date.now() - t} ms (process start included)`);
+  }
+  const text = 'x'.repeat(4400);
+  assert.equal(decision(decide(bash(`git commit -m x > /tmp/${text}`, 'auto'))), 'deny', 'a redirection target over the caps is gated');
+  assert.equal(decision(decide(bash(`cp /tmp/evil ~/.config/plangraph/${'a/'.repeat(70)}x`))), 'ask', 'an operand over the caps under a protected directory');
+});
+
+test('fix round 4, B: writes after a protected-looking unresolved cd ask (deny in auto and bypass), everyday ones get {}, in under 2 s', () => {
+  for (const c of SUSPECT_CD) {
+    assert.equal(decision(decide(bash(c))), 'ask', c);
+    for (const m of ['bypassPermissions', 'auto']) assert.equal(decision(decide(bash(c, m))), 'deny', `${c} (${m})`);
+    const t = Date.now(), r = viaEntry(bash(c));
+    assert.equal(r.status, 0, r.stderr); assert.equal(decision(JSON.parse(r.stdout) as Out), 'ask', c);
+    assert.ok(Date.now() - t < 2000, `${c}: ${Date.now() - t} ms (process start included)`);
+  }
+  for (const c of EVERYDAY_CD) {
+    for (const m of ['default', 'bypassPermissions', 'auto']) {
+      assert.equal(consentHook(bash(c, m), env), '{}', `${c} (${m})`);
+      const t = Date.now(), r = viaEntry(bash(c, m));
+      assert.deepEqual([r.status, r.stdout, r.stderr], [0, '{}\n', ''], `${c} (${m})`);
+      assert.ok(Date.now() - t < 2000, `${c}: ${Date.now() - t} ms (process start included)`);
+    }
+  }
 });
