@@ -273,7 +273,12 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ["src/commands/resolve.ts", "for (const f of resolved.slice(0, 20))", "for (const f of resolved.slice(0))", ["test/resolve-command.test.ts"]],
   ["src/commands/resolve.ts", "guard: 'soft',", "guard: 'strict',", ["test/resolve-command.test.ts"]],
   ["src/commands/sync-fetch.ts", "return strict && failed ? 1 : 0;", "return 0;", ["test/sync-fetch-command.test.ts"]],
-  ["src/commands/sync-fetch.ts", "if (isTrusted(target, ctx.env)) return true;", "return true;", ["test/sync-fetch-command.test.ts"]],
+  // the trust boundary (2.5.0): the choke point, the gh runner, the trust variables and the config directory inside Claude Code
+  ["src/jira-tenant.ts", "  if (!proofCovers(proof, t.tenant)) throw notTrusted(t, env); // the boundary: nothing below runs for a site that is not trusted\n", "", ["test/trust-boundary.test.ts"]],
+  ["src/fetch-runners.ts", "if (!ok.path.startsWith(`repos/${repo}/`)) return refused('the request is not for the trusted repository');", "", ["test/trust-boundary.test.ts"]],
+  ["lib/trustenv.ts", "return insideClaudeCode(env) ? undefined : env[name];", "return env[name];", ["test/trust-boundary.test.ts"]],
+  ["lib/fetch/trust.ts", "if (realish(dir) === realish(fixed)) return { dir, problem: null };", "if (dir !== '') return { dir, problem: null };", ["test/trust-boundary.test.ts"]],
+  ["lib/fetch/trust.ts", "if (c === null || !isTrusted(c, env, stat)) return null;", "if (c === null) return null;", ["test/trust-boundary.test.ts"]],
   ["src/commands/sync-fetch.ts", "if (sys !== undefined && !(SYSTEMS as readonly string[]).includes(sys)) throw usage(", "if (false) throw usage(", ["test/sync-fetch-command.test.ts"]],
   ["src/commands/sync-fetch.ts", "ctx.git('--literal-pathspecs', 'ls-files', '--error-unmatch', '--', path.relative(ctx.root, f)); return true;", "return false;", ["test/fetch-security.test.ts"]],
   ["src/commands/sync-fetch.ts", "{ root: ctx.root, mode: 0o600 }); } catch (e) { refuseWrite(e); }", "{ root: ctx.root }); } catch (e) { refuseWrite(e); }", ["test/sync-fetch-command.test.ts"]],

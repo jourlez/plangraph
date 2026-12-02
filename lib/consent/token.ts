@@ -12,13 +12,14 @@
 // a bearer secret for its 120 seconds: nothing here prints or logs it.
 // What it does: a gated command run where the hook cannot see it (inside a script, `npm test`, a shape the hook cannot rewrite) or because
 // an agent followed a printed hint fails closed; and the command's own parsing must agree with what the dialog named (the binding).
+// Inside Claude Code the token directory is the fixed one (lib/fetch/trust.ts configRoot): the environment cannot move it.
 // What it does NOT do: stop a script written to defeat it. Such a script runs as the person and can write a token file here itself, or
 // edit trusted-sites.json directly. And the hook mints at "ask" time, before the person decides: after a Deny the token stays valid on disk
 // for up to 120 seconds, and a script that lists this directory can spend it on the very site that was refused.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { userConfigDir } from '../fetch/trust.ts';
+import { configRoot } from '../fetch/trust.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 /** What a token approves: the action (`trust jira:host`, `alias NAME`, `connect TARGET`) and the real path of the folder it runs in. */
@@ -30,9 +31,11 @@ const MAX_FILE = 8 * 1024;
 const MAX_SWEEP = 256; // entries looked at per mint: a crowded directory cannot slow the hook down
 const SKEW_MS = 5_000; // a token stamped this far in the future (clock step) is still refused beyond it
 
-/** `<user config dir>/consent`: PLANGRAPH_CONFIG_DIR, else $XDG_CONFIG_HOME/plangraph, else ~/.config/plangraph, made absolute (lib/fetch/trust.ts userConfigDir, shared with the trust list). */
+/** `<user config dir>/consent`: PLANGRAPH_CONFIG_DIR, else $XDG_CONFIG_HOME/plangraph, else ~/.config/plangraph, made absolute (lib/fetch/trust.ts userConfigDir, shared with the trust list). @throws inside Claude Code when the environment names a directory other than the fixed one (lib/fetch/trust.ts configRoot): no token is minted there and none is accepted from there. */
 export function consentDir(env: Env = process.env): string {
-  return path.join(userConfigDir(env), 'consent');
+  const root = configRoot(env);
+  if (root.problem !== null) throw new Error(`consent: ${root.problem}`);
+  return path.join(root.dir, 'consent');
 }
 const uid = (): number | null => (process.platform !== 'win32' && typeof process.getuid === 'function' ? process.getuid() : null);
 /** The token directory as a real directory of this user with no group or world bit (win32: owner and mode not checked). */

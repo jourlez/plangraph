@@ -2,6 +2,7 @@
 // the user's own registry, approves it for this repository and leaves only `"tenant"` in the committed config. All or nothing. The consent
 // hook binds `connect <canonical target> <alias>` (lib/consent/connect.ts), the same subject the command computes. Every test uses temporary
 // directories (HOME, PLANGRAPH_CONFIG_DIR, CLAUDE_PLUGIN_DATA): the real ~/.config/plangraph and its trust directory are never touched.
+import './helpers/account-home.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -34,7 +35,7 @@ function repo(config: unknown = { jira: { auth: { mode: 'site-token' }, base_url
   return d;
 }
 const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync(path.join(root, '.git'))).digest('hex');
-const envFor = (extra: Record<string, string> = {}): Record<string, string> => { const h = tmp(); return { PATH: process.env.PATH as string, HOME: h, PLANGRAPH_CONFIG_DIR: path.join(h, 'cfg'), CLAUDE_PLUGIN_DATA: path.join(h, 'data'), ...extra }; };
+const envFor = (extra: Record<string, string> = {}): Record<string, string> => { const h = tmp(); return { PATH: process.env.PATH as string, HOME: h, PLANGRAPH_CONFIG_DIR: path.join(h, '.config', 'plangraph'), CLAUDE_PLUGIN_DATA: path.join(h, 'data'), ...extra }; };
 const regOf = (env: Record<string, string>): string => path.join(env.PLANGRAPH_CONFIG_DIR as string, 'jira-sites.json');
 const cfgOf = (root: string): string => path.join(root, '.plangraph', 'config.json');
 const tty = (): Stdin & { reads: number } => { const s = { reads: 0, isTTY: true, read() { s.reads++; return ''; } }; return s; };
@@ -213,20 +214,20 @@ test('rollback: a config write that fails puts the registry and the trust list b
 
 test('writeAliasEntry keeps other content, drops approvals when the host changes, and refuses a symlink, an open directory or a registry inside the repository', () => {
   const root = repo(), env = envFor(), reg = regOf(env);
-  fs.mkdirSync(env.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700 });
+  fs.mkdirSync(env.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true });
   fs.writeFileSync(reg, JSON.stringify({ sites: { 'a.example': { keychain: 'k' } }, projects: { '/p': { jql: 'project = P' } }, aliases: { home: { cloud_id: 'c' }, work: { auth: { mode: 'site-token' }, base_url: 'https://old.atlassian.net', repos: ['ab'.repeat(32)] } } }), { mode: 0o600 });
   assert.equal(writeAliasEntry('work', { auth: { mode: 'site-token' }, base_url: 'https://new.atlassian.net', jql: 'project = N' }, root, env), reg);
   const j = JSON.parse(fs.readFileSync(reg, 'utf8'));
   assert.deepEqual(j.sites, { 'a.example': { keychain: 'k' } }); assert.deepEqual(j.projects, { '/p': { jql: 'project = P' } }); assert.deepEqual(j.aliases.home, { cloud_id: 'c' });
   assert.deepEqual(j.aliases.work, { auth: { mode: 'site-token' }, base_url: 'https://new.atlassian.net', jql: 'project = N' }, 'a new host drops the old approvals');
   assert.equal(fs.statSync(reg).mode & 0o777, 0o600);
-  const link = envFor(); fs.mkdirSync(link.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700 }); fs.symlinkSync(reg, regOf(link));
+  const link = envFor(); fs.mkdirSync(link.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true }); fs.symlinkSync(reg, regOf(link));
   assert.throws(() => writeAliasEntry('work', { cloud_id: 'x' }, root, link), /symlink/); assert.ok(fs.lstatSync(regOf(link)).isSymbolicLink());
-  const open = envFor(); fs.mkdirSync(open.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700 }); fs.chmodSync(open.PLANGRAPH_CONFIG_DIR as string, 0o777);
+  const open = envFor(); fs.mkdirSync(open.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true }); fs.chmodSync(open.PLANGRAPH_CONFIG_DIR as string, 0o777);
   assert.throws(() => writeAliasEntry('work', { cloud_id: 'x' }, root, open), /group or world writable/); assert.equal(fs.existsSync(regOf(open)), false);
   const inRepo = { ...envFor(), PLANGRAPH_CONFIG_DIR: path.join(root, 'cfg') };
   assert.throws(() => writeAliasEntry('work', { cloud_id: 'x' }, root, inRepo), /inside the repository/); assert.equal(fs.existsSync(path.join(root, 'cfg')), false);
-  const big = envFor(); fs.mkdirSync(big.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700 }); fs.writeFileSync(regOf(big), JSON.stringify({ pad: 'x'.repeat(70 * 1024) }), { mode: 0o600 });
+  const big = envFor(); fs.mkdirSync(big.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true }); fs.writeFileSync(regOf(big), JSON.stringify({ pad: 'x'.repeat(70 * 1024) }), { mode: 0o600 });
   assert.throws(() => writeAliasEntry('work', { cloud_id: 'x' }, root, big), /64 KiB/);
 });
 
@@ -272,7 +273,8 @@ test('the hook still asks but mints no token when --host or --alias cannot be re
 });
 
 const ENTRY = fileURLToPath(new URL('../src/entry.js', import.meta.url));
-const node = (args: string[], cwd: string, env: Record<string, string>, input = '') => spawnSync(process.execPath, [ENTRY, ...args], { cwd, env, input, encoding: 'utf8', timeout: 30000 });
+const ACCOUNT_HOME = fileURLToPath(new URL('./helpers/account-home.ts', import.meta.url)); // the child's account home is its HOME (a temporary directory), as in this process
+const node = (args: string[], cwd: string, env: Record<string, string>, input = '') => spawnSync(process.execPath, ['--import', ACCOUNT_HOME, ENTRY, ...args], { cwd, env, input, encoding: 'utf8', timeout: 30000 });
 test('end to end: the hook mints and attaches a token, the rewritten setup connect succeeds once and the replay fails', () => {
   const root = repo(), env = envFor();
   const h = node(['maintain', 'consent-hook'], root, env, bash('plangraph setup connect jira --host EcoWork.atlassian.net --alias work --jql project=ECO --email-env WORK_MAIL --token-env WORK_TOKEN', root));
@@ -284,7 +286,7 @@ test('end to end: the hook mints and attaches a token, the rewritten setup conne
   assert.equal(first.status, 0, first.stderr + first.stdout);
   assert.ok(!first.stdout.includes(words.at(-1) as string), 'the token is never printed');
   assert.deepEqual(JSON.parse(fs.readFileSync(cfgOf(root), 'utf8')).jira, { tenant: 'work' });
-  assert.ok(isTrusted('jira:ecowork.atlassian.net', env));
+  assert.ok(isTrusted('jira:ecowork.atlassian.net', cc), 'trusted where Claude Code reads it: <HOME>/.config/plangraph (CLAUDE_PLUGIN_DATA does not move it there)');
   const replay = node(words, root, cc);
   assert.equal(replay.status, 2, replay.stdout); assert.match(replay.stderr + replay.stdout, /consent token is not valid/);
 });

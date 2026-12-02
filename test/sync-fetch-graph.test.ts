@@ -2,6 +2,7 @@
 // assigned to ana) and a tracker of 3 issues (ABC-1 assigned to "Person One", ABC-2, ABC-3) served by an injected runner (ctx.fetchDeps).
 // No network, no gh. A fetch writes observations only: the plan keeps its tickets, the fetch says how many issues match a plan ticket and
 // what to run next, `check --drift` reaches the tracked ticket through its `jira` xref, and the assignee surfaces as a people candidate.
+import { outsideClaudeCode } from './helpers/outside-claude.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -39,7 +40,7 @@ function project() {
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ jira: { tenant: 'acme', jql: 'project = ABC' } }));
   const cfgHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-fg-cfg-')); bases.push(cfgHome);
   const managed = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-fg-managed-')); bases.push(managed);
-  const env = { ...process.env, XDG_CONFIG_HOME: cfgHome, PLANGRAPH_MANAGED_DIR: managed };
+  const env = { ...outsideClaudeCode(), XDG_CONFIG_HOME: cfgHome, PLANGRAPH_MANAGED_DIR: managed };
   trust('jira:cloud-1234', env);
   const pages = ['jira-p1.http', 'jira-p2.http'].map(fx); let i = 0;
   const runner: Runner = async () => ({ code: 0, out: pages[Math.min(i++, pages.length - 1)] as string, err: '' });

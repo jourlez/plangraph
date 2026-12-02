@@ -1,4 +1,5 @@
-// plangraph maintain consent-hook: the PreToolUse hook (hooks/hooks.json, matcher Bash|Write|Edit|NotebookEdit). It reads the hook JSON on stdin
+// plangraph maintain consent-hook: the PreToolUse hook (hooks/hooks.json, matcher Bash|Write|Edit|NotebookEdit). A convenience layer: it shows the
+// dialog and mints the consent token. It is not the security boundary (lib/consent/classify.ts says where that is). It reads the hook JSON on stdin
 // ({ tool_name, tool_input, cwd, permission_mode, ... }) and prints ONE JSON object. For a command that grants trust, approves an alias or
 // connects a site (lib/consent/classify.ts), a command that assigns a trust or credential-routing variable (PLANGRAPH_ALLOWED_SITES, ...), or a tool call that writes plangraph's trust files, it answers permissionDecision "ask", so Claude
 // Code shows its own permission dialog: the reason names the site, the repository folder, and says approving lets plangraph send the person's

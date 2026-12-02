@@ -11,6 +11,7 @@ import { makeContext } from '../src/context.ts';
 import type { ContextOptions } from '../src/context.ts';
 import type { Exec, FetchLike } from '../lib/jira.ts';
 import { openStore } from '../lib/planstore.ts';
+import { trust } from '../lib/fetch/trust.ts';
 import { fixture, copy, state, made, tmp } from './helpers/cli-fixture.ts';
 
 before(async () => { state.FIX = await fixture(); });
@@ -117,7 +118,9 @@ function jiraWorld(): { d: string; env: Record<string, string> } {
   fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), jira: { tenant: 'work', jql: 'project = TST' } }));
   const cfg = tmp();
   fs.writeFileSync(path.join(cfg, 'jira-sites.json'), JSON.stringify({ aliases: { work: { cloud_id: 'work-cloud-0001', jql: 'project = WORK', credentials: { email_env: 'WORK_MAIL', token_env: 'WORK_TOKEN' }, repos: [keyOf(d)] } } }));
-  return { d, env: { PLANGRAPH_CONFIG_DIR: cfg, WORK_MAIL: 'me@example.invalid', WORK_TOKEN: 'synthetic-token' } };
+  const env = { PLANGRAPH_CONFIG_DIR: cfg, WORK_MAIL: 'me@example.invalid', WORK_TOKEN: 'synthetic-token' };
+  trust('jira:work-cloud-0001', { ...BASE_ENV, ...env }); // a pull reads a credential only for a trusted site (2.5.0); the env the commands run with
+  return { d, env };
 }
 const noExec: Exec = async () => { throw new Error('no helper'); };
 const stub = (answer: (u: URL, method: string) => Response): FetchLike => async (url, init) => answer(new URL(url), String(init.method || 'GET'));

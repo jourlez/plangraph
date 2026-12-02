@@ -370,7 +370,7 @@ Everything runs as you, unsandboxed, with your permissions. Read the code before
 | `git`, with an argument list and no shell | `plangraph` (for example `setup init`, `setup takeover`, `ingest git`, `setup doctor`, `check --stale`, `record fingerprints`, `maintain units`, `ingest plan`) | when those commands run | none |
 | `uv --version` | `plangraph setup doctor` | when run | none |
 | `op read`, `security find-generic-password` (macOS) or `secret-tool lookup` (Linux) | `plangraph ingest jira pull`, `plangraph ingest jira text` | only to read your Jira credential, in that order, when the environment does not hold it | none from plangraph; the helper is your own tool |
-| HTTPS requests from `lib/jira.ts` | `plangraph ingest jira pull`, `plangraph ingest jira text` | only when you run them | `api.atlassian.com`, `<site>.atlassian.net`, or a Data Center host you allow in `PLANGRAPH_JIRA_DC_HOSTS` |
+| HTTPS requests from `lib/jira.ts` | `plangraph ingest jira pull`, `plangraph ingest jira text` | only when you run them, for a site you trusted | `api.atlassian.com`, `<site>.atlassian.net`, or a Data Center host you allow in `PLANGRAPH_JIRA_DC_HOSTS` |
 | `uv run --locked --script bin/plangraph-solve`, or a Python venv with `pip install --require-hashes` | `plangraph-solve-run` | when run; packages are downloaded on the first run and cached | first run only: `pypi.org`, `files.pythonhosted.org`; and, if uv must download a Python, `github.com` and `release-assets.githubusercontent.com` |
 | `gh api --method GET ...` | `plangraph ingest fetch` (also in `takeover` without `--no-fetch`, and in `refresh` without `--fast`) | only for a GitHub target you named in `config.json` and trusted with `plangraph setup trust`; your own `gh` token | whatever `gh` contacts (`github.com`); the plugin opens no socket itself |
 | `node mcp/entry.js` | Claude Code, from the plugin's `mcp/servers.json`; or your MCP client | only while the plugin option `mcp` is `on` (default `off`, see [docs/MCP.md](docs/MCP.md)) | none |
@@ -526,7 +526,7 @@ Every skill pre-approves only read-only `plangraph` commands. The one exception 
 | `owner_of_decisions`, `open_items` | owner and rules for open items ([docs/OPENITEMS.md](docs/OPENITEMS.md)) | not set |
 | `regime_changes` | sprints where the team changed, for the forecast ([docs/FORECAST.md](docs/FORECAST.md)) | not set |
 
-`config.json` is committed and treated as untrusted: it can never make plangraph run a command, and it cannot aim a Jira credential at an arbitrary host.
+`config.json` is committed and treated as untrusted: it can never make plangraph run a command, and it cannot aim a Jira credential at an arbitrary host: no credential is read for a site you did not trust yourself.
 
 ### Plan directory
 
@@ -542,9 +542,9 @@ Every skill pre-approves only read-only `plangraph` commands. The one exception 
 | `CLAUDE_PLUGIN_DATA` | data directory for the Node compile cache and the solver venv (set by Claude Code; default `~/.cache/plangraph`) |
 | `JIRA_EMAIL`, `JIRA_API_TOKEN` | Jira credential from your shell |
 | `JIRA_OP_REF` | 1Password reference (`op://vault/item/field`) for the token |
-| `JIRA_BASE_URL` | overrides `jira.base_url` for site tokens |
-| `PLANGRAPH_JIRA_SITES` | pins the `*.atlassian.net` sites a site token may reach |
-| `PLANGRAPH_JIRA_DC_HOSTS` | allowlist of Data Center hosts (never read from the repository) |
+| `JIRA_BASE_URL` | overrides `jira.base_url` for site tokens (ignored inside Claude Code) |
+| `PLANGRAPH_JIRA_SITES` | pins the `*.atlassian.net` sites a site token may reach (inside Claude Code it only narrows) |
+| `PLANGRAPH_JIRA_DC_HOSTS` | allowlist of Data Center hosts (never read from the repository; ignored inside Claude Code, where the host of your own registry counts) |
 | `SOURCE_DATE_EPOCH` | fixed clock for every printed or stored date, for reproducible output |
 
 ### Exit codes

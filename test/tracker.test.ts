@@ -1,6 +1,7 @@
 // The tracker provider seam and the Trust binding (src/tracker-factory.ts, lib/tracker.ts, lib/jira/provider.ts, src/jira-tenant.ts).
 // Every trust decision has an attack test: a recording exec counts credential-helper calls and a stub fetch counts requests, through the
 // production wiring (makeContext({ exec, fetch }) and createTracker). A forged Trust is a cast, an object spread or a mutation attempt.
+import { trust } from '../lib/fetch/trust.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -137,6 +138,9 @@ test('a minted trust for a committed-only site gets no generic credentials', asy
   const t = resolveTenant(committedOnly as never, root, env);
   assert.equal(t.allowGeneric, false);
   const provider = createTracker(ctxFor(root, env, { exec: r.exec, fetch: r.fetch }));
+  await assert.rejects(provider.credentials(t.trust), (e: unknown) => code(e) === 'not_trusted'); // the first layer: the site is not trusted, nothing is read
+  assert.deepEqual([r.urls, r.execCalls], [[], []]);
+  trust('jira:evil.atlassian.net', env); // even when the person trusts it, the layer below still keeps the generic credentials away
   await assert.rejects(provider.credentials(t.trust), (e: unknown) => code(e) === 'no_credentials');
   await assert.rejects(provider.pull(t.trust, { jql: 'project = TST' }), (e: unknown) => code(e) === 'no_credentials');
   assert.deepEqual(r.urls, []);
@@ -192,6 +196,7 @@ test('Data Center with two allowlisted hosts and no binding gets no generic cred
   const r = recorders(), env = { ...GEN, PLANGRAPH_JIRA_DC_HOSTS: 'jira.one.example.net,jira.two.example.net', ...cfgEnv() }, root = repo();
   const t = resolveTenant({ auth: { mode: 'datacenter' }, base_url: 'https://jira.two.example.net', jql: 'project = TST' } as never, root, env);
   assert.equal(t.allowGeneric, false);
+  trust('jira:jira.two.example.net', env);
   const provider = createTracker(ctxFor(root, env, { exec: r.exec, fetch: r.fetch }));
   await assert.rejects(provider.credentials(t.trust), (e: unknown) => code(e) === 'no_credentials');
   await assert.rejects(provider.pull(t.trust, { jql: 'project = TST' }), (e: unknown) => code(e) === 'no_credentials');
@@ -203,6 +208,7 @@ test('pull and fetchIssueText with a trust minted for site A contact only A\'s o
   for (const [cloud, root] of [[CLOUD_A, repo()], [CLOUD_B, repo()]] as const) {
     const t = resolveTenant({ cloud_id: cloud, jql: 'project = TST' } as never, root, env);
     assert.equal(t.allowGeneric, true); assert.equal(t.tenant, cloud);
+    trust(`jira:${cloud}`, env);
     const provider = createTracker(ctxFor(root, env, { exec: r.exec, fetch: r.fetch }));
     r.urls.length = 0;
     const pulled = await provider.pull(t.trust, { jql: 'project = TST' });

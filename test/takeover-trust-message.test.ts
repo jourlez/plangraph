@@ -1,4 +1,5 @@
 // takeover: when fetch is skipped for trust, the report and the question name the exact command (host acme.example), on one line, with no secret.
+import { outsideClaudeCode } from './helpers/outside-claude.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -20,7 +21,7 @@ async function run(config: object, registry?: object, trusted = false) {
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
   const cfg = tmp('pg-tm-cfg-');
   if (registry) { fs.mkdirSync(path.join(cfg, 'plangraph')); fs.writeFileSync(path.join(cfg, 'plangraph', 'jira-sites.json'), JSON.stringify(registry)); }
-  const env = { ...process.env, XDG_CONFIG_HOME: cfg, PLANGRAPH_CONFIG_DIR: '', PLANGRAPH_MANAGED_DIR: tmp('pg-tm-m-') };
+  const env = { ...outsideClaudeCode(), XDG_CONFIG_HOME: cfg, PLANGRAPH_CONFIG_DIR: '', PLANGRAPH_MANAGED_DIR: tmp('pg-tm-m-') };
   if (trusted) trust('jira:acme.example', env);
   const out: string[] = [], data: unknown[] = [];
   const fetchDeps = { github: () => async () => ({ code: 1, out: '', err: 'x' }), atlassian: { tenant: () => 'acme.example', runner: async () => async () => ({ code: 1, out: '', err: 'x' }) } };

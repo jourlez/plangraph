@@ -3,6 +3,7 @@
 import { PROVIDERS } from '../lib/tracker.ts';
 import { PlangraphError } from './errors.ts';
 import { clientBase, isMintedTrust, resolutionOf, tenantCredentials } from './jira-tenant.ts';
+import { proveTrusted } from '../lib/fetch/trust.ts';
 import type { TrackerProvider } from '../lib/tracker.ts';
 import type { Ctx } from './context.ts';
 
@@ -13,7 +14,8 @@ export function createTracker(ctx: Ctx): TrackerProvider {
   if (typeof kind !== 'string' || !Object.hasOwn(PROVIDERS, kind)) throw new PlangraphError('DATA', `unknown tracker.kind in config.json; known kinds: ${Object.keys(PROVIDERS).join(', ')}`);
   return (PROVIDERS[kind] as (typeof PROVIDERS)[string])(ctx, {
     verifyTrust: isMintedTrust,
-    credentialsFor: (t) => tenantCredentials(resolutionOf(t), ctx.env, ctx.exec ? { exec: ctx.exec } : {}),
+    // The site must be trusted on this machine before a credential is read: proveTrusted gives null for an untrusted one and tenantCredentials then refuses.
+    credentialsFor: (t) => { const r = resolutionOf(t); return tenantCredentials(r, proveTrusted(`jira:${r.tenant}`, ctx.env), ctx.env, ctx.exec ? { exec: ctx.exec } : {}); },
     clientBaseFor: (t) => clientBase(resolutionOf(t), ctx.env),
   });
 }

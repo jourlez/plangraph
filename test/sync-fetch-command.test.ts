@@ -1,4 +1,5 @@
 // `sync-fetch` called through the `commands` export with a fake ctx and injected runners: recorded responses, no network, no gh.
+import { proofFor } from './helpers/site-proof.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -187,7 +188,7 @@ test('a hostile repository name in committed config is refused before any reques
 // ---- the real runners ----
 test('ghRunner runs gh through execFile with the argv as given, never a shell, and refuses a non-GET request', async () => {
   const seen: Array<{ file: string; args: string[]; opts: Record<string, unknown> }> = [];
-  const run = ghRunner(async (file, args, opts) => { seen.push({ file, args: [...args], opts: opts as Record<string, unknown> }); return { stdout: 'HTTP/2.0 200 OK\n\n[]', stderr: '' }; });
+  const run = ghRunner(proofFor('github:a/b'), async (file, args, opts) => { seen.push({ file, args: [...args], opts: opts as Record<string, unknown> }); return { stdout: 'HTTP/2.0 200 OK\n\n[]', stderr: '' }; });
   const r = await run(['api', '--include', '--method', 'GET', 'repos/a/b/pulls?per_page=100']);
   assert.equal(r.code, 0);
   assert.deepEqual([seen[0]?.file, seen[0]?.args], ['gh', ['api', '--include', '--method', 'GET', 'repos/a/b/pulls?per_page=100']]);
@@ -199,10 +200,10 @@ test('ghRunner runs gh through execFile with the argv as given, never a shell, a
   assert.equal(seen.length, 1);
 });
 test('ghRunner returns the exit code, stdout and stderr of a failed gh instead of throwing', async () => {
-  const run = ghRunner(async () => { throw Object.assign(new Error('x'), { code: 1, stdout: 'HTTP/2.0 403 Forbidden\nRetry-After: 5\n\n{}', stderr: 'e' }); });
-  assert.deepEqual(await run(['api', '--include', '--method', 'GET', 'x']), { code: 1, out: 'HTTP/2.0 403 Forbidden\nRetry-After: 5\n\n{}', err: 'e' });
-  const missing = ghRunner(async () => { throw Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }); });
-  assert.equal((await missing(['api', '--include', '--method', 'GET', 'x'])).code, 127);
+  const run = ghRunner(proofFor('github:a/b'), async () => { throw Object.assign(new Error('x'), { code: 1, stdout: 'HTTP/2.0 403 Forbidden\nRetry-After: 5\n\n{}', stderr: 'e' }); });
+  assert.deepEqual(await run(['api', '--include', '--method', 'GET', 'repos/a/b/x']), { code: 1, out: 'HTTP/2.0 403 Forbidden\nRetry-After: 5\n\n{}', err: 'e' });
+  const missing = ghRunner(proofFor('github:a/b'), async () => { throw Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }); });
+  assert.equal((await missing(['api', '--include', '--method', 'GET', 'repos/a/b/x'])).code, 127);
 });
 
 test('jiraRunner routes the GET search through client.search and other GETs through client.request', async () => {

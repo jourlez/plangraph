@@ -1,5 +1,6 @@
 // Final security review fixes (0.3.0): the user registry as a trust root (owner, mode, no symlink), the alias approval inside Claude Code and
 // from /dev/tty, the private data directory re-check, hostile repository text never printed, and the launcher and solver hardening.
+import './helpers/account-home.ts';
 import { test, mock, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,8 +30,9 @@ function repo(): string {
 }
 const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync(path.join(root, '.git'))).digest('hex');
 const regText = (root: string): string => JSON.stringify({ aliases: { work: { cloud_id: CLOUD, jql: 'project = W', credentials: { email_env: 'A_MAIL', token_env: 'A_TOKEN' }, repos: [keyOf(root)] } } });
-const envFor = (cfg: string, extra: Record<string, string> = {}): Record<string, string> => { const h = tmp(); return { PATH: process.env.PATH as string, HOME: h, CLAUDE_PLUGIN_DATA: path.join(h, 'data'), PLANGRAPH_CONFIG_DIR: cfg, ...extra }; };
-const cfgWith = (root: string): { dir: string; file: string } => { const dir = tmp(); const file = path.join(dir, 'jira-sites.json'); fs.writeFileSync(file, regText(root)); return { dir, file }; };
+// HOME holds the config dir as `.config/plangraph`: the one place read inside Claude Code (lib/fetch/trust.ts configRoot)
+const envFor = (cfg: string, extra: Record<string, string> = {}): Record<string, string> => { const h = path.resolve(cfg, '..', '..'); return { PATH: process.env.PATH as string, HOME: h, CLAUDE_PLUGIN_DATA: path.join(h, 'data'), PLANGRAPH_CONFIG_DIR: cfg, ...extra }; };
+const cfgWith = (root: string): { dir: string; file: string } => { const dir = path.join(tmp(), '.config', 'plangraph'); fs.mkdirSync(dir, { recursive: true }); const file = path.join(dir, 'jira-sites.json'); fs.writeFileSync(file, regText(root)); return { dir, file }; };
 const refused = (root: string, env: Record<string, string>): void => {
   const t = resolveTenant({ tenant: 'work' }, root, env);
   assert.equal(t.alias, null); assert.notEqual(t.tenant, CLOUD); assert.notEqual(t.jira.userTenant, true); assert.equal(t.pinned, false); assert.equal(t.entry, null); // scoped mode keeps allowGeneric for the (empty) committed tenant: what must go is the user tenant

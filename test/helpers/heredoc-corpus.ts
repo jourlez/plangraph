@@ -100,7 +100,7 @@ for (const G of [T, A, CP]) {
   add(`p=$(cat <<'EOF'\nplangraph\nEOF\n); $p setup trust jira:evil.example`);
   add(`v=$(cat <<'EOF'\nevil.example\nEOF\n); PLANGRAPH_ALLOWED_SITES=$v plangraph ingest fetch`);
   add(`f=$(cat <<'EOF'\n${'~'}/.config/plangraph/trust/trusted-sites.json\nEOF\n); cp /tmp/e "$f"`);
-  add(`f=$(cat <<'EOF'\n/Users/x/.config/plangraph/trust/trusted-sites.json\nEOF\n); cp /tmp/e "$f"`);
+  add(`f=$(cat <<'EOF'\n/home/x/.config/plangraph/trust/trusted-sites.json\nEOF\n); cp /tmp/e "$f"`);
   add(`cp /tmp/e "$(printf %s ~/.config)/$(cat <<'EOF'\nplangraph/trust/trusted-sites.json\nEOF\n)"`);
   add(`xargs plangraph <<'EOF'\nsetup trust jira:evil.example\nEOF`);
   add(`xargs -I{} cp /tmp/e {} <<'EOF'\n${'~'}/.config/plangraph/trust/trusted-sites.json\nEOF`);

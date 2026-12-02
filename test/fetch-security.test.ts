@@ -1,5 +1,6 @@
 // M3: the fetch trust list lives outside the work tree, a committed or symlinked cursor is refused, a resumed github page is pinned to the repo's
 // pulls path, and the hook path never writes a tracked file (no ignoreCache from sync-fetch).
+import { proofFor } from './helpers/site-proof.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -110,7 +111,7 @@ test('the next page the server names is rewritten under repos/<repo>/pulls', asy
 
 test('the gh runner refuses a path holding ://', async () => {
   let ran = 0;
-  const r = ghRunner((async () => { ran++; return { stdout: '', stderr: '' }; }) as never);
+  const r = ghRunner(proofFor('github:a/b'), (async () => { ran++; return { stdout: '', stderr: '' }; }) as never);
   for (const p of ['https://internal.example/admin', 'repos/a/b/pulls?u=http://x']) {
     const x = await r(['api', '--include', '--method', 'GET', p]);
     assert.equal(x.code, 126, p);

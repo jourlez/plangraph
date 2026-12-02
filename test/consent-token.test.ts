@@ -1,6 +1,7 @@
 // The single-use consent token (lib/consent/token.ts), the hook that mints it (src/commands/consent.ts, updatedInput) and the commands that
 // spend it (src/commands/shared.ts consentGate: setup trust, setup doctor --fix --alias). Every test uses a temporary config directory
 // (PLANGRAPH_CONFIG_DIR and HOME in a temp folder): the real ~/.config/plangraph is never touched. No network.
+import './helpers/account-home.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,7 +20,7 @@ import type { Stdin } from '../src/context.ts';
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = (p = 'consent-token-'): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
-const envOf = (home = tmp()) => ({ HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, 'cfg'), PATH: process.env.PATH ?? '' });
+const envOf = (home = tmp()) => ({ HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, '.config', 'plangraph'), PATH: process.env.PATH ?? '' });
 const files = (env: ReturnType<typeof envOf>): string[] => { try { return fs.readdirSync(consentDir(env)); } catch { return []; } };
 
 // ---- the token module ----

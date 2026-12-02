@@ -17,7 +17,8 @@ import { writeAtomicSafe } from '../../lib/fsafe.ts';
 import { canonFile } from '../../lib/store.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { readCursor, writeCursor, scrub } from '../../lib/fetch/cursor.ts';
-import { canonicalTarget, isTrusted, trustLine, trustProblems, REPO_RE } from '../../lib/fetch/trust.ts';
+import { canonicalTarget, isTrusted, proveTrusted, trustLine, trustProblems, REPO_RE } from '../../lib/fetch/trust.ts';
+import type { SiteProof } from '../../lib/fetch/trust.ts';
 import { isAliasName, loadRegistry, repoKey, resolveTenant } from '../jira-tenant.ts';
 import { fetchGithub, DEFAULT_MAX_BYTES, DEFAULT_MAX_ITEMS } from '../../lib/fetch/gh.ts';
 import { fetchJira } from '../../lib/fetch/jira.ts';
@@ -126,13 +127,16 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const fail = (l: string): void => { failed++; say(l); };
 
   let explained = false; // why a trust source was ignored: said once, with the first refusal
-  const gate = (target: string): boolean => {
-    if (isTrusted(target, ctx.env)) return true;
+  // The proof of trust for `target`, or null after saying how to trust it. A runner is handed the proof: without one it reads no credential
+  // (src/jira-tenant.ts tenantCredentials) and starts no `gh` (src/fetch-runners.ts ghRunner).
+  const gate = (target: string): SiteProof | null => {
+    const proof = proveTrusted(target, ctx.env);
+    if (proof !== null) return proof;
     failed++;
     say(`refused ${oneLine(target, 120)}: not trusted yet; to allow it run:`);
     say(trustLine(oneLine(target, 200)));
-    if (!explained) { explained = true; for (const p of trustProblems(ctx.env)) say(`warning: trust source ignored: ${oneLine(p, 400)}`); }
-    return false;
+    if (!explained) { explained = true; for (const p of trustProblems(ctx.env)) say(`warning: trust source ignored: ${oneLine(p, 600)}`); }
+    return null;
   };
   // A Jira site that is not decided (an alias that is missing or not approved gives no tenant) or not canonical is never offered to `setup trust`:
   // the reason and the command that connects it instead (accessHint). A committed cloud_id of another shape is never printed either.
@@ -161,10 +165,10 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
     for (const repo of Array.isArray(fetchCfg.github) ? fetchCfg.github : []) {
       if (typeof repo !== 'string' || !REPO_RE.test(repo) || repo.includes('..')) { fail('invalid github target in config fetch.github (skipped)'); continue; }
       did++;
-      const target = `github:${repo}`;
-      if (!gate(target)) continue;
+      const target = `github:${repo}`, proof = gate(target);
+      if (proof === null) continue;
       const cur = full ? null : readCursor(ctx.dir, target, tracked);
-      const res = await fetchGithub(deps.github(), { repo, ...(cur?.watermark ? { since: cur.watermark } : {}), ...(cur?.etag ? { etag: cur.etag } : {}), ...(cur?.page ? { page: cur.page } : {}), ...(full ? { full: true } : {}), maxItems, maxBytes });
+      const res = await fetchGithub(deps.github(proof), { repo, ...(cur?.watermark ? { since: cur.watermark } : {}), ...(cur?.etag ? { etag: cur.etag } : {}), ...(cur?.page ? { page: cur.page } : {}), ...(full ? { full: true } : {}), maxItems, maxBytes });
       if (res.status === 'soft') { fail(`${target}: ${res.notes.map(note).join('; ')}`); continue; }
       if (res.status === 'not-modified') { report(target, 'not modified', 0, res.notes); continue; }
       if (res.status === 'retry-after') failed++;
@@ -186,14 +190,16 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (sys === 'jira' || (sys === undefined && (jql !== '' || isObj(fetchCfg.jira) || unresolved !== null))) {
     did++;
     const tenant = !alias || !jql ? null : tenantOf('jira');
+    let jiraProof: SiteProof | null = null;
     if (unresolved !== null) undecided('');
     else if (!alias || !jql) fail('jira: set jira.tenant (an alias) in config.json and the query (jql) in that alias of your jira-sites.json, or connect it with plangraph setup connect jira');
     else if (tenant !== null && canonicalTarget(`jira:${tenant}`) === null) undecided(tenant);
-    else if (tenant !== null && gate(`jira:${tenant}`)) {
+    else if (tenant !== null) jiraProof = gate(`jira:${tenant}`);
+    if (tenant !== null && jiraProof !== null) {
       const target = `jira:${tenant}`, sysName = `jira:${alias}`, cur = full ? null : readCursor(ctx.dir, sysName, tracked);
       const changelog = isObj(fetchCfg.jira) && fetchCfg.jira.changelog === true
         ? openStore(ctx).readKind('ticket', { defaults: false }).map((t) => String(t.key)).filter((k) => KEY_RE.test(k)).sort().slice(0, MAX_CHANGELOG_KEYS) : undefined;
-      const res = await fetchJira(await deps.atlassian.runner(), { jql, ...(cur?.watermark ? { watermark: cur.watermark } : {}), tenant: alias, ...(changelog ? { changelog } : {}), maxItems, maxBytes });
+      const res = await fetchJira(await deps.atlassian.runner(jiraProof), { jql, ...(cur?.watermark ? { watermark: cur.watermark } : {}), tenant: alias, ...(changelog ? { changelog } : {}), maxItems, maxBytes });
       if (res.status === 'soft' || res.status === 'aborted') fail(`${target}: ${res.notes.map(note).join('; ')}`);
       else {
         if (res.status === 'retry-after') failed++;
@@ -218,10 +224,11 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
     if (!alias || !/^\d{1,20}$/.test(space)) fail('confluence: set jira.tenant (an alias) and fetch.confluence.space (a numeric space id) in config.json to fetch');
     else {
       const tenant = tenantOf('confluence');
-      if (tenant !== null && gate(`confluence:${tenant}/${space}`)) {
+      const proof = tenant === null ? null : gate(`confluence:${tenant}/${space}`);
+      if (tenant !== null && proof !== null) {
         const target = `confluence:${tenant}/${space}`, sysName = `confluence:${alias}/${space}`, cur = full ? null : readCursor(ctx.dir, sysName, tracked);
         const labels = Array.isArray(conf?.labels) ? (conf.labels as unknown[]).filter((l): l is string => typeof l === 'string') : [];
-        const res = await fetchConfluence(await deps.atlassian.runner(), { space, labels, ...(cur?.page ? { cursor: cur.page } : {}), ...(full ? { full: true } : {}), maxItems, maxBytes });
+        const res = await fetchConfluence(await deps.atlassian.runner(proof), { space, labels, ...(cur?.page ? { cursor: cur.page } : {}), ...(full ? { full: true } : {}), maxItems, maxBytes });
         if (res.status === 'soft') fail(`${target}: ${res.notes.map(note).join('; ')}`);
         else {
           if (res.status === 'retry-after') failed++;

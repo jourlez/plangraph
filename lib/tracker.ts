@@ -27,7 +27,7 @@ export interface TrackerProvider {
 export interface ProviderDeps {
   verifyTrust(t: unknown): t is Trust;
   credentialsFor(t: Trust): Promise<JiraCredentials>;
-  clientBaseFor(t: Trust): { auth: { mode?: unknown } | undefined; cloudId: unknown; baseUrl: string | undefined };
+  clientBaseFor(t: Trust): { auth: { mode?: unknown } | undefined; cloudId: unknown; baseUrl: string | undefined; dcHosts?: string[]; siteHosts?: string[] };
 }
 
 /** The known provider kinds: a frozen null-prototype object, read with Object.hasOwn. */

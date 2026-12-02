@@ -1,5 +1,5 @@
 // plangraph setup trust SYS:TARGET: record a fetch target (github:owner/repo, jira:TENANT, confluence:TENANT/SPACE) in the user's own trust list, outside the
-// work tree (CLAUDE_PLUGIN_DATA, else the user config directory; 0600; one list per user, keyed by the site). `ingest fetch` refuses any target named by committed config until the user runs this, so a hostile repository cannot aim the
+// work tree (CLAUDE_PLUGIN_DATA, else the user config directory; inside Claude Code always `<account home>/.config/plangraph`; 0600; one list per user, keyed by the site). No command reads a credential for a target named by committed config until the user runs this (src/jira-tenant.ts tenantCredentials, the choke point), so a hostile repository cannot aim the
 // user's credentials at a target of its choice. The one thing this command writes. Never echoes the argument it refuses.
 // Consent (src/commands/shared.ts consentGate, controller ruling of Task 4): with an interactive terminal on stdin it trusts as before;
 // without one (Claude Code, a script an agent wrote, CI) it needs `--consent TOKEN`, which the plangraph consent hook appends when the person
@@ -13,7 +13,7 @@ import { needBrain, usage, consentGate } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
-const SHOWN = /^[a-z][a-z0-9-]{0,23}:[A-Za-z0-9._#@/-][A-Za-z0-9._#@/ -]{0,199}$/;
+const SHOWN = /^[a-z][a-z0-9-]{0,23}:[A-Za-z0-9._#@/-][A-Za-z0-9._#@/ -]{0,199}$|^(?:jira|confluence):[a-z0-9.-]{1,253}:\d{1,5}(?:\/[A-Za-z0-9._#@/ -]{0,199})?$/; // the second form: a host with a port
 const BAD = 'trust needs SYS:TARGET with plain characters, for example github:owner/repo (no URL, no ..)';
 
 function trustCmd(ctx: Ctx, args: Args<{ consent?: string }>): number {

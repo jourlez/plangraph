@@ -1,6 +1,7 @@
 // lib/jira/host.ts: base URL validation and the user-level host allowlists (Data Center hosts, pinned Cloud sites).
 import { JiraError } from './error.ts';
 import { AUTH_MODES } from './types.ts';
+import { sitePins, trustVar } from '../trustenv.ts';
 import type { ValidateOptions, ValidatedBase } from './types.ts';
 
 // ---------------------------------------------------------------- host hardening
@@ -8,8 +9,10 @@ export function parseDcHosts(v: unknown): Set<string> {
   const list: unknown[] = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : [];
   return new Set(list.map((x) => String(x).trim().toLowerCase()).filter((x) => /^[a-z0-9.-]+(:\d+)?$/.test(x)));
 }
-export const siteHostsFromEnv = (env: Record<string, string | undefined> = {}): string[] => [...parseDcHosts(env.PLANGRAPH_JIRA_SITES)];
-export const dcHostsFromEnv = (env: Record<string, string | undefined> = {}): string[] => [...parseDcHosts(env.PLANGRAPH_JIRA_DC_HOSTS)];
+/** The pinned Cloud sites as a narrowing list (a site token goes only to one of them): read inside Claude Code too, since a value can only refuse. */
+export const siteHostsFromEnv = (env: Record<string, string | undefined> = {}): string[] => [...parseDcHosts(sitePins(env))];
+/** The Data Center hosts the environment allows: none inside Claude Code (lib/trustenv.ts trustVar; src/jira-tenant.ts hostLists gives the host the person's own registry decided). */
+export const dcHostsFromEnv = (env: Record<string, string | undefined> = {}): string[] => [...parseDcHosts(trustVar(env, 'PLANGRAPH_JIRA_DC_HOSTS'))];
 
 const SITE_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.atlassian\.net$/;
 export function validateBase(url: unknown, opts: ValidateOptions = {}): ValidatedBase {

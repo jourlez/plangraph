@@ -4,7 +4,7 @@ Written for a team lead and for developers who adopt plangraph for a whole team 
 
 ## The short version
 
-- A repository can name a tracker in its committed `.plangraph/config.json`. For `ingest fetch`, a repository cannot give itself permission to use your credentials there. You do that, on your own machine, once per site. (`ingest jira pull` is older and works differently: in scoped mode a committed `cloud_id` still chooses which Cloud site your generic token is presented for, always at Atlassian's own API host. See [SECURITY.md](../SECURITY.md), Trust boundaries.)
+- A repository can name a tracker in its committed `.plangraph/config.json`. A repository cannot give itself permission to use your credentials there. You do that, on your own machine, once per site. This holds for every command that reads a tracker: `ingest fetch`, `ingest jira pull` and `ingest jira text` read a credential only for a site you trusted. See [SECURITY.md](../SECURITY.md), Trust boundaries.
 - Permission is kept outside the repository, in a list of sites that belongs to you (or, for a whole organisation, to an administrator). One site, one entry: it works from every repository.
 - Inside Claude Code, granting permission shows Claude Code's own permission dialog. You click Allow. You do not copy tokens or retype hosts.
 - The committed config holds only an alias name (for example `"tenant": "work"`). The host, the query and the names of your credential variables live in your own file, `jira-sites.json` in your user config directory.
@@ -16,7 +16,7 @@ Written for a team lead and for developers who adopt plangraph for a whole team 
 | Administrator (optional) | Puts the approved sites in the allowlist file `plangraph-allowed-sites.json`, in the Claude Code managed directory. | Once per organisation, then when a site is added |
 | Developer who fetches from a tracker | Runs `plangraph setup connect` once for each site, and puts their own credentials in the environment variables they name. | Once per person and site |
 | Developer who only reads the plan | Nothing. Reading the plan, `plangraph status` and the generated documents need no trust and no credential. | Never |
-| Refresher or CI job (no terminal) | Gets its sites from `PLANGRAPH_ALLOWED_SITES` (or the administrator's file). For Jira it also needs a hand-written `projects` entry, because an alias cannot be approved without a terminal or a dialog (see below). | Once per job definition |
+| Refresher or CI job (no terminal, outside Claude Code) | Gets its sites from `PLANGRAPH_ALLOWED_SITES` (or the administrator's file). For Jira it also needs a hand-written `projects` entry, because an alias cannot be approved without a terminal or a dialog (see below). | Once per job definition |
 | Someone who opens a stranger's fork | Nothing in advance. Any site the fork names that you did not trust before is refused, and `ingest fetch` prints the command that would allow it. Granting it raises the dialog. | Each new site |
 
 ### Administrator: the allowlist file
@@ -32,9 +32,9 @@ Its content lists canonical targets:
 { "sites": ["jira:acme.atlassian.net", "github:acme/widgets", "confluence:acme.atlassian.net/12345"] }
 ```
 
-Plangraph reads the file only when it is safe to trust: a regular file (not a symlink), no larger than 64 KiB, owned by root and not writable by group or others, in a directory that is owned by root and not writable by group or others. Anything else is ignored and reported with a problem line. A missing file is not an error. A site in the file counts as trusted for `ingest fetch`; nobody has to run a command.
+Plangraph reads the file only when it is safe to trust: a regular file (not a symlink), no larger than 64 KiB, owned by root and not writable by group or others, in a directory that is owned by root and not writable by group or others. Anything else is ignored and reported with a problem line. A missing file is not an error. A site in the file counts as trusted; nobody has to run a command. This file is the one trust source an agent running as a developer cannot change.
 
-To test the setup somewhere else, `PLANGRAPH_MANAGED_DIR` replaces the directory. Do not set it in production: whoever sets it chooses the file.
+To test the setup somewhere else, `PLANGRAPH_MANAGED_DIR` replaces the directory. Do not set it in production: whoever sets it chooses the file. Inside Claude Code it is ignored: only the default directory is read there.
 
 ### Developer who fetches: connect once
 
@@ -50,7 +50,7 @@ plangraph setup connect jira --host acme.atlassian.net --jql "project = ABC" --a
 - In a terminal outside Claude Code, running the command is your consent. Inside Claude Code, ask Claude to run it as a plain command. Claude Code shows the dialog, naming the site, the alias and the repository folder. Allow runs it.
 - Every check runs first. If a step fails, the earlier steps are undone.
 - For GitHub and Confluence the command trusts the target and nothing more: `plangraph setup connect github --repo OWNER/NAME` and `plangraph setup connect confluence --host H --space ID`. You still list the repository or the space in `config.json` (`fetch.github`, `fetch.confluence.space`).
-- For a host that is not `*.atlassian.net`, the alias is recorded as Data Center. `ingest jira pull` reads that. `ingest fetch` does not support it, and the command says so.
+- For a host that is not `*.atlassian.net`, the alias is recorded as Data Center. `ingest jira pull` reads that. `ingest fetch` does not support it, and the command says so. Outside Claude Code the host must also be in `PLANGRAPH_JIRA_DC_HOSTS`; inside Claude Code that variable is ignored and the host of your approved alias is the one allowed.
 
 To trust one target without a registry entry, `plangraph setup trust SYS:TARGET` does only the trust step (`github:owner/repo`, `jira:host`, `confluence:host/SPACE`).
 
@@ -58,7 +58,7 @@ Do this each time a developer joins: the alias in the committed config is the sa
 
 ### Refresher or CI: no terminal
 
-A job without a terminal cannot answer a dialog. It uses the allowlist instead. Set `PLANGRAPH_ALLOWED_SITES` to a comma-separated list of the same canonical targets:
+A job without a terminal cannot answer a dialog. It uses the allowlist instead. Outside Claude Code, set `PLANGRAPH_ALLOWED_SITES` to a comma-separated list of the same canonical targets (inside Claude Code, also when Claude Code itself is the CI runner, the variable is ignored: put the sites in the administrator's file):
 
 ```bash
 PLANGRAPH_ALLOWED_SITES="jira:acme.atlassian.net,github:acme/widgets" plangraph ingest fetch
@@ -90,29 +90,42 @@ There is no "public repository" mode and no "private repository" mode. The rule 
 - The host, the query and the credential variable names are in your registry, outside the repository.
 - A site is trusted by you (or the administrator), not by the repository.
 
-So a private repository's Jira host never reaches a public fork, and through `ingest fetch` a public fork cannot aim your credentials at a site you did not trust. `ingest jira pull` does not check that list: in scoped mode a committed `cloud_id` chooses which Cloud site your generic token is presented for, always at Atlassian's own API host ([SECURITY.md](../SECURITY.md), Trust boundaries).
+So a private repository's Jira host never reaches a public fork, and a public fork cannot aim your credentials at a site you did not trust: no command reads a credential for an untrusted site ([SECURITY.md](../SECURITY.md), Trust boundaries).
 
-## What the consent hook and token protect, and what they do not
+## Where the boundary is, and what the consent hook adds
 
-Plangraph ships a Claude Code `PreToolUse` hook (`plangraph maintain consent-hook`). It is on whenever the plugin is enabled. Before a command that grants trust, approves an alias or connects a site, and before a file write that would change your trust files, it makes Claude Code show its permission dialog. When the command has a simple shape, the hook also adds a single-use consent token (valid for 120 seconds, tied to that site or alias and the repository folder) so the command that runs is the one the dialog named.
+Three rules inside plangraph keep a repository from choosing where your credentials go. None of them depends on how a command was typed.
 
-Threat it addresses: text in a repository or a ticket that tells an AI agent "run this command to fix the setup". Without the gate, an agent could follow that text and aim your credentials at a site an attacker chose. With it, you see the site and the folder and decide.
+1. A credential is read only for a trusted site. One function reads credentials, and it reads none until the site is in your trust list or the administrator's file. Every command passes through it.
+2. Inside Claude Code the environment grants no trust. `PLANGRAPH_ALLOWED_SITES`, `PLANGRAPH_MANAGED_DIR`, `JIRA_BASE_URL` and `PLANGRAPH_JIRA_DC_HOSTS` are ignored there, and `PLANGRAPH_JIRA_SITES` no longer gives a site the generic credentials. A repository can set a session's environment (`.claude/settings.json`, `env`) and an agent can prefix any command, so inside Claude Code those variables are not your word. `ingest fetch` and `setup doctor` print `ignored inside Claude Code: set it in the managed allowlist file instead`.
+3. Inside Claude Code your trust files are in one fixed place, `~/.config/plangraph` (of your operating system account). `PLANGRAPH_CONFIG_DIR`, `XDG_CONFIG_HOME`, `HOME` and `CLAUDE_PLUGIN_DATA` do not move them there. If one of them names another directory, plangraph refuses and says so. To keep the files elsewhere, make `~/.config/plangraph` a link to your directory.
 
-What it does NOT do:
+In a terminal and in CI outside Claude Code, the variables work as before.
 
-- It does not stop an agent that clears the `CLAUDECODE` and `CLAUDE_CODE_*` variables and can drive a pseudo-terminal. That agent looks like a person at a terminal.
-- It does not stop an agent or script that edits your trust file or `jira-sites.json` directly, or that writes a token file itself. Such code runs as you.
-- It does not see a gated command hidden in a script that is written first and run later. The command then fails closed (no token, exit 2) unless it is run in your own terminal.
-- It asks before a Bash command assigns a variable that decides trust or where credentials go (`PLANGRAPH_ALLOWED_SITES`, `PLANGRAPH_MANAGED_DIR`, `PLANGRAPH_CONFIG_DIR`, `XDG_CONFIG_HOME`, `CLAUDE_PLUGIN_DATA`, `JIRA_BASE_URL`, `PLANGRAPH_JIRA_DC_HOSTS`, `PLANGRAPH_JIRA_SITES`, and `HOME` given to plangraph), also behind wrappers with their options, such as `env -u X` or `sudo -u USER`. When the same call also trusts, approves or connects, it refuses the call and names both, so the dialog never shows only the site: run them one at a time. Reading such a variable (`echo`, `test -n`) is not gated. Inline code (`node -e`, `python -c`) is matched by pattern only (`X =`, `['X'] =`, `X:`, `putenv('X'`): a name built from pieces is not seen. It looks through a fixed table of wrappers (for example `sudo`, `timeout`, `setsid`, `caffeinate`, `arch`, `script`, `flock`, `watch`), follows `env -C DIR` and `sudo -D DIR` like a `cd`, asks on `launchctl setenv` of such a variable, and asks when another command (not `git`, `gh` or a reader such as `echo`) carries a word that assigns one, for example `docker run -e PLANGRAPH_ALLOWED_SITES=...`. A wrapper outside that table is still best effort. A here-document body is plain text only in the canonical commit and pull request shapes Claude Code writes (`git commit -m "$(cat <<'EOF' ... EOF)"`, `gh pr create --body "$(cat <<'EOF' ... EOF)"`, `git commit -F - <<'EOF'`, with a single-quoted delimiter): such a message may name these variables or plangraph's files without a dialog. Every other here-document is read as code and may ask, so write files with the Write or Edit tool rather than `cat > FILE <<'EOF'`. It does not see such a variable set in the environment Claude Code started with, in `.claude/settings.json` (`env`), in your shell profile, or by a script written first and run later. Whoever sets them decides which sites are trusted.
+Granting trust is the fourth piece. Inside Claude Code, `plangraph setup trust`, `plangraph setup connect` and `plangraph setup doctor --fix --alias` need a single-use consent token (valid for 120 seconds, tied to that site or alias and the repository folder).
+
+Plangraph ships a Claude Code `PreToolUse` hook (`plangraph maintain consent-hook`). It is on whenever the plugin is enabled. It is a convenience layer, not the boundary:
+
+- Before a command that grants trust, approves an alias or connects a site, it makes Claude Code show its permission dialog with the site and the folder, and it adds the consent token so the command that runs is the one the dialog named.
+- It also asks before a file write that would change your trust files and before a Bash command that assigns one of the variables above, when it recognises them. That is best-effort UX. It reads shell text by heuristics, so it can miss a spelling or ask too often. A miss means a missing dialog; rules 1 to 3 still hold.
+
+Threat the token addresses: text in a repository or a ticket that tells an AI agent "run this command to fix the setup". An agent that follows that text gets no token. You see the site and the folder and decide.
+
+What plangraph cannot stop:
+
+- An agent that runs as your operating system user can edit your trust file or `jira-sites.json` directly, write a token file itself, or read your credentials without plangraph. The files are yours and the agent is you. Only an OS sandbox around the agent, a managed Claude Code permission rule that denies writes to `~/.config/plangraph`, or root ownership stops that. The administrator's allowlist file is the one trust source such an agent cannot write.
+- An agent that clears the `CLAUDECODE` and `CLAUDE_CODE_*` variables looks like a terminal to plangraph: the variables of rule 2 count again, and with a pseudo-terminal it looks like a person.
+- A gated command hidden in a script that is written first and run later gets no dialog. The command then fails closed (no token, exit 2) unless it is run in your own terminal.
 - If the hook times out (5 seconds) or Node is missing, Claude Code lets the call run. A gated command still fails closed without a token, but a direct Write to a trust file then goes unasked.
-- It is best effort. It reads shell commands by heuristics and asks when unsure, but it can be fooled by unusual spellings. The known gaps are listed in [INTEGRATIONS.md](INTEGRATIONS.md), section Hooks.
 - After you click Deny, the token the hook already minted stays valid for up to 120 seconds. A script that lists the token directory could spend it.
 - In any permission mode other than `default`, `plan` and `acceptEdits`, the hook denies instead of asking (for example `auto`, `dontAsk` and `bypassPermissions`). Switch to a mode that asks, then retry.
 - A command you type yourself with `!` inside Claude Code gets no dialog and no token. Ask Claude to run it, or use a terminal outside Claude Code.
 
+Best-effort UX of the hook (what it recognises in order to ask; none of this is the boundary): it asks before a Bash command assigns `PLANGRAPH_ALLOWED_SITES`, `PLANGRAPH_MANAGED_DIR`, `PLANGRAPH_CONFIG_DIR`, `XDG_CONFIG_HOME`, `CLAUDE_PLUGIN_DATA`, `JIRA_BASE_URL`, `PLANGRAPH_JIRA_DC_HOSTS` or `PLANGRAPH_JIRA_SITES` (and `HOME` given to plangraph), also behind wrappers with their options, such as `env -u X` or `sudo -u USER`. When the same call also trusts, approves or connects, it refuses the call and names both: run them one at a time. Reading such a variable (`echo`, `test -n`) is not gated. Inline code (`node -e`, `python -c`) is matched by pattern only (`X =`, `['X'] =`, `X:`, `putenv('X'`). It looks through a fixed table of wrappers (for example `sudo`, `timeout`, `setsid`, `caffeinate`, `arch`, `script`, `flock`, `watch`), follows `env -C DIR` and `sudo -D DIR` like a `cd`, asks on `launchctl setenv` of such a variable, and asks when another command (not `git`, `gh` or a reader such as `echo`) carries a word that assigns one, for example `docker run -e PLANGRAPH_ALLOWED_SITES=...`. A here-document body is plain text only in the canonical commit and pull request shapes Claude Code writes (`git commit -m "$(cat <<'EOF' ... EOF)"`, `gh pr create --body "$(cat <<'EOF' ... EOF)"`, `git commit -F - <<'EOF'`, with a single-quoted delimiter). Every other here-document is read as code and may ask, so write files with the Write or Edit tool rather than `cat > FILE <<'EOF'`. The known gaps are listed in [INTEGRATIONS.md](INTEGRATIONS.md), section Hooks.
+
 The allowlist protects against a different thing: a user or an agent adding sites the organisation did not approve. It only helps if the file is owned by root, as above.
 
-Treat the whole thing as a guard against the hostile-repository case and against mistakes. It is not a sandbox. Hooks and commands run as you. More in [SECURITY.md](../SECURITY.md).
+It is not a sandbox. Hooks and commands run as you. More in [SECURITY.md](../SECURITY.md) and in [research/2026-12-01-trust-boundary.md](research/2026-12-01-trust-boundary.md), which has the threat model.
 
 ## Troubleshooting
 
@@ -122,7 +135,10 @@ Treat the whole thing as a guard against the hostile-repository case and against
 | `setup trust needs an interactive terminal on stdin or a consent token from the Claude Code dialog; nothing was written.` | No terminal and no token. | Run it in a terminal, or in CI use `PLANGRAPH_ALLOWED_SITES`. |
 | `setup trust needs your approval inside Claude Code: ask Claude to run it as a plain command so the permission dialog appears` | You are inside Claude Code and the command did not go through the dialog. | Ask Claude to run it as a plain command (no `&&`, no pipe, no variables). |
 | `the consent token is not valid (unknown, already used, older than 120 seconds, or approved for another command or folder)` | The token was spent, expired or belongs to another site or folder. | Run the command again and approve the dialog. |
-| The same `consent token is not valid` right after you clicked Allow, every time | `PLANGRAPH_CONFIG_DIR` or `XDG_CONFIG_HOME` differs between Claude Code's environment (where the hook writes the token) and the shell the command runs in (where it looks for it). | Set the same value in both, or in neither, restart Claude Code, then retry. |
+| `inside Claude Code plangraph reads and writes its trust files only in .../.config/plangraph; the environment (PLANGRAPH_CONFIG_DIR, XDG_CONFIG_HOME or HOME) names ...` | Inside Claude Code the config directory is fixed and your environment names another one. Nothing was read or written. | Unset the variable for Claude Code, or make `~/.config/plangraph` a link to your directory. |
+| `warning: trust source ignored: PLANGRAPH_ALLOWED_SITES ignored inside Claude Code: set it in the managed allowlist file instead` | Inside Claude Code that variable grants no trust. | Put the site in the administrator's file, or trust it yourself with `plangraph setup trust` or `plangraph setup connect`. |
+| `ingest jira pull` says `the Jira site this repository names is not trusted on this machine, so no credential was read` | The repository names a Jira site in its committed config and you have not trusted it. | `plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias <name>`. |
+| `ingest jira pull` says `jira:... is not trusted yet on this machine ...; to allow it run: plangraph setup trust jira:...` | Your own registry names the site but it is not in your trust list. | Run the command it prints. |
 | `jira: not connected for this repository: ...` followed by a command | The committed alias is not defined in your registry, or not approved for this clone, so no Jira site is decided. | Run the command printed on the next line (`plangraph setup connect jira ...` or `plangraph setup doctor --fix --alias NAME`). |
 | `alias work is not approved for this repository; only you can approve it: ...` | The alias exists but this clone is not approved, for example after moving the clone. | `plangraph setup doctor --fix --alias work` (in Claude Code, the dialog appears and you click Allow). |
 | `trust: no such site; did you mean jira:acme.atlassian.net` | You typed a bare name that starts a host in your registry. Nothing was recorded. | Run the command with the full name it suggests. |
@@ -134,7 +150,8 @@ Treat the whole thing as a guard against the hostile-repository case and against
 ## Moving from 2.4.0
 
 - Trust is now one list per user, keyed by the site. The older per-repository trust files are no longer read. Nothing is deleted, but a repository you trusted in 2.4.0 is not trusted now: `ingest fetch` will print `not trusted yet`. Run `plangraph setup connect` (Jira, with an alias) or `plangraph setup trust SYS:TARGET` once per site.
-- Committed `config.json` files that still hold a Jira host, query or `cloud_id` are still read as untrusted data for `ingest jira pull` (see [JIRA.md](JIRA.md)). To move them out, run `plangraph setup connect jira ...`, which rewrites the committed `jira` block to the alias name.
+- Committed `config.json` files that still hold a Jira host, query or `cloud_id` are still read as untrusted data for `ingest jira pull` (see [JIRA.md](JIRA.md)), but the site they name gets no credential until you trust it: `ingest jira pull` now exits 3 and names the command. Run `plangraph setup connect jira ...`, which trusts the site and rewrites the committed `jira` block to the alias name. To keep a scoped token, name the cloud id in your own `jira-sites.json` and run `plangraph setup trust jira:<your-cloud-id>`.
+- Inside Claude Code, `PLANGRAPH_ALLOWED_SITES`, `PLANGRAPH_MANAGED_DIR`, `JIRA_BASE_URL`, `PLANGRAPH_JIRA_DC_HOSTS` and a moved config directory no longer count (see "Where the boundary is").
 - `plangraph setup trust` without a terminal now exits 2. A script or CI job that called it must use the allowlist (`PLANGRAPH_ALLOWED_SITES` or the managed file) instead.
 - The consent hook is registered by the plugin. After the plugin updates, restart Claude Code so the new hook is loaded. Everyone on the repository should update together (see [TEAM.md](TEAM.md), section Upgrade together).
 

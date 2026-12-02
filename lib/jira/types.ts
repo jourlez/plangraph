@@ -17,7 +17,7 @@ export const isAuthMode = (x: unknown): x is AuthMode => (AUTH_MODE_LIST as read
 /** Every code a JiraError carries (`pullSnapshot` reports 'internal' for anything else that was thrown). */
 export type JiraErrorCode =
   | 'anonymous' | 'auth' | 'bad_config' | 'bad_credentials' | 'bad_fields' | 'bad_host' | 'bad_input' | 'bad_jql' | 'bad_json' | 'bad_key'
-  | 'bad_request' | 'bad_snapshot' | 'forbidden' | 'http' | 'network' | 'no_credentials' | 'not_found' | 'pagination_loop' | 'pagination_stalled'
+  | 'bad_request' | 'bad_snapshot' | 'forbidden' | 'http' | 'network' | 'no_credentials' | 'not_found' | 'not_trusted' | 'pagination_loop' | 'pagination_stalled'
   | 'quota' | 'rate_limit_wait' | 'rate_limited' | 'read_only' | 'redirect' | 'too_large' | 'too_many_pages' | 'unbounded_jql' | 'unsupported';
 
 /** The result of credential resolution. `token` is a non-enumerable property at run time (kept out of JSON.stringify and inspect). */

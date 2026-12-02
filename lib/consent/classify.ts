@@ -1,4 +1,8 @@
-// lib/consent/classify.ts: what the consent hook (src/commands/consent.ts) gates. The hook is a best-effort gate: when unsure, it gates.
+// lib/consent/classify.ts: what the consent hook (src/commands/consent.ts) asks about. Best-effort UX and a second layer, NOT the security
+// boundary: it reads shell text by heuristics, so it can miss a spelling or ask too often. What keeps a repository or an agent from choosing
+// where credentials go is enforced inside plangraph and reads no shell text: a credential only for a trusted site (src/jira-tenant.ts
+// tenantCredentials), trust variables ignored inside Claude Code (lib/trustenv.ts), a fixed config directory there (lib/fetch/trust.ts
+// configRoot), and the consent token of the gated commands (lib/consent/token.ts). A miss here is a missing dialog. When unsure, it asks.
 // classifyCommand reads a shell command the way a shell splits it (lib/consent/shell.ts) and finds `setup trust`, `setup connect` or
 // `setup doctor --fix --alias` wherever they appear as separate words, whatever starts them (`plangraph`, an absolute path, `node .../entry.js`,
 // an env prefix, `npx`). It follows `bash -c` / `sh -c` / `eval` / `env -S` strings, `$(...)` and backticks. Text inside one quoted word
@@ -7,8 +11,8 @@
 // its commands from a pipe, a here-string or a here-document, and when a shell string or eval is only a variable. Inline code of another
 // interpreter (`node -e`, `python -c`) is matched by pattern. An over-long or over-complex command is gated (ask), never timed out.
 // It also gates (no site named, no token) a command that assigns a trust or credential-routing variable (TRUST_ENV below; HOME only when given
-// to plangraph) as a prefix, through env, export/declare/typeset/readonly/local, `printf -v` or `read`, in any nested string: such a value
-// grants trust or moves credentials with no `setup` command. Reading one (`echo $PLANGRAPH_ALLOWED_SITES`) is not gated.
+// to plangraph) as a prefix, through env, export/declare/typeset/readonly/local, `printf -v` or `read`, in any nested string: outside Claude Code such a value
+// grants trust or moves credentials with no `setup` command (inside Claude Code plangraph ignores it; the dialog is still worth showing). Reading one (`echo $PLANGRAPH_ALLOWED_SITES`) is not gated.
 // Wrappers are looked through by one table (WRAPPER_TABLE: options, option values, leading operand, working directory); `launchctl setenv`
 // and a trust assignment carried as a word of any other command but git, gh or a reader count too. A wrapper outside the table is a known limit.
 // A here-document body is read as command lines (the shell reader never decides where a body ends), except in the canonical commit and pull

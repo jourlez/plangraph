@@ -1,18 +1,19 @@
 // lib/fetch/allowlist.ts: the organisation allowlist of fetch sites. Two sources, merged: `plangraph-allowed-sites.json` (`{ "sites": [...] }`) in the Claude Code
 // managed directory (macOS /Library/Application Support/ClaudeCode, Linux and WSL /etc/claude-code; PLANGRAPH_MANAGED_DIR overrides it), and PLANGRAPH_ALLOWED_SITES
-// (comma separated, for CI). The file counts only when an administrator controls it: a regular file, not a symlink, under 64 KiB, owned by root and
+// (comma separated, for CI). Inside Claude Code both variables read as unset (lib/trustenv.ts trustVar): only the file in the default managed directory counts there. The file counts only when an administrator controls it: a regular file, not a symlink, under 64 KiB, owned by root and
 // not writable by group or others, inside a directory that root owns the same way. Anything else is ignored and reported as a problem line: it fails closed.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped } from '../jsonl.ts';
 import { canonicalTarget } from './trust.ts';
+import { trustVar } from '../trustenv.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 type StatFn = (file: string) => fs.Stats;
 export const ALLOWLIST_FILE = 'plangraph-allowed-sites.json';
 const MAX_BYTES = 64 * 1024;
 
-const managedDir = (env: Env): string => env.PLANGRAPH_MANAGED_DIR ? path.resolve(env.PLANGRAPH_MANAGED_DIR) : process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : '/etc/claude-code';
+const managedDir = (env: Env, over = trustVar(env, 'PLANGRAPH_MANAGED_DIR')): string => over ? path.resolve(over) : process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : '/etc/claude-code';
 
 /** Why the file may not be trusted as administrator-controlled, or null when it may: only a regular file under 64 KiB owned by root with no group or other write bit. */
 function fileProblem(st: fs.Stats): string | null {
@@ -56,6 +57,6 @@ export function readAllowlist(env: Env = process.env, stat: StatFn = fs.lstatSyn
       }
     } catch (e) { problems.push(`${file} could not be read (${(e as NodeJS.ErrnoException).code ?? 'invalid JSON'}): ignored`); }
   }
-  for (const [i, s] of (env.PLANGRAPH_ALLOWED_SITES ?? '').split(',').map((x) => x.trim()).filter(Boolean).entries()) add(sites, problems, s, 'PLANGRAPH_ALLOWED_SITES', i + 1);
+  for (const [i, s] of (trustVar(env, 'PLANGRAPH_ALLOWED_SITES') ?? '').split(',').map((x) => x.trim()).filter(Boolean).entries()) add(sites, problems, s, 'PLANGRAPH_ALLOWED_SITES', i + 1);
   return { sites: [...sites], problems };
 }

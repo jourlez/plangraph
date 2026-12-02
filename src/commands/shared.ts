@@ -19,6 +19,8 @@ import type { CapacityRow, Sprint } from '../../lib/graph/files.ts';
 import type { OpenItem } from '../../lib/openitems.ts';
 import { readIdentityMap, IDENTITY_FILE } from '../../lib/identity.ts';
 import { consumeConsentToken } from '../../lib/consent/token.ts';
+import { configRoot } from '../../lib/fetch/trust.ts';
+import { insideClaudeCode } from '../../lib/trustenv.ts';
 import type { IdentityMap } from '../../lib/identity.ts';
 /** A Map that the code reads only with keys it holds (built from the same key list, or checked with has() first): get() is never undefined. */
 export type Dense<K, V> = Omit<Map<K, V>, 'get'> & { get(key: K): V };
@@ -101,8 +103,6 @@ export function claudeSteer(ctx: Ctx): { exists: boolean; steered: boolean } {
 /** A usage or data error with a long-standing message and no hint (the message already says what to do). */
 export const usage = (message: string): PlangraphError => new PlangraphError('USAGE', message);
 
-/** True when the process runs inside Claude Code (CLAUDECODE or any CLAUDE_CODE_* variable is set). */
-const insideClaudeCode = (env: Readonly<Record<string, string | undefined>>): boolean => Object.keys(env).some((k) => k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_'));
 const ALLOWLIST_HINT = 'In CI or a script, list the site in the organisation allowlist (PLANGRAPH_ALLOWED_SITES or the managed plangraph-allowed-sites.json) instead';
 /**
  * The consent rule of the three gated actions: `setup trust`, `setup doctor --fix --alias` and `setup connect` (controller ruling, Task 4;
@@ -114,10 +114,13 @@ const ALLOWLIST_HINT = 'In CI or a script, list the site in the organisation all
  * - No token, outside Claude Code, an interactive terminal on stdin: returns false; the command's own terminal path runs unchanged.
  * - No token and no terminal (a script, CI): refuses (exit 2), naming what to do. The organisation allowlist
  *   (PLANGRAPH_ALLOWED_SITES, the managed plangraph-allowed-sites.json; lib/fetch/allowlist.ts) is read by ingest fetch itself and needs no
- *   command, so CI keeps working through it.
+ *   command, so CI keeps working through it (inside Claude Code only the managed file counts: lib/trustenv.ts).
+ * - Inside Claude Code, a config directory the environment moved away from the fixed one (lib/fetch/trust.ts configRoot): refuses first.
  * Never prints the token.
  */
 export function consentGate(ctx: Ctx, command: string, action: string, token: unknown, elsewhere = ALLOWLIST_HINT): boolean {
+  const root = configRoot(ctx.env).problem; // inside Claude Code the environment cannot move the trust files: said before the token is looked at
+  if (root !== null) throw usage(`${command}: ${root}; nothing was written`);
   if (token !== undefined) {
     let cwd = ''; try { cwd = fs.realpathSync.native(ctx.cwd ?? process.cwd()); } catch { cwd = ''; }
     if (typeof token === 'string' && cwd && consumeConsentToken(token, ctx.env, { expect: { action, cwd } })) return true;

@@ -2,6 +2,8 @@
 // keeps the company host out of the repository; each person binds the alias in their own jira-sites.json, and an alias resolves only for a
 // repository the user approved in an interactive terminal. Every trust decision has an attack test: a recording exec counts credential-helper
 // calls and a stub fetch counts requests, through the production wiring (makeContext({ exec, fetch, stdin }) and main).
+import { trust } from '../lib/fetch/trust.ts';
+import './helpers/account-home.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -40,8 +42,9 @@ const OTHER_KEY = 'ab'.repeat(32);
 const CLOUD = 'work-cloud-0001';
 const alias = (root: string | null, over: Record<string, unknown> = {}) => ({ cloud_id: CLOUD, jql: 'project = WORK', credentials: { email_env: 'WORK_MAIL', token_env: 'WORK_TOKEN' }, ...(root ? { repos: [keyOf(root)] } : {}), ...over });
 /** A user config dir holding jira-sites.json. */
-function cfgDir(obj: unknown): string { const d = tmp(); fs.writeFileSync(path.join(d, 'jira-sites.json'), typeof obj === 'string' ? obj : JSON.stringify(obj)); return d; }
-const envFor = (cfg: string, extra: Record<string, string> = {}): Record<string, string> => { const h = tmp(); return { PATH: process.env.PATH as string, HOME: h, CLAUDE_PLUGIN_DATA: path.join(h, 'data'), PLANGRAPH_CONFIG_DIR: cfg, ...extra }; };
+function cfgDir(obj: unknown): string { const d = path.join(tmp(), '.config', 'plangraph'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'jira-sites.json'), typeof obj === 'string' ? obj : JSON.stringify(obj)); return d; }
+// HOME is the directory that holds this config dir as `.config/plangraph`: the one place read inside Claude Code (lib/fetch/trust.ts configRoot)
+const envFor = (cfg: string, extra: Record<string, string> = {}): Record<string, string> => { const h = path.resolve(cfg, '..', '..'); return { PATH: process.env.PATH as string, HOME: h, CLAUDE_PLUGIN_DATA: path.join(h, 'data'), PLANGRAPH_CONFIG_DIR: cfg, ...extra }; };
 function recorders() {
   const execCalls: string[] = [], urls: string[] = [], auth: string[] = [];
   const exec: Exec = async (file, args) => { execCalls.push([file, ...args].join(' ')); throw new Error('no helper item'); };
@@ -70,7 +73,11 @@ test('an alias supplies site, jql and credentials names', async () => {
   const t = resolveTenant({ tenant: 'work' }, root, env);
   assert.deepEqual([t.alias, t.aliasMissing, t.aliasProblem, t.tenant, t.jira.jql, t.jira.userTenant, t.allowGeneric], ['work', false, null, CLOUD, 'project = WORK', true, true]);
   assert.deepEqual(t.entry, { email_env: 'WORK_MAIL', token_env: 'WORK_TOKEN' });
-  const r = recorders(), res = await pull(root, env, r);
+  const r = recorders(), before = await pull(root, env, r);
+  assert.equal(before.code, 3, 'an approved alias is not enough: the site must be trusted too'); assert.match(before.text, new RegExp(`plangraph setup trust jira:${CLOUD}$`, 'm'));
+  assert.deepEqual([r.urls, r.execCalls], [[], []], 'no request and no credential helper before trust');
+  trust(`jira:${CLOUD}`, env);
+  const res = await pull(root, env, r);
   assert.equal(res.code, 0, res.text);
   assert.ok(r.urls.length > 0 && r.urls.every((u) => u.startsWith(`https://api.atlassian.com/ex/jira/${CLOUD}/`)), r.urls.join());
   assert.ok(r.auth.every((a) => Buffer.from(a.replace('Basic ', ''), 'base64').toString() === 'me@example.invalid:work-secret-token'));
