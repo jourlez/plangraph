@@ -367,3 +367,18 @@ test('the resolved query is a string or nothing: a committed jql of another type
   const ctx = { root, env, config: () => ({ jira: { tenant: 'work', jql: 'project = Q' } }) } as unknown as Parameters<typeof defaultFetchDeps>[0];
   assert.equal(defaultFetchDeps(ctx).atlassian.jql?.(), 'project = Q');
 });
+
+test('rollback with a fresh config directory (trust and registry both under it) says nothing was kept and leaves no directory', async () => {
+  for (const step of ['config', 'registry']) {
+    const home = tmp(), env = { PATH: process.env.PATH as string, HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, 'fresh', 'cfg') }; // no CLAUDE_PLUGIN_DATA: trust/ lives inside cfg/
+    const root = repo(), before = fs.readFileSync(cfgOf(root), 'utf8');
+    const out: string[] = [], err: string[] = [];
+    const io = { out: (l: string) => out.push(l), err: (l: string) => err.push(l), raw: (t: string) => out.push(t) };
+    const connectFault = (s: string): void => { if (s === step) throw new Error('injected'); };
+    const code = await main(JIRA, { io, env, cwd: root, makeContext: (o) => Object.create(makeContext({ ...o, stdin: tty() }), { connectFault: { value: connectFault } }) });
+    const text = [...out, ...err].join('\n');
+    assert.equal(code, 3, text); assert.match(text, /it was rolled back: nothing was kept/, step); assert.doesNotMatch(text, /could not undo/, step);
+    assert.equal(fs.existsSync(path.join(home, 'fresh')), false, `${step}: every directory this run created is removed`);
+    assert.equal(fs.existsSync(trustFile(env)), false); assert.equal(fs.readFileSync(cfgOf(root), 'utf8'), before);
+  }
+});

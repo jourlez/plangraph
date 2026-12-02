@@ -51,16 +51,27 @@ const SHAPE: Record<string, string> = {
 function snapshot(file: string): string | null {
   try { return readCapped(file, 1024 * 1024, { follow: false }); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
 }
-/** Put `file` back as `before` was (null: remove it, and its directory when this run `made` it). Returns the paths it could not undo.
- * Best effort: a rollback never hides the error that caused it. The whole file is put back, so a change another process made to it in
- * between is lost too (SECURITY.md). */
-function restore(file: string, before: string | null, made: boolean, fault?: (step: string) => void): string[] {
-  const left: string[] = [];
-  try { fault?.(`restore ${file}`); let now: string | null | undefined; try { now = snapshot(file); } catch { now = undefined; } if (now === before) { /* unchanged: nothing to undo */ } else if (before === null) fs.rmSync(file, { force: true }); else writeAtomicSafe(file, before, { mode: 0o600 }); } catch { left.push(file); }
-  if (made) { const d = path.dirname(file); try { fs.rmdirSync(d); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') left.push(d); } }
-  return left;
+/** Put `file` back as `before` was (null: remove it). Returns the paths it could not undo. Best effort: a rollback never hides the error
+ * that caused it. The whole file is put back, so a change another process made to it in between is lost too (SECURITY.md). */
+function restore(file: string, before: string | null, fault?: (step: string) => void): string[] {
+  try { fault?.(`restore ${file}`); let now: string | null | undefined; try { now = snapshot(file); } catch { now = undefined; } if (now === before) { /* unchanged: nothing to undo */ } else if (before === null) fs.rmSync(file, { force: true }); else writeAtomicSafe(file, before, { mode: 0o600 }); return []; } catch { return [file]; }
 }
 const exists = (p: string): boolean => { try { fs.lstatSync(p); return true; } catch { return false; } };
+/** The directories above `file` that do not exist yet (deepest first): the ones a write of `file` would create. */
+function missingDirs(file: string): string[] {
+  const out: string[] = [];
+  for (let d = path.dirname(path.resolve(file)); !exists(d) && path.dirname(d) !== d; d = path.dirname(d)) out.push(d);
+  return out;
+}
+/** Remove the directories this run created, deepest first, after every file undo: rmdir only, so a directory that is not empty (something
+ * else wrote into it) is left alone and not reported. Returns the ones it could not remove for another reason. */
+function removeMade(dirs: readonly string[]): string[] {
+  const left: string[] = [];
+  for (const d of [...new Set(dirs)].sort((a, b) => b.length - a.length)) {
+    try { fs.rmdirSync(d); } catch (e) { const c = (e as NodeJS.ErrnoException).code; if (c !== 'ENOENT' && c !== 'ENOTEMPTY' && c !== 'EEXIST') left.push(d); }
+  }
+  return left;
+}
 
 interface JiraPlan { alias: string; entry: AliasEntry; key: string; cfgFile: string; cfgText: string | null; kept: string[] }
 /** Every check of the Jira steps, before consent and before any write. Never echoes a value it refuses. */
@@ -92,7 +103,7 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (s === null) throw usage(SHAPE[kind] as string);
   const plan = kind === 'jira' ? planJira(ctx, v, s) : null;
   let trustBefore: string | null;
-  const trustMade = !exists(path.dirname(trustFile(ctx.env))), regMade = !exists(path.dirname(registryFile(ctx.env)));
+  const made = [...missingDirs(trustFile(ctx.env)), ...(plan ? missingDirs(registryFile(ctx.env)) : [])]; // removed again on rollback
   try { trustBefore = snapshot(trustFile(ctx.env)); } catch { throw usage(`setup connect: ${trustFile(ctx.env)} is not a regular file of at most 1 MiB; nothing was written`); }
   consentGate(ctx, 'setup connect', consentAction('connect', connectBinding(s)), v.consent); // refuses (exit 2) before anything is written
 
@@ -100,11 +111,11 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
   try {
     fault?.('trust');
     const tf = recordTrust(s.target, ctx.env);
-    undo.push(() => restore(tf, trustBefore, trustMade, fault));
+    undo.push(() => restore(tf, trustBefore, fault));
     said.push(`trusted ${s.target} (recorded in ${oneLine(tf, 300)}, outside the work tree)`);
     if (plan) {
       const rf = registryFile(ctx.env), regBefore = snapshot(rf);
-      undo.push(() => restore(rf, regBefore, regMade, fault)); // before the write: a write that fails half way is undone too
+      undo.push(() => restore(rf, regBefore, fault)); // before the write: a write that fails half way is undone too
       fault?.('registry');
       writeAliasEntry(plan.alias, plan.entry, ctx.root, ctx.env);
       approveAlias(ctx.env, plan.alias, plan.key);
@@ -116,7 +127,8 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
       if (!/\.atlassian\.net$/.test(s.target.split(':')[1] as string)) said.push(`${s.target.slice(5)} is not an *.atlassian.net site: the alias is recorded as Data Center, which ingest jira pull reads (with PLANGRAPH_JIRA_DC_HOSTS) but ingest fetch does not support`);
     }
   } catch (e) {
-    const left = undo.reverse().flatMap((u) => u());
+    const left = undo.reverse().flatMap((u) => u()); // every file first,
+    left.push(...removeMade(made)); // then the directories this run created, deepest first
     const tail = left.length ? `; the rollback could not undo ${left.map((p) => oneLine(p, 300)).join(', ')}: check ${left.length === 1 ? 'it' : 'them'} by hand` : '; it was rolled back: nothing was kept';
     if (e instanceof PlangraphError) throw new PlangraphError(e.code, `${e.message}${tail}`, { cause: e });
     throw new PlangraphError('ENV', `setup connect failed (${oneLine(String((e as Error)?.message ?? e).split('\n')[0], 300)})${tail}`, { cause: e }); // a JiraError of the registry, or a file system error
