@@ -1,7 +1,8 @@
 // plangraph ingest fetch [--sys jira|github|confluence] [--full] [--strict]: read-only requests (GET only, serial, at most 100 items per page) to the
 // trackers named in committed config, with the user's own credentials, into the git-ignored cache/<sys>.jsonl (mode 0600) and cache/<sys>.cursor.
 // A target named by committed config runs only after `plangraph setup trust` recorded it locally; an untrusted one is refused with the exact trust
-// line. Network errors, rate limits and bad answers change no file and exit 0 (--strict: exit 1). Caps (fetch.max_items, fetch.max_bytes) are
+// line (and why a trust source was ignored, once); a Jira site that is not decided (an alias missing or not approved) or not a plain host is
+// never offered to `setup trust`: the alias problem and the connect or approve command are printed instead (accessHint). Network errors, rate limits and bad answers change no file and exit 0 (--strict: exit 1). Caps (fetch.max_items, fetch.max_bytes) are
 // reported, never silent. Tracker text is never printed here: only counts, codes and capped, scrubbed notes. `sync` stays the compare-only report.
 //
 // Config read: fetch.github ["owner/repo"], fetch.confluence { space: "<numeric id>", labels: [..] }, fetch.jira { changelog: true },
@@ -16,7 +17,8 @@ import { writeAtomicSafe } from '../../lib/fsafe.ts';
 import { canonFile } from '../../lib/store.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { readCursor, writeCursor, scrub } from '../../lib/fetch/cursor.ts';
-import { isTrusted, trustLine } from '../../lib/fetch/trust.ts';
+import { canonicalTarget, isTrusted, trustLine, trustProblems, REPO_RE } from '../../lib/fetch/trust.ts';
+import { isAliasName, loadRegistry, repoKey, resolveTenant } from '../jira-tenant.ts';
 import { fetchGithub, DEFAULT_MAX_BYTES, DEFAULT_MAX_ITEMS } from '../../lib/fetch/gh.ts';
 import { fetchJira } from '../../lib/fetch/jira.ts';
 import { fetchConfluence } from '../../lib/fetch/confluence.ts';
@@ -31,7 +33,6 @@ import type { Observation } from '../../lib/graph/provider.ts';
 type Opts = { sys?: string; full?: boolean; strict?: boolean };
 type Obj = Record<string, unknown>;
 const SYSTEMS = ['github', 'jira', 'confluence'] as const;
-const REPO_RE = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/;
 const KEY_RE = /^[A-Z][A-Z0-9]*-\d+$/;
 const MAX_CHANGELOG_KEYS = 200;
 const isObj = (x: unknown): x is Obj => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -75,6 +76,40 @@ function planMatch(ctx: Ctx, keys: readonly string[], alias: string): PlanMatch 
   return { fetched: keys.length, matched, unmatched: keys.length - matched };
 }
 
+/**
+ * The exact command that grants the tracker access fetch is missing, or null when there is none to name (shared with `setup takeover`):
+ * `plangraph setup trust <target>` for a github target or a Jira site that is known (resolved alias, or in the user registry) but not trusted,
+ * `plangraph setup doctor --fix --alias NAME` for an alias the user defined but did not approve for this repository, else `plangraph setup
+ * connect jira --host <your-jira-host> --jql "<query>" --alias NAME` for a Jira host that nothing connects yet. The host comes from the user
+ * registry or a resolved alias, in the canonical form, never from the committed config; the query is a placeholder (never repository text).
+ * One line, no credential, no token.
+ */
+export function accessHint(ctx: Ctx): string | null {
+  const cfg = ctx.config() as { fetch?: { github?: unknown }; jira?: { tenant?: unknown; jql?: unknown } };
+  for (const repo of Array.isArray(cfg.fetch?.github) ? cfg.fetch.github : []) {
+    const t = typeof repo === 'string' && REPO_RE.test(repo) && !repo.includes('..') ? canonicalTarget(`github:${repo}`) : null; // a repo that fails its shape is never printed
+    if (t !== null && !isTrusted(t, ctx.env)) return trustLine(t);
+  }
+  const j = cfg.jira;
+  if (!j || typeof j !== 'object' || !(typeof j.jql === 'string' && j.jql.trim() !== '') && typeof j.tenant !== 'string') return null;
+  let registered: string[] = [];
+  try {
+    const res = resolveTenant(j as never, ctx.root, ctx.env);
+    registered = Object.keys(res.registry.reg);
+    if (res.alias !== null && res.tenant !== '') { const t = canonicalTarget(`jira:${res.tenant}`); return t !== null && !isTrusted(t, ctx.env) ? trustLine(t) : null; }
+    const named = isAliasName(j.tenant) ? j.tenant : null, key = named === null ? null : repoKey(ctx.root);
+    if (named !== null && key !== null && Object.hasOwn(res.registry.aliases, named) && !res.registry.aliases[named]?.repos?.includes(key)) return `plangraph setup doctor --fix --alias ${named}`; // defined, not approved here
+  } catch { registered = Object.keys(loadRegistry(ctx.env).reg); }
+  // The host of a command comes only from the user's registry (or a resolved alias above), never from the committed config.
+  const target = registered.length === 1 ? canonicalTarget(`jira:${registered[0]}`) : null;
+  if (target !== null) {
+    if (isTrusted(target, ctx.env)) return null; // registered and trusted: the failure has another cause
+    return trustLine(target);
+  }
+  const alias = isAliasName(j.tenant) ? j.tenant : '<name>';
+  return `plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias ${alias}`;
+}
+
 async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const { sys, full, strict } = args.values;
   if (sys !== undefined && !(SYSTEMS as readonly string[]).includes(sys)) throw usage('--sys: one of jira, github, confluence');
@@ -90,12 +125,28 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const say = (l: string): void => ctx.io.out(l);
   const fail = (l: string): void => { failed++; say(l); };
 
+  let explained = false; // why a trust source was ignored: said once, with the first refusal
   const gate = (target: string): boolean => {
     if (isTrusted(target, ctx.env)) return true;
     failed++;
     say(`refused ${oneLine(target, 120)}: not trusted yet; to allow it run:`);
     say(trustLine(oneLine(target, 200)));
+    if (!explained) { explained = true; for (const p of trustProblems(ctx.env)) say(`warning: trust source ignored: ${oneLine(p, 400)}`); }
     return false;
+  };
+  // A Jira site that is not decided (an alias that is missing or not approved gives no tenant) or not canonical is never offered to `setup trust`:
+  // the reason and the command that connects it instead (accessHint). A committed cloud_id of another shape is never printed either.
+  // The committed alias that does not resolve on this machine (missing from the registry, not approved here): its one-line reason, else null.
+  const aliasProblem = (): string | null => { try { return resolveTenant(ctx.config().jira as never, ctx.root, ctx.env).aliasProblem; } catch { return null; } };
+  const undecided = (tenant: string): void => {
+    let why = 'no Jira site is decided for this repository';
+    try { why = resolveTenant(ctx.config().jira as never, ctx.root, ctx.env).aliasProblem ?? why; } catch (e) { why = String((e as Error)?.message ?? why); }
+    // the reason in full (the alias problem names the commands that approve it): a longer cap than a note, never cut mid-command
+    fail(`jira: not connected for this repository: ${oneLine(scrub(why), 600).replace(/^jira: /, '')}${tenant === '' ? '' : ' (the site it names is not a plain host)'}; to connect it run:`);
+    let h: string | null = null;
+    try { h = accessHint(ctx); } catch { /* no hint */ }
+    const named = isAliasName(alias) ? alias : '<name>'; // a validated alias name is the only repository text printed
+    say(h !== null && !h.startsWith('plangraph setup trust') ? h : `plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias ${named}`);
   };
   const report = (target: string, status: string, n: number, notes: readonly string[]): void => {
     say(`${oneLine(target, 120)}: ${n} item(s) (${status})`);
@@ -129,10 +180,15 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
   // throws keeps the committed query; the tenant step below reports the error.
   let jql = typeof jiraCfg.jql === 'string' ? jiraCfg.jql.trim() : '';
   if (alias && (sys === undefined || sys === 'jira') && deps.atlassian.jql) { try { jql = deps.atlassian.jql().trim(); } catch { /* reported by tenantOf */ } }
-  if (sys === 'jira' || (sys === undefined && (jql !== '' || isObj(fetchCfg.jira)))) {
+  // The tenant-only shape `setup connect` commits (`"jira": {"tenant": "work"}`) on a clone where that alias is not defined or not approved:
+  // the query lives in the alias, so jql is empty here, and the fetch says why and how to connect instead of "nothing to fetch".
+  const unresolved = alias && !jql && (sys === undefined || sys === 'jira') ? aliasProblem() : null;
+  if (sys === 'jira' || (sys === undefined && (jql !== '' || isObj(fetchCfg.jira) || unresolved !== null))) {
     did++;
     const tenant = !alias || !jql ? null : tenantOf('jira');
-    if (!alias || !jql) fail('jira: set jira.tenant (an alias) in config.json and the query (jql) in that alias of your jira-sites.json, or connect it with plangraph setup connect jira');
+    if (unresolved !== null) undecided('');
+    else if (!alias || !jql) fail('jira: set jira.tenant (an alias) in config.json and the query (jql) in that alias of your jira-sites.json, or connect it with plangraph setup connect jira');
+    else if (tenant !== null && canonicalTarget(`jira:${tenant}`) === null) undecided(tenant);
     else if (tenant !== null && gate(`jira:${tenant}`)) {
       const target = `jira:${tenant}`, sysName = `jira:${alias}`, cur = full ? null : readCursor(ctx.dir, sysName, tracked);
       const changelog = isObj(fetchCfg.jira) && fetchCfg.jira.changelog === true

@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { trust, isTrusted, trustLine, trustFile, canonicalTarget } from '../lib/fetch/trust.ts';
+import { trust, isTrusted, trustLine, trustFile, canonicalTarget, trustProblems, userConfigDir } from '../lib/fetch/trust.ts';
+import { consentDir } from '../lib/consent/token.ts';
 
 const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'pg-trust-'));
 const envOf = (): { PLANGRAPH_CONFIG_DIR: string; PLANGRAPH_MANAGED_DIR: string } => ({ PLANGRAPH_CONFIG_DIR: tmp(), PLANGRAPH_MANAGED_DIR: tmp() });
@@ -88,4 +89,29 @@ test('canonicalTarget validates the host of jira: and confluence: targets', () =
   assert.equal(canonicalTarget('jira:Acme.Example:443'), 'jira:acme.example');
   assert.equal(canonicalTarget('confluence:Acme.Example/ENG'), 'confluence:acme.example/ENG');
   assert.equal(canonicalTarget('github:acme/web.js'), 'github:acme/web.js');
+});
+
+test('final review, M1: a trust file or directory that is not yours alone trusts nothing, with a problem line naming the path only', { skip: process.platform === 'win32' }, () => {
+  const e = envOf(), f = trustFile(e), d = path.dirname(f);
+  trust('jira:abc', e);
+  assert.equal(isTrusted('jira:abc', e), true);
+  assert.deepEqual(trustProblems(e), []);
+  fs.chmodSync(f, 0o666);
+  assert.equal(isTrusted('jira:abc', e), false, 'a group or world writable file');
+  assert.ok(trustProblems(e).some((p) => p.includes(f) && /writable/.test(p) && !p.includes('jira:abc')), trustProblems(e).join('|'));
+  assert.throws(() => trust('jira:new', e), /writable/, 'trust() refuses to rewrite a file it does not read');
+  fs.chmodSync(f, 0o600); fs.chmodSync(d, 0o777);
+  assert.equal(isTrusted('jira:abc', e), false, 'a group or world writable directory');
+  assert.ok(trustProblems(e).some((p) => p.includes(d) && /writable/.test(p)), trustProblems(e).join('|'));
+  fs.chmodSync(d, 0o700);
+  assert.equal(isTrusted('jira:abc', e), true);
+  fs.writeFileSync(f, JSON.stringify({ targets: ['jira:abc', 'https://evil'] }));
+  assert.ok(trustProblems(e).some((p) => p.includes(f) && /entry 2\b/.test(p) && !p.includes('evil')), trustProblems(e).join('|'));
+});
+
+test('final review, M4: a relative XDG_CONFIG_HOME resolves the same way for the trust list and the consent tokens', () => {
+  const t = trustFile({ XDG_CONFIG_HOME: 'rel-xdg' });
+  assert.ok(path.isAbsolute(t), t);
+  assert.equal(path.dirname(path.dirname(t)), path.dirname(consentDir({ XDG_CONFIG_HOME: 'rel-xdg' })));
+  assert.equal(userConfigDir({ XDG_CONFIG_HOME: 'rel-xdg' }), path.resolve('rel-xdg', 'plangraph'));
 });

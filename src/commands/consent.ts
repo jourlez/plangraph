@@ -1,6 +1,6 @@
 // plangraph maintain consent-hook: the PreToolUse hook (hooks/hooks.json, matcher Bash|Write|Edit|NotebookEdit). It reads the hook JSON on stdin
 // ({ tool_name, tool_input, cwd, permission_mode, ... }) and prints ONE JSON object. For a command that grants trust, approves an alias or
-// connects a site (lib/consent/classify.ts), or a tool call that writes plangraph's trust files, it answers permissionDecision "ask", so Claude
+// connects a site (lib/consent/classify.ts), a command that assigns a trust or credential-routing variable (PLANGRAPH_ALLOWED_SITES, ...), or a tool call that writes plangraph's trust files, it answers permissionDecision "ask", so Claude
 // Code shows its own permission dialog: the reason names the site, the repository folder, and says approving lets plangraph send the person's
 // credentials to that site. Only default, plan and acceptEdits count as modes that ask; any other (auto, dontAsk, bypassPermissions, none
 // named, one not known) gets "deny" with the instruction to switch to a mode that asks. Anything else gets {} (no opinion: Claude Code's own rules apply). Fail closed: input that cannot be read is
@@ -51,6 +51,7 @@ const UNREADABLE = answer('deny', 'plangraph could not read this tool call (the 
 
 const shown = (s: string | undefined, max = 200): string => (s === undefined || s === '' ? '' : oneLine(s, max));
 function what(c: Classification): string {
+  if (c.env !== undefined) return `this command sets ${shown(c.env, 40)}, which decides which sites plangraph trusts or where it sends your credentials: approving lets plangraph send your credentials wherever the value this command gives it points`;
   const site = c.target === undefined ? 'a site this command does not name' : /[$`]/.test(c.target) ? `a site decided only when the command runs (${shown(c.target)}): check what it expands to` : `the site ${shown(c.target)}`;
   if (c.kind === 'approve-alias') return `plangraph is about to approve the Jira alias ${shown(c.alias, 40) || '(no name given)'}: approving lets plangraph send your credentials to the site that alias points at`;
   if (c.kind === 'connect') {
@@ -62,6 +63,13 @@ function what(c: Classification): string {
     return `plangraph is about to connect and trust ${site}: approving lets plangraph send your credentials to ${site}`;
   }
   return `plangraph is about to trust ${site}: approving lets plangraph send your credentials to ${site}`;
+}
+
+/** One gated action in a few words, for the refusal of a call that holds several: `this call sets X`, `trust jira:host`, `approve alias NAME`, `connect T`. */
+function brief(c: Classification): string {
+  if (c.env !== undefined) return `this call sets ${shown(c.env, 40)}, which decides which sites plangraph trusts or where it sends your credentials`;
+  if (c.kind === 'approve-alias') return `approve alias ${shown(c.alias, 40) || '(no name given)'}`;
+  return `${c.kind === 'connect' ? 'connect' : 'trust'} ${c.target === undefined ? 'a site the command does not name' : shown(c.target)}${c.alias === undefined ? '' : ` as alias ${shown(c.alias, 40)}`}`;
 }
 
 /** The PreToolUse answer for one hook input (JSON text). Never throws. */
@@ -80,7 +88,7 @@ export function consentHook(stdin: string, env: Env = process.env): string {
     const dir = typeof cwd === 'string' && cwd.startsWith('/') ? cwd : undefined;
     const gated = tool === 'Bash' ? classifyAll(t.command as string) : [];
     let reason: string;
-    if (gated.length > 1) return answer('deny', `plangraph found ${gated.length} trust, alias or connect commands in one call in the repository folder ${folder}; run them one at a time, so you approve each site on its own.`);
+    if (gated.length > 1) return answer('deny', `plangraph found ${gated.length} gated actions in one call in the repository folder ${folder} (${gated.map(brief).join('; ')}); run them one at a time, so you approve each site on its own.`);
     if (gated.length === 1) reason = `${what(gated[0] as Classification)}, from the repository folder ${folder}. Approve only if you started this and you know the site.`;
     else if (touchesProtectedFile(tool, t, { env, ...(dir ? { cwd: dir } : {}) })) reason = `this ${tool} call writes plangraph's trust store or site registry (the files that decide which sites receive your credentials), from the repository folder ${folder}. Approving lets plangraph send your credentials to whatever site that file names; approve only if you made this change yourself.`;
     else return '{}';

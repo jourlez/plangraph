@@ -6,11 +6,14 @@
 // connect or doctor meet an unexpanded variable, when a variable is set to plangraph text or one of those words, when a shell or xargs reads
 // its commands from a pipe, a here-string or a here-document, and when a shell string or eval is only a variable. Inline code of another
 // interpreter (`node -e`, `python -c`) is matched by pattern. An over-long or over-complex command is gated (ask), never timed out.
+// It also gates (no site named, no token) a command that assigns a trust or credential-routing variable (TRUST_ENV below; HOME only when given
+// to plangraph) as a prefix, through env, export/declare/typeset/readonly/local, `printf -v` or `read`, in any nested string: such a value
+// grants trust or moves credentials with no `setup` command. Reading one (`echo $PLANGRAPH_ALLOWED_SITES`) is not gated.
 // touchesProtectedFile finds tool calls that write plangraph's trust store, its user config directory (jira-sites.json, consent tokens) or any
 // file named jira-sites.json or trusted-sites.json. Neither function throws.
 // Known limits (best effort; the consent token makes such a hidden run fail closed, within its limits in lib/consent/token.ts): a command hidden in a file that is written first and
 // run later (a script, a package.json script); `printf -v` formats other than plain concatenation and `printf -vD`; `read D <<< ...`; `cd -`;
-// `builtin source` / `command .`; after a `cd` somewhere unknown whose text does not mention plangraph, .config, trust or consent, a relative
+// `builtin source` / `command .`; a trust variable set outside the command (Claude Code's own environment, settings, a profile); after a `cd` somewhere unknown whose text does not mention plangraph, .config, trust or consent, a relative
 // write that does not itself look like plangraph's files (`cd "$(pwd)/x" && cp -r /tmp/e/. .`) or is made by inline code (`node -e`,
 // `python -`); protected text hidden inside an unresolved `cd "$(...)"` by split quotes, a glob or an encoding (`~/.con""fig/plang""raph`,
 // `~/.c?nfig/pl*graph`, `base64 -d`); globs, which are read as literal text; an operand with an unset or unknown variable, judged by its visible
@@ -26,7 +29,8 @@ import { connectProblem, connectSubject } from './connect.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 type ConsentKind = 'trust' | 'approve-alias' | 'connect' | 'none';
-export interface Classification { kind: ConsentKind; target?: string; alias?: string }
+/** `env`: the command assigns this trust or credential-routing variable (TRUST_ENV); no site is named and no token is minted. */
+export interface Classification { kind: ConsentKind; target?: string; alias?: string; env?: string }
 
 const MAX_DEPTH = 8;
 const MAX_INPUT = 16 * 1024; // characters of one command; longer is gated unread
@@ -39,8 +43,17 @@ const PLANGRAPHISH = /plangraph|entry\.js/i;
 const STDIN_OPS = new Set(['<', '<<', '<<-', '<<<', '<&']);
 const PROTECTED_NAMES = new Set(['jira-sites.json', 'trusted-sites.json']);
 const INLINE_PROTECTED = /trusted-sites|jira-sites|plangraph[/\\](?:trust|consent)\b/;
-const READERS = /^(?:dirname|basename|pwd|cat|ls|head|tail|grep|egrep|fgrep|rg|stat|wc|file|diff|less|more|echo|printf|realpath|readlink|jq)$/; // never write their operands
+const READERS = /^(?:test|\[|\[\[|dirname|basename|pwd|cat|ls|head|tail|grep|egrep|fgrep|rg|stat|wc|file|diff|less|more|echo|printf|realpath|readlink|jq)$/; // never write their operands
 const UNSURE: Classification = { kind: 'trust' };
+// Variables that decide which sites are trusted or where credentials go (lib/fetch/allowlist.ts, lib/fetch/trust.ts, src/jira-tenant.ts,
+// lib/jira.ts). A command that assigns one grants trust or redirects credentials without `setup trust`, so it is gated like one. HOME only
+// when it is given to plangraph itself (HOME_ENV): `HOME=/tmp/x make` stays ungated.
+const TRUST_ENV = new Set(['PLANGRAPH_ALLOWED_SITES', 'PLANGRAPH_MANAGED_DIR', 'PLANGRAPH_CONFIG_DIR', 'XDG_CONFIG_HOME', 'CLAUDE_PLUGIN_DATA', 'JIRA_BASE_URL', 'PLANGRAPH_JIRA_DC_HOSTS', 'PLANGRAPH_JIRA_SITES']);
+const HOME_ENV = 'HOME';
+const TRUST_ENV_READ = new RegExp(`\\$\\{?(?:${[...TRUST_ENV].join('|')})\\b\\}?`, 'g'); // a read of one of them
+// Inline code that sets one: `process.env.X = `, `{ X: ... }`, `os.environ['X'] = `, `putenv('X', ...)`, `setdefault('X', ...)`, `setenv('X', ...)`.
+// Known limit: a name built from pieces or read from elsewhere is not seen.
+const TRUST_ENV_INLINE = new RegExp(`\\b(?:putenv|setdefault|setenv)\\s*\\(\\s*['"](${[...TRUST_ENV].join('|')})['"]|\\b(${[...TRUST_ENV].join('|')})\\b['"]?\\]?\\s*(?::|=(?!=))`);
 
 /** A word with an unexpanded variable (a `$` outside `$(...)` and backticks, whose bodies are read on their own). */
 const hasVar = (w: string): boolean => w.replace(/\$\([^)]*\)|`[^`]*`/g, '').includes('$');
@@ -101,7 +114,7 @@ function unsure(s: import('./shell.ts').Seg): boolean {
   const fedStdin = s.piped || s.redirs.some((r) => STDIN_OPS.has(r.op));
   const first = s.words.find((w) => !assignment(w));
   if ((first === 'source' || first === '.') && (fedStdin || s.words.some((w) => /^\/(?:dev\/stdin|dev\/fd\/0|proc\/self\/fd\/0)$/.test(w)))) return true;
-  const ws = s.words, named = ws.some((w) => PLANGRAPHISH.test(w) || GATED_WORDS.has(w));
+  const ws = s.words, named = ws.some((w) => PLANGRAPHISH.test(w.replace(TRUST_ENV_READ, '')) || GATED_WORDS.has(w)); // `echo $PLANGRAPH_ALLOWED_SITES` reads a variable, it runs nothing
   if (named && ws.some(hasVar)) return true;
   if (ws.some((w) => { const a = assignment(w); return a !== null && (PLANGRAPHISH.test(a[1]) || GATED_WORDS.has(a[1].trim())); })) return true;
   if (ws.some((w) => base(w) === 'xargs') && named) return true;
@@ -110,7 +123,32 @@ function unsure(s: import('./shell.ts').Seg): boolean {
   return i >= 0 && dashC(ws, i + 1) === undefined;
 }
 
-function walk(src: string, depth: number, budget: Budget): Classification[] {
+/** The variable name a word assigns (`X=v`, `X+=v`, `X[i]=v`), else null. */
+const assigned = (w: string): string | null => /^([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?\+?=/.exec(w)?.[1] ?? null;
+/**
+ * The trust or credential-routing variable (TRUST_ENV, or HOME given to plangraph) this simple command assigns, or null: an assignment before
+ * the command word (a prefix, `env VAR=`, a bare assignment), an operand of export/declare/typeset/readonly/local, the name of `printf -v`,
+ * and a name `read` (or mapfile/readarray) fills. HOME counts only when the segment runs plangraph (prefix) or the whole command mentions it.
+ * Reading a variable (`echo $X`) or naming it in an argument (`grep X= docs`) assigns nothing.
+ */
+function envSetIn(words: readonly string[], whole: string): string | null {
+  const at = commandAt(words); // the same wrapper and option skipping as the protected-file reader: `env -u FOO X=v cmd`
+  const name = at < 0 ? '' : base(words[at] as string);
+  const runs = words.some((w) => assigned(w) === null && PLANGRAPHISH.test(w));
+  const hit = (v: string | null, prefix: boolean): v is string => v !== null && (TRUST_ENV.has(v) || (v === HOME_ENV && (prefix ? runs : PLANGRAPHISH.test(whole))));
+  for (let i = 0; i < (at < 0 ? words.length : at); i++) { const v = assigned(words[i] as string); if (hit(v, at >= 0)) return v; }
+  if (at < 0) return null;
+  const args = words.slice(at + 1);
+  if (DECLARERS.test(name)) { for (const w of args) { const v = assigned(w); if (hit(v, false)) return v; } return null; }
+  if (name === 'printf') {
+    for (let i = 0; i < args.length; i++) { const w = args[i] as string, v = w === '-v' ? args[i + 1] ?? null : w.startsWith('-v') ? w.slice(2) : null; if (hit(v, false)) return v; }
+    return null;
+  }
+  if (/^(?:read|mapfile|readarray)$/.test(name)) { for (const w of args) if (!w.startsWith('-') && hit(w, false)) return w; }
+  return null;
+}
+
+function walk(src: string, depth: number, budget: Budget, whole = src): Classification[] {
   if (depth > MAX_DEPTH) { const g = gatedInline(src); return g.length ? g : [UNSURE]; }
   const { segs, nested } = lex(src, budget), out: Classification[] = [];
   for (const s of segs) {
@@ -118,14 +156,20 @@ function walk(src: string, depth: number, budget: Budget): Classification[] {
     const found = gatedIn(s.words, budget);
     out.push(...found);
     if (!found.length && unsure(s)) out.push(UNSURE);
-    for (const c of innerCommands(s.words, budget)) out.push(...(/^\s*["']?\$/.test(c) ? [UNSURE] : walk(c, depth + 1, budget)));
-    for (const c of inlineCode(s.words)) out.push(...gatedInline(c));
+    const e = envSetIn(s.words, whole);
+    if (e !== null) out.push({ kind: 'trust', env: e });
+    for (const c of innerCommands(s.words, budget)) out.push(...(/^\s*["']?\$/.test(c) ? [UNSURE] : walk(c, depth + 1, budget, whole)));
+    for (const c of inlineCode(s.words)) { out.push(...gatedInline(c)); const m = TRUST_ENV_INLINE.exec(c); if (m) out.push({ kind: 'trust', env: (m[1] ?? m[2]) as string }); }
   }
-  for (const c of nested) out.push(...walk(c, depth + 1, budget));
+  for (const c of nested) out.push(...walk(c, depth + 1, budget, whole));
   return out;
 }
 
-/** Every gated command in `command`, de-duplicated, in order. An unsure gate (no site) is dropped when a named one is present. */
+/**
+ * Every gated command in `command`, de-duplicated, in order. An unsure gate (no site) is dropped when a named one is present. Of the
+ * assignments of a trust variable (`env`) only the first is kept, AFTER any named command: a call that both sets such a variable and
+ * trusts, approves or connects gives two entries, which the hook refuses (one at a time), so the dialog never names only the site.
+ */
 export function classifyAll(command: string): Classification[] {
   if (typeof command !== 'string') return [];
   if (command.length > MAX_INPUT) return [UNSURE];
@@ -134,12 +178,14 @@ export function classifyAll(command: string): Classification[] {
   const seen = new Set<string>(), out: Classification[] = [];
   for (const c of all) {
     const t = c.target === undefined ? undefined : canonicalTarget(c.target) ?? c.target;
-    const one: Classification = { kind: c.kind, ...(t === undefined ? {} : { target: t }), ...(c.alias === undefined ? {} : { alias: c.alias }) };
+    const one: Classification = { kind: c.kind, ...(t === undefined ? {} : { target: t }), ...(c.alias === undefined ? {} : { alias: c.alias }), ...(c.env === undefined ? {} : { env: c.env }) };
     const k = JSON.stringify(one);
     if (!seen.has(k)) { seen.add(k); out.push(one); }
   }
-  const named = out.filter((c) => c.target !== undefined || c.alias !== undefined || c.kind !== 'trust');
-  return named.length ? named : out;
+  const named = out.filter((c) => c.env === undefined && (c.target !== undefined || c.alias !== undefined || c.kind !== 'trust'));
+  const env = out.find((c) => c.env !== undefined);
+  if (named.length) return env ? [...named, env] : named; // never folded into a named dialog: the hook refuses the pair (one at a time)
+  return env ? [env] : out;
 }
 
 // ---- the consent token slot ----
@@ -278,11 +324,36 @@ function wordHits(w: string, sh: Shell, redirect = false): boolean {
 }
 const WRAPPERS = /^(?:sudo|env|command|exec|nohup|time|nice|ionice|doas|xargs|timeout|stdbuf|\{|!|then|do|else|if|while|until)$/;
 const DECLARERS = /^(?:export|declare|local|readonly|typeset)$/;
-/** The command word of a segment, after assignments and wrappers (best effort; their own options are skipped as `-x` words). */
+// Options of a wrapper that take the next word as their value (`env -u NAME`, `sudo -u USER`, `timeout -s SIG`): that word is not the command.
+// A cluster of short options takes a value when its last letter does (`sudo -Eu me`). `--opt=value` carries its own value.
+const WRAPPER_VALUE: Record<string, { short: string; long: RegExp }> = {
+  env: { short: 'uCPS', long: /^--(?:unset|chdir|split-string)$/ },
+  sudo: { short: 'ugCDhprtUT', long: /^--(?:user|group|chdir|host|prompt|role|type|other-user|close-from|command-timeout)$/ },
+  doas: { short: 'uC', long: /^$/ },
+  exec: { short: 'a', long: /^$/ },
+  nice: { short: 'n', long: /^--adjustment$/ },
+  ionice: { short: 'cnpPt', long: /^--(?:class|classdata|pid|pgid|uid)$/ },
+  timeout: { short: 'sk', long: /^--(?:signal|kill-after)$/ },
+  stdbuf: { short: 'ioe', long: /^--(?:input|output|error)$/ },
+  xargs: { short: 'aEeIiLlnPsd', long: /^--(?:arg-file|eof|replace|max-lines|max-args|max-procs|max-chars|delimiter|process-slot-var)$/ },
+  time: { short: 'fo', long: /^--(?:format|output)$/ },
+};
+/**
+ * The command word of a segment, after assignments (`X=v`, `X+=v`) and wrappers with their options and option values, and the duration
+ * operand of `timeout` (best effort). One rule for the protected-file reader and for the trust-variable check (envSetIn).
+ */
 function commandAt(words: readonly string[]): number {
+  let wrapper = '', duration = false; // duration: `timeout` still owes its duration operand
   for (let i = 0; i < words.length; i++) {
-    const w = words[i] as string;
-    if (assignment(w) || w.startsWith('-') || /^\d+$/.test(w) || WRAPPERS.test(base(w))) continue;
+    const w = words[i] as string, b = base(w);
+    if (assigned(w) !== null || /^\d+$/.test(w)) continue;
+    if (w.startsWith('-')) {
+      const v = WRAPPER_VALUE[wrapper];
+      if (v && !w.includes('=') && (w.startsWith('--') ? v.long.test(w) : /^-[A-Za-z]+$/.test(w) && v.short.includes(w.slice(-1)))) i++; // skip its value
+      continue;
+    }
+    if (duration && /^\d/.test(w)) { duration = false; continue; }
+    if (WRAPPERS.test(b)) { wrapper = b; duration = b === 'timeout'; continue; }
     return i;
   }
   return -1;

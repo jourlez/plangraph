@@ -76,3 +76,12 @@ test('a github target that is not trusted is named too; a trusted tracker adds n
   const none = await run({});
   assert.ok(!/plangraph setup (trust|connect)/.test(none.question.replace('`plangraph setup trust`', '')), none.question);
 });
+
+test('final review wave 2, I2: the tenant-only shape on a fresh clone: the takeover names the alias command, not "no tracker configured"', async () => {
+  const r = await run({ jira: { tenant: 'work' } });
+  assert.ok(r.question.includes('`plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias work`'), r.question);
+  assert.ok(!r.d.skipped.some((k) => /no tracker configured/.test(k.reason)), JSON.stringify(r.d.skipped));
+  const unapproved = await run({ jira: { tenant: 'work' } }, { aliases: { work: { cloud_id: 'c-0001', jql: 'project = ABC', repos: ['ab'.repeat(32)] } } });
+  assert.ok(unapproved.question.includes('`plangraph setup doctor --fix --alias work`'), unapproved.question);
+  for (const l of [...unapproved.out, unapproved.question, ...unapproved.d.gaps]) assert.ok(!/setup trust jira:/.test(l), l);
+});

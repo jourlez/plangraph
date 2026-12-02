@@ -17,8 +17,8 @@
 // for up to 120 seconds, and a script that lists this directory can spend it on the very site that was refused.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { userConfigDir } from '../fetch/trust.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 /** What a token approves: the action (`trust jira:host`, `alias NAME`, `connect TARGET`) and the real path of the folder it runs in. */
@@ -30,10 +30,9 @@ const MAX_FILE = 8 * 1024;
 const MAX_SWEEP = 256; // entries looked at per mint: a crowded directory cannot slow the hook down
 const SKEW_MS = 5_000; // a token stamped this far in the future (clock step) is still refused beyond it
 
-/** `<user config dir>/consent`: PLANGRAPH_CONFIG_DIR, else $XDG_CONFIG_HOME/plangraph, else ~/.config/plangraph (the rule of src/jira-tenant.ts configDir). */
+/** `<user config dir>/consent`: PLANGRAPH_CONFIG_DIR, else $XDG_CONFIG_HOME/plangraph, else ~/.config/plangraph, made absolute (lib/fetch/trust.ts userConfigDir, shared with the trust list). */
 export function consentDir(env: Env = process.env): string {
-  const base = env.PLANGRAPH_CONFIG_DIR ? path.resolve(env.PLANGRAPH_CONFIG_DIR) : path.join(env.XDG_CONFIG_HOME ? path.resolve(env.XDG_CONFIG_HOME) : path.join(env.HOME || os.homedir(), '.config'), 'plangraph');
-  return path.join(base, 'consent');
+  return path.join(userConfigDir(env), 'consent');
 }
 const uid = (): number | null => (process.platform !== 'win32' && typeof process.getuid === 'function' ? process.getuid() : null);
 /** The token directory as a real directory of this user with no group or world bit (win32: owner and mode not checked). */

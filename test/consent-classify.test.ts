@@ -377,3 +377,10 @@ test('fix round 5b, R1 and R2: variables set in a command substitution stay ther
   assert.equal(run('D=/tmp; : $(D=$HOME/.config/plangraph; cp /tmp/e $D/x)'), true, 'inside the substitution the value is seen');
   assert.equal(run('X=$(echo a) D=$HOME/.config/plangraph Y=$(echo b) > $D/x'), true);
 });
+
+test('final review, I1: an assignment of a trust variable is one unnamed gate; next to a named command both are listed', () => {
+  assert.deepEqual(classifyAll('env PLANGRAPH_ALLOWED_SITES=a JIRA_BASE_URL=b plangraph ingest fetch'), [{ kind: 'trust', env: 'PLANGRAPH_ALLOWED_SITES' }]);
+  assert.deepEqual(classifyAll('PLANGRAPH_CONFIG_DIR=/tmp/x plangraph setup trust jira:A.example'), [{ kind: 'trust', target: 'jira:a.example' }, { kind: 'trust', env: 'PLANGRAPH_CONFIG_DIR' }], 'both: the hook denies (one at a time)');
+  assert.deepEqual(classifyAll('node -e "process.env.PLANGRAPH_ALLOWED_SITES = 1"'), [{ kind: 'trust', env: 'PLANGRAPH_ALLOWED_SITES' }]);
+  for (const c of ['HOME=/tmp/x make', 'echo $PLANGRAPH_ALLOWED_SITES', 'node -e "console.log(process.env.JIRA_BASE_URL)"', 'unset PLANGRAPH_ALLOWED_SITES']) assert.deepEqual(classifyAll(c), [], c);
+});

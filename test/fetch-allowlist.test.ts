@@ -89,3 +89,27 @@ test('PLANGRAPH_ALLOWED_SITES allows, merges with the file, and drops bad entrie
   assert.equal(r.problems.length, 1, 'Jira:x has a bad system name');
   assert.equal(isTrusted('github:acme/web', { PLANGRAPH_ALLOWED_SITES: 'github:acme/web', PLANGRAPH_MANAGED_DIR: dir(), PLANGRAPH_CONFIG_DIR: dir() }), true);
 });
+
+test('final review, I3: an ignored entry names its index, never its value', () => {
+  const e = { ...withFile(JSON.stringify({ sites: ['jira:ok.example', 'https://evil.example'] })), PLANGRAPH_ALLOWED_SITES: 'github:a/b,https://alert.example' };
+  const r = readAllowlist(e, stat());
+  assert.ok(r.problems.some((p) => /entry 2\b/.test(p) && p.includes(ALLOWLIST_FILE)), r.problems.join('|'));
+  assert.ok(r.problems.some((p) => /^PLANGRAPH_ALLOWED_SITES: ignored entry 2\b/.test(p)), r.problems.join('|'));
+  for (const p of r.problems) assert.ok(!/evil|alert/.test(p), p);
+});
+
+test('final review, I3: setup doctor reports a user-owned allowlist file and a refused personal trust file, one line each, paths only', async () => {
+  const { main } = await import('../src/cli.ts');
+  const root = fs.realpathSync(dir()); fs.mkdirSync(path.join(root, '.plangraph')); fs.writeFileSync(path.join(root, '.plangraph', 'config.json'), '{}');
+  const managed = dir(), cfg = dir();
+  fs.writeFileSync(path.join(managed, ALLOWLIST_FILE), JSON.stringify({ sites: ['jira:secret-site.example'] }));
+  fs.mkdirSync(path.join(cfg, 'trust'), { mode: 0o700 }); fs.writeFileSync(path.join(cfg, 'trust', 'trusted-sites.json'), JSON.stringify({ targets: ['jira:secret-two.example'] })); fs.chmodSync(path.join(cfg, 'trust', 'trusted-sites.json'), 0o666);
+  const env = { PATH: process.env.PATH as string, HOME: dir(), PLANGRAPH_MANAGED_DIR: managed, PLANGRAPH_CONFIG_DIR: cfg, PLANGRAPH_ALLOWED_SITES: 'github:a/b,https://secret.example' };
+  const out: string[] = [];
+  await main(['setup', 'doctor'], { io: { out: (l: string) => out.push(l), err: (l: string) => out.push(l), raw: (t: string) => out.push(t) }, env, cwd: root });
+  const lines = out.join('\n').split('\n').filter((l) => l.startsWith('warning: trust source ignored: '));
+  assert.ok(lines.some((l) => l.includes(managed) && /not owned by root/.test(l) && l.includes(ALLOWLIST_FILE)), out.join('\n'));
+  if (process.platform !== 'win32') assert.ok(lines.some((l) => l.includes(path.join(cfg, 'trust', 'trusted-sites.json')) && /writable by group or others/.test(l)), out.join('\n'));
+  assert.ok(lines.some((l) => /PLANGRAPH_ALLOWED_SITES: ignored entry 2\b/.test(l)), out.join('\n'));
+  for (const l of lines) assert.ok(!/secret/.test(l) && !l.includes('\n'), l);
+});

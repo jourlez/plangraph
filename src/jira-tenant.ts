@@ -199,7 +199,7 @@ export function resolveTenant(committed: JiraSettings | undefined, root: string,
     else {
       const key = repoKey(root);
       if (!key) aliasProblem = `alias ${named} needs a git repository (its approval is keyed by the repository's common directory); this directory is not one`;
-      else if (!ae.repos?.includes(key)) aliasProblem = `alias ${named} is not approved for this repository; approve it yourself in an interactive terminal (docs/JIRA.md, Approving an alias)`;
+      else if (!ae.repos?.includes(key)) aliasProblem = `alias ${named} is not approved for this repository; only you can approve it: inside Claude Code through the permission dialog (ask Claude to run \`plangraph setup connect ...\` or \`plangraph setup doctor --fix --alias ${named}\`), elsewhere in an interactive terminal (docs/JIRA.md, Approving an alias)`;
       else if (ae.invalid) throw new JiraError('bad_config', `alias ${named}: ${ae.invalid} (${registry.file})`);
       else { alias = named; aliasEntry = ae; }
     }

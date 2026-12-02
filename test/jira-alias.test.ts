@@ -175,14 +175,14 @@ test('jira.tenant "__proto__", "constructor", "toString", "Work", "a b" are exit
   assert.deepEqual(r.execCalls, []); assert.deepEqual(r.urls, []);
 });
 
-test('an alias named by a repository that is not in its repos list is exit 3 for ingest jira pull, tells the user to approve it in an interactive terminal, and runs no credential helper', async () => {
+test('an alias named by a repository that is not in its repos list is exit 3 for ingest jira pull, tells the user how only they can approve it, and runs no credential helper', async () => {
   for (const repos of [undefined, [OTHER_KEY]]) {
     const hostile = repo(), cfg = cfgDir({ aliases: { work: alias(null, repos ? { repos } : {}) } }), out = path.join(hostile, 'snap.jsonl');
     const env = envFor(cfg, { WORK_MAIL: 'me@example.invalid', WORK_TOKEN: 'work-secret-token', JIRA_OP_REF: 'op://Private/jira/generic' }), r = recorders();
     const res = await run(['ingest', 'jira', 'pull', '--out', out], hostile, env, { exec: r.exec, fetch: r.fetch });
     assert.equal(res.code, 3);
-    assert.match(res.err.join('\n'), /alias work is not approved for this repository; approve it yourself in an interactive terminal \(docs\/JIRA\.md, Approving an alias\)/);
-    assert.doesNotMatch(res.text, /doctor --fix --alias/);
+    assert.ok(res.err.join('\n').includes('alias work is not approved for this repository; only you can approve it: inside Claude Code through the permission dialog (ask Claude to run `plangraph setup connect ...` or `plangraph setup doctor --fix --alias work`), elsewhere in an interactive terminal (docs/JIRA.md, Approving an alias)'), res.text);
+    assert.equal(res.err.filter((l) => l.includes('is not approved')).length, 1, 'one line');
     assert.equal(r.execCalls.length, 0); assert.equal(r.urls.length, 0); assert.equal(fs.existsSync(out), false);
     const t = resolveTenant({ tenant: 'work', cloud_id: 'committed-cloud-1' }, hostile, env);
     assert.deepEqual([t.alias, t.aliasMissing, t.tenant], [null, false, '']);
@@ -327,4 +327,16 @@ test('probe alias-missing-pull', async () => {
 test('probe alias-proto', async () => {
   const r = await probe('alias-proto') as { codes: Record<string, number>; messages: string[] };
   assert.deepEqual(r.codes, { __proto__: 2, constructor: 2, toString: 2, Work: 2, 'a b': 2 }); assert.equal(new Set(r.messages).size, 1); assert.match(r.messages[0] as string, /ALIAS_RE/);
+});
+
+test('final review, I6: the CI recipe: a projects entry keyed by the checkout path, PLANGRAPH_ALLOWED_SITES and credentials in env let ingest fetch read Jira with no terminal and no token', async () => {
+  const root = repo(); // commits "tenant": "work" (an alias this registry does not define) and a jql
+  const cfg = cfgDir({ projects: { [root]: { cloud_id: CLOUD, jql: 'project = WORK' } } });
+  const base = { JIRA_EMAIL: 'ci@example.invalid', JIRA_API_TOKEN: 'ci-token-1', PLANGRAPH_MANAGED_DIR: tmp() };
+  const refused = recorders(), no = await run(['ingest', 'fetch', '--sys', 'jira', '--strict'], root, envFor(cfg, base), { exec: refused.exec, fetch: refused.fetch, stdin: fakeStdin(false) });
+  assert.equal(no.code, 1, no.text); assert.match(no.text, new RegExp(`plangraph setup trust jira:${CLOUD}`)); assert.deepEqual(refused.urls, []);
+  const r = recorders(), res = await run(['ingest', 'fetch', '--sys', 'jira', '--strict'], root, envFor(cfg, { ...base, PLANGRAPH_ALLOWED_SITES: `jira:${CLOUD}` }), { exec: r.exec, fetch: r.fetch, stdin: fakeStdin(false) });
+  assert.equal(res.code, 0, res.text);
+  assert.ok(r.urls.length > 0 && r.urls.every((u) => u.startsWith(`https://api.atlassian.com/ex/jira/${CLOUD}/`)), r.urls.join());
+  assert.ok(r.auth.length > 0 && r.auth.every((a) => Buffer.from(a.replace('Basic ', ''), 'base64').toString() === 'ci@example.invalid:ci-token-1'));
 });

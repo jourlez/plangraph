@@ -244,3 +244,44 @@ test('the Jira client allows GET of Confluence v2 pages of a space and refuses e
     await assert.rejects(scoped.request(m, p), { code: 'read_only' }, `${m} ${p}`);
   assert.equal(urls.length, 1);
 });
+
+test('final review, I2: a Jira site that is not decided (alias undefined or not approved) names the alias problem and the connect line, never `setup trust jira:`', async () => {
+  for (const tenant of ['', 'not a host;rm', 'UPPER..x']) {
+    const jr = rec(['jira-p1.http']);
+    const f = fixture({ jira: { tenant: 'work', jql: 'project = ABC' } }, { jira: jr.run });
+    (f.ctx as unknown as { fetchDeps: { atlassian: { tenant: () => string } } }).fetchDeps.atlassian.tenant = () => tenant;
+    assert.equal(await run(f.ctx, { sys: 'jira', strict: true }), 1);
+    const text = f.out.join('\n');
+    assert.doesNotMatch(text, /plangraph setup trust|refused jira:|rm\b/, text);
+    assert.match(text, /^jira: not connected for this repository: jira\.tenant names alias work, which is not defined in /m, text);
+    assert.ok(f.out.includes('plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias work'), text);
+    assert.equal(jr.calls.length, 0);
+  }
+});
+
+test('final review, I3: a refusal for trust says why a trust source was ignored, once, paths only', async () => {
+  const f = fixture(GH, { github: rec(['gh-page1.http']).run });
+  fs.writeFileSync(path.join(f.env.PLANGRAPH_MANAGED_DIR, 'plangraph-allowed-sites.json'), JSON.stringify({ sites: ['github:example/widgets'] }));
+  await run(f.ctx);
+  assert.ok(f.out.includes(TRUST_GH), f.out.join('|'));
+  const why = f.out.filter((l) => l.includes('plangraph-allowed-sites.json'));
+  assert.equal(why.length, 1, f.out.join('|'));
+  assert.match(why[0] as string, /^warning: trust source ignored: \/.*is not owned by root: (plangraph-allowed-sites\.json )?ignored$/);
+});
+
+test('final review wave 2, I2: the tenant-only shape `setup connect` commits, on a clone whose registry lacks the alias, names the alias problem and the exact command, with and without --sys', async () => {
+  for (const values of [{ sys: 'jira' }, {}]) {
+    const jr = rec(['jira-p1.http']);
+    const f = fixture({ jira: { tenant: 'work' } }, { jira: jr.run });
+    assert.equal(await run(f.ctx, { ...values, strict: true }), 1, JSON.stringify(values));
+    const text = f.out.join('\n');
+    assert.doesNotMatch(text, /plangraph setup trust|nothing to fetch|set jira\.tenant/, text);
+    assert.match(text, /^jira: not connected for this repository: jira\.tenant names alias work, which is not defined in .*jira-sites\.json; add it under "aliases" \(docs\/JIRA\.md, Keep the tenant out of the repository, portably\); to connect it run:$/m, text);
+    assert.ok(f.out.includes('plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias work'), text);
+    assert.ok(!text.includes('[+'), `nothing truncated: ${text}`);
+    assert.equal(jr.calls.length, 0);
+  }
+  const bad = fixture({ jira: { tenant: 'Not An Alias; rm' } });
+  await run(bad.ctx, {});
+  assert.doesNotMatch(bad.out.join('\n'), /Not An Alias|rm\b|setup trust/);
+});

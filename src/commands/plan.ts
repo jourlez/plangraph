@@ -16,6 +16,7 @@ import { claudeSnippet } from '../../lib/steer.ts';
 import { resolveTenant, loadRegistry, repoKey, approveAlias, isAliasName } from '../jira-tenant.ts';
 import { siteTag } from '../../lib/tracker.ts';
 import { consentAction } from '../../lib/consent/token.ts';
+import { trustProblems } from '../../lib/fetch/trust.ts';
 import { CUR, SEED, claudeSteer, consentGate, dbFile, rel, verbose, usage, dataError, readJsonInput, modelFromDb, readItems, capOf, precheckTargets, writeState, refuseWrite, nextCommand, nextList, dataText } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -325,6 +326,7 @@ async function doctor(ctx: Ctx, args: Args<{ fix?: boolean; alias?: string; cons
   const uv = spawnSync('uv', ['--version'], { encoding: 'utf8', timeout: 10000 });
   out(`solver runtime: ${uv.status === 0 ? 'uv found (plangraph-solve-run will use it)' : 'uv not found (plangraph-solve-run falls back to a python3.10-3.14 venv)'}`);
   doctorJira(ctx);
+  for (const p of trustProblems(ctx.env || {})) out(`warning: trust source ignored: ${oneLine(p, 400)}`); // the personal trust file and the organisation allowlist (info only: paths and entry numbers, never content)
   await doctorGraph(ctx);
   await doctorWarnings(ctx);
   return bad ? 1 : 0;

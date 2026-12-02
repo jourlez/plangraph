@@ -67,3 +67,9 @@ test('a bare name that is a prefix of a registry host answers exit 2 with "did y
   assert.equal(fs.existsSync(trustFile({ XDG_CONFIG_HOME: f.cfg })), false);
   assert.equal(await run(f.ctx, ['jira:acme.example']), 0); // the full host is fine
 });
+
+test('final review, M2: trust prints the canonical site it recorded', async () => {
+  const f = fixture();
+  assert.equal(await run(f.ctx, ['jira:Good.Atlassian.NET.']), 0);
+  assert.match(f.out[0] ?? '', /^trusted jira:good\.atlassian\.net \(recorded in /);
+});

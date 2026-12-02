@@ -29,9 +29,10 @@ function dirProblem(st: fs.Stats): string | null {
   return (st.mode & 0o022) !== 0 ? 'is writable by group or others' : null;
 }
 
-function add(sites: Set<string>, problems: string[], raw: unknown, from: string): void {
+/** `n`: the 1-based number of the entry in its source; a problem names the number, never the value. */
+function add(sites: Set<string>, problems: string[], raw: unknown, from: string, n: number): void {
   const c = typeof raw === 'string' ? canonicalTarget(raw) : null;
-  if (c === null) problems.push(`${from}: ignored an invalid site entry`);
+  if (c === null) problems.push(`${from}: ignored entry ${n} (not a valid site)`);
   else sites.add(c);
 }
 
@@ -51,10 +52,10 @@ export function readAllowlist(env: Env = process.env, stat: StatFn = fs.lstatSyn
         const j: unknown = JSON.parse(readCapped(file, MAX_BYTES, { follow: false }));
         const list = j && typeof j === 'object' && !Array.isArray(j) && Object.hasOwn(j, 'sites') ? (j as { sites: unknown }).sites : null;
         if (!Array.isArray(list)) problems.push(`${file} must be {"sites": [...]}: ignored`);
-        else for (const s of list) add(sites, problems, s, file);
+        else for (const [i, s] of list.entries()) add(sites, problems, s, file, i + 1);
       }
     } catch (e) { problems.push(`${file} could not be read (${(e as NodeJS.ErrnoException).code ?? 'invalid JSON'}): ignored`); }
   }
-  for (const s of (env.PLANGRAPH_ALLOWED_SITES ?? '').split(',').map((x) => x.trim()).filter(Boolean)) add(sites, problems, s, 'PLANGRAPH_ALLOWED_SITES');
+  for (const [i, s] of (env.PLANGRAPH_ALLOWED_SITES ?? '').split(',').map((x) => x.trim()).filter(Boolean).entries()) add(sites, problems, s, 'PLANGRAPH_ALLOWED_SITES', i + 1);
   return { sites: [...sites], problems };
 }

@@ -28,8 +28,8 @@ function trustCmd(ctx: Ctx, args: Args<{ consent?: string }>): number {
   }
   consentGate(ctx, 'setup trust', consentAction('trust', c), args.values.consent); // refuses (exit 2) before anything is written
   let where = '';
-  try { where = recordTrust(target, ctx.env); } catch { throw usage(BAD); }
-  ctx.io.out(`trusted ${SHOWN.test(target) ? target : ''}`.trim() + ` (recorded in ${oneLine(where, 300)}, outside the work tree)`);
+  try { where = recordTrust(target, ctx.env); } catch (e) { const m = String((e as Error)?.message ?? ''); throw usage(m.startsWith('trust: refused: ') ? oneLine(m, 400) : BAD); } // a refused file: its path and why, never the target
+  ctx.io.out(`trusted ${SHOWN.test(c) ? c : ''}`.trim() + ` (recorded in ${oneLine(where, 300)}, outside the work tree)`);
   return 0;
 }
 

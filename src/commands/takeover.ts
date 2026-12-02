@@ -18,8 +18,6 @@ import { isShallow } from '../../lib/history/git.ts';
 import { MAP_BUDGET } from '../../lib/digest.ts';
 import { fenceBlock, needBrain, usage, writeState } from './shared.ts';
 import { readConfig } from '../../lib/model.ts';
-import { canonicalTarget, isTrusted, trustLine, REPO_RE } from '../../lib/fetch/trust.ts';
-import { isAliasName, loadRegistry, resolveTenant } from '../jira-tenant.ts';
 import { readCensus, printCensus } from './census-io.ts';
 import { summarize } from '../../lib/ingest/census.ts';
 import type { CensusRow } from '../../lib/ingest/census.ts';
@@ -30,7 +28,7 @@ import { parseDecisionRows } from '../../lib/ingest/decisions.ts';
 import { readDecisionFormat } from '../../lib/ingest/formats.ts';
 import { commands as repoCmds } from './repo.ts';
 import { commands as ingestCmds } from './ingest.ts';
-import { commands as fetchCmds } from './sync-fetch.ts';
+import { commands as fetchCmds, accessHint } from './sync-fetch.ts';
 import { commands as planCmds } from './plan.ts';
 import { commands as queryCmds } from './queries.ts';
 import { commands as docsBuildCmds } from './docs-build.ts';
@@ -51,35 +49,6 @@ interface Checkpoint {
 }
 const FILE = 'cache/takeover.json';
 const NEEDS: Partial<Record<Step, Step>> = { links: 'scan', rules: 'plans', 'history-reqs': 'docs', check: 'build', map: 'build', 'docs-build': 'build' };
-/**
- * The exact command that grants the tracker access fetch is missing, or null when there is none to name: `plangraph setup trust <target>` for
- * a github target or a Jira site that is known (resolved alias, or in the user registry) but not trusted, else `plangraph setup connect jira
- * --host H --jql "<query>" --alias NAME` for a Jira host that nothing connects yet. The host comes from the config or the user registry, in
- * the canonical form; the query is a placeholder (never repository text). One line, no credential, no token.
- */
-function trustHint(ctx: Ctx): string | null {
-  const cfg = ctx.config() as { fetch?: { github?: unknown }; jira?: { tenant?: unknown; jql?: unknown } };
-  for (const repo of Array.isArray(cfg.fetch?.github) ? cfg.fetch.github : []) {
-    const t = typeof repo === 'string' && REPO_RE.test(repo) && !repo.includes('..') ? canonicalTarget(`github:${repo}`) : null; // a repo that fails its shape is never printed
-    if (t !== null && !isTrusted(t, ctx.env)) return trustLine(t);
-  }
-  const j = cfg.jira;
-  if (!j || typeof j !== 'object' || !(typeof j.jql === 'string' && j.jql.trim() !== '') && typeof j.tenant !== 'string') return null;
-  let registered: string[] = [];
-  try {
-    const res = resolveTenant(j as never, ctx.root, ctx.env);
-    registered = Object.keys(res.registry.reg);
-    if (res.alias !== null && res.tenant !== '') { const t = canonicalTarget(`jira:${res.tenant}`); return t !== null && !isTrusted(t, ctx.env) ? trustLine(t) : null; }
-  } catch { registered = Object.keys(loadRegistry(ctx.env).reg); }
-  // The host of a command comes only from the user's registry (or a resolved alias above), never from the committed config.
-  const target = registered.length === 1 ? canonicalTarget(`jira:${registered[0]}`) : null;
-  if (target !== null) {
-    if (isTrusted(target, ctx.env)) return null; // registered and trusted: the failure has another cause
-    return trustLine(target);
-  }
-  const alias = isAliasName(j.tenant) ? j.tenant : '<name>';
-  return `plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias ${alias}`;
-}
 /** The command a fetch skip reason carries (`...; run: <command>`), or null. */
 const hintOf = (reason: string | undefined): string | null => { const i = reason?.indexOf('; run: ') ?? -1; return reason !== undefined && i >= 0 ? reason.slice(i + 7) : null; };
 
@@ -259,7 +228,11 @@ const BODIES: Record<Step, Body> = {
     if (res.lines.some((l) => l.startsWith('nothing to fetch'))) return { skip: 'no tracker configured' };
     const d = res.data[0] as { capped?: boolean; jira?: PlanMatch } | undefined;
     if (d?.capped) r.state.capped = true;
-    if (res.code !== 0) { const h = res.lines.some((l) => /not trusted yet|set jira\.tenant/.test(l)) ? trustHint(r.ctx) : null; // only when the fetch itself said trust or a connection is missing
+    if (res.code !== 0) {
+      const nc = res.lines.findIndex((l) => l.startsWith('jira: not connected for this repository: ')); // the fetch printed the exact command on the next line (sync-fetch.ts accessHint)
+      const said = nc >= 0 ? res.lines[nc + 1] : undefined;
+      const h = said !== undefined && /^plangraph setup (?:connect jira --host <your-jira-host> --jql "<query>" --alias (?:<name>|[a-z][a-z0-9_-]{0,31})|doctor --fix --alias [a-z][a-z0-9_-]{0,31})$/.test(said) ? said
+        : res.lines.some((l) => /not trusted yet|set jira\.tenant/.test(l)) ? accessHint(r.ctx) : null; // only when the fetch itself said trust or a connection is missing
       return { skip: h === null ? 'tracker not reachable or not trusted' : `tracker not reachable or not trusted; run: ${h}` }; }
     const m = d?.jira; // fetched issues are observations: the line says how many the plan holds, so a count is never read as tickets added
     if (m?.fetched) return { note: `jira ${m.fetched} fetched, ${m.matched} match a plan ticket, ${m.unmatched} not in the plan; the plan did not change; drift: plangraph check --drift` };
