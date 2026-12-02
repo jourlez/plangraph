@@ -7,7 +7,7 @@ import path from 'node:path';
 import { trust, isTrusted, trustLine, trustFile, canonicalTarget } from '../lib/fetch/trust.ts';
 
 const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'pg-trust-'));
-const envOf = (): { PLANGRAPH_CONFIG_DIR: string } => ({ PLANGRAPH_CONFIG_DIR: tmp() });
+const envOf = (): { PLANGRAPH_CONFIG_DIR: string; PLANGRAPH_MANAGED_DIR: string } => ({ PLANGRAPH_CONFIG_DIR: tmp(), PLANGRAPH_MANAGED_DIR: tmp() });
 
 test('nothing is trusted until trust() records it; the file is 0600 and sorted without duplicates', () => {
   const e = envOf();

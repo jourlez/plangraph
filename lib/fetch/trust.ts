@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { writeAtomicSafe } from '../fsafe.ts';
 import { readCapped } from '../jsonl.ts';
+import { readAllowlist } from './allowlist.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 // `<sys>:<target>`: a system name, a colon, then a target made of plain characters (no URL, no `..`, no control character).
@@ -49,10 +50,10 @@ function load(env: Env): string[] {
   } catch { return []; }
 }
 
-/** True only when the canonical `target` is recorded in this user's list. A missing, symlinked, oversized or damaged file trusts nothing. */
-export function isTrusted(target: string, env: Env = process.env): boolean {
+/** True only when the canonical `target` is recorded in this user's list or in the organisation allowlist. A missing, symlinked, oversized or damaged file trusts nothing. */
+export function isTrusted(target: string, env: Env = process.env, stat?: Parameters<typeof readAllowlist>[1]): boolean {
   const c = canonicalTarget(target);
-  return c !== null && load(env).includes(c);
+  return c !== null && (load(env).includes(c) || readAllowlist(env, stat).sites.includes(c));
 }
 
 /** Record a target (canonical, idempotent, sorted); returns the file written. Throws on a malformed target. */
