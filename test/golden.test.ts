@@ -125,6 +125,7 @@ const CASES: Case[] = [
   { name: 'context-key', args: ['ticket', 'T-3'] },
   { name: 'refresh-quiet', args: ['maintain', 'refresh', '--quiet'] }, { name: 'refresh-fast', args: ['maintain', 'refresh', '--fast'] },
   { name: 'hook-prompt', args: ['maintain', 'hook'], stdin: JSON.stringify({ session_id: 's1', prompt: 'who owns T-3?' }) }, { name: 'hook-prompt-nokey', args: ['maintain', 'hook'], stdin: JSON.stringify({ session_id: 's2', prompt: 'hello' }) },
+  { name: 'consent-hook-trust', args: ['maintain', 'consent-hook'], stdin: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'plangraph setup trust jira:fake.example' }, cwd: '/work/repo', permission_mode: 'default' }) },
   { name: 'githooks-install-dry', args: ['setup', 'githooks', '--dry-run'] },
   { name: 'takeover-nofetch', args: ['setup', 'takeover', '--no-fetch'] },
   { name: 'uninstall', args: ['setup', 'uninstall'] }, { name: 'uninstall-yes', args: ['setup', 'uninstall', '--yes'] },

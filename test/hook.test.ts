@@ -46,9 +46,9 @@ test('the declared hook is exec form node with the stable event, matcher and tim
   assert.deepEqual(hook.args, ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'card', '--if-present', '--refresh']);
 });
 
-test('hooks.json declares exactly SessionStart and UserPromptSubmit; UserPromptSubmit runs maintain hook in exec form with timeout 5 and no matcher', () => {
+test('hooks.json declares exactly PreToolUse, SessionStart and UserPromptSubmit; UserPromptSubmit runs maintain hook in exec form with timeout 5 and no matcher', () => {
   const all = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks/hooks.json'), 'utf8')).hooks;
-  assert.deepEqual(Object.keys(all).sort(), ['SessionStart', 'UserPromptSubmit']);
+  assert.deepEqual(Object.keys(all).sort(), ['PreToolUse', 'SessionStart', 'UserPromptSubmit']); // PreToolUse: the consent hook (test/consent-hook.test.ts)
   assert.equal(all.UserPromptSubmit.length, 1);
   const entry = all.UserPromptSubmit[0]; // UserPromptSubmit takes no matcher (hooks reference)
   assert.equal('matcher' in entry, false);

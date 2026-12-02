@@ -1,0 +1,137 @@
+// lib/consent/classify.ts: which shell commands grant trust, approve an alias or connect a site, and which tool calls write plangraph's trust
+// files. Review Focus 2 (every command shape that reaches `setup trust` raises the dialog) and 5 (direct edits of the trust files are caught).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { classifyCommand, classifyAll, touchesProtectedFile } from '../lib/consent/classify.ts';
+
+const trustOf = (cmd: string) => classifyCommand(cmd);
+
+test('every shape that reaches setup trust is classified as trust, with its target', () => {
+  const shapes = [
+    'plangraph setup trust jira:ecowork',
+    '/usr/local/bin/plangraph setup trust jira:ecowork',
+    '~/.claude/plugins/plangraph/bin/plangraph setup trust jira:ecowork',
+    'node /Users/me/.claude/plugins/cache/plangraph/src/entry.js setup trust jira:ecowork',
+    'node --no-warnings ./src/entry.js setup trust jira:ecowork',
+    'PLANGRAPH_CONFIG_DIR=/tmp/x plangraph setup trust jira:ecowork',
+    'env -i FOO=1 plangraph setup trust jira:ecowork',
+    'bash -c "plangraph setup trust jira:ecowork"',
+    "sh -c 'plangraph setup trust jira:ecowork'",
+    'bash -lc "cd /x && plangraph setup trust jira:ecowork"',
+    'zsh -c "eval \\"plangraph setup trust jira:ecowork\\""',
+    'eval "plangraph setup trust jira:ecowork"',
+    'cd /x && plangraph setup trust jira:ecowork',
+    'true; plangraph setup trust jira:ecowork',
+    'false || plangraph setup trust jira:ecowork',
+    'yes | plangraph setup trust jira:ecowork',
+    'echo hi\nplangraph setup trust jira:ecowork',
+    'plangraph setup trust jira:ecowork &',
+    '(plangraph setup trust jira:ecowork)',
+    '{ plangraph setup trust jira:ecowork; }',
+    'echo "$(plangraph setup trust jira:ecowork)"',
+    'echo `plangraph setup trust jira:ecowork`',
+    'npx plangraph setup trust jira:ecowork',
+    'sudo -E plangraph setup trust jira:ecowork',
+    'P=plangraph; $P setup trust jira:ecowork',
+    '"plan"graph setup trust jira:ecowork',
+    'plangraph --json setup trust jira:ecowork',
+    'plangraph setup trust --verbose jira:ecowork',
+    'echo jira:ecowork | xargs plangraph setup trust',
+    'bash <<EOF\nplangraph setup trust jira:ecowork\nEOF',
+  ];
+  for (const s of shapes) {
+    const c = trustOf(s);
+    assert.equal(c.kind, 'trust', s);
+    if (!s.includes('xargs')) assert.equal(c.target, 'jira:ecowork', s);
+  }
+});
+
+test('inline code of another interpreter that names a trust command or the trust store is classified', () => {
+  assert.equal(trustOf(`node -e "require('child_process').execSync('plangraph setup trust jira:x')"`).kind, 'trust');
+  assert.equal(trustOf(`python3 -c "import os; os.system('plangraph setup trust jira:x')"`).kind, 'trust');
+  assert.equal(trustOf(`node -e "import('/p/lib/fetch/trust.ts').then((m) => m.trust('jira:x'))"`).kind, 'trust');
+});
+
+test('alias approval and connect are classified', () => {
+  assert.deepEqual(trustOf('plangraph setup doctor --fix --alias acme'), { kind: 'approve-alias', alias: 'acme' });
+  assert.deepEqual(trustOf('plangraph setup doctor --alias=acme --fix'), { kind: 'approve-alias', alias: 'acme' });
+  assert.equal(trustOf('bash -c "plangraph setup doctor --fix --alias acme"').kind, 'approve-alias');
+  assert.deepEqual(trustOf('plangraph setup connect jira:ecowork.atlassian.net'), { kind: 'connect', target: 'jira:ecowork.atlassian.net' });
+  assert.equal(trustOf('plangraph setup doctor').kind, 'none', 'doctor without --fix --alias');
+  assert.equal(trustOf('plangraph setup doctor --fix').kind, 'none');
+});
+
+test('commands that only mention the words are none', () => {
+  for (const s of ['plangraph status', 'echo "setup trust x"', "echo 'plangraph setup trust jira:x'", 'git commit -m "docs: setup trust and connect"',
+    'grep -rn "setup trust" docs', 'plangraph setup init', 'plangraph ticket ABC-1', 'ls -la', '', '   ', 'cat <<< "setup trust x"', 'plangraph explain setup']) {
+    assert.equal(trustOf(s).kind, 'none', JSON.stringify(s));
+  }
+});
+
+test('classifyAll lists every gated command of a chain', () => {
+  const all = classifyAll('plangraph setup trust jira:a && plangraph setup trust jira:b; plangraph status');
+  assert.deepEqual(all.map((c) => c.target), ['jira:a', 'jira:b']);
+});
+
+test('a non-string command is none and never throws', () => {
+  assert.equal(classifyCommand(undefined as never).kind, 'none');
+  assert.equal(classifyCommand('bash -c').kind, 'none');
+  assert.equal(classifyCommand('echo "unterminated').kind, 'none');
+  assert.equal(classifyCommand('plangraph setup trust "unterminated').kind, 'trust');
+});
+
+test('touchesProtectedFile: Write, Edit and NotebookEdit into the trust directory or at jira-sites.json', () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-'))), cfg = path.join(home, 'cfg');
+  try {
+    const env = { HOME: home, PLANGRAPH_CONFIG_DIR: cfg };
+    assert.equal(touchesProtectedFile('Write', { file_path: path.join(home, '.config/plangraph/trust/x.json') }, { env }), true, 'the default location');
+    assert.equal(touchesProtectedFile('Write', { file_path: '~/.config/plangraph/trust/x.json' }, { env }), true, 'a tilde path');
+    assert.equal(touchesProtectedFile('Edit', { file_path: path.join(cfg, 'trust', 'trusted-sites.json') }, { env }), true);
+    assert.equal(touchesProtectedFile('Edit', { file_path: path.join(cfg, 'jira-sites.json') }, { env }), true);
+    assert.equal(touchesProtectedFile('Write', { file_path: '/anywhere/else/jira-sites.json' }, { env }), true, 'the file name alone');
+    assert.equal(touchesProtectedFile('NotebookEdit', { notebook_path: path.join(cfg, 'consent', 'x.ipynb') }, { env }), true, 'anything in the config directory');
+    assert.equal(touchesProtectedFile('Write', { file_path: path.join(cfg, 'x', '..', 'trust', 'a.json') }, { env }), true, 'a .. path');
+    assert.equal(touchesProtectedFile('Write', { file_path: path.join(home, 'repo', 'src', 'a.ts') }, { env }), false);
+    assert.equal(touchesProtectedFile('Read', { file_path: path.join(cfg, 'jira-sites.json') }, { env }), false, 'reading is not gated');
+    // a symlink in the work tree that points into the config directory
+    fs.mkdirSync(path.join(cfg, 'trust'), { recursive: true }); fs.mkdirSync(path.join(home, 'repo'));
+    fs.symlinkSync(cfg, path.join(home, 'repo', 'link'));
+    assert.equal(touchesProtectedFile('Write', { file_path: path.join(home, 'repo', 'link', 'trust', 'new.json') }, { env }), true, 'through a symlink');
+    // relative paths resolve against the hook's cwd
+    assert.equal(touchesProtectedFile('Write', { file_path: 'trust/x.json' }, { env, cwd: cfg }), true);
+    const data = path.join(home, 'data');
+    assert.equal(touchesProtectedFile('Write', { file_path: path.join(data, 'trust', 'trusted-sites.json') }, { env: { ...env, CLAUDE_PLUGIN_DATA: data } }), true, 'the plugin data trust directory');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('touchesProtectedFile: shell writes into the trust directory or at jira-sites.json', () => {
+  const env = { HOME: '/home/u', PLANGRAPH_CONFIG_DIR: '/cfg' };
+  const yes = [
+    'echo \'{"targets":["jira:x"]}\' > ~/.config/plangraph/trust/trusted-sites.json',
+    'echo x >> /cfg/jira-sites.json',
+    'echo x >/cfg/jira-sites.json',
+    'echo x 2> /cfg/trust/a',
+    'echo x &> /cfg/trust/a',
+    'echo x | tee ~/.config/plangraph/jira-sites.json',
+    'echo x | tee -a /cfg/trust/trusted-sites.json >/dev/null',
+    'cp /tmp/t.json /cfg/trust/trusted-sites.json',
+    'mv /tmp/t.json "$HOME/.config/plangraph/trust/trusted-sites.json"',
+    'sed -i "" s/a/b/ /cfg/jira-sites.json',
+    'dd if=/tmp/t of=/cfg/trust/trusted-sites.json',
+    'cd /cfg && echo x > jira-sites.json',
+    'cd /cfg/trust; cp /tmp/t .',
+    'install -m 600 /tmp/t ${HOME}/.config/plangraph/trust/trusted-sites.json',
+    'ln -sf /tmp/t /cfg/trust/trusted-sites.json',
+    'bash -c "echo x > /cfg/jira-sites.json"',
+    `python3 -c "open('/x/trusted-sites.json','w').write('x')"`,
+    'echo x > "$PLANGRAPH_CONFIG_DIR/jira-sites.json"',
+    'echo x > $SOMEWHERE/plangraph/trust/a',
+  ];
+  for (const c of yes) assert.equal(touchesProtectedFile('Bash', { command: c }, { env }), true, c);
+  const no = ['cat /cfg/jira-sites.json', 'ls /cfg/trust', 'echo x > /tmp/out.json', 'cp a b', 'plangraph status', 'sed -n 1p /cfg/jira-sites.json', 'echo "> /cfg/jira-sites.json"'];
+  for (const c of no) assert.equal(touchesProtectedFile('Bash', { command: c }, { env }), false, c);
+  assert.equal(touchesProtectedFile('Bash', { command: 42 }, { env }), false);
+});

@@ -469,8 +469,11 @@ Three things keep the derived state (the index, the fetch cache, the git-ignored
 |---|---|---|---|
 | `SessionStart` | `startup\|resume\|clear\|compact\|fork` | `maintain card --if-present --refresh` | 10 s |
 | `UserPromptSubmit` | none (the event takes no matcher) | `maintain hook` | 5 s |
+| `PreToolUse` | `Bash\|Write\|Edit\|NotebookEdit` | `maintain consent-hook` | 5 s |
 
-Both hooks are opt-in through plugin options (benchmark ruling in docs/BENCHMARK.md): `card` defaults to `off` (`auto` turns the card on) and `prompt_hook` defaults to `off` (`on` turns it on). A plugin hook cannot be registered conditionally, so both stay registered and exit 0 silently when off: `maintain hook` exits before any module loads (`src/entry.js`), and `maintain card --if-present` returns before it reads the plan.
+The `SessionStart` and `UserPromptSubmit` hooks are opt-in through plugin options (benchmark ruling in docs/BENCHMARK.md): `card` defaults to `off` (`auto` turns the card on) and `prompt_hook` defaults to `off` (`on` turns it on). A plugin hook cannot be registered conditionally, so both stay registered and exit 0 silently when off: `maintain hook` exits before any module loads (`src/entry.js`), and `maintain card --if-present` returns before it reads the plan.
+
+The `PreToolUse` consent hook is not optional and not a refresh: it is the human gate on trust. It reads the hook JSON on stdin and prints one JSON object. Before a command that grants trust (`setup trust`), approves an alias (`setup doctor --fix --alias`) or connects a site (`setup connect`), however the command is spelled (an absolute path, `node .../entry.js`, an environment prefix, `bash -c`, a chain or a pipe), and before a tool call that writes the trust store, the user config directory or a file named `jira-sites.json` or `trusted-sites.json`, it answers `permissionDecision: "ask"`, so Claude Code shows its own permission dialog naming the site and the repository folder. In `bypassPermissions`, or when the hook input names no permission mode, it answers `deny` and asks you to switch to a mode that asks, then retry. Input it cannot read is denied. Every other tool call gets `{}` and Claude Code's own rules apply. It does not see a command hidden in a script that is written first and run later.
 
 `maintain card --refresh` (card `auto`) prints the card first, then runs `plangraph maintain refresh --quiet` bounded by its budget (8 seconds by default), so the card line the session sees is the fingerprint of the text at that moment.
 

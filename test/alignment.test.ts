@@ -68,7 +68,7 @@ test('every command a hook runs is a registered command', () => {
     assert.ok(resolveCommand(registry, argv), `hook runs ${argv.join(' ')}`);
     seen++;
   }
-  assert.equal(seen, 2);
+  assert.equal(seen, 3);
 });
 
 test('every command a skill names is a registered command, and every skill allowed-tools pattern too', () => {

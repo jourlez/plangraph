@@ -234,7 +234,7 @@ export const commands: CommandMap = {
   'setup uninstall': { ...as('setup uninstall'), destructive: true },
   // plumbing: what the hooks and CI call
   'maintain build': as('maintain build'), 'maintain export': as('maintain export'), 'maintain refresh': as('maintain refresh'), 'maintain compact': as('maintain compact'), 'maintain fmt': as('maintain fmt'),
-  'maintain resolve': as('maintain resolve'), 'maintain schedule': as('maintain schedule'), 'maintain card': as('maintain card'), 'maintain hook': as('maintain hook'),
+  'maintain resolve': as('maintain resolve'), 'maintain schedule': as('maintain schedule'), 'maintain card': as('maintain card'), 'maintain hook': as('maintain hook'), 'maintain consent-hook': as('maintain consent-hook'),
   'maintain units': { ...impl('units'), run: units as never, positionals: [0, Infinity], options: union(impl('units').options, impl('bundle').options, { bundle: { type: 'boolean' } }), summary: `${impl('units').summary}; --bundle prints one ticket per section instead` },
   explain: as('explain'),
 };

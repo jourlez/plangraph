@@ -115,7 +115,7 @@ Skills (all model-invocable; Claude starts one from a plain sentence):
 
 MCP tools (read-only, off until the `mcp` option is on): `ticket`, `status`, `graph`, `check`, `forecast`, `try`, `flow` (takes only `for` and `limit` and returns `flow next`; `flow brief`, `status` and `actions` are not tools). They return the same text as the command of the same name and exist for sessions without a shell; the `ticket` tool also answers for a tracked key. There is no MCP tool for `census`, `ingest` or `record`. Writes are never reachable through MCP.
 
-Hooks (both opt-in, both exit silently when off): SessionStart runs `plangraph maintain card --if-present --refresh`; UserPromptSubmit runs `plangraph maintain hook`.
+Hooks: SessionStart runs `plangraph maintain card --if-present --refresh` and UserPromptSubmit runs `plangraph maintain hook` (both opt-in, both exit silently when off). Always on: PreToolUse (Bash, Write, Edit, NotebookEdit) runs `plangraph maintain consent-hook`, which asks the person before trust is granted.
 
 In one line: a skill says when to act and in what order, a command reads or writes the graph, and the MCP tool is the read-only door to the same command.
 
