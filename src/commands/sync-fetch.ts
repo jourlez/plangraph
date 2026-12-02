@@ -80,7 +80,7 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const fail = (l: string): void => { failed++; say(l); };
 
   const gate = (target: string): boolean => {
-    if (isTrusted(ctx.root, target, ctx.env)) return true;
+    if (isTrusted(target, ctx.env)) return true;
     failed++;
     say(`refused ${oneLine(target, 120)}: not trusted yet; to allow it run:`);
     say(trustLine(oneLine(target, 200)));

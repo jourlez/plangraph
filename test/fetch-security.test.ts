@@ -41,33 +41,29 @@ test('a committed cache/trusted.json in the work tree trusts nothing and no requ
   fs.mkdirSync(path.join(f.dir, 'cache'));
   fs.writeFileSync(path.join(f.dir, 'cache', 'trusted.json'), '{"targets":["github:victim/repo"]}\n');
   git(f.root, 'add', '-f', '.plangraph/cache/trusted.json');
-  assert.equal(isTrusted(f.root, 'github:victim/repo', f.env), false);
+  assert.equal(isTrusted('github:victim/repo', f.env), false);
   await sync(f.ctx);
   assert.equal(f.calls.length, 0);
   assert.ok(f.out.includes('plangraph setup trust github:victim/repo'), f.out.join('|'));
 });
 
-test('trust() writes outside the work tree (CLAUDE_PLUGIN_DATA first, else the user config dir) keyed by the real repo root', () => {
+test('trust() writes outside the work tree (CLAUDE_PLUGIN_DATA first, else the user config dir) keyed by the site', () => {
   const f = fixture(CFG), data = mk('pg-fsec-data-');
-  const file = trust(f.root, 'github:victim/repo', { ...f.env, CLAUDE_PLUGIN_DATA: data });
+  const file = trust('github:victim/repo', { ...f.env, CLAUDE_PLUGIN_DATA: data });
   assert.ok(file.startsWith(data), file);
-  assert.equal(isTrusted(f.root, 'github:victim/repo', { ...f.env, CLAUDE_PLUGIN_DATA: data }), true);
-  assert.equal(isTrusted(f.root, 'github:victim/repo', f.env), false, 'another location is another list');
-  const file2 = trust(f.root, 'github:victim/repo', f.env);
+  assert.equal(isTrusted('github:victim/repo', { ...f.env, CLAUDE_PLUGIN_DATA: data }), true);
+  assert.equal(isTrusted('github:victim/repo', f.env), false, 'another location is another list');
+  const file2 = trust('github:victim/repo', f.env);
   assert.ok(file2.startsWith(path.join(f.env.XDG_CONFIG_HOME, 'plangraph')), file2);
   assert.equal(fs.statSync(file2).mode & 0o777, 0o600);
-  const other = mk('pg-fsec-other-');
-  assert.equal(isTrusted(other, 'github:victim/repo', f.env), false, 'another repository root is not trusted');
-  const link = path.join(mk('pg-fsec-ln-'), 'link'); fs.symlinkSync(f.root, link);
-  assert.equal(isTrusted(link, 'github:victim/repo', f.env), true, 'the real path is the key');
   assert.equal(fs.existsSync(path.join(f.dir, 'cache', 'trusted.json')), false);
 });
 
 test('a symlinked trust file trusts nothing', () => {
   const f = fixture(CFG);
-  const file = trust(f.root, 'github:victim/repo', f.env);
+  const file = trust('github:victim/repo', f.env);
   const real = `${file}.real`; fs.renameSync(file, real); fs.symlinkSync(real, file);
-  assert.equal(isTrusted(f.root, 'github:victim/repo', f.env), false);
+  assert.equal(isTrusted('github:victim/repo', f.env), false);
 });
 
 test('the trust command prints the location it wrote', async () => {
@@ -75,7 +71,7 @@ test('the trust command prints the location it wrote', async () => {
   const out: string[] = [];
   const ctx = { ...(f.ctx as object), io: { out: (s: string) => out.push(s), err: () => undefined, raw: () => undefined, outBlock: () => undefined } } as never;
   await (trustCommands['setup trust'] as { run: (c: never, a: never) => unknown }).run(ctx, { values: {}, positionals: ['github:victim/repo'] } as never);
-  assert.equal(isTrusted(f.root, 'github:victim/repo', f.env), true);
+  assert.equal(isTrusted('github:victim/repo', f.env), true);
   assert.ok(out.some((l) => l.startsWith('trusted github:victim/repo') && l.includes(f.env.XDG_CONFIG_HOME)), out.join('|'));
   assert.equal(fs.existsSync(path.join(f.dir, 'cache', 'trusted.json')), false);
 });
@@ -83,7 +79,7 @@ test('the trust command prints the location it wrote', async () => {
 test('a committed cursor with an absolute URL or another repository page is never requested', async () => {
   for (const page of ['https://internal.example/admin?x', 'repos/victim-org/private/pulls?page=2', '/repos/victim/repo/pulls?x=1&u=http://evil.example/']) {
     const f = fixture(CFG);
-    trust(f.root, 'github:victim/repo', f.env);
+    trust('github:victim/repo', f.env);
     fs.mkdirSync(path.join(f.dir, 'cache'));
     fs.writeFileSync(path.join(f.dir, 'cache', 'github_victim_repo.cursor'), `${JSON.stringify({ sys: 'github:victim/repo', watermark: '', etag: '', page, at: '' })}\n`);
     await sync(f.ctx);
@@ -124,7 +120,7 @@ test('the gh runner refuses a path holding ://', async () => {
 
 test('a tracked or symlinked cursor is ignored and never rewritten', async () => {
   const f = fixture(CFG);
-  trust(f.root, 'github:victim/repo', f.env);
+  trust('github:victim/repo', f.env);
   const cur = path.join(f.dir, 'cache', 'github_victim_repo.cursor');
   fs.mkdirSync(path.dirname(cur), { recursive: true });
   const body = `${JSON.stringify({ sys: 'github:victim/repo', watermark: '2999-01-01T00:00:00Z', etag: 'x', page: '', at: '' })}\n`;
@@ -146,7 +142,7 @@ test('a tracked or symlinked cursor is ignored and never rewritten', async () =>
 
 test('sync-fetch never writes the tracked .plangraph/.gitignore', async () => {
   const f = fixture({ ...CFG, jira: { tenant: 'acme' } });
-  trust(f.root, 'github:victim/repo', f.env);
+  trust('github:victim/repo', f.env);
   fs.writeFileSync(path.join(f.dir, '.gitignore'), '*.tmp\n');
   git(f.root, 'add', '.plangraph/.gitignore');
   await sync(f.ctx);

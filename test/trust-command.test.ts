@@ -27,21 +27,21 @@ test('trust is its own writer command taking one target', () => {
 test('trust records the target outside the work tree at 0600 and says so in one line', async () => {
   const f = fixture();
   assert.equal(await run(f.ctx, ['github:acme/web']), 0);
-  assert.equal(isTrusted(f.root, 'github:acme/web', { XDG_CONFIG_HOME: f.cfg }), true);
-  assert.equal(fs.statSync(trustFile(f.root, { XDG_CONFIG_HOME: f.cfg })).mode & 0o777, 0o600);
-  assert.deepEqual(f.out, [`trusted github:acme/web (recorded in ${trustFile(f.root, { XDG_CONFIG_HOME: f.cfg })}, outside the work tree)`]);
+  assert.equal(isTrusted('github:acme/web', { XDG_CONFIG_HOME: f.cfg }), true);
+  assert.equal(fs.statSync(trustFile({ XDG_CONFIG_HOME: f.cfg })).mode & 0o777, 0o600);
+  assert.deepEqual(f.out, [`trusted github:acme/web (recorded in ${trustFile({ XDG_CONFIG_HOME: f.cfg })}, outside the work tree)`]);
 });
 test('trusting twice is idempotent and sorted', async () => {
   const f = fixture();
   await run(f.ctx, ['jira:acme']); await run(f.ctx, ['github:acme/web']); await run(f.ctx, ['jira:acme']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(trustFile(f.root, { XDG_CONFIG_HOME: f.cfg }), 'utf8')).targets, ['github:acme/web', 'jira:acme']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(trustFile({ XDG_CONFIG_HOME: f.cfg }), 'utf8')).targets, ['github:acme/web', 'jira:acme']);
 });
 test('a URL, a missing colon, a traversal and control characters are usage errors and write nothing', async () => {
   const f = fixture();
   for (const t of ['https://evil.example/x', 'github', 'github:../x', 'github:a\u001b[2Jb', 'jira:', '']) {
     await assert.rejects(Promise.resolve().then(() => run(f.ctx, [t])), exit(2), t);
   }
-  assert.equal(fs.existsSync(trustFile(f.root, { XDG_CONFIG_HOME: f.cfg })), false);
+  assert.equal(fs.existsSync(trustFile({ XDG_CONFIG_HOME: f.cfg })), false);
 });
 test('the error message never echoes the hostile target', async () => {
   const f = fixture();

@@ -167,7 +167,7 @@ test('the trust list outside the work tree (garbage in its config directory): tr
   fs.mkdirSync(cfg, { recursive: true });
   const e = { ...env, CLAUDE_PLUGIN_DATA: cfg };
   const tr = await run(w.root, ['setup', 'trust', 'github:example/widgets'], { env: e });
-  const f = trustFile(w.root, e);
+  const f = trustFile(e);
   assert.ok(fs.existsSync(f) && f.startsWith(cfg), `trust wrote its list in the config directory: ${tr.code} ${[...tr.out, ...tr.err].join('|')}`);
   fs.writeFileSync(f, '\u0000{"a":[1,');
   const bad: string[] = [];

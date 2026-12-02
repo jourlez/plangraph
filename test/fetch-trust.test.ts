@@ -1,50 +1,82 @@
-// lib/fetch/trust.ts: the local list of fetch targets the user trusts, stored outside the work tree, mode 0600.
+// lib/fetch/trust.ts: the user's list of trusted fetch sites, stored outside the work tree, mode 0600, one file per user.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { trust, isTrusted, trustLine, trustFile } from '../lib/fetch/trust.ts';
+import { trust, isTrusted, trustLine, trustFile, canonicalTarget } from '../lib/fetch/trust.ts';
 
 const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'pg-trust-'));
-const envOf = (): { XDG_CONFIG_HOME: string } => ({ XDG_CONFIG_HOME: tmp() });
+const envOf = (): { PLANGRAPH_CONFIG_DIR: string } => ({ PLANGRAPH_CONFIG_DIR: tmp() });
 
 test('nothing is trusted until trust() records it; the file is 0600 and sorted without duplicates', () => {
-  const d = tmp(), e = envOf();
-  assert.equal(isTrusted(d, 'jira:ABC', e), false);
-  trust(d, 'jira:ABC', e); trust(d, 'github:example/widgets', e); trust(d, 'jira:ABC', e);
-  const f = trustFile(d, e);
+  const e = envOf();
+  assert.equal(isTrusted('jira:abc', e), false);
+  trust('jira:abc', e); trust('github:example/widgets', e); trust('jira:abc', e);
+  const f = trustFile(e);
+  assert.equal(path.basename(f), 'trusted-sites.json');
   assert.equal(fs.statSync(f).mode & 0o777, 0o600);
-  assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { root: fs.realpathSync(d), targets: ['github:example/widgets', 'jira:ABC'] });
-  assert.equal(isTrusted(d, 'jira:ABC', e), true);
-  assert.equal(isTrusted(d, 'jira:ABD', e), false);
-  assert.equal(isTrusted(d, 'jira:abc', e), false, 'exact match only');
+  assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { targets: ['github:example/widgets', 'jira:abc'] });
+  assert.equal(isTrusted('jira:abc', e), true);
+  assert.equal(isTrusted('jira:abd', e), false);
+  assert.equal(isTrusted('github:Example/widgets', e), false, 'github targets match exactly');
+});
+
+test('a site is trusted in its canonical form: case, trailing dot and default port do not matter', () => {
+  const e = envOf();
+  trust('jira:Ecowork.Atlassian.net.', e);
+  assert.equal(isTrusted('jira:ecowork.atlassian.net', e), true);
+  assert.equal(isTrusted('jira:ECOWORK.atlassian.net:443', e), true);
+  assert.equal(isTrusted('jira:other.atlassian.net', e), false);
+  assert.deepEqual(JSON.parse(fs.readFileSync(trustFile(e), 'utf8')), { targets: ['jira:ecowork.atlassian.net'] });
+  trust('confluence:Wiki.Example.net:443/SPACE', e);
+  assert.equal(isTrusted('confluence:wiki.example.net/SPACE', e), true);
+  assert.equal(isTrusted('confluence:wiki.example.net/space', e), false, 'the space key keeps its case');
+});
+
+test('canonicalTarget normalises the host and rejects bad shapes; a bare tenant stays distinct', () => {
+  assert.equal(canonicalTarget('jira:Ecowork.Atlassian.net.'), 'jira:ecowork.atlassian.net');
+  assert.equal(canonicalTarget('jira:ecowork'), 'jira:ecowork');
+  assert.equal(canonicalTarget('github:acme/web'), 'github:acme/web');
+  for (const t of ['', 'jira', 'https://example.invalid/x', 'jira:a\nb', 'jira:../x', 'jira: ', 'x'.repeat(300)]) assert.equal(canonicalTarget(t), null, t);
+});
+
+test('trust recorded from one repository is honoured from another: the list is the user\'s', () => {
+  const e = envOf();
+  trust('jira:ecowork.atlassian.net', e);
+  const prev = process.cwd();
+  try { process.chdir(tmp()); assert.equal(isTrusted('jira:ecowork.atlassian.net', e), true); } finally { process.chdir(prev); }
 });
 
 test('a malformed target is refused and never matches', () => {
-  const d = tmp(), e = envOf();
+  const e = envOf();
   for (const t of ['', 'jira', 'https://example.invalid/x', 'jira:a\nb', 'jira:../x', 'jira: ', 'x'.repeat(300)]) {
-    assert.throws(() => trust(d, t, e), /target/, t);
-    assert.equal(isTrusted(d, t, e), false);
+    assert.throws(() => trust(t, e), /target/, t);
+    assert.equal(isTrusted(t, e), false);
   }
 });
 
-test('a corrupt or hostile file trusts nothing and does not throw', () => {
-  const d = tmp(), e = envOf(), f = trustFile(d, e);
+test('a corrupt, hostile, symlinked or oversized file trusts nothing and does not throw', () => {
+  const e = envOf(), f = trustFile(e);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  for (const body of ['{nope', '[]', '{"targets":"jira:ABC"}', '{"targets":[5,"jira:ABC"]}', '{"__proto__":{"targets":["jira:ABC"]}}']) {
+  for (const body of ['{nope', '[]', '{"targets":"x"}', '{"targets":"jira:abc"}', '{"targets":[5,"jira:abc"]}', '{"__proto__":{"targets":["jira:abc"]}}']) {
     fs.writeFileSync(f, body);
-    assert.equal(isTrusted(d, 'jira:ABC', e), false, body);
+    assert.equal(isTrusted('jira:abc', e), false, body);
   }
-  // a file for THIS root with one bad target among good ones reads as empty: the good target is not trusted either
-  for (const bad of [5, 'https://example.invalid/x', 'jira:../x', 'jira:a\nb', ' jira:ABC']) {
-    fs.writeFileSync(f, JSON.stringify({ root: fs.realpathSync(d), targets: ['jira:ABC', bad] }));
-    assert.equal(isTrusted(d, 'jira:ABC', e), false, `one bad target (${JSON.stringify(bad)}) untrusts the whole list`);
+  for (const bad of [5, 'https://example.invalid/x', 'jira:../x', 'jira:a\nb', ' jira:abc']) {
+    fs.writeFileSync(f, JSON.stringify({ targets: ['jira:abc', bad] }));
+    assert.equal(isTrusted('jira:abc', e), false, `one bad target (${JSON.stringify(bad)}) untrusts the whole list`);
   }
-  fs.writeFileSync(f, JSON.stringify({ root: fs.realpathSync(d), targets: ['jira:ABC'] }));
-  assert.equal(isTrusted(d, 'jira:ABC', e), true, 'the same file without the bad target is read');
-  trust(d, 'jira:ZED', e);
-  assert.equal(isTrusted(d, 'jira:ZED', e), true);
+  fs.writeFileSync(f, JSON.stringify({ targets: ['jira:abc'] }));
+  assert.equal(isTrusted('jira:abc', e), true, 'the same file without the bad target is read');
+  fs.writeFileSync(f, JSON.stringify({ targets: ['jira:abc'], pad: 'x'.repeat(1024 * 1024) }));
+  assert.equal(isTrusted('jira:abc', e), false, 'a file over 1 MiB');
+  fs.writeFileSync(f, JSON.stringify({ targets: ['jira:abc'] }));
+  const real = `${f}.real`; fs.renameSync(f, real); fs.symlinkSync(real, f);
+  assert.equal(isTrusted('jira:abc', e), false, 'a symlinked file');
+  fs.rmSync(f); fs.renameSync(real, f);
+  trust('jira:zed', e);
+  assert.equal(isTrusted('jira:zed', e), true);
 });
 
 test('trustLine prints the exact command the user must run', () => {
