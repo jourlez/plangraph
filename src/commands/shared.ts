@@ -18,6 +18,7 @@ import type { LegacyIssue } from '../../lib/tracker.ts';
 import type { CapacityRow, Sprint } from '../../lib/graph/files.ts';
 import type { OpenItem } from '../../lib/openitems.ts';
 import { readIdentityMap, IDENTITY_FILE } from '../../lib/identity.ts';
+import { consumeConsentToken } from '../../lib/consent/token.ts';
 import type { IdentityMap } from '../../lib/identity.ts';
 /** A Map that the code reads only with keys it holds (built from the same key list, or checked with has() first): get() is never undefined. */
 export type Dense<K, V> = Omit<Map<K, V>, 'get'> & { get(key: K): V };
@@ -99,6 +100,31 @@ export function claudeSteer(ctx: Ctx): { exists: boolean; steered: boolean } {
 }
 /** A usage or data error with a long-standing message and no hint (the message already says what to do). */
 export const usage = (message: string): PlangraphError => new PlangraphError('USAGE', message);
+
+/** True when the process runs inside Claude Code (CLAUDECODE or any CLAUDE_CODE_* variable is set). */
+export const insideClaudeCode = (env: Readonly<Record<string, string | undefined>>): boolean => Object.keys(env).some((k) => k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_'));
+const ALLOWLIST_HINT = 'In CI or a script, list the site in the organisation allowlist (PLANGRAPH_ALLOWED_SITES or the managed plangraph-allowed-sites.json) instead';
+/**
+ * The consent rule of the three gated actions: `setup trust`, `setup doctor --fix --alias` and `setup connect` (controller ruling, Task 4;
+ * lib/consent/token.ts). `action` is what the command is about to approve (consentAction: `trust jira:host`, `alias NAME`, `connect T`).
+ * - `--consent TOKEN` given: the token must be valid, unused, at most 120 s old and bound to this action and this folder (its real path), or
+ *   the command refuses (exit 2) and writes nothing. The token is spent by the attempt either way. Returns true (approved by the dialog).
+ * - No token and an interactive terminal on stdin: returns false; the command's own terminal path runs unchanged.
+ * - No token and no terminal (Claude Code, a script an agent wrote, CI): refuses (exit 2), naming what to do. The organisation allowlist
+ *   (PLANGRAPH_ALLOWED_SITES, the managed plangraph-allowed-sites.json; lib/fetch/allowlist.ts) is read by ingest fetch itself and needs no
+ *   command, so CI keeps working through it.
+ * Never prints the token.
+ */
+export function consentGate(ctx: Ctx, command: string, action: string, token: unknown, elsewhere = ALLOWLIST_HINT): boolean {
+  if (token !== undefined) {
+    let cwd = ''; try { cwd = fs.realpathSync.native(ctx.cwd ?? process.cwd()); } catch { cwd = ''; }
+    if (typeof token === 'string' && cwd && consumeConsentToken(token, ctx.env, { expect: { action, cwd } })) return true;
+    throw usage(`${command}: the consent token is not valid (unknown, already used, older than 120 seconds, or approved for another command or folder); nothing was written. Inside Claude Code, run the command again and approve the dialog: the plangraph consent hook adds a new token`);
+  }
+  if (ctx.stdin?.isTTY) return false;
+  if (insideClaudeCode(ctx.env)) throw usage(`${command} needs your approval: inside Claude Code, run it as a plain command and approve the permission dialog; the plangraph consent hook adds the consent token. Nothing was written`);
+  throw usage(`${command} needs an interactive terminal on stdin or a consent token from the Claude Code dialog; nothing was written. ${elsewhere}`);
+}
 export const dataError = (message: string, hint?: string): PlangraphError => new PlangraphError('DATA', message, hint ? { hint } : {});
 
 /** A small JSON input file named by the user (schedule.json, issue JSON): capped read, short fixed messages that never echo content. */

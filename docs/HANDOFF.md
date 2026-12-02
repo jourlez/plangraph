@@ -195,7 +195,7 @@ Say: "I inherited this project and its Jira. Take it over, read-only for now."
 Order that works:
 1. Run the no-network takeover first (as in C). It shows what Jira would add.
 2. Decide how Jira is read. A few tickets: the Atlassian connector in Claude Code (read tools only), result saved to a file and loaded with `plangraph ingest jira import FILE --out snapshot.jsonl`. A whole backlog: `plangraph ingest jira pull`, which is read-only and takes its credentials from the owner's shell environment, 1Password or keychain. A scoped read-only token is enough. The token is never written to a file or passed as an argument.
-3. The owner allows the target once: `plangraph setup trust jira:TENANT`. This is the owner's approval; Claude cannot trust a target for it. A tenant alias that points at a host is approved by the owner typing the host in a terminal (`plangraph setup doctor --fix --alias NAME`); it refuses inside Claude Code on purpose.
+3. The owner allows the target once: `plangraph setup trust jira:TENANT`. This is the owner's approval: inside Claude Code it runs only after the owner clicks Allow in the permission dialog, which adds a single-use consent token; without a token or a terminal it refuses. A tenant alias that points at a host is approved the same way (`plangraph setup doctor --fix --alias NAME`): in the dialog, or by the owner typing the host in a terminal.
 4. Then the takeover continues with the tracker fetch, identities are mapped, and plan and Jira are reconciled read-only. Epic and ticket keys join the plan only through `**Ticket:**` lines; then `plangraph ticket ABC-12` answers for the plan task that the key tracks.
 
 The spec-to-plan trace runs as in B and C; Jira adds nothing to it.

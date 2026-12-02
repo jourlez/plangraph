@@ -10,12 +10,12 @@ import { isTrusted, trustFile } from '../lib/fetch/trust.ts';
 const bases: string[] = [];
 const managed = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trust-managed-')); bases.push(managed);
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
-function fixture(planDir = true) {
+function fixture(planDir = true, isTTY = true) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trust-'))); bases.push(root);
   const dir = path.join(root, '.plangraph'); if (planDir) fs.mkdirSync(dir);
   const cfg = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trust-cfg-'))); bases.push(cfg);
   const out: string[] = [];
-  const ctx = { root, dir, flags: {}, env: { XDG_CONFIG_HOME: cfg, PLANGRAPH_MANAGED_DIR: managed }, config: () => ({}), io: { out: (s: string) => out.push(s), err: () => undefined, raw: () => undefined, outBlock: () => undefined } } as never;
+  const ctx = { root, dir, flags: {}, env: { XDG_CONFIG_HOME: cfg, PLANGRAPH_MANAGED_DIR: managed }, config: () => ({}), stdin: { isTTY, read: () => '' }, io: { out: (s: string) => out.push(s), err: () => undefined, raw: () => undefined, outBlock: () => undefined } } as never;
   return { ctx, root, dir, cfg, out };
 }
 const run = (ctx: never, positionals: string[]) => (commands['setup trust'] as { run: (c: never, a: never) => unknown }).run(ctx, { values: {}, positionals } as never);
@@ -52,4 +52,9 @@ test('without a plan directory trust exits 2 and creates nothing', async () => {
   const f = fixture(false);
   await assert.rejects(Promise.resolve().then(() => run(f.ctx, ['github:acme/web'])), exit(2));
   assert.equal(fs.existsSync(f.dir), false);
+});
+test('without a terminal on stdin and without --consent, trust exits 2 and writes nothing (the consent gate, src/commands/shared.ts)', async () => {
+  const f = fixture(true, false);
+  await assert.rejects(Promise.resolve().then(() => run(f.ctx, ['github:acme/web'])), exit(2));
+  assert.equal(fs.existsSync(trustFile({ XDG_CONFIG_HOME: f.cfg })), false);
 });

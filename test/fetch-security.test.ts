@@ -28,7 +28,7 @@ function fixture(config: object, calls: string[][] = []) {
   const out: string[] = [];
   const run: Runner = async (argv) => { calls.push([...argv]); return { code: 0, out: PAGE1.replace(/^Link:.*\r?\n/mi, ''), err: '' }; };
   const fetchDeps = { github: () => run, atlassian: { tenant: () => 'cloud-1', runner: async () => run } };
-  const ctx = { root, cwd: root, dir, flags: {}, env, config: () => config, now: () => new Date('2026-11-26T00:00:00Z'), fetchDeps,
+  const ctx = { root, cwd: root, dir, flags: {}, env, config: () => config, stdin: { isTTY: true, read: () => '' }, now: () => new Date('2026-11-26T00:00:00Z'), fetchDeps,
     git: (...a: string[]) => execFileSync('git', a, { cwd: root, encoding: 'utf8' }),
     io: { out: (s: string) => out.push(s), err: () => undefined, raw: () => undefined, outBlock: () => undefined } } as never;
   return { ctx, root, dir, env, out, calls };

@@ -114,6 +114,41 @@ export function classifyAll(command: string): Classification[] {
   return named.length ? named : out;
 }
 
+// ---- the consent token slot ----
+const PLAIN_SHAPE_BAD = /[$`\\*?[\]{}~!\n\r]/; // expansions, globs, escapes, history, line breaks: the words the CLI gets might differ from the text
+const LAUNCHER = (w: readonly string[]): number => (base(w[0] ?? '') === 'plangraph' ? 1 : /^(?:node|nodejs)$/.test(base(w[0] ?? '')) && base(w[1] ?? '') === 'entry.js' ? 2 : -1);
+const sameWords = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+/**
+ * `command` with ` --consent TOKEN` appended, or null when the command is not a simple invocation of exactly the gated command `c` whose
+ * arguments the CLI will get as written. Recognised shapes (one simple command, nothing else): `plangraph setup trust T`, `plangraph setup
+ * connect ...`, `plangraph setup doctor --fix --alias NAME` (any order of the doctor options), the launcher also as a path ending in
+ * `/plangraph` or `node PATH/entry.js`; quoted words and a trailing `2>&1` are fine. Not recognised (null; the hook then asks without a
+ * token, and the command refuses when it runs without a terminal): a chain, pipe or list (`;` `&&` `||` `|` `&`), a subshell, `$(...)`,
+ * backticks, variables, globs, `~`, braces, backslashes, line breaks, comments, an environment prefix, wrappers (`env`, `sudo`, `npx`,
+ * `bash -c`, `eval`), any other redirection, a global option before `setup`, and a command that already carries `--consent`. The result is
+ * re-read: it must split into the same words plus `--consent TOKEN`, or null.
+ */
+export function withConsentToken(command: string, c: Classification, token: string): string | null {
+  try {
+    if (typeof command !== 'string' || command.length > MAX_INPUT || PLAIN_SHAPE_BAD.test(command) || !/^[0-9a-f]{32}$/.test(token)) return null;
+    const budget = newBudget(), { segs, nested } = lex(command, budget), seg = segs[0];
+    if (segs.length !== 1 || !seg || nested.length || seg.subs.length || seg.piped || unsure(seg)) return null;
+    if (!seg.redirs.every((r) => r.op === '>&' && /^\d$/.test(r.target))) return null;
+    const w = seg.words, s = LAUNCHER(w);
+    if (s < 0 || w[s] !== 'setup' || w.some((x) => x.startsWith('--consent'))) return null;
+    if (innerCommands(w, budget).length) return null;
+    const found = gatedIn(w, budget);
+    if (found.length !== 1) return null;
+    const f = found[0] as Classification, t = f.target === undefined ? undefined : canonicalTarget(f.target) ?? f.target;
+    if (f.kind !== c.kind || t !== c.target || f.alias !== c.alias) return null;
+    const out = `${command.trimEnd()} --consent ${token}`, again = lex(out, budget);
+    const seg2 = again.segs[0];
+    if (again.segs.length !== 1 || !seg2 || again.nested.length || !sameWords(seg2.words, [...w, '--consent', token])) return null;
+    if (seg2.redirs.length !== seg.redirs.length || seg2.redirs.some((r, i) => r.op !== seg.redirs[i]?.op || r.target !== seg.redirs[i]?.target)) return null;
+    return out;
+  } catch { return null; }
+}
+
 /** The first gated command in `command` (see classifyAll), or `{ kind: 'none' }`. */
 export function classifyCommand(command: string): Classification {
   return classifyAll(command)[0] ?? { kind: 'none' };

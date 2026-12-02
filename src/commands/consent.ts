@@ -7,7 +7,12 @@
 // denied with a reason, and the command always exits 0 with one JSON line (a hook error must not let the call through). The real hook runs
 // consentStdin straight from src/entry.js, before the CLI and its context (.plangraphrc, plan directory) load, so a broken repository config
 // cannot turn every tool call into a deny; the registered command is the same code for `plangraph explain` and tests.
-import { classifyAll, touchesProtectedFile, type Classification } from '../../lib/consent/classify.ts';
+// Consent token (Task 4): when it asks about ONE gated command of a simple shape, it also returns updatedInput, the whole Bash input with
+// ` --consent TOKEN` appended to the command (see tokenInput below); the person sees that command in the dialog. No token on deny or {}.
+import fs from 'node:fs';
+import path from 'node:path';
+import { classifyAll, touchesProtectedFile, withConsentToken, type Classification } from '../../lib/consent/classify.ts';
+import { mintConsentToken, consumeConsentToken, consentAction } from '../../lib/consent/token.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { readStreamCapped } from '../../lib/jsonl.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -19,8 +24,28 @@ const MAX_STDIN = 32 * 1024 * 1024; // a Write carries the whole file content
 const ASKING_MODES = new Set(['default', 'plan', 'acceptEdits']);
 const GATED_TOOLS = new Set(['Bash', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
-const answer = (permissionDecision: 'ask' | 'deny', reason: string): string =>
-  JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason: oneLine(reason, 1000) } });
+const answer = (permissionDecision: 'ask' | 'deny', reason: string, updatedInput: Record<string, unknown> | null = null): string =>
+  JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason: oneLine(reason, 1000), ...(updatedInput ? { updatedInput } : {}) } });
+
+/**
+ * The consent token (lib/consent/token.ts) for an "ask" on a gated command: the WHOLE Bash tool_input (spike row C: updatedInput replaces the
+ * input object) with ` --consent TOKEN` appended to the command, so the dialog shows the command that will run. The token is minted only
+ * when the command has a shape it can be attached to (lib/consent/classify.ts withConsentToken) and the folder resolves; it is bound to the
+ * same classification the dialog names (`trust T`, `alias NAME`, `connect T`) and the real path of the hook's cwd. Any failure: null (ask
+ * without a token; the command then refuses without a terminal). Never a token that is not attached.
+ */
+function tokenInput(t: Record<string, unknown>, c: Classification, cwd: unknown, env: Env): Record<string, unknown> | null {
+  try {
+    const subject = c.kind === 'approve-alias' ? c.alias : c.target;
+    if (c.kind === 'none' || subject === undefined || typeof t.command !== 'string' || typeof cwd !== 'string' || !path.isAbsolute(cwd)) return null;
+    if (withConsentToken(t.command, c, '0'.repeat(32)) === null) return null; // the shape first: no token is minted for a command it cannot be attached to
+    const binding = { action: consentAction(c.kind, subject), cwd: fs.realpathSync.native(cwd) };
+    const token = mintConsentToken(env, { binding });
+    const command = withConsentToken(t.command, c, token);
+    if (command === null) { consumeConsentToken(token, env, { expect: binding }); return null; } // not attachable after all: spend it
+    return { ...t, command };
+  } catch { return null; }
+}
 const UNREADABLE = answer('deny', 'plangraph could not read this tool call (the hook input is not what Claude Code sends), so it was denied to keep your credentials safe; retry, and if it repeats, check that the plangraph plugin is up to date.');
 
 const shown = (s: string | undefined, max = 200): string => (s === undefined || s === '' ? '' : oneLine(s, max));
@@ -55,7 +80,7 @@ export function consentHook(stdin: string, env: Env = process.env): string {
       const m = typeof mode === 'string' && mode ? `the permission mode ${shown(mode, 40)}` : 'a permission mode Claude Code did not name';
       return answer('deny', `${reason} This session runs in ${m}, which cannot show you the approval dialog: switch to a mode that asks, then retry.`);
     }
-    return answer('ask', reason);
+    return answer('ask', reason, gated.length === 1 ? tokenInput(t, gated[0] as Classification, cwd, env) : null);
   } catch { return UNREADABLE; }
 }
 

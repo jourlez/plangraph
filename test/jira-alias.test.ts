@@ -15,6 +15,8 @@ import { resolveTenant, repoKey, effectiveJira } from '../src/jira-tenant.ts';
 import { JiraError, parseSiteRegistry } from '../lib/jira.ts';
 import { ALIAS_RE } from '../lib/jira/registry.ts';
 import { PROBES } from '../scripts/baseline.ts';
+import { mintConsentToken, consentAction } from '../lib/consent/token.ts';
+import { consentHook } from '../src/commands/consent.ts';
 import type { ContextOptions, Stdin } from '../src/context.ts';
 import type { JiraSettings } from '../src/jira-tenant.ts';
 import type { Exec, FetchLike } from '../lib/jira.ts';
@@ -267,6 +269,49 @@ test('doctor --fix --alias work without a TTY (stdin.isTTY false) refuses with e
   const d = tmp(); fs.mkdirSync(path.join(d, '.git')); fs.mkdirSync(path.join(d, '.plangraph'));
   const nogit = await run(['setup', 'doctor', '--fix', '--alias', 'work'], d, env, { stdin: fakeStdin(true, `${CLOUD}\n`) });
   assert.equal(nogit.code, 2); assert.equal(fs.readFileSync(reg, 'utf8'), before);
+});
+
+// ---- approval through the Claude Code dialog: the consent token (lib/consent/token.ts, Task 4) ----
+test('inside Claude Code without a token doctor --fix --alias refuses with exit 2, names the dialog and writes nothing', async () => {
+  const root = repo(), cfg = cfgDir({ aliases: { work: alias(null) } }), reg = path.join(cfg, 'jira-sites.json'), env = envFor(cfg, { CLAUDECODE: '1' });
+  assert.equal((await run(['setup', 'init'], root, env)).code, 0);
+  const before = fs.readFileSync(reg, 'utf8'), s = fakeStdin(false, `${CLOUD}\n`);
+  const res = await run(['setup', 'doctor', '--fix', '--alias', 'work'], root, env, { stdin: s });
+  assert.equal(res.code, 2); assert.match(res.err.join('\n'), /approve the permission dialog; the plangraph consent hook adds the consent token/);
+  assert.equal(s.reads, 0); assert.equal(fs.readFileSync(reg, 'utf8'), before);
+  const lone = await run(['setup', 'doctor', '--consent', 'a'.repeat(32)], root, env, { stdin: s });
+  assert.equal(lone.code, 2); assert.match(lone.err.join('\n'), /--consent goes with --fix --alias/);
+});
+test('with a valid token doctor --fix --alias approves without a prompt, once; a token for another alias or folder is refused and writes nothing', async () => {
+  const root = repo(), cfg = cfgDir({ aliases: { work: alias(null), other: alias(null) } }), reg = path.join(cfg, 'jira-sites.json'), env = envFor(cfg, { CLAUDECODE: '1' });
+  assert.equal((await run(['setup', 'init'], root, env)).code, 0);
+  const before = fs.readFileSync(reg, 'utf8'), s = fakeStdin(false, 'never read');
+  for (const binding of [{ action: consentAction('approve-alias', 'other'), cwd: root }, { action: consentAction('approve-alias', 'work'), cwd: tmp() }, { action: consentAction('trust', 'work'), cwd: root }]) {
+    const t = mintConsentToken(env, { binding });
+    const r = await run(['setup', 'doctor', '--fix', '--alias', 'work', '--consent', t], root, env, { stdin: s });
+    assert.equal(r.code, 2, JSON.stringify(binding)); assert.match(r.err.join('\n'), /consent token is not valid/); assert.doesNotMatch(r.text, new RegExp(t));
+    assert.equal(fs.readFileSync(reg, 'utf8'), before);
+  }
+  const t = mintConsentToken(env, { binding: { action: 'alias work', cwd: root } });
+  const ok = await run(['setup', 'doctor', '--fix', '--alias', 'work', '--consent', t], root, env, { stdin: s });
+  assert.ok(ok.code === 0 || ok.code === 1, ok.text); // the doctor checks after the approval may report a problem (exit 1); the approval itself is the point
+  assert.match(ok.out.join('\n'), /alias work approved for this repository/); assert.doesNotMatch(ok.out.join('\n'), /type .* to approve/);
+  assert.equal(s.reads, 0, 'no prompt is read'); assert.doesNotMatch(ok.text, new RegExp(t));
+  assert.deepEqual(approved(reg, root), [keyOf(root)]);
+  const again = await run(['setup', 'doctor', '--fix', '--alias', 'work', '--consent', t], root, env, { stdin: s });
+  assert.equal(again.code, 2, 'single use');
+});
+test('end to end: the consent hook rewrites doctor --fix --alias, and the rewritten command approves once', async () => {
+  const root = repo(), cfg = cfgDir({ aliases: { work: alias(null) } }), reg = path.join(cfg, 'jira-sites.json'), env = envFor(cfg);
+  assert.equal((await run(['setup', 'init'], root, env)).code, 0);
+  const o = JSON.parse(consentHook(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'plangraph setup doctor --fix --alias work' }, cwd: root, permission_mode: 'default' }), env)) as { hookSpecificOutput: { permissionDecision: string; updatedInput: { command: string } } };
+  assert.equal(o.hookSpecificOutput.permissionDecision, 'ask');
+  const argv = o.hookSpecificOutput.updatedInput.command.split(' ').slice(1);
+  assert.match(argv.join(' '), /^setup doctor --fix --alias work --consent [0-9a-f]{32}$/);
+  const first = await run(argv, root, { ...env, CLAUDECODE: '1' }, { stdin: fakeStdin(false) });
+  assert.match(first.out.join('\n'), /alias work approved for this repository/, first.text);
+  assert.deepEqual(approved(reg, root), [keyOf(root)]);
+  assert.equal((await run(argv, root, { ...env, CLAUDECODE: '1' }, { stdin: fakeStdin(false) })).code, 2);
 });
 
 // ---- baseline probes: the expected outputs ----
