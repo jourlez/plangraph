@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { classifyAll, touchesProtectedFile, withConsentToken, type Classification } from '../../lib/consent/classify.ts';
 import { mintConsentToken, consumeConsentToken, consentAction } from '../../lib/consent/token.ts';
+import { connectBinding } from '../../lib/consent/connect.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { readStreamCapped } from '../../lib/jsonl.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -31,12 +32,12 @@ const answer = (permissionDecision: 'ask' | 'deny', reason: string, updatedInput
  * The consent token (lib/consent/token.ts) for an "ask" on a gated command: the WHOLE Bash tool_input (spike row C: updatedInput replaces the
  * input object) with ` --consent TOKEN` appended to the command, so the dialog shows the command that will run. The token is minted only
  * when the command has a shape it can be attached to (lib/consent/classify.ts withConsentToken) and the folder resolves; it is bound to the
- * same classification the dialog names (`trust T`, `alias NAME`, `connect T`) and the real path of the hook's cwd. Any failure: null (ask
+ * same classification the dialog names (`trust T`, `alias NAME`, `connect T [ALIAS]`, lib/consent/connect.ts) and the real path of the hook's cwd. Any failure: null (ask
  * without a token; the command then refuses without a terminal). Never a token that is not attached.
  */
 function tokenInput(t: Record<string, unknown>, c: Classification, cwd: unknown, env: Env): Record<string, unknown> | null {
   try {
-    const subject = c.kind === 'approve-alias' ? c.alias : c.target;
+    const subject = c.kind === 'approve-alias' ? c.alias : c.kind === 'connect' && c.target !== undefined ? connectBinding({ target: c.target, ...(c.alias === undefined ? {} : { alias: c.alias }) }) : c.target;
     if (c.kind === 'none' || subject === undefined || typeof t.command !== 'string' || typeof cwd !== 'string' || !path.isAbsolute(cwd)) return null;
     if (withConsentToken(t.command, c, '0'.repeat(32)) === null) return null; // the shape first: no token is minted for a command it cannot be attached to
     const binding = { action: consentAction(c.kind, subject), cwd: fs.realpathSync.native(cwd) };
@@ -52,7 +53,14 @@ const shown = (s: string | undefined, max = 200): string => (s === undefined || 
 function what(c: Classification): string {
   const site = c.target === undefined ? 'a site this command does not name' : /[$`]/.test(c.target) ? `a site decided only when the command runs (${shown(c.target)}): check what it expands to` : `the site ${shown(c.target)}`;
   if (c.kind === 'approve-alias') return `plangraph is about to approve the Jira alias ${shown(c.alias, 40) || '(no name given)'}: approving lets plangraph send your credentials to the site that alias points at`;
-  if (c.kind === 'connect') return `plangraph is about to connect ${site}: approving lets plangraph send your credentials to ${site}`;
+  if (c.kind === 'connect') {
+    if (c.target === undefined) return 'plangraph is about to connect a site this command does not name in a form plangraph can read (give each of --host, --alias, --repo or --space once, as `--host H`): approving lets plangraph send your credentials to whatever site it names';
+    if (c.alias !== undefined) {
+      const host = shown(c.target.slice(c.target.indexOf(':') + 1));
+      return `plangraph is about to connect the Jira site ${host} under the alias ${shown(c.alias, 40)} (trust the site, write the alias to your own registry and approve it for this repository): approving lets plangraph send your credentials to ${host}`;
+    }
+    return `plangraph is about to connect and trust ${site}: approving lets plangraph send your credentials to ${site}`;
+  }
   return `plangraph is about to trust ${site}: approving lets plangraph send your credentials to ${site}`;
 }
 

@@ -1,0 +1,6 @@
+$ plangraph setup connect nope
+exit: 2
+--- stdout
+--- stderr
+error: connect needs jira, github or confluence: plangraph setup connect jira --host H --jql QUERY --alias NAME
+try: plangraph explain setup connect

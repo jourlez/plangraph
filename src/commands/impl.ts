@@ -23,6 +23,7 @@ import { commands as docsBuild } from './docs-build.ts';
 import { commands as ingest } from './ingest.ts';
 import { commands as syncFetch } from './sync-fetch.ts';
 import { commands as trust } from './trust.ts';
+import { commands as connect } from './connect.ts';
 import { commands as identity } from './identity.ts';
 import { commands as identityMap } from './identity-map.ts';
 import { commands as flow } from './flow.ts';
@@ -40,5 +41,5 @@ import { commands as githooksInstall } from './githooks-install.ts';
 import { commands as takeover } from './takeover.ts';
 import { commands as uninstall } from './uninstall.ts';
 
-const GROUPS = Object.freeze({ queries, plan, audit, openItems, analysis, integrations, report, explain, repo, graph, importObs, sync, fmt, resolve, compact, docs, docsBuild, ingest, verdictIo, syncFetch, trust, identity, identityMap, flow, flowClaim, flowProgress, flowDone, flowLink, map, context, refresh, hookPrompt, consent, githooksInstall, takeover, uninstall });
+const GROUPS = Object.freeze({ queries, plan, audit, openItems, analysis, integrations, report, explain, repo, graph, importObs, sync, fmt, resolve, compact, docs, docsBuild, ingest, verdictIo, syncFetch, trust, connect, identity, identityMap, flow, flowClaim, flowProgress, flowDone, flowLink, map, context, refresh, hookPrompt, consent, githooksInstall, takeover, uninstall });
 export const IMPL: CommandMap = Object.freeze(Object.assign(Object.create(null), ...Object.values(GROUPS)));

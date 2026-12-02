@@ -88,7 +88,7 @@ test('every registered command is used by a skill, a hook, a workflow or the CLI
   const text = `${corpus}\n${dir('skills')}\n${dir('workflows')}\n${dir('templates')}`;
   // plumbing the owner or CI runs by hand, listed so an unused command cannot hide: each needs a reason
   const BY_HAND = new Map<string, string>([
-    ['explain', 'help'], ['setup uninstall', 'owner removes plangraph'], ['setup githooks', 'owner installs git hooks'], ['setup trust', 'owner allows a tracker target'],
+    ['explain', 'help'], ['setup uninstall', 'owner removes plangraph'], ['setup githooks', 'owner installs git hooks'], ['setup trust', 'owner allows a tracker target'], ['setup connect', 'owner connects a tracker'],
     ['maintain compact', 'CI on the default branch'], ['maintain fmt', 'owner normalizes files'], ['maintain resolve', 'git merge conflicts in plan files'],
     ['maintain export', 'owner saves the index as text'], ['maintain schedule', 'owner or the plan skill loads a solved schedule'],
     ['maintain refresh', 'the card hook and githooks'], ['maintain hook', 'UserPromptSubmit hook'], ['maintain card', 'SessionStart hook'],

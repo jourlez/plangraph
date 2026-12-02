@@ -137,6 +137,7 @@ const EXCEPTIONS: Array<{ file: string; line: RegExp; reason: string }> = [
   { file: 'src/commands/plan.ts', line: /writeState|canonFile/, reason: 'init writes config.json and .gitignore, which are not plan kinds' },
   { file: 'src/commands/openitems.ts', line: /writeState/, reason: 'open-items --write also writes OPEN-ITEMS.md, a rendered document and not a plan kind' },
   { file: 'src/commands/queries.ts', line: /writeState/, reason: 'card --write writes CARD.md, not a plan kind' },
+  { file: 'src/commands/connect.ts', line: /writeState/, reason: 'setup connect rewrites the `jira` block of .plangraph/config.json to only the tenant, which is configuration, not a plan kind' },
   { file: 'src/commands/takeover.ts', line: /writeState/, reason: 'writes the `documents` key (the classifier guess) and `requirements.coverage_labels` (plain label lines found) of .plangraph/config.json, which is configuration, not a plan kind' },
   { file: 'src/commands/report.ts', line: /writeState/, reason: 'report writes REPORT.md and REPORT.html, not plan kinds' },
   { file: 'lib/store2/entitystore.ts', line: /readRecords|canonFile|readJsonl|writeState/, reason: 'the entity backend of the PlanStore: it builds the canonical row order and text of a kind from entity files and keeps meta.jsonl as a single file' },

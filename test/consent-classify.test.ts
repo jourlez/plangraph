@@ -60,7 +60,8 @@ test('alias approval and connect are classified', () => {
   assert.deepEqual(trustOf('plangraph setup doctor --fix --alias acme'), { kind: 'approve-alias', alias: 'acme' });
   assert.deepEqual(trustOf('plangraph setup doctor --alias=acme --fix'), { kind: 'approve-alias', alias: 'acme' });
   assert.equal(trustOf('bash -c "plangraph setup doctor --fix --alias acme"').kind, 'approve-alias');
-  assert.deepEqual(trustOf('plangraph setup connect jira:ecowork.atlassian.net'), { kind: 'connect', target: 'jira:ecowork.atlassian.net' });
+  assert.deepEqual(trustOf('plangraph setup connect jira --host EcoWork.atlassian.net --alias work --jql x'), { kind: 'connect', target: 'jira:ecowork.atlassian.net', alias: 'work' });
+  assert.deepEqual(trustOf('plangraph setup connect jira:ecowork.atlassian.net'), { kind: 'connect' }, 'not a connect shape: asked, no site named');
   assert.equal(trustOf('plangraph setup doctor').kind, 'none', 'doctor without --fix --alias');
   assert.equal(trustOf('plangraph setup doctor --fix').kind, 'none');
 });

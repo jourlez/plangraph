@@ -103,7 +103,8 @@ test('the hook appends --consent TOKEN to a simple trust, alias or connect comma
     ["node /opt/p/src/entry.js setup trust 'jira:x.example'", 'trust jira:x.example'],
     ['plangraph setup doctor --fix --alias work', 'alias work'],
     ['plangraph setup doctor --alias=work --fix', 'alias work'],
-    ['plangraph setup connect jira --host h.example', 'connect jira'],
+    ['plangraph setup connect jira --host H.example --alias work --jql x', 'connect jira:h.example work'],
+    ['plangraph setup connect github --repo o/r', 'connect github:o/r'],
   ] as const) {
     const o = JSON.parse(consentHook(bash(cmd, repo), env)) as Out, h = o.hookSpecificOutput;
     assert.equal(h?.permissionDecision, 'ask', cmd);

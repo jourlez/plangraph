@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { AUTH_MODES, JiraError, dcHostsFromEnv, getCredentialsFor, isAuthMode, parseSiteRegistry, siteHostsFromEnv, validateBase } from '../lib/jira.ts';
 import type { AliasEntry, AuthMode, Exec, JiraCredentials, ProjectEntry, SiteEntry } from '../lib/jira.ts';
-import { ALIAS_RE, isAliasName } from '../lib/jira/registry.ts';
+import { ALIAS_RE, isAliasName, isEnvName, withAliasEntry } from '../lib/jira/registry.ts';
 import { gitCommonDir } from '../lib/gitsafe.ts';
 import { writeAtomicSafe } from '../lib/fsafe.ts';
 
@@ -152,7 +152,34 @@ export function approveAlias(env: Record<string, string | undefined>, name: stri
   writeAtomicSafe(file, `${JSON.stringify(j, null, 2)}\n`, { mode: 0o600 });
 }
 
-export { AUTH_MODES, ALIAS_RE, isAliasName };
+/**
+ * Writes alias `name` = `entry` into the user's registry file (`plangraph setup connect`): host, query and credential NAMES only, never a
+ * secret. The file is read with the same checks as loadRegistry (owned by you, no group or world write bit, no symlink, at most 64 KiB; a
+ * refused file is never overwritten), rewritten whole with every other key kept (lib/jira/registry.ts withAliasEntry), atomically, mode
+ * 0600; the config directory is created 0700 when missing. A registry that would live inside the repository at `root` is refused: the
+ * repository must not be able to hold its own registry. Returns the file written. @throws JiraError bad_config (nothing written).
+ */
+export function writeAliasEntry(name: string, entry: AliasEntry, root: string, env: Record<string, string | undefined> = {}): string {
+  const { file, text } = prepareAliasEntry(name, entry, root, env);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  writeAtomicSafe(file, text, { mode: 0o600 });
+  return file;
+}
+/** Every check of writeAliasEntry, nothing written: the file and the text it would write. `setup connect` calls it before it asks for consent. @throws JiraError bad_config */
+export function prepareAliasEntry(name: string, entry: AliasEntry, root: string, env: Record<string, string | undefined> = {}): { file: string; text: string } {
+  const file = registryFile(env), dir = path.dirname(file);
+  const real = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+  const inside = (p: string): boolean => { const r = path.relative(real(root), p); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+  if (root && (inside(path.resolve(dir)) || inside(real(dir)))) throw new JiraError('bad_config', `${file} would be inside the repository; your registry must live outside every repository (set PLANGRAPH_CONFIG_DIR elsewhere)`);
+  const r = readRegistryText(file);
+  if ('problem' in r) throw new JiraError('bad_config', `${file} was refused: ${r.problem}`);
+  let text: string;
+  try { text = withAliasEntry('text' in r ? r.text : null, name, entry); } catch (e) { throw new JiraError('bad_config', `${file}: ${(e as Error).message}`); }
+  if (Buffer.byteLength(text) > MAX_REGISTRY) throw new JiraError('bad_config', `${file} would be larger than 64 KiB`);
+  return { file, text };
+}
+
+export { AUTH_MODES, ALIAS_RE, isAliasName, isEnvName };
 
 // committed is untrusted at runtime: its auth.mode is checked here, before any credential helper runs (makeClient checks it again).
 /**

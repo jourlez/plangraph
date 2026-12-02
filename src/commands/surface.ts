@@ -229,7 +229,7 @@ export const commands: CommandMap = {
   // documents
   docs: as('docs'), 'docs build': as('docs build'), 'docs report': as('docs report'),
   // start, take over, check the environment
-  'setup init': as('setup init'), 'setup takeover': as('setup takeover'), 'setup trust': as('setup trust'), 'setup githooks': as('setup githooks'),
+  'setup init': as('setup init'), 'setup takeover': as('setup takeover'), 'setup trust': as('setup trust'), 'setup connect': as('setup connect'), 'setup githooks': as('setup githooks'),
   'setup doctor': { ...impl('doctor'), run: doctor as never, options: union(impl('doctor').options, { integrations: { type: 'boolean' } }), summary: `${impl('doctor').summary}; --integrations lists the companion tools instead` },
   'setup uninstall': { ...as('setup uninstall'), destructive: true },
   // plumbing: what the hooks and CI call

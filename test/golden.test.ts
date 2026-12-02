@@ -113,7 +113,7 @@ const CASES: Case[] = [
   { name: 'docs-build', args: ['docs', 'build'] }, { name: 'docs-build-check', args: ['docs', 'build'], files: ['docs/plangraph/roadmap.md'] },
   { name: 'ingest-links', args: ['ingest', 'links'] }, { name: 'ingest-links-scanned', args: ['ingest', 'links'], setup: (r) => { assert.equal(run(r, ['ingest', 'repos']).status, 0); } },
   { name: 'ingest-docs', args: ['ingest', 'docs', 'docs/plan.md'] }, { name: 'ingest-requirements', args: ['ingest', 'requirements', 'docs/plan.md'] },
-  { name: 'ingest-git', args: ['ingest', 'git'], files: ['.plangraph/cache/git.jsonl'] }, { name: 'ingest-noarg', args: ['ingest'] }, { name: 'sync-fetch', args: ['ingest', 'fetch'] }, { name: 'trust-bad', args: ['setup', 'trust', 'nope'] },
+  { name: 'ingest-git', args: ['ingest', 'git'], files: ['.plangraph/cache/git.jsonl'] }, { name: 'ingest-noarg', args: ['ingest'] }, { name: 'sync-fetch', args: ['ingest', 'fetch'] }, { name: 'trust-bad', args: ['setup', 'trust', 'nope'] }, { name: 'connect-bad', args: ['setup', 'connect', 'nope'] },
   { name: 'identity-propose', args: ['status', '--identities', '--propose'] }, { name: 'identity-list', args: ['status', '--identities'] }, { name: 'identity-map-unknown', args: ['record', 'link', 'person', 'jira:u1', 'Nobody'] },
   { name: 'flow-next', args: ['flow', 'next'] }, { name: 'flow-next-json', args: J('flow', 'next') }, { name: 'flow-brief', args: ['flow', 'brief', 'T-3'] }, { name: 'flow-brief-json', args: J('flow', 'brief', 'T-3') },
   { name: 'flow-status', args: ['flow', 'status'] }, { name: 'flow-status-json', args: J('flow', 'status') }, { name: 'flow-actions', args: ['flow', 'actions'] }, { name: 'flow-noarg', args: ['flow'] },

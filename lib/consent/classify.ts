@@ -22,6 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { canonicalTarget, trustFile } from '../fetch/trust.ts';
 import { Budget, SHELLS, base, dashC, innerCommands, inlineCode, lex, operand } from './shell.ts';
+import { connectSubject } from './connect.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 type ConsentKind = 'trust' | 'approve-alias' | 'connect' | 'none';
@@ -45,13 +46,37 @@ const UNSURE: Classification = { kind: 'trust' };
 const hasVar = (w: string): boolean => w.replace(/\$\([^)]*\)|`[^`]*`/g, '').includes('$');
 const assignment = (w: string): [string, string] | null => { const m = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/.exec(w); return m ? [m[1] as string, m[2] as string] : null; };
 
+// `setup connect KIND --host H --alias NAME ...` (src/commands/connect.ts). Options that take a value; each may appear once, as a separate word.
+const CONNECT_VALUE = new Set(['--host', '--alias', '--jql', '--email-env', '--token-env', '--repo', '--space']);
+const CONNECT_FLAG = new Set(['--json', '--verbose']);
+/**
+ * The subject of `setup connect` read from the words after `connect`: the same connectSubject the command computes from its parsed options,
+ * so the token binds what the command will do. Any shape the CLI might read differently gives `{ kind: 'connect' }` (asked, no site named,
+ * no token): an `--opt=value` form, an option given twice, a value that starts with `-`, `--`, an unknown option (`--dir`, `--consent`), a
+ * second operand, a kind other than jira, github or confluence, or a missing or malformed host, alias, repository or space.
+ */
+function connectIn(words: readonly string[], from: number): Classification {
+  const none: Classification = { kind: 'connect' }, opts = new Map<string, string>();
+  let kind: string | undefined;
+  for (let i = from; i < words.length; i++) {
+    const w = words[i] as string;
+    if (CONNECT_FLAG.has(w)) continue;
+    if (CONNECT_VALUE.has(w)) { const v = words[i + 1]; if (v === undefined || v.startsWith('-') || opts.has(w)) return none; opts.set(w, v); i++; continue; }
+    if (w.startsWith('-') || kind !== undefined) return none;
+    kind = w;
+  }
+  const s = connectSubject(kind, { host: opts.get('--host'), alias: opts.get('--alias'), repo: opts.get('--repo'), space: opts.get('--space') });
+  return s === null ? none : { kind: 'connect', ...s };
+}
+
 function gatedIn(words: readonly string[], budget: Budget): Classification[] {
   const out: Classification[] = [];
   words.forEach((w, i) => {
     if (w !== 'setup') return;
     budget.spend(words.length - i); // each `setup` may scan the rest of the segment
     const j = operand(words, i + 1), sub = j < 0 ? undefined : words[j];
-    if (sub === 'trust' || sub === 'connect') { const k = operand(words, j + 1); out.push(k < 0 ? { kind: sub } : { kind: sub, target: words[k] as string }); return; }
+    if (sub === 'connect') { out.push(connectIn(words, j + 1)); return; }
+    if (sub === 'trust') { const k = operand(words, j + 1); out.push(k < 0 ? { kind: sub } : { kind: sub, target: words[k] as string }); return; }
     if (sub !== 'doctor') return;
     const rest = words.slice(j + 1), at = rest.findIndex((x) => x === '--alias' || x.startsWith('--alias='));
     if (!rest.includes('--fix') || at < 0) return;
@@ -62,8 +87,8 @@ function gatedIn(words: readonly string[], budget: Budget): Classification[] {
 }
 function gatedInline(code: string): Classification[] {
   if (!INLINE_GATED.test(code)) return [];
-  const t = /\bsetup[\W_]{1,8}(trust|connect)[\W_]{1,8}([A-Za-z0-9][^\s'"`),\]]*)/.exec(code);
-  if (t) return [{ kind: t[1] as 'trust' | 'connect', target: t[2] as string }];
+  const t = /\bsetup[\W_]{1,8}trust[\W_]{1,8}([A-Za-z0-9][^\s'"`),\]]*)/.exec(code);
+  if (t) return [{ kind: 'trust', target: t[1] as string }]; // a connect inside inline code names no site: its host and alias are not read from code
   const a = /\bsetup[\W_]{1,8}doctor\b[\s\S]*--alias[=\s'",]+([A-Za-z0-9_-]+)/.exec(code);
   if (a) return [{ kind: 'approve-alias', alias: a[1] as string }];
   return [{ kind: /\bsetup[\W_]{1,8}connect\b/.test(code) ? 'connect' : /--alias/.test(code) && !/\bsetup[\W_]{1,8}trust\b/.test(code) ? 'approve-alias' : 'trust' }];
@@ -121,7 +146,7 @@ const sameWords = (a: readonly string[], b: readonly string[]): boolean => a.len
 /**
  * `command` with ` --consent TOKEN` appended, or null when the command is not a simple invocation of exactly the gated command `c` whose
  * arguments the CLI will get as written. Recognised shapes (one simple command, nothing else): `plangraph setup trust T`, `plangraph setup
- * connect ...`, `plangraph setup doctor --fix --alias NAME` (any order of the doctor options), the launcher also as a path ending in
+ * connect KIND --host H --alias NAME ...` (each option once, as separate words, see connectIn), `plangraph setup doctor --fix --alias NAME` (any order of the doctor options), the launcher also as a path ending in
  * `/plangraph` or `node PATH/entry.js`; quoted words and a trailing `2>&1` are fine. Not recognised (null; the hook then asks without a
  * token, and the command refuses when it runs without a terminal): a chain, pipe or list (`;` `&&` `||` `|` `&`), a subshell, `$(...)`,
  * backticks, variables, globs, `~`, braces, backslashes, line breaks, comments, an environment prefix, wrappers (`env`, `sudo`, `npx`,

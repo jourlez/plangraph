@@ -74,7 +74,8 @@ export function jiraRunner(client: Pick<JiraClient, 'mode' | 'search' | 'request
 /** What sync-fetch needs from the outside world. Production builds it from the context; a test passes its own as `ctx.fetchDeps`. */
 export interface FetchDeps {
   github(): Runner;
-  atlassian: { tenant(): string; runner(): Promise<Runner> };
+  /** jql: the resolved query (the alias in the user's registry over the committed fields); optional for test stand-ins (then the committed one) */
+  atlassian: { tenant(): string; runner(): Promise<Runner>; jql?(): string };
 }
 
 /** The tenant (cloud id or host) is decided without credentials; credentials are read only when `runner()` is called, after the trust check. */
@@ -85,6 +86,7 @@ export function defaultFetchDeps(ctx: Ctx): FetchDeps {
     github: () => ghRunner(),
     atlassian: {
       tenant: () => resolveTenant(committed(), ctx.root, ctx.env).tenant,
+      jql: () => String(resolveTenant(committed(), ctx.root, ctx.env).jira.jql ?? ''),
       runner: () => (cached ??= (async () => {
         const res = resolveTenant(committed(), ctx.root, ctx.env);
         if (!isMintedTrust(res.trust)) throw new JiraError('bad_config', 'the tracker needs a tenant decision minted by resolveTenant');

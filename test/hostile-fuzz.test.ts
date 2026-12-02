@@ -138,7 +138,7 @@ const SHAPES = {
   'record repair': [['H-1', '--sprint', '2', '--slip']],
   'record verdict': [['H-1', 'met', '--by', 'Ana', '--file', 'README.md'], ['H-1', 'nope', '--by', 'Ana'], ['H-1', 'met'], ['x:CA1', 'missing', '--by', M('rev'), '--file', '../x']],
   docs: [['list'], ['check'], ['export', 'roadmap'], ['export', 'status'], ['export', 'nope']], 'docs build': [[], ['roadmap', '--force'], ['--commit-ready']], 'docs report': [[]],
-  'setup init': [[]], 'setup doctor': [[], ['--integrations']], 'setup takeover': [['--no-fetch']], 'setup trust': [['nope'], ['github:o/r']], 'setup githooks': [['--dry-run']], 'setup uninstall': [[]],
+  'setup init': [[]], 'setup doctor': [[], ['--integrations']], 'setup takeover': [['--no-fetch']], 'setup trust': [['nope'], ['github:o/r']], 'setup connect': [['nope'], ['jira', '--host', 'x.atlassian.net', '--alias', 'work']], 'setup githooks': [['--dry-run']], 'setup uninstall': [[]],
   'maintain build': [[]], 'maintain export': [[]], 'maintain schedule': [['sched.json', ARCHIVE]], 'maintain card': [[], ['--write'], ['--if-present']],
   'maintain units': [['--keys', 'H-1,H-2,H-3', '--out', 'u', '--text', 'jt'], [SAFE_REFS, '--stale', '--full', '--out', 'u2'], ['--bundle', 'H-1', 'H-2', '--text', 'jt'], ['--bundle', 'H-3']],
   'maintain fmt': [[]], 'maintain resolve': [[]], 'maintain compact': [[]], 'maintain refresh': [['--quiet'], ['--fast']], 'maintain hook': [[]], 'maintain consent-hook': [[]],

@@ -52,8 +52,8 @@ test('alias approval and connect ask too', () => {
   const a = decide(bash('plangraph setup doctor --fix --alias acme'));
   assert.equal(decision(a), 'ask'); assert.match(a.hookSpecificOutput?.permissionDecisionReason ?? '', /alias acme/);
   assert.match(a.hookSpecificOutput?.permissionDecisionReason ?? '', /\/work\/acme-repo/);
-  const c = decide(bash('plangraph setup connect jira:acme.atlassian.net'));
-  assert.equal(decision(c), 'ask'); assert.match(c.hookSpecificOutput?.permissionDecisionReason ?? '', /jira:acme\.atlassian\.net/);
+  const c = decide(bash('plangraph setup connect jira --host acme.atlassian.net --alias acme --jql x'));
+  assert.equal(decision(c), 'ask'); assert.match(c.hookSpecificOutput?.permissionDecisionReason ?? '', /Jira site acme\.atlassian\.net under the alias acme/);
 });
 
 test('two gated commands in one call are denied: one at a time', () => {

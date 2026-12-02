@@ -4,8 +4,9 @@
 // line. Network errors, rate limits and bad answers change no file and exit 0 (--strict: exit 1). Caps (fetch.max_items, fetch.max_bytes) are
 // reported, never silent. Tracker text is never printed here: only counts, codes and capped, scrubbed notes. `sync` stays the compare-only report.
 //
-// Config read: fetch.github ["owner/repo"], fetch.confluence { space: "<numeric id>", labels: [..] }, fetch.jira { changelog: true }, jira.jql,
-// jira.tenant (the alias the observations are filed under), fetch.max_items, fetch.max_bytes.
+// Config read: fetch.github ["owner/repo"], fetch.confluence { space: "<numeric id>", labels: [..] }, fetch.jira { changelog: true },
+// jira.tenant (the alias the observations are filed under; its host and query come from the user's registry, resolveTenant), jira.jql (a
+// committed fallback when the alias sets none), fetch.max_items, fetch.max_bytes.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped, parseJsonl } from '../../lib/jsonl.ts';
@@ -113,11 +114,15 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
     }
   }
 
-  const jql = typeof jiraCfg.jql === 'string' ? jiraCfg.jql.trim() : '';
+  // The query: the resolved one (src/jira-tenant.ts resolveTenant: the alias in the user's registry laid over the committed fields), so a
+  // repository connected with `plangraph setup connect` commits only `"tenant"` and the query lives in the registry. A resolution that
+  // throws keeps the committed query; the tenant step below reports the error.
+  let jql = typeof jiraCfg.jql === 'string' ? jiraCfg.jql.trim() : '';
+  if (alias && (sys === undefined || sys === 'jira') && deps.atlassian.jql) { try { jql = deps.atlassian.jql().trim(); } catch { /* reported by tenantOf */ } }
   if (sys === 'jira' || (sys === undefined && (jql !== '' || isObj(fetchCfg.jira)))) {
     did++;
     const tenant = !alias || !jql ? null : tenantOf('jira');
-    if (!alias || !jql) fail('jira: set jira.tenant (an alias) and jira.jql in config.json to fetch');
+    if (!alias || !jql) fail('jira: set jira.tenant (an alias) in config.json and the query (jql) in that alias of your jira-sites.json, or connect it with plangraph setup connect jira');
     else if (tenant !== null && gate(`jira:${tenant}`)) {
       const target = `jira:${tenant}`, sysName = `jira:${alias}`, cur = full ? null : readCursor(ctx.dir, sysName, tracked);
       const changelog = isObj(fetchCfg.jira) && fetchCfg.jira.changelog === true
