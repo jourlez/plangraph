@@ -6,7 +6,7 @@
 // hook mints no token for a command the command would refuse before it spends the token.
 // Layering: lib/consent imports lib/jira/registry.ts (isAliasName, isEnvName). That module is pure (no fs, no network, no process); keep
 // it that way, or move the two name checks out of lib/jira.
-import { canonicalTarget } from '../fetch/trust.ts';
+import { canonicalTarget, REPO_RE } from '../fetch/trust.ts';
 import { isAliasName, isEnvName } from '../jira/registry.ts';
 
 /** The options of `setup connect` that decide where the credentials go (the query and the credential names do not). */
@@ -15,7 +15,6 @@ export interface ConnectOptions { host?: unknown; alias?: unknown; repo?: unknow
 export interface ConnectSubject { target: string; alias?: string }
 
 const HOST_RE = /^[a-z0-9](?:[a-z0-9.-]{0,120}[a-z0-9])?(?::\d{1,5})?$/; // the registry's host shape (lib/jira/registry.ts)
-const REPO_RE = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/; // the shape ingest fetch reads from fetch.github
 const SPACE_RE = /^\d{1,20}$/; // ingest fetch reads a numeric Confluence space id
 
 /** The canonical host of `h` for system `sys`, or null when it is not a plain host (no path, no URL, no `..`). */

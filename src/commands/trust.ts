@@ -7,6 +7,7 @@
 // (lib/fetch/allowlist.ts), which needs no command. The token is never printed.
 import { trust as recordTrust, canonicalTarget } from '../../lib/fetch/trust.ts';
 import { consentAction } from '../../lib/consent/token.ts';
+import { loadRegistry } from '../jira-tenant.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { needBrain, usage, consentGate } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -20,6 +21,11 @@ function trustCmd(ctx: Ctx, args: Args<{ consent?: string }>): number {
   needBrain(ctx);
   const c = canonicalTarget(target);
   if (c === null) throw usage(BAD);
+  const bare = /^jira:([a-z0-9-]+)$/.exec(c)?.[1]; // a bare name that starts a known host is probably that host: say so, record nothing
+  if (bare !== undefined) {
+    const known = Object.keys(loadRegistry(ctx.env).reg), hosts = known.includes(bare) ? [] : known.filter((h) => h.startsWith(bare)).sort().slice(0, 3);
+    if (hosts.length) throw usage(`trust: no such site; did you mean ${hosts.map((h) => `jira:${h}`).join(' or ')}`);
+  }
   consentGate(ctx, 'setup trust', consentAction('trust', c), args.values.consent); // refuses (exit 2) before anything is written
   let where = '';
   try { where = recordTrust(target, ctx.env); } catch { throw usage(BAD); }

@@ -18,6 +18,8 @@ import { isShallow } from '../../lib/history/git.ts';
 import { MAP_BUDGET } from '../../lib/digest.ts';
 import { fenceBlock, needBrain, usage, writeState } from './shared.ts';
 import { readConfig } from '../../lib/model.ts';
+import { canonicalTarget, isTrusted, trustLine, REPO_RE } from '../../lib/fetch/trust.ts';
+import { isAliasName, loadRegistry, resolveTenant } from '../jira-tenant.ts';
 import { readCensus, printCensus } from './census-io.ts';
 import { summarize } from '../../lib/ingest/census.ts';
 import type { CensusRow } from '../../lib/ingest/census.ts';
@@ -48,6 +50,38 @@ interface Checkpoint {
 }
 const FILE = 'cache/takeover.json';
 const NEEDS: Partial<Record<Step, Step>> = { links: 'scan', rules: 'plans', 'history-reqs': 'docs', check: 'build', map: 'build', 'docs-build': 'build' };
+/**
+ * The exact command that grants the tracker access fetch is missing, or null when there is none to name: `plangraph setup trust <target>` for
+ * a github target or a Jira site that is known (resolved alias, or in the user registry) but not trusted, else `plangraph setup connect jira
+ * --host H --jql "<query>" --alias NAME` for a Jira host that nothing connects yet. The host comes from the config or the user registry, in
+ * the canonical form; the query is a placeholder (never repository text). One line, no credential, no token.
+ */
+function trustHint(ctx: Ctx): string | null {
+  const cfg = ctx.config() as { fetch?: { github?: unknown }; jira?: { tenant?: unknown; jql?: unknown } };
+  for (const repo of Array.isArray(cfg.fetch?.github) ? cfg.fetch.github : []) {
+    const t = typeof repo === 'string' && REPO_RE.test(repo) && !repo.includes('..') ? canonicalTarget(`github:${repo}`) : null; // a repo that fails its shape is never printed
+    if (t !== null && !isTrusted(t, ctx.env)) return trustLine(t);
+  }
+  const j = cfg.jira;
+  if (!j || typeof j !== 'object' || !(typeof j.jql === 'string' && j.jql.trim() !== '') && typeof j.tenant !== 'string') return null;
+  let registered: string[] = [];
+  try {
+    const res = resolveTenant(j as never, ctx.root, ctx.env);
+    registered = Object.keys(res.registry.reg);
+    if (res.alias !== null && res.tenant !== '') { const t = canonicalTarget(`jira:${res.tenant}`); return t !== null && !isTrusted(t, ctx.env) ? trustLine(t) : null; }
+  } catch { registered = Object.keys(loadRegistry(ctx.env).reg); }
+  // The host of a command comes only from the user's registry (or a resolved alias above), never from the committed config.
+  const target = registered.length === 1 ? canonicalTarget(`jira:${registered[0]}`) : null;
+  if (target !== null) {
+    if (isTrusted(target, ctx.env)) return null; // registered and trusted: the failure has another cause
+    return trustLine(target);
+  }
+  const alias = isAliasName(j.tenant) ? j.tenant : '<name>';
+  return `plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias ${alias}`;
+}
+/** The command a fetch skip reason carries (`...; run: <command>`), or null. */
+const hintOf = (reason: string | undefined): string | null => { const i = reason?.indexOf('; run: ') ?? -1; return reason !== undefined && i >= 0 ? reason.slice(i + 7) : null; };
+
 const SKIP = Symbol('skip');
 /** Folders whose Markdown files are specifications: every file is read as a requirements document (a file with no criteria adds none). */
 const SPEC_DIRS = ['docs/specs', 'docs/spec', 'docs/specifications'];
@@ -224,7 +258,8 @@ const BODIES: Record<Step, Body> = {
     if (res.lines.some((l) => l.startsWith('nothing to fetch'))) return { skip: 'no tracker configured' };
     const d = res.data[0] as { capped?: boolean } | undefined;
     if (d?.capped) r.state.capped = true;
-    if (res.code !== 0) return { skip: 'tracker not reachable or not trusted' };
+    if (res.code !== 0) { const h = res.lines.some((l) => /not trusted yet|set jira\.tenant/.test(l)) ? trustHint(r.ctx) : null; // only when the fetch itself said trust or a connection is missing
+      return { skip: h === null ? 'tracker not reachable or not trusted' : `tracker not reachable or not trusted; run: ${h}` }; }
   },
   async links({ ctx }) {
     const st = openStore(ctx), repos = st.readKind('repo', { defaults: false }).map((x) => String(x.id));
@@ -349,7 +384,8 @@ function gapReport(ctx: Ctx, state: Checkpoint, c: Counts): string[] {
   const sk = (s: string): string | undefined => state.skipped?.find((x) => x.step === s)?.reason;
   const cfg = ctx.config() as { fetch?: unknown; jira?: { jql?: unknown } };
   const targets = cfg.fetch && typeof cfg.fetch === 'object' && Object.keys(cfg.fetch).length > 0 || (typeof cfg.jira?.jql === 'string' && cfg.jira.jql.trim() !== '');
-  if (!targets || sk('fetch')) gaps.push(sk('fetch') === 'no-fetch' ? 'no tracker access (fetch skipped by --no-fetch)' : 'no tracker access');
+  const hint = hintOf(sk('fetch'));
+  if (!targets || sk('fetch')) gaps.push(sk('fetch') === 'no-fetch' ? 'no tracker access (fetch skipped by --no-fetch)' : hint === null ? 'no tracker access' : `no tracker access; run: ${hint}`);
   if (isShallow(ctx.git)) gaps.push('shallow clone');
   if (state.capped) gaps.push('tracker history beyond the fetch caps');
   let x: ReturnType<typeof loadExtras> | undefined;
@@ -409,7 +445,8 @@ async function takeover(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const gaps = gapReport(ctx, state, counts);
   const base = state.questions.filter((q) => q.id !== 'tracker-access' && q.id !== 'conflicts');
   const needTracker = gaps.some((g) => g.startsWith('no tracker access'));
-  state.questions = [...base, ...(needTracker ? [{ id: 'tracker-access', text: 'give the plugin tracker access: name the targets in config.json, trust them with `plangraph setup trust`, and sign in to gh or the Atlassian tenant' }] : []), ...(counts.errata || counts.leads ? [{ id: 'conflicts', text: `${counts.errata} errata correction(s) to apply to the plan and ${counts.leads} possible conflict(s) to review (leads, not facts): plangraph status --findings conflict` }] : [])];
+  const hint = needTracker ? hintOf(state.skipped?.find((x) => x.step === 'fetch')?.reason) : null;
+  state.questions = [...base, ...(needTracker ? [{ id: 'tracker-access', text: `give the plugin tracker access: name the targets in config.json, trust them with \`plangraph setup trust\`, and sign in to gh or the Atlassian tenant${hint === null ? '' : `; have Claude run \`${hint}\``}` }] : []), ...(counts.errata || counts.leads ? [{ id: 'conflicts', text: `${counts.errata} errata correction(s) to apply to the plan and ${counts.leads} possible conflict(s) to review (leads, not facts): plangraph status --findings conflict` }] : [])];
   state.failed = state.failed.filter((f) => f.step !== 'report');
   if (!state.done.includes('report') && !state.failed.length) state.done.push('report');
   saveCheckpoint(ctx.dir, state);

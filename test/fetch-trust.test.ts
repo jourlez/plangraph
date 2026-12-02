@@ -82,3 +82,10 @@ test('a corrupt, hostile, symlinked or oversized file trusts nothing and does no
 test('trustLine prints the exact command the user must run', () => {
   assert.equal(trustLine('jira:ABC'), 'plangraph setup trust jira:ABC');
 });
+
+test('canonicalTarget validates the host of jira: and confluence: targets', () => {
+  for (const t of ['jira:./x', 'jira:/x', 'jira:u@Host.net', 'jira:a b.net', 'jira:a..b', 'jira:.a.net', 'jira:a_b.net', 'confluence:u@h.net/S', 'confluence:/S', 'jira:a.net:', 'jira:-.net', 'jira:a-.net', 'github:acme/web --consent X', 'github:a;b/c', 'github:a b/c', 'github:acme']) assert.equal(canonicalTarget(t), null, t);
+  assert.equal(canonicalTarget('jira:Acme.Example:443'), 'jira:acme.example');
+  assert.equal(canonicalTarget('confluence:Acme.Example/ENG'), 'confluence:acme.example/ENG');
+  assert.equal(canonicalTarget('github:acme/web.js'), 'github:acme/web.js');
+});

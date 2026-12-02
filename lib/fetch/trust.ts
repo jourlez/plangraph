@@ -12,6 +12,10 @@ import { readAllowlist } from './allowlist.ts';
 type Env = Readonly<Record<string, string | undefined>>;
 // `<sys>:<target>`: a system name, a colon, then a target made of plain characters (no URL, no `..`, no control character).
 const TARGET_RE = /^[a-z][a-z0-9-]{0,23}:[A-Za-z0-9._#@/-][A-Za-z0-9._#@/ -]{0,199}$/;
+// The host of a `jira:` or `confluence:` target: non-empty dot-separated labels of lowercase letters, digits and hyphens, (the default port 443 is already stripped; no userinfo, no space, no empty label).
+const HOST_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
+/** The shape of a `github:` repository (`owner/name`): no space, no flag, no shell character. The one shape `ingest fetch`, `setup connect` and the messages share. */
+export const REPO_RE = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/;
 const targetOk = (t: unknown): t is string => typeof t === 'string' && TARGET_RE.test(t) && !t.includes('..') && !t.includes('://') && t === t.trim();
 
 /** The directory that holds the trust lists: CLAUDE_PLUGIN_DATA (absolute), else the user config directory. */
@@ -31,11 +35,13 @@ export function canonicalTarget(target: string): string | null {
   if (i < 1) return targetOk(target) ? target : null;
   const sys = target.slice(0, i), rest = target.slice(i + 1);
   let out = target;
+  if (sys === 'github' && !REPO_RE.test(rest)) return null;
   if (sys === 'jira' || sys === 'confluence') {
     const slash = rest.indexOf('/');
     let host = (slash < 0 ? rest : rest.slice(0, slash)).toLowerCase();
     if (host.endsWith(':443')) host = host.slice(0, -4);
     if (host.endsWith('.')) host = host.slice(0, -1);
+    if (!HOST_RE.test(host)) return null;
     out = `${sys}:${host}${slash < 0 ? '' : rest.slice(slash)}`;
   }
   return targetOk(out) ? out : null;

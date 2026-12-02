@@ -58,3 +58,12 @@ test('without a terminal on stdin and without --consent, trust exits 2 and write
   await assert.rejects(Promise.resolve().then(() => run(f.ctx, ['github:acme/web'])), exit(2));
   assert.equal(fs.existsSync(trustFile({ XDG_CONFIG_HOME: f.cfg })), false);
 });
+
+test('a bare name that is a prefix of a registry host answers exit 2 with "did you mean" and records nothing', async () => {
+  const f = fixture();
+  fs.mkdirSync(path.join(f.cfg, 'plangraph'));
+  fs.writeFileSync(path.join(f.cfg, 'plangraph', 'jira-sites.json'), JSON.stringify({ sites: { 'acme.example': { token_env: 'T' } } }));
+  await assert.rejects(Promise.resolve().then(() => run(f.ctx, ['jira:acme'])), (e: Error & { exitCode?: number }) => e.exitCode === 2 && /did you mean jira:acme\.example/.test(e.message) && !/\n/.test(e.message));
+  assert.equal(fs.existsSync(trustFile({ XDG_CONFIG_HOME: f.cfg })), false);
+  assert.equal(await run(f.ctx, ['jira:acme.example']), 0); // the full host is fine
+});
