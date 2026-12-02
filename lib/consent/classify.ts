@@ -1,118 +1,39 @@
-// lib/consent/classify.ts: what the consent hook (src/commands/consent.ts) gates. classifyCommand reads a shell command the way a shell splits
-// it (quotes, escapes, `;` `&&` `||` `|` `&` newlines, subshells, `$(...)` and backticks, `bash -c` / `sh -c` / `eval` / `env -S` strings) and
-// finds `setup trust`, `setup connect` or `setup doctor --fix --alias` wherever they appear as separate words, whatever starts them (`plangraph`,
-// an absolute path, `node .../entry.js`, an env prefix, `npx`, a variable). Text inside one quoted word (`echo "setup trust x"`) is an argument,
-// not a command. Inline code of another interpreter (`node -e`, `python -c`) is matched by pattern. touchesProtectedFile finds tool calls
-// that write plangraph's trust store, its user config directory (jira-sites.json, consent tokens) or any file named jira-sites.json or
-// trusted-sites.json. Conservative: when unsure it says yes (an extra dialog is cheap, a missed one is not). Neither function throws.
+// lib/consent/classify.ts: what the consent hook (src/commands/consent.ts) gates. The hook is a best-effort gate: when unsure, it gates.
+// classifyCommand reads a shell command the way a shell splits it (lib/consent/shell.ts) and finds `setup trust`, `setup connect` or
+// `setup doctor --fix --alias` wherever they appear as separate words, whatever starts them (`plangraph`, an absolute path, `node .../entry.js`,
+// an env prefix, `npx`). It follows `bash -c` / `sh -c` / `eval` / `env -S` strings, `$(...)` and backticks. Text inside one quoted word
+// (`echo "setup trust x"`) is an argument, not a command. It gates without a site (unsure) when a plangraph command or the words setup, trust,
+// connect or doctor meet an unexpanded variable, when a variable is set to plangraph text or one of those words, when a shell or xargs reads
+// its commands from a pipe, a here-string or a here-document, and when a shell string or eval is only a variable. Inline code of another
+// interpreter (`node -e`, `python -c`) is matched by pattern. An over-long or over-complex command is gated (ask), never timed out.
+// touchesProtectedFile finds tool calls that write plangraph's trust store, its user config directory (jira-sites.json, consent tokens) or any
+// file named jira-sites.json or trusted-sites.json. Neither function throws.
 // Known limit: a command hidden in a file that is written first and run later (a script, a package.json script) is not seen here.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { canonicalTarget, trustFile } from '../fetch/trust.ts';
+import { Budget, SHELLS, base, dashC, innerCommands, inlineCode, lex, operand } from './shell.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 type ConsentKind = 'trust' | 'approve-alias' | 'connect' | 'none';
 export interface Classification { kind: ConsentKind; target?: string; alias?: string }
-interface Seg { words: string[]; redirs: Array<{ op: string; target: string }> }
 
 const MAX_DEPTH = 8;
-const SHELLS = /^(?:sh|bash|zsh|dash|ksh|mksh|ash|fish|su)$/;
-const STRING_RUNNERS = /^(?:watch|script|tmux|screen|parallel|flock)$/; // run a command given as one string
-const INTERPRETERS = /^(?:node|nodejs|bun|deno|python[0-9.]*|pypy[0-9.]*|perl|ruby|php|osascript|pwsh|powershell|lua|awk|gawk)$/;
-const INLINE_GATED = /\bsetup\s+(?:trust|connect)\b|\bsetup\s+doctor\b[\s\S]*--alias|fetch[/\\]trust/;
+const MAX_INPUT = 64 * 1024; // characters of one command; longer is gated unread
+const MAX_WORK = 1024 * 1024; // characters lexed for one command, recursion included
+const INLINE_GATED = /\bsetup[\W_]{1,8}(?:trust|connect)\b|\bsetup[\W_]{1,8}doctor\b[\s\S]*--alias|fetch[/\\]trust/;
+const GATED_WORDS = new Set(['setup', 'trust', 'connect', 'doctor']);
+const PLANGRAPHISH = /plangraph|entry\.js/i;
+const STDIN_OPS = new Set(['<', '<<', '<<-', '<<<', '<&']);
 const PROTECTED_NAMES = new Set(['jira-sites.json', 'trusted-sites.json']);
 const INLINE_PROTECTED = /trusted-sites|jira-sites|plangraph[/\\](?:trust|consent)\b/;
-const WRITERS = /^(?:tee|cp|mv|install|ln|rsync|gcp|gmv)$/; // every operand may be the destination
-const OPT_WITH_VALUE = new Set(['--dir']); // plangraph's global option that takes a value
+const READERS = /^(?:cat|ls|head|tail|grep|egrep|fgrep|rg|stat|wc|file|diff|less|more|echo|printf|realpath|readlink|jq)$/; // never write their operands
+const UNSURE: Classification = { kind: 'trust' };
 
-/** Split a shell command into simple commands. Unterminated quotes run to the end; nothing throws. `nested` holds `$(...)` and backtick bodies. */
-function lex(src: string): { segs: Seg[]; nested: string[] } {
-  const segs: Seg[] = [], nested: string[] = [], n = src.length;
-  let seg: Seg = { words: [], redirs: [] }, cur = '', has = false, op: string | null = null, i = 0;
-  const endWord = () => { if (has) { if (op) seg.redirs.push({ op, target: cur }); else seg.words.push(cur); op = null; } cur = ''; has = false; };
-  const endSeg = () => { endWord(); op = null; if (seg.words.length || seg.redirs.length) segs.push(seg); seg = { words: [], redirs: [] }; };
-  const sub = (from: number, close: (s: string, at: number) => number, skip: number) => { const e = close(src, from + skip); nested.push(src.slice(from + skip, e)); cur += src.slice(from, e + 1); has = true; return e + 1; };
-  while (i < n) {
-    const c = src[i] as string, d = src[i + 1];
-    if (c === "'") { const j = src.indexOf("'", i + 1), e = j < 0 ? n : j; cur += src.slice(i + 1, e); has = true; i = e + 1; continue; }
-    if (c === '$' && d === "'") { let j = i + 2; while (j < n && src[j] !== "'") { if (src[j] === '\\') j++; cur += src[j] ?? ''; j++; } has = true; i = j + 1; continue; }
-    if (c === '"') {
-      i++; has = true;
-      while (i < n && src[i] !== '"') {
-        const e = src[i] as string;
-        if (e === '\\' && i + 1 < n && '"\\$`\n'.includes(src[i + 1] as string)) { if (src[i + 1] !== '\n') cur += src[i + 1]; i += 2; }
-        else if (e === '$' && src[i + 1] === '(') i = sub(i, closeParen, 2);
-        else if (e === '`') i = sub(i, closeTick, 1);
-        else { cur += e; i++; }
-      }
-      i++; continue;
-    }
-    if (c === '\\') { if (d !== '\n' && d !== undefined) { cur += d; has = true; } i += 2; continue; }
-    if (c === '$' && d === '(') { i = sub(i, closeParen, 2); continue; }
-    if (c === '`') { i = sub(i, closeTick, 1); continue; }
-    if (c === '#' && !has) { while (i < n && src[i] !== '\n') i++; continue; }
-    if (c === ' ' || c === '\t' || c === '\r') { endWord(); i++; continue; }
-    if (c === '\n' || c === ';' || c === '(' || c === ')') { endSeg(); i++; continue; }
-    if (c === '|') { endSeg(); i += d === '|' || d === '&' ? 2 : 1; continue; }
-    if (c === '&' && d === '>') { endWord(); const app = src[i + 2] === '>'; op = app ? '&>>' : '&>'; i += app ? 3 : 2; continue; }
-    if (c === '&') { endSeg(); i += d === '&' ? 2 : 1; continue; }
-    if (c === '>' || c === '<') {
-      if (has && /^\d+$/.test(cur)) { cur = ''; has = false; } else endWord(); // `2>`: the digits are the descriptor, not a word
-      const m = /^(?:>>|>\||>&|<<<|<<-|<<|<>|<&|>|<)/.exec(src.slice(i, i + 3)) as RegExpExecArray;
-      op = m[0]; i += m[0].length; continue;
-    }
-    cur += c; has = true; i++;
-  }
-  endSeg();
-  return { segs, nested };
-}
-function closeParen(s: string, from: number): number {
-  let depth = 1;
-  for (let i = from; i < s.length; i++) {
-    const c = s[i];
-    if (c === '\\') i++;
-    else if (c === "'" || c === '"') { const j = s.indexOf(c, i + 1); if (j < 0) return s.length; i = j; }
-    else if (c === '(') depth++;
-    else if (c === ')' && --depth === 0) return i;
-  }
-  return s.length;
-}
-function closeTick(s: string, from: number): number {
-  for (let i = from; i < s.length; i++) { if (s[i] === '\\') i++; else if (s[i] === '`') return i; }
-  return s.length;
-}
-
-const base = (w: string): string => w.slice(w.lastIndexOf('/') + 1);
-/** Index of the next operand at or after `from` (options skipped; `--dir` takes its value), or -1. */
-function operand(words: readonly string[], from: number): number {
-  for (let j = from; j < words.length; j++) {
-    const w = words[j] as string;
-    if (w === '--') return j + 1 < words.length ? j + 1 : -1;
-    if (w.length > 1 && w.startsWith('-')) { if (OPT_WITH_VALUE.has(w)) j++; continue; }
-    return j;
-  }
-  return -1;
-}
-/** The code string a `-c` style option of a shell carries in this segment, if any. */
-function dashC(words: readonly string[], from: number): string | undefined {
-  for (let j = from; j < words.length; j++) if (/^-[A-Za-z]*c[A-Za-z]*$/.test(words[j] as string)) { const k = operand(words, j + 1); return k < 0 ? undefined : words[k]; }
-  return undefined;
-}
-/** Strings in this segment that a shell will run as a command: `bash -c X`, `eval X ...`, `env -S X`, `watch X`. */
-function innerCommands(words: readonly string[]): string[] {
-  const out: string[] = [];
-  words.forEach((w, i) => {
-    const b = base(w);
-    if (SHELLS.test(b)) { const code = dashC(words, i + 1); if (code !== undefined) out.push(code); }
-    else if (b === 'eval') out.push(words.slice(i + 1).join(' '));
-    else if (b === 'env') { const j = words.findIndex((x, k) => k > i && (x === '-S' || x.startsWith('--split-string'))); if (j > 0) out.push(words.slice(words[j] === '-S' || words[j] === '--split-string' ? j + 1 : j).join(' ').replace(/^--split-string=/, '')); }
-    else if (STRING_RUNNERS.test(b)) out.push(...words.slice(i + 1).filter((x) => /\s/.test(x)));
-  });
-  return out;
-}
-/** Inline code of a non-shell interpreter (`node -e CODE`, `python3 -c CODE`): every later word (only a pattern is matched against them). */
-const inlineCode = (words: readonly string[]): string[] => { const i = words.findIndex((w) => INTERPRETERS.test(base(w))); return i < 0 ? [] : words.slice(i + 1); };
+/** A word with an unexpanded variable (a `$` outside `$(...)` and backticks, whose bodies are read on their own). */
+const hasVar = (w: string): boolean => w.replace(/\$\([^)]*\)|`[^`]*`/g, '').includes('$');
+const assignment = (w: string): [string, string] | null => { const m = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/.exec(w); return m ? [m[1] as string, m[2] as string] : null; };
 
 function gatedIn(words: readonly string[]): Classification[] {
   const out: Classification[] = [];
@@ -130,38 +51,50 @@ function gatedIn(words: readonly string[]): Classification[] {
 }
 function gatedInline(code: string): Classification[] {
   if (!INLINE_GATED.test(code)) return [];
-  const t = /\bsetup\s+(trust|connect)\s+([^\s'"`);]+)/.exec(code);
+  const t = /\bsetup[\W_]{1,8}(trust|connect)[\W_]{1,8}([A-Za-z0-9][^\s'"`),\]]*)/.exec(code);
   if (t) return [{ kind: t[1] as 'trust' | 'connect', target: t[2] as string }];
-  const a = /\bsetup\s+doctor\b[\s\S]*--alias[=\s]+([A-Za-z0-9_-]+)/.exec(code);
+  const a = /\bsetup[\W_]{1,8}doctor\b[\s\S]*--alias[=\s'",]+([A-Za-z0-9_-]+)/.exec(code);
   if (a) return [{ kind: 'approve-alias', alias: a[1] as string }];
-  return [{ kind: /\bsetup\s+connect\b/.test(code) ? 'connect' : /--alias/.test(code) && !/\bsetup\s+trust\b/.test(code) ? 'approve-alias' : 'trust' }];
+  return [{ kind: /\bsetup[\W_]{1,8}connect\b/.test(code) ? 'connect' : /--alias/.test(code) && !/\bsetup[\W_]{1,8}trust\b/.test(code) ? 'approve-alias' : 'trust' }];
+}
+/** True when this simple command may run plangraph in a way the words do not show (see the header). */
+function unsure(s: import('./shell.ts').Seg): boolean {
+  const ws = s.words, named = ws.some((w) => PLANGRAPHISH.test(w) || GATED_WORDS.has(w));
+  if (named && ws.some(hasVar)) return true;
+  if (ws.some((w) => { const a = assignment(w); return a !== null && (PLANGRAPHISH.test(a[1]) || GATED_WORDS.has(a[1].trim())); })) return true;
+  if (ws.some((w) => base(w) === 'xargs') && named) return true;
+  return ws.some((w, i) => SHELLS.test(base(w)) && dashC(ws, i + 1) === undefined && (s.piped || s.redirs.some((r) => STDIN_OPS.has(r.op))));
 }
 
-function walk(src: string, depth: number): Classification[] {
-  if (depth > MAX_DEPTH) return gatedInline(src);
-  const { segs, nested } = lex(src), out: Classification[] = [];
+function walk(src: string, depth: number, budget: Budget): Classification[] {
+  if (depth > MAX_DEPTH) { const g = gatedInline(src); return g.length ? g : [UNSURE]; }
+  const { segs, nested } = lex(src, budget), out: Classification[] = [];
   for (const s of segs) {
-    out.push(...gatedIn(s.words));
-    for (const c of innerCommands(s.words)) out.push(...walk(c, depth + 1));
+    const found = gatedIn(s.words);
+    out.push(...found);
+    if (!found.length && unsure(s)) out.push(UNSURE);
+    for (const c of innerCommands(s.words)) out.push(...(/^\s*["']?\$/.test(c) ? [UNSURE] : walk(c, depth + 1, budget)));
     for (const c of inlineCode(s.words)) out.push(...gatedInline(c));
   }
-  for (const c of nested) out.push(...walk(c, depth + 1));
+  for (const c of nested) out.push(...walk(c, depth + 1, budget));
   return out;
 }
 
-/** Every gated command in `command`, de-duplicated, in order. */
+/** Every gated command in `command`, de-duplicated, in order. An unsure gate (no site) is dropped when a named one is present. */
 export function classifyAll(command: string): Classification[] {
   if (typeof command !== 'string') return [];
-  try {
-    const seen = new Set<string>(), out: Classification[] = [];
-    for (const c of walk(command, 0)) {
-      const t = c.target === undefined ? undefined : canonicalTarget(c.target) ?? c.target;
-      const one: Classification = { kind: c.kind, ...(t === undefined ? {} : { target: t }), ...(c.alias === undefined ? {} : { alias: c.alias }) };
-      const k = JSON.stringify(one);
-      if (!seen.has(k)) { seen.add(k); out.push(one); }
-    }
-    return out;
-  } catch { return [{ kind: 'trust' }]; } // not expected; a classifier failure is treated as a gated command
+  if (command.length > MAX_INPUT) return [UNSURE];
+  let all: Classification[];
+  try { all = walk(command, 0, new Budget(MAX_WORK)); } catch { return [UNSURE]; } // over budget (or not expected): gate
+  const seen = new Set<string>(), out: Classification[] = [];
+  for (const c of all) {
+    const t = c.target === undefined ? undefined : canonicalTarget(c.target) ?? c.target;
+    const one: Classification = { kind: c.kind, ...(t === undefined ? {} : { target: t }), ...(c.alias === undefined ? {} : { alias: c.alias }) };
+    const k = JSON.stringify(one);
+    if (!seen.has(k)) { seen.add(k); out.push(one); }
+  }
+  const named = out.filter((c) => c.target !== undefined || c.alias !== undefined || c.kind !== 'trust');
+  return named.length ? named : out;
 }
 
 /** The first gated command in `command` (see classifyAll), or `{ kind: 'none' }`. */
@@ -189,62 +122,72 @@ function real(p: string): string {
     tail = path.join(path.basename(head), tail); head = up;
   }
 }
+const tilde = (p: string, env: Env): string => (p === '~' || p.startsWith('~/') ? path.join(env.HOME || os.homedir(), p.slice(1)) : p);
 function isProtectedPath(p: string, env: Env, cwd: string): boolean {
-  const home = env.HOME || os.homedir();
-  const abs = path.resolve(cwd, p === '~' || p.startsWith('~/') ? path.join(home, p.slice(1)) : p);
+  const abs = path.resolve(cwd, tilde(p, env));
   if (PROTECTED_NAMES.has(path.basename(abs).toLowerCase())) return true;
   const roots = protectedRoots(env);
   return [abs, real(abs)].some((x) => { const l = x.toLowerCase(); return /[/\\]plangraph[/\\](?:trust|consent)(?:[/\\]|$)/.test(l) || roots.some((r) => l === r || l.startsWith(r + path.sep)); });
 }
-/** A shell word as a path: `~`, `$HOME`, `$PLANGRAPH_CONFIG_DIR`, `$XDG_CONFIG_HOME`, `$CLAUDE_PLUGIN_DATA` and `$PWD` expanded; null when another variable remains. */
-function expand(w: string, env: Env, cwd: string): string | null {
-  const vals: Record<string, string | undefined> = { HOME: env.HOME || os.homedir(), PLANGRAPH_CONFIG_DIR: env.PLANGRAPH_CONFIG_DIR, XDG_CONFIG_HOME: env.XDG_CONFIG_HOME, CLAUDE_PLUGIN_DATA: env.CLAUDE_PLUGIN_DATA, PWD: cwd };
-  const out = w.replace(/\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/g, (m, k: string) => vals[k] ?? m);
-  return out.includes('$') ? null : out;
+
+interface Shell { env: Env; cwd: string; vars: Map<string, string>; dirs: string[] }
+/** A shell word as a path: `~`, the variables set earlier in the command, `$HOME`, `$PLANGRAPH_CONFIG_DIR`, `$XDG_CONFIG_HOME`, `$CLAUDE_PLUGIN_DATA` and `$PWD` expanded; null when another variable remains. */
+function expand(w: string, sh: Shell): string | null {
+  const { env } = sh, known: Record<string, string | undefined> = { HOME: env.HOME || os.homedir(), PLANGRAPH_CONFIG_DIR: env.PLANGRAPH_CONFIG_DIR, XDG_CONFIG_HOME: env.XDG_CONFIG_HOME, CLAUDE_PLUGIN_DATA: env.CLAUDE_PLUGIN_DATA, PWD: sh.cwd };
+  const out = w.replace(/\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/g, (m, k: string) => sh.vars.get(k) ?? known[k] ?? m);
+  return out.includes('$') ? null : tilde(out, env);
 }
-function wordHits(w: string, env: Env, cwd: string): boolean {
-  const e = expand(w, env, cwd);
-  if (e === null) return /plangraph|trusted-sites|jira-sites/i.test(w); // an unknown variable: judged by the visible text
-  return e !== '' && isProtectedPath(e, env, cwd);
+/** True when the word names a protected path. An unknown variable is judged by the visible text, or counts as a hit when `unknownHits`. */
+function wordHits(w: string, sh: Shell, unknownHits = false): boolean {
+  const e = expand(w, sh);
+  if (e === null) return unknownHits || /plangraph|trusted-sites|jira-sites/i.test(w);
+  return e !== '' && isProtectedPath(e, sh.env, sh.cwd);
 }
 const WRAPPERS = /^(?:sudo|env|command|exec|nohup|time|nice|ionice|doas|xargs|timeout|stdbuf|\{|!|then|do|else|if|while|until)$/;
 /** The command word of a segment, after assignments and wrappers (best effort; their own options are skipped as `-x` words). */
 function commandAt(words: readonly string[]): number {
   for (let i = 0; i < words.length; i++) {
     const w = words[i] as string;
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) || w.startsWith('-') || /^\d+$/.test(w) || WRAPPERS.test(base(w))) continue;
+    if (assignment(w) || w.startsWith('-') || /^\d+$/.test(w) || WRAPPERS.test(base(w))) continue;
     return i;
   }
   return -1;
 }
-function shellWrites(src: string, env: Env, start: string, depth: number): boolean {
-  if (depth > MAX_DEPTH) return INLINE_PROTECTED.test(src);
-  const { segs, nested } = lex(src);
-  let cwd = start;
+function changeDir(sh: Shell, name: string, args: readonly string[]): void {
+  if (name === 'popd') { sh.cwd = sh.dirs.pop() ?? sh.cwd; return; }
+  if (name === 'pushd') sh.dirs.push(sh.cwd);
+  const k = operand(args, 0), e = k < 0 ? sh.env.HOME || os.homedir() : expand(args[k] as string, sh);
+  if (e !== null) sh.cwd = path.resolve(sh.cwd, e);
+}
+function shellWrites(src: string, sh: Shell, depth: number, budget: Budget): boolean {
+  if (depth > MAX_DEPTH) return true; // too deep to read: gate
+  const { segs, nested } = lex(src, budget);
   for (const s of segs) {
-    if (s.redirs.some((r) => /^(?:>|>>|>\||&>|&>>|<>|>&)$/.test(r.op) && !/^(?:\d+|-)$/.test(r.target) && wordHits(r.target, env, cwd))) return true;
+    if (s.redirs.some((r) => /^(?:>|>>|>\||&>|&>>|<>|>&)$/.test(r.op) && !/^(?:\d+|-)$/.test(r.target) && wordHits(r.target, sh, true))) return true;
     const at = commandAt(s.words), name = at < 0 ? '' : base(s.words[at] as string), args = at < 0 ? [] : s.words.slice(at + 1);
-    if (name === 'cd') { const k = operand(args, 0), e = k < 0 ? env.HOME || os.homedir() : expand(args[k] as string, env, cwd); if (e !== null) cwd = path.resolve(cwd, e); continue; }
-    const operands = args.filter((a) => !a.startsWith('-'));
-    if (WRITERS.test(name) && operands.some((a) => wordHits(a, env, cwd))) return true;
-    if (/^(?:g?sed|perl)$/.test(name) && args.some((a) => /^(?:-[A-Za-z]*i|--in-place)/.test(a)) && operands.some((a) => wordHits(a, env, cwd))) return true;
-    if (name === 'dd' && args.some((a) => a.startsWith('of=') && wordHits(a.slice(3), env, cwd))) return true;
-    if (innerCommands(s.words).some((c) => shellWrites(c, env, cwd, depth + 1))) return true;
+    if (at < 0) { for (const w of s.words) { const a = assignment(w); if (a) { const v = expand(a[1], sh); if (v !== null) sh.vars.set(a[0], v); else sh.vars.delete(a[0]); } } continue; }
+    if (name === 'cd' || name === 'pushd' || name === 'popd') { changeDir(sh, name, args); continue; }
+    // any command but a known reader: every operand, and the value of every --option=VALUE, may be a destination
+    if (!READERS.test(name) && args.some((a) => wordHits(a.startsWith('-') ? (a.includes('=') ? a.slice(a.indexOf('=') + 1) : '') : a, sh))) return true;
+    if (name === 'dd' && args.some((a) => a.startsWith('of=') && wordHits(a.slice(3), sh, true))) return true;
+    if (innerCommands(s.words).some((c) => shellWrites(c, sh, depth + 1, budget))) return true;
     if (inlineCode(s.words).some((c) => INLINE_PROTECTED.test(c))) return true;
   }
-  return nested.some((c) => shellWrites(c, env, cwd, depth + 1));
+  return nested.some((c) => shellWrites(c, sh, depth + 1, budget));
 }
 
 /**
  * True when this tool call writes into plangraph's trust directory or user config directory, or at a file named jira-sites.json or
- * trusted-sites.json: `Write`/`Edit` (file_path), `NotebookEdit` (notebook_path), or a `Bash` command with a redirection, `tee`, `cp`, `mv`,
- * `install`, `ln`, `rsync`, `sed -i`, `perl -i` or `dd of=` aimed there. Relative paths resolve against `cwd` (the hook input's cwd).
+ * trusted-sites.json: `Write`/`Edit`/`MultiEdit` (file_path), `NotebookEdit` (notebook_path), or a `Bash` command that redirects there (an
+ * unknown variable in a redirection counts), or names such a path as an operand of any command but a known reader (cat, ls, grep, ...).
+ * Relative paths resolve against `cwd` (the hook input's cwd), following `cd`, `pushd` and `popd`. Too long or too complex: true.
  */
 export function touchesProtectedFile(toolName: string, input: Record<string, unknown>, { env = process.env, cwd = process.cwd() }: { env?: Env; cwd?: string } = {}): boolean {
   try {
     if (toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit') return typeof input?.file_path === 'string' && isProtectedPath(input.file_path, env, cwd);
     if (toolName === 'NotebookEdit') return typeof input?.notebook_path === 'string' && isProtectedPath(input.notebook_path, env, cwd);
-    if (toolName === 'Bash') return typeof input?.command === 'string' && shellWrites(input.command, env, cwd, 0);
-    return false;
-  } catch { return true; } // not expected; fail closed
+    if (toolName !== 'Bash' || typeof input?.command !== 'string') return false;
+    if (input.command.length > MAX_INPUT) return true;
+    return shellWrites(input.command, { env, cwd, vars: new Map(), dirs: [] }, 0, new Budget(MAX_WORK));
+  } catch { return true; } // over budget, or not expected: gate
 }

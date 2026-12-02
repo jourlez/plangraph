@@ -2236,18 +2236,20 @@
    "err": []
   },
   "maintain consent-hook --bogus": {
-   "code": 0,
-   "out": [
-    "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"plangraph could not read this tool call (the hook input is not what Claude Code sends), so it was denied to keep your credentials safe; retry, and if it repeats, check that the plangraph plugin is up to date.\"}}"
-   ],
-   "err": []
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: unknown option --bogus",
+    "try: plangraph explain maintain consent-hook"
+   ]
   },
   "maintain consent-hook (too many)": {
-   "code": 0,
-   "out": [
-    "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"plangraph could not read this tool call (the hook input is not what Claude Code sends), so it was denied to keep your credentials safe; retry, and if it repeats, check that the plangraph plugin is up to date.\"}}"
-   ],
-   "err": []
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 0 arguments, got 1",
+    "try: plangraph explain maintain consent-hook"
+   ]
   },
   "maintain units --bogus": {
    "code": 2,

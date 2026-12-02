@@ -2,17 +2,21 @@
 // ({ tool_name, tool_input, cwd, permission_mode, ... }) and prints ONE JSON object. For a command that grants trust, approves an alias or
 // connects a site (lib/consent/classify.ts), or a tool call that writes plangraph's trust files, it answers permissionDecision "ask", so Claude
 // Code shows its own permission dialog: the reason names the site, the repository folder, and says approving lets plangraph send the person's
-// credentials to that site. A permission mode that cannot ask (bypassPermissions, none named, or one not known) gets "deny" with the instruction
-// to switch to a mode that asks. Anything else gets {} (no opinion: Claude Code's own rules apply). Fail closed: input that cannot be read is
-// denied with a reason, and the command always exits 0 with one JSON line (a hook error must not let the call through).
+// credentials to that site. Only default, plan and acceptEdits count as modes that ask; any other (auto, dontAsk, bypassPermissions, none
+// named, one not known) gets "deny" with the instruction to switch to a mode that asks. Anything else gets {} (no opinion: Claude Code's own rules apply). Fail closed: input that cannot be read is
+// denied with a reason, and the command always exits 0 with one JSON line (a hook error must not let the call through). The real hook runs
+// consentStdin straight from src/entry.js, before the CLI and its context (.plangraphrc, plan directory) load, so a broken repository config
+// cannot turn every tool call into a deny; the registered command is the same code for `plangraph explain` and tests.
 import { classifyAll, touchesProtectedFile, type Classification } from '../../lib/consent/classify.ts';
 import { oneLine } from '../../lib/sanitize.ts';
+import { readStreamCapped } from '../../lib/jsonl.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 const MAX_STDIN = 32 * 1024 * 1024; // a Write carries the whole file content
-const ASKING_MODES = new Set(['default', 'plan', 'acceptEdits', 'auto', 'dontAsk']);
+// Only modes where a person sees the dialog. In auto mode a classifier, not a person, may approve; dontAsk never asks; bypassPermissions skips asking.
+const ASKING_MODES = new Set(['default', 'plan', 'acceptEdits']);
 const GATED_TOOLS = new Set(['Bash', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
 const answer = (permissionDecision: 'ask' | 'deny', reason: string): string =>
@@ -21,7 +25,7 @@ const UNREADABLE = answer('deny', 'plangraph could not read this tool call (the 
 
 const shown = (s: string | undefined, max = 200): string => (s === undefined || s === '' ? '' : oneLine(s, max));
 function what(c: Classification): string {
-  const site = c.target ? `the site ${shown(c.target)}` : 'a site this command does not name';
+  const site = c.target === undefined ? 'a site this command does not name' : /[$`]/.test(c.target) ? `a site decided only when the command runs (${shown(c.target)}): check what it expands to` : `the site ${shown(c.target)}`;
   if (c.kind === 'approve-alias') return `plangraph is about to approve the Jira alias ${shown(c.alias, 40) || '(no name given)'}: approving lets plangraph send your credentials to the site that alias points at`;
   if (c.kind === 'connect') return `plangraph is about to connect ${site}: approving lets plangraph send your credentials to ${site}`;
   return `plangraph is about to trust ${site}: approving lets plangraph send your credentials to ${site}`;
@@ -55,10 +59,18 @@ export function consentHook(stdin: string, env: Env = process.env): string {
   } catch { return UNREADABLE; }
 }
 
-function consentCmd(ctx: Ctx, _args: Args): number {
+/** Read the hook input from `stdin` (a terminal or a read error is no input: deny) and return the one output line. */
+export function consentStdin(stdin: { readonly isTTY: boolean; read(max: number): string }, env: Env = process.env): string {
   let text = '';
-  try { text = ctx.stdin.isTTY ? '' : ctx.stdin.read(MAX_STDIN); } catch { text = ''; }
-  ctx.io.raw(consentHook(text, ctx.env).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e'));
+  try { text = stdin.isTTY ? '' : stdin.read(MAX_STDIN); } catch { text = ''; }
+  return consentHook(text, env).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e');
+}
+
+/** The hook as src/entry.js runs it: the process stdin, the process environment. */
+export const consentMain = (): string => consentStdin({ get isTTY() { return Boolean(process.stdin.isTTY); }, read: (max: number) => readStreamCapped(0, max) });
+
+function consentCmd(ctx: Ctx, _args: Args): number {
+  ctx.io.raw(consentStdin(ctx.stdin, ctx.env));
   return 0;
 }
 

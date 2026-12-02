@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { consentHook } from '../src/commands/consent.ts';
+import { spawnSync } from 'node:child_process';
 import { run, cleanup, tmp } from './helpers/hook-world.ts';
 
 after(cleanup);
@@ -33,14 +35,15 @@ test('a trust command asks, and the reason names the site, the folder and the cr
 });
 
 test('every permission mode that asks gets the dialog', () => {
-  for (const m of ['default', 'plan', 'acceptEdits', 'auto', 'dontAsk']) assert.equal(decision(decide(bash('plangraph setup trust jira:x', m))), 'ask', m);
+  for (const m of ['default', 'plan', 'acceptEdits']) assert.equal(decision(decide(bash('plangraph setup trust jira:x', m))), 'ask', m);
 });
 
-test('bypassPermissions, no mode and an unknown mode deny with the instruction', () => {
-  for (const m of ['bypassPermissions', NO_MODE, 'yolo', ''] as const) {
+test('auto, dontAsk, bypassPermissions, no mode and an unknown mode deny with the instruction, naming the mode', () => {
+  for (const m of ['auto', 'dontAsk', 'bypassPermissions', NO_MODE, 'yolo', ''] as const) {
     const o = decide(bash('plangraph setup trust jira:x', m));
     assert.equal(decision(o), 'deny', String(m));
     assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /switch to a mode that asks, then retry/);
+    if (typeof m === 'string' && m) assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', new RegExp(`permission mode ${m}`));
   }
 });
 
@@ -99,15 +102,13 @@ test('the command prints one JSON line and exits 0, outside any plan directory',
   assert.deepEqual(n, { code: 0, out: ['{}'], err: [] });
   const bad = await run(dir, ['maintain', 'consent-hook'], { stdin: 'garbage' });
   assert.equal(bad.code, 0); assert.equal(decision(JSON.parse(bad.out[0] as string) as Out), 'deny');
-  const opt = await run(dir, ['maintain', 'consent-hook', '--bogus'], { stdin: bash('ls') });
-  assert.equal(opt.code, 0, 'an error before the hook runs still answers'); assert.equal(decision(JSON.parse(opt.out.at(-1) as string) as Out), 'deny');
 });
 
-test('hooks/hooks.json registers the PreToolUse hook on Bash, Write, Edit and NotebookEdit', () => {
+test('hooks/hooks.json registers the PreToolUse hook on Bash, Write, Edit, MultiEdit and NotebookEdit', () => {
   const j = JSON.parse(fs.readFileSync(new URL('../hooks/hooks.json', import.meta.url), 'utf8')) as { hooks: Record<string, Array<{ matcher?: string; hooks: Array<{ command: string; args: string[]; timeout: number }> }>> };
   const pre = j.hooks.PreToolUse ?? [];
   assert.equal(pre.length, 1);
-  assert.equal(pre[0]?.matcher, 'Bash|Write|Edit|NotebookEdit');
+  assert.equal(pre[0]?.matcher, 'Bash|Write|Edit|MultiEdit|NotebookEdit');
   assert.deepEqual(pre[0]?.hooks, [{ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'consent-hook'], timeout: 5 }]);
 });
 
@@ -133,4 +134,49 @@ test('a terminal on stdin is read as no input: deny', async () => {
   const ctx2 = makeContext({ cwd: tmp(), env, io: { out: () => {}, err: () => {}, raw: (s: string) => thrown.push(s) } as never, stdin: { isTTY: false, read: () => { throw new Error('too large'); } } });
   await commands['maintain consent-hook']?.run(ctx2 as never, { values: {}, positionals: [] });
   assert.equal(decision(JSON.parse(thrown[0] as string) as Out), 'deny', 'a read error (too large) is denied');
+});
+
+const ENTRY = fileURLToPath(new URL('../src/entry.js', import.meta.url));
+/** The hook as Claude Code runs it: node src/entry.js maintain consent-hook, the JSON on stdin. */
+const viaEntry = (stdin: string, opts: { cwd?: string; env?: Record<string, string>; pre?: string[] } = {}) =>
+  spawnSync(process.execPath, [...(opts.pre ?? []), ENTRY, 'maintain', 'consent-hook'], { input: stdin, encoding: 'utf8', cwd: opts.cwd ?? home, timeout: 20000, env: { PATH: process.env.PATH ?? '', HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, 'cfg'), ...(opts.env ?? {}) } });
+
+test('fix round 1, C-1: an eval chain through the entry command answers ask within a second', () => {
+  for (const n of [400, 20000]) {
+    const t = Date.now(), r = viaEntry(bash(`${'eval '.repeat(n)}plangraph setup trust x.com`));
+    assert.equal(r.status, 0, r.stderr); assert.equal(decision(JSON.parse(r.stdout) as Out), 'ask', String(n));
+    assert.ok(Date.now() - t < 1500, `eval x${n}: ${Date.now() - t} ms (process start included)`);
+  }
+});
+
+test('fix round 1, I-3: a broken .plangraphrc or PLANGRAPH_DIR does not change the answer (the hook runs before the CLI loads)', () => {
+  const repo = tmp();
+  fs.writeFileSync(path.join(repo, '.plangraphrc'), 'garbage{{');
+  for (const env of [{}, { PLANGRAPH_DIR: '/nonexistent/../bad\u0001dir' }]) {
+    const ls = viaEntry(bash('ls', 'default', repo), { cwd: repo, env });
+    assert.deepEqual([ls.status, ls.stdout, ls.stderr], [0, '{}\n', '']);
+    const t = viaEntry(bash('plangraph setup trust jira:x', 'default', repo), { cwd: repo, env });
+    assert.equal(decision(JSON.parse(t.stdout) as Out), 'ask');
+  }
+  assert.equal(decision(JSON.parse(viaEntry('garbage').stdout) as Out), 'deny', 'unreadable input through the entry: deny');
+});
+
+test('fix round 1, M-1: below the Node floor the consent hook prints a deny and exits 0', () => {
+  const old = 'data:text/javascript,Object.defineProperty(process.versions,"node",{value:"24.1.0"});Object.defineProperty(process,"version",{value:"v24.1.0"})';
+  const r = viaEntry(bash('ls'), { pre: ['--import', old] });
+  assert.equal(r.status, 0); assert.equal(r.stderr, '');
+  const o = JSON.parse(r.stdout) as Out;
+  assert.equal(decision(o), 'deny'); assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /needs Node >= 26\.0/);
+});
+
+test('fix round 1, M-3: a target that is not written out says the site is decided when the command runs', () => {
+  for (const c of ['plangraph setup trust $SITE', 'plangraph setup trust "$(cat site.txt)"']) {
+    const r = decide(bash(c)).hookSpecificOutput?.permissionDecisionReason ?? '';
+    assert.match(r, /decided only when the command runs/, c);
+  }
+  assert.match(decide(bash('echo "plangraph setup trust x" | bash')).hookSpecificOutput?.permissionDecisionReason ?? '', /a site this command does not name/);
+});
+
+test('fix round 1, M-2: a MultiEdit into the trust directory asks', () => {
+  assert.equal(decision(decide(JSON.stringify({ tool_name: 'MultiEdit', tool_input: { file_path: path.join(home, 'cfg', 'jira-sites.json'), edits: [] }, cwd: '/w', permission_mode: 'default' }))), 'ask');
 });

@@ -30,6 +30,6 @@ Matcher `Bash|Write|Edit|NotebookEdit` is valid (letters, digits, `_`, `-`, spac
 
 ## Manual proof still owed (owner, VS Code)
 
-Install the local plugin and ask Claude to run `plangraph setup trust jira:fake.example`. Expected: a permission dialog showing the site and the repository folder; Deny blocks, Allow runs. Also try a session in bypass mode and expect the hook's deny message. Record what was seen below.
+Install the local plugin and ask Claude to run `plangraph setup trust jira:fake.example`. Expected: a permission dialog showing the site and the repository folder; Deny blocks, Allow runs. Also try a session in bypass mode and expect the hook's deny message. Repeat in `auto` mode and in `dontAsk` mode: both are expected to show the hook's deny message ("switch to a mode that asks, then retry"), since the hook counts only `default`, `plan` and `acceptEdits` as modes that ask. Not run yet. Record what was seen below.
 
 - Result: not yet recorded.

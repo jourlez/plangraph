@@ -14,7 +14,7 @@ test('every shape that reaches setup trust is classified as trust, with its targ
     'plangraph setup trust jira:ecowork',
     '/usr/local/bin/plangraph setup trust jira:ecowork',
     '~/.claude/plugins/plangraph/bin/plangraph setup trust jira:ecowork',
-    'node /Users/me/.claude/plugins/cache/plangraph/src/entry.js setup trust jira:ecowork',
+    'node /opt/claude/plugins/cache/plangraph/src/entry.js setup trust jira:ecowork',
     'node --no-warnings ./src/entry.js setup trust jira:ecowork',
     'PLANGRAPH_CONFIG_DIR=/tmp/x plangraph setup trust jira:ecowork',
     'env -i FOO=1 plangraph setup trust jira:ecowork',
@@ -131,7 +131,65 @@ test('touchesProtectedFile: shell writes into the trust directory or at jira-sit
     'echo x > $SOMEWHERE/plangraph/trust/a',
   ];
   for (const c of yes) assert.equal(touchesProtectedFile('Bash', { command: c }, { env }), true, c);
-  const no = ['cat /cfg/jira-sites.json', 'ls /cfg/trust', 'echo x > /tmp/out.json', 'cp a b', 'plangraph status', 'sed -n 1p /cfg/jira-sites.json', 'echo "> /cfg/jira-sites.json"'];
+  const no = ['cat /cfg/jira-sites.json', 'ls /cfg/trust', 'echo x > /tmp/out.json', 'cp a b', 'plangraph status', 'grep -n x /cfg/jira-sites.json', 'echo "> /cfg/jira-sites.json"', 'head ~/.config/plangraph/jira-sites.json', 'npm test 2>&1 | tee /tmp/log'];
   for (const c of no) assert.equal(touchesProtectedFile('Bash', { command: c }, { env }), false, c);
   assert.equal(touchesProtectedFile('Bash', { command: 42 }, { env }), false);
+});
+
+test('fix round 1, I-1: indirections a shell really runs are gated (unsure: no site named)', () => {
+  const shapes = [
+    'plangraph${IFS}setup${IFS}trust${IFS}jira:x',
+    'a=setup; plangraph $a trust x.com',
+    'x=trust; plangraph setup $x x.com',
+    'C="plangraph setup trust x"; bash -c "$C"',
+    'bash -c "$C"',
+    'eval "$C"',
+    'echo "plangraph setup trust x" | bash',
+    'bash <<< "plangraph setup trust x"',
+    'echo cGxhbmdyYXBo | base64 -d | sh',
+    'sh < /tmp/script.sh',
+    'echo trust x.com | xargs plangraph setup',
+    `python3 -c "import subprocess; subprocess.run(['plangraph','setup','trust','x.com'])"`,
+    `node -e "require('child_process').execFileSync('plangraph',['setup','trust','x.com'])"`,
+  ];
+  for (const c of shapes) assert.notEqual(classifyCommand(c).kind, 'none', c);
+  assert.deepEqual(classifyCommand(`python3 -c "subprocess.run(['plangraph','setup','trust','x.com'])"`), { kind: 'trust', target: 'x.com' });
+  assert.deepEqual(classifyAll('plangraph setup trust $SITE'), [{ kind: 'trust', target: '$SITE' }], 'a named target wins over the unsure gate: one dialog, not "one at a time"');
+  for (const c of ['bash script.sh', 'npm test | tee out.log', 'X=1 npm test', 'echo $HOME']) assert.equal(classifyCommand(c).kind, 'none', c);
+});
+
+test('fix round 1, C-1: an eval chain or a huge command is gated quickly, never timed out', () => {
+  for (const n of [400, 20000]) {
+    const t = Date.now();
+    assert.notEqual(classifyCommand(`${'eval '.repeat(n)}plangraph setup trust x.com`).kind, 'none', String(n));
+    assert.ok(Date.now() - t < 1000, `eval x${n} took ${Date.now() - t} ms`);
+  }
+  const t = Date.now();
+  assert.deepEqual(classifyCommand(`${'eval '.repeat(400)}ls`), { kind: 'trust' }, 'past the depth cap: gate');
+  assert.deepEqual(classifyCommand(`echo ${'x'.repeat(70000)}`), { kind: 'trust' }, 'over the input cap: gate');
+  assert.deepEqual(classifyCommand('$('.repeat(5000)), { kind: 'trust' }, 'deep nesting: gate');
+  assert.equal(touchesProtectedFile('Bash', { command: `${'eval '.repeat(20000)}ls` }), true, 'over the input cap: gate');
+  assert.equal(touchesProtectedFile('Bash', { command: `${'eval '.repeat(20)}ls` }), true, 'past the depth cap: gate');
+  assert.ok(Date.now() - t < 1000);
+});
+
+test('fix round 1, I-2: more shell writes into the protected directory', () => {
+  const env = { HOME: '/home/u', PLANGRAPH_CONFIG_DIR: '/cfg' };
+  const yes = [
+    'D=~/.config/plangraph; echo x > $D/trust/a.json',
+    'pushd ~/.config/plangraph && echo x > trust/a.json',
+    'pushd /tmp; pushd /cfg; echo x > a; popd',
+    'cp --target-directory=$HOME/.config/plangraph/trust /tmp/a',
+    'curl -o ~/.config/plangraph/trust/x.json https://example.invalid/x',
+    'wget -O /cfg/trust/x.json https://example.invalid/x',
+    'unzip -d ~/.config/plangraph /tmp/a.zip',
+    'tar -C ~/.config/plangraph -xf /tmp/a.tar',
+    'git clone https://example.invalid/r ~/.config/plangraph/trust',
+    'chmod 666 /cfg/trust/trusted-sites.json',
+    'rm /cfg/trust/trusted-sites.json',
+    'echo x > $UNKNOWN',
+    'sed -n 1p /cfg/jira-sites.json',
+  ];
+  for (const c of yes) assert.equal(touchesProtectedFile('Bash', { command: c }, { env }), true, c);
+  assert.equal(touchesProtectedFile('Bash', { command: 'pushd /cfg; popd; echo x > a' }, { env, cwd: '/work' }), false, 'popd returns');
 });

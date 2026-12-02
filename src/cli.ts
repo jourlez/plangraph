@@ -128,8 +128,6 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
     if (hook && code !== EXIT.OK) return EXIT.OK;
   } catch (e) {
     if (hook) return EXIT.OK;
-    // The PreToolUse consent hook fails closed: an error before it runs (a bad option, a context that cannot be built) prints its deny answer.
-    if (name === 'maintain consent-hook') { io.out((await import('./commands/consent.ts')).consentHook('')); return EXIT.OK; }
     code = exitCodeOf(e);
     if (e instanceof FormatError) e.message = relDir(shown, e.message); // doctor: lib format errors thrown by the command itself
     const lines = errorLines(e, { command, root: shown?.root }), message = (lines[0] ?? '').replace(/^error: /, '');

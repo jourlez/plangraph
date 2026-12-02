@@ -365,7 +365,7 @@ Everything runs as you, unsandboxed, with your permissions. Read the code before
 |---|---|---|---|
 | `node src/entry.js maintain card --if-present --refresh` (timeout 10 s) | the plugin's SessionStart hook | session start, resume, clear, compact and fork, while the plugin is enabled; prints nothing unless the option `card` is `auto` (default `off`) | none |
 | `node src/entry.js maintain hook` (timeout 5 s) | the plugin's UserPromptSubmit hook | each prompt, while the plugin is enabled; exits silently at once unless the option `prompt_hook` is `on` (default `off`); when on, prints at most 200 tokens, once per session per ticket | none |
-| `node src/entry.js maintain consent-hook` (timeout 5 s) | the plugin's PreToolUse hook (Bash, Write, Edit, NotebookEdit) | before each such tool call, while the plugin is enabled; prints `{}` unless the call grants trust, approves an alias, connects a site or writes a trust file, then asks you in Claude Code's permission dialog (denies in `bypassPermissions` or when no mode is named) | none |
+| `node src/entry.js maintain consent-hook` (timeout 5 s) | the plugin's PreToolUse hook (Bash, Write, Edit, MultiEdit, NotebookEdit) | before each such tool call, while the plugin is enabled; prints `{}` unless the call grants trust, approves an alias, connects a site or writes a trust file, then asks you in Claude Code's permission dialog; it denies instead in any mode but `default`, `plan` and `acceptEdits` (so in `auto`, `dontAsk`, `bypassPermissions`, with no mode named, and in any mode it does not know) | none |
 | `plangraph`, `plangraph-solve-run` (in `bin/`, on the Bash PATH in Claude Code sessions) | you, or Claude through the Bash tool | when run | none, except the rows below |
 | `git`, with an argument list and no shell | `plangraph` (for example `setup init`, `setup takeover`, `ingest git`, `setup doctor`, `check --stale`, `record fingerprints`, `maintain units`, `ingest plan`) | when those commands run | none |
 | `uv --version` | `plangraph setup doctor` | when run | none |
@@ -471,7 +471,7 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 | `plangraph maintain units` | audit units (bundles plus input lists) for agents, with a cost preview; `--bundle` prints one ticket per section instead | `--stale` or `--keys A,B`, `--size N`, `--text DIR`, `--out DIR`, `--jira SNAPSHOT`, `--bundle KEY...` | file |
 | `plangraph maintain card` | write or print the short plan summary for a session start | `--write` (`CARD.md`), `--line` (one line), `--refresh` | file |
 | `plangraph maintain hook` | the UserPromptSubmit hook: reads the hook JSON on stdin and prints owner and blockers of a ticket named in the prompt, once per session, at most 200 tokens | | file |
-| `plangraph maintain consent-hook` | the PreToolUse hook: reads the hook JSON on stdin and asks the person (Claude Code's permission dialog) before trust is granted, an alias approved, a site connected or a trust file written; denies when the permission mode cannot ask | | none |
+| `plangraph maintain consent-hook` | the PreToolUse hook: reads the hook JSON on stdin and asks the person (Claude Code's permission dialog) before trust is granted, an alias approved, a site connected or a trust file written; denies in any mode but `default`, `plan` and `acceptEdits`, including a mode it does not know | | none |
 
 **Help.** `plangraph explain [COMMAND]` prints what each command does, from the registry: options, arguments, what it writes, exit codes. It writes nothing.
 
