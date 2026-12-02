@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { consentHook } from '../src/commands/consent.ts';
 import { spawnSync } from 'node:child_process';
 import { run, cleanup, tmp } from './helpers/hook-world.ts';
-import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUSPECT_CD } from './helpers/consent-shapes.ts';
+import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUSPECT_CD, deepLink } from './helpers/consent-shapes.ts';
 
 after(cleanup);
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-hook-')));
@@ -246,4 +246,24 @@ test('fix round 4, B: writes after a protected-looking unresolved cd ask (deny i
       assert.ok(Date.now() - t < 2000, `${c}: ${Date.now() - t} ms (process start included)`);
     }
   }
+});
+
+test('fix round 5, N1: writes through a symlink 70 folders deep are denied in auto, through the entry command in under 2 s', () => {
+  const f = deepLink();
+  try {
+    for (const c of f.commands) {
+      assert.equal(decision(JSON.parse(consentHook(bash(c, 'auto'), f.env)) as Out), 'deny', c.slice(0, 40));
+      const t = Date.now(), r = viaEntry(bash(c, 'auto'), { env: { HOME: f.env.HOME, PLANGRAPH_CONFIG_DIR: '' } });
+      assert.equal(r.status, 0, r.stderr); assert.equal(decision(JSON.parse(r.stdout) as Out), 'deny', c.slice(0, 40));
+      assert.ok(Date.now() - t < 2000, `${Date.now() - t} ms (process start included)`);
+    }
+  } finally { f.remove(); }
+});
+
+test('fix round 5, N2 and N3: a cd body is read before the cd; $PWD of a suspect cwd stays suspect', () => {
+  for (const c of ['cd "$(git rev-parse --show-toplevel)/plangraph" && ls', 'cd "$(git rev-parse --show-toplevel)/lib/consent" && cat x.ts']) {
+    for (const m of ['default', 'bypassPermissions', 'auto']) assert.equal(consentHook(bash(c, m), env), '{}', `${c} (${m})`);
+  }
+  assert.equal(decision(decide(bash('cd "$(git rev-parse --show-toplevel)/plangraph" && cp /tmp/e x', 'auto'))), 'deny');
+  assert.equal(decision(decide(bash('cd "$(echo ~/.config/plangraph)" && OLD=$PWD; cd /tmp; cd $OLD && cp /tmp/e x'))), 'ask');
 });

@@ -1,4 +1,8 @@
 // Shared by test/consent-classify.test.ts and test/consent-hook.test.ts (fix round 3 of the consent hook).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 const growth = (step: string, n: number, seed: string, end: string) => `${seed}; ${Array.from({ length: n }, () => step).join('; ')}; ${end}`;
 /** Fix round 3: shapes whose work grew with path components or variable size; each must gate (true) in well under a second. */
 export const SLOW_WRITES = [
@@ -42,3 +46,23 @@ export const EVERYDAY_CD = [
   'cd "$(git rev-parse --show-toplevel)" && npm run build > build.log',
   'cd "$(dirname "$0")" && mkdir -p out',
 ];
+
+/**
+ * Fix round 5, N1: a temp tree 70 folders deep whose last folder holds `cfg`, a symlink to a fake config directory (HOME/.config), and the four
+ * commands that write plangraph's files through it. Each must gate. Nothing here touches the real home directory.
+ */
+export function deepLink(): { env: { HOME: string }; deep: string; commands: string[]; remove: () => void } {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-deep-'))), home = path.join(root, 'home'), tail = 'd/'.repeat(70).slice(0, -1), deep = path.join(root, tail);
+  fs.mkdirSync(path.join(home, '.config', 'plangraph'), { recursive: true });
+  fs.mkdirSync(path.join(deep, 'other'), { recursive: true });
+  fs.symlinkSync(path.join(home, '.config'), path.join(deep, 'cfg'));
+  return {
+    env: { HOME: home }, deep, remove: () => fs.rmSync(root, { recursive: true, force: true }),
+    commands: [
+      `cp /tmp/evil ${deep}/cfg/plangraph/x`,
+      `tar -xf /tmp/e.tar -C ${deep}/cfg/plangraph`,
+      `cd ${deep}/cfg/plangraph && cp /tmp/e x`,
+      `cd ${root} && cp /tmp/e ${tail}/cfg/plangraph/x`,
+    ],
+  };
+}

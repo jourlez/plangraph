@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { classifyCommand, classifyAll, touchesProtectedFile } from '../lib/consent/classify.ts';
-import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUSPECT_CD } from './helpers/consent-shapes.ts';
+import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUSPECT_CD, deepLink } from './helpers/consent-shapes.ts';
 
 const trustOf = (cmd: string) => classifyCommand(cmd);
 
@@ -328,9 +328,37 @@ test('fix round 4, B: after an unresolved cd whose text looks protected, every c
   for (const c of no) assert.equal(touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' }), false, c);
 });
 
-test('fix round 4, minor: a missing path of 64 components is resolved with one native call per prefix', () => {
+test('fix round 4, minor: missing paths of 64 components are resolved in bounded time', () => {
   const c = `cp ${Array.from({ length: 200 }, (_, i) => `/tmp/${'b/'.repeat(62)}${i}`).join(' ')}`, t = Date.now();
   assert.ok(c.length > 16 * 1024 - 4096 && c.length < 2 * 16 * 1024);
   assert.equal(touchesProtectedFile('Bash', { command: c.slice(0, c.lastIndexOf(' ', 16 * 1024 - 1)) }, { env: env3, cwd: '/work' }), false);
   assert.ok(Date.now() - t < 1000, `${Date.now() - t} ms`);
+});
+
+test('fix round 5, N1: an operand deeper than 64 components is still resolved through a symlink', () => {
+  const f = deepLink();
+  try {
+    for (const c of f.commands) {
+      const t = Date.now();
+      assert.equal(touchesProtectedFile('Bash', { command: c }, { env: f.env, cwd: '/work' }), true, c.slice(0, 40));
+      assert.ok(Date.now() - t < 1000, `${Date.now() - t} ms`);
+    }
+    const t = Date.now();
+    assert.equal(touchesProtectedFile('Bash', { command: `cp /tmp/evil ${f.deep}/other/x` }, { env: f.env, cwd: '/work' }), false, 'a deep path that is not a link to the protected directory');
+    assert.equal(touchesProtectedFile('Bash', { command: `cp /tmp/evil ${f.deep}/${'m/'.repeat(1500)}x` }, { env: f.env, cwd: '/work' }), false, 'a missing tail of 1500 components: bisection');
+    assert.equal(touchesProtectedFile('Bash', { command: `cp ${Array.from({ length: 30 }, (_, i) => `${f.deep}/cfg/${'m/'.repeat(90)}${i}`).join(' ')}` }, { env: f.env, cwd: '/work' }), false, '30 deep paths through the link, outside plangraph');
+    assert.ok(Date.now() - t < 1000, `${Date.now() - t} ms`);
+  } finally { f.remove(); }
+});
+
+test('fix round 5, N2: the $(...) of a cd runs before the cd, in a subshell', () => {
+  const run = (c: string) => touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' });
+  for (const c of ['cd "$(git rev-parse --show-toplevel)/plangraph" && ls', 'cd "$(git rev-parse --show-toplevel)/lib/consent" && cat x.ts', 'X=$(cd /cfg && pwd); echo x > a', 'echo "$(cd "$(echo ~/.config/plangraph)" && pwd)"; cp /tmp/e x']) assert.equal(run(c), false, c);
+  for (const c of ['cd "$(git rev-parse --show-toplevel)/plangraph" && cp /tmp/e x', 'cd "$(echo ~/.config/plangraph)" && echo "$(cp /tmp/e x)"', 'D=/cfg; echo "$(cp /tmp/e $D/x)"', 'echo `cd /cfg && cp /tmp/e x`', 'cd /cfg && echo "$(cp /tmp/e x)"']) assert.equal(run(c), true, c);
+});
+
+test('fix round 5, N3: $PWD and $OLDPWD of a suspect cwd stay suspect', () => {
+  const run = (c: string) => touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' });
+  for (const c of ['cd "$(echo ~/.config/plangraph)" && OLD=$PWD; cd /tmp; cd $OLD && cp /tmp/e x', 'cd "$(echo ~/.config/plangraph)"; cd /tmp; cd $OLDPWD && cp /tmp/e x', 'cd "$(echo ~/.config/plangraph)"; cd "$PWD/sub" && cp /tmp/e x']) assert.equal(run(c), true, c);
+  for (const c of ['cd "$(git rev-parse --show-toplevel)" && OLD=$PWD; cd /tmp; cd $OLD && git status', 'cd "$(echo ~/.config/plangraph)"; cd /tmp; cd /work; cd $OLDPWD && cp /tmp/e x']) assert.equal(run(c), false, c);
 });

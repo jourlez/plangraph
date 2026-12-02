@@ -2,7 +2,8 @@
 // `;` `&&` `||` `|` `&` newlines, subshells, redirections, `$(...)` and backtick bodies) without expanding anything. All work for one command
 // (lexing, the strings run by eval/bash -c/env -S, every path check in classify.ts) spends from ONE Budget: a step count (deterministic) and a
 // wall-clock deadline. When either runs out, spend() throws and the caller gates (ask): a hostile command can never time the hook out.
-export interface Seg { words: string[]; redirs: Array<{ op: string; target: string }>; piped: boolean }
+/** One simple command. `subs`: the `$(...)` and backtick bodies written in it (a shell runs them before the command itself). */
+export interface Seg { words: string[]; redirs: Array<{ op: string; target: string }>; piped: boolean; subs: string[] }
 
 export const SHELLS = /^(?:sh|bash|zsh|dash|ksh|mksh|ash|fish|su)$/;
 const STRING_RUNNERS = /^(?:watch|script|tmux|screen|parallel|flock)$/; // run a command given as one string
@@ -23,10 +24,10 @@ export class Budget {
 export function lex(src: string, budget: Budget): { segs: Seg[]; nested: string[] } {
   budget.spend(src.length + 1);
   const segs: Seg[] = [], nested: string[] = [], n = src.length;
-  let seg: Seg = { words: [], redirs: [], piped: false }, cur = '', has = false, op: string | null = null, i = 0;
+  let seg: Seg = { words: [], redirs: [], piped: false, subs: [] }, cur = '', has = false, op: string | null = null, i = 0;
   const endWord = () => { if (has) { if (op) seg.redirs.push({ op, target: cur }); else seg.words.push(cur); op = null; } cur = ''; has = false; };
-  const endSeg = (toPipe = false) => { endWord(); op = null; if (seg.words.length || seg.redirs.length) segs.push(seg); seg = { words: [], redirs: [], piped: toPipe }; };
-  const sub = (from: number, close: (s: string, at: number) => number, skip: number) => { const e = close(src, from + skip); budget.spend(e - from); /* the scan for the closing bracket */ nested.push(src.slice(from + skip, e)); cur += src.slice(from, e + 1); has = true; return e + 1; };
+  const endSeg = (toPipe = false) => { endWord(); op = null; if (seg.words.length || seg.redirs.length) segs.push(seg); seg = { words: [], redirs: [], piped: toPipe, subs: [] }; };
+  const sub = (from: number, close: (s: string, at: number) => number, skip: number) => { const e = close(src, from + skip); budget.spend(e - from); /* the scan for the closing bracket */ nested.push(src.slice(from + skip, e)); seg.subs.push(src.slice(from + skip, e)); cur += src.slice(from, e + 1); has = true; return e + 1; };
   while (i < n) {
     const c = src[i] as string, d = src[i + 1];
     if (c === "'") { const j = src.indexOf("'", i + 1), e = j < 0 ? n : j; cur += src.slice(i + 1, e); has = true; i = e + 1; continue; }
