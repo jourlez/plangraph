@@ -124,7 +124,7 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
       fault?.('config');
       if (plan.cfgText !== null) { writeState(ctx, plan.cfgFile, plan.cfgText); said.push(`${oneLine(path.relative(ctx.root, plan.cfgFile), 200)}: the jira block now holds only ${holds} (no host, no query, no credentials)`); }
       else said.push(`${oneLine(path.relative(ctx.root, plan.cfgFile), 200)}: the jira block already holds only ${holds}; unchanged`);
-      if (!/\.atlassian\.net$/.test(s.target.split(':')[1] as string)) said.push(`${s.target.slice(5)} is not an *.atlassian.net site: the alias is recorded as Data Center, which ingest jira pull reads (with PLANGRAPH_JIRA_DC_HOSTS) but ingest fetch does not support`);
+      if (!/\.atlassian\.net$/.test(s.target.split(':')[1] as string)) said.push(`${s.target.slice(5)} is not an *.atlassian.net site: the alias is recorded as Data Center, which ingest jira pull reads (inside Claude Code because this alias names the host; in a terminal or CI the host must also be in PLANGRAPH_JIRA_DC_HOSTS) but ingest fetch does not support`);
     }
   } catch (e) {
     const left = undo.reverse().flatMap((u) => u()); // every file first,

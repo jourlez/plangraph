@@ -1,6 +1,7 @@
 // Credential isolation between Jira tenants, end to end: resolveTenant decides, getCredentialsFor binds, makeClient sends (a stub fetch counts
 // requests). GENERIC credentials (JIRA_EMAIL/JIRA_API_TOKEN, JIRA_OP_REF, the generic keychain item) must never reach a host chosen only by a
 // committed (untrusted) config, and a hostile auth.mode must be refused before any credential helper runs. Synthetic names only.
+import { outsideClaudeCode } from './helpers/outside-claude.ts';
 import { test } from 'node:test';
 import { proofFor } from './helpers/site-proof.ts';
 import assert from 'node:assert/strict';
@@ -163,7 +164,7 @@ test('plangraph ingest jira pull with no tenant configured runs no credential he
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-iso-cli-'))), bin = path.join(root, 'fakebin'), log = path.join(root, 'helper.log');
   fs.mkdirSync(bin);
   for (const h of ['op', 'security', 'secret-tool']) { fs.writeFileSync(path.join(bin, h), `#!/bin/sh\necho "${h} $*" >> '${log}'\nexit 1\n`); fs.chmodSync(path.join(bin, h), 0o755); }
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, HOME: root, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: path.join(root, '.data'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', JIRA_EMAIL: 'me@example.invalid', JIRA_OP_REF: 'op://Private/jira/generic', JIRA_API_TOKEN: '', ...cfgEnv() };
+  const env = { ...outsideClaudeCode(), PATH: `${bin}:${process.env.PATH ?? ''}`, HOME: root, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: path.join(root, '.data'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', JIRA_EMAIL: 'me@example.invalid', JIRA_OP_REF: 'op://Private/jira/generic', JIRA_API_TOKEN: '', ...cfgEnv() };
   try {
     execFileSync('git', ['init', '-q'], { cwd: root, env });
     const plangraph = path.join(import.meta.dirname, '../bin/plangraph');

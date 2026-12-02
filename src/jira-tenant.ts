@@ -11,7 +11,7 @@ import { gitCommonDir } from '../lib/gitsafe.ts';
 import { writeAtomicSafe } from '../lib/fsafe.ts';
 import { canonicalTarget, configRoot, isSiteProof, userConfigDir } from '../lib/fetch/trust.ts';
 import type { SiteProof } from '../lib/fetch/trust.ts';
-import { ignoredTrustLine, insideClaudeCode, trustVar } from '../lib/trustenv.ts';
+import { ignoredTrustLine, insideClaudeCode, interceptProblem, trustVar } from '../lib/trustenv.ts';
 
 /** The Jira settings of one project: the committed config.jira block with the user's `projects` entry laid over it. */
 export interface JiraSettings extends ProjectEntry {
@@ -262,7 +262,9 @@ function notTrusted(t: TenantResolution, env: Record<string, string | undefined>
  * or the organisation allowlist), and only for this tenant. A committed config alone (a cloud id, a host, an alias name) is never enough.
  * The credentials are bound to the tenant (lib/jira.ts getCredentialsFor). An empty tenant (no cloud id in scoped mode, no usable
  * base_url otherwise) is refused HERE, before any credential helper (op, security, secret-tool) runs: the client would refuse it anyway, so
- * running a helper first only leaks that a pull was tried. The error names what is missing and points to docs/JIRA.md.
+ * running a helper first only leaks that a pull was tried. The error names what is missing and points to docs/JIRA.md. The same holds for a
+ * base URL the client would refuse (a Data Center host that is not allowed) and, inside Claude Code, for a proxy or certificate variable
+ * (lib/trustenv.ts interceptProblem): both are refused before any helper.
  * @param t the decision of resolveTenant
  * @param proof what proveTrusted returned for `jira:<tenant>` (or `confluence:<tenant>/<space>`); null or anything else is refused (not_trusted)
  * @param opts exec and platform: test seams for the helper calls
@@ -280,6 +282,12 @@ export async function tenantCredentials(t: TenantResolution, proof: SiteProof | 
     throw new JiraError('bad_host', `base URL rejected: no host (see docs/JIRA.md)`);
   }
   if (!proofCovers(proof, t.tenant)) throw notTrusted(t, env); // the boundary: nothing below runs for a site that is not trusted
+  const intercept = interceptProblem(env); // inside Claude Code a proxy or certificate variable could read the token on its way
+  if (intercept !== null) throw new JiraError('bad_config', intercept);
+  // The host check the client makes (lib/jira/client.ts makeClient), made here first: no helper runs for a request that would be refused.
+  const DC_INSIDE = 'inside Claude Code a Data Center host is read only when your own registry names it for this repository (an approved alias or a projects entry: plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias <name>); PLANGRAPH_JIRA_DC_HOSTS is ignored there';
+  try { validateBase(baseUrl || (t.mode === AUTH_MODES.SCOPED ? 'https://api.atlassian.com' : ''), { mode: t.mode, ...hostLists(t, env), ...(insideClaudeCode(env) ? { dcRefusal: DC_INSIDE } : {}) }); }
+  catch (e) { throw new JiraError('bad_host', `${(e as Error).message} (see docs/JIRA.md)`); } // validateBase throws only JiraError bad_host
   const registry: Record<string, SiteEntry> = Object.create(null);
   if (t.entry) registry[t.tenant] = t.entry;
   return getCredentialsFor(t.tenant, { env, registry, allowGeneric: t.allowGeneric, ...opts });

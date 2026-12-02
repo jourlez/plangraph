@@ -191,7 +191,7 @@ test('ghRunner runs gh through execFile with the argv as given, never a shell, a
   const run = ghRunner(proofFor('github:a/b'), async (file, args, opts) => { seen.push({ file, args: [...args], opts: opts as Record<string, unknown> }); return { stdout: 'HTTP/2.0 200 OK\n\n[]', stderr: '' }; });
   const r = await run(['api', '--include', '--method', 'GET', 'repos/a/b/pulls?per_page=100']);
   assert.equal(r.code, 0);
-  assert.deepEqual([seen[0]?.file, seen[0]?.args], ['gh', ['api', '--include', '--method', 'GET', 'repos/a/b/pulls?per_page=100']]);
+  assert.deepEqual([seen[0]?.file, seen[0]?.args], ['gh', ['api', '--hostname', 'github.com', '--include', '--method', 'GET', 'repos/a/b/pulls?per_page=100']], 'the argv as given, with the host fixed');
   assert.notEqual(seen[0]?.opts.shell, true);
   for (const bad of [['api', '--method', 'POST', 'x'], ['api', '--include', '--method', 'GET', '-f', 'a=b', 'x'], ['auth', 'token'], ['api', '--include', '--method', 'GET', '--input', 'f', 'x'], ['api', 'x']]) {
     const e = await run(bad);

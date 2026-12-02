@@ -31,7 +31,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { canonicalTarget, trustFile } from '../fetch/trust.ts';
+import { accountHome, canonicalTarget, trustFile } from '../fetch/trust.ts';
 import { Budget, INTERPRETERS, SHELLS, base, dashC, innerCommands, inlineCode, lex, operand } from './shell.ts';
 import type { Seg } from './shell.ts';
 import { connectProblem, connectSubject } from './connect.ts';
@@ -314,7 +314,8 @@ export function classifyCommand(command: string): Classification {
 
 /** The directories whose contents decide where credentials go: the trust directory and every place the user config directory can be. */
 function protectedRoots(env: Env): string[] {
-  const home = env.HOME || os.homedir(), roots = [path.dirname(trustFile(env)), path.join(home, '.config', 'plangraph'), path.join(os.homedir(), '.config', 'plangraph')];
+  // the account home is the one lib/fetch/trust.ts configRoot anchors the fixed directory to (the operating system's, not $HOME)
+  const home = env.HOME || os.homedir(), roots = [path.dirname(trustFile(env)), path.join(home, '.config', 'plangraph'), path.join(accountHome(env) ?? home, '.config', 'plangraph')];
   if (env.PLANGRAPH_CONFIG_DIR) roots.push(path.resolve(env.PLANGRAPH_CONFIG_DIR));
   if (env.XDG_CONFIG_HOME) roots.push(path.join(path.resolve(env.XDG_CONFIG_HOME), 'plangraph'));
   if (env.CLAUDE_PLUGIN_DATA && path.isAbsolute(env.CLAUDE_PLUGIN_DATA)) roots.push(path.join(env.CLAUDE_PLUGIN_DATA, 'trust'));

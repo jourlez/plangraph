@@ -12,11 +12,11 @@ test('github() gives a runner that refuses a request that is not a plain GET', a
   const r = await run(['api', '--method', 'POST', 'x']);
   assert.equal(r.code, 126);
   assert.match(r.err, /refused/);
-  const ok = await ghRunner(proofFor('github:a/b'), async (file, args) => { assert.equal(file, 'gh'); assert.deepEqual(args.slice(0, 4), ['api', '--include', '--method', 'GET']); return { stdout: 'HTTP/2 200\n\n{}', stderr: '' }; })(['api', '--include', '--method', 'GET', 'repos/a/b/pulls']);
+  const ok = await ghRunner(proofFor('github:a/b'), async (file, args) => { assert.equal(file, 'gh'); assert.deepEqual(args.slice(0, 6), ['api', '--hostname', 'github.com', '--include', '--method', 'GET']); return { stdout: 'HTTP/2 200\n\n{}', stderr: '' }; })(['api', '--include', '--method', 'GET', 'repos/a/b/pulls']);
   assert.equal(ok.code, 0);
 });
 
-test('tenant() and runner() read the committed config; runner(proof) refuses without credentials', async () => {
+test('tenant() and runner() read the committed config; runner(proof) is memoized and refuses without credentials', async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-gap-run-')));
   try {
     let reads = 0;
@@ -27,7 +27,7 @@ test('tenant() and runner() read the committed config; runner(proof) refuses wit
     assert.ok(reads >= 1);
     if (tenant !== undefined) assert.equal(typeof tenant, 'string');
     const proof = proofFor('jira:cloud-1'), a = deps.atlassian.runner(proof), b = deps.atlassian.runner(proof);
+    assert.equal(a, b, 'the same promise');
     await assert.rejects(a);
-    await assert.rejects(b);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

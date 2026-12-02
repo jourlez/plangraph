@@ -1,5 +1,6 @@
 // lib/consent/classify.ts: which shell commands grant trust, approve an alias or connect a site, and which tool calls write plangraph's trust
 // files. Review Focus 2 (every command shape that reaches `setup trust` raises the dialog) and 5 (direct edits of the trust files are caught).
+import './helpers/account-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

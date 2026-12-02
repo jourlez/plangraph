@@ -354,7 +354,7 @@ test('a host outside atlassian.net is recorded as Data Center and the output say
   const root = repo(), env = envFor();
   const r = await run(['setup', 'connect', 'jira', '--host', 'jira.corp.example', '--alias', 'corp', '--jql', 'project = C'], root, env, { stdin: tty() });
   assert.equal(r.code, 0, r.text);
-  assert.match(r.out.join('\n'), /jira\.corp\.example is not an \*\.atlassian\.net site: the alias is recorded as Data Center, which ingest jira pull reads \(with PLANGRAPH_JIRA_DC_HOSTS\) but ingest fetch does not support/);
+  assert.match(r.out.join('\n'), /jira\.corp\.example is not an \*\.atlassian\.net site: the alias is recorded as Data Center, which ingest jira pull reads \(inside Claude Code because this alias names the host; in a terminal or CI the host must also be in PLANGRAPH_JIRA_DC_HOSTS\) but ingest fetch does not support/);
   assert.deepEqual(JSON.parse(fs.readFileSync(regOf(env), 'utf8')).aliases.corp.auth, { mode: 'datacenter' });
 });
 

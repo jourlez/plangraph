@@ -157,10 +157,10 @@ test('tenantCredentials: an empty tenant is refused before any helper, with the 
 test('tenantCredentials: the registry entry is bound to the tenant, generic credentials only when allowed; clientBase prefers the environment URL', async () => {
   const exec = async () => { throw new Error('no'); };
   const entry = { token_env: 'MY_T' };
-  const c = await tenantCredentials(hand({ tenant: 'acme.atlassian.net', mode: 'site-token', entry }), proofFor('jira:acme.atlassian.net'), { MY_T: 'tok-for-the-tenant-123', JIRA_EMAIL: 'a@b.co' }, { exec, platform: 'win32' });
+  const c = await tenantCredentials(hand({ tenant: 'acme.atlassian.net', mode: 'site-token', jira: { base_url: 'https://acme.atlassian.net' }, entry }), proofFor('jira:acme.atlassian.net'), { MY_T: 'tok-for-the-tenant-123', JIRA_EMAIL: 'a@b.co' }, { exec, platform: 'win32' });
   assert.equal(c.source, 'registry acme.atlassian.net:env');
-  await assert.rejects(() => tenantCredentials(hand({ tenant: 'acme.atlassian.net', mode: 'site-token', entry: null }), proofFor('jira:acme.atlassian.net'), { JIRA_EMAIL: 'a@b.co', JIRA_API_TOKEN: 'generic-token-12345' }, { exec, platform: 'win32' }), bad('no_credentials', /^no credentials bound to acme\.atlassian\.net/));
-  const g = await tenantCredentials(hand({ tenant: 'acme.atlassian.net', mode: 'site-token', allowGeneric: true }), proofFor('jira:acme.atlassian.net'), { JIRA_EMAIL: 'a@b.co', JIRA_API_TOKEN: 'generic-token-12345' }, { exec, platform: 'win32' });
+  await assert.rejects(() => tenantCredentials(hand({ tenant: 'acme.atlassian.net', mode: 'site-token', jira: { base_url: 'https://acme.atlassian.net' }, entry: null }), proofFor('jira:acme.atlassian.net'), { JIRA_EMAIL: 'a@b.co', JIRA_API_TOKEN: 'generic-token-12345' }, { exec, platform: 'win32' }), bad('no_credentials', /^no credentials bound to acme\.atlassian\.net/));
+  const g = await tenantCredentials(hand({ tenant: 'acme.atlassian.net', mode: 'site-token', jira: { base_url: 'https://acme.atlassian.net' }, allowGeneric: true }), proofFor('jira:acme.atlassian.net'), { JIRA_EMAIL: 'a@b.co', JIRA_API_TOKEN: 'generic-token-12345' }, { exec, platform: 'win32' });
   assert.equal(g.source, 'generic:env');
   const t = hand({ jira: { auth: { mode: 'site-token' }, cloud_id: 'c', base_url: 'https://file.example' } });
   assert.deepEqual(clientBase(t), { auth: { mode: 'site-token' }, cloudId: 'c', baseUrl: 'https://file.example', dcHosts: [], siteHosts: [] });

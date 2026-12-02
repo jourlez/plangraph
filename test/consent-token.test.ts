@@ -203,7 +203,8 @@ test('setup trust with a valid token trusts once; a reused, wrong-site, wrong-fo
 
 // ---- end to end: the hook as Claude Code runs it, then the rewritten command ----
 const ENTRY = fileURLToPath(new URL('../src/entry.js', import.meta.url));
-const node = (args: string[], cwd: string, env: Record<string, string>, input = '') => spawnSync(process.execPath, [ENTRY, ...args], { cwd, env, input, encoding: 'utf8', timeout: 30000 });
+const ACCOUNT_HOME = fileURLToPath(new URL('./helpers/account-home.ts', import.meta.url)); // the child's account home is its HOME (a temporary directory), never the real one
+const node = (args: string[], cwd: string, env: Record<string, string>, input = '') => spawnSync(process.execPath, ['--import', ACCOUNT_HOME, ENTRY, ...args], { cwd, env, input, encoding: 'utf8', timeout: 30000 });
 test('end to end: the hook mints and attaches a token, the rewritten command trusts once and fails the second time', () => {
   const { env, repo } = trustWorld();
   const t0 = Date.now(), h = node(['maintain', 'consent-hook'], repo, env, bash('plangraph setup trust jira:e2e.example', repo));

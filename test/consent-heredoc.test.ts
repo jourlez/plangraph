@@ -2,6 +2,7 @@
 // Claude Code writes (lib/consent/classify.ts withoutMessage); every other here-document is read as command lines, as before, so a gated
 // command hidden by any other here-document trick is asked about. The corpus (test/helpers/heredoc-corpus.ts) is the reviewers' generator:
 // 1,881 shapes checked against bash 5.3, bash 3.2 and zsh; here only the hook's answers are checked (no shell is run).
+import './helpers/account-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

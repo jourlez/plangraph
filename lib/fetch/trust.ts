@@ -38,6 +38,8 @@ let homeOf: (env: Env) => string | null = osHome;
  * using it needs code that already runs as the person. `null` puts the real one back.
  */
 export function setAccountHome(fn: ((env: Env) => string | null) | null): void { homeOf = fn ?? osHome; }
+/** The account home (see setAccountHome), or null when the operating system gives none. */
+export const accountHome = (env: Env = process.env): string | null => homeOf(env);
 
 /** The real path of `p`: of its deepest existing ancestor, then the remaining names (a path that does not exist yet still compares). */
 function realish(p: string): string {

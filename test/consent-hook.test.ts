@@ -3,6 +3,7 @@
 // { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask" | "deny", permissionDecisionReason } }, or {} to stay out of the way.
 // Review Focus 3: a permission mode that cannot ask (bypassPermissions, or none named) gets a deny with an instruction, never a silent allow.
 // Fail closed: input that cannot be read is denied with a reason.
+import './helpers/account-home.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -139,8 +140,9 @@ test('a terminal on stdin is read as no input: deny', async () => {
 
 const ENTRY = fileURLToPath(new URL('../src/entry.js', import.meta.url));
 /** The hook as Claude Code runs it: node src/entry.js maintain consent-hook, the JSON on stdin. */
+const ACCOUNT_HOME = fileURLToPath(new URL('./helpers/account-home.ts', import.meta.url)); // the child's account home is its HOME (a temporary directory), never the real one
 const viaEntry = (stdin: string, opts: { cwd?: string; env?: Record<string, string>; pre?: string[] } = {}) =>
-  spawnSync(process.execPath, [...(opts.pre ?? []), ENTRY, 'maintain', 'consent-hook'], { input: stdin, encoding: 'utf8', cwd: opts.cwd ?? home, timeout: 20000, env: { PATH: process.env.PATH ?? '', HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, 'cfg'), ...(opts.env ?? {}) } });
+  spawnSync(process.execPath, ['--import', ACCOUNT_HOME, ...(opts.pre ?? []), ENTRY, 'maintain', 'consent-hook'], { input: stdin, encoding: 'utf8', cwd: opts.cwd ?? home, timeout: 20000, env: { PATH: process.env.PATH ?? '', HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, 'cfg'), ...(opts.env ?? {}) } });
 
 test('fix round 1, C-1: an eval chain through the entry command answers ask within a second', () => {
   for (const n of [400, 20000]) {

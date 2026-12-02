@@ -183,7 +183,8 @@ const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'credbin-'));
 after(() => fs.rmSync(bin, { recursive: true, force: true }));
 const fakeOp = (script: string) => { fs.writeFileSync(path.join(bin, 'op'), `#!/bin/sh\n${script}\n`, { mode: 0o755 }); };
 const withPath = async <T>(fn: () => Promise<T>): Promise<T> => { const old = process.env.PATH; process.env.PATH = `${bin}${path.delimiter}${old}`; try { return await fn(); } finally { process.env.PATH = old; } };
-const viaOp = () => getCredentials({ env: { JIRA_OP_REF: 'op://v/i/f' }, platform: 'win32' });
+// the helper is found on the PATH of the environment the call is given (lib/childenv.ts builds the child's environment from it), not on the ambient one
+const viaOp = () => getCredentials({ env: { JIRA_OP_REF: 'op://v/i/f', PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` }, platform: 'win32' });
 
 test('the default helper runner returns what the helper prints and runs it with its arguments', { skip: !posix }, async () => {
   fakeOp(`[ "$1" = read ] && [ "$2" = "op://v/i/f" ] && printf 'run@example.invalid:${TOK}'`);

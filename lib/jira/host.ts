@@ -28,7 +28,7 @@ export function validateBase(url: unknown, opts: ValidateOptions = {}): Validate
   const host = u.hostname; let kind: ValidatedBase['kind'];
   if (loop) kind = 'loopback';
   else if (opts.mode === AUTH_MODES.DATACENTER) {
-    if (!parseDcHosts(opts.dcHosts).has(u.host)) fail('host is not in the user-level Data Center allowlist (PLANGRAPH_JIRA_DC_HOSTS)');
+    if (!parseDcHosts(opts.dcHosts).has(u.host)) fail(opts.dcRefusal ?? 'host is not in the user-level Data Center allowlist (PLANGRAPH_JIRA_DC_HOSTS)');
     kind = 'datacenter';
   } else {
     if (/(^|\.)xn--/.test(host)) fail('punycode (xn--) host label'); // never rely on the URL parser: newer Node versions accept some malformed punycode that older ones rejected

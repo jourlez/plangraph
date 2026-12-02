@@ -16,7 +16,7 @@ import { main } from '../src/cli.ts';
 import { makeContext } from '../src/context.ts';
 import { JiraError } from '../lib/jira.ts';
 import type { Exec, FetchLike } from '../lib/jira.ts';
-import { canonicalTarget, configRoot, isSiteProof, isTrusted, proveTrusted, trust, trustFile, trustProblems } from '../lib/fetch/trust.ts';
+import { canonicalTarget, configRoot, isSiteProof, isTrusted, proveTrusted, setAccountHome, trust, trustFile, trustProblems } from '../lib/fetch/trust.ts';
 import { readAllowlist, ALLOWLIST_FILE } from '../lib/fetch/allowlist.ts';
 import { mintConsentToken, consumeConsentToken } from '../lib/consent/token.ts';
 import { ignoredTrustLine, insideClaudeCode, trustVar, TRUST_VARS } from '../lib/trustenv.ts';
@@ -170,7 +170,7 @@ test('P1: ingest fetch hands each runner the proof of the target it gated, and t
 });
 
 // ---------------------------------------------------------------- P2: the environment inside Claude Code
-const CC = [{ CLAUDECODE: '1' }, { CLAUDE_CODE_ENTRYPOINT: 'cli' }, { CLAUDE_CODE_SSE_PORT: '1' }];
+const CC = [{ CLAUDECODE: '1' }, { CLAUDE_CODE_ENTRYPOINT: 'cli' }]; // the two markers of a session (lib/trustenv.ts insideClaudeCode)
 
 test('P2: PLANGRAPH_ALLOWED_SITES is honoured outside Claude Code and ignored inside it, with one line that says so', () => {
   const env = home(undefined, { PLANGRAPH_ALLOWED_SITES: 'jira:ci.atlassian.net, github:acme/app' });
@@ -318,16 +318,23 @@ test('the config-dir rule: the fixed directory is <account home>/.config/plangra
   trust('jira:linked.atlassian.net', linked); assert.equal(isTrusted('jira:linked.atlassian.net', linked), true);
 });
 
-test('the config-dir rule: with the real account home, a temporary HOME or config dir is refused inside Claude Code (no file of the real one is read)', () => {
-  // A child process without the test seam: the account home is the operating system's. The environment names temporary directories, so the
-  // rule refuses them; the real directory is only named in the message, never opened.
-  const h = tmp(), script = `import { configRoot, isTrusted } from ${JSON.stringify(path.join(ROOT, 'lib/fetch/trust.ts'))}; const r = configRoot(process.env); console.log(JSON.stringify({ refused: r.problem !== null, trusted: isTrusted('jira:x.example', process.env) }));`;
+test('the config-dir rule: the anchor is the account home, not HOME: a HOME (or config dir) elsewhere is refused inside Claude Code', () => {
+  const account = tmp(), h = tmp();
   fs.mkdirSync(path.join(h, 'cfg', 'trust'), { recursive: true, mode: 0o700 });
   fs.writeFileSync(path.join(h, 'cfg', 'trust', 'trusted-sites.json'), JSON.stringify({ targets: ['jira:x.example'] }), { mode: 0o600 });
-  const child = (env: Record<string, string>) => JSON.parse(spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', ...env } }).stdout || '{}');
-  assert.deepEqual(child({ HOME: h, PLANGRAPH_CONFIG_DIR: path.join(h, 'cfg') }), { refused: false, trusted: true });
-  assert.deepEqual(child({ HOME: h, PLANGRAPH_CONFIG_DIR: path.join(h, 'cfg'), CLAUDECODE: '1' }), { refused: true, trusted: false });
-  assert.deepEqual(child({ HOME: h, XDG_CONFIG_HOME: h, CLAUDE_CODE_ENTRYPOINT: 'cli' }).refused, true);
+  setAccountHome(() => account); // the account's home is one directory, the environment names another (in process: the real one is never touched)
+  try {
+    const outside = { HOME: h, PLANGRAPH_CONFIG_DIR: path.join(h, 'cfg') };
+    assert.deepEqual([configRoot(outside).problem, isTrusted('jira:x.example', outside)], [null, true]);
+    for (const cc of CC) {
+      assert.match(configRoot({ ...outside, ...cc }).problem ?? '', new RegExp(`only in ${path.join(account, '.config', 'plangraph').replace(/[.]/g, '\\.')};`));
+      assert.equal(isTrusted('jira:x.example', { ...outside, ...cc }), false);
+      assert.notEqual(configRoot({ HOME: h, XDG_CONFIG_HOME: h, ...cc }).problem, null);
+      assert.notEqual(configRoot({ HOME: h, ...cc }).problem, null, 'HOME alone does not move it either');
+    }
+    setAccountHome(() => null);
+    assert.match(configRoot({ ...outside, CLAUDECODE: '1' }).problem ?? '', /home directory of your account cannot be determined/);
+  } finally { setAccountHome((env) => env.HOME ?? null); }
 });
 
 // ---------------------------------------------------------------- layering: what keeps the boundary in one place

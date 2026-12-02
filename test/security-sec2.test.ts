@@ -88,7 +88,7 @@ const run = async (argv: string[], cwd: string, env: Record<string, string>, std
   return { code, text: [...out, ...err].join('\n'), err: err.join('\n') };
 };
 test('I1: doctor --fix --alias refuses inside Claude Code and writes nothing', async () => {
-  for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT']) {
+  for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT']) { // the two markers of a Claude Code session (lib/trustenv.ts insideClaudeCode)
     const root = repo(), c = cfgWith(root); fs.writeFileSync(c.file, JSON.stringify({ aliases: { work: { cloud_id: CLOUD, repos: [] } } }));
     const before = fs.readFileSync(c.file, 'utf8'); let reads = 0;
     const stdin: Stdin = { isTTY: true, read() { reads++; return CLOUD; }, readTty() { reads++; return CLOUD; } };

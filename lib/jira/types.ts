@@ -37,7 +37,7 @@ export interface ParsedRegistry { reg: Record<string, SiteEntry>; projects: Reco
 interface CredentialNames { emailVar?: string; tokenVar?: string; opVar?: string; opRef?: string | undefined; service?: string }
 export interface CredentialOptions { env?: Record<string, string | undefined>; exec?: Exec; platform?: string; names?: CredentialNames }
 
-export interface ValidateOptions { mode?: AuthMode; dcHosts?: unknown; siteHosts?: unknown; allowInsecureLocalhostForTests?: boolean }
+export interface ValidateOptions { /** what to say when a Data Center host is not in dcHosts (the caller knows where the list came from) */ dcRefusal?: string; mode?: AuthMode; dcHosts?: unknown; siteHosts?: unknown; allowInsecureLocalhostForTests?: boolean }
 export interface ValidatedBase { origin: string; host: string; kind: 'loopback' | 'datacenter' | 'gateway' | 'site'; basePath: string }
 
 /** A Jira answer before any check (one interface for every allowlisted endpoint: each caller reads its own fields and tests them). */
