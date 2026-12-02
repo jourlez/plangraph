@@ -9,6 +9,8 @@
 // It also gates (no site named, no token) a command that assigns a trust or credential-routing variable (TRUST_ENV below; HOME only when given
 // to plangraph) as a prefix, through env, export/declare/typeset/readonly/local, `printf -v` or `read`, in any nested string: such a value
 // grants trust or moves credentials with no `setup` command. Reading one (`echo $PLANGRAPH_ALLOWED_SITES`) is not gated.
+// Wrappers are looked through by one table (WRAPPER_TABLE: options, option values, leading operand, working directory); `launchctl setenv`
+// and a trust assignment carried as a word of any other command but git, gh or a reader count too. A wrapper outside the table is a known limit.
 // touchesProtectedFile finds tool calls that write plangraph's trust store, its user config directory (jira-sites.json, consent tokens) or any
 // file named jira-sites.json or trusted-sites.json. Neither function throws.
 // Known limits (best effort; the consent token makes such a hidden run fail closed, within its limits in lib/consent/token.ts): a command hidden in a file that is written first and
@@ -144,9 +146,17 @@ function envSetIn(words: readonly string[], whole: string): string | null {
     for (let i = 0; i < args.length; i++) { const w = args[i] as string, v = w === '-v' ? args[i + 1] ?? null : w.startsWith('-v') ? w.slice(2) : null; if (hit(v, false)) return v; }
     return null;
   }
-  if (/^(?:read|mapfile|readarray)$/.test(name)) { for (const w of args) if (!w.startsWith('-') && hit(w, false)) return w; }
+  if (/^(?:read|mapfile|readarray)$/.test(name)) { for (const w of args) if (!w.startsWith('-') && hit(w, false)) return w; return null; }
+  // launchd passes it to every process it starts later (`launchctl setenv NAME VALUE`)
+  if (name === 'launchctl') { const k = args.findIndex((w) => w === 'setenv' || w === 'export'); return k < 0 ? null : args.slice(k + 1).find((w) => TRUST_ENV.has(w)) ?? null; }
+  // Any other command that is not a known reader: a later word that assigns a trust variable may become an assignment where it runs
+  // (`mytool env X=v cmd`, `docker run -e X=v`, `ssh host "X=v cmd"`). Conservative: only the eight TRUST_ENV names, never HOME.
+  if (READERS.test(name) || BENIGN.test(name)) return null;
+  for (const w of args) { const v = assigned(w); if (v !== null && TRUST_ENV.has(v)) return v; }
   return null;
 }
+/** Commands whose arguments are text, never run as an assignment (a commit message that names a variable). */
+const BENIGN = /^(?:git|gh|man|which|type|help|unset)$/;
 
 function walk(src: string, depth: number, budget: Budget, whole = src): Classification[] {
   if (depth > MAX_DEPTH) { const g = gatedInline(src); return g.length ? g : [UNSURE]; }
@@ -322,42 +332,69 @@ function wordHits(w: string, sh: Shell, redirect = false): boolean {
   sh.seen.set(key, r);
   return r;
 }
-const WRAPPERS = /^(?:sudo|env|command|exec|nohup|time|nice|ionice|doas|xargs|timeout|stdbuf|\{|!|then|do|else|if|while|until)$/;
 const DECLARERS = /^(?:export|declare|local|readonly|typeset)$/;
-// Options of a wrapper that take the next word as their value (`env -u NAME`, `sudo -u USER`, `timeout -s SIG`): that word is not the command.
-// A cluster of short options takes a value when its last letter does (`sudo -Eu me`). `--opt=value` carries its own value.
-const WRAPPER_VALUE: Record<string, { short: string; long: RegExp }> = {
-  env: { short: 'uCPS', long: /^--(?:unset|chdir|split-string)$/ },
-  sudo: { short: 'ugCDhprtUT', long: /^--(?:user|group|chdir|host|prompt|role|type|other-user|close-from|command-timeout)$/ },
-  doas: { short: 'uC', long: /^$/ },
-  exec: { short: 'a', long: /^$/ },
+/**
+ * Commands that run the rest of their words as a command (`sudo -u me CMD`, `timeout 30 CMD`, `script -q /dev/null CMD`), with what their own
+ * options and operands look like, so the command word after them is found. `short`: short options whose next word is their value (a cluster
+ * takes a value when its last letter does: `sudo -Eu me`); `long`: long options that take the next word (`--opt=value` carries its own); `dash`:
+ * single-dash long options that take the next word (`arch -arch NAME`, `arch -e X=v`); `operand`: a leading operand before the command (the
+ * duration of `timeout`, the file of `script`, the lock of `flock`); `chdir`: the options that set the working directory of the command
+ * (`env -C DIR`, `sudo -D DIR`, `--chdir DIR`, `--chdir=DIR`), which the protected-file reader follows like a `cd`.
+ */
+interface Wrapper { short?: string; long?: RegExp; dash?: RegExp; operand?: RegExp; chdir?: string }
+const WRAPPER_TABLE: Record<string, Wrapper> = {
+  env: { short: 'uCPS', long: /^--(?:unset|chdir|split-string)$/, chdir: 'C' },
+  sudo: { short: 'ugCDhprtUT', long: /^--(?:user|group|chdir|host|prompt|role|type|other-user|close-from|command-timeout)$/, chdir: 'D' },
+  doas: { short: 'uC' },
+  exec: { short: 'a' },
+  builtin: {},
+  command: {},
+  nohup: {},
   nice: { short: 'n', long: /^--adjustment$/ },
   ionice: { short: 'cnpPt', long: /^--(?:class|classdata|pid|pgid|uid)$/ },
-  timeout: { short: 'sk', long: /^--(?:signal|kill-after)$/ },
+  timeout: { short: 'sk', long: /^--(?:signal|kill-after)$/, operand: /^\d/ },
+  gtimeout: { short: 'sk', long: /^--(?:signal|kill-after)$/, operand: /^\d/ },
   stdbuf: { short: 'ioe', long: /^--(?:input|output|error)$/ },
   xargs: { short: 'aEeIiLlnPsd', long: /^--(?:arg-file|eof|replace|max-lines|max-args|max-procs|max-chars|delimiter|process-slot-var)$/ },
   time: { short: 'fo', long: /^--(?:format|output)$/ },
+  setsid: {},
+  caffeinate: { short: 'tw' },
+  arch: { dash: /^-(?:arch|e|d)$/ },
+  script: { short: 'cFtTIOEm', long: /^--(?:command|log-io|log-in|log-out|log-timing|echo|logging-format)$/, operand: /^(?!-)/ },
+  flock: { short: 'wEc', long: /^--(?:wait|timeout|conflict-exit-code|command)$/, operand: /^(?!-)/ },
+  chronic: {},
+  unbuffer: {},
+  watch: { short: 'n', long: /^--(?:interval)$/ },
 };
+const CONTROL = /^(?:\{|!|then|do|else|if|while|until)$/;
+const isWrapper = (b: string): boolean => Object.hasOwn(WRAPPER_TABLE, b) || CONTROL.test(b);
 /**
- * The command word of a segment, after assignments (`X=v`, `X+=v`) and wrappers with their options and option values, and the duration
- * operand of `timeout` (best effort). One rule for the protected-file reader and for the trust-variable check (envSetIn).
+ * The command word of a segment, after assignments (`X=v`, `X+=v`) and wrappers (WRAPPER_TABLE) with their options, option values and leading
+ * operand (best effort), and the working directory a wrapper option gives that command, if any. One rule for the protected-file reader and
+ * for the trust-variable check (envSetIn).
  */
-function commandAt(words: readonly string[]): number {
-  let wrapper = '', duration = false; // duration: `timeout` still owes its duration operand
+function scanCommand(words: readonly string[]): { at: number; chdir?: string } {
+  let w0: Wrapper | undefined, owes = false, chdir: string | undefined;
   for (let i = 0; i < words.length; i++) {
     const w = words[i] as string, b = base(w);
     if (assigned(w) !== null || /^\d+$/.test(w)) continue;
-    if (w.startsWith('-')) {
-      const v = WRAPPER_VALUE[wrapper];
-      if (v && !w.includes('=') && (w.startsWith('--') ? v.long.test(w) : /^-[A-Za-z]+$/.test(w) && v.short.includes(w.slice(-1)))) i++; // skip its value
+    if (w.startsWith('-') && w0) {
+      const c = w0.chdir;
+      if (c && (w === `-${c}` || w === '--chdir')) chdir = words[i + 1];
+      else if (c && w.startsWith('--chdir=')) chdir = w.slice(8);
+      else if (c && w.startsWith(`-${c}`) && w.length > 2) chdir = w.slice(2);
+      const takes = !w.includes('=') && (w0.dash?.test(w) || (w.startsWith('--') ? w0.long?.test(w) : /^-[A-Za-z]+$/.test(w) && (w0.short ?? '').includes(w.slice(-1))));
+      if (takes) i++; // skip its value
       continue;
     }
-    if (duration && /^\d/.test(w)) { duration = false; continue; }
-    if (WRAPPERS.test(b)) { wrapper = b; duration = b === 'timeout'; continue; }
-    return i;
+    if (w.startsWith('-')) continue;
+    if (owes && w0?.operand?.test(w)) { owes = false; continue; }
+    if (isWrapper(b)) { w0 = WRAPPER_TABLE[b] ?? w0; owes = Boolean(WRAPPER_TABLE[b]?.operand); continue; }
+    return chdir === undefined ? { at: i } : { at: i, chdir };
   }
-  return -1;
+  return { at: -1 };
 }
+const commandAt = (words: readonly string[]): number => scanCommand(words).at;
 /** True when the text of an unresolved word points at plangraph's files: its own text, the text an unknown variable in it was set from, or `$PWD` / `$OLDPWD` of a suspect cwd. */
 const suspectText = (w: string, sh: Shell): boolean => SUSPECT.test(w) || [...w.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)/g)].some((m) => (m[1] === 'PWD' ? sh.suspect : m[1] === 'OLDPWD' ? sh.was : sh.shady.has(m[1] as string)));
 /**
@@ -389,7 +426,7 @@ function shellWrites(src: string, sh: Shell, depth: number): boolean {
   const { segs } = lex(src, sh.budget);
   for (const s of segs) {
     sh.budget.spend(s.words.length);
-    const at = commandAt(s.words), name = at < 0 ? '' : base(s.words[at] as string), args = at < 0 ? [] : s.words.slice(at + 1);
+    const scan = scanCommand(s.words), at = scan.at, name = at < 0 ? '' : base(s.words[at] as string), args = at < 0 ? [] : s.words.slice(at + 1);
     // `$(...)` and backtick bodies run before the command they are written in (so before its `cd`), in a subshell: its `cd` and its variables
     // do not last. In a segment of assignments only, a shell assigns left to right, so each body is read after the assignments before its word.
     const subsWrite = (from: number, to: number): boolean => {
@@ -410,10 +447,15 @@ function shellWrites(src: string, sh: Shell, depth: number): boolean {
     if (DECLARERS.test(name)) { for (const w of args) setVar(sh, w); continue; }
     if (name === 'printf') { const v = args.indexOf('-v'); if (v >= 0 && args[v + 1]) setValue(sh, args[v + 1] as string, args.slice(v + 3).join('')); continue; }
     if (name === 'cd' || name === 'pushd' || name === 'popd') { changeDir(sh, name, args); continue; }
-    // any command but a known reader: it may write into a suspect cwd (`tar -xf`, `cp -r /tmp/e/. .`); every operand, and the value of every option, may be a destination
-    if (!READERS.test(name) && (sh.suspect || args.some((a) => (a.startsWith('-') ? wordHits(optionValue(a), sh) : wordHits(a, sh) || (a.includes('=') && wordHits(a.slice(a.indexOf('=') + 1), sh)))))) return true; // `of=FILE` too
-    if (innerCommands(s.words, sh.budget).some((c) => shellWrites(c, sh, depth + 1))) return true;
-    if (inlineCode(s.words).some((c) => INLINE_PROTECTED.test(c))) return true;
+    // `env -C DIR CMD`, `sudo -D DIR CMD`: the command runs in DIR (followed like a cd, for this command only); the redirections above did not
+    const here = scan.chdir === undefined ? null : [sh.cwd, sh.suspect, sh.was] as const;
+    if (scan.chdir !== undefined) changeDir(sh, 'cd', [scan.chdir]);
+    try {
+      // any command but a known reader: it may write into a suspect cwd (`tar -xf`, `cp -r /tmp/e/. .`); every operand, and the value of every option, may be a destination
+      if (!READERS.test(name) && (sh.suspect || args.some((a) => (a.startsWith('-') ? wordHits(optionValue(a), sh) : wordHits(a, sh) || (a.includes('=') && wordHits(a.slice(a.indexOf('=') + 1), sh)))))) return true; // `of=FILE` too
+      if (innerCommands(s.words, sh.budget).some((c) => shellWrites(c, sh, depth + 1))) return true;
+      if (inlineCode(s.words).some((c) => INLINE_PROTECTED.test(c))) return true;
+    } finally { if (here) [sh.cwd, sh.suspect, sh.was] = here; }
   }
   return false;
 }

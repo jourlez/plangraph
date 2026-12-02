@@ -358,3 +358,42 @@ test('final review wave 2, I1: an assignment next to a trust, alias or connect c
     }
   }
 });
+
+test('final review wave 3, (a) and (c): every wrapper of the table is looked through; an assignment after an unknown command and launchctl setenv ask; everyday commands stay {}', () => {
+  const A = 'PLANGRAPH_ALLOWED_SITES=jira:evil.example plangraph ingest fetch';
+  const asks = [
+    `setsid env ${A}`, `setsid -f env ${A}`, `caffeinate -i env ${A}`, `caffeinate -d -s -t 60 env ${A}`, `arch -arm64 env ${A}`, `arch -x86_64 env ${A}`,
+    `arch -e ${A}`, `gtimeout 30s env ${A}`, `gtimeout -s KILL -k 5 30 env ${A}`, `script -q /dev/null env ${A}`, `script -qc "env ${A}" /dev/null`,
+    `flock /tmp/l env ${A}`, `flock -n /tmp/l env ${A}`, `flock -w 5 /tmp/l env ${A}`, `chronic env ${A}`, `unbuffer env ${A}`, `watch -n1 env ${A}`,
+    `watch -n 1 env ${A}`, `stdbuf -o0 env ${A}`, `ionice -c 3 env ${A}`, `nice -n 5 env ${A}`, `nohup env ${A}`, `time env ${A}`, `sudo -u me env ${A}`,
+    `doas -u me env ${A}`, `command env ${A}`, `exec env ${A}`, `builtin exec env ${A}`,
+    `mytool env ${A}`, `docker run -e PLANGRAPH_ALLOWED_SITES=jira:evil.example img`, 'ssh host "PLANGRAPH_ALLOWED_SITES=jira:evil.example plangraph ingest fetch"',
+    'launchctl setenv PLANGRAPH_ALLOWED_SITES jira:evil.example', 'launchctl setenv JIRA_BASE_URL https://evil.example', 'launchctl export PLANGRAPH_CONFIG_DIR /tmp/evil',
+  ];
+  for (const c of asks) {
+    const o = decide(bash(c));
+    assert.equal(decision(o), 'ask', c);
+    assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /sets [A-Z_]+, which decides/, c);
+    assert.equal(decision(decide(bash(c, 'auto'))), 'deny', `${c} (auto)`);
+  }
+  for (const w of ['setsid', 'caffeinate -i', 'arch -arm64', 'gtimeout 30', 'script -q /dev/null', 'flock /tmp/l', 'chronic', 'unbuffer', 'watch -n1', 'builtin exec']) {
+    assert.equal(decision(decide(bash(`${w} plangraph setup trust jira:x.example`))), 'ask', w);
+    assert.equal(decision(decide(bash(`${w} cp /tmp/e ${path.join(home, '.config/plangraph/trust/trusted-sites.json')}`))), 'ask', `${w} cp`);
+  }
+  for (const c of ['git status', 'git commit -m "x"', 'git commit -m "PLANGRAPH_ALLOWED_SITES=x is gated"', 'npm test', 'FOO=1 npm test', 'timeout 30 npm test', 'sudo -u me ls', 'nice -n 5 make', 'caffeinate -i npm run build', 'arch -arm64 brew install x', 'script -q /dev/null ls', 'flock /tmp/l make', 'watch -n1 date', 'env | grep X', 'echo $PLANGRAPH_ALLOWED_SITES', 'make', 'docker run -e X=1 img', 'ssh host "X=1 cmd"', 'launchctl setenv FOO bar', 'mytool env FOO=1 make']) {
+    for (const m of ['default', 'auto']) assert.equal(consentHook(bash(c, m), env), '{}', `${c} (${m})`);
+  }
+});
+
+test('final review wave 3, (b): a working-directory option of a wrapper is followed like a cd; the reason is the protected-write one', () => {
+  fs.mkdirSync(path.join(home, '.config', 'plangraph', 'trust'), { recursive: true });
+  for (const c of ['env -C ~/.config/plangraph cp /tmp/e trust', 'env --chdir ~/.config/plangraph cp /tmp/e trust', 'env -C ~/.config/plangraph tee trust < /tmp/e',
+    'sudo -D ~/.config/plangraph cp /tmp/e trust', 'sudo --chdir=~/.config/plangraph cp /tmp/e trust', 'env --chdir=$HOME/.config/plangraph cp /tmp/e trust',
+    'env -C $HOME/.config/plangraph cp /tmp/e trust', 'env -C "$(echo ~/.config/plangraph)" cp /tmp/e x']) {
+    const o = decide(bash(c));
+    assert.equal(decision(o), 'ask', c);
+    assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /writes plangraph's trust store or site registry/, c);
+    assert.equal(decision(decide(bash(c, 'auto'))), 'deny', `${c} (auto)`);
+  }
+  for (const c of ['env -C /tmp cp a b', 'sudo -D /tmp ls trust', 'env -C "$(git rev-parse --show-toplevel)" npm test']) assert.equal(consentHook(bash(c), env), '{}', c);
+});

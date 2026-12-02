@@ -89,8 +89,11 @@ export function consentHook(stdin: string, env: Env = process.env): string {
     const gated = tool === 'Bash' ? classifyAll(t.command as string) : [];
     let reason: string;
     if (gated.length > 1) return answer('deny', `plangraph found ${gated.length} gated actions in one call in the repository folder ${folder} (${gated.map(brief).join('; ')}); run them one at a time, so you approve each site on its own.`);
-    if (gated.length === 1) reason = `${what(gated[0] as Classification)}, from the repository folder ${folder}. Approve only if you started this and you know the site.`;
-    else if (touchesProtectedFile(tool, t, { env, ...(dir ? { cwd: dir } : {}) })) reason = `this ${tool} call writes plangraph's trust store or site registry (the files that decide which sites receive your credentials), from the repository folder ${folder}. Approving lets plangraph send your credentials to whatever site that file names; approve only if you made this change yourself.`;
+    const lone = gated.length === 1 ? gated[0] as Classification : null, unnamed = lone !== null && lone.kind === 'trust' && lone.target === undefined && lone.env === undefined;
+    // an unsure gate (no site named) that is really a write into the trust files gets the protected-write reason (`env -C $HOME/.config/plangraph cp ...`)
+    const writes = (lone === null || unnamed) && touchesProtectedFile(tool, t, { env, ...(dir ? { cwd: dir } : {}) });
+    if (lone !== null && !writes) reason = `${what(lone)}, from the repository folder ${folder}. Approve only if you started this and you know the site.`;
+    else if (writes) reason = `this ${tool} call writes plangraph's trust store or site registry (the files that decide which sites receive your credentials), from the repository folder ${folder}. Approving lets plangraph send your credentials to whatever site that file names; approve only if you made this change yourself.`;
     else return '{}';
     if (typeof mode !== 'string' || !ASKING_MODES.has(mode)) {
       const m = typeof mode === 'string' && mode ? `the permission mode ${shown(mode, 40)}` : 'a permission mode Claude Code did not name';
