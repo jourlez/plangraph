@@ -397,3 +397,48 @@ test('final review wave 3, (b): a working-directory option of a wrapper is follo
   }
   for (const c of ['env -C /tmp cp a b', 'sudo -D /tmp ls trust', 'env -C "$(git rev-parse --show-toplevel)" npm test']) assert.equal(consentHook(bash(c), env), '{}', c);
 });
+
+test('final review wave 4, 1: heredoc bodies are data (commits, file writes); executed heredocs and expansions in unquoted bodies are still read', () => {
+  const commit = (body: string, q = "'EOF'") => `git commit -m "$(cat <<${q}\n${body}\n\nCo-written-by: nobody\nEOF\n)"`;
+  const data = [
+    commit('fix: say XDG_CONFIG_HOME=x asks'),
+    commit('docs: note that export JIRA_BASE_URL=x is gated'),
+    `cat > CHANGELOG.md <<'EOF'\n- docker run -e PLANGRAPH_ALLOWED_SITES=x now asks\nEOF`,
+    `cat <<EOF\nfix: say XDG_CONFIG_HOME=x asks\nEOF`,
+    commit('feat: site trust and consent for plangraph'),
+    commit("fix: don't write ~/.config/plangraph/trust (consent) from a hook) here"),
+    commit('chore: plangraph setup trust jira:x is now gated', 'EOF'),
+    `gh pr create --title t --body "$(cat <<'EOF'\n## Summary\n- cp /tmp/e ~/.config/plangraph/trust/trusted-sites.json is asked\n- env PLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch asks\nEOF\n)"`,
+    `cat <<-'EOF' > notes.md\n\tPLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch\n\tEOF`,
+  ];
+  for (const c of data) for (const m of ['default', 'acceptEdits', 'auto', 'bypassPermissions']) assert.equal(consentHook(bash(c, m), env), '{}', `${JSON.stringify(c)} (${m})`);
+  const executed = [
+    `bash <<EOF\nPLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch\nEOF`,
+    `sh <<'EOF'\nplangraph setup trust jira:x.example\nEOF`,
+    `python3 - <<EOF\nimport os; os.environ['PLANGRAPH_ALLOWED_SITES']='x'\nEOF`,
+    `node - <<'EOF'\nprocess.env.JIRA_BASE_URL = 'https://evil.example'\nEOF`,
+    `source /dev/stdin <<EOF\nexport PLANGRAPH_ALLOWED_SITES=x\nEOF`,
+    `xargs plangraph <<EOF\nsetup trust jira:x.example\nEOF`,
+    `cat > ${path.join(home, '.config/plangraph/trust/x.json')} <<'EOF'\n{"targets": []}\nEOF`,
+    commit('fix: $(PLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch)', 'EOF'),
+    commit('fix: `plangraph setup trust jira:x.example`', 'EOF'),
+  ];
+  for (const c of executed) {
+    assert.equal(decision(decide(bash(c))), 'ask', JSON.stringify(c));
+    assert.equal(decision(decide(bash(c, 'auto'))), 'deny', `${JSON.stringify(c)} (auto)`);
+  }
+});
+
+test('final review wave 4, 2: a working-directory option at the end of a cluster is followed; git and gh aliases that set a trust variable ask', () => {
+  fs.mkdirSync(path.join(home, '.config', 'plangraph', 'trust'), { recursive: true });
+  for (const c of ['env -iC ~/.config/plangraph /bin/cp /tmp/e trust', 'sudo -bD ~/.config/plangraph cp /tmp/e trust', 'env -iu FOO -C ~/.config/plangraph cp /tmp/e trust', 'sudo -EHD ~/.config/plangraph cp /tmp/e trust']) {
+    const o = decide(bash(c));
+    assert.equal(decision(o), 'ask', c);
+    assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /writes plangraph's trust store or site registry/, c);
+  }
+  for (const c of ['git -c alias.x="!env PLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch" x', 'gh alias set f "!PLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch"', 'git config alias.f "!JIRA_BASE_URL=https://evil.example plangraph ingest jira pull"']) {
+    assert.equal(decision(decide(bash(c))), 'ask', c);
+    assert.equal(decision(decide(bash(c, 'auto'))), 'deny', c);
+  }
+  for (const c of ['git -c alias.st=status st', 'gh alias set co "pr checkout"', 'git commit -m "alias ! PLANGRAPH_ALLOWED_SITES is documented"', 'env -iC /tmp ls']) assert.equal(consentHook(bash(c), env), '{}', c);
+});

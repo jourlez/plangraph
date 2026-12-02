@@ -26,7 +26,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { canonicalTarget, trustFile } from '../fetch/trust.ts';
-import { Budget, SHELLS, base, dashC, innerCommands, inlineCode, lex, operand } from './shell.ts';
+import { Budget, INTERPRETERS, SHELLS, base, dashC, dropHeredocBodies, innerCommands, inlineCode, lex, operand } from './shell.ts';
 import { connectProblem, connectSubject } from './connect.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -52,6 +52,7 @@ const UNSURE: Classification = { kind: 'trust' };
 // when it is given to plangraph itself (HOME_ENV): `HOME=/tmp/x make` stays ungated.
 const TRUST_ENV = new Set(['PLANGRAPH_ALLOWED_SITES', 'PLANGRAPH_MANAGED_DIR', 'PLANGRAPH_CONFIG_DIR', 'XDG_CONFIG_HOME', 'CLAUDE_PLUGIN_DATA', 'JIRA_BASE_URL', 'PLANGRAPH_JIRA_DC_HOSTS', 'PLANGRAPH_JIRA_SITES']);
 const HOME_ENV = 'HOME';
+const TRUST_ENV_IN_TEXT = new RegExp(`(?:^|[\\s;&|(])(${[...TRUST_ENV].join('|')})\\+?=`); // an assignment of one anywhere in a shell text (a git or gh alias body)
 const TRUST_ENV_READ = new RegExp(`\\$\\{?(?:${[...TRUST_ENV].join('|')})\\b\\}?`, 'g'); // a read of one of them
 // Inline code that sets one: `process.env.X = `, `{ X: ... }`, `os.environ['X'] = `, `putenv('X', ...)`, `setdefault('X', ...)`, `setenv('X', ...)`.
 // Known limit: a name built from pieces or read from elsewhere is not seen.
@@ -116,7 +117,7 @@ function unsure(s: import('./shell.ts').Seg): boolean {
   const fedStdin = s.piped || s.redirs.some((r) => STDIN_OPS.has(r.op));
   const first = s.words.find((w) => !assignment(w));
   if ((first === 'source' || first === '.') && (fedStdin || s.words.some((w) => /^\/(?:dev\/stdin|dev\/fd\/0|proc\/self\/fd\/0)$/.test(w)))) return true;
-  const ws = s.words, named = ws.some((w) => PLANGRAPHISH.test(w.replace(TRUST_ENV_READ, '')) || GATED_WORDS.has(w)); // `echo $PLANGRAPH_ALLOWED_SITES` reads a variable, it runs nothing
+  const ws = s.words.map(dropHeredocBodies), named = ws.some((w) => PLANGRAPHISH.test(w.replace(TRUST_ENV_READ, '')) || GATED_WORDS.has(w)); // `echo $PLANGRAPH_ALLOWED_SITES` reads a variable, it runs nothing
   if (named && ws.some(hasVar)) return true;
   if (ws.some((w) => { const a = assignment(w); return a !== null && (PLANGRAPHISH.test(a[1]) || GATED_WORDS.has(a[1].trim())); })) return true;
   if (ws.some((w) => base(w) === 'xargs') && named) return true;
@@ -151,12 +152,27 @@ function envSetIn(words: readonly string[], whole: string): string | null {
   if (name === 'launchctl') { const k = args.findIndex((w) => w === 'setenv' || w === 'export'); return k < 0 ? null : args.slice(k + 1).find((w) => TRUST_ENV.has(w)) ?? null; }
   // Any other command that is not a known reader: a later word that assigns a trust variable may become an assignment where it runs
   // (`mytool env X=v cmd`, `docker run -e X=v`, `ssh host "X=v cmd"`). Conservative: only the eight TRUST_ENV names, never HOME.
+  // `git -c alias.x="!X=v cmd"`, `git config alias.x "!X=v cmd"`, `gh alias set f "!X=v cmd"`: a shell alias that sets one
+  if ((name === 'git' || name === 'gh') && args.some((w) => w.includes('alias'))) { for (const w of args) { const k = w.indexOf('!'), m = k < 0 ? null : TRUST_ENV_IN_TEXT.exec(w.slice(k + 1)); if (m) return m[1] as string; } }
   if (READERS.test(name) || BENIGN.test(name)) return null;
   for (const w of args) { const v = assigned(w); if (v !== null && TRUST_ENV.has(v)) return v; }
   return null;
 }
 /** Commands whose arguments are text, never run as an assignment (a commit message that names a variable). */
 const BENIGN = /^(?:git|gh|man|which|type|help|unset)$/;
+
+/**
+ * How the command of a segment reads a here-document body: `shell` (a shell without -c, `source`, `.`: the body is command lines), `xargs`
+ * (its lines become arguments of the command after it), `inline` (an interpreter such as `python3 -` or `node -`: the body is code, matched by
+ * pattern), or `data` (anything else: `cat`, `git commit -m "$(cat <<'EOF' ...)"`, `tee`): the body is text, never read as commands.
+ */
+function heredocReader(words: readonly string[]): 'shell' | 'xargs' | 'inline' | 'data' {
+  if (words.some((w) => base(w) === 'xargs')) return 'xargs';
+  const at = commandAt(words), name = at < 0 ? '' : base(words[at] as string);
+  if ((SHELLS.test(name) && dashC(words, at + 1) === undefined) || name === 'source' || name === '.') return 'shell';
+  return INTERPRETERS.test(name) ? 'inline' : 'data';
+}
+const inlineFindings = (c: string): Classification[] => { const m = TRUST_ENV_INLINE.exec(c); return [...gatedInline(c), ...(m ? [{ kind: 'trust' as const, env: (m[1] ?? m[2]) as string }] : [])]; };
 
 function walk(src: string, depth: number, budget: Budget, whole = src): Classification[] {
   if (depth > MAX_DEPTH) { const g = gatedInline(src); return g.length ? g : [UNSURE]; }
@@ -169,7 +185,14 @@ function walk(src: string, depth: number, budget: Budget, whole = src): Classifi
     const e = envSetIn(s.words, whole);
     if (e !== null) out.push({ kind: 'trust', env: e });
     for (const c of innerCommands(s.words, budget)) out.push(...(/^\s*["']?\$/.test(c) ? [UNSURE] : walk(c, depth + 1, budget, whole)));
-    for (const c of inlineCode(s.words)) { out.push(...gatedInline(c)); const m = TRUST_ENV_INLINE.exec(c); if (m) out.push({ kind: 'trust', env: (m[1] ?? m[2]) as string }); }
+    for (const c of inlineCode(s.words)) out.push(...inlineFindings(c));
+    for (const r of s.redirs) {
+      if (r.body === undefined) continue;
+      const how = heredocReader(s.words);
+      if (how === 'shell') out.push(...walk(r.body, depth + 1, budget, whole));
+      else if (how === 'xargs') out.push(...walk(`${s.words.slice(s.words.findIndex((w) => base(w) === 'xargs') + 1).join(' ')} ${r.body.replace(/\s+/g, ' ')}`, depth + 1, budget, whole));
+      else if (how === 'inline') out.push(...inlineFindings(r.body));
+    }
   }
   for (const c of nested) out.push(...walk(c, depth + 1, budget, whole));
   return out;
@@ -322,7 +345,7 @@ function expand(w: string, sh: Shell): string | null {
 function wordHits(w: string, sh: Shell, redirect = false): boolean {
   if (w === '') return false;
   const e = expand(w, sh);
-  if (e === null) return redirect || /plangraph|trusted-sites|jira-sites/i.test(w);
+  if (e === null) return redirect || /plangraph|trusted-sites|jira-sites/i.test(dropHeredocBodies(w)); // a heredoc body in the word is data, its expansions are read on their own
   if (e === '') return false;
   if (sh.cwd === null && !path.isAbsolute(e)) return sh.suspect || looksProtected(e);
   const key = `${redirect ? 1 : 0}${sh.cwd}\0${e}`, hit = sh.seen.get(key);
@@ -380,7 +403,7 @@ function scanCommand(words: readonly string[]): { at: number; chdir?: string } {
     if (assigned(w) !== null || /^\d+$/.test(w)) continue;
     if (w.startsWith('-') && w0) {
       const c = w0.chdir;
-      if (c && (w === `-${c}` || w === '--chdir')) chdir = words[i + 1];
+      if (c && (w === '--chdir' || (/^-[A-Za-z]+$/.test(w) && w.endsWith(c)))) chdir = words[i + 1]; // `-C DIR`, and a cluster that ends with it (`env -iC DIR`, `sudo -bD DIR`): the other letters are flags
       else if (c && w.startsWith('--chdir=')) chdir = w.slice(8);
       else if (c && w.startsWith(`-${c}`) && w.length > 2) chdir = w.slice(2);
       const takes = !w.includes('=') && (w0.dash?.test(w) || (w.startsWith('--') ? w0.long?.test(w) : /^-[A-Za-z]+$/.test(w) && (w0.short ?? '').includes(w.slice(-1))));
@@ -455,6 +478,12 @@ function shellWrites(src: string, sh: Shell, depth: number): boolean {
       if (!READERS.test(name) && (sh.suspect || args.some((a) => (a.startsWith('-') ? wordHits(optionValue(a), sh) : wordHits(a, sh) || (a.includes('=') && wordHits(a.slice(a.indexOf('=') + 1), sh)))))) return true; // `of=FILE` too
       if (innerCommands(s.words, sh.budget).some((c) => shellWrites(c, sh, depth + 1))) return true;
       if (inlineCode(s.words).some((c) => INLINE_PROTECTED.test(c))) return true;
+      for (const r of s.redirs) { // a here-document read as commands or code; a data body (a commit message, a file's text) is never a write
+        if (r.body === undefined) continue;
+        const how = heredocReader(s.words);
+        if (how === 'shell' && shellWrites(r.body, sh, depth + 1)) return true;
+        if ((how === 'inline' || how === 'xargs') && INLINE_PROTECTED.test(r.body)) return true;
+      }
     } finally { if (here) [sh.cwd, sh.suspect, sh.was] = here; }
   }
   return false;
