@@ -193,3 +193,51 @@ test('fix round 1, I-2: more shell writes into the protected directory', () => {
   for (const c of yes) assert.equal(touchesProtectedFile('Bash', { command: c }, { env }), true, c);
   assert.equal(touchesProtectedFile('Bash', { command: 'pushd /cfg; popd; echo x > a' }, { env, cwd: '/work' }), false, 'popd returns');
 });
+
+test('fix round 2, I-2 and I-1 variants', () => {
+  const env = { HOME: '/home/u', PLANGRAPH_CONFIG_DIR: '/cfg' };
+  const yes = [
+    'export D=~/.config/plangraph; cp /tmp/a $D/trust/',
+    'declare D=~/.config/plangraph; cp /tmp/a $D/trust/',
+    'local D=~/.config/plangraph; cp /tmp/a $D/trust/',
+    'readonly D=~/.config/plangraph; cp /tmp/a $D/trust/',
+    'curl -o$HOME/.config/plangraph/trust/x https://example.invalid/x',
+    'tar -C$HOME/.config/plangraph -xf /tmp/a.tar',
+    'cd "$(echo ~/.config/plangraph)" && echo x > trust/a',
+    'cd `echo ~/.config/plangraph` && echo x > trust/a',
+    'cd $UNSET_VAR/plangraph && echo x > trust/a',
+    'cd $UNSET_VAR/plangraph && cp /tmp/a trust/',
+    'printf -v D %s ~/.config/plangraph; cp a $D/trust',
+    'dd if=/tmp/t of=/cfg/trust/x',
+  ];
+  for (const c of yes) assert.equal(touchesProtectedFile('Bash', { command: c }, { env, cwd: '/work' }), true, c);
+  assert.equal(touchesProtectedFile('Bash', { command: 'cd $UNSET_VAR && npm test' }, { env, cwd: '/work' }), false, 'a non-writing tool after an unknown cd');
+  assert.equal(touchesProtectedFile('Bash', { command: 'cd $UNSET_VAR && echo x > /tmp/abs' }, { env, cwd: '/work' }), false, 'an absolute target after an unknown cd');
+  for (const c of ['source /dev/stdin <<< "plangraph setup trust x"', '. /dev/stdin <<< "plangraph setup trust x"', 'echo x | source /dev/stdin', 'source <(echo plangraph setup trust x)']) assert.notEqual(classifyCommand(c).kind, 'none', c);
+  assert.equal(classifyCommand('source ~/.bashrc').kind, 'none');
+});
+
+test('fix round 2, C-1: the budget and the deadline gate every quadratic shape under the input cap, deterministically and fast', () => {
+  const shapes = [
+    `${'env -S '.repeat(2000)}plangraph setup trust x.com`,
+    `${'bash '.repeat(3000)}-c "plangraph setup trust x.com"`,
+    `${'watch "a b" '.repeat(1400)}`,
+    `${'setup --a '.repeat(1500)}`,
+  ];
+  for (const c of shapes) { const t = Date.now(); classifyCommand(c); assert.ok(Date.now() - t < 1000, `${c.slice(0, 20)}: ${Date.now() - t} ms`); }
+  assert.notEqual(classifyCommand(shapes[0] as string).kind, 'none');
+  const env = { HOME: '/home/u', PLANGRAPH_CONFIG_DIR: '/cfg' };
+  for (const c of [`${'eval '.repeat(7)}cp ${'q '.repeat(7000)}; cp /tmp/evil ~/.config/plangraph/jira-sites.json`, `true ${'x '.repeat(7000)}`, `cp ${'q '.repeat(7900)}`]) {
+    const t = Date.now(); touchesProtectedFile('Bash', { command: c }, { env, cwd: '/work' }); assert.ok(Date.now() - t < 1000, `${c.slice(0, 20)}: ${Date.now() - t} ms`);
+  }
+  assert.equal(touchesProtectedFile('Bash', { command: `${'eval '.repeat(7)}cp ${'q '.repeat(7000)}; cp /tmp/evil ~/.config/plangraph/jira-sites.json` }, { env, cwd: '/work' }), true);
+  assert.deepEqual(classifyCommand(`echo ${'x'.repeat(17000)}`), { kind: 'trust' }, 'over 16 KiB: gate');
+});
+
+test('fix round 2: the Budget throws on steps and on the wall-clock deadline', async () => {
+  const { Budget } = await import('../lib/consent/shell.ts');
+  const steps = new Budget(10, 60000);
+  steps.spend(10); assert.throws(() => steps.spend(1), /too complex/);
+  const late = new Budget(1e12, -1); // already past its deadline: the clock is read every 64th spend
+  assert.throws(() => { for (let i = 0; i < 64; i++) late.spend(1); }, /too complex/);
+});

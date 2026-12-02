@@ -1,6 +1,7 @@
 // lib/consent/shell.ts: the small shell reader behind lib/consent/classify.ts. lex() splits a command the way a shell does (quotes, escapes,
-// `;` `&&` `||` `|` `&` newlines, subshells, redirections, `$(...)` and backtick bodies) without expanding anything. Every lex() spends from a
-// Budget, so a hostile command (an `eval eval ...` chain, deep nesting) ends in an error the caller turns into a gate.
+// `;` `&&` `||` `|` `&` newlines, subshells, redirections, `$(...)` and backtick bodies) without expanding anything. All work for one command
+// (lexing, the strings run by eval/bash -c/env -S, every path check in classify.ts) spends from ONE Budget: a step count (deterministic) and a
+// wall-clock deadline. When either runs out, spend() throws and the caller gates (ask): a hostile command can never time the hook out.
 export interface Seg { words: string[]; redirs: Array<{ op: string; target: string }>; piped: boolean }
 
 export const SHELLS = /^(?:sh|bash|zsh|dash|ksh|mksh|ash|fish|su)$/;
@@ -8,11 +9,14 @@ const STRING_RUNNERS = /^(?:watch|script|tmux|screen|parallel|flock)$/; // run a
 const INTERPRETERS = /^(?:node|nodejs|bun|deno|python[0-9.]*|pypy[0-9.]*|perl|ruby|php|osascript|pwsh|powershell|lua|awk|gawk)$/;
 const OPT_WITH_VALUE = new Set(['--dir']); // plangraph's global option that takes a value
 
-/** A cap on the characters lexed for one command, recursion included; spend() throws when it runs out (the caller gates). */
+/** Steps (characters read, path checks) plus a wall-clock deadline for one classification; spend() throws when either runs out (the caller gates). */
 export class Budget {
-  #left: number;
-  constructor(left: number) { this.#left = left; }
-  spend(n: number): void { this.#left -= n; if (this.#left < 0) throw new Error('consent: command too complex to read'); }
+  #left: number; #end: number; #calls = 0;
+  constructor(steps: number, ms: number) { this.#left = steps; this.#end = performance.now() + ms; }
+  spend(n: number): void {
+    this.#left -= n;
+    if (this.#left < 0 || ((++this.#calls & 63) === 0 && performance.now() > this.#end)) throw new Error('consent: command too complex to read');
+  }
 }
 
 /** Split a shell command into simple commands. Unterminated quotes run to the end; nothing throws. `nested` holds `$(...)` and backtick bodies. */
@@ -89,17 +93,24 @@ export function dashC(words: readonly string[], from: number): string | undefine
   for (let j = from; j < words.length; j++) if (/^-[A-Za-z]*c[A-Za-z]*$/.test(words[j] as string)) { const k = operand(words, j + 1); return k < 0 ? undefined : words[k]; }
   return undefined;
 }
-/** Strings in this segment that a shell will run as a command: `bash -c X`, `eval X ...` (the first eval only: each later one is inside that string), `env -S X`, `watch X`. */
-export function innerCommands(words: readonly string[]): string[] {
-  const out: string[] = [];
-  let evaled = false;
-  words.forEach((w, i) => {
-    const b = base(w);
-    if (SHELLS.test(b)) { const code = dashC(words, i + 1); if (code !== undefined) out.push(code); }
-    else if (b === 'eval' && !evaled) { evaled = true; out.push(words.slice(i + 1).join(' ')); }
-    else if (b === 'env') { const j = words.findIndex((x, k) => k > i && (x === '-S' || x.startsWith('--split-string'))); if (j > 0) out.push(words.slice(words[j] === '-S' || words[j] === '--split-string' ? j + 1 : j).join(' ').replace(/^--split-string=/, '')); }
-    else if (STRING_RUNNERS.test(b)) out.push(...words.slice(i + 1).filter((x) => /\s/.test(x)));
-  });
+/**
+ * Strings in this segment that a shell will run as a command: `bash -c X`, `eval X ...`, `env -S X`, `watch X`. Only the FIRST of each kind in a
+ * segment is followed: every later one is inside that string (or among its arguments), and is read when that string is. Linear in the words.
+ */
+export function innerCommands(words: readonly string[], budget: Budget): string[] {
+  const out: string[] = [], done = new Set<string>();
+  budget.spend(words.length);
+  for (let i = 0; i < words.length; i++) {
+    const b = base(words[i] as string), kind = SHELLS.test(b) ? 'shell' : b === 'eval' || b === 'env' ? b : STRING_RUNNERS.test(b) ? 'runner' : '';
+    if (!kind || done.has(kind)) continue;
+    let code: string | undefined;
+    if (kind === 'shell') code = dashC(words, i + 1);
+    else if (kind === 'eval') code = words.slice(i + 1).join(' ');
+    else if (kind === 'env') { const j = words.findIndex((x, k) => k > i && (x === '-S' || x.startsWith('--split-string'))); if (j > 0) code = words.slice(words[j] === '-S' || words[j] === '--split-string' ? j + 1 : j).join(' ').replace(/^--split-string=/, ''); }
+    else code = words.slice(i + 1).filter((x) => /\s/.test(x)).join('\n');
+    done.add(kind); // dashC scans to the end of the segment, so a later shell word finds no other -c
+    if (code !== undefined && code !== '') { budget.spend(code.length); out.push(code); }
+  }
   return out;
 }
 /** Inline code of a non-shell interpreter (`node -e CODE`, `python3 -c CODE`): every later word (only a pattern is matched against them). */

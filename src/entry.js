@@ -44,6 +44,6 @@ if (!nodeSupported(process.versions.node)) {
       }
     }
   } catch { /* the cache is optional: any error means no cache */ }
-  if (process.argv.length === 4 && process.argv[2] === 'maintain' && process.argv[3] === 'consent-hook') process.stdout.write(`${(await import('./commands/consent.ts')).consentMain()}\n`); // the consent hook: before the CLI loads (no .plangraphrc)
+  if (process.argv.length === 4 && process.argv[2] === 'maintain' && process.argv[3] === 'consent-hook') process.stdout.write(`${(await import('./commands/consent.ts')).consentMain()}\n`); // the consent hook, before the CLI loads (no .plangraphrc); extra arguments go to the CLI: a usage error, exit 2, which blocks in PreToolUse
   else process.exitCode = await (await import('./cli.ts')).main(process.argv.slice(2), { env: process.env, cwd: process.cwd(), io: { out: (l) => process.stdout.write(`${l}\n`), err: (l) => process.stderr.write(`${l}\n`) } });
 }

@@ -180,3 +180,21 @@ test('fix round 1, M-3: a target that is not written out says the site is decide
 test('fix round 1, M-2: a MultiEdit into the trust directory asks', () => {
   assert.equal(decision(decide(JSON.stringify({ tool_name: 'MultiEdit', tool_input: { file_path: path.join(home, 'cfg', 'jira-sites.json'), edits: [] }, cwd: '/w', permission_mode: 'default' }))), 'ask');
 });
+
+test('fix round 2, C-1: the reported slow shapes answer ask through the entry command in under 2 s', () => {
+  const cases = [
+    `${'env -S '.repeat(2500)}plangraph setup trust x.com`, // 17.5 KB, was 5.9 s
+    `${'env -S '.repeat(9000)}plangraph setup trust x.com`, // was 20.7 s
+    `${'env -S '.repeat(2000)}plangraph setup trust x.com`, // under the 16 KiB cap: the budget
+    `${'bash '.repeat(12000)}-c "plangraph setup trust x.com"`,
+    `${'eval '.repeat(7)}cp ${'q '.repeat(32000)}; cp /tmp/evil ~/.config/plangraph/jira-sites.json`, // was 11.3 s
+    `${'eval '.repeat(7)}cp ${'q '.repeat(7000)}; cp /tmp/evil ~/.config/plangraph/jira-sites.json`, // under the cap: the budget
+    `true ${'x '.repeat(30000)}`, // was 1.4 s
+  ];
+  for (const c of cases) {
+    const t = Date.now(), r = viaEntry(bash(c));
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(decision(JSON.parse(r.stdout) as Out), 'ask', c.slice(0, 30));
+    assert.ok(Date.now() - t < 2000, `${c.slice(0, 30)}: ${Date.now() - t} ms (process start included)`);
+  }
+});
