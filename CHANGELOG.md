@@ -4,6 +4,9 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+### Changed
+- `check --drift` now matches the tasks a plan's `**Ticket:**` line tracks (an xref of system `jira`) to the observations `ingest fetch` writes (system `jira:<alias>`). Before, it never matched them. Existing projects may therefore see new `DRIFT_*`, `UNMAPPED_ASSIGNEE`, `XREF_STALE` and `XREF_ORPHAN` findings. Exit codes are unchanged. `ingest fetch` prints one more Jira line: how many fetched issues match a plan ticket, how many are not in the plan, that the plan did not change, and the next commands. `--json` gains `jira: {fetched, matched, unmatched}`. The fetch still never writes a ticket. `status --identities --propose` now lists assignees that match no plan person (`, N unmatched`, `REF no match`) instead of hiding them. `docs/research/2026-12-01-fetch-to-graph.md`.
+
 ## [2.4.0] - 2026-12-01
 
 Coverage labels written by the takeover, suspect links in `check --stale`, a strict trace for CI, a permanent compatibility check against the previous release, and cross-cutting rules told apart from orphan criteria. Additive under docs/STABILITY.md: no new state value, no changed field meaning, no format change.

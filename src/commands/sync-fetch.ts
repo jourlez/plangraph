@@ -65,6 +65,16 @@ async function normalize(sys: string, input: unknown, tenant: string, day: strin
   return p.normalize(input, { tenant, now: day, prev: new Map() }).observations as Observation[];
 }
 
+/** How many fetched Jira issues the plan already holds: a ticket or ref keyed by the issue key (the known keys of `ingest links`), or a ticket
+ * whose `jira` (or `jira:<alias>`) xref names it. Fetched issues stay observations (lib/graph/provider.ts): this only counts, it never writes. */
+export type PlanMatch = { fetched: number; matched: number; unmatched: number };
+function planMatch(ctx: Ctx, keys: readonly string[], alias: string): PlanMatch {
+  const st = openStore(ctx), known = new Set([...st.readKind('ticket', { defaults: false }), ...st.readKind('ref', { defaults: false })].map((t) => String(t.key)));
+  for (const x of st.readKind('xref', { defaults: false })) if (x.type === 'ticket' && (x.sys === 'jira' || x.sys === `jira:${alias}`) && typeof x.xid === 'string') known.add(x.xid);
+  const matched = keys.filter((k) => known.has(k)).length;
+  return { fetched: keys.length, matched, unmatched: keys.length - matched };
+}
+
 async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const { sys, full, strict } = args.values;
   if (sys !== undefined && !(SYSTEMS as readonly string[]).includes(sys)) throw usage('--sys: one of jira, github, confluence');
@@ -75,7 +85,7 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const deps: FetchDeps = (ctx as Ctx & { fetchDeps?: FetchDeps }).fetchDeps ?? defaultFetchDeps(ctx); // fetchDeps: a test seam, never set by the shell
   const day = isoDay(ctx.now()), at = ctx.now().toISOString();
   const alias = typeof jiraCfg.tenant === 'string' && sysOk(`jira:${jiraCfg.tenant}`) ? jiraCfg.tenant : '';
-  let failed = 0, capped = false, did = 0;
+  let failed = 0, capped = false, did = 0, jiraMatch: PlanMatch | undefined;
   const tracked = (f: string): boolean => { try { ctx.git('--literal-pathspecs', 'ls-files', '--error-unmatch', '--', path.relative(ctx.root, f)); return true; } catch { return false; } }; // a committed cursor is repository-controlled
   const say = (l: string): void => ctx.io.out(l);
   const fail = (l: string): void => { failed++; say(l); };
@@ -137,6 +147,10 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
         if (tr.length) await mergeCache(ctx, 'generic', tr, day);
         writeCursor(ctx.dir, { sys: sysName, watermark: res.nextWatermark, etag: '', page: '', at }, tracked);
         report(target, res.status, obs.length, res.notes);
+        // A fetch writes observations, never tickets: say how many the plan already holds and how to see them against it
+        const m = planMatch(ctx, obs.map((o) => o.xid), alias);
+        jiraMatch = m;
+        if (m.fetched) say(`jira:${alias}: ${m.fetched} fetched, ${m.matched} match a plan ticket, ${m.unmatched} not in the plan; the plan did not change (fetched issues are observations); next: plangraph maintain build, then plangraph check --drift`);
       }
     }
   }
@@ -166,7 +180,7 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
   if (!did) { say('nothing to fetch: name targets in config.json (fetch.github, jira.jql with jira.tenant, fetch.confluence)'); return 0; }
   say(`caps: fetch.max_items ${maxItems}, fetch.max_bytes ${maxBytes}${capped ? ' (reached, see above)' : ''}`);
-  ctx.io.data?.({ failed, capped, max_items: maxItems, max_bytes: maxBytes }, { next: [] });
+  ctx.io.data?.({ failed, capped, max_items: maxItems, max_bytes: maxBytes, ...(jiraMatch ? { jira: jiraMatch } : {}) }, { next: [] });
   return strict && failed ? 1 : 0;
 }
 

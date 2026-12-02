@@ -36,6 +36,7 @@ import { commands as queryCmds } from './queries.ts';
 import { commands as docsBuildCmds } from './docs-build.ts';
 import { commands as mapCmds } from './map.ts';
 import { commands as integrationCmds } from './integrations.ts';
+import type { PlanMatch } from './sync-fetch.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -256,10 +257,12 @@ const BODIES: Record<Step, Body> = {
     if (r.opts['no-fetch']) return { skip: 'no-fetch' };
     const res = await run(r.ctx, fetchCmds, 'ingest fetch', [], { strict: true });
     if (res.lines.some((l) => l.startsWith('nothing to fetch'))) return { skip: 'no tracker configured' };
-    const d = res.data[0] as { capped?: boolean } | undefined;
+    const d = res.data[0] as { capped?: boolean; jira?: PlanMatch } | undefined;
     if (d?.capped) r.state.capped = true;
     if (res.code !== 0) { const h = res.lines.some((l) => /not trusted yet|set jira\.tenant/.test(l)) ? trustHint(r.ctx) : null; // only when the fetch itself said trust or a connection is missing
       return { skip: h === null ? 'tracker not reachable or not trusted' : `tracker not reachable or not trusted; run: ${h}` }; }
+    const m = d?.jira; // fetched issues are observations: the line says how many the plan holds, so a count is never read as tickets added
+    if (m?.fetched) return { note: `jira ${m.fetched} fetched, ${m.matched} match a plan ticket, ${m.unmatched} not in the plan; the plan did not change; drift: plangraph check --drift` };
   },
   async links({ ctx }) {
     const st = openStore(ctx), repos = st.readKind('repo', { defaults: false }).map((x) => String(x.id));
