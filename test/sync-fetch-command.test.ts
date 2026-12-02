@@ -29,7 +29,7 @@ function rec(steps: Step[]): { run: Runner; calls: string[][] } {
 function fixture(config: object, deps: { github?: Runner; jira?: Runner; confluence?: Runner } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-syncfetch-'))); bases.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
-  const out: string[] = [], err: string[] = [], env = { XDG_CONFIG_HOME: fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-syncfetch-cfg-'))) }; bases.push(env.XDG_CONFIG_HOME);
+  const out: string[] = [], err: string[] = [], env = { PLANGRAPH_MANAGED_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'pg-managed-')), XDG_CONFIG_HOME: fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-syncfetch-cfg-'))) }; bases.push(env.XDG_CONFIG_HOME);
   const fetchDeps = {
     github: () => deps.github as Runner,
     atlassian: { tenant: () => 'cloud-1234', runner: async () => (deps.jira ?? deps.confluence) as Runner, confluenceRunner: async () => (deps.confluence ?? deps.jira) as Runner },

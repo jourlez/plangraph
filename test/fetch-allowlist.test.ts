@@ -14,9 +14,11 @@ const withFile = (body: string): { PLANGRAPH_MANAGED_DIR: string; PLANGRAPH_CONF
   return { PLANGRAPH_MANAGED_DIR: d, PLANGRAPH_CONFIG_DIR: dir() };
 };
 const me = process.getuid?.() ?? 1000;
-const stat = (o: { uid?: number; mode?: number } = {}) => (f: string): fs.Stats => {
-  const real = fs.lstatSync(f);
-  return Object.assign(Object.create(real) as fs.Stats, { uid: o.uid ?? 0, mode: o.mode ?? 0o100644, isSymbolicLink: () => real.isSymbolicLink(), isFile: () => real.isFile() });
+// Simulated ownership: the file and its directory each get a uid and mode (default root, 0644 / 0755); type checks stay real.
+const stat = (o: { uid?: number; mode?: number; dirUid?: number; dirMode?: number } = {}) => (f: string): fs.Stats => {
+  const real = fs.lstatSync(f), isDir = real.isDirectory();
+  return Object.assign(Object.create(real) as fs.Stats, { uid: (isDir ? o.dirUid : o.uid) ?? 0, mode: (isDir ? o.dirMode : o.mode) ?? (isDir ? 0o40755 : 0o100644),
+    isSymbolicLink: () => real.isSymbolicLink(), isFile: () => real.isFile(), isDirectory: () => isDir });
 };
 
 test('a root-owned file allows its sites, each through canonicalTarget; bad entries are dropped with a problem', () => {
@@ -28,16 +30,20 @@ test('a root-owned file allows its sites, each through canonicalTarget; bad entr
   assert.equal(isTrusted('jira:other.atlassian.net', e, stat({ uid: 0 })), false);
 });
 
-test('a file the current user can write is ignored with a problem', () => {
+test('a file the current user owns is ignored with a problem, writable or not', () => {
   const e = withFile(JSON.stringify({ sites: ['jira:acme'] }));
-  const r = readAllowlist(e, stat({ uid: me === 0 ? 1 : me, mode: 0o100644 }));
-  assert.deepEqual(r.sites, []);
-  assert.match(r.problems.join('\n'), /writable|owned/);
+  for (const mode of [0o100644, 0o100444]) {
+    const r = readAllowlist(e, stat({ uid: me === 0 ? 1 : me, mode }));
+    assert.deepEqual(r.sites, [], mode.toString(8));
+    assert.match(r.problems.join('\n'), /not owned by root/);
+  }
 });
 
-test('a file owned by someone else and not writable by the user counts', () => {
+test('a file owned by another non-root user is ignored with a problem', () => {
   const e = withFile(JSON.stringify({ sites: ['jira:acme'] }));
-  assert.deepEqual(readAllowlist(e, stat({ uid: me + 1, mode: 0o100644 })).sites, ['jira:acme']);
+  const r = readAllowlist(e, stat({ uid: me + 1, mode: 0o100644 }));
+  assert.deepEqual(r.sites, []);
+  assert.match(r.problems.join('\n'), /not owned by root/);
 });
 
 test('a root-owned file that group or others can write is ignored', () => {
@@ -45,6 +51,17 @@ test('a root-owned file that group or others can write is ignored', () => {
   const r = readAllowlist(e, stat({ uid: 0, mode: 0o100666 }));
   assert.deepEqual(r.sites, []);
   assert.equal(r.problems.length, 1);
+});
+
+test('a managed directory the user owns or that group or others can write ignores the file', () => {
+  const e = withFile(JSON.stringify({ sites: ['jira:acme'] }));
+  for (const o of [{ dirUid: me === 0 ? 1 : me }, { dirUid: 0, dirMode: 0o40775 }, { dirUid: 0, dirMode: 0o40777 }]) {
+    const r = readAllowlist(e, stat(o));
+    assert.deepEqual(r.sites, [], JSON.stringify(o));
+    assert.equal(r.problems.length, 1);
+    assert.match(r.problems[0] as string, /ignored/);
+  }
+  assert.deepEqual(readAllowlist(e, stat()).sites, ['jira:acme'], 'root-owned 0755 directory is fine');
 });
 
 test('a symlink is ignored with a problem', () => {

@@ -8,13 +8,14 @@ import { commands } from '../src/commands/trust.ts';
 import { isTrusted, trustFile } from '../lib/fetch/trust.ts';
 
 const bases: string[] = [];
+const managed = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trust-managed-')); bases.push(managed);
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
 function fixture(planDir = true) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trust-'))); bases.push(root);
   const dir = path.join(root, '.plangraph'); if (planDir) fs.mkdirSync(dir);
   const cfg = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trust-cfg-'))); bases.push(cfg);
   const out: string[] = [];
-  const ctx = { root, dir, flags: {}, env: { XDG_CONFIG_HOME: cfg }, config: () => ({}), io: { out: (s: string) => out.push(s), err: () => undefined, raw: () => undefined, outBlock: () => undefined } } as never;
+  const ctx = { root, dir, flags: {}, env: { XDG_CONFIG_HOME: cfg, PLANGRAPH_MANAGED_DIR: managed }, config: () => ({}), io: { out: (s: string) => out.push(s), err: () => undefined, raw: () => undefined, outBlock: () => undefined } } as never;
   return { ctx, root, dir, cfg, out };
 }
 const run = (ctx: never, positionals: string[]) => (commands['setup trust'] as { run: (c: never, a: never) => unknown }).run(ctx, { values: {}, positionals } as never);
@@ -27,7 +28,7 @@ test('trust is its own writer command taking one target', () => {
 test('trust records the target outside the work tree at 0600 and says so in one line', async () => {
   const f = fixture();
   assert.equal(await run(f.ctx, ['github:acme/web']), 0);
-  assert.equal(isTrusted('github:acme/web', { XDG_CONFIG_HOME: f.cfg }), true);
+  assert.equal(isTrusted('github:acme/web', { XDG_CONFIG_HOME: f.cfg, PLANGRAPH_MANAGED_DIR: managed }), true);
   assert.equal(fs.statSync(trustFile({ XDG_CONFIG_HOME: f.cfg })).mode & 0o777, 0o600);
   assert.deepEqual(f.out, [`trusted github:acme/web (recorded in ${trustFile({ XDG_CONFIG_HOME: f.cfg })}, outside the work tree)`]);
 });

@@ -56,7 +56,7 @@ function project({ runner = jiraPages(), config = {}, shallow = false, files = {
   }
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ jira: { tenant: 'acme', jql: 'project = ABC' }, decisions: { id_pattern: '[KD]\\d+' }, ...config }));
-  const cfgHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-tk-cfg-')), env = { ...process.env, XDG_CONFIG_HOME: cfgHome };
+  const cfgHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-tk-cfg-')), env = { ...process.env, XDG_CONFIG_HOME: cfgHome, PLANGRAPH_MANAGED_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'pg-managed-')) };
   trust('jira:cloud-1234', env);
   const out: string[] = [], err: string[] = [], data: unknown[] = [];
   const hooks: { afterStep?: (s: string) => void } = {};

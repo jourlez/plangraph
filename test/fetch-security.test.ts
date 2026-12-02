@@ -24,7 +24,7 @@ function fixture(config: object, calls: string[][] = []) {
   const root = mk('pg-fsec-'), cfgHome = mk('pg-fsec-cfg-');
   git(root, 'init', '-q');
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir, { recursive: true });
-  const env = { XDG_CONFIG_HOME: cfgHome, HOME: cfgHome };
+  const env = { XDG_CONFIG_HOME: cfgHome, HOME: cfgHome, PLANGRAPH_MANAGED_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'pg-managed-')) };
   const out: string[] = [];
   const run: Runner = async (argv) => { calls.push([...argv]); return { code: 0, out: PAGE1.replace(/^Link:.*\r?\n/mi, ''), err: '' }; };
   const fetchDeps = { github: () => run, atlassian: { tenant: () => 'cloud-1', runner: async () => run } };
