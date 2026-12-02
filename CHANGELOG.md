@@ -4,8 +4,36 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-02
+
+Trust for `ingest fetch` is kept per site, not per repository; an organisation can approve sites for everyone; inside Claude Code granting trust is one click on Claude Code's own permission dialog; `setup connect` connects a tracker in one step and keeps the host out of the repository. Team guide: docs/TEAM-SETUP.md. No data format change.
+
+### Added
+- `plangraph setup connect jira|github|confluence` connects a tracker in one gated step: `setup connect jira --host H --jql Q --alias NAME [--email-env E --token-env T]`, `setup connect github --repo OWNER/NAME`, `setup connect confluence --host H --space ID`. It checks everything first, asks once, trusts the site, writes the alias (host, query and the NAMES of your credential variables, never a value) to your own registry, approves it for this repository and leaves only `"tenant": "NAME"` (plus `sprint_field` and `full_reconcile_every`) in the committed `jira` block. A failing step undoes the earlier ones; a repeated option is refused. `ingest fetch` reads the query from the resolved alias.
+- Organisation allowlist: `plangraph-allowed-sites.json` (`{"sites": [...]}`) in the Claude Code managed directory (`/Library/Application Support/ClaudeCode` on macOS, `/etc/claude-code` on Linux and WSL; `PLANGRAPH_MANAGED_DIR` replaces it) and the variable `PLANGRAPH_ALLOWED_SITES` (comma separated, for CI) list sites that `ingest fetch` treats as trusted. The file counts only when it is a regular file under 64 KiB, owned by root and not writable by group or others, in a directory owned by root and not writable by group or others; otherwise it is ignored with a problem line.
+- Consent hook: the plugin registers a `PreToolUse` hook, `plangraph maintain consent-hook`, on Bash, Write, Edit, MultiEdit and NotebookEdit. Before a command that grants trust, approves an alias or connects a site, however it is spelled (absolute path, `node .../entry.js`, environment prefix, `bash -c`, chain, pipe), and before a write to the trust files, the user config directory, `jira-sites.json` or `trusted-sites.json`, it answers `ask`, so Claude Code shows its permission dialog naming the site and the folder. In a permission mode that does not ask (`auto`, `dontAsk`, `bypassPermissions`, none or an unknown one) it answers `deny` and says to switch mode.
+- Consent token: for a command of a simple shape the hook adds `--consent TOKEN` to the command the dialog shows. The token is 128 random bits in `<user config directory>/consent/`, bound to the canonical site or alias and to the folder, valid for 120 seconds, single use, and never printed. `setup trust`, `setup doctor --fix --alias` and `setup connect` exit 2 without it when run inside Claude Code or without a terminal on stdin; in a terminal outside Claude Code nothing changes.
+
 ### Changed
+- Fetch trust is keyed to the site: one list per user (`trusted-sites.json`), so trust given from one repository is honoured from another. The per-repository trust files of 2.4.0 and earlier are NOT read: run `plangraph setup connect` or `plangraph setup trust SYS:TARGET` again. `jira:` and `confluence:` hosts are canonical (lower case, no trailing dot, no `:443`).
+- `plangraph setup trust` without a terminal and without a token exits 2 and writes nothing. CI must use the allowlist.
+- Messages name the exact command: when `ingest fetch` skips a target for trust, and in the `setup takeover` report and question, the text names `setup connect` (with placeholders, when the repository has no registry entry) or `setup trust` with the canonical target. Text from the repository is never put into such a command: a repository must match the repository shape, an alias the alias shape, and a host comes only from your registry. `setup trust jira:NAME` where NAME is the start of a registered host exits 2 with a did-you-mean and records nothing.
+- `canonicalTarget` validates hosts and `github:` repositories (a host with an invalid character or a repository that does not match `owner/name` is refused).
 - `check --drift` now matches the tasks a plan's `**Ticket:**` line tracks (an xref of system `jira`) to the observations `ingest fetch` writes (system `jira:<alias>`). Before, it never matched them. Existing projects may therefore see new `DRIFT_*`, `UNMAPPED_ASSIGNEE`, `XREF_STALE` and `XREF_ORPHAN` findings. Exit codes are unchanged. `ingest fetch` prints one more Jira line: how many fetched issues match a plan ticket, how many are not in the plan, that the plan did not change, and the next commands. `--json` gains `jira: {fetched, matched, unmatched}`. The fetch still never writes a ticket. `status --identities --propose` now lists assignees that match no plan person (`, N unmatched`, `REF no match`) instead of hiding them. `docs/research/2026-12-01-fetch-to-graph.md`.
+
+### Fixed
+- A failed `setup connect` removes the directories it created after undoing its files.
+
+### Security
+- Alias approval inside Claude Code now goes through the permission dialog and a token instead of "approve it yourself in an interactive terminal".
+- What the gate does not stop (also in SECURITY.md and docs/TEAM-SETUP.md): an agent that clears `CLAUDECODE` and the `CLAUDE_CODE_*` variables and drives a pseudo-terminal; an agent or script that edits `trusted-sites.json` or `jira-sites.json` directly or writes a token file; a gated command hidden in a script that is written first and run later (it fails closed without a token). After Deny, the token already minted stays valid for up to 120 seconds.
+
+### Known limitations
+- The live dialog was not verified by a person in VS Code at the time of release: that it shows the command with the token appended and that Allow runs it. See docs/research/2026-12-01-consent-gate-spike.md.
+- `setup connect jira` records an `*.atlassian.net` host as site-token; any other host is recorded as Data Center, which `ingest jira pull` reads but `ingest fetch` does not support.
+- The hook is best effort: it reads shell commands by heuristics and asks when unsure, and it has known gaps (INTEGRATIONS.md, Hooks).
+- `ingest fetch` does not write `jira_status` onto matched tickets. That is planned, not built: docs/research/2026-12-01-fetch-to-graph.md.
+- `ingest fetch` uses plangraph's own Jira client with credentials from environment variables, a 1Password reference or the OS keychain. It does not use the Atlassian connector sign-in.
 
 ## [2.4.0] - 2026-12-01
 

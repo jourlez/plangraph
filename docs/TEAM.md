@@ -21,7 +21,7 @@ The plan is a directory of small text files (one file per ticket, person, sprint
 
 ## 3. Jira credentials are per person and never committed
 
-Each person puts their own Jira token in their own environment, 1Password or keychain. Nothing about a credential goes into the repository, into `.plangraph/config.json` or into a pull request. Tenant fields in committed config are treated as untrusted. Setup, token scopes and rotation are in [JIRA.md](JIRA.md).
+Each person puts their own Jira token in their own environment, 1Password or keychain. Nothing about a credential goes into the repository, into `.plangraph/config.json` or into a pull request. Tenant fields in committed config are treated as untrusted. Who connects a tracker, the administrator's allowlist and what CI needs are in [TEAM-SETUP.md](TEAM-SETUP.md). Setup, token scopes and rotation are in [JIRA.md](JIRA.md).
 
 ## 4. What to commit
 
