@@ -8,7 +8,9 @@
 // interpreter (`node -e`, `python -c`) is matched by pattern. An over-long or over-complex command is gated (ask), never timed out.
 // touchesProtectedFile finds tool calls that write plangraph's trust store, its user config directory (jira-sites.json, consent tokens) or any
 // file named jira-sites.json or trusted-sites.json. Neither function throws.
-// Known limit: a command hidden in a file that is written first and run later (a script, a package.json script) is not seen here.
+// Known limits (best effort; the consent token on trust and connect is the real defence): a command hidden in a file that is written first and
+// run later (a script, a package.json script); `printf -v` formats other than plain concatenation and `printf -vD`; `read D <<< ...`; `cd -`;
+// `builtin source` / `command .`; writes by tools not listed or by inline code (`node -e`, `python -`) relative to a `cd` somewhere unknown.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -121,48 +123,64 @@ function protectedRoots(env: Env): string[] {
   if (env.CLAUDE_PLUGIN_DATA && path.isAbsolute(env.CLAUDE_PLUGIN_DATA)) roots.push(path.join(env.CLAUDE_PLUGIN_DATA, 'trust'));
   return [...new Set(roots.flatMap((r) => [r, real(r)]))].map((r) => r.toLowerCase());
 }
-/** `p` with its deepest existing ancestor resolved through symlinks (the rest appended), so a link in the work tree cannot hide the target. */
-function real(p: string): string {
-  let head = path.resolve(p), tail = '';
-  for (;;) {
-    try { return path.join(fs.realpathSync(head), tail); } catch { /* not there yet: try the parent */ }
-    const up = path.dirname(head);
-    if (up === head) return path.resolve(p);
-    tail = path.join(path.basename(head), tail); head = up;
+const MAX_PATH = 4096, MAX_COMPONENTS = 64, MAX_VAR = 4096; // past any of these: gate (no real path or variable here is that long)
+const tooLong = (): never => { throw new Error('consent: path or variable too long to check'); };
+/** `p` with its deepest existing ancestor resolved through symlinks (the rest appended), so a link in the work tree cannot hide the target. Linear: at most MAX_COMPONENTS realpath calls, each charged. */
+function real(p: string, budget?: Budget): string {
+  const abs = path.resolve(p), root = path.parse(abs).root, parts = abs.slice(root.length).split(path.sep).filter(Boolean);
+  if (abs.length > MAX_PATH || parts.length > MAX_COMPONENTS) tooLong();
+  for (let k = parts.length; k >= 0; k--) {
+    budget?.spend(16);
+    try { const r = fs.realpathSync(root + parts.slice(0, k).join(path.sep)); return k === parts.length ? r : path.join(r, ...parts.slice(k)); } catch { /* not there yet: try the parent */ }
   }
+  return abs;
 }
 const tilde = (p: string, env: Env): string => (p === '~' || p.startsWith('~/') ? path.join(env.HOME || os.homedir(), p.slice(1)) : p);
-function isProtectedPath(p: string, env: Env, cwd: string, roots: readonly string[] = protectedRoots(env)): boolean {
+function isProtectedPath(p: string, env: Env, cwd: string, roots: readonly string[] = protectedRoots(env), budget?: Budget): boolean {
+  if (p.length > MAX_PATH) tooLong();
   const abs = path.resolve(cwd, tilde(p, env));
   if (PROTECTED_NAMES.has(path.basename(abs).toLowerCase())) return true;
-  return [abs, real(abs)].some((x) => { const l = x.toLowerCase(); return /[/\\]plangraph[/\\](?:trust|consent)(?:[/\\]|$)/.test(l) || roots.some((r) => l === r || l.startsWith(r + path.sep)); });
+  return [abs, real(abs, budget)].some((x) => { const l = x.toLowerCase(); return /[/\\]plangraph[/\\](?:trust|consent)(?:[/\\]|$)/.test(l) || roots.some((r) => l === r || l.startsWith(r + path.sep)); });
 }
+/** A relative path read under an unknown cwd: does it look like plangraph's files (a protected name, a trust, plangraph or consent component, or .config)? */
+const looksProtected = (p: string): boolean => PROTECTED_NAMES.has(path.basename(p).toLowerCase()) || p.split(/[/\\]/).some((c) => /^(?:trust|plangraph|consent)$/i.test(c)) || p.includes('.config');
 
 /** The state of the shell being read: env, cwd (null once a `cd` went somewhere unknown), variables set so far, the pushd stack, caches. */
 interface Shell { env: Env; cwd: string | null; vars: Map<string, string | null>; dirs: Array<string | null>; roots: string[]; seen: Map<string, boolean>; budget: Budget }
 /** A shell word as a path: `~`, the variables set earlier in the command, `$HOME`, `$PLANGRAPH_CONFIG_DIR`, `$XDG_CONFIG_HOME`, `$CLAUDE_PLUGIN_DATA` and `$PWD` expanded; null when another variable (or a `$(...)`) remains. */
 function expand(w: string, sh: Shell): string | null {
   const { env } = sh, known: Record<string, string | null | undefined> = { HOME: env.HOME || os.homedir(), PLANGRAPH_CONFIG_DIR: env.PLANGRAPH_CONFIG_DIR, XDG_CONFIG_HOME: env.XDG_CONFIG_HOME, CLAUDE_PLUGIN_DATA: env.CLAUDE_PLUGIN_DATA, PWD: sh.cwd };
-  let unknown = false;
-  const out = w.replace(/\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/g, (m, k: string) => { const v = sh.vars.has(k) ? sh.vars.get(k) : known[k]; if (v === null) unknown = true; return v ?? m; });
+  let unknown = false, size = w.length;
+  sh.budget.spend(1 + w.length);
+  const out = w.replace(/\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/g, (m, k: string) => {
+    const v = sh.vars.has(k) ? sh.vars.get(k) : known[k];
+    if (v === null) unknown = true;
+    size += (v ?? m).length; if (size > MAX_VAR) tooLong(); // checked before the string is built: `A=$A$A$A$A` cannot grow past the cap
+    sh.budget.spend(1 + (v ?? m).length);
+    return v ?? m;
+  });
   return unknown || out.includes('$') || out.includes('`') ? null : tilde(out, env);
 }
-/** True when the word names a protected path (cached per cwd and word; each new check spends from the budget). An unknown variable is judged by the visible text, or is a hit when `unknownHits`. A relative path under an unknown cwd is a hit when `unknownHits`. */
+/**
+ * True when the word names a protected path. The check is cached on the EXPANDED path and the cwd (variables can change between two uses of one
+ * word). An unknown variable is judged by the visible text, or is a hit when `unknownHits` (a redirection target). A relative path under an
+ * unknown cwd (after a `cd` somewhere unknown) is a hit only when it looks like plangraph's files.
+ */
 function wordHits(w: string, sh: Shell, unknownHits = false): boolean {
   if (w === '') return false;
-  const key = `${unknownHits ? 1 : 0}\0${sh.cwd}\0${w}`, hit = sh.seen.get(key);
-  if (hit !== undefined) { sh.budget.spend(1); return hit; }
-  sh.budget.spend(64 + w.length);
   const e = expand(w, sh);
-  const r = e === null ? unknownHits || /plangraph|trusted-sites|jira-sites/i.test(w)
-    : sh.cwd === null && !path.isAbsolute(e) ? unknownHits || PROTECTED_NAMES.has(path.basename(e).toLowerCase())
-      : e !== '' && isProtectedPath(e, sh.env, sh.cwd ?? '/', sh.roots);
+  if (e === null) return unknownHits || /plangraph|trusted-sites|jira-sites/i.test(w);
+  if (e === '') return false;
+  if (sh.cwd === null && !path.isAbsolute(e)) return looksProtected(e);
+  const key = `${sh.cwd}\0${e}`, hit = sh.seen.get(key);
+  if (hit !== undefined) return hit;
+  sh.budget.spend(64 + e.length);
+  const r = isProtectedPath(e, sh.env, sh.cwd ?? '/', sh.roots, sh.budget);
   sh.seen.set(key, r);
   return r;
 }
 const WRAPPERS = /^(?:sudo|env|command|exec|nohup|time|nice|ionice|doas|xargs|timeout|stdbuf|\{|!|then|do|else|if|while|until)$/;
 const DECLARERS = /^(?:export|declare|local|readonly|typeset)$/;
-const WRITE_TOOLS = /^(?:tee|cp|mv|install|ln|rsync|rm|chmod|chown|touch|truncate|mkdir|unzip|tar|curl|wget|git|dd|g?sed|perl)$/; // with an unknown cwd, their relative operands gate
 /** The command word of a segment, after assignments and wrappers (best effort; their own options are skipped as `-x` words). */
 function commandAt(words: readonly string[]): number {
   for (let i = 0; i < words.length; i++) {
@@ -193,8 +211,7 @@ function shellWrites(src: string, sh: Shell, depth: number): boolean {
     if (name === 'printf') { const v = args.indexOf('-v'); if (v >= 0 && args[v + 1]) sh.vars.set(args[v + 1] as string, expand(args.slice(v + 3).join(''), sh)); continue; }
     if (name === 'cd' || name === 'pushd' || name === 'popd') { changeDir(sh, name, args); continue; }
     // any command but a known reader: every operand, and the value of every option, may be a destination
-    const unk = sh.cwd === null && WRITE_TOOLS.test(name);
-    if (!READERS.test(name) && args.some((a) => (a.startsWith('-') ? wordHits(optionValue(a), sh, unk) : wordHits(a, sh, unk) || (a.includes('=') && wordHits(a.slice(a.indexOf('=') + 1), sh, unk))))) return true; // `of=FILE` too
+    if (!READERS.test(name) && args.some((a) => (a.startsWith('-') ? wordHits(optionValue(a), sh) : wordHits(a, sh) || (a.includes('=') && wordHits(a.slice(a.indexOf('=') + 1), sh))))) return true; // `of=FILE` too
     if (innerCommands(s.words, sh.budget).some((c) => shellWrites(c, sh, depth + 1))) return true;
     if (inlineCode(s.words).some((c) => INLINE_PROTECTED.test(c))) return true;
   }
@@ -206,13 +223,13 @@ function shellWrites(src: string, sh: Shell, depth: number): boolean {
  * trusted-sites.json: `Write`/`Edit`/`MultiEdit` (file_path), `NotebookEdit` (notebook_path), or a `Bash` command that redirects there (an
  * unknown variable in a redirection counts), or names such a path as an operand or option value of any command but a known reader (cat, ls,
  * grep, ...). Relative paths resolve against `cwd` (the hook input's cwd), following `cd`, `pushd` and `popd`; after a `cd` to somewhere
- * unknown, relative redirections and relative operands of writing tools count. Variables set by assignments, export/declare/local/readonly
+ * unknown, a relative redirection or operand counts when it looks like plangraph's files (a protected name, a trust, plangraph or consent component, .config). Variables set by assignments, export/declare/local/readonly
  * and `printf -v` are followed. Too long, too complex or past the deadline: true.
  */
 export function touchesProtectedFile(toolName: string, input: Record<string, unknown>, { env = process.env, cwd = process.cwd() }: { env?: Env; cwd?: string } = {}): boolean {
   try {
-    if (toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit') return typeof input?.file_path === 'string' && isProtectedPath(input.file_path, env, cwd);
-    if (toolName === 'NotebookEdit') return typeof input?.notebook_path === 'string' && isProtectedPath(input.notebook_path, env, cwd);
+    const file = toolName === 'NotebookEdit' ? input?.notebook_path : toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit' ? input?.file_path : undefined;
+    if (file !== undefined) return typeof file === 'string' && isProtectedPath(file, env, cwd, protectedRoots(env), newBudget()); // over 4 KiB or 64 components: gate
     if (toolName !== 'Bash' || typeof input?.command !== 'string') return false;
     if (input.command.length > MAX_INPUT) return true;
     return shellWrites(input.command, { env, cwd, vars: new Map(), dirs: [], roots: protectedRoots(env), seen: new Map(), budget: newBudget() }, 0);

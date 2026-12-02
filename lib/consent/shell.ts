@@ -11,11 +11,11 @@ const OPT_WITH_VALUE = new Set(['--dir']); // plangraph's global option that tak
 
 /** Steps (characters read, path checks) plus a wall-clock deadline for one classification; spend() throws when either runs out (the caller gates). */
 export class Budget {
-  #left: number; #end: number; #calls = 0;
+  #left: number; #end: number;
   constructor(steps: number, ms: number) { this.#left = steps; this.#end = performance.now() + ms; }
-  spend(n: number): void {
+  spend(n: number): void { // the clock is read on every spend: it is cheap next to the work each spend stands for
     this.#left -= n;
-    if (this.#left < 0 || ((++this.#calls & 63) === 0 && performance.now() > this.#end)) throw new Error('consent: command too complex to read');
+    if (this.#left < 0 || performance.now() > this.#end) throw new Error('consent: command too complex to read');
   }
 }
 
@@ -26,7 +26,7 @@ export function lex(src: string, budget: Budget): { segs: Seg[]; nested: string[
   let seg: Seg = { words: [], redirs: [], piped: false }, cur = '', has = false, op: string | null = null, i = 0;
   const endWord = () => { if (has) { if (op) seg.redirs.push({ op, target: cur }); else seg.words.push(cur); op = null; } cur = ''; has = false; };
   const endSeg = (toPipe = false) => { endWord(); op = null; if (seg.words.length || seg.redirs.length) segs.push(seg); seg = { words: [], redirs: [], piped: toPipe }; };
-  const sub = (from: number, close: (s: string, at: number) => number, skip: number) => { const e = close(src, from + skip); nested.push(src.slice(from + skip, e)); cur += src.slice(from, e + 1); has = true; return e + 1; };
+  const sub = (from: number, close: (s: string, at: number) => number, skip: number) => { const e = close(src, from + skip); budget.spend(e - from); /* the scan for the closing bracket */ nested.push(src.slice(from + skip, e)); cur += src.slice(from, e + 1); has = true; return e + 1; };
   while (i < n) {
     const c = src[i] as string, d = src[i + 1];
     if (c === "'") { const j = src.indexOf("'", i + 1), e = j < 0 ? n : j; cur += src.slice(i + 1, e); has = true; i = e + 1; continue; }

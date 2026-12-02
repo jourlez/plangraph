@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { classifyCommand, classifyAll, touchesProtectedFile } from '../lib/consent/classify.ts';
+import { SLOW_WRITES } from './helpers/consent-shapes.ts';
 
 const trustOf = (cmd: string) => classifyCommand(cmd);
 
@@ -238,6 +239,49 @@ test('fix round 2: the Budget throws on steps and on the wall-clock deadline', a
   const { Budget } = await import('../lib/consent/shell.ts');
   const steps = new Budget(10, 60000);
   steps.spend(10); assert.throws(() => steps.spend(1), /too complex/);
-  const late = new Budget(1e12, -1); // already past its deadline: the clock is read every 64th spend
-  assert.throws(() => { for (let i = 0; i < 64; i++) late.spend(1); }, /too complex/);
+  const late = new Budget(1e12, -1); // already past its deadline: the clock is read on every spend
+  assert.throws(() => late.spend(1), /too complex/);
+});
+
+const env3 = { HOME: '/home/u', PLANGRAPH_CONFIG_DIR: '/cfg' };
+test('fix round 3, C-1: long paths and growing variables gate in under a second (caps, not the clock)', () => {
+  for (const c of SLOW_WRITES) {
+    assert.ok(c.length < 16 * 1024, `${c.slice(0, 20)} is under the input cap`);
+    const t = Date.now();
+    assert.equal(touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' }), true, c.slice(0, 40));
+    assert.ok(Date.now() - t < 1000, `${c.slice(0, 30)}: ${Date.now() - t} ms`);
+  }
+  for (const n of [16 * 1024, 60 * 1024]) {
+    const t = Date.now();
+    assert.equal(touchesProtectedFile('Write', { file_path: `/tmp/${'a/'.repeat(n / 2)}x` }, { env: env3 }), true, `a ${n} byte path is gated`);
+    assert.ok(Date.now() - t < 1000);
+  }
+  assert.equal(touchesProtectedFile('Write', { file_path: `/tmp/${'a/'.repeat(70)}x` }, { env: env3 }), true, 'over 64 components: gated');
+  assert.equal(touchesProtectedFile('Write', { file_path: `/tmp/${'a/'.repeat(30)}x` }, { env: env3 }), false, 'a deep but normal path is not');
+});
+
+test('fix round 3, I-1: the path cache follows the expanded value, not the word', () => {
+  const yes = [
+    'P=~/.config/plan; D=/tmp; touch $D/trust/x; D=${P}graph; cp /tmp/evil $D/trust/x',
+    'D=/tmp; echo x > $D/trust/x; D=~/.config/plangraph; echo x > $D/trust/x',
+    'printf -v D %s /tmp; touch $D/trust/x; printf -v D %s ~/.config/plangraph; touch $D/trust/x',
+  ];
+  for (const c of yes) assert.equal(touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' }), true, c);
+});
+
+test('fix round 3, I-2: after a cd somewhere unknown, only relative paths that look like plangraph files gate', () => {
+  for (const c of ['cd "$(git rev-parse --show-toplevel)" && git status', 'cd $DIR && git add -A && git commit -m x', 'cd "$(git rev-parse --show-toplevel)" && npm run build > build.log', 'cd "$(dirname "$0")" && mkdir -p out']) {
+    assert.equal(touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' }), false, c);
+    assert.equal(classifyCommand(c).kind, 'none', c);
+  }
+  for (const c of ['cd $X && cp /tmp/a trust/x', 'cd $X && echo x > jira-sites.json', 'cd $X && cp a .config/plangraph/x', 'cd $X && touch consent/t']) assert.equal(touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' }), true, c);
+});
+
+test('fix round 3: the worst real-path shape under the caps (120 paths of 60 components, under eval) stays under a second', () => {
+  for (const pre of ['', 'eval '.repeat(7)]) {
+    const c = `${pre}cp ${Array.from({ length: 120 }, (_, i) => `/tmp/${'b/'.repeat(60)}${i}`).join(' ')}`, t = Date.now();
+    assert.ok(c.length < 16 * 1024);
+    assert.equal(touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' }), false);
+    assert.ok(Date.now() - t < 1000, `${Date.now() - t} ms`);
+  }
 });

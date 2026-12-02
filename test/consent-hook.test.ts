@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { consentHook } from '../src/commands/consent.ts';
 import { spawnSync } from 'node:child_process';
 import { run, cleanup, tmp } from './helpers/hook-world.ts';
+import { SLOW_WRITES } from './helpers/consent-shapes.ts';
 
 after(cleanup);
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-hook-')));
@@ -197,4 +198,22 @@ test('fix round 2, C-1: the reported slow shapes answer ask through the entry co
     assert.equal(decision(JSON.parse(r.stdout) as Out), 'ask', c.slice(0, 30));
     assert.ok(Date.now() - t < 2000, `${c.slice(0, 30)}: ${Date.now() - t} ms (process start included)`);
   }
+});
+
+test('fix round 3: long paths, growing variables and long Write paths answer ask through the entry command in under 2 s', () => {
+  const writes = [16 * 1024, 60 * 1024].map((n) => JSON.stringify({ tool_name: 'Write', tool_input: { file_path: `/tmp/${'a/'.repeat(n / 2)}x`, content: '' }, cwd: '/w', permission_mode: 'default' }));
+  for (const stdin of [...SLOW_WRITES.map((c) => bash(c)), ...writes]) {
+    const t = Date.now(), r = viaEntry(stdin);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(decision(JSON.parse(r.stdout) as Out), 'ask', stdin.slice(0, 60));
+    assert.ok(Date.now() - t < 2000, `${stdin.slice(0, 60)}: ${Date.now() - t} ms (process start included)`);
+  }
+});
+
+test('fix round 3, I-2: everyday commands after a cd somewhere unknown get {} in default, bypass and auto modes', () => {
+  for (const c of ['cd "$(git rev-parse --show-toplevel)" && git status', 'cd $DIR && git add -A && git commit -m x', 'cd "$(git rev-parse --show-toplevel)" && npm run build > build.log', 'cd "$(dirname "$0")" && mkdir -p out']) {
+    for (const m of ['default', 'bypassPermissions', 'auto']) assert.equal(consentHook(bash(c, m), env), '{}', `${c} (${m})`);
+  }
+  assert.equal(decision(decide(bash('cd $X && cp /tmp/a trust/x'))), 'ask');
+  assert.equal(decision(decide(bash('cd $X && echo x > jira-sites.json', 'auto'))), 'deny');
 });
