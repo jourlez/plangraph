@@ -73,3 +73,11 @@ test('final review, M2: trust prints the canonical site it recorded', async () =
   assert.equal(await run(f.ctx, ['jira:Good.Atlassian.NET.']), 0);
   assert.match(f.out[0] ?? '', /^trusted jira:good\.atlassian\.net \(recorded in /);
 });
+
+test('a trust directory that is not the person\'s alone is refused with its reason (an error, exit 2), and nothing is written', { skip: process.platform === 'win32' }, async () => {
+  const f = fixture(), env = { XDG_CONFIG_HOME: f.cfg }, dir = path.dirname(trustFile(env));
+  fs.mkdirSync(dir, { recursive: true }); fs.chmodSync(dir, 0o777); // writable by group and others: anyone could swap the list
+  await assert.rejects(Promise.resolve().then(() => run(f.ctx, ['github:acme/web'])), (e: Error & { exitCode?: number }) => e.exitCode === 2 && /^trust: refused: .* is not owned by you or is writable by group or others: trusted-sites\.json ignored$/.test(e.message) && !e.message.includes('acme/web'));
+  assert.equal(fs.existsSync(trustFile(env)), false);
+  assert.deepEqual(f.out, []);
+});

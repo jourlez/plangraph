@@ -9,6 +9,13 @@ title = "plangraph gitleaks config"
 useDefault = true
 
 [[allowlists]]
+description = "test/connect-command.test.ts: two fake token-looking strings given as the NAME of a credential variable, to prove that setup connect refuses a value that looks like a token; made-up letters, not credentials"
+condition = "AND"
+paths = ['''^test/connect-command\.test\.ts$''']
+regexTarget = "line"
+regexes = ['''jira\(\{ '(email|token)-env': '(ATATT3xFfGF0abcdefghijklmnop|Zx9QwErTy7UiOp3AsDfGh)' \}\), /looks like a token/''']
+
+[[allowlists]]
 description = "test/doctor-jira.test.ts: fake Jira token literals (a short word-and-number string, not a credential) fed to the doctor checks"
 condition = "AND"
 paths = ['''^test/doctor-jira\.test\.ts$''']
