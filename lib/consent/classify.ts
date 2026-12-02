@@ -8,7 +8,7 @@
 // interpreter (`node -e`, `python -c`) is matched by pattern. An over-long or over-complex command is gated (ask), never timed out.
 // touchesProtectedFile finds tool calls that write plangraph's trust store, its user config directory (jira-sites.json, consent tokens) or any
 // file named jira-sites.json or trusted-sites.json. Neither function throws.
-// Known limits (best effort; the consent token on trust and connect is the real defence): a command hidden in a file that is written first and
+// Known limits (best effort; the consent token makes such a hidden run fail closed, within its limits in lib/consent/token.ts): a command hidden in a file that is written first and
 // run later (a script, a package.json script); `printf -v` formats other than plain concatenation and `printf -vD`; `read D <<< ...`; `cd -`;
 // `builtin source` / `command .`; after a `cd` somewhere unknown whose text does not mention plangraph, .config, trust or consent, a relative
 // write that does not itself look like plangraph's files (`cd "$(pwd)/x" && cp -r /tmp/e/. .`) or is made by inline code (`node -e`,

@@ -1,9 +1,8 @@
 // lib/consent/token.ts: the single-use consent token behind the three gated actions (`setup trust`, `setup doctor --fix --alias`, `setup
 // connect`). The consent hook (src/commands/consent.ts) mints one only when it answers "ask" for a command it can safely rewrite, and appends
 // `--consent <token>` to that command through updatedInput; the person sees the rewritten command in Claude Code's dialog. The command then
-// consumes it (src/commands/shared.ts consentGate). Controller ruling (Task 4): without an interactive terminal on stdin, the gated actions
-// require a valid token. That covers Claude Code and any script an agent writes and runs: a script has no terminal and cannot get a token
-// without the person clicking Allow in the dialog.
+// consumes it (src/commands/shared.ts consentGate). Controller ruling (Task 4): inside Claude Code (even on a terminal) and wherever stdin
+// is not an interactive terminal, the gated actions require a valid token.
 // A token is 128 random bits (32 lowercase hex), stored as the file `<user config dir>/consent/<token>` (directory 0700, file 0600, created
 // exclusively), valid for 120 seconds from its creation and used once: consuming renames the file away first (only one caller can win the
 // rename), then reads and deletes it. The file holds what the token approves: the action (`trust jira:host`, `alias NAME`, `connect TARGET`)
@@ -11,8 +10,11 @@
 // (any presented token is spent, so a guess or a mismatch never leaves a usable token behind). A malformed token is refused before any path
 // is built. Every error fails closed (no token minted: the hook asks without one; a token not consumed: the command refuses). The token is
 // a bearer secret for its 120 seconds: nothing here prints or logs it.
-// Limit: an agent with shell access runs as the person and can write this directory itself (a script is not seen by the hook); it can
-// equally edit the trust file. The token closes the path where an agent runs the gated command without the person seeing it in a dialog.
+// What it does: a gated command run where the hook cannot see it (inside a script, `npm test`, a shape the hook cannot rewrite) or because
+// an agent followed a printed hint fails closed; and the command's own parsing must agree with what the dialog named (the binding).
+// What it does NOT do: stop a script written to defeat it. Such a script runs as the person and can write a token file here itself, or
+// edit trusted-sites.json directly. And the hook mints at "ask" time, before the person decides: after a Deny the token stays valid on disk
+// for up to 120 seconds, and a script that lists this directory can spend it on the very site that was refused.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -78,7 +80,7 @@ export function mintConsentToken(env: Env = process.env, opts: { binding?: Conse
 }
 
 /**
- * Consume `token`: true only when it is well formed, its file exists in the token directory (a regular file of this user, 0600), it is at
+ * Consume `token`: true only when it is well formed, its file exists in the token directory (a regular file of this user, 0600, one link), it is at
  * most 120 seconds old, and (when `opts.expect` is given) it was bound to exactly that action and folder. A token minted with a binding is
  * refused without `opts.expect`. Any presented token is spent: the file is renamed away before it is read, so a second use, a concurrent
  * use, a mismatch and an expired token all leave nothing usable. Never throws.
@@ -92,7 +94,7 @@ export function consumeConsentToken(token: string, env: Env = process.env, opts:
     claimed = path.join(dir, `.used-${token}-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
     fs.renameSync(path.join(dir, token), claimed); // the atomic claim: one winner; a missing file (used, never minted) throws
     const st = fs.lstatSync(claimed), me = uid();
-    if (!st.isFile() || st.size > MAX_FILE || (me !== null && (st.uid !== me || (st.mode & 0o077) !== 0))) return false;
+    if (!st.isFile() || st.nlink !== 1 || st.size > MAX_FILE || (me !== null && (st.uid !== me || (st.mode & 0o077) !== 0))) return false;
     const j = JSON.parse(fs.readFileSync(claimed, 'utf8')) as { v?: unknown; created?: unknown; action?: unknown; cwd?: unknown };
     if (j.v !== 1 || typeof j.created !== 'number' || !Number.isFinite(j.created)) return false;
     if (now - j.created > TOKEN_TTL_MS || j.created - now > SKEW_MS) return false;

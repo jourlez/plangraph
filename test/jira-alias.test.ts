@@ -277,7 +277,7 @@ test('inside Claude Code without a token doctor --fix --alias refuses with exit 
   assert.equal((await run(['setup', 'init'], root, env)).code, 0);
   const before = fs.readFileSync(reg, 'utf8'), s = fakeStdin(false, `${CLOUD}\n`);
   const res = await run(['setup', 'doctor', '--fix', '--alias', 'work'], root, env, { stdin: s });
-  assert.equal(res.code, 2); assert.match(res.err.join('\n'), /approve the permission dialog; the plangraph consent hook adds the consent token/);
+  assert.equal(res.code, 2); assert.match(res.err.join('\n'), /ask Claude to run it as a plain command so the permission dialog appears; approving the dialog adds the consent token\. A command you type with ! gets no dialog/);
   assert.equal(s.reads, 0); assert.equal(fs.readFileSync(reg, 'utf8'), before);
   const lone = await run(['setup', 'doctor', '--consent', 'a'.repeat(32)], root, env, { stdin: s });
   assert.equal(lone.code, 2); assert.match(lone.err.join('\n'), /--consent goes with --fix --alias/);

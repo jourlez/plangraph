@@ -16,7 +16,7 @@ import { claudeSnippet } from '../../lib/steer.ts';
 import { resolveTenant, loadRegistry, repoKey, approveAlias, isAliasName } from '../jira-tenant.ts';
 import { siteTag } from '../../lib/tracker.ts';
 import { consentAction } from '../../lib/consent/token.ts';
-import { CUR, SEED, claudeSteer, consentGate, insideClaudeCode, dbFile, rel, verbose, usage, dataError, readJsonInput, modelFromDb, readItems, capOf, precheckTargets, writeState, refuseWrite, nextCommand, nextList, dataText } from './shared.ts';
+import { CUR, SEED, claudeSteer, consentGate, dbFile, rel, verbose, usage, dataError, readJsonInput, modelFromDb, readItems, capOf, precheckTargets, writeState, refuseWrite, nextCommand, nextList, dataText } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import type { Model, PlanRecord } from '../../lib/model.ts';
@@ -278,13 +278,12 @@ async function init(ctx: Ctx): Promise<number> {
 // `doctor --fix --alias NAME`: the user approves the alias for THIS repository, in one of two ways (src/commands/shared.ts consentGate):
 // - `--consent TOKEN`: the person approved the Claude Code dialog and the plangraph consent hook appended a single-use token bound to
 //   `alias NAME` and this folder (lib/consent/token.ts); no prompt. A token that is not valid refuses with exit 2, nothing written.
-// - no token: a terminal on stdin (an agent that follows a printed hint has none), outside Claude Code, and a typed host; nothing is written
-//   before the confirmation. Without a terminal it refuses (exit 2), naming the dialog inside Claude Code.
+// - no token: outside Claude Code only (inside it, consentGate refuses even on a terminal), a terminal on stdin (an agent that follows a
+//   printed hint has none) and a typed host; nothing is written before the confirmation. Without a terminal it refuses (exit 2).
 // Returns false when the user did not confirm.
 async function approveAliasHere(ctx: Ctx, name: string, token: string | undefined): Promise<boolean> {
   if (!isAliasName(name)) throw usage(`--alias needs an alias name (ALIAS_RE ^[a-z][a-z0-9_-]{0,31}$)`);
   const viaDialog = consentGate(ctx, 'doctor --fix --alias', consentAction('approve-alias', name), token, 'The user approves an alias in an interactive terminal (docs/JIRA.md, Approving an alias)');
-  if (!viaDialog && insideClaudeCode(ctx.env)) throw usage('doctor --fix --alias needs your approval: inside Claude Code, run it as a plain command and approve the permission dialog (the plangraph consent hook adds the consent token), or approve it in your own terminal outside Claude Code; nothing was written (docs/JIRA.md, Approving an alias)');
   const reg = loadRegistry(ctx.env), entry = Object.hasOwn(reg.aliases, name) ? reg.aliases[name] : undefined;
   if (!entry) throw usage(`alias ${name} is not defined in ${reg.file}; add it under "aliases" first (docs/JIRA.md, Keep the tenant out of the repository, portably)`);
   const key = repoKey(ctx.root);

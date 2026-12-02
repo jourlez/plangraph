@@ -78,6 +78,13 @@ test('fail closed: a token directory that is a symlink or open to the group, or 
   const env4 = envOf(), v = mintConsentToken(env4); fs.writeFileSync(path.join(consentDir(env4), v), 'not json');
   assert.equal(consumeConsentToken(v, env4), false, 'damaged content');
 });
+test('a hard-linked token file approves nothing (one link only), and the other link is left alone', () => {
+  const env = envOf(), t = mintConsentToken(env), other = path.join(env.HOME, 'kept');
+  fs.linkSync(path.join(consentDir(env), t), other);
+  assert.equal(consumeConsentToken(t, env), false);
+  assert.ok(fs.existsSync(other));
+  assert.equal(consumeConsentToken(t, env), false, 'spent by the attempt');
+});
 test('minting sweeps expired tokens', () => {
   const env = envOf(), now = Date.now(), old = mintConsentToken(env, { now: now - TOKEN_TTL_MS - 10 });
   const fresh = mintConsentToken(env, { now });
@@ -157,11 +164,21 @@ test('setup trust without a terminal and without a token refuses with exit 2 and
   const r = await cli(['setup', 'trust', 'jira:x.example'], repo, env, NO_TTY);
   assert.equal(r.code, 2); assert.match(r.err.join('\n'), /needs an interactive terminal on stdin or a consent token.*PLANGRAPH_ALLOWED_SITES/);
   const cc = await cli(['setup', 'trust', 'jira:x.example'], repo, { ...env, CLAUDECODE: '1' }, NO_TTY);
-  assert.equal(cc.code, 2); assert.match(cc.err.join('\n'), /approve the permission dialog; the plangraph consent hook adds the consent token/);
+  assert.equal(cc.code, 2); assert.match(cc.err.join('\n'), /ask Claude to run it as a plain command so the permission dialog appears; approving the dialog adds the consent token\. A command you type with ! gets no dialog/);
   assert.equal(fs.existsSync(trustFile(env)), false);
   assert.equal(isTrusted('jira:x.example', env), false);
 });
-test('setup trust on a terminal trusts as before; the organisation allowlist still needs no command', async () => {
+test('inside Claude Code a terminal is not enough: setup trust on a TTY (a script under script(1)) without a token refuses and writes nothing', async () => {
+  const { env, repo } = trustWorld();
+  for (const k of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT']) {
+    const r = await cli(['setup', 'trust', 'jira:pty.example'], repo, { ...env, [k]: '1' }, TTY);
+    assert.equal(r.code, 2, k); assert.match(r.err.join('\n'), /needs your approval inside Claude Code/);
+  }
+  assert.equal(fs.existsSync(trustFile(env)), false);
+  const t = mintConsentToken(env, { binding: { action: 'trust jira:pty.example', cwd: repo } });
+  assert.equal((await cli(['setup', 'trust', 'jira:pty.example', '--consent', t], repo, { ...env, CLAUDECODE: '1' }, TTY)).code, 0, 'a valid token still works on a TTY inside Claude Code');
+});
+test('setup trust on a terminal outside Claude Code trusts as before; the organisation allowlist still needs no command', async () => {
   const { env, repo } = trustWorld();
   assert.equal((await cli(['setup', 'trust', 'jira:x.example'], repo, env, TTY)).code, 0);
   assert.equal(isTrusted('jira:x.example', env), true);
