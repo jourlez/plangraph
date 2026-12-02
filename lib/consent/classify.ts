@@ -22,7 +22,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { canonicalTarget, trustFile } from '../fetch/trust.ts';
 import { Budget, SHELLS, base, dashC, innerCommands, inlineCode, lex, operand } from './shell.ts';
-import { connectSubject } from './connect.ts';
+import { connectProblem, connectSubject } from './connect.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 type ConsentKind = 'trust' | 'approve-alias' | 'connect' | 'none';
@@ -53,7 +53,8 @@ const CONNECT_FLAG = new Set(['--json', '--verbose']);
  * The subject of `setup connect` read from the words after `connect`: the same connectSubject the command computes from its parsed options,
  * so the token binds what the command will do. Any shape the CLI might read differently gives `{ kind: 'connect' }` (asked, no site named,
  * no token): an `--opt=value` form, an option given twice, a value that starts with `-`, `--`, an unknown option (`--dir`, `--consent`), a
- * second operand, a kind other than jira, github or confluence, or a missing or malformed host, alias, repository or space.
+ * second operand, a kind other than jira, github or confluence, a missing or malformed host, alias, repository or space, or anything
+ * connectProblem refuses (an option the kind does not take, a bad query or credential name), which the command would refuse anyway.
  */
 function connectIn(words: readonly string[], from: number): Classification {
   const none: Classification = { kind: 'connect' }, opts = new Map<string, string>();
@@ -65,7 +66,9 @@ function connectIn(words: readonly string[], from: number): Classification {
     if (w.startsWith('-') || kind !== undefined) return none;
     kind = w;
   }
-  const s = connectSubject(kind, { host: opts.get('--host'), alias: opts.get('--alias'), repo: opts.get('--repo'), space: opts.get('--space') });
+  const given = Object.fromEntries([...opts].map(([k, v]) => [k.slice(2), v])) as Record<string, string>;
+  if (kind === undefined || connectProblem(kind, given) !== null) return none; // the command would refuse it before spending a token
+  const s = connectSubject(kind, { host: given.host, alias: given.alias, repo: given.repo, space: given.space });
   return s === null ? none : { kind: 'connect', ...s };
 }
 

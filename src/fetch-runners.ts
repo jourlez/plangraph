@@ -86,7 +86,7 @@ export function defaultFetchDeps(ctx: Ctx): FetchDeps {
     github: () => ghRunner(),
     atlassian: {
       tenant: () => resolveTenant(committed(), ctx.root, ctx.env).tenant,
-      jql: () => String(resolveTenant(committed(), ctx.root, ctx.env).jira.jql ?? ''),
+      jql: () => { const q: unknown = resolveTenant(committed(), ctx.root, ctx.env).jira.jql; return typeof q === 'string' ? q : ''; }, // a committed jql of another type is no query
       runner: () => (cached ??= (async () => {
         const res = resolveTenant(committed(), ctx.root, ctx.env);
         if (!isMintedTrust(res.trust)) throw new JiraError('bad_config', 'the tracker needs a tenant decision minted by resolveTenant');

@@ -17,7 +17,8 @@ import { mintConsentToken, consentAction } from '../lib/consent/token.ts';
 import { connectSubject, connectBinding } from '../lib/consent/connect.ts';
 import { classifyAll } from '../lib/consent/classify.ts';
 import { trustFile, isTrusted } from '../lib/fetch/trust.ts';
-import { writeAliasEntry } from '../src/jira-tenant.ts';
+import { writeAliasEntry, approveAlias } from '../src/jira-tenant.ts';
+import { defaultFetchDeps } from '../src/fetch-runners.ts';
 import type { ContextOptions, Stdin } from '../src/context.ts';
 import type { Exec, FetchLike } from '../lib/jira.ts';
 
@@ -190,6 +191,7 @@ test('rollback: a registry write that fails leaves no trust, no registry and no 
     const r = await run(JIRA, root, env, { stdin: tty() });
     assert.equal(r.code, 3, r.text); assert.match(r.text, /rolled back: nothing was kept/);
     nothingWritten(root, env, before, 'registry write failed');
+    assert.equal(fs.existsSync(path.dirname(trustFile(env))), false, 'the trust directory this run created is removed');
     assert.equal(isTrusted('jira:ecowork.atlassian.net', env), false);
   } finally { fs.chmodSync(env.PLANGRAPH_CONFIG_DIR as string, 0o700); }
 });
@@ -285,4 +287,83 @@ test('end to end: the hook mints and attaches a token, the rewritten setup conne
   assert.ok(isTrusted('jira:ecowork.atlassian.net', env));
   const replay = node(words, root, cc);
   assert.equal(replay.status, 2, replay.stdout); assert.match(replay.stderr + replay.stdout, /consent token is not valid/);
+});
+
+// ---- fix round 1 ----
+test('connect keeps sprint_field and full_reconcile_every in the committed jira block, drops host, query, credentials and unknown keys, and keeps other config', async () => {
+  const committed = { jira: { tenant: 'old', auth: { mode: 'site-token' }, base_url: 'https://old.atlassian.net', cloud_id: 'c-1', jql: 'project = OLD', sprint_field: 'customfield_10020', full_reconcile_every: 5, credentials: { token_env: 'X' }, unknown: 1 }, fetch: { jira: { changelog: true } } };
+  const root = repo(committed), env = envFor();
+  const r = await run(JIRA, root, env, { stdin: tty() });
+  assert.equal(r.code, 0, r.text);
+  assert.deepEqual(JSON.parse(fs.readFileSync(cfgOf(root), 'utf8')), { jira: { tenant: 'work', sprint_field: 'customfield_10020', full_reconcile_every: 5 }, fetch: { jira: { changelog: true } } });
+  assert.match(r.out.join('\n'), /now holds only "tenant": "work" and sprint_field, full_reconcile_every \(no host, no query, no credentials\)/);
+  const again = await run(JIRA, root, env, { stdin: tty() });
+  assert.equal(again.code, 0, again.text); assert.match(again.out.join('\n'), /already holds only "tenant": "work" and sprint_field, full_reconcile_every; unchanged/);
+});
+
+test('a repeated option is refused on a terminal too, and nothing is written', async () => {
+  const root = repo(), env = envFor(), before = fs.readFileSync(cfgOf(root), 'utf8');
+  for (const extra of [['--host', 'evil.atlassian.net'], ['--alias', 'evil'], ['--jql', 'project = EVIL'], ['--token-env', 'EVIL']]) {
+    const r = await run([...JIRA, ...extra], root, env, { stdin: tty() });
+    assert.equal(r.code, 2, r.text); assert.match(r.text, /is given more than once/); assert.doesNotMatch(r.text, /evil|EVIL/i);
+    nothingWritten(root, env, before, extra.join(' '));
+  }
+});
+
+test('a lowercase hex token in a credential option is refused and never echoed or written', async () => {
+  const root = repo(), env = envFor(), before = fs.readFileSync(cfgOf(root), 'utf8'), hex = 'abcdef0123456789abcdef0123456789abcdef01';
+  const r = await run(['setup', 'connect', 'jira', '--host', 'ecowork.atlassian.net', '--alias', 'work', '--jql', 'x', '--email-env', hex, '--token-env', 'B'], root, env, { stdin: tty() });
+  assert.equal(r.code, 2, r.text); assert.match(r.text, /looks like a token/); assert.ok(!r.text.includes(hex));
+  nothingWritten(root, env, before, 'hex');
+});
+
+test('the hook mints no token for a connect the command would refuse before spending it', () => {
+  const env = envFor(), root = repo(), base = 'plangraph setup connect jira --host ecowork.atlassian.net --alias work';
+  for (const cmd of [`${base} --jql x --repo a/b`, `${base} --jql "project = A ORDER BY key"`, `${base}`, `${base} --jql x --email-env 1BAD --token-env T`,
+    `${base} --jql x --email-env abcdef0123456789abcdef0123456789abcdef01 --token-env T`, `${base} --jql x --email-env E`, 'plangraph setup connect github --repo o/r --host h.example']) {
+    assert.deepEqual(classifyAll(cmd), [{ kind: 'connect' }], cmd);
+    const o = JSON.parse(consentHook(bash(cmd, root), env)) as Out;
+    assert.equal(o.hookSpecificOutput?.permissionDecision, 'ask', cmd); assert.equal(o.hookSpecificOutput?.updatedInput, undefined, cmd);
+  }
+  assert.equal(fs.existsSync(path.join(env.PLANGRAPH_CONFIG_DIR as string, 'consent')) && fs.readdirSync(path.join(env.PLANGRAPH_CONFIG_DIR as string, 'consent')).length > 0, false, 'no token file');
+});
+
+test('rollback says "nothing was kept" only when every undo worked, and names the file it could not put back', async () => {
+  const runFault = async (root: string, env: Record<string, string>, fail: (step: string) => boolean) => {
+    const out: string[] = [], err: string[] = [];
+    const io = { out: (l: string) => out.push(l), err: (l: string) => err.push(l), raw: (t: string) => out.push(t) };
+    const connectFault = (step: string): void => { if (fail(step)) throw new Error(`injected ${step.split(' ')[0]}`); };
+    const code = await main(JIRA, { io, env, cwd: root, makeContext: (o) => Object.create(makeContext({ ...o, stdin: tty() }), { connectFault: { value: connectFault } }) });
+    return { code, text: [...out, ...err].join('\n') };
+  };
+  const a = repo(), envA = envFor(), beforeA = fs.readFileSync(cfgOf(a), 'utf8');
+  const ok = await runFault(a, envA, (s) => s === 'config');
+  assert.equal(ok.code, 3, ok.text); assert.match(ok.text, /injected config\)?; it was rolled back: nothing was kept/);
+  nothingWritten(a, envA, beforeA, 'clean undo');
+  const b = repo(), envB = envFor();
+  const bad = await runFault(b, envB, (s) => s === 'config' || s === `restore ${regOf(envB)}`);
+  assert.equal(bad.code, 3, bad.text);
+  assert.doesNotMatch(bad.text, /nothing was kept/);
+  assert.ok(bad.text.includes(`could not undo ${regOf(envB)}`), bad.text);
+  assert.equal(fs.existsSync(trustFile(envB)), false, 'the trust undo still ran');
+});
+
+test('a host outside atlassian.net is recorded as Data Center and the output says ingest fetch does not support it', async () => {
+  const root = repo(), env = envFor();
+  const r = await run(['setup', 'connect', 'jira', '--host', 'jira.corp.example', '--alias', 'corp', '--jql', 'project = C'], root, env, { stdin: tty() });
+  assert.equal(r.code, 0, r.text);
+  assert.match(r.out.join('\n'), /jira\.corp\.example is not an \*\.atlassian\.net site: the alias is recorded as Data Center, which ingest jira pull reads \(with PLANGRAPH_JIRA_DC_HOSTS\) but ingest fetch does not support/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(regOf(env), 'utf8')).aliases.corp.auth, { mode: 'datacenter' });
+});
+
+test('the resolved query is a string or nothing: a committed jql of another type behind an alias without one gives no query', () => {
+  const root = repo(), env = envFor();
+  writeAliasEntry('work', { cloud_id: 'cloud-1' }, root, env);
+  approveAlias(env, 'work', keyOf(root));
+  for (const jql of [5, { a: 1 }, ['x'], null]) {
+    const ctx = { root, env, config: () => ({ jira: { tenant: 'work', jql } }) } as unknown as Parameters<typeof defaultFetchDeps>[0];
+    assert.equal(defaultFetchDeps(ctx).atlassian.jql?.(), '', JSON.stringify(jql));
+  }
+  const ctx = { root, env, config: () => ({ jira: { tenant: 'work', jql: 'project = Q' } }) } as unknown as Parameters<typeof defaultFetchDeps>[0];
+  assert.equal(defaultFetchDeps(ctx).atlassian.jql?.(), 'project = Q');
 });
