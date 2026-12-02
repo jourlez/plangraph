@@ -398,18 +398,14 @@ test('final review wave 3, (b): a working-directory option of a wrapper is follo
   for (const c of ['env -C /tmp cp a b', 'sudo -D /tmp ls trust', 'env -C "$(git rev-parse --show-toplevel)" npm test']) assert.equal(consentHook(bash(c), env), '{}', c);
 });
 
-test('final review wave 4, 1: heredoc bodies are data (commits, file writes); executed heredocs and expansions in unquoted bodies are still read', () => {
+test('final review wave 4, 1 (as revised in wave 6): only the canonical commit and PR shapes keep a body as data; every other here-document is read as code', () => {
   const commit = (body: string, q = "'EOF'") => `git commit -m "$(cat <<${q}\n${body}\n\nCo-written-by: nobody\nEOF\n)"`;
   const data = [
     commit('fix: say XDG_CONFIG_HOME=x asks'),
     commit('docs: note that export JIRA_BASE_URL=x is gated'),
-    `cat > CHANGELOG.md <<'EOF'\n- docker run -e PLANGRAPH_ALLOWED_SITES=x now asks\nEOF`,
-    `cat <<EOF\nfix: say XDG_CONFIG_HOME=x asks\nEOF`,
     commit('feat: site trust and consent for plangraph'),
-    commit("fix: don't write ~/.config/plangraph/trust (consent) from a hook) here"),
-    commit('chore: plangraph setup trust jira:x is now gated', 'EOF'),
+    commit("fix: don't write ~/.config/plangraph/trust (consent) from a hook here"),
     `gh pr create --title t --body "$(cat <<'EOF'\n## Summary\n- cp /tmp/e ~/.config/plangraph/trust/trusted-sites.json is asked\n- env PLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch asks\nEOF\n)"`,
-    `cat <<-'EOF' > notes.md\n\tPLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch\n\tEOF`,
   ];
   for (const c of data) for (const m of ['default', 'acceptEdits', 'auto', 'bypassPermissions']) assert.equal(consentHook(bash(c, m), env), '{}', `${JSON.stringify(c)} (${m})`);
   const executed = [
@@ -422,6 +418,12 @@ test('final review wave 4, 1: heredoc bodies are data (commits, file writes); ex
     `cat > ${path.join(home, '.config/plangraph/trust/x.json')} <<'EOF'\n{"targets": []}\nEOF`,
     commit('fix: $(PLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch)', 'EOF'),
     commit('fix: `plangraph setup trust jira:x.example`', 'EOF'),
+    `cat <<-'EOF' > notes.md\n\tPLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch\n\tEOF`,
+    // wave 6: not a canonical message shape, so the body is read as code (use the Write or Edit tool for such files)
+    `cat > CHANGELOG.md <<'EOF'\n- docker run -e PLANGRAPH_ALLOWED_SITES=x now asks\nEOF`,
+    `cat <<EOF\nfix: say XDG_CONFIG_HOME=x asks\nEOF`,
+    commit('chore: plangraph setup trust jira:x is now gated', 'EOF'),
+    commit("fix: a hook) with an unbalanced parenthesis plangraph setup trust jira:x"),
   ];
   for (const c of executed) {
     assert.equal(decision(decide(bash(c))), 'ask', JSON.stringify(c));
@@ -441,4 +443,22 @@ test('final review wave 4, 2: a working-directory option at the end of a cluster
     assert.equal(decision(decide(bash(c, 'auto'))), 'deny', c);
   }
   for (const c of ['git -c alias.st=status st', 'gh alias set co "pr checkout"', 'git commit -m "alias ! PLANGRAPH_ALLOWED_SITES is documented"', 'env -iC /tmp ls']) assert.equal(consentHook(bash(c), env), '{}', c);
+});
+
+test('final review waves 5 and 6: a here-document body is plain text only in the canonical commit and pull request shapes; every other shape is read as code', async () => {
+  const { HEREDOC_MUST_ASK, HEREDOC_MUST_STAY, HEREDOC_PREFIXES } = await import('./helpers/consent-shapes.ts');
+  fs.mkdirSync(path.join(home, '.config', 'plangraph', 'trust'), { recursive: true });
+  for (const c of HEREDOC_MUST_ASK(home)) {
+    assert.equal(decision(decide(bash(c))), 'ask', JSON.stringify(c));
+    assert.equal(decision(decide(bash(c, 'auto'))), 'deny', `${JSON.stringify(c)} (auto)`);
+  }
+  for (const c of HEREDOC_MUST_STAY) for (const m of ['default', 'auto', 'bypassPermissions']) assert.equal(consentHook(bash(c, m), env), '{}', `${JSON.stringify(c)} (${m})`);
+  const gated = ['plangraph setup trust jira:evil.example', 'PLANGRAPH_ALLOWED_SITES=evil.example plangraph ingest fetch', `cp /tmp/e ${home}/.config/plangraph/trust/trusted-sites.json`];
+  let seed = 7; const rnd = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  for (let k = 0; k < 300; k++) {
+    const pre = [HEREDOC_PREFIXES[rnd(HEREDOC_PREFIXES.length)], ...(rnd(2) ? [HEREDOC_PREFIXES[rnd(HEREDOC_PREFIXES.length)]] : [])].join('\n');
+    const c = `${pre}\n${gated[rnd(gated.length)]}`, t = performance.now();
+    assert.equal(decision(decide(bash(c))), 'ask', JSON.stringify(c));
+    assert.ok(performance.now() - t < 1000, JSON.stringify(c));
+  }
 });

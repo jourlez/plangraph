@@ -11,6 +11,8 @@
 // grants trust or moves credentials with no `setup` command. Reading one (`echo $PLANGRAPH_ALLOWED_SITES`) is not gated.
 // Wrappers are looked through by one table (WRAPPER_TABLE: options, option values, leading operand, working directory); `launchctl setenv`
 // and a trust assignment carried as a word of any other command but git, gh or a reader count too. A wrapper outside the table is a known limit.
+// A here-document body is read as command lines (the shell reader never decides where a body ends), except in the canonical commit and pull
+// request shapes (withoutMessage below), whose message is replaced by a plain word before anything is read.
 // touchesProtectedFile finds tool calls that write plangraph's trust store, its user config directory (jira-sites.json, consent tokens) or any
 // file named jira-sites.json or trusted-sites.json. Neither function throws.
 // Known limits (best effort; the consent token makes such a hidden run fail closed, within its limits in lib/consent/token.ts): a command hidden in a file that is written first and
@@ -26,7 +28,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { canonicalTarget, trustFile } from '../fetch/trust.ts';
-import { Budget, INTERPRETERS, SHELLS, base, dashC, dropHeredocBodies, innerCommands, inlineCode, lex, operand } from './shell.ts';
+import { Budget, INTERPRETERS, SHELLS, base, dashC, innerCommands, inlineCode, lex, operand } from './shell.ts';
+import type { Seg } from './shell.ts';
 import { connectProblem, connectSubject } from './connect.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -113,14 +116,15 @@ function gatedInline(code: string): Classification[] {
   return [{ kind: /\bsetup[\W_]{1,8}connect\b/.test(code) ? 'connect' : /--alias/.test(code) && !/\bsetup[\W_]{1,8}trust\b/.test(code) ? 'approve-alias' : 'trust' }];
 }
 /** True when this simple command may run plangraph in a way the words do not show (see the header). */
-function unsure(s: import('./shell.ts').Seg): boolean {
+function unsure(s: Seg): boolean {
   const fedStdin = s.piped || s.redirs.some((r) => STDIN_OPS.has(r.op));
   const first = s.words.find((w) => !assignment(w));
   if ((first === 'source' || first === '.') && (fedStdin || s.words.some((w) => /^\/(?:dev\/stdin|dev\/fd\/0|proc\/self\/fd\/0)$/.test(w)))) return true;
-  const ws = s.words.map(dropHeredocBodies), named = ws.some((w) => PLANGRAPHISH.test(w.replace(TRUST_ENV_READ, '')) || GATED_WORDS.has(w)); // `echo $PLANGRAPH_ALLOWED_SITES` reads a variable, it runs nothing
-  if (named && ws.some(hasVar)) return true;
+  const ws = s.words, named = ws.some((w) => PLANGRAPHISH.test(w.replace(TRUST_ENV_READ, '')) || GATED_WORDS.has(w)); // `echo $PLANGRAPH_ALLOWED_SITES` reads a variable, it runs nothing
+  if (named && ws.some((w) => hasVar(w) || (/\$\(|`/.test(w) && w.includes('<<')))) return true; // a here-document in a `$(...)` next to plangraph: its output may be the gated word
   if (ws.some((w) => { const a = assignment(w); return a !== null && (PLANGRAPHISH.test(a[1]) || GATED_WORDS.has(a[1].trim())); })) return true;
   if (ws.some((w) => base(w) === 'xargs') && named) return true;
+  if (shellAlias(ws)) return true;
   if (!fedStdin) return false;
   const i = ws.findIndex((w) => SHELLS.test(base(w)));
   return i >= 0 && dashC(ws, i + 1) === undefined;
@@ -153,7 +157,8 @@ function envSetIn(words: readonly string[], whole: string): string | null {
   // Any other command that is not a known reader: a later word that assigns a trust variable may become an assignment where it runs
   // (`mytool env X=v cmd`, `docker run -e X=v`, `ssh host "X=v cmd"`). Conservative: only the eight TRUST_ENV names, never HOME.
   // `git -c alias.x="!X=v cmd"`, `git config alias.x "!X=v cmd"`, `gh alias set f "!X=v cmd"`: a shell alias that sets one
-  if ((name === 'git' || name === 'gh') && args.some((w) => w.includes('alias'))) { for (const w of args) { const k = w.indexOf('!'), m = k < 0 ? null : TRUST_ENV_IN_TEXT.exec(w.slice(k + 1)); if (m) return m[1] as string; } }
+  const al = aliasShellText(words), am = al === null ? null : TRUST_ENV_IN_TEXT.exec(al);
+  if (am) return am[1] as string;
   if (READERS.test(name) || BENIGN.test(name)) return null;
   for (const w of args) { const v = assigned(w); if (v !== null && TRUST_ENV.has(v)) return v; }
   return null;
@@ -161,17 +166,27 @@ function envSetIn(words: readonly string[], whole: string): string | null {
 /** Commands whose arguments are text, never run as an assignment (a commit message that names a variable). */
 const BENIGN = /^(?:git|gh|man|which|type|help|unset)$/;
 
-/**
- * How the command of a segment reads a here-document body: `shell` (a shell without -c, `source`, `.`: the body is command lines), `xargs`
- * (its lines become arguments of the command after it), `inline` (an interpreter such as `python3 -` or `node -`: the body is code, matched by
- * pattern), or `data` (anything else: `cat`, `git commit -m "$(cat <<'EOF' ...)"`, `tee`): the body is text, never read as commands.
- */
-function heredocReader(words: readonly string[]): 'shell' | 'xargs' | 'inline' | 'data' {
-  if (words.some((w) => base(w) === 'xargs')) return 'xargs';
-  const at = commandAt(words), name = at < 0 ? '' : base(words[at] as string);
-  if ((SHELLS.test(name) && dashC(words, at + 1) === undefined) || name === 'source' || name === '.') return 'shell';
-  return INTERPRETERS.test(name) ? 'inline' : 'data';
+/** The shell text of a `git` or `gh` alias this command defines (`git -c alias.x="!..."`, `git config alias.x "!..."`, `gh alias set f "!..."`, `gh alias set --shell f "..."`), without the `!`; null when it defines none that runs a shell. */
+function aliasShellText(words: readonly string[]): string | null {
+  const at = commandAt(words), name = at < 0 ? '' : base(words[at] as string), out: string[] = [];
+  if (name === 'git') {
+    for (let i = at + 1; i < words.length; i++) {
+      const w = words[i] as string, m = /^alias\.[^=\s]+=([\s\S]*)$/.exec(w), v = m ? m[1] as string : /^alias\.\S+$/.test(w) ? words[i + 1] ?? '' : '';
+      if (/^\s*!/.test(v)) out.push(v.replace(/^\s*!/, ''));
+    }
+  } else if (name === 'gh' && words[at + 1] === 'alias' && words[at + 2] === 'set') {
+    const rest = words.slice(at + 3), shell = rest.some((w) => w === '--shell' || w === '-s'), ops = rest.filter((w) => !w.startsWith('-')), v = ops[1] ?? '';
+    if (shell || /^\s*!/.test(v)) out.push(v.replace(/^\s*!/, ''));
+  }
+  return out.length ? out.join('\n') : null;
 }
+/** A `git` or `gh` alias whose shell text names a shell, an interpreter, plangraph, a trust variable or the trust store: it may run anything, so it gates. */
+function shellAlias(words: readonly string[]): boolean {
+  const t = aliasShellText(words);
+  return t !== null && (t.split(/[\s;&|()'"]+/).some((x) => SHELLS.test(base(x)) || INTERPRETERS.test(base(x))) || PLANGRAPHISH.test(t) || TRUST_ENV_IN_TEXT.test(t) || INLINE_PROTECTED.test(t) || /\.config/.test(t));
+}
+/** A here-document fed to an interpreter (`python3 - <<EOF`, `node <<EOF`, `awk -f /dev/stdin <<EOF`): its body is code in another language. */
+const heredocCode = (s: Seg): boolean => s.redirs.some((r) => r.op === '<<' || r.op === '<<-') && INTERPRETERS.test(base(s.words[commandAt(s.words)] ?? ''));
 const inlineFindings = (c: string): Classification[] => { const m = TRUST_ENV_INLINE.exec(c); return [...gatedInline(c), ...(m ? [{ kind: 'trust' as const, env: (m[1] ?? m[2]) as string }] : [])]; };
 
 function walk(src: string, depth: number, budget: Budget, whole = src): Classification[] {
@@ -186,16 +201,46 @@ function walk(src: string, depth: number, budget: Budget, whole = src): Classifi
     if (e !== null) out.push({ kind: 'trust', env: e });
     for (const c of innerCommands(s.words, budget)) out.push(...(/^\s*["']?\$/.test(c) ? [UNSURE] : walk(c, depth + 1, budget, whole)));
     for (const c of inlineCode(s.words)) out.push(...inlineFindings(c));
-    for (const r of s.redirs) {
-      if (r.body === undefined) continue;
-      const how = heredocReader(s.words);
-      if (how === 'shell') out.push(...walk(r.body, depth + 1, budget, whole));
-      else if (how === 'xargs') out.push(...walk(`${s.words.slice(s.words.findIndex((w) => base(w) === 'xargs') + 1).join(' ')} ${r.body.replace(/\s+/g, ' ')}`, depth + 1, budget, whole));
-      else if (how === 'inline') out.push(...inlineFindings(r.body));
-    }
+    if (heredocCode(s)) out.push(...inlineFindings(src)); // `python3 - <<EOF`: its body is code, and the lines below are matched by pattern too
   }
   for (const c of nested) out.push(...walk(c, depth + 1, budget, whole));
   return out;
+}
+
+// ---- the canonical message shapes ----
+// A here-document body is otherwise read as command lines (fail closed): the shell reader does not decide where a body ends. Only these whole
+// commands, the shapes Claude Code itself writes for commit messages and pull request bodies, have their body set aside as plain text:
+//   [git add ARGS && ]git commit [FLAGS] -m|--message "$(cat <<'D'⏎BODY⏎D⏎)"[ && git status]
+//   gh pr create|comment|review|edit / gh issue create|comment / gh release create [WORDS] --body "$(cat <<'D'⏎BODY⏎D⏎)"
+//   git commit|tag [WORDS] -F - <<'D'⏎BODY⏎D        gh pr create [WORDS] --body-file - <<'D'⏎BODY⏎D
+// D is single-quoted [A-Za-z0-9_]+ (the body is literal: no expansion runs); BODY has no line equal to D or starting with `D)`, no
+// backslash-newline, balanced parentheses (bash 3.2 matches the `)` of `$(` without reading the body); no carriage return anywhere; the words
+// before are plain (no `$`, backtick, `(`, `;`, `&`, `|`, `<`, `>`, backslash), and nothing follows but the optional ` && git status`.
+const PLAIN = String.raw`(?:[A-Za-z0-9._/@:=+,%^~-]+|"[^"$\x60\\()]*"|'[^'()]*')`;
+const WORDS = `(?: ${PLAIN})*`;
+const CANONICAL: RegExp[] = [
+  new RegExp(String.raw`^((?:git add${WORDS} && )?git commit${WORDS} (?:-m|--message) )"\$\(cat <<'([A-Za-z0-9_]+)'\n([\s\S]*)\n\2\n\)"((?: && git status)?)\n?$`),
+  new RegExp(String.raw`^(gh (?:pr (?:create|comment|review|edit)|issue (?:create|comment)|release create)${WORDS} --body )"\$\(cat <<'([A-Za-z0-9_]+)'\n([\s\S]*)\n\2\n\)"()\n?$`),
+  new RegExp(String.raw`^((?:git (?:commit|tag)${WORDS} -F -|gh pr create${WORDS} --body-file -)) <<'([A-Za-z0-9_]+)'\n([\s\S]*)\n\2()\n?$`),
+];
+/** True when a body is plain text for the shapes above: no line ends it early, no line continuation, parentheses balanced. */
+function plainBody(body: string, d: string): boolean {
+  if (body.includes('\\\n')) return false;
+  let depth = 0;
+  for (const c of body) { if (c === '(') depth++; else if (c === ')' && --depth < 0) return false; }
+  return depth === 0 && body.split('\n').every((l) => l !== d && !l.startsWith(`${d})`));
+}
+/** `command` with the message of a canonical shape replaced by a plain word (`git commit -m "message"`), or `command` itself when it is not exactly one of them. */
+export function withoutMessage(command: string): string {
+  if (typeof command !== 'string' || command.includes('\r') || command.includes('\\\n') || !command.includes("<<'")) return command; // no CR, no line continuation anywhere
+  for (const re of CANONICAL) {
+    const m = re.exec(command);
+    if (!m) continue;
+    const [, head, d, body, tail] = m as unknown as [string, string, string, string, string];
+    if (!plainBody(body, d)) return command;
+    return head.endsWith(' -') ? `${head}${tail}` : `${head}"message"${tail}`;
+  }
+  return command;
 }
 
 /**
@@ -207,7 +252,7 @@ export function classifyAll(command: string): Classification[] {
   if (typeof command !== 'string') return [];
   if (command.length > MAX_INPUT) return [UNSURE];
   let all: Classification[];
-  try { all = walk(command, 0, newBudget()); } catch { return [UNSURE]; } // over the budget or the deadline (or not expected): gate
+  try { all = walk(withoutMessage(command), 0, newBudget()); } catch { return [UNSURE]; } // over the budget or the deadline (or not expected): gate
   const seen = new Set<string>(), out: Classification[] = [];
   for (const c of all) {
     const t = c.target === undefined ? undefined : canonicalTarget(c.target) ?? c.target;
@@ -345,7 +390,7 @@ function expand(w: string, sh: Shell): string | null {
 function wordHits(w: string, sh: Shell, redirect = false): boolean {
   if (w === '') return false;
   const e = expand(w, sh);
-  if (e === null) return redirect || /plangraph|trusted-sites|jira-sites/i.test(dropHeredocBodies(w)); // a heredoc body in the word is data, its expansions are read on their own
+  if (e === null) return redirect || /plangraph|trusted-sites|jira-sites/i.test(w);
   if (e === '') return false;
   if (sh.cwd === null && !path.isAbsolute(e)) return sh.suspect || looksProtected(e);
   const key = `${redirect ? 1 : 0}${sh.cwd}\0${e}`, hit = sh.seen.get(key);
@@ -475,15 +520,11 @@ function shellWrites(src: string, sh: Shell, depth: number): boolean {
     if (scan.chdir !== undefined) changeDir(sh, 'cd', [scan.chdir]);
     try {
       // any command but a known reader: it may write into a suspect cwd (`tar -xf`, `cp -r /tmp/e/. .`); every operand, and the value of every option, may be a destination
+      if (/\bxargs\b/.test(src) && wordHits(s.words[at] as string, sh)) return true; // a line fed to xargs may be an operand of its command (`xargs -I{} cp x {} <<EOF`)
       if (!READERS.test(name) && (sh.suspect || args.some((a) => (a.startsWith('-') ? wordHits(optionValue(a), sh) : wordHits(a, sh) || (a.includes('=') && wordHits(a.slice(a.indexOf('=') + 1), sh)))))) return true; // `of=FILE` too
       if (innerCommands(s.words, sh.budget).some((c) => shellWrites(c, sh, depth + 1))) return true;
       if (inlineCode(s.words).some((c) => INLINE_PROTECTED.test(c))) return true;
-      for (const r of s.redirs) { // a here-document read as commands or code; a data body (a commit message, a file's text) is never a write
-        if (r.body === undefined) continue;
-        const how = heredocReader(s.words);
-        if (how === 'shell' && shellWrites(r.body, sh, depth + 1)) return true;
-        if ((how === 'inline' || how === 'xargs') && INLINE_PROTECTED.test(r.body)) return true;
-      }
+      if (heredocCode(s) && INLINE_PROTECTED.test(src)) return true;
     } finally { if (here) [sh.cwd, sh.suspect, sh.was] = here; }
   }
   return false;
@@ -506,6 +547,6 @@ export function touchesProtectedFile(toolName: string, input: Record<string, unk
     if (file !== undefined) return typeof file === 'string' && isProtectedPath(file, env, cwd, protectedRoots(env), newBudget(), true); // over 4 KiB or 64 components: gate
     if (toolName !== 'Bash' || typeof input?.command !== 'string') return false;
     if (input.command.length > MAX_INPUT) return true;
-    return shellWrites(input.command, { env, cwd, suspect: false, was: false, vars: new Map(), shady: new Set(), dirs: [], roots: protectedRoots(env), seen: new Map(), budget: newBudget() }, 0);
+    return shellWrites(withoutMessage(input.command), { env, cwd, suspect: false, was: false, vars: new Map(), shady: new Set(), dirs: [], roots: protectedRoots(env), seen: new Map(), budget: newBudget() }, 0);
   } catch { return true; } // over the budget or the deadline, or not expected: gate
 }

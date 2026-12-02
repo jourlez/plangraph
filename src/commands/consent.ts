@@ -86,12 +86,12 @@ export function consentHook(stdin: string, env: Env = process.env): string {
     if (tool === 'Bash' ? typeof t.command !== 'string' : tool === 'NotebookEdit' ? typeof t.notebook_path !== 'string' : typeof t.file_path !== 'string') return UNREADABLE;
     const folder = typeof cwd === 'string' && cwd ? shown(cwd, 300) : 'an unknown folder';
     const dir = typeof cwd === 'string' && cwd.startsWith('/') ? cwd : undefined;
-    const gated = tool === 'Bash' ? classifyAll(t.command as string) : [];
+    const started = performance.now(), gated = tool === 'Bash' ? classifyAll(t.command as string) : [];
     let reason: string;
     if (gated.length > 1) return answer('deny', `plangraph found ${gated.length} gated actions in one call in the repository folder ${folder} (${gated.map(brief).join('; ')}); run them one at a time, so you approve each site on its own.`);
     const lone = gated.length === 1 ? gated[0] as Classification : null, unnamed = lone !== null && lone.kind === 'trust' && lone.target === undefined && lone.env === undefined;
     // an unsure gate (no site named) that is really a write into the trust files gets the protected-write reason (`env -C $HOME/.config/plangraph cp ...`)
-    const writes = (lone === null || unnamed) && touchesProtectedFile(tool, t, { env, ...(dir ? { cwd: dir } : {}) });
+    const writes = (lone === null || (unnamed && performance.now() - started < 200)) && touchesProtectedFile(tool, t, { env, ...(dir ? { cwd: dir } : {}) });
     if (lone !== null && !writes) reason = `${what(lone)}, from the repository folder ${folder}. Approve only if you started this and you know the site.`;
     else if (writes) reason = `this ${tool} call writes plangraph's trust store or site registry (the files that decide which sites receive your credentials), from the repository folder ${folder}. Approving lets plangraph send your credentials to whatever site that file names; approve only if you made this change yourself.`;
     else return '{}';
