@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { classifyCommand, classifyAll, touchesProtectedFile } from '../lib/consent/classify.ts';
-import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUSPECT_CD, deepLink } from './helpers/consent-shapes.ts';
+import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUB_VARS, SUSPECT_CD, deepLink } from './helpers/consent-shapes.ts';
 
 const trustOf = (cmd: string) => classifyCommand(cmd);
 
@@ -361,4 +361,18 @@ test('fix round 5, N3: $PWD and $OLDPWD of a suspect cwd stay suspect', () => {
   const run = (c: string) => touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' });
   for (const c of ['cd "$(echo ~/.config/plangraph)" && OLD=$PWD; cd /tmp; cd $OLD && cp /tmp/e x', 'cd "$(echo ~/.config/plangraph)"; cd /tmp; cd $OLDPWD && cp /tmp/e x', 'cd "$(echo ~/.config/plangraph)"; cd "$PWD/sub" && cp /tmp/e x']) assert.equal(run(c), true, c);
   for (const c of ['cd "$(git rev-parse --show-toplevel)" && OLD=$PWD; cd /tmp; cd $OLD && git status', 'cd "$(echo ~/.config/plangraph)"; cd /tmp; cd /work; cd $OLDPWD && cp /tmp/e x']) assert.equal(run(c), false, c);
+});
+
+test('fix round 5b, R1 and R2: variables set in a command substitution stay there; assignment subs are read left to right', () => {
+  const run = (c: string) => touchesProtectedFile('Bash', { command: c }, { env: env3, cwd: '/work' });
+  for (const c of SUB_VARS) assert.equal(run(c), true, c);
+  const no = [
+    'D=/tmp; echo "$(D=$HOME/.config/plangraph)"; cp /tmp/e $D/x', // the protected value never leaves the substitution
+    'D=/tmp; X=$(cp /tmp/e $D/x) D=$HOME/.config/plangraph', // the body runs before the later assignment
+    'D=/tmp; export D=$HOME/.config/plangraph X=$(cp /tmp/e $D/x)', // export expands every argument first
+    'echo "$(D=$(echo ~/.config/plangraph); cd $D)"; cp /tmp/e x', // a cd inside the substitution does not last
+  ];
+  for (const c of no) assert.equal(run(c), false, c);
+  assert.equal(run('D=/tmp; : $(D=$HOME/.config/plangraph; cp /tmp/e $D/x)'), true, 'inside the substitution the value is seen');
+  assert.equal(run('X=$(echo a) D=$HOME/.config/plangraph Y=$(echo b) > $D/x'), true);
 });

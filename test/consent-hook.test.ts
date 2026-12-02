@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { consentHook } from '../src/commands/consent.ts';
 import { spawnSync } from 'node:child_process';
 import { run, cleanup, tmp } from './helpers/hook-world.ts';
-import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUSPECT_CD, deepLink } from './helpers/consent-shapes.ts';
+import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUB_VARS, SUSPECT_CD, deepLink } from './helpers/consent-shapes.ts';
 
 after(cleanup);
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-hook-')));
@@ -266,4 +266,14 @@ test('fix round 5, N2 and N3: a cd body is read before the cd; $PWD of a suspect
   }
   assert.equal(decision(decide(bash('cd "$(git rev-parse --show-toplevel)/plangraph" && cp /tmp/e x', 'auto'))), 'deny');
   assert.equal(decision(decide(bash('cd "$(echo ~/.config/plangraph)" && OLD=$PWD; cd /tmp; cd $OLD && cp /tmp/e x'))), 'ask');
+});
+
+test('fix round 5b, R1 and R2: every repro is denied in auto, in-process and through the entry command in under 2 s', () => {
+  fs.mkdirSync(path.join(home, '.config', 'plangraph', 'trust'), { recursive: true }); // the fake HOME of this file, in a temp directory
+  for (const c of SUB_VARS) {
+    assert.equal(decision(decide(bash(c, 'auto'))), 'deny', c);
+    const t = Date.now(), r = viaEntry(bash(c, 'auto'));
+    assert.equal(r.status, 0, r.stderr); assert.equal(decision(JSON.parse(r.stdout) as Out), 'deny', c);
+    assert.ok(Date.now() - t < 2000, `${c}: ${Date.now() - t} ms (process start included)`);
+  }
 });

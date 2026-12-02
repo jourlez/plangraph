@@ -66,3 +66,19 @@ export function deepLink(): { env: { HOME: string }; deep: string; commands: str
     ],
   };
 }
+
+/**
+ * Fix round 5b: a variable set inside `$(...)` or backticks does not exist outside it (R1), and a `$(...)` in a segment of assignments sees
+ * the assignments written before it (R2). Each must gate with HOME set to a directory that holds `.config/plangraph`.
+ */
+const D = 'A=plang; B=raph; D=$HOME/.config/$A$B';
+export const SUB_VARS = [
+  `${D}; : $(D=/tmp); cp /tmp/e $D/x`,
+  `${D}; X=\`D=/tmp\`; cp /tmp/e $D/x`,
+  `${D}; echo "$(D=/tmp)"; tar -xf /tmp/e.tar -C $D`,
+  `${D}; : $(D=/tmp); echo evil > $D/x`,
+  `${D}; : $(D=/tmp); cd $D && cp /tmp/e x`,
+  `${D}/trust; : $(D=/tmp); cp /tmp/e $D/x`,
+  'A=plang; B=raph; D=/tmp; D=$HOME/.config/$A$B X=$(cp /tmp/e $D/x)',
+  'A=plang; B=raph; D=/tmp; export D=$HOME/.config/$A$B; X=$(cp /tmp/e $D/x)',
+];

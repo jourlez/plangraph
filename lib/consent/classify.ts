@@ -255,14 +255,24 @@ function shellWrites(src: string, sh: Shell, depth: number): boolean {
   const { segs } = lex(src, sh.budget);
   for (const s of segs) {
     sh.budget.spend(s.words.length);
-    // `$(...)` and backtick bodies run before the command they are written in (so before its `cd`), in a subshell: its `cd` does not last
-    const here: [string | null, boolean, boolean, Array<[string | null, boolean]>] = [sh.cwd, sh.suspect, sh.was, [...sh.dirs]];
-    const inSub = s.subs.some((c) => shellWrites(c, sh, depth + 1));
-    [sh.cwd, sh.suspect, sh.was, sh.dirs] = here;
-    if (inSub) return true;
-    if (s.redirs.some((r) => /^(?:>|>>|>\||&>|&>>|<>|>&)$/.test(r.op) && !/^(?:\d+|-)$/.test(r.target) && wordHits(r.target, sh, true))) return true;
     const at = commandAt(s.words), name = at < 0 ? '' : base(s.words[at] as string), args = at < 0 ? [] : s.words.slice(at + 1);
-    if (at < 0) { for (const w of s.words) setVar(sh, w); continue; }
+    // `$(...)` and backtick bodies run before the command they are written in (so before its `cd`), in a subshell: its `cd` and its variables
+    // do not last. In a segment of assignments only, a shell assigns left to right, so each body is read after the assignments before its word.
+    const subsWrite = (from: number, to: number): boolean => {
+      const todo = s.subs.filter((x) => x.at >= from && x.at < to);
+      if (!todo.length) return false;
+      sh.budget.spend(sh.vars.size + sh.shady.size + sh.dirs.length);
+      const here: [Shell['cwd'], boolean, boolean, Shell['dirs'], Shell['vars'], Shell['shady']] = [sh.cwd, sh.suspect, sh.was, [...sh.dirs], new Map(sh.vars), new Set(sh.shady)];
+      const hit = todo.some((x) => shellWrites(x.code, sh, depth + 1));
+      [sh.cwd, sh.suspect, sh.was, sh.dirs, sh.vars, sh.shady] = here;
+      return hit;
+    };
+    if (at < 0) {
+      for (let i = 0; i < s.words.length; i++) { if (subsWrite(i, i + 1)) return true; setVar(sh, s.words[i] as string); }
+      if (subsWrite(s.words.length, Infinity)) return true;
+    } else if (subsWrite(0, Infinity)) return true;
+    if (s.redirs.some((r) => /^(?:>|>>|>\||&>|&>>|<>|>&)$/.test(r.op) && !/^(?:\d+|-)$/.test(r.target) && wordHits(r.target, sh, true))) return true;
+    if (at < 0) continue;
     if (DECLARERS.test(name)) { for (const w of args) setVar(sh, w); continue; }
     if (name === 'printf') { const v = args.indexOf('-v'); if (v >= 0 && args[v + 1]) setValue(sh, args[v + 1] as string, args.slice(v + 3).join('')); continue; }
     if (name === 'cd' || name === 'pushd' || name === 'popd') { changeDir(sh, name, args); continue; }
