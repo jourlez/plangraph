@@ -132,7 +132,7 @@ test('no token for shapes it cannot attach one to, for a deny, for {} and withou
     assert.equal(o.hookSpecificOutput?.permissionDecision, 'ask', cmd);
     assert.equal(o.hookSpecificOutput?.updatedInput, undefined, cmd);
   }
-  for (const mode of ['bypassPermissions', 'auto', 'dontAsk']) assert.equal((JSON.parse(consentHook(bash('plangraph setup trust jira:x', repo, mode), env)) as Out).hookSpecificOutput?.updatedInput, undefined, mode);
+  for (const mode of ['dontAsk']) assert.equal((JSON.parse(consentHook(bash('plangraph setup trust jira:x', repo, mode), env)) as Out).hookSpecificOutput?.updatedInput, undefined, mode);
   assert.equal(consentHook(bash('ls', repo), env), '{}');
   assert.equal((JSON.parse(consentHook(bash('plangraph setup trust jira:x', '/no/such/folder'), env)) as Out).hookSpecificOutput?.updatedInput, undefined);
   assert.equal((JSON.parse(consentHook(bash('plangraph setup trust jira:x', 'relative'), env)) as Out).hookSpecificOutput?.updatedInput, undefined);
