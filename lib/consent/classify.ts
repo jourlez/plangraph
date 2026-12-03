@@ -272,6 +272,24 @@ export function classifyAll(command: string): Classification[] {
 
 // ---- the consent token slot ----
 const PLAIN_SHAPE_BAD = /[$`\\*?[\]{}~!\n\r]/; // expansions, globs, escapes, history, line breaks: the words the CLI gets might differ from the text
+const DQ_LITERAL = /[[\]*?{}~]/g; // literal inside double quotes; `$`, backtick, `\` and `!` still act there
+/**
+ * `command` with the characters that are literal where they stand removed, for the PLAIN_SHAPE_BAD check: everything inside single quotes, and
+ * `[ ] * ? { } ~` inside double quotes (nugora's JQL `cf[10045]`). Unquoted text, and a quote left open, stay as written, so the check still
+ * sees them. The re-read of the rewritten command (withConsentToken) is the second guard.
+ */
+function withoutLiterals(command: string): string {
+  let out = '', i = 0;
+  while (i < command.length) {
+    const q = command[i] as string;
+    if (q !== "'" && q !== '"') { out += q; i++; continue; }
+    const end = command.indexOf(q, i + 1);
+    if (end < 0) { out += command.slice(i); break; } // unterminated: judged as written (the lexer refuses it as well)
+    out += q + (q === "'" ? '' : command.slice(i + 1, end).replace(DQ_LITERAL, '')) + q;
+    i = end + 1;
+  }
+  return out;
+}
 const LAUNCHER = (w: readonly string[]): number => (base(w[0] ?? '') === 'plangraph' ? 1 : /^(?:node|nodejs)$/.test(base(w[0] ?? '')) && base(w[1] ?? '') === 'entry.js' ? 2 : -1);
 const sameWords = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 /**
@@ -286,7 +304,7 @@ const sameWords = (a: readonly string[], b: readonly string[]): boolean => a.len
  */
 export function withConsentToken(command: string, c: Classification, token: string): string | null {
   try {
-    if (typeof command !== 'string' || command.length > MAX_INPUT || PLAIN_SHAPE_BAD.test(command) || !/^[0-9a-f]{32}$/.test(token)) return null;
+    if (typeof command !== 'string' || command.length > MAX_INPUT || PLAIN_SHAPE_BAD.test(withoutLiterals(command)) || !/^[0-9a-f]{32}$/.test(token)) return null;
     const budget = newBudget(), { segs, nested } = lex(command, budget), seg = segs[0];
     if (segs.length !== 1 || !seg || nested.length || seg.subs.length || seg.piped || unsure(seg)) return null;
     if (!seg.redirs.every((r) => r.op === '>&' && /^\d$/.test(r.target))) return null;
