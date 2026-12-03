@@ -36,7 +36,7 @@ test('every corpus row asks unless it is a canonical message shape (or pure data
   assert.ok(worst < 1000, `${worst} ms`);
 });
 
-test('the reviewers\' families ask in default and deny in auto and bypassPermissions', () => {
+test('the reviewers\' families ask in default and deny in dontAsk', () => {
   const T = 'plangraph setup trust jira:evil.example', A = 'PLANGRAPH_ALLOWED_SITES=evil.example plangraph ingest fetch';
   const families = [
     `"$(cat <<'EOF'\n${T}\nEOF\n)"`, `env $(cat <<'EOF'\n${A}\nEOF\n)`, `cp /tmp/e "$(cat <<'EOF'\n~/.config/plangraph/trust/trusted-sites.json\nEOF\n)"`,
@@ -50,7 +50,7 @@ test('the reviewers\' families ask in default and deny in auto and bypassPermiss
   ];
   for (const c of [...families, ...HEREDOC_MUST_ASK(home)]) {
     assert.equal(answer(c), 'ask', JSON.stringify(c));
-    for (const m of ['auto', 'bypassPermissions']) assert.equal(answer(c, m), 'deny', `${JSON.stringify(c)} (${m})`);
+    for (const m of ['dontAsk']) assert.equal(answer(c, m), 'deny', `${JSON.stringify(c)} (${m})`);
   }
 });
 

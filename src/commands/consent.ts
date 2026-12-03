@@ -3,7 +3,7 @@
 // ({ tool_name, tool_input, cwd, permission_mode, ... }) and prints ONE JSON object. For a command that grants trust, approves an alias or
 // connects a site (lib/consent/classify.ts), a command that assigns a trust or credential-routing variable (PLANGRAPH_ALLOWED_SITES, ...), or a tool call that writes plangraph's trust files, it answers permissionDecision "ask", so Claude
 // Code shows its own permission dialog: the reason names the site, the repository folder, and says approving lets plangraph send the person's
-// credentials to that site. Only default, plan and acceptEdits count as modes that ask; any other (auto, dontAsk, bypassPermissions, none
+// credentials to that site. default, plan, acceptEdits, bypassPermissions and auto count as modes that ask; any other (dontAsk, none
 // named, one not known) gets "deny" with the instruction to switch to a mode that asks. Anything else gets {} (no opinion: Claude Code's own rules apply). Fail closed: input that cannot be read is
 // denied with a reason, and the command always exits 0 with one JSON line (a hook error must not let the call through). The real hook runs
 // consentStdin straight from src/entry.js, before the CLI and its context (.plangraphrc, plan directory) load, so a broken repository config
@@ -22,8 +22,11 @@ import type { CommandMap } from '../registry.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 const MAX_STDIN = 32 * 1024 * 1024; // a Write carries the whole file content
-// Only modes where a person sees the dialog. In auto mode a classifier, not a person, may approve; dontAsk never asks; bypassPermissions skips asking.
-const ASKING_MODES = new Set(['default', 'plan', 'acceptEdits']);
+// Modes where a hook "ask" reaches the permission layer (docs/research/2026-12-01-consent-gate-spike.md rows F-H, Claude Code 2.1.334: in
+// bypassPermissions and auto the `ask` was neither skipped nor decided by the classifier; hooks reference: "In auto mode a PreToolUse hook's
+// ask normally sends the tool call to the permission prompt, and the classifier doesn't decide it"). dontAsk turns every ask into a deny, and a
+// mode that is absent or unknown cannot be trusted to ask. Even if a mode skipped the dialog, the command still needs the consent token.
+const ASKING_MODES = new Set(['default', 'plan', 'acceptEdits', 'bypassPermissions', 'auto']);
 const GATED_TOOLS = new Set(['Bash', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
 const answer = (permissionDecision: 'ask' | 'deny', reason: string, updatedInput: Record<string, unknown> | null = null): string =>

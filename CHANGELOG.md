@@ -4,6 +4,14 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-03
+
+First run on a real customer repository (nugora) found two gaps in the consent hook.
+
+### Fixed
+- The consent hook now attaches `--consent TOKEN` to a gated command whose quoted words hold characters that are literal where they stand. Before, `[` and `]` anywhere in the command (nugora's JQL `cf[10045]` inside single quotes) stopped the token, so `plangraph setup connect` could not run inside Claude Code. Unquoted metacharacters, and `$`, backtick, `\` and `!` inside double quotes, are still refused (`lib/consent/classify.ts`).
+- `bypassPermissions` and `auto` sessions get the permission dialog. A hook `ask` reaches the permission layer in both (spike rows F-H, Claude Code 2.1.334), so the hook no longer denies there with "switch to a mode that asks". `dontAsk`, no mode and an unknown mode still deny. The consent token stays the boundary either way.
+
 ## [2.5.0] - 2026-12-02
 
 Trust for `ingest fetch` is kept per site, not per repository; an organisation can approve sites for everyone; inside Claude Code granting trust is one click on Claude Code's own permission dialog; `setup connect` connects a tracker in one step and keeps the host out of the repository. A credential is read only for a site you trusted, by every command, and inside Claude Code the environment grants no trust. Team guide: docs/TEAM-SETUP.md. Where the boundary is: docs/research/2026-12-01-trust-boundary.md. No data format change.
