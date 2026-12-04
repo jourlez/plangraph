@@ -70,6 +70,7 @@ export const HARD = new Set(['UNKNOWN_TICKET', 'NOT_PLACED', 'UNKNOWN_PERSON', '
 export const NOT_PLACED_DETAIL = 'is in the plan but has no owner or sprint', NOT_PLACED_FIX = 'run record schedule tracker or ingest plan --owner O --sprint N';
 const stops = (r: { code: string; warn?: boolean | undefined }): boolean => HARD.has(r.code) || ((r.code === 'STARTED' || r.code === 'BLOCKED') && !r.warn);
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}/;
+const hasSize = (t: Ticket | undefined): boolean => Boolean(t && Number.isFinite(t.sp)); // a ticket with no size adds no load: its load is unknown, not zero
 const spOf = (t: Ticket | undefined): number => (t && Number.isFinite(t.sp) ? t.sp as number : 0); // Number.isFinite is the check
 const d = (a: unknown, b: unknown): number => (a !== b ? 1 : 0);
 const cellKey = (o: unknown, s: unknown): string => `${o}\t${s}`;
@@ -413,7 +414,7 @@ export type RelieveReason = { code: 'FROZEN' | 'NO_SLOT' | 'LINKS' | 'FULL' | 'C
 export interface RelieveResult {
   person: string; sprint: number; first: number; load: number; cap: number; after: number; status: 'none_needed' | 'no_relief' | 'relief'; moves: RelieveMove[];
   slip: number; ownerChanges: number; order: 'sequential' | 'together' | null; searchComplete: boolean; nodes: number; budget: number; allowed: string[];
-  excluded: Array<{ key: string; code: 'FROZEN' }>; reasons: RelieveReason[]; frozenLoad?: number;
+  excluded: Array<{ key: string; code: 'FROZEN' }>; reasons: RelieveReason[]; frozenLoad?: number; /** tickets of the cell with no size, when there are any: their load is unknown, so capacity cannot be judged */ unsized?: number;
 }
 /** A slot a cell ticket may move to, with its slip and owner change (0 or 1). */
 interface GoodSlot extends Slot { slip: number; oc: number }
@@ -425,8 +426,8 @@ export function relieve(model: Model, { person, sprint }: { person: string; spri
   const cell: string[] = [];
   for (const [k, p] of model.sched) if (model.tickets.has(k) && p && p.owner === person && p.sprint === sprint) cell.push(k);
   cell.sort();
-  const load = cell.reduce((a, k) => a + spOf(model.tickets.get(k)), 0);
-  const res: RelieveResult = { person, sprint, first, load, cap, after: load, status: 'none_needed', moves: [], slip: 0, ownerChanges: 0, order: null, searchComplete: true, nodes: 0, budget, allowed, excluded: [], reasons: [] };
+  const load = cell.reduce((a, k) => a + spOf(model.tickets.get(k)), 0), unsized = cell.filter((k) => !hasSize(model.tickets.get(k))).length;
+  const res: RelieveResult = { person, sprint, first, load, cap, after: load, status: 'none_needed', moves: [], slip: 0, ownerChanges: 0, order: null, searchComplete: true, nodes: 0, budget, allowed, excluded: [], reasons: [], ...(unsized ? { unsized } : {}) };
   const pinned = frozenTest(model);
   // frozen history: the frozen load stays; only the free load must fit in max(0, cap - frozen load), so a cell over cap by frozen tickets
   // alone needs no relief, and with the frozen load at or above cap every free story point must leave
@@ -580,7 +581,7 @@ export function relieve(model: Model, { person, sprint }: { person: string; spri
 // A ticket whatif stops with STARTED (closed, frozen; a started one under strict) has no slot: status 'frozen', after one try.
 export const FIND_MAX = 5000;
 export interface FindOptions { allowEarlier?: boolean; allowOwnerChange?: boolean; strict?: boolean; people?: readonly string[]; max?: number; items?: readonly PlanRecord[]; asOf?: string }
-export interface FoundSlot { owner: string; sprint: number; slip: number; sameOwner: boolean; load: number; cap: number; warn: boolean }
+export interface FoundSlot { owner: string; sprint: number; slip: number; sameOwner: boolean; load: number; cap: number; warn: boolean; /** tickets in the target cell (the moved one included) with no size: the load is a floor and capacity cannot be judged */ unsized?: number }
 /** from is null only for status unknown (the ticket is not in the plan, or in it with no schedule row: unplaced). */
 export interface FindResult {
   key: string; from: Slot | null; status: 'unknown' | 'frozen' | 'found' | 'none'; tried: number; valid: number; slots: FoundSlot[]; reasons: Record<string, number>;
@@ -592,12 +593,14 @@ export function findSlots(model: Model, key: string, opts: FindOptions = {}): Fi
   const res: FindResult = { key, from: null, status: 'unknown', tried: 0, valid: 0, slots: [], reasons: {}, allowed, searchComplete: true };
   if (!cur || !t) { if (t) res.unplaced = true; return res; }
   res.from = { owner: cur.owner, sprint: cur.sprint };
-  const { first, end } = range(model, {}), { loads } = cellLoads(model);
+  const { first, end } = range(model, {}), { loads, members } = cellLoads(model);
   res.first = first;
+  const movedUnsized = hasSize(t) ? 0 : 1;
   const owners = [cur.owner, ...(opts.allowOwnerChange ? people(model, opts).filter((q) => q !== cur.owner) : [])];
   const sig = (v: Violation) => `${v.code}|${v.key}|${v.detail}`, before = verifyPlan(model, model.sched, {});
   const was = new Set(before.map(sig)), wasCap = new Map(before.filter((v) => v.code === 'CAPACITY').map((v): [string, number] => [v.key, parseFloat(v.detail)]));
   const list: FoundSlot[] = [];
+  const unsizedAt = (o: string, sp: number): number => (members.get(cellKey(o, sp)) ?? []).filter((k) => k !== key && !hasSize(model.tickets.get(k))).length + movedUnsized;
   outer: for (const o of owners) for (let s = first; s <= end; s++) {
     if (o === cur.owner && s <= cur.sprint && !(opts.allowEarlier && s < cur.sprint)) continue; // same owner: later, or earlier with --earlier
     if (o !== cur.owner && s < cur.sprint && !opts.allowEarlier) continue;
@@ -610,7 +613,7 @@ export function findSlots(model: Model, key: string, opts: FindOptions = {}): Fi
     const after = verifyPlan(model, applyMoves(model.sched, [{ key, to: { owner: o, sprint: s } }]), {});
     const bad = after.filter((v) => !was.has(sig(v)) && !(v.code === 'CAPACITY' && wasCap.has(v.key) && parseFloat(v.detail) <= (wasCap.get(v.key) as number))); // has() was just tested
     if (bad.length) throw new Error(`findSlots produced an invalid slot: ${bad.slice(0, 3).map(sig).join('; ')}`);
-    list.push({ owner: o, sprint: s, slip: Math.abs(s - cur.sprint), sameOwner: o === cur.owner, load: loads.get(cellKey(o, s)) || 0, cap: capacityFor(o, s, model.capacity ?? [], model.config), warn: w.reasons.some((r) => r.warn && r.code === 'STARTED') });
+    list.push({ owner: o, sprint: s, slip: Math.abs(s - cur.sprint), sameOwner: o === cur.owner, load: loads.get(cellKey(o, s)) || 0, cap: capacityFor(o, s, model.capacity ?? [], model.config), warn: w.reasons.some((r) => r.warn && r.code === 'STARTED'), ...(unsizedAt(o, s) ? { unsized: unsizedAt(o, s) } : {}) });
   }
   list.sort((a, b) => a.slip - b.slip || Number(b.sameOwner) - Number(a.sameOwner) || a.load - b.load || (a.owner < b.owner ? -1 : a.owner > b.owner ? 1 : 0) || a.sprint - b.sprint);
   return Object.assign(res, { status: res.frozen ? 'frozen' : list.length ? 'found' : 'none', valid: list.length, slots: list });
@@ -631,7 +634,7 @@ export function renderFind(r: FindResult, { cmd, top = 5, name = String, key = S
     return out;
   }
   out.push(`${head}: ${r.valid} valid slot${r.valid === 1 ? '' : 's'} of ${r.tried} tried (${FIND_SPACE(r.allowed)}); best: ${r.slots.slice(0, top).map(label).join(', ')}${budget}`);
-  for (const x of r.slots.slice(0, top)) out.push(`${label(x)}: slip ${x.slip}, load ${x.load}/${x.cap}${x.warn ? ', started: confirm with the assignee' : ''} | ${cmd(x) ?? '(no shell-safe command: a key or name has unsafe characters)'}`);
+  for (const x of r.slots.slice(0, top)) out.push(`${label(x)}: slip ${x.slip}, load ${x.load}/${x.cap}${x.unsized ? ` (capacity unknown: ${x.unsized} ticket${x.unsized === 1 ? '' : 's'} unsized)` : ''}${x.warn ? ', started: confirm with the assignee' : ''} | ${cmd(x) ?? '(no shell-safe command: a key or name has unsafe characters)'}`);
   if (r.valid > top) out.push(`... ${r.valid - top} more valid slots (--json lists up to 200)`);
   out.push('(dry run, nothing changed: each slot was checked with whatif and plangraph check --independent on a copy; to apply one, run its command as plangraph record repair with the same arguments, then plangraph maintain export)');
   return out;
@@ -642,6 +645,7 @@ const ALLOWED_TEXT = (a: readonly string[]): string => `this cell's tickets, ${a
 const REASON_TEXT: Record<string, string> = { FROZEN: 'frozen (started or closed)', NO_SLOT: 'no other sprint in range', LINKS: 'every target breaks a link', FULL: 'every target is over capacity', CONFLICT: 'each could move, but no combination works together' };
 export function renderRelieve(r: RelieveResult, { cmd, limit = 15, keys = 5, name = String, key = String }: { cmd: (m: RelieveMove) => string | null; limit?: number; keys?: number; name?: (s: unknown) => string; key?: (s: unknown) => string }): string[] {
   const head = `${name(r.person)} S${r.sprint}`, out: string[] = [];
+  if (r.status === 'none_needed' && r.unsized && r.load <= r.cap) return [`UNKNOWN: ${head} capacity is unknown (${r.unsized} ticket${r.unsized === 1 ? '' : 's'} unsized, sized load ${r.load}/${r.cap}): size them before judging whether anything needs relief`];
   if (r.status === 'none_needed') return [r.load > r.cap ? `OK: ${head} is over capacity (${r.load}/${r.cap}) only by frozen tickets, which are history: nothing to relieve` : `OK: ${head} is within capacity (${r.load}/${r.cap}): nothing to relieve`];
   if (r.status === 'no_relief') {
     out.push(`NO RELIEF: ${head} ${r.load}/${r.cap}: ${r.searchComplete ? `no relief found within the allowed moves (${ALLOWED_TEXT(r.allowed)})` : `no relief found within the search budget (${r.budget} steps); not proven impossible`}`);

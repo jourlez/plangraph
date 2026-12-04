@@ -53,7 +53,7 @@ function whatifData(W: WhatifLib, r: ReturnType<WhatifLib['whatif']>, key: strin
 }
 // --relieve PERSON --sprint N: a read-only search (lib/whatif.ts relieve) for the smallest valid set of single-ticket moves that brings that
 // cell to <= cap; it prints the exact `plangraph try` dry-run command of each move and never writes (--to, --apply-plan, --write refused).
-// Exit 0 when relief was found or none is needed, 1 when none was found. Names and keys are one sanitized line; commands are shell-safe.
+// Exit 0 when relief was found or none is needed, 1 when none was found or capacity is unknown (the cell holds unsized tickets). Names and keys are one sanitized line; commands are shell-safe.
 function relieveCmd(ctx: Ctx, args: Args<WhatifValues>, W: WhatifLib, model: Model): number {
   const v = args.values, out = ctx.io.out, sprint = (v.sprint as number), s = (x: unknown, n = 60) => oneLine(x ?? '', n); // whatif checked --sprint before the call
   const person = W.resolvePerson(model, v.relieve as string); // whatif calls relieveCmd only when --relieve was given
@@ -66,10 +66,10 @@ function relieveCmd(ctx: Ctx, args: Args<WhatifValues>, W: WhatifLib, model: Mod
   const retry = flags.map((f) => nextCommand(['try', '--relieve', [person], '--sprint', String(sprint), ...FLAGS.filter((g) => v[g] && g !== 'strict').map((g) => `--${g}`), `--${f}`]));
   const rs = (a: ReturnType<WhatifLib['relieve']>['reasons']) => a.map((x) => ({ code: x.code, keys: x.keys.slice(0, 2000).map((k: unknown) => s(k, 120)), ...(x.code === 'NOT_ENOUGH' ? { freeable: x.freeable, needed: x.needed } : {}), ...(x.code === 'NO_ROOM' ? { room: x.room, needed: x.needed } : {}) }));
   ctx.io.data?.({
-    relieve: { person: s(person), sprint }, status: r.status, load: r.load, cap: r.cap, after: r.after, slip: r.slip, ownerChanges: r.ownerChanges, order: r.order, searchComplete: r.searchComplete, budget: r.budget, nodes: r.nodes, allowed: r.allowed,
+    relieve: { person: s(person), sprint }, status: r.status, load: r.load, cap: r.cap, after: r.after, ...(r.unsized ? { unsized: r.unsized, capacity: 'unknown' } : {}), slip: r.slip, ownerChanges: r.ownerChanges, order: r.order, searchComplete: r.searchComplete, budget: r.budget, nodes: r.nodes, allowed: r.allowed,
     moves: r.moves.map((m) => ({ key: s(m.key, 120), sp: m.sp, from: { owner: s(m.from.owner), sprint: m.from.sprint }, to: { owner: s(m.to.owner), sprint: m.to.sprint }, command: cmd(m) })), reasons: rs(r.reasons),
   }, { next: nextList(r.status === 'relief' ? r.moves.map(cmd) : r.status === 'no_relief' ? retry : []) });
-  return r.status === 'no_relief' ? 1 : 0;
+  return r.status === 'no_relief' || (r.status === 'none_needed' && Boolean(r.unsized) && r.load <= r.cap) ? 1 : 0; // unsized tickets: capacity is unknown, which is not an OK
 }
 
 // --find: every slot KEY may move to with no violation anywhere (lib/whatif.ts findSlots), ranked; read-only, bounded (FIND_MAX tries).
@@ -81,7 +81,7 @@ function findCmd(ctx: Ctx, args: Args<WhatifValues>, W: WhatifLib, model: Model,
   for (const line of W.renderFind(r, { cmd, top: verbose(args) ? 20 : 5, name: (x: unknown) => s(x), key: (x: unknown) => s(x, 120) })) ctx.io.out(line);
   ctx.io.data?.({
     key: s(key, 120), status: r.status, from: r.from ? { owner: s(r.from.owner), sprint: r.from.sprint } : null, tried: r.tried, valid: r.valid, allowed: r.allowed, searchComplete: r.searchComplete,
-    slots: r.slots.slice(0, 200).map((x) => ({ owner: s(x.owner), sprint: x.sprint, slip: x.slip, sameOwner: x.sameOwner, load: x.load, cap: x.cap, ...(x.warn ? { warn: true } : {}), command: cmd(x) })),
+    slots: r.slots.slice(0, 200).map((x) => ({ owner: s(x.owner), sprint: x.sprint, slip: x.slip, sameOwner: x.sameOwner, load: x.load, cap: x.cap, ...(x.unsized ? { unsized: x.unsized } : {}), ...(x.warn ? { warn: true } : {}), command: cmd(x) })),
     reasons: Object.fromEntries(Object.entries(r.reasons).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([c, n]) => [s(c, 40), n])),
   }, { next: nextList(r.slots.slice(0, 3).map(cmd)) });
   return r.status === 'found' ? 0 : 1;

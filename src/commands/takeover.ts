@@ -273,7 +273,17 @@ const BODIES: Record<Step, Body> = {
     must(await run(ctx, planCmds, 'maintain build'), 'build');
     if (state.done.includes('census')) await refreshCensus(ctx, state); // the nodes written above are new paths and mentions: `check` compares the census with the tree
   },
-  async check({ ctx }) { must(await run(ctx, queryCmds, 'check'), 'check'); },
+  // check exits 1 when the plan breaks a rule: that is its answer about the plan, not a failed step (a crash or exit 2+ still is one)
+  async check({ ctx }) {
+    const r = await run(ctx, queryCmds, 'check');
+    if (r.code !== 1) { must(r, 'check'); return; }
+    const d = (r.data[0] ?? {}) as { violations?: number; overCap?: number; unplaced?: number; loopFree?: boolean; integrity?: unknown[]; store?: unknown[]; census?: { unaccounted?: number; added?: number; removed?: number; unreadable?: boolean } };
+    const found = [[d.violations, 'strict-rule violation(s)'], [d.overCap, 'person-sprint(s) over capacity'], [d.unplaced, 'unplaced ticket(s)'], [d.integrity?.length, 'integrity finding(s)'], [d.store?.length, 'store problem(s)'], [d.census?.unaccounted, 'census file(s) unaccounted'], [(d.census?.added ?? 0) + (d.census?.removed ?? 0), 'census path(s) changed since the census']]
+      .filter((x): x is [number, string] => typeof x[0] === 'number' && x[0] > 0).map(([n, t]) => `${n} ${t}`);
+    if (d.loopFree === false) found.push('dependency loop');
+    if (d.census?.unreadable) found.push('census cache unreadable');
+    return { note: found.join(', ') || 'plan findings: run plangraph check' };
+  },
   async map({ ctx }) {
     const res = await run(ctx, mapCmds, 'map');
     must(res, 'map');

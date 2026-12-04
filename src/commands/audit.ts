@@ -149,14 +149,27 @@ async function jiraText(ctx: Ctx, args: Args<{ out?: string; 'from-json'?: strin
   const out = args.values.out, from = args.values['from-json'];
   const keys = args.positionals.filter((a) => KEY_RE.test(a));
   if (!keys.length || !out) throw usage('usage: plangraph ingest jira text KEY... --out DIR [--from-json FILE]');
-  fs.mkdirSync(out, { recursive: true });
   try {
     if (from !== undefined) {
-      const j = readJsonInput(from, 'issue file');
-      for (const k of keys) writeOutput(path.join(out, `${k}.txt`), ctx.tracker().renderIssue(k, (j && typeof j === 'object' && Object.hasOwn(j, k) ? (j as Record<string, unknown>)[k] : j) as RawIssue)); // an object: checked on this line; renderIssue tests every field
-      ctx.io.out(`wrote ${keys.length} files`);
-      return 0;
+      const j = readJsonInput(from, 'issue file') as Record<string, unknown> | null;
+      // the export is a map KEY -> issue, a list of issues (an array, {issues:[..]}, the connector's {issues:{nodes:[..]}}, {nodes:[..]}) or one issue (`fields`, and a
+      // `key` when it names itself): a key the export does not hold has no text to write
+      const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
+      const iss = isObj(j?.issues) ? (j.issues as Record<string, unknown>).nodes : j?.issues;
+      const rows = [Array.isArray(j) ? j : null, Array.isArray(iss) ? iss : null, Array.isArray(j?.nodes) ? j.nodes : null].find((x): x is unknown[] => x !== null);
+      const issueOf = (k: string): unknown => {
+        if (isObj(j) && Object.hasOwn(j, k)) return j[k];
+        if (rows) return rows.find((r) => isObj(r) && r.key === k);
+        return isObj(j) && 'fields' in j && (typeof j.key !== 'string' || j.key === k) ? j : undefined;
+      };
+      const found = keys.filter((k) => issueOf(k) !== undefined), missing = keys.filter((k) => issueOf(k) === undefined);
+      if (found.length) fs.mkdirSync(out, { recursive: true });
+      for (const k of found) writeOutput(path.join(out, `${k}.txt`), ctx.tracker().renderIssue(k, issueOf(k) as RawIssue)); // an object: checked in issueOf; renderIssue tests every field
+      if (found.length) ctx.io.out(`wrote ${found.length} files`);
+      if (missing.length) ctx.io.out(`not found in the export, nothing written: ${missing.map((k) => oneLine(k, 60)).join(', ')}`);
+      return found.length ? 0 : 1; // none of the keys asked for is in the export: a negative answer
     }
+    fs.mkdirSync(out, { recursive: true });
     const { trust } = await jiraTrust(ctx);
     for (const k of keys) writeOutput(path.join(out, `${k}.txt`), await ctx.tracker().fetchIssueText(trust, k));
   } catch (e) { jiraErrors(e); }
