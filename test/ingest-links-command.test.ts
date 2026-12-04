@@ -38,7 +38,7 @@ test('a commit message key writes a touches link with conf and why', async () =>
   assert.deepEqual([l[0].from, l[0].from_type, l[0].rel, l[0].to, l[0].to_type], ['ABC-12', 'ticket', 'touches', 'repo:web', 'repo']);
   assert.equal(l[0].attrs.conf, 0.75);
   assert.match(String(l[0].attrs.why), /commit/);
-  assert.match(f.out.join('\n'), /^linked 1 ticket\(s\) to repo:web/m);
+  assert.match(f.out.join('\n'), /^linked 1 new, 0 already linked to repo:web/m);
 });
 
 test('a pull request observation in cache/github.jsonl links its title key at 0.9 to the repo that lists the github name', async () => {
@@ -56,7 +56,7 @@ test('branch and commit evidence merge and a rerun writes nothing new', async ()
   const before = JSON.stringify(f.links());
   await run(f.ctx, ['links']);
   assert.equal(JSON.stringify(f.links()), before);
-  assert.match(f.out[f.out.length - 1] ?? '', /linked 0 ticket\(s\)/);
+  assert.match(f.out.join('\n'), /^linked 0 new, 1 already linked/m);
 });
 
 test('low confidence evidence is reported as LOW_CONF and not written', async () => {
