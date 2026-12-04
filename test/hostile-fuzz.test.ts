@@ -135,7 +135,7 @@ const SHAPES = {
   'record link plan': [['H-1', 'docs/plan.md']], 'record link repo': [[]], 'record link person': [['jira:u1', 'Nobody'], ['jira:u1', 'Ana']],
   'record open-item': [['--write'], ['--close', 'H-2', OIKIND], ['--register', 'H-1', 'newkind', '--owner', M('regowner'), '--text', M('regtext')], ['--findings', 'f.jsonl']],
   'record learning': [['--from-wolf', RULE_TEXT], ['--from-wolf', '@handle']], 'record fingerprints': [[], [SAFE_REFS], [SAFE_REFS, 'H-1']],
-  'record repair': [['H-1', '--sprint', '2', '--slip']],
+  'record repair': [['H-1', '--sprint', '2', '--slip']], 'record schedule tracker': [[], ['--write', '--sp', '--status'], ['--sys', 'jira:x', '--overwrite-owner', '--overwrite-sprint']],
   'record verdict': [['H-1', 'met', '--by', 'Ana', '--file', 'README.md'], ['H-1', 'nope', '--by', 'Ana'], ['H-1', 'met'], ['x:CA1', 'missing', '--by', M('rev'), '--file', '../x']],
   docs: [['list'], ['check'], ['export', 'roadmap'], ['export', 'status'], ['export', 'nope']], 'docs build': [[], ['roadmap', '--force'], ['--commit-ready']], 'docs report': [[]],
   'setup init': [[]], 'setup doctor': [[], ['--integrations']], 'setup takeover': [['--no-fetch']], 'setup trust': [['nope'], ['github:o/r']], 'setup connect': [['nope'], ['jira', '--host', 'x.atlassian.net', '--alias', 'work']], 'setup githooks': [['--dry-run']], 'setup uninstall': [[]],
@@ -228,7 +228,7 @@ test('hole: ready echoes the KEY argument as one sanitized line (it printed it r
   assert.equal(r.status, 1, r.stderr);
   assert.equal(r.stdout.split('\n')[0], `NOT READY ${ident(KEY, 120)}`); // a name of free text is one inline fence
   r = await run(FIXTURE, ['status', '--ready', OWNER]);
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 1, r.stderr); // 2.7.0: an unknown ticket key is a negative answer (exit 1), as graph and try give
   assert.equal(r.stdout, `${ident(OWNER, 120)}: not an open plan ticket (done, or not in the plan)\n`);
 });
 test('hole: card --json and bundle --json print the v2 envelope (they printed raw text), with the same lines as the text output', async () => {
