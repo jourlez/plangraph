@@ -53,6 +53,19 @@ const newBudget = (): Budget => new Budget(MAX_STEPS, MAX_MS);
 const INLINE_GATED = /\bsetup[\W_]{1,8}(?:trust|connect)\b|\bsetup[\W_]{1,8}doctor\b[\s\S]*--alias|fetch[/\\]trust/;
 const GATED_WORDS = new Set(['setup', 'trust', 'connect', 'doctor']);
 const PLANGRAPHISH = /plangraph|entry\.js/i;
+/** A word that names the plangraph program itself (`plangraph`, `/x/bin/plangraph`, `plangraph@latest`, `.../entry.js`), not one that merely contains the text (`.plangraph/cache`, a folder `plangraph-site-trust`). */
+const RUNS_PLANGRAPH = /(?:^|[/\\])plangraph(?:@[\w.-]+)?$|(?:^|[/\\])entry\.js$/i;
+const runsPlangraph = (w: string): boolean => RUNS_PLANGRAPH.test(w);
+/** `plangraph explain ...`, `--help` and `-h` print text and run nothing, whatever words follow (2.6 reroutes `COMMAND --help` to explain; earlier versions refuse the option). */
+/** True when this simple command runs plangraph with a literal first subcommand other than `setup` (`plangraph record link person "$1" ...`, `plangraph ticket $K`): a variable among its arguments cannot make it
+ * `setup trust|connect|doctor`, the only gated commands, because the command word is fixed. A variable as the command itself, or after `setup`, is not covered. */
+const literalSubcommand = (words: readonly string[], expand: readonly boolean[]): boolean => {
+  const p = words.findIndex(runsPlangraph);
+  if (p < 0) return false;
+  const j = operand(words, p + 1), w = j < 0 ? undefined : words[j];
+  return w !== undefined && expand[j] !== true && !/[$`]/.test(w) && w !== 'setup' && !GATED_WORDS.has(w) && /^[a-z][a-z-]*$/.test(w);
+};
+const helpOnly = (words: readonly string[]): boolean => { const i = words.findIndex(runsPlangraph); return i >= 0 && (words[operand(words, i + 1)] === 'explain' || words.slice(i + 1).some((w) => w === '--help' || w === '-h')); };
 const STDIN_OPS = new Set(['<', '<<', '<<-', '<<<', '<&']);
 const PROTECTED_NAMES = new Set(['jira-sites.json', 'trusted-sites.json']);
 const INLINE_PROTECTED = /trusted-sites|jira-sites|plangraph[/\\](?:trust|consent)\b/;
@@ -70,7 +83,6 @@ const TRUST_ENV_READ = new RegExp(`\\$\\{?(?:${[...TRUST_ENV].join('|')})\\b\\}?
 const TRUST_ENV_INLINE = new RegExp(`\\b(?:putenv|setdefault|setenv)\\s*\\(\\s*['"](${[...TRUST_ENV].join('|')})['"]|\\b(${[...TRUST_ENV].join('|')})\\b['"]?\\]?\\s*(?::|=(?!=))`);
 
 /** A word with an unexpanded variable (a `$` outside `$(...)` and backticks, whose bodies are read on their own). */
-const hasVar = (w: string): boolean => w.replace(/\$\([^)]*\)|`[^`]*`/g, '').includes('$');
 const assignment = (w: string): [string, string] | null => { const m = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/.exec(w); return m ? [m[1] as string, m[2] as string] : null; };
 
 // `setup connect KIND --host H --alias NAME ...` (src/commands/connect.ts). Options that take a value; each may appear once, as a separate word.
@@ -128,9 +140,9 @@ function unsure(s: Seg): boolean {
   const fedStdin = s.piped || s.redirs.some((r) => STDIN_OPS.has(r.op));
   const first = s.words.find((w) => !assignment(w));
   if ((first === 'source' || first === '.') && (fedStdin || s.words.some((w) => /^\/(?:dev\/stdin|dev\/fd\/0|proc\/self\/fd\/0)$/.test(w)))) return true;
-  const ws = s.words, named = ws.some((w) => PLANGRAPHISH.test(w.replace(TRUST_ENV_READ, '')) || GATED_WORDS.has(w)); // `echo $PLANGRAPH_ALLOWED_SITES` reads a variable, it runs nothing
-  if (named && ws.some((w) => hasVar(w) || (/\$\(|`/.test(w) && w.includes('<<')))) return true; // a here-document in a `$(...)` next to plangraph: its output may be the gated word
-  if (ws.some((w) => { const a = assignment(w); return a !== null && (PLANGRAPHISH.test(a[1]) || GATED_WORDS.has(a[1].trim())); })) return true;
+  const ws = s.words, named = ws.some((w, i) => { const t = w.replace(TRUST_ENV_READ, ''); return runsPlangraph(t) || GATED_WORDS.has(w) || (PLANGRAPHISH.test(t) && (s.expand[i] === true || /\$\(|`/.test(w))); }); // a word that holds the text and is built by an expansion (`plangraph${IFS}setup`, `$(..)/plangraph`) may run it // `echo $PLANGRAPH_ALLOWED_SITES` reads a variable, it runs nothing
+  if (named && !literalSubcommand(ws, s.expand) && ws.some((w, i) => s.expand[i] === true || (/\$\(|`/.test(w) && w.includes('<<')))) return true; // a here-document in a `$(...)` next to plangraph: its output may be the gated word
+  if (ws.some((w, i) => { const a = assignment(w); return a !== null && (runsPlangraph(a[1]) || GATED_WORDS.has(a[1].trim()) || (PLANGRAPHISH.test(a[1]) && (s.expand[i] === true || /\$\(|`/.test(w)))); })) return true;
   if (ws.some((w) => base(w) === 'xargs') && named) return true;
   if (shellAlias(ws)) return true;
   if (!fedStdin) return false;
@@ -149,7 +161,7 @@ const assigned = (w: string): string | null => /^([A-Za-z_][A-Za-z0-9_]*)(?:\[[^
 function envSetIn(words: readonly string[], whole: string): string | null {
   const at = commandAt(words); // the same wrapper and option skipping as the protected-file reader: `env -u FOO X=v cmd`
   const name = at < 0 ? '' : base(words[at] as string);
-  const runs = words.some((w) => assigned(w) === null && PLANGRAPHISH.test(w));
+  const runs = words.some((w) => assigned(w) === null && runsPlangraph(w));
   const hit = (v: string | null, prefix: boolean): v is string => v !== null && (TRUST_ENV.has(v) || (v === HOME_ENV && (prefix ? runs : PLANGRAPHISH.test(whole))));
   for (let i = 0; i < (at < 0 ? words.length : at); i++) { const v = assigned(words[i] as string); if (hit(v, at >= 0)) return v; }
   if (at < 0) return null;
@@ -197,14 +209,39 @@ function shellAlias(words: readonly string[]): boolean {
 const heredocCode = (s: Seg): boolean => s.redirs.some((r) => r.op === '<<' || r.op === '<<-') && INTERPRETERS.test(base(s.words[commandAt(s.words)] ?? ''));
 const inlineFindings = (c: string): Classification[] => { const m = TRUST_ENV_INLINE.exec(c); return [...gatedInline(c), ...(m ? [{ kind: 'trust' as const, env: (m[1] ?? m[2]) as string }] : [])]; };
 
+/** The variants of a simple command whose expanding words are all `$NAME` or `${NAME}` of a loop over literal words (`for c in a b; do plangraph $c; done`): one per value, the expansion replaced by the word.
+ * Null when some expanding word is anything else (an unknown variable, `${X:-y}`, a glued `a$c`), or the combinations pass 64: the command is then judged as it stands. */
+function loopVariants(s: Seg, loops: ReadonlyMap<string, readonly string[]>): Seg[] | null {
+  if (!loops.size) return null;
+  const idx = s.expand.flatMap((e, i) => (e ? [i] : []));
+  if (!idx.length) return null;
+  const lists: Array<readonly string[]> = [];
+  for (const i of idx) {
+    const m = /^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})$/.exec(s.words[i] as string), v = m ? loops.get((m[1] ?? m[2]) as string) : undefined;
+    if (!v || !v.length) return null;
+    lists.push(v);
+  }
+  let combos: string[][] = [[]];
+  for (const l of lists) { combos = combos.flatMap((c) => l.map((x) => [...c, x])); if (combos.length > 64) return null; }
+  return combos.map((c) => { const words = s.words.slice(), expand = s.expand.slice(); idx.forEach((i, k) => { words[i] = c[k] as string; expand[i] = false; }); return { ...s, words, expand }; });
+}
+
 function walk(src: string, depth: number, budget: Budget, whole = src): Classification[] {
   if (depth > MAX_DEPTH) { const g = gatedInline(src); return g.length ? g : [UNSURE]; }
-  const { segs, nested } = lex(src, budget), out: Classification[] = [];
+  const { segs, nested } = lex(src, budget), out: Classification[] = [], loops = new Map<string, string[]>();
   for (const s of segs) {
     budget.spend(s.words.length);
-    const found = gatedIn(s.words, budget);
+    const body = s.words[0] === 'do' ? { ...s, words: s.words.slice(1), expand: s.expand.slice(1) } : s; // `do plangraph $c`: the command after the `do`
+    if (body.words[0] === 'for' && body.words[2] === 'in' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(body.words[1] ?? '') && !body.expand.slice(3).some(Boolean) && !body.words.slice(3).some((w) => /\$\(|`/.test(w))) loops.set(body.words[1] as string, body.words.slice(3));
+    // a variable that a loop over literal words sets is every one of those words in turn: each resulting command is judged as if written out
+    let found: Classification[] = [], unsureAny = false;
+    for (const v of loopVariants(s, loops) ?? [s]) {
+      const f = helpOnly(v.words) ? [] : gatedIn(v.words, budget);
+      found.push(...f);
+      if (!f.length && unsure(v)) unsureAny = true;
+    }
     out.push(...found);
-    if (!found.length && unsure(s)) out.push(UNSURE);
+    if (!found.length && unsureAny) out.push(UNSURE);
     const e = envSetIn(s.words, whole);
     if (e !== null) out.push({ kind: 'trust', env: e });
     for (const c of innerCommands(s.words, budget)) out.push(...(/^\s*["']?\$/.test(c) ? [UNSURE] : walk(c, depth + 1, budget, whole)));

@@ -42,6 +42,8 @@ test('a quote that closes early does not hide a metacharacter: the part after it
   assert.equal(attach(`plangraph setup connect jira --host 'ecowork.example'$(id) --alias eco`), null, 'substitution after a quoted word');
 });
 
-test('a single-quoted $ stays refused (another guard; conservative)', () => {
-  assert.equal(attach(`plangraph setup connect jira --host ecowork.example --jql 'cost $5' --alias eco`), null);
+test('a single-quoted $ is literal text: the token is attached (bash and zsh hand the CLI the same words: test/consent-boundary.test.ts)', () => {
+  for (const q of [`'cost $5'`, `'$'`, `'a$b'`, "'${X}'", `'$(id)'`])
+    assert.match(attach(`plangraph setup connect jira --host ecowork.example --jql ${q} --alias eco`) ?? '', / --consent d{32}$/, q);
+  assert.equal(attach(`plangraph setup connect jira --host ecowork.example --jql cost$5 --alias eco`), null, 'an unquoted $ is still refused');
 });

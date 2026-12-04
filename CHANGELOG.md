@@ -4,6 +4,12 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-04
+
+### Fixed
+- The consent hook asked about ordinary commands, in every permission mode including `bypassPermissions`. It treated a plangraph command as a possible trust grant whenever a word held a `$`, even inside single quotes (the regex anchor in `record link plan --track-map FILE --id-pattern '^T:(…)$'`), when a variable followed a fixed subcommand (`plangraph record link person "$1" …`), when a `for` loop over literal words set the variable (`for c in census status; do plangraph $c; done`), when a path or value merely contained the text `plangraph` (`.plangraph/cache`, `PLANGRAPH_DIR=.plangraph`, a folder named `plangraph-…`), and for help (`plangraph explain setup trust`, `--help`). The same 2.6.0 hook run over a real plangraph testing session's tool calls asked on 16 of 51; the fixed one asks on 2 of 74, and those two run `setup trust` and `setup connect` through a wrapper function. A variable as the command word or after `setup`, a variable a loop does not set from literal words, and every real `setup trust|connect|doctor --fix --alias` still ask (`test/consent-false-ask.test.ts`; each rule was broken to see its test fail).
+- A gated `setup connect` whose `--jql` holds a single-quoted `$` (`'cost $5'`) now gets its consent token instead of a dialog that could only fail; bash and zsh hand the CLI the same words (`test/consent-boundary.test.ts`).
+
 ## [2.6.0] - 2026-12-04
 
 ### Fixed

@@ -126,7 +126,7 @@ test('no token for shapes it cannot attach one to, for a deny, for {} and withou
     'eval plangraph setup trust jira:x', 'env A=1 plangraph setup trust jira:x', 'A=1 plangraph setup trust jira:x', 'npx plangraph setup trust jira:x', 'sudo plangraph setup trust jira:x',
     'plangraph setup trust $SITE', 'plangraph setup trust "$(cat s)"', 'plangraph setup trust jira:x # note', 'plangraph setup trust jira:x\n', 'plangraph setup trust jira:x \\',
     'plangraph setup trust jira:x > out.log', 'plangraph --dir .plangraph setup trust jira:x', 'plangraph setup trust jira:x --consent ' + 'a'.repeat(32), 'plangraph setup trust jira:x &',
-    'plangraph explain setup trust jira:x', 'plangraph setup trust', 'plangraph setup doctor --fix --alias', "plangraph setup trust 'jira:x", '(plangraph setup trust jira:x)', 'plangraph setup trust jira:*',
+    'plangraph setup trust', 'plangraph setup doctor --fix --alias', "plangraph setup trust 'jira:x", '(plangraph setup trust jira:x)', 'plangraph setup trust jira:*',
   ]) {
     const o = JSON.parse(consentHook(bash(cmd, repo), env)) as Out;
     assert.equal(o.hookSpecificOutput?.permissionDecision, 'ask', cmd);

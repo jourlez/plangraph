@@ -19,7 +19,7 @@ const shellWords = (sh: string, cmd: string, cwd: string): string[] => {
   return r.stdout.split('\0').slice(0, -1);
 };
 const BASE = (j: string, tail = ''): string => `plangraph setup connect jira --host h.atlassian.net --alias eco --jql ${j}${tail}`;
-const JQL = [`'a=b'`, '=ls', `'=ls'`, '^x', 'x#y', '%1', 'a,b', `'a'"b"`, '"a b"', `'x"y'`, `"x'y"`, `'--consent=abc'`, '"[x]"', `'a;b'`, `'a&b'`, '"a;b"', '"{a,b}"', `'a'#x`, '(x)', '<x', '>x', '{a,b}', '$HOME', '`id`', '"$HOME"', 'a\\ b', '*', '~'];
+const JQL = [`'cost $5'`, `'$'`, `'a$b'`, "'${X}'", `'$(id)'`, "'`id`'", `'a\\b'`, `'a=b'`, '=ls', `'=ls'`, '^x', 'x#y', '%1', 'a,b', `'a'"b"`, '"a b"', `'x"y'`, `"x'y"`, `'--consent=abc'`, '"[x]"', `'a;b'`, `'a&b'`, '"a;b"', '"{a,b}"', `'a'#x`, '(x)', '<x', '>x', '{a,b}', '$HOME', '`id`', '"$HOME"', 'a\\ b', '*', '~'];
 const TAILS = ['', ' 2>&1', ' #c', ' >/dev/null', ' ; echo hi', ' &', ' | cat', ' && echo hi'];
 const CORPUS = [
   ...JQL.flatMap((j) => TAILS.map((t) => BASE(j, t))),
