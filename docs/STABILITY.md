@@ -76,6 +76,8 @@ The change in how `ingest trace` reads plans is an output change, not a format c
 
 2.6.0 changes no plan file format and adds no state value. It adds, under the rule above: the option `record link person --name`, the options `record link plan --track-map FILE --id-pattern RE [--epic-pattern RE] [--write]`, the key `fetch.jira.sprint_field`, the observation fields `sprint_name` and `sprint_state` beside `sprint`, a `people` key in the status JSON, and the tracker fragment of `ticket`. It changes one local cache: git author references (`git:<16 hex>`) are now a keyed hash under `pseudonym.key` in the config directory instead of a plain sha256, so the first `ingest git` after the upgrade reads the whole log once, moves your confirmed `cache/identities.json` entries to the new references and drops the old ones. A 2.5 tool reading a cache a 2.6 tool wrote sees references it cannot match to its own, so it proposes the same people again; nothing in the plan is touched. `check --drift` compares a sprint by the number its name ends with instead of the tracker's sprint id.
 
+2.6.1 changes only which commands the consent hook asks about (fewer false asks); no file, format or state value changes.
+
 ## Mixed tool versions on one store
 
 A 2.x tool reads what a later 2.x tool writes, but it cannot always act on data shapes that appeared later. Known cases since 2.0.2:
