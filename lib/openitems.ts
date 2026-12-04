@@ -100,7 +100,7 @@ export const parseItems = (text: string, name: string = 'open-items.jsonl'): Ret
 
 export function registerItem(items: readonly OpenItem[], { key, kind, owner, due_sprint = null, text = '' }: { key?: string; kind?: string; owner?: string; due_sprint?: number | null; text?: string } = {}): OpenItem[] {
   if (!key || !kind) throw new Error('registerItem: key and kind are required');
-  if (items.some((i) => i.key === key && i.kind === kind)) throw new Error(`registerItem: ${key}|${kind} exists`);
+  if (items.some((i) => i.key === key && i.kind === kind)) throw new Error(`open item ${key} ${kind} already exists`);
   return [...items, { key, kind, owner: owner || 'unassigned', due_sprint, status: 'open', text: squash(text), source: 'manual' }].sort(cmpItem);
 }
 export function closeItem(items: readonly OpenItem[], key: string, kind: string, { by = '', note = '', at, now = () => new Date() }: { by?: string; note?: string; at?: string; now?: () => Date } = {}): OpenItem[] {

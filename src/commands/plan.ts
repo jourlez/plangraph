@@ -142,7 +142,7 @@ async function scheduleLoad(ctx: Ctx, args: Args): Promise<number> {
   const [file, archive] = args.positionals;
   if (args.positionals.length !== 2) throw usage('usage: plangraph maintain schedule FILE PREV');
   if (!archive || archive === 'current' || archive.length > 200) throw usage('archive name must be non-empty, at most 200 characters and not "current"');
-  const rows = readJsonInput(file as string, 'schedule file'); // positionals is [2, 2]: parse() refused any other count
+  const rows = readJsonInput(file as string, 'schedule file', undefined, { expect: 'expected a JSON array of {item, owner, sprint} (a schedules/*.jsonl file is the stored form, not an input)' }); // positionals is [2, 2]: parse() refused any other count
   if (!Array.isArray(rows) || !rows.every((r: { item?: unknown; owner?: unknown; sprint?: unknown } | null) => r && typeof r === 'object' && typeof r.item === 'string' && typeof r.owner === 'string' && Number.isSafeInteger(r.sprint))) {
     throw dataError('schedule file must be a JSON array of {item, owner, sprint} (strings and a whole sprint number)');
   }

@@ -119,6 +119,11 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
     const cmd = resolved?.command;
     if (!cmd) {
       // No command list here (that is `plangraph explain`): a near name is suggested, and the try line explains it.
+      const flag = typeof name === 'string' && name.startsWith('-') ? name.replace(/^-+/, '').split('=')[0] as string : '';
+      if (Object.hasOwn(GLOBAL_OPTIONS, flag) || (flag === 'v' && name === '-v')) { // a global flag first: it goes after the command
+        const at = argv.findIndex((_, i) => i > 0 && resolveCommand(registry, argv.slice(i))), hit = at > 0 ? resolveCommand(registry, argv.slice(at)) : undefined;
+        throw new PlangraphError('USAGE', `global flags go after the command: plangraph ${hit ? `${hit.name} ${argv.slice(0, at).join(' ')}` : `COMMAND ${argv[0]}`}`);
+      }
       const near = didYouMean(name, registry.keys());
       command = near ?? undefined;
       throw new PlangraphError('USAGE', name === undefined ? 'no command' : `unknown command ${oneLine(String(name), 40)}${near ? `; did you mean ${near}?` : ''}`);
