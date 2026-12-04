@@ -1,0 +1,5 @@
+$ plangraph record schedule tracker
+exit: 0
+--- stdout
+schedule from tracker: 0 to write, 0 already scheduled, 0 kept (plan differs), 0 unmapped assignee, 0 no sprint number, 0 epics skipped
+--- stderr

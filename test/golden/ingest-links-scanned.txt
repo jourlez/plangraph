@@ -1,5 +1,6 @@
 $ plangraph ingest links
 exit: 0
 --- stdout
-linked 0 ticket(s) to repo:run-ingest-links-scanned from 1 commits and 0 pull requests
+linked 0 new, 0 already linked to repo:run-ingest-links-scanned from 1 commits and 0 pull requests
+0 of 1 commits cite a ticket key
 --- stderr

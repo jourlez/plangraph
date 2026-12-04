@@ -2,5 +2,5 @@ $ plangraph ingest
 exit: 2
 --- stdout
 --- stderr
-error: expected at least 1 argument, got 0
+error: ingest needs a subcommand: git|links|docs|requirements|registers|trace|census|history-reqs|errata|rules
 try: plangraph explain ingest
