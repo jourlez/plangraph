@@ -54,6 +54,7 @@ function identity(ctx: Ctx, args: Args<{ sys?: string }>): number {
     ...groups.map((g) => `${g.id} ${oneLine(g.name, 80)} ${g.conf} ${g.refs.map((r) => oneLine(r, 120)).join(' ')}`)];
   if (lines.length) ctx.io.outBlock(fenceBlock('proposals', lines.slice(0, MAX_LINES)));
   if (lines.length > MAX_LINES) ctx.io.out(`truncated ${lines.length - MAX_LINES}`);
+  if (!people.length && !lines.length) ctx.io.out('no plan people yet: plangraph record link person REF ID --name NAME');
   if (props.length) ctx.io.out('apply with: plangraph record link person REF PERSON');
   if (unmatched.length) ctx.io.out('add the person (plangraph record link person REF ID --name NAME), or map it: plangraph record link person REF PERSON');
   if (groups.length) ctx.io.out('add a new person and each of its refs: plangraph record link person REF ID --name NAME');

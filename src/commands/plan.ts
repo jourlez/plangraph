@@ -140,6 +140,7 @@ async function whatif(ctx: Ctx, args: Args<WhatifValues>): Promise<number> {
 // ---- keep the current plan under an archive name, load a new one (index only; `plangraph maintain export` saves it as text) ----
 async function scheduleLoad(ctx: Ctx, args: Args): Promise<number> {
   const [file, archive] = args.positionals;
+  if (args.positionals.length !== 2) throw usage('usage: plangraph maintain schedule FILE PREV');
   if (!archive || archive === 'current' || archive.length > 200) throw usage('archive name must be non-empty, at most 200 characters and not "current"');
   const rows = readJsonInput(file as string, 'schedule file'); // positionals is [2, 2]: parse() refused any other count
   if (!Array.isArray(rows) || !rows.every((r: { item?: unknown; owner?: unknown; sprint?: unknown } | null) => r && typeof r === 'object' && typeof r.item === 'string' && typeof r.owner === 'string' && Number.isSafeInteger(r.sprint))) {
@@ -328,6 +329,7 @@ async function doctor(ctx: Ctx, args: Args<{ fix?: boolean; alias?: string; cons
     if (!(e instanceof S.FormatError)) throw e;
     if (e.code === 'PRE_1_0') { out(S.PRE_1_0_MESSAGE); bad++; } // the one-line refusal every other command prints, and the exit code of a problem
   }
+  if (fs.existsSync(ctx.dir) && f.format_version < S.FORMAT_VERSION && !bad) bad++; // the data format is behind the tool: the first line says so, and so does the exit code (a pre-1.0 directory was counted above)
   const idx = trackedIndex(ctx);
   if (idx) { out(`tracked index: ${idx} is committed; untrack it with \`git rm --cached ${idx}\``); bad++; }
   doctorSidecars(ctx);
@@ -434,7 +436,7 @@ async function doctorWarnings(ctx: Ctx): Promise<void> {
 const B = { type: 'boolean' };
 export const commands: CommandMap = {
   whatif: { run: whatif, positionals: [0, 1], writes: 'index', options: { to: { type: 'string' }, sprint: { type: 'integer' }, earlier: B, 'owner-change': B, slip: B, strict: B, 'apply-plan': B, write: B, relieve: { type: 'string' }, find: B }, summary: 'dry run of one reassignment or move (exit 1 when unsafe); --apply-plan [--write] repairs; --relieve NAME --sprint N: fewest moves to get under cap; KEY --find: every valid slot, ranked (both read-only)' },
-  'maintain schedule': { run: scheduleLoad, positionals: [2, 2], writes: 'index', summary: 'keep the current plan under an archive name and load a new schedule into the index' },
+  'maintain schedule': { run: scheduleLoad, positionals: [0, 2], writes: 'index', summary: 'FILE PREV: keep the current plan under the archive name PREV and load the schedule FILE into the index' },
   'maintain export': { run: exportText as never, positionals: [0, 0], writes: 'text', guard: 'strict', options: { 'dry-run': B }, summary: 'index -> canonical text (stable order, diffable); --dry-run counts the rows each kind would rewrite and writes nothing' },
   'maintain build': { run: build, positionals: [0, 0], writes: 'index', summary: 'text -> index (atomic; stores the source fingerprint)' },
   'setup init': { run: init, positionals: [0, 0], writes: 'text', guard: 'none', summary: 'create the plan directory, config, generic learnings and the entity-layout stamp' },

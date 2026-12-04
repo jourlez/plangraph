@@ -58,7 +58,7 @@ function docs(ctx: Ctx, args: Args): number {
 
 export const commands: CommandMap = {
   docs: {
-    run: docs as never, positionals: [1, 2], writes: 'none', guard: 'soft',
+    run: docs as never, positionals: [0, 2], writes: 'none', guard: 'soft',
     summary: 'list | check | export ID: generated documents; check prints one line per generator and exits 1 when a region is stale, edited or missing; export gives neutral blocks for a mirror',
   },
 };
