@@ -18,7 +18,7 @@ import { atxHeading } from './heading.ts';
  * id-shaped token the pattern refused (letters, digits, `.` and `-` only, at most 64 characters). */
 interface RequirementsProblem { code: IngestProblem['code'] | 'NO_CRITERIA' | 'BAD_PATTERN' | 'BAD_REF' | 'DUP_REF' | 'ID_COLLISION' | 'EMPTY_TEXT' | 'HEADING_NEAR_MISS' | 'CRITERIA_TAKEN' | 'RANGE_ROW' | 'NOT_TRACKED'; message: string; ref?: string; untracked?: Untracked }
 /** NOT_TRACKED (2.7.0): the id-shaped lines under one heading that no tracked kind read (raw heading text: untrusted, fence it to print). */
-export interface Untracked { heading: string; count: number; first: string; last: string }
+interface Untracked { heading: string; count: number; first: string; last: string }
 /** criteriaHeading: true when a heading matched the criteria heading pattern (the document has a criteria section, read or not). */
 /** untracked: the NOT_TRACKED problems (2.7.0), one per heading, apart from `problems` so callers that judge a document by its problems are unchanged. */
 export interface RequirementsResult { nodes: Node[]; problems: RequirementsProblem[]; untracked?: RequirementsProblem[]; criteriaHeading?: true }

@@ -6,7 +6,7 @@ import { checkRef, checkRepoPath } from './gitsafe.ts';
 export interface UntrackedLine { file: string; text: string }
 
 /** The `+` lines of a zero-context unified diff of one file, trimmed, blank and pure-markup lines dropped. */
-export function addedLines(diff: string): string[] {
+function addedLines(diff: string): string[] {
   const out: string[] = [];
   for (const l of diff.split('\n')) {
     if (!l.startsWith('+') || l.startsWith('+++')) continue;
@@ -19,7 +19,7 @@ export function addedLines(diff: string): string[] {
 
 const TOKEN = /[A-Za-z0-9][A-Za-z0-9._-]*/g;
 /** A line is tracked when it names the id or ref of a stored requirement (a table row or an EARS line starts with it). */
-export function isTracked(line: string, owned: ReadonlySet<string>): boolean {
+function isTracked(line: string, owned: ReadonlySet<string>): boolean {
   for (const m of line.matchAll(TOKEN)) if (owned.has(m[0])) return true;
   return false;
 }

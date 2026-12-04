@@ -41,7 +41,7 @@ export function evidenceOf(v: unknown): string[] {
   return list;
 }
 
-export function needTask(model: Model, key: string): void {
+function needTask(model: Model, key: string): void {
   if (!model.tickets.has(key)) throw new PlangraphError('DATA', `unknown task ${oneLine(key, 80)}`, { hint: 'plangraph flow next lists the tasks' });
 }
 
