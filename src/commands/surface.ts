@@ -191,7 +191,9 @@ async function resolved(ctx: Ctx, args: Args<Values>, run: (c: Ctx, a: Args<Valu
   const refuse = (code: 'UNKNOWN_TICKET' | 'NOT_PLACED', line: string): number => {
     const key = r.key ?? raw;
     ctx.io.out(line);
-    ctx.io.data?.({ key: oneLine(key, 120), ok: false, to: null, reasons: [{ code, key: oneLine(key, 120), detail: line }], more: 0, ripple: 0, suggestion: null, ...(r.via === 'tracker' ? { resolved_from: oneLine(raw, 120) } : {}) }, { next: nextList([]) });
+    const via = r.via === 'tracker' ? { resolved_from: oneLine(raw, 120) } : {};
+    if (args.values.find) { ctx.io.data?.({ key: oneLine(key, 120), status: 'unknown', from: null, tried: 0, valid: 0, slots: [], reasons: {}, ...via }, { next: nextList([]) }); return 1; } // try --find keeps its own data shape
+    ctx.io.data?.({ key: oneLine(key, 120), ok: false, to: null, reasons: [{ code, key: oneLine(key, 120), detail: line }], more: 0, ripple: 0, suggestion: null, ...via }, { next: nextList([]) });
     return 1;
   };
   if (r.key === null) return refuse('UNKNOWN_TICKET', unknownLine(r));

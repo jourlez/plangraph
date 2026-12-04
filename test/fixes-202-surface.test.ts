@@ -135,14 +135,14 @@ test('try fences a hostile key or person name in text and in --json', async () =
   for (const argv of [['try', KEY, '--to', 'Bob'], ['try', 'T-5', '--to', WHO, '--sprint', '2']]) {
     const r = await run(d, argv), j = await run(d, [...argv, '--json']);
     for (const out of [text(r), text(j)]) assert.ok(!/<system>|<\/system>/.test(out), out);
-    assert.match(text(r), /^NO: /);
+    assert.match(text(r), /^(unknown ticket|NO: )/); // an unknown key answers `unknown ticket` (2.7.0 key resolution); a hostile person name on a known ticket answers NO:
   }
 });
 
-test('ticket: an unknown key is found:false in --json (exit 0); a found ticket says found:true; --json errors carry the message', async () => {
+test('ticket: an unknown key is found:false in --json (exit 1, 2.7.0); a found ticket says found:true; --json errors carry the message', async () => {
   const d = copy();
   const gone = await run(d, ['ticket', 'NOPE-1', '--json']), g = json(gone);
-  assert.equal(gone.code, 0); assert.equal(g.ok, true); assert.equal(g.data.found, false);
+  assert.equal(gone.code, 1); assert.equal(g.ok, false); assert.equal(g.data.found, false);
   assert.equal(json(await run(d, ['ticket', 'T-5', '--json'])).data.found, true);
   const bad = await run(d, ['status', '--wolf', '--json']), b = json(bad);
   assert.equal(bad.code, 2); assert.equal(b.ok, false); assert.equal(b.data.error, 'status does not take --wolf; it goes with --rules');
@@ -161,7 +161,7 @@ test('forecast --risk on a plan with nothing placed refuses like forecast, with 
   const d = tmp(); git(d, 'init', '-q');
   assert.equal((await run(d, ['setup', 'init'])).code, 0); assert.equal((await run(d, ['maintain', 'build'])).code, 0);
   const r = await run(d, ['forecast', '--risk']);
-  assert.doesNotMatch(text(r), /Infinity/); assert.match(text(r), /REFUSED/); assert.equal(r.code, 0);
+  assert.doesNotMatch(text(r), /Infinity/); assert.match(text(r), /REFUSED/); assert.equal(r.code, 4); // forecast refuses with exit 4 (2.7.0)
 });
 
 test('ticket -v fences the owner of a needed ticket, and --depth takes 1 to 20', async () => {

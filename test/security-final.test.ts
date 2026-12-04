@@ -210,7 +210,7 @@ test('I5: check, verify, sprint, ticket, neighbors, chain, simulate and export a
     const a = run(bare, c), b = run(twin, c);
     assert.equal(a.stdout, b.stdout, c.join(' ')); assert.equal(a.status, b.status, c.join(' '));
   }
-  assert.match(run(bare, ['check']).stdout, /^tickets 6 \|/);
+  assert.match(run(bare, ['check']).stdout, /^scheduled 6 of 6 tickets \|/);
   assert.match(run(bare, ['check', '--independent']).stdout, /^OK plan valid \(6 tickets\)$/m);
   ok(run(bare, ['maintain', 'export']), 'export');
   const sched = readPlanFile(path.join(bare, '.plangraph'), 'schedule.jsonl');

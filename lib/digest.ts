@@ -49,7 +49,7 @@ const differs = (r: RepoX): boolean => { const t = r.cmds?.test; return typeof t
 
 const NUDGE = 'plangraph: empty graph, run `plangraph ingest` to add a plan';
 
-const isEmpty = (m: Model, x: Extras): boolean => m.tickets.size === 0 && !(x.repos?.length || x.requirements?.length || x.decisions?.length || x.teams?.length || x.modules?.length);
+export const isEmpty = (m: Model, x: Extras): boolean => m.tickets.size === 0 && !(x.repos?.length || x.requirements?.length || x.decisions?.length || x.teams?.length || x.modules?.length);
 
 /** Plan tasks (`sp:<plan>/<n>`) and plan epics (`sp:<plan>`) apart from every other ticket (a tracker key): the headline total mixes them, and a reader took it for tasks. */
 function ticketSplit(model: Model): { tasks: number; epics: number; other: number; text: string } {

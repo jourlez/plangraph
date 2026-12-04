@@ -1,6 +1,6 @@
 // plangraph ticket [KEY] [--branch] [-v] [--json]: the bounded digest for one task (lib/digest.ts buildContext), at most 400 estimated tokens.
 // No KEY: the ticket named by the branch (`git rev-parse --abbrev-ref HEAD` through ctx.git); none found prints one line and exits 0. Read-only.
-import { buildContext, render, ticketFromBranch, CONTEXT_BUDGET } from '../../lib/digest.ts';
+import { buildContext, isEmpty, render, ticketFromBranch, CONTEXT_BUDGET } from '../../lib/digest.ts';
 import { modelFromDb, needBrain } from './shared.ts';
 import { loadExtras } from '../../lib/extras.ts';
 import { ident } from '../../lib/sanitize.ts';
@@ -24,17 +24,19 @@ function context(ctx: Ctx, args: Args<{ branch?: boolean }>): number {
   const model = modelFromDb(ctx);
   let target: string | null = args.positionals[0] ?? null;
   let resolvedFrom: string | null = null;
+  const extras = loadExtras(ctx, { model });
   if (target !== null) {
     const r = resolveKey(ctx, target);
-    if (r.key === null) { ctx.io.out(unknownLine(r)); ctx.io.data?.({ none: true, key: ident(target, 120), resolved: false }, { next: [] }); return 1; }
-    if (r.via === 'tracker') { ctx.io.out(trackedLine(r)); resolvedFrom = target; }
-    target = r.key;
+    if (r.key === null && isEmpty(model, extras)) { /* an empty graph has no unknown keys: buildContext answers the one-line nudge, exit 0 */ }
+    else if (r.key === null) { ctx.io.out(unknownLine(r)); ctx.io.data?.({ none: true, key: ident(target, 120), resolved: false }, { next: [] }); return 1; }
+    else if (r.via === 'tracker') { ctx.io.out(trackedLine(r)); resolvedFrom = target; }
+    if (r.key !== null) target = r.key;
   } else {
     let branch = '';
     try { branch = String(ctx.git('rev-parse', '--abbrev-ref', 'HEAD')).trim(); } catch { /* no git: no branch */ }
     target = ticketFromBranch(branch, model.tickets.keys());
   }
-  const d = buildContext(model, target, { maxTokens: CONTEXT_BUDGET, extras: loadExtras(ctx, { model }) });
+  const d = buildContext(model, target, { maxTokens: CONTEXT_BUDGET, extras });
   ctx.io.data?.(resolvedFrom === null ? d.data : { ...d.data, resolved_from: ident(resolvedFrom, 120) }, { next: [] });
   ctx.io.outBlock(render(d).text.split('\n'));
   return 0;
