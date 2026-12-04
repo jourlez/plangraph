@@ -18,6 +18,8 @@ import type { IndexHandle } from '../db.ts';
 import { resolve as resolveIdentity } from '../../lib/identity.ts';
 import type { Model, PlanRecord } from '../../lib/model.ts';
 import type { Dense } from './shared.ts';
+import { resolveKey } from './resolve-key.ts';
+import { flowMarks } from './flow-util.ts';
 /** Columns of the index rows read below, as each SELECT names them (unchecked rows: printed through w() and oneLine()). */
 interface Place { owner: unknown; sprint: unknown }
 interface PlaceRow { key: string; owner: string; sprint: number }
@@ -69,13 +71,18 @@ function trackerOf(ctx: Ctx, d: IndexHandle, key: string): string | null {
   const sp = typeof fx.sprint_name === 'string' && fx.sprint_name ? `, ${oneLine(fx.sprint_name, 60)}${typeof fx.sprint_state === 'string' && fx.sprint_state ? ` (${oneLine(fx.sprint_state, 20)})` : ''}` : '';
   return `tracker ${oneLine(xid, 40)}${status ? ` ${status}` : ''}${who ? `, ${oneLine(who, 60)}${person ? ` (${oneLine(person, 60)})` : ''}` : ', unassigned'}${sp}`;
 }
+/** The plan ticket a handler works on: a tracker key resolves through resolveKey and is named once (`ECO-1 is tracked by sp:p/3`); any other key is returned as it came. */
+function planKey(ctx: Ctx, raw: string): string {
+  const r = resolveKey(ctx, raw);
+  if (r.via !== 'tracker' || r.key === null) return raw;
+  ctx.io.out(`${w(raw, 60)} is tracked by ${w(r.key, 120)}`);
+  return r.key;
+}
 function ticket(ctx: Ctx, args: Args): number {
   const d = ctx.db(), out = ctx.io.out, v = verbose(args);
-  let [key] = args.positionals;
-  const by = trackedBy(ctx, String(key)); // called on its own (not through the composed answer): name the tracked key here
-  if (by !== null) { out(`${w(key, 60)} is tracked by ${w(by, 120)}`); key = by; }
+  const key = planKey(ctx, String(args.positionals[0])); // called on its own (not through the composed answer): name the tracked key here
   const t = d.get('SELECT * FROM ticket WHERE key=?', key) as Record<string, unknown> | undefined; // one row or none
-  if (!t) { out(notInPlan(String(key), fetchedIn(ctx, String(key)))); return 0; }
+  if (!t) { out(notInPlan(String(key), fetchedIn(ctx, String(key)))); return 1; } // a negative answer, as graph and try give for a key the plan does not hold
   const s = placeOf(d, key);
   // Fragments with no value are omitted (an unplaced or freshly ingested sp: task has no points, Jira status, verdict or placement).
   const parts = [w(t.key, 120)], data: string[] = [];
@@ -84,6 +91,8 @@ function ticket(ctx: Ctx, args: Args): number {
   if (t.verdict) data.push(`verdict ${oneLine(t.verdict, 40)}${t.verdict_source ? ` (${oneLine(t.verdict_source, 40)})` : ''}`);
   if (t.impl_status) data.push(`impl ${oneLine(t.impl_status, 40)}`);
   if (isPlaced(s)) data.push(`plan S${s.sprint} ${oneLine(s.owner, 60)}`);
+  const fm = flowMarks(ctx, [key]).get(key); // the index cannot answer a flow question: the events can
+  if (fm) data.push(fm.state === 'done' ? 'done (flow)' : `${fm.state === 'claimed' ? 'claimed' : fm.state} by ${oneLine(fm.by, 40)}`);
   const tr = trackerOf(ctx, d, String(key)); // the tracker's own view of this task: key, status, assignee and the person the assignee is mapped to
   if (tr) data.push(tr);
   const me = { id: String(key), type: 'ticket' as const };
@@ -118,10 +127,10 @@ function ticket(ctx: Ctx, args: Args): number {
 
 const MAX_DEPTH = 50;
 function neighbors(ctx: Ctx, args: Args): number {
-  const d = ctx.db(), [key, rawDepth = '1'] = args.positionals;
+  const d = ctx.db(), [asked, rawDepth = '1'] = args.positionals as [string, string?];
   // The depth bounds a recursive query: an ASCII whole number from 0 to 50, never NaN or a huge value.
   if (!/^\d{1,3}$/.test(rawDepth) || Number(rawDepth) > MAX_DEPTH) throw usage('depth must be a whole number from 0 to 50');
-  const depth = Number(rawDepth);
+  const depth = Number(rawDepth), key = planKey(ctx, asked);
   const rows = d.all(needsRows(d)) as Array<{ src: string; dst: string }>, fwd = new Map<string, string[]>(), back = new Map<string, string[]>(); // the columns this SELECT names
   for (const r of rows) { for (const [m, a, b] of [[fwd, r.src, r.dst], [back, r.dst, r.src]] as const) { const l = m.get(a); if (l) l.push(b); else m.set(a, [b]); } }
   const walk = (adj: Map<string, string[]>) => { // breadth first: each key once, at its least depth, the key itself left out
@@ -140,7 +149,7 @@ function neighbors(ctx: Ctx, args: Args): number {
 // Longest dependency chain behind a ticket: memoized DP over the producers in O(tickets + links), no path enumeration.
 // "hops" is the longest path; "handoffs" is the longest path counting only links where the owner changes (each costs a sprint).
 function chain(ctx: Ctx, args: Args): number {
-  const d = ctx.db(), [key] = args.positionals as [string], out = ctx.io.out, skip = new Set<unknown>(ctx.config().ignore_link_kinds || []); // like check; chain's positionals is [1, 1]: parse() refused any other count
+  const d = ctx.db(), out = ctx.io.out, key = planKey(ctx, args.positionals[0] as string), skip = new Set<unknown>(ctx.config().ignore_link_kinds || []); // like check; chain's positionals is [1, 1]: parse() refused any other count
   const prods = new Map<string, string[]>();
   for (const e of d.all(`SELECT src consumer,dst producer,kind FROM (${needsRows(d)})`) as EdgeRow[]) { if (skip.has(e.kind)) continue; if (!prods.has(e.consumer)) prods.set(e.consumer, []); (prods.get(e.consumer) as string[]).push(e.producer); } // set just before
   for (const a of prods.values()) a.sort(); // stable tie-break: the smallest key wins
@@ -372,6 +381,11 @@ async function readyBulk(ctx: Ctx, args: Args<ReadyValues>, R: typeof import('..
   }
   const snap = v.jira !== undefined ? await loadJiraSnap((v.jira as string)) : null; // a string option
   const { items } = await readItems(ctx), s = R.readyScope(model, { owner, sprint: sprintN } as { owner?: string; sprint?: number }, items, snap); // a null owner threw above; readyScope destructures owner and sprint without defaults, so undefined reads as absent
+  const fl = flowMarks(ctx, s.ready); // a ready task a flow event finished is done, one it holds is not ready
+  if (fl.size) {
+    const fin = s.ready.filter((k) => fl.get(k)?.state === 'done'), held = s.ready.filter((k) => fl.has(k) && !fin.includes(k));
+    s.ready = s.ready.filter((k) => !fl.has(k)); s.done = [...s.done, ...fin].sort(); s.notReady = [...s.notReady, ...held].sort();
+  }
   const head = [owner === undefined ? '' : w(owner, 60), sprintN === undefined ? '' : `S${sprintN}`].filter(Boolean).join(' ');
   const verb = verbose(args), list = (ks: string[], n: number) => `${ks.slice(0, n).map((k) => w(k, 120)).join(' ')}${ks.length > n ? ` +${ks.length - n} more` : ''}`;
   const verdictOf = (k: string) => w(model.tickets.get(k)?.verdict ?? '');
@@ -396,19 +410,23 @@ async function readyBulk(ctx: Ctx, args: Args<ReadyValues>, R: typeof import('..
 }
 
 async function ready(ctx: Ctx, args: Args<ReadyValues>): Promise<number> {
-  const R = await import('../../lib/ready.ts'), [key] = args.positionals, out = ctx.io.out, bulk = args.values.person !== undefined || args.values.sprint !== undefined;
-  if (key !== undefined && bulk) throw usage('ready takes a KEY or --person/--sprint, not both');
-  if (key === undefined && !bulk) throw usage('ready needs a KEY, or --person NAME and/or --sprint N');
+  const R = await import('../../lib/ready.ts'), [key0] = args.positionals, out = ctx.io.out, bulk = args.values.person !== undefined || args.values.sprint !== undefined;
+  if (key0 !== undefined && bulk) throw usage('ready takes a KEY or --person/--sprint, not both');
+  if (key0 === undefined && !bulk) throw usage('ready needs a KEY, or --person NAME and/or --sprint N');
   if (bulk) return readyBulk(ctx, args, R);
   const model = modelFromDb(ctx);
+  const key = planKey(ctx, key0 as string); // key0 is set: without bulk a KEY is required (checked above)
   const data = (o: Record<string, unknown>, next: string[] = []) => ctx.io.data?.({ key: w(key, 120), ...o }, { next });
   // the key argument is printed as one sanitized line: it can be a key taken from the data (units --stale, a next command)
   const k = w(key, 120);
-  if (!model.tickets.has(key as string)) { out(`${k}: not an open plan ticket (done, or not in the plan)`); data({ found: false, ready: false, reasons: [] }); return 0; } // key is set: without bulk a KEY is required (checked above)
+  if (!model.tickets.has(key)) { out(`${k}: not an open plan ticket (done, or not in the plan)`); data({ found: false, ready: false, reasons: [] }); return 1; } // a negative answer, as graph and try give
   const snap = args.values.jira !== undefined ? await loadJiraSnap(args.values.jira) : null;
   const { items } = await readItems(ctx), r = R.readiness(model, key as string, { items, statuses: snap }); // key is set: without bulk a KEY is required (checked above)
   // DONE: its own status is closed, so it is not something to start (a negative answer, exit 1)
   if (r.done) { out(`DONE ${k} (${r.done.by === 'impl' ? 'impl_status done' : `status ${w(r.done.status)}`})`); data({ found: true, ready: false, done: true, reasons: [] }); return 1; }
+  // flow events answer what the index cannot: a task a flow event finished is done, one it holds is not free to start
+  const fm = flowMarks(ctx, [key]).get(key);
+  if (fm?.state === 'done') { out(`DONE ${k} (flow)`); data({ found: true, ready: false, done: true, flow: 'done', reasons: [] }); return 1; }
   // Open-item texts are free text: the reasons name only their kind, and the texts follow in one fence.
   // why: the text lines; reasons: the same facts as structured data for --json (same order); waits and kinds feed the next commands.
   const why: string[] = [], reasons: Array<Record<string, unknown>> = [], texts: string[] = [], waits = ([] as string[]), kinds: string[] = []; // an empty list of this element type
@@ -423,6 +441,7 @@ async function ready(ctx: Ctx, args: Args<ReadyValues>): Promise<number> {
       why.push(`waits for ${w(x.key, 120)} (${x.impl ? `impl_status ${st}` : st ?? 'no status'}${plan})`);
     }
   }
+  if (fm) { why.push(`${fm.state === 'claimed' ? 'claimed' : fm.state} by ${w(fm.by, 40)}`); reasons.push({ code: 'CLAIMED', state: fm.state, by: w(fm.by, 40) }); }
   // Bounded so the 40-line output bound never cuts the fence: at most 20 reasons and 10 texts (-v: 200 and 100).
   const v = verbose(args), maxWhy = v ? 200 : 20, maxText = v ? 100 : 10;
   if (!why.length) out(`READY TO START ${k}`);

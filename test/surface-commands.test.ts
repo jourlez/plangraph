@@ -36,7 +36,7 @@ test('ticket --json keys each section; an unknown key and a missing key are usag
   assert.equal(j.ok, true);
   assert.deepEqual(Object.keys(j.data).sort(), ['chain', 'context', 'found', 'links', 'ready', 'ticket']);
   const gone = await run(d, ['ticket', 'NOPE-1']);
-  assert.equal(gone.code, 0);
+  assert.equal(gone.code, 1); // a negative answer, as graph and try give
   assert.equal(text(gone), 'not in the plan');
   assert.equal((await run(d, ['ticket'])).code, 2);
 });
