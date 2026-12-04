@@ -187,8 +187,10 @@ function sprint(ctx: Ctx, args: Args): number {
   if (!/^-?\d{1,7}$/.test(String(args.positionals[0]))) throw usage(`sprint needs a whole number, got "${oneLine(String(args.positionals[0])).slice(0, 40)}"`);
   const d = ctx.db(), cfg = ctx.config(), n = Number(args.positionals[0]);
   const keys = held(d, { id: `S${n}`, type: 'sprint' }, 'scheduled_in'); // the tickets placed in the sprint now
-  const rows = d.all(`SELECT s.owner, SUM(t.sp) sp, COUNT(*) n FROM schedule s JOIN ticket t ON t.key=s.key WHERE s.${CUR} AND s.sprint=? AND ${IN_KEYS} GROUP BY s.owner ORDER BY s.owner`, Number.isFinite(n) ? n : null, keys, keys) as Array<{ owner: string; sp: number | null; n: number }>; // the columns this SELECT names (SUM is NULL when every sp is; COUNT never is)
-  for (const r of rows) ctx.io.out(`${w(r.owner, 60)}: ${r.sp} SP / cap ${capOf(cfg, r.owner)} (${r.n} tickets)`);
+  const rows = d.all(`SELECT s.owner, SUM(t.sp) sp, COUNT(*) n, SUM(t.sp IS NULL) unsized FROM schedule s JOIN ticket t ON t.key=s.key WHERE s.${CUR} AND s.sprint=? AND ${IN_KEYS} GROUP BY s.owner ORDER BY s.owner`, Number.isFinite(n) ? n : null, keys, keys) as Array<{ owner: string; sp: number | null; n: number; unsized: number }>; // the columns this SELECT names (SUM is NULL when every sp is; COUNT never is)
+  // a sprint of unsized tickets has no estimate: never print the null as a number
+  const load = (r: { sp: number | null; unsized: number }): string => (r.sp === null ? `no estimate (${r.unsized} tickets unsized)` : `${r.sp} SP${r.unsized ? ` (${r.unsized} tickets unsized)` : ''}`);
+  for (const r of rows) ctx.io.out(`${w(r.owner, 60)}: ${load(r)} / cap ${capOf(cfg, r.owner)} (${r.n} tickets)`);
   const over = rows.filter((r) => (r.sp as number) > capOf(cfg, r.owner)); // unchecked: a NULL sum compares as 0, as before
   let none = null;
   if (!rows.length) { // say so, with the sprints the plan does cover, instead of printing nothing
@@ -198,15 +200,16 @@ function sprint(ctx: Ctx, args: Args): number {
   }
   ctx.io.data?.({ sprint: Number.isFinite(n) ? n : null, ...(rows.length ? {} : { empty: true, covers: none }), rows: rows.map((r) => ({ owner: w(r.owner, 60), sp: r.sp, cap: capOf(cfg, r.owner), tickets: r.n })), over: over.map((r) => w(r.owner, 60)) },
     { next: nextList(over.map((r) => nextCommand(['status', '--person', [r.owner]]))) });
-  return 0;
+  return rows.length ? 0 : 1; // a sprint with no ticket is a negative answer, as `status --person` gives
 }
 
 function person(ctx: Ctx, args: Args): number {
   const d = ctx.db(), keys = held(d, { id: String(args.positionals[0]), type: 'person' }, 'assigned_to'); // the tickets the person holds now
-  const rows = d.all(`SELECT s.sprint, SUM(t.sp) sp, COUNT(*) n FROM schedule s JOIN ticket t ON t.key=s.key WHERE s.${CUR} AND s.owner=? AND ${IN_KEYS} GROUP BY s.sprint ORDER BY s.sprint`, args.positionals[0], keys, keys) as Array<{ sprint: number; sp: number; n: number }>; // the columns this SELECT names
+  const rows = d.all(`SELECT s.sprint, SUM(t.sp) sp, COUNT(*) n, SUM(t.sp IS NULL) unsized FROM schedule s JOIN ticket t ON t.key=s.key WHERE s.${CUR} AND s.owner=? AND ${IN_KEYS} GROUP BY s.sprint ORDER BY s.sprint`, args.positionals[0], keys, keys) as Array<{ sprint: number; sp: number | null; n: number; unsized: number }>; // the columns this SELECT names (SUM is NULL when every sp is)
   if (!rows.length && !d.get('SELECT 1 x FROM schedule WHERE owner=? LIMIT 1', args.positionals[0])) { ctx.io.out(`no such person: ${w(args.positionals[0], 60)}`); return 1; } // a name the plan never placed work with is not a person with no load
-  ctx.io.out(`total ${rows.reduce((a, r) => a + r.sp, 0)} SP in ${rows.length} sprints`);
-  for (const r of rows) ctx.io.out(`S${r.sprint}: ${r.sp} SP (${r.n})`);
+  const unsized = rows.reduce((a, r) => a + r.unsized, 0), tickets = rows.reduce((a, r) => a + r.n, 0), sum = rows.reduce((a, r) => a + (r.sp ?? 0), 0);
+  ctx.io.out(unsized === tickets && unsized > 0 ? `total: no estimate (${unsized} tickets unsized) in ${rows.length} sprints` : `total ${sum} SP in ${rows.length} sprints${unsized ? ` (${unsized} tickets unsized)` : ''}`);
+  for (const r of rows) ctx.io.out(`S${r.sprint}: ${r.sp === null ? `no estimate (${r.unsized} tickets unsized)` : `${r.sp} SP${r.unsized ? ` (${r.unsized} tickets unsized)` : ''}`} (${r.n})`);
   return 0;
 }
 
@@ -337,8 +340,10 @@ async function checkBody(ctx: Ctx): Promise<number> {
   for (const x of gv) ctx.io.out(renderViolation(x));
   const cn = await censusLines(ctx); // empty when no census was built
   for (const l of cn.lines) ctx.io.out(l);
+  const unsizedSched = [...sched.keys()].filter((k) => model.tickets.has(k) && !((sp.get(k) ?? 0) > 0)).length, total = model.tickets.size; // placed tickets whose size is null
+  if (!over && unsizedSched) ctx.io.out(`capacity not checked: ${unsizedSched} tickets have no size`);
   const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail ? 1 : 0;
-  ctx.io.out(`tickets ${sched.size} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
+  ctx.io.out(`scheduled ${sched.size} of ${total} tickets${sched.size ? '' : ': run record schedule tracker or ingest plan --owner O --sprint N'} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
   ctx.io.data?.({ tickets: sched.size, links: edges.length, violations: viol, overCap: over, loopFree, lastSprint, unplaced, ...(gv.length ? { integrity: gv.map(renderViolation) } : {}), ...(sv.length ? { store: sv.map(renderStoreProblem) } : {}), ...(cn.summary ? { census: cn.summary } : {}) }, { next: unplaced ? ['plangraph check --independent'] : [] });
   return code; // CI fails on any violation, and on any unplaced ticket (verify exits 1 on UNPLACED too)
 }
@@ -360,6 +365,7 @@ async function verify(ctx: Ctx, args: Args<{ 'enforce-min'?: boolean; strict?: b
   const errors = v.filter((x) => !x.warn).length; // a BLOCKED row is a warning (exit 0) unless --strict
   ctx.io.data?.({ ok: !errors, warnings: v.length - errors, tickets: model.tickets.size, violations: v.slice(0, limit).map((x) => ({ code: w(x.code), key: vkey(x.key), detail: dataText(x.detail) })), total: v.length },
     { next: v.length ? nextList([nextCommand(['ticket', [(v[0] as (typeof v)[number]).key], '-v']), file === undefined ? 'plangraph check' : null]) : [] }); // v.length was checked
+  if (!v.length && file === undefined && !sched.size && model.tickets.size) { ctx.io.out(`plan has no scheduled tickets (0 of ${model.tickets.size}): run record schedule tracker or ingest plan --owner O --sprint N`); return 0; } // not "valid": nothing was placed to check
   if (!v.length) { ctx.io.out(`OK plan valid (${model.tickets.size} tickets)`); return 0; } // every ticket (unplaced sp: tasks included)
   for (const l of R.bound(v.map((x) => `${w(x.code)} ${vkey(x.key)} ${dataText(x.detail, 1000)}`), { limit })) ctx.io.out(l);
   if (!errors) ctx.io.out(`OK plan valid (${model.tickets.size} tickets, ${v.length} warnings)`);

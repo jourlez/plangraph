@@ -4,6 +4,8 @@ import path from 'node:path';
 import { readCapped } from '../../lib/jsonl.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { oneLine } from '../../lib/sanitize.ts';
+import { sizeGate } from '../../lib/sizegate.ts';
+import { EXIT } from '../errors.ts';
 import { STALE_WARNING } from '../context.ts';
 import { CUR, MAX_DATA, capOf, dbFile, verbose, dataError, modelFromDb } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -28,6 +30,7 @@ async function forecast(ctx: Ctx, args: Args<{ seed?: number }>): Promise<number
   if (!ctx.db().stale && !ctx.flags['if-present'] && openItemsNewer(ctx)) ctx.io.err(STALE_WARNING);
   const r = F.forecast({ history: H.records, actuals: A.rows, model, config: ctx.config(), seed: args.values.seed ?? 1, sprints: ctx.db().all('SELECT n,"end" AS "end" FROM sprint') as Array<{ n: number; end: unknown }> });
   ctx.io.out(r.text);
+  if (r.state === 'REFUSED' && r.cause) return EXIT.REFUSED; // nothing placed, all done, or too few sizes: a refusal, not an answer
   if (verbose(args)) for (const w of H.warnings) ctx.io.out(`note: ${w}`);
   return 0;
 }
@@ -51,19 +54,23 @@ function simulate(ctx: Ctx, args: Args<{ runs?: number; sigma?: number; limit?: 
   const ready = [...sch.keys()].filter((k) => left.get(k) === 0).sort(bySprint);
   while (ready.length) { const k = ready.shift() as string; order.push(k); for (const c of cons.get(k)) { left.set(c, left.get(c) - 1); if (!left.get(c)) { ready.push(c); ready.sort(bySprint); } } } // ready is not empty inside the loop
   if (order.length !== sch.size) throw dataError('links contain a loop', 'run `plangraph check`');
-  if (!sch.size) { out('FORECAST [REFUSED n=0] plan 0 pts: no probability: nothing to forecast: no ticket is placed in a sprint'); return 0; } // plain `forecast` refuses an empty plan the same way
+  if (!sch.size) { out('FORECAST [REFUSED n=0] plan ? pts: no probability: nothing to forecast: no ticket is placed in a sprint (run `plangraph record schedule tracker` or `plangraph ingest plan --owner O --sprint N`)'); return EXIT.REFUSED; } // plain `forecast` refuses an empty plan the same way
+  const spOf = new Map([...sch.keys()].map((k): [string, number | null] => { const x = sp.get(k); return [k, typeof x === 'number' && x > 0 ? x : null]; })), gate = sizeGate(spOf, [...sch.keys()]);
+  if (!gate.ok) { out(`FORECAST [REFUSED n=0] plan ? pts: no probability: ${gate.message}`); return EXIT.REFUSED; } // a null size is never read as 0
+  const known = [...spOf.values()].filter((x): x is number => x !== null).sort((a, b) => a - b), med = known.length ? known[Math.floor(known.length / 2)] as number : 1, sized = (k: string): number => spOf.get(k) ?? med; // the gate leaves at least 75% sized, so known is not empty unless sch is
   const planned = [...sch.values()].reduce((m, s) => Math.max(m, s.sprint), -Infinity), limit = v.limit ?? (cfg.end_sprint || planned) + 2;
   const once = (noise: boolean) => {
     const used = (new Map() as Map<string, number>), at = (new Map() as Dense<string, number>); let last = 0; // at: producers come first in order
     for (const k of order) {
       const o = sch.get(k).owner; let s = sch.get(k).sprint;
       for (const p of prod.get(k)) { const q = at.get(p); s = Math.max(s, sch.get(p).owner === o ? q : q + 1); }
-      const size = noise ? (sp.get(k) as number) * Math.exp(sigma * gauss() - (sigma * sigma) / 2) : (sp.get(k) as number), cap = capOf(cfg, o); // every key in sch has a ticket (filtered above); a NULL sp counts as size 0
+      const size = noise ? sized(k) * Math.exp(sigma * gauss() - (sigma * sigma) / 2) : sized(k), cap = capOf(cfg, o); // every key in sch has a ticket (filtered above); a NULL sp takes the median size (the gate allows a few)
       while ((used.get(`${o}|${s}`) || 0) > 0 && (used.get(`${o}|${s}`) || 0) + size > cap) s++;
       used.set(`${o}|${s}`, (used.get(`${o}|${s}`) || 0) + size); at.set(k, s); if (s > last) last = s;
     }
     return last;
   };
+  if (gate.message) out(`note: ${gate.message}`);
   const base = once(false);
   const ends = Array.from({ length: runs }, () => once(true)).sort((a, b) => a - b), pct = (p: number) => ends[Math.min(runs - 1, Math.floor((p / 100) * runs))];
   const prob = (n: number) => `${((ends.filter((e) => e <= n).length / runs) * 100).toFixed(0)}%`;
