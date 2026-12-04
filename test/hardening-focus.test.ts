@@ -49,7 +49,7 @@ test('Review Focus 2: after the cursor commit is amended the next ingest rebuild
   runGit(r.dir, ['commit', '-q', '--amend', '--no-edit'], gitEnv(ANA, T0 + 99999));
   const again = await run(r.dir, ['ingest', 'git', '--since', '36500'], { env });
   assert.equal(again.code, 0, again.err.join('|'));
-  assert.match(again.out.join(' '), /full/, 'a cursor that is no longer an ancestor means a full rebuild');
+  assert.match(again.out.join(' '), /since 36500 days/, 'a cursor that is no longer an ancestor means a rebuild over the whole window, not an incremental run');
   assert.notEqual(fs.readFileSync(path.join(r.dir, '.plangraph/cache/git.cursor'), 'utf8'), cursor0);
   const fresh = tmpdir(); fs.cpSync(r.dir, fresh, { recursive: true }); fs.rmSync(path.join(fresh, '.plangraph/cache'), { recursive: true, force: true });
   assert.equal((await run(fresh, ['ingest', 'git', '--since', '36500'], { env })).code, 0);

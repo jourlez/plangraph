@@ -87,7 +87,7 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ['lib/frozen.ts', 'if (closed.has(st) || fst.has(st)) return true;', 'if (closed.has(st)) return true;', ['test/frozen.test.ts', 'test/whatif-relieve.test.ts']],
   ['lib/whatif.ts', 'budget = opts.budget ?? RELIEVE_BUDGET;', 'budget = Infinity;', ['test/whatif-relieve.test.ts']],
   ['lib/whatif.ts', 'rest.findIndex((m) => whatif(', 'rest.findIndex((m) => true || whatif(', ['test/whatif-relieve.test.ts', 'test/assure.test.ts']],
-  ['src/commands/plan.ts', "  return r.status === 'no_relief' ? 1 : 0;", '  return 0;', ['test/whatif-relieve.test.ts']],
+  ['src/commands/plan.ts', "  return r.status === 'no_relief' || (r.status === 'none_needed'", '  return 0; void (r.status === \'none_needed\'', ['test/whatif-relieve.test.ts']],
   ['src/commands/plan.ts', "if (v.to !== undefined || v['apply-plan'] || v.write) throw usage(", "if (false) throw usage(", ['test/whatif-relieve.test.ts']],
   // 1.0 store2: the entity store (pg format, nodes, check, resolve, batches, txn, layout)
   ["lib/store2/batches.ts", "const at = wall > latest ? wall : latest;", "const at = wall < latest ? wall : latest;", ["test/store2-batches.test.ts"]],

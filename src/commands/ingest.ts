@@ -32,7 +32,7 @@ async function git(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const pk = pseudonymKey(ctx.env); // the key behind the author refs; a run-only key is explained once
   if (pk.note !== null) ctx.io.err(`warning: ${pk.note}`);
   const res = await ingestGit(ctx, { ...(repo !== undefined ? { repo } : {}), ...(since !== undefined ? { since } : {}), ...(full ? { full: true } : {}), identity: identityMapOf(ctx), key: pk.key });
-  ctx.io.out(`ingested ${res.written} modules from ${res.commits} commits (${res.incremental ? 'incremental' : `since ${res.windowDays} days`})`);
+  ctx.io.out(`ingested ${res.written} modules from ${res.commits} commits (${res.incremental ? 'incremental' : since !== undefined ? `since ${res.windowDays} days` : 'full'})`);
   return 0;
 }
 
@@ -414,10 +414,10 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const why = noTarget === removed ? 'their criteria are no longer stored or are dropped: an H1 or id change, or a removed criterion' : noTarget ? `${noTarget} to criteria no longer stored or dropped; ${removed - noTarget} whose labels or table headers are no longer read; see requirements.coverage_labels` : 'labels or table headers no longer read; see requirements.coverage_labels';
   if (!args.values['dry-run']) store.writeDelta('link', old, next, { validate: true });
 
-  if (args.values['dry-run']) ctx.io.out('dry run: nothing written');
   ctx.io.out(`traced ${res.links.length} link(s), ${res.unresolved.length} unresolved, ${res.ambiguous.length} ambiguous; covered ${covered.size} of ${counted.length} requirement(s)`);
   if (requirements.length && requirements.every((r) => r.ref === undefined)) ctx.io.out('hint: the stored requirements have no criteria refs (an older graph): run plangraph ingest requirements docs/specs/*.md, or plangraph setup takeover'); // a fresh clone of an older committed graph: nothing can be covered until the refs exist
   if (removed) ctx.io.out(`${args.values['dry-run'] ? 'would remove' : 'removed'} ${removed} stale coverage link(s) (${why})`);
+  if (args.values['dry-run']) ctx.io.out('dry run: nothing written'); // after the summary and the removal line: callers and tests read those first
   if (crossCutting.length) ctx.io.out(`cross-cutting rules: ${crossCutting.length} (constraints on all work, not counted in covered ${covered.size} of ${counted.length})`);
   if (viaTable.size) { const lineCovered = new Set(res.links.filter((l) => !viaTable.has(`${l.from}\u0000${l.to}`)).map((l) => l.to)); ctx.io.out(`tables: ${viaTable.size} link(s) come only from coverage tables (marked via: table), ${new Set(res.links.filter((l) => viaTable.has(`${l.from}\u0000${l.to}`) && !lineCovered.has(l.to)).map((l) => l.to)).size} of them to criteria no task line covers`); }
   { const c = [...ev.perCriterion.values()]; if (c.length) ctx.io.out(`evidence: ${c.filter((x) => x === 'cited').length} of ${c.length} covered criteria are cited in files their tasks list (${c.filter((x) => x === 'uncited').length} not cited, ${c.filter((x) => x === 'unbuilt').length} not built yet, ${c.filter((x) => x === 'nofiles').length} with no files listed)${repoRep?.summary ?? ''}`); else if (repoRep) ctx.io.out(`evidence: ${repoRep.summary.slice(2)}`); }
