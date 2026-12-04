@@ -399,6 +399,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (!args.values['dry-run']) store.writeDelta('link', old, next, { validate: true });
 
   ctx.io.out(`traced ${res.links.length} link(s), ${res.unresolved.length} unresolved, ${res.ambiguous.length} ambiguous; covered ${covered.size} of ${counted.length} requirement(s)`);
+  if (requirements.length && requirements.every((r) => r.ref === undefined)) ctx.io.out('hint: the stored requirements have no criteria refs (an older graph): run plangraph ingest requirements docs/specs/*.md, or plangraph setup takeover'); // a fresh clone of an older committed graph: nothing can be covered until the refs exist
   if (removed) ctx.io.out(`${args.values['dry-run'] ? 'would remove' : 'removed'} ${removed} stale coverage link(s) (${why})`);
   if (crossCutting.length) ctx.io.out(`cross-cutting rules: ${crossCutting.length} (constraints on all work, not counted in covered ${covered.size} of ${counted.length})`);
   if (viaTable.size) { const lineCovered = new Set(res.links.filter((l) => !viaTable.has(`${l.from}\u0000${l.to}`)).map((l) => l.to)); ctx.io.out(`tables: ${viaTable.size} link(s) come only from coverage tables (marked via: table), ${new Set(res.links.filter((l) => viaTable.has(`${l.from}\u0000${l.to}`) && !lineCovered.has(l.to)).map((l) => l.to)).size} of them to criteria no task line covers`); }

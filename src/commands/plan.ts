@@ -206,8 +206,10 @@ async function exportText(ctx: Ctx, args: Args<{ 'dry-run'?: boolean }>): Promis
 
 async function build(ctx: Ctx): Promise<number> {
   ctx.config(); // config.json is not an index source, but a bad one is refused here exactly as by every reader (exit 2)
+  const noCache = !fs.existsSync(path.join(ctx.dir, 'cache')); // checked before the build: a fresh clone has the committed graph only
   const r = buildIndex(ctx);
   ctx.io.out(`built ${rel(ctx, r.file)}: ${r.counts.ticket} tickets, ${r.counts.edge} links, ${r.counts.evidence} evidence rows, ${r.counts.finding} findings, ${r.counts.learning} learnings`);
+  if (noCache) ctx.io.out('cache missing: committed graph only; run plangraph setup takeover');
   const damaged = (await import('../../lib/store2/check.ts')).problemFiles(ctx.dir); // files the readers skipped (the same count `setup doctor` and the card report): the build still succeeded, but its answers leave them out
   if (damaged) ctx.io.err(`warning: ${damaged} node file${damaged === 1 ? ' is' : 's are'} damaged; run plangraph check`);
   const { integrityOf, renderViolation } = await import('../../lib/graph/integrity.ts'); // the build above already refused a bad graph file (exit 2); a violation here is reported, never fatal
