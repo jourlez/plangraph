@@ -3,20 +3,39 @@
 import { buildContext, render, ticketFromBranch, CONTEXT_BUDGET } from '../../lib/digest.ts';
 import { modelFromDb, needBrain } from './shared.ts';
 import { loadExtras } from '../../lib/extras.ts';
+import { ident } from '../../lib/sanitize.ts';
+import { resolveKey } from './resolve-key.ts';
+import type { ResolvedKey } from './resolve-key.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
+
+/** The line printed when the key the owner typed was a tracker key: `ECO-1 is tracked by sp:p/3`. */
+export const trackedLine = (r: ResolvedKey): string => `${ident(r.asked, 60)} is tracked by ${ident(r.key, 120)}`;
+/** The line for a key no plan ticket answers to; a key the fetch holds but no ticket tracks gets the way to link it. */
+export function unknownLine(r: ResolvedKey): string {
+  const k = ident(r.asked, 60);
+  return r.fetched.length === 0 ? `unknown ticket ${k}` : `unknown ticket ${k}; fetched (${r.fetched.map((x) => ident(x, 60)).join(', ')}) but not linked to a plan task (a \`**Ticket:** ${k}\` line in the plan, or plangraph record link plan sp:SLUG/N --track ${k})`;
+}
+/** The line for a plan ticket with no owner or sprint. */
+export const notPlacedLine = (key: string): string => `NOT_PLACED: ${ident(key, 120)} is in the plan but has no owner or sprint: run record schedule tracker or ingest plan --owner O --sprint N`;
 
 function context(ctx: Ctx, args: Args<{ branch?: boolean }>): number {
   needBrain(ctx);
   const model = modelFromDb(ctx);
   let target: string | null = args.positionals[0] ?? null;
-  if (target === null) {
+  let resolvedFrom: string | null = null;
+  if (target !== null) {
+    const r = resolveKey(ctx, target);
+    if (r.key === null) { ctx.io.out(unknownLine(r)); ctx.io.data?.({ none: true, key: ident(target, 120), resolved: false }, { next: [] }); return 1; }
+    if (r.via === 'tracker') { ctx.io.out(trackedLine(r)); resolvedFrom = target; }
+    target = r.key;
+  } else {
     let branch = '';
     try { branch = String(ctx.git('rev-parse', '--abbrev-ref', 'HEAD')).trim(); } catch { /* no git: no branch */ }
     target = ticketFromBranch(branch, model.tickets.keys());
   }
   const d = buildContext(model, target, { maxTokens: CONTEXT_BUDGET, extras: loadExtras(ctx, { model }) });
-  ctx.io.data?.(d.data, { next: [] });
+  ctx.io.data?.(resolvedFrom === null ? d.data : { ...d.data, resolved_from: ident(resolvedFrom, 120) }, { next: [] });
   ctx.io.outBlock(render(d).text.split('\n'));
   return 0;
 }

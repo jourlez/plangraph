@@ -9,6 +9,8 @@ import { GRAPH_MAX_DEPTH, graphReader } from '../../lib/graph/views.ts';
 import type { NodeRef, Rel } from '../../lib/graph/views.ts';
 import { nodeUri, parseNodeUri } from '../../lib/graph/uri.ts';
 import { fenceBlock, nextCommand, nextList, readItems, usage, verbose } from './shared.ts';
+import { resolveKey } from './resolve-key.ts';
+import { trackedLine, unknownLine } from './context.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -35,7 +37,13 @@ async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
     id = u.id; type = u.type as NodeType;
   }
   const { items } = await readItems(ctx);
-  const g = graphReader(ctx.db(), items), found = g.node(id, type);
+  const g = graphReader(ctx.db(), items);
+  let found = g.node(id, type), resolvedFrom: string | null = null;
+  if (!found.length && !raw.startsWith('pg:') && (type === undefined || type === 'ticket')) { // a tracker key is an xref of a plan ticket: the graph holds the plan key
+    const r = resolveKey(ctx, id);
+    if (r.key !== null) { out(trackedLine(r)); resolvedFrom = id; id = r.key; found = g.node(id, type); }
+    else if (!g.node(id).length) { out(r.fetched.length ? unknownLine(r) : `${unknownLine(r)} (not in the graph)`); return 1; }
+  }
   if (!found.length) { out(`${oneLine(id, 120)} not in the graph`); return 1; }
   if (found.length > 1) throw usage(`${oneLine(id, 80)} names nodes of several types (${found.map((n) => n.type).join(', ')}); pass --type`);
   const start = found[0] as NodeRef;
@@ -44,7 +52,7 @@ async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
   const startUri = uriOf(start.type, start.id);
   {
     const shown = nodes.slice(0, MAX_JSON);
-    ctx.io.data?.({ start: startUri, depth, reverse: Boolean(v.reverse), nodes: shown.map((n) => ({ id: uriOf(n.type, n.id), type: n.type, depth: n.depth, rels: n.rels })), truncated: nodes.length - shown.length },
+    ctx.io.data?.({ start: startUri, ...(resolvedFrom === null ? {} : { resolved_from: oneLine(resolvedFrom, 120) }), depth, reverse: Boolean(v.reverse), nodes: shown.map((n) => ({ id: uriOf(n.type, n.id), type: n.type, depth: n.depth, rels: n.rels })), truncated: nodes.length - shown.length },
       { next: nextList(nodes.filter((n) => n.type === 'ticket').slice(0, 1).map((n) => nextCommand(['ticket', [n.id]]))) });
   }
   const long = verbose(args);

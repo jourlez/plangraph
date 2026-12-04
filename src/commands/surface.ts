@@ -4,7 +4,9 @@
 // the implementations it absorbs and copies no logic; a regrouped one (flow done, ingest plan, ...) is the same implementation under its new key.
 import { IMPL } from './impl.ts';
 import { oneLine } from '../../lib/sanitize.ts';
-import { usage } from './shared.ts';
+import { usage, nextList } from './shared.ts';
+import { resolveKey } from './resolve-key.ts';
+import { trackedLine, unknownLine, notPlacedLine } from './context.ts';
 import { SCAN_OPTIONS, LINK_OPTIONS } from './repo.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -180,16 +182,34 @@ function forecast(ctx: Ctx, args: Args<Values>): Promise<number | void> | number
 }
 
 // ---------- try: what-if ----------
+/** A move names its ticket by the key the owner typed. A tracker key resolves to the plan ticket that tracks it (one line says so, --json adds
+ * resolved_from); a key the plan does not know, and a known ticket with no owner or sprint, are answered here with exit 1 and no move. */
+async function resolved(ctx: Ctx, args: Args<Values>, run: (c: Ctx, a: Args<Values>) => unknown): Promise<number> {
+  const raw = args.positionals[0];
+  if (raw === undefined || args.values.relieve !== undefined) return (await run(ctx, args)) as number | undefined ?? 0; // --relieve names no key; a missing KEY is the handler's own usage error
+  const r = resolveKey(ctx, raw);
+  const refuse = (code: 'UNKNOWN_TICKET' | 'NOT_PLACED', line: string): number => {
+    const key = r.key ?? raw;
+    ctx.io.out(line);
+    ctx.io.data?.({ key: oneLine(key, 120), ok: false, to: null, reasons: [{ code, key: oneLine(key, 120), detail: line }], more: 0, ripple: 0, suggestion: null, ...(r.via === 'tracker' ? { resolved_from: oneLine(raw, 120) } : {}) }, { next: nextList([]) });
+    return 1;
+  };
+  if (r.key === null) return refuse('UNKNOWN_TICKET', unknownLine(r));
+  if (r.via === 'tracker') ctx.io.out(trackedLine(r));
+  if (!r.placed) return refuse('NOT_PLACED', notPlacedLine(r.key));
+  const io = r.via === 'tracker' ? { ...ctx.io, data: (d: unknown, o?: { next?: string[] }) => ctx.io.data?.({ ...(d as object), resolved_from: oneLine(raw, 120) }, o) } : ctx.io;
+  return (await run({ ...ctx, io }, { ...args, positionals: [r.key, ...args.positionals.slice(1)] })) as number | undefined ?? 0;
+}
 const tryDry = (ctx: Ctx, args: Args<Values>) => {
   if (args.values.write || args.values['apply-plan']) throw usage('try only simulates; use record repair to change the plan');
-  return impl('whatif').run(ctx, args);
+  return resolved(ctx, args, impl('whatif').run as never);
 };
 const REPAIR_OPTIONS: Options = { ...pickOptions(impl('whatif').options ?? {}, ['to', 'sprint', 'earlier', 'owner-change', 'slip', 'strict', 'find', 'relieve']), 'dry-run': { type: 'boolean' } }; // --find and --relieve exist only to be refused with a pointer to try
 const tryApply = (ctx: Ctx, args: Args<Values>) => {
   if (args.values.find || args.values.relieve !== undefined) throw usage('--find and --relieve are dry runs: use try');
   if (args.positionals[0] === undefined) throw usage('record repair needs a KEY');
   // `repair` is an internal flag (not an option): the dry-run line then says to drop --dry-run, not to add --write, which record repair does not take
-  return impl('whatif').run(ctx, { ...args, values: { ...args.values, 'apply-plan': true, write: args.values['dry-run'] !== true, repair: true } } as Args); // --dry-run previews the repair without writing
+  return resolved(ctx, args, (c, a) => impl('whatif').run(c, { ...a, values: { ...a.values, 'apply-plan': true, write: a.values['dry-run'] !== true, repair: true } } as Args)); // --dry-run previews the repair without writing
 };
 
 // ---------- setup doctor (+ the companion check) and maintain units (+ the audit bundle) ----------
