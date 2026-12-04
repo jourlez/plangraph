@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { genPlan } from './fixtures/gen.ts';
 import { writePlanDir } from './helpers/plan-dir.ts';
-import { TABLES, ADVISORY_TABLES, contentDigest, buildIndex, INDEX_FILE, type IndexHandle } from '../src/db.ts';
+import { TABLES, ADVISORY_TABLES, RETIRED_TABLES, contentDigest, buildIndex, INDEX_FILE, type IndexHandle } from '../src/db.ts';
 import { GRAPH_VIEWS } from '../lib/graph/views.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -43,8 +43,19 @@ test('ADVISORY_TABLES is the same list in src/db.ts and bin/plangraph-solve, rea
   assert.deepEqual(quoted(ts[1] as string).sort(), quoted(pyText[1] as string).sort());
   assert.deepEqual(quoted(ts[1] as string).sort(), [...ADVISORY_TABLES].sort(), 'and the text is what the module exports');
   assert.deepEqual(py("print(json.dumps(sorted(m.ADVISORY_TABLES)))"), [...ADVISORY_TABLES].sort());
-  for (const t of ['source_file', 'identity', 'module', 'requirement', 'decision', 'team', 'event']) assert.ok(ADVISORY_TABLES.has(t), t);
+  assert.deepEqual([...ADVISORY_TABLES].sort(), ['decision', 'identity', 'module', 'requirement', 'source_file', 'team']);
   for (const t of ADVISORY_TABLES) assert.ok(!TABLES.has(t), `${t} is not a solver table`);
+});
+
+test('RETIRED_TABLES is the same list in src/db.ts and bin/plangraph-solve, and no retired table is built or advisory', { skip: SKIP }, () => {
+  const ts = /export const RETIRED_TABLES[^=]*=\s*new Set\(\[([^\]]*)\]\)/.exec(fs.readFileSync(path.join(ROOT, 'src/db.ts'), 'utf8'));
+  const pyText = /^RETIRED_TABLES = frozenset\(\(([^)]*)\)\)/m.exec(fs.readFileSync(SOLVE, 'utf8'));
+  assert.ok(ts && pyText, 'both constants are found by their source text');
+  assert.deepEqual(quoted(ts[1] as string).sort(), quoted(pyText[1] as string).sort());
+  assert.deepEqual(quoted(ts[1] as string).sort(), [...RETIRED_TABLES].sort(), 'and the text is what the module exports');
+  assert.deepEqual(py("print(json.dumps(sorted(m.RETIRED_TABLES)))"), [...RETIRED_TABLES].sort());
+  assert.deepEqual([...RETIRED_TABLES], ['event']);
+  for (const t of RETIRED_TABLES) { assert.ok(!TABLES.has(t), `${t} is not a solver table`); assert.ok(!ADVISORY_TABLES.has(t), `${t} is not built`); }
 });
 
 test('INDEX_TABLES (columns, primary keys, order) and the digest order are the same in both', { skip: SKIP }, () => {
@@ -65,7 +76,7 @@ test('the content digest hashes the same tables in the same order: the SQL each 
   const pySql = py("class R:\n    def __init__(s): s.sql = []\n    def execute(s, sql, args=()):\n        s.sql.append(sql); return []\nr = R(); m.content_digest(r); print(json.dumps(r.sql))") as string[];
   assert.deepEqual(pySql, seen);
   assert.equal(seen.length, TABLES.size + 1, 'every solver table, then index_meta');
-  for (const t of ADVISORY_TABLES) assert.ok(!seen.some((q) => new RegExp(`FROM ${t}\\b`).test(q)), `${t} is not hashed`);
+  for (const t of [...ADVISORY_TABLES, ...RETIRED_TABLES]) assert.ok(!seen.some((q) => new RegExp(`FROM ${t}\\b`).test(q)), `${t} is not hashed`);
 });
 
 function index(): { db: string; cfg: string } {
@@ -79,8 +90,8 @@ const load = (r: { db: string; cfg: string }): { ok: boolean; msg?: string } => 
 test('the solver accepts an index with advisory tables, whatever their shape, and still refuses an unknown table', { skip: SKIP }, () => {
   const r = index();
   assert.equal(load(r).ok, true, 'source_file is there already');
-  { const db = new DatabaseSync(r.db); db.exec(['identity', 'module', 'requirement', 'decision', 'team', 'event'].map((t) => `DROP TABLE ${t}`).join(';')); db.exec('CREATE TABLE identity(a, b, c); CREATE TABLE module(x PRIMARY KEY); CREATE TABLE requirement(q); CREATE TABLE decision(d); CREATE TABLE team(z, z2); CREATE TABLE event(e); INSERT INTO identity VALUES(1, 2, 3)'); db.close(); }
-  assert.equal(load(r).ok, true, 'advisory rows are not in the digest');
+  { const db = new DatabaseSync(r.db); db.exec(['identity', 'module', 'requirement', 'decision', 'team'].map((t) => `DROP TABLE ${t}`).join(';')); db.exec('CREATE TABLE identity(a, b, c); CREATE TABLE module(x PRIMARY KEY); CREATE TABLE requirement(q); CREATE TABLE decision(d); CREATE TABLE team(z, z2); CREATE TABLE event(e); INSERT INTO identity VALUES(1, 2, 3)'); db.close(); }
+  assert.equal(load(r).ok, true, 'advisory rows are not in the digest, and a retired table (event, from 2.6.x) is accepted');
   { const db = new DatabaseSync(r.db); db.exec("UPDATE source_file SET hash = 'changed'"); db.close(); }
   assert.equal(load(r).ok, true, 'a change inside an advisory table is not a digest mismatch');
   { const db = new DatabaseSync(r.db); db.exec('CREATE TABLE sneaky(a)'); db.close(); }
@@ -93,6 +104,7 @@ test('an index built here carries every advisory table, and the solver reads it'
   const r = index(), db = new DatabaseSync(r.db), have = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((x) => x.name);
   db.close();
   for (const t of ADVISORY_TABLES) assert.ok(have.includes(t), `${t} is built`);
+  for (const t of RETIRED_TABLES) assert.ok(!have.includes(t), `${t} is not built`);
   assert.equal(load(r).ok, true);
   assert.equal(fs.statSync(r.db).mode & 0o777, 0o600, 'the index file is 0600 (it embeds identity refs)');
 });

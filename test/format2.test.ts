@@ -164,14 +164,15 @@ test('module and identity rows come from cache/git.jsonl and cache/identities.js
   assert.match(bad.stderr, /git\.jsonl/);
 });
 
-test('the event table follows events/ on every build, with its evidence', () => {
-  const d = plan(), dir = path.join(d, '.plangraph'), count = (): number => { const db = new DatabaseSync(path.join(dir, INDEX_FILE), { readOnly: true }); try { return (db.prepare('SELECT COUNT(*) c FROM event').get() as { c: number }).c; } finally { db.close(); } };
-  assert.equal(count(), 0);
+test('events/ builds no table: appended events leave the index fresh, and a build writes no event table', () => {
+  const d = plan(), dir = path.join(d, '.plangraph');
   appendEvent(dir, 'ana', { task: 'T-1', to: 'in_progress', by: 'ana' }, { now: new Date('2026-03-01T09:00:00Z'), branch: 'main' });
   appendEvent(dir, 'ana', { task: 'T-1', to: 'done', by: 'ana', evidence: ['pr:o/r#1'] }, { now: new Date('2026-03-01T10:00:00Z'), branch: 'main' });
+  const s = run(d, ['status']);
+  assert.equal(s.status, 0, s.stderr);
+  assert.doesNotMatch(s.stderr, /STALE/);
   assert.equal(run(d, ['maintain', 'build']).status, 0);
-  assert.equal(count(), 2);
   const db = new DatabaseSync(path.join(dir, INDEX_FILE), { readOnly: true });
-  assert.equal((db.prepare("SELECT evidence FROM event WHERE \"to\" = 'done'").get() as { evidence: string }).evidence, '["pr:o/r#1"]');
+  assert.equal((db.prepare("SELECT COUNT(*) c FROM sqlite_master WHERE name = 'event'").get() as { c: number }).c, 0);
   db.close();
 });
