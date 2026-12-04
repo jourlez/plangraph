@@ -13,7 +13,7 @@ const SPEC_PATH = 'docs/specs/export-reports.md';
 const SPEC = [
   '# Export reports', '', '## 2. Needs', '', '| Id | Need |', '|----|------|', '| N1 | Teams need CSV files. |', '',
   '## 7.1 Rules', '', '1. **Size**: an export never holds more than one million rows.', '2. **Name**: an export file name carries the report id.', '',
-  '## Acceptance criteria', '', '| Id | Criterion |', '|----|-----------|', '| AC-1 | A report exports to CSV. |', '| AC-2 | An export names its date range. |', '',
+  '## Acceptance criteria', '', '| Id | Criterion |', '|----|-----------|', '| AC-1 | A report exports to CSV. |', '| AC-2 | An export names its date range. |', '| AC-3 | An export is gzipped on request. |', '',
 ].join('\n');
 const PLAN_PATH = 'docs/superpowers/plans/2026-10-05-export.md';
 const PLAN = `# Export Implementation Plan\n\n**Goal:** Export.\n\n**Spec:** ${SPEC_PATH}\n\n---\n\n### Task 1: CSV writer\n\n**Covers:** AC-1, AC-2\n\n- [ ] **Step 1: Write rows**\n`;
@@ -54,4 +54,11 @@ test('an edited tracked criterion is reported as a change and not listed as not 
 test('no spec edit: no not tracked line', async () => {
   const w = await workspace();
   assert.ok(!(await w.ok(['check', '--stale', '--impact'])).some((l) => l.startsWith('not tracked: ')));
+});
+
+test('an edited criterion that no ticket covers is listed as not tracked: the report has no ticket to name for it', async () => {
+  const w = await workspace();
+  w.edit('| AC-3 | An export is gzipped on request. |', '| AC-3 | An export is gzipped or zipped on request. |');
+  const out = await w.ok(['check', '--stale', '--impact']);
+  assert.ok(out.some((l) => l.startsWith(`not tracked: ${SPEC_PATH}: `) && l.includes('zipped')), out.join('\n'));
 });
