@@ -15,9 +15,13 @@ Found by running 2.6.0 against a real Jira board (1,273 committed plan tickets, 
 - `ingest requirements` prints `ID_SCHEME_CHANGED` when stored requirement nodes with no ref come from the same document (older `R-<6hex>` ids); `ingest requirements --prune` drops exactly those. Nothing is deleted without `--prune`.
 - `maintain export --dry-run` prints `would rewrite KIND: N rows (M changed)` per kind and writes nothing; a plain `maintain export` prints the same per-kind summary.
 - `ingest links` and `record link repo --auto` print `linked N new, M already linked`; the cited-commit count is printed (`C of T commits cite a ticket key`).
-- `setup takeover` prints one progress line per step (`step N of 17: NAME`).
+- `setup takeover` prints one progress line per step on stderr (`step N of 17: NAME`), so the report on stdout keeps its gaps and questions under the 40-line cap.
 - A fresh clone says what it lacks: `ingest trace` over requirements with no criteria refs prints a hint to run `ingest requirements` or `setup takeover`, and `maintain build` with no cache prints `cache missing: committed graph only`.
 - `ingest saved --sys jira FILE` with no `--tenant` uses the single `jira:ALIAS` found in `cache/jira.jsonl` and says so; with several aliases it exits 2 and lists them; with none it prints the exact command. A `.jsonl` input names the expected format.
+
+- `check --stale --impact` lists every changed spec line that no ticket-cited requirement owns as `not tracked: FILE: LINE` (a numbered rule, a need row, a criterion no ticket covers), so an edit is never silent. Ownership is per spec file: `CA1` is a different criterion in every spec.
+- `ticket`, `try`, `graph` and `flow` on a tracker key that no plan task tracks (a split task's extra key, a tracker-only issue) show what the tracker holds: `tracker: STATUS | ASSIGNEE | SPRINT | TITLE` (untrusted text, fenced). Exit codes are unchanged.
+- `status --sprint N -v` lists each person's tickets under the load line, with the tracker key and title.
 
 ### Changed
 - `plangraph check --drift` exits 1 when any finding exists (it exited 0 always) and 0 otherwise. Each line shows the plan key, the tracker key, tracker status and plan state; `-v` and `--json` carry `xid`, `observed` and `plan`. New code `DRIFT_OPEN` (plan done, tracker not closed). `TRACKER_ONLY` is a summary line (`N tracker issues have no plan task`, at most five keys), never a finding, and does not affect the exit code. `DRIFT_LINK` is reported once per ticket and key, not once per split part.
