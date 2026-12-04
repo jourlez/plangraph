@@ -202,6 +202,7 @@ plangraph maintain build   # runs
 
 ```text
 built .plangraph/plangraph.sqlite: 4 tickets, 2 links, 0 evidence rows, 0 findings, 16 learnings
+cache missing: committed graph only; run plangraph setup takeover
 ```
 
 ```bash
@@ -209,7 +210,7 @@ plangraph check   # runs
 ```
 
 ```text
-tickets 3 | links 2 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 1
+scheduled 3 of 4 tickets | links 2 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 1
 ```
 
 ```bash
@@ -314,6 +315,23 @@ OK: sp:2026-01-05-widget-export/3 -> Ana S2. Ana S2 2/40. Frees 2 on Ana S1. tou
 **A fresh clone.** Nothing to set up: the plan is plain files and stock git merges them. Run `plangraph maintain build` to make the index. After a merge, run `plangraph check`; if git left conflict markers in a plan file, `plangraph maintain resolve` repairs the mechanical cases and `plangraph check` names the rest by file and line.
 
 **Incremental re-audit.** `plangraph record fingerprints` records the inputs of each audited verdict (here, the plan task sections of an ingested superpowers plan). After the plan text changes, `plangraph check --stale --list` names exactly the verdicts to redo, and the `plan` skill (through `plangraph maintain units`) prepares agent work units for only those tickets and shows the cost before anything is spent. Add `--jira snapshot.jsonl` to include Jira changes.
+
+### First day on an existing Jira board
+
+Ten commands, in this order, in a repository whose Jira project already has issues (ECO and the paths are examples; `setup connect` asks for your approval):
+
+```bash
+plangraph setup connect jira --host example.atlassian.net --jql 'project = ECO' --alias eco   # 1 connect (one consent)
+plangraph ingest fetch                                  # 2 fetch the issues into the git-ignored cache
+plangraph setup takeover                                # 3 build the plan, requirements and the gap report
+plangraph record link person jira:eco:ACCOUNT-ID gabriel --name "Gabriel"   # 4 record each person once
+plangraph record link plan --track-map track.json --id-pattern '^T:(.+)/(.+)$' --write   # 5 link plan tickets to Jira keys
+plangraph record schedule tracker                       # 6 dry run: owner and sprint from the tracker
+plangraph record schedule tracker --write               # 7 record the schedule
+plangraph check --drift                                 # 8 plan against tracker (exit 1 when they differ)
+plangraph forecast                                      # 9 a range, or exit 4 when sizes are missing
+plangraph status --sprint 5                             # 10 who has what in sprint 5
+```
 
 ## How it works
 
@@ -479,6 +497,22 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 One more executable ships in `bin/`:
 
 - `plangraph-solve-run --out schedule.json [--end N] [--time S] [--deterministic] [--seed N] [--freeze K1,K2] ...`: the solver (see [The solver](#the-solver)).
+
+### Flags, dry runs and what each command writes
+
+Flags go after the command: `plangraph status --json`, `plangraph check --drift`, `plangraph forecast -v`. The global options are `--json`, `-v`, `--dir DIR` and `--if-present`.
+
+The dry-run rule: a command that writes by default keeps writing by default and takes `--dry-run` (`setup githooks`, `record repair`, `maintain export`, `ingest`). `--write` exists only on a command that proposes by default and writes when you add it (`record link plan --track-map`, `record link repo`, `record open-item`, `record schedule tracker`, `maintain card`). `plangraph explain COMMAND` shows the options a command honours and its `writes` class; a read-only command (`writes: none`) never changes a file.
+
+What each command writes, from the registry (`plangraph explain --json` lists the same `writes` and `risk` for every command):
+
+| Writes | Commands | Where |
+|---|---|---|
+| none (read) | `census`, `check`, `docs`, `explain`, `flow`, `forecast`, `graph`, `maintain consent-hook`, `setup doctor`, `status`, `ticket`, `try` | nothing on disk |
+| index | `maintain build`, `maintain schedule`, `record repair` | `plangraph.sqlite` in the plan directory (git-ignored, rebuilt by `maintain build`) |
+| text | `docs build`, `docs report`, `flow claim`, `flow done`, `flow link`, `flow progress`, `ingest`, `ingest plan`, `ingest repos`, `ingest saved`, `maintain compact`, `maintain export`, `maintain fmt`, `maintain resolve`, `record fingerprints`, `record learning`, `record link person`, `record link plan`, `record link repo`, `record open-item`, `record schedule tracker`, `record verdict`, `setup init`, `setup takeover` | plan text files (`nodes/`, `events/`, `runs/`, `schedules/`, `config.json`), or the generated documents for `docs build` and `docs report` |
+| file | `ingest fetch`, `ingest jira import`, `ingest jira pull`, `ingest jira text`, `maintain card`, `maintain hook`, `maintain refresh`, `maintain units`, `setup connect`, `setup githooks`, `setup trust` | the git-ignored cache (`ingest fetch`, `maintain refresh`), the file or folder you name with `--out`, `CARD.md` with `--write`, `.githooks/`, or your own config directory (`setup connect`, `setup trust`) |
+| file, destructive | `setup uninstall` | removes what `setup init` and `setup githooks` added, and with `--yes` the cache and index |
 
 ### Census of every file
 

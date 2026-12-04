@@ -8,8 +8,9 @@ import { rtm, stateText } from '../../lib/flow/rtm.ts';
 import { verdictLabels } from '../../lib/flow/verdict-store.ts';
 import { actions } from '../../lib/flow/actions.ts';
 import { isClosed } from '../../lib/frozen.ts';
+import { trackerDoneOpen } from './sync.ts';
 import { fenceBlock, usage, verbose, needBrain } from './shared.ts';
-import { loadFlow, needTask } from './flow-util.ts';
+import { loadFlow, resolveTask } from './flow-util.ts';
 import type { Repo } from '../../lib/graph/files.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -22,10 +23,16 @@ const SHOWN = 40;
 const fits = (n: number, room: number): number => (n <= room ? n : room - 1);
 type V = { for?: string; limit?: number; req?: string };
 
-function next(ctx: Ctx, args: Args<V>): number {
+async function next(ctx: Ctx, args: Args<V>): Promise<number> {
   const { model, extras } = loadFlow(ctx), me = args.values.for, limit = args.values.limit ?? 10;
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw usage('--limit must be a whole number from 1 to 200');
-  const epics = planEpics(model), keys = [...model.tickets.keys()].filter((k) => !isClosed(model, k) && !epics.has(k)).sort(cmp); // a plan epic groups tasks and is never work
+  if (me !== undefined && ![...model.sched.values()].some((s) => s.owner === me)) { // as status --person: a name the plan never placed work with is not a person with no ready task
+    ctx.io.data?.({ ready: [], omitted: 0, found: false }, { next: [] });
+    ctx.io.out(`no such person: ${ident(me, 60)}`);
+    return 1;
+  }
+  const tdone = await trackerDoneOpen(ctx); // the tracker closed it while the plan has it open (check --drift): not work to offer
+  const epics = planEpics(model), keys = [...model.tickets.keys()].filter((k) => !isClosed(model, k) && !epics.has(k) && !tdone.has(k)).sort(cmp); // a plan epic groups tasks and is never work
   const st = deriveAll(keys, extras.events, depsFromModel(model), { now: ctx.now() });
   const rows = keys.filter((k) => st.get(k)?.state === 'ready').map((k) => ({ k, owner: String(model.sched.get(k)?.owner ?? ''), sprint: Number(model.sched.get(k)?.sprint ?? 1e9), t: model.tickets.get(k)?.summary ?? '' }));
   rows.sort((a, b) => Number(Boolean(me) && b.owner === me) - Number(Boolean(me) && a.owner === me) || a.sprint - b.sprint || cmp(a.k, b.k));
@@ -38,10 +45,10 @@ function next(ctx: Ctx, args: Args<V>): number {
 }
 
 function brief(ctx: Ctx, args: Args): number {
-  const key = args.positionals[1];
-  if (!key) throw usage('usage: plangraph flow brief KEY [-v]');
+  const asked = args.positionals[1];
+  if (!asked) throw usage('usage: plangraph flow brief KEY [-v]');
   const { model, extras } = loadFlow(ctx);
-  needTask(model, key);
+  const key = resolveTask(ctx, model, asked);
   if (planEpics(model).has(key)) throw usage(`${oneLine(key, 80)} is a plan epic, not a task: plangraph flow next lists the tasks to brief`);
   const files = [...new Set(extras.repos.flatMap((r) => r.touched[key] ?? []))].sort(cmp);
   const b = buildBrief(model, key, { requirements: extras.requirements, decisions: extras.decisions, repos: extras.repos as unknown as Repo[], links: extras.links, task: { files } });
@@ -88,10 +95,10 @@ function acts(ctx: Ctx, args: Args): number {
   return 0;
 }
 
-function flow(ctx: Ctx, args: Args<V>): number {
+async function flow(ctx: Ctx, args: Args<V>): Promise<number> {
   needBrain(ctx);
   const sub = args.positionals[0];
-  if (sub === 'next') return next(ctx, args);
+  if (sub === 'next') return await next(ctx, args);
   if (sub === 'brief') return brief(ctx, args);
   if (sub === 'status') return status(ctx, args);
   if (sub === 'actions') return acts(ctx, args);

@@ -10,6 +10,8 @@ import { deriveAll, deriveState } from '../../lib/flow/state.ts';
 import type { FlowFinding } from '../../lib/flow/state.ts';
 import { depsFromModel } from '../../lib/flow/deps.ts';
 import { PlangraphError } from '../errors.ts';
+import { unknownLine } from './context.ts';
+import { resolveKey } from './resolve-key.ts';
 import { modelFromDb, needBrain, usage } from './shared.ts';
 import type { Model } from '../../lib/model.ts';
 import type { Ctx } from '../context.ts';
@@ -40,9 +42,34 @@ export function evidenceOf(v: unknown): string[] {
   return list;
 }
 
-export function needTask(model: Model, key: string): void {
-  if (!model.tickets.has(key)) throw new PlangraphError('DATA', `unknown task ${oneLine(key, 80)}`, { hint: 'plangraph flow next lists the tasks' });
+function needTask(model: Model, key: string, more = ''): void {
+  if (!model.tickets.has(key)) throw new PlangraphError('DATA', `unknown task ${oneLine(key, 80)}${more}`, { hint: 'plangraph flow next lists the tasks' });
 }
+
+/** The plan ticket the owner meant by `raw`: a plan key as it is, a tracker key through the xref that tracks it (said once: `ECO-1 is tracked by sp:p/3`).
+ * Exit 2 for a key neither names. A plan key needs no index query: the flow commands keep their way of reading the model. */
+export function resolveTask(ctx: Ctx, model: Model, raw: string): string {
+  if (model.tickets.has(raw)) return raw;
+  const r = resolveKey(ctx, raw);
+  if (r.key === null || !model.tickets.has(r.key)) { needTask(model, raw, r.fetched.length ? `; ${unknownLine(r).replace(/^unknown ticket [^;]*; /, '')}` : ''); return raw; }
+  ctx.io.out(`${oneLine(raw, 60)} is tracked by ${oneLine(r.key, 120)}`);
+  return r.key;
+}
+
+/** What flow events say about tasks: `done`, or held (claimed, in_progress, in_review) with the actor of the event that put it there. Other states are absent. */
+export function flowMarks(ctx: Ctx, keys: readonly string[]): Map<string, { state: string; by: string }> {
+  const { model, extras } = loadFlow(ctx), out = new Map<string, { state: string; by: string }>();
+  if (!extras.events.length || !keys.length) return out;
+  const st = deriveAll(keys, extras.events, depsFromModel(model));
+  for (const k of keys) {
+    const state = st.get(k)?.state;
+    if (state !== 'done' && state !== 'claimed' && state !== 'in_progress' && state !== 'in_review') continue;
+    const last = extras.events.filter((e) => e.task === k && e.to === state).sort((a, b) => cmp(`${a.at}#${String(a.seq).padStart(8, '0')}`, `${b.at}#${String(b.seq).padStart(8, '0')}`)).pop();
+    out.set(k, { state, by: last?.by ?? '' });
+  }
+  return out;
+}
+const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Throws exit 2 when the event would be an illegal transition or a double claim; returns the state before it. The probe sits where appendEvent would put the event (`now` is the clock it will use). */
 function checkEvent(model: Model, extras: Extras, key: string, e: { to: string; by: string; evidence: string[]; force?: boolean }, now: Date): string {
@@ -71,7 +98,8 @@ function checkEvent(model: Model, extras: Extras, key: string, e: { to: string; 
 
 export function writeEvent(ctx: Ctx, args: { key: string; to: string; by: unknown; evidence?: string[]; note?: unknown; force?: unknown }): number {
   const { model, extras } = loadFlow(ctx);
-  needTask(model, args.key);
+  const tracked = args.key, key = resolveTask(ctx, model, args.key);
+  args = { ...args, key };
   const actor = actorOf(ctx, args.by), evidence = args.evidence ?? [], force = args.force === true;
   const now = ctx.now();
   let before = checkEvent(model, extras, args.key, { to: args.to, by: actor, evidence, force }, now);
@@ -79,7 +107,7 @@ export function writeEvent(ctx: Ctx, args: { key: string; to: string; by: unknow
   // the same rule again under the store lock, over the events on disk at that moment: two agents claiming one task cannot both pass it
   const guard = (seen: readonly { evidence?: unknown }[]): void => { before = checkEvent(model, { ...extras, events: seen.map((e) => ({ ...e, evidence: Array.isArray(e.evidence) ? e.evidence.map(String) : [] })) as Extras['events'] }, args.key, { to: args.to, by: actor, evidence, force }, now); };
   appendEvent(ctx.dir, actor, { task: args.key, to: args.to, by: actor, ...(evidence.length ? { evidence } : {}), ...(note ? { note } : {}), ...(force ? { force: true } : {}) }, { now, guard });
-  ctx.io.data?.({ task: args.key, from: before, to: args.to, by: actor }, { next: [] });
+  ctx.io.data?.({ task: args.key, from: before, to: args.to, by: actor, ...(tracked === key ? {} : { tracked }) }, { next: [] });
   ctx.io.out(`${oneLine(args.key, 80)} ${before} -> ${args.to} by ${actor}`);
   return 0;
 }

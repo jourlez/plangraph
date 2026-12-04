@@ -65,6 +65,7 @@ const SHAPES = {
   'flow done': [['T-404', '--evidence', 'test:suite']], 'flow link': [['T-1', 'jira:u1', 'ABC-1']], 'maintain refresh': [['--quiet'], ['--fast']], 'maintain hook': [[]], 'maintain consent-hook': [[]], 'setup takeover': [['--no-fetch']], 'setup uninstall': [[]],
   'setup githooks': [['--dry-run']], docs: [['list'], ['check'], ['export', 'roadmap'], ['export', 'status'], ['export', 'nope']], 'docs build': [[], ['roadmap', '--force'], ['--commit-ready']],
   ingest: [['links'], ['docs', 'docs/plan.md'], ['requirements', 'docs/plan.md'], ['git'], ['nope']], 'ingest fetch': [[]], 'setup trust': [['nope'], ['github:o/r']], 'setup connect': [['nope'], ['jira', '--host', 'x.atlassian.net', '--alias', 'work']], 'record link person': [['jira:u1', 'Nobody'], ['jira:u1', 'Ana']],
+  'record schedule tracker': [[], ['--write'], ['--sp', '--status']],
   'ingest repos': [[], ['--check'], ['--all']], 'record link repo': [[]],
   'ingest saved': [['--sys', 'generic', 'batch.json'], ['--sys', 'jira', 'issue.json', '--tenant', 'work'], ['--sys', 'sp', 'docs/plan.md'], ['--sys', 'nope', 'batch.json'], []],
   census: [[], ['lib/a.ts']], // no census built in the fixture: the answer is one line

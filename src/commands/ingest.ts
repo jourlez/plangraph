@@ -32,7 +32,7 @@ async function git(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const pk = pseudonymKey(ctx.env); // the key behind the author refs; a run-only key is explained once
   if (pk.note !== null) ctx.io.err(`warning: ${pk.note}`);
   const res = await ingestGit(ctx, { ...(repo !== undefined ? { repo } : {}), ...(since !== undefined ? { since } : {}), ...(full ? { full: true } : {}), identity: identityMapOf(ctx), key: pk.key });
-  ctx.io.out(`ingested ${res.written} modules from ${res.commits} commits (${res.incremental ? 'incremental' : 'full'})`);
+  ctx.io.out(`ingested ${res.written} modules from ${res.commits} commits (${res.incremental ? 'incremental' : since !== undefined ? `since ${res.windowDays} days` : 'full'})`);
   return 0;
 }
 
@@ -56,7 +56,15 @@ async function links(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
   const cfg = ctx.config() as { project_keys?: unknown; history?: { window_days?: unknown } };
   const fromCfg = Array.isArray(cfg.project_keys) ? cfg.project_keys.filter((k): k is string => typeof k === 'string') : [];
-  const keys = new Set(fromCfg.length ? fromCfg : [...tickets].map((k) => k.replace(/-\d+$/, '')));
+  // A tracker key (ECO-123) cited in a commit is a plan task through the xref that names it (the lowest plan key wins, as resolveKey does); its prefix is a key prefix too.
+  const tracked = new Map<string, string>();
+  for (const x of store.readKind('xref', { defaults: false })) {
+    const id = str(x.id), xid = str(x.xid);
+    if (x.type !== 'ticket' || !id || !xid || !tickets.has(id)) continue;
+    const o = tracked.get(xid);
+    if (o === undefined || id < o) tracked.set(xid, id);
+  }
+  const keys = new Set([...(fromCfg.length ? fromCfg : [...tickets].map((k) => k.replace(/-\d+$/, ''))), ...[...tracked.keys()].map((k) => k.replace(/-\d+$/, ''))]);
   const win = Number.isSafeInteger(cfg.history?.window_days) && (cfg.history?.window_days as number) > 0 ? (cfg.history?.window_days as number) : 365;
 
   const { readLinkCommits } = await import('../../lib/history/git.ts');
@@ -80,17 +88,22 @@ async function links(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const old = store.readKind('link', { defaults: false });
   const has = (from: string, to: string): boolean => old.some((l) => l.rel === 'touches' && l.from === from && l.to === to);
   const add = [] as Array<Record<string, unknown>>;
-  let unknown = 0;
+  let unknown = 0, already = 0;
+  const planKey = (k: string): string | undefined => (tickets.has(k) ? k : tracked.get(k));
   for (const l of res.links) {
-    if (!tickets.has(l.key)) { unknown++; continue; }
-    if (has(l.key, l.repo) || add.some((a) => a.from === l.key && a.to === l.repo)) continue;
+    const key = planKey(l.key);
+    if (key === undefined) { unknown++; continue; }
+    if (has(key, l.repo) || add.some((a) => a.from === key && a.to === l.repo)) { already++; continue; }
     const why = oneLine([...l.sources, ...l.prs.map((n) => `pr ${n}`)].join('+'), 60);
-    add.push({ from: l.key, from_type: 'ticket', rel: 'touches', to: l.repo, to_type: 'repo', attrs: { conf: Math.round(l.conf * 100) / 100, why } });
+    add.push({ from: key, from_type: 'ticket', rel: 'touches', to: l.repo, to_type: 'repo', attrs: { conf: Math.round(l.conf * 100) / 100, why } });
   }
   if (add.length) store.addRows('link', add, { precheck: true }); // a delta under the store lock: a link another writer added meanwhile is kept
-  const lows = res.low.filter((l) => tickets.has(l.key));
+  const lows = res.low.filter((l) => planKey(l.key) !== undefined);
   unknown += res.low.length - lows.length;
-  ctx.io.out(`linked ${add.length} ticket(s) to ${oneLine(target, 80)} from ${commits.length} commits and ${prs.length} pull requests`);
+  const { linkEvidence } = await import('../../lib/history/link.ts');
+  const cited = commits.filter((c) => linkEvidence({ commit: c.message }, keys).length > 0).length;
+  ctx.io.out(`linked ${add.length} new, ${already} already linked to ${oneLine(target, 80)} from ${commits.length} commits and ${prs.length} pull requests`);
+  ctx.io.out(`${cited} of ${commits.length} commits cite a ticket key`);
   for (const l of lows.slice(0, MAX_LINES)) ctx.io.out(`LOW_CONF ${oneLine(l.key, 40)} ${oneLine(l.repo, 80)} ${Math.round(l.conf * 100) / 100} (${l.sources.join('+')})`);
   if (lows.length > MAX_LINES) ctx.io.out(`truncated ${lows.length - MAX_LINES} LOW_CONF line(s)`);
   if (unknown) ctx.io.out(`${unknown} key(s) not in the plan skipped`);
@@ -201,7 +214,7 @@ function criterionClash(rel: string, old: Node, ref: string, inRepo: (file: stri
 async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (args.positionals.length < 2) throw usage('usage: plangraph ingest requirements DOC [DOC...] [--prune]');
   needBrain(ctx);
-  const { parseRequirementsDoc } = await import('../../lib/ingest/requirements.ts');
+  const { parseRequirementsDoc, criteriaOptsOf } = await import('../../lib/ingest/requirements.ts');
   const { updateNodes } = await import('../../lib/ingest/write.ts');
   const { checkRepoPath } = await import('../../lib/gitsafe.ts');
   const { fenceBlock } = await import('./shared.ts');
@@ -213,8 +226,8 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
   // Two repo paths name one file when their real paths are equal (realpathSync.native gives the spelling on disk); any error: not the same file.
   const real = (file: string): string => fs.realpathSync.native(path.resolve(ctx.root, checkRepoPath(file)));
   const sameFile = (a: string, b: string): boolean => { try { return real(a) === real(b); } catch { return false; } };
-  const popts = { ...(typeof o.criteria_heading === 'string' ? { headingPattern: o.criteria_heading } : {}), ...(typeof o.id_pattern === 'string' ? { idPattern: o.id_pattern } : {}) };
-  const runs = docs.map(({ rel, text }) => ({ rel, r: parseRequirementsDoc(text, rel, popts), c: { created: 0, changed: 0, same: 0 }, ids: new Set<string>(), clashes: [] as string[], gone: [] as Node[], moved: 0, shifted: [] as string[] }));
+  const popts = criteriaOptsOf(o); // criteria_heading, id_pattern and extra: the same options check --stale --impact re-reads the specs with
+  const runs = docs.map(({ rel, text }) => ({ rel, r: parseRequirementsDoc(text, rel, popts), c: { created: 0, changed: 0, same: 0 }, ids: new Set<string>(), clashes: [] as string[], gone: [] as Node[], older: [] as Node[], moved: 0, shifted: [] as string[] }));
   updateNodes(ctx, (t) => { // the requirements on disk are read once and rewritten under the store lock
     const existing = new Map(t.read('requirement').map((n) => [n.id, n] as const));
     for (const run of runs) {
@@ -241,19 +254,27 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
       }
       if (run.moved && fresh * 2 > crit) { clashes.push(`ID_CHANGED ${oneLine(rel, 100)} ${run.moved}: run ingest requirements ${oneLine(rel, 100)} --prune, then ingest trace`); run.shifted = []; } else run.moved = 0; // new ids: nothing shifted in place
       run.gone = [...existing.values()].filter((n) => mine(n) && !ids.has(n.id) && n.status !== 'dropped');
+      // an older store: ref-less R-<6hex> nodes sourced from another copy of this document (same file stem, e.g. .plangraph/cache/reqs/<stem>.md); never matched by source, so never pruned above
+      const stem = (f: string): string => path.posix.basename(f).replace(/\.[^.]*$/, '');
+      run.older = [...existing.values()].filter((n) => n.ref === undefined && /^R-[0-9a-f]{6}$/.test(n.id) && n.status !== 'dropped' && typeof n.source === 'string' && !mine(n) && stem(n.source.split('#')[0] as string) === stem(rel));
+      if (args.values.prune) for (const n of run.older) { const d = { ...n, status: 'dropped' }; t.write('requirement', d); existing.set(n.id, d); }
       if (args.values.prune) for (const n of run.gone) { const d = { ...n, status: 'dropped' }; t.write('requirement', d); existing.set(n.id, d); }
     }
   });
   const bad = badConfig(o, ['criteria_heading', 'id_pattern']), many = runs.length > 1;
-  for (const [i, { rel, r, c, ids, clashes, gone, shifted }] of runs.entries()) {
+  for (const [i, { rel, r, c, ids, clashes, gone, older, shifted }] of runs.entries()) {
     // several documents: each summary names its document (sanitized, one line); one document prints as before
     ctx.io.out(`${many ? `${oneLine(rel, 100)}: ` : ''}ingested ${ids.size} requirement(s) (created ${c.created}, changed ${c.changed}, same ${c.same})`);
     if (i === 0) for (const l of bad) ctx.io.out(l); // once per run, the key name only
     // problem lines carry the document path (a name the caller chose, possibly from data): fenced, as ingest trace does
+    // NOT_TRACKED (2.7.0): one `not tracked:` line per heading whose id-shaped lines no tracked kind reads, so an edit there is never silent
+    const untracked = (r.untracked ?? []).flatMap((p) => (p.untracked ? [p.untracked] : []));
     const sh = shifted.sort(sorted), lines = [...r.problems.map((p) => `${p.code} ${oneLine(rel, 100)}${p.ref === undefined ? '' : ` ${oneLine(p.ref, 64)}`}`), ...clashes,
+      ...untracked.map((u) => `not tracked: ${oneLine(rel, 100)}: ${u.count} rows under "${oneLine(u.heading || '(no heading)', 80).replaceAll('"', "'")}" (${oneLine(u.first, 16)}..${oneLine(u.last, 16)})`),
       ...sh.slice(0, SHIFTED_SHOWN).map((x) => { const [a, b] = x.split('\u0000'); return `REF_SHIFTED ${oneLine(rel, 100)} ${oneLine(a, 64)} ${oneLine(b, 64)}`; })];
     if (lines.length) ctx.io.outBlock(fenceBlock('ingest-requirements', lines));
     if (sh.length > SHIFTED_SHOWN) ctx.io.out(`... ${sh.length - SHIFTED_SHOWN} more REF_SHIFTED`);
+    if (older.length) ctx.io.out(args.values.prune ? `dropped ${older.length} older requirement node(s) (ids R-<6hex>, no refs); run ingest trace` : `ID_SCHEME_CHANGED: ${older.length} older requirement node(s) for ${oneLine(rel, 100)} (ids R-<6hex>, no refs): run ingest requirements --prune, then ingest trace; --prune drops them`);
     if (args.values.prune) { if (gone.length) ctx.io.out(`dropped ${gone.length}`); } else if (gone.length) ctx.io.out(`${gone.length} requirement(s) missing from the document, kept (run with --prune to drop them)`);
   }
   if (many && !runs.some((x) => x.r.criteriaHeading)) ctx.io.out('hint: no document has a criteria heading (default: "Acceptance criteria" or "Criterios de aceptación", optionally numbered); set requirements.criteria_heading in .plangraph/config.json for another heading');
@@ -394,7 +415,9 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (!args.values['dry-run']) store.writeDelta('link', old, next, { validate: true });
 
   ctx.io.out(`traced ${res.links.length} link(s), ${res.unresolved.length} unresolved, ${res.ambiguous.length} ambiguous; covered ${covered.size} of ${counted.length} requirement(s)`);
+  if (requirements.length && requirements.every((r) => r.ref === undefined)) ctx.io.out('hint: the stored requirements have no criteria refs (an older graph): run plangraph ingest requirements docs/specs/*.md, or plangraph setup takeover'); // a fresh clone of an older committed graph: nothing can be covered until the refs exist
   if (removed) ctx.io.out(`${args.values['dry-run'] ? 'would remove' : 'removed'} ${removed} stale coverage link(s) (${why})`);
+  if (args.values['dry-run']) ctx.io.out('dry run: nothing written'); // after the summary and the removal line: callers and tests read those first
   if (crossCutting.length) ctx.io.out(`cross-cutting rules: ${crossCutting.length} (constraints on all work, not counted in covered ${covered.size} of ${counted.length})`);
   if (viaTable.size) { const lineCovered = new Set(res.links.filter((l) => !viaTable.has(`${l.from}\u0000${l.to}`)).map((l) => l.to)); ctx.io.out(`tables: ${viaTable.size} link(s) come only from coverage tables (marked via: table), ${new Set(res.links.filter((l) => viaTable.has(`${l.from}\u0000${l.to}`) && !lineCovered.has(l.to)).map((l) => l.to)).size} of them to criteria no task line covers`); }
   { const c = [...ev.perCriterion.values()]; if (c.length) ctx.io.out(`evidence: ${c.filter((x) => x === 'cited').length} of ${c.length} covered criteria are cited in files their tasks list (${c.filter((x) => x === 'uncited').length} not cited, ${c.filter((x) => x === 'unbuilt').length} not built yet, ${c.filter((x) => x === 'nofiles').length} with no files listed)${repoRep?.summary ?? ''}`); else if (repoRep) ctx.io.out(`evidence: ${repoRep.summary.slice(2)}`); }
@@ -493,6 +516,7 @@ async function census(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
 async function ingest(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const [sub] = args.positionals;
+  if (sub === undefined) throw usage('ingest needs a subcommand: git|links|docs|requirements|registers|trace|census|history-reqs|errata|rules');
   if (args.values['dry-run'] && sub !== 'trace') throw usage('--dry-run goes with `ingest trace` only: the other ingest subcommands have no dry run');
   if (args.values.strict && sub !== 'trace') throw usage('--strict goes with `ingest trace` only: it fails the trace on reference problems');
   if (sub === 'git') return git(ctx, args);
@@ -510,7 +534,7 @@ async function ingest(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
 export const commands: CommandMap = {
   ingest: {
-    run: ingest as never, positionals: [1, Infinity], writes: 'text', guard: 'strict',
+    run: ingest as never, positionals: [0, Infinity], writes: 'text', guard: 'strict',
     options: { as: { type: 'string' }, repo: { type: 'string' }, since: { type: 'integer', min: 1, max: 36500 }, full: { type: 'boolean' }, prune: { type: 'boolean' }, spec: { type: 'string' }, 'dry-run': { type: 'boolean' }, strict: { type: 'boolean' } },
     summary: 'git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...] [--as decisions-list|adr]: decision nodes from ADRs (--as overrides the content test that tells a decisions-made list from an ADR); requirements DOC [DOC...] [--prune]: requirement nodes from documents; registers FILE...: open items and affects links from decision register tables; trace [--dry-run] [--strict] (the only dry run of ingest; --strict exits 1 on UNRESOLVED, AMBIGUOUS, DROPPED_REF, MIXED_REF or SPEC_UNKNOWN): satisfies links from plan task coverage to requirement criteria; census: a role for every file of the repository (spec, plan, code, test, config, generated, vendored, ...), counts per role and `unaccounted: N`, stored in the derived cache cache/census.json; errata FILE...: one conflict finding per errata row (E1 | spec line | correction) plus unresolved candidates; rules FILE...: cross-cutting rule requirements (RULE-n); docs also reads decisions-made lists (K1, D3); history-reqs [CRITERION [--spec STEM]] [--since DAYS]: revisions of every criterion from git history of the spec files into cache/req-history.json (added, reworded, moved, renumbered, removed), or one criterion\'s table',
   },

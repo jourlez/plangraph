@@ -47,6 +47,7 @@ function link(ctx: Ctx, args: Args<Opts>): number {
   const repos = store.readKind('repo', { defaults: false }), links = store.readKind('link', { defaults: false });
   const has = (from: string, to: string): boolean => links.some((l) => l.rel === 'touches' && l.from === from && l.to === to);
   const add: Row[] = [], say: string[] = [];
+  let already = 0;
   if (auto) {
     if (ticket !== undefined || conf !== undefined || why !== undefined) throw usage('record link repo --auto takes no TICKET, REPO, --conf or --why');
     const refs = store.readKind('ref', { defaults: false });
@@ -56,7 +57,7 @@ function link(ctx: Ctx, args: Args<Opts>): number {
       if (!files.length || !TICKET.test(key)) continue;
       const hit = new Set<string>();
       for (const t of touchesFor({ repos: ids, paths: files }).touches) if (t.possible !== true && t.sub !== undefined) hit.add(t.repo);
-      for (const to of [...hit].sort()) if (!has(key, to) && !add.some((l) => l.from === key && l.to === to)) { add.push({ from: key, from_type: 'ticket', rel: 'touches', to, to_type: 'repo', attrs: { conf: 0.7, why: 'files' } }); say.push(`${oneLine(key, 120)} touches ${to} (conf 0.7, files)`); }
+      for (const to of [...hit].sort()) if (has(key, to)) already++; else if (!add.some((l) => l.from === key && l.to === to)) { add.push({ from: key, from_type: 'ticket', rel: 'touches', to, to_type: 'repo', attrs: { conf: 0.7, why: 'files' } }); say.push(`${oneLine(key, 120)} touches ${to} (conf 0.7, files)`); }
     }
   } else {
     if (!ticket || !repoArg) throw usage('usage: plangraph record link repo TICKET REPO [--conf N --why T] | plangraph record link repo --auto');
@@ -70,7 +71,7 @@ function link(ctx: Ctx, args: Args<Opts>): number {
     else say.push(`${oneLine(ticket, 120)} already touches ${to}, nothing written`);
   }
   if (add.length) store.addRows('link', add, { precheck: true }); // a delta under the store lock: a link another writer added meanwhile is kept
-  if (!say.length) ctx.io.out('no missing touches links, nothing written');
+  if (!say.length) ctx.io.out(auto ? `0 new, ${already} already linked` : 'no missing touches links, nothing written');
   for (const l of say) ctx.io.out(l);
   return 0;
 }
@@ -141,10 +142,16 @@ async function repo(ctx: Ctx, args: Args<Opts>): Promise<number> {
   return 0;
 }
 
+const B = { type: 'boolean' } as const;
+/** The options each public command honours: scan takes --all and --check (never --write), link takes --auto, --conf and --why (never --check). */
+export const SCAN_OPTIONS = { all: B, check: B } as const;
+export const LINK_OPTIONS = { auto: B, conf: { type: 'number', min: 0, max: 1 }, why: { type: 'string' } } as const;
+const REPO_OPTIONS = { ...SCAN_OPTIONS, ...LINK_OPTIONS, write: B }; // the implementation `repo` takes all of them (catalog --write)
+
 export const commands: CommandMap = {
   repo: {
     run: repo as never, positionals: [0, 3], writes: 'text', guard: 'strict',
-    options: { all: { type: 'boolean' }, check: { type: 'boolean' }, auto: { type: 'boolean' }, write: { type: 'boolean' }, conf: { type: 'number', min: 0, max: 1 }, why: { type: 'string' } },
+    options: REPO_OPTIONS,
     summary: 'scan [PATH] [--all] [--check]: derive repos.jsonl rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); --check exits 1 on drift; link TICKET REPO [--conf N --why T] | link --auto: record touches links; catalog [PATH] [--write]: owners from catalog-info.yaml',
   },
 };

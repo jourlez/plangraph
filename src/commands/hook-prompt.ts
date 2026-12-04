@@ -107,6 +107,6 @@ async function saveSeen(ctx: Ctx, file: string, m: Seen): Promise<void> {
 export const commands: CommandMap = {
   'maintain hook': {
     run: hookPrompt as never, positionals: [0, 0], writes: 'file', guard: 'none',
-    summary: 'UserPromptSubmit hook: reads the hook JSON on stdin; prints owner and blockers of a ticket or node named in the prompt, once per session, as additionalContext (at most 200 tokens)',
+    summary: 'UserPromptSubmit hook: prints nothing unless PLANGRAPH_PROMPT_HOOK=on or the plugin option prompt_hook is on; then reads the hook JSON on stdin and prints owner and blockers of a ticket or node named in the prompt, once per session, as additionalContext (at most 200 tokens)',
   },
 };

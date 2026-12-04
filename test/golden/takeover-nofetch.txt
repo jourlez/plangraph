@@ -32,3 +32,19 @@ identity:person:tester: add person tester (tester, name) with git:4c47606c71d300
 tracker-access: give the plugin tracker access: name the targets in config.json, trust them with `plangraph setup trust`, and sign in to gh or the Atlassian tenant
 </untrusted>
 --- stderr
+step 1 of 17: detect
+step 2 of 17: scan
+step 3 of 17: census
+step 4 of 17: history
+step 5 of 17: docs
+step 6 of 17: plans
+step 7 of 17: fetch
+step 8 of 17: links
+step 9 of 17: rules
+step 10 of 17: trace
+step 11 of 17: history-reqs
+step 12 of 17: identities
+step 13 of 17: build
+step 14 of 17: check
+step 15 of 17: map
+step 16 of 17: docs-build

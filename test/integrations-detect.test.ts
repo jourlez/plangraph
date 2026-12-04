@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { FORMAT_VERSION, writeFormat } from '../lib/store.ts';
 import { detectTools, CONNECTOR_HINTS } from '../lib/integrations/detect.ts';
 import type { DetectedTool, DetectResult } from '../lib/integrations/detect.ts';
 
@@ -325,6 +326,7 @@ function repo() {
   const { root, home } = world();
   spawnSync('git', ['init', '-q'], { cwd: root });
   fs.mkdirSync(path.join(root, '.plangraph'));
+  writeFormat(path.join(root, '.plangraph'), { format_version: FORMAT_VERSION, min_reader: FORMAT_VERSION, storage: 'entity' }); // a plan dir at the tool's data format: doctor exits 1 when the format is behind (2.7.0)
   return { root, home };
 }
 const run = (root: string, home: string, ...args: string[]) => spawnSync('node', [BRAIN, ...args], { cwd: root, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home } });

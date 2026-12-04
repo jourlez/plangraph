@@ -122,7 +122,7 @@ function readCursor(file: string): { sha: string; meta: string; commits: CommitF
   return { sha: lines[0] as string, meta: lines[1], commits };
 }
 
-export async function ingestGit(ctx: Pick<Ctx, 'root' | 'dir' | 'git' | 'now' | 'config' | 'io'>, opts: IngestOpts = {}): Promise<{ written: number; cursor: string; commits: number; incremental: boolean }> {
+export async function ingestGit(ctx: Pick<Ctx, 'root' | 'dir' | 'git' | 'now' | 'config' | 'io'>, opts: IngestOpts = {}): Promise<{ written: number; cursor: string; commits: number; incremental: boolean; windowDays: number }> {
   const git = ctx.git;
   if (isShallow(git)) throw new PlangraphError('DATA', 'shallow clone: run git fetch --unshallow');
   if (isPartial(git)) ctx.io.err('partial clone: only commit data is read, no file contents are fetched');
@@ -143,7 +143,7 @@ export async function ingestGit(ctx: Pick<Ctx, 'root' | 'dir' | 'git' | 'now' | 
   try { head = git('rev-parse', '--verify', '-q', 'HEAD').trim(); } catch { head = ''; }
   const write = (text: string, file: string) => writeAtomicSafe(file, text, { root: ctx.root, mode: 0o600 });
   fs.mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
-  if (!head) { write('', factsFile); return { written: 0, cursor: '', commits: 0, incremental: false }; }
+  if (!head) { write('', factsFile); return { written: 0, cursor: '', commits: 0, incremental: false, windowDays }; }
 
   let stored: CommitFact[] = [], range = 'HEAD', incremental = false;
   const cur = opts.full || !gitPeopleMatch(ctx.dir, key) ? null : readCursor(cursorFile); // no names file made under this key (a cursor from before names or keys): read the whole log once
@@ -167,7 +167,7 @@ export async function ingestGit(ctx: Pick<Ctx, 'root' | 'dir' | 'git' | 'now' | 
   write(modules.map((m) => `${JSON.stringify(m)}\n`).join(''), factsFile);
   writeGitPeople(ctx.root, ctx.dir, key, parser.names, await readActivity(ctx.root, cutoffMs, key));
   write(`${head}\n${meta}\n${commits.map((c) => `${encode(c)}\n`).join('')}`, cursorFile);
-  return { written: modules.length, cursor: head, commits: commits.length, incremental };
+  return { written: modules.length, cursor: head, commits: commits.length, incremental, windowDays };
 }
 
 /** The ticket keys each author's commit messages name, by author ref (the email hashed, mailmap applied), over the same window as the facts. Only the keys

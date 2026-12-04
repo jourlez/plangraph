@@ -240,7 +240,9 @@ test('C7: ticket KEY resolves a tracked key through the xref; an unknown key kee
   assert.deepEqual(j.tracked, { key: 'GAD-414', by: 'sp:p/1' });
   assert.notEqual(j.ready?.found, false);
   assert.notEqual(j.context?.none, true);
-  assert.equal(ok(root, 'ticket', 'GAD-999').trim(), 'not in the plan');
+  const gone = cli(root, 'ticket', 'GAD-999'); // an unknown key is a negative answer (exit 1), as graph and try give
+  assert.equal(gone.status, 1);
+  assert.equal(gone.stdout.trim(), 'not in the plan');
   put(root, 'docs/plans/p.md', '# P Implementation Plan\n\n**Ticket:** GAD-413\n\n### Task 1: a\n\n**Ticket:** GAD-415\n');
   assert.match(ok(root, 'ingest', 'plan', 'docs/plans/p.md'), /XREF_DUPLICATE sp:p\/1: already tracks GAD-414, not GAD-415 \(one work item is one Jira ticket; no xref written: remove the tracked_by xref of sp:p\/1 in the plan store to change it\)/);
 });

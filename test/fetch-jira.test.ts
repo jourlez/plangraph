@@ -162,7 +162,8 @@ test('a configured sprintField skips the lookup; one that is not a custom field 
   const a = byPath({ search: http('200 OK', ISSUES) });
   const r = await fetchJira(a.run, { ...base, sprintField: 'customfield_10020' });
   assert.equal(r.sprintField, 'customfield_10020');
-  assert.equal(a.calls.length, 1);
+  assert.deepEqual(a.calls, ['/rest/api/3/field', a.calls[1]], 'the sprint lookup is skipped; the one field list read is the story point lookup');
+  assert.ok(a.calls[1]?.startsWith('/rest/api/3/search/jql'));
   const b = byPath({ field: http('200 OK', FIELD_LIST), search: http('200 OK', ISSUES) });
   const bad = await fetchJira(b.run, { ...base, sprintField: 'sprint;drop' });
   assert.equal(bad.sprintField, 'customfield_10020', 'falls back to the lookup');

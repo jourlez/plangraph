@@ -1,5 +1,11 @@
 $ plangraph maintain export
 exit: 0
 --- stdout
+rewrote ticket: 40 rows (0 changed)
+rewrote schedule: 40 rows (0 changed)
+rewrote edge: 76 rows (0 changed)
+rewrote evidence: 2 rows (0 changed)
+rewrote finding: 5 rows (0 changed)
+rewrote meta: 0 rows (0 changed)
 exported canonical text (<FILE> and <FILE> are edited or generated separately)
 --- stderr

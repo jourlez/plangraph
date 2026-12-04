@@ -2,7 +2,7 @@
 //
 // The specified move rule (README "whatif", lib/whatif.ts header, CONTRACT strict handoff rule), stated here once:
 //   A request {key, to?, sprint?} is YES iff all of:
-//   1. key is a ticket with a current placement (else UNKNOWN_TICKET);
+//   1. key is a ticket (else UNKNOWN_TICKET) with a current placement (else NOT_PLACED);
 //   2. `to`, when given, names a person: an owner in the schedule, a capacity person (caps key other than `default`) or opts.people, matched
 //      exactly, else by a unique case-insensitive match, else by a unique first name (else UNKNOWN_PERSON);
 //   3. the target sprint (default: the current one) is a whole number in first_sprint (default 1) .. end_sprint (default: the last sprint
@@ -85,7 +85,8 @@ function windowOf(inst: Instance): { first: number; end: number } {
 /** The oracle verdict: { yes, codes:Set, owner, sprint, hard } */
 export function oracleMove(inst: Instance, mv: Move, opts: MoveOpts = {}): Verdict {
   const codes = new Set<string>(), cur = inst.sched.get(mv.key), t = tget(inst, mv.key);
-  if (!cur || !t) return { yes: false, codes: new Set(['UNKNOWN_TICKET']), hard: true };
+  if (!t) return { yes: false, codes: new Set(['UNKNOWN_TICKET']), hard: true };
+  if (!cur) return { yes: false, codes: new Set(['NOT_PLACED']), hard: true }; // a ticket the plan holds with no current placement is known, only not placed (2.7.0)
   let owner = cur.owner;
   if (mv.to != null) { const r = resolve(inst, mv.to); if (r) owner = r; else { owner = mv.to; codes.add('UNKNOWN_PERSON'); } }
   const sprint = mv.sprint ?? cur.sprint, { first, end } = windowOf(inst);

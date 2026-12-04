@@ -4,6 +4,45 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-04
+
+Found by running 2.6.0 against a real Jira board (1,273 committed plan tickets, 1,677 Jira issues, four people). The aim: a plan you can start from on an existing board, and output that never states a false thing. No plan file format change. The index no longer has an event table, so the first command after the upgrade rebuilds it once. Exit codes changed for drift, an unknown key, an empty sprint and a refused forecast (see Changed).
+
+### Added
+- `plangraph record schedule tracker [--write] [--overwrite-owner] [--overwrite-sprint] [--sp] [--status] [--sys SYS]` builds schedule rows from linked tracker tickets: owner from the assignee through the confirmed people (never a fuzzy match), sprint from the number the sprint name ends with. Dry run unless `--write`; a second run prints `0 to write`; a plan-authored owner or sprint is never overwritten without `--overwrite-owner` or `--overwrite-sprint`; `--sp` fills only empty sizes from the tracker story points; `--status` copies the tracker status into `jira_status`. The summary line counts written, already scheduled, kept (plan differs), unmapped assignee, no sprint number and epics skipped.
+- `ingest fetch` stores story points (`story_points`, a decimal string) for each Jira issue that carries a number. It finds the field once per run through `GET /rest/api/3/field` (preferring Jira Software's `Story point estimate`) or reads `fetch.jira.story_points_field`; the read-only client allows nothing else under that path.
+- `ingest requirements` prints one `not tracked: FILE: N rows under "HEADING" (FIRST..LAST)` line per document for id-like lines it does not read as requirements, also in `--json` and in the `setup takeover` step. The config key `requirements.extra` (`[{ "heading": REGEX, "id_pattern": REGEX, "scope": "cross-cutting" | null }]`) turns such tables or numbered rules into tracked criteria.
+- `ingest requirements` prints `ID_SCHEME_CHANGED` when stored requirement nodes with no ref come from the same document (older `R-<6hex>` ids); `ingest requirements --prune` drops exactly those. Nothing is deleted without `--prune`.
+- `maintain export --dry-run` prints `would rewrite KIND: N rows (M changed)` per kind and writes nothing; a plain `maintain export` prints the same per-kind summary.
+- `ingest links` and `record link repo --auto` print `linked N new, M already linked`; the cited-commit count is printed (`C of T commits cite a ticket key`).
+- `setup takeover` prints one progress line per step on stderr (`step N of 17: NAME`), so the report on stdout keeps its gaps and questions under the 40-line cap.
+- A fresh clone says what it lacks: `ingest trace` over requirements with no criteria refs prints a hint to run `ingest requirements` or `setup takeover`, and `maintain build` with no cache prints `cache missing: committed graph only`.
+- `ingest saved --sys jira FILE` with no `--tenant` uses the single `jira:ALIAS` found in `cache/jira.jsonl` and says so; with several aliases it exits 2 and lists them; with none it prints the exact command. A `.jsonl` input names the expected format.
+
+- `check --stale --impact` lists every changed spec line that no ticket-cited requirement owns as `not tracked: FILE: LINE` (a numbered rule, a need row, a criterion no ticket covers), so an edit is never silent. Ownership is per spec file: `CA1` is a different criterion in every spec.
+- `ticket`, `try`, `graph` and `flow` on a tracker key that no plan task tracks (a split task's extra key, a tracker-only issue) show what the tracker holds: `tracker: STATUS | ASSIGNEE | SPRINT | TITLE` (untrusted text, fenced). Exit codes are unchanged.
+- `status --sprint N -v` lists each person's tickets under the load line, with the tracker key and title.
+
+### Changed
+- `plangraph check --drift` exits 1 when any finding exists (it exited 0 always) and 0 otherwise. Each line shows the plan key, the tracker key, tracker status and plan state; `-v` and `--json` carry `xid`, `observed` and `plan`. New code `DRIFT_OPEN` (plan done, tracker not closed). `TRACKER_ONLY` is a summary line (`N tracker issues have no plan task`, at most five keys), never a finding, and does not affect the exit code. `DRIFT_LINK` is reported once per ticket and key, not once per split part.
+- `plangraph forecast`, `forecast --risk` and `simulate` exit 4 (refused) instead of 0 when nothing is placed in a sprint, when every placed ticket is done, or when more than 25% of open tickets have no size (`no estimates: M of N open tickets have no size`). Between 0 and 25% unsized, the range prints with a note that the median size is used. `simulate` no longer counts an empty size as 0.
+- `plangraph status --sprint N` and `--person P` print `no estimate (K tickets unsized)` instead of `null SP`; `status --sprint N` for a sprint with no ticket exits 1 (as `--person` already did). `check` says `capacity not checked: K tickets have no size`, reads `scheduled N of M tickets` in its header, and `check --independent` no longer says `OK plan valid` beside a scheduled count of 0.
+- A tracker key resolves in `try`, `record repair`, `graph`, `ready`, `neighbors`, `chain`, `ticket`, the context digest and `flow` (`brief`, `claim`, `progress`, `done`, `link`): the plan key is used and one line says `ECO-1 is tracked by sp:p/3`. Flow events are stored under the plan key. An unknown key prints `unknown ticket KEY` (with a hint when the key is fetched but not linked) and exits 1 from `try`, `graph`, `ticket` and `ready`; a ticket that is in the plan but has no owner or sprint prints `NOT_PLACED` (exit 1 from `try`) instead of "not in plan". The MCP `ticket` tool still returns a result for an unknown key.
+- `status --ready` and `ticket` honour flow state: a task claimed or finished through `flow` is not listed as ready, and `ticket` shows `claimed by X` or `done (flow)`. `flow next --for NAME` with an unknown person exits 1 with `no such person`.
+- `check --stale --impact` and `record fingerprints` re-read the source specs, so an edit to a criteria row, an EARS sentence, a Gherkin scenario or a `Requirements` bullet is found without a manual `ingest requirements`. A changed id scheme prints `spec changed ids: run ingest requirements` and exits 1. The read writes nothing.
+- `maintain build`, `ingest requirements` and the other write commands leave a second run unchanged: no file name or content changes under `nodes/` and `runs/` on a repeat.
+- `flow claim`, `flow progress` and `flow done` no longer make the index stale: events are not an index source and the index has no event table. `flow link` still stales it, because it edits a ticket file. An index built by 2.6.x opens and is rebuilt once.
+- `ingest repos` rejects `--write` and `record link repo` rejects `--check` (exit 2); `explain` lists only options a command honours. `try` no longer lists `--apply-plan` (it says `try only simulates; use record repair`).
+- `census` with no census built prints `no census built: run plangraph ingest census` and exits 1. `ingest` and `docs` without a subcommand list the subcommands. `setup doctor` exits 1 when the data format is behind the tool. `maintain schedule` prints its usage line (`FILE PREV`).
+- `setup takeover`: a second run while another holds the lock exits 4 (`another plangraph run holds the lock`), not 5; a takeover whose index is missing at the end exits non-zero and names the failing step.
+
+### Fixed
+- `--if-present` in a directory with no plan exits 0 with empty output for every command (it was honoured only by `maintain card`, `maintain hook` and `maintain refresh --quiet`). A plan with no index still exits 2.
+- An error that shows untrusted text printed the fence as `<\untrusted`; it now prints the span like every other untrusted span, and a forged tag is still neutralised.
+- `forecast` on an empty schedule said everything was done, and printed a probability from sizes it had imputed; both now refuse (see Changed).
+- A commit message that cites a tracker key (`ECO-123`) links to the plan task that tracks it; before, only keys with a plan prefix matched.
+- `check --drift` printed no tracker key.
+
 ## [2.6.1] - 2026-12-04
 
 ### Fixed

@@ -170,6 +170,7 @@ const CASES: Case[] = [
   { name: 'report', args: ['docs', 'report'], files: ['.plangraph/report.md', '.plangraph/report.html'] }, { name: 'report-badflag', args: ['docs', 'report', '--jira', 'x.json'] },
   { name: 'build', args: ['maintain', 'build'] }, { name: 'build-json', args: J('maintain', 'build') },
   { name: 'export', args: ['maintain', 'export'] },
+  { name: 'schedule-tracker', args: ['record', 'schedule', 'tracker'] },
   { name: 'doctor', args: ['setup', 'doctor'] }, { name: 'doctor-json', args: J('setup', 'doctor') },
   { name: 'doctor-fix', args: ['setup', 'doctor', '--fix'] },
   { name: 'doctor-conflict', args: ['setup', 'doctor'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } }, // a conflicted node file: doctor counts the problem files

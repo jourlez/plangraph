@@ -2,6 +2,8 @@
 // Every output carries a state tag (REFUSED | PRIOR-ONLY | PROVISIONAL | CALIBRATED) and is "model-conditional, not a prediction".
 import { capOf } from './model.ts';
 import type { Model, PlanConfig } from './model.ts';
+import { sizeGate } from './sizegate.ts';
+import type { SizeGate } from './sizegate.ts';
 
 /** One completed sprint of history.jsonl after parseHistory. done=null means "no actuals". */
 export interface HistoryRecord { sprint: number; planned: number; done: number | null; added: number; carried: number | null; team?: number; length?: number }
@@ -25,7 +27,7 @@ type Slot = { owner: string; sprint: number };
 /** planGraph's answer. */
 interface PlanGraph { keys: string[]; order: string[]; prod: Map<string, string[]>; sp: Map<string, number>; missingSp: number; points: number }
 /** simulatePlan options (forecast passes its own input through). */
-export interface SimOpts { doneKeys?: Iterable<string> | null; runs?: number; mode?: string; horizon?: number; seed?: number; L?: number; noise?: Pick<TicketModel, 'mu' | 'sp' | 'ss' | 'se'>; start?: number; block?: number | null }
+export interface SimOpts { doneKeys?: Iterable<string> | null; runs?: number; mode?: string; horizon?: number; seed?: number; L?: number; noise?: Pick<TicketModel, 'mu' | 'sp' | 'ss' | 'se'>; start?: number; block?: number | null; impute?: number }
 /** simulatePlan's answer: end sprint per run (Infinity = not done within the horizon). */
 export interface SimResult { ends: number[]; planned: number; start: number; points: number; tickets: number; missingSp: number; L: number; mode: string }
 /** backtest options. */
@@ -56,11 +58,12 @@ interface ForecastProb { sprint: number; p: number; se: number; lo?: number; hi?
 /** A full forecast (its state can still be REFUSED after a downgrade). */
 interface ForecastFull {
   state: ForecastState; n: number; tag: string; planPoints: number | null; lastDone: number; probs: ForecastProb[]; percentiles: Record<string, number>; runs: number; step: number;
-  block: number; mode: string; backtest: { k: number; n: number; ci: [number, number]; beats: boolean; passed: boolean }; reasons: string[]; text?: string; tokens?: number;
+  block: number; mode: string; backtest: { k: number; n: number; ci: [number, number]; beats: boolean; passed: boolean }; reasons: string[]; text?: string; tokens?: number; unsized?: number; cause?: never;
 }
 /** A refusal: no probability. */
 interface ForecastRefused {
   state: 'REFUSED'; n: number; tag: string; planPoints: number | null; reasons: string[]; runs: 0; text?: string; tokens?: number;
+  /** why the plan has nothing to forecast, when it is not thin history: the caller exits 4 (REFUSED) for each */ cause?: 'not-placed' | 'all-done' | 'no-estimates';
   lastDone?: never; probs?: never; percentiles?: never; step?: never; block?: never; mode?: never; backtest?: never;
 }
 /** forecast's answer: text and tokens are always set. */
@@ -68,7 +71,7 @@ export type ForecastResult = (ForecastFull | ForecastRefused) & { text: string; 
 /** What renderForecast reads (a ForecastResult fits): a refusal, or a result with probabilities (whose state can still be REFUSED). */
 export type ForecastView = { state: 'REFUSED'; n: number; planPoints?: number | null; reasons?: readonly string[] } | {
   state: ForecastState; n: number; planPoints?: number | null; probs: ReadonlyArray<{ sprint: number; p: number; lo?: number; hi?: number }>;
-  backtest: { n: number; k: number; ci: readonly number[]; beats: boolean }; percentiles: Record<string, number>; lastDone: number; reasons: readonly string[];
+  backtest: { n: number; k: number; ci: readonly number[]; beats: boolean }; percentiles: Record<string, number>; lastDone: number; reasons: readonly string[]; unsized?: number;
 };
 
 // ---------- RNG (same generator as test/fixtures/gen.ts) ----------
@@ -249,7 +252,7 @@ export function drawLogRatios(par: NoiseParams, tickets: ReadonlyArray<{ sp: num
 
 // ---------- plan-graph simulation ----------
 class LoopError extends Error {}
-function planGraph(model: Model, opts: { doneKeys?: Iterable<string> | null }): PlanGraph {
+function planGraph(model: Model, opts: { doneKeys?: Iterable<string> | null; impute?: number }): PlanGraph {
   const doneSet = new Set(opts.doneKeys || []), keys = [...model.sched.keys()].filter((k) => { const t = model.tickets.get(k); return !(t && t.jira_status === 'Done') && !doneSet.has(k); }).sort();
   const open = new Set(keys), prod = new Map(keys.map((k) => [k, (model.prods.get(k) || []).filter((p) => open.has(p))]));
   const cons = new Map<string, string[]>(keys.map((k) => [k, []])); for (const [c, ps] of prod) for (const p of ps) (cons.get(p) as string[]).push(c); // producers were filtered to open keys
@@ -257,7 +260,7 @@ function planGraph(model: Model, opts: { doneKeys?: Iterable<string> | null }): 
   const ready = keys.filter((k) => left.get(k) === 0).sort(by), order: string[] = [];
   while (ready.length) { const k = ready.shift() as string; order.push(k); for (const c of cons.get(k) as string[]) { left.set(c, (left.get(c) as number) - 1); if (!left.get(c)) { ready.push(c); ready.sort(by); } } } // ready is not empty; every key has cons and left entries
   if (order.length !== keys.length) throw new LoopError('links contain a loop');
-  const known = keys.map((k) => model.tickets.get(k)?.sp).filter((x): x is number => isNum(x) && x > 0).sort((a, b) => a - b), med = known.length ? known[Math.floor(known.length / 2)] as number : 1; // the index is below known.length (tested)
+  const known = keys.map((k) => model.tickets.get(k)?.sp).filter((x): x is number => isNum(x) && x > 0).sort((a, b) => a - b), med = opts.impute ?? (known.length ? known[Math.floor(known.length / 2)] as number : 1); // the index is below known.length (tested)
   const sp = new Map(keys.map((k): [string, number] => { const v = model.tickets.get(k)?.sp; return [k, isNum(v) && v > 0 ? v : med]; }));
   return { keys, order, prod, sp, missingSp: keys.filter((k) => !((model.tickets.get(k)?.sp as number) > 0)).length, points: keys.reduce((s, k) => s + (sp.get(k) as number), 0) }; // a missing sp compares false; every key has an sp
 }
@@ -353,11 +356,15 @@ const round = (p: number, step: number): number => Math.round((p * 100) / step) 
 export function forecast(inp: ForecastInput = {}): ForecastResult {
   const { history = [], actuals = [], model = null, config = (model && model.config) || {} } = inp, tag = 'model-conditional, not a prediction';
   const a = assessHistory(history, config), runs = Math.max(inp.runs || 4000, 2000), seed = inp.seed ?? 1;
-  const refuse = (planPoints: number | null, reasons: string[]): ForecastResult => { const out: ForecastRefused = { state: 'REFUSED', n: a.n, tag, planPoints, reasons, runs: 0 }; out.text = renderForecast(out); out.tokens = Math.ceil(out.text.length / 4); return out as ForecastResult; }; // text and tokens set on this line
-  let g: PlanGraph | null = null;
+  const refuse = (planPoints: number | null, reasons: string[], cause?: ForecastRefused['cause']): ForecastResult => { const out: ForecastRefused = { state: 'REFUSED', n: a.n, tag, planPoints, reasons, runs: 0, ...(cause ? { cause } : {}) }; out.text = renderForecast(out); out.tokens = Math.ceil(out.text.length / 4); return out as ForecastResult; }; // text and tokens set on this line
+  let g: PlanGraph | null = null, gate: SizeGate | null = null;
   if (model) {
+    if (!model.sched.size) return refuse(null, ['nothing to forecast: no ticket is placed in a sprint (run `plangraph record schedule tracker` or `plangraph ingest plan --owner O --sprint N`)'], 'not-placed');
     try { g = planGraph(model, inp); } catch (e) { if (e instanceof LoopError) return refuse(null, ['the links contain a loop (run `plangraph check`)']); throw e; }
-    if (!g.keys.length) return refuse(0, ['nothing left to forecast: every planned ticket is done']);
+    if (!g.keys.length) return refuse(0, ['nothing left to forecast: every planned ticket is done'], 'all-done');
+    const spOf = new Map(g.keys.map((k): [string, number | null] => { const v = model.tickets.get(k)?.sp; return [k, isNum(v) && v > 0 ? v : null]; }));
+    gate = sizeGate(spOf, g.keys);
+    if (!gate.ok) return refuse(null, [gate.message], 'no-estimates'); // no probability from sizes that are not there
   }
   const R = g ? g.points : inp.remaining, planPoints = R ?? null;
   if (a.n < 5) return refuse(planPoints, ['insufficient history', ...a.reasons]);
@@ -374,8 +381,17 @@ export function forecast(inp: ForecastInput = {}): ForecastResult {
     let lo = 1, hi = 0; for (let i = 0; i < n; i++) { const e = sim(a.records.filter((_, j) => j !== i)).ends, p = e.filter((v) => v <= x.sprint).length / e.length; lo = Math.min(lo, p); hi = Math.max(hi, p); }
     x.lo = Math.max(0, Math.min(lo, x.p) - 0.1); x.hi = Math.min(1, Math.max(hi, x.p) + 0.1);
   }
+  const unsized = gate?.missing ?? 0;
+  if (model && unsized > 0) { // some sizes are the median: show the range between the smallest and the largest known size for them
+    const known = [...(g as PlanGraph).keys].map((k) => model.tickets.get(k)?.sp).filter((x): x is number => isNum(x) && x > 0), lo_ = Math.min(...known), hi_ = Math.max(...known);
+    for (const x of probs) {
+      const at = (impute: number) => { const e = simulatePlan(model, a.records, { ...inp, runs, seed, L, mode: useTicket ? 'ticket' : 'capacity', noise, impute }).ends; return e.filter((v) => v <= x.sprint).length / e.length; };
+      const pa = at(hi_), pb = at(lo_);
+      x.lo = Math.min(x.lo ?? x.p, x.p, pa, pb); x.hi = Math.max(x.hi ?? x.p, x.p, pa, pb);
+    }
+  }
   const pct: Record<string, number> = { P50: quantile(ends, 0.5), P80: quantile(ends, 0.8) }; if (n >= 10) pct.P90 = quantile(ends, 0.9); if (n >= 30) pct.P95 = quantile(ends, 0.95);
-  const res: ForecastFull = { state, n, tag, planPoints, lastDone, probs, percentiles: pct, runs: ends.length, step, block: L, mode: model ? (useTicket ? `plan-graph, ticket-level noise (${noise.label})` : 'plan-graph, capacity process') : 'flat backlog, capacity process', backtest: { k: bt.methods.model.cover.k, n: bt.n, ci: bt.methods.model.cover.ci, beats: bt.beats, passed: bt.passed }, reasons: a.reasons };
+  const res: ForecastFull = { state, n, tag, planPoints, lastDone, probs, percentiles: pct, runs: ends.length, step, block: L, mode: model ? (useTicket ? `plan-graph, ticket-level noise (${noise.label})` : 'plan-graph, capacity process') : 'flat backlog, capacity process', backtest: { k: bt.methods.model.cover.k, n: bt.n, ci: bt.methods.model.cover.ci, beats: bt.beats, passed: bt.passed }, reasons: gate && gate.message ? [...a.reasons, gate.message] : a.reasons, ...(unsized ? { unsized } : {}) };
   res.text = renderForecast(res) + calendarPart(inp.sprints, pct); res.tokens = Math.ceil(res.text.length / 4); return res as ForecastResult; // text and tokens set on this line
 }
 
@@ -385,7 +401,7 @@ export function renderForecast(r: ForecastView): string {
   const step = r.n < 20 ? 10 : 5, lo = step, hi = 100 - step;
   const fmt = (p: number) => (p * 100 < lo ? `<${lo}%` : p * 100 > hi ? `>${hi}%` : `~${round(p, step)}%`);
   const rng_ = (lo: number, hi: number) => `${Math.floor((lo * 100) / 10) * 10}-${Math.ceil((hi * 100) / 10) * 10}%`;
-  const parts = r.probs.map((x) => `by S${x.sprint}: ${r.state === 'PRIOR-ONLY' && x.lo !== undefined && x.hi !== undefined ? rng_(x.lo, x.hi) : fmt(x.p)}`); // a view without a range (an outside caller) prints the point probability
+  const parts = r.probs.map((x) => `by S${x.sprint}: ${(r.state === 'PRIOR-ONLY' || r.unsized) && x.lo !== undefined && x.hi !== undefined ? rng_(x.lo, x.hi) : fmt(x.p)}`); // a view without a range (an outside caller) prints the point probability
   const bt = r.backtest.n ? ` (backtest ${r.backtest.k}/${r.backtest.n} inside, CI ${Math.round((r.backtest.ci[0] as number) * 100)}-${Math.round((r.backtest.ci[1] as number) * 100)}%${r.backtest.beats ? '' : ', no baseline beaten'})` : ''; // ci is a Clopper-Pearson pair [lo, hi]
   const pc = Object.entries(r.percentiles).map(([k, v]) => `${k} ${Number.isFinite(v) ? 'S' + v : '>S' + (r.lastDone + 60)}`).join(' ');
   return `${head} done ${parts.join(' | ')} | ${pc}${bt}${r.reasons.length ? ' [' + r.reasons.join('; ') + ']' : ''}`;

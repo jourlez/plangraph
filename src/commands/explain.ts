@@ -23,9 +23,10 @@ const argsText = ([min, max]: readonly [number, number]) => {
   const opt = max === Infinity ? ' [ARG...]' : Array.from({ length: Math.min(max - min, 3) }, () => ' [ARG]').join('');
   return ` ${(req + opt).trim()}`;
 };
+const listed = (c: Command): string[] => Object.keys(c.options).filter((k) => !(c.options[k] as OptionSpec).hidden);
 const describe = (name: string, c: Command) => ({
   name, summary: c.summary, positionals: [c.positionals[0], c.positionals[1] === Infinity ? null : c.positionals[1]],
-  options: Object.keys(c.options).toSorted().map((k) => ({ name: k, type: (c.options[k] as OptionSpec).type, ...((c.options[k] as OptionSpec).short ? { short: (c.options[k] as OptionSpec).short } : {}) })), // k is one of c.options' own keys
+  options: listed(c).toSorted().map((k) => ({ name: k, type: (c.options[k] as OptionSpec).type, ...((c.options[k] as OptionSpec).short ? { short: (c.options[k] as OptionSpec).short } : {}) })), // k is one of c.options' own keys
   writes: c.writes, risk: c.risk,
 });
 // `writes: CLASS`: what the command writes (text and index: plan data; file: output files on request; none: read-only).
@@ -42,7 +43,7 @@ async function explain(ctx: Ctx, args: Args): Promise<number> {
       // the try line (src/cli.ts passes `explain` as the failing command) is replaced by the near command's explain
       throw new PlangraphError('USAGE', `unknown command ${String(name).replace(/[^\w-]/g, '?').slice(0, 40)}${near ? `; did you mean ${near}?` : ''}`, { hint: near ? `\`plangraph explain ${near}\`` : '`plangraph explain`' });
     }
-    const opts = Object.keys(c.options).toSorted();
+    const opts = listed(c).toSorted();
     out(`${name}: ${c.summary}`);
     out(`usage: plangraph ${name}${argsText(c.positionals)}${opts.length ? ' [options]' : ''}`);
     if (opts.length) out(`options: ${opts.slice(0, MAX_OPTIONS).map((k) => optionText(k, c.options[k] as OptionSpec)).join(' ')}${opts.length > MAX_OPTIONS ? ` +${opts.length - MAX_OPTIONS} more` : ''}`); // opts holds c.options' own keys

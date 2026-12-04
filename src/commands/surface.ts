@@ -4,7 +4,10 @@
 // the implementations it absorbs and copies no logic; a regrouped one (flow done, ingest plan, ...) is the same implementation under its new key.
 import { IMPL } from './impl.ts';
 import { oneLine } from '../../lib/sanitize.ts';
-import { usage } from './shared.ts';
+import { usage, nextList } from './shared.ts';
+import { resolveKey } from './resolve-key.ts';
+import { trackedLine, unknownLine, notPlacedLine } from './context.ts';
+import { SCAN_OPTIONS, LINK_OPTIONS } from './repo.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -90,7 +93,7 @@ async function ticket(ctx: Ctx, args: Args<{ depth?: number; jira?: string; verb
   const by = await trackedTicket(ctx, asked), key = by ?? asked;
   const first = await capture(ctx, impl('ticket'), [key], flags);
   if (by !== null) first.lines.unshift(`${oneLine(asked, 60)} is tracked by ${oneLine(by, 120)}`);
-  if (first.lines.length === 1 && (first.lines[0] as string).startsWith('not in the plan')) { const line = first.lines[0] as string, fetched = line === 'not in the plan' ? [] : (await import('./queries.ts')).fetchedIn(ctx, key); ctx.io.out(line); ctx.io.data?.({ found: false, key: oneLine(key, 120), lines: [line], ...(fetched.length ? { fetched: fetched.map((s) => oneLine(s, 60)) } : {}) }, { next: [] }); return 0; } // exit codes: a found ticket and an unknown key both exit 0 (a ticket that cannot start is an answer, `found:false` says the key is unknown); `status --ready KEY` exits 1 for a ticket that cannot start
+  if (first.lines.length === 1 && (first.lines[0] as string).startsWith('not in the plan')) { const line = first.lines[0] as string, fetched = line === 'not in the plan' ? [] : (await import('./queries.ts')).fetchedIn(ctx, key); ctx.io.out(line); ctx.io.data?.({ found: false, key: oneLine(key, 120), lines: [line], ...(fetched.length ? { fetched: fetched.map((s) => oneLine(s, 60)) } : {}) }, { next: [] }); return 1; } // exit codes: a found ticket exits 0 (a ticket that cannot start is an answer); an unknown key exits 1 as graph and try do, `found:false` says so; `status --ready KEY` exits 1 for a ticket that cannot start
   const sections: [string, Part][] = [['ticket', first]];  sections.push(['ready', await capture(ctx, impl('ready'), [key], jira === undefined ? {} : { jira })]); // -v adds detail to the ticket section only: the other sections stay bounded
   sections.push(['links', await capture(ctx, impl('neighbors'), depth === undefined ? [key] : [key, String(depth)], {})]);
   sections.push(['chain', await capture(ctx, impl('chain'), [key], {})]);
@@ -179,16 +182,36 @@ function forecast(ctx: Ctx, args: Args<Values>): Promise<number | void> | number
 }
 
 // ---------- try: what-if ----------
+/** A move names its ticket by the key the owner typed. A tracker key resolves to the plan ticket that tracks it (one line says so, --json adds
+ * resolved_from); a key the plan does not know, and a known ticket with no owner or sprint, are answered here with exit 1 and no move. */
+async function resolved(ctx: Ctx, args: Args<Values>, run: (c: Ctx, a: Args<Values>) => unknown): Promise<number> {
+  const raw = args.positionals[0];
+  if (raw === undefined || args.values.relieve !== undefined) return (await run(ctx, args)) as number | undefined ?? 0; // --relieve names no key; a missing KEY is the handler's own usage error
+  const r = resolveKey(ctx, raw);
+  const refuse = (code: 'UNKNOWN_TICKET' | 'NOT_PLACED', line: string): number => {
+    const key = r.key ?? raw;
+    ctx.io.out(line);
+    const via = r.via === 'tracker' ? { resolved_from: oneLine(raw, 120) } : {};
+    if (args.values.find) { ctx.io.data?.({ key: oneLine(key, 120), status: 'unknown', from: null, tried: 0, valid: 0, slots: [], reasons: {}, ...via }, { next: nextList([]) }); return 1; } // try --find keeps its own data shape
+    ctx.io.data?.({ key: oneLine(key, 120), ok: false, to: null, reasons: [{ code, key: oneLine(key, 120), detail: line }], more: 0, ripple: 0, suggestion: null, ...via }, { next: nextList([]) });
+    return 1;
+  };
+  if (r.key === null) return refuse('UNKNOWN_TICKET', unknownLine(r));
+  if (r.via === 'tracker') ctx.io.out(trackedLine(r));
+  if (!r.placed) return refuse('NOT_PLACED', notPlacedLine(r.key));
+  const io = r.via === 'tracker' ? { ...ctx.io, data: (d: unknown, o?: { next?: string[] }) => ctx.io.data?.({ ...(d as object), resolved_from: oneLine(raw, 120) }, o) } : ctx.io;
+  return (await run({ ...ctx, io }, { ...args, positionals: [r.key, ...args.positionals.slice(1)] })) as number | undefined ?? 0;
+}
 const tryDry = (ctx: Ctx, args: Args<Values>) => {
   if (args.values.write || args.values['apply-plan']) throw usage('try only simulates; use record repair to change the plan');
-  return impl('whatif').run(ctx, args);
+  return resolved(ctx, args, impl('whatif').run as never);
 };
 const REPAIR_OPTIONS: Options = { ...pickOptions(impl('whatif').options ?? {}, ['to', 'sprint', 'earlier', 'owner-change', 'slip', 'strict', 'find', 'relieve']), 'dry-run': { type: 'boolean' } }; // --find and --relieve exist only to be refused with a pointer to try
 const tryApply = (ctx: Ctx, args: Args<Values>) => {
   if (args.values.find || args.values.relieve !== undefined) throw usage('--find and --relieve are dry runs: use try');
   if (args.positionals[0] === undefined) throw usage('record repair needs a KEY');
   // `repair` is an internal flag (not an option): the dry-run line then says to drop --dry-run, not to add --write, which record repair does not take
-  return impl('whatif').run(ctx, { ...args, values: { ...args.values, 'apply-plan': true, write: args.values['dry-run'] !== true, repair: true } } as Args); // --dry-run previews the repair without writing
+  return resolved(ctx, args, (c, a) => impl('whatif').run(c, { ...a, values: { ...a.values, 'apply-plan': true, write: a.values['dry-run'] !== true, repair: true } } as Args)); // --dry-run previews the repair without writing
 };
 
 // ---------- setup doctor (+ the companion check) and maintain units (+ the audit bundle) ----------
@@ -216,15 +239,16 @@ export const commands: CommandMap = {
     summary: 'is the plan sound: handoff rule, capacity, loops (default); --independent verifier, --drift against the tracker cache, --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --all' },
   forecast: { run: forecast as never, positionals: [0, 0], writes: 'none', guard: 'soft', options: union(impl('forecast').options, impl('simulate').options, { risk: { type: 'boolean' } }),
     summary: 'honest delivery forecast from history (refuses on thin history); --risk runs the Monte Carlo risk simulation' },
-  try: { run: tryDry as never, positionals: impl('whatif').positionals, writes: 'none', guard: 'soft', options: impl('whatif').options ?? {}, summary: `${impl('whatif').summary} (dry run only; record repair changes the plan)` },
+  try: { run: tryDry as never, positionals: impl('whatif').positionals, writes: 'none', guard: 'soft', options: { ...pickOptions(impl('whatif').options ?? {}, ['to', 'sprint', 'earlier', 'owner-change', 'slip', 'strict', 'relieve', 'find']), 'apply-plan': { type: 'boolean', hidden: true }, write: { type: 'boolean', hidden: true } }, // --apply-plan and --write are parsed only to be refused (tryDry), not listed
+    summary: 'dry run of one reassignment or move (exit 1 when unsafe); --relieve NAME --sprint N: fewest moves to get under cap; KEY --find: every valid slot, ranked (both read-only) (dry run only; record repair changes the plan)' },
   // run the work
   flow: as('flow', { summary: `${impl('flow').summary}; the subcommands claim, progress, done and link write (see explain flow claim)` }), 'flow claim': as('flow claim'), 'flow progress': as('flow progress'), 'flow done': as('flow done'), 'flow link': as('flow link'),
   // bring data in
   ingest: as('ingest'), 'ingest plan': as('ingest plan'), 'ingest jira pull': as('ingest jira pull'), 'ingest jira import': as('ingest jira import'), 'ingest jira text': as('ingest jira text'),
-  'ingest fetch': as('ingest fetch'), 'ingest saved': as('ingest saved'), 'ingest repos': as('repo', { prefix: ['scan'], positionals: [0, 1], summary: '[PATH] [--all] [--check]: derive repos.jsonl rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); --check exits 1 on drift' }),
+  'ingest fetch': as('ingest fetch'), 'ingest saved': as('ingest saved'), 'ingest repos': as('repo', { prefix: ['scan'], options: SCAN_OPTIONS, positionals: [0, 1], summary: '[PATH] [--all] [--check]: derive repos.jsonl rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); --check exits 1 on drift' }),
   // write knowledge
-  'record link plan': as('record link plan'), 'record link repo': as('repo', { prefix: ['link'], positionals: [0, 2], summary: 'TICKET REPO [--conf N --why T] | --auto: record a touches link between a ticket and a repository' }),
-  'record link person': as('record link person'), 'record open-item': as('open-items'), 'record learning': as('record learning'), 'record verdict': as('record verdict'), 'record fingerprints': as('record fingerprints'),
+  'record link plan': as('record link plan'), 'record link repo': as('repo', { prefix: ['link'], options: LINK_OPTIONS, positionals: [0, 2], summary: 'TICKET REPO [--conf N --why T] | --auto: record a touches link between a ticket and a repository' }),
+  'record schedule tracker': as('record schedule tracker'), 'record link person': as('record link person'), 'record open-item': as('open-items'), 'record learning': as('record learning'), 'record verdict': as('record verdict'), 'record fingerprints': as('record fingerprints'),
   'record repair': as('whatif', { run: tryApply as never, options: REPAIR_OPTIONS, summary: '[KEY] [--to P] [--sprint N] [--earlier] [--owner-change] [--slip] [--strict] [--dry-run]: apply a move with its repair and write it to the index (the same arguments as try, which only simulates); --dry-run previews the repair without writing' }),
   // documents
   docs: as('docs'), 'docs build': as('docs build'), 'docs report': as('docs report'),

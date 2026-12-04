@@ -32,7 +32,7 @@ const run = (ctx: never, positionals: string[], values: object = {}) => (command
 
 test('ingest is one writer command', () => {
   assert.notEqual(commands.ingest?.writes, 'none');
-  assert.deepEqual(commands.ingest?.positionals, [1, Infinity]);
+  assert.deepEqual(commands.ingest?.positionals, [0, Infinity]); // 2.7.0 (command audit): bare 'ingest' prints its usage, so zero positionals are allowed
 });
 test('ingest git writes cache/git.jsonl at 0600 and git.cursor, and prints one summary line', async () => {
   const f = fixture();

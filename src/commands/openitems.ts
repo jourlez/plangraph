@@ -111,6 +111,6 @@ export const commands: CommandMap = {
   'open-items': {
     run: openItems, positionals: [0, 2], writes: 'text', guard: (v: Record<string, unknown>) => (v.write || v.close || v.reopen || v.register ? 'strict' : 'soft'), // strict whenever it writes
     options: { 'suggest-from-status': B, findings: { type: 'string', missing: FINDINGS_MISSING }, close: B, reopen: B, register: B, by: S, note: S, at: S, owner: S, due: { type: 'integer' }, text: S, mine: B, me: S, sprint: { type: 'integer' }, write: B },
-    summary: 'open items from findings: compact view, --close/--reopen/--register KEY KIND, --findings FILE|-, --suggest-from-status',
+    summary: 'open items from findings: compact view, --close/--reopen KEY KIND, --register KEY KIND writes open-items.jsonl at once (no --write needed), --findings FILE|-, --suggest-from-status',
   },
 };

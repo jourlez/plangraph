@@ -10,6 +10,7 @@ import { SAFE_ATTR_DIR } from '../../lib/store.ts';
 import { PlangraphError } from '../errors.ts';
 import { INDEX_FILE } from '../db.ts';
 import { reach } from '../../lib/graph/views.ts';
+import { trackerDoneOpen, trackerDoneText } from './sync.ts';
 import { CUR, MAX_DATA, capOf, dbFile, rel, verbose, isPlaced, needBrain, usage, dataError, readJsonInput, modelFromDb, readItems, loadJiraSnap, identityMapOf, precheckTargets, writeState, fenceBlock, fencedList, nextCommand, nextList, dataText } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -18,6 +19,8 @@ import type { IndexHandle } from '../db.ts';
 import { resolve as resolveIdentity } from '../../lib/identity.ts';
 import type { Model, PlanRecord } from '../../lib/model.ts';
 import type { Dense } from './shared.ts';
+import { resolveKey } from './resolve-key.ts';
+import { flowMarks } from './flow-util.ts';
 /** Columns of the index rows read below, as each SELECT names them (unchecked rows: printed through w() and oneLine()). */
 interface Place { owner: unknown; sprint: unknown }
 interface PlaceRow { key: string; owner: string; sprint: number }
@@ -25,7 +28,7 @@ interface EdgeRow { consumer: string; producer: string; kind: string }
 type RulesValues = { repo?: boolean; max?: string; topic?: string; all?: boolean };
 type ReadyValues = { jira?: string; person?: string; sprint?: number };
 
-const placeOf = (d: IndexHandle, key: unknown) => d.get(`SELECT owner,sprint FROM schedule WHERE ${CUR} AND key=?`, key) as Place | undefined; // one row or none
+export const placeOf = (d: IndexHandle, key: unknown) => d.get(`SELECT owner,sprint FROM schedule WHERE ${CUR} AND key=?`, key) as Place | undefined; // one row or none
 
 // The `needs` relation as rows (src, dst, kind): the g_links view; an index built before the views existed answers from the edge table (v1 commands still work on it).
 const needsRows = (d: IndexHandle): string => (d.older ? 'SELECT consumer src, producer dst, kind FROM edge' : "SELECT src, dst, kind FROM g_links WHERE rel='needs'");
@@ -50,9 +53,20 @@ export function fetchedIn(ctx: Ctx, key: string): string[] {
   if (d.older) return [];
   return (d.all("SELECT DISTINCT sys FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys", key) as Array<{ sys: unknown }>).map((r) => String(r.sys)); // rows of one column
 }
+/** What the tracker cache holds about a key no plan task tracks: `To Do | Gabriel Carranza | Nugora Sprint 5 | title`, each part untrusted tracker text
+ * made one inert line; '' when the key was not fetched or an older index has no obs table. */
+export function trackerFacts(ctx: Ctx, key: string): string {
+  const d = ctx.db();
+  if (d.older) return '';
+  const row = d.get("SELECT fields FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys LIMIT 1", key) as { fields?: unknown } | undefined;
+  let f: unknown = row?.fields; if (typeof f === 'string') { try { f = JSON.parse(f); } catch { f = null; } }
+  if (typeof f !== 'object' || f === null) return '';
+  const g = (k: string): string => { const v = (f as Record<string, unknown>)[k]; return typeof v === 'string' ? ident(v, 100) : ''; };
+  return [g('status'), g('assignee'), g('sprint_name'), g('summary')].filter((x) => x !== '').join(' | ');
+}
 /** The answer for a key the plan does not hold: names the fetch when it holds that key, so "not in the plan" is not read as "unknown to the tracker". */
-export function notInPlan(key: string, fetched: readonly string[]): string {
-  return fetched.length === 0 ? 'not in the plan' : `not in the plan; ${w(key, 60)} is fetched (${fetched.map((s) => w(s, 60)).join(', ')}) but not linked to a plan task (a \`**Ticket:** ${w(key, 60)}\` line in the plan, or plangraph record link plan sp:SLUG/N --track ${w(key, 60)})`;
+export function notInPlan(key: string, fetched: readonly string[], facts = ''): string {
+  return fetched.length === 0 ? 'not in the plan' : `not in the plan; ${w(key, 60)} is fetched (${fetched.map((s) => w(s, 60)).join(', ')}) but not linked to a plan task (a \`**Ticket:** ${w(key, 60)}\` line in the plan, or plangraph record link plan sp:SLUG/N --track ${w(key, 60)})${facts === '' ? '' : `; tracker: ${facts}`}`;
 }
 /** `tracker ABC-1 To Do, Person One (pone)` for a plan task that tracks a Jira key the fetch holds: status, assignee and, when the identity map names one, the plan person. */
 function trackerOf(ctx: Ctx, d: IndexHandle, key: string): string | null {
@@ -69,13 +83,18 @@ function trackerOf(ctx: Ctx, d: IndexHandle, key: string): string | null {
   const sp = typeof fx.sprint_name === 'string' && fx.sprint_name ? `, ${oneLine(fx.sprint_name, 60)}${typeof fx.sprint_state === 'string' && fx.sprint_state ? ` (${oneLine(fx.sprint_state, 20)})` : ''}` : '';
   return `tracker ${oneLine(xid, 40)}${status ? ` ${status}` : ''}${who ? `, ${oneLine(who, 60)}${person ? ` (${oneLine(person, 60)})` : ''}` : ', unassigned'}${sp}`;
 }
+/** The plan ticket a handler works on: a tracker key resolves through resolveKey and is named once (`ECO-1 is tracked by sp:p/3`); any other key is returned as it came. */
+function planKey(ctx: Ctx, raw: string): string {
+  const r = resolveKey(ctx, raw);
+  if (r.via !== 'tracker' || r.key === null) return raw;
+  ctx.io.out(`${w(raw, 60)} is tracked by ${w(r.key, 120)}`);
+  return r.key;
+}
 function ticket(ctx: Ctx, args: Args): number {
   const d = ctx.db(), out = ctx.io.out, v = verbose(args);
-  let [key] = args.positionals;
-  const by = trackedBy(ctx, String(key)); // called on its own (not through the composed answer): name the tracked key here
-  if (by !== null) { out(`${w(key, 60)} is tracked by ${w(by, 120)}`); key = by; }
+  const key = planKey(ctx, String(args.positionals[0])); // called on its own (not through the composed answer): name the tracked key here
   const t = d.get('SELECT * FROM ticket WHERE key=?', key) as Record<string, unknown> | undefined; // one row or none
-  if (!t) { out(notInPlan(String(key), fetchedIn(ctx, String(key)))); return 0; }
+  if (!t) { out(notInPlan(String(key), fetchedIn(ctx, String(key)), trackerFacts(ctx, String(key)))); return 1; } // a negative answer, as graph and try give for a key the plan does not hold
   const s = placeOf(d, key);
   // Fragments with no value are omitted (an unplaced or freshly ingested sp: task has no points, Jira status, verdict or placement).
   const parts = [w(t.key, 120)], data: string[] = [];
@@ -84,6 +103,8 @@ function ticket(ctx: Ctx, args: Args): number {
   if (t.verdict) data.push(`verdict ${oneLine(t.verdict, 40)}${t.verdict_source ? ` (${oneLine(t.verdict_source, 40)})` : ''}`);
   if (t.impl_status) data.push(`impl ${oneLine(t.impl_status, 40)}`);
   if (isPlaced(s)) data.push(`plan S${s.sprint} ${oneLine(s.owner, 60)}`);
+  const fm = flowMarks(ctx, [key]).get(key); // the index cannot answer a flow question: the events can
+  if (fm) data.push(fm.state === 'done' ? 'done (flow)' : `${fm.state === 'claimed' ? 'claimed' : fm.state} by ${oneLine(fm.by, 40)}`);
   const tr = trackerOf(ctx, d, String(key)); // the tracker's own view of this task: key, status, assignee and the person the assignee is mapped to
   if (tr) data.push(tr);
   const me = { id: String(key), type: 'ticket' as const };
@@ -118,10 +139,10 @@ function ticket(ctx: Ctx, args: Args): number {
 
 const MAX_DEPTH = 50;
 function neighbors(ctx: Ctx, args: Args): number {
-  const d = ctx.db(), [key, rawDepth = '1'] = args.positionals;
+  const d = ctx.db(), [asked, rawDepth = '1'] = args.positionals as [string, string?];
   // The depth bounds a recursive query: an ASCII whole number from 0 to 50, never NaN or a huge value.
   if (!/^\d{1,3}$/.test(rawDepth) || Number(rawDepth) > MAX_DEPTH) throw usage('depth must be a whole number from 0 to 50');
-  const depth = Number(rawDepth);
+  const depth = Number(rawDepth), key = planKey(ctx, asked);
   const rows = d.all(needsRows(d)) as Array<{ src: string; dst: string }>, fwd = new Map<string, string[]>(), back = new Map<string, string[]>(); // the columns this SELECT names
   for (const r of rows) { for (const [m, a, b] of [[fwd, r.src, r.dst], [back, r.dst, r.src]] as const) { const l = m.get(a); if (l) l.push(b); else m.set(a, [b]); } }
   const walk = (adj: Map<string, string[]>) => { // breadth first: each key once, at its least depth, the key itself left out
@@ -140,7 +161,7 @@ function neighbors(ctx: Ctx, args: Args): number {
 // Longest dependency chain behind a ticket: memoized DP over the producers in O(tickets + links), no path enumeration.
 // "hops" is the longest path; "handoffs" is the longest path counting only links where the owner changes (each costs a sprint).
 function chain(ctx: Ctx, args: Args): number {
-  const d = ctx.db(), [key] = args.positionals as [string], out = ctx.io.out, skip = new Set<unknown>(ctx.config().ignore_link_kinds || []); // like check; chain's positionals is [1, 1]: parse() refused any other count
+  const d = ctx.db(), out = ctx.io.out, key = planKey(ctx, args.positionals[0] as string), skip = new Set<unknown>(ctx.config().ignore_link_kinds || []); // like check; chain's positionals is [1, 1]: parse() refused any other count
   const prods = new Map<string, string[]>();
   for (const e of d.all(`SELECT src consumer,dst producer,kind FROM (${needsRows(d)})`) as EdgeRow[]) { if (skip.has(e.kind)) continue; if (!prods.has(e.consumer)) prods.set(e.consumer, []); (prods.get(e.consumer) as string[]).push(e.producer); } // set just before
   for (const a of prods.values()) a.sort(); // stable tie-break: the smallest key wins
@@ -178,8 +199,16 @@ function sprint(ctx: Ctx, args: Args): number {
   if (!/^-?\d{1,7}$/.test(String(args.positionals[0]))) throw usage(`sprint needs a whole number, got "${oneLine(String(args.positionals[0])).slice(0, 40)}"`);
   const d = ctx.db(), cfg = ctx.config(), n = Number(args.positionals[0]);
   const keys = held(d, { id: `S${n}`, type: 'sprint' }, 'scheduled_in'); // the tickets placed in the sprint now
-  const rows = d.all(`SELECT s.owner, SUM(t.sp) sp, COUNT(*) n FROM schedule s JOIN ticket t ON t.key=s.key WHERE s.${CUR} AND s.sprint=? AND ${IN_KEYS} GROUP BY s.owner ORDER BY s.owner`, Number.isFinite(n) ? n : null, keys, keys) as Array<{ owner: string; sp: number | null; n: number }>; // the columns this SELECT names (SUM is NULL when every sp is; COUNT never is)
-  for (const r of rows) ctx.io.out(`${w(r.owner, 60)}: ${r.sp} SP / cap ${capOf(cfg, r.owner)} (${r.n} tickets)`);
+  const rows = d.all(`SELECT s.owner, SUM(t.sp) sp, COUNT(*) n, SUM(t.sp IS NULL) unsized FROM schedule s JOIN ticket t ON t.key=s.key WHERE s.${CUR} AND s.sprint=? AND ${IN_KEYS} GROUP BY s.owner ORDER BY s.owner`, Number.isFinite(n) ? n : null, keys, keys) as Array<{ owner: string; sp: number | null; n: number; unsized: number }>; // the columns this SELECT names (SUM is NULL when every sp is; COUNT never is)
+  // a sprint of unsized tickets has no estimate: never print the null as a number
+  const load = (r: { sp: number | null; unsized: number }): string => (r.sp === null ? `no estimate (${r.unsized} tickets unsized)` : `${r.sp} SP${r.unsized ? ` (${r.unsized} tickets unsized)` : ''}`);
+  for (const r of rows) {
+    ctx.io.out(`${w(r.owner, 60)}: ${load(r)} / cap ${capOf(cfg, r.owner)} (${r.n} tickets)`);
+    if (!verbose(args)) continue;
+    // -v: the tickets themselves, with the tracker key that tracks each (lowest key when two do) and its title (untrusted text, one inert line)
+    const mine = d.all(`SELECT s.key, t.summary, (SELECT MIN(x.xid) FROM xref x WHERE x.id=s.key AND x.sys LIKE 'jira%') tk FROM schedule s JOIN ticket t ON t.key=s.key WHERE s.${CUR} AND s.sprint=? AND s.owner=? ORDER BY s.key`, n, r.owner) as Array<{ key: string; summary: unknown; tk: string | null }>;
+    for (const t of mine) ctx.io.out(`  ${w(t.key, 120)}${t.tk ? ` ${w(t.tk, 60)}` : ''}${typeof t.summary === 'string' && t.summary !== t.key ? ` ${ident(t.summary, 100)}` : ''}`);
+  }
   const over = rows.filter((r) => (r.sp as number) > capOf(cfg, r.owner)); // unchecked: a NULL sum compares as 0, as before
   let none = null;
   if (!rows.length) { // say so, with the sprints the plan does cover, instead of printing nothing
@@ -189,15 +218,16 @@ function sprint(ctx: Ctx, args: Args): number {
   }
   ctx.io.data?.({ sprint: Number.isFinite(n) ? n : null, ...(rows.length ? {} : { empty: true, covers: none }), rows: rows.map((r) => ({ owner: w(r.owner, 60), sp: r.sp, cap: capOf(cfg, r.owner), tickets: r.n })), over: over.map((r) => w(r.owner, 60)) },
     { next: nextList(over.map((r) => nextCommand(['status', '--person', [r.owner]]))) });
-  return 0;
+  return rows.length ? 0 : 1; // a sprint with no ticket is a negative answer, as `status --person` gives
 }
 
 function person(ctx: Ctx, args: Args): number {
   const d = ctx.db(), keys = held(d, { id: String(args.positionals[0]), type: 'person' }, 'assigned_to'); // the tickets the person holds now
-  const rows = d.all(`SELECT s.sprint, SUM(t.sp) sp, COUNT(*) n FROM schedule s JOIN ticket t ON t.key=s.key WHERE s.${CUR} AND s.owner=? AND ${IN_KEYS} GROUP BY s.sprint ORDER BY s.sprint`, args.positionals[0], keys, keys) as Array<{ sprint: number; sp: number; n: number }>; // the columns this SELECT names
+  const rows = d.all(`SELECT s.sprint, SUM(t.sp) sp, COUNT(*) n, SUM(t.sp IS NULL) unsized FROM schedule s JOIN ticket t ON t.key=s.key WHERE s.${CUR} AND s.owner=? AND ${IN_KEYS} GROUP BY s.sprint ORDER BY s.sprint`, args.positionals[0], keys, keys) as Array<{ sprint: number; sp: number | null; n: number; unsized: number }>; // the columns this SELECT names (SUM is NULL when every sp is)
   if (!rows.length && !d.get('SELECT 1 x FROM schedule WHERE owner=? LIMIT 1', args.positionals[0])) { ctx.io.out(`no such person: ${w(args.positionals[0], 60)}`); return 1; } // a name the plan never placed work with is not a person with no load
-  ctx.io.out(`total ${rows.reduce((a, r) => a + r.sp, 0)} SP in ${rows.length} sprints`);
-  for (const r of rows) ctx.io.out(`S${r.sprint}: ${r.sp} SP (${r.n})`);
+  const unsized = rows.reduce((a, r) => a + r.unsized, 0), tickets = rows.reduce((a, r) => a + r.n, 0), sum = rows.reduce((a, r) => a + (r.sp ?? 0), 0);
+  ctx.io.out(unsized === tickets && unsized > 0 ? `total: no estimate (${unsized} tickets unsized) in ${rows.length} sprints` : `total ${sum} SP in ${rows.length} sprints${unsized ? ` (${unsized} tickets unsized)` : ''}`);
+  for (const r of rows) ctx.io.out(`S${r.sprint}: ${r.sp === null ? `no estimate (${r.unsized} tickets unsized)` : `${r.sp} SP${r.unsized ? ` (${r.unsized} tickets unsized)` : ''}`} (${r.n})`);
   return 0;
 }
 
@@ -328,8 +358,10 @@ async function checkBody(ctx: Ctx): Promise<number> {
   for (const x of gv) ctx.io.out(renderViolation(x));
   const cn = await censusLines(ctx); // empty when no census was built
   for (const l of cn.lines) ctx.io.out(l);
+  const unsizedSched = [...sched.keys()].filter((k) => model.tickets.has(k) && !((sp.get(k) ?? 0) > 0)).length, total = model.tickets.size; // placed tickets whose size is null
+  if (!over && unsizedSched) ctx.io.out(`capacity not checked: ${unsizedSched} tickets have no size`);
   const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail ? 1 : 0;
-  ctx.io.out(`tickets ${sched.size} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
+  ctx.io.out(`scheduled ${sched.size} of ${total} tickets${sched.size ? '' : ': run record schedule tracker or ingest plan --owner O --sprint N'} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
   ctx.io.data?.({ tickets: sched.size, links: edges.length, violations: viol, overCap: over, loopFree, lastSprint, unplaced, ...(gv.length ? { integrity: gv.map(renderViolation) } : {}), ...(sv.length ? { store: sv.map(renderStoreProblem) } : {}), ...(cn.summary ? { census: cn.summary } : {}) }, { next: unplaced ? ['plangraph check --independent'] : [] });
   return code; // CI fails on any violation, and on any unplaced ticket (verify exits 1 on UNPLACED too)
 }
@@ -351,6 +383,7 @@ async function verify(ctx: Ctx, args: Args<{ 'enforce-min'?: boolean; strict?: b
   const errors = v.filter((x) => !x.warn).length; // a BLOCKED row is a warning (exit 0) unless --strict
   ctx.io.data?.({ ok: !errors, warnings: v.length - errors, tickets: model.tickets.size, violations: v.slice(0, limit).map((x) => ({ code: w(x.code), key: vkey(x.key), detail: dataText(x.detail) })), total: v.length },
     { next: v.length ? nextList([nextCommand(['ticket', [(v[0] as (typeof v)[number]).key], '-v']), file === undefined ? 'plangraph check' : null]) : [] }); // v.length was checked
+  if (!v.length && file === undefined && !sched.size && model.tickets.size) { ctx.io.out(`plan has no scheduled tickets (0 of ${model.tickets.size}): run record schedule tracker or ingest plan --owner O --sprint N`); return 0; } // not "valid": nothing was placed to check
   if (!v.length) { ctx.io.out(`OK plan valid (${model.tickets.size} tickets)`); return 0; } // every ticket (unplaced sp: tasks included)
   for (const l of R.bound(v.map((x) => `${w(x.code)} ${vkey(x.key)} ${dataText(x.detail, 1000)}`), { limit })) ctx.io.out(l);
   if (!errors) ctx.io.out(`OK plan valid (${model.tickets.size} tickets, ${v.length} warnings)`);
@@ -372,6 +405,11 @@ async function readyBulk(ctx: Ctx, args: Args<ReadyValues>, R: typeof import('..
   }
   const snap = v.jira !== undefined ? await loadJiraSnap((v.jira as string)) : null; // a string option
   const { items } = await readItems(ctx), s = R.readyScope(model, { owner, sprint: sprintN } as { owner?: string; sprint?: number }, items, snap); // a null owner threw above; readyScope destructures owner and sprint without defaults, so undefined reads as absent
+  const fl = flowMarks(ctx, s.ready); // a ready task a flow event finished is done, one it holds is not ready
+  if (fl.size) {
+    const fin = s.ready.filter((k) => fl.get(k)?.state === 'done'), held = s.ready.filter((k) => fl.has(k) && !fin.includes(k));
+    s.ready = s.ready.filter((k) => !fl.has(k)); s.done = [...s.done, ...fin].sort(); s.notReady = [...s.notReady, ...held].sort();
+  }
   const head = [owner === undefined ? '' : w(owner, 60), sprintN === undefined ? '' : `S${sprintN}`].filter(Boolean).join(' ');
   const verb = verbose(args), list = (ks: string[], n: number) => `${ks.slice(0, n).map((k) => w(k, 120)).join(' ')}${ks.length > n ? ` +${ks.length - n} more` : ''}`;
   const verdictOf = (k: string) => w(model.tickets.get(k)?.verdict ?? '');
@@ -396,19 +434,23 @@ async function readyBulk(ctx: Ctx, args: Args<ReadyValues>, R: typeof import('..
 }
 
 async function ready(ctx: Ctx, args: Args<ReadyValues>): Promise<number> {
-  const R = await import('../../lib/ready.ts'), [key] = args.positionals, out = ctx.io.out, bulk = args.values.person !== undefined || args.values.sprint !== undefined;
-  if (key !== undefined && bulk) throw usage('ready takes a KEY or --person/--sprint, not both');
-  if (key === undefined && !bulk) throw usage('ready needs a KEY, or --person NAME and/or --sprint N');
+  const R = await import('../../lib/ready.ts'), [key0] = args.positionals, out = ctx.io.out, bulk = args.values.person !== undefined || args.values.sprint !== undefined;
+  if (key0 !== undefined && bulk) throw usage('ready takes a KEY or --person/--sprint, not both');
+  if (key0 === undefined && !bulk) throw usage('ready needs a KEY, or --person NAME and/or --sprint N');
   if (bulk) return readyBulk(ctx, args, R);
   const model = modelFromDb(ctx);
+  const key = planKey(ctx, key0 as string); // key0 is set: without bulk a KEY is required (checked above)
   const data = (o: Record<string, unknown>, next: string[] = []) => ctx.io.data?.({ key: w(key, 120), ...o }, { next });
   // the key argument is printed as one sanitized line: it can be a key taken from the data (units --stale, a next command)
   const k = w(key, 120);
-  if (!model.tickets.has(key as string)) { out(`${k}: not an open plan ticket (done, or not in the plan)`); data({ found: false, ready: false, reasons: [] }); return 0; } // key is set: without bulk a KEY is required (checked above)
+  if (!model.tickets.has(key)) { out(`${k}: not an open plan ticket (done, or not in the plan)`); data({ found: false, ready: false, reasons: [] }); return 1; } // a negative answer, as graph and try give
   const snap = args.values.jira !== undefined ? await loadJiraSnap(args.values.jira) : null;
   const { items } = await readItems(ctx), r = R.readiness(model, key as string, { items, statuses: snap }); // key is set: without bulk a KEY is required (checked above)
   // DONE: its own status is closed, so it is not something to start (a negative answer, exit 1)
   if (r.done) { out(`DONE ${k} (${r.done.by === 'impl' ? 'impl_status done' : `status ${w(r.done.status)}`})`); data({ found: true, ready: false, done: true, reasons: [] }); return 1; }
+  // flow events answer what the index cannot: a task a flow event finished is done, one it holds is not free to start
+  const fm = flowMarks(ctx, [key]).get(key);
+  if (fm?.state === 'done') { out(`DONE ${k} (flow)`); data({ found: true, ready: false, done: true, flow: 'done', reasons: [] }); return 1; }
   // Open-item texts are free text: the reasons name only their kind, and the texts follow in one fence.
   // why: the text lines; reasons: the same facts as structured data for --json (same order); waits and kinds feed the next commands.
   const why: string[] = [], reasons: Array<Record<string, unknown>> = [], texts: string[] = [], waits = ([] as string[]), kinds: string[] = []; // an empty list of this element type
@@ -423,9 +465,13 @@ async function ready(ctx: Ctx, args: Args<ReadyValues>): Promise<number> {
       why.push(`waits for ${w(x.key, 120)} (${x.impl ? `impl_status ${st}` : st ?? 'no status'}${plan})`);
     }
   }
+  if (fm) { why.push(`${fm.state === 'claimed' ? 'claimed' : fm.state} by ${w(fm.by, 40)}`); reasons.push({ code: 'CLAIMED', state: fm.state, by: w(fm.by, 40) }); }
   // Bounded so the 40-line output bound never cuts the fence: at most 20 reasons and 10 texts (-v: 200 and 100).
   const v = verbose(args), maxWhy = v ? 200 : 20, maxText = v ? 100 : 10;
+  const td = (await trackerDoneOpen(ctx)).get(String(key)); // tracker Done, plan open: not something to start, whatever else holds (the same drift check --drift reports)
+  if (td) { why.push(trackerDoneText(td)); reasons.push({ code: 'TRACKER_DONE', key: w(td.xid, 60), status: w(td.status, 40) }); }
   if (!why.length) out(`READY TO START ${k}`);
+  else if (td && why.length === 1) out(`${k}: ${why[0]}`);
   else {
     ctx.io.outBlock([`NOT READY ${k}`, ...why.slice(0, maxWhy).map((x) => `- ${x}`)]);
     if (why.length > maxWhy) out(`... ${why.length - maxWhy} more reasons (-v for up to 200)`);
@@ -520,7 +566,7 @@ async function cardBody(ctx: Ctx, args: Args<{ write?: boolean; line?: boolean; 
 async function census(ctx: Ctx, args: Args): Promise<number> {
   needBrain(ctx);
   const C = await import('./census-io.ts'), rows = C.readCensus(ctx), all = verbose(args) || Boolean(args.values.json), [file] = args.positionals;
-  if (rows === undefined) { ctx.io.out('no census built: run `plangraph ingest census`'); return 0; }
+  if (rows === undefined) { ctx.io.out('no census built: run `plangraph ingest census`'); return 1; } // nothing was computed: a negative answer
   if (rows === null) throw dataError('census cache is damaged: run `plangraph ingest census` to rebuild it');
   if (file === undefined) {
     const s = C.printCensus(ctx, rows, all);

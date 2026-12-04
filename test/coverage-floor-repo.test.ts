@@ -93,7 +93,7 @@ test('repo link --auto adds a link for each ticket whose files fall under a repo
   assert.deepEqual(added.map((l) => l.attrs), [{ conf: 0.7, why: 'files' }, { conf: 0.7, why: 'files' }]);
   f.out.length = 0;
   assert.equal(await link(f, [], { auto: true }), 0);
-  assert.deepEqual(f.out, ['no missing touches links, nothing written']);
+  assert.deepEqual(f.out, ['0 new, 3 already linked']); // second --auto run: 2.7.0 prints the counts
 });
 
 test('repo link --auto refuses a TICKET, --conf or --why', async () => {

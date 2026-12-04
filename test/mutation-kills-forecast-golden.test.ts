@@ -149,7 +149,7 @@ test('backtest edge histories: one origin, Gaussian samples below zero, a planne
 test('forecast boundaries: history sizes 5, 6, 10, 11, 20, 21, 30, 31; 15 and 16 actuals; probabilities at the clip edges', () => {
   for (const n of [5, 6, 10, 11, 20, 21, 30, 31]) G(`fc-n${n}`, () => forecast({ history: series(n, n), remaining: 40 + 3 * n, runs: 2000 }).text);
   G('fc-actuals-15-16', () => [15, 16].map((k) => forecast({ history: series(11, 6), model: plan(), actuals: rows(k), runs: 2000, start: 1 }).mode));
-  G('fc-plan-loop-other-error', () => outcome(() => forecast({ history: series(8), model: ({ sched: { keys: () => { throw new TypeError('broken model'); } } } as unknown as Model) }))); // deliberate misuse: a broken model
+  G('fc-plan-loop-other-error', () => outcome(() => forecast({ history: series(8), model: ({ sched: { size: 1, keys: () => { throw new TypeError('broken model'); } } } as unknown as Model) }))); // deliberate misuse: a broken model
   const base = { n: 12, percentiles: { P50: 6 }, lastDone: 3, reasons: [], backtest: { n: 0, k: 0, ci: [0, 1], beats: false } };
   G('render-edges', () => [0.1, 0.0999, 0.9, 0.9001, 0.05, 0.95, 0.951, 0.049, 0.5049, 0.555].map((p) => renderForecast({ ...base, state: 'PROVISIONAL', probs: [{ sprint: 5, p }] })).concat([20, 21].map((n) => renderForecast({ ...base, n, state: 'PROVISIONAL', probs: [{ sprint: 5, p: 0.07 }] }))).concat([renderForecast({ ...base, state: 'PRIOR-ONLY', n: 6, probs: [{ sprint: 5, p: 0.4, lo: 0.1, hi: 0.905 }] })]));
   G('assess-shift-edges', () => [

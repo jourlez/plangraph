@@ -65,9 +65,26 @@ questions: 1
 <untrusted src="takeover-questions" n="48d67d3e" len="163">
 tracker-access: give the plugin tracker access: name the targets in config.json, trust them with `plangraph setup trust`, and sign in to gh or the Atlassian tenant
 </untrusted>
+--- stderr
+step 1 of 17: detect
+step 2 of 17: scan
+step 3 of 17: census
+step 4 of 17: history
+step 5 of 17: docs
+step 6 of 17: plans
+step 7 of 17: fetch
+step 8 of 17: links
+step 9 of 17: rules
+step 10 of 17: trace
+step 11 of 17: history-reqs
+step 12 of 17: identities
+step 13 of 17: build
+step 14 of 17: check
+step 15 of 17: map
+step 16 of 17: docs-build
 ```
 
-`setup takeover` is one resumable pipeline: detect, scan, census, history, docs, plans, fetch, links, identities, history-reqs, build, check, map, docs-build, report. Each step prints `ok`, `skipped (reason)` or `failed (reason)`; a step with no input (here, no requirements or ADR documents) prints nothing. `--no-fetch` skips the tracker, so the run needs no network and no sign-in. Progress is checkpointed in `.plangraph/cache/takeover.json`, so an interrupted run continues where it stopped, and `--from STEP` or `--skip STEP` change the order.
+`setup takeover` is one resumable pipeline: detect, scan, census, history, docs, plans, fetch, links, identities, history-reqs, build, check, map, docs-build, report. Each step prints `ok`, `skipped (reason)` or `failed (reason)`; a step with no input (here, no requirements or ADR documents) prints nothing. The `step N of 17` lines are progress on stderr, so the report on stdout keeps all its lines. `--no-fetch` skips the tracker, so the run needs no network and no sign-in. Progress is checkpointed in `.plangraph/cache/takeover.json`, so an interrupted run continues where it stopped, and `--from STEP` or `--skip STEP` change the order.
 
 To link plan tasks to the criteria they build, write `**Spec coverage:** AC-1, AC-2` on each task and `**Spec:** docs/specs/NAME.md` in the plan header, put numbered criteria (`- AC-1: ...` or a table) under an `Acceptance criteria` heading in the spec, run `plangraph ingest requirements DOC`, then `plangraph ingest trace --dry-run`, and the real `plangraph ingest trace` when the figures look right. The rules are in [INTEGRATIONS.md](INTEGRATIONS.md).
 
@@ -93,7 +110,7 @@ plangraph check   # runs
 
 ```text
 census: files no criterion, task or decision names: doc 1, config 1, vendored 4, graph 11
-tickets 0 | links 2 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 0
+scheduled 0 of 4 tickets: run record schedule tracker or ingest plan --owner O --sprint N | links 2 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 0
 ```
 
 `check` is the guard for what git cannot see after a merge: broken links, a file with conflict markers, a person over capacity, a handoff that breaks the rule. It exits 1 on a violation and prints one line per problem with the file and a fix. The `tickets 0` here counts tickets that are placed in a sprint: the three tasks are not placed yet (nobody owns them), which is not a violation.

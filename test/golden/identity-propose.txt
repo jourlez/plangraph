@@ -2,4 +2,5 @@ $ plangraph status --identities --propose
 exit: 0
 --- stdout
 0 proposed, 0 ambiguous
+no plan people yet: plangraph record link person REF ID --name NAME
 --- stderr

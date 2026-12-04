@@ -53,7 +53,7 @@ function whatifData(W: WhatifLib, r: ReturnType<WhatifLib['whatif']>, key: strin
 }
 // --relieve PERSON --sprint N: a read-only search (lib/whatif.ts relieve) for the smallest valid set of single-ticket moves that brings that
 // cell to <= cap; it prints the exact `plangraph try` dry-run command of each move and never writes (--to, --apply-plan, --write refused).
-// Exit 0 when relief was found or none is needed, 1 when none was found. Names and keys are one sanitized line; commands are shell-safe.
+// Exit 0 when relief was found or none is needed, 1 when none was found or capacity is unknown (the cell holds unsized tickets). Names and keys are one sanitized line; commands are shell-safe.
 function relieveCmd(ctx: Ctx, args: Args<WhatifValues>, W: WhatifLib, model: Model): number {
   const v = args.values, out = ctx.io.out, sprint = (v.sprint as number), s = (x: unknown, n = 60) => oneLine(x ?? '', n); // whatif checked --sprint before the call
   const person = W.resolvePerson(model, v.relieve as string); // whatif calls relieveCmd only when --relieve was given
@@ -66,10 +66,10 @@ function relieveCmd(ctx: Ctx, args: Args<WhatifValues>, W: WhatifLib, model: Mod
   const retry = flags.map((f) => nextCommand(['try', '--relieve', [person], '--sprint', String(sprint), ...FLAGS.filter((g) => v[g] && g !== 'strict').map((g) => `--${g}`), `--${f}`]));
   const rs = (a: ReturnType<WhatifLib['relieve']>['reasons']) => a.map((x) => ({ code: x.code, keys: x.keys.slice(0, 2000).map((k: unknown) => s(k, 120)), ...(x.code === 'NOT_ENOUGH' ? { freeable: x.freeable, needed: x.needed } : {}), ...(x.code === 'NO_ROOM' ? { room: x.room, needed: x.needed } : {}) }));
   ctx.io.data?.({
-    relieve: { person: s(person), sprint }, status: r.status, load: r.load, cap: r.cap, after: r.after, slip: r.slip, ownerChanges: r.ownerChanges, order: r.order, searchComplete: r.searchComplete, budget: r.budget, nodes: r.nodes, allowed: r.allowed,
+    relieve: { person: s(person), sprint }, status: r.status, load: r.load, cap: r.cap, after: r.after, ...(r.unsized ? { unsized: r.unsized, capacity: 'unknown' } : {}), slip: r.slip, ownerChanges: r.ownerChanges, order: r.order, searchComplete: r.searchComplete, budget: r.budget, nodes: r.nodes, allowed: r.allowed,
     moves: r.moves.map((m) => ({ key: s(m.key, 120), sp: m.sp, from: { owner: s(m.from.owner), sprint: m.from.sprint }, to: { owner: s(m.to.owner), sprint: m.to.sprint }, command: cmd(m) })), reasons: rs(r.reasons),
   }, { next: nextList(r.status === 'relief' ? r.moves.map(cmd) : r.status === 'no_relief' ? retry : []) });
-  return r.status === 'no_relief' ? 1 : 0;
+  return r.status === 'no_relief' || (r.status === 'none_needed' && Boolean(r.unsized) && r.load <= r.cap) ? 1 : 0; // unsized tickets: capacity is unknown, which is not an OK
 }
 
 // --find: every slot KEY may move to with no violation anywhere (lib/whatif.ts findSlots), ranked; read-only, bounded (FIND_MAX tries).
@@ -81,7 +81,7 @@ function findCmd(ctx: Ctx, args: Args<WhatifValues>, W: WhatifLib, model: Model,
   for (const line of W.renderFind(r, { cmd, top: verbose(args) ? 20 : 5, name: (x: unknown) => s(x), key: (x: unknown) => s(x, 120) })) ctx.io.out(line);
   ctx.io.data?.({
     key: s(key, 120), status: r.status, from: r.from ? { owner: s(r.from.owner), sprint: r.from.sprint } : null, tried: r.tried, valid: r.valid, allowed: r.allowed, searchComplete: r.searchComplete,
-    slots: r.slots.slice(0, 200).map((x) => ({ owner: s(x.owner), sprint: x.sprint, slip: x.slip, sameOwner: x.sameOwner, load: x.load, cap: x.cap, ...(x.warn ? { warn: true } : {}), command: cmd(x) })),
+    slots: r.slots.slice(0, 200).map((x) => ({ owner: s(x.owner), sprint: x.sprint, slip: x.slip, sameOwner: x.sameOwner, load: x.load, cap: x.cap, ...(x.unsized ? { unsized: x.unsized } : {}), ...(x.warn ? { warn: true } : {}), command: cmd(x) })),
     reasons: Object.fromEntries(Object.entries(r.reasons).sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([c, n]) => [s(c, 40), n])),
   }, { next: nextList(r.slots.slice(0, 3).map(cmd)) });
   return r.status === 'found' ? 0 : 1;
@@ -140,8 +140,9 @@ async function whatif(ctx: Ctx, args: Args<WhatifValues>): Promise<number> {
 // ---- keep the current plan under an archive name, load a new one (index only; `plangraph maintain export` saves it as text) ----
 async function scheduleLoad(ctx: Ctx, args: Args): Promise<number> {
   const [file, archive] = args.positionals;
+  if (args.positionals.length !== 2) throw usage('usage: plangraph maintain schedule FILE PREV');
   if (!archive || archive === 'current' || archive.length > 200) throw usage('archive name must be non-empty, at most 200 characters and not "current"');
-  const rows = readJsonInput(file as string, 'schedule file'); // positionals is [2, 2]: parse() refused any other count
+  const rows = readJsonInput(file as string, 'schedule file', undefined, { expect: 'expected a JSON array of {item, owner, sprint} (a schedules/*.jsonl file is the stored form, not an input)' }); // positionals is [2, 2]: parse() refused any other count
   if (!Array.isArray(rows) || !rows.every((r: { item?: unknown; owner?: unknown; sprint?: unknown } | null) => r && typeof r === 'object' && typeof r.item === 'string' && typeof r.owner === 'string' && Number.isSafeInteger(r.sprint))) {
     throw dataError('schedule file must be a JSON array of {item, owner, sprint} (strings and a whole sprint number)');
   }
@@ -169,8 +170,8 @@ async function scheduleLoad(ctx: Ctx, args: Args): Promise<number> {
 
 // ---- text <-> index ----
 const EXPORT: Array<[Kind, string]> = [['ticket', 'key'], ['schedule', 'version,key'], ['edge', 'consumer,producer'], ['evidence', 'key,source,rowid'], ['finding', 'key,kind,text'], ['meta', 'k']];
-async function exportText(ctx: Ctx): Promise<number> {
-  const file = dbFile(ctx), store = openStore(ctx);
+async function exportText(ctx: Ctx, args: Args<{ 'dry-run'?: boolean }>): Promise<number> {
+  const dry = Boolean(args.values['dry-run']), file = dbFile(ctx), store = openStore(ctx);
   store.precheck(EXPORT.map(([t]) => t)); // EXPORT names plan kinds, which are also TABLES' own table names
   const exported: Array<[Kind, Array<Record<string, unknown>>]> = [];
   {
@@ -190,16 +191,26 @@ async function exportText(ctx: Ctx): Promise<number> {
       exported.push([t, rows]);
     }
   }
-  for (const [t, rows] of exported) store.writeKind(t, rows);
-  stampFingerprint(file, ctx.dir); // the index is current with the text it just wrote: the next query is not stale
-  ctx.io.out('exported canonical text (learnings.jsonl and refs.jsonl are edited or generated separately)');
+  // One line per kind: how many rows the index holds and how many differ from the stored text (a row that changed counts once; added and removed rows count too).
+  const canon = (r: Record<string, unknown>): string => JSON.stringify(Object.keys(r).sort().map((k) => [k, r[k]]));
+  const lines = exported.map(([t, rows]) => {
+    const was = new Map<string, number>(); for (const r of store.readKind(t, { defaults: false })) { const c = canon(r as Record<string, unknown>); was.set(c, (was.get(c) ?? 0) + 1); }
+    let added = 0; for (const r of rows) { const c = canon(r), n = was.get(c) ?? 0; if (n) was.set(c, n - 1); else added++; }
+    const removed = [...was.values()].reduce((a, b) => a + b, 0);
+    return `${dry ? 'would rewrite' : 'rewrote'} ${t}: ${rows.length} rows (${Math.max(added, removed)} changed)`;
+  });
+  if (!dry) { for (const [t, rows] of exported) store.writeKind(t, rows); stampFingerprint(file, ctx.dir); } // the index is current with the text it just wrote: the next query is not stale
+  for (const l of lines) ctx.io.out(l);
+  ctx.io.out(dry ? '(dry run: nothing written; drop --dry-run to write the text)' : 'exported canonical text (learnings.jsonl and refs.jsonl are edited or generated separately)');
   return 0;
 }
 
 async function build(ctx: Ctx): Promise<number> {
   ctx.config(); // config.json is not an index source, but a bad one is refused here exactly as by every reader (exit 2)
+  const noCache = !fs.existsSync(path.join(ctx.dir, 'cache')); // checked before the build: a fresh clone has the committed graph only
   const r = buildIndex(ctx);
   ctx.io.out(`built ${rel(ctx, r.file)}: ${r.counts.ticket} tickets, ${r.counts.edge} links, ${r.counts.evidence} evidence rows, ${r.counts.finding} findings, ${r.counts.learning} learnings`);
+  if (noCache) ctx.io.out('cache missing: committed graph only; run plangraph setup takeover');
   const damaged = (await import('../../lib/store2/check.ts')).problemFiles(ctx.dir); // files the readers skipped (the same count `setup doctor` and the card report): the build still succeeded, but its answers leave them out
   if (damaged) ctx.io.err(`warning: ${damaged} node file${damaged === 1 ? ' is' : 's are'} damaged; run plangraph check`);
   const { integrityOf, renderViolation } = await import('../../lib/graph/integrity.ts'); // the build above already refused a bad graph file (exit 2); a violation here is reported, never fatal
@@ -318,6 +329,7 @@ async function doctor(ctx: Ctx, args: Args<{ fix?: boolean; alias?: string; cons
     if (!(e instanceof S.FormatError)) throw e;
     if (e.code === 'PRE_1_0') { out(S.PRE_1_0_MESSAGE); bad++; } // the one-line refusal every other command prints, and the exit code of a problem
   }
+  if (fs.existsSync(ctx.dir) && f.format_version < S.FORMAT_VERSION && !bad) bad++; // the data format is behind the tool: the first line says so, and so does the exit code (a pre-1.0 directory was counted above)
   const idx = trackedIndex(ctx);
   if (idx) { out(`tracked index: ${idx} is committed; untrack it with \`git rm --cached ${idx}\``); bad++; }
   doctorSidecars(ctx);
@@ -424,8 +436,8 @@ async function doctorWarnings(ctx: Ctx): Promise<void> {
 const B = { type: 'boolean' };
 export const commands: CommandMap = {
   whatif: { run: whatif, positionals: [0, 1], writes: 'index', options: { to: { type: 'string' }, sprint: { type: 'integer' }, earlier: B, 'owner-change': B, slip: B, strict: B, 'apply-plan': B, write: B, relieve: { type: 'string' }, find: B }, summary: 'dry run of one reassignment or move (exit 1 when unsafe); --apply-plan [--write] repairs; --relieve NAME --sprint N: fewest moves to get under cap; KEY --find: every valid slot, ranked (both read-only)' },
-  'maintain schedule': { run: scheduleLoad, positionals: [2, 2], writes: 'index', summary: 'keep the current plan under an archive name and load a new schedule into the index' },
-  'maintain export': { run: exportText, positionals: [0, 0], writes: 'text', guard: 'strict', summary: 'index -> canonical text (stable order, diffable)' },
+  'maintain schedule': { run: scheduleLoad, positionals: [0, 2], writes: 'index', summary: 'FILE PREV: keep the current plan under the archive name PREV and load the schedule FILE into the index' },
+  'maintain export': { run: exportText as never, positionals: [0, 0], writes: 'text', guard: 'strict', options: { 'dry-run': B }, summary: 'index -> canonical text (stable order, diffable); --dry-run counts the rows each kind would rewrite and writes nothing' },
   'maintain build': { run: build, positionals: [0, 0], writes: 'index', summary: 'text -> index (atomic; stores the source fingerprint)' },
   'setup init': { run: init, positionals: [0, 0], writes: 'text', guard: 'none', summary: 'create the plan directory, config, generic learnings and the entity-layout stamp' },
   doctor: { run: doctor, positionals: [0, 0], guard: 'none', options: { fix: B, alias: { type: 'string' }, consent: { type: 'string' } }, summary: 'data format, node and solver runtime checks (exit 1 on a problem)' },

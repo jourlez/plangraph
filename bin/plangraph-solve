@@ -178,7 +178,10 @@ INDEX_TABLES = {
     'obs': (('sys', 'xid', 'type', 'fields', 'links', 'fp', 'seen'), ('sys', 'xid')),   # the observation cache (advisory; the solver never reads it)
 }
 # Tables the solver never reads: schema_kind and content_digest ignore them, and their shape is not checked (src/db.ts ADVISORY_TABLES; test/solver-contract.test.ts keeps the two lists equal).
-ADVISORY_TABLES = frozenset(('source_file', 'identity', 'module', 'requirement', 'decision', 'team', 'event'))
+ADVISORY_TABLES = frozenset(('source_file', 'identity', 'module', 'requirement', 'decision', 'team'))
+# Tables an earlier build wrote and this one no longer does (event: 2.6.x). An index that still has one is accepted as it is, read by nobody and never digested, and
+# the next build drops it (src/db.ts RETIRED_TABLES; test/solver-contract.test.ts keeps the two lists equal).
+RETIRED_TABLES = frozenset(('event',))
 V1_TABLES = tuple(INDEX_TABLES)[:8]   # the tables of format 1: an index built by 0.3.0 holds exactly these
 # The two views of the graph (lib/graph/views.ts): accepted only with this exact SQL, as SQLite stores it in sqlite_master.
 GRAPH_VIEWS = {
@@ -211,11 +214,11 @@ def schema_kind(db):
     tables, views = set(), set()
     for typ, name, tbl, sql in objects:
         if typ == 'table':
-            if not (name in family or name in ADVISORY_TABLES) or name != tbl or not isinstance(sql, str) or VIRTUAL_RE.match(sql): return None
+            if not (name in family or name in ADVISORY_TABLES or name in RETIRED_TABLES) or name != tbl or not isinstance(sql, str) or VIRTUAL_RE.match(sql): return None
             tables.add(name)
         elif typ == 'index':
             auto = isinstance(name, str) and name.startswith(f'sqlite_autoindex_{tbl}_') and sql is None
-            if not (tbl in family or tbl in ADVISORY_TABLES if auto else EXPECTED_INDEXES.get(name) == tbl): return None
+            if not (tbl in family or tbl in ADVISORY_TABLES or tbl in RETIRED_TABLES if auto else EXPECTED_INDEXES.get(name) == tbl): return None
         elif typ == 'view' and current:
             if name != tbl or GRAPH_VIEWS.get(name) != sql: return None   # a view whose body differs could forge every answer
             views.add(name)
@@ -223,7 +226,7 @@ def schema_kind(db):
     if any(t != 'index_meta' and t not in tables for t in family): return None
     if current and views != set(GRAPH_VIEWS): return None
     for t in tables:
-        if t in ADVISORY_TABLES: continue   # an advisory table is only a plain table: the solver reads none of it
+        if t in ADVISORY_TABLES or t in RETIRED_TABLES: continue   # an advisory or retired table is only a plain table: the solver reads none of it
         info = list(db.execute('SELECT name, hidden FROM pragma_table_xinfo(?)', (t,)))
         if any(h != 0 for _, h in info) or ','.join(n for n, _ in info) != EXPECTED_COLUMNS[t]: return None
     return 'prev' if prev else 'current' if current else 'older'

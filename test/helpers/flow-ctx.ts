@@ -24,7 +24,11 @@ export function flowFixture(opts: { plan?: GenPlan; n?: number; extras?: Partial
   const clock = { t: Date.parse('2026-11-26T10:00:00Z') };
   const ctx = { root, dir, flags: {}, env: {}, now: () => new Date(clock.t += 1000), config: () => plan.config, git: opts.git ?? ((): string => { throw new Error('no git'); }),
     io: { out: (s: string) => out.push(s), err: (s: string) => err.push(s), raw: (s: string) => out.push(s), outBlock: (l: string[]) => out.push(...l), data: undefined },
-    db: () => ({ older: false, stale: false, fingerprint: 'abcdef0123456789', all: (sql: string) => {
+    db: () => ({ older: false, stale: false, fingerprint: 'abcdef0123456789', get: (sql: string, ...p: unknown[]) => { // key lookups the key resolver makes: the ticket and its current schedule row
+      if (/FROM ticket WHERE key=\?/.test(sql)) return store.readKind('ticket').find((r) => r.key === p[0]) ? { 1: 1 } : undefined;
+      if (/FROM schedule WHERE/.test(sql)) return store.readKind('schedule').find((r) => r.key === p[0] && r.version === 'current');
+      return undefined;
+    }, all: (sql: string) => {
       const m = /FROM (\w+)/.exec(sql)?.[1] ?? '';
       if (m === 'obs') return opts.obs ?? [];
       return TABLE[m] ? store.readKind(TABLE[m] as Kind) : [];

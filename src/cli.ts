@@ -119,6 +119,11 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
     const cmd = resolved?.command;
     if (!cmd) {
       // No command list here (that is `plangraph explain`): a near name is suggested, and the try line explains it.
+      const flag = typeof name === 'string' && name.startsWith('-') ? name.replace(/^-+/, '').split('=')[0] as string : '';
+      if (Object.hasOwn(GLOBAL_OPTIONS, flag) || (flag === 'v' && name === '-v')) { // a global flag first: it goes after the command
+        const at = argv.findIndex((_, i) => i > 0 && resolveCommand(registry, argv.slice(i))), hit = at > 0 ? resolveCommand(registry, argv.slice(at)) : undefined;
+        throw new PlangraphError('USAGE', `global flags go after the command: plangraph ${hit ? `${hit.name} ${argv.slice(0, at).join(' ')}` : `COMMAND ${argv[0]}`}`);
+      }
       const near = didYouMean(name, registry.keys());
       command = near ?? undefined;
       throw new PlangraphError('USAGE', name === undefined ? 'no command' : `unknown command ${oneLine(String(name), 40)}${near ? `; did you mean ${near}?` : ''}`);
@@ -136,6 +141,8 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
     if (hook && code !== EXIT.OK) return EXIT.OK;
   } catch (e) {
     if (hook) return EXIT.OK;
+    // --if-present on any command: no plan directory is a silent exit 0 (no envelope); a plan with no index, or any other error, still fails
+    if ((values['if-present'] ?? rest.includes('--if-present')) && e instanceof PlangraphError && e.code === 'NO_PLANGRAPH') return EXIT.OK;
     code = exitCodeOf(e);
     if (e instanceof FormatError) e.message = relDir(shown, e.message); // doctor: lib format errors thrown by the command itself
     const lines = errorLines(e, { command, root: shown?.root }), message = (lines[0] ?? '').replace(/^error: /, '');
