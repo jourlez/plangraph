@@ -448,7 +448,7 @@ function summaryOf(h: IndexHandle): { counts: Record<string, number>; fingerprin
 export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, INDEX_FILE), now = Date.now(), incremental = true }: { file?: string; now?: number; incremental?: boolean } = {}): { file: string; counts: Record<string, number>; fingerprint: string; digest: string; rebuilt: string[] } {
   let st = null;
   try { st = fs.statSync(ctx.dir); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT' && (e as NodeJS.ErrnoException).code !== 'ENOTDIR') throw e; } // fs throws errno errors
-  if (!st?.isDirectory()) throw new PlangraphError('DATA', 'no plan directory', { hint: 'run `plangraph setup init` first' });
+  if (!st?.isDirectory()) throw new PlangraphError('NO_PLANGRAPH', 'no plan directory', { hint: 'run `plangraph setup init` first' });
   const { DatabaseSync } = loadSqlite();
   removeStaleTemps(path.dirname(file), `${path.basename(file)}.tmp-`, now);
   clearSidecars(file, false); // fail fast on a symlinked or non-file sidecar; regular ones are removed only right before the rename

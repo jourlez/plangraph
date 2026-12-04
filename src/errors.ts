@@ -2,7 +2,7 @@
 // Exit codes: 0 ok, 1 not-ok verdict (ready/check/verify/whatif negative), 2 usage or data error, 3 environment missing,
 // 4 refused (guard), 5 unknown/aborted, 6 verification failed.
 // Every printed error ends with one `try: <exact command>` line (the error table below), so an agent always has a next step.
-import { sanitizeText, neutralizeTags } from '../lib/sanitize.ts';
+import { sanitizeText, guardOutput } from '../lib/sanitize.ts';
 import { FormatError } from '../lib/store.ts';
 
 export const EXIT = Object.freeze({ OK: 0, NOT_OK: 1, USAGE: 2, DATA: 2, NO_INDEX: 2, NO_PLANGRAPH: 2, STALE: 2, ENV: 3, REFUSED: 4, UNKNOWN: 5, ABORTED: 5, VERIFY_FAILED: 6 });
@@ -55,7 +55,7 @@ export function exitCodeOf(e: unknown): number {
 /** One printed error line: escape sequences and invisible characters removed (sanitizeText), every whitespace run (newlines included)
  * collapsed to one space, capped. An `<untrusted>` fence tag is neutralized as in lib/sanitize.ts fence(); other angle brackets stay,
  * so usage text such as `<command>` or `>=` reads as written. */
-export const errText = (s: unknown, max?: number): string => neutralizeTags(sanitizeText(sanitizeText(s, { max: Infinity }).replace(/\s+/g, ' ').trim(), { max } as { max?: number })); // sanitizeText defaults an undefined max exactly as an absent one
+export const errText = (s: unknown, max?: number): string => guardOutput(sanitizeText(sanitizeText(s, { max: Infinity }).replace(/\s+/g, ' ').trim(), { max } as { max?: number })); // sanitizeText defaults an undefined max exactly as an absent one
 const oneLine = errText;
 
 // Edit distance with an early exit; callers cap both inputs (MAX_NAME), so this is at most MAX_NAME^2 steps.
