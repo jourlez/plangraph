@@ -9,7 +9,7 @@ import { verdictLabels } from '../../lib/flow/verdict-store.ts';
 import { actions } from '../../lib/flow/actions.ts';
 import { isClosed } from '../../lib/frozen.ts';
 import { fenceBlock, usage, verbose, needBrain } from './shared.ts';
-import { loadFlow, needTask } from './flow-util.ts';
+import { loadFlow, resolveTask } from './flow-util.ts';
 import type { Repo } from '../../lib/graph/files.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -25,6 +25,11 @@ type V = { for?: string; limit?: number; req?: string };
 function next(ctx: Ctx, args: Args<V>): number {
   const { model, extras } = loadFlow(ctx), me = args.values.for, limit = args.values.limit ?? 10;
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw usage('--limit must be a whole number from 1 to 200');
+  if (me !== undefined && ![...model.sched.values()].some((s) => s.owner === me)) { // as status --person: a name the plan never placed work with is not a person with no ready task
+    ctx.io.data?.({ ready: [], omitted: 0, found: false }, { next: [] });
+    ctx.io.out(`no such person: ${ident(me, 60)}`);
+    return 1;
+  }
   const epics = planEpics(model), keys = [...model.tickets.keys()].filter((k) => !isClosed(model, k) && !epics.has(k)).sort(cmp); // a plan epic groups tasks and is never work
   const st = deriveAll(keys, extras.events, depsFromModel(model), { now: ctx.now() });
   const rows = keys.filter((k) => st.get(k)?.state === 'ready').map((k) => ({ k, owner: String(model.sched.get(k)?.owner ?? ''), sprint: Number(model.sched.get(k)?.sprint ?? 1e9), t: model.tickets.get(k)?.summary ?? '' }));
@@ -38,10 +43,10 @@ function next(ctx: Ctx, args: Args<V>): number {
 }
 
 function brief(ctx: Ctx, args: Args): number {
-  const key = args.positionals[1];
-  if (!key) throw usage('usage: plangraph flow brief KEY [-v]');
+  const asked = args.positionals[1];
+  if (!asked) throw usage('usage: plangraph flow brief KEY [-v]');
   const { model, extras } = loadFlow(ctx);
-  needTask(model, key);
+  const key = resolveTask(ctx, model, asked);
   if (planEpics(model).has(key)) throw usage(`${oneLine(key, 80)} is a plan epic, not a task: plangraph flow next lists the tasks to brief`);
   const files = [...new Set(extras.repos.flatMap((r) => r.touched[key] ?? []))].sort(cmp);
   const b = buildBrief(model, key, { requirements: extras.requirements, decisions: extras.decisions, repos: extras.repos as unknown as Repo[], links: extras.links, task: { files } });
