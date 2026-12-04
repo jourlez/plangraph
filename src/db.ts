@@ -29,8 +29,11 @@
 //   and only those tables are rebuilt (the others are copied from the old index). The result equals a full rebuild. It reads the files, never git, so it
 //   works in and out of a repository and sees unstaged edits and untracked files. Any index writer that changes rows without the text (stampContent) clears
 //   source_file, so the next build is a full one. The entity backend fingerprints (path, hash) of its files; the JSONL backend keeps the text fingerprint.
-// - ADVISORY_TABLES: tables the solver never reads (source_file now; later identity, module, requirement, decision, team, event). The schema check and the
+// - ADVISORY_TABLES: tables the solver never reads (source_file, identity, module, requirement, decision, team). The schema check and the
 //   content digest ignore them, here and in bin/plangraph-solve (test/solver-contract.test.ts keeps the two lists equal).
+// - RETIRED_TABLES: tables an earlier build wrote and this one does not (event, built by 2.6.x from events/). An index that still holds one opens
+//   (the schema check accepts it as a plain table, the digest never covered it) and the next build drops it. events/ is no index source: nothing
+//   read the event table, flow state is read from the event text (loadFlow), so a flow write (claim, progress, done) does not stale the index.
 // The fingerprint lives in its own table, not in `meta`: `meta` mirrors meta.jsonl and is exported back to text, so a fingerprint row
 // there would leak into meta.jsonl (and collide with a user key of the same name).
 import fs from 'node:fs';
@@ -47,7 +50,6 @@ import type { Kind } from '../lib/planstore.ts';
 import { GRAPH_FILES, parseGraphFile } from '../lib/graph/files.ts';
 import { GRAPH_VIEWS } from '../lib/graph/views.ts';
 import { CACHE_FILES, OBS_COLUMNS, obsProblem } from '../lib/graph/obs.ts';
-import { readEvents } from '../lib/store2/batches.ts';
 import { parseModuleFacts, MODULE_FILE } from '../lib/history/module-facts.ts';
 import { readIdentityMap, IDENTITY_FILE } from '../lib/identity.ts';
 import { PlangraphError } from './errors.ts';
@@ -61,7 +63,9 @@ export const CONTENT_KEY = 'content_digest';
 const MAX_SOURCE_BYTES = 64 * 1024 * 1024;
 const IDENT = /^[a-z][a-z0-9_]*$/;
 /** Tables the solver does not read: the schema check and the content digest ignore them (bin/plangraph-solve has the same list). */
-export const ADVISORY_TABLES: ReadonlySet<string> = new Set(['source_file', 'identity', 'module', 'requirement', 'decision', 'team', 'event']);
+export const ADVISORY_TABLES: ReadonlySet<string> = new Set(['source_file', 'identity', 'module', 'requirement', 'decision', 'team']);
+/** Tables an earlier build wrote and this one never does: accepted in an index as a plain table, read by nobody, not digested, dropped by the next build (bin/plangraph-solve has the same list). */
+export const RETIRED_TABLES: ReadonlySet<string> = new Set(['event']);
 const SOURCE_FILE_DDL = 'CREATE TABLE source_file(path TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, hash TEXT, ino INTEGER, ctime INTEGER);';
 const RACY_MS = 2000;
 
@@ -139,14 +143,13 @@ export const TABLES = new Map<string, Readonly<TableSpec>>(DEFS.map(([name, pk, 
 }));
 Object.freeze(TABLES);
 // ---------- the advisory tables (docs/FORMAT.md section 7): plain tables the solver never reads, always rebuilt from their sources ----------
-// requirement, decision and team come from the node kinds (the store, unvalidated: `check` reports a bad row), event from events/ (readEvents), module from
+// requirement, decision and team come from the node kinds (the store, unvalidated: `check` reports a bad row), module from
 // cache/git.jsonl (its own loader and validator; the file is not in CACHE_FILES, so no `obs` row and no obsProblem), identity from cache/identities.json.
 const bool01 = (v: unknown): unknown => (typeof v === 'boolean' ? (v ? 1 : 0) : canonConv(v));
 const ADV_DEFS: ReadonlyArray<readonly [string, readonly string[], readonly string[], readonly string[], Prep]> = [
   ['requirement', (SCHEMAS[kindFile('requirement')] as Schema).order, ['id'], [], [keep, canonConv]],
   ['decision', (SCHEMAS[kindFile('decision')] as Schema).order, ['id'], [], [keep, canonConv]],
   ['team', (SCHEMAS[kindFile('team')] as Schema).order, ['id'], [], [keep, canonConv]],
-  ['event', ['at', 'seq', 'actor', 'bh8', 'task', 'to', 'by', 'evidence', 'note'], [], ['seq'], [keep, canonConv]],
   ['module', ['repo', 'path', 'commits', 'churn', 'authors', 'last', 'coupled', 'hotspot', 'bus1', 'window', 'min_cochange', 'hot_percentile'], ['repo', 'path'], ['commits', 'churn', 'hotspot', 'bus1', 'window', 'min_cochange', 'hot_percentile'], [keep, bool01]],
   ['identity', ['ref', 'person'], ['ref'], [], [keep, canonConv]],
 ];
@@ -256,7 +259,7 @@ interface Prior { rows: SrcMap; indexMtime: number }
 const NODE_DIRS = ['ticket', 'person', 'sprint', 'epic', 'repo', 'requirement', 'decision', 'team', 'ext'];
 /** Source files that feed only advisory tables (cache/git.jsonl is not in CACHE_FILES, so it never makes an `obs` row). */
 const ADVISORY_FILES = [MODULE_FILE, IDENTITY_FILE];
-const isAdvisorySource = (rel: string): boolean => rel.startsWith('events/') || rel.startsWith('nodes/requirement/') || rel.startsWith('nodes/decision/') || rel.startsWith('nodes/team/') || ADVISORY_FILES.includes(rel);
+const isAdvisorySource = (rel: string): boolean => rel.startsWith('nodes/requirement/') || rel.startsWith('nodes/decision/') || rel.startsWith('nodes/team/') || ADVISORY_FILES.includes(rel);
 const RUN_DIRS: Readonly<Record<string, string>> = { evidence: 'evidence', findings: 'finding', learnings: 'learning' };
 // the tables built from each node directory (a link or xref table reads every directory that can hold a source node)
 const NODE_TABLES: Readonly<Record<string, readonly string[]>> = {
@@ -275,7 +278,7 @@ function tablesOf(rel: string): readonly string[] {
   return [];
 }
 /** The source files of an entity plan directory (relative, '/'-separated, sorted): node, schedule and run files, meta.jsonl and the cache files. A symlink is listed
- * (it is refused when read, and a change of state is a change). */
+ * (it is refused when read, and a change of state is a change). events/ is not a source: no table is built from it, so a flow write leaves the index fresh. */
 function entityFiles(dir: string): string[] {
   const out: string[] = [];
   const walk = (rel: string, take: (name: string) => boolean) => {
@@ -286,7 +289,6 @@ function entityFiles(dir: string): string[] {
   for (const k of NODE_DIRS) walk(`nodes/${k}`, (n) => n.endsWith('.pg'));
   walk('schedules', (n) => n.endsWith('.jsonl') || n === 'CURRENT');
   for (const k of Object.keys(RUN_DIRS)) walk(`runs/${k}`, (n) => n.endsWith('.jsonl'));
-  walk('events', (n) => n.endsWith('.jsonl'));
   for (const f of ['meta.jsonl', ...CACHE_FILES, ...ADVISORY_FILES]) { try { fs.lstatSync(path.join(dir, f)); out.push(f); } catch { /* absent */ } }
   return out.sort();
 }
@@ -335,7 +337,7 @@ export function sourceFingerprint(dir: string, prior: Prior | null = null): stri
 // large index; the ORDER BY makes the digest independent of physical row order (VACUUM). SQL text comes only from the frozen table specs.
 // Cost (docs/CONTRACT.md): about 5 ms at 1,400 tickets and 0.4 s at 100,000 tickets (533k rows) on the dev machine; a full digest, no sampling.
 export function contentDigest(h: IndexHandle, tables: readonly Readonly<TableSpec>[] = [...TABLES.values()]): string {
-  tables = tables.filter((t) => !ADVISORY_TABLES.has(t.name)); // advisory tables are never part of the digest
+  tables = tables.filter((t) => !ADVISORY_TABLES.has(t.name) && !RETIRED_TABLES.has(t.name)); // advisory and retired tables are never part of the digest
   const hash = crypto.createHash('sha256');
   const feed = (name: string, sql: string, args: SQLInputValue[]) => {
     let buf = `${name}\0`;
@@ -426,7 +428,6 @@ function obsRows(textOf: (file: string) => string | null): readonly Record<strin
 function advisoryRows(dir: string, store: PlanStore, textOf: (file: string) => string | null): Map<string, readonly Record<string, unknown>[]> {
   const out = new Map<string, readonly Record<string, unknown>[]>();
   for (const k of ['requirement', 'decision', 'team'] as const) out.set(k, store.readKind(k, { defaults: false }));
-  out.set('event', readEvents(dir) as unknown as Record<string, unknown>[]);
   out.set('module', parseModuleFacts(textOf(MODULE_FILE) ?? '') as unknown as Record<string, unknown>[]);
   let byRef: Record<string, string>;
   try { byRef = readIdentityMap(dir).byRef; } catch (e) { throw new IngestError(`${IDENTITY_FILE}: ${(e as Error).message}`); } // a malformed map is a data error naming the file
@@ -458,8 +459,8 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
   const textOf = (f: string): string | null => { if (!read.has(f)) { const kind = kindOfFile(f); read.set(f, kind ? store.readSource(kind, MAX_SOURCE_BYTES) : readPlain(ctx.dir, f)); } return read.get(f) ?? null; };
   // which tables are built from text: all, or those of a file that is new, gone or whose hash differs from the recorded one
   const dirty = new Set<string>();
-  let advChanged = !prior; // a source of an advisory table that is new, gone or different; an index of an earlier build with no such table is rebuilt too
-  if (prior) { try { using h = openIndex(file); advChanged = [...ADVISORY_SPECS.keys()].some((n) => !h.get("SELECT 1 x FROM sqlite_master WHERE type='table' AND name=?", n)); } catch { advChanged = true; } }
+  let advChanged = !prior; // a source of an advisory table that is new, gone or different; an index of an earlier build with no such table, or with a retired one, is rebuilt too
+  if (prior) { try { using h = openIndex(file); const has = (n: string) => Boolean(h.get("SELECT 1 x FROM sqlite_master WHERE type='table' AND name=?", n)); advChanged = [...ADVISORY_SPECS.keys()].some((n) => !has(n)) || [...RETIRED_TABLES].some(has); } catch { advChanged = true; } }
   if (!prior) for (const n of TABLES.keys()) dirty.add(n);
   else {
     for (const [rel, r] of scan) if (prior.rows.get(rel)?.hash !== r.hash) { for (const n of tablesOf(rel)) dirty.add(n); if (isAdvisorySource(rel)) advChanged = true; }
@@ -556,11 +557,11 @@ function schemaKind(h: IndexHandle): 'current' | 'prev' | 'older' | null {
   const tables = new Set<string>(), views = new Set<string>();
   for (const o of objects) {
     if (o.type === 'table') {
-      if (!(family.has(o.name) || ADVISORY_TABLES.has(o.name)) || o.name !== o.tbl_name || typeof o.sql !== 'string' || /^\s*CREATE\s+VIRTUAL\b/i.test(o.sql)) return null;
+      if (!(family.has(o.name) || ADVISORY_TABLES.has(o.name) || RETIRED_TABLES.has(o.name)) || o.name !== o.tbl_name || typeof o.sql !== 'string' || /^\s*CREATE\s+VIRTUAL\b/i.test(o.sql)) return null;
       tables.add(o.name);
     } else if (o.type === 'index') {
       const auto = typeof o.name === 'string' && o.name.startsWith(`sqlite_autoindex_${o.tbl_name}_`) && o.sql === null;
-      if (!(auto ? family.has(o.tbl_name) || ADVISORY_TABLES.has(o.tbl_name) : EXPECTED_INDEXES.get(o.name) === o.tbl_name)) return null;
+      if (!(auto ? family.has(o.tbl_name) || ADVISORY_TABLES.has(o.tbl_name) || RETIRED_TABLES.has(o.tbl_name) : EXPECTED_INDEXES.get(o.name) === o.tbl_name)) return null;
     } else if (o.type === 'view' && current) {
       if (o.name !== o.tbl_name || EXPECTED_VIEWS.get(o.name) !== o.sql) return null; // a view whose body differs could forge every answer
       views.add(o.name);
@@ -569,7 +570,7 @@ function schemaKind(h: IndexHandle): 'current' | 'prev' | 'older' | null {
   for (const t of family.keys()) if (t !== 'index_meta' && !tables.has(t)) return null;
   if (current && views.size !== EXPECTED_VIEWS.size) return null;
   for (const t of tables) {
-    if (ADVISORY_TABLES.has(t)) continue; // an advisory table is only a plain table: the solver reads none of it
+    if (ADVISORY_TABLES.has(t) || RETIRED_TABLES.has(t)) continue; // an advisory or retired table is only a plain table: the solver reads none of it
     const info = h.all('SELECT name, hidden FROM pragma_table_xinfo(?)', t) as Array<{ name: string; hidden: number }>; // the pragma's columns
     if (info.some((c) => c.hidden !== 0) || info.map((c) => c.name).join(',') !== EXPECTED_COLUMNS.get(t)) return null;
   }
