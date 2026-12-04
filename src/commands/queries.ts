@@ -520,7 +520,7 @@ async function cardBody(ctx: Ctx, args: Args<{ write?: boolean; line?: boolean; 
 async function census(ctx: Ctx, args: Args): Promise<number> {
   needBrain(ctx);
   const C = await import('./census-io.ts'), rows = C.readCensus(ctx), all = verbose(args) || Boolean(args.values.json), [file] = args.positionals;
-  if (rows === undefined) { ctx.io.out('no census built: run `plangraph ingest census`'); return 0; }
+  if (rows === undefined) { ctx.io.out('no census built: run `plangraph ingest census`'); return 1; } // nothing was computed: a negative answer
   if (rows === null) throw dataError('census cache is damaged: run `plangraph ingest census` to rebuild it');
   if (file === undefined) {
     const s = C.printCensus(ctx, rows, all);

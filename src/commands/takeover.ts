@@ -17,6 +17,7 @@ import { readGitPeople, readGitActivity } from '../../lib/history/people.ts';
 import { slugOf, globRe } from '../../lib/graph/repo.ts';
 import { isShallow } from '../../lib/history/git.ts';
 import { MAP_BUDGET } from '../../lib/digest.ts';
+import { PlangraphError } from '../errors.ts';
 import { fenceBlock, needBrain, usage, writeState } from './shared.ts';
 import { readConfig } from '../../lib/model.ts';
 import { readCensus, printCensus } from './census-io.ts';
@@ -379,7 +380,18 @@ function gapReport(ctx: Ctx, state: Checkpoint, c: Counts): string[] {
   return [...new Set(gaps)].sort(cmp);
 }
 
+/** The refusal for the store lock another run holds (lib/store.ts acquireLock throws a plain Error), or null when `e` is something else. */
+function lockHeld(e: unknown): PlangraphError | null {
+  const m = e instanceof Error ? /^could not take lock [\w.-]+: locked(?: by pid (\d+))?$/.exec(e.message) : null;
+  return m ? new PlangraphError('REFUSED', `another plangraph run holds the lock${m[1] ? ` (pid ${m[1]})` : ''}: wait for it`, { cause: e }) : null;
+}
+
+/** Another run holding the store lock is a refusal (exit 4, wait for it), never an internal error. */
 async function takeover(ctx: Ctx, args: Args<Opts>): Promise<number> {
+  try { return await takeoverRun(ctx, args); } catch (e) { throw lockHeld(e) ?? e; }
+}
+
+async function takeoverRun(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const { from, skip = [], 'no-fetch': noFetch } = args.values;
   if (args.positionals.length !== 0) throw usage('usage: plangraph setup takeover [--from STEP] [--skip STEP] [--no-fetch]');
   const known = (s: string): boolean => (STEPS as readonly string[]).includes(s);
@@ -404,7 +416,9 @@ async function takeover(ctx: Ctx, args: Args<Opts>): Promise<number> {
         const out = await BODIES[step]({ ctx, state, opts: { ...(noFetch ? { 'no-fetch': true } : {}) } });
         state.done.push(step);
         if (out && out !== SKIP && 'skip' in out) { (state.skipped ??= []).push({ step, reason: out.skip }); line = `${step}: skipped (${out.skip})`; } else if (out && out !== SKIP) line = `${step}: ok (${out.note})`; else line = out === SKIP ? '' : `${step}: ok`;
-      } catch (e) { state.failed.push({ step, reason: one(e) }); failedNow.add(step); line = `${step}: failed (${one(e)})`; const d = (e as { detail?: unknown } | null)?.detail; if (typeof d === 'string' && d) detail = d; }
+      } catch (e) {
+        if (lockHeld(e) !== null) throw e; // another run holds the store lock: not a failed step (the checkpoint needs that lock too); takeover() refuses it
+        state.failed.push({ step, reason: one(e) }); failedNow.add(step); line = `${step}: failed (${one(e)})`; const d = (e as { detail?: unknown } | null)?.detail; if (typeof d === 'string' && d) detail = d; }
     }
     saveCheckpoint(ctx.dir, state);
     if (line) say(line);
@@ -429,6 +443,7 @@ async function takeover(ctx: Ctx, args: Args<Opts>): Promise<number> {
   say(`questions: ${state.questions.length}`);
   if (state.questions.length) ctx.io.outBlock(fenceBlock('takeover-questions', [...state.questions].sort((a, b) => cmp(a.id, b.id)).map((q) => `${q.id}: ${q.text}`)));
   ctx.io.data?.({ census: rows ? summarize(rows).byRole : {}, counts, done: state.done, failed: state.failed, skipped: state.skipped ?? [], gaps, questions: [...state.questions].sort((a, b) => cmp(a.id, b.id)) }, { next: [] });
+  if (state.failed.length) { say(`takeover: ${state.failed.length} step(s) failed: ${state.failed.map((x) => x.step).join(', ')}; fix them and run it again`); return 1; } // every failed step is named above; a run that left steps undone is not an ok
   return 0;
 }
 

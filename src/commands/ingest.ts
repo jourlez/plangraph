@@ -493,6 +493,7 @@ async function census(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
 async function ingest(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const [sub] = args.positionals;
+  if (sub === undefined) throw usage('ingest needs a subcommand: git|links|docs|requirements|registers|trace|census|history-reqs|errata|rules');
   if (args.values['dry-run'] && sub !== 'trace') throw usage('--dry-run goes with `ingest trace` only: the other ingest subcommands have no dry run');
   if (args.values.strict && sub !== 'trace') throw usage('--strict goes with `ingest trace` only: it fails the trace on reference problems');
   if (sub === 'git') return git(ctx, args);
@@ -510,7 +511,7 @@ async function ingest(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
 export const commands: CommandMap = {
   ingest: {
-    run: ingest as never, positionals: [1, Infinity], writes: 'text', guard: 'strict',
+    run: ingest as never, positionals: [0, Infinity], writes: 'text', guard: 'strict',
     options: { as: { type: 'string' }, repo: { type: 'string' }, since: { type: 'integer', min: 1, max: 36500 }, full: { type: 'boolean' }, prune: { type: 'boolean' }, spec: { type: 'string' }, 'dry-run': { type: 'boolean' }, strict: { type: 'boolean' } },
     summary: 'git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...] [--as decisions-list|adr]: decision nodes from ADRs (--as overrides the content test that tells a decisions-made list from an ADR); requirements DOC [DOC...] [--prune]: requirement nodes from documents; registers FILE...: open items and affects links from decision register tables; trace [--dry-run] [--strict] (the only dry run of ingest; --strict exits 1 on UNRESOLVED, AMBIGUOUS, DROPPED_REF, MIXED_REF or SPEC_UNKNOWN): satisfies links from plan task coverage to requirement criteria; census: a role for every file of the repository (spec, plan, code, test, config, generated, vendored, ...), counts per role and `unaccounted: N`, stored in the derived cache cache/census.json; errata FILE...: one conflict finding per errata row (E1 | spec line | correction) plus unresolved candidates; rules FILE...: cross-cutting rule requirements (RULE-n); docs also reads decisions-made lists (K1, D3); history-reqs [CRITERION [--spec STEM]] [--since DAYS]: revisions of every criterion from git history of the spec files into cache/req-history.json (added, reworded, moved, renumbered, removed), or one criterion\'s table',
   },

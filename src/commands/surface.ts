@@ -216,7 +216,8 @@ export const commands: CommandMap = {
     summary: 'is the plan sound: handoff rule, capacity, loops (default); --independent verifier, --drift against the tracker cache, --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --all' },
   forecast: { run: forecast as never, positionals: [0, 0], writes: 'none', guard: 'soft', options: union(impl('forecast').options, impl('simulate').options, { risk: { type: 'boolean' } }),
     summary: 'honest delivery forecast from history (refuses on thin history); --risk runs the Monte Carlo risk simulation' },
-  try: { run: tryDry as never, positionals: impl('whatif').positionals, writes: 'none', guard: 'soft', options: impl('whatif').options ?? {}, summary: `${impl('whatif').summary} (dry run only; record repair changes the plan)` },
+  try: { run: tryDry as never, positionals: impl('whatif').positionals, writes: 'none', guard: 'soft', options: { ...pickOptions(impl('whatif').options ?? {}, ['to', 'sprint', 'earlier', 'owner-change', 'slip', 'strict', 'relieve', 'find']), 'apply-plan': { type: 'boolean', hidden: true }, write: { type: 'boolean', hidden: true } }, // --apply-plan and --write are parsed only to be refused (tryDry), not listed
+    summary: 'dry run of one reassignment or move (exit 1 when unsafe); --relieve NAME --sprint N: fewest moves to get under cap; KEY --find: every valid slot, ranked (both read-only) (dry run only; record repair changes the plan)' },
   // run the work
   flow: as('flow', { summary: `${impl('flow').summary}; the subcommands claim, progress, done and link write (see explain flow claim)` }), 'flow claim': as('flow claim'), 'flow progress': as('flow progress'), 'flow done': as('flow done'), 'flow link': as('flow link'),
   // bring data in
