@@ -25,7 +25,7 @@ interface EdgeRow { consumer: string; producer: string; kind: string }
 type RulesValues = { repo?: boolean; max?: string; topic?: string; all?: boolean };
 type ReadyValues = { jira?: string; person?: string; sprint?: number };
 
-const placeOf = (d: IndexHandle, key: unknown) => d.get(`SELECT owner,sprint FROM schedule WHERE ${CUR} AND key=?`, key) as Place | undefined; // one row or none
+export const placeOf = (d: IndexHandle, key: unknown) => d.get(`SELECT owner,sprint FROM schedule WHERE ${CUR} AND key=?`, key) as Place | undefined; // one row or none
 
 // The `needs` relation as rows (src, dst, kind): the g_links view; an index built before the views existed answers from the edge table (v1 commands still work on it).
 const needsRows = (d: IndexHandle): string => (d.older ? 'SELECT consumer src, producer dst, kind FROM edge' : "SELECT src, dst, kind FROM g_links WHERE rel='needs'");
