@@ -201,7 +201,13 @@ function sprint(ctx: Ctx, args: Args): number {
   const rows = d.all(`SELECT s.owner, SUM(t.sp) sp, COUNT(*) n, SUM(t.sp IS NULL) unsized FROM schedule s JOIN ticket t ON t.key=s.key WHERE s.${CUR} AND s.sprint=? AND ${IN_KEYS} GROUP BY s.owner ORDER BY s.owner`, Number.isFinite(n) ? n : null, keys, keys) as Array<{ owner: string; sp: number | null; n: number; unsized: number }>; // the columns this SELECT names (SUM is NULL when every sp is; COUNT never is)
   // a sprint of unsized tickets has no estimate: never print the null as a number
   const load = (r: { sp: number | null; unsized: number }): string => (r.sp === null ? `no estimate (${r.unsized} tickets unsized)` : `${r.sp} SP${r.unsized ? ` (${r.unsized} tickets unsized)` : ''}`);
-  for (const r of rows) ctx.io.out(`${w(r.owner, 60)}: ${load(r)} / cap ${capOf(cfg, r.owner)} (${r.n} tickets)`);
+  for (const r of rows) {
+    ctx.io.out(`${w(r.owner, 60)}: ${load(r)} / cap ${capOf(cfg, r.owner)} (${r.n} tickets)`);
+    if (!verbose(args)) continue;
+    // -v: the tickets themselves, with the tracker key that tracks each (lowest key when two do) and its title (untrusted text, one inert line)
+    const mine = d.all(`SELECT s.key, t.summary, (SELECT MIN(x.xid) FROM xref x WHERE x.id=s.key AND x.sys LIKE 'jira%') tk FROM schedule s JOIN ticket t ON t.key=s.key WHERE s.${CUR} AND s.sprint=? AND s.owner=? ORDER BY s.key`, n, r.owner) as Array<{ key: string; summary: unknown; tk: string | null }>;
+    for (const t of mine) ctx.io.out(`  ${w(t.key, 120)}${t.tk ? ` ${w(t.tk, 60)}` : ''}${typeof t.summary === 'string' && t.summary !== t.key ? ` ${ident(t.summary, 100)}` : ''}`);
+  }
   const over = rows.filter((r) => (r.sp as number) > capOf(cfg, r.owner)); // unchecked: a NULL sum compares as 0, as before
   let none = null;
   if (!rows.length) { // say so, with the sprints the plan does cover, instead of printing nothing

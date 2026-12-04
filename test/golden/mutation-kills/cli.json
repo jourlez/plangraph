@@ -141,7 +141,7 @@
   "status --sprint 1 -v": {
    "code": 0,
    "out": [
-    "Ana: 15 SP / cap 8 (4 tickets)\nBen: 10 SP / cap 8 (3 tickets)\nCleo: 2 SP / cap 8 (2 tickets)"
+    "Ana: 15 SP / cap 8 (4 tickets)\n  T-1 ticket 1\n  T-2 ticket 2\n  T-5 ticket 5\n  T-8 ticket 8\nBen: 10 SP / cap 8 (3 tickets)\n  T-11 ticket 11\n  T-4 ticket 4\n  T-9 ticket 9\nCleo: 2 SP / cap 8 (2 tickets)\n  T-3 ticket 3\n  T-6 ticket 6"
    ],
    "err": []
   },

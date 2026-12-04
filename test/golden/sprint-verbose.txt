@@ -2,5 +2,13 @@ $ plangraph status --sprint 3 -v
 exit: 0
 --- stdout
 Ana: 14 SP / cap 1000 (5 tickets)
+  T-13 ticket 13
+  T-19 ticket 19
+  T-21 ticket 21
+  T-30 ticket 30
+  T-33 ticket 33
 Ben: 10 SP / cap 1000 (3 tickets)
+  T-16 ticket 16
+  T-26 ticket 26
+  T-36 ticket 36
 --- stderr
