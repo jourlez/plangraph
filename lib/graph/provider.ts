@@ -108,7 +108,7 @@ const jira: GraphProvider = {
   sys: 'jira', schema: 1, input: 'json', validXid: (x) => /^[A-Z][A-Z0-9]*-\d+$/.test(x),
   normalize(input, opts) {
     const b = batch(), sys = `jira:${opts.tenant}`;
-    if (!sysOk(sys)) throw new Error('jira needs a tenant alias (--tenant ALIAS or jira.tenant in the config)');
+    if (!sysOk(sys)) throw new Error('jira needs a tenant alias: plangraph ingest saved --sys jira FILE --tenant ALIAS (or set jira.tenant in config.json)');
     const sf = (input as { sprintField?: unknown } | null)?.sprintField; // the custom field the fetch found for the Sprint (customfield_NNNNN)
     const r = importIssues(null, input as never, { now: () => new Date(opts.now), ...(typeof sf === 'string' && /^customfield_\d{1,9}$/.test(sf) ? { sprintField: sf } : {}) });
     b.dropped = r.dropped;
