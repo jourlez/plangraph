@@ -40,6 +40,7 @@ import { commands as consent } from './consent.ts';
 import { commands as githooksInstall } from './githooks-install.ts';
 import { commands as takeover } from './takeover.ts';
 import { commands as uninstall } from './uninstall.ts';
+import { commands as scheduleTracker } from './schedule-tracker.ts';
 
-const GROUPS = Object.freeze({ queries, plan, audit, openItems, analysis, integrations, report, explain, repo, graph, importObs, sync, fmt, resolve, compact, docs, docsBuild, ingest, verdictIo, syncFetch, trust, connect, identity, identityMap, flow, flowClaim, flowProgress, flowDone, flowLink, map, context, refresh, hookPrompt, consent, githooksInstall, takeover, uninstall });
+const GROUPS = Object.freeze({ queries, plan, audit, openItems, analysis, integrations, report, explain, repo, graph, importObs, sync, fmt, resolve, compact, docs, docsBuild, ingest, verdictIo, syncFetch, trust, connect, identity, identityMap, flow, flowClaim, flowProgress, flowDone, flowLink, map, context, refresh, hookPrompt, consent, githooksInstall, takeover, uninstall, scheduleTracker });
 export const IMPL: CommandMap = Object.freeze(Object.assign(Object.create(null), ...Object.values(GROUPS)));
