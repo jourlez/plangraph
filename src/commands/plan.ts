@@ -169,8 +169,8 @@ async function scheduleLoad(ctx: Ctx, args: Args): Promise<number> {
 
 // ---- text <-> index ----
 const EXPORT: Array<[Kind, string]> = [['ticket', 'key'], ['schedule', 'version,key'], ['edge', 'consumer,producer'], ['evidence', 'key,source,rowid'], ['finding', 'key,kind,text'], ['meta', 'k']];
-async function exportText(ctx: Ctx): Promise<number> {
-  const file = dbFile(ctx), store = openStore(ctx);
+async function exportText(ctx: Ctx, args: Args<{ 'dry-run'?: boolean }>): Promise<number> {
+  const dry = Boolean(args.values['dry-run']), file = dbFile(ctx), store = openStore(ctx);
   store.precheck(EXPORT.map(([t]) => t)); // EXPORT names plan kinds, which are also TABLES' own table names
   const exported: Array<[Kind, Array<Record<string, unknown>>]> = [];
   {
@@ -190,9 +190,17 @@ async function exportText(ctx: Ctx): Promise<number> {
       exported.push([t, rows]);
     }
   }
-  for (const [t, rows] of exported) store.writeKind(t, rows);
-  stampFingerprint(file, ctx.dir); // the index is current with the text it just wrote: the next query is not stale
-  ctx.io.out('exported canonical text (learnings.jsonl and refs.jsonl are edited or generated separately)');
+  // One line per kind: how many rows the index holds and how many differ from the stored text (a row that changed counts once; added and removed rows count too).
+  const canon = (r: Record<string, unknown>): string => JSON.stringify(Object.keys(r).sort().map((k) => [k, r[k]]));
+  const lines = exported.map(([t, rows]) => {
+    const was = new Map<string, number>(); for (const r of store.readKind(t, { defaults: false })) { const c = canon(r as Record<string, unknown>); was.set(c, (was.get(c) ?? 0) + 1); }
+    let added = 0; for (const r of rows) { const c = canon(r), n = was.get(c) ?? 0; if (n) was.set(c, n - 1); else added++; }
+    const removed = [...was.values()].reduce((a, b) => a + b, 0);
+    return `${dry ? 'would rewrite' : 'rewrote'} ${t}: ${rows.length} rows (${Math.max(added, removed)} changed)`;
+  });
+  if (!dry) { for (const [t, rows] of exported) store.writeKind(t, rows); stampFingerprint(file, ctx.dir); } // the index is current with the text it just wrote: the next query is not stale
+  for (const l of lines) ctx.io.out(l);
+  ctx.io.out(dry ? '(dry run: nothing written; drop --dry-run to write the text)' : 'exported canonical text (learnings.jsonl and refs.jsonl are edited or generated separately)');
   return 0;
 }
 
@@ -425,7 +433,7 @@ const B = { type: 'boolean' };
 export const commands: CommandMap = {
   whatif: { run: whatif, positionals: [0, 1], writes: 'index', options: { to: { type: 'string' }, sprint: { type: 'integer' }, earlier: B, 'owner-change': B, slip: B, strict: B, 'apply-plan': B, write: B, relieve: { type: 'string' }, find: B }, summary: 'dry run of one reassignment or move (exit 1 when unsafe); --apply-plan [--write] repairs; --relieve NAME --sprint N: fewest moves to get under cap; KEY --find: every valid slot, ranked (both read-only)' },
   'maintain schedule': { run: scheduleLoad, positionals: [2, 2], writes: 'index', summary: 'keep the current plan under an archive name and load a new schedule into the index' },
-  'maintain export': { run: exportText, positionals: [0, 0], writes: 'text', guard: 'strict', summary: 'index -> canonical text (stable order, diffable)' },
+  'maintain export': { run: exportText as never, positionals: [0, 0], writes: 'text', guard: 'strict', options: { 'dry-run': B }, summary: 'index -> canonical text (stable order, diffable); --dry-run counts the rows each kind would rewrite and writes nothing' },
   'maintain build': { run: build, positionals: [0, 0], writes: 'index', summary: 'text -> index (atomic; stores the source fingerprint)' },
   'setup init': { run: init, positionals: [0, 0], writes: 'text', guard: 'none', summary: 'create the plan directory, config, generic learnings and the entity-layout stamp' },
   doctor: { run: doctor, positionals: [0, 0], guard: 'none', options: { fix: B, alias: { type: 'string' }, consent: { type: 'string' } }, summary: 'data format, node and solver runtime checks (exit 1 on a problem)' },
