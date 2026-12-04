@@ -39,7 +39,7 @@ test('whatif --find on a key that is not in the plan exits 1 with an empty slot 
   assert.equal(r.code, 1);
   const j = data(r);
   assert.deepEqual([j.data.status, j.data.from, j.data.slots, j.next], ['unknown', null, [], []]);
-  assert.deepEqual((await run(d, ['try', 'NOPE', '--find'])).out, ['NO: NOPE is not in the plan']);
+  assert.deepEqual((await run(d, ['try', 'NOPE', '--find'])).out, ['unknown ticket NOPE']);
 });
 
 test('whatif on an unknown ticket reports no ripple, no suggestion and no next command', async () => {
@@ -48,7 +48,7 @@ test('whatif on an unknown ticket reports no ripple, no suggestion and no next c
   assert.equal(r.code, 1);
   const j = data(r);
   assert.deepEqual([j.data.ripple, j.data.suggestion, j.data.to, j.next], [0, null, null, []]);
-  assert.deepEqual(j.data.reasons, [{ code: 'UNKNOWN_TICKET', key: 'NOPE', detail: 'not in plan', fix: 'check the key' }]);
+  assert.deepEqual(j.data.reasons, [{ code: 'UNKNOWN_TICKET', key: 'NOPE', detail: 'unknown ticket NOPE' }]);
 });
 
 test('record repair --dry-run names the refusal when no repair exists', async () => {

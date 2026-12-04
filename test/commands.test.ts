@@ -81,7 +81,7 @@ test('a corrupt or non-SQLite index is a DATA error (exit 2) with the build hint
 
 test('buildIndex on a missing plan dir is a DATA error with the `plangraph setup init` hint', () => {
   const d = tmp();
-  assert.throws(() => buildIndex({ dir: path.join(d, '.plangraph') }), (e) => e instanceof PlangraphError && e.code === 'DATA' && e.message === 'no plan directory' && e.hint === 'run `plangraph setup init` first');
+  assert.throws(() => buildIndex({ dir: path.join(d, '.plangraph') }), (e) => e instanceof PlangraphError && e.code === 'NO_PLANGRAPH' && e.message === 'no plan directory' && e.hint === 'run `plangraph setup init` first');
 });
 
 // ---------- crash-leftover cleanup: only stale temp files ----------

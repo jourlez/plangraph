@@ -427,6 +427,7 @@ async function takeoverRun(ctx: Ctx, args: Args<Opts>): Promise<number> {
     hooks?.afterStep?.(step);
   }
   // the report: gaps and owner questions, computed from the files as they are now
+  { const bad = state.failed.filter((f) => f.step !== 'report'); if (bad.length) say(`takeover: ${bad.length} step(s) failed: ${bad.map((x) => x.step).join(', ')}; fix them and run it again`); } // before the long report, so the capped output keeps it
   const fresh = !state.done.includes('census') || await refreshCensus(ctx, state); // after docs-build: the table and `check` see the finished tree
   if (!fresh) say('census: stale (the final refresh failed)');
   const rows = liveCensus(ctx), counts = countsOf(ctx, rows);
@@ -444,7 +445,7 @@ async function takeoverRun(ctx: Ctx, args: Args<Opts>): Promise<number> {
   say(`questions: ${state.questions.length}`);
   if (state.questions.length) ctx.io.outBlock(fenceBlock('takeover-questions', [...state.questions].sort((a, b) => cmp(a.id, b.id)).map((q) => `${q.id}: ${q.text}`)));
   ctx.io.data?.({ census: rows ? summarize(rows).byRole : {}, counts, done: state.done, failed: state.failed, skipped: state.skipped ?? [], gaps, questions: [...state.questions].sort((a, b) => cmp(a.id, b.id)) }, { next: [] });
-  if (state.failed.length) { say(`takeover: ${state.failed.length} step(s) failed: ${state.failed.map((x) => x.step).join(', ')}; fix them and run it again`); return 1; } // every failed step is named above; a run that left steps undone is not an ok
+  if (state.failed.length) return 1; // the failure line was printed before the report (the output cap would cut it from the end); a run that left steps undone is not an ok
   return 0;
 }
 
