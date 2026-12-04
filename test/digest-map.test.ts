@@ -26,6 +26,13 @@ test('map on 60 repos is at most 500 estimated tokens and says how many it omitt
   assert.ok(r.text.endsWith(`omitted ${r.omitted}, narrow with --repo or -v`));
 });
 
+test('headline splits plan tasks from plan epics and keeps the ticket total', () => {
+  const m = buildModel({ tickets: [{ key: 'sp:p', summary: 'e' }, { key: 'sp:p/1', summary: 'a' }, { key: 'sp:p/2', summary: 'b' }, { key: 'ABC-1', summary: 'c' }] } as never);
+  const d = buildMap(m, { fresh });
+  assert.match(render(d, 500).text, /^plangraph status \| 4 tickets \(2 tasks, 1 epic, 1 other\), /);
+  assert.deepEqual([d.data.tickets, d.data.tasks, d.data.plan_epics, d.data.other_tickets], [4, 2, 1, 1]);
+});
+
 test('map sections come in a fixed order', () => {
   const t = render(buildMap(model, { extras: big(2), fresh }), 500).text;
   const at = ['plangraph status', 'owners:', 'teams:', 'requirements:', 'decisions:', 'epics:', 'hot ', 'stack differs', 'fresh:'].map((s) => t.indexOf(s));
@@ -80,4 +87,13 @@ test('--json ids are pg: URIs', () => {
   assert.ok(j.repos.length && j.repos.every((r) => r.id.startsWith('pg:repo/')));
   assert.ok(j.decisions.latest.every((d) => d.id.startsWith('pg:decision/')));
   assert.ok(j.teams.every((d) => d.id.startsWith('pg:team/')));
+});
+
+test('headline counts the people the plan names, not only those who own scheduled work; an owner who is also a person counts once', () => {
+  const m = buildModel({ tickets: [{ key: 'sp:p/1', summary: 'a' }, { key: 'sp:p/2', summary: 'b' }], schedule: [{ version: 'current', key: 'sp:p/1', owner: 'Ana', sprint: 1 }] } as never);
+  const people = [{ id: 'ana', name: 'Ana Lopez' }, { id: 'ben' }, { id: 'cleo' }];
+  assert.match(render(buildMap(m, { fresh, extras: { people } }), 500).text, /^plangraph status \| 2 tickets \(2 tasks, 0 epics\), 0 repos, 3 people/);
+  assert.match(render(buildMap(m, { fresh }), 500).text, /, 1 person\n?/, 'without people records: the owners, as before');
+  const j = mapJson(buildMap(m, { fresh, extras: { people } })) as { people?: number; owners?: unknown[] };
+  assert.equal(j.people, 3);
 });

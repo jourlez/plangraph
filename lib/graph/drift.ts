@@ -43,20 +43,47 @@ const sysName = (s: string): string => (s.includes(':') ? s.slice(0, s.indexOf('
 /** Providers whose observation id is the plan ticket key itself (`jira:<alias>` and `sp`). */
 const DIRECT = new Set(['jira', 'sp']);
 
+/** The plan tickets an observation reaches: by key (`jira`, `sp`) or by a ticket xref. A plan's `**Ticket:**` line and `record link plan --track`
+ * write the bare `jira` system; a fetched observation is `jira:<alias>`, so a bare xref also matches the observations of every alias. */
+function matcher(inp: DriftInput): (sys: string, xid: string) => string[] {
+  const tickets = new Set(inp.tickets.map((t) => t.key));
+  const byRef = new Map<string, string[]>(); // `sys\0xid` -> plan ticket keys that carry that xref
+  for (const x of inp.xrefs) if (x.type === 'ticket') { const k = `${x.sys}\0${x.xid}`, l = byRef.get(k); if (l) l.push(x.id); else byRef.set(k, [x.id]); }
+  return (sys, xid) => {
+    const out = new Set([...(byRef.get(`${sys}\0${xid}`) ?? []), ...(sysName(sys) === 'jira' && sys !== 'jira' ? byRef.get(`jira\0${xid}`) ?? [] : [])]);
+    if (DIRECT.has(sysName(sys)) && tickets.has(xid)) out.add(xid);
+    return [...out].filter((k) => tickets.has(k)).sort();
+  };
+}
+
+/** What a fetch holds against the plan, per fetched Jira system (`jira:<alias>`), from the rows `drift` reads. Counts only: a fetched issue with no
+ * plan ticket is not drift, and nothing here says a pairing is right. `byStatus` keys are tracker text (untrusted: the printer fences them). */
+export interface Coverage {
+  sys: string; fetched: number; byStatus: Record<string, number>; linked: number; fetchedOnly: number;
+  /** plan tickets whose Jira xref names an issue this system's cache does not hold */ linkedNotFetched: number;
+  /** plan tasks (`sp:<plan>/<n>`) with no Jira xref at all */ tasksWithoutKey: number;
+}
+export function coverage(inp: DriftInput): Coverage[] {
+  const match = matcher(inp), have = new Set(inp.tickets.map((t) => t.key));
+  const jiraXrefs = inp.xrefs.filter((x) => x.type === 'ticket' && sysName(x.sys) === 'jira' && have.has(x.id)), keyed = new Set(jiraXrefs.map((x) => x.id));
+  const tasksWithoutKey = inp.tickets.filter((t) => t.key.startsWith('sp:') && t.key.includes('/') && !keyed.has(t.key)).length;
+  const systems = [...new Set(inp.obs.filter((o) => o.type === 'ticket' && sysName(o.sys) === 'jira' && o.sys !== 'jira').map((o) => o.sys))].sort();
+  return systems.map((sys) => {
+    const rows = inp.obs.filter((o) => o.sys === sys && o.type === 'ticket'), held = new Set(rows.map((o) => o.xid)), byStatus: Record<string, number> = {};
+    let linked = 0;
+    for (const o of rows) { const st = str(fieldsOf(o).status) || '(none)'; byStatus[st] = (byStatus[st] ?? 0) + 1; if (match(o.sys, o.xid).length) linked++; }
+    const linkedNotFetched = jiraXrefs.filter((x) => (x.sys === sys || x.sys === 'jira') && !held.has(x.xid)).length;
+    return { sys, fetched: rows.length, byStatus, linked, fetchedOnly: rows.length - linked, linkedNotFetched, tasksWithoutKey };
+  });
+}
+
 export function drift(inp: DriftInput): Finding[] {
   const tickets = new Map(inp.tickets.map((t) => [t.key, t]));
   const sched = new Map(inp.schedule.map((s) => [s.key, s]));
   const edges = new Set(inp.edges.map((e) => `${e.consumer}\0${e.producer}`));
   const closed = new Set([...inp.closed].map((s) => s.toLowerCase()));
-  const byRef = new Map<string, string[]>(); // `sys\0xid` -> plan ticket keys that carry that xref
-  for (const x of inp.xrefs) if (x.type === 'ticket') { const k = `${x.sys}\0${x.xid}`, l = byRef.get(k); if (l) l.push(x.id); else byRef.set(k, [x.id]); }
   const obsKeys = new Set(inp.obs.map((o) => `${o.sys}\0${o.xid}`)), obsSys = new Set(inp.obs.map((o) => o.sys));
-  const planKeysOf = (sys: string, xid: string): string[] => {
-    // a plan's `**Ticket:**` line and `record link plan --track` write the bare `jira` system; a fetched observation is `jira:<alias>`
-    const out = new Set([...(byRef.get(`${sys}\0${xid}`) ?? []), ...(sysName(sys) === 'jira' && sys !== 'jira' ? byRef.get(`jira\0${xid}`) ?? [] : [])]);
-    if (DIRECT.has(sysName(sys)) && tickets.has(xid)) out.add(xid);
-    return [...out].filter((k) => tickets.has(k)).sort();
-  };
+  const planKeysOf = matcher(inp);
   const out: Finding[] = [], seen = new Set<string>();
   const push = (f: Finding): void => { const id = `${f.code}\0${f.key}\0${f.sys}\0${f.xid}`; if (!seen.has(id)) { seen.add(id); out.push(f); } };
   const isDone = (t: DriftTicket): boolean => t.impl_status === 'done' || closed.has(lc(t.jira_status));
@@ -79,8 +106,11 @@ export function drift(inp: DriftInput): Finding[] {
           else if (person.toLowerCase() !== owner.toLowerCase()) push({ code: 'DRIFT_ASSIGNEE', key, ...base, plan: owner, ext: who });
         }
       }
-      const sp = Number.isSafeInteger(s?.sprint) ? String(s?.sprint) : '', real = str(f.sprint).split(',').map((x) => x.trim()).filter(Boolean).at(-1) ?? '';
-      if (sp && real && sp !== real) push({ code: 'DRIFT_SPRINT', key, ...base, plan: `S${sp}`, ext: real });
+      // a tracker sprint id is unrelated to the plan's sprint number: with a sprint name, the number the name ends with (`Sprint 3`, `Team - Sprint 3`) is compared and a name with no number is not;
+      // without a name (an older cache) the last id is compared as it always was
+      const sp = Number.isSafeInteger(s?.sprint) ? String(s?.sprint) : '', named = str(f.sprint_name).trim();
+      const real = named ? (/(\d+)\s*$/.exec(named)?.[1] ?? '') : (str(f.sprint).split(',').map((x) => x.trim()).filter(Boolean).at(-1) ?? '');
+      if (sp && real && String(Number(real)) !== sp && real !== sp) push({ code: 'DRIFT_SPRINT', key, ...base, plan: `S${sp}`, ext: named || real });
       const status = str(f.status);
       if (status) {
         const trackerDone = closed.has(status.toLowerCase()), planDone = isDone(t);

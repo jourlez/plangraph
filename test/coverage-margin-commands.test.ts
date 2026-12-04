@@ -55,7 +55,7 @@ test('identity propose skips rows it cannot read, names ambiguous assignees, lis
   await call(idCmds, 'identity', small.ctx, ['propose']);
   assert.equal(small.out[0], '0 proposed, 0 ambiguous, 1 unmatched');
   assert.ok(small.out.includes('jira:Zed Nobody no match'), small.out.join('|'));
-  assert.equal(small.out.at(-1), 'add the person, or map it: plangraph record link person REF PERSON');
+  assert.equal(small.out.at(-1), 'add the person (plangraph record link person REF ID --name NAME), or map it: plangraph record link person REF PERSON');
 });
 
 test('identity list says 0 mapped for an empty map and lists several entries in order', async () => {

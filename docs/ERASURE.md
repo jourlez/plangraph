@@ -45,6 +45,16 @@ Also search generated documents (`docs/plangraph/`, which is git-ignored unless 
 4. Delete the local cache (`plangraph setup uninstall --yes` removes `cache/` and the index) and rebuild with `plangraph maintain build`. The cache can hold tracker data (names, assignees) that was never committed but is on your disk.
 5. Commit. This removes the person from the tree at that commit and every later one.
 
+### Local data about git authors (never committed)
+
+`plangraph ingest git` keeps three things on your disk, none of them in the repository's history:
+
+- `cache/git-people.json` (mode 0600): for each git author, the name git shows and the ticket keys their commit messages name with counts. The author is identified by a keyed hash of the email (HMAC-SHA256), never by the email. No message text is kept.
+- `cache/identities.json` (mode 0600): which tracker or git reference you confirmed is which plan person.
+- `pseudonym.key` (mode 0600) in the plangraph config directory (`~/.config/plangraph` or `CLAUDE_PLUGIN_DATA`), outside every repository: the secret key behind those hashes. Without it a copied cache cannot be matched to an email. **Deleting it makes every stored git reference unreadable**; the next `ingest git` makes a new key, rebuilds the cache once, and your confirmed people must be confirmed again.
+
+To remove one author, delete the cache (`plangraph setup uninstall --yes` removes `cache/`) and, to make old copies of the cache useless, delete `pseudonym.key`. Why a keyed hash: ENISA, *Pseudonymisation techniques and best practices* (2019), sections 7.2 and 7.3.
+
 ## History
 
 Step 5 does not touch earlier commits. If the data must also leave history:

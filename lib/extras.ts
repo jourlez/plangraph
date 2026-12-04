@@ -28,7 +28,7 @@ interface ExtraEvent { at: string; seq: number; actor: string; task: string; to:
 interface ExtraLink { from: string; from_type: string; rel: string; to: string; to_type: string; [k: string]: unknown }
 /** A module fact with an index signature, the form ModuleX of lib/digest.ts takes. */
 type ExtraModule = ModuleFact & Record<string, unknown>;
-export interface Extras { requirements: ExtraRequirement[]; decisions: ExtraDecision[]; repos: ExtraRepo[]; teams: ExtraTeam[]; events: ExtraEvent[]; modules: ExtraModule[]; links: ExtraLink[]; xrefs: Row[] }
+export interface Extras { people: Array<{ id: string; name?: string }>; requirements: ExtraRequirement[]; decisions: ExtraDecision[]; repos: ExtraRepo[]; teams: ExtraTeam[]; events: ExtraEvent[]; modules: ExtraModule[]; links: ExtraLink[]; xrefs: Row[] }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
@@ -92,7 +92,8 @@ export function loadExtras(ctx: StoreCtx, { model }: { model?: Model } = {}): Ex
   }).sort((a, b) => cmp(a.id, b.id));
   const members = by('member_of', 'person', 'team');
   const teams = rows('team').map((r): ExtraTeam => { const id = String(r.id); return { id, ...opt('name', r.name), members: uniq([...strs(r.members), ...(members.get(id) ?? [])]), owns: uniq(strs(r.owns)) }; }).sort((a, b) => cmp(a.id, b.id));
-  return { requirements, decisions, repos, teams, events, modules: readModules(ctx.dir), links, xrefs: xrefRows };
+  const people = rows('person').map((r) => ({ id: String(r.id), ...opt('name', r.name) })).sort((a, b) => cmp(a.id, b.id));
+  return { people, requirements, decisions, repos, teams, events, modules: readModules(ctx.dir), links, xrefs: xrefRows };
 }
 
 /** The value lib/docs takes: modules in its own shape (`hotspot` the rank of the module among the hot ones, 0 when it is not hot; `authors` person ids). */

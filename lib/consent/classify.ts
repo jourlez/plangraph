@@ -17,10 +17,14 @@
 // and a trust assignment carried as a word of any other command but git, gh or a reader count too. A wrapper outside the table is a known limit.
 // A here-document body is read as command lines (the shell reader never decides where a body ends), except in the canonical commit and pull
 // request shapes (withoutMessage below), whose message is replaced by a plain word before anything is read.
+// bodyOfWrite and runsGatedScript are the tripwire for the first known limit below: a Write/Edit whose added text, or a script file a command runs
+// (`bash x.sh`, `./x.sh`, `node x.js`, `python3 x.py`, `source x.sh`), holds a gated action or names the trust files, the consent directory or the
+// user's registry, is asked about. The first 256 KiB of a file are read; documentation files (.md .txt ...) are skipped. A script that builds the
+// command from pieces, reads it from elsewhere or is changed between the check and the run is still not seen.
 // touchesProtectedFile finds tool calls that write plangraph's trust store, its user config directory (jira-sites.json, consent tokens) or any
 // file named jira-sites.json or trusted-sites.json. Neither function throws.
 // Known limits (best effort; the consent token makes such a hidden run fail closed, within its limits in lib/consent/token.ts): a command hidden in a file that is written first and
-// run later (a script, a package.json script); `printf -v` formats other than plain concatenation and `printf -vD`; `read D <<< ...`; `cd -`;
+// run later is asked about only when the file's text holds the gated words (bodyOfWrite, runsGatedScript); one built from pieces, a package.json script, or a file changed between the check and the run is not seen; `printf -v` formats other than plain concatenation and `printf -vD`; `read D <<< ...`; `cd -`;
 // `builtin source` / `command .`; a trust variable set outside the command (Claude Code's own environment, settings, a profile); after a `cd` somewhere unknown whose text does not mention plangraph, .config, trust or consent, a relative
 // write that does not itself look like plangraph's files (`cd "$(pwd)/x" && cp -r /tmp/e/. .`) or is made by inline code (`node -e`,
 // `python -`); protected text hidden inside an unresolved `cd "$(...)"` by split quotes, a glob or an encoding (`~/.con""fig/plang""raph`,
@@ -564,6 +568,40 @@ function shellWrites(src: string, sh: Shell, depth: number): boolean {
  * grows past 32 KiB is unknown. A Write/Edit path or a redirection target over 4 KiB or 64 components: true. An operand over 4 KiB (a commit
  * message, inline code, a URL) is checked by its text only; a shorter one is resolved through symlinks, however deep. A command over 16 KiB, too complex or past the deadline: true.
  */
+const SCRIPT_READ = 256 * 1024, DOC_FILE = /\.(?:md|mdx|markdown|txt|rst|adoc|csv|log)$/i;
+/** True when the text is a gated action, or names plangraph's trust files, consent directory or registry. */
+const bodyGated = (text: string): boolean => gatedInline(text).length > 0 || INLINE_PROTECTED.test(text);
+/** True when the text a Write, Edit, MultiEdit or NotebookEdit adds to a file that is not documentation holds a gated action or names a protected file. */
+export function bodyOfWrite(toolName: string, input: Record<string, unknown>): boolean {
+  try {
+    const file = toolName === 'NotebookEdit' ? input?.notebook_path : input?.file_path;
+    if (typeof file !== 'string' || DOC_FILE.test(file)) return false;
+    const edits = Array.isArray(input?.edits) ? (input.edits as Array<Record<string, unknown>>).map((e) => e?.new_string) : [];
+    const text = [input?.content, input?.new_string, input?.new_source, ...edits].filter((x): x is string => typeof x === 'string').join('\n');
+    return text.length > 0 && bodyGated(text.slice(0, SCRIPT_READ));
+  } catch { return false; }
+}
+/** True when a simple command of this text runs a file (a shell or interpreter with a script operand, `source`, `.`, or a path) whose first 256 KiB hold a gated action. */
+export function runsGatedScript(command: string, cwd: string): boolean {
+  try {
+    if (command.length > MAX_INPUT) return false; // classifyAll already gates an over-long command
+    const { segs } = lex(withoutMessage(command), newBudget());
+    for (const s of segs) {
+      const w = s.words, first = w[0];
+      if (first === undefined) continue;
+      const i = SHELLS.test(base(first)) || INTERPRETERS.test(base(first)) ? operand(w, 1) : first === 'source' || first === '.' ? 1 : first.includes('/') ? 0 : -1;
+      const cand = i >= 0 ? w[i] : undefined;
+      if (cand === undefined || cand === '-' || cand.length > 4096) continue;
+      const f = path.resolve(cwd, cand);
+      let st: fs.Stats; try { st = fs.statSync(f); } catch { continue; }
+      if (!st.isFile()) continue;
+      const fd = fs.openSync(f, 'r');
+      try { const buf = Buffer.alloc(Math.min(st.size, SCRIPT_READ)); const n = fs.readSync(fd, buf, 0, buf.length, 0); if (bodyGated(buf.subarray(0, n).toString('utf8'))) return true; } finally { fs.closeSync(fd); }
+    }
+    return false;
+  } catch { return false; }
+}
+
 export function touchesProtectedFile(toolName: string, input: Record<string, unknown>, { env = process.env, cwd = process.cwd() }: { env?: Env; cwd?: string } = {}): boolean {
   try {
     const file = toolName === 'NotebookEdit' ? input?.notebook_path : toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit' ? input?.file_path : undefined;

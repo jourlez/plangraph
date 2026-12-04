@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { drift } from '../lib/graph/drift.ts';
+import { drift, coverage } from '../lib/graph/drift.ts';
 import type { DriftInput } from '../lib/graph/drift.ts';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
 
@@ -18,6 +18,18 @@ const base = (): DriftInput => ({
 const codes = (i: DriftInput) => drift(i).map((f) => `${f.code} ${f.key}`);
 
 test('no observation, no drift', () => assert.deepEqual(drift(base()), []));
+test('coverage: fetched by status, linked through an xref, fetched only, xref not fetched, tasks with no key', () => {
+  const i: DriftInput = {
+    ...base(), tickets: [{ key: 'sp:p' }, { key: 'sp:p/1' }, { key: 'sp:p/2' }, { key: 'sp:p/3' }],
+    xrefs: [{ type: 'ticket', id: 'sp:p/1', sys: 'jira', xid: 'ABC-1' }, { type: 'ticket', id: 'sp:p/2', sys: 'jira', xid: 'ABC-9' }],
+    obs: [ob('ABC-1', { status: 'Done' }), ob('ABC-2', { status: 'Done' }), ob('ABC-3', {}), ob('ABC-4', { status: 'To Do' }, [], '2026-11-22', 'jira:other')],
+  };
+  assert.deepEqual(coverage(i), [
+    { sys: 'jira:acme', fetched: 3, byStatus: { Done: 2, '(none)': 1 }, linked: 1, fetchedOnly: 2, linkedNotFetched: 1, tasksWithoutKey: 1 },
+    { sys: 'jira:other', fetched: 1, byStatus: { 'To Do': 1 }, linked: 0, fetchedOnly: 1, linkedNotFetched: 2, tasksWithoutKey: 1 },
+  ]);
+  assert.deepEqual(coverage(base()), []);
+});
 test('DRIFT_ASSIGNEE: differs ignoring case; equal gives nothing; missing side gives nothing', () => {
   assert.deepEqual(codes({ ...base(), obs: [ob('T-1', { assignee: 'Ben' })] }), ['DRIFT_ASSIGNEE T-1']);
   assert.deepEqual(codes({ ...base(), obs: [ob('T-1', { assignee: 'ANA' })] }), []);
@@ -35,6 +47,12 @@ test('identity map: DRIFT_ASSIGNEE only when the ref resolves to a different per
 test('DRIFT_SPRINT: the last observed sprint id against the planned sprint number', () => {
   assert.deepEqual(codes({ ...base(), obs: [ob('T-1', { sprint: '1,3' })] }), ['DRIFT_SPRINT T-1']);
   assert.deepEqual(codes({ ...base(), obs: [ob('T-1', { sprint: '1,2' })] }), []);
+});
+test('DRIFT_SPRINT with a sprint name: the number the name ends with is compared, never the tracker id; a name with no number is not compared', () => {
+  assert.deepEqual(codes({ ...base(), obs: [ob('T-1', { sprint: '51', sprint_name: 'Sprint 2' })] }), []);
+  assert.deepEqual(codes({ ...base(), obs: [ob('T-1', { sprint: '51', sprint_name: 'Nugora - Sprint 2' })] }), []);
+  assert.deepEqual(codes({ ...base(), obs: [ob('T-1', { sprint: '51', sprint_name: 'Sprint 3' })] }), ['DRIFT_SPRINT T-1']);
+  assert.deepEqual(codes({ ...base(), obs: [ob('T-1', { sprint: '51', sprint_name: 'Backlog' })] }), []);
 });
 test('DRIFT_DONE: both directions, closed statuses compared case-insensitively', () => {
   assert.deepEqual(codes({ ...base(), obs: [ob('T-2', { status: 'done' })] }), ['DRIFT_DONE T-2']);

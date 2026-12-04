@@ -18,6 +18,8 @@ import { commands as integrationCmds } from '../src/commands/integrations.ts';
 import { commands as mapCmds } from '../src/commands/map.ts';
 import { commands as syncCmds } from '../src/commands/sync.ts';
 import { commands as idCmds } from '../src/commands/identity.ts';
+import { commands as idMapCmds } from '../src/commands/identity-map.ts';
+import { commands as queryCmds } from '../src/commands/queries.ts';
 import { commands as takeoverCmds } from '../src/commands/takeover.ts';
 import type { CommandMap } from '../src/registry.ts';
 import type { Runner } from '../lib/fetch/gh.ts';
@@ -43,7 +45,7 @@ function project() {
   const env = { ...outsideClaudeCode(), XDG_CONFIG_HOME: cfgHome, PLANGRAPH_MANAGED_DIR: managed };
   trust('jira:cloud-1234', env);
   const pages = ['jira-p1.http', 'jira-p2.http'].map(fx); let i = 0;
-  const runner: Runner = async () => ({ code: 0, out: pages[Math.min(i++, pages.length - 1)] as string, err: '' });
+  const runner: Runner = async (argv) => (String(argv.at(-1)).startsWith('/rest/api/3/field') ? { code: 0, out: 'HTTP/2.0 200 OK\n\n[]', err: '' } : { code: 0, out: pages[Math.min(i++, pages.length - 1)] as string, err: '' }); // the sprint field lookup answers a site with no Sprint field
   const out: string[] = [], data: unknown[] = [];
   const fetchDeps = { github: () => runner, atlassian: { tenant: () => 'cloud-1234', runner: async () => runner } };
   const ctx = { ...makeContext({ cwd: root, env, now: () => new Date('2026-11-26T00:00:00Z'), io: { out: (l: string) => out.push(l), err: () => {}, data: (d: unknown) => data.push(d), outBlock: (l: string[]) => out.push(...l) } as never }), fetchDeps } as never;
@@ -64,7 +66,7 @@ test('reproduction: a fetch of 3 issues leaves the 2-task plan as it was; the bu
   await p.call(integrationCmds, 'ingest plan', [PLAN_FILE]);
   await p.call(planCmds, 'maintain build');
   const before = { ...p.counts(), status: await p.statusLine() };
-  assert.deepEqual(before, { tickets: 3, people: 0, status: 'plangraph status | 3 tickets, 0 repos, 1 person' }); // the epic and the two tasks; ana (the schedule owner) is counted, no person file
+  assert.deepEqual(before, { tickets: 3, people: 0, status: 'plangraph status | 3 tickets (2 tasks, 1 epic), 0 repos, 1 person' }); // the epic and the two tasks; ana (the schedule owner) is counted, no person file
   await p.call(fetchCmds, 'ingest fetch');
   const afterFetch = { ...p.counts(), status: await p.statusLine() };
   await p.call(planCmds, 'maintain build');
@@ -83,6 +85,19 @@ test('ingest fetch says how many issues match a plan ticket, how many are not in
   assert.ok(out.includes('jira:cloud-1234: 3 item(s) (ok)'), out.join('\n'));
   assert.ok(out.includes('jira:acme: 3 fetched, 1 match a plan ticket, 2 not in the plan; the plan did not change (fetched issues are observations); next: plangraph maintain build, then plangraph check --drift'), out.join('\n'));
   assert.deepEqual((p.data[0] as { jira?: unknown }).jira, { fetched: 3, matched: 1, unmatched: 2 });
+});
+
+test('a fetch that finds nothing new says since when and how many observations the cache holds, not a bare "0 item(s)"', async () => {
+  const p = project();
+  await p.call(planCmds, 'setup init');
+  await p.call(fetchCmds, 'ingest fetch');
+  const wm = fs.readFileSync(path.join(p.dir, 'cache', 'jira_acme.cursor'), 'utf8').match(/"watermark":\s*"([^"]+)"/)?.[1];
+  assert.ok(wm, 'the first fetch wrote a watermark');
+  const empty: Runner = async () => ({ code: 0, out: 'HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n\r\n{"issues":[],"isLast":true}', err: '' });
+  (p.ctx as { fetchDeps: unknown }).fetchDeps = { github: () => empty, atlassian: { tenant: () => 'cloud-1234', runner: async () => empty } };
+  const out = await p.call(fetchCmds, 'ingest fetch');
+  assert.ok(out.includes(`jira:cloud-1234: 0 new since ${wm}; cache holds 3 (ok)`), out.join('\n'));
+  assert.ok(!out.some((l) => l.includes('0 item(s)')), out.join('\n'));
 });
 
 test('an issue whose key is a plan ticket key matches it directly', async () => {
@@ -121,7 +136,7 @@ test('the assignee of a fetched issue that matches no plan person surfaces as a 
   const out = await p.call(idCmds, 'identity', ['propose']);
   assert.equal(out[0], '0 proposed, 0 ambiguous, 1 unmatched');
   assert.ok(out.includes('jira:acme:Person One no match'), out.join('\n'));
-  assert.ok(out.includes('add the person, or map it: plangraph record link person REF PERSON'), out.join('\n'));
+  assert.ok(out.includes('add the person (plangraph record link person REF ID --name NAME), or map it: plangraph record link person REF PERSON'), out.join('\n'));
 });
 
 test('takeover reports the fetch with the plan-match counts on its fetch line', async () => {
@@ -139,4 +154,34 @@ test('drift: a bare `jira` xref (what a plan writes) matches the `jira:<alias>` 
   assert.deepEqual(drift({ ...base, xrefs: [x], obs: [ob('ABC-1', { assignee: 'Ben' })] }).map((f) => `${f.code} ${f.key}`), ['DRIFT_ASSIGNEE sp:a/1']);
   assert.deepEqual(drift({ ...base, xrefs: [x], obs: [ob('ABC-2', {})] }).map((f) => `${f.code} ${f.key}`), ['XREF_ORPHAN sp:a/1']);
   assert.deepEqual(drift({ ...base, xrefs: [x], obs: [] }), []); // no jira cache: nothing to compare
+});
+
+test('the ticket view of a tracked plan task shows the tracker key, status and assignee, and the person the assignee is mapped to', async () => {
+  const p = project();
+  await p.call(planCmds, 'setup init');
+  await p.call(integrationCmds, 'ingest plan', [PLAN_FILE]);
+  await p.call(fetchCmds, 'ingest fetch');
+  await p.call(planCmds, 'maintain build');
+  let text = (await p.call(queryCmds, 'ticket', ['sp:2026-12-01-two/1'])).join('\n');
+  assert.match(text, /tracker ABC-1 [^|\n]*Person One/, text);
+  assert.doesNotMatch(text, /Person One \(/, 'not mapped yet');
+  await p.call(idMapCmds, 'record link person', ['jira:acme:Person One', 'pone'], { name: 'Person One' });
+  text = (await p.call(queryCmds, 'ticket', ['sp:2026-12-01-two/1'])).join('\n');
+  assert.match(text, /Person One \(pone\)/, text);
+  assert.doesNotMatch((await p.call(queryCmds, 'ticket', ['sp:2026-12-01-two/2'])).join('\n'), /tracker /, 'an untracked task shows no tracker fragment');
+});
+
+test('a fetch that finds the Sprint field stores the sprint, and the ticket view shows it beside the assignee', async () => {
+  const p = project();
+  const SPRINT = 'com.pyxis.greenhopper.jira:gh-sprint';
+  const search = { issues: [{ key: 'ABC-1', fields: { summary: 'Parser', status: { name: 'In Progress' }, assignee: { displayName: 'Person One' }, updated: '2026-11-01T10:00:00.000+0000', customfield_10020: [{ id: 50, name: 'Sprint 2', state: 'closed' }, { id: 51, name: 'Sprint 3', state: 'active' }], issuelinks: [] } }], isLast: true };
+  const http = (b: unknown) => ({ code: 0, out: `HTTP/2.0 200 OK\nContent-Type: application/json\n\n${JSON.stringify(b)}`, err: '' });
+  const runner: Runner = async (argv) => (String(argv.at(-1)).startsWith('/rest/api/3/field') ? http([{ id: 'customfield_10020', name: 'Sprint', custom: true, schema: { type: 'array', custom: SPRINT } }]) : http(search));
+  (p.ctx as unknown as { fetchDeps: { atlassian: { runner: () => Promise<Runner> } } }).fetchDeps.atlassian.runner = async () => runner;
+  await p.call(planCmds, 'setup init');
+  await p.call(integrationCmds, 'ingest plan', [PLAN_FILE]);
+  await p.call(fetchCmds, 'ingest fetch');
+  await p.call(planCmds, 'maintain build');
+  const text = (await p.call(queryCmds, 'ticket', ['sp:2026-12-01-two/1'])).join('\n');
+  assert.match(text, /tracker ABC-1 In Progress, Person One, Sprint 3 \(active\)/, text);
 });

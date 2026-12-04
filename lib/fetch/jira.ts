@@ -5,7 +5,8 @@
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_ITEMS, httpGet, note } from './gh.ts';
 import type { Runner } from './gh.ts';
 
-const FIELDS = 'summary,status,assignee,updated,resolutiondate,issuelinks,sprint';
+const FIELDS = 'summary,status,assignee,updated,resolutiondate,issuelinks';
+const SPRINT_SCHEMA = 'com.pyxis.greenhopper.jira:gh-sprint', CUSTOM_ID = /^customfield_\d{1,9}$/; // the Sprint field is a custom field with an id that differs per site
 const KEY_RE = /^[A-Z][A-Z0-9]*-\d+$/;
 const OVERLAP_MS = 5 * 60 * 1000;
 const MAX_CHANGELOG_PAGES = 20;
@@ -15,7 +16,7 @@ const ms = (s: unknown): number => (typeof s === 'string' ? Date.parse(s) : NaN)
 
 interface JiraIssueRow { key: string; fields: Obj }
 interface TransitionObservation { xid: string; type: 'x-jira.transition'; fields: { from: string; to: string; at: string }; links: Array<{ rel: string; sys: string; xid: string }> }
-export interface JiraOpts { jql: string; watermark?: string; changelog?: readonly string[]; tenant?: string; maxItems?: number; maxBytes?: number }
+export interface JiraOpts { jql: string; watermark?: string; /** The Sprint custom field id (`customfield_10020`); looked up through /rest/api/3/field when absent. */ sprintField?: string; changelog?: readonly string[]; tenant?: string; maxItems?: number; maxBytes?: number }
 export interface JiraResult {
   status: 'ok' | 'retry-after' | 'capped' | 'aborted' | 'soft';
   /** Raw issues (the input of the `jira` provider), unique by key, sorted by key. */
@@ -23,27 +24,44 @@ export interface JiraResult {
   nextWatermark: string;
   /** A generic batch (`plangraph-ext-batch@1`) of status transitions, or null when no changelog was asked for. */
   transitions: { schema: 'plangraph-ext-batch@1'; sys: 'x-jira'; observations: TransitionObservation[] } | null;
+  /** The custom field the issues carry their sprints in, when the site has one. */
+  sprintField?: string;
   retryAfter?: number; error?: string; notes: string[];
 }
 const jqlTime = (t: number): string => new Date(t).toISOString().slice(0, 16).replace('T', ' '); // JQL: "yyyy-MM-dd HH:mm"
+
+/** The id of the site's Sprint field, found by its schema (a field's name can be changed); the lowest id when several carry it. Never throws; a failure is a note. */
+async function discoverSprintField(run: Runner, notes: string[]): Promise<string | undefined> {
+  const r = await httpGet(run, '/rest/api/3/field');
+  if (r.kind !== 'ok') { notes.push(`fetch jira: the sprint field list could not be read (${r.kind === 'soft' ? r.note : 'rate limited'}): sprints are not fetched`); return undefined; }
+  let j: unknown; try { j = JSON.parse(r.body); } catch { j = null; }
+  const ids = (Array.isArray(j) ? j : []).filter((f): f is Obj => isObj(f) && typeof f.id === 'string' && CUSTOM_ID.test(f.id) && isObj(f.schema) && f.schema.custom === SPRINT_SCHEMA).map((f) => f.id as string).sort((a, b) => Number(a.slice(12)) - Number(b.slice(12)));
+  return ids[0];
+}
 
 export async function fetchJira(run: Runner, o: JiraOpts): Promise<JiraResult> {
   const wm = o.watermark ?? '';
   const out: JiraResult = { status: 'ok', issues: [], nextWatermark: wm, transitions: null, notes: [] };
   const fail = (status: JiraResult['status'], n: string, extra: Partial<JiraResult> = {}): JiraResult => ({ ...out, status, issues: status === 'soft' || status === 'aborted' ? [] : out.issues, nextWatermark: status === 'soft' || status === 'aborted' ? wm : out.nextWatermark, notes: [...out.notes, n], ...extra });
+  let sprintField: string | undefined;
+  if (o.sprintField !== undefined && !CUSTOM_ID.test(o.sprintField)) out.notes.push('fetch jira: sprintField is not a custom field id such as customfield_10020: looked up instead');
+  else sprintField = o.sprintField;
   const base = typeof o.jql === 'string' ? o.jql.trim() : '';
   if (!base || /\border\s+by\b/i.test(base)) return fail('soft', 'fetch jira: give a JQL filter without ORDER BY (an unbounded or ordered query is refused)');
   const wms = wm ? ms(wm) : null;
   if (wm && !Number.isFinite(wms)) return fail('soft', 'fetch jira: the watermark is not a date');
   const jql = wms === null ? `${base} ORDER BY updated ASC` : `(${base}) AND updated >= "${jqlTime((wms as number) - OVERLAP_MS)}" ORDER BY updated ASC`;
   const maxItems = o.maxItems ?? DEFAULT_MAX_ITEMS, maxBytes = o.maxBytes ?? DEFAULT_MAX_BYTES;
+  if (sprintField === undefined) sprintField = await discoverSprintField(run, out.notes);
+  if (sprintField !== undefined) out.sprintField = sprintField;
+  const fieldList = sprintField === undefined ? FIELDS : `${FIELDS},${sprintField}`;
   const byKey = new Map<string, JiraIssueRow>(), tokens = new Set<string>();
   let bytes = 0, mark = wms ?? -Infinity, token = '';
   const watermark = (): string => (Number.isFinite(mark) ? new Date(mark).toISOString() : wm);
   const sync = (): void => { out.issues = [...byKey.values()].sort((a, b) => (a.key < b.key ? -1 : 1)); out.nextWatermark = watermark(); };
 
   for (;;) {
-    const q = new URLSearchParams({ jql, fields: FIELDS, maxResults: '100' });
+    const q = new URLSearchParams({ jql, fields: fieldList, maxResults: '100' });
     if (token) q.set('nextPageToken', token);
     const r = await httpGet(run, `/rest/api/3/search/jql?${q.toString()}`);
     if (r.kind === 'soft') return fail('soft', `fetch jira: ${r.note}`);

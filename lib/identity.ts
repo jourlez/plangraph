@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { assertInside, writeAtomicSafe } from './fsafe.ts';
 import { readCapped } from './jsonl.ts';
+import { oneLine } from './sanitize.ts';
 
 export interface IdentityMap { version: 1; byRef: Record<string, string> }
 export interface Proposal { ref: string; person: string; conf: 'exact' | 'fuzzy'; why: string }
@@ -46,6 +47,120 @@ export function proposeIdentities(observed: readonly { ref: string; display: str
     if (m && m.persons.length === 1) out.push({ ref: o.ref, person: m.persons[0] as string, conf: m.conf, why: m.why });
   }
   return out.sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
+}
+
+// ---------- deriving people from what the trackers and git show (no plan people needed) ----------
+export interface PersonGroup { id: string; name: string; refs: string[]; conf: 'name' | 'parts' | 'activity' }
+const BOT = /\[bot\]\s*$/i; // an automation author (dependabot[bot]) is not a person
+const cmpStr = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** The words of a display name: accents, case and punctuation dropped, original order kept. */
+const nameTokens = (s: string): string[] => s.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
+/** A name with the words sorted: "Rojas, Josué" and "josue rojas" are the same key. */
+export const normName = (s: string): string => nameTokens(s).sort().join(' ');
+/** `jira:eco:Ana` -> `jira:eco`; `git:ab12` -> `git`: two refs of one source are never merged by a looser rule. */
+const sourceOf = (ref: string): string => (ref.startsWith('git:') ? 'git' : ref.split(':').slice(0, 2).join(':'));
+
+/** Groups the observed displays (tracker assignees and git authors) into people. Tier 1: the same normalised name. Tier 2: a name of two or more
+ * words whose words are all in exactly one other name, and that other name fits only it, with no source in common (a longer and a shorter spelling
+ * of one person). Anything else stays separate: a fit that is not unique is never guessed, and one word alone never pairs. Sorted by name. */
+export function pairObserved(observed: readonly { ref: string; display: string }[]): PersonGroup[] {
+  interface G { key: string; tokens: string[]; refs: string[]; displays: { ref: string; display: string }[]; conf: 'name' | 'parts' }
+  const byKey = new Map<string, G>();
+  for (const o of observed) {
+    const tokens = nameTokens(o.display);
+    if (!tokens.length || BOT.test(o.display)) continue;
+    const key = normName(o.display);
+    const g = byKey.get(key) ?? { key, tokens, refs: [], displays: [], conf: 'name' as const };
+    if (!g.refs.includes(o.ref)) { g.refs.push(o.ref); g.displays.push({ ref: o.ref, display: o.display.trim() }); }
+    byKey.set(key, g);
+  }
+  let groups = [...byKey.values()];
+  const fits = (small: G, big: G): boolean => small !== big && small.tokens.length >= 2 && small.tokens.length < big.tokens.length && small.tokens.every((t) => big.tokens.includes(t))
+    && !small.refs.some((r) => big.refs.some((s) => sourceOf(r) === sourceOf(s)));
+  const merged = new Set<G>(), into = new Map<G, G>();
+  for (const small of groups) {
+    const bigs = groups.filter((b) => fits(small, b));
+    const big = bigs.length === 1 ? (bigs[0] as G) : null;
+    if (big && groups.filter((s) => fits(s, big)).length === 1 && !merged.has(big) && !into.has(big)) { merged.add(small); into.set(small, big); }
+  }
+  for (const [small, big] of into) { big.refs.push(...small.refs); big.displays.push(...small.displays); big.conf = 'parts'; }
+  groups = groups.filter((g) => !merged.has(g));
+  const label = (g: G): string => { const d = g.displays.filter((x) => !x.ref.startsWith('git:')); return ((d.length ? d : g.displays).map((x) => x.display).sort(cmpStr)[0]) as string; };
+  const slug = (ts: string[]): string => ts.join('-').replace(/[^a-z0-9-]+/g, '').replace(/^-+|-+$/g, '');
+  const firsts = new Map<string, number>();
+  for (const g of groups) { const f = slug([g.tokens[0] as string]); firsts.set(f, (firsts.get(f) ?? 0) + 1); }
+  const used = new Set<string>();
+  return groups.map((g) => {
+    const f = slug([g.tokens[0] as string]);
+    let id = f && firsts.get(f) === 1 ? f : slug(g.tokens) || 'person';
+    for (let n = 2; used.has(id); n++) id = `${slug(g.tokens) || 'person'}-${n}`;
+    used.add(id);
+    return { id, name: label(g), refs: [...g.refs].sort(cmpStr), conf: g.conf };
+  }).sort((a, b) => cmpStr(a.name.toLowerCase(), b.name.toLowerCase()) || cmpStr(a.id, b.id));
+}
+
+/** Moves identity-map entries from the plain-hash ref of an author to the keyed one (`legacy`: keyed ref to old ref). An entry already under the keyed ref wins.
+ * Returns the new map, or null when nothing moved. */
+export function migrateRefs(byRef: Readonly<Record<string, string>>, legacy: ReadonlyMap<string, string>): Record<string, string> | null {
+  const next: Record<string, string> = { ...byRef };
+  let moved = 0;
+  for (const [fresh, old] of legacy) {
+    if (!Object.hasOwn(next, old) || old === fresh) continue;
+    if (!Object.hasOwn(next, fresh)) next[fresh] = next[old] as string;
+    delete next[old]; moved++;
+  }
+  return moved ? next : null;
+}
+
+export interface ActivityLink { git: string; jira: string; hits: number; share: number }
+const MIN_HITS = 5, MIN_SHARE = 0.6, MIN_LEAD = 2;
+/** Pairs git authors with tracker assignees by what they did: an author whose commit messages name tickets mostly held by one assignee is that assignee.
+ * `activity` is author ref -> ticket key -> commits; `assignees` is ticket key -> the assignee's ref. At least 5 hits for the assignee, at least 60% of the
+ * author's hits on known tickets, and at least twice the runner-up. Sorted by author ref. */
+export function pairByActivity(activity: Readonly<Record<string, Readonly<Record<string, number>>>>, assignees: ReadonlyMap<string, string>): ActivityLink[] {
+  const out: ActivityLink[] = [];
+  for (const git of Object.keys(activity).sort()) {
+    const tally = new Map<string, number>();
+    for (const [key, n] of Object.entries(activity[git] as Record<string, number>)) { const who = assignees.get(key); if (who) tally.set(who, (tally.get(who) ?? 0) + n); }
+    const ranked = [...tally].sort((a, b) => b[1] - a[1] || cmpStr(a[0], b[0])), total = [...tally.values()].reduce((a, b) => a + b, 0);
+    const top = ranked[0], second = ranked[1]?.[1] ?? 0;
+    if (top && top[1] >= MIN_HITS && top[1] / total >= MIN_SHARE && top[1] >= MIN_LEAD * second) out.push({ git, jira: top[0], hits: top[1], share: Math.round((top[1] / total) * 1000) / 1000 });
+  }
+  return out;
+}
+
+/** pairObserved, then each activity link joins the git author's group to the assignee's group (conf `activity`). A link is skipped when the author's group
+ * already holds a tracker ref (its name pointed at someone else): two signals that disagree are never resolved by guessing. */
+export function deriveGroups(observed: readonly { ref: string; display: string }[], links: readonly ActivityLink[]): PersonGroup[] {
+  const groups = pairObserved(observed);
+  for (const l of links) {
+    const from = groups.find((g) => g.refs.includes(l.git)), to = groups.find((g) => g.refs.includes(l.jira));
+    if (!from || !to || from === to || from.refs.some((r) => !r.startsWith('git:')) || to.refs.some((r) => r === l.git)) continue;
+    to.refs = [...to.refs, ...from.refs].sort(cmpStr); to.conf = 'activity';
+    groups.splice(groups.indexOf(from), 1);
+  }
+  return groups;
+}
+
+export interface IdentityQuestion { id: string; text: string }
+/** What setup takeover asks the owner about people. Each unmapped ref gets the confirm, pick or add question it always had; what matches no plan person
+ * and pairs with another ref (or is a git author) becomes one question for a derived person. The command in a question never holds a name: the
+ * name is shown in the sentence only, one line, and the command says NAME. */
+export function identityQuestions(observed: readonly { ref: string; display: string }[], people: readonly PersonLike[], map: IdentityMap, links: readonly ActivityLink[] = []): IdentityQuestion[] {
+  const obs = observed.filter((o) => map.byRef[o.ref] === undefined);
+  const props = new Map(proposeIdentities(obs, people).map((p) => [p.ref, p]));
+  const amb = new Set(obs.filter((o) => !props.has(o.ref) && (matchIdentity(o.display, people)?.persons.length ?? 0) > 1).map((o) => o.ref));
+  const rest = obs.filter((o) => !props.has(o.ref) && !amb.has(o.ref));
+  const groups = deriveGroups(rest, links).filter((g) => g.refs.length > 1 || g.refs.some((r) => r.startsWith('git:')));
+  const grouped = new Set(groups.flatMap((g) => g.refs));
+  const out: IdentityQuestion[] = [];
+  for (const o of obs) {
+    if (grouped.has(o.ref)) continue;
+    const p = props.get(o.ref), r = oneLine(o.ref, 120);
+    out.push({ id: `identity:${r}`, text: p ? `confirm ${r} is ${oneLine(p.person, 60)} (${p.conf}, ${p.why}): plangraph record link person REF PERSON` : amb.has(o.ref) ? `${r} matches several people: pick one with plangraph record link person REF PERSON` : `${r} matches no plan person: add it with plangraph record link person REF ID --name NAME, or map it with plangraph record link person REF PERSON` });
+  }
+  for (const g of groups) out.push({ id: `identity:person:${g.id}`, text: `add person ${g.id} (${oneLine(g.name, 80)}, ${g.conf}) with ${g.refs.map((r) => oneLine(r, 120)).join(' ')}: plangraph record link person REF ${g.id} --name NAME, once per ref` });
+  return out.sort((a, b) => cmpStr(a.id, b.id));
 }
 
 const target = (dir: string, file?: string): string => { const f = file ?? path.join(dir, IDENTITY_FILE); assertInside(dir, f); return f; };

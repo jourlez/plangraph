@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { makeRepo, gitEnv, ANA, BEN } from './gitrepo.ts';
 import { normalizeGolden } from './plan-dir.ts';
+import { seedKey } from './git-key.ts';
 
 export const PLAN_PATH = 'docs/superpowers/plans/2026-01-05-widget-export.md';
 export const PLAN_TEXT = `# Widget Export Implementation Plan
@@ -56,7 +57,7 @@ export function makeProject(): { dir: string; home: string; cleanup(): void } {
   return { dir: repo.dir, home, cleanup: () => fs.rmSync(base, { recursive: true, force: true }) };
 }
 
-export const docsEnv = (home: string): NodeJS.ProcessEnv => ({
+export const docsEnv = (home: string): NodeJS.ProcessEnv => (seedKey(path.join(home, 'data')), {
   ...gitEnv(), PATH: process.env.PATH, HOME: home, CLAUDE_PLUGIN_DATA: path.join(home, 'data'), LC_ALL: 'C', TZ: 'UTC', NO_COLOR: '1', PLANGRAPH_DIR: '', SOURCE_DATE_EPOCH: '1795305600', PLANGRAPH_STRICT_OUT: '1',
 });
 export const normalizeDoc = (text: string, dir: string): string => normalizeGolden(text.split(dir).join('<repo>')).replace(/(fresh: index )[0-9a-f]{8}/g, '$1<FP>').replace(/\s+$/, '');

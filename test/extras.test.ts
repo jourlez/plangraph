@@ -51,7 +51,7 @@ function fixture(): string {
 
 test('loadExtras returns every kind in sorted, library-ready shapes', () => {
   const d = fixture(), x = loadExtras({ dir: d, root: d });
-  assert.deepEqual(Object.keys(x), ['requirements', 'decisions', 'repos', 'teams', 'events', 'modules', 'links', 'xrefs']);
+  assert.deepEqual(Object.keys(x), ['people', 'requirements', 'decisions', 'repos', 'teams', 'events', 'modules', 'links', 'xrefs']);
   assert.deepEqual(x.requirements.map((r) => r.id), ['R-1', 'R-2', 'R-3']);
   const r1 = x.requirements[0];
   assert.deepEqual(r1, { id: 'R-1', text: 'first', status: 'accepted', kind: 'ears', priority: 'high', source: 'docs/s.md', acceptance: ['x', 'y'], satisfiedBy: ['T-1', 'T-2'], state: 'proposed' });

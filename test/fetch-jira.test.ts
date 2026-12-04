@@ -10,6 +10,7 @@ const load = (n: string): string => fs.readFileSync(new URL(`./fixtures/fetch/${
 function rec(steps: Array<string | Error | { code: number; out: string; err: string }>): { run: Runner; calls: string[][] } {
   const calls: string[][] = []; let i = 0;
   const run: Runner = async (argv) => {
+    if ((argv.at(-1) ?? '').startsWith('/rest/api/3/field')) return { code: 0, out: 'HTTP/2.0 200 OK\n\n[]', err: '' }; // the sprint field lookup: a site with no Sprint field; not one of the recorded steps
     calls.push([...argv]);
     const s = steps[Math.min(i++, steps.length - 1)];
     if (s instanceof Error) throw s;
@@ -132,4 +133,58 @@ test('caps are enforced and reported', async () => {
   const bytes = await fetchJira(rec(['jira-p1.http', 'jira-p2.http']).run, { ...base, maxBytes: 300 });
   assert.equal(bytes.status, 'capped');
   assert.ok(bytes.notes.some((n) => n.includes('fetch.max_bytes')));
+});
+
+// ---- the Sprint field: a custom field Jira names by id (customfield_NNNNN); found by its schema, asked for by id, stored with its name and state ----
+const SPRINT_SCHEMA = 'com.pyxis.greenhopper.jira:gh-sprint';
+const http = (status: string, body: unknown): { code: number; out: string; err: string } => ({ code: 0, out: `HTTP/2.0 ${status}\nContent-Type: application/json\n\n${JSON.stringify(body)}`, err: '' });
+const FIELD_LIST = [{ id: 'summary', name: 'Summary', custom: false }, { id: 'customfield_10021', name: 'Sprint (copy)', custom: true, schema: { type: 'array', custom: 'other' } }, { id: 'customfield_10020', name: 'Sprint', custom: true, schema: { type: 'array', items: 'string', custom: SPRINT_SCHEMA, customId: 10020 } }];
+const ISSUES = { issues: [{ key: 'ABC-1', fields: { summary: 'Parser', status: { name: 'To Do' }, updated: '2026-11-01T10:00:00.000+0000', customfield_10020: [{ id: 50, name: 'Sprint 2', state: 'closed' }, { id: 51, name: 'Sprint 3', state: 'active' }], issuelinks: [] } }], isLast: true };
+function byPath(answers: { field?: ReturnType<typeof http>; search: ReturnType<typeof http> }): { run: Runner; calls: string[] } {
+  const calls: string[] = [];
+  const run: Runner = async (argv) => { const p = argv.at(-1) ?? ''; calls.push(p); return p.startsWith('/rest/api/3/field') ? (answers.field ?? http('404 Not Found', {})) : answers.search; };
+  return { run, calls };
+}
+
+test('the Sprint field is found by its schema, asked for by its id instead of a field named sprint, and reported', async () => {
+  const { run, calls } = byPath({ field: http('200 OK', FIELD_LIST), search: http('200 OK', ISSUES) });
+  const r = await fetchJira(run, base);
+  assert.equal(r.status, 'ok');
+  assert.equal(r.sprintField, 'customfield_10020');
+  assert.equal(calls[0], '/rest/api/3/field');
+  const fields = (new URLSearchParams(calls[1]?.split('?')[1] ?? '').get('fields') ?? '').split(',');
+  assert.ok(fields.includes('customfield_10020'), fields.join());
+  assert.ok(!fields.includes('sprint'), 'no field literally named sprint');
+  assert.equal(((r.issues[0]?.fields.customfield_10020 ?? []) as unknown[]).length, 2);
+});
+
+test('a configured sprintField skips the lookup; one that is not a custom field id is ignored with a note', async () => {
+  const a = byPath({ search: http('200 OK', ISSUES) });
+  const r = await fetchJira(a.run, { ...base, sprintField: 'customfield_10020' });
+  assert.equal(r.sprintField, 'customfield_10020');
+  assert.equal(a.calls.length, 1);
+  const b = byPath({ field: http('200 OK', FIELD_LIST), search: http('200 OK', ISSUES) });
+  const bad = await fetchJira(b.run, { ...base, sprintField: 'sprint;drop' });
+  assert.equal(bad.sprintField, 'customfield_10020', 'falls back to the lookup');
+  assert.ok(bad.notes.some((n) => /sprintField/.test(n)));
+});
+
+test('no Sprint field, or a field list that cannot be read, never fails the fetch', async () => {
+  const none = byPath({ field: http('200 OK', [{ id: 'summary', name: 'Summary', custom: false }]), search: http('200 OK', ISSUES) });
+  const r1 = await fetchJira(none.run, base);
+  assert.equal(r1.status, 'ok'); assert.equal(r1.sprintField, undefined);
+  assert.deepEqual(r1.notes, [], 'a site without sprints (a Kanban board) is not worth a note on every fetch');
+  const denied = byPath({ field: http('403 Forbidden', {}), search: http('200 OK', ISSUES) });
+  const r2 = await fetchJira(denied.run, base);
+  assert.equal(r2.status, 'ok'); assert.equal(r2.sprintField, undefined);
+  assert.ok(r2.notes.some((n) => /sprint field list/i.test(n)));
+  const junk = byPath({ field: http('200 OK', { not: 'a list' }), search: http('200 OK', ISSUES) });
+  assert.equal((await fetchJira(junk.run, base)).sprintField, undefined);
+});
+
+test('the jira provider stores the sprint id, name and state when given the field', () => {
+  const b = PROVIDERS.jira?.normalize({ issues: ISSUES.issues.map((i) => ({ key: i.key, fields: i.fields })), sprintField: 'customfield_10020' }, { tenant: 'acme', now: '2026-11-26', prev: null });
+  const o = b?.observations[0] as { fields?: unknown } | undefined;
+  const f = (typeof o?.fields === 'string' ? JSON.parse(o.fields) : o?.fields ?? {}) as Record<string, string>;
+  assert.equal(f.sprint, '50,51'); assert.equal(f.sprint_name, 'Sprint 3'); assert.equal(f.sprint_state, 'active');
 });

@@ -5,7 +5,7 @@
 // never offered to `setup trust`: the alias problem and the connect or approve command are printed instead (accessHint). Network errors, rate limits and bad answers change no file and exit 0 (--strict: exit 1). Caps (fetch.max_items, fetch.max_bytes) are
 // reported, never silent. Tracker text is never printed here: only counts, codes and capped, scrubbed notes. `sync` stays the compare-only report.
 //
-// Config read: fetch.github ["owner/repo"], fetch.confluence { space: "<numeric id>", labels: [..] }, fetch.jira { changelog: true },
+// Config read: fetch.github ["owner/repo"], fetch.confluence { space: "<numeric id>", labels: [..] }, fetch.jira { changelog: true, sprint_field: "customfield_10020" (optional: the Sprint custom field is otherwise looked up by its schema) },
 // jira.tenant (the alias the observations are filed under; its host and query come from the user's registry, resolveTenant), jira.jql (a
 // committed fallback when the alias sets none), fetch.max_items, fetch.max_bytes.
 import fs from 'node:fs';
@@ -42,6 +42,11 @@ const note = (s: unknown): string => oneLine(scrub(String(s)), 200);
 const rowKey = (r: Record<string, unknown>): string => `${String(r.sys)}\0${String(r.xid)}`;
 
 /** Merge observations into cache/<file>.jsonl (upsert on sys and xid), the same cache `import` writes: git-ignored, 0600, canonical order. */
+/** The observations a cache file holds (its non-empty lines), or null when it is absent or unreadable. */
+function cacheRows(ctx: Ctx, file: string): number | null {
+  try { return readCapped(path.join(ctx.dir, 'cache', `${file}.jsonl`), 64 * 1024 * 1024, { follow: false }).split('\n').filter((l) => l.trim() !== '').length; } catch { return null; }
+}
+
 async function mergeCache(ctx: Ctx, file: string, fresh: readonly Observation[], day: string): Promise<void> {
   const { OBS_COLUMNS, obsProblem, MAX_OBSERVATIONS } = await import('../../lib/graph/provider.ts');
   const cache = path.join(ctx.dir, 'cache'), f = path.join(cache, `${file}.jsonl`);
@@ -152,8 +157,11 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
     const named = isAliasName(alias) ? alias : '<name>'; // a validated alias name is the only repository text printed
     say(h !== null && !h.startsWith('plangraph setup trust') ? h : `plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias ${named}`);
   };
-  const report = (target: string, status: string, n: number, notes: readonly string[]): void => {
-    say(`${oneLine(target, 120)}: ${n} item(s) (${status})`);
+  // `since`: the watermark the fetch started from, with the cache file it merges into. A fetch that read nothing from an incremental
+  // cursor says so ("0 new since W; cache holds N") instead of "0 item(s)", which reads like an empty result.
+  const report = (target: string, status: string, n: number, notes: readonly string[], since?: { watermark: string; file: string }): void => {
+    const held = n === 0 && since?.watermark ? cacheRows(ctx, since.file) : null;
+    say(held === null ? `${oneLine(target, 120)}: ${n} item(s) (${status})` : `${oneLine(target, 120)}: 0 new since ${oneLine(since?.watermark, 40)}; cache holds ${held} (${status})`);
     for (const t of notes.slice(0, 10)) say(note(t));
     if (notes.some((t) => /fetch\.max_(items|bytes) \d+ reached/.test(t))) capped = true;
   };
@@ -199,16 +207,17 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
       const target = `jira:${tenant}`, sysName = `jira:${alias}`, cur = full ? null : readCursor(ctx.dir, sysName, tracked);
       const changelog = isObj(fetchCfg.jira) && fetchCfg.jira.changelog === true
         ? openStore(ctx).readKind('ticket', { defaults: false }).map((t) => String(t.key)).filter((k) => KEY_RE.test(k)).sort().slice(0, MAX_CHANGELOG_KEYS) : undefined;
-      const res = await fetchJira(await deps.atlassian.runner(jiraProof), { jql, ...(cur?.watermark ? { watermark: cur.watermark } : {}), tenant: alias, ...(changelog ? { changelog } : {}), maxItems, maxBytes });
+      const configured = isObj(fetchCfg.jira) && typeof fetchCfg.jira.sprint_field === 'string' ? fetchCfg.jira.sprint_field : undefined; // fetch.jira.sprint_field: the Sprint custom field id, when the site cannot be asked
+      const res = await fetchJira(await deps.atlassian.runner(jiraProof), { jql, ...(configured !== undefined ? { sprintField: configured } : {}), ...(cur?.watermark ? { watermark: cur.watermark } : {}), tenant: alias, ...(changelog ? { changelog } : {}), maxItems, maxBytes });
       if (res.status === 'soft' || res.status === 'aborted') fail(`${target}: ${res.notes.map(note).join('; ')}`);
       else {
         if (res.status === 'retry-after') failed++;
-        const obs = res.issues.length ? await normalize('jira', { issues: res.issues }, alias, day) : [];
+        const obs = res.issues.length ? await normalize('jira', { issues: res.issues, ...(res.sprintField ? { sprintField: res.sprintField } : {}) }, alias, day) : [];
         if (obs.length) await mergeCache(ctx, 'jira', obs, day);
         const tr = res.transitions?.observations.length ? await normalize('generic', res.transitions, alias, day) : [];
         if (tr.length) await mergeCache(ctx, 'generic', tr, day);
         writeCursor(ctx.dir, { sys: sysName, watermark: res.nextWatermark, etag: '', page: '', at }, tracked);
-        report(target, res.status, obs.length, res.notes);
+        report(target, res.status, obs.length, res.notes, { watermark: cur?.watermark ?? '', file: 'jira' });
         // A fetch writes observations, never tickets: say how many the plan already holds and how to see them against it
         const m = planMatch(ctx, obs.map((o) => o.xid), alias);
         jiraMatch = m;
