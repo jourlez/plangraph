@@ -56,7 +56,15 @@ async function links(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
   const cfg = ctx.config() as { project_keys?: unknown; history?: { window_days?: unknown } };
   const fromCfg = Array.isArray(cfg.project_keys) ? cfg.project_keys.filter((k): k is string => typeof k === 'string') : [];
-  const keys = new Set(fromCfg.length ? fromCfg : [...tickets].map((k) => k.replace(/-\d+$/, '')));
+  // A tracker key (ECO-123) cited in a commit is a plan task through the xref that names it (the lowest plan key wins, as resolveKey does); its prefix is a key prefix too.
+  const tracked = new Map<string, string>();
+  for (const x of store.readKind('xref', { defaults: false })) {
+    const id = str(x.id), xid = str(x.xid);
+    if (x.type !== 'ticket' || !id || !xid || !tickets.has(id)) continue;
+    const o = tracked.get(xid);
+    if (o === undefined || id < o) tracked.set(xid, id);
+  }
+  const keys = new Set([...(fromCfg.length ? fromCfg : [...tickets].map((k) => k.replace(/-\d+$/, ''))), ...[...tracked.keys()].map((k) => k.replace(/-\d+$/, ''))]);
   const win = Number.isSafeInteger(cfg.history?.window_days) && (cfg.history?.window_days as number) > 0 ? (cfg.history?.window_days as number) : 365;
 
   const { readLinkCommits } = await import('../../lib/history/git.ts');
@@ -80,17 +88,22 @@ async function links(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const old = store.readKind('link', { defaults: false });
   const has = (from: string, to: string): boolean => old.some((l) => l.rel === 'touches' && l.from === from && l.to === to);
   const add = [] as Array<Record<string, unknown>>;
-  let unknown = 0;
+  let unknown = 0, already = 0;
+  const planKey = (k: string): string | undefined => (tickets.has(k) ? k : tracked.get(k));
   for (const l of res.links) {
-    if (!tickets.has(l.key)) { unknown++; continue; }
-    if (has(l.key, l.repo) || add.some((a) => a.from === l.key && a.to === l.repo)) continue;
+    const key = planKey(l.key);
+    if (key === undefined) { unknown++; continue; }
+    if (has(key, l.repo) || add.some((a) => a.from === key && a.to === l.repo)) { already++; continue; }
     const why = oneLine([...l.sources, ...l.prs.map((n) => `pr ${n}`)].join('+'), 60);
-    add.push({ from: l.key, from_type: 'ticket', rel: 'touches', to: l.repo, to_type: 'repo', attrs: { conf: Math.round(l.conf * 100) / 100, why } });
+    add.push({ from: key, from_type: 'ticket', rel: 'touches', to: l.repo, to_type: 'repo', attrs: { conf: Math.round(l.conf * 100) / 100, why } });
   }
   if (add.length) store.addRows('link', add, { precheck: true }); // a delta under the store lock: a link another writer added meanwhile is kept
-  const lows = res.low.filter((l) => tickets.has(l.key));
+  const lows = res.low.filter((l) => planKey(l.key) !== undefined);
   unknown += res.low.length - lows.length;
-  ctx.io.out(`linked ${add.length} ticket(s) to ${oneLine(target, 80)} from ${commits.length} commits and ${prs.length} pull requests`);
+  const { linkEvidence } = await import('../../lib/history/link.ts');
+  const cited = commits.filter((c) => linkEvidence({ commit: c.message }, keys).length > 0).length;
+  ctx.io.out(`linked ${add.length} new, ${already} already linked to ${oneLine(target, 80)} from ${commits.length} commits and ${prs.length} pull requests`);
+  ctx.io.out(`${cited} of ${commits.length} commits cite a ticket key`);
   for (const l of lows.slice(0, MAX_LINES)) ctx.io.out(`LOW_CONF ${oneLine(l.key, 40)} ${oneLine(l.repo, 80)} ${Math.round(l.conf * 100) / 100} (${l.sources.join('+')})`);
   if (lows.length > MAX_LINES) ctx.io.out(`truncated ${lows.length - MAX_LINES} LOW_CONF line(s)`);
   if (unknown) ctx.io.out(`${unknown} key(s) not in the plan skipped`);
