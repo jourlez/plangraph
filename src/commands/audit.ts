@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped } from '../../lib/jsonl.ts';
 import { openStore } from '../../lib/planstore.ts';
-import { oneLine, sanitizeText, fence, guardOutput } from '../../lib/sanitize.ts';
+import { oneLine, sanitizeText, fence, guardOutput, ident } from '../../lib/sanitize.ts';
 import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
 import { checkRef, checkRepoPath } from '../../lib/gitsafe.ts';
 import { CUR, KEY_RE, isTicketKey, MAX_DATA, needBrain, usage, dataError, readJsonInput, loadJiraSnap, jiraErrors, refuseWrite, fenceLines } from './shared.ts';
@@ -37,14 +37,27 @@ async function staleSetup(ctx: Ctx, args: Args<StaleValues>) {
   const cfg = ctx.config(), model = loadModel(ctx.dir, { config: cfg }), v = args.values;
   let ref: string; try { ref = S.resolveRef(cfg as { default_ref?: unknown }, v.ref); } catch (e) { gitErrors(e); } // config.json's default_ref sits in PlanConfig's index signature: lib/model.ts does not name it (concern)
   const jira = (v.jira !== undefined ? await loadJiraSnap(v.jira) : undefined) as Record<string, JiraSnapEntry> | undefined; // every LegacyIssue field fits the looser JiraSnapEntry (the interface only lacks an implicit index signature)
-  const [reqRows, linkRows, xrefRows] = openStore(ctx).readKinds(['requirement', 'link', 'xref'], { defaults: false }) as [Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[]]; // one array per kind asked
+  const [stored, linkRows, xrefRows] = openStore(ctx).readKinds(['requirement', 'link', 'xref'], { defaults: false }) as [Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[]]; // one array per kind asked
+  // 2.7.0: the specs on disk, not only what the last `ingest requirements` stored: each source spec is re-read and parsed in memory and its text
+  // laid over the stored rows of the same id (nothing written). `specsChanged`: specs whose ids no longer match the store (the callers that judge
+  // or stamp criteria refuse with exit 1).
+  const { overlaySpecs, criteriaOptsOf } = await import('../../lib/ingest/requirements.ts'), { MAX_DOC_BYTES } = await import('../../lib/ingest/adr.ts');
+  const readSpec = (file: string): string | null => { try { return readCapped(assertInside(ctx.root, path.join(ctx.root, checkRepoPath(file))), MAX_DOC_BYTES + 1); } catch { return null; } }; // a stored source is data: a repo path inside the root, else not read
+  const { rows: reqRows, changed: specsChanged } = overlaySpecs(stored, readSpec, criteriaOptsOf((cfg as { requirements?: unknown }).requirements));
   const criteria = reqRows.some((r) => typeof r.ref === 'string' && r.ref !== ''); // a project without criteria gets no `fp_reqs` stamps at all (no churn)
   const deps = { ...S.gitDeps(ctx.root, ref, { jira } as GitDepsExtra), ...(criteria ? { reqTexts: S.reqTextDep(reqRows, linkRows) } : {}) }; // a fresh instance per command: it caches git reads; gitDeps reads `extra.jira || null`, so an undefined jira acts as an absent one. reqTexts: the criteria each ticket satisfies (the `reqs` input, 2.4.0)
   const sopts = { ref, heading: cfg.ref_heading, rulesVersion: cfg.brain_rules_version, full: Boolean(v.full) } as StaleOpts; // ref_heading is config text: computeStale uses `heading || DEFAULT_HEADING` and compileHeading refuses a non-string (StaleOpts.heading should be unknown, concern)
-  return { S, model, cfg, ref, jira, deps, sopts, reqRows, linkRows, xrefRows };
+  return { S, model, cfg, ref, jira, deps, sopts, reqRows, linkRows, xrefRows, specsChanged };
+}
+/** The refusal when a spec's ids no longer match the stored ones: the line, then the spec files (repo paths from the store: data). */
+function specsChangedLines(ctx: Ctx, files: readonly string[]): number {
+  ctx.io.out('spec changed ids: run ingest requirements');
+  for (const f of files.slice(0, 20)) ctx.io.out(`  ${ident(f, 200)}`);
+  if (files.length > 20) ctx.io.out(`  ... ${files.length - 20} more`);
+  return 1;
 }
 async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact?: boolean; verbose?: boolean }>): Promise<number> {
-  const { S, model, ref, jira, deps, sopts, reqRows, linkRows, xrefRows } = await staleSetup(ctx, args);
+  const { S, model, ref, jira, deps, sopts, reqRows, linkRows, xrefRows, specsChanged } = await staleSetup(ctx, args);
   let lines: string[] = [];
   try {
     const res = S.computeStale(model, model.refs, deps, sopts);
@@ -53,6 +66,7 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
     ctx.io.outBlock(lines);
   } catch (e) { gitErrors(e); }
   if (!args.values.impact) return 0;
+  if (specsChanged.length) return specsChangedLines(ctx, specsChanged); // criteria under new ids cannot be compared with their stamps
   // --impact: the change-impact report, read-only, exit 0 whatever it finds (a changed requirement is normal work, not an error)
   const { changeImpact } = await import('../../lib/impact.ts'), { impactLines } = await import('./impact-io.ts');
   const report = changeImpact({ refs: model.refs as unknown as Record<string, unknown>[], requirements: reqRows, links: linkRows, xrefs: xrefRows, epicOf: (k) => model.tickets.get(k)?.epic || undefined, consumers: (k) => model.cons.get(k) ?? [] }); // refs rows passed lib/schema's refs check on load; cons leaves ignored link kinds out
@@ -67,7 +81,8 @@ async function refsUpdate(ctx: Ctx, args: Args<StaleValues>): Promise<number> {
   const keys = args.positionals.filter(isTicketKey);
   // keys given but none is a ticket key: an error with nothing written, never "all tickets" (an empty list means all only when no key was given)
   if (args.positionals.length && !keys.length) throw usage(noKeys(args.positionals.length));
-  const { S, model, ref, deps, sopts } = await staleSetup(ctx, args);
+  const { S, model, ref, deps, sopts, specsChanged } = await staleSetup(ctx, args);
+  if (specsChanged.length) return specsChangedLines(ctx, specsChanged); // stamping now would record the old ids: nothing written
   let r: ReturnType<typeof S.refsUpdate>, commit: string;
   try { commit = deps.commit(ref); r = S.refsUpdate(model, model.refs, deps, { ...sopts, commit }, keys.length ? keys : null); } catch (e) { gitErrors(e); }
   openStore(ctx).writeKind('ref', r.rows, { precheck: true });

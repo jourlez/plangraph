@@ -16,14 +16,47 @@ import { atxHeading } from './heading.ts';
 
 /** `ref` is set on problems about one criterion (a valid ref, so printable as is): ID_COLLISION, EMPTY_TEXT and RANGE_ROW; on BAD_REF it is the
  * id-shaped token the pattern refused (letters, digits, `.` and `-` only, at most 64 characters). */
-interface RequirementsProblem { code: IngestProblem['code'] | 'NO_CRITERIA' | 'BAD_PATTERN' | 'BAD_REF' | 'DUP_REF' | 'ID_COLLISION' | 'EMPTY_TEXT' | 'HEADING_NEAR_MISS' | 'CRITERIA_TAKEN' | 'RANGE_ROW'; message: string; ref?: string }
+interface RequirementsProblem { code: IngestProblem['code'] | 'NO_CRITERIA' | 'BAD_PATTERN' | 'BAD_REF' | 'DUP_REF' | 'ID_COLLISION' | 'EMPTY_TEXT' | 'HEADING_NEAR_MISS' | 'CRITERIA_TAKEN' | 'RANGE_ROW' | 'NOT_TRACKED'; message: string; ref?: string; untracked?: Untracked }
+/** NOT_TRACKED (2.7.0): the id-shaped lines under one heading that no tracked kind read (raw heading text: untrusted, fence it to print). */
+export interface Untracked { heading: string; count: number; first: string; last: string }
 /** criteriaHeading: true when a heading matched the criteria heading pattern (the document has a criteria section, read or not). */
-export interface RequirementsResult { nodes: Node[]; problems: RequirementsProblem[]; criteriaHeading?: true }
-/** Where numbered criteria live and how their ids look. Both are regex sources, compiled once; a bad one falls back to the default. */
-export interface CriteriaOpts { headingPattern?: string; idPattern?: string }
+/** untracked: the NOT_TRACKED problems (2.7.0), one per heading, apart from `problems` so callers that judge a document by its problems are unchanged. */
+export interface RequirementsResult { nodes: Node[]; problems: RequirementsProblem[]; untracked?: RequirementsProblem[]; criteriaHeading?: true }
+/** Where numbered criteria live and how their ids look. Both are regex sources, compiled once; a bad one falls back to the default.
+ * `extra` (config `requirements.extra`, 2.7.0): more sections read as criteria, `[{ heading, id_pattern, scope }]` with `heading` and `id_pattern`
+ * regex sources (the heading matched whole, any case, as the criteria heading) and `scope` `"cross-cutting"` or null. Config data: each entry is
+ * checked here, a bad one is skipped with BAD_PATTERN. */
+export interface CriteriaOpts { headingPattern?: string; idPattern?: string; extra?: unknown }
+/** The criteria options of config.json's `requirements` section (config text: only strings count for the patterns; `extra` is checked by the parser). */
+export function criteriaOptsOf(sec: unknown): CriteriaOpts {
+  if (sec === null || typeof sec !== 'object' || Array.isArray(sec)) return {};
+  const o = sec as { criteria_heading?: unknown; id_pattern?: unknown; extra?: unknown };
+  return { ...(typeof o.criteria_heading === 'string' ? { headingPattern: o.criteria_heading } : {}), ...(typeof o.id_pattern === 'string' ? { idPattern: o.id_pattern } : {}), ...(o.extra !== undefined ? { extra: o.extra } : {}) };
+}
+/** A line that starts with an id-shaped token (a table row, a bullet or a plain line): reported as NOT_TRACKED when no tracked kind reads it. */
+const UNTRACKED = /^\|?\s*[-*]?\s*\**([A-Z]{1,5}-?\d+)/;
+const EXTRA_MAX = 20;
+type Section = { idRe: RegExp; nearRe: RegExp; scope?: 'cross-cutting' };
+/** The usable entries of `requirements.extra`; each bad one is reported by its index only (never its value) and skipped. */
+function compileExtra(extra: unknown, problems: RequirementsProblem[]): Array<Section & { head: RegExp }> {
+  if (extra === undefined || extra === null) return [];
+  if (!Array.isArray(extra)) { problems.push({ code: 'BAD_PATTERN', message: 'requirements.extra is not a list: ignored' }); return []; }
+  const out: Array<Section & { head: RegExp }> = [];
+  for (const [i, e] of extra.slice(0, EXTRA_MAX).entries()) {
+    const x = e !== null && typeof e === 'object' && !Array.isArray(e) ? e as { heading?: unknown; id_pattern?: unknown; scope?: unknown } : null;
+    const usable = (p: unknown, flags: string): p is string => typeof p === 'string' && p.length > 0 && p.length <= PATTERN_MAX && regexSafe(p, flags);
+    if (!x || !usable(x.heading, 'i') || !usable(x.id_pattern, '') || (x.scope !== undefined && x.scope !== null && x.scope !== 'cross-cutting')) { problems.push({ code: 'BAD_PATTERN', message: `requirements.extra[${i}] needs a heading and an id_pattern (valid patterns of at most ${PATTERN_MAX} characters) and a scope of "cross-cutting" or null: entry skipped` }); continue; }
+    try {
+      const id = x.id_pattern;
+      out.push({ head: new RegExp(`^(?:${x.heading})$`, 'i'), idRe: new RegExp(`^(?:${id})${ID_END}`), nearRe: new RegExp(`^(?:${id})`), ...(x.scope === 'cross-cutting' ? { scope: 'cross-cutting' as const } : {}) });
+    } catch { problems.push({ code: 'BAD_PATTERN', message: `requirements.extra[${i}] is not a valid pattern: entry skipped` }); }
+  }
+  if (extra.length > EXTRA_MAX) problems.push({ code: 'BAD_PATTERN', message: `requirements.extra holds over ${EXTRA_MAX} entries: the rest are ignored` });
+  return out;
+}
 // The heading may start with a section number (`8.`, `8)`, `8`, `8.1`, `8.1.`) and a space; nothing may follow the phrase. An id may end in one
 // lowercase letter (`CA24a`, an inserted criterion); only numeric ranges expand in coverage lines, so `CA24a–CA24c` is its two endpoints.
-export const DEFAULT_CRITERIA: Required<CriteriaOpts> = {
+export const DEFAULT_CRITERIA: Required<Omit<CriteriaOpts, 'extra'>> = {
   headingPattern: '(?:\\d+(?:\\.\\d+)*[.)]?\\s+)?(?:acceptance criteria|criterios de aceptaci[oó]n)',
   idPattern: '(?:[A-Z][A-Z0-9]{1,5}-)?(?:CA|AC)-?\\d{1,9}[a-z]?',
 };
@@ -100,7 +133,10 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   const headRe = compilePattern('criteria heading pattern', opts.headingPattern, DEFAULT_CRITERIA.headingPattern, 'i', (p) => new RegExp(`^(?:${p})$`, 'i'), problems);
   // nearRe is the pattern at the start of the row with no boundary: a row it matches and idRe does not (`CA1.2`, a 10-digit `CA1234567890`, letters
   // glued to the id as in `CA2ab` or `PIX-CA2ab`) is a bad id, reported (BAD_REF), never cut to `CA1` and never dropped silently.
-  const [idRe, nearRe] = compilePattern('criteria id pattern', opts.idPattern, DEFAULT_CRITERIA.idPattern, '', (p) => [new RegExp(`^(?:${p})${ID_END}`), new RegExp(`^(?:${p})`)] as const, problems);
+  const [idDef, nearDef] = compilePattern('criteria id pattern', opts.idPattern, DEFAULT_CRITERIA.idPattern, '', (p) => [new RegExp(`^(?:${p})${ID_END}`), new RegExp(`^(?:${p})`)] as const, problems);
+  // the id patterns of the criteria section being read: the criteria id pattern, or the one of the `requirements.extra` entry whose heading opened it
+  const extras = compileExtra(opts.extra, problems);
+  let idRe = idDef, nearRe = nearDef, critScope: 'cross-cutting' | undefined;
   const nodes: Node[] = [], seen = new Set<string>();
   const add = (kind: string, anchor: string, body: string, acceptance?: string[]): void => {
     const txt = cap(tidy(body), TEXT_MAX);
@@ -121,21 +157,21 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   // the candidate is dropped (it still counts as a row for NO_CRITERIA).
   // A bad row: `token` is set for an id-shaped first token the pattern refused (`GAD-413-AC-3`, `QAX-007`); `range` for a row whose id is followed
   // by a range or a shorthand (`AC-2–AC-4`, `AC-5/6`): skipped, never cut into a mangled criterion, never expanded (its meaning is ambiguous).
-  type Candidate = { ref: string; body: string } | { bad: true; token?: string; range?: string };
+  type Candidate = { ref: string; body: string; scope?: 'cross-cutting' } | { bad: true; token?: string; range?: string };
   let h1 = '', h1Raw: string | undefined, critLevel = 0, critRows = 0, critTaken = 0, critRead = 0, pending: Candidate[] = [], nearMiss = false, headingSeen = false, takenSaid = false;
   const refs = new Set<string>();
   const closeCrit = (): void => {
     if (critLevel && critRows === 0) problems.push({ code: 'NO_CRITERIA', message: 'criteria heading found but no numbered criteria under it' });
     // every row of the section went to the reading that predates criteria (a `Requirements` heading above it, or EARS sentences): say so once
     if (critLevel && critTaken > 0 && critRead === 0 && !takenSaid) { takenSaid = true; problems.push({ code: 'CRITERIA_TAKEN', message: 'the criteria rows were read as ordinary requirements without refs (a Requirements heading above the criteria heading, or EARS sentences): give the criteria a heading of their own outside the Requirements section, or set requirements.criteria_heading' }); }
-    critLevel = 0; critRows = 0; critTaken = 0; critRead = 0;
+    critLevel = 0; critRows = 0; critTaken = 0; critRead = 0; idRe = idDef; nearRe = nearDef; critScope = undefined;
   };
   const badRef = (c?: { token?: string; range?: string }): void => {
     if (c?.range !== undefined) { critRows++; problems.push({ code: 'RANGE_ROW', ref: c.range, message: 'a criteria row whose id is followed by a range or a shorthand (AC-2–AC-4, AC-5/6): row skipped; write one row per criterion' }); return; }
     if (c?.token !== undefined) { problems.push({ code: 'BAD_REF', ref: c.token, message: 'a criteria row whose first token looks like an id that the criteria id pattern does not accept: row skipped; widen requirements.id_pattern in .plangraph/config.json to read it' }); return; }
     problems.push({ code: 'BAD_REF', message: 'a criteria row whose id is not a valid ref (1 to 64 of letters, digits, ".", "_", "-"; no sub-criteria such as CA1.2): row skipped' });
   };
-  const addCriterion = (ref: string, body: string): void => {
+  const addCriterion = (ref: string, body: string, scope?: 'cross-cutting'): void => {
     if (refProblem(ref) !== null) { badRef(); return; }
     const txt = cap(tidy(body.replace(CTRL, ' ')), TEXT_MAX);
     if (!txt) { critRows++; problems.push({ code: 'EMPTY_TEXT', ref, message: 'a criteria row with no text (on its line or on the indented lines below it): row skipped' }); return; }
@@ -148,6 +184,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     if (seen.has(id)) { problems.push({ code: 'ID_COLLISION', ref, message: 'two criteria in the document hash to the same id: the later row is skipped' }); return; }
     seen.add(id);
     const n: Node = { id, text: txt, kind: 'free', ref, status: 'proposed' };
+    if (scope) n.scope = scope;
     if (clean !== undefined) n.source = `${clean}#${anchor}`.replace(/#$/, '');
     nodes.push(n);
   };
@@ -178,7 +215,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
       if (cells.length < 2) return null;
       if (!m) { if (nearRe.test(first) || lookalike(first)) return { bad: true }; const k = /^[A-Za-z0-9][A-Za-z0-9.-]{1,62}[A-Za-z0-9]$/.test(first) ? idShaped(`${first}:`) : null; return k ? { bad: true, token: k } : null; }
       if (ranged(m[0], first.slice(m[0].length))) return { bad: true, range: m[0] };
-      return { ref: m[0], body: cells[1] as string };
+      return { ref: m[0], body: cells[1] as string, ...(critScope ? { scope: critScope } : {}) };
     }
     const b = /^(?:[-*+]|\d{1,9}[.)])\s+(.*)$/.exec(l); // a bullet or an ordered-list marker (`1.`, `1)`)
     if (!b) return null;
@@ -186,15 +223,15 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     if (!m) { if (nearRe.test(head) || lookalike(head)) return { bad: true }; const k = idShaped(head); return k ? { bad: true, token: k } : null; }
     if (ranged(m[0], body.slice(m[0].length, m[0].length + LINE_TEST_MAX))) return { bad: true, range: m[0] };
     const rest = body.slice(m[0].length).replace(/^\s*\([^)]*\)/, '').replace(/^[\s*_]*[.:\-–—]?[\s*_]*/, '');
-    return { ref: m[0], body: rest };
+    return { ref: m[0], body: rest, ...(critScope ? { scope: critScope } : {}) };
   };
 
   // A bullet row with no text of its own (`- **CA7 (H3).**`) is open: the indented lines of its block (sub-bullets, wrapped text, nested deeper)
   // become its text, joined with one space, until a line at its indent or less, a heading, a fence, or another criteria row. Its paragraph may be
   // flushed before the block ends (a sub-bullet starts a paragraph); then it is held and resolved when the block closes.
-  type Row = { ref: string; body: string };
+  type Row = { ref: string; body: string; scope?: 'cross-cutting' };
   let cont: { row: Row; indent: number } | null = null, held: { row: Row; taken: boolean } | null = null;
-  const resolve = (c: Row, taken: boolean): void => { if (taken) { critRows++; critTaken++; } else { critRead++; addCriterion(c.ref, c.body); } };
+  const resolve = (c: Row, taken: boolean): void => { if (taken) { critRows++; critTaken++; } else { critRead++; addCriterion(c.ref, c.body, c.scope); } };
   const closeCont = (): void => { const h = held; cont = null; held = null; if (h) resolve(h.row, h.taken); };
   const indentOf = (raw: string): number => (/^[ \t]*/.exec(raw) as RegExpExecArray)[0].replace(/\t/g, '    ').length;
   const isRowLine = (l: string): boolean => l.startsWith('|') || /^(?:[-*+]|\d{1,9}[.)])\s/.test(l);
@@ -206,12 +243,15 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   if (lines[0]?.trim() === '---') { const e = lines.findIndex((l, i) => i > 0 && l.trim() === '---'); if (e > 0) lines.splice(0, e + 1); }
   let anchor = '', reqLevel = 0, fence = false, feature = '', rule = '', scen: { name: string; steps: string[] } | null = null, para: string[] = [], bulletIn = false;
+  // NOT_TRACKED: the id-shaped lines of the paragraph being read (outside any criteria section), counted under their heading when no tracked kind takes the paragraph
+  let heading = '', paraIds: string[] = [];
+  const untracked = new Map<string, Untracked>();
   const flushScen = (): void => {
     if (scen) add('gherkin', [feature, rule, slug(scen.name)].filter(Boolean).join('/'), scen.name, scen.steps.slice(0, ACC_LINES));
     scen = null;
   };
   const flushPara = (): void => {
-    const block = para.join(' '), cands = pending; para = []; pending = [];
+    const block = para.join(' '), cands = pending, ids = paraIds; para = []; pending = []; paraIds = [];
     if (!block.trim()) { bulletIn = false; return; }
     const inReq = reqLevel > 0;
     const parts = block.split(/(?<=[.!?])\s+(?=[A-Z])/).map(tidy);
@@ -220,6 +260,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     if (!hit && bulletIn && inReq) add('free', anchor, block);
     const taken = hit || (bulletIn && inReq);
     bulletIn = false;
+    if (!taken) for (const id of ids) { const u = untracked.get(heading); if (u) { u.count++; u.last = id; } else untracked.set(heading, { heading, count: 1, first: id, last: id }); }
     for (const c of cands) if ('bad' in c) { if (!taken) badRef(c); } else if (cont?.row === c) held = { row: c, taken }; else resolve(c, taken);
   };
 
@@ -255,14 +296,15 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
       flushPara();
       const level = h.level, title = h.text;
       if (critLevel && level <= critLevel) closeCrit();
-      anchor = slug(title);
+      anchor = slug(title); heading = title;
       // criteria only: the H1 seed and the heading test read the NFC form, so an NFD copy of a spec (`Módulo` as o + U+0301) keeps its
       // criterion ids and its heading; every other requirement keeps the anchor as before
       const nfc = title.normalize('NFC');
       if (level === 1 && !h1) { h1 = slug(nfc); if (!h1 && h1Raw === undefined) h1Raw = nfc; }
       const t = nfc.slice(0, LINE_TEST_MAX);
-      const crit = headRe.test(t);
-      if (crit) { closeCrit(); critLevel = level; headingSeen = true; } else if (NEAR_HEADING.test(t) && !critLevel) nearMiss = true; // a sub-heading inside a matched section is read as criteria: no near miss
+      // a heading matched by a `requirements.extra` entry opens a criteria section read with that entry's id pattern and scope
+      const x = headRe.test(t) ? null : extras.find((e) => e.head.test(t)), crit = x !== undefined;
+      if (crit) { closeCrit(); critLevel = level; headingSeen = true; if (x) { idRe = x.idRe; nearRe = x.nearRe; critScope = x.scope; } } else if (NEAR_HEADING.test(t) && !critLevel) nearMiss = true; // a sub-heading inside a matched section is read as criteria: no near miss
       // a heading that is itself the criteria heading (`3. Functional Requirements` under a configured pattern) opens no Requirements section:
       // its rows are criteria. A criteria heading nested under a `Requirements` heading keeps the older reading (CRITERIA_TAKEN says so).
       if (/(?:^|\s)requirements?$/i.test(title) && !crit) reqLevel = level; else if (reqLevel && level <= reqLevel) reqLevel = 0;
@@ -271,6 +313,7 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     if (l === '') { flushPara(); continue; }
     const b = BULLET.exec(raw);
     if (b) { flushPara(); bulletIn = true; para.push(b[1] as string); } else para.push(l);
+    if (!critLevel) { const u = UNTRACKED.exec(l.slice(0, LINE_TEST_MAX)); if (u) paraIds.push(u[1] as string); } // after the flush a bullet starts: the id belongs to its own paragraph
     if (critLevel && isRowLine(l)) {
       const c = criterionRow(l);
       if (c) {
@@ -280,9 +323,38 @@ export function parseRequirementsDoc(text: string, path: string, opts: CriteriaO
     }
   }
   flushPara(); closeCont(); flushScen(); closeCrit();
+  const notTracked: RequirementsProblem[] = [];
+  for (const u of untracked.values()) notTracked.push({ code: 'NOT_TRACKED', ref: u.first, untracked: u, message: `${u.count} rows under "${u.heading || '(no heading)'}" (${u.first}..${u.last})` });
   if (nearMiss) problems.push({ code: 'HEADING_NEAR_MISS', message: 'a heading names acceptance criteria but does not match the criteria heading pattern: nothing under it was read as criteria' });
-  return { nodes, problems, ...(headingSeen ? { criteriaHeading: true as const } : {}) };
+  return { nodes, problems, ...(notTracked.length ? { untracked: notTracked } : {}), ...(headingSeen ? { criteriaHeading: true as const } : {}) };
 }
 
 /** The requirement nodes in one document (empty when it is too large; see parseRequirementsDoc for the problem). */
 export const parseRequirements = (text: string, path: string, opts?: CriteriaOpts): Node[] => parseRequirementsDoc(text, path, opts).nodes;
+
+/** The stored requirement rows with the text on disk (2.7.0, change impact): every distinct spec file named by a live row's `source` is parsed
+ * here in memory (`read` returns its text, or null when it cannot be read: its rows stay as stored), and each stored row whose id the document
+ * still yields gets the document's text and acceptance. Nothing is written. `changed` lists the spec files that yield an id the store does not
+ * hold as a live row (an H1 change renumbers every criterion, an edited EARS sentence or a new criterion is a new id): their ids no longer match
+ * the stored ones and only `ingest requirements` can bring them in. Pure: the caller does the I/O. */
+export function overlaySpecs(rows: readonly Record<string, unknown>[], read: (file: string) => string | null, opts: CriteriaOpts = {}): { rows: Record<string, unknown>[]; changed: string[] } {
+  const fileOf = (r: Record<string, unknown>): string | undefined => (typeof r.source === 'string' && r.status !== 'dropped' ? r.source.split('#')[0] : undefined);
+  const stored = new Map<string, Set<string>>();
+  for (const r of rows) { const f = fileOf(r); if (f && typeof r.id === 'string') (stored.get(f) ?? stored.set(f, new Set()).get(f) as Set<string>).add(r.id); }
+  const fresh = new Map<string, Node>(), changed: string[] = [];
+  for (const [file, ids] of [...stored].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+    const text = read(file);
+    if (text === null) continue;
+    const nodes = parseRequirementsDoc(text, file, opts).nodes;
+    if (nodes.some((n) => !ids.has(n.id))) changed.push(file);
+    for (const n of nodes) if (ids.has(n.id)) fresh.set(`${file}\u0000${n.id}`, n);
+  }
+  const out = rows.map((r) => {
+    const f = fileOf(r), n = f !== undefined ? fresh.get(`${f}\u0000${String(r.id)}`) : undefined;
+    if (!n) return r;
+    const o: Record<string, unknown> = { ...r, text: n.text };
+    if (n.acceptance !== undefined) o.acceptance = n.acceptance; else delete o.acceptance;
+    return o;
+  });
+  return { rows: out, changed };
+}

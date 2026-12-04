@@ -201,7 +201,7 @@ function criterionClash(rel: string, old: Node, ref: string, inRepo: (file: stri
 async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (args.positionals.length < 2) throw usage('usage: plangraph ingest requirements DOC [DOC...] [--prune]');
   needBrain(ctx);
-  const { parseRequirementsDoc } = await import('../../lib/ingest/requirements.ts');
+  const { parseRequirementsDoc, criteriaOptsOf } = await import('../../lib/ingest/requirements.ts');
   const { updateNodes } = await import('../../lib/ingest/write.ts');
   const { checkRepoPath } = await import('../../lib/gitsafe.ts');
   const { fenceBlock } = await import('./shared.ts');
@@ -213,7 +213,7 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
   // Two repo paths name one file when their real paths are equal (realpathSync.native gives the spelling on disk); any error: not the same file.
   const real = (file: string): string => fs.realpathSync.native(path.resolve(ctx.root, checkRepoPath(file)));
   const sameFile = (a: string, b: string): boolean => { try { return real(a) === real(b); } catch { return false; } };
-  const popts = { ...(typeof o.criteria_heading === 'string' ? { headingPattern: o.criteria_heading } : {}), ...(typeof o.id_pattern === 'string' ? { idPattern: o.id_pattern } : {}) };
+  const popts = criteriaOptsOf(o); // criteria_heading, id_pattern and extra: the same options check --stale --impact re-reads the specs with
   const runs = docs.map(({ rel, text }) => ({ rel, r: parseRequirementsDoc(text, rel, popts), c: { created: 0, changed: 0, same: 0 }, ids: new Set<string>(), clashes: [] as string[], gone: [] as Node[], moved: 0, shifted: [] as string[] }));
   updateNodes(ctx, (t) => { // the requirements on disk are read once and rewritten under the store lock
     const existing = new Map(t.read('requirement').map((n) => [n.id, n] as const));
@@ -250,7 +250,10 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
     ctx.io.out(`${many ? `${oneLine(rel, 100)}: ` : ''}ingested ${ids.size} requirement(s) (created ${c.created}, changed ${c.changed}, same ${c.same})`);
     if (i === 0) for (const l of bad) ctx.io.out(l); // once per run, the key name only
     // problem lines carry the document path (a name the caller chose, possibly from data): fenced, as ingest trace does
+    // NOT_TRACKED (2.7.0): one `not tracked:` line per heading whose id-shaped lines no tracked kind reads, so an edit there is never silent
+    const untracked = (r.untracked ?? []).flatMap((p) => (p.untracked ? [p.untracked] : []));
     const sh = shifted.sort(sorted), lines = [...r.problems.map((p) => `${p.code} ${oneLine(rel, 100)}${p.ref === undefined ? '' : ` ${oneLine(p.ref, 64)}`}`), ...clashes,
+      ...untracked.map((u) => `not tracked: ${oneLine(rel, 100)}: ${u.count} rows under "${oneLine(u.heading || '(no heading)', 80).replaceAll('"', "'")}" (${oneLine(u.first, 16)}..${oneLine(u.last, 16)})`),
       ...sh.slice(0, SHIFTED_SHOWN).map((x) => { const [a, b] = x.split('\u0000'); return `REF_SHIFTED ${oneLine(rel, 100)} ${oneLine(a, 64)} ${oneLine(b, 64)}`; })];
     if (lines.length) ctx.io.outBlock(fenceBlock('ingest-requirements', lines));
     if (sh.length > SHIFTED_SHOWN) ctx.io.out(`... ${sh.length - SHIFTED_SHOWN} more REF_SHIFTED`);
