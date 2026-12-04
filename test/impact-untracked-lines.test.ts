@@ -62,3 +62,11 @@ test('an edited criterion that no ticket covers is listed as not tracked: the re
   const out = await w.ok(['check', '--stale', '--impact']);
   assert.ok(out.some((l) => l.startsWith(`not tracked: ${SPEC_PATH}: `) && l.includes('zipped')), out.join('\n'));
 });
+
+test('ownership is per spec file: a ref that one spec owns does not own the same ref in another spec (unit)', async () => {
+  const { untrackedSpecLines } = await import('../lib/spec-untracked.ts');
+  const diff = (line: string): string => `--- a/f\n+++ b/f\n@@ -1 +1 @@\n-old\n+${line}\n`;
+  const git = (...a: string[]): string => diff(a.at(-1) === 'a.md' ? '| AC-3 | changed in a |' : '| AC-3 | changed in b |');
+  const owned = new Map([['a.md', new Set(['AC-3'])]]);
+  assert.deepEqual(untrackedSpecLines(git, 'HEAD', ['a.md', 'b.md'], owned), [{ file: 'b.md', text: '| AC-3 | changed in b |' }]);
+});

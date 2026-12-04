@@ -25,13 +25,15 @@ function isTracked(line: string, owned: ReadonlySet<string>): boolean {
 }
 
 /** `git diff -U0 REF -- FILE` for each spec file; `git` is a `makeGit` runner. A file git cannot diff is skipped (the caller said so elsewhere). */
-export function untrackedSpecLines(git: (...a: string[]) => string, ref: string, files: readonly string[], owned: ReadonlySet<string>): UntrackedLine[] {
+/** `owned`: per spec file, the ids and refs of its requirements that a ticket satisfies (`CA1` is a different criterion in every spec). */
+export function untrackedSpecLines(git: (...a: string[]) => string, ref: string, files: readonly string[], owned: ReadonlyMap<string, ReadonlySet<string>>): UntrackedLine[] {
   const out: UntrackedLine[] = [];
   const r = checkRef(ref);
   for (const file of [...new Set(files)].sort()) {
     let diff: string;
     try { diff = git('diff', '--no-ext-diff', '--no-color', '-U0', r, '--', checkRepoPath(file)); } catch { continue; }
-    for (const text of addedLines(diff)) if (!isTracked(text, owned)) out.push({ file, text });
+    const mine = owned.get(file) ?? new Set<string>();
+    for (const text of addedLines(diff)) if (!isTracked(text, mine)) out.push({ file, text });
   }
   return out;
 }

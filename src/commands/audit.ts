@@ -78,7 +78,8 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
   const { untrackedSpecLines } = await import('../../lib/spec-untracked.ts'), { makeGit } = await import('../../lib/gitsafe.ts');
   // a line is owned when a requirement that some ticket satisfies names it: the report above covers those; a criterion no ticket cites has no ticket to name
   const cited = new Set(linkRows.filter((l) => l.rel === 'satisfies' && l.to_type === 'requirement' && typeof l.to === 'string').map((l) => l.to as string));
-  const owned = new Set<string>(); for (const r of reqRows) if (typeof r.id === 'string' && cited.has(r.id)) for (const k of [r.id, r.ref]) if (typeof k === 'string' && k !== '') owned.add(k);
+  const owned = new Map<string, Set<string>>(); // per spec file: `CA1` names a different criterion in every spec
+  for (const r of reqRows) if (typeof r.id === 'string' && cited.has(r.id) && typeof r.source === 'string') { const f = r.source.split('#')[0] ?? '', set = owned.get(f) ?? new Set<string>(); for (const k of [r.id, r.ref]) if (typeof k === 'string' && k !== '') set.add(k); owned.set(f, set); }
   const files = [...new Set(reqRows.map((r) => (typeof r.source === 'string' ? r.source.split('#')[0] ?? '' : '')).filter((f) => f !== ''))];
   const untracked = untrackedSpecLines(makeGit(ctx.root), ref, files, owned);
   const shown = untracked.slice(0, 20).map((u) => `not tracked: ${ident(u.file, 200)}: ${ident(u.text, 160)}`);
