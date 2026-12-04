@@ -406,7 +406,7 @@ async function takeoverRun(ctx: Ctx, args: Args<Opts>): Promise<number> {
   for (const step of STEPS.slice(start)) {
     if (skip.includes(step) || (from === undefined && state.done.includes(step))) continue;
     if (step === 'report') continue; // the report is always printed, below
-    say(`step ${STEPS.indexOf(step) + 1} of ${STEPS.length}: ${step}`); // progress: a takeover over a large clone runs for minutes
+    ctx.io.err(`step ${STEPS.indexOf(step) + 1} of ${STEPS.length}: ${step}`); // progress on stderr: a takeover over a large clone runs for minutes, and the stdout report keeps its lines under the output cap
     state.done = state.done.filter((s) => s !== step); state.failed = state.failed.filter((f) => f.step !== step); if (state.skipped) state.skipped = state.skipped.filter((f) => f.step !== step);
     const need = NEEDS[step];
     let line: string, detail = '';

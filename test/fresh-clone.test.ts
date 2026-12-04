@@ -47,12 +47,13 @@ test('maintain build with no cache names it; with a cache it does not', async ()
   assert.doesNotMatch(await ok(p.root, ['maintain', 'build']), /cache missing/);
 });
 
-test('setup takeover prints one progress line per step', async () => {
+test('setup takeover prints one progress line per step on stderr, so the stdout report keeps its lines', async () => {
   const p = styleProject('b');
   await ok(p.root, ['setup', 'init']);
   const r = await run(p.root, ['setup', 'takeover', '--no-fetch']);
   assert.ok(r.code === 0, [...r.out, ...r.err].join('\n'));
-  const steps = r.out.flatMap((l) => l.split('\n')).filter((l) => /^step \d+ of 17: /.test(l));
+  const steps = r.err.flatMap((l) => l.split('\n')).filter((l) => /^step \d+ of 17: /.test(l));
   assert.deepEqual(steps.map((l) => l.replace(/^step (\d+) of 17: .*/, '$1')), Array.from({ length: 16 }, (_, i) => String(i + 1)), r.out.join('\n'));
   assert.equal(steps[0], 'step 1 of 17: detect');
+  assert.ok(!r.out.flatMap((l) => l.split('\n')).some((l) => /^step \d+ of 17: /.test(l)), 'progress is not part of the stdout report');
 });
