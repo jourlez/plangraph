@@ -71,10 +71,11 @@ export function configRoot(env: Env = process.env): { dir: string; problem: stri
 }
 
 /** The directory that holds the trust list: CLAUDE_PLUGIN_DATA (absolute) outside Claude Code, else the user config directory. Inside Claude Code CLAUDE_PLUGIN_DATA does not move it (configRoot). */
-function trustDir(env: Env = process.env): string {
+function trustDir(env: Env = process.env): string { return path.join(secretsDir(env), 'trust'); }
+/** Where plangraph keeps what is secret or personal to the user: CLAUDE_PLUGIN_DATA (absolute) outside Claude Code, else the user config directory. The trust list and the pseudonym key live under it, so a test that isolates one isolates the other. */
+export function secretsDir(env: Env = process.env): string {
   const data = env.CLAUDE_PLUGIN_DATA;
-  if (data && path.isAbsolute(data) && !insideClaudeCode(env)) return path.join(data, 'trust');
-  return path.join(userConfigDir(env), 'trust');
+  return data && path.isAbsolute(data) && !insideClaudeCode(env) ? data : userConfigDir(env);
 }
 /** The one trust file of this user: `<trustDir>/trusted-sites.json`. */
 export const trustFile = (env: Env = process.env): string => path.join(trustDir(env), 'trusted-sites.json');

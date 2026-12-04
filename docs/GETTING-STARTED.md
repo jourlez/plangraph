@@ -105,7 +105,7 @@ plangraph status   # runs
 ```
 
 ```text
-plangraph status | 4 tickets, 1 repos, 0 people
+plangraph status | 4 tickets (3 tasks, 1 epic), 1 repos, 0 people
 epics: sp:2026-01-05-widget-export 0/3
 fresh: index 359cd635, cache age unknown
 ```

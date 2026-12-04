@@ -4,6 +4,33 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-04
+
+### Fixed
+- `ingest fetch` that reads nothing from an incremental cursor says `0 new since WATERMARK; cache holds N` instead of `0 item(s)`.
+- `setup takeover` no longer reports "no tracker access" for a connected Jira block that commits only `"tenant"` (the query lives in the alias).
+- `plangraph COMMAND --help` and `-h` print what `plangraph explain COMMAND` prints (exit 0).
+- `--jira FILE` given a file that is not a Jira snapshot (for example the fetch cache `.plangraph/cache/jira.jsonl`) is a data error (exit 2) that names the file and says to pass the one `ingest jira pull` wrote. It was `internal error: unsupported snapshot schema` (exit 5).
+- `ingest fetch` stored no sprint for any issue: it asked Jira for a field literally named `sprint`, which Jira Cloud does not return (the Sprint is a custom field with a per-site id). It now finds the field by its schema (`/rest/api/3/field`), asks for it by id (or `fetch.jira.sprint_field`) and stores the sprint id, name and state; `ticket` shows it. `check --drift` compared a sprint's Jira id with the plan sprint number, which differ on every real site; it now compares the number the sprint name ends with. Checked against recorded responses and a live site; the read-only client now allows `GET /rest/api/3/field` (Cloud) for the lookup and nothing else under it.
+
+### Added
+- People are derived from what the trackers and git show, so a repository whose plan names nobody no longer needs the pairs typed. `status --identities --propose` and `setup takeover` pair each git author with a Jira assignee by the same normalised name, or, when git shows only handles, by the tickets the author's commits name (at least 5 hits, 60% of the author's hits and twice the runner-up). Ambiguous cases stay separate and are listed.
+- `ingest git` keeps two things in the local `cache/git-people.json` (mode 0600, never committed): each author's git name, and the ticket keys their commit messages name with counts. The email is still only a hash and no message text is kept.
+- `record link plan --track-map FILE --id-pattern RE [--epic-pattern RE] [--write]` links plan tickets to Jira keys in bulk from a `{ "<id>": "<KEY>" }` map the repository already has, with the id convention given as a pattern (group 1 the plan slug, group 2 the task id). A slug without the plan file's leading date, or the whole plan file name, resolves when exactly one plan has it. A task split in Jira links its first key and reports the other parts; nothing is replaced and nothing is written without `--write`.
+- `ticket KEY` on a plan task that tracks a Jira key shows `tracker KEY STATUS, ASSIGNEE (person)`: the fetched status, the assignee and, when the identity map names one, the plan person. Read-only; an untracked task shows nothing.
+- `record link person REF PERSON --name NAME` adds the person when the plan has none by that id (an existing person is never renamed).
+
+### Security
+- Git author references are now a keyed hash (HMAC-SHA256, 16 hex) of the author email instead of a plain sha256, under a random 32-byte key kept in the plangraph config directory (`pseudonym.key`, mode 0600), never in the repository. A plain hash of an email is easy to reverse by guessing (ENISA, Pseudonymisation techniques and best practices, 2019, section 7.2); a copied or leaked cache now carries nothing to test a guess against (section 7.3). The next `ingest git` rebuilds the git cache once, moves your confirmed identity entries to the new references automatically, and drops the plain-hash references. If the key cannot be read or created, a key for that run only is used and a warning says references will not be stable. See docs/ERASURE.md.
+- The consent hook also asks (and denies in `dontAsk`) when a Write, Edit, MultiEdit or NotebookEdit adds text, or a command runs a script file (`bash x.sh`, `./x.sh`, `node x.js`, `python3 x.py`, `source x.sh`), that holds a gated plangraph action or names the trust files, the consent directory or the site registry, in every permission mode including bypass. Documentation files are skipped and the first 256 KiB of a script are read. This is a tripwire, not a boundary: a script that builds the command from pieces is not seen. See docs/research/2026-12-03-consent-gate-review.md.
+
+### Changed
+- The status headline counts the people the plan names plus anyone who owns scheduled work (once each), instead of scheduled owners only: `1518 tickets (1463 tasks, 55 epics), 1 repos, 4 people` on a plan with people and no schedule. The JSON adds `people`.
+- `setup takeover` gap line reads `open register items: N of M` (open of all register rows), so it is not read as a total.
+- `plangraph status` headline splits plan tasks from plan epics: `1518 tickets (1463 tasks, 55 epics)`, with `other` for tracker-key tickets. `--json` keeps `tickets` and adds `tasks`, `plan_epics`, `other_tickets`.
+- `plangraph check --drift` ends with one coverage line per fetched `jira:<alias>`: fetched, linked to a plan ticket, fetched only, plan xrefs not fetched, plan tasks with no Jira key (statuses fenced; `--json` `coverage`).
+- `plangraph ticket KEY` says when KEY is fetched but linked to no plan task, instead of only "not in the plan".
+
 ## [2.5.1] - 2026-12-03
 
 First run on a real customer repository (nugora) found two gaps in the consent hook.

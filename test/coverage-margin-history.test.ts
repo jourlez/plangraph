@@ -11,6 +11,7 @@ import { buildModules, isShallow, isPartial, ingestGit, readLinkCommits } from '
 import { makeGit } from '../lib/gitsafe.ts';
 import { makeRepo, T0 } from './helpers/gitrepo.ts';
 import type { Repo } from './helpers/gitrepo.ts';
+import { KEY } from './helpers/git-key.ts';
 
 const keep: (Repo | string)[] = [];
 after(() => { for (const r of keep) typeof r === 'string' ? fs.rmSync(r, { recursive: true, force: true }) : r.cleanup(); });
@@ -40,7 +41,7 @@ test('isShallow and isPartial answer from scripted git output, whichever probe t
 
 test('buildModules of no commits is empty, and equal shares and equal co-change counts are ordered by name', () => {
   assert.deepEqual(buildModules([], opts), []);
-  const A = emailRef('a@x'), B = emailRef('b@x'), C = emailRef('c@x');
+  const A = emailRef('a@x', KEY), B = emailRef('b@x', KEY), C = emailRef('c@x', KEY);
   const m = buildModules([
     commit('1', T0 + 3000, A, [['m.ts', 1, 1], ['p.ts', 1, 1], ['q.ts', 1, 1], ['r.ts', 1, 1]]),
     commit('2', T0 + 2000, B, [['m.ts', 1, 1], ['r.ts', 1, 1], ['q.ts', 1, 1]]),
@@ -57,15 +58,15 @@ test('ingestGit falls back to the defaults for settings that are not positive nu
   for (let i = 0; i < 3; i++) r.commit({ files: { 'a.ts': `${i}\n`, 'b.ts': `${i}\n` } });
   for (const bad of ['x', 0, -5, null, [], {}, true]) {
     const c = ctxFor(r, { history: { window_days: bad, min_cochange: bad, max_modules: bad, hot_percentile: bad } });
-    const res = await ingestGit(c.ctx, {});
+    const res = await ingestGit(c.ctx, { key: KEY });
     assert.equal(res.written, 2, JSON.stringify(bad));
     assert.deepEqual([facts(c.dir)[0]?.window, facts(c.dir)[0]?.min_cochange, facts(c.dir)[0]?.hot_percentile], [365, 5, 90], JSON.stringify(bad));
   }
   const odd = ctxFor(r, { history: { window_days: 30.9, min_cochange: 2.5, max_modules: 1.2, hot_percentile: 250 } });
-  assert.equal((await ingestGit(odd.ctx, {})).written, 1);
+  assert.equal((await ingestGit(odd.ctx, { key: KEY })).written, 1);
   assert.deepEqual([facts(odd.dir)[0]?.window, facts(odd.dir)[0]?.min_cochange, facts(odd.dir)[0]?.hot_percentile], [30, 2, 100]);
   const none = ctxFor(r, { history: 'text' });
-  assert.equal((await ingestGit(none.ctx, {})).written, 2);
+  assert.equal((await ingestGit(none.ctx, { key: KEY })).written, 2);
 });
 
 test('ingestGit rebuilds from the log when the cursor file is damaged in any way, and reads renames back from a good one', async () => {
@@ -73,7 +74,7 @@ test('ingestGit rebuilds from the log when the cursor file is damaged in any way
   r.commit({ files: { 'old/x.ts': '1\n', 'keep.ts': '1\n' } });
   r.rename('old/x.ts', 'new/x.ts');
   const c = ctxFor(r);
-  const first = await ingestGit(c.ctx, {});
+  const first = await ingestGit(c.ctx, { key: KEY });
   const cursor = path.join(c.dir, 'cache/git.cursor');
   const good = fs.readFileSync(cursor, 'utf8');
   assert.match(good, /"old\/x\.ts"\]/, 'the rename is stored with its old path');
@@ -82,17 +83,17 @@ test('ingestGit rebuilds from the log when the cursor file is damaged in any way
   const damaged = ['', 'nothex\nmeta\n', `${head}\n`, `${head}\n${meta}\nnot json\n`, `${head}\n${meta}\n${JSON.stringify([1, 'a', 'b', []])}\n`, `${head}\n${meta}\n${JSON.stringify(['x'.repeat(40), 'a', 'b', 'no'])}\n`, `${head}\n${meta}\n${JSON.stringify([sha('a'), 'a', 5, []])}\n`, `${head}\n${meta}\n${rest.join('\n')}null\n`];
   for (const text of damaged) {
     fs.writeFileSync(cursor, text);
-    const res = await ingestGit(c.ctx, {});
+    const res = await ingestGit(c.ctx, { key: KEY });
     assert.equal(res.incremental, false, JSON.stringify(text.slice(0, 40)));
     assert.equal(fs.readFileSync(path.join(c.dir, 'cache/git.jsonl'), 'utf8'), expected);
     assert.equal(res.cursor, first.cursor);
   }
   fs.writeFileSync(cursor, good);
-  const again = await ingestGit(c.ctx, {});
+  const again = await ingestGit(c.ctx, { key: KEY });
   assert.equal(again.incremental, true);
   assert.equal(fs.readFileSync(path.join(c.dir, 'cache/git.jsonl'), 'utf8'), expected);
   fs.rmSync(cursor);
-  assert.equal((await ingestGit(c.ctx, {})).incremental, false);
+  assert.equal((await ingestGit(c.ctx, { key: KEY })).incremental, false);
 });
 
 test('readLinkCommits lists commit messages newest first, with or without a since date, and nothing outside a repository', async () => {

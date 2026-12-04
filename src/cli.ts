@@ -98,6 +98,14 @@ const rawOf = (io: IO) => (text: unknown): void => { const s = rawText(text); if
 /** Run one command line. Returns the exit code; never exits the process. */
 export async function main(argv: string[], { registry = defaultRegistry, makeContext = defaultMakeContext, io = processIo(), env = process.env, cwd = process.cwd() }:
   { registry?: Map<string, Command>; makeContext?: (opts: ContextOptions) => ShellCtx; io?: IO; env?: Record<string, string | undefined>; cwd?: string } = {}): Promise<number> {
+  // `plangraph [COMMAND] --help|-h` is `plangraph explain [COMMAND]`: the flag is read before the options of the command (a command that
+  // declares its own --help or -h keeps it), and never after `--`.
+  const helpAt = argv.findIndex((t) => t === '--' || t === '--help' || t === '-h');
+  if (helpAt >= 0 && argv[helpAt] !== '--') {
+    const hit = resolveCommand(registry, argv), own = hit?.command.options ?? {};
+    const words = hit ? hit.name.split(' ') : argv.slice(0, helpAt).filter((t) => !t.startsWith('-'));
+    if (!Object.hasOwn(own, 'help') && !(argv[helpAt] === '-h' && Object.values(own).some((o) => o.short === 'h')) && (hit || words.length === 0)) return main(['explain', ...words], { registry, makeContext, io, env, cwd });
+  }
   const resolved = resolveCommand(registry, argv);
   const name: string | undefined = resolved?.name ?? argv[0], rest: string[] = resolved ? resolved.rest : argv.slice(1);
   // The SessionStart hook runs `maintain card --if-present --refresh`: it must never print and never exit non-zero. Any failure there (a bad

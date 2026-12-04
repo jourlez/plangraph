@@ -146,6 +146,16 @@ test('parse rejects an unknown option, names it, suggests the near one, and hint
   usage(() => parse(SPEC, ['--' + 'q'.repeat(100000)]), /^unknown option --q+…\[\+\d+ chars\]$/); // capped, and the suggestion search is bounded
 });
 
+test('<command> --help and -h print what `explain <command>` prints and exit 0; a bare --help prints the command list', async () => {
+  const run = async (argv: string[]) => { const r = io(); const code = await main(argv, { io: r.io, cwd: os.tmpdir() }); return { code, out: r.o.out, err: r.o.err }; };
+  const want = await run(['explain', 'ingest', 'fetch']);
+  assert.equal(want.code, 0);
+  for (const flag of ['--help', '-h']) assert.deepEqual(await run(['ingest', 'fetch', flag]), want);
+  assert.deepEqual(await run(['ingest', 'fetch', '--strict', '--help']), want); // anywhere among the options
+  assert.deepEqual(await run(['--help']), await run(['explain']));
+  assert.equal((await run(['nosuch', '--help'])).code, 2); // an unknown command is still an error
+});
+
 test('parse is strict: a boolean with a value and a string without one are usage errors', () => {
   usage(() => parse(SPEC, ['--json=yes']), /--json/);
   usage(() => parse(SPEC, ['--sprint']), /--sprint/);

@@ -28,7 +28,10 @@ async function git(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (repo !== undefined && !REPO_ID.test(repo)) throw usage('--repo: an id of letters, digits and . _ : - (at most 64)');
   needBrain(ctx);
   const { ingestGit } = await import('../../lib/history/git.ts'); // loaded on first use: the miner is not on the start-up path
-  const res = await ingestGit(ctx, { ...(repo !== undefined ? { repo } : {}), ...(since !== undefined ? { since } : {}), ...(full ? { full: true } : {}), identity: identityMapOf(ctx) });
+  const { pseudonymKey } = await import('../../lib/history/key.ts');
+  const pk = pseudonymKey(ctx.env); // the key behind the author refs; a run-only key is explained once
+  if (pk.note !== null) ctx.io.err(`warning: ${pk.note}`);
+  const res = await ingestGit(ctx, { ...(repo !== undefined ? { repo } : {}), ...(since !== undefined ? { since } : {}), ...(full ? { full: true } : {}), identity: identityMapOf(ctx), key: pk.key });
   ctx.io.out(`ingested ${res.written} modules from ${res.commits} commits (${res.incremental ? 'incremental' : 'full'})`);
   return 0;
 }

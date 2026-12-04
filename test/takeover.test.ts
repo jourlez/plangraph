@@ -61,7 +61,7 @@ function project({ runner = jiraPages(), config = {}, shallow = false, files = {
   trust('jira:cloud-1234', env);
   const out: string[] = [], err: string[] = [], data: unknown[] = [];
   const hooks: { afterStep?: (s: string) => void } = {};
-  const fetchDeps = { github: () => offline, atlassian: { tenant: () => 'cloud-1234', runner: async () => runner } };
+  const fetchDeps = { github: () => offline, atlassian: { tenant: () => 'cloud-1234', jql: () => 'project = ABC', runner: async () => runner } }; // jql: the query of the resolved alias (what the user's registry holds after `setup connect`)
   const ctx = { ...makeContext({ cwd: root, env, now: () => NOW, io: { out: (l) => out.push(l), err: (l) => err.push(l), data: (d) => data.push(d) } }), fetchDeps, takeoverHooks: hooks } as never;
   const go = (values: object = {}) => (commands['setup takeover'] as { run: (c: never, a: never) => Promise<number> }).run(ctx, { values, positionals: [] } as never);
   const state = () => JSON.parse(fs.readFileSync(path.join(dir, 'cache', 'takeover.json'), 'utf8')) as { done: string[]; failed: { step: string; reason: string }[]; questions: { id: string; text: string }[]; skipped?: { step: string; reason: string }[]; capped?: boolean };
@@ -166,6 +166,16 @@ test('with no network fetch is recorded as skipped and the rest completes', asyn
   const d = p.data.at(-1) as { gaps: string[]; questions: { id: string }[] };
   assert.ok(d.gaps.includes('no tracker access'));
   assert.ok(d.questions.some((q) => q.id === 'tracker-access'));
+});
+
+test('a tenant-only jira block (what `setup connect` commits: the query lives in the alias) with a fetch that worked is not reported as no tracker access', async () => {
+  const p = project({ config: { jira: { tenant: 'acme' } } });
+  assert.equal(await p.go(), 0);
+  assert.ok(p.state().done.includes('fetch'), p.out.join('\n'));
+  assert.ok(fs.existsSync(path.join(p.dir, 'cache', 'jira.jsonl')));
+  const d = p.data.at(-1) as { gaps: string[]; questions: { id: string }[] };
+  assert.ok(!d.gaps.some((g) => g.startsWith('no tracker access')), d.gaps.join('|'));
+  assert.ok(!d.questions.some((q) => q.id === 'tracker-access'));
 });
 
 test('--no-fetch skips the tracker without a request', async () => {

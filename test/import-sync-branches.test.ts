@@ -190,7 +190,26 @@ test('check --drift: with a positional, or without an index it refuses; an empty
   const j = JSON.parse(run(d, ['check', '--drift', '--json']).stdout);
   assert.deepEqual([j.data.findings, j.data.counts, j.data.truncated, j.data.push], [[], {}, 0, []]);
   const same = syncRepo([{ key: 'T-1', sp: 1 }], [{ version: 'current', key: 'T-1', owner: 'Ana', sprint: 2 }], [row('T-1', { assignee: 'ana', sprint: '2' })]);
-  assert.equal(run(same, ['check', '--drift']).stdout, 'no drift\n');
+  assert.equal(run(same, ['check', '--drift']).stdout.split('\n')[0], 'no drift');
+});
+
+test('check --drift: prints what the fetch holds against the plan (fetched, linked, fetched only, statuses fenced) in text and JSON', () => {
+  const d = syncRepo([{ key: 'T-1', sp: 1 }, { key: 'sp:p/1', sp: 1 }], [{ version: 'current', key: 'T-1', owner: 'Ana', sprint: 2 }],
+    [row('T-1', { assignee: 'Ana', status: 'Done' }), row('ECO-7', { status: 'To Do' }), row('ECO-8', { status: 'To Do' })]);
+  const r = run(d, ['check', '--drift']); assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^jira:acme: 3 fetched, 1 linked to a plan ticket, 2 fetched only, 0 plan xref\(s\) not fetched; 1 plan task\(s\) with no Jira key$/m);
+  assert.match(r.stdout, /<untrusted[^>]*>[^<]*To Do 2[^<]*Done 1|<untrusted[^>]*>[^<]*Done 1[^<]*To Do 2/);
+  const j = JSON.parse(run(d, ['check', '--drift', '--json']).stdout);
+  assert.deepEqual(j.data.coverage, [{ sys: 'jira:acme', fetched: 3, byStatus: { 'To Do': 2, Done: 1 }, linked: 1, fetchedOnly: 2, linkedNotFetched: 0, tasksWithoutKey: 1 }]);
+});
+
+test('ticket KEY: a key that is fetched but linked to no plan task says so; a key nobody knows still says "not in the plan"', () => {
+  const d = syncRepo([{ key: 'sp:p/1', sp: 1 }], [], [row('ECO-1000', { status: 'To Do' })]);
+  const t = run(d, ['ticket', 'ECO-1000']); assert.equal(t.status, 0, t.stderr);
+  assert.match(t.stdout, /^not in the plan; ECO-1000 is fetched \(jira:acme\) but not linked to a plan task/);
+  const j = JSON.parse(run(d, ['ticket', 'ECO-1000', '--json']).stdout);
+  assert.deepEqual([j.data.found, j.data.fetched], [false, ['jira:acme']]);
+  assert.equal(run(d, ['ticket', 'ZZ-1']).stdout, 'not in the plan\n');
 });
 
 test('check --drift: findings without a plan value or a push (DRIFT_DONE, stale) print bare lines; a non-jira system gets no push line', () => {
@@ -210,10 +229,10 @@ test('check --drift: findings without a plan value or a push (DRIFT_DONE, stale)
 
 test('check --drift: config graph.stale_days is honoured, a bad value falls back to 14 days', () => {
   const mk = (cfg?: object) => syncRepo([{ key: 'T-1', sp: 1 }], [{ version: 'current', key: 'T-1', owner: 'Ana', sprint: 2 }], [row('T-1', { assignee: 'Ana' }, '2026-11-12')], cfg);
-  assert.equal(run(mk(), ['check', '--drift']).stdout, 'no drift\n');
+  assert.equal(run(mk(), ['check', '--drift']).stdout.split('\n')[0], 'no drift');
   assert.match(run(mk({ graph: { stale_days: 3 } }), ['check', '--drift']).stdout, /^XREF_STALE T-1/m);
-  assert.equal(run(mk({ graph: { stale_days: 'x' } }), ['check', '--drift']).stdout, 'no drift\n');
-  assert.equal(run(mk({ graph: { stale_days: -1 } }), ['check', '--drift']).stdout, 'no drift\n');
+  assert.equal(run(mk({ graph: { stale_days: 'x' } }), ['check', '--drift']).stdout.split('\n')[0], 'no drift');
+  assert.equal(run(mk({ graph: { stale_days: -1 } }), ['check', '--drift']).stdout.split('\n')[0], 'no drift');
 });
 
 test('check --drift: long reports are capped at 40 lines and 20 push lines; -v lifts the line cap; JSON keeps every finding', () => {
@@ -243,7 +262,7 @@ test('check --drift: an orphaned xref prints a bare line (no plan value, no obse
   const r = run(d, ['check', '--drift']);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^XREF_ORPHAN T-1$/m);
-  assert.doesNotMatch(r.stdout, /<untrusted/);
+  assert.doesNotMatch(r.stdout.split('\njira:acme:')[0] as string, /<untrusted/); // the finding lines; the coverage block after them fences status words
   const f = JSON.parse(run(d, ['check', '--drift', '--json']).stdout).data.findings.find((x: { code: string }) => x.code === 'XREF_ORPHAN');
   assert.deepEqual([f.plan, f.observed, f.xid], [null, null, 'ABC-9']);
 });
@@ -283,7 +302,7 @@ test('check --drift reads the identity map: unmapped is UNMAPPED_ASSIGNEE (no pu
   assert.match(out().stdout, /^DRIFT_ASSIGNEE T-1 plan Ana$/m);
   assert.match(out().stdout, /^push T-1 assignee Ana$/m);
   mapIds(d, { 'jira:acme:acct-77': 'Ana' });
-  assert.equal(out().stdout, 'no drift\n');
+  assert.equal(out().stdout.split('\n')[0], 'no drift');
   put(d, '.plangraph/cache/identities.json', '{not json');
   const bad = out(); assert.equal(bad.status, 2); assert.match(bad.stderr, /identities\.json/);
 });

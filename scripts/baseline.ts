@@ -26,9 +26,16 @@ const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null'
 interface MatrixEntry { id: string; args: string[]; fixture: 'plan' | 'empty' | 'unstamped' }
 interface Probe { id: string; run: () => unknown | Promise<unknown> }
 
+/** Seeds the pseudonym key a fixed value in a data directory the CLI will use. */
+function seedPseudonymKey(dataDir: string): void {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const f = path.join(dataDir, 'pseudonym.key');
+  if (!fs.existsSync(f)) fs.writeFileSync(f, `${'07'.repeat(32)}\n`, { mode: 0o600 });
+}
 /** The environment of every child: fixed HOME, TZ and locale, no plangraph-specific variables from the caller.
  * @param {string} home @returns {Record<string, string>} */
 function childEnv(home: string) {
+  seedPseudonymKey(path.join(home, 'data')); // author refs are keyed (lib/history/key.ts): a fixed key makes two captures agree
   return { PATH: process.env.PATH ?? '', HOME: home, CLAUDE_PLUGIN_DATA: path.join(home, 'data'), PLANGRAPH_DIR: '', SOURCE_DATE_EPOCH: '1795305600', LC_ALL: 'C', TZ: 'UTC', NO_COLOR: '1', ...GIT_ENV };
 }
 

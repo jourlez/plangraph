@@ -275,7 +275,7 @@ plangraph status   # runs
 ```
 
 ```text
-plangraph status | 4 tickets, 0 repos, 1 person
+plangraph status | 4 tickets (3 tasks, 1 epic), 0 repos, 1 person
 owners: Ana 3
 epics: sp:2026-01-05-widget-export 0/3
 fresh: index 9158ae19, cache age unknown
@@ -429,9 +429,9 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 
 | Command | Purpose | Key arguments and flags | Writes |
 |---|---|---|---|
-| `plangraph record link plan` | point a ticket at superpowers plan tasks | `TICKET PLAN`, `--tasks 1,3`; `sp:SLUG/N --track ABC-123` records the Jira ticket it tracks | text |
+| `plangraph record link plan` | point a ticket at superpowers plan tasks | `TICKET PLAN`, `--tasks 1,3`; `--track-map FILE --id-pattern RE [--epic-pattern RE] [--write]` links many plan tickets to Jira keys from a `{id: KEY}` map the repository already has (dry run unless `--write`; a task split in Jira links its first key and reports the rest); `sp:SLUG/N --track ABC-123` records the Jira ticket it tracks | text |
 | `plangraph record link repo` | record a `touches` link between a ticket and a repository | `TICKET REPO [--conf N --why T]`, `--auto`, `--check`, `--all` | text |
-| `plangraph record link person` | map one tracker ref to a plan person in the git-ignored identity map; the person must exist | `REF PERSON` | text |
+| `plangraph record link person` | map one tracker or git ref to a plan person in the git-ignored identity map; `--name` adds the person when the plan names none yet | `REF PERSON [--name NAME]` | text |
 | `plangraph record open-item` | write open items: close, reopen or register one, or import findings | `--close KEY KIND`, `--reopen KEY KIND`, `--register KEY KIND --owner O --due N --text T`, `--findings FILE\|-`, `--suggest-from-status`, `--write` | text |
 | `plangraph record verdict` | record what a reviewer found for one criterion: `met`, `partial`, `missing` or `unverified`, with the file and test as proof; two different reviewers saying `met` are needed for it to count | `CRITERION STATUS [--file F[:L\|:A-B]] [--test T] --by REVIEWER [--note T]` (`--file` required for `met` and `partial`; up to 5 comma or semicolon separated values) | text |
 | `plangraph record learning` | copy one OpenWolf repo rule into the plan's learnings (sealed run files under `runs/`) | `--from-wolf HANDLE\|"text"` | text |

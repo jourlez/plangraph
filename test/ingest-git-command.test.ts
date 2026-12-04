@@ -10,18 +10,23 @@ import { emailRef } from '../lib/history/parse.ts';
 import { makeGit } from '../lib/gitsafe.ts';
 import { makeRepo, gitEnv, ANA, BEN, T0 } from './helpers/gitrepo.ts';
 import type { Repo } from './helpers/gitrepo.ts';
+import { pseudonymKey } from '../lib/history/key.ts';
+import { outsideClaudeCode } from './helpers/outside-claude.ts';
 
 const keep: Repo[] = [];
-after(() => { for (const r of keep) r.cleanup(); });
+const keep2: string[] = [];
+after(() => { for (const r of keep) r.cleanup(); for (const d of keep2) fs.rmSync(d, { recursive: true, force: true }); });
 function fixture(root?: string) {
   let r: Repo | undefined;
   if (!root) { r = makeRepo(); keep.push(r); r.commit({ files: { 'src/a.ts': 'one\n' }, who: ANA }); r.commit({ files: { 'src/a.ts': 'one\ntwo\n' }, who: BEN }); }
   const base = root ?? (r as Repo).dir;
   const dir = path.join(base, '.plangraph'); fs.mkdirSync(dir, { recursive: true });
   const out: string[] = [], err: string[] = [];
-  const ctx = { root: base, dir, flags: {}, env: {}, git: makeGit(base), now: () => new Date((T0 + 400 * 3600) * 1000), config: () => ({}),
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-ingkey-')); keep2.push(data); // CLAUDE_PLUGIN_DATA: the pseudonym key is made here, never in the real config directory
+  const env = { ...outsideClaudeCode(), CLAUDE_PLUGIN_DATA: data };
+  const ctx = { root: base, dir, flags: {}, env, git: makeGit(base), now: () => new Date((T0 + 400 * 3600) * 1000), config: () => ({}),
     io: { out: (s: string) => out.push(s), err: (s: string) => err.push(s), raw: (s: string) => out.push(s), outBlock: (l: string[]) => out.push(...l) } } as never;
-  return { ctx, dir, out, err, repo: r };
+  return { ctx, dir, out, err, repo: r, env };
 }
 const run = (ctx: never, positionals: string[], values: object = {}) => (commands.ingest as { run: (c: never, a: never) => unknown }).run(ctx, { values, positionals } as never);
 
@@ -44,7 +49,7 @@ test('ingest git writes cache/git.jsonl at 0600 and git.cursor, and prints one s
 test('ingest git maps authors through cache/identities.json; --repo and --since apply', async () => {
   const f = fixture();
   fs.mkdirSync(path.join(f.dir, 'cache'), { recursive: true });
-  fs.writeFileSync(path.join(f.dir, 'cache/identities.json'), JSON.stringify({ version: 1, byRef: { [emailRef(ANA.email)]: 'ana' } }));
+  fs.writeFileSync(path.join(f.dir, 'cache/identities.json'), JSON.stringify({ version: 1, byRef: { [emailRef(ANA.email, pseudonymKey(f.env).key)]: 'ana' } }));
   await run(f.ctx, ['git'], { repo: 'web', since: 30 });
   const row = JSON.parse(fs.readFileSync(path.join(f.dir, 'cache/git.jsonl'), 'utf8').trim());
   assert.equal(row.repo, 'web'); assert.equal(row.window, 30);

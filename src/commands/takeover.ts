@@ -12,7 +12,8 @@ import { withTxn } from '../../lib/store2/txn.ts';
 import { makeContext } from '../context.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { loadExtras } from '../../lib/extras.ts';
-import { readIdentityMap, proposeIdentities, matchIdentity } from '../../lib/identity.ts';
+import { readIdentityMap, identityQuestions as identityQuestionsOf, pairByActivity } from '../../lib/identity.ts';
+import { readGitPeople, readGitActivity } from '../../lib/history/people.ts';
 import { slugOf, globRe } from '../../lib/graph/repo.ts';
 import { isShallow } from '../../lib/history/git.ts';
 import { MAP_BUDGET } from '../../lib/digest.ts';
@@ -112,28 +113,24 @@ const repoId = (ctx: Ctx): string => `repo:${slugOf(path.basename(ctx.root)) ?? 
 const CODEOWNERS = ['CODEOWNERS', '.github/CODEOWNERS', 'docs/CODEOWNERS'];
 const hasCodeowners = (ctx: Ctx): boolean => CODEOWNERS.some((f) => { try { return fs.statSync(path.join(ctx.root, f)).isFile(); } catch { return false; } });
 
-/** Tracker assignees seen in the observation cache (cache/*.jsonl), one per ref, sorted. Tracker text: only ever printed fenced. */
-function observedAssignees(dir: string): { ref: string; display: string }[] {
-  const seen = new Map<string, string>();
+/** Tracker assignees seen in the observation cache (cache/*.jsonl), one per ref, sorted, and the assignee ref of each ticket key. Tracker text: only ever printed fenced. */
+function observedAssignees(dir: string): { list: { ref: string; display: string }[]; keys: Map<string, string> } {
+  const seen = new Map<string, string>(), keys = new Map<string, string>();
   let names: string[] = []; try { names = fs.readdirSync(path.join(dir, 'cache')).filter((n) => n.endsWith('.jsonl') && n !== 'git.jsonl').sort(); } catch { /* no cache */ }
   for (const n of names) {
     let text = ''; try { text = readCapped(path.join(dir, 'cache', n), 64 * 1024 * 1024, { follow: false }); } catch { continue; }
     let rows: Record<string, unknown>[] = []; try { rows = parseJsonl(text, `cache/${n}`, {}) as Record<string, unknown>[]; } catch { continue; }
     for (const r of rows) {
       const f = r.fields; const who = f && typeof f === 'object' && typeof (f as { assignee?: unknown }).assignee === 'string' ? (f as { assignee: string }).assignee.trim() : '';
-      if (who && typeof r.sys === 'string') seen.set(`${r.sys}:${who}`, who);
+      if (who && typeof r.sys === 'string') { seen.set(`${r.sys}:${who}`, who); if (typeof r.xid === 'string') keys.set(r.xid, `${r.sys}:${who}`); }
     }
   }
-  return [...seen].map(([ref, display]) => ({ ref, display })).sort((a, b) => cmp(a.ref, b.ref));
+  return { list: [...seen].map(([ref, display]) => ({ ref, display })).sort((a, b) => cmp(a.ref, b.ref)), keys };
 }
 function identityQuestions(ctx: Ctx): { id: string; text: string }[] {
-  const people = openStore(ctx).readKind('person', { defaults: false }), map = readIdentityMap(ctx.dir);
-  const obs = observedAssignees(ctx.dir).filter((o) => map.byRef[o.ref] === undefined);
-  const props = new Map(proposeIdentities(obs, people).map((p) => [p.ref, p]));
-  return obs.map((o) => {
-    const p = props.get(o.ref), amb = (matchIdentity(o.display, people)?.persons.length ?? 0) > 1;
-    return { id: `identity:${oneLine(o.ref, 120)}`, text: p ? `confirm ${oneLine(o.ref, 120)} is ${oneLine(p.person, 60)} (${p.conf}, ${p.why}): plangraph record link person REF PERSON` : amb ? `${oneLine(o.ref, 120)} matches several people: pick one with plangraph record link person REF PERSON` : `${oneLine(o.ref, 120)} matches no plan person: add the person or map it with plangraph record link person REF PERSON` };
-  });
+  const git = Object.entries(readGitPeople(ctx.dir)).map(([ref, display]) => ({ ref, display }));
+  const seen = observedAssignees(ctx.dir);
+  return identityQuestionsOf([...seen.list, ...git], openStore(ctx).readKind('person', { defaults: false }), readIdentityMap(ctx.dir), pairByActivity(readGitActivity(ctx.dir), seen.keys));
 }
 
 /** Rebuilds the census cache; a failure is recorded (skipped, step census) and the printed table is marked stale, never swallowed. */
@@ -358,8 +355,9 @@ function gapReport(ctx: Ctx, state: Checkpoint, c: Counts): string[] {
   if (c.unaccounted) gaps.push(`unaccounted files: ${c.unaccounted}`);
   if (!hasCodeowners(ctx)) gaps.push('no CODEOWNERS');
   const sk = (s: string): string | undefined => state.skipped?.find((x) => x.step === s)?.reason;
-  const cfg = ctx.config() as { fetch?: unknown; jira?: { jql?: unknown } };
-  const targets = cfg.fetch && typeof cfg.fetch === 'object' && Object.keys(cfg.fetch).length > 0 || (typeof cfg.jira?.jql === 'string' && cfg.jira.jql.trim() !== '');
+  const cfg = ctx.config() as { fetch?: unknown; jira?: { jql?: unknown; tenant?: unknown } };
+  // A Jira target is a query or an alias: `setup connect` commits only `"tenant"` (the query lives in the alias, in the user's registry).
+  const targets = cfg.fetch && typeof cfg.fetch === 'object' && Object.keys(cfg.fetch).length > 0 || (typeof cfg.jira?.jql === 'string' && cfg.jira.jql.trim() !== '') || (typeof cfg.jira?.tenant === 'string' && cfg.jira.tenant !== '');
   const hint = hintOf(sk('fetch'));
   if (!targets || sk('fetch')) gaps.push(sk('fetch') === 'no-fetch' ? 'no tracker access (fetch skipped by --no-fetch)' : hint === null ? 'no tracker access' : `no tracker access; run: ${hint}`);
   if (isShallow(ctx.git)) gaps.push('shallow clone');

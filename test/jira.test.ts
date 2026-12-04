@@ -206,6 +206,19 @@ test('read-only allowlist blocks writes before the network is touched', async ()
   await assert.rejects(dc.request('POST', '/rest/api/2/issue'), { code: 'read_only' });
   await assert.rejects(dc.request('POST', '/rest/api/3/search/jql'), { code: 'read_only' }); // wrong family
 });
+test('the field list is readable on Cloud (the Sprint field is found there) and nothing else under /field is', async () => {
+  const seen: string[] = [];
+  const net = async (url: string, init?: { method?: string }) => { seen.push(`${init?.method ?? 'GET'} ${new URL(String(url)).pathname}`); return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } }); };
+  for (const mode of ['scoped', 'site-token'] as const) {
+    const c = makeClient({ baseConfig: mode === 'scoped' ? { mode, cloudId: CLOUD } : { mode, baseUrl: 'https://acme.atlassian.net' }, creds: { email: EMAIL, token: TOKEN }, fetchImpl: net as never });
+    await c.request('GET', '/rest/api/3/field');
+    for (const [m, p] of [['POST', '/rest/api/3/field'], ['PUT', '/rest/api/3/field'], ['DELETE', '/rest/api/3/field'], ['GET', '/rest/api/3/field/customfield_10020'], ['GET', '/rest/api/3/field/search'], ['GET', '/rest/api/3/field/../myself']] as const) await assert.rejects(c.request(m, p), { code: 'read_only' }, `${mode} ${m} ${p}`);
+  }
+  assert.equal(seen.filter((x) => x.endsWith('/rest/api/3/field')).length, 2, seen.join('|'));
+  assert.ok(seen.every((x) => x.startsWith('GET ')), seen.join('|'));
+  const dc = makeClient({ baseConfig: { mode: 'datacenter', baseUrl: 'https://jira.corp.example' }, creds: { token: PAT }, dcHosts: ['jira.corp.example'], fetchImpl: noNet });
+  await assert.rejects(dc.request('GET', '/rest/api/3/field'), { code: 'read_only' }); // Data Center is /rest/api/2, which this change does not open
+});
 test('issue keys are validated before any URL is built', async () => {
   const c = makeClient({ baseConfig: { mode: 'scoped', cloudId: CLOUD }, creds: { email: EMAIL, token: TOKEN }, fetchImpl: noNet });
   for (const k of ['../../x', 'tst-1', 'TST-1/changelog', 'TST-1?x=1', 'TST-1\n', '', 'TST', '1-1', 'TST-1 ', null, undefined, 5, 'TST_X-1']) await assert.rejects(fetchIssueText(c, k as string), { code: 'bad_key' }, String(k)); // null, undefined and 5 are deliberate misuse

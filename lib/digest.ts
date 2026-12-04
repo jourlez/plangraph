@@ -15,7 +15,8 @@ interface DecX { id: string; title?: string; status?: string; date?: string; aff
 export interface RepoX { id: string; name?: string; pm?: string; cmds?: Record<string, string>; owners?: string[]; /** tickets that work in this repo */ tickets?: string[]; /** ticket key to the paths its work touches */ touched?: Record<string, string[]> }
 interface TeamX { id: string; name?: string; members?: string[]; owns?: string[] }
 export interface ModuleX { repo: string; path: string; commits?: number; churn?: number; authors?: Array<{ person: string; share: number }>; hotspot?: boolean; bus1?: boolean; [extra: string]: unknown }
-export interface Extras { requirements?: readonly ReqX[]; decisions?: readonly DecX[]; repos?: readonly RepoX[]; teams?: readonly TeamX[]; modules?: readonly ModuleX[] }
+interface PersonX { id: string; name?: string }
+export interface Extras { people?: readonly PersonX[]; requirements?: readonly ReqX[]; decisions?: readonly DecX[]; repos?: readonly RepoX[]; teams?: readonly TeamX[]; modules?: readonly ModuleX[] }
 /** fp: the index fingerprint; ageDays: age of the fetch cache in days (null or absent: unknown). */
 interface Fresh { fp?: string; ageDays?: number | null }
 
@@ -50,6 +51,14 @@ const NUDGE = 'plangraph: empty graph, run `plangraph ingest` to add a plan';
 
 const isEmpty = (m: Model, x: Extras): boolean => m.tickets.size === 0 && !(x.repos?.length || x.requirements?.length || x.decisions?.length || x.teams?.length || x.modules?.length);
 
+/** Plan tasks (`sp:<plan>/<n>`) and plan epics (`sp:<plan>`) apart from every other ticket (a tracker key): the headline total mixes them, and a reader took it for tasks. */
+function ticketSplit(model: Model): { tasks: number; epics: number; other: number; text: string } {
+  let tasks = 0, epics = 0, other = 0;
+  for (const k of model.tickets.keys()) { if (!k.startsWith('sp:')) other++; else if (k.includes('/')) tasks++; else epics++; }
+  const text = tasks + epics === 0 ? '' : ` (${tasks} ${tasks === 1 ? 'task' : 'tasks'}, ${epics} ${epics === 1 ? 'epic' : 'epics'}${other ? `, ${other} other` : ''})`;
+  return { tasks, epics, other, text };
+}
+
 export interface MapOpts { maxTokens?: number; extras?: Extras; fresh?: Fresh; repo?: string; verbose?: boolean }
 export function buildMap(model: Model, { maxTokens = MAP_BUDGET, extras = {}, fresh = {}, repo, verbose = false }: MapOpts = {}): MapDigest {
   if (isEmpty(model, extras)) return { kind: 'map', lines: [], single: NUDGE, data: { empty: true }, maxTokens };
@@ -57,7 +66,10 @@ export function buildMap(model: Model, { maxTokens = MAP_BUDGET, extras = {}, fr
   const repos = (extras.repos ?? []).filter((r) => repo === undefined || r.id === repo).slice().sort((a, b) => cmp(a.id, b.id));
   const mods = (extras.modules ?? []).filter((m) => repo === undefined || m.repo === repo);
   const owners = countBy([...model.sched.values()].map((s) => s.owner).filter((o): o is string => typeof o === 'string' && o !== ''));
-  add(0, `plangraph status | ${model.tickets.size} tickets, ${extras.repos?.length ?? 0} repos, ${owners.length} ${owners.length === 1 ? 'person' : 'people'}`);
+  const split = ticketSplit(model);
+  // the people the plan names, plus anyone who owns scheduled work (an owner who is also a person counts once, whatever the case)
+  const known = new Set<string>([...(extras.people ?? []).map((p) => p.id.toLowerCase()), ...owners.map(([o]) => o.toLowerCase())]);
+  add(0, `plangraph status | ${model.tickets.size} tickets${split.text}, ${extras.repos?.length ?? 0} repos, ${known.size} ${known.size === 1 ? 'person' : 'people'}`);
 
   if (owners.length) add(1, 'owners: ' + more(owners.map(([o, n]) => `${idTxt(o)} ${n}`), 8));
   const teams = (extras.teams ?? []).slice().sort((a, b) => cmp(a.id, b.id));
@@ -87,7 +99,7 @@ export function buildMap(model: Model, { maxTokens = MAP_BUDGET, extras = {}, fr
   add(1, `fresh: index ${hex8(fresh.fp)}, ${age}`);
 
   const data = {
-    fp: hex8(fresh.fp), ageDays: fresh.ageDays ?? null, tickets: model.tickets.size,
+    fp: hex8(fresh.fp), ageDays: fresh.ageDays ?? null, people: known.size, tickets: model.tickets.size, tasks: split.tasks, plan_epics: split.epics, other_tickets: split.other,
     owners: owners.map(([o, n]) => ({ id: ref('person', o), n })),
     teams: teams.map((t) => ({ id: ref('team', t.id), members: t.members?.length ?? 0, owns: t.owns?.length ?? 0 })),
     requirements: { total: reqs.length, byStatus: Object.fromEntries(byStatus), byState: Object.fromEntries(byState), ...(rules ? { crossCutting: rules } : {}) },

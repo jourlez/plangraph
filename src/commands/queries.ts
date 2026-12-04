@@ -10,11 +10,12 @@ import { SAFE_ATTR_DIR } from '../../lib/store.ts';
 import { PlangraphError } from '../errors.ts';
 import { INDEX_FILE } from '../db.ts';
 import { reach } from '../../lib/graph/views.ts';
-import { CUR, MAX_DATA, capOf, dbFile, rel, verbose, isPlaced, needBrain, usage, dataError, readJsonInput, modelFromDb, readItems, loadJiraSnap, precheckTargets, writeState, fenceBlock, fencedList, nextCommand, nextList, dataText } from './shared.ts';
+import { CUR, MAX_DATA, capOf, dbFile, rel, verbose, isPlaced, needBrain, usage, dataError, readJsonInput, modelFromDb, readItems, loadJiraSnap, identityMapOf, precheckTargets, writeState, fenceBlock, fencedList, nextCommand, nextList, dataText } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import { openConflicts, conflictLines } from './conflicts-io.ts';
 import type { IndexHandle } from '../db.ts';
+import { resolve as resolveIdentity } from '../../lib/identity.ts';
 import type { Model, PlanRecord } from '../../lib/model.ts';
 import type { Dense } from './shared.ts';
 /** Columns of the index rows read below, as each SELECT names them (unchecked rows: printed through w() and oneLine()). */
@@ -43,13 +44,38 @@ export function trackedBy(ctx: Ctx, key: string): string | null {
   const x = d.get("SELECT x.id FROM xref x JOIN ticket t ON t.key = x.id WHERE x.type='ticket' AND x.xid=? ORDER BY x.id LIMIT 1", key) as { id: unknown } | undefined; // one row or none
   return x === undefined ? null : String(x.id);
 }
+/** The fetched Jira systems (`jira:<alias>`) whose cache holds an issue with this key: a key the plan does not know can still be one the fetch saw. */
+export function fetchedIn(ctx: Ctx, key: string): string[] {
+  const d = ctx.db();
+  if (d.older) return [];
+  return (d.all("SELECT DISTINCT sys FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys", key) as Array<{ sys: unknown }>).map((r) => String(r.sys)); // rows of one column
+}
+/** The answer for a key the plan does not hold: names the fetch when it holds that key, so "not in the plan" is not read as "unknown to the tracker". */
+export function notInPlan(key: string, fetched: readonly string[]): string {
+  return fetched.length === 0 ? 'not in the plan' : `not in the plan; ${w(key, 60)} is fetched (${fetched.map((s) => w(s, 60)).join(', ')}) but not linked to a plan task (a \`**Ticket:** ${w(key, 60)}\` line in the plan, or plangraph record link plan sp:SLUG/N --track ${w(key, 60)})`;
+}
+/** `tracker ABC-1 To Do, Person One (pone)` for a plan task that tracks a Jira key the fetch holds: status, assignee and, when the identity map names one, the plan person. */
+function trackerOf(ctx: Ctx, d: IndexHandle, key: string): string | null {
+  if (d.older) return null;
+  const x = d.get("SELECT xid FROM xref WHERE type='ticket' AND id=? AND (sys='jira' OR sys LIKE 'jira:%') ORDER BY xid LIMIT 1", key) as { xid: unknown } | undefined;
+  if (x === undefined) return null;
+  const xid = String(x.xid), o = d.get("SELECT sys, fields FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys LIMIT 1", xid) as { sys: unknown; fields: unknown } | undefined;
+  if (o === undefined) return `tracker ${oneLine(xid, 40)} (not fetched)`;
+  let f: unknown = o.fields; if (typeof f === 'string') { try { f = JSON.parse(f); } catch { f = null; } }
+  const fx = f && typeof f === 'object' ? f as { status?: unknown; assignee?: unknown; sprint_name?: unknown; sprint_state?: unknown } : {};
+  const status = typeof fx.status === 'string' && fx.status ? oneLine(fx.status, 40) : '', who = typeof fx.assignee === 'string' && fx.assignee.trim() ? fx.assignee.trim() : '';
+  let person: string | null = null; // a malformed identity map must not break a ticket query: no person is shown
+  try { person = who ? resolveIdentity(identityMapOf(ctx), `${String(o.sys)}:${who}`) : null; } catch { person = null; }
+  const sp = typeof fx.sprint_name === 'string' && fx.sprint_name ? `, ${oneLine(fx.sprint_name, 60)}${typeof fx.sprint_state === 'string' && fx.sprint_state ? ` (${oneLine(fx.sprint_state, 20)})` : ''}` : '';
+  return `tracker ${oneLine(xid, 40)}${status ? ` ${status}` : ''}${who ? `, ${oneLine(who, 60)}${person ? ` (${oneLine(person, 60)})` : ''}` : ', unassigned'}${sp}`;
+}
 function ticket(ctx: Ctx, args: Args): number {
   const d = ctx.db(), out = ctx.io.out, v = verbose(args);
   let [key] = args.positionals;
   const by = trackedBy(ctx, String(key)); // called on its own (not through the composed answer): name the tracked key here
   if (by !== null) { out(`${w(key, 60)} is tracked by ${w(by, 120)}`); key = by; }
   const t = d.get('SELECT * FROM ticket WHERE key=?', key) as Record<string, unknown> | undefined; // one row or none
-  if (!t) { out('not in the plan'); return 0; }
+  if (!t) { out(notInPlan(String(key), fetchedIn(ctx, String(key)))); return 0; }
   const s = placeOf(d, key);
   // Fragments with no value are omitted (an unplaced or freshly ingested sp: task has no points, Jira status, verdict or placement).
   const parts = [w(t.key, 120)], data: string[] = [];
@@ -58,6 +84,8 @@ function ticket(ctx: Ctx, args: Args): number {
   if (t.verdict) data.push(`verdict ${oneLine(t.verdict, 40)}${t.verdict_source ? ` (${oneLine(t.verdict_source, 40)})` : ''}`);
   if (t.impl_status) data.push(`impl ${oneLine(t.impl_status, 40)}`);
   if (isPlaced(s)) data.push(`plan S${s.sprint} ${oneLine(s.owner, 60)}`);
+  const tr = trackerOf(ctx, d, String(key)); // the tracker's own view of this task: key, status, assignee and the person the assignee is mapped to
+  if (tr) data.push(tr);
   const me = { id: String(key), type: 'ticket' as const };
   const needs = d.all(`SELECT e.dst producer,e.kind,s.sprint,s.owner FROM (${needsRows(d)}) e LEFT JOIN schedule s ON s.key=e.dst AND s.${CUR} WHERE e.src=? ORDER BY s.sprint, e.dst`, key) as Array<{ producer: unknown; kind: unknown; sprint: unknown; owner: unknown }>; // the columns this SELECT names
   const neededBy = d.older ? (d.get('SELECT COUNT(*) c FROM edge WHERE producer=?', key) as { c: number }).c : reach(d, me, ['needs'], 1, true).length; // the consumers one step back, each once; COUNT(*) returns one row

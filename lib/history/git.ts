@@ -1,7 +1,7 @@
 // lib/history/git.ts: mine a repository's git history into module facts (churn, authors, coupling, bus factor, hotspots).
 // Streaming `git log -M --numstat -z` (never the 30 second sync runner), a cursor for incremental runs, a rename map so a moved file stays
-// one module, `.mailmap` (applied by git itself) and `.git-blame-ignore-revs`. Author emails are hashed on read and never stored; names
-// are never read. Facts are advisory: they are rebuilt from the log and never committed (cache/git.jsonl is a 0600 cache file).
+// one module, `.mailmap` (applied by git itself) and `.git-blame-ignore-revs`. Author emails are hashed on read and never stored; the author
+// name is kept only in cache/git-people.json (lib/history/people.ts), never in these facts or the cursor. Facts are advisory: they are rebuilt from the log and never committed (cache/git.jsonl is a 0600 cache file).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +10,11 @@ import { writeAtomicSafe } from '../fsafe.ts';
 import { readCapped } from '../jsonl.ts';
 import { resolve as resolveIdentity } from '../identity.ts';
 import { PlangraphError } from '../../src/errors.ts';
-import { LOG_FORMAT, LogParser } from './parse.ts';
+import { LOG_FORMAT, LogParser, emailRef } from './parse.ts';
+import { gitPeopleMatch, writeGitPeople, keysOf } from './people.ts';
+import { keyId } from './key.ts';
+import { migrateRefs, writeIdentityMap } from '../identity.ts';
+import type { GitActivity } from './people.ts';
 import type { CommitFact } from './parse.ts';
 import type { Ctx } from '../../src/context.ts';
 
@@ -19,7 +23,7 @@ export interface ModuleFact {
   coupled: string[]; hotspot: boolean; bus1: boolean; window: number; min_cochange: number; hot_percentile: number;
 }
 export interface BuildOpts { repo: string; now: Date; windowDays: number; minCochange: number; maxModules: number; hotPercentile: number; identity?: { byRef: Record<string, string> } | undefined }
-export interface IngestOpts { repo?: string; since?: number; full?: boolean; identity?: { byRef: Record<string, string> } }
+export interface IngestOpts { repo?: string; since?: number; full?: boolean; identity?: { byRef: Record<string, string> }; /** The pseudonym key (lib/history/key.ts); a key for this call only when absent. */ key?: Buffer | string }
 type GitRun = (...args: string[]) => string;
 
 const MAX_LOG_BYTES = 64 * 1024 * 1024;
@@ -130,7 +134,8 @@ export async function ingestGit(ctx: Pick<Ctx, 'root' | 'dir' | 'git' | 'now' | 
   const cutoffMs = now.getTime() - windowDays * DAY * 1000;
   const mailmap = readSmall(ctx.root, '.mailmap'), ignoreText = readSmall(ctx.root, '.git-blame-ignore-revs');
   const ignore = ignoredRevs(ignoreText);
-  const meta = JSON.stringify({ v: 1, window: windowDays, dep: crypto.createHash('sha256').update(mailmap).update('\0').update(ignoreText).digest('hex').slice(0, 16) });
+  const key = opts.key ?? crypto.randomBytes(32);
+  const meta = JSON.stringify({ v: 2, kid: keyId(key), window: windowDays, dep: crypto.createHash('sha256').update(mailmap).update('\0').update(ignoreText).digest('hex').slice(0, 16) });
   const cacheDir = path.join(ctx.dir, 'cache');
   const cursorFile = path.join(cacheDir, 'git.cursor'), factsFile = path.join(cacheDir, 'git.jsonl');
 
@@ -141,13 +146,13 @@ export async function ingestGit(ctx: Pick<Ctx, 'root' | 'dir' | 'git' | 'now' | 
   if (!head) { write('', factsFile); return { written: 0, cursor: '', commits: 0, incremental: false }; }
 
   let stored: CommitFact[] = [], range = 'HEAD', incremental = false;
-  const cur = opts.full ? null : readCursor(cursorFile);
+  const cur = opts.full || !gitPeopleMatch(ctx.dir, key) ? null : readCursor(cursorFile); // no names file made under this key (a cursor from before names or keys): read the whole log once
   if (cur && cur.meta === meta) {
     let anc = false;
     try { git('merge-base', '--is-ancestor', cur.sha, 'HEAD'); anc = true; } catch { anc = false; }
     if (anc) { incremental = true; stored = cur.commits; range = `${cur.sha}..HEAD`; }
   }
-  const parser = new LogParser();
+  const parser = new LogParser(key);
   const argv = ['-C', ctx.root, '-c', 'core.quotepath=false', 'log', '-M', '--numstat', '-z', `--format=${LOG_FORMAT}`];
   if (!incremental && cutoffMs >= SINCE_MIN) argv.push(`--since=${Math.floor(cutoffMs / 1000) - DAY}`); // git reads a small number as no time at all and lists nothing: an older cutoff lists everything and the filter below applies it
   argv.push(range, '--');
@@ -155,10 +160,33 @@ export async function ingestGit(ctx: Pick<Ctx, 'root' | 'dir' | 'git' | 'now' | 
 
   const keep = (c: CommitFact): boolean => !ignore.has(c.sha) && Date.parse(c.at) >= cutoffMs;
   const commits = [...parser.commits.filter(keep), ...stored.filter(keep)];
-  const modules = buildModules(commits, { repo, now, windowDays, minCochange, maxModules, hotPercentile, ...(opts.identity ? { identity: opts.identity } : {}) });
+  // identity entries made under the plain-hash refs of earlier versions move to the keyed refs (the log just read names every author seen)
+  let identity = opts.identity;
+  if (identity) { const moved = migrateRefs(identity.byRef, parser.legacy); if (moved) { identity = { byRef: moved }; writeIdentityMap(ctx.dir, { version: 1, byRef: moved }); } }
+  const modules = buildModules(commits, { repo, now, windowDays, minCochange, maxModules, hotPercentile, ...(identity ? { identity } : {}) });
   write(modules.map((m) => `${JSON.stringify(m)}\n`).join(''), factsFile);
+  writeGitPeople(ctx.root, ctx.dir, key, parser.names, await readActivity(ctx.root, cutoffMs, key));
   write(`${head}\n${meta}\n${commits.map((c) => `${encode(c)}\n`).join('')}`, cursorFile);
   return { written: modules.length, cursor: head, commits: commits.length, incremental };
+}
+
+/** The ticket keys each author's commit messages name, by author ref (the email hashed, mailmap applied), over the same window as the facts. Only the keys
+ *  and their counts are kept, never the message. Advisory: a failure leaves the counts on file (undefined). */
+async function readActivity(root: string, cutoffMs: number, key: Buffer | string): Promise<GitActivity | undefined> {
+  const acc: GitActivity = {};
+  const argv = ['-C', root, 'log', '-z', ...(cutoffMs >= SINCE_MIN ? [`--since=${Math.floor(cutoffMs / 1000)}`] : []), '--max-count=20000', '--format=%aE%x1f%B', '--'];
+  try {
+    await spawnLines('git', argv, (tok) => {
+      const at = tok.indexOf('\x1f');
+      if (at < 0) return;
+      const keys = keysOf(tok.slice(at + 1, at + 4001));
+      if (!keys.length) return;
+      const ref = emailRef(tok.slice(0, at).replace(/^\n+/, ''), key);
+      const m = (acc[ref] ??= {});
+      for (const k of keys) m[k] = (m[k] ?? 0) + 1;
+    }, { delimiter: '\0', maxBytes: MAX_LOG_BYTES });
+  } catch { return undefined; }
+  return acc;
 }
 
 /** Subjects and bodies of the recent commits for the ticket linker (`ingest links`): `git log -z`, streamed, newest first, capped in count and

@@ -160,7 +160,8 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ["lib/history/parse.ts", "if (this.cur && okPath(r.from) && okPath(tok)) this.cur.files.push", "if (this.cur) this.cur.files.push", ["test/history-git.test.ts","test/history-link.test.ts"]],
   ["lib/history/parse.ts", "if (p === '') { this.renameOf = { a, d }; return; }", "", ["test/history-git.test.ts","test/history-link.test.ts"]],
   ["lib/history/parse.ts", "p.length > 0 && p.length <= MAX_PATH && !CONTROL.test(p)", "p.length > 0 && p.length <= MAX_PATH", ["test/history-git.test.ts","test/history-link.test.ts"]],
-  ["lib/history/parse.ts", ".update(email.trim().toLowerCase())", ".update(email.trim())", ["test/history-git.test.ts","test/history-link.test.ts"]],
+  ["lib/history/parse.ts", "createHmac('sha256', key).update(email.trim().toLowerCase())", "createHmac('sha256', key).update(email.trim())", ["test/git-pseudonym.test.ts","test/history-git.test.ts"]],
+  ["lib/history/parse.ts", "createHash('sha256').update(email.trim().toLowerCase())", "createHash('sha256').update(email.trim())", ["test/git-pseudonym.test.ts"]],
   ["lib/history/parse.ts", "if (r.from === undefined) { r.from = tok; return; }", "", ["test/history-git.test.ts","test/history-link.test.ts"]],
   // 1.0 ingest: decision records and requirements
   ["lib/ingest/adr.ts", "if (Buffer.byteLength(text) > MAX_DOC_BYTES) return", "if (false) return", ["test/ingest-adr.test.ts"]],
@@ -254,7 +255,7 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ["src/commands/hook-prompt.ts", "if (seen.has(id)) continue;", "", ["test/hook-prompt.test.ts"]],
   ["src/commands/hook-prompt.ts", "if (lines.length >= MAX_NODES) break;", "", ["test/hook-prompt.test.ts"]],
   ["src/commands/hook-prompt.ts", "if (!gi.split(/\\r?\\n/).some((l) => ['cache/', '/cache/', 'cache'].includes(l.trim()))) return;", "", ["test/hook-prompt.test.ts"]],
-  ["src/commands/identity-map.ts", "if (!known.has(person)) throw usage(", "if (false) throw usage(", ["test/identity-command.test.ts"]],
+  ["src/commands/identity-map.ts", "} else if (name === undefined) {\n    throw usage(", "} else if (false) {\n    throw usage(", ["test/identity-command.test.ts", "test/identity-create.test.ts"]],
   ["src/commands/identity-map.ts", "  map.byRef[ref] = person;\n", "", ["test/identity-command.test.ts"]],
   ["src/commands/identity-map.ts", "  writeIdentityMap(ctx.dir, map);\n", "", ["test/identity-command.test.ts"]],
   ["src/commands/ingest.ts", "if (repo !== undefined && !REPO_ID.test(repo)) throw usage('--repo: an id of letters, digits and . _ : - (at most 64)');\n  needBrain(ctx);\n  const { ingestGit }", "needBrain(ctx);\n  const { ingestGit }", ["test/ingest-git-command.test.ts"]],

@@ -164,7 +164,12 @@ export async function loadJiraSnap(file: string): Promise<Record<string, LegacyI
   if (/\.jsonl$/.test(file)) {
     let text: string;
     try { text = readCapped(file, MAX_DATA); } catch { throw dataError(`cannot read the Jira snapshot ${oneLine(path.basename(file), 80)}`, 'check the --jira path'); }
-    return toLegacyMap(parseSnapshotJsonl(text));
+    try { return toLegacyMap(parseSnapshotJsonl(text)); } catch (e) {
+      if (!(e instanceof Error) || e.name !== 'JiraError' || (e as Error & { code: string }).code !== 'bad_snapshot') throw e;
+      // the fetch cache (one observation per line, no schema line) is the file people mistake for a snapshot
+      const cache = /^\{"sys":"[^"]*","xid":"/.test(text);
+      throw dataError(`${oneLine(path.basename(file), 80)} is not a Jira snapshot${cache ? ' (it is the fetch cache, which has no schema line)' : ''}`, 'pass the file `plangraph ingest jira pull` wrote (--out FILE)');
+    }
   }
   return readJsonInput(file, 'Jira snapshot') as Record<string, LegacyIssue>; // the legacy JSON map: unchecked (pre-existing), as bin/plangraph read it
 }

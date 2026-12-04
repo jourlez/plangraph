@@ -9,6 +9,7 @@ import { makeContext } from '../src/context.ts';
 import { commands } from '../src/commands/takeover.ts';
 import { trust } from '../lib/fetch/trust.ts';
 import { makeRepo, ANA } from './helpers/gitrepo.ts';
+import { seedKey } from './helpers/git-key.ts';
 
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
@@ -21,6 +22,7 @@ async function run(config: object, registry?: object, trusted = false) {
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
   const cfg = tmp('pg-tm-cfg-');
   if (registry) { fs.mkdirSync(path.join(cfg, 'plangraph')); fs.writeFileSync(path.join(cfg, 'plangraph', 'jira-sites.json'), JSON.stringify(registry)); }
+  seedKey(path.join(cfg, 'plangraph')); // the author refs in the output are keyed: a fixed key keeps them (hex) from matching a forbidden substring by chance
   const env = { ...outsideClaudeCode(), XDG_CONFIG_HOME: cfg, PLANGRAPH_CONFIG_DIR: '', PLANGRAPH_MANAGED_DIR: tmp('pg-tm-m-') };
   if (trusted) trust('jira:acme.example', env);
   const out: string[] = [], data: unknown[] = [];

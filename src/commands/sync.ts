@@ -7,12 +7,12 @@ import { fenceBlock, usage, verbose } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
-const MAX_LINES = 40, MAX_LINES_V = 500, MAX_PUSH = 20, MAX_JSON = 2000;
+const MAX_LINES = 40, MAX_LINES_V = 500, MAX_PUSH = 20, MAX_JSON = 2000, MAX_STATUSES = 10;
 const PUSH_OF: Record<string, string> = { DRIFT_ASSIGNEE: 'assignee', DRIFT_SPRINT: 'sprint' }; // the plan is authoritative for these two
 
 async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   if (!args.values.plan) throw usage('usage: plangraph check --drift');
-  const { drift, DEFAULT_STALE_DAYS } = await import('../../lib/graph/drift.ts');
+  const { drift, coverage, DEFAULT_STALE_DAYS } = await import('../../lib/graph/drift.ts');
   const { closedStatuses } = await import('../../lib/ready.ts');
   const { isoDay } = await import('../../lib/clock.ts');
   const { readIdentityMap } = await import('../../lib/identity.ts');
@@ -23,14 +23,15 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   let identities: ReturnType<typeof readIdentityMap>;
   try { identities = readIdentityMap(ctx.dir); } catch (e) { if ((e as { code?: unknown }).code === 'DATA') throw new PlangraphError('DATA', (e as Error).message, { hint: 'fix or delete cache/identities.json' }); throw e; }
   const all = (sql: string) => db.all(sql) as never[];
-  const found = drift({
+  const input = {
     tickets: all('SELECT "key", jira_status, impl_status FROM ticket'),
     schedule: all(`SELECT "key", owner, sprint FROM schedule WHERE version='current'`),
     edges: all('SELECT consumer, producer FROM edge'),
     xrefs: all('SELECT "type", "id", sys, xid FROM xref'),
     obs: all('SELECT sys, xid, "type", fields, links, seen FROM obs'),
     closed: closedStatuses(ctx.config()), staleDays, today: isoDay(ctx.now()), identities,
-  });
+  };
+  const found = drift(input), cov = coverage(input);
   const counts: Record<string, number> = {};
   for (const f of found) counts[f.code] = (counts[f.code] ?? 0) + 1;
   const push = found.filter((f) => PUSH_OF[f.code] && f.ext !== undefined && f.sys.startsWith('jira'));
@@ -39,9 +40,17 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
 
   ctx.io.data?.({
     findings: found.slice(0, MAX_JSON).map((f) => ({ code: f.code, key: oneLine(f.key, 120), sys: oneLine(f.sys, 60), xid: oneLine(f.xid, 120), plan: f.plan === undefined ? null : oneLine(f.plan, 80), observed: f.ext === undefined ? null : oneLine(f.ext, 200) })),
-    counts, truncated: Math.max(0, found.length - MAX_JSON), push: push.slice(0, MAX_JSON).map((f) => ({ xid: oneLine(f.xid, 60), field: PUSH_OF[f.code], value: oneLine(f.plan ?? '', 60) })),
+    counts, coverage: cov.map((c) => ({ ...c, sys: oneLine(c.sys, 60), byStatus: Object.fromEntries(Object.entries(c.byStatus).slice(0, MAX_STATUSES).map(([k, n]) => [oneLine(k, 40), n])) })), truncated: Math.max(0, found.length - MAX_JSON), push: push.slice(0, MAX_JSON).map((f) => ({ xid: oneLine(f.xid, 60), field: PUSH_OF[f.code], value: oneLine(f.plan ?? '', 60) })),
   }, { next: [] });
-  if (!found.length) { ctx.io.out('no drift'); return 0; }
+  // what the fetch holds against the plan: counts only (a fetched issue with no plan ticket is not drift); the tracker's status words are fenced
+  const printCoverage = (): void => {
+    for (const c of cov) {
+      ctx.io.out(`${oneLine(c.sys, 60)}: ${c.fetched} fetched, ${c.linked} linked to a plan ticket, ${c.fetchedOnly} fetched only, ${c.linkedNotFetched} plan xref(s) not fetched; ${c.tasksWithoutKey} plan task(s) with no Jira key`);
+      const st = Object.entries(c.byStatus).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)), shown = st.slice(0, MAX_STATUSES);
+      ctx.io.outBlock(fenceBlock(`${oneLine(c.sys, 60)} statuses`, [shown.map(([k, n]) => `${oneLine(k, 40)} ${n}`).join(', ') + (st.length > shown.length ? `, ${st.length - shown.length} more` : '')]));
+    }
+  };
+  if (!found.length) { ctx.io.out('no drift'); printCoverage(); return 0; }
   const cap = verbose(args) ? MAX_LINES_V : MAX_LINES, shown = found.slice(0, cap);
   for (const f of shown) ctx.io.out(line(f));
   if (found.length > shown.length) ctx.io.out(`truncated ${found.length - shown.length}, -v lifts the cap`);
@@ -51,6 +60,7 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   const pushed = push.slice(0, MAX_PUSH);
   if (pushed.length) { ctx.io.out('push list (apply after approval):'); for (const f of pushed) ctx.io.out(pushLine(f)); }
   if (push.length > pushed.length) ctx.io.out(`truncated ${push.length - pushed.length} push line(s)`);
+  printCoverage();
   return 0;
 }
 

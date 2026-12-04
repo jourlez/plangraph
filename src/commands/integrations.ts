@@ -9,6 +9,9 @@ import { openStore } from '../../lib/planstore.ts';
 import type { Kind } from '../../lib/planstore.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { assertInside } from '../../lib/fsafe.ts';
+import { readCapped } from '../../lib/jsonl.ts';
+import { regexSafe } from '../../lib/regexsafe.ts';
+import { planTrackMap } from '../../lib/integrations/keymap.ts';
 import { checkRepoPath, makeGit } from '../../lib/gitsafe.ts';
 import { PlangraphError } from '../errors.ts';
 import { verbose, usage, needBrain, refuseWrite, fenceBlock } from './shared.ts';
@@ -182,9 +185,52 @@ async function spTrack(ctx: Ctx, key: string, jira: string, tasks: string | unde
   ctx.io.out(`linked ${oneLine(key, 120)} to ${jira} (tracked_by): keep only one of the two placed in the schedule`);
 }
 
-async function spLink(ctx: Ctx, args: Args<{ tasks?: string; track?: string }>): Promise<number> {
+// `record link plan --track-map FILE --id-pattern RE [--epic-pattern RE] [--write]`: link many plan tickets to Jira keys from a map file the repository
+// already has ({ "<id>": "<KEY>" }). The patterns (group 1 and 2 of the id pattern are the plan slug and the task id, group 1 of the epic pattern the slug)
+// carry the repository's own id convention; nothing is built in. Dry run unless --write. A task split in Jira links its first key and reports the rest.
+const MAP_BYTES = 16 << 20, MAP_ENTRIES = 200000, SHOWN = 20;
+const groupsOf = (re: RegExp): number => (new RegExp(`${re.source}|`).exec('') as RegExpExecArray).length - 1;
+function compile(src: string, flag: string, groups: number, words: string): RegExp {
+  if (!src || src.length > 300 || !regexSafe(src)) throw usage(`${flag} is invalid or uses a construct that can backtrack for a long time`);
+  const re = new RegExp(src);
+  if (groupsOf(re) < groups) throw usage(`${flag} needs ${words}`);
+  return re;
+}
+async function spTrackMap(ctx: Ctx, v: { 'track-map': string; 'id-pattern'?: string; 'epic-pattern'?: string; write?: boolean; tasks?: string; track?: string }, positionals: readonly string[]): Promise<void> {
+  if (positionals.length) throw usage('--track-map takes no ticket and no PLAN: plangraph record link plan --track-map FILE --id-pattern RE [--epic-pattern RE] [--write]');
+  if (v.tasks !== undefined || v.track !== undefined) throw usage('--track-map cannot be combined with --tasks or --track');
+  if (v['id-pattern'] === undefined) throw usage('--track-map needs --id-pattern RE (group 1 is the plan slug, group 2 the task id of an id in the file, for example ^T:(.+)#(\\d+)$)');
+  const id = compile(v['id-pattern'], '--id-pattern', 2, 'two capture groups: the plan slug and the task id'), epic = v['epic-pattern'] === undefined ? undefined : compile(v['epic-pattern'], '--epic-pattern', 1, 'one capture group: the plan slug');
+  needBrain(ctx);
+  const file = spFile(ctx, v['track-map'], 'track map');
+  let parsed: unknown;
+  try { parsed = JSON.parse(readCapped(file.real, MAP_BYTES)); } catch (e) { throw usage(e instanceof SyntaxError ? `${oneLine(file.rel, 120)} is not valid JSON` : `cannot read the track map ${oneLine(file.rel, 120)}`); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw usage('the track map must be a JSON object { "<id>": "<KEY>" }');
+  const entries = Object.entries(parsed as Record<string, unknown>);
+  if (entries.length > MAP_ENTRIES) throw usage(`the track map has more than ${MAP_ENTRIES} entries`);
+  if (entries.some(([, k]) => typeof k !== 'string')) throw usage('every value in the track map must be a string (a Jira key)');
+  const xrefs = spReadTarget(ctx, 'xref'), tickets = new Set(spRead(ctx, 'ticket').map((t) => String(t.key)));
+  // the plan file name behind each key slug (the key shortens a long file name), read from the tasks' plan references
+  const names = new Map<string, string[]>();
+  for (const r of spRead(ctx, 'ref')) {
+    const slug = /^sp:([^/]+)\//.exec(String(r.key))?.[1], plans = Array.isArray(r.plans) ? r.plans : [];
+    if (slug) for (const p of plans) { const f = p && typeof p === 'object' && typeof (p as { plan?: unknown }).plan === 'string' ? path.basename((p as { plan: string }).plan, '.md') : ''; if (f) names.set(slug, [...new Set([...(names.get(slug) ?? []), f])]); }
+  }
+  const plan = planTrackMap({ entries: entries as [string, string][], id, epic, tickets, xrefs, names });
+  ctx.io.out(`track-map: ${plan.add.length} to link, ${plan.already} already linked, ${plan.extra.length} extra part(s) of a split task, ${plan.missing.length} not in the plan, ${plan.conflicts.length} conflicts, ${plan.ignored} ignored, ${plan.badKey} not a Jira key`);
+  const shown = [...plan.extra.map((x) => `extra part ${x.ticket} also ${x.key}`), ...plan.missing.map((x) => `not in the plan ${x.id} ${x.key}`), ...plan.conflicts.map((x) => `conflict ${x.key}: ${x.why}`)];
+  if (shown.length) ctx.io.outBlock(fenceBlock('track-map', shown.slice(0, SHOWN).map((x) => oneLine(x, 240))));
+  if (shown.length > SHOWN) ctx.io.out(`${shown.length - SHOWN} more not shown`);
+  if (!plan.add.length) return;
+  if (!v.write) { ctx.io.out(`dry run: nothing written; add --write to link ${plan.add.length}`); return; }
+  spWrite(ctx, [['xref', [...xrefs, ...plan.add.map((a) => ({ type: 'ticket', id: a.ticket, sys: 'jira', xid: a.key }))], xrefs]]);
+  ctx.io.out(`linked ${plan.add.length} (tracked_by): keep only one of each pair placed in the schedule`);
+}
+
+async function spLink(ctx: Ctx, args: Args<{ tasks?: string; track?: string; 'track-map'?: string; 'id-pattern'?: string; 'epic-pattern'?: string; write?: boolean }>): Promise<number> {
   const v = args.values;
   try {
+    if (v['track-map'] !== undefined) { await spTrackMap(ctx, v as never, args.positionals); return 0; }
     if (v.track !== undefined) {
       if (!args.positionals[0] || !v.track || v.track.startsWith('--')) throw usage('usage: plangraph record link plan sp:SLUG/N --track ABC-123');
       await spTrack(ctx, args.positionals[0], v.track, v.tasks, args.positionals[1]);
@@ -253,7 +299,7 @@ export const commands: CommandMap = {
     run: spIngest, positionals: [0, 1], writes: 'text', summary: 'superpowers plan + ledger -> tickets, edges, findings, refs (read-only on superpowers files)',
     options: { ledger: { type: 'string', missing: '--ledger needs a file path or none' }, owner: { type: 'string', missing: '--owner needs a plain name (at most 80 characters)' }, sprint: { type: 'string', missing: '--sprint needs a whole number' }, reassign: { type: 'boolean' } },
   },
-  'record link plan': { run: spLink, positionals: [0, 2], writes: 'text', options: { tasks: { type: 'string', missing: '--tasks needs a comma-separated list of task ids' }, track: { type: 'string', missing: '--track needs a Jira key such as ABC-123' } }, summary: 'point a ticket at superpowers plan tasks (refs.plans, fingerprinted by `plangraph check --stale`); --track JIRA_KEY records the Jira ticket an sp: ticket tracks (an xref)' },
+  'record link plan': { run: spLink, positionals: [0, 2], writes: 'text', options: { tasks: { type: 'string', missing: '--tasks needs a comma-separated list of task ids' }, track: { type: 'string', missing: '--track needs a Jira key such as ABC-123' }, 'track-map': { type: 'string', missing: '--track-map needs a JSON file in the repository' }, 'id-pattern': { type: 'string', missing: '--id-pattern needs a regular expression' }, 'epic-pattern': { type: 'string', missing: '--epic-pattern needs a regular expression' }, write: { type: 'boolean' } }, summary: 'point a ticket at superpowers plan tasks (refs.plans, fingerprinted by `plangraph check --stale`); --track JIRA_KEY records the Jira ticket an sp: ticket tracks (an xref); --track-map FILE --id-pattern RE [--epic-pattern RE] [--write] does it in bulk from an id-to-key map file (dry run unless --write)' },
   'record learning': { run: learn, positionals: [0, 0], writes: 'text', guard: 'strict', options: { 'from-wolf': { type: 'string', missing: LEARN_USAGE } }, summary: 'copy ONE repo rule from .wolf/cerebrum.md into learnings.jsonl' },
 };
 

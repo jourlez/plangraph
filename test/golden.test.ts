@@ -14,6 +14,7 @@ import { adoptPlanDir, normalizeGolden } from './helpers/plan-dir.ts';
 import { readStoreAt, kindOfFile } from '../lib/planstore.ts';
 import { serializeItems } from '../lib/openitems.ts';
 import type { OpenItem } from '../lib/openitems.ts';
+import { seedKey } from './helpers/git-key.ts';
 
 const HERE = import.meta.dirname, BRAIN = path.join(HERE, '../bin/plangraph'), GOLD = path.join(HERE, 'golden'), FX = path.join(HERE, 'fixtures');
 const UPDATE = process.env.UPDATE_GOLDEN === '1';
@@ -58,7 +59,7 @@ function makeFixture(root: string): void {
 
 before(() => {
   BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-golden-')));
-  HOME = path.join(BASE, 'home'); DATA = path.join(BASE, 'data'); fs.mkdirSync(HOME); fs.mkdirSync(DATA);
+  HOME = path.join(BASE, 'home'); DATA = path.join(BASE, 'data'); fs.mkdirSync(HOME); fs.mkdirSync(DATA); seedKey(DATA);
   // a private PATH holding only node and git, so doctor's probes (uv, python, ...) do not depend on the host
   PATHDIR = path.join(BASE, 'bin'); fs.mkdirSync(PATHDIR);
   fs.symlinkSync(process.execPath, path.join(PATHDIR, 'node'));
