@@ -52,9 +52,20 @@ export function fetchedIn(ctx: Ctx, key: string): string[] {
   if (d.older) return [];
   return (d.all("SELECT DISTINCT sys FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys", key) as Array<{ sys: unknown }>).map((r) => String(r.sys)); // rows of one column
 }
+/** What the tracker cache holds about a key no plan task tracks: `To Do | Gabriel Carranza | Nugora Sprint 5 | title`, each part untrusted tracker text
+ * made one inert line; '' when the key was not fetched or an older index has no obs table. */
+export function trackerFacts(ctx: Ctx, key: string): string {
+  const d = ctx.db();
+  if (d.older) return '';
+  const row = d.get("SELECT fields FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys LIMIT 1", key) as { fields?: unknown } | undefined;
+  let f: unknown = row?.fields; if (typeof f === 'string') { try { f = JSON.parse(f); } catch { f = null; } }
+  if (typeof f !== 'object' || f === null) return '';
+  const g = (k: string): string => { const v = (f as Record<string, unknown>)[k]; return typeof v === 'string' ? ident(v, 100) : ''; };
+  return [g('status'), g('assignee'), g('sprint_name'), g('summary')].filter((x) => x !== '').join(' | ');
+}
 /** The answer for a key the plan does not hold: names the fetch when it holds that key, so "not in the plan" is not read as "unknown to the tracker". */
-export function notInPlan(key: string, fetched: readonly string[]): string {
-  return fetched.length === 0 ? 'not in the plan' : `not in the plan; ${w(key, 60)} is fetched (${fetched.map((s) => w(s, 60)).join(', ')}) but not linked to a plan task (a \`**Ticket:** ${w(key, 60)}\` line in the plan, or plangraph record link plan sp:SLUG/N --track ${w(key, 60)})`;
+export function notInPlan(key: string, fetched: readonly string[], facts = ''): string {
+  return fetched.length === 0 ? 'not in the plan' : `not in the plan; ${w(key, 60)} is fetched (${fetched.map((s) => w(s, 60)).join(', ')}) but not linked to a plan task (a \`**Ticket:** ${w(key, 60)}\` line in the plan, or plangraph record link plan sp:SLUG/N --track ${w(key, 60)})${facts === '' ? '' : `; tracker: ${facts}`}`;
 }
 /** `tracker ABC-1 To Do, Person One (pone)` for a plan task that tracks a Jira key the fetch holds: status, assignee and, when the identity map names one, the plan person. */
 function trackerOf(ctx: Ctx, d: IndexHandle, key: string): string | null {
@@ -82,7 +93,7 @@ function ticket(ctx: Ctx, args: Args): number {
   const d = ctx.db(), out = ctx.io.out, v = verbose(args);
   const key = planKey(ctx, String(args.positionals[0])); // called on its own (not through the composed answer): name the tracked key here
   const t = d.get('SELECT * FROM ticket WHERE key=?', key) as Record<string, unknown> | undefined; // one row or none
-  if (!t) { out(notInPlan(String(key), fetchedIn(ctx, String(key)))); return 1; } // a negative answer, as graph and try give for a key the plan does not hold
+  if (!t) { out(notInPlan(String(key), fetchedIn(ctx, String(key)), trackerFacts(ctx, String(key)))); return 1; } // a negative answer, as graph and try give for a key the plan does not hold
   const s = placeOf(d, key);
   // Fragments with no value are omitted (an unplaced or freshly ingested sp: task has no points, Jira status, verdict or placement).
   const parts = [w(t.key, 120)], data: string[] = [];

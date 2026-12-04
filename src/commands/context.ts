@@ -14,7 +14,7 @@ export const trackedLine = (r: ResolvedKey): string => `${ident(r.asked, 60)} is
 /** The line for a key no plan ticket answers to; a key the fetch holds but no ticket tracks gets the way to link it. */
 export function unknownLine(r: ResolvedKey): string {
   const k = ident(r.asked, 60);
-  return r.fetched.length === 0 ? `unknown ticket ${k}` : `unknown ticket ${k}; fetched (${r.fetched.map((x) => ident(x, 60)).join(', ')}) but not linked to a plan task (a \`**Ticket:** ${k}\` line in the plan, or plangraph record link plan sp:SLUG/N --track ${k})`;
+  return r.fetched.length === 0 ? `unknown ticket ${k}` : `unknown ticket ${k}; fetched (${r.fetched.map((x) => ident(x, 60)).join(', ')}) but not linked to a plan task (a \`**Ticket:** ${k}\` line in the plan, or plangraph record link plan sp:SLUG/N --track ${k})${r.facts === '' ? '' : `; tracker: ${r.facts}`}`;
 }
 /** The line for a plan ticket with no owner or sprint. */
 export const notPlacedLine = (key: string): string => `NOT_PLACED: ${ident(key, 120)} is in the plan but has no owner or sprint: run record schedule tracker or ingest plan --owner O --sprint N`;

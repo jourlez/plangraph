@@ -10,6 +10,7 @@ import { deriveAll, deriveState } from '../../lib/flow/state.ts';
 import type { FlowFinding } from '../../lib/flow/state.ts';
 import { depsFromModel } from '../../lib/flow/deps.ts';
 import { PlangraphError } from '../errors.ts';
+import { unknownLine } from './context.ts';
 import { resolveKey } from './resolve-key.ts';
 import { modelFromDb, needBrain, usage } from './shared.ts';
 import type { Model } from '../../lib/model.ts';
@@ -41,8 +42,8 @@ export function evidenceOf(v: unknown): string[] {
   return list;
 }
 
-function needTask(model: Model, key: string): void {
-  if (!model.tickets.has(key)) throw new PlangraphError('DATA', `unknown task ${oneLine(key, 80)}`, { hint: 'plangraph flow next lists the tasks' });
+function needTask(model: Model, key: string, more = ''): void {
+  if (!model.tickets.has(key)) throw new PlangraphError('DATA', `unknown task ${oneLine(key, 80)}${more}`, { hint: 'plangraph flow next lists the tasks' });
 }
 
 /** The plan ticket the owner meant by `raw`: a plan key as it is, a tracker key through the xref that tracks it (said once: `ECO-1 is tracked by sp:p/3`).
@@ -50,7 +51,7 @@ function needTask(model: Model, key: string): void {
 export function resolveTask(ctx: Ctx, model: Model, raw: string): string {
   if (model.tickets.has(raw)) return raw;
   const r = resolveKey(ctx, raw);
-  if (r.key === null || !model.tickets.has(r.key)) { needTask(model, raw); return raw; }
+  if (r.key === null || !model.tickets.has(r.key)) { needTask(model, raw, r.fetched.length ? `; ${unknownLine(r).replace(/^unknown ticket [^;]*; /, '')}` : ''); return raw; }
   ctx.io.out(`${oneLine(raw, 60)} is tracked by ${oneLine(r.key, 120)}`);
   return r.key;
 }
