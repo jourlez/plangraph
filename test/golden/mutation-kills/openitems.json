@@ -1011,7 +1011,7 @@
   },
   {
    "(error)": "Error",
-   "message": "registerItem: K-1|manual exists"
+   "message": "open item K-1 manual already exists"
   }
  ],
  "registered": [

@@ -1,7 +1,7 @@
 $ plangraph ingest git
 exit: 0
 --- stdout
-ingested 55 modules from 1 commits (full)
+ingested 55 modules from 1 commits (since 365 days)
 --- stderr
 --- file .plangraph/cache/git.jsonl
 {"repo":"self","path":".gitignore","commits":1,"churn":1,"authors":[{"person":"other","share":1}],"last":"2026-01-01T00:00:00Z","coupled":[],"hotspot":false,"bus1":true,"window":365,"min_cochange":5,"hot_percentile":90}
