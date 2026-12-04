@@ -7,6 +7,7 @@ import type { Runner } from './gh.ts';
 
 const FIELDS = 'summary,status,assignee,updated,resolutiondate,issuelinks';
 const SPRINT_SCHEMA = 'com.pyxis.greenhopper.jira:gh-sprint', CUSTOM_ID = /^customfield_\d{1,9}$/; // the Sprint field is a custom field with an id that differs per site
+const STORY_SCHEMA = 'com.pyxis.greenhopper.jira:jsw-story-points', STORY_NAME = /^story points?( estimate)?$/i;
 const KEY_RE = /^[A-Z][A-Z0-9]*-\d+$/;
 const OVERLAP_MS = 5 * 60 * 1000;
 const MAX_CHANGELOG_PAGES = 20;
@@ -16,7 +17,7 @@ const ms = (s: unknown): number => (typeof s === 'string' ? Date.parse(s) : NaN)
 
 interface JiraIssueRow { key: string; fields: Obj }
 interface TransitionObservation { xid: string; type: 'x-jira.transition'; fields: { from: string; to: string; at: string }; links: Array<{ rel: string; sys: string; xid: string }> }
-export interface JiraOpts { jql: string; watermark?: string; /** The Sprint custom field id (`customfield_10020`); looked up through /rest/api/3/field when absent. */ sprintField?: string; changelog?: readonly string[]; tenant?: string; maxItems?: number; maxBytes?: number }
+export interface JiraOpts { jql: string; watermark?: string; /** The Sprint custom field id (`customfield_10020`); looked up through /rest/api/3/field when absent. */ sprintField?: string; /** The story point custom field id; looked up through /rest/api/3/field when absent. */ storyPointsField?: string; changelog?: readonly string[]; tenant?: string; maxItems?: number; maxBytes?: number }
 export interface JiraResult {
   status: 'ok' | 'retry-after' | 'capped' | 'aborted' | 'soft';
   /** Raw issues (the input of the `jira` provider), unique by key, sorted by key. */
@@ -26,16 +27,40 @@ export interface JiraResult {
   transitions: { schema: 'plangraph-ext-batch@1'; sys: 'x-jira'; observations: TransitionObservation[] } | null;
   /** The custom field the issues carry their sprints in, when the site has one. */
   sprintField?: string;
+  /** The custom field the issues carry their story points in, when the site has one. */
+  storyPointsField?: string;
   retryAfter?: number; error?: string; notes: string[];
 }
 const jqlTime = (t: number): string => new Date(t).toISOString().slice(0, 16).replace('T', ' '); // JQL: "yyyy-MM-dd HH:mm"
 
+type FieldRead = { kind: 'ok'; fields: Obj[] } | { kind: 'fail'; why: string };
+/** The site's field list, read once: the sprint and the story point lookups of one run share it. Never throws. */
+function fieldSource(run: Runner): () => Promise<FieldRead> {
+  let p: Promise<FieldRead> | undefined;
+  return () => p ??= (async (): Promise<FieldRead> => {
+    const r = await httpGet(run, '/rest/api/3/field');
+    if (r.kind !== 'ok') return { kind: 'fail', why: r.kind === 'soft' ? r.note : 'rate limited' };
+    let j: unknown; try { j = JSON.parse(r.body); } catch { j = null; }
+    return { kind: 'ok', fields: (Array.isArray(j) ? j : []).filter((f): f is Obj => isObj(f) && typeof f.id === 'string' && CUSTOM_ID.test(f.id)) };
+  })();
+}
+const byId = (a: string, b: string): number => Number(a.slice(12)) - Number(b.slice(12));
+
 /** The id of the site's Sprint field, found by its schema (a field's name can be changed); the lowest id when several carry it. Never throws; a failure is a note. */
-async function discoverSprintField(run: Runner, notes: string[]): Promise<string | undefined> {
-  const r = await httpGet(run, '/rest/api/3/field');
-  if (r.kind !== 'ok') { notes.push(`fetch jira: the sprint field list could not be read (${r.kind === 'soft' ? r.note : 'rate limited'}): sprints are not fetched`); return undefined; }
-  let j: unknown; try { j = JSON.parse(r.body); } catch { j = null; }
-  const ids = (Array.isArray(j) ? j : []).filter((f): f is Obj => isObj(f) && typeof f.id === 'string' && CUSTOM_ID.test(f.id) && isObj(f.schema) && f.schema.custom === SPRINT_SCHEMA).map((f) => f.id as string).sort((a, b) => Number(a.slice(12)) - Number(b.slice(12)));
+async function discoverSprintField(src: () => Promise<FieldRead>, notes: string[]): Promise<string | undefined> {
+  const r = await src();
+  if (r.kind !== 'ok') { notes.push(`fetch jira: the sprint field list could not be read (${r.why}): sprints are not fetched`); return undefined; }
+  return r.fields.filter((f) => isObj(f.schema) && f.schema.custom === SPRINT_SCHEMA).map((f) => f.id as string).sort(byId)[0];
+}
+
+/** The id of the site's story point field: Jira Software's "Story point estimate" (schema jsw-story-points), else a number field named Story point(s) [estimate]; the lowest id wins and a note names the others. Never throws. */
+export async function discoverStoryPointsField(run: Runner, notes: string[], src: () => Promise<FieldRead> = fieldSource(run)): Promise<string | undefined> {
+  const r = await src();
+  if (r.kind !== 'ok') { if (!notes.some((n) => /field list could not be read/.test(n))) notes.push(`fetch jira: the field list could not be read (${r.why}): story points are not fetched`); return undefined; }
+  const num = r.fields.filter((f) => isObj(f.schema) && f.schema.type === 'number');
+  const jsw = num.filter((f) => (f.schema as Obj).custom === STORY_SCHEMA).map((f) => f.id as string).sort(byId);
+  const ids = jsw.length ? jsw : num.filter((f) => typeof f.name === 'string' && STORY_NAME.test(f.name)).map((f) => f.id as string).sort(byId);
+  if (ids.length > 1) notes.push(`fetch jira: ${ids.length} story point fields; ${ids[0]} used, not ${ids.slice(1).join(', ')} (set fetch.jira.story_points_field to choose)`);
   return ids[0];
 }
 
@@ -52,9 +77,15 @@ export async function fetchJira(run: Runner, o: JiraOpts): Promise<JiraResult> {
   if (wm && !Number.isFinite(wms)) return fail('soft', 'fetch jira: the watermark is not a date');
   const jql = wms === null ? `${base} ORDER BY updated ASC` : `(${base}) AND updated >= "${jqlTime((wms as number) - OVERLAP_MS)}" ORDER BY updated ASC`;
   const maxItems = o.maxItems ?? DEFAULT_MAX_ITEMS, maxBytes = o.maxBytes ?? DEFAULT_MAX_BYTES;
-  if (sprintField === undefined) sprintField = await discoverSprintField(run, out.notes);
+  const src = fieldSource(run);
+  if (sprintField === undefined) sprintField = await discoverSprintField(src, out.notes);
   if (sprintField !== undefined) out.sprintField = sprintField;
-  const fieldList = sprintField === undefined ? FIELDS : `${FIELDS},${sprintField}`;
+  let storyPointsField: string | undefined;
+  if (o.storyPointsField !== undefined && !CUSTOM_ID.test(o.storyPointsField)) out.notes.push('fetch jira: storyPointsField is not a custom field id such as customfield_10016: looked up instead');
+  else storyPointsField = o.storyPointsField;
+  if (storyPointsField === undefined) storyPointsField = await discoverStoryPointsField(run, out.notes, src);
+  if (storyPointsField !== undefined) out.storyPointsField = storyPointsField;
+  const fieldList = [FIELDS, sprintField, storyPointsField].filter((x) => x !== undefined).join(',');
   const byKey = new Map<string, JiraIssueRow>(), tokens = new Set<string>();
   let bytes = 0, mark = wms ?? -Infinity, token = '';
   const watermark = (): string => (Number.isFinite(mark) ? new Date(mark).toISOString() : wm);

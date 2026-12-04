@@ -88,7 +88,7 @@ export interface JiraLink { key: string; type: string; dir: 'in' | 'out'; rel: s
 export interface JiraSprint { id: number; name: string; state: string }
 /** One issue as the snapshot stores it (normalizeIssue's output). */
 export interface JiraIssue {
-  key: string; summary: string; status: string; assignee: string; updated: string; resolutiondate: string; issuelinks: JiraLink[]; sprint?: JiraSprint[];
+  key: string; summary: string; status: string; assignee: string; updated: string; resolutiondate: string; issuelinks: JiraLink[]; sprint?: JiraSprint[]; story_points?: number;
 }
 /** Line 1 of a snapshot. A pull writes the jql..delta_runs fields, an import the source/imported_at ones; a parsed file may hold either. */
 export interface SnapshotMeta {

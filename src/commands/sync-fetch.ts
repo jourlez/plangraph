@@ -208,11 +208,12 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
       const changelog = isObj(fetchCfg.jira) && fetchCfg.jira.changelog === true
         ? openStore(ctx).readKind('ticket', { defaults: false }).map((t) => String(t.key)).filter((k) => KEY_RE.test(k)).sort().slice(0, MAX_CHANGELOG_KEYS) : undefined;
       const configured = isObj(fetchCfg.jira) && typeof fetchCfg.jira.sprint_field === 'string' ? fetchCfg.jira.sprint_field : undefined; // fetch.jira.sprint_field: the Sprint custom field id, when the site cannot be asked
-      const res = await fetchJira(await deps.atlassian.runner(jiraProof), { jql, ...(configured !== undefined ? { sprintField: configured } : {}), ...(cur?.watermark ? { watermark: cur.watermark } : {}), tenant: alias, ...(changelog ? { changelog } : {}), maxItems, maxBytes });
+      const configuredPoints = isObj(fetchCfg.jira) && typeof fetchCfg.jira.story_points_field === 'string' ? fetchCfg.jira.story_points_field : undefined; // fetch.jira.story_points_field: the story point custom field id, when the site cannot be asked
+      const res = await fetchJira(await deps.atlassian.runner(jiraProof), { jql, ...(configured !== undefined ? { sprintField: configured } : {}), ...(configuredPoints !== undefined ? { storyPointsField: configuredPoints } : {}), ...(cur?.watermark ? { watermark: cur.watermark } : {}), tenant: alias, ...(changelog ? { changelog } : {}), maxItems, maxBytes });
       if (res.status === 'soft' || res.status === 'aborted') fail(`${target}: ${res.notes.map(note).join('; ')}`);
       else {
         if (res.status === 'retry-after') failed++;
-        const obs = res.issues.length ? await normalize('jira', { issues: res.issues, ...(res.sprintField ? { sprintField: res.sprintField } : {}) }, alias, day) : [];
+        const obs = res.issues.length ? await normalize('jira', { issues: res.issues, ...(res.sprintField ? { sprintField: res.sprintField } : {}), ...(res.storyPointsField ? { storyPointsField: res.storyPointsField } : {}) }, alias, day) : [];
         if (obs.length) await mergeCache(ctx, 'jira', obs, day);
         const tr = res.transitions?.observations.length ? await normalize('generic', res.transitions, alias, day) : [];
         if (tr.length) await mergeCache(ctx, 'generic', tr, day);

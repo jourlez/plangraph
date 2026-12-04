@@ -110,11 +110,13 @@ const jira: GraphProvider = {
     const b = batch(), sys = `jira:${opts.tenant}`;
     if (!sysOk(sys)) throw new Error('jira needs a tenant alias (--tenant ALIAS or jira.tenant in the config)');
     const sf = (input as { sprintField?: unknown } | null)?.sprintField; // the custom field the fetch found for the Sprint (customfield_NNNNN)
-    const r = importIssues(null, input as never, { now: () => new Date(opts.now), ...(typeof sf === 'string' && /^customfield_\d{1,9}$/.test(sf) ? { sprintField: sf } : {}) });
+    const pf = (input as { storyPointsField?: unknown } | null)?.storyPointsField; // the custom field the fetch found for the story points
+    const r = importIssues(null, input as never, { now: () => new Date(opts.now), ...(typeof sf === 'string' && /^customfield_\d{1,9}$/.test(sf) ? { sprintField: sf } : {}), ...(typeof pf === 'string' && /^customfield_\d{1,9}$/.test(pf) ? { storyPointsField: pf } : {}) });
     b.dropped = r.dropped;
     for (const i of r.snapshot.issues) {
       const fields: Record<string, FieldValue> = { summary: text(i.summary), status: text(i.status), assignee: text(i.assignee), updated: text(i.updated), resolved: text(i.resolutiondate) };
       if (i.sprint?.length) { fields.sprint = i.sprint.map((s) => s.id).join(','); fields.sprint_name = text(i.sprint[i.sprint.length - 1]?.name); fields.sprint_state = text(i.sprint[i.sprint.length - 1]?.state); }
+      if (i.story_points !== undefined) fields.story_points = text(String(i.story_points));
       const links = i.issuelinks.filter((l) => l.dir === 'out' && l.rel.toLowerCase() === 'blocks').slice(0, MAX_LINKS).map((l) => ({ rel: 'x-jira/blocks', sys, xid: l.key }));
       add(b, build(sys, i.key, 'ticket', fields, links));
     }
