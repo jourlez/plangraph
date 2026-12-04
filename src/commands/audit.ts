@@ -74,7 +74,15 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
   for (const l of out.head) ctx.io.out(l);
   if (out.block.length) ctx.io.outBlock(out.block);
   for (const l of out.tail) ctx.io.out(l);
-  ctx.io.data?.({ lines: [...lines, ...out.head, ...out.block, ...out.tail], impact: out.data }, { next: [] }); // `lines` as without --impact, plus the new `impact` object
+  // P0-5: a changed spec line no tracked requirement owns is listed, never silent
+  const { untrackedSpecLines } = await import('../../lib/spec-untracked.ts'), { makeGit } = await import('../../lib/gitsafe.ts');
+  const owned = new Set<string>(); for (const r of reqRows) for (const k of [r.id, r.ref]) if (typeof k === 'string' && k !== '') owned.add(k);
+  const files = [...new Set(reqRows.map((r) => (typeof r.source === 'string' ? r.source.split('#')[0] ?? '' : '')).filter((f) => f !== ''))];
+  const untracked = untrackedSpecLines(makeGit(ctx.root), ref, files, owned);
+  const shown = untracked.slice(0, 20).map((u) => `not tracked: ${ident(u.file, 200)}: ${ident(u.text, 160)}`);
+  if (untracked.length > 20) shown.push(`not tracked: ... ${untracked.length - 20} more changed spec line(s)`);
+  if (shown.length) ctx.io.outBlock(shown);
+  ctx.io.data?.({ lines: [...lines, ...out.head, ...out.block, ...out.tail, ...shown], impact: out.data }, { next: [] }); // `lines` as without --impact, plus the new `impact` object
   return 0;
 }
 async function refsUpdate(ctx: Ctx, args: Args<StaleValues>): Promise<number> {
