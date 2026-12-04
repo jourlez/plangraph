@@ -4,6 +4,7 @@
 // Codes: DRIFT_ASSIGNEE, UNMAPPED_ASSIGNEE, DRIFT_SPRINT, DRIFT_DONE, DRIFT_LINK, XREF_STALE, XREF_ORPHAN. The same input gives the same findings in the same order.
 
 import { resolve } from '../identity.ts';
+import { sprintNumber } from './sprint.ts';
 import type { IdentityMap } from '../identity.ts';
 
 const DRIFT_CODES = Object.freeze(['DRIFT_ASSIGNEE', 'UNMAPPED_ASSIGNEE', 'DRIFT_SPRINT', 'DRIFT_DONE', 'DRIFT_LINK', 'XREF_STALE', 'XREF_ORPHAN'] as const);
@@ -109,7 +110,7 @@ export function drift(inp: DriftInput): Finding[] {
       // a tracker sprint id is unrelated to the plan's sprint number: with a sprint name, the number the name ends with (`Sprint 3`, `Team - Sprint 3`) is compared and a name with no number is not;
       // without a name (an older cache) the last id is compared as it always was
       const sp = Number.isSafeInteger(s?.sprint) ? String(s?.sprint) : '', named = str(f.sprint_name).trim();
-      const real = named ? (/(\d+)\s*$/.exec(named)?.[1] ?? '') : (str(f.sprint).split(',').map((x) => x.trim()).filter(Boolean).at(-1) ?? '');
+      const real = named ? String(sprintNumber(named) ?? '') : (str(f.sprint).split(',').map((x) => x.trim()).filter(Boolean).at(-1) ?? '');
       if (sp && real && String(Number(real)) !== sp && real !== sp) push({ code: 'DRIFT_SPRINT', key, ...base, plan: `S${sp}`, ext: named || real });
       const status = str(f.status);
       if (status) {
