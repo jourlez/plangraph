@@ -225,7 +225,7 @@ export const commands: CommandMap = {
   'ingest fetch': as('ingest fetch'), 'ingest saved': as('ingest saved'), 'ingest repos': as('repo', { prefix: ['scan'], options: SCAN_OPTIONS, positionals: [0, 1], summary: '[PATH] [--all] [--check]: derive repos.jsonl rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); --check exits 1 on drift' }),
   // write knowledge
   'record link plan': as('record link plan'), 'record link repo': as('repo', { prefix: ['link'], options: LINK_OPTIONS, positionals: [0, 2], summary: 'TICKET REPO [--conf N --why T] | --auto: record a touches link between a ticket and a repository' }),
-  'record link person': as('record link person'), 'record open-item': as('open-items'), 'record learning': as('record learning'), 'record verdict': as('record verdict'), 'record fingerprints': as('record fingerprints'),
+  'record schedule tracker': as('record schedule tracker'), 'record link person': as('record link person'), 'record open-item': as('open-items'), 'record learning': as('record learning'), 'record verdict': as('record verdict'), 'record fingerprints': as('record fingerprints'),
   'record repair': as('whatif', { run: tryApply as never, options: REPAIR_OPTIONS, summary: '[KEY] [--to P] [--sprint N] [--earlier] [--owner-change] [--slip] [--strict] [--dry-run]: apply a move with its repair and write it to the index (the same arguments as try, which only simulates); --dry-run previews the repair without writing' }),
   // documents
   docs: as('docs'), 'docs build': as('docs build'), 'docs report': as('docs report'),
