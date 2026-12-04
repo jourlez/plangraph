@@ -91,7 +91,7 @@ test('every registered command is used by a skill, a hook, a workflow or the CLI
     ['explain', 'help'], ['setup uninstall', 'owner removes plangraph'], ['setup githooks', 'owner installs git hooks'], ['setup trust', 'owner allows a tracker target'], ['setup connect', 'owner connects a tracker'],
     ['maintain compact', 'CI on the default branch'], ['maintain fmt', 'owner normalizes files'], ['maintain resolve', 'git merge conflicts in plan files'],
     ['maintain export', 'owner saves the index as text'], ['maintain schedule', 'owner or the plan skill loads a solved schedule'],
-    ['maintain refresh', 'the card hook and githooks'], ['maintain hook', 'UserPromptSubmit hook'], ['maintain card', 'SessionStart hook'],
+    ['record schedule tracker', 'owner builds the schedule from linked tracker tickets'], ['maintain refresh', 'the card hook and githooks'], ['maintain hook', 'UserPromptSubmit hook'], ['maintain card', 'SessionStart hook'],
     ['ingest saved', 'owner loads saved tool output'], ['ingest repos', 'takeover and the owner'], ['docs report', 'report skill'],
   ]);
   for (const k of registry.keys()) {

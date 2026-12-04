@@ -202,6 +202,7 @@ plangraph maintain build   # runs
 
 ```text
 built .plangraph/plangraph.sqlite: 4 tickets, 2 links, 0 evidence rows, 0 findings, 16 learnings
+cache missing: committed graph only; run plangraph setup takeover
 ```
 
 ```bash
@@ -209,7 +210,7 @@ plangraph check   # runs
 ```
 
 ```text
-tickets 3 | links 2 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 1
+scheduled 3 of 4 tickets | links 2 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 1
 ```
 
 ```bash
