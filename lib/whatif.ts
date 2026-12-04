@@ -36,7 +36,7 @@ export interface WhatifOptions {
   items?: readonly PlanRecord[]; asOf?: string;
 }
 /** whatif and proposeMove reason codes (OUT_OF_RANGE and NO_REPAIR beyond the contract spec, see the header). */
-export type WhatifCode = 'UNKNOWN_TICKET' | 'UNKNOWN_PERSON' | 'OUT_OF_RANGE' | 'SAME_SLOT' | 'STARTED' | 'PRODUCER_LATE' | 'CONSUMER_EARLY' | 'CAPACITY' | 'NO_REPAIR' | 'BLOCKED' | 'SPRINT_CLOSED';
+export type WhatifCode = 'UNKNOWN_TICKET' | 'NOT_PLACED' | 'UNKNOWN_PERSON' | 'OUT_OF_RANGE' | 'SAME_SLOT' | 'STARTED' | 'PRODUCER_LATE' | 'CONSUMER_EARLY' | 'CAPACITY' | 'NO_REPAIR' | 'BLOCKED' | 'SPRINT_CLOSED';
 /** One reason, discriminated on its code; warn (a STARTED warning only) does not stop the move. */
 export type WhatifReason = { [C in WhatifCode]: { code: C; key: string; detail: string; fix: string; warn?: boolean } }[WhatifCode];
 export interface LoadCell { before: number; after: number; cap: number }
@@ -64,8 +64,10 @@ export type ProposeResult = { ok: true; moves: Move[]; reasons: WhatifReason[]; 
   | { ok: false; moves: Move[]; reasons: WhatifReason[]; searchComplete?: boolean; nodes?: number; shifted?: never; ownerChanges?: never; slipped?: never };
 
 /** The codes no move can repair (src/commands/plan.ts reads the same set). */
-export const HARD = new Set(['UNKNOWN_TICKET', 'UNKNOWN_PERSON', 'SAME_SLOT', 'OUT_OF_RANGE', 'SPRINT_CLOSED']);
+export const HARD = new Set(['UNKNOWN_TICKET', 'NOT_PLACED', 'UNKNOWN_PERSON', 'SAME_SLOT', 'OUT_OF_RANGE', 'SPRINT_CLOSED']);
 /** A reason no move can repair: a hard code, or a STARTED or BLOCKED that stops (not a warning). */
+/** The ticket is in the plan but has no schedule row (no owner or sprint): the fix names the commands that place it. */
+export const NOT_PLACED_DETAIL = 'is in the plan but has no owner or sprint', NOT_PLACED_FIX = 'run record schedule tracker or ingest plan --owner O --sprint N';
 const stops = (r: { code: string; warn?: boolean | undefined }): boolean => HARD.has(r.code) || ((r.code === 'STARTED' || r.code === 'BLOCKED') && !r.warn);
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}/;
 const spOf = (t: Ticket | undefined): number => (t && Number.isFinite(t.sp) ? t.sp as number : 0); // Number.isFinite is the check
@@ -127,7 +129,8 @@ export function whatif(model: Model, mv: MoveRequest, opts: WhatifOptions = {}):
   const reasons: WhatifReason[] = [];
   const res: WhatifResult = { ok: false, reasons, ripple: [], load: {}, started: false, suggestion: null };
   const cur = (model.sched as SchedView).get(key), t = model.tickets.get(key); // schedule rows are read as placed slots: a null owner or sprint is compared and printed as before (unchecked, pre-existing)
-  if (!cur || !t) { reasons.push({ code: 'UNKNOWN_TICKET', key, detail: 'not in plan', fix: 'check the key' }); return res; }
+  if (!t) { reasons.push({ code: 'UNKNOWN_TICKET', key, detail: 'not in plan', fix: 'check the key' }); return res; }
+  if (!cur) { reasons.push({ code: 'NOT_PLACED', key, detail: NOT_PLACED_DETAIL, fix: NOT_PLACED_FIX }); return res; } // a ticket the plan holds with no schedule row is known, only not scheduled
   let owner = cur.owner;
   if (mv.to != null) {
     const r = resolvePerson(model, mv.to, opts);
@@ -578,16 +581,16 @@ export function relieve(model: Model, { person, sprint }: { person: string; spri
 export const FIND_MAX = 5000;
 export interface FindOptions { allowEarlier?: boolean; allowOwnerChange?: boolean; strict?: boolean; people?: readonly string[]; max?: number; items?: readonly PlanRecord[]; asOf?: string }
 export interface FoundSlot { owner: string; sprint: number; slip: number; sameOwner: boolean; load: number; cap: number; warn: boolean }
-/** from is null only for status unknown (the ticket is not in the plan). */
+/** from is null only for status unknown (the ticket is not in the plan, or in it with no schedule row: unplaced). */
 export interface FindResult {
   key: string; from: Slot | null; status: 'unknown' | 'frozen' | 'found' | 'none'; tried: number; valid: number; slots: FoundSlot[]; reasons: Record<string, number>;
-  allowed: string[]; searchComplete: boolean; first?: number; frozen?: string;
+  allowed: string[]; searchComplete: boolean; first?: number; frozen?: string; unplaced?: true;
 }
 export function findSlots(model: Model, key: string, opts: FindOptions = {}): FindResult {
   const cur = (model.sched as SchedView).get(key), t = model.tickets.get(key), max = opts.max ?? FIND_MAX; // schedule rows are read as placed slots (unchecked, pre-existing)
   const allowed = ['later', ...(opts.allowEarlier ? ['earlier'] : []), ...(opts.allowOwnerChange ? ['owner-change'] : [])];
   const res: FindResult = { key, from: null, status: 'unknown', tried: 0, valid: 0, slots: [], reasons: {}, allowed, searchComplete: true };
-  if (!cur || !t) return res;
+  if (!cur || !t) { if (t) res.unplaced = true; return res; }
   res.from = { owner: cur.owner, sprint: cur.sprint };
   const { first, end } = range(model, {}), { loads } = cellLoads(model);
   res.first = first;
@@ -615,7 +618,7 @@ export function findSlots(model: Model, key: string, opts: FindOptions = {}): Fi
 const FIND_SPACE = (a: readonly string[]): string => `${a.includes('earlier') ? 'later or earlier' : 'later'} sprints, ${a.includes('owner-change') ? 'any owner' : 'same owner'}`;
 /** Text of a findSlots result. cmd(slot) gives the exact dry-run command (null when not shell-safe). */
 export function renderFind(r: FindResult, { cmd, top = 5, name = String, key = String }: { cmd: (s: FoundSlot) => string | null; top?: number; name?: (s: unknown) => string; key?: (s: unknown) => string }): string[] {
-  if (r.status === 'unknown') return [`NO: ${key(r.key)} is not in the plan`];
+  if (r.status === 'unknown') return [r.unplaced ? `NO: NOT_PLACED: ${key(r.key)} ${NOT_PLACED_DETAIL}: ${NOT_PLACED_FIX}` : `NO: ${key(r.key)} is not in the plan`];
   const head = `FIND ${key(r.key)} (${name((r.from as Slot).owner)} S${(r.from as Slot).sprint})`, out: string[] = []; // from is set for every status but unknown, returned above
   const label = (x: FoundSlot) => `S${x.sprint} ${name(x.owner)}${x.sameOwner ? ' (no change)' : ''}`;
   const budget = r.searchComplete ? '' : ` (stopped after ${r.tried} slots: not every slot was tried)`;
