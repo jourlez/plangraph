@@ -152,7 +152,17 @@ async function jiraText(ctx: Ctx, args: Args<{ out?: string; 'from-json'?: strin
   fs.mkdirSync(out, { recursive: true });
   try {
     if (from !== undefined) {
-      const j = readJsonInput(from, 'issue file');
+      const snap = (() => { try { return parseSnapshotJsonl(readSnapshotText(from)); } catch { return null; } })(); // the file `ingest jira import --out` writes (JSONL, line 1 {schema, meta})
+      if (snap) {
+        for (const k of keys) {
+          const i = snap.issues.find((x) => x.key === k);
+          if (!i) throw dataError(`${k} is not in the snapshot ${oneLine(path.basename(from), 80)}`);
+          writeOutput(path.join(out, `${k}.txt`), ctx.tracker().renderIssue(k, { fields: { summary: i.summary, status: { name: i.status }, updated: i.updated } } as RawIssue)); // a snapshot keeps no description or comments
+        }
+        ctx.io.out(`wrote ${keys.length} files`);
+        return 0;
+      }
+      const j = readJsonInput(from, 'issue file', undefined, { expect: 'expected the Jira issue JSON (one issue, an array, or {KEY: issue}) or the snapshot written by `plangraph ingest jira import --out FILE`' });
       for (const k of keys) writeOutput(path.join(out, `${k}.txt`), ctx.tracker().renderIssue(k, (j && typeof j === 'object' && Object.hasOwn(j, k) ? (j as Record<string, unknown>)[k] : j) as RawIssue)); // an object: checked on this line; renderIssue tests every field
       ctx.io.out(`wrote ${keys.length} files`);
       return 0;

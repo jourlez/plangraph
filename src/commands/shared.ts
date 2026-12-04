@@ -134,7 +134,7 @@ export function consentGate(ctx: Ctx, command: string, action: string, token: un
 export const dataError = (message: string, hint?: string): PlangraphError => new PlangraphError('DATA', message, hint ? { hint } : {});
 
 /** A small JSON input file named by the user (schedule.json, issue JSON): capped read, short fixed messages that never echo content. */
-export function readJsonInput(file: string, what: string, max: number = MAX_DATA): unknown {
+export function readJsonInput(file: string, what: string, max: number = MAX_DATA, bad?: { expect: string; hint?: string }): unknown { // bad: what a file that is not JSON should have been (said in the first error)
   const shown = oneLine(path.basename(String(file)), 80);
   let text: string;
   try { text = readCapped(file, max); }
@@ -143,7 +143,7 @@ export function readJsonInput(file: string, what: string, max: number = MAX_DATA
     if ((e as NodeJS.ErrnoException).code === 'NOT_A_FILE') throw dataError(`${what} ${shown} is not a regular file`); // fs and the readers throw errno-style errors with a code
     throw dataError(`cannot read ${what} ${shown}`, 'check the path');
   }
-  try { return JSON.parse(text.replace(/^﻿/, '')); } catch { throw dataError(`${what} ${shown} is not valid JSON`); }
+  try { return JSON.parse(text.replace(/^﻿/, '')); } catch { throw dataError(`${what} ${shown} is not valid JSON${bad ? `; ${bad.expect}` : ''}`, bad?.hint); }
 }
 
 /** The query model read from the index, so schedule-load and whatif --write changes are respected. */
