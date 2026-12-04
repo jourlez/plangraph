@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped, parseJsonl } from '../../lib/jsonl.ts';
-import { oneLine } from '../../lib/sanitize.ts';
+import { oneLine, ident } from '../../lib/sanitize.ts';
 import { isoDay } from '../../lib/clock.ts';
 import { assertInside, writeAtomicSafe } from '../../lib/fsafe.ts';
 import { canonFile } from '../../lib/store.ts';
@@ -40,7 +40,7 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
   if (v.ledger !== undefined && (v.sys !== 'sp' || files.length !== 1)) throw usage('--ledger goes with --sys sp and exactly one plan file');
   needBrain(ctx);
   const cfgTenant = (ctx.config() as { jira?: { tenant?: unknown } }).jira?.tenant;
-  const tenant = v.tenant ?? (typeof cfgTenant === 'string' ? cfgTenant : '');
+  let tenant = v.tenant ?? (typeof cfgTenant === 'string' ? cfgTenant : '');
   const day = isoDay(ctx.now()), cache = path.join(ctx.dir, 'cache'), file = path.join(cache, `${v.sys}.jsonl`);
 
   // what the cache holds now, keyed sys+xid (an unreadable or hand-damaged cache is a data error: delete the file and import again)
@@ -49,6 +49,16 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
     const text = fs.existsSync(file) ? readCapped(file, 64 * 1024 * 1024, { follow: false }) : '';
     for (const r of parseJsonl(text, `cache/${v.sys}.jsonl`, { validate: obsProblem })) old.set(rowKey(r), r);
   } catch (e) { throw dataError(`cache/${v.sys}.jsonl: ${oneError(e)}`, 'delete the cache file and import again'); }
+  if (v.sys === 'jira') {
+    const bad = files.find((f) => String(f).toLowerCase().endsWith('.jsonl'));
+    if (bad !== undefined) throw dataError('the input must be a Jira issue export JSON ({issues:[...]}), not the fetch cache', 'pass the saved export file, for example one written by the Jira export');
+    if (!tenant) { // no --tenant and no config tenant: the one alias already in the cache is the answer
+      const aliases = [...new Set([...old.values()].map((r) => String(r.sys)).filter((s) => s.startsWith('jira:')).map((s) => s.slice(5)))].sort();
+      if (aliases.length === 1) { tenant = aliases[0] as string; ctx.io.out(`tenant ${ident(tenant)} (from cache/jira.jsonl)`); }
+      else if (aliases.length > 1) throw dataError(`the cache holds several jira tenants (${aliases.slice(0, 10).map((a) => ident(a)).join(', ')}): say which one`, 'plangraph ingest saved --sys jira FILE --tenant ALIAS');
+      else throw dataError('jira needs a tenant alias', 'plangraph ingest saved --sys jira FILE --tenant ALIAS (or set jira.tenant in config.json)');
+    }
+  }
   const prev = new Map<string, Observation>([...old].map(([k, r]) => [k, r as unknown as Observation]));
 
   const cwd = ctx.cwd as string; // makeContext always sets it
