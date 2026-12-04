@@ -66,7 +66,7 @@ function sprintValue(f: RawFields, sprintField: string | undefined): { found: bo
   return { found: false };
 }
 /** An issue reduced to the snapshot fields, or null when the input has no valid key. The input is untrusted JSON. */
-export function normalizeIssue(raw: RawIssue | null | undefined, { sprintField }: { sprintField?: string | undefined } = {}): JiraIssue | null {
+export function normalizeIssue(raw: RawIssue | null | undefined, { sprintField, storyPointsField }: { sprintField?: string | undefined; storyPointsField?: string | undefined } = {}): JiraIssue | null {
   if (!raw || typeof raw.key !== 'string' || !KEY_RE.test(raw.key)) return null;
   const f: RawFields = raw.fields && typeof raw.fields === 'object' ? raw.fields : {};
   const links: JiraLink[] = [];
@@ -77,6 +77,8 @@ export function normalizeIssue(raw: RawIssue | null | undefined, { sprintField }
   const out: JiraIssue = { key: raw.key, summary: sanitizeText(str(f.summary), { max: 300 }), status: oneLine(str(f.status?.name), 80), assignee: sanitizeText(str(f.assignee?.displayName), { max: 300 }), updated: str(f.updated), resolutiondate: str(f.resolutiondate), issuelinks: links };
   const sp = sprintValue(f, sprintField);
   if (sprintField || sp.found) out.sprint = sprintsOf(sp.value);
+  const pts = storyPointsField ? own(f, storyPointsField) : undefined;
+  if (typeof pts === 'number' && Number.isFinite(pts)) out.story_points = pts; // a value that is not a number is dropped
   return out;
 }
 function boundedJql(jql: unknown): string {
@@ -184,14 +186,14 @@ function summarize(r: PullSuccess): string {
 const KEPT_WHEN_ABSENT = ['summary', 'status', 'assignee', 'updated', 'resolutiondate'] as const;
 // `issues` is either the array itself or the connector's { nodes: [...] }; Array.isArray decides which before any read.
 export interface RawImport extends RawIssue { issues?: RawIssue[] | { nodes?: RawIssue[] }; nodes?: RawIssue[]; key?: unknown }
-export function importIssues(previous: Snapshot | null | undefined, input: RawImport | RawIssue[] | null | undefined, { sprintField, now = () => new Date() }: { sprintField?: string | undefined; now?: () => Date } = {}): ImportResult {
+export function importIssues(previous: Snapshot | null | undefined, input: RawImport | RawIssue[] | null | undefined, { sprintField, storyPointsField, now = () => new Date() }: { sprintField?: string | undefined; storyPointsField?: string | undefined; now?: () => Date } = {}): ImportResult {
   const rows: RawIssue[] | null = Array.isArray(input) ? input : Array.isArray(input?.issues) ? input.issues : Array.isArray(input?.issues?.nodes) ? input.issues.nodes : Array.isArray(input?.nodes) ? input.nodes : (input && typeof input.key === 'string' ? [input] : null);
   if (!rows) throw new JiraError('bad_input', 'no issues found in the input (expected an array, {issues:[..]}, {issues:{nodes:[..]}} or one issue)');
   const prev = previous && Array.isArray(previous.issues) ? previous : null;
   const merged = new Map<string, JiraIssue>((prev ? prev.issues : []).map((i) => [i.key, i]));
   const changedKeys: string[] = []; let dropped = 0, imported = 0;
   for (const raw of rows) {
-    const it = normalizeIssue(raw, { sprintField });
+    const it = normalizeIssue(raw, { sprintField, storyPointsField });
     if (!it) { dropped++; continue; }
     imported++;
     const old = merged.get(it.key);
