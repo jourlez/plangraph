@@ -1,7 +1,7 @@
 // plangraph check --drift: the read-only drift report between the plan files and the observation cache (lib/graph/drift.ts). One bounded line
 // per finding, then a push list: what the agent would set in the tracker (through the Atlassian connector, after the user approves). Nothing
 // is written. Tracker text (the real assignee, status, sprint) is untrusted and is printed inside a fence, never on a finding line.
-import { oneLine } from '../../lib/sanitize.ts';
+import { ident, oneLine } from '../../lib/sanitize.ts';
 import { PlangraphError } from '../errors.ts';
 import { fenceBlock, usage, verbose } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -35,7 +35,8 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   const counts: Record<string, number> = {};
   for (const f of found) counts[f.code] = (counts[f.code] ?? 0) + 1;
   const push = found.filter((f) => PUSH_OF[f.code] && f.ext !== undefined && f.sys.startsWith('jira'));
-  const line = (f: (typeof found)[number]): string => `${f.code} ${oneLine(f.key, 120)}${f.plan !== undefined ? ` plan ${oneLine(f.plan, 80)}` : ''}`;
+  // CODE <plan key> <tracker key> [tracker <status>] [plan <state>]: the tracker side is untrusted text, so it goes through ident (a plain word or two stays, anything else is fenced)
+  const line = (f: (typeof found)[number]): string => `${f.code} ${oneLine(f.key, 120)} ${ident(f.xid, 60)}${f.ext !== undefined ? ` tracker ${ident(f.ext, 80)}` : ''}${f.plan !== undefined ? ` plan ${oneLine(f.plan, 80)}` : ''}`;
   const pushLine = (f: (typeof found)[number]): string => `push ${oneLine(f.xid, 60)} ${PUSH_OF[f.code]} ${oneLine(f.plan ?? '', 60)}`;
 
   ctx.io.data?.({
@@ -50,7 +51,11 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
       ctx.io.outBlock(fenceBlock(`${oneLine(c.sys, 60)} statuses`, [shown.map(([k, n]) => `${oneLine(k, 40)} ${n}`).join(', ') + (st.length > shown.length ? `, ${st.length - shown.length} more` : '')]));
     }
   };
-  if (!found.length) { ctx.io.out('no drift'); printCoverage(); return 0; }
+  // TRACKER_ONLY: a summary of fetched tracker issues with no plan task (at most five keys). Never a finding: it does not change the exit code.
+  const printTrackerOnly = (): void => {
+    for (const c of cov) if (c.fetchedOnly > 0) ctx.io.out(`TRACKER_ONLY ${oneLine(c.sys, 60)}: ${c.fetchedOnly} tracker issues have no plan task, e.g. ${c.fetchedOnlyKeys.map((k) => ident(k, 60)).join(', ')}`);
+  };
+  if (!found.length) { ctx.io.out('no drift'); printCoverage(); printTrackerOnly(); return 0; }
   const cap = verbose(args) ? MAX_LINES_V : MAX_LINES, shown = found.slice(0, cap);
   for (const f of shown) ctx.io.out(line(f));
   if (found.length > shown.length) ctx.io.out(`truncated ${found.length - shown.length}, -v lifts the cap`);
@@ -61,12 +66,13 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   if (pushed.length) { ctx.io.out('push list (apply after approval):'); for (const f of pushed) ctx.io.out(pushLine(f)); }
   if (push.length > pushed.length) ctx.io.out(`truncated ${push.length - pushed.length} push line(s)`);
   printCoverage();
-  return 0;
+  printTrackerOnly();
+  return 1; // a drift finding is a negative answer: exit 1
 }
 
 export const commands: CommandMap = {
   sync: {
     run: sync as never, positionals: [0, 0], writes: 'none', guard: 'strict', options: { plan: { type: 'boolean' } },
-    summary: '--plan: read-only drift report between the plan files and the observation cache (DRIFT_ASSIGNEE, DRIFT_SPRINT, DRIFT_DONE, DRIFT_LINK, XREF_STALE, XREF_ORPHAN) with a tracker push list; config.graph.stale_days (default 14)',
+    summary: '--plan: read-only drift report between the plan files and the observation cache (DRIFT_ASSIGNEE, DRIFT_SPRINT, DRIFT_DONE, DRIFT_OPEN, DRIFT_LINK, XREF_STALE, XREF_ORPHAN; TRACKER_ONLY is a summary line, not a finding) with a tracker push list; exits 1 when any finding exists; config.graph.stale_days (default 14)',
   },
 };

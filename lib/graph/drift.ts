@@ -1,13 +1,13 @@
 // Drift between the plan and the observation cache (docs/superpowers/plans/2026-11-25-graph-v2-amendment.md section 3.4). Pure: rows in,
 // findings out, no file, no clock, no network. The plan files are the authority for the planned owner, sprint and `needs`; the tracker
 // observation is the authority for status, real assignee and real sprint. A finding is advisory: nothing here writes a file.
-// Codes: DRIFT_ASSIGNEE, UNMAPPED_ASSIGNEE, DRIFT_SPRINT, DRIFT_DONE, DRIFT_LINK, XREF_STALE, XREF_ORPHAN. The same input gives the same findings in the same order.
+// Codes: DRIFT_ASSIGNEE, UNMAPPED_ASSIGNEE, DRIFT_SPRINT, DRIFT_DONE, DRIFT_OPEN, DRIFT_LINK, XREF_STALE, XREF_ORPHAN. The same input gives the same findings in the same order.
 
 import { resolve } from '../identity.ts';
 import { sprintNumber } from './sprint.ts';
 import type { IdentityMap } from '../identity.ts';
 
-const DRIFT_CODES = Object.freeze(['DRIFT_ASSIGNEE', 'UNMAPPED_ASSIGNEE', 'DRIFT_SPRINT', 'DRIFT_DONE', 'DRIFT_LINK', 'XREF_STALE', 'XREF_ORPHAN'] as const);
+const DRIFT_CODES = Object.freeze(['DRIFT_ASSIGNEE', 'UNMAPPED_ASSIGNEE', 'DRIFT_SPRINT', 'DRIFT_DONE', 'DRIFT_OPEN', 'DRIFT_LINK', 'XREF_STALE', 'XREF_ORPHAN'] as const);
 type DriftCode = (typeof DRIFT_CODES)[number];
 export const DEFAULT_STALE_DAYS = 14;
 
@@ -61,6 +61,8 @@ function matcher(inp: DriftInput): (sys: string, xid: string) => string[] {
  * plan ticket is not drift, and nothing here says a pairing is right. `byStatus` keys are tracker text (untrusted: the printer fences them). */
 export interface Coverage {
   sys: string; fetched: number; byStatus: Record<string, number>; linked: number; fetchedOnly: number;
+  /** TRACKER_ONLY: the first five (sorted) tracker keys of the fetched issues with no plan task. A summary, never a finding: it does not move the exit code. Untrusted: the printer fences it. */
+  fetchedOnlyKeys: string[];
   /** plan tickets whose Jira xref names an issue this system's cache does not hold */ linkedNotFetched: number;
   /** plan tasks (`sp:<plan>/<n>`) with no Jira xref at all */ tasksWithoutKey: number;
 }
@@ -72,9 +74,10 @@ export function coverage(inp: DriftInput): Coverage[] {
   return systems.map((sys) => {
     const rows = inp.obs.filter((o) => o.sys === sys && o.type === 'ticket'), held = new Set(rows.map((o) => o.xid)), byStatus: Record<string, number> = {};
     let linked = 0;
-    for (const o of rows) { const st = str(fieldsOf(o).status) || '(none)'; byStatus[st] = (byStatus[st] ?? 0) + 1; if (match(o.sys, o.xid).length) linked++; }
+    const only: string[] = [];
+    for (const o of rows) { const st = str(fieldsOf(o).status) || '(none)'; byStatus[st] = (byStatus[st] ?? 0) + 1; if (match(o.sys, o.xid).length) linked++; else only.push(o.xid); }
     const linkedNotFetched = jiraXrefs.filter((x) => (x.sys === sys || x.sys === 'jira') && !held.has(x.xid)).length;
-    return { sys, fetched: rows.length, byStatus, linked, fetchedOnly: rows.length - linked, linkedNotFetched, tasksWithoutKey };
+    return { sys, fetched: rows.length, byStatus, linked, fetchedOnly: rows.length - linked, fetchedOnlyKeys: [...new Set(only)].sort().slice(0, 5), linkedNotFetched, tasksWithoutKey };
   });
 }
 
@@ -85,7 +88,7 @@ export function drift(inp: DriftInput): Finding[] {
   const closed = new Set([...inp.closed].map((s) => s.toLowerCase()));
   const obsKeys = new Set(inp.obs.map((o) => `${o.sys}\0${o.xid}`)), obsSys = new Set(inp.obs.map((o) => o.sys));
   const planKeysOf = matcher(inp);
-  const out: Finding[] = [], seen = new Set<string>();
+  const out: Finding[] = [], seen = new Set<string>(), linkPairs = new Set<string>();
   const push = (f: Finding): void => { const id = `${f.code}\0${f.key}\0${f.sys}\0${f.xid}`; if (!seen.has(id)) { seen.add(id); out.push(f); } };
   const isDone = (t: DriftTicket): boolean => t.impl_status === 'done' || closed.has(lc(t.jira_status));
 
@@ -115,11 +118,19 @@ export function drift(inp: DriftInput): Finding[] {
       const status = str(f.status);
       if (status) {
         const trackerDone = closed.has(status.toLowerCase()), planDone = isDone(t);
-        if (trackerDone !== planDone) push({ code: 'DRIFT_DONE', key, ...base, plan: planDone ? 'done' : 'open', ext: status });
+        if (trackerDone && !planDone) push({ code: 'DRIFT_DONE', key, ...base, plan: 'open', ext: status });
+        else if (planDone && !trackerDone) push({ code: 'DRIFT_OPEN', key, ...base, plan: 'done', ext: status });
       }
       for (const l of linksOf(o)) { // a tracker `A blocks B` is the plan edge `B needs A`
         if (!l.rel.endsWith('/blocks')) continue;
-        for (const b of planKeysOf(l.sys, l.xid)) if (b !== key && !edges.has(`${b}\0${key}`)) push({ code: 'DRIFT_LINK', key: b, ...base, plan: `needs ${key} missing` });
+        // split parts of one tracker issue share its key: one finding per (blocked tracker key, blocker tracker key), not one per part
+        for (const b of planKeysOf(l.sys, l.xid)) {
+          if (b === key || edges.has(`${b}\0${key}`)) continue;
+          const pair = `${l.sys}\0${l.xid}\0${o.sys}\0${o.xid}`;
+          if (linkPairs.has(pair)) continue;
+          linkPairs.add(pair);
+          push({ code: 'DRIFT_LINK', key: b, sys: l.sys, xid: l.xid, plan: `needs ${key} missing` });
+        }
       }
     }
   }
