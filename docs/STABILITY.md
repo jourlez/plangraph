@@ -78,6 +78,10 @@ The change in how `ingest trace` reads plans is an output change, not a format c
 
 2.6.1 changes only which commands the consent hook asks about (fewer false asks); no file, format or state value changes.
 
+## 2.7: tracker-fed schedule, honest forecasts, exit codes
+
+2.7.0 changes no plan file format and adds no state value. It adds, under the rule above: `record schedule tracker`, the observation field `story_points`, the keys `fetch.jira.story_points_field` and `requirements.extra`, the code `DRIFT_OPEN`, `maintain export --dry-run` and the `not tracked`, `ID_SCHEME_CHANGED` and `spec changed ids` lines. The index no longer has an event table (flow state is read from `events/`, which was always the source of truth): a 2.6 index opens and is rebuilt once on the first command, and a 2.6 tool opening a 2.7 index rebuilds it too. Exit codes changed for four answers, within the meaning "1 negative answer, 4 refused" that `explain` already printed: `check --drift` exits 1 when it finds drift (it exited 0); an unknown key in `ticket`, `ready`, `graph` and `try`, and an empty `status --sprint N`, exit 1; `forecast`, `forecast --risk` and `simulate` exit 4 when nothing is placed, everything is done or more than 25% of open tickets have no size (they exited 0). A script that gates on exit 0 for those cases must now read the code.
+
 ## Mixed tool versions on one store
 
 A 2.x tool reads what a later 2.x tool writes, but it cannot always act on data shapes that appeared later. Known cases since 2.0.2:
