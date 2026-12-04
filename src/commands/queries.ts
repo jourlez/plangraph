@@ -10,6 +10,7 @@ import { SAFE_ATTR_DIR } from '../../lib/store.ts';
 import { PlangraphError } from '../errors.ts';
 import { INDEX_FILE } from '../db.ts';
 import { reach } from '../../lib/graph/views.ts';
+import { trackerDoneOpen, trackerDoneText } from './sync.ts';
 import { CUR, MAX_DATA, capOf, dbFile, rel, verbose, isPlaced, needBrain, usage, dataError, readJsonInput, modelFromDb, readItems, loadJiraSnap, identityMapOf, precheckTargets, writeState, fenceBlock, fencedList, nextCommand, nextList, dataText } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -467,7 +468,10 @@ async function ready(ctx: Ctx, args: Args<ReadyValues>): Promise<number> {
   if (fm) { why.push(`${fm.state === 'claimed' ? 'claimed' : fm.state} by ${w(fm.by, 40)}`); reasons.push({ code: 'CLAIMED', state: fm.state, by: w(fm.by, 40) }); }
   // Bounded so the 40-line output bound never cuts the fence: at most 20 reasons and 10 texts (-v: 200 and 100).
   const v = verbose(args), maxWhy = v ? 200 : 20, maxText = v ? 100 : 10;
+  const td = (await trackerDoneOpen(ctx)).get(String(key)); // tracker Done, plan open: not something to start, whatever else holds (the same drift check --drift reports)
+  if (td) { why.push(trackerDoneText(td)); reasons.push({ code: 'TRACKER_DONE', key: w(td.xid, 60), status: w(td.status, 40) }); }
   if (!why.length) out(`READY TO START ${k}`);
+  else if (td && why.length === 1) out(`${k}: ${why[0]}`);
   else {
     ctx.io.outBlock([`NOT READY ${k}`, ...why.slice(0, maxWhy).map((x) => `- ${x}`)]);
     if (why.length > maxWhy) out(`... ${why.length - maxWhy} more reasons (-v for up to 200)`);

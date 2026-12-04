@@ -37,7 +37,7 @@ test('M4: ingest jira text accepts the snapshot that ingest jira import writes',
   const t = fs.readFileSync(path.join(d, 'jtext/ECO-1.txt'), 'utf8');
   assert.match(t, /Hello/); assert.match(t, /To Do/);
   const miss = run(d, ['ingest', 'jira', 'text', 'ECO-9', '--from-json', 'snap.jsonl', '--out', 'jtext2']);
-  assert.equal(miss.status, 2, all(miss)); assert.match(all(miss), /ECO-9 is not in the snapshot/);
+  assert.equal(miss.status, 1, all(miss)); assert.match(all(miss), /not found in the export, nothing written: ECO-9/); // the same answer as an export file: a key it does not hold writes nothing and exits 1
   put(d, 'junk.txt', 'not json at all');
   const bad = run(d, ['ingest', 'jira', 'text', 'ECO-1', '--from-json', 'junk.txt', '--out', 'jtext3']);
   assert.equal(bad.status, 2); assert.match(all(bad), /ingest jira import --out/);

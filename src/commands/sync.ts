@@ -10,9 +10,9 @@ import type { CommandMap } from '../registry.ts';
 const MAX_LINES = 40, MAX_LINES_V = 500, MAX_PUSH = 20, MAX_JSON = 2000, MAX_STATUSES = 10;
 const PUSH_OF: Record<string, string> = { DRIFT_ASSIGNEE: 'assignee', DRIFT_SPRINT: 'sprint' }; // the plan is authoritative for these two
 
-async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
-  if (!args.values.plan) throw usage('usage: plangraph check --drift');
-  const { drift, coverage, DEFAULT_STALE_DAYS } = await import('../../lib/graph/drift.ts');
+/** The rows `check --drift` compares, read from the index: one source for that report and for every command that says what the tracker holds against the plan. */
+async function driftInput(ctx: Ctx): Promise<import('../../lib/graph/drift.ts').DriftInput> {
+  const { DEFAULT_STALE_DAYS } = await import('../../lib/graph/drift.ts');
   const { closedStatuses } = await import('../../lib/ready.ts');
   const { isoDay } = await import('../../lib/clock.ts');
   const { readIdentityMap } = await import('../../lib/identity.ts');
@@ -23,7 +23,7 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   let identities: ReturnType<typeof readIdentityMap>;
   try { identities = readIdentityMap(ctx.dir); } catch (e) { if ((e as { code?: unknown }).code === 'DATA') throw new PlangraphError('DATA', (e as Error).message, { hint: 'fix or delete cache/identities.json' }); throw e; }
   const all = (sql: string) => db.all(sql) as never[];
-  const input = {
+  return {
     tickets: all('SELECT "key", jira_status, impl_status FROM ticket'),
     schedule: all(`SELECT "key", owner, sprint FROM schedule WHERE version='current'`),
     edges: all('SELECT consumer, producer FROM edge'),
@@ -31,6 +31,24 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
     obs: all('SELECT sys, xid, "type", fields, links, seen FROM obs'),
     closed: closedStatuses(ctx.config()), staleDays, today: isoDay(ctx.now()), identities,
   };
+}
+/** The plan tasks whose tracker issue is closed while the plan still has them open (the DRIFT_DONE findings of `check --drift`), by plan key:
+ * the tracker key and its status (untrusted text). Empty when the index is older or holds no tracker observation. */
+export async function trackerDoneOpen(ctx: Ctx): Promise<Map<string, { xid: string; status: string }>> {
+  const out = new Map<string, { xid: string; status: string }>();
+  if (ctx.db().older) return out;
+  const { drift } = await import('../../lib/graph/drift.ts');
+  for (const f of drift(await driftInput(ctx))) if (f.code === 'DRIFT_DONE' && !out.has(f.key)) out.set(f.key, { xid: f.xid, status: f.ext ?? 'Done' });
+  return out;
+}
+
+/** The one line that says a plan task is still open in the plan while its tracker issue is closed. */
+export const trackerDoneText = (d: { xid: string; status: string }): string => `tracker says ${ident(d.status, 40)} (${ident(d.xid, 60)}): the plan still has it open; run check --drift`;
+
+async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
+  if (!args.values.plan) throw usage('usage: plangraph check --drift');
+  const { drift, coverage } = await import('../../lib/graph/drift.ts');
+  const input = await driftInput(ctx);
   const found = drift(input), cov = coverage(input);
   const counts: Record<string, number> = {};
   for (const f of found) counts[f.code] = (counts[f.code] ?? 0) + 1;

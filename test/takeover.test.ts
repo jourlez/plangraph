@@ -186,12 +186,13 @@ test('--no-fetch skips the tracker without a request', async () => {
   assert.ok(p.state().skipped?.some((x) => x.step === 'fetch' && x.reason === 'no-fetch'));
 });
 
-test('a failed step is recorded and the later independent steps still run; a retry resumes there', async () => {
+test('check findings from an unreadable file are the step finding, not a failure; the later steps run and a retry resumes there', async () => {
   const p = project();
   fs.chmodSync(path.join(p.root, 'docs', 'requirements.md'), 0o000); // unreadable: ingest requirements fails
   await p.go();
   const s = p.state();
-  assert.deepEqual(s.failed.map((f) => f.step), ['check'], JSON.stringify(s.failed)); // the unreadable file is unaccounted in the census, so the census check fails and docs reports it
+  assert.deepEqual(s.failed, [], JSON.stringify(s.failed)); // the unreadable file is unaccounted in the census: check exits 1, which is its answer about the plan, not a failed step
+  assert.ok(p.out.some((l) => /^check: ok \(.*census file\(s\) unaccounted/.test(l)), p.out.join('\n'));
   assert.ok(s.done.includes('build') && s.done.includes('map'));
   assert.ok(s.done.includes('plans'));
   assert.ok(s.skipped?.some((x) => x.step === 'docs' && /unaccounted/.test(x.reason)), JSON.stringify(s.skipped));
