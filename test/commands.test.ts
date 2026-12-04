@@ -422,10 +422,10 @@ test('spErrors (ingest plan, record link plan, learn): a refused write target is
 // ---------- dry-run fixes: empty sprint message, init on an existing plangraph ----------
 test('status --sprint on a sprint with no tickets says so and names the covered range; --json carries the same in data', () => {
   const d = repo(), r = run(d, ['status', '--sprint', '999']);
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 1, r.stderr); // a sprint with no ticket is a negative answer, as `status --person` gives
   assert.match(r.stdout, /^sprint 999: no tickets; plan covers S\d+-S\d+\n$/);
   const j = JSON.parse(run(d, ['status', '--sprint', '999', '--json']).stdout);
-  assert.equal(j.v, 2); assert.equal(j.exit, 0); assert.equal(j.data.empty, true); assert.deepEqual(j.data.rows, []);
+  assert.equal(j.v, 2); assert.equal(j.exit, 1); assert.equal(j.data.empty, true); assert.deepEqual(j.data.rows, []);
   assert.ok(Number.isInteger(j.data.covers.first) && j.data.covers.last >= j.data.covers.first);
   assert.equal(run(d, ['status', '--sprint', '1']).stdout.includes('no tickets'), false); // a populated sprint is unchanged
 });

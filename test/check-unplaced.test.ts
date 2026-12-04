@@ -35,7 +35,7 @@ test('the repro: two tickets with no schedule row: check says so and exits 1, as
   const v = run('check', '--independent'); assert.equal(v.status, 1);
   assert.deepEqual(v.stdout.trim().split('\n').map((l) => l.split(' ').slice(0, 2).join(' ')), ['UNPLACED A-2', 'UNPLACED A-3']);
   const c = run('check'); assert.equal(c.status, 1, c.stdout);
-  assert.equal(c.stdout, 'tickets 1 | links 0 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 1 | unplaced 2 (plangraph check --independent lists them)\n');
+  assert.equal(c.stdout, 'scheduled 1 of 3 tickets | links 0 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 1 | unplaced 2 (plangraph check --independent lists them)\n');
   assert.match(run('status', '--line').stdout, /, 2 violations @/, 'the card counts the same two');
 });
 
@@ -52,7 +52,7 @@ test('check --json carries the structured counts, with `unplaced`', () => {
 test('an unscheduled sp: task is exempt exactly as in verify: no fragment, exit 0, unplaced 0', () => {
   const run = plan([tk('A-1'), tk('sp:task-1'), tk('sp:task-2')], [at('A-1', 'Ana', 1)]);
   assert.equal(run('check', '--independent').status, 0);
-  const c = run('check'); assert.deepEqual([c.status, c.stdout], [0, 'tickets 1 | links 0 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 1\n']);
+  const c = run('check'); assert.deepEqual([c.status, c.stdout], [0, 'scheduled 1 of 3 tickets | links 0 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 1\n']);
   assert.equal(JSON.parse(run('check', '--json').stdout).data.unplaced, 0);
 });
 
@@ -64,5 +64,5 @@ test('mixed: only the non-sp: unscheduled tickets count', () => {
 
 test('a plan with everything placed prints the old line unchanged (no unplaced fragment)', () => {
   const c = plan([tk('A-1'), tk('A-2')], [at('A-1', 'Ana', 1), at('A-2', 'Ana', 1)])('check');
-  assert.deepEqual([c.status, c.stdout], [0, 'tickets 2 | links 0 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 1\n']);
+  assert.deepEqual([c.status, c.stdout], [0, 'scheduled 2 of 2 tickets | links 0 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 1\n']);
 });
