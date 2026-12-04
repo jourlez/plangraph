@@ -196,16 +196,18 @@ test('check --drift: with a positional, or without an index it refuses; an empty
 test('check --drift: prints what the fetch holds against the plan (fetched, linked, fetched only, statuses fenced) in text and JSON', () => {
   const d = syncRepo([{ key: 'T-1', sp: 1 }, { key: 'sp:p/1', sp: 1 }], [{ version: 'current', key: 'T-1', owner: 'Ana', sprint: 2 }],
     [row('T-1', { assignee: 'Ana', status: 'Done' }), row('ECO-7', { status: 'To Do' }), row('ECO-8', { status: 'To Do' })]);
-  const r = run(d, ['check', '--drift']); assert.equal(r.status, 0, r.stderr);
+  const r = run(d, ['check', '--drift']); assert.equal(r.status, 1, r.stderr); // T-1 is Done in the tracker and open in the plan: drift exits 1
+  assert.match(r.stdout, /^DRIFT_DONE T-1 T-1 tracker Done plan open$/m);
+  assert.match(r.stdout, /^TRACKER_ONLY jira:acme: 2 tracker issues have no plan task, e\.g\. ECO-7, ECO-8$/m);
   assert.match(r.stdout, /^jira:acme: 3 fetched, 1 linked to a plan ticket, 2 fetched only, 0 plan xref\(s\) not fetched; 1 plan task\(s\) with no Jira key$/m);
   assert.match(r.stdout, /<untrusted[^>]*>[^<]*To Do 2[^<]*Done 1|<untrusted[^>]*>[^<]*Done 1[^<]*To Do 2/);
   const j = JSON.parse(run(d, ['check', '--drift', '--json']).stdout);
-  assert.deepEqual(j.data.coverage, [{ sys: 'jira:acme', fetched: 3, byStatus: { 'To Do': 2, Done: 1 }, linked: 1, fetchedOnly: 2, linkedNotFetched: 0, tasksWithoutKey: 1 }]);
+  assert.deepEqual(j.data.coverage, [{ sys: 'jira:acme', fetched: 3, byStatus: { 'To Do': 2, Done: 1 }, linked: 1, fetchedOnly: 2, fetchedOnlyKeys: ['ECO-7', 'ECO-8'], linkedNotFetched: 0, tasksWithoutKey: 1 }]);
 });
 
 test('ticket KEY: a key that is fetched but linked to no plan task says so; a key nobody knows still says "not in the plan"', () => {
   const d = syncRepo([{ key: 'sp:p/1', sp: 1 }], [], [row('ECO-1000', { status: 'To Do' })]);
-  const t = run(d, ['ticket', 'ECO-1000']); assert.equal(t.status, 0, t.stderr);
+  const t = run(d, ['ticket', 'ECO-1000']); assert.equal(t.status, 1, t.stderr); // an unknown key exits 1
   assert.match(t.stdout, /^not in the plan; ECO-1000 is fetched \(jira:acme\) but not linked to a plan task/);
   const j = JSON.parse(run(d, ['ticket', 'ECO-1000', '--json']).stdout);
   assert.deepEqual([j.data.found, j.data.fetched], [false, ['jira:acme']]);
@@ -217,9 +219,9 @@ test('check --drift: findings without a plan value or a push (DRIFT_DONE, stale)
     [row('T-2', { status: 'Done' }), row('T-1', { assignee: 'Eve' }, '2026-11-22', 'sp')]);
   mapIds(d, { 'sp:Eve': 'Eve' });
   const r = run(d, ['check', '--drift']);
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^DRIFT_DONE T-2 plan open$/m);
-  assert.match(r.stdout, /^DRIFT_ASSIGNEE T-1 plan Ana$/m);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stdout, /^DRIFT_DONE T-2 T-2 tracker Done plan open$/m);
+  assert.match(r.stdout, /^DRIFT_ASSIGNEE T-1 T-1 tracker Eve plan Ana$/m);
   assert.doesNotMatch(r.stdout, /^push /m);
   const j = JSON.parse(run(d, ['check', '--drift', '--json']).stdout);
   assert.deepEqual(j.data.push, []);
@@ -240,11 +242,11 @@ test('check --drift: long reports are capped at 40 lines and 20 push lines; -v l
   const d = syncRepo(keys.map((key) => ({ key, sp: 1 })), keys.map((key) => ({ version: 'current', key, owner: 'Ana', sprint: 2 })), keys.map((k) => row(k, { assignee: 'Ben' })));
   mapIds(d, { 'jira:acme:Ben': 'Ben' });
   const r = run(d, ['check', '--drift']);
-  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.status, 1, r.stderr);
   assert.equal(r.stdout.split('\n').filter((l) => l.startsWith('DRIFT_ASSIGNEE')).length, 40, 'the report stops at 40 finding lines');
   assert.match(r.stdout, /^\.\.\. \d+ more$/m, 'the output cap marks the cut');
   const v = run(d, ['check', '--drift', '-v']);
-  assert.equal(v.status, 0, v.stderr);
+  assert.equal(v.status, 1, v.stderr);
   assert.doesNotMatch(v.stdout, /lifts the cap/);
   assert.equal(v.stdout.split('\n').filter((l) => l.startsWith('DRIFT_ASSIGNEE')).length, 60);
   assert.match(v.stdout, /^push list \(apply after approval\):$/m);
@@ -260,8 +262,8 @@ test('check --drift: an orphaned xref prints a bare line (no plan value, no obse
   adoptPlanDir(path.join(d, '.plangraph'));
   assert.equal(run(d, ['maintain', 'build']).status, 0);
   const r = run(d, ['check', '--drift']);
-  assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^XREF_ORPHAN T-1$/m);
+  assert.equal(r.status, 1, r.stderr);
+  assert.match(r.stdout, /^XREF_ORPHAN T-1 ABC-9$/m);
   assert.doesNotMatch(r.stdout.split('\njira:acme:')[0] as string, /<untrusted/); // the finding lines; the coverage block after them fences status words
   const f = JSON.parse(run(d, ['check', '--drift', '--json']).stdout).data.findings.find((x: { code: string }) => x.code === 'XREF_ORPHAN');
   assert.deepEqual([f.plan, f.observed, f.xid], [null, null, 'ABC-9']);
@@ -296,10 +298,10 @@ test('ingest saved: an unreadable .gitignore file and a cache path that is a sym
 test('check --drift reads the identity map: unmapped is UNMAPPED_ASSIGNEE (no push), a mapped other person is DRIFT_ASSIGNEE, the same person is no drift, a malformed map exits 2', () => {
   const d = syncRepo([{ key: 'T-1', sp: 1 }], [{ version: 'current', key: 'T-1', owner: 'Ana', sprint: 2 }], [row('T-1', { assignee: 'acct-77' })]);
   const out = () => run(d, ['check', '--drift']);
-  assert.match(out().stdout, /^UNMAPPED_ASSIGNEE T-1 plan Ana$/m);
+  assert.match(out().stdout, /^UNMAPPED_ASSIGNEE T-1 T-1 tracker acct-77 plan Ana$/m);
   assert.doesNotMatch(out().stdout, /^push /m);
   mapIds(d, { 'jira:acme:acct-77': 'Ben' });
-  assert.match(out().stdout, /^DRIFT_ASSIGNEE T-1 plan Ana$/m);
+  assert.match(out().stdout, /^DRIFT_ASSIGNEE T-1 T-1 tracker acct-77 plan Ana$/m);
   assert.match(out().stdout, /^push T-1 assignee Ana$/m);
   mapIds(d, { 'jira:acme:acct-77': 'Ana' });
   assert.equal(out().stdout.split('\n')[0], 'no drift');

@@ -49,10 +49,10 @@ function project() {
   const out: string[] = [], data: unknown[] = [];
   const fetchDeps = { github: () => runner, atlassian: { tenant: () => 'cloud-1234', runner: async () => runner } };
   const ctx = { ...makeContext({ cwd: root, env, now: () => new Date('2026-11-26T00:00:00Z'), io: { out: (l: string) => out.push(l), err: () => {}, data: (d: unknown) => data.push(d), outBlock: (l: string[]) => out.push(...l) } as never }), fetchDeps } as never;
-  const call = async (cmds: CommandMap, name: string, positionals: string[] = [], values: object = {}): Promise<string[]> => {
+  const call = async (cmds: CommandMap, name: string, positionals: string[] = [], values: object = {}, want = 0): Promise<string[]> => {
     out.length = 0; data.length = 0;
     const code = await (cmds[name] as unknown as { run: (c: never, a: never) => number | Promise<number> }).run(ctx, { values, positionals } as never);
-    assert.equal(code ?? 0, 0, `${name}: ${out.join('\n')}`);
+    assert.equal(code ?? 0, want, `${name}: ${out.join('\n')}`);
     return [...out];
   };
   const counts = () => { const st = openStore(ctx); return { tickets: st.readKind('ticket', { defaults: false }).length, people: st.readKind('person', { defaults: false }).length }; };
@@ -122,7 +122,7 @@ test('after the build, check --drift reaches the plan ticket that tracks the fet
   await p.call(integrationCmds, 'ingest plan', [PLAN_FILE]);
   await p.call(fetchCmds, 'ingest fetch');
   await p.call(planCmds, 'maintain build');
-  await p.call(syncCmds, 'sync', [], { plan: true });
+  await p.call(syncCmds, 'sync', [], { plan: true }, 1); // drift found: exit 1
   const f = (p.data[0] as { findings: { code: string; key: string; xid: string }[] }).findings;
   assert.ok(f.some((x) => x.key === 'sp:2026-12-01-two/1' && x.xid === 'ABC-1' && x.code === 'UNMAPPED_ASSIGNEE'), JSON.stringify(f));
 });
