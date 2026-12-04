@@ -12,8 +12,8 @@ const decide = (command: string, mode = 'bypassPermissions'): string =>
 const QUIET = [
   `plangraph status '^a$'`, `plangraph status '$'`, `plangraph status 'a$b'`, `plangraph status '\${HOME}'`, `plangraph status \\$x`, `plangraph status $'a$b'`, `plangraph status "a\\$b"`,
   `plangraph record link plan --track-map docs/jira/jira-keys.json --id-pattern '^T:([a-z0-9-]+)#([A-Za-z0-9-]+)(?:\\.p[0-9]+)?$' --epic-pattern '^E:([a-z0-9-]+)$'`,
-  `cd /Users/x/Code/nugora && plangraph record link plan --track-map docs/jira/jira-keys.json --id-pattern '^T:([a-z0-9-]+)#(\\d+)$' --write`,
-  `PLANGRAPH_DIR=.plangraph plangraph status`, `cat .plangraph/config.json`, `ls .plangraph/cache | head`, `cd /Users/x/plangraph-site-trust-consent && for i in $(seq 1 3); do echo $i; done`,
+  `cd /work/proj && plangraph record link plan --track-map docs/jira/jira-keys.json --id-pattern '^T:([a-z0-9-]+)#(\\d+)$' --write`,
+  `PLANGRAPH_DIR=.plangraph plangraph status`, `cat .plangraph/config.json`, `ls .plangraph/cache | head`, `cd /work/plangraph-site-trust-consent && for i in $(seq 1 3); do echo $i; done`,
   `plangraph setup doctor '$'`, `plangraph setup takeover --from fetch '^a$'`, `plangraph explain setup trust`, `plangraph explain setup connect`, `plangraph --help`, `plangraph setup trust --help`,
   `git log --grep='^fix$'`, `plangraph ticket ECO-1000 | head`, `plangraph status 2>&1 | tail -5`,
   // a variable after a literal subcommand that is not `setup` cannot make the command a gated one
