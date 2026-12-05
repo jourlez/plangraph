@@ -187,6 +187,17 @@ test('the cache is 0600 and two runs give identical JSON and the same output', (
   assert.ok(Array.isArray(env.data.unaccounted), 'the envelope nests the fields under data');
   assert.equal(env.data.unaccounted.length, 0); assert.ok(env.data.total > 10);
 });
+test('the census headline counts the repository, not plangraph own store (its size grows with every run)', () => {
+  const r = populated();
+  assert.equal(r.run('ingest', 'requirements', 'docs/specs/widgets.md').status, 0);
+  assert.equal(r.run('ingest', 'census').status, 0);
+  const out = r.run('census').stdout, head = /^census: (\d+) file\(s\), (\d+) mined, (\d+) indexed only$/m.exec(out);
+  assert.ok(head, out);
+  const rows = [...out.matchAll(/^ {2}(\w+) +(\d+) files {2}(\d+) mined, (\d+) indexed only/gm)].filter((m) => m[1] !== 'graph');
+  assert.equal(Number(head[1]), rows.reduce((n, m) => n + Number(m[2]), 0), 'the headline is the sum of the rows other than graph');
+  assert.equal(Number(head[3]), rows.reduce((n, m) => n + Number(m[4]), 0));
+  assert.match(out, /^ {2}graph +\d+ files {2}plangraph's own store, not counted above$/m);
+});
 test('census prints counts; census FILE prints role, why and the graph mentions inside a fence; a missing census is said, not built', () => {
   const r = populated();
   assert.match(r.run('census').stdout, /no census built/);
