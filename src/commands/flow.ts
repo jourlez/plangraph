@@ -41,7 +41,7 @@ async function next(ctx: Ctx, args: Args<V>): Promise<number> {
   ctx.io.data?.({ ready: shown.map((r) => ({ key: r.k, owner: r.owner || null, own: Boolean(me) && r.owner === me })), omitted: rows.length - shown.length }, { next: [] });
   if (!shown.length) { ctx.io.out('no ready task'); return 0; }
   for (const r of shown) ctx.io.out(`${oneLine(r.k, 80)}${me && r.owner === me ? ' (yours)' : ''} ${r.owner ? ident(r.owner, 40) : 'unowned'} ${fenceInline(r.t, 60)}`);
-  if (rows.length > shown.length) ctx.io.out(`omitted ${rows.length - shown.length} (--limit N shows more)`);
+  if (rows.length > shown.length) ctx.io.out(`omitted ${rows.length - shown.length}, raise --limit`);
   return 0;
 }
 

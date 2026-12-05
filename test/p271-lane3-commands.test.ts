@@ -1,6 +1,6 @@
 // 2.7.1 lane 3, items 5c, 6a, 6b, 6c, 6d (each through the real command line, isolated env):
 //  5c a retired 1.x command name answers where it went (exit 2), from one table; no retired name is a registered command;
-//  6a flow next --by WHO lists only that person's ready tasks, --limit defaults to 20 with a `... K more` line;
+//  6a flow next --by WHO lists only that person's ready tasks, --limit defaults to 20 with an `omitted K, raise --limit` line;
 //  6b maintain build counts flow evidence next to the evidence rows of the index;
 //  6c ingest plan prints the ledger part of its line only with -v or a named --ledger;
 //  6d an epic whose id was shortened with a hash is shown as `sp:...-HASH (title)` in status, graph and context.
@@ -74,15 +74,15 @@ test('6a: flow next --by lists only that person\'s ready tasks; --for still list
   assert.equal(j.data.ready.length, 3); assert.equal(j.data.omitted, 0);
 });
 
-test('6a: flow next shows 20 by default with a "... K more" line, and --limit raises it', () => {
+test('6a: flow next shows 20 by default with an "omitted K, raise --limit" line, and --limit raises it', () => {
   const d = project(MANY(25));
   const r = run(d, ['flow', 'next']);
   const lines = r.stdout.trim().split('\n');
   assert.equal(lines.length, 21, r.stdout);
-  assert.match(lines[20] as string, /^\.\.\. 5 more/);
+  assert.match(lines[20] as string, /^omitted 5, raise --limit/);
   const by = run(d, ['flow', 'next', '--by', 'ben', '--limit', '3']).stdout.trim().split('\n');
-  assert.equal(by.length, 4); assert.match(by[3] as string, /^\.\.\. 19 more/);
-  assert.ok(!/more/.test(run(d, ['flow', 'next', '--limit', '30']).stdout));
+  assert.equal(by.length, 4); assert.match(by[3] as string, /^omitted 19, raise --limit/);
+  assert.ok(!/omitted/.test(run(d, ['flow', 'next', '--limit', '30']).stdout));
 });
 
 test('6b: maintain build counts the evidence of flow events beside the index evidence rows', () => {
