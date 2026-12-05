@@ -93,6 +93,8 @@ Exit codes:
 | 4 | refused: a plan directory outside the repository (absolute, or escaping it through `..` or a symlink), a write target that is a symlink, not a regular file or outside the repository (nothing is written), a `record repair` write that would add violations |
 | 5 | unexpected internal error (`error: internal error: ...`) |
 
+A key or id the plan does not hold: a command that answers a question about it (`ticket`, `graph`, `status --person`, `try`) exits 1, a negative answer; a command that would change something for it (`flow claim`, `flow progress`, `record verdict`, `record link repo`) exits 2, a usage error, and nothing is written.
+
 Clock: every date the commands print or store (`closed_at` of `record open-item --close`, `imported_at` of `ingest jira import`, `fetched_at` of
 `ingest jira pull`) comes from `ctx.now()`. `SOURCE_DATE_EPOCH` (whole seconds since the epoch, digits only; anything else is ignored) makes
 that clock fixed, so a run is reproducible: the same value gives the same bytes and card fingerprint. Lock, temp-file and timeout code
