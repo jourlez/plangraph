@@ -35,7 +35,7 @@ function readRepo(dir: string): { files: ScanFile[]; paths: string[] } {
   return { files, paths };
 }
 
-type Opts = { all?: boolean; check?: boolean; auto?: boolean; write?: boolean; conf?: number; why?: string };
+type Opts = { all?: boolean; check?: boolean; id?: string; auto?: boolean; write?: boolean; conf?: number; why?: string };
 const TICKET = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,115}$/;
 const asStrings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
@@ -77,14 +77,21 @@ function link(ctx: Ctx, args: Args<Opts>): number {
 }
 
 /** `repo catalog [PATH] [--write]`: the repository's catalog-info.yaml seed (spec.owner to owners); a dry run unless --write. */
+/** The repository slug: the directory name, or --id NAME when the clone's directory is not the name its row already has (a renamed clone). */
+function slugFor(dir: string, id: string | undefined): string {
+  if (id === undefined) { const s = slugOf(path.basename(dir)); if (!s) throw usage('the directory name gives no usable repository id (pass --id NAME)'); return s; }
+  const s = slugOf(id);
+  if (!s) throw usage('--id gives no usable repository id');
+  return s;
+}
+
 function catalog(ctx: Ctx, args: Args<Opts>): number {
   const base = path.resolve(args.positionals[1] ?? ctx.root);
   if (!isRepoDir(base)) throw usage('the path is not a git repository');
   needBrain(ctx);
   const store = openStore(ctx), rows = store.readKind('repo', { defaults: false });
   const people = new Set(store.readKind('person', { defaults: false }).map((p) => p.id).filter((i): i is string => typeof i === 'string'));
-  const slug = slugOf(path.basename(base));
-  if (!slug) throw usage('the directory name gives no usable repository id');
+  const slug = slugFor(base, args.values.id);
   const file = (() => { try { return readRepo(base).files.find((f) => f.path === 'catalog-info.yaml'); } catch { throw usage(`cannot read repository ${oneLine(path.basename(base), 80)}`); } })();
   const seed = parseCatalogInfo(file?.text ?? '', people), id = `repo:${slug}`, old = rows.find((r) => r.id === id);
   const owners = [...new Set([...asStrings(old?.owners), ...(seed.owners ?? [])])].sort();
@@ -104,6 +111,7 @@ async function repo(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (sub !== 'scan') throw usage('repo needs a subcommand: scan [PATH] [--all] [--check] | link TICKET REPO | link --auto | catalog [--write]');
   const base = path.resolve(target ?? ctx.root);
   let dirs: string[];
+  if (args.values.all && args.values.id !== undefined) throw usage('--id names one repository: it cannot be used with --all');
   if (args.values.all) {
     let names: string[] = []; try { names = fs.readdirSync(base).sort(); } catch { throw usage(`cannot read ${oneLine(target ?? '.', 80)}`); }
     dirs = names.map((n) => path.join(base, n)).filter(isRepoDir).slice(0, MAX_REPOS);
@@ -119,8 +127,7 @@ async function repo(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const rows = new Map<string, Row>(existing.map((r) => [String(r.id), r])), seen = new Set<string>();
   let drift = 0;
   for (const dir of dirs) {
-    const slug = slugOf(path.basename(dir));
-    if (!slug) throw usage('the directory name gives no usable repository id');
+    const slug = slugFor(dir, args.values.id);
     const { files, paths } = (() => { try { return readRepo(dir); } catch { throw usage(`cannot read repository ${oneLine(path.basename(dir), 80)}`); } })();
     const { row, warnings } = scanRepo({ slug, files, paths, people });
     const id = row.id as string;
@@ -144,7 +151,7 @@ async function repo(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
 const B = { type: 'boolean' } as const;
 /** The options each public command honours: scan takes --all and --check (never --write), link takes --auto, --conf and --why (never --check). */
-export const SCAN_OPTIONS = { all: B, check: B } as const;
+export const SCAN_OPTIONS = { all: B, check: B, id: { type: 'string' } } as const;
 export const LINK_OPTIONS = { auto: B, conf: { type: 'number', min: 0, max: 1 }, why: { type: 'string' } } as const;
 const REPO_OPTIONS = { ...SCAN_OPTIONS, ...LINK_OPTIONS, write: B }; // the implementation `repo` takes all of them (catalog --write)
 
@@ -152,6 +159,6 @@ export const commands: CommandMap = {
   repo: {
     run: repo as never, positionals: [0, 3], writes: 'text', guard: 'strict',
     options: REPO_OPTIONS,
-    summary: 'scan [PATH] [--all] [--check]: derive repos.jsonl rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); --check exits 1 on drift; link TICKET REPO [--conf N --why T] | link --auto: record touches links; catalog [PATH] [--write]: owners from catalog-info.yaml',
+    summary: 'scan [PATH] [--all] [--check] [--id NAME]: derive repos.jsonl rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); --check exits 1 on drift; link TICKET REPO [--conf N --why T] | link --auto: record touches links; catalog [PATH] [--write]: owners from catalog-info.yaml',
   },
 };
