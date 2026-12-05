@@ -26,40 +26,42 @@ async function workspace() {
   await ok(['setup', 'init']);
   for (const argv of [['ingest', 'requirements', SPEC_PATH], ['ingest', 'plan', PLAN_PATH, '--ledger', 'none'], ['maintain', 'build'], ['ingest', 'trace'], ['maintain', 'build'], ['record', 'fingerprints'], ['maintain', 'build']]) await ok(argv);
   const edit = (from: string, to: string): void => { const f = path.join(root, SPEC_PATH), t = fs.readFileSync(f, 'utf8'); assert.ok(t.includes(from), from); fs.writeFileSync(f, t.replace(from, to)); };
-  return { root, ok, edit };
+  /** check --stale --impact: exit 1 when a ticket needs review (2.7.1), else 0 */
+  const impact = async (): Promise<string[]> => { const r = await run(root, ['check', '--stale', '--impact']), out = lines(r); assert.equal(r.code, out.some((l) => /^impact: \d+ changed.*ticket\(s\) to review/.test(l)) ? 1 : 0, out.join('\n')); return out; };
+  return { root, ok, edit, impact };
 }
 
 test('an edited numbered rule with no id is listed as not tracked, with its file', async () => {
   const w = await workspace();
   w.edit('never holds more than one million rows', 'never holds more than two million rows');
-  const out = await w.ok(['check', '--stale', '--impact']);
+  const out = await w.impact();
   assert.ok(out.some((l) => l.startsWith(`not tracked: ${SPEC_PATH}: `) && l.includes('two million rows')), out.join('\n'));
 });
 
 test('an edited need row is listed as not tracked', async () => {
   const w = await workspace();
   w.edit('| N1 | Teams need CSV files. |', '| N1 | Teams need CSV and XLSX files. |');
-  const out = await w.ok(['check', '--stale', '--impact']);
+  const out = await w.impact();
   assert.ok(out.some((l) => l.startsWith('not tracked: ') && l.includes('XLSX')), out.join('\n'));
 });
 
 test('an edited tracked criterion is reported as a change and not listed as not tracked', async () => {
   const w = await workspace();
   w.edit('| AC-2 | An export names its date range. |', '| AC-2 | An export names its date range and time zone. |');
-  const out = await w.ok(['check', '--stale', '--impact']);
+  const out = await w.impact();
   assert.ok(out.some((l) => l.startsWith('changed requirement AC-2')), out.join('\n'));
   assert.ok(!out.some((l) => l.startsWith('not tracked: ')), out.join('\n'));
 });
 
 test('no spec edit: no not tracked line', async () => {
   const w = await workspace();
-  assert.ok(!(await w.ok(['check', '--stale', '--impact'])).some((l) => l.startsWith('not tracked: ')));
+  assert.ok(!(await w.impact()).some((l) => l.startsWith('not tracked: ')));
 });
 
 test('an edited criterion that no ticket covers is listed as not tracked: the report has no ticket to name for it', async () => {
   const w = await workspace();
   w.edit('| AC-3 | An export is gzipped on request. |', '| AC-3 | An export is gzipped or zipped on request. |');
-  const out = await w.ok(['check', '--stale', '--impact']);
+  const out = await w.impact();
   assert.ok(out.some((l) => l.startsWith(`not tracked: ${SPEC_PATH}: `) && l.includes('zipped')), out.join('\n'));
 });
 

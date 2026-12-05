@@ -214,7 +214,7 @@ function criterionClash(rel: string, old: Node, ref: string, inRepo: (file: stri
 async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (args.positionals.length < 2) throw usage('usage: plangraph ingest requirements DOC [DOC...] [--prune]');
   needBrain(ctx);
-  const { parseRequirementsDoc, criteriaOptsOf } = await import('../../lib/ingest/requirements.ts');
+  const { parseRequirementsDoc, criteriaOptsOf, isOldScheme, sourceStem } = await import('../../lib/ingest/requirements.ts');
   const { updateNodes } = await import('../../lib/ingest/write.ts');
   const { checkRepoPath } = await import('../../lib/gitsafe.ts');
   const { fenceBlock } = await import('./shared.ts');
@@ -255,8 +255,7 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
       if (run.moved && fresh * 2 > crit) { clashes.push(`ID_CHANGED ${oneLine(rel, 100)} ${run.moved}: run ingest requirements ${oneLine(rel, 100)} --prune, then ingest trace`); run.shifted = []; } else run.moved = 0; // new ids: nothing shifted in place
       run.gone = [...existing.values()].filter((n) => mine(n) && !ids.has(n.id) && n.status !== 'dropped');
       // an older store: ref-less R-<6hex> nodes sourced from another copy of this document (same file stem, e.g. .plangraph/cache/reqs/<stem>.md); never matched by source, so never pruned above
-      const stem = (f: string): string => path.posix.basename(f).replace(/\.[^.]*$/, '');
-      run.older = [...existing.values()].filter((n) => n.ref === undefined && /^R-[0-9a-f]{6}$/.test(n.id) && n.status !== 'dropped' && typeof n.source === 'string' && !mine(n) && stem(n.source.split('#')[0] as string) === stem(rel));
+      run.older = [...existing.values()].filter((n) => isOldScheme(n) && !mine(n) && sourceStem(n.source as string) === sourceStem(rel));
       if (args.values.prune) for (const n of run.older) { const d = { ...n, status: 'dropped' }; t.write('requirement', d); existing.set(n.id, d); }
       if (args.values.prune) for (const n of run.gone) { const d = { ...n, status: 'dropped' }; t.write('requirement', d); existing.set(n.id, d); }
     }
@@ -449,6 +448,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   // one ORPHAN line per uncovered criterion: where its id is mentioned in the plans (report only, never a link). One pass per plan over a single
   // whole-word alternation of the uncovered refs, so the cost does not grow with the number of criteria.
   const uncovered = counted.filter((r) => r.ref !== undefined && !covered.has(r.id) && r.source !== undefined).slice(0, ORPHAN_MAX);
+  let namedOrphans = 0; // orphans a plan that names their spec mentions: the hint below
   if (uncovered.length) {
     const esc = (x: string): string => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const refs = [...new Set(uncovered.map((r) => r.ref as string))].sort((a, b) => b.length - a.length);
@@ -468,6 +468,7 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
     for (const r of uncovered) {
       const f = specOfSource(r.source as string), b = f.slice(f.lastIndexOf('/') + 1), st = /\.md$/i.test(b) ? b.slice(0, -3) : b, m = seen.get(r.ref as string) ?? new Map<string, number[]>();
       const mine = fmt(m, (pl) => (planSpecs.get(pl) ?? []).includes(f)), other = fmt(m, (pl) => !(planSpecs.get(pl) ?? []).includes(f));
+      if (mine.length) namedOrphans++;
       put(`ORPHAN ${showRef(r.ref as string)} ${oneLine(st, 60)} (${mine.length ? `mentioned ${mine.join(', ')}` : other.length ? `no plan naming this spec mentions it; other plans, maybe another spec's id: ${other.join(', ')}` : 'no plan mentions it'})`);
     }
   }
@@ -478,9 +479,14 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   }
   const all = Boolean(args.values.verbose || args.values.json);
   if (all) for (const l of repoRep?.verbose ?? []) put(l); // per criterion: the files that cite it by class; per task: inferred files
-  const used = 1 + (!args.values['dry-run'] && removed ? 1 : 0) + (crossCutting.length ? 1 : 0) + head.length;
+  const used = 3 + (!args.values['dry-run'] && removed ? 1 : 0) + (crossCutting.length ? 1 : 0) + head.length;
   const cut = problemBudget([...groups.values()].map((g) => g.length).filter(Boolean), all ? Infinity : SCREEN - used);
   const shown = [...groups.values()].flatMap((g) => g.slice(0, cut));
+  if (counted.length) { // 2.7.1: the label setting in use, and the hint when plans name many criteria the setting does not link
+    const { coverageLabelsLine, orphanHint } = await import('../../lib/ingest/coverage-hint.ts'), hint = orphanHint(namedOrphans, counted.length, rc.coverage_labels, 'are named in plan text but not linked');
+    ctx.io.out(coverageLabelsLine(rc.coverage_labels));
+    if (hint) ctx.io.out(hint);
+  }
   if (shown.length) ctx.io.outBlock(fenceBlock('ingest-trace', shown)); // refs come from plan text: fenced
   for (const [t, g] of groups) if (g.length > cut) ctx.io.out(`... ${g.length - cut} more ${t} (-v prints all)`);
   if (!args.values.strict) return 0;

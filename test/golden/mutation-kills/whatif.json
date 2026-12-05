@@ -445,6 +445,7 @@
    },
    "started": false,
    "suggestion": null,
+   "unsized": 1,
    "freed": {
     "owner": "Ana\tDiaz",
     "sprint": 3,

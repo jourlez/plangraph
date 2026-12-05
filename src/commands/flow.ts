@@ -21,10 +21,10 @@ const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const SHOWN = 40;
 /** How many of n items fit in `room` lines, one line kept for the omitted line when not all of them fit. */
 const fits = (n: number, room: number): number => (n <= room ? n : room - 1);
-type V = { for?: string; limit?: number; req?: string };
+type V = { for?: string; by?: string; limit?: number; req?: string };
 
 async function next(ctx: Ctx, args: Args<V>): Promise<number> {
-  const { model, extras } = loadFlow(ctx), me = args.values.for, limit = args.values.limit ?? 10;
+  const { model, extras } = loadFlow(ctx), by = args.values.by, me = by ?? args.values.for, limit = args.values.limit ?? 20; // --by lists only that person's tasks; --for lists theirs first, then the others'
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw usage('--limit must be a whole number from 1 to 200');
   if (me !== undefined && ![...model.sched.values()].some((s) => s.owner === me)) { // as status --person: a name the plan never placed work with is not a person with no ready task
     ctx.io.data?.({ ready: [], omitted: 0, found: false }, { next: [] });
@@ -36,6 +36,7 @@ async function next(ctx: Ctx, args: Args<V>): Promise<number> {
   const st = deriveAll(keys, extras.events, depsFromModel(model), { now: ctx.now() });
   const rows = keys.filter((k) => st.get(k)?.state === 'ready').map((k) => ({ k, owner: String(model.sched.get(k)?.owner ?? ''), sprint: Number(model.sched.get(k)?.sprint ?? 1e9), t: model.tickets.get(k)?.summary ?? '' }));
   rows.sort((a, b) => Number(Boolean(me) && b.owner === me) - Number(Boolean(me) && a.owner === me) || a.sprint - b.sprint || cmp(a.k, b.k));
+  if (by !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => r.owner === by));
   const shown = rows.slice(0, limit);
   ctx.io.data?.({ ready: shown.map((r) => ({ key: r.k, owner: r.owner || null, own: Boolean(me) && r.owner === me })), omitted: rows.length - shown.length }, { next: [] });
   if (!shown.length) { ctx.io.out('no ready task'); return 0; }
@@ -102,12 +103,12 @@ async function flow(ctx: Ctx, args: Args<V>): Promise<number> {
   if (sub === 'brief') return brief(ctx, args);
   if (sub === 'status') return status(ctx, args);
   if (sub === 'actions') return acts(ctx, args);
-  throw usage('usage: plangraph flow next [--for PERSON] [--limit N] | brief KEY [-v] | status [--req ID] | actions');
+  throw usage('usage: plangraph flow next [--by PERSON | --for PERSON] [--limit N] | brief KEY [-v] | status [--req ID] | actions');
 }
 
 export const commands: CommandMap = {
   flow: {
-    run: flow as never, positionals: [1, 2], writes: 'none', guard: 'soft', options: { for: { type: 'string' }, limit: { type: 'integer' }, req: { type: 'string' } },
-    summary: 'next [--for PERSON] [--limit N] | brief KEY [-v] | status [--req ID] | actions: ready tasks, the task brief, requirement traceability, tracker actions (read-only)',
+    run: flow as never, positionals: [1, 2], writes: 'none', guard: 'soft', options: { for: { type: 'string' }, by: { type: 'string' }, limit: { type: 'integer' }, req: { type: 'string' } },
+    summary: 'next [--by PERSON | --for PERSON] [--limit N (default 20)] | brief KEY [-v] | status [--req ID] | actions: ready tasks, the task brief, requirement traceability, tracker actions (read-only)',
   },
 };

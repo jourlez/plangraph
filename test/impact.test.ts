@@ -40,11 +40,11 @@ const REWORD: Record<'a' | 'b' | 'c', [string, string, string]> = {
   c: ['FR-2.1', 'A removed gadget leaves an audit row.', 'A removed gadget leaves an audit row with its owner.'],
 };
 for (const style of ['a', 'b', 'c'] as const) {
-  test(`style ${style}: a reworded criterion lists the tickets that satisfy it by epic, exit 0, in text, JSON and impact.md`, async () => {
+  test(`style ${style}: a reworded criterion lists the tickets that satisfy it by epic, exit 1, in text, JSON and impact.md`, async () => {
     const w = await stamped(style), [ref, from, to] = REWORD[style];
     await w.reword(from, to);
     const r = await run(w.p.root, ['check', '--stale', '--impact']);
-    assert.equal(r.code, 0);
+    assert.equal(r.code, 1, 'a ticket needs review: a negative answer for CI (2.7.1)');
     const out = lines(r);
     assert.ok(out.some((l) => /^impact: 1 changed requirement\(s\), 1 ticket\(s\) to review, \d+ downstream \(may need adjusting\)$/.test(l)), out.join('\n'));
     const fence = out.indexOf(out.find((l) => l.startsWith('<untrusted src="stale-impact"')) as string), close = out.indexOf('</untrusted>', fence);
@@ -55,7 +55,7 @@ for (const style of ['a', 'b', 'c'] as const) {
     assert.ok(!out.some((l) => /warning|violation/i.test(l)), 'a changed requirement is normal work, never a warning');
     const plain = lines(await run(w.p.root, ['check', '--stale']));
     const env = JSON.parse((await run(w.p.root, ['check', '--stale', '--impact', '--json'])).out.join('\n')) as { exit: number; data: { lines: string[]; impact: { counts: Record<string, number>; changed: { ref: string; tickets: string[] }[] } } };
-    assert.equal(env.exit, 0);
+    assert.equal(env.exit, 1);
     assert.deepEqual(env.data.lines.slice(0, plain.length), plain, 'the lines of check --stale come first, unchanged');
     assert.equal(env.data.impact.counts.changed, 1);
     assert.equal(env.data.impact.changed[0]?.ref, ref);
@@ -83,9 +83,9 @@ test('tracker keys, downstream consumers and a removed criterion', async () => {
   await w.reword('| AC-3 | An empty report exports a header row only. |\n', '', true);
   const out = lines(await run(w.p.root, ['check', '--stale', '--impact']));
   assert.ok(out.includes('impact: 1 changed requirement(s), 1 ticket(s) to review, 1 downstream (may need adjusting); also 1 removed'), out.join('\n'));
-  assert.ok(out.some((l) => l === '  epic sp:2026-10-05-export: sp:2026-10-05-export/1 [EXP-11] "CSV writer"'), out.join('\n'));
+  assert.ok(out.some((l) => l === '  epic sp:2026-10-05-export: sp:2026-10-05-export/1 [EXP-11] "CSV writer" ready'), out.join('\n'));
   assert.ok(out.some((l) => l.startsWith('removed requirement AC-3 (R-')), out.join('\n'));
-  assert.ok(out.includes('  sp:2026-10-05-export/2 [EXP-12] "Date range" via sp:2026-10-05-export/1 (level 1)'), out.join('\n'));
+  assert.ok(out.includes('  sp:2026-10-05-export/2 [EXP-12] "Date range" blocked via sp:2026-10-05-export/1 (level 1)'), out.join('\n'));
   await w.ok(['docs', 'build']);
   const md = fs.readFileSync(path.join(w.p.root, 'docs/plangraph/impact.md'), 'utf8');
   assert.match(md, /\| sp:2026-10-05-export\/1 \| EXP-11 \| /);
@@ -240,7 +240,7 @@ test('impactLines: every list is bounded with +N more; -v lifts the bounds; the 
   const v = impactLines(big(), facts, true);
   assert.ok(!v.block.some((l) => /\+\d+ more changed/.test(l)), '-v shows every changed requirement up to 500');
   const d = r.data as { counts: Record<string, number>; changed: unknown[]; tickets: { key: string; status?: string }[] };
-  assert.deepEqual(d.counts, { changed: 320, added: 0, unlinked: 0, removed: 25, tickets: 700, idsNotKept: 1, downstream: 37 });
+  assert.deepEqual(d.counts, { changed: 320, added: 0, unlinked: 0, removed: 25, tickets: 700, doneInvalidated: 0, idsNotKept: 1, downstream: 37 });
   assert.equal(d.tickets.find((t) => t.key === 'T-003')?.status, 'In Progress');
   const none = impactLines({ stamped: true, changed: [], added: [], unlinked: [], removed: [], tickets: [], downstream: [], downstreamMore: 0, depth: 3 }, () => ({}), false);
   assert.deepEqual([none.head.length, none.block, none.tail], [1, [], []]);

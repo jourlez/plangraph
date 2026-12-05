@@ -71,7 +71,8 @@ test('change impact with a real tracker key shape prints ECO-123 beside the epic
   const spec = path.join(p.root, p.specs[0] as string);
   fs.writeFileSync(spec, fs.readFileSync(spec, 'utf8').replace('A report exports to CSV.', 'A report exports to CSV with a header row.'));
   await ok(['ingest', 'requirements', p.specs[0] as string]); await ok(['maintain', 'build']);
-  const out = await ok(['check', '--stale', '--impact']);
+  const impact = await cliRun(p.root, ['check', '--stale', '--impact']), out = impact.out.flatMap((l) => l.split('\n'));
+  assert.equal(impact.code, 1, out.join('\n')); // a ticket needs review (2.7.1)
   assert.ok(out.some((l) => /^ {2}epic \S+: \S+\/1 \[ECO-123\] "/.test(l)), out.join('\n'));
-  assert.ok(out.some((l) => /^ {2}\S+\/2 \[ECO-124\] "Date range" via \S+\/1 \(level 1\)$/.test(l)), out.join('\n'));
+  assert.ok(out.some((l) => /^ {2}\S+\/2 \[ECO-124\] "Date range" blocked via \S+\/1 \(level 1\)$/.test(l)), out.join('\n'));
 });

@@ -52,7 +52,7 @@ test('a criterion edited in the spec with no re-ingest is named by check --stale
   const before = snapshot(path.join(w.root, '.plangraph'));
   const r = await run(w.root, ['check', '--stale', '--impact']);
   const out = lines(r);
-  assert.equal(r.code, 0, out.join('\n'));
+  assert.equal(r.code, 1, out.join('\n')); // a ticket needs review (2.7.1)
   assert.ok(out.some((l) => /^impact: 1 changed requirement\(s\), 1 ticket\(s\) to review/.test(l)), out.join('\n'));
   assert.ok(out.some((l) => l.startsWith('changed requirement AC-2 (R-') && l.endsWith('An export names its date range and time zone.')), out.join('\n'));
   assert.deepEqual(snapshot(path.join(w.root, '.plangraph')), before, 'a read command writes nothing');
@@ -91,5 +91,5 @@ test('a changed H1 gives the criteria new ids: check --stale --impact and record
   }
   assert.deepEqual(snapshot(path.join(w.root, '.plangraph')), before, 'nothing written');
   await w.ok(['ingest', 'requirements', SPEC_PATH, '--prune']);
-  assert.equal((await run(w.root, ['check', '--stale', '--impact'])).code, 0, 'once re-ingested, the ids match again');
+  const again = await run(w.root, ['check', '--stale', '--impact']); assert.equal(again.code, 1, 'once re-ingested, the old ids are removed and the new ones added: tickets to review'); assert.ok(!lines(again).includes('spec changed ids: run ingest requirements'), 'the ids match again');
 });

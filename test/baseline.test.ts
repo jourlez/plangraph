@@ -28,6 +28,7 @@ for (const [label, tmpdir] of [['host temp directory', null], ['Linux-style /tmp
     if (tmpdir) t.mock.method(os, 'tmpdir', () => tmpdir);
     assert.equal(normalizeOutput('src/cli.ts lib/a.ts x.js'), 'src/cli.EXT lib/a.EXT x.EXT');
     assert.equal(normalizeOutput('a.json and b.jsx stay'), 'a.json and b.jsx stay');
+    assert.equal(normalizeOutput('all steps done at 2026-12-05T01:14:10Z; x'), 'all steps done at <TIME>; x');
     assert.equal(normalizeOutput(`at ${ROOT}/src/cli.mjs:3`), 'at <ROOT>/src/cli.EXT:3');
     assert.equal(normalizeOutput('/tmp/abc123/x.mjs'), '<ROOT>/x.EXT');
     assert.equal(normalizeOutput('/private/var/folders/ab/cdef/T/clik-X1/.plangraph'), '<ROOT>/.plangraph');

@@ -3,6 +3,7 @@
 // untrusted text: a ticket key prints through oneLine, every other id inside a fence (an xref under its system's name). The answer stays
 // under about 250 tokens by default; what is left out is counted on a last line, `-v` lifts the cap.
 import { oneLine } from '../../lib/sanitize.ts';
+import { epicLabel } from '../../lib/render.ts';
 import { CORE_NODE_TYPES, DERIVED_RELATIONS, EXT_REL_RE, RELATIONS, isNodeType } from '../../lib/graph/files.ts';
 import type { NodeType } from '../../lib/graph/files.ts';
 import { GRAPH_MAX_DEPTH, graphReader } from '../../lib/graph/views.ts';
@@ -59,7 +60,8 @@ async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
   let used = 0, shown = 0;
   const plain: string[] = [], fenced = new Map<string, string[]>();
   for (const n of nodes) {
-    const line = `${n.depth} ${n.rels.join('>')} ${oneLine(n.id, 120)} ${n.type}`;
+    const title = n.type === 'epic' ? (ctx.db().get('SELECT summary AS t FROM ticket WHERE "key"=? UNION ALL SELECT name FROM epic WHERE id=?', n.id, n.id) as { t: unknown } | undefined)?.t : undefined; // a plan epic's title is its ticket's summary
+    const line = `${n.depth} ${n.rels.join('>')} ${(typeof title === 'string' ? epicLabel(n.id, oneLine(title, 60)) : null) ?? oneLine(n.id, 120)} ${n.type}`;
     if (long ? shown >= MAX_LINES : used + line.length + 1 > CHARS) break;
     used += line.length + 1; shown++;
     if (n.type === 'ticket') { plain.push(line); continue; }
