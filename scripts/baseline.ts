@@ -58,6 +58,7 @@ export function normalizeOutput(text: string, roots: string[] = []) {
   for (const t of byLength([os.tmpdir(), fs.realpathSync(os.tmpdir())])) s = s.replace(new RegExp(`${escapeRe(t)}(?![^/\\s"'<>])(?:/[^/\\s"'<>]+)?`, 'g'), '<ROOT>');
   s = s.replace(/(?:\/private)?\/var\/folders\/[^/\s"']+\/[^/\s"']+\/T\/[^/\s"'<>]+/g, '<ROOT>').replace(/\/tmp\/[A-Za-z0-9._-]+/g, '<ROOT>');
   s = s.replace(new RegExp(`${escapeRe('<ROOT>')}(?:/<ROOT>)+`, 'g'), '<ROOT>');
+  s = s.replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\b/g, '<TIME>'); // a run's own time (takeover: `all steps done at ...`) differs between two captures
   s = s.replace(/node v\d+\.\d+\.\d+/g, 'node vX').replace(/solver runtime: [^\n\\]*/g, 'solver runtime: X');
   return s.replace(/\.(mjs|ts|js)\b/g, '.EXT');
 }

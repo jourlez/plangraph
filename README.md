@@ -188,7 +188,7 @@ plangraph ingest plan docs/superpowers/plans/2026-01-05-widget-export.md --owner
 ```
 
 ```text
-ingested sp:2026-01-05-widget-export: 3 tasks, 2 edges, 0 findings, 0 statuses from ledger (no ledger found: no impl_status set; plan checkboxes are never read as progress); scheduled 3 tasks
+ingested sp:2026-01-05-widget-export: 3 tasks, 2 edges, 0 findings; scheduled 3 tasks
 warning: seeded 3 tasks for Ana in sprint 1: 7 story points (capacity is not checked here)
 ```
 
