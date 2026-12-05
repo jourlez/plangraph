@@ -98,6 +98,7 @@ const rawOf = (io: IO) => (text: unknown): void => { const s = rawText(text); if
 /** Run one command line. Returns the exit code; never exits the process. */
 export async function main(argv: string[], { registry = defaultRegistry, makeContext = defaultMakeContext, io = processIo(), env = process.env, cwd = process.cwd() }:
   { registry?: Map<string, Command>; makeContext?: (opts: ContextOptions) => ShellCtx; io?: IO; env?: Record<string, string | undefined>; cwd?: string } = {}): Promise<number> {
+  if (argv.length === 1 && argv[0] === '--version') { io.out(`plangraph ${(await import('./mcp.ts')).SERVER_VERSION}`); return 0; } // the build that runs: a PATH that still holds an older plugin version shows here
   // `plangraph [COMMAND] --help|-h` is `plangraph explain [COMMAND]`: the flag is read before the options of the command (a command that
   // declares its own --help or -h keeps it), and never after `--`.
   const helpAt = argv.findIndex((t) => t === '--' || t === '--help' || t === '-h');
