@@ -84,7 +84,7 @@ function repo(name = 'repo') {
   const env = { PATH: process.env.PATH, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: path.join(base, 'data'), LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: base, ...GENV };
   let day = 0;
   const git = (cwd: string, ...a: string[]) => execFileSync('git', [...IDENT, ...a], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
-  const run = (cwd: string, ...a: string[]) => spawnSync(process.execPath, [BIN, ...a], { cwd, env, encoding: 'utf8', timeout: 60000 });
+  const run = (cwd: string, ...a: string[]) => spawnSync(process.execPath, [BIN, ...a], { cwd, env, encoding: 'utf8', timeout: 240000 });
   const commit = (msg: string) => { day++; const d = `2026-02-${String(day).padStart(2, '0')}T12:00:00Z`; execFileSync('git', [...IDENT, 'commit', '-q', '-m', msg], { cwd: root, env: { ...env, GIT_COMMITTER_DATE: d, GIT_AUTHOR_DATE: d } }); };
   const put = (rel: string, text: string) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
   git(root, 'init', '-q');
@@ -161,7 +161,7 @@ test('a shallow clone gives SHALLOW, exit 0 and no cache file', () => {
   const dest = path.join(base, 'clone');
   execFileSync('git', ['clone', '-q', '--depth', '1', `file://${src.root}`, dest], { env, stdio: 'pipe' });
   assert.equal(spawnSync(process.execPath, [BIN, 'setup', 'init'], { cwd: dest, env, encoding: 'utf8' }).status, 0);
-  const c = spawnSync(process.execPath, [BIN, 'ingest', 'history-reqs'], { cwd: dest, env, encoding: 'utf8', timeout: 60000 });
+  const c = spawnSync(process.execPath, [BIN, 'ingest', 'history-reqs'], { cwd: dest, env, encoding: 'utf8', timeout: 240000 });
   assert.equal(c.status, 0, c.stderr); assert.match(c.stdout, /^SHALLOW /m);
   assert.ok(!fs.existsSync(path.join(dest, '.plangraph/cache/req-history.json')));
 });

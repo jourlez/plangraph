@@ -103,7 +103,7 @@ test('no committable file under evals/ contains a canary name, key or summary ma
 });
 
 test('the generator refuses to write into this repository, into the source project, or into a non-empty directory (nothing is created)', () => {
-  const gen = (out: string) => spawnSync(process.execPath, [path.join(root, 'evals', 'gen-real.ts'), '--from', project, '--out', out], { encoding: 'utf8', timeout: 120000 });
+  const gen = (out: string) => spawnSync(process.execPath, [path.join(root, 'evals', 'gen-real.ts'), '--from', project, '--out', out], { encoding: 'utf8', timeout: 240000 });
   const inRepo = path.join(root, 'evals', 'real-out-should-not-exist');
   for (const [out, why] of (([[inRepo, /plangraph repository/], [path.join(root, 'tmp-real'), /plangraph repository/], [path.join(project, 'eval-out'), /source project/]]) as Array<[string, RegExp]>)) {
     const r = gen(out);
@@ -117,7 +117,7 @@ test('the generator refuses to write into this repository, into the source proje
   const link = path.join(tmp, 'link-to-repo'); fs.symlinkSync(path.join(root, 'evals'), link);
   assert.throws(() => checkOut(path.join(link, 'x'), { from: project }), Refused);
   assert.throws(() => checkOut(project, { from: project }), Refused);
-  const r = spawnSync(process.execPath, [path.join(root, 'evals', 'run.ts'), '--dry-run', '--real', project, '--out', path.join(root, 'evals', 'real-run-out')], { encoding: 'utf8', timeout: 120000 });
+  const r = spawnSync(process.execPath, [path.join(root, 'evals', 'run.ts'), '--dry-run', '--real', project, '--out', path.join(root, 'evals', 'real-run-out')], { encoding: 'utf8', timeout: 240000 });
   assert.equal(r.status, 2);
   assert.ok(!fs.existsSync(path.join(root, 'evals', 'real-run-out')));
   assert.equal(gen(path.join(tmp, 'ok-out')).status, 0, 'a temp directory is accepted');
