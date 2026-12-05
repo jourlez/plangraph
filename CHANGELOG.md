@@ -4,6 +4,24 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.7.3] - 2026-12-05
+
+Closes what the 2.7.2 review left open. One release.
+
+### Added
+- `ingest repos --id NAME` names one repository (and `ingest repos catalog` honours it), for a clone whose directory is not the name its row already has. Without it the id is still the directory name, so a renamed clone is a new repository; this is now stated in the README. `--id` with `--all` is refused.
+
+### Changed
+- `docs/CONTRACT.md` states the exit code of an unknown key or id: a command that answers a question about it exits 1, a command that would change something for it exits 2 and writes nothing.
+- Development dependencies: knip 6.49.0, lefthook 2.2.4 (the open dependency PR).
+
+### Fixed
+- `test/claude-validate.test.ts` no longer fails on a newer `claude` CLI: the claude.ai catalog warning about `bin/` is documented, matched whole-line, and counted; any other warning still fails.
+- Two git-heavy test files (`evals-real`, `ingest-req-history`) had 60 s and 120 s subprocess timeouts that a loaded machine can exceed; they are 240 s. Not reproduced in six runs; the failures were seen once in a loaded full run.
+
+### Not done, by decision
+- Velocity from closed tracker sprints would need the Jira Agile endpoints on the read-only allowlist: a change to the security allowlist, left to the owner.
+
 ## [2.7.2] - 2026-12-05
 
 Found by the second evaluation on the real board (2.7.1, from-scratch takeover). Each item was reproduced on a clone first.

@@ -441,7 +441,7 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 | `plangraph ingest jira import` | merge issue JSON fetched elsewhere (for example by the Atlassian connector) into a snapshot; no network, no credentials | `FILE...`, `--out FILE` | file |
 | `plangraph ingest jira text` | full description and comments of tickets as text files (read-only) | `KEY...`, `--out DIR`, `--from-json FILE` | file |
 | `plangraph ingest saved` | saved tool output (a Jira issue export, a superpowers plan, a `plangraph-ext-batch@1` batch) to observations in the git-ignored cache; advisory, never writes plan files, no network | `--sys jira\|sp\|generic\|github`, `FILE...`, `--tenant ALIAS`, `--ledger FILE` | text |
-| `plangraph ingest repos` | derive repository rows from manifests, CODEOWNERS and tool versions (git only, no scripts run) | `[PATH]`, `--all`, `--check` (exit 1 on drift) | text |
+| `plangraph ingest repos` | derive repository rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); the id is the directory name (`repo:NAME`), so a renamed clone is a new repository unless `--id` names it | `[PATH]`, `--all`, `--check` (exit 1 on drift), `--id NAME` (name one repository, for a clone whose directory is not its name) | text |
 
 **Record knowledge.**
 

@@ -9,8 +9,32 @@ import { spawnSync } from 'node:child_process';
 import { sealedTmp } from './helpers/sealed-tmp.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
-// Warnings we accept, each with the reason. Anything else fails this test.
-const ALLOWED_WARNINGS: Array<{ id: string }> = [];
+// Warnings we accept, each with the reason. Anything else fails this test. `line` matches one whole warning line of the
+// "⚠ Found N warning" block (the text after "❯ "), anchored at both ends; `id` matches a "(CODE)" tag if the validator gives one.
+const ALLOWED_WARNINGS: Array<{ id?: string; line: RegExp; why: string }> = [
+  {
+    // printed by Claude Code 2.1.336 (not by 2.1.334). It is about publishing to the claude.ai plugin catalog, which plangraph does not
+    // target; the warning itself says Claude Code loads the plugin. bin/ is how `plangraph` and `plangraph-solve-run` get on the Bash PATH
+    // that every skill calls, so moving the files out would break the Claude Code install that README and docs/GETTING-STARTED.md describe.
+    line: /^bin: claude\.ai refuses a plugin with files in its bin\/ folder, though Claude Code loads it\. To publish there, move the files to another folder and run them by path\.$/,
+    why: 'claude.ai catalog only; Claude Code loads bin/ and plangraph needs it for its PATH commands',
+  },
+];
+
+// the "❯ ..." lines right under each "⚠ Found N warning(s):" header, up to the next section
+function warningLines(out: string): string[] {
+  const lines = out.split('\n'), found: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^⚠ Found \d+ (?:plugin directory )?warnings?:?$/.test(lines[i].trim())) continue;
+    for (let j = i + 1; j < lines.length; j++) {
+      const s = lines[j].trim();
+      if (s === '') continue;
+      if (!s.startsWith('❯ ')) break;
+      found.push(s.slice(2));
+    }
+  }
+  return found;
+}
 
 function findBinary(): string | null {
   const env = process.env.PLANGRAPH_CLAUDE_BIN;
@@ -40,6 +64,9 @@ test('claude plugin validate reports no error and only documented warnings', { s
     for (const id of warned) assert.ok(ALLOWED_WARNINGS.some((a) => a.id === id), `undocumented validator warning ${id}:\n${out}`);
     const header = /Found (\d+) (?:plugin directory )?warning/g; let total = 0, m: RegExpExecArray | null;
     while ((m = header.exec(out))) total += Number(m[1]);
+    const lines = warningLines(out);
+    assert.equal(lines.length, total, `the validator announced ${total} warnings but listed ${lines.length}:\n${out}`);
+    for (const l of lines) assert.ok(ALLOWED_WARNINGS.some((a) => a.line.test(l)), `undocumented validator warning "${l}":\n${out}`);
     assert.ok(total <= ALLOWED_WARNINGS.length, `${total} warnings but only ${ALLOWED_WARNINGS.length} are documented:\n${out}`);
   } finally { t.remove(); }
   assert.equal(fs.existsSync(t.dir), false, 'nothing left behind');
