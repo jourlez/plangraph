@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { oneLine } from '../sanitize.ts';
 import { importIssues } from '../jira/snapshot.ts';
+import type { JiraIssue } from '../jira/types.ts';
 import { parseLedger, parsePlan } from '../integrations/superpowers.ts';
 import { EXT_REL_RE, EXT_TYPE_RE, isNodeType, sysOk, xidOk } from './files.ts';
 import type { NodeType } from './files.ts';
@@ -104,6 +105,25 @@ const generic: GraphProvider = {
 };
 
 // ---------- jira: a snapshot of issues, read through the existing importer ----------
+const JIRA_KEY = /^[A-Z][A-Z0-9]*-\d+$/;
+/** The issues of a snapshot file (normalized by the pull or the import that wrote it), checked again: a key of the Jira shape, text fields
+ *  as strings, links with a key, a direction and a relation, sprints with a numeric id, finite story points. Anything else is dropped. */
+function snapshotIssues(rows: readonly unknown[]): { snapshot: { issues: JiraIssue[] }; dropped: number } {
+  const str = (o: Record<string, unknown>, k: string): string => { const v = own(o, k); return typeof v === 'string' ? v : ''; };
+  const issues: JiraIssue[] = []; let dropped = 0;
+  for (const x of rows) {
+    const key = isObj(x) ? own(x, 'key') : undefined;
+    if (!isObj(x) || typeof key !== 'string' || !JIRA_KEY.test(key)) { dropped++; continue; }
+    const rawLinks = own(x, 'issuelinks'), rawSprint = own(x, 'sprint'), pts = own(x, 'story_points');
+    const issuelinks = (Array.isArray(rawLinks) ? rawLinks : []).filter((l): l is Record<string, unknown> => isObj(l) && typeof own(l, 'key') === 'string' && JIRA_KEY.test(own(l, 'key') as string) && (own(l, 'dir') === 'in' || own(l, 'dir') === 'out') && typeof own(l, 'rel') === 'string')
+      .map((l) => ({ key: own(l, 'key') as string, type: str(l, 'type'), dir: own(l, 'dir') as 'in' | 'out', rel: own(l, 'rel') as string }));
+    const it: JiraIssue = { key, summary: str(x, 'summary'), status: str(x, 'status'), assignee: str(x, 'assignee'), updated: str(x, 'updated'), resolutiondate: str(x, 'resolutiondate'), issuelinks };
+    if (Array.isArray(rawSprint)) it.sprint = rawSprint.filter((p): p is Record<string, unknown> => isObj(p) && Number.isSafeInteger(own(p, 'id'))).map((p) => ({ id: own(p, 'id') as number, name: str(p, 'name'), state: str(p, 'state') }));
+    if (typeof pts === 'number' && Number.isFinite(pts)) it.story_points = pts;
+    issues.push(it);
+  }
+  return { snapshot: { issues }, dropped };
+}
 const jira: GraphProvider = {
   sys: 'jira', schema: 1, input: 'json', validXid: (x) => /^[A-Z][A-Z0-9]*-\d+$/.test(x),
   normalize(input, opts) {
@@ -111,7 +131,10 @@ const jira: GraphProvider = {
     if (!sysOk(sys)) throw new Error('jira needs a tenant alias: plangraph ingest saved --sys jira FILE --tenant ALIAS (or set jira.tenant in config.json)');
     const sf = (input as { sprintField?: unknown } | null)?.sprintField; // the custom field the fetch found for the Sprint (customfield_NNNNN)
     const pf = (input as { storyPointsField?: unknown } | null)?.storyPointsField; // the custom field the fetch found for the story points
-    const r = importIssues(null, input as never, { now: () => new Date(opts.now), ...(typeof sf === 'string' && /^customfield_\d{1,9}$/.test(sf) ? { sprintField: sf } : {}), ...(typeof pf === 'string' && /^customfield_\d{1,9}$/.test(pf) ? { storyPointsField: pf } : {}) });
+    // the snapshot `ingest jira pull --out` and `ingest jira import --out` write ({schema: 1, meta, issues}: issues already normalized) is read
+    // as it is, every field checked again (the file is the user's); any other shape goes through the importer (raw issues, connector, export)
+    const snap = isObj(input) && input.schema === 1 && isObj(input.meta) && Array.isArray(input.issues) ? snapshotIssues(input.issues) : null;
+    const r = snap ?? importIssues(null, input as never, { now: () => new Date(opts.now), ...(typeof sf === 'string' && /^customfield_\d{1,9}$/.test(sf) ? { sprintField: sf } : {}), ...(typeof pf === 'string' && /^customfield_\d{1,9}$/.test(pf) ? { storyPointsField: pf } : {}) });
     b.dropped = r.dropped;
     for (const i of r.snapshot.issues) {
       const fields: Record<string, FieldValue> = { summary: text(i.summary), status: text(i.status), assignee: text(i.assignee), updated: text(i.updated), resolved: text(i.resolutiondate) };

@@ -226,6 +226,26 @@ export function resolveTenant(committed: JiraSettings | undefined, root: string,
   return res;
 }
 
+/** Whether `ingest fetch` can read Jira for this repository, from the same resolveTenant decision `setup doctor` and `ingest jira pull` read.
+ *  The fetch labels what it reads with the alias config.json names in `jira.tenant` (cursors, observations, plan matches), so it reads only
+ *  an alias-named site. A site decided another way (a projects entry of your registry, a committed base_url or cloud_id) serves `ingest jira
+ *  pull` and doctor, never the fetch: `problem` says so and `fix` is the one command that names an alias for this repository (an alias of
+ *  your registry already approved here is offered by name). An alias that is named but does not resolve is resolveTenant's `aliasProblem`.
+ *  Host and query are never printed: the command keeps placeholders for them. @throws JiraError as resolveTenant. */
+interface FetchDecision { alias: string | null; jql: string; problem: string | null; fix: string | null }
+export function fetchDecision(committed: JiraSettings | undefined, root: string, env: Record<string, string | undefined> = {}): FetchDecision {
+  const t = resolveTenant(committed, root, env), q: unknown = t.jira.jql, jql = typeof q === 'string' ? q.trim() : '';
+  if (aliasNamed(committed || {}) !== null) return { alias: t.alias, jql: t.alias !== null ? jql : '', problem: t.aliasProblem, fix: null };
+  if (t.tenant === '' || jql === '') return { alias: null, jql: '', problem: null, fix: null }; // nothing decided: nothing to fetch
+  const key = repoKey(root), approved = key === null ? [] : Object.keys(t.registry.aliases).filter((n) => t.registry.aliases[n]?.repos?.includes(key)).sort();
+  const name = approved.length === 1 ? approved[0] as string : '<name>';
+  return {
+    alias: null, jql: '',
+    problem: `config.json names no jira.tenant alias: a Jira site is set for this repository (\`ingest jira pull\` and \`setup doctor\` use it), but \`ingest fetch\` reads only the site of the alias config.json names in jira.tenant${approved.length === 1 ? ` (alias ${name} is approved for this repository)` : ''}`,
+    fix: `plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias ${name}`,
+  };
+}
+
 /** true when the tenant of `t` was decided by the person's own registry file (an approved alias or a projects entry), not by the committed config. */
 const userDecided = (t: TenantResolution): boolean => t.alias !== null || t.jira.userTenant === true;
 

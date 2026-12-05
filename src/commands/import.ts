@@ -9,6 +9,7 @@ import { oneLine, ident } from '../../lib/sanitize.ts';
 import { isoDay } from '../../lib/clock.ts';
 import { assertInside, writeAtomicSafe } from '../../lib/fsafe.ts';
 import { canonFile } from '../../lib/store.ts';
+import { parseSnapshotJsonl } from '../../lib/tracker.ts';
 import { dataError, needBrain, precheckTargets, readJsonInput, refuseWrite, usage } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -31,6 +32,28 @@ function ignoreCache(ctx: Ctx): void {
   try { writeAtomicSafe(gi, next, { root: ctx.root }); } catch (e) { refuseWrite(e); }
 }
 
+/** A Jira input of `ingest saved`: issue JSON (an export, the connector's result, one issue), or the snapshot JSONL that `ingest jira pull --out`
+ *  and `ingest jira import --out` write (line 1 {schema, meta}, then one issue per line), read as {schema, meta, issues}. The fetch cache
+ *  (cache/jira.jsonl, one observation per line) is refused: it already is what this command writes. */
+function readJiraInput(file: string, max: number): unknown {
+  const shown = oneLine(path.basename(String(file)), 80);
+  let text: string;
+  try { text = readCapped(file, max); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'TOO_LARGE') throw dataError(`input file ${shown} is too large`);
+    throw dataError(`cannot read input file ${shown}`, 'check the path');
+  }
+  text = text.replace(/^\uFEFF/, '');
+  let first: unknown = null; // by the first line: a snapshot or the cache is JSONL, and one line of it is also one JSON value
+  try { first = JSON.parse(text.split('\n', 1)[0] ?? ''); } catch { /* a JSON document over several lines */ }
+  const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
+  if (isObj(first) && first.schema === 1 && isObj(first.meta)) {
+    try { const s = parseSnapshotJsonl(text); return { schema: s.schema, meta: s.meta, issues: s.issues }; } catch { throw dataError(`input file ${shown} is a damaged Jira snapshot`, 'write it again with plangraph ingest jira pull --out FILE'); }
+  }
+  if (isObj(first) && typeof first.sys === 'string' && typeof first.xid === 'string') throw dataError(`input file ${shown} is the fetch cache (one observation per line): it already is what ingest saved writes`, 'nothing to import; plangraph maintain build reads the cache');
+  try { return JSON.parse(text); } catch { /* neither one JSON value nor a snapshot */ }
+  throw dataError(`input file ${shown} is not a Jira input: expected issue JSON ({issues:[...]}, an array or one issue) or the snapshot written by \`plangraph ingest jira pull --out FILE\` or \`plangraph ingest jira import --out FILE\``);
+}
+
 async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; ledger?: string }>): Promise<number> {
   const { providerOf, MAX_INPUT_BYTES, MAX_OBSERVATIONS, OBS_COLUMNS, obsProblem } = await import('../../lib/graph/provider.ts');
   const v = args.values, files = args.positionals;
@@ -50,8 +73,6 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
     for (const r of parseJsonl(text, `cache/${v.sys}.jsonl`, { validate: obsProblem })) old.set(rowKey(r), r);
   } catch (e) { throw dataError(`cache/${v.sys}.jsonl: ${oneError(e)}`, 'delete the cache file and import again'); }
   if (v.sys === 'jira') {
-    const bad = files.find((f) => String(f).toLowerCase().endsWith('.jsonl'));
-    if (bad !== undefined) throw dataError('the input must be a Jira issue export JSON ({issues:[...]}), not the fetch cache', 'pass the saved export file, for example one written by the Jira export');
     if (!tenant) { // no --tenant and no config tenant: the one alias already in the cache is the answer
       const aliases = [...new Set([...old.values()].map((r) => String(r.sys)).filter((s) => s.startsWith('jira:')).map((s) => s.slice(5)))].sort();
       if (aliases.length === 1) { tenant = aliases[0] as string; ctx.io.out(`tenant ${ident(tenant)} (from cache/jira.jsonl)`); }
@@ -66,7 +87,8 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
   for (const f of files) {
     const shown = oneLine(path.basename(String(f)), 80);
     let input: unknown;
-    if (provider.input === 'json') input = readJsonInput(f, 'input file', MAX_INPUT_BYTES);
+    if (v.sys === 'jira') input = readJiraInput(f, MAX_INPUT_BYTES);
+    else if (provider.input === 'json') input = readJsonInput(f, 'input file', MAX_INPUT_BYTES);
     else {
       let planText: string, ledgerText: string | undefined;
       try {
