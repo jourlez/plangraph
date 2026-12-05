@@ -1,7 +1,7 @@
 // plangraph explain [COMMAND]: the CLI describes itself, generated from the registry (summary, options, positionals, writes class) and the
 // error table, so it cannot drift from the code. No plan directory or index is needed. Output is deterministic and bounded: the full
 // list stays under 400 estimated tokens (names grouped by job), one command is a few lines. --json gives the same facts.
-import { EXIT_MEANING, PlangraphError, didYouMean, retiredCommand } from '../errors.ts';
+import { EXIT_MEANING, PlangraphError, didYouMean, retiredError } from '../errors.ts';
 import { resolveCommand } from '../registry.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { Command, CommandMap, OptionSpec } from '../registry.ts';
@@ -39,8 +39,8 @@ async function explain(ctx: Ctx, args: Args): Promise<number> {
   if (args.positionals.length) {
     const hit = resolveCommand(registry, args.positionals), name = hit?.name ?? (args.positionals[0] as string), c = hit?.command; // `explain flow next` explains flow: the words after a resolved command are arguments of it
     if (!c) {
-      const gone = retiredCommand(name);
-      if (gone) throw new PlangraphError('USAGE', gone);
+      const gone = retiredError(name);
+      if (gone) throw gone;
       const near = didYouMean(name, names);
       // the try line (src/cli.ts passes `explain` as the failing command) is replaced by the near command's explain
       throw new PlangraphError('USAGE', `unknown command ${String(name).replace(/[^\w-]/g, '?').slice(0, 40)}${near ? `; did you mean ${near}?` : ''}`, { hint: near ? `\`plangraph explain ${near}\`` : '`plangraph explain`' });

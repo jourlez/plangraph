@@ -90,6 +90,13 @@ const RETIRED: Readonly<Record<string, string>> = Object.freeze({
 export function retiredCommand(name: unknown): string | null {
   return typeof name === 'string' && Object.hasOwn(RETIRED, name) ? `${name} ${RETIRED[name]}` : null;
 }
+/** The usage error for a retired name: the answer, and a try: line that explains the command it became. Null for any other name. */
+export function retiredError(name: unknown): PlangraphError | null {
+  const gone = retiredCommand(name);
+  if (gone === null) return null;
+  const home = /plangraph ([a-z]+)/.exec(gone)?.[1]; // every table entry names its new home as `plangraph WORD ...`
+  return new PlangraphError('USAGE', gone, home ? { hint: `\`plangraph explain ${home}\`` } : {});
+}
 
 // A `plangraph ...` command quoted in backticks in one of our own hints (hints are fixed strings, never data): plain string scan, no regex.
 function commandIn(hint: unknown): string | null {
