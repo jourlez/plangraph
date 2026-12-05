@@ -15,7 +15,7 @@ Then the upkeep routine in `SKILL.md`.
 
 ## What the 2.3 takeover reads and what the owner reviews
 
-The steps are `detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, build, check, map, docs-build, report`. The `census` step gives every file a role and, on the first run, writes the classifier's guess as the `documents` key of `.plangraph/config.json`. The `docs` step then reads the classified files: requirements first, then decisions (ADRs and `K`/`D` lists, routed by classifier role), registers (`ingest registers`) and errata. Rules are read by the `rules` step after `links` and before `trace`, because rule-to-task links need the tickets. An older checkpoint re-runs `docs` and every later step. `history-reqs` keeps the revisions of each criterion (skipped in a shallow clone: run `git fetch --unshallow`).
+The steps are `detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, baseline, build, check, map, docs-build, report`. The `census` step gives every file a role and, on the first run, writes the classifier's guess as the `documents` key of `.plangraph/config.json`. The `docs` step then reads the classified files: requirements first, then decisions (ADRs and `K`/`D` lists, routed by classifier role), registers (`ingest registers`) and errata. Rules are read by the `rules` step after `links` and before `trace`, because rule-to-task links need the tickets. An older checkpoint re-runs `docs` and every later step. `history-reqs` keeps the revisions of each criterion (skipped in a shallow clone: run `git fetch --unshallow`).
 
 Show the owner, as data and in full sentences:
 

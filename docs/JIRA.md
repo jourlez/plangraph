@@ -155,6 +155,8 @@ The networked members (`credentials`, `pull`, `fetchIssueText`) take a `Trust`. 
 
 Tests inject `makeContext({ tracker, exec, fetch })`: a fake provider, a recording credential-helper runner, and a stub fetch.
 
+`ingest fetch` reads only the site of the alias named in `jira.tenant`. A site set by a `projects` entry in the registry serves `ingest jira pull` and `setup doctor` only; doctor says `jira fetch: off` and prints the connect command.
+
 ## Sprints in `ingest fetch`
 
 Jira Cloud keeps an issue's sprint in a custom field (`customfield_NNNNN`, different on every site), so a request for a field named `sprint` returns nothing. `ingest fetch` reads `/rest/api/3/field` once per run, finds the field whose schema is `com.pyxis.greenhopper.jira:gh-sprint` (the lowest id if several), asks for it by id and stores the sprint id, name and state in the observation (`sprint`, `sprint_name`, `sprint_state`). `fetch.jira.sprint_field` in `config.json` names the field when the site cannot be asked. The one added read is `GET /rest/api/3/field` (the field list, Cloud only; nothing under it, and no write, is allowed). A site with no Sprint field (a Kanban board) is fetched as before, and a field list that cannot be read is one note, never a failed fetch. `ticket` shows the sprint beside the assignee. `check --drift` compares the number a sprint name ends with (`Sprint 3`, `Team - Sprint 3`) with the plan sprint number; a name with no number is not compared, and a tracker sprint id is never compared with a plan number. Verified against nugora's real Jira on 2026-12-04: the field was found, 1,620 of 1,677 issues carried a sprint (15 sprints named `Nugora Sprint N`; 125 active, 1,157 future, 338 closed).
