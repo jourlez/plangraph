@@ -12,7 +12,7 @@ import path from 'node:path';
 import { clean, envelope } from '../lib/render.ts';
 import { oneLine, guardOutput, sanitizeText } from '../lib/sanitize.ts';
 import { FormatError, checkFormat } from '../lib/store.ts';
-import { PlangraphError, EXIT, exitCodeOf, errorLines, didYouMean } from './errors.ts';
+import { PlangraphError, EXIT, exitCodeOf, errorLines, didYouMean, retiredCommand } from './errors.ts';
 import { registry as defaultRegistry, resolveCommand } from './registry.ts';
 import { parse } from './args.ts';
 import { makeContext as defaultMakeContext } from './context.ts';
@@ -124,6 +124,8 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
         const at = argv.findIndex((_, i) => i > 0 && resolveCommand(registry, argv.slice(i))), hit = at > 0 ? resolveCommand(registry, argv.slice(at)) : undefined;
         throw new PlangraphError('USAGE', `global flags go after the command: plangraph ${hit ? `${hit.name} ${argv.slice(0, at).join(' ')}` : `COMMAND ${argv[0]}`}`);
       }
+      const gone = retiredCommand(name);
+      if (gone) throw new PlangraphError('USAGE', gone);
       const near = didYouMean(name, registry.keys());
       command = near ?? undefined;
       throw new PlangraphError('USAGE', name === undefined ? 'no command' : `unknown command ${oneLine(String(name), 40)}${near ? `; did you mean ${near}?` : ''}`);

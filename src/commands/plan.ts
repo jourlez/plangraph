@@ -38,7 +38,7 @@ const FLAGS = ['earlier', 'owner-change', 'slip', 'strict'] as const;
 function whatifData(W: WhatifLib, r: ReturnType<WhatifLib['whatif']>, key: string, v: WhatifValues, limit: number) {
   const mv = r.ripple?.[0], g = r.suggestion, s = (x: unknown, n = 60) => oneLine(x ?? '', n);
   const data = {
-    key: s(key, 120), ok: r.ok, to: mv ? { owner: ident(mv.to.owner, 60), sprint: mv.to.sprint } : null,
+    key: s(key, 120), ok: r.ok, ...(r.ok && r.unsized ? { capacity: 'unknown', unsized: r.unsized } : {}), to: mv ? { owner: ident(mv.to.owner, 60), sprint: mv.to.sprint } : null,
     reasons: r.reasons.slice(0, limit).map((x) => ({ code: s(x.code, 40), key: s(x.key, 120), detail: dataText(x.detail), ...(x.fix ? { fix: dataText(x.fix) } : {}), ...(x.warn ? { warn: true } : {}) })),
     more: Math.max(0, r.reasons.length - limit), ripple: (r.ripple || []).length,
     ...(r.touches ? { touches: dataText(r.touches) } : {}),
@@ -113,7 +113,7 @@ async function whatif(ctx: Ctx, args: Args<WhatifValues>): Promise<number> {
     }
     out(sanitizeText(W.renderWhatif(r, { limit }).replace(/\s+/g, ' ').trim(), { max: 4000 })); // one line: keys and owners from data cannot start a new line; owners that are free text come fenced from renderWhatif, and the output guard neutralizes any other tag
     const { data, next } = whatifData(W, r, mv.key as string, v, limit); ctx.io.data?.(data, { next }); // key is defined past the --relieve return (checked above)
-    return r.ok ? 0 : 1;
+    return r.ok && !r.unsized ? 0 : 1; // unsized tickets in the cell: capacity is unknown, which is not an OK (the exit try --relieve gives)
   }
   const r = W.proposeMove(model, mv as MoveRequest, o); // as for whatif above: key is defined here, to and sprint are read with != null and ??
   const why = (r.reasons || []).map((x) => dataText(x && x.code ? `${x.code} ${x.key || ''} ${x.detail || ''}`.trim() : String(x), 400));
@@ -209,7 +209,9 @@ async function build(ctx: Ctx): Promise<number> {
   ctx.config(); // config.json is not an index source, but a bad one is refused here exactly as by every reader (exit 2)
   const noCache = !fs.existsSync(path.join(ctx.dir, 'cache')); // checked before the build: a fresh clone has the committed graph only
   const r = buildIndex(ctx);
-  ctx.io.out(`built ${rel(ctx, r.file)}: ${r.counts.ticket} tickets, ${r.counts.edge} links, ${r.counts.evidence} evidence rows, ${r.counts.finding} findings, ${r.counts.learning} learnings`);
+  // `evidence rows` counts the evidence table, which is what `ticket` lists (reviewer verdicts). The refs of `flow done --evidence` live in flow events, not in the index (events are not an index source), so they are added in brackets, read as the flow commands do.
+  const flowEvidence = (await import('../../lib/store2/batches.ts')).readEvents(ctx.dir).reduce((n, e) => n + (Array.isArray(e.evidence) ? e.evidence.length : 0), 0); // the event rows loadFlow reads (lib/extras.ts), without loading the model: a build stays a build
+  ctx.io.out(`built ${rel(ctx, r.file)}: ${r.counts.ticket} tickets, ${r.counts.edge} links, ${r.counts.evidence} evidence rows${flowEvidence ? ` (${flowEvidence} from flow events)` : ''}, ${r.counts.finding} findings, ${r.counts.learning} learnings`);
   if (noCache) ctx.io.out('cache missing: committed graph only; run plangraph setup takeover');
   const damaged = (await import('../../lib/store2/check.ts')).problemFiles(ctx.dir); // files the readers skipped (the same count `setup doctor` and the card report): the build still succeeded, but its answers leave them out
   if (damaged) ctx.io.err(`warning: ${damaged} node file${damaged === 1 ? ' is' : 's are'} damaged; run plangraph check`);

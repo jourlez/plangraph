@@ -40,7 +40,7 @@ test('flow next orders ties by sprint, then key, handles keys given out of order
   assert.deepEqual((f.sink[0] as { ready: Array<{ key: string; owner: string | null; own: boolean }> }).ready.map((r) => [r.key, r.owner, r.own]), [['T-1', 'Ana', false], ['T-3', null, false], ['T-5', 'Ana', false], ['T-7', 'Ben', false], ['T-9', 'Ana', false]]);
   f.out.length = 0;
   await run(f, flow, 'flow', ['next'], { for: 'Ben', limit: 2 });
-  assert.deepEqual(f.out.map((l) => l.split(' ')[0]), ['T-7', 'T-1', 'omitted']);
+  assert.deepEqual(f.out.map((l) => l.split(' ')[0]), ['T-7', 'T-1', '...']);
   assert.match(f.out[0] as string, /\(yours\)/);
   assert.equal((f.sink[1] as { omitted: number }).omitted, 3);
 });

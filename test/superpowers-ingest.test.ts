@@ -299,7 +299,7 @@ test('sp-ingest: with the ledger gone, previous statuses and ledger findings sta
   const root = repo(); assert.equal(run(root, 'ingest', 'plan', PLAN_REL).status, 0);
   const before = readPlanFile(path.join(root, '.plangraph'), 'tickets.jsonl'), fb = readPlanFile(path.join(root, '.plangraph'), 'findings.jsonl');
   fs.rmSync(path.join(root, '.superpowers'), { recursive: true });
-  const r = run(root, 'ingest', 'plan', PLAN_REL); assert.equal(r.status, 0, r.stderr);
+  const r = run(root, 'ingest', 'plan', PLAN_REL, '-v'); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /0 statuses from ledger \(no ledger found: kept the previous impl_status of 3 tasks; plan checkboxes are never read as progress\)/);
   assert.equal(readPlanFile(path.join(root, '.plangraph'), 'tickets.jsonl'), before);
   assert.equal(readPlanFile(path.join(root, '.plangraph'), 'findings.jsonl'), fb);
@@ -471,7 +471,7 @@ test('hostile plan body lines (task headings, bullets with CR, Consumes, Points,
 const FLAT_NOID = fx('negative/8-flat-ledger.md');
 test('sp-ingest: an identity-less flat ledger is never applied to an unrelated plan by auto-discovery; --ledger FILE applies it', () => {
   const root = repo({ ledger: 'none' }); put(root, '.superpowers/sdd/progress.md', FLAT_NOID);
-  const r = run(root, 'ingest', 'plan', PLAN_REL); assert.equal(r.status, 0, r.stderr);
+  const r = run(root, 'ingest', 'plan', PLAN_REL, '-v'); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /0 statuses from ledger \(no ledger found: no impl_status set; plan checkboxes are never read as progress\)/);
   assert.match(r.stdout, /^warning: found \.superpowers\/sdd\/progress\.md without a plan identity: pass --ledger FILE to use it$/m);
   assert.ok(readRecs(root, 'tickets.jsonl').filter((t) => t.epic === EPIC).every((t) => t.impl_status === undefined), 'statuses unchanged');

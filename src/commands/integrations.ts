@@ -153,7 +153,7 @@ async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; 
     if (p.xrefs) extra.push(`${n(p.xrefs, 'xref')} (tracked_by)`);
     if (p.warnings.length) extra.push(n(p.warnings.length, 'warning') + (V ? '' : ' (-v lists them)'));
     const refusedMeta = p.planWarnings.filter((x) => / value not recorded \(not a valid /.test(x)).length; // a **Repo:**, **Ticket:**, ... value that was refused
-    out(`ingested ${oneLine(p.key, 120)}: ${p.tasks} tasks, ${p.edges} edges, ${p.findings} findings, ${p.statuses} statuses from ledger${p.ledger ? '' : ` (${lo === 'none' ? '--ledger none' : 'no ledger found'}: ${p.kept ? `kept the previous impl_status of ${n(p.kept, 'task')}` : 'no impl_status set'}; plan checkboxes are never read as progress)`}${extra.length ? `; ${extra.join('; ')}` : ''}`);
+    out(`ingested ${oneLine(p.key, 120)}: ${p.tasks} tasks, ${p.edges} edges, ${p.findings} findings${p.ledger || lo !== undefined || V ? `, ${p.statuses} statuses from ledger` : ''}${p.ledger || (lo === undefined && !V) ? '' : ` (${lo === 'none' ? '--ledger none' : 'no ledger found'}: ${p.kept ? `kept the previous impl_status of ${n(p.kept, 'task')}` : 'no impl_status set'}; plan checkboxes are never read as progress)`}${extra.length ? `; ${extra.join('; ')}` : ''}`);
     for (const x of p.problems) out(`${x.code} ${oneLine(x.key, 120)}: ${oneLine(x.detail, 300)}`);
     for (const w of discovery) out(`warning: ${oneLine(w, 300)}`);
     if (p.seededWithPoints && owner !== undefined && sprintArg !== undefined) out(`warning: seeded ${n(p.seeded, 'task')} for ${oneLine(owner, 80)} in sprint ${+(sprintArg as string)}: ${n(p.seededPoints, 'story point')} (capacity is not checked here)`); // seeded only when --sprint was given

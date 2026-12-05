@@ -48,6 +48,8 @@ export type Suggestion = { sprint: number; owner: string; shifts: number; ownerC
 export interface WhatifResult {
   ok: boolean; reasons: WhatifReason[]; ripple: Ripple[]; load: Loads; started: boolean; suggestion: Suggestion | null;
   freed?: { owner: string; sprint: number; sp: number };
+  /** tickets of the target cell (the moved one included) with no size, when there are any: the load is a floor, so a move that fits is not known to fit */
+  unsized?: number;
   /** advisory lines (a capacity row above the config value) */
   notes?: string[];
   /** the bounded `touches:` line, set by the caller (touchesLine) */
@@ -57,7 +59,7 @@ export interface WhatifResult {
 export interface WhatifView {
   ok: boolean; reasons: ReadonlyArray<{ code: string; key: string; detail: string; fix?: string; warn?: boolean }>;
   ripple?: ReadonlyArray<{ key: string; to: { owner: string; sprint: number } }>; load?: Loads;
-  freed?: { owner: string; sprint: number; sp: number }; notes?: readonly string[]; touches?: string | undefined; suggestion?: { none?: boolean; sprint?: number; owner?: string; shifts?: number; ownerChanges?: number; flags?: string[] } | null;
+  freed?: { owner: string; sprint: number; sp: number }; unsized?: number | undefined; notes?: readonly string[]; touches?: string | undefined; suggestion?: { none?: boolean; sprint?: number; owner?: string; shifts?: number; ownerChanges?: number; flags?: string[] } | null;
 }
 export interface Move { key: string; from: Slot; to: Slot }
 export type ProposeResult = { ok: true; moves: Move[]; reasons: WhatifReason[]; shifted: number; ownerChanges: number; slipped: number; searchComplete: boolean; nodes: number }
@@ -177,7 +179,9 @@ export function whatif(model: Model, mv: MoveRequest, opts: WhatifOptions = {}):
   }
 
   // Capacity and load bookkeeping.
-  const { loads } = cellLoads(model);
+  const { loads, members } = cellLoads(model);
+  const unsized = (members.get(cellKey(owner, sprint)) ?? []).filter((k) => k !== key && !hasSize(model.tickets.get(k))).length + (hasSize(t) ? 0 : 1);
+  if (unsized) res.unsized = unsized;
   const sp = spOf(t), oc = cellKey(cur.owner, cur.sprint), nc = cellKey(owner, sprint);
   const entry = (o: string, s: number, before: number, after: number) => { (res.load[o] ||= {})[s] = { before, after, cap: capacityFor(o, s, model.capacity ?? [], model.config) }; };
   entry(cur.owner, cur.sprint, loads.get(oc) || 0, (loads.get(oc) || 0) - sp);
@@ -678,7 +682,7 @@ export function renderWhatif(r: WhatifView, opts: { limit?: number } = {}): stri
   const shown = rs.slice(0, lim).join(' | ') + (rs.length > lim ? ` | ... ${rs.length - lim} more` : '');
   const warn = r.reasons.length && r.reasons.every((x) => x.warn);
   if (r.ok) {
-    let s = `OK: ${head}.`;
+    let s = r.unsized ? `UNKNOWN: ${head}. capacity cannot be checked: ${r.unsized} ticket${r.unsized === 1 ? '' : 's'} unsized.` : `OK: ${head}.`; // a fit with unsized tickets in the cell is no OK: their load is unknown (as relieve and find say)
     for (const o of Object.keys(r.load as Loads)) for (const sp of Object.keys((r.load as Loads)[o] as Record<string, LoadCell>)) { const l = ((r.load as Loads)[o] as Record<string, LoadCell>)[sp] as LoadCell; if (l.after > l.before) s += ` ${ident(o, 40)} S${sp} ${l.after}/${l.cap}.`; } // an ok result carries its load (whatif always sets it); o and sp are keys of the maps they index
     if (r.freed && r.freed.sp) s += ` Frees ${r.freed.sp} on ${ident(r.freed.owner, 40)} S${r.freed.sprint}.`;
     if (warn) s += ` WARN ${shown}.`;
