@@ -4,6 +4,14 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.7.4] - 2026-12-05
+
+### Added
+- `status --velocity`: what each closed sprint finished (tickets, and story points where the cache has them) and the mean per closed sprint, from the fetched tracker cache alone. No network, no new Jira endpoint, no plan needed. A ticket counts in the sprint it last belonged to; a closed sprint whose name has no number is counted apart; without story points in the cache it says so instead of printing `0 pts`. Exit 1 with the next step when there is no cache or no closed sprint.
+
+### Changed
+- The five skills tell the agent to run each plangraph command as its own plain command (no `cd DIR;`, no `VAR=...;`, no `$?`, no shell-specific expansion): Claude Code's own checks stop or ask about compound commands, and that permission prompt is not plangraph's (its consent hook returns no opinion on ordinary commands).
+
 ## [2.7.3] - 2026-12-05
 
 Closes what the 2.7.2 review left open. One release.
