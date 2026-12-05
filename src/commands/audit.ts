@@ -65,6 +65,12 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
     lines = String(txt).replace(/\n+$/, '').split('\n');
     ctx.io.outBlock(lines);
   } catch (e) { gitErrors(e); }
+  { // 2.7.1: `ingest requirements` says ID_SCHEME_CHANGED for the ref-less R-<6hex> nodes an older build stored for a document it now reads; `check --stale` says it too, in one line
+    const { isOldScheme, sourceStem } = await import('../../lib/ingest/requirements.ts');
+    const live = new Set(reqRows.filter((r) => typeof r.ref === 'string' && r.status !== 'dropped' && typeof r.source === 'string').map((r) => sourceStem(r.source as string)));
+    const older = reqRows.filter((r) => isOldScheme(r) && live.has(sourceStem(r.source as string))).length;
+    if (older) { const l = `ID_SCHEME_CHANGED: ${older} older requirement node(s) (ids R-<6hex>, no refs) beside criteria of the same documents: run ingest requirements DOC --prune, then ingest trace`; lines.push(l); ctx.io.out(l); }
+  }
   if (!args.values.impact) return 0;
   if (specsChanged.length) return specsChangedLines(ctx, specsChanged); // criteria under new ids cannot be compared with their stamps
   // --impact: the change-impact report, read-only. Exit 1 when a ticket needs review (a negative answer a CI job can gate on), 0 when none does

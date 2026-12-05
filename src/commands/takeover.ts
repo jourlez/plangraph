@@ -1,4 +1,4 @@
-// plangraph setup takeover [--from STEP] [--skip STEP] [--no-fetch] [--json]: an existing project into the graph, in one resumable pipeline:
+// plangraph setup takeover [--from STEP] [--skip STEP] [--no-fetch] [--redo] [--json]: an existing project into the graph, in one resumable pipeline:
 // detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, build, check, map, docs-build, report. Each step calls the function of its
 // own command directly (no subprocess). A checkpoint is committed after each step in cache/takeover.json (0600) through one withTxn
 // transaction; a failed step is recorded and the later steps that do not need it still run. A step with no input is skipped silently. The run
@@ -65,7 +65,7 @@ const DOC_ROLES = ['doc', 'decision', 'errata', 'rule', 'source'];
 const liveCensus = (ctx: Ctx): CensusRow[] | undefined => { try { const r = readCensus(ctx); return r ?? undefined; } catch { return undefined; } };
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 type Outcome = void | { skip: string } | { note: string } | typeof SKIP;
-type Opts = { from?: string; skip?: string[]; 'no-fetch'?: boolean };
+type Opts = { from?: string; skip?: string[]; 'no-fetch'?: boolean; redo?: boolean };
 /** Test seam, never set by the shell: a throw from afterStep aborts the run exactly as a kill would (the checkpoint of the finished step is already on disk). */
 type Hooks = { afterStep?: (step: string) => void; caps?: { docs?: number; plans?: number } };
 
@@ -194,7 +194,12 @@ const BODIES: Record<Step, Body> = {
     const reqs = all.slice(0, cap);
     if (!reqs.length && !adr && !decisions?.length && !registers.length && !errata.length) return SKIP;
     // criteria first: decisions, register rows and errata link to them, so one run stores what a second run would
-    if (reqs.length) must(await run(ctx, ingestCmds, 'ingest', ['requirements', ...reqs]), 'ingest requirements');
+    // 2.7.1: prune semantics by default. A re-ingested document replaces the ref-less R-<6hex> nodes an older build stored for it (they become `dropped`), so the old
+    // and the new scheme are never both live; the count is stated in the step line.
+    const oldLive = (): number => openStore(ctx).readKind('requirement', { defaults: false }).filter((r) => r.ref === undefined && r.status !== 'dropped' && /^R-[0-9a-f]{6}$/.test(String(r.id))).length;
+    const before = reqs.length ? oldLive() : 0;
+    if (reqs.length) must(await run(ctx, ingestCmds, 'ingest', ['requirements', ...reqs], { prune: true }), 'ingest requirements');
+    const pruned = reqs.length ? before - oldLive() : 0;
     if (adr) must(await run(ctx, ingestCmds, 'ingest', ['docs']), 'ingest docs');
     if (decisions?.length) { // by the classifier's kind, never by the content test: a decisions list with an ADR-like heading is still a list
       const dfmt = readDecisionFormat(ctx.config()).fmt, isList = (f: string): boolean => !f.split('/').slice(0, -1).some((d) => /^(adr|adrs)$/i.test(d)) && parseDecisionRows(readCapped(path.join(ctx.root, f), 1 << 20), dfmt).rows.length > 0;
@@ -208,6 +213,7 @@ const BODIES: Record<Step, Body> = {
     const lost = (rows ?? []).filter((r) => r.role === 'unaccounted').length;
     if (lost) (state.skipped ??= []).push({ step: 'docs', reason: `${lost} unaccounted file(s) not read (unreadable): plangraph ingest census` });
     if (all.length > reqs.length) (state.skipped ??= []).push({ step: 'docs', reason: `${all.length - reqs.length} more requirement document(s) not read (cap ${cap})` });
+    if (pruned > 0) return { note: `pruned ${pruned} old-scheme requirement node(s)` };
   },
   async plans({ ctx, state }) {
     const hk = (ctx as Ctx & { takeoverHooks?: Hooks }).takeoverHooks?.caps, cap = hk?.plans ?? MAX_PLANS;
@@ -402,17 +408,25 @@ async function takeover(ctx: Ctx, args: Args<Opts>): Promise<number> {
 }
 
 async function takeoverRun(ctx: Ctx, args: Args<Opts>): Promise<number> {
-  const { from, skip = [], 'no-fetch': noFetch } = args.values;
-  if (args.positionals.length !== 0) throw usage('usage: plangraph setup takeover [--from STEP] [--skip STEP] [--no-fetch]');
+  const { from, skip = [], 'no-fetch': noFetch, redo } = args.values;
+  if (args.positionals.length !== 0) throw usage('usage: plangraph setup takeover [--from STEP] [--skip STEP] [--no-fetch] [--redo]');
+  if (redo && from !== undefined) throw usage('--redo runs every step, so --from has nothing to select');
   const known = (s: string): boolean => (STEPS as readonly string[]).includes(s);
   if (from !== undefined && !known(from)) throw usage(`--from: one of ${STEPS.join(' ')}`);
   for (const s of skip) if (!known(s)) throw usage(`--skip: one of ${STEPS.join(' ')}`);
   const hooks = (ctx as Ctx & { takeoverHooks?: Hooks }).takeoverHooks;
   fs.mkdirSync(ctx.dir, { recursive: true });
   const state = readState(ctx.dir), say = (l: string): void => ctx.io.out(l);
+  const finishedAt = ((): string | undefined => { try { return fs.statSync(path.join(ctx.dir, FILE)).mtime.toISOString().replace(/\.\d{3}Z$/, 'Z'); } catch { return undefined; } })();
+  if (redo) { state.done = []; state.failed = []; delete state.skipped; delete state.capped; } // every step runs again; the questions are recomputed below
   const firstUndone = STEPS.findIndex((s) => !state.done.includes(s));
   const start = from !== undefined ? STEPS.indexOf(from as Step) : firstUndone === -1 ? STEPS.length : firstUndone;
   const failedNow = new Set<string>();
+  if (!redo && from === undefined && firstUndone === -1) { // 2.7.1: nothing to run. Say so first, and refresh what a finished run left behind (the identity questions follow the people recorded since)
+    say(`takeover: all steps done at ${finishedAt ?? 'an unknown time'}; use --from STEP or --redo to run again`);
+    needBrain(ctx);
+    state.questions = [...state.questions.filter((x) => !x.id.startsWith('identity:')), ...identityQuestions(ctx)];
+  }
   for (const step of STEPS.slice(start)) {
     if (skip.includes(step) || (from === undefined && state.done.includes(step))) continue;
     if (step === 'report') continue; // the report is always printed, below
@@ -463,7 +477,7 @@ const B = { type: 'boolean' };
 export const commands: CommandMap = {
   'setup takeover': {
     run: takeover as never, positionals: [0, 0], writes: 'text', guard: 'strict',
-    options: { from: { type: 'string' }, skip: { type: 'string', multiple: true }, 'no-fetch': B },
-    summary: '[--from STEP] [--skip STEP] [--no-fetch]: resumable pipeline (detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, build, check, map, docs-build, report) with checkpoints in cache/takeover.json and a gap report of every unknown plus the questions only the owner can answer',
+    options: { from: { type: 'string' }, skip: { type: 'string', multiple: true }, 'no-fetch': B, redo: B },
+    summary: '[--from STEP] [--skip STEP] [--no-fetch] [--redo]: resumable pipeline (detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, build, check, map, docs-build, report) with checkpoints in cache/takeover.json (a finished run says so and runs nothing: --from STEP or --redo run again) and a gap report of every unknown plus the questions only the owner can answer',
   },
 };

@@ -358,6 +358,17 @@ async function checkBody(ctx: Ctx): Promise<number> {
   for (const x of gv) ctx.io.out(renderViolation(x));
   const cn = await censusLines(ctx); // empty when no census was built
   for (const l of cn.lines) ctx.io.out(l);
+  { // 2.7.1: the coverage label setting in use, and a hint when many criteria have no task while the default (bold-only) labels are in force
+    const [reqs, links] = openStore(ctx).readKinds(['requirement', 'link'], { defaults: false }) as [Record<string, unknown>[], Record<string, unknown>[]];
+    const crit = reqs.filter((r) => typeof r.ref === 'string' && r.ref !== '' && r.status !== 'dropped' && r.scope !== 'cross-cutting');
+    if (crit.length) {
+      const raw = (cfg as { requirements?: { coverage_labels?: unknown } | null }).requirements?.coverage_labels, { coverageLabelsLine, orphanHint } = await import('../../lib/ingest/coverage-hint.ts');
+      const cited = new Set(links.filter((l) => l.rel === 'satisfies' && l.from_type === 'ticket' && l.to_type === 'requirement').map((l) => String(l.to)));
+      ctx.io.out(coverageLabelsLine(raw));
+      const hint = raw === undefined ? orphanHint(crit.filter((r) => !cited.has(String(r.id))).length, crit.length, raw, 'have no task') : null;
+      if (hint) ctx.io.out(hint);
+    }
+  }
   const unsizedSched = [...sched.keys()].filter((k) => model.tickets.has(k) && !((sp.get(k) ?? 0) > 0)).length, total = model.tickets.size; // placed tickets whose size is null
   if (!over && unsizedSched) ctx.io.out(`capacity not checked: ${unsizedSched} tickets have no size`);
   const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail ? 1 : 0;

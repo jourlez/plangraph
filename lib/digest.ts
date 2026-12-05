@@ -75,11 +75,11 @@ export function buildMap(model: Model, { maxTokens = MAP_BUDGET, extras = {}, fr
   const teams = (extras.teams ?? []).slice().sort((a, b) => cmp(a.id, b.id));
   if (teams.length) add(2, 'teams: ' + more(teams.map((t) => `${idTxt(t.id)} ${t.members?.length ?? 0}m/${t.owns?.length ?? 0}r`), 5));
 
-  const reqs = extras.requirements ?? [];
+  const allReqs = extras.requirements ?? [], reqs = allReqs.filter((r) => r.status !== 'dropped'), dropped = allReqs.length - reqs.length; // a dropped requirement (a replaced older node, a removed criterion) is not a requirement the plan has: named apart, in no total
   const byStatus = countBy(reqs.map((r) => r.status ?? 'proposed')), byState = countBy(reqs.flatMap((r) => (r.state ? [r.state] : [])));
   // the text leaves cross-cutting rules out of the orphan count and names them apart (nothing satisfies a rule); `byState` keeps its 2.3 meaning
   const rules = reqs.filter((r) => r.crossCutting === true).length, textState = countBy(reqs.flatMap((r) => (r.state && !(r.crossCutting === true && r.state === 'orphan') ? [r.state] : [])));
-  if (reqs.length) add(1, `requirements: ${reqs.length} (${byStatus.map(([s, n]) => `${idTxt(s)} ${n}`).join(', ')})` + (textState.length ? `; ${textState.map(([s, n]) => `${idTxt(s)} ${n}`).join(', ')}` : '') + (rules ? `; cross-cutting rules ${rules}` : ''));
+  if (allReqs.length) add(1, `requirements: ${reqs.length}${reqs.length ? ` (${byStatus.map(([s, n]) => `${idTxt(s)} ${n}`).join(', ')})` : ''}` + (textState.length ? `; ${textState.map(([s, n]) => `${idTxt(s)} ${n}`).join(', ')}` : '') + (rules ? `; cross-cutting rules ${rules}` : '') + (dropped ? `; dropped ${dropped}` : ''));
 
   const decs = (extras.decisions ?? []).slice().sort((a, b) => cmp(b.date ?? '', a.date ?? '') || cmp(b.id, a.id));
   if (decs.length) { add(2, `decisions: ${decs.length}`); for (const d of decs.slice(0, 3)) add(3, `latest ${idTxt(d.id)} ${fi(d.title ?? '')}`); }
@@ -102,7 +102,7 @@ export function buildMap(model: Model, { maxTokens = MAP_BUDGET, extras = {}, fr
     fp: hex8(fresh.fp), ageDays: fresh.ageDays ?? null, people: known.size, tickets: model.tickets.size, tasks: split.tasks, plan_epics: split.epics, other_tickets: split.other,
     owners: owners.map(([o, n]) => ({ id: ref('person', o), n })),
     teams: teams.map((t) => ({ id: ref('team', t.id), members: t.members?.length ?? 0, owns: t.owns?.length ?? 0 })),
-    requirements: { total: reqs.length, byStatus: Object.fromEntries(byStatus), byState: Object.fromEntries(byState), ...(rules ? { crossCutting: rules } : {}) },
+    requirements: { total: reqs.length, byStatus: Object.fromEntries(byStatus), byState: Object.fromEntries(byState), ...(rules ? { crossCutting: rules } : {}), ...(dropped ? { dropped } : {}) },
     decisions: { count: decs.length, latest: decs.slice(0, 3).map((d) => ({ id: ref('decision', d.id), title: fi(d.title ?? '') })) },
     epics: epics.map(([e, v]) => ({ id: ref('epic', e), done: v.done, total: v.n })),
     hotspots: hot.map((m) => ({ repo: ref('repo', m.repo), path: m.path.length > 200 ? fi(m.path, 200) : m.path, churn: m.churn ?? 0, bus1: m.bus1 === true })),
