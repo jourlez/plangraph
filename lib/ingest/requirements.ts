@@ -63,6 +63,10 @@ export const DEFAULT_CRITERIA: Required<Omit<CriteriaOpts, 'extra'>> = {
 /** A heading that names criteria (substring, any case). When the criteria heading pattern does not match it, HEADING_NEAR_MISS is reported. */
 const NEAR_HEADING = /acceptance criteria|criterios de aceptaci[oó]n/i;
 /** What may follow a criteria id: not a letter or digit, and not `.digit` (so `CA1.2` is never read as `CA1`). Coverage lines use the same boundary. */
+/** A live requirement node of the older id scheme: no ref, id `R-<6hex>`, a source (ID_SCHEME_CHANGED, `ingest requirements --prune`, `check --stale`). */
+export const isOldScheme = (n: Record<string, unknown>): boolean => n.ref === undefined && typeof n.id === 'string' && /^R-[0-9a-f]{6}$/.test(n.id) && n.status !== 'dropped' && typeof n.source === 'string';
+/** The file stem of a stored source (`docs/specs/a.md#heading` is `a`): an old-scheme node belongs to the document with the same stem. */
+export const sourceStem = (source: string): string => { const f = source.split('#')[0] ?? '', b = f.slice(f.lastIndexOf('/') + 1), i = b.lastIndexOf('.'); return i > 0 ? b.slice(0, i) : b; };
 export const ID_END = '(?![A-Za-z0-9]|\\.\\d)';
 
 const TEXT_MAX = 2000, ACC_MAX = 200, ACC_LINES = 50, SEED_CHARS = 40;
