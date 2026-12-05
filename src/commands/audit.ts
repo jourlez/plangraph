@@ -67,10 +67,11 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
   } catch (e) { gitErrors(e); }
   if (!args.values.impact) return 0;
   if (specsChanged.length) return specsChangedLines(ctx, specsChanged); // criteria under new ids cannot be compared with their stamps
-  // --impact: the change-impact report, read-only, exit 0 whatever it finds (a changed requirement is normal work, not an error)
+  // --impact: the change-impact report, read-only. Exit 1 when a ticket needs review (a negative answer a CI job can gate on), 0 when none does
   const { changeImpact } = await import('../../lib/impact.ts'), { impactLines } = await import('./impact-io.ts');
   const report = changeImpact({ refs: model.refs as unknown as Record<string, unknown>[], requirements: reqRows, links: linkRows, xrefs: xrefRows, epicOf: (k) => model.tickets.get(k)?.epic || undefined, consumers: (k) => model.cons.get(k) ?? [] }); // refs rows passed lib/schema's refs check on load; cons leaves ignored link kinds out
-  const out = impactLines(report, (k) => { const t = model.tickets.get(k), p = model.sched.get(k); return { title: typeof t?.summary === 'string' && t.summary !== k ? t.summary : undefined, status: t?.jira_status, owner: p?.owner, sprint: p?.sprint }; }, Boolean(args.values.verbose));
+  const { ticketFactsOf } = await import('./tracker-obs.ts');
+  const out = impactLines(report, ticketFactsOf(ctx, model, xrefRows, [...report.tickets.map((t) => t.key), ...report.downstream.map((d) => d.key)]), Boolean(args.values.verbose));
   for (const l of out.head) ctx.io.out(l);
   if (out.block.length) ctx.io.outBlock(out.block);
   for (const l of out.tail) ctx.io.out(l);
@@ -86,7 +87,7 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
   if (untracked.length > 20) shown.push(`not tracked: ... ${untracked.length - 20} more changed spec line(s)`);
   if (shown.length) ctx.io.outBlock(shown);
   ctx.io.data?.({ lines: [...lines, ...out.head, ...out.block, ...out.tail, ...shown], impact: out.data }, { next: [] }); // `lines` as without --impact, plus the new `impact` object
-  return 0;
+  return report.tickets.length ? 1 : 0;
 }
 async function refsUpdate(ctx: Ctx, args: Args<StaleValues>): Promise<number> {
   const keys = args.positionals.filter(isTicketKey);

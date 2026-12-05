@@ -1,5 +1,7 @@
 // `check --stale --impact` (2.4.0): the change-impact report of lib/impact.ts as text lines and as the `impact` object of `--json`. A changed
-// requirement is normal work: the wording is "changed requirement -> impacted tickets to review", never a warning, and the exit code is 0.
+// requirement is normal work: the wording is "changed requirement -> impacted tickets to review", never an error; the caller exits 1 when a ticket
+// needs review (a negative answer a CI job can gate on) and 0 when none does. Each ticket line says who is affected: status, sprint, owner; a
+// task that is already done is marked `DONE`.
 // Requirement text, keys, titles and owners come from the data: every such line sits inside one <untrusted> fence. Bounded: at most SHOWN
 // criteria per section, TICKETS tickets per criterion and SHOWN downstream tickets in the text (-v lifts the bound to MAX), and MAX of each in
 // `--json`, with complete counts.
@@ -9,32 +11,36 @@ import type { ChangeImpact, ImpactCriterion } from '../../lib/impact.ts';
 
 const SHOWN = 20, TICKETS = 10, MAX = 500, TEXT = 160;
 /** What the views show of a ticket besides its key (from the model: title, tracker status, planned owner and sprint). */
-export type TicketFacts = (key: string) => { title?: string | null | undefined; status?: string | null | undefined; owner?: string | null | undefined; sprint?: number | null | undefined };
+export type TicketFacts = (key: string) => { title?: string | null | undefined; status?: string | null | undefined; owner?: string | null | undefined; sprint?: number | null | undefined; /** the task is finished (tracker Done or closed, or flow done) */ done?: boolean | undefined };
 
 const k = (x: string): string => oneLine(x, 120);
 const label = (c: ImpactCriterion): string => (c.ref ? `${oneLine(c.ref, 40)} (${k(c.id)})` : k(c.id));
 
+const factsData = (f: ReturnType<TicketFacts>) => ({ ...(f.title ? { title: oneLine(f.title, 200) } : {}), ...(f.status ? { status: oneLine(f.status, 80) } : {}), ...(f.owner ? { owner: oneLine(f.owner, 80) } : {}), ...(typeof f.sprint === 'number' ? { sprint: f.sprint } : {}) });
+
 export function impactLines(r: ChangeImpact, facts: TicketFacts, verbose: boolean): { head: string[]; block: string[]; tail: string[]; data: unknown } {
   const cap = verbose ? MAX : SHOWN, tcap = verbose ? MAX : TICKETS;
   const byKey = new Map<string, { epic?: string; tracked?: string[] }>([...r.downstream.map((d) => [d.key, d] as const), ...r.tickets.map((t) => [t.key, t] as const)]);
-  const who = (key: string): string => {
+  const who = (key: string, direct = false): string => {
     const t = byKey.get(key), f = facts(key), parts = [k(key), ...(t?.tracked?.length ? [`[${t.tracked.map((x) => oneLine(x, 40)).join(', ')}]`] : [])];
     if (f.title) parts.push(`"${oneLine(f.title, 60)}"`);
     if (f.status) parts.push(oneLine(f.status, 30));
     if (typeof f.sprint === 'number') parts.push(`S${f.sprint}`);
     if (f.owner) parts.push(oneLine(f.owner, 40));
+    if (direct && f.done) parts.push('DONE (done task invalidated)');
     return parts.join(' ');
   };
   const epicGroups = (keys: readonly string[]): string[] => {
     const by = new Map<string, string[]>();
     for (const key of keys.slice(0, tcap)) { const e = byKey.get(key)?.epic ?? '(no epic)', l = by.get(e); if (l) l.push(key); else by.set(e, [key]); }
-    const out = [...by].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([e, ks]) => `  epic ${oneLine(e, 80)}: ${ks.map(who).join('; ')}`);
+    const out = [...by].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([e, ks]) => `  epic ${oneLine(e, 80)}: ${ks.map((x) => who(x, true)).join('; ')}`);
     if (keys.length > tcap) out.push(`  +${keys.length - tcap} more ticket(s)`);
     return out;
   };
   const notKept = r.tickets.filter((t) => t.idsNotKept);
-  const counts = { changed: r.changed.length, added: r.added.length, unlinked: r.unlinked.length, removed: r.removed.length, tickets: r.tickets.length, idsNotKept: notKept.length, downstream: r.downstream.length + r.downstreamMore };
-  const others = [counts.added ? `${counts.added} newly linked` : '', counts.unlinked ? `${counts.unlinked} no longer linked` : '', counts.removed ? `${counts.removed} removed` : '', counts.idsNotKept ? `criteria changed (ids not kept) on ${counts.idsNotKept} ticket(s)` : ''].filter(Boolean);
+  const doneInvalid = r.tickets.filter((t) => facts(t.key).done).length;
+  const counts = { changed: r.changed.length, added: r.added.length, unlinked: r.unlinked.length, removed: r.removed.length, tickets: r.tickets.length, doneInvalidated: doneInvalid, idsNotKept: notKept.length, downstream: r.downstream.length + r.downstreamMore };
+  const others = [counts.added ? `${counts.added} newly linked` : '', counts.unlinked ? `${counts.unlinked} no longer linked` : '', counts.removed ? `${counts.removed} removed` : '', counts.doneInvalidated ? `${counts.doneInvalidated} done task(s) invalidated` : '', counts.idsNotKept ? `criteria changed (ids not kept) on ${counts.idsNotKept} ticket(s)` : ''].filter(Boolean);
   const head = [!r.stamped
     ? 'impact: no ticket has a criteria stamp yet, so changed requirements cannot be told apart: run plangraph record fingerprints first'
     : r.tickets.length
@@ -68,8 +74,8 @@ export function impactLines(r: ChangeImpact, facts: TicketFacts, verbose: boolea
   const crit = (cs: readonly ImpactCriterion[]) => lim(cs).map((c) => ({ ...c, ...(c.text ? { text: oneLine(c.text, 600) } : {}), tickets: lim(c.tickets) }));
   const data = {
     stamped: r.stamped, changed: crit(r.changed), added: crit(r.added), unlinked: crit(r.unlinked), removed: crit(r.removed),
-    tickets: lim(r.tickets).map((t) => { const f = facts(t.key); return { ...t, ...(f.title ? { title: oneLine(f.title, 200) } : {}), ...(f.status ? { status: f.status } : {}), ...(f.owner ? { owner: f.owner } : {}), ...(typeof f.sprint === 'number' ? { sprint: f.sprint } : {}) }; }),
-    downstream: lim(r.downstream), counts, depth: r.depth,
+    tickets: lim(r.tickets).map((t) => ({ ...t, ...factsData(facts(t.key)), ...(facts(t.key).done ? { done: true, invalidated: 'done task invalidated' } : {}) })),
+    downstream: lim(r.downstream).map((d) => ({ ...d, ...factsData(facts(d.key)), ...(facts(d.key).done ? { done: true } : {}) })), counts, depth: r.depth,
   };
   return { head, block: body.length ? fenceBlock('stale-impact', body) : [], tail, data };
 }

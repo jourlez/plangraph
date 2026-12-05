@@ -2,37 +2,19 @@
 // The owner is the plan person the local identity map gives for `<obs.sys>:<assignee>` (never a fuzzy match); the sprint is the number the tracker
 // sprint name ends with. A row needs both. An existing row is never changed without --overwrite-owner / --overwrite-sprint. Dry run unless --write.
 // Tracker text (assignee, status, key) is untrusted and is printed only through ident/fenceInline and one fence per list.
-import path from 'node:path';
 import { resolve } from '../../lib/identity.ts';
 import { sprintNumber } from '../../lib/graph/sprint.ts';
-import { CACHE_FILES, obsProblem } from '../../lib/graph/obs.ts';
-import { parseJsonl, readDataCapped } from '../../lib/jsonl.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { ident, oneLine } from '../../lib/sanitize.ts';
 import { fenceBlock, identityMapOf, needBrain, usage, verbose } from './shared.ts';
 import { spErrors } from './integrations.ts';
+import { newestObs, obsFor, sysName } from './tracker-obs.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
 type Rec = Record<string, unknown>;
-interface Obs { sys: string; xid: string; fields: Rec; seen: string }
-const CACHE_BYTES = 256 << 20, SHOWN = 20;
-const sysName = (s: string): string => (s.includes(':') ? s.slice(0, s.indexOf(':')) : s);
+const SHOWN = 20;
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
-
-/** The newest observation (by `seen`; the later file row on a tie) of each `sys\0xid` in the cache files. */
-function newestObs(ctx: Ctx): Map<string, Obs> {
-  const out = new Map<string, Obs>();
-  for (const f of CACHE_FILES) {
-    let text: string;
-    try { text = readDataCapped(path.join(ctx.dir, f), CACHE_BYTES); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue; throw e; }
-    for (const r of parseJsonl(text, f, { validate: obsProblem })) {
-      const o: Obs = { sys: r.sys as string, xid: r.xid as string, fields: r.fields as Rec, seen: r.seen as string }, k = `${o.sys}\0${o.xid}`, p = out.get(k);
-      if (!p || o.seen >= p.seen) out.set(k, o);
-    }
-  }
-  return out;
-}
 
 async function scheduleTracker(ctx: Ctx, args: Args<{ write?: boolean; 'overwrite-owner'?: boolean; 'overwrite-sprint'?: boolean; sp?: boolean; status?: boolean; sys?: string }>): Promise<number> {
   const v = args.values, out = ctx.io.out;
@@ -46,16 +28,7 @@ async function scheduleTracker(ctx: Ctx, args: Args<{ write?: boolean; 'overwrit
     const current = new Map<string, number>();
     schedule.forEach((r, i) => { if ((r.version ?? 'current') === 'current') current.set(String(r.key), i); });
 
-    // the tracker observation of a xref: the exact system, or (a bare `jira` xref) the newest of every `jira:<alias>`
-    const obsOf = (sys: string, xid: string): Obs | null => {
-      let best: Obs | null = null;
-      for (const o of observed.values()) {
-        if (o.xid !== xid || (o.sys !== sys && !(sys === 'jira' && sysName(o.sys) === 'jira'))) continue;
-        if (v.sys !== undefined && o.sys !== v.sys && sysName(o.sys) !== v.sys) continue;
-        if (!best || o.seen >= best.seen) best = o;
-      }
-      return best;
-    };
+    const obsOf = (sys: string, xid: string) => obsFor(observed, sys, xid, v.sys);
 
     const next = [...schedule], nextTickets = [...tickets];
     const rows: { write: string[]; same: string[]; kept: string[]; unmapped: string[]; noSprint: string[]; epics: string[]; noObs: string[]; sized: string[]; status: string[] } = { write: [], same: [], kept: [], unmapped: [], noSprint: [], epics: [], noObs: [], sized: [], status: [] };
