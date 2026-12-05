@@ -42,7 +42,7 @@ export function impactLines(r: ChangeImpact, facts: TicketFacts, verbose: boolea
   const counts = { changed: r.changed.length, added: r.added.length, unlinked: r.unlinked.length, removed: r.removed.length, tickets: r.tickets.length, doneInvalidated: doneInvalid, idsNotKept: notKept.length, downstream: r.downstream.length + r.downstreamMore };
   const others = [counts.added ? `${counts.added} newly linked` : '', counts.unlinked ? `${counts.unlinked} no longer linked` : '', counts.removed ? `${counts.removed} removed` : '', counts.doneInvalidated ? `${counts.doneInvalidated} done task(s) invalidated` : '', counts.idsNotKept ? `criteria changed (ids not kept) on ${counts.idsNotKept} ticket(s)` : ''].filter(Boolean);
   const head = [!r.stamped
-    ? 'impact: no ticket has a criteria stamp yet, so changed requirements cannot be told apart: run plangraph record fingerprints first'
+    ? 'impact: no ticket has a criteria stamp yet, so changed requirements cannot be told apart: run plangraph record fingerprints --reqs first (it stamps the requirement baseline only; audit freshness is unchanged)'
     : r.tickets.length
       ? `impact: ${counts.changed} changed requirement(s), ${counts.tickets} ticket(s) to review, ${counts.downstream} downstream (may need adjusting)${others.length ? `; also ${others.join(', ')}` : ''}`
       : 'impact: no requirement changed since the tickets were last stamped (record fingerprints): nothing to review'];

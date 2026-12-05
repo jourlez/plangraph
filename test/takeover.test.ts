@@ -20,7 +20,7 @@ import type { Runner } from '../lib/fetch/gh.ts';
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
 const fx = (...p: string[]): string => fs.readFileSync(new URL(`./fixtures/${p.join('/')}`, import.meta.url), 'utf8');
-const STEP_ORDER = ['detect', 'scan', 'census', 'history', 'docs', 'plans', 'fetch', 'links', 'rules', 'trace', 'history-reqs', 'identities', 'build', 'check', 'map', 'docs-build', 'report'];
+const STEP_ORDER = ['detect', 'scan', 'census', 'history', 'docs', 'plans', 'fetch', 'links', 'rules', 'trace', 'history-reqs', 'identities', 'baseline', 'build', 'check', 'map', 'docs-build', 'report'];
 const NOW = new Date('2023-12-20T00:00:00Z');
 
 const jiraPages = (): Runner => {

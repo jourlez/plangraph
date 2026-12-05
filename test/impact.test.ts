@@ -118,8 +118,9 @@ test('a store stamped before 2.4.0 (no fp_reqs anywhere): the report says to sta
   st.writeKind('ref', (st.readKind('ref', { defaults: false }) as Row[]).map((r) => { const { fp_reqs: _x, ...rest } = r; return rest; }));
   await w.ok(['maintain', 'build']);
   await w.reword('An export names its date range.', 'An export names its date range and time zone.');
-  const out = lines(await run(w.p.root, ['check', '--stale', '--impact']));
-  assert.ok(out.includes('impact: no ticket has a criteria stamp yet, so changed requirements cannot be told apart: run plangraph record fingerprints first'), out.join('\n'));
+  const r0 = await run(w.p.root, ['check', '--stale', '--impact']), out = lines(r0);
+  assert.equal(r0.code, 1, 'no stamp: the question cannot be answered (2.7.2)');
+  assert.ok(out.includes('impact: no ticket has a criteria stamp yet, so changed requirements cannot be told apart: run plangraph record fingerprints --reqs first (it stamps the requirement baseline only; audit freshness is unchanged)'), out.join('\n'));
   const env = JSON.parse((await run(w.p.root, ['check', '--stale', '--impact', '--json'])).out.join('\n')) as { data: { impact: { stamped: boolean } } };
   assert.equal(env.data.impact.stamped, false);
   await w.ok(['docs', 'build']);

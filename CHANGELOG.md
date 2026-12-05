@@ -4,6 +4,28 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.7.2] - 2026-12-05
+
+Found by the second evaluation on the real board (2.7.1, from-scratch takeover). Each item was reproduced on a clone first.
+
+### Added
+- `plangraph --version` prints the build that runs (`plangraph 2.7.2`). A session whose PATH still holds an older plugin version shows it here.
+- `setup takeover` has a `baseline` step (before `build`): `record fingerprints --reqs` stamps the requirement baseline (criteria as of the takeover) on tickets without one. Audit freshness is unchanged and an existing stamp is never overwritten, so `check --stale --impact` works right after a takeover.
+- `status --ready --limit N` (it is `flow next`).
+
+### Changed
+- `check --stale --impact` exits 1 when no ticket has a criteria stamp (it cannot answer; exit 0 read as all clear) and names `record fingerprints --reqs`.
+- A takeover step that replaces a committed run file says `pruned N finding file(s)` (superseded, or `N row(s) dropped`).
+- `setup doctor` and `ingest fetch` read one Jira decision. When the fetch cannot read the site that doctor reports, both print the `setup connect jira ... --alias NAME` command. `ingest fetch` reads only the site of the alias named in `jira.tenant`; a site set by a `projects` entry serves `ingest jira pull` and `setup doctor`.
+- `ingest saved --sys jira` reads the snapshot that `ingest jira pull --out` and `ingest jira import --out` write. `ingest jira pull` says that sprint and story points come from `ingest fetch`.
+- `flow next` / `status --ready`: the omitted line names `raise --limit (up to 200)` and `-v lifts the 40-line cap` only when each applies; the cap is applied before printing, so `--limit 200` no longer ends in `... N more`. `flow next --by NAME` marks nothing as yours (`--for NAME` does).
+- The census headline counts the repository, not plangraph's own store (the `graph` row stays, marked not counted above).
+- A retired name (`chain`, `neighbors`, `ready`, ...) tries `plangraph explain <new home>`.
+- `ticket` on a plan epic prints no `0 SP`.
+
+### Fixed
+- The `--id-pattern` examples in the usage line and the README used `.+` before another group, which the backtracking guard refuses. They use `[^#]+` / `[^/]+`, and a refused pattern says what to write.
+
 ## [2.7.1] - 2026-12-04
 
 Found by taking over the real board from scratch (`setup takeover --no-fetch` on a fresh clone with the cache copied) and by running the daily commands on the resulting graph of 1,463 plan tasks. A takeover from scratch reaches 3,139 of 3,140 requirements; the committed graph (1,273 tasks, no `coverage_labels`) reaches 2,249. No plan file format change.

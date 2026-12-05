@@ -181,8 +181,9 @@ export function readMentions(store: PlanStore, known?: ReadonlySet<string>): Ret
 /** Counts per role (mined / indexed only / nothing in the graph names it), `unaccounted: N`, then the listed paths inside a fence. */
 export function printCensus(ctx: Ctx, rows: readonly CensusRow[], all: boolean): CensusSummary {
   const s = summarize(rows), out = ctx.io.out;
-  out(`census: ${s.total} file(s), ${Object.values(s.byRole).reduce((n, c) => n + c.mined, 0)} mined, ${Object.values(s.byRole).reduce((n, c) => n + c.indexed, 0)} indexed only`);
-  for (const [role, c] of Object.entries(s.byRole)) out(`  ${role.padEnd(10)} ${String(c.files).padStart(6)} files  ${c.mined} mined, ${c.indexed} indexed only, ${c.unmentioned} not named by the graph`);
+  const own = s.byRole.graph, repo = Object.entries(s.byRole).filter(([role]) => role !== 'graph').map(([, c]) => c); // plangraph's own store is the output: its size grows with every run, so the headline is the repository
+  out(`census: ${s.total - (own?.files ?? 0)} file(s), ${repo.reduce((n, c) => n + c.mined, 0)} mined, ${repo.reduce((n, c) => n + c.indexed, 0)} indexed only`);
+  for (const [role, c] of Object.entries(s.byRole)) out(`  ${role.padEnd(10)} ${String(c.files).padStart(6)} files  ${role === 'graph' ? "plangraph's own store, not counted above" : `${c.mined} mined, ${c.indexed} indexed only, ${c.unmentioned} not named by the graph`}`);
   out(`unaccounted: ${s.unaccounted.length}`);
   const lines = [...s.unaccounted.map((u) => `UNACCOUNTED ${oneLine(u.path, 200)} (${oneLine(u.why, 80)})`), ...(all ? s.noRole.map((p) => `NO_ROLE ${oneLine(p, 200)}`) : [])]; // files with role `other` are counted in the table; only -v lists them, so a plain run stays inside the 40-line output
   const shown = all ? lines : lines.slice(0, LISTED);

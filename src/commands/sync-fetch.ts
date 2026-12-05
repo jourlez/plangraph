@@ -19,7 +19,7 @@ import { openStore } from '../../lib/planstore.ts';
 import { readCursor, writeCursor, scrub } from '../../lib/fetch/cursor.ts';
 import { canonicalTarget, isTrusted, proveTrusted, trustLine, trustProblems, REPO_RE } from '../../lib/fetch/trust.ts';
 import type { SiteProof } from '../../lib/fetch/trust.ts';
-import { isAliasName, loadRegistry, repoKey, resolveTenant } from '../jira-tenant.ts';
+import { fetchDecision, isAliasName, loadRegistry, repoKey, resolveTenant } from '../jira-tenant.ts';
 import { fetchGithub, DEFAULT_MAX_BYTES, DEFAULT_MAX_ITEMS } from '../../lib/fetch/gh.ts';
 import { fetchJira } from '../../lib/fetch/jira.ts';
 import { fetchConfluence } from '../../lib/fetch/confluence.ts';
@@ -147,13 +147,14 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
   // the reason and the command that connects it instead (accessHint). A committed cloud_id of another shape is never printed either.
   // The committed alias that does not resolve on this machine (missing from the registry, not approved here): its one-line reason, else null.
   const aliasProblem = (): string | null => { try { return resolveTenant(ctx.config().jira as never, ctx.root, ctx.env).aliasProblem; } catch { return null; } };
-  const undecided = (tenant: string): void => {
+  const undecided = (tenant: string, said?: { problem: string; fix: string }): void => {
     let why = 'no Jira site is decided for this repository';
-    try { why = resolveTenant(ctx.config().jira as never, ctx.root, ctx.env).aliasProblem ?? why; } catch (e) { why = String((e as Error)?.message ?? why); }
+    if (said) why = said.problem;
+    else try { why = resolveTenant(ctx.config().jira as never, ctx.root, ctx.env).aliasProblem ?? why; } catch (e) { why = String((e as Error)?.message ?? why); }
     // the reason in full (the alias problem names the commands that approve it): a longer cap than a note, never cut mid-command
     fail(`jira: not connected for this repository: ${oneLine(scrub(why), 600).replace(/^jira: /, '')}${tenant === '' ? '' : ' (the site it names is not a plain host)'}; to connect it run:`);
-    let h: string | null = null;
-    try { h = accessHint(ctx); } catch { /* no hint */ }
+    let h: string | null = said ? said.fix : null;
+    if (!said) try { h = accessHint(ctx); } catch { /* no hint */ }
     const named = isAliasName(alias) ? alias : '<name>'; // a validated alias name is the only repository text printed
     say(h !== null && !h.startsWith('plangraph setup trust') ? h : `plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias ${named}`);
   };
@@ -195,11 +196,15 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
   // The tenant-only shape `setup connect` commits (`"jira": {"tenant": "work"}`) on a clone where that alias is not defined or not approved:
   // the query lives in the alias, so jql is empty here, and the fetch says why and how to connect instead of "nothing to fetch".
   const unresolved = alias && !jql && (sys === undefined || sys === 'jira') ? aliasProblem() : null;
-  if (sys === 'jira' || (sys === undefined && (jql !== '' || isObj(fetchCfg.jira) || unresolved !== null))) {
+  // No alias named: the decision `setup doctor` and `ingest jira pull` read (src/jira-tenant.ts fetchDecision) may still set a site; the fetch
+  // then says why it does not read it and the command that names an alias, never "nothing to fetch".
+  const noAlias = !alias && (sys === undefined || sys === 'jira') ? ((): { problem: string; fix: string } | null => { try { const d = fetchDecision(ctx.config().jira as never, ctx.root, ctx.env); return d.problem !== null && d.fix !== null ? { problem: d.problem, fix: d.fix } : null; } catch { return null; } })() : null;
+  if (sys === 'jira' || (sys === undefined && (jql !== '' || isObj(fetchCfg.jira) || unresolved !== null || noAlias !== null))) {
     did++;
     const tenant = !alias || !jql ? null : tenantOf('jira');
     let jiraProof: SiteProof | null = null;
     if (unresolved !== null) undecided('');
+    else if (noAlias !== null) undecided('', noAlias);
     else if (!alias || !jql) fail('jira: set jira.tenant (an alias) in config.json and the query (jql) in that alias of your jira-sites.json, or connect it with plangraph setup connect jira');
     else if (tenant !== null && canonicalTarget(`jira:${tenant}`) === null) undecided(tenant);
     else if (tenant !== null) jiraProof = gate(`jira:${tenant}`);

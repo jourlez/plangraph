@@ -12,7 +12,7 @@ import path from 'node:path';
 import { clean, envelope } from '../lib/render.ts';
 import { oneLine, guardOutput, sanitizeText } from '../lib/sanitize.ts';
 import { FormatError, checkFormat } from '../lib/store.ts';
-import { PlangraphError, EXIT, exitCodeOf, errorLines, didYouMean, retiredCommand } from './errors.ts';
+import { PlangraphError, EXIT, exitCodeOf, errorLines, didYouMean, retiredError } from './errors.ts';
 import { registry as defaultRegistry, resolveCommand } from './registry.ts';
 import { parse } from './args.ts';
 import { makeContext as defaultMakeContext } from './context.ts';
@@ -98,6 +98,7 @@ const rawOf = (io: IO) => (text: unknown): void => { const s = rawText(text); if
 /** Run one command line. Returns the exit code; never exits the process. */
 export async function main(argv: string[], { registry = defaultRegistry, makeContext = defaultMakeContext, io = processIo(), env = process.env, cwd = process.cwd() }:
   { registry?: Map<string, Command>; makeContext?: (opts: ContextOptions) => ShellCtx; io?: IO; env?: Record<string, string | undefined>; cwd?: string } = {}): Promise<number> {
+  if (argv.length === 1 && argv[0] === '--version') { io.out(`plangraph ${(await import('./mcp.ts')).SERVER_VERSION}`); return 0; } // the build that runs: a PATH that still holds an older plugin version shows here
   // `plangraph [COMMAND] --help|-h` is `plangraph explain [COMMAND]`: the flag is read before the options of the command (a command that
   // declares its own --help or -h keeps it), and never after `--`.
   const helpAt = argv.findIndex((t) => t === '--' || t === '--help' || t === '-h');
@@ -124,8 +125,8 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
         const at = argv.findIndex((_, i) => i > 0 && resolveCommand(registry, argv.slice(i))), hit = at > 0 ? resolveCommand(registry, argv.slice(at)) : undefined;
         throw new PlangraphError('USAGE', `global flags go after the command: plangraph ${hit ? `${hit.name} ${argv.slice(0, at).join(' ')}` : `COMMAND ${argv[0]}`}`);
       }
-      const gone = retiredCommand(name);
-      if (gone) throw new PlangraphError('USAGE', gone);
+      const gone = retiredError(name);
+      if (gone) throw gone;
       const near = didYouMean(name, registry.keys());
       command = near ?? undefined;
       throw new PlangraphError('USAGE', name === undefined ? 'no command' : `unknown command ${oneLine(String(name), 40)}${near ? `; did you mean ${near}?` : ''}`);

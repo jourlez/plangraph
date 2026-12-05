@@ -98,7 +98,7 @@ function ticket(ctx: Ctx, args: Args): number {
   const s = placeOf(d, key);
   // Fragments with no value are omitted (an unplaced or freshly ingested sp: task has no points, Jira status, verdict or placement).
   const parts = [w(t.key, 120)], data: string[] = [];
-  if (t.sp != null) parts.push(`${w(t.sp, 20)} SP`);
+  if (t.sp != null && !(t.sp === 0 && /^sp:[^/]+$/.test(String(t.key)))) parts.push(`${w(t.sp, 20)} SP`); // a plan epic (sp:SLUG) groups tasks and carries no size: "0 SP" would read as a sized, empty ticket
   if (t.jira_status) data.push(`Jira ${oneLine(t.jira_status, 40)}`);
   if (t.verdict) data.push(`verdict ${oneLine(t.verdict, 40)}${t.verdict_source ? ` (${oneLine(t.verdict_source, 40)})` : ''}`);
   if (t.impl_status) data.push(`impl ${oneLine(t.impl_status, 40)}`);

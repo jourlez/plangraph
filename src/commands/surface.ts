@@ -109,11 +109,11 @@ const WRITING_OPEN_ITEMS = ['close', 'reopen', 'register'] as const;
 // What each view takes: the options it reads and how many arguments (the project view takes --repo ID only). An option of another view is refused.
 const VIEW_TAKES: Record<string, { options: readonly string[]; args: number }> = {
   project: { options: ['repo'], args: 0 }, line: { options: ['line'], args: 0 }, blockers: { options: ['blockers'], args: 0 }, findings: { options: ['findings'], args: 1 },
-  sprint: { options: ['sprint'], args: 0 }, person: { options: ['person'], args: 0 }, ready: { options: ['ready', 'person', 'sprint', 'jira'], args: 1 },
+  sprint: { options: ['sprint'], args: 0 }, person: { options: ['person'], args: 0 }, ready: { options: ['ready', 'person', 'sprint', 'jira', 'limit'], args: 1 },
   open: { options: ['open', 'person', 'sprint', 'suggest-from-status', 'mine', 'me', ...WRITING_OPEN_ITEMS], args: 2 },
   rules: { options: ['rules', 'wolf', 'max', 'topic', 'all'], args: 1 }, identities: { options: ['identities', 'propose', 'sys'], args: 0 }, verdicts: { options: ['verdicts'], args: 0 },
 };
-const STATUS_HOME: Record<string, string> = { repo: 'the project view (no view flag)', wolf: '--rules', max: '--rules', topic: '--rules', all: '--rules', propose: '--identities', sys: '--identities', jira: '--ready', 'suggest-from-status': '--open', mine: '--open', me: '--open' };
+const STATUS_HOME: Record<string, string> = { repo: 'the project view (no view flag)', wolf: '--rules', max: '--rules', topic: '--rules', all: '--rules', propose: '--identities', sys: '--identities', jira: '--ready', limit: '--ready', 'suggest-from-status': '--open', mine: '--open', me: '--open' };
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 async function status(ctx: Ctx, args: Args<Values>): Promise<number | void> {
   const v = args.values;
@@ -132,7 +132,7 @@ async function status(ctx: Ctx, args: Args<Values>): Promise<number | void> {
     case 'sprint': return run('sprint', [String(v.sprint)], {});
     case 'person': return run('person', [String(v.person)], {});
     case 'ready': // with no KEY, person or sprint: every task that can start now (flow next); a filter narrows it as `ready` always did
-      return args.positionals.length === 0 && v.person === undefined && v.sprint === undefined ? run('flow', ['next'], {}) : run('ready', args.positionals, pick(v, 'person', 'sprint', 'jira'));
+      return args.positionals.length === 0 && v.person === undefined && v.sprint === undefined ? run('flow', ['next'], pick(v, 'limit')) : run('ready', args.positionals, pick(v, 'person', 'sprint', 'jira'));
     case 'open': {
       for (const w of WRITING_OPEN_ITEMS) if (v[w]) throw usage(`status --open only reads; use record open-item --${w}`);
       return run('open-items', args.positionals, pick(v, 'suggest-from-status', 'mine', 'me', 'sprint'));
@@ -230,7 +230,7 @@ export const commands: CommandMap = {
   ticket: { run: ticket as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, jira: { type: 'string' } },
     summary: 'KEY [--depth N] [--jira FILE]: everything about one ticket in one call: status and owner, can it start and why, what it needs and what needs it, the longest chain, repos, requirements and decisions' },
   status: { run: status as never, positionals: [0, 2], writes: 'none', guard: 'soft',
-    options: union({ verdicts: { type: 'boolean' }, line: { type: 'boolean' }, blockers: { type: 'boolean' }, findings: { type: 'boolean' }, sprint: { type: 'integer' }, person: { type: 'string' }, ready: { type: 'boolean' }, open: { type: 'boolean' }, rules: { type: 'boolean' }, wolf: { type: 'boolean' }, identities: { type: 'boolean' }, propose: { type: 'boolean' } },
+    options: union({ verdicts: { type: 'boolean' }, line: { type: 'boolean' }, blockers: { type: 'boolean' }, findings: { type: 'boolean' }, sprint: { type: 'integer' }, person: { type: 'string' }, ready: { type: 'boolean' }, limit: { type: 'integer' }, open: { type: 'boolean' }, rules: { type: 'boolean' }, wolf: { type: 'boolean' }, identities: { type: 'boolean' }, propose: { type: 'boolean' } },
       impl('map').options, rulesOptions, openItemsReadOptions, impl('ready').options, impl('identity').options, { line: { type: 'boolean' } }),
     summary: 'the project; one view with --blockers, --findings [KIND], --sprint N, --person NAME, --ready, --open, --rules [--wolf], --identities [--propose] or --line' },
   graph: as('graph'),

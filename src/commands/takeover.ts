@@ -1,5 +1,5 @@
 // plangraph setup takeover [--from STEP] [--skip STEP] [--no-fetch] [--redo] [--json]: an existing project into the graph, in one resumable pipeline:
-// detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, build, check, map, docs-build, report. Each step calls the function of its
+// detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, baseline, build, check, map, docs-build, report. Each step calls the function of its
 // own command directly (no subprocess). A checkpoint is committed after each step in cache/takeover.json (0600) through one withTxn
 // transaction; a failed step is recorded and the later steps that do not need it still run. A step with no input is skipped silently. The run
 // ends with a deterministic gap report: every unknown listed, never guessed, and the questions only the owner can answer. The whole tracker
@@ -9,6 +9,7 @@ import path from 'node:path';
 import { readCapped, parseJsonl } from '../../lib/jsonl.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { withTxn } from '../../lib/store2/txn.ts';
+import { runFiles, runKinds } from '../../lib/store2/batches.ts';
 import { makeContext } from '../context.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { loadExtras } from '../../lib/extras.ts';
@@ -36,11 +37,12 @@ import { commands as queryCmds } from './queries.ts';
 import { commands as docsBuildCmds } from './docs-build.ts';
 import { commands as mapCmds } from './map.ts';
 import { commands as integrationCmds } from './integrations.ts';
+import { commands as auditCmds } from './audit.ts';
 import type { PlanMatch } from './sync-fetch.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
-const STEPS = ['detect', 'scan', 'census', 'history', 'docs', 'plans', 'fetch', 'links', 'rules', 'trace', 'history-reqs', 'identities', 'build', 'check', 'map', 'docs-build', 'report'] as const;
+const STEPS = ['detect', 'scan', 'census', 'history', 'docs', 'plans', 'fetch', 'links', 'rules', 'trace', 'history-reqs', 'identities', 'baseline', 'build', 'check', 'map', 'docs-build', 'report'] as const;
 type Step = (typeof STEPS)[number];
 interface Checkpoint {
   version: 1; /** the step list the checkpoint was written for: a different one is a checkpoint of an older build */ steps?: string; done: string[]; failed: { step: string; reason: string }[]; questions: { id: string; text: string }[];
@@ -50,7 +52,7 @@ interface Checkpoint {
   capped?: boolean;
 }
 const FILE = 'cache/takeover.json';
-const NEEDS: Partial<Record<Step, Step>> = { links: 'scan', rules: 'plans', 'history-reqs': 'docs', check: 'build', map: 'build', 'docs-build': 'build' };
+const NEEDS: Partial<Record<Step, Step>> = { links: 'scan', rules: 'plans', baseline: 'trace', 'history-reqs': 'docs', check: 'build', map: 'build', 'docs-build': 'build' };
 /** The command a fetch skip reason carries (`...; run: <command>`), or null. */
 const hintOf = (reason: string | undefined): string | null => { const i = reason?.indexOf('; run: ') ?? -1; return reason !== undefined && i >= 0 ? reason.slice(i + 7) : null; };
 
@@ -296,6 +298,16 @@ const BODIES: Record<Step, Body> = {
     const tokens = Math.ceil(res.lines.join('\n').length / 4);
     if (tokens > MAP_BUDGET) throw new Error(`map is ${tokens} estimated tokens, over ${MAP_BUDGET}`);
   },
+  // the requirement baseline: `record fingerprints --reqs` stamps the criteria each ticket satisfies as of this takeover on the refs rows without a
+  // stamp (an existing stamp is never overwritten; audit freshness is untouched), so `check --stale --impact` can tell a later change apart.
+  // Before `build`, so the index holds the stamps.
+  async baseline({ ctx }) {
+    if (!openStore(ctx).readKind('requirement', { defaults: false }).some((r) => typeof r.ref === 'string' && r.ref !== '')) return SKIP; // no criteria: nothing to stamp
+    const res = await run(ctx, auditCmds, 'record fingerprints', [], { reqs: true });
+    must(res, 'record fingerprints --reqs');
+    const m = /^criteria stamp added to (\d+) ticket\(s\) at \S+ \(ref [^)]*\), (\d+) already stamped/.exec(res.lines[0] ?? '');
+    return { note: `requirement baseline by record fingerprints --reqs: criteria stamp added to ${m ? m[1] : '?'} ticket(s), ${m ? m[2] : '?'} already stamped; audit freshness unchanged` };
+  },
   async 'docs-build'({ ctx }) { must(await run(ctx, docsBuildCmds, 'docs build'), 'docs-build'); },
   async report() { /* printed by the command after the loop */ },
 };
@@ -402,6 +414,31 @@ function lockHeld(e: unknown): PlangraphError | null {
   return m ? new PlangraphError('REFUSED', `another plangraph run holds the lock${m[1] ? ` (pid ${m[1]})` : ''}: wait for it`, { cause: e }) : null;
 }
 
+/** The run files (runs/<kind>/<yyyy-mm>/<h8>.jsonl) that exist before the takeover, with their rows: a step that rewrites a run kind replaces
+ *  its file by one named after the new content, so a committed file can vanish. Each step's line says how many it pruned and whether any row
+ *  was dropped, so the deletion in `git status` is explained, never silent. */
+type RunSnap = Map<string, { kind: string; rows: string[] }>;
+function snapRuns(dir: string): RunSnap {
+  const m: RunSnap = new Map();
+  for (const k of runKinds(dir)) for (const f of runFiles(dir, k)) m.set(f.rel, { kind: k, rows: f.rows.map((r) => JSON.stringify(r.row)) });
+  return m;
+}
+const RUN_NOUN: Readonly<Record<string, string>> = { findings: 'finding', learnings: 'learning', evidence: 'evidence' };
+function prunedRuns(dir: string, snap: RunSnap): string[] {
+  const gone = [...snap.keys()].filter((rel) => !fs.existsSync(path.join(dir, rel)));
+  if (!gone.length) return [];
+  const byKind = new Map<string, string[]>();
+  for (const rel of gone) { const k = (snap.get(rel) as { kind: string }).kind; byKind.set(k, [...(byKind.get(k) ?? []), rel]); }
+  const notes: string[] = [];
+  for (const [k, rels] of [...byKind].sort((a, b) => cmp(a[0], b[0]))) {
+    const now = new Set(runFiles(dir, k).flatMap((f) => f.rows.map((r) => JSON.stringify(r.row))));
+    const dropped = rels.reduce((n, rel) => n + (snap.get(rel) as { rows: string[] }).rows.filter((r) => !now.has(r)).length, 0);
+    notes.push(`pruned ${rels.length} ${RUN_NOUN[k] ?? k} file(s), ${dropped ? `${dropped} row(s) dropped` : 'superseded: every row is in the current file'}`);
+    for (const rel of rels) snap.delete(rel);
+  }
+  return notes;
+}
+
 /** Another run holding the store lock is a refusal (exit 4, wait for it), never an internal error. */
 async function takeover(ctx: Ctx, args: Args<Opts>): Promise<number> {
   try { return await takeoverRun(ctx, args); } catch (e) { throw lockHeld(e) ?? e; }
@@ -422,6 +459,7 @@ async function takeoverRun(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const firstUndone = STEPS.findIndex((s) => !state.done.includes(s));
   const start = from !== undefined ? STEPS.indexOf(from as Step) : firstUndone === -1 ? STEPS.length : firstUndone;
   const failedNow = new Set<string>();
+  const runsBefore = snapRuns(ctx.dir);
   if (!redo && from === undefined && firstUndone === -1) { // 2.7.1: nothing to run. Say so first, and refresh what a finished run left behind (the identity questions follow the people recorded since)
     say(`takeover: all steps done at ${finishedAt ?? 'an unknown time'}; use --from STEP or --redo to run again`);
     needBrain(ctx);
@@ -445,6 +483,8 @@ async function takeoverRun(ctx: Ctx, args: Args<Opts>): Promise<number> {
         if (lockHeld(e) !== null) throw e; // another run holds the store lock: not a failed step (the checkpoint needs that lock too); takeover() refuses it
         state.failed.push({ step, reason: one(e) }); failedNow.add(step); line = `${step}: failed (${one(e)})`; const d = (e as { detail?: unknown } | null)?.detail; if (typeof d === 'string' && d) detail = d; }
     }
+    const pruned = prunedRuns(ctx.dir, runsBefore);
+    if (pruned.length) line = !line ? `${step}: ok (${pruned.join('; ')})` : line.endsWith(')') ? `${line.slice(0, -1)}; ${pruned.join('; ')})` : `${line} (${pruned.join('; ')})`;
     saveCheckpoint(ctx.dir, state);
     if (line) say(line);
     if (detail) ctx.io.outBlock(fenceBlock('takeover-failure', [`${step}: ${oneLine(detail, 160)}`])); // output of the failed command: repository text, fenced
@@ -478,6 +518,6 @@ export const commands: CommandMap = {
   'setup takeover': {
     run: takeover as never, positionals: [0, 0], writes: 'text', guard: 'strict',
     options: { from: { type: 'string' }, skip: { type: 'string', multiple: true }, 'no-fetch': B, redo: B },
-    summary: '[--from STEP] [--skip STEP] [--no-fetch] [--redo]: resumable pipeline (detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, build, check, map, docs-build, report) with checkpoints in cache/takeover.json (a finished run says so and runs nothing: --from STEP or --redo run again) and a gap report of every unknown plus the questions only the owner can answer',
+    summary: '[--from STEP] [--skip STEP] [--no-fetch] [--redo]: resumable pipeline (detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, baseline, build, check, map, docs-build, report) with checkpoints in cache/takeover.json (a finished run says so and runs nothing: --from STEP or --redo run again) and a gap report of every unknown plus the questions only the owner can answer',
   },
 };

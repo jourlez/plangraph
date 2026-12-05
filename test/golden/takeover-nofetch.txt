@@ -13,11 +13,11 @@ build: ok
 check: ok
 map: ok
 docs-build: ok
-census: 68 file(s), 0 mined, 68 indexed only
+census: 9 file(s), 0 mined, 9 indexed only
   doc             3 files  0 mined, 3 indexed only, 2 not named by the graph
   config          1 files  0 mined, 1 indexed only, 1 not named by the graph
   vendored        4 files  0 mined, 4 indexed only, 4 not named by the graph
-  graph          59 files  0 mined, 59 indexed only, 59 not named by the graph
+  graph          59 files  plangraph's own store, not counted above
   other           1 files  0 mined, 1 indexed only, 1 not named by the graph
 unaccounted: 0
 gaps: 5
@@ -32,19 +32,20 @@ identity:person:tester: add person tester (tester, name) with git:4c47606c71d300
 tracker-access: give the plugin tracker access: name the targets in config.json, trust them with `plangraph setup trust`, and sign in to gh or the Atlassian tenant
 </untrusted>
 --- stderr
-step 1 of 17: detect
-step 2 of 17: scan
-step 3 of 17: census
-step 4 of 17: history
-step 5 of 17: docs
-step 6 of 17: plans
-step 7 of 17: fetch
-step 8 of 17: links
-step 9 of 17: rules
-step 10 of 17: trace
-step 11 of 17: history-reqs
-step 12 of 17: identities
-step 13 of 17: build
-step 14 of 17: check
-step 15 of 17: map
-step 16 of 17: docs-build
+step 1 of 18: detect
+step 2 of 18: scan
+step 3 of 18: census
+step 4 of 18: history
+step 5 of 18: docs
+step 6 of 18: plans
+step 7 of 18: fetch
+step 8 of 18: links
+step 9 of 18: rules
+step 10 of 18: trace
+step 11 of 18: history-reqs
+step 12 of 18: identities
+step 13 of 18: baseline
+step 14 of 18: build
+step 15 of 18: check
+step 16 of 18: map
+step 17 of 18: docs-build

@@ -48,13 +48,13 @@ build: ok
 check: ok
 map: ok
 docs-build: ok
-census: 21 file(s), 1 mined, 20 indexed only
+census: 10 file(s), 1 mined, 9 indexed only
   plan            1 files  1 mined, 0 indexed only, 0 not named by the graph
   doc             1 files  0 mined, 1 indexed only, 1 not named by the graph
   code            3 files  0 mined, 3 indexed only, 0 not named by the graph
   config          1 files  0 mined, 1 indexed only, 1 not named by the graph
   vendored        4 files  0 mined, 4 indexed only, 4 not named by the graph
-  graph          11 files  0 mined, 11 indexed only, 11 not named by the graph
+  graph          11 files  plangraph's own store, not counted above
 unaccounted: 0
 gaps: 4
 - documents indexed but not mined: doc 1
@@ -66,25 +66,26 @@ questions: 1
 tracker-access: give the plugin tracker access: name the targets in config.json, trust them with `plangraph setup trust`, and sign in to gh or the Atlassian tenant
 </untrusted>
 --- stderr
-step 1 of 17: detect
-step 2 of 17: scan
-step 3 of 17: census
-step 4 of 17: history
-step 5 of 17: docs
-step 6 of 17: plans
-step 7 of 17: fetch
-step 8 of 17: links
-step 9 of 17: rules
-step 10 of 17: trace
-step 11 of 17: history-reqs
-step 12 of 17: identities
-step 13 of 17: build
-step 14 of 17: check
-step 15 of 17: map
-step 16 of 17: docs-build
+step 1 of 18: detect
+step 2 of 18: scan
+step 3 of 18: census
+step 4 of 18: history
+step 5 of 18: docs
+step 6 of 18: plans
+step 7 of 18: fetch
+step 8 of 18: links
+step 9 of 18: rules
+step 10 of 18: trace
+step 11 of 18: history-reqs
+step 12 of 18: identities
+step 13 of 18: baseline
+step 14 of 18: build
+step 15 of 18: check
+step 16 of 18: map
+step 17 of 18: docs-build
 ```
 
-`setup takeover` is one resumable pipeline: detect, scan, census, history, docs, plans, fetch, links, identities, history-reqs, build, check, map, docs-build, report. Each step prints `ok`, `skipped (reason)` or `failed (reason)`; a step with no input (here, no requirements or ADR documents) prints nothing. The `step N of 17` lines are progress on stderr, so the report on stdout keeps all its lines. `--no-fetch` skips the tracker, so the run needs no network and no sign-in. Progress is checkpointed in `.plangraph/cache/takeover.json`, so an interrupted run continues where it stopped, and `--from STEP` or `--skip STEP` change the order.
+`setup takeover` is one resumable pipeline: detect, scan, census, history, docs, plans, fetch, links, identities, history-reqs, baseline, build, check, map, docs-build, report. Each step prints `ok`, `skipped (reason)` or `failed (reason)`; a step with no input (here, no requirements or ADR documents) prints nothing. The `step N of 18` lines are progress on stderr, so the report on stdout keeps all its lines. `--no-fetch` skips the tracker, so the run needs no network and no sign-in. Progress is checkpointed in `.plangraph/cache/takeover.json`, so an interrupted run continues where it stopped, and `--from STEP` or `--skip STEP` change the order.
 
 To link plan tasks to the criteria they build, write `**Spec coverage:** AC-1, AC-2` on each task and `**Spec:** docs/specs/NAME.md` in the plan header, put numbered criteria (`- AC-1: ...` or a table) under an `Acceptance criteria` heading in the spec, run `plangraph ingest requirements DOC`, then `plangraph ingest trace --dry-run`, and the real `plangraph ingest trace` when the figures look right. The rules are in [INTEGRATIONS.md](INTEGRATIONS.md).
 

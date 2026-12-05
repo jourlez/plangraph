@@ -37,11 +37,12 @@ async function next(ctx: Ctx, args: Args<V>): Promise<number> {
   const rows = keys.filter((k) => st.get(k)?.state === 'ready').map((k) => ({ k, owner: String(model.sched.get(k)?.owner ?? ''), sprint: Number(model.sched.get(k)?.sprint ?? 1e9), t: model.tickets.get(k)?.summary ?? '' }));
   rows.sort((a, b) => Number(Boolean(me) && b.owner === me) - Number(Boolean(me) && a.owner === me) || a.sprint - b.sprint || cmp(a.k, b.k));
   if (by !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => r.owner === by));
-  const shown = rows.slice(0, limit);
-  ctx.io.data?.({ ready: shown.map((r) => ({ key: r.k, owner: r.owner || null, own: Boolean(me) && r.owner === me })), omitted: rows.length - shown.length }, { next: [] });
+  const want = Math.min(limit, rows.length), cap = verbose(args) ? want : fits(want, SHOWN), shown = rows.slice(0, cap); // without -v the CLI prints 40 lines: the cap is applied here so the omitted line is the one that stays
+  const mark = args.values.for; // --for names the caller and marks their tasks; --by is a filter and every row it lists belongs to that person
+  ctx.io.data?.({ ready: shown.map((r) => ({ key: r.k, owner: r.owner || null, own: Boolean(mark) && r.owner === mark })), omitted: rows.length - shown.length }, { next: [] });
   if (!shown.length) { ctx.io.out('no ready task'); return 0; }
-  for (const r of shown) ctx.io.out(`${oneLine(r.k, 80)}${me && r.owner === me ? ' (yours)' : ''} ${r.owner ? ident(r.owner, 40) : 'unowned'} ${fenceInline(r.t, 60)}`);
-  if (rows.length > shown.length) ctx.io.out(`omitted ${rows.length - shown.length}, raise --limit`);
+  for (const r of shown) ctx.io.out(`${oneLine(r.k, 80)}${mark && r.owner === mark ? ' (yours)' : ''} ${r.owner ? ident(r.owner, 40) : 'unowned'} ${fenceInline(r.t, 60)}`);
+  if (rows.length > shown.length) ctx.io.out(`omitted ${rows.length - shown.length}${[limit < rows.length && limit < 200 ? 'raise --limit (up to 200)' : '', cap < want ? '-v lifts the 40-line cap' : ''].filter(Boolean).map((t, i) => `${i ? '; ' : ', '}${t}`).join('')}`);
   return 0;
 }
 

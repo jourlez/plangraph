@@ -13,7 +13,7 @@ import { buildIndex, openIndex, stampFingerprint, stampContent, sidecarsOf, INDE
 import { checkRepoPath } from '../../lib/gitsafe.ts';
 import { NODE_FLOOR, nodeSupported } from '../floor.js';
 import { claudeSnippet } from '../../lib/steer.ts';
-import { resolveTenant, loadRegistry, repoKey, approveAlias, isAliasName } from '../jira-tenant.ts';
+import { resolveTenant, loadRegistry, repoKey, approveAlias, isAliasName, fetchDecision } from '../jira-tenant.ts';
 import { siteTag } from '../../lib/tracker.ts';
 import { consentAction } from '../../lib/consent/token.ts';
 import { trustProblems } from '../../lib/fetch/trust.ts';
@@ -384,6 +384,8 @@ function doctorJira(ctx: Ctx): void {
   else cred = `NO credential bound to ${tenant}: add it to ${reg.file} or set JIRA_EMAIL__${tag} and JIRA_API_TOKEN__${tag}`;
   out(`jira: ${mode}, tenant ${tenant || '?'}${t.alias ? ` (alias ${t.alias})` : ''}, jql ${j.jql ? 'set' : 'missing'}, ${cred}`);
   if (tenant) out(`jira connector: use the Atlassian connector only if getAccessibleAtlassianResources lists ${tenant === (j.cloud_id || '').toLowerCase() ? `cloud id ${tenant}` : tenant}; otherwise use \`plangraph ingest jira pull\` (read-only) and make no Jira write`);
+  // `ingest fetch` reads the same decision (src/jira-tenant.ts fetchDecision): when it would not read this site, say so and the command that fixes it
+  try { const d = fetchDecision(committed, ctx.root, env); if (d.problem !== null && d.fix !== null) out(`jira fetch: off: ${oneLine(d.problem, 400)}; run: ${d.fix}`); } catch { /* reported above */ }
   for (const p of reg.problems) out(`warning: ${oneLine(p, 160)} (${reg.file})`);
 }
 // The index is derived and machine-local (init writes `*.sqlite` and its sidecar patterns to the plan dir's .gitignore): a committed one goes stale for everyone
