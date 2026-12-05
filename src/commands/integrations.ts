@@ -191,7 +191,7 @@ async function spTrack(ctx: Ctx, key: string, jira: string, tasks: string | unde
 const MAP_BYTES = 16 << 20, MAP_ENTRIES = 200000, SHOWN = 20;
 const groupsOf = (re: RegExp): number => (new RegExp(`${re.source}|`).exec('') as RegExpExecArray).length - 1;
 function compile(src: string, flag: string, groups: number, words: string): RegExp {
-  if (!src || src.length > 300 || !regexSafe(src)) throw usage(`${flag} is invalid or uses a construct that can backtrack for a long time`);
+  if (!src || src.length > 300 || !regexSafe(src)) throw usage(`${flag} is invalid or uses a construct that can backtrack for a long time (write a class such as [^#]+ in place of .+ before another group: ^T:([^#]+)#(\\d+)$)`);
   const re = new RegExp(src);
   if (groupsOf(re) < groups) throw usage(`${flag} needs ${words}`);
   return re;
@@ -199,7 +199,7 @@ function compile(src: string, flag: string, groups: number, words: string): RegE
 async function spTrackMap(ctx: Ctx, v: { 'track-map': string; 'id-pattern'?: string; 'epic-pattern'?: string; write?: boolean; tasks?: string; track?: string }, positionals: readonly string[]): Promise<void> {
   if (positionals.length) throw usage('--track-map takes no ticket and no PLAN: plangraph record link plan --track-map FILE --id-pattern RE [--epic-pattern RE] [--write]');
   if (v.tasks !== undefined || v.track !== undefined) throw usage('--track-map cannot be combined with --tasks or --track');
-  if (v['id-pattern'] === undefined) throw usage('--track-map needs --id-pattern RE (group 1 is the plan slug, group 2 the task id of an id in the file, for example ^T:(.+)#(\\d+)$)');
+  if (v['id-pattern'] === undefined) throw usage('--track-map needs --id-pattern RE (group 1 is the plan slug, group 2 the task id of an id in the file, for example ^T:([^#]+)#(\\d+)$)');
   const id = compile(v['id-pattern'], '--id-pattern', 2, 'two capture groups: the plan slug and the task id'), epic = v['epic-pattern'] === undefined ? undefined : compile(v['epic-pattern'], '--epic-pattern', 1, 'one capture group: the plan slug');
   needBrain(ctx);
   const file = spFile(ctx, v['track-map'], 'track map');
