@@ -87,12 +87,14 @@ function spRepo() {
 test('sp-ingest without a ledger says so plainly: no impl_status set, or how many previous ones were kept; checkboxes are never progress', () => {
   const root = spRepo();
   let r = run(root, { HOME: root }, 'ingest', 'plan', PLAN_REL); assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, 'ingested sp:2026-11-20-widget-export: 3 tasks, 2 edges, 4 findings\n'); // the ledger line is for -v or a named --ledger
+  r = run(root, { HOME: root }, 'ingest', 'plan', PLAN_REL, '-v'); assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, 'ingested sp:2026-11-20-widget-export: 3 tasks, 2 edges, 4 findings, 0 statuses from ledger (no ledger found: no impl_status set; plan checkboxes are never read as progress)\n');
   put(root, `.superpowers/sdd/${SLUG}/progress.md`, ID(PLAN_REL) + DONE1); put(root, `.superpowers/sdd/${SLUG}/plan-path`, PLAN_REL + '\n');
   r = run(root, { HOME: root }, 'ingest', 'plan', PLAN_REL); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^ingested [^\n]*, 1 statuses from ledger\n$/);
   fs.rmSync(path.join(root, '.superpowers'), { recursive: true }); // 7.x deletes the workspace after a clean final review
-  r = run(root, { HOME: root }, 'ingest', 'plan', PLAN_REL); assert.equal(r.status, 0, r.stderr);
+  r = run(root, { HOME: root }, 'ingest', 'plan', PLAN_REL, '-v'); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /0 statuses from ledger \(no ledger found: kept the previous impl_status of 3 tasks; plan checkboxes are never read as progress\)\n$/);
   r = run(root, { HOME: root }, 'ingest', 'plan', PLAN_REL, '--ledger', 'none'); assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /\(--ledger none: kept the previous impl_status of 3 tasks; plan checkboxes are never read as progress\)\n$/);

@@ -13,6 +13,15 @@ export type CardModel = Pick<Model, 'tickets' | 'edges' | 'sched' | 'config'> & 
 
 export const CARD_BUDGET = 250;
 
+/** A plan epic id whose slug was shortened (lib/integrations/superpowers.ts planSlug: the first 38 characters of a long plan name, `-` and 8 hex digits of its hash). */
+const SHORTENED_EPIC = /^sp:[^/\s]{29,}-([0-9a-f]{8})$/;
+/** How a person is shown a plan epic whose id was shortened: `sp:...-65ce261d (Plan title)`, since the id alone no longer says which plan it is. The id stays what is stored and
+ * what commands take; this is a label to read. `title` is the epic's title already made safe by the caller (fenced inline or one line). null when the id was not shortened or has no title: print the id as before. */
+export function epicLabel(id: string, title: string): string | null {
+  const m = SHORTENED_EPIC.exec(id);
+  return m && title ? `sp:...-${m[1]} (${title})` : null;
+}
+
 // Token estimate used everywhere in the project: ceil(chars / 4). A convention, not a tokenizer: the real count of the current Claude
 // tokenizer is UNVERIFIED for this output (test/token-calibration.json keeps factor 1.0 until count_tokens is run; docs/TOKENS.md).
 /** Characters per token. 4 until `countTokens` in evals/ab/run.ts (EVAL_LIVE, owner API key) measures the real value; then set it here from `calibrate`. */

@@ -410,6 +410,9 @@ async function readyBulk(ctx: Ctx, args: Args<ReadyValues>, R: typeof import('..
     const fin = s.ready.filter((k) => fl.get(k)?.state === 'done'), held = s.ready.filter((k) => fl.has(k) && !fin.includes(k));
     s.ready = s.ready.filter((k) => !fl.has(k)); s.done = [...s.done, ...fin].sort(); s.notReady = [...s.notReady, ...held].sort();
   }
+  const tdone = s.ready.length ? await trackerDoneOpen(ctx) : new Map<string, { xid: string; status: string }>(); // the tracker closed it while the plan has it open: not offered, as `ticket KEY` says (trackerDoneText)
+  const skipped = s.ready.filter((k) => tdone.has(k)).length;
+  if (skipped) s.ready = s.ready.filter((k) => !tdone.has(k));
   const head = [owner === undefined ? '' : w(owner, 60), sprintN === undefined ? '' : `S${sprintN}`].filter(Boolean).join(' ');
   const verb = verbose(args), list = (ks: string[], n: number) => `${ks.slice(0, n).map((k) => w(k, 120)).join(' ')}${ks.length > n ? ` +${ks.length - n} more` : ''}`;
   const verdictOf = (k: string) => w(model.tickets.get(k)?.verdict ?? '');
@@ -419,7 +422,7 @@ async function readyBulk(ctx: Ctx, args: Args<ReadyValues>, R: typeof import('..
     counts: { ready: s.ready.length, done: s.done.length, notReady: s.notReady.length, waiting: s.waiting.length, openItems: s.blocked.length, verdict: s.verdict.length },
     ready: J(s.ready).map((k) => w(k, 120)), done: J(s.done).map((k) => w(k, 120)), notReady: J(s.notReady).map((k) => w(k, 120)), waiting: J(s.waiting).map((k) => w(k, 120)),
     openItems: J(s.blocked).map((b: { key: string; kinds: string[] }) => ({ key: w(b.key, 120), kinds: b.kinds.map((x) => w(x)) })), verdict: J(s.verdict).map((k) => ({ key: w(k, 120), verdict: verdictOf(k) })),
-    statuses: snap ? 'jira snapshot' : 'last build',
+    statuses: snap ? 'jira snapshot' : 'last build', ...(skipped ? { trackerDone: skipped } : {}),
   };
   const next = nextList([s.ready.length ? nextCommand(['ticket', [s.ready[0]]]) : null, s.notReady.length ? nextCommand(['ticket', [s.notReady[0]]]) : null]);
   if (!s.keys.length) { out(`${head}: no placed tickets`); ctx.io.data?.(data, { next: [] }); return 1; }
@@ -428,6 +431,7 @@ async function readyBulk(ctx: Ctx, args: Args<ReadyValues>, R: typeof import('..
   out(`ready: ${s.ready.length ? list(s.ready, verb ? BULK.readyV : BULK.ready) : 'none'}`);
   for (const [n, ks] of groups) out(`${n} (${ks.length}): ${list(ks, verb ? BULK.exV : BULK.ex)}`);
   if (verb && s.done.length) out(`done (${s.done.length}): ${list(s.done, BULK.exV)}`);
+  if (skipped) out(`${skipped} tracker-Done task(s) not listed: run check --drift`);
   if (verb || !snap) out(snap ? '(statuses from the Jira snapshot given)' : '(statuses as of the last build: pass --jira snapshot.json for live ones)');
   ctx.io.data?.(data, { next });
   return s.ready.length ? 0 : 1;

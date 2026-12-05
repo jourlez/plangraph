@@ -77,6 +77,20 @@ export function didYouMean(name: unknown, known: Iterable<string>): string | nul
   return best;
 }
 
+/** 1.x command names that are not commands since 2.0 (no alias), each with where it went: the text after the name. Single-token names with one new home (the migration table of CHANGELOG 2.0.0). */
+const RETIRED: Readonly<Record<string, string>> = Object.freeze({
+  __proto__: null as never,
+  chain: 'is part of ticket: plangraph ticket KEY', neighbors: 'is part of graph: plangraph graph KEY', ready: 'is part of ticket: plangraph ticket KEY (many tickets: plangraph status --ready)',
+  context: 'is part of ticket: plangraph ticket KEY', map: 'is now status: plangraph status', blockers: 'is now status --blockers: plangraph status --blockers',
+  findings: 'is now status --findings: plangraph status --findings', sprint: 'is now status --sprint: plangraph status --sprint N', person: 'is now status --person: plangraph status --person NAME',
+  rules: 'is now status --rules: plangraph status --rules', verify: 'is now check --independent: plangraph check --independent', stale: 'is now check --stale: plangraph check --stale',
+  simulate: 'is now forecast --risk: plangraph forecast --risk', whatif: 'is now try: plangraph try KEY', sync: 'is now check --drift: plangraph check --drift',
+});
+/** What a retired 1.x command name became (`chain is part of ticket: plangraph ticket KEY`), or null for any other name. */
+export function retiredCommand(name: unknown): string | null {
+  return typeof name === 'string' && Object.hasOwn(RETIRED, name) ? `${name} ${RETIRED[name]}` : null;
+}
+
 // A `plangraph ...` command quoted in backticks in one of our own hints (hints are fixed strings, never data): plain string scan, no regex.
 function commandIn(hint: unknown): string | null {
   const s = String(hint ?? ''); const i = s.indexOf('`plangraph ');

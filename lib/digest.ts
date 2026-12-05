@@ -3,7 +3,7 @@
 // No clock (cache age is an input), no I/O, no console. Lead with what an agent cannot discover from the repo: owners and teams,
 // requirement counts, decisions, epic progress, hotspots, freshness. Every piece of free text (summaries, titles, commands, names)
 // is fenced inline; a bare id that is not a plain token is fenced too, so no instruction can appear unfenced.
-import { estTokens, clean, budget } from './render.ts';
+import { estTokens, clean, budget, epicLabel } from './render.ts';
 import { fenceInline } from './sanitize.ts';
 import { isClosed } from './frozen.ts';
 import { nodeUri } from './graph/uri.ts';
@@ -87,7 +87,7 @@ export function buildMap(model: Model, { maxTokens = MAP_BUDGET, extras = {}, fr
   const ep = new Map<string, { n: number; done: number }>();
   for (const t of model.tickets.values()) { if (typeof t.epic !== 'string' || t.epic === '') continue; const e = ep.get(t.epic) ?? { n: 0, done: 0 }; e.n++; if (isClosed(model, t.key)) e.done++; ep.set(t.epic, e); }
   const epics = [...ep].sort((a, b) => b[1].n - a[1].n || cmp(a[0], b[0]));
-  if (epics.length) add(3, 'epics: ' + more(epics.map(([e, v]) => `${idTxt(e)} ${v.done}/${v.n}`), 5));
+  if (epics.length) add(3, 'epics: ' + more(epics.map(([e, v]) => `${epicLabel(e, fi(model.tickets.get(e)?.summary ?? '', 60)) ?? (e.length <= 60 && /^[\w.:\/@-]+$/.test(e) ? e : idTxt(e))} ${v.done}/${v.n}`), 5));
 
   const hot = mods.filter((m) => m.hotspot === true).sort((a, b) => (b.churn ?? 0) - (a.churn ?? 0) || cmp(a.repo, b.repo) || cmp(a.path, b.path)).slice(0, 5);
   for (const m of hot) add(4, `hot ${idTxt(m.repo)}:${idTxt(m.path)} churn ${m.churn ?? 0}${m.bus1 ? ' bus1' : ''}`);
@@ -150,7 +150,8 @@ export function buildContext(model: Model, target: string | null, { maxTokens = 
   const lines: Line[] = []; const add = (p: number, text: string) => lines.push({ p, text });
   const pl = model.sched.get(target);
   const owner = pl?.owner || '', sprint = pl?.sprint;
-  add(0, `context ${idTxt(target)} ${fi(t.summary ?? '', 60)} | ${owner ? 'owner ' + idTxt(owner) : 'unowned'} | ${Number.isInteger(sprint) ? 'S' + sprint : 'unplaced'}${typeof t.sp === 'number' ? ` | ${t.sp}sp` : ''}`);
+  const epicName = epicLabel(target, fi(t.summary ?? '', 60)); // a plan epic with a shortened id: the label carries the title
+  add(0, `context ${epicName ?? `${idTxt(target)} ${fi(t.summary ?? '', 60)}`} | ${owner ? 'owner ' + idTxt(owner) : 'unowned'} | ${Number.isInteger(sprint) ? 'S' + sprint : 'unplaced'}${typeof t.sp === 'number' ? ` | ${t.sp}sp` : ''}`);
   const blockers = (model.prods.get(target) ?? []).filter((k) => !isClosed(model, k));
   add(1, 'blockers: ' + (blockers.length ? more(blockers.map(idTxt), 5) : 'none'));
 
