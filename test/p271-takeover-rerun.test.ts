@@ -39,7 +39,7 @@ test('item 1: a finished takeover prints the all-done line first, refreshes the 
   const redo = await run(d, ['setup', 'takeover', '--no-fetch', '--redo']);
   assert.equal(redo.code, 0, text(redo) + redo.err.join('\n'));
   assert.ok(!text(redo).includes('all steps done'));
-  assert.equal(redo.err.filter((l) => /^step \d+ of 17: /.test(l)).length, 16, 'every step but the report runs');
+  assert.equal(redo.err.filter((l) => /^step \d+ of 18: /.test(l)).length, 17, 'every step but the report runs');
   assert.equal((await run(d, ['setup', 'takeover', '--no-fetch', '--redo', '--from', 'docs'])).code, 2, '--redo with --from is a usage error');
 });
 

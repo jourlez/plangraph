@@ -310,10 +310,13 @@ export function computeStale(model: StaleModel, refs: readonly PlanRecord[] | nu
 }
 
 // Fresh fingerprints for `keys` (default: all stale keys that have a refs row). Returns {rows, updated, skipped}; rows sorted by key, canonical field order.
-export function refsUpdate(model: StaleModel, refs: readonly PlanRecord[] | null | undefined, deps: StaleDeps, opts: StaleOpts = {}, keys: string[] | null = null): RefsUpdateResult {
+// reqsOnly (`record fingerprints --reqs`): no ticket is marked re-audited; only the rows without `fp_reqs` get the criteria stamp (the requirement
+// baseline), every other field and every existing stamp kept. With keys, only those rows.
+export function refsUpdate(model: StaleModel, refs: readonly PlanRecord[] | null | undefined, deps: StaleDeps, opts: StaleOpts = {}, keys: string[] | null = null, reqsOnly = false): RefsUpdateResult {
   refs = refs || model.refs || [];
   const a = analyze(model, refs as readonly RefsRow[], deps, opts); // refs rows passed lib/schema's refs check on load
-  const want = keys ? new Set(keys) : new Set(computeStale(model, refs, deps, opts).stale.map((s) => s.key));
+  const want = reqsOnly ? new Set<string>() : keys ? new Set(keys) : new Set(computeStale(model, refs, deps, opts).stale.map((s) => s.key));
+  const alone = reqsOnly ? (k: string): boolean => !keys || keys.includes(k) : (): boolean => !keys; // the rows the stamp alone may be added to
   const updated: string[] = [], skipped: string[] = [], stamped: string[] = [];
   const ORDER = ['key', 'plans', 'files', 'fp_files', 'jira_updated', 'fp_links', 'rules', 'fp_prods', 'audited_at'];
   const rows = [...a.rows.keys()].sort(lt).map((k) => {
@@ -321,7 +324,7 @@ export function refsUpdate(model: StaleModel, refs: readonly PlanRecord[] | null
     if (!want.has(k)) {
       // a row stamped before 2.4.0 has no `fp_reqs`: it is never stale for reqs, so `record fingerprints` adds the stamp alone (nothing else changes)
       const now = (a.fps.get(k) as TicketFingerprint).fp_reqs; // every row was fingerprinted in analyze
-      if (keys || now === undefined || r.fp_reqs !== undefined) return r; // `now` is set exactly when reqs are checked
+      if (!alone(k) || now === undefined || r.fp_reqs !== undefined) return r; // `now` is set exactly when reqs are checked
       stamped.push(k);
       const o: Record<string, unknown> = {}; for (const f of ORDER) if (f in r) o[f] = r[f]; for (const f of [...Object.keys(r), 'fp_reqs'].sort(lt)) if (!(f in o)) o[f] = f === 'fp_reqs' ? now : r[f];
       return o as RefsRow; // a key-ordered copy of r with the stamp
@@ -334,7 +337,7 @@ export function refsUpdate(model: StaleModel, refs: readonly PlanRecord[] | null
     const o: Record<string, unknown> = {}; for (const f of ORDER) if (f in out) o[f] = out[f]; for (const f of Object.keys(out).sort(lt)) if (!(f in o)) o[f] = out[f];
     return o as RefsRow; // a key-reordered copy of out
   });
-  for (const k of want) if (!a.rows.has(k)) skipped.push(k);
+  for (const k of reqsOnly ? keys ?? [] : want) if (!a.rows.has(k)) skipped.push(k);
   return { rows, updated, skipped: skipped.sort(lt), stamped };
 }
 

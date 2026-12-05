@@ -73,7 +73,7 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
   }
   if (!args.values.impact) return 0;
   if (specsChanged.length) return specsChangedLines(ctx, specsChanged); // criteria under new ids cannot be compared with their stamps
-  // --impact: the change-impact report, read-only. Exit 1 when a ticket needs review (a negative answer a CI job can gate on), 0 when none does
+  // --impact: the change-impact report, read-only. Exit 1 when a ticket needs review (a negative answer a CI job can gate on) or no ticket has a criteria stamp (nothing can be told apart), 0 when none needs review
   const { changeImpact } = await import('../../lib/impact.ts'), { impactLines } = await import('./impact-io.ts');
   const report = changeImpact({ refs: model.refs as unknown as Record<string, unknown>[], requirements: reqRows, links: linkRows, xrefs: xrefRows, epicOf: (k) => model.tickets.get(k)?.epic || undefined, consumers: (k) => model.cons.get(k) ?? [] }); // refs rows passed lib/schema's refs check on load; cons leaves ignored link kinds out
   const { ticketFactsOf } = await import('./tracker-obs.ts');
@@ -93,16 +93,24 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
   if (untracked.length > 20) shown.push(`not tracked: ... ${untracked.length - 20} more changed spec line(s)`);
   if (shown.length) ctx.io.outBlock(shown);
   ctx.io.data?.({ lines: [...lines, ...out.head, ...out.block, ...out.tail, ...shown], impact: out.data }, { next: [] }); // `lines` as without --impact, plus the new `impact` object
-  return report.tickets.length ? 1 : 0;
+  return !report.stamped || report.tickets.length ? 1 : 0; // no stamp at all: the question cannot be answered, and an exit 0 would read as an all-clear
 }
-async function refsUpdate(ctx: Ctx, args: Args<StaleValues>): Promise<number> {
+async function refsUpdate(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean }>): Promise<number> {
   const keys = args.positionals.filter(isTicketKey);
   // keys given but none is a ticket key: an error with nothing written, never "all tickets" (an empty list means all only when no key was given)
   if (args.positionals.length && !keys.length) throw usage(noKeys(args.positionals.length));
   const { S, model, ref, deps, sopts, specsChanged } = await staleSetup(ctx, args);
   if (specsChanged.length) return specsChangedLines(ctx, specsChanged); // stamping now would record the old ids: nothing written
   let r: ReturnType<typeof S.refsUpdate>, commit: string;
-  try { commit = deps.commit(ref); r = S.refsUpdate(model, model.refs, deps, { ...sopts, commit }, keys.length ? keys : null); } catch (e) { gitErrors(e); }
+  const reqsOnly = Boolean(args.values.reqs);
+  try { commit = deps.commit(ref); r = S.refsUpdate(model, model.refs, deps, { ...sopts, commit }, keys.length ? keys : null, reqsOnly); } catch (e) { gitErrors(e); }
+  if (reqsOnly) { // the requirement baseline alone: audit freshness untouched, an existing stamp never overwritten
+    if (r.stamped.length) openStore(ctx).writeKind('ref', r.rows, { precheck: true });
+    const had = (model.refs ?? []).filter((x) => (x as { fp_reqs?: unknown }).fp_reqs !== undefined).length;
+    ctx.io.out(`criteria stamp added to ${r.stamped.length} ticket(s) at ${oneLine(commit, 64)} (ref ${oneLine(ref, 200)}), ${had} already stamped; audit freshness unchanged${r.stamped.length ? '; run `plangraph maintain build`' : ''}`);
+    if (r.skipped.length) ctx.io.out(`no refs row: ${r.skipped.slice(0, 20).map((x) => oneLine(x, 80)).join(' ')}${r.skipped.length > 20 ? ` +${r.skipped.length - 20} more` : ''}`);
+    return 0;
+  }
   openStore(ctx).writeKind('ref', r.rows, { precheck: true });
   const first = r.stamped.length; // rows stamped before 2.4.0 that only got their first criteria stamp (nothing else in them changed)
   ctx.io.out(`refs.jsonl updated for ${r.updated?.length ?? keys.length ?? '?'} tickets at ${oneLine(commit, 64)} (ref ${oneLine(ref, 200)})${first ? `, criteria stamp added to ${first} more` : ''}; run \`plangraph maintain build\``);
@@ -136,6 +144,9 @@ async function jiraPull(ctx: Ctx, args: Args<{ out?: string; full?: boolean }>):
   ctx.io.out(r.summary);
   if (!r.ok) return 2; // never write a partial snapshot
   writeOutput(out, snapshotToJsonl(r.snapshot));
+  // what the snapshot keeps, so nobody reads a missing sprint or story point as "none": those come from `ingest fetch` (cache/jira.jsonl)
+  const sprints = r.snapshot.issues.some((i) => i.sprint !== undefined), points = r.snapshot.issues.some((i) => i.story_points !== undefined);
+  ctx.io.out(`snapshot fields: key, summary, status, assignee, updated, resolutiondate, issuelinks${sprints ? ', sprint' : ''}${points ? ', story points' : ''}${sprints && points ? '' : `; ${[sprints ? '' : 'sprint', points ? '' : 'story points'].filter(Boolean).join(' and ')} come from plangraph ingest fetch (cache/jira.jsonl)`}; plangraph ingest saved --sys jira FILE reads this snapshot into that cache`);
   return 0;
 }
 async function jiraImport(ctx: Ctx, args: Args<{ out?: string }>): Promise<number> {
@@ -280,7 +291,7 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
 const B = { type: 'boolean' }, S = { type: 'string' };
 export const commands: CommandMap = {
   stale: { run: stale, positionals: [0, 0], options: { ref: S, jira: S, list: B, full: B, impact: B }, summary: 'which verdicts no longer match their inputs (plan text, files, Jira, links, rules)' },
-  'record fingerprints': { run: refsUpdate, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { ref: S, jira: S, full: B }, summary: 'record fresh input fingerprints in refs.jsonl (all tickets, or the keys given)' },
+  'record fingerprints': { run: refsUpdate, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { ref: S, jira: S, full: B, reqs: B }, summary: 'record fresh input fingerprints in refs.jsonl (all tickets, or the keys given); --reqs: only the criteria stamp on rows without one' },
   units: { run: units, positionals: [0, 0], writes: 'file', options: { keys: S, 'keys-file': S, stale: B, jira: S, ref: S, full: B, size: { type: 'integer', min: 1, max: 1000 }, text: S, out: S, 'tokens-per-unit': { type: 'integer', min: 0, max: 100000000 } }, summary: 'audit units (bundles plus input lists) for agents' },
   bundle: { run: bundle, positionals: [0, Infinity], guard: 'none', options: { ref: S, text: S }, summary: 'one ticket per section: row, plan task text, needs with positions, findings, Jira text' },
   'ingest jira pull': { run: jiraPull, positionals: [0, 0], writes: 'file', guard: 'none', options: { out: S, full: B }, summary: 'read-only Jira snapshot (delta by default; credentials from env, 1Password or keychain)' },

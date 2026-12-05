@@ -48,7 +48,7 @@ export const impact = defineGenerator({
   ].filter((x) => x !== '')),
   view: (d) => {
     if (d.kind === 'none') return ['No requirement changed since the tickets that satisfy it were last stamped with `plangraph record fingerprints`: there is no ticket to review.'];
-    if (d.kind === 'unstamped') return ['No ticket has a criteria stamp yet, so a changed requirement cannot be told apart from an unchanged one: run `plangraph record fingerprints` first (after that, this page lists the requirements that change and the tickets to review).'];
+    if (d.kind === 'unstamped') return ['No ticket has a criteria stamp yet, so a changed requirement cannot be told apart from an unchanged one: run `plangraph record fingerprints --reqs` first (it stamps the requirement baseline only; after that, this page lists the requirements that change and the tickets to review).'];
     const n = d.counts, also = [n.added ? `${n.added} newly linked` : '', n.unlinked ? `${n.unlinked} no longer linked` : '', n.removed ? `${n.removed} removed` : '', n.notKept ? `criteria changed (ids not kept) on ${n.notKept} ticket(s)` : ''].filter(Boolean);
     const out = [`${n.changed} changed requirement(s), ${n.tickets} ticket(s) to review, ${n.downstream} downstream ticket(s) that may need adjusting (up to ${n.depth} levels)${also.length ? `; also ${also.join(', ')}` : ''}.`, '', 'A changed requirement is normal work: review the tickets below, update or replan them, then mark them reviewed. plangraph changes nothing in a tracker.', ''];
     const table = (title: string, note: string, cs: typeof d.changed, total: number): void => {

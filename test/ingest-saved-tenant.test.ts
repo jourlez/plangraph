@@ -55,9 +55,9 @@ test('no cached alias and no config tenant prints the exact command', () => {
   assert.ok((r.stdout + r.stderr).includes('plangraph ingest saved --sys jira FILE --tenant ALIAS (or set jira.tenant in config.json)'));
 });
 
-test('a .jsonl input names the expected format', () => {
+test('the fetch cache as input is refused: it already is what ingest saved writes', () => {
   const d = repo(); seed(d, 'eco');
   const r = run(d, ['ingest', 'saved', '--sys', 'jira', '.plangraph/cache/jira.jsonl']);
   assert.equal(r.status, 2);
-  assert.ok((r.stdout + r.stderr).includes('the input must be a Jira issue export JSON ({issues:[...]}), not the fetch cache'));
+  assert.ok((r.stdout + r.stderr).includes('is the fetch cache (one observation per line): it already is what ingest saved writes'));
 });
