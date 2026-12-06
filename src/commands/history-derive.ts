@@ -54,9 +54,7 @@ export function derivedSprints(ctx: Ctx, from: HistorySource | undefined, only?:
 const sprintOf = (line: string): number | null => { try { const r = JSON.parse(line) as { sprint?: unknown }; return Number.isInteger(r?.sprint) ? r.sprint as number : null; } catch { return null; } };
 
 /** The stored row's own values for the dry run (`planned 10, done 8`; a field the row lacks says so), so the owner sees what --overwrite would replace. */
-const storedOf = (line: string): string => {
-  try { const r = JSON.parse(line) as { planned?: unknown; done?: unknown }, f = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? String(x) : 'none'); return `planned ${f(r.planned)}, done ${f(r.done)}`; } catch { return 'unreadable'; }
-};
+const storedOf = (line: string): string => { const r = JSON.parse(line) as { planned?: unknown; done?: unknown }; return `planned ${String(r.planned)}, done ${String(r.done)}`; }; // the line is one the sprint match above already parsed
 
 function recordHistory(ctx: Ctx, args: Args<{ write?: boolean; overwrite?: boolean; from?: string; 'tracker-sprint'?: string[] }>): number {
   const v = args.values, out = ctx.io.out;
