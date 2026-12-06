@@ -3,7 +3,7 @@
 // is written. Tracker text (the real assignee, status, sprint) is untrusted and is printed inside a fence, never on a finding line.
 import { ident, oneLine } from '../../lib/sanitize.ts';
 import { PlangraphError } from '../errors.ts';
-import { fenceBlock, identityMapOf, usage, verbose } from './shared.ts';
+import { aliasSites, fenceBlock, identityMapOf, usage, verbose } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -27,7 +27,7 @@ async function driftInput(ctx: Ctx): Promise<import('../../lib/graph/drift.ts').
     edges: all('SELECT consumer, producer FROM edge'),
     xrefs: all('SELECT "type", "id", sys, xid FROM xref'),
     obs: all('SELECT sys, xid, "type", fields, links, seen FROM obs'),
-    closed: closedStatuses(ctx.config()), staleDays, today: isoDay(ctx.now()), identities,
+    closed: closedStatuses(ctx.config()), staleDays, today: isoDay(ctx.now()), identities, sites: aliasSites(ctx),
   };
 }
 /** The plan tasks whose tracker issue is closed while the plan still has them open (the DRIFT_DONE findings of `check --drift`), by plan key:
@@ -45,9 +45,9 @@ export const trackerDoneText = (d: { xid: string; status: string }): string => `
 
 async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   if (!args.values.plan) throw usage('usage: plangraph check --drift');
-  const { drift, coverage } = await import('../../lib/graph/drift.ts');
+  const { drift, coverage, collapseSites } = await import('../../lib/graph/drift.ts');
   const input = await driftInput(ctx);
-  const found = drift(input), cov = coverage(input);
+  const found = drift(input), cov = coverage(input), same = collapseSites(input.obs, input.sites);
   const counts: Record<string, number> = {};
   for (const f of found) counts[f.code] = (counts[f.code] ?? 0) + 1;
   const push = found.filter((f) => PUSH_OF[f.code] && f.ext !== undefined && f.sys.startsWith('jira'));
@@ -60,6 +60,7 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
     counts, coverage: cov.map((c) => ({ ...c, sys: oneLine(c.sys, 60), byStatus: Object.fromEntries(Object.entries(c.byStatus).slice(0, MAX_STATUSES).map(([k, n]) => [oneLine(k, 40), n])) })), truncated: Math.max(0, found.length - MAX_JSON), push: push.slice(0, MAX_JSON).map((f) => ({ xid: oneLine(f.xid, 60), field: PUSH_OF[f.code], value: oneLine(f.plan ?? '', 60) })),
   }, { next: [] });
   // what the fetch holds against the plan: counts only (a fetched issue with no plan ticket is not drift); the tracker's status words are fenced
+  const printSameSite = (): void => { if (same.copies) ctx.io.out(`${same.copies} cached row(s) repeat an issue held under another label of the same Jira site (${same.labels.map((l) => ident(l, 60)).join(', ')}): drift reads the newest copy once; plangraph ingest drop --sys LABEL removes the old label's rows`); };
   const printCoverage = (): void => {
     for (const c of cov) {
       ctx.io.out(`${oneLine(c.sys, 60)}: ${c.fetched} fetched, ${c.linked} linked to a plan ticket, ${c.fetchedOnly} fetched only, ${c.linkedNotFetched} plan xref(s) not fetched; ${c.tasksWithoutKey} plan task(s) with no Jira key`);
@@ -71,7 +72,7 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   const printTrackerOnly = (): void => {
     for (const c of cov) if (c.fetchedOnly > 0) ctx.io.out(`TRACKER_ONLY ${oneLine(c.sys, 60)}: ${c.fetchedOnly} tracker issues have no plan task, e.g. ${c.fetchedOnlyKeys.map((k) => ident(k, 60)).join(', ')}`);
   };
-  if (!found.length) { ctx.io.out('no drift'); printCoverage(); printTrackerOnly(); return 0; }
+  if (!found.length) { ctx.io.out('no drift'); printSameSite(); printCoverage(); printTrackerOnly(); return 0; }
   const cap = verbose(args) ? MAX_LINES_V : MAX_LINES, shown = found.slice(0, cap);
   // the summary comes first: the output is bounded to 40 lines in all (src/cli.ts), so a line after a long list is a line nobody sees, and this one says how much is not listed
   ctx.io.out(`${found.length} drift finding(s): ${Object.entries(counts).map(([c, n]) => `${c} ${n}`).join(', ')}${found.length > shown.length ? `; listing ${shown.length}, ${verbose(args) ? 'the most -v lists' : '-v lifts the cap'}, --json lists all` : ''}`);
@@ -83,6 +84,7 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   const pushed = push.slice(0, MAX_PUSH);
   if (pushed.length) { ctx.io.out('push list (apply after approval):'); for (const f of pushed) ctx.io.out(pushLine(f)); }
   if (push.length > pushed.length) ctx.io.out(`truncated ${push.length - pushed.length} push line(s)`);
+  printSameSite();
   printCoverage();
   printTrackerOnly();
   return 1; // a drift finding is a negative answer: exit 1

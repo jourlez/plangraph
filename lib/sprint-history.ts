@@ -14,22 +14,38 @@ const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 /** Story points of a cache field or a ticket size: a number >= 0, else null (unsized). */
 const points = (v: unknown): number | null => { const s = typeof v === 'number' ? String(v) : str(v), x = Number(s); return s !== '' && Number.isFinite(x) && x >= 0 ? x : null; };
 
-/** Per closed sprint of the tracker cache: every ticket counts in `planned`, a ticket whose status is in `closed` also in `done`.
- *  The one aggregation of `status --velocity` and `record history`. closedSprints: observations in a closed sprint; unnumbered: finished ones whose sprint name has no number. */
-export function trackerSprints(fieldsOf: Iterable<Record<string, unknown>>, closed: ReadonlySet<string>): { sprints: Map<number, SprintFact & { doneTickets: number }>; closedSprints: number; unnumbered: number } {
-  const sprints = new Map<number, SprintFact & { doneTickets: number }>();
+/** One closed sprint of the tracker: `id` is the tracker's own sprint id (null when the cache row carries none). */
+export interface TrackerSprint extends SprintFact { doneTickets: number; id: string | null }
+/** The id of the sprint a cache row's `sprint_name` and `sprint_state` describe: the LAST id of the `sprint` field (it lists every sprint the ticket was in, oldest first). */
+function trackerSprintId(f: Record<string, unknown>): string | null {
+  const id = String(f.sprint ?? '').split(',').pop()?.trim() ?? '';
+  return /^\d{1,12}$/.test(id) ? id : null;
+}
+
+/** Per closed tracker sprint: every ticket counts in `planned`, a ticket whose status is in `closed` also in `done`. The one aggregation of `status --velocity` and
+ *  `record history`. A tracker sprint is its tracker id: two boards each have a "Sprint 1" with their own tickets, and those are two sprints, never one summed number.
+ *  `all` lists every closed tracker sprint; `sprints` only the sprint numbers one tracker sprint holds (a number held by several goes to `ambiguous`, never merged).
+ *  `only` (tracker sprint ids) keeps just those sprints. closedSprints: observations in a closed sprint; unnumbered: finished ones whose sprint name has no number. */
+export function trackerSprints(fieldsOf: Iterable<Record<string, unknown>>, closed: ReadonlySet<string>, only?: ReadonlySet<string>): { sprints: Map<number, TrackerSprint>; ambiguous: Map<number, TrackerSprint[]>; all: TrackerSprint[]; closedSprints: number; unnumbered: number } {
+  const groups = new Map<string, TrackerSprint>();
   let closedSprints = 0, unnumbered = 0;
   for (const f of fieldsOf) {
     if (str(f.sprint_state) !== 'closed') continue;
+    const id = trackerSprintId(f);
+    if (only && (id === null || !only.has(id))) continue;
     closedSprints++;
     const isDone = closed.has(str(f.status)), n = sprintNumber(str(f.sprint_name));
     if (n === null) { if (isDone) unnumbered++; continue; }
-    const row = sprints.get(n) ?? { sprint: n, planned: 0, done: 0, doneUnsized: 0, doneTickets: 0, source: 'tracker' as const }, p = points(f.story_points);
+    const k = `${n}\0${id ?? ''}`, row = groups.get(k) ?? { sprint: n, planned: 0, done: 0, doneUnsized: 0, doneTickets: 0, source: 'tracker' as const, id }, p = points(f.story_points);
     if (p !== null) row.planned += p;
     if (isDone) { row.doneTickets++; if (p === null) row.doneUnsized++; else row.done += p; }
-    sprints.set(n, row);
+    groups.set(k, row);
   }
-  return { sprints, closedSprints, unnumbered };
+  const all = [...groups.values()].sort((a, b) => a.sprint - b.sprint || Number(a.id ?? 0) - Number(b.id ?? 0)), byNumber = new Map<number, TrackerSprint[]>();
+  for (const g of all) byNumber.set(g.sprint, [...(byNumber.get(g.sprint) ?? []), g]);
+  const sprints = new Map<number, TrackerSprint>(), ambiguous = new Map<number, TrackerSprint[]>();
+  for (const [n, g] of byNumber) if (g.length === 1) sprints.set(n, g[0] as TrackerSprint); else ambiguous.set(n, g);
+  return { sprints, ambiguous, all, closedSprints, unnumbered };
 }
 
 /** A sprint with both dates (YYYY-MM-DD), as the sprint table holds them. */

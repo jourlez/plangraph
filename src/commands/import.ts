@@ -9,7 +9,9 @@ import { oneLine, ident } from '../../lib/sanitize.ts';
 import { isoDay } from '../../lib/clock.ts';
 import { assertInside, writeAtomicSafe } from '../../lib/fsafe.ts';
 import { canonFile } from '../../lib/store.ts';
-import { dataError, needBrain, precheckTargets, readJiraInput, readJsonInput, refuseWrite, usage } from './shared.ts';
+import { PlangraphError } from '../errors.ts';
+import { isAliasName } from '../jira-tenant.ts';
+import { aliasSites, dataError, needBrain, precheckTargets, readJiraInput, readJsonInput, refuseWrite, usage } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import type { Observation, ObsRow } from '../../lib/graph/provider.ts';
@@ -86,6 +88,17 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
   for (const w of warnings.slice(0, 20)) ctx.io.err(`warning: ${oneLine(w, 160)}`);
 
   const merged = new Map<string, Record<string, unknown>>(old);
+  // A Jira key held under ANOTHER label of the SAME site (the registry points both aliases at one host or cloud id) is the same issue: this import supersedes
+  // those copies instead of filing a second one, so the cache never holds a site's issue twice. A label of another or an unknown site is left alone (two sites
+  // can share a key), and said below.
+  const superseded = new Map<string, number>();
+  if (v.sys === 'jira') {
+    const sites = aliasSites(ctx), mineSite = sites[tenant], xids = new Set([...fresh.values()].map((o) => String(o.xid)));
+    if (mineSite !== undefined) for (const [k, r] of old) {
+      const label = String(r.sys), alias = label.slice(5);
+      if (label.startsWith('jira:') && label !== `jira:${tenant}` && sites[alias] === mineSite && xids.has(String(r.xid))) { merged.delete(k); superseded.set(label, (superseded.get(label) ?? 0) + 1); }
+    }
+  }
   for (const [k, r] of fresh) merged.set(k, r as unknown as Record<string, unknown>);
   if (merged.size > MAX_OBSERVATIONS) throw dataError(`the cache would hold more than ${MAX_OBSERVATIONS} observations`, 'delete the cache file and import again');
   const body = canonFile([...merged.values()], { order: [...OBS_COLUMNS], id: rowKey });
@@ -100,14 +113,41 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
   // The same Jira key under another alias label is a second observation of it (two sites can share a key, so this cannot be merged silently):
   // say it, with the label ingest fetch files under and the command that updates the rows already there.
   if (v.sys === 'jira') {
+    for (const [label, n] of [...superseded].sort()) {
+      const rest = [...old.values()].filter((r) => r.sys === label).length - n;
+      ctx.io.out(`${n} issue(s) were held under ${ident(label, 80)}, an alias of the same Jira site as ${ident(`jira:${tenant}`, 80)}: this import replaced those copies, so the cache holds each once${rest > 0 ? `; the other ${rest} of ${ident(label, 80)} stay until you run: plangraph ingest drop --sys ${ident(label, 80)}` : ''}`);
+    }
     const mine = `jira:${tenant}`, elsewhere = new Map<string, number>();
     const heldAs = new Map<string, string[]>(); // xid -> the other jira labels it is cached under (one pass over the cache, not one per imported issue)
     for (const r of old.values()) if (String(r.sys).startsWith('jira:') && r.sys !== mine) { const l = heldAs.get(String(r.xid)); if (l) l.push(String(r.sys)); else heldAs.set(String(r.xid), [String(r.sys)]); }
-    for (const o of fresh.values()) for (const sys of heldAs.get(String(o.xid)) ?? []) elsewhere.set(sys, (elsewhere.get(sys) ?? 0) + 1);
+    for (const o of fresh.values()) for (const sys of heldAs.get(String(o.xid)) ?? []) if (!superseded.has(sys)) elsewhere.set(sys, (elsewhere.get(sys) ?? 0) + 1);
     for (const [other, count] of [...elsewhere].sort().slice(0, 5)) ctx.io.out(`${count} of ${fresh.size} issue(s) are already in the cache under ${ident(other, 80)}; this import filed them under ${ident(mine, 80)} (${v.tenant !== undefined ? '--tenant' : 'jira.tenant in config.json'}), so the cache now holds them twice; ingest fetch files under the alias jira.tenant names; to update the rows already there run: plangraph ingest saved --sys jira FILE --tenant ${ident(other.slice(5), 60)}`);
   }
   ctx.io.out(`imported ${fresh.size} observation(s) from ${files.length} file(s) into cache/${v.sys}.jsonl (changed ${changed}, dropped ${dropped}); cache now ${merged.size}`);
   ctx.io.data?.({ sys: v.sys, imported: fresh.size, changed, dropped, cache: merged.size }, { next: [] });
+  return 0;
+}
+
+/** plangraph ingest drop --sys jira:LABEL: forget the cached rows of one Jira alias label (and its fetch cursor). The cache is a copy of the tracker, so
+ *  nothing is lost that `ingest fetch` cannot bring back; the label the repository's jira.tenant names is refused (it is the label in force). */
+async function dropCmd(ctx: Ctx, args: Args<{ sys?: string }>): Promise<number> {
+  const { OBS_COLUMNS, obsProblem } = await import('../../lib/graph/provider.ts');
+  const label = args.values.sys ?? '', alias = label.slice(5);
+  if (!label.startsWith('jira:') || !isAliasName(alias)) throw usage('usage: plangraph ingest drop --sys jira:ALIAS (the label of one Jira alias, as the cache and `check --drift` name it)');
+  needBrain(ctx);
+  const cfgTenant = (ctx.config() as { jira?: { tenant?: unknown } }).jira?.tenant;
+  if (cfgTenant === alias) throw new PlangraphError('REFUSED', `${ident(label, 80)} is the alias jira.tenant names, the one in force: dropping it would empty the cache this repository reads`, { hint: 'drop the old label instead, or change jira.tenant first' });
+  const file = path.join(ctx.dir, 'cache', 'jira.jsonl'), rows: Array<Record<string, unknown>> = [];
+  try { const text = fs.existsSync(file) ? readCapped(file, 64 * 1024 * 1024, { follow: false }) : ''; for (const r of parseJsonl(text, 'cache/jira.jsonl', { validate: obsProblem })) rows.push(r); }
+  catch (e) { throw dataError(`cache/jira.jsonl: ${oneError(e)}`, 'delete the cache file and fetch again'); }
+  const keep = rows.filter((r) => r.sys !== label), gone = rows.length - keep.length;
+  const cursor = path.join(ctx.dir, 'cache', `${label.replace(/[:/]/g, '_')}.cursor`), hasCursor = fs.existsSync(cursor);
+  if (!gone && !hasCursor) { ctx.io.out(`nothing to drop: the cache holds no row and no cursor of ${ident(label, 80)}`); ctx.io.data?.({ sys: label, dropped: 0 }, { next: [] }); return 0; }
+  precheckTargets(ctx, [file, ...(hasCursor ? [cursor] : [])]);
+  if (gone) try { writeAtomicSafe(file, canonFile(keep, { order: [...OBS_COLUMNS], id: rowKey }), { root: ctx.root, mode: 0o600 }); } catch (e) { refuseWrite(e); }
+  if (hasCursor) try { fs.unlinkSync(cursor); } catch { /* a cursor that cannot be removed only makes the next fetch start where it was */ }
+  ctx.io.out(`dropped ${gone} row(s) of ${ident(label, 80)} from cache/jira.jsonl${hasCursor ? ' and its fetch cursor' : ''}; ${keep.length} remain. run plangraph maintain build to refresh the index`);
+  ctx.io.data?.({ sys: label, dropped: gone, remaining: keep.length }, { next: [] });
   return 0;
 }
 
@@ -117,5 +157,10 @@ export const commands: CommandMap = {
     run: importCmd as never, positionals: [0, Infinity], writes: 'text', guard: 'soft',
     options: { sys: S, tenant: S, ledger: S },
     summary: '--sys jira|sp|generic|github FILE... [--tenant ALIAS] [--ledger FILE]: saved tool output to observations in the git-ignored cache (advisory; never writes plan files)',
+  },
+  'ingest drop': {
+    run: dropCmd as never, positionals: [0, 0], writes: 'text', guard: 'soft',
+    options: { sys: S },
+    summary: '--sys jira:ALIAS: forget the cached rows and fetch cursor of one Jira alias label (a leftover label that holds the same issues twice); the alias jira.tenant names is refused',
   },
 };

@@ -101,7 +101,8 @@ export function consumeConsentToken(token: string, env: Env = process.env, opts:
     if (!st.isFile() || st.nlink !== 1 || st.size > MAX_FILE || (me !== null && (st.uid !== me || (st.mode & 0o077) !== 0))) return no('its file is not a private file of this user');
     const j = JSON.parse(fs.readFileSync(claimed, 'utf8')) as { v?: unknown; created?: unknown; action?: unknown; cwd?: unknown };
     if (j.v !== 1 || typeof j.created !== 'number' || !Number.isFinite(j.created)) return no('its file is damaged');
-    if (now - j.created > TOKEN_TTL_MS || j.created - now > SKEW_MS) return no(`it is older than ${TOKEN_TTL_MS / 1000} seconds (the dialog was answered too late, or the clock moved)`);
+    if (j.created - now > SKEW_MS) return no(`it was minted ${Math.round((j.created - now) / 1000)} seconds in the future of this command's clock: the hook and this command read different clocks (a sandbox or container with its own time), so the age of a token cannot be told`); // never "answered too late": nobody was late
+    if (now - j.created > TOKEN_TTL_MS) return no(`it is ${Math.round((now - j.created) / 1000)} seconds old and a token lives ${TOKEN_TTL_MS / 1000} (the dialog was answered too late, or the clock moved)`);
     const bound = j.action !== undefined || j.cwd !== undefined;
     if (!opts.expect) return bound ? no('it was approved for a specific command') : true;
     if (j.action !== opts.expect.action) { // name what differs: the query (the digests of both) or the command

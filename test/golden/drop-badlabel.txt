@@ -1,0 +1,6 @@
+$ plangraph ingest drop --sys nope
+exit: 2
+--- stdout
+--- stderr
+error: usage: plangraph ingest drop --sys jira:ALIAS (the label of one Jira alias, as the cache and `check --drift` name it)
+try: plangraph explain ingest drop

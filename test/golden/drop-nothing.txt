@@ -1,0 +1,5 @@
+$ plangraph ingest drop --sys jira:work
+exit: 0
+--- stdout
+nothing to drop: the cache holds no row and no cursor of jira:work
+--- stderr

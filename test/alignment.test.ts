@@ -92,7 +92,7 @@ test('every registered command is used by a skill, a hook, a workflow or the CLI
     ['maintain compact', 'CI on the default branch'], ['maintain fmt', 'owner normalizes files'], ['maintain resolve', 'git merge conflicts in plan files'],
     ['maintain export', 'owner saves the index as text'], ['maintain schedule', 'owner or the plan skill loads a solved schedule'],
     ['record schedule tracker', 'owner builds the schedule from linked tracker tickets'], ['maintain refresh', 'the card hook and githooks'], ['maintain hook', 'UserPromptSubmit hook'], ['maintain card', 'SessionStart hook'],
-    ['ingest saved', 'owner loads saved tool output'], ['ingest repos', 'takeover and the owner'], ['docs report', 'report skill'],
+    ['ingest saved', 'owner loads saved tool output'], ['ingest drop', 'owner removes a leftover alias label from the cache'], ['ingest repos', 'takeover and the owner'], ['docs report', 'report skill'],
   ]);
   for (const k of registry.keys()) {
     if (BY_HAND.has(k)) continue;

@@ -110,3 +110,34 @@ test('two sites of one provider are not merged by name: a github pull request nu
   const r = run(d, ['status', '--velocity']);
   assert.match(r.stdout, /^S1: 2 done/m);
 });
+
+test('two boards that both have a "Sprint 1" are two sprints: shown apart, never added, and record history will not guess between them', () => {
+  const d = project([
+    obs('E-1', { ...done('ECO Sprint 1', 'closed', '3'), sprint: '3' } as F), obs('E-2', { ...done('ECO Sprint 1', 'closed', '2'), sprint: '3' } as F),
+    obs('N-1', { ...done('Nugora Sprint 1', 'closed', '5'), sprint: '34' } as F), obs('N-2', { ...done('Nugora Sprint 2', 'closed', '8'), sprint: '34,35' } as F),
+    obs('E-3', { ...done('ECO Sprint 1', 'closed', '1'), sprint: '2,3' } as F), // carried over: the LAST id is the sprint the name belongs to
+  ]);
+  const r = run(d, ['status', '--velocity']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^S1 \(tracker sprint 3\): 3 done, 6 pts$/m);
+  assert.match(r.stdout, /^S1 \(tracker sprint 34\): 1 done, 5 pts$/m);
+  assert.match(r.stdout, /^S2: 1 done, 8 pts$/m);
+  assert.match(r.stdout, /S1 is the number of 2 different tracker sprints \(3, 34\): shown apart, never added together/);
+  assert.ok(!/S1: /.test(r.stdout), 'no merged S1 row');
+  const j = JSON.parse(run(d, ['status', '--velocity', '--json']).stdout) as { data?: { sprints?: Array<{ sprint: number; trackerSprint?: number; done: number }> } };
+  assert.deepEqual((j.data?.sprints ?? []).map((x) => [x.sprint, x.trackerSprint, x.done]), [[1, 3, 3], [1, 34, 1], [2, 35, 1]]);
+  const h = run(d, ['record', 'history', '--from', 'tracker']);
+  assert.match(h.stdout, /S1: skipped, the number of 2 tracker sprints \(3, 34\), not added together: choose with --tracker-sprint ID/);
+  assert.ok(!/S1: planned/.test(h.stdout), h.stdout);
+  const pick = run(d, ['record', 'history', '--from', 'tracker', '--tracker-sprint', '34']);
+  assert.match(pick.stdout, /^S1: planned 5, done 5 \(tracker\)$/m);
+  assert.equal(run(d, ['record', 'history', '--tracker-sprint', 'x']).status, 2);
+});
+
+test('a cache row with no sprint id (an older fetch) is its own tracker sprint: a number it shares with an id-carrying sprint is not summed either', () => {
+  const d = project([obs('E-1', { ...done('Team Sprint 2', 'closed', '3'), sprint: '9' } as F), obs('E-2', done('Team Sprint 2', 'closed', '4'))]);
+  const v = run(d, ['status', '--velocity']).stdout;
+  assert.match(v, /S2 is the number of 2 different tracker sprints \(no id, 9\)/);
+  assert.match(v, /^S2 \(no tracker sprint id\): 1 done, 4 pts$/m);
+  assert.match(run(d, ['record', 'history', '--from', 'tracker']).stdout, /S2: skipped, the number of 2 tracker sprints \(no id, 9\)/);
+});

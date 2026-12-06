@@ -24,7 +24,10 @@ function identityMap(ctx: Ctx, args: Args<{ name?: string }>): number {
   } else if (existing) {
     if (name !== undefined && name !== existing.name) throw usage(`${oneLine(person, 60)} already exists as "${oneLine(String(existing.name ?? ''), 80)}": a person is not renamed here`);
   } else if (name === undefined) {
-    throw usage(`unknown person ${oneLine(person, 60)}: not in people and not an owner in the schedule; pass --name NAME to add it`);
+    const swapped = rows.some((p) => p.id === ref) || store.readKind('schedule', { defaults: false }).some((r) => r.owner === ref);
+    throw usage(swapped
+      ? `the arguments are in the wrong order: ${oneLine(ref, 60)} is a person of the plan and ${oneLine(person, 60)} is not; the order is REF (the tracker or git name) then PERSON: plangraph record link person ${oneLine(person, 60)} ${oneLine(ref, 60)}`
+      : `unknown person ${oneLine(person, 60)}: not in people and not an owner in the schedule (the order is REF PERSON: the tracker or git name, then the plan person); pass --name NAME to add it`);
   } else {
     if (!PERSON_ID.test(person)) throw usage('a new person id is lowercase letters, digits and hyphens, at most 60 characters');
     if (!NAME_OK.test(name.trim())) throw usage('--name is one line of 1 to 80 characters');

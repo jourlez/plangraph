@@ -214,7 +214,7 @@ export { refuseWrite, precheckTargets, writeState } from '../../lib/planstore.ts
 
 /** The local identity map; a malformed one is a data error (exit 2, one line naming the file) and never an internal error. */
 /** alias -> the Jira site it names, from the user's own registry: `cloud:<id>` or the base URL's host, lowercased. An alias with neither is left out, so it is never the same site as another. */
-function aliasSites(ctx: Ctx): Record<string, string> {
+export function aliasSites(ctx: Ctx): Record<string, string> {
   const out: Record<string, string> = Object.create(null);
   let reg: ReturnType<typeof loadRegistry>;
   try { reg = loadRegistry(ctx.env); } catch { return out; } // an unreadable registry: no alias is known to be the same site as another

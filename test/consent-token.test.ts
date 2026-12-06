@@ -45,6 +45,11 @@ test('an expired token is refused and deleted; one stamped in the future is refu
   assert.equal(consumeConsentToken(u, env, { now: now + TOKEN_TTL_MS }), true, 'valid for exactly 120 seconds');
   const f = mintConsentToken(env, { now: now + 60_000 });
   assert.equal(consumeConsentToken(f, env, { now }), false, 'a clock step back does not extend a token');
+  const why1: { reason?: string } = {}, why2: { reason?: string } = {};
+  assert.equal(consumeConsentToken(mintConsentToken(env, { now: now + 300_000 }), env, { now, why: why1 }), false);
+  assert.match(why1.reason ?? '', /300 seconds in the future.*different clocks/, 'a token from the future is not called late');
+  assert.equal(consumeConsentToken(mintConsentToken(env, { now }), env, { now: now + 480_000, why: why2 }), false);
+  assert.match(why2.reason ?? '', /480 seconds old/, 'a late token names its age');
 });
 test('a malformed token is refused before any path is built: traversal, upper case, wrong length', () => {
   const env = envOf(), outside = path.join(env.HOME, 'victim'); fs.writeFileSync(outside, JSON.stringify({ v: 1, created: Date.now() }));

@@ -82,3 +82,42 @@ test('without --tenant the config tenant names the label; a cache under another 
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout + r.stderr, /already in the cache under jira:alpha/);
 });
+
+// two aliases the registry points at one Jira site: their copies of an issue are one issue
+const registry = (aliases: Record<string, string>) => {
+  const f = path.join(BASE, 'home', '.config', 'plangraph', 'jira-sites.json'); fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, JSON.stringify({ sites: {}, aliases: Object.fromEntries(Object.entries(aliases).map(([k, h]) => [k, { base_url: `https://${h}`, auth: { mode: 'site-token' } }])) }));
+};
+const sysCount = (d: string) => rows(d).reduce<Record<string, number>>((m, r) => { m[r.sys] = (m[r.sys] ?? 0) + 1; return m; }, {});
+
+test('the same site under two aliases: the import replaces the old label\'s copies, so no issue is held twice, and the leftover is dropped by name', () => {
+  registry({ alpha: 'jira.example.net', beta: 'JIRA.example.net' });
+  const d = repo(); fetched(d, 'alpha'); snapshot(d);
+  const r = run(d, ['ingest', 'saved', '--sys', 'jira', 'snap.jsonl', '--tenant', 'beta']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /2 issue\(s\) were held under jira:alpha, an alias of the same Jira site as jira:beta: this import replaced those copies, so the cache holds each once/);
+  assert.deepEqual(sysCount(d), { 'jira:beta': 3 });
+  // leftover rows of the old label that the import did not name stay until dropped
+  const e = repo(); fetched(e, 'alpha');
+  put(e, 'one.jsonl', [JSON.stringify({ schema: 1, meta: { jql: 'project = ABC', fetched_at: '2026-11-05T00:00:00.000Z', mode: 'scoped', complete: true, pull: 'full' } }), JSON.stringify({ key: 'ABC-1', summary: 's', status: 'Done', assignee: '', updated: '2026-11-03T10:00:00.000+0000', resolutiondate: '', issuelinks: [] })].join('\n') + '\n');
+  const r2 = run(e, ['ingest', 'saved', '--sys', 'jira', 'one.jsonl', '--tenant', 'beta']);
+  assert.match(r2.stdout, /the other 1 of jira:alpha stay until you run: plangraph ingest drop --sys jira:alpha/);
+  assert.deepEqual(sysCount(e), { 'jira:alpha': 1, 'jira:beta': 1 });
+  const dr = run(e, ['ingest', 'drop', '--sys', 'jira:alpha']);
+  assert.equal(dr.status, 0, dr.stderr); assert.match(dr.stdout, /dropped 1 row\(s\) of jira:alpha/);
+  assert.deepEqual(sysCount(e), { 'jira:beta': 1 });
+  assert.match(run(e, ['ingest', 'drop', '--sys', 'jira:alpha']).stdout, /nothing to drop/);
+});
+
+test('aliases of different sites keep both copies (two sites can share a key); ingest drop refuses the alias in force and a bad label', () => {
+  registry({ alpha: 'one.example.net', beta: 'two.example.net' });
+  const d = repo(); fetched(d, 'alpha'); snapshot(d);
+  const r = run(d, ['ingest', 'saved', '--sys', 'jira', 'snap.jsonl', '--tenant', 'beta']);
+  assert.match(r.stdout, /2 of 3 issue\(s\) are already in the cache under jira:alpha/);
+  assert.deepEqual(sysCount(d), { 'jira:alpha': 2, 'jira:beta': 3 });
+  const cfg = path.join(d, '.plangraph/config.json'), c = JSON.parse(fs.readFileSync(cfg, 'utf8')); c.jira = { tenant: 'beta' }; fs.writeFileSync(cfg, JSON.stringify(c));
+  const refused = run(d, ['ingest', 'drop', '--sys', 'jira:beta']);
+  assert.equal(refused.status, 4, refused.stderr); assert.match(refused.stderr, /jira\.tenant names, the one in force/);
+  for (const bad of ['beta', 'github:o/r', 'jira:../x']) assert.equal(run(d, ['ingest', 'drop', '--sys', bad]).status, 2, bad);
+  assert.deepEqual(sysCount(d), { 'jira:alpha': 2, 'jira:beta': 3 });
+});
