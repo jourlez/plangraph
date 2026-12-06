@@ -33,7 +33,7 @@ function ignoreCache(ctx: Ctx): void {
   try { writeAtomicSafe(gi, next, { root: ctx.root }); } catch (e) { refuseWrite(e); }
 }
 
-async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; ledger?: string }>): Promise<number> {
+async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; ledger?: string; 'allow-duplicate'?: boolean }>): Promise<number> {
   const { providerOf, MAX_INPUT_BYTES, MAX_OBSERVATIONS, OBS_COLUMNS, obsProblem } = await import('../../lib/graph/provider.ts');
   const v = args.values, files = args.positionals;
   if (!v.sys || !files.length) throw usage('usage: plangraph ingest saved --sys jira|sp|generic|github FILE... [--tenant ALIAS] [--ledger FILE]');
@@ -99,6 +99,16 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
       if (label.startsWith('jira:') && label !== `jira:${tenant}` && sites[alias] === mineSite && xids.has(String(r.xid))) { merged.delete(k); superseded.set(label, (superseded.get(label) ?? 0) + 1); }
     }
   }
+  const mine = `jira:${tenant}`, elsewhere = new Map<string, number>();
+  if (v.sys === 'jira') {
+    const heldAs = new Map<string, string[]>(); // xid -> the other jira labels it is cached under (one pass over the cache, not one per imported issue)
+    for (const r of old.values()) if (String(r.sys).startsWith('jira:') && r.sys !== mine) { const l = heldAs.get(String(r.xid)); if (l) l.push(String(r.sys)); else heldAs.set(String(r.xid), [String(r.sys)]); }
+    for (const o of fresh.values()) for (const sys of heldAs.get(String(o.xid)) ?? []) if (!superseded.has(sys)) elsewhere.set(sys, (elsewhere.get(sys) ?? 0) + 1);
+    if (elsewhere.size && !v['allow-duplicate'] && cfgTenant !== tenant) {
+      const [other] = [...elsewhere.keys()].sort() as [string];
+      throw new PlangraphError('REFUSED', `${[...elsewhere.values()].reduce((x, y) => x + y, 0)} of ${fresh.size} issue(s) are already cached under ${ident(other, 80)}, which is not the same Jira site as ${ident(mine, 80)} (and ${ident(mine, 80)} is not the alias jira.tenant names): importing would hold them twice; nothing was written`, { hint: `plangraph ingest saved --sys jira FILE --tenant ${ident(other.slice(5), 60)} (the alias of the same site), or plangraph ingest drop --sys ${ident(other, 80)} first; pass --allow-duplicate to keep both on purpose` });
+    }
+  }
   for (const [k, r] of fresh) merged.set(k, r as unknown as Record<string, unknown>);
   if (merged.size > MAX_OBSERVATIONS) throw dataError(`the cache would hold more than ${MAX_OBSERVATIONS} observations`, 'delete the cache file and import again');
   const body = canonFile([...merged.values()], { order: [...OBS_COLUMNS], id: rowKey });
@@ -117,10 +127,6 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
       const rest = [...old.values()].filter((r) => r.sys === label).length - n;
       ctx.io.out(`${n} issue(s) were held under ${ident(label, 80)}, an alias of the same Jira site as ${ident(`jira:${tenant}`, 80)}: this import replaced those copies, so the cache holds each once${rest > 0 ? `; the other ${rest} of ${ident(label, 80)} stay until you run: plangraph ingest drop --sys ${ident(label, 80)}` : ''}`);
     }
-    const mine = `jira:${tenant}`, elsewhere = new Map<string, number>();
-    const heldAs = new Map<string, string[]>(); // xid -> the other jira labels it is cached under (one pass over the cache, not one per imported issue)
-    for (const r of old.values()) if (String(r.sys).startsWith('jira:') && r.sys !== mine) { const l = heldAs.get(String(r.xid)); if (l) l.push(String(r.sys)); else heldAs.set(String(r.xid), [String(r.sys)]); }
-    for (const o of fresh.values()) for (const sys of heldAs.get(String(o.xid)) ?? []) if (!superseded.has(sys)) elsewhere.set(sys, (elsewhere.get(sys) ?? 0) + 1);
     for (const [other, count] of [...elsewhere].sort().slice(0, 5)) ctx.io.out(`${count} of ${fresh.size} issue(s) are already in the cache under ${ident(other, 80)}; this import filed them under ${ident(mine, 80)} (${v.tenant !== undefined ? '--tenant' : 'jira.tenant in config.json'}), so the cache now holds them twice; ingest fetch files under the alias jira.tenant names; to update the rows already there run: plangraph ingest saved --sys jira FILE --tenant ${ident(other.slice(5), 60)}`);
   }
   ctx.io.out(`imported ${fresh.size} observation(s) from ${files.length} file(s) into cache/${v.sys}.jsonl (changed ${changed}, dropped ${dropped}); cache now ${merged.size}`);
@@ -156,8 +162,8 @@ const S = { type: 'string' };
 export const commands: CommandMap = {
   'ingest saved': {
     run: importCmd as never, positionals: [0, Infinity], writes: 'text', guard: 'soft',
-    options: { sys: S, tenant: S, ledger: S },
-    summary: '--sys jira|sp|generic|github FILE... [--tenant ALIAS] [--ledger FILE]: saved tool output to observations in the git-ignored cache (advisory; never writes plan files)',
+    options: { sys: S, tenant: S, ledger: S, 'allow-duplicate': { type: 'boolean' } },
+    summary: '--sys jira|sp|generic|github FILE... [--tenant ALIAS] [--ledger FILE] [--allow-duplicate]: saved tool output to observations in the git-ignored cache (advisory; never writes plan files)',
   },
   'ingest drop': {
     run: dropCmd as never, positionals: [0, 0], writes: 'text', guard: 'soft',

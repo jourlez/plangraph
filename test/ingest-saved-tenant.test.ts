@@ -24,7 +24,7 @@ const JIRA = JSON.stringify({ issues: [{ key: 'ABC-1', fields: { summary: 'S', s
 const cacheOf = (d: string) => fs.readFileSync(path.join(d, '.plangraph/cache/jira.jsonl'), 'utf8');
 const seed = (d: string, alias: string) => {
   put(d, 'i.json', JIRA);
-  assert.equal(run(d, ['ingest', 'saved', '--sys', 'jira', 'i.json', '--tenant', alias]).status, 0);
+  assert.equal(run(d, ['ingest', 'saved', '--sys', 'jira', 'i.json', '--tenant', alias, '--allow-duplicate']).status, 0);
 };
 
 before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-ist-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });

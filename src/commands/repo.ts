@@ -115,7 +115,7 @@ async function repo(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (args.values.all) {
     let names: string[] = []; try { names = fs.readdirSync(base).sort(); } catch { throw usage(`cannot read ${oneLine(target ?? '.', 80)}`); }
     dirs = names.map((n) => path.join(base, n)).filter(isRepoDir).slice(0, MAX_REPOS);
-    if (!dirs.length) throw usage('--all found no git repository directly under the path');
+    if (!dirs.length) throw usage(`--all found no git repository directly under ${oneLine(target ?? '.', 80)} (looked at ${names.length} entries); pass PATH of the parent folder that holds the repositories, e.g. plangraph ingest repos --all ../projects`);
   } else {
     if (!isRepoDir(base)) throw usage('the path is not a git repository');
     dirs = [base];

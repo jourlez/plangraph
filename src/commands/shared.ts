@@ -167,7 +167,9 @@ export function readJiraInput(file: string, max: number, what = 'input file'): u
   }
   if (isObj(first) && typeof first.sys === 'string' && typeof first.xid === 'string') throw dataError(`${what} ${shown} is the fetch cache (one observation per line): it already is what ingest saved writes`, 'nothing to import; plangraph maintain build reads the cache');
   try { return JSON.parse(text); } catch { /* neither one JSON value nor a snapshot */ }
-  throw dataError(`${what} ${shown} is not a Jira input: expected issue JSON ({issues:[...]}, an array or one issue) or the snapshot written by \`plangraph ingest jira pull --out FILE\` or \`plangraph ingest jira import --out FILE\``);
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean); // JSON lines: one issue object per line
+  if (lines.length) { try { const rows = lines.map((l) => JSON.parse(l) as unknown); if (rows.every((r) => isObj(r))) return rows; } catch { /* not JSON lines either */ } }
+  throw dataError(`${what} ${shown} is not a Jira input: expected issue JSON ({issues:[...]}, an array, JSON lines or one issue) or the snapshot written by \`plangraph ingest jira pull --out FILE\` or \`plangraph ingest jira import --out FILE\``);
 }
 
 /** `ctx` whose index may be stale: the one explicit opt-out of the stale refusal of ctx.db() (src/context.ts). Used by the readers that must still work on a damaged or edited plan: the session card and `check` (rules), whose job is to name the damaged text. They print one STALE line on stderr. */

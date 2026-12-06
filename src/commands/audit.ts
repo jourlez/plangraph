@@ -181,7 +181,7 @@ async function jiraImport(ctx: Ctx, args: Args<{ out?: string }>): Promise<numbe
       snap = r.snapshot; imported += r.imported; dropped += r.dropped; for (const k of r.changedKeys) changed.add(k);
     }
     writeOutput(out, snapshotToJsonl((snap as Snapshot))); // files is not empty (checked above), so the loop set snap
-    ctx.io.out(`imported ${imported} issue(s) from ${files.length} file(s) (changed ${changed.size}, dropped ${dropped}); snapshot now ${(snap as Snapshot).issues.length} issues, partial`); // set by the loop, as above
+    ctx.io.out(`imported ${imported} issue(s) from ${files.length} file(s) (changed ${changed.size}, dropped ${dropped}); snapshot now ${(snap as Snapshot).issues.length} issues, ${(snap as Snapshot).meta.complete === true ? 'complete' : 'partial'}`); // set by the loop, as above
   } catch (e) { jiraErrors(e); }
   return 0;
 }
