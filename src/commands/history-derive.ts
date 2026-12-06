@@ -38,13 +38,15 @@ export function derivedSprints(ctx: Ctx, from: HistorySource | undefined, only?:
     const placed = [...model.sched].filter(([, s]) => Number.isInteger(s.sprint)).map(([key, s]) => ({ key, sprint: s.sprint as number, sp: model.tickets.get(key)?.sp }));
     const windows = (ctx.db().all('SELECT n,"start" AS "start","end" AS "end" FROM sprint') as Array<{ n: number; start: unknown; end: unknown }>);
     const r = flowSprints(windows, doneTasks, placed, isoDay(ctx.now()));
-    for (const [n, f] of r.sprints) if (!found.has(n) && !clash.some((c) => c.sprint === n)) found.set(n, f);
-    idle.push(...r.idle.filter((n) => !found.has(n) && !clash.some((c) => c.sprint === n)));
+    for (const [n, f] of r.sprints) if (!found.has(n)) found.set(n, f);
+    idle.push(...r.idle.filter((n) => !found.has(n)));
     if (r.outside) notes.push(`${r.outside} closed task(s) fall outside every sprint's dates: not counted`);
     if (r.undated && r.sprints.size + doneTasks.length) notes.push(`${r.undated} sprint(s) have no start and end date: flow events cannot be placed in them`);
   }
+  const clashed = new Set(clash.map((c) => c.sprint)); // a number several tracker sprints hold is never filled in from flow events either
+  for (const n of clashed) found.delete(n);
   const all = [...found.values()].sort((a, b) => a.sprint - b.sprint);
-  const skipped = [...all.filter((f) => !(f.planned > 0)).map((f) => ({ sprint: f.sprint, why: 'no story points' })), ...idle.map((sprint) => ({ sprint, why: 'no task was closed with flow done in it' })), ...clash].sort((a, b) => a.sprint - b.sprint);
+  const skipped = [...all.filter((f) => !(f.planned > 0)).map((f) => ({ sprint: f.sprint, why: 'no story points' })), ...idle.filter((n) => !clashed.has(n)).map((sprint) => ({ sprint, why: 'no task was closed with flow done in it' })), ...clash].sort((a, b) => a.sprint - b.sprint);
   return { facts: all.filter((f) => f.planned > 0), skipped, notes };
 }
 

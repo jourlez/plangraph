@@ -18,7 +18,7 @@ function velocity(ctx: Ctx): number {
   if (!rows.length && !unnumbered) { out(closedSprints ? 'no finished ticket in a closed sprint of the tracker cache' : 'no closed sprint in the tracker cache'); return 1; }
   const anyPts = rows.some((r) => r.pts > 0 || r.unsized < r.done);
   out(`velocity: ${rows.length} closed sprint(s) in the tracker cache`);
-  for (const r of rows) out(`S${r.n}${r.shared && r.id !== null ? ` (tracker sprint ${r.id})` : ''}: ${r.done} done${anyPts ? `, ${round(r.pts)} pts${r.unsized ? ` (${r.unsized} without points)` : ''}` : ''}`);
+  for (const r of rows) out(`S${r.n}${r.shared ? ` (${r.id !== null ? `tracker sprint ${r.id}` : 'no tracker sprint id'})` : ''}: ${r.done} done${anyPts ? `, ${round(r.pts)} pts${r.unsized ? ` (${r.unsized} without points)` : ''}` : ''}`);
   for (const [n, g] of ambiguous) out(`S${n} is the number of ${g.length} different tracker sprints (${g.map((x) => x.id ?? 'no id').join(', ')}): shown apart, never added together`);
   if (unnumbered) out(`${unnumbered} done in closed sprints with no number in the name`);
   if (rows.length) out(`mean: ${round(rows.reduce((s, r) => s + r.done, 0) / rows.length)} done${anyPts ? `, ${round(rows.reduce((s, r) => s + r.pts, 0) / rows.length)} pts` : ''} per closed sprint`);

@@ -133,3 +133,11 @@ test('two boards that both have a "Sprint 1" are two sprints: shown apart, never
   assert.match(pick.stdout, /^S1: planned 5, done 5 \(tracker\)$/m);
   assert.equal(run(d, ['record', 'history', '--tracker-sprint', 'x']).status, 2);
 });
+
+test('a cache row with no sprint id (an older fetch) is its own tracker sprint: a number it shares with an id-carrying sprint is not summed either', () => {
+  const d = project([obs('E-1', { ...done('Team Sprint 2', 'closed', '3'), sprint: '9' } as F), obs('E-2', done('Team Sprint 2', 'closed', '4'))]);
+  const v = run(d, ['status', '--velocity']).stdout;
+  assert.match(v, /S2 is the number of 2 different tracker sprints \(no id, 9\)/);
+  assert.match(v, /^S2 \(no tracker sprint id\): 1 done, 4 pts$/m);
+  assert.match(run(d, ['record', 'history', '--from', 'tracker']).stdout, /S2: skipped, the number of 2 tracker sprints \(no id, 9\)/);
+});
