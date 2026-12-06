@@ -255,7 +255,7 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ["src/commands/hook-prompt.ts", "if (seen.has(id)) continue;", "", ["test/hook-prompt.test.ts"]],
   ["src/commands/hook-prompt.ts", "if (lines.length >= MAX_NODES) break;", "", ["test/hook-prompt.test.ts"]],
   ["src/commands/hook-prompt.ts", "if (!gi.split(/\\r?\\n/).some((l) => ['cache/', '/cache/', 'cache'].includes(l.trim()))) return;", "", ["test/hook-prompt.test.ts"]],
-  ["src/commands/identity-map.ts", "} else if (name === undefined) {\n    throw usage(", "} else if (false) {\n    throw usage(", ["test/identity-command.test.ts", "test/identity-create.test.ts"]],
+  ["src/commands/identity-map.ts", "} else if (name === undefined) {\n    const swapped", "} else if (false) {\n    const swapped", ["test/identity-command.test.ts", "test/identity-create.test.ts"]],
   ["src/commands/identity-map.ts", "  map.byRef[ref] = person;\n", "", ["test/identity-command.test.ts"]],
   ["src/commands/identity-map.ts", "  writeIdentityMap(ctx.dir, map);\n", "", ["test/identity-command.test.ts"]],
   ["src/commands/ingest.ts", "if (repo !== undefined && !REPO_ID.test(repo)) throw usage('--repo: an id of letters, digits and . _ : - (at most 64)');\n  needBrain(ctx);\n  const { ingestGit }", "needBrain(ctx);\n  const { ingestGit }", ["test/ingest-git-command.test.ts"]],

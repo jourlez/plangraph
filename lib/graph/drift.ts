@@ -24,6 +24,27 @@ export interface DriftInput {
   /** the local identity map (task 14). Absent: an assignee differing from the owner is DRIFT_ASSIGNEE as before. Present: DRIFT_ASSIGNEE only when
    * `<sys>:<assignee>` resolves to a person other than the owner, and UNMAPPED_ASSIGNEE when it resolves to none. */
   identities?: IdentityMap | undefined;
+  /** alias -> the site it points at (the registry: `cloud:<id>` or `host:<host>`). Two `jira:<alias>` labels with the same site hold ONE issue under one key, so
+   * drift reads the newest copy of it only; an alias with no site is its own (two sites can share a key). Absent: no label is known to share a site. */
+  sites?: Readonly<Record<string, string>> | undefined;
+}
+
+/** One observation per ticket: the copies of a Jira issue under labels of one site collapse to the newest (the tracker's `updated`, else `seen`, the later row on a tie).
+ *  Every other row stays. `copies` is how many rows were folded into another. */
+export function collapseSites(obs: readonly DriftObs[], sites: DriftInput['sites']): { obs: DriftObs[]; copies: number; labels: string[] } {
+  if (!sites) return { obs: [...obs], copies: 0, labels: [] };
+  const updated = (o: DriftObs): number => Date.parse(str((o.fields as Record<string, unknown> | null)?.updated)), best = new Map<string, DriftObs>(), labels = new Set<string>();
+  const site = (o: DriftObs): string | undefined => (sysName(o.sys) === 'jira' && o.sys !== 'jira' && Object.hasOwn(sites, o.sys.slice(5)) ? sites[o.sys.slice(5)] : undefined);
+  for (const o of obs) {
+    const st = site(o);
+    if (st === undefined) continue;
+    const k = `${st}\0${o.type}\0${o.xid}`, p = best.get(k), a = updated(o), b = p ? updated(p) : NaN;
+    if (!p) { best.set(k, o); continue; }
+    labels.add(o.sys); labels.add(p.sys);
+    if (Number.isFinite(a) && Number.isFinite(b) && a !== b ? a > b : o.seen >= p.seen) best.set(k, o);
+  }
+  const out = obs.filter((o) => { const st = site(o); return st === undefined || best.get(`${st}\0${o.type}\0${o.xid}`) === o; });
+  return { obs: out, copies: obs.length - out.length, labels: [...labels].sort() };
 }
 /** One finding. `key` is the plan node (a ticket key) or, for an xref finding that names no ticket, `<sys>:<xid>`. `plan` is the plan side
  * (plangraph text), `ext` the observed side (untrusted tracker text: the printer fences it). */
@@ -81,7 +102,8 @@ export function coverage(inp: DriftInput): Coverage[] {
   });
 }
 
-export function drift(inp: DriftInput): Finding[] {
+export function drift(input: DriftInput): Finding[] {
+  const inp = { ...input, obs: collapseSites(input.obs, input.sites).obs }; // one copy of an issue held under two labels of one site
   const tickets = new Map(inp.tickets.map((t) => [t.key, t]));
   const sched = new Map(inp.schedule.map((s) => [s.key, s]));
   const edges = new Set(inp.edges.map((e) => `${e.consumer}\0${e.producer}`));

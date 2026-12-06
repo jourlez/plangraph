@@ -122,5 +122,6 @@ export function writeEvent(ctx: Ctx, args: { key: string; to: string; by: unknow
   try { appendEvent(ctx.dir, actor, { task: args.key, to: args.to, by: actor, ...(evidence.length ? { evidence } : {}), ...(note ? { note } : {}), ...(force ? { force: true } : {}) }, { now, guard }); } catch (e) { if (e instanceof AlreadyDone) return noop(); throw e; } // a concurrent done won the lock first
   ctx.io.data?.({ task: args.key, from: before, to: args.to, by: actor, ...(tracked === key ? {} : { tracked }) }, { next: [] });
   ctx.io.out(`${oneLine(args.key, 80)} ${before} -> ${args.to} by ${actor}`);
+  if (typeof args.by !== 'string' || !args.by.trim()) ctx.io.out(`${actor} is a hash of your git user.name (never the name or the email): pass --by PERSON to record a person id the plan knows`);
   return 0;
 }

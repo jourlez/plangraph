@@ -2,6 +2,7 @@
 // error table, so it cannot drift from the code. No plan directory or index is needed. Output is deterministic and bounded: the full
 // list stays under 400 estimated tokens (names grouped by job), one command is a few lines. --json gives the same facts.
 import { EXIT_MEANING, PlangraphError, didYouMean, retiredCommand, retiredError, retiredHome } from '../errors.ts';
+import { oneLine } from '../../lib/sanitize.ts';
 import { resolveCommand } from '../registry.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { Command, CommandMap, OptionSpec } from '../registry.ts';
@@ -59,6 +60,11 @@ async function explain(ctx: Ctx, args: Args): Promise<number> {
       const gone = retiredCommand(name), home = gone === null ? null : retiredHome(name);
       const next = home === null ? undefined : registry.get(home);
       if (gone !== null && home !== null && next) { renamed = `renamed: ${gone}`; hit = { name: home, command: next } as typeof hit; name = home; c = next; }
+    }
+    if (!c && /^[a-z][a-z-]{0,39}$/.test(name) && names.some((n) => n.startsWith(`${name} `))) { // a group word (`record`): its subcommands, one line each
+      out(`${name} has subcommands; plangraph explain ${name} SUBCOMMAND tells how each is used:`);
+      for (const n of names.filter((x) => x.startsWith(`${name} `))) out(`${n}: ${oneLine(String(registry.get(n)?.summary ?? ''), 70)}`);
+      return 0;
     }
     if (!c) {
       const gone = retiredError(name);

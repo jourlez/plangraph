@@ -108,7 +108,7 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
     // a command with subcommands that are its first argument (`flow next`, `docs check`): that word goes to explain, which answers for the subcommand when the summary names it
     const sub = hit ? hit.rest.slice(0, hit.rest.indexOf(argv[helpAt] as string) < 0 ? undefined : hit.rest.indexOf(argv[helpAt] as string))[0] : undefined;
     if (sub !== undefined && words.length < 3 && /^[a-z][a-z-]{0,39}$/.test(sub)) words.push(sub);
-    if (!Object.hasOwn(own, 'help') && !(argv[helpAt] === '-h' && Object.values(own).some((o) => o.short === 'h')) && (hit || words.length === 0)) return main(['explain', ...words], { registry, makeContext, io, env, cwd });
+    if (!Object.hasOwn(own, 'help') && !(argv[helpAt] === '-h' && Object.values(own).some((o) => o.short === 'h')) && (hit || words.length === 0 || (words.length === 1 && [...registry.keys()].some((k) => k.startsWith(`${words[0]} `))))) return main(['explain', ...words], { registry, makeContext, io, env, cwd });
   }
   const resolved = resolveCommand(registry, argv);
   const name: string | undefined = resolved?.name ?? argv[0], rest: string[] = resolved ? resolved.rest : argv.slice(1);
@@ -130,6 +130,8 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
       }
       const gone = retiredError(name);
       if (gone) throw gone;
+      const group = typeof name === 'string' && /^[a-z][a-z-]{0,39}$/.test(name) ? [...registry.keys()].filter((k) => k.startsWith(`${name} `)) : [];
+      if (group.length) throw new PlangraphError('USAGE', `${name} needs a subcommand: ${group.map((k) => k.slice(String(name).length + 1)).join(', ')}`, { hint: `\`plangraph explain ${name}\`` });
       const near = didYouMean(name, registry.keys());
       command = near ?? undefined;
       throw new PlangraphError('USAGE', name === undefined ? 'no command' : `unknown command ${oneLine(String(name), 40)}${near ? `; did you mean ${near}?` : ''}`);

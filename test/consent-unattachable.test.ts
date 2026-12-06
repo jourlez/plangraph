@@ -156,7 +156,7 @@ test('a token that outlives its 120 seconds, is replayed, or is spent by a comma
     const file = path.join(w.home, '.config/plangraph/consent', /--consent ([0-9a-f]{32})$/.exec(rewritten)?.[1] as string);
     const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { created: number }; j.created -= 200_000; fs.writeFileSync(file, JSON.stringify(j));
     const late = w.shell(sh, rewritten);
-    assert.equal(late.status, 2, sh); assert.match(late.stderr, /consent token is not valid: it is older than 120 seconds \(the dialog was answered too late/, sh);
+    assert.equal(late.status, 2, sh); assert.match(late.stderr, /consent token is not valid: it is \d+ seconds old and a token lives 120 \(the dialog was answered too late/, sh);
     assert.match(late.stderr, /nothing was written/);
     assert.equal(fs.existsSync(path.join(w.home, '.config/plangraph/jira-sites.json')), false, 'an expired token wrote nothing');
     // a fresh dialog works, once; the replay says it was used

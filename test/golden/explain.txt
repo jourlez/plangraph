@@ -6,7 +6,7 @@ exit: 0 ok, 1 negative answer, 2 usage or data error, 3 environment missing, 4 r
 look: census, graph, status, ticket
 judge: check, forecast, try
 run work: flow, flow claim, flow done, flow link, flow progress
-bring data in: ingest, ingest fetch, ingest jira import, ingest jira pull, ingest jira text, ingest plan, ingest repos, ingest saved
+bring data in: ingest, ingest drop, ingest fetch, ingest jira import, ingest jira pull, ingest jira text, ingest plan, ingest repos, ingest saved
 record: record fingerprints, record history, record learning, record link person, record link plan, record link repo, record open-item, record repair, record schedule tracker, record verdict
 documents: docs, docs build, docs report
 setup: setup connect, setup doctor, setup githooks, setup init, setup takeover, setup trust, setup uninstall

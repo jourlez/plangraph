@@ -4,6 +4,25 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.7.6] - 2026-12-06
+
+Closes what the retest of 2.7.5 on the real project found (two bugs, two gaps, three small items).
+
+### Added
+- `plangraph ingest drop --sys jira:ALIAS` forgets the cached rows and the fetch cursor of one Jira alias label. The cache is a copy of the tracker, so `ingest fetch` brings the rows back; the alias `jira.tenant` names is refused (it is the label in force).
+- `plangraph record history --tracker-sprint ID` (repeatable) keeps only those tracker sprints, for a sprint number that two boards share.
+
+### Changed
+- `ingest saved --sys jira` replaces the copies of an issue held under another alias label of the same Jira site (the registry points both aliases at one host or cloud id) instead of filing a second one, and names `ingest drop` for the rest of the old label. A label of another or an unknown site is left alone and still said.
+- `check --drift` reads one copy of an issue held under two labels of one site (the newest) and says how many cached rows repeat one; labels of different sites never collapse.
+- `status --velocity` shows each closed tracker sprint apart: two boards that both have a "Sprint 1" print `S1 (tracker sprint 3)` and `S1 (tracker sprint 34)`, never one summed S1; `--json` rows carry `trackerSprint`. `record history` skips a number that several tracker sprints hold and says how to choose, so the forecast never reads a sum of two sprints.
+- A flow write with no `--by` says that the recorded actor is a hash of the git user name and that `--by PERSON` records a person id.
+
+### Fixed
+- The consent token message no longer says "older than 120 seconds" for a token stamped in the future of the command's clock (a hook and a command that read different clocks, as in a sandbox): it names which case it is and the measured seconds, so a clock difference is not read as a late answer.
+- `plangraph record`, `record --help` and `explain record` (a group word with no command of its own) list their subcommands instead of "unknown command".
+- `record link person` with REF and PERSON swapped says the order is wrong and prints the command that works.
+
 ## [2.7.5] - 2026-12-05
 
 Closes what a real-project test of 2.7.4 (1518 tickets, Jira) found. One release.

@@ -12,16 +12,16 @@ const round = (x: number): number => Math.round(x * 10) / 10;
 function velocity(ctx: Ctx): number {
   const out = ctx.io.out, observed = newestObs(ctx);
   if (!observed.size) { ctx.io.data?.({ sprints: [] }, { next: [] }); out('no tracker cache: run plangraph ingest fetch'); return 1; }
-  const { sprints, closedSprints, unnumbered } = trackerSprints(newestPerTicket(observed).map((o) => o.fields), closedStatuses(ctx.config())); // the aggregation `record history` uses too
-  const by = new Map([...sprints].filter(([, r]) => r.doneTickets > 0).map(([n, r]) => [n, { done: r.doneTickets, pts: r.done, unsized: r.doneUnsized }]));
-  const rows = [...by.entries()].sort(([a], [b]) => a - b);
-  ctx.io.data?.({ sprints: rows.map(([sprint, r]) => ({ sprint, done: r.done, points: r.pts, withoutPoints: r.unsized })), unnumbered }, { next: [] });
+  const { all, ambiguous, closedSprints, unnumbered } = trackerSprints(newestPerTicket(observed).map((o) => o.fields), closedStatuses(ctx.config())); // the aggregation `record history` uses too
+  const rows = all.filter((r) => r.doneTickets > 0).map((r) => ({ n: r.sprint, id: r.id, done: r.doneTickets, pts: r.done, unsized: r.doneUnsized, shared: ambiguous.has(r.sprint) })); // a tracker sprint is its id: two boards' "Sprint 1" are two rows
+  ctx.io.data?.({ sprints: rows.map((r) => ({ sprint: r.n, ...(r.id !== null ? { trackerSprint: Number(r.id) } : {}), done: r.done, points: r.pts, withoutPoints: r.unsized })), unnumbered }, { next: [] });
   if (!rows.length && !unnumbered) { out(closedSprints ? 'no finished ticket in a closed sprint of the tracker cache' : 'no closed sprint in the tracker cache'); return 1; }
-  const anyPts = rows.some(([, r]) => r.pts > 0 || r.unsized < r.done);
+  const anyPts = rows.some((r) => r.pts > 0 || r.unsized < r.done);
   out(`velocity: ${rows.length} closed sprint(s) in the tracker cache`);
-  for (const [n, r] of rows) out(`S${n}: ${r.done} done${anyPts ? `, ${round(r.pts)} pts${r.unsized ? ` (${r.unsized} without points)` : ''}` : ''}`);
+  for (const r of rows) out(`S${r.n}${r.shared && r.id !== null ? ` (tracker sprint ${r.id})` : ''}: ${r.done} done${anyPts ? `, ${round(r.pts)} pts${r.unsized ? ` (${r.unsized} without points)` : ''}` : ''}`);
+  for (const [n, g] of ambiguous) out(`S${n} is the number of ${g.length} different tracker sprints (${g.map((x) => x.id ?? 'no id').join(', ')}): shown apart, never added together`);
   if (unnumbered) out(`${unnumbered} done in closed sprints with no number in the name`);
-  if (rows.length) out(`mean: ${round(rows.reduce((s, [, r]) => s + r.done, 0) / rows.length)} done${anyPts ? `, ${round(rows.reduce((s, [, r]) => s + r.pts, 0) / rows.length)} pts` : ''} per closed sprint`);
+  if (rows.length) out(`mean: ${round(rows.reduce((s, r) => s + r.done, 0) / rows.length)} done${anyPts ? `, ${round(rows.reduce((s, r) => s + r.pts, 0) / rows.length)} pts` : ''} per closed sprint`);
   if (!anyPts) out('no story points in the cache (run plangraph ingest fetch with the story points field)');
   out('each ticket counts in the sprint it last belonged to: a ticket carried over counts once, in its last sprint');
   return 0;
