@@ -173,9 +173,6 @@ export function readJiraInput(file: string, max: number, what = 'input file'): u
   throw dataError(`${what} ${shown} is not a Jira input: expected issue JSON ({issues:[...]}, an array, JSON lines or one issue) or the snapshot written by \`plangraph ingest jira pull --out FILE\` or \`plangraph ingest jira import --out FILE\``);
 }
 
-/** `ctx` whose index may be stale: the one explicit opt-out of the stale refusal of ctx.db() (src/context.ts). Used by the readers that must still work on a damaged or edited plan: the session card and `check` (rules), whose job is to name the damaged text. They print one STALE line on stderr. */
-export const tolerant = (ctx: Ctx): Ctx => ({ ...ctx, db: () => ctx.db({ tolerateStale: true }) });
-
 /** The query model read from the index, so schedule-load and whatif --write changes are respected. */
 export function modelFromDb(ctx: Ctx): Model {
   const d = ctx.db();
