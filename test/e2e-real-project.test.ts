@@ -154,13 +154,15 @@ describe('world A: the tester session on a 1500 ticket project', () => {
     assert.match(r.out, new RegExp(`imported ${N} issue`));
   });
 
-  test('a tenant label that is not the fetch label says it would double the cache (and the rows are doubled only when asked for)', async (t) => {
+  test('a tenant label that is not the fetch label is refused, and says it would double the cache when --allow-duplicate asks for it', async (t) => {
     const w = await makeWorld(generate(60));
     t.after(() => w.cleanup());
     must(w.cli(['ingest', 'fetch', '--sys', 'jira']));
     const snap = path.join(w.repo, 's.jsonl');
     must(w.cli(['ingest', 'jira', 'pull', '--out', snap]));
-    const r = must(w.cli(['ingest', 'saved', '--sys', 'jira', snap, '--tenant', 'other']));
+    const refused = must(w.cli(['ingest', 'saved', '--sys', 'jira', snap, '--tenant', 'other']), 4);
+    void refused; // 2.7.7: a tenant of another site is refused, not filed twice
+    const r = must(w.cli(['ingest', 'saved', '--sys', 'jira', snap, '--tenant', 'other', '--allow-duplicate']));
     assert.match(r.out, /60 of 60 issue\(s\) are already in the cache under jira:alpha; this import filed them under jira:other \(--tenant\), so the cache now holds them twice/);
     assert.match(r.out, /plangraph ingest saved --sys jira FILE --tenant alpha/);
   });

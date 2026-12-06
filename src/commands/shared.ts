@@ -168,7 +168,8 @@ export function readJiraInput(file: string, max: number, what = 'input file'): u
   if (isObj(first) && typeof first.sys === 'string' && typeof first.xid === 'string') throw dataError(`${what} ${shown} is the fetch cache (one observation per line): it already is what ingest saved writes`, 'nothing to import; plangraph maintain build reads the cache');
   try { return JSON.parse(text); } catch { /* neither one JSON value nor a snapshot */ }
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean); // JSON lines: one issue object per line
-  if (lines.length) { try { const rows = lines.map((l) => JSON.parse(l) as unknown); if (rows.every((r) => isObj(r))) return rows; } catch { /* not JSON lines either */ } }
+  // an issue has a key and fields: other objects are not Jira input
+  if (lines.length) { try { const rows = lines.map((l) => JSON.parse(l) as unknown); if (rows.every((r) => isObj(r) && typeof r.key === 'string' && isObj(r.fields))) return rows; } catch { /* not JSON lines either */ } }
   throw dataError(`${what} ${shown} is not a Jira input: expected issue JSON ({issues:[...]}, an array, JSON lines or one issue) or the snapshot written by \`plangraph ingest jira pull --out FILE\` or \`plangraph ingest jira import --out FILE\``);
 }
 

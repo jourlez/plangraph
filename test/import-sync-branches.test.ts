@@ -37,7 +37,7 @@ test('ingest saved: the tenant comes from --tenant, else config.json jira.tenant
   const ok = run(d, ['ingest', 'saved', '--sys', 'jira', 'i.json']);
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(fs.readFileSync(path.join(d, '.plangraph/cache/jira.jsonl'), 'utf8'), /"sys":"jira:cfgco"/);
-  const over = run(d, ['ingest', 'saved', '--sys', 'jira', 'i.json', '--tenant', 'other']);
+  const over = run(d, ['ingest', 'saved', '--sys', 'jira', 'i.json', '--tenant', 'other', '--allow-duplicate']);
   assert.equal(over.status, 0, over.stderr);
   assert.match(fs.readFileSync(path.join(d, '.plangraph/cache/jira.jsonl'), 'utf8'), /"sys":"jira:other"/);
   const e = repo(); put(e, 'i.json', JIRA);
