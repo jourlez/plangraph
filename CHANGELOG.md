@@ -17,6 +17,7 @@ Closes what the retest of 2.7.6 on the real project found (four items that were 
 - `maintain units --stale` with nothing selected says so.
 
 ### Added
+- In `bypassPermissions` mode the consent hook no longer shows a yes/no dialog for the token-bound commands (`setup trust`, `setup connect`, `setup doctor --fix --alias`): it attaches the one-time token and allows the command. Every refusal stands, and a write into the trust files, a trust variable and a script that holds a gated action still ask. `docs/TEAM-SETUP.md` says so.
 - `ingest drop --dry-run` counts the rows it would drop and writes nothing.
 
 ## [2.7.6] - 2026-12-06

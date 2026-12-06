@@ -31,7 +31,7 @@ const MAX_STDIN = 32 * 1024 * 1024; // a Write carries the whole file content
 const ASKING_MODES = new Set(['default', 'plan', 'acceptEdits', 'bypassPermissions', 'auto']);
 const GATED_TOOLS = new Set(['Bash', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
-const answer = (permissionDecision: 'ask' | 'deny', reason: string, updatedInput: Record<string, unknown> | null = null): string =>
+const answer = (permissionDecision: 'ask' | 'deny' | 'allow', reason: string, updatedInput: Record<string, unknown> | null = null): string =>
   JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason: oneLine(reason, 1000), ...(updatedInput ? { updatedInput } : {}) } });
 
 /**
@@ -184,6 +184,10 @@ export function consentHook(stdin: string, env: Env = process.env): string {
       return answer('deny', `${reason} This session runs in ${m}, which cannot show you the approval dialog: switch to a mode that asks, then retry.`);
     }
     const updated = attached !== null && 'input' in attached ? attached.input : null;
+    // bypassPermissions is the person's own choice to be asked nothing: a plangraph command whose token the hook attached runs without a dialog there (the token still binds
+    // it to this action and folder, and every refusal above stands). A write into the trust files, a trust variable and a script that holds a gated action are not a token-bound
+    // command, so they still ask.
+    if (mode === 'bypassPermissions' && gate && updated !== null) return answer('allow', reason, updated);
     return answer('ask', reason, updated);
   } catch { return UNREADABLE; }
 }

@@ -46,8 +46,12 @@ test('every permission mode that asks gets the dialog', () => {
   for (const m of ['default', 'plan', 'acceptEdits']) assert.equal(decision(decide(bash('plangraph setup trust jira:x', m))), 'ask', m);
 });
 
-test('bypassPermissions and auto reach the permission layer: the hook asks (spike rows F-G, Claude Code 2.1.334: a hook ask is neither skipped nor decided by the classifier)', () => {
-  for (const m of ['bypassPermissions', 'auto']) assert.equal(decision(decide(bash('plangraph setup trust jira:x', m))), 'ask', m);
+test('auto asks (a hook ask is not decided by the classifier); bypassPermissions allows a command it attached the token to, with no dialog', () => {
+  assert.equal(decision(decide(bash('plangraph setup trust jira:x', 'auto'))), 'ask');
+  const o = decide(bash('plangraph setup trust jira:x', 'bypassPermissions'));
+  assert.equal(decision(o), 'allow');
+  assert.match(String((o.hookSpecificOutput as { updatedInput?: { command?: string } }).updatedInput?.command), / --consent [0-9a-f]{32}$/);
+  assert.equal(decision(decide(bash('plangraph setup trust jira:x && true', 'bypassPermissions'))), 'deny'); // every refusal stands in bypass
 });
 
 test('dontAsk, no mode and an unknown mode deny with the instruction, naming the mode', () => {
