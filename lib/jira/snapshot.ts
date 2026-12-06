@@ -229,7 +229,7 @@ function snapshotIssue(x: unknown): JiraIssue | null {
 }
 /** Another snapshot (what `ingest jira pull --out` wrote, read from a file) merged into `previous`, as importIssues merges issue JSON: a newer
  *  copy never gives way to an older one, and what the incoming issue does not carry (its sprint, its story points) stays as known. Partial. */
-export function importSnapshot(previous: Snapshot | null | undefined, incoming: { issues?: unknown }, { now = () => new Date() }: { now?: () => Date } = {}): ImportResult {
+export function importSnapshot(previous: Snapshot | null | undefined, incoming: { issues?: unknown; meta?: unknown }, { now = () => new Date() }: { now?: () => Date } = {}): ImportResult {
   const prev = previous && Array.isArray(previous.issues) ? previous : null;
   const merged = new Map<string, JiraIssue>((prev ? prev.issues : []).map((i) => [i.key, i]));
   const changedKeys: string[] = []; let dropped = 0, imported = 0;
@@ -247,9 +247,11 @@ export function importSnapshot(previous: Snapshot | null | undefined, incoming: 
     merged.set(it.key, it);
   }
   const issues = [...merged.values()].sort((a, b) => cmp(a.key, b.key));
-  const meta: SnapshotMeta = { ...(prev ? prev.meta : {}), source: 'import', imported_at: now().toISOString(), received_count: issues.length, complete: false, pull: 'import', content_hash: hash(issues) };
+  // a complete snapshot (written by `ingest jira pull`) imported into nothing, or into a complete one, stays complete: its issues are the whole set
+  const inMeta = incoming.meta as { complete?: unknown } | null | undefined, whole = inMeta?.complete === true && (!prev || prev.meta.complete === true) && dropped === 0;
+  const meta: SnapshotMeta = { ...(prev ? prev.meta : {}), source: 'import', imported_at: now().toISOString(), received_count: issues.length, complete: whole, pull: 'import', content_hash: hash(issues) };
   changedKeys.sort();
-  return { snapshot: { schema: SCHEMA, meta, issues }, imported, dropped, changedKeys, summary: `imported ${imported} issue(s) (changed ${changedKeys.length}, dropped ${dropped}); snapshot now ${issues.length} issues, partial, hash ${(meta.content_hash as string).slice(0, 6)}` };
+  return { snapshot: { schema: SCHEMA, meta, issues }, imported, dropped, changedKeys, summary: `imported ${imported} issue(s) (changed ${changedKeys.length}, dropped ${dropped}); snapshot now ${issues.length} issues, ${whole ? 'complete' : 'partial'}, hash ${(meta.content_hash as string).slice(0, 6)}` };
 }
 
 // merge-friendly serialization: line 1 = {schema, meta}, then one issue per line sorted by key

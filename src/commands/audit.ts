@@ -181,7 +181,7 @@ async function jiraImport(ctx: Ctx, args: Args<{ out?: string }>): Promise<numbe
       snap = r.snapshot; imported += r.imported; dropped += r.dropped; for (const k of r.changedKeys) changed.add(k);
     }
     writeOutput(out, snapshotToJsonl((snap as Snapshot))); // files is not empty (checked above), so the loop set snap
-    ctx.io.out(`imported ${imported} issue(s) from ${files.length} file(s) (changed ${changed.size}, dropped ${dropped}); snapshot now ${(snap as Snapshot).issues.length} issues, partial`); // set by the loop, as above
+    ctx.io.out(`imported ${imported} issue(s) from ${files.length} file(s) (changed ${changed.size}, dropped ${dropped}); snapshot now ${(snap as Snapshot).issues.length} issues, ${(snap as Snapshot).meta.complete === true ? 'complete' : 'partial'}`); // set by the loop, as above
   } catch (e) { jiraErrors(e); }
   return 0;
 }
@@ -313,7 +313,7 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
   }
   writeOutput(path.join(out, 'units.json'), JSON.stringify(list));
   const per = v['tokens-per-unit'] ?? 130000;
-  ctx.io.out(`${keys.length} tickets -> ${list.length} units in ${oneLine(out, 200)}. Cost preview: ${list.length} units x ${per.toLocaleString()} tokens (measured on a large project) = about ${(list.length * per / 1e6).toFixed(1)} million tokens. Nothing was sent anywhere.`);
+  ctx.io.out(`${keys.length} tickets -> ${list.length} units in ${oneLine(out, 200)}. Cost preview: ${list.length} units x ${per.toLocaleString()} tokens (measured on a large project) = about ${(list.length * per / 1e6).toFixed(1)} million tokens. Nothing was sent anywhere.${list.length === 0 ? ' Nothing was selected: no ticket is stale (plangraph check --stale says what is checked), or --keys named none.' : ''}`);
   return 0;
 }
 

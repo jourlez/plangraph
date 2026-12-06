@@ -16,10 +16,10 @@ const CMD = `plangraph setup connect jira --host acmework.example --jql 'project
 type Out = { hookSpecificOutput?: { permissionDecision: string; updatedInput?: { command?: string } } };
 const run = (mode?: string): Out => JSON.parse(consentHook(JSON.stringify({ session_id: 's', tool_name: 'Bash', tool_input: { command: CMD }, cwd: repo, ...(mode ? { permission_mode: mode } : {}) }), env)) as Out;
 
-test('every mode that reaches the permission layer asks and attaches a 32-hex consent token to the command', () => {
+test('every mode that reaches the permission layer asks (bypassPermissions allows) and attaches a 32-hex consent token to the command', () => {
   for (const m of ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'auto']) {
     const o = run(m);
-    assert.equal(o.hookSpecificOutput?.permissionDecision, 'ask', m);
+    assert.equal(o.hookSpecificOutput?.permissionDecision, m === 'bypassPermissions' ? 'allow' : 'ask', m); // bypass is the choice to be asked nothing
     assert.match(o.hookSpecificOutput?.updatedInput?.command ?? '', new RegExp(`^${CMD.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} --consent [0-9a-f]{32}$`), m);
   }
 });

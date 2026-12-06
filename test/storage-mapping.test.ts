@@ -39,22 +39,23 @@ test('check: a clean store prints no store line and exits 0 (an unplaced-free pl
 test('check lists each store violation on one line with file and line, exits 1 on an error, and the json data carries them', () => {
   const { b, run } = repo();
   const f = damage(b);
-  const r = run('check');
+  const chk = (...a: string[]) => { run('maintain', 'build'); return run('check', ...a); }; // check refuses a stale index like status: build first (it goes on past damaged files)
+  const r = chk();
   assert.equal(r.status, 1, r.stdout);
   const rel = path.relative(b, f);
   assert.ok(r.stdout.split('\n').includes(`error: CONFLICT_MARKERS ${rel}:2: run plangraph maintain resolve, then settle any scalar conflict by hand and run plangraph check`), r.stdout);
-  const j = JSON.parse(run('check', '--json').stdout);
+  const j = JSON.parse(chk('--json').stdout);
   assert.deepEqual(j.data.store, [`error: CONFLICT_MARKERS ${rel}:2: run plangraph maintain resolve, then settle any scalar conflict by hand and run plangraph check`]);
   // a batch-file violation is merged into the same list; a warning (a non-canonical file) does not fail check
   fs.rmSync(f);
   const ev = path.join(b, 'events/2026-11'); fs.mkdirSync(ev, { recursive: true });
   fs.writeFileSync(path.join(ev, 'ana.aaaaaaaa.01.jsonl'), '{"at":"2026-11-01T00:00:00Z","seq":0,"task":"T-1","to":"doing","by":"ana"}\nnot json\n');
-  const e = run('check'); assert.equal(e.status, 1); assert.match(e.stdout, /^error: BAD_LINE events\/2026-11\/ana\.aaaaaaaa\.01\.jsonl:2: /m);
+  const e = chk(); assert.equal(e.status, 1); assert.match(e.stdout, /^error: BAD_LINE events\/2026-11\/ana\.aaaaaaaa\.01\.jsonl:2: /m);
   fs.rmSync(path.join(ev, 'ana.aaaaaaaa.01.jsonl'));
   const node = nodePath(b, 'ticket', 'T-1'), lines = fs.readFileSync(node, 'utf8').trim().split('\n');
   fs.writeFileSync(node, [lines[0], ...lines.slice(1).reverse()].join('\n') + '\n');
-  const w = run('check'); assert.match(w.stdout, /^warning: NOT_CANONICAL /m); assert.equal(w.status, 0, w.stdout);
-  assert.equal(run('maintain', 'fmt').status, 0); assert.doesNotMatch(run('check').stdout, /NOT_CANONICAL/);
+  const w = chk(); assert.match(w.stdout, /^warning: NOT_CANONICAL /m); assert.equal(w.status, 0, w.stdout);
+  assert.equal(run('maintain', 'fmt').status, 0); assert.doesNotMatch(chk().stdout, /NOT_CANONICAL/);
 });
 
 test('a damaged node file never takes a reader down: the other nodes load, build exits 0, and the card says store: N problem files', () => {

@@ -68,7 +68,7 @@ test('a snapshot that carries sprints replaces them; one that carries none for a
 
 test('the same issues under another tenant label are said, with the command that merges them', () => {
   const d = repo(); fetched(d, 'alpha'); snapshot(d);
-  const r = run(d, ['ingest', 'saved', '--sys', 'jira', 'snap.jsonl', '--tenant', 'beta']);
+  const r = run(d, ['ingest', 'saved', '--sys', 'jira', 'snap.jsonl', '--tenant', 'beta', '--allow-duplicate']);
   assert.equal(r.status, 0, r.stderr);
   const text = r.stdout + r.stderr;
   assert.match(text, /2 of 3 issue\(s\) are already in the cache under jira:alpha/);
@@ -93,7 +93,7 @@ const sysCount = (d: string) => rows(d).reduce<Record<string, number>>((m, r) =>
 test('the same site under two aliases: the import replaces the old label\'s copies, so no issue is held twice, and the leftover is dropped by name', () => {
   registry({ alpha: 'jira.example.net', beta: 'JIRA.example.net' });
   const d = repo(); fetched(d, 'alpha'); snapshot(d);
-  const r = run(d, ['ingest', 'saved', '--sys', 'jira', 'snap.jsonl', '--tenant', 'beta']);
+  const r = run(d, ['ingest', 'saved', '--sys', 'jira', 'snap.jsonl', '--tenant', 'beta', '--allow-duplicate']);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /2 issue\(s\) were held under jira:alpha, an alias of the same Jira site as jira:beta: this import replaced those copies, so the cache holds each once/);
   assert.deepEqual(sysCount(d), { 'jira:beta': 3 });
@@ -112,7 +112,7 @@ test('the same site under two aliases: the import replaces the old label\'s copi
 test('aliases of different sites keep both copies (two sites can share a key); ingest drop refuses the alias in force and a bad label', () => {
   registry({ alpha: 'one.example.net', beta: 'two.example.net' });
   const d = repo(); fetched(d, 'alpha'); snapshot(d);
-  const r = run(d, ['ingest', 'saved', '--sys', 'jira', 'snap.jsonl', '--tenant', 'beta']);
+  const r = run(d, ['ingest', 'saved', '--sys', 'jira', 'snap.jsonl', '--tenant', 'beta', '--allow-duplicate']);
   assert.match(r.stdout, /2 of 3 issue\(s\) are already in the cache under jira:alpha/);
   assert.deepEqual(sysCount(d), { 'jira:alpha': 2, 'jira:beta': 3 });
   const cfg = path.join(d, '.plangraph/config.json'), c = JSON.parse(fs.readFileSync(cfg, 'utf8')); c.jira = { tenant: 'beta' }; fs.writeFileSync(cfg, JSON.stringify(c));

@@ -12,6 +12,7 @@ documents: docs, docs build, docs report
 setup: setup connect, setup doctor, setup githooks, setup init, setup takeover, setup trust, setup uninstall
 maintain: maintain build, maintain card, maintain compact, maintain consent-hook, maintain export, maintain fmt, maintain hook, maintain refresh, maintain resolve, maintain schedule, maintain units
 help: explain
+retired names: blockers -> status --blockers; chain -> ticket; context -> ticket; findings -> status --findings; map -> status; neighbors -> graph; person -> status --person; ready -> ticket; rules -> status --rules; simulate -> forecast --risk; sprint -> status --sprint; stale -> check --stale; sync -> check --drift; verify -> check --independent; whatif -> try
 global: --json -v --dir DIR --if-present
 more: plangraph explain COMMAND (for example flow done) | plangraph explain --json
 --- stderr

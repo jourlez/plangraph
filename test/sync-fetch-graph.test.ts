@@ -185,3 +185,16 @@ test('a fetch that finds the Sprint field stores the sprint, and the ticket view
   const text = (await p.call(queryCmds, 'ticket', ['sp:2026-12-01-two/1'])).join('\n');
   assert.match(text, /tracker ABC-1 In Progress, Person One, Sprint 3 \(active\)/, text);
 });
+
+test('2.7.7: a whole read of the query drops the cached issues it no longer returns', async () => {
+  const p = project();
+  await p.call(fetchCmds, 'ingest fetch');
+  const file = path.join(p.dir, 'cache', 'jira.jsonl');
+  const stray = { ...JSON.parse(fs.readFileSync(file, 'utf8').split('\n')[0] as string), xid: 'ZZ-9' }; // an issue another query once fetched
+  fs.appendFileSync(file, `${JSON.stringify(stray)}\n`);
+  const keys = (): string[] => fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => (JSON.parse(l) as { xid: string }).xid).sort();
+  assert.ok(keys().includes('ZZ-9'));
+  const out = await p.call(fetchCmds, 'ingest fetch', [], { full: true });
+  assert.ok(!keys().includes('ZZ-9') && keys().length >= 2, keys().join(' ')); // the runner serves its next page on a second call: the issues it returns are the cache
+  assert.ok(out.some((l) => /dropped \d+ cached issue\(s\) the query no longer returns/.test(l)), out.join('\n'));
+});

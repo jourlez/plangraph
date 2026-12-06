@@ -231,7 +231,7 @@ test('repo scan refuses an unreadable --all path, no child repository, a plain d
   await fail(['scan'], { all: true }, /--all found no git repository|cannot read/); // the context root is a plain directory here
   fs.mkdirSync(path.join(parent, 'plain'));
   await fail(['scan', path.join(parent, 'plain')], {}, /the path is not a git repository/);
-  await fail(['scan', parent], { all: true }, /--all found no git repository directly under the path/);
+  await fail(['scan', parent], { all: true }, /--all found no git repository directly under .*pass PATH of the parent folder/);
   const empty = scratch();
   fs.mkdirSync(path.join(empty, '___', '.git'), { recursive: true });
   await fail(['scan', empty], { all: true }, /no usable repository id/);

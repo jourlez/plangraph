@@ -53,6 +53,9 @@ export function derivedSprints(ctx: Ctx, from: HistorySource | undefined, only?:
 /** The line of a history.jsonl file naming a sprint, or null (a line that is not a record is left where it is). */
 const sprintOf = (line: string): number | null => { try { const r = JSON.parse(line) as { sprint?: unknown }; return Number.isInteger(r?.sprint) ? r.sprint as number : null; } catch { return null; } };
 
+/** The stored row's own values for the dry run (`planned 10, done 8`; a field the row lacks says so), so the owner sees what --overwrite would replace. */
+const storedOf = (line: string): string => { const r = JSON.parse(line) as { planned?: unknown; done?: unknown }; return `planned ${String(r.planned)}, done ${String(r.done)}`; }; // the line is one the sprint match above already parsed
+
 function recordHistory(ctx: Ctx, args: Args<{ write?: boolean; overwrite?: boolean; from?: string; 'tracker-sprint'?: string[] }>): number {
   const v = args.values, out = ctx.io.out;
   try {
@@ -72,7 +75,7 @@ function recordHistory(ctx: Ctx, args: Args<{ write?: boolean; overwrite?: boole
     for (const f of facts) {
       const row = JSON.stringify({ sprint: f.sprint, planned: round(f.planned), done: round(f.done), source: f.source }), mine = at.get(f.sprint);
       const why = `${f.source}${f.doneUnsized ? `; ${f.doneUnsized} done ticket${f.doneUnsized === 1 ? '' : 's'} without points` : ''}`;
-      if (mine !== undefined && !v.overwrite) { out(`S${f.sprint}: kept your row (planned ${round(f.planned)}, done ${round(f.done)} derived; --overwrite replaces it)`); continue; }
+      if (mine !== undefined && !v.overwrite) { out(`S${f.sprint}: kept your row (stored ${storedOf(lines[mine] as string)}; --overwrite would write planned ${round(f.planned)}, done ${round(f.done)})`); continue; }
       out(`S${f.sprint}: planned ${round(f.planned)}, done ${round(f.done)} (${why})`);
       if (mine !== undefined) lines[mine] = row; else fresh.push(row);
       written++;

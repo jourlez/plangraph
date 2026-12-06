@@ -45,13 +45,13 @@ test('a stale index (text changed after build) is refused by every index reader 
   assert.equal(r.status, 0); assert.equal(r.stderr, '');
   fs.appendFileSync(path.join(d, '.plangraph/findings.jsonl'), JSON.stringify({ key: 'T-1', kind: 'note', text: 'later' }) + '\n');
   adoptPlanDir(path.join(d, '.plangraph'));
-  for (const args of [['ticket', 'T-1'], ['status', '--blockers'], ['status', '--sprint', '1'], ['status', '--findings'], ['status', '--ready'], ['forecast']]) {
+  for (const args of [['ticket', 'T-1'], ['status', '--blockers'], ['status', '--sprint', '1'], ['status', '--findings'], ['status', '--ready'], ['forecast'], ['check'], ['check', '--independent'], ['maintain', 'card']]) {
     r = run(d, args);
     assert.equal(r.status, 4, args.join(' ')); assert.equal(r.stdout, '', `${args.join(' ')}: nothing is printed from a stale index`);
     assert.equal(r.stderr, `error: ${STALE_REFUSAL}\ntry: plangraph maintain build\n`, args.join(' '));
   }
   assert.match(STALE_WARNING, /^STALE: .*run `plangraph maintain build`$/);
-  r = run(d, ['check']); assert.equal(r.stderr, `${STALE_WARNING}\n`, 'check (the rules) names damaged text, so it still runs: with one STALE line'); assert.ok(r.stdout.length > 0);
+  r = run(d, ['check', '--stale']); assert.doesNotMatch(r.stderr, /index is stale/, 'check --stale reports staleness, it does not refuse on it');
   r = run(d, ['maintain', 'card', '--if-present']); assert.equal(r.status, 0); assert.equal(r.stderr, '');
   r = run(d, ['ticket', 'T-1', '--if-present']); assert.equal(r.stderr, ''); assert.equal(r.status, 0);
   assert.equal(run(d, ['maintain', 'build']).status, 0);

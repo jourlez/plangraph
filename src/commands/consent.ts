@@ -31,7 +31,7 @@ const MAX_STDIN = 32 * 1024 * 1024; // a Write carries the whole file content
 const ASKING_MODES = new Set(['default', 'plan', 'acceptEdits', 'bypassPermissions', 'auto']);
 const GATED_TOOLS = new Set(['Bash', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
-const answer = (permissionDecision: 'ask' | 'deny', reason: string, updatedInput: Record<string, unknown> | null = null): string =>
+const answer = (permissionDecision: 'ask' | 'deny' | 'allow', reason: string, updatedInput: Record<string, unknown> | null = null): string =>
   JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision, permissionDecisionReason: oneLine(reason, 1000), ...(updatedInput ? { updatedInput } : {}) } });
 
 /**
@@ -94,6 +94,16 @@ function brief(c: Classification): string {
   if (c.env !== undefined) return `this call sets ${shown(c.env, 40)}, which decides which sites plangraph trusts or where it sends your credentials`;
   if (c.kind === 'approve-alias') return `approve alias ${shown(c.alias, 40) || '(no name given)'}`;
   return `${c.kind === 'connect' ? 'connect' : 'trust'} ${c.target === undefined ? 'a site the command does not name' : shown(c.target)}${c.alias === undefined ? '' : ` as alias ${shown(c.alias, 40)}`}`;
+}
+
+/** The part of a `--jql` query written in a form the hook does not read (`--jql=...`, `$'...'`, a backslash in the query), named for the denial; null when the command shows none of them. */
+function jqlQuotingProblem(command: unknown): string | null {
+  if (typeof command !== 'string') return null;
+  if (/(?:^|\s)--jql=/.test(command)) return "--jql= is not read: --jql takes its value as a separate word, `--jql 'QUERY'` (single-quoted or double-quoted), not `--jql=...`";
+  if (/(?:^|\s)--jql\s+\$'/.test(command)) return "$'...' quoting is not read: write the query in single quotes, `--jql 'QUERY'`";
+  const at = command.search(/(?:^|\s)--jql\s/);
+  if (at >= 0 && command.slice(at).includes('\\')) return "a backslash in the query is not read (an escaped quote included): write the query in single quotes, `--jql 'QUERY'`, with no backslash in it";
+  return null;
 }
 
 /** The command that works for what `c` names, for the denial of one the hook cannot attach its token to (placeholders in capitals where the command did not say). */
@@ -164,7 +174,8 @@ export function consentHook(stdin: string, env: Env = process.env): string {
     const attached = gated.length === 1 && asks ? tokenInput(t, lone as Gate, cwd, env) : null;
     const no = !gate ? null : attached !== null ? ('why' in attached ? attached : null) : unattachable(t, lone as Gate, cwd);
     if (gate && no !== null) {
-      const form = workingForm(lone as Gate), plain = 'as ONE plain command, nothing before, after or around it (no cd, &&, |, ;, # comment, variable, backslash or line break; each option as its own word, --option VALUE)';
+      const quoting = no.refused === true ? null : jqlQuotingProblem(t.command), form = workingForm(lone as Gate), plain = 'as ONE plain command, nothing before, after or around it (no cd, &&, |, ;, # comment, variable, backslash or line break; each option as its own word, --option VALUE)';
+      if (quoting !== null) return answer('deny', `Denied, not asked: ${quoting}, so plangraph cannot add its one-time approval token. Run exactly this ${plain}: ${form} (from the repository folder ${folder}).`);
       if (no.refused) return answer('deny', `Denied, not asked: ${no.why}; the command would only refuse it, so a dialog could not let it run. Fix that, then run it ${plain}: ${form} (from the repository folder ${folder})`);
       return answer('deny', `Denied, not asked: ${no.why}, so approving a dialog could not let it run. Run exactly this ${plain}: ${form} (${what(lone as Gate)}, from the repository folder ${folder}). Text that only mentions the command (a commit message, a file body) belongs in the canonical git commit shape or a Write call.`);
     }
@@ -173,6 +184,10 @@ export function consentHook(stdin: string, env: Env = process.env): string {
       return answer('deny', `${reason} This session runs in ${m}, which cannot show you the approval dialog: switch to a mode that asks, then retry.`);
     }
     const updated = attached !== null && 'input' in attached ? attached.input : null;
+    // bypassPermissions is the person's own choice to be asked nothing: a plangraph command whose token the hook attached runs without a dialog there (the token still binds
+    // it to this action and folder, and every refusal above stands). A write into the trust files, a trust variable and a script that holds a gated action are not a token-bound
+    // command, so they still ask.
+    if (mode === 'bypassPermissions' && gate && updated !== null) return answer('allow', reason, updated);
     return answer('ask', reason, updated);
   } catch { return UNREADABLE; }
 }

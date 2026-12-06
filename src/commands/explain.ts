@@ -1,7 +1,7 @@
 // plangraph explain [COMMAND]: the CLI describes itself, generated from the registry (summary, options, positionals, writes class) and the
 // error table, so it cannot drift from the code. No plan directory or index is needed. Output is deterministic and bounded: the full
 // list stays under 400 estimated tokens (names grouped by job), one command is a few lines. --json gives the same facts.
-import { EXIT_MEANING, PlangraphError, didYouMean, retiredCommand, retiredError, retiredHome } from '../errors.ts';
+import { EXIT_MEANING, PlangraphError, didYouMean, retiredCommand, retiredError, retiredHome, retiredNames } from '../errors.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { resolveCommand } from '../registry.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -17,7 +17,7 @@ const exitLine = () => `exit: ${EXIT_MEANING.map(([c, m]) => `${c} ${m}`).join('
 const VALUE = Object.freeze({ string: 'S', integer: 'N', number: 'X' });
 const MAX_OPTIONS = 30;
 
-const optionText = (name: string, o: OptionSpec) => `--${name}${o.short ? `|-${o.short}` : ''}${o.type === 'boolean' ? '' : ` ${(VALUE as Record<string, string>)[o.type] ?? 'S'}`}`; // a lookup by any type name: ?? covers the rest
+const optionText = (name: string, o: OptionSpec) => `--${name}${o.short ? `|-${o.short}` : ''}${o.type === 'boolean' ? '' : ` ${(VALUE as Record<string, string>)[o.type] ?? 'S'}`}${o.with ? ` (with ${o.with})` : ''}`; // a lookup by any type name: ?? covers the rest
 const argsText = ([min, max]: readonly [number, number]) => {
   if (max === 0) return '';
   const req = Array.from({ length: Math.min(min, 3) }, () => 'ARG').join(' ');
@@ -27,7 +27,7 @@ const argsText = ([min, max]: readonly [number, number]) => {
 const listed = (c: Command): string[] => Object.keys(c.options).filter((k) => !(c.options[k] as OptionSpec).hidden);
 const describe = (name: string, c: Command) => ({
   name, summary: c.summary, positionals: [c.positionals[0], c.positionals[1] === Infinity ? null : c.positionals[1]],
-  options: listed(c).toSorted().map((k) => ({ name: k, type: (c.options[k] as OptionSpec).type, ...((c.options[k] as OptionSpec).short ? { short: (c.options[k] as OptionSpec).short } : {}) })), // k is one of c.options' own keys
+  options: listed(c).toSorted().map((k) => ({ name: k, type: (c.options[k] as OptionSpec).type, ...((c.options[k] as OptionSpec).short ? { short: (c.options[k] as OptionSpec).short } : {}), ...((c.options[k] as OptionSpec).with ? { with: (c.options[k] as OptionSpec).with } : {}) })), // k is one of c.options' own keys
   writes: c.writes, risk: c.risk,
 });
 // `writes: CLASS`: what the command writes (text and index: plan data; file: output files on request; none: read-only).
@@ -74,9 +74,10 @@ async function explain(ctx: Ctx, args: Args): Promise<number> {
       throw new PlangraphError('USAGE', `unknown command ${String(name).replace(/[^\w-]/g, '?').slice(0, 40)}${near ? `; did you mean ${near}?` : ''}`, { hint: near ? `\`plangraph explain ${near}\`` : '`plangraph explain`' });
     }
     if (renamed !== null) out(renamed);
-    const opts = listed(c).toSorted();
     // `explain flow next`: the word after a resolved command names one of its subcommands when the summary has a part that starts with it
     const word = hit && args.positionals.length > hit.name.split(' ').length ? String(args.positionals[hit.name.split(' ').length]) : '', part = word ? partOf(c.summary, word) : null;
+    // an option that belongs to another subcommand (`with: trace` under `ingest requirements`) is refused there, so it is not listed
+    const opts = listed(c).filter((k) => part === null || !word || !c.options[k]?.with || c.options[k].with.startsWith('-') || c.options[k].with === word).toSorted();
     if (part !== null) {
       out(`${name} ${word}: ${part}`);
       out(`usage: plangraph ${name} ${word}${opts.length ? ' [options]' : ''}`);
@@ -98,6 +99,7 @@ async function explain(ctx: Ctx, args: Args): Promise<number> {
     const group = names.filter((n) => firsts.includes(n.split(' ')[0] as string));
     if (group.length) out(`${job}: ${group.join(', ')}`);
   }
+  out(`retired names: ${retiredNames().join('; ')}`);
   out(`global: ${GLOBAL}`);
   out('more: plangraph explain COMMAND (for example flow done) | plangraph explain --json');
   ctx.io.data?.({ commands: names.map((n) => describe(n, registry.get(n) as Command)), exit: Object.fromEntries(EXIT_MEANING) }, { next: [] }); // registry keys

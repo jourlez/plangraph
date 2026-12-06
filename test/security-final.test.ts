@@ -356,6 +356,7 @@ test('M4: stale, units --stale, card --line, open-items, ready and report skip a
     const r = run(d, c);
     assert.ok(!(r.stdout + r.stderr).includes('OUTSIDE-TEXT') && !(r.stdout + r.stderr).includes('OUT-1'), `${c.join(' ')}: the target was read`);
   }
+  assert.equal(run(d, ['maintain', 'build']).status, 0); // check refuses a stale index like status
   const c = run(d, ['check']);
   assert.equal(c.status, 1); assert.match(c.stdout, /^error: SYMLINK nodes\/ticket\//m); assert.match(c.stdout, /^error: SYMLINK nodes\/openitem\//m);
 });

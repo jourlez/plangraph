@@ -11,7 +11,7 @@ import { PlangraphError } from '../errors.ts';
 import { INDEX_FILE } from '../db.ts';
 import { reach } from '../../lib/graph/views.ts';
 import { trackerDoneOpen, trackerDoneText } from './sync.ts';
-import { CUR, MAX_DATA, capOf, dbFile, rel, verbose, isPlaced, needBrain, usage, dataError, readJsonInput, modelFromDb, tolerant, readItems, loadJiraSnap, identityMapOf, precheckTargets, writeState, fenceBlock, fencedList, nextCommand, nextList, dataText } from './shared.ts';
+import { CUR, MAX_DATA, capOf, dbFile, rel, verbose, isPlaced, needBrain, usage, dataError, readJsonInput, modelFromDb, readItems, loadJiraSnap, identityMapOf, precheckTargets, writeState, fenceBlock, fencedList, nextCommand, nextList, dataText } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import { openConflicts, conflictLines } from './conflicts-io.ts';
@@ -570,10 +570,10 @@ async function cardBody(ctx: Ctx, args: Args<{ write?: boolean; line?: boolean; 
   if (args.values.line) return cardLine(ctx);
   const file = dbFile(ctx);
   if (args.values['if-present'] && !fs.existsSync(file)) { const l = await firstUseLine(ctx); if (l) ctx.io.out(l); return 0; }
-  const R = await import('../../lib/render.ts'), tolerantCtx = tolerant(ctx), model = modelFromDb(tolerantCtx); // the card is the one reader that answers from a stale index (it says STALE itself)
+  const R = await import('../../lib/render.ts'), model = modelFromDb(ctx); // a stale index is refused here like every reader (ctx.db(); --if-present, the session hook, still answers and the card says STALE itself)
   // Cache-stable: identity is the source fingerprint of the text, STALE comes only from the fingerprint check of ctx.db() (content, not
   // modification times or a clock), so the same data prints the same bytes; in hook mode (--if-present) the card text itself says STALE.
-  const h = tolerantCtx.db(), meta = { fp: h.fingerprint, stale: Boolean(h.stale), dir: rel(ctx, ctx.dir), problems: (await import('../../lib/store2/check.ts')).problemFiles(ctx.dir) };
+  const h = ctx.db(), meta = { fp: h.fingerprint, stale: Boolean(h.stale), dir: rel(ctx, ctx.dir), problems: (await import('../../lib/store2/check.ts')).problemFiles(ctx.dir) };
   const text = `${R.renderCard(model, meta)}\n`;
   if (args.values.write) {
     const dst = path.join(ctx.dir, 'CARD.md');

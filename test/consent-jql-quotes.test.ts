@@ -66,9 +66,19 @@ test('an escaped, $\'..\' or --jql= query is denied by the hook (no dialog that 
   for (const k of ['escaped', 'ansic', 'equals']) {
     const o = w.hook(FORMS[k] as string).hookSpecificOutput;
     assert.equal(o?.permissionDecision, 'deny', k); assert.equal(o?.updatedInput, undefined, k);
-    assert.match(o?.permissionDecisionReason ?? '', /^Denied, not asked: plangraph cannot add its one-time approval token/, k);
+    assert.match(o?.permissionDecisionReason ?? '', /^Denied, not asked: .*one-time approval token/, k);
     assert.match(o?.permissionDecisionReason ?? '', /--jql-file FILE/, k);
   }
+});
+
+test('each unreadable query form is named: --jql= (separate word), $\'..\' (single quotes), a backslash (none in the query)', () => {
+  const w = world(), why = (k: string): string => w.hook(FORMS[k] as string).hookSpecificOutput?.permissionDecisionReason ?? '';
+  assert.match(why('equals'), /--jql= is not read: --jql takes its value as a separate word, `--jql 'QUERY'` \(single-quoted or double-quoted\)/);
+  assert.doesNotMatch(why('equals'), /give each of --host/);
+  const dq = w.hook('plangraph setup connect jira --host acmework.example --alias beta --jql="project = PRJ"').hookSpecificOutput?.permissionDecisionReason ?? '';
+  assert.match(dq, /--jql= is not read/);
+  assert.match(why('ansic'), /\$'\.\.\.' quoting is not read: write the query in single quotes/);
+  assert.match(why('escaped'), /a backslash in the query is not read.*write the query in single quotes/);
 });
 
 test('--jql-file carries the same query through the hook: asked, one token, both shells', () => {

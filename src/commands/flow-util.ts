@@ -25,7 +25,8 @@ export function loadFlow(ctx: Ctx): Loaded {
 
 /** `--by`, else the git user name hashed to `u` + 8 hex. Never an email, never the name itself. */
 function actorOf(ctx: Ctx, by: unknown): string {
-  if (typeof by === 'string' && by.trim()) {
+  if (typeof by === 'string') {
+    if (!by.trim()) throw usage('--by is empty: give a person id (a-z 0-9 _ -), or leave --by out to record the hash of your git user.name');
     const a = by.trim().toLowerCase();
     if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(a)) throw usage('--by must be 1 to 40 characters of a-z 0-9 _ - (a person id, not a name or an email)');
     return a;
@@ -97,7 +98,7 @@ function checkEvent(model: Model, extras: Extras, key: string, e: { to: string; 
   if (bad) {
     const held = /\(held by ([a-z0-9_-]{1,40});/.exec(bad.detail);
     const dc = bad.code === 'DOUBLE_CLAIM' ? /^(\S+) claimed at \S+ while (\S+) holds it$/.exec(bad.detail) : null; // the lib text names the event position; the owner reads who holds the task
-    const detail = bad.code === 'DOUBLE_CLAIM' ? (dc ? `${oneLine(dc[1] as string, 40)} cannot claim it: ${oneLine(dc[2] as string, 40)} holds it (pass --force to take it over)` : oneLine(bad.detail.replace(where, 'now'), 160)) : `${before} -> ${oneLine(e.to, 20)} is not allowed${held ? ` (held by ${oneLine(held[1] as string, 40)}; pass --force to take it over)` : ''}`;
+    const detail = bad.code === 'DOUBLE_CLAIM' ? (dc ? `${oneLine(dc[1] as string, 40)} cannot claim it: ${oneLine(dc[2] as string, 40)} holds it (pass --force to take it over)` : oneLine(bad.detail.replace(where, 'now'), 160)) : `${before} -> ${oneLine(e.to, 20)} is not allowed${held ? ` (held by ${oneLine(held[1] as string, 40)}; pass --by ${oneLine(held[1] as string, 40)} to move it as the holder, or --force to take it over)` : before === 'ready' && e.to === 'done' ? ' (claim it first: plangraph flow claim KEY --by WHO)' : ''}`;
     throw new PlangraphError('DATA', `${bad.code} ${oneLine(key, 80)}: ${detail}`);
   }
   return before;

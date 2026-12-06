@@ -108,7 +108,7 @@ test('flow link, the one flow writer that changes index sources, says the index 
 
 // Every command that reads the index opens it through ctx.db(), the one place that applies the staleness policy (refuse: exit 4, one line, the rebuild command).
 // A table over the readers keeps a command from ever reading the index another way and answering from stale text.
-test('every index-reading command refuses a stale index after a text edit, prints nothing, and names the rebuild; check (rules) alone answers, with a STALE line', async () => {
+test('every index-reading command refuses a stale index after a text edit, prints nothing, and names the rebuild; check and the card refuse like status', async () => {
   const { execFileSync } = await import('node:child_process');
   const { openStore } = await import('../lib/planstore.ts');
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-stale-'))), BRAIN = path.resolve(import.meta.dirname, '../bin/plangraph');
@@ -125,9 +125,8 @@ test('every index-reading command refuses a stale index after a text edit, print
     st.writeKind('person', [{ id: 'Ana' }, { id: 'Ben' }]);
     assert.equal(pg(['maintain', 'build']).status, 0);
     st.writeKind('ticket', [{ ...tk('T-1'), summary: 'edited' }, tk('T-2')]);
-    for (const argv of [['status'], ['status', '--ready'], ['status', '--blockers'], ['ticket', 'T-1'], ['check'], ['forecast'], ['graph', 'T-1'], ['try', 'T-1', '--sprint', '2'], ['flow', 'next'], ['flow', 'status'], ['flow', 'brief', 'T-1'], ['record', 'open-item'], ['docs', 'list'], ['check', '--drift']]) {
+    for (const argv of [['status'], ['status', '--ready'], ['status', '--blockers'], ['ticket', 'T-1'], ['check'], ['forecast'], ['graph', 'T-1'], ['try', 'T-1', '--sprint', '2'], ['flow', 'next'], ['flow', 'status'], ['flow', 'brief', 'T-1'], ['record', 'open-item'], ['docs', 'list'], ['check', '--drift'], ['maintain', 'card']]) {
       const r = pg(argv);
-      if (argv.join(' ') === 'check') { assert.match(r.stderr, /^STALE: /m, 'check'); assert.ok(r.stdout.length > 0); continue; } // the rules check names damaged text: it still runs
       assert.equal(r.status, 4, argv.join(' ')); assert.equal(r.stdout, '', `${argv.join(' ')}: nothing is printed from a stale index`);
       assert.equal(r.stderr, 'error: the index is stale: the text files changed since it was built, so no answer was read from it\ntry: plangraph maintain build\n', argv.join(' '));
     }

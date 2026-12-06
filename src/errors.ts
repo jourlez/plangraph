@@ -90,6 +90,14 @@ const RETIRED: Readonly<Record<string, string>> = Object.freeze({
 export function retiredCommand(name: unknown): string | null {
   return typeof name === 'string' && Object.hasOwn(RETIRED, name) ? `${name} ${RETIRED[name]}` : null;
 }
+/** Every retired 1.x name with its new form (the `plangraph ...` command of its table entry), sorted: `chain -> ticket KEY`. Derived from the table, never copied. */
+export function retiredNames(): string[] {
+  return Object.keys(RETIRED).toSorted().map((n) => {
+    const t = RETIRED[n] as string, at = t.indexOf('plangraph '), rest = at < 0 ? '' : t.slice(at + 10); // the `(many tickets: ...)` side note is left out
+    const form = rest.replace(/\s+\(.*$/, '').split(' ').filter((w) => w === w.toLowerCase()).join(' '); // the words of the new command: its KEY, N and NAME placeholders are left out (explain stays short)
+    return `${n} -> ${form || 'see plangraph explain'}`;
+  });
+}
 /** The registered command a retired 1.x name became (the first `plangraph WORD` of its table entry: `ready` is now `ticket`, `sync` is now `check`), or null for any other name. */
 export function retiredHome(name: unknown): string | null {
   const gone = retiredCommand(name);

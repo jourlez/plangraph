@@ -2,7 +2,7 @@
 // as `constructor` or `__proto__` is never a command. The default registry holds every group of src/commands/ (registered at the end).
 import { GROUPS } from './commands/index.ts';
 import type { Ctx, Args } from './context.ts';
-export interface OptionSpec { type: string; short?: string; multiple?: boolean; min?: number; max?: number; missing?: string; hidden?: boolean /* parsed, but not listed by explain: an option that exists only to be refused with a pointer */ }
+export interface OptionSpec { type: string; short?: string; multiple?: boolean; min?: number; max?: number; missing?: string; with?: string /* where the option belongs: `--independent` (a mode flag) or a subcommand name (`trace`); explain marks it, so it lists no option the invocation refuses */; hidden?: boolean /* parsed, but not listed by explain: an option that exists only to be refused with a pointer */ }
 type Options = Record<string, OptionSpec>;
 type Writes = 'text' | 'index' | 'file' | 'none';
 type GuardMode = 'none' | 'soft' | 'strict';
