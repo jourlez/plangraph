@@ -100,7 +100,7 @@ test('record history keeps an existing sprint row unless --overwrite, and never 
   const mine = { sprint: 1, planned: 40, done: 36, added: 2, carried: 6 };
   const f = plan({ cache: CACHE, history: [mine, { sprint: 9, planned: 30, done: 30, added: 0, carried: 0 }] });
   const w = f.run('record', 'history', '--write'); assert.equal(w.status, 0, w.stderr);
-  assert.match(w.stdout, /S1: kept your row/);
+  assert.match(w.stdout, /S1: kept your row \(stored planned 40, done 36; --overwrite would write planned 9, done 5\)/);
   const rows = lines(f.read('history.jsonl')); assert.deepEqual(rows.map((r) => r.sprint), [1, 2, 9]); assert.equal(rows[0]!.planned, 40);
   const o = f.run('record', 'history', '--write', '--overwrite'); assert.equal(o.status, 0, o.stderr);
   assert.equal(lines(f.read('history.jsonl'))[0]!.planned, 9); assert.equal(lines(f.read('history.jsonl'))[2]!.sprint, 9);

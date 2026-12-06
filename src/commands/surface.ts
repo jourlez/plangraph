@@ -5,7 +5,7 @@
 import { IMPL } from './impl.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { PlangraphError, errorLines } from '../errors.ts';
-import { usage, nextList, tolerant } from './shared.ts';
+import { usage, nextList } from './shared.ts';
 import { resolveKey } from './resolve-key.ts';
 import { trackedLine, unknownLine, notPlacedLine } from './context.ts';
 import { SCAN_OPTIONS, LINK_OPTIONS } from './repo.ts';
@@ -45,6 +45,10 @@ const pick = (values: Values, ...names: string[]): Values => Object.fromEntries(
 
 // Options every command takes (src/cli.ts GLOBAL_OPTIONS); the rest of a merged command's option set is checked per view or mode.
 const GLOBAL_KEYS: ReadonlySet<string> = new Set(['json', 'verbose', 'dir', 'if-present']);
+/** The options with `with` set from a home map (option -> the view or mode it belongs to): the same map `allow` refuses by, so explain marks what the command refuses elsewhere. */
+function homed(options: Options, home: Record<string, string>): Options {
+  return Object.fromEntries(Object.entries(options).map(([k, o]) => [k, home[k] ? { ...o, with: home[k] } : o]));
+}
 /** Refuses an option the chosen view or mode does not use, instead of answering as if it did. `home` says where an option belongs. */
 function allow(v: Values, allowed: readonly string[], who: string, home: Record<string, string> = {}): void {
   for (const k of Object.keys(v)) if (!GLOBAL_KEYS.has(k) && !allowed.includes(k)) throw usage(`${who} does not take --${k}${home[k] ? ` here; it goes with ${home[k]}` : ''}`);
@@ -166,7 +170,7 @@ async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
   if (want('drift')) parts.push(['drift', impl('sync'), [], { plan: true }]);
   if (want('stale')) parts.push(['stale', impl('stale'), [], pick(v, 'ref', 'jira', 'list', 'full', 'impact')]);
   if (want('docs')) parts.push(['docs', impl('docs'), ['check'], {}]);
-  const lax = tolerant(ctx), via = (title: string): Ctx => (title === 'rules' ? lax : ctx); // the rules check names damaged text, so it still runs on a stale index (one STALE line); every other mode refuses it
+  const via = (_title: string): Ctx => ctx; // every mode refuses a stale index (ctx.db(), exit 4), as status does
   if (parts.length === 1) { const [mode, spec, positionals, values] = parts[0] as [string, Spec, string[], Values]; return marked(ctx, 'mode', mode, () => spec.run(via(mode), { values: { ...values, ...pick(v, 'verbose') }, positionals } as Args)); }
   const sections: [string, Part][] = []; let failed = 0;
   for (const [title, spec, positionals, values] of parts) {
@@ -180,10 +184,11 @@ async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
 }
 
 // ---------- forecast ----------
+const FORECAST_HOME: Record<string, string> = { runs: '--risk', sigma: '--risk', limit: '--risk' };
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 function forecast(ctx: Ctx, args: Args<Values>): Promise<number | void> | number | void {
   const v = args.values;
-  allow(v, v.risk ? ['risk', 'runs', 'sigma', 'limit', 'seed'] : ['risk', 'seed'], v.risk ? 'forecast --risk' : 'forecast', { runs: '--risk', sigma: '--risk', limit: '--risk' });
+  allow(v, v.risk ? ['risk', 'runs', 'sigma', 'limit', 'seed'] : ['risk', 'seed'], v.risk ? 'forecast --risk' : 'forecast', FORECAST_HOME);
   return v.risk ? impl('simulate').run(ctx, { values: pick(v, 'runs', 'sigma', 'limit', 'seed', 'verbose'), positionals: [] } as Args) : impl('forecast').run(ctx, { values: pick(v, 'seed', 'verbose'), positionals: [] } as Args);
 }
 
@@ -236,14 +241,14 @@ export const commands: CommandMap = {
   ticket: { run: ticket as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, jira: { type: 'string' } },
     summary: 'KEY [--depth N] [--jira FILE]: everything about one ticket in one call: status and owner, can it start and why, what it needs and what needs it, the longest chain, repos, requirements and decisions' },
   status: { run: status as never, positionals: [0, 2], writes: 'none', guard: 'soft',
-    options: union({ verdicts: { type: 'boolean' }, line: { type: 'boolean' }, blockers: { type: 'boolean' }, findings: { type: 'boolean' }, sprint: { type: 'integer' }, person: { type: 'string' }, ready: { type: 'boolean' }, velocity: { type: 'boolean' }, limit: { type: 'integer' }, open: { type: 'boolean' }, rules: { type: 'boolean' }, wolf: { type: 'boolean' }, identities: { type: 'boolean' }, propose: { type: 'boolean' } },
-      impl('map').options, rulesOptions, openItemsReadOptions, impl('ready').options, impl('identity').options, { line: { type: 'boolean' } }),
+    options: homed(union({ verdicts: { type: 'boolean' }, line: { type: 'boolean' }, blockers: { type: 'boolean' }, findings: { type: 'boolean' }, sprint: { type: 'integer' }, person: { type: 'string' }, ready: { type: 'boolean' }, velocity: { type: 'boolean' }, limit: { type: 'integer' }, open: { type: 'boolean' }, rules: { type: 'boolean' }, wolf: { type: 'boolean' }, identities: { type: 'boolean' }, propose: { type: 'boolean' } },
+      impl('map').options, rulesOptions, openItemsReadOptions, impl('ready').options, impl('identity').options, { line: { type: 'boolean' } }), STATUS_HOME),
     summary: 'the project; one view with --blockers, --findings [KIND], --sprint N, --person NAME, --ready, --open, --velocity, --rules [--wolf], --identities [--propose] or --line' },
   graph: as('graph'),
   census: as('census'),
-  check: { run: check as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: union(impl('check').options, impl('verify').options, impl('stale').options, { independent: { type: 'boolean' }, drift: { type: 'boolean' }, stale: { type: 'boolean' }, docs: { type: 'boolean' }, all: { type: 'boolean' } }),
+  check: { run: check as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: homed(union(impl('check').options, impl('verify').options, impl('stale').options, { independent: { type: 'boolean' }, drift: { type: 'boolean' }, stale: { type: 'boolean' }, docs: { type: 'boolean' }, all: { type: 'boolean' } }), CHECK_HOME),
     summary: 'is the plan sound: handoff rule, capacity, loops (default); --independent verifier, --drift against the tracker cache, --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --all' },
-  forecast: { run: forecast as never, positionals: [0, 0], writes: 'none', guard: 'soft', options: union(impl('forecast').options, impl('simulate').options, { risk: { type: 'boolean' } }),
+  forecast: { run: forecast as never, positionals: [0, 0], writes: 'none', guard: 'soft', options: homed(union(impl('forecast').options, impl('simulate').options, { risk: { type: 'boolean' } }), FORECAST_HOME),
     summary: 'honest delivery forecast from history (refuses on thin history); --risk runs the Monte Carlo risk simulation' },
   try: { run: tryDry as never, positionals: impl('whatif').positionals, writes: 'none', guard: 'soft', options: { ...pickOptions(impl('whatif').options ?? {}, ['to', 'sprint', 'earlier', 'owner-change', 'slip', 'strict', 'relieve', 'find']), 'apply-plan': { type: 'boolean', hidden: true }, write: { type: 'boolean', hidden: true } }, // --apply-plan and --write are parsed only to be refused (tryDry), not listed
     summary: 'dry run of one reassignment or move (exit 1 when unsafe); --relieve NAME --sprint N: fewest moves to get under cap; KEY --find: every valid slot, ranked (both read-only) (dry run only; record repair changes the plan)' },

@@ -11,7 +11,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { genPlan } from './fixtures/gen.ts';
-import { STALE_WARNING } from '../src/context.ts';
 import type { SpawnSyncReturns } from 'node:child_process';
 import { adoptPlanDir, readPlanFile, putFile, writePlanFile } from './helpers/plan-dir.ts';
 import { nodePath } from '../lib/store2/layout.ts';
@@ -237,8 +236,7 @@ test('(7) text changed after build with the old mtime kept: readers refuse it, a
   const t = run(d, ['ticket', 'T-1']);
   assert.equal(t.status, 4); assert.equal(t.stdout, ''); assert.equal(t.stderr, 'error: the index is stale: the text files changed since it was built, so no answer was read from it\ntry: plangraph maintain build\n');
   const c = run(d, ['maintain', 'card']);
-  assert.equal(c.status, 0); assert.equal(c.stderr, `${STALE_WARNING}\n`);
-  assert.match(c.stdout.trimEnd().split('\n').at(-1) as string, /^STALE: /); // Task 14: the STALE line is the card's last line // split gives at least one element
+  assert.equal(c.status, 4); assert.equal(c.stdout, ''); assert.equal(c.stderr, 'error: the index is stale: the text files changed since it was built, so no answer was read from it\ntry: plangraph maintain build\n');
   const h = run(d, ['maintain', 'card', '--if-present']);
   assert.equal(h.status, 0); assert.equal(h.stderr, '');
   assert.match(h.stdout.trimEnd().split('\n').at(-1) as string, /^STALE: /); // split gives at least one element

@@ -110,6 +110,7 @@ test('item 2: trace and check print the label setting; many named-but-unlinked c
   const t2 = text(await run(d, ['ingest', 'trace']));
   assert.match(t2, /^coverage labels: Spec$/m);
   assert.doesNotMatch(t2, /^hint:/m);
+  assert.equal((await run(d, ['maintain', 'build'])).code, 0); // the config change made the index stale: check refuses it like status
   assert.match(text(await run(d, ['check'])), /^coverage labels: Spec$/m);
 });
 

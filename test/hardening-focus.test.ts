@@ -62,13 +62,12 @@ test('Review Focus 4: a file with conflict markers or a bad line never takes the
   const t = fs.readdirSync(path.join(w.dir, 'nodes/ticket')).flatMap((h) => fs.readdirSync(path.join(w.dir, 'nodes/ticket', h)).map((f) => path.join(w.dir, 'nodes/ticket', h, f)))[0] as string;
   const text = fs.readFileSync(t, 'utf8');
   fs.writeFileSync(t, `${text}<<<<<<< ours\nlinks {"rel":"a","to":"b"}\n=======\nlinks {"rel":"c","to":"d"}\n>>>>>>> theirs\n`);
+  assert.equal((await run(w.root, ['check'], { env })).code, 4, 'check refuses a stale index like status; build first');
+  assert.equal((await run(w.root, ['maintain', 'build'], { env })).code, 0, 'build goes on past the damaged file');
   const c = await run(w.root, ['check'], { env });
   assert.equal(c.code, 1);
   assert.equal(c.out.filter((l) => l.includes('CONFLICT_MARKERS') && l.includes(path.basename(t))).length, 1, 'one line names the file and the code');
-  const st = await run(w.root, ['status'], { env });
-  assert.equal(st.code, 4, 'a read command refuses the stale index with one line, it does not crash'); assert.match(st.err.join('\n'), /index is stale/);
-  assert.equal((await run(w.root, ['maintain', 'build'], { env })).code, 0, 'build goes on past the damaged file');
-  assert.equal((await run(w.root, ['status'], { env })).code, 0, 'then a read command goes on');
+  assert.equal((await run(w.root, ['status'], { env })).code, 0, 'a read command goes on');
   const r = await run(w.root, ['maintain', 'resolve'], { env });
   assert.equal(r.code, 0, r.out.join('|'));
   assert.doesNotMatch((await run(w.root, ['check'], { env })).out.join('\n'), /CONFLICT_MARKERS/);
