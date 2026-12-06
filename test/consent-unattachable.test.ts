@@ -5,6 +5,7 @@
 // person or an agent writes it (tester: single-quoted "not valid", escaped "no dialog at all"), and the same hole for setup trust and setup doctor --fix --alias.
 import './helpers/account-home.ts';
 import test, { after } from 'node:test';
+import { SHELLS } from './helpers/shells.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -67,7 +68,7 @@ const FORMS: Form[] = [
   { name: 'line continuation', cmd: (a) => `plangraph setup connect jira \\\n --host acmework.example --alias ${a} \\\n --jql '${Q}'`, works: false },
 ];
 
-for (const sh of ['bash', 'zsh']) {
+for (const sh of SHELLS) {
   test(`${sh}: every way of writing the beta connect ends in exactly one of: it runs, or a denial that names --jql-file (never a dialog that cannot succeed)`, () => {
     const w = world(), seen: string[] = [];
     FORMS.forEach((f, i) => {
@@ -94,7 +95,7 @@ for (const sh of ['bash', 'zsh']) {
 }
 
 test('the class: setup trust and setup doctor --fix --alias get the same rule (a token for the plain command, a denial with the exact form for the rest)', () => {
-  for (const sh of ['bash', 'zsh']) {
+  for (const sh of SHELLS) {
     const w = world();
     // attachable: they run once
     const t = w.hook('plangraph setup trust jira:acmework.example');
@@ -148,7 +149,7 @@ test('no weaker, no louder: what is asked about stays asked, text that only ment
 });
 
 test('a token that outlives its 120 seconds, is replayed, or is spent by a command that then refuses says exactly what happened', () => {
-  for (const sh of ['bash', 'zsh']) {
+  for (const sh of SHELLS) {
     const w = world(), cmd = `${C('late')} --jql '${Q}'`;
     // expired: the dialog was answered after 120 seconds
     const rewritten = w.hook(cmd)?.updatedInput?.command ?? '';
@@ -178,7 +179,7 @@ test('a command that refuses for a reason that needs no consent does not spend t
 });
 
 test('a command the model re-sent with the token it saw (a retry, a copy of the dialog text) gets that stale token replaced, not a refusal', () => {
-  for (const sh of ['bash', 'zsh']) {
+  for (const sh of SHELLS) {
     const w = world(), cmd = `${C('retry')} --jql '${Q}'`;
     const first = w.hook(cmd)?.updatedInput?.command ?? '';
     assert.equal(w.shell(sh, first).status, 0, sh); // the first try used its token
@@ -212,7 +213,7 @@ test('where the token cannot be found, the message says where it looked and why:
 });
 
 test('from a folder inside the repository the same token works (the hook and the command both see that folder)', () => {
-  for (const sh of ['bash', 'zsh']) {
+  for (const sh of SHELLS) {
     const w = world({}, 'packages/app');
     const o = w.hook(`${C('sub')} --jql-file q.jql`);
     assert.equal(o?.permissionDecision, 'ask');

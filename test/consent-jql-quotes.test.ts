@@ -6,6 +6,7 @@
 //     command with the digests of both, another folder), never a bare "not valid".
 import './helpers/account-home.ts';
 import test, { after } from 'node:test';
+import { SHELLS } from './helpers/shells.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -46,7 +47,7 @@ function world() {
 }
 
 test('a single-quoted query: the hook asks and attaches a token, and bash and zsh each run the rewritten command once', () => {
-  for (const sh of ['bash', 'zsh']) {
+  for (const sh of SHELLS) {
     const w = world(), o = w.hook(FORMS.single as string).hookSpecificOutput;
     assert.equal(o?.permissionDecision, 'ask'); assert.match(o?.permissionDecisionReason ?? '', /with the query project = PRJ AND cf\[10099\] = "TEAM - Beta Unit"/);
     const cmd = o?.updatedInput?.command ?? '';
@@ -71,7 +72,7 @@ test('an escaped, $\'..\' or --jql= query is denied by the hook (no dialog that 
 });
 
 test('--jql-file carries the same query through the hook: asked, one token, both shells', () => {
-  for (const sh of ['bash', 'zsh']) {
+  for (const sh of SHELLS) {
     const w = world();
     fs.writeFileSync(path.join(w.repo, 'q.jql'), `${Q}\n`);
     const o = w.hook('plangraph setup connect jira --host acmework.example --alias beta --jql-file q.jql').hookSpecificOutput;
