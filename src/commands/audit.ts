@@ -313,7 +313,7 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
   }
   writeOutput(path.join(out, 'units.json'), JSON.stringify(list));
   const per = v['tokens-per-unit'] ?? 130000;
-  ctx.io.out(`${keys.length} tickets -> ${list.length} units in ${oneLine(out, 200)}. Cost preview: ${list.length} units x ${per.toLocaleString()} tokens (measured on a large project) = about ${(list.length * per / 1e6).toFixed(1)} million tokens. Nothing was sent anywhere.`);
+  ctx.io.out(`${keys.length} tickets -> ${list.length} units in ${oneLine(out, 200)}. Cost preview: ${list.length} units x ${per.toLocaleString()} tokens (measured on a large project) = about ${(list.length * per / 1e6).toFixed(1)} million tokens. Nothing was sent anywhere.${list.length === 0 ? ' Nothing was selected: no ticket is stale (plangraph check --stale says what is checked), or --keys named none.' : ''}`);
   return 0;
 }
 

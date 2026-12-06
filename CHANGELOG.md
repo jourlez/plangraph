@@ -4,6 +4,21 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.7.7] - 2026-12-06
+
+Closes what the retest of 2.7.6 on the real project found (four items that were not ready, and small gaps).
+
+### Changed
+- `ingest fetch` that reads the whole query (no watermark, nothing capped) now drops the cached issues of that alias the query no longer returns, and says how many. Before, a query that shrank (a project-wide query narrowed to one field value) left every issue that left it in `cache/jira.jsonl`, and `check --drift` counted them as fetched.
+- `ingest requirements` refuses a document whose older ref-less `R-<6hex>` nodes are still stored, before writing anything (exit 4, `ID_SCHEME_CHANGED`). It used to write the new ids beside them (every criterion doubled) and warn afterwards. `--prune` writes the new ids and drops the older nodes in one run.
+- A criterion the document no longer holds (renamed `CA2` to `CA900`) is marked `gone` instead of staying live and unchanged, so `check --stale` flags the tickets that cite the old id. Back in the document it is live again.
+- A wrong-actor `flow done` says `held by ana; pass --by ana to move it as the holder, or --force to take it over`. The transition was allowed; only the actor was wrong. `flow done --force` on a task nobody claimed says to claim it first.
+- `--by ""` is refused instead of falling back to the hashed git user.
+- `maintain units --stale` with nothing selected says so.
+
+### Added
+- `ingest drop --dry-run` counts the rows it would drop and writes nothing.
+
 ## [2.7.6] - 2026-12-06
 
 Closes what the retest of 2.7.5 on the real project found (two bugs, two gaps, three small items).

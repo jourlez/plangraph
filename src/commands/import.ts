@@ -130,7 +130,7 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
 
 /** plangraph ingest drop --sys jira:LABEL: forget the cached rows of one Jira alias label (and its fetch cursor). The cache is a copy of the tracker, so
  *  nothing is lost that `ingest fetch` cannot bring back; the label the repository's jira.tenant names is refused (it is the label in force). */
-async function dropCmd(ctx: Ctx, args: Args<{ sys?: string }>): Promise<number> {
+async function dropCmd(ctx: Ctx, args: Args<{ sys?: string; 'dry-run'?: boolean }>): Promise<number> {
   const { OBS_COLUMNS, obsProblem } = await import('../../lib/graph/provider.ts');
   const label = args.values.sys ?? '', alias = label.slice(5);
   if (!label.startsWith('jira:') || !isAliasName(alias)) throw usage('usage: plangraph ingest drop --sys jira:ALIAS (the label of one Jira alias, as the cache and `check --drift` name it)');
@@ -143,6 +143,7 @@ async function dropCmd(ctx: Ctx, args: Args<{ sys?: string }>): Promise<number> 
   const keep = rows.filter((r) => r.sys !== label), gone = rows.length - keep.length;
   const cursor = path.join(ctx.dir, 'cache', `${label.replace(/[:/]/g, '_')}.cursor`), hasCursor = fs.existsSync(cursor);
   if (!gone && !hasCursor) { ctx.io.out(`nothing to drop: the cache holds no row and no cursor of ${ident(label, 80)}`); ctx.io.data?.({ sys: label, dropped: 0 }, { next: [] }); return 0; }
+  if (args.values['dry-run']) { ctx.io.out(`dry run: would drop ${gone} row(s) of ${ident(label, 80)} from cache/jira.jsonl${hasCursor ? ' and its fetch cursor' : ''}; ${keep.length} would remain. nothing was written`); ctx.io.data?.({ sys: label, dropped: 0, wouldDrop: gone, remaining: keep.length }, { next: [] }); return 0; }
   precheckTargets(ctx, [file, ...(hasCursor ? [cursor] : [])]);
   if (gone) try { writeAtomicSafe(file, canonFile(keep, { order: [...OBS_COLUMNS], id: rowKey }), { root: ctx.root, mode: 0o600 }); } catch (e) { refuseWrite(e); }
   if (hasCursor) try { fs.unlinkSync(cursor); } catch { /* a cursor that cannot be removed only makes the next fetch start where it was */ }
@@ -160,7 +161,7 @@ export const commands: CommandMap = {
   },
   'ingest drop': {
     run: dropCmd as never, positionals: [0, 0], writes: 'text', guard: 'soft',
-    options: { sys: S },
-    summary: '--sys jira:ALIAS: forget the cached rows and fetch cursor of one Jira alias label (a leftover label that holds the same issues twice); the alias jira.tenant names is refused',
+    options: { sys: S, 'dry-run': { type: 'boolean' } },
+    summary: '--sys jira:ALIAS [--dry-run]: forget the cached rows and fetch cursor of one Jira alias label (a leftover label that holds the same issues twice); the alias jira.tenant names is refused',
   },
 };

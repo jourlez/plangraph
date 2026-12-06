@@ -60,8 +60,8 @@ test('item 3: takeover prunes the older ref-less nodes of a re-ingested document
 test('item 3: without prune the older nodes stay live and are counted; a dropped node is in no total', async () => {
   const p = styleProject('a'), d = p.root;
   assert.equal((await run(d, ['setup', 'init'])).code, 0);
-  seedOld(d, 'pagos-recurrentes', 2);
   assert.equal((await run(d, ['ingest', 'requirements', 'docs/specs/pagos-recurrentes.md'])).code, 0);
+  seedOld(d, 'pagos-recurrentes', 2); // the doubled state an older build left
   assert.equal((await run(d, ['maintain', 'build'])).code, 0);
   assert.match(text(await run(d, ['status'])), /^requirements: 6 \(proposed 6\)/m);
   assert.equal((await run(d, ['ingest', 'requirements', 'docs/specs/pagos-recurrentes.md', '--prune'])).code, 0);
@@ -74,8 +74,8 @@ test('item 2: check --stale prints one ID_SCHEME_CHANGED line for the older node
   const p = styleProject('a'), d = p.root;
   assert.equal((await run(d, ['setup', 'init'])).code, 0);
   assert.equal((await run(d, ['check', '--stale'])).code, 0);
-  seedOld(d, 'pagos-recurrentes', 2);
   assert.equal((await run(d, ['ingest', 'requirements', 'docs/specs/pagos-recurrentes.md'])).code, 0);
+  seedOld(d, 'pagos-recurrentes', 2); // an older build's nodes, found beside the criteria this build stored
   const r = await run(d, ['check', '--stale']);
   assert.equal(text(r).split('\n').filter((l) => l.startsWith('ID_SCHEME_CHANGED')).length, 1, text(r));
   assert.match(text(r), /^ID_SCHEME_CHANGED: 2 older requirement node\(s\) \(ids R-<6hex>, no refs\) beside criteria of the same documents: run ingest requirements DOC --prune, then ingest trace$/m);

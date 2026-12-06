@@ -227,12 +227,15 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const real = (file: string): string => fs.realpathSync.native(path.resolve(ctx.root, checkRepoPath(file)));
   const sameFile = (a: string, b: string): boolean => { try { return real(a) === real(b); } catch { return false; } };
   const popts = criteriaOptsOf(o); // criteria_heading, id_pattern and extra: the same options check --stale --impact re-reads the specs with
-  const runs = docs.map(({ rel, text }) => ({ rel, r: parseRequirementsDoc(text, rel, popts), c: { created: 0, changed: 0, same: 0 }, ids: new Set<string>(), clashes: [] as string[], gone: [] as Node[], older: [] as Node[], moved: 0, shifted: [] as string[] }));
+  const runs = docs.map(({ rel, text }) => ({ rel, r: parseRequirementsDoc(text, rel, popts), c: { created: 0, changed: 0, same: 0 }, ids: new Set<string>(), clashes: [] as string[], gone: [] as Node[], older: [] as Node[], moved: 0, shifted: [] as string[], refused: false }));
   updateNodes(ctx, (t) => { // the requirements on disk are read once and rewritten under the store lock
     const existing = new Map(t.read('requirement').map((n) => [n.id, n] as const));
     for (const run of runs) {
       const { rel, r, c, ids, clashes } = run;
       const mine = (n: Node): boolean => typeof n.source === 'string' && (n.source === rel || n.source.startsWith(`${rel}#`));
+      // an older store held this document under ref-less R-<6hex> ids (a copy with another path, same file stem): writing the new ids beside them would double every criterion, so without --prune nothing of this document is written
+      run.older = [...existing.values()].filter((n) => isOldScheme(n) && !mine(n) && sourceStem(n.source as string) === sourceStem(rel));
+      if (run.older.length && !args.values.prune) { run.refused = true; continue; }
       // an H1 change gives the criteria new ids: the refs this document already holds under another id (same document, not dropped)
       const before = new Map<string, string>(), oldText = new Map<string, string>(); // ref -> id, and the text before this run (REF_SHIFTED)
       for (const n of existing.values()) if (mine(n) && typeof n.ref === 'string' && n.status !== 'dropped') { before.set(n.ref, n.id); if (typeof n.text === 'string') oldText.set(n.ref, n.text); }
@@ -249,19 +252,22 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
         if (typeof n.ref === 'string') { crit++; if (!old) { fresh++; const was = before.get(n.ref); if (was !== undefined && was !== n.id) run.moved++; } }
         const merged: Node = old ? { ...old, ...n, status: old.status === 'dropped' || old.status === undefined ? 'proposed' : old.status } : n;
         if (old && n.acceptance === undefined) delete merged.acceptance;
+        delete merged.gone; // back in the document
         c[t.write('requirement', merged)]++;
         existing.set(merged.id, merged);
       }
       if (run.moved && fresh * 2 > crit) { clashes.push(`ID_CHANGED ${oneLine(rel, 100)} ${run.moved}: run ingest requirements ${oneLine(rel, 100)} --prune, then ingest trace`); run.shifted = []; } else run.moved = 0; // new ids: nothing shifted in place
       run.gone = [...existing.values()].filter((n) => mine(n) && !ids.has(n.id) && n.status !== 'dropped');
+      // a criterion the document no longer holds is kept (a ticket may cite it) but marked `gone`: `check --stale` then sees the criterion as removed from the tickets that cite it, as it sees a dropped one
+      if (!args.values.prune) for (const n of run.gone) if (n.gone !== true) { const d = { ...n, gone: true }; t.write('requirement', d); existing.set(n.id, d); }
       // an older store: ref-less R-<6hex> nodes sourced from another copy of this document (same file stem, e.g. .plangraph/cache/reqs/<stem>.md); never matched by source, so never pruned above
-      run.older = [...existing.values()].filter((n) => isOldScheme(n) && !mine(n) && sourceStem(n.source as string) === sourceStem(rel));
       if (args.values.prune) for (const n of run.older) { const d = { ...n, status: 'dropped' }; t.write('requirement', d); existing.set(n.id, d); }
       if (args.values.prune) for (const n of run.gone) { const d = { ...n, status: 'dropped' }; t.write('requirement', d); existing.set(n.id, d); }
     }
   });
   const bad = badConfig(o, ['criteria_heading', 'id_pattern']), many = runs.length > 1;
-  for (const [i, { rel, r, c, ids, clashes, gone, older, shifted }] of runs.entries()) {
+  for (const [i, { rel, r, c, ids, clashes, gone, older, shifted, refused }] of runs.entries()) {
+    if (refused) { ctx.io.out(`ID_SCHEME_CHANGED: ${older.length} older requirement node(s) for ${oneLine(rel, 100)} (ids R-<6hex>, no refs): nothing of this document was written, since the new ids would double them; run ingest requirements ${oneLine(rel, 100)} --prune (writes the new ids and drops the older nodes), then ingest trace`); continue; }
     // several documents: each summary names its document (sanitized, one line); one document prints as before
     ctx.io.out(`${many ? `${oneLine(rel, 100)}: ` : ''}ingested ${ids.size} requirement(s) (created ${c.created}, changed ${c.changed}, same ${c.same})`);
     if (i === 0) for (const l of bad) ctx.io.out(l); // once per run, the key name only
@@ -273,9 +279,10 @@ async function requirements(ctx: Ctx, args: Args<Opts>): Promise<number> {
       ...sh.slice(0, SHIFTED_SHOWN).map((x) => { const [a, b] = x.split('\u0000'); return `REF_SHIFTED ${oneLine(rel, 100)} ${oneLine(a, 64)} ${oneLine(b, 64)}`; })];
     if (lines.length) ctx.io.outBlock(fenceBlock('ingest-requirements', lines));
     if (sh.length > SHIFTED_SHOWN) ctx.io.out(`... ${sh.length - SHIFTED_SHOWN} more REF_SHIFTED`);
-    if (older.length) ctx.io.out(args.values.prune ? `dropped ${older.length} older requirement node(s) (ids R-<6hex>, no refs); run ingest trace` : `ID_SCHEME_CHANGED: ${older.length} older requirement node(s) for ${oneLine(rel, 100)} (ids R-<6hex>, no refs): run ingest requirements --prune, then ingest trace; --prune drops them`);
+    if (older.length) ctx.io.out(`dropped ${older.length} older requirement node(s) (ids R-<6hex>, no refs); run ingest trace`);
     if (args.values.prune) { if (gone.length) ctx.io.out(`dropped ${gone.length}`); } else if (gone.length) ctx.io.out(`${gone.length} requirement(s) missing from the document, kept (run with --prune to drop them)`);
   }
+  if (runs.some((x) => x.refused)) return 4;
   if (many && !runs.some((x) => x.r.criteriaHeading)) ctx.io.out('hint: no document has a criteria heading (default: "Acceptance criteria" or "Criterios de aceptación", optionally numbered); set requirements.criteria_heading in .plangraph/config.json for another heading');
   return 0;
 }

@@ -47,7 +47,8 @@ function cacheRows(ctx: Ctx, file: string): number | null {
   try { return readCapped(path.join(ctx.dir, 'cache', `${file}.jsonl`), 64 * 1024 * 1024, { follow: false }).split('\n').filter((l) => l.trim() !== '').length; } catch { return null; }
 }
 
-async function mergeCache(ctx: Ctx, file: string, fresh: readonly Observation[], day: string): Promise<void> {
+/** `replaces`: a sys label whose rows this merge makes complete (a whole read of its query, never a capped or incremental one): its cached rows that `fresh` does not hold are dropped, and the count returned. */
+async function mergeCache(ctx: Ctx, file: string, fresh: readonly Observation[], day: string, replaces?: string): Promise<number> {
   const { OBS_COLUMNS, obsProblem, MAX_OBSERVATIONS } = await import('../../lib/graph/provider.ts');
   const cache = path.join(ctx.dir, 'cache'), f = path.join(cache, `${file}.jsonl`);
   const old = new Map<string, Obj>();
@@ -56,6 +57,8 @@ async function mergeCache(ctx: Ctx, file: string, fresh: readonly Observation[],
     for (const r of parseJsonl(text, `cache/${file}.jsonl`, { validate: obsProblem })) old.set(rowKey(r), r);
   } catch (e) { throw dataError(`cache/${file}.jsonl: ${note((e as Error)?.message)}`, 'delete the cache file and fetch again'); }
   const merged = new Map(old);
+  let left = 0;
+  if (replaces !== undefined) { const kept = new Set(fresh.map((o) => rowKey(o as unknown as Obj))); for (const [k, r] of old) if (r.sys === replaces && !kept.has(k)) { merged.delete(k); left++; } }
   for (const o of fresh) merged.set(rowKey(o as unknown as Obj), { ...o, seen: day } as unknown as Obj);
   if (merged.size > MAX_OBSERVATIONS) throw dataError(`the cache would hold more than ${MAX_OBSERVATIONS} observations`, 'delete the cache file and fetch again');
   const body = canonFile([...merged.values()], { order: [...OBS_COLUMNS], id: rowKey });
@@ -63,6 +66,7 @@ async function mergeCache(ctx: Ctx, file: string, fresh: readonly Observation[],
   precheckTargets(ctx, [f]);
   try { const st = fs.lstatSync(cache); if (!st.isDirectory()) throw new Error('not a directory'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw dataError('the cache path is not a directory'); fs.mkdirSync(cache, { mode: 0o700 }); }
   try { writeAtomicSafe(f, body, { root: ctx.root, mode: 0o600 }); } catch (e) { refuseWrite(e); }
+  return left;
 }
 
 async function normalize(sys: string, input: unknown, tenant: string, day: string): Promise<Observation[]> {
@@ -220,12 +224,15 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
       else {
         if (res.status === 'retry-after') failed++;
         const obs = res.issues.length ? await normalize('jira', { issues: res.issues, ...(res.sprintField ? { sprintField: res.sprintField } : {}), ...(res.storyPointsField ? { storyPointsField: res.storyPointsField } : {}) }, alias, day) : [];
-        if (obs.length) await mergeCache(ctx, 'jira', obs, day);
+        // a whole read of the query (no watermark, not capped) is the complete answer: an issue the query no longer returns left it, and its cached row would be counted as fetched
+        const whole = res.status === 'ok' && !cur?.watermark && obs.length > 0;
+        const left = obs.length ? await mergeCache(ctx, 'jira', obs, day, whole ? sysName : undefined) : 0;
         const tr = res.transitions?.observations.length ? await normalize('generic', res.transitions, alias, day) : [];
         if (tr.length) await mergeCache(ctx, 'generic', tr, day);
         writeCursor(ctx.dir, { sys: sysName, watermark: res.nextWatermark, etag: '', page: '', at }, tracked);
         report(target, res.status, obs.length, res.notes, { watermark: cur?.watermark ?? '', file: 'jira' });
         // A fetch writes observations, never tickets: say how many the plan already holds and how to see them against it
+        if (left) say(`jira:${alias}: dropped ${left} cached issue(s) the query no longer returns (they left it, or the query changed)`);
         const m = planMatch(ctx, obs.map((o) => o.xid), alias);
         jiraMatch = m;
         if (m.fetched) say(`jira:${alias}: ${m.fetched} fetched, ${m.matched} match a plan ticket, ${m.unmatched} not in the plan; the plan did not change (fetched issues are observations); next: plangraph maintain build, then plangraph check --drift`);

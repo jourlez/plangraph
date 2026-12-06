@@ -30,9 +30,10 @@ test('older ref-less R-<6hex> nodes with the document stem are noticed, and only
   const other = { id: 'R-def000', type: 'requirement', status: 'proposed', text: 'other doc', source: '.plangraph/cache/reqs/gadget.md#L1' };
   updateNodes(ctx, (t) => { t.write('requirement', other as never); });
   const a = await run(d, ['ingest', 'requirements', 'docs/specs/widget.md']);
-  assert.equal(a.code, 0);
+  assert.equal(a.code, 4); // refused before any write: the new ids would double the older nodes
   const text = a.out.join('\n');
-  assert.match(text, /ID_SCHEME_CHANGED: 2 older requirement node\(s\) for docs\/specs\/widget\.md \(ids R-<6hex>, no refs\): run ingest requirements --prune, then ingest trace; --prune drops them/);
+  assert.match(text, /ID_SCHEME_CHANGED: 2 older requirement node\(s\) for docs\/specs\/widget\.md \(ids R-<6hex>, no refs\): nothing of this document was written/);
+  assert.equal(readNodeKind(ctx, 'requirement').filter((n) => typeof n.ref === 'string').length, 0); // no new node beside the older ones
   assert.equal(readNodeKind(ctx, 'requirement').filter((n) => ids.includes(n.id) && n.status !== 'dropped').length, 2); // nothing deleted without --prune
   const b = await run(d, ['ingest', 'requirements', 'docs/specs/widget.md', '--prune']);
   assert.equal(b.code, 0);
@@ -60,4 +61,21 @@ test('a second run of requirements, build, trace and export changes no file name
   for (const s of steps) assert.equal((await run(d, s)).code, 0, s.join(' '));
   assert.equal(git(d, 'status', '--short').toString(), status);
   assert.deepEqual(all(), files);
+});
+
+test('2.7.7: a criterion the document no longer holds is marked gone (its tickets see it removed); back in the document it is live again', async () => {
+  const d = await repo(), ctx = { root: d, dir: path.join(d, '.plangraph'), env: {}, now: () => new Date('2026-11-29T00:00:00Z') } as never;
+  assert.equal((await run(d, ['ingest', 'requirements', 'docs/specs/widget.md'])).code, 0);
+  const doc = path.join(d, 'docs/specs/widget.md');
+  fs.writeFileSync(doc, SPEC.replace('CA2', 'CA900'));
+  assert.equal((await run(d, ['ingest', 'requirements', 'docs/specs/widget.md'])).code, 0);
+  const old = () => readNodeKind(ctx, 'requirement').find((n) => n.ref === 'CA2');
+  assert.equal(old()?.gone, true);
+  assert.notEqual(old()?.status, 'dropped');
+  fs.writeFileSync(doc, SPEC);
+  assert.equal((await run(d, ['ingest', 'requirements', 'docs/specs/widget.md'])).code, 0);
+  assert.equal(old()?.gone, undefined);
+  const { reqTextDep } = await import('../lib/stale.ts');
+  const dep = reqTextDep([{ id: 'R-1', ref: 'CA2', text: 't', gone: true }, { id: 'R-2', ref: 'CA1', text: 'u' }], [{ rel: 'satisfies', to_type: 'requirement', from: 'T-1', to: 'R-1' }, { rel: 'satisfies', to_type: 'requirement', from: 'T-1', to: 'R-2' }]);
+  assert.deepEqual(dep('T-1').map((x) => x.id), ['R-2']); // the gone criterion is not a live dependency: a ticket that cited it is stale
 });

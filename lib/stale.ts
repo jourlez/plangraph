@@ -82,7 +82,7 @@ export function reqTextDep(reqRows: readonly Record<string, unknown>[], linkRows
   const refs = new Map(reqRows.flatMap((r) => (typeof r.id === 'string' && typeof r.ref === 'string' && r.ref !== '' ? [[r.id, r.ref] as const] : []))); // also of dropped criteria: a removed id still shows its ref
   const text = new Map<string, { id: string; text: string; acceptance?: string[]; ref?: string }>();
   for (const r of reqRows) {
-    if (typeof r.id !== 'string' || r.status === 'dropped') continue;
+    if (typeof r.id !== 'string' || r.status === 'dropped' || r.gone === true) continue; // `gone`: the document no longer holds the criterion (ingest requirements)
     const acc = Array.isArray(r.acceptance) ? r.acceptance.filter((x): x is string => typeof x === 'string') : [];
     text.set(r.id, { id: r.id, text: typeof r.text === 'string' ? r.text : '', ...(acc.length ? { acceptance: acc } : {}), ...(typeof r.ref === 'string' && r.ref ? { ref: r.ref } : {}) });
   }
