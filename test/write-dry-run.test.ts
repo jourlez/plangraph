@@ -28,7 +28,7 @@ test('export --dry-run writes nothing and leaves a stale index stale', async () 
   fs.appendFileSync(path.join(w.dir, f), '\n');
   const stale = snapshot(w.dir);
   const d = await run(w.root, ['maintain', 'export', '--dry-run']);
-  assert.equal(d.code, 2);
+  assert.equal(d.code, 4);
   assert.deepEqual(snapshot(w.dir), stale);
 });
 

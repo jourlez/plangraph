@@ -71,13 +71,19 @@ export function flowMarks(ctx: Ctx, keys: readonly string[]): Map<string, { stat
 }
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/** Thrown by checkEvent when the event would change nothing: `flow done` on a task that is already done. Never reaches the owner; writeEvent turns it into a no-op line. */
+class AlreadyDone extends Error {}
+
 /** Throws exit 2 when the event would be an illegal transition or a double claim; returns the state before it. The probe sits where appendEvent would put the event (`now` is the clock it will use). */
 function checkEvent(model: Model, extras: Extras, key: string, e: { to: string; by: string; evidence: string[]; force?: boolean }, now: Date): string {
   const deps = depsFromModel(model);
   // the state with the producers' own events counted: a producer finished by an event no longer blocks (deriveState alone would still say blocked)
   const producers = deps.openDeps(key), all = deriveAll([key, ...producers], extras.events, deps);
   const before = (all.get(key) as { state: string }).state, open = producers.filter((p) => all.get(p)?.state !== 'done');
+  if (e.to === 'done' && before === 'done') throw new AlreadyDone(); // a repeat changes nothing, so it is no event (forced or not)
   if (!e.force) {
+    // leaving `done` reopens finished work: the state machine allows it, the writer asks for --force so a stray `flow progress` cannot do it
+    if (before === 'done') throw new PlangraphError('DATA', `REOPEN ${oneLine(key, 80)}: already done; moving it to ${oneLine(e.to, 20)} reopens it`, { hint: 'pass --force to reopen a finished task' });
     const hint = 'finish the producers first, or pass --force to override';
     const why = open.length ? `producers not done: ${open.slice(0, 5).map((p) => oneLine(p, 80)).join(', ')}${open.length > 5 ? ` and ${open.length - 5} more` : ''}` : 'an open gate (verdict, open item or finding)';
     if ((e.to === 'claimed' || e.to === 'in_progress') && before === 'blocked') throw new PlangraphError('DATA', `BLOCKED ${oneLine(key, 80)}: cannot be ${e.to === 'claimed' ? 'claimed' : 'started'} while blocked (${why})`, { hint });
@@ -90,7 +96,8 @@ function checkEvent(model: Model, extras: Extras, key: string, e: { to: string; 
   const bad = deriveState(key, [...extras.events, probe], deps).findings.find((f) => mine(f) && (f.code === 'BAD_TRANSITION' || f.code === 'DOUBLE_CLAIM'));
   if (bad) {
     const held = /\(held by ([a-z0-9_-]{1,40});/.exec(bad.detail);
-    const detail = bad.code === 'DOUBLE_CLAIM' ? oneLine(bad.detail.replace(where, 'now'), 160) : `${before} -> ${oneLine(e.to, 20)} is not allowed${held ? ` (held by ${oneLine(held[1] as string, 40)}; pass --force to take it over)` : ''}`;
+    const dc = bad.code === 'DOUBLE_CLAIM' ? /^(\S+) claimed at \S+ while (\S+) holds it$/.exec(bad.detail) : null; // the lib text names the event position; the owner reads who holds the task
+    const detail = bad.code === 'DOUBLE_CLAIM' ? (dc ? `${oneLine(dc[1] as string, 40)} cannot claim it: ${oneLine(dc[2] as string, 40)} holds it (pass --force to take it over)` : oneLine(bad.detail.replace(where, 'now'), 160)) : `${before} -> ${oneLine(e.to, 20)} is not allowed${held ? ` (held by ${oneLine(held[1] as string, 40)}; pass --force to take it over)` : ''}`;
     throw new PlangraphError('DATA', `${bad.code} ${oneLine(key, 80)}: ${detail}`);
   }
   return before;
@@ -102,11 +109,17 @@ export function writeEvent(ctx: Ctx, args: { key: string; to: string; by: unknow
   args = { ...args, key };
   const actor = actorOf(ctx, args.by), evidence = args.evidence ?? [], force = args.force === true;
   const now = ctx.now();
-  let before = checkEvent(model, extras, args.key, { to: args.to, by: actor, evidence, force }, now);
+  const noop = (): number => {
+    ctx.io.data?.({ task: args.key, from: 'done', to: 'done', by: actor, written: false, ...(tracked === key ? {} : { tracked }) }, { next: [] });
+    ctx.io.out(`${oneLine(args.key, 80)} already done (nothing written; evidence of a repeat is not added)`);
+    return 0;
+  };
+  let before: string;
+  try { before = checkEvent(model, extras, args.key, { to: args.to, by: actor, evidence, force }, now); } catch (e) { if (e instanceof AlreadyDone) return noop(); throw e; }
   const note = typeof args.note === 'string' && args.note ? oneLine(args.note, 200) : undefined;
   // the same rule again under the store lock, over the events on disk at that moment: two agents claiming one task cannot both pass it
   const guard = (seen: readonly { evidence?: unknown }[]): void => { before = checkEvent(model, { ...extras, events: seen.map((e) => ({ ...e, evidence: Array.isArray(e.evidence) ? e.evidence.map(String) : [] })) as Extras['events'] }, args.key, { to: args.to, by: actor, evidence, force }, now); };
-  appendEvent(ctx.dir, actor, { task: args.key, to: args.to, by: actor, ...(evidence.length ? { evidence } : {}), ...(note ? { note } : {}), ...(force ? { force: true } : {}) }, { now, guard });
+  try { appendEvent(ctx.dir, actor, { task: args.key, to: args.to, by: actor, ...(evidence.length ? { evidence } : {}), ...(note ? { note } : {}), ...(force ? { force: true } : {}) }, { now, guard }); } catch (e) { if (e instanceof AlreadyDone) return noop(); throw e; } // a concurrent done won the lock first
   ctx.io.data?.({ task: args.key, from: before, to: args.to, by: actor, ...(tracked === key ? {} : { tracked }) }, { next: [] });
   ctx.io.out(`${oneLine(args.key, 80)} ${before} -> ${args.to} by ${actor}`);
   return 0;

@@ -22,6 +22,8 @@
     "workflows/audit.workflow.js"
   ],
   "ignoreBinaries": [
+    // the plangraph shim test/consent-jql-quotes.test.ts writes into a temp PATH directory to run the consent hook the way Claude Code does
+    "plangraph",
     // optional runtime for the Python solver: `plangraph doctor` probes for it and plangraph-solve-run falls back to a venv without it
     "uv",
     // system tool for npm run lint:sh (installed from its release tarball in CI, the developer's own locally); the lint script and its test skip with a notice without it

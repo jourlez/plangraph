@@ -338,33 +338,31 @@ test('an index in the 0.3.0 shape passes its digest check and opens as an older 
   assert.equal((h.get('SELECT COUNT(*) n FROM ticket') as { n: number }).n, 6); // v1 questions answer
   assert.throws(() => h.exec("INSERT INTO meta(k, v) VALUES('a', 'b')"), /readonly|read-only/i); // query_only
   assert.equal(contentDigest(h, [...TABLES.values()].slice(0, 8)), (h.get('SELECT v FROM index_meta WHERE k = ?', 'content_digest') as { v: string }).v);
-  const stale = (e: unknown) => e instanceof PlangraphError && e.code === 'STALE' && e.exitCode === 2 && e.hint === 'run `plangraph maintain build`';
+  const stale = (e: unknown) => e instanceof PlangraphError && e.code === 'STALE' && e.exitCode === 4 && e.hint === 'run `plangraph maintain build`';
   assert.throws(() => reach(h, T('T-1'), ['needs'], 1, false), stale);
   assert.throws(() => graphReader(h, []), stale);
   assert.throws(() => openIndex(file, { readOnly: false }), stale);
   { using g = openIndex(file); assert.equal(g.older, true); assert.equal(g.stale, true, 'without dir too'); }
 });
 
-test('record repair, maintain schedule and export on a 0.3.0-shaped index exit 2 with STALE and leave plangraph.sqlite byte-identical; v1 commands still answer', () => {
+test('every reader and the writers refuse a 0.3.0-shaped index (exit 4, STALE, the build command) and leave plangraph.sqlite byte-identical; one build repairs it', () => {
   const { d, b, now, file } = frozenRepo();
   const before = fs.readFileSync(file);
   const tk1 = now('ticket', 'T-1');
-  assert.equal(tk1.status, 0, tk1.stderr);
-  assert.match(tk1.stderr, /^STALE: /m, 'the existing STALE line, although the fingerprints match');
+  assert.equal(tk1.status, 4, tk1.stderr); assert.equal(tk1.stdout, '', 'nothing is read from it, although the fingerprints match');
+  assert.match(tk1.stderr, /^error: the index is stale/m); assert.match(tk1.stderr, /try: plangraph maintain build\n$/);
   fs.writeFileSync(path.join(d, 'sched.json'), JSON.stringify([{ item: 'T-1', owner: 'Ana', sprint: 3 }]));
   const sl = now('maintain', 'schedule', path.join(d, 'sched.json'), 'old');
-  assert.equal(sl.status, 2, sl.stdout + sl.stderr);
-  assert.match(sl.stderr, /older plangraph/);
+  assert.equal(sl.status, 4, sl.stdout + sl.stderr);
+  assert.match(sl.stderr, /index is stale/);
   assert.match(sl.stderr, /try: plangraph maintain build\n$/);
   const ex = now('maintain', 'export');
-  assert.equal(ex.status, 2, ex.stdout + ex.stderr);
+  assert.equal(ex.status, 4, ex.stdout + ex.stderr);
   assert.match(ex.stderr, /try: plangraph maintain build\n$/);
-  let move: string[] | undefined;
-  for (const k of ['T-1', 'T-2', 'T-3', 'T-4', 'T-5', 'T-6']) for (const sp of ['1', '2', '3', '4', '5', '6', '7']) if (!move && now('record', 'repair', k, '--sprint', sp, '--dry-run').status === 0) move = [k, '--sprint', sp];
-  assert.ok(move, 'one feasible move exists in the fixture');
-  const wi = now('record', 'repair', ...(move as string[]));
-  assert.equal(wi.status, 2, wi.stdout + wi.stderr);
-  assert.match(wi.stderr, /older plangraph/);
+  assert.equal(now('record', 'repair', 'T-1', '--sprint', '1', '--dry-run').status, 4, 'a dry run reads the index too');
+  const wi = now('record', 'repair', 'T-1', '--sprint', '1');
+  assert.equal(wi.status, 4, wi.stdout + wi.stderr);
+  assert.match(wi.stderr, /try: plangraph maintain build\n$/);
   assert.deepEqual(fs.readFileSync(file), before);
   assert.equal(now('maintain', 'build').status, 0); // one build repairs it
   assert.equal(now('ticket', 'T-1').stderr.includes('STALE'), false);

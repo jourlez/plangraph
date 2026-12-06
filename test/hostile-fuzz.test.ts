@@ -135,7 +135,7 @@ const SHAPES = {
   'record link plan': [['H-1', 'docs/plan.md']], 'record link repo': [[]], 'record link person': [['jira:u1', 'Nobody'], ['jira:u1', 'Ana']],
   'record open-item': [['--write'], ['--close', 'H-2', OIKIND], ['--register', 'H-1', 'newkind', '--owner', M('regowner'), '--text', M('regtext')], ['--findings', 'f.jsonl']],
   'record learning': [['--from-wolf', RULE_TEXT], ['--from-wolf', '@handle']], 'record fingerprints': [[], [SAFE_REFS], [SAFE_REFS, 'H-1']],
-  'record repair': [['H-1', '--sprint', '2', '--slip']], 'record schedule tracker': [[], ['--write', '--sp', '--status'], ['--sys', 'jira:x', '--overwrite-owner', '--overwrite-sprint']],
+  'record repair': [['H-1', '--sprint', '2', '--slip']], 'record history': [[], ['--write', '--overwrite'], ['--from', 'flow'], ['--from', M('src')]], 'record schedule tracker': [[], ['--write', '--sp', '--status'], ['--sys', 'jira:x', '--overwrite-owner', '--overwrite-sprint']],
   'record verdict': [['H-1', 'met', '--by', 'Ana', '--file', 'README.md'], ['H-1', 'nope', '--by', 'Ana'], ['H-1', 'met'], ['x:CA1', 'missing', '--by', M('rev'), '--file', '../x']],
   docs: [['list'], ['check'], ['export', 'roadmap'], ['export', 'status'], ['export', 'nope']], 'docs build': [[], ['roadmap', '--force'], ['--commit-ready']], 'docs report': [[]],
   'setup init': [[]], 'setup doctor': [[], ['--integrations']], 'setup takeover': [['--no-fetch']], 'setup trust': [['nope'], ['github:o/r']], 'setup connect': [['nope'], ['jira', '--host', 'x.atlassian.net', '--alias', 'work']], 'setup githooks': [['--dry-run']], 'setup uninstall': [[]],

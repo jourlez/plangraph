@@ -12,7 +12,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { genPlan } from './fixtures/gen.ts';
 import { PlangraphError } from '../src/errors.ts';
 import { buildIndex, openIndex, removeStaleTemps, INDEX_FILE, TEMP_MAX_AGE_MS } from '../src/db.ts';
-import { makeContext, STALE_WARNING } from '../src/context.ts';
+import { makeContext, STALE_REFUSAL, STALE_WARNING } from '../src/context.ts';
 import type { Ctx } from '../src/context.ts';
 import type { Command } from '../src/registry.ts';
 
@@ -38,31 +38,35 @@ function repo() {
   return d;
 }
 
-// ---------- staleness policy: ctx.db() warns once on stderr unless --if-present; the answer is still given ----------
-test('a stale index (text changed after build) answers with one STALE warning on stderr; --if-present keeps it silent; build clears it', () => {
+// ---------- staleness policy: ctx.db() refuses a stale index (exit 4, one line, the rebuild command); only the card and --if-present read it ----------
+test('a stale index (text changed after build) is refused by every index reader with exit 4 and the rebuild command; --if-present and the card answer; build clears it', () => {
   const d = repo();
   let r = run(d, ['ticket', 'T-1']);
   assert.equal(r.status, 0); assert.equal(r.stderr, '');
   fs.appendFileSync(path.join(d, '.plangraph/findings.jsonl'), JSON.stringify({ key: 'T-1', kind: 'note', text: 'later' }) + '\n');
   adoptPlanDir(path.join(d, '.plangraph'));
-  for (const args of [['ticket', 'T-1'], ['check'], ['status', '--blockers'], ['status', '--sprint', '1'], ['status', '--findings']]) {
+  for (const args of [['ticket', 'T-1'], ['status', '--blockers'], ['status', '--sprint', '1'], ['status', '--findings'], ['status', '--ready'], ['forecast']]) {
     r = run(d, args);
-    assert.equal(r.stderr, `${STALE_WARNING}\n`, args.join(' '));
-    assert.ok(r.stdout.length > 0 || args[1] === '--findings', args.join(' '));
+    assert.equal(r.status, 4, args.join(' ')); assert.equal(r.stdout, '', `${args.join(' ')}: nothing is printed from a stale index`);
+    assert.equal(r.stderr, `error: ${STALE_REFUSAL}\ntry: plangraph maintain build\n`, args.join(' '));
   }
   assert.match(STALE_WARNING, /^STALE: .*run `plangraph maintain build`$/);
+  r = run(d, ['check']); assert.equal(r.stderr, `${STALE_WARNING}\n`, 'check (the rules) names damaged text, so it still runs: with one STALE line'); assert.ok(r.stdout.length > 0);
   r = run(d, ['maintain', 'card', '--if-present']); assert.equal(r.status, 0); assert.equal(r.stderr, '');
-  r = run(d, ['ticket', 'T-1', '--if-present']); assert.equal(r.stderr, '');
+  r = run(d, ['ticket', 'T-1', '--if-present']); assert.equal(r.stderr, ''); assert.equal(r.status, 0);
   assert.equal(run(d, ['maintain', 'build']).status, 0);
-  r = run(d, ['ticket', 'T-1']); assert.equal(r.stderr, '');
+  r = run(d, ['ticket', 'T-1']); assert.equal(r.stderr, ''); assert.equal(r.status, 0);
 });
 
-test('ctx.db() applies the policy itself: one warning per handle, none with if-present', () => {
+test('ctx.db() applies the policy itself: it refuses a stale index; tolerateStale warns once per handle; if-present is silent', () => {
   const d = repo();
   fs.appendFileSync(path.join(d, '.plangraph/meta.jsonl'), JSON.stringify({ k: 'x', v: 'y' }) + '\n');
   const a = silentIo();
-  { using ctx = makeContext({ root: d, env: {}, flags: {}, io: a.io }); ctx.db(); ctx.db(); }
-  assert.deepEqual(a.o.err, [STALE_WARNING]);
+  { using ctx = makeContext({ root: d, env: {}, flags: {}, io: a.io }); assert.throws(() => ctx.db(), (e) => e instanceof PlangraphError && e.code === 'STALE' && e.exitCode === 4 && e.message === STALE_REFUSAL && e.hint === 'run `plangraph maintain build`'); assert.throws(() => ctx.db(), /stale/); }
+  assert.deepEqual(a.o.err, [], 'a refusal prints nothing itself (the shell prints the error)');
+  const t = silentIo();
+  { using ctx = makeContext({ root: d, env: {}, flags: {}, io: t.io }); ctx.db({ tolerateStale: true }); assert.equal(ctx.db({ tolerateStale: true }).stale, true); }
+  assert.deepEqual(t.o.err, [STALE_WARNING]);
   const b = silentIo();
   { using ctx = makeContext({ root: d, env: {}, flags: { 'if-present': true }, io: b.io }); assert.equal(ctx.db().stale, true); }
   assert.deepEqual(b.o.err, []);
@@ -164,7 +168,7 @@ test('audit and open-items argument errors: fixed messages, exit 2, nothing writ
     [['maintain', 'units', '--keys', 'T-1', '--size', '0', '--out', 'u'], 'error: --size: must be between 1 and 1000\ntry: plangraph explain maintain units\n'],
     [['record', 'open-item', '--close', 'T-1', 'x', '--reopen'], 'error: give only one of --close, --reopen and --register\ntry: plangraph explain record open-item\n'],
     [['record', 'open-item', '--close', 'T-1'], 'error: --close needs KEY KIND\ntry: plangraph explain record open-item\n'],
-    [['record', 'open-item', '--close', 'T-1', 'nope'], 'error: closeItem: no open item T-1|nope\ntry: plangraph explain record open-item\n'],
+    [['record', 'open-item', '--close', 'T-1', 'nope'], 'error: no open item T-1|nope to close\ntry: plangraph explain record open-item\n'],
     [['ingest', 'jira', 'text', 'ABC-1', '--out', 'jt', '--from-json', 'missing.json'], 'error: cannot read issue file missing.json\nhint: check the path\ntry: plangraph explain ingest jira text\n'],
   ];
   for (const [args, want] of cases) {
@@ -179,15 +183,22 @@ test('audit and open-items argument errors: fixed messages, exit 2, nothing writ
 // ---------- forecast freshness: open-items.jsonl counts, as in bin/plangraph's forecast ----------
 test('forecast warns STALE when an open-item node is newer than the index (open-items is not in the fingerprint); one warning only', () => {
   const d = repo(), b = path.join(d, '.plangraph');
-  let r = run(d, ['forecast']); assert.equal(r.status, 0); assert.equal(r.stderr, '');
+  let r = run(d, ['forecast']); assert.equal(r.status, 4); assert.equal(r.stderr, ''); // no history: a refusal, exit 4
   writePlanFile(b, 'open-items.jsonl', jl([{ key: 'T-1', kind: 'followup', status: 'open' }]));
   const later = new Date(fs.statSync(path.join(b, INDEX_FILE)).mtimeMs + 5000);
   fs.utimesSync(nodePath(b, 'openitem', 'T-1|followup'), later, later);
-  r = run(d, ['forecast']); assert.equal(r.status, 0); assert.equal(r.stderr, `${STALE_WARNING}\n`);
+  r = run(d, ['forecast']); assert.equal(r.status, 4); assert.equal(r.stderr, `${STALE_WARNING}\n`);
   r = run(d, ['forecast', '--if-present']); assert.equal(r.stderr, '');
   r = run(d, ['ticket', 'T-1']); assert.equal(r.stderr, '', 'other queries follow the fingerprint only');
-  fs.appendFileSync(path.join(b, 'meta.jsonl'), JSON.stringify({ k: 'a', v: 'b' }) + '\n'); // fingerprint stale as well: still one line
+  // the build the warning names clears it, even when it finds the index current and has nothing to rebuild
+  const past = new Date(Date.now() - 10_000), now = new Date();
+  fs.utimesSync(path.join(b, INDEX_FILE), past, past); fs.utimesSync(nodePath(b, 'openitem', 'T-1|followup'), now, now);
   r = run(d, ['forecast']); assert.equal(r.stderr, `${STALE_WARNING}\n`);
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
+  r = run(d, ['forecast']); assert.equal(r.status, 4); assert.equal(r.stderr, '', 'one build later the warning is gone');
+  fs.utimesSync(nodePath(b, 'openitem', 'T-1|followup'), later, later);
+  fs.appendFileSync(path.join(b, 'meta.jsonl'), JSON.stringify({ k: 'a', v: 'b' }) + '\n'); // fingerprint stale as well: still one line
+  r = run(d, ['forecast']); assert.equal(r.status, 4); assert.equal(r.stderr, `error: ${STALE_REFUSAL}\ntry: plangraph maintain build\n`, 'a stale fingerprint is refused, not warned about');
 });
 
 test('simulate bounds its run count and noise: out-of-range values are usage errors', () => {
@@ -389,7 +400,7 @@ test('export refuses a stale index (text edited after the build) with a data err
   const snap = () => Object.fromEntries(fs.readdirSync(b, { recursive: true }).map(String).filter((f) => /\.(pg|jsonl)$/.test(f)).map((f) => [f, fs.readFileSync(path.join(b, f), 'utf8')]));
   const before = snap();
   let r = run(d, ['maintain', 'export']);
-  assert.equal(r.status, 2);
+  assert.equal(r.status, 4);
   assert.equal(r.stderr, 'error: the index is stale: the text files changed since it was built, and export would overwrite them\ntry: plangraph maintain build\n');
   assert.deepEqual(snap(), before);
   assert.equal(run(d, ['maintain', 'build']).status, 0);
@@ -520,12 +531,12 @@ test('a fractional sprint: build exits 2 naming schedule.jsonl and the line; try
   { const db = new DatabaseSync(path.join(b, INDEX_FILE)); db.exec("UPDATE schedule SET sprint=2.5 WHERE key='T-2'; DELETE FROM index_meta WHERE k='content_digest'"); db.close(); } // an older build: no digest
   for (const args of [['try', 'T-1', '--sprint', '3'], ['record', 'repair', 'T-1', '--sprint', '3', '--dry-run'], ['record', 'repair', 'T-2', '--sprint', '4', '--dry-run']]) {
     r = run(d, args);
-    assert.equal(r.status, 2, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
-    assert.match(r.stderr, /^STALE: the text files changed since the index was built; run `plangraph maintain build`\nerror: the index holds a sprint that is not a whole number or a negative sp/, args.join(' '));
+    assert.equal(r.status, 4, `${args.join(' ')}: ${r.stdout}${r.stderr}`); // an index without a digest is stale: refused before any row is read
+    assert.equal(r.stderr, `error: ${STALE_REFUSAL}\ntry: plangraph maintain build\n`, args.join(' '));
   }
   // M2: a negative sp (it made a vacated cell look roomier than it is) is the same data error
   { const db = new DatabaseSync(path.join(b, INDEX_FILE)); db.exec("UPDATE schedule SET sprint=3 WHERE key='T-2'; UPDATE ticket SET sp=-2 WHERE key='T-2'"); db.close(); }
-  r = run(d, ['try', 'T-1', '--sprint', '3']); assert.equal(r.status, 2, r.stdout); assert.match(r.stderr, /^STALE: the text files changed since the index was built; run `plangraph maintain build`\nerror: the index holds a sprint that is not a whole number or a negative sp/);
+  r = run(d, ['try', 'T-1', '--sprint', '3']); assert.equal(r.status, 4, r.stdout); assert.equal(r.stderr, `error: ${STALE_REFUSAL}\ntry: plangraph maintain build\n`);
   writePlanFile(b, 'tickets.jsonl', jl([{ key: 'T-1', summary: 'a', sp: 3 }, { key: 'T-2', summary: 'b', sp: -2 }]));
   r = run(d, ['maintain', 'build']); assert.equal(r.status, 2); assert.equal(r.stderr.split('\n')[0], 'error: tickets.jsonl:2: "sp" must not be negative');
 });

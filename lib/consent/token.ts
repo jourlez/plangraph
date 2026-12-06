@@ -87,22 +87,29 @@ export function mintConsentToken(env: Env = process.env, opts: { binding?: Conse
  * refused without `opts.expect`. Any presented token is spent: the file is renamed away before it is read, so a second use, a concurrent
  * use, a mismatch and an expired token all leave nothing usable. Never throws.
  */
-export function consumeConsentToken(token: string, env: Env = process.env, opts: { expect?: ConsentBinding; now?: number } = {}): boolean {
-  if (typeof token !== 'string' || !TOKEN_RE.test(token)) return false; // before any path is built
+export function consumeConsentToken(token: string, env: Env = process.env, opts: { expect?: ConsentBinding; now?: number; why?: { reason?: string } } = {}): boolean {
+  const no = (reason: string): false => { if (opts.why) opts.why.reason = reason; return false; }; // `why` (optional) receives the one reason a token was refused, for the message: never the token
+  if (typeof token !== 'string' || !TOKEN_RE.test(token)) return no('it is not a 32-character lowercase hex token'); // before any path is built
   let claimed = '';
   try {
     const dir = consentDir(env), now = opts.now ?? Date.now();
-    if (!dirOk(dir)) return false;
+    try { if (!dirOk(dir)) return no(`the token directory ${dir} is not a private directory of this user`); }
+    catch { return no(`the token directory ${dir} does not exist: the consent hook has not minted a token there, so the hook and this command read different config directories (the hook and the shell must see the same HOME, XDG_CONFIG_HOME and PLANGRAPH_CONFIG_DIR)`); }
     claimed = path.join(dir, `.used-${token}-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
-    fs.renameSync(path.join(dir, token), claimed); // the atomic claim: one winner; a missing file (used, never minted) throws
+    try { fs.renameSync(path.join(dir, token), claimed); } catch { claimed = ''; return no(`it is unknown or was already used (a token works once, and the hook mints it only when it asks; looked in ${dir})`); } // the atomic claim: one winner; a missing file (used, never minted) throws
     const st = fs.lstatSync(claimed), me = uid();
-    if (!st.isFile() || st.nlink !== 1 || st.size > MAX_FILE || (me !== null && (st.uid !== me || (st.mode & 0o077) !== 0))) return false;
+    if (!st.isFile() || st.nlink !== 1 || st.size > MAX_FILE || (me !== null && (st.uid !== me || (st.mode & 0o077) !== 0))) return no('its file is not a private file of this user');
     const j = JSON.parse(fs.readFileSync(claimed, 'utf8')) as { v?: unknown; created?: unknown; action?: unknown; cwd?: unknown };
-    if (j.v !== 1 || typeof j.created !== 'number' || !Number.isFinite(j.created)) return false;
-    if (now - j.created > TOKEN_TTL_MS || j.created - now > SKEW_MS) return false;
+    if (j.v !== 1 || typeof j.created !== 'number' || !Number.isFinite(j.created)) return no('its file is damaged');
+    if (now - j.created > TOKEN_TTL_MS || j.created - now > SKEW_MS) return no(`it is older than ${TOKEN_TTL_MS / 1000} seconds (the dialog was answered too late, or the clock moved)`);
     const bound = j.action !== undefined || j.cwd !== undefined;
-    if (!opts.expect) return !bound;
-    return j.action === opts.expect.action && j.cwd === opts.expect.cwd;
-  } catch { return false; }
+    if (!opts.expect) return bound ? no('it was approved for a specific command') : true;
+    if (j.action !== opts.expect.action) { // name what differs: the query (the digests of both) or the command
+      const split = (x: string): [string, string] => { const k = x.lastIndexOf(' jql:'); return k < 0 ? [x, ''] : [x.slice(0, k), x.slice(k + 5, k + 13)]; }, [a0, a1] = split(String(j.action)), [b0, b1] = split(opts.expect.action);
+      return no(a0 === b0 && a1 !== b1 ? `it was approved for another query (digest ${a1}, this command's is ${b1}): the query of the command is not the one the dialog showed` : `it was approved for "${a0.slice(0, 80)}" but this command is "${b0.slice(0, 80)}"`);
+    }
+    if (j.cwd !== opts.expect.cwd) return no(`it was approved for the folder ${String(j.cwd).slice(0, 200)} but this command runs in ${opts.expect.cwd.slice(0, 200)}`);
+    return true;
+  } catch (e) { const m = String((e as Error)?.message ?? ''); return no(m.startsWith('consent: ') ? m.slice(9) : 'its file could not be read'); } // `consent: ...` is consentDir's own reason (a config directory the environment moved inside Claude Code)
   finally { if (claimed) try { fs.unlinkSync(claimed); } catch { /* never claimed, or gone */ } }
 }

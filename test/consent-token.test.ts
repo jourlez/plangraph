@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { mintConsentToken, consumeConsentToken, consentDir, consentAction, TOKEN_TTL_MS } from '../lib/consent/token.ts';
 import { withConsentToken, classifyAll } from '../lib/consent/classify.ts';
 import { consentHook } from '../src/commands/consent.ts';
+import { jqlDigest } from '../lib/consent/connect.ts';
 import { main } from '../src/cli.ts';
 import { makeContext } from '../src/context.ts';
 import { isTrusted, trustFile } from '../lib/fetch/trust.ts';
@@ -104,7 +105,7 @@ test('the hook appends --consent TOKEN to a simple trust, alias or connect comma
     ["node /opt/p/src/entry.js setup trust 'jira:x.example'", 'trust jira:x.example'],
     ['plangraph setup doctor --fix --alias work', 'alias work'],
     ['plangraph setup doctor --alias=work --fix', 'alias work'],
-    ['plangraph setup connect jira --host H.example --alias work --jql x', 'connect jira:h.example work'],
+    ['plangraph setup connect jira --host H.example --alias work --jql x', `connect jira:h.example work jql:${jqlDigest('x')}`],
     ['plangraph setup connect github --repo o/r', 'connect github:o/r'],
   ] as const) {
     const o = JSON.parse(consentHook(bash(cmd, repo), env)) as Out, h = o.hookSpecificOutput;
@@ -119,17 +120,18 @@ test('the hook appends --consent TOKEN to a simple trust, alias or connect comma
     assert.equal(consumeConsentToken(t, env, { expect: { action, cwd: repo } }), true, `${cmd}: bound to ${action} and the folder`);
   }
 });
-test('no token for shapes it cannot attach one to, for a deny, for {} and without a usable folder', () => {
+test('no token for shapes it cannot attach one to (denied, not asked, with the form that works), for a deny, for {} and without a usable folder', () => {
   const env = envOf(), repo = tmp();
   for (const cmd of [
     'plangraph setup trust jira:x && echo done', 'plangraph setup trust jira:x; ls', 'plangraph setup trust jira:x | cat', 'bash -c "plangraph setup trust jira:x"',
     'eval plangraph setup trust jira:x', 'env A=1 plangraph setup trust jira:x', 'A=1 plangraph setup trust jira:x', 'npx plangraph setup trust jira:x', 'sudo plangraph setup trust jira:x',
     'plangraph setup trust $SITE', 'plangraph setup trust "$(cat s)"', 'plangraph setup trust jira:x # note', 'plangraph setup trust jira:x\n', 'plangraph setup trust jira:x \\',
-    'plangraph setup trust jira:x > out.log', 'plangraph --dir .plangraph setup trust jira:x', 'plangraph setup trust jira:x --consent ' + 'a'.repeat(32), 'plangraph setup trust jira:x &',
+    'plangraph setup trust jira:x > out.log', 'plangraph --dir .plangraph setup trust jira:x', 'plangraph setup trust jira:x --consent abc', 'plangraph setup trust jira:x &',
     'plangraph setup trust', 'plangraph setup doctor --fix --alias', "plangraph setup trust 'jira:x", '(plangraph setup trust jira:x)', 'plangraph setup trust jira:*',
   ]) {
     const o = JSON.parse(consentHook(bash(cmd, repo), env)) as Out;
-    assert.equal(o.hookSpecificOutput?.permissionDecision, 'ask', cmd);
+    assert.equal(o.hookSpecificOutput?.permissionDecision, 'deny', cmd);
+    assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /^Denied, not asked: /, cmd);
     assert.equal(o.hookSpecificOutput?.updatedInput, undefined, cmd);
   }
   for (const mode of ['dontAsk']) assert.equal((JSON.parse(consentHook(bash('plangraph setup trust jira:x', repo, mode), env)) as Out).hookSpecificOutput?.updatedInput, undefined, mode);

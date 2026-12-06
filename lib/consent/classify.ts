@@ -43,7 +43,10 @@ import { connectProblem, connectSubject } from './connect.ts';
 type Env = Readonly<Record<string, string | undefined>>;
 type ConsentKind = 'trust' | 'approve-alias' | 'connect' | 'none';
 /** `env`: the command assigns this trust or credential-routing variable (TRUST_ENV); no site is named and no token is minted. */
-export interface Classification { kind: ConsentKind; target?: string; alias?: string; env?: string }
+export interface Classification { kind: ConsentKind; target?: string; alias?: string; env?: string; /** a connect: the query as the command line gives it (`--jql`), bound by the token */ jql?: string; /** a connect: the `--jql-file` path the hook reads (src/commands/consent.ts) to learn the query it binds */ jqlFile?: string }
+
+/** A gated command with where it came from: `cli` when the words of the command name the plangraph program itself (`plangraph`, a path ending in `/plangraph`, `entry.js`), so the CLI refuses it without its consent token; absent for text that only looks like one (an unquoted `echo setup trust x`, inline code). classifyAll gives the plain Classification; the hook (src/commands/consent.ts) reads this one, to deny what it cannot attach a token to and only ask about the rest. */
+export type Origin = Classification & { cli?: true; /** a gated command the CLI would refuse before it spends a token (connectProblem, a second operand, a repeated --alias): its one-line reason, which never echoes a value */ problem?: string };
 
 const MAX_DEPTH = 8;
 const MAX_INPUT = 16 * 1024; // characters of one command; longer is gated unread
@@ -86,7 +89,7 @@ const TRUST_ENV_INLINE = new RegExp(`\\b(?:putenv|setdefault|setenv)\\s*\\(\\s*[
 const assignment = (w: string): [string, string] | null => { const m = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/.exec(w); return m ? [m[1] as string, m[2] as string] : null; };
 
 // `setup connect KIND --host H --alias NAME ...` (src/commands/connect.ts). Options that take a value; each may appear once, as a separate word.
-const CONNECT_VALUE = new Set(['--host', '--alias', '--jql', '--email-env', '--token-env', '--repo', '--space']);
+const CONNECT_VALUE = new Set(['--host', '--alias', '--jql', '--jql-file', '--email-env', '--token-env', '--repo', '--space']);
 const CONNECT_FLAG = new Set(['--json', '--verbose']);
 /**
  * The subject of `setup connect` read from the words after `connect`: the same connectSubject the command computes from its parsed options,
@@ -95,8 +98,8 @@ const CONNECT_FLAG = new Set(['--json', '--verbose']);
  * second operand, a kind other than jira, github or confluence, a missing or malformed host, alias, repository or space, or anything
  * connectProblem refuses (an option the kind does not take, a bad query or credential name), which the command would refuse anyway.
  */
-function connectIn(words: readonly string[], from: number): Classification {
-  const none: Classification = { kind: 'connect' }, opts = new Map<string, string>();
+function connectIn(words: readonly string[], from: number): Origin {
+  const none: Origin = { kind: 'connect' }, opts = new Map<string, string>();
   let kind: string | undefined;
   for (let i = from; i < words.length; i++) {
     const w = words[i] as string;
@@ -106,24 +109,33 @@ function connectIn(words: readonly string[], from: number): Classification {
     kind = w;
   }
   const given = Object.fromEntries([...opts].map(([k, v]) => [k.slice(2), v])) as Record<string, string>;
-  if (kind === undefined || connectProblem(kind, given) !== null) return none; // the command would refuse it before spending a token
-  const s = connectSubject(kind, { host: given.host, alias: given.alias, repo: given.repo, space: given.space });
-  return s === null ? none : { kind: 'connect', ...s };
+  const file = given['jql-file'];
+  if (file !== undefined && given.jql !== undefined) return none; // both: the command refuses it
+  // a query in a file is read by the hook (it knows the folder), which then checks the text; here every other option is checked with a stand-in query
+  const { 'jql-file': _file, ...rest } = given;
+  const problem = kind === undefined ? null : connectProblem(kind, file !== undefined ? { ...rest, jql: 'x' } : rest, file !== undefined ? { jqlFile: true } : {});
+  if (kind === undefined || problem !== null) return problem === null ? none : { ...none, problem }; // the command would refuse it before spending a token
+  const s = connectSubject(kind, { host: given.host, alias: given.alias, repo: given.repo, space: given.space, jql: given.jql });
+  return s === null ? none : { kind: 'connect', ...s, ...(file !== undefined ? { jqlFile: file } : {}) };
 }
 
-function gatedIn(words: readonly string[], budget: Budget): Classification[] {
-  const out: Classification[] = [];
+function gatedIn(words: readonly string[], budget: Budget): Origin[] {
+  const out: Origin[] = [], cli = words.some(runsPlangraph);
   words.forEach((w, i) => {
     if (w !== 'setup') return;
     budget.spend(words.length - i); // each `setup` may scan the rest of the segment
     const j = operand(words, i + 1), sub = j < 0 ? undefined : words[j];
-    if (sub === 'connect') { out.push(connectIn(words, j + 1)); return; }
-    if (sub === 'trust') { const k = operand(words, j + 1); out.push(k < 0 ? { kind: sub } : { kind: sub, target: words[k] as string }); return; }
+    if (sub === 'connect') { out.push({ ...connectIn(words, j + 1), ...(cli ? { cli } : {}) }); return; }
+    if (sub === 'trust') { // a second operand: the command refuses it (one SYS:TARGET) before it spends a token, so no token is attached (the hook says why)
+      const k = operand(words, j + 1), extra = k >= 0 && operand(words, k + 1) >= 0 && !words.some((x) => x.startsWith('--consent'));
+      out.push({ kind: sub, ...(k < 0 ? {} : { target: words[k] as string }), ...(extra ? { problem: 'trust takes one SYS:TARGET, not several' } : {}), ...(cli ? { cli } : {}) }); return;
+    }
     if (sub !== 'doctor') return;
     const rest = words.slice(j + 1), at = rest.findIndex((x) => x === '--alias' || x.startsWith('--alias='));
     if (!rest.includes('--fix') || at < 0) return;
     const a = (rest[at] as string).startsWith('--alias=') ? (rest[at] as string).slice(8) : rest[at + 1];
-    out.push(a === undefined ? { kind: 'approve-alias' } : { kind: 'approve-alias', alias: a });
+    const twice = rest.filter((x) => x === '--alias' || x.startsWith('--alias=')).length > 1; // the command reads the LAST one, this reads the first: the token would bind another alias
+    out.push({ kind: 'approve-alias', ...(a === undefined ? {} : { alias: a }), ...(twice ? { problem: '--alias is given more than once; give it once' } : {}), ...(cli ? { cli } : {}) });
   });
   return out;
 }
@@ -226,15 +238,15 @@ function loopVariants(s: Seg, loops: ReadonlyMap<string, readonly string[]>): Se
   return combos.map((c) => { const words = s.words.slice(), expand = s.expand.slice(); idx.forEach((i, k) => { words[i] = c[k] as string; expand[i] = false; }); return { ...s, words, expand }; });
 }
 
-function walk(src: string, depth: number, budget: Budget, whole = src): Classification[] {
+function walk(src: string, depth: number, budget: Budget, whole = src): Origin[] {
   if (depth > MAX_DEPTH) { const g = gatedInline(src); return g.length ? g : [UNSURE]; }
-  const { segs, nested } = lex(src, budget), out: Classification[] = [], loops = new Map<string, string[]>();
+  const { segs, nested } = lex(src, budget), out: Origin[] = [], loops = new Map<string, string[]>();
   for (const s of segs) {
     budget.spend(s.words.length);
     const body = s.words[0] === 'do' ? { ...s, words: s.words.slice(1), expand: s.expand.slice(1) } : s; // `do plangraph $c`: the command after the `do`
     if (body.words[0] === 'for' && body.words[2] === 'in' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(body.words[1] ?? '') && !body.expand.slice(3).some(Boolean) && !body.words.slice(3).some((w) => /\$\(|`/.test(w))) loops.set(body.words[1] as string, body.words.slice(3));
     // a variable that a loop over literal words sets is every one of those words in turn: each resulting command is judged as if written out
-    let found: Classification[] = [], unsureAny = false;
+    let found: Origin[] = [], unsureAny = false;
     for (const v of loopVariants(s, loops) ?? [s]) {
       const f = helpOnly(v.words) ? [] : gatedIn(v.words, budget);
       found.push(...f);
@@ -294,16 +306,20 @@ export function withoutMessage(command: string): string {
  * trusts, approves or connects gives two entries, which the hook refuses (one at a time), so the dialog never names only the site.
  */
 export function classifyAll(command: string): Classification[] {
+  return classifyWithOrigin(command).map(({ cli: _cli, problem: _problem, ...c }) => c);
+}
+/** classifyAll, each entry with its origin (see Origin). */
+export function classifyWithOrigin(command: string): Origin[] {
   if (typeof command !== 'string') return [];
   if (command.length > MAX_INPUT) return [UNSURE];
-  let all: Classification[];
+  let all: Origin[];
   try { all = walk(withoutMessage(command), 0, newBudget()); } catch { return [UNSURE]; } // over the budget or the deadline (or not expected): gate
-  const seen = new Set<string>(), out: Classification[] = [];
+  const seen = new Map<string, Origin>(), out: Origin[] = [];
   for (const c of all) {
     const t = c.target === undefined ? undefined : canonicalTarget(c.target) ?? c.target;
-    const one: Classification = { kind: c.kind, ...(t === undefined ? {} : { target: t }), ...(c.alias === undefined ? {} : { alias: c.alias }), ...(c.env === undefined ? {} : { env: c.env }) };
-    const k = JSON.stringify(one);
-    if (!seen.has(k)) { seen.add(k); out.push(one); }
+    const one: Origin = { kind: c.kind, ...(t === undefined ? {} : { target: t }), ...(c.alias === undefined ? {} : { alias: c.alias }), ...(c.env === undefined ? {} : { env: c.env }), ...(c.jql === undefined ? {} : { jql: c.jql }), ...(c.jqlFile === undefined ? {} : { jqlFile: c.jqlFile }), ...(c.problem === undefined ? {} : { problem: c.problem }) };
+    const k = JSON.stringify(one), had = seen.get(k);
+    if (had === undefined) { if (c.cli) one.cli = true; seen.set(k, one); out.push(one); } else if (c.cli) had.cli = true; // the same action seen twice: one entry, and it is a command when either sighting was
   }
   const named = out.filter((c) => c.env === undefined && (c.target !== undefined || c.alias !== undefined || c.kind !== 'trust'));
   const env = out.find((c) => c.env !== undefined);
@@ -316,7 +332,7 @@ const PLAIN_SHAPE_BAD = /[$`\\*?[\]{}~!\n\r]/; // expansions, globs, escapes, hi
 const DQ_LITERAL = /[[\]*?{}~]/g; // literal inside double quotes; `$`, backtick, `\` and `!` still act there
 /**
  * `command` with the characters that are literal where they stand removed, for the PLAIN_SHAPE_BAD check: everything inside single quotes, and
- * `[ ] * ? { } ~` inside double quotes (nugora's JQL `cf[10045]`). Unquoted text, and a quote left open, stay as written, so the check still
+ * `[ ] * ? { } ~` inside double quotes (beta's JQL `cf[10099]`). Unquoted text, and a quote left open, stay as written, so the check still
  * sees them. The re-read of the rewritten command (withConsentToken) is the second guard.
  */
 function withoutLiterals(command: string): string {
@@ -337,8 +353,8 @@ const sameWords = (a: readonly string[], b: readonly string[]): boolean => a.len
  * `command` with ` --consent TOKEN` appended, or null when the command is not a simple invocation of exactly the gated command `c` whose
  * arguments the CLI will get as written. Recognised shapes (one simple command, nothing else): `plangraph setup trust T`, `plangraph setup
  * connect KIND --host H --alias NAME ...` (each option once, as separate words, see connectIn), `plangraph setup doctor --fix --alias NAME` (any order of the doctor options), the launcher also as a path ending in
- * `/plangraph` or `node PATH/entry.js`; quoted words and a trailing `2>&1` are fine. Not recognised (null; the hook then asks without a
- * token, and the command refuses when it runs without a terminal): a chain, pipe or list (`;` `&&` `||` `|` `&`), a subshell, `$(...)`,
+ * `/plangraph` or `node PATH/entry.js`; quoted words and a trailing `2>&1` are fine. Not recognised (null; the hook then DENIES a command that names the
+ * plangraph program, with the form that works, because no dialog could make it run: src/commands/consent.ts): a chain, pipe or list (`;` `&&` `||` `|` `&`), a subshell, `$(...)`,
  * backticks, variables, globs, `~`, braces, backslashes, line breaks, comments, an environment prefix, wrappers (`env`, `sudo`, `npx`,
  * `bash -c`, `eval`), any other redirection, a global option before `setup`, and a command that already carries `--consent`. The result is
  * re-read: it must split into the same words plus `--consent TOKEN`, or null.
@@ -355,7 +371,7 @@ export function withConsentToken(command: string, c: Classification, token: stri
     const found = gatedIn(w, budget);
     if (found.length !== 1) return null;
     const f = found[0] as Classification, t = f.target === undefined ? undefined : canonicalTarget(f.target) ?? f.target;
-    if (f.kind !== c.kind || t !== c.target || f.alias !== c.alias) return null;
+    if (f.kind !== c.kind || t !== c.target || f.alias !== c.alias || (c.jqlFile === undefined ? f.jql !== c.jql : f.jqlFile !== c.jqlFile)) return null;
     const out = `${command.trimEnd()} --consent ${token}`, again = lex(out, budget);
     const seg2 = again.segs[0];
     if (again.segs.length !== 1 || !seg2 || again.nested.length || !sameWords(seg2.words, [...w, '--consent', token])) return null;

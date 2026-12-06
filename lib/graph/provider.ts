@@ -106,6 +106,8 @@ const generic: GraphProvider = {
 
 // ---------- jira: a snapshot of issues, read through the existing importer ----------
 const JIRA_KEY = /^[A-Z][A-Z0-9]*-\d+$/;
+/** The fields only some inputs can say (the Sprint and story point custom fields); see the merge in the jira provider. */
+const CARRIED = ['sprint', 'sprint_name', 'sprint_state', 'story_points'] as const;
 /** The issues of a snapshot file (normalized by the pull or the import that wrote it), checked again: a key of the Jira shape, text fields
  *  as strings, links with a key, a direction and a relation, sprints with a numeric id, finite story points. Anything else is dropped. */
 function snapshotIssues(rows: readonly unknown[]): { snapshot: { issues: JiraIssue[] }; dropped: number } {
@@ -136,10 +138,17 @@ const jira: GraphProvider = {
     const snap = isObj(input) && input.schema === 1 && isObj(input.meta) && Array.isArray(input.issues) ? snapshotIssues(input.issues) : null;
     const r = snap ?? importIssues(null, input as never, { now: () => new Date(opts.now), ...(typeof sf === 'string' && /^customfield_\d{1,9}$/.test(sf) ? { sprintField: sf } : {}), ...(typeof pf === 'string' && /^customfield_\d{1,9}$/.test(pf) ? { storyPointsField: pf } : {}) });
     b.dropped = r.dropped;
+    // What the input can say. A pull snapshot has no sprint (unless sprint_field is set) and never a story point; an issue whose sprint is
+    // `undefined` is one the input does not speak for (an empty list is a spoken "no sprint"). The story point field is asked for by id, so a
+    // batch speaks for points only when it was given the field or some issue carries one.
+    const pointsKnown = (typeof pf === 'string' && /^customfield_\d{1,9}$/.test(pf)) || r.snapshot.issues.some((i) => i.story_points !== undefined);
     for (const i of r.snapshot.issues) {
       const fields: Record<string, FieldValue> = { summary: text(i.summary), status: text(i.status), assignee: text(i.assignee), updated: text(i.updated), resolved: text(i.resolutiondate) };
       if (i.sprint?.length) { fields.sprint = i.sprint.map((s) => s.id).join(','); fields.sprint_name = text(i.sprint[i.sprint.length - 1]?.name); fields.sprint_state = text(i.sprint[i.sprint.length - 1]?.state); }
       if (i.story_points !== undefined) fields.story_points = text(String(i.story_points));
+      // field-level merge: what this input cannot say stays as the cache holds it (a whole-row replacement would erase what ingest fetch stored)
+      const was = opts.prev?.get(`${sys}\0${i.key}`)?.fields;
+      if (was) for (const k of CARRIED) if (was[k] !== undefined && fields[k] === undefined && (k === 'story_points' ? !pointsKnown : i.sprint === undefined)) fields[k] = was[k] as FieldValue;
       const links = i.issuelinks.filter((l) => l.dir === 'out' && l.rel.toLowerCase() === 'blocks').slice(0, MAX_LINKS).map((l) => ({ rel: 'x-jira/blocks', sys, xid: l.key }));
       add(b, build(sys, i.key, 'ticket', fields, links));
     }

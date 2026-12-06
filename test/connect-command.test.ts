@@ -15,7 +15,7 @@ import { main } from '../src/cli.ts';
 import { makeContext } from '../src/context.ts';
 import { consentHook } from '../src/commands/consent.ts';
 import { mintConsentToken, consentAction } from '../lib/consent/token.ts';
-import { connectSubject, connectBinding } from '../lib/consent/connect.ts';
+import { connectSubject, connectBinding, jqlDigest } from '../lib/consent/connect.ts';
 import { classifyAll } from '../lib/consent/classify.ts';
 import { trustFile, isTrusted } from '../lib/fetch/trust.ts';
 import { writeAliasEntry, approveAlias } from '../src/jira-tenant.ts';
@@ -61,7 +61,7 @@ function recorders() {
 }
 const SECRET = 'connect-test-secret-token';
 const CREDS = { WORK_MAIL: 'me@example.invalid', WORK_TOKEN: SECRET };
-const JIRA = ['setup', 'connect', 'jira', '--host', 'EcoWork.atlassian.net', '--alias', 'work', '--jql', 'project = ECO', '--email-env', 'WORK_MAIL', '--token-env', 'WORK_TOKEN'];
+const JIRA = ['setup', 'connect', 'jira', '--host', 'AcmeWork.atlassian.net', '--alias', 'work', '--jql', 'project = PRJ', '--email-env', 'WORK_MAIL', '--token-env', 'WORK_TOKEN'];
 const fetchJira = (root: string, env: Record<string, string>, r: ReturnType<typeof recorders>) => run(['ingest', 'fetch', '--sys', 'jira', '--strict'], root, { ...env, ...CREDS }, { exec: r.exec, fetch: r.fetch });
 const nothingWritten = (root: string, env: Record<string, string>, cfgBefore: string, why: string): void => {
   assert.equal(fs.existsSync(trustFile(env)), false, `${why}: no trust file`);
@@ -75,11 +75,11 @@ test('after setup connect the committed config holds only tenant, the registry h
   assert.equal(r.code, 0, r.text);
   assert.deepEqual(JSON.parse(fs.readFileSync(cfgOf(root), 'utf8')), { jira: { tenant: 'work' }, keep: { a: 1 } }, 'host and jql dropped, other keys kept');
   const reg = JSON.parse(fs.readFileSync(regOf(env), 'utf8'));
-  assert.deepEqual(reg, { aliases: { work: { auth: { mode: 'site-token' }, base_url: 'https://ecowork.atlassian.net', jql: 'project = ECO', credentials: { email_env: 'WORK_MAIL', token_env: 'WORK_TOKEN' }, repos: [keyOf(root)] } } });
+  assert.deepEqual(reg, { aliases: { work: { auth: { mode: 'site-token' }, base_url: 'https://acmework.atlassian.net', jql: 'project = PRJ', credentials: { email_env: 'WORK_MAIL', token_env: 'WORK_TOKEN' }, repos: [keyOf(root)] } } });
   assert.equal(fs.statSync(regOf(env)).mode & 0o777, 0o600);
-  assert.ok(isTrusted('jira:ecowork.atlassian.net', env));
+  assert.ok(isTrusted('jira:acmework.atlassian.net', env));
   assert.equal(s.reads, 0, 'no prompt on a terminal');
-  assert.match(r.out.join('\n'), /connected jira:ecowork\.atlassian\.net as alias work/);
+  assert.match(r.out.join('\n'), /connected jira:acmework\.atlassian\.net as alias work/);
   assert.ok(r.out.some((l) => l.includes(regOf(env))) && r.out.some((l) => l.includes(trustFile(env))), 'paths of what was written');
   assert.doesNotMatch(r.text, /WORK_TOKEN|WORK_MAIL|connect-test-secret/, 'no credential (not even its name) in the output');
   const again = await run(JIRA, root, env, { stdin: tty() });
@@ -92,8 +92,8 @@ test('ingest fetch resolves the host and the query from the registry, with the c
   assert.equal((await run(JIRA, root, env, { stdin: tty() })).code, 0);
   const r = recorders(), res = await fetchJira(root, env, r);
   assert.equal(res.code, 0, res.text);
-  assert.ok(r.urls.length > 0 && r.urls.every((u) => u.startsWith('https://ecowork.atlassian.net/')), r.urls.join());
-  assert.ok(r.bodies.some((b) => b.includes('project = ECO')), 'the query comes from the registry');
+  assert.ok(r.urls.length > 0 && r.urls.every((u) => u.startsWith('https://acmework.atlassian.net/')), r.urls.join());
+  assert.ok(r.bodies.some((b) => b.includes('project = PRJ')), 'the query comes from the registry');
   assert.ok(r.auth.every((a) => Buffer.from(a.replace('Basic ', ''), 'base64').toString() === `me@example.invalid:${SECRET}`));
   assert.deepEqual(r.execCalls, []);
   assert.doesNotMatch(res.text, new RegExp(SECRET));
@@ -110,25 +110,25 @@ test('a repository whose committed config names a different host cannot use the 
   fs.writeFileSync(cfgOf(root), JSON.stringify({ jira: evil }));
   const r2 = recorders(), a = await fetchJira(root, env, r2);
   assert.equal(a.code, 0, a.text);
-  assert.ok(r2.urls.length > 0 && r2.urls.every((u) => u.startsWith('https://ecowork.atlassian.net/')), r2.urls.join());
+  assert.ok(r2.urls.length > 0 && r2.urls.every((u) => u.startsWith('https://acmework.atlassian.net/')), r2.urls.join());
   assert.ok(!r2.bodies.some((b) => b.includes('EVIL')), 'the alias query wins over the committed one');
 });
 
 test('invalid kind, host, alias, query or credential name writes nothing and never echoes the value', async () => {
   const root = repo(), env = envFor(), before = fs.readFileSync(cfgOf(root), 'utf8');
   const jira = (over: Record<string, string | null>) => {
-    const o: Record<string, string | null> = { host: 'ecowork.atlassian.net', alias: 'work', jql: 'project = ECO', 'email-env': 'WORK_MAIL', 'token-env': 'WORK_TOKEN', ...over };
+    const o: Record<string, string | null> = { host: 'acmework.atlassian.net', alias: 'work', jql: 'project = PRJ', 'email-env': 'WORK_MAIL', 'token-env': 'WORK_TOKEN', ...over };
     return ['setup', 'connect', 'jira', ...Object.entries(o).flatMap(([k, v]) => (v === null ? [] : [`--${k}`, v]))];
   };
   const cases: Array<[string[], RegExp]> = [
-    [jira({ host: 'https://ecowork.atlassian.net' }), /needs --host H/], [jira({ host: 'a/b' }), /needs --host H/], [jira({ host: 'x..y' }), /needs --host H/],
+    [jira({ host: 'https://acmework.atlassian.net' }), /needs --host H/], [jira({ host: 'a/b' }), /needs --host H/], [jira({ host: 'x..y' }), /needs --host H/],
     [jira({ host: 'two words' }), /needs --host H/], [jira({ host: 'me@evil.example' }), /needs --host H/], [jira({ host: null }), /needs --host H/],
     [jira({ alias: 'Work' }), /--alias NAME/], [jira({ alias: 'constructor' }), /--alias NAME/], [jira({ alias: null }), /--alias NAME/],
     [jira({ jql: '   ' }), /needs --jql/], [jira({ jql: null }), /needs --jql/], [jira({ jql: 'project = A ORDER BY key' }), /without ORDER BY/], [jira({ jql: 'a\nb' }), /one line/],
     [jira({ 'token-env': null }), /go together/], [jira({ 'email-env': 'ATATT3xFfGF0abcdefghijklmnop' }), /looks like a token/],
     [jira({ 'token-env': 'Zx9QwErTy7UiOp3AsDfGh' }), /looks like a token/], [jira({ 'token-env': 'ghp_abc' }), /looks like a token/], [jira({ 'token-env': '1ABC' }), /NAME of an environment variable/],
     [jira({ 'token-env': 'A-B' }), /NAME of an environment variable/], [[...jira({}), '--repo', 'o/r'], /does not take --repo/],
-    [['setup', 'connect', 'gitlab', '--host', 'x.example'], /jira, github or confluence/], [['setup', 'connect', 'jira:ecowork.atlassian.net'], /jira, github or confluence/],
+    [['setup', 'connect', 'gitlab', '--host', 'x.example'], /jira, github or confluence/], [['setup', 'connect', 'jira:acmework.atlassian.net'], /jira, github or confluence/],
     [['setup', 'connect', 'github', '--repo', 'o/r/x'], /--repo OWNER\/NAME/], [['setup', 'connect', 'github', '--repo', 'o/r', '--host', 'h'], /does not take --host/],
     [['setup', 'connect', 'confluence', '--host', 'c.example', '--space', 'KEY'], /numeric space id/],
   ];
@@ -153,16 +153,16 @@ test('without a terminal and without a token setup connect refuses and writes no
 
 test('a valid bound token connects once; a token for another host, alias, folder or the old `connect jira` subject is refused', async () => {
   const root = repo(), before = fs.readFileSync(cfgOf(root), 'utf8'), env = envFor({ CLAUDECODE: '1' });
-  for (const action of ['connect jira', 'connect jira:evil.atlassian.net work', 'connect jira:ecowork.atlassian.net other', 'trust jira:ecowork.atlassian.net']) {
+  for (const action of ['connect jira', 'connect jira:evil.atlassian.net work', 'connect jira:acmework.atlassian.net other', 'trust jira:acmework.atlassian.net']) {
     const t = mintConsentToken(env, { binding: { action, cwd: root } });
     const r = await run([...JIRA, '--consent', t], root, env, { stdin: pipe() });
     assert.equal(r.code, 2, action); assert.match(r.text, /consent token is not valid/); assert.ok(!r.text.includes(t), 'the token is never echoed');
     nothingWritten(root, env, before, action);
   }
-  const elsewhere = mintConsentToken(env, { binding: { action: 'connect jira:ecowork.atlassian.net work', cwd: tmp() } });
+  const elsewhere = mintConsentToken(env, { binding: { action: 'connect jira:acmework.atlassian.net work', cwd: tmp() } });
   assert.equal((await run([...JIRA, '--consent', elsewhere], root, env, { stdin: pipe() })).code, 2);
   nothingWritten(root, env, before, 'another folder');
-  const t = mintConsentToken(env, { binding: { action: consentAction('connect', 'jira:ecowork.atlassian.net work'), cwd: root } });
+  const t = mintConsentToken(env, { binding: { action: consentAction('connect', `jira:acmework.atlassian.net work jql:${jqlDigest('project = PRJ')}`), cwd: root } });
   const ok = await run([...JIRA, '--consent', t], root, env, { stdin: pipe() });
   assert.equal(ok.code, 0, ok.text); assert.ok(!ok.text.includes(t));
   assert.deepEqual(JSON.parse(fs.readFileSync(cfgOf(root), 'utf8')).jira, { tenant: 'work' });
@@ -170,18 +170,18 @@ test('a valid bound token connects once; a token for another host, alias, folder
 });
 
 test('host spelling variants bind the same token (case, trailing dot, default port)', async () => {
-  const lower = connectSubject('jira', { host: 'ecowork.atlassian.net', alias: 'work' });
-  for (const h of ['EcoWork.atlassian.net.', 'ECOWORK.ATLASSIAN.NET', 'ecowork.atlassian.net:443']) assert.deepEqual(connectSubject('jira', { host: h, alias: 'work' }), lower, h);
-  assert.equal(connectBinding(lower as NonNullable<typeof lower>), 'jira:ecowork.atlassian.net work');
+  const lower = connectSubject('jira', { host: 'acmework.atlassian.net', alias: 'work' });
+  for (const h of ['AcmeWork.atlassian.net.', 'ACMEWORK.ATLASSIAN.NET', 'acmework.atlassian.net:443']) assert.deepEqual(connectSubject('jira', { host: h, alias: 'work' }), lower, h);
+  assert.equal(connectBinding(lower as NonNullable<typeof lower>), 'jira:acmework.atlassian.net work');
   assert.deepEqual(connectSubject('github', { repo: 'o/r' }), { target: 'github:o/r' });
   assert.deepEqual(connectSubject('confluence', { host: 'Wiki.Example.', space: '42' }), { target: 'confluence:wiki.example/42' });
   for (const bad of [{ host: 'x', alias: undefined }, { host: 'a/b', alias: 'w' }, { host: '..', alias: 'w' }, { host: '', alias: 'w' }]) assert.equal(connectSubject('jira', bad), null, JSON.stringify(bad));
   const root = repo(), env = envFor({ CLAUDECODE: '1' });
-  const t = mintConsentToken(env, { binding: { action: 'connect jira:ecowork.atlassian.net work', cwd: root } });
-  const argv = [...JIRA]; argv[4] = 'EcoWork.atlassian.net.';
+  const t = mintConsentToken(env, { binding: { action: `connect jira:acmework.atlassian.net work jql:${jqlDigest('project = PRJ')}`, cwd: root } });
+  const argv = [...JIRA]; argv[4] = 'AcmeWork.atlassian.net.';
   const r = await run([...argv, '--consent', t], root, env, { stdin: pipe() });
   assert.equal(r.code, 0, r.text);
-  assert.equal(JSON.parse(fs.readFileSync(regOf(env), 'utf8')).aliases.work.base_url, 'https://ecowork.atlassian.net');
+  assert.equal(JSON.parse(fs.readFileSync(regOf(env), 'utf8')).aliases.work.base_url, 'https://acmework.atlassian.net');
 });
 
 test('rollback: a registry write that fails leaves no trust, no registry and no config change', { skip: process.getuid?.() === 0 ? 'root ignores file modes' : false }, async () => {
@@ -193,7 +193,7 @@ test('rollback: a registry write that fails leaves no trust, no registry and no 
     assert.equal(r.code, 3, r.text); assert.match(r.text, /rolled back: nothing was kept/);
     nothingWritten(root, env, before, 'registry write failed');
     assert.equal(fs.existsSync(path.dirname(trustFile(env))), false, 'the trust directory this run created is removed');
-    assert.equal(isTrusted('jira:ecowork.atlassian.net', env), false);
+    assert.equal(isTrusted('jira:acmework.atlassian.net', env), false);
   } finally { fs.chmodSync(env.PLANGRAPH_CONFIG_DIR as string, 0o700); }
 });
 
@@ -210,6 +210,19 @@ test('rollback: a config write that fails puts the registry and the trust list b
   assert.equal(fs.readFileSync(regOf(env), 'utf8'), regBefore, 'registry restored');
   assert.equal(fs.readFileSync(trustFile(env), 'utf8'), trustBefore, 'trust list restored');
   assert.equal(fs.readFileSync(cfgOf(root), 'utf8'), before);
+});
+
+test('connect says which source decides: the new alias, and that a legacy projects entry for this checkout is no longer read', async () => {
+  const root = repo(), env = envFor();
+  fs.mkdirSync(env.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true });
+  fs.writeFileSync(regOf(env), JSON.stringify({ projects: { [root]: { jql: 'project = LEGACY' } } }), { mode: 0o600 });
+  const r = await run(JIRA, root, env, { stdin: tty() });
+  assert.equal(r.code, 0, r.text);
+  assert.match(r.out.join('\n'), /^jira source: alias work \(named by jira\.tenant in config\.json, approved for this repository; its site and query are in force\)$/m);
+  assert.match(r.out.join('\n'), /^jira registry: the "projects" entry for this checkout in .* is no longer read \(only an approved alias binds a repository to Jira\); replace it with: plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias work, then delete the entry$/m);
+  const plain = await run(JIRA, repo(), envFor(), { stdin: tty() });
+  assert.doesNotMatch(plain.out.join('\n'), /no longer read/, 'no legacy entry: nothing to say about one');
+  assert.match(plain.out.join('\n'), /^jira source: alias work /m);
 });
 
 test('writeAliasEntry keeps other content, drops approvals when the host changes, and refuses a symlink, an open directory or a registry inside the repository', () => {
@@ -236,17 +249,18 @@ type Out = { hookSpecificOutput?: { permissionDecision: string; permissionDecisi
 const bash = (command: string, cwd: string) => JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd, permission_mode: 'default' });
 test('the hook asks with a token for the simple shape, bound to the canonical host and the alias, and names host, alias and folder', () => {
   const env = envFor(), root = repo();
-  const cmd = 'plangraph setup connect jira --host EcoWork.atlassian.net. --alias work --jql "project = ECO" --email-env WORK_MAIL --token-env WORK_TOKEN';
-  assert.deepEqual(classifyAll(cmd), [{ kind: 'connect', target: 'jira:ecowork.atlassian.net', alias: 'work' }]);
+  const cmd = 'plangraph setup connect jira --host AcmeWork.atlassian.net. --alias work --jql "project = PRJ" --email-env WORK_MAIL --token-env WORK_TOKEN';
+  assert.deepEqual(classifyAll(cmd), [{ kind: 'connect', target: 'jira:acmework.atlassian.net', alias: 'work', jql: 'project = PRJ' }]);
   const o = JSON.parse(consentHook(bash(cmd, root), env)) as Out, h = o.hookSpecificOutput;
   assert.equal(h?.permissionDecision, 'ask');
-  assert.match(h?.permissionDecisionReason ?? '', /Jira site ecowork\.atlassian\.net under the alias work/);
-  assert.match(h?.permissionDecisionReason ?? '', /send your credentials to ecowork\.atlassian\.net/);
+  assert.match(h?.permissionDecisionReason ?? '', /Jira site acmework\.atlassian\.net under the alias work/);
+  assert.match(h?.permissionDecisionReason ?? '', /send your credentials to acmework\.atlassian\.net/);
   assert.ok((h?.permissionDecisionReason ?? '').includes(root), 'the repository folder');
   const m = / --consent ([0-9a-f]{32})$/.exec(h?.updatedInput?.command ?? '');
   assert.ok(m, h?.updatedInput?.command);
   const tokenFile = JSON.parse(fs.readFileSync(path.join(env.PLANGRAPH_CONFIG_DIR as string, 'consent', m[1] as string), 'utf8'));
-  assert.equal(tokenFile.action, 'connect jira:ecowork.atlassian.net work');
+  assert.equal(tokenFile.action, `connect jira:acmework.atlassian.net work jql:${jqlDigest('project = PRJ')}`, 'the token binds the query bytes too');
+  assert.match(h?.permissionDecisionReason ?? '', /with the query project = PRJ/, 'the dialog names the query');
   for (const [c, target] of [['plangraph setup connect github --repo o/r', 'github:o/r'], ['plangraph setup connect confluence --host W.example --space 42', 'confluence:w.example/42']] as const) {
     const g = JSON.parse(consentHook(bash(c, root), env)) as Out;
     assert.match(g.hookSpecificOutput?.updatedInput?.command ?? '', / --consent [0-9a-f]{32}$/, c);
@@ -254,18 +268,19 @@ test('the hook asks with a token for the simple shape, bound to the canonical ho
   }
 });
 
-test('the hook still asks but mints no token when --host or --alias cannot be read safely', () => {
+test('the hook denies, not asks, and mints no token when --host or --alias cannot be read safely (no token could be attached: the command would only refuse)', () => {
   const env = envFor(), root = repo(), base = 'plangraph setup connect jira';
   for (const cmd of [
-    `${base} --host=ecowork.atlassian.net --alias work --jql x`, `${base} --host ecowork.atlassian.net --alias=work --jql x`,
-    `${base} --host a.atlassian.net --host b.atlassian.net --alias work --jql x`, `${base} --host ecowork.atlassian.net --alias work --alias evil --jql x`,
-    `${base} --host $H --alias work --jql x`, `${base} --host "$(cat h)" --alias work --jql x`, `${base} --host ecowork.atlassian.net --jql x`,
-    `${base} --alias work --jql x`, `${base} --host ecowork.atlassian.net --alias work --dir .plangraph --jql x`, `${base} extra --host ecowork.atlassian.net --alias work`,
-    `${base} --host -x --alias work`, `${base} --host ecowork.atlassian.net --alias work --`, 'plangraph setup connect jira:ecowork.atlassian.net', 'plangraph setup connect',
-    `${base} --host https://ecowork.atlassian.net --alias work`, `${base} --host ecowork.atlassian.net --alias Work`, `bash -c "${base} --host ecowork.atlassian.net --alias work"`,
+    `${base} --host=acmework.atlassian.net --alias work --jql x`, `${base} --host acmework.atlassian.net --alias=work --jql x`,
+    `${base} --host a.atlassian.net --host b.atlassian.net --alias work --jql x`, `${base} --host acmework.atlassian.net --alias work --alias evil --jql x`,
+    `${base} --host $H --alias work --jql x`, `${base} --host "$(cat h)" --alias work --jql x`, `${base} --host acmework.atlassian.net --jql x`,
+    `${base} --alias work --jql x`, `${base} --host acmework.atlassian.net --alias work --dir .plangraph --jql x`, `${base} extra --host acmework.atlassian.net --alias work`,
+    `${base} --host -x --alias work`, `${base} --host acmework.atlassian.net --alias work --`, 'plangraph setup connect jira:acmework.atlassian.net', 'plangraph setup connect',
+    `${base} --host https://acmework.atlassian.net --alias work`, `${base} --host acmework.atlassian.net --alias Work`, `bash -c "${base} --host acmework.atlassian.net --alias work"`,
   ]) {
     const o = JSON.parse(consentHook(bash(cmd, root), env)) as Out;
-    assert.equal(o.hookSpecificOutput?.permissionDecision, 'ask', cmd);
+    assert.equal(o.hookSpecificOutput?.permissionDecision, 'deny', cmd);
+    assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /^Denied, not asked: /, cmd);
     assert.equal(o.hookSpecificOutput?.updatedInput, undefined, cmd);
   }
   assert.deepEqual(fs.existsSync(path.join(env.PLANGRAPH_CONFIG_DIR as string, 'consent')) ? fs.readdirSync(path.join(env.PLANGRAPH_CONFIG_DIR as string, 'consent')) : [], [], 'no token minted');
@@ -277,7 +292,7 @@ const ACCOUNT_HOME = fileURLToPath(new URL('./helpers/account-home.ts', import.m
 const node = (args: string[], cwd: string, env: Record<string, string>, input = '') => spawnSync(process.execPath, ['--import', ACCOUNT_HOME, ENTRY, ...args], { cwd, env, input, encoding: 'utf8', timeout: 30000 });
 test('end to end: the hook mints and attaches a token, the rewritten setup connect succeeds once and the replay fails', () => {
   const root = repo(), env = envFor();
-  const h = node(['maintain', 'consent-hook'], root, env, bash('plangraph setup connect jira --host EcoWork.atlassian.net --alias work --jql project=ECO --email-env WORK_MAIL --token-env WORK_TOKEN', root));
+  const h = node(['maintain', 'consent-hook'], root, env, bash('plangraph setup connect jira --host AcmeWork.atlassian.net --alias work --jql project=PRJ --email-env WORK_MAIL --token-env WORK_TOKEN', root));
   assert.equal(h.status, 0, h.stderr);
   const cmd = (JSON.parse(h.stdout) as Out).hookSpecificOutput?.updatedInput?.command ?? '';
   const words = cmd.split(' ').slice(1);
@@ -286,7 +301,7 @@ test('end to end: the hook mints and attaches a token, the rewritten setup conne
   assert.equal(first.status, 0, first.stderr + first.stdout);
   assert.ok(!first.stdout.includes(words.at(-1) as string), 'the token is never printed');
   assert.deepEqual(JSON.parse(fs.readFileSync(cfgOf(root), 'utf8')).jira, { tenant: 'work' });
-  assert.ok(isTrusted('jira:ecowork.atlassian.net', cc), 'trusted where Claude Code reads it: <HOME>/.config/plangraph (CLAUDE_PLUGIN_DATA does not move it there)');
+  assert.ok(isTrusted('jira:acmework.atlassian.net', cc), 'trusted where Claude Code reads it: <HOME>/.config/plangraph (CLAUDE_PLUGIN_DATA does not move it there)');
   const replay = node(words, root, cc);
   assert.equal(replay.status, 2, replay.stdout); assert.match(replay.stderr + replay.stdout, /consent token is not valid/);
 });
@@ -314,18 +329,19 @@ test('a repeated option is refused on a terminal too, and nothing is written', a
 
 test('a lowercase hex token in a credential option is refused and never echoed or written', async () => {
   const root = repo(), env = envFor(), before = fs.readFileSync(cfgOf(root), 'utf8'), hex = 'abcdef0123456789abcdef0123456789abcdef01';
-  const r = await run(['setup', 'connect', 'jira', '--host', 'ecowork.atlassian.net', '--alias', 'work', '--jql', 'x', '--email-env', hex, '--token-env', 'B'], root, env, { stdin: tty() });
+  const r = await run(['setup', 'connect', 'jira', '--host', 'acmework.atlassian.net', '--alias', 'work', '--jql', 'x', '--email-env', hex, '--token-env', 'B'], root, env, { stdin: tty() });
   assert.equal(r.code, 2, r.text); assert.match(r.text, /looks like a token/); assert.ok(!r.text.includes(hex));
   nothingWritten(root, env, before, 'hex');
 });
 
-test('the hook mints no token for a connect the command would refuse before spending it', () => {
-  const env = envFor(), root = repo(), base = 'plangraph setup connect jira --host ecowork.atlassian.net --alias work';
+test('the hook denies, with the command\'s own reason, a connect the command would refuse before spending a token, and mints none', () => {
+  const env = envFor(), root = repo(), base = 'plangraph setup connect jira --host acmework.atlassian.net --alias work';
   for (const cmd of [`${base} --jql x --repo a/b`, `${base} --jql "project = A ORDER BY key"`, `${base}`, `${base} --jql x --email-env 1BAD --token-env T`,
     `${base} --jql x --email-env abcdef0123456789abcdef0123456789abcdef01 --token-env T`, `${base} --jql x --email-env E`, 'plangraph setup connect github --repo o/r --host h.example']) {
     assert.deepEqual(classifyAll(cmd), [{ kind: 'connect' }], cmd);
     const o = JSON.parse(consentHook(bash(cmd, root), env)) as Out;
-    assert.equal(o.hookSpecificOutput?.permissionDecision, 'ask', cmd); assert.equal(o.hookSpecificOutput?.updatedInput, undefined, cmd);
+    assert.equal(o.hookSpecificOutput?.permissionDecision, 'deny', cmd); assert.equal(o.hookSpecificOutput?.updatedInput, undefined, cmd);
+    assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /^Denied, not asked: plangraph would refuse this command as written: (connect |--)/, cmd);
   }
   assert.equal(fs.existsSync(path.join(env.PLANGRAPH_CONFIG_DIR as string, 'consent')) && fs.readdirSync(path.join(env.PLANGRAPH_CONFIG_DIR as string, 'consent')).length > 0, false, 'no token file');
 });

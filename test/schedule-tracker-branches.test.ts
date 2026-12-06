@@ -37,7 +37,7 @@ const G = { assignee: 'Gabriel Carranza', sprint_name: 'Nugora Sprint 5', status
 
 
 test('--sys filters the observations; a bad --sys is a usage error', () => {
-  const d = repo([T('sp:a/1'), T('sp:a/2')], [X('sp:a/1', 'ECO-1'), X('sp:a/2', 'ECO-2', 'jira')], [obs('ECO-1', G), obs('ECO-2', G, '2026-12-01', 'jira:other')]);
+  const d = repo([T('sp:a/1'), T('sp:a/2')], [X('sp:a/1', 'ECO-1'), X('sp:a/2', 'ECO-2', 'jira')], [obs('ECO-1', G), obs('ECO-2', { ...G, assignee: 'Nobody Known' }, '2026-12-01', 'jira:other')]); // another assignee: a mapping holds across aliases (test/identity-alias.test.ts), so only a name nobody mapped is unmapped
   let r = run(d, ['record', 'schedule', 'tracker', '--sys', 'jira:eco']);
   assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /1 to write/); assert.match(r.stdout, /1 linked task\(s\) with no fetched observation/);
   r = run(d, ['record', 'schedule', 'tracker', '--sys', 'jira']);

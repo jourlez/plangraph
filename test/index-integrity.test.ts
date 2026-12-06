@@ -119,7 +119,7 @@ test('an index without a digest (an older build) is flagged stale and query-only
   { using h = openIndex(file, { dir: b }); assert.equal(h.stale, true); assert.equal((h.get('PRAGMA query_only') as { query_only: unknown }).query_only, 1); } // the pragma returns one row
   assert.throws(() => openIndex(file, { readOnly: false }), (e) => e instanceof PlangraphError && e.code === 'DATA' && /no integrity digest/.test(e.message));
   const r = run(d, ['ticket', 'T-1']);
-  assert.equal(r.status, 0); assert.match(r.stderr, /STALE/);
+  assert.equal(r.status, 4); assert.match(r.stderr, /index is stale/); assert.equal(r.stdout, '');
 });
 
 test('legitimate index writes re-stamp the digest: record repair, maintain schedule and export leave a verifiable index', () => {

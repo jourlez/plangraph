@@ -4,7 +4,8 @@
 // the implementations it absorbs and copies no logic; a regrouped one (flow done, ingest plan, ...) is the same implementation under its new key.
 import { IMPL } from './impl.ts';
 import { oneLine } from '../../lib/sanitize.ts';
-import { usage, nextList } from './shared.ts';
+import { PlangraphError, errorLines } from '../errors.ts';
+import { usage, nextList, tolerant } from './shared.ts';
 import { resolveKey } from './resolve-key.ts';
 import { trackedLine, unknownLine, notPlacedLine } from './context.ts';
 import { SCAN_OPTIONS, LINK_OPTIONS } from './repo.ts';
@@ -46,7 +47,7 @@ const pick = (values: Values, ...names: string[]): Values => Object.fromEntries(
 const GLOBAL_KEYS: ReadonlySet<string> = new Set(['json', 'verbose', 'dir', 'if-present']);
 /** Refuses an option the chosen view or mode does not use, instead of answering as if it did. `home` says where an option belongs. */
 function allow(v: Values, allowed: readonly string[], who: string, home: Record<string, string> = {}): void {
-  for (const k of Object.keys(v)) if (!GLOBAL_KEYS.has(k) && !allowed.includes(k)) throw usage(`${who} does not take --${k}${home[k] ? `; it goes with ${home[k]}` : ''}`);
+  for (const k of Object.keys(v)) if (!GLOBAL_KEYS.has(k) && !allowed.includes(k)) throw usage(`${who} does not take --${k}${home[k] ? ` here; it goes with ${home[k]}` : ''}`);
 }
 /** A command's structured answer gets a marker key (`view`, `mode`) so its shape says what it is; an answer that is not an object is left as it is. */
 async function marked<T>(ctx: Ctx, key: string, value: string, fn: () => T | Promise<T>): Promise<T> {
@@ -165,13 +166,17 @@ async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
   if (want('drift')) parts.push(['drift', impl('sync'), [], { plan: true }]);
   if (want('stale')) parts.push(['stale', impl('stale'), [], pick(v, 'ref', 'jira', 'list', 'full', 'impact')]);
   if (want('docs')) parts.push(['docs', impl('docs'), ['check'], {}]);
-  if (parts.length === 1) { const [mode, spec, positionals, values] = parts[0] as [string, Spec, string[], Values]; return marked(ctx, 'mode', mode, () => spec.run(ctx, { values: { ...values, ...pick(v, 'verbose') }, positionals } as Args)); }
-  const sections: [string, Part][] = []; let failed = false;
+  const lax = tolerant(ctx), via = (title: string): Ctx => (title === 'rules' ? lax : ctx); // the rules check names damaged text, so it still runs on a stale index (one STALE line); every other mode refuses it
+  if (parts.length === 1) { const [mode, spec, positionals, values] = parts[0] as [string, Spec, string[], Values]; return marked(ctx, 'mode', mode, () => spec.run(via(mode), { values: { ...values, ...pick(v, 'verbose') }, positionals } as Args)); }
+  const sections: [string, Part][] = []; let failed = 0;
   for (const [title, spec, positionals, values] of parts) {
-    try { sections.push([title, await capture(ctx, spec, positionals, { ...values, ...pick(v, 'verbose') })]); }
-    catch (e) { failed = true; const msg = e instanceof Error ? e.message : String(e); sections.push([title, { lines: [`error: ${oneLine(msg, 300)}`], data: { lines: [`error: ${oneLine(msg, 300)}`], error: oneLine(msg, 300) }, code: 2 }]); } // one section that throws leaves the others answering
+    try { sections.push([title, await capture(via(title), spec, positionals, { ...values, ...pick(v, 'verbose') })]); }
+    catch (e) { // one section that throws leaves the others answering; it keeps its own exit code (a stale index is a refusal, 4, as the mode alone says) and its try line
+      const msg = e instanceof Error ? e.message : String(e), code = e instanceof PlangraphError ? e.exitCode : 2, lines = e instanceof PlangraphError ? errorLines(e, { root: ctx.root }) : [`error: ${oneLine(msg, 300)}`];
+      failed = Math.max(failed, code); sections.push([title, { lines, data: { lines, error: oneLine(msg, 300) }, code }]);
+    }
   }
-  return Math.max(show(ctx, sections, { mode: all ? 'all' : parts.map(([t]) => t).join('+') }), failed ? 2 : 0);
+  return Math.max(show(ctx, sections, { mode: all ? 'all' : parts.map(([t]) => t).join('+') }), failed);
 }
 
 // ---------- forecast ----------
@@ -249,7 +254,7 @@ export const commands: CommandMap = {
   'ingest fetch': as('ingest fetch'), 'ingest saved': as('ingest saved'), 'ingest repos': as('repo', { prefix: ['scan'], options: SCAN_OPTIONS, positionals: [0, 1], summary: '[PATH] [--all] [--check] [--id NAME]: derive repos.jsonl rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); --check exits 1 on drift' }),
   // write knowledge
   'record link plan': as('record link plan'), 'record link repo': as('repo', { prefix: ['link'], options: LINK_OPTIONS, positionals: [0, 2], summary: 'TICKET REPO [--conf N --why T] | --auto: record a touches link between a ticket and a repository' }),
-  'record schedule tracker': as('record schedule tracker'), 'record link person': as('record link person'), 'record open-item': as('open-items'), 'record learning': as('record learning'), 'record verdict': as('record verdict'), 'record fingerprints': as('record fingerprints'),
+  'record schedule tracker': as('record schedule tracker'), 'record history': as('record history'), 'record link person': as('record link person'), 'record open-item': as('open-items'), 'record learning': as('record learning'), 'record verdict': as('record verdict'), 'record fingerprints': as('record fingerprints'),
   'record repair': as('whatif', { run: tryApply as never, options: REPAIR_OPTIONS, summary: '[KEY] [--to P] [--sprint N] [--earlier] [--owner-change] [--slip] [--strict] [--dry-run]: apply a move with its repair and write it to the index (the same arguments as try, which only simulates); --dry-run previews the repair without writing' }),
   // documents
   docs: as('docs'), 'docs build': as('docs build'), 'docs report': as('docs report'),

@@ -88,7 +88,7 @@ const FIXED: Snapshot = { schema: 1, meta: { jql: 'project = TST', complete: tru
 function fakeProvider(over: Partial<TrackerProvider> = {}): TrackerProvider {
   const pulled: PullResult = { ok: true, complete: true, snapshot: FIXED, mode: 'full', windowMinutes: 0, reason: 'fake', received: 1, warnings: [], changedKeys: [], removedKeys: [], summary: 'fake pull: 1 issue' };
   return { kind: 'fake', tenantId: () => 'fake', credentials: async () => { throw new Error('fake has no credentials'); }, pull: async () => pulled,
-    importIssues: (prev) => ({ snapshot: prev ?? FIXED, imported: 0, dropped: 0, changedKeys: [], summary: 'fake import' }), renderIssue: () => 'fake text', fetchIssueText: async () => 'fake text', ...over };
+    importIssues: (prev) => ({ snapshot: prev ?? FIXED, imported: 0, dropped: 0, changedKeys: [], summary: 'fake import' }), importSnapshot: (prev) => ({ snapshot: prev ?? FIXED, imported: 0, dropped: 0, changedKeys: [], summary: 'fake import' }), renderIssue: () => 'fake text', fetchIssueText: async () => 'fake text', ...over };
 }
 const withTracker = (tracker: TrackerProvider) => (opts: ContextOptions) => makeContext({ ...opts, tracker });
 

@@ -1,7 +1,7 @@
 // plangraph explain [COMMAND]: the CLI describes itself, generated from the registry (summary, options, positionals, writes class) and the
 // error table, so it cannot drift from the code. No plan directory or index is needed. Output is deterministic and bounded: the full
 // list stays under 400 estimated tokens (names grouped by job), one command is a few lines. --json gives the same facts.
-import { EXIT_MEANING, PlangraphError, didYouMean, retiredError } from '../errors.ts';
+import { EXIT_MEANING, PlangraphError, didYouMean, retiredCommand, retiredError, retiredHome } from '../errors.ts';
 import { resolveCommand } from '../registry.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { Command, CommandMap, OptionSpec } from '../registry.ts';
@@ -32,12 +32,34 @@ const describe = (name: string, c: Command) => ({
 // `writes: CLASS`: what the command writes (text and index: plan data; file: output files on request; none: read-only).
 const writesText = (c: Command) => `writes: ${c.writes} (${c.risk})`;
 
+/** The part of a summary that describes subcommand `word`: summaries list subcommands as `next [..] | brief KEY | status`, or as `git [..]; links [..]`.
+ * Split at the top level only (a `|` inside [ ] or ( ) is an alternative, not a separator); the longest part that starts with the word wins. Null: no such part. */
+export function partOf(summary: string, word: string): string | null {
+  const parts: string[] = [];
+  let depth = 0, cur = '';
+  for (const ch of summary) {
+    if (ch === '[' || ch === '(') depth++;
+    else if (ch === ']' || ch === ')') depth = Math.max(0, depth - 1);
+    if (depth === 0 && (ch === '|' || ch === ';')) { parts.push(cur.trim()); cur = ''; } else cur += ch;
+  }
+  parts.push(cur.trim());
+  const own = parts.map((p) => (p.includes(': ') && !p.startsWith(`${word} `) && !p.startsWith(`${word}:`) ? p.slice(p.indexOf(': ') + 2).trim() : p)); // `flow: next ..` and `docs: list`: the first part carries the command name
+  const hits = own.filter((p) => p === word || p.startsWith(`${word} `) || p.startsWith(`${word}:`) || p.startsWith(`${word}[`)).toSorted((a, b) => b.length - a.length);
+  return hits.length ? (hits[0] as string).slice(word.length).replace(/^:?\s*/, '') || 'see the summary of the command' : null;
+}
+
 async function explain(ctx: Ctx, args: Args): Promise<number> {
   const { registry } = await import('../registry.ts'); // lazy: the registry imports this module
   const out = ctx.io.out;
   const names = [...registry.keys()].toSorted();
   if (args.positionals.length) {
-    const hit = resolveCommand(registry, args.positionals), name = hit?.name ?? (args.positionals[0] as string), c = hit?.command; // `explain flow next` explains flow: the words after a resolved command are arguments of it
+    let hit = resolveCommand(registry, args.positionals), name = hit?.name ?? (args.positionals[0] as string), c = hit?.command; // `explain flow next` explains flow: the words after a resolved command are arguments of it
+    let renamed: string | null = null;
+    if (!c) { // a retired 1.x name (`explain ready`): the help of the command that replaced it, and one line saying it was renamed
+      const gone = retiredCommand(name), home = gone === null ? null : retiredHome(name);
+      const next = home === null ? undefined : registry.get(home);
+      if (gone !== null && home !== null && next) { renamed = `renamed: ${gone}`; hit = { name: home, command: next } as typeof hit; name = home; c = next; }
+    }
     if (!c) {
       const gone = retiredError(name);
       if (gone) throw gone;
@@ -45,9 +67,18 @@ async function explain(ctx: Ctx, args: Args): Promise<number> {
       // the try line (src/cli.ts passes `explain` as the failing command) is replaced by the near command's explain
       throw new PlangraphError('USAGE', `unknown command ${String(name).replace(/[^\w-]/g, '?').slice(0, 40)}${near ? `; did you mean ${near}?` : ''}`, { hint: near ? `\`plangraph explain ${near}\`` : '`plangraph explain`' });
     }
+    if (renamed !== null) out(renamed);
     const opts = listed(c).toSorted();
-    out(`${name}: ${c.summary}`);
-    out(`usage: plangraph ${name}${argsText(c.positionals)}${opts.length ? ' [options]' : ''}`);
+    // `explain flow next`: the word after a resolved command names one of its subcommands when the summary has a part that starts with it
+    const word = hit && args.positionals.length > hit.name.split(' ').length ? String(args.positionals[hit.name.split(' ').length]) : '', part = word ? partOf(c.summary, word) : null;
+    if (part !== null) {
+      out(`${name} ${word}: ${part}`);
+      out(`usage: plangraph ${name} ${word}${opts.length ? ' [options]' : ''}`);
+      out(`part of: plangraph ${name} (\`plangraph explain ${name}\` lists all of it)`);
+    } else {
+      out(`${name}: ${c.summary}`);
+      out(`usage: plangraph ${name}${argsText(c.positionals)}${opts.length ? ' [options]' : ''}`);
+    }
     if (opts.length) out(`options: ${opts.slice(0, MAX_OPTIONS).map((k) => optionText(k, c.options[k] as OptionSpec)).join(' ')}${opts.length > MAX_OPTIONS ? ` +${opts.length - MAX_OPTIONS} more` : ''}`); // opts holds c.options' own keys
     out(`global: ${GLOBAL}`);
     out(writesText(c));

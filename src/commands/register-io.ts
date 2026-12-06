@@ -13,7 +13,8 @@ import { needBrain, usage, fenceBlock, sayBadConfig } from './shared.ts';
 import { readDoc } from './ingest.ts';
 import type { Ctx, Args } from '../context.ts';
 
-export const REGISTER_KIND = 'register';
+export { REGISTER_KIND } from '../../lib/openitems.ts';
+import { REGISTER_KIND } from '../../lib/openitems.ts';
 const ORDER = ['UNREADABLE_ROW', 'UNKNOWN_STATUS', 'AMBIGUOUS_ID', 'DUPLICATE_SOURCE', 'UNRESOLVED_REF', 'AMBIGUOUS_REF'], PER_TYPE = 10, SCREEN = 40;
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 type Row = Record<string, unknown>;

@@ -7,6 +7,7 @@ import { JiraError } from './error.ts';
 import { makeClient } from './client.ts';
 import { dcHostsFromEnv, siteHostsFromEnv } from './host.ts';
 import { importIssues, pullSnapshot } from './snapshot.ts';
+import { importSnapshot } from './snapshot.ts'; // not in the public list of lib/jira.ts: reached through the provider only
 import { fetchIssueText, renderIssue } from './render.ts';
 import type { Ctx } from '../../src/context.ts';
 import type { Trust } from '../../src/jira-tenant.ts';
@@ -40,6 +41,7 @@ export function createJiraProvider(ctx: Ctx, deps: ProviderDeps): TrackerProvide
     async credentials(trust: Trust): Promise<JiraCredentials> { return deps.credentialsFor(gate(trust)); },
     async pull(trust: Trust, opts: PullOptions): Promise<PullResult> { return pullSnapshot(await clientFor(gate(trust)), opts); },
     importIssues,
+    importSnapshot,
     renderIssue,
     async fetchIssueText(trust: Trust, key: string, opts?: { maxChars?: number }): Promise<string> { return fetchIssueText(await clientFor(gate(trust)), key, opts); },
   });

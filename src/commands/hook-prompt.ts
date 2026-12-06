@@ -59,7 +59,7 @@ async function hookPrompt(ctx: Ctx, _args: Args): Promise<number> {
     const file = path.join(ctx.dir, INDEX_FILE);
     if (!fs.existsSync(file)) return 0;
     using h = openIndex(file, { readOnly: true, dir: ctx.dir });
-    if (h.older) return 0;
+    if (h.older || h.stale) return 0; // a stale index is never read for facts: the session hook rebuilds it, `plangraph maintain build` does
     const seenFile = path.join(ctx.dir, 'cache', 'prompt-seen');
     const store = await seenStore(ctx, seenFile);
     const seen = new Set(session ? store.get(session) ?? [] : []);

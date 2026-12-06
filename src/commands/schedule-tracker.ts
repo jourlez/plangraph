@@ -41,7 +41,7 @@ async function scheduleTracker(ctx: Ctx, args: Args<{ write?: boolean; 'overwrit
       const o = obsOf(String(x.sys), String(x.xid));
       if (!o) { rows.noObs.push(key); continue; }
       seenKey.add(key);
-      const assignee = str(o.fields.assignee), owner = assignee ? resolve(map, `${o.sys}:${assignee}`) : null, sprint = sprintNumber(str(o.fields.sprint_name));
+      const assignee = str(o.fields.assignee), owner = assignee ? resolve(map, `${o.sys}:${assignee}`, assignee) : null, sprint = sprintNumber(str(o.fields.sprint_name));
       const at = current.get(key), old = at === undefined ? undefined : (next[at] as Rec);
       if (old === undefined) {
         if (owner === null) rows.unmapped.push(key);

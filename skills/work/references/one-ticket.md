@@ -6,4 +6,4 @@
 4. Dispatch one fresh subagent with the brief as its whole task. It implements on a branch, runs the tests, opens a pull request and reports the evidence (test result, pull request reference, commit). It runs no `plangraph flow` write command.
 5. `plangraph flow progress KEY --to in_review --evidence pr:REF --by ACTOR`. Tell the owner the pull request is waiting for them to merge.
 6. When the human merged it: `plangraph flow done KEY --evidence pr:REF --evidence test:RESULT --by ACTOR`. No merge, no `done`.
-7. Tracker follow-up: `plangraph flow actions`, executed only as the shared rules in `SKILL.md` allow. Then the upkeep routine in `SKILL.md`.
+7. Tracker follow-up: `plangraph flow actions`, executed only as the shared rules in `SKILL.md` allow. A `plangraph flow link TASK SYS XID` that records a new ticket id leaves the index stale: run `plangraph maintain build` before the next plangraph read. Then the upkeep routine in `SKILL.md`.

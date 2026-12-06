@@ -1416,18 +1416,6 @@
   "why": "an early return of the text unchanged that the loop below would also produce when there is no range"
  },
  {
-  "file": "lib/jira/registry.ts",
-  "line": "function tenantFields(e: NonNullable<RawRegistryFile['projects']>[string] & object, o: ProjectEntry): void {",
-  "mutated": "function tenantFields(e: NonNullable<RawRegistryFile['']>[string] & object, o: ProjectEntry): void {",
-  "why": "a string or comparison inside a TypeScript type annotation: erased when the types are stripped, so no run can see it"
- },
- {
-  "file": "lib/jira/registry.ts",
-  "line": "function tenantFields(e: NonNullable<RawRegistryFile['projects']>[string] & object, o: ProjectEntry): void {",
-  "mutated": "function tenantFields(e: NonNullable<RawRegistryFile['projects']>=[string] & object, o: ProjectEntry): void {",
-  "why": "a string or comparison inside a TypeScript type annotation: erased when the types are stripped, so no run can see it"
- },
- {
   "file": "lib/jira/render.ts",
   "line": "if (n > 0 && /[\\uD800-\\uDBFF]/.test(s[n - 1] as string)) n--; // RegExp.test stringifies undefined, as before",
   "mutated": "if (n >= 0 && /[\\uD800-\\uDBFF]/.test(s[n - 1] as string)) n--; // RegExp.test stringifies undefined, as before",
@@ -1564,12 +1552,6 @@
   "line": "const NOFOLLOW = fs.constants.O_NOFOLLOW || 0;",
   "mutated": "const NOFOLLOW = fs.constants.O_NOFOLLOW || 1;",
   "why": "a win32-only fallback (O_NOFOLLOW exists on every CI platform), so no test on them can see the mutant"
- },
- {
-  "file": "src/jira-tenant.ts",
-  "line": "export function effectiveJira(committed: JiraSettings = {}, root = '', env: Record<string, string | undefined> = {}, via: { alias?: ProjectEntry; blocked?: boolean } = {}, registry: LoadedRegistry = loadRegistry(env)): JiraSettings {",
-  "mutated": "export function effectiveJira(committed: JiraSettings = {}, root = 'mutant', env: Record<string, string | undefined> = {}, via: { alias?: ProjectEntry; blocked?: boolean } = {}, registry: LoadedRegistry = loadRegistry(env)): JiraSettings {",
-  "why": "no project root can be 'mutant' (a registry root must start with a slash), so the default root finds no entry either way"
  },
  {
   "file": "src/entry.js",

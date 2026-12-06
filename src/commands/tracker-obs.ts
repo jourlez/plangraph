@@ -34,6 +34,22 @@ export function newestObs(ctx: Ctx): Map<string, Obs> {
   return out;
 }
 
+/** One observation per ticket, for a count over tickets (`status --velocity`, `record history`). A Jira alias is a local label for a site, so after a rename or
+ *  with a second alias the cache holds the same key under both labels (`jira:alpha` and `jira:beta`): the copies are one ticket, and the one whose ticket was
+ *  updated last (the tracker's own `updated`; else the later `seen`, the later row on a tie) stands, as `obsFor` already reads a bare `jira` reference. Any other
+ *  system keeps its exact label: pull request 1 of one repository is not pull request 1 of another. */
+export function newestPerTicket(observed: ReadonlyMap<string, Obs>): Obs[] {
+  const updated = (o: Obs): number => Date.parse(str(o.fields.updated)), out = new Map<string, Obs>();
+  for (const o of observed.values()) {
+    const k = `${sysName(o.sys) === 'jira' ? 'jira' : o.sys}\0${o.xid}`, p = out.get(k);
+    if (!p) { out.set(k, o); continue; }
+    const a = updated(o), b = updated(p);
+    if (!(Number.isFinite(a) && Number.isFinite(b) && a !== b ? a > b : o.seen >= p.seen)) continue;
+    out.set(k, o);
+  }
+  return [...out.values()];
+}
+
 /** The observation of a xref: the exact system, or (a bare `jira` xref) the newest of every `jira:<alias>`; `only` limits the system. */
 export function obsFor(observed: ReadonlyMap<string, Obs>, sys: string, xid: string, only?: string): Obs | null {
   let best: Obs | null = null;
@@ -58,7 +74,7 @@ export function ticketFactsOf(ctx: Ctx, model: Model, xrefs: readonly Rec[], key
   return (key) => {
     const t = model.tickets.get(key), p = model.sched.get(key), f = flow.get(key), x = track.get(key), o = x ? obsFor(observed, String(x.sys), String(x.xid)) : null;
     const assignee = o ? str(o.fields.assignee) : '', tracker = o ? str(o.fields.status) : '';
-    const owner = p?.owner || (assignee ? resolve(map, `${o?.sys}:${assignee}`) ?? assignee : null);
+    const owner = p?.owner || (assignee ? resolve(map, `${o?.sys}:${assignee}`, assignee) ?? assignee : null);
     const sprint = typeof p?.sprint === 'number' ? p.sprint : o ? sprintNumber(str(o.fields.sprint_name)) : null;
     const status = tracker || (typeof t?.jira_status === 'string' && t.jira_status !== '' ? t.jira_status : '') || (f && f.state !== 'proposed' ? f.state : t?.impl_status ?? '');
     const done = isClosed(model, key) || (tracker !== '' && closed.has(tracker)) || f?.done === true;

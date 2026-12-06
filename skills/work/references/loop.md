@@ -14,7 +14,7 @@
 3. `plangraph flow claim KEY --by ACTOR`, then `plangraph flow progress KEY --to in_progress --by ACTOR`, with the same ACTOR for every command on a task. You run these, not the subagent.
 4. Each subagent implements, tests, opens a pull request and reports the evidence.
 5. `plangraph flow progress KEY --to in_review --evidence pr:REF --by ACTOR`. When the pull request is merged by the human, `plangraph flow done KEY --evidence pr:REF --evidence test:RESULT --by ACTOR`.
-6. `plangraph flow actions` lists tracker operations still missing; execute them as the shared rules in `SKILL.md` allow, then `plangraph flow link TASK SYS XID` records the new ticket id.
+6. `plangraph flow actions` lists tracker operations still missing; execute them as the shared rules in `SKILL.md` allow, then `plangraph flow link TASK SYS XID` records the new ticket id. `flow link` edits plan text, unlike the other three writers, so the index is stale afterwards and every reading command, `flow next` included, refuses (exit 4) until `plangraph maintain build` runs: run it right after the link.
 7. `plangraph flow status` shows requirement traceability; report orphans in full sentences.
 
 Stop conditions are in `SKILL.md`. When the loop ends, run the upkeep routine there.

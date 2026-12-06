@@ -1,5 +1,5 @@
 $ plangraph maintain consent-hook
 exit: 0
 --- stdout
-{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"plangraph is about to trust the site jira:fake.example: approving lets plangraph send your credentials to the site jira:fake.example, from the repository folder /work/repo. Approve only if you started this and you know the site."}}
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Denied, not asked: the folder /work/repo cannot be resolved, so plangraph cannot bind its one-time approval token to it, so approving a dialog could not let it run. Run exactly this as ONE plain command, nothing before, after or around it (no cd, &&, |, ;, # comment, variable, backslash or line break; each option as its own word, --option VALUE): plangraph setup trust jira:fake.example (plangraph is about to trust the site jira:fake.example: approving lets plangraph send your credentials to the site jira:fake.example, from the repository folder /work/repo). Text that only mentions the command (a commit message, a file body) belongs in the canonical git commit shape or a Write call."}}
 --- stderr

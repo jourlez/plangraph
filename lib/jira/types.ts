@@ -5,7 +5,7 @@
 // the code EXPECTS; nothing in them has been checked yet: every read tests the value at run time (typeof, Array.isArray, KEY_RE, ...)
 // before trusting it, exactly as the JavaScript did. Every Raw* field is optional and most leaves are `unknown`, so a Raw* type is the
 // structured form of `unknown`: any parsed JSON object (or null) is accepted, and nothing in it can be used without a test. A few leaves
-// carry the expected type (RawProjectEntry, RawSiteEntry) because the code tests them by a loop key, which TypeScript cannot narrow.
+// carry the expected type (RawTenantFields, RawSiteEntry) because the code tests them by a loop key, which TypeScript cannot narrow.
 
 /** How a project authenticates: a scoped token through the api.atlassian.com gateway, an unscoped site token, or a Data Center PAT. */
 export type AuthMode = 'scoped' | 'site-token' | 'datacenter';
@@ -26,13 +26,14 @@ export interface JiraCredentials { readonly email: string; source: string; reado
 export type Exec = (file: string, args: string[]) => Promise<string>;
 /** One host in the user-level registry (~/.config/plangraph/jira-sites.json): NAMES of credential sources, never a secret. */
 export interface SiteEntry { email_env?: string; token_env?: string; op_ref?: string; keychain?: string }
-/** One repository root in the registry's `projects` map: the tenant settings kept out of the repository. */
-export interface ProjectEntry { auth?: { mode: AuthMode }; base_url?: string; cloud_id?: string; jql?: string; sprint_field?: string }
+/** The tenant settings an alias holds (and the committed `jira` block): site, query, sprint field. */
+export interface TenantFields { auth?: { mode: AuthMode }; base_url?: string; cloud_id?: string; jql?: string; sprint_field?: string }
 /** One named tenant in the registry's `aliases` map (a committed `"tenant": "work"` names it). `credentials` names the credential source of
  * the alias host; `repos` lists the approved repositories (each the SHA-256 hex of the real path of a git common directory), written only by
  * `plangraph setup doctor --fix --alias NAME` after an interactive confirmation; `invalid` is the first bad credentials field (resolution refuses it). */
-export interface AliasEntry extends ProjectEntry { credentials?: SiteEntry; repos?: string[]; invalid?: string }
-export interface ParsedRegistry { reg: Record<string, SiteEntry>; projects: Record<string, ProjectEntry>; aliases: Record<string, AliasEntry>; problems: string[] }
+export interface AliasEntry extends TenantFields { credentials?: SiteEntry; repos?: string[]; invalid?: string }
+/** `legacyProjects`: the absolute paths of the registry's old `projects` map (no longer read: a repository is bound to Jira only through an approved alias); kept only so a command can say so. */
+export interface ParsedRegistry { reg: Record<string, SiteEntry>; legacyProjects: string[]; aliases: Record<string, AliasEntry>; problems: string[] }
 /** Overrides of the variable names and helper references getCredentials reads (getCredentialsFor binds them to one host). */
 interface CredentialNames { emailVar?: string; tokenVar?: string; opVar?: string; opRef?: string | undefined; service?: string }
 export interface CredentialOptions { env?: Record<string, string | undefined>; exec?: Exec; platform?: string; names?: CredentialNames }
@@ -132,9 +133,9 @@ export interface RawAdf { // content: an array of RawAdf or strings (contentOf c
   type?: unknown; text?: unknown; content?: unknown;
   attrs?: { level?: unknown; text?: unknown } | null }
 /** The registry file before parseSiteRegistry checks it. */
-export interface RawRegistryFile { projects?: Record<string, RawProjectEntry | null>; sites?: Record<string, RawSiteEntry | null>; aliases?: Record<string, RawAliasEntry | null> }
-interface RawProjectEntry { base_url?: string; cloud_id?: string; jql?: string; sprint_field?: string; auth?: { mode?: unknown } | null }
-interface RawAliasEntry extends RawProjectEntry { credentials?: RawSiteEntry | null; repos?: unknown }
+export interface RawRegistryFile { projects?: unknown; sites?: Record<string, RawSiteEntry | null>; aliases?: Record<string, RawAliasEntry | null> }
+export interface RawTenantFields { base_url?: string; cloud_id?: string; jql?: string; sprint_field?: string; auth?: { mode?: unknown } | null }
+interface RawAliasEntry extends RawTenantFields { credentials?: RawSiteEntry | null; repos?: unknown }
 interface RawSiteEntry { email_env?: string; token_env?: string; op_ref?: string; keychain?: string }
 
 

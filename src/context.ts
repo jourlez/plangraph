@@ -29,7 +29,8 @@ type GitRun = (...args: string[]) => string;
 export interface Ctx {
   root: string; dir: string; cwd?: string; config(): PlanConfig; env: Record<string, string | undefined>;
   io: IO & { raw(text: string): void; outBlock(lines: string[]): void }; git: GitRun; now(): Date; stdin: Stdin;
-  db(): IndexHandle; flags: Record<string, unknown>;
+  /** The index, read-only. A stale index (the text changed since the build) is REFUSED here, in this one place: exit 4 and the command that rebuilds it. `tolerateStale` (the session card only) answers from it with one STALE line on stderr; the global --if-present answers silently. */
+  db(opts?: { tolerateStale?: boolean }): IndexHandle; flags: Record<string, unknown>;
   /** the tracker provider (tracker.kind of config.json, default jira); memoized, replaceable only through makeContext({ tracker }) */
   tracker(): TrackerProvider;
   /** credential-helper seam (op, security, secret-tool): absent means the real process runner */
@@ -97,8 +98,10 @@ function brainDir(root: string, flags: Record<string, unknown>, env: Record<stri
 }
 
 // The single staleness policy of every index-reading command (ctx.db()): an index whose source fingerprint no longer matches the
-// text is still answered from, and this one warning goes to stderr, unless the global --if-present is set (the session-start hook
-// must stay silent). The handle is query-only in that case.
+// text is REFUSED (exit 4, `plangraph maintain build` as the try line); nothing is printed from it. Two ways to read it anyway, both explicit:
+// the session card asks `tolerateStale` (it prints its own STALE line, and the warning below goes to stderr), and the global --if-present
+// (the session-start hook) answers silently. The handle is query-only in those cases.
+export const STALE_REFUSAL = 'the index is stale: the text files changed since it was built, so no answer was read from it';
 export const STALE_WARNING = 'STALE: the text files changed since the index was built; run `plangraph maintain build`';
 
 // An IO given without outBlock (a test sink) gets one that prints each line through out().
@@ -116,12 +119,17 @@ export function makeContext({ cwd = process.cwd(), env = process.env, flags = {}
   const dir = brainDir(root, flags, env);
   const run = git(root);
   let cfg: PlanConfig | undefined, handle: IndexHandle | undefined, trk: TrackerProvider | undefined = tracker;
-  const warnStale = (h: IndexHandle) => { if (h.stale && !flags['if-present']) (io as IO).err(STALE_WARNING); return h; }; // a command that opens the index runs with an io
+  let warned = false;
+  const gate = (h: IndexHandle, opts?: { tolerateStale?: boolean }): IndexHandle => { // a command that opens the index runs with an io
+    if (!h.stale || flags['if-present']) return h;
+    if (opts?.tolerateStale === true) { if (!warned) { warned = true; (io as IO).err(STALE_WARNING); } return h; }
+    throw new PlangraphError('STALE', STALE_REFUSAL, { hint: 'run `plangraph maintain build`' });
+  };
   const ctx: Ctx & { cwd: string; fresh(): { fp: string; built: string | null } | null; [Symbol.dispose](): void } = Object.freeze({
     root, dir, cwd, env, flags, ...(exec ? { exec } : {}), ...(fetch ? { fetch } : {}), io: (withBlock(io) as Ctx['io']), now, stdin, // the shell always passes an io with raw(); withBlock adds outBlock
     git: (...args: string[]) => run(...args), // execFile argv, no shell; callers check refs and paths with lib/gitsafe.ts
     config: () => (cfg ??= configOf(dir)),
-    db: () => (handle ??= warnStale(openIndex(path.join(dir, INDEX_FILE), { readOnly: true, dir }))),
+    db: (opts?: { tolerateStale?: boolean }) => gate(handle ??= openIndex(path.join(dir, INDEX_FILE), { readOnly: true, dir }), opts),
     // The `fresh` object of the --json envelope: first 8 hex of the fingerprint of the text now (fp) and of the text the index was
     // built from (built; null for an index without one). null when this run opened no index.
     fresh: () => (handle?.fingerprint ? { fp: handle.fingerprint.slice(0, 8), built: handle.builtFingerprint ? String(handle.builtFingerprint).slice(0, 8) : null } : null),

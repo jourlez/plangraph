@@ -17,10 +17,14 @@ function identityMap(ctx: Ctx, args: Args<{ name?: string }>): number {
   needBrain(ctx);
   const store = openStore(ctx), rows = store.readKind('person', { defaults: false }), name = args.values.name;
   const existing = rows.find((p) => p.id === person);
-  if (existing) {
+  // a person is a row of people.jsonl or an owner the schedule names (`status --person` lists both): one definition for the lookup and the error
+  const scheduled = existing === undefined && store.readKind('schedule', { defaults: false }).some((r) => r.owner === person);
+  if (scheduled && name === undefined) {
+    ctx.io.out(`${oneLine(person, 60)} is an owner in the schedule and not a row of people (map it as is, or add the row with --name NAME)`);
+  } else if (existing) {
     if (name !== undefined && name !== existing.name) throw usage(`${oneLine(person, 60)} already exists as "${oneLine(String(existing.name ?? ''), 80)}": a person is not renamed here`);
   } else if (name === undefined) {
-    throw usage(`unknown person ${oneLine(person, 60)}: it must be an id in people (or pass --name NAME to add it)`);
+    throw usage(`unknown person ${oneLine(person, 60)}: not in people and not an owner in the schedule; pass --name NAME to add it`);
   } else {
     if (!PERSON_ID.test(person)) throw usage('a new person id is lowercase letters, digits and hyphens, at most 60 characters');
     if (!NAME_OK.test(name.trim())) throw usage('--name is one line of 1 to 80 characters');

@@ -105,7 +105,7 @@ export function drift(inp: DriftInput): Finding[] {
       if (owner && who && owner.toLowerCase() !== who.toLowerCase()) {
         if (!inp.identities) push({ code: 'DRIFT_ASSIGNEE', key, ...base, plan: owner, ext: who });
         else {
-          const person = resolve(inp.identities, `${o.sys}:${who}`);
+          const person = resolve(inp.identities, `${o.sys}:${who}`, who);
           if (person === null) push({ code: 'UNMAPPED_ASSIGNEE', key, ...base, plan: owner, ext: who });
           else if (person.toLowerCase() !== owner.toLowerCase()) push({ code: 'DRIFT_ASSIGNEE', key, ...base, plan: owner, ext: who });
         }

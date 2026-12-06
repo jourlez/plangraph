@@ -29,7 +29,7 @@ before(async () => {
   fs.mkdirSync(path.join(root, 'docs/adr'), { recursive: true });
   fs.writeFileSync(path.join(root, 'docs/reqs.md'), '# R\n\nThe system shall be fast.\n\nThe system shall be safe.\n');
   fs.writeFileSync(path.join(root, 'docs/adr/0001-x.md'), '# 1. Use x\n\nDate: 2026-01-01\n\n## Status\n\nAccepted\n\n## Decision\n\nWe use x.\n');
-  for (const argv of [['ingest', 'requirements', 'docs/reqs.md'], ['ingest', 'docs', 'docs/adr/0001-x.md'], ['maintain', 'build'], ['flow', 'claim', 'ABC-1', '--by', 'ana'], ['flow', 'progress', 'ABC-1', '--to', 'in_progress', '--by', 'ana'], ['flow', 'link', 'ABC-2', 'jira', 'ABC-2'], ['docs', 'build'], ['maintain', 'refresh', '--fast', '--quiet']]) {
+  for (const argv of [['ingest', 'requirements', 'docs/reqs.md'], ['ingest', 'docs', 'docs/adr/0001-x.md'], ['maintain', 'build'], ['flow', 'claim', 'ABC-1', '--by', 'ana'], ['flow', 'progress', 'ABC-1', '--to', 'in_progress', '--by', 'ana'], ['flow', 'link', 'ABC-2', 'jira', 'ABC-2'], ['maintain', 'build'], ['docs', 'build'], ['maintain', 'refresh', '--fast', '--quiet']]) {
     const r = await run(root, argv, { env });
     assert.ok(r.code === 0, `${argv.join(' ')}: ${r.code} ${r.err.join('|')}`);
   }

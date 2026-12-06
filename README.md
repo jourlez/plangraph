@@ -329,16 +329,19 @@ plangraph record link plan --track-map track.json --id-pattern '^T:([^/]+)/(.+)$
 plangraph record schedule tracker                       # 6 dry run: owner and sprint from the tracker
 plangraph record schedule tracker --write               # 7 record the schedule
 plangraph check --drift                                 # 8 plan against tracker (exit 1 when they differ)
-plangraph forecast                                      # 9 a range, or exit 4 when sizes are missing
-plangraph status --sprint 5                             # 10 who has what in sprint 5
+plangraph record history --write                        # 9 history.jsonl from the fetched sprints (dry run without --write)
+plangraph forecast                                      # 10 a range, or exit 4 when it refuses (thin history, missing sizes)
+plangraph status --sprint 5                             # 11 who has what in sprint 5
 ```
+
+A mapping made under one alias (`jira:alpha:Gwen`) also holds for another alias that your registry file (`jira-sites.json`) points at the same Jira site (`jira:beta:Gwen`), and a hand-made `jira:Gwen` holds for every alias, so renaming an alias or adding a second one for the site does not orphan your people. Aliases of different sites never share a mapping, even when the display name is the same: map each with `plangraph record link person`. If two entries of one site name different people, none is used.
 
 ## How it works
 
 ### Data model
 
 - **Text in git is the source of truth.** The plan directory holds one `.pg` file per node under `nodes/` (tickets, people, sprints, epics, repos, open items), append-only batch files under `events/` and `runs/`, immutable schedule versions under `schedules/`, and `config.json`, `format.json`, `meta.jsonl`, optional `history.jsonl` and `actuals.jsonl`. Each file is canonical: sorted lines, fixed spelling, trailing newline. Unknown fields are kept, never interpreted. The index, the observation cache and the solver input are derived and git-ignored. Details: [docs/FORMAT.md](docs/FORMAT.md).
-- **The SQLite index is a throwaway derived file.** `plangraph maintain build` writes `plangraph.sqlite` atomically and records a fingerprint of the text it was built from and a digest of its own rows. When the text changes, queries still answer but say `STALE`; `plangraph maintain build` rebuilds it in well under a second on a plan of about 1,400 tickets. The index is git-ignored.
+- **The SQLite index is a throwaway derived file.** `plangraph maintain build` writes `plangraph.sqlite` atomically and records a fingerprint of the text it was built from and a digest of its own rows. When the text changes, every command that reads the index refuses (exit 4, one `error: the index is stale` line and `try: plangraph maintain build`) and prints nothing from it; only the session card (which says `STALE` itself) and `check` (which names damaged text) still run, and `--if-present` answers silently. `plangraph maintain build` rebuilds it in well under a second on a plan of about 1,400 tickets. The index is git-ignored.
 - **Merging.** There is no merge driver: git merges the files as text. Two branches that edit different nodes, or non-adjacent fields of one node, merge clean; adjacent lines conflict in that one file. A conflicted file is skipped (the card says `store: N problem files`), `plangraph check` lists it with file and line, and `plangraph maintain resolve` unions the collection lines and leaves scalar conflicts for you. A valid merge can still break a plan rule, so run `plangraph check` after a merge.
 - **Format versions.** `format.json` holds `format_version` and `min_reader`. A tool refuses to write to a newer format.
 
@@ -502,7 +505,7 @@ One more executable ships in `bin/`:
 
 Flags go after the command: `plangraph status --json`, `plangraph check --drift`, `plangraph forecast -v`. The global options are `--json`, `-v`, `--dir DIR` and `--if-present`.
 
-The dry-run rule: a command that writes by default keeps writing by default and takes `--dry-run` (`setup githooks`, `record repair`, `maintain export`, `ingest`). `--write` exists only on a command that proposes by default and writes when you add it (`record link plan --track-map`, `record link repo`, `record open-item`, `record schedule tracker`, `maintain card`). `plangraph explain COMMAND` shows the options a command honours and its `writes` class; a read-only command (`writes: none`) never changes a file.
+The dry-run rule: a command that writes by default keeps writing by default and takes `--dry-run` (`setup githooks`, `record repair`, `maintain export`, `ingest`). `--write` exists only on a command that proposes by default and writes when you add it (`record link plan --track-map`, `record link repo`, `record open-item`, `record schedule tracker`, `record history`, `maintain card`). `plangraph explain COMMAND` shows the options a command honours and its `writes` class; a read-only command (`writes: none`) never changes a file.
 
 What each command writes, from the registry (`plangraph explain --json` lists the same `writes` and `risk` for every command):
 
@@ -510,7 +513,7 @@ What each command writes, from the registry (`plangraph explain --json` lists th
 |---|---|---|
 | none (read) | `census`, `check`, `docs`, `explain`, `flow`, `forecast`, `graph`, `maintain consent-hook`, `setup doctor`, `status`, `ticket`, `try` | nothing on disk |
 | index | `maintain build`, `maintain schedule`, `record repair` | `plangraph.sqlite` in the plan directory (git-ignored, rebuilt by `maintain build`) |
-| text | `docs build`, `docs report`, `flow claim`, `flow done`, `flow link`, `flow progress`, `ingest`, `ingest plan`, `ingest repos`, `ingest saved`, `maintain compact`, `maintain export`, `maintain fmt`, `maintain resolve`, `record fingerprints`, `record learning`, `record link person`, `record link plan`, `record link repo`, `record open-item`, `record schedule tracker`, `record verdict`, `setup init`, `setup takeover` | plan text files (`nodes/`, `events/`, `runs/`, `schedules/`, `config.json`), or the generated documents for `docs build` and `docs report` |
+| text | `docs build`, `docs report`, `flow claim`, `flow done`, `flow link`, `flow progress`, `ingest`, `ingest plan`, `ingest repos`, `ingest saved`, `maintain compact`, `maintain export`, `maintain fmt`, `maintain resolve`, `record fingerprints`, `record history`, `record learning`, `record link person`, `record link plan`, `record link repo`, `record open-item`, `record schedule tracker`, `record verdict`, `setup init`, `setup takeover` | plan text files (`nodes/`, `events/`, `runs/`, `schedules/`, `config.json`), or the generated documents for `docs build` and `docs report` |
 | file | `ingest fetch`, `ingest jira import`, `ingest jira pull`, `ingest jira text`, `maintain card`, `maintain hook`, `maintain refresh`, `maintain units`, `setup connect`, `setup githooks`, `setup trust` | the git-ignored cache (`ingest fetch`, `maintain refresh`), the file or folder you name with `--out`, `CARD.md` with `--write`, `.githooks/`, or your own config directory (`setup connect`, `setup trust`) |
 | file, destructive | `setup uninstall` | removes what `setup init` and `setup githooks` added, and with `--yes` the cache and index |
 
@@ -589,9 +592,9 @@ As printed by `plangraph explain`: `exit: 0 ok, 1 negative answer, 2 usage or da
 |---|---|
 | 0 | ok |
 | 1 | negative answer: `check`, `check --independent`, `try` or `setup doctor` found a problem, or `status --ready` has a ticket that cannot start |
-| 2 | usage or data error: unknown command or option, bad argument, unreadable or invalid input, no index, corrupt index, `export` over a stale index |
+| 2 | usage or data error: unknown command or option, bad argument, unreadable or invalid input, no index, corrupt index |
 | 3 | environment missing: Node older than 26.0, Jira credentials or configuration missing or rejected |
-| 4 | refused: a plan directory outside the repository, a write target that is a symlink or not a regular file, a `record repair` that would add violations, a schedule that moves a frozen ticket |
+| 4 | refused: a stale index (the text changed since the build: every index reader and `export` refuse it), a plan directory outside the repository, a write target that is a symlink or not a regular file, a `record repair` that would add violations, a schedule that moves a frozen ticket |
 | 5 | internal error |
 
 Every error prints `error: ...` on stderr and a last line `try: <exact command>`. `plangraph-solve-run` has its own codes (0 to 6), listed in [docs/SOLVER.md](docs/SOLVER.md).
@@ -737,7 +740,7 @@ What is verified live, and what only against fixtures:
 | The session card never appears | the card is turned off, the project has no plan data, or the hook failed (it never reports a failure) | check the `card` option and `PLANGRAPH_CARD`; run `plangraph maintain card` by hand to see any error |
 | The session starts with `plangraph: plan data found in <dir> but no index` | the plan data exists but nothing has built the index yet | run `plangraph maintain build` |
 | `plangraph: command not found` in a terminal | `bin/` is on the PATH only inside Claude Code sessions with the plugin enabled | run `node /path/to/plangraph/bin/plangraph ...`, or add that `bin/` directory to your PATH |
-| `STALE: the text files changed since the index was built` | text edited after the last build | `plangraph maintain build` |
+| `error: the index is stale: the text files changed since it was built, so no answer was read from it` (exit 4) | text edited after the last build, and any command that reads the index | `plangraph maintain build` |
 | `error: the index is stale ... export would overwrite them` | `plangraph maintain export` over a stale index | `plangraph maintain build`, then redo the index change |
 | `error: refusing to write ...: it is a symlink` or `error: the index is a symlink` | a symlink where the plugin expects a regular file (refused by design) | replace the symlink with the real file; for the index, delete it and run `plangraph maintain build` |
 | `unsupported pre-1.0 directory: recreate it with plangraph setup takeover` | the plan directory was written by a version before 1.0 (old one-file-per-kind layout) | recreate it as the line says (the `setup takeover` command shipped with 1.0) |

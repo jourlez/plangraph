@@ -65,7 +65,8 @@ test('a text edit to a node file after a claim still stales the index', () => {
   const d = plan();
   ok(d, ['flow', 'claim', 'T-1', '--by', 'ana']);
   openStore({ dir: path.join(d, '.plangraph'), root: d }).writeKind('ticket', [{ ...tk('T-1'), summary: 'changed' }, tk('T-2')]);
-  assert.match(run(d, ['status']).stderr, /STALE/);
+  const r = run(d, ['status']);
+  assert.equal(r.status, 4); assert.match(r.stderr, /index is stale/); assert.equal(r.stdout, '');
 });
 
 test('an index from the previous version, with an event table and events/ rows in source_file, opens and is rebuilt once without it', () => {

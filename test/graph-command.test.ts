@@ -132,9 +132,9 @@ test('output cap: a wide fan-out is cut with the narrowing line; -v lifts the ca
   assert.equal(lines(v).length, 60); assert.ok(!v.stdout.includes('truncated'));
 });
 
-test('a stale index warns once, as every query does', () => {
+test('a stale index is refused, as for every query', () => {
   const p = plan();
   writePlanFile(path.join(p, '.plangraph'), 'findings.jsonl', readPlanFile(path.join(p, '.plangraph'), 'findings.jsonl') + JSON.stringify({ key: 'T-1', kind: 'note', text: 'later' }) + '\n');
   const r = run(p, ['graph', 'T-1']);
-  assert.match(r.stderr, /^STALE: /); assert.equal(r.status, 0);
+  assert.match(r.stderr, /^error: the index is stale/); assert.equal(r.status, 4); assert.equal(r.stdout, '');
 });

@@ -51,18 +51,18 @@ Tokenizer: est tok is an estimate, ceil(chars/4) x calibration factor 1 (test/to
 | 3 | What directly depends on T-20? | 579 | 145 | 2371 | 593 | 694414 | 173604 | 4.1x | 1199x | yes |
 | 4 | Is T-700 ready to start? | 1829 | 457 | 3260 | 815 | 1037902 | 259476 | 1.8x | 567x | yes |
 | 5 | What is in sprint 26 (load per person)? | 127 | 32 | 6895 | 1724 | 408670 | 102168 | 54x | 3218x | yes |
-| 6 | How many person-sprints are over capacity? | 134 | 34 | 461226 | 115307 | 408826 | 102207 | 3442x | 3051x | yes |
+| 6 | How many person-sprints are over capacity? | 198 | 50 | 461226 | 115307 | 408826 | 102207 | 2329x | 2065x | yes |
 | 7 | How many points in total is Ana planned? | 611 | 153 | 121378 | 30345 | 408670 | 102168 | 199x | 669x | yes |
 | 8 | Critical chain behind T-1200: how many hops? | 1420 | 354 | 347 | 87 | 694414 | 173604 | 0.2x | 489x | yes |
 | 9 | Everything T-1200 needs within 3 levels (how many)? | 2658 | 664 | 347 | 87 | 694414 | 173604 | 0.1x | 261x | yes |
 | 10 | What kinds of findings are open (counts)? | 78 | 20 | 24608 | 6152 | 22189 | 5548 | 315x | 284x | yes |
 | 11 | Which tickets have a 'missing_ac' finding? | 2754 | 678 | 4042 | 1011 | 22189 | 5548 | 1.5x | 8.1x | yes |
 | 12 | Which tickets cannot start right now? | 1957 | 490 | 918239 | 229560 | 1015712 | 253928 | 469x | 519x | yes |
-| 13 | Is the plan valid (counts, violations)? | 134 | 34 | 1325651 | 331413 | 1103241 | 275811 | 9893x | 8233x | yes |
+| 13 | Is the plan valid (counts, violations)? | 198 | 50 | 1325651 | 331413 | 1103241 | 275811 | 6695x | 5572x | yes |
 | 14 | Session start: what is the plan (size, last sprint)? | 452 | 113 | 1325481 | 331371 | 1103085 | 275772 | 2932x | 2440x | yes |
 | 15 | Full picture of T-1200 (status, size, needs, evidence)? | 1420 | 354 | 1663 | 416 | 2001657 | 500415 | 1.2x | 1410x | yes |
 | 16 | How many tickets does T-20 unblock within 2 levels? | 2234 | 559 | 2371 | 593 | 694414 | 173604 | 1.1x | 311x | yes |
-| 17 | Which is the last planned sprint? | 134 | 34 | 114265 | 28567 | 87372 | 21843 | 853x | 652x | yes |
+| 17 | Which is the last planned sprint? | 198 | 50 | 114265 | 28567 | 87372 | 21843 | 577x | 441x | yes |
 | 18 | Load per person in the last sprint (53)? | 30 | 8 | 320 | 80 | 408670 | 102168 | 11x | 13622x | yes |
 | 19 | Who owns each producer of T-1200, and when? | 1420 | 354 | 675 | 169 | 781787 | 195447 | 0.5x | 551x | yes |
 | 20 | Critical chain behind T-700: how many hops? | 1829 | 457 | 773 | 194 | 694414 | 173604 | 0.4x | 380x | yes |
@@ -70,12 +70,12 @@ Tokenizer: est tok is an estimate, ceil(chars/4) x calibration factor 1 (test/to
 | 22 | Is T-99999 in the plan? | 15 | 4 | 0 | 0 | 321297 | 80325 | 0.0x | 21420x | yes |
 | 23 | How many points in total is Ben planned? | 615 | 154 | 115888 | 28972 | 408670 | 102168 | 188x | 665x | yes |
 | 24 | Load per person in sprint 42? | 131 | 33 | 24083 | 6021 | 408670 | 102168 | 184x | 3120x | yes |
-| | **total (24 questions)** | **26276** | **6560** | **4457426** | **1114365** | **15305548** | **3826399** | **170x** | **582x** | **24/24** |
+| | **total (24 questions)** | **26468** | **6608** | **4457426** | **1114365** | **15305548** | **3826399** | **168x** | **578x** | **24/24** |
 
 | output (no ground-truth check) | bytes | est tok |
 |---|--:|--:|
 | card (session start, printed once per session) | 452 | 113 |
-| explain | 1148 | 287 |
+| explain | 1164 | 291 |
 | explain try | 511 | 128 |
 | ticket T-1200 -v | 2623 | 656 |
 

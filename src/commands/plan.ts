@@ -13,7 +13,7 @@ import { buildIndex, openIndex, stampFingerprint, stampContent, sidecarsOf, INDE
 import { checkRepoPath } from '../../lib/gitsafe.ts';
 import { NODE_FLOOR, nodeSupported } from '../floor.js';
 import { claudeSnippet } from '../../lib/steer.ts';
-import { resolveTenant, loadRegistry, repoKey, approveAlias, isAliasName, fetchDecision } from '../jira-tenant.ts';
+import { resolveTenant, sourceLine, legacyLine, loadRegistry, repoKey, approveAlias, isAliasName, fetchDecision } from '../jira-tenant.ts';
 import { siteTag } from '../../lib/tracker.ts';
 import { consentAction } from '../../lib/consent/token.ts';
 import { trustProblems } from '../../lib/fetch/trust.ts';
@@ -178,7 +178,7 @@ async function exportText(ctx: Ctx, args: Args<{ 'dry-run'?: boolean }>): Promis
     using d = openIndex(file, { readOnly: true, dir: ctx.dir });
     // A stale index means the text was edited after the build: exporting would silently overwrite those edits with the older index.
     // (schedule-load and whatif --write change only the index, so the fingerprint still matches and export goes ahead.)
-    if (d.stale) throw dataError('the index is stale: the text files changed since it was built, and export would overwrite them', 'run `plangraph maintain build` first (it reads the text), then export');
+    if (d.stale) throw new PlangraphError('STALE', 'the index is stale: the text files changed since it was built, and export would overwrite them', { hint: 'run `plangraph maintain build` first (it reads the text), then export' });
     for (const [t, order] of EXPORT) {
       const rows = (d.all(`SELECT * FROM ${t} ORDER BY ${order}`) as Array<Record<string, unknown>>).map((row) => { // one object per row
         // NULL in a known column means the field was absent: it stays absent. `extra` holds unknown fields and the exact values a column could
@@ -297,11 +297,13 @@ async function init(ctx: Ctx): Promise<number> {
 // Returns false when the user did not confirm.
 async function approveAliasHere(ctx: Ctx, name: string, token: string | undefined): Promise<boolean> {
   if (!isAliasName(name)) throw usage(`--alias needs an alias name (ALIAS_RE ^[a-z][a-z0-9_-]{0,31}$)`);
-  const viaDialog = consentGate(ctx, 'doctor --fix --alias', consentAction('approve-alias', name), token, 'The user approves an alias in an interactive terminal (docs/JIRA.md, Approving an alias)');
+  // Every check that does not need the person's consent comes BEFORE the gate: the gate spends the consent token, and a token spent by a command that then refuses
+  // for an alias it does not know or a folder that is no repository would leave the person with a dialog to answer again for nothing.
   const reg = loadRegistry(ctx.env), entry = Object.hasOwn(reg.aliases, name) ? reg.aliases[name] : undefined;
   if (!entry) throw usage(`alias ${name} is not defined in ${reg.file}; add it under "aliases" first (docs/JIRA.md, Keep the tenant out of the repository, portably)`);
   const key = repoKey(ctx.root);
   if (!key) throw usage(`alias ${name} can be approved only inside a git repository; this directory is not one`);
+  const viaDialog = consentGate(ctx, 'doctor --fix --alias', consentAction('approve-alias', name), token, 'The user approves an alias in an interactive terminal (docs/JIRA.md, Approving an alias)');
   let host = ''; try { host = entry.base_url ? new URL(entry.base_url).host.toLowerCase() : String(entry.cloud_id || '').toLowerCase(); } catch { host = ''; }
   const expect = host || name;
   ctx.io.out(`approve alias ${name} for the repository ${oneLine(ctx.root, 200)}`);
@@ -368,12 +370,14 @@ function doctorJira(ctx: Ctx): void {
   let committed: JiraSettings | undefined; try { committed = ctx.config().jira as JiraSettings | undefined; } catch { return; /* a bad config is reported by the data checks */ } // config.json's jira block: PlanConfig does not type it
   let t: ReturnType<typeof resolveTenant>;
   try { t = resolveTenant(committed, ctx.root, env); } catch (e) {
-    if (e instanceof Error && e.name === 'JiraError' && ['bad_config', 'bad_input'].includes((e as Error & { code: string }).code)) out(`jira: invalid config: ${oneLine(e.message, 160)}; \`plangraph ingest jira pull\` refuses it (fix config.json "jira" or your projects entry; see docs/JIRA.md)`); // a JiraError has a code
+    if (e instanceof Error && e.name === 'JiraError' && ['bad_config', 'bad_input'].includes((e as Error & { code: string }).code)) out(`jira: invalid config: ${oneLine(e.message, 160)}; \`plangraph ingest jira pull\` refuses it (fix config.json "jira" or your alias; see docs/JIRA.md)`); // a JiraError has a code
     return;
   }
   const { jira: j, tenant, mode, registry: reg, entry: e, allowGeneric } = t;
   const set = (k: string) => String(env[k] || '').trim() !== '';
   if (t.aliasProblem) out(`warning: ${oneLine(t.aliasProblem, 300)}; \`plangraph ingest jira pull\` refuses it`);
+  const src = sourceLine(t); if (src !== null) out(oneLine(src, 700));
+  const old = legacyLine(t); if (old !== null) out(old);
   if (!j.jql && !j.cloud_id && !j.base_url) { out('jira: not configured (config.json "jira" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it'); return; }
   const tag = tenant ? siteTag(tenant) : '';
   let cred: string;

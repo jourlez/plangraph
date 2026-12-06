@@ -95,7 +95,8 @@ node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(".plangraph/c
 "$BRAIN" status --open >/dev/null 2>&1 || true
 [ ! -e SHOULD_NOT_EXIST ] || fail "config.checks was executed"
 "$BRAIN" setup doctor | grep -q "data format v2; tool supports v2" || fail doctor
-"$BRAIN" forecast | grep -q "REFUSED" || fail forecast-refuses-without-history
+fc=0; fo="$("$BRAIN" forecast)" || fc=$?
+[ "$fc" = 4 ] && printf %s "$fo" | grep -q "REFUSED" || fail forecast-refuses-without-history
 "$BRAIN" status --sprint 2 --json | grep -q '"v":2' || fail json-envelope
 # a schedule with an owner who is not a plan person must be refused
 printf '[{"item":"T-1","owner":"Ghost","sprint":1}]' > bad.json

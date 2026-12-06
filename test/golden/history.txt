@@ -1,0 +1,5 @@
+$ plangraph record history
+exit: 1
+--- stdout
+no completed sprint to derive: run plangraph ingest fetch, or close tasks with plangraph flow done (flow events need sprints with start and end dates)
+--- stderr

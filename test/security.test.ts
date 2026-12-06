@@ -230,12 +230,12 @@ test('(6) a tracked plangraph.sqlite makes doctor exit 1 with "tracked index"', 
 });
 
 // ---------- (7) the fingerprint, not the mtime, decides staleness, and the card says so ----------
-test('(7) text changed after build with the old mtime kept: STALE on stderr, and the card itself says STALE (even in hook mode)', () => {
+test('(7) text changed after build with the old mtime kept: readers refuse it, and the card itself says STALE (even in hook mode)', () => {
   const d = repo(), f = nodePath(path.join(d, '.plangraph'), 'ticket', 'T-1'), st = fs.statSync(f);
   editTickets(d, (rows) => { (rows.find((r) => r.key === 'T-1') as Row).sp = 99; });
   fs.utimesSync(f, st.atime, st.mtime); // mtime unchanged: only the content fingerprint can tell
   const t = run(d, ['ticket', 'T-1']);
-  assert.equal(t.stderr, `${STALE_WARNING}\n`);
+  assert.equal(t.status, 4); assert.equal(t.stdout, ''); assert.equal(t.stderr, 'error: the index is stale: the text files changed since it was built, so no answer was read from it\ntry: plangraph maintain build\n');
   const c = run(d, ['maintain', 'card']);
   assert.equal(c.status, 0); assert.equal(c.stderr, `${STALE_WARNING}\n`);
   assert.match(c.stdout.trimEnd().split('\n').at(-1) as string, /^STALE: /); // Task 14: the STALE line is the card's last line // split gives at least one element

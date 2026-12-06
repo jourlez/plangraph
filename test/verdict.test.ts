@@ -1,6 +1,7 @@
 // Verdict store: pure folding (lib/flow/verdict.ts), the writer (record verdict) and the per-spec table (status --verdicts). Synthetic fixtures only.
 import test, { after } from 'node:test';
 import { registry } from '../src/registry.ts';
+import { errorLines } from '../src/errors.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -217,6 +218,13 @@ test('cross-cutting rules are not counted as criteria in status --verdicts, as i
   assert.ok(f.out.includes('gadget-rules | 2 | 0 | 0 | 0 | 0 | 0 | 2'), f.out.join('\n'));
   assert.ok(f.out.includes('criteria 4; met without a test 0; met needs two different reviewers'), f.out.join('\n'));
 });
+test('an unknown criterion names a runnable command (ingest requirements DOC) as the try line', () => {
+  const f = fixture();
+  let err: unknown; try { rec(f.ctx, ['nope', 'met'], { file: 'src/a.ts', by: 'ana' }); } catch (e) { err = e; }
+  const lines = errorLines(err, { command: 'record verdict' });
+  assert.equal(lines.at(-1), 'try: plangraph ingest requirements SPEC.md');
+});
+
 test('no criterion: the table says so', () => {
   const f = fixture();
   fs.rmSync(path.join(f.dir, 'nodes'), { recursive: true });

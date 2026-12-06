@@ -88,12 +88,14 @@ Exit codes:
 |---|---|
 | 0 | ok |
 | 1 | a negative verdict: `check`, `check --independent`, `status --ready`, `try` or `setup doctor` found a problem |
-| 2 | usage or data error: unknown command or option, missing or bad argument, unreadable or invalid input file, no index, corrupt index, `export` over a stale index, data format too new for a writing command |
+| 2 | usage or data error: unknown command or option, missing or bad argument, unreadable or invalid input file, no index, corrupt index, data format too new for a writing command |
 | 3 | environment missing: Node older than 26.0 (with `--if-present`, any command: exit 0 and one line `plangraph: needs Node >= 26.0, found <v>; install Node 26` instead), Jira credentials or configuration missing or rejected |
-| 4 | refused: a plan directory outside the repository (absolute, or escaping it through `..` or a symlink), a write target that is a symlink, not a regular file or outside the repository (nothing is written), a `record repair` write that would add violations |
+| 4 | refused: a stale index (the text changed since the index was built: every command that reads the index, and `export`, refuse it, print nothing from it and name `plangraph maintain build`), a plan directory outside the repository (absolute, or escaping it through `..` or a symlink), a write target that is a symlink, not a regular file or outside the repository (nothing is written), a `record repair` write that would add violations |
 | 5 | unexpected internal error (`error: internal error: ...`) |
 
 A key or id the plan does not hold: a command that answers a question about it (`ticket`, `graph`, `status --person`, `try`) exits 1, a negative answer; a command that would change something for it (`flow claim`, `flow progress`, `record verdict`, `record link repo`) exits 2, a usage error, and nothing is written.
+
+A repeat that would change nothing is a no-op with exit 0 and a line saying so (`flow done` on a done task, `flow link` of the same xref, `record open-item --close` of a closed item, `--reopen` of an open one); nothing is written. Leaving `done` (`flow progress KEY --to in_progress|in_review|removed` on a done task) reopens finished work and needs `--force` (exit 2 `REOPEN` without it). A reader that closes the pipe early (`plangraph flow status | head -1`) is not an error: plangraph prints no stack trace and keeps the exit code of the command. `plangraph COMMAND SUBCOMMAND --help` prints the part of the command's summary that names the subcommand when it has one (`flow next`, `docs check`).
 
 Clock: every date the commands print or store (`closed_at` of `record open-item --close`, `imported_at` of `ingest jira import`, `fetched_at` of
 `ingest jira pull`) comes from `ctx.now()`. `SOURCE_DATE_EPOCH` (whole seconds since the epoch, digits only; anything else is ignored) makes
@@ -108,14 +110,14 @@ and `check` saying all is well can no longer both happen.
 
 Session hook: `plangraph maintain card --if-present` (with or without `--refresh`) prints nothing and exits 0 whenever anything fails: a too-old Node, a bad
 `.plangraphrc`, a refused plan directory (`PLANGRAPH_DIR` or `--dir` absolute or escaping), a missing or corrupt index, a bad option, or any
-thrown error. On success it prints the card (a last `STALE:` line when the index is stale). With no index but plan data present (the plangraph
+thrown error. On success it prints the card (a last `STALE:` line when the index is stale: the card is the one reader that answers from a stale index). With no index but plan data present (the plangraph
 directory resolves inside the repository and holds `tickets.jsonl` or `config.json`) it prints ONE fixed first-use line instead, still exit 0:
 `plangraph: plan data found in <dir> but no index: run plangraph maintain build` (`<dir>` is the plan directory relative
 to the repository, one sanitized line; nothing from the data files is in it). The line is decided from `lstat` and sizes only, with no git process;
 the hook never writes or builds. It stays silent (exit 0) for no plangraph, a plan directory with no data file, a newer format, and every
 refusal above plus a symlink, FIFO, directory, unreadable or over-cap data file, `config.json` or `format.json`, a bad `format.json`, and anything
 at the index path. A manual `plangraph maintain card` is unchanged (`error: no index`, exit 2). Only `card` has
-this guarantee: other commands given `--if-present` still report errors (it only suppresses their STALE warning).
+this guarantee: other commands given `--if-present` still report errors (it only makes them read a stale index silently).
 
 Errors print `error: <what>` on stderr, optionally `hint: <what to do>` (prose), and always a last line `try: <exact command>`
 (the error table in `src/errors.ts`: a hint that names a `plangraph ...` command becomes the try line; otherwise `plangraph setup init` when there is no
@@ -194,9 +196,12 @@ a relative path inside the repository: an absolute or escaping directory is refu
 `plangraph maintain card --if-present`, which stays silent with exit 0.
 
 Staleness: the index stores a source fingerprint (sha256 of the index source files: the eight text files of format 1, always, and each of the seven graph files of `docs/FORMAT.md` section 7 that is present; a missing graph file adds no bytes, so a directory without graph files keeps the fingerprint 0.3.0 computed). When the text no longer matches,
-index-reading commands still answer, and print `STALE: the text files changed since the index was built; run \`plangraph maintain build\`` on stderr
-(once), unless `--if-present` is given. `plangraph maintain export` rewrites the text from the index and records the new fingerprint, so the next query
-is not stale; it refuses a stale index (exit 2, hint `plangraph maintain build`), because writing it would overwrite the edited text. `maintain schedule`
+the index is REFUSED, in one place (`ctx.db()` of `src/context.ts`, the gateway of every index reader): exit 4, nothing on stdout, and on stderr
+`error: the index is stale: the text files changed since it was built, so no answer was read from it` and `try: plangraph maintain build`. Exceptions, all explicit:
+the session card and `check` (the rules check, whose job is to name damaged text) answer with one `STALE: ...` line on stderr; the global
+`--if-present` answers silently (the session-start hook); `maintain build` and `maintain refresh` do not read the index. The prompt hook prints
+nothing for a stale index. A rebuild is not automatic: it is a write, and on a large plan it takes seconds. `plangraph maintain export` rewrites the text from the index and records the new fingerprint, so the next query
+is not stale; it refuses a stale index (exit 4, hint `plangraph maintain build`), because writing it would overwrite the edited text. `maintain schedule`
 and `record repair --write` change only the index, so export after them goes ahead. `plangraph forecast` also warns when `open-items.jsonl` is newer than the index; the card uses the fingerprint only (no modification times).
 
 Index integrity: the fingerprint covers the text only, so `plangraph maintain build` also stores a content digest (sha256 over every row of every
@@ -204,7 +209,7 @@ table of `plangraph.sqlite`, `index_meta` included except the digest row, in a c
 under `content_digest`. Every index open (every index-reading command, `record repair --write`, `maintain schedule`, `export`, and the session hook's
 card) recomputes it. A mismatch, meaning a row was inserted, deleted or changed inside the sqlite file outside plangraph, is refused: exit 2,
 `error: the index content does not match its integrity digest (it was edited outside plangraph)`, `try: plangraph maintain build`; the hook prints nothing
-(exit 0), so a tampered index is never served. An index without a digest (built by an older version) is treated as stale (the STALE line,
+(exit 0), so a tampered index is never served. An index without a digest (built by an older version) is treated as stale (every reader refuses it,
 query-only, `export` refused), and `record repair --write` / `maintain schedule` refuse it (exit 2, `plangraph maintain build`). Those two commands and export's
 fingerprint stamp re-stamp the digest inside their transaction. Cost: a full digest on every open, never sampled, streamed in 64 KiB batches;
 measured on the dev machine (Apple silicon, other load present) at 1,400 tickets (7.5k rows) open 6 ms, digest 5 ms; at 100,000 tickets
@@ -218,7 +223,7 @@ view holds no rows, so the content digest still covers tables only; instead the 
 the DDL this build writes, so a planted or changed view, an extra view and any trigger are refused like any other unexpected schema (exit 2,
 `plangraph maintain build`; the solver does the same). Every column name in SQL is double-quoted (`from` and `to` are keywords). An index built by 0.3.0 (the
 eight v1 tables, no view) is a known older schema: its digest is checked over the 0.3.0 table list, it opens stale and query-only, the commands that
-read only v1 tables answer with the STALE line, `maintain schedule`, `record repair --write` and the fingerprint stamp refuse it (exit 2, `STALE`, `try:
+read only v1 tables refuse it like any stale index, `maintain schedule`, `record repair --write` and the fingerprint stamp refuse it (exit 4, `STALE`, `try:
 plangraph maintain build`), and every reader of `g_nodes` or `g_links` refuses it with the same error (the solver: `the index was built by an older
 plangraph`). Run `plangraph maintain build` once after upgrading from 0.3.0.
 
