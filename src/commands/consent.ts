@@ -96,6 +96,16 @@ function brief(c: Classification): string {
   return `${c.kind === 'connect' ? 'connect' : 'trust'} ${c.target === undefined ? 'a site the command does not name' : shown(c.target)}${c.alias === undefined ? '' : ` as alias ${shown(c.alias, 40)}`}`;
 }
 
+/** The part of a `--jql` query written in a form the hook does not read (`--jql=...`, `$'...'`, a backslash in the query), named for the denial; null when the command shows none of them. */
+function jqlQuotingProblem(command: unknown): string | null {
+  if (typeof command !== 'string') return null;
+  if (/(?:^|\s)--jql=/.test(command)) return "--jql= is not read: --jql takes its value as a separate word, `--jql 'QUERY'` (single-quoted or double-quoted), not `--jql=...`";
+  if (/(?:^|\s)--jql\s+\$'/.test(command)) return "$'...' quoting is not read: write the query in single quotes, `--jql 'QUERY'`";
+  const at = command.search(/(?:^|\s)--jql\s/);
+  if (at >= 0 && command.slice(at).includes('\\')) return "a backslash in the query is not read (an escaped quote included): write the query in single quotes, `--jql 'QUERY'`, with no backslash in it";
+  return null;
+}
+
 /** The command that works for what `c` names, for the denial of one the hook cannot attach its token to (placeholders in capitals where the command did not say). */
 function workingForm(c: Classification): string {
   const lit = (s: string | undefined, d: string): string => (s === undefined || s === '' || /[$`\\'"\s*?[\]{}~!]/.test(s) ? d : shown(s, 80));
@@ -164,7 +174,8 @@ export function consentHook(stdin: string, env: Env = process.env): string {
     const attached = gated.length === 1 && asks ? tokenInput(t, lone as Gate, cwd, env) : null;
     const no = !gate ? null : attached !== null ? ('why' in attached ? attached : null) : unattachable(t, lone as Gate, cwd);
     if (gate && no !== null) {
-      const form = workingForm(lone as Gate), plain = 'as ONE plain command, nothing before, after or around it (no cd, &&, |, ;, # comment, variable, backslash or line break; each option as its own word, --option VALUE)';
+      const quoting = no.refused === true ? null : jqlQuotingProblem(t.command), form = workingForm(lone as Gate), plain = 'as ONE plain command, nothing before, after or around it (no cd, &&, |, ;, # comment, variable, backslash or line break; each option as its own word, --option VALUE)';
+      if (quoting !== null) return answer('deny', `Denied, not asked: ${quoting}, so plangraph cannot add its one-time approval token. Run exactly this ${plain}: ${form} (from the repository folder ${folder}).`);
       if (no.refused) return answer('deny', `Denied, not asked: ${no.why}; the command would only refuse it, so a dialog could not let it run. Fix that, then run it ${plain}: ${form} (from the repository folder ${folder})`);
       return answer('deny', `Denied, not asked: ${no.why}, so approving a dialog could not let it run. Run exactly this ${plain}: ${form} (${what(lone as Gate)}, from the repository folder ${folder}). Text that only mentions the command (a commit message, a file body) belongs in the canonical git commit shape or a Write call.`);
     }
