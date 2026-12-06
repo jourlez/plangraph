@@ -1,0 +1,88 @@
+// plangraph record history: derive history.jsonl rows (the forecast's input) for COMPLETED sprints from what the plan can prove: the fetched tracker
+// sprints (story points per closed sprint) and the `flow done` events (a task counts in the sprint whose dates hold its done day). lib/sprint-history.ts
+// holds the rules. A row says planned (end-of-sprint scope) and done, with its source; scope added during a sprint is not known, so no `added` is written.
+// An existing row of a sprint is kept unless --overwrite; rows of other sprints are never touched. Dry run unless --write. Nothing is invented: a sprint
+// with no story points gives no row, and the forecast still decides from n (completed sprints) whether it may answer.
+import fs from 'node:fs';
+import path from 'node:path';
+import { closedStatuses } from '../../lib/frozen.ts';
+import { readCapped } from '../../lib/jsonl.ts';
+import { isoDay } from '../../lib/clock.ts';
+import { flowSprints, trackerSprints } from '../../lib/sprint-history.ts';
+import type { HistorySource, SprintFact } from '../../lib/sprint-history.ts';
+import { readEvents } from '../../lib/store2/batches.ts';
+import { taskFacts } from '../../lib/flow/rtm.ts';
+import { MAX_DATA, modelFromDb, needBrain, precheckTargets, usage, writeState } from './shared.ts';
+import { spErrors } from './integrations.ts';
+import { newestObs, newestPerTicket } from './tracker-obs.ts';
+import type { Ctx, Args } from '../context.ts';
+import type { CommandMap } from '../registry.ts';
+
+const round = (x: number): number => Math.round(x * 100) / 100;
+const FILE = 'history.jsonl';
+
+/** Every sprint the plan can say something about, from the chosen sources (the tracker wins over flow for a sprint both know), plus what could not be used. */
+export function derivedSprints(ctx: Ctx, from: HistorySource | undefined): { facts: SprintFact[]; skipped: Array<{ sprint: number; why: string }>; notes: string[] } {
+  const found = new Map<number, SprintFact>(), notes: string[] = [], idle: number[] = [];
+  if (from !== 'flow') for (const [n, f] of trackerSprints(newestPerTicket(newestObs(ctx)).map((o) => o.fields), closedStatuses(ctx.config())).sprints) found.set(n, f);
+  if (from !== 'tracker') {
+    const model = modelFromDb(ctx), keys = [...model.tickets.keys()], events = readEvents(ctx.dir).map((e) => ({ ...e, evidence: Array.isArray(e.evidence) ? e.evidence.filter((s): s is string => typeof s === 'string') : [] }));
+    const state = taskFacts(model, events as never, keys), lastDone = new Map<string, string>();
+    for (const e of events) if (e.to === 'done' && e.at >= (lastDone.get(e.task) ?? '')) lastDone.set(e.task, e.at);
+    const doneTasks = keys.filter((k) => state.get(k)?.state === 'done' && lastDone.has(k)).map((key) => ({ key, day: (lastDone.get(key) as string).slice(0, 10), sp: model.tickets.get(key)?.sp }));
+    const placed = [...model.sched].filter(([, s]) => Number.isInteger(s.sprint)).map(([key, s]) => ({ key, sprint: s.sprint as number, sp: model.tickets.get(key)?.sp }));
+    const windows = (ctx.db().all('SELECT n,"start" AS "start","end" AS "end" FROM sprint') as Array<{ n: number; start: unknown; end: unknown }>);
+    const r = flowSprints(windows, doneTasks, placed, isoDay(ctx.now()));
+    for (const [n, f] of r.sprints) if (!found.has(n)) found.set(n, f);
+    idle.push(...r.idle.filter((n) => !found.has(n)));
+    if (r.outside) notes.push(`${r.outside} closed task(s) fall outside every sprint's dates: not counted`);
+    if (r.undated && r.sprints.size + doneTasks.length) notes.push(`${r.undated} sprint(s) have no start and end date: flow events cannot be placed in them`);
+  }
+  const all = [...found.values()].sort((a, b) => a.sprint - b.sprint);
+  const skipped = [...all.filter((f) => !(f.planned > 0)).map((f) => ({ sprint: f.sprint, why: 'no story points' })), ...idle.map((sprint) => ({ sprint, why: 'no task was closed with flow done in it' }))].sort((a, b) => a.sprint - b.sprint);
+  return { facts: all.filter((f) => f.planned > 0), skipped, notes };
+}
+
+/** The line of a history.jsonl file naming a sprint, or null (a line that is not a record is left where it is). */
+const sprintOf = (line: string): number | null => { try { const r = JSON.parse(line) as { sprint?: unknown }; return Number.isInteger(r?.sprint) ? r.sprint as number : null; } catch { return null; } };
+
+function recordHistory(ctx: Ctx, args: Args<{ write?: boolean; overwrite?: boolean; from?: string }>): number {
+  const v = args.values, out = ctx.io.out;
+  try {
+    if (v.from !== undefined && v.from !== 'tracker' && v.from !== 'flow') throw usage('--from needs tracker or flow');
+    needBrain(ctx);
+    const file = path.join(ctx.dir, FILE);
+    precheckTargets(ctx, [file]);
+    const { facts, skipped, notes } = derivedSprints(ctx, v.from as HistorySource | undefined);
+    for (const k of skipped) out(`S${k.sprint}: skipped, ${k.why}`);
+    if (!facts.length) { out('no completed sprint to derive: run plangraph ingest fetch, or close tasks with plangraph flow done (flow events need sprints with start and end dates)'); for (const n of notes) out(n); return 1; }
+    const lines = (fs.existsSync(file) ? readCapped(file, MAX_DATA) : '').split('\n').filter((l) => l.trim() !== ''), at = new Map<number, number>();
+    lines.forEach((l, i) => { const n = sprintOf(l); if (n !== null) at.set(n, i); });
+    const fresh: string[] = [];
+    let written = 0;
+    for (const f of facts) {
+      const row = JSON.stringify({ sprint: f.sprint, planned: round(f.planned), done: round(f.done), source: f.source }), mine = at.get(f.sprint);
+      const why = `${f.source}${f.doneUnsized ? `; ${f.doneUnsized} done ticket${f.doneUnsized === 1 ? '' : 's'} without points` : ''}`;
+      if (mine !== undefined && !v.overwrite) { out(`S${f.sprint}: kept your row (planned ${round(f.planned)}, done ${round(f.done)} derived; --overwrite replaces it)`); continue; }
+      out(`S${f.sprint}: planned ${round(f.planned)}, done ${round(f.done)} (${why})`);
+      if (mine !== undefined) lines[mine] = row; else fresh.push(row);
+      written++;
+    }
+    for (const n of notes) out(n);
+    out('planned is the scope the sprint ended with and added is not known (no `added` is written): derived rows understate carry-over and scope growth');
+    if (!written) { out('nothing to write'); return 0; }
+    if (!v.write) { out(`dry run: nothing written; add --write to write ${written} row(s) to ${FILE}`); return 0; }
+    const next = [...lines, ...fresh].map((l) => ({ l, n: sprintOf(l) })).sort((a, b) => (a.n ?? -Infinity) - (b.n ?? -Infinity)); // by sprint; a line that is not a record stays first
+    writeState(ctx, file, `${next.map((x) => x.l).join('\n')}\n`);
+    out(`wrote ${written} row(s) to ${FILE}`);
+  } catch (e) { spErrors(e); }
+  return 0;
+}
+
+export const commands: CommandMap = {
+  'record history': {
+    run: recordHistory as never, positionals: [0, 0], writes: 'text', guard: 'strict',
+    options: { write: { type: 'boolean' }, overwrite: { type: 'boolean' }, from: { type: 'string', missing: '--from needs tracker or flow' } },
+    summary: 'derive history.jsonl rows (planned, done points) for completed sprints from the fetched tracker sprints and the flow done events, the forecast input; dry run unless --write; an existing sprint row is kept unless --overwrite; --from tracker|flow limits the source',
+  },
+};

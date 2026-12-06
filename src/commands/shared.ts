@@ -18,6 +18,7 @@ import type { LegacyIssue } from '../../lib/tracker.ts';
 import type { CapacityRow, Sprint } from '../../lib/graph/files.ts';
 import type { OpenItem } from '../../lib/openitems.ts';
 import { readIdentityMap, IDENTITY_FILE } from '../../lib/identity.ts';
+import { loadRegistry } from '../jira-tenant.ts';
 import { consumeConsentToken } from '../../lib/consent/token.ts';
 import { configRoot } from '../../lib/fetch/trust.ts';
 import { insideClaudeCode } from '../../lib/trustenv.ts';
@@ -118,16 +119,17 @@ const ALLOWLIST_HINT = 'In CI or a script, list the site in the organisation all
  * - Inside Claude Code, a config directory the environment moved away from the fixed one (lib/fetch/trust.ts configRoot): refuses first.
  * Never prints the token.
  */
-export function consentGate(ctx: Ctx, command: string, action: string, token: unknown, elsewhere = ALLOWLIST_HINT): boolean {
+export function consentGate(ctx: Ctx, command: string, action: string, token: unknown, elsewhere = ALLOWLIST_HINT, invalidTail = ''): boolean {
   const root = configRoot(ctx.env).problem; // inside Claude Code the environment cannot move the trust files: said before the token is looked at
   if (root !== null) throw usage(`${command}: ${root}; nothing was written`);
   if (token !== undefined) {
     let cwd = ''; try { cwd = fs.realpathSync.native(ctx.cwd ?? process.cwd()); } catch { cwd = ''; }
-    if (typeof token === 'string' && cwd && consumeConsentToken(token, ctx.env, { expect: { action, cwd } })) return true;
-    throw usage(`${command}: the consent token is not valid (unknown, already used, older than 120 seconds, or approved for another command or folder); nothing was written. Inside Claude Code, run the command again and approve the dialog: the plangraph consent hook adds a new token`);
+    const why: { reason?: string } = {};
+    if (typeof token === 'string' && cwd && consumeConsentToken(token, ctx.env, { expect: { action, cwd }, why })) return true;
+    throw usage(`${command}: the consent token is not valid: ${typeof token !== 'string' ? 'it is not a string' : why.reason ?? 'the folder of the command cannot be resolved'}; nothing was written. Inside Claude Code, run the command again and approve the dialog: the plangraph consent hook adds a new token${invalidTail}`);
   }
   // Inside Claude Code a terminal proves nothing (a script wrapped in script(1) has a pseudo-terminal): refuse without a token, even on a TTY.
-  if (insideClaudeCode(ctx.env)) throw usage(`${command} needs your approval inside Claude Code: ask Claude to run it as a plain command so the permission dialog appears; approving the dialog adds the consent token. A command you type with ! gets no dialog: approve it in your own terminal outside Claude Code instead. Nothing was written`);
+  if (insideClaudeCode(ctx.env)) throw usage(`${command} needs your approval inside Claude Code: ask Claude to run it as a plain command so the permission dialog appears; approving the dialog adds the consent token. A command you type with ! gets no dialog: approve it in your own terminal outside Claude Code instead. Nothing was written${invalidTail}`);
   if (ctx.stdin?.isTTY) return false;
   throw usage(`${command} needs an interactive terminal on stdin or a consent token from the Claude Code dialog; nothing was written. ${elsewhere}`);
 }
@@ -145,6 +147,31 @@ export function readJsonInput(file: string, what: string, max: number = MAX_DATA
   }
   try { return JSON.parse(text.replace(/^﻿/, '')); } catch { throw dataError(`${what} ${shown} is not valid JSON${bad ? `; ${bad.expect}` : ''}`, bad?.hint); }
 }
+
+/** A Jira input of `ingest saved` and `ingest jira import`: issue JSON (an export, the connector's result, one issue), or the snapshot JSONL that `ingest jira pull --out`
+ *  and `ingest jira import --out` write (line 1 {schema, meta}, then one issue per line), read as {schema, meta, issues}. The fetch cache
+ *  (cache/jira.jsonl, one observation per line) is refused: it already is what this command writes. */
+export function readJiraInput(file: string, max: number, what = 'input file'): unknown {
+  const shown = oneLine(path.basename(String(file)), 80);
+  let text: string;
+  try { text = readCapped(file, max); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'TOO_LARGE') throw dataError(`${what} ${shown} is too large`);
+    throw dataError(`cannot read ${what} ${shown}`, 'check the path');
+  }
+  text = text.replace(/^\uFEFF/, '');
+  let first: unknown = null; // by the first line: a snapshot or the cache is JSONL, and one line of it is also one JSON value
+  try { first = JSON.parse(text.split('\n', 1)[0] ?? ''); } catch { /* a JSON document over several lines */ }
+  const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
+  if (isObj(first) && first.schema === 1 && isObj(first.meta)) {
+    try { const s = parseSnapshotJsonl(text); return { schema: s.schema, meta: s.meta, issues: s.issues }; } catch { throw dataError(`${what} ${shown} is a damaged Jira snapshot`, 'write it again with plangraph ingest jira pull --out FILE'); }
+  }
+  if (isObj(first) && typeof first.sys === 'string' && typeof first.xid === 'string') throw dataError(`${what} ${shown} is the fetch cache (one observation per line): it already is what ingest saved writes`, 'nothing to import; plangraph maintain build reads the cache');
+  try { return JSON.parse(text); } catch { /* neither one JSON value nor a snapshot */ }
+  throw dataError(`${what} ${shown} is not a Jira input: expected issue JSON ({issues:[...]}, an array or one issue) or the snapshot written by \`plangraph ingest jira pull --out FILE\` or \`plangraph ingest jira import --out FILE\``);
+}
+
+/** `ctx` whose index may be stale: the one explicit opt-out of the stale refusal of ctx.db() (src/context.ts). Used by the readers that must still work on a damaged or edited plan: the session card and `check` (rules), whose job is to name the damaged text. They print one STALE line on stderr. */
+export const tolerant = (ctx: Ctx): Ctx => ({ ...ctx, db: () => ctx.db({ tolerateStale: true }) });
 
 /** The query model read from the index, so schedule-load and whatif --write changes are respected. */
 export function modelFromDb(ctx: Ctx): Model {
@@ -176,7 +203,7 @@ export async function loadJiraSnap(file: string): Promise<Record<string, LegacyI
 
 /** A library error with a fixed vocabulary (JiraError) becomes a typed PlangraphError: credentials, config and network are ENV (3),
  * bad input data is DATA (2). Anything else is rethrown unchanged. */
-const JIRA_DATA = new Set(['bad_input', 'bad_snapshot', 'bad_key', 'bad_json', 'bad_jql', 'unbounded_jql', 'bad_fields', 'too_large']);
+const JIRA_DATA = new Set(['bad_input', 'bad_snapshot', 'bad_key', 'bad_json', 'bad_jql', 'unbounded_jql', 'bad_fields', 'too_large', 'not_found', 'bad_request']); // a Jira answer about the input (no such issue, a request it refused) is data; credentials, trust, network and quota are the environment
 export function jiraErrors(e: unknown): never {
   if (e instanceof Error && e.name === 'JiraError') throw new PlangraphError(JIRA_DATA.has((e as Error & { code: string }).code) ? 'DATA' : 'ENV', e.message, { cause: e }); // a JiraError has a code
   throw e;
@@ -186,6 +213,22 @@ export function jiraErrors(e: unknown): never {
 export { refuseWrite, precheckTargets, writeState } from '../../lib/planstore.ts'; // the confined write helpers live with the PlanStore
 
 /** The local identity map; a malformed one is a data error (exit 2, one line naming the file) and never an internal error. */
+/** alias -> the Jira site it names, from the user's own registry: `cloud:<id>` or the base URL's host, lowercased. An alias with neither is left out, so it is never the same site as another. */
+function aliasSites(ctx: Ctx): Record<string, string> {
+  const out: Record<string, string> = Object.create(null);
+  let reg: ReturnType<typeof loadRegistry>;
+  try { reg = loadRegistry(ctx.env); } catch { return out; } // an unreadable registry: no alias is known to be the same site as another
+  for (const [name, a] of Object.entries(reg.aliases)) {
+    let site = '';
+    if (typeof a.cloud_id === 'string' && a.cloud_id.trim() !== '') site = `cloud:${a.cloud_id.trim().toLowerCase()}`;
+    else if (typeof a.base_url === 'string') { try { site = `host:${new URL(a.base_url).host.toLowerCase()}`; } catch { /* not a URL: no site */ } }
+    if (site !== '') out[name] = site;
+  }
+  return out;
+}
+/** The identity map every reader uses: the file plus which aliases are one site (never written back). */
 export function identityMapOf(ctx: Ctx): IdentityMap {
-  try { return readIdentityMap(ctx.dir); } catch (e) { if (e instanceof PlangraphError) throw e; throw new PlangraphError('DATA', `${IDENTITY_FILE}: ${oneLine((e as Error).message, 160)}`, { hint: 'fix or delete the file' }); }
+  let map: IdentityMap;
+  try { map = readIdentityMap(ctx.dir); } catch (e) { if (e instanceof PlangraphError) throw e; throw new PlangraphError('DATA', `${IDENTITY_FILE}: ${oneLine((e as Error).message, 160)}`, { hint: 'fix or delete the file' }); }
+  return { ...map, sites: aliasSites(ctx) };
 }

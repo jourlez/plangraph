@@ -5,16 +5,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { AUTH_MODES, JiraError, dcHostsFromEnv, getCredentialsFor, isAuthMode, parseSiteRegistry, siteHostsFromEnv, validateBase } from '../lib/jira.ts';
-import type { AliasEntry, AuthMode, Exec, JiraCredentials, ProjectEntry, SiteEntry } from '../lib/jira.ts';
+import type { AliasEntry, AuthMode, Exec, JiraCredentials, TenantFields, SiteEntry } from '../lib/jira.ts';
 import { ALIAS_RE, isAliasName, isEnvName, withAliasEntry } from '../lib/jira/registry.ts';
 import { gitCommonDir } from '../lib/gitsafe.ts';
 import { writeAtomicSafe } from '../lib/fsafe.ts';
 import { canonicalTarget, configRoot, isSiteProof, userConfigDir } from '../lib/fetch/trust.ts';
 import type { SiteProof } from '../lib/fetch/trust.ts';
+import { oneLine } from '../lib/sanitize.ts';
 import { ignoredTrustLine, insideClaudeCode, interceptProblem, trustVar } from '../lib/trustenv.ts';
 
-/** The Jira settings of one project: the committed config.jira block with the user's `projects` entry laid over it. */
-export interface JiraSettings extends ProjectEntry {
+/** The Jira settings of one project: the committed config.jira block with the approved alias it names laid over it. */
+export interface JiraSettings extends TenantFields {
   /** true when the tenant field the merged mode uses (cloud_id for scoped, else base_url) came from the user's own registry file, not from the (untrusted) committed config */
   userTenant?: boolean;
   /** committed config only: the NAME of an alias in the user's registry (`"tenant": "work"`); never a host. See ALIAS_RE. */
@@ -22,17 +23,23 @@ export interface JiraSettings extends ProjectEntry {
   /** committed config only: force a full pull every N delta pulls (0 or absent: never) */
   full_reconcile_every?: number;
 }
-/** The user-level registry as read from disk; `exists` is false when there is no file (then every map is empty). */
-export interface LoadedRegistry { file: string; exists: boolean; reg: Record<string, SiteEntry>; projects: Record<string, ProjectEntry>; aliases: Record<string, AliasEntry>; problems: string[] }
+/** The user-level registry as read from disk; `exists` is false when there is no file (then every map is empty). `legacyProjects` lists the paths of an old `projects` map, which is never read. */
+export interface LoadedRegistry { file: string; exists: boolean; reg: Record<string, SiteEntry>; legacyProjects: string[]; aliases: Record<string, AliasEntry>; problems: string[] }
 /** The one trust decision for a project: which tenant, which mode, and whether generic credentials may be sent there. */
 export interface TenantResolution {
   jira: JiraSettings; tenant: string; mode: AuthMode; registry: LoadedRegistry; entry: SiteEntry | null; pinned: boolean; allowGeneric: boolean; trust: Trust;
   /** the alias that decided the tenant (named by the committed config, defined in the user's file and approved for this repository), else null */
   alias: string | null;
-  /** the committed config names an alias the user's file does not define (and no projects entry decides the tenant) */
+  /** the committed config names an alias the user's file does not define */
   aliasMissing: boolean;
   /** why a named alias does not resolve (missing, or not approved for this repository): one line for the refusal and for doctor; null when it resolves or none is named */
   aliasProblem: string | null;
+  /** which source decided this resolution: the approved alias config.json names, the committed config only, or nothing */
+  source: 'alias' | 'committed' | 'none';
+  /** the registry still holds an old `projects[<path>]` entry for this checkout: it is never read (sourceLine and legacyLine say so) */
+  legacyEntry: boolean;
+  /** the other aliases approved for this repository, besides the one in force or named (sorted): config.json names exactly one, the rest are unused */
+  otherAliases: string[];
 }
 
 declare const TRUST: unique symbol; // module-private and type-only: no object can carry the brand without a cast
@@ -83,12 +90,12 @@ function readRegistryText(file: string, env: Record<string, string | undefined>)
 
 export function loadRegistry(env: Record<string, string | undefined> = {}): LoadedRegistry {
   const file = registryFile(env);
-  const none = (exists: boolean, problems: string[]): LoadedRegistry => ({ file, exists, reg: Object.create(null), projects: Object.create(null), aliases: Object.create(null), problems });
+  const none = (exists: boolean, problems: string[]): LoadedRegistry => ({ file, exists, reg: Object.create(null), legacyProjects: [], aliases: Object.create(null), problems });
   const r = readRegistryText(file, env);
   if ('missing' in r) return none(false, []);
   if ('problem' in r) return none(true, [r.problem]);
-  const { reg, projects, aliases, problems } = parseSiteRegistry(r.text);
-  return { file, exists: true, reg, projects, aliases, problems };
+  const { reg, legacyProjects, aliases, problems } = parseSiteRegistry(r.text);
+  return { file, exists: true, reg, legacyProjects, aliases, problems };
 }
 
 /** The tenant key credentials are bound to: the cloud id for a scoped token, else the site or Data Center host. '' when it cannot be told. */
@@ -100,31 +107,22 @@ export function tenantOf(cfg: JiraSettings = {}, env: Record<string, string | un
 }
 
 /**
- * The Jira settings of one project: the committed config.jira (optional, may be empty) with the user-level `projects` entry for this
- * repository root laid over it. A project can therefore keep its tenant (site, cloud id, JQL) out of the repository entirely: nothing about
- * a company has to be committed, which matters for public repositories.
- * A user entry that names ANY tenant field (base_url, cloud_id or auth) decides the WHOLE tenant: the committed base_url, cloud_id and auth
+ * The Jira settings of one project: the committed config.jira (optional, may be empty) with the approved alias it names laid over it
+ * (`via.alias`), so a project can keep its tenant (site, cloud id, JQL) out of the repository entirely.
+ * A layer that names ANY tenant field (base_url, cloud_id or auth) decides the WHOLE tenant: the committed base_url, cloud_id and auth
  * are then dropped, so a committed file can never fill in the half the user left out (a user cloud id plus a committed site-token mode and
  * host would otherwise aim the generic credentials at the committed host). Non-tenant committed fields (jql, sprint_field,
- * full_reconcile_every) still apply unless the entry sets them: they only shape the query sent to the tenant the user chose.
+ * full_reconcile_every) still apply unless the alias sets them: they only shape the query sent to the tenant the user chose.
+ * `via.blocked`: the committed config names an alias that does not resolve; the committed tenant fields are dropped and nothing replaces them.
  */
-export function effectiveJira(committed: JiraSettings = {}, root = '', env: Record<string, string | undefined> = {}, via: { alias?: ProjectEntry; blocked?: boolean } = {}, registry: LoadedRegistry = loadRegistry(env)): JiraSettings {
-  // Layers, lowest first: the committed config, then the alias the committed config names (when it resolves; when it is blocked the committed
-  // tenant fields are dropped and nothing replaces them), then the user's projects entry for this root. A layer that names ANY tenant field
-  // decides the WHOLE tenant: the committed base_url, cloud_id and auth (and the alias's, for a projects entry) are dropped, so a lower layer can
-  // never fill in the half the user left out (a user cloud id plus a committed site-token mode and host would otherwise aim the generic
-  // credentials at the committed host).
-  const lay = (base: JiraSettings, u: ProjectEntry, force = false): { merged: JiraSettings; decides: boolean; userTenant: boolean } => {
-    const decides = force || Boolean(u.base_url || u.cloud_id || u.auth);
-    const { base_url: _b, cloud_id: _c, auth: _a, ...rest } = base; // the lower tenant fields, dropped when this layer decides
-    const merged: JiraSettings = decides ? { ...rest, ...u } : { ...base, ...u };
-    // userTenant: the field the merged mode actually uses came from the user's own file, so generic credentials may go there
-    const mode = merged.auth?.mode || AUTH_MODES.SCOPED;
-    return { merged, decides, userTenant: decides && Boolean(mode === AUTH_MODES.SCOPED ? u.cloud_id : u.base_url) };
-  };
-  const a = via.alias || via.blocked ? lay(committed, via.alias || {}, via.blocked === true) : null;
-  const p = lay(a ? a.merged : committed, registry.projects[String(root).replace(/\/+$/, '')] || {});
-  return { ...p.merged, userTenant: p.decides ? p.userTenant : Boolean(a?.userTenant) };
+export function effectiveJira(committed: JiraSettings = {}, via: { alias?: TenantFields; blocked?: boolean } = {}): JiraSettings {
+  if (!via.alias && via.blocked !== true) return { ...committed, userTenant: false };
+  const u = via.alias || {}, decides = via.blocked === true || Boolean(u.base_url || u.cloud_id || u.auth);
+  const { base_url: _b, cloud_id: _c, auth: _a, ...rest } = committed; // the committed tenant fields, dropped when the alias decides
+  const merged: JiraSettings = decides ? { ...rest, ...u } : { ...committed, ...u };
+  // userTenant: the field the merged mode actually uses came from the user's own file, so generic credentials may go there
+  const mode = merged.auth?.mode || AUTH_MODES.SCOPED;
+  return { ...merged, userTenant: decides && Boolean(mode === AUTH_MODES.SCOPED ? u.cloud_id : u.base_url) };
 }
 
 /** The hex SHA-256 of the real path of this repository's git common directory (the key of an alias approval); null outside a git repository. */
@@ -193,7 +191,7 @@ export { AUTH_MODES, ALIAS_RE, isAliasName, isEnvName };
  */
 export function resolveTenant(committed: JiraSettings | undefined, root: string, env: Record<string, string | undefined> = {}): TenantResolution {
   const config = committed || {}, registry = loadRegistry(env), named = aliasNamed(config); // the alias name is checked first: a bad one is a data error (exit 2), never looked up
-  const pu = registry.projects[String(root).replace(/\/+$/, '')], projectDecides = Boolean(pu && (pu.base_url || pu.cloud_id || pu.auth)); // a projects entry that names a tenant wins over the alias
+  const legacyEntry = registry.legacyProjects.includes(String(root).replace(/\/+$/, '') || '/');
   let alias: string | null = null, aliasEntry: AliasEntry | null = null, aliasProblem: string | null = null, missing = false;
   if (named !== null) {
     const ae = Object.hasOwn(registry.aliases, named) ? registry.aliases[named] as AliasEntry : null; // aliases is a null-prototype map and `named` passed isAliasName
@@ -206,12 +204,14 @@ export function resolveTenant(committed: JiraSettings | undefined, root: string,
       else { alias = named; aliasEntry = ae; }
     }
   }
-  const blocked = aliasProblem !== null && !projectDecides;
+  // An approved alias that config.json names is the only way a repository is bound to a Jira site in the user's registry. A named alias that
+  // does not resolve blocks the committed tenant fields (nothing replaces them). The old path-keyed `projects` map is never read.
+  const blocked = aliasProblem !== null;
   const { credentials: aliasCreds, repos: _repos, invalid: _invalid, ...aliasFields } = aliasEntry || {};
-  const jira = effectiveJira(config, root, env, { ...(aliasEntry ? { alias: aliasFields } : {}), blocked }, registry), raw: unknown = jira.auth?.mode ?? AUTH_MODES.SCOPED; // same default as makeClient
+  const jira = effectiveJira(config, { ...(aliasEntry ? { alias: aliasFields } : {}), blocked }), raw: unknown = jira.auth?.mode ?? AUTH_MODES.SCOPED; // same default as makeClient
   if (!isAuthMode(raw)) throw new JiraError('bad_config', 'auth.mode must be scoped, site-token or datacenter');
   const mode = raw, tenant = tenantOf(jira, env);
-  const aliasDecides = alias !== null && !projectDecides && Boolean(aliasFields.base_url || aliasFields.cloud_id || aliasFields.auth);
+  const aliasDecides = alias !== null && Boolean(aliasFields.base_url || aliasFields.cloud_id || aliasFields.auth);
   const entry = aliasDecides && aliasCreds ? aliasCreds : tenant && Object.hasOwn(registry.reg, tenant) ? registry.reg[tenant] as SiteEntry : null; // the alias's own credentials names only for the tenant it decided; Object.hasOwn on the same line
   const pins = String(trustVar(env, 'PLANGRAPH_JIRA_SITES') || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
   const pinned = tenant !== '' && pins.includes(tenant.split(':')[0] as string); // split always returns at least one item
@@ -221,14 +221,40 @@ export function resolveTenant(committed: JiraSettings | undefined, root: string,
   // them: a registry or per-host binding is required), a site the user pinned, or the tenant field the user named in their own file.
   const allowGeneric = mode === AUTH_MODES.SCOPED || (mode === AUTH_MODES.DATACENTER && dcHosts.length === 1 && dcHosts[0] === tenant) || pinned || jira.userTenant === true;
   const trust = Object.freeze({ tenant, allowGeneric, pinned, userTenant: jira.userTenant === true }) as Trust; // as Trust: the brand is type-only; minted here and recorded in MINTED
-  const res: TenantResolution = { jira, tenant, mode, registry, entry, pinned, allowGeneric, trust, alias: aliasDecides ? alias : null, aliasMissing: blocked && missing, aliasProblem: blocked ? aliasProblem : null };
+  const key2 = repoKey(root), approvedHere = key2 === null ? [] : Object.keys(registry.aliases).filter((n) => registry.aliases[n]?.repos?.includes(key2)).sort();
+  const source = alias !== null ? 'alias' : (config.base_url || config.cloud_id || config.auth || config.jql) ? 'committed' : 'none';
+  const res: TenantResolution = { jira, tenant, mode, registry, entry, pinned, allowGeneric, trust, alias: aliasDecides ? alias : null, aliasMissing: missing, aliasProblem,
+    source, legacyEntry, otherAliases: approvedHere.filter((n) => n !== named) };
   MINTED.set(trust, res);
   return res;
 }
 
+/**
+ * One line that says which source decides the Jira site and query of this repository, and what is NOT in force: printed by `ingest jira pull`,
+ * `setup doctor` and `setup connect`, so nobody has to infer it. Null when nothing is configured. The alias name is an alias name (ALIAS_RE
+ * checked by resolveTenant); the registry path is the user's own file. No host, no query, no credential.
+ */
+export function sourceLine(t: TenantResolution): string | null {
+  const named = isAliasName(t.jira.tenant) ? t.jira.tenant : null;
+  const unused = t.otherAliases.length ? `; other aliases approved for this repository are not used: ${t.otherAliases.slice(0, 5).join(', ')}${named !== null ? ` (config.json jira.tenant names ${named})` : ''}` : '';
+  if (t.source === 'alias') return `jira source: alias ${t.jira.tenant} (named by jira.tenant in config.json, approved for this repository; its site and query are in force)${unused}`;
+  if (t.source === 'committed') return `jira source: the committed config.json "jira" block only${unused}`;
+  return null;
+}
+/**
+ * One line when the registry still holds the old path-keyed `projects[<this checkout>]` entry: it is no longer read (a repository is bound to
+ * a Jira site only through an approved alias), and the plain command that replaces it. Null when there is none. Every Jira command that
+ * resolves the tenant prints it (`ingest jira pull`, `ingest fetch`, `setup doctor`, `setup connect`); its fields are never used, never mixed in.
+ */
+export function legacyLine(t: TenantResolution): string | null {
+  if (!t.legacyEntry) return null;
+  const name = isAliasName(t.jira.tenant) ? t.jira.tenant : '<name>';
+  return `jira registry: the "projects" entry for this checkout in ${oneLine(t.registry.file, 300)} is no longer read (only an approved alias binds a repository to Jira); replace it with: plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias ${name}, then delete the entry`;
+}
+
 /** Whether `ingest fetch` can read Jira for this repository, from the same resolveTenant decision `setup doctor` and `ingest jira pull` read.
  *  The fetch labels what it reads with the alias config.json names in `jira.tenant` (cursors, observations, plan matches), so it reads only
- *  an alias-named site. A site decided another way (a projects entry of your registry, a committed base_url or cloud_id) serves `ingest jira
+ *  an alias-named site. A site decided another way (a committed base_url or cloud_id) serves `ingest jira
  *  pull` and doctor, never the fetch: `problem` says so and `fix` is the one command that names an alias for this repository (an alias of
  *  your registry already approved here is offered by name). An alias that is named but does not resolve is resolveTenant's `aliasProblem`.
  *  Host and query are never printed: the command keeps placeholders for them. @throws JiraError as resolveTenant. */
@@ -246,7 +272,7 @@ export function fetchDecision(committed: JiraSettings | undefined, root: string,
   };
 }
 
-/** true when the tenant of `t` was decided by the person's own registry file (an approved alias or a projects entry), not by the committed config. */
+/** true when the tenant of `t` was decided by the person's own registry file (an approved alias), not by the committed config. */
 const userDecided = (t: TenantResolution): boolean => t.alias !== null || t.jira.userTenant === true;
 
 /**
@@ -305,7 +331,7 @@ export async function tenantCredentials(t: TenantResolution, proof: SiteProof | 
   const intercept = interceptProblem(env); // inside Claude Code a proxy or certificate variable could read the token on its way
   if (intercept !== null) throw new JiraError('bad_config', intercept);
   // The host check the client makes (lib/jira/client.ts makeClient), made here first: no helper runs for a request that would be refused.
-  const DC_INSIDE = 'inside Claude Code a Data Center host is read only when your own registry names it for this repository (an approved alias or a projects entry: plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias <name>); PLANGRAPH_JIRA_DC_HOSTS is ignored there';
+  const DC_INSIDE = 'inside Claude Code a Data Center host is read only when your own registry names it for this repository (an approved alias: plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias <name>); PLANGRAPH_JIRA_DC_HOSTS is ignored there';
   try { validateBase(baseUrl || (t.mode === AUTH_MODES.SCOPED ? 'https://api.atlassian.com' : ''), { mode: t.mode, ...hostLists(t, env), ...(insideClaudeCode(env) ? { dcRefusal: DC_INSIDE } : {}) }); }
   catch (e) { throw new JiraError('bad_host', `${(e as Error).message} (see docs/JIRA.md)`); } // validateBase throws only JiraError bad_host
   const registry: Record<string, SiteEntry> = Object.create(null);

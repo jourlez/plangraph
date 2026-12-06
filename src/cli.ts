@@ -105,6 +105,9 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
   if (helpAt >= 0 && argv[helpAt] !== '--') {
     const hit = resolveCommand(registry, argv), own = hit?.command.options ?? {};
     const words = hit ? hit.name.split(' ') : argv.slice(0, helpAt).filter((t) => !t.startsWith('-'));
+    // a command with subcommands that are its first argument (`flow next`, `docs check`): that word goes to explain, which answers for the subcommand when the summary names it
+    const sub = hit ? hit.rest.slice(0, hit.rest.indexOf(argv[helpAt] as string) < 0 ? undefined : hit.rest.indexOf(argv[helpAt] as string))[0] : undefined;
+    if (sub !== undefined && words.length < 3 && /^[a-z][a-z-]{0,39}$/.test(sub)) words.push(sub);
     if (!Object.hasOwn(own, 'help') && !(argv[helpAt] === '-h' && Object.values(own).some((o) => o.short === 'h')) && (hit || words.length === 0)) return main(['explain', ...words], { registry, makeContext, io, env, cwd });
   }
   const resolved = resolveCommand(registry, argv);

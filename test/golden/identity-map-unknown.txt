@@ -2,5 +2,5 @@ $ plangraph record link person jira:u1 Nobody
 exit: 2
 --- stdout
 --- stderr
-error: unknown person Nobody: it must be an id in people (or pass --name NAME to add it)
+error: unknown person Nobody: not in people and not an owner in the schedule; pass --name NAME to add it
 try: plangraph explain record link person

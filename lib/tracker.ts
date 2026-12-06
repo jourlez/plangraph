@@ -9,7 +9,7 @@ import type { AuthMode, ImportResult, JiraCredentials, PullOptions, PullResult, 
 export { siteTag, parseSnapshotJsonl, snapshotToJsonl, toLegacyMap } from './jira.ts';
 export type { Snapshot, RawIssue, RawImport, PullOptions, PullResult, LegacyIssue } from './jira.ts';
 
-/** The tracker settings of one project (the committed config block with the user's projects entry laid over it). */
+/** The tracker settings of one project (the committed config block with the approved alias it names laid over it). */
 export interface TrackerSettings { kind?: string; tenant?: string; auth?: { mode: AuthMode }; base_url?: string; cloud_id?: string; jql?: string; sprint_field?: string }
 
 /** One tracker. The networked members (credentials, pull, fetchIssueText) need a minted Trust and use only its tenant. */
@@ -19,6 +19,7 @@ export interface TrackerProvider {
   credentials(trust: Trust): Promise<JiraCredentials>;
   pull(trust: Trust, opts: PullOptions): Promise<PullResult>;
   importIssues(previous: Snapshot | null, input: RawImport | RawIssue[] | null, opts?: { sprintField?: string | undefined; now?: () => Date }): ImportResult;
+  importSnapshot(previous: Snapshot | null, incoming: { issues?: unknown }, opts?: { now?: () => Date }): ImportResult;
   renderIssue(key: string, raw: RawIssue | null | undefined, opts?: { maxChars?: number }): string;
   fetchIssueText(trust: Trust, key: string, opts?: { maxChars?: number }): Promise<string>;
 }

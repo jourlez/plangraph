@@ -15,8 +15,8 @@ const FROZEN_VALUES = [
 
 const FROZEN_TYPES = [
   'AliasEntry', 'AuthMode', 'ChangelogClient', 'ChangelogEntry', 'ClientOptions', 'CredentialOptions', 'Exec', 'FetchLike', 'ImportResult', 'IssueTextClient',
-  'JiraClient', 'JiraCredentials', 'JiraErrorCode', 'JiraIssue', 'JiraSprint', 'LegacyIssue', 'ParsedRegistry', 'ProjectEntry', 'PullOptions',
-  'PullResult', 'RawAdf', 'RawImport', 'RawIssue', 'SearchPage', 'SearchQuery', 'SiteEntry', 'Snapshot', 'SnapshotClient', 'ValidateOptions',
+  'JiraClient', 'JiraCredentials', 'JiraErrorCode', 'JiraIssue', 'JiraSprint', 'LegacyIssue', 'ParsedRegistry', 'PullOptions',
+  'PullResult', 'RawAdf', 'RawImport', 'RawIssue', 'SearchPage', 'SearchQuery', 'SiteEntry', 'Snapshot', 'SnapshotClient', 'TenantFields', 'ValidateOptions',
   'ValidatedBase',
 ];
 

@@ -76,6 +76,12 @@ async function openItems(ctx: Ctx, args: Args<OpenItemsValues>): Promise<number>
   const extra = v.findings !== undefined ? readFindings(ctx, OI, v.findings) : [];
   let items = OI.reconcileItems(existing, OI.openItemsFromFindings(model, cfg, { extraFindings: extra }));
   const [key, kind] = args.positionals;
+  // a repeat is a no-op, not an error (as `flow link` and `flow done`): closing a closed item or reopening an open one changes nothing
+  const same = act === 'close' || act === 'reopen' ? items.filter((x) => x.key === key && x.kind === kind) : [];
+  if (same.length && same.every((x) => (act === 'close' ? x.status === 'done' : x.status !== 'done'))) {
+    ctx.io.out(`${oneLine(key as string, 80)}|${oneLine(kind as string, 40)} is already ${act === 'close' ? 'closed' : 'open'} (nothing written)`);
+    return 0;
+  }
   try {
     if (act === 'close') items = OI.closeItem(items, key as string, kind as string, { by: v.by ?? '', note: v.note ?? '', at: v.at, now: ctx.now } as NonNullable<Parameters<typeof OI.closeItem>[3]>); // an act needs exactly 2 positionals (checked above); closeItem destructures at without a default: undefined reads as absent
     if (act === 'reopen') items = OI.reopenItem(items, key as string, kind as string); // an act needs exactly 2 positionals (checked above)

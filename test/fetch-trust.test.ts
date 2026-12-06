@@ -25,28 +25,28 @@ test('nothing is trusted until trust() records it; the file is 0600 and sorted w
 
 test('a site is trusted in its canonical form: case, trailing dot and default port do not matter', () => {
   const e = envOf();
-  trust('jira:Ecowork.Atlassian.net.', e);
-  assert.equal(isTrusted('jira:ecowork.atlassian.net', e), true);
-  assert.equal(isTrusted('jira:ECOWORK.atlassian.net:443', e), true);
+  trust('jira:Acmework.Atlassian.net.', e);
+  assert.equal(isTrusted('jira:acmework.atlassian.net', e), true);
+  assert.equal(isTrusted('jira:ACMEWORK.atlassian.net:443', e), true);
   assert.equal(isTrusted('jira:other.atlassian.net', e), false);
-  assert.deepEqual(JSON.parse(fs.readFileSync(trustFile(e), 'utf8')), { targets: ['jira:ecowork.atlassian.net'] });
+  assert.deepEqual(JSON.parse(fs.readFileSync(trustFile(e), 'utf8')), { targets: ['jira:acmework.atlassian.net'] });
   trust('confluence:Wiki.Example.net:443/SPACE', e);
   assert.equal(isTrusted('confluence:wiki.example.net/SPACE', e), true);
   assert.equal(isTrusted('confluence:wiki.example.net/space', e), false, 'the space key keeps its case');
 });
 
 test('canonicalTarget normalises the host and rejects bad shapes; a bare tenant stays distinct', () => {
-  assert.equal(canonicalTarget('jira:Ecowork.Atlassian.net.'), 'jira:ecowork.atlassian.net');
-  assert.equal(canonicalTarget('jira:ecowork'), 'jira:ecowork');
+  assert.equal(canonicalTarget('jira:Acmework.Atlassian.net.'), 'jira:acmework.atlassian.net');
+  assert.equal(canonicalTarget('jira:acmework'), 'jira:acmework');
   assert.equal(canonicalTarget('github:acme/web'), 'github:acme/web');
   for (const t of ['', 'jira', 'https://example.invalid/x', 'jira:a\nb', 'jira:../x', 'jira: ', 'x'.repeat(300)]) assert.equal(canonicalTarget(t), null, t);
 });
 
 test('trust recorded from one repository is honoured from another: the list is the user\'s', () => {
   const e = envOf();
-  trust('jira:ecowork.atlassian.net', e);
+  trust('jira:acmework.atlassian.net', e);
   const prev = process.cwd();
-  try { process.chdir(tmp()); assert.equal(isTrusted('jira:ecowork.atlassian.net', e), true); } finally { process.chdir(prev); }
+  try { process.chdir(tmp()); assert.equal(isTrusted('jira:acmework.atlassian.net', e), true); } finally { process.chdir(prev); }
 });
 
 test('a malformed target is refused and never matches', () => {

@@ -80,9 +80,15 @@ test('close, reopen and register: argument checks, the write, and the refusals o
   assert.match(fs.readFileSync(path.join(d, '.plangraph', 'OPEN-ITEMS.md'), 'utf8'), /unassigned/);
   assert.equal((await oi(d, ['--close', 'T-9', 'followup', '--by', 'Ana', '--note', 'done', '--at', '2026-01-02'])).code, 0);
   assert.equal((await oi(d, ['--close', 'T-8', 'followup'])).code, 0);
-  assert.match((await oi(d, ['--close', 'T-9', 'followup'])).err.join('\n'), /no open item T-9\|followup/);
+  const again = await oi(d, ['--close', 'T-9', 'followup']); // a repeat is a no-op (exit 0), not a leaked internal error
+  assert.equal(again.code, 0);
+  assert.match(again.out.join('\n'), /T-9\|followup is already closed \(nothing written\)/);
+  assert.match((await oi(d, ['--close', 'T-404', 'followup'])).err.join('\n'), /^error: no open item T-404\|followup to close$/m);
   assert.equal((await oi(d, ['--reopen', 'T-9', 'followup'])).code, 0);
-  assert.match((await oi(d, ['--reopen', 'T-9', 'followup'])).err.join('\n'), /is not closed/);
+  const open = await oi(d, ['--reopen', 'T-9', 'followup']);
+  assert.equal(open.code, 0);
+  assert.match(open.out.join('\n'), /T-9\|followup is already open \(nothing written\)/);
+  assert.match((await oi(d, ['--reopen', 'T-404', 'followup'])).err.join('\n'), /^error: T-404\|followup is not closed/m);
 });
 
 test('the compact view lists items in one fence, filters by --mine and widens its limit with -v', async () => {

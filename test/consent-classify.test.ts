@@ -13,41 +13,41 @@ const trustOf = (cmd: string) => classifyCommand(cmd);
 
 test('every shape that reaches setup trust is classified as trust, with its target', () => {
   const shapes = [
-    'plangraph setup trust jira:ecowork',
-    '/usr/local/bin/plangraph setup trust jira:ecowork',
-    '~/.claude/plugins/plangraph/bin/plangraph setup trust jira:ecowork',
-    'node /opt/claude/plugins/cache/plangraph/src/entry.js setup trust jira:ecowork',
-    'node --no-warnings ./src/entry.js setup trust jira:ecowork',
-    'PLANGRAPH_CONFIG_DIR=/tmp/x plangraph setup trust jira:ecowork',
-    'env -i FOO=1 plangraph setup trust jira:ecowork',
-    'bash -c "plangraph setup trust jira:ecowork"',
-    "sh -c 'plangraph setup trust jira:ecowork'",
-    'bash -lc "cd /x && plangraph setup trust jira:ecowork"',
-    'zsh -c "eval \\"plangraph setup trust jira:ecowork\\""',
-    'eval "plangraph setup trust jira:ecowork"',
-    'cd /x && plangraph setup trust jira:ecowork',
-    'true; plangraph setup trust jira:ecowork',
-    'false || plangraph setup trust jira:ecowork',
-    'yes | plangraph setup trust jira:ecowork',
-    'echo hi\nplangraph setup trust jira:ecowork',
-    'plangraph setup trust jira:ecowork &',
-    '(plangraph setup trust jira:ecowork)',
-    '{ plangraph setup trust jira:ecowork; }',
-    'echo "$(plangraph setup trust jira:ecowork)"',
-    'echo `plangraph setup trust jira:ecowork`',
-    'npx plangraph setup trust jira:ecowork',
-    'sudo -E plangraph setup trust jira:ecowork',
-    'P=plangraph; $P setup trust jira:ecowork',
-    '"plan"graph setup trust jira:ecowork',
-    'plangraph --json setup trust jira:ecowork',
-    'plangraph setup trust --verbose jira:ecowork',
-    'echo jira:ecowork | xargs plangraph setup trust',
-    'bash <<EOF\nplangraph setup trust jira:ecowork\nEOF',
+    'plangraph setup trust jira:acmework',
+    '/usr/local/bin/plangraph setup trust jira:acmework',
+    '~/.claude/plugins/plangraph/bin/plangraph setup trust jira:acmework',
+    'node /opt/claude/plugins/cache/plangraph/src/entry.js setup trust jira:acmework',
+    'node --no-warnings ./src/entry.js setup trust jira:acmework',
+    'PLANGRAPH_CONFIG_DIR=/tmp/x plangraph setup trust jira:acmework',
+    'env -i FOO=1 plangraph setup trust jira:acmework',
+    'bash -c "plangraph setup trust jira:acmework"',
+    "sh -c 'plangraph setup trust jira:acmework'",
+    'bash -lc "cd /x && plangraph setup trust jira:acmework"',
+    'zsh -c "eval \\"plangraph setup trust jira:acmework\\""',
+    'eval "plangraph setup trust jira:acmework"',
+    'cd /x && plangraph setup trust jira:acmework',
+    'true; plangraph setup trust jira:acmework',
+    'false || plangraph setup trust jira:acmework',
+    'yes | plangraph setup trust jira:acmework',
+    'echo hi\nplangraph setup trust jira:acmework',
+    'plangraph setup trust jira:acmework &',
+    '(plangraph setup trust jira:acmework)',
+    '{ plangraph setup trust jira:acmework; }',
+    'echo "$(plangraph setup trust jira:acmework)"',
+    'echo `plangraph setup trust jira:acmework`',
+    'npx plangraph setup trust jira:acmework',
+    'sudo -E plangraph setup trust jira:acmework',
+    'P=plangraph; $P setup trust jira:acmework',
+    '"plan"graph setup trust jira:acmework',
+    'plangraph --json setup trust jira:acmework',
+    'plangraph setup trust --verbose jira:acmework',
+    'echo jira:acmework | xargs plangraph setup trust',
+    'bash <<EOF\nplangraph setup trust jira:acmework\nEOF',
   ];
   for (const s of shapes) {
     const c = trustOf(s);
     assert.equal(c.kind, 'trust', s);
-    if (!s.includes('xargs')) assert.equal(c.target, 'jira:ecowork', s);
+    if (!s.includes('xargs')) assert.equal(c.target, 'jira:acmework', s);
   }
 });
 
@@ -61,8 +61,8 @@ test('alias approval and connect are classified', () => {
   assert.deepEqual(trustOf('plangraph setup doctor --fix --alias acme'), { kind: 'approve-alias', alias: 'acme' });
   assert.deepEqual(trustOf('plangraph setup doctor --alias=acme --fix'), { kind: 'approve-alias', alias: 'acme' });
   assert.equal(trustOf('bash -c "plangraph setup doctor --fix --alias acme"').kind, 'approve-alias');
-  assert.deepEqual(trustOf('plangraph setup connect jira --host EcoWork.atlassian.net --alias work --jql x'), { kind: 'connect', target: 'jira:ecowork.atlassian.net', alias: 'work' });
-  assert.deepEqual(trustOf('plangraph setup connect jira:ecowork.atlassian.net'), { kind: 'connect' }, 'not a connect shape: asked, no site named');
+  assert.deepEqual(trustOf('plangraph setup connect jira --host AcmeWork.atlassian.net --alias work --jql x'), { kind: 'connect', target: 'jira:acmework.atlassian.net', alias: 'work', jql: 'x' });
+  assert.deepEqual(trustOf('plangraph setup connect jira:acmework.atlassian.net'), { kind: 'connect' }, 'not a connect shape: asked, no site named');
   assert.equal(trustOf('plangraph setup doctor').kind, 'none', 'doctor without --fix --alias');
   assert.equal(trustOf('plangraph setup doctor --fix').kind, 'none');
 });

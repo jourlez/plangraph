@@ -273,7 +273,7 @@ test('parity: the tool text is byte for byte the CLI output (golden fixture), er
   });
 });
 
-test('parity holds on errors and the stale policy: no index -> the CLI error lines; stale index -> the same STALE warning', async () => {
+test('parity holds on errors and the stale policy: no index -> the CLI error lines; stale index -> the same STALE refusal', async () => {
   const empty = path.join(BASE, 'empty'); fs.mkdirSync(empty); git(empty, 'init', '-q');
   const r1 = await session(lines(INIT, call(1, 'ticket', { key: 'T-1' })), { cwd: empty });
   assert.equal(r1.code, 0); assert.equal(r1.err, ''); // no plan directory: initialize succeeds with no tools; a tool call gets the fixed error result (test/mcp-tools.test.ts)
@@ -283,7 +283,7 @@ test('parity holds on errors and the stale policy: no index -> the CLI error lin
   adoptPlanDir(path.join(stale, '.plangraph'));
   const r2 = await session(lines(INIT, call(1, 'ticket', { key: 'T-7' })), { cwd: stale });
   const c2 = spawnSync(process.execPath, [BRAIN, 'ticket', 'T-7'], { cwd: stale, env: env(), encoding: 'utf8' });
-  assert.match(c2.stderr, /STALE/);
+  assert.match(c2.stderr, /index is stale/); assert.equal(c2.status, 4);
   assert.equal(byId(r2.msgs, 1).result.content[0].text, cliText(c2));
 });
 

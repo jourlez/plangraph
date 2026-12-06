@@ -34,6 +34,17 @@ test('status --ready names --limit, and status --ready --limit N is accepted and
   assert.equal(b.stdout.trim().split('\n').length, 31);
 });
 
+test('status --ready -v alone lifts the default 20-line cap (no --limit needed); an explicit --limit still wins', () => {
+  const d = project(60, undefined, 'v');
+  const a = run(d, ['status', '--ready', '-v']);
+  assert.equal(a.status, 0, a.stderr);
+  assert.equal(a.stdout.trim().split('\n').length, 60, 'every ready task is listed');
+  assert.doesNotMatch(a.stdout, /omitted/);
+  const b = run(d, ['status', '--ready', '-v', '--limit', '30']);
+  assert.equal(b.stdout.trim().split('\n').length, 31);
+  assert.match(b.stdout, /omitted 30, raise --limit/);
+});
+
 test('ticket on a plan epic prints no size (an epic groups tasks and carries none); a task keeps its points', () => {
   const d = project(0, [{ key: 'sp:a', title: 'epic', sp: 0 }, { key: 'sp:a/1', title: 'task', sp: 3 }], 'e');
   const epic = run(d, ['ticket', 'sp:a']);

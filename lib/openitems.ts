@@ -48,6 +48,12 @@ const ORDER = ['key', 'kind', 'owner', 'due_sprint', 'status', 'text', 'closed_a
 const oi = (config: OpenItemsConfig | null | undefined): NonNullable<OpenItemsConfig['open_items']> => (config || {}).open_items || {};
 const DEFAULT_RULE: OpenItemRule = { owner: 'ticket-owner', due: 'before_ticket_sprint' };
 const ruleFor = (config: OpenItemsConfig | null | undefined, kind: string): OpenItemRule => (oi(config).rules || []).find((r) => r.kind === kind) || oi(config).default_rule || DEFAULT_RULE;
+/** The kind of an item imported from a register document (`ingest register`); every other kind comes from findings or a person. */
+export const REGISTER_KIND = 'register';
+/** One definition of open: not closed (`ready`, `renderCompact`, the takeover gap list and every count read the same rule). */
+export const isOpen = (i: { status?: string | null }): boolean => i.status !== 'done';
+/** The open items, and how many of them came from a register document: the two numbers `record open-item` and the takeover gap list print. */
+export const openCounts = (items: readonly { kind?: unknown; status?: string | null }[]): { open: number; register: number } => { const o = items.filter(isOpen); return { open: o.length, register: o.filter((i) => i.kind === REGISTER_KIND).length }; };
 const idOf = (i: OpenItem): string => i.key + '|' + i.kind; // the closed-set format shared with src/commands/queries.ts (ready)
 // Collision-free identity for grouping and reconciling: a key or kind may itself contain '|' (findings.jsonl only requires strings).
 const uidOf = (i: { key: string; kind: string }): string => JSON.stringify([i.key, i.kind]);
@@ -105,13 +111,13 @@ export function registerItem(items: readonly OpenItem[], { key, kind, owner, due
 }
 export function closeItem(items: readonly OpenItem[], key: string, kind: string, { by = '', note = '', at, now = () => new Date() }: { by?: string; note?: string; at?: string; now?: () => Date } = {}): OpenItem[] {
   const i = items.findIndex((x) => x.key === key && x.kind === kind && x.status !== 'done');
-  if (i < 0) throw new Error(`closeItem: no open item ${key}|${kind}`);
+  if (i < 0) throw new Error(`no open item ${key}|${kind} to close`); // shown to the owner as it is (src/commands/openitems.ts): no function name in it
   const it: OpenItem = { ...items[i] as OpenItem, status: 'done', closed_at: at ?? isoDay(now()) }; if (by) it.closed_by = by; if (note) it.close_note = note; // i >= 0: tested above
   return items.map((x, j) => (j === i ? it : x));
 }
 export function reopenItem(items: readonly OpenItem[], key: string, kind: string): OpenItem[] {
   const i = items.findIndex((x) => x.key === key && x.kind === kind && x.status === 'done');
-  if (i < 0) throw new Error(`reopenItem: ${key}|${kind} is not closed`);
+  if (i < 0) throw new Error(`${key}|${kind} is not closed: there is no closed item of that key and kind`);
   const { closed_at, closed_by, close_note, ...rest } = items[i] as OpenItem; // i >= 0: tested above
   return items.map((x, j) => (j === i ? { ...rest, status: 'open' } : x));
 }
@@ -178,7 +184,8 @@ export function renderOpenItems(items: readonly OpenItem[], { byOwner = true }: 
 export function renderCompact(items: readonly OpenItem[], { me, currentSprint, limit = 5, maxChars = 480 }: { me?: string; currentSprint?: number; limit?: number; maxChars?: number } = {}): string | undefined { // undefined only when limit < 0 (the loop never runs)
   const open = items.filter((i) => i.status !== 'done').sort((a, b) => (me ? Number(b.owner === me) - Number(a.owner === me) : 0) || cmpWork(a, b));
   if (!open.length) return 'open items: 0';
-  const parts: string[] = []; if (me) parts.push(`${open.filter((i) => i.owner === me).length} yours`);
+  const parts: string[] = [], reg = openCounts(open).register; if (me) parts.push(`${open.filter((i) => i.owner === me).length} yours`);
+  if (reg) parts.push(`${reg} from register documents`); // a register's items are a subset of the open items: `takeover` counts those alone, so say which count this is
   const dues = open.map((i) => i.due_sprint).filter((d) => d != null), at = currentSprint ?? (dues.length ? Math.min(...dues) : null);
   if (at != null) parts.push(`due S${at}: ${open.filter((i) => i.due_sprint != null && i.due_sprint <= at).length}`);
   const head = `open items: ${open.length}` + (parts.length ? ` (${parts.join(', ')})` : '');

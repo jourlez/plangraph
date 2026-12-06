@@ -6,13 +6,14 @@
 // hook mints no token for a command the command would refuse before it spends the token.
 // Layering: lib/consent imports lib/jira/registry.ts (isAliasName, isEnvName). That module is pure (no fs, no network, no process); keep
 // it that way, or move the two name checks out of lib/jira.
+import crypto from 'node:crypto';
 import { canonicalTarget, REPO_RE } from '../fetch/trust.ts';
 import { isAliasName, isEnvName } from '../jira/registry.ts';
 
 /** The options of `setup connect` that decide where the credentials go (the query and the credential names do not). */
-export interface ConnectOptions { host?: unknown; alias?: unknown; repo?: unknown; space?: unknown }
-/** The canonical trust target and, for Jira, the alias name. */
-export interface ConnectSubject { target: string; alias?: string }
+export interface ConnectOptions { host?: unknown; alias?: unknown; repo?: unknown; space?: unknown; jql?: unknown }
+/** The canonical trust target and, for Jira, the alias name and the query: the token binds the query's own bytes (`jql`, trimmed), however the query reached the command (a quoted word of the command line, or the text of a `--jql-file`), so no shell quoting rule decides what was approved. */
+export interface ConnectSubject { target: string; alias?: string; jql?: string }
 
 const HOST_RE = /^[a-z0-9](?:[a-z0-9.-]{0,120}[a-z0-9])?(?::\d{1,5})?$/; // the registry's host shape (lib/jira/registry.ts)
 const SPACE_RE = /^\d{1,20}$/; // ingest fetch reads a numeric Confluence space id
@@ -26,18 +27,20 @@ function connectHost(sys: 'jira' | 'confluence', h: unknown): string | null {
 
 /** What `setup connect KIND` with these options approves, or null when a needed option is missing or malformed. */
 export function connectSubject(kind: unknown, o: ConnectOptions): ConnectSubject | null {
-  if (kind === 'jira') { const h = connectHost('jira', o.host); return h !== null && isAliasName(o.alias) ? { target: `jira:${h}`, alias: o.alias } : null; }
+  if (kind === 'jira') { const h = connectHost('jira', o.host); return h !== null && isAliasName(o.alias) ? { target: `jira:${h}`, alias: o.alias, ...(typeof o.jql === 'string' && o.jql.trim() !== '' ? { jql: o.jql.trim() } : {}) } : null; }
   if (kind === 'github') { const r = typeof o.repo === 'string' && REPO_RE.test(o.repo) && !o.repo.includes('..') ? canonicalTarget(`github:${o.repo}`) : null; return r === null ? null : { target: r }; }
   if (kind === 'confluence') { const h = connectHost('confluence', o.host); return h !== null && typeof o.space === 'string' && SPACE_RE.test(o.space) ? { target: `confluence:${h}/${o.space}` } : null; }
   return null;
 }
 
-/** The subject text of the consent action (`connect <subject>`): the target, then the alias when there is one. */
-export const connectBinding = (s: ConnectSubject): string => (s.alias === undefined ? s.target : `${s.target} ${s.alias}`);
+/** The query digest the token binds (SHA-256 of the query's UTF-8 bytes, 32 hex digits). */
+export const jqlDigest = (jql: string): string => crypto.createHash('sha256').update(jql, 'utf8').digest('hex').slice(0, 32);
+/** The subject text of the consent action (`connect <subject>`): the target, the alias when there is one, then `jql:<digest>` of the query when the subject carries one (Jira). */
+export const connectBinding = (s: ConnectSubject): string => `${s.alias === undefined ? s.target : `${s.target} ${s.alias}`}${s.jql === undefined ? '' : ` jql:${jqlDigest(s.jql)}`}`;
 
 /** The options each kind takes (besides --consent and the global ones). The command and the hook read this one table. */
-const CONNECT_ALLOWED: Readonly<Record<string, readonly string[]>> = Object.freeze({ jira: ['host', 'alias', 'jql', 'email-env', 'token-env'], github: ['repo'], confluence: ['host', 'space'] });
-export const CONNECT_OPTIONS: readonly string[] = Object.freeze(['host', 'alias', 'jql', 'email-env', 'token-env', 'repo', 'space']);
+const CONNECT_ALLOWED: Readonly<Record<string, readonly string[]>> = Object.freeze({ jira: ['host', 'alias', 'jql', 'jql-file', 'email-env', 'token-env'], github: ['repo'], confluence: ['host', 'space'] });
+export const CONNECT_OPTIONS: readonly string[] = Object.freeze(['host', 'alias', 'jql', 'jql-file', 'email-env', 'token-env', 'repo', 'space']);
 const MAX_JQL = 2000; // the registry keeps a field of at most 2000 characters (lib/jira/registry.ts)
 // Known token prefixes (Atlassian, GitHub, GitLab, Slack), a run of 32 or more hex digits, and long mixed-case strings with digits: a secret
 // pasted where a NAME belongs.
@@ -46,16 +49,19 @@ const looksSecret = (s: string): boolean => TOKEN_PREFIX.test(s) || /[0-9a-fA-F]
 
 /**
  * Why `setup connect KIND` would refuse these option values (one line that never echoes a value), or null. `o` holds the given options by
- * name (`host`, `jql`, `email-env`, ...). The checks are pure: the subject (connectSubject) and what needs the file system (the registry,
- * config.json, the git repository) are checked elsewhere.
+ * name (`host`, `jql`, `email-env`, ...); `jql` is the query TEXT, whether it was given as `--jql` or read from `--jql-file` by the caller (the
+ * command and the hook each read the file; `jql-file` itself is never in `o`: pass `jqlFile: true` to say the query came from one). The checks
+ * are pure: the subject (connectSubject) and what needs the file system (the registry, config.json, the git repository, the query file) are
+ * checked elsewhere.
  */
-export function connectProblem(kind: string, o: Readonly<Record<string, string | undefined>>): string | null {
+export function connectProblem(kind: string, o: Readonly<Record<string, string | undefined>>, opts: { jqlFile?: boolean } = {}): string | null {
   const allowed = Object.hasOwn(CONNECT_ALLOWED, kind) ? CONNECT_ALLOWED[kind] as readonly string[] : null;
   if (!allowed) return 'connect needs jira, github or confluence: plangraph setup connect jira --host H --jql QUERY --alias NAME';
   for (const k of CONNECT_OPTIONS) if (o[k] !== undefined && !allowed.includes(k)) return `connect ${kind} does not take --${k}`;
   if (kind !== 'jira') return null;
+  if (o['jql-file'] !== undefined) return 'connect jira takes --jql or --jql-file, not both'; // callers pass the resolved text as jql
   const jql = typeof o.jql === 'string' ? o.jql.trim() : '';
-  if (!jql) return 'connect jira needs --jql QUERY (a JQL filter such as "project = ABC"); the query is kept in your own registry, not in the repository';
+  if (!jql) return `connect jira needs --jql QUERY (a JQL filter such as "project = ABC") or --jql-file FILE${opts.jqlFile ? ' (the file holds no query)' : ''}; the query is kept in your own registry, not in the repository`;
   if (jql.length > MAX_JQL || /[\x00-\x1f\x7f]/.test(jql)) return `--jql: at most ${MAX_JQL} characters on one line`;
   if (/\border\s+by\b/i.test(jql)) return '--jql: give a filter without ORDER BY (ingest fetch orders the query itself)';
   const email = o['email-env'], token = o['token-env'];

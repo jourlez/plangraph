@@ -13,13 +13,15 @@ import { runFiles, runKinds } from '../../lib/store2/batches.ts';
 import { makeContext } from '../context.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { loadExtras } from '../../lib/extras.ts';
-import { readIdentityMap, identityQuestions as identityQuestionsOf, pairByActivity } from '../../lib/identity.ts';
+import { identityQuestions as identityQuestionsOf, pairByActivity } from '../../lib/identity.ts';
 import { readGitPeople, readGitActivity } from '../../lib/history/people.ts';
 import { slugOf, globRe } from '../../lib/graph/repo.ts';
 import { isShallow } from '../../lib/history/git.ts';
 import { MAP_BUDGET } from '../../lib/digest.ts';
 import { PlangraphError } from '../errors.ts';
-import { fenceBlock, needBrain, usage, writeState } from './shared.ts';
+import { fenceBlock, identityMapOf, needBrain, usage, writeState } from './shared.ts';
+import { openCounts } from '../../lib/openitems.ts';
+import { requirementCounts } from '../../lib/flow/rtm.ts';
 import { readConfig } from '../../lib/model.ts';
 import { readCensus, printCensus } from './census-io.ts';
 import { summarize } from '../../lib/ingest/census.ts';
@@ -133,7 +135,7 @@ function observedAssignees(dir: string): { list: { ref: string; display: string 
 function identityQuestions(ctx: Ctx): { id: string; text: string }[] {
   const git = Object.entries(readGitPeople(ctx.dir)).map(([ref, display]) => ({ ref, display }));
   const seen = observedAssignees(ctx.dir);
-  return identityQuestionsOf([...seen.list, ...git], openStore(ctx).readKind('person', { defaults: false }), readIdentityMap(ctx.dir), pairByActivity(readGitActivity(ctx.dir), seen.keys));
+  return identityQuestionsOf([...seen.list, ...git], openStore(ctx).readKind('person', { defaults: false }), identityMapOf(ctx), pairByActivity(readGitActivity(ctx.dir), seen.keys));
 }
 
 /** Rebuilds the census cache; a failure is recorded (skipped, step census) and the printed table is marked stale, never swallowed. */
@@ -357,19 +359,19 @@ async function coverageLabelsOf(ctx: Ctx, plans: readonly string[], cut: number)
 }
 
 /** Counts only, no document text: what the reading of the documents left over. */
-interface Counts { unaccounted: number; notMined: [string, number][]; errata: number; leads: number; openRegister: number; recentCriteria: number }
+interface Counts { unaccounted: number; notMined: [string, number][]; errata: number; leads: number; openRegister: number; openAll: number; recentCriteria: number }
 function countsOf(ctx: Ctx, rows: readonly CensusRow[] | undefined): Counts {
   const by = new Map<string, number>(); let unaccounted = 0;
   for (const r of rows ?? []) { if (r.role === 'unaccounted') unaccounted++; else if (DOC_ROLES.includes(r.role) && !r.mined) by.set(r.role, (by.get(r.role) ?? 0) + 1); }
   const notMined = [...by].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0])).slice(0, 5);
-  let errata = 0, leads = 0, openRegister = 0, recentCriteria = 0;
+  let errata = 0, leads = 0, openRegister = 0, openAll = 0, recentCriteria = 0;
   try { for (const n of openConflicts(ctx)) { if (n.origin === 'erratum') errata++; else leads++; } } catch { /* unreadable nodes: `check` reports them */ }
-  try { openRegister = openStore(ctx).readKind('openitem', { defaults: false }).filter((r) => r.kind === 'register' && r.status === 'open').length; } catch { /* no store */ }
+  try { const c = openCounts(openStore(ctx).readKind('openitem', { defaults: false }) as { kind?: unknown; status?: string | null }[]); openRegister = c.register; openAll = c.open; } catch { /* no store */ }
   try {
     const h = readHistory(ctx), since = new Date(ctx.now().getTime() - RECENT_DAYS * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
     if (h) for (const sp of Object.values(h.specs)) recentCriteria += changedSince(sp.criteria, since).length;
   } catch { /* no history cache */ }
-  return { unaccounted, notMined, errata, leads, openRegister, recentCriteria };
+  return { unaccounted, notMined, errata, leads, openRegister, openAll, recentCriteria };
 }
 
 /** Every unknown, one line each, sorted: nothing here is guessed. */
@@ -379,7 +381,7 @@ function gapReport(ctx: Ctx, state: Checkpoint, c: Counts): string[] {
   if (c.errata) gaps.push(`errata corrections open: ${c.errata}`);
   if (c.leads) gaps.push(`possible conflicts to review: ${c.leads}`);
   for (const k of state.skipped ?? []) if (k.step !== 'fetch' && k.step !== 'history' && k.reason !== 'shallow clone') gaps.push(`${k.step}: ${oneLine(k.reason, 200)}`); // caps, a documents key not written, a stale census: every cut is listed
-  if (c.openRegister) gaps.push(`open register items: ${c.openRegister}`);
+  if (c.openRegister) gaps.push(`open register items: ${c.openRegister}${c.openAll > c.openRegister ? ` (of ${c.openAll} open items; plangraph record open-item lists all of them)` : ''}`);
   if (c.recentCriteria) gaps.push(`criteria changed in the last ${RECENT_DAYS} days: ${c.recentCriteria}`);
   if (c.unaccounted) gaps.push(`unaccounted files: ${c.unaccounted}`);
   if (!hasCodeowners(ctx)) gaps.push('no CODEOWNERS');
@@ -396,8 +398,7 @@ function gapReport(ctx: Ctx, state: Checkpoint, c: Counts): string[] {
   if (x) {
     const unmapped = x.modules.filter((m) => m.authors.some((a) => a.person === 'other')).length;
     if (unmapped) gaps.push(`unmapped authors: ${unmapped} module(s) with commits by authors that map to no person`);
-    let rules = new Set<string>(); try { rules = new Set(openStore(ctx).readKind('requirement', { defaults: false }).filter((r) => r.scope === 'cross-cutting').map((r) => String(r.id))); } catch { /* no store */ } // a cross-cutting rule is not a criterion a task satisfies: it has its own line
-    const open = x.requirements.filter((q) => q.status !== 'dropped' && q.satisfiedBy.length === 0 && !rules.has(q.id)).length;
+    const open = requirementCounts(x.requirements).byState.find(([st]) => st === 'orphan')?.[1] ?? 0; // the orphan count `status` and `flow status` print
     if (open) gaps.push(`requirements without tasks: ${open}`);
     let files: string[] = []; try { files = ctx.git('ls-files').split('\n').filter(Boolean); } catch { /* no repository */ }
     const reqIds = new Set(x.requirements.map((q) => q.id)); // a decision that `affects` a criterion (ingest docs) is not a file glob

@@ -3,7 +3,7 @@
 // is written. Tracker text (the real assignee, status, sprint) is untrusted and is printed inside a fence, never on a finding line.
 import { ident, oneLine } from '../../lib/sanitize.ts';
 import { PlangraphError } from '../errors.ts';
-import { fenceBlock, usage, verbose } from './shared.ts';
+import { fenceBlock, identityMapOf, usage, verbose } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -15,13 +15,11 @@ async function driftInput(ctx: Ctx): Promise<import('../../lib/graph/drift.ts').
   const { DEFAULT_STALE_DAYS } = await import('../../lib/graph/drift.ts');
   const { closedStatuses } = await import('../../lib/ready.ts');
   const { isoDay } = await import('../../lib/clock.ts');
-  const { readIdentityMap } = await import('../../lib/identity.ts');
   const db = ctx.db();
   if (db.older) throw new PlangraphError('STALE', 'the index was built by an older plangraph', { hint: 'run `plangraph maintain build`' });
   const cfg = ctx.config() as { graph?: { stale_days?: unknown } }, sd = cfg.graph?.stale_days;
   const staleDays = Number.isSafeInteger(sd) && (sd as number) >= 0 ? (sd as number) : DEFAULT_STALE_DAYS;
-  let identities: ReturnType<typeof readIdentityMap>;
-  try { identities = readIdentityMap(ctx.dir); } catch (e) { if ((e as { code?: unknown }).code === 'DATA') throw new PlangraphError('DATA', (e as Error).message, { hint: 'fix or delete cache/identities.json' }); throw e; }
+  const identities = identityMapOf(ctx);
   const all = (sql: string) => db.all(sql) as never[];
   return {
     tickets: all('SELECT "key", jira_status, impl_status FROM ticket'),
@@ -75,8 +73,10 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   };
   if (!found.length) { ctx.io.out('no drift'); printCoverage(); printTrackerOnly(); return 0; }
   const cap = verbose(args) ? MAX_LINES_V : MAX_LINES, shown = found.slice(0, cap);
+  // the summary comes first: the output is bounded to 40 lines in all (src/cli.ts), so a line after a long list is a line nobody sees, and this one says how much is not listed
+  ctx.io.out(`${found.length} drift finding(s): ${Object.entries(counts).map(([c, n]) => `${c} ${n}`).join(', ')}${found.length > shown.length ? `; listing ${shown.length}, ${verbose(args) ? 'the most -v lists' : '-v lifts the cap'}, --json lists all` : ''}`);
   for (const f of shown) ctx.io.out(line(f));
-  if (found.length > shown.length) ctx.io.out(`truncated ${found.length - shown.length}, -v lifts the cap`);
+  if (counts.UNMAPPED_ASSIGNEE) ctx.io.out(`${counts.UNMAPPED_ASSIGNEE} UNMAPPED_ASSIGNEE: no mapping in cache/identities.json for the assignee (refs read jira:ALIAS:NAME, a mapping under another alias also counts); plangraph status --identities --propose lists them`);
   const bySys = new Map<string, string[]>();
   for (const f of shown) if (f.ext !== undefined) { const l = bySys.get(f.sys), t = `${oneLine(f.key, 120)} ${f.code} observed ${oneLine(f.ext, 200)}`; if (l) l.push(t); else bySys.set(f.sys, [t]); }
   for (const s of [...bySys.keys()].sort()) ctx.io.outBlock(fenceBlock(oneLine(s, 60), bySys.get(s) as string[]));

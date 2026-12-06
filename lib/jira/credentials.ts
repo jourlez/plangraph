@@ -50,7 +50,7 @@ export async function getCredentials({ env = {}, exec = execWith(env), platform 
 //   1. user-level registry entry for H (~/.config/plangraph/jira-sites.json, never committed): names of env vars, an op:// ref or a keychain service
 //   2. convention: env JIRA_EMAIL__TAG + JIRA_API_TOKEN__TAG (or JIRA_OP_REF__TAG) and keychain service `plangraph-jira:H`, TAG = H without .atlassian.net, upper-case
 //   3. the generic JIRA_* set, only when `allowGeneric` (src/jira-tenant.ts resolveTenant: scoped mode, the single PLANGRAPH_JIRA_DC_HOSTS host, a
-//      site pinned in PLANGRAPH_JIRA_SITES, or the tenant named in the user's own projects entry)
+//      site pinned in PLANGRAPH_JIRA_SITES, or the tenant named in the user's own approved alias)
 export const siteTag = (host: string): string => String(host).replace(/\.atlassian\.net$/i, '').toUpperCase().replace(/[^A-Z0-9]/g, '_');
 /** Credentials for one host. `source` of the result says where they came from (never the secret). */
 export async function getCredentialsFor(host: string, { env = {}, exec = execWith(env), platform = process.platform, registry = {}, allowGeneric = false }: { env?: Record<string, string | undefined>; exec?: Exec; platform?: string; registry?: Record<string, SiteEntry>; allowGeneric?: boolean } = {}): Promise<JiraCredentials> {

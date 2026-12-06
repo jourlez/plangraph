@@ -101,6 +101,7 @@ test('a spec-to-plan project traces from its criteria to flow status', async () 
   assert.equal(again[0], SUMMARY);
 
   // the traceability rows of `flow status`: one per criterion, the orphans are the criteria without a link.
+  ok(await run(root, ['maintain', 'build']), 'maintain build'); // ingest trace wrote links: the index is stale until rebuilt
   const status = ok(await run(root, ['flow', 'status']), 'flow status');
   const rows = status.map((l) => /^<untrusted [^>]*>(R-[0-9a-f]+)<\/untrusted> (\S+)/.exec(l)).filter((m) => m !== null).map((m) => ({ id: m[1], state: m[2] }));
   assert.equal(rows.length, CRITERIA, status.join('\n'));

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseSiteRegistry, isAliasName, ALIAS_RE } from '../lib/jira/registry.ts';
 
-const parse = (v: unknown) => { const r = parseSiteRegistry(typeof v === 'string' ? v : JSON.stringify(v)); return { reg: { ...r.reg }, projects: { ...r.projects }, aliases: { ...r.aliases }, problems: r.problems }; };
+const parse = (v: unknown) => { const r = parseSiteRegistry(typeof v === 'string' ? v : JSON.stringify(v)); return { reg: { ...r.reg }, legacyProjects: r.legacyProjects, aliases: { ...r.aliases }, problems: r.problems }; };
 const H64 = 'a'.repeat(64);
 
 test('alias names: the shape and the prototype-member refusal', () => {
@@ -17,7 +17,8 @@ test('alias names: the shape and the prototype-member refusal', () => {
 test('the result maps are null-prototype and invalid JSON is one problem', () => {
   const r = parseSiteRegistry('{nope');
   assert.deepEqual(r.problems, ['jira-sites.json is not valid JSON']);
-  for (const m of [r.reg, r.projects, r.aliases]) { assert.equal(Object.getPrototypeOf(m), null); assert.deepEqual(Object.keys(m), []); }
+  for (const m of [r.reg, r.aliases]) { assert.equal(Object.getPrototypeOf(m), null); assert.deepEqual(Object.keys(m), []); }
+  assert.deepEqual(r.legacyProjects, []);
   for (const text of ['null', '[]', '5', '"x"', '{}', '{"sites":null}', '{"sites":5}']) assert.deepEqual(parse(text).problems, ['jira-sites.json needs a "sites" object'], text);
 });
 
@@ -44,27 +45,22 @@ test('sites: host rule, credential fields, and their problems', () => {
   assert.deepEqual(Object.keys(parse({ sites: { 'a:1': { token_env: 'X' }, 'a:12345': { token_env: 'X' }, 'a:': { token_env: 'X' } } }).reg), ['a:1', 'a:12345']);
 });
 
-test('projects: absolute roots, known fields only, length cap, trailing slashes dropped', () => {
+test('projects: never read; only the absolute roots are listed (trailing slashes dropped) so a command can say the entry is not used', () => {
   const r = parse({ sites: {}, projects: {
-    '/work/repo/': { base_url: 'https://a.example', cloud_id: 'c', jql: 'project = X', sprint_field: 'customfield_1', auth: { mode: 'site-token' }, extra: 'dropped' },
-    '/w/two//': { auth: { mode: 'datacenter' } }, 'relative/path': { jql: 'x' }, '/nul\u0000': { jql: 'x' }, '/str': 'x', '/null': null, '/empty': {}, '/badauth': { auth: { mode: 'bogus' }, jql: '' },
-    '/long': { jql: 'j'.repeat(2000), base_url: 'b'.repeat(2001) }, '/auth-str': { auth: 'scoped' },
+    '/work/repo/': { base_url: 'https://a.example', cloud_id: 'c', jql: 'project = X' }, '/w/two//': { auth: { mode: 'datacenter' } }, '/': {},
+    'relative/path': { jql: 'x' }, '/nul\u0000': { jql: 'x' }, '/str': 'x', '/null': null,
   } });
-  assert.deepEqual(r.projects, {
-    '/work/repo': { base_url: 'https://a.example', cloud_id: 'c', jql: 'project = X', sprint_field: 'customfield_1', auth: { mode: 'site-token' } },
-    '/w/two': { auth: { mode: 'datacenter' } }, '/long': { jql: 'j'.repeat(2000) },
-  });
-  assert.deepEqual(r.problems, [
-    'project relative/path: needs an absolute path and an object', 'project /nul: needs an absolute path and an object', 'project /str: needs an absolute path and an object', 'project /null: needs an absolute path and an object',
-    'project /empty: no usable field', 'project /badauth: no usable field', 'project /auth-str: no usable field',
-  ]);
-  assert.deepEqual(r.reg, {});
+  assert.deepEqual(r.legacyProjects, ['/work/repo', '/w/two', '/', '/str', '/null']);
+  assert.deepEqual(r.problems, [], 'an old entry is not a problem of the file, and none of its fields is parsed');
+  assert.deepEqual(r.reg, {}); assert.deepEqual(r.aliases, {});
+  for (const bad of [[], 'x', 5, null]) assert.deepEqual(parse({ sites: {}, projects: bad }).legacyProjects, []);
 });
 
 test('projects or aliases alone make the registry valid without a sites object', () => {
   assert.deepEqual(parse({ projects: { '/r': { jql: 'x' } } }).problems, []);
   assert.deepEqual(parse({ aliases: { work: { cloud_id: 'c' } } }).problems, []);
-  assert.deepEqual(parse({ projects: { '/r': 5 } }).problems, ['project /r: needs an absolute path and an object', 'jira-sites.json needs a "sites" object']);
+  assert.deepEqual(parse({ projects: { '/r': 5 } }).problems, []);
+  assert.deepEqual(parse({ projects: {} }).problems, ['jira-sites.json needs a "sites" object']);
 });
 
 test('aliases: name rule, tenant fields, credentials, repos, and the first bad field kept as `invalid`', () => {
@@ -101,17 +97,12 @@ test('aliases: name rule, tenant fields, credentials, repos, and the first bad f
   assert.deepEqual(parse({ sites: {}, aliases: 'x' }).problems, []);
 });
 
-test('the name of a bad alias or project is cut to one short line', () => {
+test('the name of a bad alias is cut to one short line', () => {
   const long = 'x'.repeat(100);
   assert.deepEqual(parse({ sites: {}, aliases: { [long.toUpperCase()]: { cloud_id: 'c' } } }).problems, [`alias ${'X'.repeat(40)}…[+60 chars]: the name must match ALIAS_RE ${ALIAS_RE.source}`]);
 });
 
-test('the name of a bad project or site is cut to 60 characters', () => {
-  const long = (c: string) => c.repeat(100);
-  const r = parse({ sites: { [`${long('x')}`]: 5 }, projects: { [`relative-${long('p')}`]: { jql: 'x' }, [`/${long('q')}`]: {} } });
-  assert.deepEqual(r.problems, [
-    `project relative-${'p'.repeat(51)}\u2026[+${109 - 60} chars]: needs an absolute path and an object`,
-    `project /${'q'.repeat(59)}\u2026[+${101 - 60} chars]: no usable field`,
-    `site ${'x'.repeat(60)}\u2026[+40 chars]: bad host or entry`,
-  ]);
+test('the name of a bad site is cut to 60 characters', () => {
+  const r = parse({ sites: { [`${'x'.repeat(100)}`]: 5 } });
+  assert.deepEqual(r.problems, [`site ${'x'.repeat(60)}\u2026[+40 chars]: bad host or entry`]);
 });

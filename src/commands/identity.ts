@@ -2,7 +2,7 @@
 // names (cache/git-people.json) against plan people and prints suggestions (writes nothing). What matches no plan person is paired by name across the
 // trackers and git into proposed new people (lib/identity.ts pairObserved). `list` prints the local map (cache/identities.json). Tracker and git text is untrusted: printed fenced.
 import { oneLine } from '../../lib/sanitize.ts';
-import { proposeIdentities, matchIdentity, deriveGroups, pairByActivity } from '../../lib/identity.ts';
+import { resolve, proposeIdentities, matchIdentity, deriveGroups, pairByActivity } from '../../lib/identity.ts';
 import { readGitPeople, readGitActivity } from '../../lib/history/people.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { PlangraphError } from '../errors.ts';
@@ -41,7 +41,7 @@ function identity(ctx: Ctx, args: Args<{ sys?: string }>): number {
   const map = identityMapOf(ctx);
   const git = Object.entries(readGitPeople(ctx.dir)).filter(([sys]) => args.values.sys === undefined || sys === args.values.sys || sys.startsWith(`${args.values.sys}:`)).map(([ref, display]) => ({ ref, display }));
   const seen = observed(ctx, args.values.sys), links = pairByActivity(readGitActivity(ctx.dir), seen.keys);
-  const obs = [...seen.list, ...git].filter((o) => map.byRef[o.ref] === undefined);
+  const obs = [...seen.list, ...git].filter((o) => resolve(map, o.ref, o.display) === null);
   const props = proposeIdentities(obs, people), got = new Set(props.map((p) => p.ref));
   const ambiguous = obs.filter((o) => !got.has(o.ref) && (matchIdentity(o.display, people)?.persons.length ?? 0) > 1);
   // an assignee or git author that matches no plan person (a repository that names no people yet) is paired by name into a proposed new person; the

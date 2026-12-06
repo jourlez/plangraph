@@ -5,7 +5,7 @@
 import { sanitizeText, guardOutput } from '../lib/sanitize.ts';
 import { FormatError } from '../lib/store.ts';
 
-export const EXIT = Object.freeze({ OK: 0, NOT_OK: 1, USAGE: 2, DATA: 2, NO_INDEX: 2, NO_PLANGRAPH: 2, STALE: 2, ENV: 3, REFUSED: 4, UNKNOWN: 5, ABORTED: 5, VERIFY_FAILED: 6 });
+export const EXIT = Object.freeze({ OK: 0, NOT_OK: 1, USAGE: 2, DATA: 2, NO_INDEX: 2, NO_PLANGRAPH: 2, STALE: 4, ENV: 3, REFUSED: 4, UNKNOWN: 5, ABORTED: 5, VERIFY_FAILED: 6 });
 const EXIT_BY_CODE = new Map(Object.entries(EXIT)); // Map: a code such as "constructor" can never hit a prototype member
 
 /** What each exit code of `plangraph` means, in the order `plangraph explain` prints it (6 is the solver's, bin/plangraph-solve; plangraph never returns it). */
@@ -90,11 +90,16 @@ const RETIRED: Readonly<Record<string, string>> = Object.freeze({
 export function retiredCommand(name: unknown): string | null {
   return typeof name === 'string' && Object.hasOwn(RETIRED, name) ? `${name} ${RETIRED[name]}` : null;
 }
+/** The registered command a retired 1.x name became (the first `plangraph WORD` of its table entry: `ready` is now `ticket`, `sync` is now `check`), or null for any other name. */
+export function retiredHome(name: unknown): string | null {
+  const gone = retiredCommand(name);
+  return gone === null ? null : /plangraph ([a-z]+)/.exec(gone)?.[1] ?? null;
+}
 /** The usage error for a retired name: the answer, and a try: line that explains the command it became. Null for any other name. */
 export function retiredError(name: unknown): PlangraphError | null {
   const gone = retiredCommand(name);
   if (gone === null) return null;
-  const home = /plangraph ([a-z]+)/.exec(gone)?.[1]; // every table entry names its new home as `plangraph WORD ...`
+  const home = retiredHome(name); // every table entry names its new home as `plangraph WORD ...`
   return new PlangraphError('USAGE', gone, home ? { hint: `\`plangraph explain ${home}\`` } : {});
 }
 

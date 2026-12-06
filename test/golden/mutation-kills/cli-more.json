@@ -366,7 +366,7 @@
    ]
   },
   "open-items newer forecast": {
-   "code": 0,
+   "code": 4,
    "out": [
     "FORECAST [REFUSED n=0] plan 36 pts: no probability: insufficient history"
    ],
@@ -375,7 +375,7 @@
    ]
   },
   "open-items newer forecast --if-present": {
-   "code": 0,
+   "code": 4,
    "out": [
     "FORECAST [REFUSED n=0] plan 36 pts: no probability: insufficient history"
    ],

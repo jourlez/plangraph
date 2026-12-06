@@ -1,5 +1,5 @@
 $ plangraph forecast
-exit: 0
+exit: 4
 --- stdout
 FORECAST [REFUSED n=0] plan 120 pts: no probability: insufficient history
 --- stderr

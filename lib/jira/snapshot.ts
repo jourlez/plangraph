@@ -215,6 +215,43 @@ export function importIssues(previous: Snapshot | null | undefined, input: RawIm
   return { snapshot, imported, dropped, changedKeys, summary: `imported ${imported} issue(s) (changed ${changedKeys.length}, dropped ${dropped}); snapshot now ${issues.length} issues, partial, hash ${(meta.content_hash as string).slice(0, 6)}` }; // set two lines above
 }
 
+/** A normalized issue of a snapshot file read again: the file is the user's, so every field is checked (key of the Jira shape, text as strings, links
+ *  with a key and a direction, sprints with a numeric id, finite story points); anything else is dropped. */
+function snapshotIssue(x: unknown): JiraIssue | null {
+  const isObj = (o: unknown): o is Record<string, unknown> => o !== null && typeof o === 'object' && !Array.isArray(o);
+  if (!isObj(x) || typeof x.key !== 'string' || !KEY_RE.test(x.key)) return null;
+  const links: JiraLink[] = (Array.isArray(x.issuelinks) ? x.issuelinks : []).filter((l): l is Record<string, unknown> => isObj(l) && typeof l.key === 'string' && KEY_RE.test(l.key) && (l.dir === 'in' || l.dir === 'out') && typeof l.rel === 'string')
+    .map((l) => ({ key: l.key as string, type: oneLine(str(l.type), 80), dir: l.dir as 'in' | 'out', rel: oneLine(str(l.rel), 80) }));
+  const it: JiraIssue = { key: x.key, summary: sanitizeText(str(x.summary), { max: 300 }), status: oneLine(str(x.status), 80), assignee: sanitizeText(str(x.assignee), { max: 300 }), updated: str(x.updated), resolutiondate: str(x.resolutiondate), issuelinks: links };
+  if (Array.isArray(x.sprint)) it.sprint = x.sprint.filter((p): p is Record<string, unknown> => isObj(p) && Number.isSafeInteger(p.id)).slice(-MAX_SPRINTS).map((p) => ({ id: p.id as number, name: oneLine(str(p.name), 80), state: oneLine(str(p.state), 20) }));
+  if (typeof x.story_points === 'number' && Number.isFinite(x.story_points)) it.story_points = x.story_points;
+  return it;
+}
+/** Another snapshot (what `ingest jira pull --out` wrote, read from a file) merged into `previous`, as importIssues merges issue JSON: a newer
+ *  copy never gives way to an older one, and what the incoming issue does not carry (its sprint, its story points) stays as known. Partial. */
+export function importSnapshot(previous: Snapshot | null | undefined, incoming: { issues?: unknown }, { now = () => new Date() }: { now?: () => Date } = {}): ImportResult {
+  const prev = previous && Array.isArray(previous.issues) ? previous : null;
+  const merged = new Map<string, JiraIssue>((prev ? prev.issues : []).map((i) => [i.key, i]));
+  const changedKeys: string[] = []; let dropped = 0, imported = 0;
+  for (const raw of Array.isArray(incoming.issues) ? incoming.issues : []) {
+    const it = snapshotIssue(raw);
+    if (!it) { dropped++; continue; }
+    imported++;
+    const old = merged.get(it.key);
+    if (old) {
+      if (it.sprint === undefined && old.sprint !== undefined) it.sprint = old.sprint;
+      if (it.story_points === undefined && old.story_points !== undefined) it.story_points = old.story_points;
+      if (it.updated && old.updated && it.updated < old.updated) continue;
+    }
+    if (!old || !same(it, old)) changedKeys.push(it.key);
+    merged.set(it.key, it);
+  }
+  const issues = [...merged.values()].sort((a, b) => cmp(a.key, b.key));
+  const meta: SnapshotMeta = { ...(prev ? prev.meta : {}), source: 'import', imported_at: now().toISOString(), received_count: issues.length, complete: false, pull: 'import', content_hash: hash(issues) };
+  changedKeys.sort();
+  return { snapshot: { schema: SCHEMA, meta, issues }, imported, dropped, changedKeys, summary: `imported ${imported} issue(s) (changed ${changedKeys.length}, dropped ${dropped}); snapshot now ${issues.length} issues, partial, hash ${(meta.content_hash as string).slice(0, 6)}` };
+}
+
 // merge-friendly serialization: line 1 = {schema, meta}, then one issue per line sorted by key
 export const snapshotToJsonl = (s: Snapshot): string => [JSON.stringify({ schema: s.schema, meta: s.meta }), ...s.issues.map((i) => JSON.stringify(i))].join('\n') + '\n';
 export function parseSnapshotJsonl(text: string): Snapshot {

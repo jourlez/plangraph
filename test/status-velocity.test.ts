@@ -15,7 +15,7 @@ before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pla
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 type F = { status: string; sprint_name?: string; sprint_state?: string; story_points?: string };
-const obs = (xid: string, f: F) => ({ sys: 'jira:eco', xid, type: 'ticket', fields: { summary: `about ${xid}`, ...f }, links: [], fp: Buffer.from(xid).toString('hex').padEnd(16, '0').slice(0, 16), seen: '2026-12-04' });
+const obs = (xid: string, f: F) => ({ sys: 'jira:alpha', xid, type: 'ticket', fields: { summary: `about ${xid}`, ...f }, links: [], fp: Buffer.from(xid).toString('hex').padEnd(16, '0').slice(0, 16), seen: '2026-12-04' });
 function project(rows: object[] | null): string {
   const d = path.join(BASE, `r${++n}`); fs.mkdirSync(d); execFileSync('git', ['init', '-q'], { cwd: d, env: env() });
   assert.equal(run(d, ['setup', 'init']).status, 0);
@@ -81,4 +81,32 @@ test('closed sprints with nothing finished in them say so (exit 1), and a config
   const ok = run(d, ['status', '--velocity']);
   assert.equal(ok.status, 0, ok.stderr);
   assert.match(ok.stdout, /^S7: 1 done, 2.5 pts$/m);
+});
+
+// A Jira alias is a local label for a site (docs/JIRA.md): after a rename, or with a second alias, the cache holds the same keys under both labels.
+// A ticket is one ticket, not two: the velocity and the history derived from it count each key once, from its newest observation.
+const under = (sys: string, xid: string, f: F & { updated?: string }, seen = '2026-12-04') => ({ ...obs(xid, f), sys, seen });
+test('a key fetched under two aliases counts once in the velocity, from the observation whose ticket was updated last', () => {
+  const alpha = (xid: string, f: F & { updated?: string }) => under('jira:alpha', xid, f), nug = (xid: string, f: F & { updated?: string }) => under('jira:beta', xid, f);
+  const d = project([
+    alpha('E-1', { ...done('Team Sprint 1', 'closed', '3'), updated: '2026-01-01T00:00:00.000+0000' }), nug('E-1', { ...done('Team Sprint 1', 'closed', '3'), updated: '2026-01-01T00:00:00.000+0000' }),
+    alpha('E-2', { ...done('Team Sprint 1', 'closed', '2'), updated: '2026-01-01T00:00:00.000+0000' }), nug('E-2', { status: 'In Progress', sprint_name: 'Team Sprint 1', sprint_state: 'closed', story_points: '2', updated: '2026-02-01T00:00:00.000+0000' }),
+    alpha('E-3', { ...done('Team Sprint 2', 'closed', '5'), updated: '2026-03-01T00:00:00.000+0000' }),
+  ]);
+  const r = run(d, ['status', '--velocity']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^S1: 1 done, 3 pts$/m, 'E-1 once, E-2 reopened in the newer copy');
+  assert.match(r.stdout, /^S2: 1 done, 5 pts$/m, 'a key seen under one alias only still counts');
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
+  const h = run(d, ['record', 'history']);
+  assert.match(h.stdout, /^S1: planned 5, done 3 \(tracker\)$/m, 'record history reads the same tickets');
+});
+
+test('two sites of one provider are not merged by name: a github pull request number under two repositories is two pull requests', () => {
+  const gh = (sys: string) => ({ sys, xid: '1', type: 'x-github.pr', fields: { status: 'Done', sprint_name: 'Team Sprint 1', sprint_state: 'closed' }, links: [], fp: '0000000000000001', seen: '2026-12-04' });
+  const d = project(null);
+  fs.mkdirSync(path.join(d, '.plangraph/cache'), { recursive: true });
+  fs.writeFileSync(path.join(d, '.plangraph/cache/github.jsonl'), `${[gh('github:a/x'), gh('github:b/y')].map((r) => JSON.stringify(r)).join('\n')}\n`);
+  const r = run(d, ['status', '--velocity']);
+  assert.match(r.stdout, /^S1: 2 done/m);
 });

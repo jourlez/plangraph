@@ -11,7 +11,7 @@ import { PlangraphError } from '../errors.ts';
 import { INDEX_FILE } from '../db.ts';
 import { reach } from '../../lib/graph/views.ts';
 import { trackerDoneOpen, trackerDoneText } from './sync.ts';
-import { CUR, MAX_DATA, capOf, dbFile, rel, verbose, isPlaced, needBrain, usage, dataError, readJsonInput, modelFromDb, readItems, loadJiraSnap, identityMapOf, precheckTargets, writeState, fenceBlock, fencedList, nextCommand, nextList, dataText } from './shared.ts';
+import { CUR, MAX_DATA, capOf, dbFile, rel, verbose, isPlaced, needBrain, usage, dataError, readJsonInput, modelFromDb, tolerant, readItems, loadJiraSnap, identityMapOf, precheckTargets, writeState, fenceBlock, fencedList, nextCommand, nextList, dataText } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import { openConflicts, conflictLines } from './conflicts-io.ts';
@@ -79,7 +79,7 @@ function trackerOf(ctx: Ctx, d: IndexHandle, key: string): string | null {
   const fx = f && typeof f === 'object' ? f as { status?: unknown; assignee?: unknown; sprint_name?: unknown; sprint_state?: unknown } : {};
   const status = typeof fx.status === 'string' && fx.status ? oneLine(fx.status, 40) : '', who = typeof fx.assignee === 'string' && fx.assignee.trim() ? fx.assignee.trim() : '';
   let person: string | null = null; // a malformed identity map must not break a ticket query: no person is shown
-  try { person = who ? resolveIdentity(identityMapOf(ctx), `${String(o.sys)}:${who}`) : null; } catch { person = null; }
+  try { person = who ? resolveIdentity(identityMapOf(ctx), `${String(o.sys)}:${who}`, who) : null; } catch { person = null; }
   const sp = typeof fx.sprint_name === 'string' && fx.sprint_name ? `, ${oneLine(fx.sprint_name, 60)}${typeof fx.sprint_state === 'string' && fx.sprint_state ? ` (${oneLine(fx.sprint_state, 20)})` : ''}` : '';
   return `tracker ${oneLine(xid, 40)}${status ? ` ${status}` : ''}${who ? `, ${oneLine(who, 60)}${person ? ` (${oneLine(person, 60)})` : ''}` : ', unassigned'}${sp}`;
 }
@@ -304,9 +304,10 @@ function rules(ctx: Ctx, args: Args<RulesValues>): Promise<number> | number {
 // when it holds a free ticket with story points.
 // --quiet (the optional pre-commit git hook): nothing is printed when the plan passes; a failure prints everything.
 async function check(ctx: Ctx, args: Args<{ quiet?: boolean }>): Promise<number> {
-  if (!args.values.quiet) return checkBody(ctx);
+  const lots = verbose(args as Args);
+  if (!args.values.quiet) return checkBody(ctx, lots);
   const held: string[] = [];
-  const code = await checkBody({ ...ctx, io: { ...ctx.io, out: (l: string) => { held.push(l); }, data: () => {} } } as Ctx);
+  const code = await checkBody({ ...ctx, io: { ...ctx.io, out: (l: string) => { held.push(l); }, data: () => {} } } as Ctx, lots);
   if (code !== 0) for (const l of held) ctx.io.out(l);
   return code;
 }
@@ -333,7 +334,7 @@ async function censusLines(ctx: Ctx): Promise<{ lines: string[]; fail: boolean; 
   if (Object.keys(unmentioned).length) lines.push(`census: files no criterion, task or decision names: ${Object.entries(unmentioned).map(([r, n]) => `${r} ${n}`).join(', ')}`);
   return { lines, fail: s.unaccounted.length > 0 || added + removed > 0, summary: { unaccounted: s.unaccounted.length, added, removed, unmentioned } };
 }
-async function checkBody(ctx: Ctx): Promise<number> {
+async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   // the damaged files first: a file the model cannot load is named here before the load stops the check
   const { storeProblems, renderStoreProblem } = await import('../../lib/store2/check.ts'), sv = storeProblems(ctx.dir); // node and batch files: one line each, file and line
   for (const x of sv) ctx.io.out(oneLine(renderStoreProblem(x), 500));
@@ -342,10 +343,11 @@ async function checkBody(ctx: Ctx): Promise<number> {
   const sched = new Map((d.all(`SELECT key,owner,sprint FROM schedule WHERE ${CUR}`) as PlaceRow[]).map((r) => [r.key, r])); // the columns this SELECT names
   const sp = new Map((d.all('SELECT key,sp FROM ticket') as Array<{ key: string; sp: number | null }>).map((r) => [r.key, r.sp])); // the columns this SELECT names
   const edges = (d.all('SELECT consumer,producer,kind FROM edge') as EdgeRow[]).filter((e) => !skip.has(e.kind)); // the columns this SELECT names
-  let viol = 0; const load = new Map<string, number>(), withFree = new Set<string>();
+  let viol = 0; const load = new Map<string, number>(), withFree = new Set<string>(), broken: string[] = []; // broken: one line per strict-rule violation, for -v and --json
   for (const [k, s] of sched) { const id = `${s.owner}|${s.sprint}`; load.set(id, (load.get(id) || 0) + (sp.get(k) || 0)); if ((sp.get(k) || 0) > 0 && model.tickets.has(k) && !frozen(k)) withFree.add(id); }
-  for (const e of edges) { const c = sched.get(e.consumer), p = sched.get(e.producer); if (!c || !p || !F.linkBinds(model, frozen, e.consumer, e.producer)) continue; if (p.owner === c.owner ? p.sprint > c.sprint : p.sprint >= c.sprint) viol++; }
-  const over = [...load].filter(([k, v]) => withFree.has(k) && v > capOf(cfg, k.split('|')[0] as string)).length; // split always returns at least one item
+  for (const e of edges) { const c = sched.get(e.consumer), p = sched.get(e.producer); if (!c || !p || !F.linkBinds(model, frozen, e.consumer, e.producer)) continue; if (p.owner === c.owner ? p.sprint > c.sprint : p.sprint >= c.sprint) { viol++; broken.push(`STRICT_RULE ${w(e.consumer, 80)} (${w(c.owner, 60)} S${c.sprint}) needs ${w(e.producer, 80)} (${w(p.owner, 60)} S${p.sprint}) (${p.owner === c.owner ? 'same owner: the producer is in a later sprint' : 'other owner: the producer is not in an earlier sprint'})`); } }
+  const overRows = [...load].filter(([k, v]) => withFree.has(k) && v > capOf(cfg, k.split('|')[0] as string)).sort((a, b) => (a[0] < b[0] ? -1 : 1)), over = overRows.length; // split always returns at least one item
+  const overLines = overRows.map(([k, v]) => { const [o, sp] = k.split('|') as [string, string]; return `OVER_CAP ${w(o, 60)} S${sp}: ${v} points, cap ${capOf(cfg, o)}`; });
   const ind = (new Map([...sched.keys()].map((k) => [k, 0])) as Dense<string, number>), adj = (new Map([...sched.keys()].map((k) => [k, []])) as Dense<string, string[]>); // read after has(), or with its own keys
   for (const e of edges) if (ind.has(e.consumer) && ind.has(e.producer)) { ind.set(e.consumer, ind.get(e.consumer) + 1); adj.get(e.producer).push(e.consumer); }
   const q = [...ind].filter(([, v]) => v === 0).map((x) => x[0]); let seen = 0;
@@ -373,7 +375,12 @@ async function checkBody(ctx: Ctx): Promise<number> {
   if (!over && unsizedSched) ctx.io.out(`capacity not checked: ${unsizedSched} tickets have no size`);
   const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail ? 1 : 0;
   ctx.io.out(`scheduled ${sched.size} of ${total} tickets${sched.size ? '' : ': run record schedule tracker or ingest plan --owner O --sprint N'} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
-  ctx.io.data?.({ tickets: sched.size, links: edges.length, violations: viol, overCap: over, loopFree, lastSprint, unplaced, ...(gv.length ? { integrity: gv.map(renderViolation) } : {}), ...(sv.length ? { store: sv.map(renderStoreProblem) } : {}), ...(cn.summary ? { census: cn.summary } : {}) }, { next: unplaced ? ['plangraph check --independent'] : [] });
+  { // the two counts name no ticket or person: -v lists them (bounded), and without -v one line says so
+    const shown = lots ? 200 : 0, more = (all: string[]): string[] => (all.length > shown ? [`... ${all.length - shown} more (the first ${shown} are listed)`] : []);
+    if (lots) for (const l of [...broken.slice(0, shown), ...more(broken), ...overLines.slice(0, shown), ...more(overLines)]) ctx.io.out(l);
+    else if (viol || over) ctx.io.out(`detail: plangraph check -v lists ${[viol ? `the ${viol} strict-rule violation${viol === 1 ? '' : 's'}` : '', over ? `the ${over} person-sprint${over === 1 ? '' : 's'} over cap` : ''].filter(Boolean).join(' and ')}`);
+  }
+  ctx.io.data?.({ tickets: sched.size, links: edges.length, violations: viol, overCap: over, ...(viol ? { violationList: broken.slice(0, 200) } : {}), ...(over ? { overCapList: overLines.slice(0, 200) } : {}), loopFree, lastSprint, unplaced, ...(gv.length ? { integrity: gv.map(renderViolation) } : {}), ...(sv.length ? { store: sv.map(renderStoreProblem) } : {}), ...(cn.summary ? { census: cn.summary } : {}) }, { next: unplaced ? ['plangraph check --independent'] : [] });
   return code; // CI fails on any violation, and on any unplaced ticket (verify exits 1 on UNPLACED too)
 }
 
@@ -563,10 +570,10 @@ async function cardBody(ctx: Ctx, args: Args<{ write?: boolean; line?: boolean; 
   if (args.values.line) return cardLine(ctx);
   const file = dbFile(ctx);
   if (args.values['if-present'] && !fs.existsSync(file)) { const l = await firstUseLine(ctx); if (l) ctx.io.out(l); return 0; }
-  const R = await import('../../lib/render.ts'), model = modelFromDb(ctx);
+  const R = await import('../../lib/render.ts'), tolerantCtx = tolerant(ctx), model = modelFromDb(tolerantCtx); // the card is the one reader that answers from a stale index (it says STALE itself)
   // Cache-stable: identity is the source fingerprint of the text, STALE comes only from the fingerprint check of ctx.db() (content, not
   // modification times or a clock), so the same data prints the same bytes; in hook mode (--if-present) the card text itself says STALE.
-  const h = ctx.db(), meta = { fp: h.fingerprint, stale: Boolean(h.stale), dir: rel(ctx, ctx.dir), problems: (await import('../../lib/store2/check.ts')).problemFiles(ctx.dir) };
+  const h = tolerantCtx.db(), meta = { fp: h.fingerprint, stale: Boolean(h.stale), dir: rel(ctx, ctx.dir), problems: (await import('../../lib/store2/check.ts')).problemFiles(ctx.dir) };
   const text = `${R.renderCard(model, meta)}\n`;
   if (args.values.write) {
     const dst = path.join(ctx.dir, 'CARD.md');

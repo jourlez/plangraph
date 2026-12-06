@@ -9,8 +9,7 @@ import { oneLine, ident } from '../../lib/sanitize.ts';
 import { isoDay } from '../../lib/clock.ts';
 import { assertInside, writeAtomicSafe } from '../../lib/fsafe.ts';
 import { canonFile } from '../../lib/store.ts';
-import { parseSnapshotJsonl } from '../../lib/tracker.ts';
-import { dataError, needBrain, precheckTargets, readJsonInput, refuseWrite, usage } from './shared.ts';
+import { dataError, needBrain, precheckTargets, readJiraInput, readJsonInput, refuseWrite, usage } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import type { Observation, ObsRow } from '../../lib/graph/provider.ts';
@@ -30,28 +29,6 @@ function ignoreCache(ctx: Ctx): void {
   const eol = old?.includes('\r\n') ? '\r\n' : '\n';
   const next = old === null ? `${IGNORE}\n` : `${old}${old === '' || old.endsWith('\n') ? '' : eol}${IGNORE}${eol}`;
   try { writeAtomicSafe(gi, next, { root: ctx.root }); } catch (e) { refuseWrite(e); }
-}
-
-/** A Jira input of `ingest saved`: issue JSON (an export, the connector's result, one issue), or the snapshot JSONL that `ingest jira pull --out`
- *  and `ingest jira import --out` write (line 1 {schema, meta}, then one issue per line), read as {schema, meta, issues}. The fetch cache
- *  (cache/jira.jsonl, one observation per line) is refused: it already is what this command writes. */
-function readJiraInput(file: string, max: number): unknown {
-  const shown = oneLine(path.basename(String(file)), 80);
-  let text: string;
-  try { text = readCapped(file, max); } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'TOO_LARGE') throw dataError(`input file ${shown} is too large`);
-    throw dataError(`cannot read input file ${shown}`, 'check the path');
-  }
-  text = text.replace(/^\uFEFF/, '');
-  let first: unknown = null; // by the first line: a snapshot or the cache is JSONL, and one line of it is also one JSON value
-  try { first = JSON.parse(text.split('\n', 1)[0] ?? ''); } catch { /* a JSON document over several lines */ }
-  const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
-  if (isObj(first) && first.schema === 1 && isObj(first.meta)) {
-    try { const s = parseSnapshotJsonl(text); return { schema: s.schema, meta: s.meta, issues: s.issues }; } catch { throw dataError(`input file ${shown} is a damaged Jira snapshot`, 'write it again with plangraph ingest jira pull --out FILE'); }
-  }
-  if (isObj(first) && typeof first.sys === 'string' && typeof first.xid === 'string') throw dataError(`input file ${shown} is the fetch cache (one observation per line): it already is what ingest saved writes`, 'nothing to import; plangraph maintain build reads the cache');
-  try { return JSON.parse(text); } catch { /* neither one JSON value nor a snapshot */ }
-  throw dataError(`input file ${shown} is not a Jira input: expected issue JSON ({issues:[...]}, an array or one issue) or the snapshot written by \`plangraph ingest jira pull --out FILE\` or \`plangraph ingest jira import --out FILE\``);
 }
 
 async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; ledger?: string }>): Promise<number> {
@@ -120,6 +97,15 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
   try { writeAtomicSafe(file, body, { root: ctx.root, mode: 0o600 }); } catch (e) { refuseWrite(e); }
 
   const changed = [...fresh].filter(([k, r]) => old.get(k)?.fp !== r.fp).length;
+  // The same Jira key under another alias label is a second observation of it (two sites can share a key, so this cannot be merged silently):
+  // say it, with the label ingest fetch files under and the command that updates the rows already there.
+  if (v.sys === 'jira') {
+    const mine = `jira:${tenant}`, elsewhere = new Map<string, number>();
+    const heldAs = new Map<string, string[]>(); // xid -> the other jira labels it is cached under (one pass over the cache, not one per imported issue)
+    for (const r of old.values()) if (String(r.sys).startsWith('jira:') && r.sys !== mine) { const l = heldAs.get(String(r.xid)); if (l) l.push(String(r.sys)); else heldAs.set(String(r.xid), [String(r.sys)]); }
+    for (const o of fresh.values()) for (const sys of heldAs.get(String(o.xid)) ?? []) elsewhere.set(sys, (elsewhere.get(sys) ?? 0) + 1);
+    for (const [other, count] of [...elsewhere].sort().slice(0, 5)) ctx.io.out(`${count} of ${fresh.size} issue(s) are already in the cache under ${ident(other, 80)}; this import filed them under ${ident(mine, 80)} (${v.tenant !== undefined ? '--tenant' : 'jira.tenant in config.json'}), so the cache now holds them twice; ingest fetch files under the alias jira.tenant names; to update the rows already there run: plangraph ingest saved --sys jira FILE --tenant ${ident(other.slice(5), 60)}`);
+  }
   ctx.io.out(`imported ${fresh.size} observation(s) from ${files.length} file(s) into cache/${v.sys}.jsonl (changed ${changed}, dropped ${dropped}); cache now ${merged.size}`);
   ctx.io.data?.({ sys: v.sys, imported: fresh.size, changed, dropped, cache: merged.size }, { next: [] });
   return 0;

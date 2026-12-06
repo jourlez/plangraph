@@ -26,7 +26,7 @@ export interface RunIO { out(line: string): void; err(line: string): void }
 export type Runner = (argv: string[], io: RunIO, opts: { env: Record<string, string | undefined>; cwd: string }) => Promise<number>;
 type Id = string | number;
 
-export const SERVER_VERSION = '2.7.4';
+export const SERVER_VERSION = '2.7.5';
 /** Newest first. A requested version in this list is echoed; any other gets the first (the spec: answer the latest one we support). */
 export const PROTOCOL_VERSIONS = Object.freeze(['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']);
 export const LATEST_PROTOCOL = PROTOCOL_VERSIONS[0];
@@ -246,7 +246,7 @@ function nativeTool(name: string, a: NativeArgs, host: Host): { content: object[
     }
     const extras = loadExtras(ctx, { model });
     let fp: string | undefined;
-    try { fp = ctx.db().fingerprint ?? undefined; } catch { /* no index: the map says unbuilt */ }
+    try { fp = ctx.db({ tolerateStale: true }).fingerprint ?? undefined; } catch { /* no index: the map says unbuilt */ } // this tool answers from the text, not the index: a stale index still gives the fingerprint of the text it answered from
     const d = buildMap(model, { extras, fresh: fp ? { fp } : {}, verbose: detailed, maxTokens: detailed ? MAP_BUDGET * 3 : MAP_BUDGET });
     const r = render(d);
     return { content: [{ type: 'text', text: guardOutput(r.text) }], isError: false, structuredContent: { data: d.data, omitted: r.omitted } };

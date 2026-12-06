@@ -27,7 +27,7 @@ for (const style of ['a', 'b', 'c', 'd'] as const) {
     await ok(['maintain', 'build']);
 
     const text = await ok(['flow', 'status', '-v']);
-    const ruleLines = text.filter((l) => l.includes('cross-cutting rule'));
+    const ruleLines = text.filter((l) => l.includes('cross-cutting rule') && !l.startsWith('requirements: '));
     assert.equal(ruleLines.length, 2, text.join('\n'));
     for (const l of ruleLines) assert.match(l, /<\/untrusted> orphan \(cross-cutting rule, not linked to tasks\)$/);
     const env = JSON.parse((await run(p.root, ['flow', 'status', '--json'])).out.join('\n')) as { data: { requirements: { id: string; status: string; crossCutting?: boolean }[]; counts: Record<string, number>; crossCutting?: number } };

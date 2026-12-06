@@ -15,8 +15,10 @@ export interface RtmRow {
   /** a cross-cutting rule (`RULE-<n>`, `ingest rules`): a constraint that `affects` tickets, never a criterion a task satisfies. Its status keeps
    *  the name `orphan` when nothing satisfies it (2.3 compatibility); summaries leave it out of their orphan counts (2.4.0). Absent otherwise. */
   crossCutting?: true;
+  /** a requirement the plan dropped (a replaced older node, a removed criterion): not a requirement the plan has, so `flow status` leaves it out of its rows and counts */
+  dropped?: true;
 }
-export interface RtmExtras { requirements?: readonly { id: string; crossCutting?: boolean }[]; links?: readonly FlowLink[]; merged?: (ref: string) => boolean; /** criterion id -> verdict label */ verdicts?: ReadonlyMap<string, string> }
+export interface RtmExtras { requirements?: readonly { id: string; crossCutting?: boolean; status?: string }[]; links?: readonly FlowLink[]; merged?: (ref: string) => boolean; /** criterion id -> verdict label */ verdicts?: ReadonlyMap<string, string> }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /** The plain-text state of a row: a cross-cutting rule nothing satisfies is `orphan (cross-cutting rule, not linked to tasks)`, so a reader does
@@ -47,11 +49,30 @@ export function taskFacts(model: Model, events: readonly EventIn[], keys: readon
 export function rtm(model: Model, events: readonly EventIn[], extras: RtmExtras = {}): RtmRow[] {
   const by = new Map<string, Set<string>>();
   for (const l of extras.links ?? []) if (l.rel === 'satisfies' && l.to_type === 'requirement') { const s = by.get(l.to); if (s) s.add(l.from); else by.set(l.to, new Set([l.from])); }
-  const reqs = [...new Set([...(extras.requirements ?? []).map((r) => r.id), ...by.keys()])].sort(cmp), rules = new Set((extras.requirements ?? []).filter((r) => r.crossCutting === true).map((r) => r.id));
+  const reqs = [...new Set([...(extras.requirements ?? []).map((r) => r.id), ...by.keys()])].sort(cmp), rules = new Set((extras.requirements ?? []).filter((r) => r.crossCutting === true).map((r) => r.id)), gone = new Set((extras.requirements ?? []).filter((r) => r.status === 'dropped').map((r) => r.id));
   const facts = taskFacts(model, events, [...new Set([...by.values()].flatMap((s) => [...s]))].sort(cmp), extras.merged);
   return reqs.map((requirement): RtmRow => {
     const all = [...(by.get(requirement) ?? [])].sort(cmp), f = all.map((key) => facts.get(key) as { state: TaskState; done: boolean; proven: boolean; ignored: boolean }); // every linked key has facts
     const st = requirementState(f);
-    return { requirement, tasks: all.map((key, i) => ({ key, state: (f[i] as { state: TaskState }).state })), status: st === 'open' ? 'proposed' : st, ...(extras.verdicts?.has(requirement) ? { verdict: extras.verdicts.get(requirement) as string } : {}), ...(rules.has(requirement) ? { crossCutting: true as const } : {}) };
+    return { requirement, tasks: all.map((key, i) => ({ key, state: (f[i] as { state: TaskState }).state })), status: st === 'open' ? 'proposed' : st, ...(extras.verdicts?.has(requirement) ? { verdict: extras.verdicts.get(requirement) as string } : {}), ...(rules.has(requirement) ? { crossCutting: true as const } : {}), ...(gone.has(requirement) ? { dropped: true as const } : {}) };
   });
+}
+
+/** One definition of the requirement counts, shared by `status`, `flow status` and the takeover gap list. A dropped requirement is in no total
+ *  (named apart); `byStatus` is the requirements' own status, `byState` their derived state with a cross-cutting rule nothing satisfies left out of
+ *  `orphan` (rules are counted on their own, nothing satisfies a rule). `orphan` is therefore: live, not a rule, no satisfying task. */
+export interface ReqCountRow { status?: string; state?: string; crossCutting?: boolean }
+export interface RequirementCounts { live: number; byStatus: [string, number][]; byState: [string, number][]; rules: number; dropped: number }
+const tally = (xs: string[]): [string, number][] => { const m = new Map<string, number>(); for (const x of xs) m.set(x, (m.get(x) ?? 0) + 1); return [...m].sort((a, b) => b[1] - a[1] || cmp(a[0], b[0])); };
+export function requirementCounts(rows: readonly ReqCountRow[]): RequirementCounts {
+  const live = rows.filter((r) => r.status !== 'dropped');
+  return {
+    live: live.length, dropped: rows.length - live.length, rules: live.filter((r) => r.crossCutting === true).length,
+    byStatus: tally(live.map((r) => r.status ?? 'proposed')),
+    byState: tally(live.flatMap((r) => (r.state && !(r.crossCutting === true && r.state === 'orphan') ? [r.state] : [])))
+  };
+}
+/** The one line that says what was counted: `requirements: 4 (accepted 2, proposed 2); orphan 1, implemented 1; cross-cutting rules 1; dropped 2`. */
+export function requirementsLine(c: RequirementCounts, fmt: (s: string) => string = (s) => s): string {
+  return `requirements: ${c.live}${c.live ? ` (${c.byStatus.map(([s, n]) => `${fmt(s)} ${n}`).join(', ')})` : ''}` + (c.byState.length ? `; ${c.byState.map(([s, n]) => `${fmt(s)} ${n}`).join(', ')}` : '') + (c.rules ? `; cross-cutting rules ${c.rules}` : '') + (c.dropped ? `; dropped ${c.dropped}` : '');
 }

@@ -8,6 +8,7 @@ import { fenceInline } from './sanitize.ts';
 import { isClosed } from './frozen.ts';
 import { nodeUri } from './graph/uri.ts';
 import type { Model } from './model.ts';
+import { requirementCounts, requirementsLine } from './flow/rtm.ts';
 
 // ---- inputs the controller feeds from the new node kinds and the history cache ----
 interface ReqX { id: string; text?: string; status?: string; /** derived: implemented, verified, orphan */ state?: string; /** ticket keys that satisfy it */ satisfiedBy?: string[]; /** a cross-cutting rule (`RULE-<n>`) */ crossCutting?: boolean }
@@ -75,11 +76,9 @@ export function buildMap(model: Model, { maxTokens = MAP_BUDGET, extras = {}, fr
   const teams = (extras.teams ?? []).slice().sort((a, b) => cmp(a.id, b.id));
   if (teams.length) add(2, 'teams: ' + more(teams.map((t) => `${idTxt(t.id)} ${t.members?.length ?? 0}m/${t.owns?.length ?? 0}r`), 5));
 
-  const allReqs = extras.requirements ?? [], reqs = allReqs.filter((r) => r.status !== 'dropped'), dropped = allReqs.length - reqs.length; // a dropped requirement (a replaced older node, a removed criterion) is not a requirement the plan has: named apart, in no total
-  const byStatus = countBy(reqs.map((r) => r.status ?? 'proposed')), byState = countBy(reqs.flatMap((r) => (r.state ? [r.state] : [])));
-  // the text leaves cross-cutting rules out of the orphan count and names them apart (nothing satisfies a rule); `byState` keeps its 2.3 meaning
-  const rules = reqs.filter((r) => r.crossCutting === true).length, textState = countBy(reqs.flatMap((r) => (r.state && !(r.crossCutting === true && r.state === 'orphan') ? [r.state] : [])));
-  if (allReqs.length) add(1, `requirements: ${reqs.length}${reqs.length ? ` (${byStatus.map(([s, n]) => `${idTxt(s)} ${n}`).join(', ')})` : ''}` + (textState.length ? `; ${textState.map(([s, n]) => `${idTxt(s)} ${n}`).join(', ')}` : '') + (rules ? `; cross-cutting rules ${rules}` : '') + (dropped ? `; dropped ${dropped}` : ''));
+  const allReqs = extras.requirements ?? [], rc = requirementCounts(allReqs), reqs = allReqs.filter((r) => r.status !== 'dropped'), { rules, dropped } = rc, byStatus = rc.byStatus; // a dropped requirement (a replaced older node, a removed criterion) is not a requirement the plan has: named apart, in no total
+  const byState = countBy(reqs.flatMap((r) => (r.state ? [r.state] : []))); // `byState` (the JSON) keeps its 2.3 meaning: rules included; the text uses the shared counts, rules named apart
+  if (allReqs.length) add(1, requirementsLine(rc, idTxt));
 
   const decs = (extras.decisions ?? []).slice().sort((a, b) => cmp(b.date ?? '', a.date ?? '') || cmp(b.id, a.id));
   if (decs.length) { add(2, `decisions: ${decs.length}`); for (const d of decs.slice(0, 3)) add(3, `latest ${idTxt(d.id)} ${fi(d.title ?? '')}`); }

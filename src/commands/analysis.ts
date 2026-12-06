@@ -5,7 +5,9 @@ import { readCapped } from '../../lib/jsonl.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { sizeGate } from '../../lib/sizegate.ts';
+import { closedStatuses } from '../../lib/frozen.ts';
 import { EXIT } from '../errors.ts';
+import { derivedSprints } from './history-derive.ts';
 import { STALE_WARNING } from '../context.ts';
 import { CUR, MAX_DATA, capOf, dbFile, verbose, dataError, modelFromDb } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -21,6 +23,11 @@ function openItemsNewer(ctx: Ctx): boolean {
   try { const m = openStore(ctx).mtimeMs('openitem'); return m !== null && m > fs.statSync(dbFile(ctx)).mtimeMs + SLACK_MS; } catch { return false; }
 }
 
+/** The completed sprints `record history` could derive, or none when the derivation cannot run (no cache, no plan data): the forecast answer never depends on it. */
+function derivable(ctx: Ctx): number[] {
+  try { return derivedSprints(ctx, undefined).facts.map((f) => f.sprint); } catch { return []; }
+}
+
 async function forecast(ctx: Ctx, args: Args<{ seed?: number }>): Promise<number> {
   const F = await import('../../lib/forecast.ts');
   const rd = (n: string) => { const f = path.join(ctx.dir, n); return fs.existsSync(f) ? readCapped(f, MAX_DATA) : ''; };
@@ -30,7 +37,10 @@ async function forecast(ctx: Ctx, args: Args<{ seed?: number }>): Promise<number
   if (!ctx.db().stale && !ctx.flags['if-present'] && openItemsNewer(ctx)) ctx.io.err(STALE_WARNING);
   const r = F.forecast({ history: H.records, actuals: A.rows, model, config: ctx.config(), seed: args.values.seed ?? 1, sprints: ctx.db().all('SELECT n,"end" AS "end" FROM sprint') as Array<{ n: number; end: unknown }> });
   ctx.io.out(r.text);
-  if (r.state === 'REFUSED' && r.cause) return EXIT.REFUSED; // nothing placed, all done, or too few sizes: a refusal, not an answer
+  // History is never derived silently: when the tracker cache or the flow events know completed sprints history.jsonl lacks, say how to add them.
+  const have = new Set(H.records.map((x) => x.sprint)), missing = derivable(ctx).filter((n) => !have.has(n));
+  if (missing.length) ctx.io.out(`${missing.length} completed sprint(s) can be derived: run plangraph record history --write (tracker sprints, flow done events; \`plangraph record history\` previews it)`);
+  if (r.state === 'REFUSED') return EXIT.REFUSED; // one rule for every refusal (thin history, nothing placed, all done, too few sizes): a refusal is not an answer, so exit 4 and ok:false
   if (verbose(args)) for (const w of H.warnings) ctx.io.out(`note: ${w}`);
   return 0;
 }
@@ -41,9 +51,12 @@ function simulate(ctx: Ctx, args: Args<{ runs?: number; sigma?: number; limit?: 
   const runs = v.runs ?? 500, sigma = v.sigma ?? 0.35; let seed = (v.seed ?? 1) >>> 0;
   const rnd = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
-  const sp = new Map((d.all('SELECT key,sp FROM ticket') as Array<{ key: string; sp: number | null }>).map((r) => [r.key, r.sp])); // the columns this SELECT names; sp may be NULL
+  const tickets = d.all('SELECT key,sp,jira_status,impl_status FROM ticket') as Array<{ key: string; sp: number | null; jira_status: unknown; impl_status: unknown }>; // the columns this SELECT names; sp may be NULL
+  const sp = new Map(tickets.map((r) => [r.key, r.sp]));
+  // Only open work is simulated, as in plain forecast: a ticket the tracker closed (Done or config.closed_statuses) or an sp: task marked done is finished, not future work, and as a producer it is already satisfied.
+  const closed = closedStatuses(cfg), finished = new Set(tickets.filter((r) => (typeof r.jira_status === 'string' && closed.has(r.jira_status)) || (r.key.startsWith('sp:') && r.impl_status === 'done')).map((r) => r.key));
   // a schedule row naming a key with no ticket (UNKNOWN_TICKET in `plangraph check`) has no size: it is left out, with one warning line
-  const placed = d.all(`SELECT key,owner,sprint FROM schedule WHERE ${CUR}`) as PlaceRow[], ghosts = placed.filter((r) => !sp.has(r.key)).map((r) => r.key);
+  const placed = (d.all(`SELECT key,owner,sprint FROM schedule WHERE ${CUR}`) as PlaceRow[]).filter((r) => !finished.has(r.key)), ghosts = placed.filter((r) => !sp.has(r.key)).map((r) => r.key);
   if (ghosts.length) ctx.io.err(`warning: simulate skips ${ghosts.length} schedule row(s) with no ticket: ${ghosts.slice(0, 10).map((k) => oneLine(k, 80)).join(', ')}${ghosts.length > 10 ? ', ...' : ''} (run \`plangraph check\`)`);
   const sch = new Map(placed.filter((r) => sp.has(r.key)).map((r) => [r.key, r])) as Dense<string, PlaceRow>; // read only with its own keys
   const prod = (new Map([...sch.keys()].map((k) => [k, []])) as Dense<string, string[]>); // one list per scheduled key
@@ -58,7 +71,9 @@ function simulate(ctx: Ctx, args: Args<{ runs?: number; sigma?: number; limit?: 
   const spOf = new Map([...sch.keys()].map((k): [string, number | null] => { const x = sp.get(k); return [k, typeof x === 'number' && x > 0 ? x : null]; })), gate = sizeGate(spOf, [...sch.keys()]);
   if (!gate.ok) { out(`FORECAST [REFUSED n=0] plan ? pts: no probability: ${gate.message}`); return EXIT.REFUSED; } // a null size is never read as 0
   const known = [...spOf.values()].filter((x): x is number => x !== null).sort((a, b) => a - b), med = known.length ? known[Math.floor(known.length / 2)] as number : 1, sized = (k: string): number => spOf.get(k) ?? med; // the gate leaves at least 75% sized, so known is not empty unless sch is
-  const planned = [...sch.values()].reduce((m, s) => Math.max(m, s.sprint), -Infinity), limit = v.limit ?? (cfg.end_sprint || planned) + 2;
+  const planned = [...sch.values()].reduce((m, s) => Math.max(m, s.sprint), -Infinity), configured = cfg.end_sprint || 0;
+  // One horizon: the later of the configured end and the last placed sprint, so a ticket placed past end_sprint is never beyond the limit it is judged by.
+  const limit = v.limit ?? Math.max(configured, planned) + 2, past = configured ? [...sch.values()].filter((s) => s.sprint > configured).length : 0;
   const once = (noise: boolean) => {
     const used = (new Map() as Map<string, number>), at = (new Map() as Dense<string, number>); let last = 0; // at: producers come first in order
     for (const k of order) {
@@ -71,6 +86,7 @@ function simulate(ctx: Ctx, args: Args<{ runs?: number; sigma?: number; limit?: 
     return last;
   };
   if (gate.message) out(`note: ${gate.message}`);
+  if (past) out(`note: ${past} ticket(s) are placed after end_sprint ${configured} in config.json: the limit follows the plan, not end_sprint`);
   const base = once(false);
   const ends = Array.from({ length: runs }, () => once(true)).sort((a, b) => a - b), pct = (p: number) => ends[Math.min(runs - 1, Math.floor((p / 100) * runs))];
   const prob = (n: number) => `${((ends.filter((e) => e <= n).length / runs) * 100).toFixed(0)}%`;

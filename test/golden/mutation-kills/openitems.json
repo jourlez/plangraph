@@ -35,11 +35,11 @@
  "close-errors": [
   {
    "(error)": "Error",
-   "message": "closeItem: no open item K-1|manual"
+   "message": "no open item K-1|manual to close"
   },
   {
    "(error)": "Error",
-   "message": "reopenItem: K-1|manual is not closed"
+   "message": "K-1|manual is not closed: there is no closed item of that key and kind"
   }
  ],
  "closed": [

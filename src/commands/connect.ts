@@ -20,8 +20,9 @@ import { writeAtomicSafe } from '../../lib/fsafe.ts';
 import { trust as recordTrust, trustFile } from '../../lib/fetch/trust.ts';
 import { consentAction } from '../../lib/consent/token.ts';
 import { CONNECT_OPTIONS, connectBinding, connectProblem, connectSubject } from '../../lib/consent/connect.ts';
+import { readJqlFile } from '../../lib/consent/jqlfile.ts';
 import type { ConnectSubject } from '../../lib/consent/connect.ts';
-import { approveAlias, prepareAliasEntry, registryFile, repoKey, writeAliasEntry } from '../jira-tenant.ts';
+import { approveAlias, legacyLine, prepareAliasEntry, registryFile, repoKey, resolveTenant, sourceLine, writeAliasEntry } from '../jira-tenant.ts';
 type AliasEntry = Parameters<typeof writeAliasEntry>[1];
 import { PlangraphError } from '../errors.ts';
 import { consentGate, dataError, needBrain, precheckTargets, usage, writeState } from './shared.ts';
@@ -30,8 +31,8 @@ import type { CommandMap } from '../registry.ts';
 
 // Every option is declared `multiple` so a repeated one is seen and refused (parseArgs would keep only the last: a second `--host` after the
 // one a person read must not win). The consent hook gives no token for a repeated option either (lib/consent/classify.ts connectIn).
-type Opts = Partial<Record<'host' | 'alias' | 'jql' | 'email-env' | 'token-env' | 'repo' | 'space' | 'consent', string[]>>;
-type One = Partial<Record<'host' | 'alias' | 'jql' | 'email-env' | 'token-env' | 'repo' | 'space' | 'consent', string>>;
+type Opts = Partial<Record<'host' | 'alias' | 'jql' | 'jql-file' | 'email-env' | 'token-env' | 'repo' | 'space' | 'consent', string[]>>;
+type One = Partial<Record<'host' | 'alias' | 'jql' | 'jql-file' | 'email-env' | 'token-env' | 'repo' | 'space' | 'consent', string>>;
 const OPTION_NAMES = [...CONNECT_OPTIONS, 'consent'] as const;
 /** The options as single values; an option given twice is a usage error (never echoed). */
 function single(v: Opts): One {
@@ -76,8 +77,9 @@ function removeMade(dirs: readonly string[]): string[] {
 interface JiraPlan { alias: string; entry: AliasEntry; key: string; cfgFile: string; cfgText: string | null; kept: string[] }
 /** Every check of the Jira steps, before consent and before any write. Never echoes a value it refuses. */
 function planJira(ctx: Ctx, v: One, s: ConnectSubject): JiraPlan {
+  const jql = s.jql as string; // connectSubject carries the query of a Jira connect (resolved from --jql or --jql-file)
   const alias = s.alias as string, host = s.target.slice('jira:'.length); // connectSubject gives jira an alias
-  const jql = (v.jql as string).trim(), email = v['email-env'], token = v['token-env']; // connectProblem checked the query and the names
+  const email = v['email-env'], token = v['token-env']; // connectProblem checked the query and the names
   const key = repoKey(ctx.root);
   if (!key) throw usage('connect jira works only inside a git repository (the alias approval is keyed by the repository); this directory is not one');
   const entry: AliasEntry = { auth: { mode: /\.atlassian\.net$/.test(host.split(':')[0] as string) ? 'site-token' : 'datacenter' }, base_url: `https://${host}`, jql, ...(email !== undefined && token !== undefined ? { credentials: { email_env: email, token_env: token } } : {}) };
@@ -97,15 +99,25 @@ function planJira(ctx: Ctx, v: One, s: ConnectSubject): JiraPlan {
 async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const kind = args.positionals[0] as string, v = single(args.values), fault = (ctx as Ctx & { connectFault?: (step: string) => void }).connectFault; // connectFault: a test seam, never set by the shell
   needBrain(ctx);
-  const problem = connectProblem(kind, v); // the same pure checks the consent hook runs before it mints a token
+  // The query: the `--jql` word, or the text of `--jql-file` (read here exactly as the consent hook read it, lib/consent/jqlfile.ts). The token binds the
+  // digest of this text, so the quoting a command line needed never decides what was approved.
+  let jql = v.jql;
+  if (kind === 'jira' && v['jql-file'] !== undefined) {
+    if (v.jql !== undefined) throw usage('connect jira takes --jql or --jql-file, not both');
+    const r = readJqlFile(v['jql-file'], ctx.cwd ?? process.cwd());
+    if ('error' in r) throw usage(r.error);
+    jql = r.ok;
+  }
+  const { 'jql-file': fileGiven, ...others } = v;
+  const problem = connectProblem(kind, kind === 'jira' ? { ...others, ...(jql !== undefined ? { jql } : {}) } : v, { jqlFile: fileGiven !== undefined }); // the same pure checks the consent hook runs before it mints a token
   if (problem !== null) throw usage(problem);
-  const s = connectSubject(kind, { host: v.host, alias: v.alias, repo: v.repo, space: v.space });
+  const s = connectSubject(kind, { host: v.host, alias: v.alias, repo: v.repo, space: v.space, jql });
   if (s === null) throw usage(SHAPE[kind] as string);
   const plan = kind === 'jira' ? planJira(ctx, v, s) : null;
   let trustBefore: string | null;
   const made = [...missingDirs(trustFile(ctx.env)), ...(plan ? missingDirs(registryFile(ctx.env)) : [])]; // removed again on rollback
   try { trustBefore = snapshot(trustFile(ctx.env)); } catch { throw usage(`setup connect: ${trustFile(ctx.env)} is not a regular file of at most 1 MiB; nothing was written`); }
-  consentGate(ctx, 'setup connect', consentAction('connect', connectBinding(s)), v.consent); // refuses (exit 2) before anything is written
+  consentGate(ctx, 'setup connect', consentAction('connect', connectBinding(s)), v.consent, undefined, kind === 'jira' ? '. The token binds the query too: a query with quotes goes in a file (--jql-file FILE) so no shell quoting is involved' : ''); // refuses (exit 2) before anything is written
 
   const undo: Array<() => string[]> = [], said: string[] = [];
   try {
@@ -124,6 +136,10 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
       fault?.('config');
       if (plan.cfgText !== null) { writeState(ctx, plan.cfgFile, plan.cfgText); said.push(`${oneLine(path.relative(ctx.root, plan.cfgFile), 200)}: the jira block now holds only ${holds} (no host, no query, no credentials)`); }
       else said.push(`${oneLine(path.relative(ctx.root, plan.cfgFile), 200)}: the jira block already holds only ${holds}; unchanged`);
+      try { // which source decides now, and an old registry projects entry for this checkout that is not read: info only, never fails the connect
+        const next = (plan.cfgText !== null ? JSON.parse(plan.cfgText) : readConfig(plan.cfgFile) as Record<string, unknown>).jira as never, t = resolveTenant(next, ctx.root, ctx.env);
+        for (const line of [sourceLine(t), legacyLine(t)]) if (line !== null) said.push(line);
+      } catch { /* the line is advice only */ }
       if (!/\.atlassian\.net$/.test(s.target.split(':')[1] as string)) said.push(`${s.target.slice(5)} is not an *.atlassian.net site: the alias is recorded as Data Center, which ingest jira pull reads (inside Claude Code because this alias names the host; in a terminal or CI the host must also be in PLANGRAPH_JIRA_DC_HOSTS) but ingest fetch does not support`);
     }
   } catch (e) {
@@ -144,6 +160,6 @@ export const commands: CommandMap = {
   'setup connect': {
     run: connectCmd as never, positionals: [1, 1], writes: 'file', guard: 'soft',
     options: Object.fromEntries(OPTION_NAMES.map((k) => [k, { type: 'string', multiple: true }])),
-    summary: 'jira --host H --jql QUERY --alias NAME [--email-env E --token-env T] | github --repo OWNER/NAME | confluence --host H --space ID: trust the site, write the alias (host, query, credential NAMES) to your own registry, approve it for this repository and leave only "tenant" (and the reconcile settings) in config.json; one consent, all or nothing',
+    summary: 'jira --host H (--jql QUERY | --jql-file FILE) --alias NAME [--email-env E --token-env T] | github --repo OWNER/NAME | confluence --host H --space ID: trust the site, write the alias (host, query, credential NAMES) to your own registry, approve it for this repository and leave only "tenant" (and the reconcile settings) in config.json; one consent, all or nothing',
   },
 };

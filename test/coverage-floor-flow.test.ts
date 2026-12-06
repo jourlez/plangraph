@@ -81,17 +81,18 @@ test('flow brief needs a key and a known task; -v prints the state, its evidence
 const reqs = (n: number) => Array.from({ length: n }, (_v, i) => ({ id: `R-${String(i).padStart(3, '0')}`, text: `requirement ${i}` }));
 const sat = (from: string, to: string) => ({ from, from_type: 'ticket', rel: 'satisfies', to, to_type: 'requirement' });
 
-test('flow status counts by status, shows at most 6 tasks per requirement and 39 rows plus the omitted line (40 lines), and -v lifts the row cap', async () => {
+test('flow status counts by status, shows at most 6 tasks per requirement and 38 rows plus the summary and the omitted line (40 lines), and -v lifts the row cap', async () => {
   const keys = Array.from({ length: 8 }, (_v, i) => `T-${i + 1}`);
   const f = withData(flowFixture({ plan: planOf(keys), extras: { requirement: reqs(45) as never, link: keys.map((k) => sat(k, 'R-000')) as never } }));
   assert.equal(await run(f, flow, 'flow', ['status']), 0);
   assert.equal(f.out.length, 40);
-  assert.match(f.out[0] as string, /R-000.* proposed T-1:ready .* \+2$/);
-  assert.equal(f.out.at(-1), 'omitted 6, -v lifts the cap');
+  assert.match(f.out[0] as string, /^requirements: 45 \(proposed 45\); orphan 44, proposed 1$/);
+  assert.match(f.out[1] as string, /R-000.* proposed T-1:ready .* \+2$/);
+  assert.equal(f.out.at(-1), 'omitted 7, -v lifts the cap');
   assert.deepEqual((f.sink[0] as { counts: object }).counts, { proposed: 1, orphan: 44 });
   f.out.length = 0;
   await run(f, flow, 'flow', ['status'], { verbose: true });
-  assert.equal(f.out.length, 45);
+  assert.equal(f.out.length, 46); // the summary line and the 45 rows
   assert.equal(f.out.some((l) => l.startsWith('omitted')), false);
 });
 
@@ -140,7 +141,7 @@ test('flow actions with nothing to do says so, and an older index contributes no
 // The command's lines go through the CLI's 40-line output bound (src/cli.ts render): the omitted line must survive it.
 const rendered = (lines: string[]): string[] => { const col = makeCollector(); col.outBlock(lines); return render(col, { name: 'flow', code: 0 }).split('\n'); };
 test('flow status and flow actions keep the omitted line visible through the 40-line output bound; up to the bound nothing is omitted', async () => {
-  for (const [n, rows, last] of [[40, 40, null], [41, 39, 'omitted 2, -v lifts the cap'], [3000, 39, 'omitted 2961, -v lifts the cap']] as const) {
+  for (const [n, rows, last] of [[39, 39, null], [40, 38, 'omitted 2, -v lifts the cap'], [3000, 38, 'omitted 2962, -v lifts the cap']] as const) {
     const f = flowFixture({ plan: planOf(['T-1']), extras: { requirement: reqs(n) as never } });
     assert.equal(await run(f, flow, 'flow', ['status']), 0);
     const shown = rendered(f.out);

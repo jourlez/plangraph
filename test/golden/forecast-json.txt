@@ -1,5 +1,5 @@
 $ plangraph forecast --json
-exit: 0
+exit: 4
 --- stdout
-{"v":2,"cmd":"forecast","ok":true,"exit":0,"data":{"lines":["FORECAST [REFUSED n=4] plan 120 pts: no probability: insufficient history"]},"fresh":{"fp":"<FP>","built":"<FP>"},"next":[]}
+{"v":2,"cmd":"forecast","ok":false,"exit":4,"data":{"lines":["FORECAST [REFUSED n=4] plan 120 pts: no probability: insufficient history"]},"fresh":{"fp":"<FP>","built":"<FP>"},"next":[]}
 --- stderr

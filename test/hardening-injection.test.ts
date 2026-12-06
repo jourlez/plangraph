@@ -104,6 +104,7 @@ before(async () => {
     ...reqs.flatMap((r, i) => [{ from: KEYS[i % 3], from_type: 'ticket', rel: 'satisfies', to: String(r.id), to_type: 'requirement' }]),
     ...KEYS.map((k) => ({ from: k, from_type: 'ticket', rel: 'touches', to: repoId, to_type: 'repo' })),
     { from: String(decs[0]?.id), from_type: 'decision', rel: 'affects', to: repoId, to_type: 'repo' }]);
+  await must(root, ['maintain', 'build']); // the nodes above are plan text: flow refuses a stale index
   await must(root, ['flow', 'claim', 'ABC-1', '--by', 'ana']);
   await must(root, ['flow', 'link', 'ABC-2', 'jira', 'ABC-2']);
   await must(root, ['maintain', 'build']);

@@ -75,7 +75,7 @@ function legacyBuild(dir: string, file: string = path.join(dir, INDEX_FILE)): st
 
 // ---------- errors ----------
 test('PlangraphError maps every documented code to its exit code; unknown codes are 5', () => {
-  const want = { NOT_OK: 1, USAGE: 2, DATA: 2, NO_INDEX: 2, STALE: 2, ENV: 3, REFUSED: 4, UNKNOWN: 5, ABORTED: 5, VERIFY_FAILED: 6 };
+  const want = { NOT_OK: 1, USAGE: 2, DATA: 2, NO_INDEX: 2, STALE: 4, ENV: 3, REFUSED: 4, UNKNOWN: 5, ABORTED: 5, VERIFY_FAILED: 6 };
   for (const [code, exit] of Object.entries(want)) assert.equal(new PlangraphError(code, 'm').exitCode, exit, code);
   assert.equal(EXIT.OK, 0);
   assert.equal(new PlangraphError('constructor', 'm').exitCode, 5);

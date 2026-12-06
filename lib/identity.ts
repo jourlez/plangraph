@@ -6,7 +6,8 @@ import { assertInside, writeAtomicSafe } from './fsafe.ts';
 import { readCapped } from './jsonl.ts';
 import { oneLine } from './sanitize.ts';
 
-export interface IdentityMap { version: 1; byRef: Record<string, string> }
+/** `sites` (never stored in the file): alias -> the site it is, filled by the caller from the user's registry. The only thing that lets one alias's mappings hold for another. */
+export interface IdentityMap { version: 1; byRef: Record<string, string>; sites?: Readonly<Record<string, string>> }
 export interface Proposal { ref: string; person: string; conf: 'exact' | 'fuzzy'; why: string }
 interface PersonLike { id?: unknown; name?: unknown }
 interface Candidates { persons: string[]; conf: 'exact' | 'fuzzy'; why: string }
@@ -17,10 +18,34 @@ export const emptyIdentityMap = (): IdentityMap => ({ version: 1, byRef: {} });
 const err = (code: string, message: string) => Object.assign(new Error(message), { code });
 const lc = (v: unknown): string => (typeof v === 'string' ? v.trim().toLowerCase() : '');
 
-/** The mapped person for a ref, or null. Own properties only. */
-export function resolve(map: IdentityMap, ref: string): string | null {
-  return Object.hasOwn(map.byRef, ref) && typeof map.byRef[ref] === 'string' ? (map.byRef[ref] as string) : null;
+/** The mapped person for a ref, or null. The ONE decision every reader of the map uses (drift, schedule, impact, propose, takeover, git history).
+ * The ref is `<sys>:<display>`. A Jira system is `jira:<alias>`, and an alias is only a local label for a site: renaming it, or approving a second alias
+ * for the SAME site, must not orphan the mappings made under the first. So with the tracker `display` given, a lookup that finds no exact ref reads the
+ * same display under a key with no alias (`jira:Ana`, made by hand) or under another alias that `map.sites` says is the same site (`jira:alpha:Ana` for
+ * `jira:beta:Ana`), ignoring case and edge spaces. An alias the map does not know as the same site is never read: two sites that share a display name
+ * are two people until a mapping says otherwise. If the entries found name more than one person it is null: a guess between people is never made.
+ * Without `display`, or for a ref that is not `<sys>:<display>` (a git author), only the exact ref counts. Own properties only. */
+export function resolve(map: IdentityMap, ref: string, display?: string): string | null {
+  const exact = (r: string): string | null => (Object.hasOwn(map.byRef, r) && typeof map.byRef[r] === 'string' ? (map.byRef[r] as string) : null);
+  const hit = exact(ref);
+  if (hit !== null || display === undefined) return hit;
+  const who = display.trim().toLowerCase(), cut = ref.length - display.length - 1;
+  if (!who || cut <= 0 || ref.slice(cut) !== `:${display}`) return null;
+  const head = ref.slice(0, cut), provider = head.split(':')[0] as string;
+  if (!PROVIDER.test(provider) || provider === 'git') return null;
+  const asked = head.length > provider.length ? head.slice(provider.length + 1) : '';
+  const sites = map.sites, site = asked !== '' && sites !== undefined && Object.hasOwn(sites, asked) ? sites[asked] : undefined;
+  const people = new Set<string>(), prefix = `${provider}:`, same = (name: string): boolean => name.trim().toLowerCase() === who;
+  for (const k of Object.keys(map.byRef)) {
+    if (!k.startsWith(prefix)) continue;
+    const rest = k.slice(prefix.length), colon = rest.indexOf(':'); // `jira:NAME` (no alias) or `jira:ALIAS:NAME`: an alias holds no colon, so these are the only two readings of the key
+    if (same(rest)) { people.add(map.byRef[k] as string); continue; }
+    const alias = colon > 0 ? rest.slice(0, colon) : '';
+    if (alias !== '' && ALIAS.test(alias) && same(rest.slice(colon + 1)) && site !== undefined && sites !== undefined && Object.hasOwn(sites, alias) && sites[alias] === site) people.add(map.byRef[k] as string);
+  }
+  return people.size === 1 ? ([...people][0] as string) : null;
 }
+const PROVIDER = /^[a-z][a-z0-9_-]*$/, ALIAS = /^[A-Za-z0-9._-]+$/;
 
 /** People a display could be, best tier first: exact (the display is an id or a name), else fuzzy (its first word is an id or a first name).
  * Null when nothing matches. More than one person in the best tier is returned as is: the caller treats it as ambiguous. */
@@ -57,7 +82,7 @@ const cmpStr = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const nameTokens = (s: string): string[] => s.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
 /** A name with the words sorted: "Rojas, Josué" and "josue rojas" are the same key. */
 export const normName = (s: string): string => nameTokens(s).sort().join(' ');
-/** `jira:eco:Ana` -> `jira:eco`; `git:ab12` -> `git`: two refs of one source are never merged by a looser rule. */
+/** `jira:alpha:Ana` -> `jira:alpha`; `git:ab12` -> `git`: two refs of one source are never merged by a looser rule. */
 const sourceOf = (ref: string): string => (ref.startsWith('git:') ? 'git' : ref.split(':').slice(0, 2).join(':'));
 
 /** Groups the observed displays (tracker assignees and git authors) into people. Tier 1: the same normalised name. Tier 2: a name of two or more
@@ -147,7 +172,7 @@ export interface IdentityQuestion { id: string; text: string }
  * and pairs with another ref (or is a git author) becomes one question for a derived person. The command in a question never holds a name: the
  * name is shown in the sentence only, one line, and the command says NAME. */
 export function identityQuestions(observed: readonly { ref: string; display: string }[], people: readonly PersonLike[], map: IdentityMap, links: readonly ActivityLink[] = []): IdentityQuestion[] {
-  const obs = observed.filter((o) => map.byRef[o.ref] === undefined);
+  const obs = observed.filter((o) => resolve(map, o.ref, o.display) === null);
   const props = new Map(proposeIdentities(obs, people).map((p) => [p.ref, p]));
   const amb = new Set(obs.filter((o) => !props.has(o.ref) && (matchIdentity(o.display, people)?.persons.length ?? 0) > 1).map((o) => o.ref));
   const rest = obs.filter((o) => !props.has(o.ref) && !amb.has(o.ref));

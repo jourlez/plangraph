@@ -96,15 +96,15 @@ test('item 1 and 2: takeover stamps the requirement baseline before build, and n
   assert.match(third.stdout, /^plans: ok \(pruned 1 finding file\(s\), 1 row\(s\) dropped\)$/m, 'a row the new file does not hold is counted, never called superseded');
 });
 
-/** A git repository with an empty committed jira block and a registry whose projects entry sets a site for it, plus an alias approved here. */
+/** A git repository with an empty committed jira block and a committed site and query (no jira.tenant alias named), plus an alias approved here. */
 function jiraRepo(): string {
   const d = path.join(BASE, `j${++n}`); fs.mkdirSync(d); git(d, 'init', '-q'); git(d, 'commit', '-q', '--allow-empty', '-m', 'init');
   ok(d, ['setup', 'init']);
   const cfgFile = path.join(d, '.plangraph', 'config.json'), cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8')) as Record<string, unknown>;
-  fs.writeFileSync(cfgFile, `${JSON.stringify({ ...cfg, jira: { base_url: '', jql: '' } }, null, 2)}\n`);
-  const common = fs.realpathSync(path.resolve(d, git(d, 'rev-parse', '--git-common-dir').trim())), key = crypto.createHash('sha256').update(common).digest('hex');
   const site = { base_url: 'https://example.atlassian.net', auth: { mode: 'site-token' }, jql: 'project = X' };
-  fs.writeFileSync(path.join(BASE, 'cfg', 'jira-sites.json'), JSON.stringify({ sites: { 'example.atlassian.net': { token_env: 'JIRA_TOKEN_T', email_env: 'JIRA_EMAIL_T' } }, projects: { [fs.realpathSync(d)]: site }, aliases: { work: { ...site, repos: [key] } } }), { mode: 0o600 });
+  fs.writeFileSync(cfgFile, `${JSON.stringify({ ...cfg, jira: site }, null, 2)}\n`);
+  const common = fs.realpathSync(path.resolve(d, git(d, 'rev-parse', '--git-common-dir').trim())), key = crypto.createHash('sha256').update(common).digest('hex');
+  fs.writeFileSync(path.join(BASE, 'cfg', 'jira-sites.json'), JSON.stringify({ sites: { 'example.atlassian.net': { token_env: 'JIRA_TOKEN_T', email_env: 'JIRA_EMAIL_T' } }, aliases: { work: { ...site, repos: [key] } } }), { mode: 0o600 });
   return d;
 }
 
@@ -164,7 +164,9 @@ test('item 4: ingest jira pull says which fields its snapshot keeps and that spr
   let code: number;
   try { code = await main(['ingest', 'jira', 'pull', '--out', path.join(d, 'snap.jsonl')], { io: { out: (x: string) => out.push(x), err: (x: string) => err.push(x), raw: (x: string) => out.push(x) }, env: e, cwd: d, makeContext: (o: ContextOptions) => makeContext({ ...o, exec: noExec, fetch }) } as never); } finally { process.chdir(prev); }
   assert.equal(code, 0, [...out, ...err].join('\n'));
-  assert.ok(out.flatMap((l) => l.split('\n')).includes('snapshot fields: key, summary, status, assignee, updated, resolutiondate, issuelinks; sprint and story points come from plangraph ingest fetch (cache/jira.jsonl); plangraph ingest saved --sys jira FILE reads this snapshot into that cache'), out.join('\n'));
+  const fieldsLine = out.flatMap((l) => l.split('\n')).find((l) => l.startsWith('snapshot fields:')) ?? '';
+  assert.ok(fieldsLine.startsWith('snapshot fields: key, summary, status, assignee, updated, resolutiondate, issuelinks; sprint and story points come from plangraph ingest fetch (cache/jira.jsonl); plangraph ingest saved --sys jira '), fieldsLine);
+  assert.match(fieldsLine, /snap\.jsonl --tenant work merges this snapshot into that cache: .* the sprint and story points it does not hold stay as ingest fetch stored them \(jira\.tenant names work/);
   const s = run(d, ['ingest', 'saved', '--sys', 'jira', 'snap.jsonl']);
   assert.equal(s.status, 0, s.stdout + s.stderr);
   assert.match(s.stdout, /^imported 1 observation\(s\)/m);

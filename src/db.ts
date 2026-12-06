@@ -473,7 +473,7 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
       clearSidecars(own, true);
       using h = openIndex(file);
       const sum = summaryOf(h);
-      if (sum.fingerprint === fingerprint) { if (fs.existsSync(path.join(ctx.dir, SOLVER_INPUT_DIR, 'tickets.jsonl'))) writeSolverConfig(ctx.dir); else writeSolverInput(ctx.dir); return { file, ...sum, rebuilt: [] }; }
+      if (sum.fingerprint === fingerprint) { try { const t = new Date(now); fs.utimesSync(file, t, t); } catch { /* read-only index: the answer is the same, the stamp stays */ } /* the build just verified the index against the text: say so, or a source outside the fingerprint (open items) stays "newer than the index" for ever (forecast's STALE warning) */ if (fs.existsSync(path.join(ctx.dir, SOLVER_INPUT_DIR, 'tickets.jsonl'))) writeSolverConfig(ctx.dir); else writeSolverInput(ctx.dir); return { file, ...sum, rebuilt: [] }; }
     }
   }
   // parse everything before touching the database

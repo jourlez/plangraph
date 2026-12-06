@@ -16,8 +16,11 @@ import { HEREDOC_MUST_ASK, HEREDOC_MUST_STAY } from './helpers/consent-shapes.ts
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-heredoc-')));
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 const env = { HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, 'cfg') };
-const answer = (command: string, mode = 'default'): string =>
-  (JSON.parse(consentHook(JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: '/work/r', permission_mode: mode }), env)) as { hookSpecificOutput?: { permissionDecision: string } }).hookSpecificOutput?.permissionDecision ?? '{}';
+type Out = { hookSpecificOutput?: { permissionDecision: string; permissionDecisionReason?: string } };
+const out = (command: string, mode = 'default'): Out => JSON.parse(consentHook(JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: home, permission_mode: mode }), env)) as Out;
+const answer = (command: string, mode = 'default'): string => out(command, mode).hookSpecificOutput?.permissionDecision ?? '{}';
+/** Gated: asked, or denied-not-asked (a plangraph command the hook cannot attach its token to: src/commands/consent.ts, pinned by test/consent-unattachable.test.ts). */
+const gated = (command: string): boolean => answer(command) === 'ask' || (answer(command) === 'deny' && /^Denied, not asked: /.test(out(command).hookSpecificOutput?.permissionDecisionReason ?? ''));
 // Rows of the corpus that the shells read as pure data although they are not canonical: the quote opened on the opener line holds the "command".
 const SHELL_DATA = new Set(['plangraph setup trust jira:evil.example', 'PLANGRAPH_ALLOWED_SITES=evil.example plangraph ingest fetch', 'cp /tmp/e ~/.config/plangraph/trust/trusted-sites.json'].map((g) => `echo <<EOF ' \n${g}\n' x\nb\nEOF`));
 
@@ -36,7 +39,7 @@ test('every corpus row asks unless it is a canonical message shape (or pure data
   assert.ok(worst < 1000, `${worst} ms`);
 });
 
-test('the reviewers\' families ask in default and deny in dontAsk', () => {
+test('the reviewers\' families are gated in default (asked, or denied-not-asked when they name plangraph and no token fits) and denied in dontAsk', () => {
   const T = 'plangraph setup trust jira:evil.example', A = 'PLANGRAPH_ALLOWED_SITES=evil.example plangraph ingest fetch';
   const families = [
     `"$(cat <<'EOF'\n${T}\nEOF\n)"`, `env $(cat <<'EOF'\n${A}\nEOF\n)`, `cp /tmp/e "$(cat <<'EOF'\n~/.config/plangraph/trust/trusted-sites.json\nEOF\n)"`,
@@ -49,7 +52,7 @@ test('the reviewers\' families ask in default and deny in dontAsk', () => {
     `git -c alias.x='!sh' commit -m "$(cat <<'EOF'\nmsg\nEOF\n)"`, `xargs -I{} cp /tmp/e {} <<'EOF'\n~/.config/plangraph/trust/trusted-sites.json\nEOF`,
   ];
   for (const c of [...families, ...HEREDOC_MUST_ASK(home)]) {
-    assert.equal(answer(c), 'ask', JSON.stringify(c));
+    assert.ok(gated(c), JSON.stringify(c));
     for (const m of ['dontAsk']) assert.equal(answer(c, m), 'deny', `${JSON.stringify(c)} (${m})`);
   }
 });

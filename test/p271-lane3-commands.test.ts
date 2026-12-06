@@ -33,15 +33,15 @@ function project(files: Record<string, readonly object[]>): string {
   return d;
 }
 
-test('5c: chain and neighbors answer where they went, exit 2, through the real command line', () => {
+test('5c: chain and neighbors answer where they went, exit 2, through the real command line; explain says renamed and shows the new home', () => {
   const d = path.join(BASE, 'empty'); fs.mkdirSync(d);
   for (const [cmd, text] of [['chain', 'chain is part of ticket: plangraph ticket KEY'], ['neighbors', 'neighbors is part of graph: plangraph graph KEY']] as const) {
     const r = run(d, [cmd, 'sp:p/1']);
     assert.equal(r.status, 2, r.stdout + r.stderr);
     assert.ok(r.stderr.includes(`error: ${text}`), r.stderr);
     assert.ok(!/unknown command/.test(r.stderr), r.stderr);
-    const e = run(d, ['explain', cmd]);
-    assert.equal(e.status, 2); assert.ok(e.stderr.includes(`error: ${text}`), e.stderr);
+    const e = run(d, ['explain', cmd]); // explain does not refuse a retired name: it explains the command that replaced it (test/retired-try-line.test.ts)
+    assert.equal(e.status, 0, e.stderr); assert.ok(e.stdout.startsWith(`renamed: ${text}\n`), e.stdout);
   }
   const other = run(d, ['chian']); // a near name that is not retired keeps the did-you-mean path
   assert.equal(other.status, 2); assert.match(other.stderr, /unknown command chian/);

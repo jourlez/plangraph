@@ -4,6 +4,60 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.7.5] - 2026-12-05
+
+Closes what a real-project test of 2.7.4 (1518 tickets, Jira) found. One release.
+
+### Added
+- `plangraph record history [--write] [--overwrite] [--from tracker|flow]` builds `history.jsonl` for completed sprints from the fetched tracker sprints (story points per closed sprint) and from `flow done` events (placed by the sprint dates). It never invents a sprint, keeps your existing rows unless `--overwrite`, and is a dry run unless `--write`. `forecast` says how many completed sprints could be derived. The REFUSED, PRIOR-ONLY and PROVISIONAL thresholds are unchanged. Derived "planned" is the scope a sprint ended with, so it understates carry-over; the command says so.
+- `setup connect jira --jql-file FILE`: a query with quotes needs no shell quoting. The consent token binds the query's bytes (SHA-256), the dialog shows the query, and a file changed after the dialog is refused.
+- `plangraph check -v` lists the strict-rule violations and the person-sprints over their cap, the first 200 of each with a count of the rest (`--json`: `violationList`, `overCapList`, same bound); without `-v` one line says where the detail is.
+- `ingest jira pull`, `setup doctor` and `setup connect` print a `jira source:` line naming what decides the Jira site and query, and which approved aliases are unused.
+
+### Changed
+- A repository is bound to a Jira site in your registry only through an approved alias named in `config.json`. The old path-keyed `projects[<path>]` entry of `jira-sites.json` is no longer read at all (it used to win over the alias, and a query-only entry mixed its query with the alias's site). If your file still holds one for a checkout, `ingest jira pull`, `ingest fetch`, `setup doctor` and `setup connect` print one line saying it is not read and the plain command that replaces it (`plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias NAME`); delete the entry by hand. A CI job writes its own alias with the checkout's key in `repos` (docs/TEAM-SETUP.md).
+- `forecast` exits 4 and shows `ok:false` in `--json` for every refusal, including thin history (before, only refusals about an empty plan or missing sizes did). The MCP `forecast` tool reports `isError` for a refusal.
+- A repeat that would change nothing is a no-op with exit 0 and a line saying so: `flow done` on a done task (was exit 2), `record open-item --close` of a closed item, `--reopen` of an open one.
+- Moving a done task out of `done` (`flow progress KEY --to in_progress|in_review|removed`) needs `--force` (exit 2 `REOPEN` without it); it reopened silently before.
+- `flow status` and `status` count requirements one way: a dropped requirement is neither a row nor an orphan, cross-cutting rules are named apart, and `flow status` prints the same `requirements:` line as `status`. The takeover gap list uses the same number.
+- `record open-item` and `status --open` say how many open items come from register documents (`892 (839 from register documents)`); the takeover line says `open register items: 839 (of 892 open items; ...)`.
+- `status --ready -v` lists all ready tasks without also needing `--limit`.
+- `ingest jira text` for an issue Jira does not know exits 2 and names the key (was 3); Jira 400 answers exit 2 too.
+- The refusal for an option that goes with another mode reads `check does not take --strict here; it goes with --independent`.
+- `status --velocity` and `record history` share one aggregation of tracker sprints.
+
+### Fixed
+- `ingest saved --sys jira FILE` after `ingest jira pull` merges field by field: the sprint and story points `ingest fetch` stored are kept instead of erased. When the same issues exist under another alias label it says so and prints the `--tenant` command that updates them. `pull` prints the exact command.
+- `ingest jira import` reads the snapshot `ingest jira pull --out` writes, even when the file is named `.json`.
+- An identity mapping made under one Jira alias (`jira:alpha:Ana`) also holds for another alias your registry points at the same Jira site (`jira:beta:Ana`) and for a hand-made `jira:Ana`, ignoring case; aliases of different sites never share a mapping, in `check --drift`, `record schedule tracker`, `ticket`, `status --identities` and the takeover questions, so renaming an alias no longer turns every assignee into `UNMAPPED_ASSIGNEE`. If two aliases map one name to different people, none is used. `check --drift` explains `UNMAPPED_ASSIGNEE`.
+- `record link person` accepts a person the schedule names (the ones `status --person` lists), and its unknown-person error says where it looked.
+- `forecast --risk`: the limit is at least two sprints past the last placed sprint even when tickets sit after `end_sprint`; a note says so.
+- `plangraph COMMAND | head` (a reader that closes the pipe early) no longer prints a Node stack trace.
+- `flow next --help` (and `docs check --help`, `ingest git --help`, ...) describes the subcommand instead of repeating the parent's text.
+- A double claim reads `bob cannot claim it: ana holds it (pass --force to take it over)`.
+- `record open-item --close` no longer prints the internal name `closeItem:`.
+- `flow link` says the index is stale when it adds a link.
+- `maintain units --stale` and `check --stale` say `spec changed ids: run ingest requirements` when criterion ids moved, instead of `0 tickets -> 0 units`.
+- The hint for an unknown criterion names the runnable `plangraph ingest requirements SPEC.md`.
+- `check --all` (or any combined `check`) on a stale index exits 4 with the `try:` line, as each mode alone does (it exited 2 without a hint).
+- The MCP `status` tool no longer labels a built but stale index `unbuilt`.
+- The identity alias fallback ignores case for letters whose lower case has another length (`İ`) and edge spaces of the mapped name.
+- The `work` and `plan` skills say when `maintain build` is due after `flow link` and after the ingests (a stale index is refused); `ingest saved` no longer scans the cache once per imported issue.
+- `record history` (and the history hint of `forecast`) no longer writes a row of `done 0` for a finished sprint in which no task was closed with `flow done`: the sprint is listed as skipped. Such rows counted toward n and pulled the forecast down.
+- `status --velocity` and `record history` count a ticket once when the fetch cache holds it under two Jira aliases (after a rename or with a second alias): the copy updated last counts, a copy used to double every sprint.
+- `forecast --risk` simulates open work only, as plain `forecast` does: a ticket the tracker closed (Done or `closed_statuses`) or a finished `sp:` task is no longer counted as future work, so its baseline, planned sprint and "N open tickets" agree with plain `forecast`.
+- `maintain build` on an index that is already current now stamps it, so `forecast` stops printing a STALE warning about open items that the build it names could not clear.
+- `check --drift` opens with the number of findings and says when the list is capped; the line that said so came after the 40 lines the output cap shows, so it was never seen.
+
+### Stale index, explain, units, consent (owner order: nothing old kept)
+- Every command that reads the index now REFUSES a stale index (text changed since the build): exit 4, nothing printed from it, `error: the index is stale: ...` and `try: plangraph maintain build`. One rule in `ctx.db()`. The session card (it prints `STALE:` itself) and `check` (the rules check, which names damaged text) still answer, with one `STALE:` line on stderr; `--if-present` answers silently; the prompt hook prints nothing for a stale index. Exit 4 is also the code of `export`, `record repair --write` and `maintain schedule` over a stale index (it was 2). After `ingest`, `flow link` or any text edit, run `plangraph maintain build` before the next reading command. Decision to review: exit 4 (refused) instead of 2.
+- `explain NAME` for a retired 1.x name (`explain ready`, `explain sync`, ...) prints the help of the command that replaced it after one `renamed:` line, exit 0.
+- `maintain units --stale` and `check --stale` after a spec edit that changes a criterion's text but not its id say `no tickets selected: N criterion(s) changed text ... but M ticket(s) that satisfy them have no criteria stamp ...` (exit 1 for units, nothing written) instead of `0 tickets -> 0 units`.
+- `setup connect jira` with a query written with an escape, `$'...'` or a variable: the consent hook now DENIES it with a message pointing at `--jql-file`, instead of showing a dialog whose approval could not make the command run (the command then refused and said to approve the dialog again). A single-quoted `--jql '...'` works in bash and zsh. A consent token that does not fit now says why (another query with both digests, another folder, expired, already used, malformed).
+- One rule for every gated command (`setup trust`, `setup connect`, `setup doctor --fix --alias`): when the consent hook cannot attach its one-time token (a `cd DIR &&` before it, a pipe, chain, comment or wrapper around it, a variable, `--jql=...`, `--jql-file=...`, `--alias` given twice, an unreadable query file, a command the CLI would refuse anyway, a folder it cannot resolve), it DENIES the call (`Denied, not asked: ...`) and prints the exact form that works, instead of asking. The dialog it used to show could not make the command run: the command refused without a token and said to approve the dialog again. Text that only looks like such a command (`echo setup trust x`), a script that holds one, a Write of one and a trust-variable assignment are still asked about.
+- A command the model re-sends with the `--consent TOKEN` it saw (a retry) gets a fresh token on the dialog instead of running with the spent one.
+- `setup doctor --fix --alias NAME` checks that the alias exists and that the folder is a repository before it spends the consent token, so a refusal for those reasons leaves the token usable for its 120 seconds. A token that cannot be found now names the directory it looked in (and says when the hook and the shell read different config directories); a token for another folder names both.
+
 ## [2.7.4] - 2026-12-05
 
 ### Added

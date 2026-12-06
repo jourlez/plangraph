@@ -45,7 +45,7 @@ test('explain with arguments after a command explains that command; only an unre
   const d = copy();
   for (const argv of [['explain', 'flow', 'next'], ['explain', 'ticket', 'status']]) {
     const r = await run(d, argv);
-    assert.equal(r.code, 0, argv.join(' ')); assert.match(ol(r)[0] as string, new RegExp(`^${argv[1]}: `));
+    assert.equal(r.code, 0, argv.join(' ')); assert.match(ol(r)[0] as string, new RegExp(`^${argv.slice(1, argv[1] === 'flow' ? 3 : 2).join(' ')}: `)); // `flow next` is a part of flow: it answers as `flow next`
   }
   const bad = await run(d, ['explain', 'nonesuch', 'x']);
   assert.equal(bad.code, 2); assert.match(err(bad), /unknown command nonesuch/);
@@ -96,12 +96,12 @@ test('status refuses options and arguments its view does not use (exit 2), and a
 test('check takes only the options of the chosen mode; forecast takes --runs, --sigma and --limit only with --risk', async () => {
   const d = copy();
   for (const [argv, re] of [
-    [['check', '--strict'], /^error: check does not take --strict; it goes with --independent$/m], [['check', '--enforce-min'], /does not take --enforce-min/], [['check', '--jira', 'x'], /does not take --jira/],
+    [['check', '--strict'], /^error: check does not take --strict here; it goes with --independent$/m], [['check', '--enforce-min'], /does not take --enforce-min/], [['check', '--jira', 'x'], /does not take --jira/],
     [['check', '--list'], /does not take --list/], [['check', '--ref', 'HEAD'], /does not take --ref/], [['check', '--full'], /does not take --full/], [['check', '--drift', '--strict'], /does not take --strict/],
-    [['check', '--stale', '--quiet'], /does not take --quiet/], [['forecast', '--runs', '5'], /^error: forecast does not take --runs; it goes with --risk$/m], [['forecast', '--sigma', '1'], /does not take --sigma/], [['forecast', '--limit', '5'], /does not take --limit/],
+    [['check', '--stale', '--quiet'], /does not take --quiet/], [['forecast', '--runs', '5'], /^error: forecast does not take --runs here; it goes with --risk$/m], [['forecast', '--sigma', '1'], /does not take --sigma/], [['forecast', '--limit', '5'], /does not take --limit/],
   ] as Array<[string[], RegExp]>) { const r = await run(d, argv); assert.equal(r.code, 2, argv.join(' ')); assert.match(err(r), re, argv.join(' ')); }
   for (const argv of [['check'], ['check', '--quiet'], ['check', '--independent', '--strict'], ['check', '--stale', '--full'], ['check', '--all', '--strict'], ['forecast', '--seed', '3'], ['forecast', '--risk', '--runs', '5', '--sigma', '0.2']]) {
-    const r = await run(d, argv); assert.ok(Number(r.code) <= 1, `${argv.join(' ')}: ${r.code} ${err(r)}`);
+    const r = await run(d, argv); assert.ok(Number(r.code) <= 1 || (argv[0] === 'forecast' && r.code === 4), `${argv.join(' ')}: ${r.code} ${err(r)}`); // an empty plan's forecast is a refusal: exit 4, not a usage error
   }
 });
 
@@ -145,7 +145,7 @@ test('ticket: an unknown key is found:false in --json (exit 1, 2.7.0); a found t
   assert.equal(gone.code, 1); assert.equal(g.ok, false); assert.equal(g.data.found, false);
   assert.equal(json(await run(d, ['ticket', 'T-5', '--json'])).data.found, true);
   const bad = await run(d, ['status', '--wolf', '--json']), b = json(bad);
-  assert.equal(bad.code, 2); assert.equal(b.ok, false); assert.equal(b.data.error, 'status does not take --wolf; it goes with --rules');
+  assert.equal(bad.code, 2); assert.equal(b.ok, false); assert.equal(b.data.error, 'status does not take --wolf here; it goes with --rules');
   assert.match(err(bad), /^error: status does not take --wolf/m);
 });
 

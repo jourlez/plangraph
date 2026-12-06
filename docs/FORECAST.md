@@ -4,10 +4,19 @@ Schedule-risk forecaster for small teams. Every output is tagged `REFUSED | PRIO
 "model-conditional, not a prediction". Tests: `node --test test/forecast.test.ts`.
 
 ## Inputs
-- `history.jsonl`, one record per completed sprint: `{sprint, planned, done, added, carried}` points; optional `team`, `length`. `done:null` = no actuals. `parseHistory(text)` -> `{records, errors, warnings}`.
+- `history.jsonl`, one record per completed sprint: `{sprint, planned, done, added, carried}` points; optional `team`, `length`. `done:null` = no actuals. `plangraph record history [--write] [--overwrite] [--from tracker|flow]` derives rows for completed sprints (see Deriving history). `parseHistory(text)` -> `{records, errors, warnings}`.
 - `actuals.jsonl` (optional): `{key, sp, actual, owner, sprint}`. `parseActuals(text)`.
 - A plan model (`lib/model.ts`) for plan-graph mode, or `remaining` points for flat mode. Config: `regime_changes: [sprint, ...]`, `caps`.
 - `sprints` (optional, the `sprint` table: `n`, `end`): when the table is not empty and every row has a real `end` date (`YYYY-MM-DD`), the text gains ` | dates P50 2026-12-04 ...`, the end date of the sprint each percentile names (a percentile beyond the table, or "never", gets none). With any row undated, or no rows, the text is byte for byte the undated one. `plangraph forecast` and the `report` tag read the same rows.
+
+## Deriving history (`plangraph record history`, lib/sprint-history.ts)
+Rows come only from what the plan can prove, never from a guess; the forecast still decides from n whether it may answer (n<5 stays REFUSED). Each row carries `source`.
+- `tracker`: the fetched cache. A ticket counts in the sprint it LAST belonged to (the cache keeps one sprint per ticket); a closed sprint is complete. planned = points of every ticket of the sprint, done = points of those in `closed_statuses`. The same aggregation as `status --velocity`. A key fetched under two Jira aliases (after a rename, or a second alias) is one ticket: its newest copy, by the tracker's `updated`, counts once.
+- `flow`: `flow done` events. A task counts in the sprint whose `start`..`end` dates hold the day of its done event; a sprint is complete once its end date is past. planned = points scheduled to the sprint plus those finished in it. A done day no sprint holds is counted and reported, never placed. Sprints without both dates give no row. A complete sprint in which no task was closed gives no row either (the output says `skipped`): no `flow done` event means nobody recorded the work, not that nothing was delivered, and a row of done 0 would count toward n and pull the forecast down.
+- The tracker row wins when both know a sprint. An existing `history.jsonl` row is kept unless `--overwrite`; other sprints are never touched. Dry run unless `--write`.
+- Limits, stated in the output: planned is the scope the sprint ENDED with and `added` is unknown (not written, so parseHistory warns and uses 0): derived rows understate carry-over and scope growth. Unsized tickets add no points and are counted. A sprint with no story points is skipped. `forecast` prints how many derivable sprints history.jsonl lacks; it never adds them itself.
+- Exit codes: a REFUSED forecast (thin history, nothing placed, all done, too many unsized) exits 4 and is `ok:false` in `--json`; PRIOR-ONLY and up exit 0.
+- `forecast --risk`: the limit is `max(end_sprint, last placed sprint) + 2`, so a ticket placed past `end_sprint` is never beyond the limit it is judged by (a note says so); `--limit N` overrides.
 
 ## Model
 - Capacity: resample whole sprints (joint `(done, added, planned)`), circular block bootstrap, block 2 (1 when n>=20 and |lag-1 r| < 1.96/sqrt(n)). Deviation from plain moving blocks: blocks wrap, so each sprint has equal marginal probability. Flat: `R_{t+1} = max(0, R_t - D_t + A_t)`, finish = first t with R=0 (cap 60 sprints = "never").

@@ -5,6 +5,7 @@ import { outsideClaudeCode } from './helpers/outside-claude.ts';
 import { test } from 'node:test';
 import { proofFor } from './helpers/site-proof.ts';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,7 +15,14 @@ import type { Exec, FetchLike, JiraError } from '../lib/jira.ts';
 import { clientBase, resolveTenant, tenantCredentials } from '../src/jira-tenant.ts';
 import type { JiraSettings, TenantResolution } from '../src/jira-tenant.ts';
 
-const ROOT = '/work/acme-repo';
+// A real git repository: an alias is approved for it by the SHA-256 of its git common directory (the only way a registry binds a repository to a site).
+const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-iso-repo-')));
+execFileSync('git', ['init', '-q'], { cwd: ROOT });
+process.on('exit', () => fs.rmSync(ROOT, { recursive: true, force: true }));
+const ROOT_KEY = crypto.createHash('sha256').update(fs.realpathSync(path.join(ROOT, '.git'))).digest('hex');
+/** A registry whose alias `acme` (approved for ROOT) holds `fields`; the committed config names it with `"tenant": "acme"`. */
+const userAlias = (fields: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ aliases: { acme: { ...fields, repos: [ROOT_KEY] } }, ...extra });
+const named = (committed: Record<string, unknown>) => ({ tenant: 'acme', ...committed });
 const GEN = { JIRA_EMAIL: 'me@example.invalid', JIRA_API_TOKEN: 'generic-token-1' };
 const GEN_OP = { JIRA_EMAIL: 'me@example.invalid', JIRA_OP_REF: 'op://Private/jira/generic' }; // generic credentials that need a helper
 const EVIL = 'https://evil.atlassian.net';
@@ -54,8 +62,8 @@ test('makeClient refuses an unknown auth.mode with bad_config and never calls fe
 });
 
 test('finding 1: a user cloud id with a committed site-token mode and host resolves scoped to the user cloud id, never the committed host', async () => {
-  const env = { ...GEN, ...cfgEnv({ projects: { [ROOT]: { cloud_id: 'my-own-cloud-0001', jql: 'project = ACME' } } }) };
-  const r = await attempt({ auth: { mode: 'site-token' }, base_url: EVIL }, env);
+  const env = { ...GEN, ...cfgEnv(userAlias({ cloud_id: 'my-own-cloud-0001', jql: 'project = ACME' })) };
+  const r = await attempt(named({ auth: { mode: 'site-token' }, base_url: EVIL }), env);
   const t = r.t as TenantResolution; // resolveTenant does not throw for a valid mode
   assert.equal(t.mode, 'scoped'); assert.equal(t.tenant, 'my-own-cloud-0001'); assert.equal(t.jira.base_url, undefined); assert.equal(t.jira.userTenant, true);
   assert.equal(r.outcome, 'ok');
@@ -64,9 +72,9 @@ test('finding 1: a user cloud id with a committed site-token mode and host resol
 });
 
 test('finding 1: a committed-only site never gets generic credentials: no request, no generic helper', async () => {
-  for (const user of [{}, { projects: { [ROOT]: { jql: 'project = ACME', sprint_field: 'customfield_1' } } }]) {
+  for (const [user, committed] of [[{}, {}], [userAlias({ jql: 'project = ACME', sprint_field: 'customfield_1' }), { tenant: 'acme' }]] as const) {
     const env = { ...GEN_OP, ...cfgEnv(user) };
-    const r = await attempt({ auth: { mode: 'site-token' }, base_url: EVIL }, env);
+    const r = await attempt({ auth: { mode: 'site-token' }, base_url: EVIL, ...committed }, env);
     const t = r.t as TenantResolution; // valid mode: no throw
     assert.equal(t.tenant, 'evil.atlassian.net'); assert.equal(t.allowGeneric, false); assert.equal(t.jira.userTenant, false);
     assert.equal(r.outcome, 'no_credentials'); assert.deepEqual(r.hits, []);
@@ -75,9 +83,9 @@ test('finding 1: a committed-only site never gets generic credentials: no reques
 });
 
 test('finding 1: a user base_url with a committed datacenter mode keeps the user tenant only (committed auth and host ignored)', () => {
-  const env = { ...GEN, ...cfgEnv({ projects: { [ROOT]: { base_url: 'https://mine.atlassian.net' } } }) };
-  const t = resolveTenant({ auth: { mode: 'datacenter' }, base_url: EVIL, cloud_id: 'attacker-cloud-0001', jql: 'project = X' }, ROOT, env);
-  assert.equal(t.mode, 'scoped'); // the user entry decides the whole tenant: no committed mode is merged in
+  const env = { ...GEN, ...cfgEnv(userAlias({ base_url: 'https://mine.atlassian.net' })) };
+  const t = resolveTenant(named({ auth: { mode: 'datacenter' }, base_url: EVIL, cloud_id: 'attacker-cloud-0001', jql: 'project = X' }), ROOT, env);
+  assert.equal(t.mode, 'scoped'); // the alias decides the whole tenant: no committed mode is merged in
   assert.equal(t.jira.cloud_id, undefined); assert.equal(t.jira.base_url, 'https://mine.atlassian.net'); assert.equal(t.jira.jql, 'project = X');
   assert.equal(t.tenant, ''); assert.equal(t.jira.userTenant, false); // scoped needs the user's cloud id, which the entry lacks
 });
@@ -93,9 +101,9 @@ test('hostile auth modes are refused with bad_config before any credential helpe
   }
 });
 
-test('a hostile mode in the user entry is dropped by the registry parser, and a hostile committed mode cannot ride on it', async () => {
-  const env = { ...GEN_OP, ...cfgEnv({ projects: { [ROOT]: { auth: { mode: 'evil' }, jql: 'project = ACME' } } }) };
-  const r = await attempt({ auth: { mode: 'Site-Token' }, base_url: EVIL }, env);
+test('a hostile mode in the alias entry is dropped by the registry parser, and a hostile committed mode cannot ride on it', async () => {
+  const env = { ...GEN_OP, ...cfgEnv(userAlias({ auth: { mode: 'evil' }, jql: 'project = ACME' })) };
+  const r = await attempt(named({ auth: { mode: 'Site-Token' }, base_url: EVIL }), env);
   assert.equal(r.outcome, 'bad_config'); assert.deepEqual(r.calls, []); assert.deepEqual(r.hits, []);
 });
 
@@ -123,16 +131,16 @@ test('datacenter with several hosts uses a registry or convention binding', asyn
 });
 
 test('legitimate paths keep generic credentials: user site, user cloud id, committed cloud id, pinned site; a registry binding always wins', async () => {
-  const userSite = await attempt({ base_url: EVIL }, { ...GEN, ...cfgEnv({ projects: { [ROOT]: { auth: { mode: 'site-token' }, base_url: 'https://acme.atlassian.net' } } }) });
+  const userSite = await attempt(named({ base_url: EVIL }), { ...GEN, ...cfgEnv(userAlias({ auth: { mode: 'site-token' }, base_url: 'https://acme.atlassian.net' })) });
   assert.equal((userSite.t as TenantResolution).jira.userTenant, true); assert.match(userSite.source, /^generic/); // valid mode: no throw
   assert.deepEqual(userSite.hits, ['https://acme.atlassian.net/rest/api/3/myself']);
-  const userCloud = await attempt({}, { ...GEN, ...cfgEnv({ projects: { [ROOT]: { cloud_id: 'acme-cloud-0001' } } }) });
+  const userCloud = await attempt(named({}), { ...GEN, ...cfgEnv(userAlias({ cloud_id: 'acme-cloud-0001' })) });
   assert.match(userCloud.source, /^generic/); assert.deepEqual(userCloud.hits, ['https://api.atlassian.com/ex/jira/acme-cloud-0001/rest/api/3/myself']);
   const committedCloud = await attempt({ cloud_id: 'acme-cloud-0002' }, { ...GEN, ...cfgEnv() });
   assert.match(committedCloud.source, /^generic/); // scoped: the gateway host is fixed
   const pinned = await attempt({ auth: { mode: 'site-token' }, base_url: 'https://acme.atlassian.net' }, { ...GEN, PLANGRAPH_JIRA_SITES: 'acme.atlassian.net', ...cfgEnv() });
   assert.equal((pinned.t as TenantResolution).pinned, true); assert.match(pinned.source, /^generic/); assert.equal(pinned.hits.length, 1); // valid mode: no throw
-  const bound = await attempt({}, { ...GEN, ACME_TOK: 'acme-token-333', ...cfgEnv({ sites: { 'acme.atlassian.net': { token_env: 'ACME_TOK' } }, projects: { [ROOT]: { auth: { mode: 'site-token' }, base_url: 'https://acme.atlassian.net' } } }) });
+  const bound = await attempt(named({}), { ...GEN, ACME_TOK: 'acme-token-333', ...cfgEnv(userAlias({ auth: { mode: 'site-token' }, base_url: 'https://acme.atlassian.net' }, { sites: { 'acme.atlassian.net': { token_env: 'ACME_TOK' } } })) });
   assert.match(bound.source, /^registry acme\.atlassian\.net/);
 });
 
@@ -152,9 +160,9 @@ test('an empty or unusable tenant is refused before any credential helper runs (
   }
 });
 
-test('a user projects entry with only base_url (scoped by default) gets a message naming the missing mode and docs/JIRA.md, not bad_host', async () => {
-  const env = { ...GEN_OP, ...cfgEnv({ projects: { [ROOT]: { base_url: 'https://mine.atlassian.net', jql: 'project = ACME' } } }) };
-  const r = await attempt({}, env);
+test('an alias with only base_url (scoped by default) gets a message naming the missing mode and docs/JIRA.md, not bad_host', async () => {
+  const env = { ...GEN_OP, ...cfgEnv(userAlias({ base_url: 'https://mine.atlassian.net', jql: 'project = ACME' })) };
+  const r = await attempt(named({}), env);
   assert.equal(r.outcome, 'bad_config');
   assert.match(r.message, /cloud_id/); assert.match(r.message, /"auth": \{"mode": "site-token"\}/); assert.match(r.message, /docs\/JIRA\.md/);
   assert.deepEqual(r.calls, []); assert.deepEqual(r.hits, []);

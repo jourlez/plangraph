@@ -34,7 +34,7 @@ test('configDir and registryFile follow PLANGRAPH_CONFIG_DIR, then XDG_CONFIG_HO
 test('loadRegistry: a missing file, a non-file, the size edge, and a parsed file', { skip: !posix }, () => {
   const none = world(); const r0 = loadRegistry(none.env);
   assert.equal(r0.exists, false); assert.equal(r0.file, none.file); assert.deepEqual(r0.problems, []);
-  for (const m of [r0.reg, r0.projects, r0.aliases]) assert.equal(Object.getPrototypeOf(m), null);
+  for (const m of [r0.reg, r0.aliases]) assert.equal(Object.getPrototypeOf(m), null); assert.deepEqual(r0.legacyProjects, []);
   // a directory and a symlink are refused, and the file counts as present
   const dirW = world(); fs.mkdirSync(dirW.file);
   const r1 = loadRegistry(dirW.env);
@@ -42,7 +42,7 @@ test('loadRegistry: a missing file, a non-file, the size edge, and a parsed file
   const linkW = world(); fs.writeFileSync(path.join(linkW.d, 'real.json'), '{"sites":{}}'); fs.symlinkSync(path.join(linkW.d, 'real.json'), linkW.file);
   const r2 = loadRegistry(linkW.env);
   assert.equal(r2.exists, true); assert.deepEqual(r2.problems, ['jira-sites.json is not a regular file (a symlink is refused)']);
-  for (const m of [r1.reg, r1.projects, r1.aliases, r2.reg]) assert.equal(Object.getPrototypeOf(m), null);
+  for (const m of [r1.reg, r1.aliases, r2.reg]) assert.equal(Object.getPrototypeOf(m), null);
   // exactly 64 KiB is read, one byte more is refused
   const pad = (n: number) => { const base = JSON.stringify({ sites: { 'a.example': { token_env: 'X' } }, pad: '' }); return JSON.stringify({ sites: { 'a.example': { token_env: 'X' } }, pad: 'p'.repeat(n - base.length) }); };
   const okW = world(pad(65536)); assert.equal(fs.statSync(okW.file).size, 65536);
@@ -54,20 +54,21 @@ test('loadRegistry: a missing file, a non-file, the size edge, and a parsed file
   const w = world('{"sites":{"b.example":{"keychain":"svc"}},"projects":{"/r/":{"jql":"x"}},"aliases":{"work":{"cloud_id":"c"}}}');
   const r5 = loadRegistry(w.env);
   assert.deepEqual([r5.exists, r5.file, r5.problems], [true, w.file, []]);
-  assert.deepEqual({ ...r5.reg }, { 'b.example': { keychain: 'svc' } }); assert.deepEqual({ ...r5.projects }, { '/r': { jql: 'x' } }); assert.deepEqual({ ...r5.aliases }, { work: { cloud_id: 'c' } });
+  assert.deepEqual({ ...r5.reg }, { 'b.example': { keychain: 'svc' } }); assert.deepEqual(r5.legacyProjects, ['/r']); assert.deepEqual({ ...r5.aliases }, { work: { cloud_id: 'c' } });
   assert.deepEqual(loadRegistry(world('{nope').env).problems, ['jira-sites.json is not valid JSON']);
 });
 
-test('effectiveJira: a project entry is found by its root without trailing slashes, and a layer that names a tenant decides it', () => {
-  const w = world('{"projects":{"/work/repo":{"cloud_id":"cid-user-123","jql":"project = U"}}}');
-  const reg = loadRegistry(w.env);
+test('effectiveJira: an alias layer that names a tenant decides it; an old projects entry of the registry is never a layer', () => {
   const committed = { base_url: 'https://evil.atlassian.net', auth: { mode: 'site-token' as const }, jql: 'project = C', sprint_field: 'customfield_1' };
+  assert.deepEqual(effectiveJira(committed, { alias: { cloud_id: 'cid-user-123', jql: 'project = U' } }), { cloud_id: 'cid-user-123', jql: 'project = U', sprint_field: 'customfield_1', userTenant: true });
+  assert.deepEqual(effectiveJira(committed), { ...committed, userTenant: false });
+  assert.deepEqual(effectiveJira(committed, { blocked: true }), { jql: 'project = C', sprint_field: 'customfield_1', userTenant: false }, 'a blocked alias drops the committed tenant and nothing replaces it');
+  const w = world('{"projects":{"/work/repo":{"cloud_id":"cid-user-123","jql":"project = U"}}}');
   for (const root of ['/work/repo', '/work/repo/', '/work/repo//']) {
-    assert.deepEqual(effectiveJira(committed, root, w.env, {}, reg), { cloud_id: 'cid-user-123', jql: 'project = U', sprint_field: 'customfield_1', userTenant: true }, root);
+    const t = resolveTenant(committed, root, w.env);
+    assert.deepEqual([t.legacyEntry, t.tenant, t.jira.jql, t.jira.userTenant, t.source], [true, 'evil.atlassian.net', 'project = C', false, 'committed'], root);
   }
-  assert.deepEqual(effectiveJira(committed, '/other', w.env, {}, reg), { ...committed, userTenant: false });
-  assert.deepEqual(effectiveJira(committed, '', w.env, {}, reg), { ...committed, userTenant: false });
-  assert.deepEqual(effectiveJira(committed, '/work/repomutant', w.env, {}, reg), { ...committed, userTenant: false });
+  for (const root of ['/other', '', '/work/repomutant']) assert.equal(resolveTenant(committed, root, w.env).legacyEntry, false, root);
 });
 
 const aliasFile = (extra: Record<string, unknown> = {}) => JSON.stringify({ sites: { 'a.example': { token_env: 'X' } }, aliases: { work: { cloud_id: 'c1', repos: [H64, 5] }, other: { cloud_id: 'c2' } }, ...extra });
@@ -113,10 +114,10 @@ test('resolveTenant: a bad mode is refused with its reason; the trust is frozen 
   const r = resolveTenant({ cloud_id: 'CID-Committed-1' }, '/r', w.env);
   assert.ok(Object.isFrozen(r.trust)); assert.deepEqual({ ...r.trust }, { tenant: 'cid-committed-1', allowGeneric: true, pinned: false, userTenant: false });
   assert.strictEqual(r.trust.userTenant, false); assert.strictEqual(r.trust.pinned, false); assert.equal(resolutionOf(r.trust), r);
-  const user = world('{"projects":{"/r":{"cloud_id":"cid-user-0001"}}}');
+  const user = world('{"projects":{"/r":{"cloud_id":"cid-user-0001"}}}'); // an old entry: never read
   const u = resolveTenant({ cloud_id: 'cid-committed-1' }, '/r', user.env);
-  assert.deepEqual({ ...u.trust }, { tenant: 'cid-user-0001', allowGeneric: true, pinned: false, userTenant: true });
-  assert.strictEqual(u.jira.userTenant, true);
+  assert.deepEqual({ ...u.trust }, { tenant: 'cid-committed-1', allowGeneric: true, pinned: false, userTenant: false });
+  assert.strictEqual(u.jira.userTenant, false); assert.strictEqual(u.legacyEntry, true);
 });
 
 test('resolveTenant: pinning is by the exact tenant host in PLANGRAPH_JIRA_SITES, never by a placeholder', { skip: !posix }, () => {
@@ -169,22 +170,12 @@ test('tenantCredentials: the registry entry is bound to the tenant, generic cred
   assert.equal(clientBase(hand({ jira: {} }), { JIRA_BASE_URL: '' }).baseUrl, undefined);
 });
 
-test('resolveTenant finds the projects entry of a root written with trailing slashes', { skip: !posix }, () => {
-  const w = world('{"projects":{"/work/repo":{"cloud_id":"cid-user-0001"}}}');
-  for (const root of ['/work/repo', '/work/repo/', '/work/repo///']) {
-    const r = resolveTenant({ cloud_id: 'cid-committed-1' }, root, w.env);
-    assert.equal(r.tenant, 'cid-user-0001', root); assert.strictEqual(r.trust.userTenant, true);
-  }
-  assert.equal(resolveTenant({ cloud_id: 'cid-committed-1' }, '/work/repomutant', w.env).tenant, 'cid-committed-1');
-  assert.equal(resolveTenant({ cloud_id: 'cid-committed-1' }, '/work', w.env).tenant, 'cid-committed-1');
-});
-
-test('resolveTenant: a projects entry that names a tenant (found by its root without trailing slashes) outranks an alias that does not resolve', { skip: !posix }, () => {
+test('resolveTenant: a projects entry never outranks an alias that does not resolve (found by its root without trailing slashes, it is still not read)', { skip: !posix }, () => {
   const w = world('{"projects":{"/work/repo":{"cloud_id":"cid-user-0001"}}}');
   for (const root of ['/work/repo', '/work/repo/']) {
     const r = resolveTenant({ tenant: 'work', cloud_id: 'cid-committed-1' }, root, w.env);
-    assert.equal(r.tenant, 'cid-user-0001', root); assert.equal(r.aliasProblem, null); assert.equal(r.aliasMissing, false); assert.equal(r.alias, null);
+    assert.equal(r.tenant, '', root); assert.match(r.aliasProblem ?? '', /^jira\.tenant names alias work, which is not defined in /); assert.equal(r.aliasMissing, true); assert.equal(r.alias, null); assert.equal(r.legacyEntry, true);
   }
   const other = resolveTenant({ tenant: 'work', cloud_id: 'cid-committed-1' }, '/elsewhere', w.env);
-  assert.equal(other.aliasMissing, true); assert.match(other.aliasProblem ?? '', /^jira\.tenant names alias work, which is not defined in /);
+  assert.equal(other.aliasMissing, true); assert.match(other.aliasProblem ?? '', /^jira\.tenant names alias work, which is not defined in /); assert.equal(other.legacyEntry, false);
 });

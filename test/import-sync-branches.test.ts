@@ -172,7 +172,7 @@ test('ingest saved: an unwritable plan directory or cache directory fails with n
 // ---- check --drift
 
 const row = (xid: string, fields: object, seen = '2026-11-22', sys = 'jira:acme') => ({ sys, xid, type: 'ticket', fields, links: [], fp: '0123456789abcdef', seen });
-const mapIds = (d: string, byRef: Record<string, string>) => put(d, '.plangraph/cache/identities.json', JSON.stringify({ version: 1, byRef }));
+const mapIds = (d: string, byRef: Record<string, string>) => { put(d, '.plangraph/cache/identities.json', JSON.stringify({ version: 1, byRef })); assert.equal(run(d, ['maintain', 'build']).status, 0); }; // the map is an index source: rebuild, or every reader refuses the stale index
 function syncRepo(tickets: readonly object[], sched: readonly object[], obs: readonly object[], config?: object): string {
   const d = repo(tickets); const b = path.join(d, '.plangraph');
   put(d, '.plangraph/schedule.jsonl', jl(sched));
@@ -243,10 +243,12 @@ test('check --drift: long reports are capped at 40 lines and 20 push lines; -v l
   mapIds(d, { 'jira:acme:Ben': 'Ben' });
   const r = run(d, ['check', '--drift']);
   assert.equal(r.status, 1, r.stderr);
-  assert.equal(r.stdout.split('\n').filter((l) => l.startsWith('DRIFT_ASSIGNEE')).length, 40, 'the report stops at 40 finding lines');
+  assert.equal(r.stdout.split('\n')[0], '60 drift finding(s): DRIFT_ASSIGNEE 60; listing 40, -v lifts the cap, --json lists all', 'the first line says how many findings there are and that the list is cut: the output cap hides everything after line 40');
+  assert.equal(r.stdout.split('\n').filter((l) => l.startsWith('DRIFT_ASSIGNEE')).length, 39, 'the report stops at 40 lines, the summary included');
   assert.match(r.stdout, /^\.\.\. \d+ more$/m, 'the output cap marks the cut');
   const v = run(d, ['check', '--drift', '-v']);
   assert.equal(v.status, 1, v.stderr);
+  assert.equal(v.stdout.split('\n')[0], '60 drift finding(s): DRIFT_ASSIGNEE 60');
   assert.doesNotMatch(v.stdout, /lifts the cap/);
   assert.equal(v.stdout.split('\n').filter((l) => l.startsWith('DRIFT_ASSIGNEE')).length, 60);
   assert.match(v.stdout, /^push list \(apply after approval\):$/m);
@@ -278,7 +280,7 @@ test('check --drift: an index built by an older plangraph (no obs table) is refu
   db.prepare('UPDATE index_meta SET v = ? WHERE k = ?').run(contentDigest(h, [...TABLES.values()].filter((t) => t.name !== 'obs')), 'content_digest');
   db.close();
   const r = run(d, ['check', '--drift']);
-  assert.notEqual(r.status, 0); assert.match(r.stderr, /older plangraph/); assert.match(r.stderr, /plangraph maintain build/);
+  assert.equal(r.status, 4); assert.match(r.stderr, /index is stale/); assert.match(r.stderr, /plangraph maintain build/);
 });
 
 test('ingest saved: an unreadable .gitignore file and a cache path that is a symlink are data errors', { skip: process.getuid?.() === 0 }, () => {
@@ -306,5 +308,6 @@ test('check --drift reads the identity map: unmapped is UNMAPPED_ASSIGNEE (no pu
   mapIds(d, { 'jira:acme:acct-77': 'Ana' });
   assert.equal(out().stdout.split('\n')[0], 'no drift');
   put(d, '.plangraph/cache/identities.json', '{not json');
-  const bad = out(); assert.equal(bad.status, 2); assert.match(bad.stderr, /identities\.json/);
+  const bad = out(); assert.equal(bad.status, 4, 'the map is an index source: the index is stale before the map is even read'); assert.match(bad.stderr, /index is stale/);
+  const built = run(d, ['maintain', 'build']); assert.equal(built.status, 2); assert.match(built.stderr, /identities\.json/, 'the build names the malformed map');
 });

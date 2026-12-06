@@ -14,7 +14,7 @@
 // group or world bit (win32: owner and mode not checked). When NODE_COMPILE_CACHE is set, Node's own behavior is left untouched. Any error
 // or refusal means no cache: it prints nothing, never throws and never changes the exit code (test/compile-cache.test.ts).
 import { nodeSupported, floorMessage, floorTry, floorHookLine, floorConsentLine } from './floor.js';
-
+for (const s of [process.stdout, process.stderr]) s.on('error', (/** @type {NodeJS.ErrnoException} */ e) => { if (e.code !== 'EPIPE') throw e; }); // a reader that closes the pipe early (`flow status | head -1`) is not an error: one handler for every command; any other stream error is rethrown
 if (!nodeSupported(process.versions.node)) {
   const quiet = process.argv.includes('--if-present'), consent = process.argv[2] === 'maintain' && process.argv[3] === 'consent-hook';
   if (consent) process.stdout.write(`${floorConsentLine(process.version)}\n`); // the consent hook fails closed: a deny, exit 0

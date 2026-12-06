@@ -16,7 +16,7 @@ Written for a team lead and for developers who adopt plangraph for a whole team 
 | Administrator (optional) | Puts the approved sites in the allowlist file `plangraph-allowed-sites.json`, in the Claude Code managed directory. | Once per organisation, then when a site is added |
 | Developer who fetches from a tracker | Runs `plangraph setup connect` once for each site, and puts their own credentials in the environment variables they name. | Once per person and site |
 | Developer who only reads the plan | Nothing. Reading the plan, `plangraph status` and the generated documents need no trust and no credential. | Never |
-| Refresher or CI job (no terminal, outside Claude Code) | Gets its sites from `PLANGRAPH_ALLOWED_SITES` (or the administrator's file). For Jira it also needs a hand-written `projects` entry, because an alias cannot be approved without a terminal or a dialog (see below). | Once per job definition |
+| Refresher or CI job (no terminal, outside Claude Code) | Gets its sites from `PLANGRAPH_ALLOWED_SITES` (or the administrator's file). For Jira it also needs a hand-written alias that lists the checkout's key, because an alias cannot be approved without a terminal or a dialog (see below). | Once per job definition |
 | Someone who opens a stranger's fork | Nothing in advance. Any site the fork names that you did not trust before is refused, and `ingest fetch` prints the command that would allow it. Granting it raises the dialog. | Each new site |
 
 ### Administrator: the allowlist file
@@ -66,19 +66,25 @@ PLANGRAPH_ALLOWED_SITES="jira:acme.atlassian.net,github:acme/widgets" plangraph 
 
 This replaces only the trust step. For GitHub that is all the job needs (plus a signed-in `gh`).
 
-For Jira it is not enough on its own. An alias resolves only for an approved repository, and the approval can be written only by `plangraph setup connect` or `plangraph setup doctor --fix --alias`, which both exit 2 without a terminal or a consent token. So a CI job does not use the alias. It uses a `projects` entry in its own `jira-sites.json`, keyed by the absolute path of the checkout. A `projects` entry that names a tenant wins over the committed alias, and it needs no approval:
+For Jira it is not enough on its own. An alias resolves only for an approved repository, and the approval can be written only by `plangraph setup connect` or `plangraph setup doctor --fix --alias`, which both exit 2 without a terminal or a consent token. A CI job therefore writes the alias, and its approval, into its own `jira-sites.json`, outside the checkout: the approval is only the SHA-256 of the real path of the checkout's git common directory in the alias's `repos` list. Compute it in the checkout (use `shasum -a 256` where there is no `sha256sum`):
 
-```json
-{ "projects": { "/home/runner/work/widgets/widgets": { "cloud_id": "<your cloud id>", "jql": "project = ABC" } } }
+```bash
+printf '%s' "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)" | sha256sum
 ```
 
-Put that file in the directory `PLANGRAPH_CONFIG_DIR` names, outside the checkout, owned by the job's user and not writable by group or others. Then trust the same tenant and give the credentials:
+The committed `config.json` names the alias (`{"jira": {"tenant": "work"}}`, as `plangraph setup connect` writes it), and the job's file defines it:
+
+```json
+{ "aliases": { "work": { "cloud_id": "<your cloud id>", "jql": "project = ABC", "repos": ["<the sha256 above>"] } } }
+```
+
+(A path-keyed `projects` entry is no longer read; see docs/JIRA.md.) Put that file in the directory `PLANGRAPH_CONFIG_DIR` names, outside the checkout, owned by the job's user and not writable by group or others. Then trust the same tenant and give the credentials:
 
 ```bash
 PLANGRAPH_ALLOWED_SITES="jira:<your cloud id>" JIRA_EMAIL=... JIRA_API_TOKEN=... plangraph ingest fetch --sys jira --strict
 ```
 
-This is the scoped mode (an API token presented at `api.atlassian.com`), where the tenant `ingest fetch` checks is the cloud id. A test runs exactly this recipe with a stubbed network (`test/jira-alias.test.ts`, "the CI recipe"). It was not run in a real CI job; try it on a throwaway branch first. Without such an entry, Jira fetch in CI is not supported; GitHub fetch works through the allowlist alone.
+This is the scoped mode (an API token presented at `api.atlassian.com`), where the tenant `ingest fetch` checks is the cloud id. A test runs exactly this recipe with a stubbed network (`test/jira-alias.test.ts`, "the CI recipe"). It was not run in a real CI job; try it on a throwaway branch first. Without such an alias, Jira fetch in CI is not supported; GitHub fetch works through the allowlist alone.
 
 `plangraph setup trust` and `plangraph setup connect` with no terminal and no token exit with 2 and write nothing. That is intended: CI must use the allowlist.
 
@@ -138,7 +144,8 @@ It is not a sandbox. Hooks and commands run as you. More in [SECURITY.md](../SEC
 | `refused jira:acme.atlassian.net: not trusted yet; to allow it run:` followed by a command | `ingest fetch` found a site in the config that you have not trusted. | Run the command it prints, for example `plangraph setup trust jira:acme.atlassian.net`. If the repository has no alias yet, `plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias <name>`. |
 | `setup trust needs an interactive terminal on stdin or a consent token from the Claude Code dialog; nothing was written.` | No terminal and no token. | Run it in a terminal, or in CI use `PLANGRAPH_ALLOWED_SITES`. |
 | `setup trust needs your approval inside Claude Code: ask Claude to run it as a plain command so the permission dialog appears` | You are inside Claude Code and the command did not go through the dialog. | Ask Claude to run it as a plain command (no `&&`, no pipe, no variables). |
-| `the consent token is not valid (unknown, already used, older than 120 seconds, or approved for another command or folder)` | The token was spent, expired or belongs to another site or folder. | Run the command again and approve the dialog. |
+| `the consent token is not valid: <reason>` (the reason is one of: not a 32-character hex token, unknown or already used (the message names the token directory it looked in), the token directory does not exist (the hook and the shell read different config directories), older than 120 seconds, approved for another query (both digests), approved for another command, approved for another folder (both named)) | The token was spent, expired or belongs to another command, query or folder, or the hook and the command disagree on the config directory. | Run the command again and approve the dialog within 120 seconds. If the directory differs, make the hook and the shell see the same `HOME`, `XDG_CONFIG_HOME` and `PLANGRAPH_CONFIG_DIR`. |
+| `Denied, not asked: plangraph cannot add its one-time approval token to this command as written` | A `setup trust`, `setup connect` or `setup doctor --fix --alias` that the hook cannot rewrite: a `cd DIR &&` before it, a pipe, chain, comment or wrapper around it, a variable, an `--option=value` form, or (connect) a query written with an escape (`\"`), `$'...'` or a line break. No dialog could make it run, so none was shown. | Run exactly the form the message prints, as one plain command. A Jira query that holds quotes goes in a file: `--jql-file FILE`. |
 | `inside Claude Code plangraph reads and writes its trust files only in .../.config/plangraph; the environment (PLANGRAPH_CONFIG_DIR, XDG_CONFIG_HOME or HOME) names ...` | Inside Claude Code the config directory is fixed and your environment names another one. Nothing was read or written. | Unset the variable for Claude Code, or make `~/.config/plangraph` a link to your directory. |
 | `warning: trust source ignored: PLANGRAPH_ALLOWED_SITES ignored inside Claude Code: set it in the managed allowlist file instead` | Inside Claude Code that variable grants no trust. | Put the site in the administrator's file, or trust it yourself with `plangraph setup trust` or `plangraph setup connect`. |
 | `HTTPS_PROXY is set inside Claude Code and could redirect or intercept the request that carries your credential, so no credential was read or sent` (or another proxy or certificate variable) | Inside Claude Code plangraph sends no credential through a proxy or with a certificate override it cannot vouch for. | Run the fetch or pull in your own terminal, where your proxy works as before, or start Claude Code without that variable. |

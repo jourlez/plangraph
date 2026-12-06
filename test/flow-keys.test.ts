@@ -49,6 +49,7 @@ test('flow progress, done, brief and link resolve a tracker key', async () => {
   assert.match(await ok(d, 'flow', 'progress', 'ECO-1', '--to', 'in_progress', '--by', 'ana'), /ECO-1 is tracked by sp:a\/1/);
   assert.match(await ok(d, 'flow', 'brief', 'ECO-1'), /ECO-1 is tracked by sp:a\/1/);
   assert.match(await ok(d, 'flow', 'link', 'ECO-1', 'jira', 'ECO-7'), /^ECO-1 is tracked by sp:a\/1\nlinked sp:a\/1 jira ECO-7/);
+  await ok(d, 'maintain', 'build'); // the link is plan text: the index is stale until it is rebuilt, and flow done refuses a stale index
   assert.match(await ok(d, 'flow', 'done', 'ECO-1', '--by', 'ana', '--evidence', 'test:x'), /sp:a\/1 \w+ -> done by ana/);
   assert.deepEqual(planKeys(d), ['sp:a/1']);
 });

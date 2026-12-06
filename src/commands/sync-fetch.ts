@@ -19,7 +19,7 @@ import { openStore } from '../../lib/planstore.ts';
 import { readCursor, writeCursor, scrub } from '../../lib/fetch/cursor.ts';
 import { canonicalTarget, isTrusted, proveTrusted, trustLine, trustProblems, REPO_RE } from '../../lib/fetch/trust.ts';
 import type { SiteProof } from '../../lib/fetch/trust.ts';
-import { fetchDecision, isAliasName, loadRegistry, repoKey, resolveTenant } from '../jira-tenant.ts';
+import { fetchDecision, isAliasName, legacyLine, loadRegistry, repoKey, resolveTenant } from '../jira-tenant.ts';
 import { fetchGithub, DEFAULT_MAX_BYTES, DEFAULT_MAX_ITEMS } from '../../lib/fetch/gh.ts';
 import { fetchJira } from '../../lib/fetch/jira.ts';
 import { fetchConfluence } from '../../lib/fetch/confluence.ts';
@@ -201,6 +201,7 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const noAlias = !alias && (sys === undefined || sys === 'jira') ? ((): { problem: string; fix: string } | null => { try { const d = fetchDecision(ctx.config().jira as never, ctx.root, ctx.env); return d.problem !== null && d.fix !== null ? { problem: d.problem, fix: d.fix } : null; } catch { return null; } })() : null;
   if (sys === 'jira' || (sys === undefined && (jql !== '' || isObj(fetchCfg.jira) || unresolved !== null || noAlias !== null))) {
     did++;
+    try { const l = legacyLine(resolveTenant(ctx.config().jira as never, ctx.root, ctx.env)); if (l !== null) say(l); } catch { /* reported below */ } // an old registry `projects` entry is not read: say so, once
     const tenant = !alias || !jql ? null : tenantOf('jira');
     let jiraProof: SiteProof | null = null;
     if (unresolved !== null) undecided('');

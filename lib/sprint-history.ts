@@ -1,0 +1,68 @@
+// What the plan can prove about COMPLETED sprints, as history.jsonl rows. Pure: no I/O. Two sources, one row shape (docs/FORECAST.md):
+//  - the tracker cache: a ticket belongs to the sprint it LAST belonged to (the cache keeps one sprint per ticket); a closed sprint is complete;
+//  - `flow done` events: a task counts in the sprint whose start..end dates hold the day of its done event; a sprint is complete once its end date is past.
+// Both give planned = points of the tickets that belong to the sprint at its end, done = points of those finished. The scope a sprint started
+// with and what was added during it are NOT in either source: a row never claims them (no `added`), so a derived planned is end-of-sprint scope,
+// not the original commitment. Nothing is invented: a sprint with no story points is skipped, an unsized ticket adds nothing and is counted.
+import { sprintNumber } from './graph/sprint.ts';
+
+export type HistorySource = 'tracker' | 'flow';
+/** One completed sprint's facts. done and planned are points; doneUnsized counts finished tickets that carry no points. */
+export interface SprintFact { sprint: number; planned: number; done: number; doneUnsized: number; source: HistorySource }
+
+const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+/** Story points of a cache field or a ticket size: a number >= 0, else null (unsized). */
+const points = (v: unknown): number | null => { const s = typeof v === 'number' ? String(v) : str(v), x = Number(s); return s !== '' && Number.isFinite(x) && x >= 0 ? x : null; };
+
+/** Per closed sprint of the tracker cache: every ticket counts in `planned`, a ticket whose status is in `closed` also in `done`.
+ *  The one aggregation of `status --velocity` and `record history`. closedSprints: observations in a closed sprint; unnumbered: finished ones whose sprint name has no number. */
+export function trackerSprints(fieldsOf: Iterable<Record<string, unknown>>, closed: ReadonlySet<string>): { sprints: Map<number, SprintFact & { doneTickets: number }>; closedSprints: number; unnumbered: number } {
+  const sprints = new Map<number, SprintFact & { doneTickets: number }>();
+  let closedSprints = 0, unnumbered = 0;
+  for (const f of fieldsOf) {
+    if (str(f.sprint_state) !== 'closed') continue;
+    closedSprints++;
+    const isDone = closed.has(str(f.status)), n = sprintNumber(str(f.sprint_name));
+    if (n === null) { if (isDone) unnumbered++; continue; }
+    const row = sprints.get(n) ?? { sprint: n, planned: 0, done: 0, doneUnsized: 0, doneTickets: 0, source: 'tracker' as const }, p = points(f.story_points);
+    if (p !== null) row.planned += p;
+    if (isDone) { row.doneTickets++; if (p === null) row.doneUnsized++; else row.done += p; }
+    sprints.set(n, row);
+  }
+  return { sprints, closedSprints, unnumbered };
+}
+
+/** A sprint with both dates (YYYY-MM-DD), as the sprint table holds them. */
+interface SprintWindow { n: number; start: string; end: string }
+/** A task a flow done event closed: its key, the day (YYYY-MM-DD) of that event and its size. */
+export interface DoneTask { key: string; day: string; sp: unknown }
+/** A task the current schedule places in a sprint. */
+export interface PlacedTask { key: string; sprint: number; sp: unknown }
+
+/** Per completed sprint (end date before `today`) from flow done events. A done task whose day no window holds is `outside`, never guessed into a sprint.
+ *  planned = points of the tasks scheduled to the sprint plus those finished in it; windows with a missing date are `undated` and give no row.
+ *  A completed sprint in which no task was closed gives no row either: the absence of flow events says the team did not record, not that it delivered
+ *  nothing, so a row of done 0 would be invented history (it would also count toward n and drag the forecast down); those sprints are listed in `idle`. */
+export function flowSprints(windows: ReadonlyArray<{ n: number; start?: unknown; end?: unknown }>, doneTasks: readonly DoneTask[], placed: readonly PlacedTask[], today: string): { sprints: Map<number, SprintFact>; outside: number; undated: number; idle: number[] } {
+  const date = /^\d{4}-\d{2}-\d{2}$/, dated: SprintWindow[] = [];
+  let undated = 0;
+  for (const w of windows) { if (typeof w.start === 'string' && typeof w.end === 'string' && date.test(w.start) && date.test(w.end)) dated.push({ n: w.n, start: w.start, end: w.end }); else undated++; }
+  const complete = dated.filter((w) => w.end < today), members = new Map<number, Map<string, unknown>>(), finished = new Map<number, Set<string>>();
+  for (const w of complete) { members.set(w.n, new Map()); finished.set(w.n, new Set()); }
+  for (const p of placed) members.get(p.sprint)?.set(p.key, p.sp);
+  let outside = 0;
+  for (const t of doneTasks) {
+    const w = dated.find((x) => x.start <= t.day && t.day <= x.end);
+    if (!w) { outside++; continue; }
+    if (w.end >= today) continue; // finished in a sprint that is not over: not history yet
+    members.get(w.n)?.set(t.key, t.sp); finished.get(w.n)?.add(t.key);
+  }
+  const sprints = new Map<number, SprintFact>(), idle: number[] = [];
+  for (const w of complete) {
+    const all = members.get(w.n) as Map<string, unknown>, fin = [...(finished.get(w.n) as Set<string>)];
+    if (!fin.length) { if (all.size) idle.push(w.n); continue; } // an empty sprint says nothing; so does a sprint nobody closed a task in
+    const sum = (ks: Iterable<string>) => [...ks].reduce((s, k) => s + (points(all.get(k)) ?? 0), 0);
+    sprints.set(w.n, { sprint: w.n, planned: sum(all.keys()), done: sum(fin), doneUnsized: fin.filter((k) => points(all.get(k)) === null).length, source: 'flow' });
+  }
+  return { sprints, outside, undated, idle };
+}

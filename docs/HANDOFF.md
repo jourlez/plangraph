@@ -285,7 +285,7 @@ Signs the tool is being used correctly: plan questions are answered from `plangr
 | `ingest plan` exits 2: two plans "have one file name" | The same plan file from two copies (clones, per-epic folders) under one store | One store per repository or copy, or rename one plan |
 | `check` fails with `CENSUS_UNACCOUNTED` | The last census has a file it could not read | `plangraph census` lists them; fix or classify the file, then `plangraph ingest census` again |
 | `BAD_CONFIG <section>.<key>` | A config key of the wrong type or an unusable pattern | Fix that key in `config.json`; the default is used until then |
-| STALE warning on stderr | Text changed after the index was built | `plangraph maintain build` |
+| `error: the index is stale ...` (exit 4) | Text changed after the index was built; the command read nothing | `plangraph maintain build` |
 | "no plan directory" | Project not set up | Take it in with the `setup` skill, or plan it |
 | Forecast says REFUSED | Fewer than 5 sprints of history | Correct; add history or wait |
 | A write was denied in a headless run | `claude -p` cannot approve prompts | Run interactively, or pre-approve the exact command |

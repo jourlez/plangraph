@@ -92,7 +92,7 @@ Not exposed: `--jira FILE` (a path), `--dir`, `--json`, and every command that w
 arguments would raise the up-front tool-definition cost every MCP session pays (the table below).
 
 A call runs the same command through the CLI runner (`src/cli.ts`) with a collecting output, so fencing of untrusted text, output
-sanitization, the 40-line bound, the STALE warning and the error lines are the CLI's own. The result is one text item: the command's
+sanitization, the 40-line bound, the stale-index refusal and the error lines are the CLI's own. The result is one text item: the command's
 stdout lines, then its stderr lines (as `plangraph ... 2>&1` would print them in that order), cut at 256 KiB with a marker line.
 `isError` is true only for exit codes 2 and up (usage, data, environment, refused); `NOT READY` and a `NO:` dry run are answers (exit 1),
 not errors.

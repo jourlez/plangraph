@@ -9,7 +9,7 @@ import { openStore } from '../../lib/planstore.ts';
 import { oneLine, sanitizeText, fence, guardOutput, ident } from '../../lib/sanitize.ts';
 import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
 import { checkRef, checkRepoPath } from '../../lib/gitsafe.ts';
-import { CUR, KEY_RE, isTicketKey, MAX_DATA, needBrain, usage, dataError, readJsonInput, loadJiraSnap, jiraErrors, refuseWrite, fenceLines } from './shared.ts';
+import { CUR, KEY_RE, isTicketKey, MAX_DATA, needBrain, usage, dataError, readJiraInput, readJsonInput, loadJiraSnap, jiraErrors, refuseWrite, fenceLines } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import { parseSnapshotJsonl, snapshotToJsonl } from '../../lib/tracker.ts';
@@ -47,8 +47,23 @@ async function staleSetup(ctx: Ctx, args: Args<StaleValues>) {
   const criteria = reqRows.some((r) => typeof r.ref === 'string' && r.ref !== ''); // a project without criteria gets no `fp_reqs` stamps at all (no churn)
   const deps = { ...S.gitDeps(ctx.root, ref, { jira } as GitDepsExtra), ...(criteria ? { reqTexts: S.reqTextDep(reqRows, linkRows) } : {}) }; // a fresh instance per command: it caches git reads; gitDeps reads `extra.jira || null`, so an undefined jira acts as an absent one. reqTexts: the criteria each ticket satisfies (the `reqs` input, 2.4.0)
   const sopts = { ref, heading: cfg.ref_heading, rulesVersion: cfg.brain_rules_version, full: Boolean(v.full) } as StaleOpts; // ref_heading is config text: computeStale uses `heading || DEFAULT_HEADING` and compileHeading refuses a non-string (StaleOpts.heading should be unknown, concern)
-  return { S, model, cfg, ref, jira, deps, sopts, reqRows, linkRows, xrefRows, specsChanged };
+  return { S, model, cfg, ref, jira, deps, sopts, reqRows, linkRows, xrefRows, specsChanged, edits: textEdits(stored, reqRows, linkRows, model.refs as unknown as Record<string, unknown>[] | undefined) };
 }
+/** Criteria whose text on disk differs from the stored text under the same id (`stored` and `rows` are the same rows, the second laid over with the spec text), the spec files they sit in,
+ *  and the tickets that satisfy them with no `fp_reqs` stamp (no refs row, or a row from before 2.4.0): for those there is no earlier text to compare with, so a text edit selects nothing. */
+function textEdits(stored: readonly Record<string, unknown>[], rows: readonly Record<string, unknown>[], links: readonly Record<string, unknown>[], refs: readonly Record<string, unknown>[] | undefined): { criteria: number; files: number; unstamped: number } {
+  const changed = new Set<string>(), files = new Set<string>();
+  rows.forEach((r, i) => {
+    const o = stored[i] as Record<string, unknown>;
+    if (typeof r.id === 'string' && r.status !== 'dropped' && (r.text !== o.text || JSON.stringify(r.acceptance ?? null) !== JSON.stringify(o.acceptance ?? null))) { changed.add(r.id); if (typeof r.source === 'string') files.add(r.source.split('#')[0] as string); }
+  });
+  const stamped = new Set((refs ?? []).filter((x) => x.fp_reqs !== undefined && typeof x.key === 'string').map((x) => x.key as string)), unstamped = new Set<string>();
+  for (const l of links) if (l.rel === 'satisfies' && l.to_type === 'requirement' && typeof l.to === 'string' && changed.has(l.to) && typeof l.from === 'string' && !stamped.has(l.from)) unstamped.add(l.from);
+  return { criteria: changed.size, files: files.size, unstamped: unstamped.size };
+}
+/** The line that says why no ticket was selected although a spec text changed, or null when it is no reason (nothing changed, or every affected ticket has a stamp). */
+const noStampLine = (e: { criteria: number; files: number; unstamped: number }): string | null => (e.criteria > 0 && e.unstamped > 0
+  ? `no tickets selected: ${e.criteria} criterion(s) changed text in ${e.files} spec file(s) since ingest requirements, but ${e.unstamped} ticket(s) that satisfy them have no criteria stamp, so there is no earlier text to compare with: run \`plangraph record fingerprints --reqs\` to stamp them with the text as it is now (the edit will then not show as stale), or audit them by name with --keys` : null);
 /** The refusal when a spec's ids no longer match the stored ones: the line, then the spec files (repo paths from the store: data). */
 function specsChangedLines(ctx: Ctx, files: readonly string[]): number {
   ctx.io.out('spec changed ids: run ingest requirements');
@@ -57,13 +72,15 @@ function specsChangedLines(ctx: Ctx, files: readonly string[]): number {
   return 1;
 }
 async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact?: boolean; verbose?: boolean }>): Promise<number> {
-  const { S, model, ref, jira, deps, sopts, reqRows, linkRows, xrefRows, specsChanged } = await staleSetup(ctx, args);
+  const { S, model, ref, jira, deps, sopts, reqRows, linkRows, xrefRows, specsChanged, edits } = await staleSetup(ctx, args);
   let lines: string[] = [];
   try {
     const res = S.computeStale(model, model.refs, deps, sopts);
     const txt = S.formatStale(res, { list: Boolean(args.values.list), json: false, commit: deps.commit(ref), jiraChecked: !!jira });
     lines = String(txt).replace(/\n+$/, '').split('\n');
     ctx.io.outBlock(lines);
+    const why = res.stale.length === 0 ? noStampLine(edits) : null; // a text edit that no stamp can be compared with is not an all-clear
+    if (why !== null) { lines.push(why); ctx.io.out(why); }
   } catch (e) { gitErrors(e); }
   { // 2.7.1: `ingest requirements` says ID_SCHEME_CHANGED for the ref-less R-<6hex> nodes an older build stored for a document it now reads; `check --stale` says it too, in one line
     const { isOldScheme, sourceStem } = await import('../../lib/ingest/requirements.ts');
@@ -71,6 +88,7 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
     const older = reqRows.filter((r) => isOldScheme(r) && live.has(sourceStem(r.source as string))).length;
     if (older) { const l = `ID_SCHEME_CHANGED: ${older} older requirement node(s) (ids R-<6hex>, no refs) beside criteria of the same documents: run ingest requirements DOC --prune, then ingest trace`; lines.push(l); ctx.io.out(l); }
   }
+  if (specsChanged.length && !args.values.impact) { specsChangedLines(ctx, specsChanged); } // the stale count above compares criteria by id: an id that moved is not compared, so the count is not an all-clear
   if (!args.values.impact) return 0;
   if (specsChanged.length) return specsChangedLines(ctx, specsChanged); // criteria under new ids cannot be compared with their stamps
   // --impact: the change-impact report, read-only. Exit 1 when a ticket needs review (a negative answer a CI job can gate on) or no ticket has a criteria stamp (nothing can be told apart), 0 when none needs review
@@ -120,10 +138,10 @@ async function refsUpdate(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean }>
 // ---- Jira (read-only) ----
 /** The tenant decision of this project: throws bad_config for an unknown auth.mode before any credential helper runs. The Trust it mints is
  * what every networked tracker member requires. */
-async function jiraTrust(ctx: Ctx): Promise<{ cfg: JiraSettings; trust: Trust }> {
+async function jiraTrust(ctx: Ctx): Promise<{ cfg: JiraSettings; trust: Trust; notes: string[] }> {
   const T = await import('../jira-tenant.ts');
   const committed = ctx.config().jira as JiraSettings | undefined; // config.json's jira block: PlanConfig does not type it (concern)
-  try { const t = T.resolveTenant(committed, ctx.root, ctx.env); return { cfg: t.jira, trust: t.trust }; } catch (e) { return jiraErrors(e); }
+  try { const t = T.resolveTenant(committed, ctx.root, ctx.env); return { cfg: t.jira, trust: t.trust, notes: [T.sourceLine(t), T.legacyLine(t)].filter((l): l is string => l !== null) }; } catch (e) { return jiraErrors(e); }
 }
 /** A file the user named as output (snapshot, text dir): written atomically, a symlink refused; not confined to the repository. Mode 0600:
  * Jira data stays private to the user on a shared host. */
@@ -136,7 +154,8 @@ function readSnapshotText(file: string): string {
 async function jiraPull(ctx: Ctx, args: Args<{ out?: string; full?: boolean }>): Promise<number> {
   const out = args.values.out, full = Boolean(args.values.full);
   if (!out) throw usage('needs --out <file.jsonl>');
-  const { cfg, trust } = await jiraTrust(ctx), tracker = ctx.tracker();
+  const { cfg, trust, notes } = await jiraTrust(ctx), tracker = ctx.tracker();
+  for (const l of notes) ctx.io.out(l); // which source decides the site and query of this pull, and an old registry entry that is not read
   let previous = null;
   if (!full && fs.existsSync(out)) { try { previous = parseSnapshotJsonl(readSnapshotText(out)); } catch { previous = null; } }
   let r: Awaited<ReturnType<typeof tracker.pull>>;
@@ -145,8 +164,10 @@ async function jiraPull(ctx: Ctx, args: Args<{ out?: string; full?: boolean }>):
   if (!r.ok) return 2; // never write a partial snapshot
   writeOutput(out, snapshotToJsonl(r.snapshot));
   // what the snapshot keeps, so nobody reads a missing sprint or story point as "none": those come from `ingest fetch` (cache/jira.jsonl)
+  const named = (ctx.config().jira as { tenant?: unknown } | undefined)?.tenant, label = typeof named === 'string' && (await import('../jira-tenant.ts')).isAliasName(named) ? named : 'ALIAS';
+  const savedLine = `plangraph ingest saved --sys jira ${oneLine(out, 200)} --tenant ${label} merges this snapshot into that cache: the status, summary, assignee and links it holds replace the cached ones, the sprint and story points it does not hold stay as ingest fetch stored them (${label === 'ALIAS' ? 'use the alias jira.tenant names, so the issues stay one observation' : `jira.tenant names ${label}, the label ingest fetch files under`})`;
   const sprints = r.snapshot.issues.some((i) => i.sprint !== undefined), points = r.snapshot.issues.some((i) => i.story_points !== undefined);
-  ctx.io.out(`snapshot fields: key, summary, status, assignee, updated, resolutiondate, issuelinks${sprints ? ', sprint' : ''}${points ? ', story points' : ''}${sprints && points ? '' : `; ${[sprints ? '' : 'sprint', points ? '' : 'story points'].filter(Boolean).join(' and ')} come from plangraph ingest fetch (cache/jira.jsonl)`}; plangraph ingest saved --sys jira FILE reads this snapshot into that cache`);
+  ctx.io.out(`snapshot fields: key, summary, status, assignee, updated, resolutiondate, issuelinks${sprints ? ', sprint' : ''}${points ? ', story points' : ''}${sprints && points ? '' : `; ${[sprints ? '' : 'sprint', points ? '' : 'story points'].filter(Boolean).join(' and ')} come from plangraph ingest fetch (cache/jira.jsonl)`}; ${savedLine}`);
   return 0;
 }
 async function jiraImport(ctx: Ctx, args: Args<{ out?: string }>): Promise<number> {
@@ -155,7 +176,8 @@ async function jiraImport(ctx: Ctx, args: Args<{ out?: string }>): Promise<numbe
   try {
     let snap = fs.existsSync(out) ? parseSnapshotJsonl(readSnapshotText(out)) : null, imported = 0, dropped = 0; const changed = new Set<string>();
     for (const f of files) {
-      const r = ctx.tracker().importIssues(snap, readJsonInput(f, 'issue file') as RawImport, { sprintField: (await import('../jira-tenant.ts')).effectiveJira(ctx.config().jira as JiraSettings | undefined, ctx.root, ctx.env).sprint_field, now: ctx.now }); // the importer tests every field; jira block as above; no tenant (and no auth.mode check) is needed offline
+      const input = readJiraInput(f, MAX_DATA, 'issue file'), shot = input !== null && typeof input === 'object' && !Array.isArray(input) && (input as { schema?: unknown }).schema === 1 && 'meta' in input; // the snapshot `ingest jira pull --out` writes is a valid input
+      const r = shot ? ctx.tracker().importSnapshot(snap, input as { issues?: unknown }, { now: ctx.now }) : ctx.tracker().importIssues(snap, input as RawImport, { sprintField: ((ctx.config().jira as JiraSettings | undefined)?.sprint_field), now: ctx.now }); // the importer tests every field; jira block as above; no tenant (and no auth.mode check) is needed offline
       snap = r.snapshot; imported += r.imported; dropped += r.dropped; for (const k of r.changedKeys) changed.add(k);
     }
     writeOutput(out, snapshotToJsonl((snap as Snapshot))); // files is not empty (checked above), so the loop set snap
@@ -196,7 +218,11 @@ async function jiraText(ctx: Ctx, args: Args<{ out?: string; 'from-json'?: strin
     }
     fs.mkdirSync(out, { recursive: true });
     const { trust } = await jiraTrust(ctx);
-    for (const k of keys) writeOutput(path.join(out, `${k}.txt`), await ctx.tracker().fetchIssueText(trust, k));
+    for (const k of keys) {
+      let text: string;
+      try { text = await ctx.tracker().fetchIssueText(trust, k); } catch (e) { if (e instanceof Error && e.name === 'JiraError' && (e as { code?: unknown }).code === 'not_found') throw dataError(`issue ${oneLine(k, 60)} not found: Jira answered 404 (no such issue, or this account cannot see it)`, 'check the key'); throw e; }
+      writeOutput(path.join(out, `${k}.txt`), text);
+    }
   } catch (e) { jiraErrors(e); }
   ctx.io.out(`wrote ${keys.length} files to ${oneLine(out, 200)}`);
   return 0;
@@ -263,12 +289,15 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
     let raw: string; try { raw = readCapped(v['keys-file'], MAX_DATA); } catch { throw dataError(`cannot read ${sanitizeText(path.basename(v['keys-file']), { max: 80 })}`, 'check the --keys-file path'); }
     keys = raw.split(/\s+/).filter(Boolean);
   } else if (v.stale) {
-    const { S, model, jira, deps, sopts } = await staleSetup(ctx, args);
+    const { S, model, jira, deps, sopts, specsChanged, edits } = await staleSetup(ctx, args);
+    if (specsChanged.length) return specsChangedLines(ctx, specsChanged); // not "0 tickets -> 0 units": the criteria cannot be compared, so no set of stale tickets can be told (nothing written)
     try {
       const res = S.computeStale(model, model.refs, deps, sopts);
       const done = new Set(jira ? Object.keys(jira).filter((k) => (jira[k] as JiraSnapEntry).status === 'Done') : []); // k comes from Object.keys(jira)
       keys = S.staleKeys(res, done).sort();
     } catch (e) { gitErrors(e); }
+    const why = keys.length === 0 ? noStampLine(edits) : null;
+    if (why !== null) { ctx.io.out(why); return 1; } // not "0 tickets -> 0 units": the question could not be answered (nothing written)
   } else throw usage('give --keys, --keys-file or --stale');
   const given = keys.length;
   keys = keys.filter(isTicketKey); // ticket keys only, as bundle: a key from data or a file never becomes a path

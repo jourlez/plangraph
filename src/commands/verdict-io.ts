@@ -66,7 +66,7 @@ function record(ctx: Ctx, args: Args<V>): number {
   const r = resolveCriterion(reqs, input);
   if ('error' in r) {
     if (r.error === 'ambiguous') throw dataError(`${fenceInline(input, 80)} names more than one criterion: ${r.candidates.map((c) => fenceInline(c, 120)).join('; ')}`, 'name it as STEM:REF or by its node id');
-    throw dataError(`no criterion ${fenceInline(input, 80)}`, 'plangraph ingest requirements reads the criteria of a spec');
+    throw dataError(`no criterion ${fenceInline(input, 80)}`, 'run `plangraph ingest requirements SPEC.md` (the spec file that holds the criterion) to read its criteria');
   }
   const criterion = r.id;
   let written = false, damaged = 0, folded!: ReturnType<typeof foldCriterion>;

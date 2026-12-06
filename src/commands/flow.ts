@@ -4,7 +4,7 @@ import { oneLine, fenceInline, ident } from '../../lib/sanitize.ts';
 import { deriveAll } from '../../lib/flow/state.ts';
 import { depsFromModel, planEpics } from '../../lib/flow/deps.ts';
 import { buildBrief } from '../../lib/flow/brief.ts';
-import { rtm, stateText } from '../../lib/flow/rtm.ts';
+import { rtm, stateText, requirementCounts, requirementsLine } from '../../lib/flow/rtm.ts';
 import { verdictLabels } from '../../lib/flow/verdict-store.ts';
 import { actions } from '../../lib/flow/actions.ts';
 import { isClosed } from '../../lib/frozen.ts';
@@ -24,7 +24,7 @@ const fits = (n: number, room: number): number => (n <= room ? n : room - 1);
 type V = { for?: string; by?: string; limit?: number; req?: string };
 
 async function next(ctx: Ctx, args: Args<V>): Promise<number> {
-  const { model, extras } = loadFlow(ctx), by = args.values.by, me = by ?? args.values.for, limit = args.values.limit ?? 20; // --by lists only that person's tasks; --for lists theirs first, then the others'
+  const { model, extras } = loadFlow(ctx), by = args.values.by, me = by ?? args.values.for, limit = args.values.limit ?? (verbose(args) ? 200 : 20); // -v alone lifts the default 20 to the 200 maximum; an explicit --limit wins; --by lists only that person's tasks; --for lists theirs first, then the others'
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw usage('--limit must be a whole number from 1 to 200');
   if (me !== undefined && ![...model.sched.values()].some((s) => s.owner === me)) { // as status --person: a name the plan never placed work with is not a person with no ready task
     ctx.io.data?.({ ready: [], omitted: 0, found: false }, { next: [] });
@@ -68,15 +68,18 @@ function brief(ctx: Ctx, args: Args): number {
 function status(ctx: Ctx, args: Args<V>): number {
   const { model, extras } = loadFlow(ctx), want = args.values.req;
   let rows = rtm(model, extras.events, { requirements: extras.requirements, links: extras.links, verdicts: verdictLabels(ctx.dir) });
+  const gone = rows.filter((r) => r.dropped === true).length;
+  rows = rows.filter((r) => r.dropped !== true); // a dropped requirement is not one the plan has (the same rule `status` counts by)
   if (want !== undefined) { rows = rows.filter((r) => r.requirement === want); if (!rows.length) throw usage(`no requirement ${oneLine(want, 80)}`); }
   const counts: Record<string, number> = {};
   for (const r of rows) counts[r.status] = (counts[r.status] ?? 0) + 1;
   const vc: Record<string, number> = {};
   for (const r of rows) if (r.verdict) vc[r.verdict] = (vc[r.verdict] ?? 0) + 1;
   const rules = rows.filter((r) => r.crossCutting === true).length; // `counts` keeps every row (its 2.3 meaning); `crossCutting` says how many of them are rules
-  ctx.io.data?.({ requirements: rows.map((r) => ({ id: r.requirement, status: r.status, tasks: r.tasks, ...(r.verdict ? { verdict: r.verdict } : {}), ...(r.crossCutting ? { crossCutting: true } : {}) })), counts, ...(rules ? { crossCutting: rules } : {}), ...(Object.keys(vc).length ? { verdicts: vc } : {}) }, { next: [] });
+  ctx.io.data?.({ requirements: rows.map((r) => ({ id: r.requirement, status: r.status, tasks: r.tasks, ...(r.verdict ? { verdict: r.verdict } : {}), ...(r.crossCutting ? { crossCutting: true } : {}) })), counts, ...(rules ? { crossCutting: rules } : {}), ...(Object.keys(vc).length ? { verdicts: vc } : {}), ...(gone ? { dropped: gone } : {}) }, { next: [] });
   if (!rows.length) { ctx.io.out('no requirement'); return 0; }
-  const cap = verbose(args) ? 500 : fits(rows.length, SHOWN);
+  if (want === undefined) ctx.io.out(requirementsLine(requirementCounts(extras.requirements))); // the line `status` prints: what is counted, orphans without rules or dropped ones
+  const cap = verbose(args) ? 500 : fits(rows.length, want === undefined ? SHOWN - 1 : SHOWN); // the summary line takes one of the 40 lines
   for (const r of rows.slice(0, cap)) ctx.io.out(`${fenceInline(r.requirement, 40)} ${stateText(r.status, r.crossCutting)}${r.tasks.length ? ` ${r.tasks.slice(0, 6).map((t) => `${oneLine(t.key, 40)}:${t.state}`).join(' ')}${r.tasks.length > 6 ? ` +${r.tasks.length - 6}` : ''}` : ''}${r.verdict ? ` verdict ${r.verdict}` : ''}`);
   if (rows.length > cap) ctx.io.out(`omitted ${rows.length - cap}, -v lifts the cap`);
   if (Object.keys(vc).length) ctx.io.out(`verdicts ${Object.entries(vc).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, n]) => `${k} ${n}`).join(', ')} (plangraph status --verdicts: per spec)`);
