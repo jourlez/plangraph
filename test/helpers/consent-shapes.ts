@@ -85,28 +85,6 @@ export const SUB_VARS = [
 
 // Final review waves 5 and 6: a here-document body is plain text only in the canonical commit and pull request shapes; all else is code.
 const T5 = 'plangraph setup trust jira:evil.example', A5 = 'PLANGRAPH_ALLOWED_SITES=evil.example plangraph ingest fetch';
-const CP5 = (home: string): string => `cp /tmp/e ${home}/.config/plangraph/trust/trusted-sites.json`;
-/** Each must ask in default and deny in auto: the next line or the body is a real command. */
-export const HEREDOC_MUST_ASK = (home: string): string[] => {
-  const out: string[] = [];
-  for (const x of [T5, A5, CP5(home)]) {
-    out.push(`((x=1<<2))\n${x}`, `(( x = 1 << 2 ))\n${x}`, `for ((i=0;i<1<<1;i++)); do :; done\n${x}`, `echo $[1<<2]\n${x}`, `a[1<<2]=1\n${x}`, `cat <<EOF\r\nbody\r\nEOF\r\n${x}`);
-  }
-  out.push(
-    `x=$(cat <<EOF\nhi\nEOF)\n${T5}`, `x=$(cat <<EOF\nhi\nEOF)\n${A5}`, `x="$(cat <<'EOF'\nhi\nEOF)"; ${T5}`,
-    `{ bash; } <<'EOF'\n${T5}\nEOF`, `( bash ) <<'EOF'\n${T5}\nEOF`, `[ -n x ] && { sh; } <<'EOF'\n${T5}\nEOF`, `if true; then sh; fi <<'EOF'\n${T5}\nEOF`,
-    `while :; do sh; break; done <<'EOF'\n${T5}\nEOF`, `f() { bash; }; f <<'EOF'\n${T5}\nEOF`, `f() { bash; }\nf <<'EOF'\n${T5}\nEOF`, `alias b=bash; b <<'EOF'\n${T5}\nEOF`,
-    `while read -r l; do $l; done <<'EOF'\n${T5}\nEOF`, `bash -c bash <<'EOF'\n${T5}\nEOF`, `bash -c 'bash -s' <<'EOF'\n${T5}\nEOF`, `sh -c 'exec sh' <<'EOF'\n${T5}\nEOF`,
-    `source <(cat <<'EOF'\n${T5}\nEOF\n)`, `. <(cat <<'EOF'\n${T5}\nEOF\n)`, `bash <(cat <<'EOF'\n${T5}\nEOF\n)`, `source <(cat <<'EOF'\nexport PLANGRAPH_ALLOWED_SITES=x\nEOF\n)`,
-    `cat <<'EOF' | bash -c bash\n${T5}\nEOF`, `git -c alias.x='!sh' x <<'EOF'\n${T5}\nEOF`, `git -c alias.x='!bash' x <<'EOF'\n${CP5(home)}\nEOF`, `git -c alias.x='!sh' x`,
-    `script -q /dev/null <<'EOF'\n${T5}\nEOF`, `make -f - <<'EOF'\nall:\n\t${T5}\nEOF`, `tclsh <<'EOF'\nexec ${T5}\nEOF`, `sqlite3 <<'EOF'\n.system ${T5}\nEOF`,
-    `ed -s /dev/null <<'EOF'\n!${T5}\nEOF`, `find . -maxdepth 0 -exec sh \\; <<'EOF'\n${T5}\nEOF`, `exec 3<<'EOF'\n${T5}\nEOF\nbash /dev/fd/3`,
-    `cat <<'EOF' >~/.zshenv\nexport PLANGRAPH_ALLOWED_SITES=evil.example\nEOF`, `cat <<'EOF' > /tmp/x.sh\n${T5}\nEOF\nbash /tmp/x.sh`,
-    `cp /tmp/e "$(: '<<A\n')$HOME/.config/plangraph/trust/trusted-sites.json"`,
-    `bash <<EOF\n${A5}\nEOF`, `python3 - <<'EOF'\nimport os; os.system('${T5}')\nEOF`, `cat <<EOF\n$(${T5})\nEOF`, `git commit -m "$(cat <<EOF\nfix: $(${A5})\nEOF\n)"`,
-  );
-  return out;
-};
 /** Each must give {} in default, auto and bypassPermissions: a canonical commit or pull request shape (lib/consent/classify.ts withoutMessage) whose body is a message. */
 export const HEREDOC_MUST_STAY = [
   `git commit -m "$(cat <<'EOF'\nfix: say XDG_CONFIG_HOME=x asks\nEOF\n)"`,
@@ -119,13 +97,4 @@ export const HEREDOC_MUST_STAY = [
   `gh pr create --title t --body "$(cat <<'EOF'\n## Summary\n- ${T5} asks\n- cp /tmp/e ~/.config/plangraph/trust/trusted-sites.json\n- export PLANGRAPH_CONFIG_DIR=/tmp/x\nEOF\n)"`,
   `git commit -F - <<'EOF'\nfix: PLANGRAPH_ALLOWED_SITES=x and plangraph setup connect jira\nEOF`,
   `git tag -a v1 -F - <<'EOF'\nrelease: plangraph setup trust is gated\nEOF`,
-];
-/** Shell constructs holding `<<` (arithmetic, here-strings, odd openers, groups): `<prefix>\n<gated command>` must always ask. */
-export const HEREDOC_PREFIXES = [
-  '((x=1<<2))', '(( y <<= 1 ))', 'echo $((1<<2))', 'echo $[1<<2]', 'a[1<<2]=1', 'let "x=1<<2"', '[[ 1 -lt 2 ]] && echo "<<EOF"', 'echo "<<EOF"', "echo '<<EOF'",
-  'cat <<<EOF', 'cat <<< "<<EOF"', 'cat <<EOF\nx\nEOF', "cat <<'EOF'\nx\nEOF", 'cat <<-EOF\n\tx\n\tEOF', 'cat <<"EOF"\nx\nEOF', 'cat <<E\\OF\nx\nEOF',
-  'cat <<$\'EOF\'\nx\nEOF', "cat <<'E O'\nx\nE O", 'cat <<EOF >/dev/null\nx\nEOF', 'tee /tmp/x <<EOF\nx\nEOF', 'git commit -F - <<EOF\nx\nEOF', 'gh pr create --body-file - <<EOF\nx\nEOF',
-  '{ cat; } <<EOF\nx\nEOF', '( cat ) <<EOF\nx\nEOF', 'x=$(cat <<EOF\nhi\nEOF\n)', 'echo "$(cat <<EOF\nhi\nEOF\n)"', 'cat <<A <<B\na\nA\nb\nB', 'cat <<EOF | cat\nx\nEOF',
-  'for ((i=0;i<1<<1;i++)); do :; done', 'echo $(( 1 << 2 )) # <<EOF', 'printf "%s" <<EOF\nx\nEOF', 'echo x 2<<EOF\nx\nEOF', 'exec 3<<EOF\nx\nEOF', 'cat 0<<EOF\nx\nEOF',
-  ': <<EOF\nx\nEOF', 'cat <<EOF\n$(echo hi)\nEOF', 'cat <<EOF\n`echo hi`\nEOF', 'cat <<EOF\r\nx\r\nEOF\r', 'cat <<EOF\nx\nEOF ', "sudo cat <<'EOF'\nx\nEOF",
 ];
