@@ -74,6 +74,17 @@ an empty list, replaces it. With no previous snapshot nothing is invented (empty
 
 Bulk rule: for more than about 20 tickets use `plangraph ingest jira pull` (token, no model tokens spent). Otherwise a subagent pages `searchJiraIssuesUsingJql` into files and runs `plangraph ingest jira import` on them, returning one line (the import summary), so ticket content never enters the main context.
 
+## What each path exposes
+
+| path | credential held by plangraph | where the credential goes | what it can read |
+|---|---|---|---|
+| Atlassian connector (`ingest jira import`) | none: the connector holds the sign-in, plangraph gets only the payload | not sent by plangraph | what the connector's account can read in that session |
+| `scoped` token | an API token with scopes, from your shell or user config | one fixed host, `api.atlassian.com` (the cloud id only picks the site in the path) | the read access of the token's account, until you revoke the token |
+| `site-token` | an unscoped Cloud token | the site host the config names (`<site>.atlassian.net`) | everything the account can read on that site, until you revoke it |
+| `datacenter` | a Personal Access Token | the Data Center host your own config names (`PLANGRAPH_JIRA_DC_HOSTS` or an approved alias) | the read access of the token's account, until you revoke it |
+
+Site-token and Data Center are for terminal use: inside Claude Code the host must come from your own registry. `plangraph setup doctor` prints the scoped line in its `jira source:` output.
+
 ## Known limits
 
 - Project keys containing `_` are rejected by the mandated key regex (such rows are dropped with `WARN invalid_key_dropped:N`).
