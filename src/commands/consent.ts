@@ -101,13 +101,6 @@ function what(c: Classification): string {
   return `plangraph is about to trust ${site}: approving lets plangraph send your credentials to ${site}`;
 }
 
-/** One gated action in a few words, for the refusal of a call that holds several: `this call sets X`, `trust jira:host`, `approve alias NAME`, `connect T`. */
-function brief(c: Classification): string {
-  if (c.env !== undefined) return `this call sets ${shown(c.env, 40)}, which decides which sites plangraph trusts or where it sends your credentials`;
-  if (c.kind === 'approve-alias') return `approve alias ${shown(c.alias, 40) || '(no name given)'}`;
-  return `${c.kind === 'connect' ? 'connect' : 'trust'} ${c.target === undefined ? 'a site the command does not name' : shown(c.target)}${c.alias === undefined ? '' : ` as alias ${shown(c.alias, 40)}`}`;
-}
-
 /** The part of a `--jql` query written in a form the hook does not read (`--jql=...`, `$'...'`, a backslash in the query), named for the denial; null when the command shows none of them. */
 function jqlQuotingProblem(command: unknown): string | null {
   if (typeof command !== 'string') return null;
@@ -168,7 +161,6 @@ export function consentHook(stdin: string, env: Env = process.env): string {
     const dir = typeof cwd === 'string' && cwd.startsWith('/') ? cwd : undefined;
     const started = performance.now(), gated = tool === 'Bash' ? classifyWithOrigin(t.command as string).map((c) => withQueryFile(c, dir)) : [];
     let reason: string;
-    if (gated.length > 1) return answer('deny', `plangraph found ${gated.length} gated actions in one call in the repository folder ${folder} (${gated.map(brief).join('; ')}); run them one at a time, so you approve each site on its own.`);
     const lone = gated.length === 1 ? gated[0] as Gate : null, unnamed = lone !== null && lone.kind === 'trust' && lone.target === undefined && lone.env === undefined;
     // an unsure gate (no site named) that is really a write into the trust files gets the protected-write reason (`env -C $HOME/.config/plangraph cp ...`)
     const writes = (lone === null || (unnamed && performance.now() - started < 200)) && touchesProtectedFile(tool, t, { env, ...(dir ? { cwd: dir } : {}) });
@@ -186,7 +178,7 @@ export function consentHook(stdin: string, env: Env = process.env): string {
     // can never run inside Claude Code: it refuses without the token. Asking would show a dialog whose Allow leads to a refusal that says "approve the dialog" again.
     // Deny, and give the exact form that works (also in a mode that cannot ask: switching the mode would not be enough). A file write into the trust files is still asked about.
     const gate = lone !== null && !writes && lone.env === undefined && lone.cli === true;
-    const attached = gated.length === 1 && asks ? tokenInput(t, lone as Gate, cwd, env) : null;
+    const attached = lone !== null && asks ? tokenInput(t, lone as Gate, cwd, env) : null;
     const no = !gate ? null : attached !== null ? ('why' in attached ? attached : null) : unattachable(t, lone as Gate, cwd);
     if (gate && no !== null) {
       const quoting = no.refused === true ? null : jqlQuotingProblem(t.command), form = workingForm(lone as Gate), plain = 'as ONE plain command, nothing before, after or around it (no cd, &&, |, ;, # comment, variable, backslash or line break; each option as its own word, --option VALUE)';

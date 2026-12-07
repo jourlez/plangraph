@@ -322,3 +322,14 @@ test('fix round 5b, R1 and R2: variables set in a command substitution stay ther
   assert.equal(run('D=/tmp; : $(D=$HOME/.config/plangraph; cp /tmp/e $D/x)'), true, 'inside the substitution the value is seen');
   assert.equal(run('X=$(echo a) D=$HOME/.config/plangraph Y=$(echo b) > $D/x'), true);
 });
+
+test('touchesProtectedFile: a here-document that feeds a shell, interpreter or git alias a write into the trust files is still caught (the exact-form matcher does not cover this check)', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-heredoc-')), trust = `${home}/.config/plangraph/trust/trusted-sites.json`, cp = `cp /tmp/e ${trust}`;
+  try {
+    for (const c of [`bash <<'EOF'\n${cp}\nEOF`, `sh <<EOF\n${cp}\nEOF`, `git -c alias.x='!bash' x <<'EOF'\n${cp}\nEOF`, `cat <<'EOF' | bash\n${cp}\nEOF`,
+      `cat <<'EOF' >${trust}\nx\nEOF`, `python3 - <<'EOF'\nopen('${trust}','w')\nEOF`, `f() { bash; }; f <<'EOF'\n${cp}\nEOF`, `bash -c '${cp}'`, `eval "${cp}"`]) {
+      assert.equal(touchesProtectedFile('Bash', { command: c }, { env: { HOME: home }, cwd: '/tmp' }), true, c);
+    }
+    assert.equal(touchesProtectedFile('Bash', { command: `bash <<'EOF'\necho hello\nEOF` }, { env: { HOME: home }, cwd: '/tmp' }), false);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
