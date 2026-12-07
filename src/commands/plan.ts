@@ -380,6 +380,7 @@ function doctorJira(ctx: Ctx): void {
   if (t.aliasProblem) out(`warning: ${oneLine(t.aliasProblem, 300)}; \`plangraph ingest jira pull\` refuses it`);
   const src = sourceLine(t); if (src !== null) out(oneLine(src, 700));
   const old = legacyLine(t); if (old !== null) out(old);
+  out('info: Optional hardening, measured: a deny rule and a sandbox write block for the plangraph config directory (see docs/JIRA.md, "Optional hardening, measured"); a token in the environment stays readable by an agent'); // one fixed line, no path, no secret
   if (!j.jql && !j.cloud_id && !j.base_url) { out('jira: not configured (config.json "jira" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it'); return; }
   const tag = tenant ? siteTag(tenant) : '';
   let cred: string;

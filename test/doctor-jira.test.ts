@@ -66,3 +66,9 @@ test('doctor says the scoped gateway receives the credential on one fixed host',
   const line = run(dir, {}, ['setup', 'doctor']).stdout.split('\n').find((l) => l.startsWith('jira source:')) || '';
   assert.match(line, /api\.atlassian\.com/);
 });
+
+test('doctor mentions the optional hardening section', () => {
+  const dir = repo();
+  setJira(dir, { auth: { mode: 'scoped' }, cloud_id: '00000000-0000-0000-0000-000000000001', jql: 'project = ABC' });
+  assert.match(run(dir, {}, ['setup', 'doctor']).stdout, /Optional hardening/);
+});

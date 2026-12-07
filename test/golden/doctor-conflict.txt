@@ -4,6 +4,7 @@ exit: 0
 data format v2; tool supports v2
 node v<NODE>: ok
 solver runtime: uv not found (plangraph-solve-run falls back to a python3.10-3.14 venv)
+info: Optional hardening, measured: a deny rule and a sandbox write block for the plangraph config directory (see docs/JIRA.md, "Optional hardening, measured"); a token in the environment stays readable by an agent
 jira: not configured (config.json "jira" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it
 warning: store: 1 problem files (run plangraph check)
 warning: openwolf: rules only: its hooks are not registered
