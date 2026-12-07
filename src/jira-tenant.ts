@@ -237,8 +237,9 @@ export function resolveTenant(committed: JiraSettings | undefined, root: string,
 export function sourceLine(t: TenantResolution): string | null {
   const named = isAliasName(t.jira.tenant) ? t.jira.tenant : null;
   const unused = t.otherAliases.length ? `; other aliases approved for this repository are not used: ${t.otherAliases.slice(0, 5).join(', ')}${named !== null ? ` (config.json jira.tenant names ${named})` : ''}` : '';
-  if (t.source === 'alias') return `jira source: alias ${t.jira.tenant} (named by jira.tenant in config.json, approved for this repository; its site and query are in force)${unused}`;
-  if (t.source === 'committed') return `jira source: the committed config.json "jira" block only${unused}`;
+  const exposes = t.mode === 'scoped' ? '; scoped mode sends the token to one fixed host, api.atlassian.com, and the token reads whatever its account can read until you revoke it' : '';
+  if (t.source === 'alias') return `jira source: alias ${t.jira.tenant} (named by jira.tenant in config.json, approved for this repository; its site and query are in force)${exposes}${unused}`;
+  if (t.source === 'committed') return `jira source: the committed config.json "jira" block only${exposes}${unused}`;
   return null;
 }
 /**

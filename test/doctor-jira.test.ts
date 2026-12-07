@@ -59,3 +59,10 @@ test('doctor says a committed tenant that is not an alias name makes the config 
   setJira(dir, { tenant: 'Work', jql: 'project = ABC' });
   assert.match(jiraLine(run(dir, {}, ['setup', 'doctor'])), /^jira: invalid config: jira\.tenant must be an alias name \(ALIAS_RE /);
 });
+
+test('doctor says the scoped gateway receives the credential on one fixed host', () => {
+  const dir = repo();
+  setJira(dir, { auth: { mode: 'scoped' }, cloud_id: '00000000-0000-0000-0000-000000000001', jql: 'project = ABC' });
+  const line = run(dir, {}, ['setup', 'doctor']).stdout.split('\n').find((l) => l.startsWith('jira source:')) || '';
+  assert.match(line, /api\.atlassian\.com/);
+});
