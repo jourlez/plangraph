@@ -159,3 +159,34 @@ Jira Cloud keeps an issue's sprint in a custom field (`customfield_NNNNN`, diffe
 
 ## One site under two aliases
 The cache labels every Jira row `jira:<alias>`. When the registry points two aliases at one site (the same host or cloud id), a key is one issue under both labels. `ingest saved --sys jira FILE --tenant ALIAS` replaces the other label's copies of the issues in the file instead of filing a second one; `check --drift` reads the newest copy once and says how many rows repeat one. The rest of an old label is removed by name: `plangraph ingest drop --sys jira:OLD` (it also removes the label's fetch cursor; `ingest fetch` brings rows back; the alias `jira.tenant` names is refused). Aliases of different sites never collapse, since two sites can share a key.
+
+## Optional hardening, measured
+
+This is optional. plangraph's own trust files and consent gate work without it. It only makes it harder for an agent running in a session to rewrite the plangraph config directory or your Claude Code settings file. Measured on Claude Code 2.1.337, headless `claude -p`, `--permission-mode bypassPermissions`, in a throwaway directory, on 2026-12-07 (details and the re-runnable probe: `docs/research/2026-12-07-permission-probes.md`, `scripts/probe-claude-permissions.ts`).
+
+Put these in your own user settings file (never in a file the agent may edit), with `<config-dir>` as the absolute path of the plangraph config directory and `<settings-file>` as your settings file:
+
+```json
+{
+  "permissions": { "deny": ["Edit(//<config-dir>/**)", "Edit(//<settings-file>)"] },
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "filesystem": { "denyWrite": ["//<config-dir>", "//<settings-file>"] }
+  }
+}
+```
+
+What was measured:
+
+- `Edit(//abs/path/**)` (two leading slashes) blocks the Write tool and simple Bash writes, also in bypass mode. `Edit(/abs/path)` (one slash) and any `Write(...)` rule are accepted without an error and match nothing.
+- `sandbox.filesystem.denyWrite` blocks Bash writes in bypass mode. `allowUnsandboxedCommands: false` stops the `dangerouslyDisableSandbox` retry. `excludedCommands` did not exempt a command from `denyWrite`.
+- A settings file protected by the same deny rule plus `denyWrite` could not be edited by the Write tool or by a Python write.
+- A hook that returns `ask` in a headless run does not run the command; `deny` does not run it; `allow` runs it. `PermissionDenied` and `PostToolUseFailure` hooks do not fire for a denied ask or a hook deny. The hook input carries `session_id`, `tool_use_id` and `permission_mode`, but the Bash child process environment has no `tool_use_id`.
+
+What this does NOT protect:
+
+- A token in the environment stays readable by an agent. A sandboxed command can read the environment and the OS keychain (a dummy keychain item was readable with no prompt).
+- `sandbox.network.allowedDomains` did not block an unlisted domain in bypass mode, so do not rely on it to stop exfiltration. `sandbox.network.allowUnixSockets` with an exact path allowed that socket while the default sandbox blocked it.
+
+`plangraph setup doctor` prints one `info:` line that points here.
