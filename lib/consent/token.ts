@@ -4,18 +4,18 @@
 // consumes it (src/commands/shared.ts consentGate). Controller ruling (Task 4): inside Claude Code (even on a terminal) and wherever stdin
 // is not an interactive terminal, the gated actions require a valid token.
 // A token is 128 random bits (32 lowercase hex), stored as the file `<user config dir>/consent/<token>` (directory 0700, file 0600, created
-// exclusively), valid for 120 seconds from its creation and used once: consuming renames the file away first (only one caller can win the
+// exclusively), valid for 30 seconds from its creation and used once: consuming renames the file away first (only one caller can win the
 // rename), then reads and deletes it. The file holds what the token approves: the action (`trust jira:host`, `alias NAME`, `connect TARGET`)
 // and the real path of the folder the hook saw; a token for another action or folder is refused, and it is consumed by that attempt too
 // (any presented token is spent, so a guess or a mismatch never leaves a usable token behind). A malformed token is refused before any path
 // is built. Every error fails closed (no token minted: the hook asks without one; a token not consumed: the command refuses). The token is
-// a bearer secret for its 120 seconds: nothing here prints or logs it.
+// a bearer secret for its 30 seconds: nothing here prints or logs it.
 // What it does: a gated command run where the hook cannot see it (inside a script, `npm test`, a shape the hook cannot rewrite) or because
 // an agent followed a printed hint fails closed; and the command's own parsing must agree with what the dialog named (the binding).
 // Inside Claude Code the token directory is the fixed one (lib/fetch/trust.ts configRoot): the environment cannot move it.
 // What it does NOT do: stop a script written to defeat it. Such a script runs as the person and can write a token file here itself, or
 // edit trusted-sites.json directly. And the hook mints at "ask" time, before the person decides: after a Deny the token stays valid on disk
-// for up to 120 seconds, and a script that lists this directory can spend it on the very site that was refused.
+// for up to 30 seconds, and a script that lists this directory can spend it on the very site that was refused.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,7 +26,7 @@ type Env = Readonly<Record<string, string | undefined>>;
 export interface ConsentBinding { action: string; cwd: string }
 
 const TOKEN_RE = /^[0-9a-f]{32}$/;
-export const TOKEN_TTL_MS = 120_000;
+export const TOKEN_TTL_MS = 30_000;
 const MAX_FILE = 8 * 1024;
 const MAX_SWEEP = 256; // entries looked at per mint: a crowded directory cannot slow the hook down
 const SKEW_MS = 5_000; // a token stamped this far in the future (clock step) is still refused beyond it
@@ -65,7 +65,7 @@ function expiredIn(file: string, now: number): boolean {
 }
 
 /**
- * Mint a token valid for 120 seconds, optionally bound to what it approves (`opts.binding`; the hook always binds). Sweeps expired tokens
+ * Mint a token valid for 30 seconds, optionally bound to what it approves (`opts.binding`; the hook always binds). Sweeps expired tokens
  * first. Throws on any error (the hook then asks without a token): never a token whose file was not written.
  */
 export function mintConsentToken(env: Env = process.env, opts: { binding?: ConsentBinding; now?: number } = {}): string {
@@ -83,7 +83,7 @@ export function mintConsentToken(env: Env = process.env, opts: { binding?: Conse
 
 /**
  * Consume `token`: true only when it is well formed, its file exists in the token directory (a regular file of this user, 0600, one link), it is at
- * most 120 seconds old, and (when `opts.expect` is given) it was bound to exactly that action and folder. A token minted with a binding is
+ * most 30 seconds old, and (when `opts.expect` is given) it was bound to exactly that action and folder. A token minted with a binding is
  * refused without `opts.expect`. Any presented token is spent: the file is renamed away before it is read, so a second use, a concurrent
  * use, a mismatch and an expired token all leave nothing usable. Never throws.
  */

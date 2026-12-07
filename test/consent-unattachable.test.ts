@@ -148,15 +148,15 @@ test('no weaker, no louder: what is asked about stays asked, text that only ment
   assert.deepEqual(w.tokens(), []);
 });
 
-test('a token that outlives its 120 seconds, is replayed, or is spent by a command that then refuses says exactly what happened', () => {
+test('a token that outlives its 30 seconds, is replayed, or is spent by a command that then refuses says exactly what happened', () => {
   for (const sh of SHELLS) {
     const w = world(), cmd = `${C('late')} --jql '${Q}'`;
-    // expired: the dialog was answered after 120 seconds
+    // expired: the dialog was answered after 30 seconds
     const rewritten = w.hook(cmd)?.updatedInput?.command ?? '';
     const file = path.join(w.home, '.config/plangraph/consent', /--consent ([0-9a-f]{32})$/.exec(rewritten)?.[1] as string);
     const j = JSON.parse(fs.readFileSync(file, 'utf8')) as { created: number }; j.created -= 200_000; fs.writeFileSync(file, JSON.stringify(j));
     const late = w.shell(sh, rewritten);
-    assert.equal(late.status, 2, sh); assert.match(late.stderr, /consent token is not valid: it is \d+ seconds old and a token lives 120 \(the dialog was answered too late/, sh);
+    assert.equal(late.status, 2, sh); assert.match(late.stderr, /consent token is not valid: it is \d+ seconds old and a token lives 30 \(the dialog was answered too late/, sh);
     assert.match(late.stderr, /nothing was written/);
     assert.equal(fs.existsSync(path.join(w.home, '.config/plangraph/jira-sites.json')), false, 'an expired token wrote nothing');
     // a fresh dialog works, once; the replay says it was used
