@@ -283,8 +283,9 @@ test('the hook denies, not asks, and mints no token when --host or --alias canno
     assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /^Denied, not asked: /, cmd);
     assert.equal(o.hookSpecificOutput?.updatedInput, undefined, cmd);
   }
-  // a variable, a substitution or a wrapper is not one plain command (exact-form matcher): no opinion, the CLI refuses it without a token
-  for (const cmd of [`${base} --host $H --alias work --jql x`, `${base} --host "$(cat h)" --alias work --jql x`, `bash -c "${base} --host acmework.atlassian.net --alias work"`]) assert.equal(consentHook(bash(cmd, root), env), '{}', cmd);
+  // a variable or a substitution is not one plain command (exact-form matcher), but the words are a gated command: denied with the plain form (S1); a shell string is one quoted word: no opinion, the CLI refuses it without a token
+  for (const cmd of [`${base} --host $H --alias work --jql x`, `${base} --host "$(cat h)" --alias work --jql x`]) assert.match(consentHook(bash(cmd, root), env), /wrapped in something else/, cmd);
+  assert.equal(consentHook(bash(`bash -c "${base} --host acmework.atlassian.net --alias work"`, root), env), '{}');
   assert.deepEqual(fs.existsSync(path.join(env.PLANGRAPH_CONFIG_DIR as string, 'consent')) ? fs.readdirSync(path.join(env.PLANGRAPH_CONFIG_DIR as string, 'consent')) : [], [], 'no token minted');
   assert.match((JSON.parse(consentHook(bash(`${base} --host=x --alias work`, root), env)) as Out).hookSpecificOutput?.permissionDecisionReason ?? '', /connect a site this command does not name/);
 });

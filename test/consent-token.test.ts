@@ -2,6 +2,7 @@
 // spend it (src/commands/shared.ts consentGate: setup trust, setup doctor --fix --alias). Every test uses a temporary config directory
 // (PLANGRAPH_CONFIG_DIR and HOME in a temp folder): the real ~/.config/plangraph is never touched. No network.
 import './helpers/account-home.ts';
+import { wrappedGate } from '../lib/consent/classify.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -141,7 +142,7 @@ test('no token for shapes it cannot attach one to (denied, not asked, with the f
     'plangraph setup trust jira:x && echo done', 'plangraph setup trust jira:x; ls', 'plangraph setup trust jira:x | cat', 'bash -c "plangraph setup trust jira:x"',
     'eval plangraph setup trust jira:x', 'env A=1 plangraph setup trust jira:x', 'A=1 plangraph setup trust jira:x', 'npx plangraph setup trust jira:x', 'sudo plangraph setup trust jira:x',
     'plangraph setup trust $SITE', 'plangraph setup trust "$(cat s)"', 'plangraph setup trust jira:x > out.log', 'plangraph --dir .plangraph setup trust jira:x',
-  ]) assert.equal(consentHook(bash(cmd, repo), env), '{}', cmd);
+  ]) { const out = consentHook(bash(cmd, repo), env); if (wrappedGate(cmd) === null) assert.equal(out, '{}', cmd); else assert.match(out, /wrapped in something else/, cmd); } // a wrapped gated command is denied with the plain form (S1)
   for (const cmd of [
     'plangraph setup trust jira:x # note', 'plangraph setup trust jira:x\n', 'plangraph setup trust jira:x \\', 'plangraph setup trust jira:x --consent abc', 'plangraph setup trust jira:x &',
     'plangraph setup trust', 'plangraph setup doctor --fix --alias', "plangraph setup trust 'jira:x", '(plangraph setup trust jira:x)', 'plangraph setup trust jira:*',

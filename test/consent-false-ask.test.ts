@@ -2,6 +2,7 @@
 // repository with a `.plangraph` folder, where the person was asked about almost every command even in bypassPermissions):
 // a literal `$` (a regex anchor in single quotes), a `.plangraph` path, a plain help command. The real expansions and the real gated commands still ask.
 import './helpers/account-home.ts';
+import { wrappedGate } from '../lib/consent/classify.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { consentHook } from '../src/commands/consent.ts';
@@ -39,7 +40,7 @@ test('ordinary commands that only look like trust grants do not ask, in bypassPe
 });
 test('the plain gated commands still ask, and every other spelling of them gives no opinion', () => {
   for (const c of LOUD) assert.notEqual(decide(c), 'none', c);
-  for (const c of NO_OPINION) assert.equal(decide(c), 'none', c);
+  for (const c of NO_OPINION) assert.equal(decide(c), wrappedGate(c) === null ? 'none' : 'deny', c); // a wrapped gated command is denied with the plain form (S1), the rest has no opinion
 });
 test('the same quiet commands do not ask in any other mode either, and dontAsk still denies the plain gated ones', () => {
   for (const m of ['default', 'acceptEdits', 'plan', 'auto']) for (const c of QUIET) assert.equal(decide(c, m), 'none', `${m}: ${c}`);

@@ -15,6 +15,7 @@ import { createTracker } from './tracker-factory.ts';
 import type { PlanConfig } from '../lib/model.ts';
 import type { TrackerProvider } from '../lib/tracker.ts';
 import type { Exec, FetchLike } from '../lib/jira.ts';
+import type { ProcReader } from '../lib/consent/ancestry.ts';
 
 // IO: out(line) takes exactly ONE line (src/cli.ts makeCollector: a line break is a programmer error); outBlock(lines) is the explicit
 // multi-line form (an array of single lines, such as a fence block); raw(text) is prepared text printed as is (card, bundle).
@@ -35,13 +36,15 @@ export interface Ctx {
   tracker(): TrackerProvider;
   /** credential-helper seam (op, security, secret-tool): absent means the real process runner */
   exec?: Exec;
+  /** process-table seam of the consent gate (lib/consent/ancestry.ts): absent means the real `ps`, read only when the context runs on the real process environment */
+  procs?: ProcReader;
   /** network seam of the tracker client: absent means globalThis.fetch */
   fetch?: FetchLike;
 }
 /** What the shell (src/cli.ts) may also use of a context: the --json `fresh` object and disposal; a test double may omit both. */
 export type ShellCtx = Ctx & { fresh?(): { fp: string; built: string | null } | null; [Symbol.dispose]?(): void };
 export interface ContextOptions { cwd?: string; env?: Record<string, string | undefined>; flags?: Record<string, unknown>; io?: IO; now?: () => Date; root?: string;
-  git?: (root: string) => GitRun; stdin?: Stdin; tracker?: TrackerProvider; exec?: Exec; fetch?: FetchLike }
+  git?: (root: string) => GitRun; stdin?: Stdin; tracker?: TrackerProvider; exec?: Exec; fetch?: FetchLike; procs?: ProcReader }
 
 const RC_MAX = 64 * 1024;
 
@@ -114,7 +117,7 @@ const processStdin = (): Stdin => ({
   readLine: (max: number) => { const b = Buffer.alloc(max), n = fs.readSync(0, b, 0, max, null); return b.subarray(0, n).toString('utf8').split(/\r?\n/)[0] as string; }, // one read of a terminal in line mode returns one line
 });
 
-export function makeContext({ cwd = process.cwd(), env = process.env, flags = {}, io, now = () => sourceNow(env), root, git = makeGit, stdin = processStdin(), tracker, exec, fetch }: ContextOptions = {}): Ctx & { cwd: string; fresh(): { fp: string; built: string | null } | null; [Symbol.dispose](): void } {
+export function makeContext({ cwd = process.cwd(), env = process.env, flags = {}, io, now = () => sourceNow(env), root, git = makeGit, stdin = processStdin(), tracker, exec, fetch, procs }: ContextOptions = {}): Ctx & { cwd: string; fresh(): { fp: string; built: string | null } | null; [Symbol.dispose](): void } {
   root ??= findRoot(cwd, git, env);
   const dir = brainDir(root, flags, env);
   const run = git(root);
@@ -126,7 +129,7 @@ export function makeContext({ cwd = process.cwd(), env = process.env, flags = {}
     throw new PlangraphError('STALE', STALE_REFUSAL, { hint: 'run `plangraph maintain build`' });
   };
   const ctx: Ctx & { cwd: string; fresh(): { fp: string; built: string | null } | null; [Symbol.dispose](): void } = Object.freeze({
-    root, dir, cwd, env, flags, ...(exec ? { exec } : {}), ...(fetch ? { fetch } : {}), io: (withBlock(io) as Ctx['io']), now, stdin, // the shell always passes an io with raw(); withBlock adds outBlock
+    root, dir, cwd, env, flags, ...(exec ? { exec } : {}), ...(procs ? { procs } : {}), ...(fetch ? { fetch } : {}), io: (withBlock(io) as Ctx['io']), now, stdin, // the shell always passes an io with raw(); withBlock adds outBlock
     git: (...args: string[]) => run(...args), // execFile argv, no shell; callers check refs and paths with lib/gitsafe.ts
     config: () => (cfg ??= configOf(dir)),
     db: (opts?: { tolerateStale?: boolean }) => gate(handle ??= openIndex(path.join(dir, INDEX_FILE), { readOnly: true, dir }), opts),

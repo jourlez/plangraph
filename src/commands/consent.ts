@@ -13,7 +13,7 @@
 // One rule: a plangraph command that needs the token and that the hook cannot attach it to is denied (`Denied, not asked: ...`, with the exact form that works), never asked.
 import fs from 'node:fs';
 import path from 'node:path';
-import { classifyWithOrigin, touchesProtectedFile, withConsentToken, type Classification, type Origin } from '../../lib/consent/classify.ts';
+import { classifyWithOrigin, wrappedGate, touchesProtectedFile, withConsentToken, type Classification, type Origin } from '../../lib/consent/classify.ts';
 import { mintConsentToken, consumeConsentToken, consentAction } from '../../lib/consent/token.ts';
 import { connectBinding, connectProblem } from '../../lib/consent/connect.ts';
 import { readJqlFile } from '../../lib/consent/jqlfile.ts';
@@ -166,7 +166,14 @@ export function consentHook(stdin: string, env: Env = process.env): string {
     const writes = (lone === null || (unnamed && performance.now() - started < 200)) && touchesProtectedFile(tool, t, { env, ...(dir ? { cwd: dir } : {}) });
     if (lone !== null && !writes) reason = `${what(lone)}, from the repository folder ${folder}. Approve only if you started this and you know the site.`;
     else if (writes) reason = `this ${tool} call writes plangraph's trust store or site registry (the files that decide which sites receive your credentials), from the repository folder ${folder}. Approving lets plangraph send your credentials to whatever site that file names; approve only if you made this change yourself.`;
-    else return '{}';
+    else {
+      // A gated command the exact-form matcher did not accept, wrapped (env -u, script, a variable prefix, a global option, node --no-warnings ...): the CLI refuses it without a token,
+      // so a dialog could not let it run. Deny with the plain form (a text check: a convenience layer, the CLI is the gate).
+      const w = tool === 'Bash' ? wrappedGate(t.command as string) : null;
+      if (w === null) return '{}';
+      const plain = 'as ONE plain command, nothing before, after or around it (no cd, env, script, variable prefix, &&, |, ;, # comment, backslash or line break; each option as its own word, --option VALUE)';
+      return answer('deny', `Denied, not asked: this runs a plangraph command that needs your approval wrapped in something else, so plangraph cannot add its one-time approval token and the command would only refuse. Run exactly this ${plain}: ${workingForm(w)} (from the repository folder ${folder}).`);
+    }
     // A file tool aimed at the trust files is a deny in every mode (no dialog can make it safe); a Bash command touching them keeps the ask.
     if (writes && tool !== 'Bash') {
       const target = shown(String(tool === 'NotebookEdit' ? t.notebook_path : t.file_path), 300);
