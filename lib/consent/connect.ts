@@ -1,7 +1,7 @@
 // lib/consent/connect.ts: what `plangraph setup connect` approves, computed by ONE function for both sides of the consent token: the hook
 // (lib/consent/classify.ts, from the words of the command) and the command (src/commands/connect.ts, from its parsed options). The subject
 // is the canonical trust target (lib/fetch/trust.ts canonicalTarget: the host lower-cased, without a trailing dot or the default port 443)
-// and, for Jira, the alias name, so `--host EcoWork.atlassian.net.` and `--host ecowork.atlassian.net` bind the same token.
+// and, for Jira, the alias name, so `--host Acme.atlassian.net.` and `--host acme.atlassian.net` bind the same token.
 // connectProblem holds the other checks of the command that are pure (options allowed per kind, the query, the credential NAMES), so the
 // hook mints no token for a command the command would refuse before it spends the token.
 // Layering: lib/consent imports lib/jira/registry.ts (isAliasName, isEnvName). That module is pure (no fs, no network, no process); keep

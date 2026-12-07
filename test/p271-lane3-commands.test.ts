@@ -121,7 +121,7 @@ test('6d: epicLabel names a shortened epic id with its title and leaves other id
   assert.equal(epicLabel('sp:2026-10-17-recaudacion-mvp', TITLE), null);
   assert.equal(epicLabel('sp:2026-10-22-complementos-modulos-planificados', TITLE), null); // long, but no hash: not shortened
   assert.equal(epicLabel(`${LONG}/3`, TITLE), null); // a task, not an epic
-  assert.equal(epicLabel('ECO-12', TITLE), null);
+  assert.equal(epicLabel('PRJ-12', TITLE), null);
 });
 
 test('6d: status, graph and ticket (context) show the epic title beside a shortened id; the id itself still works as a key', () => {

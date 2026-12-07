@@ -22,7 +22,7 @@ function project(): string {
   assert.equal(run(d, ['setup', 'init']).status, 0);
   put(d, '.plangraph/tickets.jsonl', jl([{ key: 'sp:p/1', sp: null, summary: 'Build the parser' }, { key: 'sp:p/2', sp: null, summary: 'Write the docs' }, { key: 'sp:p/3', sp: null, summary: 'Other sprint' }]));
   put(d, '.plangraph/schedule.jsonl', jl([{ version: 'current', key: 'sp:p/1', owner: 'ana', sprint: 5 }, { version: 'current', key: 'sp:p/2', owner: 'ana', sprint: 5 }, { version: 'current', key: 'sp:p/3', owner: 'ana', sprint: 6 }]));
-  put(d, '.plangraph/xrefs.jsonl', jl([{ type: 'ticket', id: 'sp:p/1', sys: 'jira:acme', xid: 'ECO-11', src: 'hand', seen: '2026-11-22' }]));
+  put(d, '.plangraph/xrefs.jsonl', jl([{ type: 'ticket', id: 'sp:p/1', sys: 'jira:acme', xid: 'PRJ-11', src: 'hand', seen: '2026-11-22' }]));
   adoptPlanDir(path.join(d, '.plangraph'));
   assert.equal(run(d, ['maintain', 'build']).status, 0);
   return d;
@@ -34,6 +34,6 @@ test('status --sprint N -v lists each person\'s tickets with the tracker key; pl
   assert.ok(!plain.stdout.includes('sp:p/1'), plain.stdout);
   const v = run(d, ['status', '--sprint', '5', '-v']); assert.equal(v.status, 0, v.stderr);
   assert.match(v.stdout, /^ana: .*\(2 tickets\)$/m);
-  assert.match(v.stdout, /^ {2}sp:p\/1 ECO-11 /m); assert.match(v.stdout, /Build the parser/);
+  assert.match(v.stdout, /^ {2}sp:p\/1 PRJ-11 /m); assert.match(v.stdout, /Build the parser/);
   assert.match(v.stdout, /^ {2}sp:p\/2 /m); assert.ok(!v.stdout.includes('sp:p/3'), 'a ticket of another sprint is not listed');
 });

@@ -8,33 +8,33 @@ import { normName, pairObserved } from '../lib/identity.ts';
 const o = (ref: string, display: string) => ({ ref, display });
 
 test('normName ignores case, accents, punctuation and word order', () => {
-  assert.equal(normName('Josué  Rojas'), normName('rojas, JOSUE'));
+  assert.equal(normName('Jordán  Rivas'), normName('rivas, JORDAN'));
   assert.equal(normName('Ana-María O’Neil'), normName('o neil ana maria'));
-  assert.notEqual(normName('Ana Rojas'), normName('Ana Rojas Mora'));
+  assert.notEqual(normName('Ana Rivas'), normName('Ana Rivas Mora'));
   assert.equal(normName('   '), '');
 });
 
 test('the same name in Jira and git is one person with both refs', () => {
-  const g = pairObserved([o('jira:eco:Gabriel Carranza', 'Gabriel Carranza'), o('git:aaaa', 'gabriel carranza'), o('git:bbbb', 'Gabriel Carranza')]);
+  const g = pairObserved([o('jira:eco:Alex Rivera', 'Alex Rivera'), o('git:aaaa', 'alex rivera'), o('git:bbbb', 'Alex Rivera')]);
   assert.equal(g.length, 1);
-  assert.deepEqual(g[0]?.refs, ['git:aaaa', 'git:bbbb', 'jira:eco:Gabriel Carranza']);
+  assert.deepEqual(g[0]?.refs, ['git:aaaa', 'git:bbbb', 'jira:eco:Alex Rivera']);
   assert.equal(g[0]?.conf, 'name');
-  assert.equal(g[0]?.name, 'Gabriel Carranza');
+  assert.equal(g[0]?.name, 'Alex Rivera');
 });
 
 test('first and last name pair a longer and a shorter spelling when nobody else fits', () => {
-  const g = pairObserved([o('jira:eco:Josue Rojas Mora', 'Josue Rojas Mora'), o('git:cccc', 'Josue Rojas')]);
+  const g = pairObserved([o('jira:eco:Jordan Rivas Mora', 'Jordan Rivas Mora'), o('git:cccc', 'Jordan Rivas')]);
   assert.equal(g.length, 1);
   assert.equal(g[0]?.conf, 'parts');
 });
 
 test('a spelling that fits two people is not guessed', () => {
-  const g = pairObserved([o('jira:eco:Josue Rojas Mora', 'Josue Rojas Mora'), o('jira:eco:Josue Rojas Diaz', 'Josue Rojas Diaz'), o('git:cccc', 'Josue Rojas')]);
+  const g = pairObserved([o('jira:eco:Jordan Rivas Mora', 'Jordan Rivas Mora'), o('jira:eco:Jordan Rivas Diaz', 'Jordan Rivas Diaz'), o('git:cccc', 'Jordan Rivas')]);
   assert.equal(g.length, 3);
 });
 
 test('different people stay separate and a first name alone never pairs', () => {
-  const g = pairObserved([o('jira:eco:Nalyd Costa', 'Nalyd Costa'), o('git:dddd', 'dylanpersonguy'), o('git:eeee', 'Nalyd')]);
+  const g = pairObserved([o('jira:eco:Sam Ortiz', 'Sam Ortiz'), o('git:dddd', 'gitauthor'), o('git:eeee', 'Sam')]);
   assert.equal(g.length, 3);
 });
 

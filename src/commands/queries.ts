@@ -53,7 +53,7 @@ export function fetchedIn(ctx: Ctx, key: string): string[] {
   if (d.older) return [];
   return (d.all("SELECT DISTINCT sys FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys", key) as Array<{ sys: unknown }>).map((r) => String(r.sys)); // rows of one column
 }
-/** What the tracker cache holds about a key no plan task tracks: `To Do | Gabriel Carranza | Nugora Sprint 5 | title`, each part untrusted tracker text
+/** What the tracker cache holds about a key no plan task tracks: `To Do | Alex Rivera | Acme Sprint 5 | title`, each part untrusted tracker text
  * made one inert line; '' when the key was not fetched or an older index has no obs table. */
 export function trackerFacts(ctx: Ctx, key: string): string {
   const d = ctx.db();
@@ -83,7 +83,7 @@ function trackerOf(ctx: Ctx, d: IndexHandle, key: string): string | null {
   const sp = typeof fx.sprint_name === 'string' && fx.sprint_name ? `, ${oneLine(fx.sprint_name, 60)}${typeof fx.sprint_state === 'string' && fx.sprint_state ? ` (${oneLine(fx.sprint_state, 20)})` : ''}` : '';
   return `tracker ${oneLine(xid, 40)}${status ? ` ${status}` : ''}${who ? `, ${oneLine(who, 60)}${person ? ` (${oneLine(person, 60)})` : ''}` : ', unassigned'}${sp}`;
 }
-/** The plan ticket a handler works on: a tracker key resolves through resolveKey and is named once (`ECO-1 is tracked by sp:p/3`); any other key is returned as it came. */
+/** The plan ticket a handler works on: a tracker key resolves through resolveKey and is named once (`PRJ-1 is tracked by sp:p/3`); any other key is returned as it came. */
 function planKey(ctx: Ctx, raw: string): string {
   const r = resolveKey(ctx, raw);
   if (r.via !== 'tracker' || r.key === null) return raw;

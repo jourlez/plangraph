@@ -324,7 +324,7 @@ Ten commands, in this order, in a repository whose Jira project already has issu
 plangraph setup connect jira --host example.atlassian.net --jql 'project = ECO' --alias eco   # 1 connect (one consent)
 plangraph ingest fetch                                  # 2 fetch the issues into the git-ignored cache
 plangraph setup takeover                                # 3 build the plan, requirements and the gap report
-plangraph record link person jira:eco:ACCOUNT-ID gabriel --name "Gabriel"   # 4 record each person once
+plangraph record link person jira:eco:ACCOUNT-ID alex --name "Alex"   # 4 record each person once
 plangraph record link plan --track-map track.json --id-pattern '^T:([^/]+)/(.+)$' --write   # 5 link plan tickets to Jira keys
 plangraph record schedule tracker                       # 6 dry run: owner and sprint from the tracker
 plangraph record schedule tracker --write               # 7 record the schedule

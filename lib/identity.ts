@@ -80,7 +80,7 @@ const BOT = /\[bot\]\s*$/i; // an automation author (dependabot[bot]) is not a p
 const cmpStr = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /** The words of a display name: accents, case and punctuation dropped, original order kept. */
 const nameTokens = (s: string): string[] => s.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean);
-/** A name with the words sorted: "Rojas, Josué" and "josue rojas" are the same key. */
+/** A name with the words sorted: "Rivas, Jordán" and "jordan rivas" are the same key. */
 export const normName = (s: string): string => nameTokens(s).sort().join(' ');
 /** `jira:alpha:Ana` -> `jira:alpha`; `git:ab12` -> `git`: two refs of one source are never merged by a looser rule. */
 const sourceOf = (ref: string): string => (ref.startsWith('git:') ? 'git' : ref.split(':').slice(0, 2).join(':'));

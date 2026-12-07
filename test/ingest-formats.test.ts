@@ -190,11 +190,11 @@ import { readHistoryIds } from '../lib/ingest/formats.ts';
 const SNAP = (message: string, text: string) => ({ commit: 'c1', date: '2026-01-01T00:00:00Z', by: 'Ana', message, path: 'docs/specs/alpha.md', text: `# Alpha\n\n## Acceptance criteria\n\n- CA1: ${text}\n` });
 const decisionsOf = (cfg: object, message: string, text: string): string[] | undefined => buildFileHistory('docs/specs/alpha.md', [SNAP(message, text)], { ids: readHistoryIds(cfg) }).criteria.CA1?.[0]?.decisions;
 test('history ids: the defaults read D3 and E5, never a ticket key, a criterion id, SHA256, EC2 or TES-02; a configured shape replaces them', () => {
-  assert.deepEqual(decisionsOf({}, 'ECO-12 apply D7 and E5', 'Rule D3 holds, see CA2.'), ['D3', 'D7', 'E5']);
-  assert.equal(decisionsOf({}, 'ECO-12 only', 'plain'), undefined);
-  assert.equal(decisionsOf({}, 'ECO-12 bump SHA256 on EC2, see TES-02 and ISO27001', 'CA4 AC-7'), undefined);
+  assert.deepEqual(decisionsOf({}, 'PRJ-12 apply D7 and E5', 'Rule D3 holds, see CA2.'), ['D3', 'D7', 'E5']);
+  assert.equal(decisionsOf({}, 'PRJ-12 only', 'plain'), undefined);
+  assert.equal(decisionsOf({}, 'PRJ-12 bump SHA256 on EC2, see TES-02 and ISO27001', 'CA4 AC-7'), undefined);
   const cfg = { decisions: { id_pattern: 'DR\\.\\d+' }, errata: { id_pattern: 'ERR-\\d+' } };
-  assert.deepEqual(decisionsOf(cfg, 'ECO-12 apply DR.4 and ERR-2', 'Rule D3 holds.'), ['DR.4', 'ERR-2'], 'a second project shape; D3 is not an id there');
+  assert.deepEqual(decisionsOf(cfg, 'PRJ-12 apply DR.4 and ERR-2', 'Rule D3 holds.'), ['DR.4', 'ERR-2'], 'a second project shape; D3 is not an id there');
   assert.equal(decisionsOf({}, 'apply DR.4 and ERR-2', 'x'), undefined, 'not read without the config');
   assert.deepEqual(readHistoryIds({ decisions: { id_pattern: 5 }, errata: { id_pattern: '(' } }).bad, ['BAD_CONFIG decisions.id_pattern', 'BAD_CONFIG errata.id_pattern']);
   assert.deepEqual(readHistoryIds({ decisions: { entry_pattern: 5 } }).bad, [], 'only the id keys are reported here');

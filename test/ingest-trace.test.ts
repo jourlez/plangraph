@@ -630,13 +630,13 @@ const git = (root: string, ...a: string[]) => execFileSync('git', ['-C', root, '
 test('the evidence line splits whole-repository citations into code, test and doc, and shows files inferred from commits apart from listed ones', async () => {
   const f = await fixture();
   const store = openStore({ dir: f.dir, root: f.root });
-  store.addRows('ticket', [{ key: 'ECO-12', summary: 'Audit', epic: 'sp:widget-sync', sp: 1 }]);
-  store.addRows('ref', [{ key: 'ECO-12', plans: [{ plan: PLAN_REL, task: '4' }], files: {} }]);
+  store.addRows('ticket', [{ key: 'PRJ-12', summary: 'Audit', epic: 'sp:widget-sync', sp: 1 }]);
+  store.addRows('ref', [{ key: 'PRJ-12', plans: [{ plan: PLAN_REL, task: '4' }], files: {} }]);
   f.put('src/copy.ts', '// a:CA1\nexport const a = 1;\n');
   f.put('src/copy.test.ts', 'it("CA1 in a.md copy", () => {});\n');
   f.put('docs/guide.md', 'The guide cites PIX-CA9.\n');
   f.put('src/audit.ts', '// PIX-CA9\nexport const b = 1;\n');
-  git(f.root, 'init', '-q'); git(f.root, 'add', '-A'); git(f.root, 'commit', '-q', '-m', 'feat: copy and audit. Refs ECO-12');
+  git(f.root, 'init', '-q'); git(f.root, 'add', '-A'); git(f.root, 'commit', '-q', '-m', 'feat: copy and audit. Refs PRJ-12');
   f.out.length = 0;
   assert.equal(await run(f.ctx, ['trace'], { 'dry-run': true, verbose: true }), 0);
   const line = f.out.find((l) => l.startsWith('evidence:')) as string;
@@ -644,7 +644,7 @@ test('the evidence line splits whole-repository citations into code, test and do
   const m = /code (\d+), test (\d+), doc (\d+)/.exec(line);
   assert.ok(m && Number(m[1]) >= 1 && Number(m[2]) >= 1 && Number(m[3]) >= 1, line);
   assert.ok(/inferred from commits, not listed: 1 of \d+ task\(s\) without listed files, 1 criteria cited there/.test(line), line);
-  assert.ok(f.out.some((l) => /^INFERRED ECO-12 \d+ file\(s\) from commits that name it, listed none/.test(l)), f.out.join('\n'));
+  assert.ok(f.out.some((l) => /^INFERRED PRJ-12 \d+ file\(s\) from commits that name it, listed none/.test(l)), f.out.join('\n'));
   assert.ok(f.out.some((l) => /^CITED PIX-CA9 .* code 1, test 0, doc 1/.test(l)), f.out.join('\n'));
   assert.ok(f.out.some((l) => /^evidence:.*with no files listed/.test(l)), 'listed counts stay in the line');
 });

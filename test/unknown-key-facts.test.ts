@@ -22,8 +22,8 @@ function project(): string {
   assert.equal(run(d, ['setup', 'init']).status, 0);
   put(d, '.plangraph/tickets.jsonl', jl([{ key: 'sp:p/1', sp: 1 }]));
   put(d, '.plangraph/schedule.jsonl', jl([]));
-  put(d, '.plangraph/cache/jira.jsonl', jl([{ sys: 'jira:acme', xid: 'ECO-1000', type: 'ticket', links: [], fp: '0123456789abcdef', seen: '2026-11-22',
-    fields: { status: 'To Do', assignee: 'Gabriel Carranza', sprint_name: 'Nugora Sprint 5', summary: 'Deliver contract rules <b>now</b>' } }]));
+  put(d, '.plangraph/cache/jira.jsonl', jl([{ sys: 'jira:acme', xid: 'PRJ-1000', type: 'ticket', links: [], fp: '0123456789abcdef', seen: '2026-11-22',
+    fields: { status: 'To Do', assignee: 'Alex Rivera', sprint_name: 'Acme Sprint 5', summary: 'Deliver contract rules <b>now</b>' } }]));
   adoptPlanDir(path.join(d, '.plangraph'));
   assert.equal(run(d, ['maintain', 'build']).status, 0);
   return d;
@@ -31,14 +31,14 @@ function project(): string {
 
 test('ticket, try and flow brief on a fetched but unlinked key show the tracker facts, fenced, and exit 1', () => {
   const d = project();
-  for (const argv of [['ticket', 'ECO-1000'], ['try', 'ECO-1000', '--owner-change', '--to', 'x'], ['graph', 'ECO-1000']]) {
+  for (const argv of [['ticket', 'PRJ-1000'], ['try', 'PRJ-1000', '--owner-change', '--to', 'x'], ['graph', 'PRJ-1000']]) {
     const r = run(d, argv);
     assert.equal(r.status, 1, `${argv.join(' ')}\n${r.stdout}${r.stderr}`);
-    assert.match(r.stdout, /To Do/, argv.join(' ')); assert.match(r.stdout, /Gabriel Carranza/, argv.join(' ')); assert.match(r.stdout, /Nugora Sprint 5/, argv.join(' '));
+    assert.match(r.stdout, /To Do/, argv.join(' ')); assert.match(r.stdout, /Alex Rivera/, argv.join(' ')); assert.match(r.stdout, /Acme Sprint 5/, argv.join(' '));
     assert.ok(!r.stdout.includes('<b>'), 'the title is untrusted text: no raw tag');
   }
-  const f = run(d, ['flow', 'brief', 'ECO-1000']);
-  assert.equal(f.status, 2, f.stdout + f.stderr); assert.match(f.stderr, /unknown task ECO-1000; fetched \(jira:acme\) but not linked to a plan task/); // a flow command acts on a task: a key with none is a data error
+  const f = run(d, ['flow', 'brief', 'PRJ-1000']);
+  assert.equal(f.status, 2, f.stdout + f.stderr); assert.match(f.stderr, /unknown task PRJ-1000; fetched \(jira:acme\) but not linked to a plan task/); // a flow command acts on a task: a key with none is a data error
 });
 
 test('a key nobody holds shows no tracker facts', () => {

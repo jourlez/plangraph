@@ -33,27 +33,27 @@ const issue = (key: string) => ({ key, fields: { summary: `about ${key}`, status
 
 test('M1: a key absent from the export writes nothing, is named, and exits 1 when none was found', () => {
   const d = path.join(BASE, `t${++n}`); fs.mkdirSync(d);
-  fs.writeFileSync(path.join(d, 'jx.json'), JSON.stringify({ 'ECO-1': issue('ECO-1') }));
-  const none = run(d, ['ingest', 'jira', 'text', 'ECO-9999999', '--from-json', 'jx.json', '--out', 'jtext']);
+  fs.writeFileSync(path.join(d, 'jx.json'), JSON.stringify({ 'PRJ-1': issue('PRJ-1') }));
+  const none = run(d, ['ingest', 'jira', 'text', 'PRJ-9999999', '--from-json', 'jx.json', '--out', 'jtext']);
   assert.equal(none.status, 1, none.stdout + none.stderr);
-  assert.match(none.stdout, /not found in the export, nothing written: ECO-9999999/);
+  assert.match(none.stdout, /not found in the export, nothing written: PRJ-9999999/);
   assert.ok(!/wrote/.test(none.stdout), none.stdout);
-  assert.ok(!fs.existsSync(path.join(d, 'jtext', 'ECO-9999999.txt')), 'no empty ticket file');
-  const some = run(d, ['ingest', 'jira', 'text', 'ECO-1', 'ECO-2', '--from-json', 'jx.json', '--out', 'jtext']);
+  assert.ok(!fs.existsSync(path.join(d, 'jtext', 'PRJ-9999999.txt')), 'no empty ticket file');
+  const some = run(d, ['ingest', 'jira', 'text', 'PRJ-1', 'PRJ-2', '--from-json', 'jx.json', '--out', 'jtext']);
   assert.equal(some.status, 0, some.stdout + some.stderr);
   assert.match(some.stdout, /^wrote 1 files$/m);
-  assert.match(some.stdout, /not found in the export, nothing written: ECO-2/);
-  assert.deepEqual(fs.readdirSync(path.join(d, 'jtext')), ['ECO-1.txt']);
+  assert.match(some.stdout, /not found in the export, nothing written: PRJ-2/);
+  assert.deepEqual(fs.readdirSync(path.join(d, 'jtext')), ['PRJ-1.txt']);
 });
 
 test('M1: one issue file (not a map) still answers the key it names, and not another', () => {
   const d = path.join(BASE, `t${++n}`); fs.mkdirSync(d);
-  fs.writeFileSync(path.join(d, 'one.json'), JSON.stringify(issue('ECO-1')));
-  assert.equal(run(d, ['ingest', 'jira', 'text', 'ECO-1', '--from-json', 'one.json', '--out', 'jt']).status, 0);
-  assert.ok(fs.existsSync(path.join(d, 'jt', 'ECO-1.txt')));
-  const other = run(d, ['ingest', 'jira', 'text', 'ECO-5', '--from-json', 'one.json', '--out', 'jt']);
+  fs.writeFileSync(path.join(d, 'one.json'), JSON.stringify(issue('PRJ-1')));
+  assert.equal(run(d, ['ingest', 'jira', 'text', 'PRJ-1', '--from-json', 'one.json', '--out', 'jt']).status, 0);
+  assert.ok(fs.existsSync(path.join(d, 'jt', 'PRJ-1.txt')));
+  const other = run(d, ['ingest', 'jira', 'text', 'PRJ-5', '--from-json', 'one.json', '--out', 'jt']);
   assert.equal(other.status, 1, other.stdout);
-  assert.ok(!fs.existsSync(path.join(d, 'jt', 'ECO-5.txt')));
+  assert.ok(!fs.existsSync(path.join(d, 'jt', 'PRJ-5.txt')));
 });
 
 const UNSIZED = { 'tickets.jsonl': [{ key: 'sp:p/1' }, { key: 'sp:p/2' }, { key: 'sp:p/3' }], 'schedule.jsonl': [
@@ -99,20 +99,20 @@ function drifted(): string {
   return project({
     'tickets.jsonl': [{ key: 'sp:p/1', sp: 1 }, { key: 'sp:p/2', sp: 1 }],
     'schedule.jsonl': [{ key: 'sp:p/1', owner: 'ana', sprint: 1 }, { key: 'sp:p/2', owner: 'ana', sprint: 1 }],
-    'xrefs.jsonl': [{ type: 'ticket', id: 'sp:p/1', sys: 'jira', xid: 'ECO-487' }],
-    'cache/jira.jsonl': [{ sys: 'jira:acme', xid: 'ECO-487', type: 'ticket', links: [], fp: '0123456789abcdef', seen: '2026-11-22', fields: { status: 'Done' } }],
+    'xrefs.jsonl': [{ type: 'ticket', id: 'sp:p/1', sys: 'jira', xid: 'PRJ-487' }],
+    'cache/jira.jsonl': [{ sys: 'jira:acme', xid: 'PRJ-487', type: 'ticket', links: [], fp: '0123456789abcdef', seen: '2026-11-22', fields: { status: 'Done' } }],
   });
 }
 
 test('M6: status --ready and ticket say the tracker closed a task the plan still has open; flow next does not offer it', () => {
   const d = drifted();
-  assert.match(run(d, ['check', '--drift']).stdout, /DRIFT_DONE sp:p\/1 ECO-487/);
+  assert.match(run(d, ['check', '--drift']).stdout, /DRIFT_DONE sp:p\/1 PRJ-487/);
   const rd = run(d, ['status', '--ready', 'sp:p/1']);
   assert.equal(rd.status, 1, rd.stdout);
-  assert.match(rd.stdout, /tracker says Done \(ECO-487\): the plan still has it open; run check --drift/);
+  assert.match(rd.stdout, /tracker says Done \(PRJ-487\): the plan still has it open; run check --drift/);
   assert.ok(!rd.stdout.includes('READY TO START'), rd.stdout);
   const t = run(d, ['ticket', 'sp:p/1']);
-  assert.match(t.stdout, /tracker says Done \(ECO-487\)/);
+  assert.match(t.stdout, /tracker says Done \(PRJ-487\)/);
   assert.ok(!t.stdout.includes('READY TO START'), t.stdout);
   const nx = run(d, ['flow', 'next']);
   assert.ok(!nx.stdout.includes('sp:p/1'), nx.stdout);
@@ -122,9 +122,9 @@ test('M6: status --ready and ticket say the tracker closed a task the plan still
 
 test('M1: the connector shape ({issues:{nodes:[..]}}) is searched by key', () => {
   const d = path.join(BASE, `t${++n}`); fs.mkdirSync(d);
-  fs.writeFileSync(path.join(d, 'c.json'), JSON.stringify({ issues: { nodes: [issue('ECO-1'), issue('ECO-2')] } }));
-  const r = run(d, ['ingest', 'jira', 'text', 'ECO-2', 'ECO-3', '--from-json', 'c.json', '--out', 'jt']);
+  fs.writeFileSync(path.join(d, 'c.json'), JSON.stringify({ issues: { nodes: [issue('PRJ-1'), issue('PRJ-2')] } }));
+  const r = run(d, ['ingest', 'jira', 'text', 'PRJ-2', 'PRJ-3', '--from-json', 'c.json', '--out', 'jt']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(fs.readFileSync(path.join(d, 'jt', 'ECO-2.txt'), 'utf8'), /about ECO-2/);
-  assert.match(r.stdout, /not found in the export, nothing written: ECO-3/);
+  assert.match(fs.readFileSync(path.join(d, 'jt', 'PRJ-2.txt'), 'utf8'), /about PRJ-2/);
+  assert.match(r.stdout, /not found in the export, nothing written: PRJ-3/);
 });

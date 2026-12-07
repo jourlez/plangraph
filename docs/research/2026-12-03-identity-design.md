@@ -1,6 +1,6 @@
 # Identity pairing: design note (2026-12-03)
 
-Problem: on a repository whose plan names no people (nugora), `identity propose` and takeover cannot say who the Jira assignees and the git authors are, and the owner has to type the pairs. plangraph must derive the participants itself, privately, on any repository.
+Problem: on a repository whose plan names no people (acme), `identity propose` and takeover cannot say who the Jira assignees and the git authors are, and the owner has to type the pairs. plangraph must derive the participants itself, privately, on any repository.
 
 ## What the code does today (read, not assumed)
 

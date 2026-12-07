@@ -105,7 +105,7 @@ const TOKEN_TAIL = / --consent ([0-9a-f]{32})$/;
 test('the hook appends --consent TOKEN to a simple trust, alias or connect command, keeps the rest of the input, and mints a bound token', () => {
   const env = envOf(), repo = tmp();
   for (const [cmd, action] of [
-    ['plangraph setup trust jira:EcoWork.atlassian.net', 'trust jira:ecowork.atlassian.net'],
+    ['plangraph setup trust jira:Acme.atlassian.net', 'trust jira:acme.atlassian.net'],
     ['/usr/local/bin/plangraph setup trust github:o/r 2>&1', 'trust github:o/r'],
     ["node /opt/p/src/entry.js setup trust 'jira:x.example'", 'trust jira:x.example'],
     ['plangraph setup doctor --fix --alias work', 'alias work'],

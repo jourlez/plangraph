@@ -57,10 +57,10 @@ test('ingest jira text writes each issue into KEY.txt, and the file holds the is
   }
 });
 
-test('change impact with a real tracker key shape prints ECO-123 beside the epic and the downstream ticket', async () => {
+test('change impact with a real tracker key shape prints PRJ-123 beside the epic and the downstream ticket', async () => {
   const p = styleProject('b');
   const plan = path.join(p.root, p.plans[0] as string);
-  fs.writeFileSync(plan, fs.readFileSync(plan, 'utf8').replace('### Task 2: Date range\n\n', '### Task 2: Date range\n\n**Ticket:** ECO-124\n\n**Interfaces:**\n- Consumes: Task 1\n\n').replace('**Covers:** AC-1, AC-3', '**Ticket:** ECO-123\n\n**Covers:** AC-1, AC-3'));
+  fs.writeFileSync(plan, fs.readFileSync(plan, 'utf8').replace('### Task 2: Date range\n\n', '### Task 2: Date range\n\n**Ticket:** PRJ-124\n\n**Interfaces:**\n- Consumes: Task 1\n\n').replace('**Covers:** AC-1, AC-3', '**Ticket:** PRJ-123\n\n**Covers:** AC-1, AC-3'));
   const ok = async (argv: string[]): Promise<string[]> => { const r = await cliRun(p.root, argv); assert.equal(r.code, 0, `${argv.join(' ')}\n${[...r.out, ...r.err].join('\n')}`); return r.out.flatMap((l) => l.split('\n')); };
   await ok(['setup', 'init']);
   writeStyleConfig(p.root, p.config);
@@ -73,6 +73,6 @@ test('change impact with a real tracker key shape prints ECO-123 beside the epic
   await ok(['ingest', 'requirements', p.specs[0] as string]); await ok(['maintain', 'build']);
   const impact = await cliRun(p.root, ['check', '--stale', '--impact']), out = impact.out.flatMap((l) => l.split('\n'));
   assert.equal(impact.code, 1, out.join('\n')); // a ticket needs review (2.7.1)
-  assert.ok(out.some((l) => /^ {2}epic \S+: \S+\/1 \[ECO-123\] "/.test(l)), out.join('\n'));
-  assert.ok(out.some((l) => /^ {2}\S+\/2 \[ECO-124\] "Date range" blocked via \S+\/1 \(level 1\)$/.test(l)), out.join('\n'));
+  assert.ok(out.some((l) => /^ {2}epic \S+: \S+\/1 \[PRJ-123\] "/.test(l)), out.join('\n'));
+  assert.ok(out.some((l) => /^ {2}\S+\/2 \[PRJ-124\] "Date range" blocked via \S+\/1 \(level 1\)$/.test(l)), out.join('\n'));
 });

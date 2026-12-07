@@ -13,7 +13,7 @@ const SPEC = ['# Notify', '', 'Users are notified.', '', '## Acceptance criteria
 const PLAN = `# Notify Implementation Plan\n\n**Goal:** Notify.\n\n**Spec:** ${SPEC_PATH}\n\n---\n\n### Task 1: Levels\n\n**Covers:** CA1\n\n- [ ] **Step 1: Levels**\n\n### Task 2: Sender\n\n**Covers:** CA2\n\n- [ ] **Step 1: Sender**\n`;
 const T1 = 'sp:2026-10-05-notify/1', T2 = 'sp:2026-10-05-notify/2';
 
-/** A stamped workspace with NO schedule rows: task 1 is tracked by ECO-1 (the tracker says Done, Ana Test, Sprint 4), task 2 is not tracked. */
+/** A stamped workspace with NO schedule rows: task 1 is tracked by PRJ-1 (the tracker says Done, Ana Test, Sprint 4), task 2 is not tracked. */
 async function workspace() {
   const root = tmp();
   for (const [p, t] of [[SPEC_PATH, SPEC], [PLAN_PATH, PLAN]] as const) { fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true }); fs.writeFileSync(path.join(root, p), t); }
@@ -21,9 +21,9 @@ async function workspace() {
   const ok = async (argv: string[]): Promise<string[]> => { const r = await run(root, argv); assert.equal(r.code, 0, `${argv.join(' ')}\n${[...r.out, ...r.err].join('\n')}`); return lines(r); };
   await ok(['setup', 'init']);
   await ok(['ingest', 'requirements', SPEC_PATH]);
-  for (const argv of [['ingest', 'plan', PLAN_PATH, '--ledger', 'none'], ['maintain', 'build'], ['ingest', 'trace'], ['record', 'link', 'plan', T1, '--track', 'ECO-1'], ['record', 'link', 'person', 'jira:eco:Ana Test', 'ana-impact', '--name', 'Ana Test'], ['maintain', 'build'], ['record', 'fingerprints'], ['maintain', 'build']]) await ok(argv);
+  for (const argv of [['ingest', 'plan', PLAN_PATH, '--ledger', 'none'], ['maintain', 'build'], ['ingest', 'trace'], ['record', 'link', 'plan', T1, '--track', 'PRJ-1'], ['record', 'link', 'person', 'jira:eco:Ana Test', 'ana-impact', '--name', 'Ana Test'], ['maintain', 'build'], ['record', 'fingerprints'], ['maintain', 'build']]) await ok(argv);
   fs.mkdirSync(path.join(root, '.plangraph/cache'), { recursive: true });
-  fs.writeFileSync(path.join(root, '.plangraph/cache/jira.jsonl'), jl([{ sys: 'jira:eco', xid: 'ECO-1', type: 'ticket', fields: { assignee: 'Ana Test', sprint: '36', sprint_name: 'Team Sprint 4', status: 'Done', summary: 'Levels' }, links: [], fp: '0123456789abcdef', seen: '2026-12-01' }]));
+  fs.writeFileSync(path.join(root, '.plangraph/cache/jira.jsonl'), jl([{ sys: 'jira:eco', xid: 'PRJ-1', type: 'ticket', fields: { assignee: 'Ana Test', sprint: '36', sprint_name: 'Team Sprint 4', status: 'Done', summary: 'Levels' }, links: [], fp: '0123456789abcdef', seen: '2026-12-01' }]));
   const edit = (from: string, to: string): void => { const f = path.join(root, SPEC_PATH), t = fs.readFileSync(f, 'utf8'); assert.ok(t.includes(from), from); fs.writeFileSync(f, t.replace(from, to)); };
   return { root, ok, edit };
 }
@@ -35,7 +35,7 @@ test('a done task whose requirement changed shows its tracker status, sprint, ow
   assert.equal(r.code, 1, out.join('\n'));
   const line = out.find((l) => l.includes(T1) && l.includes('epic'));
   assert.ok(line, out.join('\n'));
-  assert.match(line, /\[ECO-1\] "Levels" Done S4 ana-impact DONE \(done task invalidated\)/);
+  assert.match(line, /\[PRJ-1\] "Levels" Done S4 ana-impact DONE \(done task invalidated\)/);
   assert.ok(out.some((l) => /^impact: 1 changed requirement\(s\), 1 ticket\(s\) to review.*1 done task\(s\) invalidated/.test(l)), out.join('\n'));
   const env = JSON.parse((await run(w.root, ['check', '--stale', '--impact', '--json'])).out.join('\n')) as { data: { impact: { tickets: Record<string, unknown>[]; counts: Record<string, number> } } };
   const t = env.data.impact.tickets.find((x) => x.key === T1);

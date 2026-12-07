@@ -39,7 +39,7 @@ test('sanitizeText strips the whole tag-character block', () => {
   for (let c = 0xe0000; c <= 0xe007f; c++) assert.equal(sanitizeText(`a${String.fromCodePoint(c)}b`), 'ab', `U+${c.toString(16)}`);
 });
 test('sanitizeText leaves ordinary non-ASCII text intact', () => {
-  assert.equal(sanitizeText('Josué 日本語 😀'), 'Josué 日本語 😀');
+  assert.equal(sanitizeText('Jordán 日本語 😀'), 'Jordán 日本語 😀');
   assert.equal(sanitizeText('línea 1\nlínea\t2 ñ ü €'), 'línea 1\nlínea\t2 ñ ü €');
 });
 test('sanitizeText strips ZWJ (U+200D) deliberately: emoji ZWJ sequences degrade to their parts, hidden-text tricks are closed', () => {

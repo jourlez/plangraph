@@ -50,7 +50,7 @@ test('DRIFT_SPRINT: the last observed sprint id against the planned sprint numbe
 });
 test('DRIFT_SPRINT with a sprint name: the number the name ends with is compared, never the tracker id; a name with no number is not compared', () => {
   assert.deepEqual(codes({ ...base(), obs: [ob('T-1', { sprint: '51', sprint_name: 'Sprint 2' })] }), []);
-  assert.deepEqual(codes({ ...base(), obs: [ob('T-1', { sprint: '51', sprint_name: 'Nugora - Sprint 2' })] }), []);
+  assert.deepEqual(codes({ ...base(), obs: [ob('T-1', { sprint: '51', sprint_name: 'Acme - Sprint 2' })] }), []);
   assert.deepEqual(codes({ ...base(), obs: [ob('T-1', { sprint: '51', sprint_name: 'Sprint 3' })] }), ['DRIFT_SPRINT T-1']);
   assert.deepEqual(codes({ ...base(), obs: [ob('T-1', { sprint: '51', sprint_name: 'Backlog' })] }), []);
 });
@@ -135,11 +135,11 @@ test('check --drift end to end: report, fenced tracker text, push list, JSON, no
 });
 
 test('one issue held under two labels of one site is one drift finding; labels of different sites, or of an unknown site, stay apart', () => {
-  const planned: DriftInput = { ...base(), obs: [ob('T-1', { status: 'Done', updated: '2026-11-20T10:00:00.000+0000' }, [], '2026-11-22', 'jira:eco'), ob('T-1', { status: 'Done', updated: '2026-11-21T10:00:00.000+0000' }, [], '2026-11-22', 'jira:nugora')] };
-  const same = { eco: 'host:j.example.net', nugora: 'host:j.example.net' };
-  assert.deepEqual(drift({ ...planned, sites: same }).map((f) => `${f.code} ${f.sys}`), ['DRIFT_DONE jira:nugora'], 'the newest copy stands');
+  const planned: DriftInput = { ...base(), obs: [ob('T-1', { status: 'Done', updated: '2026-11-20T10:00:00.000+0000' }, [], '2026-11-22', 'jira:eco'), ob('T-1', { status: 'Done', updated: '2026-11-21T10:00:00.000+0000' }, [], '2026-11-22', 'jira:acme')] };
+  const same = { eco: 'host:j.example.net', acme: 'host:j.example.net' };
+  assert.deepEqual(drift({ ...planned, sites: same }).map((f) => `${f.code} ${f.sys}`), ['DRIFT_DONE jira:acme'], 'the newest copy stands');
   assert.equal(drift({ ...planned }).length, 2, 'no registry: each label is its own');
-  assert.equal(drift({ ...planned, sites: { eco: 'host:a.example.net', nugora: 'host:b.example.net' } }).length, 2, 'different sites');
+  assert.equal(drift({ ...planned, sites: { eco: 'host:a.example.net', acme: 'host:b.example.net' } }).length, 2, 'different sites');
   assert.equal(drift({ ...planned, sites: { eco: 'host:a.example.net' } }).length, 2, 'an alias with no site is its own');
   assert.equal(collapseSites(planned.obs, same).copies, 1);
 });

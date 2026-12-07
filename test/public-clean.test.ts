@@ -19,6 +19,9 @@ const RULES: Array<[string, RegExp, ((m: RegExpExecArray) => boolean)?]> = [
   ['anthropic-key', new RegExp(j('sk-', 'ant'), '')],
   ['aws-key', new RegExp(`\\b${j('AK', 'IA')}[0-9A-Z]{12,}`)],
   ['private-key-header', new RegExp(j('-----BEGIN ', '[A-Z ]*PRIVATE KEY-----'))],
+  // plangraph is a general tool: no customer project, company or real person may appear in its tests, docs or source (use neutral fixtures: Acme, Alex Rivera)
+  ['customer-name', new RegExp(`${j('nu', 'gora')}|${j('eco', 'work')}|${j('acue', 'ducto-municipal')}`, 'i')],
+  ['real-person-name', new RegExp(`${j('Carr', 'anza')}|${j('Nal', 'yd')}|${j('Mat', 'tei')}|${j('Fabri', 'zio')}|${j('Gab', 'riel')}|${j('dylan', 'personguy')}`, 'i')],
 ];
 
 // Allowlist: the obviously fake Jira token in the connector tests. The declared atlassian hosts match no rule above.
@@ -60,7 +63,7 @@ test('the guard fails on every planted denylisted string in a temp copy, and rep
     'a.md': j('see /Us', 'ers/someone/x'), 'b.md': j('/private/tmp/', 'claude-501/x'),
     'h.md': j('"cloud', '_id": "1b2c3d4e-5f60-4a71-8b92-c3d4e5f60718"'),
     'i.md': j('gh', 'p_', 'abcdefghijklmnop'), 'j.md': j('gh', 'o_', 'abcdefghijklmnop'), 'k.md': j('github_', 'pat_', 'abcdefghijklmnop'),
-    'l.md': j('sk-', 'ant-api03-xyz'), 'm.md': j('AK', 'IA', 'ABCDEFGHIJKLMNOP'), 'n.md': j('-----BEGIN RSA PRIVATE', ' KEY-----'),
+    'o.md': j('the ', 'Nu', 'gora project'), 'p.md': j('Gab', 'riel Carr', 'anza'), 'l.md': j('sk-', 'ant-api03-xyz'), 'm.md': j('AK', 'IA', 'ABCDEFGHIJKLMNOP'), 'n.md': j('-----BEGIN RSA PRIVATE', ' KEY-----'),
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-'));
   try {

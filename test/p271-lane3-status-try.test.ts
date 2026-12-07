@@ -31,10 +31,10 @@ test('5a: status --ready --person leaves out the task the tracker closed and cou
   const d = project({
     'tickets.jsonl': [{ key: 'sp:p/1', sp: 1 }, { key: 'sp:p/2', sp: 1 }, { key: 'sp:p/3', sp: 1 }],
     'schedule.jsonl': [1, 2, 3].map((i) => ({ key: `sp:p/${i}`, owner: 'ana', sprint: 1 })),
-    'xrefs.jsonl': [{ type: 'ticket', id: 'sp:p/1', sys: 'jira', xid: 'ECO-487' }],
-    'cache/jira.jsonl': [{ sys: 'jira:acme', xid: 'ECO-487', type: 'ticket', links: [], fp: '0123456789abcdef', seen: '2026-11-22', fields: { status: 'Done' } }],
+    'xrefs.jsonl': [{ type: 'ticket', id: 'sp:p/1', sys: 'jira', xid: 'PRJ-487' }],
+    'cache/jira.jsonl': [{ sys: 'jira:acme', xid: 'PRJ-487', type: 'ticket', links: [], fp: '0123456789abcdef', seen: '2026-11-22', fields: { status: 'Done' } }],
   });
-  assert.match(run(d, ['check', '--drift']).stdout, /DRIFT_DONE sp:p\/1 ECO-487/);
+  assert.match(run(d, ['check', '--drift']).stdout, /DRIFT_DONE sp:p\/1 PRJ-487/);
   const r = run(d, ['status', '--ready', '--person', 'ana']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /^ready: sp:p\/2 sp:p\/3$/m, r.stdout);

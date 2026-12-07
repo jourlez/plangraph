@@ -48,7 +48,7 @@ test('the count of commits that cite a ticket key is printed', async () => {
 });
 
 test('a commit citing a tracker key links to the plan task that tracks it, and the key prefix comes from the xref', async () => {
-  const f = fixture({ messages: ['ECO-123 fix the thing', 'ECO-999 untracked'], tickets: ['sp:plan/1'], xrefs: [['sp:plan/1', 'ECO-123']] });
+  const f = fixture({ messages: ['PRJ-123 fix the thing', 'PRJ-999 untracked'], tickets: ['sp:plan/1'], xrefs: [['sp:plan/1', 'PRJ-123']] });
   await run(f.ctx, ['links']);
   assert.deepEqual(f.links().map((l) => [l.from, l.to]), [['sp:plan/1', 'repo:web']]);
   const o = f.out.join('\n');
@@ -61,7 +61,7 @@ test('a commit citing a tracker key links to the plan task that tracks it, and t
 });
 
 test('a plan task cited by its tracker key twice is linked once', async () => {
-  const f = fixture({ messages: ['ECO-1 a', 'ECO-2 b'], tickets: ['sp:plan/1'], xrefs: [['sp:plan/1', 'ECO-1'], ['sp:plan/1', 'ECO-2']] });
+  const f = fixture({ messages: ['PRJ-1 a', 'PRJ-2 b'], tickets: ['sp:plan/1'], xrefs: [['sp:plan/1', 'PRJ-1'], ['sp:plan/1', 'PRJ-2']] });
   await run(f.ctx, ['links']);
   assert.equal(f.links().length, 1);
 });

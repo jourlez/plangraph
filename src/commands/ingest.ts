@@ -56,7 +56,7 @@ async function links(ctx: Ctx, args: Args<Opts>): Promise<number> {
 
   const cfg = ctx.config() as { project_keys?: unknown; history?: { window_days?: unknown } };
   const fromCfg = Array.isArray(cfg.project_keys) ? cfg.project_keys.filter((k): k is string => typeof k === 'string') : [];
-  // A tracker key (ECO-123) cited in a commit is a plan task through the xref that names it (the lowest plan key wins, as resolveKey does); its prefix is a key prefix too.
+  // A tracker key (PRJ-123) cited in a commit is a plan task through the xref that names it (the lowest plan key wins, as resolveKey does); its prefix is a key prefix too.
   const tracked = new Map<string, string>();
   for (const x of store.readKind('xref', { defaults: false })) {
     const id = str(x.id), xid = str(x.xid);

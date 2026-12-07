@@ -24,7 +24,7 @@
 
 ## Review Focus
 
-1. **Host spelling.** `jira:ecowork`, `jira:EcoWork.atlassian.net`, `jira:ecowork.atlassian.net.`, and `jira:ecowork.atlassian.net:443` must resolve to one canonical host, and a bare tenant that matches a known registry host must be refused with the full command (Task 6).
+1. **Host spelling.** `jira:acme`, `jira:Acme.atlassian.net`, `jira:acme.atlassian.net.`, and `jira:acme.atlassian.net:443` must resolve to one canonical host, and a bare tenant that matches a known registry host must be refused with the full command (Task 6).
 2. **Hook bypass by command shape.** `plangraph setup trust X` reached through an absolute path, `node .../entry.js`, an env prefix, `bash -c "..."`, `&&` or `;` chains, or a pipe must all raise the dialog (Task 3).
 3. **Permission mode that cannot ask.** In `bypassPermissions` (or when the hook input names no mode) the hook must deny with an instruction, not silently allow (Task 3).
 4. **Allowlist file the user can write.** A user-writable or non-root-owned allowlist is ignored and reported, never honoured (Task 2).
@@ -64,7 +64,7 @@
   - `trustFile(env?: Env): string` is `<trustDir>/trusted-sites.json`, mode 0600, shape `{ "targets": string[] }`.
 - Consumes: `writeAtomicSafe`, `readCapped` (unchanged).
 
-- [ ] **Step 1: Write failing tests** in `test/fetch-trust.test.ts`: (a) trusting `jira:Ecowork.Atlassian.net.` makes `isTrusted('jira:ecowork.atlassian.net')` true; (b) trust recorded from one repository root is honoured from another (the same user list); (c) a symlinked file, a file over 1 MiB, one bad entry, and `{"targets":"x"}` all return false; (d) `canonicalTarget('jira:ecowork')` returns `jira:ecowork` (a bare tenant stays distinct, Task 6 handles the hint).
+- [ ] **Step 1: Write failing tests** in `test/fetch-trust.test.ts`: (a) trusting `jira:Acme.Atlassian.net.` makes `isTrusted('jira:acme.atlassian.net')` true; (b) trust recorded from one repository root is honoured from another (the same user list); (c) a symlinked file, a file over 1 MiB, one bad entry, and `{"targets":"x"}` all return false; (d) `canonicalTarget('jira:acme')` returns `jira:acme` (a bare tenant stays distinct, Task 6 handles the hint).
 - [ ] **Step 2: Run** `node --test test/fetch-trust.test.ts`. Expected: FAIL.
 - [ ] **Step 3: Implement** the new signatures in `lib/fetch/trust.ts`; delete the per-root `trustFile(root)` and `realOf`. One line of approach: keep `load` and `targetOk` as they are, drop the root check.
 - [ ] **Step 4: Update the callers** (`trustCmd` in `src/commands/trust.ts`, `gate` in `src/commands/sync-fetch.ts`) and the four related tests to the new signatures.
@@ -167,7 +167,7 @@
 - Test: `test/sync-fetch-graph.test.ts`
 
 **Interfaces:**
-- Observed on nugora: `ingest fetch` reported 1677 items, yet `plangraph status` still showed 1518 tickets and 0 people, and `identities` listed four unmapped assignees.
+- Observed on acme: `ingest fetch` reported 1677 items, yet `plangraph status` still showed 1518 tickets and 0 people, and `identities` listed four unmapped assignees.
 
 - [ ] **Step 1: Reproduce** with a fixture of 3 issues and a 2-task plan; record counts before and after `ingest fetch` and `maintain build`.
 - [ ] **Step 2: Find which command turns fetched observations into ticket nodes**, or that none does; write the finding and the intended behaviour in the research file.

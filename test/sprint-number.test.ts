@@ -5,7 +5,7 @@ import { sprintNumber } from '../lib/graph/sprint.ts';
 
 test('sprintNumber reads the trailing integer', () => {
   assert.equal(sprintNumber('Sprint 3'), 3);
-  assert.equal(sprintNumber('Nugora Sprint 12'), 12);
+  assert.equal(sprintNumber('Acme Sprint 12'), 12);
   assert.equal(sprintNumber('Team - Sprint 3'), 3);
   assert.equal(sprintNumber(' Sprint 3 '), 3);
 });

@@ -33,10 +33,10 @@ const notAsked = (o: Out): boolean => decision(o) === 'deny' && /^Denied, not as
 const gated = (o: Out): boolean => decision(o) === 'ask' || notAsked(o);
 
 test('a trust command asks, and the reason names the site, the folder and the credentials', () => {
-  const o = decide(bash('plangraph setup trust jira:EcoWork.atlassian.net'));
+  const o = decide(bash('plangraph setup trust jira:Acme.atlassian.net'));
   assert.equal(decision(o), 'ask');
   const r = o.hookSpecificOutput?.permissionDecisionReason ?? '';
-  assert.match(r, /jira:ecowork\.atlassian\.net/, 'the canonical site');
+  assert.match(r, /jira:acme\.atlassian\.net/, 'the canonical site');
   assert.match(r, /\/work\/acme-repo/, 'the repository folder');
   assert.match(r, /credentials/);
   assert.match(r, /send/);

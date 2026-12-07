@@ -27,17 +27,17 @@ const usage = (re: RegExp) => (e: unknown) => e instanceof PlangraphError && e.e
 
 test('--name creates the person (active) and maps the ref', async () => {
   const w = world();
-  assert.equal(await link(w, ['jira:eco:Gabriel Carranza', 'gabriel'], { name: 'Gabriel Carranza' }), 0);
-  assert.deepEqual(people(w), [['gabriel', 'Gabriel Carranza', true]]);
-  assert.equal(readIdentityMap(w.dir).byRef['jira:eco:Gabriel Carranza'], 'gabriel');
-  assert.match(w.out.join('\n'), /added person gabriel/);
+  assert.equal(await link(w, ['jira:eco:Alex Rivera', 'alex'], { name: 'Alex Rivera' }), 0);
+  assert.deepEqual(people(w), [['alex', 'Alex Rivera', true]]);
+  assert.equal(readIdentityMap(w.dir).byRef['jira:eco:Alex Rivera'], 'alex');
+  assert.match(w.out.join('\n'), /added person alex/);
 });
 
 test('a second ref for the same person reuses it: --name may repeat the same name, no duplicate row', async () => {
   const w = world();
-  await link(w, ['jira:eco:Gabriel Carranza', 'gabriel'], { name: 'Gabriel Carranza' });
-  assert.equal(await link(w, ['git:0123456789abcdef', 'gabriel'], { name: 'Gabriel Carranza' }), 0);
-  assert.equal(await link(w, ['git:fedcba9876543210', 'gabriel']), 0);
+  await link(w, ['jira:eco:Alex Rivera', 'alex'], { name: 'Alex Rivera' });
+  assert.equal(await link(w, ['git:0123456789abcdef', 'alex'], { name: 'Alex Rivera' }), 0);
+  assert.equal(await link(w, ['git:fedcba9876543210', 'alex']), 0);
   assert.equal(people(w).length, 1);
   assert.equal(Object.keys(readIdentityMap(w.dir).byRef).length, 3);
 });

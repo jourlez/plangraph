@@ -15,7 +15,7 @@ const isData = (re: RegExp, hint: RegExp) => (e: unknown) =>
   e instanceof PlangraphError && e.code === 'DATA' && e.exitCode === 2 && re.test(e.message) && hint.test(e.hint ?? '');
 
 // the fetch cache (.plangraph/cache/jira.jsonl): one observation per line, no schema line
-const OBSERVATION = JSON.stringify({ sys: 'jira:eco', xid: 'ECO-1', type: 'ticket', fields: { assignee: 'A B', status: 'To Do', summary: 's', updated: '2026-11-22' }, links: [], fp: 'x', seen: '2026-12-02' });
+const OBSERVATION = JSON.stringify({ sys: 'jira:eco', xid: 'PRJ-1', type: 'ticket', fields: { assignee: 'A B', status: 'To Do', summary: 's', updated: '2026-11-22' }, links: [], fp: 'x', seen: '2026-12-02' });
 
 test('the fetch cache passed as --jira is a data error that names the right file to pass', async () => {
   const f = write('cache.jsonl', OBSERVATION + '\n' + OBSERVATION + '\n');

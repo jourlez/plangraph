@@ -15,14 +15,14 @@ const QUIET = [
   `cd /work/proj && plangraph record link plan --track-map docs/jira/jira-keys.json --id-pattern '^T:([a-z0-9-]+)#(\\d+)$' --write`,
   `PLANGRAPH_DIR=.plangraph plangraph status`, `cat .plangraph/config.json`, `ls .plangraph/cache | head`, `cd /work/plangraph-site-trust-consent && for i in $(seq 1 3); do echo $i; done`,
   `plangraph setup doctor '$'`, `plangraph setup takeover --from fetch '^a$'`, `plangraph explain setup trust`, `plangraph explain setup connect`, `plangraph --help`, `plangraph setup trust --help`,
-  `git log --grep='^fix$'`, `plangraph ticket ECO-1000 | head`, `plangraph status 2>&1 | tail -5`,
+  `git log --grep='^fix$'`, `plangraph ticket PRJ-1000 | head`, `plangraph status 2>&1 | tail -5`,
   // a variable after a literal subcommand that is not `setup` cannot make the command a gated one
-  `plangraph ticket $K`, `plangraph status "$K"`, `for k in ECO-1 ECO-2; do plangraph ticket $k; done`,
-  `L(){ plangraph record link person "$1" "$2" --name "$3" 2>&1 | tail -2; }; for r in git:aa git:bb; do L "$r" gabriel "Gabriel C"; done`,
+  `plangraph ticket $K`, `plangraph status "$K"`, `for k in PRJ-1 PRJ-2; do plangraph ticket $k; done`,
+  `L(){ plangraph record link person "$1" "$2" --name "$3" 2>&1 | tail -2; }; for r in git:aa git:bb; do L "$r" alex "Alex C"; done`,
   `plangraph record link person "$REF" "$PERSON" --name "$NAME"`, `plangraph check --drift "$KEY"`,
   // a loop over literal words: each value is checked as if it were written out
-  `for c in census status graph check forecast; do echo "=== $c"; plangraph $c 2>&1 | head -40; done`, `cd /x/nugora && for c in census status; do plangraph $c; done`,
-  `for k in ECO-1 ECO-2; do plangraph ticket "$k" | head -3; done`,
+  `for c in census status graph check forecast; do echo "=== $c"; plangraph $c 2>&1 | head -40; done`, `cd /x/acme && for c in census status; do plangraph $c; done`,
+  `for k in PRJ-1 PRJ-2; do plangraph ticket "$k" | head -3; done`,
 ];
 const LOUD = [
   `for c in status setup; do plangraph $c trust jira:x.example; done`, `for c in a b; do plangraph $d; done`, `for c in status "$X"; do plangraph $c; done`, `for c in status; do plangraph $c $d setup trust x; done`, `for c in connect; do plangraph setup $c jira --host h.atlassian.net --alias a --jql 'x'; done`,

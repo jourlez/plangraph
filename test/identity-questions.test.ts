@@ -13,11 +13,11 @@ test('a confirmed-by-name match keeps the old confirm wording', () => {
 });
 
 test('with no plan people, one question per derived person: id, name, confidence and every ref', () => {
-  const q = identityQuestions([o('jira:eco:Gabriel Carranza', 'Gabriel Carranza'), o('git:1111111111111111', 'gabriel carranza'), o('jira:eco:Nalyd Costa', 'Nalyd Costa')], [], none);
+  const q = identityQuestions([o('jira:eco:Alex Rivera', 'Alex Rivera'), o('git:1111111111111111', 'alex rivera'), o('jira:eco:Sam Ortiz', 'Sam Ortiz')], [], none);
   assert.equal(q.length, 2);
-  assert.deepEqual(q.map((x) => x.id), ['identity:jira:eco:Nalyd Costa', 'identity:person:gabriel']); // sorted by id
-  assert.equal(q[1]?.text, 'add person gabriel (Gabriel Carranza, name) with git:1111111111111111 jira:eco:Gabriel Carranza: plangraph record link person REF gabriel --name NAME, once per ref');
-  assert.match(q[0]?.text ?? '', /^jira:eco:Nalyd Costa matches no plan person: add it with plangraph record link person REF ID --name NAME, or map it with plangraph record link person REF PERSON/);
+  assert.deepEqual(q.map((x) => x.id), ['identity:jira:eco:Sam Ortiz', 'identity:person:alex']); // sorted by id
+  assert.equal(q[1]?.text, 'add person alex (Alex Rivera, name) with git:1111111111111111 jira:eco:Alex Rivera: plangraph record link person REF alex --name NAME, once per ref');
+  assert.match(q[0]?.text ?? '', /^jira:eco:Sam Ortiz matches no plan person: add it with plangraph record link person REF ID --name NAME, or map it with plangraph record link person REF PERSON/);
 });
 
 test('refs already mapped are not asked again, and a quote or newline in a name cannot break out of the line', () => {

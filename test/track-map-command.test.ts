@@ -16,7 +16,7 @@ const run = (cwd: string, args: string[]) => spawnSync(process.execPath, [BRAIN,
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const ID = '^T:([a-z0-9-]+)#(\\d+)(?:\\.p\\d+)?$', EPIC = '^E:([a-z0-9-]+)$';
 
-function repo(map: object = { 'E:a': 'ECO-1', 'T:a#1.p1': 'ECO-2', 'T:a#1.p2': 'ECO-3', 'T:a#2': 'ECO-4', 'T:gone#9': 'ECO-5' }) {
+function repo(map: object = { 'E:a': 'PRJ-1', 'T:a#1.p1': 'PRJ-2', 'T:a#1.p2': 'PRJ-3', 'T:a#2': 'PRJ-4', 'T:gone#9': 'PRJ-5' }) {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trackmap-'))); tmps.push(d);
   execFileSync('git', ['init', '-q'], { cwd: d });
   assert.equal(run(d, ['setup', 'init']).status, 0);
@@ -42,7 +42,7 @@ test('--write links the first part and the epic, a second run links nothing new'
   let r = link(d, ['--write']);
   assert.equal(r.status, 0, r.stderr);
   const rows = xrefs(d).trim().split('\n').map((l) => JSON.parse(l)).map((x) => `${x.id} ${x.xid}`).sort();
-  assert.deepEqual(rows, ['sp:a ECO-1', 'sp:a/1 ECO-2', 'sp:a/2 ECO-4']);
+  assert.deepEqual(rows, ['sp:a PRJ-1', 'sp:a/1 PRJ-2', 'sp:a/2 PRJ-4']);
   assert.match(r.stdout, /linked 3/);
   const before = xrefs(d);
   r = link(d, ['--write']);
@@ -61,7 +61,7 @@ test('refusals exit 2 and write nothing', () => {
   bad(['--track-map', '../outside.json', '--id-pattern', ID], /outside|inside|repository/i);
   bad(['--track-map', 'docs/missing.json', '--id-pattern', ID], /cannot read|no such/i);
   bad(['sp:a/1', '--track-map', 'docs/keys.json', '--id-pattern', ID], /takes no ticket/);
-  bad(['--track-map', 'docs/keys.json', '--id-pattern', ID, '--track', 'ECO-9'], /cannot be combined/);
+  bad(['--track-map', 'docs/keys.json', '--id-pattern', ID, '--track', 'PRJ-9'], /cannot be combined/);
   fs.writeFileSync(path.join(d, 'docs/arr.json'), '[1]');
   bad(['--track-map', 'docs/arr.json', '--id-pattern', ID], /JSON object/);
   fs.writeFileSync(path.join(d, 'docs/vals.json'), JSON.stringify({ 'T:a#1': 5 }));
@@ -69,7 +69,7 @@ test('refusals exit 2 and write nothing', () => {
 });
 
 test('a conflict is reported and nothing is replaced; --write still links the rest', () => {
-  const d = repo({ 'T:a#1': 'ECO-2', 'T:a#2': 'ECO-2' });
+  const d = repo({ 'T:a#1': 'PRJ-2', 'T:a#2': 'PRJ-2' });
   const r = link(d, ['--write']);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /1 conflicts/);

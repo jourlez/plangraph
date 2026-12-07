@@ -48,18 +48,18 @@ test('ticketFactsOf: plan row beats the tracker; the tracker gives owner and spr
   assert.equal(run(d, ['setup', 'init']).status, 0);
   put(d, '.plangraph/tickets.jsonl', jl([{ key: 'sp:a/1', sp: null, summary: 'One' }, { key: 'sp:a/2', sp: null, summary: 'Two' }, { key: 'sp:a/3', sp: null, summary: 'Three', jira_status: 'Blocked' }, { key: 'sp:a/4', sp: null, summary: 'Four' }, { key: 'sp:a/5', sp: null, summary: 'sp:a/5' }]));
   put(d, '.plangraph/schedule.jsonl', jl([{ version: 'current', key: 'sp:a/1', owner: 'ana', sprint: 3 }]));
-  put(d, '.plangraph/xrefs.jsonl', jl([{ type: 'ticket', id: 'sp:a/1', sys: 'jira:eco', xid: 'ECO-1', src: 'hand', seen: '2026-12-01' }, { type: 'ticket', id: 'sp:a/2', sys: 'jira:eco', xid: 'ECO-2', src: 'hand', seen: '2026-12-01' }]));
-  put(d, '.plangraph/cache/jira.jsonl', jl([ob('ECO-1', { assignee: 'Gabriel Carranza', status: 'Done', sprint_name: 'Sprint 5' }), ob('ECO-2', { assignee: 'Gabriel Carranza', status: 'In Progress', sprint_name: 'Nugora Sprint 4' })]));
+  put(d, '.plangraph/xrefs.jsonl', jl([{ type: 'ticket', id: 'sp:a/1', sys: 'jira:eco', xid: 'PRJ-1', src: 'hand', seen: '2026-12-01' }, { type: 'ticket', id: 'sp:a/2', sys: 'jira:eco', xid: 'PRJ-2', src: 'hand', seen: '2026-12-01' }]));
+  put(d, '.plangraph/cache/jira.jsonl', jl([ob('PRJ-1', { assignee: 'Alex Rivera', status: 'Done', sprint_name: 'Sprint 5' }), ob('PRJ-2', { assignee: 'Alex Rivera', status: 'In Progress', sprint_name: 'Acme Sprint 4' })]));
   adoptPlanDir(path.join(d, '.plangraph'));
-  assert.equal(run(d, ['record', 'link', 'person', 'jira:eco:Gabriel Carranza', 'gabriel', '--name', 'Gabriel Carranza']).status, 0);
+  assert.equal(run(d, ['record', 'link', 'person', 'jira:eco:Alex Rivera', 'alex', '--name', 'Alex Rivera']).status, 0);
   assert.equal(run(d, ['maintain', 'build']).status, 0);
   assert.equal(run(d, ['flow', 'claim', 'sp:a/4', '--by', 'ana']).status, 0);
   const { makeContext } = await import('../src/context.ts'), { loadModel } = await import('../lib/model.ts'), { ticketFactsOf } = await import('../src/commands/tracker-obs.ts');
   const ctx = makeContext({ cwd: d, env: env() as never }), model = loadModel(ctx.dir, { config: ctx.config() });
-  const xrefs = [{ type: 'ticket', id: 'sp:a/1', sys: 'jira:eco', xid: 'ECO-1' }, { type: 'ticket', id: 'sp:a/2', sys: 'jira:eco', xid: 'ECO-2' }, { type: 'ticket', id: 'sp:a/1', sys: 'jira:eco', xid: 'ECO-1' }, { type: 'ticket', id: 7, sys: 'jira:eco', xid: 'X' }]; // a repeat and a malformed row are skipped
+  const xrefs = [{ type: 'ticket', id: 'sp:a/1', sys: 'jira:eco', xid: 'PRJ-1' }, { type: 'ticket', id: 'sp:a/2', sys: 'jira:eco', xid: 'PRJ-2' }, { type: 'ticket', id: 'sp:a/1', sys: 'jira:eco', xid: 'PRJ-1' }, { type: 'ticket', id: 7, sys: 'jira:eco', xid: 'X' }]; // a repeat and a malformed row are skipped
   const facts = ticketFactsOf(ctx, model, xrefs, ['sp:a/1', 'sp:a/2', 'sp:a/3', 'sp:a/4', 'sp:a/5', 'sp:none/9']);
   assert.deepEqual([facts('sp:a/1').owner, facts('sp:a/1').sprint, facts('sp:a/1').status, facts('sp:a/1').done], ['ana', 3, 'Done', true]);
-  assert.deepEqual([facts('sp:a/2').owner, facts('sp:a/2').sprint, facts('sp:a/2').status, facts('sp:a/2').done], ['gabriel', 4, 'In Progress', false]);
+  assert.deepEqual([facts('sp:a/2').owner, facts('sp:a/2').sprint, facts('sp:a/2').status, facts('sp:a/2').done], ['alex', 4, 'In Progress', false]);
   assert.equal(facts('sp:a/3').status, 'Blocked');
   assert.match(String(facts('sp:a/4').status), /claimed|in_progress|held/);
   assert.equal(facts('sp:a/5').title, undefined, 'a title equal to the key is no title');

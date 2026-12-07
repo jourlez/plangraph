@@ -47,7 +47,7 @@ function needTask(model: Model, key: string, more = ''): void {
   if (!model.tickets.has(key)) throw new PlangraphError('DATA', `unknown task ${oneLine(key, 80)}${more}`, { hint: 'plangraph flow next lists the tasks' });
 }
 
-/** The plan ticket the owner meant by `raw`: a plan key as it is, a tracker key through the xref that tracks it (said once: `ECO-1 is tracked by sp:p/3`).
+/** The plan ticket the owner meant by `raw`: a plan key as it is, a tracker key through the xref that tracks it (said once: `PRJ-1 is tracked by sp:p/3`).
  * Exit 2 for a key neither names. A plan key needs no index query: the flow commands keep their way of reading the model. */
 export function resolveTask(ctx: Ctx, model: Model, raw: string): string {
   if (model.tickets.has(raw)) return raw;

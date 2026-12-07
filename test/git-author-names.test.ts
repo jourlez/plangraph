@@ -13,9 +13,9 @@ test('LOG_FORMAT asks git for the author name after the email', () => {
 });
 
 test('the header name is kept beside the email hash and the commit still has only the hash', () => {
-  const p = run(`\x01${SHA}\t1700000000\tJosue@Example.com\tJosué Rojas`, '1\t0\ta.ts');
-  assert.equal(p.names.get(emailRef('josue@example.com', KEY)), 'Josué Rojas');
-  assert.equal(p.commits[0]?.author, emailRef('josue@example.com', KEY));
+  const p = run(`\x01${SHA}\t1700000000\tJordan@Example.com\tJordán Rivas`, '1\t0\ta.ts');
+  assert.equal(p.names.get(emailRef('jordan@example.com', KEY)), 'Jordán Rivas');
+  assert.equal(p.commits[0]?.author, emailRef('jordan@example.com', KEY));
   assert.ok(!JSON.stringify(p.commits).includes('example.com'), 'the email is never kept');
 });
 

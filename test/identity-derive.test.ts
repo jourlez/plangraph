@@ -28,13 +28,13 @@ const propose = (w: { ctx: never }) => (idCmds.identity as unknown as { run: (c:
 const jira = (n: string) => ({ sys: 'jira:eco', fields: { assignee: n } });
 
 test('no plan people: a Jira assignee and a git author with the same name become one proposed person with both refs', async () => {
-  const w = world([jira('Gabriel Carranza'), jira('Nalyd Costa')], { [H1]: 'gabriel carranza', [H2]: 'dylanpersonguy' });
+  const w = world([jira('Alex Rivera'), jira('Sam Ortiz')], { [H1]: 'alex rivera', [H2]: 'gitauthor' });
   assert.equal(await propose(w), 0);
-  assert.equal(w.out[0], '0 proposed, 0 ambiguous, 1 unmatched, 2 new people'); // Nalyd and dylanpersonguy are separate; only dylanpersonguy has a git ref
+  assert.equal(w.out[0], '0 proposed, 0 ambiguous, 1 unmatched, 2 new people'); // Sam and gitauthor are separate; only gitauthor has a git ref
   const text = w.out.join('\n');
-  assert.match(text, /gabriel Gabriel Carranza name git:1111111111111111 jira:eco:Gabriel Carranza/);
-  assert.match(text, /dylanpersonguy dylanpersonguy name git:2222222222222222/);
-  assert.match(text, /jira:eco:Nalyd Costa no match/);
+  assert.match(text, /alex Alex Rivera name git:1111111111111111 jira:eco:Alex Rivera/);
+  assert.match(text, /gitauthor gitauthor name git:2222222222222222/);
+  assert.match(text, /jira:eco:Sam Ortiz no match/);
   assert.match(w.out.at(-1) as string, /record link person REF ID --name NAME/);
 });
 
@@ -46,8 +46,8 @@ test('a git author that matches a plan person is proposed for that person', asyn
 });
 
 test('refs already in the identity map are not proposed again', async () => {
-  const w = world([jira('Gabriel Carranza')], { [H1]: 'Gabriel Carranza' }, '{"id":"gabriel","name":"Gabriel Carranza","active":true}\n');
-  writeIdentityMap(w.dir, { version: 1, byRef: { [H1]: 'gabriel', 'jira:eco:Gabriel Carranza': 'gabriel' } });
+  const w = world([jira('Alex Rivera')], { [H1]: 'Alex Rivera' }, '{"id":"alex","name":"Alex Rivera","active":true}\n');
+  writeIdentityMap(w.dir, { version: 1, byRef: { [H1]: 'alex', 'jira:eco:Alex Rivera': 'alex' } });
   await propose(w);
   assert.equal(w.out[0], '0 proposed, 0 ambiguous');
 });
@@ -61,11 +61,11 @@ test('with no git names file the output is what it was: an unmatched assignee is
 });
 
 test('git shows handles: the tickets a handle names pair it with the assignee who holds them, with no name in common', async () => {
-  const rows = [{ sys: 'jira:eco', xid: 'ECO-1', fields: { assignee: 'Fabrizio Mattei' } }, { sys: 'jira:eco', xid: 'ECO-2', fields: { assignee: 'Fabrizio Mattei' } }, { sys: 'jira:eco', xid: 'ECO-3', fields: { assignee: 'Nalyd Costa' } }];
-  const w = world(rows, { [H1]: '33imattei33', [H2]: 'dylanpersonguy' }, '', { [H1]: { 'ECO-1': 4, 'ECO-2': 3, 'ECO-3': 1 }, [H2]: { 'ECO-3': 6 } });
+  const rows = [{ sys: 'jira:eco', xid: 'PRJ-1', fields: { assignee: 'Dana Lopez' } }, { sys: 'jira:eco', xid: 'PRJ-2', fields: { assignee: 'Dana Lopez' } }, { sys: 'jira:eco', xid: 'PRJ-3', fields: { assignee: 'Sam Ortiz' } }];
+  const w = world(rows, { [H1]: '33ilopez33', [H2]: 'gitauthor' }, '', { [H1]: { 'PRJ-1': 4, 'PRJ-2': 3, 'PRJ-3': 1 }, [H2]: { 'PRJ-3': 6 } });
   await propose(w);
   assert.equal(w.out[0], '0 proposed, 0 ambiguous, 2 new people');
   const text = w.out.join('\n');
-  assert.match(text, /fabrizio Fabrizio Mattei activity git:1111111111111111 jira:eco:Fabrizio Mattei/);
-  assert.match(text, /nalyd Nalyd Costa activity git:2222222222222222 jira:eco:Nalyd Costa/);
+  assert.match(text, /dana Dana Lopez activity git:1111111111111111 jira:eco:Dana Lopez/);
+  assert.match(text, /sam Sam Ortiz activity git:2222222222222222 jira:eco:Sam Ortiz/);
 });

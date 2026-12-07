@@ -9,7 +9,7 @@ import type { ResolvedKey } from './resolve-key.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
-/** The line printed when the key the owner typed was a tracker key: `ECO-1 is tracked by sp:p/3`. */
+/** The line printed when the key the owner typed was a tracker key: `PRJ-1 is tracked by sp:p/3`. */
 export const trackedLine = (r: ResolvedKey): string => `${ident(r.asked, 60)} is tracked by ${ident(r.key, 120)}`;
 /** The line for a key no plan ticket answers to; a key the fetch holds but no ticket tracks gets the way to link it. */
 export function unknownLine(r: ResolvedKey): string {

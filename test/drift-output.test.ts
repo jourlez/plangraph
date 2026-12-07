@@ -17,28 +17,28 @@ const base = (): DriftInput => ({
 const xr = (id: string, xid: string) => ({ type: 'ticket', id, sys: 'jira', xid });
 
 test('pure: DRIFT_OPEN is plan done with the tracker not closed; DRIFT_DONE is the reverse', () => {
-  const done: DriftInput = { ...base(), tickets: [{ key: 'T-1', impl_status: 'done' }], xrefs: [xr('T-1', 'ECO-1')], obs: [ob('ECO-1', { status: 'To Do' })] };
+  const done: DriftInput = { ...base(), tickets: [{ key: 'T-1', impl_status: 'done' }], xrefs: [xr('T-1', 'PRJ-1')], obs: [ob('PRJ-1', { status: 'To Do' })] };
   const f = drift(done);
-  assert.deepEqual(f.map((x) => [x.code, x.key, x.xid, x.plan, x.ext]), [['DRIFT_OPEN', 'T-1', 'ECO-1', 'done', 'To Do']]);
-  const open: DriftInput = { ...base(), xrefs: [xr('T-1', 'ECO-1')], obs: [ob('ECO-1', { status: 'Done' })] };
+  assert.deepEqual(f.map((x) => [x.code, x.key, x.xid, x.plan, x.ext]), [['DRIFT_OPEN', 'T-1', 'PRJ-1', 'done', 'To Do']]);
+  const open: DriftInput = { ...base(), xrefs: [xr('T-1', 'PRJ-1')], obs: [ob('PRJ-1', { status: 'Done' })] };
   assert.deepEqual(drift(open).map((x) => [x.code, x.plan, x.ext]), [['DRIFT_DONE', 'open', 'Done']]);
 });
 test('pure: TRACKER_ONLY comes from coverage, at most five keys, and is no finding', () => {
-  const obs = ['ECO-9', 'ECO-3', 'ECO-1', 'ECO-2', 'ECO-8', 'ECO-7', 'ECO-5'].map((k) => ob(k, { status: 'To Do' }));
+  const obs = ['PRJ-9', 'PRJ-3', 'PRJ-1', 'PRJ-2', 'PRJ-8', 'PRJ-7', 'PRJ-5'].map((k) => ob(k, { status: 'To Do' }));
   const i: DriftInput = { ...base(), obs };
   assert.deepEqual(drift(i), []);
   const c = coverage(i)[0];
   assert.equal(c?.fetchedOnly, 7);
-  assert.deepEqual(c?.fetchedOnlyKeys, ['ECO-1', 'ECO-2', 'ECO-3', 'ECO-5', 'ECO-7']);
+  assert.deepEqual(c?.fetchedOnlyKeys, ['PRJ-1', 'PRJ-2', 'PRJ-3', 'PRJ-5', 'PRJ-7']);
 });
 test('pure: two split parts sharing a tracker key give one DRIFT_LINK', () => {
   const i: DriftInput = {
-    ...base(), tickets: [{ key: 'T-1' }, { key: 'T-2.p1' }, { key: 'T-2.p2' }], xrefs: [xr('T-1', 'ECO-1'), xr('T-2.p1', 'ECO-2'), xr('T-2.p2', 'ECO-2')],
-    obs: [ob('ECO-1', {}, [{ rel: 'x-jira/blocks', sys: 'jira:acme', xid: 'ECO-2' }])],
+    ...base(), tickets: [{ key: 'T-1' }, { key: 'T-2.p1' }, { key: 'T-2.p2' }], xrefs: [xr('T-1', 'PRJ-1'), xr('T-2.p1', 'PRJ-2'), xr('T-2.p2', 'PRJ-2')],
+    obs: [ob('PRJ-1', {}, [{ rel: 'x-jira/blocks', sys: 'jira:acme', xid: 'PRJ-2' }])],
   };
   const f = drift(i).filter((x) => x.code === 'DRIFT_LINK');
   assert.equal(f.length, 1);
-  assert.equal(f[0]?.xid, 'ECO-2');
+  assert.equal(f[0]?.xid, 'PRJ-2');
 });
 
 let BASE = '';
@@ -64,19 +64,19 @@ before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pla
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 test('end to end: the line shows plan key, tracker key, tracker status and plan state; exit 1; -v and --json carry the same fields', () => {
-  const d = repo([{ key: 'T-1', sp: 1, impl_status: 'done' }], [{ type: 'ticket', id: 'T-1', sys: 'jira', xid: 'ECO-1' }], [{ xid: 'ECO-1', fields: { status: 'To Do' } }]);
+  const d = repo([{ key: 'T-1', sp: 1, impl_status: 'done' }], [{ type: 'ticket', id: 'T-1', sys: 'jira', xid: 'PRJ-1' }], [{ xid: 'PRJ-1', fields: { status: 'To Do' } }]);
   const r = run(d, ['check', '--drift']);
   assert.equal(r.status, 1, r.stderr);
-  assert.ok(r.stdout.split('\n').includes('DRIFT_OPEN T-1 ECO-1 tracker To Do plan done'), r.stdout);
-  assert.ok(run(d, ['check', '--drift', '-v']).stdout.split('\n').includes('DRIFT_OPEN T-1 ECO-1 tracker To Do plan done'));
+  assert.ok(r.stdout.split('\n').includes('DRIFT_OPEN T-1 PRJ-1 tracker To Do plan done'), r.stdout);
+  assert.ok(run(d, ['check', '--drift', '-v']).stdout.split('\n').includes('DRIFT_OPEN T-1 PRJ-1 tracker To Do plan done'));
   const j = JSON.parse(run(d, ['check', '--drift', '--json']).stdout);
-  assert.deepEqual(j.data.findings[0], { code: 'DRIFT_OPEN', key: 'T-1', sys: 'jira:acme', xid: 'ECO-1', plan: 'done', observed: 'To Do' });
+  assert.deepEqual(j.data.findings[0], { code: 'DRIFT_OPEN', key: 'T-1', sys: 'jira:acme', xid: 'PRJ-1', plan: 'done', observed: 'To Do' });
 });
 test('end to end: a tracker issue with no plan task is only a summary line and the exit stays 0', () => {
-  const d = repo([{ key: 'T-1', sp: 1 }], [], [{ xid: 'ECO-1', fields: { status: 'To Do' } }, { xid: 'ECO-2', fields: { status: 'To Do' } }]);
+  const d = repo([{ key: 'T-1', sp: 1 }], [], [{ xid: 'PRJ-1', fields: { status: 'To Do' } }, { xid: 'PRJ-2', fields: { status: 'To Do' } }]);
   const r = run(d, ['check', '--drift']);
   assert.equal(r.status, 0, r.stderr);
-  assert.ok(r.stdout.includes('TRACKER_ONLY jira:acme: 2 tracker issues have no plan task, e.g. ECO-1, ECO-2'), r.stdout);
+  assert.ok(r.stdout.includes('TRACKER_ONLY jira:acme: 2 tracker issues have no plan task, e.g. PRJ-1, PRJ-2'), r.stdout);
   const j = JSON.parse(run(d, ['check', '--drift', '--json']).stdout);
   assert.deepEqual(j.data.findings, []);
 });
@@ -86,7 +86,7 @@ test('end to end: no drift exits 0', () => {
   assert.equal(r.status, 0); assert.equal(r.stdout, 'no drift\n');
 });
 test('end to end: a hostile tracker status stays inside a fence', () => {
-  const d = repo([{ key: 'T-1', sp: 1, impl_status: 'done' }], [{ type: 'ticket', id: 'T-1', sys: 'jira', xid: 'ECO-1' }], [{ xid: 'ECO-1', fields: { status: HOSTILE } }]);
+  const d = repo([{ key: 'T-1', sp: 1, impl_status: 'done' }], [{ type: 'ticket', id: 'T-1', sys: 'jira', xid: 'PRJ-1' }], [{ xid: 'PRJ-1', fields: { status: HOSTILE } }]);
   const r = run(d, ['check', '--drift']);
   assert.equal(r.status, 1);
   const line = r.stdout.split('\n').find((l) => l.startsWith('DRIFT_'));

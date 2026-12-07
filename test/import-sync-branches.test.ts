@@ -195,21 +195,21 @@ test('check --drift: with a positional, or without an index it refuses; an empty
 
 test('check --drift: prints what the fetch holds against the plan (fetched, linked, fetched only, statuses fenced) in text and JSON', () => {
   const d = syncRepo([{ key: 'T-1', sp: 1 }, { key: 'sp:p/1', sp: 1 }], [{ version: 'current', key: 'T-1', owner: 'Ana', sprint: 2 }],
-    [row('T-1', { assignee: 'Ana', status: 'Done' }), row('ECO-7', { status: 'To Do' }), row('ECO-8', { status: 'To Do' })]);
+    [row('T-1', { assignee: 'Ana', status: 'Done' }), row('PRJ-7', { status: 'To Do' }), row('PRJ-8', { status: 'To Do' })]);
   const r = run(d, ['check', '--drift']); assert.equal(r.status, 1, r.stderr); // T-1 is Done in the tracker and open in the plan: drift exits 1
   assert.match(r.stdout, /^DRIFT_DONE T-1 T-1 tracker Done plan open$/m);
-  assert.match(r.stdout, /^TRACKER_ONLY jira:acme: 2 tracker issues have no plan task, e\.g\. ECO-7, ECO-8$/m);
+  assert.match(r.stdout, /^TRACKER_ONLY jira:acme: 2 tracker issues have no plan task, e\.g\. PRJ-7, PRJ-8$/m);
   assert.match(r.stdout, /^jira:acme: 3 fetched, 1 linked to a plan ticket, 2 fetched only, 0 plan xref\(s\) not fetched; 1 plan task\(s\) with no Jira key$/m);
   assert.match(r.stdout, /<untrusted[^>]*>[^<]*To Do 2[^<]*Done 1|<untrusted[^>]*>[^<]*Done 1[^<]*To Do 2/);
   const j = JSON.parse(run(d, ['check', '--drift', '--json']).stdout);
-  assert.deepEqual(j.data.coverage, [{ sys: 'jira:acme', fetched: 3, byStatus: { 'To Do': 2, Done: 1 }, linked: 1, fetchedOnly: 2, fetchedOnlyKeys: ['ECO-7', 'ECO-8'], linkedNotFetched: 0, tasksWithoutKey: 1 }]);
+  assert.deepEqual(j.data.coverage, [{ sys: 'jira:acme', fetched: 3, byStatus: { 'To Do': 2, Done: 1 }, linked: 1, fetchedOnly: 2, fetchedOnlyKeys: ['PRJ-7', 'PRJ-8'], linkedNotFetched: 0, tasksWithoutKey: 1 }]);
 });
 
 test('ticket KEY: a key that is fetched but linked to no plan task says so; a key nobody knows still says "not in the plan"', () => {
-  const d = syncRepo([{ key: 'sp:p/1', sp: 1 }], [], [row('ECO-1000', { status: 'To Do' })]);
-  const t = run(d, ['ticket', 'ECO-1000']); assert.equal(t.status, 1, t.stderr); // an unknown key exits 1
-  assert.match(t.stdout, /^not in the plan; ECO-1000 is fetched \(jira:acme\) but not linked to a plan task/);
-  const j = JSON.parse(run(d, ['ticket', 'ECO-1000', '--json']).stdout);
+  const d = syncRepo([{ key: 'sp:p/1', sp: 1 }], [], [row('PRJ-1000', { status: 'To Do' })]);
+  const t = run(d, ['ticket', 'PRJ-1000']); assert.equal(t.status, 1, t.stderr); // an unknown key exits 1
+  assert.match(t.stdout, /^not in the plan; PRJ-1000 is fetched \(jira:acme\) but not linked to a plan task/);
+  const j = JSON.parse(run(d, ['ticket', 'PRJ-1000', '--json']).stdout);
   assert.deepEqual([j.data.found, j.data.fetched], [false, ['jira:acme']]);
   assert.equal(run(d, ['ticket', 'ZZ-1']).stdout, 'not in the plan\n');
 });

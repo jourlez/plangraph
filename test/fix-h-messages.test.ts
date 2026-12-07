@@ -30,16 +30,16 @@ const all = (r: { stdout: string; stderr: string }) => r.stdout + r.stderr;
 
 test('M4: ingest jira text accepts the snapshot that ingest jira import writes', () => {
   const d = project();
-  put(d, 'issue.json', JSON.stringify([{ key: 'ECO-1', fields: { summary: 'Hello', status: { name: 'To Do' }, updated: '2026-11-01T10:00:00.000+0000' } }]));
+  put(d, 'issue.json', JSON.stringify([{ key: 'PRJ-1', fields: { summary: 'Hello', status: { name: 'To Do' }, updated: '2026-11-01T10:00:00.000+0000' } }]));
   assert.equal(run(d, ['ingest', 'jira', 'import', 'issue.json', '--out', 'snap.jsonl']).status, 0);
-  const r = run(d, ['ingest', 'jira', 'text', 'ECO-1', '--from-json', 'snap.jsonl', '--out', 'jtext']);
+  const r = run(d, ['ingest', 'jira', 'text', 'PRJ-1', '--from-json', 'snap.jsonl', '--out', 'jtext']);
   assert.equal(r.status, 0, all(r));
-  const t = fs.readFileSync(path.join(d, 'jtext/ECO-1.txt'), 'utf8');
+  const t = fs.readFileSync(path.join(d, 'jtext/PRJ-1.txt'), 'utf8');
   assert.match(t, /Hello/); assert.match(t, /To Do/);
-  const miss = run(d, ['ingest', 'jira', 'text', 'ECO-9', '--from-json', 'snap.jsonl', '--out', 'jtext2']);
-  assert.equal(miss.status, 1, all(miss)); assert.match(all(miss), /not found in the export, nothing written: ECO-9/); // the same answer as an export file: a key it does not hold writes nothing and exits 1
+  const miss = run(d, ['ingest', 'jira', 'text', 'PRJ-9', '--from-json', 'snap.jsonl', '--out', 'jtext2']);
+  assert.equal(miss.status, 1, all(miss)); assert.match(all(miss), /not found in the export, nothing written: PRJ-9/); // the same answer as an export file: a key it does not hold writes nothing and exits 1
   put(d, 'junk.txt', 'not json at all');
-  const bad = run(d, ['ingest', 'jira', 'text', 'ECO-1', '--from-json', 'junk.txt', '--out', 'jtext3']);
+  const bad = run(d, ['ingest', 'jira', 'text', 'PRJ-1', '--from-json', 'junk.txt', '--out', 'jtext3']);
   assert.equal(bad.status, 2); assert.match(all(bad), /ingest jira import --out/);
 });
 

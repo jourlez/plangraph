@@ -225,10 +225,10 @@ test('from a folder inside the repository the same token works (the hook and the
 test('a doctor --fix --alias denial names the form that stopped the token', () => {
   const w = world();
   const cases: [string, RegExp][] = [
-    ['plangraph setup doctor --fix --alias nugora | head -4', /it has a pipe \(\|\)/],
-    ['plangraph setup doctor --fix --alias nugora; echo x', /it has a semicolon/],
-    ['cd /tmp && plangraph setup doctor --fix --alias nugora', /it has a chain/],
-    ["plangraph setup doctor --fix --alias nugora # note", /it has a # comment/],
+    ['plangraph setup doctor --fix --alias acme | head -4', /it has a pipe \(\|\)/],
+    ['plangraph setup doctor --fix --alias acme; echo x', /it has a semicolon/],
+    ['cd /tmp && plangraph setup doctor --fix --alias acme', /it has a chain/],
+    ["plangraph setup doctor --fix --alias acme # note", /it has a # comment/],
     ['plangraph setup doctor --fix --alias "$A"', /it has a variable/],
   ];
   for (const [cmd, re] of cases) {

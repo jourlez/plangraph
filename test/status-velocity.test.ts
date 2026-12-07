@@ -114,7 +114,7 @@ test('two sites of one provider are not merged by name: a github pull request nu
 test('two boards that both have a "Sprint 1" are two sprints: shown apart, never added, and record history will not guess between them', () => {
   const d = project([
     obs('E-1', { ...done('ECO Sprint 1', 'closed', '3'), sprint: '3' } as F), obs('E-2', { ...done('ECO Sprint 1', 'closed', '2'), sprint: '3' } as F),
-    obs('N-1', { ...done('Nugora Sprint 1', 'closed', '5'), sprint: '34' } as F), obs('N-2', { ...done('Nugora Sprint 2', 'closed', '8'), sprint: '34,35' } as F),
+    obs('N-1', { ...done('Acme Sprint 1', 'closed', '5'), sprint: '34' } as F), obs('N-2', { ...done('Acme Sprint 2', 'closed', '8'), sprint: '34,35' } as F),
     obs('E-3', { ...done('ECO Sprint 1', 'closed', '1'), sprint: '2,3' } as F), // carried over: the LAST id is the sprint the name belongs to
   ]);
   const r = run(d, ['status', '--velocity']);

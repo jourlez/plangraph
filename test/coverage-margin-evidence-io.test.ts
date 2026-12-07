@@ -37,14 +37,14 @@ test('repoFiles gives null outside a repository', () => {
 
 test('commitFilesForKeys: git that fails is a cut, a commit naming only other keys is skipped, a named key collects its files', () => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-nogit-'))); keep.push(d);
-  assert.deepEqual(commitFilesForKeys(d, new Set(['ECO-1'])), { byKey: new Map(), cut: 'git log failed or took longer than the time allowed' });
+  assert.deepEqual(commitFilesForKeys(d, new Set(['PRJ-1'])), { byKey: new Map(), cut: 'git log failed or took longer than the time allowed' });
   assert.deepEqual(commitFilesForKeys(d, new Set()), { byKey: new Map(), cut: null });
   const r = makeRepo(); keep.push(r);
   r.commit({ files: { 'a.ts': '1' }, message: 'no key here at all' });
-  r.commit({ files: { 'b.ts': '1' }, message: 'ECO-2: another ticket' });
-  r.commit({ files: { 'c.ts': '1', 'd.ts': '1' }, message: 'ECO-1: the wanted ticket' });
-  const got = commitFilesForKeys(r.dir, new Set(['ECO-1']));
+  r.commit({ files: { 'b.ts': '1' }, message: 'PRJ-2: another ticket' });
+  r.commit({ files: { 'c.ts': '1', 'd.ts': '1' }, message: 'PRJ-1: the wanted ticket' });
+  const got = commitFilesForKeys(r.dir, new Set(['PRJ-1']));
   assert.equal(got.cut, null);
-  assert.deepEqual([...got.byKey.keys()], ['ECO-1']);
-  assert.deepEqual((got.byKey.get('ECO-1') ?? []), ['c.ts', 'd.ts']);
+  assert.deepEqual([...got.byKey.keys()], ['PRJ-1']);
+  assert.deepEqual((got.byKey.get('PRJ-1') ?? []), ['c.ts', 'd.ts']);
 });
