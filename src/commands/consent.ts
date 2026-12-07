@@ -175,6 +175,11 @@ export function consentHook(stdin: string, env: Env = process.env): string {
     if (lone !== null && !writes) reason = `${what(lone)}, from the repository folder ${folder}. Approve only if you started this and you know the site.`;
     else if (writes) reason = `this ${tool} call writes plangraph's trust store or site registry (the files that decide which sites receive your credentials), from the repository folder ${folder}. Approving lets plangraph send your credentials to whatever site that file names; approve only if you made this change yourself.`;
     else return '{}';
+    // A file tool aimed at the trust files is a deny in every mode (no dialog can make it safe); a Bash command touching them keeps the ask.
+    if (writes && tool !== 'Bash') {
+      const target = shown(String(tool === 'NotebookEdit' ? t.notebook_path : t.file_path), 300);
+      return answer('deny', `this ${tool} call writes ${target}, one of plangraph's trust files (the trust store, the site registry or their folder: the files that decide which sites receive your credentials), from the repository folder ${folder}. Denied in every permission mode: the person edits these files outside Claude Code.`);
+    }
     const asks = typeof mode === 'string' && ASKING_MODES.has(mode);
     // ONE rule: a plangraph command that needs the consent token (`setup trust`, `setup connect`, `setup doctor --fix --alias`) and that the hook cannot attach it to
     // (a chain, a pipe, a `cd` before it, `--option=value`, a variable, an escape, a line break, a wrapper, an unreadable query file or folder, no place to store the token)
