@@ -44,39 +44,28 @@ Sprint lookup order in `normalizeIssue(raw, { sprintField })`: (1) the `customFi
 
 Dropped on purpose (never stored): assignee `emailAddress`, `avatarUrls` and `accountId` (only `displayName` is kept), link far-side `summary`/`status`/`priority`/`issuetype`, sprint `goal`, `boardId`, dates, Story Points and Epic Link. `status`, link `type` and `rel` are sanitized one-line strings capped at 80 characters.
 
-### Slim connector call: recommended shape, UNVERIFIED
+### Slim connector call: measured shape and limits
 
-Measured baseline (one real call, one ticket with 22 links, minimal fields): the Atlassian connector returned about 15,000 characters,
-roughly 3,750 est tok at chars/4, for that ONE ticket. Most of it is link far-side data (`summary`, `status`, `priority`, `issuetype` of
-every linked issue) that `ingest jira import` drops anyway. The connector's own instructions say to slim a response with `responseFields` (dot
-paths) or a `view` preset (`compact`, `evidence`, `full`), and that custom fields are omitted unless you pass `view: evidence`/`full` or
-`fields` with the site's `customfield_*` ids, appearing under `fields.customFields`. The call below was NOT made: its exact path syntax
-and its response size are unverified. Try it, and if the connector rejects a path, try the same list without the `fields.` prefix.
+Measured on one real site (counts and sizes only). A default connector call for one ticket with 22 links returned about 15,000 characters, mostly link far-side data that `ingest jira import` drops. A request limited to the fields below is about 1.9 KB per issue.
+
+Request `fields` as `summary`, `status`, `assignee`, `updated`, `resolutiondate`, `issuelinks`, plus the site's Sprint and Story Points ids. Find those ids once: fetch one issue with `view: evidence` and read `fields.customFields`, which is keyed by display name, each entry `{ id, value }`. The ids differ per site.
 
 ```
-getJiraIssue({
+searchJiraIssuesUsingJql({
   cloudId: "<cloud id>",
-  issueIdOrKey: "ABC-123",
-  fields: ["summary", "status", "assignee", "updated", "issuelinks", "<Story Points customfield id>", "<Sprint customfield id>"],
-  responseFields: [
-    "key",
-    "fields.summary",
-    "fields.status.name",
-    "fields.assignee.displayName",
-    "fields.updated",
-    "fields.issuelinks.type",
-    "fields.issuelinks.outwardIssue.key",
-    "fields.issuelinks.inwardIssue.key",
-    "fields.customFields.Story Points",
-    "fields.customFields.Sprint"
-  ]
+  jql: "project = T order by updated desc",
+  fields: ["summary", "status", "assignee", "updated", "resolutiondate", "issuelinks", "<Story Points customfield id>", "<Sprint customfield id>"],
+  maxResults: 100
 })
 ```
 
-`fields.updated` is not strictly needed but recommended: without it the "an older copy never overwrites a newer one" rule has nothing to
-compare. For bulk, `searchJiraIssuesUsingJql` with the same `fields`; whether its `responseFields` paths need an `issues.nodes.` prefix is
-unverified. Expected size: the synthetic slim fixture in `test/jira-slim.test.ts` (one issue, 22 links, two sprints) is about 3,200
-characters as JSON, against the ~15,000 baseline; a real slim response is unmeasured.
+Limits and procedure:
+
+- One page holds at most 100 issues; follow the cursor (`pageInfo`) for the next page. A page with `hasNextPage: true` imported alone makes the snapshot `partial`, never `complete`.
+- Delta: add `updated >= "<last>"` to the JQL, with `<last>` the newest `updated` already in the snapshot.
+- The connector has no issue export tool.
+- Syncs above about 100 issues use `plangraph ingest fetch` (terminal, owner's own credentials) instead of paging through the connector.
+- Save each page's result to a file and run `plangraph ingest jira import FILE --out snapshot.jsonl`.
 
 `plangraph ingest jira import` accepts that slim shape (tested on the synthetic fixture built from the verified payload shape above): link `type`
 trimmed to `name` only gives an empty `rel`; a field the response leaves out (`summary`, `status`, `assignee`, `updated`,
