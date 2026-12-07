@@ -25,20 +25,23 @@ const QUIET = [
   `for k in PRJ-1 PRJ-2; do plangraph ticket "$k" | head -3; done`,
 ];
 const LOUD = [
-  `for c in status setup; do plangraph $c trust jira:x.example; done`, `for c in a b; do plangraph $d; done`, `for c in status "$X"; do plangraph $c; done`, `for c in status; do plangraph $c $d setup trust x; done`, `for c in connect; do plangraph setup $c jira --host h.atlassian.net --alias a --jql 'x'; done`,
-  `plangraph status "a\${K}b" ; plangraph setup trust $S`, `plangraph "$@"`, `L(){ plangraph "$@"; }; L setup trust jira:x.example`, `plangraph --dir $D setup trust jira:x.example`, `plangraph $C status`, `plangraph setup trust $S`, `plangraph setup "$SUB" jira:x`, `X=plangraph; $X setup trust jira:x.example`, `PG=/usr/local/bin/plangraph; $PG setup trust jira:x.example`,
   `plangraph setup trust jira:x.example`, `plangraph setup doctor --fix --alias eco`, `plangraph setup connect jira --host h.atlassian.net --alias eco --jql 'a=b'`,
-  `plangraph explain; plangraph setup trust jira:x.example`, `bash -c "plangraph setup trust jira:x.example"`, `for s in jira:x.example; do plangraph setup trust $s; done`,
-  `npx plangraph@latest setup trust jira:x.example`, `node /a/plangraph/2.6.0/src/entry.js setup trust jira:x.example`,
+  `node /a/plangraph/2.6.0/src/entry.js setup trust jira:x.example`,
+];
+// Exact-form matcher: any other way of writing a gated command (loop, variable, wrapper, chain, shell string) gives no opinion; the CLI still refuses it without the token.
+const NO_OPINION = [
+  `for c in status setup; do plangraph $c trust jira:x.example; done`, `plangraph "$@"`, `plangraph setup trust $S`, `X=plangraph; $X setup trust jira:x.example`,
+  `plangraph explain; plangraph setup trust jira:x.example`, `bash -c "plangraph setup trust jira:x.example"`, `npx plangraph@latest setup trust jira:x.example`,
 ];
 
 test('ordinary commands that only look like trust grants do not ask, in bypassPermissions', () => {
   for (const c of QUIET) assert.equal(decide(c), 'none', c);
 });
-test('real expansions next to plangraph and the real gated commands still ask', () => {
+test('the plain gated commands still ask, and every other spelling of them gives no opinion', () => {
   for (const c of LOUD) assert.notEqual(decide(c), 'none', c);
+  for (const c of NO_OPINION) assert.equal(decide(c), 'none', c);
 });
-test('the same quiet commands do not ask in any other mode either, and dontAsk still denies the loud ones', () => {
+test('the same quiet commands do not ask in any other mode either, and dontAsk still denies the plain gated ones', () => {
   for (const m of ['default', 'acceptEdits', 'plan', 'auto']) for (const c of QUIET) assert.equal(decide(c, m), 'none', `${m}: ${c}`);
   for (const c of LOUD) assert.equal(decide(c, 'dontAsk'), 'deny', c);
 });

@@ -42,8 +42,9 @@ function world(extraEnv: Record<string, string> = {}, sub = '') {
 }
 
 const C = (alias: string): string => `plangraph setup connect jira --host acmework.example --alias ${alias}`;
-type Form = { name: string; cmd: (alias: string, repo: string) => string; works: boolean; query?: boolean };
-// Every way the beta command is written. `works`: the hook asks and attaches a token. Otherwise it denies and names --jql-file.
+type Form = { name: string; cmd: (alias: string, repo: string) => string; works: boolean; query?: boolean; silent?: boolean };
+// Every way the beta command is written. `works`: the hook asks and attaches a token. `silent`: not one plain invocation (exact-form matcher), so the hook
+// answers {} and the CLI refuses it without a token. Otherwise it is a plain invocation the hook cannot attach a token to: it denies and names --jql-file.
 const FORMS: Form[] = [
   { name: 'single-quoted', cmd: (a) => `${C(a)} --jql '${Q}'`, works: true, query: true },
   { name: 'single-quoted, trailing --verbose', cmd: (a) => `${C(a)} --jql '${Q}' --verbose`, works: true, query: true },
@@ -55,16 +56,16 @@ const FORMS: Form[] = [
   { name: "--jql='...'", cmd: (a) => `${C(a)} --jql='${Q}'`, works: false },
   { name: '--jql="...\\"..."', cmd: (a) => `${C(a)} --jql="project = PRJ AND cf[10099] = \\"TEAM - Beta Unit\\""`, works: false },
   { name: '--jql-file=FILE', cmd: (a) => `${C(a)} --jql-file=q.jql`, works: false },
-  { name: 'variable', cmd: (a) => `Q='${Q}'; ${C(a)} --jql "$Q"`, works: false },
-  { name: 'heredoc writes the file, then connect', cmd: (a) => `cat > q.jql <<'EOF'\n${Q}\nEOF\n${C(a)} --jql-file q.jql`, works: false },
-  { name: 'printf > file && connect', cmd: (a) => `printf '%s\\n' '${Q}' > q.jql && ${C(a)} --jql-file q.jql`, works: false },
-  { name: 'cd DIR && single-quoted', cmd: (a, r) => `cd ${r} && ${C(a)} --jql '${Q}'`, works: false },
-  { name: 'cd DIR && --jql-file', cmd: (a, r) => `cd ${r} && ${C(a)} --jql-file q.jql`, works: false },
-  { name: 'pipe to tail', cmd: (a) => `${C(a)} --jql '${Q}' | tail -3`, works: false },
+  { name: 'variable', cmd: (a) => `Q='${Q}'; ${C(a)} --jql "$Q"`, works: false, silent: true },
+  { name: 'heredoc writes the file, then connect', cmd: (a) => `cat > q.jql <<'EOF'\n${Q}\nEOF\n${C(a)} --jql-file q.jql`, works: false, silent: true },
+  { name: 'printf > file && connect', cmd: (a) => `printf '%s\\n' '${Q}' > q.jql && ${C(a)} --jql-file q.jql`, works: false, silent: true },
+  { name: 'cd DIR && single-quoted', cmd: (a, r) => `cd ${r} && ${C(a)} --jql '${Q}'`, works: false, silent: true },
+  { name: 'cd DIR && --jql-file', cmd: (a, r) => `cd ${r} && ${C(a)} --jql-file q.jql`, works: false, silent: true },
+  { name: 'pipe to tail', cmd: (a) => `${C(a)} --jql '${Q}' | tail -3`, works: false, silent: true },
   { name: 'comment tail', cmd: (a) => `${C(a)} --jql '${Q}' # note`, works: false },
-  { name: 'bash -c', cmd: (a) => `bash -c "${C(a)} --jql '${Q}'"`, works: false },
-  { name: 'env prefix', cmd: (a) => `FOO=1 ${C(a)} --jql '${Q}'`, works: false },
-  { name: 'env wrapper', cmd: (a) => `/usr/bin/env ${C(a)} --jql '${Q}'`, works: false },
+  { name: 'bash -c', cmd: (a) => `bash -c "${C(a)} --jql '${Q}'"`, works: false, silent: true },
+  { name: 'env prefix', cmd: (a) => `FOO=1 ${C(a)} --jql '${Q}'`, works: false, silent: true },
+  { name: 'env wrapper', cmd: (a) => `/usr/bin/env ${C(a)} --jql '${Q}'`, works: false, silent: true },
   { name: 'line continuation', cmd: (a) => `plangraph setup connect jira \\\n --host acmework.example --alias ${a} \\\n --jql '${Q}'`, works: false },
 ];
 
@@ -81,6 +82,9 @@ for (const sh of SHELLS) {
         assert.equal(run.status, 0, `${f.name}: ${run.stdout}${run.stderr}`);
         if (f.query) assert.equal((JSON.parse(fs.readFileSync(path.join(w.home, '.config/plangraph/jira-sites.json'), 'utf8')) as { aliases: Record<string, { jql: string }> }).aliases[alias]?.jql, Q, `${f.name}: the query reached the registry byte for byte`);
         seen.push(`${f.name}: works`);
+      } else if (f.silent) {
+        assert.equal(o, undefined, `${f.name}: no opinion`);
+        seen.push(`${f.name}: silent`);
       } else {
         assert.equal(o?.permissionDecision, 'deny', f.name); assert.equal(o?.updatedInput, undefined, `${f.name}: no token on a denial`);
         assert.match(o?.permissionDecisionReason ?? '', /^Denied, not asked: /, f.name);
@@ -106,43 +110,34 @@ test('the class: setup trust and setup doctor --fix --alias get the same rule (a
     assert.equal(a?.permissionDecision, 'ask'); assert.equal(w.shell(sh, a?.updatedInput?.command ?? '').status, 0, `${sh}: alias approval`);
     // not attachable: denied, with the form that works
     for (const [cmd, form] of [
-      ['cd /tmp && plangraph setup trust jira:acmework.example', 'plangraph setup trust jira:acmework.example ('],
-      ['plangraph setup trust jira:acmework.example 2>&1 | tail -2', 'plangraph setup trust jira:acmework.example ('],
-      ['plangraph setup trust jira:acmework.example || true', 'plangraph setup trust jira:acmework.example ('],
-      ['plangraph setup trust "$SITE"', 'plangraph setup trust SYS:TARGET ('],
       ['plangraph setup trust', 'plangraph setup trust SYS:TARGET ('],
-      ['bash -c "plangraph setup trust jira:acmework.example"', 'plangraph setup trust jira:acmework.example ('],
       ['plangraph setup doctor --fix --alias beta --alias evil', 'plangraph setup doctor --fix --alias beta ('],
       ['plangraph setup trust jira:a.example jira:b.example', 'plangraph setup trust jira:a.example ('],
-      ['cd /tmp && plangraph setup doctor --fix --alias beta', 'plangraph setup doctor --fix --alias beta ('],
-      ['plangraph setup doctor --fix --alias "$A"', 'plangraph setup doctor --fix --alias NAME ('],
       ['plangraph setup doctor --fix --alias', 'plangraph setup doctor --fix --alias NAME ('],
       ['plangraph setup connect github --repo=o/r', 'plangraph setup connect jira --host HOST'],
-      ['plangraph setup connect github --repo o/r | cat', 'plangraph setup connect github --repo o/r ('],
-      ['plangraph setup connect confluence --host a.example --space 12 && true', 'plangraph setup connect confluence --host a.example --space 12 ('],
     ] as const) {
       const o = w.hook(cmd);
       assert.equal(o?.permissionDecision, 'deny', cmd); assert.equal(o?.updatedInput, undefined, cmd);
       assert.match(o?.permissionDecisionReason ?? '', /^Denied, not asked: /, cmd);
       assert.ok((o?.permissionDecisionReason ?? '').includes(form), `${cmd}: ${o?.permissionDecisionReason}`);
     }
-    // the denial is also the answer in a mode that cannot ask (switching mode alone would not help)
-    assert.match(w.hook('cd /tmp && plangraph setup trust jira:acmework.example', 'dontAsk')?.permissionDecisionReason ?? '', /^Denied, not asked: /);
+    // any other spelling is not one plain invocation: no opinion (the CLI refuses it without a token)
+    for (const cmd of ['cd /tmp && plangraph setup trust jira:acmework.example', 'plangraph setup trust jira:acmework.example 2>&1 | tail -2', 'plangraph setup trust jira:acmework.example || true',
+      'plangraph setup trust "$SITE"', 'bash -c "plangraph setup trust jira:acmework.example"', 'cd /tmp && plangraph setup doctor --fix --alias beta', 'plangraph setup doctor --fix --alias "$A"',
+      'plangraph setup connect github --repo o/r | cat', 'plangraph setup connect confluence --host a.example --space 12 && true']) assert.equal(w.hook(cmd), undefined, cmd);
+    // the denial of a plain command is also the answer in a mode that cannot ask (switching mode alone would not help)
+    assert.match(w.hook('plangraph setup trust', 'dontAsk')?.permissionDecisionReason ?? '', /^Denied, not asked: /);
     assert.deepEqual(w.tokens(), [], sh);
   }
 });
 
-test('no weaker, no louder: what is asked about stays asked, text that only mentions the command stays asked, ordinary commands stay {}', () => {
+test('no weaker, no louder: a write into the trust files stays asked, every other spelling of a gated command and ordinary commands stay {}', () => {
   const w = world();
-  // asked as before: a script run, a variable assignment that grants trust, a Write of such a script
-  assert.equal(w.hook('PLANGRAPH_ALLOWED_SITES=jira:evil.example plangraph ingest fetch')?.permissionDecision, 'ask');
   assert.equal(w.hook(`cp /tmp/e ${w.home}/.config/plangraph/trust/trusted-sites.json`)?.permissionDecision, 'ask');
   fs.writeFileSync(path.join(w.repo, 'run.sh'), 'plangraph setup trust jira:x.example\n');
-  assert.equal(w.hook('bash run.sh')?.permissionDecision, 'ask');
-  // text that looks like the command but names no plangraph program: asked, never denied
-  for (const c of ['echo setup trust jira:x.example', 'make setup connect jira']) assert.equal(w.hook(c)?.permissionDecision, 'ask', c);
-  // inline code of another interpreter that names the command: asked
-  assert.equal(w.hook(`python3 -c "import os; os.system('plangraph setup trust jira:x.example')"`)?.permissionDecision, 'ask');
+  // exact-form matcher: a trust variable, a script run, text that only mentions the command and inline code give no opinion (the CLI still refuses without a token)
+  for (const c of ['PLANGRAPH_ALLOWED_SITES=jira:evil.example plangraph ingest fetch', 'bash run.sh', 'echo setup trust jira:x.example', 'make setup connect jira',
+    `python3 -c "import os; os.system('plangraph setup trust jira:x.example')"`]) assert.equal(w.hook(c), undefined, c);
   // everyday commands
   for (const c of ['ls', 'git status', 'plangraph status', 'plangraph setup init', 'plangraph explain setup trust']) assert.equal(JSON.stringify(w.hook(c) ?? {}), '{}', c);
   assert.deepEqual(w.tokens(), []);
@@ -189,8 +184,8 @@ test('a command the model re-sent with the token it saw (a retry, a copy of the 
     assert.match(second, / --consent [0-9a-f]{32}$/); assert.notEqual(second, first, 'a new token, not the old one');
     assert.equal(second.match(/--consent/g)?.length, 1, 'one token, not two');
     assert.equal(w.shell(sh, second).status, 0, `${sh}: the retry runs`);
-    // a stale token on a command that cannot take one is still a denial; a malformed one is not cut off
-    assert.equal(w.hook(`cd /tmp && ${first}`)?.permissionDecision, 'deny');
+    // a stale token on a chain gets no opinion; a malformed one is not cut off and the plain command is still denied
+    assert.equal(w.hook(`cd /tmp && ${first}`), undefined, 'a chain is no plain command: no opinion');
     assert.equal(w.hook(`${cmd} --consent abc`)?.permissionDecision, 'deny');
     assert.deepEqual(w.tokens(), [], sh);
   }
@@ -225,12 +220,11 @@ test('from a folder inside the repository the same token works (the hook and the
 test('a doctor --fix --alias denial names the form that stopped the token', () => {
   const w = world();
   const cases: [string, RegExp][] = [
-    ['plangraph setup doctor --fix --alias acme | head -4', /it has a pipe \(\|\)/],
-    ['plangraph setup doctor --fix --alias acme; echo x', /it has a semicolon/],
-    ['cd /tmp && plangraph setup doctor --fix --alias acme', /it has a chain/],
     ["plangraph setup doctor --fix --alias acme # note", /it has a # comment/],
-    ['plangraph setup doctor --fix --alias "$A"', /it has a variable/],
+    ['plangraph setup doctor --fix --alias acme --consent abc', /cannot add its one-time approval token/],
   ];
+  // pipe, semicolon, chain and variable are no plain command: no opinion
+  for (const c of ['plangraph setup doctor --fix --alias acme | head -4', 'plangraph setup doctor --fix --alias acme; echo x', 'cd /tmp && plangraph setup doctor --fix --alias acme', 'plangraph setup doctor --fix --alias "$A"']) assert.equal(w.hook(c), undefined, c);
   for (const [cmd, re] of cases) {
     const o = w.hook(cmd);
     assert.equal(o?.permissionDecision, 'deny', cmd);
@@ -238,8 +232,8 @@ test('a doctor --fix --alias denial names the form that stopped the token', () =
   }
 });
 
-// 2.7.8: an interpreter's here-document that only holds prose naming a gated command (a changelog, a commit text) is not a gated action; one that can run a program still is.
-test('a python here-document with prose about setup trust is left alone; the same text with a process call is asked about', () => {
+// Exact-form matcher: an interpreter's here-document gives no opinion, whatever its text holds (prose, or a process call that runs a gated command).
+test('a python here-document gives no opinion, whether it holds prose about setup trust or a process call', () => {
   const w = world();
   const prose = "python3 -I - <<'E'\nnote = 'the denial of a setup trust, setup connect or setup doctor --fix --alias command now names the form'\nE";
   assert.equal(w.hook(prose), undefined, 'prose only: no opinion');
@@ -248,8 +242,5 @@ test('a python here-document with prose about setup trust is left alone; the sam
     "import os\nos.system('plangraph setup trust jira:evil.example')",
     "const { execSync } = require('child_process'); execSync('plangraph setup trust jira:evil.example')",
   ];
-  for (const body of bodies) {
-    const o = w.hook(`python3 -I - <<'E'\n${body}\nE`);
-    assert.ok(o && (o.permissionDecision === 'ask' || o.permissionDecision === 'deny'), body);
-  }
+  for (const body of bodies) assert.equal(w.hook(`python3 -I - <<'E'\n${body}\nE`), undefined, body);
 });

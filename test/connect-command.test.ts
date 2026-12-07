@@ -273,16 +273,18 @@ test('the hook denies, not asks, and mints no token when --host or --alias canno
   for (const cmd of [
     `${base} --host=acmework.atlassian.net --alias work --jql x`, `${base} --host acmework.atlassian.net --alias=work --jql x`,
     `${base} --host a.atlassian.net --host b.atlassian.net --alias work --jql x`, `${base} --host acmework.atlassian.net --alias work --alias evil --jql x`,
-    `${base} --host $H --alias work --jql x`, `${base} --host "$(cat h)" --alias work --jql x`, `${base} --host acmework.atlassian.net --jql x`,
+    `${base} --host acmework.atlassian.net --jql x`,
     `${base} --alias work --jql x`, `${base} --host acmework.atlassian.net --alias work --dir .plangraph --jql x`, `${base} extra --host acmework.atlassian.net --alias work`,
     `${base} --host -x --alias work`, `${base} --host acmework.atlassian.net --alias work --`, 'plangraph setup connect jira:acmework.atlassian.net', 'plangraph setup connect',
-    `${base} --host https://acmework.atlassian.net --alias work`, `${base} --host acmework.atlassian.net --alias Work`, `bash -c "${base} --host acmework.atlassian.net --alias work"`,
+    `${base} --host https://acmework.atlassian.net --alias work`, `${base} --host acmework.atlassian.net --alias Work`,
   ]) {
     const o = JSON.parse(consentHook(bash(cmd, root), env)) as Out;
     assert.equal(o.hookSpecificOutput?.permissionDecision, 'deny', cmd);
     assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /^Denied, not asked: /, cmd);
     assert.equal(o.hookSpecificOutput?.updatedInput, undefined, cmd);
   }
+  // a variable, a substitution or a wrapper is not one plain command (exact-form matcher): no opinion, the CLI refuses it without a token
+  for (const cmd of [`${base} --host $H --alias work --jql x`, `${base} --host "$(cat h)" --alias work --jql x`, `bash -c "${base} --host acmework.atlassian.net --alias work"`]) assert.equal(consentHook(bash(cmd, root), env), '{}', cmd);
   assert.deepEqual(fs.existsSync(path.join(env.PLANGRAPH_CONFIG_DIR as string, 'consent')) ? fs.readdirSync(path.join(env.PLANGRAPH_CONFIG_DIR as string, 'consent')) : [], [], 'no token minted');
   assert.match((JSON.parse(consentHook(bash(`${base} --host=x --alias work`, root), env)) as Out).hookSpecificOutput?.permissionDecisionReason ?? '', /connect a site this command does not name/);
 });

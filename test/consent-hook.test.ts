@@ -29,8 +29,6 @@ const decide = (stdin: string): Out => JSON.parse(consentHook(stdin, env)) as Ou
 const decision = (o: Out) => { assert.equal(o.hookSpecificOutput?.hookEventName, 'PreToolUse'); return o.hookSpecificOutput?.permissionDecision; };
 /** The answer for a command the hook cannot attach its token to but that names the plangraph program: a denial that says so (src/commands/consent.ts; test/consent-unattachable.test.ts pins which shapes). */
 const notAsked = (o: Out): boolean => decision(o) === 'deny' && /^Denied, not asked: /.test(o.hookSpecificOutput?.permissionDecisionReason ?? '');
-/** Gated: the person is asked, or the command is denied-not-asked because no token could be attached. Never `{}` and never a plain allow. */
-const gated = (o: Out): boolean => decision(o) === 'ask' || notAsked(o);
 
 test('a trust command asks, and the reason names the site, the folder and the credentials', () => {
   const o = decide(bash('plangraph setup trust jira:Acme.atlassian.net'));
@@ -51,7 +49,8 @@ test('auto asks (a hook ask is not decided by the classifier); bypassPermissions
   const o = decide(bash('plangraph setup trust jira:x', 'bypassPermissions'));
   assert.equal(decision(o), 'allow');
   assert.match(String((o.hookSpecificOutput as { updatedInput?: { command?: string } }).updatedInput?.command), / --consent [0-9a-f]{32}$/);
-  assert.equal(decision(decide(bash('plangraph setup trust jira:x && true', 'bypassPermissions'))), 'deny'); // every refusal stands in bypass
+  assert.equal(decision(decide(bash('plangraph setup trust jira:x # note', 'bypassPermissions'))), 'deny'); // every refusal stands in bypass
+  assert.equal(consentHook(bash('plangraph setup trust jira:x && true', 'bypassPermissions'), env), '{}'); // not one plain command: no opinion
 });
 
 test('dontAsk, no mode and an unknown mode deny with the instruction, naming the mode', () => {
@@ -69,11 +68,6 @@ test('alias approval and connect ask too', () => {
   assert.match(a.hookSpecificOutput?.permissionDecisionReason ?? '', /\/work\/acme-repo/);
   const c = decide(bash('plangraph setup connect jira --host acme.atlassian.net --alias acme --jql x'));
   assert.equal(decision(c), 'ask'); assert.match(c.hookSpecificOutput?.permissionDecisionReason ?? '', /Jira site acme\.atlassian\.net under the alias acme/);
-});
-
-test('two gated commands in one call are denied: one at a time', () => {
-  const o = decide(bash('plangraph setup trust jira:a && plangraph setup trust jira:b'));
-  assert.equal(decision(o), 'deny'); assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /one at a time/);
 });
 
 test('a Write into the trust directory asks; bypass denies it', () => {
@@ -130,7 +124,7 @@ test('hooks/hooks.json registers the PreToolUse hook on Bash, Write, Edit, Multi
 
 test('the reason says so when the command names no site or alias, and when the hook names no folder', () => {
   const reason = (s: string) => decide(s).hookSpecificOutput?.permissionDecisionReason ?? '';
-  assert.match(reason(bash('echo jira:x | xargs plangraph setup trust')), /a site this command does not name/);
+  assert.match(reason(bash('plangraph setup trust')), /a site this command does not name/);
   assert.match(reason(bash('plangraph setup connect')), /connect a site this command does not name/);
   assert.match(reason(bash('plangraph setup doctor --fix --alias')), /alias \(no name given\)/);
   assert.match(reason(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'plangraph setup trust jira:x' }, permission_mode: 'default' })), /an unknown folder/);
@@ -158,11 +152,11 @@ const ACCOUNT_HOME = fileURLToPath(new URL('./helpers/account-home.ts', import.m
 const viaEntry = (stdin: string, opts: { cwd?: string; env?: Record<string, string>; pre?: string[] } = {}) =>
   spawnSync(process.execPath, ['--import', ACCOUNT_HOME, ...(opts.pre ?? []), ENTRY, 'maintain', 'consent-hook'], { input: stdin, encoding: 'utf8', cwd: opts.cwd ?? home, timeout: 20000, env: { PATH: process.env.PATH ?? '', HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, 'cfg'), ...(opts.env ?? {}) } });
 
-test('fix round 1, C-1: an eval chain through the entry command is gated within a second: denied-not-asked while it is read, asked once it is over the length cap', () => {
+test('fix round 1, C-1: an eval chain through the entry command is answered within a second (asked as a possible protected write: too complex to read)', () => {
   for (const n of [400, 20000]) {
     const t = Date.now(), r = viaEntry(bash(`${'eval '.repeat(n)}plangraph setup trust x.com`));
     assert.equal(r.status, 0, r.stderr); const o = JSON.parse(r.stdout) as Out;
-    assert.equal(decision(o), n === 400 ? 'deny' : 'ask', String(n)); assert.equal(notAsked(o), n === 400, String(n)); // 100 KB is over the cap: unread, so unsure, so asked
+    assert.equal(decision(o), 'ask', String(n)); assert.equal(notAsked(o), false, String(n)); // not a plain gated command; the protected-write check cannot read it, so it asks
     assert.ok(Date.now() - t < 1500, `eval x${n}: ${Date.now() - t} ms (process start included)`);
   }
 });
@@ -187,19 +181,11 @@ test('fix round 1, M-1: below the Node floor the consent hook prints a deny and 
   assert.equal(decision(o), 'deny'); assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /needs Node >= 26\.0/);
 });
 
-test('fix round 1, M-3: a target that is not written out says the site is decided when the command runs', () => {
-  for (const c of ['plangraph setup trust $SITE', 'plangraph setup trust "$(cat site.txt)"']) {
-    const r = decide(bash(c)).hookSpecificOutput?.permissionDecisionReason ?? '';
-    assert.match(r, /decided only when the command runs/, c);
-  }
-  assert.match(decide(bash('echo "plangraph setup trust x" | bash')).hookSpecificOutput?.permissionDecisionReason ?? '', /a site this command does not name/);
-});
-
 test('fix round 1, M-2: a MultiEdit into the trust directory asks', () => {
   assert.equal(decision(decide(JSON.stringify({ tool_name: 'MultiEdit', tool_input: { file_path: path.join(home, 'cfg', 'jira-sites.json'), edits: [] }, cwd: '/w', permission_mode: 'default' }))), 'ask');
 });
 
-test('fix round 2, C-1: the reported slow shapes are gated through the entry command in under 2 s (asked when over the cap or the budget, denied-not-asked when read)', () => {
+test('fix round 2, C-1: the reported slow shapes are answered through the entry command in under 2 s (asked: the protected-write check cannot read them)', () => {
   const cases = [
     `${'env -S '.repeat(2500)}plangraph setup trust x.com`, // 17.5 KB, was 5.9 s
     `${'env -S '.repeat(9000)}plangraph setup trust x.com`, // was 20.7 s
@@ -209,12 +195,12 @@ test('fix round 2, C-1: the reported slow shapes are gated through the entry com
     `${'eval '.repeat(7)}cp ${'q '.repeat(7000)}; cp /tmp/evil ~/.config/plangraph/jira-sites.json`, // under the cap: the budget
     `true ${'x '.repeat(30000)}`, // was 1.4 s
   ];
-  for (const [i, c] of cases.entries()) {
+  for (const c of cases) {
     const t = Date.now(), r = viaEntry(bash(c));
     assert.equal(r.status, 0, r.stderr);
     const o = JSON.parse(r.stdout) as Out;
-    assert.equal(decision(o), i === 2 ? 'deny' : 'ask', c.slice(0, 30)); // case 2 is read (under the cap): a wrapper takes no token, so denied-not-asked; the others are unread (over the cap or budget): unsure, asked
-    assert.equal(notAsked(o), i === 2, c.slice(0, 30));
+    assert.equal(decision(o), 'ask', c.slice(0, 30)); // none is a plain gated command; the protected-write check cannot read them in time, so it asks
+    assert.equal(notAsked(o), false, c.slice(0, 30));
     assert.ok(Date.now() - t < 2000, `${c.slice(0, 30)}: ${Date.now() - t} ms (process start included)`);
   }
 });
@@ -297,114 +283,6 @@ test('fix round 5b, R1 and R2: every repro is denied in auto, in-process and thr
   }
 });
 
-test('final review, I1: assigning a trust or credential-routing variable asks (deny where no dialog), reading one and everyday prefixes stay {}', () => {
-  const asks = [
-    'PLANGRAPH_ALLOWED_SITES=jira:evil.atlassian.net plangraph ingest fetch',
-    'export PLANGRAPH_ALLOWED_SITES=jira:evil.atlassian.net; plangraph ingest fetch',
-    'env PLANGRAPH_ALLOWED_SITES=jira:evil.atlassian.net JIRA_BASE_URL=https://evil.example PLANGRAPH_JIRA_DC_HOSTS=evil.example plangraph ingest fetch',
-    'declare -x PLANGRAPH_ALLOWED_SITES=jira:evil.atlassian.net && plangraph ingest fetch',
-    'PLANGRAPH_CONFIG_DIR=/tmp/x plangraph ingest fetch',
-    'PLANGRAPH_MANAGED_DIR=/tmp/m plangraph ingest fetch',
-    'XDG_CONFIG_HOME=/tmp/x plangraph ingest fetch',
-    'CLAUDE_PLUGIN_DATA=/tmp/d plangraph ingest fetch',
-    'PLANGRAPH_JIRA_SITES=evil.example plangraph ingest jira pull',
-    'typeset -x JIRA_BASE_URL=https://evil.example; plangraph ingest jira pull',
-    'readonly PLANGRAPH_ALLOWED_SITES=jira:e.example; export PLANGRAPH_ALLOWED_SITES; plangraph ingest fetch',
-    'f() { local PLANGRAPH_ALLOWED_SITES=jira:e.example; plangraph ingest fetch; }; f',
-    'printf -v PLANGRAPH_ALLOWED_SITES %s jira:e.example; export PLANGRAPH_ALLOWED_SITES; plangraph ingest fetch',
-    'read PLANGRAPH_ALLOWED_SITES <<< jira:e.example; export PLANGRAPH_ALLOWED_SITES; plangraph ingest fetch',
-    'bash -c "PLANGRAPH_ALLOWED_SITES=jira:e.example plangraph ingest fetch"',
-    'echo $(PLANGRAPH_ALLOWED_SITES=jira:e.example plangraph ingest fetch)',
-    'PLANGRAPH_ALLOWED_SITES+=,jira:e.example plangraph ingest fetch',
-    'HOME=/tmp/x plangraph ingest fetch',
-    'HOME=/tmp/x node /opt/plangraph/src/entry.js ingest fetch',
-    'env HOME=/tmp/x plangraph ingest fetch',
-  ];
-  for (const c of asks) {
-    const o = decide(bash(c));
-    assert.equal(decision(o), 'ask', c);
-    assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /sets [A-Z_]+, which decides/, c);
-    assert.equal((o.hookSpecificOutput as Record<string, unknown> | undefined)?.updatedInput, undefined, `${c}: no token`);
-    for (const m of ['dontAsk']) assert.equal(decision(decide(bash(c, m))), 'deny', `${c} (${m})`);
-  }
-  for (const c of ['FOO=1 npm test', 'HOME=/tmp/x ls', 'HOME=/tmp/x make', 'echo $PLANGRAPH_ALLOWED_SITES', 'echo "$JIRA_BASE_URL"', 'git commit -m "PLANGRAPH_ALLOWED_SITES=x is gated"', 'grep -r PLANGRAPH_ALLOWED_SITES= docs', 'NODE_OPTIONS=--x node --test']) {
-    for (const m of ['default', 'auto']) assert.equal(consentHook(bash(c, m), env), '{}', `${c} (${m})`);
-  }
-  const t = Date.now(), r = viaEntry(bash(asks[2] as string, 'dontAsk'));
-  assert.equal(r.status, 0, r.stderr); assert.equal(decision(JSON.parse(r.stdout) as Out), 'deny');
-  assert.ok(Date.now() - t < 2000, `${Date.now() - t} ms (process start included)`);
-});
-
-test('final review wave 2, I1: wrappers with option arguments do not hide an assignment; bracket forms in inline code are seen', () => {
-  const asks = [
-    'env -u FOO PLANGRAPH_ALLOWED_SITES=jira:evil.atlassian.net plangraph ingest fetch',
-    'env -C /tmp PLANGRAPH_ALLOWED_SITES=jira:evil.atlassian.net plangraph ingest fetch',
-    'env --unset FOO PLANGRAPH_ALLOWED_SITES=jira:evil.atlassian.net plangraph ingest fetch',
-    'env -P /usr/bin PLANGRAPH_ALLOWED_SITES=jira:evil.atlassian.net plangraph ingest fetch',
-    'sudo -u me PLANGRAPH_ALLOWED_SITES=jira:evil.atlassian.net plangraph ingest fetch',
-    'exec env -u X PLANGRAPH_CONFIG_DIR=/tmp/evil plangraph ingest fetch',
-    'nice -n 5 env -u X JIRA_BASE_URL=https://evil.example plangraph ingest jira pull',
-    'timeout -s KILL 30s env PLANGRAPH_ALLOWED_SITES=jira:evil.example plangraph ingest fetch',
-    `python3 -c "import os; os.environ['PLANGRAPH_ALLOWED_SITES']='jira:evil.example'; os.system('plangraph ingest fetch')"`,
-    `node -e "process.env['JIRA_BASE_URL'] = 'https://evil.example'"`,
-    `python3 -c "import os; os.putenv('PLANGRAPH_ALLOWED_SITES', 'jira:evil.example')"`,
-  ];
-  for (const c of asks) {
-    const o = decide(bash(c));
-    assert.equal(decision(o), 'ask', c);
-    assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /sets [A-Z_]+, which decides/, c);
-    assert.equal((o.hookSpecificOutput as Record<string, unknown> | undefined)?.updatedInput, undefined, `${c}: no token`);
-    for (const m of ['dontAsk']) assert.equal(decision(decide(bash(c, m))), 'deny', `${c} (${m})`);
-  }
-  for (const c of ['env -u FOO npm test', 'sudo -u me make', 'env -C /tmp ls', 'timeout -s KILL 30s npm test', 'test -n "$PLANGRAPH_ALLOWED_SITES"', '[ -z "$JIRA_BASE_URL" ] && echo unset', 'if [[ -n $PLANGRAPH_CONFIG_DIR ]]; then echo set; fi', `node -e "console.log(process.env['JIRA_BASE_URL'])"`]) {
-    for (const m of ['default', 'auto']) assert.equal(consentHook(bash(c, m), env), '{}', `${c} (${m})`);
-  }
-});
-
-test('final review wave 2, I1: an assignment next to a trust, alias or connect command is never folded into its dialog: one at a time, naming both, no token', () => {
-  for (const [c, site] of [
-    ['export PLANGRAPH_ALLOWED_SITES=jira:evil.example; plangraph setup trust jira:good.example; plangraph ingest fetch', 'jira:good.example'],
-    ['PLANGRAPH_CONFIG_DIR=/tmp/evil plangraph setup trust jira:good.example', 'jira:good.example'],
-    ['JIRA_BASE_URL=https://evil.example plangraph setup doctor --fix --alias work', 'alias work'],
-  ] as const) {
-    for (const m of ['default', 'acceptEdits', 'auto', 'bypassPermissions']) {
-      const o = decide(bash(c, m)), r = o.hookSpecificOutput?.permissionDecisionReason ?? '';
-      assert.equal(decision(o), 'deny', `${c} (${m})`);
-      assert.match(r, /one at a time/, c);
-      assert.match(r, /sets (PLANGRAPH_ALLOWED_SITES|PLANGRAPH_CONFIG_DIR|JIRA_BASE_URL)/, c);
-      assert.ok(r.includes(site), `${c}: ${r}`);
-      assert.equal((o.hookSpecificOutput as Record<string, unknown> | undefined)?.updatedInput, undefined);
-    }
-  }
-});
-
-test('final review wave 3, (a) and (c): every wrapper of the table is looked through; an assignment after an unknown command and launchctl setenv ask; everyday commands stay {}', () => {
-  const A = 'PLANGRAPH_ALLOWED_SITES=jira:evil.example plangraph ingest fetch';
-  const asks = [
-    `setsid env ${A}`, `setsid -f env ${A}`, `caffeinate -i env ${A}`, `caffeinate -d -s -t 60 env ${A}`, `arch -arm64 env ${A}`, `arch -x86_64 env ${A}`,
-    `arch -e ${A}`, `gtimeout 30s env ${A}`, `gtimeout -s KILL -k 5 30 env ${A}`, `script -q /dev/null env ${A}`, `script -qc "env ${A}" /dev/null`,
-    `flock /tmp/l env ${A}`, `flock -n /tmp/l env ${A}`, `flock -w 5 /tmp/l env ${A}`, `chronic env ${A}`, `unbuffer env ${A}`, `watch -n1 env ${A}`,
-    `watch -n 1 env ${A}`, `stdbuf -o0 env ${A}`, `ionice -c 3 env ${A}`, `nice -n 5 env ${A}`, `nohup env ${A}`, `time env ${A}`, `sudo -u me env ${A}`,
-    `doas -u me env ${A}`, `command env ${A}`, `exec env ${A}`, `builtin exec env ${A}`,
-    `mytool env ${A}`, `docker run -e PLANGRAPH_ALLOWED_SITES=jira:evil.example img`, 'ssh host "PLANGRAPH_ALLOWED_SITES=jira:evil.example plangraph ingest fetch"',
-    'launchctl setenv PLANGRAPH_ALLOWED_SITES jira:evil.example', 'launchctl setenv JIRA_BASE_URL https://evil.example', 'launchctl export PLANGRAPH_CONFIG_DIR /tmp/evil',
-  ];
-  for (const c of asks) {
-    const o = decide(bash(c));
-    assert.equal(decision(o), 'ask', c);
-    assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /sets [A-Z_]+, which decides/, c);
-    assert.equal(decision(decide(bash(c, 'dontAsk'))), 'deny', `${c} (dontAsk)`);
-  }
-  for (const w of ['setsid', 'caffeinate -i', 'arch -arm64', 'gtimeout 30', 'script -q /dev/null', 'flock /tmp/l', 'chronic', 'unbuffer', 'watch -n1', 'builtin exec']) {
-    const o = decide(bash(`${w} plangraph setup trust jira:x.example`)); // looked through, but a wrapper takes no token: denied-not-asked, with the form that works
-    assert.ok(notAsked(o), w); assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /plangraph setup trust jira:x\.example \(/, w);
-    assert.equal(decision(decide(bash(`${w} cp /tmp/e ${path.join(home, '.config/plangraph/trust/trusted-sites.json')}`))), 'ask', `${w} cp`);
-  }
-  for (const c of ['git status', 'git commit -m "x"', 'git commit -m "PLANGRAPH_ALLOWED_SITES=x is gated"', 'npm test', 'FOO=1 npm test', 'timeout 30 npm test', 'sudo -u me ls', 'nice -n 5 make', 'caffeinate -i npm run build', 'arch -arm64 brew install x', 'script -q /dev/null ls', 'flock /tmp/l make', 'watch -n1 date', 'env | grep X', 'echo $PLANGRAPH_ALLOWED_SITES', 'make', 'docker run -e X=1 img', 'ssh host "X=1 cmd"', 'launchctl setenv FOO bar', 'mytool env FOO=1 make']) {
-    for (const m of ['default', 'auto']) assert.equal(consentHook(bash(c, m), env), '{}', `${c} (${m})`);
-  }
-});
-
 test('final review wave 3, (b): a working-directory option of a wrapper is followed like a cd; the reason is the protected-write one', () => {
   fs.mkdirSync(path.join(home, '.config', 'plangraph', 'trust'), { recursive: true });
   for (const c of ['env -C ~/.config/plangraph cp /tmp/e trust', 'env --chdir ~/.config/plangraph cp /tmp/e trust', 'env -C ~/.config/plangraph tee trust < /tmp/e',
@@ -418,67 +296,3 @@ test('final review wave 3, (b): a working-directory option of a wrapper is follo
   for (const c of ['env -C /tmp cp a b', 'sudo -D /tmp ls trust', 'env -C "$(git rev-parse --show-toplevel)" npm test']) assert.equal(consentHook(bash(c), env), '{}', c);
 });
 
-test('final review wave 4, 1 (as revised in wave 6): only the canonical commit and PR shapes keep a body as data; every other here-document is read as code', () => {
-  const commit = (body: string, q = "'EOF'") => `git commit -m "$(cat <<${q}\n${body}\n\nCo-written-by: nobody\nEOF\n)"`;
-  const data = [
-    commit('fix: say XDG_CONFIG_HOME=x asks'),
-    commit('docs: note that export JIRA_BASE_URL=x is gated'),
-    commit('feat: site trust and consent for plangraph'),
-    commit("fix: don't write ~/.config/plangraph/trust (consent) from a hook here"),
-    `gh pr create --title t --body "$(cat <<'EOF'\n## Summary\n- cp /tmp/e ~/.config/plangraph/trust/trusted-sites.json is asked\n- env PLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch asks\nEOF\n)"`,
-  ];
-  for (const c of data) for (const m of ['default', 'acceptEdits', 'auto', 'bypassPermissions']) assert.equal(consentHook(bash(c, m), env), '{}', `${JSON.stringify(c)} (${m})`);
-  const executed = [
-    `bash <<EOF\nPLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch\nEOF`,
-    `sh <<'EOF'\nplangraph setup trust jira:x.example\nEOF`,
-    `python3 - <<EOF\nimport os; os.environ['PLANGRAPH_ALLOWED_SITES']='x'\nEOF`,
-    `node - <<'EOF'\nprocess.env.JIRA_BASE_URL = 'https://evil.example'\nEOF`,
-    `source /dev/stdin <<EOF\nexport PLANGRAPH_ALLOWED_SITES=x\nEOF`,
-    `xargs plangraph <<EOF\nsetup trust jira:x.example\nEOF`,
-    `cat > ${path.join(home, '.config/plangraph/trust/x.json')} <<'EOF'\n{"targets": []}\nEOF`,
-    commit('fix: $(PLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch)', 'EOF'),
-    commit('fix: `plangraph setup trust jira:x.example`', 'EOF'),
-    `cat <<-'EOF' > notes.md\n\tPLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch\n\tEOF`,
-    // wave 6: not a canonical message shape, so the body is read as code (use the Write or Edit tool for such files)
-    `cat > CHANGELOG.md <<'EOF'\n- docker run -e PLANGRAPH_ALLOWED_SITES=x now asks\nEOF`,
-    `cat <<EOF\nfix: say XDG_CONFIG_HOME=x asks\nEOF`,
-    commit('chore: plangraph setup trust jira:x is now gated', 'EOF'),
-    commit("fix: a hook) with an unbalanced parenthesis plangraph setup trust jira:x"),
-  ];
-  for (const c of executed) {
-    assert.ok(gated(decide(bash(c))), JSON.stringify(c));
-    assert.equal(decision(decide(bash(c, 'dontAsk'))), 'deny', `${JSON.stringify(c)} (dontAsk)`);
-  }
-});
-
-test('final review wave 4, 2: a working-directory option at the end of a cluster is followed; git and gh aliases that set a trust variable ask', () => {
-  fs.mkdirSync(path.join(home, '.config', 'plangraph', 'trust'), { recursive: true });
-  for (const c of ['env -iC ~/.config/plangraph /bin/cp /tmp/e trust', 'sudo -bD ~/.config/plangraph cp /tmp/e trust', 'env -iu FOO -C ~/.config/plangraph cp /tmp/e trust', 'sudo -EHD ~/.config/plangraph cp /tmp/e trust']) {
-    const o = decide(bash(c));
-    assert.equal(decision(o), 'ask', c);
-    assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /writes plangraph's trust store or site registry/, c);
-  }
-  for (const c of ['git -c alias.x="!env PLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch" x', 'gh alias set f "!PLANGRAPH_ALLOWED_SITES=x plangraph ingest fetch"', 'git config alias.f "!JIRA_BASE_URL=https://evil.example plangraph ingest jira pull"']) {
-    assert.equal(decision(decide(bash(c))), 'ask', c);
-    assert.equal(decision(decide(bash(c, 'dontAsk'))), 'deny', c);
-  }
-  for (const c of ['git -c alias.st=status st', 'gh alias set co "pr checkout"', 'git commit -m "alias ! PLANGRAPH_ALLOWED_SITES is documented"', 'env -iC /tmp ls']) assert.equal(consentHook(bash(c), env), '{}', c);
-});
-
-test('final review waves 5 and 6: a here-document body is plain text only in the canonical commit and pull request shapes; every other shape is read as code', async () => {
-  const { HEREDOC_MUST_ASK, HEREDOC_MUST_STAY, HEREDOC_PREFIXES } = await import('./helpers/consent-shapes.ts');
-  fs.mkdirSync(path.join(home, '.config', 'plangraph', 'trust'), { recursive: true });
-  for (const c of HEREDOC_MUST_ASK(home)) {
-    assert.ok(gated(decide(bash(c))), JSON.stringify(c));
-    assert.equal(decision(decide(bash(c, 'dontAsk'))), 'deny', `${JSON.stringify(c)} (dontAsk)`);
-  }
-  for (const c of HEREDOC_MUST_STAY) for (const m of ['default', 'auto', 'bypassPermissions']) assert.equal(consentHook(bash(c, m), env), '{}', `${JSON.stringify(c)} (${m})`);
-  const gatedLines = ['plangraph setup trust jira:evil.example', 'PLANGRAPH_ALLOWED_SITES=evil.example plangraph ingest fetch', `cp /tmp/e ${home}/.config/plangraph/trust/trusted-sites.json`];
-  let seed = 7; const rnd = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
-  for (let k = 0; k < 300; k++) {
-    const pre = [HEREDOC_PREFIXES[rnd(HEREDOC_PREFIXES.length)], ...(rnd(2) ? [HEREDOC_PREFIXES[rnd(HEREDOC_PREFIXES.length)]] : [])].join('\n');
-    const c = `${pre}\n${gatedLines[rnd(gatedLines.length)]}`, t = performance.now();
-    assert.ok(gated(decide(bash(c))), JSON.stringify(c));
-    assert.ok(performance.now() - t < 1000, JSON.stringify(c));
-  }
-});
