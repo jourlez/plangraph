@@ -108,7 +108,7 @@ const ALLOWLIST_HINT = 'In CI or a script, list the site in the organisation all
 /**
  * The consent rule of the three gated actions: `setup trust`, `setup doctor --fix --alias` and `setup connect` (controller ruling, Task 4;
  * lib/consent/token.ts). `action` is what the command is about to approve (consentAction: `trust jira:host`, `alias NAME`, `connect T`).
- * - `--consent TOKEN` given: the token must be valid, unused, at most 120 s old and bound to this action and this folder (its real path), or
+ * - `--consent TOKEN` given: the token must be valid, unused, at most 30 s old and bound to this action and this folder (its real path), or
  *   the command refuses (exit 2) and writes nothing. The token is spent by the attempt either way. Returns true (approved by the dialog).
  * - No token inside Claude Code (lib/trustenv.ts insideClaudeCode: CLAUDECODE or CLAUDE_CODE_ENTRYPOINT): refuses (exit 2), even with a terminal on stdin (a pseudo-terminal from
  *   script(1) is not a person). A `!` command the person types has no dialog: the message says to use a terminal outside Claude Code.

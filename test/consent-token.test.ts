@@ -36,13 +36,22 @@ test('a token is 32 hex, stored 0600 in a 0700 directory, and works once', () =>
   assert.deepEqual(files(env), [], 'consumed tokens leave no file');
   assert.notEqual(mintConsentToken(env), mintConsentToken(env));
 });
+test('the token lives 30 seconds: accepted once at 29 s, refused at 31 s', () => {
+  assert.equal(TOKEN_TTL_MS, 30_000);
+  const env = envOf(), now = 1_800_000_000_000;
+  const a = mintConsentToken(env, { now });
+  assert.equal(consumeConsentToken(a, env, { now: now + 29_000 }), true);
+  assert.equal(consumeConsentToken(a, env, { now: now + 29_000 }), false, 'used once');
+  const b = mintConsentToken(env, { now });
+  assert.equal(consumeConsentToken(b, env, { now: now + 31_000 }), false);
+});
 test('an expired token is refused and deleted; one stamped in the future is refused', () => {
   const env = envOf(), now = 1_800_000_000_000;
   const t = mintConsentToken(env, { now });
   assert.equal(consumeConsentToken(t, env, { now: now + TOKEN_TTL_MS + 1 }), false);
   assert.deepEqual(files(env), []);
   const u = mintConsentToken(env, { now });
-  assert.equal(consumeConsentToken(u, env, { now: now + TOKEN_TTL_MS }), true, 'valid for exactly 120 seconds');
+  assert.equal(consumeConsentToken(u, env, { now: now + TOKEN_TTL_MS }), true, 'valid for exactly 30 seconds');
   const f = mintConsentToken(env, { now: now + 60_000 });
   assert.equal(consumeConsentToken(f, env, { now }), false, 'a clock step back does not extend a token');
   const why1: { reason?: string } = {}, why2: { reason?: string } = {};
