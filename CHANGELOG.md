@@ -4,6 +4,14 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.7.9] - 2026-12-06
+
+Replaces 2.7.8, whose tag still held customer project, company and person names in its tests, docs and comments. Use 2.7.9. The behaviour is the same as 2.7.8.
+
+### Changed
+- The tests, docs, comments and changelog use neutral fixtures (Acme, Alex Rivera); a research file that held a customer's ticket text is removed.
+- `test/public-clean.test.ts` fails the build when a customer or company name, or a real person's name, is tracked again.
+
 ## [2.7.8] - 2026-12-06
 
 The final retest of 2.7.7 on the real project found these gaps; all are fixed. Nothing else changed.
