@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
+import { importIssues } from '../lib/jira/snapshot.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 const GIT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
@@ -44,4 +45,10 @@ test('a file that is neither issue JSON nor a snapshot is still refused, naming 
   const r = run(d, ['ingest', 'jira', 'import', 'bad.json', '--out', 'out.jsonl']);
   assert.equal(r.status, 2);
   assert.match(r.stdout + r.stderr, /snapshot/);
+});
+
+test('a connector page with hasNextPage true imports as partial', () => {
+  const node = { key: 'T-1', fields: { summary: 's', status: { name: 'To Do' } } };
+  const r = importIssues(null, { issues: { nodes: [node], pageInfo: { hasNextPage: true } } } as never);
+  assert.equal(r.snapshot.meta.complete, false);
 });
