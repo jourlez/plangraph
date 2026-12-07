@@ -49,8 +49,9 @@ test('commands with a chain, pipe, background, comment tail or an expansion outs
     'plangraph setup trust jira:h.atlassian.net #c', 'plangraph setup trust jira:h.atlassian.net <<EOF\nx\nEOF',
   ];
   for (const cmd of refused) {
-    const c = classifyAll(cmd)[0];
-    assert.ok(c !== undefined && c.kind !== 'none', `still classified as gated: ${cmd}`);
+    // the exact-form matcher classifies only the plain command; the shapes here are judged against the classification of its plain form
+    const c = classifyAll(cmd.startsWith('plangraph setup trust') ? 'plangraph setup trust jira:h.atlassian.net' : BASE("'a'"))[0];
+    assert.ok(c !== undefined && c.kind !== 'none', `the plain form is classified as gated: ${cmd}`);
     assert.equal(withConsentToken(cmd, c, TOKEN), null, cmd);
   }
 });

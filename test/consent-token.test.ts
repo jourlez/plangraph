@@ -127,11 +127,14 @@ test('the hook appends --consent TOKEN to a simple trust, alias or connect comma
 });
 test('no token for shapes it cannot attach one to (denied, not asked, with the form that works), for a deny, for {} and without a usable folder', () => {
   const env = envOf(), repo = tmp();
+  // Exact-form matcher: a chain, pipe, wrapper, env prefix, variable, substitution, redirection or global option is no plain gated command: the hook answers {} (the CLI refuses it without a token).
   for (const cmd of [
     'plangraph setup trust jira:x && echo done', 'plangraph setup trust jira:x; ls', 'plangraph setup trust jira:x | cat', 'bash -c "plangraph setup trust jira:x"',
     'eval plangraph setup trust jira:x', 'env A=1 plangraph setup trust jira:x', 'A=1 plangraph setup trust jira:x', 'npx plangraph setup trust jira:x', 'sudo plangraph setup trust jira:x',
-    'plangraph setup trust $SITE', 'plangraph setup trust "$(cat s)"', 'plangraph setup trust jira:x # note', 'plangraph setup trust jira:x\n', 'plangraph setup trust jira:x \\',
-    'plangraph setup trust jira:x > out.log', 'plangraph --dir .plangraph setup trust jira:x', 'plangraph setup trust jira:x --consent abc', 'plangraph setup trust jira:x &',
+    'plangraph setup trust $SITE', 'plangraph setup trust "$(cat s)"', 'plangraph setup trust jira:x > out.log', 'plangraph --dir .plangraph setup trust jira:x',
+  ]) assert.equal(consentHook(bash(cmd, repo), env), '{}', cmd);
+  for (const cmd of [
+    'plangraph setup trust jira:x # note', 'plangraph setup trust jira:x\n', 'plangraph setup trust jira:x \\', 'plangraph setup trust jira:x --consent abc', 'plangraph setup trust jira:x &',
     'plangraph setup trust', 'plangraph setup doctor --fix --alias', "plangraph setup trust 'jira:x", '(plangraph setup trust jira:x)', 'plangraph setup trust jira:*',
   ]) {
     const o = JSON.parse(consentHook(bash(cmd, repo), env)) as Out;

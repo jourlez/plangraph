@@ -1,7 +1,7 @@
 // plangraph maintain consent-hook: the PreToolUse hook (hooks/hooks.json, matcher Bash|Write|Edit|NotebookEdit). A convenience layer: it shows the
 // dialog and mints the consent token. It is not the security boundary (lib/consent/classify.ts says where that is). It reads the hook JSON on stdin
 // ({ tool_name, tool_input, cwd, permission_mode, ... }) and prints ONE JSON object. For a command that grants trust, approves an alias or
-// connects a site (lib/consent/classify.ts), a command that assigns a trust or credential-routing variable (PLANGRAPH_ALLOWED_SITES, ...), or a tool call that writes plangraph's trust files, it answers permissionDecision "ask", so Claude
+// connects a site (lib/consent/classify.ts), or a tool call that writes plangraph's trust files, it answers permissionDecision "ask", so Claude
 // Code shows its own permission dialog: the reason names the site, the repository folder, and says approving lets plangraph send the person's
 // credentials to that site. default, plan, acceptEdits, bypassPermissions and auto count as modes that ask; any other (dontAsk, none
 // named, one not known) gets "deny" with the instruction to switch to a mode that asks. Anything else gets {} (no opinion: Claude Code's own rules apply). Fail closed: input that cannot be read is
@@ -13,7 +13,7 @@
 // One rule: a plangraph command that needs the token and that the hook cannot attach it to is denied (`Denied, not asked: ...`, with the exact form that works), never asked.
 import fs from 'node:fs';
 import path from 'node:path';
-import { classifyWithOrigin, touchesProtectedFile, bodyOfWrite, runsGatedScript, withConsentToken, type Classification, type Origin } from '../../lib/consent/classify.ts';
+import { classifyWithOrigin, touchesProtectedFile, withConsentToken, type Classification, type Origin } from '../../lib/consent/classify.ts';
 import { mintConsentToken, consumeConsentToken, consentAction } from '../../lib/consent/token.ts';
 import { connectBinding, connectProblem } from '../../lib/consent/connect.ts';
 import { readJqlFile } from '../../lib/consent/jqlfile.ts';
@@ -174,14 +174,12 @@ export function consentHook(stdin: string, env: Env = process.env): string {
     const writes = (lone === null || (unnamed && performance.now() - started < 200)) && touchesProtectedFile(tool, t, { env, ...(dir ? { cwd: dir } : {}) });
     if (lone !== null && !writes) reason = `${what(lone)}, from the repository folder ${folder}. Approve only if you started this and you know the site.`;
     else if (writes) reason = `this ${tool} call writes plangraph's trust store or site registry (the files that decide which sites receive your credentials), from the repository folder ${folder}. Approving lets plangraph send your credentials to whatever site that file names; approve only if you made this change yourself.`;
-    else if (lone === null && (tool === 'Bash' ? runsGatedScript(t.command as string, dir ?? process.cwd()) : bodyOfWrite(tool, t))) reason = tool === 'Bash' ? `this command runs a script whose text holds a plangraph action that grants trust, approves an alias or connects a site, or names plangraph's trust files or consent directory, from the repository folder ${folder}. Approve only if you wrote or read that script and you know the site.` : `this ${tool} call writes text that grants trust, approves an alias or connects a site, or names plangraph's trust files or consent directory, from the repository folder ${folder}. Approve only if you started this and you know the site.`;
     else return '{}';
     const asks = typeof mode === 'string' && ASKING_MODES.has(mode);
     // ONE rule: a plangraph command that needs the consent token (`setup trust`, `setup connect`, `setup doctor --fix --alias`) and that the hook cannot attach it to
     // (a chain, a pipe, a `cd` before it, `--option=value`, a variable, an escape, a line break, a wrapper, an unreadable query file or folder, no place to store the token)
     // can never run inside Claude Code: it refuses without the token. Asking would show a dialog whose Allow leads to a refusal that says "approve the dialog" again.
-    // Deny, and give the exact form that works (also in a mode that cannot ask: switching the mode would not be enough). What is only text that looks like such a
-    // command (no plangraph program named), a script, a file write and an assignment of a trust variable (no token involved) are still asked about.
+    // Deny, and give the exact form that works (also in a mode that cannot ask: switching the mode would not be enough). A file write into the trust files is still asked about.
     const gate = lone !== null && !writes && lone.env === undefined && lone.cli === true;
     const attached = gated.length === 1 && asks ? tokenInput(t, lone as Gate, cwd, env) : null;
     const no = !gate ? null : attached !== null ? ('why' in attached ? attached : null) : unattachable(t, lone as Gate, cwd);
@@ -197,8 +195,8 @@ export function consentHook(stdin: string, env: Env = process.env): string {
     }
     const updated = attached !== null && 'input' in attached ? attached.input : null;
     // bypassPermissions is the person's own choice to be asked nothing: a plangraph command whose token the hook attached runs without a dialog there (the token still binds
-    // it to this action and folder, and every refusal above stands). A write into the trust files, a trust variable and a script that holds a gated action are not a token-bound
-    // command, so they still ask.
+    // it to this action and folder, and every refusal above stands). A write into the trust files is not a token-bound
+    // command, so it still asks.
     if (mode === 'bypassPermissions' && gate && updated !== null) return answer('allow', reason, updated);
     return answer('ask', reason, updated);
   } catch { return UNREADABLE; }

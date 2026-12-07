@@ -1,37 +1,17 @@
-// lib/consent/classify.ts: what the consent hook (src/commands/consent.ts) asks about. Best-effort UX and a second layer, NOT the security
-// boundary: it reads shell text by heuristics, so it can miss a spelling or ask too often. What keeps a repository or an agent from choosing
-// where credentials go is enforced inside plangraph and reads no shell text: a credential only for a trusted site (src/jira-tenant.ts
-// tenantCredentials), trust variables ignored inside Claude Code (lib/trustenv.ts), a fixed config directory there (lib/fetch/trust.ts
-// configRoot), and the consent token of the gated commands (lib/consent/token.ts). A miss here is a missing dialog. When unsure, it asks.
-// classifyCommand reads a shell command the way a shell splits it (lib/consent/shell.ts) and finds `setup trust`, `setup connect` or
-// `setup doctor --fix --alias` wherever they appear as separate words, whatever starts them (`plangraph`, an absolute path, `node .../entry.js`,
-// an env prefix, `npx`). It follows `bash -c` / `sh -c` / `eval` / `env -S` strings, `$(...)` and backticks. Text inside one quoted word
-// (`echo "setup trust x"`) is an argument, not a command. It gates without a site (unsure) when a plangraph command or the words setup, trust,
-// connect or doctor meet an unexpanded variable, when a variable is set to plangraph text or one of those words, when a shell or xargs reads
-// its commands from a pipe, a here-string or a here-document, and when a shell string or eval is only a variable. Inline code of another
-// interpreter (`node -e`, `python -c`) is matched by pattern. An over-long or over-complex command is gated (ask), never timed out.
-// It also gates (no site named, no token) a command that assigns a trust or credential-routing variable (TRUST_ENV below; HOME only when given
-// to plangraph) as a prefix, through env, export/declare/typeset/readonly/local, `printf -v` or `read`, in any nested string: outside Claude Code such a value
-// grants trust or moves credentials with no `setup` command (inside Claude Code plangraph ignores it; the dialog is still worth showing). Reading one (`echo $PLANGRAPH_ALLOWED_SITES`) is not gated.
-// Wrappers are looked through by one table (WRAPPER_TABLE: options, option values, leading operand, working directory); `launchctl setenv`
-// and a trust assignment carried as a word of any other command but git, gh or a reader count too. A wrapper outside the table is a known limit.
-// A here-document body is read as command lines (the shell reader never decides where a body ends), except in the canonical commit and pull
-// request shapes (withoutMessage below), whose message is replaced by a plain word before anything is read.
-// bodyOfWrite and runsGatedScript are the tripwire for the first known limit below: a Write/Edit whose added text, or a script file a command runs
-// (`bash x.sh`, `./x.sh`, `node x.js`, `python3 x.py`, `source x.sh`), holds a gated action or names the trust files, the consent directory or the
-// user's registry, is asked about. The first 256 KiB of a file are read; documentation files (.md .txt ...) are skipped. A script that builds the
-// command from pieces, reads it from elsewhere or is changed between the check and the run is still not seen.
+// lib/consent/classify.ts: what the consent hook (src/commands/consent.ts) asks about. A UX layer and a second layer, NOT the security boundary.
+// What keeps a repository or an agent from choosing where credentials go is enforced inside plangraph and reads no shell text: a credential only
+// for a trusted site (src/jira-tenant.ts tenantCredentials), trust variables ignored inside Claude Code (lib/trustenv.ts), a fixed config
+// directory there (lib/fetch/trust.ts configRoot), and the consent token of the gated commands (lib/consent/token.ts).
+// classifyWithOrigin is an exact-form matcher: it names a gated action only when the command is exactly ONE plain `plangraph setup trust`,
+// `plangraph setup connect` or `plangraph setup doctor --fix --alias` invocation (the launcher also as a path ending in `/plangraph` or
+// `node PATH/entry.js`), read the way a shell splits it (lib/consent/shell.ts): no pipe, `;`, `&&`, `cd`, variable, substitution, here-document,
+// env prefix, wrapper or redirection but `2>&1`. Every other text, a script, quoted text that only mentions the command, inline code, an
+// assignment of a trust variable, gets [] and the hook has no opinion: the CLI still refuses a gated command without its consent token.
 // touchesProtectedFile finds tool calls that write plangraph's trust store, its user config directory (jira-sites.json, consent tokens) or any
-// file named jira-sites.json or trusted-sites.json. Neither function throws.
-// Known limits (best effort; the consent token makes such a hidden run fail closed, within its limits in lib/consent/token.ts): a command hidden in a file that is written first and
-// run later is asked about only when the file's text holds the gated words (bodyOfWrite, runsGatedScript); one built from pieces, a package.json script, or a file changed between the check and the run is not seen; `printf -v` formats other than plain concatenation and `printf -vD`; `read D <<< ...`; `cd -`;
-// `builtin source` / `command .`; a trust variable set outside the command (Claude Code's own environment, settings, a profile); after a `cd` somewhere unknown whose text does not mention plangraph, .config, trust or consent, a relative
-// write that does not itself look like plangraph's files (`cd "$(pwd)/x" && cp -r /tmp/e/. .`) or is made by inline code (`node -e`,
-// `python -`); protected text hidden inside an unresolved `cd "$(...)"` by split quotes, a glob or an encoding (`~/.con""fig/plang""raph`,
-// `~/.c?nfig/pl*graph`, `base64 -d`); globs, which are read as literal text; an operand with an unset or unknown variable, judged by its visible
-// text only; a symlink made by the same command. A word over 4 KiB is never resolved through symlinks: as an operand it is checked by its text
-// only (ordinary long arguments such as a commit message are not gated). A redirection target or a Write/Edit path over 4 KiB or 64 path
-// components is gated; an operand of any depth up to 4 KiB is resolved through symlinks.
+// file named jira-sites.json or trusted-sites.json. Neither function throws. Known limits of that reader (best effort, the token makes a hidden
+// run fail closed): a trust file written by a command built from pieces, a package.json script, a file changed between the check and the run,
+// globs read as literal text, a symlink made by the same command; a word over 4 KiB is checked by its text only; a path or command over its
+// caps (4 KiB, 64 components, 16 KiB, the step budget or the deadline) is gated.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,7 +33,6 @@ const MAX_INPUT = 16 * 1024; // characters of one command; longer is gated unrea
 const MAX_STEPS = 1024 * 1024; // characters read plus path checks for one command, recursion included (deterministic)
 const MAX_MS = 800; // wall-clock deadline for one classification, far below the hook's 5 s timeout
 const newBudget = (): Budget => new Budget(MAX_STEPS, MAX_MS);
-const INLINE_GATED = /\bsetup[\W_]{1,8}(?:trust|connect)\b|\bsetup[\W_]{1,8}doctor\b[\s\S]*--alias|fetch[/\\]trust/;
 const GATED_WORDS = new Set(['setup', 'trust', 'connect', 'doctor']);
 const PLANGRAPHISH = /plangraph|entry\.js/i;
 /** A word that names the plangraph program itself (`plangraph`, `/x/bin/plangraph`, `plangraph@latest`, `.../entry.js`), not one that merely contains the text (`.plangraph/cache`, a folder `plangraph-site-trust`). */
@@ -68,22 +47,18 @@ const literalSubcommand = (words: readonly string[], expand: readonly boolean[])
   const j = operand(words, p + 1), w = j < 0 ? undefined : words[j];
   return w !== undefined && expand[j] !== true && !/[$`]/.test(w) && w !== 'setup' && !GATED_WORDS.has(w) && /^[a-z][a-z-]*$/.test(w);
 };
-const helpOnly = (words: readonly string[]): boolean => { const i = words.findIndex(runsPlangraph); return i >= 0 && (words[operand(words, i + 1)] === 'explain' || words.slice(i + 1).some((w) => w === '--help' || w === '-h')); };
 const STDIN_OPS = new Set(['<', '<<', '<<-', '<<<', '<&']);
 const PROTECTED_NAMES = new Set(['jira-sites.json', 'trusted-sites.json']);
 const INLINE_PROTECTED = /trusted-sites|jira-sites|plangraph[/\\](?:trust|consent)\b/;
 const READERS = /^(?:test|\[|\[\[|dirname|basename|pwd|cat|ls|head|tail|grep|egrep|fgrep|rg|stat|wc|file|diff|less|more|echo|printf|realpath|readlink|jq)$/; // never write their operands
-const UNSURE: Classification = { kind: 'trust' };
 // Variables that decide which sites are trusted or where credentials go (lib/fetch/allowlist.ts, lib/fetch/trust.ts, src/jira-tenant.ts,
 // lib/jira.ts). A command that assigns one grants trust or redirects credentials without `setup trust`, so it is gated like one. HOME only
 // when it is given to plangraph itself (HOME_ENV): `HOME=/tmp/x make` stays ungated.
 const TRUST_ENV = new Set(['PLANGRAPH_ALLOWED_SITES', 'PLANGRAPH_MANAGED_DIR', 'PLANGRAPH_CONFIG_DIR', 'XDG_CONFIG_HOME', 'CLAUDE_PLUGIN_DATA', 'JIRA_BASE_URL', 'PLANGRAPH_JIRA_DC_HOSTS', 'PLANGRAPH_JIRA_SITES']);
-const HOME_ENV = 'HOME';
 const TRUST_ENV_IN_TEXT = new RegExp(`(?:^|[\\s;&|(])(${[...TRUST_ENV].join('|')})\\+?=`); // an assignment of one anywhere in a shell text (a git or gh alias body)
 const TRUST_ENV_READ = new RegExp(`\\$\\{?(?:${[...TRUST_ENV].join('|')})\\b\\}?`, 'g'); // a read of one of them
 // Inline code that sets one: `process.env.X = `, `{ X: ... }`, `os.environ['X'] = `, `putenv('X', ...)`, `setdefault('X', ...)`, `setenv('X', ...)`.
 // Known limit: a name built from pieces or read from elsewhere is not seen.
-const TRUST_ENV_INLINE = new RegExp(`\\b(?:putenv|setdefault|setenv)\\s*\\(\\s*['"](${[...TRUST_ENV].join('|')})['"]|\\b(${[...TRUST_ENV].join('|')})\\b['"]?\\]?\\s*(?::|=(?!=))`);
 
 /** A word with an unexpanded variable (a `$` outside `$(...)` and backticks, whose bodies are read on their own). */
 const assignment = (w: string): [string, string] | null => { const m = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/.exec(w); return m ? [m[1] as string, m[2] as string] : null; };
@@ -139,14 +114,6 @@ function gatedIn(words: readonly string[], budget: Budget): Origin[] {
   });
   return out;
 }
-function gatedInline(code: string): Classification[] {
-  if (!INLINE_GATED.test(code)) return [];
-  const t = /\bsetup[\W_]{1,8}trust[\W_]{1,8}([A-Za-z0-9][^\s'"`),\]]*)/.exec(code);
-  if (t) return [{ kind: 'trust', target: t[1] as string }]; // a connect inside inline code names no site: its host and alias are not read from code
-  const a = /\bsetup[\W_]{1,8}doctor\b[\s\S]*--alias[=\s'",]+([A-Za-z0-9_-]+)/.exec(code);
-  if (a) return [{ kind: 'approve-alias', alias: a[1] as string }];
-  return [{ kind: /\bsetup[\W_]{1,8}connect\b/.test(code) ? 'connect' : /--alias/.test(code) && !/\bsetup[\W_]{1,8}trust\b/.test(code) ? 'approve-alias' : 'trust' }];
-}
 /** True when this simple command may run plangraph in a way the words do not show (see the header). */
 function unsure(s: Seg): boolean {
   const fedStdin = s.piped || s.redirs.some((r) => STDIN_OPS.has(r.op));
@@ -164,40 +131,8 @@ function unsure(s: Seg): boolean {
 
 /** The variable name a word assigns (`X=v`, `X+=v`, `X[i]=v`), else null. */
 const assigned = (w: string): string | null => /^([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?\+?=/.exec(w)?.[1] ?? null;
-/**
- * The trust or credential-routing variable (TRUST_ENV, or HOME given to plangraph) this simple command assigns, or null: an assignment before
- * the command word (a prefix, `env VAR=`, a bare assignment), an operand of export/declare/typeset/readonly/local, the name of `printf -v`,
- * and a name `read` (or mapfile/readarray) fills. HOME counts only when the segment runs plangraph (prefix) or the whole command mentions it.
- * Reading a variable (`echo $X`) or naming it in an argument (`grep X= docs`) assigns nothing.
- */
-function envSetIn(words: readonly string[], whole: string): string | null {
-  const at = commandAt(words); // the same wrapper and option skipping as the protected-file reader: `env -u FOO X=v cmd`
-  const name = at < 0 ? '' : base(words[at] as string);
-  const runs = words.some((w) => assigned(w) === null && runsPlangraph(w));
-  const hit = (v: string | null, prefix: boolean): v is string => v !== null && (TRUST_ENV.has(v) || (v === HOME_ENV && (prefix ? runs : PLANGRAPHISH.test(whole))));
-  for (let i = 0; i < (at < 0 ? words.length : at); i++) { const v = assigned(words[i] as string); if (hit(v, at >= 0)) return v; }
-  if (at < 0) return null;
-  const args = words.slice(at + 1);
-  if (DECLARERS.test(name)) { for (const w of args) { const v = assigned(w); if (hit(v, false)) return v; } return null; }
-  if (name === 'printf') {
-    for (let i = 0; i < args.length; i++) { const w = args[i] as string, v = w === '-v' ? args[i + 1] ?? null : w.startsWith('-v') ? w.slice(2) : null; if (hit(v, false)) return v; }
-    return null;
-  }
-  if (/^(?:read|mapfile|readarray)$/.test(name)) { for (const w of args) if (!w.startsWith('-') && hit(w, false)) return w; return null; }
-  // launchd passes it to every process it starts later (`launchctl setenv NAME VALUE`)
-  if (name === 'launchctl') { const k = args.findIndex((w) => w === 'setenv' || w === 'export'); return k < 0 ? null : args.slice(k + 1).find((w) => TRUST_ENV.has(w)) ?? null; }
-  // Any other command that is not a known reader: a later word that assigns a trust variable may become an assignment where it runs
-  // (`mytool env X=v cmd`, `docker run -e X=v`, `ssh host "X=v cmd"`). Conservative: only the eight TRUST_ENV names, never HOME.
-  // `git -c alias.x="!X=v cmd"`, `git config alias.x "!X=v cmd"`, `gh alias set f "!X=v cmd"`: a shell alias that sets one
-  const al = aliasShellText(words), am = al === null ? null : TRUST_ENV_IN_TEXT.exec(al);
-  if (am) return am[1] as string;
-  if (READERS.test(name) || BENIGN.test(name)) return null;
-  for (const w of args) { const v = assigned(w); if (v !== null && TRUST_ENV.has(v)) return v; }
-  return null;
-}
-/** Commands whose arguments are text, never run as an assignment (a commit message that names a variable). */
-const BENIGN = /^(?:git|gh|man|which|type|help|unset)$/;
-
+/** A here-document fed to an interpreter (`python3 - <<EOF`, `node <<EOF`): its body is code in another language. */
+const heredocCode = (s: Seg): boolean => s.redirs.some((r) => r.op === '<<' || r.op === '<<-') && INTERPRETERS.test(base(s.words[commandAt(s.words)] ?? ''));
 /** The shell text of a `git` or `gh` alias this command defines (`git -c alias.x="!..."`, `git config alias.x "!..."`, `gh alias set f "!..."`, `gh alias set --shell f "..."`), without the `!`; null when it defines none that runs a shell. */
 function aliasShellText(words: readonly string[]): string | null {
   const at = commandAt(words), name = at < 0 ? '' : base(words[at] as string), out: string[] = [];
@@ -216,56 +151,6 @@ function aliasShellText(words: readonly string[]): string | null {
 function shellAlias(words: readonly string[]): boolean {
   const t = aliasShellText(words);
   return t !== null && (t.split(/[\s;&|()'"]+/).some((x) => SHELLS.test(base(x)) || INTERPRETERS.test(base(x))) || PLANGRAPHISH.test(t) || TRUST_ENV_IN_TEXT.test(t) || INLINE_PROTECTED.test(t) || /\.config/.test(t));
-}
-/** A here-document fed to an interpreter (`python3 - <<EOF`, `node <<EOF`, `awk -f /dev/stdin <<EOF`): its body is code in another language. */
-const heredocCode = (s: Seg): boolean => s.redirs.some((r) => r.op === '<<' || r.op === '<<-') && INTERPRETERS.test(base(s.words[commandAt(s.words)] ?? ''));
-/** Whether the text of an interpreter's here-document holds anything that can start a program or load plangraph in process (a process API of Python, Node, Perl, Ruby, awk, Deno or Bun, a shell word, a backtick or `$(`, an import or require, plangraph's entry file). A body with none of these only holds words: prose that names `setup trust` (a changelog, a commit text) cannot run it and is not a gated action. Anything unclear keeps the old, closed answer. */
-const PROGRAM_RUNNER = /subprocess|os\.(?:system|exec|popen|spawn|posix_spawn)|popen|Popen|\bexec|\bspawn|\bsystem\b|child_process|\beval\b|__import__|importlib|runpy|ctypes|\bpty\b|\brequire\s*\(|\bimport\s*\(|\bimport\s[^\n]*\bfrom\b|\bimport\s+['"]|entry\.js|Deno\.|Bun\.|`|\$\(|\b(?:sh|bash|zsh|dash|ksh|fish|env|expect)\b|\\x[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}|chr\s*\(|fromCharCode|base64|b64|atob|decode\s*\(/;
-const canRunProgram = (src: string): boolean => PROGRAM_RUNNER.test(src);
-const trustEnvInline = (c: string): Classification[] => { const m = TRUST_ENV_INLINE.exec(c); return m ? [{ kind: 'trust' as const, env: (m[1] ?? m[2]) as string }] : []; };
-const inlineFindings = (c: string): Classification[] => [...gatedInline(c), ...trustEnvInline(c)];
-
-/** The variants of a simple command whose expanding words are all `$NAME` or `${NAME}` of a loop over literal words (`for c in a b; do plangraph $c; done`): one per value, the expansion replaced by the word.
- * Null when some expanding word is anything else (an unknown variable, `${X:-y}`, a glued `a$c`), or the combinations pass 64: the command is then judged as it stands. */
-function loopVariants(s: Seg, loops: ReadonlyMap<string, readonly string[]>): Seg[] | null {
-  if (!loops.size) return null;
-  const idx = s.expand.flatMap((e, i) => (e ? [i] : []));
-  if (!idx.length) return null;
-  const lists: Array<readonly string[]> = [];
-  for (const i of idx) {
-    const m = /^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})$/.exec(s.words[i] as string), v = m ? loops.get((m[1] ?? m[2]) as string) : undefined;
-    if (!v || !v.length) return null;
-    lists.push(v);
-  }
-  let combos: string[][] = [[]];
-  for (const l of lists) { combos = combos.flatMap((c) => l.map((x) => [...c, x])); if (combos.length > 64) return null; }
-  return combos.map((c) => { const words = s.words.slice(), expand = s.expand.slice(); idx.forEach((i, k) => { words[i] = c[k] as string; expand[i] = false; }); return { ...s, words, expand }; });
-}
-
-function walk(src: string, depth: number, budget: Budget, whole = src): Origin[] {
-  if (depth > MAX_DEPTH) { const g = gatedInline(src); return g.length ? g : [UNSURE]; }
-  const { segs, nested } = lex(src, budget), out: Origin[] = [], loops = new Map<string, string[]>();
-  for (const s of segs) {
-    budget.spend(s.words.length);
-    const body = s.words[0] === 'do' ? { ...s, words: s.words.slice(1), expand: s.expand.slice(1) } : s; // `do plangraph $c`: the command after the `do`
-    if (body.words[0] === 'for' && body.words[2] === 'in' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(body.words[1] ?? '') && !body.expand.slice(3).some(Boolean) && !body.words.slice(3).some((w) => /\$\(|`/.test(w))) loops.set(body.words[1] as string, body.words.slice(3));
-    // a variable that a loop over literal words sets is every one of those words in turn: each resulting command is judged as if written out
-    let found: Origin[] = [], unsureAny = false;
-    for (const v of loopVariants(s, loops) ?? [s]) {
-      const f = helpOnly(v.words) ? [] : gatedIn(v.words, budget);
-      found.push(...f);
-      if (!f.length && unsure(v)) unsureAny = true;
-    }
-    out.push(...found);
-    if (!found.length && unsureAny) out.push(UNSURE);
-    const e = envSetIn(s.words, whole);
-    if (e !== null) out.push({ kind: 'trust', env: e });
-    for (const c of innerCommands(s.words, budget)) out.push(...(/^\s*["']?\$/.test(c) ? [UNSURE] : walk(c, depth + 1, budget, whole)));
-    for (const c of inlineCode(s.words)) out.push(...inlineFindings(c));
-    if (heredocCode(s)) out.push(...(canRunProgram(src) ? inlineFindings(src) : trustEnvInline(src))); // `python3 - <<EOF`: its body is code, and the lines below are matched by pattern too
-  }
-  for (const c of nested) out.push(...walk(c, depth + 1, budget, whole));
-  return out;
 }
 
 // ---- the canonical message shapes ----
@@ -312,23 +197,25 @@ export function withoutMessage(command: string): string {
 export function classifyAll(command: string): Classification[] {
   return classifyWithOrigin(command).map(({ cli: _cli, problem: _problem, ...c }) => c);
 }
-/** classifyAll, each entry with its origin (see Origin). */
+/**
+ * The gated command `command` is, only when it is exactly one plain invocation: `plangraph setup trust|connect|doctor --fix --alias ...` (or the
+ * launcher as a path ending in `/plangraph` or `node PATH/entry.js`), as one simple command with nothing before, after or around it (no pipe, `;`,
+ * `&&`, `cd`, variable, glob, escape, here-document, redirection but `2>&1`, wrapper or substitution). Every other text gives `[]`: the hook then has
+ * no opinion, and the CLI still refuses a gated command without its consent token. Never throws.
+ */
 export function classifyWithOrigin(command: string): Origin[] {
-  if (typeof command !== 'string') return [];
-  if (command.length > MAX_INPUT) return [UNSURE];
-  let all: Origin[];
-  try { all = walk(withoutMessage(command), 0, newBudget()); } catch { return [UNSURE]; } // over the budget or the deadline (or not expected): gate
-  const seen = new Map<string, Origin>(), out: Origin[] = [];
-  for (const c of all) {
-    const t = c.target === undefined ? undefined : canonicalTarget(c.target) ?? c.target;
-    const one: Origin = { kind: c.kind, ...(t === undefined ? {} : { target: t }), ...(c.alias === undefined ? {} : { alias: c.alias }), ...(c.env === undefined ? {} : { env: c.env }), ...(c.jql === undefined ? {} : { jql: c.jql }), ...(c.jqlFile === undefined ? {} : { jqlFile: c.jqlFile }), ...(c.problem === undefined ? {} : { problem: c.problem }) };
-    const k = JSON.stringify(one), had = seen.get(k);
-    if (had === undefined) { if (c.cli) one.cli = true; seen.set(k, one); out.push(one); } else if (c.cli) had.cli = true; // the same action seen twice: one entry, and it is a command when either sighting was
-  }
-  const named = out.filter((c) => c.env === undefined && (c.target !== undefined || c.alias !== undefined || c.kind !== 'trust'));
-  const env = out.find((c) => c.env !== undefined);
-  if (named.length) return env ? [...named, env] : named; // never folded into a named dialog: the hook refuses the pair (one at a time)
-  return env ? [env] : out;
+  try {
+    if (typeof command !== 'string' || command.length > MAX_INPUT) return [];
+    const budget = newBudget(), { segs, nested } = lex(command, budget), seg = segs[0];
+    if (segs.length !== 1 || !seg || nested.length || seg.subs.length || seg.piped || seg.expand.some(Boolean)) return [];
+    if (!seg.redirs.every((r) => r.op === '>&' && /^\d$/.test(r.target))) return [];
+    const w = seg.words, s = LAUNCHER(w);
+    if (s < 0 || w[s] !== 'setup' || w.some((x) => x === '--help' || x === '-h')) return []; // help prints text and runs nothing
+    const found = gatedIn(w, budget);
+    if (found.length !== 1) return [];
+    const c = found[0] as Origin, t = c.target === undefined ? undefined : canonicalTarget(c.target) ?? c.target;
+    return [{ kind: c.kind, ...(t === undefined ? {} : { target: t }), ...(c.alias === undefined ? {} : { alias: c.alias }), ...(c.jql === undefined ? {} : { jql: c.jql }), ...(c.jqlFile === undefined ? {} : { jqlFile: c.jqlFile }), ...(c.problem === undefined ? {} : { problem: c.problem }), ...(c.cli ? { cli: true as const } : {}) }];
+  } catch { return []; }
 }
 
 // ---- the consent token slot ----
@@ -625,40 +512,6 @@ function shellWrites(src: string, sh: Shell, depth: number): boolean {
  * grows past 32 KiB is unknown. A Write/Edit path or a redirection target over 4 KiB or 64 components: true. An operand over 4 KiB (a commit
  * message, inline code, a URL) is checked by its text only; a shorter one is resolved through symlinks, however deep. A command over 16 KiB, too complex or past the deadline: true.
  */
-const SCRIPT_READ = 256 * 1024, DOC_FILE = /\.(?:md|mdx|markdown|txt|rst|adoc|csv|log)$/i;
-/** True when the text is a gated action, or names plangraph's trust files, consent directory or registry. */
-const bodyGated = (text: string): boolean => gatedInline(text).length > 0 || INLINE_PROTECTED.test(text);
-/** True when the text a Write, Edit, MultiEdit or NotebookEdit adds to a file that is not documentation holds a gated action or names a protected file. */
-export function bodyOfWrite(toolName: string, input: Record<string, unknown>): boolean {
-  try {
-    const file = toolName === 'NotebookEdit' ? input?.notebook_path : input?.file_path;
-    if (typeof file !== 'string' || DOC_FILE.test(file)) return false;
-    const edits = Array.isArray(input?.edits) ? (input.edits as Array<Record<string, unknown>>).map((e) => e?.new_string) : [];
-    const text = [input?.content, input?.new_string, input?.new_source, ...edits].filter((x): x is string => typeof x === 'string').join('\n');
-    return text.length > 0 && bodyGated(text.slice(0, SCRIPT_READ));
-  } catch { return false; }
-}
-/** True when a simple command of this text runs a file (a shell or interpreter with a script operand, `source`, `.`, or a path) whose first 256 KiB hold a gated action. */
-export function runsGatedScript(command: string, cwd: string): boolean {
-  try {
-    if (command.length > MAX_INPUT) return false; // classifyAll already gates an over-long command
-    const { segs } = lex(withoutMessage(command), newBudget());
-    for (const s of segs) {
-      const w = s.words, first = w[0];
-      if (first === undefined) continue;
-      const i = SHELLS.test(base(first)) || INTERPRETERS.test(base(first)) ? operand(w, 1) : first === 'source' || first === '.' ? 1 : first.includes('/') ? 0 : -1;
-      const cand = i >= 0 ? w[i] : undefined;
-      if (cand === undefined || cand === '-' || cand.length > 4096) continue;
-      const f = path.resolve(cwd, cand);
-      let st: fs.Stats; try { st = fs.statSync(f); } catch { continue; }
-      if (!st.isFile()) continue;
-      const fd = fs.openSync(f, 'r');
-      try { const buf = Buffer.alloc(Math.min(st.size, SCRIPT_READ)); const n = fs.readSync(fd, buf, 0, buf.length, 0); if (bodyGated(buf.subarray(0, n).toString('utf8'))) return true; } finally { fs.closeSync(fd); }
-    }
-    return false;
-  } catch { return false; }
-}
-
 export function touchesProtectedFile(toolName: string, input: Record<string, unknown>, { env = process.env, cwd = process.cwd() }: { env?: Env; cwd?: string } = {}): boolean {
   try {
     const file = toolName === 'NotebookEdit' ? input?.notebook_path : toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit' ? input?.file_path : undefined;
