@@ -50,7 +50,7 @@ test('auto asks (a hook ask is not decided by the classifier); bypassPermissions
   assert.equal(decision(o), 'allow');
   assert.match(String((o.hookSpecificOutput as { updatedInput?: { command?: string } }).updatedInput?.command), / --consent [0-9a-f]{32}$/);
   assert.equal(decision(decide(bash('plangraph setup trust jira:x # note', 'bypassPermissions'))), 'deny'); // every refusal stands in bypass
-  assert.equal(consentHook(bash('plangraph setup trust jira:x && true', 'bypassPermissions'), env), '{}'); // not one plain command: no opinion
+  assert.match(consentHook(bash('plangraph setup trust jira:x && true', 'bypassPermissions'), env), /wrapped in something else/); // not one plain command: denied with the plain form (S1)
 });
 
 test('dontAsk, no mode and an unknown mode deny with the instruction, naming the mode', () => {

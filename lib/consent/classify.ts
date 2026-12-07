@@ -218,6 +218,37 @@ export function classifyWithOrigin(command: string): Origin[] {
   } catch { return []; }
 }
 
+/**
+ * A gated command the exact-form matcher did not accept, spelled with something around it: a segment of `command` whose lexed words (never text inside one quoted word)
+ * hold the plangraph launcher, then `setup`, then (after options) `trust`, `connect`, or `doctor` with --fix and --alias, and no --help. Convenience layer only: the hook denies it
+ * with the plain form (the real refusal is the CLI's). Commands that only print or search text (echo, grep, git ...) are not it. Null when none; never throws.
+ */
+export function wrappedGate(command: string): Classification | null {
+  try {
+    if (typeof command !== 'string' || command.length > MAX_INPUT || !PLANGRAPHISH.test(command)) return null;
+    const hd = /<<-?[ \t]*['"\\]?\w[^\n]*/.exec(command); // a here-document body is text, not commands: read up to the end of the line that opens it
+    const { segs } = lex(hd ? command.slice(0, hd.index + hd[0].length) : command, newBudget());
+    for (const seg of segs) {
+      const w = seg.words, at = commandAt(w);
+      if (at >= 0 && (READERS.test(base(w[at] as string)) || /^(?:git|gh)$/.test(base(w[at] as string)))) continue;
+      const p = w.findIndex(runsPlangraph);
+      if (p < 0 || w.some((x) => x === '--help' || x === '-h')) continue;
+      const sw = w.findIndex((x, i) => i > p && x === 'setup' && w.slice(p + 1, i).every((y, k, a) => y.startsWith('-') || a[k - 1] === '--dir'));
+      if (sw < 0) continue;
+      const j = w.findIndex((x, i) => i > sw && !x.startsWith('-'));
+      const verb = j < 0 ? undefined : w[j];
+      if (verb === 'trust') { const t = w.slice(j + 1).find((x) => !x.startsWith('-')); return { kind: 'trust', ...(t && !/[$`\\]/.test(t) ? { target: canonicalTarget(t) ?? t } : {}) }; }
+      if (verb === 'connect') return { kind: 'connect' };
+      if (verb === 'doctor' && w.includes('--fix') && w.some((x) => x === '--alias' || x.startsWith('--alias='))) {
+        const a = w.findIndex((x) => x === '--alias'), eq = w.find((x) => x.startsWith('--alias='));
+        const alias = a >= 0 ? w[a + 1] : eq?.slice(8);
+        return { kind: 'approve-alias', ...(alias ? { alias } : {}) };
+      }
+    }
+    return null;
+  } catch { return null; }
+}
+
 // ---- the consent token slot ----
 const PLAIN_SHAPE_BAD = /[$`\\*?[\]{}~!\n\r]/; // expansions, globs, escapes, history, line breaks: the words the CLI gets might differ from the text
 const DQ_LITERAL = /[[\]*?{}~]/g; // literal inside double quotes; `$`, backtick, `\` and `!` still act there

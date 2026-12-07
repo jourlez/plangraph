@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { readCapped } from '../../lib/jsonl.ts';
+import { hasClaudeAncestor } from '../../lib/consent/ancestry.ts';
 import { openStore, kindFile, SRC_KINDS, GRAPH_KINDS } from '../../lib/planstore.ts';
 import { oneLine, fence } from '../../lib/sanitize.ts';
 import { buildModel } from '../../lib/model.ts';
@@ -129,7 +130,9 @@ export function consentGate(ctx: Ctx, command: string, action: string, token: un
     throw usage(`${command}: the consent token is not valid: ${typeof token !== 'string' ? 'it is not a string' : why.reason ?? 'the folder of the command cannot be resolved'}; nothing was written. Inside Claude Code, run the command again and approve the dialog: the plangraph consent hook adds a new token${invalidTail}`);
   }
   // Inside Claude Code a terminal proves nothing (a script wrapped in script(1) has a pseudo-terminal): refuse without a token, even on a TTY.
-  if (insideClaudeCode(ctx.env)) throw usage(`${command} needs your approval inside Claude Code: ask Claude to run it as a plain command so the permission dialog appears; approving the dialog adds the consent token. A command you type with ! gets no dialog: approve it in your own terminal outside Claude Code instead. Nothing was written${invalidTail}`);
+  // An agent can unset the markers and run the command under a pseudo-terminal (`env -u CLAUDECODE script -q /dev/null plangraph ...`): a terminal on stdin proves
+  // nothing while a Claude Code process is an ancestor (lib/consent/ancestry.ts). A chain that cannot be read keeps the terminal path. The real `ps` is read only on the real environment.
+  if (insideClaudeCode(ctx.env) || (ctx.stdin?.isTTY && (ctx.procs !== undefined || ctx.env === process.env) && hasClaudeAncestor(ctx.procs))) throw usage(`${command} needs your approval inside Claude Code: ask Claude to run it as a plain command so the permission dialog appears; approving the dialog adds the consent token. A command you type with ! gets no dialog: approve it in your own terminal outside Claude Code instead. Nothing was written${invalidTail}`);
   if (ctx.stdin?.isTTY) return false;
   throw usage(`${command} needs an interactive terminal on stdin or a consent token from the Claude Code dialog; nothing was written. ${elsewhere}`);
 }

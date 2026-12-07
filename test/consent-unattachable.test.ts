@@ -4,6 +4,7 @@
 // Claude Code sends on stdin) and with real bash and zsh running the command the hook rewrites. Findings of the 2.7.4 test: the beta query, written in the ways a
 // person or an agent writes it (tester: single-quoted "not valid", escaped "no dialog at all"), and the same hole for setup trust and setup doctor --fix --alias.
 import './helpers/account-home.ts';
+import { wrappedGate } from '../lib/consent/classify.ts';
 import test, { after } from 'node:test';
 import { SHELLS } from './helpers/shells.ts';
 import assert from 'node:assert/strict';
@@ -20,6 +21,13 @@ after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true 
 
 const Q = 'project = PRJ AND cf[10099] = "TEAM - Beta Unit"';
 type Out = { hookSpecificOutput?: { permissionDecision: string; permissionDecisionReason?: string; updatedInput?: { command?: string } } };
+
+// S1 (2.9.0 review): a gated command the exact-form matcher did not accept but that holds the plangraph launcher, setup and trust|connect|doctor --fix --alias as lexed words
+// (a chain, pipe, cd, env prefix) is denied with the plain form; text the lexer sees no such words in (a variable, bash -c "...", a quoted string) is still no opinion.
+function quietOrWrapped(o: Out['hookSpecificOutput'] | undefined, cmd: string, label = cmd): void {
+  if (wrappedGate(cmd) === null) { assert.equal(o, undefined, label); return; }
+  assert.equal(o?.permissionDecision, 'deny', label); assert.match(o?.permissionDecisionReason ?? '', /wrapped in something else/, label);
+}
 
 function world(extraEnv: Record<string, string> = {}, sub = '') {
   const home = tmp(), repo = tmp(), bin = path.join(home, 'bin');
@@ -83,7 +91,7 @@ for (const sh of SHELLS) {
         if (f.query) assert.equal((JSON.parse(fs.readFileSync(path.join(w.home, '.config/plangraph/jira-sites.json'), 'utf8')) as { aliases: Record<string, { jql: string }> }).aliases[alias]?.jql, Q, `${f.name}: the query reached the registry byte for byte`);
         seen.push(`${f.name}: works`);
       } else if (f.silent) {
-        assert.equal(o, undefined, `${f.name}: no opinion`);
+        quietOrWrapped(o, f.cmd(alias, w.repo), `${f.name}: no opinion or wrapped deny`);
         seen.push(`${f.name}: silent`);
       } else {
         assert.equal(o?.permissionDecision, 'deny', f.name); assert.equal(o?.updatedInput, undefined, `${f.name}: no token on a denial`);
@@ -124,7 +132,7 @@ test('the class: setup trust and setup doctor --fix --alias get the same rule (a
     // any other spelling is not one plain invocation: no opinion (the CLI refuses it without a token)
     for (const cmd of ['cd /tmp && plangraph setup trust jira:acmework.example', 'plangraph setup trust jira:acmework.example 2>&1 | tail -2', 'plangraph setup trust jira:acmework.example || true',
       'plangraph setup trust "$SITE"', 'bash -c "plangraph setup trust jira:acmework.example"', 'cd /tmp && plangraph setup doctor --fix --alias beta', 'plangraph setup doctor --fix --alias "$A"',
-      'plangraph setup connect github --repo o/r | cat', 'plangraph setup connect confluence --host a.example --space 12 && true']) assert.equal(w.hook(cmd), undefined, cmd);
+      'plangraph setup connect github --repo o/r | cat', 'plangraph setup connect confluence --host a.example --space 12 && true']) quietOrWrapped(w.hook(cmd), cmd);
     // the denial of a plain command is also the answer in a mode that cannot ask (switching mode alone would not help)
     assert.match(w.hook('plangraph setup trust', 'dontAsk')?.permissionDecisionReason ?? '', /^Denied, not asked: /);
     assert.deepEqual(w.tokens(), [], sh);
@@ -185,7 +193,7 @@ test('a command the model re-sent with the token it saw (a retry, a copy of the 
     assert.equal(second.match(/--consent/g)?.length, 1, 'one token, not two');
     assert.equal(w.shell(sh, second).status, 0, `${sh}: the retry runs`);
     // a stale token on a chain gets no opinion; a malformed one is not cut off and the plain command is still denied
-    assert.equal(w.hook(`cd /tmp && ${first}`), undefined, 'a chain is no plain command: no opinion');
+    quietOrWrapped(w.hook(`cd /tmp && ${first}`), `cd /tmp && ${first}`, 'a chain is no plain command: denied with the plain form');
     assert.equal(w.hook(`${cmd} --consent abc`)?.permissionDecision, 'deny');
     assert.deepEqual(w.tokens(), [], sh);
   }
@@ -224,7 +232,7 @@ test('a doctor --fix --alias denial names the form that stopped the token', () =
     ['plangraph setup doctor --fix --alias acme --consent abc', /cannot add its one-time approval token/],
   ];
   // pipe, semicolon, chain and variable are no plain command: no opinion
-  for (const c of ['plangraph setup doctor --fix --alias acme | head -4', 'plangraph setup doctor --fix --alias acme; echo x', 'cd /tmp && plangraph setup doctor --fix --alias acme', 'plangraph setup doctor --fix --alias "$A"']) assert.equal(w.hook(c), undefined, c);
+  for (const c of ['plangraph setup doctor --fix --alias acme | head -4', 'plangraph setup doctor --fix --alias acme; echo x', 'cd /tmp && plangraph setup doctor --fix --alias acme', 'plangraph setup doctor --fix --alias "$A"']) quietOrWrapped(w.hook(c), c);
   for (const [cmd, re] of cases) {
     const o = w.hook(cmd);
     assert.equal(o?.permissionDecision, 'deny', cmd);
