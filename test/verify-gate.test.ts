@@ -15,6 +15,12 @@ const model = (tickets: ReturnType<typeof ticket>[], schedule: Array<[string, nu
 const held = [{ key: 'T-1', kind: 'decision', owner: 'Ana', due_sprint: 1, status: 'open', text: 'x' }];
 const codes = (m: ReturnType<typeof model>, items: readonly Record<string, unknown>[] = []) => verifyPlan(m, m.sched, { items }).map((v) => v.code);
 
+test('the same open reason many times is counted once, not repeated', () => {
+  const m = model([ticket('T-1')], [['T-1', 1]]);
+  const many = Array.from({ length: 3 }, (_, i) => ({ ...held[0], text: `x${i}` }));
+  assert.equal(blockedRow(m, 'T-1', 1, { items: many })?.detail, 'open decision x3');
+});
+
 test('an open held_by item blocks the row of an open ticket in the current sprint', () => {
   const m = model([ticket('T-1')], [['T-1', 1]]);
   assert.deepEqual(verifyPlan(m, m.sched, { items: held }), [{ code: 'BLOCKED', key: 'T-1', detail: 'open decision', warn: true }]);

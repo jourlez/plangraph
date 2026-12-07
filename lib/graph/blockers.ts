@@ -105,7 +105,11 @@ export function blockedRow(model: Model, key: string, sprint: number, opts: RowO
   if (!checkedRow(model, key, sprint, opts)) return null;
   const rd = blockersOf(modelSource(model, { items: opts.items ?? [] }), key, { closed: closedStatuses(model.config), ignore: new Set<string>() });
   const why = rd.found && !rd.done ? rd.reasons.flatMap((x) => (x.code === 'VERDICT' ? [`verdict ${x.verdict}`] : x.code === 'OPEN_ITEM' ? [`open ${x.kind}`] : [])) : []; // producers still waiting are the handoff rule's business
-  return why.length ? { code: 'BLOCKED', detail: why.slice(0, 3).join(', ') + (why.length > 3 ? ` +${why.length - 3}` : '') } : null;
+  if (!why.length) return null;
+  const counts = new Map<string, number>(); // the same reason many times (a plan with 13 open constraints) reads "open sp_constraint x13", not 13 identical words
+  for (const w of why) counts.set(w, (counts.get(w) ?? 0) + 1);
+  const parts = [...counts].map(([w, n]) => (n > 1 ? `${w} x${n}` : w));
+  return { code: 'BLOCKED', detail: parts.slice(0, 3).join(', ') + (parts.length > 3 ? ` +${parts.length - 3}` : '') };
 }
 
 /** Does this row sit in a closed sprint (a row that is checked at all: not done, not frozen, sprint at or after the first)? */
