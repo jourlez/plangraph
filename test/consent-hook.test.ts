@@ -70,10 +70,10 @@ test('alias approval and connect ask too', () => {
   assert.equal(decision(c), 'ask'); assert.match(c.hookSpecificOutput?.permissionDecisionReason ?? '', /Jira site acme\.atlassian\.net under the alias acme/);
 });
 
-test('a Write into the trust directory asks; bypass denies it', () => {
+test('a Write into the trust directory is denied in every mode', () => {
   const w = (mode?: string) => JSON.stringify({ tool_name: 'Write', tool_input: { file_path: path.join(home, '.config/plangraph/trust/x.json'), content: '{}' }, cwd: '/work/r', ...(mode ? { permission_mode: mode } : {}) });
   const o = decide(w('acceptEdits'));
-  assert.equal(decision(o), 'ask'); assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /trust/);
+  assert.equal(decision(o), 'deny'); assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /trust/);
   assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /\/work\/r/);
   assert.equal(decision(decide(w('dontAsk'))), 'deny');
   assert.equal(decision(decide(w())), 'deny');
@@ -181,8 +181,8 @@ test('fix round 1, M-1: below the Node floor the consent hook prints a deny and 
   assert.equal(decision(o), 'deny'); assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /needs Node >= 26\.0/);
 });
 
-test('fix round 1, M-2: a MultiEdit into the trust directory asks', () => {
-  assert.equal(decision(decide(JSON.stringify({ tool_name: 'MultiEdit', tool_input: { file_path: path.join(home, 'cfg', 'jira-sites.json'), edits: [] }, cwd: '/w', permission_mode: 'default' }))), 'ask');
+test('fix round 1, M-2: a MultiEdit into the trust directory is denied', () => {
+  assert.equal(decision(decide(JSON.stringify({ tool_name: 'MultiEdit', tool_input: { file_path: path.join(home, 'cfg', 'jira-sites.json'), edits: [] }, cwd: '/w', permission_mode: 'default' }))), 'deny');
 });
 
 test('fix round 2, C-1: the reported slow shapes are answered through the entry command in under 2 s (asked: the protected-write check cannot read them)', () => {
@@ -205,12 +205,12 @@ test('fix round 2, C-1: the reported slow shapes are answered through the entry 
   }
 });
 
-test('fix round 3: long paths, growing variables and long Write paths answer ask through the entry command in under 2 s', () => {
+test('fix round 3: long paths, growing variables and long Write paths answer ask (Bash) or deny (Write) through the entry command in under 2 s', () => {
   const writes = [16 * 1024, 60 * 1024].map((n) => JSON.stringify({ tool_name: 'Write', tool_input: { file_path: `/tmp/${'a/'.repeat(n / 2)}x`, content: '' }, cwd: '/w', permission_mode: 'default' }));
   for (const stdin of [...SLOW_WRITES.map((c) => bash(c)), ...writes]) {
     const t = Date.now(), r = viaEntry(stdin);
     assert.equal(r.status, 0, r.stderr);
-    assert.equal(decision(JSON.parse(r.stdout) as Out), 'ask', stdin.slice(0, 60));
+    assert.equal(decision(JSON.parse(r.stdout) as Out), (JSON.parse(stdin) as { tool_name: string }).tool_name === 'Write' ? 'deny' : 'ask', stdin.slice(0, 60));
     assert.ok(Date.now() - t < 2000, `${stdin.slice(0, 60)}: ${Date.now() - t} ms (process start included)`);
   }
 });
@@ -296,3 +296,15 @@ test('final review wave 3, (b): a working-directory option of a wrapper is follo
   for (const c of ['env -C /tmp cp a b', 'sudo -D /tmp ls trust', 'env -C "$(git rev-parse --show-toplevel)" npm test']) assert.equal(consentHook(bash(c), env), '{}', c);
 });
 
+
+test('a Write or Edit to the trust file, registry or consent directory is denied in default, acceptEdits, plan and bypassPermissions', () => {
+  const files = [path.join(home, '.config/plangraph/trust/x.json'), path.join(home, 'cfg', 'jira-sites.json')];
+  for (const mode of ['default', 'acceptEdits', 'plan', 'bypassPermissions']) for (const f of files) {
+    for (const tool of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit']) {
+      const ti = tool === 'NotebookEdit' ? { notebook_path: f, new_source: 'x' } : { file_path: f, content: '{}' };
+      const o = decide(JSON.stringify({ tool_name: tool, tool_input: ti, cwd: '/work/r', permission_mode: mode }));
+      assert.equal(decision(o), 'deny', `${tool} ${mode} ${f}`);
+      assert.ok((o.hookSpecificOutput?.permissionDecisionReason ?? '').includes(f), `reason names ${f}`);
+    }
+  }
+});
