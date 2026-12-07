@@ -209,10 +209,12 @@ export function importIssues(previous: Snapshot | null | undefined, input: RawIm
     merged.set(it.key, it);
   }
   const issues = [...merged.values()].sort((a, b) => cmp(a.key, b.key));
-  const meta: SnapshotMeta = { ...(prev ? prev.meta : {}), source: 'import', imported_at: now().toISOString(), received_count: issues.length, complete: false, pull: 'import', content_hash: hash(issues) };
+  // Partial unless nothing about the set changed: a complete snapshot that only has existing issues refreshed (no new key, none dropped) is still the whole set.
+  const whole = prev !== null && prev.meta.complete === true && dropped === 0 && issues.length === prev.issues.length;
+  const meta: SnapshotMeta = { ...(prev ? prev.meta : {}), source: 'import', imported_at: now().toISOString(), received_count: issues.length, complete: whole, pull: 'import', content_hash: hash(issues) };
   const snapshot: Snapshot = { schema: SCHEMA, meta, issues };
   changedKeys.sort();
-  return { snapshot, imported, dropped, changedKeys, summary: `imported ${imported} issue(s) (changed ${changedKeys.length}, dropped ${dropped}); snapshot now ${issues.length} issues, partial, hash ${(meta.content_hash as string).slice(0, 6)}` }; // set two lines above
+  return { snapshot, imported, dropped, changedKeys, summary: `imported ${imported} issue(s) (changed ${changedKeys.length}, dropped ${dropped}); snapshot now ${issues.length} issues, ${whole ? 'complete' : 'partial'}, hash ${(meta.content_hash as string).slice(0, 6)}` }; // set two lines above
 }
 
 /** A normalized issue of a snapshot file read again: the file is the user's, so every field is checked (key of the Jira shape, text as strings, links

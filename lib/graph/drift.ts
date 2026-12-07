@@ -48,7 +48,7 @@ export function collapseSites(obs: readonly DriftObs[], sites: DriftInput['sites
 }
 /** One finding. `key` is the plan node (a ticket key) or, for an xref finding that names no ticket, `<sys>:<xid>`. `plan` is the plan side
  * (plangraph text), `ext` the observed side (untrusted tracker text: the printer fences it). */
-export interface Finding { code: DriftCode; key: string; sys: string; xid: string; plan?: string; ext?: string }
+export interface Finding { code: DriftCode; key: string; sys: string; xid: string; plan?: string; ext?: string; /** DRIFT_LINK: the plan key of the blocker, so one finding stands for one missing edge */ needs?: string }
 
 const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x);
 const parse = (x: unknown): unknown => { if (typeof x !== 'string') return x; try { return JSON.parse(x); } catch { return null; } };
@@ -111,7 +111,7 @@ export function drift(input: DriftInput): Finding[] {
   const obsKeys = new Set(inp.obs.map((o) => `${o.sys}\0${o.xid}`)), obsSys = new Set(inp.obs.map((o) => o.sys));
   const planKeysOf = matcher(inp);
   const out: Finding[] = [], seen = new Set<string>(), linkPairs = new Set<string>();
-  const push = (f: Finding): void => { const id = `${f.code}\0${f.key}\0${f.sys}\0${f.xid}`; if (!seen.has(id)) { seen.add(id); out.push(f); } };
+  const push = (f: Finding): void => { const id = `${f.code}\0${f.key}\0${f.sys}\0${f.xid}\0${f.needs ?? ''}`; if (!seen.has(id)) { seen.add(id); out.push(f); } };
   const isDone = (t: DriftTicket): boolean => t.impl_status === 'done' || closed.has(lc(t.jira_status));
 
   for (const o of inp.obs) {
@@ -151,7 +151,7 @@ export function drift(input: DriftInput): Finding[] {
           const pair = `${l.sys}\0${l.xid}\0${o.sys}\0${o.xid}`;
           if (linkPairs.has(pair)) continue;
           linkPairs.add(pair);
-          push({ code: 'DRIFT_LINK', key: b, sys: l.sys, xid: l.xid, plan: `needs ${key} missing` });
+          push({ code: 'DRIFT_LINK', key: b, sys: l.sys, xid: l.xid, plan: `${o.xid} blocks it; no needs edge to ${key}`, needs: key });
         }
       }
     }
@@ -163,5 +163,5 @@ export function drift(input: DriftInput): Finding[] {
   for (const x of inp.xrefs) if (held(x) && !found(x)) push({ code: 'XREF_ORPHAN', key: x.type === 'ticket' ? x.id : `${x.type}/${x.id}`, sys: x.sys, xid: x.xid });
   const order = new Map(DRIFT_CODES.map((c, i) => [c, i]));
   const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-  return out.sort((a, b) => (order.get(a.code) as number) - (order.get(b.code) as number) || cmp(a.key, b.key) || cmp(a.sys, b.sys) || cmp(a.xid, b.xid));
+  return out.sort((a, b) => (order.get(a.code) as number) - (order.get(b.code) as number) || cmp(a.key, b.key) || cmp(a.sys, b.sys) || cmp(a.xid, b.xid) || cmp(a.needs ?? '', b.needs ?? ''));
 }

@@ -343,7 +343,7 @@ test('importIssues: merges over the previous snapshot, keeps what a slim answer 
   const slim = importIssues(withLinks as never, [{ key: 'AB-1', fields: { status: { name: 'Done' } } }] as never);
   const kept = slim.snapshot.issues[0];
   assert.deepEqual(kept, { key: 'AB-1', summary: 'AB-1', status: 'Done', assignee: '', updated: '2026-03-01T10:00:00.000Z', resolutiondate: '', issuelinks: [{ key: 'ZZ-1', type: 'T', dir: 'in', rel: 'r' }], sprint: [{ id: 1, name: 'S1', state: 'active' }] });
-  assert.equal(slim.snapshot.meta.extra, 'kept'); assert.equal(slim.snapshot.meta.jql, 'project = AB'); assert.equal(slim.snapshot.meta.complete, false); assert.equal(slim.snapshot.meta.source, 'import');
+  assert.equal(slim.snapshot.meta.extra, 'kept'); assert.equal(slim.snapshot.meta.jql, 'project = AB'); assert.equal(slim.snapshot.meta.complete, true); /* 2.7.8: a refresh of an issue the complete snapshot holds leaves the set whole */ assert.equal(slim.snapshot.meta.source, 'import');
   assert.deepEqual(slim.changedKeys, ['AB-1']); assert.equal(slim.snapshot.issues.length, 2);
   // a present field, even empty or null, replaces; an own issuelinks replaces the known links
   const replaced = importIssues(withLinks as never, [{ key: 'AB-1', fields: { summary: '', assignee: null, issuelinks: [], updated: '2026-03-01T10:00:00.000Z' } }] as never).snapshot.issues[0];

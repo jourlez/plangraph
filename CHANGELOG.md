@@ -4,6 +4,22 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.7.8] - 2026-12-06
+
+The final retest of 2.7.7 on the real project found these gaps; all are fixed. Nothing else changed.
+
+### Fixed
+- `check --drift` reported one `DRIFT_LINK` per blocked task, however many blockers were missing: on the real project it said 1057 findings where 5356 plan edges were missing (the tracker held every one of them). It now reports one finding per missing edge, so the count is the number of edges to add. The finding names the blocker (`ECO-A blocks it; no needs edge to sp:EPIC/0`) and, in `--json`, the blocker's plan key.
+- `ingest jira import` keeps a complete snapshot complete when the issues it imports are all already in it (a refresh changes values, not the set). A new key still makes it partial, as does a dropped row.
+- `setup doctor --fix --alias NAME` on an alias already approved for the repository says so and changes nothing, instead of printing the approval question again.
+- The consent hook no longer treats prose as a gated action: an interpreter's here-document (`python3 - <<EOF`) that holds no process call, import, shell word or encoded text, only words such as `setup trust` in a changelog, gets no opinion. A body that can run a program is still asked about, and a trust-variable assignment in it is still gated.
+- `ingest drop --sys jira:LABEL` removes any label the cache holds. `ingest saved --tenant WRONG --allow-duplicate` accepted a label that is not alias-shaped (capitals), and `ingest drop` then refused it with a usage error, so the duplicate rows could not be removed. A label must still start with a letter or digit and hold only letters, digits, `_`, `.` and `-` (`jira:../x` is refused).
+
+### Changed
+- `check --drift` words a `DRIFT_LINK` as what it is: `ECO-A blocks it; no needs edge to sp:EPIC/0`. Before, `needs X missing` read as if Jira lacked the link, and on the real project it was taken for a tracker fault. The meaning is the same: the tracker holds a "blocks" link the plan has no edge for.
+- The consent hook's denial of a `setup trust`, `setup connect` or `setup doctor --fix --alias` command it cannot attach its token to now names the form that stopped it (`it has a pipe (|)`, `a semicolon`, `a chain (&& or ||)`, `a # comment`, `a variable`, `a command substitution`, `a backslash`, `$'...' quoting`, `a line break`, `an --option=value form`, `a command before plangraph`), not only the list of forms. Before, a trailing `| head` was denied with the generic list and the person had to guess which one it was.
+- `ingest repos --all` prints one closing line: `--all scanned N repositories directly under PATH; repositories outside this project get a row too, so point PATH at the folder that holds only this project's repositories` (`checked` with `--check`). Before it printed only a line per repository, and a PATH holding unrelated repositories wrote their rows into the plan without a word.
+
 ## [2.7.7] - 2026-12-06
 
 Closes what the retest of 2.7.6 on the real project found (four items that were not ready, and small gaps).

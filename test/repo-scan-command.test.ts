@@ -99,6 +99,7 @@ test('a rescan keeps the id and hand-written fields; --all scans each child repo
   const parent = path.join(BASE, `p-${n++}`); repo('web', { 'package.json': '{"name":"renamed"}' }, parent); repo('lib', { 'go.mod': 'module x/lib\n' }, parent);
   const s = run(p, ['ingest', 'repos', parent, '--all']);
   assert.equal(s.status, 0, s.stderr);
+  assert.match(s.stdout, /--all scanned 2 repositories directly under .*\/p-\d+; repositories outside this project get a row too/); // says where it looked
   const all = rows(p).trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(all.map((r) => r.id), ['repo:lib', 'repo:web']);
   const web = all[1];

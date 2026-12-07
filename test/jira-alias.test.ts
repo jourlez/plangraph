@@ -280,8 +280,12 @@ test('doctor --fix --alias work on a TTY shows the alias host and the repository
   const t = resolveTenant({ tenant: 'work' }, root, env);
   assert.deepEqual([t.alias, t.tenant, t.aliasProblem], ['work', CLOUD, null]);
   // a second approval does not duplicate the entry
-  await run(['setup', 'doctor', '--fix', '--alias', 'work'], root, env, { stdin: fakeStdin(true, `${CLOUD}\n`) });
+  const again = fakeStdin(true, `${CLOUD}\n`), twice = await run(['setup', 'doctor', '--fix', '--alias', 'work'], root, env, { stdin: again });
   assert.equal(approved(reg, root).filter((k) => k === keyOf(root)).length, 1);
+  // 2.7.8: an alias already approved here is not asked about again; the answer says so and changes nothing
+  assert.equal(twice.code, 0, twice.text); assert.equal(again.reads, 0, 'no question');
+  assert.match(twice.out.join('\n'), /alias work is already approved for the repository .*; nothing changed/);
+  assert.doesNotMatch(twice.out.join('\n'), /^approve alias work for the repository/m);
 });
 
 test('doctor --fix --alias reads one line with readLine when the terminal offers it', async () => {

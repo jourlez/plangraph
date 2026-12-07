@@ -54,3 +54,35 @@ test('repo scan --all with no repository says where it looked and to pass the pa
   const r = run(d, ['ingest', 'repos', '--all', 'empty']);
   assert.notEqual(r.status, 0); assert.match(r.stderr, /directly under empty/); assert.match(r.stderr, /pass PATH of the parent folder/);
 });
+
+// 2.7.8: a label written with --allow-duplicate under a name that is not alias-shaped (`--tenant WRONG`) can be dropped again; a path-like label is still refused.
+test('ingest drop removes a duplicate label written under a non-alias --tenant name', () => {
+  const d = repo(); jsonl(d, 'a.jsonl');
+  assert.equal(run(d, ['ingest', 'saved', '--sys', 'jira', 'a.jsonl', '--tenant', 'alpha']).status, 0);
+  assert.equal(run(d, ['ingest', 'saved', '--sys', 'jira', 'a.jsonl', '--tenant', 'WRONG', '--allow-duplicate']).status, 0);
+  const cache = path.join(d, '.plangraph/cache/jira.jsonl');
+  assert.equal(fs.readFileSync(cache, 'utf8').split('\n').filter(Boolean).length, 4);
+  const dry = run(d, ['ingest', 'drop', '--sys', 'jira:WRONG', '--dry-run']);
+  assert.equal(dry.status, 0, dry.stderr); assert.match(dry.stdout, /would drop 2 row\(s\) of jira:WRONG/);
+  assert.equal(fs.readFileSync(cache, 'utf8').split('\n').filter(Boolean).length, 4, 'a dry run writes nothing');
+  const r = run(d, ['ingest', 'drop', '--sys', 'jira:WRONG']);
+  assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /dropped 2 row\(s\) of jira:WRONG/);
+  assert.equal(fs.readFileSync(cache, 'utf8').split('\n').filter(Boolean).length, 2);
+  assert.equal(run(d, ['ingest', 'drop', '--sys', 'jira:../x']).status, 2);
+});
+
+// 2.7.8: refreshing issues a complete snapshot already holds keeps it complete (the set did not change); a new key makes it partial.
+test('importing existing issues into a complete snapshot keeps it complete; a new issue makes it partial', () => {
+  const d = repo();
+  const meta = { jql: 'project = ABC', fetched_at: '2026-11-05T00:00:00.000Z', mode: 'scoped', complete: true, pull: 'full' };
+  const row = (key: string) => ({ key, summary: `s ${key}`, status: 'To Do', assignee: '', updated: '2026-11-03T10:00:00.000+0000', resolutiondate: '', issuelinks: [] });
+  put(d, 'snap.jsonl', [JSON.stringify({ schema: 1, meta }), JSON.stringify(row('ABC-1'))].join('\n') + '\n');
+  assert.equal(run(d, ['ingest', 'jira', 'import', 'snap.jsonl', '--out', 'out.jsonl']).status, 0);
+  put(d, 'one.jsonl', JSON.stringify(issue('ABC-1')) + '\n');
+  const same = run(d, ['ingest', 'jira', 'import', 'one.jsonl', '--out', 'out.jsonl']);
+  assert.equal(same.status, 0, same.stderr); assert.match(same.stdout, /snapshot now 1 issues, complete/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(d, 'out.jsonl'), 'utf8').split('\n')[0] as string).meta.complete, true);
+  jsonl(d, 'two.jsonl');
+  const grown = run(d, ['ingest', 'jira', 'import', 'two.jsonl', '--out', 'out.jsonl']);
+  assert.equal(grown.status, 0, grown.stderr); assert.match(grown.stdout, /snapshot now 2 issues, partial/);
+});

@@ -306,6 +306,8 @@ async function approveAliasHere(ctx: Ctx, name: string, token: string | undefine
   const viaDialog = consentGate(ctx, 'doctor --fix --alias', consentAction('approve-alias', name), token, 'The user approves an alias in an interactive terminal (docs/JIRA.md, Approving an alias)');
   let host = ''; try { host = entry.base_url ? new URL(entry.base_url).host.toLowerCase() : String(entry.cloud_id || '').toLowerCase(); } catch { host = ''; }
   const expect = host || name;
+  // already approved for this repository: the token above is spent, nothing is rewritten and no question is asked again (an approval is idempotent, as `setup trust` is)
+  if (entry.repos?.includes(key)) { ctx.io.out(`alias ${name} is already approved for the repository ${oneLine(ctx.root, 200)}; nothing changed`); return true; }
   ctx.io.out(`approve alias ${name} for the repository ${oneLine(ctx.root, 200)}`);
   ctx.io.out(`alias ${name} points at ${host ? oneLine(host, 200) : '(no host: the credentials only)'}; approving lets this repository's ingest jira pull use the credentials you bound to it`);
   if (!viaDialog) {

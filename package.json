@@ -1,6 +1,6 @@
 {
   "name": "plangraph",
-  "version": "2.7.7",
+  "version": "2.7.8",
   "description": "Planning memory for AI coding agents: a dependency graph in git text, safe reassignment, provable schedules, token-minimal answers.",
   "type": "module",
   "private": true,

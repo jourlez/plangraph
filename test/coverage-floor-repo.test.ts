@@ -220,7 +220,9 @@ test('repo scan --all scans every child repository in name order and ignores the
   fs.symlinkSync(path.join(parent, 'a-lib'), path.join(parent, 'z-link'));
   const f = plan();
   assert.equal(await run(f, repoCmds, 'repo', ['scan', parent], { all: true }), 0);
-  assert.deepEqual(f.out.map((l) => l.split(':').slice(0, 2).join(':')), ['repo:a-lib', 'repo:b-svc']);
+  assert.deepEqual(f.out.slice(0, 2).map((l) => l.split(':').slice(0, 2).join(':')), ['repo:a-lib', 'repo:b-svc']);
+  assert.match(f.out[2] ?? '', /^--all scanned 2 repositories directly under /); // the closing line says where it looked
+  assert.equal(f.out.length, 3);
   assert.deepEqual(rows(f, 'repo').map((x) => x.id), ['repo:a-lib', 'repo:b-svc']);
 });
 

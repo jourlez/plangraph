@@ -65,6 +65,14 @@ test('DRIFT_LINK: tracker "T-1 blocks T-2" needs the plan edge T-2 needs T-1', (
   assert.deepEqual(codes({ ...base(), obs: [ob('T-1', {}, links)] }), ['DRIFT_LINK T-2']);
   assert.deepEqual(codes({ ...base(), edges: [{ consumer: 'T-2', producer: 'T-1' }], obs: [ob('T-1', {}, links)] }), []);
 });
+test('DRIFT_LINK: one finding per missing edge, not one per blocked task (2.7.8: a task with five blockers was reported once)', () => {
+  const i = base(), plan = (k: string) => ({ key: k, jira_status: 'To Do' });
+  i.tickets = [plan('T-1'), plan('T-2'), plan('T-3')];
+  const blocked = [{ rel: 'x-jira/blocks', sys: 'jira:acme', xid: 'T-3' }];
+  const f = drift({ ...i, obs: [ob('T-1', {}, blocked), ob('T-2', {}, blocked)] }).filter((x) => x.code === 'DRIFT_LINK');
+  assert.deepEqual(f.map((x) => `${x.key} needs ${x.needs}`), ['T-3 needs T-1', 'T-3 needs T-2']);
+  assert.deepEqual(drift({ ...i, edges: [{ consumer: 'T-3', producer: 'T-1' }], obs: [ob('T-1', {}, blocked), ob('T-2', {}, blocked)] }).filter((x) => x.code === 'DRIFT_LINK').map((x) => x.needs), ['T-2']);
+});
 test('XREF_STALE: older than stale_days only, and only for an observation that matches a plan ticket', () => {
   assert.deepEqual(codes({ ...base(), obs: [ob('T-1', {}, [], '2026-11-12')] }), []); // 14 days: not older
   assert.deepEqual(codes({ ...base(), obs: [ob('T-1', {}, [], '2026-11-11')] }), ['XREF_STALE T-1']);

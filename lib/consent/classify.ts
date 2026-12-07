@@ -219,7 +219,11 @@ function shellAlias(words: readonly string[]): boolean {
 }
 /** A here-document fed to an interpreter (`python3 - <<EOF`, `node <<EOF`, `awk -f /dev/stdin <<EOF`): its body is code in another language. */
 const heredocCode = (s: Seg): boolean => s.redirs.some((r) => r.op === '<<' || r.op === '<<-') && INTERPRETERS.test(base(s.words[commandAt(s.words)] ?? ''));
-const inlineFindings = (c: string): Classification[] => { const m = TRUST_ENV_INLINE.exec(c); return [...gatedInline(c), ...(m ? [{ kind: 'trust' as const, env: (m[1] ?? m[2]) as string }] : [])]; };
+/** Whether the text of an interpreter's here-document holds anything that can start a program or load plangraph in process (a process API of Python, Node, Perl, Ruby, awk, Deno or Bun, a shell word, a backtick or `$(`, an import or require, plangraph's entry file). A body with none of these only holds words: prose that names `setup trust` (a changelog, a commit text) cannot run it and is not a gated action. Anything unclear keeps the old, closed answer. */
+const PROGRAM_RUNNER = /subprocess|os\.(?:system|exec|popen|spawn|posix_spawn)|popen|Popen|\bexec|\bspawn|\bsystem\b|child_process|\beval\b|__import__|importlib|runpy|ctypes|\bpty\b|\brequire\s*\(|\bimport\s*\(|\bimport\s[^\n]*\bfrom\b|\bimport\s+['"]|entry\.js|Deno\.|Bun\.|`|\$\(|\b(?:sh|bash|zsh|dash|ksh|fish|env|expect)\b|\\x[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}|chr\s*\(|fromCharCode|base64|b64|atob|decode\s*\(/;
+const canRunProgram = (src: string): boolean => PROGRAM_RUNNER.test(src);
+const trustEnvInline = (c: string): Classification[] => { const m = TRUST_ENV_INLINE.exec(c); return m ? [{ kind: 'trust' as const, env: (m[1] ?? m[2]) as string }] : []; };
+const inlineFindings = (c: string): Classification[] => [...gatedInline(c), ...trustEnvInline(c)];
 
 /** The variants of a simple command whose expanding words are all `$NAME` or `${NAME}` of a loop over literal words (`for c in a b; do plangraph $c; done`): one per value, the expansion replaced by the word.
  * Null when some expanding word is anything else (an unknown variable, `${X:-y}`, a glued `a$c`), or the combinations pass 64: the command is then judged as it stands. */
@@ -258,7 +262,7 @@ function walk(src: string, depth: number, budget: Budget, whole = src): Origin[]
     if (e !== null) out.push({ kind: 'trust', env: e });
     for (const c of innerCommands(s.words, budget)) out.push(...(/^\s*["']?\$/.test(c) ? [UNSURE] : walk(c, depth + 1, budget, whole)));
     for (const c of inlineCode(s.words)) out.push(...inlineFindings(c));
-    if (heredocCode(s)) out.push(...inlineFindings(src)); // `python3 - <<EOF`: its body is code, and the lines below are matched by pattern too
+    if (heredocCode(s)) out.push(...(canRunProgram(src) ? inlineFindings(src) : trustEnvInline(src))); // `python3 - <<EOF`: its body is code, and the lines below are matched by pattern too
   }
   for (const c of nested) out.push(...walk(c, depth + 1, budget, whole));
   return out;

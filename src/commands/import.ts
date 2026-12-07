@@ -10,7 +10,6 @@ import { isoDay } from '../../lib/clock.ts';
 import { assertInside, writeAtomicSafe } from '../../lib/fsafe.ts';
 import { canonFile } from '../../lib/store.ts';
 import { PlangraphError } from '../errors.ts';
-import { isAliasName } from '../jira-tenant.ts';
 import { aliasSites, dataError, needBrain, precheckTargets, readJiraInput, readJsonInput, refuseWrite, usage } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -139,7 +138,8 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
 async function dropCmd(ctx: Ctx, args: Args<{ sys?: string; 'dry-run'?: boolean }>): Promise<number> {
   const { OBS_COLUMNS, obsProblem } = await import('../../lib/graph/provider.ts');
   const label = args.values.sys ?? '', alias = label.slice(5);
-  if (!label.startsWith('jira:') || !isAliasName(alias)) throw usage('usage: plangraph ingest drop --sys jira:ALIAS (the label of one Jira alias, as the cache and `check --drift` name it)');
+  // any label `ingest saved --tenant X --allow-duplicate` can have written is droppable, not only an alias-shaped one (`--tenant WRONG` left a label that could not be removed)
+  if (!label.startsWith('jira:') || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(alias)) throw usage('usage: plangraph ingest drop --sys jira:ALIAS (the label of one Jira alias, as the cache and `check --drift` name it)');
   needBrain(ctx);
   const cfgTenant = (ctx.config() as { jira?: { tenant?: unknown } }).jira?.tenant;
   if (cfgTenant === alias) throw new PlangraphError('REFUSED', `${ident(label, 80)} is the alias jira.tenant names, the one in force: dropping it would empty the cache this repository reads`, { hint: 'drop the old label instead, or change jira.tenant first' });

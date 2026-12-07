@@ -144,6 +144,7 @@ async function repo(ctx: Ctx, args: Args<Opts>): Promise<number> {
     rows.set(id, mergeRow(old, { ...row, scanned_at: day }));
     ctx.io.out(`${id}: scanned (fp ${String(row.fp).slice(0, 8)})`);
   }
+  if (args.values.all) ctx.io.out(`--all ${check ? 'checked' : 'scanned'} ${dirs.length} repositor${dirs.length === 1 ? 'y' : 'ies'} directly under ${oneLine(base, 200)}; repositories outside this project get a row too, so point PATH at the folder that holds only this project's repositories`);
   if (check) return drift ? 1 : 0;
   store.writeKind('repo', [...rows.values()], { precheck: true });
   return 0;

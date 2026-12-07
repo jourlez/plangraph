@@ -493,7 +493,7 @@
     "schema": 1,
     "meta": {
      "jql": "p",
-     "complete": false,
+     "complete": true,
      "source": "import",
      "imported_at": "2026-05-01T12:00:00.000Z",
      "received_count": 1,
@@ -517,7 +517,7 @@
    "imported": 1,
    "dropped": 0,
    "changedKeys": [],
-   "summary": "imported 1 issue(s) (changed 0, dropped 0); snapshot now 1 issues, partial, hash fef1e8"
+   "summary": "imported 1 issue(s) (changed 0, dropped 0); snapshot now 1 issues, complete, hash fef1e8"
   },
   {
    "snapshot": {

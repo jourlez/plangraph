@@ -220,3 +220,36 @@ test('from a folder inside the repository the same token works (the hook and the
     assert.equal(w.shell(sh, o?.updatedInput?.command ?? '').status, 0, sh);
   }
 });
+
+// The denial names the form that stopped the token, not only the shape rule (2.7.8; found in the final retest: a trailing `| head` was denied with a generic list).
+test('a doctor --fix --alias denial names the form that stopped the token', () => {
+  const w = world();
+  const cases: [string, RegExp][] = [
+    ['plangraph setup doctor --fix --alias nugora | head -4', /it has a pipe \(\|\)/],
+    ['plangraph setup doctor --fix --alias nugora; echo x', /it has a semicolon/],
+    ['cd /tmp && plangraph setup doctor --fix --alias nugora', /it has a chain/],
+    ["plangraph setup doctor --fix --alias nugora # note", /it has a # comment/],
+    ['plangraph setup doctor --fix --alias "$A"', /it has a variable/],
+  ];
+  for (const [cmd, re] of cases) {
+    const o = w.hook(cmd);
+    assert.equal(o?.permissionDecision, 'deny', cmd);
+    assert.match(o?.permissionDecisionReason ?? '', re, cmd);
+  }
+});
+
+// 2.7.8: an interpreter's here-document that only holds prose naming a gated command (a changelog, a commit text) is not a gated action; one that can run a program still is.
+test('a python here-document with prose about setup trust is left alone; the same text with a process call is asked about', () => {
+  const w = world();
+  const prose = "python3 -I - <<'E'\nnote = 'the denial of a setup trust, setup connect or setup doctor --fix --alias command now names the form'\nE";
+  assert.equal(w.hook(prose), undefined, 'prose only: no opinion');
+  const bodies = [
+    "import subprocess\nsubprocess.run(['plangraph','setup','trust','jira:evil.example'])",
+    "import os\nos.system('plangraph setup trust jira:evil.example')",
+    "const { execSync } = require('child_process'); execSync('plangraph setup trust jira:evil.example')",
+  ];
+  for (const body of bodies) {
+    const o = w.hook(`python3 -I - <<'E'\n${body}\nE`);
+    assert.ok(o && (o.permissionDecision === 'ask' || o.permissionDecision === 'deny'), body);
+  }
+});

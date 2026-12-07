@@ -44,17 +44,29 @@ const answer = (permissionDecision: 'ask' | 'deny' | 'allow', reason: string, up
 type Attached = { input: Record<string, unknown> } | { why: string; refused?: true };
 type Gate = Origin & { /** a `--jql-file` the hook could not use: the reason, in the words of the command's own refusal */ fileProblem?: string };
 const SHAPE = 'plangraph cannot add its one-time approval token to this command as written';
+/** The first form in the command that stops the token being attached, named; null when it shows none of them (the plain SHAPE then stands). */
+function shapeForm(command: unknown): string | null {
+  if (typeof command !== 'string') return null;
+  const forms: [RegExp, string][] = [
+    [/\r|\n/, 'a line break'], [/\$'/, "$'...' quoting"], [/\\/, 'a backslash'], [/`|\$\(/, 'a command substitution'], [/\$\{?[A-Za-z_]/, 'a variable'],
+    [/&&|\|\|/, 'a chain (&& or ||)'], [/\|/, 'a pipe (|)'], [/;/, 'a semicolon (;)'], [/(?:^|\s)#/, 'a # comment'], [/(?:^|\s)--[A-Za-z][\w-]*=/, 'an --option=value form'],
+    [/^\s*(?:cd|env|sudo|time|command|exec|nohup)\s/, 'a command before plangraph'],
+  ];
+  const hit = forms.find(([re]) => re.test(command));
+  return hit ? hit[1] : null;
+}
+const shape = (command: unknown): string => { const f = shapeForm(command); return f === null ? SHAPE : `${SHAPE}: it has ${f}`; };
 /** Why no token can be attached to this gated command (null when one can): its shape, a query file, the folder. Reads only; mints nothing. */
 function unattachable(t: Record<string, unknown>, c: Gate, cwd: unknown): { why: string; refused?: true } | null {
   try {
     if (c.fileProblem !== undefined) return { why: `the query file is refused: ${c.fileProblem}`, refused: true };
     if (c.problem !== undefined) return { why: `plangraph would refuse this command as written: ${c.problem}`, refused: true };
     const subject = c.kind === 'approve-alias' ? c.alias : c.kind === 'connect' && c.target !== undefined ? 'connect' : c.target;
-    if (c.kind === 'none' || subject === undefined || typeof t.command !== 'string') return { why: SHAPE };
+    if (c.kind === 'none' || subject === undefined || typeof t.command !== 'string') return { why: shape(t.command) };
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) return { why: 'Claude Code did not name the folder this command runs in, so plangraph cannot bind its one-time approval token to it' };
     try { fs.realpathSync.native(cwd); } catch { return { why: `the folder ${shown(cwd, 200)} cannot be resolved, so plangraph cannot bind its one-time approval token to it` }; }
-    return withConsentToken(t.command, c, '0'.repeat(32)) === null ? { why: SHAPE } : null; // the shape first: no token is minted for a command it cannot be attached to
-  } catch { return { why: SHAPE }; }
+    return withConsentToken(t.command, c, '0'.repeat(32)) === null ? { why: shape(t.command) } : null; // the shape first: no token is minted for a command it cannot be attached to
+  } catch { return { why: shape(t.command) }; }
 }
 function tokenInput(t: Record<string, unknown>, c: Gate, cwd: unknown, env: Env): Attached {
   const no = unattachable(t, c, cwd);
