@@ -3,7 +3,8 @@
 // is written. Tracker text (the real assignee, status, sprint) is untrusted and is printed inside a fence, never on a finding line.
 import { ident, oneLine } from '../../lib/sanitize.ts';
 import { PlangraphError } from '../errors.ts';
-import { aliasSites, fenceBlock, identityMapOf, usage, verbose } from './shared.ts';
+import { aliasSites, fenceBlock, identityMapOf, needBrain, usage, verbose } from './shared.ts';
+import { openStore } from '../../lib/planstore.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -90,7 +91,35 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   return 1; // a drift finding is a negative answer: exit 1
 }
 
+/** `record link needs --from-tracker [--write]`: adopt the tracker's "A blocks B" links as plan edges (`B needs A`, kind `tracker_blocks`) for every pair `check --drift` reports
+ *  as a DRIFT_LINK. The tracker stays the source of those dependencies; the edges are ordinary rows of edges.jsonl, so `check`, `try` and the solver see them. A dry run unless --write. */
+async function linkNeeds(ctx: Ctx, args: Args<{ 'from-tracker'?: boolean; write?: boolean }>): Promise<number> {
+  if (!args.values['from-tracker']) throw usage('usage: plangraph record link needs --from-tracker [--write]');
+  needBrain(ctx);
+  const { drift } = await import('../../lib/graph/drift.ts');
+  const found = drift(await driftInput(ctx)).filter((f) => f.code === 'DRIFT_LINK' && f.needs !== undefined);
+  const rows = found.map((f) => {
+    const xid = /^([A-Za-z0-9][A-Za-z0-9_.:-]{0,40}) blocks it/.exec(f.plan ?? '')?.[1];
+    return { consumer: f.key, producer: f.needs as string, kind: 'tracker_blocks', note: xid ? `${xid} blocks this in the tracker` : 'blocked in the tracker' };
+  });
+  if (!rows.length) { ctx.io.out('no tracker link is missing from the plan, nothing to add'); ctx.io.data?.({ missing: 0, written: 0 }, { next: [] }); return 0; }
+  const people = new Set(rows.map((r) => r.consumer));
+  const head = `${rows.length} plan edge(s) missing for ${people.size} task(s): the tracker holds a "blocks" link for each`;
+  for (const r of rows.slice(0, 10)) ctx.io.out(`${oneLine(r.consumer, 120)} needs ${oneLine(r.producer, 120)} (${oneLine(r.note, 80)})`);
+  if (rows.length > 10) ctx.io.out(`... and ${rows.length - 10} more`);
+  if (!args.values.write) { ctx.io.out(`${head}; dry run, nothing written; add --write to record them as edges of kind tracker_blocks`); ctx.io.data?.({ missing: rows.length, written: 0 }, { next: [] }); return 0; }
+  const store = openStore(ctx);
+  store.addRows('edge', rows, { precheck: true });
+  ctx.io.out(`${head}; wrote ${rows.length} edge(s) of kind tracker_blocks; run plangraph maintain build, then plangraph check`);
+  ctx.io.data?.({ missing: rows.length, written: rows.length }, { next: ['plangraph maintain build'] });
+  return 0;
+}
+
 export const commands: CommandMap = {
+  needs: {
+    run: linkNeeds as never, positionals: [0, 0], writes: 'text', guard: 'soft', options: { 'from-tracker': { type: 'boolean' }, write: { type: 'boolean' } },
+    summary: '--from-tracker [--write]: record the tracker\'s "A blocks B" links the plan lacks as plan edges (B needs A, kind tracker_blocks); a dry run unless --write',
+  },
   sync: {
     run: sync as never, positionals: [0, 0], writes: 'none', guard: 'strict', options: { plan: { type: 'boolean' } },
     summary: '--plan: read-only drift report between the plan files and the observation cache (DRIFT_ASSIGNEE, DRIFT_SPRINT, DRIFT_DONE, DRIFT_OPEN, DRIFT_LINK, XREF_STALE, XREF_ORPHAN; TRACKER_ONLY is a summary line, not a finding) with a tracker push list; exits 1 when any finding exists; config.graph.stale_days (default 14)',

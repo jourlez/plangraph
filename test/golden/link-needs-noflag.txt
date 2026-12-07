@@ -1,0 +1,6 @@
+$ plangraph record link needs
+exit: 2
+--- stdout
+--- stderr
+error: usage: plangraph record link needs --from-tracker [--write]
+try: plangraph explain record link needs

@@ -14,12 +14,14 @@ only the work that must sit in sprints `first_sprint` and later.
 ```
 bin/plangraph-solve-run --out schedule.json [--end 14] [--time 400] [--workers 8] [--seed 1] [--deterministic]
                     [--baseline current|v2|<archive>] [--freeze K1,K2] [--freeze-file f.json] [--jsonl-dir DIR] [--no-reduce] [--balance]
-                    [--lns] [--decompose] [--verbose]
+                    [--lns] [--decompose] [--default-sp N|epic-median] [--verbose]
 plangraph maintain schedule schedule.json <archive-name>
 ```
 
 `plangraph maintain schedule` refuses (exit 4, nothing written) a schedule that moves or drops a frozen ticket of the current plan (docs/CONTRACT.md,
 Frozen history); `plangraph check --independent schedule.json` names each one as `FROZEN_MOVED`.
+
+`--default-sp N|epic-median` sizes the tickets that have no `sp` (otherwise the run refuses with `MODEL_INVALID: every ticket needs an sp`): `N` gives each of them N points, `epic-median` the median of the sized tickets of its epic (of all sized tickets when the epic has none). The estimates live in memory only; the plan is not changed. The result says so: the meta file gets `estimated_sp` (`mode`, `tickets`, the first 20 `keys`, `total_sp`) and the status line ends with `[N ticket(s) had no sp and were sized by --default-sp ...: P points in all, provisional]`. A schedule built this way rests on guesses: size the tickets for real before you rely on its dates.
 
 `--jsonl-dir DIR` reads `tickets.jsonl edges.jsonl schedule.jsonl sprints.jsonl config.json` directly (no SQLite). `plangraph maintain build` (and `export`) writes exactly such a directory, derived and git-ignored, to `<plan dir>/cache/solver-input/` (v1-shaped canonical files, the schedule of the current version, `open-items.jsonl`, and a copy of `config.json`); `--jsonl-dir <plan dir>` uses it when the directory holds no `tickets.jsonl` of its own. Without it the solver reads
 `plangraph.sqlite` and `config.json` from the plan dir (as before). `--end 0` and `--time 0` are real values.

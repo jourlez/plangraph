@@ -73,6 +73,12 @@ test('DRIFT_LINK: one finding per missing edge, not one per blocked task (2.7.8:
   assert.deepEqual(f.map((x) => `${x.key} needs ${x.needs}`), ['T-3 needs T-1', 'T-3 needs T-2']);
   assert.deepEqual(drift({ ...i, edges: [{ consumer: 'T-3', producer: 'T-1' }], obs: [ob('T-1', {}, blocked), ob('T-2', {}, blocked)] }).filter((x) => x.code === 'DRIFT_LINK').map((x) => x.needs), ['T-2']);
 });
+test('DRIFT_LINK: a finished task is not reported (its tracker blockers no longer hold it, and an edge would make a past sprint infeasible)', () => {
+  const i = base();
+  i.tickets = [{ key: 'T-1', jira_status: 'To Do' }, { key: 'T-2', jira_status: 'To Do' }, { key: 'T-3', jira_status: 'Done' }];
+  const blocked = [{ rel: 'x-jira/blocks', sys: 'jira:acme', xid: 'T-3' }, { rel: 'x-jira/blocks', sys: 'jira:acme', xid: 'T-2' }];
+  assert.deepEqual(drift({ ...i, obs: [ob('T-1', {}, blocked)] }).filter((x) => x.code === 'DRIFT_LINK').map((x) => `${x.key} needs ${x.needs}`), ['T-2 needs T-1']);
+});
 test('XREF_STALE: older than stale_days only, and only for an observation that matches a plan ticket', () => {
   assert.deepEqual(codes({ ...base(), obs: [ob('T-1', {}, [], '2026-11-12')] }), []); // 14 days: not older
   assert.deepEqual(codes({ ...base(), obs: [ob('T-1', {}, [], '2026-11-11')] }), ['XREF_STALE T-1']);
@@ -142,4 +148,31 @@ test('one issue held under two labels of one site is one drift finding; labels o
   assert.equal(drift({ ...planned, sites: { eco: 'host:a.example.net', acme: 'host:b.example.net' } }).length, 2, 'different sites');
   assert.equal(drift({ ...planned, sites: { eco: 'host:a.example.net' } }).length, 2, 'an alias with no site is its own');
   assert.equal(collapseSites(planned.obs, same).copies, 1);
+});
+
+// record link needs --from-tracker: the tracker's "blocks" links become plan edges, a dry run first, and drift is then clean.
+test('record link needs --from-tracker: dry run lists, --write adds edges of kind tracker_blocks, a second run adds nothing, drift is clean', () => {
+  const d = path.join(BASE, 'needs'); fs.mkdirSync(d); execFileSync('git', ['init', '-q'], { cwd: d, env: env() });
+  assert.equal(run(d, ['setup', 'init']).status, 0);
+  const b = path.join(d, '.plangraph');
+  fs.writeFileSync(path.join(b, 'tickets.jsonl'), jl([{ key: 'T-1', sp: 1 }, { key: 'T-2', sp: 1 }, { key: 'T-3', sp: 1 }]));
+  fs.writeFileSync(path.join(b, 'schedule.jsonl'), jl([{ version: 'current', key: 'T-1', owner: 'Ana', sprint: 1 }, { version: 'current', key: 'T-2', owner: 'Ana', sprint: 2 }, { version: 'current', key: 'T-3', owner: 'Ana', sprint: 3 }]));
+  fs.mkdirSync(path.join(b, 'cache'));
+  const blocks = (xid: string) => ({ rel: 'x-jira/blocks', sys: 'jira:acme', xid });
+  const row = (xid: string, links: object[]) => ({ sys: 'jira:acme', xid, type: 'ticket', fields: {}, links, fp: '0123456789abcdef', seen: '2026-11-25' });
+  fs.writeFileSync(path.join(b, 'cache/jira.jsonl'), jl([row('T-1', [blocks('T-3')]), row('T-2', [blocks('T-3')]), row('T-3', [])]));
+  adoptPlanDir(b);
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
+  const drift = run(d, ['check', '--drift']);
+  assert.match(drift.stdout, /2 drift finding\(s\): DRIFT_LINK 2/); // one finding per missing edge
+  const dry = run(d, ['record', 'link', 'needs', '--from-tracker']);
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.match(dry.stdout, /T-3 needs T-1 \(T-1 blocks this in the tracker\)/); assert.match(dry.stdout, /2 plan edge\(s\) missing for 1 task\(s\).*dry run, nothing written/);
+  assert.equal(fs.existsSync(path.join(b, 'edges.jsonl')) && fs.readFileSync(path.join(b, 'edges.jsonl'), 'utf8').includes('tracker_blocks'), false, 'a dry run writes nothing');
+  assert.equal(run(d, ['record', 'link', 'needs']).status, 2); // --from-tracker is required
+  const w = run(d, ['record', 'link', 'needs', '--from-tracker', '--write']);
+  assert.equal(w.status, 0, w.stderr); assert.match(w.stdout, /wrote 2 edge\(s\) of kind tracker_blocks/);
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
+  assert.match(run(d, ['check', '--drift']).stdout, /no drift/);
+  assert.match(run(d, ['record', 'link', 'needs', '--from-tracker']).stdout, /no tracker link is missing from the plan, nothing to add/);
 });

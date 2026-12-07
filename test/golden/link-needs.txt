@@ -1,0 +1,5 @@
+$ plangraph record link needs --from-tracker
+exit: 0
+--- stdout
+no tracker link is missing from the plan, nothing to add
+--- stderr

@@ -371,6 +371,31 @@ def over(load, cap, nd):
     return load > cap or (nd and load == cap)
 
 
+def size_missing(mode, tickets, unsized, pr):
+    """--default-sp: give each ticket without an sp a provisional one, in memory only. `N` is a fixed number of points; `epic-median` is the median
+    of the sized tickets of the ticket's epic, else of all sized tickets. Returns the tickets with the estimates filled (copies; the input is not changed)."""
+    def median(vals):
+        v = sorted(vals); m = len(v) // 2
+        return v[m] if len(v) % 2 else (v[m - 1] + v[m]) / 2
+    sized = [t for t in tickets if 'sp' in t and t['sp'] is not None]
+    if mode == 'epic-median':
+        by_epic = {}
+        for t in sized: by_epic.setdefault(t.get('epic'), []).append(dec(t['sp']))
+        every = [dec(t['sp']) for t in sized]
+        if not every: raise invalid('--default-sp epic-median needs at least one ticket with an sp')
+        fill = {id(t): median(by_epic.get(t.get('epic')) or every) for t in unsized}
+    else:
+        d = dec(mode)
+        if d < 0: raise invalid('--default-sp must be N (0 or more) or epic-median')
+        fill = {id(t): d for t in unsized}
+    out = []
+    for t in tickets:
+        if id(t) in fill: u = dict(t); u['sp'] = format(fill[id(t)].normalize(), 'f'); out.append(u)
+        else: out.append(t)
+    pr.estimated = {'mode': mode, 'tickets': len(unsized), 'keys': sorted(t['key'] for t in unsized)[:20], 'total_sp': format(sum(fill.values(), Decimal(0)).normalize(), 'f')}
+    return out
+
+
 def prepare(a, tickets, edges_raw, sched, cfg):
     pr = Problem(); pr.cfg = cfg
     tickets = sorted(tickets, key=lambda t: t['key'])
@@ -378,7 +403,11 @@ def prepare(a, tickets, edges_raw, sched, cfg):
     if n == 0: raise invalid('no tickets in the plan')
     if len(set(pr.T)) != n: raise invalid('duplicate ticket keys')
     ix = {k: i for i, k in enumerate(pr.T)}; pr.ix = ix
-    if any('sp' not in t or t['sp'] is None for t in tickets): raise invalid('every ticket needs an sp (story points)')
+    pr.estimated = None
+    unsized = [t for t in tickets if 'sp' not in t or t['sp'] is None]
+    if unsized and getattr(a, 'default_sp', None):
+        tickets = size_missing(a.default_sp, tickets, unsized, pr)
+    if any('sp' not in t or t['sp'] is None for t in tickets): raise invalid('every ticket needs an sp (story points); pass --default-sp N or --default-sp epic-median to size the ' + str(len(unsized)) + ' that have none')
     spd = [dec(t['sp']) for t in tickets]
     if any(d < 0 for d in spd): raise invalid('negative story points')
     caps = cfg.get('caps', {})
@@ -1347,6 +1376,7 @@ def main(argv=None):
     ap.add_argument('--balance', action='store_true', help='when minimize_load_of is unset, minimise the peak person-sprint load')
     ap.add_argument('--lns', action='store_true', help='after the stages, re-solve a seeded random 20%% of the tickets with the rest fixed, in rounds')
     ap.add_argument('--decompose', action='store_true', help='after the stages, re-solve each connected component of the link graph with the rest fixed')
+    ap.add_argument('--default-sp', metavar='N|epic-median', help='size tickets that have no sp: N points each, or the median of the sized tickets of the same epic (all sized tickets when the epic has none); in memory only, the plan is not changed, and the result says how many were estimated')
     ap.add_argument('--repair', metavar='KEY', help='repair mode: the ticket a whatif move places (needs --repair-to and --repair-sprint)')
     ap.add_argument('--repair-to', metavar='OWNER'); ap.add_argument('--repair-sprint', type=int)
     ap.add_argument('--repair-owner-change', action='store_true', help='repair mode: the freed tickets may change owner (default: they keep it)')
@@ -1376,6 +1406,7 @@ def main(argv=None):
     meta = {'ortools_version': ortools.__version__, 'seed': a.seed, 'workers': 1 if a.deterministic else a.workers, 'deterministic': a.deterministic, 'time_limit': total,
             'input_hash': pr.input_hash, 'baseline': pr.baseline_name, 'target_end': pr.target, 'time_budget': total, 'frozen': len(pr.frozen),
             'tickets': pr.n, 'people': pr.P}
+    if pr.estimated: meta['estimated_sp'] = pr.estimated   # also in every anytime write
     if clamped: meta['clamped'] = clamped
     if a.lns: meta['lns'] = True
     if a.decompose: meta['decompose'] = True
@@ -1429,6 +1460,9 @@ def main(argv=None):
             line = f"{lead}: ends sprint {mt['end_sprint']} (target {pr.target}{'' if meta['target_met'] else ', MISSED'}), owner changes {mt['owner_changes']} vs {pr.baseline_name}, shortfall {mt['shortfall']} SP"
             if explanation and not meta['target_met']: line += f"; to end by {pr.target}: {explain_text(explanation)}"
     meta['explanation'] = explanation
+    if pr.estimated:
+        meta['estimated_sp'] = pr.estimated
+        line += f" [{pr.estimated['tickets']} ticket(s) had no sp and were sized by --default-sp {pr.estimated['mode']}: {pr.estimated['total_sp']} points in all, provisional]"
     if not a.deterministic: meta['wall_s'] = round(time.time() - t_start, 3)
     with WRITE_LOCK:   # the final schedule and its meta as one unit for the parent watchdog
         if best is None:

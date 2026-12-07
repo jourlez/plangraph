@@ -148,6 +148,7 @@ export function drift(input: DriftInput): Finding[] {
         // split parts of one tracker issue share its key: one finding per (blocked tracker key, blocker tracker key), not one per part
         for (const b of planKeysOf(l.sys, l.xid)) {
           if (b === key || edges.has(`${b}\0${key}`)) continue;
+          const blocked = tickets.get(b); if (blocked !== undefined && isDone(blocked)) continue; // a finished task is not held by what blocks it in the tracker: an edge would only make a past sprint infeasible
           const pair = `${l.sys}\0${l.xid}\0${o.sys}\0${o.xid}`;
           if (linkPairs.has(pair)) continue;
           linkPairs.add(pair);

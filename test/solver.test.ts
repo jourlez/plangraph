@@ -1103,3 +1103,30 @@ for (const [name, plant] of [['a committed .venv/bin/python', 'venv'], ['the int
     assert.deepEqual(h.markers, [], `planted interpreter ran (status ${h.status}): ${h.stderr.slice(-400)}`);
   });
 }
+
+// --default-sp: tickets without an sp are sized in memory (a fixed N, or the median of their epic), the result says how many, and without the option they still refuse.
+test('--default-sp sizes unsized tickets (N and epic-median), reports them in the meta, and the plan stays as it was', { skip: SKIP, timeout: T_MEDIUM }, () => {
+  const p = plan({ n: 8, seed: 3 });
+  const keys = p.tickets.map((t) => t.key);
+  const epicOf = (i: number) => (i < 4 ? 'sp:a' : 'sp:b');
+  p.tickets.forEach((t, i) => { (t as { epic?: string }).epic = epicOf(i); });
+  const sized = p.tickets.map((t) => ({ ...t }));
+  const blank = [keys[0] as string, keys[5] as string];
+  for (const t of p.tickets) if (blank.includes(t.key)) delete (t as { sp?: number }).sp;
+  const none = solve(p);
+  assert.equal(none.code, 2, none.stdout);
+  assert.match(none.stdout, /every ticket needs an sp.*--default-sp N or --default-sp epic-median to size the 2 that have none/);
+  const fixed = solve(p, ['--default-sp', '3']);
+  assert.equal(fixed.code, 0, fixed.stdout + fixed.stderr);
+  assert.deepEqual((fixed.meta as unknown as { estimated_sp: { mode: string; tickets: number; keys: string[]; total_sp: string } }).estimated_sp, { mode: '3', tickets: 2, keys: [...blank].sort(), total_sp: '6' });
+  assert.match(fixed.stdout, /2 ticket\(s\) had no sp and were sized by --default-sp 3: 6 points in all, provisional/);
+  const med = solve(p, ['--default-sp', 'epic-median']);
+  assert.equal(med.code, 0, med.stdout + med.stderr);
+  const want = (epic: string) => { const v = sized.filter((t, i) => epicOf(i) === epic && !blank.includes(t.key)).map((t) => t.sp).sort((a, b) => a - b); const m = Math.floor(v.length / 2); return v.length % 2 ? (v[m] as number) : ((v[m - 1] as number) + (v[m] as number)) / 2; };
+  const total = want('sp:a') + want('sp:b');
+  assert.equal(Number((med.meta as unknown as { estimated_sp: { total_sp: string } }).estimated_sp.total_sp), total);
+  assert.equal(solve(p, ['--default-sp', '-1']).code, 2);
+  assert.equal(solve(p, ['--default-sp', 'banana']).code, 2);
+  assert.equal(solve(sizedPlan(sized, p)).meta?.estimated_sp, undefined, 'a fully sized plan has no estimate in its meta');
+});
+function sizedPlan(sized: Plan['tickets'], p: Plan): Plan { return { ...p, tickets: sized }; }

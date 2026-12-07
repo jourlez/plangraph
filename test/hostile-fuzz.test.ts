@@ -133,7 +133,7 @@ const SHAPES = {
   'ingest fetch': [[]], 'ingest repos': [[], ['--check'], ['--all']],
   'ingest drop': [['--sys', 'jira:work'], ['--sys', 'jira:../x'], ['--sys', 'jira:']],
   'ingest saved': [['--sys', 'generic', 'batch.json'], ['--sys', 'jira', 'issue.json', '--tenant', 'work'], ['--sys', 'sp', 'docs/superpowers/plans/2026-11-20-widget-export.md']],
-  'record link plan': [['H-1', 'docs/plan.md']], 'record link repo': [[]], 'record link person': [['jira:u1', 'Nobody'], ['jira:u1', 'Ana']],
+  'record link plan': [['H-1', 'docs/plan.md']], 'record link repo': [[]], 'record link needs': [[], ['--from-tracker']], 'record link person': [['jira:u1', 'Nobody'], ['jira:u1', 'Ana']],
   'record open-item': [['--write'], ['--close', 'H-2', OIKIND], ['--register', 'H-1', 'newkind', '--owner', M('regowner'), '--text', M('regtext')], ['--findings', 'f.jsonl']],
   'record learning': [['--from-wolf', RULE_TEXT], ['--from-wolf', '@handle']], 'record fingerprints': [[], [SAFE_REFS], [SAFE_REFS, 'H-1']],
   'record repair': [['H-1', '--sprint', '2', '--slip']], 'record history': [[], ['--write', '--overwrite'], ['--from', 'flow'], ['--from', M('src')]], 'record schedule tracker': [[], ['--write', '--sp', '--status'], ['--sys', 'jira:x', '--overwrite-owner', '--overwrite-sprint']],

@@ -4,6 +4,14 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-07
+
+Two features that any project needs when its tracker and its plan have grown apart, so nobody has to script them by hand. Additive under docs/STABILITY.md: no new state value, no changed field meaning, no format change (the new edge kind `tracker_blocks` is an open edge kind).
+
+### Added
+- `plangraph record link needs --from-tracker [--write]` adopts the tracker's "A blocks B" links as plan edges (`B needs A`, kind `tracker_blocks`) for every pair `check --drift` reports as a `DRIFT_LINK`. A dry run lists the first ten and the count; `--write` records them in `edges.jsonl` under the store lock, in canonical form. A second run finds nothing to add, `check --drift` then says `no drift`, and `ingest plan` keeps the edges. The tracker stays the source of those dependencies. A task that is already done (tracker closed status or `impl_status` done) is skipped, here and in `check --drift`: what blocks it in the tracker no longer holds it, and an edge into it only made a finished sprint infeasible for the solver.
+- `plangraph-solve --default-sp N|epic-median` sizes the tickets that have no `sp`, in memory only: `N` points each, or the median of the sized tickets of the ticket's epic (of all sized tickets when the epic has none). Without it the solver refuses as before, and the refusal now names the option and how many tickets are unsized. The result is marked: `estimated_sp` in the meta (`mode`, `tickets`, the first 20 `keys`, `total_sp`) and a bracketed note on the status line, so a schedule built on guesses says so.
+
 ## [2.7.9] - 2026-12-06
 
 Replaces 2.7.8, whose tag still held customer project, company and person names in its tests, docs and comments. Use 2.7.9. The behaviour is the same as 2.7.8.

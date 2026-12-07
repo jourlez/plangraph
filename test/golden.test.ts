@@ -132,6 +132,7 @@ const CASES: Case[] = [
   { name: 'uninstall', args: ['setup', 'uninstall'] }, { name: 'uninstall-yes', args: ['setup', 'uninstall', '--yes'] },
   { name: 'fmt', args: ['maintain', 'fmt'] }, { name: 'resolve', args: ['maintain', 'resolve'] }, { name: 'compact-refused', args: ['maintain', 'compact'] },
   { name: 'resolve-scalar-left', args: ['maintain', 'resolve'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } },
+  { name: 'link-needs', args: ['record', 'link', 'needs', '--from-tracker'] }, { name: 'link-needs-noflag', args: ['record', 'link', 'needs'] },
   { name: 'repo', args: ['record', 'link', 'repo'] }, { name: 'repo-badpath', args: ['ingest', 'repos', 'nope'] },
   { name: 'drop-badlabel', args: ['ingest', 'drop', '--sys', 'nope'] }, { name: 'drop-nothing', args: ['ingest', 'drop', '--sys', 'jira:work'] },
   { name: 'import-noarg', args: ['ingest', 'saved'] }, { name: 'import-unknown-sys', args: ['ingest', 'saved', '--sys', 'nope', 'x.json'] },
