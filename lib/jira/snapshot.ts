@@ -65,6 +65,18 @@ function sprintValue(f: RawFields, sprintField: string | undefined): { found: bo
   if (sprintField && own(f, sprintField) !== undefined) return { found: true, value: own(f, sprintField) };
   return { found: false };
 }
+// Story Points lookup, same order as sprintValue: customFields entry with id === storyPointsField, else the entry named exactly
+// "Story Points", else REST-style fields[storyPointsField]. Own keys only. The caller keeps finite numbers only.
+function pointsValue(f: RawFields, storyPointsField: string | undefined): unknown {
+  const cf = own(f, 'customFields') as Record<string, RawCustomField | undefined> | undefined; // shape unchecked: every read below tests it
+  if (cf && typeof cf === 'object' && !Array.isArray(cf)) {
+    const names = Object.keys(cf).filter((k) => !PROTO_KEYS.has(k));
+    const isObj = (e: unknown): e is RawCustomField => !!e && typeof e === 'object' && !Array.isArray(e);
+    if (storyPointsField) for (const k of names) { const e = cf[k]; if (isObj(e) && e.id === storyPointsField) return e.value; }
+    if (names.includes('Story Points') && isObj(cf['Story Points'])) return cf['Story Points'].value;
+  }
+  return storyPointsField ? own(f, storyPointsField) : undefined;
+}
 /** An issue reduced to the snapshot fields, or null when the input has no valid key. The input is untrusted JSON. */
 export function normalizeIssue(raw: RawIssue | null | undefined, { sprintField, storyPointsField }: { sprintField?: string | undefined; storyPointsField?: string | undefined } = {}): JiraIssue | null {
   if (!raw || typeof raw.key !== 'string' || !KEY_RE.test(raw.key)) return null;
@@ -77,7 +89,7 @@ export function normalizeIssue(raw: RawIssue | null | undefined, { sprintField, 
   const out: JiraIssue = { key: raw.key, summary: sanitizeText(str(f.summary), { max: 300 }), status: oneLine(str(f.status?.name), 80), assignee: sanitizeText(str(f.assignee?.displayName), { max: 300 }), updated: str(f.updated), resolutiondate: str(f.resolutiondate), issuelinks: links };
   const sp = sprintValue(f, sprintField);
   if (sprintField || sp.found) out.sprint = sprintsOf(sp.value);
-  const pts = storyPointsField ? own(f, storyPointsField) : undefined;
+  const pts = pointsValue(f, storyPointsField);
   if (typeof pts === 'number' && Number.isFinite(pts)) out.story_points = pts; // a value that is not a number is dropped
   return out;
 }
