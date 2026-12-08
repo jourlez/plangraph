@@ -65,17 +65,18 @@ function sprintValue(f: RawFields, sprintField: string | undefined): { found: bo
   if (sprintField && own(f, sprintField) !== undefined) return { found: true, value: own(f, sprintField) };
   return { found: false };
 }
-// Story Points lookup, same order as sprintValue: customFields entry with id === storyPointsField, else the entry named exactly
-// "Story Points", else REST-style fields[storyPointsField]. Own keys only. The caller keeps finite numbers only.
+// Story Points lookup. A configured id (storyPointsField) is authoritative: when the issue carries it (a customFields entry with that id,
+// else a top-level REST-style fields[id]) its value is the answer, and a value that is not a finite number is dropped by the caller, never
+// replaced by the display name. Only when the issue does not carry the configured id, or no id is configured, the entry named exactly
+// "Story Points" is read; with no id configured the top-level fallback does not exist. Own keys only.
 function pointsValue(f: RawFields, storyPointsField: string | undefined): unknown {
   const cf = own(f, 'customFields') as Record<string, RawCustomField | undefined> | undefined; // shape unchecked: every read below tests it
-  if (cf && typeof cf === 'object' && !Array.isArray(cf)) {
-    const names = Object.keys(cf).filter((k) => !PROTO_KEYS.has(k));
-    const isObj = (e: unknown): e is RawCustomField => !!e && typeof e === 'object' && !Array.isArray(e);
-    if (storyPointsField) for (const k of names) { const e = cf[k]; if (isObj(e) && e.id === storyPointsField) return e.value; }
-    if (names.includes('Story Points') && isObj(cf['Story Points'])) return cf['Story Points'].value;
-  }
-  return storyPointsField ? own(f, storyPointsField) : undefined;
+  const isObj = (e: unknown): e is RawCustomField => !!e && typeof e === 'object' && !Array.isArray(e);
+  const names = cf && typeof cf === 'object' && !Array.isArray(cf) ? Object.keys(cf).filter((k) => !PROTO_KEYS.has(k)) : [];
+  if (cf && storyPointsField) for (const k of names) { const e = cf[k]; if (isObj(e) && e.id === storyPointsField) return e.value; }
+  if (storyPointsField && Object.hasOwn(f, storyPointsField) && !PROTO_KEYS.has(storyPointsField)) return own(f, storyPointsField);
+  if (cf && names.includes('Story Points') && isObj(cf['Story Points'])) return cf['Story Points'].value;
+  return undefined;
 }
 /** An issue reduced to the snapshot fields, or null when the input has no valid key. The input is untrusted JSON. */
 export function normalizeIssue(raw: RawIssue | null | undefined, { sprintField, storyPointsField }: { sprintField?: string | undefined; storyPointsField?: string | undefined } = {}): JiraIssue | null {
