@@ -125,6 +125,33 @@ test('a second --apply changes nothing and keeps the first backup', () => {
   assert.match(a.out.join('\n'), /already applied/);
 });
 
+test('a later --apply that adds something never overwrites an earlier backup: it writes .2, then .3', () => {
+  const a = account();
+  fs.mkdirSync(path.dirname(a.settings), { recursive: true });
+  fs.writeFileSync(a.settings, '{"model":"x"}');
+  a.run({ apply: true, consent: a.token() });
+  const first = fs.readFileSync(a.settings, 'utf8');
+  const bak = `${a.settings}.plangraph-backup`;
+  assert.equal(fs.readFileSync(bak, 'utf8'), '{"model":"x"}');
+  // remove one hardening rule so the next apply adds it back and must back up again
+  const cut = JSON.parse(first);
+  cut.sandbox.filesystem.denyWrite = [];
+  const second = JSON.stringify(cut);
+  fs.writeFileSync(a.settings, second);
+  assert.equal(a.run({ apply: true, consent: a.token() }), 0);
+  assert.equal(fs.readFileSync(bak, 'utf8'), '{"model":"x"}', 'the original bytes survive');
+  assert.equal(fs.readFileSync(`${bak}.2`, 'utf8'), second);
+  assert.equal(fs.statSync(`${bak}.2`).mode & 0o777, 0o600);
+  const cut2 = JSON.parse(fs.readFileSync(a.settings, 'utf8'));
+  cut2.sandbox.filesystem.denyWrite = [];
+  const third = JSON.stringify(cut2);
+  fs.writeFileSync(a.settings, third);
+  assert.equal(a.run({ apply: true, consent: a.token() }), 0);
+  assert.equal(fs.readFileSync(bak, 'utf8'), '{"model":"x"}');
+  assert.equal(fs.readFileSync(`${bak}.2`, 'utf8'), second);
+  assert.equal(fs.readFileSync(`${bak}.3`, 'utf8'), third);
+});
+
 test('--apply on an account with no settings file creates it at 0600 and makes no backup', () => {
   const a = account();
   assert.equal(a.run({ apply: true, consent: a.token() }), 0);

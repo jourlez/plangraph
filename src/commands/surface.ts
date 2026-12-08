@@ -1,4 +1,4 @@
-// The public command surface: fourteen commands by job, built over the implementations of src/commands/impl.ts
+// The public command surface: fifteen commands by job, built over the implementations of src/commands/impl.ts
 // (design: docs/superpowers/specs/2026-11-28-plangraph-2-surface-design.md). One definition of each operation; the CLI, the MCP server and
 // the skills are checked against this registry (test/alignment.test.ts). A merged command (ticket, status, check, forecast) delegates to
 // the implementations it absorbs and copies no logic; a regrouped one (flow done, ingest plan, ...) is the same implementation under its new key.

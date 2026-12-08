@@ -32,9 +32,9 @@ function problem(tokens: string[]): string | null {
   return pureGroup && !continues ? `${first} ${second} is not a command` : null;
 }
 
-test('the registry has fourteen top-level commands, each key one to three tokens', () => {
+test('the registry has fifteen top-level commands, each key one to three tokens', () => {
   const tops = new Set([...registry.keys()].map((k) => k.split(' ')[0]));
-  assert.equal(tops.size, 14, [...tops].join(' '));
+  assert.equal(tops.size, 15, [...tops].join(' '));
   for (const k of registry.keys()) assert.ok(k.split(' ').length <= 3, k);
 });
 
@@ -88,7 +88,7 @@ test('every registered command is used by a skill, a hook, a workflow or the CLI
   const text = `${corpus}\n${dir('skills')}\n${dir('workflows')}\n${dir('templates')}`;
   // plumbing the owner or CI runs by hand, listed so an unused command cannot hide: each needs a reason
   const BY_HAND = new Map<string, string>([
-    ['explain', 'help'], ['setup uninstall', 'owner removes plangraph'], ['setup githooks', 'owner installs git hooks'], ['setup trust', 'owner allows a tracker target'], ['setup harden', 'owner hardens the Claude Code settings'], ['setup connect', 'owner connects a tracker'],
+    ['explain', 'help'], ['scenario', 'owner compares capacity scenarios'], ['setup uninstall', 'owner removes plangraph'], ['setup githooks', 'owner installs git hooks'], ['setup trust', 'owner allows a tracker target'], ['setup harden', 'owner hardens the Claude Code settings'], ['setup connect', 'owner connects a tracker'],
     ['maintain compact', 'CI on the default branch'], ['maintain fmt', 'owner normalizes files'], ['maintain resolve', 'git merge conflicts in plan files'],
     ['maintain export', 'owner saves the index as text'], ['maintain schedule', 'owner or the plan skill loads a solved schedule'],
     ['record schedule tracker', 'owner builds the schedule from linked tracker tickets'], ['maintain refresh', 'the card hook and githooks'], ['maintain hook', 'UserPromptSubmit hook'], ['maintain card', 'SessionStart hook'],
