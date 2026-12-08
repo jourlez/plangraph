@@ -50,6 +50,8 @@ Measured on one real site (counts and sizes only). A default connector call for 
 
 Request `fields` as `summary`, `status`, `assignee`, `updated`, `resolutiondate`, `issuelinks`, plus the site's Sprint and Story Points ids. Find those ids once: fetch one issue with `view: evidence` and read `fields.customFields`, which is keyed by display name, each entry `{ id, value }`. The ids differ per site.
 
+Three steps keep `check --drift` from going blind on a connector fetch. Put the Sprint custom field id in the request `fields`: without it the cache holds no sprint and `check --drift` prints `sprint drift not checked: the fetched issues carry no sprint field; request the sprint field`. `plangraph ingest saved --sys jira FILE --tenant ALIAS` takes the raw connector file directly (`ingest jira import` is optional). Map assignees with `plangraph status --identities --propose`: until a person is mapped, `check --drift` prints `N assignees are unmapped: run plangraph status --identities --propose`. Both hints, the coverage lines and every `TRACKER_ONLY` line print before the findings, so the output bound cuts only findings, and the `... M more` tail is the last line.
+
 Which Story Points value wins: a configured Story Points id is authoritative. If the issue carries that id (a `customFields` entry with that `id`, else a top-level `fields[id]`), its value is used, and a value that is not a finite number is dropped; the entry named `Story Points` is never consulted then. If the issue does not carry the id, or no id is configured, the entry named exactly `Story Points` is read.
 
 ```

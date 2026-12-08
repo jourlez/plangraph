@@ -46,7 +46,7 @@ export const trackerDoneText = (d: { xid: string; status: string }): string => `
 
 async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   if (!args.values.plan) throw usage('usage: plangraph check --drift');
-  const { drift, coverage, collapseSites } = await import('../../lib/graph/drift.ts');
+  const { drift, coverage, collapseSites, sprintObserved } = await import('../../lib/graph/drift.ts');
   const input = await driftInput(ctx);
   const found = drift(input), cov = coverage(input), same = collapseSites(input.obs, input.sites);
   const counts: Record<string, number> = {};
@@ -73,21 +73,30 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   const printTrackerOnly = (): void => {
     for (const c of cov) if (c.fetchedOnly > 0) ctx.io.out(`TRACKER_ONLY ${oneLine(c.sys, 60)}: ${c.fetchedOnly} tracker issues have no plan task, e.g. ${c.fetchedOnlyKeys.map((k) => ident(k, 60)).join(', ')}`);
   };
-  if (!found.length) { ctx.io.out('no drift'); printSameSite(); printCoverage(); printTrackerOnly(); return 0; }
+  // two hint lines, from counts already held: assignees nobody mapped (UNMAPPED_ASSIGNEE), and a cache that never carried the sprint field
+  const printHints = (): void => {
+    if (counts.UNMAPPED_ASSIGNEE) ctx.io.out(`${counts.UNMAPPED_ASSIGNEE} assignees are unmapped: run plangraph status --identities --propose`);
+    const sp = sprintObserved(input);
+    if (sp.held > 0 && sp.withSprint === 0) ctx.io.out('sprint drift not checked: the fetched issues carry no sprint field; request the sprint field');
+  };
+  if (!found.length) { ctx.io.out('no drift'); printSameSite(); printCoverage(); printTrackerOnly(); printHints(); return 0; }
   const cap = verbose(args) ? MAX_LINES_V : MAX_LINES, shown = found.slice(0, cap);
-  // the summary comes first: the output is bounded to 40 lines in all (src/cli.ts), so a line after a long list is a line nobody sees, and this one says how much is not listed
+  // the output is bounded to 40 lines in all (src/cli.ts), so every summary line (counts, coverage, TRACKER_ONLY, the hints) comes BEFORE the list of findings and the one
+  // "... M more" tail comes last: a cut can only take findings, never a summary line
   ctx.io.out(`${found.length} drift finding(s): ${Object.entries(counts).map(([c, n]) => `${c} ${n}`).join(', ')}${found.length > shown.length ? `; listing ${shown.length}, ${verbose(args) ? 'the most -v lists' : '-v lifts the cap'}, --json lists all` : ''}`);
+  printSameSite();
+  printCoverage();
+  printTrackerOnly();
+  printHints();
+  if (counts.UNMAPPED_ASSIGNEE) ctx.io.out('UNMAPPED_ASSIGNEE: no mapping in cache/identities.json for the assignee (refs read jira:ALIAS:NAME, a mapping under another alias also counts)');
   for (const f of shown) ctx.io.out(line(f));
-  if (counts.UNMAPPED_ASSIGNEE) ctx.io.out(`${counts.UNMAPPED_ASSIGNEE} UNMAPPED_ASSIGNEE: no mapping in cache/identities.json for the assignee (refs read jira:ALIAS:NAME, a mapping under another alias also counts); plangraph status --identities --propose lists them`);
   const bySys = new Map<string, string[]>();
   for (const f of shown) if (f.ext !== undefined) { const l = bySys.get(f.sys), t = `${oneLine(f.key, 120)} ${f.code} observed ${oneLine(f.ext, 200)}`; if (l) l.push(t); else bySys.set(f.sys, [t]); }
   for (const s of [...bySys.keys()].sort()) ctx.io.outBlock(fenceBlock(oneLine(s, 60), bySys.get(s) as string[]));
   const pushed = push.slice(0, MAX_PUSH);
   if (pushed.length) { ctx.io.out('push list (apply after approval):'); for (const f of pushed) ctx.io.out(pushLine(f)); }
   if (push.length > pushed.length) ctx.io.out(`truncated ${push.length - pushed.length} push line(s)`);
-  printSameSite();
-  printCoverage();
-  printTrackerOnly();
+  if (found.length > shown.length) ctx.io.out(`... ${found.length - shown.length} more findings not listed`);
   return 1; // a drift finding is a negative answer: exit 1
 }
 

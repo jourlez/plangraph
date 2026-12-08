@@ -44,3 +44,48 @@ test('the same key from two Jira sources keeps two rows, one per system label, a
   assert.match(out, /jira:site-a: 2 fetched, 1 linked to a plan ticket, 1 fetched only,/, out);
   assert.match(out, /jira:site-b: 1 fetched, 1 linked to a plan ticket, 0 fetched only,/, out);
 });
+
+// Drift output keeps every summary line: the coverage, TRACKER_ONLY and the two hints come before the findings, the "... more" tail is last.
+const jl = (rows: readonly object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
+let nRepo = 0;
+/** A plan of `linked` tasks (T-1..), each owned by `ana` and linked to PRJ-n, plus `extra` fetched issues with no plan task; every cached issue has the assignee Alex Rivera and no sprint field. */
+function driftRepo(linked: number, extra: number): string {
+  const d = path.join(BASE, `d${nRepo++}`); fs.mkdirSync(d); execFileSync('git', ['init', '-q'], { cwd: d, env: env() });
+  assert.equal(run(d, ['setup', 'init']).status, 0);
+  const b = path.join(d, '.plangraph');
+  const ids = Array.from({ length: linked }, (_, i) => i + 1);
+  fs.writeFileSync(path.join(b, 'tickets.jsonl'), jl(ids.map((i) => ({ key: `T-${i}`, sp: 1 }))));
+  fs.writeFileSync(path.join(b, 'xrefs.jsonl'), jl(ids.map((i) => ({ type: 'ticket', id: `T-${i}`, sys: 'jira', xid: `PRJ-${i}` }))));
+  fs.writeFileSync(path.join(b, 'schedule.jsonl'), jl(ids.map((i) => ({ version: 'current', key: `T-${i}`, owner: 'ana', sprint: 1 }))));
+  const cached = [...ids.map((i) => `PRJ-${i}`), ...Array.from({ length: extra }, (_, i) => `PRJ-${900 + i}`)];
+  fs.mkdirSync(path.join(b, 'cache'));
+  fs.writeFileSync(path.join(b, 'cache/jira.jsonl'), jl(cached.map((xid) => ({ xid, fields: { status: 'To Do', assignee: 'Alex Rivera' }, links: [], fp: '0123456789abcdef', seen: '2026-11-25', sys: 'jira:acme', type: 'ticket' }))));
+  adoptPlanDir(b);
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
+  return d;
+}
+
+test('drift without -v: TRACKER_ONLY, the unmapped hint and the sprint hint are printed ahead of the findings', () => {
+  const d = driftRepo(2, 1);
+  const r = run(d, ['check', '--drift']);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  const lines = r.stdout.split('\n');
+  const at = (re: RegExp): number => lines.findIndex((l) => re.test(l));
+  const first = at(/^UNMAPPED_ASSIGNEE T-/);
+  assert.ok(first > 0, r.stdout);
+  assert.ok(at(/^jira:acme: 3 fetched, 2 linked to a plan ticket, 1 fetched only,/) >= 0 && at(/^jira:acme: 3 fetched/) < first, r.stdout);
+  assert.ok(at(/^TRACKER_ONLY jira:acme: 1 tracker issues have no plan task/) >= 0 && at(/^TRACKER_ONLY /) < first, r.stdout);
+  assert.ok(at(/^2 assignees are unmapped: run plangraph status --identities --propose$/) >= 0 && at(/assignees are unmapped/) < first, r.stdout);
+  assert.ok(at(/^sprint drift not checked: the fetched issues carry no sprint field; request the sprint field$/) >= 0 && at(/^sprint drift not checked/) < first, r.stdout);
+});
+
+test('drift past the 40-line bound: the summary lines survive and the "... more" tail is the last line', () => {
+  const d = driftRepo(45, 3);
+  const r = run(d, ['check', '--drift']);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  const lines = r.stdout.split('\n').filter((l) => l !== '');
+  assert.match(lines[lines.length - 1] as string, /^\.\.\. \d+ more/, r.stdout);
+  assert.ok(lines.some((l) => l.startsWith('TRACKER_ONLY ')), r.stdout);
+  assert.ok(lines.some((l) => /^45 assignees are unmapped: run plangraph status --identities --propose$/.test(l)), r.stdout);
+  assert.ok(lines.some((l) => l.startsWith('sprint drift not checked: ')), r.stdout);
+});
