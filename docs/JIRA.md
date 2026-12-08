@@ -50,6 +50,8 @@ Measured on one real site (counts and sizes only). A default connector call for 
 
 Request `fields` as `summary`, `status`, `assignee`, `updated`, `resolutiondate`, `issuelinks`, plus the site's Sprint and Story Points ids. Find those ids once: fetch one issue with `view: evidence` and read `fields.customFields`, which is keyed by display name, each entry `{ id, value }`. The ids differ per site.
 
+Which Story Points value wins: a configured Story Points id is authoritative. If the issue carries that id (a `customFields` entry with that `id`, else a top-level `fields[id]`), its value is used, and a value that is not a finite number is dropped; the entry named `Story Points` is never consulted then. If the issue does not carry the id, or no id is configured, the entry named exactly `Story Points` is read.
+
 ```
 searchJiraIssuesUsingJql({
   cloudId: "<cloud id>",

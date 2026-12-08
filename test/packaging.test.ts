@@ -7,6 +7,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { sourceFilesIn } from './helpers/source-files.ts';
 import { changelogOk, versionOk } from './helpers/changelog.ts';
+import { checkVersions } from '../scripts/check-package.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8');
@@ -254,4 +255,20 @@ test('docs/MCP.md token table equals the benchmark output (bench-mcp --check), f
     assert.equal(fs.readFileSync(drifted, 'utf8'), before.replace('| tool definitions (JSON of the 7 tools) |', '| tool definitions (JSON of the 7 tools) | 1 |'), 'check must not write');
     assert.equal(fs.readFileSync(real, 'utf8'), before, 'check must not touch docs/MCP.md');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('check-package fails when only one version pin is bumped, passes when all agree', () => {
+  assert.deepEqual(checkVersions(root), []);
+  const files = ['package.json', 'package-lock.json', '.claude-plugin/plugin.json', 'src/mcp.ts'];
+  const v = json('package.json').version as string;
+  const bump = (f: string, text: string): string => (f === 'package-lock.json' ? text.replace(`"version": "${v}"`, '"version": "9.9.9"') : f === 'src/mcp.ts' ? text.replace(`SERVER_VERSION = '${v}'`, "SERVER_VERSION = '9.9.9'") : text.replace(`"version": "${v}"`, '"version": "9.9.9"'));
+  for (const only of files) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-pins-'));
+    try {
+      for (const f of files) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); const text = read(f); fs.writeFileSync(path.join(dir, f), f === only ? bump(f, text) : text); }
+      const bad = checkVersions(dir);
+      assert.ok(bad.length >= 1, `bumping only ${only} must fail`);
+      if (only === 'package.json') assert.equal(bad.length, 4, 'every other pin disagrees with the bumped package.json');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
 });

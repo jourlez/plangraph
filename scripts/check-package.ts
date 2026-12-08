@@ -1,5 +1,6 @@
 // Checks what `git archive HEAD` (the release tarball and the plugin install both ship it) contains: nothing that must stay private or local,
 // and every file the plugin needs to start. Usage: node scripts/check-package.ts   (exit 1 on a forbidden or a missing path)
+import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
@@ -23,6 +24,25 @@ export function checkArchive(paths: readonly string[]): { forbidden: string[]; m
   return { forbidden: files.filter(forbidden), missing: REQUIRED.filter((r) => !set.has(r)) };
 }
 
+/** Every place that carries the release version, read from a checkout root; a missing or unreadable one reads as null. */
+export function versionsIn(root: string): Record<string, string | null> {
+  const text = (p: string): string => { try { return fs.readFileSync(path.join(root, p), 'utf8'); } catch { return ''; } };
+  const field = (p: string, pick: (j: any) => unknown): string | null => { try { const v = pick(JSON.parse(text(p))); return typeof v === 'string' ? v : null; } catch { return null; } };
+  return {
+    'package.json': field('package.json', (j) => j.version),
+    'package-lock.json version': field('package-lock.json', (j) => j.version),
+    'package-lock.json packages[""].version': field('package-lock.json', (j) => j.packages?.['']?.version),
+    '.claude-plugin/plugin.json': field('.claude-plugin/plugin.json', (j) => j.version),
+    'src/mcp.ts SERVER_VERSION': /export const SERVER_VERSION = '([^']+)'/.exec(text('src/mcp.ts'))?.[1] ?? null,
+  };
+}
+/** Mismatch lines: empty when all version pins equal package.json's version. */
+export function checkVersions(root: string): string[] {
+  const v = versionsIn(root), want = v['package.json'];
+  if (!want) return ['package.json has no version'];
+  return Object.entries(v).filter(([, x]) => x !== want).map(([where, x]) => `version pin mismatch: ${where} is ${x ?? 'missing'}, package.json is ${want}`);
+}
+
 if (import.meta.main) {
   const root = path.join(import.meta.dirname, '..');
   const tar = spawnSync('git', ['archive', '--format=tar', 'HEAD'], { cwd: root, maxBuffer: 1 << 29 });
@@ -32,6 +52,8 @@ if (import.meta.main) {
   const r = checkArchive(ls.stdout.split('\n'));
   for (const f of r.forbidden) console.error(`forbidden in the archive: ${f}`);
   for (const f of r.missing) console.error(`missing from the archive: ${f}`);
-  if (r.forbidden.length || r.missing.length) process.exit(1);
+  const bad = checkVersions(root);
+  for (const m of bad) console.error(m);
+  if (r.forbidden.length || r.missing.length || bad.length) process.exit(1);
   console.log('package contents ok');
 }
