@@ -4,6 +4,17 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-08
+
+Patch release after 2.9.0. No plan file format change, no new state value. The consent ancestry check was also verified on Linux (a real pseudo-terminal under a process named `claude`: refused; a person at a terminal: allowed).
+
+### Fixed
+- Story Points from the connector: a configured field id is authoritative (its value is used, or dropped when it is not a number); without that id the exact `Story Points` name is read. A top-level configured id no longer loses to a `Story Points` entry.
+
+### Changed
+- `scripts/check-package.ts` fails when `package.json`, `package-lock.json`, `.claude-plugin/plugin.json` and the MCP `SERVER_VERSION` carry different versions.
+- Dead code of the removed consent heuristics is gone (`Classification.env`, `classifyAll`); tests pin the blocker reason counts for mixed reasons and overflow.
+
 ## [2.9.0] - 2026-12-07
 
 Jira without a readable secret: less guessing in the consent hook, a shorter token, and the connector path made first-class. Additive under docs/STABILITY.md: no plan file format change, no new state value.
