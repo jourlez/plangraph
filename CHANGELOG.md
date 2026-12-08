@@ -4,6 +4,24 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+
+Jira without a readable secret: less guessing in the consent hook, a shorter token, and the connector path made first-class. Additive under docs/STABILITY.md: no plan file format change, no new state value.
+
+### Changed
+- The consent hook matches exactly one plain `setup trust`, `setup connect` or `setup doctor --fix --alias` command. The here-document, script-file, trust-variable and wrapper-following heuristics are removed. A gated command wrapped in anything else (chain, `cd`, pipe, variable, `env`, `script`) is denied with the plain form.
+- The consent token lives 30 seconds (was 120). A denied ask cannot be revoked, so the window is the control.
+- A Write, Edit, MultiEdit or NotebookEdit to the trust file, registry or consent directory is denied in every permission mode (it asked before).
+- The CLI refuses a gated command without a token when a Claude Code process is anywhere in its parent chain, even with a terminal on stdin (closes a pseudo-terminal route around the hook).
+- `BLOCKED` reasons repeated in a schedule row read `open sp_constraint x13`, not 13 identical words.
+- `setup doctor` names `api.atlassian.com` in the scoped-gateway line.
+
+### Fixed
+- `ingest jira import` keeps `Story Points` when the Atlassian connector returns it under `customFields`.
+
+### Added
+- Measured connector call shape and limits in docs/JIRA.md; two Jira aliases for the same key stay separate rows.
+- `scripts/probe-claude-permissions.ts` and docs/research/2026-12-07-permission-probes.md: the measured Claude Code permission behaviour the design rests on. See docs/research/2026-12-07-code-review.md for the review of this release.
+
 ## [2.8.0] - 2026-12-07
 
 Two features that any project needs when its tracker and its plan have grown apart, so nobody has to script them by hand. Additive under docs/STABILITY.md: no new state value, no changed field meaning, no format change (the new edge kind `tracker_blocks` is an open edge kind).
