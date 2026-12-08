@@ -24,10 +24,11 @@ export function checkArchive(paths: readonly string[]): { forbidden: string[]; m
   return { forbidden: files.filter(forbidden), missing: REQUIRED.filter((r) => !set.has(r)) };
 }
 
+type Pkg = { version?: unknown; packages?: Record<string, { version?: unknown } | undefined> };
 /** Every place that carries the release version, read from a checkout root; a missing or unreadable one reads as null. */
 export function versionsIn(root: string): Record<string, string | null> {
   const text = (p: string): string => { try { return fs.readFileSync(path.join(root, p), 'utf8'); } catch { return ''; } };
-  const field = (p: string, pick: (j: any) => unknown): string | null => { try { const v = pick(JSON.parse(text(p))); return typeof v === 'string' ? v : null; } catch { return null; } };
+  const field = (p: string, pick: (j: Pkg) => unknown): string | null => { try { const v = pick(JSON.parse(text(p))); return typeof v === 'string' ? v : null; } catch { return null; } };
   return {
     'package.json': field('package.json', (j) => j.version),
     'package-lock.json version': field('package-lock.json', (j) => j.version),
