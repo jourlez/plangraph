@@ -359,6 +359,15 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   const { integrityOf, renderViolation } = await import('../../lib/graph/integrity.ts'), gv = integrityOf(ctx.dir, cfg, (await readItems(ctx)).items).violations;
   for (const x of gv) ctx.io.out(renderViolation(x));
   const cn = await censusLines(ctx); // empty when no census was built
+  const unsizedSched = [...sched.keys()].filter((k) => model.tickets.has(k) && !((sp.get(k) ?? 0) > 0)).length, total = model.tickets.size; // placed tickets whose size is null
+  const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail ? 1 : 0;
+  ctx.io.out(`scheduled ${sched.size} of ${total} tickets${sched.size ? '' : ': run record schedule tracker or ingest plan --owner O --sprint N'} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
+  { // the two counts name no ticket or person: -v lists them (bounded), and without -v one line says so
+    const shown = lots ? 200 : 0, more = (all: string[]): string[] => (all.length > shown ? [`... ${all.length - shown} more (the first ${shown} are listed)`] : []);
+    if (lots) for (const l of [...broken.slice(0, shown), ...more(broken), ...overLines.slice(0, shown), ...more(overLines)]) ctx.io.out(l);
+    else if (viol || over) ctx.io.out(`detail: plangraph check -v lists ${[viol ? `the ${viol} strict-rule violation${viol === 1 ? '' : 's'}` : '', over ? `the ${over} person-sprint${over === 1 ? '' : 's'} over cap` : ''].filter(Boolean).join(' and ')}`);
+  }
+  // the verdict above comes first: the census lines, the coverage labels and the capacity note follow it
   for (const l of cn.lines) ctx.io.out(l);
   { // 2.7.1: the coverage label setting in use, and a hint when many criteria have no task while the default (bold-only) labels are in force
     const [reqs, links] = openStore(ctx).readKinds(['requirement', 'link'], { defaults: false }) as [Record<string, unknown>[], Record<string, unknown>[]];
@@ -371,15 +380,7 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
       if (hint) ctx.io.out(hint);
     }
   }
-  const unsizedSched = [...sched.keys()].filter((k) => model.tickets.has(k) && !((sp.get(k) ?? 0) > 0)).length, total = model.tickets.size; // placed tickets whose size is null
   if (!over && unsizedSched) ctx.io.out(`capacity not checked: ${unsizedSched} tickets have no size`);
-  const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail ? 1 : 0;
-  ctx.io.out(`scheduled ${sched.size} of ${total} tickets${sched.size ? '' : ': run record schedule tracker or ingest plan --owner O --sprint N'} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
-  { // the two counts name no ticket or person: -v lists them (bounded), and without -v one line says so
-    const shown = lots ? 200 : 0, more = (all: string[]): string[] => (all.length > shown ? [`... ${all.length - shown} more (the first ${shown} are listed)`] : []);
-    if (lots) for (const l of [...broken.slice(0, shown), ...more(broken), ...overLines.slice(0, shown), ...more(overLines)]) ctx.io.out(l);
-    else if (viol || over) ctx.io.out(`detail: plangraph check -v lists ${[viol ? `the ${viol} strict-rule violation${viol === 1 ? '' : 's'}` : '', over ? `the ${over} person-sprint${over === 1 ? '' : 's'} over cap` : ''].filter(Boolean).join(' and ')}`);
-  }
   ctx.io.data?.({ tickets: sched.size, links: edges.length, violations: viol, overCap: over, ...(viol ? { violationList: broken.slice(0, 200) } : {}), ...(over ? { overCapList: overLines.slice(0, 200) } : {}), loopFree, lastSprint, unplaced, ...(gv.length ? { integrity: gv.map(renderViolation) } : {}), ...(sv.length ? { store: sv.map(renderStoreProblem) } : {}), ...(cn.summary ? { census: cn.summary } : {}) }, { next: unplaced ? ['plangraph check --independent'] : [] });
   return code; // CI fails on any violation, and on any unplaced ticket (verify exits 1 on UNPLACED too)
 }
