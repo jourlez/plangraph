@@ -302,11 +302,6 @@ export function withConsentToken(command: string, c: Classification, token: stri
   } catch { return null; }
 }
 
-/** The first gated command in `command` (see classifyAll), or `{ kind: 'none' }`. */
-export function classifyCommand(command: string): Classification {
-  return classifyAll(command)[0] ?? { kind: 'none' };
-}
-
 // ---- protected files ----
 
 /** The directories whose contents decide where credentials go: the trust directory and every place the user config directory can be. */

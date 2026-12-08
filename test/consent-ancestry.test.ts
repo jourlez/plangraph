@@ -43,7 +43,7 @@ test('the walk is bounded and cycle-safe', () => {
   assert.ok(reads <= 32, String(reads));
 });
 test('what counts as a Claude Code process', () => {
-  for (const l of ['claude claude', '/Users/p/.local/bin/claude /Users/p/.local/bin/claude --x', 'claude-code claude-code', 'node node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js', 'node node /opt/bin/claude']) assert.equal(isClaudeProcess(l), true, l);
+  for (const l of ['claude claude', '/home/user/.local/bin/claude /home/user/.local/bin/claude --x', 'claude-code claude-code', 'node node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js', 'node node /opt/bin/claude']) assert.equal(isClaudeProcess(l), true, l);
   for (const l of ['vim vim claude.md', '/bin/zsh -zsh', 'node node entry.js', 'script script -q /dev/null', '']) assert.equal(isClaudeProcess(l), false, l);
 });
 test('the real reader reads this very process without throwing (or gives null where ps is missing)', () => {

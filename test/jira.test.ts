@@ -687,7 +687,7 @@ test('legacy string-form sprint values parse the same in nested and REST shape',
 
 test('normalized fixture issue has exactly the snapshot key set and leaks no PII, goals, board ids or far-side data', () => {
   const it = normIssue(fxNode(), { sprintField: 'customfield_90020' });
-  assert.deepEqual(Object.keys(it).sort(), ['assignee', 'issuelinks', 'key', 'resolutiondate', 'sprint', 'status', 'summary', 'updated']);
+  assert.deepEqual(Object.keys(it).sort(), ['assignee', 'issuelinks', 'key', 'resolutiondate', 'sprint', 'status', 'story_points', 'summary', 'updated']);
   assert.deepEqual(Object.keys(it.sprint[0]).sort(), ['id', 'name', 'state']);
   assert.deepEqual(it.issuelinks.map((l) => Object.keys(l).sort()), [['dir', 'key', 'rel', 'type'], ['dir', 'key', 'rel', 'type']]);
   const text = JSON.stringify(it);

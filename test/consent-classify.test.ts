@@ -6,9 +6,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { classifyCommand, classifyAll, touchesProtectedFile } from '../lib/consent/classify.ts';
+import { classifyAll, touchesProtectedFile, type Classification } from '../lib/consent/classify.ts';
 import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUB_VARS, SUSPECT_CD, deepLink } from './helpers/consent-shapes.ts';
 
+/** The first gated command in `command`, or `{ kind: 'none' }`. */
+const classifyCommand = (command: string): Classification => classifyAll(command)[0] ?? { kind: 'none' };
 const trustOf = (cmd: string) => classifyCommand(cmd);
 
 test('the plain forms of setup trust are classified as trust, with their target; every other spelling is none (exact-form matcher)', () => {

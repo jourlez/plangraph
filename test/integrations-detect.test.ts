@@ -436,7 +436,7 @@ test('hostile file names: *.original.md, one-line and bracket-free in doctor out
   assert.match(strayLines[0], /\(left by caveman-compress; delete it or restore it\)$/);
   assert.ok(strayLines[0].length < 260);
   // every output line is a known shape: nothing was forged by the file names
-  for (const l of r.stdout.split('\n')) assert.match(l, /^(data format|node |solver runtime|jira: |warning: (store|stray)|$)/, JSON.stringify(l));
+  for (const l of r.stdout.split('\n')) assert.match(l, /^(data format|node |solver runtime|jira: |info: Optional hardening, measured: |warning: (store|stray)|$)/, JSON.stringify(l));
 });
 
 test('doctor: stray *.original.md files are listed (root, docs, .claude; at most 5)', () => {
