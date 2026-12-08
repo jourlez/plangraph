@@ -9,6 +9,9 @@ import type { NodeType } from '../../lib/graph/files.ts';
 import { GRAPH_MAX_DEPTH, graphReader } from '../../lib/graph/views.ts';
 import type { NodeRef, Rel } from '../../lib/graph/views.ts';
 import { nodeUri, parseNodeUri } from '../../lib/graph/uri.ts';
+import { toDot, toMermaid } from '../../lib/graph/export.ts';
+import type { ExportEdge } from '../../lib/graph/export.ts';
+import { PlangraphError } from '../errors.ts';
 import { fenceBlock, nextCommand, nextList, readItems, usage, verbose } from './shared.ts';
 import { resolveKey } from './resolve-key.ts';
 import { trackedLine, unknownLine } from './context.ts';
@@ -21,13 +24,16 @@ const KNOWN_RELS = [...RELATIONS, ...DERIVED_RELATIONS];
 const typeHelp = `${CORE_NODE_TYPES.join(', ')}, x-<sys>.<kind>`;
 const uriOf = (type: string, id: string): string | null => { try { return nodeUri(type, id); } catch { return null; } }; // an id outside the id rule has no URI
 
-type Values = { rel?: string; depth?: number; reverse?: boolean; type?: string };
+type Values = { rel?: string; depth?: number; reverse?: boolean; type?: string; format?: string };
+const FORMATS = ['text', 'mermaid', 'dot'];
 
 async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
   const raw = args.positionals[0] as string, v = args.values, out = ctx.io.out;
   const depth = v.depth ?? 1;
   if (!Number.isInteger(depth) || depth < 1 || depth > GRAPH_MAX_DEPTH) throw usage(`--depth must be a whole number from 1 to ${GRAPH_MAX_DEPTH}`);
   if (v.type !== undefined && !isNodeType(v.type)) throw usage(`--type must be one of: ${typeHelp}`);
+  const format = v.format ?? 'text';
+  if (!FORMATS.includes(format)) throw usage(`--format must be one of: ${FORMATS.join(', ')}`);
   const rels = v.rel === undefined ? KNOWN_RELS : v.rel.split(',');
   for (const r of rels) if (!(KNOWN_RELS as string[]).includes(r) && !EXT_REL_RE.test(r)) throw usage(`unknown relation ${oneLine(r, 40)}; known: ${KNOWN_RELS.join(', ')}, x-<sys>/<rel>`);
   let id = raw, type = v.type as NodeType | undefined;
@@ -56,6 +62,22 @@ async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
     ctx.io.data?.({ start: startUri, ...(resolvedFrom === null ? {} : { resolved_from: oneLine(resolvedFrom, 120) }), depth, reverse: Boolean(v.reverse), nodes: shown.map((n) => ({ id: uriOf(n.type, n.id), type: n.type, depth: n.depth, rels: n.rels })), truncated: nodes.length - shown.length },
       { next: nextList(nodes.filter((n) => n.type === 'ticket').slice(0, 1).map((n) => nextCommand(['ticket', [n.id]]))) });
   }
+  if (format !== 'text') { // the tree edges `reach` found: each node's last step, from its parent (the start for a first step); a reverse walk flips the arrow
+    const edges: ExportEdge[] = reached.map((n) => {
+      const parent = n.path.length > 1 ? (n.path[n.path.length - 2] as { id: string }).id : start.id, rel = (n.path[n.path.length - 1] as { rel: string }).rel;
+      return v.reverse ? { src: n.id, rel, dst: parent } : { src: parent, rel, dst: n.id };
+    });
+    if (format === 'mermaid') {
+      const m = toMermaid(edges);
+      if (!m.ok) throw new PlangraphError('REFUSED', m.reason);
+      for (const l of m.text.split('\n')) out(l);
+    } else {
+      const d = toDot(edges);
+      if (d.warning !== null) ctx.io.err(d.warning);
+      for (const l of d.text.split('\n')) out(l);
+    }
+    return 0;
+  }
   const long = verbose(args);
   let used = 0, shown = 0;
   const plain: string[] = [], fenced = new Map<string, string[]>();
@@ -78,7 +100,7 @@ async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
 const B = { type: 'boolean' };
 export const commands: CommandMap = {
   graph: {
-    run: graph as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { rel: { type: 'string' }, depth: { type: 'integer' }, reverse: B, type: { type: 'string' } },
-    summary: 'KEY [--rel R,..] [--depth N] [--reverse] [--type T]: nodes reachable from a key (id or pg: URI) with their relation path; current schedule version only',
+    run: graph as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { rel: { type: 'string' }, depth: { type: 'integer' }, reverse: B, type: { type: 'string' }, format: { type: 'string' } },
+    summary: 'KEY [--rel R,..] [--depth N] [--reverse] [--type T] [--format text|mermaid|dot]: nodes reachable from a key (id or pg: URI) with their relation path; current schedule version only',
   },
 };
