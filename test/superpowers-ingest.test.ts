@@ -80,6 +80,21 @@ test('parsePlan: the fixture plan gives header, constraints, review focus and th
   assert.deepEqual(p.warnings, []);
 });
 
+test('parsePlan: a nested bullet joins its parent constraint; after a blank line or with no parent it stays its own item', () => {
+  const NESTED = fx('plans/2026-12-01-nested-constraints.md');
+  const p = parsePlan(NESTED, 'docs/superpowers/plans/2026-12-01-nested-constraints.md');
+  assert.deepEqual(p.globalConstraints, [
+    'Gadget ids are lowercase. Ids never contain spaces. Ids are at most 40 characters.',
+    'Mirror writes are retried. and the retry is bounded. At most 3 attempts. Backoff doubles each time.',
+  ]);
+  assert.deepEqual(p.reviewFocus, ['Orphan indented bullet with no parent.', 'Top-level review item.', 'Indented bullet after a blank line.']);
+  assert.deepEqual(p.warnings, []);
+  assert.equal(parsePlan(PLAN, PLAN_REL).globalConstraints.length, 3, 'the widget export bullets are top-level and unchanged');
+  const constraints = ingest(NESTED, null).findings.filter((f) => f.kind === 'sp_constraint');
+  assert.equal(constraints.length, p.globalConstraints.length, 'one sp_constraint finding per top-level bullet, not per nested bullet');
+  assert.equal(ingest(NESTED, null).findings.filter((f) => f.kind === 'sp_review_focus').length, 3);
+});
+
 test('parseLedger: the 7.x fixture ledger gives statuses from its lines, a ruling and a deferred minor', () => {
   const l = parseLedger(LEDGER, 'progress.md');
   assert.equal(l.plan, PLAN_REL);

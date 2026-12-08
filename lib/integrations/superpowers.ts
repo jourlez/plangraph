@@ -143,7 +143,7 @@ const RX = {
   section: /^#{2}\s+(Global Constraints|Review Focus)\s*$/i,
   heading: /^(#{1,6})\s/,
   hrule: /^---\s*$/,
-  bullet: /^\s*[-*]\s+(.+)$/,
+  bullet: /^(\s*)[-*]\s+(.+)$/, // group 1 is the indent: a nested bullet joins its open parent item (see the section branch of parsePlan)
   filesHdr: /^\*\*Files:\*\*\s*(.*)$/i,
   fileItem: /^\s*[-*]\s+(Create|Modify|Test|Delete|Rename|Move):\s*`([^`]+)`/i,
   ifaceHdr: /^\*\*Interfaces:\*\*\s*(.*)$/i,
@@ -665,7 +665,9 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     if (RX.hrule.test(l)) { section = null; item = null; if (!task) continue; }
     if (section) {
       const b = RX.bullet.exec(l);
-      if (b) { section.push(b[1] as string); item = section.length - 1; } // group 1 of RX.bullet is not optional
+      // an indented bullet right after an item or its continuation (no blank line between: a blank line closes the item) joins that item; one with no open item stays its own
+      if (b && (b[1] as string) !== '' && item !== null) section[item as number] += ' ' + (b[2] as string); // in a section, item is an index
+      else if (b) { section.push(b[2] as string); item = section.length - 1; } // groups 1 and 2 of RX.bullet are not optional
       else if (item !== null && /^\s+\S/.test(l)) section[item as number] += ' ' + l.trim(); // in a section, item is an index
       else if (!l.trim()) item = null;
       continue;
