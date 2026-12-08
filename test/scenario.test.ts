@@ -134,6 +134,8 @@ async function plan(sized = true): Promise<string> {
 const stub = (mode: string): Record<string, string> => ({ PLANGRAPH_SOLVE_SCRIPT: stubFile, STUB_MODE: mode, HOME: process.env.HOME ?? '' }); // the launcher needs the real home for its uv and Python
 /** Every file of the plan directory except the scenario cache, by name and bytes. */
 const planBytes = (d: string): Record<string, string> => Object.fromEntries(Object.entries(readTree(path.join(d, '.plangraph'))).filter(([k]) => !k.startsWith('cache/scenario/')));
+/** The command's output as lines: the shell hands the collected text over as one string. */
+const lines = (r: { out: string[] }): string[] => r.out.join('\n').split('\n');
 const runDirs = (d: string): string[] => { const p = path.join(d, '.plangraph', 'cache', 'scenario'); return fs.existsSync(p) ? fs.readdirSync(p) : []; };
 
 test('scenario: --caps is required and a bad list is a usage error (exit 2), and nothing is written', async () => {
@@ -161,10 +163,10 @@ test('scenario: one row per capacity in the order given, exit 0, a config copy p
   const d = await plan(), before = planBytes(d), cfgBefore = fs.readFileSync(path.join(d, '.plangraph', 'config.json'));
   const r = await run(d, ['scenario', '--caps', '40, 20', '--time', '30', '--seed', '7', '--end', '12'], stub('ok'));
   assert.equal(r.code, 0, r.err.join('\n') + r.out.join('\n'));
-  assert.match(r.out[0] as string, /^cap\s+status\s+end\s+proved\s+owner changes\s+wall s\s+verified\s+note$/);
-  assert.match(r.out[1] as string, /^40\s+FEASIBLE\s+10\s+no\s+2\s+1\.5\s+yes$/);
-  assert.match(r.out[2] as string, /^20\s+FEASIBLE\s+30\s+no\s+2\s+1\.5\s+yes$/);
-  assert.ok(r.out.some((l) => /^solver files: \.plangraph\/cache\/scenario\/\d{8}T\d{6}Z-s7/.test(l)), r.out.join('\n'));
+  assert.match(lines(r)[0] as string, /^cap\s+status\s+end\s+proved\s+owner changes\s+wall s\s+verified\s+note$/);
+  assert.match(lines(r)[1] as string, /^40\s+FEASIBLE\s+10\s+no\s+2\s+1\.5\s+yes$/);
+  assert.match(lines(r)[2] as string, /^20\s+FEASIBLE\s+30\s+no\s+2\s+1\.5\s+yes$/);
+  assert.ok(lines(r).some((l) => /^solver files: \.plangraph\/cache\/scenario\/\d{8}T\d{6}Z-s7/.test(l)), r.out.join('\n'));
   const [id] = runDirs(d);
   assert.equal(runDirs(d).length, 1);
   const dir = path.join(d, '.plangraph', 'cache', 'scenario', id as string);
@@ -186,8 +188,8 @@ test('scenario: INFEASIBLE exits 1, names the solver explanation and the frozen-
   const d = await plan();
   const r = await run(d, ['scenario', '--caps', '20,60', '--time', '30'], stub('infeasible'));
   assert.equal(r.code, 1);
-  assert.match(r.out[1] as string, /^20\s+INFEASIBLE\s+-\s+no\s+-\s+-\s+no\s+1 link cannot hold with end sprint 9: T-2>T-1; frozen history may be the cause: try --first-sprint 0$/);
-  assert.match(r.out[2] as string, /^60\s+FEASIBLE\s/);
+  assert.match(lines(r)[1] as string, /^20\s+INFEASIBLE\s+-\s+no\s+-\s+-\s+no\s+1 link cannot hold with end sprint 9: T-2>T-1; frozen history may be the cause: try --first-sprint 0$/);
+  assert.match(lines(r)[2] as string, /^60\s+FEASIBLE\s/);
   const again = await run(d, ['scenario', '--caps', '20', '--time', '30', '--first-sprint', '0'], stub('infeasible'));
   assert.equal(again.code, 1);
   assert.ok(!again.out.join('\n').includes('frozen history may be the cause'));
@@ -198,7 +200,7 @@ test('scenario: a schedule that uses a sprint before the plan first sprint says 
   const d = await plan();
   const r = await run(d, ['scenario', '--caps', '60', '--time', '30', '--first-sprint', '0'], stub('early'));
   assert.equal(r.code, 0, r.err.join('\n'));
-  assert.match(r.out[1] as string, /uses a sprint before the first sprint$/);
+  assert.match(lines(r)[1] as string, /uses a sprint before the first sprint$/);
   const dir = path.join(d, '.plangraph', 'cache', 'scenario', runDirs(d)[0] as string);
   assert.equal((JSON.parse(fs.readFileSync(path.join(dir, 'args-60.json'), 'utf8')) as { config: { first_sprint: number } }).config.first_sprint, 0);
   assert.equal(JSON.parse(fs.readFileSync(path.join(d, '.plangraph', 'config.json'), 'utf8')).first_sprint, 1);
@@ -208,7 +210,7 @@ test('scenario: --default-sp sizes the plan for the run only, passes through, an
   const d = await plan(false), before = planBytes(d);
   const r = await run(d, ['scenario', '--caps', '60', '--time', '30', '--default-sp', 'epic-median'], stub('ok'));
   assert.equal(r.code, 0, r.err.join('\n') + r.out.join('\n'));
-  assert.match(r.out[1] as string, /sizes are provisional$/);
+  assert.match(lines(r)[1] as string, /sizes are provisional$/);
   const dir = path.join(d, '.plangraph', 'cache', 'scenario', runDirs(d)[0] as string);
   const logged = JSON.parse(fs.readFileSync(path.join(dir, 'args-60.json'), 'utf8')) as { args: string[] };
   assert.equal(logged.args[logged.args.indexOf('--default-sp') + 1], 'epic-median');

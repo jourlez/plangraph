@@ -1,0 +1,6 @@
+$ plangraph setup harden --consent x
+exit: 2
+--- stdout
+--- stderr
+error: setup harden: --consent belongs to --apply
+try: plangraph explain setup harden

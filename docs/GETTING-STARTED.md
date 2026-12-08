@@ -110,8 +110,8 @@ plangraph check   # runs
 ```
 
 ```text
-census: files no criterion, task or decision names: doc 1, config 1, vendored 4, graph 11
 scheduled 0 of 4 tickets: run record schedule tracker or ingest plan --owner O --sprint N | links 2 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 0
+census: files no criterion, task or decision names: doc 1, config 1, vendored 4, graph 11
 ```
 
 `check` is the guard for what git cannot see after a merge: broken links, a file with conflict markers, a person over capacity, a handoff that breaks the rule. It exits 1 on a violation and prints one line per problem with the file and a fix. The `tickets 0` here counts tickets that are placed in a sprint: the three tasks are not placed yet (nobody owns them), which is not a violation.

@@ -1,0 +1,6 @@
+$ plangraph scenario
+exit: 2
+--- stdout
+--- stderr
+error: scenario needs --caps, such as --caps 40,60,100
+try: plangraph explain scenario
