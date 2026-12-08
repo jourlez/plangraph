@@ -21,6 +21,23 @@ test('the same open reason many times is counted once, not repeated', () => {
   assert.equal(blockedRow(m, 'T-1', 1, { items: many })?.detail, 'open decision x3');
 });
 
+test('mixed reasons: a verdict plus a repeated open kind (open items arrive sorted by kind)', () => {
+  const m = model([ticket('T-1', { verdict: 'NOT_READY' })], [['T-1', 1]]);
+  const items = [0, 1].map((i) => ({ ...held[0], text: `x${i}` }));
+  assert.equal(blockedRow(m, 'T-1', 1, { items })?.detail, 'verdict NOT_READY, open decision x2');
+});
+test('verdict is counted next to a single open item', () => {
+  const m = model([ticket('T-1', { verdict: 'NOT_READY' })], [['T-1', 1]]);
+  assert.equal(blockedRow(m, 'T-1', 1, { items: held })?.detail, 'verdict NOT_READY, open decision');
+});
+test('more than three distinct reasons show three and +n for the rest; repeats do not inflate n', () => {
+  const m = model([ticket('T-1', { verdict: 'NOT_READY' })], [['T-1', 1]]);
+  const kinds = ['decision', 'constraint', 'question', 'risk'];
+  const items = [...kinds, 'risk'].map((kind, i) => ({ ...held[0], kind, text: `x${i}` }));
+  assert.equal(blockedRow(m, 'T-1', 1, { items })?.detail, 'verdict NOT_READY, open constraint, open decision +2');
+  assert.equal(blockedRow(m, 'T-1', 1, { items: items.slice(0, 3) })?.detail, 'verdict NOT_READY, open constraint, open decision +1');
+});
+
 test('an open held_by item blocks the row of an open ticket in the current sprint', () => {
   const m = model([ticket('T-1')], [['T-1', 1]]);
   assert.deepEqual(verifyPlan(m, m.sched, { items: held }), [{ code: 'BLOCKED', key: 'T-1', detail: 'open decision', warn: true }]);
