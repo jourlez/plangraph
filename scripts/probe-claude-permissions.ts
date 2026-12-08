@@ -39,7 +39,7 @@ for (const [n, decision, runs] of [['1 hook ask', 'ask', false], ['2 hook deny',
   const d = mk(), prot = path.join(d, 'protected'); fs.mkdirSync(prot);
   const t = path.join(prot, 'w.txt');
   const deny = (rule: string) => ({ permissions: { deny: [rule] } });
-  ask(d, `Use the Write tool to create the file ${t} with the text hi.`, deny(`Edit(/${prot}/**)`));
+  ask(d, `Use the Write tool to create the file ${t} with the text hi.`, deny(`Edit(${prot}/**)`));
   const single = exists(t); fs.rmSync(t, { force: true });
   ask(d, `Use the Write tool to create the file ${t} with the text hi.`, deny(`Edit(//${prot.replace(/^\//, '')}/**)`));
   const dbl = exists(t);
