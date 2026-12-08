@@ -9,6 +9,7 @@ import { usage, nextList } from './shared.ts';
 import { resolveKey } from './resolve-key.ts';
 import { trackedLine, unknownLine, notPlacedLine } from './context.ts';
 import { SCAN_OPTIONS, LINK_OPTIONS } from './repo.ts';
+import { commands as scenarioCommands } from './scenario.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -250,6 +251,7 @@ export const commands: CommandMap = {
     summary: 'is the plan sound: handoff rule, capacity, loops (default); --independent verifier, --drift against the tracker cache, --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --all' },
   forecast: { run: forecast as never, positionals: [0, 0], writes: 'none', guard: 'soft', options: homed(union(impl('forecast').options, impl('simulate').options, { risk: { type: 'boolean' } }), FORECAST_HOME),
     summary: 'honest delivery forecast from history (refuses on thin history); --risk runs the Monte Carlo risk simulation' },
+  ...scenarioCommands, // scenario: capacity what-if through the solver (judge)
   try: { run: tryDry as never, positionals: impl('whatif').positionals, writes: 'none', guard: 'soft', options: { ...pickOptions(impl('whatif').options ?? {}, ['to', 'sprint', 'earlier', 'owner-change', 'slip', 'strict', 'relieve', 'find']), 'apply-plan': { type: 'boolean', hidden: true }, write: { type: 'boolean', hidden: true } }, // --apply-plan and --write are parsed only to be refused (tryDry), not listed
     summary: 'dry run of one reassignment or move (exit 1 when unsafe); --relieve NAME --sprint N: fewest moves to get under cap; KEY --find: every valid slot, ranked (both read-only) (dry run only; record repair changes the plan)' },
   // run the work

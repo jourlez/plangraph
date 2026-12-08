@@ -160,6 +160,25 @@ verify` did not already report), and `plangraph try` likewise allows a 0-SP move
 Every stage rebuilds the presolve of the whole model; on a 1400-ticket / 9.6k-link plan that is about 12 s with 8 workers per stage, so budgets under
 about 30 s cannot reach stage 2. Model size is `tickets x people x horizon` booleans.
 
+## Capacity what-if: `plangraph scenario`
+
+`plangraph scenario --caps 40,60,100 [--end N] [--time SECONDS] [--default-sp epic-median|N] [--first-sprint N] [--seed N] [--json]` compares capacities without editing the plan. For each capacity, one after another, it writes a copy of `config.json` with `caps` set to `{"default": CAP}` (a per-person cap of the plan does not apply in a scenario) to `.plangraph/cache/scenario/<run id>/cap-<CAP>.json` (the solver refuses a `--config` outside the repository), runs `bin/plangraph-solve-run --db <index> --config <copy> --out <run dir>/out-<CAP>.json --time T --workers 8 --seed S`, reads `<out>.meta.json` and prints one row. Defaults: `--time 120`, `--seed 1`, `--first-sprint` the config value. `config.json`, the plan files and every schedule are never written; the run directory holds the config copies, the schedules and the meta files, and is derived cache.
+
+Measured shape (a plan of about 1,500 tickets, `--first-sprint 0`, 120 s per capacity, every row FEASIBLE and never OPTIMAL; `N` stands for a count that differs per run):
+
+```
+cap  status    end  proved  owner changes  wall s  verified  note
+40   FEASIBLE  41   no      N              ~120    yes       uses a sprint before the first sprint; sizes are provisional
+60   FEASIBLE  28   no      N              ~120    yes       uses a sprint before the first sprint; sizes are provisional
+100  FEASIBLE  18   no      N              ~120    yes       uses a sprint before the first sprint; sizes are provisional
+```
+
+(Capacities 80 and 140 of the same measurement ended at sprints 22 and 13.)
+
+Read the notes before the dates. `uses a sprint before the first sprint` means a free ticket sits in a sprint earlier than the plan's own `first_sprint` (you passed `--first-sprint` below it). `sizes are provisional` means tickets without `sp` were sized by `--default-sp`; size them for real before you rely on the figures. At the plan's own first sprint a capacity can be `INFEASIBLE` because a Done ticket needs a ticket that is not done and its owner's frozen load leaves no room: the note then says `frozen history may be the cause: try --first-sprint N`. FEASIBLE is not OPTIMAL: the `proved` column says whether the end sprint is proved minimal, and a longer `--time` may lower it.
+
+Exit codes: 0 every row is verified and feasible within the target; 1 a row is INFEASIBLE, missed the target end sprint (solver exit 4), found nothing in the time budget or failed the verifier; 2 usage, or tickets without `sp` and no `--default-sp` (the hint names the flag), or a model the solver rejects; 3 the solver is not available (OR-Tools missing, see Environment). Applying a scenario to the plan is not part of this command.
+
 ## Polish: `--lns` and `--decompose`
 
 Both run after the stages and only when the stages did not prove everything (they are skipped on an OPTIMAL run). With either option the
