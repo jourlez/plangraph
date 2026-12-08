@@ -52,7 +52,7 @@ function explained(ex: unknown): string {
  * free tickets the schedule placed before the plan's own first sprint (the solver does not report it).
  */
 export function rowFromMeta(cap: number, meta: Record<string, unknown>, exit: number): ScenarioRow {
-  const est = isObj(meta.estimated_sp) && isNum(meta.estimated_sp.total_sp) ? meta.estimated_sp.total_sp : 0;
+  const raw = isObj(meta.estimated_sp) ? meta.estimated_sp.total_sp : null, est = isNum(raw) ? raw : typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : 0; // the solver writes the total as a string
   const placed = isNum(meta.placed_before_first) && meta.placed_before_first > 0 ? meta.placed_before_first : 0;
   const notes: string[] = [];
   if (exit === 1 || meta.status === 'INFEASIBLE') { const e = explained(meta.explanation); notes.push(e || 'no schedule exists at this capacity'); }

@@ -22,6 +22,11 @@ const SKIP = has('uv', ['--version']) || has('python3', ['-c', 'import ortools']
 if (SKIP) console.log(SKIP);
 
 // ---------------------------------------------------------------------------------------------------------------- pure helpers
+test('rowFromMeta reads the solver total_sp written as a numeric string', () => {
+  assert.match(rowFromMeta(80, { status: 'FEASIBLE', estimated_sp: { total_sp: '1320' } }, 0).note, /sizes are provisional/);
+  assert.equal(rowFromMeta(80, { status: 'FEASIBLE', estimated_sp: { total_sp: 'x' } }, 0).note, '');
+});
+
 test('parseCaps: a comma list with spaces gives the numbers in order', () => {
   assert.deepEqual(parseCaps('40, 60,100'), [40, 60, 100]);
   assert.deepEqual(parseCaps('12.5'), [12.5]);

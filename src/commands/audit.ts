@@ -303,7 +303,8 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
       const { doneIn, modelSource } = await import('../../lib/graph/blockers.ts'), { closedStatuses } = await import('../../lib/frozen.ts');
       const src = modelSource(model), closed = closedStatuses(model.config), statuses = jira as Record<string, { status?: unknown }> | undefined; // the snapshot's status wins over the stored one, as in blockersOf
       staleCount = keys.length;
-      keys = keys.filter((k) => (model.prods.get(k) ?? []).some((p) => src.ticket(p) !== null && doneIn(src, p, { statuses: statuses ?? null, closed }) === null));
+      const finished = (p: string): boolean => { const t = src.ticket(p); if (t === null) return true; if (doneIn(src, p, { statuses: statuses ?? null, closed }) !== null) return true; const st = statuses && Object.hasOwn(statuses, p) ? statuses[p]?.status : t.jira_status; return typeof st === 'string' && closed.has(st); }; // a plan task is also finished when its linked tracker ticket is closed (doneIn judges a plan task by impl_status alone)
+      keys = keys.filter((k) => (model.prods.get(k) ?? []).some((p) => !finished(p)));
     }
   } else throw usage('give --keys, --keys-file or --stale');
   const given = keys.length;

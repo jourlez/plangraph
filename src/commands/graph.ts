@@ -67,11 +67,11 @@ async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
     if (format === 'mermaid') {
       const m = toMermaid(edges);
       if (!m.ok) throw new PlangraphError('REFUSED', m.reason);
-      for (const l of m.text.split('\n')) out(l);
+      ctx.io.raw(m.text); // a diagram is one piece: the terse 40-line bound would cut it to no edges
     } else {
       const d = toDot(edges);
       if (d.warning !== null) ctx.io.err(d.warning);
-      for (const l of d.text.split('\n')) out(l);
+      ctx.io.raw(d.text);
     }
     return 0;
   }
