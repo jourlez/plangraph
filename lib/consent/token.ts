@@ -45,7 +45,7 @@ function dirOk(dir: string): boolean {
 }
 
 /** The action a classification or a command approves, as stored in the token: `trust T`, `alias NAME` or `connect T`. */
-export function consentAction(kind: 'trust' | 'approve-alias' | 'connect', subject: string): string {
+export function consentAction(kind: 'trust' | 'approve-alias' | 'connect' | 'harden', subject: string): string {
   return `${kind === 'approve-alias' ? 'alias' : kind} ${subject}`;
 }
 

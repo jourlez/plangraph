@@ -63,7 +63,7 @@ const SHAPES = {
   'record link plan': [['T-1', 'docs/plan.md']], 'record verdict': [['T-1', 'met', '--by', 'Ana', '--file', 'README.md']], 'record learning': [['--from-wolf', 'w000000']], 'docs report': [[]], explain: [[], ['ticket'], ['nope']], 'maintain fmt': [[]], 'maintain resolve': [[]], 'maintain compact': [[]],
   flow: [['next'], ['brief', 'T-1'], ['status'], ['actions']], 'flow claim': [['T-404'], ['T-1', '--by', 'ana']], 'flow progress': [['T-404', '--to', 'in_progress'], ['T-1', '--to', 'in_progress']],
   'flow done': [['T-404', '--evidence', 'test:suite']], 'flow link': [['T-1', 'jira:u1', 'ABC-1']], 'maintain refresh': [['--quiet'], ['--fast']], 'maintain hook': [[]], 'maintain consent-hook': [[]], 'setup takeover': [['--no-fetch']], 'setup uninstall': [[]],
-  'setup githooks': [['--dry-run']], docs: [['list'], ['check'], ['export', 'roadmap'], ['export', 'status'], ['export', 'nope']], 'docs build': [[], ['roadmap', '--force'], ['--commit-ready']],
+  'setup githooks': [['--dry-run']], 'setup harden': [[]], docs: [['list'], ['check'], ['export', 'roadmap'], ['export', 'status'], ['export', 'nope']], 'docs build': [[], ['roadmap', '--force'], ['--commit-ready']],
   ingest: [['links'], ['docs', 'docs/plan.md'], ['requirements', 'docs/plan.md'], ['git'], ['nope']], 'ingest fetch': [[]], 'setup trust': [['nope'], ['github:o/r']], 'setup connect': [['nope'], ['jira', '--host', 'x.atlassian.net', '--alias', 'work']], 'record link person': [['jira:u1', 'Nobody'], ['jira:u1', 'Ana']],
   'record schedule tracker': [[], ['--write'], ['--sp', '--status']], 'record history': [[], ['--write'], ['--from', 'flow']],
   'ingest repos': [[], ['--check'], ['--all']], 'record link repo': [[]], 'record link needs': [['--from-tracker']],

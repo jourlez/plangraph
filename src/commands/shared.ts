@@ -107,8 +107,8 @@ export const usage = (message: string): PlangraphError => new PlangraphError('US
 
 const ALLOWLIST_HINT = 'In CI or a script, list the site in the organisation allowlist (PLANGRAPH_ALLOWED_SITES or the managed plangraph-allowed-sites.json) instead';
 /**
- * The consent rule of the three gated actions: `setup trust`, `setup doctor --fix --alias` and `setup connect` (controller ruling, Task 4;
- * lib/consent/token.ts). `action` is what the command is about to approve (consentAction: `trust jira:host`, `alias NAME`, `connect T`).
+ * The consent rule of the four gated actions: `setup trust`, `setup doctor --fix --alias`, `setup connect` and `setup harden --apply` (controller ruling, Task 4;
+ * lib/consent/token.ts). `action` is what the command is about to approve (consentAction: `trust jira:host`, `alias NAME`, `connect T`, `harden settings`).
  * - `--consent TOKEN` given: the token must be valid, unused, at most 30 s old and bound to this action and this folder (its real path), or
  *   the command refuses (exit 2) and writes nothing. The token is spent by the attempt either way. Returns true (approved by the dialog).
  * - No token inside Claude Code (lib/trustenv.ts insideClaudeCode: CLAUDECODE or CLAUDE_CODE_ENTRYPOINT): refuses (exit 2), even with a terminal on stdin (a pseudo-terminal from

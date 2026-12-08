@@ -1,0 +1,115 @@
+// lib/consent/harden.ts: the optional Claude Code hardening block of `plangraph setup harden` (docs/JIRA.md, Optional hardening, measured).
+// hardenBlock builds the settings an owner may add to the user settings file: deny rules for the Edit tool, the sandbox on with no unsandboxed
+// retry, a denyWrite on the plangraph config directory and on the settings file, and ONE excluded command, `plangraph setup trust *`, so the
+// sandbox does not stop the one command that writes the trust list (the consent token stays its real guard). `setup harden` is never excluded:
+// it must stay sandboxed. mergeSettings adds the block to existing settings without removing or duplicating anything (idempotent).
+// applySettings is the one writer: a refused symlink or foreign owner, a backup of the old bytes first, an atomic 0600 write. Nothing here reads
+// the environment: the caller passes the paths (src/commands/harden.ts uses the account home, lib/fetch/trust.ts configRoot).
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export interface HardenBlock {
+  permissions: { deny: string[] };
+  sandbox: { enabled: true; allowUnsandboxedCommands: false; excludedCommands: string[]; filesystem: { denyWrite: string[] } };
+}
+
+/** The leading `//` form of an absolute path (a rule path that starts with two slashes is absolute: `/` plus the path). */
+const slashed = (abs: string): string => `/${abs}`;
+
+/** The block for the plangraph config directory `configDir` and the settings file `settingsFile` (both absolute). */
+export function hardenBlock(configDir: string, settingsFile: string): HardenBlock {
+  return {
+    permissions: { deny: [`Edit(${slashed(configDir)}/**)`, `Edit(${slashed(settingsFile)})`] },
+    sandbox: {
+      enabled: true,
+      allowUnsandboxedCommands: false,
+      excludedCommands: ['plangraph setup trust *'],
+      filesystem: { denyWrite: [slashed(configDir), slashed(settingsFile)] },
+    },
+  };
+}
+
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+
+/** The object under `key` of `parent`, created when absent; throws when something else is there (never replaces a value the owner wrote). */
+function child(parent: Record<string, unknown>, key: string, path_: string): Record<string, unknown> {
+  if (!Object.hasOwn(parent, key)) { const o: Record<string, unknown> = {}; parent[key] = o; return o; }
+  const v = parent[key];
+  if (!isObject(v)) throw new Error(`settings: ${path_} is not an object, so nothing was changed`);
+  return v;
+}
+
+/** Append the entries of `want` that `parent[key]` lacks; returns how many were added. */
+function union(parent: Record<string, unknown>, key: string, want: readonly string[], path_: string): number {
+  if (!Object.hasOwn(parent, key)) parent[key] = [];
+  const have = parent[key];
+  if (!Array.isArray(have)) throw new Error(`settings: ${path_} is not a list, so nothing was changed`);
+  let added = 0;
+  for (const w of want) if (!have.includes(w)) { have.push(w); added++; }
+  return added;
+}
+
+/**
+ * `existing` (parsed settings; an absent file is `{}`) with `block` merged in: lists are extended without removing or repeating an entry, `sandbox.enabled` and
+ * `sandbox.allowUnsandboxedCommands` are set to the block's values, every other key is untouched. `added` counts the list entries appended and the values
+ * changed, so a second merge gives 0. `existing` is not modified. @throws when `existing` is not an object, or a key the block needs holds the wrong kind of value.
+ */
+export function mergeSettings(existing: unknown, block: HardenBlock): { merged: object; added: number } {
+  if (!isObject(existing)) throw new Error('settings: the file does not hold a JSON object, so nothing was changed');
+  const merged = structuredClone(existing);
+  let added = 0;
+  added += union(child(merged, 'permissions', 'permissions'), 'deny', block.permissions.deny, 'permissions.deny');
+  const sandbox = child(merged, 'sandbox', 'sandbox');
+  for (const k of ['enabled', 'allowUnsandboxedCommands'] as const) if (sandbox[k] !== block.sandbox[k]) { sandbox[k] = block.sandbox[k]; added++; }
+  added += union(sandbox, 'excludedCommands', block.sandbox.excludedCommands, 'sandbox.excludedCommands');
+  added += union(child(sandbox, 'filesystem', 'sandbox.filesystem'), 'denyWrite', block.sandbox.filesystem.denyWrite, 'sandbox.filesystem.denyWrite');
+  return { merged, added };
+}
+
+const MAX_SETTINGS = 1024 * 1024;
+export const BACKUP_SUFFIX = '.plangraph-backup';
+const me = (): number | null => (process.platform !== 'win32' && typeof process.getuid === 'function' ? process.getuid() : null);
+const O_NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
+
+/** Write `data` to `file` (a new file, or truncated) at mode 0600 without following a symlink at `file`. */
+function writePrivate(file: string, data: Buffer | string): void {
+  const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | O_NOFOLLOW, 0o600);
+  try { fs.fchmodSync(fd, 0o600); fs.writeFileSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+}
+
+/**
+ * Merge `block` into the settings file `file`. An absent file is created (its folder too, 0700). An existing file must be a regular file of this user and not a
+ * symlink, at most 1 MiB, holding one JSON object; otherwise this throws and nothing is written. When the merge adds nothing, nothing is written (and no
+ * backup is made, so the first backup stays). Otherwise the old bytes are copied to `file + '.plangraph-backup'` (mode 0600), then the new text is written to a
+ * temporary file next to it (0600, exclusive) and renamed over `file`, so a reader sees the old or the new file, never half of one.
+ */
+export function applySettings(file: string, block: HardenBlock): { added: number; wrote: boolean; backup: string | null } {
+  if (!path.isAbsolute(file)) throw new Error('settings: the settings file path is not absolute');
+  let old: Buffer | null = null;
+  const st = (() => { try { return fs.lstatSync(file); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; } })();
+  if (st !== null) {
+    if (st.isSymbolicLink()) throw new Error(`settings: ${file} is a symbolic link, so it is not changed (point plangraph at the real file yourself)`);
+    if (!st.isFile()) throw new Error(`settings: ${file} is not a regular file, so nothing was changed`);
+    const uid = me();
+    if (uid !== null && st.uid !== uid) throw new Error(`settings: ${file} belongs to another user, so it is not changed`);
+    if (st.size > MAX_SETTINGS) throw new Error(`settings: ${file} is larger than ${MAX_SETTINGS} bytes, so nothing was changed`);
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | O_NOFOLLOW);
+    try { old = fs.readFileSync(fd); } finally { fs.closeSync(fd); }
+  }
+  let existing: unknown = {};
+  if (old !== null) { try { existing = JSON.parse(old.toString('utf8').replace(/^﻿/, '')); } catch { throw new Error(`settings: ${file} is not valid JSON, so nothing was changed`); } }
+  const { merged, added } = mergeSettings(existing, block);
+  if (added === 0) return { added: 0, wrote: false, backup: null };
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  let backup: string | null = null;
+  if (old !== null) { backup = file + BACKUP_SUFFIX; writePrivate(backup, old); }
+  const tmp = path.join(dir, `.${path.basename(file)}.plangraph-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
+  try {
+    const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | O_NOFOLLOW, 0o600);
+    try { fs.writeFileSync(fd, `${JSON.stringify(merged, null, 2)}\n`); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, file);
+  } catch (e) { try { fs.unlinkSync(tmp); } catch { /* never created, or already renamed */ } throw e; }
+  return { added, wrote: true, backup };
+}

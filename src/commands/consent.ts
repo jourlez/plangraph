@@ -87,6 +87,7 @@ const UNREADABLE = answer('deny', 'plangraph could not read this tool call (the 
 
 const shown = (s: string | undefined, max = 200): string => (s === undefined || s === '' ? '' : oneLine(s, max));
 function what(c: Classification): string {
+  if (c.kind === 'harden') return 'plangraph is about to merge its hardening block (Edit deny rules, the sandbox on, a denyWrite on the plangraph config directory and on this file, and the one excluded command `plangraph setup trust *`) into your Claude Code user settings file ~/.claude/settings.json, after saving the old file as settings.json.plangraph-backup: approving changes how Claude Code runs commands in every session of yours';
   const site = c.target === undefined ? 'a site this command does not name' : /[$`]/.test(c.target) ? `a site decided only when the command runs (${shown(c.target)}): check what it expands to` : `the site ${shown(c.target)}`;
   if (c.kind === 'approve-alias') return `plangraph is about to approve the Jira alias ${shown(c.alias, 40) || '(no name given)'}: approving lets plangraph send your credentials to the site that alias points at`;
   if (c.kind === 'connect') {
@@ -114,6 +115,7 @@ function jqlQuotingProblem(command: unknown): string | null {
 function workingForm(c: Classification): string {
   const lit = (s: string | undefined, d: string): string => (s === undefined || s === '' || /[$`\\'"\s*?[\]{}~!]/.test(s) ? d : shown(s, 80));
   if (c.kind === 'approve-alias') return `plangraph setup doctor --fix --alias ${lit(c.alias, 'NAME')}`;
+  if (c.kind === 'harden') return 'plangraph setup harden --apply';
   if (c.kind === 'connect') {
     const [sys, rest = ''] = c.target === undefined ? ['jira', ''] : [c.target.slice(0, c.target.indexOf(':')), c.target.slice(c.target.indexOf(':') + 1)];
     if (sys === 'github') return `plangraph setup connect github --repo ${lit(rest, 'OWNER/NAME')}`;
@@ -179,7 +181,7 @@ export function consentHook(stdin: string, env: Env = process.env): string {
       return answer('deny', `this ${tool} call writes ${target}, one of plangraph's trust files (the trust store, the site registry or their folder: the files that decide which sites receive your credentials), from the repository folder ${folder}. Denied in every permission mode: the person edits these files outside Claude Code.`);
     }
     const asks = typeof mode === 'string' && ASKING_MODES.has(mode);
-    // ONE rule: a plangraph command that needs the consent token (`setup trust`, `setup connect`, `setup doctor --fix --alias`) and that the hook cannot attach it to
+    // ONE rule: a plangraph command that needs the consent token (`setup trust`, `setup connect`, `setup doctor --fix --alias`, `setup harden --apply`) and that the hook cannot attach it to
     // (a chain, a pipe, a `cd` before it, `--option=value`, a variable, an escape, a line break, a wrapper, an unreadable query file or folder, no place to store the token)
     // can never run inside Claude Code: it refuses without the token. Asking would show a dialog whose Allow leads to a refusal that says "approve the dialog" again.
     // Deny, and give the exact form that works (also in a mode that cannot ask: switching the mode would not be enough). A file write into the trust files is still asked about.

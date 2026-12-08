@@ -1,4 +1,4 @@
-// Pins the boundary of the consent token: inside Claude Code (CLAUDECODE=1) and without --consent, each gated command refuses with exit 2 and writes nothing.
+// Pins the boundary of the consent token: inside Claude Code (CLAUDECODE=1) and without --consent, each gated command (trust, connect, doctor --fix --alias, harden --apply) refuses with exit 2 and writes nothing.
 // SAFETY: HOME and XDG_CONFIG_HOME point at a fresh temp directory and PLANGRAPH_CONFIG_DIR is unset, so the real ~/.config/plangraph is never reachable.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,10 +28,12 @@ test('gated commands exit 2 inside Claude Code without a token and leave no trus
     ['setup', 'trust', 'jira:site-a.example'],
     ['setup', 'connect', 'jira', '--host', 'site-a.example', '--alias', 'a', '--jql', 'x'],
     ['setup', 'doctor', '--fix', '--alias', 'a'],
+    ['setup', 'harden', '--apply'],
   ]) {
     const r = run(args);
     assert.equal(r.status, 2, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
   }
   const leftovers = listAll(home).filter((p) => /trusted-sites\.json|jira-sites\.json|[\\/]consent([\\/]|$)/.test(p));
   assert.deepEqual(leftovers, []);
+  assert.equal(fs.existsSync(path.join(home, '.claude')), false, 'setup harden --apply without a token wrote nothing under the account home');
 });
