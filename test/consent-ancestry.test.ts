@@ -44,7 +44,7 @@ test('the walk is bounded and cycle-safe', () => {
 });
 test('the args text of a real process: the VS Code native binary, a path with spaces, and a macOS comm cut to 16 characters', () => {
   assert.equal(isClaudeProcess('/home/user/.vscode/extensions/anthropic.claude-code-2.1.337-darwin-arm64/resources/native-binary/claude -p --model haiku --permission-mode bypassPermissions'), true);
-  assert.equal(isClaudeProcess('/Users/x/Library/Application Support/Claude/claude-code/2.1.0/claude --output-format stream-json'), true);
+  assert.equal(isClaudeProcess('/home/user/Library/Application Support/Claude/claude-code/2.1.0/claude --output-format stream-json'), true);
   assert.equal(isClaudeProcess('/home/user/. /home/user/.vscode/extensions/x/native-binary/claude -p'), true, 'cut comm, then args');
   assert.equal(isClaudeProcess('/bin/zsh -c source /home/user/.claude/shell-snapshots/snapshot.sh'), false, 'a shell whose script text names .claude');
   assert.equal(isClaudeProcess('/Applications/Visual Studio Code.app/Contents/MacOS/Code'), false);

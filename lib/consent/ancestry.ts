@@ -23,7 +23,7 @@ export function isClaudeProcess(line: string): boolean {
   return /^(?:node|nodejs|bun)$/.test(baseOf(words[0] as string)) && words.slice(1, 3).some((w) => !w.startsWith('-') && CLAUDE_NAMES.has(baseOf(w)));
 }
 
-/** The real reader: `ps -o ppid=,args= -p PID` (macOS and Linux). `comm` is left out: macOS cuts it to 16 characters (`/Users/jourlez/.`), `args` holds the whole executable path. Null on any failure. */
+/** The real reader: `ps -o ppid=,args= -p PID` (macOS and Linux). `comm` is left out: macOS cuts it to 16 characters (`/home/user/.`), `args` holds the whole executable path. Null on any failure. */
 export const psReader: ProcReader = (pid) => {
   try {
     const out = execFileSync('ps', ['-o', 'ppid=,args=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] });
