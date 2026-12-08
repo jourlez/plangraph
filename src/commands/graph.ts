@@ -24,7 +24,7 @@ const KNOWN_RELS = [...RELATIONS, ...DERIVED_RELATIONS];
 const typeHelp = `${CORE_NODE_TYPES.join(', ')}, x-<sys>.<kind>`;
 const uriOf = (type: string, id: string): string | null => { try { return nodeUri(type, id); } catch { return null; } }; // an id outside the id rule has no URI
 
-type Values = { rel?: string; depth?: number; reverse?: boolean; type?: string; format?: string };
+type Values = { rel?: string; depth?: number; reverse?: boolean; type?: string; format?: string; json?: boolean };
 const FORMATS = ['text', 'mermaid', 'dot'];
 
 async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
@@ -62,11 +62,8 @@ async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
     ctx.io.data?.({ start: startUri, ...(resolvedFrom === null ? {} : { resolved_from: oneLine(resolvedFrom, 120) }), depth, reverse: Boolean(v.reverse), nodes: shown.map((n) => ({ id: uriOf(n.type, n.id), type: n.type, depth: n.depth, rels: n.rels })), truncated: nodes.length - shown.length },
       { next: nextList(nodes.filter((n) => n.type === 'ticket').slice(0, 1).map((n) => nextCommand(['ticket', [n.id]]))) });
   }
-  if (format !== 'text') { // the tree edges `reach` found: each node's last step, from its parent (the start for a first step); a reverse walk flips the arrow
-    const edges: ExportEdge[] = reached.map((n) => {
-      const parent = n.path.length > 1 ? (n.path[n.path.length - 2] as { id: string }).id : start.id, rel = (n.path[n.path.length - 1] as { rel: string }).rel;
-      return v.reverse ? { src: n.id, rel, dst: parent } : { src: parent, rel, dst: n.id };
-    });
+  if (format !== 'text' && !v.json) { // --json keeps its one shape and ignores --format. Every edge of the walked relations between two reached nodes (not only the shortest-path tree), in its stored direction, so a diamond keeps both arms
+    const edges: ExportEdge[] = g.edgesAmong([start, ...reached], rels as Rel[]).map((e) => ({ src: e.src, rel: e.rel, dst: e.dst }));
     if (format === 'mermaid') {
       const m = toMermaid(edges);
       if (!m.ok) throw new PlangraphError('REFUSED', m.reason);

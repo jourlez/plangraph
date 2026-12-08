@@ -138,3 +138,32 @@ test('a stale index is refused, as for every query', () => {
   const r = run(p, ['graph', 'T-1']);
   assert.match(r.stderr, /^error: the index is stale/); assert.equal(r.status, 4); assert.equal(r.stdout, '');
 });
+
+const DIAMOND_PLAN = () => plan({
+  'tickets.jsonl': [tk('sp:p'), tk('D-1', { epic: 'E1' }), tk('D-2', { epic: 'E1' }), tk('D-3', { epic: 'E1' }), tk('D-4', { epic: 'E1' })],
+  'edges.jsonl': [{ consumer: 'D-2', producer: 'D-1', kind: 'plan_need' }, { consumer: 'D-3', producer: 'D-1', kind: 'plan_need' }, { consumer: 'D-4', producer: 'D-2', kind: 'plan_need' }, { consumer: 'D-4', producer: 'D-3', kind: 'plan_need' }],
+});
+
+test('--format mermaid exports every edge of a diamond, the non-tree one too', () => {
+  const r = run(DIAMOND_PLAN(), ['graph', 'D-4', '--rel', 'needs', '--depth', '2', '--format', 'mermaid']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(lines(r)[0], 'flowchart LR');
+  assert.equal(lines(r).filter((l) => l.includes('-->')).length, 4, r.stdout);
+  for (const id of ['D-1', 'D-2', 'D-3', 'D-4']) assert.ok(r.stdout.includes(`["${id}"]`), r.stdout);
+});
+
+test('--format dot exports every edge of a diamond, the non-tree one too', () => {
+  const r = run(DIAMOND_PLAN(), ['graph', 'D-4', '--rel', 'needs', '--depth', '2', '--format', 'dot']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(lines(r).filter((l) => l.includes('->')).length, 4, r.stdout);
+});
+
+test('an unknown --format exits 2 naming the known ones', () => {
+  const r = run(P, ['graph', 'T-1', '--format', 'svg']);
+  assert.equal(r.status, 2); assert.match(r.stderr, /mermaid/);
+});
+
+test('--json ignores --format: the output is byte-identical', () => {
+  const a = run(P, ['graph', 'T-3', '--rel', 'needs', '--depth', '2', '--json']), b = run(P, ['graph', 'T-3', '--rel', 'needs', '--depth', '2', '--json', '--format', 'dot']);
+  assert.equal(a.status, 0, a.stderr); assert.equal(b.stdout, a.stdout);
+});
