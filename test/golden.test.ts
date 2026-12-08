@@ -129,6 +129,8 @@ const CASES: Case[] = [
   { name: 'consent-hook-trust', args: ['maintain', 'consent-hook'], stdin: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'plangraph setup trust jira:fake.example' }, cwd: '/work/repo', permission_mode: 'default' }) },
   { name: 'githooks-install-dry', args: ['setup', 'githooks', '--dry-run'] },
   { name: 'takeover-nofetch', args: ['setup', 'takeover', '--no-fetch'] },
+  { name: 'harden-consent-without-apply', args: ['setup', 'harden', '--consent', 'x'] }, // the preview prints the real account home, which a child process cannot redirect, so only the usage refusal is frozen here; the preview and --apply are covered by test/harden.test.ts
+  { name: 'scenario-nocaps', args: ['scenario'] }, { name: 'scenario-badcaps', args: ['scenario', '--caps', '0'] }, // usage refusals before any solver run; the table is covered by test/scenario.test.ts with a stub solver
   { name: 'uninstall', args: ['setup', 'uninstall'] }, { name: 'uninstall-yes', args: ['setup', 'uninstall', '--yes'] },
   { name: 'fmt', args: ['maintain', 'fmt'] }, { name: 'resolve', args: ['maintain', 'resolve'] }, { name: 'compact-refused', args: ['maintain', 'compact'] },
   { name: 'resolve-scalar-left', args: ['maintain', 'resolve'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } },
