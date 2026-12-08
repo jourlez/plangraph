@@ -9,7 +9,7 @@ import type { Command, CommandMap, OptionSpec } from '../registry.ts';
 
 // Grouped by job, by the first word of a command. A command with a word not listed here is a programming error caught by test/explain-surface.test.ts.
 const JOBS: readonly (readonly [string, readonly string[]])[] = Object.freeze([
-  ['look', ['ticket', 'status', 'graph', 'census']], ['judge', ['check', 'forecast', 'try']], ['run work', ['flow']], ['bring data in', ['ingest']],
+  ['look', ['ticket', 'status', 'graph', 'census']], ['judge', ['check', 'forecast', 'scenario', 'try']], ['run work', ['flow']], ['bring data in', ['ingest']],
   ['record', ['record']], ['documents', ['docs']], ['setup', ['setup']], ['maintain', ['maintain']], ['help', ['explain']],
 ]);
 const GLOBAL = '--json -v --dir DIR --if-present';
