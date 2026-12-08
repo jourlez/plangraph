@@ -453,8 +453,14 @@ async function takeoverRun(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (from !== undefined && !known(from)) throw usage(`--from: one of ${STEPS.join(' ')}`);
   for (const s of skip) if (!known(s)) throw usage(`--skip: one of ${STEPS.join(' ')}`);
   const hooks = (ctx as Ctx & { takeoverHooks?: Hooks }).takeoverHooks;
+  const say = (l: string): void => ctx.io.out(l);
+  if (!fs.existsSync(ctx.dir)) { // 2.10.0: no plan directory yet: the init step runs first (the function `setup init` runs, no second path) and the run says so as its first line
+    const init = await run(ctx, planCmds, 'setup init');
+    if (init.code !== 0) throw new PlangraphError('DATA', `could not initialise the plan directory: init exited ${init.code}`, { hint: 'run `plangraph setup init` and read its error' });
+    say('no plan directory: initialised one');
+  }
   fs.mkdirSync(ctx.dir, { recursive: true });
-  const state = readState(ctx.dir), say = (l: string): void => ctx.io.out(l);
+  const state = readState(ctx.dir);
   const finishedAt = ((): string | undefined => { try { return fs.statSync(path.join(ctx.dir, FILE)).mtime.toISOString().replace(/\.\d{3}Z$/, 'Z'); } catch { return undefined; } })();
   if (redo) { state.done = []; state.failed = []; delete state.skipped; delete state.capped; } // every step runs again; the questions are recomputed below
   const firstUndone = STEPS.findIndex((s) => !state.done.includes(s));
