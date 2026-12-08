@@ -4,6 +4,7 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-07
 
 Jira without a readable secret: less guessing in the consent hook, a shorter token, and the connector path made first-class. Additive under docs/STABILITY.md: no plan file format change, no new state value.
 
