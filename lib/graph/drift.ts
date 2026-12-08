@@ -102,6 +102,12 @@ export function coverage(inp: DriftInput): Coverage[] {
   });
 }
 
+/** Sprint presence in the cache: how many Jira ticket rows are held and how many carry a sprint (id or name). `held > 0 && withSprint === 0` means the fetch never asked for the sprint field, so sprint drift cannot be seen. */
+export function sprintObserved(inp: DriftInput): { held: number; withSprint: number } {
+  const rows = collapseSites(inp.obs, inp.sites).obs.filter((o) => o.type === 'ticket' && sysName(o.sys) === 'jira' && o.sys !== 'jira');
+  return { held: rows.length, withSprint: rows.filter((o) => { const f = fieldsOf(o); return str(f.sprint) !== '' || str(f.sprint_name) !== ''; }).length };
+}
+
 export function drift(input: DriftInput): Finding[] {
   const inp = { ...input, obs: collapseSites(input.obs, input.sites).obs }; // one copy of an issue held under two labels of one site
   const tickets = new Map(inp.tickets.map((t) => [t.key, t]));
