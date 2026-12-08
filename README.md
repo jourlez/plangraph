@@ -56,7 +56,7 @@ What it deliberately does not do (decision record: [docs/REUSE.md](docs/REUSE.md
 
 ## Requirements
 
-**Supported platforms: macOS and Linux.** Windows is not supported (there is no `O_NOFOLLOW` there, and nothing was run on it). Use WSL at your own risk; it is untested. The Claude Code hooks of the plugin run `node` directly, not a shell script. The optional git hook scripts that `plangraph setup githooks` writes are three-line POSIX `sh` wrappers.
+**Supported platforms: macOS and Linux.** Windows is not supported (there is no `O_NOFOLLOW` there, and nothing was run on it). Verified means the suite and the real binary ran on macOS and on Linux; on Windows no command of plangraph was ever run. Use WSL at your own risk; it is untested. The Claude Code hooks of the plugin run `node` directly, not a shell script. The optional git hook scripts that `plangraph setup githooks` writes are three-line POSIX `sh` wrappers.
 
 > **Which Node, how to get it.** Node.js 26.0 or newer (the floor; the index uses the built-in `node:sqlite`). Check with `node --version`. If it is older, install a current one with nvm (`nvm install 26`) or fnm (`fnm install 26`). The repository's `.node-version` file holds the Node major that development and CI use; `fnm use` reads it, and with nvm you pass the number yourself (`nvm use 26`).
 
