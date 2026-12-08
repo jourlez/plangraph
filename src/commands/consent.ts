@@ -87,7 +87,6 @@ const UNREADABLE = answer('deny', 'plangraph could not read this tool call (the 
 
 const shown = (s: string | undefined, max = 200): string => (s === undefined || s === '' ? '' : oneLine(s, max));
 function what(c: Classification): string {
-  if (c.env !== undefined) return `this command sets ${shown(c.env, 40)}, which decides which sites plangraph trusts or where it sends your credentials: approving lets plangraph send your credentials wherever the value this command gives it points`;
   const site = c.target === undefined ? 'a site this command does not name' : /[$`]/.test(c.target) ? `a site decided only when the command runs (${shown(c.target)}): check what it expands to` : `the site ${shown(c.target)}`;
   if (c.kind === 'approve-alias') return `plangraph is about to approve the Jira alias ${shown(c.alias, 40) || '(no name given)'}: approving lets plangraph send your credentials to the site that alias points at`;
   if (c.kind === 'connect') {
@@ -161,7 +160,7 @@ export function consentHook(stdin: string, env: Env = process.env): string {
     const dir = typeof cwd === 'string' && cwd.startsWith('/') ? cwd : undefined;
     const started = performance.now(), gated = tool === 'Bash' ? classifyWithOrigin(t.command as string).map((c) => withQueryFile(c, dir)) : [];
     let reason: string;
-    const lone = gated.length === 1 ? gated[0] as Gate : null, unnamed = lone !== null && lone.kind === 'trust' && lone.target === undefined && lone.env === undefined;
+    const lone = gated.length === 1 ? gated[0] as Gate : null, unnamed = lone !== null && lone.kind === 'trust' && lone.target === undefined;
     // an unsure gate (no site named) that is really a write into the trust files gets the protected-write reason (`env -C $HOME/.config/plangraph cp ...`)
     const writes = (lone === null || (unnamed && performance.now() - started < 200)) && touchesProtectedFile(tool, t, { env, ...(dir ? { cwd: dir } : {}) });
     if (lone !== null && !writes) reason = `${what(lone)}, from the repository folder ${folder}. Approve only if you started this and you know the site.`;
@@ -184,7 +183,7 @@ export function consentHook(stdin: string, env: Env = process.env): string {
     // (a chain, a pipe, a `cd` before it, `--option=value`, a variable, an escape, a line break, a wrapper, an unreadable query file or folder, no place to store the token)
     // can never run inside Claude Code: it refuses without the token. Asking would show a dialog whose Allow leads to a refusal that says "approve the dialog" again.
     // Deny, and give the exact form that works (also in a mode that cannot ask: switching the mode would not be enough). A file write into the trust files is still asked about.
-    const gate = lone !== null && !writes && lone.env === undefined && lone.cli === true;
+    const gate = lone !== null && !writes && lone.cli === true;
     const attached = lone !== null && asks ? tokenInput(t, lone as Gate, cwd, env) : null;
     const no = !gate ? null : attached !== null ? ('why' in attached ? attached : null) : unattachable(t, lone as Gate, cwd);
     if (gate && no !== null) {

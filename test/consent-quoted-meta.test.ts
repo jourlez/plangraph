@@ -4,7 +4,8 @@
 import './helpers/account-home.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyAll, withConsentToken } from '../lib/consent/classify.ts';
+import { withConsentToken, classifyWithOrigin, type Classification } from '../lib/consent/classify.ts';
+const classifyAll = (command: string): Classification[] => classifyWithOrigin(command).map(({ cli: _cli, problem: _problem, ...c }) => c);
 
 const TOKEN = 'd'.repeat(32);
 const CONNECT = `plangraph setup connect jira --host acmework.example --jql 'project = PRJ AND cf[10099] = "TEAM - Example Unit"' --alias alpha --email-env JIRA_EMAIL --token-env JIRA_API_TOKEN`;

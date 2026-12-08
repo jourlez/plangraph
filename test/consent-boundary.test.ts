@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { classifyAll, withConsentToken } from '../lib/consent/classify.ts';
+import { withConsentToken, classifyWithOrigin, type Classification } from '../lib/consent/classify.ts';
+const classifyAll = (command: string): Classification[] => classifyWithOrigin(command).map(({ cli: _cli, problem: _problem, ...c }) => c);
 import { consumeConsentToken, consentDir } from '../lib/consent/token.ts';
 
 const TOKEN = 'e'.repeat(32);
