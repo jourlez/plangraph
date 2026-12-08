@@ -268,6 +268,17 @@ test('check fails on a damaged census cache and on a file added or removed after
   const bad = r.run('check'); assert.equal(bad.status, 1, bad.stdout); assert.match(bad.stdout, /^CENSUS_UNREADABLE /m);
 });
 
+test('a stale census prints the scheduled line first and the census line after it, exit 1', () => {
+  const r = populated();
+  assert.equal(r.run('ingest', 'census').status, 0);
+  r.put('lib/added-later.ts', 'export {};\n');
+  const c = r.run('check'); assert.equal(c.status, 1, c.stdout);
+  const lines = c.stdout.split('\n').filter(Boolean);
+  assert.match(lines[0] ?? '', /^scheduled /, c.stdout);
+  const stale = lines.findIndex((l) => /^CENSUS_STALE /.test(l));
+  assert.ok(stale > 0, c.stdout);
+});
+
 // ---- awkward names, special files, symlinked directories ----
 const rowOf = (root: string, p: string) => rowsOf(root).find((x) => x.path === p);
 test('names with spaces, a newline and a leading dash are rows, printed on one line', () => {
