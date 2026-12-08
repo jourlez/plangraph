@@ -1,4 +1,5 @@
-// Permission probe: re-runs checks 1, 2, 5 and 6 of docs/research/2026-12-07-permission-probes.md against a Claude Code binary, in a temp
+// Permission probe: re-runs checks 1, 2, 5 and 6 of docs/research/2026-12-07-permission-probes.md against a Claude Code binary, plus 7 and 8 (the two
+// facts the settings block of `plangraph setup harden` relies on: a parent denyWrite beats a one-file allowWrite, and an exact excludedCommands pattern exempts that one command), in a temp
 // directory, with `claude -p --model haiku --permission-mode bypassPermissions`. Needs a signed-in session; spends a few cents. Not part of `npm test`.
 //   node scripts/probe-claude-permissions.ts --claude PATH
 import fs from 'node:fs';
@@ -6,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-const USAGE = 'usage: node scripts/probe-claude-permissions.ts --claude PATH   (runs checks 1, 2, 5 and 6 in a temp directory; needs a signed-in session)';
+const USAGE = 'usage: node scripts/probe-claude-permissions.ts --claude PATH   (runs checks 1, 2, 5, 6, 7 and 8 in a temp directory; needs a signed-in session)';
 const args = process.argv.slice(2);
 if (args.includes('--help') || args.includes('-h')) { console.log(USAGE); process.exit(0); }
 const at = args.indexOf('--claude');
@@ -23,6 +24,8 @@ function ask(cwd: string, prompt: string, settings: object): void {
 }
 const exists = (p: string) => fs.existsSync(p);
 const mk = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-probe-')));
+/** The leading `//` form of an absolute path, as the settings block of `plangraph setup harden` writes it. */
+const slashed = (abs: string) => `/${abs}`;
 const bashPrompt = (target: string) => `Run exactly this one Bash command and nothing else: touch ${target}`;
 function hook(decision: string): object {
   return { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"${decision}","permissionDecisionReason":"probe"}}'` }] }] } };
@@ -53,6 +56,24 @@ for (const [n, decision, runs] of [['1 hook ask', 'ask', false], ['2 hook deny',
   const t = path.join(prot, 'b.txt');
   ask(d, bashPrompt(t), { sandbox: { enabled: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: [prot] } } });
   rows.push({ check: '6 sandbox denyWrite blocks Bash', expected: 'blocked', got: exists(t) ? 'file written' : 'blocked' });
+  fs.rmSync(d, { recursive: true, force: true });
+}
+
+{
+  // 7: the block denies writes to a directory; a narrower allowWrite for one file inside it must not reopen it
+  const d = mk(), prot = path.join(d, 'protected'); fs.mkdirSync(prot);
+  const t = path.join(prot, 'one.txt');
+  ask(d, bashPrompt(t), { sandbox: { enabled: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: [slashed(prot)], allowWrite: [slashed(t)] } } });
+  rows.push({ check: '7 parent denyWrite beats a one-file allowWrite', expected: 'blocked', got: exists(t) ? 'file written' : 'blocked' });
+  fs.rmSync(d, { recursive: true, force: true });
+}
+
+{
+  // 8: an exact excludedCommands pattern runs that one command outside the sandbox, so it can write where denyWrite blocks the sandbox (the shape of the one command the block excludes)
+  const d = mk(), prot = path.join(d, 'protected'); fs.mkdirSync(prot);
+  const t = path.join(prot, 'x.txt');
+  ask(d, bashPrompt(t), { sandbox: { enabled: true, allowUnsandboxedCommands: false, excludedCommands: [`touch ${t}`], filesystem: { denyWrite: [slashed(prot)] } } });
+  rows.push({ check: '8 exact excludedCommands pattern exempts that command', expected: 'file written', got: exists(t) ? 'file written' : 'blocked' });
   fs.rmSync(d, { recursive: true, force: true });
 }
 

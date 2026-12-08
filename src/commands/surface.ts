@@ -10,6 +10,7 @@ import { resolveKey } from './resolve-key.ts';
 import { trackedLine, unknownLine, notPlacedLine } from './context.ts';
 import { SCAN_OPTIONS, LINK_OPTIONS } from './repo.ts';
 import { commands as scenarioCommands } from './scenario.ts';
+import { commands as hardenCommands } from './harden.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -268,6 +269,7 @@ export const commands: CommandMap = {
   docs: as('docs'), 'docs build': as('docs build'), 'docs report': as('docs report'),
   // start, take over, check the environment
   'setup init': as('setup init'), 'setup takeover': as('setup takeover'), 'setup trust': as('setup trust'), 'setup connect': as('setup connect'), 'setup githooks': as('setup githooks'),
+  ...hardenCommands, // setup harden: the optional Claude Code hardening block (print, or --apply behind the consent gate)
   'setup doctor': { ...impl('doctor'), run: doctor as never, options: union(impl('doctor').options, { integrations: { type: 'boolean' } }), summary: `${impl('doctor').summary}; --integrations lists the companion tools instead` },
   'setup uninstall': { ...as('setup uninstall'), destructive: true },
   // plumbing: what the hooks and CI call

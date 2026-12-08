@@ -3,7 +3,7 @@
 // for a trusted site (src/jira-tenant.ts tenantCredentials), trust variables ignored inside Claude Code (lib/trustenv.ts), a fixed config
 // directory there (lib/fetch/trust.ts configRoot), and the consent token of the gated commands (lib/consent/token.ts).
 // classifyWithOrigin is an exact-form matcher: it names a gated action only when the command is exactly ONE plain `plangraph setup trust`,
-// `plangraph setup connect` or `plangraph setup doctor --fix --alias` invocation (the launcher also as a path ending in `/plangraph` or
+// `plangraph setup connect`, `plangraph setup harden --apply` or `plangraph setup doctor --fix --alias` invocation (the launcher also as a path ending in `/plangraph` or
 // `node PATH/entry.js`), read the way a shell splits it (lib/consent/shell.ts): no pipe, `;`, `&&`, `cd`, variable, substitution, here-document,
 // env prefix, wrapper or redirection but `2>&1`. Every other text, a script, quoted text that only mentions the command, inline code, an
 // assignment of a trust variable, gets [] and the hook has no opinion: the CLI still refuses a gated command without its consent token.
@@ -21,7 +21,7 @@ import type { Seg } from './shell.ts';
 import { connectProblem, connectSubject } from './connect.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
-type ConsentKind = 'trust' | 'approve-alias' | 'connect' | 'none';
+type ConsentKind = 'trust' | 'approve-alias' | 'connect' | 'harden' | 'none';
 export interface Classification { kind: ConsentKind; target?: string; alias?: string; /** a connect: the query as the command line gives it (`--jql`), bound by the token */ jql?: string; /** a connect: the `--jql-file` path the hook reads (src/commands/consent.ts) to learn the query it binds */ jqlFile?: string }
 
 /** A gated command with where it came from: `cli` when the words of the command name the plangraph program itself (`plangraph`, a path ending in `/plangraph`, `entry.js`), so the CLI refuses it without its consent token; absent for text that only looks like one (an unquoted `echo setup trust x`, inline code). The hook (src/commands/consent.ts) reads this one, to deny what it cannot attach a token to and only ask about the rest. */
@@ -32,7 +32,7 @@ const MAX_INPUT = 16 * 1024; // characters of one command; longer is gated unrea
 const MAX_STEPS = 1024 * 1024; // characters read plus path checks for one command, recursion included (deterministic)
 const MAX_MS = 800; // wall-clock deadline for one classification, far below the hook's 5 s timeout
 const newBudget = (): Budget => new Budget(MAX_STEPS, MAX_MS);
-const GATED_WORDS = new Set(['setup', 'trust', 'connect', 'doctor']);
+const GATED_WORDS = new Set(['setup', 'trust', 'connect', 'doctor', 'harden']);
 const PLANGRAPHISH = /plangraph|entry\.js/i;
 /** A word that names the plangraph program itself (`plangraph`, `/x/bin/plangraph`, `plangraph@latest`, `.../entry.js`), not one that merely contains the text (`.plangraph/cache`, a folder `plangraph-site-trust`). */
 const RUNS_PLANGRAPH = /(?:^|[/\\])plangraph(?:@[\w.-]+)?$|(?:^|[/\\])entry\.js$/i;
@@ -103,6 +103,11 @@ function gatedIn(words: readonly string[], budget: Budget): Origin[] {
     if (sub === 'trust') { // a second operand: the command refuses it (one SYS:TARGET) before it spends a token, so no token is attached (the hook says why)
       const k = operand(words, j + 1), extra = k >= 0 && operand(words, k + 1) >= 0 && !words.some((x) => x.startsWith('--consent'));
       out.push({ kind: sub, ...(k < 0 ? {} : { target: words[k] as string }), ...(extra ? { problem: 'trust takes one SYS:TARGET, not several' } : {}), ...(cli ? { cli } : {}) }); return;
+    }
+    if (sub === 'harden') { // exactly `setup harden --apply` is the gated form (the target 'settings' is what the token binds); the print form writes nothing, and any other words give no target, so no token is attached
+      const rest = words.slice(j + 1);
+      if (!rest.includes('--apply')) return;
+      out.push({ kind: 'harden', ...(rest.length === 1 ? { target: 'settings' } : {}), ...(cli ? { cli } : {}) }); return;
     }
     if (sub !== 'doctor') return;
     const rest = words.slice(j + 1), at = rest.findIndex((x) => x === '--alias' || x.startsWith('--alias='));
@@ -230,6 +235,7 @@ export function wrappedGate(command: string): Classification | null {
       const verb = j < 0 ? undefined : w[j];
       if (verb === 'trust') { const t = w.slice(j + 1).find((x) => !x.startsWith('-')); return { kind: 'trust', ...(t && !/[$`\\]/.test(t) ? { target: canonicalTarget(t) ?? t } : {}) }; }
       if (verb === 'connect') return { kind: 'connect' };
+      if (verb === 'harden' && w.includes('--apply')) return { kind: 'harden', target: 'settings' };
       if (verb === 'doctor' && w.includes('--fix') && w.some((x) => x === '--alias' || x.startsWith('--alias='))) {
         const a = w.findIndex((x) => x === '--alias'), eq = w.find((x) => x.startsWith('--alias='));
         const alias = a >= 0 ? w[a + 1] : eq?.slice(8);

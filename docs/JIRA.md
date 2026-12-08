@@ -168,7 +168,7 @@ The cache labels every Jira row `jira:<alias>`. When the registry points two ali
 
 This is optional. plangraph's own trust files and consent gate work without it. It only makes it harder for an agent running in a session to rewrite the plangraph config directory or your Claude Code settings file. Measured on Claude Code 2.1.337, headless `claude -p`, `--permission-mode bypassPermissions`, in a throwaway directory, on 2026-12-07 (details and the re-runnable probe: `docs/research/2026-12-07-permission-probes.md`, `scripts/probe-claude-permissions.ts`).
 
-Put these in your own user settings file (never in a file the agent may edit), with `<config-dir>` as the absolute path of the plangraph config directory and `<settings-file>` as your settings file:
+`plangraph setup harden` prints this block for your account (the absolute paths filled in) and writes nothing; `plangraph setup harden --apply` merges it into `<account home>/.claude/settings.json` only (no environment variable and no repository moves that path), behind the same approval dialog as `setup trust`, after saving the old file as `settings.json.plangraph-backup`, with mode 0600, and it refuses a symlink or a file owned by another user. Lists are extended and nothing is removed, so running it twice changes nothing. By hand, put these in your own user settings file (never in a file the agent may edit), with `<config-dir>` as the absolute path of the plangraph config directory and `<settings-file>` as your settings file:
 
 ```json
 {
@@ -176,6 +176,7 @@ Put these in your own user settings file (never in a file the agent may edit), w
   "sandbox": {
     "enabled": true,
     "allowUnsandboxedCommands": false,
+    "excludedCommands": ["plangraph setup trust *"],
     "filesystem": { "denyWrite": ["//<config-dir>", "//<settings-file>"] }
   }
 }
@@ -184,7 +185,7 @@ Put these in your own user settings file (never in a file the agent may edit), w
 What was measured:
 
 - `Edit(//abs/path/**)` (two leading slashes) blocks the Write tool and simple Bash writes, also in bypass mode. `Edit(/abs/path)` (one slash) and any `Write(...)` rule are accepted without an error and match nothing.
-- `sandbox.filesystem.denyWrite` blocks Bash writes in bypass mode. `allowUnsandboxedCommands: false` stops the `dangerouslyDisableSandbox` retry. `excludedCommands` did not exempt a command from `denyWrite`.
+- `sandbox.filesystem.denyWrite` blocks Bash writes in bypass mode. `allowUnsandboxedCommands: false` stops the `dangerouslyDisableSandbox` retry. An exact `excludedCommands` entry (for example `touch /abs/file`, run with `sh`) runs that one command outside the sandbox, so it can write where `denyWrite` blocks the sandbox: measured twice with `sh` and `touch`, not yet with the real plangraph binary (the end-of-release check does that). A parent `denyWrite` also beat a one-file `allowWrite` inside it (2 runs). Conditions: the command must be the plain shape the pattern names; a chained call (`a && b`), a substitution or a wrapped call is not matched and stays sandboxed. So the one entry in the block, `excludedCommands: ["plangraph setup trust *"]`, lets that plain command write the trust list and nothing else; `setup harden` is never excluded and stays sandboxed. The consent token, not this entry, decides whether trust is granted.
 - A settings file protected by the same deny rule plus `denyWrite` could not be edited by the Write tool or by a Python write.
 - A hook that returns `ask` in a headless run does not run the command; `deny` does not run it; `allow` runs it. `PermissionDenied` and `PostToolUseFailure` hooks do not fire for a denied ask or a hook deny. The hook input carries `session_id`, `tool_use_id` and `permission_mode`, but the Bash child process environment has no `tool_use_id`.
 

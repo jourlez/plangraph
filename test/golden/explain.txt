@@ -9,7 +9,7 @@ run work: flow, flow claim, flow done, flow link, flow progress
 bring data in: ingest, ingest drop, ingest fetch, ingest jira import, ingest jira pull, ingest jira text, ingest plan, ingest repos, ingest saved
 record: record fingerprints, record history, record learning, record link needs, record link person, record link plan, record link repo, record open-item, record repair, record schedule tracker, record verdict
 documents: docs, docs build, docs report
-setup: setup connect, setup doctor, setup githooks, setup init, setup takeover, setup trust, setup uninstall
+setup: setup connect, setup doctor, setup githooks, setup harden, setup init, setup takeover, setup trust, setup uninstall
 maintain: maintain build, maintain card, maintain compact, maintain consent-hook, maintain export, maintain fmt, maintain hook, maintain refresh, maintain resolve, maintain schedule, maintain units
 help: explain
 retired names: blockers -> status --blockers; chain -> ticket; context -> ticket; findings -> status --findings; map -> status; neighbors -> graph; person -> status --person; ready -> ticket; rules -> status --rules; simulate -> forecast --risk; sprint -> status --sprint; stale -> check --stale; sync -> check --drift; verify -> check --independent; whatif -> try
