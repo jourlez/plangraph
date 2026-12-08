@@ -522,14 +522,14 @@
   "setup doctor": {
    "code": 0,
    "out": [
-    "data format v2; tool supports v2\nnode vX: ok\nsolver runtime: X\njira: not configured (config.json \"jira\" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it"
+    "data format v2; tool supports v2\nnode vX: ok\nsolver runtime: X\ninfo: Optional hardening, measured: a deny rule and a sandbox write block for the plangraph config directory (see docs/JIRA.md, \"Optional hardening, measured\"); a token in the environment stays readable by an agent\njira: not configured (config.json \"jira\" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it"
    ],
    "err": []
   },
   "setup doctor -v": {
    "code": 0,
    "out": [
-    "data format v2; tool supports v2\nnode vX: ok\nsolver runtime: X\njira: not configured (config.json \"jira\" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it"
+    "data format v2; tool supports v2\nnode vX: ok\nsolver runtime: X\ninfo: Optional hardening, measured: a deny rule and a sandbox write block for the plangraph config directory (see docs/JIRA.md, \"Optional hardening, measured\"); a token in the environment stays readable by an agent\njira: not configured (config.json \"jira\" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it"
    ],
    "err": []
   },
@@ -2398,7 +2398,7 @@
   "setup doctor --fix": {
    "code": 0,
    "out": [
-    "data format v2; tool supports v2\nnode vX: ok\nsolver runtime: X\njira: not configured (config.json \"jira\" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it"
+    "data format v2; tool supports v2\nnode vX: ok\nsolver runtime: X\ninfo: Optional hardening, measured: a deny rule and a sandbox write block for the plangraph config directory (see docs/JIRA.md, \"Optional hardening, measured\"); a token in the environment stays readable by an agent\njira: not configured (config.json \"jira\" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it"
    ],
    "err": [],
    "changed": {},
