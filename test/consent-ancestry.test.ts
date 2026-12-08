@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { hasClaudeAncestor, isClaudeProcess, psReader } from '../lib/consent/ancestry.ts';
+import { hasClaudeAncestor, isClaudeProcess, procfsReader, psReader } from '../lib/consent/ancestry.ts';
 import type { ProcInfo, ProcReader } from '../lib/consent/ancestry.ts';
 import { consentGate } from '../src/commands/shared.ts';
 import { consentHook } from '../src/commands/consent.ts';
@@ -49,6 +49,19 @@ test('the args text of a real process: the VS Code native binary, a path with sp
   assert.equal(isClaudeProcess('/bin/zsh -c source /home/user/.claude/shell-snapshots/snapshot.sh'), false, 'a shell whose script text names .claude');
   assert.equal(isClaudeProcess('/Applications/Visual Studio Code.app/Contents/MacOS/Code'), false);
   assert.equal(isClaudeProcess('python3 -I -c import pty'), false);
+});
+test('procfsReader reads ppid and the NUL-separated args from a /proc tree: a comm with spaces and parentheses, an unreadable pid', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-proc-'));
+  after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const put = (pid: number, stat: string, args: string[]) => { fs.mkdirSync(path.join(root, String(pid))); fs.writeFileSync(path.join(root, String(pid), 'stat'), stat); fs.writeFileSync(path.join(root, String(pid), 'cmdline'), args.join('\0') + '\0'); };
+  put(40, '40 (claude) S 30 40 40 0 -1 4194560', ['/opt/claude/bin/claude', '-p', '--model', 'x']);
+  put(41, '41 (my (odd) name) S 40 41 41 0 -1 0', ['node', 'entry.js']);
+  assert.deepEqual(procfsReader(40, root), { ppid: 30, line: '/opt/claude/bin/claude -p --model x' });
+  assert.deepEqual(procfsReader(41, root), { ppid: 40, line: 'node entry.js' }, 'the ppid is read after the LAST closing parenthesis');
+  assert.equal(procfsReader(99, root), null, 'no such process');
+  fs.writeFileSync(path.join(root, '40', 'cmdline'), '');
+  assert.deepEqual(procfsReader(40, root), { ppid: 30, line: 'claude' }, 'an empty cmdline (a kernel thread or a zombie) falls back to the comm');
+  assert.equal(hasClaudeAncestor((pid) => procfsReader(pid, root), 41), true, 'a chain read from /proc finds the claude ancestor');
 });
 test('what counts as a Claude Code process', () => {
   for (const l of ['claude claude', '/home/user/.local/bin/claude /home/user/.local/bin/claude --x', 'claude-code claude-code', 'node node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js', 'node node /opt/bin/claude']) assert.equal(isClaudeProcess(l), true, l);

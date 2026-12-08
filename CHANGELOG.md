@@ -4,6 +4,13 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.9.2] - 2026-12-08
+
+Patch release. No plan file format change, no new state value.
+
+### Fixed
+- The consent CLI gate reads the parent chain from `/proc` when `ps` is not installed (minimal Linux images had no `ps`, so a Claude Code ancestor was not seen and a pseudo-terminal skipped the token). Verified in a Node 26 image without `ps`: the ancestor is found.
+
 ## [2.9.1] - 2026-12-08
 
 Patch release after 2.9.0. No plan file format change, no new state value. The consent ancestry check was also verified on Linux (a real pseudo-terminal under a process named `claude`: refused; a person at a terminal: allowed).
