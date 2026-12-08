@@ -22,10 +22,9 @@ import { connectProblem, connectSubject } from './connect.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 type ConsentKind = 'trust' | 'approve-alias' | 'connect' | 'none';
-/** `env`: the command assigns this trust or credential-routing variable (TRUST_ENV); no site is named and no token is minted. */
-export interface Classification { kind: ConsentKind; target?: string; alias?: string; env?: string; /** a connect: the query as the command line gives it (`--jql`), bound by the token */ jql?: string; /** a connect: the `--jql-file` path the hook reads (src/commands/consent.ts) to learn the query it binds */ jqlFile?: string }
+export interface Classification { kind: ConsentKind; target?: string; alias?: string; /** a connect: the query as the command line gives it (`--jql`), bound by the token */ jql?: string; /** a connect: the `--jql-file` path the hook reads (src/commands/consent.ts) to learn the query it binds */ jqlFile?: string }
 
-/** A gated command with where it came from: `cli` when the words of the command name the plangraph program itself (`plangraph`, a path ending in `/plangraph`, `entry.js`), so the CLI refuses it without its consent token; absent for text that only looks like one (an unquoted `echo setup trust x`, inline code). classifyAll gives the plain Classification; the hook (src/commands/consent.ts) reads this one, to deny what it cannot attach a token to and only ask about the rest. */
+/** A gated command with where it came from: `cli` when the words of the command name the plangraph program itself (`plangraph`, a path ending in `/plangraph`, `entry.js`), so the CLI refuses it without its consent token; absent for text that only looks like one (an unquoted `echo setup trust x`, inline code). The hook (src/commands/consent.ts) reads this one, to deny what it cannot attach a token to and only ask about the rest. */
 export type Origin = Classification & { cli?: true; /** a gated command the CLI would refuse before it spends a token (connectProblem, a second operand, a repeated --alias): its one-line reason, which never echoes a value */ problem?: string };
 
 const MAX_DEPTH = 8;
@@ -189,14 +188,6 @@ export function withoutMessage(command: string): string {
   return command;
 }
 
-/**
- * Every gated command in `command`, de-duplicated, in order. An unsure gate (no site) is dropped when a named one is present. Of the
- * assignments of a trust variable (`env`) only the first is kept, AFTER any named command: a call that both sets such a variable and
- * trusts, approves or connects gives two entries, which the hook refuses (one at a time), so the dialog never names only the site.
- */
-export function classifyAll(command: string): Classification[] {
-  return classifyWithOrigin(command).map(({ cli: _cli, problem: _problem, ...c }) => c);
-}
 /**
  * The gated command `command` is, only when it is exactly one plain invocation: `plangraph setup trust|connect|doctor --fix --alias ...` (or the
  * launcher as a path ending in `/plangraph` or `node PATH/entry.js`), as one simple command with nothing before, after or around it (no pipe, `;`,

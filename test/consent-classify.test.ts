@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { classifyAll, touchesProtectedFile, type Classification } from '../lib/consent/classify.ts';
+import { touchesProtectedFile, type Classification, classifyWithOrigin } from '../lib/consent/classify.ts';
+const classifyAll = (command: string): Classification[] => classifyWithOrigin(command).map(({ cli: _cli, problem: _problem, ...c }) => c);
 import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUB_VARS, SUSPECT_CD, deepLink } from './helpers/consent-shapes.ts';
 
 /** The first gated command in `command`, or `{ kind: 'none' }`. */
