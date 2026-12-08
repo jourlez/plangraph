@@ -89,8 +89,8 @@ Cause, from the code only (not re-measured with another method): `src/commands/a
 | Item | Expected | Got | Verdict |
 |---|---|---|---|
 | first line | `no drift` semantic as before | `no drift` | PASS |
-| summary | 1677 fetched, 1254 linked, 423 fetched only | `jira:nugora: 1677 fetched, 1254 linked to a plan ticket, 423 fetched only, 0 plan xref(s) not fetched; 264 plan task(s) with no Jira key` | PASS |
-| `TRACKER_ONLY` visible without `-v` | yes | `TRACKER_ONLY jira:nugora: 423 tracker issues have no plan task, e.g. ...` and the status counts line | PASS |
+| summary | 1677 fetched, 1254 linked, 423 fetched only | `jira:TENANT: 1677 fetched, 1254 linked to a plan ticket, 423 fetched only, 0 plan xref(s) not fetched; 264 plan task(s) with no Jira key` | PASS |
+| `TRACKER_ONLY` visible without `-v` | yes | `TRACKER_ONLY jira:TENANT: 423 tracker issues have no plan task, e.g. ...` and the status counts line | PASS |
 
 ## g. Hardening
 

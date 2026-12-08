@@ -238,3 +238,9 @@ test('scenario is listed by explain with its options and as a command that write
   for (const opt of ['--caps', '--end', '--time', '--default-sp', '--first-sprint', '--seed']) assert.ok(text.includes(opt), opt);
   assert.match(text, /writes: file/);
 });
+
+test('scenario: the infeasible note keeps the frozen-consumer cause even when the link ids are long', () => {
+  const long = 'sp:2026-10-18-experiencia-y-capacitacion';
+  const row = rowFromMeta(40, { status: 'INFEASIBLE', explanation: { n_links: 1, end: 78, links: [`${long}/15>${long}/12B`], pinned: 1, done_pinned: 1 } }, 1);
+  assert.match(row.note, /1 link cannot hold with end sprint 78: .*15>.*12B; 1 need a free producer before a frozen consumer, which no later end sprint fixes; 1 consumer is Done but needs an open producer: drop that needs link or close the producer$/);
+});

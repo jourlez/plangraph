@@ -448,6 +448,15 @@ test('frozen history: an INFEASIBLE caused by a frozen consumer says no later en
   assert.match(r.stdout, /^INFEASIBLE .*1 links cannot hold with end sprint \d+: C-1>P-1; 1 of them need a free producer before a frozen consumer, which no later end sprint fixes \(free tickets start at sprint 2/);
 });
 
+test('frozen history: a Done consumer waiting on an open producer is named as inconsistent data', { skip: SKIP, timeout: T_LIGHT * 2 }, () => {
+  const p = { tickets: [tk('P-1', 'Ana', 1), tk('C-1', 'Ana', 1, 'Done')], edges: [sat(['C-1', 'P-1'])],
+    schedule: [{ key: 'P-1', owner: 'Ana', sprint: 2 }, { key: 'C-1', owner: 'Ana', sprint: 1 }],
+    config: { first_sprint: 2, end_sprint: 4, caps: { default: 10 }, ignore_link_kinds: [] } };
+  const r = solve(p, ['--deterministic'], { time: 5 }); assert.equal(r.code, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /C-1>P-1; 1 of them need a free producer before a frozen consumer.*; 1 of those consumers are already Done but need a producer that is not: drop that needs link or close the producer/);
+  assert.equal((r.meta.explanation as { done_pinned?: number }).done_pinned, 1);
+});
+
 // Brute force with random frozen sets: every (owner, sprint) of every free ticket in first_sprint..7, frozen tickets fixed; the rule written
 // here from the CONTRACT text (a constraint exists only where at least one side is free), not from lib/frozen.ts. Lexicographic optimum
 // [end sprint, owner changes of free tickets]; the solver must reach it, keep every frozen ticket in place and pass plangraph check --independent.

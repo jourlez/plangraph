@@ -4,6 +4,7 @@
 // format, so a ticket cannot forge markup, an <untrusted> fence or a terminal escape. The HTML carries no script, no event handler and
 // no external resource (a Content-Security-Policy meta forbids them as well). Publishing and sharing are not done here.
 import { capOf } from './model.ts';
+import { frozenTest } from './frozen.ts';
 import { oneLine, UNTRUSTED_NOTICE } from './sanitize.ts';
 // The definition of ready is lib/ready.ts (shared with `plangraph ticket` and `plangraph status --blockers`): "Can start today" is its ready set, so a
 // ticket whose own status is closed is never listed there.
@@ -39,14 +40,15 @@ const num = (n: unknown): number => (Number.isFinite(n) ? n as number : 0); // N
 const isPlaced = (s: { owner?: string | null | undefined; sprint?: number | null | undefined } | null | undefined): s is Placed => !!s && typeof s.owner === 'string' && s.owner !== '' && Number.isInteger(s.sprint);
 
 function sprintLoad(model: Model): LoadCell[] {
-  const cells = new Map<string, Omit<LoadCell, 'cap' | 'over'>>();
+  // over cap follows the frozen-history rule (lib/frozen.ts) as plangraph check does: only a cell with a free ticket of story points binds
+  const frozen = frozenTest(model), cells = new Map<string, Omit<LoadCell, 'cap' | 'over'> & { free: boolean }>();
   for (const [k, s] of model.sched) {
     const t = model.tickets.get(k);
     if (!t || !isPlaced(s)) continue;
-    const id = `${s.sprint}\t${s.owner}`, c = cells.get(id) || { sprint: s.sprint, owner: s.owner, sp: 0, n: 0 };
-    c.sp += num(t.sp); c.n++; cells.set(id, c);
+    const id = `${s.sprint}\t${s.owner}`, c = cells.get(id) || { sprint: s.sprint, owner: s.owner, sp: 0, n: 0, free: false };
+    c.sp += num(t.sp); c.n++; if (num(t.sp) > 0 && !frozen(k)) c.free = true; cells.set(id, c);
   }
-  return [...cells.values()].map((c) => ({ ...c, cap: capOf(model.config, c.owner), over: c.sp > capOf(model.config, c.owner) })).sort((a, b) => a.sprint - b.sprint || cmp(a.owner, b.owner));
+  return [...cells.values()].map(({ free, ...c }) => ({ ...c, cap: capOf(model.config, c.owner), over: free && c.sp > capOf(model.config, c.owner) })).sort((a, b) => a.sprint - b.sprint || cmp(a.owner, b.owner));
 }
 
 function perPerson(model: Model, ready: readonly string[]): PersonRow[] {

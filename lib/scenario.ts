@@ -43,7 +43,9 @@ function explained(ex: unknown): string {
   const links = Array.isArray(ex.links) ? ex.links.filter((l): l is string => typeof l === 'string') : [];
   const n = isNum(ex.n_links) ? ex.n_links : links.length;
   const head = `${n} link${n === 1 ? '' : 's'} cannot hold${isNum(ex.end) ? ` with end sprint ${ex.end}` : ''}`;
-  return cut(links.length ? `${head}: ${links.slice(0, 3).join(', ')}` : head, NOTE_MAX);
+  const why = [isNum(ex.pinned) && ex.pinned > 0 ? `${ex.pinned} need a free producer before a frozen consumer, which no later end sprint fixes` : '',
+    isNum(ex.done_pinned) && ex.done_pinned > 0 ? `${ex.done_pinned} ${ex.done_pinned === 1 ? 'consumer is Done but needs' : 'consumers are Done but need'} an open producer: drop that needs link or close the producer` : ''].filter(Boolean);
+  return `${cut(links.length ? `${head}: ${links.slice(0, 3).join(', ')}` : head, NOTE_MAX)}${why.length ? `; ${why.join('; ')}` : ''}`; // the cause stays whole: the links are the part that is cut
 }
 
 /**

@@ -70,7 +70,7 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ['lib/verify.ts', 'const spanOk = maxS - first <= MAX_SPAN;', 'const spanOk = maxS - first <= MAX_SPAN + 1;', ['test/verify.test.ts']],
   ['lib/verify.ts', 'if (!spanOk && checked.length) add(', 'if (!spanOk) add(', ['test/verify.test.ts']],
   ['lib/model.ts', "if ((e as Coded).code === 'SYMLINK') throw fail('is a symlink', 'SYMLINK');", '', ['test/config-read.test.ts']],
-  ['lib/report.ts', 'over: c.sp > capOf(model.config, c.owner)', 'over: c.sp >= capOf(model.config, c.owner)', ['test/report.test.ts']],
+  ['lib/report.ts', 'over: free && c.sp > capOf(model.config, c.owner)', 'over: free && c.sp >= capOf(model.config, c.owner)', ['test/report.test.ts']],
   ['lib/report.ts', '(d === depth.get(v) && cmp(u, prev.get(v)) < 0)', '(d === depth.get(v) && cmp(u, prev.get(v)) > 0)', ['test/report.test.ts']],
   ['lib/graph/blockers.ts', '  if (done) return { found: true, ready: false, done, reasons: [] };', '', ['test/ready.test.ts', 'test/report.test.ts']],
   // bulk ready (`plangraph ticket --person/--sprint`): the scope filter, the verdict group, the cap marker and the exit code

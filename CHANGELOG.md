@@ -4,6 +4,15 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.10.1] - 2026-12-08
+
+Patch release. No plan file format change, no new state value.
+
+### Fixed
+- `maintain card` and `docs report` counted a person-sprint as over cap from its raw load. They now follow the frozen-history rule that `check` uses (a cell binds only when it holds a free ticket with story points), so all three give the same count.
+- `scenario` kept only the first links of an INFEASIBLE explanation and dropped the solver's cause. The note now says when a link needs a free producer before a frozen consumer, and when a Done consumer needs a producer that is not Done (drop that `needs` link or close the producer).
+- The 2.10.0 acceptance report named the tracker tenant; it is now written as `TENANT`.
+
 ## [2.10.0] - 2026-12-08
 
 No plan file format change, no new state value (docs/STABILITY.md).

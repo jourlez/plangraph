@@ -243,3 +243,12 @@ test('plangraph docs report failures have fixed messages and write nothing', () 
   r = plangraph(ROOT, 'docs', 'report', '--out', '..'); assert.notEqual(r.status, 0); assert.equal(fs.existsSync(path.join(BASE, 'report.md')), false);
   assert.equal(fs.readFileSync(path.join(dir, 'report.md'), 'utf8'), before); // the failed runs left the earlier report untouched
 });
+
+test('over cap follows the frozen-history rule: a cell of frozen tickets only is not over', () => {
+  const tickets = [{ key: 'A-1', sp: 8, verdict: 'READY' }, { key: 'A-2', sp: 8, verdict: 'READY' }];
+  const schedule = [{ key: 'A-1', owner: 'Ana', sprint: 1 }, { key: 'A-2', owner: 'Ana', sprint: 1 }];
+  const frozen = buildReport(buildModel({ tickets, schedule, config: { caps: { default: 10 }, frozen_before_sprint: 2 } }), OPTS).data;
+  assert.equal(frozen.over_cap, 0); assert.equal(frozen.sprint_load[0]?.over, false);
+  const free = buildReport(buildModel({ tickets, schedule, config: { caps: { default: 10 } } }), OPTS).data;
+  assert.equal(free.over_cap, 1);
+});

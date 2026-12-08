@@ -915,6 +915,8 @@ def explain(pr, cp, a, clock, end, budget):
     drop, sure = minimize_links(pr, cp, a, clock, end, drop, witness, budget)
     pinned = sum(1 for c, _ in drop if c in pr.frozen)
     bad += [f'{pr.T[c]}>{pr.T[p]}' for c, p in drop]
+    done_pinned = sum(1 for c, _ in drop if c in pr.closed)   # a finished consumer waiting on an unfinished producer: the plan data disagrees with itself
+    if done_pinned: out.update(done_pinned=done_pinned)
     if pinned: out.update(pinned=pinned, first=pr.S0)   # links ending at a frozen consumer: a later end sprint does not help them
     bad = sorted(bad); out.update(n_links=len(bad), links=bad[:8], more=max(0, len(bad) - 8), proved_minimal=sure)
     if not bad: out['note'] = 'no link blocks it: the capacity left beside the frozen tickets does'
@@ -959,6 +961,7 @@ def explain_text(ex):
     if ex.get('pinned'):   # never blame the end sprint for frozen history: the frozen consumer's slot is fixed, the free producer starts at first_sprint
         s += (f"; {ex['pinned']} of them need a free producer before a frozen consumer, which no later end sprint fixes "
               f"(free tickets start at sprint {ex['first']}: unfreeze the consumer or move first_sprint)")
+    if ex.get('done_pinned'): s += f"; {ex['done_pinned']} of those consumers are already Done but need a producer that is not: drop that needs link or close the producer"
     return s + ('' if ex.get('proved_minimal', True) else ' (not proved minimal)')
 
 

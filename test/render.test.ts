@@ -195,3 +195,12 @@ test('renderCard: verdicts, over cap and findings carry their data inside one in
   assert.ok(renderCard(quiet, meta).split('\n').includes('over cap: none'), 'no data: no fence');
   assert.ok(renderCard(quiet, meta).split('\n').some((l) => /^verdicts: <untrusted n="[0-9a-f]{8}">1 READY<\/untrusted>$/.test(l)));
 });
+
+test('renderCard: a frozen-only cell is never over cap, the same rule as plangraph check', () => {
+  const tickets = [{ key: 'A-1', sp: 8, verdict: 'READY' }, { key: 'A-2', sp: 8, verdict: 'READY' }];
+  const schedule = [{ key: 'A-1', owner: 'Ana', sprint: 1 }, { key: 'A-2', owner: 'Ana', sprint: 1 }];
+  const frozen = buildModel({ tickets, schedule, config: { caps: { default: 10 }, frozen_before_sprint: 2 } });
+  assert.ok(/over cap: none/.test(renderCard(frozen, meta)), 'sprint 1 is frozen history: its load binds nobody');
+  const free = buildModel({ tickets, schedule, config: { caps: { default: 10 } } });
+  assert.ok(/Ana S1 \+6/.test(renderCard(free, meta)), 'the same load with free tickets is over cap');
+});

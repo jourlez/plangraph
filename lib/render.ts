@@ -2,6 +2,7 @@
 // Pure functions: strings in, strings out. No console, no process, no clock.
 // Guarantees: deterministic, no ANSI, no trailing spaces, no trailing blank lines.
 import { capOf } from './model.ts';
+import { frozenTest } from './frozen.ts';
 import { sanitizeText, oneLine, fenceInline } from './sanitize.ts';
 import { steerLine } from './steer.ts';
 import type { Model } from './model.ts';
@@ -105,10 +106,11 @@ export function renderCard(model: CardModel, meta: CardMeta = {}, { maxTokens = 
   const vs = [...vc].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([v, c]) => `${c} ${v}`);
   if (vs.length) add(1, 'verdicts: ' + fenceInline(top(vs, 5), 400));
 
-  const load = new Map<string, number>();
-  for (const [k, s] of model.sched) { const id = s.owner + '\u0000' + s.sprint; load.set(id, (load.get(id) || 0) + ((model.tickets.get(k) || {}).sp || 0)); }
+  // the frozen-history rule (lib/frozen.ts), as in plangraph check: a cell is over cap only when it holds a free ticket with story points
+  const frozen = frozenTest(model as Model), load = new Map<string, number>(), withFree = new Set<string>();
+  for (const [k, s] of model.sched) { const id = s.owner + '\u0000' + s.sprint, sp = (model.tickets.get(k) || {}).sp || 0; load.set(id, (load.get(id) || 0) + sp); if (sp > 0 && model.tickets.has(k) && !frozen(k)) withFree.add(id); }
   const over: Array<{ o: string; sprint: number; x: number }> = [];
-  for (const [id, sp] of load) { const [o, sprint] = id.split('\u0000') as [string, string]; const x = sp - capOf(model.config, o); if (x > 0) over.push({ o, sprint: +sprint, x }); } // every load id joins an owner and a sprint
+  for (const [id, sp] of load) { const [o, sprint] = id.split('\u0000') as [string, string]; const x = sp - capOf(model.config, o); if (x > 0 && withFree.has(id)) over.push({ o, sprint: +sprint, x }); } // every load id joins an owner and a sprint
   over.sort((a, b) => b.x - a.x || (a.o < b.o ? -1 : a.o > b.o ? 1 : a.sprint - b.sprint));
   add(2, 'over cap: ' + (over.length ? fenceInline(top(over.map((r) => `${short(r.o)} S${r.sprint} +${r.x}`), 3), 400) : 'none'));
 
