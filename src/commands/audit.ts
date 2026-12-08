@@ -282,8 +282,9 @@ async function bundle(ctx: Ctx, args: Args<{ ref?: string; text?: string }>): Pr
   ctx.io.raw(keys.map(text).join('')); // prepared text, bounded per ticket and by the key cap; not cut by the 40-line output bound
   return 0;
 }
-async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-file'?: string; stale?: boolean; size?: number; text?: string; out?: string; 'tokens-per-unit'?: number }>): Promise<number> {
-  const v = args.values; let keys: string[] = [];
+async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-file'?: string; stale?: boolean; 'open-producers'?: boolean; size?: number; text?: string; out?: string; 'tokens-per-unit'?: number }>): Promise<number> {
+  const v = args.values; let keys: string[] = [], staleCount = -1; // staleCount: the full stale set, set only when --open-producers narrowed it
+  if (v['open-producers'] && !v.stale) throw usage('--open-producers narrows the --stale set: add --stale');
   if (v.keys !== undefined) keys = v.keys.split(',').map((x: string) => x.trim()).filter(Boolean);
   else if (v['keys-file'] !== undefined) {
     let raw: string; try { raw = readCapped(v['keys-file'], MAX_DATA); } catch { throw dataError(`cannot read ${sanitizeText(path.basename(v['keys-file']), { max: 80 })}`, 'check the --keys-file path'); }
@@ -298,6 +299,12 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
     } catch (e) { gitErrors(e); }
     const why = keys.length === 0 ? noStampLine(edits) : null;
     if (why !== null) { ctx.io.out(why); return 1; } // not "0 tickets -> 0 units": the question could not be answered (nothing written)
+    if (v['open-producers']) { // keep the tickets with at least one producer that is not done (doneIn: the one definition of done); a producer outside the plan never blocks (as blockersOf)
+      const { doneIn, modelSource } = await import('../../lib/graph/blockers.ts'), { closedStatuses } = await import('../../lib/frozen.ts');
+      const src = modelSource(model), closed = closedStatuses(model.config), statuses = jira as Record<string, { status?: unknown }> | undefined; // the snapshot's status wins over the stored one, as in blockersOf
+      staleCount = keys.length;
+      keys = keys.filter((k) => (model.prods.get(k) ?? []).some((p) => src.ticket(p) !== null && doneIn(src, p, { statuses: statuses ?? null, closed }) === null));
+    }
   } else throw usage('give --keys, --keys-file or --stale');
   const given = keys.length;
   keys = keys.filter(isTicketKey); // ticket keys only, as bundle: a key from data or a file never becomes a path
@@ -313,6 +320,7 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
   }
   writeOutput(path.join(out, 'units.json'), JSON.stringify(list));
   const per = v['tokens-per-unit'] ?? 130000;
+  if (staleCount >= 0) ctx.io.out(`${keys.length} of ${staleCount} stale tickets have an open producer: ${list.length} units`);
   ctx.io.out(`${keys.length} tickets -> ${list.length} units in ${oneLine(out, 200)}. Cost preview: ${list.length} units x ${per.toLocaleString()} tokens (measured on a large project) = about ${(list.length * per / 1e6).toFixed(1)} million tokens. Nothing was sent anywhere.${list.length === 0 ? ' Nothing was selected: no ticket is stale (plangraph check --stale says what is checked), or --keys named none.' : ''}`);
   return 0;
 }
@@ -321,7 +329,7 @@ const B = { type: 'boolean' }, S = { type: 'string' };
 export const commands: CommandMap = {
   stale: { run: stale, positionals: [0, 0], options: { ref: S, jira: S, list: B, full: B, impact: B }, summary: 'which verdicts no longer match their inputs (plan text, files, Jira, links, rules)' },
   'record fingerprints': { run: refsUpdate, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { ref: S, jira: S, full: B, reqs: B }, summary: 'record fresh input fingerprints in refs.jsonl (all tickets, or the keys given); --reqs: only the criteria stamp on rows without one' },
-  units: { run: units, positionals: [0, 0], writes: 'file', options: { keys: S, 'keys-file': S, stale: B, jira: S, ref: S, full: B, size: { type: 'integer', min: 1, max: 1000 }, text: S, out: S, 'tokens-per-unit': { type: 'integer', min: 0, max: 100000000 } }, summary: 'audit units (bundles plus input lists) for agents' },
+  units: { run: units, positionals: [0, 0], writes: 'file', options: { keys: S, 'keys-file': S, stale: B, 'open-producers': B, jira: S, ref: S, full: B, size: { type: 'integer', min: 1, max: 1000 }, text: S, out: S, 'tokens-per-unit': { type: 'integer', min: 0, max: 100000000 } }, summary: 'audit units (bundles plus input lists) for agents' },
   bundle: { run: bundle, positionals: [0, Infinity], guard: 'none', options: { ref: S, text: S }, summary: 'one ticket per section: row, plan task text, needs with positions, findings, Jira text' },
   'ingest jira pull': { run: jiraPull, positionals: [0, 0], writes: 'file', guard: 'none', options: { out: S, full: B }, summary: 'read-only Jira snapshot (delta by default; credentials from env, 1Password or keychain)' },
   'ingest jira text': { run: jiraText, positionals: [0, Infinity], writes: 'file', guard: 'none', options: { out: S, 'from-json': S }, summary: 'full description and comments of tickets as text files (read-only)' },

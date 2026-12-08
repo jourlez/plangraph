@@ -119,7 +119,7 @@ full sentences for human-facing text).
 
 | skill | before (on-invoke) | after (on-invoke) |
 |---|---|---|
-| plangraph-audit | ~790 | ~670 |
+| plangraph-audit (measured when it was a skill; the audit entry is now the workflow `workflows/audit.workflow.js` with `briefs/auditor.md` and `briefs/reverify.md`, started from `plangraph maintain units`) | ~790 | ~670 |
 | plangraph-onboard | ~700 | ~570 |
 | plangraph-plan | ~690 | ~560 |
 | plangraph-report | ~740 | ~620 |

@@ -230,6 +230,7 @@ const doctor = (ctx: Ctx, args: Args<Values>) => (args.values.integrations ? imp
 /** `maintain units --bundle`: one ticket per section on stdout. Keys come as arguments or as `--keys A,B`; a stale set is units' job (`--stale`), not a bundle's. */
 const bundle = (ctx: Ctx, args: Args<Values>) => {
   const v = args.values;
+  if (v['open-producers']) throw usage('--open-producers narrows the --stale set; --bundle prints the keys you name');
   if (v.stale || v['keys-file']) throw usage('--bundle prints the keys you name (arguments or --keys A,B); use maintain units --stale for a stale set');
   const fromFlag = typeof v.keys === 'string' ? v.keys.split(',').map((k) => k.trim()).filter(Boolean) : [];
   return impl('bundle').run(ctx, { values: pick(v, 'ref', 'text', 'verbose'), positionals: [...args.positionals, ...fromFlag] } as Args);
