@@ -4,6 +4,24 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-08
+
+No plan file format change, no new state value (docs/STABILITY.md).
+
+### Added
+- `plangraph scenario --caps 40,60,100`: compare capacity scenarios through the solver without editing the plan; one row per capacity (end sprint, owner changes, notes).
+- `plangraph setup harden`: prints the optional Claude Code settings block; with `--apply` it merges it into your user settings file behind the approval dialog, keeping a backup (the fourth gated form).
+- `graph --format mermaid|dot`: exports every edge among the reached nodes; Mermaid refuses above 500 edges or 50000 characters, DOT warns above 5000 edges; ignored with `--json`.
+- `maintain units --stale --open-producers`: limits the audit units to stale tickets with an open producer and prints both counts.
+- `setup takeover` initialises a repository that has no plan directory before it runs.
+- README states that macOS and Linux are verified and Windows is unsupported (never run).
+
+### Changed
+- `check` prints the scheduled verdict first, then the census, coverage-labels and capacity lines; the exit code is unchanged.
+- `check --drift` keeps its summary lines ahead of the findings and names the sprint-field and identity-map steps.
+- Ingest no longer counts nested sub-bullets of a constraint as separate `sp_constraint` findings (they join their parent), so the count drops; derived data only.
+- `setup harden --apply` never overwrites an existing `settings.json.plangraph-backup`: a later apply that changes the file writes `.plangraph-backup.2`, `.3`, and so on.
+
 ## [2.9.2] - 2026-12-08
 
 Patch release. No plan file format change, no new state value.

@@ -72,16 +72,16 @@ export const BACKUP_SUFFIX = '.plangraph-backup';
 const me = (): number | null => (process.platform !== 'win32' && typeof process.getuid === 'function' ? process.getuid() : null);
 const O_NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
 
-/** Write `data` to `file` (a new file, or truncated) at mode 0600 without following a symlink at `file`. */
-function writePrivate(file: string, data: Buffer | string): void {
-  const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | O_NOFOLLOW, 0o600);
+/** Create `file` at mode 0600 holding `data`; EEXIST (a file or a symlink already there) when the name is taken, so an existing file is never overwritten. */
+function writeExclusive(file: string, data: Buffer | string): void {
+  const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | O_NOFOLLOW, 0o600);
   try { fs.fchmodSync(fd, 0o600); fs.writeFileSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }
 
 /**
  * Merge `block` into the settings file `file`. An absent file is created (its folder too, 0700). An existing file must be a regular file of this user and not a
  * symlink, at most 1 MiB, holding one JSON object; otherwise this throws and nothing is written. When the merge adds nothing, nothing is written (and no
- * backup is made, so the first backup stays). Otherwise the old bytes are copied to `file + '.plangraph-backup'` (mode 0600), then the new text is written to a
+ * backup is made, so the first backup stays). Otherwise the old bytes are copied to `file + '.plangraph-backup'` (mode 0600; when that name exists, to `.plangraph-backup.2`, `.3`, ... , the first free one, so an earlier backup is never overwritten), then the new text is written to a
  * temporary file next to it (0600, exclusive) and renamed over `file`, so a reader sees the old or the new file, never half of one.
  */
 export function applySettings(file: string, block: HardenBlock): { added: number; wrote: boolean; backup: string | null } {
@@ -104,7 +104,12 @@ export function applySettings(file: string, block: HardenBlock): { added: number
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   let backup: string | null = null;
-  if (old !== null) { backup = file + BACKUP_SUFFIX; writePrivate(backup, old); }
+  if (old !== null) { // never overwrite a backup: the first apply keeps the original bytes in `.plangraph-backup`, a later one that changes the file uses `.2`, `.3`, ...
+    for (let n = 1; backup === null; n++) {
+      const cand = file + BACKUP_SUFFIX + (n === 1 ? '' : `.${n}`);
+      try { writeExclusive(cand, old); backup = cand; } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST' || n > 10000) throw e; }
+    }
+  }
   const tmp = path.join(dir, `.${path.basename(file)}.plangraph-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
   try {
     const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | O_NOFOLLOW, 0o600);

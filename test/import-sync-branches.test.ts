@@ -244,7 +244,9 @@ test('check --drift: long reports are capped at 40 lines and 20 push lines; -v l
   const r = run(d, ['check', '--drift']);
   assert.equal(r.status, 1, r.stderr);
   assert.equal(r.stdout.split('\n')[0], '60 drift finding(s): DRIFT_ASSIGNEE 60; listing 40, -v lifts the cap, --json lists all', 'the first line says how many findings there are and that the list is cut: the output cap hides everything after line 40');
-  assert.equal(r.stdout.split('\n').filter((l) => l.startsWith('DRIFT_ASSIGNEE')).length, 39, 'the report stops at 40 lines, the summary included');
+  // derivation: the bound keeps 40 lines. Ahead of the findings sit 1 summary line, 1 coverage line (jira:acme), the 3-line fenced status block, and the sprint hint
+  // (the cached rows carry no sprint field): 6 lines. No TRACKER_ONLY line (all 60 issues are linked) and no unmapped hint (Ben is mapped). 40 - 6 = 34 findings.
+  assert.equal(r.stdout.split('\n').filter((l) => l.startsWith('DRIFT_ASSIGNEE')).length, 34, 'the report stops at 40 lines, the 6 summary lines included');
   assert.match(r.stdout, /^\.\.\. \d+ more$/m, 'the output cap marks the cut');
   const v = run(d, ['check', '--drift', '-v']);
   assert.equal(v.status, 1, v.stderr);

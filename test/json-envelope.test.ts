@@ -56,7 +56,7 @@ after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 const SHAPES = {
   ticket: [['T-1'], ['T-404'], ['T-2', '--depth', '1']], status: [[], ['--sprint', '1'], ['--sprint', '99'], ['--person', 'Ana'], ['--blockers'], ['--findings'], ['--findings', 'gap'], ['--rules'], ['--rules', '--wolf'], ['--line'],
     ['--ready', 'T-2'], ['--ready', 'T-404'], ['--ready', '--person', 'Ana', '--sprint', '1'], ['--open'], ['--identities'], ['--identities', '--propose']],
-  check: [[], ['--independent'], ['--independent', 'sched.json'], ['--drift'], ['--stale']], try: [['T-2', '--sprint', '2']], 'record repair': [['T-2', '--sprint', '2']], forecast: [[], ['--risk', '--runs', '20']],
+  check: [[], ['--independent'], ['--independent', 'sched.json'], ['--drift'], ['--stale']], try: [['T-2', '--sprint', '2']], 'record repair': [['T-2', '--sprint', '2']], forecast: [[], ['--risk', '--runs', '20']], scenario: [['--caps', '40,60'], ['--caps', '40', '--default-sp', '3']],
   'maintain card': [[], ['--if-present'], ['@empty', '--if-present']], 'maintain schedule': [['sched.json', 'old']], 'maintain export': [[]], 'maintain build': [[]], 'setup init': [[]], 'setup doctor': [[], ['--integrations']],
   'record fingerprints': [[]], 'maintain units': [['--keys', 'T-1', '--out', 'u'], ['--bundle', 'T-1']], 'ingest jira pull': [['--out', 'snap.jsonl']], 'ingest jira text': [['T-1', '--out', 'jt', '--from-json', 'issue.json']],
   'ingest jira import': [['issue.json', '--out', 'imp.jsonl']], 'record open-item': [['--findings', 'f.jsonl']], 'ingest plan': [['docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none']],

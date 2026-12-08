@@ -203,7 +203,7 @@ Tokenizer: est tok = ceil(chars/4) x 1 (test/token-calibration.json, unverified)
 | - check | 348 | 87 |
 | - forecast | 358 | 90 |
 | tools/list reply line | 3339 | 835 |
-| initialize reply line | 609 | 153 |
+| initialize reply line | 610 | 153 |
 
 | # | call | cli bytes | mcp text bytes | same text | reply line bytes | wrapper bytes | cli est tok | reply est tok |
 |--:|---|--:|--:|:-:|--:|--:|--:|--:|
