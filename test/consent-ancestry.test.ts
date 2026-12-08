@@ -42,6 +42,14 @@ test('the walk is bounded and cycle-safe', () => {
   assert.equal(hasClaudeAncestor((pid) => { reads++; return { ppid: pid + 1, line: 'x' }; }, 10), false);
   assert.ok(reads <= 32, String(reads));
 });
+test('the args text of a real process: the VS Code native binary, a path with spaces, and a macOS comm cut to 16 characters', () => {
+  assert.equal(isClaudeProcess('/home/user/.vscode/extensions/anthropic.claude-code-2.1.337-darwin-arm64/resources/native-binary/claude -p --model haiku --permission-mode bypassPermissions'), true);
+  assert.equal(isClaudeProcess('/Users/x/Library/Application Support/Claude/claude-code/2.1.0/claude --output-format stream-json'), true);
+  assert.equal(isClaudeProcess('/home/user/. /home/user/.vscode/extensions/x/native-binary/claude -p'), true, 'cut comm, then args');
+  assert.equal(isClaudeProcess('/bin/zsh -c source /home/user/.claude/shell-snapshots/snapshot.sh'), false, 'a shell whose script text names .claude');
+  assert.equal(isClaudeProcess('/Applications/Visual Studio Code.app/Contents/MacOS/Code'), false);
+  assert.equal(isClaudeProcess('python3 -I -c import pty'), false);
+});
 test('what counts as a Claude Code process', () => {
   for (const l of ['claude claude', '/home/user/.local/bin/claude /home/user/.local/bin/claude --x', 'claude-code claude-code', 'node node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js', 'node node /opt/bin/claude']) assert.equal(isClaudeProcess(l), true, l);
   for (const l of ['vim vim claude.md', '/bin/zsh -zsh', 'node node entry.js', 'script script -q /dev/null', '']) assert.equal(isClaudeProcess(l), false, l);
