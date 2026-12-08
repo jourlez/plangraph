@@ -109,6 +109,22 @@ function viewEdges(db: Queryable, from: readonly NodeRef[], rels: readonly strin
   return out;
 }
 
+export type LinkEdge = { src: string; src_type: string; rel: string; dst: string; dst_type: string };
+
+/** Every edge over `rels` whose two ends are both in `nodes`, in the stored direction, from the view (tree and non-tree edges alike). */
+function viewEdgesAmong(db: Queryable, nodes: readonly NodeRef[], rels: readonly string[], version: string): LinkEdge[] {
+  if (!rels.length || !nodes.length) return [];
+  const list = [...new Set(rels)].map(relLiteral).join(', '), inSet = new Set(nodes.map((n) => refKey(n.type, n.id))), byType = new Map<string, string[]>();
+  for (const n of nodes) { const l = byType.get(n.type); if (l) l.push(n.id); else byType.set(n.type, [n.id]); }
+  const out: LinkEdge[] = [];
+  for (const [type, ids] of byType) {
+    if (!isNodeType(type)) continue; // a type of the grammar only is written into the statement
+    const sql = `SELECT src, src_type, rel, dst, dst_type FROM g_links WHERE src_type = '${type}' AND src IN (SELECT value FROM json_each(?)) AND rel IN (${list}) AND (version IS NULL OR version = ?) ORDER BY rel, src, dst, dst_type`;
+    for (const r of db.all(sql, JSON.stringify(ids), version) as LinkEdge[]) if (inSet.has(refKey(r.dst_type, r.dst))) out.push(r); // the columns this SELECT names
+  }
+  return out;
+}
+
 type Fetch = (from: readonly NodeRef[], rels: readonly string[], reverse: boolean, version: string) => Row[];
 function walk(start: NodeRef, rels: readonly string[], depth: number, reverse: boolean, version: string, fetch: Fetch): Reached[] {
   if (!Number.isInteger(depth) || depth < 1 || depth > GRAPH_MAX_DEPTH) throw new RangeError(`depth must be a whole number from 1 to ${GRAPH_MAX_DEPTH}`);
@@ -154,6 +170,8 @@ export interface BlockerSource {
 export interface GraphReader extends BlockerSource {
   node(id: string, type?: NodeType): ReadonlyArray<NodeRef>;
   reach(start: NodeRef, rels: readonly Rel[], depth: number, reverse: boolean, version?: string): Reached[];
+  /** Every edge over `rels` with both ends in `nodes` (start included by the caller), in the stored direction, each once; held_by too. */
+  edgesAmong(nodes: readonly NodeRef[], rels: readonly Rel[], version?: string): LinkEdge[];
 }
 
 const itemId = (i: { key: string; kind: string }): string => `${i.key}|${i.kind}`;
@@ -201,6 +219,12 @@ export function graphReader(db: Queryable, items: readonly OpenItem[]): GraphRea
     },
     reach(start, rels, depth, reverse, version = 'current') {
       return walk(start, rels, depth, reverse, version, (from, rs, rv, v) => [...viewEdges(db, from, rs, rv, v), ...heldBy(from, rs, rv)]);
+    },
+    edgesAmong(nodes, rels, version = 'current') {
+      const rows = viewEdgesAmong(db, nodes, rels, version), have = new Set(nodes.map((n) => refKey(n.type, n.id)));
+      if (rels.includes('held_by')) for (const [id, i] of open) if (have.has(refKey('ticket', i.key)) && have.has(refKey('openitem', id))) rows.push({ src: i.key, src_type: 'ticket', rel: 'held_by', dst: id, dst_type: 'openitem' });
+      const seen = new Set<string>();
+      return rows.filter((r) => { const k = JSON.stringify([r.src_type, r.src, r.rel, r.dst_type, r.dst]); if (seen.has(k)) return false; seen.add(k); return true; });
     },
   };
 }
