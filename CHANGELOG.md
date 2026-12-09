@@ -4,6 +4,17 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.10.2] - 2026-12-08
+
+Patch release. No plan file format change, no new state value.
+
+### Fixed
+- After `setup harden --apply`, `setup doctor --fix --alias` and `setup connect` failed inside Claude Code with "the consent token is not valid: it is unknown or was already used": the sandbox `denyWrite` on the config directory blocked the token claim. The error now says the token directory is not writable, and `setup harden` also excludes `plangraph setup doctor --fix --alias *` and `plangraph setup connect *` from the sandbox. Run `plangraph setup harden --apply` again from your own terminal to pick up the new entries. The consent token still decides the approval.
+- The pre-commit related-tests step runs one test file at a time (`--test-concurrency=1`); under parallel load with typecheck and biome, scenario tests in `json-envelope.test.ts` timed out.
+
+### Added
+- An informational Windows job in CI (not blocking); Windows stays unsupported until a run is green.
+
 ## [2.10.1] - 2026-12-08
 
 Patch release. No plan file format change, no new state value.
