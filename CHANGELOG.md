@@ -4,6 +4,13 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
+## [2.10.4] - 2026-12-09
+
+Patch release. No plan file format change, no new state value.
+
+### Fixed
+- With Claude Code's sandbox on (what `plangraph setup harden` enables), `plangraph ingest jira pull` and `ingest fetch` always refused with "HTTPS_PROXY ... could redirect or intercept the request that carries your credential", because the sandbox sets proxy variables for every command it wraps. The hardening block now excludes `plangraph ingest jira pull *` and `plangraph ingest fetch *` from the sandbox, so they run without those variables and work from Claude Code. Run `plangraph setup harden --apply` again to pick up the entries (it works from the dialog). The trusted-site list and the approved alias still decide where a credential may go.
+
 ## [2.10.3] - 2026-12-09
 
 Patch release. No plan file format change, no new state value. Versions 2.10.0, 2.10.1 and 2.10.2 were tagged but their CI runs failed (knip, the per-file coverage floor and, for 2.10.2, the workflow tests), so none of them passed the release gate; 2.10.3 is the first release since 2.9.2 that does.
