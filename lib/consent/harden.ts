@@ -24,7 +24,7 @@ export function hardenBlock(configDir: string, settingsFile: string): HardenBloc
     sandbox: {
       enabled: true,
       allowUnsandboxedCommands: false,
-      excludedCommands: ['plangraph setup trust *'],
+      excludedCommands: ['plangraph setup trust *', 'plangraph setup doctor --fix --alias *', 'plangraph setup connect *'],
       filesystem: { denyWrite: [slashed(configDir), slashed(settingsFile)] },
     },
   };

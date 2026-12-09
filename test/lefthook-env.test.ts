@@ -10,5 +10,5 @@ test('the pre-commit test step unsets the git environment variables before runni
   const run = /^\s+run: (node scripts\/related-tests\.ts.*)$/m.exec(y)?.[1] ?? '';
   assert.ok(run, 'the related-tests command is found');
   for (const v of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX', 'GIT_COMMON_DIR']) assert.match(run, new RegExp(`-u ${v}\\b`), `${v} is unset`);
-  assert.match(run, /xargs node --test$/);
+  assert.match(run, /xargs node --test --test-concurrency=1$/); // one file at a time: parallel load made json-envelope scenarios time out
 });

@@ -240,3 +240,16 @@ test('end to end: the hook mints and attaches a token, the rewritten command tru
   assert.doesNotMatch(first.stdout + first.stderr + second.stdout + second.stderr, new RegExp(words[4] as string));
   assert.equal(isTrusted('jira:e2e.example', env), true);
 });
+
+test('a token directory that cannot be written says so, not "unknown or already used"', { skip: process.getuid?.() === 0 }, () => {
+  const env = envOf();
+  const t = mintConsentToken(env);
+  const dir = consentDir(env);
+  fs.chmodSync(dir, 0o500); // read and search, no write: the claim (a rename) fails with EACCES, as a sandbox denyWrite does with EPERM
+  try {
+    const why: { reason?: string } = {};
+    assert.equal(consumeConsentToken(t, env, { why }), false);
+    assert.match(why.reason ?? '', /not writable here/);
+    assert.doesNotMatch(why.reason ?? '', /already used/);
+  } finally { fs.chmodSync(dir, 0o700); }
+});
