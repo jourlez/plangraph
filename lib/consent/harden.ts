@@ -1,8 +1,9 @@
 // lib/consent/harden.ts: the optional Claude Code hardening block of `plangraph setup harden` (docs/JIRA.md, Optional hardening, measured).
 // hardenBlock builds the settings an owner may add to the user settings file: deny rules for the Edit tool, the sandbox on with no unsandboxed
-// retry, a denyWrite on the plangraph config directory and on the settings file, and ONE excluded command, `plangraph setup trust *`, so the
-// sandbox does not stop the one command that writes the trust list (the consent token stays its real guard). `setup harden` is never excluded:
-// it must stay sandboxed. mergeSettings adds the block to existing settings without removing or duplicating anything (idempotent).
+// retry, a denyWrite on the plangraph config directory and on the settings file, and the four gated commands as excluded commands (`setup trust *`,
+// `setup doctor --fix --alias *`, `setup connect *`, `setup harden --apply`), so the sandbox does not stop the commands that write the trust list, the alias
+// registry, the consent token directory or the settings file: all four work from the Claude Code dialog after hardening, with no terminal (the consent token
+// stays their real guard; `setup harden` without --apply stays sandboxed and writes nothing). mergeSettings adds the block to existing settings without removing or duplicating anything (idempotent).
 // applySettings is the one writer: a refused symlink or foreign owner, a backup of the old bytes first, an atomic 0600 write. Nothing here reads
 // the environment: the caller passes the paths (src/commands/harden.ts uses the account home, lib/fetch/trust.ts configRoot).
 import crypto from 'node:crypto';
@@ -24,7 +25,7 @@ export function hardenBlock(configDir: string, settingsFile: string): HardenBloc
     sandbox: {
       enabled: true,
       allowUnsandboxedCommands: false,
-      excludedCommands: ['plangraph setup trust *', 'plangraph setup doctor --fix --alias *', 'plangraph setup connect *'],
+      excludedCommands: ['plangraph setup trust *', 'plangraph setup doctor --fix --alias *', 'plangraph setup connect *', 'plangraph setup harden --apply'],
       filesystem: { denyWrite: [slashed(configDir), slashed(settingsFile)] },
     },
   };
@@ -68,7 +69,7 @@ export function mergeSettings(existing: unknown, block: HardenBlock): { merged: 
 }
 
 const MAX_SETTINGS = 1024 * 1024;
-export const BACKUP_SUFFIX = '.plangraph-backup';
+const BACKUP_SUFFIX = '.plangraph-backup';
 const me = (): number | null => (process.platform !== 'win32' && typeof process.getuid === 'function' ? process.getuid() : null);
 const O_NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
 

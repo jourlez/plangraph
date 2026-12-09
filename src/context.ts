@@ -38,13 +38,17 @@ export interface Ctx {
   exec?: Exec;
   /** process-table seam of the consent gate (lib/consent/ancestry.ts): absent means the real `ps`, read only when the context runs on the real process environment */
   procs?: ProcReader;
+  /** solver seam of `scenario` (tests): absent means bin/plangraph-solve-run run as a child process */
+  solve?: SolveRun;
   /** network seam of the tracker client: absent means globalThis.fetch */
   fetch?: FetchLike;
 }
 /** What the shell (src/cli.ts) may also use of a context: the --json `fresh` object and disposal; a test double may omit both. */
 export type ShellCtx = Ctx & { fresh?(): { fp: string; built: string | null } | null; [Symbol.dispose]?(): void };
+/** One solver run: the launcher's arguments, and what the child process gave back (the fields `scenario` reads). */
+export type SolveRun = (args: string[], opts: { cwd: string; env: Record<string, string>; timeout: number }) => { status: number | null; stdout?: string | null; stderr?: string | null; error?: Error };
 export interface ContextOptions { cwd?: string; env?: Record<string, string | undefined>; flags?: Record<string, unknown>; io?: IO; now?: () => Date; root?: string;
-  git?: (root: string) => GitRun; stdin?: Stdin; tracker?: TrackerProvider; exec?: Exec; fetch?: FetchLike; procs?: ProcReader }
+  git?: (root: string) => GitRun; stdin?: Stdin; tracker?: TrackerProvider; exec?: Exec; fetch?: FetchLike; procs?: ProcReader; solve?: SolveRun }
 
 const RC_MAX = 64 * 1024;
 
@@ -117,7 +121,7 @@ const processStdin = (): Stdin => ({
   readLine: (max: number) => { const b = Buffer.alloc(max), n = fs.readSync(0, b, 0, max, null); return b.subarray(0, n).toString('utf8').split(/\r?\n/)[0] as string; }, // one read of a terminal in line mode returns one line
 });
 
-export function makeContext({ cwd = process.cwd(), env = process.env, flags = {}, io, now = () => sourceNow(env), root, git = makeGit, stdin = processStdin(), tracker, exec, fetch, procs }: ContextOptions = {}): Ctx & { cwd: string; fresh(): { fp: string; built: string | null } | null; [Symbol.dispose](): void } {
+export function makeContext({ cwd = process.cwd(), env = process.env, flags = {}, io, now = () => sourceNow(env), root, git = makeGit, stdin = processStdin(), tracker, exec, fetch, procs, solve }: ContextOptions = {}): Ctx & { cwd: string; fresh(): { fp: string; built: string | null } | null; [Symbol.dispose](): void } {
   root ??= findRoot(cwd, git, env);
   const dir = brainDir(root, flags, env);
   const run = git(root);
@@ -129,7 +133,7 @@ export function makeContext({ cwd = process.cwd(), env = process.env, flags = {}
     throw new PlangraphError('STALE', STALE_REFUSAL, { hint: 'run `plangraph maintain build`' });
   };
   const ctx: Ctx & { cwd: string; fresh(): { fp: string; built: string | null } | null; [Symbol.dispose](): void } = Object.freeze({
-    root, dir, cwd, env, flags, ...(exec ? { exec } : {}), ...(procs ? { procs } : {}), ...(fetch ? { fetch } : {}), io: (withBlock(io) as Ctx['io']), now, stdin, // the shell always passes an io with raw(); withBlock adds outBlock
+    root, dir, cwd, env, flags, ...(exec ? { exec } : {}), ...(procs ? { procs } : {}), ...(solve ? { solve } : {}), ...(fetch ? { fetch } : {}), io: (withBlock(io) as Ctx['io']), now, stdin, // the shell always passes an io with raw(); withBlock adds outBlock
     git: (...args: string[]) => run(...args), // execFile argv, no shell; callers check refs and paths with lib/gitsafe.ts
     config: () => (cfg ??= configOf(dir)),
     db: (opts?: { tolerateStale?: boolean }) => gate(handle ??= openIndex(path.join(dir, INDEX_FILE), { readOnly: true, dir }), opts),

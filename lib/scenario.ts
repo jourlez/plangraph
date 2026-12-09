@@ -8,9 +8,9 @@ export type ScenarioRow = {
   placedBeforeFirst: number; estimatedSp: number; note: string;
 };
 
-export const MAX_CAPS = 12;
-export const MAX_CAP = 100000;
-export const NOTE_MAX = 160;
+const MAX_CAPS = 12;
+const MAX_CAP = 100000;
+const NOTE_MAX = 160;
 const CAP_RE = /^\d+(\.\d{1,4})?$/;
 
 /** `40, 60,100` as `[40, 60, 100]`. Throws an Error whose message is the usage text: empty, zero, negative, non-numeric, more than 12 values, a duplicate. */

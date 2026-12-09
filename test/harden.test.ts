@@ -32,14 +32,14 @@ test('hardenBlock names the two Edit deny rules, the sandbox, one excluded comma
   const b = hardenBlock('/home/u/.config/plangraph', '/home/u/.claude/settings.json');
   assert.deepEqual(b, {
     permissions: { deny: ['Edit(//home/u/.config/plangraph/**)', 'Edit(//home/u/.claude/settings.json)'] },
-    sandbox: { enabled: true, allowUnsandboxedCommands: false, excludedCommands: ['plangraph setup trust *', 'plangraph setup doctor --fix --alias *', 'plangraph setup connect *'], filesystem: { denyWrite: ['//home/u/.config/plangraph', '//home/u/.claude/settings.json'] } },
+    sandbox: { enabled: true, allowUnsandboxedCommands: false, excludedCommands: ['plangraph setup trust *', 'plangraph setup doctor --fix --alias *', 'plangraph setup connect *', 'plangraph setup harden --apply'], filesystem: { denyWrite: ['//home/u/.config/plangraph', '//home/u/.claude/settings.json'] } },
   });
 });
 
-test('setup harden never lists itself among the excluded commands', () => {
+test('only the writing form of setup harden is excluded; the dry run stays sandboxed', () => {
   const b = hardenBlock('/a/b', '/a/c.json');
-  assert.deepEqual(b.sandbox.excludedCommands, ['plangraph setup trust *', 'plangraph setup doctor --fix --alias *', 'plangraph setup connect *']);
-  assert.equal(JSON.stringify(b).includes('setup harden'), false);
+  assert.deepEqual(b.sandbox.excludedCommands, ['plangraph setup trust *', 'plangraph setup doctor --fix --alias *', 'plangraph setup connect *', 'plangraph setup harden --apply']);
+  assert.equal(b.sandbox.excludedCommands.includes('plangraph setup harden'), false);
 });
 
 test('mergeSettings is idempotent, keeps unrelated keys and existing allow rules, and does not change its input', () => {
@@ -54,7 +54,7 @@ test('mergeSettings is idempotent, keeps unrelated keys and existing allow rules
   assert.deepEqual(m.hooks, { Stop: [] });
   assert.deepEqual(m.permissions.allow, ['Bash(ls:*)']);
   assert.deepEqual(m.permissions.deny, ['Edit(//other)', ...block.permissions.deny]);
-  assert.deepEqual(m.sandbox.excludedCommands, ['other *', 'plangraph setup trust *', 'plangraph setup doctor --fix --alias *', 'plangraph setup connect *']);
+  assert.deepEqual(m.sandbox.excludedCommands, ['other *', 'plangraph setup trust *', 'plangraph setup doctor --fix --alias *', 'plangraph setup connect *', 'plangraph setup harden --apply']);
   assert.deepEqual(m.sandbox.network, { allowedDomains: ['example.invalid'] });
   assert.equal(m.sandbox.enabled, true);
   assert.equal(m.sandbox.allowUnsandboxedCommands, false);
@@ -62,7 +62,7 @@ test('mergeSettings is idempotent, keeps unrelated keys and existing allow rules
   const second = mergeSettings(first.merged, block);
   assert.equal(second.added, 0);
   assert.deepEqual(second.merged, first.merged);
-  assert.equal(mergeSettings({}, block).added, 9, 'from nothing: two deny rules, enabled, allowUnsandboxedCommands, three excluded commands, two denyWrite paths');
+  assert.equal(mergeSettings({}, block).added, 10, 'from nothing: two deny rules, enabled, allowUnsandboxedCommands, four excluded commands, two denyWrite paths');
 });
 
 test('mergeSettings refuses a value of the wrong kind instead of replacing it', () => {

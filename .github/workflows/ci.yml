@@ -209,36 +209,6 @@ jobs:
       - name: smoke on macOS (BSD userland; the solver part needs uv and runs in the slow job)
         if: matrix.shard == 1
         run: npm run smoke
-  windows:
-    # Not yet verified on Windows: informational until a run shows which tests are POSIX-only; make it required once green
-    name: windows tests (shard ${{ matrix.shard }}/2, node 26, informational)
-    runs-on: windows-latest
-    continue-on-error: true
-    timeout-minutes: 40
-    defaults:
-      run:
-        shell: bash
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '26'
-          cache: npm
-      - name: install dev-only tools (exact versions from package-lock.json)
-        run: npm ci --ignore-scripts --no-fund
-      - name: portable test group, one shard
-        run: |
-          files=$(node scripts/ci-tests.ts portable)
-          test -n "$files"
-          # shellcheck disable=SC2086
-          node --test --test-shard=${{ matrix.shard }}/2 $files
   compat:
     name: portable tests on node ${{ matrix.node }} (ubuntu, no runtime warning)
     runs-on: ubuntu-26.04

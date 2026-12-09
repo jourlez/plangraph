@@ -44,7 +44,7 @@ function placedBefore(ctx: Ctx, out: string, first: number): number {
   return n;
 }
 
-export async function scenario(ctx: Ctx, args: Args<Values>): Promise<number> {
+async function scenario(ctx: Ctx, args: Args<Values>): Promise<number> {
   const v = args.values, out = ctx.io.out;
   if (v.caps === undefined) throw usage('scenario needs --caps, such as --caps 40,60,100');
   let caps: number[];
@@ -72,7 +72,8 @@ export async function scenario(ctx: Ctx, args: Args<Values>): Promise<number> {
     const sargs = ['--db', dbFile(ctx), '--config', cfgFile, '--out', outFile, '--time', String(time), '--workers', '8', '--seed', String(seed)];
     if (v.end !== undefined) sargs.push('--end', String(v.end));
     if (defaultSp !== undefined) sargs.push('--default-sp', defaultSp);
-    const r = spawnSync(RUN, sargs, { cwd: ctx.root, env, encoding: 'utf8', timeout: (time + 900) * 1000, maxBuffer: 8 * 1024 * 1024 });
+    const limit = (time + 900) * 1000;
+    const r = ctx.solve ? ctx.solve(sargs, { cwd: ctx.root, env, timeout: limit }) : spawnSync(RUN, sargs, { cwd: ctx.root, env, encoding: 'utf8', timeout: limit, maxBuffer: 8 * 1024 * 1024 });
     const first = (s: unknown) => oneLine(String(s ?? '').split('\n').find((l) => l.trim() !== '') ?? '', 200);
     if (r.error || r.status === 3) { // no solver on this machine: nothing to compare, and the same for every capacity
       ctx.io.err(`scenario: the solver is not available: ${first(r.stderr) || first(r.stdout) || oneLine(r.error?.message, 200)} (see docs/SOLVER.md)`);

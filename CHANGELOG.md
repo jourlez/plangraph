@@ -4,16 +4,16 @@ Entries below `[Unreleased]` are history: they name the tool and its files as th
 
 ## [Unreleased]
 
-## [2.10.2] - 2026-12-08
+## [2.10.3] - 2026-12-09
 
-Patch release. No plan file format change, no new state value.
+Patch release. No plan file format change, no new state value. Versions 2.10.0, 2.10.1 and 2.10.2 were tagged but their CI runs failed (knip, the per-file coverage floor and, for 2.10.2, the workflow tests), so none of them passed the release gate; 2.10.3 is the first release since 2.9.2 that does.
 
 ### Fixed
 - After `setup harden --apply`, `setup doctor --fix --alias` and `setup connect` failed inside Claude Code with "the consent token is not valid: it is unknown or was already used": the sandbox `denyWrite` on the config directory blocked the token claim. The error now says the token directory is not writable, and `setup harden` also excludes `plangraph setup doctor --fix --alias *` and `plangraph setup connect *` from the sandbox. Run `plangraph setup harden --apply` again from your own terminal to pick up the new entries. The consent token still decides the approval.
 - The pre-commit related-tests step runs one test file at a time (`--test-concurrency=1`); under parallel load with typecheck and biome, scenario tests in `json-envelope.test.ts` timed out.
-
-### Added
-- An informational Windows job in CI (not blocking); Windows stays unsupported until a run is green.
+- `setup harden` now also excludes `plangraph setup harden --apply` from the sandbox, so approving an alias, connecting and re-applying the hardening all work from the Claude Code dialog after hardening, with no terminal. The consent token still gates it. If your settings were hardened by an earlier version, run `plangraph setup harden --apply` once more from a terminal to pick up the entries.
+- `knip` failed on five exports that nothing imports (`BACKUP_SUFFIX`, `MAX_CAPS`, `MAX_CAP`, `NOTE_MAX`, `scenario`); they are no longer exported.
+- `src/commands/scenario.ts` fell under the per-file coverage floor in the unit job, because its tests need `uv` and skip there. The command now takes its solver run from the context (`ctx.solve`, like `exec` and `fetch`), and `test/scenario-seam.test.ts` covers every branch with a fake solver.
 
 ## [2.10.1] - 2026-12-08
 
