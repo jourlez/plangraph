@@ -1,4 +1,4 @@
-// `plangraph maintain resolve` called through the `commands` export with a minimal fake ctx: the exit code, the missing plan directory and the line caps.
+// `plangraph maintain resolve` called through the `commands` export with a minimal fake ctx: the exit code, the missing graph directory and the line caps.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -26,7 +26,7 @@ test('resolve is a soft text writer taking no argument', () => {
   assert.equal(commands['maintain resolve']?.writes, 'text');
   assert.deepEqual(commands['maintain resolve']?.positionals, [0, 0]);
 });
-test('resolve without a plan directory is refused', () => {
+test('resolve without a graph directory is refused', () => {
   assert.throws(() => run(fixture(false).ctx), (e: Error & { code?: string }) => e.code === 'NO_PLANGRAPH');
 });
 test('a union-resolvable conflict exits 0 and says how many files were resolved', () => {

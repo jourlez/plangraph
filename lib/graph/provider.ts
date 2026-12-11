@@ -33,7 +33,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof
 const own = (o: Record<string, unknown>, k: string): unknown => (Object.hasOwn(o, k) ? o[k] : undefined);
 
 /** The fingerprint of an observation's content (type, fields, links): equal input gives equal bytes whatever the key order. */
-function fingerprint(type: string, fields: Readonly<Record<string, FieldValue>>, links: ReadonlyArray<{ rel: string; sys: string; xid: string }>): string {
+export function fingerprint(type: string, fields: Readonly<Record<string, FieldValue>>, links: ReadonlyArray<{ rel: string; sys: string; xid: string }>): string {
   const f = Object.keys(fields).sort().map((k) => [k, fields[k]]);
   return createHash('sha256').update(JSON.stringify([type, f, links.map((l) => [l.rel, l.sys, l.xid])])).digest('hex').slice(0, 16);
 }

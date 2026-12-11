@@ -1,6 +1,6 @@
 // The in-memory adjacency layer (lib/graph/mem.ts): bfs against the SQL reach over the index views, criticalPath against a brute-force
 // oracle, the cycle error, shortestPath, determinism.
-// NOT covered: the command wiring (later task) and the timing bounds (test/graph-mem-perf.test.ts).
+// NOT covered: the command wiring (later task) and the timing bounds (test/graph-mem-perf-timing.test.ts).
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

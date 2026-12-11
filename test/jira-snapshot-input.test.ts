@@ -19,7 +19,7 @@ const OBSERVATION = JSON.stringify({ sys: 'jira:eco', xid: 'PRJ-1', type: 'ticke
 
 test('the fetch cache passed as --jira is a data error that names the right file to pass', async () => {
   const f = write('cache.jsonl', OBSERVATION + '\n' + OBSERVATION + '\n');
-  await assert.rejects(loadJiraSnap(f), isData(/cache\.jsonl is not a Jira snapshot.*fetch cache/s, /ingest jira pull/));
+  await assert.rejects(loadJiraSnap(f), isData(/cache\.jsonl is not a Jira snapshot.*fetch cache/s, /record fingerprints --from-cache/));
 });
 
 test('a snapshot with another schema number is a data error', async () => {

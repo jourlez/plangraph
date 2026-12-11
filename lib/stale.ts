@@ -28,6 +28,7 @@ export interface StaleModel { tickets?: Model['tickets'] | Map<string, unknown> 
 /** The injected IO (gitDeps is the real one). A null/undefined jiraStamp or linkSet answer means "not checked". */
 export interface StaleDeps {
   readPlanText(ref: string | null | undefined, planPath: string): string | null | undefined;
+  normalizedPlanText?(ref: string | null | undefined, planPath: string): string | null | undefined;
   listFiles(ref: string | null | undefined, paths: string[]): Record<string, string | null | undefined> | null | undefined;
   jiraStamp?: ((key: string) => unknown) | null;
   linkSet?: ((key: string) => readonly unknown[] | null | undefined) | null;
@@ -127,9 +128,9 @@ const linkSetFp = (ls: readonly unknown[] | null | undefined): string => sha(can
 export function fingerprintTicket(row: RefsRow, deps: StaleDeps, opts: StaleOpts = {}): TicketFingerprint {
   const heading = opts.heading || DEFAULT_HEADING;
   const plans = (row.plans || []).map((p) => {
-    const raw = deps.readPlanText(opts.ref, p.plan);
+    const raw = deps.normalizedPlanText ? deps.normalizedPlanText(opts.ref, p.plan) : (() => { const t = deps.readPlanText(opts.ref, p.plan); return t == null ? t : normalizePlanText(t); })();
     let fp: string;
-    if (raw == null) fp = 'nofile'; else { const sec = planSection(normalizePlanText(raw), p.task, heading); fp = sec == null ? 'nosection' : sha(heading + '\0' + normalizePlanText(sec)); }
+    if (raw == null) fp = 'nofile'; else { const sec = planSection(raw, p.task, heading); fp = sec == null ? 'nosection' : sha(heading + '\0' + normalizePlanText(sec)); }
     return { ...p, fp };
   });
   const paths = Object.keys(row.files || {}).sort(lt);
@@ -258,7 +259,7 @@ function directReasons(row: RefsRow, fp: TicketFingerprint, a: ReturnType<typeof
   const prods = a.g.prods.get(k) as string[]; // every row key is a node
   const mism: string[] = [];
   if (prods.length || row.fp_prods) {
-    if (!row.fp_prods) mism.push(...prods); // legacy row: producer state at audit time unknown -> conservative
+    if (!row.fp_prods) mism.push(...prods); // a row with no recorded producer state: unknown -> conservative
     else {
       const recKeys = Object.keys(row.fp_prods).sort(lt);
       if (recKeys.join('\0') !== prods.join('\0')) mism.push(...new Set([...prods.filter((p) => !(p in (row.fp_prods as Record<string, unknown>))), ...recKeys.filter((p) => !prods.includes(p))])); // set: tested by the enclosing else
@@ -274,7 +275,7 @@ function directReasons(row: RefsRow, fp: TicketFingerprint, a: ReturnType<typeof
 // ONE function computing the stale set (used by `plangraph check --stale`, `units --stale`, refs-update).
 // model: buildModel() result; refs: array of refs rows (default model.refs); opts: {ref, heading, rulesVersion, full}.
 export function computeStale(model: StaleModel, refs: readonly PlanRecord[] | null | undefined, deps: StaleDeps, opts: StaleOpts = {}): StaleResult {
-  const a = analyze(model, (refs || model.refs || []) as readonly RefsRow[], deps, opts); // refs rows passed lib/schema's refs check on load
+  const a = analyze(model, ((refs || model.refs || []) as readonly RefsRow[]).filter((r) => (r as { state?: unknown }).state !== 'dropped'), deps, opts); // refs rows passed lib/schema's refs check on load
   const reasons = new Map<string, Set<StaleReason>>(), seedMism = new Map<string, string[]>(), reqIds = new Map<string, string[]>();
   for (const k of [...a.rows.keys()].sort(lt)) {
     const { rs, mism, reqs } = directReasons(a.rows.get(k) as RefsRow, a.fps.get(k) as TicketFingerprint, a, k, opts); // k is a key of rows, fingerprinted in analyze
@@ -377,7 +378,9 @@ export function gitDeps(repoRoot: string, defaultRef?: string | null, extra: Git
     if (!trees.has(ref)) { const t = new Map<string, string>(); for (const l of git('ls-tree', '-r', '--end-of-options', ref).split('\n')) { const m = /^\d+ blob (\w+)\t(.+)$/.exec(l); if (m) t.set(m[2] as string, m[1] as string); } trees.set(ref, t); } // both groups always match
     return trees.get(ref) as Map<string, string>; // set on the line above
   };
+  const norm = new Map<string, string | null | undefined>();
   return {
+    normalizedPlanText(ref, planPath) { const k = R(ref) + '\0' + checkRepoPath(planPath); if (!norm.has(k)) { const raw = this.readPlanText(ref, planPath); norm.set(k, raw == null ? raw : normalizePlanText(raw)); } return norm.get(k); },
     readPlanText(ref, planPath) { const r = R(ref), pp = checkRepoPath(planPath), k = r + '\0' + pp; if (!texts.has(k)) { let t: string | null = null; try { t = git('show', '--end-of-options', `${r}:${pp}`); } catch (e) { if (!isAbsentError(e as ExecFailure)) throw e; } texts.set(k, t); } return texts.get(k); }, // whatever was thrown: isAbsentError tests every field
     listFiles(ref, paths) { const t = tree(R(ref)); const o: Record<string, string | null> = {}; for (const p of paths) o[p] = t.get(p) || null; return o; },
     jiraStamp: (key: string) => (snap ? (snap[key] && snap[key].updated) || '' : null),

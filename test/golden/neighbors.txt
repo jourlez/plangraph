@@ -2,22 +2,22 @@ $ plangraph ticket T-12 --depth 2
 exit: 0
 --- stdout
 == ticket
-T-12 | 3 SP | <untrusted n="6d9eebe2">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 3 | 1 finding | <untrusted n="979e8947">ticket 12</untrusted>
+T-12 | 3 SP | <untrusted n="<N>">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 3 | 1 finding | <untrusted n="<N>">ticket 12</untrusted>
 == ready
 NOT READY T-12
 - open item [note]
 - open item [followup] (owner Ana)
-<\untrusted src="ready:T-12" n="0bbb1363" len="43">
+<\untrusted src="ready:T-12" n="<N>" len="43">
 [note] keep an eye
 [followup] confirm scope
   ... 2 more (-v)
 == links
 T-12 needs (0):
-T-12 is needed by (4): T-30 S3/<untrusted n="dea210f0">Ana</untrusted>, T-31 S4/<untrusted n="a86b18c7">Cleo</untrusted>, T-39 S4/<untrusted n="a86b18c7">Cleo</untrusted>, T-40 S4/<untrusted n="a86b18c7">Cleo</untrusted>
+T-12 is needed by (4): T-30 S3/<untrusted n="<N>">Ana</untrusted>, T-31 S4/<untrusted n="<N>">Cleo</untrusted>, T-39 S4/<untrusted n="<N>">Cleo</untrusted>, T-40 S4/<untrusted n="<N>">Cleo</untrusted>
 == chain
 longest chain behind T-12: 0 hops, 0 handoffs, 1 critical path
-  T-12 S1 <untrusted n="dea210f0">Ana</untrusted>
+  T-12 S1 <untrusted n="<N>">Ana</untrusted>
 == context
-context T-12 <untrusted n="979e8947">ticket 12</untrusted> | owner Ana | S1 | 3sp
+context T-12 <untrusted n="<N>">ticket 12</untrusted> | owner Ana | S1 | 3sp
 blockers: none
 --- stderr

@@ -15,38 +15,39 @@
 //   writers (whatif --write, schedule-load, stampFingerprint) re-stamp the digest with stampContent before COMMIT. The digest is unkeyed: it
 //   detects direct edits, not a forger who recomputes it (docs/CONTRACT.md).
 // - Graph data (docs/FORMAT.md section 7): seven more tables (person, sprint, epic, repo, capacity, link, xref) from the graph files, and
-//   two views, g_nodes and g_links (lib/graph/views.ts), whose `sql` must be byte-equal to the DDL this build writes. An index built by
-//   0.3.0 (the eight v1 tables, no view) is a known older schema: its digest is checked over the 0.3.0 table list, it opens stale and
-//   query-only (handle.older), and an index writer refuses it with STALE. Every column name in the SQL built here is double-quoted
-//   (`from` and `to` are SQL keywords). A graph file adds bytes to the source fingerprint only when it is present, so a directory with
-//   none keeps its 0.3.0 fingerprint.
+//   two views, g_nodes and g_links (lib/graph/views.ts), whose `sql` must be byte-equal to the DDL this build writes. Every column name in the
+//   SQL built here is double-quoted (`from` and `to` are SQL keywords). A graph file adds bytes to the source fingerprint only when it is
+//   present, so a directory with none keeps its fingerprint.
 // - Observations (0.5.0): the table `obs` holds the rows of the uncommitted cache <dir>/cache/<provider>.jsonl (lib/graph/obs.ts CACHE_FILES).
-//   A cache file adds bytes to the source fingerprint only when it is present, so a directory without a cache keeps its fingerprint. An index
-//   built before `obs` existed (0.4.0) is a known older schema like 0.3.0's (digest over the 0.4.0 table list, stale, query-only, handle.older). The table is advisory data, read by no solver.
-// - Incremental build (1.0): the advisory table source_file(path, size, mtime, hash, ino, ctime) records every source file of the last build. buildIndex compares each
+//   A cache file adds bytes to the source fingerprint only when it is present, so a directory without a cache keeps its fingerprint. The table is advisory data, read by no solver.
+// - Incremental build: the advisory table source_file(path, size, mtime, hash, ino, ctime) records every source file of the last build. buildIndex compares each
 //   file's (size, mtime, ino, ctime) with it and re-hashes only the files that differ (a file whose mtime is within RACY_MS of the old index's own is always re-hashed,
-//   as git does for a racy entry); a file whose hash changed, a new file and a deleted one (seen from the directory walk) mark the tables built from it,
-//   and only those tables are rebuilt (the others are copied from the old index). The result equals a full rebuild. It reads the files, never git, so it
-//   works in and out of a repository and sees unstaged edits and untracked files. Any index writer that changes rows without the text (stampContent) clears
-//   source_file, so the next build is a full one. The entity backend fingerprints (path, hash) of its files; the JSONL backend keeps the text fingerprint.
+//   as git does for a racy entry). A table built from a changed, new or deleted file is rebuilt (up to PATCH_MAX changed node files are applied to the copied tables as
+//   row patches instead); the others are copied from the old index, and an advisory table is rebuilt only when one of its own sources changed. A node written by a
+//   command (withTxn) updates its rows and the content stamp in the same command; when the stamp was already stale, the next build is a full one. The result equals
+//   a full rebuild (test/index-stays-fresh.test.ts). It reads the files, never git, so it works in and out of a repository and sees unstaged edits and untracked files.
+//   Any index writer that changes rows without the text (stampContent) clears source_file, so the next build is a full one. The entity backend fingerprints (path, hash)
+//   of its files.
 // - ADVISORY_TABLES: tables the solver never reads (source_file, identity, module, requirement, decision, team). The schema check and the
 //   content digest ignore them, here and in bin/plangraph-solve (test/solver-contract.test.ts keeps the two lists equal).
-// - RETIRED_TABLES: tables an earlier build wrote and this one does not (event, built by 2.6.x from events/). An index that still holds one opens
-//   (the schema check accepts it as a plain table, the digest never covered it) and the next build drops it. events/ is no index source: nothing
-//   read the event table, flow state is read from the event text (loadFlow), so a flow write (claim, progress, done) does not stale the index.
+// - events/ is no index source: flow state is read from the event text (loadFlow), so a flow write (claim, progress, done) does not stale the index.
 // The fingerprint lives in its own table, not in `meta`: `meta` mirrors meta.jsonl and is exported back to text, so a fingerprint row
 // there would leak into meta.jsonl (and collide with a user key of the same name).
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { SCHEMAS } from '../lib/store.ts';
+import { SCHEMAS, withLock } from '../lib/store.ts';
 import type { Schema } from '../lib/store.ts';
 import { parseJsonl, readDataCapped, IngestError, DATA_REFUSALS } from '../lib/jsonl.ts';
 import { validators } from '../lib/schema.ts';
-import { openStore, kindFile, kindOfFile } from '../lib/planstore.ts';
+import { openStore, kindFile, kindOfFile, rowsText } from '../lib/planstore.ts';
 import type { PlanStore } from '../lib/planstore.ts';
 import { writeSolverInput, writeSolverConfig, SOLVER_INPUT_DIR } from '../lib/solver-input.ts';
 import type { Kind } from '../lib/planstore.ts';
+import { loadRaw } from '../lib/store2/nodes.ts';
+import { nodePath } from '../lib/store2/layout.ts';
+import { nodeRows, fromExt } from '../lib/store2/entitystore.ts';
+import { readFingerprints } from '../lib/store2/fingerprints.ts';
 import { GRAPH_FILES, parseGraphFile } from '../lib/graph/files.ts';
 import { GRAPH_VIEWS } from '../lib/graph/views.ts';
 import { CACHE_FILES, OBS_COLUMNS, obsProblem } from '../lib/graph/obs.ts';
@@ -57,23 +58,21 @@ import { nodeSupported, floorMessage } from './floor.js';
 import type { DatabaseSync, StatementSync, SQLInputValue } from 'node:sqlite';
 
 export const INDEX_FILE = 'plangraph.sqlite';
-export const NO_PLANGRAPH_MESSAGE = 'no plan directory: run `plangraph setup init`';
+export const NO_PLANGRAPH_MESSAGE = 'no graph directory: run `plangraph setup init`';
 export const FINGERPRINT_KEY = 'source_fingerprint';
 export const CONTENT_KEY = 'content_digest';
 const MAX_SOURCE_BYTES = 64 * 1024 * 1024;
 const IDENT = /^[a-z][a-z0-9_]*$/;
 /** Tables the solver does not read: the schema check and the content digest ignore them (bin/plangraph-solve has the same list). */
 export const ADVISORY_TABLES: ReadonlySet<string> = new Set(['source_file', 'identity', 'module', 'requirement', 'decision', 'team']);
-/** Tables an earlier build wrote and this one never does: accepted in an index as a plain table, read by nobody, not digested, dropped by the next build (bin/plangraph-solve has the same list). */
-export const RETIRED_TABLES: ReadonlySet<string> = new Set(['event']);
-const SOURCE_FILE_DDL = 'CREATE TABLE source_file(path TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, hash TEXT, ino INTEGER, ctime INTEGER);';
+const SOURCE_FILE_DDL = 'CREATE TABLE source_file(path TEXT PRIMARY KEY, size INTEGER, mtime INTEGER, hash TEXT, ino INTEGER, ctime INTEGER, node TEXT);';
 const RACY_MS = 2000;
 
 const OBS_FILE = 'cache/obs'; // the name of the table's source in TABLES; the real files are CACHE_FILES
 // [table (a plan kind, or obs), primary key, INTEGER columns, upsert]. learnings and refs are INSERT OR REPLACE (a later line with the same id wins),
 // as in bin/plangraph; the other tables refuse a duplicate primary key.
 const DEFS: Array<[Kind | 'obs', string[], string[], boolean]> = [
-  ['ticket', ['key'], ['sp', 'v2_sprint'], false],
+  ['ticket', ['key'], ['sp', 'sprint'], false],
   ['schedule', ['version', 'key'], ['sprint'], false],
   ['edge', ['consumer', 'producer'], [], false],
   ['evidence', [], [], false],
@@ -91,7 +90,6 @@ const DEFS: Array<[Kind | 'obs', string[], string[], boolean]> = [
   ['xref', ['type', 'id', 'sys', 'xid'], [], false],
   ['obs', ['sys', 'xid'], [], false], // rows of every cache/<provider>.jsonl; no file of its own, so it is never exported
 ];
-const V1_TABLE_COUNT = 8; // the first eight rows of DEFS are the tables of format 1 (an index built by 0.3.0 holds exactly these)
 const q = (c: string): string => `"${c}"`; // every column name in SQL is quoted
 const toObj = (v: unknown) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : v);
 const same = (v: unknown) => v;
@@ -157,9 +155,6 @@ const ADVISORY_SPECS: ReadonlyMap<string, Readonly<TableSpec>> = new Map(ADV_DEF
 if (ADVISORY_SPECS.size !== ADVISORY_TABLES.size - 1 || [...ADVISORY_SPECS.keys()].some((n) => !ADVISORY_TABLES.has(n))) throw new Error('the advisory table specs and ADVISORY_TABLES differ');
 const ADVISORY_DDL = [...ADVISORY_SPECS.values()].map((t) => `CREATE TABLE ${t.name}(${t.ddl});`).join('\n');
 const GRAPH_SET: ReadonlySet<string> = new Set([...GRAPH_FILES, ...CACHE_FILES]); // files that add bytes to the fingerprint only when present
-const V1_TABLES = Object.freeze([...TABLES.values()].slice(0, V1_TABLE_COUNT));
-const PREV_TABLES = Object.freeze([...TABLES.values()].filter((t) => t.name !== 'obs')); // the table list of 0.4.0
-const GRAPH_TABLE_NAMES = Object.freeze([...TABLES.values()].slice(V1_TABLE_COUNT).map((t) => t.name));
 const DDL = [...TABLES.values()].map((t) => `CREATE TABLE ${t.name}(${t.ddl});`).join('\n')
   + `\nCREATE INDEX edge_p ON edge(producer); CREATE INDEX ev_k ON evidence(key);\nCREATE TABLE index_meta(k TEXT PRIMARY KEY, v TEXT);\n${SOURCE_FILE_DDL}\n${ADVISORY_DDL}\n`
   + GRAPH_VIEWS.map(([, sql]) => `${sql};`).join('\n');
@@ -184,7 +179,6 @@ export class IndexHandle {
    * from the index as stored (index_meta.v of an index without a digest is not verified), so readers convert it with String(). */
   fingerprint: string | null = null; builtFingerprint: unknown = null;
   /** true: built by a plangraph before this table list (0.3.0: the eight v1 tables and no view; 0.4.0: no obs table): answers v1 questions, refuses writes. */
-  older = false;
   constructor(db: DatabaseSync) { this.#db = db; }
   get isOpen(): boolean { return this.#db.isOpen; }
   exec(sql: string): void { this.#db.exec(sql); }
@@ -226,7 +220,7 @@ const validatorOf = (t: Readonly<TableSpec>): ((r: Record<string, unknown>) => s
 // ---------- sources and fingerprint ----------
 /** A plain source file (a cache file): capped, regular files only, null when missing. */
 function readPlain(dir: string, f: string): string | null {
-  // A source file is a regular file inside the plan directory: a symlink (even to a file outside the repo) is refused before any read.
+  // A source file is a regular file inside the graph directory: a symlink (even to a file outside the repo) is refused before any read.
   if (f.startsWith('cache/')) { let c = null; try { c = fs.lstatSync(path.join(dir, 'cache')); } catch { /* no cache */ } if (c?.isSymbolicLink()) throw new IngestError('cache: is a symlink, not a directory'); } // the cache directory itself is never followed
   let st = null; try { st = fs.lstatSync(path.join(dir, f)); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; } // fs throws errno errors
   if (st?.isSymbolicLink()) throw new IngestError(`${f}: is a symlink, not a regular file`);
@@ -251,7 +245,7 @@ export const builders = {
 };
 
 // ---------- the source file table (advisory) ----------
-interface SrcRow { size: number; mtime: number; hash: string; ino: number; ctime: number }
+interface SrcRow { size: number; mtime: number; hash: string; ino: number; ctime: number; node: string | null }
 type SrcMap = Map<string, SrcRow>;
 /** What the last build recorded: the rows of source_file and the index file's own modification time (the racy-entry bound). */
 interface Prior { rows: SrcMap; indexMtime: number }
@@ -274,10 +268,10 @@ function tablesOf(rel: string): readonly string[] {
   if (top === 'cache') return ['obs'];
   if (top === 'nodes') return NODE_TABLES[sub as string] ?? [];
   if (top === 'schedules') return ['schedule'];
-  if (top === 'runs') return RUN_DIRS[sub as string] ? [RUN_DIRS[sub as string] as string] : [];
+  if (top === 'runs') return sub === 'fingerprints' ? ['ref', 'ticket'] : RUN_DIRS[sub as string] ? [RUN_DIRS[sub as string] as string] : [];
   return [];
 }
-/** The source files of an entity plan directory (relative, '/'-separated, sorted): node, schedule and run files, meta.jsonl and the cache files. A symlink is listed
+/** The source files of an entity graph directory (relative, '/'-separated, sorted): node, schedule and run files, meta.jsonl and the cache files. A symlink is listed
  * (it is refused when read, and a change of state is a change). events/ is not a source: no table is built from it, so a flow write leaves the index fresh. */
 function entityFiles(dir: string): string[] {
   const out: string[] = [];
@@ -288,6 +282,7 @@ function entityFiles(dir: string): string[] {
   };
   for (const k of NODE_DIRS) walk(`nodes/${k}`, (n) => n.endsWith('.pg'));
   walk('schedules', (n) => n.endsWith('.jsonl') || n === 'CURRENT');
+  walk('runs/fingerprints', (n) => n.endsWith('.jsonl')); // the volatile stamps of ticket and epic nodes: a source of the ref and ticket tables
   for (const k of Object.keys(RUN_DIRS)) walk(`runs/${k}`, (n) => n.endsWith('.jsonl'));
   for (const f of ['meta.jsonl', ...CACHE_FILES, ...ADVISORY_FILES]) { try { fs.lstatSync(path.join(dir, f)); out.push(f); } catch { /* absent */ } }
   return out.sort();
@@ -301,7 +296,7 @@ function scanEntity(dir: string, prior: SrcMap | null, racyBefore: number): SrcM
     let st: fs.Stats; try { st = fs.lstatSync(abs); } catch { continue; } // gone since the walk: a deleted file
     const size = st.size, mtime = Math.trunc(st.mtimeMs), ino = Number(st.ino), ctime = Math.trunc(st.ctimeMs), was = prior?.get(rel);
     const same = was && was.size === size && was.mtime === mtime && was.ino === ino && was.ctime === ctime && mtime < racyBefore;
-    out.set(rel, { size, mtime, ino, ctime, hash: same ? was.hash : builders.hash(abs) });
+    out.set(rel, { size, mtime, ino, ctime, hash: same ? was.hash : builders.hash(abs), node: same ? (was.node ?? null) : null });
   }
   return out;
 }
@@ -315,13 +310,13 @@ function priorOf(h: IndexHandle, file: string): Prior | null {
   try {
     if (!h.get("SELECT 1 x FROM sqlite_master WHERE type='table' AND name='source_file'")) return null;
     const rows: SrcMap = new Map();
-    for (const r of h.all('SELECT path, size, mtime, hash, ino, ctime FROM source_file') as Array<{ path: string; size: number; mtime: number; hash: string; ino: number; ctime: number }>) rows.set(r.path, { size: r.size, mtime: r.mtime, hash: r.hash, ino: r.ino, ctime: r.ctime }); // the columns this SELECT names
+    for (const r of h.all('SELECT path, size, mtime, hash, ino, ctime, node FROM source_file') as Array<{ path: string; size: number; mtime: number; hash: string; ino: number; ctime: number; node: string | null }>) rows.set(r.path, { size: r.size, mtime: r.mtime, hash: r.hash, ino: r.ino, ctime: r.ctime, node: r.node }); // the columns this SELECT names
     return rows.size ? { rows, indexMtime: fs.lstatSync(file).mtimeMs } : null;
   } catch { return null; }
 }
 /** The recorded source files of the index at `file`, when it is usable as the base of an incremental build: a current schema, its digest intact, rows recorded. */
 function loadPrior(file: string): Prior | null {
-  try { using h = openIndex(file); return h.older ? null : priorOf(h, file); } catch { return null; } // any refusal: a full build
+  try { using h = openIndex(file); return priorOf(h, file); } catch { return null; } // any refusal: a full build
 }
 
 /** sha256 (hex) over the sorted index source files of dir: name, byte length and bytes of each; a missing file differs from an empty one.
@@ -336,8 +331,8 @@ export function sourceFingerprint(dir: string, prior: Prior | null = null): stri
 // makes the digest fail, which openIndex treats as a mismatch). Rows are streamed and hashed in 64 KiB batches, so memory stays flat on a
 // large index; the ORDER BY makes the digest independent of physical row order (VACUUM). SQL text comes only from the frozen table specs.
 // Cost (docs/CONTRACT.md): about 5 ms at 1,400 tickets and 0.4 s at 100,000 tickets (533k rows) on the dev machine; a full digest, no sampling.
-export function contentDigest(h: IndexHandle, tables: readonly Readonly<TableSpec>[] = [...TABLES.values()]): string {
-  tables = tables.filter((t) => !ADVISORY_TABLES.has(t.name) && !RETIRED_TABLES.has(t.name)); // advisory and retired tables are never part of the digest
+export function contentDigest(h: IndexHandle): string {
+  const tables = [...TABLES.values()].filter((t) => !ADVISORY_TABLES.has(t.name)); // advisory tables are never part of the digest
   const hash = crypto.createHash('sha256');
   const feed = (name: string, sql: string, args: SQLInputValue[]) => {
     let buf = `${name}\0`;
@@ -443,13 +438,46 @@ function summaryOf(h: IndexHandle): { counts: Record<string, number>; fingerprin
   return { counts, fingerprint: meta(FINGERPRINT_KEY), digest: meta(CONTENT_KEY) };
 }
 
+const NODE_FILE = /^nodes\/([a-z][a-z0-9-]*)\/[0-9a-f]{2}\/[^/]+\.pg$/;
+const PATCH_MAX = 1000; // more changed node files than this: the tables are rebuilt whole
+interface Touched { dir: string; id: string; rows: Partial<Record<Kind, Record<string, unknown>[]>> | null }
+interface PatchPlan { touched: Touched[] }
+const dirOfNode = (rel: string): string | null => { const m = NODE_FILE.exec(rel); return m && NODE_DIRS.includes(m[1] as string) ? (m[1] as string) : null; };
+/** The changed node files as row patches, or null when the whole-table rule must apply (nothing to patch, too many files, a deleted file whose id was
+ * not recorded, a damaged or misplaced file: the whole-table path skips such a file the same way and `check` reports it). */
+function planPatch(dir: string, scan: SrcMap, prior: SrcMap, max: number): PatchPlan | null {
+  const fp = readFingerprints(dir); // the stamps of every ticket and epic, read once
+  const changed = [...scan].filter(([rel, r]) => prior.get(rel)?.hash !== r.hash).map(([rel]) => rel).filter((rel) => dirOfNode(rel) !== null);
+  const gone = [...prior.keys()].filter((rel) => !scan.has(rel) && dirOfNode(rel) !== null);
+  if (!changed.length && !gone.length) return null;
+  if (changed.length + gone.length > max) return null;
+  const touched: Touched[] = [];
+  for (const rel of gone) { const id = prior.get(rel)?.node; if (id == null) return null; touched.push({ dir: dirOfNode(rel) as string, id, rows: null }); }
+  for (const rel of changed) {
+    const abs = path.join(dir, rel), d = dirOfNode(rel) as string, r = loadRaw(dir, abs);
+    if ('problem' in r || abs !== nodePath(dir, d, r.node.id)) return null;
+    touched.push({ dir: d, id: r.node.id, rows: nodeRows(d, r.node, fp) });
+    (scan.get(rel) as SrcRow).node = r.node.id;
+  }
+  return { touched };
+}
+// The rows of each table that a touched node owns: constants, never built from a row. A table copied from the old index skips these rows; the patch inserts the node's new ones.
+const OWNED: Readonly<Record<string, string>> = Object.freeze({
+  ticket: `x.dir = 'ticket' AND x.id = t."key"`, edge: `x.dir = 'ticket' AND x.id = t."consumer"`, ref: `x.dir IN ('ticket', 'epic') AND x.id = t."key"`,
+  person: `x.dir = 'person' AND x.id = t."id"`, capacity: `x.dir = 'person' AND x.id = t."person"`, sprint: `x.dir = 'sprint' AND x.id = CAST(t."n" AS TEXT)`,
+  epic: `x.dir = 'epic' AND x.id = t."id"`, repo: `x.dir = 'repo' AND x.id = t."id"`,
+  requirement: `x.dir = 'requirement' AND x.id = t."id"`, decision: `x.dir = 'decision' AND x.id = t."id"`, team: `x.dir = 'team' AND x.id = t."id"`,
+  link: `x.tp = t."from_type" AND x.id = t."from"`, xref: `x.tp = t."type" AND x.id = t."id"`,
+});
+const SOLVER_ORDER: Readonly<Record<'ticket' | 'edge' | 'sprint', string>> = { ticket: 'key', edge: 'consumer,producer', sprint: 'n' };
+
 /** Build the index for ctx.dir into `file` (default <dir>/plangraph.sqlite). Throws IngestError on bad data, keeping the old index.
  * incremental (default): when the old index is usable (a current schema, an intact digest, source_file rows), only the tables built from a source file whose
  * hash changed, that is new or that is gone are rebuilt; the rest is copied from the old index. The result equals a full rebuild. `rebuilt` names the tables built from text. */
-export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, INDEX_FILE), now = Date.now(), incremental = true }: { file?: string; now?: number; incremental?: boolean } = {}): { file: string; counts: Record<string, number>; fingerprint: string; digest: string; rebuilt: string[] } {
+export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, INDEX_FILE), now = Date.now(), incremental = true, patchMax = PATCH_MAX }: { file?: string; now?: number; incremental?: boolean; patchMax?: number } = {}): { file: string; counts: Record<string, number>; fingerprint: string; digest: string; rebuilt: string[]; patched: number } {
   let st = null;
   try { st = fs.statSync(ctx.dir); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT' && (e as NodeJS.ErrnoException).code !== 'ENOTDIR') throw e; } // fs throws errno errors
-  if (!st?.isDirectory()) throw new PlangraphError('NO_PLANGRAPH', 'no plan directory', { hint: 'run `plangraph setup init` first' });
+  if (!st?.isDirectory()) throw new PlangraphError('NO_PLANGRAPH', 'no graph directory', { hint: 'run `plangraph setup init` first' });
   const { DatabaseSync } = loadSqlite();
   removeStaleTemps(path.dirname(file), `${path.basename(file)}.tmp-`, now);
   clearSidecars(file, false); // fail fast on a symlinked or non-file sidecar; regular ones are removed only right before the rename
@@ -458,14 +486,14 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
   const scan = scanEntity(ctx.dir, prior?.rows ?? null, prior ? prior.indexMtime - RACY_MS : -Infinity), fingerprint = fingerprintFiles(scan);
   const textOf = (f: string): string | null => { if (!read.has(f)) { const kind = kindOfFile(f); read.set(f, kind ? store.readSource(kind, MAX_SOURCE_BYTES) : readPlain(ctx.dir, f)); } return read.get(f) ?? null; };
   // which tables are built from text: all, or those of a file that is new, gone or whose hash differs from the recorded one
-  const dirty = new Set<string>();
-  let advChanged = !prior; // a source of an advisory table that is new, gone or different; an index of an earlier build with no such table, or with a retired one, is rebuilt too
-  if (prior) { try { using h = openIndex(file); const has = (n: string) => Boolean(h.get("SELECT 1 x FROM sqlite_master WHERE type='table' AND name=?", n)); advChanged = [...ADVISORY_SPECS.keys()].some((n) => !has(n)) || [...RETIRED_TABLES].some(has); } catch { advChanged = true; } }
+  const dirty = new Set<string>(), patch = prior ? planPatch(ctx.dir, scan, prior.rows, patchMax) : null; // patch: the changed node files as row patches (their tables are not rebuilt whole)
+  let advChanged = !prior; // a source of an advisory table that is new, gone or different; an index with no such table is rebuilt too
+  if (prior) { try { using h = openIndex(file); const has = (n: string) => Boolean(h.get("SELECT 1 x FROM sqlite_master WHERE type='table' AND name=?", n)); advChanged = [...ADVISORY_SPECS.keys()].some((n) => !has(n)); } catch { advChanged = true; } }
   if (!prior) for (const n of TABLES.keys()) dirty.add(n);
   else {
-    for (const [rel, r] of scan) if (prior.rows.get(rel)?.hash !== r.hash) { for (const n of tablesOf(rel)) dirty.add(n); if (isAdvisorySource(rel)) advChanged = true; }
-    for (const rel of prior.rows.keys()) if (!scan.has(rel)) { for (const n of tablesOf(rel)) dirty.add(n); if (isAdvisorySource(rel)) advChanged = true; }
-    const unchanged = !dirty.size && !advChanged && prior.rows.size === scan.size && [...scan].every(([rel, r]) => prior.rows.get(rel)?.size === r.size && prior.rows.get(rel)?.mtime === r.mtime && prior.rows.get(rel)?.ino === r.ino && prior.rows.get(rel)?.ctime === r.ctime);
+    for (const [rel, r] of scan) if (prior.rows.get(rel)?.hash !== r.hash && !(patch && dirOfNode(rel))) { for (const n of tablesOf(rel)) dirty.add(n); if (isAdvisorySource(rel)) advChanged = true; }
+    for (const rel of prior.rows.keys()) if (!scan.has(rel) && !(patch && dirOfNode(rel))) { for (const n of tablesOf(rel)) dirty.add(n); if (isAdvisorySource(rel)) advChanged = true; }
+    const unchanged = !patch && !dirty.size && !advChanged && prior.rows.size === scan.size && [...scan].every(([rel, r]) => prior.rows.get(rel)?.size === r.size && prior.rows.get(rel)?.mtime === r.mtime && prior.rows.get(rel)?.ino === r.ino && prior.rows.get(rel)?.ctime === r.ctime);
     if (unchanged) { // nothing to do: the index stays as it is (leftovers at this build's own temp name are still cleared, or refused if a symlink)
       const own = `${file}.tmp-${process.pid}`;
       try { fs.lstatSync(own); throw new PlangraphError('REFUSED', 'refusing to build the index: its temp path already exists and was not created by this build'); } // removeStaleTemps took a leftover regular file: what is still here is a symlink or a late file
@@ -473,12 +501,13 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
       clearSidecars(own, true);
       using h = openIndex(file);
       const sum = summaryOf(h);
-      if (sum.fingerprint === fingerprint) { try { const t = new Date(now); fs.utimesSync(file, t, t); } catch { /* read-only index: the answer is the same, the stamp stays */ } /* the build just verified the index against the text: say so, or a source outside the fingerprint (open items) stays "newer than the index" for ever (forecast's STALE warning) */ if (fs.existsSync(path.join(ctx.dir, SOLVER_INPUT_DIR, 'tickets.jsonl'))) writeSolverConfig(ctx.dir); else writeSolverInput(ctx.dir); return { file, ...sum, rebuilt: [] }; }
+      if (sum.fingerprint === fingerprint) { try { const t = new Date(now); fs.utimesSync(file, t, t); } catch { /* read-only index: the answer is the same, the stamp stays */ } /* the build just verified the index against the text: say so, or a source outside the fingerprint (open items) stays "newer than the index" for ever (forecast's STALE warning) */ if (fs.existsSync(path.join(ctx.dir, SOLVER_INPUT_DIR, 'tickets.jsonl'))) writeSolverConfig(ctx.dir); else writeSolverInput(ctx.dir); return { file, ...sum, rebuilt: [], patched: 0 }; }
     }
   }
   // parse everything before touching the database
   const rows = [...TABLES.values()].filter((t) => dirty.has(t.name)).map((t) => ([t, builders.rows(t, textOf)] as const));
-  const advisory = advisoryRows(ctx.dir, store, textOf); // the advisory tables are small and always rebuilt, so they are parsed before the database is touched too
+  const advWhole = !prior || advChanged || !patch; // the advisory tables are rebuilt whole unless only patched node files changed (then they are copied and patched like the others)
+  const advisory = advWhole ? advisoryRows(ctx.dir, store, textOf) : new Map<string, readonly Record<string, unknown>[]>(); // parsed before the database is touched too
   const tmp = `${file}.tmp-${process.pid}`;
   // The temp path is created HERE, exclusively and without following a symlink, before SQLite opens it. removeStaleTemps above already
   // unlinked a REGULAR file at this name (our own pid: a leftover of a crashed build); a symlink or other non-file there, or any file that
@@ -502,7 +531,18 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
       h.exec('PRAGMA journal_mode=OFF'); h.exec(DDL);
       if (prior) h.prepare('ATTACH DATABASE ? AS old').run(file); // the verified old index: its tables are copied where no source changed
       h.exec('BEGIN');
-      for (const t of TABLES.values()) if (!dirty.has(t.name)) h.exec(`INSERT INTO ${t.name}(${t.columnList}) SELECT ${t.columnList} FROM old.${t.name} ORDER BY rowid`); // table and column names are constants; in file order, as a full build
+      if (patch) {
+        h.exec('CREATE TEMP TABLE touched(dir TEXT, tp TEXT, id TEXT)');
+        const add = h.prepare('INSERT INTO touched(dir, tp, id) VALUES(?, ?, ?)');
+        for (const t of patch.touched) { const src = t.dir === 'ext' ? fromExt(t.id) : { type: t.dir, id: t.id }; add.run(t.dir, src.type, src.id); }
+      }
+      // table and column names and the OWNED predicates are constants; in file order, as a full build
+      const copy = (name: string, columnList: string): void => {
+        const guard = patch && OWNED[name] ? ' WHERE NOT EXISTS (SELECT 1 FROM touched x WHERE ' + OWNED[name] + ')' : '';
+        h.exec(`INSERT INTO ${name}(${columnList}) SELECT ${columnList} FROM old.${name} t${guard} ORDER BY rowid`);
+      };
+      for (const t of TABLES.values()) if (!dirty.has(t.name)) copy(t.name, t.columnList);
+      if (!advWhole) for (const t of ADVISORY_SPECS.values()) copy(t.name, t.columnList);
       for (const [t, recs] of rows) {
         const ins = h.cached(t.name, insertSql(t, t.upsert ? 'INSERT OR REPLACE' : 'INSERT')); // once per table
         recs.forEach((r, i) => {
@@ -517,9 +557,16 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
           catch (e) { throw new IngestError(`${name}: record ${i + 1}: ${(String((e as Error).message).split('\n')[0] as string).slice(0, 200)}`); } // node:sqlite throws an Error; split always returns at least one item
         });
       }
+      if (patch) for (const t of patch.touched) for (const [kind, recs] of Object.entries(t.rows ?? {})) {
+        if (dirty.has(kind)) continue; // that table is rebuilt whole (a fingerprint file changed too): its rows already include this node's
+        const spec = TABLES.get(kind) ?? ADVISORY_SPECS.get(kind) as Readonly<TableSpec>, ins = h.cached('patch:' + kind, insertSql(spec, spec.upsert ? 'INSERT OR REPLACE' : 'INSERT'));
+        const checked = TABLES.has(kind) ? builders.rows(spec, (f) => (f === spec.file ? rowsText(kind as Kind, recs) : null)) : recs; // the same validation a full build applies; an advisory node row is taken as stored
+        checked.forEach((r, i) => { try { ins.run(...(rowOf(spec, r) as SQLInputValue[])); } catch (e) { throw new IngestError(`${spec.file}: patched record ${i + 1}: ${(String((e as Error).message).split('\n')[0] as string).slice(0, 200)}`); } });
+      }
       h.prepare('INSERT INTO index_meta(k, v) VALUES(?, ?)').run(FINGERPRINT_KEY, fingerprint);
-      const rec = h.prepare('INSERT INTO source_file(path, size, mtime, hash, ino, ctime) VALUES(?, ?, ?, ?, ?, ?)');
-      for (const rel of [...scan.keys()].sort()) { const r = scan.get(rel) as SrcRow; rec.run(rel, r.size, r.mtime, r.hash, r.ino, r.ctime); }
+      const rec = h.prepare('INSERT INTO source_file(path, size, mtime, hash, ino, ctime, node) VALUES(?, ?, ?, ?, ?, ?, ?)');
+      // the id inside each node file, so a later build knows which node a deleted file held (a cache hit after a full build, one open for a changed file)
+      for (const rel of [...scan.keys()].sort()) { const r = scan.get(rel) as SrcRow; if (r.node === null && dirOfNode(rel)) { const raw = loadRaw(ctx.dir, path.join(ctx.dir, rel)); r.node = 'node' in raw ? raw.node.id : null; } rec.run(rel, r.size, r.mtime, r.hash, r.ino, r.ctime, r.node); }
       digest = stampDigest(h);
       h.exec('COMMIT');
       if (prior) h.exec('DETACH DATABASE old');
@@ -531,12 +578,23 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
     clearSidecars(tmp, true);
     clearSidecars(file, true); // a journal of the old (or a planted) index must never be replayed into the new one
     fs.renameSync(tmp, file); // rename replaces a symlink at `file` itself, never its target
-    writeSolverInput(ctx.dir); // derived, git-ignored: bin/plangraph-solve --jsonl-dir reads it
-    return { file, counts, fingerprint, digest, rebuilt: [...TABLES.keys()].filter((n) => dirty.has(n)) };
+    if (patch) { using idx = openIndex(file); writeSolverInput(ctx.dir, { rows: (table) => { const order = SOLVER_ORDER[table]; return idx.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>; } }); } // the node files are not read again: the solver input follows the index
+    else writeSolverInput(ctx.dir); // derived, git-ignored: bin/plangraph-solve --jsonl-dir reads it
+    return { file, counts, fingerprint, digest, rebuilt: [...TABLES.keys()].filter((n) => dirty.has(n)), patched: patch?.touched.filter((t) => t.rows !== null).length ?? 0 };
   } catch (e) {
     try { const now = fs.lstatSync(tmp); if (now.isFile() && now.ino === mine.ino && now.dev === mine.dev) fs.rmSync(tmp, { force: true }); } catch { /* gone */ }
     throw e;
   } finally { fs.closeSync(tfd); }
+}
+
+/** After a command wrote plan text: bring an existing index up to date under the store lock. none: no index file (nothing to keep fresh); failed: the build threw (bad data), the old index stays and is stale. */
+export function syncIndexAfterWrite(dir: string): 'synced' | 'none' | 'failed' {
+  try { fs.lstatSync(path.join(dir, INDEX_FILE)); } catch { return 'none'; }
+  try {
+    fs.mkdirSync(path.join(dir, '.txn'), { recursive: true });
+    withLock(path.join(dir, '.txn', 'lock'), () => { buildIndex({ dir }); }, { retries: 1500, waitMs: 20 });
+    return 'synced';
+  } catch { return 'failed'; }
 }
 
 // ---------- schema check ----------
@@ -544,37 +602,34 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
 // the text. Before any query its sqlite_master must be exactly what buildIndex (or the old bin/plangraph maintain build, which lacks index_meta) writes:
 // every table of TABLES as a plain table with exactly its columns plus `extra` (no hidden or generated column), optionally index_meta(k, v),
 // the indexes edge_p and ev_k, the automatic primary-key indexes, and exactly the two views g_nodes and g_links with `sql` byte-equal to
-// lib/graph/views.ts; no other view, no trigger, virtual table or any other object. The one other accepted shape is the schema of 0.3.0 and
-// of the old bin/plangraph (only the eight v1 tables, no view): 'older', and that of 0.4.0 (every table but obs, both views): 'prev'; both open stale and query-only (see openIndex).
+// lib/graph/views.ts; no other view, no trigger, virtual table or any other object. Any other shape is refused.
 export const EXPECTED_COLUMNS = new Map([...[...TABLES.values()].map((t) => ([t.name, [...t.columns, 'extra'].join(',')] as [string, string])), ['index_meta', 'k,v']]); // a [table name, column list] pair
 export const EXPECTED_INDEXES = new Map([['edge_p', 'edge'], ['ev_k', 'evidence']]);
 const EXPECTED_VIEWS = new Map(GRAPH_VIEWS);
-function schemaKind(h: IndexHandle): 'current' | 'prev' | 'older' | null {
+function schemaKind(h: IndexHandle): 'current' | null {
   const objects = h.all('SELECT type, name, tbl_name, sql FROM sqlite_master') as Array<{ type: string; name: string; tbl_name: string; sql: string | null }>; // sqlite_master's schema
-  const current = objects.some((o) => o.type === 'table' && GRAPH_TABLE_NAMES.includes(o.name)); // any graph table: the full schema is required
-  const prev = current && !objects.some((o) => o.type === 'table' && o.name === 'obs'); // 0.4.0: every graph table and both views, no obs table
-  const family = new Map([...EXPECTED_COLUMNS].filter(([n]) => (current && !(prev && n === 'obs')) || n === 'index_meta' || V1_TABLES.some((t) => t.name === n)));
+  const family = EXPECTED_COLUMNS;
   const tables = new Set<string>(), views = new Set<string>();
   for (const o of objects) {
     if (o.type === 'table') {
-      if (!(family.has(o.name) || ADVISORY_TABLES.has(o.name) || RETIRED_TABLES.has(o.name)) || o.name !== o.tbl_name || typeof o.sql !== 'string' || /^\s*CREATE\s+VIRTUAL\b/i.test(o.sql)) return null;
+      if (!(family.has(o.name) || ADVISORY_TABLES.has(o.name)) || o.name !== o.tbl_name || typeof o.sql !== 'string' || /^\s*CREATE\s+VIRTUAL\b/i.test(o.sql)) return null;
       tables.add(o.name);
     } else if (o.type === 'index') {
       const auto = typeof o.name === 'string' && o.name.startsWith(`sqlite_autoindex_${o.tbl_name}_`) && o.sql === null;
-      if (!(auto ? family.has(o.tbl_name) || ADVISORY_TABLES.has(o.tbl_name) || RETIRED_TABLES.has(o.tbl_name) : EXPECTED_INDEXES.get(o.name) === o.tbl_name)) return null;
-    } else if (o.type === 'view' && current) {
+      if (!(auto ? family.has(o.tbl_name) || ADVISORY_TABLES.has(o.tbl_name) : EXPECTED_INDEXES.get(o.name) === o.tbl_name)) return null;
+    } else if (o.type === 'view') {
       if (o.name !== o.tbl_name || EXPECTED_VIEWS.get(o.name) !== o.sql) return null; // a view whose body differs could forge every answer
       views.add(o.name);
-    } else return null; // trigger, a view in an older schema, anything else
+    } else return null; // trigger or anything else
   }
   for (const t of family.keys()) if (t !== 'index_meta' && !tables.has(t)) return null;
-  if (current && views.size !== EXPECTED_VIEWS.size) return null;
+  if (views.size !== EXPECTED_VIEWS.size) return null;
   for (const t of tables) {
-    if (ADVISORY_TABLES.has(t) || RETIRED_TABLES.has(t)) continue; // an advisory or retired table is only a plain table: the solver reads none of it
+    if (ADVISORY_TABLES.has(t)) continue; // an advisory table is only a plain table: the solver reads none of it
     const info = h.all('SELECT name, hidden FROM pragma_table_xinfo(?)', t) as Array<{ name: string; hidden: number }>; // the pragma's columns
     if (info.some((c) => c.hidden !== 0) || info.map((c) => c.name).join(',') !== EXPECTED_COLUMNS.get(t)) return null;
   }
-  return prev ? 'prev' : current ? 'current' : 'older';
+  return 'current';
 }
 
 // ---------- open ----------
@@ -582,7 +637,7 @@ function schemaKind(h: IndexHandle): 'current' | 'prev' | 'older' | null {
 export function openIndex(file: string, { readOnly = true, dir }: { readOnly?: boolean; dir?: string | undefined } = {}): IndexHandle {
   let lst = null; try { lst = fs.lstatSync(file); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT' && (e as NodeJS.ErrnoException).code !== 'ENOTDIR') throw e; } // fs throws errno errors
   if (!lst) {
-    // no plan directory at all: the first step is `plangraph setup init` (a `plangraph maintain build` there would fail and say so itself)
+    // no graph directory at all: the first step is `plangraph setup init` (a `plangraph maintain build` there would fail and say so itself)
     let dirOk = false; try { dirOk = fs.statSync(dir ?? path.dirname(file)).isDirectory(); } catch { /* missing */ }
     if (!dirOk) throw new PlangraphError('NO_PLANGRAPH', NO_PLANGRAPH_MESSAGE);
     throw new PlangraphError('NO_INDEX', 'no index: run `plangraph maintain build`');
@@ -615,10 +670,9 @@ export function openIndex(file: string, { readOnly = true, dir }: { readOnly?: b
     h?.close();
     throw new PlangraphError('DATA', 'the index is not a readable SQLite database', { hint: 'run `plangraph maintain build` to rebuild it', cause: e });
   }
-  let kind: 'current' | 'prev' | 'older' | null = null;
+  let kind: 'current' | null = null;
   try { kind = schemaKind(h); } catch { kind = null; }
-  const older = kind === 'older', prev = kind === 'prev'; // prev: built by 0.4.0 (no obs table); older: 0.3.0 (the eight v1 tables)
-  if (!kind) { h.close(); throw new PlangraphError('DATA', 'the index has an unexpected schema (not built by plangraph maintain build)', { hint: 'run `plangraph maintain build` to rebuild it' }); }
+  if (!kind) { h.close(); throw new PlangraphError('DATA', 'the index was built by a different plangraph', { hint: 'run `plangraph maintain build` to rebuild it' }); }
   try {
     const has = h.get("SELECT 1 x FROM sqlite_master WHERE type='table' AND name='index_meta'");
     const meta = (k: string) => (has ? (h.get('SELECT v FROM index_meta WHERE k=?', k) as { v: unknown } | undefined)?.v : undefined); // one row or none
@@ -627,16 +681,14 @@ export function openIndex(file: string, { readOnly = true, dir }: { readOnly?: b
       if (!readOnly) throw new PlangraphError('DATA', 'the index has no integrity digest (built by an older plangraph)', { hint: 'run `plangraph maintain build` to rebuild it' });
     } else {
       let got = null;
-      try { got = contentDigest(h, older ? V1_TABLES : prev ? PREV_TABLES : undefined); } catch { got = null; } // an older index holds the 0.3.0 table list only // a value SQLite cannot hand back (an out-of-range integer) is tampering too
+      try { got = contentDigest(h); } catch { got = null; } // a value SQLite cannot hand back (an out-of-range integer) is tampering too
       if (got !== want) throw new PlangraphError('DATA', 'the index content does not match its integrity digest (it was edited outside plangraph)', { hint: 'run `plangraph maintain build` to rebuild it' });
     }
-    if ((older || prev) && !readOnly) throw new PlangraphError('STALE', 'the index was built by an older plangraph', { hint: 'run `plangraph maintain build`' }); // before any write
     if (dir !== undefined) {
       const stored = meta(FINGERPRINT_KEY);
       h.fingerprint = sourceFingerprint(dir, priorOf(h, file)); h.builtFingerprint = stored ?? null;
       h.stale = stored !== h.fingerprint || want === undefined;
     }
-    if (older || prev) { h.older = true; h.stale = true; } // the text may be unchanged: the index still lacks the graph tables, so it counts as stale
     if (h.stale) h.exec('PRAGMA query_only = ON');
   } catch (e) { h.close(); throw e; }
   return h;

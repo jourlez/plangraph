@@ -236,7 +236,7 @@ test('plangraph docs report failures have fixed messages and write nothing', () 
   const dir = path.join(ROOT, '.plangraph'), before = fs.readFileSync(path.join(dir, 'report.md'), 'utf8');
   let r = plangraph(ROOT, 'docs', 'report', '--jira', 'snap.json'); assert.equal(r.status, 2); assert.match(r.stderr, /--jira and --as-of go together/);
   r = plangraph(ROOT, 'docs', 'report', '--jira', 'snap.json', '--as-of', 'yesterday'); assert.equal(r.status, 2); assert.match(r.stderr, /--as-of must be a date/);
-  r = plangraph(ROOT, 'docs', 'report', '--out', 'nope'); assert.equal(r.status, 2); assert.match(r.stderr, /output directory does not exist/);
+  r = plangraph(ROOT, 'docs', 'report', '--out', 'nope'); assert.equal(r.status, 0, r.stderr); assert.ok(fs.existsSync(path.join(ROOT, 'nope/report.md')), 'the output directory is created inside the repository'); // it used to fail with `output directory does not exist`
   fs.mkdirSync(path.join(ROOT, 'lnk')); fs.symlinkSync(path.join(BASE, 'home'), path.join(ROOT, 'lnk/report.md')); put(ROOT, 'lnk/keep.txt', 'x');
   r = plangraph(ROOT, 'docs', 'report', '--out', 'lnk'); assert.equal(r.status, 4); assert.match(r.stderr, /refusing to write report\.md: it is a symlink \(nothing was written\)/);
   assert.equal(fs.existsSync(path.join(ROOT, 'lnk/report.html')), false);

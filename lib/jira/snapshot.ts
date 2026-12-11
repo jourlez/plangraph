@@ -1,4 +1,4 @@
-// lib/jira/snapshot.ts: issue normalization, pull (full and delta), import, the snapshot JSONL form and the legacy map. `str` is exported
+// lib/jira/snapshot.ts: issue normalization, pull (full and delta), import, the snapshot JSONL form and the key-to-issue map. `str` is exported
 // to render.ts only (lib/jira/index.ts does not re-export it).
 import crypto from 'node:crypto';
 import { sanitizeText, oneLine } from '../sanitize.ts';
@@ -33,7 +33,7 @@ function formatSince(ms: number, tz: string | undefined): string | null {
 }
 // Sprint parsing. Hostile-input rules: at most MAX_SPRINTS sprints are kept: the 20 with the HIGHEST ids (sprint ids grow over time, so these
 // are the newest and include the current one; Jira lists sprints oldest first but the choice does not depend on input order), the rest are
-// dropped silently. Pass 1 reads only each entry's id (O(1) for objects, one linear regex over at most 4000 chars for legacy strings), pass 2
+// dropped silently. Pass 1 reads only each entry's id (O(1) for objects, one linear regex over at most 4000 chars for `...Sprint@1[id=..]` strings), pass 2
 // fully parses just the kept entries. Every string is one sanitized capped line.
 const MAX_SPRINTS = 20;
 function sprintsOf(v: unknown): JiraSprint[] {

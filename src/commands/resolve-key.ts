@@ -6,7 +6,7 @@ import type { Ctx } from '../context.ts';
  * `placed` is true when a current schedule row exists; `fetched` lists the jira:<alias> systems whose cache holds raw (empty unless unknown). */
 export interface ResolvedKey { key: string | null; via: 'plan' | 'tracker' | null; placed: boolean; asked: string; fetched: string[]; facts: string }
 
-/** Resolve `raw` against the index. Never throws for an unknown key; an older index (no xref/obs views) answers plan keys only.
+/** Resolve `raw` against the index. Never throws for an unknown key.
  * When two xrefs claim one key the lowest plan key wins (trackedBy orders by it); `check` reports the duplicate. */
 export function resolveKey(ctx: Ctx, raw: string): ResolvedKey {
   const d = ctx.db(), place = (key: string): boolean => { const s = placeOf(d, key); return !!s && typeof s.owner === 'string' && s.owner !== '' && s.sprint != null; }; // a row with a bad sprint is placed: the move itself refuses it as bad data, not as not placed

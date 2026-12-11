@@ -10,22 +10,26 @@
 //   evidence findings learnings   sealed run files (runs/<evidence|findings|learnings>/<yyyy-mm>/<h8>.jsonl)
 //   openitem           nodes/openitem/ keyed `<key>|<kind>`; the status and any other column are fields
 //   meta               meta.jsonl, unchanged (a single canonical file: MetaFile below)
-// Every column is kept. A node that exists only to hold a part of another kind (a ref without a ticket row, a link whose source has no row) carries
-// `primary false`; a node that holds a ref row lists its stored names in `refcols` (a column whose name a ticket field already uses is stored as
-// `ref_<column>` and named in `refmap`). readKind returns the rows in canonical order with the schema defaults.
+// Every column is kept. A ticket or epic node holds its ref row as ordinary fields (the columns of REF_COLS); a ref column that has the name of a
+// field of the ticket row is a schema error at write time. A node with no field outside REF_COLS and a ref, an edge, a link or a capacity row
+// holds no row of its own kind (a person row has a name, a ticket row has a summary). readKind returns the rows in canonical order with the schema defaults.
 import fs from 'node:fs';
 import path from 'node:path';
 import { canonFile, readRecords, SCHEMAS, withDefaults, parseJsonlText } from '../store.ts';
 import type { Schema, Rec } from '../store.ts';
 import { kindFile, precheckTargets, refuseWrite, writeState } from '../planstore.ts';
-import type { Kind, PlanStore, Row, WriteOpts, WriteResult, ReadTextOpts, StoreCtx } from '../planstore.ts';
+import type { ExtNode, Kind, PlanStore, Row, WriteOpts, WriteResult, ReadTextOpts, StoreCtx } from '../planstore.ts';
 import { IngestError, parseJsonl, readJsonl, readDataCapped, presentDataFile, DATA_REFUSALS } from '../jsonl.ts';
 import { validators } from '../schema.ts';
 import { assertInside } from '../fsafe.ts';
 import { listNodeFiles, loadRaw, refuseOccupied } from './nodes.ts';
 import { nodePath } from './layout.ts';
-import { formatPg, MAX_LINE } from './pg.ts';
+import { canon, COLLECTION_FIELDS, formatPg, MAX_LINE } from './pg.ts';
+import type { Node } from './pg.ts';
 import { withTxn } from './txn.ts';
+import type { Txn } from './txn.ts';
+import { readFingerprints, splitRef, joinRef, rowFields, stageFingerprints, VOLATILE_REF, VOLATILE_TICKET, isoSecond } from './fingerprints.ts';
+import type { FpRow } from './fingerprints.ts';
 import { writeRun, runFiles, readRuns, writeSchedule, readSchedule, setCurrent, currentVersion, scheduleVersions } from './batches.ts';
 
 type Fields = Record<string, unknown>;
@@ -40,10 +44,16 @@ const DIRS: Readonly<Partial<Record<Kind, readonly string[]>>> = {
   ticket: ['ticket'], edge: ['ticket'], ref: ['ticket', 'epic'], epic: ['epic'], person: ['person'], capacity: ['person'], sprint: ['sprint'], repo: ['repo'], requirement: ['requirement'], decision: ['decision'], team: ['team'],
   openitem: ['openitem'], link: NODE_DIRS.filter((d) => d !== 'openitem'), xref: NODE_DIRS.filter((d) => d !== 'openitem'),
 };
-const RESERVED: ReadonlySet<string> = new Set(['id', 'links', 'xrefs', 'capacity', 'primary', 'refcols', 'refmap']);
+const RESERVED: ReadonlySet<string> = new Set(['id', 'links', 'xrefs', 'capacity']);
+/** The columns of a ref row (a ticket or epic node stores them as plain fields). */
+const REF_COLS: ReadonlySet<string> = new Set([...(SCHEMAS['refs.jsonl']?.order ?? []).filter((c) => c !== 'key'), ...VOLATILE_REF, 'state', 'dropped_at', 'dropped_reason', 'dropped_owner', 'dropped_sprint', 'dropped_row']); // the last six: the tombstone of `record drop` (src/commands/drop.ts)
+const holdsRef = (dir: string): boolean => dir === 'ticket' || dir === 'epic';
+const EXT_TYPE = /^x-[a-z][a-z0-9-]{0,23}\.[a-z][a-z0-9-]{0,23}$/, EXT_FIELD = /^[a-z][a-z0-9_]{0,31}$/;
 const isObj = (v: unknown): v is Fields => v !== null && typeof v === 'object' && !Array.isArray(v);
 const emptyParts = (): Parts => ({ primary: null, ref: null, needs: [], links: [], xrefs: [], capacity: [] });
 const without = (r: Fields, drop: ReadonlySet<string> | readonly string[]): Fields => { const d = new Set(drop), o: Fields = {}; for (const k of Object.keys(r)) if (!d.has(k) && r[k] !== undefined) o[k] = r[k]; return o; };
+/** A ticket's primary fields as readers see them: the volatile ones (jira_status) come from the winning fingerprint row; an inline value with no row stays (it is the owner's data). */
+const withTicketFp = (primary: Fields, row: FpRow | undefined): Fields => { const rest = { ...primary }; for (const k of VOLATILE_TICKET) if (row?.[k] !== undefined) rest[k] = row[k]; return rest; };
 const text1 = (v: unknown, what: string): string => { if (typeof v !== 'string' || v === '') throw new TypeError(`${what} must be a non-empty string`); return v; };
 
 /** How a primary kind names its node: the directory, the columns that become the id, and the id from a row / the row from an id. */
@@ -59,24 +69,24 @@ const PRIMARY: Readonly<Record<string, { dir: string; idCols: readonly string[];
   openitem: { dir: 'openitem', idCols: ['key', 'kind'], id: (r) => `${text1(r.key, 'an open item key')}|${text1(r.kind, 'an open item kind')}`, row: (id, f) => { const i = id.lastIndexOf('|'); return { key: id.slice(0, i), kind: id.slice(i + 1), ...f }; } },
 };
 
+/** A `needs` line of a node is an edge, so a link row cannot hold that relation. */
+const refuseNeedsLink = (r: Fields): void => { if (r.rel === 'needs') throw new TypeError('LINK_DERIVED_REL links.jsonl: "rel" needs is derived, not stored; it lives in edges.jsonl'); };
 const refDirOf = (key: string): string => (key.startsWith('sp:') && !key.includes('/') ? 'epic' : 'ticket');
 const linkDirOf = (type: string, id: string): { dir: string; id: string } => (LINK_SOURCES.has(type) ? { dir: type, id } : { dir: 'ext', id: `pg:${type}/${id}` });
-const fromExt = (id: string): { type: string; id: string } => { const rest = id.slice(3), i = rest.indexOf('/'); return { type: rest.slice(0, i), id: rest.slice(i + 1) }; };
+export const fromExt = (id: string): { type: string; id: string } => { const rest = id.slice(3), i = rest.indexOf('/'); return { type: rest.slice(0, i), id: rest.slice(i + 1) }; };
 const sourceOf = (e: Entry): { type: string; id: string } => (e.dir === 'ext' ? fromExt(e.id) : { type: e.dir, id: e.id });
 
 function decode(dir: string, node: Fields): Parts {
-  const p = emptyParts(), stored = new Set<string>();
-  const refcols = Array.isArray(node.refcols) ? (node.refcols as string[]) : null, refmap = isObj(node.refmap) ? (node.refmap as Record<string, string>) : {};
-  if (refcols) {
-    p.ref = {};
-    for (const s of refcols) { stored.add(s); if (node[s] !== undefined) p.ref[refmap[s] ?? s] = node[s]; }
-  }
-  if (node.primary !== false && dir !== 'ext') p.primary = without(node, new Set([...RESERVED, ...stored]));
+  const p = emptyParts(), rest = without(node, RESERVED);
+  const refFields = holdsRef(dir) ? Object.keys(rest).filter((k) => REF_COLS.has(k)) : [];
+  if (refFields.length) { p.ref = {}; for (const k of refFields) p.ref[k] = rest[k]; for (const k of refFields) delete rest[k]; }
   for (const l of (Array.isArray(node.links) ? node.links : []) as Fields[]) {
     if (!isObj(l)) continue;
-    if (l.rel === 'needs' && l.k !== 'link') p.needs.push(l); else p.links.push(l);
+    if (l.rel === 'needs') p.needs.push(l); else p.links.push(l);
   }
   for (const x of (Array.isArray(node.xrefs) ? node.xrefs : []) as Fields[]) if (isObj(x)) p.xrefs.push(x);
+  const others = p.ref !== null || p.needs.length > 0 || p.links.length > 0 || p.xrefs.length > 0 || node.capacity !== undefined;
+  if (Object.keys(rest).length || !others) p.primary = rest;
   for (const c of (Array.isArray(node.capacity) ? node.capacity : []) as Fields[]) if (isObj(c)) p.capacity.push(c);
   return p;
 }
@@ -85,18 +95,16 @@ function encode(e: Entry): string | null {
   const p = e.parts;
   if (!p.primary && !p.ref && !p.needs.length && !p.links.length && !p.xrefs.length && !p.capacity.length) return null;
   const f: Fields = {};
-  for (const [k, v] of Object.entries(p.primary ?? {})) { if (RESERVED.has(k)) throw new TypeError(`${e.dir} ${e.id.slice(0, 60)}: the column name ${k} is reserved by the entity layout`); f[k] = v; }
-  if (!p.primary) f.primary = false;
+  const primary = p.primary;
+  for (const [k, v] of Object.entries(primary ?? {})) { if (RESERVED.has(k)) throw new TypeError(`${e.dir} ${e.id.slice(0, 60)}: the column name ${k} is reserved by the entity layout`); if (holdsRef(e.dir) && REF_COLS.has(k)) throw new TypeError(`${e.dir} ${e.id.slice(0, 60)}: the column name ${k} is a ref column`); f[k] = v; }
   if (p.ref) {
-    const cols: string[] = [], map: Record<string, string> = {};
-    for (const [c, v] of Object.entries(p.ref)) {
+    if (!holdsRef(e.dir)) throw new TypeError(`${e.dir} ${e.id.slice(0, 60)}: only a ticket or an epic holds a ref row`);
+    for (const [c, v] of Object.entries({ plans: [], files: {}, ...p.ref })) { // a ref row always has plans and files, so it is told from a node that holds no ref
       if (v === undefined) continue;
-      let s = c;
-      if (RESERVED.has(c) || Object.hasOwn(f, c)) { s = `ref_${c}`; if (Object.hasOwn(f, s)) throw new TypeError(`${e.dir} ${e.id.slice(0, 60)}: the ref column ${c} collides with a ticket column`); map[s] = c; }
-      f[s] = v; cols.push(s);
+      if (!REF_COLS.has(c)) throw new TypeError(`${e.dir} ${e.id.slice(0, 60)}: the ref column ${c} is not a column of a ref row`);
+      if (Object.hasOwn(f, c)) throw new TypeError(`${e.dir} ${e.id.slice(0, 60)}: the ref column ${c} collides with a ticket column`);
+      f[c] = v;
     }
-    f.refcols = cols.sort();
-    if (Object.keys(map).length) f.refmap = map;
   }
   const links = [...p.needs, ...p.links];
   if (links.length) f.links = links;
@@ -152,7 +160,7 @@ class MetaFile {
     catch (e) { if (!bare && DATA_REFUSALS.has((e as Coded).code as string)) throw new IngestError(`${this.name}: ${(e as Coded).message}`); throw e; } // whatever was thrown: a code it lacks is not a refusal
   }
   source(maxBytes: number): string | null {
-    // a source file is a regular file inside the plan directory: a symlink (even to a file outside the repo) is refused before any read
+    // a source file is a regular file inside the graph directory: a symlink (even to a file outside the repo) is refused before any read
     let st = null; try { st = fs.lstatSync(this.path); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; } // fs throws errno errors
     if (st?.isSymbolicLink()) throw new IngestError(`${this.name}: is a symlink, not a regular file`);
     try { return readDataCapped(this.path, maxBytes); } // O_NOFOLLOW + dev/ino check: no swap after the lstat
@@ -184,6 +192,37 @@ function identityOf(kind: Kind): (r: Row) => string {
 
 const canonRows = (kind: Kind, rows: readonly Row[]): Row[] => parseJsonlText(canonFile(rows, SCHEMAS[kindFile(kind)] as Schema), kindFile(kind));
 
+/** The rows an entry contributes to each kind, as stored (not yet canonical). */
+function entryRows(e: Entry, fp: ReadonlyMap<string, FpRow> | null = null): Partial<Record<Kind, Row[]>> {
+  const out: Partial<Record<Kind, Row[]>> = {}, put = (k: Kind, rows: Row[]): void => { if (rows.length) out[k] = rows; }, s = sourceOf(e);
+  for (const [k, pr] of Object.entries(PRIMARY)) if (pr.dir === e.dir && e.parts.primary) put(k as Kind, [pr.row(e.id, k === 'ticket' && fp ? withTicketFp(e.parts.primary, fp.get(`ticket\0${e.id}`)) : e.parts.primary)]);
+  if (e.dir === 'ticket') put('edge', e.parts.needs.map((l) => ({ consumer: e.id, producer: l.to, ...(isObj(l.attrs) ? l.attrs : {}) })));
+  if ((e.dir === 'ticket' || e.dir === 'epic') && e.parts.ref) put('ref', [{ key: e.id, ...(fp ? joinRef(splitRef(e.parts.ref).stable, fp.get(`ref\0${e.id}`)) : e.parts.ref) }]);
+  if (e.dir === 'person') put('capacity', e.parts.capacity.map((c) => ({ person: e.id, ...c })));
+  if (e.dir !== 'openitem') {
+    put('link', e.parts.links.map((l) => ({ from: s.id, from_type: s.type, ...without(l, ['k']) })));
+    put('xref', e.parts.xrefs.map((x) => ({ type: s.type, id: s.id, ...x })));
+  }
+  return out;
+}
+/** The rows a node file contributes to each kind, canonical and without schema defaults: exactly what readKind(kind, { defaults: false }) holds for this node. */
+export function nodeRows(dir: string, node: Node, fp: ReadonlyMap<string, FpRow> | null = null): Partial<Record<Kind, Row[]>> {
+  const out: Partial<Record<Kind, Row[]>> = {};
+  for (const [k, rows] of Object.entries(entryRows({ dir, id: node.id, parts: decode(dir, node), text: null }, fp))) out[k as Kind] = canonRows(k as Kind, rows as Row[]);
+  return out;
+}
+
+/** Does this entry carry a row of `kind`? (the test #raw applies to every entry, without building the rows) */
+const entryHas = (kind: Kind, e: Entry): boolean => {
+  if (kind in PRIMARY) return e.parts.primary !== null;
+  if (kind === 'edge') return e.parts.needs.length > 0;
+  if (kind === 'ref') return e.parts.ref !== null;
+  if (kind === 'capacity') return e.parts.capacity.length > 0;
+  if (kind === 'link') return e.parts.links.length > 0;
+  if (kind === 'xref') return e.parts.xrefs.length > 0;
+  return false;
+};
+
 export class EntityStore implements PlanStore {
   readonly ctx: StoreCtx;
   readonly #m: MetaFile;
@@ -208,26 +247,19 @@ export class EntityStore implements PlanStore {
     this.#pool = [];
     try { return kinds.map((k) => this.readKind(k, opts)); } finally { this.#pool = null; }
   }
+  /** readValidated for several kinds, sharing one parse of the node files (loadModel's seven kinds). */
+  readValidatedKinds(kinds: readonly Kind[]): Row[][] {
+    this.#pool = [];
+    try { return kinds.map((k) => this.readValidated(k)); } finally { this.#pool = null; }
+  }
   #raw(kind: Kind): Row[] {
     if (kind === 'schedule') { const v = currentVersion(this.#dir); return v === null ? [] : (() => { try { return readSchedule(this.#dir, v); } catch { return []; } })(); }
     const run = RUN_NAMES[kind];
     if (run) return readRuns(this.#dir, run);
     const m = this.#modelFor(DIRS[kind] as readonly string[]);
     const out: Row[] = [];
-    if (kind in PRIMARY) {
-      const pr = PRIMARY[kind] as (typeof PRIMARY)[string];
-      for (const e of m.inDir([pr.dir])) if (e.parts.primary) out.push(pr.row(e.id, e.parts.primary));
-    } else if (kind === 'edge') {
-      for (const e of m.inDir(['ticket'])) for (const l of e.parts.needs) out.push({ consumer: e.id, producer: l.to, ...(isObj(l.attrs) ? l.attrs : {}) });
-    } else if (kind === 'ref') {
-      for (const e of m.inDir(['ticket', 'epic'])) if (e.parts.ref) out.push({ key: e.id, ...e.parts.ref });
-    } else if (kind === 'capacity') {
-      for (const e of m.inDir(['person'])) for (const c of e.parts.capacity) out.push({ person: e.id, ...c });
-    } else if (kind === 'link') {
-      for (const e of m.inDir(DIRS.link as readonly string[])) { const s = sourceOf(e); for (const l of e.parts.links) out.push({ from: s.id, from_type: s.type, ...without(l, ['k']) }); }
-    } else if (kind === 'xref') {
-      for (const e of m.inDir(DIRS.xref as readonly string[])) { const s = sourceOf(e); for (const x of e.parts.xrefs) out.push({ type: s.type, id: s.id, ...x }); }
-    }
+    const fp = kind === 'ref' || kind === 'ticket' ? readFingerprints(this.#dir) : null; // the volatile stamps are joined from runs/fingerprints/, never read from a node
+    for (const e of m.inDir(DIRS[kind] as readonly string[])) out.push(...(entryRows(e, fp)[kind] ?? []));
     return out;
   }
 
@@ -260,11 +292,16 @@ export class EntityStore implements PlanStore {
 
   // ---------- writing ----------
   /** Build the model, run `fn` on it and write the changed files, all inside one transaction under the store lock: what `fn` read is what is on disk when it writes. */
-  #mutate(kinds: readonly Kind[], fn: (m: Model) => void): number {
+  #mutate(kinds: readonly Kind[], fn: (m: Model) => void): number { return this.#mutateDirs([...new Set(kinds.flatMap((k) => DIRS[k] as readonly string[]))], fn, kinds); }
+  /** Build the model over `dirs`, run `fn` on it and write the changed files, all inside one transaction under the store lock. `kinds`: the plan kinds the write changes (the volatile fields of ref and ticket are split out for them). */
+  #mutateDirs(dirs: readonly string[], fn: (m: Model) => void, kinds: readonly Kind[] = []): number {
     let count = 0;
     withTxn(this.#dir, (tx) => {
-      const m = new Model(this.#dir, [...new Set(kinds.flatMap((k) => DIRS[k] as readonly string[]))]);
+      const m = new Model(this.#dir, dirs);
+      const was = new Map<Entry, { ref: unknown; primary: unknown }>();
+      for (const e of m.entries.values()) was.set(e, { ref: e.parts.ref, primary: e.parts.primary });
       fn(m);
+      this.#splitVolatile(tx, m, kinds, was);
       const changes: Array<{ rel: string; text: string | null }> = [];
       for (const e of m.entries.values()) {
         const t = encode(e);
@@ -277,6 +314,28 @@ export class EntityStore implements PlanStore {
       count = changes.length;
     }, this.#txn);
     return count;
+  }
+
+  /** The volatile fields of the ref part and of a ticket's jira_status go to this branch's fingerprint file, not into the node. Only an entry the write touched is split (its part object was replaced), so an unrelated write never clears a stamp. */
+  #splitVolatile(tx: Txn, m: Model, kinds: readonly Kind[], was: Map<Entry, { ref: unknown; primary: unknown }>): void {
+    if (!kinds.includes('ref') && !kinds.includes('ticket')) return;
+    const old = readFingerprints(this.#dir), rows: FpRow[] = [], now = this.ctx.now?.() ?? new Date(), at = isoSecond(now);
+    const put = (kind: 'ref' | 'ticket', key: string, fields: Fields | null): void => {
+      const cur = old.get(`${kind}\0${key}`);
+      if (fields === null) { if (cur && cur.gone !== true) rows.push({ at, key, kind, gone: true }); return; }
+      if (rowFields(cur) !== canon(fields) && !(cur === undefined && !Object.keys(fields).length)) rows.push({ at, key, kind, ...fields });
+    };
+    for (const e of m.entries.values()) {
+      if (e.dir !== 'ticket' && e.dir !== 'epic') continue;
+      const w = was.get(e);
+      if (kinds.includes('ref') && (!w || w.ref !== e.parts.ref)) {
+        if (e.parts.ref) { const { stable, fields } = splitRef(e.parts.ref); put('ref', e.id, fields); e.parts.ref = stable; } else put('ref', e.id, null);
+      }
+      if (kinds.includes('ticket') && e.dir === 'ticket' && (!w || w.primary !== e.parts.primary)) {
+        if (e.parts.primary) { const rest = { ...e.parts.primary }, fields: Fields = {}; for (const k of VOLATILE_TICKET) { if (rest[k] !== undefined) fields[k] = rest[k]; delete rest[k]; } put('ticket', e.id, fields); e.parts.primary = rest; } else put('ticket', e.id, null);
+      }
+    }
+    if (rows.length) stageFingerprints(this.#dir, tx, rows, { now });
   }
 
   #replace(kind: Kind, rows: readonly Row[]): void { this.#mutate([kind], (m) => this.#apply(m, kind, rows)); }
@@ -302,6 +361,21 @@ export class EntityStore implements PlanStore {
     this.#nodeKind(kind);
     if (opts.precheck) this.precheck([kind]);
     return this.#mutate([kind], (m) => this.#remove(m, kind, keys));
+  }
+
+  /** Every node of nodes/ext/ with a `pg:<type>/<id>` id, sorted by type then id; fields {} for a node that holds only links or xrefs. */
+  readExtNodes(): ExtNode[] {
+    const out: ExtNode[] = [];
+    for (const e of new Model(this.#dir, ['ext']).inDir(['ext'])) { if (!e.id.startsWith('pg:') || e.id.indexOf('/') < 0) continue; const s = fromExt(e.id); out.push({ type: s.type, id: s.id, fields: e.parts.primary ?? {} }); }
+    return out.sort((a, b) => (a.type < b.type ? -1 : a.type > b.type ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+  /** Creates the extension node or merges `fields` into it, in one read-modify-write under the store lock. Returns how many files changed. */
+  setExtNode(type: string, id: string, fields: Record<string, string>, opts: WriteOpts = {}): number {
+    if (!EXT_TYPE.test(type)) throw new TypeError('an extension node type is x-<sys>.<kind>');
+    text1(id, 'an extension node id');
+    for (const k of Object.keys(fields)) if (!EXT_FIELD.test(k) || RESERVED.has(k) || COLLECTION_FIELDS.has(k)) throw new TypeError(`field name not allowed: ${k.slice(0, 40)}`);
+    if (opts.precheck) { const top = path.join(this.#dir, 'nodes', 'ext'); try { assertInside(this.ctx.root, top); } catch (e) { refuseWrite(e); } precheckTargets(this.ctx, (() => { try { return fs.lstatSync(top).isDirectory() ? [] : [top]; } catch { return [top]; } })()); }
+    return this.#mutateDirs(['ext'], (m) => { const e = m.at('ext', `pg:${type}/${id}`); e.parts.primary = { ...(e.parts.primary ?? {}), ...fields }; });
   }
 
   /** Applies the change from `old` to `next` (the rows of `old` whose identity `next` lacks are removed; the rows of `next` that are not in `old`
@@ -337,8 +411,8 @@ export class EntityStore implements PlanStore {
       for (const r of rows) { const p = m.at('person', text1(r.person, 'a capacity person')).parts; p.capacity = [...p.capacity.filter((c) => c.sprint !== r.sprint), without(r, ['person'])]; }
     } else if (kind === 'link') {
       for (const r of rows) {
-        const t = linkDirOf(text1(r.from_type, 'a link from_type'), text1(r.from, 'a link source id')), line = without(r, ['from', 'from_type']), p = m.at(t.dir, t.id).parts;
-        p.links = [...p.links.filter((l) => !(l.rel === r.rel && l.to === r.to)), r.rel === 'needs' ? { ...line, k: 'link' } : line];
+        refuseNeedsLink(r); const t = linkDirOf(text1(r.from_type, 'a link from_type'), text1(r.from, 'a link source id')), line = without(r, ['from', 'from_type']), p = m.at(t.dir, t.id).parts;
+        p.links = [...p.links.filter((l) => !(l.rel === r.rel && l.to === r.to)), line];
       }
     } else if (kind === 'xref') {
       for (const r of rows) {
@@ -385,8 +459,8 @@ export class EntityStore implements PlanStore {
       } else if (kind === 'link') {
         clear((p) => { p.links = []; });
         for (const r of rows) {
-          const t = linkDirOf(text1(r.from_type, 'a link from_type'), text1(r.from, 'a link source id')), line = without(r, ['from', 'from_type']);
-          m.at(t.dir, t.id).parts.links.push(r.rel === 'needs' ? { ...line, k: 'link' } : line); // a stored `needs` line is an edge; a link row with that relation is marked
+          refuseNeedsLink(r); const t = linkDirOf(text1(r.from_type, 'a link from_type'), text1(r.from, 'a link source id')), line = without(r, ['from', 'from_type']);
+          m.at(t.dir, t.id).parts.links.push(line);
         }
       } else if (kind === 'xref') {
         clear((p) => { p.xrefs = []; });
@@ -491,10 +565,18 @@ export class EntityStore implements PlanStore {
     precheckTargets(this.ctx, [...targets.filter((t) => { try { return !fs.lstatSync(t).isDirectory(); } catch { return true; } }), ...extra]);
   }
 
-  /** True when the kind holds data: a node kind needs a row of its own (a node that exists only to hold a part of another kind, such as a ref on an epic, does not make `epics` present). */
+  /** True when the kind holds data: a node kind needs a row of its own (a node that exists only to hold a part of another kind, such as a ref on an epic, does not make `epics` present). Stops at the first node that has one. */
   exists(kind: Kind): boolean {
     if (!this.#files(kind).length) return false;
-    return kind === 'meta' || kind === 'schedule' || RUN_NAMES[kind] ? true : this.#raw(kind).length > 0;
+    if (kind === 'meta' || kind === 'schedule' || RUN_NAMES[kind]) return true;
+    for (const d of DIRS[kind] as readonly string[]) {
+      for (const abs of listNodeFiles(this.#dir, d)) {
+        const r = loadRaw(this.#dir, abs);
+        if ('problem' in r || abs !== nodePath(this.#dir, d, r.node.id)) continue; // the skips of Model
+        if (entryHas(kind, { dir: d, id: r.node.id, parts: decode(d, r.node), text: r.text })) return true;
+      }
+    }
+    return false;
   }
   mtimeMs(kind: Kind): number | null {
     let max: number | null = null;

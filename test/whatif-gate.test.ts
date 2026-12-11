@@ -18,11 +18,11 @@ test('a READY ticket with no open item passes the gate', () => {
 });
 
 test('a verdict other than READY gives BLOCKED as a warning, a stop under strict', () => {
-  const m = base({ tickets: [{ key: 'A', sp: 1, jira_status: 'To Do', verdict: 'NEEDS_INFO' }, { key: 'B', sp: 1 }] });
+  const m = base({ tickets: [{ key: 'A', sp: 1, jira_status: 'To Do', verdict: 'UNSURE' }, { key: 'B', sp: 1 }] });
   const w = whatif(m, { key: 'A', sprint: 4 });
   assert.equal(w.ok, true);
   assert.deepEqual(w.reasons.map((r) => [r.code, r.warn]), [['BLOCKED', true]]);
-  assert.match(w.reasons[0]!.detail, /verdict NEEDS_INFO/);
+  assert.match(w.reasons[0]!.detail, /verdict UNSURE/);
   const s = whatif(m, { key: 'A', sprint: 4 }, { strict: true });
   assert.equal(s.ok, false);
   assert.deepEqual(s.reasons.map((r) => [r.code, r.warn]), [['BLOCKED', undefined]]);
@@ -60,7 +60,7 @@ test('a sprint whose end is before the as-of day gives SPRINT_CLOSED; with no as
 });
 
 test('findSlots skips closed sprints and does not mark a gate warning as started', () => {
-  const m = base({ tickets: [{ key: 'A', sp: 1, verdict: 'NO' }, { key: 'B', sp: 1 }] });
+  const m = base({ tickets: [{ key: 'A', sp: 1, verdict: 'UNSURE' }, { key: 'B', sp: 1 }] });
   const r = findSlots(m, 'A', {});
   assert.ok(!r.slots.some((x) => x.sprint === 2));
   assert.ok(r.slots.length > 0 && r.slots.every((x) => x.warn === false));

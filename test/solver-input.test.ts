@@ -1,6 +1,6 @@
 // The derived solver input: `plangraph maintain build` and `export` write <plan dir>/cache/solver-input/ (v1-shaped canonical JSONL of tickets, edges, the
 // current schedule, open items and sprints, plus a config.json copy; mode 0600, git-ignored), the bytes depend only on the plan's rows, and
-// bin/plangraph-solve --jsonl-dir reads it (on the plan directory itself or on the solver-input directory). Real runs of bin/plangraph in
+// bin/plangraph-solve --jsonl-dir reads it (on the graph directory itself or on the solver-input directory). Real runs of bin/plangraph in
 // mkdtemp repos; the Python part is skipped without python3 (stdlib only, as test/plangraph-solve-input.test.ts).
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,7 +44,7 @@ test('build writes the v1-shaped canonical files of the plan, a config copy, mod
   assert.equal(fs.readFileSync(path.join(si, 'config.json'), 'utf8'), fs.readFileSync(path.join(b, 'config.json'), 'utf8'));
   assert.equal(JSON.parse(fs.readFileSync(path.join(si, 'config.json'), 'utf8')).end_sprint, plan.config.end_sprint);
   for (const f of [...Object.keys(FILES).map((n) => `${n}.jsonl`), 'config.json']) assert.equal(fs.statSync(path.join(si, f)).mode & 0o777, 0o600, f);
-  assert.equal(execFileSync('git', ['status', '--porcelain', '--untracked-files=all', '--', '.plangraph/cache'], { cwd: d, encoding: 'utf8' }), '', 'cache/ is ignored by the plan directory .gitignore');
+  assert.equal(execFileSync('git', ['status', '--porcelain', '--untracked-files=all', '--', '.plangraph/cache'], { cwd: d, encoding: 'utf8' }), '', 'cache/ is ignored by the graph directory .gitignore');
 });
 
 test('the same logical plan gives the same bytes, a changed plan rewrites only what changed, and export refreshes the input', () => {
@@ -70,7 +70,7 @@ test('a config.json change reaches the solver input at the next build even when 
   assert.equal(JSON.parse(fs.readFileSync(path.join(si, 'config.json'), 'utf8')).end_sprint, 9);
 });
 
-test('bin/plangraph-solve --jsonl-dir reads the solver input: on the plan directory and on the solver-input directory itself', { skip: SKIP }, () => {
+test('bin/plangraph-solve --jsonl-dir reads the solver input: on the graph directory and on the solver-input directory itself', { skip: SKIP }, () => {
   const { d, b, si } = repo();
   const HEAD = `import importlib.machinery, importlib.util, json, sys, types
 loader = importlib.machinery.SourceFileLoader('s', sys.argv[1]); spec = importlib.util.spec_from_loader('s', loader)

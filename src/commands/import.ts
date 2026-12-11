@@ -9,6 +9,8 @@ import { oneLine, ident } from '../../lib/sanitize.ts';
 import { isoDay } from '../../lib/clock.ts';
 import { assertInside, writeAtomicSafe } from '../../lib/fsafe.ts';
 import { canonFile } from '../../lib/store.ts';
+import { SOURCE_RE } from '../../lib/knowledge.ts';
+import { MAX_FIELDS } from '../../lib/graph/obs.ts';
 import { PlangraphError } from '../errors.ts';
 import { aliasSites, dataError, needBrain, precheckTargets, readJiraInput, readJsonInput, refuseWrite, usage } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -25,20 +27,23 @@ const oneError = (e: unknown): string => oneLine(String((e as { message?: unknow
 function ignoreCache(ctx: Ctx): void {
   const gi = path.join(ctx.dir, '.gitignore');
   precheckTargets(ctx, [gi]);
-  let old: string | null = null; try { old = readCapped(gi, 1024 * 1024); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw dataError('cannot read the plan directory .gitignore'); }
+  let old: string | null = null; try { old = readCapped(gi, 1024 * 1024); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw dataError('cannot read the graph directory .gitignore'); }
   if (old !== null && old.split(/\r?\n/).some((l) => l.trim() === IGNORE || l.trim() === '/cache/' || l.trim() === 'cache')) return;
   const eol = old?.includes('\r\n') ? '\r\n' : '\n';
   const next = old === null ? `${IGNORE}\n` : `${old}${old === '' || old.endsWith('\n') ? '' : eol}${IGNORE}${eol}`;
   try { writeAtomicSafe(gi, next, { root: ctx.root }); } catch (e) { refuseWrite(e); }
 }
 
-async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; ledger?: string; 'allow-duplicate'?: boolean }>): Promise<number> {
-  const { providerOf, MAX_INPUT_BYTES, MAX_OBSERVATIONS, OBS_COLUMNS, obsProblem } = await import('../../lib/graph/provider.ts');
+async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; ledger?: string; source?: string; 'allow-duplicate'?: boolean }>): Promise<number> {
+  const { providerOf, MAX_INPUT_BYTES, MAX_OBSERVATIONS, OBS_COLUMNS, obsProblem, fingerprint } = await import('../../lib/graph/provider.ts');
   const v = args.values, files = args.positionals;
   if (!v.sys || !files.length) throw usage('usage: plangraph ingest saved --sys jira|sp|generic|github FILE... [--tenant ALIAS] [--ledger FILE]');
   const provider = providerOf(v.sys);
   if (!provider) throw usage(`unknown provider ${oneLine(v.sys, 40)}; known: generic, github, jira, sp`);
   if (v.ledger !== undefined && (v.sys !== 'sp' || files.length !== 1)) throw usage('--ledger goes with --sys sp and exactly one plan file');
+  if (v.sys === 'generic' && v.source === undefined) throw usage('--sys generic needs --source LABEL (for example slack, drive, atlassian-mcp): the origin of the saved output');
+  if (v.source !== undefined && v.sys !== 'generic') throw usage('--source goes with --sys generic');
+  if (v.source !== undefined && !SOURCE_RE.test(v.source)) throw usage('--source: a label of lowercase letters, digits and - (at most 32)');
   needBrain(ctx);
   const cfgTenant = (ctx.config() as { jira?: { tenant?: unknown } }).jira?.tenant;
   let tenant = v.tenant ?? (typeof cfgTenant === 'string' ? cfgTenant : '');
@@ -80,7 +85,12 @@ async function importCmd(ctx: Ctx, args: Args<{ sys?: string; tenant?: string; l
     try { batch = provider.normalize(input, { tenant, now: day, prev }); } catch (e) { throw dataError(`${shown}: ${oneError(e)}`); }
     dropped += batch.dropped;
     for (const w of batch.warnings) warnings.push(w);
-    for (const o of batch.observations) fresh.set(keyOf(o), { ...o, seen: day });
+    for (const o of batch.observations) {
+      if (v.source === undefined) { fresh.set(keyOf(o), { ...o, seen: day }); continue; }
+      const fields = Object.fromEntries(Object.entries({ ...o.fields, source: v.source, fetched_at: day }).sort((a, b) => (a[0] < b[0] ? -1 : 1))); // the stamp: where the saved output came from and when (the injected clock)
+      if (Object.keys(fields).length > MAX_FIELDS) { dropped++; continue; }
+      fresh.set(keyOf(o), { ...o, fields, fp: fingerprint(o.type, fields, o.links), seen: day });
+    }
     if (fresh.size > MAX_OBSERVATIONS) throw dataError(`more than ${MAX_OBSERVATIONS} observations`);
   }
   if (!fresh.size) throw dataError(`no observation could be read from the input (${dropped} dropped)`);
@@ -162,8 +172,8 @@ const S = { type: 'string' };
 export const commands: CommandMap = {
   'ingest saved': {
     run: importCmd as never, positionals: [0, Infinity], writes: 'text', guard: 'soft',
-    options: { sys: S, tenant: S, ledger: S, 'allow-duplicate': { type: 'boolean' } },
-    summary: '--sys jira|sp|generic|github FILE... [--tenant ALIAS] [--ledger FILE] [--allow-duplicate]: saved tool output to observations in the git-ignored cache (advisory; never writes plan files)',
+    options: { sys: S, tenant: S, ledger: S, source: S, 'allow-duplicate': { type: 'boolean' } },
+    summary: '--sys jira|sp|generic|github FILE... [--tenant ALIAS] [--ledger FILE] [--source LABEL (generic: required)] [--allow-duplicate]: saved tool output to observations in the git-ignored cache (advisory; never writes plan files)',
   },
   'ingest drop': {
     run: dropCmd as never, positionals: [0, 0], writes: 'text', guard: 'soft',

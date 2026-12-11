@@ -233,7 +233,7 @@ test('--as tables: a table counts only when its header names Wrong and Correct; 
   await tablesOnly(f, 'docs/reg.md');
   assert.equal(readNodeKind(f.ctx, 'finding').length, 0);
   await f.run(['errata', 'docs/errata.md']);
-  assert.ok(readNodeKind(f.ctx, 'finding').filter((n) => n.origin === 'erratum').length >= 4, 'the legacy 3-column shape is read in an errata file');
+  assert.ok(readNodeKind(f.ctx, 'finding').filter((n) => n.origin === 'erratum').length >= 4, 'the 3-column shape is read in an errata file');
 });
 
 test('an erratum stored as candidate by 2.3.0 becomes open, a state a person set stays; a row removed from the table goes unless a person changed its state (KEPT_STATE)', async () => {

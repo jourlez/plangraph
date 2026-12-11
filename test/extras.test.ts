@@ -84,7 +84,7 @@ test('a plan with none of the new kinds gives empty extras and no error', () => 
 
 test('the one value feeds the digest, the brief, the matrix and the document planner', () => {
   const d = fixture(), x = loadExtras({ dir: d, root: d }), model = loadModel(d);
-  const map = buildMap(model, { extras: x });
+  const map = buildMap(model, { extras: x, verbose: true }); // the hotspot lines are part of the verbose map
   assert.ok(map.lines.some((l) => /hot api:src\/api\/x\.ts/.test(l.text)), 'the hotspot line');
   assert.ok(buildContext(model, 'T-1', { extras: x }).lines.some((l) => /hotspot/.test(l.text)), 'the module of a touched path');
   const brief = buildBrief(model, 'T-1', { requirements: x.requirements, decisions: x.decisions, repos: x.repos, links: x.links });

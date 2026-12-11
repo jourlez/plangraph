@@ -1,7 +1,6 @@
-// Tests for lib/capacity.ts: a capacity row lowers the capacity whatif and relieve decide with; verify, check and the solver keep capOf.
+// Tests for lib/capacity.ts: a capacity row lowers the capacity of its person in its sprint, for whatif, relieve, verify, check and (as capacity.jsonl in its input) the solver; capOf stays the person's own cap.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { buildModel, capOf } from '../lib/model.ts';
 import { verifyPlan } from '../lib/verify.ts';
@@ -74,10 +73,11 @@ test('no rows: whatif and relieve results equal the same model without the field
   assert.equal(whatif(a, { key: 'A', sprint: 3 }).notes, undefined);
 });
 
-test('verify ignores capacity rows; capOf keeps its result; lib/verify.ts imports nothing from lib/capacity.ts', () => {
-  assert.deepEqual(verifyPlan(world([row(2, 1)])), verifyPlan(world()));
+test('verify reads the capacity rows (a row lowers the cap of its person in its sprint, one above changes nothing); capOf keeps its result', () => {
+  assert.deepEqual(verifyPlan(world([row(2, 1)])).filter((v) => v.code === 'CAPACITY').map((v) => [v.key, v.detail]), [['Ana S2', '4/1']]); // A(2) and B(2) in Ana S2 against the row cap 1
+  assert.deepEqual(verifyPlan(world([row(2, 9)])), verifyPlan(world())); // min(row, cap): a row above the configured cap changes nothing
+  assert.deepEqual(verifyPlan(world([row(3, 0)])).filter((v) => v.code === 'CAPACITY').map((v) => [v.key, v.detail]), [['Ana S3', '2/0']]); // C(2) sits in S3: only the row's own sprint is lowered
   assert.equal(capOf({ caps: { default: 4, Ana: 7 } }, 'Ana'), 7); assert.equal(capOf({}, 'Ana'), 140);
-  assert.equal(/capacity/.test(fs.readFileSync(path.join(import.meta.dirname, '../lib/verify.ts'), 'utf8').split('\n').filter((l) => /^\s*import /.test(l)).join('\n')), false);
 });
 
 test('modelFromDb reads capacity.jsonl through the index (CLI)', async () => {

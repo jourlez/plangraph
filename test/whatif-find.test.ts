@@ -108,9 +108,9 @@ test('plangraph try KEY --find: the ranked slots with their commands, exit 0, no
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, [
     'FIND A-1 (Ana S2): 7 valid slots of 9 tried (later or earlier sprints, any owner); best: S2 Ben, S1 Ana (no change), S1 Ben, S3 Ben, S4 Ana (no change)',
-    'S2 Ben: slip 0, load 0/3 | plangraph try A-1 --to Ben --sprint 2', 'S1 Ana (no change): slip 1, load 1/3 | plangraph try A-1 --sprint 1',
-    'S1 Ben: slip 1, load 0/3 | plangraph try A-1 --to Ben --sprint 1', 'S3 Ben: slip 1, load 1/3 | plangraph try A-1 --to Ben --sprint 3',
-    'S4 Ana (no change): slip 2, load 0/3 | plangraph try A-1 --sprint 4', '... 2 more valid slots (--json lists up to 200)',
+    'S2 Ben: slip 0, load 2/3 | plangraph try A-1 --to Ben --sprint 2', 'S1 Ana (no change): slip 1, load 3/3 | plangraph try A-1 --sprint 1',
+    'S1 Ben: slip 1, load 2/3 | plangraph try A-1 --to Ben --sprint 1', 'S3 Ben: slip 1, load 3/3 | plangraph try A-1 --to Ben --sprint 3',
+    'S4 Ana (no change): slip 2, load 2/3 | plangraph try A-1 --sprint 4', '... 2 more valid slots (--json lists up to 200)',
     '(dry run, nothing changed: each slot was checked with whatif and plangraph check --independent on a copy; to apply one, run its command as plangraph record repair with the same arguments, then plangraph maintain export)', ''].join('\n'));
   r = run('try', 'D-1', '--find');
   assert.equal(r.status, 0, r.stderr);
@@ -123,7 +123,7 @@ test('plangraph try KEY --find --json: the v2 envelope with every slot and its c
   const e = JSON.parse(run('try', 'A-1', '--find', '--json').stdout);
   assert.deepEqual([e.v, e.cmd, e.ok, e.exit], [2, 'try', true, 0]);
   assert.deepEqual(e.data, { key: 'A-1', status: 'found', from: { owner: 'Ana', sprint: 2 }, tried: 3, valid: 1, allowed: ['later'], searchComplete: true,
-    slots: [{ owner: 'Ana', sprint: 4, slip: 2, sameOwner: true, load: 0, cap: 3, command: 'plangraph try A-1 --sprint 4' }], reasons: { CAPACITY: 1, CONSUMER_EARLY: 1 } });
+    slots: [{ owner: 'Ana', sprint: 4, slip: 2, sameOwner: true, load: 2, cap: 3, command: 'plangraph try A-1 --sprint 4' }], reasons: { CAPACITY: 1, CONSUMER_EARLY: 1 } });
   assert.deepEqual(e.next, ['plangraph try A-1 --sprint 4']);
 });
 

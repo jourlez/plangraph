@@ -9,7 +9,7 @@
 //     audited stale tickets (a seed, or an audited ticket whose recorded producer digest no longer matches: every audited ticket with a
 //     stale producer) and hops are counted along consumer links; null when no direct producer is stale.
 // NOT covered: graphs beyond BOUNDS, inputs other than plan text (files, jira, links, rules are the same mechanism per class; covered by
-// test/stale.test.ts), legacy rows without fp_prods, the git adapter.
+// test/stale.test.ts), rows without fp_prods, the git adapter.
 import assert from 'node:assert/strict';
 import { buildModel } from '../../lib/model.ts';
 import { computeStale, refsUpdate } from '../../lib/stale.ts';

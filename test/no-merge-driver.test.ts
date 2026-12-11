@@ -12,7 +12,7 @@ const ROOT = path.join(import.meta.dirname, '..');
 const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
 const repo = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-nmd-'))); tmps.push(d); execFileSync('git', ['init', '-q'], { cwd: d }); return d; };
-const ENV = { ...process.env, PLANGRAPH_CARD: 'auto', PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+const ENV = { ...process.env, PLANGRAPH_CARD: 'on', PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 const run = (cwd: string, args: string[], entry = path.join(ROOT, 'bin/plangraph')) => spawnSync(process.execPath, [entry, ...args], { cwd, encoding: 'utf8', env: { ...ENV, CLAUDE_PLUGIN_DATA: path.join(cwd, '.data') } });
 
 test('no file under lib, src, bin or scripts mentions the merge driver or --heal, and the removed files are gone', () => {
@@ -38,10 +38,10 @@ test('init writes no .gitattributes and no git config, and stamps format 2 with 
   assert.equal(fs.readFileSync(path.join(d, '.plangraph/.gitignore'), 'utf8'), 'cache/\nplangraph.sqlite*\n.txn/\n');
 });
 
-test('the SessionStart command in hooks/hooks.json is `maintain card --if-present --refresh`, runs, and prints the card or nothing', () => {
+test('the SessionStart command in hooks/hooks.json is `maintain card --if-present --refresh --fast`, runs, and prints the card or nothing', () => {
   const hook = JSON.parse(fs.readFileSync(path.join(ROOT, 'hooks/hooks.json'), 'utf8')).hooks.SessionStart[0].hooks[0] as { command: string; args: string[] };
   assert.equal(hook.command, 'node');
-  assert.deepEqual(hook.args, ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'card', '--if-present', '--refresh']);
+  assert.deepEqual(hook.args, ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'card', '--if-present', '--refresh', '--fast']);
   const args = hook.args.map((a) => a.replace('${CLAUDE_PLUGIN_ROOT}', ROOT));
   const d = repo();
   let r = spawnSync(hook.command, args, { cwd: d, encoding: 'utf8', env: ENV });

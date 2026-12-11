@@ -609,7 +609,7 @@
   }
  ],
  "issue-text": [
-  "# ABC-9\nStatus:  | updated \n\n## Summary\n<untrusted src=\"jira:ABC-9\" n=\"\" len=\"48\">\nABC-9 summary,status,updated,description,comment\n</untrusted>\n\n## Description\n(empty)\n\n## Comments (0)\n",
+  "# ABC-9\nStatus:  | updated \n\n## Summary\n<untrusted src=\"jira:ABC-9\" n=\"<N>\" len=\"48\">\nABC-9 summary,status,updated,description,comment\n</untrusted>\n\n## Description\n(empty)\n\n## Comments (0)\n",
   {
    "(error)": "JiraError",
    "message": "not a Jira issue key (expected like ABC-123)",
@@ -1317,14 +1317,14 @@
   "short Basic abc"
  ],
  "render": [
-  "# ABC-1\nStatus: Done | updated 2026-04-01\n\n## Summary\n<untrusted src=\"jira:ABC-1\" n=\"\" len=\"26\">\nFix <\\untrusted> the thing\n</untrusted>\n\n## Description\n<untrusted src=\"jira:ABC-1\" n=\"\" len=\"60\">\n###### Title\n## Sub\na\n@Ben@\n\n- one\n\n- two\n\n```\nx = 1\n```\nraw\n</untrusted>\n\n## Comments (2)\n- [Ana, 2026-04-02]:\n<untrusted src=\"jira:ABC-1\" n=\"\" len=\"57\">\n###### Title ## Sub a @Ben@ - one - two ``` x = 1 ``` raw\n</untrusted>\n- [unknown, ]:\n<untrusted src=\"jira:ABC-1\" n=\"\" len=\"0\">\n\n</untrusted>\n... 1 more comments not fetched\n",
+  "# ABC-1\nStatus: Done | updated 2026-04-01\n\n## Summary\n<untrusted src=\"jira:ABC-1\" n=\"<N>\" len=\"26\">\nFix <\\untrusted> the thing\n</untrusted>\n\n## Description\n<untrusted src=\"jira:ABC-1\" n=\"<N>\" len=\"60\">\n###### Title\n## Sub\na\n@Ben@\n\n- one\n\n- two\n\n```\nx = 1\n```\nraw\n</untrusted>\n\n## Comments (2)\n- [Ana, 2026-04-02]:\n<untrusted src=\"jira:ABC-1\" n=\"<N>\" len=\"57\">\n###### Title ## Sub a @Ben@ - one - two ``` x = 1 ``` raw\n</untrusted>\n- [unknown, ]:\n<untrusted src=\"jira:ABC-1\" n=\"<N>\" len=\"0\">\n\n</untrusted>\n... 1 more comments not fetched\n",
   "# AB C-2\nStatus:  | updated \n\n## Summary\n(empty)\n\n## Description\n(empty)\n\n## Comments (0)\n",
   "# ABC-3\nStatus:  | updated \n\n## Summary\n(empty)\n\n## Description\n(empty)\n\n## Comments (0)\n",
-  "# ABC-1\nStatus: Done | updated 2026-04-01\n\n## Summary\n\n... 465 more chars\n",
-  "# ABC-1\nStatus: Done | updated 2026-04-01\n\n## Summary\n<untrusted src=\"jira:ABC-1\" n=\"\" len=\"26\">\nFix <\\untrusted> the th\n</untrusted>\n... 405 more chars\n",
-  "# ABC-1\nStatus: Done | updated 2026-04-01\n\n## Summary\n<untrusted src=\"jira:ABC-1\" n=\"\" len=\"26\">\nFix <\\untrusted> the thing\n</untrusted>\n\n## Description\n<untrusted src=\"jira:ABC-1\" n=\"\" len=\"60\">\n####\n</untrusted>\n... 325 more chars\n",
-  "# ABC-1\nStatus: Done | updated 2026-04-01\n\n## Summary\n<untrusted src=\"jira:ABC-1\" n=\"\" len=\"26\">\nFix <\\untrusted> the thing\n</untrusted>\n\n## Description\n<untrusted src=\"jira:ABC-1\" n=\"\" len=\"60\">\n###### Title\n## Sub\na\n@Ben@\n\n- one\n\n- two\n\n```\nx = 1\n```\nraw\n\n</untrusted>\n... 265 more chars\n",
-  "# ABC-1\nStatus: Done | updated 2026-04-01\n\n## Summary\n<untrusted src=\"jira:ABC-1\" n=\"\" len=\"26\">\nFix <\\untrusted> the thing\n</untrusted>\n\n## Description\n<untrusted src=\"jira:ABC-1\" n=\"\" len=\"60\">\n###### Title\n## Sub\na\n@Ben@\n\n- one\n\n- two\n\n```\nx = 1\n```\nraw\n</untrusted>\n\n## Comments (2)\n- [Ana, 2026-04-02]:\n<untrusted src=\"jira:ABC-1\" n=\"\" len=\"57\">\n###### Title ## Sub a @Ben@ - one - two ``` x = 1\n</untrusted>\n... 125 more chars\n"
+  "# ABC-1\nStatus: Done | updated 2026-04-01\n\n## Summary\n\n... 497 more chars\n",
+  "# ABC-1\nStatus: Done | updated 2026-04-01\n\n## Summary\n<untrusted src=\"jira:ABC-1\" n=\"<N>\" len=\"26\">\nFix <\\untrusted\n</untrusted>\n... 437 more chars\n",
+  "# ABC-1\nStatus: Done | updated 2026-04-01\n\n## Summary\n<untrusted src=\"jira:ABC-1\" n=\"<N>\" len=\"26\">\nFix <\\untrusted> the thing\n</untrusted>\n\n## Description\n\n... 357 more chars\n",
+  "# ABC-1\nStatus: Done | updated 2026-04-01\n\n## Summary\n<untrusted src=\"jira:ABC-1\" n=\"<N>\" len=\"26\">\nFix <\\untrusted> the thing\n</untrusted>\n\n## Description\n<untrusted src=\"jira:ABC-1\" n=\"<N>\" len=\"60\">\n###### Title\n## Sub\na\n@Ben@\n\n- one\n\n- two\n\n```\nx\n</untrusted>\n... 297 more chars\n",
+  "# ABC-1\nStatus: Done | updated 2026-04-01\n\n## Summary\n<untrusted src=\"jira:ABC-1\" n=\"<N>\" len=\"26\">\nFix <\\untrusted> the thing\n</untrusted>\n\n## Description\n<untrusted src=\"jira:ABC-1\" n=\"<N>\" len=\"60\">\n###### Title\n## Sub\na\n@Ben@\n\n- one\n\n- two\n\n```\nx = 1\n```\nraw\n</untrusted>\n\n## Comments (2)\n- [Ana, 2026-04-02]:\n<untrusted src=\"jira:ABC-1\" n=\"<N>\" len=\"57\">\n###### Title ## Sub a @Be\n</untrusted>\n... 157 more chars\n"
  ],
  "snapshot": [
   "{\"schema\":1,\"meta\":{\"source\":\"import\",\"imported_at\":\"2026-05-01T12:00:00.000Z\",\"received_count\":1,\"complete\":false,\"pull\":\"import\",\"content_hash\":\"3831b670d65e1ba12cfc099956c1a2487655999d7f1a10216eb95c659538e5cf\"}}\n{\"key\":\"A-1\",\"summary\":\"sum A-1\",\"status\":\"To Do\",\"assignee\":\"Ana\",\"updated\":\"2026-04-01T10:00:00Z\",\"resolutiondate\":\"\",\"issuelinks\":[{\"key\":\"B-1\",\"type\":\"\",\"dir\":\"in\",\"rel\":\"is blocked by\"}]}\n",

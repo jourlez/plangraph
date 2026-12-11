@@ -365,7 +365,7 @@ test('layering: only lib/trustenv.ts reads a trust variable from an environment,
   assert.deepEqual(users(reads), [], 'trustVar (or sitePins, which only narrows) is the one reader');
   assert.match(code('lib/trustenv.ts'), /insideClaudeCode\(env\) \? undefined : env\[name\]/);
   const dirs = /\benv\s*(?:\?\.|\.|\[\s*['"`])\s*(?:PLANGRAPH_CONFIG_DIR|XDG_CONFIG_HOME)\b/;
-  assert.deepEqual(users(dirs), ['lib/consent/classify.ts', 'lib/fetch/trust.ts'], 'userConfigDir is the one rule; configRoot is checked by the trust list, the registry and the consent tokens (the consent hook only looks at the names to word its dialog: best effort, not the boundary)');
+  assert.deepEqual(users(dirs), ['lib/consent/classify.ts', 'lib/fetch/trust.ts', 'src/commands/refresh-auto.ts', 'src/floor.js'], 'src/commands/refresh-auto.ts and src/floor.js read only the 64-byte `auto` switch file on the dependency-free hot path and trust nothing from it; userConfigDir is the one rule; configRoot is checked by the trust list, the registry and the consent tokens (the consent hook only looks at the names to word its dialog: best effort, not the boundary)');
   for (const f of ['lib/consent/token.ts', 'src/jira-tenant.ts']) assert.match(code(f), /configRoot\(env\)/, f);
   assert.deepEqual(users(/\binsideClaudeCode\s*=/), ['lib/trustenv.ts'], 'one definition of "inside Claude Code"');
 });

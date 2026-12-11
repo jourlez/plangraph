@@ -48,7 +48,23 @@ export function listNodeFiles(root: string, kind: string): string[] {
 
 export type Raw = { node: Node; text: string } | { problem: Problem };
 /** Read and parse one entity file; the location is not judged here. */
+// A node file parsed once per process: keyed by the absolute path and the lstat signature (size, mtime, inode, ctime). A file replaced by a
+// transaction is a new inode, so the next read parses it again; a symlink, a FIFO or a missing file is never cached (readDataCapped refuses or
+// reports it every time). Entries are dropped when the map passes 50,000 files. Treat a returned Raw as read-only.
+const RAW_MAX = 50000;
+export const rawCache = new Map<string, { sig: string; raw: Raw }>(); // exported so a test can empty it (`rawCache.clear()`)
 export function loadRaw(root: string, abs: string): Raw {
+  let st: fs.Stats | null = null;
+  try { st = fs.lstatSync(abs); } catch { /* the read below reports it */ }
+  if (!st || !st.isFile()) return loadRawUncached(root, abs);
+  const sig = `${st.size}:${st.mtimeMs}:${st.ino}:${st.ctimeMs}`, key = `${root}\0${abs}`, hit = rawCache.get(key);
+  if (hit && hit.sig === sig) return hit.raw;
+  const raw = loadRawUncached(root, abs);
+  if (rawCache.size >= RAW_MAX) rawCache.clear();
+  rawCache.set(key, { sig, raw });
+  return raw;
+}
+function loadRawUncached(root: string, abs: string): Raw {
   let text: string;
   try { text = readDataCapped(abs, MAX_NODE_BYTES); }
   catch (e) {

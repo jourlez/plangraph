@@ -102,7 +102,7 @@ test('the reason never carries a line break or an angle bracket from the input',
   assert.doesNotMatch(r, /[\n<>]/);
 });
 
-test('the command prints one JSON line and exits 0, outside any plan directory', async () => {
+test('the command prints one JSON line and exits 0, outside any graph directory', async () => {
   const dir = tmp();
   const r = await run(dir, ['maintain', 'consent-hook'], { stdin: bash('plangraph setup trust jira:x', 'default', dir) });
   assert.equal(r.code, 0); assert.deepEqual(r.err, []);
@@ -115,11 +115,11 @@ test('the command prints one JSON line and exits 0, outside any plan directory',
 });
 
 test('hooks/hooks.json registers the PreToolUse hook on Bash, Write, Edit, MultiEdit and NotebookEdit', () => {
-  const j = JSON.parse(fs.readFileSync(new URL('../hooks/hooks.json', import.meta.url), 'utf8')) as { hooks: Record<string, Array<{ matcher?: string; hooks: Array<{ command: string; args: string[]; timeout: number }> }>> };
+  const j = JSON.parse(fs.readFileSync(new URL('../hooks/hooks.json', import.meta.url), 'utf8')) as { hooks: Record<string, Array<{ matcher?: string; hooks: Array<{ command: string; args: string[]; timeout: number; onFailure?: string }> }>> };
   const pre = j.hooks.PreToolUse ?? [];
   assert.equal(pre.length, 1);
   assert.equal(pre[0]?.matcher, 'Bash|Write|Edit|MultiEdit|NotebookEdit');
-  assert.deepEqual(pre[0]?.hooks, [{ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'consent-hook'], timeout: 5 }]);
+  assert.deepEqual(pre[0]?.hooks, [{ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'consent-hook'], timeout: 5, onFailure: 'block' }]); // fail closed: a crash or a timeout of the gate blocks the tool call
 });
 
 test('the reason says so when the command names no site or alias, and when the hook names no folder', () => {

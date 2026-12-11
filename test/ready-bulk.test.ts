@@ -22,7 +22,7 @@ const jl = (rows: readonly unknown[]) => rows.map((r) => JSON.stringify(r)).join
 const T = (key: string, o: Record<string, unknown> = {}) => ({ key, sp: 1, jira_status: 'To Do', verdict: 'READY', ...o });
 const R30 = Array.from({ length: 30 }, (_, i) => `R-${String(i + 1).padStart(2, '0')}`);
 const TICKETS = [
-  T('A-1', { jira_status: 'Done' }), T('A-2', { sp: 2 }), T('A-3'), T('A-4', { verdict: 'BLOCKED' }), T('A-5'), T('A-6', { verdict: 'NEEDS_INFO' }), T('A-7'),
+  T('A-1', { jira_status: 'Done' }), T('A-2', { sp: 2 }), T('A-3'), T('A-4', { verdict: 'BLOCKED' }), T('A-5'), T('A-6', { verdict: 'UNSURE' }), T('A-7'),
   T('B-1'), T('B-2'), ...R30.map((k) => T(k)),
 ];
 const PLACE: Record<string, [string, number]> = { 'A-1': ['Ana Diaz', 1], 'A-2': ['Ana Diaz', 1], 'A-3': ['Ana Diaz', 1], 'A-4': ['Ana Diaz', 1], 'A-5': ['Ana Diaz', 1], 'A-6': ['Ana Diaz', 1], 'A-7': ['Ana Diaz', 2], 'B-1': ['Ben', 1], 'B-2': ['Ben', 2], ...Object.fromEntries(R30.map((k) => [k, ['Ben', 3]])) };
@@ -122,7 +122,7 @@ test('--json: the v2 envelope with the full structured lists and counts; next is
     view: 'ready', person: 'Ana Diaz', sprint: 1, total: 6,
     counts: { ready: 1, done: 1, notReady: 4, waiting: 2, openItems: 1, verdict: 2 },
     ready: ['A-2'], done: ['A-1'], notReady: ['A-3', 'A-4', 'A-5', 'A-6'], waiting: ['A-3', 'A-6'],
-    openItems: [{ key: 'A-5', kinds: ['gap'] }], verdict: [{ key: 'A-4', verdict: 'BLOCKED' }, { key: 'A-6', verdict: 'NEEDS_INFO' }], statuses: 'last build',
+    openItems: [{ key: 'A-5', kinds: ['gap'] }], verdict: [{ key: 'A-4', verdict: 'BLOCKED' }, { key: 'A-6', verdict: 'UNSURE' }], statuses: 'last build',
   });
   assert.deepEqual(e.next, ['plangraph ticket A-2', 'plangraph ticket A-3']);
   const all = JSON.parse(run('status', '--ready', '--sprint', '3', '--json').stdout);

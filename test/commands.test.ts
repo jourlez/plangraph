@@ -21,7 +21,7 @@ const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-cmd-'))); tmps.push(d); return d; };
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const ENV = { ...process.env, PLANGRAPH_CARD: 'auto', PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+const ENV = { ...process.env, PLANGRAPH_CARD: 'on', PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 const run = (cwd: string, args: string[], env = {}) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, encoding: 'utf8', env: { ...ENV, CLAUDE_PLUGIN_DATA: path.join(cwd, '.data'), ...env } });
 const silentIo = () => { const o = { out: [] as string[], err: [] as string[] }; return { o, io: { out: (s: string) => o.out.push(s), err: (s: string) => o.err.push(s), raw: (s: string) => o.out.push(s) } }; }; // an empty list of this element type
 
@@ -85,7 +85,7 @@ test('a corrupt or non-SQLite index is a DATA error (exit 2) with the build hint
 
 test('buildIndex on a missing plan dir is a DATA error with the `plangraph setup init` hint', () => {
   const d = tmp();
-  assert.throws(() => buildIndex({ dir: path.join(d, '.plangraph') }), (e) => e instanceof PlangraphError && e.code === 'NO_PLANGRAPH' && e.message === 'no plan directory' && e.hint === 'run `plangraph setup init` first');
+  assert.throws(() => buildIndex({ dir: path.join(d, '.plangraph') }), (e) => e instanceof PlangraphError && e.code === 'NO_PLANGRAPH' && e.message === 'no graph directory' && e.hint === 'run `plangraph setup init` first');
 });
 
 // ---------- crash-leftover cleanup: only stale temp files ----------
@@ -123,7 +123,7 @@ test('`plangraph maintain build` without a plan dir exits 2 with the `plangraph 
   const d = tmp(); execFileSync('git', ['init', '-q'], { cwd: d });
   const r = run(d, ['maintain', 'build']);
   assert.equal(r.status, 2);
-  assert.equal(r.stderr, 'error: no plan directory\ntry: plangraph setup init\n');
+  assert.equal(r.stderr, 'error: no graph directory\ntry: plangraph setup init\n');
 });
 
 // ---------- export leaves the index current ----------
@@ -235,10 +235,10 @@ test('simulate skips a schedule row whose ticket does not exist, with one warnin
 });
 
 // ---------- plan dir confinement and exit codes of the entry point ----------
-test('an absolute or escaping plan dir (PLANGRAPH_DIR, --dir, .plangraphrc) is refused with exit 4 and writes nothing', () => {
+test('an escaping or outside plan dir (PLANGRAPH_DIR, --dir, .plangraphrc) is refused with exit 4 and writes nothing; an absolute one inside the repository is accepted', () => {
   const d = repo(), outside = tmp();
-  const want = (cmd: string) => `error: plan directory is outside the repository\nhint: use a relative --dir inside the repository\ntry: plangraph explain ${cmd}\n`;
-  for (const [args, env] of ([[['ticket', 'T-1'], { PLANGRAPH_DIR: path.join(d, '.plangraph') }], [['setup', 'init'], { PLANGRAPH_DIR: outside }], [['maintain', 'build', '--dir', '../x'], {}], [['setup', 'init', '--dir', outside], {}]] as Array<[string[], Record<string, string>]>)) { // a literal list of these tuples
+  const want = (cmd: string) => `error: graph directory is outside the repository\nhint: use a relative --dir inside the repository\ntry: plangraph explain ${cmd}\n`;
+  for (const [args, env] of ([[['setup', 'init'], { PLANGRAPH_DIR: outside }], [['maintain', 'build', '--dir', '../x'], {}], [['setup', 'init', '--dir', outside], {}]] as Array<[string[], Record<string, string>]>)) { // a literal list of these tuples
     const r = run(d, args, env);
     assert.equal(r.status, 4, `${args.join(' ')} ${JSON.stringify(env)}`); assert.equal(r.stderr, want(args[0] === 'ticket' ? 'ticket' : args.slice(0, 2).join(' '))); assert.equal(r.stdout, '');
   }
@@ -247,6 +247,7 @@ test('an absolute or escaping plan dir (PLANGRAPH_DIR, --dir, .plangraphrc) is r
   assert.deepEqual(fs.readdirSync(outside), []);
   fs.writeFileSync(path.join(d, '.plangraphrc'), JSON.stringify({ dir: '.plangraph' }));
   assert.equal(run(d, ['ticket', 'T-1']).status, 0, 'a relative dir inside the repository still works');
+  assert.equal(run(d, ['ticket', 'T-1'], { PLANGRAPH_DIR: path.join(d, '.plangraph') }).status, 0, 'an absolute dir inside the repository works');
 });
 
 test('unknown command and no command exit 2 pointing at plangraph explain (no command list); prototype names are not commands', () => {
@@ -309,7 +310,7 @@ test('card --if-present [--refresh] is silent with exit 0 on every failure: bad 
   // no index: plan data is there, so the hook prints ONE first-use line (test/first-use.test.ts covers it and every silent shape)
   for (const extra of [[], ['--refresh']]) {
     r = run(d, ['maintain', 'card', '--if-present', ...extra]);
-    assert.deepEqual([r.status, r.stdout, r.stderr], [0, 'plangraph: plan data found in .plangraph but no index: run plangraph maintain build\n', ''], `no index ${extra.join(' ')}`);
+    assert.deepEqual([r.status, r.stdout, r.stderr], [0, 'plangraph: graph data found in .plangraph but no index: run plangraph maintain build\n', ''], `no index ${extra.join(' ')}`);
   }
 });
 
@@ -485,8 +486,9 @@ test('record repair never shifts a Done ticket on a fresh plangraph init; the in
 
 // Review I3: try searches its suggestion with slip allowed, but the next command repeated only the user's flags, so following it said
 // NO_REPAIR. Executing the printed next command must reproduce the suggestion (in-process main(), one repo, 200+ random plans).
-test('try: executing the printed next command reproduces the suggestion (200+ random plans, random moves and flags)', async () => {
+test('try: executing the printed next command reproduces the suggestion (200+ random plans, random moves and flags)', async (t) => {
   const { rng } = await import('./fixtures/gen.ts');
+  t.mock.method(fs, 'fsyncSync', () => {}); // 220 plans are authored and built in this process: what is under test is the printed command, not the durability of the fixture writes (test/mutation-kills-fsafe.test.ts and test/store2-txn.test.ts hold that)
   const d = tmp(); execFileSync('git', ['init', '-q'], { cwd: d }); assert.equal(run(d, ['setup', 'init']).status, 0);
   const b = path.join(d, '.plangraph');
   const call = async (argv: string[]) => { const io = silentIo(); const code = await main(argv, { io: io.io, cwd: d, env: { ...ENV, CLAUDE_PLUGIN_DATA: path.join(d, '.data') } }); return { code, out: io.o.out.join('\n') }; };
@@ -538,7 +540,7 @@ test('a fractional sprint: build exits 2 naming schedule.jsonl and the line; try
   { const db = new DatabaseSync(path.join(b, INDEX_FILE)); db.exec("UPDATE schedule SET sprint=3 WHERE key='T-2'; UPDATE ticket SET sp=-2 WHERE key='T-2'"); db.close(); }
   r = run(d, ['try', 'T-1', '--sprint', '3']); assert.equal(r.status, 4, r.stdout); assert.equal(r.stderr, `error: ${STALE_REFUSAL}\ntry: plangraph maintain build\n`);
   writePlanFile(b, 'tickets.jsonl', jl([{ key: 'T-1', summary: 'a', sp: 3 }, { key: 'T-2', summary: 'b', sp: -2 }]));
-  r = run(d, ['maintain', 'build']); assert.equal(r.status, 2); assert.equal(r.stderr.split('\n')[0], 'error: tickets.jsonl:2: "sp" must not be negative');
+  r = run(d, ['maintain', 'build']); assert.equal(r.status, 2); assert.match(r.stderr.split('\n')[0] as string, /^error: tickets\.jsonl:[12]: "sp" must not be negative$/); // an incremental build reads only the changed node, so the line counts from 1
 });
 
 // Review M4: chain read every link, so a loop through an ignored link kind (check: loop-free) made chain fail with a cycle.

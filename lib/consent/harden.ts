@@ -121,3 +121,18 @@ export function applySettings(file: string, block: HardenBlock): { added: number
   } catch (e) { try { fs.unlinkSync(tmp); } catch { /* never created, or already renamed */ } throw e; }
   return { added, wrote: true, backup };
 }
+
+/**
+ * Does the settings file `file` already hold `block` (merging it would add nothing)? false for an absent file, a symlink, a file that is not a regular file of this user, one over
+ * 1 MiB or not one JSON object: such a file is not a protection, and reading it never changes anything. Nothing is written.
+ */
+export function isApplied(file: string, block: HardenBlock): boolean {
+  try {
+    const st = fs.lstatSync(file), uid = me();
+    if (st.isSymbolicLink() || !st.isFile() || st.size > MAX_SETTINGS || (uid !== null && st.uid !== uid)) return false;
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | O_NOFOLLOW);
+    let text: string;
+    try { text = fs.readFileSync(fd, 'utf8'); } finally { fs.closeSync(fd); }
+    return mergeSettings(JSON.parse(text.replace(/^\uFEFF/, '')), block).added === 0;
+  } catch { return false; } // absent, unreadable, not JSON, not an object: not protected
+}

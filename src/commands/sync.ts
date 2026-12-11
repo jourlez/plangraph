@@ -2,9 +2,9 @@
 // per finding, then a push list: what the agent would set in the tracker (through the Atlassian connector, after the user approves). Nothing
 // is written. Tracker text (the real assignee, status, sprint) is untrusted and is printed inside a fence, never on a finding line.
 import { ident, oneLine } from '../../lib/sanitize.ts';
-import { PlangraphError } from '../errors.ts';
 import { aliasSites, fenceBlock, identityMapOf, needBrain, usage, verbose } from './shared.ts';
 import { openStore } from '../../lib/planstore.ts';
+import { planTierStatuses } from './done-source.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -17,13 +17,12 @@ async function driftInput(ctx: Ctx): Promise<import('../../lib/graph/drift.ts').
   const { closedStatuses } = await import('../../lib/ready.ts');
   const { isoDay } = await import('../../lib/clock.ts');
   const db = ctx.db();
-  if (db.older) throw new PlangraphError('STALE', 'the index was built by an older plangraph', { hint: 'run `plangraph maintain build`' });
   const cfg = ctx.config() as { graph?: { stale_days?: unknown } }, sd = cfg.graph?.stale_days;
   const staleDays = Number.isSafeInteger(sd) && (sd as number) >= 0 ? (sd as number) : DEFAULT_STALE_DAYS;
   const identities = identityMapOf(ctx);
-  const all = (sql: string) => db.all(sql) as never[];
+  const all = (sql: string) => db.all(sql) as never[], plan = planTierStatuses(ctx);
   return {
-    tickets: all('SELECT "key", jira_status, impl_status FROM ticket'),
+    tickets: (all('SELECT "key", impl_status FROM ticket') as Array<{ key: string; impl_status: unknown }>).map((t) => ({ ...t, jira_status: plan.get(t.key) ?? '' })) as never, // the plan tier alone: drift compares the plan snapshot with the tracker (lib/done.ts)
     schedule: all(`SELECT "key", owner, sprint FROM schedule WHERE version='current'`),
     edges: all('SELECT consumer, producer FROM edge'),
     xrefs: all('SELECT "type", "id", sys, xid FROM xref'),
@@ -32,10 +31,9 @@ async function driftInput(ctx: Ctx): Promise<import('../../lib/graph/drift.ts').
   };
 }
 /** The plan tasks whose tracker issue is closed while the plan still has them open (the DRIFT_DONE findings of `check --drift`), by plan key:
- * the tracker key and its status (untrusted text). Empty when the index is older or holds no tracker observation. */
+ * the tracker key and its status (untrusted text). Empty when the index holds no tracker observation. */
 export async function trackerDoneOpen(ctx: Ctx): Promise<Map<string, { xid: string; status: string }>> {
   const out = new Map<string, { xid: string; status: string }>();
-  if (ctx.db().older) return out;
   const { drift } = await import('../../lib/graph/drift.ts');
   for (const f of drift(await driftInput(ctx))) if (f.code === 'DRIFT_DONE' && !out.has(f.key)) out.set(f.key, { xid: f.xid, status: f.ext ?? 'Done' });
   return out;

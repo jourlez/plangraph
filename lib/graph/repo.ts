@@ -56,21 +56,25 @@ function parsePackageJson(text: string): Row {
   const entry = [j.main, ...bins].filter((p): p is string => typeof p === 'string' && PATHLIKE.test(p) && !p.split('/').includes('..'));
   if (entry.length) out.entry = [...new Set(entry)].sort().slice(0, 3);
   const ws = Array.isArray(j.workspaces) ? j.workspaces : isObj(j.workspaces) && Array.isArray(j.workspaces.packages) ? j.workspaces.packages : [];
-  const globs = ws.filter((g): g is string => typeof g === 'string' && /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\/\*$/.test(g) && g.length <= 100 && !g.includes('..')).slice(0, 10);
+  const globs = ws.filter((g): g is string => typeof g === 'string' && /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\/\*{1,2}$/.test(g) && g.length <= 100 && !g.includes('..')).slice(0, 10);
   if (globs.length) out.workspaces = globs; // consumed by subUnits, never copied to the row
   return out;
 }
 
-/** Monorepo sub-units (0.5.0): each `<dir>/<name>/package.json` under a one-level `workspaces` glob (`dir/*`) of the root manifest, as `{glob: "<dir>/<name>/**", sub: <name>}`. */
+/** Monorepo sub-units: each `<dir>/<name>/package.json` under a `workspaces` glob of the root manifest, as `{glob: "<dir>/<name>/**", sub: <name>}`.
+ *  `dir/*` takes packages exactly one level below `dir`; `dir/**` any depth below it (`sub` is then the directories joined with `-`). */
 export function subUnits(workspaces: unknown, paths: readonly string[]): Array<{ glob: string; sub: string }> {
   if (!Array.isArray(workspaces)) return [];
   const out = new Map<string, string>();
   for (const g of workspaces) {
-    if (typeof g !== 'string') continue;
-    const dir = g.slice(0, -2), depth = dir.split('/').length; // "packages/*" -> "packages"
+    const m = typeof g === 'string' ? /^(.+)\/(\*{1,2})$/.exec(g) : null;
+    if (!m) continue;
+    const dir = m[1] as string, deep = m[2] === '**', depth = dir.split('/').length;
     for (const p of paths) {
-      const parts = p.split('/'), sub = parts[depth];
-      if (parts.length === depth + 2 && parts[depth + 1] === 'package.json' && p.startsWith(`${dir}/`) && sub !== undefined && SUB.test(sub)) out.set(sub, `${dir}/${sub}/**`);
+      if (!p.startsWith(`${dir}/`) || !p.endsWith('/package.json')) continue;
+      const between = p.split('/').slice(depth, -1), sub = between.join('-');
+      if (deep ? between.length < 1 : between.length !== 1) continue;
+      if (between.every((seg) => SUB.test(seg)) && SUB.test(sub)) out.set(sub, `${dir}/${between.join('/')}/**`);
     }
   }
   return [...out].map(([sub, glob]) => ({ glob, sub })).sort((a, b) => (a.sub < b.sub ? -1 : 1)).slice(0, 50);
@@ -78,20 +82,21 @@ export function subUnits(workspaces: unknown, paths: readonly string[]): Array<{
 
 const GLOB_ENTRY = /^\.?\/?([A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)(\/\*{1,2})?\/?$/;
 const MANIFEST_OF = ['package.json', 'Cargo.toml', 'go.mod'];
-/** Workspace package directories: each entry is a literal directory or `dir/*` (`dir/**`); a glob keeps the child directories holding a manifest, a literal any directory with a tracked file. */
-function pkgDirs(entries: readonly string[], paths: readonly string[]): string[] {
+/** Workspace package directories: each entry is a literal directory or `dir/*` (`dir/**`); `dir/*` keeps the child directories holding a manifest, `dir/**` those at any depth, a literal any directory with a tracked file. */
+export function pkgDirs(entries: readonly string[], paths: readonly string[]): string[] {
   const out = new Set<string>(), skip = new Set(entries.filter((e) => e.startsWith('!')).map((e) => e.slice(1).replace(/^\.?\//, '').replace(/\/$/, '')));
   for (const raw of entries.slice(0, 50)) {
     const m = GLOB_ENTRY.exec(raw.trim()); if (!m || raw.includes('..') || raw.startsWith('!')) continue;
     const dir = m[1] as string;
-    if (m[2]) { for (const p of paths) { const parts = p.split('/'), n = dir.split('/').length; if (parts.length === n + 2 && p.startsWith(`${dir}/`) && MANIFEST_OF.includes(parts[n + 1] as string) && SUB.test(parts[n] as string)) out.add(`${dir}/${parts[n]}`); } }
+    if (m[2] === '/**') { for (const p of paths) { const parts = p.split('/'), n = dir.split('/').length, between = parts.slice(n, -1); if (p.startsWith(`${dir}/`) && MANIFEST_OF.includes(parts.at(-1) as string) && between.length >= 1 && between.every((seg) => SUB.test(seg))) out.add(`${dir}/${between.join('/')}`); } }
+    else if (m[2]) { for (const p of paths) { const parts = p.split('/'), n = dir.split('/').length; if (parts.length === n + 2 && p.startsWith(`${dir}/`) && MANIFEST_OF.includes(parts[n + 1] as string) && SUB.test(parts[n] as string)) out.add(`${dir}/${parts[n]}`); } }
     else if (paths.some((p) => p.startsWith(`${dir}/`))) out.add(dir);
   }
   return [...out].filter((d) => !skip.has(d)).sort().slice(0, 100);
 }
 const quoted = (text: string): string[] => [...text.matchAll(/["']([^"'\n]{1,100})["']/g)].map((x) => x[1] as string);
 /** Entries of the workspace lists of pnpm-workspace.yaml (`packages:` items), Cargo.toml (`[workspace] members`) and go.work (`use`). */
-function workspaceEntries(texts: ReadonlyMap<string, string>): string[] {
+export function workspaceEntries(texts: ReadonlyMap<string, string>): string[] {
   const out: string[] = [];
   const pnpm = texts.get('pnpm-workspace.yaml');
   if (pnpm !== undefined) { let on = false; for (const l of pnpm.split('\n').slice(0, 300)) { if (/^packages:\s*$/.test(l)) on = true; else if (/^\S/.test(l)) on = false; else if (on) { const m = /^\s*-\s+["']?([^"'#\s]{1,100})/.exec(l); if (m) out.push(m[1] as string); } } }

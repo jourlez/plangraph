@@ -11,6 +11,8 @@ const optNonNeg: FieldCheck = (r, k) => optNum(r, k) ?? (has(r, k) && (r[k] as n
 const first = (r: Rec, checks: Array<(r: Rec) => string | null>): string | null => { for (const c of checks) { const m = c(r); if (m) return m; } return null; };
 // impl_status: implementation progress taken from a superpowers ledger (optional, additive; see docs/FORMAT.md section 6).
 export const IMPL_STATUSES: string[] = ['todo', 'in_progress', 'done', 'blocked'];
+// verdict: the audit's readiness verdict of a ticket, an enum (or empty), never free text: it prints in lines an agent reads.
+export const VERDICTS: string[] = ['READY', 'BLOCKED', 'EXTERNAL', 'UNSURE'];
 const need = (...ks: string[]) => (r: Rec): string | null => first(r, ks.map((k) => (x: Rec) => str(x, k)));
 
 // ---- graph files (docs/FORMAT.md section 6): field shapes only; the grammar of types, relations and ids and the cross-row checks are in lib/graph/files.ts ----
@@ -69,7 +71,7 @@ export const validators: Record<string, (r: Rec) => string | null> = {
   'requirements.jsonl': withVersion((x) => nonEmpty(x, 'id'), (x) => optStr(x, 'text'), (x) => optEnum(...REQ_KINDS)(x, 'kind'), (x) => optEnum(...REQ_STATUS)(x, 'status'), (x) => optSource(x, 'source'), (x) => optRef(x, 'ref'), (x) => optStrings(x, 'acceptance'), (x) => optStr(x, 'priority')),
   'decisions.jsonl': withVersion((x) => nonEmpty(x, 'id'), (x) => optStr(x, 'title'), (x) => optEnum(...DEC_STATUS)(x, 'status'), (x) => optDate(x, 'date'), (x) => optGlobs(x, 'affects'), (x) => optStr(x, 'source'), (x) => optStr(x, 'derivation')),
   'teams.jsonl': withVersion((x) => nonEmpty(x, 'id'), (x) => optStr(x, 'name'), (x) => optStrings(x, 'members'), (x) => optStrings(x, 'owns')),
-  'tickets.jsonl': (r: Rec) => first(r, [need('key'), (x: Rec) => optNonNeg(x, 'sp'), (x: Rec) => optNum(x, 'v2_sprint'), (x: Rec) => optStr(x, 'v2_owner'), (x: Rec) => (has(x, 'impl_status') && !(IMPL_STATUSES as readonly unknown[]).includes(x.impl_status) /* includes accepts any value; the cast only widens the list type */ ? '"impl_status" must be one of todo, in_progress, done, blocked' : null)]),
+  'tickets.jsonl': (r: Rec) => first(r, [need('key'), (x: Rec) => optNonNeg(x, 'sp'), (x: Rec) => optNum(x, 'sprint'), (x: Rec) => optStr(x, 'owner'), (x: Rec) => (has(x, 'impl_status') && !(IMPL_STATUSES as readonly unknown[]).includes(x.impl_status) /* includes accepts any value; the cast only widens the list type */ ? '"impl_status" must be one of todo, in_progress, done, blocked' : null), (x: Rec) => (has(x, 'verdict') && x.verdict !== '' && !(VERDICTS as readonly unknown[]).includes(x.verdict) ? '"verdict" must be empty or one of READY, BLOCKED, EXTERNAL, UNSURE' : null)]),
   'edges.jsonl': need('consumer', 'producer'),
   'schedule.jsonl': (r: Rec) => first(r, [need('key'), (x: Rec) => optStr(x, 'owner'), (x: Rec) => optInt(x, 'sprint'), (x: Rec) => optStr(x, 'version')]),
   'findings.jsonl': need('key', 'kind', 'text'),

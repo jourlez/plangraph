@@ -9,7 +9,9 @@ const DIR = path.join(import.meta.dirname, '..', 'golden', 'mutation-kills');
 const UPDATE = process.env.UPDATE_GOLDEN === '1';
 const cache = new Map<string, Record<string, unknown>>();
 
+const NONCE = /(<untrusted(?: src=\\?"[^"\\]*\\?")? n=\\?")[0-9a-f]{8}(\\?")/g; // the fence nonce is random per process
 export function normalise(v: unknown): unknown {
+  if (typeof v === 'string') return v.replace(NONCE, '$1<N>$2');
   if (typeof v === 'number') return Number.isNaN(v) ? 'NaN' : !Number.isFinite(v) ? (v > 0 ? 'Infinity' : '-Infinity') : Object.is(v, -0) ? 0 : Number.isInteger(v) ? v : Number(v.toPrecision(12));
   if (typeof v === 'bigint') return `${v}n`;
   if (v === undefined) return '(undefined)';
@@ -38,5 +40,5 @@ export function golden(file: string, name: string, value: unknown): void {
   }
   assert.ok(Object.hasOwn(d, name), `no golden value ${file}/${name}: run with UPDATE_GOLDEN=1 and review it`);
   // compared as JSON text, so the key order of objects counts too (canonical field order is part of several outputs)
-  assert.equal(JSON.stringify(got), JSON.stringify(d[name]), `${file}/${name} changed`);
+  assert.equal(JSON.stringify(got), JSON.stringify(normalise(d[name])), `${file}/${name} changed`);
 }

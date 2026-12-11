@@ -237,7 +237,7 @@ export function wrappedGate(command: string): Classification | null {
       if (verb === 'connect') return { kind: 'connect' };
       if (verb === 'harden' && w.includes('--apply')) return { kind: 'harden', target: 'settings' };
       if (verb === 'doctor' && w.includes('--fix') && w.some((x) => x === '--alias' || x.startsWith('--alias='))) {
-        const a = w.findIndex((x) => x === '--alias'), eq = w.find((x) => x.startsWith('--alias='));
+        const a = w.indexOf('--alias'), eq = w.find((x) => x.startsWith('--alias='));
         const alias = a >= 0 ? w[a + 1] : eq?.slice(8);
         return { kind: 'approve-alias', ...(alias ? { alias } : {}) };
       }

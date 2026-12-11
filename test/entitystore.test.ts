@@ -37,7 +37,7 @@ const ROWS: Record<Kind, Row[]> = {
     { key: 'T-77', plans: [], files: {}, fp_files: '', jira_updated: '', audited_at: '' }, // a ref with no ticket row
   ],
   openitem: [{ key: 'T-1', kind: 'followup', status: 'open' }, { key: 'T-1', kind: 'decision', status: 'closed', note: 'n' }],
-  person: [{ id: 'Ben' }, { id: 'Ana', name: 'Ana A', active: true }],
+  person: [{ id: 'Ben', name: 'Ben B' }, { id: 'Ana', name: 'Ana A', active: true }],
   sprint: [{ n: 2 }, { n: 1, name: 'one', start: '2026-01-01', end: '2026-01-14', state: 'closed' }],
   epic: [{ id: 'E1' }, { id: 'E0', name: 'zero' }],
   repo: [{ id: 'api', langs: ['ts', 'go'], cmds: { test: 't' }, owners: ['Ana'] }, { id: 'web' }],
@@ -123,8 +123,9 @@ test('the mapping: where each kind lives on disk', () => {
   assert.deepEqual(node('person', 'Ana').capacity, [{ sprint: 2, sp: 4.5, review_h: 0.5 }, { sprint: 1, sp: 5, review_h: 2 }]); // elements sorted by canonical JSON
   assert.match(fs.readFileSync(listNodeFiles(e, 'person').find((f) => f.includes('ana~')) as string, 'utf8'), /^capacity \{"review_h":2,"sp":5,"sprint":1\}$/m);
   // a plan row of refs is an epic node; a ref with no ticket row is a ticket node that is not a ticket row
-  assert.deepEqual(node('epic', 'sp:plan-a').refcols, ['audited_at', 'files', 'fp_files', 'jira_updated', 'plans']);
-  assert.equal(node('ticket', 'T-77').primary, false);
+  assert.ok(node('epic', 'sp:plan-a').files !== undefined && node('epic', 'sp:plan-a').plans !== undefined); // audited_at, fp_files and jira_updated are volatile: runs/fingerprints/, not the node
+  assert.equal(node('epic', 'sp:plan-a').audited_at, undefined);
+  assert.equal(node('ticket', 'T-77').summary, undefined); // a ref with no ticket row: the node holds only the ref fields
   assert.ok(!s.readKind('ticket').some((r) => r.key === 'T-77'));
   // links and xrefs of a type with no node file live in nodes/ext/, keyed by a pg: URI
   assert.deepEqual(readNodes(e, 'ext').nodes.map((n) => n.id).sort(), ['pg:plan/plans/a.md', 'pg:plantask/sp:plan-a#1', 'pg:x-github.pr/pr-1']);

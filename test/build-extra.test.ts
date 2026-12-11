@@ -26,7 +26,7 @@ const run = (cwd: string, ...args: string[]) => execFileSync('node', [BRAIN, ...
 const bdir = (d: string) => path.join(d, '.plangraph');
 const put = (d: string, f: string, recs: readonly unknown[]) => writePlanFile(bdir(d), f, recs.map((r) => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n') + '\n');
 const canonTickets = (recs: readonly S.Rec[]) => S.canonFile(recs, S.SCHEMAS['tickets.jsonl']);
-const tk = (key: string, more: S.Rec = {}) => ({ key, summary: 's' + key, epic: 'E', sp: 3, jira_status: 'To Do', v2_owner: 'Ana', v2_sprint: 1, verdict: 'READY', verdict_source: 'a', first_verdict: 'READY', ...more });
+const tk = (key: string, more: S.Rec = {}) => ({ key, summary: 's' + key, epic: 'E', sp: 3, jira_status: 'To Do', owner: 'Ana', sprint: 1, verdict: 'READY', verdict_source: 'a', first_verdict: 'READY', ...more });
 const count = (d: string, t: string) => { const db = new DatabaseSync(path.join(bdir(d), 'plangraph.sqlite'), { readOnly: true }); try { return (db.prepare(`SELECT COUNT(*) c FROM ${t}`).get() as { c: number }).c; } finally { db.close(); } }; // COUNT(*) always returns one row
 
 test('(a) unknown scalar, object and array fields build and round-trip byte-stable', () => {
@@ -77,7 +77,7 @@ test('(b2) prototype keys and a field literally named extra survive as unknown f
   assert.equal(readPlanFile(bdir(d), 'tickets.jsonl'), out);
 });
 
-test('(c) a legacy file with only known fields exports byte-identical to its canonical form (no extra noise)', () => {
+test('(c) a file with only known fields exports byte-identical to its canonical form (no extra noise)', () => {
   const d = repo();
   const recs = [tk('T-2'), tk('T-1', { impl_status: 'done' })];
   const text = canonTickets(recs);
@@ -116,15 +116,15 @@ test('(d) a known text field with an object value is a data error (security revi
   assert.equal(before.length, 3);
 });
 
-test('(d2) learnings and refs keep unknown fields in the index extra column', () => {
+test('(d2) learnings keep unknown fields in the index extra column; a ref row has none', () => {
   const d = repo();
   put(d, 'learnings.jsonl', [{ id: 'L1', kind: 'rule', topic: 't', text: 'x', why: 'w', source: 's', tag: ['a'] }, { id: 'L2', kind: 'rule', topic: 't', text: 'y' }]);
-  put(d, 'refs.jsonl', [{ key: 'T-1', plans: [], files: {}, fp_files: '', jira_updated: '', audited_at: '', note: 'n' }]);
+  put(d, 'refs.jsonl', [{ key: 'T-1', plans: [], files: {}, fp_files: '', jira_updated: '', audited_at: '' }]);
   run(d, 'maintain', 'build');
   const db = new DatabaseSync(path.join(bdir(d), 'plangraph.sqlite'), { readOnly: true });
   assert.equal((db.prepare("SELECT extra FROM learning WHERE id='L1'").get() as Record<string, unknown>).extra, '{"tag":["a"]}'); // the query has a row
   assert.equal((db.prepare("SELECT extra FROM learning WHERE id='L2'").get() as Record<string, unknown>).extra, null); // the query has a row
-  assert.equal((db.prepare('SELECT extra FROM ref').get() as Record<string, unknown>).extra, '{"note":"n"}'); // the query has a row
+  assert.equal((db.prepare('SELECT extra FROM ref').get() as Record<string, unknown>).extra, null); // the query has a row
   db.close();
 });
 
@@ -133,11 +133,11 @@ test('(f) source scan: the INSERT column lists come from constants, never from r
   const code = fs.readFileSync(path.join(import.meta.dirname, '../src/db.ts'), 'utf8');
   assert.match(code, /const columns(?:: [^=]+)? = Object\.freeze\((?:file === OBS_FILE \? \[\.\.\.OBS_COLUMNS\] : )?\[\.\.\.(?:SCHEMAS\[file\]|\(SCHEMAS\[file\] as \w+\))\.order\]\)/, 'columns come from the frozen SCHEMAS lists');
   assert.ok(!/Object\.keys\(r(ec)?\)\s*\.(map|join)|\bcols\b/.test(code), 'no per-record column list');
-  // every template literal that builds SQL may interpolate only the table name, the verb, or the constant column list / placeholders
+  // every template literal that builds SQL may interpolate only the table name, the verb, or the constant column list / placeholders / order (all constants: the patch copy and the solver input rows)
   const sqlTemplates = [...code.matchAll(/`([^`]*\b(INSERT|SELECT|CREATE)\b[^`]*)`/g)];
   assert.ok(sqlTemplates.length >= 2);
   for (const m of sqlTemplates) for (const i of m[1].matchAll(/\$\{([^}]*)\}/g)) {
-    assert.match(i[1].trim(), /^(t\.name|t\.columnList|t\.placeholders|t\.ddl|t\.order|verb|SOURCE_FILE_DDL|ADVISORY_DDL)$/, 'interpolation: ' + i[1]);
+    assert.match(i[1].trim(), /^(t\.name|t\.columnList|t\.placeholders|t\.ddl|t\.order|verb|SOURCE_FILE_DDL|ADVISORY_DDL|name|columnList|table|order)$/, 'interpolation: ' + i[1]);
   }
   // insertSql takes only a table spec and a verb: no record parameter
   assert.match(code, /const insertSql = \(t(?:: [^,]+)?, verb(?:: string)? = 'INSERT'\)(?:: string)? =>/);

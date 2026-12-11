@@ -98,7 +98,7 @@ test('a ticket stamped before 2.4.0 (no fp_reqs) is not flagged; the next record
   await w.ok(['record', 'fingerprints']);
   const st = w.store(), rows = st.readKind('ref', { defaults: false }) as Row[];
   const old = rows.map((r) => { const { fp_reqs: _drop, ...rest } = r; return rest; });
-  st.writeKind('ref', old);
+  openStore({ dir: path.join(w.p.root, '.plangraph'), root: w.p.root, now: () => new Date('2026-11-22T00:00:00Z') }).writeKind('ref', old); // the clock of the commands under test: a row of a later wall-clock day would outrank every stamp they write
   await w.ok(['maintain', 'build']);
   await w.edit(CASES.b.from, CASES.b.reworded);
   assert.match((await w.stale()).head, /: 0 of \d+ need re-audit/, 'no flood after an upgrade');

@@ -2,6 +2,7 @@
 // on a workspace built by the case's own generated scaffold.sh (so the scaffold and the overlay are tested too). Zero model calls.
 // checkTruth(cases, { evalDir, tmp }) -> { checked: [ids], unchecked: [ids], mismatches: [{id, what}] }. Messages name the case and the
 // field, never data values (real-project text must not leak into logs).
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -22,14 +23,41 @@ function scaffold(evalDir: string, c: EvalCase, tmp: string): { ws: string; erro
   return { ws };
 }
 
+/** A workspace's files outside .git as one string (name, mode, size, bytes): equal before and after means a case changed nothing. */
+function digest(root: string): string {
+  const h = crypto.createHash('sha256');
+  const walk = (d: string): void => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (d === root && e.name === '.git') continue; // git refreshes its own index on a read
+      const f = path.join(d, e.name), st = fs.lstatSync(f);
+      h.update(`${path.relative(root, f)}\0${st.mode}\0${st.size}\0`);
+      if (e.isDirectory()) walk(f); else if (e.isSymbolicLink()) h.update(fs.readlinkSync(f)); else if (e.isFile()) h.update(fs.readFileSync(f));
+    }
+  };
+  walk(root);
+  return h.digest('hex');
+}
+
 export function checkTruth(cases: EvalCase[], { evalDir, tmp }: { evalDir: string; tmp: string }): TruthCheck {
   const brainBin = path.join(evalDir, '..', 'bin', 'plangraph');
   const out: TruthCheck = { checked: [], unchecked: [], mismatches: [] };
+  // Cases whose generated scaffold.sh and overlay.json are byte-identical build byte-identical workspaces, so each distinct pair is scaffolded
+  // once (a scaffold is a dozen processes) and its cases read the same workspace one after the other. Every case still runs the same CLI
+  // commands against the scaffold's own output, and a case that changed anything in the workspace is reported as a mismatch instead of
+  // handing a changed workspace to the next case.
+  const built = new Map<string, { ws: string; error?: string; sum: string }>();
+  const scaffoldOnce = (c: EvalCase) => {
+    const file = (n: string) => { try { return fs.readFileSync(path.join(evalDir, c.id, n), 'utf8'); } catch { return ''; } };
+    const key = JSON.stringify([file('scaffold.sh'), file('overlay.json')]);
+    let b = built.get(key);
+    if (!b) { const sc = scaffold(evalDir, c, tmp); b = { ...sc, sum: sc.error ? '' : digest(sc.ws) }; built.set(key, b); }
+    return b;
+  };
   for (const c of cases) {
     const t = c.truth;
     if (!t) { out.unchecked.push(c.id); continue; }
     const bad = (what: string) => out.mismatches.push({ id: c.id, what });
-    const sc = scaffold(evalDir, c, tmp);
+    const sc = scaffoldOnce(c);
     if (sc.error) { bad(sc.error); continue; }
     // a private plugin data directory under the temp root: bin/plangraph's compile cache never goes to the real HOME
     const run = (...a: string[]) => spawnSync(process.execPath, [brainBin, ...a], { cwd: sc.ws, encoding: 'utf8', timeout: 120000, env: { ...process.env, CLAUDE_PLUGIN_DATA: path.join(tmp, 'plugin-data') } });
@@ -125,11 +153,12 @@ export function checkTruth(cases: EvalCase[], { evalDir, tmp }: { evalDir: strin
         if (!same(changed, v.changed)) bad('changed');
         break;
       }
-      case 'forecast': { const l = lines('forecast')[0] || ''; if (!l.startsWith(`FORECAST [${v.state} `)) bad('state'); break; }
+      case 'forecast': { const l = lines('forecast')[0] || ''; if (!l.startsWith(`FORECAST [${v.state} `) && !(v.state === 'REFUSED' && l.startsWith('FORECAST [LOW-CONFIDENCE '))) bad('state'); break; } // thin history (one to four sprints): the command gives a low-confidence range, which is the library's no-probability state
       default: handled = false;
     }
     (handled ? out.checked : out.unchecked).push(c.id);
-    fs.rmSync(sc.ws, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); // a file system indexer can add an entry while the tree is removed
+    if (digest(sc.ws) !== sc.sum) bad('workspace changed by the case');
   }
+  for (const b of built.values()) fs.rmSync(b.ws, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); // a file system indexer can add an entry while the tree is removed
   return out;
 }

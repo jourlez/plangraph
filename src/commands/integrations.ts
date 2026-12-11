@@ -14,6 +14,7 @@ import { regexSafe } from '../../lib/regexsafe.ts';
 import { planTrackMap } from '../../lib/integrations/keymap.ts';
 import { checkRepoPath, makeGit } from '../../lib/gitsafe.ts';
 import { PlangraphError } from '../errors.ts';
+import { rekey, RekeyError } from '../../lib/store2/rekey.ts';
 import { verbose, usage, needBrain, refuseWrite, fenceBlock } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -97,6 +98,34 @@ function spWrite(ctx: Ctx, next: Array<[Kind, Rec[], Rec[]]>): number {
 /** A plan file whose key slug (its file name) an ingested plan at another path still in the repository already uses: the keys `sp:<slug>/<id>` of
  * the two would overwrite each other (two clones of one repository under one store, or two plans with one file name). Refused before anything is
  * written. A stored path that is gone (the plan was moved or renamed) or names the same file keeps today's behaviour: the keys follow the plan. */
+function applyWas(ctx: Ctx, SP: typeof import('../../lib/integrations/superpowers.ts'), parsed: { slug: string }, newRel: string, wasArg: string): void {
+  const was = normalized(checkRepoPath(normalized(wasArg))), oldEpic = `sp:${SP.planSlugOf(was)}`, newEpic = `sp:${parsed.slug}`;
+  const tickets = spRead(ctx, 'ticket').map((t) => String(t.key)), map = new Map<string, string>();
+  if (!tickets.includes(oldEpic)) throw usage(`--was ${oneLine(was, 120)}: no stored plan ${oneLine(oldEpic, 120)}`);
+  if (oldEpic !== newEpic) {
+    if (tickets.some((k) => k === newEpic || k.startsWith(`${newEpic}/`))) throw usage(`${oneLine(newEpic, 120)} already holds tasks: --was moves the old plan's tickets onto a new key`);
+    for (const k of tickets) { if (k === oldEpic) map.set(k, newEpic); else if (k.startsWith(`${oldEpic}/`)) map.set(k, `${newEpic}${k.slice(oldEpic.length)}`); }
+  }
+  rekey(ctx.dir, map, { alias: true, planPaths: new Map([[was, newRel]]) });
+  ctx.io.out(`renamed ${oneLine(oldEpic, 120)} -> ${oneLine(newEpic, 120)}: ${map.size} tickets keep their schedule, links and evidence`);
+}
+function applyRenumber(ctx: Ctx, SP: typeof import('../../lib/integrations/superpowers.ts'), slug: string, file: string): void {
+  const real = spFile(ctx, file, 'renumber map').real;
+  let raw: unknown; try { raw = JSON.parse(SP.readSpFile(real, { max: 1 << 20 })); } catch { throw usage('--renumber needs a JSON object that maps old task ids to new ones, such as {"3":"4"}'); }
+  const ID = /^[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*$/, epic = `sp:${slug}`, have = new Set(spRead(ctx, 'ticket').map((t) => String(t.key))), map = new Map<string, string>();
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw usage('--renumber needs a JSON object that maps old task ids to new ones, such as {"3":"4"}');
+  for (const [o, n] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof n !== 'string' || !ID.test(o) || !ID.test(n)) throw usage('--renumber ids are task ids such as 3 or 5.1');
+    if (o === n) continue;
+    const ok = `${epic}/${o}`, nk = `${epic}/${n}`;
+    if (!have.has(ok) && have.has(nk)) continue; // already renumbered by an earlier run
+    if (!have.has(ok)) throw usage(`--renumber: no stored task ${oneLine(ok, 120)}`);
+    map.set(ok, nk);
+  }
+  if (!map.size) return;
+  try { rekey(ctx.dir, map, { alias: false }); } catch (e) { if (e instanceof RekeyError) throw usage(oneLine(e.message, 200)); throw e; }
+  ctx.io.out(`renumbered ${map.size} task${map.size === 1 ? '' : 's'} of ${oneLine(epic, 120)}`);
+}
 function siblingPlan(ctx: Ctx, slug: string, rel: string, refs: readonly Rec[]): void {
   const epic = `sp:${slug}`, here = normalized(rel);
   const real = (p: string): string | null => { try { return fs.realpathSync.native(path.resolve(ctx.root, checkRepoPath(p))); } catch { return null; } };
@@ -115,16 +144,18 @@ function siblingPlan(ctx: Ctx, slug: string, rel: string, refs: readonly Rec[]):
 const WARN_SHOWN = 200; // plan or ledger warning lines in one -v fence (each one line, capped)
 const normalized = (p: string): string => p.replace(/\\/g, '/').replace(/^\.\//, '');
 
-async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; sprint?: string; reassign?: boolean }>): Promise<number> {
+async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; sprint?: string; reassign?: boolean; was?: string; renumber?: string }>): Promise<number> {
   const v = args.values, out = ctx.io.out, V = verbose(args);
   try {
     const SP = await import('../../lib/integrations/superpowers.ts');
     const [planArg] = args.positionals;
-    if (!planArg) throw usage('usage: plangraph ingest plan PLAN [--ledger FILE|none] [--owner NAME --sprint N] [--reassign]');
+    if (!planArg) throw usage('usage: plangraph ingest plan PLAN [--ledger FILE|none] [--owner NAME --sprint N] [--reassign] [--was OLDPATH] [--renumber MAP.json]');
     if ((v.owner !== undefined) !== (v.sprint !== undefined)) throw usage('--owner and --sprint go together (seeding a schedule needs both)');
     needBrain(ctx);
     const plan = spFile(ctx, planArg, 'plan');
     const parsed = SP.parsePlan(SP.readSpFile(plan.real, { max: SP.LIMITS.planBytes }), plan.rel);
+    if (v.was !== undefined) applyWas(ctx, SP, parsed, plan.rel, v.was);
+    if (v.renumber !== undefined) applyRenumber(ctx, SP, parsed.slug, v.renumber);
     const lo = v.ledger; if (lo !== undefined && (!lo || lo.startsWith('--'))) throw usage('--ledger needs a file path or none');
     let files = ([] as string[]); const discovery = ([] as string[]); // an empty list of this element type
     if (lo && lo !== 'none') files = [spFile(ctx, lo, 'ledger').real];
@@ -142,6 +173,9 @@ async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; 
     const names: Record<'tickets' | 'edges' | 'findings' | 'refs' | 'schedule' | 'links' | 'xrefs', Kind> = { tickets: 'ticket', edges: 'edge', findings: 'finding', refs: 'ref', schedule: 'schedule', links: 'link', xrefs: 'xref' };
     const existing = Object.fromEntries(Object.entries(names).map(([k, kind]) => [k, spReadTarget(ctx, kind)]));
     siblingPlan(ctx, parsed.slug, plan.rel, existing.refs as Rec[]);
+    const gone = (epic: string): boolean => { const ps = (existing.refs as Rec[]).filter((r) => String(r.key) === epic || String(r.key).startsWith(`${epic}/`)).flatMap((r) => (Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown }>) : [])).map((p) => String(p?.plan ?? '')).filter(Boolean); return ps.length > 0 && ps.every((p) => !fs.existsSync(path.resolve(ctx.root, p))); };
+    const sus = SP.findRenamedPlan(parsed, existing.tickets as Rec[], gone);
+    if (sus) throw new PlangraphError('DATA', `${oneLine(parsed.slug, 60)}: ${sus.matched} of ${sus.total} task titles match ${oneLine(sus.epic, 120)}, whose plan file is gone (renamed?)`, { hint: 're-run with --was PATH_OF_THE_OLD_FILE to keep its tickets, or restore that file to keep both plans' });
     const r = SP.ingestPlan({ plan: parsed, ledger, existing: { ...existing, repos: spRead(ctx, 'repo') }, reassign: Boolean(v.reassign), owner, sprint: sprintArg !== undefined ? +sprintArg : undefined } as IngestOpts); // ingestPlan destructures owner and sprint without defaults: undefined and absent read the same
     spWrite(ctx, Object.entries(names).map(([k, kind]) => [kind, r[k as keyof typeof names], existing[k]] as [Kind, Rec[], Rec[]])); // k is a key of names; ingestPlan returns one record list per name
     const p = r.report, n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`, extra: string[] = [];
@@ -297,7 +331,7 @@ export const commands: CommandMap = {
   integrations: { run: integrations, positionals: [0, 0], guard: 'none', summary: 'which companion tools are installed or active (files only)' },
   'ingest plan': {
     run: spIngest, positionals: [0, 1], writes: 'text', summary: 'superpowers plan + ledger -> tickets, edges, findings, refs (read-only on superpowers files)',
-    options: { ledger: { type: 'string', missing: '--ledger needs a file path or none' }, owner: { type: 'string', missing: '--owner needs a plain name (at most 80 characters)' }, sprint: { type: 'string', missing: '--sprint needs a whole number' }, reassign: { type: 'boolean' } },
+    options: { ledger: { type: 'string', missing: '--ledger needs a file path or none' }, owner: { type: 'string', missing: '--owner needs a plain name (at most 80 characters)' }, sprint: { type: 'string', missing: '--sprint needs a whole number' }, reassign: { type: 'boolean' }, was: { type: 'string', missing: '--was needs the path of the old plan file' }, renumber: { type: 'string', missing: '--renumber needs a JSON file that maps old task ids to new ones' } },
   },
   'record link plan': { run: spLink, positionals: [0, 2], writes: 'text', options: { tasks: { type: 'string', missing: '--tasks needs a comma-separated list of task ids' }, track: { type: 'string', missing: '--track needs a Jira key such as ABC-123' }, 'track-map': { type: 'string', missing: '--track-map needs a JSON file in the repository' }, 'id-pattern': { type: 'string', missing: '--id-pattern needs a regular expression' }, 'epic-pattern': { type: 'string', missing: '--epic-pattern needs a regular expression' }, write: { type: 'boolean' } }, summary: 'point a ticket at superpowers plan tasks (refs.plans, fingerprinted by `plangraph check --stale`); --track JIRA_KEY records the Jira ticket an sp: ticket tracks (an xref); --track-map FILE --id-pattern RE [--epic-pattern RE] [--write] does it in bulk from an id-to-key map file (dry run unless --write)' },
   'record learning': { run: learn, positionals: [0, 0], writes: 'text', guard: 'strict', options: { 'from-wolf': { type: 'string', missing: LEARN_USAGE } }, summary: 'copy ONE repo rule from .wolf/cerebrum.md into learnings.jsonl' },

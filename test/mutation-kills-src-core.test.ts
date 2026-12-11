@@ -57,7 +57,7 @@ test('node floor, registry validation, collector and renderer', () => {
 });
 
 test('MCP: tool argv, every message shape, framing with oversized and partial lines', async () => {
-  // The server answers initialize only where a plan directory exists (docs/MCP.md), so the session runs in a scratch directory that has one;
+  // The server answers initialize only where a graph directory exists (docs/MCP.md), so the session runs in a scratch directory that has one;
   // cwd is the relative '.' so the recorded calls stay machine-independent.
   const prev = process.cwd(), scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-mcpgold-'));
   fs.mkdirSync(path.join(scratch, '.plangraph')); process.chdir(scratch);

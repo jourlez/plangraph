@@ -21,9 +21,9 @@ test('record repair: its own message for a missing KEY, a dry-run line that does
   const d = copy();
   const none = await run(d, ['record', 'repair']);
   assert.equal(none.code, 2); assert.match(err(none), /^error: record repair needs a KEY$/m); assert.doesNotMatch(err(none), /--relieve NAME/);
-  for (const f of [['--find'], ['--relieve', 'Ana', '--sprint', '2']]) {
+  for (const [f, re] of [[['--find'], /^error: --find is a dry run: use try$/m], [['--relieve', 'Ana', '--sprint', '2'], /^error: --relieve takes no KEY: record repair --relieve NAME --sprint N$/m]] as const) {
     const r = await run(d, ['record', 'repair', 'T-5', ...f]);
-    assert.equal(r.code, 2); assert.match(err(r), /^error: --find and --relieve are dry runs: use try$/m);
+    assert.equal(r.code, 2); assert.match(err(r), re);
   }
   // the dry-run line: reached through record repair it says to drop --dry-run (record repair takes no --write)
   let said = '';
@@ -188,9 +188,9 @@ test('a number with a leading minus is a fixed usage message, not Node parseArgs
   }
 });
 
-test('setup doctor without a plan directory says so instead of data format v0', async () => {
+test('setup doctor without a graph directory says so instead of data format v0', async () => {
   const d = tmp(); git(d, 'init', '-q');
   const r = await run(d, ['setup', 'doctor']);
-  assert.ok(ol(r).includes('no plan directory yet (run plangraph setup init)'), text(r));
+  assert.ok(ol(r).includes('no graph directory yet (run plangraph setup init)'), text(r));
   assert.ok(!ol(r).some((l) => /data format v0/.test(l)));
 });

@@ -20,7 +20,7 @@ const big = (n: number): Extras => ({
 const fresh = { fp: 'abcdef0123456789', ageDays: 2 };
 
 test('map on 60 repos is at most 500 estimated tokens and says how many it omitted', () => {
-  const r = render(buildMap(model, { extras: big(60), fresh }), 500);
+  const r = render(buildMap(model, { extras: big(60), fresh, verbose: true }), 500);
   assert.ok(estTokens(r.text + '\n') <= 500, String(estTokens(r.text)));
   assert.ok(r.omitted > 0);
   assert.ok(r.text.endsWith(`omitted ${r.omitted}, narrow with --repo or -v`));
@@ -34,7 +34,7 @@ test('headline splits plan tasks from plan epics and keeps the ticket total', ()
 });
 
 test('map sections come in a fixed order', () => {
-  const t = render(buildMap(model, { extras: big(2), fresh }), 500).text;
+  const t = render(buildMap(model, { extras: big(2), fresh, verbose: true }), 500).text;
   const at = ['plangraph status', 'owners:', 'teams:', 'requirements:', 'decisions:', 'epics:', 'hot ', 'stack differs', 'fresh:'].map((s) => t.indexOf(s));
   assert.ok(at.every((i) => i >= 0), t);
   assert.deepEqual(at.slice().sort((a, b) => a - b), at);
@@ -42,18 +42,20 @@ test('map sections come in a fixed order', () => {
 
 test('map content: counts, three latest decisions, five hotspots, freshness, stack only when non-default', () => {
   const ex = big(2); (ex.repos as RepoX[])[0] = { id: 'plain', pm: 'npm', cmds: { test: 'npm test' } };
-  const t = render(buildMap(model, { extras: ex, fresh }), 500).text;
+  const t = render(buildMap(model, { extras: ex, fresh, verbose: true }), 500).text;
   assert.match(t, /requirements: 3 \(accepted 2, proposed 1\); implemented 1/);
   assert.match(t, /decisions: 4/);
   assert.ok(t.includes('decision d') && t.includes('decision b') && !t.includes('decision a'));
   assert.equal(t.split('\n').filter((l) => l.startsWith('hot ')).length, 5);
   assert.match(t, /fresh: index abcdef01, cache 2d old/);
-  assert.ok(!t.includes('plain'), 'default npm test is not shown');
+  const quiet = render(buildMap(model, { extras: ex, fresh }), 500).text; // without -v: no latest decision, hotspot or stack line (Task 31)
+  assert.ok(!quiet.includes('plain'), 'default npm test is not shown');
+  assert.doesNotMatch(quiet, /^hot |^latest |stack differs/m);
   assert.ok(t.includes('svc-2'));
 });
 
 test('map bound holds for a tiny budget too and is byte-identical across runs', () => {
-  const a = render(buildMap(model, { extras: big(60), fresh }), 120);
+  const a = render(buildMap(model, { extras: big(60), fresh, verbose: true }), 120);
   assert.ok(estTokens(a.text + '\n') <= 120);
   const x = render(buildMap(model, { extras: big(60), fresh }), 500).text, y = render(buildMap(model, { extras: big(60), fresh }), 500).text;
   assert.equal(x, y);
@@ -68,7 +70,7 @@ test('empty graph gives a one-line nudge', () => {
 
 test('--repo narrows repos and hotspots', () => {
   const ex = big(3); (ex.modules as ModuleX[])[0] = { ...ex.modules![0]!, repo: 'svc-2' };
-  const t = render(buildMap(model, { extras: ex, repo: 'svc-2', fresh }), 500).text;
+  const t = render(buildMap(model, { extras: ex, repo: 'svc-2', fresh, verbose: true }), 500).text;
   assert.ok(t.includes('svc-2') && !t.includes('svc-3'));
   assert.equal(t.split('\n').filter((l) => l.startsWith('hot ')).length, 1);
 });

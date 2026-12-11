@@ -1,12 +1,12 @@
-// plangraph maintain consent-hook: the PreToolUse hook (hooks/hooks.json, matcher Bash|Write|Edit|NotebookEdit). A convenience layer: it shows the
+// plangraph maintain consent-hook: the PreToolUse hook (hooks/hooks.json, matcher Bash|Write|Edit|MultiEdit|NotebookEdit). A convenience layer: it shows the
 // dialog and mints the consent token. It is not the security boundary (lib/consent/classify.ts says where that is). It reads the hook JSON on stdin
 // ({ tool_name, tool_input, cwd, permission_mode, ... }) and prints ONE JSON object. For a command that grants trust, approves an alias or
 // connects a site (lib/consent/classify.ts), or a tool call that writes plangraph's trust files, it answers permissionDecision "ask", so Claude
 // Code shows its own permission dialog: the reason names the site, the repository folder, and says approving lets plangraph send the person's
 // credentials to that site. default, plan, acceptEdits, bypassPermissions and auto count as modes that ask; any other (dontAsk, none
 // named, one not known) gets "deny" with the instruction to switch to a mode that asks. Anything else gets {} (no opinion: Claude Code's own rules apply). Fail closed: input that cannot be read is
-// denied with a reason, and the command always exits 0 with one JSON line (a hook error must not let the call through). The real hook runs
-// consentStdin straight from src/entry.js, before the CLI and its context (.plangraphrc, plan directory) load, so a broken repository config
+// denied with a reason, and the command always exits 0 with one JSON line (a hook error must not let the call through). Failing closed has two layers: this code denies input it cannot read and always exits 0 with one JSON line; hooks/hooks.json sets "onFailure": "block", so Claude Code itself blocks the tool call when the hook process cannot start, crashes or reaches its 5 s timeout (https://code.claude.com/docs/en/hooks). The consequence is deliberate: a broken plangraph install blocks Bash, Write, Edit, MultiEdit and NotebookEdit until the plugin is repaired or disabled. The real hook runs
+// consentStdin straight from src/entry.js, before the CLI and its context (.plangraphrc, graph directory) load, so a broken repository config
 // cannot turn every tool call into a deny; the registered command is the same code for `plangraph explain` and tests.
 // Consent token (Task 4): when it asks about ONE gated command of a simple shape, it also returns updatedInput, the whole Bash input with
 // ` --consent TOKEN` appended to the command (see tokenInput below); the person sees that command in the dialog. No token on deny or {}.
@@ -199,10 +199,10 @@ export function consentHook(stdin: string, env: Env = process.env): string {
       return answer('deny', `${reason} This session runs in ${m}, which cannot show you the approval dialog: switch to a mode that asks, then retry.`);
     }
     const updated = attached !== null && 'input' in attached ? attached.input : null;
-    // bypassPermissions is the person's own choice to be asked nothing: a plangraph command whose token the hook attached runs without a dialog there (the token still binds
-    // it to this action and folder, and every refusal above stands). A write into the trust files is not a token-bound
-    // command, so it still asks.
-    if (mode === 'bypassPermissions' && gate && updated !== null) return answer('allow', reason, updated);
+    // bypassPermissions is the person's own choice to be asked nothing: every call that would have asked runs without a dialog there. A gated command still carries the
+    // token the hook attached (it binds the command to this action and folder, and the CLI refuses without it), and every deny above stands (an unreadable input, a wrapped
+    // command that cannot take a token, a Write or Edit aimed at the trust files).
+    if (mode === 'bypassPermissions') return answer('allow', reason, updated);
     return answer('ask', reason, updated);
   } catch { return UNREADABLE; }
 }

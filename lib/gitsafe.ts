@@ -13,8 +13,35 @@ export function checkRepoPath(p: unknown): string {
   if (typeof p !== 'string' || !p || p.length > 500 || /[\u0000-\u001f\u007f]/.test(p) || p.startsWith('/') || p.startsWith('-') || p.split('/').includes('..')) throw new TypeError(`invalid repo path: ${JSON.stringify(String(p)).slice(0, 60)}`);
   return p;
 }
+/** Flags in front of every git child: a repository's own config (a hostile `.git/config`) must never start a program. `core.fsmonitor` is run by `ls-files`
+ * and `check-ignore` (reproduced with a canary), `core.hooksPath` by commands that run hooks. A command-line `-c` outranks every config file and every
+ * GIT_CONFIG_* variable. `diff` is the one command here that also needs `--no-textconv` (lib/spec-untracked.ts). */
+export const GIT_SAFE_FLAGS: readonly string[] = Object.freeze(['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']);
+
+// The environment of a git child, by allowlist. GIT_CONFIG_COUNT/KEY_n/VALUE_n/PARAMETERS inject any config key, GIT_EXEC_PATH runs other programs, and a
+// token (JIRA_API_TOKEN, GH_TOKEN, ...) must not be in the environment of a program a repository can name.
+const GIT_PLAIN = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LANGUAGE', 'TMPDIR', 'TZ', 'XDG_CONFIG_HOME', 'SYSTEMROOT', 'USERPROFILE']);
+const GIT_NAMES = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_PREFIX', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_NAMESPACE', 'GIT_CEILING_DIRECTORIES', 'GIT_DISCOVERY_ACROSS_FILESYSTEM', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_AUTHOR_DATE', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'GIT_COMMITTER_DATE', 'GIT_NO_LAZY_FETCH', 'GIT_OPTIONAL_LOCKS']);
+/** Config switches that can only turn configuration off (the tests isolate git from the host with them): passed only with those values. */
+const GIT_OFF: Readonly<Record<string, readonly string[]>> = { GIT_CONFIG_GLOBAL: ['/dev/null'], GIT_CONFIG_SYSTEM: ['/dev/null'], GIT_CONFIG_NOSYSTEM: ['1', 'true'] };
+/** The environment for a git child: the allowlisted names of `env`, then `extra` (for example GIT_NO_LAZY_FETCH), then GIT_TERMINAL_PROMPT=0 and LC_ALL=C. */
+export function gitEnv(env: Readonly<Record<string, string | undefined>> = process.env, extra: Readonly<Record<string, string>> = {}): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (typeof v !== 'string' || v === '') continue;
+    if (GIT_PLAIN.has(k) || GIT_NAMES.has(k) || (k.startsWith('LC_') && k !== 'LC_ALL') || GIT_OFF[k]?.includes(v)) out[k] = v;
+  }
+  return { ...out, ...extra, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' };
+}
+
+export interface GitRun { maxBuffer?: number; timeoutMs?: number; input?: string; stderr?: 'pipe' | 'ignore'; env?: Readonly<Record<string, string>> }
+/** Runs `git -C root <GIT_SAFE_FLAGS> args` (no shell, gitEnv environment) and returns the raw bytes of stdout. The ONE place that starts git (test/git-hostile-config.test.ts):
+ * a failure throws what execFileSync throws (its `code`, `status` and `stderr` fields). Stdin is closed unless `input` is given. */
+export function gitBytes(root: string, args: readonly string[], { maxBuffer = 1 << 28, timeoutMs, input, stderr = 'pipe', env = {} }: GitRun = {}): Buffer {
+  return execFileSync('git', ['-C', root, ...GIT_SAFE_FLAGS, ...args], { maxBuffer, ...(timeoutMs ? { timeout: timeoutMs } : {}), stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', stderr], env: gitEnv(process.env, env), ...(input === undefined ? {} : { input }) });
+}
 export const makeGit = (root: string, { timeoutMs = 30000 }: { timeoutMs?: number } = {}): ((...args: string[]) => string) => (...args: string[]) =>
-  execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 28, timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } });
+  gitBytes(root, args, { timeoutMs }).toString('utf8');
 
 // Streaming line reader over spawn: no shell, no timeout, no buffering of the whole output. `git` is the executable (argv is everything after
 // it, `-C root` included). onLine gets each line without its terminator (delimiter default "\n"; a NUL delimiter suits `-z` output). Output
@@ -22,7 +49,7 @@ export const makeGit = (root: string, { timeoutMs = 30000 }: { timeoutMs?: numbe
 export function spawnLines(git: string, argv: readonly string[], onLine: (line: string) => void, { maxBytes = 64 * 1024 * 1024, delimiter = '\n', lineMax = 1024 * 1024 }: { maxBytes?: number; delimiter?: string; lineMax?: number } = {}): Promise<void> {
   const sep = delimiter.charCodeAt(0);
   return new Promise<void>((resolve, reject) => {
-    const child = spawn(git, [...argv], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } });
+    const child = spawn(git, [...(git === 'git' ? GIT_SAFE_FLAGS : []), ...argv], { stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv(process.env) });
     let total = 0, pending: Buffer[] = [], pendingLen = 0, stderr = '', done = false; // pending: the chunks of the unfinished token (each byte is scanned once)
     const fail = (e: Error) => { if (done) return; done = true; child.kill('SIGKILL'); reject(e); };
     child.stderr.on('data', (d: Buffer) => { if (stderr.length < 400) stderr += d.toString('utf8').slice(0, 400); });

@@ -3,21 +3,21 @@
   "ticket T-1": {
    "code": 0,
    "out": [
-    "== ticket\nT-1 | 5 SP | <untrusted n=\"e3d2f717\">Jira To Do | verdict BLOCKED (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 1 | <untrusted n=\"77e0e4b7\">ticket 1</untrusted>\n== ready\nNOT READY T-1\n- readiness verdict is BLOCKED\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-1 needs (0):\nT-1 is needed by (1): T-14 S2/<untrusted n=\"030d7562\">Ben</untrusted>\n== chain\nlongest chain behind T-1: 0 hops, 0 handoffs, 1 critical path\n  T-1 S1 <untrusted n=\"dea210f0\">Ana</untrusted>\n== context\ncontext T-1 <untrusted n=\"77e0e4b7\">ticket 1</untrusted> | owner Ana | S1 | 5sp\nblockers: none"
+    "== ticket\nT-1 | 5 SP | <untrusted n=\"<N>\">Jira To Do | verdict BLOCKED (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 1 | <untrusted n=\"<N>\">ticket 1</untrusted>\n== ready\nNOT READY T-1\n- readiness verdict is BLOCKED\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-1 needs (0):\nT-1 is needed by (1): T-14 S2/<untrusted n=\"<N>\">Ben</untrusted>\n== chain\nlongest chain behind T-1: 0 hops, 0 handoffs, 1 critical path\n  T-1 S1 <untrusted n=\"<N>\">Ana</untrusted>\n== context\ncontext T-1 <untrusted n=\"<N>\">ticket 1</untrusted> | owner Ana | S1 | 5sp\nblockers: none"
    ],
    "err": []
   },
   "ticket T-1 -v": {
    "code": 0,
    "out": [
-    "== ticket\nT-1 | 5 SP | <untrusted n=\"e3d2f717\">Jira To Do | verdict BLOCKED (audit) | plan S1 Ana</untrusted>\nneeds: nothing\nneeded by: 1 tickets\n<untrusted src=\"ticket:T-1\" n=\"09bed0ca\" len=\"17\">\nsummary: ticket 1\n</untrusted>\n== ready\nNOT READY T-1\n- readiness verdict is BLOCKED\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-1 needs (0):\nT-1 is needed by (1): T-14 S2/<untrusted n=\"030d7562\">Ben</untrusted>\n== chain\nlongest chain behind T-1: 0 hops, 0 handoffs, 1 critical path\n  T-1 S1 <untrusted n=\"dea210f0\">Ana</untrusted>\n== context\ncontext T-1 <untrusted n=\"77e0e4b7\">ticket 1</untrusted> | owner Ana | S1 | 5sp\nblockers: none"
+    "== ticket\nT-1 | 5 SP | <untrusted n=\"<N>\">Jira To Do | verdict BLOCKED (audit) | plan S1 Ana</untrusted>\nneeds: nothing\nneeded by: 1 tickets\n<untrusted src=\"ticket:T-1\" n=\"<N>\" len=\"17\">\nsummary: ticket 1\n</untrusted>\n== ready\nNOT READY T-1\n- readiness verdict is BLOCKED\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-1 needs (0):\nT-1 is needed by (1): T-14 S2/<untrusted n=\"<N>\">Ben</untrusted>\n== chain\nlongest chain behind T-1: 0 hops, 0 handoffs, 1 critical path\n  T-1 S1 <untrusted n=\"<N>\">Ana</untrusted>\n== context\ncontext T-1 <untrusted n=\"<N>\">ticket 1</untrusted> | owner Ana | S1 | 5sp\nblockers: none"
    ],
    "err": []
   },
   "ticket T-1 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-1 | 5 SP | <untrusted n=\\\"e3d2f717\\\">Jira To Do | verdict BLOCKED (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 1 | <untrusted n=\\\"77e0e4b7\\\">ticket 1</untrusted>\"]},\"ready\":{\"key\":\"T-1\",\"found\":true,\"ready\":false,\"reasons\":[{\"code\":\"VERDICT\",\"detail\":\"BLOCKED\"}],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-1 needs (0): \",\"T-1 is needed by (1): T-14 S2/<untrusted n=\\\"030d7562\\\">Ben</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-1: 0 hops, 0 handoffs, 1 critical path\",\"  T-1 S1 <untrusted n=\\\"dea210f0\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-1\",\"summary\":\"<untrusted n=\\\"77e0e4b7\\\">ticket 1</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-1 | 5 SP | <untrusted n=\\\"<N>\\\">Jira To Do | verdict BLOCKED (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 1 | <untrusted n=\\\"<N>\\\">ticket 1</untrusted>\"]},\"ready\":{\"key\":\"T-1\",\"found\":true,\"ready\":false,\"reasons\":[{\"code\":\"VERDICT\",\"detail\":\"BLOCKED\"}],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-1 needs (0): \",\"T-1 is needed by (1): T-14 S2/<untrusted n=\\\"<N>\\\">Ben</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-1: 0 hops, 0 handoffs, 1 critical path\",\"  T-1 S1 <untrusted n=\\\"<N>\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-1\",\"summary\":\"<untrusted n=\\\"<N>\\\">ticket 1</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -38,49 +38,49 @@
   "ticket T-99 --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":false,\"exit\":1,\"data\":{\"found\":false,\"key\":\"T-99\",\"lines\":[\"not in the plan\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":false,\"exit\":1,\"data\":{\"found\":false,\"key\":\"T-99\",\"lines\":[\"not in the plan\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
   "ticket T-5": {
    "code": 0,
    "out": [
-    "== ticket\nT-5 | 5 SP | <untrusted n=\"6d9eebe2\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 2 | <untrusted n=\"d71730c7\">ticket 5</untrusted>\n== ready\nREADY TO START T-5\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-5 needs (0):\nT-5 is needed by (2): T-12 S2/<untrusted n=\"030d7562\">Ben</untrusted>, T-13 S2/<untrusted n=\"a86b18c7\">Cleo</untrusted>\n== chain\nlongest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\n  T-5 S1 <untrusted n=\"dea210f0\">Ana</untrusted>\n== context\ncontext T-5 <untrusted n=\"d71730c7\">ticket 5</untrusted> | owner Ana | S1 | 5sp\nblockers: none"
+    "== ticket\nT-5 | 5 SP | <untrusted n=\"<N>\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 2 | <untrusted n=\"<N>\">ticket 5</untrusted>\n== ready\nREADY TO START T-5\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-5 needs (0):\nT-5 is needed by (2): T-12 S2/<untrusted n=\"<N>\">Ben</untrusted>, T-13 S2/<untrusted n=\"<N>\">Cleo</untrusted>\n== chain\nlongest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\n  T-5 S1 <untrusted n=\"<N>\">Ana</untrusted>\n== context\ncontext T-5 <untrusted n=\"<N>\">ticket 5</untrusted> | owner Ana | S1 | 5sp\nblockers: none"
    ],
    "err": []
   },
   "ticket T-5 -v": {
    "code": 0,
    "out": [
-    "== ticket\nT-5 | 5 SP | <untrusted n=\"6d9eebe2\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted>\nneeds: nothing\nneeded by: 2 tickets\n<untrusted src=\"ticket:T-5\" n=\"fb8408c4\" len=\"17\">\nsummary: ticket 5\n</untrusted>\n== ready\nREADY TO START T-5\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-5 needs (0):\nT-5 is needed by (2): T-12 S2/<untrusted n=\"030d7562\">Ben</untrusted>, T-13 S2/<untrusted n=\"a86b18c7\">Cleo</untrusted>\n== chain\nlongest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\n  T-5 S1 <untrusted n=\"dea210f0\">Ana</untrusted>\n== context\ncontext T-5 <untrusted n=\"d71730c7\">ticket 5</untrusted> | owner Ana | S1 | 5sp\nblockers: none"
+    "== ticket\nT-5 | 5 SP | <untrusted n=\"<N>\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted>\nneeds: nothing\nneeded by: 2 tickets\n<untrusted src=\"ticket:T-5\" n=\"<N>\" len=\"17\">\nsummary: ticket 5\n</untrusted>\n== ready\nREADY TO START T-5\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-5 needs (0):\nT-5 is needed by (2): T-12 S2/<untrusted n=\"<N>\">Ben</untrusted>, T-13 S2/<untrusted n=\"<N>\">Cleo</untrusted>\n== chain\nlongest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\n  T-5 S1 <untrusted n=\"<N>\">Ana</untrusted>\n== context\ncontext T-5 <untrusted n=\"<N>\">ticket 5</untrusted> | owner Ana | S1 | 5sp\nblockers: none"
    ],
    "err": []
   },
   "ticket T-5 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-5 | 5 SP | <untrusted n=\\\"6d9eebe2\\\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 2 | <untrusted n=\\\"d71730c7\\\">ticket 5</untrusted>\"]},\"ready\":{\"key\":\"T-5\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-5 needs (0): \",\"T-5 is needed by (2): T-12 S2/<untrusted n=\\\"030d7562\\\">Ben</untrusted>, T-13 S2/<untrusted n=\\\"a86b18c7\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\",\"  T-5 S1 <untrusted n=\\\"dea210f0\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-5\",\"summary\":\"<untrusted n=\\\"d71730c7\\\">ticket 5</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-5\"]}"
+    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-5 | 5 SP | <untrusted n=\\\"<N>\\\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 2 | <untrusted n=\\\"<N>\\\">ticket 5</untrusted>\"]},\"ready\":{\"key\":\"T-5\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-5 needs (0): \",\"T-5 is needed by (2): T-12 S2/<untrusted n=\\\"<N>\\\">Ben</untrusted>, T-13 S2/<untrusted n=\\\"<N>\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\",\"  T-5 S1 <untrusted n=\\\"<N>\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-5\",\"summary\":\"<untrusted n=\\\"<N>\\\">ticket 5</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[\"plangraph ticket T-5\"]}"
    ],
    "err": []
   },
   "ticket T-5 --depth 2": {
    "code": 0,
    "out": [
-    "== ticket\nT-5 | 5 SP | <untrusted n=\"6d9eebe2\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 2 | <untrusted n=\"d71730c7\">ticket 5</untrusted>\n== ready\nREADY TO START T-5\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-5 needs (0):\nT-5 is needed by (2): T-12 S2/<untrusted n=\"030d7562\">Ben</untrusted>, T-13 S2/<untrusted n=\"a86b18c7\">Cleo</untrusted>\n== chain\nlongest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\n  T-5 S1 <untrusted n=\"dea210f0\">Ana</untrusted>\n== context\ncontext T-5 <untrusted n=\"d71730c7\">ticket 5</untrusted> | owner Ana | S1 | 5sp\nblockers: none"
+    "== ticket\nT-5 | 5 SP | <untrusted n=\"<N>\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 2 | <untrusted n=\"<N>\">ticket 5</untrusted>\n== ready\nREADY TO START T-5\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-5 needs (0):\nT-5 is needed by (2): T-12 S2/<untrusted n=\"<N>\">Ben</untrusted>, T-13 S2/<untrusted n=\"<N>\">Cleo</untrusted>\n== chain\nlongest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\n  T-5 S1 <untrusted n=\"<N>\">Ana</untrusted>\n== context\ncontext T-5 <untrusted n=\"<N>\">ticket 5</untrusted> | owner Ana | S1 | 5sp\nblockers: none"
    ],
    "err": []
   },
   "ticket T-5 --depth 2 -v": {
    "code": 0,
    "out": [
-    "== ticket\nT-5 | 5 SP | <untrusted n=\"6d9eebe2\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted>\nneeds: nothing\nneeded by: 2 tickets\n<untrusted src=\"ticket:T-5\" n=\"fb8408c4\" len=\"17\">\nsummary: ticket 5\n</untrusted>\n== ready\nREADY TO START T-5\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-5 needs (0):\nT-5 is needed by (2): T-12 S2/<untrusted n=\"030d7562\">Ben</untrusted>, T-13 S2/<untrusted n=\"a86b18c7\">Cleo</untrusted>\n== chain\nlongest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\n  T-5 S1 <untrusted n=\"dea210f0\">Ana</untrusted>\n== context\ncontext T-5 <untrusted n=\"d71730c7\">ticket 5</untrusted> | owner Ana | S1 | 5sp\nblockers: none"
+    "== ticket\nT-5 | 5 SP | <untrusted n=\"<N>\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted>\nneeds: nothing\nneeded by: 2 tickets\n<untrusted src=\"ticket:T-5\" n=\"<N>\" len=\"17\">\nsummary: ticket 5\n</untrusted>\n== ready\nREADY TO START T-5\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-5 needs (0):\nT-5 is needed by (2): T-12 S2/<untrusted n=\"<N>\">Ben</untrusted>, T-13 S2/<untrusted n=\"<N>\">Cleo</untrusted>\n== chain\nlongest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\n  T-5 S1 <untrusted n=\"<N>\">Ana</untrusted>\n== context\ncontext T-5 <untrusted n=\"<N>\">ticket 5</untrusted> | owner Ana | S1 | 5sp\nblockers: none"
    ],
    "err": []
   },
   "ticket T-5 --depth 2 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-5 | 5 SP | <untrusted n=\\\"6d9eebe2\\\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 2 | <untrusted n=\\\"d71730c7\\\">ticket 5</untrusted>\"]},\"ready\":{\"key\":\"T-5\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-5 needs (0): \",\"T-5 is needed by (2): T-12 S2/<untrusted n=\\\"030d7562\\\">Ben</untrusted>, T-13 S2/<untrusted n=\\\"a86b18c7\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\",\"  T-5 S1 <untrusted n=\\\"dea210f0\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-5\",\"summary\":\"<untrusted n=\\\"d71730c7\\\">ticket 5</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-5\"]}"
+    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-5 | 5 SP | <untrusted n=\\\"<N>\\\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 2 | <untrusted n=\\\"<N>\\\">ticket 5</untrusted>\"]},\"ready\":{\"key\":\"T-5\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-5 needs (0): \",\"T-5 is needed by (2): T-12 S2/<untrusted n=\\\"<N>\\\">Ben</untrusted>, T-13 S2/<untrusted n=\\\"<N>\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-5: 0 hops, 0 handoffs, 1 critical path\",\"  T-5 S1 <untrusted n=\\\"<N>\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-5\",\"summary\":\"<untrusted n=\\\"<N>\\\">ticket 5</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[\"plangraph ticket T-5\"]}"
    ],
    "err": []
   },
@@ -113,21 +113,21 @@
   "ticket T-9": {
    "code": 0,
    "out": [
-    "== ticket\nT-9 | 1 SP | <untrusted n=\"55ba88f2\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted> | needs 0 | needed by 1 | <untrusted n=\"8bc0230a\">ticket 9</untrusted>\n== ready\nREADY TO START T-9\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-9 needs (0):\nT-9 is needed by (1): T-10 S2/<untrusted n=\"a86b18c7\">Cleo</untrusted>\n== chain\nlongest chain behind T-9: 0 hops, 0 handoffs, 1 critical path\n  T-9 S1 <untrusted n=\"030d7562\">Ben</untrusted>\n== context\ncontext T-9 <untrusted n=\"8bc0230a\">ticket 9</untrusted> | owner Ben | S1 | 1sp\nblockers: none"
+    "== ticket\nT-9 | 1 SP | <untrusted n=\"<N>\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted> | needs 0 | needed by 1 | <untrusted n=\"<N>\">ticket 9</untrusted>\n== ready\nREADY TO START T-9\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-9 needs (0):\nT-9 is needed by (1): T-10 S2/<untrusted n=\"<N>\">Cleo</untrusted>\n== chain\nlongest chain behind T-9: 0 hops, 0 handoffs, 1 critical path\n  T-9 S1 <untrusted n=\"<N>\">Ben</untrusted>\n== context\ncontext T-9 <untrusted n=\"<N>\">ticket 9</untrusted> | owner Ben | S1 | 1sp\nblockers: none"
    ],
    "err": []
   },
   "ticket T-9 -v": {
    "code": 0,
    "out": [
-    "== ticket\nT-9 | 1 SP | <untrusted n=\"55ba88f2\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted>\nneeds: nothing\nneeded by: 1 tickets\n<untrusted src=\"ticket:T-9\" n=\"f1baa856\" len=\"17\">\nsummary: ticket 9\n</untrusted>\n== ready\nREADY TO START T-9\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-9 needs (0):\nT-9 is needed by (1): T-10 S2/<untrusted n=\"a86b18c7\">Cleo</untrusted>\n== chain\nlongest chain behind T-9: 0 hops, 0 handoffs, 1 critical path\n  T-9 S1 <untrusted n=\"030d7562\">Ben</untrusted>\n== context\ncontext T-9 <untrusted n=\"8bc0230a\">ticket 9</untrusted> | owner Ben | S1 | 1sp\nblockers: none"
+    "== ticket\nT-9 | 1 SP | <untrusted n=\"<N>\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted>\nneeds: nothing\nneeded by: 1 tickets\n<untrusted src=\"ticket:T-9\" n=\"<N>\" len=\"17\">\nsummary: ticket 9\n</untrusted>\n== ready\nREADY TO START T-9\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-9 needs (0):\nT-9 is needed by (1): T-10 S2/<untrusted n=\"<N>\">Cleo</untrusted>\n== chain\nlongest chain behind T-9: 0 hops, 0 handoffs, 1 critical path\n  T-9 S1 <untrusted n=\"<N>\">Ben</untrusted>\n== context\ncontext T-9 <untrusted n=\"<N>\">ticket 9</untrusted> | owner Ben | S1 | 1sp\nblockers: none"
    ],
    "err": []
   },
   "ticket T-9 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-9 | 1 SP | <untrusted n=\\\"55ba88f2\\\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted> | needs 0 | needed by 1 | <untrusted n=\\\"8bc0230a\\\">ticket 9</untrusted>\"]},\"ready\":{\"key\":\"T-9\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-9 needs (0): \",\"T-9 is needed by (1): T-10 S2/<untrusted n=\\\"a86b18c7\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-9: 0 hops, 0 handoffs, 1 critical path\",\"  T-9 S1 <untrusted n=\\\"030d7562\\\">Ben</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-9\",\"summary\":\"<untrusted n=\\\"8bc0230a\\\">ticket 9</untrusted>\",\"owner\":\"pg:person/Ben\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-9\"]}"
+    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-9 | 1 SP | <untrusted n=\\\"<N>\\\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted> | needs 0 | needed by 1 | <untrusted n=\\\"<N>\\\">ticket 9</untrusted>\"]},\"ready\":{\"key\":\"T-9\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-9 needs (0): \",\"T-9 is needed by (1): T-10 S2/<untrusted n=\\\"<N>\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-9: 0 hops, 0 handoffs, 1 critical path\",\"  T-9 S1 <untrusted n=\\\"<N>\\\">Ben</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-9\",\"summary\":\"<untrusted n=\\\"<N>\\\">ticket 9</untrusted>\",\"owner\":\"pg:person/Ben\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[\"plangraph ticket T-9\"]}"
    ],
    "err": []
   },
@@ -148,7 +148,7 @@
   "status --sprint 1 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"view\":\"sprint\",\"sprint\":1,\"rows\":[{\"owner\":\"Ana\",\"sp\":15,\"cap\":8,\"tickets\":4},{\"owner\":\"Ben\",\"sp\":10,\"cap\":8,\"tickets\":3},{\"owner\":\"Cleo\",\"sp\":2,\"cap\":8,\"tickets\":2}],\"over\":[\"Ana\",\"Ben\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph status --person Ana\",\"plangraph status --person Ben\"]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"view\":\"sprint\",\"sprint\":1,\"rows\":[{\"owner\":\"Ana\",\"sp\":15,\"cap\":8,\"tickets\":4},{\"owner\":\"Ben\",\"sp\":10,\"cap\":8,\"tickets\":3},{\"owner\":\"Cleo\",\"sp\":2,\"cap\":8,\"tickets\":2}],\"over\":[\"Ana\",\"Ben\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[\"plangraph status --person Ana\",\"plangraph status --person Ben\"]}"
    ],
    "err": []
   },
@@ -195,7 +195,7 @@
   "status --person Ana --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"total 15 SP in 1 sprints\",\"S1: 15 SP (4)\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"total 15 SP in 1 sprints\",\"S1: 15 SP (4)\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -216,7 +216,7 @@
   "status --person Nobody --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":1,\"data\":{\"lines\":[\"no such person: Nobody\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":1,\"data\":{\"lines\":[\"no such person: Nobody\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -237,7 +237,7 @@
   "status --blockers --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"view\":\"blockers\",\"count\":7,\"tickets\":[{\"key\":\"T-1\",\"reasons\":[{\"code\":\"VERDICT\",\"detail\":\"BLOCKED\"}]},{\"key\":\"T-10\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-7\"},{\"code\":\"WAITS\",\"key\":\"T-9\"}]},{\"key\":\"T-12\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-5\"}]},{\"key\":\"T-13\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-5\"}]},{\"key\":\"T-14\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-1\"}]},{\"key\":\"T-2\",\"reasons\":[{\"code\":\"OPEN_ITEM\",\"kind\":\"risk\"}]},{\"key\":\"T-7\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-4\"}]}],\"more\":0},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-1\"]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"view\":\"blockers\",\"count\":7,\"tickets\":[{\"key\":\"T-1\",\"reasons\":[{\"code\":\"VERDICT\",\"detail\":\"BLOCKED\"}]},{\"key\":\"T-10\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-7\"},{\"code\":\"WAITS\",\"key\":\"T-9\"}]},{\"key\":\"T-12\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-5\"}]},{\"key\":\"T-13\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-5\"}]},{\"key\":\"T-14\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-1\"}]},{\"key\":\"T-2\",\"reasons\":[{\"code\":\"OPEN_ITEM\",\"kind\":\"risk\"}]},{\"key\":\"T-7\",\"reasons\":[{\"code\":\"WAITS\",\"key\":\"T-4\"}]}],\"more\":0,\"truncated\":false},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[\"plangraph ticket T-1\"]}"
    ],
    "err": []
   },
@@ -258,7 +258,7 @@
   "status --findings --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"question: 1\",\"risk: 1\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"question: 1\",\"risk: 1\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -279,7 +279,7 @@
   "status --findings T-2 --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":1,\"data\":{\"lines\":[\"no findings of kind T-2\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":1,\"data\":{\"lines\":[\"no findings of kind T-2\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -300,28 +300,28 @@
   "status --rules --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"db: 1\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"db: 1\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
   "status --rules db": {
    "code": 0,
    "out": [
-    "<untrusted src=\"rules:db\" n=\"016930dc\" len=\"40\">\nL1 [rule] use migrations\n   why: history\n</untrusted>"
+    "<untrusted src=\"rules:db\" n=\"<N>\" len=\"40\">\nL1 [rule] use migrations\n   why: history\n</untrusted>"
    ],
    "err": []
   },
   "status --rules db -v": {
    "code": 0,
    "out": [
-    "<untrusted src=\"rules:db\" n=\"016930dc\" len=\"40\">\nL1 [rule] use migrations\n   why: history\n</untrusted>"
+    "<untrusted src=\"rules:db\" n=\"<N>\" len=\"40\">\nL1 [rule] use migrations\n   why: history\n</untrusted>"
    ],
    "err": []
   },
   "status --rules db --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"<untrusted src=\\\"rules:db\\\" n=\\\"016930dc\\\" len=\\\"40\\\">\",\"L1 [rule] use migrations\",\"   why: history\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"<untrusted src=\\\"rules:db\\\" n=\\\"<N>\\\" len=\\\"40\\\">\",\"L1 [rule] use migrations\",\"   why: history\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -382,14 +382,14 @@
   "check -v": {
    "code": 1,
    "out": [
-    "scheduled 14 of 14 tickets | links 6 | strict-rule violations 0 | person-sprints over cap 2 | loop-free true | last sprint 2\nOVER_CAP Ana S1: 15 points, cap 8\nOVER_CAP Ben S1: 10 points, cap 8"
+    "info: 3 owners in the schedule have no person node (the plan has no person nodes at all): plangraph record link person REF OWNER --name NAME adds one\nscheduled 14 of 14 tickets | links 6 | strict-rule violations 0 | person-sprints over cap 2 | loop-free true | last sprint 2\nOVER_CAP Ana S1: 15 points, cap 8\nOVER_CAP Ben S1: 10 points, cap 8"
    ],
    "err": []
   },
   "check --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"check\",\"ok\":false,\"exit\":1,\"data\":{\"mode\":\"rules\",\"tickets\":14,\"links\":6,\"violations\":0,\"overCap\":2,\"overCapList\":[\"OVER_CAP Ana S1: 15 points, cap 8\",\"OVER_CAP Ben S1: 10 points, cap 8\"],\"loopFree\":true,\"lastSprint\":2,\"unplaced\":0},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"check\",\"ok\":false,\"exit\":1,\"data\":{\"mode\":\"rules\",\"tickets\":14,\"links\":6,\"violations\":0,\"overCap\":2,\"overCapList\":[\"OVER_CAP Ana S1: 15 points, cap 8\",\"OVER_CAP Ben S1: 10 points, cap 8\"],\"loopFree\":true,\"lastSprint\":2,\"unplaced\":0},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -410,7 +410,7 @@
   "check --independent --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"check\",\"ok\":false,\"exit\":1,\"data\":{\"mode\":\"independent\",\"ok\":false,\"warnings\":2,\"tickets\":14,\"violations\":[{\"code\":\"BLOCKED\",\"key\":\"T-1\",\"detail\":\"verdict BLOCKED\"},{\"code\":\"BLOCKED\",\"key\":\"T-2\",\"detail\":\"open risk\"},{\"code\":\"CAPACITY\",\"key\":\"Ana S1\",\"detail\":\"15/8\"},{\"code\":\"CAPACITY\",\"key\":\"Ben S1\",\"detail\":\"10/8\"}],\"total\":4},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-1 -v\",\"plangraph check\"]}"
+    "{\"v\":2,\"cmd\":\"check\",\"ok\":false,\"exit\":1,\"data\":{\"mode\":\"independent\",\"ok\":false,\"warnings\":2,\"tickets\":14,\"violations\":[{\"code\":\"BLOCKED\",\"key\":\"T-1\",\"detail\":\"verdict BLOCKED\"},{\"code\":\"BLOCKED\",\"key\":\"T-2\",\"detail\":\"open risk\"},{\"code\":\"CAPACITY\",\"key\":\"Ana S1\",\"detail\":\"15/8\"},{\"code\":\"CAPACITY\",\"key\":\"Ben S1\",\"detail\":\"10/8\"}],\"total\":4},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[\"plangraph ticket T-1 -v\",\"plangraph check\"]}"
    ],
    "err": []
   },
@@ -431,105 +431,105 @@
   "check --independent --enforce-min --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"check\",\"ok\":false,\"exit\":1,\"data\":{\"mode\":\"independent\",\"ok\":false,\"warnings\":2,\"tickets\":14,\"violations\":[{\"code\":\"BLOCKED\",\"key\":\"T-1\",\"detail\":\"verdict BLOCKED\"},{\"code\":\"BLOCKED\",\"key\":\"T-2\",\"detail\":\"open risk\"},{\"code\":\"CAPACITY\",\"key\":\"Ana S1\",\"detail\":\"15/8\"},{\"code\":\"CAPACITY\",\"key\":\"Ben S1\",\"detail\":\"10/8\"}],\"total\":4},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-1 -v\",\"plangraph check\"]}"
+    "{\"v\":2,\"cmd\":\"check\",\"ok\":false,\"exit\":1,\"data\":{\"mode\":\"independent\",\"ok\":false,\"warnings\":2,\"tickets\":14,\"violations\":[{\"code\":\"BLOCKED\",\"key\":\"T-1\",\"detail\":\"verdict BLOCKED\"},{\"code\":\"BLOCKED\",\"key\":\"T-2\",\"detail\":\"open risk\"},{\"code\":\"CAPACITY\",\"key\":\"Ana S1\",\"detail\":\"15/8\"},{\"code\":\"CAPACITY\",\"key\":\"Ben S1\",\"detail\":\"10/8\"}],\"total\":4},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[\"plangraph ticket T-1 -v\",\"plangraph check\"]}"
    ],
    "err": []
   },
   "ticket T-4": {
    "code": 0,
    "out": [
-    "== ticket\nT-4 | 5 SP | <untrusted n=\"55ba88f2\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted> | needs 0 | needed by 1 | <untrusted n=\"0670f238\">ticket 4</untrusted>\n== ready\nREADY TO START T-4\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-4 needs (0):\nT-4 is needed by (1): T-7 S2/<untrusted n=\"a86b18c7\">Cleo</untrusted>\n== chain\nlongest chain behind T-4: 0 hops, 0 handoffs, 1 critical path\n  T-4 S1 <untrusted n=\"030d7562\">Ben</untrusted>\n== context\ncontext T-4 <untrusted n=\"0670f238\">ticket 4</untrusted> | owner Ben | S1 | 5sp\nblockers: none"
+    "== ticket\nT-4 | 5 SP | <untrusted n=\"<N>\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted> | needs 0 | needed by 1 | <untrusted n=\"<N>\">ticket 4</untrusted>\n== ready\nREADY TO START T-4\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-4 needs (0):\nT-4 is needed by (1): T-7 S2/<untrusted n=\"<N>\">Cleo</untrusted>\n== chain\nlongest chain behind T-4: 0 hops, 0 handoffs, 1 critical path\n  T-4 S1 <untrusted n=\"<N>\">Ben</untrusted>\n== context\ncontext T-4 <untrusted n=\"<N>\">ticket 4</untrusted> | owner Ben | S1 | 5sp\nblockers: none"
    ],
    "err": []
   },
   "ticket T-4 -v": {
    "code": 0,
    "out": [
-    "== ticket\nT-4 | 5 SP | <untrusted n=\"55ba88f2\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted>\nneeds: nothing\nneeded by: 1 tickets\n<untrusted src=\"ticket:T-4\" n=\"f795e763\" len=\"17\">\nsummary: ticket 4\n</untrusted>\n== ready\nREADY TO START T-4\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-4 needs (0):\nT-4 is needed by (1): T-7 S2/<untrusted n=\"a86b18c7\">Cleo</untrusted>\n== chain\nlongest chain behind T-4: 0 hops, 0 handoffs, 1 critical path\n  T-4 S1 <untrusted n=\"030d7562\">Ben</untrusted>\n== context\ncontext T-4 <untrusted n=\"0670f238\">ticket 4</untrusted> | owner Ben | S1 | 5sp\nblockers: none"
+    "== ticket\nT-4 | 5 SP | <untrusted n=\"<N>\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted>\nneeds: nothing\nneeded by: 1 tickets\n<untrusted src=\"ticket:T-4\" n=\"<N>\" len=\"17\">\nsummary: ticket 4\n</untrusted>\n== ready\nREADY TO START T-4\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-4 needs (0):\nT-4 is needed by (1): T-7 S2/<untrusted n=\"<N>\">Cleo</untrusted>\n== chain\nlongest chain behind T-4: 0 hops, 0 handoffs, 1 critical path\n  T-4 S1 <untrusted n=\"<N>\">Ben</untrusted>\n== context\ncontext T-4 <untrusted n=\"<N>\">ticket 4</untrusted> | owner Ben | S1 | 5sp\nblockers: none"
    ],
    "err": []
   },
   "ticket T-4 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-4 | 5 SP | <untrusted n=\\\"55ba88f2\\\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted> | needs 0 | needed by 1 | <untrusted n=\\\"0670f238\\\">ticket 4</untrusted>\"]},\"ready\":{\"key\":\"T-4\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-4 needs (0): \",\"T-4 is needed by (1): T-7 S2/<untrusted n=\\\"a86b18c7\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-4: 0 hops, 0 handoffs, 1 critical path\",\"  T-4 S1 <untrusted n=\\\"030d7562\\\">Ben</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-4\",\"summary\":\"<untrusted n=\\\"0670f238\\\">ticket 4</untrusted>\",\"owner\":\"pg:person/Ben\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-4\"]}"
+    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-4 | 5 SP | <untrusted n=\\\"<N>\\\">Jira To Do | verdict READY (audit) | plan S1 Ben</untrusted> | needs 0 | needed by 1 | <untrusted n=\\\"<N>\\\">ticket 4</untrusted>\"]},\"ready\":{\"key\":\"T-4\",\"found\":true,\"ready\":true,\"reasons\":[],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-4 needs (0): \",\"T-4 is needed by (1): T-7 S2/<untrusted n=\\\"<N>\\\">Cleo</untrusted>\"]},\"chain\":{\"lines\":[\"longest chain behind T-4: 0 hops, 0 handoffs, 1 critical path\",\"  T-4 S1 <untrusted n=\\\"<N>\\\">Ben</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-4\",\"summary\":\"<untrusted n=\\\"<N>\\\">ticket 4</untrusted>\",\"owner\":\"pg:person/Ben\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[\"plangraph ticket T-4\"]}"
    ],
    "err": []
   },
   "ticket T-2": {
    "code": 0,
    "out": [
-    "== ticket\nT-2 | 4 SP | <untrusted n=\"6d9eebe2\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 0 | 1 finding | <untrusted n=\"9c622254\">ticket 2</untrusted>\n== ready\nNOT READY T-2\n- open item [risk]\n<untrusted src=\"ready:T-2\" n=\"b67c7f17\" len=\"23\">\n[risk] needs a decision\n</untrusted>\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-2 needs (0):\nT-2 is needed by (0):\n== chain\nlongest chain behind T-2: 0 hops, 0 handoffs, 1 critical path\n  T-2 S1 <untrusted n=\"dea210f0\">Ana</untrusted>\n== context\ncontext T-2 <untrusted n=\"9c622254\">ticket 2</untrusted> | owner Ana | S1 | 4sp\nblockers: none"
+    "== ticket\nT-2 | 4 SP | <untrusted n=\"<N>\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 0 | 1 finding | <untrusted n=\"<N>\">ticket 2</untrusted>\n== ready\nNOT READY T-2\n- open item [risk]\n<untrusted src=\"ready:T-2\" n=\"<N>\" len=\"23\">\n[risk] needs a decision\n</untrusted>\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-2 needs (0):\nT-2 is needed by (0):\n== chain\nlongest chain behind T-2: 0 hops, 0 handoffs, 1 critical path\n  T-2 S1 <untrusted n=\"<N>\">Ana</untrusted>\n== context\ncontext T-2 <untrusted n=\"<N>\">ticket 2</untrusted> | owner Ana | S1 | 4sp\nblockers: none"
    ],
    "err": []
   },
   "ticket T-2 -v": {
    "code": 0,
    "out": [
-    "== ticket\nT-2 | 4 SP | <untrusted n=\"6d9eebe2\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted>\nneeds: nothing\nneeded by: 0 tickets\n<untrusted src=\"ticket:T-2\" n=\"5aaf0879\" len=\"50\">\nsummary: ticket 2\nfinding [risk]: needs a decision\n</untrusted>\n== ready\nNOT READY T-2\n- open item [risk]\n<untrusted src=\"ready:T-2\" n=\"b67c7f17\" len=\"23\">\n[risk] needs a decision\n</untrusted>\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-2 needs (0):\nT-2 is needed by (0):\n== chain\nlongest chain behind T-2: 0 hops, 0 handoffs, 1 critical path\n  T-2 S1 <untrusted n=\"dea210f0\">Ana</untrusted>\n== context\ncontext T-2 <untrusted n=\"9c622254\">ticket 2</untrusted> | owner Ana | S1 | 4sp\nblockers: none"
+    "== ticket\nT-2 | 4 SP | <untrusted n=\"<N>\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted>\nneeds: nothing\nneeded by: 0 tickets\n<untrusted src=\"ticket:T-2\" n=\"<N>\" len=\"50\">\nsummary: ticket 2\nfinding [risk]: needs a decision\n</untrusted>\n== ready\nNOT READY T-2\n- open item [risk]\n<untrusted src=\"ready:T-2\" n=\"<N>\" len=\"23\">\n[risk] needs a decision\n</untrusted>\n(statuses as of the last build: pass --jira snapshot.json for live ones)\n== links\nT-2 needs (0):\nT-2 is needed by (0):\n== chain\nlongest chain behind T-2: 0 hops, 0 handoffs, 1 critical path\n  T-2 S1 <untrusted n=\"<N>\">Ana</untrusted>\n== context\ncontext T-2 <untrusted n=\"<N>\">ticket 2</untrusted> | owner Ana | S1 | 4sp\nblockers: none"
    ],
    "err": []
   },
   "ticket T-2 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-2 | 4 SP | <untrusted n=\\\"6d9eebe2\\\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 0 | 1 finding | <untrusted n=\\\"9c622254\\\">ticket 2</untrusted>\"]},\"ready\":{\"key\":\"T-2\",\"found\":true,\"ready\":false,\"reasons\":[{\"code\":\"OPEN_ITEM\",\"kind\":\"risk\"}],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-2 needs (0): \",\"T-2 is needed by (0): \"]},\"chain\":{\"lines\":[\"longest chain behind T-2: 0 hops, 0 handoffs, 1 critical path\",\"  T-2 S1 <untrusted n=\\\"dea210f0\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-2\",\"summary\":\"<untrusted n=\\\"9c622254\\\">ticket 2</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph status --findings risk\"]}"
+    "{\"v\":2,\"cmd\":\"ticket\",\"ok\":true,\"exit\":0,\"data\":{\"found\":true,\"ticket\":{\"lines\":[\"T-2 | 4 SP | <untrusted n=\\\"<N>\\\">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 0 | 1 finding | <untrusted n=\\\"<N>\\\">ticket 2</untrusted>\"]},\"ready\":{\"key\":\"T-2\",\"found\":true,\"ready\":false,\"reasons\":[{\"code\":\"OPEN_ITEM\",\"kind\":\"risk\"}],\"more\":0,\"statuses\":\"last build\"},\"links\":{\"lines\":[\"T-2 needs (0): \",\"T-2 is needed by (0): \"]},\"chain\":{\"lines\":[\"longest chain behind T-2: 0 hops, 0 handoffs, 1 critical path\",\"  T-2 S1 <untrusted n=\\\"<N>\\\">Ana</untrusted>\"]},\"context\":{\"ticket\":\"pg:ticket/T-2\",\"summary\":\"<untrusted n=\\\"<N>\\\">ticket 2</untrusted>\",\"owner\":\"pg:person/Ana\",\"sprint\":1,\"blockers\":[],\"repos\":[],\"requirements\":[],\"decisions\":[],\"hotspots\":[],\"ask\":[]}},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[\"plangraph status --findings risk\"]}"
    ],
    "err": []
   },
   "maintain card": {
    "code": 0,
    "out": [
-    "plangraph b713894a | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"8232fb9d\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"0f5ab7cf\">Ana S1 +7, Ben S1 +2</untrusted>\nfindings: <untrusted n=\"9ff6a48a\">question 1, risk 1</untrusted>\nplan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl"
+    "plangraph 9cb80dfb | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"<N>\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"<N>\">Ana S1 +7, Ben S1 +2</untrusted>\nwork: 1 done, 6 can start now, 7 cannot start yet\nfindings: <untrusted n=\"<N>\">question 1, risk 1</untrusted>\ngraph questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl"
    ],
    "err": []
   },
   "maintain card -v": {
    "code": 0,
    "out": [
-    "plangraph b713894a | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"8232fb9d\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"0f5ab7cf\">Ana S1 +7, Ben S1 +2</untrusted>\nfindings: <untrusted n=\"9ff6a48a\">question 1, risk 1</untrusted>\nplan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl"
+    "plangraph 9cb80dfb | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"<N>\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"<N>\">Ana S1 +7, Ben S1 +2</untrusted>\nwork: 1 done, 6 can start now, 7 cannot start yet\nfindings: <untrusted n=\"<N>\">question 1, risk 1</untrusted>\ngraph questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl"
    ],
    "err": []
   },
   "maintain card --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"maintain card\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"plangraph b713894a | 14 tickets, 6 links, S1-S2, 3 people\",\"verdicts: <untrusted n=\\\"8232fb9d\\\">13 READY, 1 BLOCKED</untrusted>\",\"over cap: <untrusted n=\\\"0f5ab7cf\\\">Ana S1 +7, Ben S1 +2</untrusted>\",\"findings: <untrusted n=\\\"9ff6a48a\\\">question 1, risk 1</untrusted>\",\"plan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"maintain card\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"plangraph 9cb80dfb | 14 tickets, 6 links, S1-S2, 3 people\",\"verdicts: <untrusted n=\\\"<N>\\\">13 READY, 1 BLOCKED</untrusted>\",\"over cap: <untrusted n=\\\"<N>\\\">Ana S1 +7, Ben S1 +2</untrusted>\",\"work: 1 done, 6 can start now, 7 cannot start yet\",\"findings: <untrusted n=\\\"<N>\\\">question 1, risk 1</untrusted>\",\"graph questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
   "status --line": {
    "code": 0,
    "out": [
-    "plangraph: 14 tickets, last sprint 2, 2 violations @635204a6"
+    "plangraph: 14 tickets, last sprint 2, 2 violations @4c734879"
    ],
    "err": []
   },
   "status --line -v": {
    "code": 0,
    "out": [
-    "plangraph: 14 tickets, last sprint 2, 2 violations @635204a6"
+    "plangraph: 14 tickets, last sprint 2, 2 violations @4c734879"
    ],
    "err": []
   },
   "status --line --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"plangraph: 14 tickets, last sprint 2, 2 violations @635204a6\"]},\"fresh\":null,\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"plangraph: 14 tickets, last sprint 2, 2 violations @4c734879\"]},\"fresh\":null,\"next\":[]}"
    ],
    "err": []
   },
   "setup doctor": {
    "code": 0,
    "out": [
-    "data format v2; tool supports v2\nnode vX: ok\nsolver runtime: X\ninfo: Optional hardening, measured: a deny rule and a sandbox write block for the plangraph config directory (see docs/JIRA.md, \"Optional hardening, measured\"); a token in the environment stays readable by an agent\njira: not configured (config.json \"jira\" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it"
+    "data format v2; tool supports v2\nnode vX: ok\nsolver runtime: X\nwarning: trust file: not sandbox-protected: the consent hook cannot stop every way to write the trust file, the sandbox rule can; run plangraph setup harden --apply (docs/JIRA.md, \"Optional hardening, measured\"); a token in the environment stays readable by an agent\njira: not configured (config.json \"jira\" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it\nautomation: plugin options card auto, prompt_hook auto, auto_refresh on\nautomation: hooks enabled (the VS Code extension and the CLI share them; list them with / then Hooks)\nautomation: refresh is fingerprint-driven (session start, prompts, git commands by Claude); git hooks are optional and not required\nautomation: last refresh never\nautomation: activation on\nautomation: live documents: none built yet\nautomation: graph 14 tickets, card dark, intent facts too small\nautomation: status line not used (the VS Code extension does not render it)"
    ],
    "err": []
   },
   "setup doctor -v": {
    "code": 0,
    "out": [
-    "data format v2; tool supports v2\nnode vX: ok\nsolver runtime: X\ninfo: Optional hardening, measured: a deny rule and a sandbox write block for the plangraph config directory (see docs/JIRA.md, \"Optional hardening, measured\"); a token in the environment stays readable by an agent\njira: not configured (config.json \"jira\" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it"
+    "data format v2; tool supports v2\nnode vX: ok\nsolver runtime: X\nwarning: trust file: not sandbox-protected: the consent hook cannot stop every way to write the trust file, the sandbox rule can; run plangraph setup harden --apply (docs/JIRA.md, \"Optional hardening, measured\"); a token in the environment stays readable by an agent\njira: not configured (config.json \"jira\" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it\nautomation: plugin options card auto, prompt_hook auto, auto_refresh on\nautomation: hooks enabled (the VS Code extension and the CLI share them; list them with / then Hooks)\nautomation: refresh is fingerprint-driven (session start, prompts, git commands by Claude); git hooks are optional and not required\nautomation: last refresh never\nautomation: activation on\nautomation: live documents: none built yet\nautomation: graph 14 tickets, card dark, intent facts too small\nautomation: status line not used (the VS Code extension does not render it)"
    ],
    "err": []
   },
@@ -615,21 +615,21 @@
   "maintain units --bundle T-1": {
    "code": 0,
    "out": [
-    "\n\n=============== TICKET T-1 | 5 SP | plan S1 Ana | earlier verdict BLOCKED\nNeeds (producer, plan position, kind): none\n<untrusted src=\"ticket:T-1\" n=\"838b78ce\" len=\"17\">\nSummary: ticket 1\n</untrusted>\n\n--- PLAN docs/plan.md task 1 ---\n<untrusted src=\"plan:docs/plan.md\" n=\"\" len=\"27\">\n### Task 1: first\nbuild a\n\n\n</untrusted>\n\nFiles it modifies: src.js"
+    "\n\n=============== TICKET T-1 | 5 SP | plan S1 Ana | earlier verdict BLOCKED\nNeeds (producer, plan position, kind): none\n<untrusted src=\"ticket:T-1\" n=\"<N>\" len=\"17\">\nSummary: ticket 1\n</untrusted>\n\n--- PLAN docs/plan.md task 1 ---\n<untrusted src=\"plan:docs/plan.md\" n=\"<N>\" len=\"27\">\n### Task 1: first\nbuild a\n\n\n</untrusted>\n\nFiles it modifies: src.js"
    ],
    "err": []
   },
   "maintain units --bundle T-1 -v": {
    "code": 0,
    "out": [
-    "\n\n=============== TICKET T-1 | 5 SP | plan S1 Ana | earlier verdict BLOCKED\nNeeds (producer, plan position, kind): none\n<untrusted src=\"ticket:T-1\" n=\"838b78ce\" len=\"17\">\nSummary: ticket 1\n</untrusted>\n\n--- PLAN docs/plan.md task 1 ---\n<untrusted src=\"plan:docs/plan.md\" n=\"\" len=\"27\">\n### Task 1: first\nbuild a\n\n\n</untrusted>\n\nFiles it modifies: src.js"
+    "\n\n=============== TICKET T-1 | 5 SP | plan S1 Ana | earlier verdict BLOCKED\nNeeds (producer, plan position, kind): none\n<untrusted src=\"ticket:T-1\" n=\"<N>\" len=\"17\">\nSummary: ticket 1\n</untrusted>\n\n--- PLAN docs/plan.md task 1 ---\n<untrusted src=\"plan:docs/plan.md\" n=\"<N>\" len=\"27\">\n### Task 1: first\nbuild a\n\n\n</untrusted>\n\nFiles it modifies: src.js"
    ],
    "err": []
   },
   "maintain units --bundle T-1 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"maintain units\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"\",\"\",\"=============== TICKET T-1 | 5 SP | plan S1 Ana | earlier verdict BLOCKED\",\"Needs (producer, plan position, kind): none\",\"<untrusted src=\\\"ticket:T-1\\\" n=\\\"838b78ce\\\" len=\\\"17\\\">\",\"Summary: ticket 1\",\"</untrusted>\",\"\",\"--- PLAN docs/plan.md task 1 ---\",\"<untrusted src=\\\"plan:docs/plan.md\\\" n=\\\"\\\" len=\\\"27\\\">\",\"### Task 1: first\",\"build a\",\"\",\"\",\"</untrusted>\",\"\",\"Files it modifies: src.js\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"maintain units\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"\",\"\",\"=============== TICKET T-1 | 5 SP | plan S1 Ana | earlier verdict BLOCKED\",\"Needs (producer, plan position, kind): none\",\"<untrusted src=\\\"ticket:T-1\\\" n=\\\"<N>\\\" len=\\\"17\\\">\",\"Summary: ticket 1\",\"</untrusted>\",\"\",\"--- PLAN docs/plan.md task 1 ---\",\"<untrusted src=\\\"plan:docs/plan.md\\\" n=\\\"<N>\\\" len=\\\"27\\\">\",\"### Task 1: first\",\"build a\",\"\",\"\",\"</untrusted>\",\"\",\"Files it modifies: src.js\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -662,63 +662,63 @@
   "forecast": {
    "code": 4,
    "out": [
-    "FORECAST [REFUSED n=0] plan 36 pts: no probability: insufficient history"
+    "FORECAST [REFUSED n=0] plan 36 pts: no probability: insufficient history\nno finished sprint is recorded: run plangraph record history --write to derive them from the tracker or flow events, or give a pace yourself: plangraph forecast --velocity LO,HI (points per sprint)"
    ],
    "err": []
   },
   "forecast -v": {
    "code": 4,
    "out": [
-    "FORECAST [REFUSED n=0] plan 36 pts: no probability: insufficient history"
+    "FORECAST [REFUSED n=0] plan 36 pts: no probability: insufficient history\nno finished sprint is recorded: run plangraph record history --write to derive them from the tracker or flow events, or give a pace yourself: plangraph forecast --velocity LO,HI (points per sprint)"
    ],
    "err": []
   },
   "forecast --json": {
    "code": 4,
    "out": [
-    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":false,\"exit\":4,\"data\":{\"lines\":[\"FORECAST [REFUSED n=0] plan 36 pts: no probability: insufficient history\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":false,\"exit\":4,\"data\":{\"lines\":[\"FORECAST [REFUSED n=0] plan 36 pts: no probability: insufficient history\",\"no finished sprint is recorded: run plangraph record history --write to derive them from the tracker or flow events, or give a pace yourself: plangraph forecast --velocity LO,HI (points per sprint)\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
   "forecast --risk --runs 200 --seed 2": {
    "code": 0,
    "out": [
-    "baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\n200 runs, lognormal noise sigma 0.35 on ticket size (an assumption, not a measurement; mean-preserving):\nend sprint P50 3 | P80 4 | P90 4 | P95 4 | worst 5\nprobability of finishing by sprint 2: 3% | by 3: 55% | by the limit 6: 100%"
+    "baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\n200 runs, ticket noise with person and sprint factors, default sigma 0.46 and median bias 1.0 (an assumption, not a measurement; 0 finished tickets, 15 are needed to fit one):\nend sprint P50 4 | P80 4 | P90 4 | P95 5 | worst 5\nprobability of finishing by sprint 2: 3% | by 3: 44% | by the limit 6: 100%"
    ],
    "err": []
   },
   "forecast --risk --runs 200 --seed 2 -v": {
    "code": 0,
    "out": [
-    "baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\n200 runs, lognormal noise sigma 0.35 on ticket size (an assumption, not a measurement; mean-preserving):\nend sprint P50 3 | P80 4 | P90 4 | P95 4 | worst 5\nprobability of finishing by sprint 2: 3% | by 3: 55% | by the limit 6: 100%"
+    "baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\n200 runs, ticket noise with person and sprint factors, default sigma 0.46 and median bias 1.0 (an assumption, not a measurement; 0 finished tickets, 15 are needed to fit one):\nend sprint P50 4 | P80 4 | P90 4 | P95 5 | worst 5\nprobability of finishing by sprint 2: 3% | by 3: 44% | by the limit 6: 100%"
    ],
    "err": []
   },
   "forecast --risk --runs 200 --seed 2 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\",\"200 runs, lognormal noise sigma 0.35 on ticket size (an assumption, not a measurement; mean-preserving):\",\"end sprint P50 3 | P80 4 | P90 4 | P95 4 | worst 5\",\"probability of finishing by sprint 2: 3% | by 3: 55% | by the limit 6: 100%\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\",\"200 runs, ticket noise with person and sprint factors, default sigma 0.46 and median bias 1.0 (an assumption, not a measurement; 0 finished tickets, 15 are needed to fit one):\",\"end sprint P50 4 | P80 4 | P90 4 | P95 5 | worst 5\",\"probability of finishing by sprint 2: 3% | by 3: 44% | by the limit 6: 100%\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
   "forecast --risk --sigma 0.3 --limit 3 --runs 200": {
    "code": 0,
    "out": [
-    "baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\n200 runs, lognormal noise sigma 0.3 on ticket size (an assumption, not a measurement; mean-preserving):\nend sprint P50 3 | P80 4 | P90 4 | P95 4 | worst 4\nprobability of finishing by sprint 2: 2% | by 3: 51% | by the limit 3: 51%"
+    "baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\n200 runs, ticket noise with person and sprint factors, total sigma 0.3 set by --sigma, median bias 1.0:\nend sprint P50 4 | P80 4 | P90 4 | P95 4 | worst 4\nprobability of finishing by sprint 2: 2% | by 3: 41% | by the limit 3: 41%"
    ],
    "err": []
   },
   "forecast --risk --sigma 0.3 --limit 3 --runs 200 -v": {
    "code": 0,
    "out": [
-    "baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\n200 runs, lognormal noise sigma 0.3 on ticket size (an assumption, not a measurement; mean-preserving):\nend sprint P50 3 | P80 4 | P90 4 | P95 4 | worst 4\nprobability of finishing by sprint 2: 2% | by 3: 51% | by the limit 3: 51%"
+    "baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\n200 runs, ticket noise with person and sprint factors, total sigma 0.3 set by --sigma, median bias 1.0:\nend sprint P50 4 | P80 4 | P90 4 | P95 4 | worst 4\nprobability of finishing by sprint 2: 2% | by 3: 41% | by the limit 3: 41%"
    ],
    "err": []
   },
   "forecast --risk --sigma 0.3 --limit 3 --runs 200 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\",\"200 runs, lognormal noise sigma 0.3 on ticket size (an assumption, not a measurement; mean-preserving):\",\"end sprint P50 3 | P80 4 | P90 4 | P95 4 | worst 4\",\"probability of finishing by sprint 2: 2% | by 3: 51% | by the limit 3: 51%\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\",\"200 runs, ticket noise with person and sprint factors, total sigma 0.3 set by --sigma, median bias 1.0:\",\"end sprint P50 4 | P80 4 | P90 4 | P95 4 | worst 4\",\"probability of finishing by sprint 2: 2% | by 3: 41% | by the limit 3: 41%\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -746,21 +746,21 @@
   "explain": {
    "code": 0,
    "out": [
-    "plangraph: one plan question per command. terse by default; -v detail; --json envelope v2 {v,cmd,ok,exit,data,fresh,next}\nexit: 0 ok, 1 negative answer, 2 usage or data error, 3 environment missing, 4 refused, 5 internal error\nlook: census, graph, status, ticket\njudge: check, forecast, scenario, try\nrun work: flow, flow claim, flow done, flow link, flow progress\nbring data in: ingest, ingest drop, ingest fetch, ingest jira import, ingest jira pull, ingest jira text, ingest plan, ingest repos, ingest saved\nrecord: record fingerprints, record history, record learning, record link needs, record link person, record link plan, record link repo, record open-item, record repair, record schedule tracker, record verdict\ndocuments: docs, docs build, docs report\nsetup: setup connect, setup doctor, setup githooks, setup harden, setup init, setup takeover, setup trust, setup uninstall\nmaintain: maintain build, maintain card, maintain compact, maintain consent-hook, maintain export, maintain fmt, maintain hook, maintain refresh, maintain resolve, maintain schedule, maintain units\nhelp: explain\nretired names: blockers -> status --blockers; chain -> ticket; context -> ticket; findings -> status --findings; map -> status; neighbors -> graph; person -> status --person; ready -> ticket; rules -> status --rules; simulate -> forecast --risk; sprint -> status --sprint; stale -> check --stale; sync -> check --drift; verify -> check --independent; whatif -> try\nglobal: --json -v --dir DIR --if-present\nmore: plangraph explain COMMAND (for example flow done) | plangraph explain --json"
+    "plangraph: one plan question per command. terse by default; -v detail; --json envelope v2 {v,cmd,ok,exit,data,fresh,next}\nexit: 0 ok, 1 negative answer, 2 usage or data error, 3 environment missing, 4 refused, 5 internal error\nlook: census, graph, status, ticket\njudge: check, forecast, scenario, try\nrun work: flow, flow claim, flow done, flow link, flow progress\nbring data in: ingest, ingest drop, ingest fetch, ingest jira import, ingest jira pull, ingest jira text, ingest modules, ingest plan, ingest repos, ingest saved\nrecord: record audit, record capacity, record drop, record fingerprints, record history, record learning, record link needs, record link person, record link plan, record link repo, record node, record open-item, record rename, record repair, record schedule tracker, record size, record sprint, record verdict\ndocuments: docs, docs build, docs report\nsetup: setup connect, setup doctor, setup githooks, setup harden, setup init, setup takeover, setup trust, setup uninstall\nmaintain: maintain bootstrap, maintain build, maintain card, maintain compact, maintain consent-hook, maintain export, maintain fmt, maintain hook, maintain refresh, maintain resolve, maintain schedule, maintain units\nhelp: explain\nglobal: --json -v --dir DIR --if-present\nmore: plangraph explain COMMAND | plangraph explain --json"
    ],
    "err": []
   },
   "explain -v": {
    "code": 0,
    "out": [
-    "plangraph: one plan question per command. terse by default; -v detail; --json envelope v2 {v,cmd,ok,exit,data,fresh,next}\nexit: 0 ok, 1 negative answer, 2 usage or data error, 3 environment missing, 4 refused, 5 internal error\nlook: census, graph, status, ticket\njudge: check, forecast, scenario, try\nrun work: flow, flow claim, flow done, flow link, flow progress\nbring data in: ingest, ingest drop, ingest fetch, ingest jira import, ingest jira pull, ingest jira text, ingest plan, ingest repos, ingest saved\nrecord: record fingerprints, record history, record learning, record link needs, record link person, record link plan, record link repo, record open-item, record repair, record schedule tracker, record verdict\ndocuments: docs, docs build, docs report\nsetup: setup connect, setup doctor, setup githooks, setup harden, setup init, setup takeover, setup trust, setup uninstall\nmaintain: maintain build, maintain card, maintain compact, maintain consent-hook, maintain export, maintain fmt, maintain hook, maintain refresh, maintain resolve, maintain schedule, maintain units\nhelp: explain\nretired names: blockers -> status --blockers; chain -> ticket; context -> ticket; findings -> status --findings; map -> status; neighbors -> graph; person -> status --person; ready -> ticket; rules -> status --rules; simulate -> forecast --risk; sprint -> status --sprint; stale -> check --stale; sync -> check --drift; verify -> check --independent; whatif -> try\nglobal: --json -v --dir DIR --if-present\nmore: plangraph explain COMMAND (for example flow done) | plangraph explain --json"
+    "plangraph: one plan question per command. terse by default; -v detail; --json envelope v2 {v,cmd,ok,exit,data,fresh,next}\nexit: 0 ok, 1 negative answer, 2 usage or data error, 3 environment missing, 4 refused, 5 internal error\nlook: census, graph, status, ticket\njudge: check, forecast, scenario, try\nrun work: flow, flow claim, flow done, flow link, flow progress\nbring data in: ingest, ingest drop, ingest fetch, ingest jira import, ingest jira pull, ingest jira text, ingest modules, ingest plan, ingest repos, ingest saved\nrecord: record audit, record capacity, record drop, record fingerprints, record history, record learning, record link needs, record link person, record link plan, record link repo, record node, record open-item, record rename, record repair, record schedule tracker, record size, record sprint, record verdict\ndocuments: docs, docs build, docs report\nsetup: setup connect, setup doctor, setup githooks, setup harden, setup init, setup takeover, setup trust, setup uninstall\nmaintain: maintain bootstrap, maintain build, maintain card, maintain compact, maintain consent-hook, maintain export, maintain fmt, maintain hook, maintain refresh, maintain resolve, maintain schedule, maintain units\nhelp: explain\nglobal: --json -v --dir DIR --if-present\nmore: plangraph explain COMMAND | plangraph explain --json"
    ],
    "err": []
   },
   "explain --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"explain\",\"ok\":true,\"exit\":0,\"data\":{\"commands\":[{\"name\":\"census\",\"summary\":\"a role for every file of the repository (last `ingest census`): counts per role and unaccounted files, or one FILE: its role and the criteria, tasks and decisions that name it\",\"positionals\":[0,1],\"options\":[],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"check\",\"summary\":\"is the plan sound: handoff rule, capacity, loops (default); --independent verifier, --drift against the tracker cache, --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --all\",\"positionals\":[0,1],\"options\":[{\"name\":\"all\",\"type\":\"boolean\"},{\"name\":\"docs\",\"type\":\"boolean\"},{\"name\":\"drift\",\"type\":\"boolean\"},{\"name\":\"enforce-min\",\"type\":\"boolean\",\"with\":\"--independent\"},{\"name\":\"full\",\"type\":\"boolean\",\"with\":\"--stale\"},{\"name\":\"impact\",\"type\":\"boolean\",\"with\":\"--stale\"},{\"name\":\"independent\",\"type\":\"boolean\"},{\"name\":\"jira\",\"type\":\"string\",\"with\":\"--stale\"},{\"name\":\"list\",\"type\":\"boolean\",\"with\":\"--stale\"},{\"name\":\"quiet\",\"type\":\"boolean\"},{\"name\":\"ref\",\"type\":\"string\",\"with\":\"--stale\"},{\"name\":\"stale\",\"type\":\"boolean\"},{\"name\":\"strict\",\"type\":\"boolean\",\"with\":\"--independent\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"docs\",\"summary\":\"list | check | export ID: generated documents; check prints one line per generator and exits 1 when a region is stale, edited or missing; export gives neutral blocks for a mirror\",\"positionals\":[0,2],\"options\":[],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"docs build\",\"summary\":\"[ID...] [--force] [--commit-ready]: write the generated documents to docs.out (or docs.commit_out); a hand edit inside a region is refused unless --force\",\"positionals\":[0,null],\"options\":[{\"name\":\"commit-ready\",\"type\":\"boolean\"},{\"name\":\"force\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"docs report\",\"summary\":\"write report.md and report.html (deterministic; sprint load, can-start, blockers, chain); publishing is separate\",\"positionals\":[0,0],\"options\":[{\"name\":\"as-of\",\"type\":\"string\"},{\"name\":\"jira\",\"type\":\"string\"},{\"name\":\"out\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"explain\",\"summary\":\"[COMMAND]: what each command does (one to three words, for example `flow done`): options, arguments, what it writes, exit codes (from the registry)\",\"positionals\":[0,3],\"options\":[],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"flow\",\"summary\":\"next [--by PERSON | --for PERSON] [--limit N (default 20)] | brief KEY [-v] | status [--req ID] | actions: ready tasks, the task brief, requirement traceability, tracker actions (read-only); the subcommands claim, progress, done and link write (see explain flow claim)\",\"positionals\":[1,2],\"options\":[{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"for\",\"type\":\"string\"},{\"name\":\"limit\",\"type\":\"integer\"},{\"name\":\"req\",\"type\":\"string\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"flow claim\",\"summary\":\"KEY [--by WHO] [--force]: claim a task; refused with exit 2 when another actor holds it unless --force (actor: --by, else the git user name hashed to a short id)\",\"positionals\":[1,1],\"options\":[{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"force\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"flow done\",\"summary\":\"KEY --evidence K:V ... [--note T] [--by WHO] [--force]: mark a task done; exit 2 without evidence or when another actor holds the task (unless --force)\",\"positionals\":[1,1],\"options\":[{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"evidence\",\"type\":\"string\"},{\"name\":\"force\",\"type\":\"boolean\"},{\"name\":\"note\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"flow link\",\"summary\":\"TASK SYS XID: record the tracker ticket made for a plan task as one xref (idempotent)\",\"positionals\":[3,3],\"options\":[],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"flow progress\",\"summary\":\"KEY --to STATE [--evidence K:V] [--note T] [--by WHO] [--force]: move a task to a state; an illegal transition, a task held by another actor (unless --force) or an unknown task exits 2\",\"positionals\":[1,1],\"options\":[{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"evidence\",\"type\":\"string\"},{\"name\":\"force\",\"type\":\"boolean\"},{\"name\":\"note\",\"type\":\"string\"},{\"name\":\"to\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"forecast\",\"summary\":\"honest delivery forecast from history (refuses on thin history); --risk runs the Monte Carlo risk simulation\",\"positionals\":[0,0],\"options\":[{\"name\":\"limit\",\"type\":\"integer\",\"with\":\"--risk\"},{\"name\":\"risk\",\"type\":\"boolean\"},{\"name\":\"runs\",\"type\":\"integer\",\"with\":\"--risk\"},{\"name\":\"seed\",\"type\":\"integer\"},{\"name\":\"sigma\",\"type\":\"number\",\"with\":\"--risk\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"graph\",\"summary\":\"KEY [--rel R,..] [--depth N] [--reverse] [--type T] [--format text|mermaid|dot]: nodes reachable from a key (id or pg: URI) with their relation path; current schedule version only\",\"positionals\":[1,1],\"options\":[{\"name\":\"depth\",\"type\":\"integer\"},{\"name\":\"format\",\"type\":\"string\"},{\"name\":\"rel\",\"type\":\"string\"},{\"name\":\"reverse\",\"type\":\"boolean\"},{\"name\":\"type\",\"type\":\"string\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"ingest\",\"summary\":\"git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...] [--as decisions-list|adr]: decision nodes from ADRs (--as overrides the content test that tells a decisions-made list from an ADR); requirements DOC [DOC...] [--prune]: requirement nodes from documents; registers FILE...: open items and affects links from decision register tables; trace [--dry-run] [--strict] (the only dry run of ingest; --strict exits 1 on UNRESOLVED, AMBIGUOUS, DROPPED_REF, MIXED_REF or SPEC_UNKNOWN): satisfies links from plan task coverage to requirement criteria; census: a role for every file of the repository (spec, plan, code, test, config, generated, vendored, ...), counts per role and `unaccounted: N`, stored in the derived cache cache/census.json; errata FILE...: one conflict finding per errata row (E1 | spec line | correction) plus unresolved candidates; rules FILE...: cross-cutting rule requirements (RULE-n); docs also reads decisions-made lists (K1, D3); history-reqs [CRITERION [--spec STEM]] [--since DAYS]: revisions of every criterion from git history of the spec files into cache/req-history.json (added, reworded, moved, renumbered, removed), or one criterion's table\",\"positionals\":[0,null],\"options\":[{\"name\":\"as\",\"type\":\"string\"},{\"name\":\"dry-run\",\"type\":\"boolean\",\"with\":\"trace\"},{\"name\":\"full\",\"type\":\"boolean\"},{\"name\":\"prune\",\"type\":\"boolean\"},{\"name\":\"repo\",\"type\":\"string\"},{\"name\":\"since\",\"type\":\"integer\"},{\"name\":\"spec\",\"type\":\"string\"},{\"name\":\"strict\",\"type\":\"boolean\",\"with\":\"trace\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"ingest drop\",\"summary\":\"--sys jira:ALIAS [--dry-run]: forget the cached rows and fetch cursor of one Jira alias label (a leftover label that holds the same issues twice); the alias jira.tenant names is refused\",\"positionals\":[0,0],\"options\":[{\"name\":\"dry-run\",\"type\":\"boolean\"},{\"name\":\"sys\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"ingest fetch\",\"summary\":\"[--sys jira|github|confluence] [--full] [--strict]: read-only fetch of the trusted targets in config.json into the git-ignored cache (0600) with cursors; untrusted targets are refused with the `plangraph setup trust` line; --strict exits 1 on a failed fetch\",\"positionals\":[0,0],\"options\":[{\"name\":\"full\",\"type\":\"boolean\"},{\"name\":\"strict\",\"type\":\"boolean\"},{\"name\":\"sys\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"ingest jira import\",\"summary\":\"merge issue JSON fetched elsewhere into a snapshot (no credentials, no network)\",\"positionals\":[0,null],\"options\":[{\"name\":\"out\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"ingest jira pull\",\"summary\":\"read-only Jira snapshot (delta by default; credentials from env, 1Password or keychain)\",\"positionals\":[0,0],\"options\":[{\"name\":\"full\",\"type\":\"boolean\"},{\"name\":\"out\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"ingest jira text\",\"summary\":\"full description and comments of tickets as text files (read-only)\",\"positionals\":[0,null],\"options\":[{\"name\":\"from-json\",\"type\":\"string\"},{\"name\":\"out\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"ingest plan\",\"summary\":\"superpowers plan + ledger -> tickets, edges, findings, refs (read-only on superpowers files)\",\"positionals\":[0,1],\"options\":[{\"name\":\"ledger\",\"type\":\"string\"},{\"name\":\"owner\",\"type\":\"string\"},{\"name\":\"reassign\",\"type\":\"boolean\"},{\"name\":\"sprint\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"ingest repos\",\"summary\":\"[PATH] [--all] [--check] [--id NAME]: derive repos.jsonl rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); --check exits 1 on drift\",\"positionals\":[0,1],\"options\":[{\"name\":\"all\",\"type\":\"boolean\"},{\"name\":\"check\",\"type\":\"boolean\"},{\"name\":\"id\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"ingest saved\",\"summary\":\"--sys jira|sp|generic|github FILE... [--tenant ALIAS] [--ledger FILE] [--allow-duplicate]: saved tool output to observations in the git-ignored cache (advisory; never writes plan files)\",\"positionals\":[0,null],\"options\":[{\"name\":\"allow-duplicate\",\"type\":\"boolean\"},{\"name\":\"ledger\",\"type\":\"string\"},{\"name\":\"sys\",\"type\":\"string\"},{\"name\":\"tenant\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"maintain build\",\"summary\":\"text -> index (atomic; stores the source fingerprint)\",\"positionals\":[0,0],\"options\":[],\"writes\":\"index\",\"risk\":\"write\"},{\"name\":\"maintain card\",\"summary\":\"short plan summary for a session start\",\"positionals\":[0,0],\"options\":[{\"name\":\"line\",\"type\":\"boolean\"},{\"name\":\"refresh\",\"type\":\"boolean\"},{\"name\":\"write\",\"type\":\"boolean\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"maintain compact\",\"summary\":\"compact [--ci]: merge sealed months of events and runs into one file per month and kind (CI on the default branch only)\",\"positionals\":[0,0],\"options\":[{\"name\":\"ci\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"maintain consent-hook\",\"summary\":\"PreToolUse hook: reads the hook JSON on stdin; asks the person (Claude Code permission dialog) before trust is granted, an alias approved, a site connected or a trust file written; denies when the permission mode cannot ask\",\"positionals\":[0,0],\"options\":[],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"maintain export\",\"summary\":\"index -> canonical text (stable order, diffable); --dry-run counts the rows each kind would rewrite and writes nothing\",\"positionals\":[0,0],\"options\":[{\"name\":\"dry-run\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"maintain fmt\",\"summary\":\"rewrite every non-canonical entity file (nodes/**/*.pg) into canonical form; a damaged file is left alone\",\"positionals\":[0,0],\"options\":[],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"maintain hook\",\"summary\":\"UserPromptSubmit hook: prints nothing unless PLANGRAPH_PROMPT_HOOK=on or the plugin option prompt_hook is on; then reads the hook JSON on stdin and prints owner and blockers of a ticket or node named in the prompt, once per session, as additionalContext (at most 200 tokens)\",\"positionals\":[0,0],\"options\":[],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"maintain refresh\",\"summary\":\"[--fast] [--budget SECONDS] [--quiet]: rebuild a stale index, fetch trusted targets (not with --fast), refresh the git-ignored live documents; silent, never fails with --quiet\",\"positionals\":[0,0],\"options\":[{\"name\":\"budget\",\"type\":\"integer\"},{\"name\":\"fast\",\"type\":\"boolean\"},{\"name\":\"quiet\",\"type\":\"boolean\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"maintain resolve\",\"summary\":\"union-resolve merge conflicts in entity files when every hunk holds only collection-field lines (links, xrefs, ...); a scalar conflict is reported, exit 1\",\"positionals\":[0,0],\"options\":[],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"maintain schedule\",\"summary\":\"FILE PREV: keep the current plan under the archive name PREV and load the schedule FILE into the index\",\"positionals\":[0,2],\"options\":[],\"writes\":\"index\",\"risk\":\"write\"},{\"name\":\"maintain units\",\"summary\":\"audit units (bundles plus input lists) for agents; --bundle prints one ticket per section instead\",\"positionals\":[0,null],\"options\":[{\"name\":\"bundle\",\"type\":\"boolean\"},{\"name\":\"full\",\"type\":\"boolean\"},{\"name\":\"jira\",\"type\":\"string\"},{\"name\":\"keys\",\"type\":\"string\"},{\"name\":\"keys-file\",\"type\":\"string\"},{\"name\":\"open-producers\",\"type\":\"boolean\"},{\"name\":\"out\",\"type\":\"string\"},{\"name\":\"ref\",\"type\":\"string\"},{\"name\":\"size\",\"type\":\"integer\"},{\"name\":\"stale\",\"type\":\"boolean\"},{\"name\":\"text\",\"type\":\"string\"},{\"name\":\"tokens-per-unit\",\"type\":\"integer\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"record fingerprints\",\"summary\":\"record fresh input fingerprints in refs.jsonl (all tickets, or the keys given); --reqs: only the criteria stamp on rows without one\",\"positionals\":[0,null],\"options\":[{\"name\":\"full\",\"type\":\"boolean\"},{\"name\":\"jira\",\"type\":\"string\"},{\"name\":\"ref\",\"type\":\"string\"},{\"name\":\"reqs\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record history\",\"summary\":\"derive history.jsonl rows (planned, done points) for completed sprints from the fetched tracker sprints and the flow done events, the forecast input; dry run unless --write; an existing sprint row is kept unless --overwrite; --from tracker|flow limits the source; --tracker-sprint ID (repeatable) keeps only those tracker sprints, for a number two boards share\",\"positionals\":[0,0],\"options\":[{\"name\":\"from\",\"type\":\"string\"},{\"name\":\"overwrite\",\"type\":\"boolean\"},{\"name\":\"tracker-sprint\",\"type\":\"string\"},{\"name\":\"write\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record learning\",\"summary\":\"copy ONE repo rule from .wolf/cerebrum.md into learnings.jsonl\",\"positionals\":[0,0],\"options\":[{\"name\":\"from-wolf\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record link needs\",\"summary\":\"--from-tracker [--write]: record the tracker's \\\"A blocks B\\\" links the plan lacks as plan edges (B needs A, kind tracker_blocks); a dry run unless --write\",\"positionals\":[0,0],\"options\":[{\"name\":\"from-tracker\",\"type\":\"boolean\"},{\"name\":\"write\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record link person\",\"summary\":\"REF PERSON [--name NAME]: map a tracker or git ref to a plan person in the local cache/identities.json (0600, never committed); --name adds the person when it does not exist\",\"positionals\":[2,2],\"options\":[{\"name\":\"name\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record link plan\",\"summary\":\"point a ticket at superpowers plan tasks (refs.plans, fingerprinted by `plangraph check --stale`); --track JIRA_KEY records the Jira ticket an sp: ticket tracks (an xref); --track-map FILE --id-pattern RE [--epic-pattern RE] [--write] does it in bulk from an id-to-key map file (dry run unless --write)\",\"positionals\":[0,2],\"options\":[{\"name\":\"epic-pattern\",\"type\":\"string\"},{\"name\":\"id-pattern\",\"type\":\"string\"},{\"name\":\"tasks\",\"type\":\"string\"},{\"name\":\"track\",\"type\":\"string\"},{\"name\":\"track-map\",\"type\":\"string\"},{\"name\":\"write\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record link repo\",\"summary\":\"TICKET REPO [--conf N --why T] | --auto: record a touches link between a ticket and a repository\",\"positionals\":[0,2],\"options\":[{\"name\":\"auto\",\"type\":\"boolean\"},{\"name\":\"conf\",\"type\":\"number\"},{\"name\":\"why\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record open-item\",\"summary\":\"open items from findings: compact view, --close/--reopen KEY KIND, --register KEY KIND writes open-items.jsonl at once (no --write needed), --findings FILE|-, --suggest-from-status\",\"positionals\":[0,2],\"options\":[{\"name\":\"at\",\"type\":\"string\"},{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"close\",\"type\":\"boolean\"},{\"name\":\"due\",\"type\":\"integer\"},{\"name\":\"findings\",\"type\":\"string\"},{\"name\":\"me\",\"type\":\"string\"},{\"name\":\"mine\",\"type\":\"boolean\"},{\"name\":\"note\",\"type\":\"string\"},{\"name\":\"owner\",\"type\":\"string\"},{\"name\":\"register\",\"type\":\"boolean\"},{\"name\":\"reopen\",\"type\":\"boolean\"},{\"name\":\"sprint\",\"type\":\"integer\"},{\"name\":\"suggest-from-status\",\"type\":\"boolean\"},{\"name\":\"text\",\"type\":\"string\"},{\"name\":\"write\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record repair\",\"summary\":\"[KEY] [--to P] [--sprint N] [--earlier] [--owner-change] [--slip] [--strict] [--dry-run]: apply a move with its repair and write it to the index (the same arguments as try, which only simulates); --dry-run previews the repair without writing\",\"positionals\":[0,1],\"options\":[{\"name\":\"dry-run\",\"type\":\"boolean\"},{\"name\":\"earlier\",\"type\":\"boolean\"},{\"name\":\"find\",\"type\":\"boolean\"},{\"name\":\"owner-change\",\"type\":\"boolean\"},{\"name\":\"relieve\",\"type\":\"string\"},{\"name\":\"slip\",\"type\":\"boolean\"},{\"name\":\"sprint\",\"type\":\"integer\"},{\"name\":\"strict\",\"type\":\"boolean\"},{\"name\":\"to\",\"type\":\"string\"}],\"writes\":\"index\",\"risk\":\"write\"},{\"name\":\"record schedule tracker\",\"summary\":\"build schedule rows (owner, sprint) from the fetched tracker tickets of the tasks linked with `record link plan --track`: owner from the identity map, sprint from the sprint name; dry run unless --write; --overwrite-owner/--overwrite-sprint change an existing row; --sp fills empty sizes, --status copies the tracker status; --sys SYS limits the tracker system\",\"positionals\":[0,0],\"options\":[{\"name\":\"overwrite-owner\",\"type\":\"boolean\"},{\"name\":\"overwrite-sprint\",\"type\":\"boolean\"},{\"name\":\"sp\",\"type\":\"boolean\"},{\"name\":\"status\",\"type\":\"boolean\"},{\"name\":\"sys\",\"type\":\"string\"},{\"name\":\"write\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record verdict\",\"summary\":\"CRITERION met|partial|missing|unverified [--file F[:L|:A-B]] [--test T] --by REVIEWER [--note TEXT]: record what a reviewer reports about one criterion; --file (F[:LINE|:A-B]; up to 5 values separated by \\\"; \\\" or \\\", \\\", or bare ; or , when no value has a space; a value that names one existing file is that file; same for --test) is required for met and partial only (append-only; met counts after two different reviewers; no model call)\",\"positionals\":[2,2],\"options\":[{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"file\",\"type\":\"string\"},{\"name\":\"note\",\"type\":\"string\"},{\"name\":\"test\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"scenario\",\"summary\":\"--caps 40,60,100 [--end N] [--time SECONDS] [--default-sp epic-median|N] [--first-sprint N] [--seed N]: one solver pass per capacity and one row each (end sprint, owner changes, notes); the plan is not changed (files under cache/scenario/), exit 1 when a capacity is infeasible or misses the target, 3 when the solver is not installed\",\"positionals\":[0,0],\"options\":[{\"name\":\"caps\",\"type\":\"string\"},{\"name\":\"default-sp\",\"type\":\"string\"},{\"name\":\"end\",\"type\":\"integer\"},{\"name\":\"first-sprint\",\"type\":\"integer\"},{\"name\":\"seed\",\"type\":\"integer\"},{\"name\":\"time\",\"type\":\"number\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"setup connect\",\"summary\":\"jira --host H (--jql QUERY | --jql-file FILE) --alias NAME [--email-env E --token-env T] | github --repo OWNER/NAME | confluence --host H --space ID: trust the site, write the alias (host, query, credential NAMES) to your own registry, approve it for this repository and leave only \\\"tenant\\\" (and the reconcile settings) in config.json; one consent, all or nothing\",\"positionals\":[1,1],\"options\":[{\"name\":\"alias\",\"type\":\"string\"},{\"name\":\"consent\",\"type\":\"string\"},{\"name\":\"email-env\",\"type\":\"string\"},{\"name\":\"host\",\"type\":\"string\"},{\"name\":\"jql\",\"type\":\"string\"},{\"name\":\"jql-file\",\"type\":\"string\"},{\"name\":\"repo\",\"type\":\"string\"},{\"name\":\"space\",\"type\":\"string\"},{\"name\":\"token-env\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"setup doctor\",\"summary\":\"data format, node and solver runtime checks (exit 1 on a problem); --integrations lists the companion tools instead\",\"positionals\":[0,0],\"options\":[{\"name\":\"alias\",\"type\":\"string\"},{\"name\":\"consent\",\"type\":\"string\"},{\"name\":\"fix\",\"type\":\"boolean\"},{\"name\":\"integrations\",\"type\":\"boolean\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"setup githooks\",\"summary\":\"[--dry-run] [--pre-commit]: write post-commit, post-merge, post-checkout and post-rewrite scripts (and with --pre-commit a pre-commit check) into .githooks/ and print how to enable them\",\"positionals\":[0,0],\"options\":[{\"name\":\"dry-run\",\"type\":\"boolean\"},{\"name\":\"pre-commit\",\"type\":\"boolean\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"setup harden\",\"summary\":\"[--apply]: print the optional Claude Code hardening block (Edit deny rules, sandbox on, denyWrite on the plangraph config directory and the settings file, plangraph setup trust * excluded) and the one file it targets, <account home>/.claude/settings.json; --apply merges it there behind the approval dialog, with a backup (settings.json.plangraph-backup), mode 0600, refusing a symlink or another user's file; see docs/JIRA.md\",\"positionals\":[0,0],\"options\":[{\"name\":\"apply\",\"type\":\"boolean\"},{\"name\":\"consent\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"setup init\",\"summary\":\"create the plan directory, config, generic learnings and the entity-layout stamp\",\"positionals\":[0,0],\"options\":[],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"setup takeover\",\"summary\":\"[--from STEP] [--skip STEP] [--no-fetch] [--redo]: resumable pipeline (detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, baseline, build, check, map, docs-build, report) with checkpoints in cache/takeover.json (a finished run says so and runs nothing: --from STEP or --redo run again) and a gap report of every unknown plus the questions only the owner can answer\",\"positionals\":[0,0],\"options\":[{\"name\":\"from\",\"type\":\"string\"},{\"name\":\"no-fetch\",\"type\":\"boolean\"},{\"name\":\"redo\",\"type\":\"boolean\"},{\"name\":\"skip\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"setup trust\",\"summary\":\"SYS:TARGET: allow ingest fetch to read this target with your own credentials (github:owner/repo, jira:TENANT, confluence:TENANT/SPACE); recorded outside the work tree (CLAUDE_PLUGIN_DATA or the user config directory), one list per user, keyed by the site\",\"positionals\":[1,1],\"options\":[{\"name\":\"consent\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"setup uninstall\",\"summary\":\"[--yes]: remove what setup init and setup githooks added (unmodified .githooks scripts, the .gitignore lines) and, after confirmation, the local cache and index; never deletes nodes/, events/, runs/, schedules/, config.json or format.json\",\"positionals\":[0,0],\"options\":[{\"name\":\"yes\",\"type\":\"boolean\"}],\"writes\":\"file\",\"risk\":\"destructive\"},{\"name\":\"status\",\"summary\":\"the project; one view with --blockers, --findings [KIND], --sprint N, --person NAME, --ready, --open, --velocity, --rules [--wolf], --identities [--propose] or --line\",\"positionals\":[0,2],\"options\":[{\"name\":\"all\",\"type\":\"boolean\",\"with\":\"--rules\"},{\"name\":\"blockers\",\"type\":\"boolean\"},{\"name\":\"close\",\"type\":\"boolean\"},{\"name\":\"findings\",\"type\":\"boolean\"},{\"name\":\"identities\",\"type\":\"boolean\"},{\"name\":\"jira\",\"type\":\"string\",\"with\":\"--ready\"},{\"name\":\"limit\",\"type\":\"integer\",\"with\":\"--ready\"},{\"name\":\"line\",\"type\":\"boolean\"},{\"name\":\"max\",\"type\":\"string\",\"with\":\"--rules\"},{\"name\":\"me\",\"type\":\"string\",\"with\":\"--open\"},{\"name\":\"mine\",\"type\":\"boolean\",\"with\":\"--open\"},{\"name\":\"open\",\"type\":\"boolean\"},{\"name\":\"person\",\"type\":\"string\"},{\"name\":\"propose\",\"type\":\"boolean\",\"with\":\"--identities\"},{\"name\":\"ready\",\"type\":\"boolean\"},{\"name\":\"register\",\"type\":\"boolean\"},{\"name\":\"reopen\",\"type\":\"boolean\"},{\"name\":\"repo\",\"type\":\"string\",\"with\":\"the project view (no view flag)\"},{\"name\":\"rules\",\"type\":\"boolean\"},{\"name\":\"sprint\",\"type\":\"integer\"},{\"name\":\"suggest-from-status\",\"type\":\"boolean\",\"with\":\"--open\"},{\"name\":\"sys\",\"type\":\"string\",\"with\":\"--identities\"},{\"name\":\"topic\",\"type\":\"string\",\"with\":\"--rules\"},{\"name\":\"velocity\",\"type\":\"boolean\"},{\"name\":\"verdicts\",\"type\":\"boolean\"},{\"name\":\"wolf\",\"type\":\"boolean\",\"with\":\"--rules\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"ticket\",\"summary\":\"KEY [--depth N] [--jira FILE]: everything about one ticket in one call: status and owner, can it start and why, what it needs and what needs it, the longest chain, repos, requirements and decisions\",\"positionals\":[1,1],\"options\":[{\"name\":\"depth\",\"type\":\"integer\"},{\"name\":\"jira\",\"type\":\"string\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"try\",\"summary\":\"dry run of one reassignment or move (exit 1 when unsafe); --relieve NAME --sprint N: fewest moves to get under cap; KEY --find: every valid slot, ranked (both read-only) (dry run only; record repair changes the plan)\",\"positionals\":[0,1],\"options\":[{\"name\":\"earlier\",\"type\":\"boolean\"},{\"name\":\"find\",\"type\":\"boolean\"},{\"name\":\"owner-change\",\"type\":\"boolean\"},{\"name\":\"relieve\",\"type\":\"string\"},{\"name\":\"slip\",\"type\":\"boolean\"},{\"name\":\"sprint\",\"type\":\"integer\"},{\"name\":\"strict\",\"type\":\"boolean\"},{\"name\":\"to\",\"type\":\"string\"}],\"writes\":\"none\",\"risk\":\"read\"}],\"exit\":{\"0\":\"ok\",\"1\":\"negative answer\",\"2\":\"usage or data error\",\"3\":\"environment missing\",\"4\":\"refused\",\"5\":\"internal error\"}},\"fresh\":null,\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"explain\",\"ok\":true,\"exit\":0,\"data\":{\"commands\":[{\"name\":\"census\",\"summary\":\"a role for every file of the repository (last `ingest census`): counts per role and unaccounted files, or one FILE: its role and the criteria, tasks and decisions that name it\",\"positionals\":[0,1],\"options\":[],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"check\",\"summary\":\"is the plan sound: handoff rule, capacity, loops (default); --independent verifier, --drift against the tracker cache (--code: against merged code), --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --all\",\"positionals\":[0,1],\"options\":[{\"name\":\"all\",\"type\":\"boolean\"},{\"name\":\"code\",\"type\":\"boolean\"},{\"name\":\"docs\",\"type\":\"boolean\"},{\"name\":\"drift\",\"type\":\"boolean\"},{\"name\":\"enforce-min\",\"type\":\"boolean\",\"with\":\"--independent\"},{\"name\":\"full\",\"type\":\"boolean\",\"with\":\"--stale\"},{\"name\":\"impact\",\"type\":\"boolean\",\"with\":\"--stale\"},{\"name\":\"independent\",\"type\":\"boolean\"},{\"name\":\"jira\",\"type\":\"string\",\"with\":\"--stale\"},{\"name\":\"list\",\"type\":\"boolean\",\"with\":\"--stale\"},{\"name\":\"quiet\",\"type\":\"boolean\"},{\"name\":\"ref\",\"type\":\"string\",\"with\":\"--stale\"},{\"name\":\"stale\",\"type\":\"boolean\"},{\"name\":\"strict\",\"type\":\"boolean\",\"with\":\"--independent\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"docs\",\"summary\":\"list | check [--ci] | export ID: generated documents; check prints one line per generator and exits 1 when a region is stale, edited or missing (--ci: one line per region, edited ones do not fail); export gives neutral blocks for a mirror\",\"positionals\":[0,2],\"options\":[{\"name\":\"ci\",\"type\":\"boolean\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"docs build\",\"summary\":\"[ID...] [--force | --auto] [--commit-ready]: write the generated documents to docs.out (or docs.commit_out); a hand edit inside a region is refused unless --force; --auto [--quiet] only rebuilds stale documents that exist and keeps hand edits\",\"positionals\":[0,null],\"options\":[{\"name\":\"auto\",\"type\":\"boolean\"},{\"name\":\"commit-ready\",\"type\":\"boolean\"},{\"name\":\"force\",\"type\":\"boolean\"},{\"name\":\"quiet\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"docs report\",\"summary\":\"[--audience client] [--out DIR] [--jira FILE --as-of DATE]: write report.md and report.html (deterministic; sprint load, can-start, blockers, chain), or with --audience client the one-page client-report.md (summary, timeline, done, next, scope changes, decisions needed; no keys, no fence markers); --out creates DIR inside the repository; publishing is separate\",\"positionals\":[0,0],\"options\":[{\"name\":\"as-of\",\"type\":\"string\"},{\"name\":\"audience\",\"type\":\"string\"},{\"name\":\"jira\",\"type\":\"string\"},{\"name\":\"out\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"explain\",\"summary\":\"[COMMAND]: what each command does (one to three words, for example `flow done`): options, arguments, what it writes, exit codes (from the registry)\",\"positionals\":[0,3],\"options\":[],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"flow\",\"summary\":\"next [--by PERSON | --for PERSON] [--limit N (default 20)] | brief KEY [-v] | status [--req ID] | actions: ready tasks, the task brief, requirement traceability, tracker actions (read-only); the subcommands claim, progress, done and link write (see explain flow claim)\",\"positionals\":[1,2],\"options\":[{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"for\",\"type\":\"string\"},{\"name\":\"limit\",\"type\":\"integer\"},{\"name\":\"req\",\"type\":\"string\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"flow claim\",\"summary\":\"KEY [--by WHO] [--force]: claim a task; refused with exit 2 when another actor holds it unless --force (actor: --by, else the git user name hashed to a short id)\",\"positionals\":[1,1],\"options\":[{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"force\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"flow done\",\"summary\":\"KEY --evidence K:V ... [--note T] [--by WHO] [--force]: mark a task done; exit 2 without evidence or when another actor holds the task (unless --force)\",\"positionals\":[1,1],\"options\":[{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"evidence\",\"type\":\"string\"},{\"name\":\"force\",\"type\":\"boolean\"},{\"name\":\"note\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"flow link\",\"summary\":\"TASK SYS XID: record the tracker ticket made for a plan task as one xref (idempotent)\",\"positionals\":[3,3],\"options\":[],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"flow progress\",\"summary\":\"KEY --to STATE [--evidence K:V] [--note T] [--by WHO] [--force]: move a task to a state; an illegal transition, a task held by another actor (unless --force) or an unknown task exits 2\",\"positionals\":[1,1],\"options\":[{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"evidence\",\"type\":\"string\"},{\"name\":\"force\",\"type\":\"boolean\"},{\"name\":\"note\",\"type\":\"string\"},{\"name\":\"to\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"forecast\",\"summary\":\"honest delivery forecast from history (low confidence from one finished sprint); --velocity LO,HI forecasts from a pace you give; --risk runs the Monte Carlo risk simulation; --by module gives the ETA of every product module and the project ETA as the slowest\",\"positionals\":[0,0],\"options\":[{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"limit\",\"type\":\"integer\",\"with\":\"--risk\"},{\"name\":\"risk\",\"type\":\"boolean\"},{\"name\":\"runs\",\"type\":\"integer\",\"with\":\"--risk\"},{\"name\":\"seed\",\"type\":\"integer\"},{\"name\":\"sigma\",\"type\":\"number\",\"with\":\"--risk\"},{\"name\":\"velocity\",\"type\":\"string\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"graph\",\"summary\":\"KEY [--rel R,..] [--depth N] [--reverse] [--type T] [--format text|mermaid|dot]: nodes reachable from a key (id or pg: URI) with their relation path; current schedule version only\",\"positionals\":[1,1],\"options\":[{\"name\":\"depth\",\"type\":\"integer\"},{\"name\":\"format\",\"type\":\"string\"},{\"name\":\"rel\",\"type\":\"string\"},{\"name\":\"reverse\",\"type\":\"boolean\"},{\"name\":\"type\",\"type\":\"string\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"ingest\",\"summary\":\"git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...] [--as decisions-list|adr]: decision nodes from ADRs (--as overrides the content test that tells a decisions-made list from an ADR); requirements DOC [DOC...] [--prune]: requirement nodes from documents; registers FILE...: open items and affects links from decision register tables; trace [--dry-run] [--strict] (the only dry run of ingest; --strict exits 1 on UNRESOLVED, AMBIGUOUS, DROPPED_REF, MIXED_REF or SPEC_UNKNOWN): satisfies links from plan task coverage to requirement criteria; census: a role for every file of the repository (spec, plan, code, test, config, generated, vendored, ...), counts per role and `unaccounted: N`, stored in the derived cache cache/census.json; errata FILE...: one conflict finding per errata row (E1 | spec line | correction) plus unresolved candidates; rules FILE...: cross-cutting rule requirements (RULE-n); docs also reads decisions-made lists (K1, D3); history-reqs [CRITERION [--spec STEM]] [--since DAYS]: revisions of every criterion from git history of the spec files into cache/req-history.json (added, reworded, moved, renumbered, removed), or one criterion's table\",\"positionals\":[0,null],\"options\":[{\"name\":\"as\",\"type\":\"string\"},{\"name\":\"dry-run\",\"type\":\"boolean\",\"with\":\"trace\"},{\"name\":\"full\",\"type\":\"boolean\"},{\"name\":\"prune\",\"type\":\"boolean\"},{\"name\":\"repo\",\"type\":\"string\"},{\"name\":\"since\",\"type\":\"integer\"},{\"name\":\"spec\",\"type\":\"string\"},{\"name\":\"strict\",\"type\":\"boolean\",\"with\":\"trace\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"ingest drop\",\"summary\":\"--sys jira:ALIAS [--dry-run]: forget the cached rows and fetch cursor of one Jira alias label (a leftover label that holds the same issues twice); the alias jira.tenant names is refused\",\"positionals\":[0,0],\"options\":[{\"name\":\"dry-run\",\"type\":\"boolean\"},{\"name\":\"sys\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"ingest fetch\",\"summary\":\"[--sys jira|github|confluence] [--full] [--strict]: read-only fetch of the trusted targets in config.json into the git-ignored cache (0600) with cursors; untrusted targets are refused with the `plangraph setup trust` line; --strict exits 1 on a failed fetch\",\"positionals\":[0,0],\"options\":[{\"name\":\"full\",\"type\":\"boolean\"},{\"name\":\"strict\",\"type\":\"boolean\"},{\"name\":\"sys\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"ingest jira import\",\"summary\":\"merge issue JSON fetched elsewhere into a snapshot (no credentials, no network)\",\"positionals\":[0,null],\"options\":[{\"name\":\"out\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"ingest jira pull\",\"summary\":\"read-only Jira snapshot (delta by default; credentials from env, 1Password or keychain)\",\"positionals\":[0,0],\"options\":[{\"name\":\"full\",\"type\":\"boolean\"},{\"name\":\"out\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"ingest jira text\",\"summary\":\"full description and comments of tickets as text files (read-only)\",\"positionals\":[0,null],\"options\":[{\"name\":\"from-json\",\"type\":\"string\"},{\"name\":\"out\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"ingest modules\",\"summary\":\"derive product modules from manifests, CODEOWNERS and directories\",\"positionals\":[0,0],\"options\":[{\"name\":\"cochange\",\"type\":\"boolean\"},{\"name\":\"dry-run\",\"type\":\"boolean\"},{\"name\":\"repo\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"ingest plan\",\"summary\":\"superpowers plan + ledger -> tickets, edges, findings, refs (read-only on superpowers files)\",\"positionals\":[0,1],\"options\":[{\"name\":\"ledger\",\"type\":\"string\"},{\"name\":\"owner\",\"type\":\"string\"},{\"name\":\"reassign\",\"type\":\"boolean\"},{\"name\":\"renumber\",\"type\":\"string\"},{\"name\":\"sprint\",\"type\":\"string\"},{\"name\":\"was\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"ingest repos\",\"summary\":\"[PATH] [--all] [--check] [--id NAME]: derive repos.jsonl rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); --check exits 1 on drift\",\"positionals\":[0,1],\"options\":[{\"name\":\"all\",\"type\":\"boolean\"},{\"name\":\"check\",\"type\":\"boolean\"},{\"name\":\"id\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"ingest saved\",\"summary\":\"--sys jira|sp|generic|github FILE... [--tenant ALIAS] [--ledger FILE] [--source LABEL (generic: required)] [--allow-duplicate]: saved tool output to observations in the git-ignored cache (advisory; never writes plan files)\",\"positionals\":[0,null],\"options\":[{\"name\":\"allow-duplicate\",\"type\":\"boolean\"},{\"name\":\"ledger\",\"type\":\"string\"},{\"name\":\"source\",\"type\":\"string\"},{\"name\":\"sys\",\"type\":\"string\"},{\"name\":\"tenant\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"maintain bootstrap\",\"summary\":\"[--dry-run]: build the local git-ignored graph of a new project (hook)\",\"positionals\":[0,0],\"options\":[{\"name\":\"dry-run\",\"type\":\"boolean\"},{\"name\":\"hook-json\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"maintain build\",\"summary\":\"text -> index (atomic; stores the source fingerprint)\",\"positionals\":[0,0],\"options\":[],\"writes\":\"index\",\"risk\":\"write\"},{\"name\":\"maintain card\",\"summary\":\"short plan summary for a session start\",\"positionals\":[0,0],\"options\":[{\"name\":\"fast\",\"type\":\"boolean\"},{\"name\":\"hook-json\",\"type\":\"string\"},{\"name\":\"line\",\"type\":\"boolean\"},{\"name\":\"refresh\",\"type\":\"boolean\"},{\"name\":\"write\",\"type\":\"boolean\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"maintain compact\",\"summary\":\"compact [--ci] [--dropped]: merge sealed months of events and runs and collapse the fingerprint files (CI on the default branch only); --dropped alone removes dropped requirements whose source is in the plan's cache (run by hand)\",\"positionals\":[0,0],\"options\":[{\"name\":\"ci\",\"type\":\"boolean\"},{\"name\":\"dropped\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"maintain consent-hook\",\"summary\":\"PreToolUse hook: reads the hook JSON on stdin; asks the person (Claude Code permission dialog) before trust is granted, an alias approved, a site connected or a trust file written; denies when the permission mode cannot ask\",\"positionals\":[0,0],\"options\":[],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"maintain export\",\"summary\":\"index -> canonical text (stable order, diffable); --dry-run counts the rows each kind would rewrite and writes nothing\",\"positionals\":[0,0],\"options\":[{\"name\":\"dry-run\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"maintain fmt\",\"summary\":\"rewrite every non-canonical entity file (nodes/**/*.pg) into canonical form; a damaged file is left alone\",\"positionals\":[0,0],\"options\":[],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"maintain hook\",\"summary\":\"UserPromptSubmit and PostToolUse hook: prompt facts only when the prompt asks about the plan, refresh after git or plan edits; silent, exit 0\",\"positionals\":[0,0],\"options\":[],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"maintain refresh\",\"summary\":\"[--fast] [--budget SECONDS] [--quiet] [--max-age SECONDS | --if-changed]: rebuild a stale index, fetch trusted targets (not with --fast), refresh the git-ignored live documents; silent, never fails with --quiet\",\"positionals\":[0,0],\"options\":[{\"name\":\"budget\",\"type\":\"integer\"},{\"name\":\"fast\",\"type\":\"boolean\"},{\"name\":\"if-changed\",\"type\":\"boolean\"},{\"name\":\"max-age\",\"type\":\"integer\"},{\"name\":\"quiet\",\"type\":\"boolean\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"maintain resolve\",\"summary\":\"union-resolve merge conflicts in entity files when every hunk holds only collection-field lines (links, xrefs, ...); a scalar conflict is reported, exit 1\",\"positionals\":[0,0],\"options\":[],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"maintain schedule\",\"summary\":\"FILE PREV [--meta FILE] [--reason TEXT]: verify the schedule FILE (handoff, placement, partial meta), keep the current plan under the archive name PREV, load FILE, save the text, print what moved\",\"positionals\":[0,2],\"options\":[{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"meta\",\"type\":\"string\"},{\"name\":\"reason\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"maintain units\",\"summary\":\"audit units (bundles plus input lists) for agents; --bundle prints one ticket per section instead\",\"positionals\":[0,null],\"options\":[{\"name\":\"bundle\",\"type\":\"boolean\"},{\"name\":\"full\",\"type\":\"boolean\"},{\"name\":\"jira\",\"type\":\"string\"},{\"name\":\"keys\",\"type\":\"string\"},{\"name\":\"keys-file\",\"type\":\"string\"},{\"name\":\"open-producers\",\"type\":\"boolean\"},{\"name\":\"out\",\"type\":\"string\"},{\"name\":\"ref\",\"type\":\"string\"},{\"name\":\"size\",\"type\":\"integer\"},{\"name\":\"stale\",\"type\":\"boolean\"},{\"name\":\"text\",\"type\":\"string\"},{\"name\":\"tokens-per-unit\",\"type\":\"integer\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"record audit\",\"summary\":\"DIR [--edges] [--dry-run]: load the final verdict (READY, BLOCKED, EXTERNAL, UNSURE) of every ticket audited by `maintain units` agents; the re-verify file wins; --edges also records each blocker an audit named as a needs edge\",\"positionals\":[1,1],\"options\":[{\"name\":\"dry-run\",\"type\":\"boolean\"},{\"name\":\"edges\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record capacity\",\"summary\":\"PERSON --sprint N[-M] --cap POINTS [--note TEXT]: time off or a partial sprint, one capacity row per sprint (a row only lowers the cap); adds the person when missing\",\"positionals\":[1,1],\"options\":[{\"name\":\"cap\",\"type\":\"number\"},{\"name\":\"note\",\"type\":\"string\"},{\"name\":\"sprint\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record drop\",\"summary\":\"KEY|EPIC --reason TEXT [--dry-run] [--by WHO]: remove scope (a ticket, or every open ticket of an epic) without breaking the graph: links and node files stay, the ticket leaves the plan, the schedule keeps the old plan as before-drop-DATE; done tickets are never dropped; KEY|EPIC --undo restores them with their owner and sprint\",\"positionals\":[1,1],\"options\":[{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"dry-run\",\"type\":\"boolean\"},{\"name\":\"reason\",\"type\":\"string\"},{\"name\":\"undo\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record fingerprints\",\"summary\":\"record fresh input fingerprints in refs.jsonl (all tickets, or the keys given); --reqs: only the criteria stamp on rows without one; --from-cache: tracker cache statuses into the snapshot\",\"positionals\":[0,null],\"options\":[{\"name\":\"from-cache\",\"type\":\"boolean\"},{\"name\":\"full\",\"type\":\"boolean\"},{\"name\":\"jira\",\"type\":\"string\"},{\"name\":\"ref\",\"type\":\"string\"},{\"name\":\"reqs\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record history\",\"summary\":\"derive history.jsonl rows (planned, done points) for completed sprints from the fetched tracker sprints and the flow done events, the forecast input; dry run unless --write; an existing sprint row is kept unless --overwrite; --from tracker|flow limits the source; --tracker-sprint ID (repeatable) keeps only those tracker sprints, for a number two boards share\",\"positionals\":[0,0],\"options\":[{\"name\":\"from\",\"type\":\"string\"},{\"name\":\"overwrite\",\"type\":\"boolean\"},{\"name\":\"tracker-sprint\",\"type\":\"string\"},{\"name\":\"write\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record learning\",\"summary\":\"copy ONE repo rule from .wolf/cerebrum.md into learnings.jsonl\",\"positionals\":[0,0],\"options\":[{\"name\":\"from-wolf\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record link needs\",\"summary\":\"--from-tracker [--write]: record the tracker's \\\"A blocks B\\\" links the plan lacks as plan edges (B needs A, kind tracker_blocks); a dry run unless --write\",\"positionals\":[0,0],\"options\":[{\"name\":\"from-tracker\",\"type\":\"boolean\"},{\"name\":\"write\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record link person\",\"summary\":\"REF PERSON [--name NAME]: map a tracker or git ref to a plan person in the local cache/identities.json (0600, never committed); --name adds the person when it does not exist\",\"positionals\":[2,2],\"options\":[{\"name\":\"name\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record link plan\",\"summary\":\"point a ticket at superpowers plan tasks (refs.plans, fingerprinted by `plangraph check --stale`); --track JIRA_KEY records the Jira ticket an sp: ticket tracks (an xref); --track-map FILE --id-pattern RE [--epic-pattern RE] [--write] does it in bulk from an id-to-key map file (dry run unless --write)\",\"positionals\":[0,2],\"options\":[{\"name\":\"epic-pattern\",\"type\":\"string\"},{\"name\":\"id-pattern\",\"type\":\"string\"},{\"name\":\"tasks\",\"type\":\"string\"},{\"name\":\"track\",\"type\":\"string\"},{\"name\":\"track-map\",\"type\":\"string\"},{\"name\":\"write\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record link repo\",\"summary\":\"TICKET REPO [--conf N --why T] | --auto: record a touches link between a ticket and a repository\",\"positionals\":[0,2],\"options\":[{\"name\":\"auto\",\"type\":\"boolean\"},{\"name\":\"conf\",\"type\":\"number\"},{\"name\":\"why\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record node\",\"summary\":\"TYPE ID [--set k=v ...] [--link REL=TARGET ...]: create or update an extension node (x-<sys>.<kind>) with fields and links; TARGET is a ticket key or a pg: URI\",\"positionals\":[2,2],\"options\":[{\"name\":\"link\",\"type\":\"string\"},{\"name\":\"set\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record open-item\",\"summary\":\"open items from findings: compact view, --close/--reopen KEY KIND, --register KEY KIND writes open-items.jsonl at once (no --write needed), --findings FILE|-, --suggest-from-status\",\"positionals\":[0,2],\"options\":[{\"name\":\"at\",\"type\":\"string\"},{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"close\",\"type\":\"boolean\"},{\"name\":\"due\",\"type\":\"integer\"},{\"name\":\"findings\",\"type\":\"string\"},{\"name\":\"me\",\"type\":\"string\"},{\"name\":\"mine\",\"type\":\"boolean\"},{\"name\":\"note\",\"type\":\"string\"},{\"name\":\"owner\",\"type\":\"string\"},{\"name\":\"register\",\"type\":\"boolean\"},{\"name\":\"reopen\",\"type\":\"boolean\"},{\"name\":\"sprint\",\"type\":\"integer\"},{\"name\":\"suggest-from-status\",\"type\":\"boolean\"},{\"name\":\"text\",\"type\":\"string\"},{\"name\":\"write\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record rename\",\"summary\":\"OLD NEW [--dry-run]: rename a ticket, or a plan (sp:SLUG renames its tasks too), in every place the key is stored; the old key still resolves (an alias xref)\",\"positionals\":[2,2],\"options\":[{\"name\":\"dry-run\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record repair\",\"summary\":\"[KEY] [--to P] [--sprint N] [--earlier] [--owner-change] [--slip] [--strict] [--reason TEXT] [--by WHO] [--dry-run] | --relieve NAME --sprint N [--earlier] [--owner-change] [--dry-run]: apply a move with its repair, or every move that brings one person-sprint under its cap, and save the plan as text (the same arguments as try, which only simulates); --dry-run previews without writing\",\"positionals\":[0,1],\"options\":[{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"dry-run\",\"type\":\"boolean\"},{\"name\":\"earlier\",\"type\":\"boolean\"},{\"name\":\"find\",\"type\":\"boolean\"},{\"name\":\"owner-change\",\"type\":\"boolean\"},{\"name\":\"reason\",\"type\":\"string\"},{\"name\":\"relieve\",\"type\":\"string\"},{\"name\":\"slip\",\"type\":\"boolean\"},{\"name\":\"sprint\",\"type\":\"integer\"},{\"name\":\"strict\",\"type\":\"boolean\"},{\"name\":\"to\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record schedule tracker\",\"summary\":\"build schedule rows (owner, sprint) from the fetched tracker tickets of the tasks linked with `record link plan --track`: owner from the identity map, sprint from the sprint name; dry run unless --write; --overwrite-owner/--overwrite-sprint change an existing row; --sp fills empty sizes, --status copies the tracker status; --sys SYS limits the tracker system\",\"positionals\":[0,0],\"options\":[{\"name\":\"overwrite-owner\",\"type\":\"boolean\"},{\"name\":\"overwrite-sprint\",\"type\":\"boolean\"},{\"name\":\"sp\",\"type\":\"boolean\"},{\"name\":\"status\",\"type\":\"boolean\"},{\"name\":\"sys\",\"type\":\"string\"},{\"name\":\"write\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record size\",\"summary\":\"FILE [--dry-run]: give story points to tickets that have none, from a JSON object {KEY: points}; a ticket that already has points is never changed\",\"positionals\":[1,1],\"options\":[{\"name\":\"dry-run\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record sprint\",\"summary\":\"N [--start DATE --end DATE] [--state closed|active|future]: write one sprint row (dates as YYYY-MM-DD, both or neither); `check` and `try` then treat a closed sprint as over, `current` names the active one\",\"positionals\":[1,1],\"options\":[{\"name\":\"end\",\"type\":\"string\"},{\"name\":\"start\",\"type\":\"string\"},{\"name\":\"state\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"record verdict\",\"summary\":\"CRITERION met|partial|missing|unverified [--file F[:L|:A-B]] [--test T] --by REVIEWER [--note TEXT]: record what a reviewer reports about one criterion; --file (F[:LINE|:A-B]; up to 5 values separated by \\\"; \\\" or \\\", \\\", or bare ; or , when no value has a space; a value that names one existing file is that file; same for --test) is required for met and partial only (append-only; met counts after two different reviewers; no model call)\",\"positionals\":[2,2],\"options\":[{\"name\":\"by\",\"type\":\"string\"},{\"name\":\"file\",\"type\":\"string\"},{\"name\":\"note\",\"type\":\"string\"},{\"name\":\"test\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"scenario\",\"summary\":\"--caps 40,60 | --caps \\\"a=300,b=280;a=260\\\" | --scale 0.8,1 | --without PERSON | --drop-epic KEY [--end N] [--time S] [--default-sp epic-median|N] [--first-sprint N] [--seed N]: one solver pass per row, plan unchanged (files under cache/scenario/); exit 1 when a row is infeasible or misses the target, 3 without the solver\",\"positionals\":[0,0],\"options\":[{\"name\":\"caps\",\"type\":\"string\"},{\"name\":\"default-sp\",\"type\":\"string\"},{\"name\":\"drop-epic\",\"type\":\"string\"},{\"name\":\"end\",\"type\":\"integer\"},{\"name\":\"first-sprint\",\"type\":\"integer\"},{\"name\":\"scale\",\"type\":\"string\"},{\"name\":\"seed\",\"type\":\"integer\"},{\"name\":\"time\",\"type\":\"number\"},{\"name\":\"without\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"setup connect\",\"summary\":\"jira --host H (--jql QUERY | --jql-file FILE) --alias NAME [--email-env E --token-env T] | github --repo OWNER/NAME | confluence --host H --space ID: trust the site, write the alias (host, query, credential NAMES) to your own registry, approve it for this repository and leave only \\\"tenant\\\" (and the reconcile settings) in config.json; one consent, all or nothing\",\"positionals\":[1,1],\"options\":[{\"name\":\"alias\",\"type\":\"string\"},{\"name\":\"consent\",\"type\":\"string\"},{\"name\":\"email-env\",\"type\":\"string\"},{\"name\":\"host\",\"type\":\"string\"},{\"name\":\"jql\",\"type\":\"string\"},{\"name\":\"jql-file\",\"type\":\"string\"},{\"name\":\"repo\",\"type\":\"string\"},{\"name\":\"space\",\"type\":\"string\"},{\"name\":\"token-env\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"setup doctor\",\"summary\":\"data format, node and solver runtime checks (exit 1 on a problem); --integrations lists the companion tools instead\",\"positionals\":[0,0],\"options\":[{\"name\":\"alias\",\"type\":\"string\"},{\"name\":\"consent\",\"type\":\"string\"},{\"name\":\"fix\",\"type\":\"boolean\"},{\"name\":\"integrations\",\"type\":\"boolean\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"setup githooks\",\"summary\":\"[--dry-run] [--pre-commit]: write post-commit, post-merge, post-checkout and post-rewrite scripts (and with --pre-commit a pre-commit check) into .githooks/ and print how to enable them\",\"positionals\":[0,0],\"options\":[{\"name\":\"dry-run\",\"type\":\"boolean\"},{\"name\":\"pre-commit\",\"type\":\"boolean\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"setup harden\",\"summary\":\"[--apply]: print the optional Claude Code hardening block (Edit deny rules, sandbox on, denyWrite on the plangraph config directory and the settings file, plangraph setup trust * excluded) and the one file it targets, <account home>/.claude/settings.json; --apply merges it there behind the approval dialog, with a backup (settings.json.plangraph-backup), mode 0600, refusing a symlink or another user's file; see docs/JIRA.md\",\"positionals\":[0,0],\"options\":[{\"name\":\"apply\",\"type\":\"boolean\"},{\"name\":\"consent\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"setup init\",\"summary\":\"[--agents [FILE]]: create the graph directory, config, generic learnings and the entity-layout stamp; --agents also writes the plan-question steer into AGENTS.md (or FILE) between plangraph markers\",\"positionals\":[0,1],\"options\":[{\"name\":\"agents\",\"type\":\"boolean\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"setup takeover\",\"summary\":\"[--from STEP] [--skip STEP] [--no-fetch] [--redo]: resumable pipeline (detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, baseline, build, check, map, docs-build, report) with checkpoints in cache/takeover.json (a finished run says so and runs nothing: --from STEP or --redo run again) and a gap report of every unknown plus the questions only the owner can answer\",\"positionals\":[0,0],\"options\":[{\"name\":\"from\",\"type\":\"string\"},{\"name\":\"no-fetch\",\"type\":\"boolean\"},{\"name\":\"redo\",\"type\":\"boolean\"},{\"name\":\"skip\",\"type\":\"string\"}],\"writes\":\"text\",\"risk\":\"write\"},{\"name\":\"setup trust\",\"summary\":\"SYS:TARGET: allow ingest fetch to read this target with your own credentials (github:owner/repo, jira:TENANT, confluence:TENANT/SPACE); recorded outside the work tree (CLAUDE_PLUGIN_DATA or the user config directory), one list per user, keyed by the site\",\"positionals\":[1,1],\"options\":[{\"name\":\"consent\",\"type\":\"string\"}],\"writes\":\"file\",\"risk\":\"write\"},{\"name\":\"setup uninstall\",\"summary\":\"[--yes]: remove what setup init and setup githooks added (unmodified .githooks scripts, the .gitignore lines) and, after confirmation, the local cache and index; never deletes nodes/, events/, runs/, schedules/, config.json or format.json\",\"positionals\":[0,0],\"options\":[{\"name\":\"yes\",\"type\":\"boolean\"}],\"writes\":\"file\",\"risk\":\"destructive\"},{\"name\":\"status\",\"summary\":\"the project; one view with --blockers [--person P] [--sprint N|all] [--limit N], --findings [KIND], --sprint N, --person NAME [--sprint N], --ready, --open, --velocity, --rules [--wolf], --identities [--propose], --line, --today [--person P], --sprint N --review (commitment, done, added, carried over, say/do), --changes [--since NAME|DATE] [--tracker|--plain] (what the last re-plan changed), --versions (the schedule versions: name, date, author, reason), --modules [--limit N] (percent done per product module), --module ID (the brief of one module) or --portfolio [ALIAS...] (aggregate numbers per listed project)\",\"positionals\":[0,20],\"options\":[{\"name\":\"all\",\"type\":\"boolean\",\"with\":\"--rules\"},{\"name\":\"blockers\",\"type\":\"boolean\"},{\"name\":\"changes\",\"type\":\"boolean\"},{\"name\":\"close\",\"type\":\"boolean\"},{\"name\":\"findings\",\"type\":\"boolean\"},{\"name\":\"identities\",\"type\":\"boolean\"},{\"name\":\"jira\",\"type\":\"string\",\"with\":\"--ready\"},{\"name\":\"limit\",\"type\":\"integer\",\"with\":\"--ready\"},{\"name\":\"line\",\"type\":\"boolean\"},{\"name\":\"max\",\"type\":\"string\",\"with\":\"--rules\"},{\"name\":\"me\",\"type\":\"string\",\"with\":\"--open\"},{\"name\":\"mine\",\"type\":\"boolean\",\"with\":\"--open\"},{\"name\":\"module\",\"type\":\"string\"},{\"name\":\"modules\",\"type\":\"boolean\"},{\"name\":\"open\",\"type\":\"boolean\"},{\"name\":\"person\",\"type\":\"string\"},{\"name\":\"plain\",\"type\":\"boolean\",\"with\":\"--changes\"},{\"name\":\"portfolio\",\"type\":\"boolean\"},{\"name\":\"propose\",\"type\":\"boolean\",\"with\":\"--identities\"},{\"name\":\"ready\",\"type\":\"boolean\"},{\"name\":\"register\",\"type\":\"boolean\"},{\"name\":\"reopen\",\"type\":\"boolean\"},{\"name\":\"repo\",\"type\":\"string\",\"with\":\"the project view (no view flag)\"},{\"name\":\"review\",\"type\":\"boolean\"},{\"name\":\"rules\",\"type\":\"boolean\"},{\"name\":\"since\",\"type\":\"string\",\"with\":\"--changes\"},{\"name\":\"sprint\",\"type\":\"integer\"},{\"name\":\"suggest-from-status\",\"type\":\"boolean\",\"with\":\"--open\"},{\"name\":\"sys\",\"type\":\"string\",\"with\":\"--identities\"},{\"name\":\"today\",\"type\":\"boolean\"},{\"name\":\"topic\",\"type\":\"string\",\"with\":\"--rules\"},{\"name\":\"tracker\",\"type\":\"boolean\",\"with\":\"--changes\"},{\"name\":\"velocity\",\"type\":\"boolean\"},{\"name\":\"verdicts\",\"type\":\"boolean\"},{\"name\":\"versions\",\"type\":\"boolean\"},{\"name\":\"wolf\",\"type\":\"boolean\",\"with\":\"--rules\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"ticket\",\"summary\":\"KEY [--depth N] [--jira FILE]: everything about one ticket in one call: status and owner, can it start and why, what it needs and what needs it, the longest chain, repos, requirements and decisions\",\"positionals\":[1,1],\"options\":[{\"name\":\"depth\",\"type\":\"integer\"},{\"name\":\"jira\",\"type\":\"string\"}],\"writes\":\"none\",\"risk\":\"read\"},{\"name\":\"try\",\"summary\":\"dry run of one reassignment or move (exit 1 when unsafe); --relieve NAME --sprint N: fewest moves to get under cap; KEY --find: every valid slot, ranked (both read-only) (dry run only; record repair changes the plan)\",\"positionals\":[0,1],\"options\":[{\"name\":\"earlier\",\"type\":\"boolean\"},{\"name\":\"find\",\"type\":\"boolean\"},{\"name\":\"owner-change\",\"type\":\"boolean\"},{\"name\":\"relieve\",\"type\":\"string\"},{\"name\":\"slip\",\"type\":\"boolean\"},{\"name\":\"sprint\",\"type\":\"integer\"},{\"name\":\"strict\",\"type\":\"boolean\"},{\"name\":\"to\",\"type\":\"string\"}],\"writes\":\"none\",\"risk\":\"read\"}],\"exit\":{\"0\":\"ok\",\"1\":\"negative answer\",\"2\":\"usage or data error\",\"3\":\"environment missing\",\"4\":\"refused\",\"5\":\"internal error\"}},\"fresh\":null,\"next\":[]}"
    ],
    "err": []
   },
@@ -810,7 +810,7 @@
   "try T-3 --sprint 4 --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"try\",\"ok\":false,\"exit\":1,\"data\":{\"key\":\"T-3\",\"ok\":false,\"to\":{\"owner\":\"Cleo\",\"sprint\":4},\"reasons\":[{\"code\":\"STARTED\",\"key\":\"T-3\",\"detail\":\"status Done\",\"fix\":\"reopen first or leave it\"}],\"more\":0,\"ripple\":1,\"suggestion\":null},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-3 -v\"]}"
+    "{\"v\":2,\"cmd\":\"try\",\"ok\":false,\"exit\":1,\"data\":{\"key\":\"T-3\",\"ok\":false,\"to\":{\"owner\":\"Cleo\",\"sprint\":4},\"reasons\":[{\"code\":\"STARTED\",\"key\":\"T-3\",\"detail\":\"status Done\",\"fix\":\"reopen first or leave it\"}],\"more\":0,\"ripple\":1,\"suggestion\":null},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[\"plangraph ticket T-3 -v\"]}"
    ],
    "err": []
   },
@@ -831,7 +831,7 @@
   "try T-3 --to Ben --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"try\",\"ok\":false,\"exit\":1,\"data\":{\"key\":\"T-3\",\"ok\":false,\"to\":{\"owner\":\"Ben\",\"sprint\":1},\"reasons\":[{\"code\":\"STARTED\",\"key\":\"T-3\",\"detail\":\"status Done\",\"fix\":\"reopen first or leave it\"},{\"code\":\"CAPACITY\",\"key\":\"Ben S1\",\"detail\":\"11/8\",\"fix\":\"Ben has room in S2\"}],\"more\":0,\"ripple\":1,\"suggestion\":null},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-3 -v\"]}"
+    "{\"v\":2,\"cmd\":\"try\",\"ok\":false,\"exit\":1,\"data\":{\"key\":\"T-3\",\"ok\":false,\"to\":{\"owner\":\"Ben\",\"sprint\":1},\"reasons\":[{\"code\":\"STARTED\",\"key\":\"T-3\",\"detail\":\"status Done\",\"fix\":\"reopen first or leave it\"},{\"code\":\"CAPACITY\",\"key\":\"Ben S1\",\"detail\":\"11/8\",\"fix\":\"Ben has room in S2\"}],\"more\":0,\"ripple\":1,\"suggestion\":null},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[\"plangraph ticket T-3 -v\"]}"
    ],
    "err": []
   },
@@ -852,7 +852,7 @@
   "try T-3 --sprint 1 --earlier --owner-change --slip --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"try\",\"ok\":false,\"exit\":1,\"data\":{\"key\":\"T-3\",\"ok\":false,\"to\":null,\"reasons\":[{\"code\":\"SAME_SLOT\",\"key\":\"T-3\",\"detail\":\"already Cleo S1\",\"fix\":\"nothing to do\"}],\"more\":0,\"ripple\":0,\"suggestion\":null},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[\"plangraph ticket T-3 -v\"]}"
+    "{\"v\":2,\"cmd\":\"try\",\"ok\":false,\"exit\":1,\"data\":{\"key\":\"T-3\",\"ok\":false,\"to\":null,\"reasons\":[{\"code\":\"SAME_SLOT\",\"key\":\"T-3\",\"detail\":\"already Cleo S1\",\"fix\":\"nothing to do\"}],\"more\":0,\"ripple\":0,\"suggestion\":null},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[\"plangraph ticket T-3 -v\"]}"
    ],
    "err": []
   },
@@ -885,63 +885,63 @@
   "status --open": {
    "code": 0,
    "out": [
-    "open items: 2 (due S1: 2)\n<untrusted src=\"open-items\" n=\"9d3cf589\" len=\"72\">\n- T-2 risk S1 Ana: needs a decision\n- T-3 question S1 Cleo: who owns it?\n</untrusted>"
+    "open items: 2 (due S1: 2)\n<untrusted src=\"open-items\" n=\"<N>\" len=\"72\">\n- T-2 risk S1 Ana: needs a decision\n- T-3 question S1 Cleo: who owns it?\n</untrusted>"
    ],
    "err": []
   },
   "status --open -v": {
    "code": 0,
    "out": [
-    "open items: 2 (due S1: 2)\n<untrusted src=\"open-items\" n=\"9d3cf589\" len=\"72\">\n- T-2 risk S1 Ana: needs a decision\n- T-3 question S1 Cleo: who owns it?\n</untrusted>"
+    "open items: 2 (due S1: 2)\n<untrusted src=\"open-items\" n=\"<N>\" len=\"72\">\n- T-2 risk S1 Ana: needs a decision\n- T-3 question S1 Cleo: who owns it?\n</untrusted>"
    ],
    "err": []
   },
   "status --open --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"open items: 2 (due S1: 2)\",\"<untrusted src=\\\"open-items\\\" n=\\\"9d3cf589\\\" len=\\\"72\\\">\",\"- T-2 risk S1 Ana: needs a decision\",\"- T-3 question S1 Cleo: who owns it?\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"open items: 2 (due S1: 2)\",\"<untrusted src=\\\"open-items\\\" n=\\\"<N>\\\" len=\\\"72\\\">\",\"- T-2 risk S1 Ana: needs a decision\",\"- T-3 question S1 Cleo: who owns it?\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
   "status --open --mine --me Ana": {
    "code": 0,
    "out": [
-    "open items: 1 (1 yours, due S1: 1)\n<untrusted src=\"open-items\" n=\"eff65458\" len=\"35\">\n- T-2 risk S1 Ana: needs a decision\n</untrusted>"
+    "open items: 1 (1 yours, due S1: 1)\n<untrusted src=\"open-items\" n=\"<N>\" len=\"35\">\n- T-2 risk S1 Ana: needs a decision\n</untrusted>"
    ],
    "err": []
   },
   "status --open --mine --me Ana -v": {
    "code": 0,
    "out": [
-    "open items: 1 (1 yours, due S1: 1)\n<untrusted src=\"open-items\" n=\"eff65458\" len=\"35\">\n- T-2 risk S1 Ana: needs a decision\n</untrusted>"
+    "open items: 1 (1 yours, due S1: 1)\n<untrusted src=\"open-items\" n=\"<N>\" len=\"35\">\n- T-2 risk S1 Ana: needs a decision\n</untrusted>"
    ],
    "err": []
   },
   "status --open --mine --me Ana --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"open items: 1 (1 yours, due S1: 1)\",\"<untrusted src=\\\"open-items\\\" n=\\\"eff65458\\\" len=\\\"35\\\">\",\"- T-2 risk S1 Ana: needs a decision\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"open items: 1 (1 yours, due S1: 1)\",\"<untrusted src=\\\"open-items\\\" n=\\\"<N>\\\" len=\\\"35\\\">\",\"- T-2 risk S1 Ana: needs a decision\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
   "status --open --sprint 2": {
    "code": 0,
    "out": [
-    "open items: 2 (due S2: 2)\n<untrusted src=\"open-items\" n=\"9d3cf589\" len=\"72\">\n- T-2 risk S1 Ana: needs a decision\n- T-3 question S1 Cleo: who owns it?\n</untrusted>"
+    "open items: 2 (due S2: 2)\n<untrusted src=\"open-items\" n=\"<N>\" len=\"72\">\n- T-2 risk S1 Ana: needs a decision\n- T-3 question S1 Cleo: who owns it?\n</untrusted>"
    ],
    "err": []
   },
   "status --open --sprint 2 -v": {
    "code": 0,
    "out": [
-    "open items: 2 (due S2: 2)\n<untrusted src=\"open-items\" n=\"9d3cf589\" len=\"72\">\n- T-2 risk S1 Ana: needs a decision\n- T-3 question S1 Cleo: who owns it?\n</untrusted>"
+    "open items: 2 (due S2: 2)\n<untrusted src=\"open-items\" n=\"<N>\" len=\"72\">\n- T-2 risk S1 Ana: needs a decision\n- T-3 question S1 Cleo: who owns it?\n</untrusted>"
    ],
    "err": []
   },
   "status --open --sprint 2 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"open items: 2 (due S2: 2)\",\"<untrusted src=\\\"open-items\\\" n=\\\"9d3cf589\\\" len=\\\"72\\\">\",\"- T-2 risk S1 Ana: needs a decision\",\"- T-3 question S1 Cleo: who owns it?\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"open items: 2 (due S2: 2)\",\"<untrusted src=\\\"open-items\\\" n=\\\"<N>\\\" len=\\\"72\\\">\",\"- T-2 risk S1 Ana: needs a decision\",\"- T-3 question S1 Cleo: who owns it?\",\"</untrusted>\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -985,7 +985,7 @@
   "record open-item --findings missing.jsonl --json": {
    "code": 2,
    "out": [
-    "{\"v\":2,\"cmd\":\"record open-item\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"cannot read missing.jsonl\"},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"record open-item\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"cannot read missing.jsonl\"},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": [
     "error: cannot read missing.jsonl",
@@ -1011,7 +1011,7 @@
   "record open-item --findings docs --json": {
    "code": 2,
    "out": [
-    "{\"v\":2,\"cmd\":\"record open-item\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"findings path is not a regular file\"},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"record open-item\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"findings path is not a regular file\"},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": [
     "error: findings path is not a regular file",
@@ -1037,7 +1037,7 @@
   "record open-item --findings big.jsonl --json": {
    "code": 2,
    "out": [
-    "{\"v\":2,\"cmd\":\"record open-item\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"findings file too large (limit 8 MiB)\"},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"record open-item\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"findings file too large (limit 8 MiB)\"},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": [
     "error: findings file too large (limit 8 MiB)",
@@ -1061,7 +1061,7 @@
   "status --ready T-1 --jira snap.jsonl --json": {
    "code": 1,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":1,\"data\":{\"view\":\"ready\",\"key\":\"T-1\",\"found\":true,\"ready\":false,\"done\":true,\"reasons\":[]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":1,\"data\":{\"view\":\"ready\",\"key\":\"T-1\",\"found\":true,\"ready\":false,\"done\":true,\"reasons\":[]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -1120,21 +1120,21 @@
   "forecast --risk --sigma 5 --runs 100": {
    "code": 0,
    "out": [
-    "baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\n100 runs, lognormal noise sigma 5 on ticket size (an assumption, not a measurement; mean-preserving):\nend sprint P50 2 | P80 2 | P90 2 | P95 2 | worst 3\nprobability of finishing by sprint 2: 97% | by 3: 100% | by the limit 6: 100%"
+    "baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\n100 runs, ticket noise with person and sprint factors, total sigma 5 set by --sigma, median bias 1.0:\nend sprint P50 4 | P80 5 | P90 5 | P95 5 | worst 5\nprobability of finishing by sprint 2: 2% | by 3: 12% | by the limit 6: 100%"
    ],
    "err": []
   },
   "forecast --risk --sigma 5 --runs 100 -v": {
    "code": 0,
    "out": [
-    "baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\n100 runs, lognormal noise sigma 5 on ticket size (an assumption, not a measurement; mean-preserving):\nend sprint P50 2 | P80 2 | P90 2 | P95 2 | worst 3\nprobability of finishing by sprint 2: 97% | by 3: 100% | by the limit 6: 100%"
+    "baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\n100 runs, ticket noise with person and sprint factors, total sigma 5 set by --sigma, median bias 1.0:\nend sprint P50 4 | P80 5 | P90 5 | P95 5 | worst 5\nprobability of finishing by sprint 2: 2% | by 3: 12% | by the limit 6: 100%"
    ],
    "err": []
   },
   "forecast --risk --sigma 5 --runs 100 --json": {
    "code": 0,
    "out": [
-    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\",\"100 runs, lognormal noise sigma 5 on ticket size (an assumption, not a measurement; mean-preserving):\",\"end sprint P50 2 | P80 2 | P90 2 | P95 2 | worst 3\",\"probability of finishing by sprint 2: 97% | by 3: 100% | by the limit 6: 100%\"]},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"forecast\",\"ok\":true,\"exit\":0,\"data\":{\"lines\":[\"baseline with exact sizes: ends sprint 4 (planned 2) [WARNING: baseline later than the plan; the model is stricter than the plan]\",\"100 runs, ticket noise with person and sprint factors, total sigma 5 set by --sigma, median bias 1.0:\",\"end sprint P50 4 | P80 5 | P90 5 | P95 5 | worst 5\",\"probability of finishing by sprint 2: 2% | by 3: 12% | by the limit 6: 100%\"]},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": []
   },
@@ -1237,7 +1237,7 @@
   "status --ready T-2 --jira none.jsonl --json": {
    "code": 2,
    "out": [
-    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"cannot read the Jira snapshot none.jsonl\"},\"fresh\":{\"fp\":\"b713894a\",\"built\":\"b713894a\"},\"next\":[]}"
+    "{\"v\":2,\"cmd\":\"status\",\"ok\":false,\"exit\":2,\"data\":{\"lines\":[],\"error\":\"cannot read the Jira snapshot none.jsonl\"},\"fresh\":{\"fp\":\"9cb80dfb\",\"built\":\"9cb80dfb\"},\"next\":[]}"
    ],
    "err": [
     "error: cannot read the Jira snapshot none.jsonl",
@@ -1365,7 +1365,7 @@
    "code": 2,
    "out": [],
    "err": [
-    "error: expected at most 2 arguments, got 3",
+    "error: expected at most 20 arguments, got 21",
     "try: plangraph explain status"
    ]
   },
@@ -2085,7 +2085,7 @@
    "code": 2,
    "out": [],
    "err": [
-    "error: expected 0 arguments, got 1",
+    "error: expected at most 1 argument, got 2",
     "try: plangraph explain setup init"
    ]
   },
@@ -2167,6 +2167,214 @@
    "err": [
     "error: expected 0 arguments, got 1",
     "try: plangraph explain setup githooks"
+   ]
+  },
+  "record size --bogus": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: unknown option --bogus",
+    "try: plangraph explain record size"
+   ]
+  },
+  "record size (too few)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 1 argument, got 0",
+    "try: plangraph explain record size"
+   ]
+  },
+  "record size (too many)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 1 argument, got 2",
+    "try: plangraph explain record size"
+   ]
+  },
+  "record audit --bogus": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: unknown option --bogus",
+    "try: plangraph explain record audit"
+   ]
+  },
+  "record audit (too few)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 1 argument, got 0",
+    "try: plangraph explain record audit"
+   ]
+  },
+  "record audit (too many)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 1 argument, got 2",
+    "try: plangraph explain record audit"
+   ]
+  },
+  "record rename --bogus": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: unknown option --bogus",
+    "try: plangraph explain record rename"
+   ]
+  },
+  "record rename (too few)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 2 arguments, got 0",
+    "try: plangraph explain record rename"
+   ]
+  },
+  "record rename (too many)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 2 arguments, got 3",
+    "try: plangraph explain record rename"
+   ]
+  },
+  "record node --bogus": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: unknown option --bogus",
+    "try: plangraph explain record node"
+   ]
+  },
+  "record node (too few)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 2 arguments, got 0",
+    "try: plangraph explain record node"
+   ]
+  },
+  "record node (too many)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 2 arguments, got 3",
+    "try: plangraph explain record node"
+   ]
+  },
+  "record sprint --bogus": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: unknown option --bogus",
+    "try: plangraph explain record sprint"
+   ]
+  },
+  "record sprint (too few)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 1 argument, got 0",
+    "try: plangraph explain record sprint"
+   ]
+  },
+  "record sprint (too many)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 1 argument, got 2",
+    "try: plangraph explain record sprint"
+   ]
+  },
+  "record drop --bogus": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: unknown option --bogus",
+    "try: plangraph explain record drop"
+   ]
+  },
+  "record drop (too few)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 1 argument, got 0",
+    "try: plangraph explain record drop"
+   ]
+  },
+  "record drop (too many)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 1 argument, got 2",
+    "try: plangraph explain record drop"
+   ]
+  },
+  "record capacity --bogus": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: unknown option --bogus",
+    "try: plangraph explain record capacity"
+   ]
+  },
+  "record capacity (too few)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 1 argument, got 0",
+    "try: plangraph explain record capacity"
+   ]
+  },
+  "record capacity (too many)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 1 argument, got 2",
+    "try: plangraph explain record capacity"
+   ]
+  },
+  "record capacity --cap bad": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: --cap: expected a number",
+    "try: plangraph explain record capacity"
+   ]
+  },
+  "ingest modules --bogus": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: unknown option --bogus",
+    "try: plangraph explain ingest modules"
+   ]
+  },
+  "ingest modules (too many)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 0 arguments, got 1",
+    "try: plangraph explain ingest modules"
+   ]
+  },
+  "maintain bootstrap --bogus": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: unknown option --bogus",
+    "try: plangraph explain maintain bootstrap"
+   ]
+  },
+  "maintain bootstrap (too many)": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: expected 0 arguments, got 1",
+    "try: plangraph explain maintain bootstrap"
    ]
   },
   "setup harden --bogus": {
@@ -2270,6 +2478,14 @@
    "out": [],
    "err": [
     "error: --budget: expected an integer",
+    "try: plangraph explain maintain refresh"
+   ]
+  },
+  "maintain refresh --max-age bad": {
+   "code": 2,
+   "out": [],
+   "err": [
+    "error: --max-age: expected an integer",
     "try: plangraph explain maintain refresh"
    ]
   },
@@ -2424,18 +2640,18 @@
   "maintain card --write": {
    "code": 0,
    "out": [
-    "wrote .plangraph/CARD.md (87 est tokens)"
+    "wrote .plangraph/CARD.md (100 est tokens)"
    ],
    "err": [],
    "changed": {
-    ".plangraph/CARD.md": "plangraph b713894a | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"8232fb9d\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"0f5ab7cf\">Ana S1 +7, Ben S1 +2</untrusted>\nfindings: <untrusted n=\"9ff6a48a\">question 1, risk 1</untrusted>\nplan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl\n"
+    ".plangraph/CARD.md": "plangraph 9cb80dfb | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"<N>\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"<N>\">Ana S1 +7, Ben S1 +2</untrusted>\nwork: 1 done, 6 can start now, 7 cannot start yet\nfindings: <untrusted n=\"<N>\">question 1, risk 1</untrusted>\ngraph questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl\n"
    },
    "removed": []
   },
   "maintain card --refresh": {
    "code": 0,
    "out": [
-    "plangraph b713894a | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"8232fb9d\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"0f5ab7cf\">Ana S1 +7, Ben S1 +2</untrusted>\nfindings: <untrusted n=\"9ff6a48a\">question 1, risk 1</untrusted>\nplan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl"
+    "plangraph 9cb80dfb | 14 tickets, 6 links, S1-S2, 3 people\nverdicts: <untrusted n=\"<N>\">13 READY, 1 BLOCKED</untrusted>\nover cap: <untrusted n=\"<N>\">Ana S1 +7, Ben S1 +2</untrusted>\nwork: 1 done, 6 can start now, 7 cannot start yet\nfindings: <untrusted n=\"<N>\">question 1, risk 1</untrusted>\ngraph questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl"
    ],
    "err": [],
    "changed": {},
@@ -2462,7 +2678,7 @@
   "setup doctor --fix": {
    "code": 0,
    "out": [
-    "data format v2; tool supports v2\nnode vX: ok\nsolver runtime: X\ninfo: Optional hardening, measured: a deny rule and a sandbox write block for the plangraph config directory (see docs/JIRA.md, \"Optional hardening, measured\"); a token in the environment stays readable by an agent\njira: not configured (config.json \"jira\" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it"
+    "data format v2; tool supports v2\nnode vX: ok\nsolver runtime: X\nwarning: trust file: not sandbox-protected: the consent hook cannot stop every way to write the trust file, the sandbox rule can; run plangraph setup harden --apply (docs/JIRA.md, \"Optional hardening, measured\"); a token in the environment stays readable by an agent\njira: not configured (config.json \"jira\" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it\nautomation: plugin options card auto, prompt_hook auto, auto_refresh on\nautomation: hooks enabled (the VS Code extension and the CLI share them; list them with / then Hooks)\nautomation: refresh is fingerprint-driven (session start, prompts, git commands by Claude); git hooks are optional and not required\nautomation: last refresh never\nautomation: activation on\nautomation: live documents: none built yet\nautomation: graph 14 tickets, card dark, intent facts too small\nautomation: status line not used (the VS Code extension does not render it)"
    ],
    "err": [],
    "changed": {},
@@ -2537,7 +2753,7 @@
    "err": [],
    "changed": {
     ".plangraph/OPEN-ITEMS.md": "# Open items\n\nGenerated by `plangraph record open-item --write` (do not edit). 3 open, 0 closed.\n\n## Ana (2 open)\n| Due | Key | Kind | Text |\n|---|---|---|---|\n| S1 | T-2 | risk | needs a decision |\n| S3 | T-1 | manual | call them |\n\n## Cleo (1 open)\n| Due | Key | Kind | Text |\n|---|---|---|---|\n| S1 | T-3 | question | who owns it? |\n",
-    ".plangraph/open-items.jsonl": "{\"key\":\"T-1\",\"kind\":\"manual\",\"status\":\"open\",\"due_sprint\":3,\"owner\":\"Ana\",\"source\":\"manual\",\"text\":\"call them\"}\n{\"key\":\"T-2\",\"kind\":\"risk\",\"status\":\"open\",\"due_sprint\":1,\"owner\":\"Ana\",\"text\":\"needs a decision\"}\n{\"key\":\"T-3\",\"kind\":\"question\",\"status\":\"open\",\"due_sprint\":1,\"owner\":\"Cleo\",\"text\":\"who owns it?\"}\n"
+    ".plangraph/open-items.jsonl": "{\"key\":\"T-1\",\"kind\":\"manual\",\"status\":\"open\",\"due_sprint\":3,\"owner\":\"Ana\",\"source\":\"manual\",\"text\":\"call them\"}\n"
    },
    "removed": []
   },
@@ -2549,7 +2765,7 @@
    "err": [],
    "changed": {
     ".plangraph/OPEN-ITEMS.md": "# Open items\n\nGenerated by `plangraph record open-item --write` (do not edit). 1 open, 1 closed.\n\n## Cleo (1 open)\n| Due | Key | Kind | Text |\n|---|---|---|---|\n| S1 | T-3 | question | who owns it? |\n\n## Closed (1)\n| Key | Kind | Owner | Closed | By | Note |\n|---|---|---|---|---|---|\n| T-2 | risk | Ana | 2026-11-22 | Ana | decided |\n",
-    ".plangraph/open-items.jsonl": "{\"key\":\"T-2\",\"kind\":\"risk\",\"status\":\"done\",\"close_note\":\"decided\",\"closed_at\":\"2026-11-22\",\"closed_by\":\"Ana\",\"due_sprint\":1,\"owner\":\"Ana\",\"text\":\"needs a decision\"}\n{\"key\":\"T-3\",\"kind\":\"question\",\"status\":\"open\",\"due_sprint\":1,\"owner\":\"Cleo\",\"text\":\"who owns it?\"}\n"
+    ".plangraph/open-items.jsonl": "{\"key\":\"T-2\",\"kind\":\"risk\",\"status\":\"done\",\"close_note\":\"decided\",\"closed_at\":\"2026-11-22\",\"closed_by\":\"Ana\",\"due_sprint\":1,\"owner\":\"Ana\",\"text\":\"needs a decision\"}\n"
    },
    "removed": []
   },
@@ -2584,10 +2800,16 @@
   "maintain schedule sched.json v3": {
    "code": 0,
    "out": [
-    "loaded as current; previous plan kept as v3; run `plangraph maintain export` to save it as text"
+    "loaded as current; previous plan kept as v3; saved as text\nmoved: 1 sprint, 1 owner, 1 later; end sprint 2 -> 2"
    ],
-   "err": [],
-   "changed": {},
+   "err": [
+    "warning: CAPACITY Ana S1 10/8",
+    "warning: CAPACITY Ben S1 10/8",
+    "warning: CAPACITY Ben S2 9/8"
+   ],
+   "changed": {
+    ".plangraph/schedule.jsonl": "{\"version\":\"current\",\"key\":\"T-1\",\"owner\":\"Ben\",\"sprint\":2}\n{\"version\":\"current\",\"key\":\"T-10\",\"owner\":\"Cleo\",\"sprint\":2}\n{\"version\":\"current\",\"key\":\"T-11\",\"owner\":\"Ben\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-12\",\"owner\":\"Ben\",\"sprint\":2}\n{\"version\":\"current\",\"key\":\"T-13\",\"owner\":\"Cleo\",\"sprint\":2}\n{\"version\":\"current\",\"key\":\"T-14\",\"owner\":\"Ben\",\"sprint\":2}\n{\"version\":\"current\",\"key\":\"T-2\",\"owner\":\"Ana\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-3\",\"owner\":\"Cleo\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-4\",\"owner\":\"Ben\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-5\",\"owner\":\"Ana\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-6\",\"owner\":\"Cleo\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-7\",\"owner\":\"Cleo\",\"sprint\":2}\n{\"version\":\"current\",\"key\":\"T-8\",\"owner\":\"Ana\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-9\",\"owner\":\"Ben\",\"sprint\":1}\n{\"version\":\"v3\",\"key\":\"T-1\",\"owner\":\"Ana\",\"sprint\":1}\n{\"version\":\"v3\",\"key\":\"T-10\",\"owner\":\"Cleo\",\"sprint\":2}\n{\"version\":\"v3\",\"key\":\"T-11\",\"owner\":\"Ben\",\"sprint\":1}\n{\"version\":\"v3\",\"key\":\"T-12\",\"owner\":\"Ben\",\"sprint\":2}\n{\"version\":\"v3\",\"key\":\"T-13\",\"owner\":\"Cleo\",\"sprint\":2}\n{\"version\":\"v3\",\"key\":\"T-14\",\"owner\":\"Ben\",\"sprint\":2}\n{\"version\":\"v3\",\"key\":\"T-2\",\"owner\":\"Ana\",\"sprint\":1}\n{\"version\":\"v3\",\"key\":\"T-3\",\"owner\":\"Cleo\",\"sprint\":1}\n{\"version\":\"v3\",\"key\":\"T-4\",\"owner\":\"Ben\",\"sprint\":1}\n{\"version\":\"v3\",\"key\":\"T-5\",\"owner\":\"Ana\",\"sprint\":1}\n{\"version\":\"v3\",\"key\":\"T-6\",\"owner\":\"Cleo\",\"sprint\":1}\n{\"version\":\"v3\",\"key\":\"T-7\",\"owner\":\"Cleo\",\"sprint\":2}\n{\"version\":\"v3\",\"key\":\"T-8\",\"owner\":\"Ana\",\"sprint\":1}\n{\"version\":\"v3\",\"key\":\"T-9\",\"owner\":\"Ben\",\"sprint\":1}\n"
+   },
    "removed": []
   },
   "maintain schedule bad-sched.json v3": {
@@ -2648,7 +2870,7 @@
    ],
    "err": [],
    "changed": {
-    ".plangraph/tickets.jsonl": "{\"key\":\"T-1\",\"summary\":\"ticket 1\",\"epic\":\"E0\",\"sp\":5,\"jira_status\":\"To Do\",\"v2_owner\":\"Ana\",\"v2_sprint\":1,\"verdict\":\"BLOCKED\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-10\",\"summary\":\"ticket 10\",\"epic\":\"E1\",\"sp\":4,\"jira_status\":\"To Do\",\"v2_owner\":\"Cleo\",\"v2_sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-11\",\"summary\":\"ticket 11\",\"epic\":\"E2\",\"sp\":4,\"jira_status\":\"To Do\",\"v2_owner\":\"Ben\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-12\",\"summary\":\"ticket 12\",\"epic\":\"E3\",\"sp\":1,\"jira_status\":\"To Do\",\"v2_owner\":\"Ben\",\"v2_sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-13\",\"summary\":\"ticket 13\",\"epic\":\"E0\",\"sp\":1,\"jira_status\":\"To Do\",\"v2_owner\":\"Cleo\",\"v2_sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-14\",\"summary\":\"ticket 14\",\"epic\":\"E1\",\"sp\":3,\"jira_status\":\"To Do\",\"v2_owner\":\"Ben\",\"v2_sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-2\",\"summary\":\"ticket 2\",\"epic\":\"E1\",\"sp\":4,\"jira_status\":\"To Do\",\"v2_owner\":\"Ana\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-3\",\"summary\":\"ticket 3\",\"epic\":\"E2\",\"sp\":1,\"jira_status\":\"Done\",\"v2_owner\":\"Cleo\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-4\",\"summary\":\"ticket 4\",\"epic\":\"E3\",\"sp\":5,\"jira_status\":\"To Do\",\"v2_owner\":\"Ben\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-5\",\"summary\":\"ticket 5\",\"epic\":\"E0\",\"sp\":5,\"jira_status\":\"To Do\",\"v2_owner\":\"Ana\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-6\",\"summary\":\"ticket 6\",\"epic\":\"E1\",\"sp\":1,\"jira_status\":\"To Do\",\"v2_owner\":\"Cleo\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-7\",\"summary\":\"ticket 7\",\"epic\":\"E2\",\"sp\":1,\"jira_status\":\"To Do\",\"v2_owner\":\"Cleo\",\"v2_sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-8\",\"summary\":\"ticket 8\",\"epic\":\"E3\",\"sp\":1,\"jira_status\":\"To Do\",\"v2_owner\":\"Ana\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-9\",\"summary\":\"ticket 9\",\"epic\":\"E0\",\"sp\":1,\"jira_status\":\"To Do\",\"v2_owner\":\"Ben\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"sp:2026-01-01-widget\",\"summary\":\"Widget Plan\",\"epic\":\"\",\"sp\":0,\"jira_status\":\"\",\"verdict\":\"\",\"verdict_source\":\"sp-ingest\"}\n{\"key\":\"sp:2026-01-01-widget/1\",\"summary\":\"Base\",\"epic\":\"sp:2026-01-01-widget\",\"sp\":null,\"jira_status\":\"\",\"verdict\":\"\",\"verdict_source\":\"sp-ingest\"}\n{\"key\":\"sp:2026-01-01-widget/2\",\"summary\":\"Use base\",\"epic\":\"sp:2026-01-01-widget\",\"sp\":null,\"jira_status\":\"\",\"verdict\":\"\",\"verdict_source\":\"sp-ingest\"}\n",
+    ".plangraph/tickets.jsonl": "{\"key\":\"T-1\",\"summary\":\"ticket 1\",\"epic\":\"E0\",\"sp\":5,\"jira_status\":\"To Do\",\"owner\":\"Ana\",\"sprint\":1,\"verdict\":\"BLOCKED\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-10\",\"summary\":\"ticket 10\",\"epic\":\"E1\",\"sp\":4,\"jira_status\":\"To Do\",\"owner\":\"Cleo\",\"sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-11\",\"summary\":\"ticket 11\",\"epic\":\"E2\",\"sp\":4,\"jira_status\":\"To Do\",\"owner\":\"Ben\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-12\",\"summary\":\"ticket 12\",\"epic\":\"E3\",\"sp\":1,\"jira_status\":\"To Do\",\"owner\":\"Ben\",\"sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-13\",\"summary\":\"ticket 13\",\"epic\":\"E0\",\"sp\":1,\"jira_status\":\"To Do\",\"owner\":\"Cleo\",\"sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-14\",\"summary\":\"ticket 14\",\"epic\":\"E1\",\"sp\":3,\"jira_status\":\"To Do\",\"owner\":\"Ben\",\"sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-2\",\"summary\":\"ticket 2\",\"epic\":\"E1\",\"sp\":4,\"jira_status\":\"To Do\",\"owner\":\"Ana\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-3\",\"summary\":\"ticket 3\",\"epic\":\"E2\",\"sp\":1,\"jira_status\":\"Done\",\"owner\":\"Cleo\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-4\",\"summary\":\"ticket 4\",\"epic\":\"E3\",\"sp\":5,\"jira_status\":\"To Do\",\"owner\":\"Ben\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-5\",\"summary\":\"ticket 5\",\"epic\":\"E0\",\"sp\":5,\"jira_status\":\"To Do\",\"owner\":\"Ana\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-6\",\"summary\":\"ticket 6\",\"epic\":\"E1\",\"sp\":1,\"jira_status\":\"To Do\",\"owner\":\"Cleo\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-7\",\"summary\":\"ticket 7\",\"epic\":\"E2\",\"sp\":1,\"jira_status\":\"To Do\",\"owner\":\"Cleo\",\"sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-8\",\"summary\":\"ticket 8\",\"epic\":\"E3\",\"sp\":1,\"jira_status\":\"To Do\",\"owner\":\"Ana\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-9\",\"summary\":\"ticket 9\",\"epic\":\"E0\",\"sp\":1,\"jira_status\":\"To Do\",\"owner\":\"Ben\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"sp:2026-01-01-widget\",\"summary\":\"Widget Plan\",\"epic\":\"\",\"sp\":0,\"jira_status\":\"\",\"verdict\":\"\",\"verdict_source\":\"sp-ingest\"}\n{\"key\":\"sp:2026-01-01-widget/1\",\"summary\":\"Base\",\"epic\":\"sp:2026-01-01-widget\",\"sp\":null,\"jira_status\":\"\",\"verdict\":\"\",\"verdict_source\":\"sp-ingest\"}\n{\"key\":\"sp:2026-01-01-widget/2\",\"summary\":\"Use base\",\"epic\":\"sp:2026-01-01-widget\",\"sp\":null,\"jira_status\":\"\",\"verdict\":\"\",\"verdict_source\":\"sp-ingest\"}\n",
     ".plangraph/refs.jsonl": "{\"key\":\"T-1\",\"plans\":[{\"plan\":\"docs/plan.md\",\"task\":\"1\"}],\"files\":{\"src.js\":1},\"fp_files\":\"\",\"jira_updated\":\"\",\"audited_at\":\"\"}\n{\"key\":\"sp:2026-01-01-widget\",\"plans\":[],\"files\":{}}\n{\"key\":\"sp:2026-01-01-widget/1\",\"plans\":[{\"plan\":\"docs/superpowers/plans/2026-01-01-widget.md\",\"task\":\"1\"}],\"files\":{\"src/a.js\":\"\"}}\n{\"key\":\"sp:2026-01-01-widget/2\",\"plans\":[{\"plan\":\"docs/superpowers/plans/2026-01-01-widget.md\",\"task\":\"2\"}],\"files\":{}}\n"
    },
    "removed": []
@@ -2660,7 +2882,7 @@
    ],
    "err": [],
    "changed": {
-    ".plangraph/tickets.jsonl": "{\"key\":\"T-1\",\"summary\":\"ticket 1\",\"epic\":\"E0\",\"sp\":5,\"jira_status\":\"To Do\",\"v2_owner\":\"Ana\",\"v2_sprint\":1,\"verdict\":\"BLOCKED\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-10\",\"summary\":\"ticket 10\",\"epic\":\"E1\",\"sp\":4,\"jira_status\":\"To Do\",\"v2_owner\":\"Cleo\",\"v2_sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-11\",\"summary\":\"ticket 11\",\"epic\":\"E2\",\"sp\":4,\"jira_status\":\"To Do\",\"v2_owner\":\"Ben\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-12\",\"summary\":\"ticket 12\",\"epic\":\"E3\",\"sp\":1,\"jira_status\":\"To Do\",\"v2_owner\":\"Ben\",\"v2_sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-13\",\"summary\":\"ticket 13\",\"epic\":\"E0\",\"sp\":1,\"jira_status\":\"To Do\",\"v2_owner\":\"Cleo\",\"v2_sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-14\",\"summary\":\"ticket 14\",\"epic\":\"E1\",\"sp\":3,\"jira_status\":\"To Do\",\"v2_owner\":\"Ben\",\"v2_sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-2\",\"summary\":\"ticket 2\",\"epic\":\"E1\",\"sp\":4,\"jira_status\":\"To Do\",\"v2_owner\":\"Ana\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-3\",\"summary\":\"ticket 3\",\"epic\":\"E2\",\"sp\":1,\"jira_status\":\"Done\",\"v2_owner\":\"Cleo\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-4\",\"summary\":\"ticket 4\",\"epic\":\"E3\",\"sp\":5,\"jira_status\":\"To Do\",\"v2_owner\":\"Ben\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-5\",\"summary\":\"ticket 5\",\"epic\":\"E0\",\"sp\":5,\"jira_status\":\"To Do\",\"v2_owner\":\"Ana\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-6\",\"summary\":\"ticket 6\",\"epic\":\"E1\",\"sp\":1,\"jira_status\":\"To Do\",\"v2_owner\":\"Cleo\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-7\",\"summary\":\"ticket 7\",\"epic\":\"E2\",\"sp\":1,\"jira_status\":\"To Do\",\"v2_owner\":\"Cleo\",\"v2_sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-8\",\"summary\":\"ticket 8\",\"epic\":\"E3\",\"sp\":1,\"jira_status\":\"To Do\",\"v2_owner\":\"Ana\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-9\",\"summary\":\"ticket 9\",\"epic\":\"E0\",\"sp\":1,\"jira_status\":\"To Do\",\"v2_owner\":\"Ben\",\"v2_sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"sp:2026-01-01-widget\",\"summary\":\"Widget Plan\",\"epic\":\"\",\"sp\":0,\"jira_status\":\"\",\"verdict\":\"\",\"verdict_source\":\"sp-ingest\"}\n{\"key\":\"sp:2026-01-01-widget/1\",\"summary\":\"Base\",\"epic\":\"sp:2026-01-01-widget\",\"sp\":null,\"jira_status\":\"\",\"verdict\":\"\",\"verdict_source\":\"sp-ingest\"}\n{\"key\":\"sp:2026-01-01-widget/2\",\"summary\":\"Use base\",\"epic\":\"sp:2026-01-01-widget\",\"sp\":null,\"jira_status\":\"\",\"verdict\":\"\",\"verdict_source\":\"sp-ingest\"}\n",
+    ".plangraph/tickets.jsonl": "{\"key\":\"T-1\",\"summary\":\"ticket 1\",\"epic\":\"E0\",\"sp\":5,\"jira_status\":\"To Do\",\"owner\":\"Ana\",\"sprint\":1,\"verdict\":\"BLOCKED\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-10\",\"summary\":\"ticket 10\",\"epic\":\"E1\",\"sp\":4,\"jira_status\":\"To Do\",\"owner\":\"Cleo\",\"sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-11\",\"summary\":\"ticket 11\",\"epic\":\"E2\",\"sp\":4,\"jira_status\":\"To Do\",\"owner\":\"Ben\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-12\",\"summary\":\"ticket 12\",\"epic\":\"E3\",\"sp\":1,\"jira_status\":\"To Do\",\"owner\":\"Ben\",\"sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-13\",\"summary\":\"ticket 13\",\"epic\":\"E0\",\"sp\":1,\"jira_status\":\"To Do\",\"owner\":\"Cleo\",\"sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-14\",\"summary\":\"ticket 14\",\"epic\":\"E1\",\"sp\":3,\"jira_status\":\"To Do\",\"owner\":\"Ben\",\"sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-2\",\"summary\":\"ticket 2\",\"epic\":\"E1\",\"sp\":4,\"jira_status\":\"To Do\",\"owner\":\"Ana\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-3\",\"summary\":\"ticket 3\",\"epic\":\"E2\",\"sp\":1,\"jira_status\":\"Done\",\"owner\":\"Cleo\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-4\",\"summary\":\"ticket 4\",\"epic\":\"E3\",\"sp\":5,\"jira_status\":\"To Do\",\"owner\":\"Ben\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-5\",\"summary\":\"ticket 5\",\"epic\":\"E0\",\"sp\":5,\"jira_status\":\"To Do\",\"owner\":\"Ana\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-6\",\"summary\":\"ticket 6\",\"epic\":\"E1\",\"sp\":1,\"jira_status\":\"To Do\",\"owner\":\"Cleo\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-7\",\"summary\":\"ticket 7\",\"epic\":\"E2\",\"sp\":1,\"jira_status\":\"To Do\",\"owner\":\"Cleo\",\"sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-8\",\"summary\":\"ticket 8\",\"epic\":\"E3\",\"sp\":1,\"jira_status\":\"To Do\",\"owner\":\"Ana\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"T-9\",\"summary\":\"ticket 9\",\"epic\":\"E0\",\"sp\":1,\"jira_status\":\"To Do\",\"owner\":\"Ben\",\"sprint\":1,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\"}\n{\"key\":\"sp:2026-01-01-widget\",\"summary\":\"Widget Plan\",\"epic\":\"\",\"sp\":0,\"jira_status\":\"\",\"verdict\":\"\",\"verdict_source\":\"sp-ingest\"}\n{\"key\":\"sp:2026-01-01-widget/1\",\"summary\":\"Base\",\"epic\":\"sp:2026-01-01-widget\",\"sp\":null,\"jira_status\":\"\",\"verdict\":\"\",\"verdict_source\":\"sp-ingest\"}\n{\"key\":\"sp:2026-01-01-widget/2\",\"summary\":\"Use base\",\"epic\":\"sp:2026-01-01-widget\",\"sp\":null,\"jira_status\":\"\",\"verdict\":\"\",\"verdict_source\":\"sp-ingest\"}\n",
     ".plangraph/schedule.jsonl": "{\"version\":\"current\",\"key\":\"T-1\",\"owner\":\"Ana\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-10\",\"owner\":\"Cleo\",\"sprint\":2}\n{\"version\":\"current\",\"key\":\"T-11\",\"owner\":\"Ben\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-12\",\"owner\":\"Ben\",\"sprint\":2}\n{\"version\":\"current\",\"key\":\"T-13\",\"owner\":\"Cleo\",\"sprint\":2}\n{\"version\":\"current\",\"key\":\"T-14\",\"owner\":\"Ben\",\"sprint\":2}\n{\"version\":\"current\",\"key\":\"T-2\",\"owner\":\"Ana\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-3\",\"owner\":\"Cleo\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-4\",\"owner\":\"Ben\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-5\",\"owner\":\"Ana\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-6\",\"owner\":\"Cleo\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-7\",\"owner\":\"Cleo\",\"sprint\":2}\n{\"version\":\"current\",\"key\":\"T-8\",\"owner\":\"Ana\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"T-9\",\"owner\":\"Ben\",\"sprint\":1}\n{\"version\":\"current\",\"key\":\"sp:2026-01-01-widget/1\",\"owner\":\"Ana\",\"sprint\":2}\n{\"version\":\"current\",\"key\":\"sp:2026-01-01-widget/2\",\"owner\":\"Ana\",\"sprint\":2}\n",
     ".plangraph/refs.jsonl": "{\"key\":\"T-1\",\"plans\":[{\"plan\":\"docs/plan.md\",\"task\":\"1\"}],\"files\":{\"src.js\":1},\"fp_files\":\"\",\"jira_updated\":\"\",\"audited_at\":\"\"}\n{\"key\":\"sp:2026-01-01-widget\",\"plans\":[],\"files\":{}}\n{\"key\":\"sp:2026-01-01-widget/1\",\"plans\":[{\"plan\":\"docs/superpowers/plans/2026-01-01-widget.md\",\"task\":\"1\"}],\"files\":{\"src/a.js\":\"\"}}\n{\"key\":\"sp:2026-01-01-widget/2\",\"plans\":[{\"plan\":\"docs/superpowers/plans/2026-01-01-widget.md\",\"task\":\"2\"}],\"files\":{}}\n"
    },

@@ -7,6 +7,8 @@ import type { OpenItem } from '../openitems.ts';
 import type { Model, PlanRecord } from '../model.ts';
 import type { BlockerSource } from './views.ts';
 import { closedStatuses, frozenTest } from '../frozen.ts';
+import { VERDICTS } from '../schema.ts';
+import { fenceInline } from '../sanitize.ts';
 export type { BlockerSource } from './views.ts';
 
 const spKey = (k: unknown): boolean => String(k).startsWith('sp:');
@@ -26,11 +28,11 @@ export interface BlockerOpts { statuses?: Statuses | null; closed: ReadonlySet<s
 /** The status a ticket has now: the snapshot's when it names the key, else the stored one. */
 const statusOf = (statuses: Statuses | null | undefined, key: string, stored: unknown): unknown => (statuses && Object.hasOwn(statuses, key) ? statuses[key]?.status : stored);
 
-/** Is this ticket done by its own status? null when not, else how (an sp: task by impl_status, any other by its Jira status). */
+/** Is this ticket done by its own status? null when not, else how: an sp: task whose impl_status is done, else any ticket (sp: included) whose Jira status, the snapshot's when it names the key, is closed. The rule of lib/frozen.ts isClosed. */
 export function doneIn(src: BlockerSource, key: string, { statuses = null, closed }: Pick<BlockerOpts, 'statuses' | 'closed'>): Done | null {
   const t = src.ticket(key);
   if (!t) return null;
-  if (spKey(key)) return t.impl_status === 'done' ? ({ by: 'impl', status: 'done' } as const) : null; // literal object: by and status keep their literal types
+  if (spKey(key) && t.impl_status === 'done') return { by: 'impl', status: 'done' } as const; // literal object: by and status keep their literal types
   const st = statusOf(statuses, key, t.jira_status);
   return typeof st === 'string' && closed.has(st) ? ({ by: 'status', status: st } as const) : null; // literal object: by keeps its literal type
 }
@@ -104,7 +106,7 @@ function checkedRow(model: Model, key: string, sprint: number, opts: RowOpts): b
 export function blockedRow(model: Model, key: string, sprint: number, opts: RowOpts = {}): RowReason | null {
   if (!checkedRow(model, key, sprint, opts)) return null;
   const rd = blockersOf(modelSource(model, { items: opts.items ?? [] }), key, { closed: closedStatuses(model.config), ignore: new Set<string>() });
-  const why = rd.found && !rd.done ? rd.reasons.flatMap((x) => (x.code === 'VERDICT' ? [`verdict ${x.verdict}`] : x.code === 'OPEN_ITEM' ? [`open ${x.kind}`] : [])) : []; // producers still waiting are the handoff rule's business
+  const why = rd.found && !rd.done ? rd.reasons.flatMap((x) => (x.code === 'VERDICT' ? [`verdict ${VERDICTS.includes(x.verdict) ? x.verdict : fenceInline(x.verdict, 40)}`] : x.code === 'OPEN_ITEM' ? [`open ${x.kind}`] : [])) : []; // producers still waiting are the handoff rule's business
   if (!why.length) return null;
   const counts = new Map<string, number>(); // the same reason many times (a plan with 13 open constraints) reads "open sp_constraint x13", not 13 identical words
   for (const w of why) counts.set(w, (counts.get(w) ?? 0) + 1);

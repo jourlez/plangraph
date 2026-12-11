@@ -1,5 +1,5 @@
 // In-process CLI goldens, part 2 (test/golden/mutation-kills/cli-more.json, UPDATE_GOLDEN=1 rewrites): the format gate on
-// legacy and newer data, an empty repository and the freshness warning; companion tools with real inputs (a populated home and .wolf,
+// newer data, an empty repository and the freshness warning; companion tools with real inputs (a populated home and .wolf,
 // record learning from a cerebrum handle, ingest plan with a ledger, record link plan); units --bundle and units with Jira text, many files and findings and the key cap.
 // Same fixture and runner as part 1 (test/helpers/cli-fixture.ts). All names are invented.
 import { test, after, before } from 'node:test';
@@ -14,10 +14,8 @@ import { nodePath } from '../lib/store2/layout.ts';
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 before(async () => { state.FIX = await fixture(); });
 
-test('format gate, missing index and freshness: legacy data, an empty repository, open items newer than the index', async () => {
+test('format gate, missing index and freshness: a newer format, an empty repository, open items newer than the index', async () => {
   const res: Record<string, unknown> = {};
-  const legacy = copy(); fs.rmSync(path.join(legacy, '.plangraph', 'format.json')); fs.writeFileSync(path.join(legacy, '.plangraph', 'tickets.jsonl'), '{"key":"T-1"}\n'); // a pre-1.0 directory: no stamp, an old-layout file
-  for (const argv of [['maintain', 'export'], ['ticket', 'T-1'], ['setup', 'doctor'], ['maintain', 'card']]) res[`legacy ${argv.join(' ')}`] = await run(legacy, argv);
   const newer = copy(); fs.writeFileSync(path.join(newer, '.plangraph', 'format.json'), '{"format_version":9,"min_reader":9}\n');
   for (const argv of [['maintain', 'export'], ['ticket', 'T-1']]) res[`newer ${argv.join(' ')}`] = await run(newer, argv);
   const empty = tmp(); git(empty, 'init', '-q');

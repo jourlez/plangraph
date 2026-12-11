@@ -124,19 +124,6 @@ export function pairObserved(observed: readonly { ref: string; display: string }
   }).sort((a, b) => cmpStr(a.name.toLowerCase(), b.name.toLowerCase()) || cmpStr(a.id, b.id));
 }
 
-/** Moves identity-map entries from the plain-hash ref of an author to the keyed one (`legacy`: keyed ref to old ref). An entry already under the keyed ref wins.
- * Returns the new map, or null when nothing moved. */
-export function migrateRefs(byRef: Readonly<Record<string, string>>, legacy: ReadonlyMap<string, string>): Record<string, string> | null {
-  const next: Record<string, string> = { ...byRef };
-  let moved = 0;
-  for (const [fresh, old] of legacy) {
-    if (!Object.hasOwn(next, old) || old === fresh) continue;
-    if (!Object.hasOwn(next, fresh)) next[fresh] = next[old] as string;
-    delete next[old]; moved++;
-  }
-  return moved ? next : null;
-}
-
 export interface ActivityLink { git: string; jira: string; hits: number; share: number }
 const MIN_HITS = 5, MIN_SHARE = 0.6, MIN_LEAD = 2;
 /** Pairs git authors with tracker assignees by what they did: an author whose commit messages name tickets mostly held by one assignee is that assignee.

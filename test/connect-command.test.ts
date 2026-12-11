@@ -213,16 +213,13 @@ test('rollback: a config write that fails puts the registry and the trust list b
   assert.equal(fs.readFileSync(cfgOf(root), 'utf8'), before);
 });
 
-test('connect says which source decides: the new alias, and that a legacy projects entry for this checkout is no longer read', async () => {
+test('connect says which source decides: the new alias', async () => {
   const root = repo(), env = envFor();
   fs.mkdirSync(env.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true });
-  fs.writeFileSync(regOf(env), JSON.stringify({ projects: { [root]: { jql: 'project = LEGACY' } } }), { mode: 0o600 });
   const r = await run(JIRA, root, env, { stdin: tty() });
   assert.equal(r.code, 0, r.text);
   assert.match(r.out.join('\n'), /^jira source: alias work \(named by jira\.tenant in config\.json, approved for this repository; its site and query are in force\)$/m);
-  assert.match(r.out.join('\n'), /^jira registry: the "projects" entry for this checkout in .* is no longer read \(only an approved alias binds a repository to Jira\); replace it with: plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias work, then delete the entry$/m);
   const plain = await run(JIRA, repo(), envFor(), { stdin: tty() });
-  assert.doesNotMatch(plain.out.join('\n'), /no longer read/, 'no legacy entry: nothing to say about one');
   assert.match(plain.out.join('\n'), /^jira source: alias work /m);
 });
 

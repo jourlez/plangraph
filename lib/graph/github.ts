@@ -25,6 +25,20 @@ export function ticketKeys(text: string, projects: ReadonlySet<string> | null): 
   return out;
 }
 
+const FIELD_TEXT = 800, MAX_FILE_FIELDS = 30; // a cache field holds at most 800 characters (lib/graph/obs.ts): a long file list is split over files, files_2, files_3 ...
+/** Changed paths as fields `files`, `files_2`, ...: each at most FIELD_TEXT characters, whole paths joined by a newline; a path that cannot be stored whole is dropped. */
+function fileFields(paths: readonly unknown[]): Record<string, string> {
+  const chunks: string[] = [];
+  let cur = '';
+  for (const p of paths.slice(0, 100)) {
+    if (typeof p !== 'string' || !p || p.length > FIELD_TEXT || /[\u0000-\u001f\u007f]/.test(p)) continue;
+    if (cur && cur.length + 1 + p.length > FIELD_TEXT) { chunks.push(cur); cur = ''; }
+    cur = cur ? `${cur}\n${p}` : p;
+  }
+  if (cur) chunks.push(cur);
+  return Object.fromEntries(chunks.slice(0, MAX_FILE_FIELDS).map((c, i) => [i === 0 ? 'files' : `files_${i + 1}`, c]));
+}
+
 interface RawObservation { xid: string; type: 'x-github.pr' | 'x-github.branch'; fields: Record<string, FieldValue>; links: Array<{ rel: string; sys: string; xid: string }> }
 export interface GithubRead { sys: string; observations: RawObservation[]; warnings: string[]; dropped: number }
 
@@ -48,7 +62,9 @@ export function readGithub(input: unknown, tenant: string): GithubRead {
     const xid = `${repo}#${n}`;
     if (!xidOk(xid)) { out.dropped++; continue; }
     if (head) heads.add(head);
-    out.observations.push({ xid, type: 'x-github.pr', fields: { title: oneLine(title, 200), state, branch: oneLine(head, 100) }, links: links('x-github/closes', [head, title]) });
+    const files = Array.isArray(p.files) ? fileFields(p.files) : {}, merged = typeof p.mergedAt === 'string' ? oneLine(p.mergedAt, 40) : '';
+    const keys = Object.keys(files).length ? [...new Set([head, title].flatMap((t) => ticketKeys(t, projects)))].slice(0, MAX_KEYS).join(',') : '';
+    out.observations.push({ xid, type: 'x-github.pr', fields: { title: oneLine(title, 200), state, branch: oneLine(head, 100), ...files, ...(merged && Object.keys(files).length ? { merged_at: merged } : {}), ...(keys ? { keys } : {}) }, links: links('x-github/closes', [head, title]) });
   }
   for (const b of branches) {
     const xid = `${repo}:${typeof b === 'string' ? b : ''}`;

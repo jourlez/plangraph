@@ -1,4 +1,4 @@
-// Independent plan verifier. Shares no code with any solver or with lib/whatif.ts (only capOf, a one-line config lookup).
+// Independent plan verifier. It never calls a solver or lib/whatif.ts to decide validity. It shares small rule modules with them: lib/handoff.ts (handoffDelay), lib/model.ts (ownNumber), lib/capacity.ts (capacityFor), lib/frozen.ts (frozenTest, linkBinds) and lib/graph/blockers.ts (blockedRow, closedSprintRow); bin/plangraph-solve verify() re-implements the same rules in Python and test/verify.test.ts checks the two against each other.
 // verifyPlan(model, sched = model.sched, opts) -> [{code,key,detail}] sorted by (code order, key, detail); [] means the plan is valid.
 // opts: { frozen: Map key->{owner,sprint}, enforceMin: bool }. O(V+E).
 // Conventions: HANDOFF key = consumer; CAPACITY/MINLOAD key = "Person S<n>"; CYCLE key = smallest ticket key on the cycle, detail = path;
@@ -12,7 +12,9 @@
 // number within +-1000000 is one CONFIG violation, and the window (and MINLOAD) is then not checked.
 // Key namespace rule: a key starting with `sp:` is a superpowers implementation task (or its plan epic). It is placed only when someone
 // assigns it, so an sp: ticket without a placement is NOT reported UNPLACED; once placed it is verified like any other ticket.
-import { capOf, ownNumber } from './model.ts';
+import { handoffDelay } from './handoff.ts';
+import { ownNumber } from './model.ts';
+import { capacityFor } from './capacity.ts';
 import type { Model, Placement, Ticket } from './model.ts';
 import { frozenTest, linkBinds } from './frozen.ts';
 import { blockedRow, closedSprintRow } from './graph/blockers.ts';
@@ -77,7 +79,7 @@ export function verifyPlan(model: Model, sched: Sched = model.sched, opts: Verif
     const pc = at(c); if (!pc) continue;
     for (const p of ps) {
       const pp = at(p); if (!pp || !linkBinds(model, frozen, c, p)) continue;
-      const need = pp.sprint + (pp.owner !== pc.owner ? 1 : 0);
+      const need = pp.sprint + (pp.owner !== pc.owner ? handoffDelay(model.config) : 0);
       if (pc.sprint < need) add('HANDOFF', c, `producer ${p} S${pp.sprint} ${pp.owner}, consumer ${c} S${pc.sprint} ${pc.owner}, consumer needs >=S${need}`);
     }
   }
@@ -85,7 +87,7 @@ export function verifyPlan(model: Model, sched: Sched = model.sched, opts: Verif
   const load = loadsOf(model, sched), withFree = new Set<string>(); // cells holding a free ticket with story points
   for (const [k, p] of sched) if (model.tickets.has(k) && placed(p) && spOf(model.tickets.get(k)) > 0 && !frozen(k)) withFree.add(`${p.owner}\t${p.sprint}`);
   for (const [person, m] of load) for (const [s, v] of m) {
-    const cap = capOf(model.config, person);
+    const cap = capacityFor(person, s, model.capacity ?? [], model.config); // the person's cap, lowered by a capacity row of that sprint (lib/capacity.ts)
     if (v > cap && withFree.has(`${person}\t${s}`)) add('CAPACITY', `${person} S${s}`, `${v}/${cap}`);
   }
 
@@ -134,14 +136,14 @@ export function verifyPlan(model: Model, sched: Sched = model.sched, opts: Verif
 }
 
 // summarize(model, sched, opts): { end_sprint, owner_changes_vs_baseline, load:{person:{sprint:points}} }.
-// Baseline owner = opts.baseline (Map key->owner) or ticket.v2_owner; tickets without a baseline owner are not counted.
+// Baseline owner = opts.baseline (Map key->owner) or ticket.owner; tickets without a baseline owner are not counted.
 export interface Summary { end_sprint: number; owner_changes_vs_baseline: number; load: Record<string, Record<number, number>> }
 export function summarize(model: Model, sched: Sched = model.sched, opts: { baseline?: ReadonlyMap<string, unknown> } = {}): Summary {
   let end = 0, changes = 0;
   for (const [k, p] of sched) {
     if (!placed(p)) continue;
     if (p.sprint > end) end = p.sprint;
-    const base = opts.baseline ? opts.baseline.get(k) : model.tickets.get(k)?.v2_owner;
+    const base = opts.baseline ? opts.baseline.get(k) : model.tickets.get(k)?.owner;
     if (base != null && base !== p.owner) changes++;
   }
   const load: Record<string, Record<number, number>> = {};

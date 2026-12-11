@@ -32,7 +32,7 @@ const sub = (a: string) => a.replace('${CLAUDE_PLUGIN_ROOT}', PLUGIN);
 function world() {
   const dataDir = tmp('hk-data-'), home = tmp('hk-home-'), repo = tmp('hk-repo-');
   git(repo, 'init', '-q', '-b', 'main');
-  const env = { PATH: binDir, HOME: home, CLAUDE_PLUGIN_DATA: dataDir, PLANGRAPH_CARD: 'auto', ...GIT_ENV };
+  const env = { PATH: binDir, HOME: home, CLAUDE_PLUGIN_DATA: dataDir, PLANGRAPH_CARD: 'on', ...GIT_ENV };
   const run = (e = env) => spawnSync(hook.command, hook.args.map(sub), { cwd: repo, env: e, encoding: 'utf8' });
   const plangraph = (args: string[]) => spawnSync(process.execPath, [path.join(PLUGIN, 'bin/plangraph'), ...args], { cwd: repo, env: { ...process.env, ...env, PATH: `${binDir}:${path.dirname(process.execPath)}` }, encoding: 'utf8' });
   return { dataDir, repo, env, run, plangraph };
@@ -43,19 +43,21 @@ test('the declared hook is exec form node with the stable event, matcher and tim
   const entry = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks/hooks.json'), 'utf8')).hooks.SessionStart[0];
   assert.equal(entry.matcher, 'startup|resume|clear|compact|fork');
   assert.equal(hook.command, 'node'); assert.equal(hook.timeout, 10);
-  assert.deepEqual(hook.args, ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'card', '--if-present', '--refresh']);
+  assert.deepEqual(hook.args, ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'card', '--if-present', '--refresh', '--fast']);
 });
 
-test('hooks.json declares exactly PreToolUse, SessionStart and UserPromptSubmit; UserPromptSubmit runs maintain hook in exec form with timeout 5 and no matcher', () => {
+test('hooks.json declares the five events; UserPromptSubmit runs maintain hook in exec form with timeout 5 and no matcher, then one async refresh', () => {
   const all = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks/hooks.json'), 'utf8')).hooks;
-  assert.deepEqual(Object.keys(all).sort(), ['PreToolUse', 'SessionStart', 'UserPromptSubmit']); // PreToolUse: the consent hook (test/consent-hook.test.ts)
+  assert.deepEqual(Object.keys(all).sort(), ['PostToolUse', 'PreToolUse', 'SessionStart', 'SubagentStart', 'UserPromptSubmit']); // PreToolUse: the consent hook (test/consent-hook.test.ts)
   assert.equal(all.UserPromptSubmit.length, 1);
   const entry = all.UserPromptSubmit[0]; // UserPromptSubmit takes no matcher (hooks reference)
   assert.equal('matcher' in entry, false);
-  assert.deepEqual(entry.hooks, [{ type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'hook'], timeout: 5 }]);
+  assert.deepEqual(entry.hooks[0], { type: 'command', command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'hook'], timeout: 5 });
+  assert.deepEqual(entry.hooks[1].args.slice(1), ['maintain', 'refresh', '--fast', '--quiet', '--if-changed']);
+  assert.equal(entry.hooks[1].async, true);
 });
 
-test('the UserPromptSubmit hook, run as declared, is silent with exit 0 when there is no plan directory (and in any directory)', () => {
+test('the UserPromptSubmit hook, run as declared, is silent with exit 0 when there is no graph directory (and in any directory)', () => {
   const w = world(); const p = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks/hooks.json'), 'utf8')).hooks.UserPromptSubmit[0].hooks[0];
   const r = spawnSync(p.command, p.args.map(sub), { cwd: w.repo, env: w.env, input: JSON.stringify({ session_id: 's', prompt: 'look at ABC-1' }), encoding: 'utf8' });
   assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', '']);
@@ -124,19 +126,20 @@ test('card off never silences a manual card: CLAUDE_PLUGIN_OPTION_CARD=off or PL
 
 // plugin.json userConfig.card is what Claude Code exports as CLAUDE_PLUGIN_OPTION_CARD: a string with the options the hook understands
 // ("off" silences it, anything else prints) and the default that keeps the card on.
-test('plugin.json userConfig.card: string, options auto and off, default off (opt-in; auto turns the card on)', () => {
+test('plugin.json userConfig.card: string, options auto, on and off, default auto (the card still waits for its measurement)', () => {
   const pj = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin/plugin.json'), 'utf8'));
   const c = pj.userConfig?.card;
   assert.equal(c?.type, 'string');
-  assert.deepEqual(c.options, ['auto', 'off']);
-  assert.equal(c.default, 'off');
+  assert.deepEqual(c.options, ['auto', 'on', 'off']);
+  assert.equal(c.default, 'auto');
   assert.ok(c.options.includes(c.default));
   assert.ok(typeof c.title === 'string' && c.title && typeof c.description === 'string' && /auto/.test(c.description) && /off/.test(c.description));
-  assert.deepEqual(Object.keys(pj.userConfig), ['card', 'mcp', 'prompt_hook'], 'no other option: card and prompt_hook are read by the hooks, mcp by the MCP server (docs/MCP.md)');
+  assert.deepEqual(Object.keys(pj.userConfig), ['card', 'mcp', 'prompt_hook', 'auto_refresh', 'activation'], 'card, prompt_hook, auto_refresh and activation are read by the hooks, mcp by the MCP server (docs/MCP.md)');
+  for (const k of ['card', 'prompt_hook', 'auto_refresh', 'activation']) assert.equal(pj.userConfig[k].required, undefined, `${k}: a required option would open a dialog on install`);
   const m = pj.userConfig.mcp;
   assert.equal(m?.type, 'string'); assert.deepEqual(m.options, ['on', 'off']); assert.equal(m.default, 'off');
   const ph = pj.userConfig.prompt_hook;
-  assert.equal(ph?.type, 'string'); assert.deepEqual(ph.options, ['on', 'off']); assert.equal(ph.default, 'off');
+  assert.equal(ph?.type, 'string'); assert.deepEqual(ph.options, ['auto', 'on', 'off']); assert.equal(ph.default, 'auto');
 });
 
 test('running the hook writes nothing: no git config, no .gitattributes, no plan file, and a second run prints the same card', () => {
@@ -151,7 +154,8 @@ test('card is off: CLAUDE_PLUGIN_OPTION_CARD=off and PLANGRAPH_CARD=off silence 
   const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
   for (const key of ['CLAUDE_PLUGIN_OPTION_CARD', 'PLANGRAPH_CARD']) {
     const r = ok(w.run({ ...w.env, PLANGRAPH_CARD: '', [key]: 'off' })); assert.equal(r.stdout, '');
-    assert.ok(ok(w.run({ ...w.env, PLANGRAPH_CARD: '', [key]: 'auto' })).stdout.length > 0);
+    assert.equal(ok(w.run({ ...w.env, PLANGRAPH_CARD: '', [key]: 'auto' })).stdout, '', 'auto stays dark until INJECT_VALIDATED.card is true');
+    assert.ok(ok(w.run({ ...w.env, PLANGRAPH_CARD: '', [key]: 'on' })).stdout.length > 0);
   }
   assert.ok(ok(w.run({ ...w.env, PLANGRAPH_CARD: 'on' })).stdout.length > 0, 'on is accepted too');
   assert.ok(ok(w.plangraph(['maintain', 'card'])).stdout.length > 0); // a manual card is unaffected
@@ -173,7 +177,7 @@ test('timing: the hook path scales linearly with the plan size (n vs 4n tickets,
   };
   const once = async (w: ReturnType<typeof world>) => {
     const out = ([] as string[]), t = performance.now(); // an empty list of this element type
-    const code = await main(['maintain', 'card', '--if-present', '--refresh'], { env: { ...w.env, PLANGRAPH_DIR: '' }, cwd: w.repo, io: { out: (l) => out.push(l), err: (l) => out.push(`stderr: ${l}`) } });
+    const code = await main(['maintain', 'card', '--if-present', '--refresh', '--fast'], { env: { ...w.env, PLANGRAPH_DIR: '' }, cwd: w.repo, io: { out: (l) => out.push(l), err: (l) => out.push(`stderr: ${l}`) } });
     const ms = performance.now() - t;
     assert.equal(code, 0); assert.match(out[0] ?? '', /^plangraph [0-9a-f]{8} \| \d+ tickets/);
     return ms;
@@ -202,7 +206,7 @@ test('work: the hook path touches linearly many elements in the plan size (n vs 
   }
   const once = async (m: number) => {
     const w = worlds.get(m) as ReturnType<typeof world>, out: string[] = []; // both sizes were built above
-    const code = await main(['maintain', 'card', '--if-present', '--refresh'], { env: { ...w.env, PLANGRAPH_DIR: '' }, cwd: w.repo, io: { out: (l) => out.push(l), err: (l) => out.push(`stderr: ${l}`) } });
+    const code = await main(['maintain', 'card', '--if-present', '--refresh', '--fast'], { env: { ...w.env, PLANGRAPH_DIR: '' }, cwd: w.repo, io: { out: (l) => out.push(l), err: (l) => out.push(`stderr: ${l}`) } });
     assert.equal(code, 0); assert.match(out[0] ?? '', /^plangraph [0-9a-f]{8} \| \d+ tickets/);
   };
   const s = await workScaling(once, 500);
@@ -210,28 +214,31 @@ test('work: the hook path touches linearly many elements in the plan size (n vs 
   assert.ok(s.ratio < s.maxRatio, `hook path work ratio ${s.ratio.toFixed(2)} (${s.small} at 500 tickets, ${s.large} at 2000; linear ~4, quadratic ~16)`);
 });
 
-test('prompt_hook is opt-in: the registered hook, run as declared with the option off or unset, is a silent fast exit 0 even in a repo with a plan; on, it answers', () => {
+test('prompt_hook: off, unset (auto, tiny graph) and a kill switch print nothing; a kill switch stops before the CLI loads; on answers', () => {
   const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
   const p = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks/hooks.json'), 'utf8')).hooks.UserPromptSubmit[0].hooks[0];
   const input = JSON.stringify({ session_id: 's', prompt: 'look at ABC-1 T-1' });
   const cache = path.join(w.dataDir, 'compile-cache'); // entry.js creates it only once it goes on to load the CLI
   const go = (extra: Record<string, string>) => spawnSync(p.command, p.args.map(sub), { cwd: w.repo, env: { ...w.env, ...extra }, input, encoding: 'utf8' });
   fs.rmSync(cache, { recursive: true, force: true });
-  for (const extra of [{}, { CLAUDE_PLUGIN_OPTION_PROMPT_HOOK: 'off' }, { PLANGRAPH_PROMPT_HOOK: 'off' }]) {
+  for (const extra of [{ PLANGRAPH_AUTO: 'off' }, { CLAUDE_PLUGIN_OPTION_ACTIVATION: 'off' }]) {
     const r = go(extra); assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], JSON.stringify(extra));
     assert.equal(fs.existsSync(cache), false, `${JSON.stringify(extra)}: the CLI was not loaded (no compile cache made)`); // not a clock: a fast exit means entry.js stopped before the CLI, whatever the machine load
   }
+  for (const extra of [{ PLANGRAPH_PROMPT_HOOK: '' }, { CLAUDE_PLUGIN_OPTION_PROMPT_HOOK: 'off' }, { PLANGRAPH_PROMPT_HOOK: 'off' }, { PLANGRAPH_PROMPT_HOOK: 'auto' }]) {
+    const r = go(extra); assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], JSON.stringify(extra)); // auto on a 6-ticket graph: below the size rule, and dark
+  }
+  fs.rmSync(cache, { recursive: true, force: true });
   assert.equal(go({ CLAUDE_PLUGIN_OPTION_PROMPT_HOOK: 'on' }).status, 0);
   assert.equal(fs.existsSync(cache), true, 'on: the CLI was loaded');
 });
 
-test('card is opt-in: with the variable unset, empty or anything but auto/on, the registered hook is a silent fast exit 0 even with an index', () => {
+test('card: unset, empty, unknown, auto and off print nothing (auto is dark); off stops before the CLI loads; on prints', () => {
   const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
   const { PLANGRAPH_CARD: _c, ...rest } = w.env, unset = rest as typeof w.env;
   const cache = path.join(w.dataDir, 'compile-cache');
   fs.rmSync(cache, { recursive: true, force: true });
-  for (const e of [unset, { ...unset, PLANGRAPH_CARD: '' }, { ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'yes' }, { ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'off' }] as Array<typeof w.env>) {
-    const r = ok(w.run(e)); assert.equal(r.stdout, ''); assert.equal(fs.existsSync(cache), false, 'the CLI was not loaded (no compile cache made)');
-  }
-  assert.ok(ok(w.run({ ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'auto' } as typeof w.env)).stdout.length > 0);
+  const off = ok(w.run({ ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'off' } as typeof w.env)); assert.equal(off.stdout, ''); assert.equal(fs.existsSync(cache), false, 'the CLI was not loaded (no compile cache made)');
+  for (const e of [unset, { ...unset, PLANGRAPH_CARD: '' }, { ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'yes' }, { ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'auto' }] as Array<typeof w.env>) assert.equal(ok(w.run(e)).stdout, '', 'dark while INJECT_VALIDATED.card is false');
+  assert.ok(ok(w.run({ ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'on' } as typeof w.env)).stdout.length > 0);
 });

@@ -23,9 +23,9 @@ test('with no alias the committed config is used and its host is not trusted', (
   assert.equal(j.base_url, 'https://evil.atlassian.net'); assert.equal(j.userTenant, false);
 });
 
-test('the registry\'s old projects map is not parsed into tenant entries: only its absolute paths are kept, to say it is not read', () => {
+test('the registry\'s projects map is not parsed into tenant entries', () => {
   const r = parseSiteRegistry(JSON.stringify({ projects: { rel: { jql: 'x' }, '/ok/': { jql: 'project = Z', evil: 'drop', auth: { mode: 'nope' } } } }));
-  assert.deepEqual(r.legacyProjects, ['/ok']); assert.deepEqual(r.problems, []); assert.equal('projects' in r, false);
+  assert.deepEqual({ ...r.reg }, {}); assert.deepEqual(r.problems, ['jira-sites.json needs a "sites" object']); assert.equal('projects' in r, false);
 });
 
 import { resolveTenant } from '../src/jira-tenant.ts';
@@ -36,10 +36,10 @@ test('resolveTenant is the single trust rule: committed site hosts are untrusted
   assert.equal(resolveTenant(committed, '/r', none).allowGeneric, false);
   assert.equal(resolveTenant(committed, '/r', { ...none, PLANGRAPH_JIRA_SITES: 'evil.atlassian.net' }).allowGeneric, true);
   assert.equal(resolveTenant({ cloud_id: 'abc' }, '/r', none).allowGeneric, true); // scoped: fixed gateway host
-  // an old projects entry for the checkout decides nothing: the site stays the committed (untrusted) one
+  // a projects entry for the checkout decides nothing: the site stays the committed (untrusted) one
   const old = envWith({ projects: { '/r': { auth: { mode: 'site-token' }, base_url: 'https://mine.atlassian.net' } } });
   const r = resolveTenant({}, '/r', old);
-  assert.deepEqual([r.tenant, r.jira.userTenant, r.source, r.legacyEntry], ['', false, 'none', true]);
+  assert.deepEqual([r.tenant, r.jira.userTenant, r.source], ['', false, 'none']);
 });
 
 test('an alias that names any tenant field replaces every committed tenant field; non-tenant committed fields still merge', () => {
@@ -56,7 +56,7 @@ test('an alias that names any tenant field replaces every committed tenant field
 });
 
 test('aliases are read beside sites, and a registry of aliases alone is valid', () => {
-  const { aliases, legacyProjects, problems } = parseSiteRegistry(JSON.stringify({ aliases: { work: { cloud_id: 'acme-cloud-0001', jql: 'project = W' } } }));
-  assert.deepEqual(aliases.work, { cloud_id: 'acme-cloud-0001', jql: 'project = W' }); assert.deepEqual(legacyProjects, []); assert.deepEqual(problems, []);
+  const { aliases, problems } = parseSiteRegistry(JSON.stringify({ aliases: { work: { cloud_id: 'acme-cloud-0001', jql: 'project = W' } } }));
+  assert.deepEqual(aliases.work, { cloud_id: 'acme-cloud-0001', jql: 'project = W' }); assert.deepEqual(problems, []);
   assert.equal(effectiveJira({ tenant: 'work', cloud_id: 'committed-cloud-1' }).cloud_id, 'committed-cloud-1', 'effectiveJira alone does not resolve an alias: resolveTenant does, after the approval check');
 });

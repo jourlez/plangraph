@@ -7,9 +7,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  openItemsFromFindings, serializeItems, parseItems, registerItem, closeItem, reopenItem, reconcileItems, effectiveDue, overdueItems,
+  openItemsFromFindings, parseItems, registerItem, closeItem, reopenItem, reconcileItems, effectiveDue, overdueItems,
   closedSet, blockingItems, blocksReady, renderOpenItems, renderCompact, parseFindings,
 } from '../lib/openitems.ts';
+import { serializeItems } from './helpers/open-items-text.ts';
 import { buildModel } from '../lib/model.ts';
 import { golden, outcome } from './helpers/golden-json.ts';
 

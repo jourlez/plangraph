@@ -4,7 +4,6 @@ import { oneLine } from '../../lib/sanitize.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { loadFlow, resolveTask } from './flow-util.ts';
 import { usage } from './shared.ts';
-import { STALE_WARNING } from '../context.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -20,7 +19,6 @@ function link(ctx: Ctx, args: Args): number {
   const written = openStore(ctx).addRows('xref', [{ type: 'ticket', id: task, sys, xid }], { precheck: true }) > 0;
   ctx.io.data?.({ task, sys, xid, written }, { next: [] });
   ctx.io.out(`${written ? 'linked' : 'unchanged'} ${shown}`);
-  if (written) ctx.io.err(STALE_WARNING); // the xref is plan text (a node file), unlike an event: the index no longer matches it until the next build, and the writer says so at once
   return 0;
 }
 export const commands: CommandMap = {

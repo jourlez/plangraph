@@ -1,0 +1,5 @@
+$ plangraph docs build --auto
+exit: 0
+--- stdout
+docs: rebuilt 0, kept 0 edited, skipped 11 not built yet
+--- stderr

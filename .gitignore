@@ -40,3 +40,6 @@ dist/
 *.pem
 *.key
 *.p12
+.plangraph/*.log
+.plangraph/*.exit
+.claude/settings.local.json

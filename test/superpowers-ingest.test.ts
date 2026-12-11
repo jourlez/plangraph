@@ -274,13 +274,13 @@ test('schema: tickets accept the four impl_status values and reject anything els
   assert.ok(SCHEMAS['tickets.jsonl'].order.at(-1) === 'impl_status');
 });
 
-test('build and export: a legacy tickets.jsonl without impl_status round-trips byte-stable, and impl_status survives', () => {
+test('build and export: a tickets.jsonl without impl_status round-trips byte-stable, and impl_status survives', () => {
   const root = repo({ ledger: 'none' });
-  const legacy = '{"key":"T-1","summary":"first","epic":"E","sp":3,"jira_status":"To Do","v2_owner":"Ana","v2_sprint":1,"verdict":"READY","verdict_source":"audit","first_verdict":"READY"}\n';
-  put(root, '.plangraph/tickets.jsonl', legacy); put(root, '.plangraph/edges.jsonl', ''); put(root, '.plangraph/findings.jsonl', '');
+  const plain = '{"key":"T-1","summary":"first","epic":"E","sp":3,"jira_status":"To Do","owner":"Ana","sprint":1,"verdict":"READY","verdict_source":"audit","first_verdict":"READY"}\n';
+  put(root, '.plangraph/tickets.jsonl', plain); put(root, '.plangraph/edges.jsonl', ''); put(root, '.plangraph/findings.jsonl', '');
   assert.equal(run(root, 'maintain', 'build').status, 0); assert.equal(run(root, 'maintain', 'export').status, 0);
-  assert.equal(readPlanFile(path.join(root, '.plangraph'), 'tickets.jsonl'), legacy);
-  const withImpl = legacy.replace('"first_verdict":"READY"}', '"first_verdict":"READY","impl_status":"done"}') + '{"key":"T-2","summary":"s","epic":"E","sp":1,"jira_status":"","v2_owner":"Ana","v2_sprint":1,"verdict":"","verdict_source":"","first_verdict":""}\n';
+  assert.equal(readPlanFile(path.join(root, '.plangraph'), 'tickets.jsonl'), plain);
+  const withImpl = plain.replace('"first_verdict":"READY"}', '"first_verdict":"READY","impl_status":"done"}') + '{"key":"T-2","summary":"s","epic":"E","sp":1,"jira_status":"","owner":"Ana","sprint":1,"verdict":"","verdict_source":"","first_verdict":""}\n';
   put(root, '.plangraph/tickets.jsonl', withImpl);
   const b = run(root, 'maintain', 'build'); assert.equal(b.status, 0, b.stderr); assert.equal(run(root, 'maintain', 'export').status, 0);
   assert.equal(readPlanFile(path.join(root, '.plangraph'), 'tickets.jsonl'), withImpl);

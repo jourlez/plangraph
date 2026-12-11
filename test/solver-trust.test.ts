@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { genPlan, rng } from './fixtures/gen.ts';
 import { buildModel } from '../lib/model.ts';
 import { verifyPlan } from '../lib/verify.ts';
+import { outsideClaudeCode } from './helpers/outside-claude.ts';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RUN = path.join(ROOT, 'bin', 'plangraph-solve-run');
@@ -91,11 +92,11 @@ function writePlan(plan: Plan) {
 }
 /** Run the driver in `mode` through the real launcher; the solver's own flags follow. */
 function drive(mode: string, args: string[]) {
-  return spawnSync(RUN, [SOLVE, mode, ...args], { encoding: 'utf8', timeout: 300000, cwd: tmpRoot, env: { ...process.env, PLANGRAPH_SOLVE_SCRIPT: DRIVER } });
+  return spawnSync(RUN, [SOLVE, mode, ...args], { encoding: 'utf8', timeout: 300000, cwd: tmpRoot, env: { ...outsideClaudeCode(), PLANGRAPH_SOLVE_SCRIPT: DRIVER } });
 }
 function solve(mode: string, dir: string, extra: string[] = []) {
   const out = path.join(dir, `${mode}.json`);
-  const r = drive(mode, ['--jsonl-dir', dir, '--out', out, '--time', '30', '--deterministic', ...extra]);
+  const r = drive(mode, ['--jsonl-dir', dir, '--out', out, '--time', '30', '--deterministic', '--fresh', ...extra]);
   const read = (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null);
   const raw = read(out), metaRaw = read(`${out}.meta.json`);
   return { code: r.status, stdout: r.stdout, stderr: r.stderr, raw, schedule: (raw ? JSON.parse(raw) : null) as Row[], meta: (metaRaw ? JSON.parse(metaRaw) : null) as Meta };
@@ -111,7 +112,7 @@ before(() => {
 /** Tight capacity and a minimum per sprint, so the constructive start (the hint of stage 1) is often not optimal. */
 const instance = (seed: number): Plan => {
   const p = genPlan({ n: 10 + (seed % 5), people: 3, density: 0.25, seed, cap: 6 });
-  p.config.min_per_sprint = { [p.tickets[0].v2_owner as string]: 2 };
+  p.config.min_per_sprint = { [p.tickets[0].owner as string]: 2 };
   return p;
 };
 
@@ -168,12 +169,12 @@ function injected(seed: number, N: number) {
   const inj: string[] = [], con: string[] = [];
   for (let k = 1; k <= N; k++) {
     const key = `CON-${k}`; con.push(key);
-    p.tickets.push({ key, summary: key, epic: 'E', sp: 1, jira_status: 'To Do', v2_owner: 'Ana', v2_sprint: 1, verdict: 'READY', verdict_source: 'audit', first_verdict: 'READY' });
+    p.tickets.push({ key, summary: key, epic: 'E', sp: 1, jira_status: 'To Do', owner: 'Ana', sprint: 1, verdict: 'READY', verdict_source: 'audit', first_verdict: 'READY' });
     p.schedule.push({ version: 'current', key, owner: 'Ana', sprint: 1 });
     const prod = `T-${1 + Math.floor(r() * 14)}`; inj.push(`${key}>${prod}`);
     p.edges.push({ consumer: key, producer: prod, kind: 'plan_need', note: '' });
     const free = `FREE-${k}`; // a free consumer of the frozen ticket: the link holds (sprint 2 or later)
-    p.tickets.push({ key: free, summary: free, epic: 'E', sp: 1, jira_status: 'To Do', v2_owner: 'Ben', v2_sprint: 2, verdict: 'READY', verdict_source: 'audit', first_verdict: 'READY' });
+    p.tickets.push({ key: free, summary: free, epic: 'E', sp: 1, jira_status: 'To Do', owner: 'Ben', sprint: 2, verdict: 'READY', verdict_source: 'audit', first_verdict: 'READY' });
     p.schedule.push({ version: 'current', key: free, owner: 'Ben', sprint: 2 });
     p.edges.push({ consumer: free, producer: key, kind: 'plan_need', note: '' });
     if (k > 1) p.edges.push({ consumer: key, producer: `CON-${k - 1}`, kind: 'plan_need', note: '' }); // two frozen tickets: history, never a constraint

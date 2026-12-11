@@ -3,12 +3,11 @@
 // blockersOf, which readiness runs over the model (or over any BlockerSource). Pure: plain model data in, plain data out; no I/O, no clock.
 // May this ticket be started now? In this order:
 //  1. not in the plan -> { found: false };
-//  2. DONE: its own status is closed (an sp: task: impl_status done; any other: the Jira status from the snapshot when given, else the
-//     stored jira_status, is `Done` or one of config.closed_statuses) -> never ready, no further reasons;
+//  2. DONE: its own status is closed (an sp: task whose impl_status is done; any ticket, an sp: task included, whose Jira status from the
+//     snapshot when given, else the stored jira_status, is Done or one of config.closed_statuses) -> never ready, no further reasons;
 //  3. reasons, in this order: a readiness verdict other than READY; each finding of the ticket whose kind has no closed open item (finding
 //     order); each open register item of the ticket whose kind no finding already named (lib/openitems.ts blockingItems order); each
-//     producer in the plan (model.prods: sorted, ignored link kinds left out) that is not done by doneOf (an sp: producer: its impl_status;
-//     any other: its status), whatever the consumer's kind and wherever the producer sits. No reason -> ready.
+//     producer in the plan (model.prods: sorted, ignored link kinds left out) that is not done by doneOf (done by that rule), whatever the consumer's kind and wherever the producer sits. No reason -> ready.
 import { blockersOf, doneIn, modelSource } from './graph/blockers.ts';
 import type { BlockerReason, BlockerSource, Done, Readiness, Statuses } from './graph/blockers.ts';
 import type { Model, Placement, PlanRecord } from './model.ts';

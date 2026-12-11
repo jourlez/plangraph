@@ -4,9 +4,12 @@ exit: 1
 architecture missing
 adr-index missing
 impact missing
+modules missing
 onboarding missing
+progress missing
 release-notes missing
 roadmap missing
 rtm missing
+scope-changes missing
 status missing
 --- stderr

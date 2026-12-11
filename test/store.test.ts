@@ -94,10 +94,10 @@ test('defaults fill missing optional fields on read only', () => {
 });
 
 // ---- format ----
-const legacyDir = () => tmp('legacy-'); // a directory with no format.json
+const noFormatDir = () => tmp('noformat-'); // a directory with no format.json
 
 test('format: an empty dir without format.json reads as v0 and passes checkFormat; too-new is a hard error; read mode honours min_reader', () => {
-  const d = legacyDir();
+  const d = noFormatDir();
   assert.equal(S.readFormat(d).format_version, 0);
   assert.equal(S.checkFormat(d).version, 0); // no stamp and no old-layout file: a fresh directory, not refused
   fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":3,"min_reader":3}\n');
@@ -111,21 +111,6 @@ test('format: an empty dir without format.json reads as v0 and passes checkForma
   fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":2}\n'); // missing min_reader defaults
   assert.equal(S.readFormat(d).min_reader, 2);
   assert.equal(S.checkFormat(d).status, 'ok');
-});
-test('format: a directory below format 2, or unstamped beside old-layout files, is refused as pre-1.0 (and a stamped or empty one is not)', () => {
-  const MSG = 'unsupported pre-1.0 directory: recreate it with plangraph setup takeover';
-  const pre = (e: unknown) => e instanceof S.FormatError && e.code === 'PRE_1_0' && e.message === MSG;
-  const v1 = tmp('v1-'); fs.writeFileSync(path.join(v1, 'format.json'), '{"format_version":1,"min_reader":1}\n');
-  assert.throws(() => S.checkFormat(v1), pre);
-  assert.throws(() => S.checkFormat(v1, undefined, { mode: 'read' }), pre);
-  for (const f of ['tickets.jsonl', 'edges.jsonl', 'schedule.jsonl', 'learnings.jsonl', 'open-items.jsonl', 'people.jsonl', 'xrefs.jsonl']) {
-    const d = tmp('old-'); fs.writeFileSync(path.join(d, f), '');
-    assert.throws(() => S.checkFormat(d), pre, f);
-  }
-  const meta = tmp('meta-'); fs.writeFileSync(path.join(meta, 'meta.jsonl'), ''); // meta.jsonl is a file of the entity layout too
-  assert.equal(S.checkFormat(meta).version, 0);
-  const ok = tmp('v2-'); fs.writeFileSync(path.join(ok, 'format.json'), '{"format_version":2,"min_reader":2,"storage":"entity"}\n'); fs.writeFileSync(path.join(ok, 'tickets.jsonl'), '');
-  assert.equal(S.checkFormat(ok).status, 'ok'); // a stamped directory is never judged by its leftover files
 });
 test('format.json write keeps unknown fields and writes the storage field when given', () => {
   const d = tmp(); fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":1,"min_reader":1,"note":"x"}\n');

@@ -2,17 +2,17 @@ $ plangraph ticket T-1
 exit: 0
 --- stdout
 == ticket
-T-1 | 1 SP | <untrusted n="6d9eebe2">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 5 | <untrusted n="77e0e4b7">ticket 1</untrusted>
+T-1 | 1 SP | <untrusted n="<N>">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 5 | <untrusted n="<N>">ticket 1</untrusted>
 == ready
 READY TO START T-1
 (statuses as of the last build: pass --jira snapshot.json for live ones)
 == links
 T-1 needs (0):
-T-1 is needed by (5): T-27 S1/<untrusted n="dea210f0">Ana</untrusted>, T-31 S4/<untrusted n="a86b18c7">Cleo</untrusted>, T-36 S3/<untrusted n="030d7562">Ben</untrusted>, T-37 S5/<untrusted n="dea210f0">Ana</untrusted>, T-7 S2/<untrusted n="a86b18c7">Cleo</untrusted>
+T-1 is needed by (5): T-27 S1/<untrusted n="<N>">Ana</untrusted>, T-31 S4/<untrusted n="<N>">Cleo</untrusted>, T-36 S3/<untrusted n="<N>">Ben</untrusted>, T-37 S5/<untrusted n="<N>">Ana</untrusted>, T-7 S2/<untrusted n="<N>">Cleo</untrusted>
 == chain
 longest chain behind T-1: 0 hops, 0 handoffs, 1 critical path
-  T-1 S1 <untrusted n="dea210f0">Ana</untrusted>
+  T-1 S1 <untrusted n="<N>">Ana</untrusted>
 == context
-context T-1 <untrusted n="77e0e4b7">ticket 1</untrusted> | owner Ana | S1 | 1sp
+context T-1 <untrusted n="<N>">ticket 1</untrusted> | owner Ana | S1 | 1sp
 blockers: none
 --- stderr

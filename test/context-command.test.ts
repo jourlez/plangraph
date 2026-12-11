@@ -74,3 +74,13 @@ test('context --json ids are pg: URIs and the output is byte identical across ru
   assert.match(data?.repos[0]?.id ?? '', /^pg:repo\//);
   assert.equal(f.out.join('\n'), g.out.join('\n'));
 });
+
+test('context names a key the fetch holds but no ticket tracks, and a key nobody answers to exits 1', async () => {
+  const plan = genPlan({ n: 4, people: 2, density: 0, seed: 2, prefix: 'ABC' });
+  const f = flowFixture({ plan });
+  assert.equal(await run(f, commands, 'context', ['NOPE-1']), 1);
+  assert.equal(f.out[0], 'unknown ticket NOPE-1');
+  const g = flowFixture({ plan, obs: [{ sys: 'jira:acme', xid: 'ZED-9', type: 'ticket', fields: {} }] });
+  assert.equal(await run(g, commands, 'context', ['ZED-9']), 1);
+  assert.match(g.out[0] ?? '', /^unknown ticket ZED-9; fetched \(jira:acme\) but not linked to a plan task/);
+});

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped } from '../../lib/jsonl.ts';
 import { openStore } from '../../lib/planstore.ts';
+import { effectiveStatuses, trackerStatuses } from './done-source.ts';
 import { oneLine, sanitizeText, fence, guardOutput, ident } from '../../lib/sanitize.ts';
 import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
 import { checkRef, checkRepoPath } from '../../lib/gitsafe.ts';
@@ -46,7 +47,7 @@ async function staleSetup(ctx: Ctx, args: Args<StaleValues>) {
   const { rows: reqRows, changed: specsChanged } = overlaySpecs(stored, readSpec, criteriaOptsOf((cfg as { requirements?: unknown }).requirements));
   const criteria = reqRows.some((r) => typeof r.ref === 'string' && r.ref !== ''); // a project without criteria gets no `fp_reqs` stamps at all (no churn)
   const deps = { ...S.gitDeps(ctx.root, ref, { jira } as GitDepsExtra), ...(criteria ? { reqTexts: S.reqTextDep(reqRows, linkRows) } : {}) }; // a fresh instance per command: it caches git reads; gitDeps reads `extra.jira || null`, so an undefined jira acts as an absent one. reqTexts: the criteria each ticket satisfies (the `reqs` input, 2.4.0)
-  const sopts = { ref, heading: cfg.ref_heading, rulesVersion: cfg.brain_rules_version, full: Boolean(v.full) } as StaleOpts; // ref_heading is config text: computeStale uses `heading || DEFAULT_HEADING` and compileHeading refuses a non-string (StaleOpts.heading should be unknown, concern)
+  const sopts = { ref, heading: cfg.ref_heading, rulesVersion: cfg.rules_version, full: Boolean(v.full) } as StaleOpts; // ref_heading is config text: computeStale uses `heading || DEFAULT_HEADING` and compileHeading refuses a non-string (StaleOpts.heading should be unknown, concern)
   return { S, model, cfg, ref, jira, deps, sopts, reqRows, linkRows, xrefRows, specsChanged, edits: textEdits(stored, reqRows, linkRows, model.refs as unknown as Record<string, unknown>[] | undefined) };
 }
 /** Criteria whose text on disk differs from the stored text under the same id (`stored` and `rows` are the same rows, the second laid over with the spec text), the spec files they sit in,
@@ -113,7 +114,19 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
   ctx.io.data?.({ lines: [...lines, ...out.head, ...out.block, ...out.tail, ...shown], impact: out.data }, { next: [] }); // `lines` as without --impact, plus the new `impact` object
   return !report.stamped || report.tickets.length ? 1 : 0; // no stamp at all: the question cannot be answered, and an exit 0 would read as an all-clear
 }
-async function refsUpdate(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean }>): Promise<number> {
+/** `record fingerprints --from-cache`: the tracker cache's status of each linked ticket goes into the fingerprint snapshot (a ticket's jira_status, the rows `record schedule tracker --status` writes), so a checkout without the cache agrees with the one that fetched. */
+function fromCache(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean }>): number {
+  if (args.positionals.length || args.values.reqs || args.values.jira !== undefined || args.values.ref !== undefined || args.values.full) throw usage('--from-cache takes no key and no other option');
+  needBrain(ctx);
+  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, tracker = trackerStatuses(ctx);
+  let changed = 0;
+  const next = tickets.map((t) => { const s = tracker.get(String(t.key)); if (s === undefined || t.jira_status === s) return t; changed++; return { ...t, jira_status: oneLine(s, 80) }; });
+  if (changed) store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
+  ctx.io.out(`fingerprint snapshot: jira_status set from the tracker cache for ${changed} ticket(s)${changed ? '; run `plangraph maintain build`' : ''}`);
+  return 0;
+}
+async function refsUpdate(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean }>): Promise<number> {
+  if (args.values['from-cache']) return fromCache(ctx, args);
   const keys = args.positionals.filter(isTicketKey);
   // keys given but none is a ticket key: an error with nothing written, never "all tickets" (an empty list means all only when no key was given)
   if (args.positionals.length && !keys.length) throw usage(noKeys(args.positionals.length));
@@ -141,7 +154,7 @@ async function refsUpdate(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean }>
 async function jiraTrust(ctx: Ctx): Promise<{ cfg: JiraSettings; trust: Trust; notes: string[] }> {
   const T = await import('../jira-tenant.ts');
   const committed = ctx.config().jira as JiraSettings | undefined; // config.json's jira block: PlanConfig does not type it (concern)
-  try { const t = T.resolveTenant(committed, ctx.root, ctx.env); return { cfg: t.jira, trust: t.trust, notes: [T.sourceLine(t), T.legacyLine(t)].filter((l): l is string => l !== null) }; } catch (e) { return jiraErrors(e); }
+  try { const t = T.resolveTenant(committed, ctx.root, ctx.env); return { cfg: t.jira, trust: t.trust, notes: [T.sourceLine(t)].filter((l): l is string => l !== null) }; } catch (e) { return jiraErrors(e); }
 }
 /** A file the user named as output (snapshot, text dir): written atomically, a symlink refused; not confined to the repository. Mode 0600:
  * Jira data stays private to the user on a shared host. */
@@ -301,7 +314,7 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
     if (why !== null) { ctx.io.out(why); return 1; } // not "0 tickets -> 0 units": the question could not be answered (nothing written)
     if (v['open-producers']) { // keep the tickets with at least one producer that is not done (doneIn: the one definition of done); a producer outside the plan never blocks (as blockersOf)
       const { doneIn, modelSource } = await import('../../lib/graph/blockers.ts'), { closedStatuses } = await import('../../lib/frozen.ts');
-      const src = modelSource(model), closed = closedStatuses(model.config), statuses = jira as Record<string, { status?: unknown }> | undefined; // the snapshot's status wins over the stored one, as in blockersOf
+      const src = modelSource(model), closed = closedStatuses(model.config), statuses = (jira ?? Object.fromEntries([...effectiveStatuses(ctx)].filter(([, e]) => e.status !== '').map(([k, e]) => [k, { status: e.status }]))) as Record<string, { status?: unknown }>; // the snapshot's status wins over the stored one, as in blockersOf; without a snapshot the one definition of done (lib/done.ts) stands in for it
       staleCount = keys.length;
       const finished = (p: string): boolean => { const t = src.ticket(p); if (t === null) return true; if (doneIn(src, p, { statuses: statuses ?? null, closed }) !== null) return true; const st = statuses && Object.hasOwn(statuses, p) ? statuses[p]?.status : t.jira_status; return typeof st === 'string' && closed.has(st); }; // a plan task is also finished when its linked tracker ticket is closed (doneIn judges a plan task by impl_status alone)
       keys = keys.filter((k) => (model.prods.get(k) ?? []).some((p) => !finished(p)));
@@ -329,7 +342,7 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
 const B = { type: 'boolean' }, S = { type: 'string' };
 export const commands: CommandMap = {
   stale: { run: stale, positionals: [0, 0], options: { ref: S, jira: S, list: B, full: B, impact: B }, summary: 'which verdicts no longer match their inputs (plan text, files, Jira, links, rules)' },
-  'record fingerprints': { run: refsUpdate, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { ref: S, jira: S, full: B, reqs: B }, summary: 'record fresh input fingerprints in refs.jsonl (all tickets, or the keys given); --reqs: only the criteria stamp on rows without one' },
+  'record fingerprints': { run: refsUpdate, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { ref: S, jira: S, full: B, reqs: B, 'from-cache': B }, summary: 'record fresh input fingerprints in refs.jsonl (all tickets, or the keys given); --reqs: only the criteria stamp on rows without one; --from-cache: tracker cache statuses into the snapshot' },
   units: { run: units, positionals: [0, 0], writes: 'file', options: { keys: S, 'keys-file': S, stale: B, 'open-producers': B, jira: S, ref: S, full: B, size: { type: 'integer', min: 1, max: 1000 }, text: S, out: S, 'tokens-per-unit': { type: 'integer', min: 0, max: 100000000 } }, summary: 'audit units (bundles plus input lists) for agents' },
   bundle: { run: bundle, positionals: [0, Infinity], guard: 'none', options: { ref: S, text: S }, summary: 'one ticket per section: row, plan task text, needs with positions, findings, Jira text' },
   'ingest jira pull': { run: jiraPull, positionals: [0, 0], writes: 'file', guard: 'none', options: { out: S, full: B }, summary: 'read-only Jira snapshot (delta by default; credentials from env, 1Password or keychain)' },

@@ -1,6 +1,8 @@
 // Honest schedule-risk forecaster. Pure ES module, no I/O, no dependencies. See docs/FORECAST.md for formulas and limits.
 // Every output carries a state tag (REFUSED | PRIOR-ONLY | PROVISIONAL | CALIBRATED) and is "model-conditional, not a prediction".
 import { capOf } from './model.ts';
+import { handoffDelay } from './handoff.ts';
+import { isClosed } from './frozen.ts';
 import type { Model, PlanConfig } from './model.ts';
 import { sizeGate } from './sizegate.ts';
 import type { SizeGate } from './sizegate.ts';
@@ -63,7 +65,7 @@ interface ForecastFull {
 /** A refusal: no probability. */
 interface ForecastRefused {
   state: 'REFUSED'; n: number; tag: string; planPoints: number | null; reasons: string[]; runs: 0; text?: string; tokens?: number;
-  /** why the plan has nothing to forecast, when it is not thin history: the caller exits 4 (REFUSED) for each */ cause?: 'not-placed' | 'all-done' | 'no-estimates';
+  /** why the plan has nothing to forecast, when it is not thin history: the caller exits 4 (REFUSED) for each */ cause?: 'not-placed' | 'all-done' | 'no-estimates' | 'loop';
   lastDone?: never; probs?: never; percentiles?: never; step?: never; block?: never; mode?: never; backtest?: never;
 }
 /** forecast's answer: text and tokens are always set. */
@@ -239,6 +241,18 @@ export function fitTicketModel(rows: readonly ActualRow[]): TicketModel {
   ve = Math.max(1e-4, sigma * sigma - vp - vs); if (N < 15) ve = Math.max(ve, 0.25 ** 2 - vp - vs);
   return { source: classOk ? 'class' : 'pooled', n: N, mu, sp: Math.sqrt(vp), ss: Math.sqrt(vs), se: Math.sqrt(ve), sigma, label: classOk ? `ticket-level n=${N}` : `pooled n=${N}` };
 }
+// The noise of `forecast --risk`. Median bias 1.0 (mu 0) and a total log-sd of 0.46, split into a person factor (0.2), a sprint factor (0.15) and a ticket
+// part (the rest): the person and sprint factors are shared by every ticket of that person or sprint, so the end sprint of a whole plan moves with them.
+// The 0.46 is the spread the audit measured between published estimates and actuals on one project; it is an assumption for any other, not a measurement.
+export const RISK_SIGMA = 0.46;
+const riskPar = (sigma: number): NoiseParams => { const k = sigma / RISK_SIGMA, sp = 0.2 * k, ss = 0.15 * k; return { mu: 0, sp, ss, se: Math.sqrt(Math.max(0, sigma * sigma - sp * sp - ss * ss)) }; };
+/** The noise `forecast --risk` draws from. `sigma` (the --sigma flag) scales the prior to that total spread, with median bias 1.0, whatever the actuals say;
+ * else at least 15 actuals give the fitted model (fitTicketModel); else the prior. `label` goes into the output line. */
+export function riskNoise(actuals: readonly ActualRow[], sigma?: number): { par: NoiseParams; label: string; source: 'sigma' | 'fitted' | 'default' } {
+  if (sigma !== undefined) return { par: riskPar(sigma), label: `ticket noise with person and sprint factors, total sigma ${sigma} set by --sigma, median bias 1.0`, source: 'sigma' };
+  if (actuals.length >= 15) { const m = fitTicketModel(actuals); return { par: m, label: `ticket noise with person and sprint factors, fitted from ${actuals.length} finished tickets (${m.label})`, source: 'fitted' }; }
+  return { par: riskPar(RISK_SIGMA), label: `ticket noise with person and sprint factors, default sigma ${RISK_SIGMA} and median bias 1.0 (an assumption, not a measurement; ${actuals.length} finished tickets, 15 are needed to fit one)`, source: 'default' };
+}
 // Lazy correlated factors: b per person, g per sprint. y = mu_c + b + g + e (no -sigma^2/2 shift: draw exp(y)).
 export function makeFactors(par: { sp: number; ss: number }, rnd: () => number): { person: (o: unknown) => number; sprint: (s: unknown) => number } {
   const b = new Map<unknown, number>(), g = new Map<unknown, number>();
@@ -253,7 +267,7 @@ export function drawLogRatios(par: NoiseParams, tickets: ReadonlyArray<{ sp: num
 // ---------- plan-graph simulation ----------
 class LoopError extends Error {}
 function planGraph(model: Model, opts: { doneKeys?: Iterable<string> | null; impute?: number }): PlanGraph {
-  const doneSet = new Set(opts.doneKeys || []), keys = [...model.sched.keys()].filter((k) => { const t = model.tickets.get(k); return !(t && t.jira_status === 'Done') && !doneSet.has(k); }).sort();
+  const doneSet = new Set(opts.doneKeys || []), keys = [...model.sched.keys()].filter((k) => !isClosed(model, k) && !doneSet.has(k)).sort();
   const open = new Set(keys), prod = new Map(keys.map((k) => [k, (model.prods.get(k) || []).filter((p) => open.has(p))]));
   const cons = new Map<string, string[]>(keys.map((k) => [k, []])); for (const [c, ps] of prod) for (const p of ps) (cons.get(p) as string[]).push(c); // producers were filtered to open keys
   const left = new Map(keys.map((k) => [k, (prod.get(k) as string[]).length])), by = (a: string, b: string) => (model.sched.get(a) as Slot).sprint - (model.sched.get(b) as Slot).sprint || (a < b ? -1 : 1); // keys come from model.sched
@@ -264,10 +278,20 @@ function planGraph(model: Model, opts: { doneKeys?: Iterable<string> | null; imp
   const sp = new Map(keys.map((k): [string, number] => { const v = model.tickets.get(k)?.sp; return [k, isNum(v) && v > 0 ? v : med]; }));
   return { keys, order, prod, sp, missingSp: keys.filter((k) => !((model.tickets.get(k)?.sp as number) > 0)).length, points: keys.reduce((s, k) => s + (sp.get(k) as number), 0) }; // a missing sp compares false; every key has an sp
 }
+/** The first reason of a refusal for thin history (`forecast` in lib/forecast.ts, the command in src/commands/analysis.ts tests for it). */
+export const THIN_HISTORY = 'insufficient history';
+/** The open work of the plan, as `forecast` sees it: placed tickets that are not closed (config.closed_statuses, an sp: task marked done), their points (a missing size is the median of the known ones)
+ * and the first and last sprint they sit in; null when no ticket is placed, a ticket is open without a sprint, or the links have a loop. */
+export function openWork(model: Model): { points: number; tickets: number; missingSp: number; firstSprint: number; lastSprint: number } | null {
+  try {
+    const g = planGraph(model, {}), sprints = g.keys.map((k) => (model.sched.get(k) as Slot).sprint);
+    return g.keys.length ? { points: g.points, tickets: g.keys.length, missingSp: g.missingSp, firstSprint: Math.min(...sprints), lastSprint: Math.max(...sprints) } : null;
+  } catch (e) { if (e instanceof LoopError) return null; throw e; }
+}
 // mode 'capacity' (default): sprint delivery ratio m_t = max(0, D_t - A_t)/P_t resampled as whole sprints; ticket size sp/max(m,0.1) in the sprint it lands in.
 // mode 'ticket': m_t = max(0.1, 1 - A_t/P_t) (scope creep only) and correlated ticket noise exp(mu_c + b_person + g_sprint + e). Never both (would double count).
 export function simulatePlan(model: Model, records: readonly HistoryRecord[], opts: SimOpts = {}): SimResult {
-  const g = planGraph(model, opts), cfg = model.config || {}, runs = Math.max(opts.runs || 4000, 2000), mode = opts.mode || 'capacity', H = opts.horizon || 60, rnd = rng(opts.seed ?? 1);
+  const g = planGraph(model, opts), cfg = model.config || {}, hd = handoffDelay(cfg), runs = Math.max(opts.runs || 4000, 2000), mode = opts.mode || 'capacity', H = opts.horizon || 60, rnd = rng(opts.seed ?? 1);
   const recs = usable(records), L = opts.L ?? chooseBlock(recs.map((r) => r.done), opts).L, par = opts.noise || fitTicketModel([]);
   const planned = Math.max(0, ...g.keys.map((k) => (model.sched.get(k) as Slot).sprint)), start = opts.start ?? (recs.length ? (recs[recs.length - 1] as DoneRecord).sprint + 1 : 1); // plan-graph keys come from model.sched; recs.length is tested
   const ratio = recs.map((r) => (mode === 'ticket' ? Math.max(0.1, 1 - r.added / r.planned) : Math.max(0.1, Math.max(0, r.done - r.added) / r.planned)));
@@ -277,7 +301,7 @@ export function simulatePlan(model: Model, records: readonly HistoryRecord[], op
     const m = (s: number) => { const j = s - start; while (ms.length <= j) ms.push(ratio[next()] as number); return ms[j] as number; }; // unchecked: with no history next() is NaN and m returns undefined, so sizes are NaN (pre-existing); forecast passes >= 5 records. s >= start, so 0 <= j < ms.length
     for (const k of g.order) {
       const o = (model.sched.get(k) as Slot).owner; let s = Math.max((model.sched.get(k) as Slot).sprint, start); // keys come from model.sched
-      for (const p of g.prod.get(k) as string[]) { const q = at.get(p) as number; s = Math.max(s, (model.sched.get(p) as Slot).owner === o ? q : q + 1); } // producers come first in g.order
+      for (const p of g.prod.get(k) as string[]) { const q = at.get(p) as number; s = Math.max(s, (model.sched.get(p) as Slot).owner === o ? q : q + hd); } // producers come first in g.order
       const e = mode === 'ticket' ? par.se * normal(rnd) : 0, mu = mode === 'ticket' ? par.mu[sizeClass(g.sp.get(k) as number)] as number : 0, cap = capOf(cfg, o); // every key has an sp; mu has S, M and L
       const size = (sp: number) => (mode === 'ticket' ? (g.sp.get(k) as number) * Math.exp(mu + fac.person(o) + fac.sprint(sp) + e) : g.sp.get(k) as number) / m(sp); // every key has an sp
       while (s < start + H) { const u = used.get(o + '|' + s) || 0, z = size(s); if (u === 0 || u + z <= cap) { used.set(o + '|' + s, u + z); break; } s++; }
@@ -360,14 +384,14 @@ export function forecast(inp: ForecastInput = {}): ForecastResult {
   let g: PlanGraph | null = null, gate: SizeGate | null = null;
   if (model) {
     if (!model.sched.size) return refuse(null, ['nothing to forecast: no ticket is placed in a sprint (run `plangraph record schedule tracker` or `plangraph ingest plan --owner O --sprint N`)'], 'not-placed');
-    try { g = planGraph(model, inp); } catch (e) { if (e instanceof LoopError) return refuse(null, ['the links contain a loop (run `plangraph check`)']); throw e; }
+    try { g = planGraph(model, inp); } catch (e) { if (e instanceof LoopError) return refuse(null, ['the links contain a loop (run `plangraph check`)'], 'loop'); throw e; }
     if (!g.keys.length) return refuse(0, ['nothing left to forecast: every planned ticket is done'], 'all-done');
     const spOf = new Map(g.keys.map((k): [string, number | null] => { const v = model.tickets.get(k)?.sp; return [k, isNum(v) && v > 0 ? v : null]; }));
     gate = sizeGate(spOf, g.keys);
     if (!gate.ok) return refuse(null, [gate.message], 'no-estimates'); // no probability from sizes that are not there
   }
   const R = g ? g.points : inp.remaining, planPoints = R ?? null;
-  if (a.n < 5) return refuse(planPoints, ['insufficient history', ...a.reasons]);
+  if (a.n < 5) return refuse(planPoints, [THIN_HISTORY, ...a.reasons]);
   const bt = backtest(a.records, { runs: Math.min(runs, 1000), seed, block: inp.block }), state = decideState(a, bt), n = a.n, step = n < 20 ? 10 : 5;
   const L = chooseBlock(a.records.map((r) => r.done), inp).L, rnd = rng(seed);
   const noise = fitTicketModel(actuals), useTicket = (inp.mode || (actuals.length >= 15 ? 'ticket' : 'capacity')) === 'ticket';

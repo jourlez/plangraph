@@ -22,10 +22,11 @@ import { consentAction } from '../../lib/consent/token.ts';
 import { CONNECT_OPTIONS, connectBinding, connectProblem, connectSubject } from '../../lib/consent/connect.ts';
 import { readJqlFile } from '../../lib/consent/jqlfile.ts';
 import type { ConnectSubject } from '../../lib/consent/connect.ts';
-import { approveAlias, legacyLine, prepareAliasEntry, registryFile, repoKey, resolveTenant, sourceLine, writeAliasEntry } from '../jira-tenant.ts';
+import { approveAlias, prepareAliasEntry, registryFile, repoKey, resolveTenant, sourceLine, writeAliasEntry } from '../jira-tenant.ts';
 type AliasEntry = Parameters<typeof writeAliasEntry>[1];
 import { PlangraphError } from '../errors.ts';
 import { consentGate, dataError, needBrain, precheckTargets, usage, writeState } from './shared.ts';
+import { hardenApplied } from './harden.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -138,7 +139,7 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
       else said.push(`${oneLine(path.relative(ctx.root, plan.cfgFile), 200)}: the jira block already holds only ${holds}; unchanged`);
       try { // which source decides now, and an old registry projects entry for this checkout that is not read: info only, never fails the connect
         const next = (plan.cfgText !== null ? JSON.parse(plan.cfgText) : readConfig(plan.cfgFile) as Record<string, unknown>).jira as never, t = resolveTenant(next, ctx.root, ctx.env);
-        for (const line of [sourceLine(t), legacyLine(t)]) if (line !== null) said.push(line);
+        for (const line of [sourceLine(t)]) if (line !== null) said.push(line);
       } catch { /* the line is advice only */ }
       if (!/\.atlassian\.net$/.test(s.target.split(':')[1] as string)) said.push(`${s.target.slice(5)} is not an *.atlassian.net site: the alias is recorded as Data Center, which ingest jira pull reads (inside Claude Code because this alias names the host; in a terminal or CI the host must also be in PLANGRAPH_JIRA_DC_HOSTS) but ingest fetch does not support`);
     }
@@ -153,6 +154,7 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
   for (const l of said) ctx.io.out(l);
   if (kind === 'github') ctx.io.out('github has no registry entry: list the repository under fetch.github in config.json for ingest fetch to read it');
   if (kind === 'confluence') ctx.io.out('confluence has no registry entry: ingest fetch reads fetch.confluence.space in config.json and the tenant of your jira alias');
+  if (hardenApplied(ctx) === false) ctx.io.out('note: run plangraph setup harden --apply: the consent hook cannot stop every way to write the trust file; the sandbox rule can');
   return 0;
 }
 

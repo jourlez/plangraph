@@ -166,7 +166,7 @@ function checkXref(r: Rec, bad: (msg: string, code?: GraphDataErrorCode) => void
 }
 
 const CAP = 64 * 1024 * 1024;
-/** Every graph file of a plan directory (a missing file gives no rows; a symlink or a non-regular file is refused, as for the v1 files). */
+/** Every graph file of a graph directory (a missing file gives no rows; a symlink or a non-regular file is refused, as for the v1 files). */
 export function readGraphFiles(dir: string): GraphFiles {
   const notes: GraphNotes = { warnings: [], ext: 0 }, got: Record<string, readonly Rec[]> = {};
   const st = readStoreAt(dir);

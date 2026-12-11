@@ -1,4 +1,4 @@
-// A fake ctx over a real plan directory for the flow, map and context command tests: db().all answers the index queries from the store.
+// A fake ctx over a real graph directory for the flow, map and context command tests: db().all answers the index queries from the store.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

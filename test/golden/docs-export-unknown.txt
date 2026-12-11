@@ -2,4 +2,4 @@ $ plangraph docs export nope
 exit: 2
 --- stdout
 --- stderr
-no document nope; ids: architecture adr-index impact onboarding release-notes roadmap rtm status
+no document nope; ids: architecture adr-index impact modules onboarding progress release-notes roadmap rtm scope-changes status

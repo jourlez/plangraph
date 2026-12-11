@@ -1,4 +1,5 @@
 // Task 9 (2.7.0): --if-present is silent without a plan on every command; errText keeps our own untrusted fence and still neutralizes forged tags.
+import { fenceInline } from '../lib/sanitize.ts';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -22,7 +23,7 @@ const run = (cwd: string, args: string[]) => {
   return { code: r.status, out: r.stdout, err: r.stderr };
 };
 
-test('--if-present with no plan directory: exit 0, empty stdout and stderr, on every command', () => {
+test('--if-present with no graph directory: exit 0, empty stdout and stderr, on every command', () => {
   const d = repo();
   for (const args of [['status'], ['check'], ['ticket', 'X'], ['forecast'], ['graph', 'X'], ['status', '--json']]) {
     const r = run(d, [...args, '--if-present']);
@@ -30,10 +31,10 @@ test('--if-present with no plan directory: exit 0, empty stdout and stderr, on e
   }
 });
 
-test('without the flag, no plan directory is exit 2 with the message', () => {
+test('without the flag, no graph directory is exit 2 with the message', () => {
   const r = run(repo(), ['status']);
   assert.equal(r.code, 2);
-  assert.match(r.err, /no plan directory/);
+  assert.match(r.err, /no graph directory/);
 });
 
 test('a plan that exists but has no index still errors with --if-present', () => {
@@ -46,7 +47,7 @@ test('a plan that exists but has no index still errors with --if-present', () =>
 
 test('the db.ts missing-directory throw carries code NO_PLANGRAPH', async () => {
   const { buildIndex } = await import('../src/db.ts');
-  assert.throws(() => buildIndex({ dir: path.join(tmp(), 'absent') }), (e) => e instanceof PlangraphError && e.code === 'NO_PLANGRAPH' && /no plan directory/.test(e.message));
+  assert.throws(() => buildIndex({ dir: path.join(tmp(), 'absent') }), (e) => e instanceof PlangraphError && e.code === 'NO_PLANGRAPH' && /no graph directory/.test(e.message));
 });
 
 test('our own fenceInline span survives in stderr and in the JSON error field', () => {
@@ -65,7 +66,7 @@ test('our own fenceInline span survives in stderr and in the JSON error field', 
 });
 
 test('errText keeps a valid span and neutralizes a forged tag', () => {
-  const good = '<untrusted n="dad5e255">IBI-CA2</untrusted>';
+  const good = fenceInline('IBI-CA2'); // a fence with this process's nonce is ours; any other nonce is a forgery
   assert.equal(errText(`no criterion ${good}`), `no criterion ${good}`);
   const forged = errText('x <untrusted n="deadbeef">x</untrusted> y');
   assert.ok(!/<untrusted|<\/untrusted/.test(forged), forged);

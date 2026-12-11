@@ -12,7 +12,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { genPlan } from './fixtures/gen.ts';
 import { adoptPlanDir, normalizeGolden } from './helpers/plan-dir.ts';
 import { readStoreAt, kindOfFile } from '../lib/planstore.ts';
-import { serializeItems } from '../lib/openitems.ts';
+import { serializeItems } from './helpers/open-items-text.ts';
 import type { OpenItem } from '../lib/openitems.ts';
 import { seedKey } from './helpers/git-key.ts';
 
@@ -108,9 +108,11 @@ const CASES: Case[] = [
   { name: 'ticket-missing', args: ['ticket', 'T-999'] }, { name: 'ticket-noarg', args: ['ticket'] },
   { name: 'neighbors', args: ['ticket', 'T-12', '--depth', '2'] }, { name: 'neighbors-json', args: J('ticket', 'T-12', '--depth', '2') },
   { name: 'chain', args: ['ticket', 'T-30'] }, { name: 'chain-json', args: J('ticket', 'T-30') },
+  { name: 'size-usage', args: ['record', 'size'] }, { name: 'capacity-usage', args: ['record', 'capacity'] }, { name: 'rename-usage', args: ['record', 'rename'] }, { name: 'rename-dry', args: ['record', 'rename', 'T-1', 'T-100', '--dry-run'] }, { name: 'node-usage', args: ['record', 'node'] }, { name: 'sprint-usage', args: ['record', 'sprint'] }, { name: 'drop-usage', args: ['record', 'drop'] }, { name: 'drop-dry', args: ['record', 'drop', 'T-3', '--reason', 'scope change', '--dry-run'] }, { name: 'audit-usage', args: ['record', 'audit'] }, { name: 'size-nofile', args: ['record', 'size', 'nofile.json'] },
   { name: 'verdict-usage', args: ['record', 'verdict'] }, { name: 'verdict-bad-status', args: ['record', 'verdict', 'T-1', 'nope', '--by', 'Ana'] },
   { name: 'census', args: ['census'] }, { name: 'census-json', args: J('census') }, { name: 'graph', args: ['graph', 'T-12', '--depth', '2'] }, { name: 'graph-json', args: J('graph', 'T-12', '--depth', '2') }, { name: 'graph-uri-bad', args: ['graph', 'pg:ticket/%2e%2e'] },
   { name: 'docs-list', args: ['docs', 'list'] }, { name: 'docs-check', args: ['docs', 'check'] }, { name: 'docs-export', args: ['docs', 'export', 'roadmap'] }, { name: 'docs-export-unknown', args: ['docs', 'export', 'nope'] },
+  { name: 'docs-check-ci', args: ['docs', 'check', '--ci'] }, { name: 'docs-build-auto', args: ['docs', 'build', '--auto'] },
   { name: 'docs-build', args: ['docs', 'build'] }, { name: 'docs-build-check', args: ['docs', 'build'], files: ['docs/plangraph/roadmap.md'] },
   { name: 'ingest-links', args: ['ingest', 'links'] }, { name: 'ingest-links-scanned', args: ['ingest', 'links'], setup: (r) => { assert.equal(run(r, ['ingest', 'repos']).status, 0); } },
   { name: 'ingest-docs', args: ['ingest', 'docs', 'docs/plan.md'] }, { name: 'ingest-requirements', args: ['ingest', 'requirements', 'docs/plan.md'] },
@@ -123,8 +125,11 @@ const CASES: Case[] = [
   { name: 'flow-done-noevidence', args: ['flow', 'done', 'T-1', '--by', 'ana'] }, { name: 'flow-done-unknown', args: ['flow', 'done', 'T-999', '--evidence', 'test:suite', '--by', 'ana'] },
   { name: 'flow-link', args: ['flow', 'link', 'T-1', 'jira:u1', 'ABC-1'] }, { name: 'flow-link-unknown', args: ['flow', 'link', 'T-999', 'jira:u1', 'ABC-1'] },
   { name: 'map', args: ['status'] }, { name: 'map-json', args: J('status') },
+  { name: 'status-modules', args: ['status', '--modules'] }, { name: 'status-modules-json', args: J('status', '--modules') },
+  { name: 'status-module', args: ['status', '--module', 'web'] }, { name: 'status-module-json', args: J('status', '--module', 'web') }, { name: 'status-module-noarg', args: ['status', '--module'] },
+  { name: 'status-portfolio', args: ['status', '--portfolio'] }, { name: 'status-portfolio-alias', args: ['status', '--portfolio', 'nope'] },
   { name: 'context-key', args: ['ticket', 'T-3'] },
-  { name: 'refresh-quiet', args: ['maintain', 'refresh', '--quiet'] }, { name: 'refresh-fast', args: ['maintain', 'refresh', '--fast'] },
+  { name: 'refresh-quiet', args: ['maintain', 'refresh', '--quiet'] }, { name: 'refresh-fast', args: ['maintain', 'refresh', '--fast'] }, { name: 'maintain-refresh-max-age', args: ['maintain', 'refresh', '--fast', '--quiet', '--max-age', '600'] }, { name: 'maintain-bootstrap-dry-run', args: ['maintain', 'bootstrap', '--dry-run'] },
   { name: 'hook-prompt', args: ['maintain', 'hook'], stdin: JSON.stringify({ session_id: 's1', prompt: 'who owns T-3?' }) }, { name: 'hook-prompt-nokey', args: ['maintain', 'hook'], stdin: JSON.stringify({ session_id: 's2', prompt: 'hello' }) },
   { name: 'consent-hook-trust', args: ['maintain', 'consent-hook'], stdin: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'plangraph setup trust jira:fake.example' }, cwd: '/work/repo', permission_mode: 'default' }) },
   { name: 'githooks-install-dry', args: ['setup', 'githooks', '--dry-run'] },
@@ -135,7 +140,7 @@ const CASES: Case[] = [
   { name: 'fmt', args: ['maintain', 'fmt'] }, { name: 'resolve', args: ['maintain', 'resolve'] }, { name: 'compact-refused', args: ['maintain', 'compact'] },
   { name: 'resolve-scalar-left', args: ['maintain', 'resolve'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } },
   { name: 'link-needs', args: ['record', 'link', 'needs', '--from-tracker'] }, { name: 'link-needs-noflag', args: ['record', 'link', 'needs'] },
-  { name: 'repo', args: ['record', 'link', 'repo'] }, { name: 'repo-badpath', args: ['ingest', 'repos', 'nope'] },
+  { name: 'repo', args: ['record', 'link', 'repo'] }, { name: 'repo-badpath', args: ['ingest', 'repos', 'nope'] }, { name: 'ingest-modules-dry', args: ['ingest', 'modules', '--dry-run'] },
   { name: 'drop-badlabel', args: ['ingest', 'drop', '--sys', 'nope'] }, { name: 'drop-nothing', args: ['ingest', 'drop', '--sys', 'jira:work'] },
   { name: 'import-noarg', args: ['ingest', 'saved'] }, { name: 'import-unknown-sys', args: ['ingest', 'saved', '--sys', 'nope', 'x.json'] },
   { name: 'sprint', args: ['status', '--sprint', '3'] }, { name: 'sprint-json', args: ['status', '--sprint', '3', '--json'] }, { name: 'sprint-verbose', args: ['status', '--sprint', '3', '-v'] },
@@ -155,6 +160,7 @@ const CASES: Case[] = [
   { name: 'whatif-relieve-none', args: ['try', '--relieve', 'Ana', '--sprint', '1'], setup: (r) => capAna(r, 4) }, { name: 'whatif-relieve-write', args: ['try', '--relieve', 'Ana', '--sprint', '3', '--write'] },
   { name: 'repair-noarg', args: ['record', 'repair'] }, { name: 'repair-unknown', args: ['record', 'repair', 'T-999', '--sprint', '2'] },
   { name: 'forecast', args: ['forecast'] }, { name: 'forecast-json', args: J('forecast') },
+  { name: 'forecast-by-module', args: ['forecast', '--by', 'module'] }, { name: 'forecast-by-module-bad', args: ['forecast', '--by', 'team'] },
   { name: 'forecast-nohistory', args: ['forecast'], setup: (r) => fs.rmSync(path.join(r, '.plangraph/history.jsonl')) },
   { name: 'simulate', args: ['forecast', '--risk', '--runs', '50', '--seed', '3'] }, { name: 'simulate-json', args: J('forecast', '--risk', '--runs', '50', '--seed', '3') },
   { name: 'open-items', args: ['status', '--open'] }, { name: 'open-items-json', args: J('status', '--open') },
@@ -166,6 +172,7 @@ const CASES: Case[] = [
   { name: 'card', args: ['maintain', 'card'] }, { name: 'card-json', args: J('maintain', 'card') }, { name: 'card-line', args: ['status', '--line'] }, { name: 'card-line-json', args: J('status', '--line') },
   { name: 'card-write', args: ['maintain', 'card', '--write'], files: ['.wolf/STATUS.md'] }, { name: 'card-if-present', args: ['maintain', 'card', '--if-present'] },
   { name: 'card-if-present-noindex', args: ['maintain', 'card', '--if-present'], repo: 'empty' },
+  { name: 'drift-code', args: ['check', '--drift', '--code'] }, { name: 'drift-code-alone', args: ['check', '--code'] },
   { name: 'stale', args: ['check', '--stale', '--ref', 'HEAD'] }, { name: 'stale-list', args: ['check', '--stale', '--ref', 'HEAD', '--list'] },
   { name: 'refs-update', args: ['record', 'fingerprints', '--ref', 'HEAD'], files: ['.plangraph/refs.jsonl'] },
   { name: 'bundle', args: ['maintain', 'units', '--bundle', 'T-3', 'T-5'] }, { name: 'bundle-missing', args: ['maintain', 'units', '--bundle', 'T-999'] },
@@ -200,10 +207,6 @@ const CASES: Case[] = [
   { name: 'err-noplangraph-ticket', args: ['ticket', 'T-1'], repo: 'empty' }, { name: 'err-noplangraph-build', args: ['maintain', 'build'], repo: 'empty' },
   { name: 'err-noplangraph-check', args: ['check'], repo: 'empty' }, { name: 'err-noplangraph-doctor', args: ['setup', 'doctor'], repo: 'empty' },
   { name: 'err-noplangraph-learn', args: ['record', 'learning', '--from-wolf', 'x'], repo: 'empty' },
-  { name: 'err-pre-1-0', args: ['ticket', 'T-5'], setup: (r) => put(r, '.plangraph/format.json', '{"format_version":1,"min_reader":1}\n') },
-  { name: 'err-pre-1-0-doctor', args: ['setup', 'doctor'], setup: (r) => put(r, '.plangraph/format.json', '{"format_version":1,"min_reader":1}\n') },
-  { name: 'err-pre-1-0-unstamped', args: ['maintain', 'build'], setup: (r) => { fs.rmSync(path.join(r, '.plangraph/format.json')); put(r, '.plangraph/tickets.jsonl', '{"key":"T-1"}\n'); } },
-  { name: 'err-pre-1-0-init', args: ['setup', 'init'], setup: (r) => put(r, '.plangraph/format.json', '{"format_version":1,"min_reader":1}\n') },
   { name: 'card-store-problem', args: ['maintain', 'card'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } },
   { name: 'check-store-problem', args: ['check'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } },
   { name: 'err-newer-format', args: ['ticket', 'T-5'], setup: (r) => put(r, '.plangraph/format.json', '{"format_version":99,"min_reader":99}\n') },

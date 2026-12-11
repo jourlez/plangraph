@@ -21,13 +21,14 @@ const jl = (rows: readonly unknown[]) => rows.map((r) => JSON.stringify(r)).join
 const ENV = { ...process.env, PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 const run = (cwd: string, args: string[], env: Record<string, string | undefined> = {}) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, encoding: 'utf8', env: { ...ENV, HOME: path.join(cwd, '.home'), CLAUDE_PLUGIN_DATA: path.join(cwd, '.data'), ...env } });
 
-const STEER = 'plan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl';
+const STEER = 'graph questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl';
 const SNIPPET = [
   "suggested lines for this repo's CLAUDE.md (printed only, nothing written):",
   '## Plan questions',
   'Use `plangraph` for plan questions (ticket, status, try, check); do not read .plangraph/*.jsonl or the index.',
   'Run `plangraph explain` for the full command list.',
 ];
+const POINTER = 'to write the steer into AGENTS.md, run `plangraph setup init --agents`';
 const INFO = 'info: CLAUDE.md does not steer plan questions to plangraph: `plangraph setup init` prints a 3-line snippet to add (nothing is written)';
 
 function repo({ build = true } = {}) {
@@ -76,12 +77,12 @@ test('init prints the CLAUDE.md snippet and never writes CLAUDE.md; with the ste
   const d = tmp(); execFileSync('git', ['init', '-q'], { cwd: d }); fs.mkdirSync(path.join(d, '.home'));
   let r = run(d, ['setup', 'init']);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(r.stdout.trimEnd().split('\n').slice(1), ['added /docs/plangraph/ to .gitignore', ...SNIPPET], 'the root .gitignore line it wrote is printed (2.1.1)');
+  assert.deepEqual(r.stdout.trimEnd().split('\n').slice(1), ['added /docs/plangraph/ to .gitignore', ...SNIPPET, POINTER], 'the root .gitignore line it wrote is printed (2.1.1)');
   assert.equal(fs.existsSync(path.join(d, 'CLAUDE.md')), false, 'no CLAUDE.md is created');
   fs.writeFileSync(path.join(d, 'CLAUDE.md'), '# Repo rules\n\nBe brief.\n');
   const before = snap(path.join(d, 'CLAUDE.md'));
   r = run(d, ['setup', 'init']);
-  assert.equal(r.stdout, `already initialised: .plangraph (no changes)\n${SNIPPET.join('\n')}\n`);
+  assert.equal(r.stdout, `already initialised: .plangraph (no changes)\n${SNIPPET.join('\n')}\n${POINTER}\n`);
   assert.deepEqual(snap(path.join(d, 'CLAUDE.md')), before, 'CLAUDE.md untouched (bytes and mtime)');
   fs.writeFileSync(path.join(d, 'CLAUDE.md'), `# Repo rules\n\n${SNIPPET.slice(1).join('\n')}\n`);
   assert.equal(run(d, ['setup', 'init']).stdout, 'already initialised: .plangraph (no changes)\n');

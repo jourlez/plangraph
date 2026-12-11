@@ -21,9 +21,9 @@ fail() { echo "FAIL: $1"; exit 1; }
 [ ! -e .gitattributes ] || fail "init wrote a .gitattributes"
 grep -q '"storage":"entity"' .plangraph/format.json || fail "init did not stamp the entity layout"
 printf '%s\n' \
-  '{"key":"T-1","summary":"first","epic":"E","sp":3,"jira_status":"To Do","v2_owner":"Ana","v2_sprint":1,"verdict":"READY","verdict_source":"audit","first_verdict":"READY"}' \
-  '{"key":"T-2","summary":"second","epic":"E","sp":5,"jira_status":"To Do","v2_owner":"Ben","v2_sprint":2,"verdict":"READY","verdict_source":"audit","first_verdict":"READY"}' \
-  '{"key":"T-3","summary":"third","epic":"E","sp":8,"jira_status":"To Do","v2_owner":"Ana","v2_sprint":3,"verdict":"BLOCKED","verdict_source":"refute","first_verdict":"BLOCKED"}' | PF write .plangraph tickets.jsonl
+  '{"key":"T-1","summary":"first","epic":"E","sp":3,"jira_status":"To Do","owner":"Ana","sprint":1,"verdict":"READY","verdict_source":"audit","first_verdict":"READY"}' \
+  '{"key":"T-2","summary":"second","epic":"E","sp":5,"jira_status":"To Do","owner":"Ben","sprint":2,"verdict":"READY","verdict_source":"audit","first_verdict":"READY"}' \
+  '{"key":"T-3","summary":"third","epic":"E","sp":8,"jira_status":"To Do","owner":"Ana","sprint":3,"verdict":"BLOCKED","verdict_source":"refute","first_verdict":"BLOCKED"}' | PF write .plangraph tickets.jsonl
 printf '%s\n' \
   '{"consumer":"T-2","producer":"T-1","kind":"plan_need","note":""}' \
   '{"consumer":"T-3","producer":"T-2","kind":"plan_need","note":""}' | PF write .plangraph edges.jsonl

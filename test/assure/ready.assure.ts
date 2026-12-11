@@ -11,7 +11,7 @@
 // every per-ticket state (plain, BLOCKED verdict, open register item) on up to 2. The CLI `plangraph status --ready --person X --sprint N --json` and
 // `--sprint N --json` (and a lowercase name once) on a stratified subset: data lists and counts equal the oracle, exit 0 iff something is ready.
 // NOT covered: tickets beyond BOUNDS, the reason TEXT of `plangraph ticket` (only the ready/not-ready verdict and that a not-ready answer has a
-// reason), the report's other sections, Jira snapshot files in the .jsonl format (the CLI strata use the legacy JSON map), the text form
+// reason), the report's other sections, Jira snapshot files in the .jsonl format (the CLI strata use the JSON map), the text form
 // of the bulk answer (test/ready-bulk.test.ts freezes it), names other than Ana/Ben and first-name resolution (test/ready-bulk.test.ts).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

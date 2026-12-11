@@ -12,10 +12,11 @@ import path from 'node:path';
 import { clean, envelope } from '../lib/render.ts';
 import { oneLine, guardOutput, sanitizeText } from '../lib/sanitize.ts';
 import { FormatError, checkFormat } from '../lib/store.ts';
-import { PlangraphError, EXIT, exitCodeOf, errorLines, didYouMean, retiredError } from './errors.ts';
+import { PlangraphError, EXIT, exitCodeOf, errorLines, didYouMean } from './errors.ts';
 import { registry as defaultRegistry, resolveCommand } from './registry.ts';
 import { parse } from './args.ts';
-import { makeContext as defaultMakeContext } from './context.ts';
+import { makeContext as defaultMakeContext, STALE_WARNING } from './context.ts';
+import { syncIndexAfterWrite } from './db.ts';
 import type { Ctx, ShellCtx, IO, ContextOptions } from './context.ts';
 import type { Command } from './registry.ts';
 
@@ -114,11 +115,11 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
   const name: string | undefined = resolved?.name ?? argv[0], rest: string[] = resolved ? resolved.rest : argv.slice(1);
   // The SessionStart hook runs `maintain card --if-present --refresh`: it must never print and never exit non-zero. Any failure there (a bad
   // .plangraphrc, a refused plan dir, a corrupt index, a bad option, any thrown error) returns 0 with no output; success prints the card.
-  const hook = (name === 'maintain card' && rest.includes('--if-present')) || name === 'maintain hook' || (name === 'maintain refresh' && rest.includes('--quiet')); // the hook commands obey the same rule
+  const hook = (name === 'maintain card' && rest.includes('--if-present')) || name === 'maintain hook' || (name === 'maintain refresh' && rest.includes('--quiet')) || (name === 'maintain bootstrap' && rest.includes('--hook-json')); // the hook commands obey the same rule
   const col = makeCollector({ strict: strictOutput(env) });
   let values: Record<string, unknown> = Object.create(null), code: number, shown: ShellCtx | undefined, command: string | undefined;
   // --json seen on the command line: an error before or during option parsing still prints the envelope (cmd: a registered name or null)
-  const cmdName = resolved ? name : undefined, jsonAsked = () => (values.json === undefined ? rest.includes('--json') : Boolean(values.json));
+  const cmdName = resolved ? name : undefined, jsonAsked = () => (values.json === undefined ? rest.includes('--json') || (!resolved && argv.includes('--json')) : Boolean(values.json));
   try {
     const cmd = resolved?.command;
     if (!cmd) {
@@ -128,8 +129,6 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
         const at = argv.findIndex((_, i) => i > 0 && resolveCommand(registry, argv.slice(i))), hit = at > 0 ? resolveCommand(registry, argv.slice(at)) : undefined;
         throw new PlangraphError('USAGE', `global flags go after the command: plangraph ${hit ? `${hit.name} ${argv.slice(0, at).join(' ')}` : `COMMAND ${argv[0]}`}`);
       }
-      const gone = retiredError(name);
-      if (gone) throw gone;
       const group = typeof name === 'string' && /^[a-z][a-z-]{0,39}$/.test(name) ? [...registry.keys()].filter((k) => k.startsWith(`${name} `)) : [];
       if (group.length) throw new PlangraphError('USAGE', `${name} needs a subcommand: ${group.map((k) => k.slice(String(name).length + 1)).join(', ')}`, { hint: `\`plangraph explain ${name}\`` });
       const near = didYouMean(name, registry.keys());
@@ -146,10 +145,11 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
     if (cmd.guard !== undefined && ctx?.dir) formatGuard(ctx, cmd, values);
     const r = await cmd.run(ctx, args);
     code = r === undefined ? EXIT.OK : typeof r === 'number' && Number.isSafeInteger(r) && r >= 0 && r <= 6 ? r : EXIT.UNKNOWN;
+    if (code === EXIT.OK && cmd.writes === 'text' && !values['dry-run'] && ctx?.dir && syncIndexAfterWrite(ctx.dir) === 'failed') io.err(STALE_WARNING); // the text is written; the index could not follow (bad data): it says so, as flow link did
     if (hook && code !== EXIT.OK) return EXIT.OK;
   } catch (e) {
     if (hook) return EXIT.OK;
-    // --if-present on any command: no plan directory is a silent exit 0 (no envelope); a plan with no index, or any other error, still fails
+    // --if-present on any command: no graph directory is a silent exit 0 (no envelope); a plan with no index, or any other error, still fails
     if ((values['if-present'] ?? rest.includes('--if-present')) && e instanceof PlangraphError && e.code === 'NO_PLANGRAPH') return EXIT.OK;
     code = exitCodeOf(e);
     if (e instanceof FormatError) e.message = relDir(shown, e.message); // doctor: lib format errors thrown by the command itself

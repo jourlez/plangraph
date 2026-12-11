@@ -27,10 +27,10 @@ If you want explicit control, paste this instead:
 ````text
 The plangraph plugin is installed. Set it up for THIS project and report back. Work step by step and stop to ask me before anything marked [ASK].
 
-Rules: never write to Jira, never write or print a credential, never edit another tool's files (.wolf/, superpowers files), and do not touch source code. Everything you create goes in the plan directory (default `.plangraph/`) unless I say otherwise.
+Rules: never write to Jira, never write or print a credential, never edit another tool's files (.wolf/, superpowers files), and do not touch source code. Everything you create goes in the graph directory (default `.plangraph/`) unless I say otherwise.
 
 1. Detect: run `plangraph setup doctor --integrations` and `plangraph setup doctor`. Tell me what is installed (superpowers, OpenWolf, connectors) and any problem found. If `plangraph` is not found, tell me the plugin is not enabled in this session and stop.
-2. Find existing plan data. Check for: an existing plan dir (`.plangraph/` or whatever `.plangraphrc` names), superpowers plan files (docs/superpowers/plans/*.md), a Jira project I use, or nothing. Tell me which you found.
+2. Find existing graph data. Check for: an existing graph directory (`.plangraph/` or whatever `.plangraphrc` names), superpowers plan files (docs/superpowers/plans/*.md), a Jira project I use, or nothing. Tell me which you found.
 3. Use the `setup` skill to bring that data in:
    - superpowers plans: `plangraph ingest plan <plan.md>` for each plan;
    - Jira: prefer the Atlassian connector for single tickets; for a bulk import tell me what `docs/JIRA.md` in the plugin says to set up (a scoped read-only token in MY shell, never in a file) [ASK]; then `plangraph ingest jira import`;
@@ -38,7 +38,7 @@ Rules: never write to Jira, never write or print a credential, never edit anothe
    - nothing yet: run `plangraph setup init`, and show me the layout in `docs/FORMAT.md` so we can fill it.
 4. Build and check: run `plangraph maintain build`, `plangraph check`, `plangraph check --independent`, `plangraph status --blockers`, `plangraph maintain card`. Explain any violation or unplaced ticket in plain words, with the exact `plangraph` command that shows it.
 5. Suggest, do not write: `plangraph setup init` prints a three-line snippet for this project's CLAUDE.md that steers Claude to use `plangraph` for plan questions. Show it to me and ask whether to add it [ASK].
-6. Commit plan: tell me which files to commit (the text files in the plan dir) and which not (plangraph.sqlite and its journal files are ignored). Do not commit for me.
+6. Commit plan: tell me which files to commit (the text files in the graph directory) and which not (plangraph.sqlite and its journal files are ignored). Do not commit for me.
 7. Finish with a 6-line summary: what is installed, where the data lives, current health (tickets, violations, unplaced, blocked), what I should do next, and the three commands I will use most (`plangraph status --blockers`, `plangraph status --ready --person NAME --sprint N`, `plangraph try KEY --find`).
 
 Then wait. From now on, for plan questions use `plangraph` commands, never read the plan files directly.

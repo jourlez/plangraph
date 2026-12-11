@@ -25,7 +25,7 @@ Contribute through issues and pull requests on the project's GitHub repository (
      - `npm run validate` is the full pipeline (lint, typecheck, coverage, assurance tests, plugin layout, knip, `npm audit --audit-level=high`). The audit needs the registry, so `validate` fails offline by design: the audit is part of the gate
      - `npm run knip`: unused files, exports and dependencies; any finding fails
      - `npm run test:related`: while you work, runs only the tests that touch the files you changed
-4. Keep `version` only in `plugin.json` and `package.json` (they must match). Add a line to `CHANGELOG.md` for user-visible changes.
+4. Keep the version in the five places `test/packaging.test.ts` checks: `package.json`, `package-lock.json` (two entries), `.claude-plugin/plugin.json` and `SERVER_VERSION` in `src/mcp.ts`. The README `Status:` line names it, and `UPDATE_GOLDEN=1 node --test test/mutation-kills-src-core.test.ts` refreshes the one golden that embeds it. Add a line to `CHANGELOG.md` for user-visible changes.
 
 ## Rules the code follows
 - No network or model calls outside the read-only Jira client (`lib/jira/`) and the GET-only `gh` runner (`src/fetch-runners.ts`); no telemetry, ever; never write, log or accept a credential.

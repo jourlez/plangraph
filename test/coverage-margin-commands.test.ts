@@ -17,23 +17,18 @@ const tmps: string[] = [];
 before(async () => { state.FIX = await cliFixture(); });
 after(() => { cleanup(); for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
-function idWorld(rows: object[], older = false, people = '{"id":"sam1","name":"Sam One"}\n{"id":"sam2","name":"Sam Two"}\n{"id":"kai","name":"Kai Ren"}\n') {
+function idWorld(rows: object[], people = '{"id":"sam1","name":"Sam One"}\n{"id":"sam2","name":"Sam Two"}\n{"id":"kai","name":"Kai Ren"}\n') {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-margin-id-'))); tmps.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, 'people.jsonl'), people);
   adoptPlanDir(dir);
   const out: string[] = [];
   const ctx = { root, dir, flags: {}, env: {}, io: { out: (s: string) => out.push(s), err: () => undefined, raw: (s: string) => out.push(s), outBlock: (l: string[]) => out.push(...l) },
-    db: () => ({ older, all: () => rows }) } as never;
+    db: () => ({ all: () => rows }) } as never;
   return { ctx, out, dir };
 }
 const call = (cmds: Record<string, unknown>, name: string, ctx: never, positionals: string[], values: object = {}) => (cmds[name] as { run: (c: never, a: never) => unknown }).run(ctx, { values, positionals } as never);
 const usage = (e: unknown) => e instanceof PlangraphError && e.exitCode === 2;
-
-test('identity refuses an index built by an older plangraph', async () => {
-  const w = idWorld([], true);
-  await assert.rejects(async () => call(idCmds, 'identity', w.ctx, ['propose']), (e: unknown) => e instanceof PlangraphError && /older plangraph/.test(e.message));
-});
 
 test('identity propose skips rows it cannot read, names ambiguous assignees, lists unmatched ones last as people candidates and caps the list at 200 lines', async () => {
   const many = Array.from({ length: 201 }, (_, i) => ({ sys: 'jira:acme', fields: { assignee: `Sam ${i}` } }));
@@ -146,7 +141,7 @@ test('fmt rewrites non-canonical files and says how many (one, several, over twe
   assert.equal(f.out.at(-1), 'fmt: 23 files rewritten');
 });
 
-test('fmt without a plan directory is the usual no-plan error', async () => {
+test('fmt without a graph directory is the usual no-plan error', async () => {
   const f = flowFixture({ n: 2 });
   fs.rmSync(f.dir, { recursive: true, force: true });
   assert.notEqual(await run(f, fmtCmds, 'maintain fmt'), 0);

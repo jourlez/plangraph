@@ -44,7 +44,6 @@ export interface OpenItemsModel { config?: OpenItemsConfig; findings?: readonly 
 interface RawFinding { key?: unknown; kind?: unknown; text?: unknown }
 
 const lt = (a: string | null | undefined, b: string | null | undefined): number => ((a as string) < (b as string) ? -1 : (a as string) > (b as string) ? 1 : 0); // undefined compares false both ways (0)
-const ORDER = ['key', 'kind', 'owner', 'due_sprint', 'status', 'text', 'closed_at', 'closed_by', 'close_note', 'source'];
 const oi = (config: OpenItemsConfig | null | undefined): NonNullable<OpenItemsConfig['open_items']> => (config || {}).open_items || {};
 const DEFAULT_RULE: OpenItemRule = { owner: 'ticket-owner', due: 'before_ticket_sprint' };
 const ruleFor = (config: OpenItemsConfig | null | undefined, kind: string): OpenItemRule => (oi(config).rules || []).find((r) => r.kind === kind) || oi(config).default_rule || DEFAULT_RULE;
@@ -94,14 +93,6 @@ export function openItemsFromFindings(model: OpenItemsModel, config: OpenItemsCo
 }
 
 // ---- register file ----
-const canon = (i: OpenItem): Record<string, unknown> => {
-  const o: Record<string, unknown> = {}; for (const k of ORDER) if (i[k] !== undefined && !(k !== 'due_sprint' && i[k] === null)) o[k] = i[k];
-  if (o.due_sprint === undefined) o.due_sprint = i.due_sprint ?? null;
-  const o2: Record<string, unknown> = {}; for (const k of ORDER) if (k in o) o2[k] = o[k];
-  for (const k of Object.keys(i).filter((k) => !ORDER.includes(k)).sort(lt)) if (i[k] !== undefined) o2[k] = i[k];
-  return o2;
-};
-export const serializeItems = (items: readonly OpenItem[]): string => [...items].sort(cmpItem).map((i) => JSON.stringify(canon(i))).join('\n') + (items.length ? '\n' : '');
 export const parseItems = (text: string, name: string = 'open-items.jsonl'): ReturnType<typeof parseJsonl> => parseJsonl(text, name, { validate: validators['open-items.jsonl'] });
 
 export function registerItem(items: readonly OpenItem[], { key, kind, owner, due_sprint = null, text = '' }: { key?: string; kind?: string; owner?: string; due_sprint?: number | null; text?: string } = {}): OpenItem[] {

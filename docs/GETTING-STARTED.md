@@ -12,7 +12,7 @@ This walks one small project from nothing to a plan graph: take over an existing
 
 plangraph sends no telemetry. The only network calls are the documented read-only fetchers (`ingest fetch`, `ingest jira pull`), and they run only for targets you named in `config.json` and trusted with `plangraph setup trust`.
 
-## 1. Set up the plan directory
+## 1. Set up the graph directory
 
 ```bash
 plangraph setup init   # runs
@@ -25,6 +25,7 @@ suggested lines for this repo's CLAUDE.md (printed only, nothing written):
 ## Plan questions
 Use `plangraph` for plan questions (ticket, status, try, check); do not read .plangraph/*.jsonl or the index.
 Run `plangraph explain` for the full command list.
+to write the steer into AGENTS.md, run `plangraph setup init --agents`
 ```
 
 `setup init` creates `.plangraph/` with `config.json`, `format.json`, the generic learnings and a `.gitignore` for the derived files, and adds the generated documents directory to the repository `.gitignore` (the `added ...` line). It writes no git config and no CLAUDE.md. Everything it does not print, it did not do.
@@ -54,7 +55,7 @@ census: 10 file(s), 1 mined, 9 indexed only
   code            3 files  0 mined, 3 indexed only, 0 not named by the graph
   config          1 files  0 mined, 1 indexed only, 1 not named by the graph
   vendored        4 files  0 mined, 4 indexed only, 4 not named by the graph
-  graph          11 files  plangraph's own store, not counted above
+  graph          12 files  plangraph's own store, not counted above
 unaccounted: 0
 gaps: 4
 - documents indexed but not mined: doc 1
@@ -111,7 +112,6 @@ plangraph check   # runs
 
 ```text
 scheduled 0 of 4 tickets: run record schedule tracker or ingest plan --owner O --sprint N | links 2 | strict-rule violations 0 | person-sprints over cap 0 | loop-free true | last sprint 0
-census: files no criterion, task or decision names: doc 1, config 1, vendored 4, graph 11
 ```
 
 `check` is the guard for what git cannot see after a merge: broken links, a file with conflict markers, a person over capacity, a handoff that breaks the rule. It exits 1 on a violation and prints one line per problem with the file and a fix. The `tickets 0` here counts tickets that are placed in a sprint: the three tasks are not placed yet (nobody owns them), which is not a violation.
@@ -126,6 +126,7 @@ plangraph status   # runs
 plangraph status | 4 tickets (3 tasks, 1 epic), 1 repos, 0 people
 epics: sp:2026-01-05-widget-export 0/3
 fresh: index 359cd635, cache age unknown
+done 0/3 tasks (0 from plan snapshot, 0 from tracker cache)
 ```
 
 `status` is the short overview Claude reads at the start of a task: counts, epics with progress, how fresh the index is. It is bounded at 500 estimated tokens.
@@ -182,7 +183,7 @@ HTTP handler
 </untrusted>
 ```
 
-The brief is bounded at 1,200 estimated tokens. It can hold the task's steps, what it consumes and produces, linked requirements and decisions, and the names of the repository's build and test scripts (labeled as data from the repository). Here it holds only the title and the owner line, because that is all this project's plan data says about the task.
+The brief is bounded at 1,200 estimated tokens. It can hold the task's steps, what it consumes and produces, linked requirements and decisions, and the names of the repository's build and test scripts (labeled as data from the repository). Here it holds only the title and the owner line, because that is all this project's graph data says about the task.
 
 ## 6. Generate the documents
 
@@ -194,7 +195,7 @@ plangraph docs build   # runs
 wrote 0 documents to docs/plangraph
 ```
 
-`setup takeover` already generated the documents, so this run finds everything current. `docs build` writes the roadmap, status, requirements trace, architecture and onboarding pages, the decision index, release notes, the change-impact report (`impact.md`: which tickets to review when a requirement changed) and one page per repository into `docs/plangraph/`, from the plan files. The directory is derived, so it is git-ignored unless `docs.commit` is true in `config.json`.
+`setup takeover` already generated the documents, so this run rewrites only the ones whose inputs changed since. `docs build` writes the roadmap, status, requirements trace, architecture and onboarding pages, the decision index, release notes, the change-impact report (`impact.md`: which tickets to review when a requirement changed), the product-module, progress and scope pages (`modules.md`, `progress.md`, `scope-changes.md`) and one page per repository into `docs/plangraph/`, from the plan files. The directory is derived, so it is git-ignored unless `docs.commit` is true in `config.json`.
 
 ```bash
 plangraph docs check   # runs
@@ -204,11 +205,14 @@ plangraph docs check   # runs
 architecture fresh
 adr-index fresh
 impact fresh
+modules fresh
 onboarding fresh
+progress fresh
 release-notes fresh
 repo-page fresh
 roadmap fresh
 rtm fresh
+scope-changes fresh
 status fresh
 ```
 

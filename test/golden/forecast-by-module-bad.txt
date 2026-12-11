@@ -1,0 +1,6 @@
+$ plangraph forecast --by team
+exit: 2
+--- stdout
+--- stderr
+error: --by takes module
+try: plangraph explain forecast

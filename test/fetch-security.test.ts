@@ -85,7 +85,7 @@ test('a committed cursor with an absolute URL or another repository page is neve
     fs.writeFileSync(path.join(f.dir, 'cache', 'github_victim_repo.cursor'), `${JSON.stringify({ sys: 'github:victim/repo', watermark: '', etag: '', page, at: '' })}\n`);
     await sync(f.ctx);
     assert.ok(f.calls.length >= 1);
-    for (const c of f.calls) assert.ok((c.at(-1) as string).startsWith('repos/victim/repo/pulls?') && !(c.at(-1) as string).includes('://'), `${page}: ${c.at(-1)}`);
+    for (const c of f.calls) assert.ok((c.at(-1) as string).startsWith('repos/victim/repo/pulls') && !(c.at(-1) as string).includes('://'), `${page}: ${c.at(-1)}`);
   }
 });
 

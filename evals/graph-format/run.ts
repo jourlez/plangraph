@@ -1,4 +1,4 @@
-// Runner and ruling for the 0.4.0 graph answer-format benchmark (task 7B). `rule` is pure.
+// Runner and ruling for the graph answer-format benchmark. `rule` is pure.
 import { wilson } from './report.ts';
 import type { Result } from './report.ts';
 

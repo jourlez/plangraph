@@ -1,0 +1,16 @@
+$ plangraph docs check --ci
+exit: 1
+--- stdout
+MISSING docs/plangraph/architecture.md architecture
+MISSING docs/plangraph/decisions.md adr-index
+MISSING docs/plangraph/impact.md impact
+MISSING docs/plangraph/modules.md modules
+MISSING docs/plangraph/onboarding.md onboarding
+MISSING docs/plangraph/progress.md progress
+MISSING docs/plangraph/release-notes.md release-notes
+MISSING docs/plangraph/roadmap.md roadmap
+MISSING docs/plangraph/rtm.md rtm
+MISSING docs/plangraph/scope-changes.md scope-changes
+MISSING docs/plangraph/status.md status
+docs: 0 stale, 11 missing, 0 edited (0 edited regions are kept; they do not fail CI)
+--- stderr

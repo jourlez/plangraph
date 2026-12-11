@@ -2,7 +2,7 @@ $ plangraph docs export roadmap
 exit: 0
 --- stdout
 # Roadmap
-fp 28037f9f6d6b165a source docs/plangraph/roadmap.md
+fp 27ce62ffdb47a6cc source docs/plangraph/roadmap.md
 
 Tickets: 40. Facts from the plan graph; no dates.
 
@@ -12,21 +12,21 @@ Sprint 1
 
 | Ticket | Status | Points | Epic | Owner | Title |
 |---|---|---|---|---|---|
-| T-1 | todo | 1 | E0 | p-dea210f0 |  |
-| T-11 | todo | 5 | E2 | p-a86b18c7 |  |
-| T-12 | todo | 3 | E3 | p-dea210f0 |  |
-| T-14 | todo | 4 | E1 | p-030d7562 |  |
-| T-15 | todo | 3 | E2 | p-a86b18c7 |  |
-| T-18 | todo | 4 | E1 | p-030d7562 |  |
-| T-2 | todo | 3 | E1 | p-a86b18c7 |  |
-| T-20 | todo | 1 | E3 | p-a86b18c7 |  |
-| T-25 | todo | 3 | E0 | p-a86b18c7 |  |
-| T-27 | todo | 4 | E2 | p-dea210f0 |  |
-| T-3 | todo | 3 | E2 | p-030d7562 |  |
-| T-4 | todo | 3 | E3 | p-a86b18c7 |  |
-| T-5 | todo | 5 | E0 | p-dea210f0 |  |
-| T-6 | todo | 3 | E1 | p-dea210f0 |  |
-| T-9 | todo | 1 | E0 | p-030d7562 |  |
+| T-1 | todo | 1 | E0 | Ana | <\untrusted n="<N>">ticket 1<\/untrusted> |
+| T-11 | todo | 5 | E2 | Cleo | <\untrusted n="<N>">ticket 11<\/untrusted> |
+| T-12 | todo | 3 | E3 | Ana | <\untrusted n="<N>">ticket 12<\/untrusted> |
+| T-14 | todo | 4 | E1 | Ben | <\untrusted n="<N>">ticket 14<\/untrusted> |
+| T-15 | todo | 3 | E2 | Cleo | <\untrusted n="<N>">ticket 15<\/untrusted> |
+| T-18 | todo | 4 | E1 | Ben | <\untrusted n="<N>">ticket 18<\/untrusted> |
+| T-2 | todo | 3 | E1 | Cleo | <\untrusted n="<N>">ticket 2<\/untrusted> |
+| T-20 | todo | 1 | E3 | Cleo | <\untrusted n="<N>">ticket 20<\/untrusted> |
+| T-25 | todo | 3 | E0 | Cleo | <\untrusted n="<N>">ticket 25<\/untrusted> |
+| T-27 | todo | 4 | E2 | Ana | <\untrusted n="<N>">ticket 27<\/untrusted> |
+| T-3 | todo | 3 | E2 | Ben | <\untrusted n="<N>">ticket 3<\/untrusted> |
+| T-4 | todo | 3 | E3 | Cleo | <\untrusted n="<N>">ticket 4<\/untrusted> |
+| T-5 | todo | 5 | E0 | Ana | <\untrusted n="<N>">ticket 5<\/untrusted> |
+| T-6 | todo | 3 | E1 | Ana | <\untrusted n="<N>">ticket 6<\/untrusted> |
+| T-9 | todo | 1 | E0 | Ben | <\untrusted n="<N>">ticket 9<\/untrusted> |
 
 Sprint 2
 
@@ -34,12 +34,12 @@ Sprint 2
 
 | Ticket | Status | Points | Epic | Owner | Title |
 |---|---|---|---|---|---|
-| T-10 | todo | 4 | E1 | p-a86b18c7 |  |
-| T-17 | todo | 2 | E0 | p-a86b18c7 |  |
-| T-22 | todo | 2 | E1 | p-a86b18c7 |  |
-| T-24 | todo | 4 | E3 | p-dea210f0 |  |
-| T-32 | todo | 1 | E3 | p-dea210f0 |  |
-| T-35 | todo | 1 | E2 | p-a86b18c7 |  |
-| T-7 | todo | 4 | E2 | p-a86b18c7 |  |
+| T-10 | todo | 4 | E1 | Cleo | <\untrusted n="<N>">ticket 10<\/untrusted> |
+| T-17 | todo | 2 | E0 | Cleo | <\untrusted n="<N>">ticket 17<\/untrusted> |
+| T-22 | todo | 2 | E1 | Cleo | <\untrusted n="<N>">ticket 22<\/untrusted> |
+| T-24 | todo | 4 | E3 | Ana | <\untrusted n="<N>">ticket 24<\/untrusted> |
+| T-32 | todo | 1 | E3 | Ana | <\untrusted n="<N>">ticket 32<\/untrusted> |
+| T-35 | todo | 1 | E2 | Cleo | <\untrusted n="<N>">ticket 35<\/untrusted> |
+| T-7 | todo | 4 | E2 | Cleo | <\untrusted n="<N>">ticket 7<\/untrusted> |
 ... 39 more
 --- stderr

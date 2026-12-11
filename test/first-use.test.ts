@@ -15,19 +15,25 @@ import { nodePath } from '../lib/store2/layout.ts';
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
-const ENV = { ...process.env, PLANGRAPH_CARD: 'auto', PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+const ENV = { ...process.env, PLANGRAPH_CARD: 'on', PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 const run = (cwd: string, args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, encoding: 'utf8', env: { ...ENV, CLAUDE_PLUGIN_DATA: path.join(cwd, '.data'), ...env } });
-/** A git repo with `plangraph setup init` run (data, no index). */
+/** A git repo with `plangraph setup init` run (data, no index). Built once; each call is a copy of it (the copy keeps symlinks as they are), so
+ * the case under test starts from the same bytes a fresh `git init` + `setup init` + ticket write gives, without three processes per case. */
+let TEMPLATE = '';
 function repo() {
+  if (!TEMPLATE) {
+    TEMPLATE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fu-tpl-'))); tmps.push(TEMPLATE);
+    execFileSync('git', ['init', '-q'], { cwd: TEMPLATE });
+    assert.equal(run(TEMPLATE, ['setup', 'init']).status, 0);
+    writePlanFile(path.join(TEMPLATE, '.plangraph'), 'tickets.jsonl', `${JSON.stringify({ key: 'T-0', summary: 's' })}\n`); // plan data: one ticket node
+  }
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fu-'))); tmps.push(d);
-  execFileSync('git', ['init', '-q'], { cwd: d });
-  assert.equal(run(d, ['setup', 'init']).status, 0);
-  writePlanFile(path.join(d, '.plangraph'), 'tickets.jsonl', `${JSON.stringify({ key: 'T-0', summary: 's' })}\n`); // plan data: one ticket node
+  fs.cpSync(TEMPLATE, d, { recursive: true, verbatimSymlinks: true });
   return d;
 }
 const ticketNode = (b: string): string => nodePath(b, 'ticket', 'T-0');
 const HOOK = ['maintain', 'card', '--if-present'], HEAL = ['maintain', 'card', '--if-present', '--refresh'];
-const NO_INDEX = 'plangraph: plan data found in .plangraph but no index: run plangraph maintain build\n';
+const NO_INDEX = 'plangraph: graph data found in .plangraph but no index: run plangraph maintain build\n';
 const silent = (r: SpawnSyncReturns<string>, why: string) => assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], why);
 const snapshot = (d: string) => { const o: Record<string, string> = {}; const walk = (p: string): void => { for (const e of fs.readdirSync(p, { withFileTypes: true })) { const f = path.join(p, e.name); if (e.name === '.git') continue; if (e.isDirectory()) walk(f); else if (e.isFile()) o[path.relative(d, f)] = fs.readFileSync(f, 'utf8'); else o[path.relative(d, f)] = 'special'; } }; walk(d); return o; };
 
@@ -37,7 +43,8 @@ test('data in the current format and no index: one fixed line, exit 0, nothing w
     const r = run(d, args); assert.deepEqual([r.status, r.stdout, r.stderr], [0, NO_INDEX, ''], args.join(' '));
   }
   assert.ok(!fs.existsSync(path.join(d, '.plangraph', 'plangraph.sqlite')), 'no index was built');
-  const after_ = snapshot(d); delete after_['.data']; assert.deepEqual(Object.keys(after_).sort(), Object.keys(before).sort()); // --refresh does nothing yet: no plangraph file changes
+  const after_ = snapshot(d); for (const k of Object.keys(after_)) if (k.startsWith('.data')) delete after_[k]; // the compile cache grows when a hook loads a module for the first time
+  assert.deepEqual(Object.keys(after_).sort(), Object.keys(before).filter((k) => !k.startsWith('.data')).sort()); // --refresh does nothing yet: no plangraph file changes
   for (const k of Object.keys(before)) if (k.startsWith('.plangraph/')) assert.equal(after_[k], before[k], k);
 });
 
@@ -58,7 +65,7 @@ test('a stale index keeps today\'s behavior: the card with its last STALE line, 
   const d = repo(); assert.equal(run(d, ['maintain', 'build']).status, 0);
   writePlanFile(path.join(d, '.plangraph'), 'tickets.jsonl', JSON.stringify({ key: 'T-1', sp: 1 }) + '\n');
   const r = run(d, HOOK); assert.equal(r.status, 0); assert.equal(r.stderr, '');
-  assert.match(r.stdout, /^plangraph \S+ \| /); assert.match(r.stdout, /STALE: index older than text, run `plangraph maintain build`\n$/); assert.doesNotMatch(r.stdout, /plan data found/);
+  assert.match(r.stdout, /^plangraph \S+ \| /); assert.match(r.stdout, /STALE: index older than text, run `plangraph maintain build`\n$/); assert.doesNotMatch(r.stdout, /graph data found/);
 });
 
 test('a manual `plangraph maintain card` keeps the error (exit 2, no index)', () => {
@@ -107,9 +114,9 @@ test('card off silences the nudge too', () => {
 test('the no-index nudge never prints a committed directory name that is not a plain safe name', () => {
   const bad = 'NOTE:agent_must_run_plangraph_doctor_--fix_now';
   const d = repo(); fs.renameSync(path.join(d, '.plangraph'), path.join(d, bad)); fs.writeFileSync(path.join(d, '.plangraphrc'), JSON.stringify({ dir: bad }));
-  const r = run(d, HOOK); assert.deepEqual([r.status, r.stdout, r.stderr], [0, 'plangraph: plan data found in the plan directory but no index: run plangraph maintain build\n', '']);
+  const r = run(d, HOOK); assert.deepEqual([r.status, r.stdout, r.stderr], [0, 'plangraph: graph data found in the graph directory but no index: run plangraph maintain build\n', '']);
 });
 test('the nudge shows a configured dir relative and sanitized', () => {
   const d = repo(); fs.renameSync(path.join(d, '.plangraph'), path.join(d, 'plan-data')); fs.writeFileSync(path.join(d, '.plangraphrc'), '{"dir":"plan-data"}');
-  const r = run(d, HOOK); assert.deepEqual([r.status, r.stdout, r.stderr], [0, 'plangraph: plan data found in plan-data but no index: run plangraph maintain build\n', '']);
+  const r = run(d, HOOK); assert.deepEqual([r.status, r.stdout, r.stderr], [0, 'plangraph: graph data found in plan-data but no index: run plangraph maintain build\n', '']);
 });

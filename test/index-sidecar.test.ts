@@ -33,7 +33,7 @@ function repo() {
   execFileSync('git', ['init', '-q'], { cwd: d });
   assert.equal(run(d, ['setup', 'init']).status, 0);
   const b = path.join(d, '.plangraph');
-  writePlanFile(b, 'tickets.jsonl', jl([{ key: 'T-1', summary: 'one', sp: 3, v2_owner: 'Ana', v2_sprint: 1 }, { key: 'T-2', summary: 'two', sp: 2, v2_owner: 'Ana', v2_sprint: 1 }]));
+  writePlanFile(b, 'tickets.jsonl', jl([{ key: 'T-1', summary: 'one', sp: 3, owner: 'Ana', sprint: 1 }, { key: 'T-2', summary: 'two', sp: 2, owner: 'Ana', sprint: 1 }]));
   writePlanFile(b, 'schedule.jsonl', jl([{ version: 'current', key: 'T-1', owner: 'Ana', sprint: 1 }, { version: 'current', key: 'T-2', owner: 'Ana', sprint: 2 }]));
   adoptPlanDir(b);
   assert.equal(run(d, ['maintain', 'build']).status, 0);
@@ -112,7 +112,7 @@ test('build refuses (exit 4) a symlinked or non-file sidecar, follows nothing, r
     const p = `${file}${s}`;
     if (kind === 'symlink') fs.symlinkSync(victim, p); else fs.mkdirSync(p);
     const before = fs.readFileSync(file);
-    fs.appendFileSync(path.join(b, 'tickets.jsonl'), jl([{ key: 'T-3', summary: 'three', sp: 1, v2_owner: 'Ana', v2_sprint: 1 }]));
+    fs.appendFileSync(path.join(b, 'tickets.jsonl'), jl([{ key: 'T-3', summary: 'three', sp: 1, owner: 'Ana', sprint: 1 }]));
     adoptPlanDir(b);
     const r = run(d, ['maintain', 'build']);
     assert.equal(r.status, 4, r.stderr);

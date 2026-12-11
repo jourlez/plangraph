@@ -54,9 +54,9 @@ export async function builtinWork(fn: () => unknown): Promise<number> {
   return work;
 }
 export interface WorkScaling { small: number; large: number; ratio: number; maxRatio: number }
-/** builtinWork of fn(n) and fn(4n) (after one fn(n) warm-up, so lazy one-time work is left out): linear => ~4x or less, quadratic => ~16x. */
+/** builtinWork of fn(n) and fn(4n) (after one warm-up of each size, so lazy one-time work and the parsed-node cache of lib/store2/nodes.ts are the same for both): linear => ~4x or less, quadratic => ~16x. */
 export async function workScaling(fn: (n: number) => unknown, n: number, { maxRatio = 9 } = {}): Promise<WorkScaling> {
-  await fn(n);
+  await fn(n); await fn(4 * n);
   const small = await builtinWork(() => fn(n)), large = await builtinWork(() => fn(4 * n));
   return { small, large, ratio: large / Math.max(small, 1), maxRatio };
 }

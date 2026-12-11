@@ -1,6 +1,6 @@
 {
   "name": "plangraph",
-  "version": "2.10.4",
+  "version": "2.12.0",
   "description": "A small knowledge graph for planning with Claude Code: tickets, dependency links, readiness verdicts with evidence fingerprints, schedules, and learnings. Text in git, a cheap query CLI, no model calls.",
   "author": { "name": "jourlez" },
   "keywords": ["planning", "jira", "knowledge-graph", "memory", "scheduling"],
@@ -15,9 +15,9 @@
     "card": {
       "type": "string",
       "title": "Session-start card",
-      "description": "Opt-in. Set to auto to inject the short plan card at session start. Default off; the plangraph command and skills work either way.",
-      "options": ["auto", "off"],
-      "default": "off"
+      "description": "auto (default): inject the short plan card once per session for any project with a graph, once its measurement allows it; on: always; off: never. The plangraph command and skills work either way.",
+      "options": ["auto", "on", "off"],
+      "default": "auto"
     },
     "mcp": {
       "type": "string",
@@ -29,9 +29,23 @@
     "prompt_hook": {
       "type": "string",
       "title": "Prompt hook",
-      "description": "Opt-in. Set to on to add owner and blockers of a ticket named in your prompt (UserPromptSubmit). Default off: the hook is registered but exits silently.",
+      "description": "auto (default): add plan facts only when your prompt asks about the plan and the plan is large; on: whenever the prompt asks; off: never.",
+      "options": ["auto", "on", "off"],
+      "default": "auto"
+    },
+    "auto_refresh": {
+      "type": "string",
+      "title": "Automatic refresh",
+      "description": "on (default): refresh the plan index after git commands and plan edits made by Claude, and on prompts when git or plan files changed; off: never.",
       "options": ["on", "off"],
-      "default": "off"
+      "default": "on"
+    },
+    "activation": {
+      "type": "string",
+      "title": "Automatic local index",
+      "description": "Kill switch for the automatic local index and refresh; off stops all of it",
+      "options": ["on", "off"],
+      "default": "on"
     }
   }
 }

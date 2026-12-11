@@ -1,13 +1,13 @@
 // Git author refs are a keyed hash (HMAC-SHA256) of the email, not a plain hash: ENISA, Pseudonymisation techniques and best practices (Nov 2019),
 // section 7.2 calls a plain cryptographic hash of an email address "a weak technique for pseudonymisation" (a dictionary attack is trivial) and
 // section 7.3 gives the MAC with a securely stored key as the answer. The key lives in the user config directory, never in the repository.
-import test, { after } from 'node:test';
+import test, { after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { emailRef, legacyEmailRef } from '../lib/history/parse.ts';
+import { emailRef } from '../lib/history/parse.ts';
 import { pseudonymKey } from '../lib/history/key.ts';
 import { ingestGit } from '../lib/history/git.ts';
 import { readIdentityMap, writeIdentityMap } from '../lib/identity.ts';
@@ -28,12 +28,10 @@ test('emailRef is HMAC-SHA256 under the key, over the lowercased trimmed email, 
   assert.equal(emailRef('  Ana@Example.TEST ', KEY), want);
   assert.match(want, /^git:[0-9a-f]{16}$/);
   assert.notEqual(emailRef('ana@example.test', OTHER_KEY), want);
-  assert.notEqual(want, legacyEmailRef('ana@example.test'), 'not the plain hash a dictionary can test');
+  assert.notEqual(want, plainRef('ana@example.test'), 'not the plain hash a dictionary can test');
 });
 
-test('legacyEmailRef is the plain sha256 form the earlier versions stored (kept only to move identity entries)', () => {
-  assert.equal(legacyEmailRef('Ana@Example.test'), `git:${crypto.createHash('sha256').update('ana@example.test').digest('hex').slice(0, 16)}`);
-});
+const plainRef = (email: string): string => `git:${crypto.createHash('sha256').update(email.trim().toLowerCase()).digest('hex').slice(0, 16)}`; // the plain hash no file may hold
 
 test('the key is created once in the config directory, 64 hex, mode 0600, and read back unchanged', () => {
   const home = tmp(), env = { ...outsideClaudeCode(), XDG_CONFIG_HOME: home, HOME: home };
@@ -57,12 +55,12 @@ test('a malformed key file, a symlink and a config directory that cannot be used
   assert.match(inside.note ?? '', /not stable|one run/i); assert.equal(inside.key.length, 32);
 });
 
-test('ingestGit stores no plain hash of an email anywhere, and moves identity entries from the old ref to the keyed one', async () => {
+test('ingestGit stores no plain hash of an email anywhere, and keeps identity entries under the keyed ref', async () => {
   const r = makeRepo(); repos.push(r);
   r.commit({ files: { 'a.ts': '1\n' }, who: ANA });
   const dir = path.join(r.dir, '.plangraph'); fs.mkdirSync(path.join(dir, 'cache'), { recursive: true });
-  const old = legacyEmailRef(ANA.email), fresh = emailRef(ANA.email, KEY);
-  writeIdentityMap(dir, { version: 1, byRef: { [old]: 'ana', 'jira:eco:Someone': 'someone' } });
+  const old = plainRef(ANA.email), fresh = emailRef(ANA.email, KEY);
+  writeIdentityMap(dir, { version: 1, byRef: { [fresh]: 'ana', 'jira:eco:Someone': 'someone' } });
   const ctx = { root: r.dir, dir, git: makeGit(r.dir), now: () => NOW, config: () => ({}), io: { out: () => {}, err: () => {} } } as never;
   await ingestGit(ctx, { key: KEY, identity: readIdentityMap(dir) });
   assert.deepEqual(readIdentityMap(dir).byRef, { [fresh]: 'ana', 'jira:eco:Someone': 'someone' });
@@ -85,4 +83,26 @@ test('a different key, or a cursor from before keys, makes the next run read the
   assert.equal(second.incremental, false);
   assert.deepEqual(Object.keys(readGitPeople(dir, OTHER_KEY)), [emailRef(ANA.email, OTHER_KEY)]);
   assert.deepEqual(readGitPeople(dir, KEY), {}, 'a names file made under another key reads as empty');
+});
+
+test('a key path that is a directory, a file over 1 KiB, an unreadable file and a lost creation race each give a one-run key or the winner\'s key', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-key-')), env = { ...outsideClaudeCode(), XDG_CONFIG_HOME: home, HOME: home };
+  try {
+    const f = path.join(home, 'plangraph', 'pseudonym.key');
+    fs.mkdirSync(f, { recursive: true });
+    assert.match(pseudonymKey(env).note ?? '', /not a regular file/); // a directory
+    fs.rmSync(f, { recursive: true });
+    fs.writeFileSync(f, 'a'.repeat(2000), { mode: 0o600 });
+    assert.match(pseudonymKey(env).note ?? '', /not a regular file of the expected size/); // too large
+    fs.rmSync(f); fs.writeFileSync(f, 'a'.repeat(64), { mode: 0o000 });
+    if (process.getuid?.() !== 0) assert.match(pseudonymKey(env).note ?? '', /cannot be read/); // unreadable
+    fs.chmodSync(f, 0o600); fs.rmSync(f);
+    // another run created the key between the check and the write: its key is used; and when it is gone again, a one-run key
+    const real = fs.writeFileSync;
+    const won = mock.method(fs, 'writeFileSync', (file: fs.PathOrFileDescriptor, data: string | NodeJS.ArrayBufferView, opts?: fs.WriteFileOptions) => { real(file, data, { mode: 0o600 }); throw Object.assign(new Error('exists'), { code: 'EEXIST' }); });
+    try { const k = pseudonymKey(env); assert.equal(k.note, null); assert.match(fs.readFileSync(f, 'utf8'), /^[0-9a-f]{64}\n$/); } finally { won.mock.restore(); }
+    fs.rmSync(f);
+    const lost = mock.method(fs, 'writeFileSync', () => { throw Object.assign(new Error('exists'), { code: 'EEXIST' }); });
+    try { assert.match(pseudonymKey(env).note ?? '', /could not be created/); } finally { lost.mock.restore(); }
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

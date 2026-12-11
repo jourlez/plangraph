@@ -13,8 +13,8 @@ Hard stops, whatever the block says: deleting anything in Jira; starting or comp
 ## Phase 0. Detect and classify (no writes)
 
 1. `plangraph setup doctor --integrations`, then `plangraph setup doctor`. Note which of superpowers, OpenWolf, context7 and the Atlassian, Slack, Drive and Docs connectors exist; use a connector only if a tool matching its pattern is in your tool list, otherwise take the fallback (local `sp:` tickets, print in chat, a draft for a person to paste).
-2. Classify by evidence, never by what the owner calls it. GREENFIELD: no plan data, no Jira issues in the target project, no plan files and no application code that the specification describes. BROWNFIELD: any of those exists. Mixed counts as BROWNFIELD, and in BROWNFIELD nothing existing is overwritten, ever. Write the classification and its evidence at the top of `docs/roadmap/AUTOPILOT-STATE.md`.
-3. `AUTOPILOT-STATE.md` is the resume file: a checklist of the phases below with the date and result of each. If it exists with open phases, continue from the first open one; every phase below is idempotent so a crash or a context reset costs nothing. If no plan directory exists, follow the `setup` skill's init procedure (`plangraph setup init`).
+2. Classify by evidence, never by what the owner calls it. GREENFIELD: no graph data, no Jira issues in the target project, no plan files and no application code that the specification describes. BROWNFIELD: any of those exists. Mixed counts as BROWNFIELD, and in BROWNFIELD nothing existing is overwritten, ever. Write the classification and its evidence at the top of `docs/roadmap/AUTOPILOT-STATE.md`.
+3. `AUTOPILOT-STATE.md` is the resume file: a checklist of the phases below with the date and result of each. If it exists with open phases, continue from the first open one; every phase below is idempotent so a crash or a context reset costs nothing. If no graph directory exists, follow the `setup` skill's init procedure (`plangraph setup init`).
 
 ## Phase 1. Baseline (BROWNFIELD only)
 
@@ -27,7 +27,7 @@ Follow the `setup` skill's import procedure: Jira into a snapshot when Jira is i
 3. Task plans: follow `superpowers:brainstorming` answering its questions from the specification yourself, then `superpowers:writing-plans`, so plans land in `docs/superpowers/plans/`. Each task is a `### Task N: title` heading with `**Files:**`, an `**Interfaces:**` block with `- Consumes:` and `- Produces:` lines (they become the dependency edges), and a `Points: N` line, plus acceptance criteria a stranger could test. Size so no task exceeds one person's sprint capacity. Without superpowers, write the same format by hand. In BROWNFIELD, plan only the new or changed scope and reference existing tickets by key.
 4. Check coverage with a search, not by eye: every `R-` appears in `TRACEABILITY.md` with at least one task, every task names at least one requirement or a stated enabling reason. Report the covered fraction.
 
-## Phase 3. Plan data, schedule, verification (local files only)
+## Phase 3. Graph data, schedule, verification (local files only)
 
 1. `plangraph ingest plan PLAN` for each plan, then fill `config.json`: first and last sprint, `caps` per person (`default` for unnamed people), `min_per_sprint`, and the team from the specification or from `ASSUMPTIONS.md`. Unknown people become named placeholders such as `Dev A`, listed in the report.
 2. `plangraph maintain build`, `plangraph check`, then `plangraph-solve-run --out schedule.json`; read the status honestly (OPTIMAL, FEASIBLE, INFEASIBLE). INFEASIBLE: say which links or capacity cannot hold, add the smallest scope cut or capacity assumption to `ASSUMPTIONS.md` and re-solve; never hand-edit a schedule. In BROWNFIELD pass the baseline so frozen tickets stay put, and use `plangraph try` for any change to existing work. `plangraph check --independent schedule.json`, then `plangraph maintain schedule schedule.json NAME`.

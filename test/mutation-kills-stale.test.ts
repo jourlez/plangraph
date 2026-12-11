@@ -1,6 +1,6 @@
 // Characterization goldens for lib/stale.ts (test/golden/mutation-kills/stale.json, UPDATE_GOLDEN=1 rewrites), written to kill mutants
 // that survived scripts/mutate-all.ts: canonical JSON, plan normalization and sections, fingerprints with every input available or
-// not, computeStale over chains, a cycle, legacy rows, recorded producer digests, refsUpdate (fresh rows, kept fields, skipped keys),
+// not, computeStale over chains, a cycle, rows without recorded producers, recorded producer digests, refsUpdate (fresh rows, kept fields, skipped keys),
 // formatStale in every mode, and the git adapter (caching, absent-path classification, errors that must propagate) through an
 // injected git function. All keys, paths and texts are invented.
 // NOT covered: real git (test/stale.test.ts runs it); the from-scratch equivalence proof (test/stale.test.ts).
@@ -38,20 +38,20 @@ test('fingerprints with and without each optional input', () => {
   G('fp-jira-zero', () => fingerprintTicket({ key: 'A' }, deps({}, {}, { A: 0 }, { A: [] })));
 });
 
-// A -> B -> C chain (B needs A, C needs B), D <-> E cycle, F legacy row with a producer, G not in tickets but a producer of H.
+// A -> B -> C chain (B needs A, C needs B), D <-> E cycle, F row without fp_prods with a producer, G not in tickets but a producer of H.
 const model = () => buildModel({
   tickets: ['A', 'B', 'C', 'D', 'E', 'F', 'H', 'Z'].map((key) => ({ key })),
   edges: [{ consumer: 'B', producer: 'A' }, { consumer: 'C', producer: 'B' }, { consumer: 'D', producer: 'E' }, { consumer: 'E', producer: 'D' }, { consumer: 'F', producer: 'A' }, { consumer: 'H', producer: 'G' }, { consumer: 'B', producer: 'A' }],
 });
 
-test('computeStale and refsUpdate over chains, a cycle, legacy rows and recorded producer digests', () => {
+test('computeStale and refsUpdate over chains, a cycle, rows without recorded producers and recorded producer digests', () => {
   const m = model();
   const d0 = deps({ 'p.md': PLAN }, { 'a.js': 'h1' }, { A: 1, B: 2 }, { A: ['x'] });
   const rows0 = ['A', 'B', 'C', 'D', 'E', 'G', 'H'].map((key) => ({ key, plans: [{ plan: 'p.md', task: key === 'A' ? '1' : '2' }], files: { 'a.js': 1 } }));
   const fresh = refsUpdate(m, rows0, d0, { rulesVersion: 1, commit: 'c0ffee' }, ['A', 'B', 'C', 'D', 'E', 'G', 'H', 'NOPE']);
   G('refs-update-fresh', () => fresh);
-  const legacy = { key: 'F', plans: [], files: {} };
-  const rows = [...fresh.rows, legacy];
+  const bare = { key: 'F', plans: [], files: {} };
+  const rows = [...fresh.rows, bare];
   G('stale-clean', () => computeStale(m, rows, d0, { rulesVersion: 1, ref: 'HEAD' }));
   const d1 = deps({ 'p.md': PLAN.replace('build a', 'build A') }, { 'a.js': 'h1' }, { A: 1, B: 3 }, { A: ['x', 'y'] });
   const res = computeStale(m, rows, d1, { rulesVersion: 1, ref: 'main' });

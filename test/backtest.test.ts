@@ -32,6 +32,16 @@ test('monteCarlo counts runs that never finish within the horizon', () => {
   assert.ok(r.ok); if (r.ok) { assert.equal(r.neverDone, 20); assert.equal(r.p50, Infinity); }
 });
 
+test('monteCarlo: P85 and P95 are ordered, jitter widens a flat history, a range needs no history, and no jitter changes nothing', () => {
+  const plain = monteCarlo([283, 509, 251, 625], 6826, { runs: 4000, seed: 1 });
+  assert.ok(plain.ok && plain.p50 === 17 && plain.p85 === 19 && plain.p95 === 20 && plain.p10 <= plain.p50 && plain.p90 <= plain.p95);
+  const flat = monteCarlo([400, 400, 400, 400, 400], 4000, { runs: 4000, seed: 1 }), jit = monteCarlo([400, 400, 400, 400, 400], 4000, { runs: 4000, seed: 1, jitter: 0.3 });
+  assert.ok(flat.ok && flat.p50 === 10 && flat.p95 === 10 && jit.ok && jit.p95 > jit.p50);
+  const r = monteCarlo([], 6826, { runs: 4000, seed: 1, range: [300, 500] });
+  assert.ok(r.ok && r.p50 === 18 && r.p95 === 19);
+  assert.equal(monteCarlo([], 5).ok, false);
+});
+
 test('throughputOf fills empty sprints with 0', () => {
   assert.deepEqual(throughputOf([{ key: 'a', sprint: 2, sp: 3, owner: 'x', deps: [] }, { key: 'b', sprint: 4, sp: 1, owner: 'x', deps: [] }]), [3, 0, 1]);
   assert.deepEqual(throughputOf([]), []);

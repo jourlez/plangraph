@@ -1,0 +1,6 @@
+$ plangraph check --code
+exit: 2
+--- stdout
+--- stderr
+error: --code needs --drift
+try: plangraph explain check

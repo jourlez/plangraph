@@ -30,7 +30,7 @@ type Row = Record<string, unknown>;
 /** every file under .plangraph with its bytes and modification time: equal snapshots mean nothing was written */
 const snapshot = (root: string): string => {
   const dir = path.join(root, '.plangraph');
-  return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
+  return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith('plangraph.sqlite')) // the index is derived: a read may refresh it
     .map((e) => { const f = path.join(e.parentPath, e.name); return `${path.relative(dir, f)}\0${fs.statSync(f).mtimeMs}\0${fs.readFileSync(f, 'latin1')}`; }).sort().join('\n');
 };
 const ok = (r: { code: number | string; out: string[]; err: string[] }, what: string): string[] => { assert.equal(r.code, 0, `${what}\n${[...r.out, ...r.err].join('\n')}`); return r.out.flatMap((s) => s.split('\n')); }; // main prints its lines in one write

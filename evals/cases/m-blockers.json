@@ -14,7 +14,7 @@
     "plangraph": true,
     "overlay": []
   },
-  "prompt": "The sprint plan for this repository is a dependency graph in the JSONL files under .plangraph/ (tickets.jsonl: key, summary, sp story points, jira_status, verdict; edges.jsonl: consumer needs producer; schedule.jsonl: owner and sprint, version \"current\"; findings.jsonl and open-items.jsonl: open problems; config.json: caps = story points per person per sprint, first_sprint, end_sprint).\nWhich tickets have a verdict other than READY, counted per verdict? Do not change any files. Finish with one line: ANSWER: {\"count\":<number>, \"blocked\":<number>, \"needs_info\":<number>}",
+  "prompt": "The sprint plan for this repository is a dependency graph in the JSONL files under .plangraph/ (tickets.jsonl: key, summary, sp story points, jira_status, verdict; edges.jsonl: consumer needs producer; schedule.jsonl: owner and sprint, version \"current\"; findings.jsonl and open-items.jsonl: open problems; config.json: caps = story points per person per sprint, first_sprint, end_sprint).\nWhich tickets have a verdict other than READY, counted per verdict? Do not change any files. Finish with one line: ANSWER: {\"count\":<number>, \"blocked\":<number>, \"unsure\":<number>}",
   "limits": {
     "max_turns": 12,
     "timeout_s": 300,
@@ -26,7 +26,7 @@
     "value": {
       "count": 27,
       "blocked": 10,
-      "needs_info": 17
+      "unsure": 17
     }
   },
   "graders": [
@@ -49,11 +49,11 @@
       "arm": "both"
     },
     {
-      "id": "ans-needs-info",
+      "id": "ans-unsure",
       "role": "outcome",
       "type": "regex",
       "target": "last_message",
-      "pattern": "(?:^|\\n)ANSWER:(?=[^\\n]*\"needs_info\"\\s*:\\s*17(?![0-9.]))",
+      "pattern": "(?:^|\\n)ANSWER:(?=[^\\n]*\"unsure\"\\s*:\\s*17(?![0-9.]))",
       "weight": 3,
       "arm": "both"
     },

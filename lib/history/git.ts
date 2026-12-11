@@ -13,7 +13,6 @@ import { PlangraphError } from '../../src/errors.ts';
 import { LOG_FORMAT, LogParser, emailRef } from './parse.ts';
 import { gitPeopleMatch, writeGitPeople, keysOf } from './people.ts';
 import { keyId } from './key.ts';
-import { migrateRefs, writeIdentityMap } from '../identity.ts';
 import type { GitActivity } from './people.ts';
 import type { CommitFact } from './parse.ts';
 import type { Ctx } from '../../src/context.ts';
@@ -160,9 +159,7 @@ export async function ingestGit(ctx: Pick<Ctx, 'root' | 'dir' | 'git' | 'now' | 
 
   const keep = (c: CommitFact): boolean => !ignore.has(c.sha) && Date.parse(c.at) >= cutoffMs;
   const commits = [...parser.commits.filter(keep), ...stored.filter(keep)];
-  // identity entries made under the plain-hash refs of earlier versions move to the keyed refs (the log just read names every author seen)
-  let identity = opts.identity;
-  if (identity) { const moved = migrateRefs(identity.byRef, parser.legacy); if (moved) { identity = { byRef: moved }; writeIdentityMap(ctx.dir, { version: 1, byRef: moved }); } }
+  const identity = opts.identity;
   const modules = buildModules(commits, { repo, now, windowDays, minCochange, maxModules, hotPercentile, ...(identity ? { identity } : {}) });
   write(modules.map((m) => `${JSON.stringify(m)}\n`).join(''), factsFile);
   writeGitPeople(ctx.root, ctx.dir, key, parser.names, await readActivity(ctx.root, cutoffMs, key));

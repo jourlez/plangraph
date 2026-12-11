@@ -1,6 +1,6 @@
 # Team setup: who does what for trackers, trust and consent
 
-Written for a team lead and for developers who adopt plangraph for a whole team (2.5.0 and later). The install and the day-to-day of a second teammate are in [TEAM.md](TEAM.md). This page is about one question: how does `plangraph ingest fetch` get permission to read your Jira, GitHub or Confluence, and who gives it?
+Written for a team lead and for developers who adopt plangraph for a whole team. The install and the day-to-day of a second teammate are in [TEAM.md](TEAM.md). This page is about one question: how does `plangraph ingest fetch` get permission to read your Jira, GitHub or Confluence, and who gives it?
 
 ## The short version
 
@@ -110,7 +110,7 @@ Three rules inside plangraph keep a repository from choosing where your credenti
 
 4. `gh` and the credential helpers (`op`, `security`, `secret-tool`) do not inherit your whole environment. They get a short fixed list of variables, and `gh` is always asked for github.com: `GH_HOST` and an enterprise token are not passed. Inside Claude Code, a proxy or certificate variable (`HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS` and the like) makes plangraph refuse to read or send a credential, because it could put a reader between you and the site.
 
-In a terminal and in CI outside Claude Code, the variables work as before, a proxy included.
+In a terminal and in CI outside Claude Code, the variables work normally, a proxy included.
 
 Granting trust is the fourth piece. Inside Claude Code, `plangraph setup trust`, `plangraph setup connect`, `plangraph setup doctor --fix --alias` and `plangraph setup harden --apply` (the four gated forms) need a single-use consent token (valid for 30 seconds, tied to that site, alias or settings file and the repository folder).
 
@@ -148,7 +148,7 @@ It is not a sandbox. Hooks and commands run as you. More in [SECURITY.md](../SEC
 | `Denied, not asked: plangraph cannot add its one-time approval token to this command as written` | A `setup trust`, `setup connect`, `setup doctor --fix --alias` or `setup harden --apply` that the hook cannot rewrite: a `cd DIR &&` before it, a pipe, chain, comment or wrapper around it, a variable, an `--option=value` form, or (connect) a query written with an escape (`\"`), `$'...'` or a line break. No dialog could make it run, so none was shown. | Run exactly the form the message prints, as one plain command. A Jira query that holds quotes goes in a file: `--jql-file FILE`. |
 | `inside Claude Code plangraph reads and writes its trust files only in .../.config/plangraph; the environment (PLANGRAPH_CONFIG_DIR, XDG_CONFIG_HOME or HOME) names ...` | Inside Claude Code the config directory is fixed and your environment names another one. Nothing was read or written. | Unset the variable for Claude Code, or make `~/.config/plangraph` a link to your directory. |
 | `warning: trust source ignored: PLANGRAPH_ALLOWED_SITES ignored inside Claude Code: set it in the managed allowlist file instead` | Inside Claude Code that variable grants no trust. | Put the site in the administrator's file, or trust it yourself with `plangraph setup trust` or `plangraph setup connect`. |
-| `HTTPS_PROXY is set inside Claude Code and could redirect or intercept the request that carries your credential, so no credential was read or sent` (or another proxy or certificate variable) | Inside Claude Code plangraph sends no credential through a proxy or with a certificate override it cannot vouch for. | With the hardening block of `plangraph setup harden` (2.10.4 and later) `ingest jira pull` and `ingest fetch` are excluded from the sandbox, so Claude Code's own sandbox proxy is not set for them: re-run `plangraph setup harden --apply` to pick the entries up. Otherwise run the fetch or pull in your own terminal, where your proxy works as before, or start Claude Code without that variable. |
+| `HTTPS_PROXY is set inside Claude Code and could redirect or intercept the request that carries your credential, so no credential was read or sent` (or another proxy or certificate variable) | Inside Claude Code plangraph sends no credential through a proxy or with a certificate override it cannot vouch for. | With the hardening block of `plangraph setup harden` (2.10.4 and later) `ingest jira pull` and `ingest fetch` are excluded from the sandbox, so Claude Code's own sandbox proxy is not set for them: re-run `plangraph setup harden --apply` to pick the entries up. Otherwise run the fetch or pull in your own terminal, where your proxy works, or start Claude Code without that variable. |
 | A CI job or a terminal behaves as if it were inside Claude Code (`ignored inside Claude Code`, a refused config directory) | `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` is set in that environment. Other `CLAUDE_CODE_...` settings do not cause this. | Unset those two variables there, or use the managed allowlist file. |
 | `ingest jira pull` says `the Jira site this repository names is not trusted on this machine, so no credential was read` | The repository names a Jira site in its committed config and you have not trusted it. | `plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias <name>`. |
 | `ingest jira pull` says `jira:... is not trusted yet on this machine ...; to allow it run: plangraph setup trust jira:...` | Your own registry names the site but it is not in your trust list. | Run the command it prints. |
@@ -159,14 +159,6 @@ It is not a sandbox. Hooks and commands run as you. More in [SECURITY.md](../SEC
 | `warning: trust source ignored: ...` (from `ingest fetch` when it refuses a site, and from `setup doctor`) about the allowlist file or its directory | The file is not owned by root, or group or others can write it, or it is a symlink or too large. A bad entry is named by its number. | Make root the owner of the file and its directory, and remove group and other write permission from both. |
 | `warning: trust source ignored: ...` about your own `trusted-sites.json` or its `trust` directory | The file or directory is not owned by you, or group or others can write it, or it is a symlink: it trusts nothing. | `chmod 600` the file and `chmod 700` the directory (both must be yours). |
 | `setup takeover` skips the tracker and prints `run: ...` | The same as the first row. | Run the command it prints. |
-
-## Moving from 2.4.0
-
-- Trust is now one list per user, keyed by the site. The older per-repository trust files are no longer read. Nothing is deleted, but a repository you trusted in 2.4.0 is not trusted now: `ingest fetch` will print `not trusted yet`. Run `plangraph setup connect` (Jira, with an alias) or `plangraph setup trust SYS:TARGET` once per site.
-- Committed `config.json` files that still hold a Jira host, query or `cloud_id` are still read as untrusted data for `ingest jira pull` (see [JIRA.md](JIRA.md)), but the site they name gets no credential until you trust it: `ingest jira pull` now exits 3 and names the command. Run `plangraph setup connect jira ...`, which trusts the site and rewrites the committed `jira` block to the alias name. To keep a scoped token, name the cloud id in your own `jira-sites.json` and run `plangraph setup trust jira:<your-cloud-id>`.
-- Inside Claude Code, `PLANGRAPH_ALLOWED_SITES`, `PLANGRAPH_MANAGED_DIR`, `JIRA_BASE_URL`, `PLANGRAPH_JIRA_DC_HOSTS` and a moved config directory no longer count (see "Where the boundary is").
-- `plangraph setup trust` without a terminal now exits 2. A script or CI job that called it must use the allowlist (`PLANGRAPH_ALLOWED_SITES` or the managed file) instead.
-- The consent hook is registered by the plugin. After the plugin updates, restart Claude Code so the new hook is loaded. Everyone on the repository should update together (see [TEAM.md](TEAM.md), section Upgrade together).
 
 ## Status
 

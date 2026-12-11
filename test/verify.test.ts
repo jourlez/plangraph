@@ -171,7 +171,7 @@ test('BEFORE_FIRST agrees with bin/plangraph-solve verify() on an exhaustive gri
   const insts: Array<{ tickets: Ticket[]; cur: Record<string, [string, number]>; assign: Record<string, [string, number]>; cfg: PlanConfig }> = [], S = [0, 1, 2];
   for (const ca of S) for (const cb of S) for (const aa of S) for (const ab of S) for (const sa of ['To Do', 'In Progress', 'Done']) for (const sb of ['To Do', '']) for (const first of [0, 1, 2, 3]) for (const fst of [[], ['In Progress'], ['']]) for (const fb of [undefined, 1, 2]) {
     const cfg = { end_sprint: 9, caps: { default: 50 }, first_sprint: first, frozen_statuses: fst, ...(fb === undefined ? {} : { frozen_before_sprint: fb }) };
-    insts.push({ tickets: [{ key: 'A', sp: 1, jira_status: sa, v2_owner: 'Ana', v2_sprint: 1 }, { key: 'B', sp: 2, jira_status: sb, v2_owner: 'Ben', v2_sprint: 1 }],
+    insts.push({ tickets: [{ key: 'A', sp: 1, jira_status: sa, owner: 'Ana', sprint: 1 }, { key: 'B', sp: 2, jira_status: sb, owner: 'Ben', sprint: 1 }],
       cur: { A: ['Ana', ca], B: ['Ben', cb] }, assign: { A: ['Ana', aa], B: ['Ben', ab] }, cfg });
   }
   // The oracle answers in about a second. On a shared runner the python3 subprocess now and then hangs (status null after the timeout): a short

@@ -25,6 +25,7 @@ import { buildModel } from '../lib/model.ts';
 import type { Edge, ScheduleRow, Ticket } from '../lib/model.ts';
 import type { Slot } from '../lib/whatif.ts';
 import { verifyPlan } from '../lib/verify.ts';
+import { outsideClaudeCode } from './helpers/outside-claude.ts';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const RUN = path.join(ROOT, 'bin', 'plangraph-solve-run');
@@ -65,7 +66,7 @@ function writePlan(plan: Plan) {
 /** schedule and meta are unchecked JSON: null when the solver wrote no file (a test that reads one then fails on the null, as before). */
 function solve(plan: Plan, args: string[] = [], { env = {}, time = 30 }: { env?: Record<string, string | undefined>; time?: number } = {}): { code: number | null; stdout: string; stderr: string; dir: string; out: string; raw: string | null; metaRaw: string | null; schedule: Row[]; meta: SolveMeta } {
   const dir = writePlan(plan); const out = path.join(dir, 'out.json');
-  const r = spawnSync(RUN, ['--jsonl-dir', dir, '--out', out, '--time', String(time), ...args], { encoding: 'utf8', timeout: 300000, cwd: tmpRoot, env: { ...process.env, ...env } });
+  const r = spawnSync(RUN, ['--jsonl-dir', dir, '--out', out, '--time', String(time), '--fresh', ...args], { encoding: 'utf8', timeout: 300000, cwd: tmpRoot, env: { ...outsideClaudeCode(), ...env } });
   const read = (f: string) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null);
   const raw = read(out), metaRaw = read(out + '.meta.json');
   return { code: r.status, stdout: r.stdout, stderr: r.stderr, dir, out, raw, metaRaw, schedule: raw ? JSON.parse(raw) : null, meta: metaRaw ? JSON.parse(metaRaw) : null };
@@ -80,7 +81,7 @@ before(() => {
   if (w.status !== 0) throw new Error(`solver warm-up failed (status ${w.status}, signal ${w.signal}): ${String(w.stderr).slice(0, 500)}`);
 }, { timeout: WARMUP_MS + 30000 });
 const plan = (o: Parameters<typeof genPlan>[0]): Plan => genPlan(o) as Plan; // genPlan gives every ticket a numeric sp and every schedule row an owner and sprint
-const people = (p: Plan): string[] => [...new Set([...p.tickets.map((t) => t.v2_owner as string), ...p.schedule.filter((s) => (s.version ?? 'current') === 'current').map((s) => s.owner)])].sort(); // a hand-built ticket without an owner adds undefined, as before
+const people = (p: Plan): string[] => [...new Set([...p.tickets.map((t) => t.owner as string), ...p.schedule.filter((s) => (s.version ?? 'current') === 'current').map((s) => s.owner)])].sort(); // a hand-built ticket without an owner adds undefined, as before
 const capOf = (p: Plan, who: string): number => p.config.caps[who] ?? p.config.caps.default ?? 140;
 
 // Independent verifier (Node side). Returns a list of problems. A ticket that is not frozen must sit in first_sprint or later (no new work in
@@ -200,11 +201,11 @@ test('stage_order: the default written by `plangraph setup init` keeps today\'s 
 test('stage_order: invalid values exit 2 with a fixed message that does not echo the value, and write nothing', { skip: SKIP, timeout: T_MEDIUM }, () => {
   const p = plan({ n: 5, people: 2, density: 0.2, seed: 3, cap: 10 });
   const cases = [
-    [['end_sprint', 'EVIL<x>\nOPTIMAL'], 'MODEL_INVALID: stage_order names an unknown stage (known: end_sprint, shortfall, load_of, peak_load, owner_changes)'],
+    [['end_sprint', 'EVIL<x>\nOPTIMAL'], 'MODEL_INVALID: stage_order names an unknown stage (known: end_sprint, shortfall, load_of, peak_load, owner_changes, sprint_moves, tie_break)'],
     [['end_sprint', 'end_sprint'], 'MODEL_INVALID: stage_order lists a stage twice'],
     ['end_sprint,owner_changes', 'MODEL_INVALID: stage_order must be a list of stage names'],
     [['end_sprint', true], 'MODEL_INVALID: stage_order must be a list of stage names'],
-    [['__proto__'], 'MODEL_INVALID: stage_order names an unknown stage (known: end_sprint, shortfall, load_of, peak_load, owner_changes)'],
+    [['__proto__'], 'MODEL_INVALID: stage_order names an unknown stage (known: end_sprint, shortfall, load_of, peak_load, owner_changes, sprint_moves, tie_break)'],
   ];
   for (const [so, msg] of cases) {
     const r = solve({ ...p, config: { ...p.config, stage_order: so } });
@@ -308,7 +309,7 @@ test('property: owner-first stage order never has more owner changes than a feas
 });
 
 test('status honesty: a stage before end_sprint above its horizon-free lower bound is proved only within the horizon, never OPTIMAL', { skip: SKIP, timeout: T_LIGHT * 2 }, () => {
-  const p = { tickets: [{ key: 'A-1', sp: 3, v2_owner: 'Ana' }, { key: 'A-2', sp: 3, v2_owner: 'Ana' }], edges: [{ consumer: 'A-2', producer: 'A-1', kind: 'plan_need', note: '' }],
+  const p = { tickets: [{ key: 'A-1', sp: 3, owner: 'Ana' }, { key: 'A-2', sp: 3, owner: 'Ana' }], edges: [{ consumer: 'A-2', producer: 'A-1', kind: 'plan_need', note: '' }],
     schedule: [{ key: 'A-1', owner: 'Ana', sprint: 1 }, { key: 'A-2', owner: 'Ana', sprint: 2 }],
     config: { first_sprint: 1, end_sprint: 4, caps: { default: 5 }, min_per_sprint: { Ana: 5 }, stage_order: ['shortfall', 'end_sprint'] } };
   const r = solve(p, ['--deterministic'], { time: 5 });
@@ -349,11 +350,11 @@ test('anytime: SIGTERM after the first CP-SAT callback solution leaves a verifie
 
 test('anytime: a verifier rejection restores the --out that existed before the run, byte for byte', { skip: SKIP, timeout: T_LIGHT * 2 }, () => {
   const src = fs.readFileSync(SOLVE, 'utf8');
-  const mut = src.replace("if const[p][k] + sum(w for _, w in terms[p][k]) > pr.capf(pr.P[p]): m.Add(e + const[p][k] <= pr.capf(pr.P[p]))", 'pass');
+  const mut = src.replace("if const[p][k] + sum(w for _, w in terms[p][k]) > cap: m.Add(e + const[p][k] <= cap)", 'pass');
   assert.notEqual(mut, src); const script = path.join(tmpRoot, 'plangraph-solve-mutant2'); fs.writeFileSync(script, mut, { mode: 0o755 });
   const p = plan({ n: 12, people: 2, density: 0.1, seed: 6, cap: 5 }); const dir = writePlan(p), out = path.join(dir, 'out.json');
   fs.writeFileSync(out, 'precious\n');
-  const r = spawnSync(RUN, ['--jsonl-dir', dir, '--out', out, '--time', '30', '--verbose'], { encoding: 'utf8', cwd: tmpRoot, timeout: 300000, env: { ...process.env, PLANGRAPH_SOLVE_SCRIPT: script } });
+  const r = spawnSync(RUN, ['--jsonl-dir', dir, '--out', out, '--time', '30', '--verbose'], { encoding: 'utf8', cwd: tmpRoot, timeout: 300000, env: { ...outsideClaudeCode(), PLANGRAPH_SOLVE_SCRIPT: script } });
   assert.equal(r.status, 6, r.stdout + r.stderr); assert.match(r.stderr, /^anytime \{"source":"constructive"/m, 'the constructive schedule was written first');
   assert.equal(fs.readFileSync(out, 'utf8'), 'precious\n');
   assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp')), []);
@@ -364,7 +365,7 @@ const twoPlans = () => {
   return { tickets: [...a.tickets, ...b.tickets], edges: [...a.edges, ...b.edges], schedule: [...a.schedule, ...b.schedule], config: { ...a.config, end_sprint: Math.max(a.config.end_sprint, b.config.end_sprint) } };
 };
 // ---- Task 21 review fixes: no new work in past sprints, anytime verifier gate, LNS acceptance, partial-meta order
-const tk = (key: string, owner: string, sp: number, status = 'To Do') => ({ key, summary: key, epic: 'E', sp, jira_status: status, v2_owner: owner, v2_sprint: 3, verdict: 'READY' });
+const tk = (key: string, owner: string, sp: number, status = 'To Do') => ({ key, summary: key, epic: 'E', sp, jira_status: status, owner: owner, sprint: 3, verdict: 'READY' });
 const stagesConsistent = (r: ReturnType<typeof solve>) => {
   for (const s of r.meta.stages) {
     assert.notEqual(s.status, 'INFEASIBLE', JSON.stringify(r.meta.stages)); assert.equal(s.note, undefined, JSON.stringify(s));
@@ -495,8 +496,8 @@ test('property: random frozen sets: the solver reaches the brute-force optimum, 
     const tickets = keys.map((k) => tk(k, pick(['Ana', 'Ben']), 1 + Math.floor(r0() * 3), pick(['To Do', 'To Do', 'Done', 'In Progress'])));
     const edges = []; for (let c = 0; c < n; c++) for (let q = 0; q < n; q++) if (c !== q && q < c && r0() < 0.45) edges.push(sat([keys[c], keys[q]]));
     const schedule = keys.map((k) => ({ key: k, owner: pick(['Ana', 'Ben']), sprint: 1 + Math.floor(r0() * 4) }));
-    for (const t of tickets) t.v2_owner = (schedule.find((s) => s.key === t.key) as { owner: string }).owner; // every key has a row
-    const config = { first_sprint: 1 + (seed % 2), end_sprint: 7, caps: { default: 3 }, ignore_link_kinds: [], ...(seed % 3 === 0 ? { frozen_statuses: ['In Progress'] } : {}), ...(seed % 4 === 1 ? { frozen_before_sprint: 2 } : {}) };
+    for (const t of tickets) t.owner = (schedule.find((s) => s.key === t.key) as { owner: string }).owner; // every key has a row
+    const config = { first_sprint: 1 + (seed % 2), end_sprint: 7, caps: { default: 3 }, ignore_link_kinds: [], started_statuses: [], ...(seed % 3 === 0 ? { frozen_statuses: ['In Progress'] } : {}), ...(seed % 4 === 1 ? { frozen_before_sprint: 2 } : {}) };
     const p = { tickets, edges, schedule, config }, { best, frozenKeys } = frozenBrute(p);
     const r = solve(p, ['--deterministic'], { time: 10 });
     if (!best) { infeasible++; assert.equal(r.code, 1, `seed ${seed}: brute force finds no schedule\n${r.stdout}${r.stderr}`); continue; }
@@ -543,7 +544,7 @@ import importlib.machinery, importlib.util, json, os, stat, sys, types
 loader = importlib.machinery.SourceFileLoader('brain_solve', sys.argv[1]); spec = importlib.util.spec_from_loader('brain_solve', loader)
 m = importlib.util.module_from_spec(spec); loader.exec_module(m)
 A = types.SimpleNamespace(baseline='current', freeze=None, freeze_file=None, end=None, balance=False)
-TK = [{'key': 'F-1', 'sp': 1, 'jira_status': 'Done', 'v2_owner': 'Ana', 'v2_sprint': 1}, {'key': 'N-1', 'sp': 1, 'jira_status': 'To Do', 'v2_owner': 'Ana', 'v2_sprint': 3}]
+TK = [{'key': 'F-1', 'sp': 1, 'jira_status': 'Done', 'owner': 'Ana', 'sprint': 1}, {'key': 'N-1', 'sp': 1, 'jira_status': 'To Do', 'owner': 'Ana', 'sprint': 3}]
 pr = m.prepare(A, TK, [], {'current': {'F-1': ('Ana', 1), 'N-1': ('Ana', 2)}}, {'first_sprint': 3, 'end_sprint': 6, 'caps': {'default': 10}, 'frozen_statuses': ['Done']})
 `;
 const py = (body: string, ...args: string[]) => spawnSync('python3', ['-I', '-c', PY_HEAD + body, SOLVE, ...args], { encoding: 'utf8', cwd: tmpRoot, timeout: 60000 });
@@ -579,7 +580,7 @@ test('anytime: --meta none writes nothing during the run (no anytime line) and t
   assert.doesNotMatch(r.stderr, /^anytime /m); assert.match(r.stderr, /^stage /m); assert.equal(r.metaRaw, null); assert.deepEqual(check(p, r.schedule), []);
 });
 
-const CAP_ANCHOR = "if const[p][k] + sum(w for _, w in terms[p][k]) > pr.capf(pr.P[p]): m.Add(e + const[p][k] <= pr.capf(pr.P[p]))";
+const CAP_ANCHOR = "if const[p][k] + sum(w for _, w in terms[p][k]) > cap: m.Add(e + const[p][k] <= cap)";
 test('anytime: a CP-SAT callback solution the verifier rejects never reaches --out (capacity-dropping mutant, SIGKILL mid-run)', { skip: SKIP, timeout: T_LIGHT * 2 }, async () => {
   const src = fs.readFileSync(SOLVE, 'utf8');
   // capacity constraints dropped, so CP-SAT reports schedules that break capacity; restore disabled, so --out keeps whatever anytime wrote last
@@ -587,7 +588,7 @@ test('anytime: a CP-SAT callback solution the verifier rejects never reaches --o
   assert.equal(mut.split('\n').length, src.split('\n').length); assert.ok(!mut.includes('if not s.wrote: return') && !mut.includes(CAP_ANCHOR), 'both mutation anchors exist');
   const script = path.join(tmpRoot, 'plangraph-solve-mutant-gate'); fs.writeFileSync(script, mut, { mode: 0o755 });
   const p = plan({ n: 12, people: 2, density: 0.1, seed: 6, cap: 5 }); const dir = writePlan(p), out = path.join(dir, 'out.json');
-  const child = spawn(RUN, ['--jsonl-dir', dir, '--out', out, '--time', '30', '--verbose'], { cwd: tmpRoot, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PLANGRAPH_SOLVE_SCRIPT: script } });
+  const child = spawn(RUN, ['--jsonl-dir', dir, '--out', out, '--time', '30', '--verbose'], { cwd: tmpRoot, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...outsideClaudeCode(), PLANGRAPH_SOLVE_SCRIPT: script } });
   let err = '', all = '', stdout = '', killed = false;
   const done = new Promise<Exit>((res) => child.on('close', (code, signal) => res({ code, signal })));
   child.stdout.setEncoding('utf8'); child.stdout.on('data', (s) => { stdout += s; });
@@ -649,7 +650,7 @@ test('polish: --lns --deterministic gives byte-identical output twice', { skip: 
 });
 
 test('infeasible: a frozen consumer needs a free producer before first_sprint; the explanation names that link only; nothing is written', { skip: SKIP, timeout: T_LIGHT * 2 }, () => {
-  const t = (key: string, owner: string, sp = 2) => ({ key, summary: key, epic: 'E', sp, jira_status: 'To Do', v2_owner: owner, v2_sprint: 1, verdict: 'READY' });
+  const t = (key: string, owner: string, sp = 2) => ({ key, summary: key, epic: 'E', sp, jira_status: 'To Do', owner: owner, sprint: 1, verdict: 'READY' });
   const p = {
     tickets: [t('PRD-1', 'Ana'), t('CON-1', 'Ana'), t('DEC-1', 'Ben'), t('DEC-2', 'Ben')],
     edges: [{ consumer: 'CON-1', producer: 'PRD-1', kind: 'plan_need', note: '' }, { consumer: 'DEC-2', producer: 'DEC-1', kind: 'plan_need', note: '' }],
@@ -669,7 +670,7 @@ test('infeasible: a frozen consumer needs a free producer before first_sprint; t
 });
 
 test('infeasible: a free ticket squeezed between two frozen ones; the relaxed model names one link of the minimum cut', { skip: SKIP, timeout: T_LIGHT * 2 }, () => {
-  const t = (key: string, owner: string) => ({ key, summary: key, epic: 'E', sp: 1, jira_status: 'To Do', v2_owner: owner, v2_sprint: 1, verdict: 'READY' });
+  const t = (key: string, owner: string) => ({ key, summary: key, epic: 'E', sp: 1, jira_status: 'To Do', owner: owner, sprint: 1, verdict: 'READY' });
   const p = {
     tickets: [t('Q-1', 'Ben'), t('MID-1', 'Ana'), t('TOP-1', 'Ana'), t('FREE-1', 'Ben')],
     edges: [{ consumer: 'MID-1', producer: 'Q-1', kind: 'plan_need', note: '' }, { consumer: 'TOP-1', producer: 'MID-1', kind: 'plan_need', note: '' }, { consumer: 'FREE-1', producer: 'Q-1', kind: 'plan_need', note: '' }],
@@ -682,7 +683,7 @@ test('infeasible: a free ticket squeezed between two frozen ones; the relaxed mo
 });
 
 test('frozen history: a frozen cell above capacity is feasible as it is (no capacity conflict to report)', { skip: SKIP, timeout: T_LIGHT * 2 }, () => {
-  const t = (key: string) => ({ key, summary: key, epic: 'E', sp: 5, jira_status: 'To Do', v2_owner: 'Ana', v2_sprint: 1, verdict: 'READY' });
+  const t = (key: string) => ({ key, summary: key, epic: 'E', sp: 5, jira_status: 'To Do', owner: 'Ana', sprint: 1, verdict: 'READY' });
   const p = { tickets: [t('A-1'), t('A-2')], edges: [], schedule: [{ key: 'A-1', owner: 'Ana', sprint: 1 }, { key: 'A-2', owner: 'Ana', sprint: 1 }],
     config: { first_sprint: 1, end_sprint: 3, caps: { default: 6 }, ignore_link_kinds: [] } };
   // frozen history: a cell over cap by frozen tickets alone is no violation and no constraint (the old model was INFEASIBLE here)
@@ -723,7 +724,7 @@ test('frozen: --freeze, --freeze-file, frozen_statuses and frozen_before_sprint 
 });
 
 test('frozen tickets still consume capacity', { skip: SKIP, timeout: T_LIGHT * 2 }, () => {
-  const t = (key: string, owner: string) => ({ key, summary: key, epic: 'E', sp: 4, jira_status: 'To Do', v2_owner: owner, v2_sprint: 1, verdict: 'READY' });
+  const t = (key: string, owner: string) => ({ key, summary: key, epic: 'E', sp: 4, jira_status: 'To Do', owner: owner, sprint: 1, verdict: 'READY' });
   const p = { tickets: [t('F-1', 'Ana'), t('F-2', 'Ana'), t('F-3', 'Ben')], edges: [],
     schedule: [{ key: 'F-1', owner: 'Ana', sprint: 1 }, { key: 'F-2', owner: 'Ana', sprint: 2 }, { key: 'F-3', owner: 'Ben', sprint: 1 }],
     config: { first_sprint: 1, end_sprint: 3, caps: { default: 5 }, ignore_link_kinds: [] } };
@@ -735,8 +736,8 @@ test('frozen tickets still consume capacity', { skip: SKIP, timeout: T_LIGHT * 2
 test('baseline: owner changes are counted against the selected baseline', { skip: SKIP, timeout: T_MEDIUM }, () => {
   const p = plan({ n: 14, people: 3, density: 0.2, seed: 5, cap: 10 }); const P = people(p);
   const rot = (o: string) => P[(P.indexOf(o) + 1) % P.length];
-  const q = { ...p, tickets: p.tickets.map((t) => ({ ...t, v2_owner: rot(t.v2_owner as string) })), schedule: [...p.schedule, ...p.schedule.map((s) => ({ ...s, version: 'old', owner: rot(rot(s.owner)) }))] }; // genPlan tickets have an owner
-  const base: Record<string, Map<string, string>> = { current: new Map(p.schedule.map((s) => [s.key, s.owner])), v2: new Map(q.tickets.map((t) => [t.key, t.v2_owner])), old: new Map(p.schedule.map((s) => [s.key, rot(rot(s.owner))])) };
+  const q = { ...p, tickets: p.tickets.map((t) => ({ ...t, owner: rot(t.owner as string) })), schedule: [...p.schedule, ...p.schedule.map((s) => ({ ...s, version: 'old', owner: rot(rot(s.owner)) }))] }; // genPlan tickets have an owner
+  const base: Record<string, Map<string, string>> = { current: new Map(p.schedule.map((s) => [s.key, s.owner])), v2: new Map(q.tickets.map((t) => [t.key, t.owner])), old: new Map(p.schedule.map((s) => [s.key, rot(rot(s.owner))])) };
   const got: { end?: number; [b: string]: Row[] | number | undefined } = {};
   for (const b of ['current', 'v2', 'old']) {
     const r = solve(q, ['--baseline', b === 'current' ? 'current' : b]); assert.equal(r.code, 0, r.stdout); assert.deepEqual(check(q, r.schedule), []);
@@ -787,7 +788,8 @@ test('invalid models: loop, unknown config person, oversized ticket; usage and e
   const p = plan({ n: 5, people: 2, density: 0.3, seed: 1, cap: 10 });
   const loop = { ...p, edges: [{ consumer: 'T-1', producer: 'T-2', kind: 'x', note: '' }, { consumer: 'T-2', producer: 'T-1', kind: 'x', note: '' }] };
   const l = solve(loop); assert.equal(l.code, 2); assert.match(l.stdout, /loop/); assert.equal(l.raw, null);
-  const ghost = solve({ ...p, config: { ...p.config, caps: { default: 10, Zed: 3 } } }); assert.equal(ghost.code, 2); assert.match(ghost.stdout, /Zed/);
+  const ghost = solve({ ...p, config: { ...p.config, min_per_sprint: { Zed: 1 } } }); assert.equal(ghost.code, 2); assert.match(ghost.stdout, /Zed/);
+  assert.ok([0, 4].includes(solve({ ...p, config: { ...p.config, caps: { default: 10, Zed: 3 } } }).code as number), 'a person with a cap and no ticket yet is a person (a new hire), not an invalid model');
   const big = solve({ ...p, config: { ...p.config, caps: { default: 2 } } }); assert.equal(big.code, 2); assert.match(big.stdout, /more than every person capacity/);
   const noOut = spawnSync(RUN, ['--jsonl-dir', writePlan(p)], { encoding: 'utf8' }); assert.equal(noOut.status, 2);
 });
@@ -795,7 +797,7 @@ test('invalid models: loop, unknown config person, oversized ticket; usage and e
 test('refuses to write when the independent verifier rejects (mutated model is caught)', { skip: SKIP, timeout: T_LIGHT * 2 }, () => {
   // the launcher runs a copy of the solver whose capacity constraints are removed; the verifier must stop it
   const src = fs.readFileSync(SOLVE, 'utf8');
-  const mut = src.replace("if const[p][k] + sum(w for _, w in terms[p][k]) > pr.capf(pr.P[p]): m.Add(e + const[p][k] <= pr.capf(pr.P[p]))", 'pass');
+  const mut = src.replace("if const[p][k] + sum(w for _, w in terms[p][k]) > cap: m.Add(e + const[p][k] <= cap)", 'pass');
   assert.notEqual(mut, src, 'mutation anchor must exist');
   const script = path.join(tmpRoot, 'plangraph-solve-mutant'); fs.writeFileSync(script, mut, { mode: 0o755 });
   const p = plan({ n: 12, people: 2, density: 0.1, seed: 6, cap: 5 });
@@ -954,7 +956,7 @@ test('docs: SOLVER.md discloses the first-use download (pypi.org, --locked)', ()
 // sit exactly at capacity (the float-tie rule keeps only tickets WITH load strictly below capacity there). Oracle: plangraph check --independent (lib/verify.ts)
 // reports the same violations for the result as for the frozen tickets alone (their float sum 0.1 + 0.2 > 0.3 is pre-existing).
 test('(a) a 0-SP ticket may join frozen non-binary story points at an exact capacity tie; verify sees no new violation', { skip: SKIP, timeout: T_MEDIUM }, () => {
-  const p = { tickets: [{ key: 'F-1', sp: 0.1, v2_owner: 'Ana', v2_sprint: 1 }, { key: 'F-2', sp: 0.2, v2_owner: 'Ana', v2_sprint: 1 }, { key: 'Z-1', sp: 0, v2_owner: 'Ana', v2_sprint: 1 }],
+  const p = { tickets: [{ key: 'F-1', sp: 0.1, owner: 'Ana', sprint: 1 }, { key: 'F-2', sp: 0.2, owner: 'Ana', sprint: 1 }, { key: 'Z-1', sp: 0, owner: 'Ana', sprint: 1 }],
     edges: [], schedule: [{ version: 'current', key: 'F-1', owner: 'Ana', sprint: 1 }, { version: 'current', key: 'F-2', owner: 'Ana', sprint: 1 }, { version: 'current', key: 'Z-1', owner: 'Ana', sprint: 1 }],
     config: { first_sprint: 1, end_sprint: 1, caps: { default: 0.3 }, min_per_sprint: {}, ignore_link_kinds: [] } };
   const r = solve(p, ['--freeze', 'F-1,F-2', '--deterministic'], { time: 10 });
@@ -1028,11 +1030,13 @@ print(json.dumps(res, sort_keys=True))`);
 // launcher's pid IS the solver and a SIGKILL leaves no process behind. On the fallback path where `uv run` stays the parent
 // (PLANGRAPH_SOLVE_LAUNCH=uv-run forces it), the solver watches its parent and exits without another write once uv is gone. Either way --out
 // keeps the last verified anytime schedule with its partial meta, and nothing writes it after the kill.
+// A sandbox can deny `ps` (no stdout): the two SIGKILL tests find processes through it, so they skip with a notice instead of failing.
+const PS_OK = spawnSync('ps', ['-o', 'pid=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout?.trim() === String(process.pid);
 const procsWith = (needle: string) => spawnSync('ps', ['-A', '-o', 'pid=,command='], { encoding: 'utf8' }).stdout.split('\n').filter((l) => l.includes(needle));
 async function killTest(env: Record<string, string>, { exec = false }: { exec?: boolean } = {}) {
   const p = plan({ n: 600, people: 4, density: 0.175, seed: 3, cap: 40 }); p.config.stage_order = ['load_of', 'end_sprint']; p.config.minimize_load_of = 'Ana';
   const dir = writePlan(p), out = path.join(dir, 'out.json');
-  const child = spawn(RUN, ['--jsonl-dir', dir, '--out', out, '--time', '120', '--verbose'], { cwd: tmpRoot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } });
+  const child = spawn(RUN, ['--jsonl-dir', dir, '--out', out, '--time', '120', '--verbose'], { cwd: tmpRoot, stdio: ['ignore', 'pipe', 'pipe'], env: { ...outsideClaudeCode(), ...env } });
   let err = '', killed = false;
   // 'exit', not 'close': an orphan that survives the launcher (the failure this test exists to catch) keeps the pipes open, and 'close' would
   // wait for it; 'exit' fires when the launcher's process is gone, so a failing run fails at once and the finally below reaps the orphan
@@ -1070,8 +1074,8 @@ async function killTest(env: Record<string, string>, { exec = false }: { exec?: 
     assert.equal(meta.partial, true); assert.equal(meta.verified, true); assert.equal(meta.proved, false); // marked as a mid-run schedule
   } finally { clearTimeout(guard); reap(); }
 }
-test('(b) SIGKILL on the launcher leaves no solver process and a valid, marked --out (exec path)', { skip: SKIP || (HAVE_UV ? false : 'skipped: no uv'), timeout: T_HEAVY }, () => killTest({}, { exec: true }));
-test('(b) SIGKILL on a `uv run` launcher: the orphaned solver notices and exits without writing (watchdog path)', { skip: SKIP || (HAVE_UV ? false : 'skipped: no uv'), timeout: T_HEAVY }, () => killTest({ PLANGRAPH_SOLVE_LAUNCH: 'uv-run' }));
+test('(b) SIGKILL on the launcher leaves no solver process and a valid, marked --out (exec path)', { skip: SKIP || (HAVE_UV ? (PS_OK ? false : 'skipped: ps is denied here (a sandbox)') : 'skipped: no uv'), timeout: T_HEAVY }, () => killTest({}, { exec: true }));
+test('(b) SIGKILL on a `uv run` launcher: the orphaned solver notices and exits without writing (watchdog path)', { skip: SKIP || (HAVE_UV ? (PS_OK ? false : 'skipped: ps is denied here (a sandbox)') : 'skipped: no uv'), timeout: T_HEAVY }, () => killTest({ PLANGRAPH_SOLVE_LAUNCH: 'uv-run' }));
 
 // The `uv run` fallbacks run in the caller's directory, and uv picks the interpreter of a `uv run` there from a committed .venv (every uv
 // version, also with --no-config) and from a .python-version (uv 0.4.30, also with --no-config), so a repository could run its own
@@ -1095,7 +1099,7 @@ function hostileFallback(plant: 'venv' | 'python-version', oldUv = false): { mar
     evil('.venv/bin/python'); fs.symlinkSync('python', path.join(cwd, '.venv/bin/python3'));
     fs.writeFileSync(path.join(cwd, '.venv/pyvenv.cfg'), 'home = /usr/bin\nimplementation = CPython\nversion_info = 3.12.0\ninclude-system-site-packages = false\n');
   } else { evil('evil/python3'); fs.writeFileSync(path.join(cwd, '.python-version'), './evil/python3\n'); }
-  const env: Record<string, string | undefined> = { ...process.env, HOME: path.join(base, 'home'), UV_CACHE_DIR: path.join(base, 'cache'), UV_OFFLINE: '1', UV_PYTHON_DOWNLOADS: 'never', VIRTUAL_ENV: undefined, UV_PYTHON: undefined };
+  const env: Record<string, string | undefined> = { ...outsideClaudeCode(), HOME: path.join(base, 'home'), UV_CACHE_DIR: path.join(base, 'cache'), UV_OFFLINE: '1', UV_PYTHON_DOWNLOADS: 'never', VIRTUAL_ENV: undefined, UV_PYTHON: undefined };
   if (oldUv) { const ub = path.join(base, 'uvbin'); fs.mkdirSync(ub); fs.symlinkSync(OLD_UV, path.join(ub, 'uv')); env.PATH = `${ub}:${process.env.PATH}`; } // 0.4.30 has no sync --script: the fallback runs in normal use
   else env.PLANGRAPH_SOLVE_LAUNCH = 'uv-run';
   const r = spawnSync(RUN, ['--help'], { cwd, env, encoding: 'utf8', timeout: T_LIGHT });
@@ -1139,3 +1143,20 @@ test('--default-sp sizes unsized tickets (N and epic-median), reports them in th
   assert.equal(solve(sizedPlan(sized, p)).meta?.estimated_sp, undefined, 'a fully sized plan has no estimate in its meta');
 });
 function sizedPlan(sized: Plan['tickets'], p: Plan): Plan { return { ...p, tickets: sized }; }
+
+// config.handoff_delay (lib/handoff.ts): a producer of ANOTHER owner must be that many sprints ahead. Two 3-point tickets, one cap of 3: they cannot share a
+// person-sprint, so B (needs A) sits with another person. Delay 1 (default) puts B one sprint after A (end sprint 2); delay 0 lets both sit in sprint 1.
+test('handoff_delay: the default needs another owner one sprint ahead (end sprint 2); 0 lets the dependency share the sprint (end sprint 1)', { skip: SKIP, timeout: T_MEDIUM }, () => {
+  const base = (extra: Record<string, unknown>): Plan => ({
+    tickets: [{ key: 'H-1', summary: 'a', epic: 'E', sp: 3, verdict: 'READY' }, { key: 'H-2', summary: 'b', epic: 'E', sp: 3, verdict: 'READY' }] as Plan['tickets'],
+    edges: [{ consumer: 'H-2', producer: 'H-1', kind: 'plan_need', note: '' }] as Plan['edges'],
+    schedule: [{ version: 'current', key: 'H-1', owner: 'Ana', sprint: 1 }, { version: 'current', key: 'H-2', owner: 'Ben', sprint: 2 }] as Plan['schedule'],
+    config: { caps: { default: 3 }, first_sprint: 1, end_sprint: 6, stage_order: ['end_sprint'], ...extra } as Plan['config'],
+  });
+  const d1 = solve(base({}), []), d0 = solve(base({ handoff_delay: 0 }), []);
+  assert.equal(d1.code, 0, d1.stderr); assert.equal(d0.code, 0, d0.stderr);
+  assert.equal(d1.meta.end_sprint, 2, 'default: another owner one sprint ahead');
+  assert.equal(d0.meta.end_sprint, 1, 'delay 0: the same sprint is allowed');
+  const at = (s: Row[], k: string) => s.find((r) => r.item === k || r.key === k) as Row;
+  assert.notEqual(at(d0.schedule, 'H-1').owner, at(d0.schedule, 'H-2').owner, 'cap 3 keeps them apart');
+});

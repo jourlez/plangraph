@@ -74,7 +74,7 @@ test('a recovery on the next withTxn call also runs when the new fn writes', () 
   assert.equal(rd(root, 'a.txt'), '1'); assert.equal(rd(root, 'b.txt'), '2'); assert.equal(rd(root, 'z.txt'), '9');
 });
 
-test('paths that escape the plan directory or touch the staging area are refused', () => {
+test('paths that escape the graph directory or touch the staging area are refused', () => {
   const root = tmp();
   for (const bad of ['../x', '/abs', 'a/../../x', '', '.txn/x', 'a\0b']) {
     assert.throws(() => withTxn(root, (tx) => { tx.write(bad, 'x'); }), /path/i, JSON.stringify(bad));

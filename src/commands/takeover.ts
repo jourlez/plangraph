@@ -454,10 +454,10 @@ async function takeoverRun(ctx: Ctx, args: Args<Opts>): Promise<number> {
   for (const s of skip) if (!known(s)) throw usage(`--skip: one of ${STEPS.join(' ')}`);
   const hooks = (ctx as Ctx & { takeoverHooks?: Hooks }).takeoverHooks;
   const say = (l: string): void => ctx.io.out(l);
-  if (!fs.existsSync(ctx.dir)) { // 2.10.0: no plan directory yet: the init step runs first (the function `setup init` runs, no second path) and the run says so as its first line
+  if (!fs.existsSync(ctx.dir)) { // 2.10.0: no graph directory yet: the init step runs first (the function `setup init` runs, no second path) and the run says so as its first line
     const init = await run(ctx, planCmds, 'setup init');
-    if (init.code !== 0) throw new PlangraphError('DATA', `could not initialise the plan directory: init exited ${init.code}`, { hint: 'run `plangraph setup init` and read its error' });
-    say('no plan directory: initialised one');
+    if (init.code !== 0) throw new PlangraphError('DATA', `could not initialise the graph directory: init exited ${init.code}`, { hint: 'run `plangraph setup init` and read its error' });
+    say('no graph directory: initialised one');
   }
   fs.mkdirSync(ctx.dir, { recursive: true });
   const state = readState(ctx.dir);

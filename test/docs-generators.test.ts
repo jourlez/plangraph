@@ -30,7 +30,8 @@ export const extras = (): Extras => ({
   events: [{ task: 'A-1', to: 'in_progress', at: '2026-01-01T00:00:00Z', seq: 1, actor: 'x', by: 'x' }, { task: 'A-1', to: 'done', at: '2026-01-01T00:00:00Z', seq: 2, actor: 'x', by: 'x', evidence: ['test:unit', 'pr:42'] }] as never,
 });
 
-const build = (m = mk(), cfg = {}, ex = extras()) => { const fs = memfs(); const r = buildDocs(m, cfg, fs, ex); return { fs, r }; };
+const PRIVATE = { docs: { include: [] } }; // the default of docs.include is now names and tracker text; these tests are about the private form
+const build = (m = mk(), cfg: Record<string, unknown> = PRIVATE, ex = extras()) => { const fs = memfs(); const r = buildDocs(m, cfg, fs, ex); return { fs, r }; };
 const get = (fs: ReturnType<typeof memfs>, n: string) => fs.files.get(`docs/plangraph/${n}`)!;
 
 test('core generators write four files with regions', () => {
@@ -52,15 +53,15 @@ test('byte-identical across runs and a changed cwd; no absolute path, timestamp 
 
 test('docs build then check is ok', () => {
   const { fs } = build();
-  assert.equal(checkDocs(mk(), {}, fs, extras()).ok, true);
+  assert.equal(checkDocs(mk(), PRIVATE, fs, extras()).ok, true);
 });
 
 test('changing one ticket status makes exactly the dependent generators stale', () => {
   const { fs } = build();
-  const c = checkDocs(mk({ b2: 'done' }), {}, fs, extras());
+  const c = checkDocs(mk({ b2: 'done' }), PRIVATE, fs, extras());
   const stale = c.rows.filter((r) => r.status === 'stale').map((r) => r.id).sort();
   assert.deepEqual(stale, ['release-notes', 'roadmap', 'rtm']);
-  const j = checkDocs(mk({ j: 'Done' }), {}, fs, extras());
+  const j = checkDocs(mk({ j: 'Done' }), PRIVATE, fs, extras());
   assert.deepEqual(j.rows.filter((r) => r.status === 'stale').map((r) => r.id), ['status']);
   assert.ok(c.rows.filter((r) => r.status === 'fresh').map((r) => r.id).includes('adr-index'));
 });
@@ -107,7 +108,7 @@ test('a source that smuggles a URL stops the build with D24_VIOLATION and writes
 
 test('a name that leaks into a title stops the build with DATA_CLASS_VIOLATION', () => {
   const fs = memfs();
-  const r = buildDocs(mk(), {}, fs, { decisions: [{ id: 'D-1', title: 'Ask Alice Smith first', status: 'accepted' }] });
+  const r = buildDocs(mk(), PRIVATE, fs, { decisions: [{ id: 'D-1', title: 'Ask Alice Smith first', status: 'accepted' }] });
   assert.ok(r.violations.some((v) => v.code === 'DATA_CLASS_VIOLATION' && v.kind === 'names'));
   assert.equal(fs.files.size, 0);
 });
@@ -134,7 +135,7 @@ test('prose outside the markers survives a rebuild', () => {
   const { fs } = build();
   const p = 'docs/plangraph/roadmap.md';
   fs.files.set(p, `Intro by hand.\n\n${fs.files.get(p)}\nOutro.\n`);
-  buildDocs(mk({ b2: 'done' }), {}, fs, extras());
+  buildDocs(mk({ b2: 'done' }), PRIVATE, fs, extras());
   assert.ok(get(fs, 'roadmap.md').startsWith('Intro by hand.'));
   assert.ok(get(fs, 'roadmap.md').endsWith('Outro.\n'));
   assert.match(get(fs, 'roadmap.md'), /\| A-2 \| done \|/);
@@ -142,11 +143,12 @@ test('prose outside the markers survives a rebuild', () => {
 
 test('rtm lists every requirement in its table and prints the text of the first 500 only, then says how many more', () => {
   const many = Array.from({ length: 503 }, (_v, i) => ({ id: `R-${String(i).padStart(4, '0')}`, text: `criterion text ${i}`, status: 'proposed' }));
-  const t = get(build(mk(), {}, { requirements: many }).fs, 'rtm.md');
+  const pages = (fs: ReturnType<typeof memfs>) => [...fs.files].filter(([k]) => k.startsWith('docs/plangraph/rtm/')).map(([, v]) => v).join('\n'); // above 300 lines the table and the texts are on the per-epic pages
+  const t = pages(build(mk(), PRIVATE, { requirements: many }).fs);
   assert.equal(t.split('\n').filter((l) => /^\| R-\d{4} \|/.test(l)).length, 503);
   assert.equal(t.split('\n').filter((l) => /^### R-\d{4}$/.test(l)).length, 500);
   assert.ok(t.includes('criterion text 499') && !t.includes('criterion text 500'));
   assert.match(t, /^\.\.\. 3 more requirement texts \(the table above lists every requirement; its text is in the source document\)$/m);
-  const few = get(build(mk(), {}, { requirements: many.slice(0, 500) }).fs, 'rtm.md');
+  const few = pages(build(mk(), PRIVATE, { requirements: many.slice(0, 500) }).fs);
   assert.ok(!few.includes('more requirement texts'));
 });

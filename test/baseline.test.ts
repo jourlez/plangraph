@@ -14,8 +14,7 @@ const dir = () => tmp();
 
 test('captures twice and compares equal', { timeout: 600000 }, async () => {
   const a = dir(), b = dir();
-  const one = await captureAll({ root: ROOT, outDir: a });
-  const two = await captureAll({ root: ROOT, outDir: b });
+  const [one, two] = await Promise.all([captureAll({ root: ROOT, outDir: a }), captureAll({ root: ROOT, outDir: b })]); // two independent captures (own work directory and home), their children overlap
   assert.ok(one.count >= 200, `count ${one.count}`);
   assert.equal(one.count, two.count);
   assert.deepEqual(compareDirs(a, b).differing, []);

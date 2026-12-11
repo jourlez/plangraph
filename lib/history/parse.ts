@@ -13,7 +13,6 @@ export interface CommitFact { sha: string; at: string; author: string; files: Fi
 /** `git:` plus 16 hex of the HMAC-SHA256, under `key`, of the lowercased, trimmed email (lib/history/key.ts says why it is keyed). The email is hashed here and never stored. */
 export const emailRef = (email: string, key: Buffer | string): string => `git:${crypto.createHmac('sha256', key).update(email.trim().toLowerCase()).digest('hex').slice(0, 16)}`;
 /** The ref earlier versions stored: a plain sha256 of the email. Used only to move identity-map entries to the keyed ref; never stored. */
-export const legacyEmailRef = (email: string): string => `git:${crypto.createHash('sha256').update(email.trim().toLowerCase()).digest('hex').slice(0, 16)}`;
 
 const HEADER = /^\x01([0-9a-f]{40}|[0-9a-f]{64})\t(\d{1,12})\t([^\t\0]*)(?:\t([^\0]*))?$/;
 const NAME_DROP = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
@@ -32,7 +31,6 @@ export class LogParser {
   constructor(key: Buffer | string) { this.key = key; }
   readonly commits: CommitFact[] = [];
   /** keyed ref to the plain-hash ref of the same email, for moving identity-map entries; held in memory only. */
-  readonly legacy = new Map<string, string>();
   /** `git:<hash>` to the author name, first seen wins (git lists newest first, so this is the current spelling). */
   readonly names = new Map<string, string>();
   private cur: CommitFact | null = null;
@@ -48,7 +46,6 @@ export class LogParser {
     if (tok.startsWith('\x01')) {
       const h = HEADER.exec(tok);
       this.cur = h ? { sha: h[1] as string, at: isoSeconds(Number(h[2])), author: emailRef(h[3] as string, this.key), files: [] } : null;
-      if (h && this.cur) this.legacy.set(this.cur.author, legacyEmailRef(h[3] as string));
       if (h && h[4] !== undefined) { const n = cleanName(h[4]), ref = (this.cur as CommitFact).author; if (n && !this.names.has(ref)) this.names.set(ref, n); }
       if (this.cur) this.commits.push(this.cur);
       return;

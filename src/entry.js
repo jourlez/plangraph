@@ -22,9 +22,9 @@ if (!nodeSupported(process.versions.node)) {
   else if (process.argv[2] === 'maintain' && process.argv[3] === 'card') process.stdout.write(`${floorHookLine(process.version)}\n`);
   process.exitCode = quiet || consent ? 0 : 3;
 } else if (!(await import('./floor.js')).hookOptedIn(process.argv, process.env)) {
-  // The session card (option card = auto) and the prompt hook (prompt_hook = on) are opt-in: unset, empty or any other value exits 0, silent, before anything else loads.
+  // The hooks stop here, silent and before anything else loads, when the user turned them off: a kill switch (plugin option activation=off, env PLANGRAPH_AUTO=off, the user file, CI) or, for the card, the option card=off. What gets printed is decided later by lib/bootstrap/policy.ts.
 } else if ((process.argv[2] === 'maintain' && (process.argv[3] === 'refresh' || process.argv[3] === 'hook')) && await (await import('./floor.js')).noPlanDir()) {
-  // Hooks that need a plan: with no plan directory there is nothing to do, so nothing else loads (no compile cache, no CLI): exit 0, silent.
+  // Hooks that need a plan: with no graph directory there is nothing to do, so nothing else loads (no compile cache, no CLI): exit 0, silent.
 } else {
   try {
     const { enableCompileCache } = await import('node:module'), { NODE_COMPILE_CACHE, CLAUDE_PLUGIN_DATA } = process.env; // destructured: satisfies both tsc (no dot access on env) and Biome (no literal key)

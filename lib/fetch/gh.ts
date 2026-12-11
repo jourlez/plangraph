@@ -3,6 +3,7 @@
 // Also holds the HTTP pieces the other fetchers share (Runner, httpGet, nextPath). A fetch never throws to its caller: a 429, a network error or a
 // bad answer gives a soft result that changes nothing.
 import { oneLine } from '../sanitize.ts';
+import { ticketKeys } from '../graph/github.ts';
 import { scrub } from './cursor.ts';
 
 export type Runner = (argv: string[], stdin?: string) => Promise<{ code: number; out: string; err: string }>;
@@ -40,12 +41,26 @@ export function nextPath(link: string | undefined): string {
   try { const u = new URL(m[1] as string, 'https://x.invalid'); return `${u.pathname}${u.search}`; } catch { return ''; }
 }
 
-interface GhRow { number: number; title: string; headRefName: string; state: string; updated: string }
+interface GhRow { number: number; title: string; headRefName: string; state: string; updated: string; files?: string[]; mergedAt?: string }
 interface GhNext { watermark: string; etag: string; page: string }
 export interface GhResult { status: 'ok' | 'not-modified' | 'retry-after' | 'capped' | 'soft'; rows: GhRow[]; etag: string; next: GhNext; retryAfter?: number; notes: string[] }
 export interface GhOpts { repo: string; since?: string; etag?: string; page?: string; full?: boolean; maxItems?: number; maxBytes?: number }
 const REPO_RE = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/;
 const lead = (p: string): string => p.replace(/^\//, '');
+const MAX_FILES = 100;
+const goodPath = (f: unknown): f is string => typeof f === 'string' && f.length > 0 && f.length <= 300 && !f.startsWith('/') && !/[\u0000-\u001f\u007f]/.test(f) && !f.split('/').includes('..');
+
+/** The changed files of one pull request (`pulls/N/files`, a path under the trusted repository), at most 100. A failure of any kind is `null`: the row stays without files. */
+async function prFiles(run: Runner, repo: string, n: number): Promise<{ files: string[] } | { stop: true } | null> {
+  const r = await httpGet(run, `repos/${repo}/pulls/${n}/files?per_page=100`, ['Accept: application/vnd.github+json']);
+  if (r.kind === 'retry') return { stop: true };
+  if (r.kind !== 'ok' || r.status !== 200) return null;
+  let list: unknown;
+  try { list = JSON.parse(r.body); } catch { return null; }
+  if (!Array.isArray(list)) return null;
+  const names = list.map((x) => (x as { filename?: unknown } | null)?.filename).filter(goodPath);
+  return { files: names.slice(0, MAX_FILES) };
+}
 
 /** Pull requests of one repository, oldest update first. Rows are the input of the `github` provider (`{ repo, prs: rows }`). */
 export async function fetchGithub(run: Runner, o: GhOpts): Promise<GhResult> {
@@ -57,7 +72,7 @@ export async function fetchGithub(run: Runner, o: GhOpts): Promise<GhResult> {
   // a stored page comes from a file a repository may control: only this repository's own pulls path is resumed, never a URL
   const own = (pg: string): boolean => lead(pg).startsWith(`repos/${o.repo}/pulls?`) && !pg.includes('://');
   const since = o.full ? '' : orig.watermark, resume = o.full || !own(orig.page) ? '' : orig.page;
-  let p = resume ? lead(resume) : start, first = !resume, bytes = 0, mark = since, firstEtag = '';
+  let p = resume ? lead(resume) : start, first = !resume, bytes = 0, mark = since, firstEtag = '', filesAsked = 0, filesStopped = false;
   const rows: GhRow[] = [], seen = new Set<string>(), notes: string[] = [];
   const done = (status: GhResult['status'], page: string, extra: Partial<GhResult> = {}): GhResult => {
     const etag = status === 'ok' ? firstEtag || orig.etag : orig.etag; // an etag of a first page is kept only when every page was read
@@ -85,7 +100,18 @@ export async function fetchGithub(run: Runner, o: GhOpts): Promise<GhResult> {
       if (since && updated < since) continue;
       if (rows.length >= maxItems) { notes.push(`fetch.max_items ${maxItems} reached: ${rows.length} rows kept, stopped`); return done('capped', p); }
       const head = x.head as { ref?: unknown } | null;
-      rows.push({ number: x.number, title: typeof x.title === 'string' ? x.title : '', headRefName: typeof head?.ref === 'string' ? head.ref : '', state: x.merged_at ? 'merged' : typeof x.state === 'string' ? x.state : 'unknown', updated });
+      const row: GhRow = { number: x.number, title: typeof x.title === 'string' ? x.title : '', headRefName: typeof head?.ref === 'string' ? head.ref : '', state: x.merged_at ? 'merged' : typeof x.state === 'string' ? x.state : 'unknown', updated };
+      if (typeof x.merged_at === 'string' && ticketKeys(`${row.headRefName}\n${row.title}`, null).length) { // evidence for modules: one more request, counted by the item cap; its failure is never an error
+        if (filesStopped) { /* rate limited earlier: no more file requests */ }
+        else if (rows.length + filesAsked >= maxItems) { filesStopped = true; notes.push(`fetch.max_items ${maxItems} reached: pull request files are not read from here on`); }
+        else {
+          filesAsked++;
+          const got = await prFiles(run, o.repo, x.number);
+          if (got && 'stop' in got) { filesStopped = true; notes.push('fetch github: Retry-After on a pull request files request, no more file requests'); }
+          else if (got) { row.files = got.files; row.mergedAt = x.merged_at; }
+        }
+      }
+      rows.push(row);
       if (updated > mark) mark = updated;
     }
     const raw = nextPath(r.headers.get('link')), q = raw.indexOf('?');

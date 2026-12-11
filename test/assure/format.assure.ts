@@ -5,7 +5,7 @@
 // keys sorted, set fields sorted and deduplicated, arrays otherwise in order), and canon(parse(canon(x))) == canon(x) (idempotent).
 // Layer 2 (CLI, in-process): `plangraph maintain build` then `plangraph maintain export` for every exported table, every known column x V x unknown field:
 //   a boolean, object or array in a known TEXT column is a data error (exit 2, `file:line: "field" must be a string or a number`);
-//   an integer column follows its validator (sp: number >= 0, fractions allowed; sprint: whole number; v2_sprint: number);
+//   an integer column follows its validator (sp: number >= 0, fractions allowed; sprint: whole number; sprint: number);
 //   everything else round-trips byte for byte (canonical file of the exported table == canonical input), except that a schedule row
 //   without `version` comes back with `"version":"current"` (the documented exception; an explicit `"version":null` too, because every
 //   reader, lib/model.ts and the build, takes null as the default there: the oracle follows the library on this reading).
@@ -70,7 +70,7 @@ export function assurePure(lvl: Level): { records: number; files: number } {
 
 // ---- layer 2: build + export through the CLI ----
 const TABLES: Record<string, { base: (i: number) => Rec; ints: Record<string, string> }> = {
-  'tickets.jsonl': { base: (i: number) => ({ key: `K${i}` }), ints: { sp: 'nonneg', v2_sprint: 'num' } },
+  'tickets.jsonl': { base: (i: number) => ({ key: `K${i}` }), ints: { sp: 'nonneg', sprint: 'num' } },
   'schedule.jsonl': { base: (i: number) => ({ key: `K${i}`, owner: 'Ana', sprint: 1 }), ints: { sprint: 'int' } },
   'edges.jsonl': { base: (i: number) => ({ consumer: `C${i}`, producer: 'P' }), ints: {} },
   'evidence.jsonl': { base: (i: number) => ({ key: `K${i}`, source: 's', verdict: 'READY' }), ints: {} },
@@ -93,7 +93,8 @@ function expectedError(file: string, f: string, v: unknown): string | null {
   }
   if (REQUIRED[file].includes(f)) return v === null ? `missing "${f}"` : typeof v !== 'string' ? `"${f}" must be a string` : null;
   if (file === 'schedule.jsonl' && (f === 'owner' || f === 'version') && v !== null && typeof v !== 'string') return `"${f}" must be a string`;
-  if (file === 'tickets.jsonl' && f === 'v2_owner' && v !== null && typeof v !== 'string') return `"${f}" must be a string`;
+  if (file === 'tickets.jsonl' && f === 'owner' && v !== null && typeof v !== 'string') return `"${f}" must be a string`;
+  if (file === 'tickets.jsonl' && f === 'verdict' && v !== null && v !== '') return '"verdict" must be empty or one of READY, BLOCKED, EXTERNAL, UNSURE';
   if (file === 'tickets.jsonl' && f === 'impl_status' && v !== null) return '"impl_status" must be one of todo, in_progress, done, blocked';
   if (v === null || typeof v === 'string' || typeof v === 'number') return null;
   return `"${f}" must be a string or a number`;

@@ -4,7 +4,7 @@
 
 plangraph is a Claude Code plugin that keeps a project's plan as a small graph in git: requirements, decisions, tasks and tickets, people, repositories and history, as one small text file per node. It takes over an existing repository (`plangraph setup takeover`) or starts from one plan document, answers plan questions with one local command that prints a few lines ("can this start?", "who owns this?", "what breaks if it moves to Ben?"), generates documents from the graph, and checks every answer against two exact rules (a handoff rule and a capacity rule). It never calls a model and never writes to Jira, GitHub or Confluence.
 
-Status: 2.3 (unreleased until the changelog heading says otherwise): the 2.0 surface (thirteen commands in 2.0, fourteen since 2.2 with `census`; seven read-only MCP tools, five skills; the migration table is in [CHANGELOG.md](CHANGELOG.md)), spec traceability (`ingest trace`) and document reconciliation: registers, decisions-made lists, errata, rules, requirement history and reviewer verdicts (`ingest registers|errata|rules|history-reqs`, `record verdict`, `status --verdicts`). Evidence is a citation check, and verdicts come from reviewers outside the tool. What was verified, and what was not, is listed in [docs/LAUNCH.md](docs/LAUNCH.md) and in [Known limits](#known-limits-and-roadmap). No token or accuracy benefit has been measured (see [Measured results](#measured-results)); nothing here claims one.
+Status: 2.12.0: fifteen commands, seven read-only MCP tools, five skills, spec traceability (`ingest trace`) and document reconciliation: registers, decisions-made lists, errata, rules, requirement history and reviewer verdicts (`ingest registers|errata|rules|history-reqs`, `record verdict`, `status --verdicts`). Evidence is a citation check, and verdicts come from reviewers outside the tool. What was verified, and what was not, is listed in [docs/LAUNCH.md](docs/LAUNCH.md) and in [Known limits](#known-limits-and-roadmap). No token or accuracy benefit has been measured (see [Measured results](#measured-results)); nothing here claims one.
 
 ## Contents
 
@@ -45,6 +45,8 @@ What it does:
 - Finds the smallest set of moves that brings an overloaded person under capacity (`plangraph try --relieve`), and every valid slot for one ticket (`plangraph try KEY --find`). Both are read-only.
 - Computes a schedule with an exact constraint solver (OR-Tools CP-SAT) and rechecks the result with an independent verifier (`plangraph-solve-run`).
 - Lists only the readiness verdicts whose inputs changed (plan text, files, Jira, links, producers), so a re-audit covers what changed and nothing else (`plangraph check --stale`).
+- Tracks product modules and progress: `plangraph ingest modules` derives modules from manifests, CODEOWNERS and directories; `plangraph status --modules` prints percent done per module, `plangraph status --module ID` one module's brief, `plangraph status --portfolio` one line per project, `plangraph forecast --by module` the finish range per module (the project finish is the slowest module), `plangraph check --drift --code` the tracker's done count against merged code, and `plangraph docs build --auto` and `plangraph docs check --ci` keep the `modules.md`, `progress.md` and `scope-changes.md` documents live. `status --modules` counts a ticket as mapped at any confidence; `ingest modules` counts medium confidence or better.
+- Install is the only setup. A local graph is created in a git-excluded directory at first open and refreshed by fingerprint. The kill switches are `PLANGRAPH_AUTO=off`, `~/.config/plangraph/auto`, a `.plangraph-off` file, the options `activation`, `auto_refresh`, `card` and `prompt_hook` set to `off`, and `CI`; [docs/AUTOMATION.md](docs/AUTOMATION.md) lists them and how to undo the local graph. Nothing is injected into prompts until injection is validated.
 - Offers three opt-in injections, all off by default: a short plan card at session start, a prompt hook that adds owner and blockers of a ticket you name, and a read-only MCP server. The skills and the `plangraph` command need none of them.
 
 What it deliberately does not do (decision record: [docs/REUSE.md](docs/REUSE.md)):
@@ -58,7 +60,7 @@ What it deliberately does not do (decision record: [docs/REUSE.md](docs/REUSE.md
 
 **Supported platforms: macOS and Linux.** Windows is not supported (there is no `O_NOFOLLOW` there, and nothing was run on it). Verified means the suite and the real binary ran on macOS and on Linux; on Windows no command of plangraph was ever run. Use WSL at your own risk; it is untested. The Claude Code hooks of the plugin run `node` directly, not a shell script. The optional git hook scripts that `plangraph setup githooks` writes are three-line POSIX `sh` wrappers.
 
-> **Which Node, how to get it.** Node.js 26.0 or newer (the floor; the index uses the built-in `node:sqlite`). Check with `node --version`. If it is older, install a current one with nvm (`nvm install 26`) or fnm (`fnm install 26`). The repository's `.node-version` file holds the Node major that development and CI use; `fnm use` reads it, and with nvm you pass the number yourself (`nvm use 26`).
+> **Which Node, how to get it.** Node.js 26.0 or newer (the floor; the index uses the built-in `node:sqlite`, which is still a release candidate in Node 26, so the floor is the one major this plugin is tested on, not a technical limit: the sources only need type stripping, stable since Node 24.12). Check with `node --version`. If it is older, install a current one with nvm (`nvm install 26`) or fnm (`fnm install 26`). The repository's `.node-version` file holds the Node major that development and CI use; `fnm use` reads it, and with nvm you pass the number yourself (`nvm use 26`).
 
 | Requirement | Version | Needed for |
 |---|---|---|
@@ -111,7 +113,7 @@ claude plugin marketplace update plangraph-marketplace
 claude plugin update plangraph@plangraph-marketplace
 ```
 
-Restart Claude Code to apply the update. A plan directory written by a pre-1.0 version is refused with the line `unsupported pre-1.0 directory: recreate it with plangraph setup takeover`. A 1.x plan directory needs no migration: 2.0 renamed commands, not data.
+Restart Claude Code to apply the update.
 
 ### Uninstalling
 
@@ -120,9 +122,9 @@ claude plugin uninstall plangraph@plangraph-marketplace
 claude plugin marketplace remove plangraph-marketplace
 ```
 
-`--keep-data` on `uninstall` keeps the plugin's data directory. Your plan data stays in your repository: the plan directory (`.plangraph/` by default) is plain text that you own.
+`--keep-data` on `uninstall` keeps the plugin's data directory. Your graph data stays in your repository: the graph directory (`.plangraph/` by default) is plain text that you own.
 
-To remove what the plugin added to a repository, run `plangraph setup uninstall` first: it removes the `.githooks/` scripts it wrote (if you did not edit them) and the `.gitignore` lines it added, and, after you confirm with `--yes` or a typed `y`, the local cache and the index. It never deletes `nodes/`, `events/`, `runs/`, `schedules/`, `config.json` or `format.json`; delete the plan directory yourself if you want the plan gone. To remove one person's data from the plan and its history, see [docs/ERASURE.md](docs/ERASURE.md).
+To remove what the plugin added to a repository, run `plangraph setup uninstall` first: it removes the `.githooks/` scripts it wrote (if you did not edit them) and the `.gitignore` lines it added, and, after you confirm with `--yes` or a typed `y`, the local cache and the index. It never deletes `nodes/`, `events/`, `runs/`, `schedules/`, `config.json` or `format.json`; delete the graph directory yourself if you want the plan gone. To remove one person's data from the plan and its history, see [docs/ERASURE.md](docs/ERASURE.md).
 
 ### Turning the card, the prompt hook and the MCP server on
 
@@ -143,13 +145,13 @@ The plugin declares three options:
 
 ### Verifying the install
 
-1. Run `/plugin` in Claude Code (or `claude plugin list` in a terminal). `plangraph@plangraph-marketplace` should be listed as enabled. `claude plugin details plangraph` lists the skills, the two hooks and the MCP server (this count was last checked on Claude Code 2.1.329 for the 0.5.0 plugin, not for 1.0).
+1. Run `/plugin` in Claude Code (or `claude plugin list` in a terminal). `plangraph@plangraph-marketplace` should be listed as enabled. `claude plugin details plangraph` lists the skills, the two hooks and the MCP server.
 2. In a Claude Code session, ask Claude to run `plangraph explain`. It prints the command list. `plangraph` is on the Bash PATH only inside Claude Code sessions with the plugin enabled; see [Troubleshooting](#troubleshooting) for terminal use.
 3. In a project, run `plangraph setup doctor`. It checks Node, the data format and the solver runtime, and exits 0 when all are fine.
 
 The GitHub and local-path installs, `configure`, `update`, `uninstall` and `marketplace remove` above were run with the `claude plugin` CLI of Claude Code 2.1.329 in an isolated configuration. The interactive `/plugin` menu was not exercised for this README.
 
-For a whole team (who connects a tracker, what the administrator sets once, what CI needs, what the consent gate does and does not stop, and the move from 2.4.0), see [docs/TEAM-SETUP.md](docs/TEAM-SETUP.md). Adopting it in another project takes one install and one pasted prompt: see [docs/ADOPT.md](docs/ADOPT.md). To run it across many projects (new, expanding, or inherited with or without Jira), paste or point a session at [docs/HANDOFF.md](docs/HANDOFF.md): it carries the playbooks, what to look for, the Jira rules and first-run prompts.
+For a whole team (who connects a tracker, what the administrator sets once, what CI needs, what the consent gate does and does not stop), see [docs/TEAM-SETUP.md](docs/TEAM-SETUP.md). Adopting it in another project takes one install and one pasted prompt: see [docs/ADOPT.md](docs/ADOPT.md). To run it across many projects (new, expanding, or inherited with or without Jira), paste or point a session at [docs/HANDOFF.md](docs/HANDOFF.md): it carries the playbooks, what to look for, the Jira rules and first-run prompts.
 
 ## Quickstart
 
@@ -164,7 +166,7 @@ Every command marked `# runs` in this README and in the getting-started guide is
 
 The plan document is a superpowers-style implementation plan: `### Task N:` headings, a `Points:` line, a `Files:` list and an `Interfaces:` block that names what each task consumes and produces. Three tasks: a CSV formatter (task 1), an export query (task 2) and an HTTP handler that needs both (task 3).
 
-1. Create the plan directory in your repository:
+1. Create the graph directory in your repository:
 
 ```bash
 plangraph setup init   # runs
@@ -177,6 +179,7 @@ suggested lines for this repo's CLAUDE.md (printed only, nothing written):
 ## Plan questions
 Use `plangraph` for plan questions (ticket, status, try, check); do not read .plangraph/*.jsonl or the index.
 Run `plangraph explain` for the full command list.
+to write the steer into AGENTS.md, run `plangraph setup init --agents`
 ```
 
    It writes `config.json`, `format.json` (format 2, entity storage), the generic learnings and a `.gitignore` for the cache, the index and the staging directory, and adds the generated documents directory to the repository `.gitignore` (the `added` line). It writes no `.gitattributes`, no git config and no CLAUDE.md (it prints the lines to add). Use `.plangraphrc` (`{"dir": "docs/plan-graph"}`) for another directory.
@@ -233,7 +236,8 @@ plangraph maintain card   # runs
 plangraph 9158ae19 | 4 tickets, 2 links, S1-S1, 1 person
 verdicts: <untrusted n="cd74b53e">4 unrated</untrusted>
 over cap: none
-plan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl
+work: 0 done, 2 can start now, 1 cannot start yet
+graph questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl
 ```
 
 ```bash
@@ -280,6 +284,7 @@ plangraph status | 4 tickets (3 tasks, 1 epic), 0 repos, 1 person
 owners: Ana 3
 epics: sp:2026-01-05-widget-export 0/3
 fresh: index 9158ae19, cache age unknown
+done 0/3 tasks (0 from plan snapshot, 0 from tracker cache)
 ```
 
    Text that comes from your data is printed inside `<untrusted>` fences, so the model treats it as data.
@@ -340,8 +345,8 @@ A mapping made under one alias (`jira:alpha:Gwen`) also holds for another alias 
 
 ### Data model
 
-- **Text in git is the source of truth.** The plan directory holds one `.pg` file per node under `nodes/` (tickets, people, sprints, epics, repos, open items), append-only batch files under `events/` and `runs/`, immutable schedule versions under `schedules/`, and `config.json`, `format.json`, `meta.jsonl`, optional `history.jsonl` and `actuals.jsonl`. Each file is canonical: sorted lines, fixed spelling, trailing newline. Unknown fields are kept, never interpreted. The index, the observation cache and the solver input are derived and git-ignored. Details: [docs/FORMAT.md](docs/FORMAT.md).
-- **The SQLite index is a throwaway derived file.** `plangraph maintain build` writes `plangraph.sqlite` atomically and records a fingerprint of the text it was built from and a digest of its own rows. When the text changes, every command that reads the index refuses (exit 4, one `error: the index is stale` line and `try: plangraph maintain build`) and prints nothing from it; only the session card (which says `STALE` itself) and `check` (which names damaged text) still run, and `--if-present` answers silently. `plangraph maintain build` rebuilds it in well under a second on a plan of about 1,400 tickets. The index is git-ignored.
+- **Text in git is the source of truth.** The graph directory holds one `.pg` file per node under `nodes/` (tickets, people, sprints, epics, repos, open items), append-only batch files under `events/` and `runs/`, immutable schedule versions under `schedules/`, and `config.json`, `format.json`, `meta.jsonl`, optional `history.jsonl` and `actuals.jsonl`. Each file is canonical: sorted lines, fixed spelling, trailing newline. Unknown fields are kept, never interpreted. The index, the observation cache and the solver input are derived and git-ignored. Details: [docs/FORMAT.md](docs/FORMAT.md).
+- **The SQLite index is a throwaway derived file.** `plangraph maintain build` writes `plangraph.sqlite` atomically and records a fingerprint of the text it was built from and a digest of its own rows. When the text changes, every command that reads the index refuses (exit 4, one `error: the index is stale` line and `try: plangraph maintain build`) and prints nothing from it; only the session card (which says `STALE` itself) and `check` (which names damaged text) still run, and `--if-present` answers silently. A full `plangraph maintain build` took 3.5 s on a plan of 1,518 tickets and 6,559 links (warm file cache, 2026-12-09); after one edited node file it took 2.6 s. The index is git-ignored.
 - **Merging.** There is no merge driver: git merges the files as text. Two branches that edit different nodes, or non-adjacent fields of one node, merge clean; adjacent lines conflict in that one file. A conflicted file is skipped (the card says `store: N problem files`), `plangraph check` lists it with file and line, and `plangraph maintain resolve` unions the collection lines and leaves scalar conflicts for you. A valid merge can still break a plan rule, so run `plangraph check` after a merge.
 - **Format versions.** `format.json` holds `format_version` and `min_reader`. A tool refuses to write to a newer format.
 
@@ -358,7 +363,7 @@ A mapping made under one alias (`jira:alpha:Gwen`) also holds for another alias 
 ```mermaid
 flowchart LR
   subgraph repo["Your repository (git)"]
-    T["plan directory<br/>nodes/ events/ runs/ schedules/ + config.json"]
+    T["graph directory<br/>nodes/ events/ runs/ schedules/ + config.json"]
   end
   J["Jira, GitHub, Confluence<br/>(read-only)"] -->|"plangraph ingest fetch / ingest jira pull / ingest jira import"| S["cache/ and snapshot.jsonl<br/>(git-ignored)"]
   G["git history, documents"] -->|"plangraph setup takeover / ingest"| T
@@ -384,7 +389,7 @@ Everything runs as you, unsandboxed, with your permissions. Read the code before
 
 | What | Started by | When | Network |
 |---|---|---|---|
-| `node src/entry.js maintain card --if-present --refresh` (timeout 10 s) | the plugin's SessionStart hook | session start, resume, clear, compact and fork, while the plugin is enabled; prints nothing unless the option `card` is `auto` (default `off`) | none |
+| `node src/entry.js maintain card --if-present --refresh --fast` (timeout 10 s) | the plugin's SessionStart hook | session start, resume, clear, compact and fork, while the plugin is enabled; prints nothing unless the option `card` is `auto` (default `off`); with `--fast` the refresh rebuilds a stale index for at most 4 s and never fetches or writes documents | none |
 | `node src/entry.js maintain hook` (timeout 5 s) | the plugin's UserPromptSubmit hook | each prompt, while the plugin is enabled; exits silently at once unless the option `prompt_hook` is `on` (default `off`); when on, prints at most 200 tokens, once per session per ticket | none |
 | `node src/entry.js maintain consent-hook` (timeout 5 s) | the plugin's PreToolUse hook (Bash, Write, Edit, MultiEdit, NotebookEdit) | before each such tool call, while the plugin is enabled; prints `{}` unless the call grants trust, approves an alias, connects a site or writes a trust file, then asks you in Claude Code's permission dialog; it denies instead in any mode but `default`, `plan` and `acceptEdits` (so in `auto`, `dontAsk`, with no mode named, and in any mode it does not know); on a Node below the floor it denies every Bash, Write, Edit, MultiEdit and NotebookEdit call. Limit: the gate is best effort, and an agent that clears the `CLAUDECODE` and `CLAUDE_CODE_ENTRYPOINT` variables, or edits your trust file directly, is not stopped (SECURITY.md) | none |
 | `plangraph`, `plangraph-solve-run` (in `bin/`, on the Bash PATH in Claude Code sessions) | you, or Claude through the Bash tool | when run | none, except the rows below |
@@ -398,20 +403,20 @@ Everything runs as you, unsandboxed, with your permissions. Read the code before
 
 What the session hook does when `card` is `auto`: if the project has a plangraph index, it prints the plan card; otherwise it prints nothing. It exits 0 and prints nothing on any failure, so it never breaks a session. With `card` off (the default) it prints nothing.
 
-`plugin.json` declares the six network hosts above in `network.hosts`. plangraph sends no telemetry (see [Requirements](#requirements)). The plugin data directory is `$CLAUDE_PLUGIN_DATA`, or `~/.cache/plangraph` outside Claude Code; it holds the Node compile cache and, on the pip path, the solver venv.
+`plugin.json` declares the six network hosts above in `network.hosts`; that field is a declaration that `claude plugin validate` lists, and Claude Code neither allows nor blocks a host because of it (see the Claude Code plugin reference). The sandbox allowlist is the control (`plangraph setup harden`). plangraph sends no telemetry (see [Requirements](#requirements)). The plugin data directory is `$CLAUDE_PLUGIN_DATA`, or `~/.cache/plangraph` outside Claude Code; it holds the Node compile cache and, on the pip path, the solver venv.
 
 ## Commands
 
-`plangraph` prints the smallest useful answer: counts first, lists capped (`-v` shows more), one line for a yes or no. `--json` prints one versioned envelope (`{"v":2,"cmd","ok","exit","data","fresh","next"}`) on any command. There are fourteen commands, each defined once in the registry; the CLI, the MCP server and the skills are adapters over it. `plangraph explain` lists them and `plangraph explain COMMAND` shows one (one to three words, for example `explain flow done`). Global options: `--json`, `-v`, `--dir DIR`, `--if-present`.
+`plangraph` prints the smallest useful answer: counts first, lists capped (`-v` shows more), one line for a yes or no. `--json` prints one versioned envelope (`{"v":2,"cmd","ok","exit","data","fresh","next"}`) on any command. There are fifteen commands, each defined once in the registry; the CLI, the MCP server and the skills are adapters over it. `plangraph explain` lists them and `plangraph explain COMMAND` shows one (one to three words, for example `explain flow done`). Global options: `--json`, `-v`, `--dir DIR`, `--if-present`.
 
-"Writes" is the registry's class: **none** (read-only), **index** (`plangraph.sqlite` only; run `plangraph maintain export` to keep it), **text** (files in the plan directory), **file** (an output file you name, `CARD.md`, the cache or a hook script). The risk is `read`, `write` or `destructive`. Every row below is one registered command; modifiers are flags, not new commands.
+"Writes" is the registry's class: **none** (read-only), **index** (`plangraph.sqlite` only; run `plangraph maintain export` to keep it), **text** (files in the graph directory), **file** (an output file you name, `CARD.md`, the cache or a hook script). The risk is `read`, `write` or `destructive`. Every row below is one registered command; modifiers are flags, not new commands.
 
 **Look: read-only answers.**
 
 | Command | Purpose | Key arguments and flags | Writes |
 |---|---|---|---|
 | `plangraph ticket` | everything about one ticket in one call: status and owner, can it start and why, what it needs and what needs it, the longest chain, repos, requirements and decisions (sections `== ticket`, `== ready`, `== links`, `== chain`, `== context`) | `KEY`, `--depth N`, `-v` | none |
-| `plangraph status` | the project: counts, epics with progress, owners and how fresh the index is, at most 500 estimated tokens; one view per flag | `--sprint N` (load per person), `--person NAME` (load per sprint), `--ready [--person N] [--sprint N]` (may these start), `--velocity` (finished tickets and story points per closed sprint, from the fetched tracker cache), `--blockers`, `--findings [KIND]` (`--findings conflict` lists the conflict findings), `--verdicts` (reviewer verdicts per spec: met, partial, missing, unverified, disputed, not reviewed), `--open` (open items and conflict findings; `--mine`, `--me`, `--sprint N`), `--rules [TOPIC] [--wolf]` (learned rules; `--wolf` reads OpenWolf repo rules), `--identities [--propose]`, `--line` (the one-line card), `--repo ID`, `--jira SNAPSHOT` | none |
+| `plangraph status` | the project: counts, epics with progress, owners and how fresh the index is, at most 500 estimated tokens; one view per flag | `--sprint N` (load per person), `--person NAME` (load per sprint), `--ready [--person N] [--sprint N]` (may these start), `--velocity` (finished tickets and story points per closed sprint, from the fetched tracker cache), `--blockers`, `--findings [KIND]` (`--findings conflict` lists the conflict findings), `--verdicts` (reviewer verdicts per spec: met, partial, missing, unverified, disputed, not reviewed), `--open` (open items and conflict findings; `--mine`, `--me`, `--sprint N`), `--rules [TOPIC] [--wolf]` (learned rules; `--wolf` reads OpenWolf repo rules), `--identities [--propose]`, `--line` (the one-line card), `--repo ID`, `--jira SNAPSHOT`, `--versions` (the schedule versions: name, date, author, reason), `--changes [--since NAME\|DATE] [--tracker\|--plain]` (what the last re-plan changed), `--today [--person P]` (the daily view), `--sprint N --review` (committed, done, added, carried over, say/do; `current` for N) | none |
 | `plangraph graph` | nodes reachable from a key (id or `pg:` URI) with their relation path; `current` schedule version only; ids fenced, answer capped | `KEY`, `--rel R,..`, `--depth N` (1-20), `--reverse`, `--type T`, `--format text\|mermaid\|dot` (export every edge between the reached nodes; Mermaid refuses above 500 edges or 50000 characters with exit 4, DOT warns above 5000 edges; ignored with `--json`) | none |
 | `plangraph census` | a role for every file of the repository, from the last `ingest census`: counts per role (mined or indexed only) and `unaccounted: N`; with a FILE, its role, why, and the criteria, tasks and decisions that name it (ids inside a fence). Read-only: it never rebuilds the census | `[FILE]`, `-v` (every listed path) | none |
 
@@ -420,8 +425,8 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 | Command | Purpose | Key arguments and flags | Writes |
 |---|---|---|---|
 | `plangraph check` | the strict handoff rule, capacity, loops and unplaced tickets of the plan (exit 1 on a violation) | `--independent [FILE]` (a second implementation of the same rules; BLOCKED is a warning unless `--strict`), `--drift` (plan files against the observation cache: `DRIFT_ASSIGNEE`, `DRIFT_SPRINT`, `DRIFT_DONE`, `DRIFT_LINK`, `XREF_STALE`, `XREF_ORPHAN`), `--stale [--list] [--ref R] [--jira SNAPSHOT] [--full]` (verdicts that no longer match their inputs), `--docs` (generated documents are fresh), `--all`, `--enforce-min`, `--strict`, `--quiet` | none |
-| `plangraph forecast` | delivery forecast from the sprint history in `history.jsonl`; refuses on thin history | `--risk` (Monte Carlo of the plan with noisy ticket sizes: `--runs N`, `--sigma X`, `--seed N`, `--limit N`) | none |
-| `plangraph scenario` | compare capacity scenarios through the solver: one pass per capacity, one row each (status, end sprint, owner changes, notes); never changes the plan (working files under `cache/scenario/`); exit 1 on an infeasible or target-missing row, 2 on unsized tickets without `--default-sp`, 3 when the solver is not installed | `--caps 40,60,100`, `--end N`, `--time SECONDS`, `--default-sp epic-median\|N`, `--first-sprint N`, `--seed N` | file |
+| `plangraph forecast` | delivery forecast from demonstrated throughput in `history.jsonl`: 1 to 4 finished sprints give a range labelled `LOW-CONFIDENCE n=N`, none refuses (exit 4); it warns when the planned load per sprint exceeds the delivered median by more than 20% | `--velocity LO,HI` (a range you give), `--risk` (Monte Carlo of the plan with noisy ticket sizes: `--runs N`, `--sigma X`, `--seed N`, `--limit N`) | none |
+| `plangraph scenario` | compare capacity scenarios through the solver: one pass per capacity, one row each (status, end sprint, owner changes, notes); never changes the plan (working files under `cache/scenario/`); exit 1 on an infeasible or target-missing row, 2 on unsized tickets without `--default-sp`, 3 when the solver is not installed | `--caps 40,60,100` or named sets `"a=300,b=280;a=260"`, `--scale 0.8,1`, `--without PERSON`, `--drop-epic KEY`, `--end N`, `--time SECONDS`, `--default-sp epic-median\|N`, `--first-sprint N`, `--seed N` | file |
 | `plangraph try` | dry run of one move or reassignment (exit 1 when unsafe); never changes the plan | `KEY --to NAME --sprint N`, `--relieve NAME --sprint N` (smallest set of moves to get under cap), `KEY --find` (every valid slot, ranked), `--earlier`, `--owner-change`, `--slip`, `--strict` | none |
 
 **Run work: the task flow.**
@@ -439,7 +444,7 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 | Command | Purpose | Key arguments and flags | Writes |
 |---|---|---|---|
 | `plangraph ingest` | local facts and plan nodes: `git` (module facts from history into the git-ignored cache), `links` (ticket links from commit and pull request keys), `docs` (decision nodes from ADRs and from decisions-made lists with `D1`-style ids; `K1`-style ids need `decisions.id_pattern`), `requirements` (requirement nodes from a document), `registers` (open items from open-decision register tables), `errata [--as tables]` (conflict findings from errata tables, state `open`; other candidates are leads, not facts), `rules` (cross-cutting rule requirements from a rules file), `history-reqs` (the revisions of each criterion from git; `history-reqs CRITERION [--spec STEM]` prints one), `trace`, `census` | `git\|links\|docs\|requirements\|registers\|errata\|rules\|history-reqs\|trace\|census`, `--repo ID`, `--since DAYS`, `--full`, `--prune` | text |
-| `plangraph ingest plan` | superpowers plan and ledger to tickets, edges, findings and refs (read-only on superpowers files) | `PLAN`, `--ledger FILE\|none`, `--owner NAME --sprint N`, `--reassign` | text |
+| `plangraph ingest plan` | superpowers plan and ledger to tickets, edges, findings and refs (read-only on superpowers files) | `PLAN`, `--ledger FILE\|none`, `--owner NAME --sprint N`, `--reassign`, `--was OLDPATH` (the path a renamed document had), `--renumber MAP.json` (old task number to new) | text |
 | `plangraph ingest fetch` | read-only fetch of the trusted targets named in `config.json` into the git-ignored cache; no targets, nothing to do. Fetched issues are observations, never tickets: for Jira one line says how many match a plan ticket (by key or by the task's `**Ticket:**` xref), how many are not in the plan, that the plan did not change, and the next commands (`maintain build`, then `check --drift`) | `--sys jira\|github\|confluence`, `--full`, `--strict` | file |
 | `plangraph ingest jira pull` | read-only Jira snapshot (delta by default) | `--out FILE`, `--full` | file |
 | `plangraph ingest jira import` | merge issue JSON fetched elsewhere (for example by the Atlassian connector) into a snapshot; no network, no credentials | `FILE...`, `--out FILE` | file |
@@ -457,6 +462,13 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 | `plangraph record link repo` | record a `touches` link between a ticket and a repository | `TICKET REPO [--conf N --why T]`, `--auto`, `--check`, `--all` | text |
 | `plangraph record link person` | map one tracker or git ref to a plan person in the git-ignored identity map; `--name` adds the person when the plan names none yet | `REF PERSON [--name NAME]` | text |
 | `plangraph record open-item` | write open items: close, reopen or register one, or import findings | `--close KEY KIND`, `--reopen KEY KIND`, `--register KEY KIND --owner O --due N --text T`, `--findings FILE\|-`, `--suggest-from-status`, `--write` | text |
+| `plangraph record audit` | load the final verdict of every ticket audited by `maintain units` agents from the units folder; the re-verify file wins (`--dry-run` previews) | `DIR` |
+| `plangraph record size` | give story points to tickets that have none, from a JSON file `{KEY: points}`; a ticket that already has points is never changed (`--dry-run` previews) | `FILE` |
+| `plangraph record rename` | rename one ticket, or a plan (`sp:SLUG` renames its tasks too), and keep its schedule, links and evidence; the old key still resolves | `OLD NEW`, `--dry-run` | text |
+| `plangraph record node` | create or update an extension node `x-SYS.KIND` with fields and links | `TYPE ID`, `--set k=v`, `--link REL=TARGET` | text |
+| `plangraph record drop` | drop a ticket or the open tickets of an epic from the plan without breaking the graph; finished tickets stay | `KEY\|EPIC --reason TEXT`, `--dry-run`, `--undo`, `--by WHO` | text |
+| `plangraph record capacity` | record a person's points for a sprint or a range of sprints (time off, a hire); a row only lowers the cap | `PERSON`, `--sprint N[-M]`, `--cap POINTS`, `--note TEXT` | text |
+| `plangraph record sprint` | record a sprint's dates and state when no tracker is connected | `N`, `--start DATE --end DATE`, `--state closed\|active\|future` | text |
 | `plangraph record verdict` | record what a reviewer found for one criterion: `met`, `partial`, `missing` or `unverified`, with the file and test as proof; two different reviewers saying `met` are needed for it to count | `CRITERION STATUS [--file F[:L\|:A-B]] [--test T] --by REVIEWER [--note T]` (`--file` required for `met` and `partial`; up to 5 comma or semicolon separated values) | text |
 | `plangraph record learning` | copy one OpenWolf repo rule into the plan's learnings (sealed run files under `runs/`) | `--from-wolf HANDLE\|"text"` | text |
 | `plangraph record fingerprints` | record fresh input fingerprints in the ref fields of the tickets (`files`, `plans`, `fp_files`, `audited_at`) | `[KEY...]`, `--ref R`, `--jira SNAPSHOT`, `--full` | text |
@@ -467,14 +479,14 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 | Command | Purpose | Key arguments and flags | Writes |
 |---|---|---|---|
 | `plangraph docs` | generated documents: `list`, `check` (one line per generator, exit 1 when a region is stale, edited or missing), `export ID` (neutral blocks for a remote mirror) | `list\|check\|export ID` | none |
-| `plangraph docs build` | write the generated documents to `docs.out` (default `docs/plangraph/`, git-ignored by `setup init` unless `docs.commit` is true); `rtm.md` lists every stored requirement with its state and satisfying tickets (the text of the first 500); `impact.md` lists the requirements changed since the tickets were stamped, the tickets to review by epic and the downstream tickets (2.4.0); a hand edit inside a region is refused unless forced | `[ID...]`, `--force`, `--commit-ready` | text |
-| `plangraph docs report` | write `report.md` and `report.html` (deterministic); publishing is separate | `--out DIR`, `--jira SNAPSHOT --as-of YYYY-MM-DD` | text |
+| `plangraph docs build` | write the generated documents to `docs.out` (default `docs/plangraph/`, git-ignored by `setup init` unless `docs.commit` is true); `rtm.md` lists every stored requirement with its state and satisfying tickets (the text of the first 500); `impact.md` lists the requirements changed since the tickets were stamped, the tickets to review by epic and the downstream tickets; a hand edit inside a region is refused unless forced | `[ID...]`, `--force`, `--commit-ready` | text |
+| `plangraph docs report` | write `report.md` and `report.html` (deterministic); with `--audience client` one page `client-report.md` (summary, timeline, done, next, scope changes, decisions needed) with no ticket keys; publishing is separate | `--out DIR`, `--jira SNAPSHOT --as-of YYYY-MM-DD`, `--audience client` | text |
 
 **Set up.**
 
 | Command | Purpose | Key arguments and flags | Writes |
 |---|---|---|---|
-| `plangraph setup init` | create the plan directory, config, generic learnings, the `.gitignore` lines and the entity-layout stamp | | text |
+| `plangraph setup init` | create the graph directory, config, generic learnings, the `.gitignore` lines and the entity-layout stamp | `--agents [FILE]` (also write the plan-question steer into `AGENTS.md` or FILE between plangraph markers) | text |
 | `plangraph setup takeover` | resumable takeover of an existing project: detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, baseline, build, check, map, docs-build, report (census classifies every file and writes the `documents` config key once; docs reads the files the census classified as requirements, decisions, registers and errata, up to 200 requirement documents and 300 plans; rules reads the rules files after links, before trace; trace links plan tasks to criteria; history-reqs reads the revisions of each criterion); checkpoints in `cache/takeover.json`; ends with a gap report that lists every unknown | `--from STEP`, `--skip STEP`, `--no-fetch`, `--json` | text |
 | `plangraph setup doctor` | data format, Node and solver runtime checks (exit 1 on a problem); `--integrations` lists the companion tools that are installed or active (files only) instead | `--fix`, `--integrations` (`-v` adds connector name patterns and a token budget), `--alias A`, `--consent TOKEN` (added by the consent hook) | none |
 | `plangraph setup trust` | allow `ingest fetch` to read one target with your own credentials, recorded in your own trust list outside the work tree | `SYS:TARGET`, `--consent TOKEN` (added by the consent hook; needed inside Claude Code or without a terminal on stdin) | file |
@@ -493,9 +505,9 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 | `plangraph maintain compact` | merge sealed months of event and run files into one content-hashed file per month and kind; refuses outside CI (`CI=true` or `--ci`) | `--ci` | text |
 | `plangraph maintain fmt` | rewrite every non-canonical entity file to its canonical form | | text |
 | `plangraph maintain resolve` | repair merge-conflict markers in entity files when every conflicting hunk is a collection line (union and sort); scalar conflicts are left for a person | | text |
-| `plangraph maintain schedule` | keep the current plan under an archive name and load a new schedule (refuses to move a frozen ticket) | `FILE NAME` | index |
+| `plangraph maintain schedule` | verify a schedule, keep the current plan under an archive name and load it (refuses to move a frozen ticket, a handoff violation or a partial schedule); prints what moved | `FILE PREV`, `--meta FILE`, `--reason TEXT`, `--by WHO` | text |
 | `plangraph maintain units` | audit units (bundles plus input lists) for agents, with a cost preview; `--bundle` prints one ticket per section instead | `--stale` (with `--open-producers`) or `--keys A,B`, `--size N`, `--text DIR`, `--out DIR`, `--jira SNAPSHOT`, `--bundle KEY...` | file |
-| `plangraph maintain card` | write or print the short plan summary for a session start | `--write` (`CARD.md`), `--line` (one line), `--refresh` | file |
+| `plangraph maintain card` | write or print the short plan summary for a session start | `--write` (`CARD.md`), `--line` (one line), `--refresh`, `--fast` (the hook form: index only, at most 4 s, no fetch, no documents) | file |
 | `plangraph maintain hook` | the UserPromptSubmit hook: reads the hook JSON on stdin and prints owner and blockers of a ticket named in the prompt, once per session, at most 200 tokens | | file |
 | `plangraph maintain consent-hook` | the PreToolUse hook: reads the hook JSON on stdin and asks the person (Claude Code's permission dialog) before trust is granted, an alias approved, a site connected or a trust file written; denies in any mode but `default`, `plan` and `acceptEdits`, including a mode it does not know | | none |
 
@@ -516,9 +528,9 @@ What each command writes, from the registry (`plangraph explain --json` lists th
 | Writes | Commands | Where |
 |---|---|---|
 | none (read) | `census`, `check`, `docs`, `explain`, `flow`, `forecast`, `graph`, `maintain consent-hook`, `setup doctor`, `status`, `ticket`, `try` | nothing on disk |
-| index | `maintain build`, `maintain schedule`, `record repair` | `plangraph.sqlite` in the plan directory (git-ignored, rebuilt by `maintain build`) |
-| text | `docs build`, `docs report`, `flow claim`, `flow done`, `flow link`, `flow progress`, `ingest`, `ingest plan`, `ingest repos`, `ingest drop`, `ingest saved`, `maintain compact`, `maintain export`, `maintain fmt`, `maintain resolve`, `record fingerprints`, `record history`, `record learning`, `record link needs`, `record link person`, `record link plan`, `record link repo`, `record open-item`, `record schedule tracker`, `record verdict`, `setup init`, `setup takeover` | plan text files (`nodes/`, `events/`, `runs/`, `schedules/`, `config.json`), or the generated documents for `docs build` and `docs report` |
-| file | `ingest fetch`, `ingest jira import`, `ingest jira pull`, `ingest jira text`, `maintain card`, `maintain hook`, `maintain refresh`, `maintain units`, `scenario`, `setup connect`, `setup githooks`, `setup harden`, `setup trust` | the git-ignored cache (`ingest fetch`, `maintain refresh`, `scenario`), the file or folder you name with `--out`, `CARD.md` with `--write`, `.githooks/`, your own config directory (`setup connect`, `setup trust`), or your Claude Code user settings file (`setup harden --apply`) |
+| index | `maintain build` | `plangraph.sqlite` in the graph directory (git-ignored, rebuilt by `maintain build`) |
+| text | `docs build`, `docs report`, `flow claim`, `flow done`, `flow link`, `flow progress`, `ingest`, `ingest plan`, `ingest repos`, `ingest modules`, `ingest drop`, `ingest saved`, `maintain compact`, `maintain export`, `maintain fmt`, `maintain resolve`, `record fingerprints`, `record history`, `record learning`, `record link needs`, `record link person`, `record link plan`, `record link repo`, `record open-item`, `record schedule tracker`, `record verdict`, `setup init`, `setup takeover`, `maintain schedule`, `record audit`, `record capacity`, `record drop`, `record node`, `record rename`, `record repair`, `record size`, `record sprint` | plan text files (`nodes/`, `events/`, `runs/`, `schedules/`, `config.json`), or the generated documents for `docs build` and `docs report` |
+| file | `ingest fetch`, `ingest jira import`, `ingest jira pull`, `ingest jira text`, `maintain bootstrap`, `maintain card`, `maintain hook`, `maintain refresh`, `maintain units`, `scenario`, `setup connect`, `setup githooks`, `setup harden`, `setup trust` | the git-ignored cache (`ingest fetch`, `maintain refresh`, `scenario`), the file or folder you name with `--out`, `CARD.md` with `--write`, `.githooks/`, your own config directory (`setup connect`, `setup trust`), or your Claude Code user settings file (`setup harden --apply`) |
 | file, destructive | `setup uninstall` | removes what `setup init` and `setup githooks` added, and with `--yes` the cache and index |
 
 ### Census of every file
@@ -527,11 +539,13 @@ What each command writes, from the registry (`plangraph explain --json` lists th
 
 ### Documents beyond specs and plans
 
-Decisions, open-decision registers, errata and rules are read by commands that name the files (`setup takeover` names them from the census): `ingest docs` (also decisions-made lists with `K1`/`D1` ids), `ingest registers`, `ingest errata`, `ingest rules`. From 2.3.1 decisions-made lists also read the generated bullet shape (a bullet that starts with a link to the spec line, `L985`, then a bold title), errata tables with an `E<n>` first column are read in any file, and register ids such as `R-Q1` and `CT-Q1` are read; limits are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Errata and register rows link to the criteria they name; an errata row or a line with a conflict word becomes a conflict finding in state `candidate`, which is a lead for the owner, not a fact, and the command settles nothing. `plangraph status --open` and `status --findings conflict` list them. `ingest history-reqs` keeps the revisions of each criterion from git. `plangraph record verdict` stores what a reviewer found per criterion, and `status --verdicts` counts them; a criterion is `met` only when two different reviewers say so. The tool calls no model: verdicts come from reviewers outside it, and the evidence in `ingest trace` is a citation check (a file names the criterion), not proof that the code does what it says. Formats and every problem code: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Not built yet: `STALE_COVERAGE` and `CODE_BEHIND_SPEC` in `check`, a "changed since" column in `rtm.md`, and a count in `status`.
+Decisions, open-decision registers, errata and rules are read by commands that name the files (`setup takeover` names them from the census): `ingest docs` (also decisions-made lists with `K1`/`D1` ids), `ingest registers`, `ingest errata`, `ingest rules`. Decisions-made lists also read the generated bullet shape (a bullet that starts with a link to the spec line, `L985`, then a bold title), errata tables with an `E<n>` first column are read in any file, and register ids such as `R-Q1` and `CT-Q1` are read; limits are in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Errata and register rows link to the criteria they name; an errata row or a line with a conflict word becomes a conflict finding in state `candidate`, which is a lead for the owner, not a fact, and the command settles nothing. `plangraph status --open` and `status --findings conflict` list them. `ingest history-reqs` keeps the revisions of each criterion from git. `plangraph record verdict` stores what a reviewer found per criterion, and `status --verdicts` counts them; a criterion is `met` only when two different reviewers say so. The tool calls no model: verdicts come from reviewers outside it, and the evidence in `ingest trace` is a citation check (a file names the criterion), not proof that the code does what it says. Formats and every problem code: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md). Not built yet: `STALE_COVERAGE` and `CODE_BEHIND_SPEC` in `check`, a "changed since" column in `rtm.md`, and a count in `status`.
 
 ## Skills
 
 The plugin ships five skills: `setup`, `plan`, `ask`, `work` and `report`. All of them are model-invocable: you do not have to name one or type a slash command. Say what you want in a plain sentence ("take over this project", "who owns PROJ-12?", "work on PROJ-12", "write the status for the client") and Claude picks the skill from its description; `/plangraph:<name>` (for example `/plangraph:setup`) also works. Each skill names commands and never adds one: a skill holds the process, the commands hold the access. The descriptions share no trigger phrase and each names the sibling for what it is not for.
+
+The supported automatic path is `plangraph setup init --agents`, which writes a short plan-question steer into `AGENTS.md` between plangraph markers; the prompt hook and the MCP server are opt-in because they measured worse ([docs/BENCHMARK.md](docs/BENCHMARK.md)).
 
 Every skill pre-approves only read-only `plangraph` commands. The one exception is `work`, which also pre-approves the four append-only task writers `flow claim`, `flow progress`, `flow done` and `flow link`. Everything else that writes (`ingest`, `record`, `docs build`, `docs report`, `setup init`, `setup takeover`, `setup trust`, `maintain ...`, `record repair`) goes through a permission prompt. Every skill that touches the plan ends with the same upkeep routine: `maintain build`, `check`, `check --stale`, `docs check` (then `docs build`), and a record of decisions and open questions. Jira is optional everywhere: with the Atlassian connector present and the tenant verified it is read, otherwise tickets are local `sp:` tickets. Jira stays read-only unless the owner's written AUTHORIZATION block says otherwise ([docs/AUTOPILOT.md](docs/AUTOPILOT.md)).
 
@@ -545,7 +559,7 @@ Every skill pre-approves only read-only `plangraph` commands. The one exception 
 
 ## Configuration
 
-### `config.json` (in the plan directory, committed)
+### `config.json` (in the graph directory, committed)
 
 | Key | Meaning | Default from `plangraph setup init` |
 |---|---|---|
@@ -554,7 +568,7 @@ Every skill pre-approves only read-only `plangraph` commands. The one exception 
 | `min_per_sprint` | minimum load per person per sprint (solver stage) | `{}` |
 | `minimize_load_of` | a person whose total load the solver minimizes | `""` |
 | `default_ref` | git ref for `plangraph check --stale` and `record fingerprints` | `"HEAD"` |
-| `brain_rules_version` | stale input: bump it when your audit rules change | `1` |
+| `rules_version` | stale input: bump it when your audit rules change | `1` |
 | `closed_statuses` | Jira statuses that count as closed (in addition to `Done`) | `["Done"]` |
 | `frozen_statuses` | statuses whose tickets keep their slot | `["Done"]` |
 | `frozen_before_sprint` | tickets in earlier sprints keep their slot | not set |
@@ -569,7 +583,7 @@ Every skill pre-approves only read-only `plangraph` commands. The one exception 
 
 `config.json` is committed and treated as untrusted: it can never make plangraph run a command, and it cannot aim a Jira credential at an arbitrary host: no credential is read for a site you did not trust yourself.
 
-### Plan directory
+### Graph directory
 
 `--dir DIR`, else `PLANGRAPH_DIR`, else `{"dir": "..."}` in `.plangraphrc` at the repository root, else `.plangraph`. It must be a relative path inside the repository; an absolute or escaping path is refused with exit 4.
 
@@ -579,7 +593,7 @@ Every skill pre-approves only read-only `plangraph` commands. The one exception 
 |---|---|
 | `PLANGRAPH_CARD=off` | the session hook prints nothing (same as the plugin option `card = off`, the default, which Claude Code exports as `CLAUDE_PLUGIN_OPTION_CARD`) |
 | `PLANGRAPH_PROMPT_HOOK=on` | the prompt hook answers (same as the plugin option `prompt_hook = on`, exported as `CLAUDE_PLUGIN_OPTION_PROMPT_HOOK`); unset or anything else, it exits silently |
-| `PLANGRAPH_DIR` | plan directory (relative, inside the repository) |
+| `PLANGRAPH_DIR` | graph directory (relative, inside the repository) |
 | `CLAUDE_PLUGIN_DATA` | data directory for the Node compile cache and the solver venv (set by Claude Code; default `~/.cache/plangraph`) |
 | `JIRA_EMAIL`, `JIRA_API_TOKEN` | Jira credential from your shell |
 | `JIRA_OP_REF` | 1Password reference (`op://vault/item/field`) for the token |
@@ -598,7 +612,7 @@ As printed by `plangraph explain`: `exit: 0 ok, 1 negative answer, 2 usage or da
 | 1 | negative answer: `check`, `check --independent`, `try` or `setup doctor` found a problem, or `status --ready` has a ticket that cannot start |
 | 2 | usage or data error: unknown command or option, bad argument, unreadable or invalid input, no index, corrupt index |
 | 3 | environment missing: Node older than 26.0, Jira credentials or configuration missing or rejected |
-| 4 | refused: a stale index (the text changed since the build: every index reader and `export` refuse it), a plan directory outside the repository, a write target that is a symlink or not a regular file, a `record repair` that would add violations, a schedule that moves a frozen ticket |
+| 4 | refused: a stale index (the text changed since the build: every index reader and `export` refuse it), a graph directory outside the repository, a write target that is a symlink or not a regular file, a `record repair` that would add violations, a schedule that moves a frozen ticket |
 | 5 | internal error |
 
 Every error prints `error: ...` on stderr and a last line `try: <exact command>`. `plangraph-solve-run` has its own codes (0 to 6), listed in [docs/SOLVER.md](docs/SOLVER.md).
@@ -638,7 +652,7 @@ The credential is never written to a file, logged, or accepted as a command-line
 claude mcp add plangraph -- node /absolute/path/to/plangraph/mcp/entry.js
 ```
 
-The server runs only when the plugin option `mcp` is `on` or `PLANGRAPH_MCP=on` is in its environment (add `--env PLANGRAPH_MCP=on` to that command); unset or anything else, it answers with one "disabled" error and exits 0. It implements the legacy `initialize` flow and not `server/discover`. It was connected and called in an owner-run Claude Code 2.1.329 session when it had three tools; the seven-tool version was tested through its own test suite, not in a live session. It duplicates the CLI, so keep it only if your own evaluation shows it is no worse. Details: [docs/MCP.md](docs/MCP.md).
+The server runs only when the plugin option `mcp` is `on` or `PLANGRAPH_MCP=on` is in its environment (add `--env PLANGRAPH_MCP=on` to that command); unset or anything else, it answers with one "disabled" error and exits 0. It implements the handshake-era `initialize` flow and not `server/discover`. It was tested through its own test suite, not in a live Claude Code session. It duplicates the CLI, so keep it only if your own evaluation shows it is no worse. Details: [docs/MCP.md](docs/MCP.md).
 
 ## The solver
 
@@ -668,7 +682,6 @@ What exists today, stated plainly:
 
 - A pilot of 12 graph questions and 2 coding tasks on a synthetic 30-ticket plan, one run per cell. Accuracy was equal in both arms (12 of 12 and 2 of 2), and the plugin arm used more tokens and more money in that pilot, not fewer ([docs/BENCHMARK.md](docs/BENCHMARK.md), Pilot).
 - A measurement of the fixed prefix the plugin adds to one API call, and the trim that followed (docs/BENCHMARK.md, Prefix overhead). One run per condition.
-- An owner-run evaluation of version 0.5.0 on one real plan (data not in this repository, not reproducible from it). It is not carried into 1.0 as a claim: the plugin, the data layout and the skills changed since.
 - Answer sizes of single commands on a synthetic 1,400-ticket plan in [docs/TOKENS.md](docs/TOKENS.md): estimates (characters divided by 4) of one answer, not of agent behavior.
 
 To run an evaluation on your own plan, see [evals/README.md](evals/README.md) (`node evals/run-p.ts --dry-run` shows the exact commands without spending anything).
@@ -681,7 +694,7 @@ What is defended, each covered by tests:
 
 - **Fencing and sanitization.** Free text reaches output only inside `<untrusted>` fences, one record per line, with control characters and newlines collapsed, angle brackets removed or replaced, and lengths capped (`lib/sanitize.ts`). A line can never carry a forged fence tag, and untrusted text never reaches a `try:` line.
 - **Confined atomic writes.** Every state file is written through a temp file and a rename, confined to the repository, refusing symlink and non-regular targets (`lib/fsafe.ts`).
-- **No-follow reads.** Plan data files are read with `lstat`, an `O_NOFOLLOW` open and an identity check (device, inode, change time) of the opened descriptor, size-capped.
+- **No-follow reads.** Graph data files are read with `lstat`, an `O_NOFOLLOW` open and an identity check (device, inode, change time) of the opened descriptor, size-capped.
 - **Index integrity.** The index is opened only when its schema is exactly what `plangraph maintain build` writes, and its content digest matches; otherwise the command refuses with `plangraph maintain build` as the fix. A symlinked or non-regular index (for example a FIFO) is refused.
 - **Sidecar refusal.** A SQLite journal or WAL file beside the index is refused before SQLite sees it, so a planted journal is never replayed.
 - **No shell.** git and the credential helpers run with argument lists, after their refs and paths are checked (`lib/gitsafe.ts`). Config can never make plangraph run a command.
@@ -709,7 +722,7 @@ What is defended, each covered by tests:
 - Every GitHub Action in the workflows is pinned by commit SHA.
 - Solver dependencies are pinned with hashes (uv lock and `pip --require-hashes`).
 - CI runs secret scanning (gitleaks).
-- The release workflow builds a reproducible source tarball from a version tag on `main`, publishes its SHA-256, and attests it with `actions/attest` (SLSA build provenance). No release has been published yet.
+- The release workflow builds a reproducible source tarball from a version tag on `main`, publishes its SHA-256, and attests it with `actions/attest` (SLSA build provenance).
 
 ## Quality
 
@@ -728,10 +741,10 @@ What is verified live, and what only against fixtures:
 | CLI, hook command, solver | tested on synthetic data, on Linux and macOS in CI |
 | Plugin install from GitHub and from a local path, configure, update, uninstall (`claude plugin` CLI) | run on Claude Code 2.1.329 in an isolated configuration |
 | Interactive `/plugin` menu | not exercised for this README |
-| Plugin loaded in live sessions (skills, card, `plangraph` on PATH) | owner-run sessions with the 0.5.0 plugin; the 1.0 plugin (new hooks, skills and MCP tools) was not run in a live session |
+| Plugin loaded in live sessions (skills, card, `plangraph` on PATH) | not run in a live session |
 | `setup takeover`, `flow`, `docs build`, `status`, `ticket`, `maintain refresh`, `setup uninstall`, the git hooks | tested on synthetic repositories and run in the documented examples ([docs/GETTING-STARTED.md](docs/GETTING-STARTED.md)); not run on a real project |
-| Claude Code hooks (`SessionStart`, `UserPromptSubmit`) | their commands are tested through the CLI and a hook test world; not run in a live 1.0 session |
-| MCP server | three-tool version connected and called in one owner-run Claude Code 2.1.329 session; the seven-tool version only by its test suite |
+| Claude Code hooks (`SessionStart`, `UserPromptSubmit`, `PreToolUse`) | their commands are tested through the CLI and a hook test world; not run in a live session |
+| MCP server | tested by its test suite only; not run in a live session |
 | superpowers, OpenWolf | fixtures from release sources; no live run |
 | Atlassian, Slack, Docs, Artifact, Meetings connectors | skill text and routing tests only |
 | Jira token client (`ingest jira pull`, `ingest jira text`) | tests against a local mock server only |
@@ -741,16 +754,15 @@ What is verified live, and what only against fixtures:
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| The session card never appears | the card is turned off, the project has no plan data, or the hook failed (it never reports a failure) | check the `card` option and `PLANGRAPH_CARD`; run `plangraph maintain card` by hand to see any error |
-| The session starts with `plangraph: plan data found in <dir> but no index` | the plan data exists but nothing has built the index yet | run `plangraph maintain build` |
+| The session card never appears | the card is turned off, the project has no graph data, or the hook failed (it never reports a failure) | check the `card` option and `PLANGRAPH_CARD`; run `plangraph maintain card` by hand to see any error |
+| The session starts with `plangraph: graph data found in <dir> but no index` | the plan data exists but nothing has built the index yet | run `plangraph maintain build` |
 | `plangraph: command not found` in a terminal | `bin/` is on the PATH only inside Claude Code sessions with the plugin enabled | run `node /path/to/plangraph/bin/plangraph ...`, or add that `bin/` directory to your PATH |
 | `error: the index is stale: the text files changed since it was built, so no answer was read from it` (exit 4) | text edited after the last build, and any command that reads the index | `plangraph maintain build` |
 | `error: the index is stale ... export would overwrite them` | `plangraph maintain export` over a stale index | `plangraph maintain build`, then redo the index change |
 | `error: refusing to write ...: it is a symlink` or `error: the index is a symlink` | a symlink where the plugin expects a regular file (refused by design) | replace the symlink with the real file; for the index, delete it and run `plangraph maintain build` |
-| `unsupported pre-1.0 directory: recreate it with plangraph setup takeover` | the plan directory was written by a version before 1.0 (old one-file-per-kind layout) | recreate it as the line says (the `setup takeover` command shipped with 1.0) |
 | `plangraph-solve-run` exits 3 | no uv and no usable Python 3.10 to 3.14 | install uv (recommended), or a Python 3.10 to 3.14 |
 | `MODEL_INVALID: every ticket needs an sp` | a ticket without story points (for example the epic ticket `ingest plan` creates for a plan) | give every ticket an `sp` value (`0` is allowed) |
-| `error: plan directory is outside the repository` | `--dir`, `PLANGRAPH_DIR` or `.plangraphrc` names an absolute or escaping path | use a relative path inside the repository |
+| `error: graph directory is outside the repository` | `--dir`, `PLANGRAPH_DIR` or `.plangraphrc` names an absolute or escaping path | use a relative path inside the repository |
 | Errors on Windows | not supported (no `O_NOFOLLOW`; nothing was run there) | use macOS or Linux (WSL is untested) |
 
 ## FAQ
@@ -759,11 +771,11 @@ What is verified live, and what only against fixtures:
 
 **Does it write to Jira?** Never. It reads Jira with a read-only token or imports what the Atlassian connector fetched. Writes go through the connector, after the owner approves.
 
-**Where is my data?** In your repository, as small text files in the plan directory, versioned by git. Nothing is uploaded. The SQLite index is a local cache you can delete at any time.
+**Where is my data?** In your repository, as small text files in the graph directory, versioned by git. Nothing is uploaded. The SQLite index is a local cache you can delete at any time.
 
 **How do I uninstall?** `plangraph setup uninstall` in the repository (removes what the plugin added there, never your plan), then `claude plugin uninstall plangraph@plangraph-marketplace` and optionally `claude plugin marketplace remove plangraph-marketplace`. See [Uninstalling](#uninstalling). To remove one person's data, see [docs/ERASURE.md](docs/ERASURE.md).
 
-**Why SQLite, if the text is the truth?** Queries over thousands of tickets and links (chains, loads, readiness) are fast on an index and slow to re-parse every time. The index is rebuilt from text in well under a second at the measured plan size, carries a fingerprint so a stale index is reported, and is never committed. `node:sqlite` is built into Node, so there is no dependency.
+**Why SQLite, if the text is the truth?** Queries over thousands of tickets and links (chains, loads, readiness) are fast on an index and slow to re-parse every time. A full rebuild from text takes seconds at 1,500 tickets (3.5 s measured) and an update after one edited file about 2.6 s, carries a fingerprint so a stale index is reported, and is never committed. `node:sqlite` is built into Node, so there is no dependency.
 
 **Why a command and not an MCP server?** A CLI costs no tokens until it is used, and its output is the same text either way. The MCP server exists for clients without a shell, and for sessions where you would rather grant seven read-only tools than `Bash(plangraph *)`; its default is pending the benchmark ruling.
 
@@ -772,18 +784,22 @@ What is verified live, and what only against fixtures:
 What was verified, and how, is in [docs/LAUNCH.md](docs/LAUNCH.md). The honest short list:
 
 - `setup takeover` has no per-step rollback: a failed step is recorded and the rest continue, and a re-run resumes from the checkpoint, but the files an earlier step wrote stay.
-- The MCP server implements the legacy `initialize` flow, not `server/discover`; its default (on or off) is a placeholder until the benchmark ruling.
-- The Claude Code plugin hooks are `SessionStart` and `UserPromptSubmit`; a `PostToolUse` hook is not registered. Git hooks are optional and never enabled by plangraph.
+- The MCP server implements the handshake-era `initialize` flow, not `server/discover`; it is off by default (benchmark ruling, [docs/BENCHMARK.md](docs/BENCHMARK.md)).
+- The Claude Code plugin hooks are `SessionStart`, `UserPromptSubmit` and `PreToolUse` (the consent hook, registered with `onFailure: block`); a `PostToolUse` hook is not registered. Git hooks are optional and never enabled by plangraph.
 - The `report` skill's mirror flows and the connector flows were not run against live Confluence, Google Docs, Notion or Claude Docs; they are skill text and routing tests.
 - The tracker fetchers (GitHub, Jira, Confluence) were tested against local doubles, not against real services at scale.
-- The benchmark ruling is pending: `results pending`.
+- The benchmark ruling is recorded in [docs/BENCHMARK.md](docs/BENCHMARK.md): the prompt hook, the MCP server and the card are opt-in; the skills stay available.
 - A person's data can be removed from the current tree with a plan, but not from git history without rewriting it ([docs/ERASURE.md](docs/ERASURE.md)).
-- Format policy after 1.0: [docs/STABILITY.md](docs/STABILITY.md).
+- Format policy: [docs/STABILITY.md](docs/STABILITY.md).
 - `ingest trace` reads plan-level coverage tables (a table outside the task bodies, under a heading about coverage, traceability, criteria or tasks, whose header row names a task column such as `Tasks` and a criteria column such as `Criterion`, `CA` or `Spec item`: each criteria cell is read with its task column, and a number under any other column, such as `Priority`, is never a task; a row whose first cell is a spec word qualifies its refs) and reports a row it cannot read as `TABLE_ROW`, never guessing; a row that tags refs with a spec letter (`R CA82; S CA59`) is reported, not linked. A plan that names several specs labels a bare ref only by a word that leads its `;` segment (rule R-b1), a spec word in parentheses after the refs, or a spec file stem right before the ref, each naming exactly one spec; other prose stays `AMBIGUOUS`. A qualified ref (`stem:CA12`) always resolves. Without `-v`, `ingest trace` prints at most 10 problem lines per type with a `... N more TYPE` line; `-v` prints all. Details in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
-- Validated on one real plan by its owner (version 0.5.0); 1.0 has not been validated on a real project end to end.
+- Not validated on a real project end to end.
 - Claude Code releases after 2.1.329 and the interactive `/plugin` menu flow are not tested; Windows is not supported.
-- Story-point capacity is the only resource model. Holidays, partial progress and hiring are not modelled; the forecast refuses without enough sprint history.
+- Solver: an inactive person who owns a started open ticket makes the model infeasible; reactivate the person or reassign the ticket before the re-solve (deferred).
+- `check --impact` does not run a git `filter.*.clean` filter on the files it fingerprints, so a repository that uses one can show a difference that is not real (deferred).
+- Re-adding a dropped task through `ingest plan` is not supported; a dropped ticket stays dropped until `record drop --undo` (deferred).
+- Every schedule version holds a full copy of the schedule, not a difference, so a plan with many re-solves grows in `schedules/` (deferred).
+- Story-point capacity is the only resource model. Holidays, partial progress and hiring are not modelled; the forecast is a low-confidence range with fewer than five finished sprints and refuses with none.
 - Stale-verdict fingerprints (`record fingerprints`, `check --stale`) expect markdown plans with one heading per task (`ref_heading`).
 - Jira Data Center: changelog is not implemented. Project keys containing `_` are rejected.
 - Not built (documented in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)): several superpowers ingest options (`--dry-run`, renumber acceptance), a card line for plan progress, OpenWolf `record fingerprints` integration.
@@ -791,7 +807,7 @@ What was verified, and how, is in [docs/LAUNCH.md](docs/LAUNCH.md). The honest s
 
 ## Development
 
-Node 26.0 or newer runs the TypeScript and JavaScript sources directly (type stripping, no build step). The plugin has no runtime dependencies; `npm ci` installs only the dev tools.
+Node 26.0 or newer runs the TypeScript and JavaScript sources directly (type stripping, no build step). Type stripping is stable since Node 24.12.0 and 25.2.0 and `node:sqlite` is a release candidate since 25.7.0; the floor is 26.0 because CI tests that major and no other. The plugin has no runtime dependencies; `npm ci` installs only the dev tools.
 
 | Script | What it does |
 | --- | --- |

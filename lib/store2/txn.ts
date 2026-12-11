@@ -1,4 +1,4 @@
-// Staged multi-file writes for the plan directory (spec 4.0 rule 6). `root` is the plan directory.
+// Staged multi-file writes for the graph directory (spec 4.0 rule 6). `root` is the graph directory.
 // withTxn stages every write under <root>/.txn/<id>/, writes a journal (the commit point), renames the staged files into place and removes
 // the staging directory. The store lock (lib/store.ts acquireLock, <root>/.txn/lock) is held for the whole call, so two processes in one clone
 // serialize. A transaction found on disk at the start of the next call is finished or undone: with a journal it is rolled FORWARD (the rename
@@ -15,7 +15,7 @@ const TXN = '.txn';
 const fail = (code: string, message: string): Error & { code: string } => Object.assign(new Error(message), { code });
 
 export interface Txn {
-  /** Stage a whole-file write; the last operation on a path wins. `rel` is relative to the plan directory. */
+  /** Stage a whole-file write; the last operation on a path wins. `rel` is relative to the graph directory. */
   write(rel: string, text: string): void;
   /** Stage a removal (a missing file is fine). */
   remove(rel: string): void;
@@ -28,11 +28,11 @@ const NO_FSYNC = { ...fs, fsyncSync: (): void => {} } as unknown as typeof fs;
 type Op = { op: 'write'; path: string; stage: string } | { op: 'remove'; path: string };
 interface Journal { id: string; ops: Op[] }
 
-/** A path relative to the plan directory: no absolute path, no `..`, no empty or NUL part, never inside the staging area. */
+/** A path relative to the graph directory: no absolute path, no `..`, no empty or NUL part, never inside the staging area. */
 function checkRel(rel: string): string {
-  if (typeof rel !== 'string' || !rel || rel.includes('\0') || path.isAbsolute(rel)) throw fail('BAD_PATH', 'transaction path must be a relative path inside the plan directory');
+  if (typeof rel !== 'string' || !rel || rel.includes('\0') || path.isAbsolute(rel)) throw fail('BAD_PATH', 'transaction path must be a relative path inside the graph directory');
   const parts = rel.split(/[\\/]/);
-  if (parts.some((p) => !p || p === '.' || p === '..') || parts[0] === TXN) throw fail('BAD_PATH', 'transaction path must be a relative path inside the plan directory');
+  if (parts.some((p) => !p || p === '.' || p === '..') || parts[0] === TXN) throw fail('BAD_PATH', 'transaction path must be a relative path inside the graph directory');
   return parts.join('/');
 }
 

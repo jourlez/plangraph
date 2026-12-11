@@ -2,13 +2,13 @@
 //  - the tracker cache: a ticket belongs to the sprint it LAST belonged to (the cache keeps one sprint per ticket); a closed sprint is complete;
 //  - `flow done` events: a task counts in the sprint whose start..end dates hold the day of its done event; a sprint is complete once its end date is past.
 // Both give planned = points of the tickets that belong to the sprint at its end, done = points of those finished. The scope a sprint started
-// with and what was added during it are NOT in either source: a row never claims them (no `added`), so a derived planned is end-of-sprint scope,
-// not the original commitment. Nothing is invented: a sprint with no story points is skipped, an unsized ticket adds nothing and is counted.
+// with is NOT in either source, so a derived planned is end-of-sprint scope, not the original commitment. `added` is the net scope change between two daily
+// snapshots (lib/scope.ts) and is absent (null) when no two snapshots bracket the sprint. Nothing is invented: a sprint with no story points is skipped, an unsized ticket adds nothing and is counted.
 import { sprintNumber } from './graph/sprint.ts';
 
 export type HistorySource = 'tracker' | 'flow';
 /** One completed sprint's facts. done and planned are points; doneUnsized counts finished tickets that carry no points. */
-export interface SprintFact { sprint: number; planned: number; done: number; doneUnsized: number; source: HistorySource }
+export interface SprintFact { sprint: number; planned: number; done: number; doneUnsized: number; source: HistorySource; added: number | null }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 /** Story points of a cache field or a ticket size: a number >= 0, else null (unsized). */
@@ -36,7 +36,7 @@ export function trackerSprints(fieldsOf: Iterable<Record<string, unknown>>, clos
     closedSprints++;
     const isDone = closed.has(str(f.status)), n = sprintNumber(str(f.sprint_name));
     if (n === null) { if (isDone) unnumbered++; continue; }
-    const k = `${n}\0${id ?? ''}`, row = groups.get(k) ?? { sprint: n, planned: 0, done: 0, doneUnsized: 0, doneTickets: 0, source: 'tracker' as const, id }, p = points(f.story_points);
+    const k = `${n}\0${id ?? ''}`, row = groups.get(k) ?? { sprint: n, planned: 0, done: 0, doneUnsized: 0, doneTickets: 0, source: 'tracker' as const, added: null, id }, p = points(f.story_points);
     if (p !== null) row.planned += p;
     if (isDone) { row.doneTickets++; if (p === null) row.doneUnsized++; else row.done += p; }
     groups.set(k, row);
@@ -78,7 +78,12 @@ export function flowSprints(windows: ReadonlyArray<{ n: number; start?: unknown;
     const all = members.get(w.n) as Map<string, unknown>, fin = [...(finished.get(w.n) as Set<string>)];
     if (!fin.length) { if (all.size) idle.push(w.n); continue; } // an empty sprint says nothing; so does a sprint nobody closed a task in
     const sum = (ks: Iterable<string>) => [...ks].reduce((s, k) => s + (points(all.get(k)) ?? 0), 0);
-    sprints.set(w.n, { sprint: w.n, planned: sum(all.keys()), done: sum(fin), doneUnsized: fin.filter((k) => points(all.get(k)) === null).length, source: 'flow' });
+    sprints.set(w.n, { sprint: w.n, planned: sum(all.keys()), done: sum(fin), doneUnsized: fin.filter((k) => points(all.get(k)) === null).length, source: 'flow', added: null });
   }
   return { sprints, outside, undated, idle };
+}
+
+/** `facts` with `added` filled from the net scope change per sprint number; a sprint the map does not know stays null (unknown, never 0). */
+export function withAdded<T extends SprintFact>(facts: readonly T[], added: ReadonlyMap<number, number>): T[] {
+  return facts.map((f) => (added.has(f.sprint) ? { ...f, added: added.get(f.sprint) as number } : f));
 }

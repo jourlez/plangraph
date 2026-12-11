@@ -33,7 +33,7 @@ const REQ: Row[] = [{ id: 'R-1', text: 'The system shall log in', kind: 'ears', 
 const DEC: Row[] = [{ id: 'D-1', title: 'Use SQLite', status: 'accepted', date: '2026-02-03', affects: ['src/**', 'api'], source: 'docs/adr.md', derivation: 'human' }];
 const TEAM: Row[] = [{ id: 'TEAM-1', name: 'core', members: ['Ben', 'Ana'], owns: ['api', 'web'] }];
 
-/** A plan directory in a git repository with the given extra rows written through the store; returns the repo root. */
+/** A graph directory in a git repository with the given extra rows written through the store; returns the repo root. */
 function plan(rows: Partial<Record<(typeof KINDS)[number], Row[]>> = {}, { build = true }: { build?: boolean } = {}): string {
   const d = path.join(BASE, `p-${n++}`); fs.mkdirSync(d); execFileSync('git', ['init', '-q'], { cwd: d, env: env() });
   assert.equal(run(d, ['setup', 'init']).status, 0);

@@ -38,7 +38,7 @@ Always a hard stop, whatever the block says: deleting anything in Jira, starting
 | 0 Detect | classification (GREENFIELD or BROWNFIELD) with evidence, `AUTOPILOT-STATE.md` resume file | no |
 | 1 Baseline (existing project) | Jira snapshot, ingested plans, `plangraph check` and `plangraph check --independent` of the current state, rollback baseline | no (read) |
 | 2 Roadmap documents | `docs/roadmap/` (SPEC, ROADMAP, RISKS, DECISIONS, epics, TRACEABILITY, ASSUMPTIONS) and task plans in `docs/superpowers/plans/` | no |
-| 3 Plan data and schedule | plan data, solver schedule, `plangraph check --independent`, forecast or REFUSED, `SPRINT-PLAN.md` | no |
+| 3 Graph data and schedule | graph data, solver schedule, `plangraph check --independent`, forecast or REFUSED, `SPRINT-PLAN.md` | no |
 | 4 Jira | epics, issues, links, future sprints created or reconciled, with a diff, a journal for rollback and a read-back check | yes, per the block |
 | 5 Report | `REPORT.md`, handoff line, optional private Artifact page | no |
 

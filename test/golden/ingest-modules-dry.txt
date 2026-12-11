@@ -1,0 +1,6 @@
+$ plangraph ingest modules --dry-run
+exit: 0
+--- stdout
+modules: 0 derived (manifest 0, codeowners 0, directory 0, cochange 0), 0 kept from the owner, 0 stale; dry run, nothing written
+module links: 0 of 40 tickets mapped at medium confidence or better (0%), 0 low-confidence, 40 unknown, 0 span several modules
+--- stderr

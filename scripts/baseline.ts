@@ -6,16 +6,16 @@
 //   node scripts/baseline.ts bench [--runs N]                  print `median_ms: X` and `runs: N`: the warm median of `plangraph maintain card --if-present`
 //                                                                on the plan fixture (one untimed warm-up run first; N defaults to 30)
 // Observations: (a) a CLI matrix built from `plangraph explain --json` (each command plain, -v, --json, with a bad flag, with a bad argument,
-// and on an empty repository and one whose plan directory has no format.json), (b) the SessionStart hook and a scripted MCP stdio session, (c) library
+// and on an empty repository and one whose graph directory has no format.json), (b) the SessionStart hook and a scripted MCP stdio session, (c) library
 // probes with canned inputs. Every child runs with a fixed HOME, TZ=UTC and LC_ALL=C. Output is normalized (see normalizeOutput) so that
 // the planned file-extension rename (.mjs to .ts) is the only accepted difference.
 // NOT covered: the Python solver (own tests), live network calls (Jira is only probed over a stub fetch), the real clock.
-// `--data DIR` is a real plan directory: it is copied to a temporary directory first and the original is never written.
+// `--data DIR` is a real graph directory: it is copied to a temporary directory first and the original is never written.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,7 +23,7 @@ const BRAIN = path.join(PLUGIN, 'bin/plangraph');
 const MCP = path.join(PLUGIN, 'mcp/plangraph-mcp.ts');
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
 
-interface MatrixEntry { id: string; args: string[]; fixture: 'plan' | 'empty' | 'unstamped' }
+interface MatrixEntry { id: string; args: string[]; fixture: 'plan' | 'empty' }
 interface Probe { id: string; run: () => unknown | Promise<unknown> }
 
 /** Seeds the pseudonym key a fixed value in a data directory the CLI will use. */
@@ -59,6 +59,7 @@ export function normalizeOutput(text: string, roots: string[] = []) {
   s = s.replace(/(?:\/private)?\/var\/folders\/[^/\s"']+\/[^/\s"']+\/T\/[^/\s"'<>]+/g, '<ROOT>').replace(/\/tmp\/[A-Za-z0-9._-]+/g, '<ROOT>');
   s = s.replace(new RegExp(`${escapeRe('<ROOT>')}(?:/<ROOT>)+`, 'g'), '<ROOT>');
   s = s.replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\b/g, '<TIME>'); // a run's own time (takeover: `all steps done at ...`) differs between two captures
+  s = s.replace(/ n=(\\*")[0-9a-f]{8}\\*"/g, ' n=$1<N>$1'); // the fence nonce is random per process (JSON text holds the quotes escaped)
   s = s.replace(/node v\d+\.\d+\.\d+/g, 'node vX').replace(/solver runtime: [^\n\\]*/g, 'solver runtime: X');
   return s.replace(/\.(mjs|ts|js)\b/g, '.EXT');
 }
@@ -67,6 +68,15 @@ export function normalizeOutput(text: string, roots: string[] = []) {
 function brainRun(args: string[], cwd: string, env: Record<string, string>) {
   const r = spawnSync(process.execPath, [BRAIN, ...args], { cwd, env, encoding: 'utf8', timeout: 120000, stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
   return { code: r.status ?? `signal ${r.signal ?? 'none'}`, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+}
+/** The same run without blocking, so captureAll can keep several children going. Same limits and result shape as brainRun. */
+function brainRunAsync(args: string[], cwd: string, env: Record<string, string>): Promise<{ code: number | string; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, [BRAIN, ...args], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const out: Buffer[] = [], err: Buffer[] = [], timer = setTimeout(() => p.kill('SIGTERM'), 120000);
+    p.stdout.on('data', (d: Buffer) => out.push(d)); p.stderr.on('data', (d: Buffer) => err.push(d));
+    p.on('close', (status, signal) => { clearTimeout(timer); resolve({ code: status ?? `signal ${signal ?? 'none'}`, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') }); });
+  });
 }
 
 interface CommandInfo { name: string; positionals: [number, number | null]; options: Array<{ name: string }>; writes: string }
@@ -80,8 +90,8 @@ function listCommands(): CommandInfo[] {
 }
 const COMMANDS = listCommands();
 
-// Placeholders resolved per capture (a real plan directory has other keys): @KEY@ a ticket key, @PERSON@ an owner, @SPRINT@ a sprint
-// number, @BRAINDIR@ the plan directory of the fixture.
+// Placeholders resolved per capture (a real graph directory has other keys): @KEY@ a ticket key, @PERSON@ an owner, @SPRINT@ a sprint
+// number, @BRAINDIR@ the graph directory of the fixture.
 /** Valid positional arguments for the commands that need some; every other command takes none. */
 const GOOD_ARGS = Object.freeze({ ticket: ['@KEY@'], 'maintain schedule': ['baseline-old', '@BRAINDIR@/schedule.jsonl'] });
 /** Hand-picked invocations with option values, run on the plan fixture. */
@@ -105,8 +115,8 @@ function buildMatrix() {
     for (const [tag, rest] of [['plain', []], ['v', ['-v']], ['json', ['--json']], ['badflag', ['--no-such-flag']]]) add('plan', `${c.name}.${tag}`, [...c.name.split(' '), ...good, ...rest]);
     add('plan', `${c.name}.badarg`, [...c.name.split(' '), ...tooMany]);
     if (min > 0) add('plan', `${c.name}.missing`, c.name.split(' '));
-    // a missing index, and a pre-1.0 plan directory (old-layout files, no format.json: the unsupported pre-1.0 refusal), with the same valid arguments
-    for (const fx of ((['empty', 'unstamped']) as const)) { add(fx, `${c.name}.plain`, [...c.name.split(' '), ...good]); add(fx, `${c.name}.json`, [...c.name.split(' '), ...good, '--json']); }
+    // a missing index, with the same valid arguments
+    for (const fx of ((['empty']) as const)) { add(fx, `${c.name}.plain`, [...c.name.split(' '), ...good]); add(fx, `${c.name}.json`, [...c.name.split(' '), ...good, '--json']); }
   }
   for (const a of EXTRA) add('plan', slug(a), [...a]);
   // global flags without a command, and an unknown command
@@ -119,7 +129,11 @@ function buildMatrix() {
 export const MATRIX: MatrixEntry[] = buildMatrix();
 
 // ---------------------------------------------------------------------------------------------------------------- fixtures
-/** Build the plan fixture once: a git repository with a built plan directory (test/helpers/cli-fixture.ts). @returns {Promise<string>} */
+/** Runs `fn` alone in this process: two captures at once take turns for the parts that use process-wide state (working directory, stubs). */
+let inProcessTurn: Promise<unknown> = Promise.resolve();
+function exclusive<T>(fn: () => Promise<T>): Promise<T> { const r = inProcessTurn.then(fn); inProcessTurn = r.catch(() => undefined); return r; }
+
+/** Build the plan fixture once: a git repository with a built graph directory (test/helpers/cli-fixture.ts). @returns {Promise<string>} */
 async function planFixture() {
   const { fixture } = await import('../test/helpers/cli-fixture.ts');
   const d = await fixture();
@@ -136,24 +150,23 @@ const clone = (from: string, to: string) => fs.cpSync(from, to, { recursive: tru
 
 /**
  * @param {string} work @param {string} planSrc @param {string | undefined} dataDir
- * @returns {{ plan: string, empty: string, unstamped: string, vars: Record<string, string>, brainDir: string }} template roots (each holds `repo/`); vars are the placeholder values
+ * @returns {{ plan: string, empty: string, vars: Record<string, string>, brainDir: string }} template roots (each holds `repo/`); vars are the placeholder values
  */
-function buildTemplates(work: string, planSrc: string, dataDir: string | undefined): { plan: string; empty: string; unstamped: string; vars: Record<string, string>; brainDir: string } {
-  const plan = path.join(work, 'tpl-plan'), empty = path.join(work, 'tpl-empty'), unstamped = path.join(work, 'tpl-unstamped');
+function buildTemplates(work: string, planSrc: string, dataDir: string | undefined): { plan: string; empty: string; vars: Record<string, string>; brainDir: string } {
+  const plan = path.join(work, 'tpl-plan'), empty = path.join(work, 'tpl-empty');
   fs.mkdirSync(path.join(empty, 'repo'), { recursive: true }); gitInit(path.join(empty, 'repo'));
-  clone(planSrc, path.join(unstamped, 'repo')); fs.rmSync(path.join(unstamped, 'repo/.plangraph/format.json'), { force: true }); fs.writeFileSync(path.join(unstamped, 'repo/.plangraph/tickets.jsonl'), `${row('T-1')}\n`); // an old-layout file beside no stamp
   let vars = { KEY: 'T-3', PERSON: 'Ana', SPRINT: '1' }, brainDir = '.plangraph';
   if (dataDir) {
     // the owner's directory is copied first and never touched again; commands run against the copy
     fs.mkdirSync(path.join(plan, 'repo'), { recursive: true }); gitInit(path.join(plan, 'repo'));
-    clone(dataDir, path.join(plan, 'repo/data')); brainDir = 'data'; // inside the repository: the CLI refuses a plan directory outside it
+    clone(dataDir, path.join(plan, 'repo/data')); brainDir = 'data'; // inside the repository: the CLI refuses a graph directory outside it
     try {
       const first = fs.readFileSync(path.join(plan, 'repo/data/tickets.jsonl'), 'utf8').split('\n').find((l) => l.trim());
       const t = first ? JSON.parse(first) : {};
-      vars = { KEY: String(t.key ?? 'T-1'), PERSON: String(t.v2_owner || 'Ana'), SPRINT: String(t.v2_sprint || 1) };
+      vars = { KEY: String(t.key ?? 'T-1'), PERSON: String(t.owner || 'Ana'), SPRINT: String(t.sprint || 1) };
     } catch { /* keep the synthetic defaults */ }
   } else clone(planSrc, path.join(plan, 'repo'));
-  return { plan, empty, unstamped, vars, brainDir };
+  return { plan, empty, vars, brainDir };
 }
 
 // ---------------------------------------------------------------------------------------------------------------- hook, MCP
@@ -169,11 +182,10 @@ export function runHook(root: string): { code: number; out: string; err: string 
   return { code: r.status ?? -1, out: r.stdout ?? '', err: r.stderr ?? '' };
 }
 
-const row = (key: string, o: Record<string, unknown> = {}) => JSON.stringify({ key, summary: `ticket ${key}`, epic: 'E0', sp: 2, jira_status: 'To Do', v2_owner: 'Ana', v2_sprint: 1, verdict: 'READY', ...o });
 const lines = (a: string[]) => `${a.join('\n')}\n`;
 /**
  * A scripted stdio session against mcp/plangraph-mcp.ts: initialize, initialized, tools/list, one tools/call for `ready`.
- * @param {string} root a repository with a plan directory, used as the working directory @returns {string[]} the responses, one JSON-RPC message per entry
+ * @param {string} root a repository with a graph directory, used as the working directory @returns {string[]} the responses, one JSON-RPC message per entry
  */
 export function runMcpSession(root: string): string[] {
   const msg = (o: object) => JSON.stringify({ jsonrpc: '2.0', ...o });
@@ -423,7 +435,7 @@ const fileFor = (outDir: string, id: string) => path.join(outDir, `${id}.json`);
 
 /**
  * Record every observation under `outDir`, one normalized JSON file per id. `dataDir`, when given, is copied to a temporary
- * directory first and never modified; the plan-fixture runs then use the copy as their plan directory.
+ * directory first and never modified; the plan-fixture runs then use the copy as their graph directory.
  * @param {{ root: string, outDir: string, dataDir?: string }} opts `root` is the plugin directory (the harness always runs the plugin it lives in)
  * @returns {Promise<{ count: number }>}
  */
@@ -436,10 +448,12 @@ export async function captureAll({ root, outDir, dataDir }: { root: string; outD
   let count = 0, planSrc = '';
   const save = (id: string, value: unknown) => { fs.writeFileSync(fileFor(outDir, id), normalizeOutput(`${JSON.stringify(value, null, 2)}\n`, [work, os.homedir()])); count++; };
   try {
-    planSrc = await planFixture();
+    planSrc = await exclusive(planFixture); // the fixture is built in this process, which changes its working directory
     const tpl = buildTemplates(work, planSrc, dataDir);
     const writes = new Map(COMMANDS.map((c) => [c.name, c.writes !== 'none' || c.name === 'maintain card' || c.name === 'setup doctor']));
     let n = 0;
+    // The matrix runs in order, one child at a time: a shared template is changed by the runs before it, so the order is part of what is
+    // recorded. Only the wait is not blocking, so two captures in one process (test/baseline.test.ts) overlap their children.
     for (const e of MATRIX) {
       const cmd = e.args[0] ?? '';
       // a command that may write runs on a fresh copy; a read-only one shares the template (nothing it does is kept by the next run)
@@ -448,11 +462,11 @@ export async function captureAll({ root, outDir, dataDir }: { root: string; outD
       const cwd = path.join(live, 'repo');
       const sub = (a: string) => a.replace(/@KEY@/g, tpl.vars.KEY).replace(/@PERSON@/g, tpl.vars.PERSON).replace(/@SPRINT@/g, tpl.vars.SPRINT).replace(/@BRAINDIR@/g, tpl.brainDir);
       const runEnv = dataDir && e.fixture === 'plan' ? { ...env, PLANGRAPH_DIR: tpl.brainDir } : env;
-      const r = brainRun(e.args.map(sub), cwd, runEnv);
+      const r = await brainRunAsync(e.args.map(sub), cwd, runEnv);
       save(e.id, { id: e.id, fixture: e.fixture, args: e.args, code: r.code, stdout: r.stdout, stderr: r.stderr });
       if (live !== tplRoot) fs.rmSync(live, { recursive: true, force: true });
     }
-    for (const p of PROBES) save(`probe.${p.id}`, { id: p.id, result: stable(await attempt(() => p.run())) });
+    await exclusive(async () => { for (const p of PROBES) save(`probe.${p.id}`, { id: p.id, result: stable(await attempt(() => p.run())) }); }); // the probes stub process-wide state
     // hook and MCP session, each on its own copy of the synthetic plan fixture (also when --data is given)
     const copyPlan = () => { const d = path.join(work, `run-${n++}`); clone(planSrc, path.join(d, 'repo')); return path.join(d, 'repo'); };
     const hookRoot = copyPlan(); save('hook.session-start', { id: 'hook', ...runHook(hookRoot) });
@@ -496,7 +510,7 @@ export async function bench({ runs, runOnce = (cwd: string, env: Record<string, 
   const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-bench-')));
   let planSrc = '';
   try {
-    planSrc = await planFixture();
+    planSrc = await exclusive(planFixture); // the fixture is built in this process, which changes its working directory
     const home = path.join(work, 'home'); fs.mkdirSync(home);
     const env = childEnv(home), cwd = path.join(work, 'repo');
     clone(planSrc, cwd);

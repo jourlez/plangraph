@@ -13,7 +13,8 @@ import { buildIndex, openIndex, stampFingerprint, stampContent, sidecarsOf, INDE
 import { checkRepoPath } from '../../lib/gitsafe.ts';
 import { NODE_FLOOR, nodeSupported } from '../floor.js';
 import { claudeSnippet } from '../../lib/steer.ts';
-import { resolveTenant, sourceLine, legacyLine, loadRegistry, repoKey, approveAlias, isAliasName, fetchDecision } from '../jira-tenant.ts';
+import { hasAgentsBlock, planAgentsBlock } from './agents-block.ts';
+import { resolveTenant, sourceLine, loadRegistry, repoKey, approveAlias, isAliasName, fetchDecision } from '../jira-tenant.ts';
 import { siteTag } from '../../lib/tracker.ts';
 import { consentAction } from '../../lib/consent/token.ts';
 import { trustProblems } from '../../lib/fetch/trust.ts';
@@ -24,12 +25,19 @@ import type { Model, PlanRecord } from '../../lib/model.ts';
 import type { JiraSettings } from '../jira-tenant.ts';
 import type { MoveRequest } from '../../lib/whatif.ts';
 import type { DetectedTool } from '../../lib/integrations/detect.ts';
+import { diffSchedules, slotRowsOf } from '../../lib/changes.ts';
+import { writeScheduleText, metaOf, printMoved } from './schedule-write.ts';
+import type { ScheduleMeta } from './schedule-write.ts';
+import type { IndexHandle } from '../db.ts';
+import { withSprintNumber } from './sprint-word.ts';
+import { hardenApplied } from './harden.ts';
+import { carriedOver } from '../../lib/sprint-now.ts';
 /** One row of a schedule file for schedule-load (checked field by field before use). */
 interface SlotRow { item: string; owner: string; sprint: number }
 type WhatifLib = typeof import('../../lib/whatif.ts');
 /** The options of whatif (see `commands` below), as parse() gives them. */
 type WhatifValues = { to?: string; sprint?: number; earlier?: boolean; 'owner-change'?: boolean; slip?: boolean; strict?: boolean; 'apply-plan'?: boolean; write?: boolean;
-  relieve?: string; find?: boolean; repair?: boolean };
+  relieve?: string; find?: boolean; repair?: boolean; reason?: string; by?: string };
 
 // ---- reassignment safety ----
 // --json data of a dry run: the move, the broken rules (bounded like the text), the repair suggestion; next: the --apply-plan dry run of
@@ -72,6 +80,22 @@ function relieveCmd(ctx: Ctx, args: Args<WhatifValues>, W: WhatifLib, model: Mod
   return r.status === 'no_relief' || (r.status === 'none_needed' && Boolean(r.unsized) && r.load <= r.cap) ? 1 : 0; // unsized tickets: capacity is unknown, which is not an OK
 }
 
+// record repair --relieve PERSON --sprint N: the moves `try --relieve` proposes for that cell, applied together (the verifier checks the result, as for one move).
+// Exit 0 when relief was applied or none is needed, 1 when none was found (the reasons are printed as try --relieve prints them). --dry-run (v.write false) writes nothing.
+async function relieveApply(ctx: Ctx, args: Args<WhatifValues>, W: WhatifLib, model: Model): Promise<number> {
+  const v = args.values, out = ctx.io.out, sprint = v.sprint as number, s = (x: unknown, n = 60) => oneLine(x ?? '', n);
+  const person = W.resolvePerson(model, v.relieve as string);
+  if (person === null) throw new PlangraphError('USAGE', '--relieve matches no single person in the plan (exact, case-insensitive or a unique first name)', { hint: `\`plangraph status --sprint ${sprint}\` lists its owners` });
+  const r = W.relieve(model, { person, sprint }, { allowEarlier: Boolean(v.earlier), allowOwnerChange: Boolean(v['owner-change']) });
+  if (r.status === 'none_needed') { out(`nothing to relieve: ${s(person)} S${sprint} holds ${r.load} of cap ${r.cap}`); return r.unsized ? 1 : 0; }
+  if (r.status === 'no_relief') { for (const line of W.renderRelieve(r, { cmd: () => null, name: (x: unknown) => s(x), key: (x: unknown) => s(x, 120) })) out(line); return 1; }
+  out(`RELIEF: ${r.moves.length} move(s) bring ${s(person)} S${sprint} from ${r.load} to ${r.after} of cap ${r.cap}`);
+  const first = (o: unknown) => oneLine(String(o).split(' ')[0], 40);
+  for (const m of r.moves) out(`${s(m.key, 120)} ${first(m.from.owner)} S${s(m.from.sprint, 20)} > ${first(m.to.owner)} S${s(m.to.sprint, 20)}`);
+  if (!v.write) { out(`(dry run: drop --dry-run to apply every move above and save the plan)`); return 0; }
+  return commitMoves(ctx, W, model, r.moves, metaOf(ctx, v));
+}
+
 // --find: every slot KEY may move to with no violation anywhere (lib/whatif.ts findSlots), ranked; read-only, bounded (FIND_MAX tries).
 // Exit 0 when at least one slot is valid, 1 when none (or the key is not in the plan). Names and keys are one sanitized line.
 function findCmd(ctx: Ctx, args: Args<WhatifValues>, W: WhatifLib, model: Model, key: string, gate: { items: readonly PlanRecord[]; asOf: string }): number {
@@ -88,10 +112,11 @@ function findCmd(ctx: Ctx, args: Args<WhatifValues>, W: WhatifLib, model: Model,
 }
 
 async function whatif(ctx: Ctx, args: Args<WhatifValues>): Promise<number> {
+  if ((args.values as { sprint?: unknown }).sprint === 'current') args = { ...args, values: withSprintNumber(ctx, args.values) as WhatifValues };
   const v = args.values, key = args.positionals[0];
   if (v.relieve !== undefined) {
-    if (key !== undefined) throw usage('try takes a KEY or --relieve NAME, not both');
-    if (v.to !== undefined || v['apply-plan'] || v.write) throw usage('--relieve is a dry run: --to, --apply-plan and --write are not supported (it prints the try command of each move)');
+    if (key !== undefined) throw usage(v.repair ? '--relieve takes no KEY: record repair --relieve NAME --sprint N' : 'try takes a KEY or --relieve NAME, not both');
+    if (v.to !== undefined || (!v.repair && (v['apply-plan'] || v.write))) throw usage('--relieve is a dry run: --to, --apply-plan and --write are not supported (it prints the try command of each move)');
     if (v.sprint === undefined) throw usage('--relieve needs --sprint N');
   } else if (key === undefined) throw usage('try needs a KEY, or --relieve NAME --sprint N');
   if (v.find && (v.relieve !== undefined || v.to !== undefined || v.sprint !== undefined || v['apply-plan'] || v.write)) throw usage('--find is a dry run over every slot of KEY: --to, --sprint, --relieve, --apply-plan and --write are not supported (it prints the try command of each slot)');
@@ -103,12 +128,12 @@ async function whatif(ctx: Ctx, args: Args<WhatifValues>): Promise<number> {
     throw dataError('the index holds a sprint that is not a whole number or a negative sp', 'fix schedule.jsonl / tickets.jsonl, then `plangraph maintain build` (it names the line)');
   }
   const { items } = await readItems(ctx), asOf = ctx.now().toISOString().slice(0, 10);
-  if (v.relieve !== undefined) return relieveCmd(ctx, args, W, model);
+  if (v.relieve !== undefined) return v.repair ? relieveApply(ctx, args, W, model) : relieveCmd(ctx, args, W, model);
   if (v.find) return findCmd(ctx, args, W, model, (key as string), { items, asOf }); // a KEY is required without --relieve (checked above)
   const o = { strict: Boolean(v.strict), allowEarlier: Boolean(v.earlier), allowOwnerChange: Boolean(v['owner-change']), allowSlip: Boolean(v.slip), items, asOf };
   if (!v['apply-plan']) {
     const r = W.whatif(model, mv as MoveRequest, o), limit = verbose(args) ? 50 : 8; // key is defined past the --relieve return (checked above); whatif reads to and sprint with != null and ??, so undefined reads as absent
-    if (!ctx.db().older && !r.reasons.some((x) => x.code === 'UNKNOWN_TICKET')) { // the graph views exist only in an index of this version
+    if (!r.reasons.some((x) => x.code === 'UNKNOWN_TICKET')) {
       const t = W.touchesLine((await import('../../lib/graph/views.ts')).graphReader(ctx.db(), items), mv.key as string); if (t) r.touches = t; // key is defined past the --relieve return
     }
     out(sanitizeText(W.renderWhatif(r, { limit }).replace(/\s+/g, ' ').trim(), { max: 4000 })); // one line: keys and owners from data cannot start a new line; owners that are free text come fenced from renderWhatif, and the output guard neutralizes any other tag
@@ -121,51 +146,104 @@ async function whatif(ctx: Ctx, args: Args<WhatifValues>): Promise<number> {
   out(`PLAN: ${r.moves.length} move(s), ${r.shifted} others shifted, ${r.ownerChanges} owner changes${r.searchComplete === false ? ' (search budget hit: not proven minimal)' : ''}`);
   const first = (o: unknown) => oneLine(String(o).split(' ')[0], 40);
   for (const m of r.moves) out(`${oneLine(m.key, 120)} ${first(m.from.owner)} S${oneLine(m.from.sprint, 20)} > ${first(m.to.owner)} S${oneLine(m.to.sprint, 20)}`);
-  if (!v.write) { out(v.repair ? '(dry run: drop --dry-run to change the index, then `plangraph maintain export` to save it as text)' : '(dry run: add --write to change the index, then `plangraph maintain export` to save it as text)'); return 0; }
-  const V = await import('../../lib/verify.ts'), next = W.applyMoves(model.sched, r.moves);
+  if (!v.write) { out(v.repair ? '(dry run: drop --dry-run to apply and save the plan)' : '(dry run: add --write to apply and save the plan)'); return 0; }
+  return commitMoves(ctx, W, model, r.moves, metaOf(ctx, v));
+}
+
+/** Applies moves to the plan: verifier first (a move may not add a violation), then the index rows and the schedule text in one go, then the index is stamped as current. */
+async function commitMoves(ctx: Ctx, W: WhatifLib, model: Model, moves: ReadonlyArray<{ key: string; from: { owner: string; sprint: number }; to: { owner: string; sprint: number } }>, meta: ScheduleMeta): Promise<number> {
+  const V = await import('../../lib/verify.ts'), next = W.applyMoves(model.sched, moves);
   const before = new Set(V.verifyPlan(model).map((x) => x.code + x.key)), fresh = V.verifyPlan(model, next).filter((x) => !before.has(x.code + x.key));
   if (fresh.length) throw new PlangraphError('REFUSED', `refusing to write: the verifier found ${fresh.length} new violation(s)`);
   {
     using db = openIndex(dbFile(ctx), { readOnly: false });
     db.exec('BEGIN');
-    const up = db.prepare(`UPDATE schedule SET owner=?, sprint=? WHERE ${CUR} AND key=?`);
-    for (const m of r.moves) up.run(m.to.owner, m.to.sprint, m.key);
-    stampContent(db); // a legitimate index write: the content digest follows it
-    db.exec('COMMIT');
+    try {
+      const up = db.prepare(`UPDATE schedule SET owner=?, sprint=? WHERE ${CUR} AND key=?`);
+      for (const m of moves) up.run(m.to.owner, m.to.sprint, m.key);
+      writeScheduleText(ctx, indexRows(db, 'schedule', 'version,key'), meta); // the text and the index change together, or neither does
+      stampContent(db); // a legitimate index write: the content digest follows it
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
   }
-  out('written to the index; run `plangraph maintain export` to save it as text');
+  stampFingerprint(dbFile(ctx), ctx.dir); // the text is now what the index holds: the next command is not stale
+  ctx.io.out('written to the plan and saved as text');
+  const d = diffSchedules(slotRowsOf(model, model.sched), slotRowsOf(model, next));
+  printMoved(ctx, d);
+  ctx.io.data?.({ written: true, moves: moves.map((m) => ({ key: oneLine(m.key, 120), from: m.from, to: m.to })), moved_sprint: d.moved.filter((x) => x.from.sprint !== x.to.sprint).length, moved_owner: d.moved.filter((x) => x.from.owner !== x.to.owner).length, moved_later: d.moved.filter((x) => x.to.sprint > x.from.sprint).length, end_before: d.endBefore, end_after: d.endAfter }, { next: [] });
   return 0;
 }
 
-// ---- keep the current plan under an archive name, load a new one (index only; `plangraph maintain export` saves it as text) ----
-async function scheduleLoad(ctx: Ctx, args: Args): Promise<number> {
+// ---- keep the current plan under an archive name, load a new one: verified first, written as text, diff printed ----
+// Refused (exit 4, nothing written, the archive name stays free): a schedule that moves a frozen ticket, breaks any rule of lib/verify.ts except CAPACITY and MINLOAD
+// (HANDOFF, UNPLACED, UNKNOWN_TICKET, BEFORE_FIRST, SPRINT_CLOSED, CYCLE, CONFIG), or whose meta says `partial: true`. CAPACITY is a warning on stderr (owner decision: over-capacity is low priority).
+async function scheduleLoad(ctx: Ctx, args: Args<{ meta?: string; reason?: string; by?: string }>): Promise<number> {
   const [file, archive] = args.positionals;
-  if (args.positionals.length !== 2) throw usage('usage: plangraph maintain schedule FILE PREV');
+  if (args.positionals.length !== 2) throw usage('usage: plangraph maintain schedule FILE PREV [--meta FILE] [--reason TEXT]');
   if (!archive || archive === 'current' || archive.length > 200) throw usage('archive name must be non-empty, at most 200 characters and not "current"');
-  const rows = readJsonInput(file as string, 'schedule file', undefined, { expect: 'expected a JSON array of {item, owner, sprint} (a schedules/*.jsonl file is the stored form, not an input)' }); // positionals is [2, 2]: parse() refused any other count
+  const meta0 = metaOf(ctx, args.values);
+  const parsed = readJsonInput(file as string, 'schedule file', undefined, { expect: 'expected a JSON array of {item, owner, sprint} (a schedules/*.jsonl file is the stored form, not an input)' });
+  const obj = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) && Array.isArray((parsed as { schedule?: unknown }).schedule) ? parsed as { schedule: unknown[]; meta?: unknown } : null; // the solver's --format object
+  const rows = obj ? obj.schedule : parsed;
   if (!Array.isArray(rows) || !rows.every((r: { item?: unknown; owner?: unknown; sprint?: unknown } | null) => r && typeof r === 'object' && typeof r.item === 'string' && typeof r.owner === 'string' && Number.isSafeInteger(r.sprint))) {
     throw dataError('schedule file must be a JSON array of {item, owner, sprint} (strings and a whole sprint number)');
   }
+  const metaFile = args.values.meta ?? (obj ? undefined : fs.existsSync(`${file}.meta.json`) ? `${file}.meta.json` : undefined); // the solver writes <out>.meta.json beside --out
+  const meta = metaFile !== undefined ? readJsonInput(metaFile, 'meta file') : obj?.meta;
+  if (meta !== undefined && (meta === null || typeof meta !== 'object' || Array.isArray(meta))) throw dataError('meta file must be a JSON object');
+  if ((meta as { partial?: unknown } | undefined)?.partial === true) throw new PlangraphError('REFUSED', 'refusing to load: the solver meta says partial: true (the run was cut short; the file is a mid-run snapshot)', { hint: 're-run plangraph-solve-run until it finishes, or load the final schedule' });
   // frozen history (lib/frozen.ts): a frozen ticket of the current plan keeps its slot; a schedule that moves or drops one is refused
   // before the index is opened for writing (no override flag: unfreeze the ticket in the data first)
   const F = await import('../../lib/frozen.ts'), at = new Map((rows as SlotRow[]).map((r) => [r.item, r])); // every row was checked above
-  const moved = [...F.frozenSlots(modelFromDb(ctx))].filter(([k, f]) => { const r = at.get(k); return !r || r.owner !== f.owner || r.sprint !== f.sprint; }).map(([k]) => k).sort();
+  const model = modelFromDb(ctx);
+  const moved = [...F.frozenSlots(model)].filter(([k, f]) => { const r = at.get(k); return !r || r.owner !== f.owner || r.sprint !== f.sprint; }).map(([k]) => k).sort();
   if (moved.length) throw new PlangraphError('REFUSED', `refusing to load: the schedule moves ${moved.length} frozen ticket${moved.length === 1 ? '' : 's'} (${moved.slice(0, 10).map((k) => oneLine(k, 60)).join(' ')}${moved.length > 10 ? ` +${moved.length - 10} more` : ''}); a frozen ticket keeps its slot`, { hint: '`plangraph check --independent FILE` lists each one (FROZEN_MOVED)' });
-  using db = openIndex(dbFile(ctx), { readOnly: false });
-  if ((db.get('SELECT COUNT(*) c FROM schedule WHERE version=?', archive) as { c: number }).c) throw usage(`archive name already used: ${oneLine(archive, 80)}`); // COUNT(*) returns one row
-  const people = new Set((db.all("SELECT DISTINCT v2_owner o FROM ticket WHERE v2_owner<>''") as Array<{ o: unknown }>).map((r) => r.o)); // the columns this SELECT names
-  const bad = [...new Set((rows as SlotRow[]).map((r) => r.owner))].filter((o) => people.size && !people.has(o)); // checked above
-  if (bad.length) throw dataError(`schedule has owners that are not people in the plan: ${bad.slice(0, 10).map((o) => oneLine(o, 60)).join(', ')}${bad.length > 10 ? ` (+${bad.length - 10} more)` : ''}`);
-  db.exec('BEGIN');
-  try {
-    db.prepare(`UPDATE schedule SET version=? WHERE ${CUR}`).run(archive);
-    const ins = db.prepare("INSERT INTO schedule(version,key,owner,sprint) VALUES('current',?,?,?)");
-    for (const r of rows as SlotRow[]) ins.run(r.item, r.owner, r.sprint); // checked above
-    stampContent(db); // a legitimate index write: the content digest follows it
-    db.exec('COMMIT');
-  } catch (e) { db.exec('ROLLBACK'); throw dataError(`schedule file could not be loaded: ${oneLine(String((e as Error).message).split('\n')[0], 160)}`); } // node:sqlite throws an Error
-  ctx.io.out(`loaded as current; previous plan kept as ${oneLine(archive, 200)}; run \`plangraph maintain export\` to save it as text`);
+  // the verifier of `plangraph check --independent` runs on the candidate before anything is opened for writing
+  const V = await import('../../lib/verify.ts'), { items } = await readItems(ctx);
+  const cand = new Map((rows as SlotRow[]).map((r) => [r.item, { owner: r.owner, sprint: r.sprint }])) as Model['sched'];
+  const found = V.verifyPlan(model, cand, { items }), broken = found.filter((x) => !x.warn && x.code !== 'CAPACITY' && x.code !== 'MINLOAD');
+  const diff = diffSchedules(slotRowsOf(model, model.sched), slotRowsOf(model, cand));
+  {
+    using db = openIndex(dbFile(ctx), { readOnly: false });
+    if ((db.get('SELECT COUNT(*) c FROM schedule WHERE version=?', archive) as { c: number }).c) throw usage(`archive name already used: ${oneLine(archive, 80)}`); // COUNT(*) returns one row
+    const people = new Set((db.all("SELECT DISTINCT owner o FROM ticket WHERE owner<>''") as Array<{ o: unknown }>).map((r) => r.o)); // the columns this SELECT names
+    const bad = [...new Set((rows as SlotRow[]).map((r) => r.owner))].filter((o) => people.size && !people.has(o)); // checked above
+    if (bad.length) throw dataError(`schedule has owners that are not people in the plan: ${bad.slice(0, 10).map((o) => oneLine(o, 60)).join(', ')}${bad.length > 10 ? ` (+${bad.length - 10} more)` : ''}`);
+    if (broken.length) { // after the archive-name and owner checks, so that their messages and exit codes (2) stay as they were
+      const codes = new Map<string, number>(); for (const x of broken) codes.set(x.code, (codes.get(x.code) ?? 0) + 1);
+      const f = broken[0] as (typeof broken)[number];
+      throw new PlangraphError('REFUSED', `refusing to load: the schedule breaks ${broken.length} rule${broken.length === 1 ? '' : 's'} (${[...codes].slice(0, 5).map(([c, n]) => `${c} ${n}`).join(', ')}); first: ${f.code} ${oneLine(f.key, 120)} ${dataText(f.detail, 300)}`, { hint: '`plangraph check --independent FILE` lists each one' });
+    }
+    db.exec('BEGIN');
+    try {
+      db.prepare(`UPDATE schedule SET version=? WHERE ${CUR}`).run(archive);
+      const ins = db.prepare("INSERT INTO schedule(version,key,owner,sprint) VALUES('current',?,?,?)");
+      for (const r of rows as SlotRow[]) ins.run(r.item, r.owner, r.sprint); // checked above
+      writeScheduleText(ctx, indexRows(db, 'schedule', 'version,key'), { ...meta0, archive }); // the text and the index change together, or neither does
+      stampContent(db); // a legitimate index write: the content digest follows it
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); if (e instanceof PlangraphError) throw e; throw dataError(`schedule file could not be loaded: ${oneLine(String((e as Error).message).split('\n')[0], 160)}`); } // node:sqlite throws an Error
+  }
+  stampFingerprint(dbFile(ctx), ctx.dir); // the index now matches the text it just wrote
+  const caps = found.filter((x) => x.code === 'CAPACITY');
+  for (const x of caps.slice(0, 10)) ctx.io.err(`warning: CAPACITY ${oneLine(x.key, 80)} ${oneLine(x.detail, 40)}`);
+  if (caps.length > 10) ctx.io.err(`warning: ... ${caps.length - 10} more person-sprints over cap`);
+  ctx.io.out(`loaded as current; previous plan kept as ${oneLine(archive, 200)}; saved as text`);
+  printMoved(ctx, diff);
+  const carried = carriedOver(model); // the plan before the load: open tickets that sat in closed sprints (the candidate has none, verify refused it otherwise)
+  if (carried.keys.length) ctx.io.out(`carried over: ${carried.keys.length} open ticket${carried.keys.length === 1 ? '' : 's'} (${carried.sp} SP) left closed sprints`);
+  ctx.io.data?.({ loaded: true, carried_over: carried.keys.length, archive: oneLine(archive, 200), moved_sprint: diff.moved.filter((x) => x.from.sprint !== x.to.sprint).length, moved_owner: diff.moved.filter((x) => x.from.owner !== x.to.owner).length, moved_later: diff.moved.filter((x) => x.to.sprint > x.from.sprint).length, end_before: diff.endBefore, end_after: diff.endAfter, added: diff.added.length, removed: diff.removed.length, capacity_warnings: caps.length }, { next: [] });
   return 0;
+}
+
+/** The rows of one index table as the text stores them: NULL columns stay absent, `extra` holds the unknown fields and the exact values a column could not keep (src/db.ts rowOf). */
+function indexRows(d: IndexHandle, table: string, order: string): Array<Record<string, unknown>> {
+  return (d.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>).map((row) => {
+    const { extra, ...known } = row; const r: Record<string, unknown> = Object.create(null); // null-prototype: a stored "__proto__" key stays a plain key
+    for (const [k, v] of Object.entries(known)) if (v !== null) r[k] = v;
+    if (extra != null) { const o = JSON.parse(extra as string); for (const k of Object.keys(o)) Object.defineProperty(r, k, { value: o[k], enumerable: true, writable: true, configurable: true }); }
+    return r;
+  });
 }
 
 // ---- text <-> index ----
@@ -180,14 +258,7 @@ async function exportText(ctx: Ctx, args: Args<{ 'dry-run'?: boolean }>): Promis
     // (schedule-load and whatif --write change only the index, so the fingerprint still matches and export goes ahead.)
     if (d.stale) throw new PlangraphError('STALE', 'the index is stale: the text files changed since it was built, and export would overwrite them', { hint: 'run `plangraph maintain build` first (it reads the text), then export' });
     for (const [t, order] of EXPORT) {
-      const rows = (d.all(`SELECT * FROM ${t} ORDER BY ${order}`) as Array<Record<string, unknown>>).map((row) => { // one object per row
-        // NULL in a known column means the field was absent: it stays absent. `extra` holds unknown fields and the exact values a column could
-        // not keep (an explicit null, a number in a text column), which win over the column (src/db.ts rowOf).
-        const { extra, ...known } = row; const r: Record<string, unknown> = Object.create(null); // null-prototype: a stored "__proto__" key stays a plain key
-        for (const [k, v] of Object.entries(known)) if (v !== null) r[k] = v;
-        if (extra != null) { const o = JSON.parse(extra as string); for (const k of Object.keys(o)) Object.defineProperty(r, k, { value: o[k], enumerable: true, writable: true, configurable: true }); } // extra is TEXT: build wrote canonical JSON there
-        return r;
-      });
+      const rows = indexRows(d, t, order);
       exported.push([t, rows]);
     }
   }
@@ -223,7 +294,7 @@ async function build(ctx: Ctx): Promise<number> {
 // ---- set-up ----
 const CONFIG = {
   _doc: 'Constraints for plangraph-solve and plangraph check. Capacity is points per person per sprint.',
-  first_sprint: 1, end_sprint: 12, caps: { default: 40 }, min_per_sprint: {}, minimize_load_of: '', default_ref: 'HEAD', brain_rules_version: 1, closed_statuses: ['Done'],
+  first_sprint: 1, end_sprint: 12, caps: { default: 40 }, min_per_sprint: {}, minimize_load_of: '', default_ref: 'HEAD', rules_version: 1, closed_statuses: ['Done'],
   frozen_statuses: ['Done'], ignore_link_kinds: [], time_limit_seconds: 300, workers: 8,
   stage_order: ['end_sprint', 'shortfall', 'load_of', 'peak_load', 'owner_changes'],
   ref_heading: '^#{2,3} Task {id}:', jira: { base_url: '', jql: '' },
@@ -256,16 +327,20 @@ function ignoreDocsOut(ctx: Ctx, cfgFile: string): string | null {
   writeState(ctx, gi, `${old ?? ''}${old === null || old === '' || old.endsWith('\n') ? '' : eol}${line}${eol}`);
   return line;
 }
-async function init(ctx: Ctx): Promise<number> {
+/** `local`: the automatic local graph (src/commands/bootstrap.ts) writes the graph directory only: no line in the repository root .gitignore, no steer text. */
+export async function init(ctx: Ctx, args: Args<{ agents?: boolean }>, { local = false }: { local?: boolean } = {}): Promise<number> {
+  const agents = Boolean(args.values.agents), [named] = args.positionals;
+  if (named !== undefined && !agents) throw usage('setup init: FILE is only valid with --agents');
+  const block = agents ? planAgentsBlock(ctx.root, named) : null; // every refusal comes before the first write
   const S = await import('../../lib/store.ts'), dir = ctx.dir, cfg = path.join(dir, 'config.json'), fmt = path.join(dir, S.FORMAT_FILE);
   precheckTargets(ctx, [fmt]); // a symlinked format.json (even a dangling one) is REFUSED (exit 4) before anything is written
-  if (fs.existsSync(dir)) S.checkFormat(dir); // a pre-1.0 directory (or a newer one) is refused before anything is written
+  if (fs.existsSync(dir)) S.checkFormat(dir); // a newer directory is refused before anything is written
   fs.mkdirSync(dir, { recursive: true });
   const missing = (f: string) => !fs.existsSync(f), gi = path.join(dir, '.gitignore'), changes: string[] = [];
   const store = openStore(ctx), existing = !missing(cfg) || store.exists('ticket'); // a plangraph that was set up before: init must not read as a first set-up
-  precheckTargets(ctx, [gi, path.join(ctx.root, '.gitignore')]);
+  precheckTargets(ctx, local ? [gi] : [gi, path.join(ctx.root, '.gitignore')]);
   if (missing(cfg)) writeState(ctx, cfg, `${JSON.stringify(CONFIG, null, 2)}\n`);
-  const docsLine = ignoreDocsOut(ctx, cfg); // printed below: everything init does not print, it did not do
+  const docsLine = local ? null : ignoreDocsOut(ctx, cfg); // printed below: everything init does not print, it did not do
   if (!store.exists('learning') && fs.existsSync(SEED)) store.writeText('learning', readCapped(SEED, 1024 * 1024));
   // Only ADD the lines init needs (cache, index and its SQLite sidecars, staging): every user line in an existing .gitignore stays, in order, byte for
   // byte; the missing lines are appended in IGNORE_LINES order with the file's own line ending; nothing is written when all are there.
@@ -283,8 +358,17 @@ async function init(ctx: Ctx): Promise<number> {
   if (existing) ctx.io.out(`already initialised: ${rel(ctx, dir)} (${changes.length ? changes.join('; ') : 'no changes'})`);
   else ctx.io.out(`initialised ${rel(ctx, dir)}: edit config.json, then fill the plan with \`plangraph setup takeover\` (an existing project) or \`plangraph ingest plan PLAN\` (a plan document), then \`plangraph maintain build\``);
   if (docsLine) ctx.io.out(`added ${oneLine(docsLine, 200)} to .gitignore`); // the repository root one; docs.out is config text: one sanitized line
+  if (block) {
+    if (block.action !== 'unchanged') writeState(ctx, block.file, block.text);
+    ctx.io.out(block.action === 'created' ? `wrote the plangraph block to ${block.label} (new file)` : block.action === 'appended' ? `wrote the plangraph block to ${block.label} (added at the end; the other lines are unchanged)` : block.action === 'updated' ? `updated the plangraph block in ${block.label}` : `${block.label} already has the current plangraph block (no changes)`);
+    return 0;
+  }
+  if (local) return 0;
   // Print-only: plangraph never writes a repo's CLAUDE.md. Shown until a CLAUDE.md carries the steer.
-  if (!claudeSteer(ctx).steered) ctx.io.outBlock(["suggested lines for this repo's CLAUDE.md (printed only, nothing written):", ...claudeSnippet(rel(ctx, dir))]);
+  if (!claudeSteer(ctx).steered) {
+    ctx.io.outBlock(["suggested lines for this repo's CLAUDE.md (printed only, nothing written):", ...claudeSnippet(rel(ctx, dir))]);
+    if (!hasAgentsBlock(ctx.root)) ctx.io.out('to write the steer into AGENTS.md, run `plangraph setup init --agents`');
+  }
   return 0;
 }
 
@@ -330,12 +414,11 @@ async function doctor(ctx: Ctx, args: Args<{ fix?: boolean; alias?: string; cons
   }
   const f = S.readFormat(ctx.dir);
   ctx.config(); // a bad config.json is refused (exit 2) exactly as by every reader, after the data-format check
-  out(fs.existsSync(ctx.dir) ? `data format v${f.format_version}; tool supports v${S.FORMAT_VERSION}` : 'no plan directory yet (run plangraph setup init)');
+  out(fs.existsSync(ctx.dir) ? `data format v${f.format_version}; tool supports v${S.FORMAT_VERSION}` : 'no graph directory yet (run plangraph setup init)');
   try { S.checkFormat(ctx.dir); } catch (e) {
     if (!(e instanceof S.FormatError)) throw e;
-    if (e.code === 'PRE_1_0') { out(S.PRE_1_0_MESSAGE); bad++; } // the one-line refusal every other command prints, and the exit code of a problem
+    out(e.message); bad++; // the refusal every other command prints, and the exit code of a problem
   }
-  if (fs.existsSync(ctx.dir) && f.format_version < S.FORMAT_VERSION && !bad) bad++; // the data format is behind the tool: the first line says so, and so does the exit code (a pre-1.0 directory was counted above)
   const idx = trackedIndex(ctx);
   if (idx) { out(`tracked index: ${idx} is committed; untrack it with \`git rm --cached ${idx}\``); bad++; }
   doctorSidecars(ctx);
@@ -363,7 +446,7 @@ async function doctorGraph(ctx: Ctx): Promise<void> {
   if (r.violations.length) out(`graph integrity: ${r.violations.length} violation${r.violations.length === 1 ? '' : 's'}; run \`plangraph check\` to list them`);
   if (r.files.ext) out(`ext ignored ${r.files.ext}`);
   const cfg = ctx.config();
-  listMore(out, r.files.capacity.filter((c) => c.sp !== capOf(cfg, c.person)).map((c) => `warning: capacity.jsonl: ${oneLine(c.person, 60)} sprint ${c.sprint} has ${c.sp} sp but config.json caps say ${capOf(cfg, c.person)}`), 5, (l) => l);
+  listMore(out, r.files.capacity.filter((c) => c.sp > capOf(cfg, c.person)).map((c) => `warning: capacity.jsonl: ${oneLine(c.person, 60)} sprint ${c.sprint} has ${c.sp} sp, above the configured cap of ${capOf(cfg, c.person)}: a row only lowers a cap, so it changes nothing`), 5, (l) => l);
 }
 // Jira status line, info only (never changes the exit code, no network, no process, no secret read or printed): says whether `plangraph ingest jira pull`
 // is set up, so nobody has to guess. The Atlassian connector (MCP) is separate: `plangraph` never uses it, `plangraph setup doctor --integrations` cannot see it.
@@ -379,8 +462,12 @@ function doctorJira(ctx: Ctx): void {
   const set = (k: string) => String(env[k] || '').trim() !== '';
   if (t.aliasProblem) out(`warning: ${oneLine(t.aliasProblem, 300)}; \`plangraph ingest jira pull\` refuses it`);
   const src = sourceLine(t); if (src !== null) out(oneLine(src, 700));
-  const old = legacyLine(t); if (old !== null) out(old);
-  out('info: Optional hardening, measured: a deny rule and a sandbox write block for the plangraph config directory (see docs/JIRA.md, "Optional hardening, measured"); a token in the environment stays readable by an agent'); // one fixed line, no path, no secret
+  { // the sandbox rule of `setup harden` is the control for the trust file; the consent hook is a courtesy prompt
+    const applied = hardenApplied(ctx);
+    if (applied === true) out('info: trust file: sandbox-protected by setup harden; a token in the environment stays readable by an agent');
+    else if (applied === false) out('warning: trust file: not sandbox-protected: the consent hook cannot stop every way to write the trust file, the sandbox rule can; run plangraph setup harden --apply (docs/JIRA.md, "Optional hardening, measured"); a token in the environment stays readable by an agent');
+    else out('info: Optional hardening, measured: a deny rule and a sandbox write block for the plangraph config directory (see docs/JIRA.md, "Optional hardening, measured"); a token in the environment stays readable by an agent');
+  }
   if (!j.jql && !j.cloud_id && !j.base_url) { out('jira: not configured (config.json "jira" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it'); return; }
   const tag = tenant ? siteTag(tenant) : '';
   let cred: string;
@@ -420,7 +507,7 @@ const listMore = (out: (line: string) => void, found: string[], max: number, lin
 async function doctorWarnings(ctx: Ctx): Promise<void> {
   const out = ctx.io.out, DIR = ctx.dir, ROOT = ctx.root;
   // Files the readers skip (a conflict marker, a bad line, a misplaced or duplicate node file): counted, listed by `plangraph check`.
-  try { const n = (await import('../../lib/store2/check.ts')).problemFiles(DIR); if (n) out(`warning: store: ${n} problem files (run plangraph check)`); } catch { /* no plan directory yet */ }
+  try { const n = (await import('../../lib/store2/check.ts')).problemFiles(DIR); if (n) out(`warning: store: ${n} problem files (run plangraph check)`); } catch { /* no graph directory yet */ }
   const strays: string[] = [];
   for (const d of [ROOT, path.join(ROOT, 'docs'), path.join(ROOT, '.claude')]) {
     try { for (const n of fs.readdirSync(d).sort()) if (n.endsWith('.original.md') && fs.lstatSync(path.join(d, n)).isFile()) strays.push(path.relative(ROOT, path.join(d, n))); } catch { /* absent */ }
@@ -441,15 +528,17 @@ async function doctorWarnings(ctx: Ctx): Promise<void> {
       if (seen !== null) { const { cardLineText } = await import('./queries.ts'); if (seen !== await cardLineText(ctx)) out('info: OpenWolf STATUS.md mentions an older plangraph line: run /handoff'); }
     } catch { /* no plan data or an unreadable file: nothing to compare */ }
   }
+  { const { pluginOptionsLine } = await import('../../lib/integrations/plugin-options.ts'), po = pluginOptionsLine(ctx.env.HOME || os.homedir()); if (po) out(po); } // what settings.json stores for mcp, card and prompt_hook
+  { const { automationLines } = await import('./doctor-automation.ts'); for (const l of await automationLines(ctx)) out(l); }
   const cs = claudeSteer(ctx); if (cs.exists && !cs.steered) out('info: CLAUDE.md does not steer plan questions to plangraph: `plangraph setup init` prints a 3-line snippet to add (nothing is written)');
 }
 
 const B = { type: 'boolean' };
 export const commands: CommandMap = {
-  whatif: { run: whatif, positionals: [0, 1], writes: 'index', options: { to: { type: 'string' }, sprint: { type: 'integer' }, earlier: B, 'owner-change': B, slip: B, strict: B, 'apply-plan': B, write: B, relieve: { type: 'string' }, find: B }, summary: 'dry run of one reassignment or move (exit 1 when unsafe); --apply-plan [--write] repairs; --relieve NAME --sprint N: fewest moves to get under cap; KEY --find: every valid slot, ranked (both read-only)' },
-  'maintain schedule': { run: scheduleLoad, positionals: [0, 2], writes: 'index', summary: 'FILE PREV: keep the current plan under the archive name PREV and load the schedule FILE into the index' },
+  whatif: { run: whatif, positionals: [0, 1], writes: 'index', options: { to: { type: 'string' }, sprint: { type: 'integer', words: ['current'] }, earlier: B, 'owner-change': B, slip: B, strict: B, 'apply-plan': B, write: B, relieve: { type: 'string' }, find: B, reason: { type: 'string', missing: '--reason needs a text of one line' }, by: { type: 'string', missing: '--by needs a person id (a-z 0-9 _ -)' } }, summary: 'dry run of one reassignment or move (exit 1 when unsafe); --apply-plan [--write] repairs; --relieve NAME --sprint N: fewest moves to get under cap; KEY --find: every valid slot, ranked (both read-only)' },
+  'maintain schedule': { run: scheduleLoad as never, positionals: [0, 2], writes: 'text', guard: 'strict', options: { meta: { type: 'string' }, reason: { type: 'string', missing: '--reason needs a text of one line' }, by: { type: 'string', missing: '--by needs a person id (a-z 0-9 _ -)' } }, summary: 'FILE PREV [--meta FILE] [--reason TEXT]: verify the schedule FILE (handoff, placement, partial meta), keep the current plan under the archive name PREV, load FILE, save the text, print what moved' },
   'maintain export': { run: exportText as never, positionals: [0, 0], writes: 'text', guard: 'strict', options: { 'dry-run': B }, summary: 'index -> canonical text (stable order, diffable); --dry-run counts the rows each kind would rewrite and writes nothing' },
   'maintain build': { run: build, positionals: [0, 0], writes: 'index', summary: 'text -> index (atomic; stores the source fingerprint)' },
-  'setup init': { run: init, positionals: [0, 0], writes: 'text', guard: 'none', summary: 'create the plan directory, config, generic learnings and the entity-layout stamp' },
+  'setup init': { run: init as never, positionals: [0, 1], options: { agents: B }, writes: 'text', guard: 'none', summary: '[--agents [FILE]]: create the graph directory, config, generic learnings and the entity-layout stamp; --agents also writes the plan-question steer into AGENTS.md (or FILE) between plangraph markers' },
   doctor: { run: doctor, positionals: [0, 0], guard: 'none', options: { fix: B, alias: { type: 'string' }, consent: { type: 'string' } }, summary: 'data format, node and solver runtime checks (exit 1 on a problem)' },
 };

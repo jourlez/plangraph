@@ -3,10 +3,10 @@
 // `<account home>/.claude/settings.json` (the fixed-home rule of lib/fetch/trust.ts configRoot: no environment variable and no repository moves it),
 // after the consent gate of `setup trust` (src/commands/shared.ts consentGate; the token binds `harden settings` and the folder), with a backup
 // `settings.json.plangraph-backup` of the old bytes, an atomic 0600 write, and a refusal of a symlink or a file owned by another user
-// (lib/consent/harden.ts applySettings). It writes no plan data and reads no plan directory.
+// (lib/consent/harden.ts applySettings). It writes no plan data and reads no graph directory.
 import path from 'node:path';
 import { accountHome, configRoot } from '../../lib/fetch/trust.ts';
-import { applySettings, hardenBlock } from '../../lib/consent/harden.ts';
+import { applySettings, hardenBlock, isApplied } from '../../lib/consent/harden.ts';
 import { consentAction } from '../../lib/consent/token.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { consentGate, usage } from './shared.ts';
@@ -24,6 +24,12 @@ function targets(ctx: Ctx): { settingsFile: string; configDir: string } {
   return { settingsFile: path.join(home, '.claude', 'settings.json'), configDir: path.resolve(root.dir) };
 }
 
+/** Does the user's settings file hold the sandbox rule of `setup harden` (the same file and block `--apply` uses)? null when the account home or the config directory is not usable, so nothing can be said. */
+export function hardenApplied(ctx: Ctx): boolean | null {
+  let t: ReturnType<typeof targets>;
+  try { t = targets(ctx); } catch { return null; }
+  return isApplied(t.settingsFile, hardenBlock(t.configDir, t.settingsFile));
+}
 function hardenCmd(ctx: Ctx, args: Args<Values>): number {
   const v = args.values, out = ctx.io.out;
   if (v.consent !== undefined && v.apply !== true) throw usage('setup harden: --consent belongs to --apply');

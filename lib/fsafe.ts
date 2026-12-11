@@ -34,7 +34,7 @@ export function assertInside(root: string, target: string): SafePath {
   return real as SafePath; // confinement to root was checked on the line above
 }
 
-// Absolute plan directory for dir under root. Rejects absolute dirs and anything escaping root
+// Absolute graph directory for dir under root. Accepts an absolute dir that lies inside root; rejects anything escaping root
 // (lexically or through a symlink). Returns the LEXICAL absolute path, not the real one: confinement is only enforced later, and only when
 // the caller passes { root } to writeAtomicSafe (which re-checks with assertInside at write time). Resolving here is advisory.
 // The name also reaches hook output and printed lines, so a control character,
@@ -42,12 +42,15 @@ export function assertInside(root: string, target: string): SafePath {
 // BAD_DIR_NAME; the message never echoes the name.
 const BAD_DIR_CHARS = /[\u0000- \u007F-\u009F\s*?[\]\\!#"]/u;
 export function resolveBrainDir(root: string, dir: string): SafePath {
-  if (BAD_DIR_CHARS.test(String(dir))) throw fail('BAD_DIR_NAME', 'plan directory name has a character that is not allowed (whitespace, control characters and * ? [ ] \\ ! # " are refused)');
-  const bad = () => outside(`plan directory is outside the repository: ${String(dir).slice(0, 80)}`);
-  if (path.isAbsolute(dir)) throw bad();
-  const abs = path.resolve(root, dir);
-  const rel = path.relative(path.resolve(root), abs);
-  if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) throw bad();
+  if (BAD_DIR_CHARS.test(String(dir))) throw fail('BAD_DIR_NAME', 'graph directory name has a character that is not allowed (whitespace, control characters and * ? [ ] \\ ! # " are refused)');
+  const bad = () => outside(`graph directory is outside the repository: ${String(dir).slice(0, 80)}`);
+  const under = (a: string, r: string): boolean => { const rel = path.relative(r, a); return !(rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)); };
+  let abs = path.resolve(root, dir); // an absolute `dir` stays itself; a relative one is read from the root
+  if (!under(abs, path.resolve(root))) { // an absolute path that spells the root by its real path (/private/var on macOS) is the same place
+    let real: string | null = null; try { real = fs.realpathSync(root); } catch { /* the root is gone: refused below */ }
+    if (!path.isAbsolute(dir) || real === null || !under(abs, real)) throw bad();
+    abs = path.join(path.resolve(root), path.relative(real, abs));
+  }
   try { assertInside(root, abs); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'OUTSIDE_REPO') throw bad(); throw e; } // whatever was thrown: read its code
   return abs as SafePath; // lexical path checked against root above
 }

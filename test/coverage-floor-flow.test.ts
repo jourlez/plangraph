@@ -123,19 +123,13 @@ test('flow actions lists tracker operations in a fence, caps them so the fence a
   assert.equal(f.out.some((l) => l.startsWith('omitted')), false);
 });
 
-test('flow actions with nothing to do says so, and an older index contributes no tracker observations', async () => {
+test('flow actions with nothing to do says so, and a tracker observation of a plan task gives a link action', async () => {
   const f = flowFixture({ plan: planOf(['T-1']) });
   assert.equal(await run(f, flow, 'flow', ['actions']), 0);
   assert.deepEqual(f.out, ['no tracker action']);
   const g = flowFixture({ plan: planOf(spKeys(1)), obs: [{ sys: 'jira:acme', xid: 'P-1', fields: { task: 'sp:t000' } }] });
   await run(g, flow, 'flow', ['actions']);
   assert.ok(g.out.some((l) => l.startsWith('link jira:acme sp:t000')), g.out.join('\n'));
-  const h = flowFixture({ plan: planOf(spKeys(1)), obs: [{ sys: 'jira:acme', xid: 'P-1', fields: { task: 'sp:t000' } }] });
-  const db = (h.ctx as { db: () => Record<string, unknown> }).db;
-  (h.ctx as { db: () => unknown }).db = () => ({ ...db(), older: true });
-  await run(h, flow, 'flow', ['actions']);
-  assert.ok(h.out.some((l) => l.startsWith('create_ticket jira sp:t000')), h.out.join('\n'));
-  assert.equal(h.out.some((l) => l.startsWith('link ')), false);
 });
 
 // The command's lines go through the CLI's 40-line output bound (src/cli.ts render): the omitted line must survive it.

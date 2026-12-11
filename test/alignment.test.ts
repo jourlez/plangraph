@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { registry, resolveCommand } from '../src/registry.ts';
 import { TOOLS, toolArgv } from '../src/mcp.ts';
@@ -68,7 +69,7 @@ test('every command a hook runs is a registered command', () => {
     assert.ok(resolveCommand(registry, argv), `hook runs ${argv.join(' ')}`);
     seen++;
   }
-  assert.equal(seen, 3);
+  assert.equal(seen, 8);
 });
 
 test('every command a skill names is a registered command, and every skill allowed-tools pattern too', () => {
@@ -89,6 +90,11 @@ test('every registered command is used by a skill, a hook, a workflow or the CLI
   // plumbing the owner or CI runs by hand, listed so an unused command cannot hide: each needs a reason
   const BY_HAND = new Map<string, string>([
     ['explain', 'help'], ['scenario', 'owner compares capacity scenarios'], ['setup uninstall', 'owner removes plangraph'], ['setup githooks', 'owner installs git hooks'], ['setup trust', 'owner allows a tracker target'], ['setup harden', 'owner hardens the Claude Code settings'], ['setup connect', 'owner connects a tracker'],
+    ['record rename', 'owner renames a ticket or a plan'],
+    ['record node', 'owner or agent records a client, milestone or risk'],
+    ['record sprint', 'owner records a sprint state or its dates when no tracker does'],
+    ['record drop', 'owner removes scope: a ticket or an epic'],
+    ['record capacity', 'owner records time off or a partial sprint for a person'],
     ['maintain compact', 'CI on the default branch'], ['maintain fmt', 'owner normalizes files'], ['maintain resolve', 'git merge conflicts in plan files'],
     ['maintain export', 'owner saves the index as text'], ['maintain schedule', 'owner or the plan skill loads a solved schedule'],
     ['record schedule tracker', 'owner builds the schedule from linked tracker tickets'], ['maintain refresh', 'the card hook and githooks'], ['maintain hook', 'UserPromptSubmit hook'], ['maintain card', 'SessionStart hook'],
@@ -123,4 +129,38 @@ test('no two skill descriptions share a six-word phrase', () => {
 test('the explain listing names every registered command once and no removed name', () => {
   const removed = ['flow-done', 'flow-claim', 'flow-progress', 'flow-link', 'docs-build', 'identity-map', 'jira-pull', 'jira-import', 'jira-text', 'sp-ingest', 'sp-link', 'sync-fetch', 'schedule-load', 'githooks-install', 'refs-update', 'hook-prompt', 'graph-materialize', 'neighbors', 'simulate', 'whatif'];
   for (const r of removed) assert.ok(!registry.has(r), `${r} is still registered`);
+});
+
+// ---- launch audit, Task 33: the flags in the skills exist, and the two new procedures are present ----
+import { commandFlagProblems } from './helpers/command-flags.ts';
+
+const walkMd = (d: string): string[] => fs.readdirSync(path.join(root, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walkMd(`${d}/${e.name}`) : e.name.endsWith('.md') ? [`${d}/${e.name}`] : []));
+
+test('every --flag a skill file names is an option of the command it follows', () => {
+  assert.deepEqual(walkMd('skills').flatMap((f) => commandFlagProblems(read(f), f)), []);
+});
+
+test('the scope-change and sprint-review procedures exist, name the commands of the contract, keep their stops and are pointed to from the skills', () => {
+  const sc = read('skills/plan/references/scope-change.md'), sr = read('skills/report/references/sprint-review.md');
+  for (const c of ['plangraph status --versions', 'plangraph ingest plan FILE --was OLDPATH', 'plangraph ingest plan FILE --renumber MAP.json', 'plangraph record rename OLD NEW --dry-run', 'plangraph record drop KEY --reason', 'plangraph record drop KEY --undo', 'plangraph record capacity PERSON --sprint N-M --cap 0', 'plangraph scenario --without PERSON', 'plangraph-solve-run --out schedule.json', 'plangraph check --independent schedule.json', 'plangraph maintain schedule schedule.json PREV --meta schedule.json.meta.json --reason', 'plangraph status --changes --plain', 'plangraph status --changes --tracker', 'plangraph status --changes --since PREV', 'plangraph forecast --velocity LO,HI']) assert.ok(sc.includes(c), `scope-change.md lacks ${c}`);
+  assert.match(sc, /Ask the owner before step 5/);
+  assert.match(sc, /never writes to Jira/);
+  for (const c of ['plangraph status --sprint current --review', 'plangraph status --changes --since DATE', 'plangraph forecast', 'plangraph docs report --audience client --out DIR', 'plangraph record history --write', 'plangraph record sprint N --state closed']) assert.ok(sr.includes(c), `sprint-review.md lacks ${c}`);
+  assert.match(sr, /committed unknown/);
+  assert.ok(read('skills/plan/SKILL.md').includes('`references/scope-change.md`'));
+  assert.ok(read('skills/report/SKILL.md').includes('`references/sprint-review.md`'));
+  assert.ok(read('skills/ask/SKILL.md').includes('plangraph status --versions') && read('skills/ask/SKILL.md').includes('`plan` skill') && read('skills/ask/SKILL.md').includes('`report` skill'));
+});
+
+// ---- the documents name only options that exist, and the measured size they quote is today's ----
+test('every --flag a README or docs command line names is an option of that command', () => {
+  const files = ['README.md', 'SECURITY.md', 'CONTRIBUTING.md', ...fs.readdirSync(path.join(root, 'docs')).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`)];
+  assert.deepEqual(files.flatMap((f) => commandFlagProblems(read(f), f)), []);
+});
+
+test('docs/TOKENS.md and docs/LAUNCH.md quote the byte size of `plangraph explain` as measured today', () => {
+  const r = spawnSync(process.execPath, [path.join(root, 'bin/plangraph'), 'explain'], { encoding: 'utf8', env: { ...process.env, PLANGRAPH_DIR: '' } });
+  assert.equal(r.status, 0, r.stderr);
+  const bytes = Buffer.byteLength(r.stdout.trimEnd()).toLocaleString('en-US'); // the number test/bench-tokens.ts measures: no final newline
+  for (const f of ['docs/TOKENS.md', 'docs/LAUNCH.md']) assert.ok(read(f).includes(`\`plangraph explain\` prints ${bytes} bytes`), `${f} must say "\`plangraph explain\` prints ${bytes} bytes"`);
 });

@@ -35,5 +35,5 @@ test('each of the three variables switches the server on, and no other value doe
 
 test('mcp/servers.json passes the plugin option under its own name and does not set PLANGRAPH_MCP', () => {
   const s = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'mcp', 'servers.json'), 'utf8')).mcpServers.plangraph;
-  assert.deepEqual(s.env, { PLANGRAPH_MCP_OPTION: '${user_config.mcp}' });
+  assert.deepEqual(s.env, { PLANGRAPH_MCP_OPTION: '${user_config.mcp}', PLANGRAPH_PROJECT_DIR: '${CLAUDE_PROJECT_DIR}' });
 });

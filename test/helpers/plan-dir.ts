@@ -11,7 +11,7 @@ import type { GenPlan } from '../fixtures/gen.ts';
 /** Extra kinds to write beside the genPlan ones (people, sprints, epics, repos, capacity, links, xrefs, findings, ...). */
 export type Extras = Partial<Record<Kind, readonly Row[]>>;
 
-/** Converts old-layout plan files under the plan directory `dir` (what a fixture writes inline) into entity files and stamps format.json as init
+/** Converts old-layout plan files under the graph directory `dir` (what a fixture writes inline) into entity files and stamps format.json as init
  * does; the old file is removed. A directory that holds no old file is only stamped, so the call is safe to repeat. */
 /** The fixtures' run files are named by a fixed clock (SOURCE_DATE_EPOCH of the CLI fixtures, 2026-11-22), never by the real date. */
 const FIXTURE_NOW = new Date(1795305600 * 1000);
@@ -49,12 +49,14 @@ export function normalizeGolden(text: string): string {
     .replace(/\bplangraph [0-9a-f]{8} \|/g, 'plangraph <FP> |')
     .replace(/ violations @[0-9a-f]{8}\b/g, ' violations @<FP>')
     .replace(/(stale vs \S+ \(|updated for \d+ tickets at |"audited_at":")[0-9a-f]{7}\b/g, '$1<SHA7>') // the commit of the fixture holds the plan files, so its short sha depends on the layout
+    .replace(/(<\\?untrusted(?: src=\\?"[^"\\]*\\?")? n=\\?")[0-9a-f]{8}(\\?")/g, '$1<N>$2') // the fence nonce is random per process
     .replace(/\b(?:tickets|edges|schedule|refs|evidence|findings|open-items|learnings|people|sprints|epics|repos|capacity|links|xrefs)\.jsonl\b/g, '<FILE>');
 }
 
 /** Test files that mention old-layout names only as text or in memory, or that test the raw JSONL readers and canonical-text functions that remain
- * (lib/jsonl.ts, lib/store.ts), or that author the solver's own v1-shaped input directory: no plan directory is authored, so there is nothing to adopt. */
+ * (lib/jsonl.ts, lib/store.ts), or that author the solver's own v1-shaped input directory: no graph directory is authored, so there is nothing to adopt. */
 export const TEXT_ONLY: readonly string[] = [
+  'solver-stability.test.ts', // writes the JSONL text the solver reads through --jsonl-dir: the solver's input format, not a graph directory
   'run-clock.test.ts', // calls adoptOldLayout itself, with an explicit clock: the clock is what it tests
   'glob-linear.test.ts', // in-memory validators['repos.jsonl'] calls, no plan files
   'assure-regressions.test.ts', // canonical-text functions of lib/store.ts, in memory
@@ -66,7 +68,7 @@ export const TEXT_ONLY: readonly string[] = [
   'store.test.ts', // canonical text, locks and format.json of lib/store.ts
   'toctou-race.test.ts', // the index build's own temp-name rules, on a world it builds through the CLI
   'schema.test.ts', // the raw readers readJsonl and readRecords on raw files
-  'solver-trust.test.ts', // these write the solver's own input directory (v1-shaped JSONL for --jsonl-dir), not a plan directory
+  'solver-trust.test.ts', // these write the solver's own input directory (v1-shaped JSONL for --jsonl-dir), not a graph directory
   'solver.test.ts',
   'whatif-repair.test.ts',
   'evals-bashwrite.test.ts',

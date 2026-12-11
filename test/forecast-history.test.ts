@@ -128,7 +128,7 @@ test('flow done events feed history: a task counts in the completed sprint whose
   assert.match(f.run('forecast').stdout, /3 completed sprint\(s\) can be derived: run plangraph record history --write/);
   const w = f.run('record', 'history', '--write'); assert.equal(w.status, 0, w.stderr);
   assert.deepEqual(lines(f.read('history.jsonl')).map((r) => [r.sprint, r.planned, r.done, r.source]), [[1, 9, 6, 'flow'], [2, 9, 9, 'flow'], [3, 6, 3, 'flow']]);
-  assert.match(f.run('forecast').stdout, /REFUSED n=3/);
+  assert.match(f.run('forecast').stdout, /LOW-CONFIDENCE n=3\b/);
 });
 
 test('a completed sprint in which no task was closed gets no row: nothing says what it delivered, so it is not a sprint that delivered 0', () => {
@@ -139,7 +139,7 @@ test('a completed sprint in which no task was closed gets no row: nothing says w
   assert.match(r.stdout, /^S2: skipped, no task was closed with flow done in it$/m); assert.match(r.stdout, /^S3: skipped, no task was closed with flow done in it$/m);
   assert.equal(f.run('record', 'history', '--write').status, 0);
   assert.deepEqual(lines(f.read('history.jsonl')).map((x) => [x.sprint, x.planned, x.done, x.source]), [[1, 9, 6, 'flow']]);
-  const fc = f.run('forecast').stdout; assert.match(fc, /REFUSED n=1/); assert.doesNotMatch(fc, /can be derived/, 'the hint counts only sprints that record history would write');
+  const fc = f.run('forecast').stdout; assert.match(fc, /LOW-CONFIDENCE n=1\b/); assert.doesNotMatch(fc, /can be derived/, 'the hint counts only sprints that record history would write');
 });
 
 test('a task closed on a day no sprint covers is counted as unplaced, not guessed into a sprint', () => {

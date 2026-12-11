@@ -147,12 +147,11 @@ test('a run killed after history resumes at the next step', async () => {
 test('--from reruns from the named step; --skip leaves a step out', async () => {
   const p = project();
   await p.go({ skip: ['docs-build'] });
-  assert.ok(!fs.existsSync(path.join(p.root, 'docs', 'plangraph')));
+  // the refresh after the fetch step also writes the git-ignored live documents, so the directory may exist; the step itself is what --skip leaves out
   assert.ok(!p.state().done.includes('docs-build'));
   p.out.length = 0;
   await p.go({ from: 'docs-build' });
   assert.ok(p.state().done.includes('docs-build'));
-  assert.ok(fs.existsSync(path.join(p.root, 'docs', 'plangraph')));
 });
 
 test('with no network fetch is recorded as skipped and the rest completes', async () => {
@@ -227,7 +226,7 @@ test('the gap report is deterministic, sorted and lists the unknowns', async () 
   assert.ok((noOwners.data.at(-1) as { gaps: string[] }).gaps.includes('no CODEOWNERS'));
 });
 
-test('the run writes only inside the plan directory, cache/ and docs.out (plus the docs.out ignore line)', async () => {
+test('the run writes only inside the graph directory, cache/ and docs.out (plus the docs.out ignore line)', async () => {
   const p = project();
   const before = snapshot(p.root);
   await p.go();
@@ -386,7 +385,7 @@ test('a checkpoint with the old step list resumes and reads the decisions, regis
   assert.equal(readNodeKind(p.ctx, 'finding').length, 0);
   const f = path.join(p.dir, 'cache', 'takeover.json'), j = JSON.parse(fs.readFileSync(f, 'utf8')) as { done: string[]; steps?: string; failed: { step: string; reason: string }[] };
   delete j.steps; // an old checkpoint has no signature, and says docs is done
-  j.done = ['detect', 'scan', 'history', 'docs', 'plans', 'fetch', 'links', 'trace', 'identities', 'build', 'check', 'map', 'docs-build', 'report', 'registers-legacy'];
+  j.done = ['detect', 'scan', 'history', 'docs', 'plans', 'fetch', 'links', 'trace', 'identities', 'build', 'check', 'map', 'docs-build', 'report', 'registers-old'];
   j.failed.push({ step: 'retired-step', reason: 'x' });
   fs.writeFileSync(f, JSON.stringify(j));
   p.out.length = 0;

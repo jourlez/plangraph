@@ -17,10 +17,10 @@ import type { CommandMap } from '../registry.ts';
 
 const MAX_REPOS = 200;
 const SAFE_GIT = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']; // a hostile .git/config must not start a program
-const isRepoDir = (p: string): boolean => { try { return !fs.lstatSync(p).isSymbolicLink() && fs.lstatSync(path.join(p, '.git')).isDirectory(); } catch { return false; } };
+export const isRepoDir = (p: string): boolean => { try { return !fs.lstatSync(p).isSymbolicLink() && fs.lstatSync(path.join(p, '.git')).isDirectory(); } catch { return false; } };
 
 /** Tracked files of one repository: the allowlisted ones read from their blobs, every path for the language count. */
-function readRepo(dir: string): { files: ScanFile[]; paths: string[] } {
+export function readRepo(dir: string): { files: ScanFile[]; paths: string[] } {
   const git = makeGit(dir), files: ScanFile[] = [], paths: string[] = [];
   for (const rec of git(...SAFE_GIT, 'ls-files', '-s', '-z').split('\0')) {
     const m = /^(\d{6}) ([0-9a-f]{40}) 0\t([\s\S]+)$/.exec(rec);

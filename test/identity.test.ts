@@ -1,4 +1,4 @@
-// lib/identity.ts: proposals from observed refs, resolve, and the 0600 cache/identities.json read and write confined to the plan directory.
+// lib/identity.ts: proposals from observed refs, resolve, and the 0600 cache/identities.json read and write confined to the graph directory.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -40,7 +40,7 @@ test('write makes cache/identities.json mode 0600 with sorted keys; read returns
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(f, 'utf8')).byRef), ['a', 'b']);
   assert.deepEqual(readIdentityMap(d).byRef, { a: 'ana', b: 'ben' });
 });
-test('a path outside the plan directory is refused for read and write', () => {
+test('a path outside the graph directory is refused for read and write', () => {
   const d = tmp(), other = tmp();
   assert.throws(() => writeIdentityMap(d, emptyIdentityMap(), path.join(other, 'identities.json')), /outside/);
   assert.throws(() => readIdentityMap(d, path.join(other, 'identities.json')), /outside/);

@@ -22,7 +22,7 @@ export function buildGraphProject(ws: string, bin = path.resolve(import.meta.dir
   fs.mkdirSync(dir, { recursive: true });
   const tickets = PROJECT.tickets.map((t) => {
     const owner = PROJECT.history.find((h) => h.ticket === t.key && h.field === 'owner'), done = PROJECT.history.find((h) => h.ticket === t.key && h.field === 'status');
-    return { key: t.key, summary: [`stack=${PROJECT.stack[t.key]}`, `requirement=${PROJECT.requirement[t.key]}`, ...(owner ? [`previous_owner=${owner.from}`, `reassigned=${owner.at}`] : []), ...(done ? [`done=${done.at}`] : [])].join(' '), epic: t.epic, sp: 1, jira_status: done ? 'Done' : 'To Do', v2_owner: t.owner, v2_sprint: num(t.sprint), };
+    return { key: t.key, summary: [`stack=${PROJECT.stack[t.key]}`, `requirement=${PROJECT.requirement[t.key]}`, ...(owner ? [`previous_owner=${owner.from}`, `reassigned=${owner.at}`] : []), ...(done ? [`done=${done.at}`] : [])].join(' '), epic: t.epic, sp: 1, jira_status: done ? 'Done' : 'To Do', owner: t.owner, sprint: num(t.sprint), };
   });
   const edges = PROJECT.tickets.flatMap((t) => t.deps.map((d) => ({ consumer: t.key, producer: d, kind: 'plan_need', note: '' })));
   const schedule = PROJECT.tickets.map((t) => ({ version: 'current', key: t.key, owner: t.owner, sprint: num(t.sprint) }));

@@ -24,18 +24,18 @@ const rel = (f: string): string => path.relative(ROOT, f).split(path.sep).join('
 const NEEDS_DECISION: Readonly<Record<string, readonly string[]>> = {
   'added in 1.0, no command, hook or tool calls it (its own test does): the controller decides to wire it or delete it with the test; the pins in scripts/mutate/*.json may name it': [
     'lib/digest.ts#contextJson', 'lib/digest.ts#mapJson', 'lib/docs/regions.ts#renderMarkers', 'lib/flow/state.ts#canTransition', 'lib/flow/state.ts#mapTrackerStatus',
-    'lib/graph/repo.ts#ownersFor', 'lib/ingest/write.ts#readNodeKind', 'lib/history/parse.ts#parseLog', 'lib/ingest/adr.ts#parseAdr', 'lib/ingest/requirements.ts#parseRequirements',
+    'lib/ingest/write.ts#readNodeKind', 'lib/history/parse.ts#parseLog', 'lib/ingest/adr.ts#parseAdr', 'lib/ingest/requirements.ts#parseRequirements',
     'lib/store2/nodes.ts#deleteNode', 'lib/store2/nodes.ts#eraseNode', 'lib/store2/nodes.ts#renameNode', 'lib/store2/nodes.ts#writeNode', 'lib/store2/txn.ts#recoverTxn',
   ],
   'a fixture converter for tests (test/helpers/plan-dir.ts adoptPlanDir): it belongs under test/helpers, moving it changes the imports of four test files': ['lib/store2/adopt.ts#adoptOldLayout'],
   'older than 1.0, called by tests or by scripts/ only (backtest, forecast, solver measurement, the older Jira client, open-item helpers): delete them or accept them as library surface': [
-    'lib/backtest.ts#monteCarlo', 'lib/backtest.ts#replay', 'lib/backtest.ts#rng32', 'lib/backtest.ts#throughputOf', 'lib/forecast.ts#conformalQuantile', 'lib/forecast.ts#normCdf',
-    'lib/graph/mem.ts#bfs', 'lib/graph/mem.ts#buildAdjacency', 'lib/graph/mem.ts#criticalPath', 'lib/graph/mem.ts#shortestPath', 'lib/heuristic.ts#listSchedule',
+    'lib/backtest.ts#throughputOf', 'lib/forecast.ts#conformalQuantile', 'lib/forecast.ts#normCdf',
+    'lib/graph/mem.ts#bfs', 'lib/graph/mem.ts#buildAdjacency', 'lib/graph/mem.ts#criticalPath', 'lib/graph/mem.ts#shortestPath',
     'lib/jira/credentials.ts#getCredentials', 'lib/jira/credentials.ts#getCredentialsFor', 'lib/jira/credentials.ts#siteTag', 'lib/jira/render.ts#fetchChangelog',
     'lib/jira/snapshot.ts#parseSnapshotJsonl', 'lib/jira/snapshot.ts#snapshotToJsonl', 'lib/jira/snapshot.ts#toLegacyMap',
     'lib/openitems.ts#blocksReady', 'lib/openitems.ts#effectiveDue', 'lib/openitems.ts#overdueItems', 'lib/render.ts#outputMode',
     'lib/solver-measure.ts#dominanceWeights', 'lib/solver-measure.ts#keepVariant', 'lib/solver-measure.ts#neighborhoodWins',
-    'lib/stale.ts#fingerprintTicket', 'lib/stale.ts#normalizePlanText', 'lib/store.ts#canonText', 'lib/store.ts#showKey',
+    'lib/stale.ts#fingerprintTicket', 'lib/store.ts#canonText', 'lib/store.ts#showKey',
   ],
 };
 export const EXCEPTIONS: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(NEEDS_DECISION).flatMap(([why, names]) => names.map((n) => [n, why] as const)));

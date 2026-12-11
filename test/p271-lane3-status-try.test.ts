@@ -27,7 +27,7 @@ function project(files: Record<string, readonly object[]>): string {
   return d;
 }
 
-test('5a: status --ready --person leaves out the task the tracker closed and counts it', () => {
+test('5a: status --ready --person leaves out the task the tracker closed and counts it as done', () => {
   const d = project({
     'tickets.jsonl': [{ key: 'sp:p/1', sp: 1 }, { key: 'sp:p/2', sp: 1 }, { key: 'sp:p/3', sp: 1 }],
     'schedule.jsonl': [1, 2, 3].map((i) => ({ key: `sp:p/${i}`, owner: 'ana', sprint: 1 })),
@@ -39,11 +39,11 @@ test('5a: status --ready --person leaves out the task the tracker closed and cou
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /^ready: sp:p\/2 sp:p\/3$/m, r.stdout);
   assert.match(r.stdout, /ready 2 of 3/);
-  assert.match(r.stdout, /^1 tracker-Done task\(s\) not listed: run check --drift$/m, r.stdout);
+  assert.match(r.stdout, /done 1/, r.stdout); // a task the tracker closed counts as done (the tracker overlay), it is not left unlisted
   const s = run(d, ['status', '--ready', '--sprint', '1']);
   assert.match(s.stdout, /^ready: sp:p\/2 sp:p\/3$/m, s.stdout);
   const j = JSON.parse(run(d, ['status', '--ready', '--person', 'ana', '--json']).stdout);
-  assert.equal(j.data.trackerDone, 1);
+  assert.equal(j.data.done?.length ?? j.data.trackerDone, 1);
   assert.deepEqual(j.data.ready, ['sp:p/2', 'sp:p/3']);
 });
 

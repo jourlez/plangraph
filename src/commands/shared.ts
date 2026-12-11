@@ -20,6 +20,7 @@ import type { CapacityRow, Sprint } from '../../lib/graph/files.ts';
 import type { OpenItem } from '../../lib/openitems.ts';
 import { readIdentityMap, IDENTITY_FILE } from '../../lib/identity.ts';
 import { loadRegistry } from '../jira-tenant.ts';
+import { effectiveStatuses } from './done-source.ts';
 import { consumeConsentToken } from '../../lib/consent/token.ts';
 import { configRoot } from '../../lib/fetch/trust.ts';
 import { insideClaudeCode } from '../../lib/trustenv.ts';
@@ -28,6 +29,9 @@ import type { IdentityMap } from '../../lib/identity.ts';
 export type Dense<K, V> = Omit<Map<K, V>, 'get'> & { get(key: K): V };
 
 export { capOf } from '../../lib/model.ts';
+/** An io that drops everything: the unattended refresh, the card and the bootstrap run commands whose output nobody reads. */
+const noop = (): void => {};
+export const quietIo = (): Ctx['io'] => ({ out: noop, err: noop, raw: noop, outBlock: noop, data: noop });
 export const SEED = path.join(import.meta.dirname, '../../seed/learnings.seed.jsonl');
 export const CUR = "version='current'";
 export const KEY_RE = /^[A-Z][A-Z0-9]*-\d+$/;
@@ -86,7 +90,7 @@ export const dataText = (s: unknown, max = 200): string => errText(String(s ?? '
 /** The first `max` distinct non-null commands. */
 export const nextList = (cmds: Array<string | null | undefined>, max = 3): string[] => [...new Set((cmds.filter(Boolean) as string[]))].slice(0, max); // filter(Boolean) dropped null and undefined
 
-/** No plan directory: exit 2 with `try: plangraph setup init` (src/errors.ts NO_PLANGRAPH). Throws when ctx.dir is not a directory. */
+/** No graph directory: exit 2 with `try: plangraph setup init` (src/errors.ts NO_PLANGRAPH). Throws when ctx.dir is not a directory. */
 export function needBrain(ctx: Ctx): void {
   let ok = false; try { ok = fs.statSync(ctx.dir).isDirectory(); } catch { /* missing */ }
   if (!ok) throw new PlangraphError('NO_PLANGRAPH', NO_PLANGRAPH_MESSAGE);
@@ -179,7 +183,8 @@ export function readJiraInput(file: string, max: number, what = 'input file'): u
 /** The query model read from the index, so schedule-load and whatif --write changes are respected. */
 export function modelFromDb(ctx: Ctx): Model {
   const d = ctx.db();
-  return buildModel({ tickets: d.all('SELECT * FROM ticket') as Ticket[], edges: d.all('SELECT * FROM edge') as Edge[], schedule: d.all('SELECT * FROM schedule') as ScheduleRow[], config: ctx.config(), findings: d.all('SELECT * FROM finding') as PlanRecord[], evidence: d.all('SELECT * FROM evidence') as PlanRecord[], learnings: d.all('SELECT * FROM learning') as PlanRecord[], capacity: d.older ? [] : d.all('SELECT person, sprint, sp FROM capacity') as CapacityRow[], sprints: d.older ? [] : d.all('SELECT * FROM sprint') as Sprint[] }); // an index built by 0.3.0 has no capacity table (it opens stale and answers v1 questions) // index rows: the records build wrote, one column each
+  const eff = effectiveStatuses(ctx), tickets = (d.all('SELECT * FROM ticket') as Ticket[]).map((t) => { const e = eff.get(t.key); return e !== undefined && e.status !== t.jira_status ? { ...t, jira_status: e.status } : t; }); // the one definition of done (lib/done.ts): every reader of the model sees the effective status
+  return buildModel({ tickets, edges: d.all('SELECT * FROM edge') as Edge[], schedule: d.all('SELECT * FROM schedule') as ScheduleRow[], config: ctx.config(), findings: d.all('SELECT * FROM finding') as PlanRecord[], evidence: d.all('SELECT * FROM evidence') as PlanRecord[], learnings: d.all('SELECT * FROM learning') as PlanRecord[], capacity: d.all('SELECT person, sprint, sp FROM capacity') as CapacityRow[], sprints: d.all('SELECT * FROM sprint') as Sprint[] }); // an index built by 0.3.0 has no capacity table (it opens stale and answers v1 questions) // index rows: the records build wrote, one column each
 }
 
 /** open-items.jsonl (capped read; absent -> no items). */
@@ -189,7 +194,7 @@ export async function readItems(ctx: Ctx) {
   return { OI, items: text !== null ? OI.parseItems(text) as OpenItem[] : [] }; // a symlink is refused, as in build (also one swapped in); the open-items.jsonl validator makes key and kind strings, owner a string or absent and status a non-empty string; the other OpenItem fields are unchecked (pre-existing)
 }
 
-/** A Jira snapshot file: .jsonl (current format) or the legacy JSON map. */
+/** A Jira snapshot file: .jsonl or a JSON map of key to issue. */
 export async function loadJiraSnap(file: string): Promise<Record<string, LegacyIssue>> {
   if (/\.jsonl$/.test(file)) {
     let text: string;
@@ -198,10 +203,10 @@ export async function loadJiraSnap(file: string): Promise<Record<string, LegacyI
       if (!(e instanceof Error) || e.name !== 'JiraError' || (e as Error & { code: string }).code !== 'bad_snapshot') throw e;
       // the fetch cache (one observation per line, no schema line) is the file people mistake for a snapshot
       const cache = /^\{"sys":"[^"]*","xid":"/.test(text);
-      throw dataError(`${oneLine(path.basename(file), 80)} is not a Jira snapshot${cache ? ' (it is the fetch cache, which has no schema line)' : ''}`, 'pass the file `plangraph ingest jira pull` wrote (--out FILE)');
+      throw dataError(`${oneLine(path.basename(file), 80)} is not a Jira snapshot${cache ? ' (it is the fetch cache, which has no schema line)' : ''}`, cache ? 'the cache is not a snapshot: `plangraph record fingerprints --from-cache`' : 'pass the file `plangraph ingest jira pull` wrote (--out FILE)');
     }
   }
-  return readJsonInput(file, 'Jira snapshot') as Record<string, LegacyIssue>; // the legacy JSON map: unchecked (pre-existing), as bin/plangraph read it
+  return readJsonInput(file, 'Jira snapshot') as Record<string, LegacyIssue>; // the JSON map: unchecked
 }
 
 /** A library error with a fixed vocabulary (JiraError) becomes a typed PlangraphError: credentials, config and network are ENV (3),

@@ -12,6 +12,7 @@ import { trackerDoneOpen } from './sync.ts';
 import { fenceBlock, usage, verbose, needBrain } from './shared.ts';
 import { loadFlow, resolveTask } from './flow-util.ts';
 import type { Repo } from '../../lib/graph/files.ts';
+import type { Model } from '../../lib/model.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -23,6 +24,21 @@ const SHOWN = 40;
 const fits = (n: number, room: number): number => (n <= room ? n : room - 1);
 type V = { for?: string; by?: string; limit?: number; req?: string };
 
+/** Sorted keys of the tasks that can start now: not closed, not a plan epic, not closed by the tracker (`tdone`), and whose derived flow state is `ready`. `flow next` and the MCP `flow` tool read it. */
+export function readyKeys(model: Model, events: Parameters<typeof deriveAll>[1], tdone: ReadonlySet<string>, now: Date): string[] {
+  const epics = planEpics(model), keys = [...model.tickets.keys()].filter((k) => !isClosed(model, k) && !epics.has(k) && !tdone.has(k)).sort(cmp); // a plan epic groups tasks and is never work
+  const st = deriveAll(keys, events, depsFromModel(model), { now });
+  return keys.filter((k) => st.get(k)?.state === 'ready');
+}
+
+/** The counts `flow next` is built from, for the session card: tasks done, tasks that can start now, tasks that cannot yet (the same predicate as `next`, so the two never disagree). */
+export async function workCounts(ctx: Ctx): Promise<{ done: number; ready: number; waiting: number }> {
+  const { model, extras } = loadFlow(ctx), tdone = await trackerDoneOpen(ctx), epics = planEpics(model);
+  const tasks = [...model.tickets.keys()].filter((k) => !epics.has(k)).sort(cmp), open = tasks.filter((k) => !isClosed(model, k) && !tdone.has(k));
+  const st = deriveAll(open, extras.events, depsFromModel(model), { now: ctx.now() }), ready = open.filter((k) => st.get(k)?.state === 'ready').length;
+  return { done: tasks.length - open.length, ready, waiting: open.length - ready };
+}
+
 async function next(ctx: Ctx, args: Args<V>): Promise<number> {
   const { model, extras } = loadFlow(ctx), by = args.values.by, me = by ?? args.values.for, limit = args.values.limit ?? (verbose(args) ? 200 : 20); // -v alone lifts the default 20 to the 200 maximum; an explicit --limit wins; --by lists only that person's tasks; --for lists theirs first, then the others'
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw usage('--limit must be a whole number from 1 to 200');
@@ -32,9 +48,7 @@ async function next(ctx: Ctx, args: Args<V>): Promise<number> {
     return 1;
   }
   const tdone = await trackerDoneOpen(ctx); // the tracker closed it while the plan has it open (check --drift): not work to offer
-  const epics = planEpics(model), keys = [...model.tickets.keys()].filter((k) => !isClosed(model, k) && !epics.has(k) && !tdone.has(k)).sort(cmp); // a plan epic groups tasks and is never work
-  const st = deriveAll(keys, extras.events, depsFromModel(model), { now: ctx.now() });
-  const rows = keys.filter((k) => st.get(k)?.state === 'ready').map((k) => ({ k, owner: String(model.sched.get(k)?.owner ?? ''), sprint: Number(model.sched.get(k)?.sprint ?? 1e9), t: model.tickets.get(k)?.summary ?? '' }));
+  const rows = readyKeys(model, extras.events, new Set(tdone.keys()), ctx.now()).map((k) => ({ k, owner: String(model.sched.get(k)?.owner ?? ''), sprint: Number(model.sched.get(k)?.sprint ?? 1e9), t: model.tickets.get(k)?.summary ?? '' }));
   rows.sort((a, b) => Number(Boolean(me) && b.owner === me) - Number(Boolean(me) && a.owner === me) || a.sprint - b.sprint || cmp(a.k, b.k));
   if (by !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => r.owner === by));
   const want = Math.min(limit, rows.length), cap = verbose(args) ? want : fits(want, SHOWN), shown = rows.slice(0, cap); // without -v the CLI prints 40 lines: the cap is applied here so the omitted line is the one that stays
@@ -89,7 +103,7 @@ function status(ctx: Ctx, args: Args<V>): number {
 function acts(ctx: Ctx, args: Args): number {
   const { model, extras } = loadFlow(ctx);
   const db = ctx.db();
-  const obs = db.older ? [] : (db.all('SELECT sys, xid, "type", fields, links, seen FROM obs') as never[]);
+  const obs = db.all('SELECT sys, xid, "type", fields, links, seen FROM obs') as never[];
   const list = actions(model, obs, { xrefs: extras.xrefs as never, events: extras.events });
   ctx.io.data?.({ actions: list.slice(0, 2000) }, { next: [] });
   if (!list.length) { ctx.io.out('no tracker action'); return 0; }

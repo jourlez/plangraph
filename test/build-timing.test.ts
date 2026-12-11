@@ -24,7 +24,7 @@ function repo() {
   return d;
 }
 const bdir = (d: string) => path.join(d, '.plangraph');
-const tk = (key: string, more: Record<string, unknown> = {}) => ({ key, summary: 's' + key, epic: 'E', sp: 3, jira_status: 'To Do', v2_owner: 'Ana', v2_sprint: 1, verdict: 'READY', verdict_source: 'a', first_verdict: 'READY', ...more });
+const tk = (key: string, more: Record<string, unknown> = {}) => ({ key, summary: 's' + key, epic: 'E', sp: 3, jira_status: 'To Do', owner: 'Ana', sprint: 1, verdict: 'READY', verdict_source: 'a', first_verdict: 'READY', ...more });
 const count = (d: string, t: string) => { const db = new DatabaseSync(path.join(bdir(d), 'plangraph.sqlite'), { readOnly: true }); try { return (db.prepare(`SELECT COUNT(*) c FROM ${t}`).get() as { c: number }).c; } finally { db.close(); } }; // COUNT(*) always returns one row
 
 test('(e) 16k ticket nodes build in linear time (4k vs 16k, min of 3)', () => {

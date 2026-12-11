@@ -106,3 +106,16 @@ test('CLI: prints a group one file per line, sorted; an unknown or missing group
     assert.match(r.stderr, /usage/);
   }
 });
+
+test('CI_SLOW=1 is set only in the serial slow group: found by content, run alone in npm run test:slow and in its own CI step, never in a parallel run', () => {
+  const gated = all.filter((f) => !SELF.includes(f) && /process\.env\.CI_SLOW/.test(read(f)));
+  assert.ok(gated.length >= 6, `files gated by CI_SLOW: ${gated.length}`);
+  assert.deepEqual(groups(all).slow, gated, 'the slow group is exactly the files that read the CI_SLOW variable');
+  assert.deepEqual(groups(['test/a.test.ts', 'test/b.test.ts'], (f) => (f === 'test/b.test.ts' ? 'x = process.env' + '.CI_SLOW' : '')).slow, ['test/b.test.ts'], 'found by content, not by a list');
+  const ci = read('.github/workflows/ci.yml'), pkg = JSON.parse(read('package.json')).scripts as Record<string, string>;
+  assert.match(ci, /files=\$\(node scripts\/ci-tests\.ts slow\)\n\s+test -n "\$files"\n(?:\s+#.*\n)?\s+CI_SLOW=1 node --test --test-concurrency=1 \$files/, 'the slow job has its own CI_SLOW step');
+  assert.equal((ci.match(/CI_SLOW/g) ?? []).length, 3, 'CI_SLOW appears only in the slow step (its name, its comment-free command and its description)');
+  assert.equal(pkg['test:slow'], 'CI_SLOW=1 node --test --test-concurrency=1 $(node scripts/ci-tests.ts slow)');
+  assert.match(pkg.validate ?? '', /npm run test:coverage && npm run test:slow && npm run assure/);
+  assert.ok(!/CI_SLOW/.test(`${pkg.test}${read('scripts/test-coverage.ts').replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')}`), 'the parallel runs never set CI_SLOW');
+});

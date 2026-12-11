@@ -10,7 +10,7 @@ export const releaseNotes = defineGenerator({
     const hi = Number.isInteger(docsOpt(c.cfg, 'release_to')) ? (docsOpt(c.cfg, 'release_to') as number) : Math.max(...sprints);
     const done = sorted(model.tickets.values(), (t) => t.key).filter((t) => {
       const s = model.sched.get(t.key)?.sprint;
-      return statusOf(t) === 'done' && Number.isInteger(s) && (s as number) >= lo && (s as number) <= hi;
+      return statusOf(t, model) === 'done' && Number.isInteger(s) && (s as number) >= lo && (s as number) <= hi;
     });
     const epics = [...new Set(done.map((t) => t.epic ?? ''))].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a < b ? -1 : a > b ? 1 : 0));
     return {

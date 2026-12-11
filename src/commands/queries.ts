@@ -11,7 +11,9 @@ import { PlangraphError } from '../errors.ts';
 import { INDEX_FILE } from '../db.ts';
 import { reach } from '../../lib/graph/views.ts';
 import { trackerDoneOpen, trackerDoneText } from './sync.ts';
-import { CUR, MAX_DATA, capOf, dbFile, rel, verbose, isPlaced, needBrain, usage, dataError, readJsonInput, modelFromDb, readItems, loadJiraSnap, identityMapOf, precheckTargets, writeState, fenceBlock, fencedList, nextCommand, nextList, dataText } from './shared.ts';
+import { capacityFor } from '../../lib/capacity.ts';
+import type { CapacityRow } from '../../lib/graph/files.ts';
+import { CUR, MAX_DATA, dbFile, rel, verbose, isPlaced, needBrain, usage, dataError, readJsonInput, modelFromDb, readItems, loadJiraSnap, identityMapOf, precheckTargets, writeState, fenceBlock, fencedList, nextCommand, nextList, dataText } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import { openConflicts, conflictLines } from './conflicts-io.ts';
@@ -21,6 +23,10 @@ import type { Model, PlanRecord } from '../../lib/model.ts';
 import type { Dense } from './shared.ts';
 import { resolveKey } from './resolve-key.ts';
 import { flowMarks } from './flow-util.ts';
+import { endDateOf, sprintRowsOf } from './sprint-word.ts';
+import { groupKeys } from '../../lib/render.ts';
+import { currentSprint } from '../../lib/sprint-now.ts';
+import { isoDay } from '../../lib/clock.ts';
 /** Columns of the index rows read below, as each SELECT names them (unchecked rows: printed through w() and oneLine()). */
 interface Place { owner: unknown; sprint: unknown }
 interface PlaceRow { key: string; owner: string; sprint: number }
@@ -30,10 +36,10 @@ type ReadyValues = { jira?: string; person?: string; sprint?: number };
 
 export const placeOf = (d: IndexHandle, key: unknown) => d.get(`SELECT owner,sprint FROM schedule WHERE ${CUR} AND key=?`, key) as Place | undefined; // one row or none
 
-// The `needs` relation as rows (src, dst, kind): the g_links view; an index built before the views existed answers from the edge table (v1 commands still work on it).
-const needsRows = (d: IndexHandle): string => (d.older ? 'SELECT consumer src, producer dst, kind FROM edge' : "SELECT src, dst, kind FROM g_links WHERE rel='needs'");
-// The tickets one step from a node over a relation, by reach; null (no restriction) on an index without the views.
-const held = (d: IndexHandle, start: { id: string; type: 'person' | 'sprint' }, rel: 'assigned_to' | 'scheduled_in'): string | null => (d.older ? null : JSON.stringify(reach(d, start, [rel], 1, true).map((r) => r.id)));
+// The `needs` relation as rows (src, dst, kind): the g_links view.
+const needsRows = (): string => "SELECT src, dst, kind FROM g_links WHERE rel='needs'";
+// The tickets one step from a node over a relation, by reach.
+const held = (d: IndexHandle, start: { id: string; type: 'person' | 'sprint' }, rel: 'assigned_to' | 'scheduled_in'): string | null => JSON.stringify(reach(d, start, [rel], 1, true).map((r) => r.id));
 const IN_KEYS = '(? IS NULL OR s.key IN (SELECT value FROM json_each(?)))';
 
 // Short data fields (status, verdict, owner, kind) are printed as one sanitized capped line each; free text (summary, finding text,
@@ -43,21 +49,19 @@ const w = (x: unknown, n = 40) => ident(x, n);
  * `ticket` (and every section of the composed `ticket` answer, src/commands/surface.ts) reads that plan ticket. */
 export function trackedBy(ctx: Ctx, key: string): string | null {
   const d = ctx.db();
-  if (d.older || d.get('SELECT 1 FROM ticket WHERE key=?', key)) return null;
+  if (d.get('SELECT 1 FROM ticket WHERE key=?', key)) return null;
   const x = d.get("SELECT x.id FROM xref x JOIN ticket t ON t.key = x.id WHERE x.type='ticket' AND x.xid=? ORDER BY x.id LIMIT 1", key) as { id: unknown } | undefined; // one row or none
   return x === undefined ? null : String(x.id);
 }
 /** The fetched Jira systems (`jira:<alias>`) whose cache holds an issue with this key: a key the plan does not know can still be one the fetch saw. */
 export function fetchedIn(ctx: Ctx, key: string): string[] {
   const d = ctx.db();
-  if (d.older) return [];
   return (d.all("SELECT DISTINCT sys FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys", key) as Array<{ sys: unknown }>).map((r) => String(r.sys)); // rows of one column
 }
 /** What the tracker cache holds about a key no plan task tracks: `To Do | Alex Rivera | Acme Sprint 5 | title`, each part untrusted tracker text
- * made one inert line; '' when the key was not fetched or an older index has no obs table. */
+ * made one inert line; '' when the key was not fetched. */
 export function trackerFacts(ctx: Ctx, key: string): string {
   const d = ctx.db();
-  if (d.older) return '';
   const row = d.get("SELECT fields FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys LIMIT 1", key) as { fields?: unknown } | undefined;
   let f: unknown = row?.fields; if (typeof f === 'string') { try { f = JSON.parse(f); } catch { f = null; } }
   if (typeof f !== 'object' || f === null) return '';
@@ -70,7 +74,6 @@ export function notInPlan(key: string, fetched: readonly string[], facts = ''): 
 }
 /** `tracker ABC-1 To Do, Person One (pone)` for a plan task that tracks a Jira key the fetch holds: status, assignee and, when the identity map names one, the plan person. */
 function trackerOf(ctx: Ctx, d: IndexHandle, key: string): string | null {
-  if (d.older) return null;
   const x = d.get("SELECT xid FROM xref WHERE type='ticket' AND id=? AND (sys='jira' OR sys LIKE 'jira:%') ORDER BY xid LIMIT 1", key) as { xid: unknown } | undefined;
   if (x === undefined) return null;
   const xid = String(x.xid), o = d.get("SELECT sys, fields FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys LIMIT 1", xid) as { sys: unknown; fields: unknown } | undefined;
@@ -108,8 +111,8 @@ function ticket(ctx: Ctx, args: Args): number {
   const tr = trackerOf(ctx, d, String(key)); // the tracker's own view of this task: key, status, assignee and the person the assignee is mapped to
   if (tr) data.push(tr);
   const me = { id: String(key), type: 'ticket' as const };
-  const needs = d.all(`SELECT e.dst producer,e.kind,s.sprint,s.owner FROM (${needsRows(d)}) e LEFT JOIN schedule s ON s.key=e.dst AND s.${CUR} WHERE e.src=? ORDER BY s.sprint, e.dst`, key) as Array<{ producer: unknown; kind: unknown; sprint: unknown; owner: unknown }>; // the columns this SELECT names
-  const neededBy = d.older ? (d.get('SELECT COUNT(*) c FROM edge WHERE producer=?', key) as { c: number }).c : reach(d, me, ['needs'], 1, true).length; // the consumers one step back, each once; COUNT(*) returns one row
+  const needs = d.all(`SELECT e.dst producer,e.kind,s.sprint,s.owner FROM (${needsRows()}) e LEFT JOIN schedule s ON s.key=e.dst AND s.${CUR} WHERE e.src=? ORDER BY s.sprint, e.dst`, key) as Array<{ producer: unknown; kind: unknown; sprint: unknown; owner: unknown }>; // the columns this SELECT names
+  const neededBy = reach(d, me, ['needs'], 1, true).length; // the consumers one step back, each once; COUNT(*) returns one row
   const fs_ = d.all('SELECT kind,text FROM finding WHERE key=?', key) as Array<{ kind: unknown; text: unknown }>; // the columns this SELECT names
   // The data fields (statuses, verdict and its source, owner) are text from the plan: one inline <untrusted> fence around the group.
   if (data.length) parts.push(fenceInline(data.join(' | '), 400));
@@ -143,7 +146,7 @@ function neighbors(ctx: Ctx, args: Args): number {
   // The depth bounds a recursive query: an ASCII whole number from 0 to 50, never NaN or a huge value.
   if (!/^\d{1,3}$/.test(rawDepth) || Number(rawDepth) > MAX_DEPTH) throw usage('depth must be a whole number from 0 to 50');
   const depth = Number(rawDepth), key = planKey(ctx, asked);
-  const rows = d.all(needsRows(d)) as Array<{ src: string; dst: string }>, fwd = new Map<string, string[]>(), back = new Map<string, string[]>(); // the columns this SELECT names
+  const rows = d.all(needsRows()) as Array<{ src: string; dst: string }>, fwd = new Map<string, string[]>(), back = new Map<string, string[]>(); // the columns this SELECT names
   for (const r of rows) { for (const [m, a, b] of [[fwd, r.src, r.dst], [back, r.dst, r.src]] as const) { const l = m.get(a); if (l) l.push(b); else m.set(a, [b]); } }
   const walk = (adj: Map<string, string[]>) => { // breadth first: each key once, at its least depth, the key itself left out
     const seen = new Set([key as string]), out: string[] = []; let frontier = [key as string];
@@ -163,7 +166,7 @@ function neighbors(ctx: Ctx, args: Args): number {
 function chain(ctx: Ctx, args: Args): number {
   const d = ctx.db(), out = ctx.io.out, key = planKey(ctx, args.positionals[0] as string), skip = new Set<unknown>(ctx.config().ignore_link_kinds || []); // like check; chain's positionals is [1, 1]: parse() refused any other count
   const prods = new Map<string, string[]>();
-  for (const e of d.all(`SELECT src consumer,dst producer,kind FROM (${needsRows(d)})`) as EdgeRow[]) { if (skip.has(e.kind)) continue; if (!prods.has(e.consumer)) prods.set(e.consumer, []); (prods.get(e.consumer) as string[]).push(e.producer); } // set just before
+  for (const e of d.all(`SELECT src consumer,dst producer,kind FROM (${needsRows()})`) as EdgeRow[]) { if (skip.has(e.kind)) continue; if (!prods.has(e.consumer)) prods.set(e.consumer, []); (prods.get(e.consumer) as string[]).push(e.producer); } // set just before
   for (const a of prods.values()) a.sort(); // stable tie-break: the smallest key wins
   const own = new Map((d.all(`SELECT key,owner FROM schedule WHERE ${CUR}`) as Array<{ key: string; owner: unknown }>).map((r) => [r.key, r.owner])); // the columns this SELECT names
   const hops = new Map() as Dense<string, number>, via = new Map() as Dense<string, string | null>, cnt = new Map() as Dense<string, number>, hand = new Map() as Dense<string, number>, state = new Map<string, number>(); // read only after a key is done
@@ -197,26 +200,26 @@ function chain(ctx: Ctx, args: Args): number {
 
 function sprint(ctx: Ctx, args: Args): number {
   if (!/^-?\d{1,7}$/.test(String(args.positionals[0]))) throw usage(`sprint needs a whole number, got "${oneLine(String(args.positionals[0])).slice(0, 40)}"`);
-  const d = ctx.db(), cfg = ctx.config(), n = Number(args.positionals[0]);
+  const d = ctx.db(), cfg = ctx.config(), n = Number(args.positionals[0]), rows_ = (d.all('SELECT person, sprint, sp FROM capacity')) as CapacityRow[], capAt = (o: string): number => capacityFor(o, n, rows_, cfg); // a capacity row lowers the cap of its person in its sprint
   const keys = held(d, { id: `S${n}`, type: 'sprint' }, 'scheduled_in'); // the tickets placed in the sprint now
   const rows = d.all(`SELECT s.owner, SUM(t.sp) sp, COUNT(*) n, SUM(t.sp IS NULL) unsized FROM schedule s JOIN ticket t ON t.key=s.key WHERE s.${CUR} AND s.sprint=? AND ${IN_KEYS} GROUP BY s.owner ORDER BY s.owner`, Number.isFinite(n) ? n : null, keys, keys) as Array<{ owner: string; sp: number | null; n: number; unsized: number }>; // the columns this SELECT names (SUM is NULL when every sp is; COUNT never is)
   // a sprint of unsized tickets has no estimate: never print the null as a number
   const load = (r: { sp: number | null; unsized: number }): string => (r.sp === null ? `no estimate (${r.unsized} tickets unsized)` : `${r.sp} SP${r.unsized ? ` (${r.unsized} tickets unsized)` : ''}`);
   for (const r of rows) {
-    ctx.io.out(`${w(r.owner, 60)}: ${load(r)} / cap ${capOf(cfg, r.owner)} (${r.n} tickets)`);
+    ctx.io.out(`${w(r.owner, 60)}: ${load(r)} / cap ${capAt(r.owner)} (${r.n} tickets)`);
     if (!verbose(args)) continue;
     // -v: the tickets themselves, with the tracker key that tracks each (lowest key when two do) and its title (untrusted text, one inert line)
     const mine = d.all(`SELECT s.key, t.summary, (SELECT MIN(x.xid) FROM xref x WHERE x.id=s.key AND x.sys LIKE 'jira%') tk FROM schedule s JOIN ticket t ON t.key=s.key WHERE s.${CUR} AND s.sprint=? AND s.owner=? ORDER BY s.key`, n, r.owner) as Array<{ key: string; summary: unknown; tk: string | null }>;
     for (const t of mine) ctx.io.out(`  ${w(t.key, 120)}${t.tk ? ` ${w(t.tk, 60)}` : ''}${typeof t.summary === 'string' && t.summary !== t.key ? ` ${ident(t.summary, 100)}` : ''}`);
   }
-  const over = rows.filter((r) => (r.sp as number) > capOf(cfg, r.owner)); // unchecked: a NULL sum compares as 0, as before
+  const over = rows.filter((r) => (r.sp as number) > capAt(r.owner)); // unchecked: a NULL sum compares as 0, as before
   let none = null;
   if (!rows.length) { // say so, with the sprints the plan does cover, instead of printing nothing
     const rg = d.get(`SELECT MIN(sprint) lo, MAX(sprint) hi FROM schedule WHERE ${CUR}`) as { lo: number | null; hi: number | null } | undefined; // the columns this SELECT names
     none = rg && rg.lo != null ? { first: rg.lo, last: rg.hi } : null;
     ctx.io.out(`sprint ${w(args.positionals[0], 40)}: no tickets${none ? `; plan covers S${none.first}-S${none.last}` : '; the plan has no scheduled tickets'}`);
   }
-  ctx.io.data?.({ sprint: Number.isFinite(n) ? n : null, ...(rows.length ? {} : { empty: true, covers: none }), rows: rows.map((r) => ({ owner: w(r.owner, 60), sp: r.sp, cap: capOf(cfg, r.owner), tickets: r.n })), over: over.map((r) => w(r.owner, 60)) },
+  ctx.io.data?.({ sprint: Number.isFinite(n) ? n : null, ...(rows.length ? {} : { empty: true, covers: none }), rows: rows.map((r) => ({ owner: w(r.owner, 60), sp: r.sp, cap: capAt(r.owner), tickets: r.n })), over: over.map((r) => w(r.owner, 60)) },
     { next: nextList(over.map((r) => nextCommand(['status', '--person', [r.owner]]))) });
   return rows.length ? 0 : 1; // a sprint with no ticket is a negative answer, as `status --person` gives
 }
@@ -231,33 +234,54 @@ function person(ctx: Ctx, args: Args): number {
   return 0;
 }
 
-// `status --blockers`: the tickets that cannot start now, each with why (the rules `ticket KEY` readiness uses, lib/ready.ts): a verdict that
-// is not READY, an open finding or item, a producer not done. Done tickets and plan epics (a ticket other tickets name as their epic) are left out.
-const MAX_BLOCKERS_DATA = 2000;
-async function blockers(ctx: Ctx, args: Args): Promise<number> {
-  const R = await import('../../lib/ready.ts'), { modelSource } = await import('../../lib/graph/blockers.ts');
+// `status --blockers [--person P] [--sprint N|all] [--limit N]`: the tickets that cannot start now, each with why (the rules `ticket KEY` readiness uses, lib/ready.ts): a verdict that
+// is not READY, an open finding or item, a producer not done. Done tickets and plan epics (a ticket other tickets name as their epic) are left out. Narrowed by owner and sprint; with neither and
+// a current sprint (lib/sprint-now.ts) the scope is that sprint. At most --limit rows (default 200, most 5000) are shown, then a `more:` line.
+const BLOCKERS_CAP = 200;
+async function blockers(ctx: Ctx, args: Args<{ person?: string; sprint?: number | string; limit?: number }>): Promise<number> {
+  const R = await import('../../lib/ready.ts'), { modelSource } = await import('../../lib/graph/blockers.ts'), v = args.values;
+  if (v.limit !== undefined && (v.limit < 1 || v.limit > 5000)) throw usage('--limit must be a whole number from 1 to 5000');
   const model = modelFromDb(ctx), { items } = await readItems(ctx), closed = R.closedStatuses(model.config), findingsOf = new Map<string, PlanRecord[]>();
+  let owner: string | undefined, sprintN: number | undefined, byDefault = false;
+  if (v.person !== undefined) {
+    const o = (await import('../../lib/whatif.ts')).resolvePerson(model, v.person);
+    if (o === null) throw new PlangraphError('USAGE', '--person matches no single person in the plan (exact, case-insensitive or a unique first name)');
+    owner = o;
+  }
+  if (typeof v.sprint === 'number') sprintN = v.sprint;
+  else if (v.sprint === undefined && v.person === undefined) { const c = currentSprint(sprintRowsOf(ctx), isoDay(ctx.now()), ctx.config()); if (c) { sprintN = c.n; byDefault = true; } } // `--sprint all` is the whole plan
+  const inScope = (k: string): boolean => { const p = model.sched.get(k); return (owner === undefined || p?.owner === owner) && (sprintN === undefined || p?.sprint === sprintN); };
   for (const f of model.findings || []) { if (!findingsOf.has(f.key as string)) findingsOf.set(f.key as string, []); (findingsOf.get(f.key as string) as PlanRecord[]).push(f); } // findings rows are validated: key is a string; set just before
   const source = modelSource(model, { items, findingsOf }), epics = new Set<string>();
   for (const t of model.tickets.values()) if (t.epic) epics.add(String(t.epic));
-  const rows: Array<{ key: string; why: string[]; reasons: Array<Record<string, unknown>> }> = [];
+  const rows: Array<{ key: string; head: string[]; waits: string[]; reasons: Array<Record<string, unknown>> }> = [];
   for (const key of [...model.tickets.keys()].sort()) {
-    if (epics.has(key)) continue;
+    if (epics.has(key) || !inScope(key)) continue;
     const r = R.readiness(model, key, { items, closed, findingsOf, source });
     if (r.done || r.ready) continue;
-    const waits = r.reasons.filter((x) => x.code === 'WAITS') as Array<Extract<typeof r.reasons[number], { code: 'WAITS' }>>, why: string[] = [], reasons: Array<Record<string, unknown>> = [];
+    const waits = r.reasons.filter((x) => x.code === 'WAITS') as Array<Extract<typeof r.reasons[number], { code: 'WAITS' }>>, head: string[] = [], reasons: Array<Record<string, unknown>> = [];
     for (const x of r.reasons) {
-      if (x.code === 'VERDICT') { why.push(`verdict ${w(x.verdict)}`); reasons.push({ code: 'VERDICT', detail: w(x.verdict) }); }
-      else if (x.code === 'OPEN_ITEM') { why.push(`open item [${w(x.kind)}]`); reasons.push({ code: 'OPEN_ITEM', kind: w(x.kind) }); }
+      if (x.code === 'VERDICT') { head.push(`verdict ${w(x.verdict)}`); reasons.push({ code: 'VERDICT', detail: w(x.verdict) }); }
+      else if (x.code === 'OPEN_ITEM') { head.push(`open item [${w(x.kind)}]`); reasons.push({ code: 'OPEN_ITEM', kind: w(x.kind) }); }
     }
-    if (waits.length) why.push(`waits for ${waits.slice(0, 3).map((x) => w(x.key, 120)).join(', ')}${waits.length > 3 ? ` +${waits.length - 3} more` : ''}`);
     for (const x of waits) reasons.push({ code: 'WAITS', key: w(x.key, 120) });
-    rows.push({ key, why: [...new Set(why)], reasons });
+    rows.push({ key, head: [...new Set(head)], waits: waits.map((x) => x.key), reasons });
   }
-  const out = ctx.io.out;
-  out(`${rows.length} ticket${rows.length === 1 ? '' : 's'} cannot start now`);
-  for (const r of rows) out(`${w(r.key, 120)}: ${r.why.join('; ')}`);
-  ctx.io.data?.({ view: 'blockers', count: rows.length, tickets: rows.slice(0, MAX_BLOCKERS_DATA).map((r) => ({ key: w(r.key, 120), reasons: r.reasons.slice(0, 20) })), more: Math.max(0, rows.length - MAX_BLOCKERS_DATA) }, { next: nextList(rows.length ? [nextCommand(['ticket', [rows[0]?.key]])] : []) });
+  // text: a producer under the group's own prefix is shortened to its suffix, every other key is printed in full (through w: a key that must be fenced is)
+  const whyOf = (r: (typeof rows)[number], prefix: string | null): string => {
+    const wk = (k: string): string => (prefix !== null && k.startsWith(`${prefix}/`) && w(k, 120) === k ? k.slice(prefix.length) : w(k, 120));
+    return [...r.head, ...(r.waits.length ? [`waits for ${r.waits.slice(0, 3).map(wk).join(', ')}${r.waits.length > 3 ? ` +${r.waits.length - 3} more` : ''}`] : [])].join('; ');
+  };
+  const cap = v.limit ?? BLOCKERS_CAP, shown = rows.slice(0, cap), more = rows.length - shown.length, by = new Map(shown.map((r) => [r.key, r])), out = ctx.io.out;
+  const scope = [owner !== undefined ? w(owner, 60) : '', sprintN !== undefined ? `sprint ${sprintN}` : ''].filter(Boolean).join(', ');
+  out(`${rows.length} ticket${rows.length === 1 ? '' : 's'} cannot start now${scope ? ` (${scope}${byDefault ? '; --sprint all for the whole plan' : ''})` : ''}`);
+  for (const g of groupKeys(shown.map((r) => r.key), (k) => w(k, 120) === k)) {
+    if (g.prefix === null) { const r = by.get(g.keys[0] as string) as (typeof rows)[number]; out(`${w(r.key, 120)}: ${whyOf(r, null)}`); continue; }
+    out(g.prefix);
+    for (const k of g.keys) out(`  ${k.slice(g.prefix.length)}: ${whyOf(by.get(k) as (typeof rows)[number], g.prefix)}`);
+  }
+  if (more > 0) out(`more: ${more} (use --limit, --sprint or --person)`);
+  ctx.io.data?.({ view: 'blockers', count: rows.length, ...(sprintN !== undefined ? { sprint: sprintN } : {}), ...(owner !== undefined ? { person: w(owner, 60) } : {}), tickets: shown.map((r) => ({ key: w(r.key, 120), reasons: r.reasons.slice(0, 3), ...(r.reasons.length > 3 ? { reasons_more: r.reasons.length - 3 } : {}) })), more, truncated: more > 0 }, { next: nextList(rows.length ? [nextCommand(['ticket', [rows[0]?.key]])] : []) });
   return 0;
 }
 
@@ -311,9 +335,8 @@ async function check(ctx: Ctx, args: Args<{ quiet?: boolean }>): Promise<number>
   if (code !== 0) for (const l of held) ctx.io.out(l);
   return code;
 }
-// The census invariant: when a census was built, every file is accounted for (CENSUS_UNACCOUNTED fails the check), and the files nothing in
-// the graph names are counted per role as information. No census, no lines: the check never builds one.
-async function censusLines(ctx: Ctx): Promise<{ lines: string[]; fail: boolean; summary?: Record<string, unknown> }> {
+// The census invariant: when a census was built, every file is accounted for (CENSUS_UNACCOUNTED fails the check). A file added or removed since the census (CENSUS_STALE) is a note: plangraph's own writes under the graph directory and under .claude are not census input, and a stale census never fails a check. The per-role counts of files nothing names print with -v. No census, no lines: the check never builds one.
+async function censusLines(ctx: Ctx, lots: boolean): Promise<{ lines: string[]; fail: boolean; summary?: Record<string, unknown> }> {
   const C = await import('./census-io.ts'), rows = C.readCensus(ctx);
   if (rows === undefined) return { lines: [], fail: false };
   if (rows === null) return { lines: ['CENSUS_UNREADABLE the census cache is damaged or cannot be read: run `plangraph ingest census` to rebuild it'], fail: true, summary: { unreadable: true } };
@@ -326,13 +349,15 @@ async function censusLines(ctx: Ctx): Promise<{ lines: string[]; fail: boolean; 
   // names only, no reads: a file added or removed after the last census cannot slip through on the saved rows
   let added = 0, removed = 0;
   try {
-    const stored = new Set(rows.map((r) => r.path)), fresh = new Set(C.listNames(ctx.root, C.cachePaths(ctx).rel).map((n) => n.path));
+    const planRel = path.relative(ctx.root, ctx.dir).split(path.sep).join('/'), inPlan = planRel !== '' && !planRel.startsWith('..');
+    const own = (p: string): boolean => (inPlan && (p === planRel || p.startsWith(`${planRel}/`))) || p === '.claude' || p.startsWith('.claude/') || p.includes('/.claude/'); // plangraph's own files: never census input
+    const stored = new Set(rows.map((r) => r.path).filter((p) => !own(p))), fresh = new Set(C.listNames(ctx.root, C.cachePaths(ctx).rel).map((n) => n.path).filter((p) => !own(p)));
     for (const p of fresh) if (!stored.has(p)) added++;
     for (const p of stored) if (!fresh.has(p)) removed++;
   } catch { /* not a git repository here: nothing to compare with */ }
   if (added || removed) lines.push(`CENSUS_STALE ${added} new and ${removed} removed path(s) since the last census: run \`plangraph ingest census\``);
-  if (Object.keys(unmentioned).length) lines.push(`census: files no criterion, task or decision names: ${Object.entries(unmentioned).map(([r, n]) => `${r} ${n}`).join(', ')}`);
-  return { lines, fail: s.unaccounted.length > 0 || added + removed > 0, summary: { unaccounted: s.unaccounted.length, added, removed, unmentioned } };
+  if (lots && Object.keys(unmentioned).length) lines.push(`census: files no criterion, task or decision names: ${Object.entries(unmentioned).map(([r, n]) => `${r} ${n}`).join(', ')}`);
+  return { lines, fail: s.unaccounted.length > 0, summary: { unaccounted: s.unaccounted.length, added, removed, unmentioned } };
 }
 async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   // the damaged files first: a file the model cannot load is named here before the load stops the check
@@ -343,11 +368,16 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   const sched = new Map((d.all(`SELECT key,owner,sprint FROM schedule WHERE ${CUR}`) as PlaceRow[]).map((r) => [r.key, r])); // the columns this SELECT names
   const sp = new Map((d.all('SELECT key,sp FROM ticket') as Array<{ key: string; sp: number | null }>).map((r) => [r.key, r.sp])); // the columns this SELECT names
   const edges = (d.all('SELECT consumer,producer,kind FROM edge') as EdgeRow[]).filter((e) => !skip.has(e.kind)); // the columns this SELECT names
+  const H = (await import('../../lib/handoff.ts')).handoffDelay(cfg); // another owner's producer must be H sprints ahead (config.handoff_delay, default 1)
   let viol = 0; const load = new Map<string, number>(), withFree = new Set<string>(), broken: string[] = []; // broken: one line per strict-rule violation, for -v and --json
   for (const [k, s] of sched) { const id = `${s.owner}|${s.sprint}`; load.set(id, (load.get(id) || 0) + (sp.get(k) || 0)); if ((sp.get(k) || 0) > 0 && model.tickets.has(k) && !frozen(k)) withFree.add(id); }
-  for (const e of edges) { const c = sched.get(e.consumer), p = sched.get(e.producer); if (!c || !p || !F.linkBinds(model, frozen, e.consumer, e.producer)) continue; if (p.owner === c.owner ? p.sprint > c.sprint : p.sprint >= c.sprint) { viol++; broken.push(`STRICT_RULE ${w(e.consumer, 80)} (${w(c.owner, 60)} S${c.sprint}) needs ${w(e.producer, 80)} (${w(p.owner, 60)} S${p.sprint}) (${p.owner === c.owner ? 'same owner: the producer is in a later sprint' : 'other owner: the producer is not in an earlier sprint'})`); } }
-  const overRows = [...load].filter(([k, v]) => withFree.has(k) && v > capOf(cfg, k.split('|')[0] as string)).sort((a, b) => (a[0] < b[0] ? -1 : 1)), over = overRows.length; // split always returns at least one item
-  const overLines = overRows.map(([k, v]) => { const [o, sp] = k.split('|') as [string, string]; return `OVER_CAP ${w(o, 60)} S${sp}: ${v} points, cap ${capOf(cfg, o)}`; });
+  for (const e of edges) { const c = sched.get(e.consumer), p = sched.get(e.producer); if (!c || !p || !F.linkBinds(model, frozen, e.consumer, e.producer)) continue; if (p.sprint + (p.owner === c.owner ? 0 : H) > c.sprint) { viol++; broken.push(`STRICT_RULE ${w(e.consumer, 80)} (${w(c.owner, 60)} S${c.sprint}) needs ${w(e.producer, 80)} (${w(p.owner, 60)} S${p.sprint}) (${p.owner === c.owner ? 'same owner: the producer is in a later sprint' : (H === 0 ? 'other owner: the producer is in a later sprint' : H === 1 ? 'other owner: the producer is not in an earlier sprint' : `other owner: the producer is not ${H} sprints ahead`)})`); } }
+  const capCell = (id: string): number => { const [o, sp_] = id.split('|') as [string, string]; return capacityFor(o, Number(sp_), model.capacity ?? [], cfg); }; // a capacity row lowers the cap of its person in its sprint
+  const overRows = [...load].filter(([k, v]) => withFree.has(k) && v > capCell(k)).sort((a, b) => (a[0] < b[0] ? -1 : 1)), over = overRows.length; // split always returns at least one item
+  const overLines = overRows.map(([k, v]) => { const [o, sp] = k.split('|') as [string, string]; return `OVER_CAP ${w(o, 60)} S${sp}: ${v} points, cap ${capCell(k)}`; });
+  // A cell whose started or finished work alone is above the cap: the cap is below what the person demonstrably took on. Information only, never a failure.
+  const took = new Map<string, number>(); for (const [k, s] of sched) if (model.tickets.has(k) && frozen(k)) { const id = `${s.owner}|${s.sprint}`; took.set(id, (took.get(id) || 0) + (sp.get(k) || 0)); }
+  const lowLines = [...took].filter(([k, v]) => v > capCell(k)).sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([k, v]) => { const [o, n] = k.split('|') as [string, string]; return `CAP_BELOW_DELIVERED ${w(o, 60)} S${n}: ${v} points started or finished, cap ${capCell(k)}`; });
   const ind = (new Map([...sched.keys()].map((k) => [k, 0])) as Dense<string, number>), adj = (new Map([...sched.keys()].map((k) => [k, []])) as Dense<string, string[]>); // read after has(), or with its own keys
   for (const e of edges) if (ind.has(e.consumer) && ind.has(e.producer)) { ind.set(e.consumer, ind.get(e.consumer) + 1); adj.get(e.producer).push(e.consumer); }
   const q = [...ind].filter(([, v]) => v === 0).map((x) => x[0]); let seen = 0;
@@ -356,16 +386,22 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   // Tickets with no schedule row are invisible to the schedule-based counts above: verify (and the card) report them as UNPLACED, so
   // the count comes from verify's own predicate (an sp: task is exempt there), never a second copy of the rule.
   const unplaced = (await import('../../lib/verify.ts')).verifyPlan(model).filter((x) => x.code === 'UNPLACED').length;
-  const { integrityOf, renderViolation } = await import('../../lib/graph/integrity.ts'), gv = integrityOf(ctx.dir, cfg, (await readItems(ctx)).items).violations;
+  const { integrityOf, renderViolation } = await import('../../lib/graph/integrity.ts'), ir = integrityOf(ctx.dir, cfg, (await readItems(ctx)).items), gv = ir.violations;
   for (const x of gv) ctx.io.out(renderViolation(x));
-  const cn = await censusLines(ctx); // empty when no census was built
+  { // a plan with schedule owners and no person node at all: information only, -v only (no node to compare the owners with)
+    const owners = new Set([...sched.values()].map((x) => x.owner).filter((o) => typeof o === 'string' && o !== ''));
+    if (lots && !ir.files.people.length && owners.size) ctx.io.out(`info: ${owners.size} owner${owners.size === 1 ? '' : 's'} in the schedule ${owners.size === 1 ? 'has' : 'have'} no person node (the plan has no person nodes at all): plangraph record link person REF OWNER --name NAME adds one`);
+  }
+  const hdProblem = (await import('../../lib/handoff.ts')).handoffDelayProblem(cfg); if (hdProblem) ctx.io.out(`warning: CONFIG ${hdProblem}`); // a value that reads as the default is said once, not silently
+  const cn = await censusLines(ctx, lots); // empty when no census was built
   const unsizedSched = [...sched.keys()].filter((k) => model.tickets.has(k) && !((sp.get(k) ?? 0) > 0)).length, total = model.tickets.size; // placed tickets whose size is null
   const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail ? 1 : 0;
   ctx.io.out(`scheduled ${sched.size} of ${total} tickets${sched.size ? '' : ': run record schedule tracker or ingest plan --owner O --sprint N'} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
   { // the two counts name no ticket or person: -v lists them (bounded), and without -v one line says so
     const shown = lots ? 200 : 0, more = (all: string[]): string[] => (all.length > shown ? [`... ${all.length - shown} more (the first ${shown} are listed)`] : []);
-    if (lots) for (const l of [...broken.slice(0, shown), ...more(broken), ...overLines.slice(0, shown), ...more(overLines)]) ctx.io.out(l);
+    if (lots) for (const l of [...broken.slice(0, shown), ...more(broken), ...overLines.slice(0, shown), ...more(overLines), ...lowLines.slice(0, shown), ...more(lowLines)]) ctx.io.out(l);
     else if (viol || over) ctx.io.out(`detail: plangraph check -v lists ${[viol ? `the ${viol} strict-rule violation${viol === 1 ? '' : 's'}` : '', over ? `the ${over} person-sprint${over === 1 ? '' : 's'} over cap` : ''].filter(Boolean).join(' and ')}`);
+    if (!lots && lowLines.length) ctx.io.out(`info: ${lowLines.length} person-sprint${lowLines.length === 1 ? ' has' : 's have'} started or finished work above ${lowLines.length === 1 ? 'its' : 'their'} cap (the cap is too low): plangraph check -v lists ${lowLines.length === 1 ? 'it' : 'them'}`);
   }
   // the verdict above comes first: the census lines, the coverage labels and the capacity note follow it
   for (const l of cn.lines) ctx.io.out(l);
@@ -524,7 +560,8 @@ export async function cardLineText(ctx: Ctx): Promise<string> {
     if (b !== null) h.update(`${kindFile(k)}\0${b.length}\0${b}\0`);
   }
   for (const s of model.sched.values()) if (Number.isInteger(s.sprint) && (s.sprint as number) > last) last = (s.sprint as number); // Number.isInteger is the check
-  return `plangraph: ${model.tickets.size} tickets, last sprint ${last}, ${V.verifyPlan(model).filter((x) => !x.warn).length} violations @${h.digest('hex').slice(0, 8)}`;
+  const e = last > 0 ? endDateOf(ctx, last) : null;
+  return `plangraph: ${model.tickets.size} tickets, last sprint ${last}${e ? ` (ends ${e.end})` : ''}, ${V.verifyPlan(model).filter((x) => !x.warn).length} violations @${h.digest('hex').slice(0, 8)}`;
 }
 async function cardLine(ctx: Ctx): Promise<number> { ctx.io.out(await cardLineText(ctx)); return 0; }
 
@@ -553,18 +590,43 @@ async function firstUseLine(ctx: Ctx): Promise<string | null> {
     if (state === 'ok' && k === 'ticket') data = true;
   }
   if (!data) return null;
-  const relDir = rel(ctx, ctx.dir), where = SAFE_ATTR_DIR.test(relDir) && relDir.length <= 40 ? relDir : 'the plan directory', head = `plangraph: plan data found in ${where} but no index: run`;
+  const relDir = rel(ctx, ctx.dir), where = SAFE_ATTR_DIR.test(relDir) && relDir.length <= 40 ? relDir : 'the graph directory', head = `plangraph: graph data found in ${where} but no index: run`;
   try { checkFormat(ctx.dir); return `${head} plangraph maintain build`; } catch { return null; }
 }
 
-// Hook only (--if-present): the card is opt-in, printed only when `card` is `auto` or `on` (plugin userConfig, exported as CLAUDE_PLUGIN_OPTION_CARD, or PLANGRAPH_CARD); off, unset or anything else is a silent exit 0; a manual
-// `plangraph maintain card` is never affected. --refresh runs the quiet refresh (src/commands/refresh.ts) AFTER the card is printed, so the card line
-// stays the last fingerprint the session saw; it is bounded by the refresh budget and never changes the card's exit code or output.
-async function card(ctx: Ctx, args: Args<{ write?: boolean; line?: boolean; refresh?: boolean; 'if-present'?: boolean }>): Promise<number> {
-  if (args.values['if-present'] && ![ctx.env.CLAUDE_PLUGIN_OPTION_CARD, ctx.env.PLANGRAPH_CARD].some((v) => ['auto', 'on'].includes(String(v ?? '').trim().toLowerCase()))) return 0;
+// Hook only (--if-present): the card is model-visible text, so it prints only when lib/bootstrap/policy.ts mayInject allows it (option card, kill switches, graph present, and
+// INJECT_VALIDATED while the option is auto); a manual `plangraph maintain card` is never affected. --refresh runs the quiet refresh (src/commands/refresh.ts) AFTER the card is printed,
+// so the card line stays the last fingerprint the session saw; it is bounded by the refresh budget and never changes the card's exit code or output. The refresh is invisible
+// automation: it runs unless card is off or a kill switch is set, whether or not the card prints. `--fast` (the hook's form) skips the fetch and the document step and gives the refresh 4 s (`FAST_CARD_BUDGET_SECONDS`).
+// `--hook-json EVENT` (SubagentStart, SessionStart) prints the card as one hook JSON object (additionalContext, at most 250 tokens and 10,000 characters) and nothing else.
+const HOOK_EVENTS = new Set(['SubagentStart', 'SessionStart']);
+async function card(ctx: Ctx, args: Args<{ write?: boolean; line?: boolean; refresh?: boolean; fast?: boolean; 'if-present'?: boolean; 'hook-json'?: string }>): Promise<number> {
+  const ev = args.values['hook-json'], hook = Boolean(args.values['if-present']);
+  if (ev !== undefined && !HOOK_EVENTS.has(ev)) { if (hook) return 0; throw usage('--hook-json: SubagentStart or SessionStart'); }
+  let show = true;
+  if (hook) {
+    const { policyFor } = await import('./refresh-auto.ts'), P = await import('../../lib/bootstrap/policy.ts'), pol = policyFor(ctx.env);
+    if (pol.killedBy !== null || pol.card === 'off') return 0;
+    const validated = (ctx as Ctx & { refreshDeps?: { injectValidated?: { card: boolean; intent: boolean } } }).refreshDeps?.injectValidated ?? P.INJECT_VALIDATED;
+    show = P.mayInject(pol, { hasGraph: fs.existsSync(ctx.dir), leafTickets: 0, modules: 0, finishedSprints: 0 }, 'card', validated);
+  }
   const hadIndex = fs.existsSync(dbFile(ctx)); // first use (data, no index) stays the one nudge line: the hook builds nothing, `plangraph maintain build` or `refresh` does
-  const code = await cardBody(ctx, args);
-  if (code === 0 && args.values.refresh && hadIndex) { try { await (await import('./refresh.ts')).runRefresh(ctx); } catch { /* the card already printed; a refresh never fails it */ } }
+  let code = 0;
+  if (show) {
+    if (ev === undefined) code = await cardBody(ctx, args);
+    else {
+      const buf: string[] = [], quiet = { ...ctx, io: { ...ctx.io, out: (l: string) => { buf.push(`${l}\n`); }, raw: (t: string) => { buf.push(t); }, outBlock: (ls: string[]) => { buf.push(`${ls.join('\n')}\n`); } } } as Ctx;
+      code = await cardBody(quiet, args);
+      const text = buf.join('').trim(), R = await import('../../lib/render.ts');
+      if (code === 0 && text !== '' && text.length <= 10_000 && R.estTokens(text) <= 250) ctx.io.raw(JSON.stringify({ hookSpecificOutput: { hookEventName: ev, additionalContext: text } }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e'));
+    }
+  }
+  if (code === 0 && args.values.refresh && hadIndex) {
+    try {
+      const R = await import('./refresh.ts');
+      await R.runRefresh(ctx, args.values.fast ? { fast: true, docs: false, budgetMs: R.FAST_CARD_BUDGET_SECONDS * 1000 } : {}); // --fast: no fetch, no document, a 4 s budget
+    } catch { /* the card already printed; a refresh never fails it */ }
+  }
   return code;
 }
 async function cardBody(ctx: Ctx, args: Args<{ write?: boolean; line?: boolean; refresh?: boolean; 'if-present'?: boolean }>): Promise<number> {
@@ -575,7 +637,11 @@ async function cardBody(ctx: Ctx, args: Args<{ write?: boolean; line?: boolean; 
   // Cache-stable: identity is the source fingerprint of the text, STALE comes only from the fingerprint check of ctx.db() (content, not
   // modification times or a clock), so the same data prints the same bytes; in hook mode (--if-present) the card text itself says STALE.
   const h = ctx.db(), meta = { fp: h.fingerprint, stale: Boolean(h.stale), dir: rel(ctx, ctx.dir), problems: (await import('../../lib/store2/check.ts')).problemFiles(ctx.dir) };
-  const text = `${R.renderCard(model, meta)}\n`;
+  let work: Record<string, number> | undefined; // the counts of `status --ready` and `--blockers` (lib/ready.ts); a card never fails because they could not be computed
+  try { work = await (await import('./flow.ts')).workCounts(ctx); } catch { /* the card prints without the work line */ } // the counts of `status --ready` and `status --blockers`: one rule for done (lib/graph/blockers.ts doneIn, Task 23)
+  let progress: string | null = null; // the one progress line: read from cache/card-progress.json (written by `maintain refresh`), never computed here
+  try { const C = await import('../../lib/card-progress.ts'); progress = C.progressLine(C.readCardProgress(ctx), String(h.fingerprint ?? '')); } catch { /* the card prints without the progress line */ }
+  const text = `${R.renderCard(model, { ...meta, ...(work ? { work } : {}), ...(progress ? { progress } : {}) })}\n`;
   if (args.values.write) {
     const dst = path.join(ctx.dir, 'CARD.md');
     precheckTargets(ctx, [dst]); writeState(ctx, dst, text); // a symlink or outside target is REFUSED (exit 4), nothing written
@@ -623,5 +689,5 @@ export const commands: CommandMap = {
   check: { run: check, positionals: [0, 0], options: { quiet: B }, summary: 'strict handoff rule, capacity, loops and unplaced tickets of the current plan (exit 1 on a violation)' },
   verify: { run: verify, positionals: [0, 1], options: { 'enforce-min': B, strict: B }, summary: 'independent plan verifier (exit 1 on a violation; BLOCKED is a warning unless --strict)' },
   ready: { run: ready, positionals: [0, 1], options: { jira: { type: 'string' }, person: { type: 'string' }, sprint: { type: 'integer' } }, summary: 'may this ticket start now? (exit 1 with reasons); --person/--sprint: which of those tickets may start' },
-  'maintain card': { run: card, positionals: [0, 0], writes: 'file', options: { write: B, line: B, refresh: B }, guard: (v: Record<string, unknown>) => (v['if-present'] ? 'none' : 'soft'), summary: 'short plan summary for a session start' },
+  'maintain card': { run: card, positionals: [0, 0], writes: 'file', options: { write: B, line: B, refresh: B, fast: B, 'hook-json': { type: 'string' } }, guard: (v: Record<string, unknown>) => (v['if-present'] ? 'none' : 'soft'), summary: 'short plan summary for a session start' },
 };

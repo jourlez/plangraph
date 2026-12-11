@@ -10,11 +10,13 @@ export type Arm = {
   mcp: boolean;
   /** Not part of the default matrix; named explicitly with --arms. */
   optional?: boolean;
+  /** The plugin exactly as installed: its hooks run on their own defaults, so no PLANGRAPH_* switch is set and none of the host's reaches the run (`cellEnv`). */
+  zeroSetup?: boolean;
 };
 const GRAPH_TOOLS = ['Read', 'Grep', 'Bash'], CODING_TOOLS = ['Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash'];
 /**
  * baseline = plugin off with Read, Grep, Bash; graph = plugin on (card auto and prompt hook on, MCP off as in the pilot). The options are set ON by `optionEnv`
- * in run.ts: the ruling's numbers in docs/BENCHMARK.md were measured with those options on. Coding: plugin-off; plugin-default = every default injection
+ * in run.ts: the ruling's numbers in docs/BENCHMARK.md were measured with those options on. plugin-zero-setup (Task 12b) is the plugin as installed: hooks on, no PLANGRAPH_* variable set. Coding: plugin-off; plugin-default = every default injection
  * (hooks and the MCP server); plugin-pull-only = plugin loaded with hooks emptied and MCP off, so the model only sees the skill list. Every arm, plugin or not,
  * is also given Claude Code's own Skill tool (`argvFor`), so the comparison isolates the plugin.
  */
@@ -22,6 +24,7 @@ export const ARMS: Arm[] = [
   { name: 'baseline', family: 'graph', plugin: false, tools: GRAPH_TOOLS, hooks: false, mcp: false },
   { name: 'graph', family: 'graph', plugin: true, tools: GRAPH_TOOLS, hooks: true, mcp: false },
   { name: 'graph-pull-only', family: 'graph', plugin: true, tools: GRAPH_TOOLS, hooks: false, mcp: false, optional: true },
+  { name: 'plugin-zero-setup', family: 'graph', plugin: true, tools: GRAPH_TOOLS, hooks: true, mcp: false, optional: true, zeroSetup: true },
   { name: 'plugin-off', family: 'coding', plugin: false, tools: CODING_TOOLS, hooks: false, mcp: false },
   { name: 'plugin-default', family: 'coding', plugin: true, tools: CODING_TOOLS, hooks: true, mcp: true },
   { name: 'plugin-pull-only', family: 'coding', plugin: true, tools: CODING_TOOLS, hooks: false, mcp: false, optional: true },

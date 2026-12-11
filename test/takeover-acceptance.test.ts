@@ -1,4 +1,4 @@
-// 2.10.0 acceptance: `setup takeover --no-fetch` on a repository with NO plan directory initialises one (the init step, printed as the first
+// 2.10.0 acceptance: `setup takeover --no-fetch` on a repository with NO graph directory initialises one (the init step, printed as the first
 // line), then reads a small synthetic project (2 superpowers plans, 1 spec, 1 ADR, 1 register; 3 commits) into known counts. A second `--redo` run
 // leaves every node file byte-equal (apart from `closed_at` lines and the sqlite index), and `check` exits 0 with 0 strict-rule violations.
 // Neutral fixture (Acme, Alex Rivera); no network, no tracker.
@@ -58,12 +58,12 @@ function counts(d: string): Record<string, number> {
   };
 }
 
-test('takeover with no plan directory initialises first, reads the fixture into its known counts, repeats byte-equal and checks clean', async () => {
+test('takeover with no graph directory initialises first, reads the fixture into its known counts, repeats byte-equal and checks clean', async () => {
   const d = repo();
-  assert.ok(!fs.existsSync(path.join(d, '.plangraph')), 'the fixture starts with no plan directory');
+  assert.ok(!fs.existsSync(path.join(d, '.plangraph')), 'the fixture starts with no graph directory');
   const first = await run(d, ['setup', 'takeover', '--no-fetch']);
   assert.equal(first.code, 0, text(first) + first.err.join('\n'));
-  assert.equal(text(first).split('\n')[0], 'no plan directory: initialised one');
+  assert.equal(text(first).split('\n')[0], 'no graph directory: initialised one');
   // Derivation of the known numbers:
   //   epics 2         the two plan files (export, cleanup), one epic ticket each
   //   tickets 3       `### Task` headings: export has 2, cleanup has 1
@@ -78,7 +78,7 @@ test('takeover with no plan directory initialises first, reads the fixture into 
   for (const k of ['ticket', 'epic', 'requirement', 'decision']) assert.ok(kinds.has(k), `a ${k} node file exists: ${[...kinds].join(', ')}`);
   const again = await run(d, ['setup', 'takeover', '--no-fetch', '--redo']);
   assert.equal(again.code, 0, text(again) + again.err.join('\n'));
-  assert.ok(!text(again).startsWith('no plan directory'), 'a plan directory exists now: no init line');
+  assert.ok(!text(again).startsWith('no graph directory'), 'a graph directory exists now: no init line');
   const after2 = hashes(d);
   assert.deepEqual([...after2.keys()], [...before.keys()], 'the same node files');
   for (const [k, h] of before) assert.equal(after2.get(k), h, `content of ${k} is unchanged by --redo`);
@@ -88,10 +88,10 @@ test('takeover with no plan directory initialises first, reads the fixture into 
   assert.match(text(chk), /strict-rule violations 0 /);
 });
 
-test('takeover with a plan directory already there prints no init line', async () => {
+test('takeover with a graph directory already there prints no init line', async () => {
   const d = repo();
   assert.equal((await run(d, ['setup', 'init'])).code, 0);
   const r = await run(d, ['setup', 'takeover', '--no-fetch']);
   assert.equal(r.code, 0, text(r) + r.err.join('\n'));
-  assert.ok(!text(r).includes('no plan directory: initialised one'));
+  assert.ok(!text(r).includes('no graph directory: initialised one'));
 });

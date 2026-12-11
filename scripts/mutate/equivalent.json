@@ -13,14 +13,14 @@
  },
  {
   "file": "lib/gitsafe.ts",
-  "line": "execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 28, timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } });",
-  "mutated": "execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 0 << 28, timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } });",
+  "line": "export function gitBytes(root: string, args: readonly string[], { maxBuffer = 1 << 28, timeoutMs, input, stderr = 'pipe', env = {} }: GitRun = {}): Buffer {",
+  "mutated": "export function gitBytes(root: string, args: readonly string[], { maxBuffer = 0 << 28, timeoutMs, input, stderr = 'pipe', env = {} }: GitRun = {}): Buffer {",
   "why": "the 256 MiB output cap only matters above 256 MiB of git output (Node treats maxBuffer 0 as no limit), beyond any test"
  },
  {
   "file": "lib/gitsafe.ts",
-  "line": "execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 28, timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } });",
-  "mutated": "execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 29, timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } });",
+  "line": "export function gitBytes(root: string, args: readonly string[], { maxBuffer = 1 << 28, timeoutMs, input, stderr = 'pipe', env = {} }: GitRun = {}): Buffer {",
+  "mutated": "export function gitBytes(root: string, args: readonly string[], { maxBuffer = 1 << 29, timeoutMs, input, stderr = 'pipe', env = {} }: GitRun = {}): Buffer {",
   "why": "the 256 MiB output cap only matters above 256 MiB of git output (Node treats maxBuffer 0 as no limit), beyond any test"
  },
  {
@@ -523,18 +523,6 @@
  },
  {
   "file": "lib/sanitize.ts",
-  "line": "if (!line.includes('<')) return line;",
-  "mutated": "if (false) return line;",
-  "why": "the early return only skips work: a line without < has no tag to neutralize, so processing it returns it unchanged"
- },
- {
-  "file": "lib/sanitize.ts",
-  "line": "if (!line.includes('<')) return line;",
-  "mutated": "if (!line.includes('')) return line;",
-  "why": "includes(empty) is always true, so the early return never fires and every line is processed, which returns lines without < unchanged"
- },
- {
-  "file": "lib/sanitize.ts",
   "line": "const starts: number[] = []; for (let k = 0, at = 0; k < lines.length; k++) { starts.push(at); at += (lines[k] as string).length + 1; } // k < lines.length",
   "mutated": "const starts: number[] = []; for (let k = 0, at = 1; k < lines.length; k++) { starts.push(at); at += (lines[k] as string).length + 1; } // k < lines.length",
   "why": "every start offset shifts by the same 1, and the lookup key is computed from those same offsets, so the same lines match"
@@ -610,12 +598,6 @@
   "line": "const isTicketRelative = (rule: OpenItemRule): boolean => !/^sprint:/.test(String(rule.due || 'before_ticket_sprint'));",
   "mutated": "const isTicketRelative = (rule: OpenItemRule): boolean => !/^sprint:/.test(String(rule.due || ''));",
   "why": "an empty due string does not start with sprint:, the same answer as before_ticket_sprint"
- },
- {
-  "file": "lib/openitems.ts",
-  "line": "const o: Record<string, unknown> = {}; for (const k of ORDER) if (i[k] !== undefined && !(k !== 'due_sprint' && i[k] === null)) o[k] = i[k];",
-  "mutated": "const o: Record<string, unknown> = {}; for (const k of ORDER) if (i[k] !== undefined && !(k !== '' && i[k] === null)) o[k] = i[k];",
-  "why": "a null due_sprint dropped here is restored on the next line (o.due_sprint = i.due_sprint ?? null), so the output is the same"
  },
  {
   "file": "lib/openitems.ts",

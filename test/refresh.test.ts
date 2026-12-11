@@ -112,14 +112,14 @@ test('a hand-edited region is reported on one line and kept', async () => {
   assert.equal(fs.readFileSync(f, 'utf8'), edited);
 });
 
-test('no plan directory: refresh exits 0 and prints nothing', async () => {
+test('no graph directory: refresh exits 0 and prints nothing', async () => {
   const d = tmp(); git(d, 'init', '-q', '-b', 'main');
   const r = await run(d, ['maintain', 'refresh', '--quiet']);
   assert.deepEqual([r.code, r.out, r.err], [0, [], []]);
   assert.deepEqual(fs.readdirSync(d), ['.git']);
 });
 
-test('the real entry with no git repo and no plan directory: silent, exit 0, nothing created', () => {
+test('the real entry with no git repo and no graph directory: silent, exit 0, nothing created', () => {
   const d = tmp(), env = { PATH: path.dirname(process.execPath), HOME: d };
   for (const cmd of [['maintain', 'refresh', '--quiet'], ['maintain', 'hook']]) {
     const r = spawnSync(process.execPath, [path.join(PLUGIN, 'src/entry.js'), ...cmd], { cwd: d, env, input: '{"prompt":"look at ABC-1"}', encoding: 'utf8' });
@@ -140,7 +140,7 @@ test('card --refresh prints the card first, then refreshes a stale index; the ca
   assert.ok(validIndex(w.dir), 'the refresh ran after the card');
 });
 
-test('card --refresh with no plan directory prints nothing and exits 0', async () => {
+test('card --refresh with no graph directory prints nothing and exits 0', async () => {
   const d = tmp(); git(d, 'init', '-q', '-b', 'main');
   const r = await run(d, ['maintain', 'card', '--if-present', '--refresh']);
   assert.deepEqual([r.code, r.out, r.err], [0, [], []]);

@@ -6,8 +6,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { DatabaseSync } from 'node:sqlite';
-import { contentDigest, TABLES } from '../src/db.ts';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
@@ -49,7 +47,7 @@ test('ingest saved: the tenant comes from --tenant, else config.json jira.tenant
 
 test('ingest saved --json prints the summary object', () => {
   const d = repo(); put(d, 'b.json', batch('a', 'b'));
-  const r = run(d, ['ingest', 'saved', '--sys', 'generic', 'b.json', '--json']);
+  const r = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'b.json', '--json']);
   assert.equal(r.status, 0, r.stderr);
   const j = JSON.parse(r.stdout);
   assert.equal(j.cmd, 'ingest saved'); assert.deepEqual(j.data, { sys: 'generic', imported: 2, changed: 2, dropped: 0, cache: 2 });
@@ -57,15 +55,15 @@ test('ingest saved --json prints the summary object', () => {
 
 test('ingest saved: several files merge into one cache; a second import with new items keeps the old rows', () => {
   const d = repo(); put(d, 'a.json', batch('a')); put(d, 'b.json', batch('b')); put(d, 'c.json', batch('c'));
-  const r = run(d, ['ingest', 'saved', '--sys', 'generic', 'a.json', 'b.json']);
+  const r = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'a.json', 'b.json']);
   assert.match(r.stdout, /imported 2 observation\(s\) from 2 file\(s\)/);
-  const r2 = run(d, ['ingest', 'saved', '--sys', 'generic', 'c.json']);
+  const r2 = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'c.json']);
   assert.match(r2.stdout, /imported 1 observation\(s\) from 1 file\(s\).*cache now 3/);
 });
 
 test('ingest saved: input with no usable observation is a data error and writes nothing', () => {
   const d = repo(); put(d, 'e.json', batch());
-  const r = run(d, ['ingest', 'saved', '--sys', 'generic', 'e.json']);
+  const r = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'e.json']);
   assert.equal(r.status, 2); assert.match(r.stderr, /no observation could be read/);
   assert.equal(fs.existsSync(path.join(d, '.plangraph/cache')), false);
 });
@@ -75,7 +73,7 @@ test('ingest saved: a --sys flag without a file, and a file without --sys, are u
   const a = run(d, ['ingest', 'saved', '--sys', 'generic']); assert.equal(a.status, 2); assert.match(a.stderr, /usage: plangraph ingest saved/);
   const b = run(d, ['ingest', 'saved', 'b.json']); assert.equal(b.status, 2); assert.match(b.stderr, /usage: plangraph ingest saved/);
   const c = run(d, ['ingest', 'saved', '--sys', 'nope', 'b.json']); assert.equal(c.status, 2); assert.match(c.stderr, /unknown provider nope; known: generic, github, jira, sp/);
-  const e = run(d, ['ingest', 'saved', '--sys', 'generic', 'b.json', 'b.json', '--ledger', 'x']); assert.equal(e.status, 2); assert.match(e.stderr, /--ledger goes with --sys sp/);
+  const e = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'b.json', 'b.json', '--ledger', 'x']); assert.equal(e.status, 2); assert.match(e.stderr, /--ledger goes with --sys sp/);
 });
 
 test('ingest saved: .gitignore variants keep every user line and gain one cache/ line', () => {
@@ -90,7 +88,7 @@ test('ingest saved: .gitignore variants keep every user line and gain one cache/
   ];
   for (const [name, before_, after_] of cases) {
     const d = repo(); put(d, 'b.json', batch('a')); put(d, '.plangraph/.gitignore', before_);
-    const r = run(d, ['ingest', 'saved', '--sys', 'generic', 'b.json']);
+    const r = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'b.json']);
     assert.equal(r.status, 0, `${name}: ${r.stderr}`);
     assert.equal(fs.readFileSync(gi(d), 'utf8'), after_, name);
   }
@@ -99,18 +97,18 @@ test('ingest saved: .gitignore variants keep every user line and gain one cache/
 test('ingest saved: an unreadable .gitignore (a directory) is a data error and no cache is written', () => {
   const d = repo(); put(d, 'b.json', batch('a'));
   fs.rmSync(gi(d), { force: true }); fs.mkdirSync(gi(d));
-  const r = run(d, ['ingest', 'saved', '--sys', 'generic', 'b.json']);
+  const r = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'b.json']);
   assert.notEqual(r.status, 0); assert.match(r.stderr, /\.gitignore/);
   assert.equal(fs.existsSync(path.join(d, '.plangraph/cache/generic.jsonl')), false);
 });
 
 test('ingest saved: a cache path that is a file is a data error; a symlinked .gitignore is refused', () => {
   const d = repo(); put(d, 'b.json', batch('a')); put(d, '.plangraph/cache', 'not a directory');
-  const r = run(d, ['ingest', 'saved', '--sys', 'generic', 'b.json']);
+  const r = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'b.json']);
   assert.notEqual(r.status, 0); assert.match(r.stderr, /cache/);
   const e = repo(); put(e, 'b.json', batch('a')); put(e, 'elsewhere', 'x\n');
   fs.rmSync(gi(e), { force: true }); fs.symlinkSync(path.join(e, 'elsewhere'), gi(e));
-  assert.notEqual(run(e, ['ingest', 'saved', '--sys', 'generic', 'b.json']).status, 0);
+  assert.notEqual(run(e, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'b.json']).status, 0);
   assert.equal(fs.readFileSync(path.join(e, 'elsewhere'), 'utf8'), 'x\n');
   assert.equal(fs.existsSync(path.join(e, '.plangraph/cache/generic.jsonl')), false);
 });
@@ -131,9 +129,9 @@ test('ingest saved sp: a plan with a ledger, a missing ledger, a missing plan, a
   assert.doesNotMatch(fs.readFileSync(path.join(d, '.plangraph/cache/sp.jsonl'), 'utf8'), new RegExp(BASE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
 });
 
-test('ingest saved: a plan directory that does not exist is refused', () => {
+test('ingest saved: a graph directory that does not exist is refused', () => {
   const d = fs.mkdtempSync(path.join(BASE, 'nobrain-')); put(d, 'b.json', batch('a'));
-  const r = run(d, ['ingest', 'saved', '--sys', 'generic', 'b.json']);
+  const r = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'b.json']);
   assert.notEqual(r.status, 0);
 });
 
@@ -150,22 +148,22 @@ test('ingest saved github: no tenant gives a warning on stderr (never input text
 test('ingest saved: more than 50000 observations in the input, or in the merged cache, is a data error', () => {
   const many = (from: number, count: number) => JSON.stringify({ schema: 'plangraph-ext-batch@1', sys: 'x-demo', observations: Array.from({ length: count }, (_, i) => ({ xid: `i${from + i}`, type: 'x-demo.item' })) });
   const d = repo(); put(d, 'big1.json', many(0, 30000)); put(d, 'big2.json', many(30000, 30000));
-  const r = run(d, ['ingest', 'saved', '--sys', 'generic', 'big1.json', 'big2.json']);
+  const r = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'big1.json', 'big2.json']);
   assert.equal(r.status, 2); assert.match(r.stderr, /more than 50000 observations/);
   assert.equal(fs.existsSync(path.join(d, '.plangraph/cache')), false);
   put(d, 'full.json', many(0, 50000)); put(d, 'one.json', many(90000, 1));
-  assert.equal(run(d, ['ingest', 'saved', '--sys', 'generic', 'full.json']).status, 0);
-  const m = run(d, ['ingest', 'saved', '--sys', 'generic', 'one.json']);
+  assert.equal(run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'full.json']).status, 0);
+  const m = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'one.json']);
   assert.equal(m.status, 2); assert.match(m.stderr, /the cache would hold more than 50000/); assert.match(m.stderr, /delete the cache file/);
 });
 
-test('ingest saved: an unwritable plan directory or cache directory fails with nothing half written', { skip: process.getuid?.() === 0 }, () => {
+test('ingest saved: an unwritable graph directory or cache directory fails with nothing half written', { skip: process.getuid?.() === 0 }, () => {
   const d = repo(); put(d, 'b.json', batch('a')); const b = path.join(d, '.plangraph');
   fs.rmSync(gi(d), { force: true }); fs.chmodSync(b, 0o500);
-  try { const r = run(d, ['ingest', 'saved', '--sys', 'generic', 'b.json']); assert.notEqual(r.status, 0); } finally { fs.chmodSync(b, 0o700); }
+  try { const r = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'b.json']); assert.notEqual(r.status, 0); } finally { fs.chmodSync(b, 0o700); }
   assert.equal(fs.existsSync(path.join(b, 'cache/generic.jsonl')), false);
   put(d, '.plangraph/.gitignore', 'cache/\n'); fs.mkdirSync(path.join(b, 'cache')); fs.chmodSync(path.join(b, 'cache'), 0o500);
-  try { const r = run(d, ['ingest', 'saved', '--sys', 'generic', 'b.json']); assert.notEqual(r.status, 0); } finally { fs.chmodSync(path.join(b, 'cache'), 0o700); }
+  try { const r = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'b.json']); assert.notEqual(r.status, 0); } finally { fs.chmodSync(path.join(b, 'cache'), 0o700); }
   assert.equal(fs.existsSync(path.join(b, 'cache/generic.jsonl')), false);
 });
 
@@ -273,28 +271,16 @@ test('check --drift: an orphaned xref prints a bare line (no plan value, no obse
   assert.deepEqual([f.plan, f.observed, f.xid], [null, null, 'ABC-9']);
 });
 
-test('check --drift: an index built by an older plangraph (no obs table) is refused with STALE and the build hint', () => {
-  const d = syncRepo([{ key: 'T-1', sp: 1 }], [], []);
-  const file = path.join(d, '.plangraph/plangraph.sqlite');
-  const db = new DatabaseSync(file);
-  db.exec('DROP TABLE obs');
-  const h = { prepare: (q: string) => db.prepare(q) } as unknown as Parameters<typeof contentDigest>[0];
-  db.prepare('UPDATE index_meta SET v = ? WHERE k = ?').run(contentDigest(h, [...TABLES.values()].filter((t) => t.name !== 'obs')), 'content_digest');
-  db.close();
-  const r = run(d, ['check', '--drift']);
-  assert.equal(r.status, 4); assert.match(r.stderr, /index is stale/); assert.match(r.stderr, /plangraph maintain build/);
-});
-
 test('ingest saved: an unreadable .gitignore file and a cache path that is a symlink are data errors', { skip: process.getuid?.() === 0 }, () => {
   const d = repo(); put(d, 'b.json', batch('a')); put(d, '.plangraph/.gitignore', 'x\n'); fs.chmodSync(gi(d), 0);
   try {
-    const r = run(d, ['ingest', 'saved', '--sys', 'generic', 'b.json']);
-    assert.equal(r.status, 2); assert.match(r.stderr, /cannot read the plan directory \.gitignore/);
+    const r = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'b.json']);
+    assert.equal(r.status, 2); assert.match(r.stderr, /cannot read the graph directory \.gitignore/);
   } finally { fs.chmodSync(gi(d), 0o600); }
   assert.equal(fs.existsSync(path.join(d, '.plangraph/cache')), false);
   const e = repo(); put(e, 'b.json', batch('a')); fs.mkdirSync(path.join(e, '.plangraph/real'));
   fs.symlinkSync(path.join(e, '.plangraph/real'), path.join(e, '.plangraph/cache'));
-  const s = run(e, ['ingest', 'saved', '--sys', 'generic', 'b.json']);
+  const s = run(e, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'b.json']);
   assert.notEqual(s.status, 0);
   assert.deepEqual(fs.readdirSync(path.join(e, '.plangraph/real')), []);
 });

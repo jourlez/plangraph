@@ -82,7 +82,7 @@ test('writeSuite pins the node that built the suite in every scaffold, and copie
 });
 
 const bin = findBinary();
-test('the real claude plugin eval loads every case, warns about none, runs the first scaffold and stops at the login check', { skip: bin ? false : 'no Claude Code binary (set PLANGRAPH_CLAUDE_BIN to enable)' }, () => {
+test('the real claude plugin eval loads every case, warns about none, runs the first scaffold and stops at the login check', { skip: bin ? false : 'no Claude Code binary (set PLANGRAPH_CLAUDE_BIN to enable)' }, (t) => {
   const fx = Object.fromEntries(['S', 'M', 'L'].map((z) => [z, path.join(root, 'evals', 'fixtures', z)]));
   const plugin = writeSuite(path.join(tmp, 'suite'), { srcRoot: root, cases, fixtures: fx, runs: 1 });
   const home = path.join(tmp, 'home'); fs.mkdirSync(home);
@@ -97,6 +97,7 @@ test('the real claude plugin eval loads every case, warns about none, runs the f
   assert.ok(!/cannot pass with the granted tools/.test(out), `a grader cannot pass with the granted tools:\n${out.slice(0, 3000)}`);
   assert.ok(!/scaffold failed/.test(out), `the generated scaffold failed inside the CLI:\n${out.slice(0, 3000)}`);
   assert.ok(/Ablation: 2 arms × \d+ cases/.test(out) && new RegExp(`× ${cases.length} cases`).test(out), 'every case was loaded');
+  if (/run could not start \(EPERM\)/.test(out)) { t.skip('skipped: the sandbox denies the CLI starting its eval runs (EPERM); the cases loaded and the scaffold ran, the login check could not be reached'); return; }
   assert.ok(/Not logged in/.test(out), `expected the run to stop at the login check:\n${out.slice(0, 2000)}`);
   assert.ok(!/\$[1-9]\d*\.\d\d/.test(out.replace(/\$0\.00/g, '')), 'a cost was incurred');
 });

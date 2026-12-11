@@ -72,9 +72,11 @@ async function openItems(ctx: Ctx, args: Args<OpenItemsValues>): Promise<number>
   const [act] = acts;
   if (act && args.positionals.length !== 2) throw usage(`--${act} needs KEY KIND`);
   if (!act && args.positionals.length) throw usage('unexpected arguments (KEY KIND go with --close, --reopen or --register)');
-  const R = await import('../../lib/render.ts'), { OI, items: existing } = await readItems(ctx), model = modelFromDb(ctx), cfg = ctx.config();
+  const R = await import('../../lib/render.ts'), { OI, items: existing } = await readItems(ctx), model = modelFromDb(ctx), cfg = ctx.config(), store = openStore(ctx);
   const extra = v.findings !== undefined ? readFindings(ctx, OI, v.findings) : [];
-  let items = OI.reconcileItems(existing, OI.openItemsFromFindings(model, cfg, { extraFindings: extra }));
+  const derived = OI.openItemsFromFindings(model, cfg, { extraFindings: extra });
+  const seen = OI.reconcileItems(existing, derived); // what the owner sees now: stored items plus the ones that still derive
+  let items = seen;
   const [key, kind] = args.positionals;
   // a repeat is a no-op, not an error (as `flow link` and `flow done`): closing a closed item or reopening an open one changes nothing
   const same = act === 'close' || act === 'reopen' ? items.filter((x) => x.key === key && x.kind === kind) : [];
@@ -88,10 +90,14 @@ async function openItems(ctx: Ctx, args: Args<OpenItemsValues>): Promise<number>
     if (act === 'register') items = OI.registerItem(items, { key, kind, owner: v.owner, due_sprint: v.due ?? null, text: v.text ?? '' } as NonNullable<Parameters<typeof OI.registerItem>[1]>); // an act needs exactly 2 positionals (checked above); registerItem destructures owner without a default: undefined reads as absent
   } catch (e) { throw usage(oneLine((e as Error).message, 200)); } // lib/openitems.ts throws an Error with a fixed message
   if (v.write || act) {
-    const store = openStore(ctx), md = path.join(ctx.dir, 'OPEN-ITEMS.md');
+    const md = path.join(ctx.dir, 'OPEN-ITEMS.md');
     store.precheck(['openitem'], [md]);
-    store.writeText('openitem', OI.serializeItems(items)); writeState(ctx, md, OI.renderOpenItems(items));
-    ctx.io.out(`open-items.jsonl and OPEN-ITEMS.md written (${items.filter((i) => i.status !== 'done').length} open)`);
+    // A delta under the store lock: an act without --write writes only the item it names (`seen` is the baseline, so derived items are not written); --write alone
+    // writes the difference to what is stored, so an item another process registered meanwhile is kept.
+    store.writeDelta('openitem', act && !v.write ? seen : existing, items, { validate: true });
+    const now = OI.reconcileItems((await readItems(ctx)).items, derived); // the register as it is on disk after every writer, plus what still derives
+    writeState(ctx, md, OI.renderOpenItems(now));
+    ctx.io.out(`open-items.jsonl and OPEN-ITEMS.md written (${now.filter((i) => i.status !== 'done').length} open)`);
     return 0;
   }
   const mine = v.mine ? items.filter((i) => i.owner === v.me) : items;

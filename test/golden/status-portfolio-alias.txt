@@ -1,0 +1,6 @@
+$ plangraph status --portfolio nope
+exit: 2
+--- stdout
+--- stderr
+error: status --portfolio needs ~/.config/plangraph/portfolio.json
+try: plangraph explain status

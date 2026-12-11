@@ -1,6 +1,6 @@
 // plangraph setup uninstall [--yes]: undo what `setup init`, `setup githooks` and `docs build` added to a repository, and nothing else.
 // Removed: the .githooks scripts that still equal the template plangraph wrote (a script you edited is kept), the .gitignore lines plangraph
-// wrote (plan directory and repository root), and, only after confirmation (--yes, or a typed y on a terminal), the local derived files: the
+// wrote (graph directory and repository root), and, only after confirmation (--yes, or a typed y on a terminal), the local derived files: the
 // observation cache `cache/`, the index `plangraph.sqlite*` and the staging directory `.txn/`. The ignore lines of a derived file that is
 // still there stay, so the tree does not turn dirty. Never touched: nodes/, events/, runs/, schedules/, meta.jsonl, config.json, format.json,
 // history, the generated documents and any file you wrote. Every line printed is a fixed word plus a repository-relative path.
@@ -14,7 +14,7 @@ import type { CommandMap } from '../registry.ts';
 const TEMPLATES = path.resolve(import.meta.dirname, '../../templates/githooks');
 const HOOKS = ['post-commit', 'post-merge', 'post-checkout', 'post-rewrite', 'pre-commit'];
 const HOOKS_DIR = '.githooks';
-// The lines init writes into the plan directory's .gitignore (src/commands/plan.ts IGNORE_LINES), by the derived thing each one hides.
+// The lines init writes into the graph directory's .gitignore (src/commands/plan.ts IGNORE_LINES), by the derived thing each one hides.
 const DERIVED: ReadonlyArray<{ line: string; names: readonly string[] }> = [
   { line: 'cache/', names: ['cache'] }, { line: 'plangraph.sqlite*', names: ['plangraph.sqlite', 'plangraph.sqlite-journal', 'plangraph.sqlite-wal', 'plangraph.sqlite-shm'] }, { line: '.txn/', names: ['.txn'] },
 ];

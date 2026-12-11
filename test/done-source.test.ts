@@ -1,0 +1,75 @@
+// One definition of done (lib/done.ts, src/commands/done-source.ts): the plan snapshot first, then the tracker cache; every reader agrees.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { effectiveStatus } from '../lib/done.ts';
+import { readStoreAt } from '../lib/planstore.ts';
+import { makeWorld } from './helpers/world.ts';
+import type { World, WorldTicket } from './helpers/world.ts';
+
+const tickets = (over: Partial<Record<string, Partial<WorldTicket>>> = {}): WorldTicket[] => [
+  { key: 'sp:w/1', sp: 3, tracker: { xid: 'ECO-1', status: 'Done' }, ...over['sp:w/1'] },
+  { key: 'sp:w/2', sp: 5, tracker: { xid: 'ECO-2', status: 'To Do' }, ...over['sp:w/2'] },
+  { key: 'sp:w/3', sp: 2, ...over['sp:w/3'] },
+];
+const report = async (w: World, name: string): Promise<string> => {
+  const out = path.join(w.root, name), r = await w.run(['docs', 'report', '--audience', 'client', '--out', out]);
+  assert.equal(r.code, 0, r.err.join('\n'));
+  return fs.readdirSync(out).map((f) => fs.readFileSync(path.join(out, f), 'utf8')).join('\n');
+};
+
+test('pure: effectiveStatus is the plan snapshot, else the tracker, else none', () => {
+  assert.deepEqual(effectiveStatus('Done', 'To Do'), { status: 'Done', tier: 'plan' });
+  assert.deepEqual(effectiveStatus('', 'Done'), { status: 'Done', tier: 'tracker' });
+  assert.deepEqual(effectiveStatus(null, undefined), { status: '', tier: 'none' });
+  assert.equal(effectiveStatus('  ', 'Done').tier, 'tracker');
+});
+
+test('world T (tracker only): report, status and forecast count the cache Done ticket', async () => {
+  const w = await makeWorld({ tickets: tickets() });
+  assert.match(await report(w, 'out-t'), /1 of 3 tasks are done/);
+  assert.match(await w.text(['status']), /done 1\/3 tasks \(0 from plan snapshot, 1 from tracker cache\)/);
+  const f = await w.run(['forecast', '--velocity', '5,5']);
+  assert.match(f.out.join('\n'), /remaining 7 pts/);
+});
+
+test('world T: a ticket that needs the cache-Done ticket is not blocked by it', async () => {
+  const w = await makeWorld({ tickets: tickets() });
+  readStoreAt(w.dir).addRows('edge', [{ consumer: 'sp:w/2', producer: 'sp:w/1', kind: 'needs', note: '' }] as never);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  const t = await w.text(['ticket', 'sp:w/2']);
+  assert.match(t, /blockers: none/);
+  assert.doesNotMatch(t, /WAITS|waiting/i);
+  assert.match(await w.text(['status', '--ready']), /sp:w\/2/);
+});
+
+test('world P (plan snapshot only): inline Done counts, no cache needed', async () => {
+  const w = await makeWorld({ tickets: tickets({ 'sp:w/1': { jira_status: 'Done', tracker: undefined as never }, 'sp:w/2': { tracker: undefined as never } }) });
+  assert.match(await w.text(['status']), /done 1\/3 tasks \(1 from plan snapshot, 0 from tracker cache\)/);
+  assert.match(await report(w, 'out-p'), /1 of 3 tasks are done/);
+});
+
+test('world X (the two disagree): the plan snapshot wins, and drift still reports the tracker Done', async () => {
+  const w = await makeWorld({ tickets: tickets({ 'sp:w/1': { jira_status: 'In Progress' } }) });
+  assert.match(await report(w, 'out-x'), /0 of 3 tasks are done/);
+  const d = await w.run(['check', '--drift']);
+  assert.equal((d.out.join('\n').match(/^DRIFT_DONE /gm) ?? []).length, 1, d.out.join('\n'));
+});
+
+test('record fingerprints --from-cache keeps the count when the cache is gone', async () => {
+  const w = await makeWorld({ tickets: tickets() });
+  const r = await w.run(['record', 'fingerprints', '--from-cache']);
+  assert.equal(r.code, 0, r.err.join('\n'));
+  assert.match(r.out.join('\n'), /jira_status set from the tracker cache for 2 ticket/);
+  fs.rmSync(path.join(w.dir, 'cache'), { recursive: true, force: true });
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  assert.match(await report(w, 'out-c'), /1 of 3 tasks are done/);
+});
+
+test('record fingerprints --jira on the fetch cache says what to run instead', async () => {
+  const w = await makeWorld({ tickets: tickets() });
+  const r = await w.run(['record', 'fingerprints', '--jira', path.join(w.dir, 'cache', 'jira.jsonl')]);
+  assert.equal(r.code, 2);
+  assert.match(r.err[r.err.length - 1] ?? '', /try: plangraph record fingerprints --from-cache$/);
+});

@@ -1,9 +1,15 @@
 $ plangraph setup doctor
 exit: 0
 --- stdout
-no plan directory yet (run plangraph setup init)
+no graph directory yet (run plangraph setup init)
 node v<NODE>: ok
 solver runtime: uv not found (plangraph-solve-run falls back to a python3.10-3.14 venv)
-info: Optional hardening, measured: a deny rule and a sandbox write block for the plangraph config directory (see docs/JIRA.md, "Optional hardening, measured"); a token in the environment stays readable by an agent
+warning: trust file: not sandbox-protected: the consent hook cannot stop every way to write the trust file, the sandbox rule can; run plangraph setup harden --apply (docs/JIRA.md, "Optional hardening, measured"); a token in the environment stays readable by an agent
 jira: not configured (config.json "jira" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it
+automation: plugin options card auto, prompt_hook auto, auto_refresh on
+automation: hooks enabled (the VS Code extension and the CLI share them; list them with / then Hooks)
+automation: refresh is fingerprint-driven (session start, prompts, git commands by Claude); git hooks are optional and not required
+automation: last refresh never
+automation: activation on
+automation: status line not used (the VS Code extension does not render it)
 --- stderr

@@ -32,7 +32,7 @@ test('export --dry-run writes nothing and leaves a stale index stale', async () 
   assert.deepEqual(snapshot(w.dir), stale);
 });
 
-test('after a repair the dry run lists the changed kinds, and a real export then rewrites them', async () => {
+test('a repair writes the schedule itself, so the dry run of an export finds nothing changed and a real export rewrites no schedule row', async () => {
   const w = await built();
   const rep = await run(w.root, ['record', 'repair', 'ABC-6', '--sprint', '3', '--slip', '--earlier']);
   assert.equal(rep.code, 0, rep.out.join('\n') + rep.err.join('\n'));
@@ -40,13 +40,13 @@ test('after a repair the dry run lists the changed kinds, and a real export then
   const d = await run(w.root, ['maintain', 'export', '--dry-run']);
   assert.equal(d.code, 0, d.err.join('\n'));
   const sched = d.out.find((l) => l.startsWith('would rewrite schedule: '));
-  assert.match(sched ?? '', /\((?!0 changed)\d+ changed\)/);
+  assert.match(sched ?? '', /\(0 changed\)/);
   assert.deepEqual(snapshot(w.dir), before);
   const again = await run(w.root, ['maintain', 'export', '--dry-run']);
   assert.deepEqual(again.out, d.out, 'a dry run does not re-stamp the fingerprint');
   const real = await run(w.root, ['maintain', 'export']);
   assert.equal(real.code, 0);
-  assert.notDeepEqual(snapshot(w.dir), before);
+  assert.ok(real.out.some((l) => /schedule/.test(l) && /\(0 changed\)/.test(l)), real.out.join('\n'));
 });
 
 test('a plain export prints one summary line per kind', async () => {

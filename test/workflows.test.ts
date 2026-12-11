@@ -89,7 +89,7 @@ test('every reusable-workflow caller grants every permission the called workflow
 test('ci.yml: the parallel jobs, their commands and gates', () => {
   const t = read('workflows', 'ci.yml');
   assert.match(t, /workflow_call:/);
-  assert.deepEqual(jobNames(t), ['unit', 'slow', 'static', 'macos', 'compat', 'floor', 'compat-release', 'mutation', 'secrets', 'release-dry-run']);
+  assert.deepEqual(jobNames(t), ['unit', 'slow', 'static', 'macos', 'compat', 'floor', 'mutation', 'secrets', 'release-dry-run']);
   assert.deepEqual(jobNames(t).filter((n) => /^ {4}needs:/m.test(job(t, n))), ['release-dry-run'], 'every CI job starts at once but the dry run');
   assert.deepEqual(jobNames(t).filter((n) => /^ {4}if:/m.test(job(t, n))), ['release-dry-run'], 'every other CI job always runs');
   for (const [name, cmds] of ([
@@ -99,18 +99,17 @@ test('ci.yml: the parallel jobs, their commands and gates', () => {
     ['macos', ['node scripts/ci-tests.ts portable', 'npm run smoke']],
     ['compat', ['node scripts/ci-tests.ts portable', 'node --test $files']],
     ['floor', ['node src/entry.js maintain card --if-present --refresh']],
-    ['compat-release', ['npm run compat', 'fetch-depth: 0']],
     ['release-dry-run', ['git archive', 'sha256sum', 'node scripts/check-package.ts']],
     ['mutation', ['npm run mutate']],
     ['secrets', ['gitleaks/gitleaks-action@']],
   ] as Array<[string, string[]]>)) for (const c of cmds) assert.ok(job(t, name).includes(c), `job ${name} is missing ${c}`);
-  for (const name of ['unit', 'slow', 'static', 'compat', 'floor', 'compat-release', 'mutation', 'secrets', 'release-dry-run']) assert.match(job(t, name), /^ {4}runs-on: ubuntu-26\.04$/m, `${name} on ubuntu`);
-  assert.equal((t.match(/actions\/setup-node@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+node-version: '26'\n/g) ?? []).length, 6, 'slow, static, macos, compat-release, mutation and the dry run set up Node 26 (unit, compat and floor through a matrix; gitleaks needs none)');
+  for (const name of ['unit', 'slow', 'static', 'compat', 'floor', 'mutation', 'secrets', 'release-dry-run']) assert.match(job(t, name), /^ {4}runs-on: ubuntu-26\.04$/m, `${name} on ubuntu`);
+  assert.equal((t.match(/actions\/setup-node@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+node-version: '26'\n/g) ?? []).length, 5, 'slow, static, macos, mutation and the dry run set up Node 26 (unit, compat and floor through a matrix; gitleaks needs none)');
   assert.match(job(t, 'unit'), /^ {8}node: \['26'(?:, '\d+')*\]/m, 'the unit job runs a Node matrix of the floor major');
   assert.match(job(t, 'unit'), /node-version: \$\{\{ matrix\.node \}\}\n/);
   assert.equal(/typecheck skipped|lint skipped|if \[ -f (tsconfig|biome)\.json \]/.test(t), false, 'typecheck and lint always run (their configs are committed)');
   // a step-level condition could hide a check; the only ones run the no-coverage and timing groups on one Python leg, and the macOS smoke once instead of on every shard
-  assert.deepEqual([...t.matchAll(/^ {8}if: (.+)$/gm)].map((m) => m[1]), ["matrix.python == '3.14'", "matrix.python == '3.14'", 'matrix.shard == 1']);
+  assert.deepEqual([...t.matchAll(/^ {8}if: (.+)$/gm)].map((m) => m[1]), ["matrix.python == '3.14'", "matrix.python == '3.14'", "matrix.python == '3.14'", 'matrix.shard == 1']);
 });
 
 test('ci.yml: macOS runs the portable group in shards that together cover every file, without coverage', () => {
@@ -325,10 +324,10 @@ test('floor: Node 18, 20.9.0 and 24.22.3 (all below the floor) on ubuntu, no npm
   assert.deepEqual(values(j, 'node'), ['18', '20.9.0', '24.22.3']);
   assert.match(j, /^ {4}runs-on: ubuntu-26\.04$/m);
   assert.ok(!/run: npm ci/.test(j));
-  assert.match(j, /node src\/entry\.js maintain card --if-present --refresh >"\$out" 2>"\$err" \|\| rc=\$\?/);
+  assert.match(j, /node src\/entry\.js maintain card --if-present --refresh --fast >"\$out" 2>"\$err" \|\| rc=\$\?/);
   for (const c of ['test "$rc" = 0', 'test ! -s "$err"', "grep -Eq '^plangraph: needs Node >= 26\\.0, found v'", 'test -z "$(git status --porcelain)"']) assert.ok(j.includes(c), `floor step lacks ${c}`);
   const hook = JSON.parse(fs.readFileSync(path.join(ROOT, 'hooks/hooks.json'), 'utf8')).hooks.SessionStart[0].hooks[0];
-  assert.deepEqual(hook.args.map((a: string) => a.replace('${CLAUDE_PLUGIN_ROOT}/', '')), ['src/entry.js', 'maintain', 'card', '--if-present', '--refresh'], 'the floor job runs the command and arguments the hook runs');
+  assert.deepEqual(hook.args.map((a: string) => a.replace('${CLAUDE_PLUGIN_ROOT}/', '')), ['src/entry.js', 'maintain', 'card', '--if-present', '--refresh', '--fast'], 'the floor job runs the command and arguments the hook runs');
 });
 
 test('slow: Python 3.10 and 3.14 with a pinned uv, the hostile working directory asserts both markers absent, the no-coverage group runs once', () => {

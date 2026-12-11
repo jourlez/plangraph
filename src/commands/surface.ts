@@ -5,12 +5,21 @@
 import { IMPL } from './impl.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { PlangraphError, errorLines } from '../errors.ts';
-import { usage, nextList } from './shared.ts';
+import { usage, nextList, modelFromDb } from './shared.ts';
 import { resolveKey } from './resolve-key.ts';
 import { trackedLine, unknownLine, notPlacedLine } from './context.ts';
 import { SCAN_OPTIONS, LINK_OPTIONS } from './repo.ts';
 import { commands as scenarioCommands } from './scenario.ts';
 import { commands as hardenCommands } from './harden.ts';
+import { commands as recordDataCommands } from './record-data.ts';
+import { commands as renameCommands } from './rename.ts';
+import { commands as extNodeCommands } from './ext-node.ts';
+import { commands as sprintCommands } from './sprint-cmd.ts';
+import { commands as dropCommands } from './drop.ts';
+import { commands as capacityCommands } from './capacity.ts';
+import { commands as ingestModulesCommands } from './ingest-modules.ts';
+import { commands as bootstrapCommands } from './bootstrap.ts';
+import { withSprintNumber, endDateOf } from './sprint-word.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -92,40 +101,55 @@ function show(ctx: Ctx, sections: [string, Part][], extra: Record<string, unknow
 const trackedTicket = async (ctx: Ctx, key: string): Promise<string | null> => (await import('./queries.ts')).trackedBy(ctx, key);
 const CLIP = 6; // lines of each section after the first in the terse answer; -v lifts it
 const clip = (lines: string[], n: number): string[] => (lines.length <= n ? lines : [...lines.slice(0, n), `  ... ${lines.length - n} more (-v)`]);
+/** The message of a dependency-cycle data error (src/commands/queries.ts chain, lib/graph/mem.ts), or null for any other error. */
+const cycleOf = (e: unknown): string | null => (e instanceof PlangraphError && e.code === 'DATA' && /^dependency cycle/.test(e.message) ? e.message.replace(/^dependency cycle:? ?/, '') : null);
+/** capture() for a section of `ticket`: a dependency cycle is an answer inside the section (`cycle: ...`, once per ticket), not a failure that hides the other sections. */
+async function section(ctx: Ctx, spec: Spec, positionals: string[], values: Values, cycle: { msg: string | null }): Promise<Part> {
+  try { return await capture(ctx, spec, positionals, values); } catch (e) {
+    const m = cycleOf(e);
+    if (m === null) throw e;
+    const first = cycle.msg === null;
+    cycle.msg ??= m;
+    return { lines: first ? [`cycle: ${m}`] : [], code: 1 };
+  }
+}
 async function ticket(ctx: Ctx, args: Args<{ depth?: number; jira?: string; verbose?: boolean }>): Promise<number> {
   const asked = args.positionals[0] as string, { depth, jira, verbose: v } = args.values, long = v === true;
   if (depth !== undefined && (depth < 1 || depth > 20)) throw usage('--depth must be a whole number from 1 to 20');
   const flags: Values = long ? { verbose: true } : {};
   // a tracker key that a plan ticket tracks: every section (and --json, and the MCP tool) reads that plan ticket
   const by = await trackedTicket(ctx, asked), key = by ?? asked;
-  const first = await capture(ctx, impl('ticket'), [key], flags);
+  const cycle: { msg: string | null } = { msg: null }, first = await section(ctx, impl('ticket'), [key], flags, cycle);
   if (by !== null) first.lines.unshift(`${oneLine(asked, 60)} is tracked by ${oneLine(by, 120)}`);
-  if (first.lines.length === 1 && (first.lines[0] as string).startsWith('not in the plan')) { const line = first.lines[0] as string, fetched = line === 'not in the plan' ? [] : (await import('./queries.ts')).fetchedIn(ctx, key); ctx.io.out(line); ctx.io.data?.({ found: false, key: oneLine(key, 120), lines: [line], ...(fetched.length ? { fetched: fetched.map((s) => oneLine(s, 60)) } : {}) }, { next: [] }); return 1; } // exit codes: a found ticket exits 0 (a ticket that cannot start is an answer); an unknown key exits 1 as graph and try do, `found:false` says so; `status --ready KEY` exits 1 for a ticket that cannot start
-  const sections: [string, Part][] = [['ticket', first]];  sections.push(['ready', await capture(ctx, impl('ready'), [key], jira === undefined ? {} : { jira })]); // -v adds detail to the ticket section only: the other sections stay bounded
-  sections.push(['links', await capture(ctx, impl('neighbors'), depth === undefined ? [key] : [key, String(depth)], {})]);
-  sections.push(['chain', await capture(ctx, impl('chain'), [key], {})]);
-  sections.push(['context', await capture(ctx, impl('context'), [key], {})]); // the digest is bounded on purpose; -v would repeat the findings the ticket section already prints
+  if (first.lines.length === 1 && (first.lines[0] as string).startsWith('not in the plan')) { const base = first.lines[0] as string, fetched = base === 'not in the plan' ? [] : (await import('./queries.ts')).fetchedIn(ctx, key), dn = base === 'not in the plan' ? (await import('./drop.ts')).droppedNote(ctx, key) : null, line = dn ? `${base}; ${dn}` : base; ctx.io.out(line); ctx.io.data?.({ found: false, key: oneLine(key, 120), lines: [line], ...(dn ? { dropped: true } : {}), ...(fetched.length ? { fetched: fetched.map((s) => oneLine(s, 60)) } : {}) }, { next: [] }); return 1; } // exit codes: a found ticket exits 0 (a ticket that cannot start is an answer); an unknown key exits 1 as graph and try do, `found:false` says so; `status --ready KEY` exits 1 for a ticket that cannot start
+  const sections: [string, Part][] = [['ticket', first]];  sections.push(['ready', await section(ctx, impl('ready'), [key], jira === undefined ? {} : { jira }, cycle)]); // -v adds detail to the ticket section only: the other sections stay bounded
+  sections.push(['links', await section(ctx, impl('neighbors'), depth === undefined ? [key] : [key, String(depth)], {}, cycle)]);
+  sections.push(['chain', await section(ctx, impl('chain'), [key], {}, cycle)]);
+  sections.push(['context', await section(ctx, impl('context'), [key], {}, cycle)]); // the digest is bounded on purpose; -v would repeat the findings the ticket section already prints
   for (const [t, p] of sections) if (t !== 'ticket' || !long) p.lines = clip(p.lines, long && t !== 'ticket' ? 40 : CLIP);
-  show(ctx, sections, { found: true, ...(by === null ? {} : { tracked: { key: oneLine(asked, 120), by: oneLine(by, 120) } }) });
-  return 0; // `ready` exits 1 for a ticket that cannot start; here that is an answer inside the section, not a failure
+  show(ctx, sections, { found: true, ...(by === null ? {} : { tracked: { key: oneLine(asked, 120), by: oneLine(by, 120) } }), ...(cycle.msg === null ? {} : { cycle: cycle.msg }) });
+  return cycle.msg === null ? 0 : 1; // `ready` exits 1 for a ticket that cannot start; here that is an answer inside the section, not a failure
 }
 
 // ---------- status: the project, a sprint, a person, or one list ----------
-const VIEWS = ['line', 'blockers', 'findings', 'sprint', 'person', 'ready', 'open', 'rules', 'identities', 'verdicts', 'velocity'] as const;
+const VIEWS = ['line', 'blockers', 'findings', 'sprint', 'person', 'ready', 'open', 'rules', 'identities', 'verdicts', 'velocity', 'changes', 'versions', 'today', 'review', 'modules', 'module', 'portfolio'] as const;
 const WRITING_OPEN_ITEMS = ['close', 'reopen', 'register'] as const;
 // What each view takes: the options it reads and how many arguments (the project view takes --repo ID only). An option of another view is refused.
 const VIEW_TAKES: Record<string, { options: readonly string[]; args: number }> = {
-  project: { options: ['repo'], args: 0 }, line: { options: ['line'], args: 0 }, blockers: { options: ['blockers'], args: 0 }, findings: { options: ['findings'], args: 1 },
-  sprint: { options: ['sprint'], args: 0 }, person: { options: ['person'], args: 0 }, ready: { options: ['ready', 'person', 'sprint', 'jira', 'limit'], args: 1 },
+  project: { options: ['repo'], args: 0 }, line: { options: ['line'], args: 0 }, blockers: { options: ['blockers', 'person', 'sprint', 'limit'], args: 0 }, findings: { options: ['findings'], args: 1 },
+  sprint: { options: ['sprint'], args: 0 }, person: { options: ['person', 'sprint'], args: 0 }, today: { options: ['today', 'person'], args: 0 }, review: { options: ['review', 'sprint'], args: 0 }, ready: { options: ['ready', 'person', 'sprint', 'jira', 'limit'], args: 1 },
   open: { options: ['open', 'person', 'sprint', 'suggest-from-status', 'mine', 'me', ...WRITING_OPEN_ITEMS], args: 2 },
   rules: { options: ['rules', 'wolf', 'max', 'topic', 'all'], args: 1 }, identities: { options: ['identities', 'propose', 'sys'], args: 0 }, verdicts: { options: ['verdicts'], args: 0 }, velocity: { options: ['velocity'], args: 0 },
+  changes: { options: ['changes', 'since', 'tracker', 'plain'], args: 0 }, versions: { options: ['versions'], args: 0 }, modules: { options: ['modules', 'limit'], args: 0 }, module: { options: ['module'], args: 0 }, portfolio: { options: ['portfolio'], args: 20 },
 };
-const STATUS_HOME: Record<string, string> = { repo: 'the project view (no view flag)', wolf: '--rules', max: '--rules', topic: '--rules', all: '--rules', propose: '--identities', sys: '--identities', jira: '--ready', limit: '--ready', 'suggest-from-status': '--open', mine: '--open', me: '--open' };
+const STATUS_HOME: Record<string, string> = { repo: 'the project view (no view flag)', wolf: '--rules', max: '--rules', topic: '--rules', all: '--rules', propose: '--identities', sys: '--identities', jira: '--ready', limit: '--ready', 'suggest-from-status': '--open', mine: '--open', me: '--open', since: '--changes', tracker: '--changes', plain: '--changes' };
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 async function status(ctx: Ctx, args: Args<Values>): Promise<number | void> {
-  const v = args.values;
+  const v = withSprintNumber(ctx, args.values, { all: args.values.blockers === true });
   let picked: string[] = VIEWS.filter((k) => v[k] !== undefined && v[k] !== false);
-  if (picked.includes('ready') || picked.includes('open')) picked = picked.filter((k) => k !== 'person' && k !== 'sprint'); // --person and --sprint narrow --ready and --open
+  if (picked.includes('review')) picked = picked.filter((k) => k !== 'sprint');
+  if (picked.includes('ready') || picked.includes('open') || picked.includes('blockers') || picked.includes('today')) picked = picked.filter((k) => k !== 'person' && k !== 'sprint'); // --person and --sprint narrow these views
+  else if (picked.length === 2 && picked.includes('person') && picked.includes('sprint')) picked = ['person']; // --person P --sprint N together: that person's tickets in that sprint
   if (picked.length > 1) throw usage(`status shows one view at a time, got --${picked.join(' and --')}`);
   const view = picked[0] ?? 'project', takes = VIEW_TAKES[view] as { options: readonly string[]; args: number }, who = picked[0] ? `status --${view}` : 'status';
   allow(v, takes.options, who, STATUS_HOME);
@@ -134,21 +158,28 @@ async function status(ctx: Ctx, args: Args<Values>): Promise<number | void> {
   const run = (name: string, positionals: string[], values: Values) => marked(ctx, 'view', view, () => impl(name).run(ctx, { values: { ...values, ...pick(v, 'verbose') }, positionals } as Args));
   switch (picked[0]) {
     case 'line': return run('maintain card', [], { line: true });
-    case 'blockers': return run('blockers', [], {});
+    case 'blockers': return run('blockers', [], pick(v, 'person', 'sprint', 'limit'));
     case 'findings': return run('findings', args.positionals, {});
     case 'velocity': return run('velocity', [], {});
     case 'sprint': return run('sprint', [String(v.sprint)], {});
-    case 'person': return run('person', [String(v.person)], {});
+    case 'person': return v.sprint !== undefined ? marked(ctx, 'view', view, async () => (await import('./daily.ts')).personSprint(ctx, { person: String(v.person), sprint: Number(v.sprint), verbose: v.verbose === true })) : run('person', [String(v.person)], {});
+    case 'review': { if (v.sprint === undefined) throw usage('--review needs --sprint N (or --sprint current)'); return marked(ctx, 'view', view, async () => (await import('./review.ts')).reviewView(ctx, { sprint: Number(v.sprint), verbose: v.verbose === true })); }
+    case 'today': return marked(ctx, 'view', view, async () => (await import('./daily.ts')).todayView(ctx, { ...(v.person !== undefined ? { person: String(v.person) } : {}), verbose: v.verbose === true }));
     case 'ready': // with no KEY, person or sprint: every task that can start now (flow next); a filter narrows it as `ready` always did
       return args.positionals.length === 0 && v.person === undefined && v.sprint === undefined ? run('flow', ['next'], pick(v, 'limit')) : run('ready', args.positionals, pick(v, 'person', 'sprint', 'jira'));
     case 'open': {
       for (const w of WRITING_OPEN_ITEMS) if (v[w]) throw usage(`status --open only reads; use record open-item --${w}`);
       return run('open-items', args.positionals, pick(v, 'suggest-from-status', 'mine', 'me', 'sprint'));
     }
+    case 'changes': return marked(ctx, 'view', view, async () => (await import('./changes.ts')).changesView(ctx, { ...pick(v, 'since', 'tracker', 'plain'), verbose: v.verbose === true }));
+    case 'versions': return marked(ctx, 'view', view, async () => (await import('./changes.ts')).versionsView(ctx));
+    case 'modules': return marked(ctx, 'view', view, async () => (await import('./progress-view.ts')).modulesView(ctx, pick(v, 'limit')));
+    case 'portfolio': return marked(ctx, 'view', view, async () => (await import('./portfolio-io.ts')).portfolioView(ctx, { aliases: args.positionals }));
+    case 'module': return marked(ctx, 'view', view, async () => (await import('./brief.ts')).moduleBrief(ctx, { module: String(v.module) }));
     case 'rules': return run('rules', args.positionals, { repo: v.wolf, ...pick(v, 'max', 'topic', 'all') });
     case 'verdicts': return run('verdict table', [], {});
     case 'identities': return run('identity', [v.propose ? 'propose' : 'list'], pick(v, 'sys'));
-    default: { // the project view also says when files the readers skip are in the plan directory (the answer leaves them out)
+    default: { // the project view also says when files the readers skip are in the graph directory (the answer leaves them out)
       const code = await run('map', [], pick(v, 'repo')), damaged = (await import('../../lib/store2/check.ts')).problemFiles(ctx.dir);
       if (damaged) ctx.io.out(`warning: ${damaged} node file${damaged === 1 ? ' is' : 's are'} damaged; run plangraph check`);
       return code;
@@ -163,6 +194,11 @@ const CHECK_HOME: Record<string, string> = { 'enforce-min': '--independent', str
 async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
   const v = args.values, all = v.all === true;
   if (args.positionals.length && !(all || v.independent)) throw usage('check takes a FILE only with --independent');
+  if (v.code === true) { // `check --drift --code`: the tracker against merged code (its own report, not a part of --all)
+    if (v.drift !== true || all) throw usage('--code needs --drift');
+    allow(v, ['drift', 'code'], 'check --drift --code');
+    return marked(ctx, 'mode', 'drift-code', async () => (await import('./drift-code.ts')).codeDriftView(ctx, { verbose: v.verbose === true }));
+  }
   const want = (f: string) => all || v[f] === true, rules = all || !(v.independent || v.drift || v.stale || v.docs);
   // each mode takes only the options it reads (--all runs every mode, so it takes them all)
   allow(v, [...CHECK_MODES, 'all', ...(rules ? ['quiet'] : []), ...(want('independent') ? ['enforce-min', 'strict'] : []), ...(want('stale') ? ['ref', 'jira', 'list', 'full', 'impact'] : [])], v.all ? 'check --all' : `check${CHECK_MODES.filter((m) => v[m]).map((m) => ` --${m}`).join('')}`, CHECK_HOME);
@@ -188,10 +224,20 @@ async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
 // ---------- forecast ----------
 const FORECAST_HOME: Record<string, string> = { runs: '--risk', sigma: '--risk', limit: '--risk' };
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
-function forecast(ctx: Ctx, args: Args<Values>): Promise<number | void> | number | void {
+async function forecast(ctx: Ctx, args: Args<Values>): Promise<number | void> {
   const v = args.values;
-  allow(v, v.risk ? ['risk', 'runs', 'sigma', 'limit', 'seed'] : ['risk', 'seed'], v.risk ? 'forecast --risk' : 'forecast', FORECAST_HOME);
-  return v.risk ? impl('simulate').run(ctx, { values: pick(v, 'runs', 'sigma', 'limit', 'seed', 'verbose'), positionals: [] } as Args) : impl('forecast').run(ctx, { values: pick(v, 'seed', 'verbose'), positionals: [] } as Args);
+  if (v.by !== undefined) {
+    if (v.by !== 'module') throw usage('--by takes module');
+    allow(v, ['by', 'seed'], 'forecast --by module', FORECAST_HOME);
+    return (await import('./analysis.ts')).forecastByModuleView(ctx, pick(v, 'seed'));
+  }
+  allow(v, v.risk ? ['risk', 'runs', 'sigma', 'limit', 'seed'] : ['risk', 'seed', 'velocity'], v.risk ? 'forecast --risk' : 'forecast', FORECAST_HOME);
+  const code = await (v.risk ? impl('simulate').run(ctx, { values: pick(v, 'runs', 'sigma', 'limit', 'seed', 'verbose'), positionals: [] } as Args) : impl('forecast').run(ctx, { values: pick(v, 'seed', 'velocity', 'verbose'), positionals: [] } as Args));
+  if (code === undefined || code === 0) { // the plan's last sprint, dated: only when the sprint rows give a date
+    const last = [...modelFromDb(ctx).sched.values()].reduce((m, p) => Math.max(m, Number.isInteger(p.sprint) ? p.sprint as number : 0), 0), e = last > 0 ? endDateOf(ctx, last) : null;
+    if (e) ctx.io.out(`plan end: sprint ${last} ends ${e.end}${e.extrapolated ? ` (extrapolated from sprint ${e.anchor}: sprint_length_days ${e.len})` : ''}`);
+  }
+  return code;
 }
 
 // ---------- try: what-if ----------
@@ -219,10 +265,10 @@ const tryDry = (ctx: Ctx, args: Args<Values>) => {
   if (args.values.write || args.values['apply-plan']) throw usage('try only simulates; use record repair to change the plan');
   return resolved(ctx, args, impl('whatif').run as never);
 };
-const REPAIR_OPTIONS: Options = { ...pickOptions(impl('whatif').options ?? {}, ['to', 'sprint', 'earlier', 'owner-change', 'slip', 'strict', 'find', 'relieve']), 'dry-run': { type: 'boolean' } }; // --find and --relieve exist only to be refused with a pointer to try
+const REPAIR_OPTIONS: Options = { ...pickOptions(impl('whatif').options ?? {}, ['to', 'sprint', 'earlier', 'owner-change', 'slip', 'strict', 'find', 'relieve', 'reason', 'by']), 'dry-run': { type: 'boolean' } };
 const tryApply = (ctx: Ctx, args: Args<Values>) => {
-  if (args.values.find || args.values.relieve !== undefined) throw usage('--find and --relieve are dry runs: use try');
-  if (args.positionals[0] === undefined) throw usage('record repair needs a KEY');
+  if (args.values.find) throw usage('--find is a dry run: use try');
+  if (args.values.relieve === undefined && args.positionals[0] === undefined) throw usage('record repair needs a KEY'); // the message the golden pins
   // `repair` is an internal flag (not an option): the dry-run line then says to drop --dry-run, not to add --write, which record repair does not take
   return resolved(ctx, args, (c, a) => impl('whatif').run(c, { ...a, values: { ...a.values, 'apply-plan': true, write: a.values['dry-run'] !== true, repair: true } } as Args)); // --dry-run previews the repair without writing
 };
@@ -243,16 +289,16 @@ export const commands: CommandMap = {
   // look and answer (read-only)
   ticket: { run: ticket as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, jira: { type: 'string' } },
     summary: 'KEY [--depth N] [--jira FILE]: everything about one ticket in one call: status and owner, can it start and why, what it needs and what needs it, the longest chain, repos, requirements and decisions' },
-  status: { run: status as never, positionals: [0, 2], writes: 'none', guard: 'soft',
-    options: homed(union({ verdicts: { type: 'boolean' }, line: { type: 'boolean' }, blockers: { type: 'boolean' }, findings: { type: 'boolean' }, sprint: { type: 'integer' }, person: { type: 'string' }, ready: { type: 'boolean' }, velocity: { type: 'boolean' }, limit: { type: 'integer' }, open: { type: 'boolean' }, rules: { type: 'boolean' }, wolf: { type: 'boolean' }, identities: { type: 'boolean' }, propose: { type: 'boolean' } },
-      impl('map').options, rulesOptions, openItemsReadOptions, impl('ready').options, impl('identity').options, { line: { type: 'boolean' } }), STATUS_HOME),
-    summary: 'the project; one view with --blockers, --findings [KIND], --sprint N, --person NAME, --ready, --open, --velocity, --rules [--wolf], --identities [--propose] or --line' },
+  status: { run: status as never, positionals: [0, 20], writes: 'none', guard: 'soft',
+    options: homed(union({ modules: { type: 'boolean' }, portfolio: { type: 'boolean' }, module: { type: 'string', missing: '--module needs a module id (mod:web, or a unique ending such as web)' }, verdicts: { type: 'boolean' }, review: { type: 'boolean' }, today: { type: 'boolean' }, changes: { type: 'boolean' }, versions: { type: 'boolean' }, since: { type: 'string', missing: '--since needs a version name or a date (YYYY-MM-DD)' }, tracker: { type: 'boolean' }, plain: { type: 'boolean' }, line: { type: 'boolean' }, blockers: { type: 'boolean' }, findings: { type: 'boolean' }, sprint: { type: 'integer' }, person: { type: 'string' }, ready: { type: 'boolean' }, velocity: { type: 'boolean' }, limit: { type: 'integer' }, open: { type: 'boolean' }, rules: { type: 'boolean' }, wolf: { type: 'boolean' }, identities: { type: 'boolean' }, propose: { type: 'boolean' } },
+      impl('map').options, rulesOptions, openItemsReadOptions, impl('ready').options, impl('identity').options, { line: { type: 'boolean' } }, { sprint: { type: 'integer', words: ['current', 'all'] } }), STATUS_HOME),
+    summary: 'the project; one view with --blockers [--person P] [--sprint N|all] [--limit N], --findings [KIND], --sprint N, --person NAME [--sprint N], --ready, --open, --velocity, --rules [--wolf], --identities [--propose], --line, --today [--person P], --sprint N --review (commitment, done, added, carried over, say/do), --changes [--since NAME|DATE] [--tracker|--plain] (what the last re-plan changed), --versions (the schedule versions: name, date, author, reason), --modules [--limit N] (percent done per product module), --module ID (the brief of one module) or --portfolio [ALIAS...] (aggregate numbers per listed project)' },
   graph: as('graph'),
   census: as('census'),
-  check: { run: check as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: homed(union(impl('check').options, impl('verify').options, impl('stale').options, { independent: { type: 'boolean' }, drift: { type: 'boolean' }, stale: { type: 'boolean' }, docs: { type: 'boolean' }, all: { type: 'boolean' } }), CHECK_HOME),
-    summary: 'is the plan sound: handoff rule, capacity, loops (default); --independent verifier, --drift against the tracker cache, --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --all' },
-  forecast: { run: forecast as never, positionals: [0, 0], writes: 'none', guard: 'soft', options: homed(union(impl('forecast').options, impl('simulate').options, { risk: { type: 'boolean' } }), FORECAST_HOME),
-    summary: 'honest delivery forecast from history (refuses on thin history); --risk runs the Monte Carlo risk simulation' },
+  check: { run: check as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: homed(union(impl('check').options, impl('verify').options, impl('stale').options, { independent: { type: 'boolean' }, drift: { type: 'boolean' }, code: { type: 'boolean' }, stale: { type: 'boolean' }, docs: { type: 'boolean' }, all: { type: 'boolean' } }), CHECK_HOME),
+    summary: 'is the plan sound: handoff rule, capacity, loops (default); --independent verifier, --drift against the tracker cache (--code: against merged code), --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --all' },
+  forecast: { run: forecast as never, positionals: [0, 0], writes: 'none', guard: 'soft', options: homed(union(impl('forecast').options, impl('simulate').options, { risk: { type: 'boolean' }, by: { type: 'string' } }), FORECAST_HOME),
+    summary: 'honest delivery forecast from history (low confidence from one finished sprint); --velocity LO,HI forecasts from a pace you give; --risk runs the Monte Carlo risk simulation; --by module gives the ETA of every product module and the project ETA as the slowest' },
   ...scenarioCommands, // scenario: capacity what-if through the solver (judge)
   try: { run: tryDry as never, positionals: impl('whatif').positionals, writes: 'none', guard: 'soft', options: { ...pickOptions(impl('whatif').options ?? {}, ['to', 'sprint', 'earlier', 'owner-change', 'slip', 'strict', 'relieve', 'find']), 'apply-plan': { type: 'boolean', hidden: true }, write: { type: 'boolean', hidden: true } }, // --apply-plan and --write are parsed only to be refused (tryDry), not listed
     summary: 'dry run of one reassignment or move (exit 1 when unsafe); --relieve NAME --sprint N: fewest moves to get under cap; KEY --find: every valid slot, ranked (both read-only) (dry run only; record repair changes the plan)' },
@@ -264,11 +310,19 @@ export const commands: CommandMap = {
   // write knowledge
   'record link needs': as('needs'), 'record link plan': as('record link plan'), 'record link repo': as('repo', { prefix: ['link'], options: LINK_OPTIONS, positionals: [0, 2], summary: 'TICKET REPO [--conf N --why T] | --auto: record a touches link between a ticket and a repository' }),
   'record schedule tracker': as('record schedule tracker'), 'record history': as('record history'), 'record link person': as('record link person'), 'record open-item': as('open-items'), 'record learning': as('record learning'), 'record verdict': as('record verdict'), 'record fingerprints': as('record fingerprints'),
-  'record repair': as('whatif', { run: tryApply as never, options: REPAIR_OPTIONS, summary: '[KEY] [--to P] [--sprint N] [--earlier] [--owner-change] [--slip] [--strict] [--dry-run]: apply a move with its repair and write it to the index (the same arguments as try, which only simulates); --dry-run previews the repair without writing' }),
+  'record repair': as('whatif', { run: tryApply as never, options: REPAIR_OPTIONS, writes: 'text', guard: 'strict', summary: '[KEY] [--to P] [--sprint N] [--earlier] [--owner-change] [--slip] [--strict] [--reason TEXT] [--by WHO] [--dry-run] | --relieve NAME --sprint N [--earlier] [--owner-change] [--dry-run]: apply a move with its repair, or every move that brings one person-sprint under its cap, and save the plan as text (the same arguments as try, which only simulates); --dry-run previews without writing' }),
   // documents
   docs: as('docs'), 'docs build': as('docs build'), 'docs report': as('docs report'),
   // start, take over, check the environment
   'setup init': as('setup init'), 'setup takeover': as('setup takeover'), 'setup trust': as('setup trust'), 'setup connect': as('setup connect'), 'setup githooks': as('setup githooks'),
+  ...recordDataCommands, // record size, record audit: write estimates and audit verdicts
+  ...renameCommands, // record rename: one key, everywhere
+  ...extNodeCommands, // record node: extension nodes with fields
+  ...sprintCommands, // record sprint
+  ...dropCommands, // record drop
+  ...capacityCommands, // record capacity: time off and partial sprints
+  ...ingestModulesCommands, // ingest modules: product modules from manifests, CODEOWNERS and directories
+  ...bootstrapCommands, // maintain bootstrap: the automatic local graph (hook)
   ...hardenCommands, // setup harden: the optional Claude Code hardening block (print, or --apply behind the consent gate)
   'setup doctor': { ...impl('doctor'), run: doctor as never, options: union(impl('doctor').options, { integrations: { type: 'boolean' } }), summary: `${impl('doctor').summary}; --integrations lists the companion tools instead` },
   'setup uninstall': { ...as('setup uninstall'), destructive: true },

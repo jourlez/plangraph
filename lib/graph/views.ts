@@ -8,9 +8,10 @@
 // - held_by is not in the view: open-items.jsonl is not indexed (an `open-items --close` would leave the index stale), so graphReader adds
 //   the open-item nodes and the held_by edges from the register in TypeScript.
 // - links.jsonl rows hold only hand-authored relations; a derived relation in that table is left out of the view, so the two sources never overlap.
-import { PlangraphError } from '../../src/errors.ts';
 import { blockingItems, closedSet } from '../openitems.ts';
+import { effectiveStatus } from '../done.ts';
 import type { OpenItem } from '../openitems.ts';
+import type { ExtNode } from '../planstore.ts';
 import { DERIVED_RELATIONS, EXT_REL_RE, RELATIONS, isNodeType } from './files.ts';
 import type { DerivedRel, NodeType } from './files.ts';
 
@@ -22,8 +23,8 @@ export type Rel = (typeof RELATIONS)[number] | DerivedRel | `x-${string}/${strin
 export type NodeRef = { id: string; type: NodeType };
 type Step = { rel: Rel; id: string; type: NodeType };
 export type Reached = NodeRef & { path: Step[] };
-/** What reach reads: IndexHandle (src/db.ts) has this method. `older` is set on a handle of an index built before the graph views existed. */
-export interface Queryable { all(sql: string, ...a: unknown[]): unknown[]; older?: boolean }
+/** What reach reads: IndexHandle (src/db.ts) has this method. */
+export interface Queryable { all(sql: string, ...a: unknown[]): unknown[] }
 
 // ---------- the DDL (one statement each; stored by SQLite exactly as written, so no trailing `;` and no IF NOT EXISTS) ----------
 // json_each walks the JSON text of ref.plans, ref.files, repo.owners and repo.paths. Every json_type / json_extract is inside a CASE on the
@@ -81,7 +82,6 @@ const refKey = (type: string, id: string): string => JSON.stringify([type, id]);
 type Row = { a: string; a_type: string; rel: string; b: string; b_type: string };
 
 function refuseOld(db: Queryable): void {
-  if (db.older) throw new PlangraphError('STALE', 'the index was built by an older plangraph', { hint: 'run `plangraph maintain build`' });
 }
 
 // A relation name and a node type are written into the statement as literals, never bound: with a literal SQLite compares it with the
@@ -169,6 +169,8 @@ export interface BlockerSource {
 }
 export interface GraphReader extends BlockerSource {
   node(id: string, type?: NodeType): ReadonlyArray<NodeRef>;
+  /** The fields of an extension node (type x-<sys>.<kind>), or null when there is no such node. */
+  fields(type: string, id: string): Record<string, unknown> | null;
   reach(start: NodeRef, rels: readonly Rel[], depth: number, reverse: boolean, version?: string): Reached[];
   /** Every edge over `rels` with both ends in `nodes` (start included by the caller), in the stored direction, each once; held_by too. */
   edgesAmong(nodes: readonly NodeRef[], rels: readonly Rel[], version?: string): LinkEdge[];
@@ -177,8 +179,8 @@ export interface GraphReader extends BlockerSource {
 const itemId = (i: { key: string; kind: string }): string => `${i.key}|${i.kind}`;
 const str = (v: unknown): string => (typeof v === 'string' ? v : v === null || v === undefined ? '' : String(v));
 
-/** The read side over one index handle and the open-items register (`items`, from readItems). */
-export function graphReader(db: Queryable, items: readonly OpenItem[]): GraphReader {
+/** The read side over one index handle and the open-items register (`items`, from readItems). `statuses`: the tracker cache's status per ticket key (done-source trackerStatuses); a ticket the plan snapshot gives no status takes it from there (lib/done.ts). */
+export function graphReader(db: Queryable, items: readonly OpenItem[], ext: readonly ExtNode[] = [], statuses: ReadonlyMap<string, string> = new Map()): GraphReader {
   refuseOld(db);
   const shut = closedSet(items);
   const open = new Map<string, OpenItem>(); // open register items by key|kind: the only held_by edges
@@ -196,7 +198,7 @@ export function graphReader(db: Queryable, items: readonly OpenItem[]): GraphRea
   return {
     ticket(key) {
       const r = db.all('SELECT "verdict", "jira_status", "impl_status" FROM ticket WHERE "key" = ?', key)[0] as { verdict: unknown; jira_status: unknown; impl_status: unknown } | undefined; // the columns this SELECT names
-      return r ? { verdict: str(r.verdict), jira_status: str(r.jira_status), impl_status: r.impl_status === null || r.impl_status === undefined ? null : str(r.impl_status) } : null;
+      return r ? { verdict: str(r.verdict), jira_status: effectiveStatus(r.jira_status, statuses.get(key)).status, impl_status: r.impl_status === null || r.impl_status === undefined ? null : str(r.impl_status) } : null;
     },
     shut: (key, kind) => shut.has(itemId({ key, kind })),
     place(key) {
@@ -215,8 +217,10 @@ export function graphReader(db: Queryable, items: readonly OpenItem[]): GraphRea
       const rows = (type === undefined ? db.all('SELECT id, type FROM g_nodes WHERE id = ? ORDER BY type', id) : db.all('SELECT id, type FROM g_nodes WHERE id = ? AND type = ?', id, type)) as Array<{ id: string; type: string }>; // the view's columns
       const refs: NodeRef[] = rows.map((r) => ({ id: r.id, type: r.type as NodeType })); // the view's own type strings
       if ((type === undefined || type === 'openitem') && all.has(id)) refs.push({ id, type: 'openitem' });
+      for (const x of ext) if (x.id === id && (type === undefined || type === x.type) && !refs.some((r) => r.id === id && r.type === x.type)) refs.push({ id, type: x.type as NodeType }); // an extension node is a node even when it only holds fields
       return refs.sort((x, y) => (x.type < y.type ? -1 : x.type > y.type ? 1 : 0));
     },
+    fields(type, id) { return ext.find((x) => x.type === type && x.id === id)?.fields ?? null; },
     reach(start, rels, depth, reverse, version = 'current') {
       return walk(start, rels, depth, reverse, version, (from, rs, rv, v) => [...viewEdges(db, from, rs, rv, v), ...heldBy(from, rs, rv)]);
     },

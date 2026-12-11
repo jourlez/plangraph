@@ -158,7 +158,7 @@ test('a data-class violation in impact.md names the document line that holds it'
   const tickets = new Map([['T-0', { key: 'T-0', summary: 'Secret summary text' }], ['T-1', { key: 'T-1' }], ['T-2', { key: 'T-2' }]]);
   const model = { tickets, cons: new Map(), sched: new Map(), edges: [], prods: new Map(), config: {}, findings: [], evidence: [], learnings: [], refs: [] } as never;
   const files = new Map<string, string>(), fsx = { read: (p: string) => files.get(p) as string, write: (p: string, t: string) => { files.set(p, t); }, exists: (p: string) => files.has(p), mkdirp: () => {} };
-  const res = buildDocs(model, {}, fsx, { impactRows: { refs: st.refs, requirements: st.requirements, links: st.links, xrefs } } as never, { generators: [impactDoc] });
+  const res = buildDocs(model, { docs: { include: [] } } as never, fsx, { impactRows: { refs: st.refs, requirements: st.requirements, links: st.links, xrefs } } as never, { generators: [impactDoc] });
   const v = res.violations.find((x) => x.id === 'impact');
   assert.ok(v, JSON.stringify(res.violations));
   const body = impactDoc.render(model, policyFromList([]), { extras: { impactRows: { refs: st.refs, requirements: st.requirements, links: st.links, xrefs } }, cfg: {}, policy: policyFromList([]) } as never).split('\n');

@@ -1,5 +1,5 @@
 // Task 10: the CLI core in src/ (registry, strict args, typed errors, output collector, context, index builder with a source fingerprint).
-// The index builder is checked differentially against the LEGACY build of the old bin/plangraph (frozen below as legacyBuild: its DDL,
+// The index builder is checked differentially against the ORACLE build of the old bin/plangraph (frozen below as oracleBuild: its DDL,
 // record split and extras load, copied verbatim before bin/plangraph became a thin entry point) on the same fixtures (the build-extra
 // fixtures plus a generated plan). Temp dirs come from mkdtemp and are removed in `after`.
 import test, { after } from 'node:test';
@@ -34,9 +34,9 @@ const jl = (rows: unknown[]) => rows.map((r) => (typeof r === 'string' ? r : JSO
 const usage = (fn: () => unknown, re: RegExp) => assert.throws(fn, (e) => e instanceof PlangraphError && e.code === 'USAGE' && e.exitCode === 2 && re.test(e.message));
 const io = () => { const o = { out: [] as string[], err: [] as string[] }; return { o, io: { out: (s: string) => o.out.push(s), err: (s: string) => o.err.push(s) } }; }; // an empty list of this element type
 
-// ---------- the legacy build (frozen copy of the old bin/plangraph maintain build: the oracle for the parity tests) ----------
-const LEGACY_SCHEMA = `
-  CREATE TABLE ticket(key TEXT PRIMARY KEY, summary TEXT, epic TEXT, sp INTEGER, jira_status TEXT, v2_owner TEXT, v2_sprint INTEGER, verdict TEXT, verdict_source TEXT, first_verdict TEXT, impl_status TEXT, extra TEXT);
+// ---------- the oracle build (frozen copy of the old bin/plangraph maintain build: the oracle for the parity tests) ----------
+const ORACLE_SCHEMA = `
+  CREATE TABLE ticket(key TEXT PRIMARY KEY, summary TEXT, epic TEXT, sp INTEGER, jira_status TEXT, owner TEXT, sprint INTEGER, verdict TEXT, verdict_source TEXT, first_verdict TEXT, impl_status TEXT, extra TEXT);
   CREATE TABLE schedule(version TEXT, key TEXT, owner TEXT, sprint INTEGER, extra TEXT, PRIMARY KEY(version,key));
   CREATE TABLE edge(consumer TEXT, producer TEXT, kind TEXT, note TEXT, extra TEXT, PRIMARY KEY(consumer,producer));
   CREATE TABLE evidence(key TEXT, source TEXT, verdict TEXT, resolution TEXT, needs TEXT, extra TEXT);
@@ -45,29 +45,29 @@ const LEGACY_SCHEMA = `
   CREATE TABLE learning(id TEXT PRIMARY KEY, kind TEXT, topic TEXT, text TEXT, why TEXT, source TEXT, extra TEXT);
   CREATE TABLE ref(key TEXT PRIMARY KEY, plans TEXT, files TEXT, fp_files TEXT, jira_updated TEXT, audited_at TEXT, extra TEXT);
   CREATE INDEX edge_p ON edge(producer); CREATE INDEX ev_k ON evidence(key);`;
-const LEGACY_FILES = { ticket: 'tickets.jsonl', schedule: 'schedule.jsonl', edge: 'edges.jsonl', evidence: 'evidence.jsonl', finding: 'findings.jsonl', meta: 'meta.jsonl' };
-const KNOWN = Object.fromEntries([...LEGACY_SCHEMA.matchAll(/CREATE TABLE (\w+)\(([^;]*)\);/g)].map(([, t, body]) => [t,
+const ORACLE_FILES = { ticket: 'tickets.jsonl', schedule: 'schedule.jsonl', edge: 'edges.jsonl', evidence: 'evidence.jsonl', finding: 'findings.jsonl', meta: 'meta.jsonl' };
+const KNOWN = Object.fromEntries([...ORACLE_SCHEMA.matchAll(/CREATE TABLE (\w+)\(([^;]*)\);/g)].map(([, t, body]) => [t,
   body.split(/,\s*(?![^()]*\))/).map((c) => c.trim().split(/\s+/)[0]).filter((c) => c && c !== 'PRIMARY' && c !== 'extra')]));
-const legacyInsert = (t: string, verb = 'INSERT') => `${verb} INTO ${t}(${[...KNOWN[t], 'extra'].join(',')}) VALUES(${[...KNOWN[t], 'extra'].map(() => '?').join(',')})`;
-const legacyCanon = (v: unknown): string => (v === null || v === undefined ? 'null' : Array.isArray(v) ? '[' + v.map(legacyCanon).join(',') + ']'
-  : typeof v === 'object' ? '{' + Object.keys(v).filter((k) => (v as Record<string, unknown>)[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + legacyCanon((v as Record<string, unknown>)[k])).join(',') + '}' : JSON.stringify(v)); // a non-null object: typeof checked
-function legacySplit(t: string, r: Record<string, unknown>, conv = (v: unknown) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : v)): unknown[] {
+const oracleInsert = (t: string, verb = 'INSERT') => `${verb} INTO ${t}(${[...KNOWN[t], 'extra'].join(',')}) VALUES(${[...KNOWN[t], 'extra'].map(() => '?').join(',')})`;
+const oracleCanon = (v: unknown): string => (v === null || v === undefined ? 'null' : Array.isArray(v) ? '[' + v.map(oracleCanon).join(',') + ']'
+  : typeof v === 'object' ? '{' + Object.keys(v).filter((k) => (v as Record<string, unknown>)[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + oracleCanon((v as Record<string, unknown>)[k])).join(',') + '}' : JSON.stringify(v)); // a non-null object: typeof checked
+function oracleSplit(t: string, r: Record<string, unknown>, conv = (v: unknown) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : v)): unknown[] {
   const known = new Set(KNOWN[t]), vals = KNOWN[t].map((c) => (Object.hasOwn(r, c) ? conv(r[c]) : null));
   const rest: Record<string, unknown> = Object.create(null); let any = false;
   for (const k of Object.keys(r)) if (!known.has(k) && r[k] !== undefined) { Object.defineProperty(rest, k, { value: r[k], enumerable: true, writable: true, configurable: true }); any = true; }
-  vals.push(any ? legacyCanon(rest) : null);
+  vals.push(any ? oracleCanon(rest) : null);
   return vals;
 }
 /** The old bin/plangraph maintain build: same tables (no index_meta, so no fingerprint), same rows. */
-function legacyBuild(dir: string, file: string = path.join(dir, INDEX_FILE)): string {
+function oracleBuild(dir: string, file: string = path.join(dir, INDEX_FILE)): string {
   const db = new DatabaseSync(file);
   try {
-    db.exec('PRAGMA journal_mode=OFF'); db.exec(LEGACY_SCHEMA); db.exec('BEGIN');
-    for (const [t, fn] of Object.entries(LEGACY_FILES)) { const ins = db.prepare(legacyInsert(t)); for (const r of readJsonl(path.join(dir, fn))) ins.run(...(legacySplit(t, r) as SQLInputValue[])); } // the legacy build bound whatever split gave
-    const L = db.prepare(legacyInsert('learning', 'INSERT OR REPLACE'));
-    for (const r of readJsonl(path.join(dir, 'learnings.jsonl'))) L.run(...(legacySplit('learning', { ...r, why: r.why || '', source: r.source || '' }, (v) => v) as SQLInputValue[])); // as above
-    const F = db.prepare(legacyInsert('ref', 'INSERT OR REPLACE'));
-    for (const r of readJsonl(path.join(dir, 'refs.jsonl'))) F.run(...(legacySplit('ref', { ...r, plans: JSON.stringify(r.plans || []), files: JSON.stringify(r.files || {}), fp_files: r.fp_files || '', jira_updated: r.jira_updated || '', audited_at: r.audited_at || '' }, (v) => v) as SQLInputValue[])); // as above
+    db.exec('PRAGMA journal_mode=OFF'); db.exec(ORACLE_SCHEMA); db.exec('BEGIN');
+    for (const [t, fn] of Object.entries(ORACLE_FILES)) { const ins = db.prepare(oracleInsert(t)); for (const r of readJsonl(path.join(dir, fn))) ins.run(...(oracleSplit(t, r) as SQLInputValue[])); } // the oracle build bound whatever split gave
+    const L = db.prepare(oracleInsert('learning', 'INSERT OR REPLACE'));
+    for (const r of readJsonl(path.join(dir, 'learnings.jsonl'))) L.run(...(oracleSplit('learning', { ...r, why: r.why || '', source: r.source || '' }, (v) => v) as SQLInputValue[])); // as above
+    const F = db.prepare(oracleInsert('ref', 'INSERT OR REPLACE'));
+    for (const r of readJsonl(path.join(dir, 'refs.jsonl'))) F.run(...(oracleSplit('ref', { ...r, plans: JSON.stringify(r.plans || []), files: JSON.stringify(r.files || {}), fp_files: r.fp_files || '', jira_updated: r.jira_updated || '', audited_at: r.audited_at || '' }, (v) => v) as SQLInputValue[])); // as above
     db.exec('COMMIT');
   } finally { db.close(); }
   return file;
@@ -316,7 +316,7 @@ test('makeContext resolves the plan dir like bin/plangraph (flag, env, .plangrap
   assert.equal(makeContext({ root, env: { PLANGRAPH_DIR: 'e' }, flags: {}, io: sink }).dir, path.join(root, 'e'));
   assert.equal(makeContext({ root, env: { PLANGRAPH_DIR: '' }, flags: {}, io: sink }).dir, path.join(root, 'plan/plangraph'));
   assert.equal(makeContext({ root, env: { PLANGRAPH_DIR: 'e' }, flags: { dir: 'f' }, io: sink }).dir, path.join(root, 'f'));
-  assert.throws(() => makeContext({ root, env: {}, flags: { dir: '../out' }, io: sink }), (e: PlangraphError) => e instanceof PlangraphError && e.code === 'REFUSED' && e.exitCode === 4 && e.message === 'plan directory is outside the repository');
+  assert.throws(() => makeContext({ root, env: {}, flags: { dir: '../out' }, io: sink }), (e: PlangraphError) => e instanceof PlangraphError && e.code === 'REFUSED' && e.exitCode === 4 && e.message === 'graph directory is outside the repository');
   assert.throws(() => makeContext({ root, env: {}, flags: { dir: '/etc' }, io: sink }), (e: PlangraphError) => e.code === 'REFUSED');
   fs.writeFileSync(path.join(root, '.plangraphrc'), '{"dir": SECRET-TEXT');
   assert.throws(() => makeContext({ root, env: {}, flags: {}, io: sink }), (e: PlangraphError) => e.code === 'DATA' && e.message === '.plangraphrc: not valid JSON' && !e.message.includes('SECRET'));
@@ -370,14 +370,14 @@ function dump(file: string): Record<string, Row[]> {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     const out: Record<string, Row[]> = {};
-    // the eight tables of format 1 (the legacy build has no graph tables and no views); the graph tables are covered by test/graph-views.test.ts
-    const legacy = [...TABLES.values()].filter((t) => Object.hasOwn(KNOWN, t.name));
-    for (const t of legacy) out[t.name] = db.prepare(`SELECT * FROM ${t.name} ORDER BY ${[...t.columns, 'extra'].join(',')}`).all().map((r) => ({ ...r }));
-    out.schema = db.prepare(`SELECT type,name,tbl_name FROM sqlite_master WHERE tbl_name <> 'index_meta' AND tbl_name IN (${legacy.map((t) => `'${t.name}'`).join(',')}) ORDER BY name`).all().map((r) => ({ ...r }));
+    // the eight tables of format 1 (the oracle build has no graph tables and no views); the graph tables are covered by test/graph-views.test.ts
+    const oracle = [...TABLES.values()].filter((t) => Object.hasOwn(KNOWN, t.name));
+    for (const t of oracle) out[t.name] = db.prepare(`SELECT * FROM ${t.name} ORDER BY ${[...t.columns, 'extra'].join(',')}`).all().map((r) => ({ ...r }));
+    out.schema = db.prepare(`SELECT type,name,tbl_name FROM sqlite_master WHERE tbl_name <> 'index_meta' AND tbl_name IN (${oracle.map((t) => `'${t.name}'`).join(',')}) ORDER BY name`).all().map((r) => ({ ...r }));
     return out;
   } finally { db.close(); }
 }
-const tk = (key: string, more: Record<string, unknown> = {}) => ({ key, summary: 's' + key, epic: 'E', sp: 3, jira_status: 'To Do', v2_owner: 'Ana', v2_sprint: 1, verdict: 'READY', verdict_source: 'a', first_verdict: 'READY', ...more });
+const tk = (key: string, more: Record<string, unknown> = {}) => ({ key, summary: 's' + key, epic: 'E', sp: 3, jira_status: 'To Do', owner: 'Ana', sprint: 1, verdict: 'READY', verdict_source: 'a', first_verdict: 'READY', ...more });
 function fixtureFiles() {
   const p = genPlan({ n: 40, people: 3, seed: 7 });
   return {
@@ -389,13 +389,13 @@ function fixtureFiles() {
     'evidence.jsonl': jl([{ key: 'T-1', source: 's', verdict: 'READY', resolution: '', needs: '', conf: 0.5 }, { key: 'T-3', source: 'audit', verdict: 'BLOCKED', resolution: 'wait', needs: 'T-1' }]),
     'meta.jsonl': jl([{ k: 'a', v: 'b' }, { k: 'c', v: 'o', more: true }]),
     'learnings.jsonl': jl([{ id: 'L1', kind: 'rule', topic: 't', text: 'x', why: 'w', source: 's', tag: ['a'] }, { id: 'L2', kind: 'rule', topic: 't', text: 'y' }]),
-    'refs.jsonl': jl([{ key: 'T-1', plans: [{ plan: 'docs/plan.md', task: '1', fp: '' }], files: { 'a.ts': 1 }, fp_files: '', jira_updated: '', audited_at: '', note: 'n' }, { key: 'T-2' }]),
+    'refs.jsonl': jl([{ key: 'T-1', plans: [{ plan: 'docs/plan.md', task: '1', fp: '' }], files: { 'a.ts': 1 }, fp_files: '', jira_updated: '', audited_at: '' }, { key: 'T-2' }]),
   };
 }
 
-test('the table columns come from lib/store.ts SCHEMAS and match the legacy DDL', () => {
+test('the table columns come from lib/store.ts SCHEMAS and match the oracle DDL', () => {
   const ddl = KNOWN;
-  assert.deepEqual([...TABLES.keys()].filter((k) => Object.hasOwn(ddl, k)).toSorted(), Object.keys(ddl).toSorted()); // the graph tables are not in the legacy DDL
+  assert.deepEqual([...TABLES.keys()].filter((k) => Object.hasOwn(ddl, k)).toSorted(), Object.keys(ddl).toSorted()); // the graph tables are not in the oracle DDL
   for (const t of TABLES.values()) {
     if (!Object.hasOwn(ddl, t.name)) continue;
     assert.deepEqual(t.columns, ddl[t.name], t.name);
@@ -404,10 +404,10 @@ test('the table columns come from lib/store.ts SCHEMAS and match the legacy DDL'
   }
 });
 
-test('buildIndex produces the same rows and schema as the legacy build on the same fixtures (extra, odd keys, prototype keys); `plangraph maintain build` is buildIndex', () => {
-  const files = fixtureFiles(), { root, dir, ctx } = brainRepo(files), old = tmp(); // the legacy oracle reads the same files as old-layout text
+test('buildIndex produces the same rows and schema as the oracle build on the same fixtures (extra, odd keys, prototype keys); `plangraph maintain build` is buildIndex', () => {
+  const files = fixtureFiles(), { root, dir, ctx } = brainRepo(files), old = tmp(); // the oracle oracle reads the same files as old-layout text
   for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(old, f), S.canonFile(S.parseJsonlText(t, f), S.SCHEMAS[f] as S.Schema));
-  const theirs = dump(legacyBuild(old, path.join(old, 'legacy.sqlite')));
+  const theirs = dump(oracleBuild(old, path.join(old, 'oracle.sqlite')));
   const b = brainBuild(root); assert.equal(b.status, 0, b.stderr);
   assert.deepEqual(dump(path.join(dir, INDEX_FILE)), theirs);
   const res = buildIndex(ctx, { file: path.join(dir, 'mine.sqlite') });
@@ -473,7 +473,7 @@ test('source fingerprint: stored at build, verified at open; a mismatch is STALE
   assert.equal(u.stale, null);
 });
 
-test('fingerprint: content, not mtime; a missing file differs from an empty one; an index built by the legacy build (no fingerprint) is stale', () => {
+test('fingerprint: content, not mtime; a missing file differs from an empty one; an index built by the oracle build (no graph tables) is refused', () => {
   const { root, dir, ctx } = brainRepo(fixtureFiles());
   const a = sourceFingerprint(dir);
   const f = path.join(dir, 'meta.jsonl'); const t = fs.readFileSync(f);
@@ -485,10 +485,9 @@ test('fingerprint: content, not mtime; a missing file differs from an empty one;
   fs.writeFileSync(f, t);
   {
     const old = tmp(); for (const n of ['tickets.jsonl', 'schedule.jsonl', 'edges.jsonl', 'evidence.jsonl', 'findings.jsonl', 'learnings.jsonl', 'refs.jsonl']) fs.writeFileSync(path.join(old, n), readPlanFile(dir, n)); fs.writeFileSync(path.join(old, 'meta.jsonl'), t);
-    using h = openIndex(legacyBuild(old, path.join(dir, 'legacy.sqlite')), { dir });
-    assert.equal(h.stale, true);
+    assert.throws(() => openIndex(oracleBuild(old, path.join(dir, 'oracle.sqlite')), { dir }), /different plangraph/);
   }
-  fs.rmSync(path.join(dir, 'legacy.sqlite'), { force: true });
+  fs.rmSync(path.join(dir, 'oracle.sqlite'), { force: true });
   { const bb = brainBuild(root); assert.equal(bb.status, 0, bb.stderr); } // `plangraph maintain build` stores the fingerprint: fresh
   using h = openIndex(path.join(dir, INDEX_FILE), { dir });
   assert.equal(h.stale, false);
@@ -529,6 +528,6 @@ test('src/db.ts builds SQL only from constants: every interpolation is a table n
   const code = fs.readFileSync(path.join(SRC, 'db.ts'), 'utf8');
   const sql = [...code.matchAll(/`([^`]*\b(INSERT|SELECT|CREATE|PRAGMA)\b[^`]*)`/g)];
   assert.ok(sql.length >= 3);
-  for (const m of sql) for (const i of m[1].matchAll(/\$\{([^}]*)\}/g)) assert.match(i[1].trim(), /^(t\.name|t\.columnList|t\.placeholders|t\.ddl|t\.order|verb|SOURCE_FILE_DDL|ADVISORY_DDL)$/, 'interpolation: ' + i[1]);
+  for (const m of sql) for (const i of m[1].matchAll(/\$\{([^}]*)\}/g)) assert.match(i[1].trim(), /^(t\.name|t\.columnList|t\.placeholders|t\.ddl|t\.order|verb|SOURCE_FILE_DDL|ADVISORY_DDL|name|cols|guard|table|order)$/, 'interpolation: ' + i[1]);
   assert.ok(!/Object\.keys\(r(ec)?\)\s*\.(map|join)/.test(code), 'no per-record column list');
 });

@@ -1,0 +1,4 @@
+$ plangraph maintain refresh --fast --quiet --max-age 600
+exit: 0
+--- stdout
+--- stderr

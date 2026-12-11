@@ -12,7 +12,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync as spawnRaw } from 'node:child_process';
+import type { SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
+// the card carries a fence nonce that is random per process: two runs differ in that text only
+const spawnSync = (cmd: string, args: readonly string[], opts: SpawnSyncOptionsWithStringEncoding) => { const r = spawnRaw(cmd, args, opts); r.stdout = r.stdout.replace(/ n="[0-9a-f]{8}"/g, ' n=""'); return r; };
 import { genPlan } from './fixtures/gen.ts';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
 
@@ -25,7 +28,7 @@ const tmp = (p: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(
 after(() => { for (const d of made) { try { fs.chmodSync(d, 0o700); } catch { /* gone */ } fs.rmSync(d, { recursive: true, force: true }); } });
 
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
-const BASE_ENV: Record<string, string | undefined> = { PATH: process.env.PATH, HOME: tmp('cc-home-'), LC_ALL: 'C', TZ: 'UTC', PLANGRAPH_CARD: 'auto', PLANGRAPH_DIR: '', SOURCE_DATE_EPOCH: '1795305600', ...GIT_ENV };
+const BASE_ENV: Record<string, string | undefined> = { PATH: process.env.PATH, HOME: tmp('cc-home-'), LC_ALL: 'C', TZ: 'UTC', PLANGRAPH_CARD: 'on', PLANGRAPH_DIR: '', SOURCE_DATE_EPOCH: '1795305600', ...GIT_ENV };
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 
 /** A git repository with an initialised, built plangraph over a small generated plan. */

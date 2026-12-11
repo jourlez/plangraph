@@ -11,7 +11,6 @@ import { gitCommonDir } from '../lib/gitsafe.ts';
 import { writeAtomicSafe } from '../lib/fsafe.ts';
 import { canonicalTarget, configRoot, isSiteProof, userConfigDir } from '../lib/fetch/trust.ts';
 import type { SiteProof } from '../lib/fetch/trust.ts';
-import { oneLine } from '../lib/sanitize.ts';
 import { ignoredTrustLine, insideClaudeCode, interceptProblem, trustVar } from '../lib/trustenv.ts';
 
 /** The Jira settings of one project: the committed config.jira block with the approved alias it names laid over it. */
@@ -23,8 +22,8 @@ export interface JiraSettings extends TenantFields {
   /** committed config only: force a full pull every N delta pulls (0 or absent: never) */
   full_reconcile_every?: number;
 }
-/** The user-level registry as read from disk; `exists` is false when there is no file (then every map is empty). `legacyProjects` lists the paths of an old `projects` map, which is never read. */
-export interface LoadedRegistry { file: string; exists: boolean; reg: Record<string, SiteEntry>; legacyProjects: string[]; aliases: Record<string, AliasEntry>; problems: string[] }
+/** The user-level registry as read from disk; `exists` is false when there is no file (then every map is empty). */
+export interface LoadedRegistry { file: string; exists: boolean; reg: Record<string, SiteEntry>; aliases: Record<string, AliasEntry>; problems: string[] }
 /** The one trust decision for a project: which tenant, which mode, and whether generic credentials may be sent there. */
 export interface TenantResolution {
   jira: JiraSettings; tenant: string; mode: AuthMode; registry: LoadedRegistry; entry: SiteEntry | null; pinned: boolean; allowGeneric: boolean; trust: Trust;
@@ -36,8 +35,6 @@ export interface TenantResolution {
   aliasProblem: string | null;
   /** which source decided this resolution: the approved alias config.json names, the committed config only, or nothing */
   source: 'alias' | 'committed' | 'none';
-  /** the registry still holds an old `projects[<path>]` entry for this checkout: it is never read (sourceLine and legacyLine say so) */
-  legacyEntry: boolean;
   /** the other aliases approved for this repository, besides the one in force or named (sorted): config.json names exactly one, the rest are unused */
   otherAliases: string[];
 }
@@ -90,12 +87,12 @@ function readRegistryText(file: string, env: Record<string, string | undefined>)
 
 export function loadRegistry(env: Record<string, string | undefined> = {}): LoadedRegistry {
   const file = registryFile(env);
-  const none = (exists: boolean, problems: string[]): LoadedRegistry => ({ file, exists, reg: Object.create(null), legacyProjects: [], aliases: Object.create(null), problems });
+  const none = (exists: boolean, problems: string[]): LoadedRegistry => ({ file, exists, reg: Object.create(null), aliases: Object.create(null), problems });
   const r = readRegistryText(file, env);
   if ('missing' in r) return none(false, []);
   if ('problem' in r) return none(true, [r.problem]);
-  const { reg, legacyProjects, aliases, problems } = parseSiteRegistry(r.text);
-  return { file, exists: true, reg, legacyProjects, aliases, problems };
+  const { reg, aliases, problems } = parseSiteRegistry(r.text);
+  return { file, exists: true, reg, aliases, problems };
 }
 
 /** The tenant key credentials are bound to: the cloud id for a scoped token, else the site or Data Center host. '' when it cannot be told. */
@@ -126,9 +123,13 @@ export function effectiveJira(committed: JiraSettings = {}, via: { alias?: Tenan
 }
 
 /** The hex SHA-256 of the real path of this repository's git common directory (the key of an alias approval); null outside a git repository. */
+const repoKeys = new Map<string, string>(); // a non-null key per root: git is asked once per process (null is not cached, a repository may be created later)
 export function repoKey(root: string): string | null {
-  const c = gitCommonDir(root);
-  return c ? crypto.createHash('sha256').update(c).digest('hex') : null;
+  const hit = repoKeys.get(root);
+  if (hit !== undefined) return hit;
+  const c = gitCommonDir(root), k = c ? crypto.createHash('sha256').update(c).digest('hex') : null;
+  if (k !== null) repoKeys.set(root, k);
+  return k;
 }
 /** The alias a committed config names: null when it names none. @throws JiraError bad_input (exit 2) when `tenant` is present and not an alias name (ALIAS_RE, no Object.prototype member): never looked up. */
 export function aliasNamed(committed: JiraSettings): string | null {
@@ -191,7 +192,6 @@ export { AUTH_MODES, ALIAS_RE, isAliasName, isEnvName };
  */
 export function resolveTenant(committed: JiraSettings | undefined, root: string, env: Record<string, string | undefined> = {}): TenantResolution {
   const config = committed || {}, registry = loadRegistry(env), named = aliasNamed(config); // the alias name is checked first: a bad one is a data error (exit 2), never looked up
-  const legacyEntry = registry.legacyProjects.includes(String(root).replace(/\/+$/, '') || '/');
   let alias: string | null = null, aliasEntry: AliasEntry | null = null, aliasProblem: string | null = null, missing = false;
   if (named !== null) {
     const ae = Object.hasOwn(registry.aliases, named) ? registry.aliases[named] as AliasEntry : null; // aliases is a null-prototype map and `named` passed isAliasName
@@ -224,7 +224,7 @@ export function resolveTenant(committed: JiraSettings | undefined, root: string,
   const key2 = repoKey(root), approvedHere = key2 === null ? [] : Object.keys(registry.aliases).filter((n) => registry.aliases[n]?.repos?.includes(key2)).sort();
   const source = alias !== null ? 'alias' : (config.base_url || config.cloud_id || config.auth || config.jql) ? 'committed' : 'none';
   const res: TenantResolution = { jira, tenant, mode, registry, entry, pinned, allowGeneric, trust, alias: aliasDecides ? alias : null, aliasMissing: missing, aliasProblem,
-    source, legacyEntry, otherAliases: approvedHere.filter((n) => n !== named) };
+    source, otherAliases: approvedHere.filter((n) => n !== named) };
   MINTED.set(trust, res);
   return res;
 }
@@ -242,17 +242,6 @@ export function sourceLine(t: TenantResolution): string | null {
   if (t.source === 'committed') return `jira source: the committed config.json "jira" block only${exposes}${unused}`;
   return null;
 }
-/**
- * One line when the registry still holds the old path-keyed `projects[<this checkout>]` entry: it is no longer read (a repository is bound to
- * a Jira site only through an approved alias), and the plain command that replaces it. Null when there is none. Every Jira command that
- * resolves the tenant prints it (`ingest jira pull`, `ingest fetch`, `setup doctor`, `setup connect`); its fields are never used, never mixed in.
- */
-export function legacyLine(t: TenantResolution): string | null {
-  if (!t.legacyEntry) return null;
-  const name = isAliasName(t.jira.tenant) ? t.jira.tenant : '<name>';
-  return `jira registry: the "projects" entry for this checkout in ${oneLine(t.registry.file, 300)} is no longer read (only an approved alias binds a repository to Jira); replace it with: plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias ${name}, then delete the entry`;
-}
-
 /** Whether `ingest fetch` can read Jira for this repository, from the same resolveTenant decision `setup doctor` and `ingest jira pull` read.
  *  The fetch labels what it reads with the alias config.json names in `jira.tenant` (cursors, observations, plan matches), so it reads only
  *  an alias-named site. A site decided another way (a committed base_url or cloud_id) serves `ingest jira

@@ -78,7 +78,7 @@ test('a hook script you edited is kept, and so is a script plangraph never wrote
   assert.equal(fs.existsSync(path.join(repo, '.githooks/post-commit')), false);
 });
 
-test('a user line added to the plan directory .gitignore survives, and a directory with no plangraph setup is not an error', () => {
+test('a user line added to the graph directory .gitignore survives, and a directory with no plangraph setup is not an error', () => {
   const repo = world();
   fs.appendFileSync(path.join(repo, '.plangraph/.gitignore'), 'scratch/\n');
   assert.equal(cli(repo, ['setup', 'uninstall', '--yes']).status, 0);

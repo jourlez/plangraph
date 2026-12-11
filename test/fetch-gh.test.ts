@@ -9,6 +9,7 @@ const load = (n: string): string => fs.readFileSync(new URL(`./fixtures/fetch/${
 function rec(steps: Array<string | Error | { code: number; out: string; err: string }>): { run: Runner; calls: string[][] } {
   const calls: string[][] = []; let i = 0;
   const run: Runner = async (argv) => {
+    if (/\/pulls\/\d+\/files\?/.test(argv.at(-1) ?? '')) return { code: 0, out: 'HTTP/2.0 200 OK\n\n[]', err: '' }; // the changed files of a merged pull request that carries a key: none; not one of the recorded steps
     calls.push([...argv]);
     const s = steps[Math.min(i++, steps.length - 1)];
     if (s instanceof Error) throw s;

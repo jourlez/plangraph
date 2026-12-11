@@ -77,40 +77,6 @@ export function didYouMean(name: unknown, known: Iterable<string>): string | nul
   return best;
 }
 
-/** 1.x command names that are not commands since 2.0 (no alias), each with where it went: the text after the name. Single-token names with one new home (the migration table of CHANGELOG 2.0.0). */
-const RETIRED: Readonly<Record<string, string>> = Object.freeze({
-  __proto__: null as never,
-  chain: 'is part of ticket: plangraph ticket KEY', neighbors: 'is part of graph: plangraph graph KEY', ready: 'is part of ticket: plangraph ticket KEY (many tickets: plangraph status --ready)',
-  context: 'is part of ticket: plangraph ticket KEY', map: 'is now status: plangraph status', blockers: 'is now status --blockers: plangraph status --blockers',
-  findings: 'is now status --findings: plangraph status --findings', sprint: 'is now status --sprint: plangraph status --sprint N', person: 'is now status --person: plangraph status --person NAME',
-  rules: 'is now status --rules: plangraph status --rules', verify: 'is now check --independent: plangraph check --independent', stale: 'is now check --stale: plangraph check --stale',
-  simulate: 'is now forecast --risk: plangraph forecast --risk', whatif: 'is now try: plangraph try KEY', sync: 'is now check --drift: plangraph check --drift',
-});
-/** What a retired 1.x command name became (`chain is part of ticket: plangraph ticket KEY`), or null for any other name. */
-export function retiredCommand(name: unknown): string | null {
-  return typeof name === 'string' && Object.hasOwn(RETIRED, name) ? `${name} ${RETIRED[name]}` : null;
-}
-/** Every retired 1.x name with its new form (the `plangraph ...` command of its table entry), sorted: `chain -> ticket KEY`. Derived from the table, never copied. */
-export function retiredNames(): string[] {
-  return Object.keys(RETIRED).toSorted().map((n) => {
-    const t = RETIRED[n] as string, at = t.indexOf('plangraph '), rest = at < 0 ? '' : t.slice(at + 10); // the `(many tickets: ...)` side note is left out
-    const form = rest.replace(/\s+\(.*$/, '').split(' ').filter((w) => w === w.toLowerCase()).join(' '); // the words of the new command: its KEY, N and NAME placeholders are left out (explain stays short)
-    return `${n} -> ${form || 'see plangraph explain'}`;
-  });
-}
-/** The registered command a retired 1.x name became (the first `plangraph WORD` of its table entry: `ready` is now `ticket`, `sync` is now `check`), or null for any other name. */
-export function retiredHome(name: unknown): string | null {
-  const gone = retiredCommand(name);
-  return gone === null ? null : /plangraph ([a-z]+)/.exec(gone)?.[1] ?? null;
-}
-/** The usage error for a retired name: the answer, and a try: line that explains the command it became. Null for any other name. */
-export function retiredError(name: unknown): PlangraphError | null {
-  const gone = retiredCommand(name);
-  if (gone === null) return null;
-  const home = retiredHome(name); // every table entry names its new home as `plangraph WORD ...`
-  return new PlangraphError('USAGE', gone, home ? { hint: `\`plangraph explain ${home}\`` } : {});
-}
-
 // A `plangraph ...` command quoted in backticks in one of our own hints (hints are fixed strings, never data): plain string scan, no regex.
 function commandIn(hint: unknown): string | null {
   const s = String(hint ?? ''); const i = s.indexOf('`plangraph ');

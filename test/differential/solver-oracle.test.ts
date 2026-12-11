@@ -27,7 +27,8 @@ function solve(plan: GenPlan, n: number): { end: number; rows: Array<{ item: str
   wjl(path.join(dir, 'tickets.jsonl'), plan.tickets); wjl(path.join(dir, 'edges.jsonl'), plan.edges); wjl(path.join(dir, 'schedule.jsonl'), plan.schedule);
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(plan.config));
   const out = path.join(dir, 'out.json');
-  const r = spawnSync(RUN, ['--jsonl-dir', dir, '--out', out, '--time', '30'], { encoding: 'utf8', timeout: 300000, cwd: tmp });
+  // --fresh: with a baseline the default is the stable re-solve, which keeps the current plan before it minimises the end sprint
+  const r = spawnSync(RUN, ['--jsonl-dir', dir, '--out', out, '--time', '30', '--fresh'], { encoding: 'utf8', timeout: 300000, cwd: tmp });
   assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
   const meta = JSON.parse(fs.readFileSync(`${out}.meta.json`, 'utf8')) as { status: string; end_sprint: number };
   assert.equal(meta.status, 'OPTIMAL');

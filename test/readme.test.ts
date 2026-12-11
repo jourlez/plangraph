@@ -143,3 +143,36 @@ test('the network hosts named in the README are exactly the ones plugin.json dec
   for (const h of plugin.network.hosts) assert.ok(sec.includes(`\`${h.replace('*', '<site>')}\``), `host ${h} not named`);
   assert.match(sec, new RegExp(`declares the ${['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'][plugin.network.hosts.length]} network hosts`));
 });
+
+// ---- counts, version and the writes table are compared with the registry, so they cannot drift again ----
+const NUMBER_WORD: Record<number, string> = { 5: 'five', 7: 'seven', 13: 'thirteen', 14: 'fourteen', 15: 'fifteen', 16: 'sixteen', 17: 'seventeen' };
+const topLevelCommands = new Set([...registry.keys()].map((k) => k.split(' ')[0])).size;
+
+test('the README status line names the package.json version and does not call the release unreleased', () => {
+  assert.ok(readme.includes(`Status: ${pkg.version}`), `the Status line must start with "Status: ${pkg.version}"`);
+  assert.ok(!/^Status:[^\n]*unreleased/im.test(readme));
+});
+
+test("the README names the registry's count of top-level commands, and no document states the 2.0 or 2.2 count as current", () => {
+  assert.ok(readme.includes(`There are ${NUMBER_WORD[topLevelCommands]} commands`), `README must say "There are ${NUMBER_WORD[topLevelCommands]} commands"`);
+  for (const f of ['README.md', 'docs/DESIGN.md', 'docs/STABILITY.md', 'docs/HANDOFF.md', 'docs/TOKENS.md']) {
+    read(f).split('\n').forEach((line, i) => {
+      if (/\b2\.0\b/.test(line)) return; // a sentence about the 2.0 design may say thirteen
+      assert.doesNotMatch(line, /\b(thirteen|fourteen|13|14) (top-level )?(commands|command words)\b/i, `${f}:${i + 1} states an old command count`);
+    });
+  }
+  assert.ok(read('docs/DESIGN.md').split('\n')[0]?.includes(`${NUMBER_WORD[topLevelCommands]} commands`), 'the DESIGN title carries the current count');
+});
+
+test('the README "What each command writes" table has every writing command in the row of its registry `writes` value', () => {
+  const lines = readme.split('\n'), i = lines.findIndex((l) => l.startsWith('| Writes | Commands | Where |'));
+  assert.ok(i >= 0, 'the table exists');
+  const row = new Map<string, string>();
+  for (const l of lines.slice(i + 2)) { if (!l.startsWith('|')) break; const c = l.split('|').map((s) => s.trim()); row.set(c[1] as string, c[2] as string); }
+  const missing: string[] = [];
+  for (const [name, c] of registry) {
+    const key = c.risk === 'destructive' ? 'file, destructive' : c.risk === 'read' ? 'none (read)' : c.writes;
+    if (!(row.get(key) ?? '').includes(`\`${name}\``)) missing.push(`${name} (${key})`);
+  }
+  assert.deepEqual(missing, []);
+});

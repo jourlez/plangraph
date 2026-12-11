@@ -3,10 +3,12 @@
 // untrusted text: a ticket key prints through oneLine, every other id inside a fence (an xref under its system's name). The answer stays
 // under about 250 tokens by default; what is left out is counted on a last line, `-v` lifts the cap.
 import { oneLine } from '../../lib/sanitize.ts';
+import { openStore } from '../../lib/planstore.ts';
 import { epicLabel } from '../../lib/render.ts';
 import { CORE_NODE_TYPES, DERIVED_RELATIONS, EXT_REL_RE, RELATIONS, isNodeType } from '../../lib/graph/files.ts';
 import type { NodeType } from '../../lib/graph/files.ts';
 import { GRAPH_MAX_DEPTH, graphReader } from '../../lib/graph/views.ts';
+import { trackerStatuses } from './done-source.ts';
 import type { NodeRef, Rel } from '../../lib/graph/views.ts';
 import { nodeUri, parseNodeUri } from '../../lib/graph/uri.ts';
 import { toDot, toMermaid } from '../../lib/graph/export.ts';
@@ -44,7 +46,7 @@ async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
     id = u.id; type = u.type as NodeType;
   }
   const { items } = await readItems(ctx);
-  const g = graphReader(ctx.db(), items);
+  const g = graphReader(ctx.db(), items, openStore(ctx).readExtNodes(), trackerStatuses(ctx));
   let found = g.node(id, type), resolvedFrom: string | null = null;
   if (!found.length && !raw.startsWith('pg:') && (type === undefined || type === 'ticket')) { // a tracker key is an xref of a plan ticket: the graph holds the plan key
     const r = resolveKey(ctx, id);
@@ -52,14 +54,20 @@ async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
     else if (!g.node(id).length) { out(r.fetched.length ? unknownLine(r) : `${unknownLine(r)} (not in the graph)`); return 1; }
   }
   if (!found.length) { out(`${oneLine(id, 120)} not in the graph`); return 1; }
+  if (found.length > 1 && type === undefined && found.some((n) => n.type === 'ticket')) found = found.filter((n) => n.type === 'ticket'); // a key that names a ticket and a plan epic is the ticket, as in ticket, try and status --ready
   if (found.length > 1) throw usage(`${oneLine(id, 80)} names nodes of several types (${found.map((n) => n.type).join(', ')}); pass --type`);
   const start = found[0] as NodeRef;
-  const reached = g.reach(start, rels as Rel[], depth, Boolean(v.reverse));
+  const extFields = start.type.startsWith('x-') ? g.fields(start.type, start.id) : null, fieldLines = extFields ? Object.keys(extFields).sort().map((k) => `${oneLine(k, 40)} ${oneLine(extFields[k], 200)}`) : [];
+  let reached = g.reach(start, rels as Rel[], depth, Boolean(v.reverse));
+  if (start.type === 'epic' && !v.reverse) { // an epic has no outgoing relation: its tasks are the nodes that belong to it
+    const seen = new Set(reached.map((n) => `${n.type}\u0000${n.id}`));
+    reached = [...reached, ...g.reach(start, rels as Rel[], depth, true).filter((n) => !seen.has(`${n.type}\u0000${n.id}`))];
+  }
   const nodes = reached.map((n) => ({ id: n.id, type: n.type, depth: n.path.length, rels: n.path.map((s) => s.rel) }));
   const startUri = uriOf(start.type, start.id);
   {
     const shown = nodes.slice(0, MAX_JSON);
-    ctx.io.data?.({ start: startUri, ...(resolvedFrom === null ? {} : { resolved_from: oneLine(resolvedFrom, 120) }), depth, reverse: Boolean(v.reverse), nodes: shown.map((n) => ({ id: uriOf(n.type, n.id), type: n.type, depth: n.depth, rels: n.rels })), truncated: nodes.length - shown.length },
+    ctx.io.data?.({ start: startUri, ...(resolvedFrom === null ? {} : { resolved_from: oneLine(resolvedFrom, 120) }), depth, reverse: Boolean(v.reverse), nodes: shown.map((n) => ({ id: uriOf(n.type, n.id), type: n.type, depth: n.depth, rels: n.rels })), truncated: nodes.length - shown.length, ...(extFields ? { fields: Object.fromEntries(Object.keys(extFields).sort().map((k) => [oneLine(k, 40), oneLine(extFields[k], 200)])) } : {}) },
       { next: nextList(nodes.filter((n) => n.type === 'ticket').slice(0, 1).map((n) => nextCommand(['ticket', [n.id]]))) });
   }
   if (format !== 'text' && !v.json) { // --json keeps its one shape and ignores --format. Every edge of the walked relations between two reached nodes (not only the shortest-path tree), in its stored direction, so a diamond keeps both arms
@@ -88,6 +96,7 @@ async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
     const l = fenced.get(src); if (l) l.push(line); else fenced.set(src, [line]);
   }
   if (!nodes.length) out(`no nodes within depth ${depth}`);
+  if (fieldLines.length) { out(`${oneLine(id, 120)} ${start.type}`); ctx.io.outBlock(fenceBlock(start.type.slice(2, start.type.indexOf('.')), fieldLines)); }
   for (const l of plain) out(l);
   for (const src of [...fenced.keys()].sort()) ctx.io.outBlock(fenceBlock(src, fenced.get(src) as string[]));
   if (nodes.length > shown) out(`truncated ${nodes.length - shown}, narrow with --rel or --depth`);

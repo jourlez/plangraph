@@ -120,7 +120,7 @@ test('monorepo scan: workspaces dir/* plus the file list give paths sub-units an
   const paths = ['package.json', 'packages/web/package.json', 'packages/api/package.json', 'packages/api/src/package.json', 'packages/Bad Name/package.json', 'apps/x/package.json'];
   assert.deepEqual(subUnits(['packages/*'], paths), [{ glob: 'packages/api/**', sub: 'api' }, { glob: 'packages/web/**', sub: 'web' }]);
   const { row } = scanRepo({ slug: 'mono', files: [{ path: 'package.json', sha: 'a', text: pkg }], paths, people: new Set() });
-  assert.deepEqual(row.paths, [{ glob: 'packages/api/**', sub: 'api' }, { glob: 'packages/web/**', sub: 'web' }]);
+  assert.deepEqual(row.paths, [{ glob: 'packages/api/**', sub: 'api' }, { glob: 'packages/web/**', sub: 'web' }, { glob: 'apps/x/**', sub: 'x' }], '`apps/**` is a recursive glob; `../evil/*` is refused');
   assert.equal(row.role, 'monorepo');
   assert.ok(!('workspaces' in row));
   assert.deepEqual(subUnits('x', paths), []);

@@ -1,5 +1,5 @@
 // Every runtime environment variable is read under its PLANGRAPH_ name only: the name used before the rename (BRAIN_) has no effect. One
-// test per group: the plan directory (CLI and the Python solver), the user config folder, the Jira trust allowlists, the session card
+// test per group: the graph directory (CLI and the Python solver), the user config folder, the Jira trust allowlists, the session card
 // switch, the strict-output switch and the solver launcher (its script override; launch mode and parent watch are pinned with the new
 // names by test/solver-launcher.test.ts and test/solver.test.ts). The old names are assembled so that a scan for them finds this file only
 // through the variable name prefix.
@@ -20,7 +20,7 @@ const tmps: string[] = [];
 after(() => { for (const d of [...tmps, ...made]) fs.rmSync(d, { recursive: true, force: true }); });
 const repo = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-env-'))); tmps.push(d); execFileSync('git', ['init', '-q'], { cwd: d }); fs.mkdirSync(path.join(d, 'custom')); return d; };
 
-test('PLANGRAPH_DIR picks the plan directory; the old variable is ignored', () => {
+test('PLANGRAPH_DIR picks the graph directory; the old variable is ignored', () => {
   const d = repo();
   assert.equal(makeContext({ cwd: d, env: { PLANGRAPH_DIR: 'custom' } }).dir, path.join(d, 'custom'));
   assert.notEqual(makeContext({ cwd: d, env: { [OLD('DIR')]: 'custom' } }).dir, path.join(d, 'custom'));
@@ -60,7 +60,7 @@ test('PLANGRAPH_CARD=off silences the session card; the old variable does not', 
   const d = tmp(); execFileSync('git', ['init', '-q'], { cwd: d });
   assert.equal((await run(d, ['setup', 'init'])).code, 0); assert.equal((await run(d, ['maintain', 'build'])).code, 0);
   assert.deepEqual((await run(d, ['maintain', 'card', '--if-present'], { PLANGRAPH_CARD: 'off' })).out, []);
-  assert.notDeepEqual((await run(d, ['maintain', 'card', '--if-present'], { [OLD('CARD')]: 'off', PLANGRAPH_CARD: 'auto' })).out, []);
+  assert.notDeepEqual((await run(d, ['maintain', 'card', '--if-present'], { [OLD('CARD')]: 'off', PLANGRAPH_CARD: 'on' })).out, []);
 });
 
 test('PLANGRAPH_SOLVE_SCRIPT overrides the solver script of the launcher; the old variable does not', { skip: process.platform === 'win32' }, () => {

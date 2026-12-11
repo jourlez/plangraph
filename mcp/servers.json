@@ -4,7 +4,7 @@
       "type": "stdio",
       "command": "node",
       "args": ["${CLAUDE_PLUGIN_ROOT}/mcp/entry.js"],
-      "env": { "PLANGRAPH_MCP_OPTION": "${user_config.mcp}" }
+      "env": { "PLANGRAPH_MCP_OPTION": "${user_config.mcp}", "PLANGRAPH_PROJECT_DIR": "${CLAUDE_PROJECT_DIR}" }
     }
   }
 }

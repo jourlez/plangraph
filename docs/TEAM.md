@@ -28,7 +28,7 @@ Each person puts their own Jira token in their own environment, 1Password or key
 Commit:
 - the plan files (`nodes/`, `events/`, `runs/`, `schedules/`, `meta.jsonl`), `config.json` and `format.json`.
 
-Never commit `plangraph.sqlite` (nor its journal files) or `cache/`. They are derived: `plangraph maintain build` recreates it from the text. `plangraph setup init` adds the ignore lines to the plan directory's `.gitignore`. Never commit a Jira token, an email address or a keychain export.
+Never commit `plangraph.sqlite` (nor its journal files) or `cache/`. They are derived: `plangraph maintain build` recreates it from the text. `plangraph setup init` adds the ignore lines to the graph directory's `.gitignore`. Never commit a Jira token, an email address or a keychain export.
 
 ## 5. Upgrade together
 
@@ -40,14 +40,14 @@ claude plugin update plangraph@plangraph-marketplace
 plangraph setup doctor
 ```
 
-Then restart Claude Code. An older reader of a newer data format refuses it rather than guessing, and one teammate on the old version means a plain text merge for that person.
+Then restart Claude Code. A tool that reads a newer data format than it knows refuses it rather than guessing, and one teammate on a different version means a plain text merge for that person.
 
 ## 6. Pin a release by tag
 
-From v0.3.0 on, releases are annotated tags named `vX.Y.Z` on `main`. To install exactly one release, check out the tag and add the clone as a local marketplace:
+Releases are annotated tags named `vX.Y.Z` on `main`. To install exactly one release, clone the tag you chose (replace `vX.Y.Z`) and add the clone as a local marketplace. To follow the latest work instead, clone `main` without `--branch`:
 
 ```bash
-git clone --branch v0.3.0 https://github.com/jourlez/plangraph.git
+git clone --branch vX.Y.Z https://github.com/jourlez/plangraph.git
 claude plugin marketplace add ./plangraph
 claude plugin install plangraph@plangraph-marketplace --scope project
 ```

@@ -1,6 +1,6 @@
 // Integrity checks for the batch files (events, runs, schedules): UNSORTED_BATCH, MISSING_CURRENT, plus CONFLICT_MARKERS and BAD_LINE for
 // the lines of those files. The controller merges this list into checkStore (lib/store2/check.ts); StoreViolation is structurally identical
-// to the one there. `path` is relative to the plan directory.
+// to the one there. `path` is relative to the graph directory.
 import path from 'node:path';
 import { readDataCapped } from '../jsonl.ts';
 import { eventFiles, runFiles, runKinds, scheduleVersions, eventOk, type BatchFile } from './batches.ts';
@@ -21,7 +21,7 @@ function lineProblems(f: BatchFile, root: string, out: StoreViolation[]): void {
   }
 }
 
-/** Violations of the batch files under `root` (the plan directory), sorted by path then code. Never throws on content. */
+/** Violations of the batch files under `root` (the graph directory), sorted by path then code. Never throws on content. */
 export function checkBatches(root: string): StoreViolation[] {
   const out: StoreViolation[] = [];
   for (const f of eventFiles(root)) {

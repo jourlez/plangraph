@@ -15,7 +15,7 @@ import { adoptPlanDir } from './helpers/plan-dir.ts';
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph'), FX = path.join(import.meta.dirname, 'fixtures');
 let BASE = '', FIXTURE = '', EMPTY = '';
 const GIT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
-const env = () => ({ PATH: process.env.PATH, HOME: path.join(BASE, 'home'), CLAUDE_PLUGIN_DATA: path.join(BASE, 'data'), LC_ALL: 'C', TZ: 'UTC', PLANGRAPH_DIR: '', TMPDIR: BASE, PLANGRAPH_STRICT_OUT: '1', PLANGRAPH_PROMPT_HOOK: 'on', PLANGRAPH_CARD: 'auto', SOURCE_DATE_EPOCH: '1795305600', ...GIT });
+const env = () => ({ PATH: process.env.PATH, HOME: path.join(BASE, 'home'), CLAUDE_PLUGIN_DATA: path.join(BASE, 'data'), LC_ALL: 'C', TZ: 'UTC', PLANGRAPH_DIR: '', TMPDIR: BASE, PLANGRAPH_STRICT_OUT: '1', PLANGRAPH_PROMPT_HOOK: 'on', PLANGRAPH_CARD: 'on', SOURCE_DATE_EPOCH: '1795305600', ...GIT });
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const put = (root: string, rel: string, text: string) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
 const run = (cwd: string, args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> => new Promise((resolve) => {
@@ -51,24 +51,25 @@ before(async () => {
 });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
-// Argument shapes per command; '@empty' runs in a git repo without a plan directory.
+// Argument shapes per command; '@empty' runs in a git repo without a graph directory.
 /** @type {Record<string, string[][]>} */
 const SHAPES = {
   ticket: [['T-1'], ['T-404'], ['T-2', '--depth', '1']], status: [[], ['--sprint', '1'], ['--sprint', '99'], ['--person', 'Ana'], ['--blockers'], ['--findings'], ['--findings', 'gap'], ['--rules'], ['--rules', '--wolf'], ['--line'],
     ['--ready', 'T-2'], ['--ready', 'T-404'], ['--ready', '--person', 'Ana', '--sprint', '1'], ['--open'], ['--identities'], ['--identities', '--propose']],
-  check: [[], ['--independent'], ['--independent', 'sched.json'], ['--drift'], ['--stale']], try: [['T-2', '--sprint', '2']], 'record repair': [['T-2', '--sprint', '2']], forecast: [[], ['--risk', '--runs', '20']], scenario: [['--caps', '40,60'], ['--caps', '40', '--default-sp', '3']],
+  check: [[], ['--independent'], ['--independent', 'sched.json'], ['--drift'], ['--stale']], try: [['T-2', '--sprint', '2']], 'record repair': [['T-2', '--sprint', '2']], 'record drop': [['sp:none', '--reason', 'x']], 'record sprint': [['0', '--state', 'closed']], forecast: [[], ['--risk', '--runs', '20']], scenario: [['--caps', '40,60'], ['--caps', '40', '--default-sp', '3']],
   'maintain card': [[], ['--if-present'], ['@empty', '--if-present']], 'maintain schedule': [['sched.json', 'old']], 'maintain export': [[]], 'maintain build': [[]], 'setup init': [[]], 'setup doctor': [[], ['--integrations']],
   'record fingerprints': [[]], 'maintain units': [['--keys', 'T-1', '--out', 'u'], ['--bundle', 'T-1']], 'ingest jira pull': [['--out', 'snap.jsonl']], 'ingest jira text': [['T-1', '--out', 'jt', '--from-json', 'issue.json']],
   'ingest jira import': [['issue.json', '--out', 'imp.jsonl']], 'record open-item': [['--findings', 'f.jsonl']], 'ingest plan': [['docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none']],
-  'record link plan': [['T-1', 'docs/plan.md']], 'record verdict': [['T-1', 'met', '--by', 'Ana', '--file', 'README.md']], 'record learning': [['--from-wolf', 'w000000']], 'docs report': [[]], explain: [[], ['ticket'], ['nope']], 'maintain fmt': [[]], 'maintain resolve': [[]], 'maintain compact': [[]],
+  'record link plan': [['T-1', 'docs/plan.md']], 'record size': [['nofile.json']], 'record audit': [['nodir']], 'record verdict': [['T-1', 'met', '--by', 'Ana', '--file', 'README.md']], 'record learning': [['--from-wolf', 'w000000']], 'docs report': [[], ['--audience', 'client']], explain: [[], ['ticket'], ['nope']], 'maintain fmt': [[]], 'maintain resolve': [[]], 'maintain compact': [[]],
   flow: [['next'], ['brief', 'T-1'], ['status'], ['actions']], 'flow claim': [['T-404'], ['T-1', '--by', 'ana']], 'flow progress': [['T-404', '--to', 'in_progress'], ['T-1', '--to', 'in_progress']],
-  'flow done': [['T-404', '--evidence', 'test:suite']], 'flow link': [['T-1', 'jira:u1', 'ABC-1']], 'maintain refresh': [['--quiet'], ['--fast']], 'maintain hook': [[]], 'maintain consent-hook': [[]], 'setup takeover': [['--no-fetch']], 'setup uninstall': [[]],
+  'flow done': [['T-404', '--evidence', 'test:suite']], 'flow link': [['T-1', 'jira:u1', 'ABC-1']], 'maintain refresh': [['--quiet'], ['--fast'], ['--fast', '--quiet', '--max-age', '600']], 'ingest modules': [[], ['--dry-run']], 'maintain bootstrap': [['--dry-run'], ['--hook-json', 'SessionStart']], 'maintain hook': [[]], 'maintain consent-hook': [[]], 'setup takeover': [['--no-fetch']], 'setup uninstall': [[]],
   'setup githooks': [['--dry-run']], 'setup harden': [[]], docs: [['list'], ['check'], ['export', 'roadmap'], ['export', 'status'], ['export', 'nope']], 'docs build': [[], ['roadmap', '--force'], ['--commit-ready']],
   ingest: [['links'], ['docs', 'docs/plan.md'], ['requirements', 'docs/plan.md'], ['git'], ['nope']], 'ingest fetch': [[]], 'setup trust': [['nope'], ['github:o/r']], 'setup connect': [['nope'], ['jira', '--host', 'x.atlassian.net', '--alias', 'work']], 'record link person': [['jira:u1', 'Nobody'], ['jira:u1', 'Ana']],
   'record schedule tracker': [[], ['--write'], ['--sp', '--status']], 'record history': [[], ['--write'], ['--from', 'flow']],
   'ingest repos': [[], ['--check'], ['--all']], 'record link repo': [[]], 'record link needs': [['--from-tracker']],
   'ingest drop': [['--sys', 'jira:work'], ['--sys', 'nope'], []],
-  'ingest saved': [['--sys', 'generic', 'batch.json'], ['--sys', 'jira', 'issue.json', '--tenant', 'work'], ['--sys', 'sp', 'docs/plan.md'], ['--sys', 'nope', 'batch.json'], []],
+  'record rename': [['T-1', 'T-100', '--dry-run'], ['T-404', 'T-100']], 'record node': [['x-github.pr', 'pr-1', '--set', 'title=a'], ['nope', 'pr-1']], 'record capacity': [['Ana', '--sprint', '2', '--cap', '5'], ['Ana']],
+  'ingest saved': [['--sys', 'generic', '--source', 'test', 'batch.json'], ['--sys', 'jira', 'issue.json', '--tenant', 'work'], ['--sys', 'sp', 'docs/plan.md'], ['--sys', 'nope', 'batch.json'], []],
   census: [[], ['lib/a.ts']], // no census built in the fixture: the answer is one line
   graph: [['T-2'], ['T-2', '--depth', '2', '--reverse'], ['T-404'], ['pg:ticket/T-2'], ['T-2', '--rel', 'nope']],
 };

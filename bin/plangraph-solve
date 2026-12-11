@@ -9,10 +9,11 @@
                   [--baseline current|v2|<archive>] [--freeze K1,K2] [--freeze-file f.json] [--jsonl-dir DIR] [--lns] [--decompose]
   plangraph maintain schedule schedule.json <archive-name>
 
-Strict handoff rule: sprint[consumer] >= sprint[producer] + (owner differs ? 1 : 0).
+Strict handoff rule: sprint[consumer] >= sprint[producer] + (owner differs ? handoff_delay : 0), handoff_delay 1 by default (config.handoff_delay, 0 to 3).
 Stages (lexicographic, each later stage keeps the optimum of the earlier ones as a constraint):
   1 end sprint, 2 shortfall below min_per_sprint, 3 load of minimize_load_of (or peak load with --balance), 4 owner changes vs baseline;
   config stage_order reorders them (e.g. owner_changes before load_of). --out holds the best verified schedule while the solver runs.
+Stable re-solve (default when a baseline exists): sprint_moves and tie_break stages, --fresh for a first solve or a full re-plan; tickets in config started_statuses keep their slot.
 Repair mode (whatif repair suggestion, docs/SOLVER.md): --repair KEY --repair-to OWNER --repair-sprint N [--repair-owner-change] [--repair-earlier]
   places KEY at OWNER in sprint N or later and frees only the cone of its transitive consumers and the tickets of that target cell; every other
   ticket is fixed at its current slot. Stages: owner_changes, sprint_moves (tickets whose sprint differs from the baseline), then the usual
@@ -29,7 +30,10 @@ from fractions import Fraction
 
 EXIT = {'ok': 0, 'infeasible': 1, 'usage': 2, 'no_solver': 3, 'target': 4, 'unknown': 5, 'verify': 6}
 PIN = 'ortools==9.15.6755'
-STAGES = ('end_sprint', 'shortfall', 'load_of', 'peak_load', 'owner_changes')   # default lexicographic order (stages that do not apply are dropped)
+FRESH_ORDER = ('end_sprint', 'shortfall', 'load_of', 'peak_load', 'owner_changes')   # default order of a first solve or --fresh (stages that do not apply are dropped)
+STABLE_ORDER = ('end_sprint', 'shortfall', 'sprint_moves', 'owner_changes', 'load_of', 'peak_load', 'tie_break')   # default order when the plan already has a baseline
+STAGES = FRESH_ORDER + ('sprint_moves', 'tie_break')   # every name config stage_order may use
+DEFAULT_STARTED = ('In Progress',)   # config.started_statuses default: tickets in these statuses keep their owner and sprint
 LNS_FREE = 0.2          # --lns frees 20% of the free tickets per round and fixes the rest to the incumbent
 LNS_ROUND_S = 5.0       # time (or deterministic time) per --lns round
 DECOMPOSE_GROUP = 50    # --decompose: consecutive small components are merged until a group has at least this many tickets
@@ -160,7 +164,7 @@ def read_jsonl(path):
 # ---- the index: the same guards as src/db.ts openIndex (kept in sync by test/plangraph-solve-input.test.ts) ----
 # [table, columns, primary key] in src/db.ts TABLES order (the columns are lib/store.ts SCHEMAS[file].order; `extra` is appended).
 INDEX_TABLES = {
-    'ticket': (('key', 'summary', 'epic', 'sp', 'jira_status', 'v2_owner', 'v2_sprint', 'verdict', 'verdict_source', 'first_verdict', 'impl_status'), ('key',)),
+    'ticket': (('key', 'summary', 'epic', 'sp', 'jira_status', 'owner', 'sprint', 'verdict', 'verdict_source', 'first_verdict', 'impl_status'), ('key',)),
     'schedule': (('version', 'key', 'owner', 'sprint'), ('version', 'key')),
     'edge': (('consumer', 'producer', 'kind', 'note'), ('consumer', 'producer')),
     'evidence': (('key', 'source', 'verdict', 'resolution', 'needs'), ()),
@@ -179,10 +183,6 @@ INDEX_TABLES = {
 }
 # Tables the solver never reads: schema_kind and content_digest ignore them, and their shape is not checked (src/db.ts ADVISORY_TABLES; test/solver-contract.test.ts keeps the two lists equal).
 ADVISORY_TABLES = frozenset(('source_file', 'identity', 'module', 'requirement', 'decision', 'team'))
-# Tables an earlier build wrote and this one no longer does (event: 2.6.x). An index that still has one is accepted as it is, read by nobody and never digested, and
-# the next build drops it (src/db.ts RETIRED_TABLES; test/solver-contract.test.ts keeps the two lists equal).
-RETIRED_TABLES = frozenset(('event',))
-V1_TABLES = tuple(INDEX_TABLES)[:8]   # the tables of format 1: an index built by 0.3.0 holds exactly these
 # The two views of the graph (lib/graph/views.ts): accepted only with this exact SQL, as SQLite stores it in sqlite_master.
 GRAPH_VIEWS = {
     'g_nodes': "CREATE VIEW g_nodes(id, type) AS WITH pe(k, plan, task) AS (SELECT r.\"key\", CASE WHEN j.type = 'object' THEN CASE WHEN json_type(j.value, '$.plan') = 'text' THEN json_extract(j.value, '$.plan') END END, CASE WHEN j.type = 'object' THEN CASE WHEN json_type(j.value, '$.task') = 'text' THEN json_extract(j.value, '$.task') END END FROM ref r, json_each(r.\"plans\") j), sb(repo, sub) AS (SELECT p.\"id\", CASE WHEN j.type = 'object' THEN CASE WHEN json_type(j.value, '$.sub') = 'text' THEN json_extract(j.value, '$.sub') END END FROM repo p, json_each(p.\"paths\") j) SELECT \"key\", 'ticket' FROM ticket UNION SELECT \"id\", 'person' FROM person UNION SELECT \"owner\", 'person' FROM schedule WHERE \"owner\" IS NOT NULL AND \"owner\" <> '' UNION SELECT 'S' || \"n\", 'sprint' FROM sprint UNION SELECT 'S' || \"sprint\", 'sprint' FROM schedule WHERE typeof(\"sprint\") = 'integer' UNION SELECT \"id\", 'epic' FROM epic UNION SELECT \"epic\", 'epic' FROM ticket WHERE \"epic\" IS NOT NULL AND \"epic\" <> '' UNION SELECT \"id\", 'repo' FROM repo UNION SELECT \"id\", 'requirement' FROM requirement UNION SELECT \"id\", 'decision' FROM decision UNION SELECT \"id\", 'team' FROM team UNION SELECT repo || '#' || sub, 'repo' FROM sb WHERE sub IS NOT NULL AND sub <> '' UNION SELECT plan, 'plan' FROM pe WHERE plan IS NOT NULL UNION SELECT plan || '#' || task, 'plantask' FROM pe WHERE plan IS NOT NULL AND task IS NOT NULL UNION SELECT j.\"key\", 'doc' FROM ref r, json_each(r.\"files\") j WHERE substr(r.\"key\", 1, 3) = 'sp:' AND instr(r.\"key\", '/') = 0",
@@ -204,45 +204,42 @@ def index_order(t):
 
 
 def schema_kind(db):
-    """src/db.ts schemaKind: 'current' (every table, plus exactly the two views with their exact SQL), 'prev' (0.4.0: no obs table), 'older' (only the eight tables of
-    0.3.0 and no view: an index built before the graph existed) or None. Only the tables, columns and indexes `plangraph maintain build` writes; no
+    """src/db.ts schemaKind: 'current' (every table, plus exactly the two views with their exact SQL) or None. Only the tables, columns and indexes `plangraph maintain build` writes; no
     other view, trigger, virtual table or hidden column."""
     objects = list(db.execute('SELECT type, name, tbl_name, sql FROM sqlite_master'))
-    current = any(typ == 'table' and name in INDEX_TABLES and name not in V1_TABLES for typ, name, _, _ in objects)
-    prev = current and not any(typ == 'table' and name == 'obs' for typ, name, _, _ in objects)   # 0.4.0: no obs table
-    family = {t: c for t, c in EXPECTED_COLUMNS.items() if (current and not (prev and t == 'obs')) or t == 'index_meta' or t in V1_TABLES}
+    family = EXPECTED_COLUMNS
     tables, views = set(), set()
     for typ, name, tbl, sql in objects:
         if typ == 'table':
-            if not (name in family or name in ADVISORY_TABLES or name in RETIRED_TABLES) or name != tbl or not isinstance(sql, str) or VIRTUAL_RE.match(sql): return None
+            if not (name in family or name in ADVISORY_TABLES) or name != tbl or not isinstance(sql, str) or VIRTUAL_RE.match(sql): return None
             tables.add(name)
         elif typ == 'index':
             auto = isinstance(name, str) and name.startswith(f'sqlite_autoindex_{tbl}_') and sql is None
-            if not (tbl in family or tbl in ADVISORY_TABLES or tbl in RETIRED_TABLES if auto else EXPECTED_INDEXES.get(name) == tbl): return None
-        elif typ == 'view' and current:
+            if not (tbl in family or tbl in ADVISORY_TABLES if auto else EXPECTED_INDEXES.get(name) == tbl): return None
+        elif typ == 'view':
             if name != tbl or GRAPH_VIEWS.get(name) != sql: return None   # a view whose body differs could forge every answer
             views.add(name)
-        else: return None   # trigger, a view in an older schema, anything else
+        else: return None   # trigger or anything else
     if any(t != 'index_meta' and t not in tables for t in family): return None
-    if current and views != set(GRAPH_VIEWS): return None
+    if views != set(GRAPH_VIEWS): return None
     for t in tables:
-        if t in ADVISORY_TABLES or t in RETIRED_TABLES: continue   # an advisory or retired table is only a plain table: the solver reads none of it
+        if t in ADVISORY_TABLES: continue   # an advisory table is only a plain table: the solver reads none of it
         info = list(db.execute('SELECT name, hidden FROM pragma_table_xinfo(?)', (t,)))
         if any(h != 0 for _, h in info) or ','.join(n for n, _ in info) != EXPECTED_COLUMNS[t]: return None
-    return 'prev' if prev else 'current' if current else 'older'
+    return 'current'
 
 
 VIRTUAL_RE = re.compile(r'\s*CREATE\s+VIRTUAL\b', re.I)
 
 
-def content_digest(db, tables=None):
+def content_digest(db):
     """src/db.ts contentDigest: sha256 over each table's name and its rows as SQLite json_array text in canonical order, then index_meta
     without the digest row. The JSON text comes from SQLite itself, so it is the same bytes the CLI hashed."""
     h = hashlib.sha256()
     def feed(name, sql, args):
         h.update(name.encode() + b'\0')
         for (row,) in db.execute(sql, args): h.update(row.encode('utf8') + b'\n')
-    for t in tables or INDEX_TABLES:
+    for t in INDEX_TABLES:
         if t in ADVISORY_TABLES: continue   # never part of the digest
         cols, _ = INDEX_TABLES[t]
         feed(t, f"SELECT json_array({','.join(quote(c) for c in cols + ('extra',))}) FROM {t} ORDER BY {index_order(t)}", ())
@@ -274,13 +271,12 @@ def open_index(dbp):
     try:
         try: kind = schema_kind(db)
         except sqlite3.Error: kind = None
-        if not kind: raise refuse('the index has an unexpected schema (not built by plangraph maintain build)')
+        if not kind: raise refuse('the index was built by a different plangraph')
         row = db.execute('SELECT v FROM index_meta WHERE k = ?', (CONTENT_KEY,)).fetchone() if 'index_meta' in {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")} else None
         if row is None: raise refuse('the index has no integrity digest (built by an older plangraph)')
-        try: got = content_digest(db, V1_TABLES if kind == 'older' else tuple(t for t in INDEX_TABLES if t != 'obs') if kind == 'prev' else None)
+        try: got = content_digest(db)
         except (sqlite3.Error, AttributeError): got = None
         if got != row[0]: raise refuse('the index content does not match its integrity digest (it was edited outside plangraph)')
-        if kind != 'current': raise refuse('the index was built by an older plangraph')
     except BaseException:
         db.close(); raise
     return db
@@ -290,12 +286,13 @@ def load_raw(a):
     """-> (tickets: list of dict, edges: list of (consumer, producer, kind), sched: {version: {key: (owner, sprint)}}, cfg)"""
     if a.jsonl_dir:
         d = confine(a.jsonl_dir)
-        si = os.path.join(d, 'cache', 'solver-input')   # a plan directory (entity layout): its derived, git-ignored v1-shaped input (lib/solver-input.ts)
+        si = os.path.join(d, 'cache', 'solver-input')   # a graph directory (entity layout): its derived, git-ignored v1-shaped input (lib/solver-input.ts)
         if not os.path.lexists(os.path.join(d, 'tickets.jsonl')) and os.path.isdir(si): d = confine(si)
         cfgp = a.config or os.path.join(d, 'config.json')
         tickets = read_jsonl(os.path.join(d, 'tickets.jsonl'))
         edges = [(e['consumer'], e['producer'], e.get('kind', '')) for e in read_jsonl(os.path.join(d, 'edges.jsonl'))]
         sprints = [(r.get('n'), r.get('state')) for r in read_jsonl(os.path.join(d, 'sprints.jsonl'))]
+        people = read_jsonl(os.path.join(d, 'people.jsonl')); capacity = read_jsonl(os.path.join(d, 'capacity.jsonl'))   # absent files: no person nodes, no capacity rows
         sched = {}
         for r in read_jsonl(os.path.join(d, 'schedule.jsonl')):
             sched.setdefault(r.get('version', 'current'), {})[r['key']] = (r['owner'], r['sprint'])
@@ -304,9 +301,11 @@ def load_raw(a):
         dbp = a.db or os.path.join(bd, 'plangraph.sqlite'); cfgp = a.config or os.path.join(bd, 'config.json')
         db = open_index(dbp)
         try:
-            tickets = [dict(zip(('key', 'sp', 'jira_status', 'v2_owner', 'v2_sprint', 'impl_status'), r)) for r in
-                       db.execute('SELECT key, sp, jira_status, v2_owner, v2_sprint, impl_status FROM ticket ORDER BY key')]
+            tickets = [dict(zip(('key', 'sp', 'jira_status', 'owner', 'sprint', 'impl_status'), r)) for r in
+                       db.execute('SELECT key, sp, jira_status, owner, sprint, impl_status FROM ticket ORDER BY key')]
             sprints = [tuple(r) for r in db.execute('SELECT n, state FROM sprint')]
+            people = [dict(zip(('id', 'name', 'active'), r)) for r in db.execute('SELECT id, name, active FROM person ORDER BY id')]
+            capacity = [dict(zip(('person', 'sprint', 'sp'), r)) for r in db.execute('SELECT person, sprint, sp FROM capacity ORDER BY person, sprint')]
             edges = [tuple(r) for r in db.execute('SELECT consumer, producer, kind FROM edge')]
             sched = {}
             for v, k, o, s in db.execute('SELECT version, key, owner, sprint FROM schedule'): sched.setdefault(v, {})[k] = (o, s)
@@ -316,6 +315,7 @@ def load_raw(a):
     if text is None: raise invalid(f'config not found: {cfgp}')
     cfg = json.loads(text)
     gate_rows(cfg, sprints)
+    cfg['_people'] = [r for r in people if isinstance(r, dict)]; cfg['_capacity'] = [r for r in capacity if isinstance(r, dict)]   # private keys like _closed_sprints: prepare() reads them, load_raw keeps its four results
     return tickets, edges, sched, cfg
 
 
@@ -398,6 +398,9 @@ def size_missing(mode, tickets, unsized, pr):
 
 def prepare(a, tickets, edges_raw, sched, cfg):
     pr = Problem(); pr.cfg = cfg
+    _h = cfg.get('handoff_delay', 1)
+    if isinstance(_h, float) and _h.is_integer(): _h = int(_h)   # JSON 2.0 is 2 for lib/handoff.ts (JavaScript has one number type), so it is 2 here
+    pr.handoff = _h if isinstance(_h, int) and not isinstance(_h, bool) and 0 <= _h <= 3 else 1   # lib/handoff.ts: sprints a producer of another owner must be ahead (anything else reads as 1; `plangraph check` says so)
     tickets = sorted(tickets, key=lambda t: t['key'])
     pr.T = [t['key'] for t in tickets]; n = pr.n = len(pr.T)
     if n == 0: raise invalid('no tickets in the plan')
@@ -413,13 +416,17 @@ def prepare(a, tickets, edges_raw, sched, cfg):
     caps = cfg.get('caps', {})
     if not isinstance(caps, dict): raise invalid('caps must be an object of person: capacity')
     capd = {k: dec(v) for k, v in caps.items()}; mind = {k: dec(v) for k, v in (cfg.get('min_per_sprint') or {}).items()}
-    pr.F = F = scale_of(spd + list(capd.values()) + list(mind.values()))   # exact integer model: every SP figure times F
+    rowd = {}   # per-sprint capacity rows (capacity.jsonl): (person, sprint) -> Decimal; a row with a missing or non-numeric sp is ignored (as lib/capacity.ts), the last row of a pair wins
+    for r in cfg.get('_capacity') or []:
+        sp_, n_, who = r.get('sp'), r.get('sprint'), r.get('person')
+        if isinstance(who, str) and isinstance(n_, int) and not isinstance(n_, bool) and isinstance(sp_, (int, float)) and not isinstance(sp_, bool) and math.isfinite(sp_) and sp_ >= 0: rowd[(who, n_)] = dec(sp_)
+    pr.F = F = scale_of(spd + list(capd.values()) + list(mind.values()) + list(rowd.values()))   # exact integer model: every SP figure times F
     pr.sp = [int(d * F) for d in spd]
-    if any(abs(d * F) > MAX_UNITS for d in spd + list(capd.values()) + list(mind.values())): raise invalid(UNITS_MSG)
+    if any(abs(d * F) > MAX_UNITS for d in spd + list(capd.values()) + list(mind.values()) + list(rowd.values())): raise invalid(UNITS_MSG)
     pr.nd = {i for i, d in enumerate(spd) if Fraction(float(d)) != Fraction(d)}   # not exactly a binary float (see over())
     pr.status = [t.get('jira_status') or '' for t in tickets]
     pr.closed_sprints = set(cfg.get('_closed_sprints') or [])   # see gate_rows
-    pr.v2 = [t.get('v2_owner') or None for t in tickets]; pr.v2s = [t.get('v2_sprint') for t in tickets]
+    pr.v2 = [t.get('owner') or None for t in tickets]; pr.v2s = [t.get('sprint') for t in tickets]
     skip = set(cfg.get('ignore_link_kinds', []))
     pr.dropped = 0; es = set()
     for c, p, k in edges_raw:
@@ -431,15 +438,23 @@ def prepare(a, tickets, edges_raw, sched, cfg):
     for c, p in pr.edges: pr.prods[c].append(p); pr.cons[p].append(c)
     cur = sched.get('current', {})
     pr.cur = {ix[k]: v for k, v in cur.items() if k in ix}
-    people = {o for o in pr.v2 if o} | {o for o, _ in pr.cur.values() if o}
-    pr.P = sorted(people); pr.Pi = {p: i for i, p in enumerate(pr.P)}
-    if not pr.P: raise invalid('the plan has no people (no v2_owner and no current schedule owner)')
+    # people: the owners of tickets (as before), the person nodes whose active is not false, and every person a cap names (a new hire with a cap and no ticket yet)
+    pnodes = [r for r in cfg.get('_people') or [] if isinstance(r.get('id'), str)]
+    off = {r['id'] for r in pnodes if r.get('active') is False}   # inactive: keeps the closed tickets it owns, receives no open one
+    people = {o for o in pr.v2 if o} | {o for o, _ in pr.cur.values() if o} | {r['id'] for r in pnodes if r['id'] not in off} | {k for k in caps if k != 'default'}
+    pr.P = sorted(people | off & ({o for o in pr.v2 if o} | {o for o, _ in pr.cur.values() if o})); pr.Pi = {p: i for i, p in enumerate(pr.P)}
+    if not pr.P: raise invalid('the plan has no people (no owner, no current schedule owner, no active person and no cap)')
+    pr.inactive = {pr.Pi[p] for p in off if p in pr.Pi}
+    if len(pr.inactive) == len(pr.P): raise invalid('every person of the plan is inactive: nobody can take an open ticket')
     capi = {k: int(d * F) for k, d in capd.items()}
-    pr.capf = lambda p: capi.get(p, capi.get('default', 140 * F))
+    caprow = {(w, n_): int(d * F) for (w, n_), d in rowd.items() if w in pr.Pi}   # a row can only lower a cap (lib/capacity.ts): min(row, person cap)
+    base_cap = lambda p: capi.get(p, capi.get('default', 140 * F))
+    pr.cap_rows = caprow
+    pr.capf = lambda p, s=None: base_cap(p) if s is None or (p, s) not in caprow else min(base_cap(p), caprow[(p, s)])   # the capacity of person p in sprint s (s None: the person's own cap)
     nm_all = [k for k in caps if k != 'default'] + list(cfg.get('min_per_sprint', {})) + ([cfg['minimize_load_of']] if cfg.get('minimize_load_of') else [])
     for nm in nm_all:
         if nm not in pr.Pi: raise invalid(f'config names {nm!r}, who owns no ticket in the plan: fix config.json or the plan')
-    big = max(pr.capf(p) for p in pr.P)
+    big = max(pr.capf(p) for p in pr.P if pr.Pi[p] not in pr.inactive)
     for i in range(n):
         if pr.sp[i] > big: raise invalid(f'ticket {pr.T[i]} has {us(pr, pr.sp[i])} SP, more than every person capacity ({us(pr, big)})')
     pr.order = topo(n, pr.prods, pr.cons)
@@ -484,6 +499,12 @@ def prepare(a, tickets, edges_raw, sched, cfg):
     # finished producer cannot be late), and a link between two frozen tickets is a fixed fact of history (lib/frozen.ts).
     pr.live = [(c, p) for c, p in pr.edges if p not in pr.closed and not (c in pr.frozen and p in pr.frozen)]
     pr.S0 = sprint_num(cfg.get('first_sprint', 1), 'first_sprint')   # free (not frozen) tickets go to sprint S0 or later: no new work lands in a past sprint
+    st_raw = cfg.get('started_statuses', list(DEFAULT_STARTED))
+    if not isinstance(st_raw, list) or not all(isinstance(x, str) for x in st_raw): raise invalid('started_statuses must be a list of status names')
+    # a started ticket (not closed, not frozen, with a current slot at or after first_sprint) keeps its owner and sprint: a hard constraint of the model and of verify(), not a frozen ticket
+    # (it stays a free ticket for capacity and links, as `plangraph check --independent` reads it); main() releases the pins only when keeping them leaves no schedule
+    pr.started = [] if getattr(a, 'release_started', False) else sorted(i for i in range(n) if pr.status[i] in st_raw and i not in pr.frozen and i not in pr.closed and i in pr.cur and isinstance(pr.cur[i][1], int) and not isinstance(pr.cur[i][1], bool) and pr.cur[i][1] >= pr.S0 and pr.cur[i][0] in pr.Pi)
+    pr.started_at = {i: (pr.Pi[pr.cur[i][0]], pr.cur[i][1]) for i in pr.started}
     pr.lo = min([pr.S0] + [s for _, s in pr.frozen.values()])   # lowest sprint index in the model: frozen tickets keep their own slot, even below S0
     tgt = a.end if a.end is not None else cfg.get('end_sprint')
     if tgt is None: raise invalid('no target end sprint: pass --end or set end_sprint in config.json')
@@ -496,18 +517,33 @@ def prepare(a, tickets, edges_raw, sched, cfg):
         if not isinstance(so, list) or not all(isinstance(x, str) for x in so): raise invalid('stage_order must be a list of stage names')
         if any(x not in STAGES for x in so): raise invalid('stage_order names an unknown stage (known: ' + ', '.join(STAGES) + ')')
         if len(set(so)) != len(so): raise invalid('stage_order lists a stage twice')
-    pr.stage_order = (so or []) + [x for x in STAGES if x not in (so or [])]   # listed stages first, the rest in the default order
+    pr.stable = (not getattr(a, 'fresh', False)) and pr.repair is None and any(pr.base_sprint[i] is not None for i in range(n) if i not in frozen)   # a baseline exists for at least one free ticket
+    pr.end_floor = pr.target if pr.stable else None   # stable mode: ending at or before the target is one value, so a plan inside the target is not compressed
+    pr.stage_order = order_stages(so, pr.stable)
     if pr.repair is not None:   # stability first: owner changes, then sprint moves, then the stages as configured
-        pr.stage_order = ['owner_changes', 'sprint_moves'] + [x for x in pr.stage_order if x != 'owner_changes']
+        pr.stage_order = ['owner_changes', 'sprint_moves'] + [x for x in pr.stage_order if x not in ('owner_changes', 'sprint_moves')]
         pr.repair_hint = repair_hint(pr)
     h = json.dumps({'tickets': [[pr.T[i], pr.sp[i], pr.status[i], pr.v2[i], pr.v2s[i]] for i in range(n)],
                     'edges': [[pr.T[c], pr.T[p]] for c, p in pr.edges], 'cur': sorted([pr.T[i], v[0], v[1]] for i, v in pr.cur.items()),
                     'base': [pr.baseline_name, sorted([pr.T[i], v[0], v[1]] for i, v in base.items())], 'frozen': sorted(pr.T[i] for i in frozen),
                     'cfg': [pr.S0, pr.target, caps, cfg.get('min_per_sprint', {}), cfg.get('minimize_load_of'), pr.balance]}
-                   | ({'stage_order': so} if so is not None else {}) | ({'scale': F} if F != 1 else {}) | ({'repair': pr.repair} if pr.repair is not None else {}),   # only when set: existing hashes stay
+                   | ({'stage_order': so} if so is not None else {}) | ({'scale': F} if F != 1 else {}) | ({'repair': pr.repair} if pr.repair is not None else {}) | ({'stable': pr.end_floor} if pr.stable else {}) | ({'started': sorted(pr.T[i] for i in pr.started)} if pr.started else {}) | ({'handoff': pr.handoff} if pr.handoff != 1 else {}) | ({'capacity': sorted([w, n_, v] for (w, n_), v in pr.cap_rows.items())} if pr.cap_rows else {}) | ({'inactive': sorted(pr.P[i] for i in pr.inactive)} if pr.inactive else {}),   # only when set: existing hashes stay
                    sort_keys=True, separators=(',', ':'))
     pr.input_hash = hashlib.sha256(h.encode()).hexdigest()
     return pr
+
+
+def order_stages(so, stable):
+    """The stage order. Unset: STABLE_ORDER (a baseline exists) or FRESH_ORDER. Set: the listed stages first, then the ones not listed. In stable mode a
+    missing sprint_moves goes right after shortfall (after end_sprint when shortfall is not listed, first when neither is), the other missing stages
+    follow in STABLE_ORDER, and a missing tie_break is last. Without stable mode the result is exactly what 2.11 produced."""
+    base = list(STABLE_ORDER if stable else FRESH_ORDER)
+    if so is None: return base
+    out = list(so)
+    if stable and 'sprint_moves' not in out: out.insert(max([out.index(x) for x in ('end_sprint', 'shortfall') if x in out] + [-1]) + 1, 'sprint_moves')
+    out += [x for x in base if x not in out and x != 'tie_break']
+    if stable and 'tie_break' not in out: out.append('tie_break')
+    return out
 
 
 def topo(n, prods, cons):
@@ -586,7 +622,7 @@ def repair_hint(pr):
         if x in pr.closed: continue
         for c in pr.cons[x]:
             if c == r or c in pr.frozen: continue
-            need = pl[x][1] + (0 if pl[x][0] == pl[c][0] else 1)
+            need = pl[x][1] + (0 if pl[x][0] == pl[c][0] else pr.handoff)
             if pl[c][1] < need <= limit: pl[c] = (pl[c][0], need); todo.append(c)
     return pl
 
@@ -611,9 +647,10 @@ def verify(pr, assign):
         if pr.ix[key] in pr.nd: nd.add((owner, sprint))
         if pr.ix[key] not in pr.frozen and pr.sp[pr.ix[key]] > 0: free.add((owner, sprint))   # a 0-SP free ticket adds nothing to the float sum
     for (owner, sprint), l in sorted(load.items()):   # capacity binds only free load: a cell without a free story point is history
-        if (owner, sprint) in free and over(l, pr.capf(owner), (owner, sprint) in nd and (owner, sprint) in free):
-            bad.append(f'capacity {owner} sprint {sprint}: {us(pr, l)} > {us(pr, pr.capf(owner))}' if l > pr.capf(owner) else
-                       f'capacity {owner} sprint {sprint}: {us(pr, l)} reaches {us(pr, pr.capf(owner))} with a story point that is not a binary float')
+        cap_ = pr.capf(owner, sprint)
+        if (owner, sprint) in free and over(l, cap_, (owner, sprint) in nd and (owner, sprint) in free):
+            bad.append(f'capacity {owner} sprint {sprint}: {us(pr, l)} > {us(pr, cap_)}' if l > cap_ else
+                       f'capacity {owner} sprint {sprint}: {us(pr, l)} reaches {us(pr, cap_)} with a story point that is not a binary float')
     for key, (owner, sprint) in sorted(place.items()):   # rows of open, free tickets at or after the first sprint: never in a closed sprint
         i = pr.ix.get(key)
         if i is None or not isinstance(sprint, int) or isinstance(sprint, bool) or sprint < pr.S0 or i in pr.closed or i in pr.frozen: continue
@@ -623,9 +660,14 @@ def verify(pr, assign):
         if p in pr.closed or (c in pr.frozen and p in pr.frozen): continue   # a closed producer, or two frozen tickets: history, no constraint
         if kc in place and kp in place:
             (oc, sc), (op, sp_) = place[kc], place[kp]
-            if sc < sp_ + (0 if oc == op else 1): bad.append(f'handoff {kc}>{kp}: S{sc}/{oc} vs S{sp_}/{op}')
+            if sc < sp_ + (0 if oc == op else pr.handoff): bad.append(f'handoff {kc}>{kp}: S{sc}/{oc} vs S{sp_}/{op}')
     for i, (pi, s) in pr.frozen.items():
         if place.get(pr.T[i]) != (pr.P[pi], s): bad.append(f'frozen {pr.T[i]} moved')
+    for key, (owner, sprint) in place.items():   # an inactive person takes no open ticket (a frozen one keeps its owner)
+        i = pr.ix.get(key)
+        if i is not None and i not in pr.frozen and pr.Pi.get(owner) in pr.inactive: bad.append(f'{key} owner {owner!r} is inactive')
+    for i, (pi, s) in pr.started_at.items():   # started tickets keep their slot
+        if place.get(pr.T[i]) != (pr.P[pi], s): bad.append(f'started {pr.T[i]} must stay with {pr.P[pi]} in sprint {s}')
     if pr.repair is not None:   # the repair's own rules: the requested owner, no earlier than its sprint, and every free ticket by the end sprint
         for i, o in pr.pin_owner.items():
             if key_owner(place, pr.T[i]) != pr.P[o]: bad.append(f'repair {pr.T[i]} must stay with {pr.P[o]}')
@@ -648,11 +690,11 @@ def construct(pr):
     for i in pr.order:
         if i in place: continue
         o = pr.Pi.get(pr.base_owner[i])
-        if o is None or pr.sp[i] > pr.capf(pr.P[o]): o = next(q for q in range(len(pr.P)) if pr.sp[i] <= pr.capf(pr.P[q]))
+        if o is None or o in pr.inactive or pr.sp[i] > pr.capf(pr.P[o]): o = next(q for q in range(len(pr.P)) if q not in pr.inactive and pr.sp[i] <= pr.capf(pr.P[q]))
         s = max(pr.S0, pr.base_sprint[i] if pr.base_sprint[i] is not None else pr.S0)
         for p in pr.prods[i]:
-            if p in place: po, ps = place[p]; s = max(s, ps if po == o else ps + 1)
-        while s in pr.closed_sprints or over(load.get((o, s), 0) + pr.sp[i], pr.capf(pr.P[o]), i in pr.nd or ((o, s) in ndc and pr.sp[i] > 0)): s += 1
+            if p in place: po, ps = place[p]; s = max(s, ps if po == o else ps + pr.handoff)
+        while s in pr.closed_sprints or over(load.get((o, s), 0) + pr.sp[i], pr.capf(pr.P[o], s), i in pr.nd or ((o, s) in ndc and pr.sp[i] > 0)): s += 1
         place[i] = (o, s); load[(o, s)] = load.get((o, s), 0) + pr.sp[i]
         if i in pr.nd: ndc.add((o, s))
     return place
@@ -675,11 +717,11 @@ def construct_free(pr):
         if i not in place:
             bo = pr.Pi.get(pr.base_owner[i]); best = None
             for q in range(len(pr.P)):
-                if pr.sp[i] > pr.capf(pr.P[q]): continue
+                if q in pr.inactive or pr.sp[i] > pr.capf(pr.P[q]): continue
                 s = pr.S0
                 for p in pr.prods[i]:
-                    if p in place: po, ps = place[p]; s = max(s, ps if po == q else ps + 1)
-                while s in pr.closed_sprints or over(load.get((q, s), 0) + pr.sp[i], pr.capf(pr.P[q]), i in pr.nd or ((q, s) in ndc and pr.sp[i] > 0)): s += 1
+                    if p in place: po, ps = place[p]; s = max(s, ps if po == q else ps + pr.handoff)
+                while s in pr.closed_sprints or over(load.get((q, s), 0) + pr.sp[i], pr.capf(pr.P[q], s), i in pr.nd or ((q, s) in ndc and pr.sp[i] > 0)): s += 1
                 key = (s, 0 if q == bo else 1, q)
                 if best is None or key < best: best = key
             s, _, q = best; place[i] = (q, s); load[(q, s)] = load.get((q, s), 0) + pr.sp[i]
@@ -687,6 +729,32 @@ def construct_free(pr):
         for c in pr.cons[i]:
             left[c] -= 1
             if left[c] == 0: heapq.heappush(h, (-tail[c], c))
+    return place
+
+
+def construct_stable(pr):
+    """Start of a stable re-solve, a complete schedule: every free ticket that has a baseline slot (owner known, sprint at or after first_sprint) keeps it, then the others
+    (new tickets) go, in dependency order, to the earliest slot that fits their producers and the capacity left (the owner is the baseline owner when there is one,
+    else the person who ends the ticket earliest). The kept slots are not re-checked: verify() decides whether the result is a valid schedule."""
+    load = {}; place = {}; ndc = set()
+    def put(i, pi, s):
+        place[i] = (pi, s); load[(pi, s)] = load.get((pi, s), 0) + pr.sp[i]
+        if i in pr.nd: ndc.add((pi, s))
+    for i, (pi, s) in pr.frozen.items(): put(i, pi, s)
+    for i in range(pr.n):
+        if i not in place and pr.base_sprint[i] is not None and pr.base_sprint[i] >= pr.S0 and pr.base_owner[i] in pr.Pi: put(i, pr.Pi[pr.base_owner[i]], pr.base_sprint[i])
+    for i in pr.order:
+        if i in place: continue
+        bo = pr.Pi.get(pr.base_owner[i]); best = None
+        for q in ([bo] if bo is not None and bo not in pr.inactive and pr.sp[i] <= pr.capf(pr.P[bo]) else range(len(pr.P))):
+            if q in pr.inactive or pr.sp[i] > pr.capf(pr.P[q]): continue
+            s = pr.S0
+            for p in pr.prods[i]:
+                if p in place: po, ps = place[p]; s = max(s, ps if po == q else ps + pr.handoff)
+            while s in pr.closed_sprints or over(load.get((q, s), 0) + pr.sp[i], pr.capf(pr.P[q], s), i in pr.nd or ((q, s) in ndc and pr.sp[i] > 0)): s += 1
+            key = (s, q)
+            if best is None or key < best: best = key
+        put(i, best[1], best[0])
     return place
 
 
@@ -711,7 +779,7 @@ def global_lower_bounds(pr):
     cell = {}
     for i, (pi, s) in pr.frozen.items(): cell[(pi, s)] = cell.get((pi, s), 0) + pr.sp[i]
     pk = max([pr.sp[i] for i in free] + list(cell.values()) + [0])
-    return {'owner_changes': ch, 'load_of': lo, 'peak_load': pk, 'shortfall': 0, 'sprint_moves': 0}
+    return {'owner_changes': ch, 'load_of': lo, 'peak_load': pk, 'shortfall': 0, 'sprint_moves': 0, 'tie_break': len(free) * pr.S0}
 
 
 def metrics(pr, assign):
@@ -724,10 +792,21 @@ def metrics(pr, assign):
     return {'end_sprint': end, 'shortfall': short, 'load_of': load_of, 'peak_load': max(ld.values()), 'owner_changes': changes}
 
 
+def moves(pr, assign):
+    """How far the schedule is from the baseline, over the free tickets that have one: tickets in another sprint, with another owner, in a later sprint."""
+    ms = mo = ml = 0
+    for i, (pi, s) in assign.items():
+        if i in pr.frozen: continue
+        b = pr.base_sprint[i]
+        if b is not None: ms += s != b; ml += s > b
+        if pr.base_owner[i] in pr.Pi: mo += pi != pr.Pi[pr.base_owner[i]]
+    return {'moved_sprint': ms, 'moved_owner': mo, 'moved_later': ml}
+
+
 def public_metrics(pr, assign):
-    """metrics() with the story-point figures in story points (scaled back when the plan has fractional story points)."""
+    """metrics() with the story-point figures in story points (scaled back when the plan has fractional story points), plus the move counts against the baseline."""
     mt = metrics(pr, assign)
-    return {k: (us(pr, v) if k in SCALED else v) for k, v in mt.items()}
+    return {**{k: (us(pr, v) if k in SCALED else v) for k, v in mt.items()}, **moves(pr, assign)}
 
 
 def unscale_stages(pr, stages, pol):
@@ -742,9 +821,11 @@ def unscale_stages(pr, stages, pol):
 def stage_value(pr, name, assign):
     """The value a stage objective takes on a full assignment, exactly as the model counts it (load_of and owner_changes over free tickets
     only; frozen tickets add the same constant to every schedule). Used to compare schedules lexicographically and to report objectives."""
-    if name in ('end_sprint', 'shortfall', 'peak_load'): return metrics(pr, assign)[name]
+    if name == 'end_sprint': return max(metrics(pr, assign)['end_sprint'], pr.end_floor) if pr.end_floor is not None else metrics(pr, assign)['end_sprint']
+    if name in ('shortfall', 'peak_load'): return metrics(pr, assign)[name]
+    if name == 'tie_break': return sum(s for i, (_, s) in assign.items() if i not in pr.frozen)
     if name == 'load_of': return sum(pr.sp[i] for i, (pi, _) in assign.items() if i not in pr.frozen and pi == pr.load_of)
-    if name == 'sprint_moves': return sum(1 for i, (_, s) in assign.items() if i not in pr.frozen and pr.base_sprint[i] is not None and s != pr.base_sprint[i])
+    if name == 'sprint_moves': return sum(abs(s - pr.base_sprint[i]) for i, (_, s) in assign.items() if i not in pr.frozen and pr.base_sprint[i] is not None)
     return sum(1 for i, (pi, _) in assign.items() if i not in pr.frozen and pr.base_owner[i] in pr.Pi and pi != pr.Pi[pr.base_owner[i]])
 
 
@@ -756,7 +837,7 @@ def build(pr, cp, horizon, links, soft=False):
     """CP-SAT model. Free tickets: exactly one (person, sprint) boolean. Link: spr[c] >= spr[p] + diff, diff may be 0 only if owners are equal.
     soft=True makes every link droppable at a cost (used only to explain infeasibility)."""
     m = cp.CpModel(); nP = len(pr.P); lo = pr.lo; K = horizon - lo + 1
-    cx = Ctx(); cx.m = m; cx.horizon = horizon
+    cx = Ctx(); cx.m = m; cx.cp = cp; cx.horizon = horizon
     cx.x = {}; cx.spr = [None] * pr.n; cx.oi = [None] * pr.n; cx.aux = []; cx.slack = []; cx.static_bad = []
     terms = [[[] for _ in range(K)] for _ in range(nP)]; tix = [[[] for _ in range(K)] for _ in range(nP)]; const = [[0] * K for _ in range(nP)]; cnd = set()
     for i in range(pr.n):
@@ -776,9 +857,13 @@ def build(pr, cp, horizon, links, soft=False):
             cx.oi[i] = m.NewIntVar(0, nP - 1, '')
             m.Add(cx.oi[i] == cp.LinearExpr.WeightedSum(flat, [p for p in range(nP) for _ in range(K)]))
         else: cx.oi[i] = 0
+        if i in pr.started_at:   # a started ticket keeps its owner and sprint
+            m.Add(cx.spr[i] == pr.started_at[i][1])
+            if nP > 1: m.Add(cx.oi[i] == pr.started_at[i][0])
         if i in pr.pin_owner and nP > 1: m.Add(cx.oi[i] == pr.pin_owner[i])   # repair mode only (empty otherwise: the model is unchanged)
         if i in pr.min_sprint: m.Add(cx.spr[i] >= pr.min_sprint[i])
         if pr.repair is not None: m.Add(cx.spr[i] <= pr.target)
+        for p in pr.inactive: m.Add(sum(xi[p]) == 0)   # an inactive person takes no open ticket
         for c in pr.closed_sprints:   # a free ticket never sits in a closed sprint (verify: SPRINT_CLOSED)
             if max(lo, pr.S0) <= c <= horizon:
                 for p in range(nP): m.Add(xi[p][c - lo] == 0)
@@ -788,7 +873,7 @@ def build(pr, cp, horizon, links, soft=False):
     for p in range(nP):
         for k in range(K):
             e = cp.LinearExpr.WeightedSum([v for v, _ in terms[p][k]], [w for _, w in terms[p][k]]) if terms[p][k] else 0
-            cx.load[(p, lo + k)] = e + const[p][k]; cap = pr.capf(pr.P[p])
+            cx.load[(p, lo + k)] = e + const[p][k]; cap = pr.capf(pr.P[p], lo + k)
             # tickets whose presence makes the cell a float-tie risk (see over()): a story point that is not a binary float, or any free ticket with
             # load joining frozen ones that hold such a story point (a 0-SP ticket leaves the float sum exactly as it was). None in an all-integer
             # plan, so its model is unchanged.
@@ -802,17 +887,17 @@ def build(pr, cp, horizon, links, soft=False):
                 m.Add(e + const[p][k] <= cap - y)
                 cx.aux.append((y, lambda f, p=p, s=lo + k, ids=tuple(i for _, i in ndt): int(any(f[i] == (p, s) for i in ids))))
                 continue
-            if const[p][k] + sum(w for _, w in terms[p][k]) > pr.capf(pr.P[p]): m.Add(e + const[p][k] <= pr.capf(pr.P[p]))
+            if const[p][k] + sum(w for _, w in terms[p][k]) > cap: m.Add(e + const[p][k] <= cap)
     cx.d = []
     big = horizon - lo + 2
     for c, p in links:
         if (c in pr.frozen and p in pr.frozen) or p in pr.closed: continue   # history (lib/frozen.ts): never a constraint, never infeasible
         relax = 0
         if soft: sl = m.NewBoolVar(''); cx.slack.append((c, p, sl)); relax = big * sl
-        if nP > 1:
+        if nP > 1 and pr.handoff > 0:   # at handoff 0 the owner does not matter: one inequality, no boolean per link
             d = m.NewBoolVar(''); cx.d.append((c, p, d))
             m.Add(cx.oi[c] == cx.oi[p]).OnlyEnforceIf(d.Not())
-            m.Add(cx.spr[c] >= cx.spr[p] + d - relax)
+            m.Add(cx.spr[c] >= cx.spr[p] + pr.handoff * d - relax)
         else:
             m.Add(cx.spr[c] >= cx.spr[p] - relax)
     return cx
@@ -966,7 +1051,7 @@ def explain_text(ex):
 
 
 # -------------------------------------------------------------------------------------------------------------- solve
-def objectives(pr, cx, E, end_fixed):
+def objectives(pr, cx, E, end_fixed, Eobj=None):
     """Stage objective builders on model cx. E is the end-sprint variable (None in a sub-model, whose horizon is the fixed end sprint).
     end_fixed() returns the end sprint once a stage has fixed it, else None: shortfall then counts only sprints up to E (reified booleans),
     so it means the same thing whichever position it has in stage_order."""
@@ -1003,11 +1088,14 @@ def objectives(pr, cx, E, end_fixed):
         cx.aux.append((pk, lambda f: max(ld_of(f).values())))
         return pk
 
-    return {'end_sprint': lambda: E, 'shortfall': short_expr, 'peak_load': peak_expr,
+    K = cx.horizon - pr.lo + 1; nP = len(pr.P)
+    return {'end_sprint': lambda: E if Eobj is None else Eobj, 'shortfall': short_expr, 'peak_load': peak_expr,
             'load_of': lambda: sum(pr.sp[i] * sum(cx.x[i][pr.load_of]) for i in cx.x),
             'owner_changes': lambda: sum(1 - sum(cx.x[i][pr.Pi[pr.base_owner[i]]]) for i in cx.x if pr.base_owner[i] in pr.Pi),
-            'sprint_moves': lambda: sum((1 - sum(cx.x[i][p][pr.base_sprint[i] - pr.lo] for p in range(len(pr.P)))) if pr.lo <= pr.base_sprint[i] <= cx.horizon else 1
-                                        for i in cx.x if pr.base_sprint[i] is not None)}
+            # sum of |sprint - baseline sprint| over the free tickets that have a baseline: the weight of the boolean (person p, sprint lo+k) of ticket i is |lo+k - b_i|
+            'sprint_moves': lambda: sum(cx.cp.LinearExpr.WeightedSum([v for row in cx.x[i] for v in row], [abs(pr.lo + k - pr.base_sprint[i]) for _ in range(nP) for k in range(K)])
+                                        for i in cx.x if pr.base_sprint[i] is not None),
+            'tie_break': lambda: sum(cx.spr[i] for i in cx.x)}   # the sum of the free tickets' sprint indexes: among equal schedules, the earlier one
 
 
 def solve_with(cp, a, m, budget, on_solution, anytime):
@@ -1102,16 +1190,20 @@ def solve_all(pr, cp, a, clock, anytime):
     stages_meta = []
     links = pr.live if a.no_reduce else reduce_links(pr)
     applies = {'end_sprint': True, 'shortfall': bool(pr.minimum), 'load_of': pr.load_of is not None, 'peak_load': pr.load_of is None and pr.balance,
-               'owner_changes': any(pr.base_owner[i] in pr.Pi for i in range(pr.n) if i not in pr.frozen), 'sprint_moves': pr.repair is not None}
+               'owner_changes': any(pr.base_owner[i] in pr.Pi for i in range(pr.n) if i not in pr.frozen),
+               'sprint_moves': any(pr.base_sprint[i] is not None for i in range(pr.n) if i not in pr.frozen), 'tie_break': any(i not in pr.frozen for i in range(pr.n))}
     plan = [nm for nm in pr.stage_order if applies[nm]]
     lex = lambda g: tuple(stage_value(pr, nm, g) for nm in plan)
-    cands = [(max(s for _, s in g.values()), k, g) for k, g in enumerate((construct(pr), construct_free(pr)))]
+    cands = [(max(s for _, s in g.values()), k, g) for k, g in enumerate((construct(pr), construct_free(pr)) + ((construct_stable(pr),) if pr.stable else ()))]
     cands = [c for c in cands if not verify(pr, names(pr, c[2]))]
     gok = bool(cands)
     greedy = min(cands, key=lambda c: c[:2])[2] if gok else construct(pr)
     gend = max(s for _, s in greedy.values())
     fmax = max([s for _, s in pr.frozen.values()] or [pr.lo])
     H = max(pr.lo, gend, fmax) if gok else max(pr.target, pr.lo, gend, fmax)   # a valid construction bounds the optimum end sprint from above
+    H = max([H] + [s for _, s in pr.started_at.values()])   # a started ticket's slot must be inside the model
+    if pr.stable:   # the model must hold the baseline: its slots, the target and every valid construction (else the hint is clamped and the stable plan cannot be represented)
+        H = max([H, pr.end_floor, max([s for s in pr.base_sprint if s is not None] + [pr.lo])] + [c[0] for c in cands])
     current = current_plan(pr)   # the current plan, when it is complete and passes verify(): always a candidate, never worse than the result
     early = plan[:plan.index('end_sprint')]   # stages ranked above the end sprint: the schedules they prefer may end after every construction
     if early:   # contain every valid schedule we know of, and the target: none of them may be cut off by the model
@@ -1139,17 +1231,21 @@ def solve_all(pr, cp, a, clock, anytime):
         work = sum(pr.sp[i] for i in range(pr.n) if i not in pr.frozen) + sum(min(v, pr.capf(pr.P[pi])) for (pi, _), v in fcell.items())
         m.Add(E >= pr.S0 + max(0, -(-work // sum(pr.capf(p) for p in pr.P)) - 1))
     cx.aux.append((E, lambda f: max(s for _, s in f.values())))
-    info = {'links_total': len(pr.edges), 'links_modeled': len(links), 'horizon': H, 'horizon_from_valid_construction': gok, 'dropped_links': pr.dropped,
+    Eobj = None
+    if pr.end_floor is not None:   # stable mode: the end-sprint stage minimises max(E, target)
+        Eobj = m.NewIntVar(min(pr.lo, pr.end_floor), max(H, pr.end_floor), ''); m.AddMaxEquality(Eobj, [E, pr.end_floor])
+        cx.aux.append((Eobj, lambda f: max(max(s for _, s in f.values()), pr.end_floor)))
+    info = {'links_total': len(pr.edges), 'links_modeled': len(links), 'horizon': H, 'horizon_from_valid_construction': gok, 'dropped_links': pr.dropped, 'link_booleans': len(cx.d),
             'current_valid': current is not None}
     if a.decompose: info['components'] = len(comps)
     best = greedy if gok else None; src = ('current' if greedy is current else 'constructive') if gok else None
     state = {'fix_end': None}
-    exprs = objectives(pr, cx, E, lambda: state['fix_end'])
+    exprs = objectives(pr, cx, E, lambda: state['fix_end'], Eobj)
     nP = len(pr.P)
 
     def full(val): return {i: (pr.frozen[i] if i in pr.frozen else (val(cx.oi[i]) if nP > 1 else 0, val(cx.spr[i]))) for i in range(pr.n)}
     end_lb = max([pr.lo] + [s for _, s in pr.frozen.values()] + ([pr.S0 + max(0, -(-work // sum(pr.capf(p) for p in pr.P)) - 1)] if cx.x else []))
-    glb = dict(global_lower_bounds(pr), end_sprint=end_lb)   # per stage, a bound every schedule meets: the fallback for an untrusted bound
+    glb = dict(global_lower_bounds(pr), end_sprint=max(end_lb, pr.end_floor) if pr.end_floor is not None else end_lb)   # per stage, a bound every schedule meets: the fallback for an untrusted bound
     fixed = {}   # stage name -> the value later stages are held to (model terms)
 
     def model_value(name, g):
@@ -1228,7 +1324,7 @@ def solve_all(pr, cp, a, clock, anytime):
             cur = best = pick; fixed[name] = obj
             anytime.offer(lambda: cur, src, name + ':done', force=True)
             if name == 'end_sprint':
-                state['fix_end'] = max(s for _, s in cur.values()); m.Add(E <= state['fix_end'])
+                state['fix_end'] = obj if pr.end_floor is not None else max(s for _, s in cur.values()); m.Add(E <= state['fix_end'])
                 for i in cx.x: m.Add(cx.spr[i] <= state['fix_end'])
             else: m.Add(expr <= obj)
         else:
@@ -1375,6 +1471,8 @@ def main(argv=None):
     ap.add_argument('--end', type=int); ap.add_argument('--time', type=float); ap.add_argument('--workers', type=float)
     ap.add_argument('--seed', type=int, default=1); ap.add_argument('--deterministic', action='store_true')
     ap.add_argument('--baseline', default='current'); ap.add_argument('--freeze'); ap.add_argument('--freeze-file')
+    ap.set_defaults(release_started=False)
+    ap.add_argument('--fresh', action='store_true', help='first solve or a deliberate full re-plan: minimise the end sprint first and ignore the stability stages (default: keep the current plan where it can stay)')
     ap.add_argument('--no-reduce', action='store_true', help='keep every link in the model (default: transitive reduction)')
     ap.add_argument('--balance', action='store_true', help='when minimize_load_of is unset, minimise the peak person-sprint load')
     ap.add_argument('--lns', action='store_true', help='after the stages, re-solve a seeded random 20%% of the tickets with the rest fixed, in rounds')
@@ -1414,8 +1512,23 @@ def main(argv=None):
     if a.lns: meta['lns'] = True
     if a.decompose: meta['decompose'] = True
     if pr.repair is not None: meta['repair'] = pr.repair
+    meta['handoff_delay'] = pr.handoff
+    meta['stable'] = pr.stable; meta['fresh'] = bool(a.fresh); meta['started_pinned'] = len(pr.started)
+    if pr.inactive: meta['inactive'] = sorted(pr.P[i] for i in pr.inactive)
+    if pr.cap_rows: meta['capacity_rows'] = len(pr.cap_rows)
+    if pr.end_floor is not None: meta['end_floor'] = pr.end_floor
     anytime = Anytime(pr, a, dict(meta))
     res = solve_all(pr, cp, a, clock, anytime)
+    released = 0
+    if res['status1'] == 'INFEASIBLE' and pr.started:   # keeping every started ticket where it is leaves no schedule: release them and say so
+        released = len(pr.started); a.release_started = True
+        try: pr = prepare(a, tickets, edges, sched, cfg)
+        except Fail as f: print(f'MODEL_INVALID: {f.msg}'); return f.code
+        anytime.pr = pr; meta.update(input_hash=pr.input_hash, frozen=len(pr.frozen), started_pinned=0, stable=pr.stable)
+        if pr.end_floor is not None: meta['end_floor'] = pr.end_floor
+        anytime.meta.update(input_hash=meta['input_hash'], frozen=meta['frozen'], started_pinned=0, stable=pr.stable, **({'end_floor': pr.end_floor} if pr.end_floor is not None else {}))
+        res = solve_all(pr, cp, a, clock, anytime)
+    if released: meta['started_released'] = released
     unscale_stages(pr, res['stages'], res['polish'])
     note_gaps(res['stages'])
     meta.update(res['info']); meta['stages'] = res['stages']; meta['conflicts'] = res['conflicts']; meta['stage_order'] = res['plan']
@@ -1460,7 +1573,8 @@ def main(argv=None):
                 elif res['info'].get('proof_scope') == 'horizon':
                     lead += f" (optimal only among schedules ending by sprint {res['info']['horizon']}: a stage before end_sprint is not proved globally)"
                 else: lead += f" ({'constructive only; ' if res['src'] == 'constructive' else ''}not proved: " + ','.join(f"{s['name']}={s['status']}" for s in res['stages']) + ')'
-            line = f"{lead}: ends sprint {mt['end_sprint']} (target {pr.target}{'' if meta['target_met'] else ', MISSED'}), owner changes {mt['owner_changes']} vs {pr.baseline_name}, shortfall {mt['shortfall']} SP"
+            moved = f", sprint moves {mt['moved_sprint']}" if pr.stable else ''
+            line = f"{lead}: ends sprint {mt['end_sprint']} (target {pr.target}{'' if meta['target_met'] else ', MISSED'}), owner changes {mt['owner_changes']} vs {pr.baseline_name}, shortfall {mt['shortfall']} SP{moved}"
             if explanation and not meta['target_met']: line += f"; to end by {pr.target}: {explain_text(explanation)}"
     meta['explanation'] = explanation
     if pr.estimated:

@@ -7,7 +7,7 @@
 // No signal, a low best, or a tie at the top gives `unknown`/`ask`, never a guess.
 import { globRe } from './repo.ts';
 
-type Conf = 'high' | 'medium' | 'low';
+export type Conf = 'high' | 'medium' | 'low';
 interface RepoRef { id: string; name?: string; github?: readonly string[]; deps?: readonly string[]; paths?: ReadonlyArray<{ glob: string; sub: string }> }
 export interface TouchInput {
   repos: readonly RepoRef[];
@@ -22,7 +22,7 @@ interface Touch { repo: string; sub?: string; conf: Conf; why: string; possible?
 type Verdict = 'touched' | 'ask' | 'unknown';
 export interface TouchResult { verdict: Verdict; touches: Touch[] }
 
-const RANK: Record<Conf, number> = { high: 3, medium: 2, low: 1 };
+export const RANK: Record<Conf, number> = { high: 3, medium: 2, low: 1 };
 const MAX_WHY = 60, CLOSURE_DEPTH = 3;
 const nodeId = (t: Pick<Touch, 'repo' | 'sub'>): string => (t.sub === undefined ? t.repo : `${t.repo}#${t.sub}`);
 

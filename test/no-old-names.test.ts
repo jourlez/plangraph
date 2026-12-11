@@ -14,7 +14,7 @@ const W = 'br' + 'ain';
 const OLD = new RegExp(`(?<![A-Za-z0-9_])${W}(?![A-Za-z0-9_])|${W.toUpperCase()}_|project-${W}`);
 
 const EXEMPT = new Set([
-  'test/env-names.test.ts', 'scripts/baseline.ts', 'test/baseline.test.ts', 'scripts/repin.ts', 'test/repin.test.ts',
+  'test/env-names.test.ts', 'scripts/baseline.ts', 'test/baseline.test.ts',
   'test/superpowers-ingest.test.ts', // cites the historical plan file `2026-11-22-project-<old>-excellence.md`
   'CHANGELOG.md', // history
 ]);

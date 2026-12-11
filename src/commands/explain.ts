@@ -1,7 +1,7 @@
 // plangraph explain [COMMAND]: the CLI describes itself, generated from the registry (summary, options, positionals, writes class) and the
-// error table, so it cannot drift from the code. No plan directory or index is needed. Output is deterministic and bounded: the full
+// error table, so it cannot drift from the code. No graph directory or index is needed. Output is deterministic and bounded: the full
 // list stays under 400 estimated tokens (names grouped by job), one command is a few lines. --json gives the same facts.
-import { EXIT_MEANING, PlangraphError, didYouMean, retiredCommand, retiredError, retiredHome, retiredNames } from '../errors.ts';
+import { EXIT_MEANING, PlangraphError, didYouMean } from '../errors.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { resolveCommand } from '../registry.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -54,26 +54,17 @@ async function explain(ctx: Ctx, args: Args): Promise<number> {
   const out = ctx.io.out;
   const names = [...registry.keys()].toSorted();
   if (args.positionals.length) {
-    let hit = resolveCommand(registry, args.positionals), name = hit?.name ?? (args.positionals[0] as string), c = hit?.command; // `explain flow next` explains flow: the words after a resolved command are arguments of it
-    let renamed: string | null = null;
-    if (!c) { // a retired 1.x name (`explain ready`): the help of the command that replaced it, and one line saying it was renamed
-      const gone = retiredCommand(name), home = gone === null ? null : retiredHome(name);
-      const next = home === null ? undefined : registry.get(home);
-      if (gone !== null && home !== null && next) { renamed = `renamed: ${gone}`; hit = { name: home, command: next } as typeof hit; name = home; c = next; }
-    }
+    const hit = resolveCommand(registry, args.positionals), name = hit?.name ?? (args.positionals[0] as string), c = hit?.command; // `explain flow next` explains flow: the words after a resolved command are arguments of it
     if (!c && /^[a-z][a-z-]{0,39}$/.test(name) && names.some((n) => n.startsWith(`${name} `))) { // a group word (`record`): its subcommands, one line each
       out(`${name} has subcommands; plangraph explain ${name} SUBCOMMAND tells how each is used:`);
       for (const n of names.filter((x) => x.startsWith(`${name} `))) out(`${n}: ${oneLine(String(registry.get(n)?.summary ?? ''), 70)}`);
       return 0;
     }
     if (!c) {
-      const gone = retiredError(name);
-      if (gone) throw gone;
       const near = didYouMean(name, names);
       // the try line (src/cli.ts passes `explain` as the failing command) is replaced by the near command's explain
       throw new PlangraphError('USAGE', `unknown command ${String(name).replace(/[^\w-]/g, '?').slice(0, 40)}${near ? `; did you mean ${near}?` : ''}`, { hint: near ? `\`plangraph explain ${near}\`` : '`plangraph explain`' });
     }
-    if (renamed !== null) out(renamed);
     // `explain flow next`: the word after a resolved command names one of its subcommands when the summary has a part that starts with it
     const word = hit && args.positionals.length > hit.name.split(' ').length ? String(args.positionals[hit.name.split(' ').length]) : '', part = word ? partOf(c.summary, word) : null;
     // an option that belongs to another subcommand (`with: trace` under `ingest requirements`) is refused there, so it is not listed
@@ -99,9 +90,8 @@ async function explain(ctx: Ctx, args: Args): Promise<number> {
     const group = names.filter((n) => firsts.includes(n.split(' ')[0] as string));
     if (group.length) out(`${job}: ${group.join(', ')}`);
   }
-  out(`retired names: ${retiredNames().join('; ')}`);
   out(`global: ${GLOBAL}`);
-  out('more: plangraph explain COMMAND (for example flow done) | plangraph explain --json');
+  out('more: plangraph explain COMMAND | plangraph explain --json');
   ctx.io.data?.({ commands: names.map((n) => describe(n, registry.get(n) as Command)), exit: Object.fromEntries(EXIT_MEANING) }, { next: [] }); // registry keys
   return 0;
 }

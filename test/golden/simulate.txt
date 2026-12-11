@@ -2,7 +2,7 @@ $ plangraph forecast --risk --runs 50 --seed 3
 exit: 0
 --- stdout
 baseline with exact sizes: ends sprint 5 (planned 5) [reproduces the plan]
-50 runs, lognormal noise sigma 0.35 on ticket size (an assumption, not a measurement; mean-preserving):
+50 runs, ticket noise with person and sprint factors, default sigma 0.46 and median bias 1.0 (an assumption, not a measurement; 0 finished tickets, 15 are needed to fit one):
 end sprint P50 5 | P80 5 | P90 5 | P95 5 | worst 5
 probability of finishing by sprint 5: 100% | by 6: 100% | by the limit 9: 100%
 --- stderr

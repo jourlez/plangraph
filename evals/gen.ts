@@ -45,7 +45,7 @@ export function buildWorld(size: string) {
     if (s === 1 && i % 2 === 0 && ps.every((p: string) => T.get(p).jira_status === 'Done')) t.jira_status = 'Done';
     else if (s <= 2 && i % 7 === 1 && ps.every((p: string) => T.get(p).jira_status === 'Done')) t.jira_status = 'In Progress';
     if (t.jira_status !== 'Done') {
-      if (i % 17 === 3) t.verdict = 'NEEDS_INFO';
+      if (i % 17 === 3) t.verdict = 'UNSURE';
       else if (i % 23 === 5) t.verdict = 'BLOCKED';
     }
     if (i % 31 === 7) findings.push({ key: k, kind: 'missing_ac', text: 'acceptance criteria are not written down' });

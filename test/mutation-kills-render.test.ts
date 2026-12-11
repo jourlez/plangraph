@@ -5,20 +5,18 @@
 // NOT covered: the card in the CLI (test/contract.test.ts, test/golden.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bound, table, budget, outputMode, renderCard, estTokens, CARD_BUDGET } from '../lib/render.ts';
+import { bound, budget, outputMode, renderCard, estTokens, CARD_BUDGET } from '../lib/render.ts';
 import { buildModel } from '../lib/model.ts';
 import { fenceInline } from '../lib/sanitize.ts';
 import { golden, outcome } from './helpers/golden-json.ts';
 
 const G = (name: string, fn: () => unknown) => golden('render', name, outcome(fn));
 
-test('bound, table, outputMode', () => {
+test('bound, outputMode', () => {
   const many = Array.from({ length: 25 }, (_, i) => `l${i}`);
   G('bound-default', () => bound(many));
   G('bound-20', () => bound(many.slice(0, 20)));
   G('bound-21', () => bound(many.slice(0, 21)));
-  G('table', () => table([{ a: 'x|y', b: '  two\n lines ', c: null }, { a: 0, b: undefined, c: 'z' }], ['a', 'b', 'c']));
-  G('table-no-header', () => table([{ a: 1 }], ['a'], { header: false }));
   G('mode', () => [outputMode(['-v', 'x', '--json']), outputMode(['--verbose', '', '-vv']), outputMode([])]);
 });
 

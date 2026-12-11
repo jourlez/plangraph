@@ -361,7 +361,7 @@ test('whatif is deterministic and never mutates the model', () => {
 
 test('person names: a unique first name resolves, an ambiguous one is not guessed', () => {
   const mk = (owners: string[]) => buildModel({
-    tickets: owners.map((o, i) => ({ key: `P-${i + 1}`, sp: 1, jira_status: 'To Do', v2_owner: o })), edges: [],
+    tickets: owners.map((o, i) => ({ key: `P-${i + 1}`, sp: 1, jira_status: 'To Do', owner: o })), edges: [],
     schedule: owners.map((o, i) => ({ version: 'current', key: `P-${i + 1}`, owner: o, sprint: 1 })),
     config: { first_sprint: 1, end_sprint: 6, caps: { default: 50 } },
   });

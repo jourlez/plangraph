@@ -1,4 +1,4 @@
-# Plan data layout (format 2)
+# Graph data layout (format 2)
 
 The plan is a directory of small text files in the repository (`.plangraph/` by default, or the `dir` of `.plangraphrc`). The text files are the source of truth. The SQLite index, the observation cache and the solver input are derived, git-ignored and rebuilt by `plangraph maintain build`. Implemented in `lib/store2/`, `lib/planstore.ts` (the one door every read and write goes through), `lib/store.ts` (format stamp, canonical text of a row, locks) and `src/db.ts` (index).
 
@@ -42,7 +42,7 @@ Content: line 1 is `id <json string>`; then one line per field, `<name> <json va
 |---|---|
 | ticket (`tickets`) | `nodes/ticket/`: only tickets that are in the plan (scheduled, or named by a link, a plan or an open item). Jira history for every other issue stays in `cache/` observations and is never committed |
 | edge (`edges`) | `links` lines with `rel` `needs` on the consumer ticket: `links {"rel":"needs","to":"<producer>","attrs":{"kind":"...","note":"..."}}` |
-| ref (`refs`) | fields `plans`, `files`, `fp_files`, `jira_updated`, `audited_at` (and any other column) on the ticket; a ref keyed `sp:<slug>` (a plan epic) lives on `nodes/epic/` |
+| ref (`refs`) | fields `plans`, `files`, `fp_files`, `jira_updated`, `audited_at` as plain fields on the ticket node (a ref column named like a ticket field is a schema error at write time; any other ref column is refused); a ref keyed `sp:<slug>` (a plan epic) lives on `nodes/epic/` |
 | person, sprint, epic, repo | `nodes/person/`, `nodes/sprint/`, `nodes/epic/`, `nodes/repo/` |
 | requirement, decision, team | `nodes/requirement/`, `nodes/decision/`, `nodes/team/` (canonical text names `requirements`, `decisions`, `teams`) |
 | capacity | repeated `capacity {"sprint":3,"sp":5,"review_h":2}` lines on the person |
@@ -56,13 +56,13 @@ Every column of every old row is kept. The old file names survive only as names 
 
 ### Volatile fields
 
-`jira_status`, `jira_updated` and `audited_at` change often and belong to the tracker. They are written only by explicit commands (`record fingerprints` writes `audited_at` and `jira_updated`; a later release adds the tracker fetch), never by `maintain card` or a hook. `ingest jira import` and `maintain units` write no plan data: `ingest jira import --out` writes a snapshot file you name, and `maintain units` writes its units directory, so no tracker history ever becomes a committed node.
+`jira_status`, `jira_updated` and `audited_at` change often and belong to the tracker. They are written only by explicit commands (`record fingerprints` writes `audited_at` and `jira_updated`; a later release adds the tracker fetch), never by `maintain card` or a hook. `ingest jira import` and `maintain units` write no graph data: `ingest jira import --out` writes a snapshot file you name, and `maintain units` writes its units directory, so no tracker history ever becomes a committed node.
 
 ### Fields of the existing kinds
 
 Defaults for missing optional fields are applied on read, never written. A numeric string for `sp` or `sprint` (`"5"`) is rejected by the validators; use a JSON number. A schedule `sprint` is a whole number; a ticket `sp` is not negative and may be fractional.
 
-- ticket: `key`, `summary`, `epic`, `sp`, `jira_status`, `v2_owner`, `v2_sprint`, `verdict`, `verdict_source`, `first_verdict`, `impl_status` (`todo`, `in_progress`, `done`, `blocked`; implementation progress taken only from a superpowers ledger, never from checkboxes, and a different thing from `jira_status`).
+- ticket: `key`, `summary`, `epic`, `sp`, `jira_status`, `owner`, `sprint`, `verdict`, `verdict_source`, `first_verdict`, `impl_status` (`todo`, `in_progress`, `done`, `blocked`; implementation progress taken only from a superpowers ledger, never from checkboxes, and a different thing from `jira_status`).
 - Keys `sp:<plan-slug>` (one epic per plan) and `sp:<plan-slug>/<task-id>` are superpowers tasks. Jira keys never contain `:`. An `sp:` ticket is placed only when someone assigns it; `plangraph check --independent` does not report `UNPLACED` for one without a placement.
 - Edge kinds: `plan_need` (default), `sp_needs` (a superpowers task needs another), any other word you use.
 - Finding kinds: free words; the ingest uses `sp_constraint`, `sp_review_focus`, `sp_ruling`, `sp_parked`, `sp_deferred`.
@@ -112,15 +112,18 @@ Backstage names are a mapping for catalog import and export, not extra relations
 
 A `satisfies` link to a requirement that does not exist is `DANGLING_LINK` (node check) and `LINK_MISSING_NODE` (graph check).
 
-Graph rules checked on the plan (`LINK_MISSING_NODE`, `UNDATED_SPRINT`, `XREF_BAD_ID`, ...) are printed by `check` and `maintain build` as before.
+Graph rules checked on the plan (`LINK_MISSING_NODE`, `UNDATED_SPRINT`, `XREF_BAD_ID`, ...) are printed by `check` and `maintain build`.
 
 ## 5. Cache and index (derived, git-ignored)
 
-- `cache/<sys>.jsonl`: observations from `plangraph ingest saved` (generic, jira, sp, github), mode 0600. Row: `sys`, `xid`, `type`, `fields` (at most 40 scalars), `links` (extension relations only), `fp`, `seen`. Advisory: never read as plan data (`ingest fetch` writes them too; it never adds a ticket, and writing `jira_status` on the tickets it matches is planned, not built: see Volatile fields in section 2). `plangraph check --drift` joins observations to the plan (by ticket key, or by a ticket xref; a bare `jira` xref, which a plan's `**Ticket:**` line writes, matches the observations of every `jira:<alias>`, so in a repository with two Jira sites that share a key, drift reads whichever site's observation disagrees, and `XREF_ORPHAN` can be wrong when only the other site was fetched) and prints drift (`DRIFT_ASSIGNEE`, `DRIFT_SPRINT`, `DRIFT_DONE`, `DRIFT_LINK`, `XREF_STALE`, `XREF_ORPHAN`) with a tracker push list, then one coverage line per fetched `jira:<alias>` (fetched, linked to a plan ticket, fetched only, plan xrefs not fetched, plan tasks with no Jira key; the tracker statuses fenced; `--json` `coverage`). `plangraph ticket KEY` names a key that is fetched but linked to no plan task.
+- `cache/<sys>.jsonl`: observations from `plangraph ingest saved` (generic, jira, sp, github), mode 0600. Row: `sys`, `xid`, `type`, `fields` (at most 40 scalars), `links` (extension relations only), `fp`, `seen`. Advisory: never read as graph data (`ingest fetch` writes them too; it never adds a ticket, and writing `jira_status` on the tickets it matches is planned, not built: see Volatile fields in section 2). `plangraph check --drift` joins observations to the plan (by ticket key, or by a ticket xref; a bare `jira` xref, which a plan's `**Ticket:**` line writes, matches the observations of every `jira:<alias>`, so in a repository with two Jira sites that share a key, drift reads whichever site's observation disagrees, and `XREF_ORPHAN` can be wrong when only the other site was fetched) and prints drift (`DRIFT_ASSIGNEE`, `DRIFT_SPRINT`, `DRIFT_DONE`, `DRIFT_LINK`, `XREF_STALE`, `XREF_ORPHAN`) with a tracker push list, then one coverage line per fetched `jira:<alias>` (fetched, linked to a plan ticket, fetched only, plan xrefs not fetched, plan tasks with no Jira key; the tracker statuses fenced; `--json` `coverage`). `plangraph ticket KEY` names a key that is fetched but linked to no plan task.
 - `cache/solver-input/`: v1-shaped canonical JSONL (`tickets`, `edges`, `schedule` of the current version, `open-items`, `sprints`) and a copy of `config.json`, written by `plangraph maintain build` and `export`, mode 0600. `bin/plangraph-solve --jsonl-dir <plan dir>` reads it (docs/SOLVER.md). The bytes depend only on the plan's rows, so the same logical plan gives the same solver input digest.
-- `plangraph.sqlite` and its `-journal`, `-wal`, `-shm` files: the index. Built incrementally: per source file `(size, mtime)` is compared with the `source_file` table, only files that differ are re-hashed and re-read, deleted files are seen from the directory walk, and it works in and out of git. Open items are read from the store, not the index, and are not in the source fingerprint.
+- `modules.jsonl` (in the graph directory, committed): one product module per line (`id` like `mod:apps-web`, `name`, `paths`, `owners`, `source`). `plangraph ingest modules` writes it; a line the owner edited is kept on every later run.
+- `cache/module-links.jsonl`: one row per ticket (`key`, `module`, `conf` high, medium, low or unknown, `why`), derived by `ingest modules`, sorted by key.
+- `cache/scope.jsonl`: one row per fetch (`at`, `open_pts`, `done_pts`, `total_pts`); `status --changes`, `forecast` and `scope-changes.md` read it.
+- `plangraph.sqlite` and its `-journal`, `-wal`, `-shm` files: the index. Built incrementally per source file: each file's `(size, mtime, ino, ctime)` is compared with the `source_file` table, only files that differ are re-hashed, a table built from a changed or deleted file is rebuilt (up to 1,000 changed node files are applied as row patches instead), advisory tables are rebuilt only when one of their own sources changed, and it works in and out of git. A node written through a command updates its own rows and the content stamp in the same command, so the next read neither refuses nor rebuilds; when the stamp was already stale before the write, the next build is a full one (`test/index-stays-fresh.test.ts`). Open items are read from the store, not the index, and are not in the source fingerprint.
 - Advisory index tables, never read by the solver and not in its content digest (listed in `ADVISORY_TABLES` in `src/db.ts` and `bin/plangraph-solve`, kept equal by `test/solver-contract.test.ts`): `source_file`; `requirement`, `decision`, `team` (the node kinds); `module` (from `cache/git.jsonl`, rows of `ingest git`, checked by its own validator; the file is not an observation cache); `identity` (from `cache/identities.json`). They are rebuilt on every build that changes any source. The index file is mode 0600 because it embeds identity refs.
-- `.txn/`: the staging area of a multi-file write. An interrupted write rolls forward or back on the next call to any command.
+- `.txn/`: the staging area of a multi-file write. An interrupted write is rolled forward or back by the next command that writes; a command that only reads leaves `.txn/` as it found it (`recoverTxn` is called from `withTxn` only).
 
 ## 6. `format.json`
 
@@ -128,16 +131,9 @@ Graph rules checked on the plan (`LINK_MISSING_NODE`, `UNDATED_SPRINT`, `XREF_BA
 
 `checkFormat(dir, {version}, {mode})` rules:
 
-- A directory with `format_version` below 2, or with no `format.json` but old-layout files (`tickets.jsonl`, `edges.jsonl`, `schedule.jsonl`, `learnings.jsonl`, `open-items.jsonl`, ...) beside it, is refused everywhere (exit 2): `unsupported pre-1.0 directory: recreate it with plangraph setup takeover`. `plangraph setup doctor` prints the same line. An empty directory with no stamp is accepted (a fresh start).
+- A directory whose `format.json` says a newer format than the tool writes is refused everywhere (exit 2): `data format N ... is newer than this tool supports`. `plangraph setup doctor` prints the same line. An empty directory with no stamp is accepted (a fresh start).
 - A directory newer than the tool is a hard error `TOO_NEW` (`upgrade the plangraph tool`). In `mode:'read'` it is allowed when `min_reader <= tool version` (additive changes only); writing to a newer directory is never allowed.
 
-### Expand, migrate, contract (how a future format version ships)
-
-Repos upgrade at different times, so a change ships in three releases, never one:
-1. Expand: tool N+1 reads and writes both shapes (a new optional field, or a new file beside the old). `format_version` and `min_reader` stay. Old tools keep working because unknown fields are preserved.
-2. Migrate: once every repo runs N+1, a migration `N to N+1` rewrites data to the new shape. Raise `min_reader` only if old tools would misread the new shape; that turns old tools into a clear "upgrade" error instead of silent damage.
-3. Contract: a later release drops the old-shape reading code and refuses a directory still on the old format with a clear message (as format 2 does for format 1).
-Rules: never reuse or repurpose a field; renames are expand (write both) then contract; every migration is idempotent and tested with crash injection.
 
 ## 7. Locks (`withLock`)
 
@@ -146,6 +142,7 @@ The store lock file is created exclusively and holds `{pid, token}`. A lock is s
 - The lock path is examined only with `lstat` and `O_NOFOLLOW`: a symlink there (dangling or not) is an error, never followed.
 - Stealing is serialized by a short-lived guard file `<lock>.steal` and done as a rename to `<lock>.stale-<pid>-<hex>`, a re-read that must still describe the dead owner, and only then a remove. A live owner's file moved by mistake is put back with a no-clobber link and never deleted by this code.
 - Known limit, recycled pids: liveness is `kill(pid, 0)`. If a dead owner's pid has been reused by an unrelated live process, the lock is never stolen and callers see `locked` until someone removes the lock file by hand.
+- After a writer is killed with SIGKILL its lock file stays; the next writer retries every 20 ms up to 1,500 times (30 s) and takes the lock over once the file is older than `staleMs` (30 s) and its pid is dead. A kill -9 can therefore cost the next writer most of 30 s; nothing is lost.
 
 ## 8. Reading and writing rules
 
@@ -177,3 +174,20 @@ Stock git does every merge: no driver, no attribute, so the GitHub and GitLab me
 - any pattern in `config.json` `requirements.extra`: `[{ "heading": REGEX, "id_pattern": REGEX, "scope": "cross-cutting" | null }]`, read as criteria with a ref.
 
 Any other line that starts with an id-like token (`N8`, `R3`, `3.`) is not tracked. `ingest requirements` reports it as `not tracked: FILE: N rows under "HEADING" (FIRST..LAST)`, so an edit to it is never silent: either add a `requirements.extra` entry for it or accept that it is outside change impact.
+
+## 11. Fingerprints and volatile fields
+
+Audit stamps stay out of ticket and epic nodes so a re-audit does not rewrite thousands of files and two branches that both audit merge clean.
+
+- Moved out of nodes: the ref fields `audited_at`, `fp_files`, `fp_links`, `fp_prods`, `fp_reqs`, `jira_updated`, `rules`, the `fp` of each `plans` entry, and a ticket's `jira_status`. Everything else stays in the node (`plans` as `[{plan, task}]`, `files`, `verdict`, `impl_status`, links, xrefs, and any ref column this tool does not know).
+- They live in `runs/fingerprints/<yyyy-mm>/<bh8>.jsonl` (`bh8` as in `events/`): one file per branch and month, one canonical JSON object per line, lines sorted, each (kind, key) once per file. A row is `{"at","key","kind":"ref"|"ticket", ...fields}` with `plan_fp` a list of `[plan, task, fp]`; `{"gone":true}` removes a pair. A row replaces every volatile field of its (kind, key); the winner over all files has the greatest `at`, then file path, then line.
+- A node that still holds one of these fields is a data error: `check` reports it as `BAD_SCHEMA` and readers ignore the field.
+- `maintain compact --ci` collapses the files to the winning rows of live nodes. `maintain compact --dropped` deletes dropped requirement nodes whose source is under `<plan dir>/cache/` and that no link names.
+- A key rename (`record rename`, `ingest plan --was`) rewrites `key` and the producer keys of `fp_prods` in every fingerprint file.
+- The index treats `runs/fingerprints/` as a source of its `ref` and `ticket` tables.
+
+## 13. Extension nodes with fields
+
+A node of an extension type `x-<sys>.<kind>` (`x-client.stakeholder`, `x-risk.item`, ...) is a file `nodes/ext/<h2>/<slug>~<h12>.pg` whose id is `pg:x-<sys>.<kind>/<id>` (the id as written, not percent-encoded; the hash is of that id). Beside its `links` and `xrefs` lines it may hold any `name "value"` lines: names are lower-case letters, digits and `_` (at most 32, not `id` or a collection field), values are strings of at most 2,000 characters with no control character, at most 40 fields.
+
+`plangraph record node TYPE ID --set k=v --link REL=TARGET` writes one. `plangraph graph pg:<type>/<id>` prints its fields (inside an `<untrusted>` fence: they are data) and its links. Extension nodes are read from the files, not from the index: `g_nodes` and `g_links` stay byte-identical because the solver accepts them only in that form.

@@ -1,7 +1,7 @@
 # plangraph-solve: sprint assignment with CP-SAT
 
 Assigns every ticket to one person and one sprint. Rules: each ticket placed once; person-sprint load within capacity; strict handoff
-`sprint[consumer] >= sprint[producer] + (owner differs ? 1 : 0)`; frozen tickets unchanged (they still use capacity). Frozen history
+`sprint[consumer] >= sprint[producer] + (owner differs ? handoff_delay : 0)` (`config.handoff_delay`, 1 by default, 0 to 3: 0 lets another owner's producer share the sprint); frozen tickets unchanged (they still use capacity). Frozen history
 (docs/CONTRACT.md, `lib/frozen.ts`): a constraint exists only where at least one side is free, so a link whose producer is closed and a link
 between two frozen tickets constrain nothing (never INFEASIBLE, never a delayed consumer), and a cell's capacity binds only its free load
 (free load within `max(0, cap - frozen load)`: a frozen cell above cap is history, not a violation, and takes no free story point); every ticket that is not
@@ -24,7 +24,7 @@ Frozen history); `plangraph check --independent schedule.json` names each one as
 `--default-sp N|epic-median` sizes the tickets that have no `sp` (otherwise the run refuses with `MODEL_INVALID: every ticket needs an sp`): `N` gives each of them N points, `epic-median` the median of the sized tickets of its epic (of all sized tickets when the epic has none). The estimates live in memory only; the plan is not changed. The result says so: the meta file gets `estimated_sp` (`mode`, `tickets`, the first 20 `keys`, `total_sp`) and the status line ends with `[N ticket(s) had no sp and were sized by --default-sp ...: P points in all, provisional]`. A schedule built this way rests on guesses: size the tickets for real before you rely on its dates.
 
 `--jsonl-dir DIR` reads `tickets.jsonl edges.jsonl schedule.jsonl sprints.jsonl config.json` directly (no SQLite). `plangraph maintain build` (and `export`) writes exactly such a directory, derived and git-ignored, to `<plan dir>/cache/solver-input/` (v1-shaped canonical files, the schedule of the current version, `open-items.jsonl`, and a copy of `config.json`); `--jsonl-dir <plan dir>` uses it when the directory holds no `tickets.jsonl` of its own. Without it the solver reads
-`plangraph.sqlite` and `config.json` from the plan dir (as before). `--end 0` and `--time 0` are real values.
+`plangraph.sqlite` and `config.json` from the graph directory (as before). `--end 0` and `--time 0` are real values.
 
 ## Status (never inflated)
 
@@ -115,7 +115,7 @@ SIGKILL that lands inside the one-process solver's own write leaves a `.plangrap
    (sound for the strict rule: `[a!=c] <= [a!=b] + [b!=c]`; tested against `--no-reduce`).
 3. Lexicographic stages, each hinted from the previous result and constrained to the previous optimum: (1) end sprint, (2) shortfall below
    `min_per_sprint` over sprints up to the end, (3) total SP of `minimize_load_of` (or peak person-sprint load with `--balance`/`balance_load`),
-   (4) owner changes vs `--baseline`. `weights` in config.json are no longer used. `stage_order` in config.json reorders the stages (see below). Budget: 85% of `--time` for stages (stage 1 gets 60% when later
+   (4) owner changes vs `--baseline`. When the plan has a baseline (a current slot for at least one free ticket) and `--fresh` is not given, the run is *stable*: the order is (1) end sprint, counted as `max(end, target end sprint)` so a plan inside the target is not compressed, (2) shortfall, (3) `sprint_moves`, the sum over free tickets of `|sprint - baseline sprint|`, (4) owner changes, (5) load, (6) `tie_break`, the sum of the free tickets' sprint indexes, which puts a ticket that has no baseline in its earliest slot. A first solve and `--fresh` use the order above and nothing else. `weights` in config.json are no longer used. `stage_order` in config.json reorders the stages (see below). Budget: 85% of `--time` for stages (stage 1 gets 60% when later
    stages exist), the rest for the infeasibility explanation. Unused time rolls forward. The solver import, load and model build count against `--time`.
 4. Explanation (INFEASIBLE, or target missed): relaxed model, every link droppable at cost 1, capacity and frozen slots hard; reports `N links cannot
    hold with end sprint E: A>B, ...` (A needs B; at most 8 listed; "not proved minimal" when the relaxation timed out; only links that constrain
@@ -123,7 +123,7 @@ SIGKILL that lands inside the one-process solver's own write leaves a `.plangrap
    is to blame it says the capacity left beside the frozen tickets does.
 5. A separate pure-Python verifier rechecks the result against the original (unreduced) links; failure means exit 6 and no schedule file.
 
-Stage order: `stage_order` in config.json is a list of `end_sprint shortfall load_of peak_load owner_changes`. Listed stages run first, in that
+Stage order: `stage_order` in config.json is a list of `end_sprint shortfall load_of peak_load owner_changes sprint_moves tie_break`. Listed stages run first, in that
 order; stages left out follow in the default order; stages that do not apply (no `min_per_sprint`, no `minimize_load_of`, no balance, no
 baseline owners) are dropped; `load_of` wins over `peak_load` as before. Unset, or the value `plangraph setup init` writes
 (`["end_sprint","shortfall","load_of","peak_load","owner_changes"]`), gives the order above. For a replan where keeping people on their tickets
@@ -132,6 +132,9 @@ never more than with the default order (tested against brute force on tiny plans
 Shortfall placed before `end_sprint` counts only sprints up to the (still free) end sprint, so it means the same in any position. Errors exit 2
 with a fixed message that does not echo the value: `stage_order must be a list of stage names`, `stage_order names an unknown stage (known: ...)`,
 `stage_order lists a stage twice`. The value is part of `input_hash` only when set, so the hash of an existing plan does not change.
+In a stable run a `stage_order` that does not name `sprint_moves` gets it right after `shortfall` (after `end_sprint` when `shortfall` is not listed), and `tie_break` is added last; the value `plangraph setup init` writes therefore becomes `end_sprint, shortfall, sprint_moves, load_of, peak_load, owner_changes, tie_break`.
+
+Stability and started work: `--fresh` is for a first solve or a deliberate full re-plan; it restores the order above without the stability stages. The meta carries `moved_sprint moved_owner moved_later` (free tickets against the baseline: another sprint, another owner, a later sprint), `stable`, `fresh`, `started_pinned`, `end_floor` (stable runs) and `started_released`. `config.started_statuses` (default `["In Progress"]`): a ticket in one of those statuses with a current slot keeps its owner and sprint in every mode (a pin: a model constraint and a `verify()` check; the ticket is not frozen, so it still counts as free load for capacity and links, as `check --independent` reads it). The pins are released (`started_released: N`) only when keeping them leaves no schedule. Measured on a real plan (1200 open tickets, 4 In Progress): unchanged input, +100 tickets and one epic removed moved 0 tickets against 1025, 1028 and 966 before.
 
 Frozen tickets: `--freeze`, `--freeze-file` (JSON array of keys), config `frozen_statuses` (by `jira_status`), config `frozen_before_sprint`
 (current sprint below it). All use the current schedule slot. Closed tickets (`jira_status` Done, or one listed in config `closed_statuses`,
@@ -141,7 +144,7 @@ first could drop `c>p` as implied by `c>m>p` and then drop `c>m` because `m` is 
 consumer says that no later end sprint fixes it (the free producer cannot start before `first_sprint`), instead of blaming the end sprint.
 
 Determinism: `--seed N` (default 1). `--deterministic`: 1 worker, `max_deterministic_time` instead of wall time, no wall-clock fields in the
-output, so repeated runs on the same input are byte-identical. Without it, multi-worker runs may differ run to run (both valid).
+output, so repeated runs on the same input are byte-identical. Without it, multi-worker runs may differ run to run (both valid). A stable run on an input whose stages are all proved (`status` OPTIMAL) reaches the same objective value in every stage on every run, so what moved is the same count; which of several equally good schedules comes out can still differ between runs with several workers (measured on the 1518-ticket plan: two runs, 20 and 21 owner changes). Only `--deterministic` promises identical bytes.
 
 Capacity default when neither `caps[person]` nor `caps.default` exists: 140 (same as `lib/model.ts`).
 
@@ -162,7 +165,7 @@ about 30 s cannot reach stage 2. Model size is `tickets x people x horizon` bool
 
 ## Capacity what-if: `plangraph scenario`
 
-`plangraph scenario --caps 40,60,100 [--end N] [--time SECONDS] [--default-sp epic-median|N] [--first-sprint N] [--seed N] [--json]` compares capacities without editing the plan. For each capacity, one after another, it writes a copy of `config.json` with `caps` set to `{"default": CAP}` (a per-person cap of the plan does not apply in a scenario) to `.plangraph/cache/scenario/<run id>/cap-<CAP>.json` (the solver refuses a `--config` outside the repository), runs `bin/plangraph-solve-run --db <index> --config <copy> --out <run dir>/out-<CAP>.json --time T --workers 8 --seed S`, reads `<out>.meta.json` and prints one row. Defaults: `--time 120`, `--seed 1`, `--first-sprint` the config value. `config.json`, the plan files and every schedule are never written; the run directory holds the config copies, the schedules and the meta files, and is derived cache.
+`plangraph scenario --caps 40,60,100 [--end N] [--time SECONDS] [--default-sp epic-median|N] [--first-sprint N] [--seed N] [--json]` compares capacities without editing the plan. A row is one of: a uniform capacity (`--caps 40,60,100`), named people over the configured caps (`--caps "ana=300,ben=280;ana=260"`, one set per `;`), a factor on every cap (`--scale 0.8,1.0`), the plan without a person (`--without PERSON`: their open tickets are freed, the person is inactive) or without an epic's open tickets (`--drop-epic KEY`). Exactly one kind per run. Each row also shows `moved`, the number of open tickets the solver put in another sprint than the current plan (the stable re-solve of the solver section). For each capacity, one after another, it writes a copy of `config.json` with `caps` set to `{"default": CAP}` (a per-person cap of the plan does not apply in a scenario) to `.plangraph/cache/scenario/<run id>/cap-<CAP>.json` (the solver refuses a `--config` outside the repository), runs `bin/plangraph-solve-run --db <index> --config <copy> --out <run dir>/out-<CAP>.json --time T --workers 8 --seed S`, reads `<out>.meta.json` and prints one row. Defaults: `--time 120`, `--seed 1`, `--first-sprint` the config value. `config.json`, the plan files and every schedule are never written; the run directory holds the config copies, the schedules and the meta files, and is derived cache.
 
 Measured shape (a plan of about 1,500 tickets, `--first-sprint 0`, 120 s per capacity, every row FEASIBLE and never OPTIMAL; `N` stands for a count that differs per run):
 
@@ -257,8 +260,8 @@ called to suggest a repair, with `--repair KEY --repair-to OWNER --repair-sprint
   link to a free ticket still binds). The requested ticket goes to OWNER in sprint N or later; the others keep their owner unless
   `--repair-owner-change` and never move earlier unless `--repair-earlier`. Free tickets end by the target end sprint (`--end` or `end_sprint`).
   The independent verifier enforces these rules too, so a schedule that breaks them is never written.
-- Stability objective: the stages run in the order `owner_changes`, `sprint_moves` (free tickets whose sprint differs from the current one), then
-  the stages as configured (`stage_order` applies after those two). `sprint_moves` exists only in this mode.
+- Stability objective: the stages run in the order `owner_changes`, `sprint_moves` (the sum of the sprint distances to the baseline), then
+  the stages as configured (`stage_order` applies after those two). `sprint_moves` is a normal stage of every stable run; repair puts it second.
 - Complete hint: the first stage starts from the current plan with the requested move applied and the naive forward ripple (consumers pushed
   later until the handoff rule holds; capacity ignored), every ticket placed. It is only a hint: the trust rules above still apply (the audit,
   and the unhinted re-proof of a hinted OPTIMAL), and a valid candidate schedule found by the constructions is preferred when it is better.
@@ -308,7 +311,7 @@ that is 100,000 story points), so CP-SAT only sees small exact integers: a large
 points, caps and min_per_sprint must be at most 1000000000 after scaling to whole numbers`. `first_sprint`, `end_sprint` (and `--end`) and
 `frozen_before_sprint` must be whole numbers from -1,000,000 to 1,000,000 (an integer: not a float, string or boolean), else exit 2
 `MODEL_INVALID: <name> must be a whole number from -1000000 to 1000000`.
-`--jsonl-dir` and the plan dir (`.plangraphrc` / `PLANGRAPH_DIR`) are resolved with `realpath` and must sit inside the repository root (`git rev-parse --show-toplevel` of the
+`--jsonl-dir` and the graph directory (`.plangraphrc` / `PLANGRAPH_DIR`) are resolved with `realpath` and must sit inside the repository root (`git rev-parse --show-toplevel` of the
 current directory, else the current directory): otherwise exit 2 `directory outside the repository`. `--out` (and the meta file) must not be a symlink
 (`refusing to write through a symlink`) and its parent directory must resolve inside the root; the same check runs again at write time, so a parent swapped for a symlink after the first check is refused.
 
@@ -320,9 +323,7 @@ on), no SQLite sidecar (`-journal`, `-wal`, `-shm`) may sit beside it (a hot jou
 name double-quoted in the SQL the solver builds; exactly the two views `g_nodes` and `g_links` with `sql` byte-equal to `lib/graph/views.ts`;
 any other view, for example one over an infinite `WITH RECURSIVE`, and any trigger are refused before any query; the Python lists and view
 SQL are compared with `src/db.ts` by a test), and its content digest must match (the same canonical rows as `contentDigest`; the JSON row text
-comes from SQLite itself; an index without a digest is refused). An index with exactly the eight tables of 0.3.0 and no view passes the schema
-and digest checks over that table list and is then refused as `the index was built by an older plangraph` (the solver reads only v1 tables, but
-the whole tool treats an index of the older schema as out of date, so a stale answer is never mistaken for a current one). Each refusal exits 2 `MODEL_INVALID: <what>: run \`plangraph maintain build\``. JSONL files and the plan dir's `config.json` are read like
+comes from SQLite itself; an index without a digest is refused). Any other schema is refused as `the index was built by a different plangraph`. Each refusal exits 2 `MODEL_INVALID: <what>: run \`plangraph maintain build\``. JSONL files and the graph directory's `config.json` are read like
 `readDataCapped`: lstat (a symlink is refused), `O_NOFOLLOW|O_NONBLOCK` open, fstat must be a regular file with the lstat's device, inode and
 ctime, at most 64 MiB; errors name the base name only. A `--config` named on the command line may be a symlink (it is still regular-file
 only and capped). Residual: SQLite opens the index again by path after the check, as in `openIndex`; `.plangraphrc` is still read with a plain
@@ -368,8 +369,7 @@ optimum, and a bad hint triggers it. Issue 5141: `sufficient_assumptions_for_inf
 presolve is on. The fix for 5582 is only in the 10.0 release candidate, which regresses large neighborhood search (issue 5571), so the solver
 does not upgrade. It guards against both defects instead:
 
-- Every hinted solve (each lexicographic stage after the first valid start, and each `--lns`/`--decompose` round) sets
-  `presolve_inclusion_work_limit=0`, the documented workaround for 5582.
+- Hinted solves leave `presolve_inclusion_work_limit` at its default: setting it to 0 (the documented workaround for 5582) ends 150-ticket plans 2 to 3 sprints later, so `HINT_NO_INCLUSION` in `bin/plangraph-solve` is `False`. The defence is the next bullet: a hinted OPTIMAL above the stage's trivial bound is re-proved by an unhinted solve.
 - The solver's word is never taken for a stage. The stage audit (`audit` in `solve_all`) runs after every stage that returns a schedule. The
   schedule must pass the independent verifier. Its objective is recomputed from the schedule in the model's own terms and must equal the
   reported one (for OPTIMAL; at most the reported one for FEASIBLE). It must not beat the proven bound. No known verified schedule (the

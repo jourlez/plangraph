@@ -1,16 +1,16 @@
 // Output rendering for the plangraph CLI: everything an agent reads goes through here so it is small, stable and bounded.
 // Pure functions: strings in, strings out. No console, no process, no clock.
 // Guarantees: deterministic, no ANSI, no trailing spaces, no trailing blank lines.
-import { capOf } from './model.ts';
+import { capacityFor } from './capacity.ts';
 import { frozenTest } from './frozen.ts';
 import { sanitizeText, oneLine, fenceInline } from './sanitize.ts';
 import { steerLine } from './steer.ts';
 import type { Model } from './model.ts';
 
 /** renderCard's meta: the source fingerprint, whether the index is stale, the plan dir as the repo names it. Other fields are ignored. */
-export interface CardMeta { fp?: unknown; stale?: unknown; problems?: unknown; dir?: string; [extra: string]: unknown }
+export interface CardMeta { fp?: unknown; stale?: unknown; problems?: unknown; dir?: string; progress?: string; [extra: string]: unknown }
 /** The model fields renderCard reads. */
-export type CardModel = Pick<Model, 'tickets' | 'edges' | 'sched' | 'config'> & { findings?: Model['findings'] | null };
+export type CardModel = Pick<Model, 'tickets' | 'edges' | 'sched' | 'config'> & { findings?: Model['findings'] | null; capacity?: Model['capacity'] };
 
 export const CARD_BUDGET = 250;
 
@@ -40,20 +40,28 @@ export function bound(lines: readonly string[], { limit = 20, marker = '... {n} 
   return [...lines.slice(0, Math.max(0, limit)), marker.replace('{n}', String(n))];
 }
 
+/** Consecutive keys that share the text before their last `/` (at least two of them) form one group with that prefix; every other key is a group of its own with prefix null.
+ *  A key for which `safe` is false (one that must be fenced when printed) never joins a group. The keys are given in the order to print them (sorted). */
+export function groupKeys(keys: readonly string[], safe: (key: string) => boolean = () => true): Array<{ prefix: string | null; keys: string[] }> {
+  const out: Array<{ prefix: string | null; keys: string[] }> = [];
+  const pre = (k: string): string | null => { const i = k.lastIndexOf('/'); return i > 0 && safe(k) ? k.slice(0, i) : null; };
+  for (let i = 0; i < keys.length;) {
+    const p = pre(keys[i] as string);
+    let j = i + 1;
+    if (p !== null) while (j < keys.length && pre(keys[j] as string) === p) j++;
+    if (p !== null && j - i >= 2) out.push({ prefix: p, keys: keys.slice(i, j) as string[] });
+    else for (let k = i; k < j; k++) out.push({ prefix: null, keys: [keys[k] as string] });
+    i = j;
+  }
+  return out;
+}
+
 // The versioned machine format (v2). Keys are short and in a fixed order; compact JSON (no whitespace). `data` is the command's own
 // structured answer ({ lines } for a command without a data builder), `ok`/`exit` repeat the exit code so a captured envelope is
 // self-contained, `fresh` is { fp, built } (first 8 hex of the fingerprint of the text now / of the text the index was built from) or
 // null when the command read no index, `next` holds 0-3 exact follow-up commands. Additive fields never bump `v`.
 const ENVELOPE_VERSION = 2;
 export const envelope = (command: string | undefined, data: unknown, { fresh = null, ok = true, exit = 0, next = [] }: { fresh?: unknown; ok?: boolean; exit?: number; next?: string[] } = {}): string => JSON.stringify({ v: ENVELOPE_VERSION, cmd: command ?? null, ok, exit, data, fresh, next });
-
-const cell = (v: unknown): string => (v == null ? '' : String(v)).replace(/\|/g, '/').replace(/\s+/g, ' ').trim();
-// Compact pipe text: header line, then one line per row. No alignment padding.
-export function table(rows: readonly object[], cols: readonly string[], { header = true }: { header?: boolean } = {}): string {
-  const out = header ? [cols.join('|')] : [];
-  for (const r of rows) out.push(cols.map((c) => cell((r as Record<string, unknown>)[c])).join('|')); // a missing column reads undefined (empty cell)
-  return clean(out.join('\n'));
-}
 
 // Truncate at a line boundary so that estTokens(result + '\n') <= maxTokens, ending with ONE marker `... N more lines`.
 export function budget(text: unknown, maxTokens: number): { text: string; truncated: boolean; omitted: number } {
@@ -101,6 +109,7 @@ export function renderCard(model: CardModel, meta: CardMeta = {}, { maxTokens = 
   }
   const range = first <= last ? `S${first}-S${last}` : 'no sprints';
   add(0, `plangraph ${cardId(meta.fp)} | ${model.tickets.size} tickets, ${model.edges.length} links, ${range}, ${people.size} ${people.size === 1 ? 'person' : 'people'}`);
+  if (typeof meta.progress === 'string') add(1, meta.progress); // computed by `maintain refresh` (lib/card-progress.ts); the card only prints it
 
   const vc = new Map<string, number>(); for (const t of model.tickets.values()) { const v = short(t.verdict || 'unrated', 20); vc.set(v, (vc.get(v) || 0) + 1); }
   const vs = [...vc].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([v, c]) => `${c} ${v}`);
@@ -110,9 +119,16 @@ export function renderCard(model: CardModel, meta: CardMeta = {}, { maxTokens = 
   const frozen = frozenTest(model as Model), load = new Map<string, number>(), withFree = new Set<string>();
   for (const [k, s] of model.sched) { const id = s.owner + '\u0000' + s.sprint, sp = (model.tickets.get(k) || {}).sp || 0; load.set(id, (load.get(id) || 0) + sp); if (sp > 0 && model.tickets.has(k) && !frozen(k)) withFree.add(id); }
   const over: Array<{ o: string; sprint: number; x: number }> = [];
-  for (const [id, sp] of load) { const [o, sprint] = id.split('\u0000') as [string, string]; const x = sp - capOf(model.config, o); if (x > 0 && withFree.has(id)) over.push({ o, sprint: +sprint, x }); } // every load id joins an owner and a sprint
+  for (const [id, sp] of load) { const [o, sprint] = id.split('\u0000') as [string, string]; const x = sp - capacityFor(o, +sprint, model.capacity ?? [], model.config); if (x > 0 && withFree.has(id)) over.push({ o, sprint: +sprint, x }); } // every load id joins an owner and a sprint
   over.sort((a, b) => b.x - a.x || (a.o < b.o ? -1 : a.o > b.o ? 1 : a.sprint - b.sprint));
   add(2, 'over cap: ' + (over.length ? fenceInline(top(over.map((r) => `${short(r.o)} S${r.sprint} +${r.x}`), 3), 400) : 'none'));
+
+  // what can start now (the caller counts with lib/ready.ts; garbage or absent counts print nothing): the line an agent plans its first step from
+  const wk = meta.work as Record<string, unknown> | undefined, n = (v: unknown): number | null => (Number.isSafeInteger(v) && (v as number) >= 0 ? (v as number) : null);
+  if (wk && typeof wk === 'object') {
+    const d = n(wk.done), r = n(wk.ready), w = n(wk.waiting);
+    if (d !== null && r !== null && w !== null) add(1, `work: ${d} done, ${r} can start now, ${w} cannot start yet`);
+  }
 
   const fc = new Map<string, number>(); for (const f of model.findings || []) { const k = short(f.kind, 20); fc.set(k, (fc.get(k) || 0) + 1); }
   const fs = [...fc].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([k, c]) => `${k} ${c}`);
@@ -137,4 +153,19 @@ export function renderCard(model: CardModel, meta: CardMeta = {}, { maxTokens = 
   }
   const dropped = byPrio.length - kept.length;
   return clean(budget(render(kept) + (dropped ? `\n... ${dropped} lines omitted` : ''), Math.max(1, max)).text + tail);
+}
+
+const INTENT_MAX_MODULES = 8;
+export interface IntentData { progress: string | null; mods: ReadonlyArray<{ id: string; pct: number | null; pts: number; open: number }> | null; modules: number; scope: string | null; one: { id: string; pct: number | null; pts: number; open: number } | null }
+const modLine = (m: { id: string; pct: number | null; pts: number; open: number }): string => `mod:${String(m.id).replace(/^mod:/, '').replace(/[^a-z0-9-]/gi, '?').slice(0, 40)} ${m.pct === null ? '?' : Math.round(m.pct)}% ${Math.round(m.pts)} pts, ${m.open} open`;
+/** Fact lines for a progress, eta, scope or module question. Only numbers and fixed words; an enumeration (the modules) is complete (at most 8) or replaced by its exact total and the command. */
+export function intentFacts(intent: 'progress' | 'eta' | 'scope' | 'module', d: IntentData): string[] {
+  const out: string[] = [];
+  if (intent === 'module') { if (d.one) out.push(modLine(d.one)); else if (d.progress) out.push(d.progress); return out; }
+  if (intent === 'scope') { if (d.scope) out.push(d.scope); else if (d.progress) out.push(d.progress); return out; }
+  if (d.progress) out.push(d.progress);
+  if (intent === 'eta') { out.push('per module: plangraph forecast --by module'); return d.progress ? out : []; }
+  if (d.modules > 0 && d.modules <= INTENT_MAX_MODULES && d.mods && d.mods.length === d.modules) out.push(...[...d.mods].sort((a, b) => b.open - a.open).map(modLine));
+  else if (d.modules > INTENT_MAX_MODULES) out.push(`${d.modules} modules: plangraph status --modules`);
+  return d.progress ? out : [];
 }

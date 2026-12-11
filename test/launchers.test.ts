@@ -1,7 +1,7 @@
 // The extensionless entry points are launchers: bin/plangraph holds one import(), and the logic lives in a checked
 // file (src/entry.js). The SessionStart hook runs src/entry.js, an extensioned file that loads as an
 // ES module on every Node with ES modules. Also: the start-up cost stays proportional (a size ratio of the modules each path loads, never
-// a clock), and workflows/audit.workflow.js parses as the body of an async function.
+// a clock), and templates/audit.workflow.js parses as the body of an async function.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -39,11 +39,11 @@ test('the launcher turns a failed load into exit code 5 with one stderr line', (
 test('the SessionStart hook runs src/entry.js, not bin/plangraph', () => {
   const hook = JSON.parse(read('hooks/hooks.json')).hooks.SessionStart[0].hooks[0];
   assert.equal(hook.command, 'node');
-  assert.deepEqual(hook.args, ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'card', '--if-present', '--refresh']);
+  assert.deepEqual(hook.args, ['${CLAUDE_PLUGIN_ROOT}/src/entry.js', 'maintain', 'card', '--if-present', '--refresh', '--fast']);
 });
 
-test('workflows/audit.workflow.js parses as the body of an async function', () => {
-  const src = read('workflows/audit.workflow.js');
+test('templates/audit.workflow.js parses as the body of an async function', () => {
+  const src = read('templates/audit.workflow.js');
   const body = src.replace(/^export const meta/m, 'const meta');
   assert.notEqual(body, src, 'exactly one leading `export const meta` is replaced');
   assert.equal((src.match(/^export const meta/gm) ?? []).length, 1);
@@ -59,8 +59,7 @@ test('biome and tsc cover src/entry.js, and keep the workflow out', () => {
   assert.ok(biome.includes('src/**/*.js'), 'biome.json files.includes covers src/**/*.js (floor.js, entry.js)');
   for (const f of ['src/entry.js', 'src/floor.js']) assert.ok(tsc.includes(f), `tsconfig.json include lists ${f}`);
   for (const list of [biome, tsc]) assert.ok(!list.some((g) => g.startsWith('workflows') || g === '**/*.js'), 'the workflow stays out (top-level return, runtime globals)');
-  const knip = readJsonc('knip.json').entry;
-  for (const f of ['src/entry.js']) assert.ok(knip.includes(f), `knip entry ${f}`);
+  // src/entry.js needs no knip entry: knip reaches it through the hook command and bin/plangraph (a listed entry is reported as redundant)
 });
 
 test('src/entry.js maintain card --if-present --refresh on a pretended Node 20 exits 0, prints the one floor line and writes nothing', () => {

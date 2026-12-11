@@ -9,7 +9,11 @@ import { closedStatuses } from '../../lib/frozen.ts';
 import { EXIT } from '../errors.ts';
 import { derivedSprints } from './history-derive.ts';
 import { STALE_WARNING } from '../context.ts';
-import { CUR, MAX_DATA, capOf, dbFile, verbose, dataError, modelFromDb } from './shared.ts';
+import { CUR, MAX_DATA, capOf, dbFile, verbose, dataError, modelFromDb, usage } from './shared.ts';
+import { effectiveStatuses } from './done-source.ts';
+import { burnUpLine, growthSeries, readScope, scopeLine } from '../../lib/scope.ts';
+import { isoDay } from '../../lib/clock.ts';
+import { THROUGHPUT_HORIZON } from '../../lib/throughput.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import type { Dense } from './shared.ts';
@@ -28,30 +32,95 @@ function derivable(ctx: Ctx): number[] {
   try { return derivedSprints(ctx, undefined).facts.map((f) => f.sprint); } catch { return []; }
 }
 
-async function forecast(ctx: Ctx, args: Args<{ seed?: number }>): Promise<number> {
-  const F = await import('../../lib/forecast.ts');
+/** The `planned load` lines for the plain forecast (five or more sprints): the plan against the median of the finished sprints. */
+function loadAgainst(T: typeof import('../../lib/throughput.ts'), work: { points: number; firstSprint: number; lastSprint: number } | null, done: readonly number[], lastDone: number | null, p50: number | null): string[] {
+  if (!work || !done.length) return [];
+  const first = lastDone !== null ? lastDone + 1 : work.firstSprint;
+  return T.loadLines({ points: work.points, first, last: Math.max(first, work.lastSprint) }, T.paceOf(done, lastDone).median, `${done.length} finished sprint${done.length === 1 ? '' : 's'}`, p50, lastDone);
+}
+
+/** The measured scope growth per completed sprint (dated, ended before today) and the burn-up line; a damaged or absent snapshot file means no measurement. */
+export function scopeFacts(ctx: Ctx): { growth: number[]; burn: string } {
+  try {
+    const rows = readScope(ctx.dir), today = isoDay(ctx.now());
+    const windows = (ctx.db().all('SELECT n,"start" AS "start","end" AS "end" FROM sprint') as Array<{ n: number; start: unknown; end: unknown }>)
+      .filter((w): w is { n: number; start: string; end: string } => typeof w.start === 'string' && typeof w.end === 'string' && w.end < today);
+    return { growth: growthSeries(rows, windows), burn: burnUpLine(rows) };
+  } catch { return { growth: [], burn: burnUpLine([]) }; }
+}
+
+/** `forecast --by module`: the ETA of every module with open points (its own pace when it has enough finished sprints, else the project pace, and each line says which) and the project ETA as the slowest module. */
+export async function forecastByModuleView(ctx: Ctx, o: { seed?: number }): Promise<number> {
+  const [{ moduleForecastFacts }, { forecastByModule, MODULE_FULL_PERIODS, MODULE_MIN_PERIODS }] = await Promise.all([import('./progress-view.ts'), import('../../lib/module-forecast.ts')]);
+  const facts = moduleForecastFacts(ctx, o.seed ?? 1);
+  if (facts.problem === 'no-modules') { ctx.io.out('no modules: run plangraph ingest modules'); return 1; }
+  if (facts.problem === 'old-links') { ctx.io.out('module links are missing or older than modules.jsonl: run plangraph ingest modules'); return 1; }
+  const r = forecastByModule(facts.input), last = facts.input.lastDone, n1 = (x: number): string => String(Math.round(x * 10) / 10);
+  const k = (x: number | null): string => (x === null ? `>${THROUGHPUT_HORIZON}` : String(x)), at = (x: number | null): string => (last !== null && x !== null ? `S${last + x}` : '?');
+  const eta = (a: number | null, b: number | null, c: number | null): string => `P50 ${k(a)} | P85 ${k(b)} | P95 ${k(c)} sprints from now`;
+  const dated = (a: number | null, b: number | null, c: number | null): string => (last !== null ? ` (${at(a)} | ${at(b)} | ${at(c)})` : '');
+  ctx.io.out('FORECAST BY MODULE (project ETA = slowest module, not the sum)');
+  for (const m of r.modules) {
+    const head = `${m.module} [${m.basis} n=${m.n}] remaining ${n1(m.remaining)} pts`;
+    if (m.refused) { ctx.io.out(`${head}: REFUSED, no finished sprint to resample (plangraph ingest fetch, plangraph record history --write)`); continue; }
+    const pace = m.basis === 'PROJECT-PACE' ? ` at project pace (module history has ${m.n} finished period${m.n === 1 ? '' : 's'}, ${MODULE_MIN_PERIODS} needed)` : '';
+    const thin = m.basis === 'THIN' ? ` (thin: ${m.n} finished periods, ${MODULE_FULL_PERIODS} for a full estimate)` : '';
+    ctx.io.out(`${head}${pace}: ${eta(m.p50, m.p85, m.p95)}${dated(m.p50, m.p85, m.p95)}${thin}`);
+  }
+  const p = r.project;
+  if (!r.modules.length) ctx.io.out('nothing is open in any module');
+  else if (r.modules.every((m) => m.refused)) ctx.io.out('project: REFUSED, no module has a pace to resample');
+  else if (r.modules.every((m) => m.basis === 'PROJECT-PACE')) ctx.io.out(`project: ${eta(p.p50, p.p85, p.p95)}${dated(p.p50, p.p85, p.p95)}; every module runs at the project pace, so no module is slower than another`);
+  else ctx.io.out(`project: ${eta(p.p50, p.p85, p.p95)}, slowest module ${p.bottleneck}${dated(p.p50, p.p85, p.p95)}`);
+  if (facts.unmapped > 0) ctx.io.out(`not in any module: ${n1(facts.unmapped)} open pts (not part of the module ETAs above)`);
+  ctx.io.data?.({ modules: r.modules, project: p, lastDone: last, unmappedPts: facts.unmapped }, { next: [] });
+  return r.modules.length && r.modules.every((m) => m.refused) ? EXIT.REFUSED : 0;
+}
+
+async function forecast(ctx: Ctx, args: Args<{ seed?: number; velocity?: string }>): Promise<number> {
+  const F = await import('../../lib/forecast.ts'), T = await import('../../lib/throughput.ts');
   const rd = (n: string) => { const f = path.join(ctx.dir, n); return fs.existsSync(f) ? readCapped(f, MAX_DATA) : ''; };
   const H = F.parseHistory(rd('history.jsonl')), A = F.parseActuals(rd('actuals.jsonl'));
   for (const e of [...H.errors.map((x) => `history.jsonl ${x}`), ...A.errors.map((x) => `actuals.jsonl ${x}`)]) ctx.io.err(e);
-  const model = modelFromDb(ctx);
+  let given: [number, number] | null = null;
+  if (args.values.velocity !== undefined) { try { given = T.parseVelocity(args.values.velocity); } catch (e) { throw usage((e as Error).message); } }
+  const model = modelFromDb(ctx), cfg = ctx.config(), seed = args.values.seed ?? 1;
   if (!ctx.db().stale && !ctx.flags['if-present'] && openItemsNewer(ctx)) ctx.io.err(STALE_WARNING);
   const r = F.forecast({ history: H.records, actuals: A.rows, model, config: ctx.config(), seed: args.values.seed ?? 1, sprints: ctx.db().all('SELECT n,"end" AS "end" FROM sprint') as Array<{ n: number; end: unknown }> });
-  ctx.io.out(r.text);
+  const recs = F.assessHistory(H.records, cfg).records, done = recs.map((x) => x.done), lastDone = recs.length ? (recs[recs.length - 1] as { sprint: number }).sprint : null;
+  const thin = r.state === 'REFUSED' && r.reasons?.[0] === F.THIN_HISTORY, work = F.openWork(model);
   // History is never derived silently: when the tracker cache or the flow events know completed sprints history.jsonl lacks, say how to add them.
   const have = new Set(H.records.map((x) => x.sprint)), missing = derivable(ctx).filter((n) => !have.has(n));
-  if (missing.length) ctx.io.out(`${missing.length} completed sprint(s) can be derived: run plangraph record history --write (tracker sprints, flow done events; \`plangraph record history\` previews it)`);
+  const hint = () => { if (missing.length) ctx.io.out(`${missing.length} completed sprint(s) can be derived: run plangraph record history --write (tracker sprints, flow done events; \`plangraph record history\` previews it)`); };
+  if (r.state === 'REFUSED' && r.cause === 'loop') throw dataError('links contain a loop', 'run `plangraph check`'); // a loop is a data error (exit 2), as in forecast --risk, not a refusal
+  // A refusal that is not thin history (nothing placed, all done, no estimates, a loop) is not answered by a pace.
+  if (r.state === 'REFUSED' && !thin) { ctx.io.out(r.text); hint(); return EXIT.REFUSED; }
+  const flat = !thin && done.length >= 1 && new Set(done).size === 1; // five or more sprints that all delivered the same: the plan-graph model would show no spread at all
+  if (work && (given || (thin && done.length >= 1) || flat)) {
+    const pace = given ? T.paceFromRange(given[0], given[1]) : T.paceOf(done, lastDone);
+    const first = lastDone !== null ? lastDone + 1 : work.firstSprint;
+    const sc = scopeFacts(ctx), lines = T.throughputLines({ pace, remaining: work.points, seed, load: { points: work.points, first, last: Math.max(first, work.lastSprint) }, growth: sc.growth });
+    for (const l of lines) ctx.io.out(l);
+    if (!(lines[0] as string).startsWith('FORECAST [REFUSED')) { ctx.io.out(scopeLine(sc.growth)); ctx.io.out(sc.burn); }
+    hint();
+    return (lines[0] as string).startsWith('FORECAST [REFUSED') ? EXIT.REFUSED : 0; // sprints that delivered nothing give no pace to resample: a refusal, exit 4
+  }
+  ctx.io.out(r.text);
+  if (thin) ctx.io.out('no finished sprint is recorded: run plangraph record history --write to derive them from the tracker or flow events, or give a pace yourself: plangraph forecast --velocity LO,HI (points per sprint)');
+  else { for (const l of loadAgainst(T, work, done, lastDone, null)) ctx.io.out(l); if (r.state !== 'REFUSED') ctx.io.out(scopeFacts(ctx).burn); }
+  hint();
   if (r.state === 'REFUSED') return EXIT.REFUSED; // one rule for every refusal (thin history, nothing placed, all done, too few sizes): a refusal is not an answer, so exit 4 and ok:false
   if (verbose(args)) for (const w of H.warnings) ctx.io.out(`note: ${w}`);
   return 0;
 }
 
 // ---- risk simulation: owners fixed, people follow the plan, noisy ticket sizes, strict handoff rule ----
-function simulate(ctx: Ctx, args: Args<{ runs?: number; sigma?: number; limit?: number; seed?: number }>): number {
+async function simulate(ctx: Ctx, args: Args<{ runs?: number; sigma?: number; limit?: number; seed?: number }>): Promise<number> {
+  const F = await import('../../lib/forecast.ts'), HD = await import('../../lib/handoff.ts');
   const d = ctx.db(), cfg = ctx.config(), v = args.values, skip = new Set<unknown>(cfg.ignore_link_kinds || []), out = ctx.io.out;
-  const runs = v.runs ?? 500, sigma = v.sigma ?? 0.35; let seed = (v.seed ?? 1) >>> 0;
-  const rnd = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
-  const tickets = d.all('SELECT key,sp,jira_status,impl_status FROM ticket') as Array<{ key: string; sp: number | null; jira_status: unknown; impl_status: unknown }>; // the columns this SELECT names; sp may be NULL
+  const runs = v.runs ?? 500, hd = HD.handoffDelay(cfg), rnd = F.rng(v.seed ?? 1);
+  const actualsFile = path.join(ctx.dir, 'actuals.jsonl'), noise = F.riskNoise(F.parseActuals(fs.existsSync(actualsFile) ? readCapped(actualsFile, MAX_DATA) : '').rows, v.sigma);
+  const tickets = (d.all('SELECT key,sp,impl_status FROM ticket') as Array<{ key: string; sp: number | null; impl_status: unknown }>).map((r) => ({ ...r, jira_status: effectiveStatuses(ctx).get(r.key)?.status ?? '' })); // the columns this SELECT names; sp may be NULL
   const sp = new Map(tickets.map((r) => [r.key, r.sp]));
   // Only open work is simulated, as in plain forecast: a ticket the tracker closed (Done or config.closed_statuses) or an sp: task marked done is finished, not future work, and as a producer it is already satisfied.
   const closed = closedStatuses(cfg), finished = new Set(tickets.filter((r) => (typeof r.jira_status === 'string' && closed.has(r.jira_status)) || (r.key.startsWith('sp:') && r.impl_status === 'done')).map((r) => r.key));
@@ -74,14 +143,15 @@ function simulate(ctx: Ctx, args: Args<{ runs?: number; sigma?: number; limit?: 
   const planned = [...sch.values()].reduce((m, s) => Math.max(m, s.sprint), -Infinity), configured = cfg.end_sprint || 0;
   // One horizon: the later of the configured end and the last placed sprint, so a ticket placed past end_sprint is never beyond the limit it is judged by.
   const limit = v.limit ?? Math.max(configured, planned) + 2, past = configured ? [...sch.values()].filter((s) => s.sprint > configured).length : 0;
-  const once = (noise: boolean) => {
-    const used = (new Map() as Map<string, number>), at = (new Map() as Dense<string, number>); let last = 0; // at: producers come first in order
+  const once = (noisy: boolean) => {
+    const used = (new Map() as Map<string, number>), at = (new Map() as Dense<string, number>), fac = F.makeFactors(noise.par, rnd); let last = 0; // at: producers come first in order
     for (const k of order) {
       const o = sch.get(k).owner; let s = sch.get(k).sprint;
-      for (const p of prod.get(k)) { const q = at.get(p); s = Math.max(s, sch.get(p).owner === o ? q : q + 1); }
-      const size = noise ? sized(k) * Math.exp(sigma * gauss() - (sigma * sigma) / 2) : sized(k), cap = capOf(cfg, o); // every key in sch has a ticket (filtered above); a NULL sp takes the median size (the gate allows a few)
-      while ((used.get(`${o}|${s}`) || 0) > 0 && (used.get(`${o}|${s}`) || 0) + size > cap) s++;
-      used.set(`${o}|${s}`, (used.get(`${o}|${s}`) || 0) + size); at.set(k, s); if (s > last) last = s;
+      for (const p of prod.get(k)) { const q = at.get(p); s = Math.max(s, sch.get(p).owner === o ? q : q + hd); }
+      const base = sized(k), cap = capOf(cfg, o), mu = typeof noise.par.mu === 'number' ? noise.par.mu : (noise.par.mu[F.sizeClass(base)] as number), e = noisy ? noise.par.se * F.normal(rnd) : 0; // every key in sch has a ticket (filtered above); a NULL sp takes the median size (the gate allows a few)
+      const size = (sprint: number): number => (noisy ? base * Math.exp(mu + fac.person(o) + fac.sprint(sprint) + e) : base); // the person and sprint factors are shared by every ticket of that person or sprint
+      while ((used.get(`${o}|${s}`) || 0) > 0 && (used.get(`${o}|${s}`) || 0) + size(s) > cap) s++;
+      used.set(`${o}|${s}`, (used.get(`${o}|${s}`) || 0) + size(s)); at.set(k, s); if (s > last) last = s;
     }
     return last;
   };
@@ -91,14 +161,14 @@ function simulate(ctx: Ctx, args: Args<{ runs?: number; sigma?: number; limit?: 
   const ends = Array.from({ length: runs }, () => once(true)).sort((a, b) => a - b), pct = (p: number) => ends[Math.min(runs - 1, Math.floor((p / 100) * runs))];
   const prob = (n: number) => `${((ends.filter((e) => e <= n).length / runs) * 100).toFixed(0)}%`;
   out(`baseline with exact sizes: ends sprint ${base} (planned ${planned}) ${base <= planned ? '[reproduces the plan]' : '[WARNING: baseline later than the plan; the model is stricter than the plan]'}`);
-  out(`${runs} runs, lognormal noise sigma ${sigma} on ticket size (an assumption, not a measurement; mean-preserving):`);
+  out(`${runs} runs, ${noise.label}:`);
   out(`end sprint P50 ${pct(50)} | P80 ${pct(80)} | P90 ${pct(90)} | P95 ${pct(95)} | worst ${ends[runs - 1]}`);
   out(`probability of finishing by sprint ${planned}: ${prob(planned)} | by ${planned + 1}: ${prob(planned + 1)} | by the limit ${limit}: ${prob(limit)}`);
   return 0;
 }
 
 export const commands: CommandMap = {
-  forecast: { run: forecast, positionals: [0, 0], options: { seed: { type: 'integer' } }, summary: 'honest delivery forecast from history.jsonl (and actuals.jsonl); refuses on thin history' },
+  forecast: { run: forecast, positionals: [0, 0], options: { seed: { type: 'integer' }, velocity: { type: 'string' } }, summary: 'honest delivery forecast from history.jsonl (and actuals.jsonl); refuses on thin history' },
   simulate: {
     run: simulate, positionals: [0, 0], summary: 'risk: Monte Carlo of the plan with noisy ticket sizes',
     options: { runs: { type: 'integer', min: 1, max: 100000 }, sigma: { type: 'number', min: 0, max: 5 }, limit: { type: 'integer', min: 0, max: 100000 }, seed: { type: 'integer' } },

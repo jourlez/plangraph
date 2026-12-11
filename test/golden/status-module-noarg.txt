@@ -1,0 +1,6 @@
+$ plangraph status --module
+exit: 2
+--- stdout
+--- stderr
+error: --module needs a module id (mod:web, or a unique ending such as web)
+try: plangraph explain status

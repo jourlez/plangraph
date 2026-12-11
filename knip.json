@@ -3,7 +3,6 @@
   "entry": [
     "bin/plangraph",
     "src/cli.ts",
-    "src/entry.js",
     "mcp/plangraph-mcp.ts",
     "scripts/*.ts",
     "evals/*.ts",
@@ -13,13 +12,9 @@
     "test/types-fixtures/*-bad.ts",
     "test/**/*.assure.ts"
   ],
-  "ignore": [
-    // the frozen runtime of a released version (scripts/freeze-release.ts): run by the mixed-version tests, never imported
-    "test/fixtures/release-*/**"
-  ],
   "ignoreFiles": [
     // a template for the Claude Code Workflow tool, run by that tool and never imported by the plugin
-    "workflows/audit.workflow.js"
+    "templates/audit.workflow.js"
   ],
   "ignoreBinaries": [
     // the plangraph shim test/consent-jql-quotes.test.ts writes into a temp PATH directory to run the consent hook the way Claude Code does

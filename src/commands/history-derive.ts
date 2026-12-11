@@ -1,6 +1,6 @@
 // plangraph record history: derive history.jsonl rows (the forecast's input) for COMPLETED sprints from what the plan can prove: the fetched tracker
 // sprints (story points per closed sprint) and the `flow done` events (a task counts in the sprint whose dates hold its done day). lib/sprint-history.ts
-// holds the rules. A row says planned (end-of-sprint scope) and done, with its source; scope added during a sprint is not known, so no `added` is written.
+// holds the rules. A row says planned (end-of-sprint scope) and done, with its source; `added` is written only where two daily scope snapshots (cache/scope.jsonl) bracket the sprint.
 // An existing row of a sprint is kept unless --overwrite; rows of other sprints are never touched. Dry run unless --write. Nothing is invented: a sprint
 // with no story points gives no row, and the forecast still decides from n (completed sprints) whether it may answer.
 import fs from 'node:fs';
@@ -8,7 +8,10 @@ import path from 'node:path';
 import { closedStatuses } from '../../lib/frozen.ts';
 import { readCapped } from '../../lib/jsonl.ts';
 import { isoDay } from '../../lib/clock.ts';
-import { flowSprints, trackerSprints } from '../../lib/sprint-history.ts';
+import { syncSprintRows } from './sprint-rows.ts';
+import { committedOf } from './review.ts';
+import { flowSprints, trackerSprints, withAdded } from '../../lib/sprint-history.ts';
+import { addedBySprint, readScope } from '../../lib/scope.ts';
 import type { HistorySource, SprintFact } from '../../lib/sprint-history.ts';
 import { readEvents } from '../../lib/store2/batches.ts';
 import { taskFacts } from '../../lib/flow/rtm.ts';
@@ -47,7 +50,10 @@ export function derivedSprints(ctx: Ctx, from: HistorySource | undefined, only?:
   for (const n of clashed) found.delete(n);
   const all = [...found.values()].sort((a, b) => a.sprint - b.sprint);
   const skipped = [...all.filter((f) => !(f.planned > 0)).map((f) => ({ sprint: f.sprint, why: 'no story points' })), ...idle.filter((n) => !clashed.has(n)).map((sprint) => ({ sprint, why: 'no task was closed with flow done in it' })), ...clash].sort((a, b) => a.sprint - b.sprint);
-  return { facts: all.filter((f) => f.planned > 0), skipped, notes };
+  let rows: Array<{ n: number; start: unknown; end: unknown }> = [];
+  try { rows = ctx.db().all('SELECT n,"start" AS "start","end" AS "end" FROM sprint') as typeof rows; } catch { /* no index: the tracker rows need no sprint windows, only the scope snapshots do */ }
+  const windows = rows.filter((w): w is { n: number; start: string; end: string } => typeof w.start === 'string' && typeof w.end === 'string');
+  return { facts: withAdded(all.filter((f) => f.planned > 0), addedBySprint(readScope(ctx.dir), windows)), skipped, notes };
 }
 
 /** The line of a history.jsonl file naming a sprint, or null (a line that is not a record is left where it is). */
@@ -66,22 +72,25 @@ function recordHistory(ctx: Ctx, args: Args<{ write?: boolean; overwrite?: boole
     const file = path.join(ctx.dir, FILE);
     precheckTargets(ctx, [file]);
     const { facts, skipped, notes } = derivedSprints(ctx, v.from as HistorySource | undefined, ids.length ? new Set(ids) : undefined);
+    const sr = syncSprintRows(ctx, Boolean(v.write)); if (sr) out(sr.line);
     for (const k of skipped) out(`S${k.sprint}: skipped, ${k.why}`);
     if (!facts.length) { out('no completed sprint to derive: run plangraph ingest fetch, or close tasks with plangraph flow done (flow events need sprints with start and end dates)'); for (const n of notes) out(n); return 1; }
     const lines = (fs.existsSync(file) ? readCapped(file, MAX_DATA) : '').split('\n').filter((l) => l.trim() !== ''), at = new Map<number, number>();
     lines.forEach((l, i) => { const n = sprintOf(l); if (n !== null) at.set(n, i); });
     const fresh: string[] = [];
-    let written = 0;
+    let written = 0, committedAny = false;
     for (const f of facts) {
-      const row = JSON.stringify({ sprint: f.sprint, planned: round(f.planned), done: round(f.done), source: f.source }), mine = at.get(f.sprint);
+      const c = committedOf(ctx, f.sprint), row = JSON.stringify({ sprint: f.sprint, planned: round(f.planned), done: round(f.done), source: f.source, ...(f.added !== null ? { added: round(Math.max(0, f.added)) } : {}), ...(c !== null ? { committed: round(c) } : {}) }), mine = at.get(f.sprint);
+      if (c !== null) committedAny = true;
       const why = `${f.source}${f.doneUnsized ? `; ${f.doneUnsized} done ticket${f.doneUnsized === 1 ? '' : 's'} without points` : ''}`;
       if (mine !== undefined && !v.overwrite) { out(`S${f.sprint}: kept your row (stored ${storedOf(lines[mine] as string)}; --overwrite would write planned ${round(f.planned)}, done ${round(f.done)})`); continue; }
-      out(`S${f.sprint}: planned ${round(f.planned)}, done ${round(f.done)} (${why})`);
+      out(`S${f.sprint}: planned ${round(f.planned)}, done ${round(f.done)}${c !== null ? `, committed ${round(c)}` : ''} (${why})`);
       if (mine !== undefined) lines[mine] = row; else fresh.push(row);
       written++;
     }
     for (const n of notes) out(n);
-    out('planned is the scope the sprint ended with and added is not known (no `added` is written): derived rows understate carry-over and scope growth');
+    out(facts.some((f) => f.added === null) ? 'planned is the scope the sprint ended with; added is written only where two daily scope snapshots (plangraph ingest fetch) bracket the sprint: the other rows understate carry-over and scope growth' : 'planned is the scope the sprint ended with; added is the net scope change between two daily scope snapshots');
+    if (committedAny) out('committed is what the last schedule version on or before the sprint start placed in it; a sprint with no such version has none');
     if (!written) { out('nothing to write'); return 0; }
     if (!v.write) { out(`dry run: nothing written; add --write to write ${written} row(s) to ${FILE}`); return 0; }
     const next = [...lines, ...fresh].map((l) => ({ l, n: sprintOf(l) })).sort((a, b) => (a.n ?? -Infinity) - (b.n ?? -Infinity)); // by sprint; a line that is not a record stays first

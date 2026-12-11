@@ -376,3 +376,31 @@ test('a committed uv or python3.13 found through an empty, `.` or relative PATH 
     assert.deepEqual(fs.readdirSync(marks), [], `PATH ${shown}: a committed command ran`);
   }
 });
+
+// A sandbox (Claude Code's) can deny writes to ~/.cache/uv: uv then fails before it can sync or find an interpreter, and the launcher said "no Python
+// 3.10-3.14 found" although one was installed. When the default uv cache cannot be written and the caller set no UV_CACHE_DIR, the launcher points
+// uv at a private directory under TMPDIR (owned by the user, mode 700). A writable cache, or a UV_CACHE_DIR the caller chose, is left alone.
+function uvCacheRun(opts: { cacheWritable: boolean; callerCache?: string }) {
+  const bin = tmp('sl-cbin-'), home = tmp('sl-chome-'), tmpd = tmp('sl-ctmp-'), log = path.join(tmp('sl-clog-'), 'calls.log');
+  const py = path.join(bin, 'fakepy');
+  fs.writeFileSync(py, `#!/bin/sh\necho "solver cache=\${UV_CACHE_DIR-unset}" >> ${JSON.stringify(log)}\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'uv'), `#!/bin/sh\nif [ "$1" = python ]; then echo ${JSON.stringify(py)}; fi\nexit 0\n`, { mode: 0o755 });
+  const cache = path.join(home, '.cache', 'uv'); fs.mkdirSync(cache, { recursive: true });
+  if (!opts.cacheWritable) fs.chmodSync(cache, 0o500); // a denied write, as the sandbox does
+  const env: Record<string, string> = { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TMPDIR: tmpd };
+  if (opts.callerCache) env.UV_CACHE_DIR = opts.callerCache;
+  const r = spawnSync(RUN, ['--in', 'x.json'], { cwd: tmp('sl-ccwd-'), env, encoding: 'utf8', timeout: 60000 });
+  fs.chmodSync(cache, 0o700);
+  return { r, tmpd, line: fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim() : '' };
+}
+test('uv path: an unwritable default uv cache moves to a private directory under TMPDIR', { skip: process.platform === 'win32' || process.getuid?.() === 0 ? 'POSIX sh launcher, not root' : false }, () => {
+  const x = uvCacheRun({ cacheWritable: false });
+  assert.equal(x.r.status, 0, x.r.stderr);
+  const dir = `${x.tmpd}/plangraph-uv-${process.getuid?.()}`;
+  assert.equal(x.line, `solver cache=${dir}`);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+});
+test('uv path: a writable uv cache, or one the caller chose, is left alone', { skip: process.platform === 'win32' ? 'POSIX sh launcher' : false }, () => {
+  assert.equal(uvCacheRun({ cacheWritable: true }).line, 'solver cache=unset');
+  assert.equal(uvCacheRun({ cacheWritable: false, callerCache: '/somewhere/else' }).line, 'solver cache=/somewhere/else');
+});

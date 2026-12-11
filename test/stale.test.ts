@@ -251,13 +251,13 @@ test('unavailable inputs are "not checked", not "changed": no jira/link deps mea
   assert.deepEqual(keysOf(computeStale(m, rows, d, { ref: 'REF' })), ['T-4']);
   const rows2 = refsUpdate(m, rows, d2, { ref: 'REF' }, ['T-4']).rows; assert.equal(rows2.find((r: WorldRow) => r.key === 'T-4').jira_updated, rows.find((r: WorldRow) => r.key === 'T-4').jira_updated, 'unavailable input keeps the old record');
 });
-test('legacy rows (no rules, no fp_prods, no fp_links) are stale when those inputs are in play (safe direction)', () => {
+test('rows (no rules, no fp_prods, no fp_links) are stale when those inputs are in play (safe direction)', () => {
   const w = chainWorld(), d = depsOf(w), m = model(w), good = refsUpdate(m, w.rows, d, { ref: 'REF' }, w.keys).rows;
-  const legacy = good.map((r: Record<string, unknown>) => { const { fp_prods, fp_links, rules, ...x } = r; return x; });
+  const bare = good.map((r: Record<string, unknown>) => { const { fp_prods, fp_links, rules, ...x } = r; return x; });
   const d2 = { ...d, linkSet: () => null };
-  assert.deepEqual(keysOf(computeStale(m, legacy, d2, { ref: 'REF' })), ['T-2', 'T-3'], 'consumers lack recorded producer digests; producers and loners are fine');
-  assert.equal(computeStale(m, legacy, d2, { ref: 'REF', rulesVersion: 1 }).stale.length, 4, 'unrecorded rules version invalidates');
-  assert.equal(computeStale(m, legacy, d, { ref: 'REF' }).stale.length, 4, 'unrecorded link fingerprint invalidates once links are tracked');
+  assert.deepEqual(keysOf(computeStale(m, bare, d2, { ref: 'REF' })), ['T-2', 'T-3'], 'consumers lack recorded producer digests; producers and loners are fine');
+  assert.equal(computeStale(m, bare, d2, { ref: 'REF', rulesVersion: 1 }).stale.length, 4, 'unrecorded rules version invalidates');
+  assert.equal(computeStale(m, bare, d, { ref: 'REF' }).stale.length, 4, 'unrecorded link fingerprint invalidates once links are tracked');
 });
 test('full re-audit escape hatch: opts.full lists every audited ticket with reason full', () => {
   const w = chainWorld(), d = depsOf(w), m = model(w), rows = refsUpdate(m, w.rows, d, optsOf(w), w.keys).rows;

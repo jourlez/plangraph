@@ -40,7 +40,7 @@ const globToRegex = (g: string): RegExp => new RegExp(`^${g.replace(/[.+^${}()|[
 export const included = (include: string[], file: string): boolean => include.some((i) => i === file || globToRegex(i).test(file));
 /** The problems of the tracked plain-JavaScript sources: only the plugin's own (src/floor.js, src/entry.js, mcp/entry.js, mcp/below-floor.js) may be in a tsconfig include. */
 export function checkJsSources(tracked: string[], includes: Record<string, string[]>): string[] {
-  const out: string[] = [], want = ['mcp/below-floor.js', 'mcp/entry.js', 'src/entry.js', 'src/floor.js', 'workflows/audit.workflow.js'];
+  const out: string[] = [], want = ['mcp/below-floor.js', 'mcp/entry.js', 'src/entry.js', 'src/floor.js', 'templates/audit.workflow.js'];
   if (tracked.slice().sort().join() !== want.join()) out.push(`tracked .js files must be ${want.join(', ')}; found ${tracked.join(', ')}`);
   for (const [name, inc] of Object.entries(includes)) for (const f of tracked) {
     const should = JS_SRC.includes(f);
@@ -77,10 +77,10 @@ test('checkConfig fails when each setting is mutated', () => {
 });
 
 test('checkJsSources fails on an extra tracked .js, a missing floor.js or a workflow in an include', () => {
-  const tracked = [...JS_SRC, 'workflows/audit.workflow.js'];
+  const tracked = [...JS_SRC, 'templates/audit.workflow.js'];
   assert.deepEqual(checkJsSources(tracked, { a: ['**/*.ts', ...JS_SRC] }), []);
   assert.equal(checkJsSources([...tracked, 'lib/x.js'], { a: JS_SRC }).length, 1);
   assert.deepEqual(checkJsSources(tracked, { a: ['**/*.ts', 'src/floor.js'] }), ['a: src/entry.js must be in the include', 'a: mcp/entry.js must be in the include', 'a: mcp/below-floor.js must be in the include']);
-  assert.deepEqual(checkJsSources(tracked, { a: [...JS_SRC, 'workflows/*.js'] }), ['a: workflows/audit.workflow.js must not be in the include']);
-  assert.deepEqual(checkJsSources(tracked, { a: [...JS_SRC, '**/*.js'] }), ['a: workflows/audit.workflow.js must not be in the include']);
+  assert.deepEqual(checkJsSources(tracked, { a: [...JS_SRC, 'templates/*.js'] }), ['a: templates/audit.workflow.js must not be in the include']);
+  assert.deepEqual(checkJsSources(tracked, { a: [...JS_SRC, '**/*.js'] }), ['a: templates/audit.workflow.js must not be in the include']);
 });

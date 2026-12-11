@@ -1,0 +1,5 @@
+$ plangraph check --drift --code
+exit: 0
+--- stdout
+code drift: 0 done without code, 0 merged but open, 0 pull requests without a key
+--- stderr

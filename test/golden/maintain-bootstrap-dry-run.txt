@@ -1,0 +1,5 @@
+$ plangraph maintain bootstrap --dry-run
+exit: 0
+--- stdout
+would refresh when changed
+--- stderr

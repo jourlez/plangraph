@@ -2,5 +2,5 @@ $ plangraph maintain build
 exit: 2
 --- stdout
 --- stderr
-error: no plan directory
+error: no graph directory
 try: plangraph setup init

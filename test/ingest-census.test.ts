@@ -28,7 +28,7 @@ test('each role from a synthetic path', () => {
   roleIs('package.json', 'config'); roleIs('ci.yml', 'config'); roleIs('a/b.toml', 'config'); roleIs('.env.example', 'config'); roleIs('package-lock.json', 'config'); roleIs('Cargo.lock', 'config');
   roleIs('dist/app.js', 'generated'); roleIs('app.js.map', 'generated'); roleIs('coverage/lcov.info', 'generated');
   roleIs('node_modules/x/index.js', 'vendored'); roleIs('vendor/x/a.go', 'vendored'); roleIs('.claude/skills/other/SKILL.md', 'vendored'); roleIs('web/app.min.js', 'vendored');
-  roleIs('legacy/brief.pdf', 'source'); roleIs('legacy/brief.docx', 'source');
+  roleIs('archive/brief.pdf', 'source'); roleIs('archive/brief.docx', 'source');
   roleIs('.plangraph/nodes/ticket/ab/t-1~ab12.pg', 'graph'); roleIs('.plangraph/config.json', 'graph'); roleIs('docs/plangraph/roadmap.md', 'generated'); roleIs('docs/plangraph-notes.md', 'doc'); roleIs('sub/.plangraph/x.json', 'config');
   roleIs('data/blob.bin', 'other'); roleIs('Makefile.in', 'other');
   assert.deepEqual([...new Set(['spec', 'plan', 'register', 'decision', 'errata', 'rule', 'doc', 'code', 'test', 'config', 'generated', 'vendored', 'source', 'graph', 'other'])].sort(), [...ROLES].sort());
@@ -218,7 +218,8 @@ test('check says nothing about the census until one exists, then fails only when
   assert.equal(r.run('ingest', 'census').status, 0);
   const ok = r.run('check'); assert.equal(ok.status, 0, ok.stdout);
   assert.ok(!ok.stdout.includes('CENSUS_UNACCOUNTED'));
-  assert.match(ok.stdout, /^census: files no criterion, task or decision names: .*code 1/m, 'the per-role information line');
+  const okV = r.run('check', '-v');
+  assert.match(okV.stdout, /^census: files no criterion, task or decision names: .*code 1/m, 'the per-role information line');
   // a census with an unaccounted row (the reader failure itself is covered below): check fails with the code
   const j = JSON.parse(fs.readFileSync(cache(r.root), 'utf8')); j.rows.push({ path: 'lost.txt', bytes: 1, role: 'unaccounted', mined: false, why: 'cannot be read: EACCES', mentionedBy: { criteria: 0, tasks: 0, decisions: 0 } });
   fs.writeFileSync(cache(r.root), JSON.stringify(j));
@@ -255,24 +256,24 @@ test('outside a git repository the command says so', () => {
 });
 
 // ---- check: unreadable and stale census ----
-test('check fails on a damaged census cache and on a file added or removed after the census', () => {
+test('check reports a file added or removed after the census as a note (exit 0) and fails on a damaged census cache', () => {
   const r = populated();
   assert.equal(r.run('ingest', 'census').status, 0);
   assert.equal(r.run('check').status, 0);
   r.put('lib/added-later.ts', 'export {};\n');
-  const added = r.run('check'); assert.equal(added.status, 1, added.stdout); assert.match(added.stdout, /^CENSUS_STALE 1 new and 0 removed path\(s\)/m);
+  const added = r.run('check'); assert.equal(added.status, 0, added.stdout); assert.match(added.stdout, /^CENSUS_STALE 1 new and 0 removed path\(s\)/m);
   fs.rmSync(path.join(r.root, 'notes', 'untracked.md')); fs.rmSync(path.join(r.root, 'lib', 'added-later.ts'));
-  const gone = r.run('check'); assert.equal(gone.status, 1, gone.stdout); assert.match(gone.stdout, /^CENSUS_STALE 0 new and 1 removed/m);
+  const gone = r.run('check'); assert.equal(gone.status, 0, gone.stdout); assert.match(gone.stdout, /^CENSUS_STALE 0 new and 1 removed/m);
   assert.equal(r.run('ingest', 'census').status, 0); assert.equal(r.run('check').status, 0);
   fs.writeFileSync(cache(r.root), '{ not json');
   const bad = r.run('check'); assert.equal(bad.status, 1, bad.stdout); assert.match(bad.stdout, /^CENSUS_UNREADABLE /m);
 });
 
-test('a stale census prints the scheduled line first and the census line after it, exit 1', () => {
+test('a stale census prints the scheduled line first and the census line after it, exit 0', () => {
   const r = populated();
   assert.equal(r.run('ingest', 'census').status, 0);
   r.put('lib/added-later.ts', 'export {};\n');
-  const c = r.run('check'); assert.equal(c.status, 1, c.stdout);
+  const c = r.run('check'); assert.equal(c.status, 0, c.stdout);
   const lines = c.stdout.split('\n').filter(Boolean);
   assert.match(lines[0] ?? '', /^scheduled /, c.stdout);
   const stale = lines.findIndex((l) => /^CENSUS_STALE /.test(l));
@@ -330,7 +331,7 @@ test('a directory replaced by a symlink out of the repository is not followed: i
   assert.match(c.stdout, /^unaccounted: 1$/m);
   assert.equal(r.run('check').status, 1);
 });
-test('a plan directory that is a symlink out of the repository gets no cache written through it', () => {
+test('a graph directory that is a symlink out of the repository gets no cache written through it', () => {
   const r = populated();
   const outside = path.join(path.dirname(r.root), 'outside-plan'); fs.mkdirSync(path.join(outside, 'cache'), { recursive: true });
   fs.cpSync(path.join(r.root, '.plangraph'), outside, { recursive: true });

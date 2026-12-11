@@ -1,5 +1,5 @@
 // 2.7.1 lane 3, items 5c, 6a, 6b, 6c, 6d (each through the real command line, isolated env):
-//  5c a retired 1.x command name answers where it went (exit 2), from one table; no retired name is a registered command;
+//  5c an unknown command name is the single unknown-command error (exit 2) with a did-you-mean;
 //  6a flow next --by WHO lists only that person's ready tasks, --limit defaults to 20 with an `omitted K, raise --limit` line;
 //  6b maintain build counts flow evidence next to the evidence rows of the index;
 //  6c ingest plan prints the ledger part of its line only with -v or a named --ledger;
@@ -11,9 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
-import { retiredCommand } from '../src/errors.ts';
 import { epicLabel } from '../lib/render.ts';
-import { registry } from '../src/registry.ts';
 
 const HERE = import.meta.dirname, BRAIN = path.join(HERE, '../bin/plangraph');
 let BASE = '', n = 0;
@@ -33,26 +31,13 @@ function project(files: Record<string, readonly object[]>): string {
   return d;
 }
 
-test('5c: chain and neighbors answer where they went, exit 2, through the real command line; explain says renamed and shows the new home', () => {
+test('5c: an unknown name is one unknown-command error, exit 2, with did-you-mean for a near name', () => {
   const d = path.join(BASE, 'empty'); fs.mkdirSync(d);
-  for (const [cmd, text] of [['chain', 'chain is part of ticket: plangraph ticket KEY'], ['neighbors', 'neighbors is part of graph: plangraph graph KEY']] as const) {
-    const r = run(d, [cmd, 'sp:p/1']);
-    assert.equal(r.status, 2, r.stdout + r.stderr);
-    assert.ok(r.stderr.includes(`error: ${text}`), r.stderr);
-    assert.ok(!/unknown command/.test(r.stderr), r.stderr);
-    const e = run(d, ['explain', cmd]); // explain does not refuse a retired name: it explains the command that replaced it (test/retired-try-line.test.ts)
-    assert.equal(e.status, 0, e.stderr); assert.ok(e.stdout.startsWith(`renamed: ${text}\n`), e.stdout);
-  }
-  const other = run(d, ['chian']); // a near name that is not retired keeps the did-you-mean path
-  assert.equal(other.status, 2); assert.match(other.stderr, /unknown command chian/);
-});
-
-test('5c: the table holds no registered command, and answers null for any other name', () => {
-  for (const name of ['chain', 'neighbors', 'ready', 'context', 'map', 'blockers', 'findings', 'sprint', 'person', 'rules', 'verify', 'stale', 'simulate', 'whatif', 'sync']) {
-    assert.equal(registry.has(name), false, `${name} is registered, so it cannot be retired`);
-    assert.match(retiredCommand(name) ?? '', new RegExp(`^${name} (is part of|is now) .*plangraph `));
-  }
-  for (const name of ['status', 'ticket', 'graph', 'constructor', '__proto__', 'toString', '', undefined, 3]) assert.equal(retiredCommand(name), null, String(name));
+  const r = run(d, ['chain', 'sp:p/1']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /error: unknown command chain/);
+  const other = run(d, ['statuss']);
+  assert.equal(other.status, 2); assert.match(other.stderr, /unknown command statuss; did you mean status\?/);
 });
 
 const MANY = (k: number) => ({

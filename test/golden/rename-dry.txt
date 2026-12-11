@@ -1,0 +1,5 @@
+$ plangraph record rename T-1 T-100 --dry-run
+exit: 0
+--- stdout
+would rename T-1 -> T-100: 1 ticket, 6 node files, 1 schedule rows, 0 events
+--- stderr

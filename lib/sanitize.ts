@@ -29,28 +29,36 @@ export function sanitizeText(s: unknown, { max = 2000 }: { max?: number } = {}):
   }
   return t;
 }
-// `<untrusted`, `</untrusted`, `< / UNTRUSTED` ... become `<\untrusted` (a backslash after the `<`), so no fence tag can be forged.
-// Linear: one character class in the lookahead, no nested or adjacent quantifiers (`<\s*\/?\s*` was quadratic on `<` + spaces).
-const TAG = /<(?=[\s\/]*untrusted)/gi;
-export const neutralizeTags = (s: string): string => s.replace(TAG, '<\\');
-export function fence(label: string, text: unknown, { src = '', nonce = '', max = 2000 }: { src?: string; nonce?: string; max?: number } = {}): string {
+// `<untrusted`, `</untrusted`, `< / UNTRUSTED`, the fullwidth and entity spellings of the same (`＜/untrusted＞`, `&lt;/untrusted`, `&#60;untrusted`) become `<\untrusted`
+// (a backslash after the `<`), so no fence tag can be forged by text that a reader normalizes or decodes. NFKC is applied only when it reveals a tag the text did not
+// show, so text without a tag is never rewritten. Linear: one alternation of fixed strings and one character class, no nested or adjacent quantifiers.
+/** The nonce of every fence this process prints: random, so the text inside a fence cannot know it (a content hash can be computed by the author of the text). */
+export const FENCE_NONCE: string = crypto.randomBytes(4).toString('hex');
+const LT = '(?:<|&lt;?|&#0{0,8}60;?|&#x0{0,8}3c;?)', SLASH = '(?:\\/|&sol;?|&#0{0,8}47;?|&#x0{0,8}2f;?)';
+const TAG = new RegExp(`${LT}(?=(?:\\s|${SLASH})*untrusted)`, 'gi');
+export function neutralizeTags(s: string): string {
+  const n = s.normalize('NFKC');
+  if (n !== s && (n.match(TAG) ?? []).length > (s.match(TAG) ?? []).length) return n.replace(TAG, '<\\'); // normalizing revealed a tag
+  return s.replace(TAG, '<\\');
+}
+export function fence(label: string, text: unknown, { src = '', nonce = '', max = 2000, stable = false }: { src?: string; nonce?: string; max?: number; stable?: boolean } = {}): string {
   const body = neutralizeTags(sanitizeText(text, { max }));
   const a = (v: unknown) => String(v).replace(/[^\w:.\/@-]/g, '_');
-  return `<untrusted src="${a(src || label)}" n="${a(nonce)}" len="${body.length}">\n${body}\n</untrusted>`;
+  return `<untrusted src="${a(src || label)}" n="${a(stable ? nonce : FENCE_NONCE)}" len="${body.length}">\n${body}\n</untrusted>`;
 }
 // One printed line for a string that came from a file another tool or repo controls: sanitized, every whitespace run (newlines
 // included) collapsed to one space, angle brackets replaced by "?" (no tag can be forged), capped with the visible marker.
 // Idempotent. Use it on every such piece before interpolating it into an output line.
 export function oneLine(s: unknown, max: number = 100): string {
-  const t = sanitizeText(sanitizeText(s, { max: Infinity }).replace(/\s+/g, ' ').trim().replace(/[<>]/g, '?'), { max });
+  const t = sanitizeText(sanitizeText(s, { max: Infinity }).replace(/\s+/g, ' ').trim().replace(TAG, '?').replace(/[<>＜＞﹤﹥]/g, '?'), { max });
   return t;
 }
 // A compact single-line fence for a short piece of free text inside one printed line: `<untrusted n="HASH">text</untrusted>`. The text goes
 // through oneLine (one line, every `<` and `>` replaced by `?`, so it cannot close the fence or open another), double quotes become single
-// quotes, and the nonce is a hash of the exact text shown, so a forged fence inside the text cannot carry a matching nonce either.
-export function fenceInline(text: unknown, max: number = 60): string {
+// quotes, and the nonce is FENCE_NONCE (random, one per process; a generated document passes a stable one of its own, so two builds give the same bytes), so a forged fence inside the text cannot carry a matching nonce either.
+export function fenceInline(text: unknown, max: number = 60, nonce: string = FENCE_NONCE): string {
   const body = oneLine(text, max).replaceAll('"', "'");
-  return `<untrusted n="${crypto.createHash('sha256').update(body).digest('hex').slice(0, 8)}">${body}</untrusted>`;
+  return `<untrusted n="${nonce}">${body}</untrusted>`;
 }
 
 // A short identifier from a tracker or a plan (a person, a status, a file name) shown on a line of ours. One or two words that were not cut stay as they are
@@ -71,17 +79,17 @@ export function ident(s: unknown, max: number = 60): string {
 // sanitizer cannot close a fence early or open a fake one. Ours, recognized structurally and left byte for byte:
 //  - a fence() block: an opener line exactly `<untrusted src=".." n=".." len="N">`, then exactly N characters of body, then a line
 //    `</untrusted>` (body lines keep fence()'s own neutralization; any tag left in them is neutralized too);
-//  - a fenceInline() piece: `<untrusted n="H">body</untrusted>` with no angle bracket in body and H the sha256 prefix of body.
+//  - a fenceInline() piece: `<untrusted n="H">body</untrusted>` with no angle bracket in body and H this process's FENCE_NONCE.
 // Line forging is closed one level up: ctx.io.out takes exactly one line (src/cli.ts makeCollector refuses any line break in tests and
 // collapses it to a space in production) and multi-line output goes through ctx.io.outBlock, so a raw newline in a value cannot start a
 // line of ours; test/hostile-fuzz.test.ts runs every command over a plan whose every free-text field carries a line injection.
 const FENCE_OPEN = /^<untrusted src="[\w:.\/@-]*" n="[\w:.\/@-]*" len="(\d{1,9})">$/;
 const INLINE = /<untrusted n="([0-9a-f]{8})">([^<>\n]*)<\/untrusted>/g;
 function guardLine(line: string): string {
-  if (!line.includes('<')) return line;
+  if (!/[<&]|[^\u0000-\u007f]/.test(line)) return line; // plain ASCII with no `<` and no `&` holds no tag in any spelling
   let out = '', last = 0;
   for (const m of line.matchAll(INLINE)) {
-    if (crypto.createHash('sha256').update(m[2] as string).digest('hex').slice(0, 8) !== m[1]) continue; // group 2 ([^<>\n]*) is not optional
+    if (m[1] !== FENCE_NONCE) continue; // an inline fence is ours only with this process's nonce
     out += neutralizeTags(line.slice(last, m.index)) + m[0]; last = (m.index as number) + m[0].length; // matchAll results always carry an index
   }
   return out + neutralizeTags(line.slice(last));

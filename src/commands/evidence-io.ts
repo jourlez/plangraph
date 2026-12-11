@@ -2,7 +2,7 @@
 // shell string), reads them confined to the repository (a directory replaced by a symlink out of the tree is never followed), and finds the files
 // of the commits that mention a ticket key. Repository text and ticket keys are untrusted: a key is passed to git only when it is key-shaped.
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { gitBytes } from '../../lib/gitsafe.ts';
 import { listFiles, repoFs, cachePaths } from './census-io.ts';
 import { EVIDENCE_MAX_BYTES } from '../../lib/ingest/evidence.ts';
 import type { RepoFile } from '../../lib/ingest/evidence-repo.ts';
@@ -45,7 +45,7 @@ export function commitFilesForKeys(root: string, wanted: ReadonlySet<string>): {
   const byKey = new Map<string, string[]>();
   if (!wanted.size) return { byKey, cut: null };
   let out: string;
-  try { out = execFileSync('git', ['-C', root, 'log', '--no-merges', `--max-count=${INFERRED_COMMITS}`, '--format=%x1e%H%x1f%B%x1f', '--name-only', '-z'], { encoding: 'utf8', maxBuffer: 1 << 28, timeout: GIT_LOG_MS, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }); }
+  try { out = gitBytes(root, ['log', '--no-merges', `--max-count=${INFERRED_COMMITS}`, '--format=%x1e%H%x1f%B%x1f', '--name-only', '-z'], { timeoutMs: GIT_LOG_MS, stderr: 'ignore' }).toString('utf8'); }
   catch { return { byKey, cut: 'git log failed or took longer than the time allowed' }; }
   const sets = new Map<string, Set<string>>();
   let commits = 0;

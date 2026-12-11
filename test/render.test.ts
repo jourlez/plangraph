@@ -3,7 +3,7 @@
 // (test/contract.test.ts runs the real CLI). The card has no clock input at all (Task 14: cache-stable, identity = source fingerprint).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { estTokens, bound, envelope, table, budget, clean, outputMode, renderCard, CARD_BUDGET, CARD_STALE } from '../lib/render.ts';
+import { estTokens, bound, envelope, budget, clean, outputMode, renderCard, CARD_BUDGET, CARD_STALE } from '../lib/render.ts';
 import { buildModel } from '../lib/model.ts';
 import { genPlan } from './fixtures/gen.ts';
 
@@ -33,14 +33,6 @@ test('envelope v2: stable short keys in a fixed order, compact JSON, snapshot', 
   assert.equal(envelope('x', [], { ok: false, exit: 1 }), '{"v":2,"cmd":"x","ok":false,"exit":1,"data":[],"fresh":null,"next":[]}');
   assert.deepEqual(Object.keys(JSON.parse(envelope('x', 1))), ['v', 'cmd', 'ok', 'exit', 'data', 'fresh', 'next']);
   assert.ok(!/\s(?=[:,{}"\[])|: |, /.test(envelope('x', { a: 1, b: [1, 2] })), 'no pretty-printing whitespace');
-});
-
-test('table: pipe text, header, no padding, escaping, no trailing spaces', () => {
-  const rows = [{ k: 'T-1', o: 'Ana', n: 3 }, { k: 'T-2', o: 'a|b', n: null }, { k: 'T-3', o: 'x\ny', n: '' }];
-  assert.equal(table(rows, ['k', 'o', 'n']), 'k|o|n\nT-1|Ana|3\nT-2|a/b|\nT-3|x y|');
-  assert.equal(table([], ['k']), 'k');
-  assert.equal(table(rows, ['k'], { header: false }), 'T-1\nT-2\nT-3');
-  assert.ok(!/ $/m.test(table([{ a: 'x ' }], ['a'])));
 });
 
 test('budget: never exceeds, marker, counts', () => {
@@ -93,7 +85,7 @@ test('renderCard: small plan content', () => {
   assert.ok(/last sprint \d+/i.test(out) || /S\d+/.test(out));
   assert.ok(/missing_ac 2/.test(out));
   assert.ok(!/stale|\?|built|ago/.test(out), 'no stale count placeholder, no age');
-  assert.equal(out.split('\n').at(-1), 'plan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl', 'the command menu lives in plangraph explain; the card steers to plangraph');
+  assert.equal(out.split('\n').at(-1), 'graph questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl', 'the command menu lives in plangraph explain; the card steers to plangraph');
   assert.ok(!/ $/m.test(out) && !/\u001b/.test(out));
   assert.equal(renderCard(m, meta), out, 'deterministic');
 });
@@ -136,7 +128,7 @@ test('renderCard: custom budget drops lowest priority first, keeps freshness and
   p.tickets.forEach((t, i) => { t.verdict = i % 3 ? 'READY' : 'NEEDS_A'; });
   const m = buildModel({ ...p, findings: [{ key: 'T-1', kind: 'low_prio_kind', text: '' }] });
   const full = renderCard(m, meta, { maxTokens: 250 });
-  assert.ok(/low_prio_kind/.test(full) && full.includes('plan questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl'));
+  assert.ok(/low_prio_kind/.test(full) && full.includes('graph questions: use plangraph (ticket, status, try, check); do not read .plangraph/*.jsonl'));
   const lines = (s: string) => s.split('\n');
   let prev = full;
   for (const max of [120, 80, 55, 40, 30, 22]) {
@@ -203,4 +195,14 @@ test('renderCard: a frozen-only cell is never over cap, the same rule as plangra
   assert.ok(/over cap: none/.test(renderCard(frozen, meta)), 'sprint 1 is frozen history: its load binds nobody');
   const free = buildModel({ tickets, schedule, config: { caps: { default: 10 } } });
   assert.ok(/Ana S1 \+6/.test(renderCard(free, meta)), 'the same load with free tickets is over cap');
+});
+
+test('renderCard: the work line says what can start now, and is absent when the caller gives no counts', () => {
+  const p = genPlan({ n: 30, people: 3, seed: 3, cap: 12 });
+  const m = buildModel({ ...p });
+  const out = renderCard(m, { ...meta, work: { done: 4, ready: 12, waiting: 9 } });
+  assert.ok(tok(out) <= CARD_BUDGET);
+  assert.match(out, /\nwork: 4 done, 12 can start now, 9 cannot start yet\n/);
+  assert.doesNotMatch(renderCard(m, meta), /work:/);
+  assert.doesNotMatch(renderCard(m, { ...meta, work: { done: 'x', ready: -1 } }), /work:/, 'garbage counts print nothing');
 });

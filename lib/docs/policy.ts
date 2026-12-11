@@ -95,7 +95,7 @@ export function scanDocs(text: string, policy: DataPolicy, known: Known = {}): V
 export function knownOf(model: Model, extras: Extras): Known {
   const names = new Set<string>();
   for (const p of model.sched.values()) if (p.owner) names.add(p.owner);
-  for (const t of model.tickets.values()) if (t.v2_owner) names.add(t.v2_owner);
+  for (const t of model.tickets.values()) if (t.owner) names.add(t.owner);
   const keys = new Set(model.tickets.keys()), textKeys = new Map<string, string>();
   for (const t of [...model.tickets.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))) if (typeof t.summary === 'string' && !keys.has(t.summary) && !keys.has(`sp:${t.summary}`) && !textKeys.has(t.summary)) textKeys.set(t.summary, t.key);
   const texts = [...model.tickets.values()].map((t) => t.summary).filter((s): s is string => typeof s === 'string' && !keys.has(s) && !keys.has(`sp:${s}`));

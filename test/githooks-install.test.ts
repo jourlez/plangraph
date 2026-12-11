@@ -86,3 +86,13 @@ test('the CI template carries the required steps', () => {
   for (const needle of ['fetch-depth: 0', 'plangraph maintain build', 'plangraph check', 'plangraph docs build --commit-ready', 'schedule:', 'plangraph maintain refresh', 'commit_out', 'plangraph maintain compact --ci', 'default_branch']) assert.ok(y.includes(needle), needle);
   assert.ok(!/https?:\/\//.test(y.replace(/^\s*#.*$/gm, '')), 'no URL or host in the template (D24)');
 });
+
+test('each automatic script runs docs build --auto --quiet after the refresh line, both guarded by || true, and still ends with exit 0', () => {
+  for (const n of ['post-merge', 'post-checkout', 'post-rewrite', 'post-commit']) {
+    const t = fs.readFileSync(path.join(PLUGIN, 'templates/githooks', n), 'utf8').split('\n');
+    const a = t.findIndex((l) => l.includes('maintain refresh --fast --quiet')), b = t.findIndex((l) => l.includes('docs build --auto --quiet'));
+    assert.ok(a >= 0 && b > a, `${n}: the docs step comes after the refresh step`);
+    assert.ok(t[a]?.trimEnd().endsWith('|| true') && t[b]?.trimEnd().endsWith('|| true'), `${n}: both guarded`);
+    assert.equal(t.filter(Boolean).at(-1), 'exit 0');
+  }
+});

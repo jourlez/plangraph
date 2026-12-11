@@ -3,7 +3,7 @@
 // owners, finding kinds, dates) goes through oneLine (sanitized, one line, angle brackets removed) and is then escaped for the target
 // format, so a ticket cannot forge markup, an <untrusted> fence or a terminal escape. The HTML carries no script, no event handler and
 // no external resource (a Content-Security-Policy meta forbids them as well). Publishing and sharing are not done here.
-import { capOf } from './model.ts';
+import { capacityFor } from './capacity.ts';
 import { frozenTest } from './frozen.ts';
 import { oneLine, UNTRUSTED_NOTICE } from './sanitize.ts';
 // The definition of ready is lib/ready.ts (shared with `plangraph ticket` and `plangraph status --blockers`): "Can start today" is its ready set, so a
@@ -48,7 +48,7 @@ function sprintLoad(model: Model): LoadCell[] {
     const id = `${s.sprint}\t${s.owner}`, c = cells.get(id) || { sprint: s.sprint, owner: s.owner, sp: 0, n: 0, free: false };
     c.sp += num(t.sp); c.n++; if (num(t.sp) > 0 && !frozen(k)) c.free = true; cells.set(id, c);
   }
-  return [...cells.values()].map(({ free, ...c }) => ({ ...c, cap: capOf(model.config, c.owner), over: free && c.sp > capOf(model.config, c.owner) })).sort((a, b) => a.sprint - b.sprint || cmp(a.owner, b.owner));
+  return [...cells.values()].map(({ free, ...c }) => ({ ...c, cap: capacityFor(c.owner, c.sprint, model.capacity ?? [], model.config), over: free && c.sp > capacityFor(c.owner, c.sprint, model.capacity ?? [], model.config) })).sort((a, b) => a.sprint - b.sprint || cmp(a.owner, b.owner));
 }
 
 function perPerson(model: Model, ready: readonly string[]): PersonRow[] {

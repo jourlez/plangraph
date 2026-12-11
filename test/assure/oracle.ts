@@ -175,11 +175,11 @@ export function personsOf(inst: Instance, extra: string[] = []): Set<string> {
 }
 
 // ---- ready oracle (CONTRACT `plangraph ticket`, docs/OPENITEMS.md, FORMAT section 6) ----
-// A ticket may start now when: (1) it is not already done: an sp: task whose impl_status is done, or a Jira ticket whose status (the snapshot's when
+// A ticket may start now when: (1) it is not already done: an sp: task whose impl_status is done, or any ticket whose status (the snapshot's when
 // the snapshot names it, else its jira_status) is Done or in config.closed_statuses (wave B: a closed ticket is "DONE", never "ready to start");
 // (2) its verdict is empty or READY; (3) no finding of it is open (a finding is closed by an open-items row {key, kind, status:'done'});
 // (4) no open-items row for it is open (status other than 'done'); (5) every producer over a live link that is a known ticket is done:
-// an sp: producer (whatever the consumer is) is done when its impl_status is 'done'; any other producer when its status (the snapshot's
+// an sp: producer (whatever the consumer is) is done when its impl_status is 'done' or its status is closed; any other producer when its status (the snapshot's
 // when the snapshot names it, else the ticket's jira_status) is 'Done' or in config.closed_statuses. A producer that is not a ticket
 // (dangling) does not block, and a done producer never blocks, wherever it sits.
 export function oracleReady(inst: ReadyInstance, items: OItem[] = [], snapshot: OSnapshot | null = null): Set<string> {
@@ -189,7 +189,7 @@ export function oracleReady(inst: ReadyInstance, items: OItem[] = [], snapshot: 
   const sp = (k: string): boolean => String(k).startsWith('sp:');
   for (const t of inst.tickets) {
     if (sp(t.key) && t.impl_status === 'done') continue;
-    if (!sp(t.key)) { const own = snapshot && has(snapshot, t.key) ? snapshot[t.key]?.status : t.jira_status; if (own === 'Done' || (inst.config?.closed_statuses || []).includes(own as string)) continue; }
+    { const own = snapshot && has(snapshot, t.key) ? snapshot[t.key]?.status : t.jira_status; if (own === 'Done' || (inst.config?.closed_statuses || []).includes(own as string)) continue; }
     if (t.verdict && t.verdict !== 'READY') continue;
     if ((inst.findings || []).some((f) => f.key === t.key && !closed.has(JSON.stringify([f.key, f.kind])))) continue;
     if (items.some((i) => i.key === t.key && i.status !== 'done')) continue;
@@ -197,7 +197,7 @@ export function oracleReady(inst: ReadyInstance, items: OItem[] = [], snapshot: 
     for (const e of liveEdges(inst)) {
       if (e.consumer !== t.key || !tk.has(e.producer)) continue;
       const p = tk.get(e.producer) as OTicket; // tk.has(e.producer) held above
-      if (sp(p.key)) { if (p.impl_status !== 'done') ok = false; continue; }
+      if (sp(p.key) && p.impl_status === 'done') continue;
       const st = snapshot && has(snapshot, p.key) ? snapshot[p.key]?.status : p.jira_status;
       if (st !== 'Done' && !(inst.config?.closed_statuses || []).includes(st as string)) ok = false;
     }
@@ -217,7 +217,7 @@ export function oracleReadyScope(inst: ReadyInstance, items: OItem[], snapshot: 
   const sp = (k: string): boolean => String(k).startsWith('sp:');
   const statusOf = (t: OTicket): string | undefined => (snapshot && has(snapshot, t.key) ? snapshot[t.key]?.status : t.jira_status);
   const closedList = ['Done', ...((inst.config && inst.config.closed_statuses) || [])];
-  const isDone = (t: OTicket): boolean => (sp(t.key) ? t.impl_status === 'done' : closedList.includes(statusOf(t) as string));
+  const isDone = (t: OTicket): boolean => (sp(t.key) && t.impl_status === 'done') || closedList.includes(statusOf(t) as string);
   const shut = new Set(items.filter((i) => i.status === 'done').map((i) => JSON.stringify([i.key, i.kind])));
   const ready = oracleReady(inst, items, snapshot);
   const out: ReadyScope = { keys: [], ready: [], done: [], notReady: [], waiting: [], openItems: [], verdict: [] };
@@ -234,7 +234,7 @@ export function oracleReadyScope(inst: ReadyInstance, items: OItem[], snapshot: 
     const waits = liveEdges(inst).some((e) => {
       if (e.consumer !== t.key || !tk.has(e.producer)) return false;
       const q = tk.get(e.producer) as OTicket; // tk.has(e.producer) held above
-      if (sp(q.key)) return q.impl_status !== 'done';
+      if (sp(q.key) && q.impl_status === 'done') return false;
       return !closedList.includes(statusOf(q) as string);
     });
     if (waits) out.waiting.push(t.key);

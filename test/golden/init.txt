@@ -7,6 +7,7 @@ suggested lines for this repo's CLAUDE.md (printed only, nothing written):
 ## Plan questions
 Use `plangraph` for plan questions (ticket, status, try, check); do not read .plangraph/*.jsonl or the index.
 Run `plangraph explain` for the full command list.
+to write the steer into AGENTS.md, run `plangraph setup init --agents`
 --- stderr
 --- file .plangraph/config.json
 {
@@ -19,7 +20,7 @@ Run `plangraph explain` for the full command list.
   "min_per_sprint": {},
   "minimize_load_of": "",
   "default_ref": "HEAD",
-  "brain_rules_version": 1,
+  "rules_version": 1,
   "closed_statuses": [
     "Done"
   ],

@@ -49,7 +49,7 @@ test('every test that authors the old layout goes through the plan-dir helpers o
   for (const f of fs.readdirSync(HERE).filter((x) => x.endsWith('.test.ts') && x !== self).sort()) {
     const t = fs.readFileSync(path.join(HERE, f), 'utf8');
     if (!OLD.test(t)) continue;
-    const n = [/\b(adoptPlanDir|readPlanFile|writePlanFile|putFile|writePlanDir)\(/.test(t), TEXT_ONLY.includes(f)].filter(Boolean).length;
+    const n = [/\b(adoptPlanDir|readPlanFile|writePlanFile|putFile|writePlanDir|makeWorld)\(/.test(t), TEXT_ONLY.includes(f)].filter(Boolean).length;
     if (n !== 1) bad.push(`${f}: ${n === 0 ? 'neither goes through the plan-dir helpers nor is listed text-only' : 'uses the helpers and is also listed text-only'}`);
   }
   assert.deepEqual(bad, []);

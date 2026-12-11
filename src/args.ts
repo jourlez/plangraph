@@ -54,7 +54,8 @@ export function parse(spec: { options?: Record<string, OptionSpec>; positionals?
   const values: Record<string, unknown> = Object.create(null);
   for (const [k, v] of Object.entries(parsed.values)) {
     const o = defs[k] as OptionSpec; // strict parseArgs returns only options named in cfg, whose keys defs shares
-    values[k] = o.type === 'integer' || o.type === 'number' ? (Array.isArray(v) ? v.map((x) => toNumber(k, x, o)) : toNumber(k, v, o)) : v;
+    const conv = (x: unknown): unknown => (typeof x === 'string' && o.words?.includes(x) ? x : toNumber(k, x, o));
+    values[k] = o.type === 'integer' || o.type === 'number' ? (Array.isArray(v) ? v.map(conv) : conv(v)) : v;
   }
   const [min, max] = (spec.positionals ?? [0, Infinity]) as readonly [number, number], n = parsed.positionals.length; // the only caller (src/cli.ts) passes Command.positionals, which defineCommand freezes as exactly [min, max]
   if (n < min || n > max) {

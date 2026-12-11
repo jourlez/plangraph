@@ -91,14 +91,14 @@
     "min_reader": 1
    },
    {
-    "(error)": "FormatError",
-    "message": "unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
-    "code": "PRE_1_0"
+    "version": 1,
+    "min_reader": 1,
+    "status": "ok"
    },
    {
-    "(error)": "FormatError",
-    "message": "unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
-    "code": "PRE_1_0"
+    "version": 1,
+    "min_reader": 1,
+    "status": "ok"
    }
   ],
   [
@@ -109,14 +109,14 @@
     "x": 1
    },
    {
-    "(error)": "FormatError",
-    "message": "unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
-    "code": "PRE_1_0"
+    "version": 1,
+    "min_reader": 0,
+    "status": "ok"
    },
    {
-    "(error)": "FormatError",
-    "message": "unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
-    "code": "PRE_1_0"
+    "version": 1,
+    "min_reader": 0,
+    "status": "ok"
    }
   ],
   [
@@ -338,14 +338,14 @@
     "min_reader": 1
    },
    {
-    "(error)": "FormatError",
-    "message": "unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
-    "code": "PRE_1_0"
+    "version": 1,
+    "min_reader": 1,
+    "status": "ok"
    },
    {
-    "(error)": "FormatError",
-    "message": "unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
-    "code": "PRE_1_0"
+    "version": 1,
+    "min_reader": 1,
+    "status": "ok"
    }
   ],
   [
@@ -415,8 +415,8 @@
     "epic",
     "sp",
     "jira_status",
-    "v2_owner",
-    "v2_sprint",
+    "owner",
+    "sprint",
     "verdict",
     "verdict_source",
     "first_verdict",
@@ -550,7 +550,7 @@
   ]
  ],
  "order-open-items": "{\"key\":\"A\",\"kind\":\"k\",\"status\":\"open\",\"due_sprint\":1,\"owner\":\"x\",\"text\":\"t\"}",
- "order-tickets": "{\"key\":\"A\",\"summary\":\"s\",\"epic\":\"E\",\"sp\":3,\"jira_status\":\"Done\",\"v2_owner\":\"Ana\",\"v2_sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\",\"impl_status\":\"done\",\"aa\":2,\"zz\":1}",
+ "order-tickets": "{\"key\":\"A\",\"summary\":\"s\",\"epic\":\"E\",\"sp\":3,\"jira_status\":\"Done\",\"owner\":\"Ana\",\"sprint\":2,\"verdict\":\"READY\",\"verdict_source\":\"audit\",\"first_verdict\":\"READY\",\"impl_status\":\"done\",\"aa\":2,\"zz\":1}",
  "parse-default-name": {
   "(error)": "IngestError",
   "message": "input:1: invalid JSON at column 1"

@@ -290,7 +290,7 @@ test('card line of a v1-only directory: a present graph file changes only its di
   assert.equal(old.status, 0, old.stderr);
   assert.deepEqual([now.status, now.stdout, now.stderr], [0, old.stdout, old.stderr], 'identical bytes without a graph file');
   assert.match(now.stdout, /^plangraph: 12 tickets, last sprint \d+, \d+ violations @[0-9a-f]{8}\n$/);
-  const digest = (s: string) => s.replace(/@[0-9a-f]{8}\n$/, '');
+  const digest = (s: string) => s.replace(/@[0-9a-f]{8}\n$/, '').replace(/ \(ends \d{4}-\d{2}-\d{2}\)/, ''); // a dated sprints.jsonl row adds the end date to the line (Task 11)
   const seen = new Set([now.stdout]);
   for (const f of GRAPH_FILES) {
     const b = path.join(d, '.plangraph');

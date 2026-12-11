@@ -70,8 +70,8 @@ test('an unknown key exits 1', () => {
   const r = run(P, ['graph', 'T-404']); assert.equal(r.status, 1); assert.match(r.stdout, /not in the graph/);
 });
 
-test('an ambiguous key without --type exits 2 naming the types; --type picks one', () => {
-  let r = run(P, ['graph', 'sp:p']); assert.equal(r.status, 2); assert.match(r.stderr, /epic/); assert.match(r.stderr, /ticket/);
+test('a key that names a ticket and an epic is the ticket; --type picks the epic', () => {
+  let r = run(P, ['graph', 'sp:p']); assert.equal(r.status, 0, r.stderr); assert.doesNotMatch(r.stderr, /several types/);
   r = run(P, ['graph', 'sp:p', '--type', 'epic', '--reverse', '--rel', 'belongs_to']);
   assert.equal(r.status, 0, r.stderr); assert.deepEqual(lines(r), ['1 belongs_to sp:p/1 ticket']);
 });

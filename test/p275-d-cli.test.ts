@@ -96,12 +96,11 @@ test('a double claim names who cannot claim and who holds the task (no "claimed 
   assert.doesNotMatch(msg, /at now/);
 });
 
-test('flow link, the one flow writer that changes index sources, says the index is stale; a repeat (unchanged) does not', async () => {
+test('flow link prints no STALE line itself: the shell refreshes the index after a text write', async () => {
   const f = started();
   const { commands: link } = await import('../src/commands/flow-link.ts');
   assert.equal(await run(f, link, 'flow link', ['T-1', 'jira', 'X-1']), 0);
-  assert.match(f.err.join('\n'), /^STALE: the text files changed since the index was built; run `plangraph maintain build`$/m);
-  f.err.length = 0;
+  assert.equal(f.err.length, 0);
   assert.equal(await run(f, link, 'flow link', ['T-1', 'jira', 'X-1']), 0);
   assert.equal(f.err.length, 0);
 });

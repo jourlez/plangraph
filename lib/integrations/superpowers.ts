@@ -1249,6 +1249,28 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   return out;
 }
 
+/** The key slug `parsePlan` gives a plan file of that path. @throws SpIngestError when the file name cannot be a key. */
+export function planSlugOf(planPath: string): string {
+  const full = path.posix.basename(String(planPath).replace(/\\/g, '/')).replace(/\.md$/i, '');
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(full) || full.includes('..')) throw fail(`plan file name cannot be used as a key: ${oneLine(full, 60)}`);
+  return planSlug(full);
+}
+const titleKey = (s: unknown): string => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+/** The stored plan epic whose tasks the new plan probably renames (the rule of Task 13): at least 3 tasks, the new epic not stored, 80 percent of the task titles found among the old epic's, and the old plan file gone. */
+export function findRenamedPlan(plan: { slug: string; tasks: ReadonlyArray<{ title: string }> }, tickets: ReadonlyArray<Record<string, unknown>>, oldPlanGone: (epic: string) => boolean): { epic: string; matched: number; total: number } | null {
+  const total = plan.tasks.length, mine = `sp:${plan.slug}`;
+  if (total < 3 || tickets.some((t) => t.key === mine)) return null;
+  const byEpic = new Map<string, Set<string>>();
+  for (const t of tickets) { const k = String(t.key), i = k.indexOf('/'); if (!k.startsWith('sp:') || i < 0) continue; const e = k.slice(0, i); const s = byEpic.get(e) ?? new Set<string>(); s.add(titleKey(t.summary)); byEpic.set(e, s); }
+  let best: { epic: string; matched: number; total: number } | null = null;
+  for (const [epic, titles] of [...byEpic].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+    if (epic === mine || !oldPlanGone(epic)) continue;
+    const matched = plan.tasks.filter((t) => titles.has(titleKey(t.title))).length;
+    if (matched * 5 >= total * 4 && (!best || matched > best.matched)) best = { epic, matched, total };
+  }
+  return best;
+}
+
 // ---------- ledger layouts by release ----------
 // Verified against the release sources of the superpowers repository (scripts/sdd-workspace, executing-plans/scripts/task-done and the
 // SDD skill text at each tag, read with `git show <tag>:<path>`): exact versions only; anything else is reported as not verified.

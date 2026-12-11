@@ -1,6 +1,6 @@
 {
   "name": "plangraph",
-  "version": "2.10.4",
+  "version": "2.12.0",
   "description": "Planning memory for AI coding agents: a dependency graph in git text, safe reassignment, provable schedules, token-minimal answers.",
   "type": "module",
   "private": true,
@@ -16,10 +16,11 @@
   },
   "scripts": {
     "test": "node --test $(node scripts/ci-tests.ts nontiming) && node --test --test-concurrency=1 $(node scripts/ci-tests.ts timing)",
+    "test:slow": "CI_SLOW=1 node --test --test-concurrency=1 $(node scripts/ci-tests.ts slow)",
     "smoke": "bash test/smoke.sh",
     "bench": "node test/bench-tokens.ts",
     "validate:plugin": "node test/validate-plugin.ts",
-    "validate": "npm run lint:check && npm run typecheck && npm run test:coverage && npm run assure && npm run validate:plugin && npm run knip && npm run lint:sh && npm audit --audit-level=high",
+    "validate": "npm run lint:check && npm run typecheck && npm run test:coverage && npm run test:slow && npm run assure && npm run validate:plugin && npm run knip && npm run lint:sh && npm audit --audit-level=high",
     "test:coverage": "node scripts/test-coverage.ts",
     "test:watch": "node --test --watch \"test/*.test.{mjs,ts}\"",
     "mutate": "node scripts/mutate.ts",
@@ -36,7 +37,6 @@
     "bulletproof:check": "npm run lint:check && npm run typecheck && npm run test",
     "knip": "knip",
     "lint:sh": "node scripts/lint-sh.ts",
-    "compat": "node scripts/compat-check.ts",
     "prepare": "lefthook install"
   },
   "devDependencies": {

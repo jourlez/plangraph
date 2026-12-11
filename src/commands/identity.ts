@@ -5,7 +5,6 @@ import { oneLine } from '../../lib/sanitize.ts';
 import { resolve, proposeIdentities, matchIdentity, deriveGroups, pairByActivity } from '../../lib/identity.ts';
 import { readGitPeople, readGitActivity } from '../../lib/history/people.ts';
 import { openStore } from '../../lib/planstore.ts';
-import { PlangraphError } from '../errors.ts';
 import { fenceBlock, needBrain, usage, identityMapOf } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -16,7 +15,6 @@ const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof
 /** Observed assignees of the obs cache: one entry per distinct `<sys>:<assignee>`, sorted, and the assignee ref of each ticket key. */
 function observed(ctx: Ctx, sys: string | undefined): { list: { ref: string; display: string }[]; keys: Map<string, string> } {
   const db = ctx.db();
-  if (db.older) throw new PlangraphError('STALE', 'the index was built by an older plangraph', { hint: 'run `plangraph maintain build`' });
   const seen = new Map<string, string>(), keys = new Map<string, string>();
   for (const r of db.all('SELECT sys, xid, fields FROM obs') as { sys: string; xid?: unknown; fields: unknown }[]) {
     if (sys !== undefined && r.sys !== sys && !r.sys.startsWith(`${sys}:`)) continue;

@@ -32,7 +32,7 @@ test('the Python mirror (bin/plangraph-solve prepare) and lib/frozen.ts agree on
     let n = 0;
     for (const sp of [false, true]) for (const st of [undefined, 'To Do', 'In Progress', 'Done', 'Closed']) for (const impl of [undefined, 'todo', 'done'] as const) for (const s of [1, 2, 3]) for (const fz of [false, true]) { // literal statuses (ImplStatus)
       const key = `${sp ? 'sp:p/' : 'K-'}${String(++n).padStart(3, '0')}`;
-      tickets.push({ key, sp: 1, v2_owner: 'Ana', v2_sprint: s, ...(st ? { jira_status: st } : {}), ...(impl ? { impl_status: impl } : {}) });
+      tickets.push({ key, sp: 1, owner: 'Ana', sprint: s, ...(st ? { jira_status: st } : {}), ...(impl ? { impl_status: impl } : {}) });
       cur[key] = ['Ana', s]; if (fz) freeze.push(key);
     }
     const keys = tickets.map((t) => t.key), edges: Array<[string, string, string]> = [];

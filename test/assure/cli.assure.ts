@@ -64,7 +64,7 @@ export async function assureCli(lvl: Level): Promise<{ strata: number; instances
       if (show(env.data.violations) !== show(lib) || env.data.total !== lib.length || v.code !== (lib.length ? 1 : 0)) fail('verify CLI differs from the library', { rows, cli: env.data, lib });
       const m = /strict-rule violations (\d+) \| person-sprints over cap (\d+) \| loop-free (true|false)/.exec(c.out);
       if (!m) fail('check output not recognized', { out: c.out });
-      const [hv, ov, lf] = [+m[1], +m[2], m[3] === 'true'], up = +(/ \| unplaced (\d+) \(plangraph check --independent lists them\)$/.exec(c.out)?.[1] ?? 0);
+      const [hv, ov, lf] = [+m[1], +m[2], m[3] === 'true'], up = +(/ \| unplaced (\d+) \(plangraph check --independent lists them\)$/m.exec(c.out)?.[1] ?? 0);
       const n = (code: string): number => lib.filter((x) => x.code === code).length;
       if (up !== n('UNPLACED')) fail('check unplaced differs from verify UNPLACED', { rows, check: c.out, lib });
       const exact = [...inst.sched].every(([k, p]) => inst.tickets.some((t) => t.key === k) && validPlacement(p)) && inst.tickets.every((t) => validPlacement(inst.sched.get(t.key)));

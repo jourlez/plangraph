@@ -4,7 +4,21 @@
       {
         "matcher": "startup|resume|clear|compact|fork",
         "hooks": [
-          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/src/entry.js", "maintain", "card", "--if-present", "--refresh"], "timeout": 10 }
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/src/entry.js", "maintain", "card", "--if-present", "--refresh", "--fast"], "timeout": 10 }
+        ]
+      },
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/src/entry.js", "maintain", "bootstrap", "--hook-json", "SessionStart"], "async": true, "timeout": 120 }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "matcher": "general-purpose|Explore|Plan",
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/src/entry.js", "maintain", "card", "--if-present", "--hook-json", "SubagentStart"], "timeout": 5 }
         ]
       }
     ],
@@ -12,14 +26,29 @@
       {
         "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit",
         "hooks": [
-          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/src/entry.js", "maintain", "consent-hook"], "timeout": 5 }
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/src/entry.js", "maintain", "consent-hook"], "timeout": 5, "onFailure": "block" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "if": "Bash(git *)", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/src/entry.js", "maintain", "hook"], "async": true, "timeout": 30 }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          { "type": "command", "if": "Edit(**/.plangraph/**)", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/src/entry.js", "maintain", "hook"], "async": true, "timeout": 30 }
         ]
       }
     ],
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/src/entry.js", "maintain", "hook"], "timeout": 5 }
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/src/entry.js", "maintain", "hook"], "timeout": 5 },
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/src/entry.js", "maintain", "refresh", "--fast", "--quiet", "--if-changed"], "async": true, "timeout": 30 }
         ]
       }
     ]

@@ -13,13 +13,13 @@ So erasure is two jobs: remove the data from the current tree (this tool helps),
 
 ## What the tool can do: `eraseNode`
 
-`eraseNode(root, kind, id)` in `lib/store2/nodes.ts` computes an erase plan and changes nothing. `root` is the plan directory. It returns:
+`eraseNode(root, kind, id)` in `lib/store2/nodes.ts` computes an erase plan and changes nothing. `root` is the graph directory. It returns:
 
 - `files`: the node file of that id, if there is one;
 - `links`: every other node whose `links` or `xrefs` point at the id (file and relation);
 - `events`: every line of a `.jsonl` file under `events/`, `runs/` and `schedules/` that contains the id as a JSON string (file and line number).
 
-Run it from a checkout of the plugin, naming your plan directory:
+Run it from a checkout of the plugin, naming your graph directory:
 
 ```bash
 node --input-type=module -e "
@@ -29,7 +29,7 @@ console.log(JSON.stringify(eraseNode('.plangraph', 'person', 'Ana'), null, 2));"
 
 There is no `plangraph` command around it yet; it is a library function with a test (`test/store2-nodes.test.ts`). It is read-only, so running it is safe.
 
-What it does not find: a name that sits in the value of a field of another node (for example the `v2_owner` of a ticket is a person's name, not a link), a name inside free text (a note, a summary, a requirement), or anything in `cache/`. Find those with a plain search of the working tree:
+What it does not find: a name that sits in the value of a field of another node (for example the `owner` of a ticket is a person's name, not a link), a name inside free text (a note, a summary, a requirement), or anything in `cache/`. Find those with a plain search of the working tree:
 
 ```bash
 git grep -n -i -- 'the person' -- .plangraph docs
@@ -63,7 +63,7 @@ Step 5 does not touch earlier commits. If the data must also leave history:
 - **Force-push** the rewritten branches and tags, then ask the hosting service to purge cached views and unreachable objects (a fork, a pull request ref or a cached commit page can still serve the old data until it does). Anyone who already cloned or forked keeps a copy: a rewrite reduces exposure, it does not recall data.
 - **Verify** on a fresh clone with `git log -S'the string' --all` and a search of `git rev-list --all`'s objects. Do this after the rewrite and again after the hosting service has purged.
 - **Plan for the alternative**: if the repository is not yet public, or the data is small, publishing a fresh-history repository and keeping the old one private (see [docs/LAUNCH.md](LAUNCH.md)) is simpler than rewriting.
-- Authors in commit metadata are not plan data. A person's name or email in `git log` stays in history until the rewrite; `.mailmap` hides it only in views that honor it.
+- Authors in commit metadata are not graph data. A person's name or email in `git log` stays in history until the rewrite; `.mailmap` hides it only in views that honor it.
 
 ## What is verified
 

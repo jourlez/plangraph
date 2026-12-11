@@ -2,7 +2,7 @@ $ plangraph status --open
 exit: 0
 --- stdout
 open items: 6 (due S1: 5)
-<untrusted src="open-items" n="6e75d179" len="217">
+<untrusted src="open-items" n="<N>" len="217">
 - T-12 note S1 Ana: keep an eye
 - T-3 plan_text S1 Ben: step needs a missing thing
 - T-5 external S1 Ana: needs an outside login

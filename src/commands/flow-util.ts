@@ -24,7 +24,7 @@ export function loadFlow(ctx: Ctx): Loaded {
 }
 
 /** `--by`, else the git user name hashed to `u` + 8 hex. Never an email, never the name itself. */
-function actorOf(ctx: Ctx, by: unknown): string {
+export function actorOf(ctx: Ctx, by: unknown): string {
   if (typeof by === 'string') {
     if (!by.trim()) throw usage('--by is empty: give a person id (a-z 0-9 _ -), or leave --by out to record the hash of your git user.name');
     const a = by.trim().toLowerCase();

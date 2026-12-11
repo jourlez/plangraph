@@ -1,5 +1,5 @@
 // Behavior tests for lib/jira/snapshot.ts, written to kill the mutants of the trust-root run: time parsing, issue normalization (caps, links,
-// sprints), the full and delta pull with a fake client (query text, paging, failures, drift, summary), import, and the JSONL and legacy forms.
+// sprints), the full and delta pull with a fake client (query text, paging, failures, drift, summary), import, and the JSONL and map forms.
 // Every comparison is on exact values. NOT covered: a real Jira (test/jira.test.ts runs a local mock server).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -62,7 +62,7 @@ test('normalizeIssue: links of both directions, validated, capped and sorted', (
   assert.deepEqual(types?.issuelinks.map((l) => l.type), ['A', 'B']);
 });
 
-test('normalizeIssue: sprints from the connector custom fields, the REST field, and legacy strings', () => {
+test('normalizeIssue: sprints from the connector custom fields, the REST field, and Sprint@ strings', () => {
   const sp = (id: number, name = `S${id}`, state = 'active') => ({ id, name, state });
   const cf = (entries: Record<string, unknown>) => normalizeIssue(raw({}, { customFields: entries }), { sprintField: 'customfield_10020' })?.sprint;
   assert.deepEqual(cf({ 'Sprint X': { id: 'customfield_10020', value: [sp(5)] } }), [sp(5)]);
@@ -75,9 +75,9 @@ test('normalizeIssue: sprints from the connector custom fields, the REST field, 
   assert.deepEqual(normalizeIssue(raw({}, { constructor: [sp(1)], __proto__x: 1 }), { sprintField: 'constructor' })?.sprint, []);
   assert.deepEqual(normalizeIssue(raw({}, {}), { sprintField: '__proto__' })?.sprint, []);
   assert.deepEqual(cf({ __proto__: { id: 'customfield_10020', value: [sp(1)] } }), []);
-  // legacy strings and bad entries
-  const legacy = 'com.atlassian.greenhopper.service.sprint.Sprint@1[id=42,rapidViewId=1,state=CLOSED,name=Sprint 42,startDate=x]';
-  assert.deepEqual(normalizeIssue(raw({}, { customfield_10020: [legacy, null, 5, { id: 'x' }, 'no id here'] }), { sprintField: 'customfield_10020' })?.sprint, [
+  // Sprint@ strings and bad entries
+  const strs = 'com.atlassian.greenhopper.service.sprint.Sprint@1[id=42,rapidViewId=1,state=CLOSED,name=Sprint 42,startDate=x]';
+  assert.deepEqual(normalizeIssue(raw({}, { customfield_10020: [strs, null, 5, { id: 'x' }, 'no id here'] }), { sprintField: 'customfield_10020' })?.sprint, [
     { id: 0, name: '', state: '' }, { id: 0, name: '', state: '' }, { id: 0, name: '', state: '' }, { id: 0, name: '', state: '' }, { id: 42, name: 'Sprint 42', state: 'CLOSED' },
   ]);
   assert.deepEqual(normalizeIssue(raw({}, { customfield_10020: [{ id: 3, name: 'n'.repeat(81), state: 's'.repeat(21) }, { id: '4', name: 5, state: null }, { id: 1e300, name: 'big' }] }), { sprintField: 'customfield_10020' })?.sprint, [
@@ -89,8 +89,8 @@ test('normalizeIssue: sprints from the connector custom fields, the REST field, 
   assert.deepEqual(normalizeIssue(raw({}, { customfield_10020: [sp(5), sp(5, 'second'), sp(3)] }), { sprintField: 'customfield_10020' })?.sprint?.map((s) => s.name), ['S3', 'S5', 'second']);
   assert.equal(normalizeIssue(raw({}, { customfield_10020: Array.from({ length: 21 }, (_, i) => sp(100)) }), { sprintField: 'customfield_10020' })?.sprint?.length, 20);
   assert.deepEqual(normalizeIssue(raw({}, { customfield_10020: 'not an array' }), { sprintField: 'customfield_10020' })?.sprint, []);
-  const longLegacy = `id=7,name=${'q'.repeat(5000)}`;
-  assert.deepEqual(normalizeIssue(raw({}, { customfield_10020: [longLegacy] }), { sprintField: 'customfield_10020' })?.sprint, [{ id: 7, name: `${'q'.repeat(80)}…[+${4000 - 'id=7,name='.length - 80} chars]`, state: '' }]);
+  const longStr = `id=7,name=${'q'.repeat(5000)}`;
+  assert.deepEqual(normalizeIssue(raw({}, { customfield_10020: [longStr] }), { sprintField: 'customfield_10020' })?.sprint, [{ id: 7, name: `${'q'.repeat(80)}…[+${4000 - 'id=7,name='.length - 80} chars]`, state: '' }]);
   assert.deepEqual(normalizeIssue(raw({}, { customfield_10020: [`name=a]b,id=1`] }), { sprintField: 'customfield_10020' })?.sprint, [{ id: 1, name: 'a', state: '' }]);
 });
 
@@ -370,7 +370,7 @@ test('importIssues: merges over the previous snapshot, keeps what a slim answer 
 });
 
 // ---------------------------------------------------------------- serialization
-test('snapshot JSONL: head line, one issue per line, round trip, refusals; legacy map', () => {
+test('snapshot JSONL: head line, one issue per line, round trip, refusals; key-to-issue map', () => {
   const s = prevSnap() as { schema: number; meta: Record<string, unknown>; issues: Array<{ key: string }> };
   const text = snapshotToJsonl(s as never);
   const lines = text.split('\n');
@@ -380,10 +380,10 @@ test('snapshot JSONL: head line, one issue per line, round trip, refusals; legac
   const bad = (t: string) => assert.throws(() => parseSnapshotJsonl(t), code('bad_snapshot', 'unsupported snapshot schema'), t);
   bad(''); bad('{"schema":2,"meta":{}}\n'); bad('{"schema":1}\n'); bad('{"meta":{}}\n'); bad('{"schema":1,"meta":0}\n');
   assert.deepEqual(parseSnapshotJsonl('{"schema":1,"meta":{"a":1}}\n').issues, []);
-  const legacy = toLegacyMap({ schema: 1, meta: {}, issues: [
+  const strs = toLegacyMap({ schema: 1, meta: {}, issues: [
     { key: 'AB-1', summary: 's', status: 'Open', assignee: 'a', updated: 'u', resolutiondate: 'r', issuelinks: [{ key: 'X-1', dir: 'in' }, { key: 'X-2', dir: 'out' }, { key: 'X-3', dir: 'in' }] },
   ] } as never);
-  assert.deepEqual(legacy, { 'AB-1': { summary: 's', status: 'Open', assignee: 'a', updated: 'u', resolved: 'r', blockedBy: ['X-1', 'X-3'] } });
+  assert.deepEqual(strs, { 'AB-1': { summary: 's', status: 'Open', assignee: 'a', updated: 'u', resolved: 'r', blockedBy: ['X-1', 'X-3'] } });
 });
 
 // ---------------------------------------------------------------- second round
@@ -399,15 +399,15 @@ test('same-key issues across pages: an unreadable time never beats a readable ne
   assert.ok(r2.ok && r2.snapshot.issues[0]?.summary === 'first', 'two unreadable times compare as text');
 });
 
-test('sprints: ordering by id is exact for legacy strings, ties keep their order, and the caps are exact', () => {
+test('sprints: ordering by id is exact for Sprint@ strings, ties keep their order, and the caps are exact', () => {
   const sprints = (v: unknown) => normalizeIssue(raw({}, { customfield_1: v }), { sprintField: 'customfield_1' })?.sprint;
   assert.deepEqual(sprints(['id=9,name=nine', 'id=3,name=three', { id: 5, name: 'five' }]), [{ id: 3, name: 'three', state: '' }, { id: 5, name: 'five', state: '' }, { id: 9, name: 'nine', state: '' }]);
   assert.deepEqual((sprints(Array.from({ length: 6 }, (_, i) => ({ id: 7, name: `n${i}` }))) ?? []).map((s) => s.name), ['n0', 'n1', 'n2', 'n3', 'n4', 'n5']);
   assert.deepEqual((sprints([...Array.from({ length: 4 }, (_, i) => ({ id: 7, name: `t${i}` })), { id: 2, name: 'lo' }, { id: 9, name: 'hi' }]) ?? []).map((s) => s.name), ['lo', 't0', 't1', 't2', 't3', 'hi']);
   assert.equal(sprints([`${'x'.repeat(3997)}id=5`, 'id=2,name=b'])?.map((s) => s.id).join(), '0,2', 'an id that starts past the first 4000 characters is not read');
   assert.equal(sprints([`id=${'4'.repeat(10)}`])?.[0]?.id, 4444444444);
-  const legacy = sprints(['id=1,name=' + 'n'.repeat(81) + ',state=' + 's'.repeat(21)]);
-  assert.deepEqual(legacy, [{ id: 1, name: `${'n'.repeat(80)}…[+1 chars]`, state: `${'s'.repeat(20)}…[+1 chars]` }]);
+  const strs = sprints(['id=1,name=' + 'n'.repeat(81) + ',state=' + 's'.repeat(21)]);
+  assert.deepEqual(strs, [{ id: 1, name: `${'n'.repeat(80)}…[+1 chars]`, state: `${'s'.repeat(20)}…[+1 chars]` }]);
   assert.deepEqual(sprints(['id=1,name=' + 'n'.repeat(80) + ',state=' + 's'.repeat(20)]), [{ id: 1, name: 'n'.repeat(80), state: 's'.repeat(20) }]);
 });
 

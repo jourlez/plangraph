@@ -9,13 +9,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { buildIndex, openIndex, sourceFingerprint, contentDigest, INDEX_FILE, FINGERPRINT_KEY, TABLES } from '../src/db.ts';
+import { buildIndex, openIndex, sourceFingerprint, INDEX_FILE, FINGERPRINT_KEY, TABLES } from '../src/db.ts';
 import { PlangraphError } from '../src/errors.ts';
 import { G_LINKS_SQL, G_NODES_SQL, GRAPH_MAX_DEPTH, graphReader, reach } from '../lib/graph/views.ts';
 import type { NodeRef, Rel } from '../lib/graph/views.ts';
 import { DERIVED_RELATIONS } from '../lib/graph/files.ts';
 import { genPlan, rng } from './fixtures/gen.ts';
-import { downgradeToV1 } from './helpers/older-index.ts';
 import { adoptPlanDir, writePlanFile } from './helpers/plan-dir.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -24,7 +23,7 @@ after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true 
 const tmp = (p: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); tmps.push(d); return d; };
 const jl = (rows: readonly object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : '');
 type Files = Record<string, readonly object[]>;
-/** A plan directory holding the given files, with its index built; the handle is opened with the source check. */
+/** A graph directory holding the given files, with its index built; the handle is opened with the source check. */
 function plan(files: Files) {
   const dir = tmp('graph-views-');
   for (const [f, rows] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), jl(rows));
@@ -97,7 +96,8 @@ test('an epic id equal to a ticket key gives two g_nodes rows, one per type, and
   assert.deepEqual(graphReader(h, []).node('sp:p', 'epic'), [{ id: 'sp:p', type: 'epic' }]);
 });
 
-test('property: g_links agrees with the v1 tables on every needs, owner and sprint (300 random plans)', () => {
+test('property: g_links agrees with the v1 tables on every needs, owner and sprint (300 random plans)', (t) => {
+  t.mock.method(fs, 'fsyncSync', () => {}); // 300 plans are written and indexed in this process: the views are under test, not the durability of the fixture writes (test/mutation-kills-fsafe.test.ts and test/store2-txn.test.ts hold that)
   const r = rng(11);
   for (let i = 0; i < 300; i++) {
     const p = genPlan({ n: 3 + Math.floor(r() * 12), people: 1 + Math.floor(r() * 3), density: 0.3, seed: i + 1 });
@@ -117,6 +117,7 @@ test('property: g_links agrees with the v1 tables on every needs, owner and spri
 test('derived and stored rows never share a relation: a derived relation in links.jsonl is refused at build, the view also leaves it out', () => {
   for (const rel of DERIVED_RELATIONS) {
     const dir = tmp('graph-derived-');
+    if (rel === 'needs') { assert.throws(() => writePlanFile(dir, 'links.jsonl', jl([{ from: 'T-1', from_type: 'ticket', rel, to: 'T-2', to_type: 'ticket' }])), /LINK_DERIVED_REL links\.jsonl/, rel); continue; } // an edge is stored as a needs line of its consumer: the store refuses the link row
     writePlanFile(dir, 'links.jsonl', jl([{ from: 'T-1', from_type: 'ticket', rel, to: 'T-2', to_type: 'ticket' }]));
     adoptPlanDir(dir);
     assert.throws(() => buildIndex({ dir }), (e) => e instanceof Error && e.message.startsWith(`LINK_DERIVED_REL links.jsonl:1: `), rel);
@@ -127,7 +128,8 @@ test('derived and stored rows never share a relation: a derived relation in link
   assert.ok(stored.every((rel) => !(DERIVED_RELATIONS as readonly string[]).includes(rel)));
 });
 
-test('property: g_links agrees with tickets.epic and refs.plans on every belongs_to and implements, and the reader agrees with open-items on every held_by', () => {
+test('property: g_links agrees with tickets.epic and refs.plans on every belongs_to and implements, and the reader agrees with open-items on every held_by', (t) => {
+  t.mock.method(fs, 'fsyncSync', () => {}); // 100 plans are written and indexed in this process: the views are under test, not the durability of the fixture writes
   const r = rng(5);
   for (let i = 0; i < 100; i++) {
     const n = 2 + Math.floor(r() * 8), epics = ['', 'E1', 'E2', 'sp:x'];
@@ -252,6 +254,7 @@ test('the repo table stores sets and objects as canonical JSON text', () => {
   assert.deepEqual(h.all('SELECT langs, cmds, paths, entry, owners, frameworks, role FROM repo').map((r) => ({ ...(r as object) })), [{ langs: '["ts"]', cmds: '{"build":"b","test":"t"}', paths: '[{"glob":"g","sub":"s"}]', entry: '["bin/x"]', owners: '["a"]', frameworks: '[]', role: 'lib' }]);
 });
 
+const mask = (t: string): string => t.replace(/(<untrusted [^>]*?n=")[0-9a-f]{8}/g, '$1<N>'); // the fence nonce is random per process
 test('an x-github.pr node and an x-github/closes link build, and the v1 answers are byte-identical with and without the graph files', () => {
   const cli = (cwd: string, ...a: string[]) => spawnSync(process.execPath, [path.join(ROOT, 'bin/plangraph'), ...a], { cwd, encoding: 'utf8', env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: path.join(cwd, '.data') } });
   const p = genPlan({ n: 8, people: 2, seed: 4, cap: 50 });
@@ -267,10 +270,11 @@ test('an x-github.pr node and an x-github/closes link build, and the v1 answers 
     return d;
   };
   const [plain, graph] = [make(false), make(true)];
-  for (const a of [['ticket', 'T-3'], ['status', '--ready', '--person', 'Ana'], ['check'], ['status', '--person', 'Ana'], ['status', '--sprint', '1'], ['ticket', 'T-5']]) {
+  for (const a of [['ticket', 'T-3'], ['status', '--ready', '--person', 'Ana'], ['status', '--person', 'Ana'], ['status', '--sprint', '1'], ['ticket', 'T-5']]) {
     const x = cli(plain, ...a), y = cli(graph, ...a);
-    assert.deepEqual([y.status, y.stdout, y.stderr], [x.status, x.stdout, x.stderr], a.join(' '));
+    assert.deepEqual([y.status, mask(y.stdout), y.stderr], [x.status, mask(x.stdout), x.stderr], a.join(' '));
   }
+  assert.match(cli(graph, 'check').stdout, /OWNER_UNKNOWN Ben/, 'the graph files name the people: an owner with no person node is reported'); // check differs by design once people are nodes
   using h = openIndex(path.join(graph, '.plangraph', INDEX_FILE), { dir: path.join(graph, '.plangraph') });
   assert.deepEqual(nodes(h, 'x-github.pr'), []); // nodes of an extension type come from links and xrefs, not from a node file
   assert.deepEqual(links(h, 'x-github/closes').map((r) => r.src), ['pr-7']);
@@ -314,97 +318,24 @@ test('a graph file adds its bytes to the fingerprint only when it is present; a 
   assert.equal(sourceFingerprint(b), stored);
 });
 
-// ---------- the older (0.3.0) schema ----------
-/** A directory whose index was rewritten to the 0.3.0 shape: the eight v1 tables with no view. */
-function frozenRepo() {
-  const d = tmp('graph-old-'); execFileSync('git', ['init', '-q'], { cwd: d });
-  const env = { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: path.join(d, '.data') };
-  const now = (...a: string[]) => spawnSync(process.execPath, [path.join(ROOT, 'bin/plangraph'), ...a], { cwd: d, env, encoding: 'utf8' });
-  assert.equal(now('setup', 'init').status, 0);
-  const p = genPlan({ n: 6, people: 2, seed: 3 }), b = path.join(d, '.plangraph');
-  writePlanFile(b, 'tickets.jsonl', jl(p.tickets)); writePlanFile(b, 'edges.jsonl', jl(p.edges)); writePlanFile(b, 'schedule.jsonl', jl(p.schedule));
-  adoptPlanDir(b);
-  assert.equal(now('maintain', 'build').status, 0);
-  downgradeToV1(path.join(b, INDEX_FILE));
-  return { d, b, now, file: path.join(b, INDEX_FILE) };
-}
-
-test('an index in the 0.3.0 shape passes its digest check and opens as an older schema: stale, query-only, graph readers refuse it with STALE', () => {
-  const { b, file } = frozenRepo();
-  using h = openIndex(file, { dir: b });
-  assert.equal(h.older, true);
-  assert.equal(h.stale, true);
-  assert.equal(h.fingerprint, h.builtFingerprint, 'the text is unchanged: the index is stale for its schema, not for its text');
-  assert.equal((h.get('SELECT COUNT(*) n FROM ticket') as { n: number }).n, 6); // v1 questions answer
-  assert.throws(() => h.exec("INSERT INTO meta(k, v) VALUES('a', 'b')"), /readonly|read-only/i); // query_only
-  assert.equal(contentDigest(h, [...TABLES.values()].slice(0, 8)), (h.get('SELECT v FROM index_meta WHERE k = ?', 'content_digest') as { v: string }).v);
-  const stale = (e: unknown) => e instanceof PlangraphError && e.code === 'STALE' && e.exitCode === 4 && e.hint === 'run `plangraph maintain build`';
-  assert.throws(() => reach(h, T('T-1'), ['needs'], 1, false), stale);
-  assert.throws(() => graphReader(h, []), stale);
-  assert.throws(() => openIndex(file, { readOnly: false }), stale);
-  { using g = openIndex(file); assert.equal(g.older, true); assert.equal(g.stale, true, 'without dir too'); }
-});
-
-test('every reader and the writers refuse a 0.3.0-shaped index (exit 4, STALE, the build command) and leave plangraph.sqlite byte-identical; one build repairs it', () => {
-  const { d, b, now, file } = frozenRepo();
-  const before = fs.readFileSync(file);
-  const tk1 = now('ticket', 'T-1');
-  assert.equal(tk1.status, 4, tk1.stderr); assert.equal(tk1.stdout, '', 'nothing is read from it, although the fingerprints match');
-  assert.match(tk1.stderr, /^error: the index is stale/m); assert.match(tk1.stderr, /try: plangraph maintain build\n$/);
-  fs.writeFileSync(path.join(d, 'sched.json'), JSON.stringify([{ item: 'T-1', owner: 'Ana', sprint: 3 }]));
-  const sl = now('maintain', 'schedule', path.join(d, 'sched.json'), 'old');
-  assert.equal(sl.status, 4, sl.stdout + sl.stderr);
-  assert.match(sl.stderr, /index is stale/);
-  assert.match(sl.stderr, /try: plangraph maintain build\n$/);
-  const ex = now('maintain', 'export');
-  assert.equal(ex.status, 4, ex.stdout + ex.stderr);
-  assert.match(ex.stderr, /try: plangraph maintain build\n$/);
-  assert.equal(now('record', 'repair', 'T-1', '--sprint', '1', '--dry-run').status, 4, 'a dry run reads the index too');
-  const wi = now('record', 'repair', 'T-1', '--sprint', '1');
-  assert.equal(wi.status, 4, wi.stdout + wi.stderr);
-  assert.match(wi.stderr, /try: plangraph maintain build\n$/);
-  assert.deepEqual(fs.readFileSync(file), before);
-  assert.equal(now('maintain', 'build').status, 0); // one build repairs it
-  assert.equal(now('ticket', 'T-1').stderr.includes('STALE'), false);
-  assert.equal(openIndex(file, { dir: b }).older, false);
-  assert.ok(d);
-});
-
-test('an index with the v1 tables and no index_meta (the old bin/plangraph) opens stale and query-only, and an index writer refuses it', () => {
+// ---------- a schema this build did not write ----------
+test('an index with the eight v1 tables and no graph table or view, or with every table but obs, is refused: one build repairs it', () => {
   const dir = tmp('graph-nometa-');
   const file = path.join(dir, INDEX_FILE);
   const db = new DatabaseSync(file);
   for (const t of [...TABLES.values()].slice(0, 8)) db.exec(`CREATE TABLE ${t.name}(${[...t.columns, 'extra'].map((c) => `"${c}" TEXT`).join(',')})`);
   db.exec('CREATE INDEX edge_p ON edge(producer); CREATE INDEX ev_k ON evidence(key);'); db.close();
-  using h = openIndex(file, { dir });
-  assert.deepEqual([h.older, h.stale], [true, true]);
-  assert.throws(() => openIndex(file, { readOnly: false }), (e) => e instanceof PlangraphError);
-  assert.throws(() => reach(h, T('A'), ['needs'], 1, false), (e) => e instanceof PlangraphError && e.code === 'STALE');
-});
-
-test('an index built by 0.4.0 (every table but obs, both views) opens as an older schema: stale, query-only, graph readers refuse it with STALE; one build repairs it', () => {
+  refused(file, dir);
   const p = plan({ 'tickets.jsonl': [tk('T-1'), tk('T-2')] });
-  { // make the 0.4.0 shape: no obs table, the digest taken over the 0.4.0 table list
-    const db = new DatabaseSync(p.file);
-    db.exec('DROP TABLE obs');
-    const prev = [...TABLES.values()].filter((t) => t.name !== 'obs');
-    const h = { prepare: (q: string) => db.prepare(q) } as unknown as Parameters<typeof contentDigest>[0];
-    const want = contentDigest(h, prev);
-    db.prepare('UPDATE index_meta SET v = ? WHERE k = ?').run(want, 'content_digest');
-    db.close();
-  }
-  using h = openIndex(p.file, { dir: path.dirname(p.file) });
-  assert.deepEqual([h.older, h.stale], [true, true]);
-  assert.equal((h.get('SELECT COUNT(*) n FROM ticket') as { n: number }).n, 2);
-  assert.throws(() => openIndex(p.file, { readOnly: false }), (e) => e instanceof PlangraphError && e.code === 'STALE');
-  assert.throws(() => graphReader(h, []), (e) => e instanceof PlangraphError && e.code === 'STALE');
+  edit(p.file, 'DROP TABLE obs');
+  refused(p.file, path.dirname(p.file));
   buildIndex({ dir: path.dirname(p.file) });
-  assert.equal(openIndex(p.file, { dir: path.dirname(p.file) }).older, false);
+  { using h = openIndex(p.file, { dir: path.dirname(p.file) }); assert.equal(h.stale, false); }
 });
 
 // ---------- the exact views ----------
 const edit = (file: string, sql: string) => { const db = new DatabaseSync(file); try { db.exec(sql); } finally { db.close(); } };
-const refused = (file: string, dir: string) => assert.throws(() => openIndex(file, { dir }), (e) => e instanceof PlangraphError && e.code === 'DATA' && e.message === 'the index has an unexpected schema (not built by plangraph maintain build)');
+const refused = (file: string, dir: string) => assert.throws(() => openIndex(file, { dir }), (e) => e instanceof PlangraphError && e.code === 'DATA' && e.message === 'the index was built by a different plangraph');
 
 test('the views are stored exactly as the constants say, and a changed g_links body, a changed g_nodes body, an extra view, a trigger, a dropped view and a graph table without views are each refused', () => {
   {
@@ -430,15 +361,10 @@ test('the views are stored exactly as the constants say, and a changed g_links b
     edit(file, sql);
     try { refused(file, dir); } catch (e) { throw new Error(`${what}: ${(e as Error).message}`); }
   }
-  { // a graph table with no views (a half-built schema) is not the older schema
+  { // a graph table with no views (a half-built schema)
     const { file, dir } = plan(FULL);
     edit(file, 'DROP VIEW g_nodes; DROP VIEW g_links');
     refused(file, dir);
-  }
-  { // an older schema with a view added
-    const { b, file } = frozenRepo();
-    edit(file, 'CREATE VIEW g_nodes(id, type) AS SELECT 1, 2');
-    assert.throws(() => openIndex(file, { dir: b }), (e) => e instanceof PlangraphError && e.code === 'DATA');
   }
 });
 

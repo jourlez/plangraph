@@ -37,7 +37,7 @@ const CONFIG = { first_sprint: 1, end_sprint: 4, caps: { default: 10, Ana: 5, Cl
 const model = () => buildModel({ tickets: TICKETS, edges: EDGES, schedule: SCHEDULE, config: CONFIG });
 const DRY = '(dry run, nothing changed: to apply, the owner runs each command above in this order as plangraph record repair with the same arguments, then plangraph maintain export)';
 
-/** sha256 of every file under the plan directory (the index included). */
+/** sha256 of every file under the graph directory (the index included). */
 const digest = () => { const h = crypto.createHash('sha256'); for (const [f, text] of Object.entries(readTree(path.join(REPO, '.plangraph')))) h.update(`${f}\0`).update(text); return h.digest('hex'); };
 
 before(() => {

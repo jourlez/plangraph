@@ -104,15 +104,14 @@ function drifted(): string {
   });
 }
 
-test('M6: status --ready and ticket say the tracker closed a task the plan still has open; flow next does not offer it', () => {
+test('M6: status --ready and ticket say a task the tracker closed is done; flow next does not offer it', () => {
   const d = drifted();
   assert.match(run(d, ['check', '--drift']).stdout, /DRIFT_DONE sp:p\/1 PRJ-487/);
   const rd = run(d, ['status', '--ready', 'sp:p/1']);
-  assert.equal(rd.status, 1, rd.stdout);
-  assert.match(rd.stdout, /tracker says Done \(PRJ-487\): the plan still has it open; run check --drift/);
+  assert.match(rd.stdout, /^DONE sp:p\/1 \(status Done\)/); // the tracker's Done counts as done
   assert.ok(!rd.stdout.includes('READY TO START'), rd.stdout);
   const t = run(d, ['ticket', 'sp:p/1']);
-  assert.match(t.stdout, /tracker says Done \(PRJ-487\)/);
+  assert.match(t.stdout, /\bDone\b/);
   assert.ok(!t.stdout.includes('READY TO START'), t.stdout);
   const nx = run(d, ['flow', 'next']);
   assert.ok(!nx.stdout.includes('sp:p/1'), nx.stdout);

@@ -23,7 +23,7 @@ export const impact = defineGenerator({
     if (!r.stamped) return { kind: 'unstamped' as const };
     if (!r.tickets.length) return { kind: 'none' as const };
     const tests = classTests(policy, knownOf(model, c.extras)), keep = (t: string): string => (tests.some(([, hit]) => hit(t)) ? WITHHELD_CLASS : t);
-    const facts = (key: string) => { const t = model.tickets.get(key), p = model.sched.get(key); return { s: t ? statusOf(t) : 'missing', o: who(p?.owner ?? '', policy), sp: p && Number.isInteger(p.sprint) ? `S${p.sprint}` : '' }; };
+    const facts = (key: string) => { const t = model.tickets.get(key), p = model.sched.get(key); return { s: t ? statusOf(t, model) : 'missing', o: who(p?.owner ?? '', policy), sp: p && Number.isInteger(p.sprint) ? `S${p.sprint}` : '' }; };
     const refOf = new Map([...r.changed, ...r.added, ...r.unlinked, ...r.removed].map((x) => [x.id, x.ref ?? x.id] as const));
     const crit = (xs: readonly ImpactCriterion[], text: boolean) => xs.slice(0, ROWS).map((x, i) => ({ id: idText(x.id), ref: idText(x.ref ?? ''), spec: idText(x.spec ?? ''), n: x.tickets.length, text: text && i < TEXTS ? keep(x.text ?? '') : '' }));
     const byEpic = new Map<string, typeof r.tickets>();

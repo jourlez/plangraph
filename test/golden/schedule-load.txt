@@ -1,8 +1,9 @@
 $ plangraph maintain schedule new-schedule.json archive-a
-exit: 0
+exit: 4
 --- stdout
-loaded as current; previous plan kept as archive-a; run `plangraph maintain export` to save it as text
 --- stderr
+error: refusing to load: the schedule breaks 1 rule (HANDOFF 1); first: HANDOFF T-22 producer T-9 S2 Ben, consumer T-22 S2 Cleo, consumer needs >=S3
+try: plangraph check --independent FILE
 --- file .plangraph/<FILE>
 {"version":"current","key":"T-1","owner":"Ana","sprint":1}
 {"version":"current","key":"T-10","owner":"Cleo","sprint":2}

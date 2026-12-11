@@ -31,7 +31,7 @@ export function untrackedSpecLines(git: (...a: string[]) => string, ref: string,
   const r = checkRef(ref);
   for (const file of [...new Set(files)].sort()) {
     let diff: string;
-    try { diff = git('diff', '--no-ext-diff', '--no-color', '-U0', r, '--', checkRepoPath(file)); } catch { continue; }
+    try { diff = git('diff', '--no-ext-diff', '--no-textconv', '--no-color', '-U0', r, '--', checkRepoPath(file)); } catch { continue; }
     const mine = owned.get(file) ?? new Set<string>();
     for (const text of addedLines(diff)) if (!isTracked(text, mine)) out.push({ file, text });
   }

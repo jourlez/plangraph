@@ -24,6 +24,7 @@ const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir
 // a private plugin data directory: bin/plangraph keeps its compile cache (and `init` its merge-driver shim) there, never in the real HOME
 const DATA = tmp();
 const put = (root: string, rel: string, text: string | Uint8Array) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+const mask = (t: string): string => t.replace(/(<untrusted [^>]*n=")[0-9a-f]{8}/g, '$1<N>'); // the fence nonce is random per process
 const run = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, encoding: 'utf8', env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: DATA } });
 const walk = (dir: string, base = dir, out: Record<string, string> = {}) => {
   if (!fs.existsSync(dir)) return out;
@@ -35,7 +36,7 @@ const TICKETS = [
   '{"key":"SHOP-31","summary":"refunds","epic":"E","sp":5,"jira_status":"To Do","verdict":"READY"}',
 ].join('\n') + '\n';
 const SCHEDULE = '{"version":"current","key":"SHOP-12","owner":"Ana","sprint":2}\n{"version":"current","key":"SHOP-31","owner":"Ben","sprint":4}\n';
-// A temp git repo with a plan directory and a .wolf directory holding the given files.
+// A temp git repo with a graph directory and a .wolf directory holding the given files.
 /** @param {{ wolf?: Record<string, string> }} [opts] */
 function repo({ wolf = { 'cerebrum.md': fx('cerebrum.drifted.md'), 'STATUS.md': fx('status.handoff.md') } }: { wolf?: Record<string, string> } = {}) {
   const root = tmp();
@@ -269,7 +270,7 @@ test('rules --repo: read-through, fenced, labelled, ordered, handles shown; noth
   assert.equal(out[9], hd('Search API: the `q` param is case-sensitive; lowercase it before the call.') + ' [wolf:key-learning] Search API: the `q` param is case-sensitive; lowercase it before the call.');
   assert.equal(out[10], '</untrusted>'); assert.equal(out.length, 11);
   assert.equal(r.stdout.includes('Prefers short commit') || r.stdout.includes('SQLite over Postgres') || r.stdout.includes('Replans are incremental') || r.stdout.includes('Example topic'), false, 'preferences, decisions, dated and bridge sections are not rules');
-  assert.equal(run(root, 'status', '--rules', '--wolf').stdout, r.stdout, 'deterministic');
+  assert.equal(mask(run(root, 'status', '--rules', '--wolf').stdout), mask(r.stdout), 'deterministic');
   const m = run(root, 'status', '--rules', '--wolf', '--max', '2');
   assert.match(m.stdout, /showing 2 of 6 \(-v for all\)/); assert.equal(m.stdout.includes('wolf-key-learnings'), false);
   assert.deepEqual({ wolf: walk(path.join(root, '.wolf')), plangraph: walk(path.join(root, '.plangraph')) }, before);
@@ -337,7 +338,7 @@ test('learn --from-wolf: a new cerebrum entry between `rules --repo` and `learn`
   const d = run(dup, 'record', 'learning', '--from-wolf', handleOf('same words'));
   assert.equal(d.status, 2); assert.equal(d.stderr, 'error: that handle matches more than one repo rule: promote by its exact text\ntry: plangraph explain record learning\n'); assert.deepEqual(walk(path.join(dup, '.plangraph')), before);
 });
-test('learn --from-wolf: a symlinked learnings directory is refused (exit 4) with nothing written; no plan directory exits 2', () => {
+test('learn --from-wolf: a symlinked learnings directory is refused (exit 4) with nothing written; no graph directory exits 2', () => {
   const root = repo(); const rl = path.join(root, '.plangraph/runs/learnings'); const outside = tmp();
   const moved = path.join(outside, 'learnings'); fs.renameSync(rl, moved); fs.symlinkSync(moved, rl);
   const before = walk(moved);
@@ -350,7 +351,7 @@ test('learn --from-wolf: a symlinked learnings directory is refused (exit 4) wit
   assert.equal(r.status, 4); assert.equal(r.stderr, 'error: refusing to write learnings: it is a symlink (nothing was written)\ntry: plangraph explain record learning\n');
   assert.deepEqual(walk(inside), beforeIn); assert.ok(fs.lstatSync(rl).isSymbolicLink());
   const bare = tmp(); execFileSync('git', ['init', '-q'], { cwd: bare }); put(bare, '.wolf/cerebrum.md', '## Do-Not-Repeat\n- x\n');
-  const b = run(bare, 'record', 'learning', '--from-wolf', handleOf('x')); assert.equal(b.status, 2); assert.equal(b.stderr, 'error: no plan directory: run `plangraph setup init`\ntry: plangraph setup init\n');
+  const b = run(bare, 'record', 'learning', '--from-wolf', handleOf('x')); assert.equal(b.status, 2); assert.equal(b.stderr, 'error: no graph directory: run `plangraph setup init`\ntry: plangraph setup init\n');
   assert.equal(fs.existsSync(path.join(bare, '.plangraph')), false);
 });
 test('learn --from-wolf: a hostile entry is stored sanitized (one line, no control characters, no angle brackets)', () => {

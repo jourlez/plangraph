@@ -13,7 +13,7 @@ import path from 'node:path';
 import { genPlan } from './fixtures/gen.ts';
 import { adoptPlanDir, readTree } from './helpers/plan-dir.ts';
 import { git, jl, made, run, tmp } from './helpers/cli-fixture.ts';
-import { parseCaps, renderTable, rowFromMeta } from '../lib/scenario.ts';
+import { parseCaps, parseScales, renderTable, rowFromMeta } from '../lib/scenario.ts';
 
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
@@ -40,7 +40,8 @@ test('parseCaps: empty, zero, negative, non-numeric, more than 12 values and dup
 
 test('rowFromMeta: a FEASIBLE meta gives its figures and an empty note', () => {
   const r = rowFromMeta(60, { status: 'FEASIBLE', verified: true, end_sprint: 28, end_sprint_proved: false, owner_changes: 7, wall_s: 120.04 }, 0);
-  assert.deepEqual(r, { cap: 60, status: 'FEASIBLE', endSprint: 28, endProved: false, ownerChanges: 7, wallS: 120.04, verified: true, placedBeforeFirst: 0, estimatedSp: 0, note: '' });
+  assert.deepEqual(r, { cap: 60, status: 'FEASIBLE', endSprint: 28, endProved: false, ownerChanges: 7, wallS: 120.04, verified: true, placedBeforeFirst: 0, estimatedSp: 0, movedSprint: null, note: '' });
+  assert.equal(rowFromMeta('x0.8', { status: 'FEASIBLE', moved_sprint: 12 }, 0).movedSprint, 12);
 });
 
 test('rowFromMeta: INFEASIBLE (exit 1) carries the solver explanation on one line of at most 160 characters', () => {
@@ -86,7 +87,8 @@ test('renderTable: a header row, columns aligned, no trailing space', () => {
   ];
   const lines = renderTable(rows);
   assert.equal(lines.length, 3);
-  assert.match(lines[0] as string, /^cap\s+status\s+end\s+proved\s+owner changes\s+wall s\s+verified\s+note$/);
+  assert.match(lines[0] as string, /^cap\s+status\s+end\s+proved\s+owner changes\s+moved\s+wall s\s+verified\s+note$/);
+  assert.match(renderTable(rows, 'scenario')[0] as string, /^scenario\s+status\s+end\s/);
   const col = (l: string, word: string) => l.indexOf(word);
   assert.equal(col(lines[1] as string, 'FEASIBLE'), col(lines[0] as string, 'status'));
   assert.equal(col(lines[2] as string, 'INFEASIBLE'), col(lines[0] as string, 'status'));
@@ -136,8 +138,8 @@ async function plan(sized = true): Promise<string> {
   assert.equal((await run(d, ['maintain', 'build'])).code, 0);
   return d;
 }
-const stub = (mode: string): Record<string, string> => ({ PLANGRAPH_SOLVE_SCRIPT: stubFile, STUB_MODE: mode, HOME: process.env.HOME ?? '' }); // the launcher needs the real home for its uv and Python
-/** Every file of the plan directory except the scenario cache, by name and bytes. */
+const stub = (mode: string): Record<string, string> => ({ PLANGRAPH_SOLVE_SCRIPT: stubFile, STUB_MODE: mode, HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '' }); // the launcher needs the real home for its uv and Python, and TMPDIR for the uv cache when the home cache cannot be written (a sandbox)
+/** Every file of the graph directory except the scenario cache, by name and bytes. */
 const planBytes = (d: string): Record<string, string> => Object.fromEntries(Object.entries(readTree(path.join(d, '.plangraph'))).filter(([k]) => !k.startsWith('cache/scenario/')));
 /** The command's output as lines: the shell hands the collected text over as one string. */
 const lines = (r: { out: string[] }): string[] => r.out.join('\n').split('\n');
@@ -168,9 +170,9 @@ test('scenario: one row per capacity in the order given, exit 0, a config copy p
   const d = await plan(), before = planBytes(d), cfgBefore = fs.readFileSync(path.join(d, '.plangraph', 'config.json'));
   const r = await run(d, ['scenario', '--caps', '40, 20', '--time', '30', '--seed', '7', '--end', '12'], stub('ok'));
   assert.equal(r.code, 0, r.err.join('\n') + r.out.join('\n'));
-  assert.match(lines(r)[0] as string, /^cap\s+status\s+end\s+proved\s+owner changes\s+wall s\s+verified\s+note$/);
-  assert.match(lines(r)[1] as string, /^40\s+FEASIBLE\s+10\s+no\s+2\s+1\.5\s+yes$/);
-  assert.match(lines(r)[2] as string, /^20\s+FEASIBLE\s+30\s+no\s+2\s+1\.5\s+yes$/);
+  assert.match(lines(r)[0] as string, /^cap\s+status\s+end\s+proved\s+owner changes\s+moved\s+wall s\s+verified\s+note$/);
+  assert.match(lines(r)[1] as string, /^40\s+FEASIBLE\s+10\s+no\s+2\s+-\s+1\.5\s+yes$/);
+  assert.match(lines(r)[2] as string, /^20\s+FEASIBLE\s+30\s+no\s+2\s+-\s+1\.5\s+yes$/);
   assert.ok(lines(r).some((l) => /^solver files: \.plangraph\/cache\/scenario\/\d{8}T\d{6}Z-s7/.test(l)), r.out.join('\n'));
   const [id] = runDirs(d);
   assert.equal(runDirs(d).length, 1);
@@ -193,7 +195,7 @@ test('scenario: INFEASIBLE exits 1, names the solver explanation and the frozen-
   const d = await plan();
   const r = await run(d, ['scenario', '--caps', '20,60', '--time', '30'], stub('infeasible'));
   assert.equal(r.code, 1);
-  assert.match(lines(r)[1] as string, /^20\s+INFEASIBLE\s+-\s+no\s+-\s+-\s+no\s+1 link cannot hold with end sprint 9: T-2>T-1; frozen history may be the cause: try --first-sprint 0$/);
+  assert.match(lines(r)[1] as string, /^20\s+INFEASIBLE\s+-\s+no\s+-\s+-\s+-\s+no\s+1 link cannot hold with end sprint 9: T-2>T-1; frozen history may be the cause: try --first-sprint 0$/);
   assert.match(lines(r)[2] as string, /^60\s+FEASIBLE\s/);
   const again = await run(d, ['scenario', '--caps', '20', '--time', '30', '--first-sprint', '0'], stub('infeasible'));
   assert.equal(again.code, 1);
@@ -243,4 +245,121 @@ test('scenario: the infeasible note keeps the frozen-consumer cause even when th
   const long = 'sp:2026-10-18-experiencia-y-capacitacion';
   const row = rowFromMeta(40, { status: 'INFEASIBLE', explanation: { n_links: 1, end: 78, links: [`${long}/15>${long}/12B`], pinned: 1, done_pinned: 1 } }, 1);
   assert.match(row.note, /1 link cannot hold with end sprint 78: .*15>.*12B; 1 need a free producer before a frozen consumer, which no later end sprint fixes; 1 consumer is Done but needs an open producer: drop that needs link or close the producer$/);
+});
+
+// ---------------------------------------------------------------------------------------------------------------- per-person caps, scale, without, drop-epic
+test('parseCaps: named sets laid over the configured caps, one set per `;`', () => {
+  assert.deepEqual(parseCaps('ana=300,ben=280'), [{ ana: 300, ben: 280 }]);
+  assert.deepEqual(parseCaps('ana=300,ben=280;ana=260'), [{ ana: 300, ben: 280 }, { ana: 260 }]);
+  assert.deepEqual(parseCaps(' a = 0 ; b=12.5 '), [{ a: 0 }, { b: 12.5 }]);
+  for (const bad of ['a=1;', ';a=1', '=3', 'a=x', 'a=-1', 'a=1,a=2', 'a=1;a=1', '40,a=1', 'a=100001', 'a', 'a=1,,b=2', Array.from({ length: 13 }, (_, i) => `p${i}=1`).join(';')]) assert.throws(() => parseCaps(bad), /--caps/, bad);
+  assert.deepEqual(parseCaps('40,60'), [40, 60]);
+});
+
+test('parseScales: positive factors up to 10, no duplicates', () => {
+  assert.deepEqual(parseScales('0.8, 1.0,1.25'), [0.8, 1, 1.25]);
+  for (const bad of ['', '0', '-1', '11', 'a', '0.8,0.8', '1,', Array.from({ length: 13 }, (_, i) => String(i + 1)).join(',')]) assert.throws(() => parseScales(bad), /--scale/, bad);
+});
+
+/** Stub for the rows that change tickets: logs the config, the solver arguments and the input directory it was given, under the name of its --out. */
+const STUB2 = `
+import json, os, sys
+a = sys.argv[1:]
+def opt(n): return a[a.index(n) + 1] if n in a else None
+out, cfgp, jd = opt('--out'), opt('--config'), opt('--jsonl-dir')
+cfg = json.load(open(cfgp))
+def text(f):
+    p = os.path.join(jd, f) if jd else None
+    return open(p).read() if p and os.path.exists(p) else None
+with open(os.path.join(os.path.dirname(out), 'log-%s.json' % os.path.basename(out)[4:-5]), 'w') as f:
+    json.dump({'args': a, 'config': cfg, 'tickets': text('tickets.jsonl'), 'edges': text('edges.jsonl'), 'schedule': text('schedule.jsonl'), 'people': text('people.jsonl')}, f)
+json.dump([{'item': 'T-1', 'owner': 'Ana', 'sprint': 1}], open(out, 'w'))
+json.dump({'status': 'FEASIBLE', 'verified': True, 'end_sprint': 7, 'end_sprint_proved': False, 'owner_changes': 1, 'moved_sprint': 3, 'wall_s': 2.0, 'target_met': True, 'explanation': None}, open(out + '.meta.json', 'w'))
+print('FEASIBLE'); sys.exit(0)
+`;
+const stubFile2 = (() => { const f = path.join(tmp(), 'stub2-solve.py'); fs.writeFileSync(f, STUB2); return f; })();
+const stub2 = (): Record<string, string> => ({ PLANGRAPH_SOLVE_SCRIPT: stubFile2, HOME: process.env.HOME ?? '', TMPDIR: process.env.TMPDIR ?? '' });
+type Log = { args: string[]; config: { caps: Record<string, number>; min_per_sprint?: Record<string, number>; minimize_load_of?: string }; tickets: string | null; edges: string | null; schedule: string | null; people: string | null };
+const logOf = (d: string, key: string): Log => { const dir = path.join(d, '.plangraph', 'cache', 'scenario', runDirs(d)[0] as string); return JSON.parse(fs.readFileSync(path.join(dir, `log-${key}.json`), 'utf8')) as Log; };
+const jrows = (text: string | null): Array<Record<string, unknown>> => (text ?? '').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+
+/** The plan() of this file with per-person caps in config.json (Ana 12, Ben 9, default 10) and the tickets of genPlan seed 3 (owners and epics E0..E3). */
+async function planCaps(): Promise<string> {
+  const d = await plan();
+  const f = path.join(d, '.plangraph', 'config.json'), c = JSON.parse(fs.readFileSync(f, 'utf8'));
+  fs.writeFileSync(f, JSON.stringify({ ...c, caps: { default: 10, Ana: 12, Ben: 9 }, min_per_sprint: { Ben: 2 }, minimize_load_of: 'Ben' }));
+  assert.equal((await run(d, ['maintain', 'build'])).code, 0);
+  return d;
+}
+
+test('scenario --caps with named sets: each set is laid over the configured caps, the others keep theirs', { skip: SKIP, timeout: 600000 }, async () => {
+  const d = await planCaps(), before = planBytes(d);
+  const r = await run(d, ['scenario', '--caps', 'Ana=15;Ben=3,Ana=20', '--time', '30'], stub2());
+  assert.equal(r.code, 0, r.err.join('\n') + r.out.join('\n'));
+  assert.match(lines(r)[0] as string, /^scenario\s+status\s+end\s+proved\s+owner changes\s+moved\s+wall s\s+verified\s+note$/);
+  assert.match(lines(r)[1] as string, /^Ana=15\s+FEASIBLE\s+7\s+no\s+1\s+3\s+2\.0\s+yes$/);
+  assert.match(lines(r)[2] as string, /^Ben=3,Ana=20\s+FEASIBLE\s+7\s+no\s+1\s+3\s+2\.0\s+yes$/);
+  assert.deepEqual(logOf(d, 's1').config.caps, { default: 10, Ana: 15, Ben: 9 });
+  assert.deepEqual(logOf(d, 's2').config.caps, { default: 10, Ana: 20, Ben: 3 });
+  assert.ok(logOf(d, 's1').args.includes('--db') && !logOf(d, 's1').args.includes('--jsonl-dir'), 'caps rows read the index');
+  assert.deepEqual(planBytes(d), before);
+});
+
+test('scenario --caps with an unknown person is a usage error that names who the plan knows; nothing is written', { skip: SKIP, timeout: 600000 }, async () => {
+  const d = await planCaps();
+  const r = await run(d, ['scenario', '--caps', 'Zed=3']);
+  assert.equal(r.code, 2);
+  assert.match(r.err.join('\n'), /--caps: unknown person "Zed" \(the plan knows: Ana, Ben\)/);
+  assert.deepEqual(runDirs(d), []);
+});
+
+test('scenario --scale multiplies every configured cap, the default included', { skip: SKIP, timeout: 600000 }, async () => {
+  const d = await planCaps();
+  const r = await run(d, ['scenario', '--scale', '0.5,2', '--time', '30'], stub2());
+  assert.equal(r.code, 0, r.err.join('\n'));
+  assert.match(lines(r)[1] as string, /^x0\.5\s+FEASIBLE/); assert.match(lines(r)[2] as string, /^x2\s+FEASIBLE/);
+  assert.deepEqual(logOf(d, 's1').config.caps, { default: 5, Ana: 6, Ben: 4.5 });
+  assert.deepEqual(logOf(d, 's2').config.caps, { default: 20, Ana: 24, Ben: 18 });
+});
+
+test('scenario --without removes a person from the config, frees their open tickets and marks them inactive', { skip: SKIP, timeout: 600000 }, async () => {
+  const d = await planCaps(), before = planBytes(d);
+  const input = jrows(fs.readFileSync(path.join(d, '.plangraph', 'cache', 'solver-input', 'tickets.jsonl'), 'utf8')), benKeys = input.filter((t) => t.owner === 'Ben').map((t) => String(t.key));
+  assert.ok(benKeys.length > 0, 'the fixture gives Ben a ticket');
+  const r = await run(d, ['scenario', '--without', 'Ben', '--time', '30'], stub2());
+  assert.equal(r.code, 0, r.err.join('\n') + r.out.join('\n'));
+  assert.match(lines(r)[1] as string, /^without Ben\s+FEASIBLE/);
+  const log = logOf(d, 's1');
+  assert.deepEqual(log.config.caps, { default: 10, Ana: 12 }); assert.deepEqual(log.config.min_per_sprint, {}); assert.equal(log.config.minimize_load_of, '');
+  assert.ok(log.args.includes('--jsonl-dir') && !log.args.includes('--db'));
+  assert.deepEqual(jrows(log.tickets).filter((t) => benKeys.includes(String(t.key))).map((t) => t.owner), benKeys.map(() => ''));
+  assert.deepEqual(jrows(log.schedule).filter((x) => benKeys.includes(String(x.key)) && x.version === 'current'), []);
+  assert.deepEqual(jrows(log.people).filter((p) => p.id === 'Ben').map((p) => p.active), [false]);
+  assert.deepEqual(planBytes(d), before, 'the plan and config.json are as they were');
+  const unknown = await run(d, ['scenario', '--without', 'Zed']);
+  assert.equal(unknown.code, 2);
+});
+
+test('scenario --drop-epic removes the open tickets of the epic, their links and rows from a copy', { skip: SKIP, timeout: 600000 }, async () => {
+  const d = await planCaps(), before = planBytes(d);
+  const input = jrows(fs.readFileSync(path.join(d, '.plangraph', 'cache', 'solver-input', 'tickets.jsonl'), 'utf8')), gone = input.filter((t) => t.epic === 'E1').map((t) => String(t.key));
+  assert.ok(gone.length > 0);
+  const r = await run(d, ['scenario', '--drop-epic', 'E1', '--time', '30'], stub2());
+  assert.equal(r.code, 0, r.err.join('\n') + r.out.join('\n'));
+  assert.match(lines(r)[1] as string, /^drop E1\s+FEASIBLE/);
+  const log = logOf(d, 's1');
+  assert.deepEqual(jrows(log.tickets).filter((t) => gone.includes(String(t.key))), []);
+  assert.equal(jrows(log.tickets).length, input.length - gone.length);
+  assert.ok(jrows(log.edges).every((e) => !gone.includes(String(e.consumer)) && !gone.includes(String(e.producer))));
+  assert.ok(jrows(log.schedule).every((x) => !gone.includes(String(x.key))));
+  assert.deepEqual(planBytes(d), before);
+  for (const bad of ['E9']) assert.equal((await run(d, ['scenario', '--drop-epic', bad])).code, 2);
+});
+
+test('scenario: exactly one of --caps, --scale, --without and --drop-epic', { skip: SKIP, timeout: 600000 }, async () => {
+  const d = await planCaps();
+  for (const argv of [['scenario', '--caps', '40', '--scale', '1'], ['scenario', '--without', 'Ben', '--drop-epic', 'E1'], ['scenario']]) assert.equal((await run(d, argv)).code, 2, argv.join(' '));
+  assert.deepEqual(runDirs(d), []);
+  const ex = await run(d, ['explain', 'scenario']);
+  for (const opt of ['--scale', '--without', '--drop-epic']) assert.ok(ex.out.join('\n').includes(opt), opt);
 });

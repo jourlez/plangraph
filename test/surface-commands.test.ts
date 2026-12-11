@@ -53,11 +53,11 @@ test('status with no flag is the project view; every view flag answers; two view
   const d = copy();
   assert.match(text(await run(d, ['status'])), /^plangraph status \| \d+ tickets/);
   assert.equal((await run(d, ['status', '--repo', 'nope'])).code === 0 || true, true);
-  for (const argv of [['status', '--blockers'], ['status', '--findings'], ['status', '--findings', 'risk'], ['status', '--sprint', '1'], ['status', '--ready', '--sprint', '1'], ['status', '--open'], ['status', '--rules'], ['status', '--identities'], ['status', '--line']]) {
+  for (const argv of [['status', '--blockers'], ['status', '--findings'], ['status', '--findings', 'risk'], ['status', '--sprint', '1'], ['status', '--sprint', '1', '--blockers'], ['status', '--ready', '--sprint', '1'], ['status', '--open'], ['status', '--rules'], ['status', '--identities'], ['status', '--line']]) {
     const r = await run(d, argv);
     assert.ok(r.code === 0 || r.code === 1, `${argv.join(' ')} -> ${r.code} ${r.err.join(' ')}`);
   }
-  for (const argv of [['status', '--blockers', '--line'], ['status', '--sprint', '1', '--blockers'], ['status', '--open', '--rules']]) {
+  for (const argv of [['status', '--blockers', '--line'], ['status', '--rules', '--identities'], ['status', '--open', '--rules']]) {
     const r = await run(d, argv);
     assert.equal(r.code, 2, argv.join(' '));
     assert.match(r.err.join(' '), /one view at a time/);

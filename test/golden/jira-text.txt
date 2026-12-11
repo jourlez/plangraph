@@ -8,7 +8,7 @@ wrote 1 files
 Status: In Progress | updated 2026-11-20T10:00:00.000+0000
 
 ## Summary
-<untrusted src="jira:DEMO-1" n="" len="21">
+<untrusted src="jira:DEMO-1" n="<N>" len="21">
 Build the demo widget
 </untrusted>
 

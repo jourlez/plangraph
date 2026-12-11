@@ -1,0 +1,6 @@
+$ plangraph record size nofile.json
+exit: 2
+--- stdout
+--- stderr
+error: cannot read the sizes file nofile.json as JSON (a regular file under 8 MB)
+try: plangraph explain record size

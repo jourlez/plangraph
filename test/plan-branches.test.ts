@@ -61,15 +61,12 @@ test('record repair --dry-run names the refusal when no repair exists', async ()
   assert.match(far.out[0] as string, /^NO PLAN: OUT_OF_RANGE T-5 S9/);
 });
 
-test('record repair moves the tickets in the index only, then export saves them as text', async () => {
+test('record repair moves the tickets and saves the text', async () => {
   const d = copy();
-  const before = readPlanFile(plan(d), 'schedule.jsonl');
   const r = await run(d, ['record', 'repair', 'T-5', '--sprint', '3']);
   assert.equal(r.code, 0);
   assert.equal(L(r)[0], 'PLAN: 3 move(s), 2 others shifted, 0 owner changes');
-  assert.equal(L(r).at(-1), 'written to the index; run `plangraph maintain export` to save it as text');
-  assert.equal(readPlanFile(plan(d), 'schedule.jsonl'), before);
-  assert.equal((await run(d, ['maintain', 'export'])).code, 0);
+  assert.equal(L(r).at(-2), 'written to the plan and saved as text'); assert.match(L(r).at(-1) as string, /^moved: \d+ sprint, 0 owner, \d+ later; end sprint \d+ -> \d+$/);
   assert.equal(currentRows(d).find((x) => x.key === 'T-5')?.sprint, 3);
 });
 
@@ -78,7 +75,7 @@ test('schedule-load refuses a name that is already an archive, owners that are n
   fs.writeFileSync(path.join(d, 's.json'), JSON.stringify(rows));
   const ok = await run(d, ['maintain', 'schedule', 's.json', 'old1']);
   assert.equal(ok.code, 0);
-  assert.equal(L(ok)[0], 'loaded as current; previous plan kept as old1; run `plangraph maintain export` to save it as text');
+  assert.equal(L(ok)[0], 'loaded as current; previous plan kept as old1; saved as text');
   const again = await run(d, ['maintain', 'schedule', 's.json', 'old1']);
   assert.equal(again.code, 2);
   assert.match(again.err.join('\n'), /archive name already used: old1/);

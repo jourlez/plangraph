@@ -19,12 +19,17 @@ import { openStore } from '../../lib/planstore.ts';
 import { readCursor, writeCursor, scrub } from '../../lib/fetch/cursor.ts';
 import { canonicalTarget, isTrusted, proveTrusted, trustLine, trustProblems, REPO_RE } from '../../lib/fetch/trust.ts';
 import type { SiteProof } from '../../lib/fetch/trust.ts';
-import { fetchDecision, isAliasName, legacyLine, loadRegistry, repoKey, resolveTenant } from '../jira-tenant.ts';
+import { fetchDecision, isAliasName, loadRegistry, repoKey, resolveTenant } from '../jira-tenant.ts';
 import { fetchGithub, DEFAULT_MAX_BYTES, DEFAULT_MAX_ITEMS } from '../../lib/fetch/gh.ts';
 import { fetchJira } from '../../lib/fetch/jira.ts';
 import { fetchConfluence } from '../../lib/fetch/confluence.ts';
 import { sysOk } from '../../lib/graph/files.ts';
 import { defaultFetchDeps } from '../fetch-runners.ts';
+import { runRefresh } from './refresh.ts';
+import { planTierStatuses, trackerStatuses } from './done-source.ts';
+import { closedStatuses } from '../../lib/frozen.ts';
+import { readScope, snapshotRow, upsertScope, writeScope } from '../../lib/scope.ts';
+import { effectiveStatus } from '../../lib/done.ts';
 import { dataError, needBrain, precheckTargets, refuseWrite, usage } from './shared.ts';
 import type { FetchDeps } from '../fetch-runners.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -120,7 +125,7 @@ export function accessHint(ctx: Ctx): string | null {
   return `plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias ${alias}`;
 }
 
-async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
+async function fetchTargets(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const { sys, full, strict } = args.values;
   if (sys !== undefined && !(SYSTEMS as readonly string[]).includes(sys)) throw usage('--sys: one of jira, github, confluence');
   needBrain(ctx);
@@ -205,7 +210,6 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const noAlias = !alias && (sys === undefined || sys === 'jira') ? ((): { problem: string; fix: string } | null => { try { const d = fetchDecision(ctx.config().jira as never, ctx.root, ctx.env); return d.problem !== null && d.fix !== null ? { problem: d.problem, fix: d.fix } : null; } catch { return null; } })() : null;
   if (sys === 'jira' || (sys === undefined && (jql !== '' || isObj(fetchCfg.jira) || unresolved !== null || noAlias !== null))) {
     did++;
-    try { const l = legacyLine(resolveTenant(ctx.config().jira as never, ctx.root, ctx.env)); if (l !== null) say(l); } catch { /* reported below */ } // an old registry `projects` entry is not read: say so, once
     const tenant = !alias || !jql ? null : tenantOf('jira');
     let jiraProof: SiteProof | null = null;
     if (unresolved !== null) undecided('');
@@ -268,6 +272,51 @@ async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
   say(`caps: fetch.max_items ${maxItems}, fetch.max_bytes ${maxBytes}${capped ? ' (reached, see above)' : ''}`);
   ctx.io.data?.({ failed, capped, max_items: maxItems, max_bytes: maxBytes, ...(jiraMatch ? { jira: jiraMatch } : {}) }, { next: [] });
   return strict && failed ? 1 : 0;
+}
+
+/** The cache files with their size and time: a fetch that changed any of them leaves the index behind the cache. */
+const cacheSig = (ctx: Ctx): string => {
+  const dir = path.join(ctx.dir, 'cache');
+  try { return fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort().map((f) => { const st = fs.statSync(path.join(dir, f)); return `${f}:${st.size}:${st.mtimeMs}`; }).join('|'); } catch { return ''; }
+};
+
+/** `ingest fetch`: the fetch, then, when it changed a cache file, the same refresh `maintain refresh --fast --quiet` runs, so the index and the card agree with the cache with no extra command. */
+async function syncFetch(ctx: Ctx, args: Args<Opts>): Promise<number> {
+  const before = cacheSig(ctx);
+  let failed = 0;
+  const watched = { ...ctx, fetchDeps: (ctx as Ctx & { fetchDeps?: unknown }).fetchDeps, io: { ...ctx.io, data: (d: unknown, o?: unknown) => { const f = (d as { failed?: unknown } | null)?.failed; if (typeof f === 'number') failed = f; return (ctx.io.data as ((d: unknown, o?: unknown) => void) | undefined)?.(d, o); } } } as Ctx;
+  const code = await fetchTargets(watched, args);
+  if (cacheSig(ctx) !== before) { try { await runRefresh(ctx, { fast: true }); } catch { /* the fetch itself succeeded; a refresh failure leaves the index stale, which the next command says */ } }
+  if (code === 0 && failed === 0 && (args.values.sys === undefined || args.values.sys === 'jira')) writeScopeSnapshot(ctx);
+  if (cacheSig(ctx) !== before) await refreshDocs(ctx);
+  return code;
+}
+
+/** After a fetch that changed the cache: rebuild the generated documents that exist and went stale (never a hand-edited region, never a document the owner did not build), unless docs.auto is false. */
+async function refreshDocs(ctx: Ctx): Promise<void> {
+  try {
+    const cfg = ctx.config(), docsCfg = cfg.docs;
+    if (isObj(docsCfg) && docsCfg.auto === false) return;
+    const [{ openIndex, INDEX_FILE }, { docsAuto }] = await Promise.all([import('../db.ts'), import('./docs-build.ts')]);
+    using h = openIndex(path.join(ctx.dir, INDEX_FILE), { readOnly: true, dir: ctx.dir }); // a fresh handle: the one this command opened predates the refresh
+    if (h.stale) return;
+    docsAuto({ ...ctx, db: () => h } as Ctx, { quiet: true });
+  } catch { /* the fetch itself succeeded; a document that cannot be rebuilt stays as it was */ }
+}
+
+/** Today's scope snapshot (cache/scope.jsonl): the plan's tasks with the effective status of the plan and the tracker cache. Only after a Jira fetch that failed nowhere and left a cache; it never fails the fetch. */
+function writeScopeSnapshot(ctx: Ctx): void {
+  try {
+    const jiraCfg = (ctx.config() as { jira?: unknown }).jira, tenant = isObj(jiraCfg) && typeof jiraCfg.tenant === 'string' && sysOk(`jira:${jiraCfg.tenant}`) ? jiraCfg.tenant : '';
+    if (tenant === '' || !fs.existsSync(path.join(ctx.dir, 'cache', 'jira.jsonl'))) return;
+    const closed = closedStatuses(ctx.config()), tracker = trackerStatuses(ctx), plan = planTierStatuses(ctx);
+    const tasks = (ctx.db().all('SELECT "key", sp, impl_status FROM ticket') as Array<{ key: string; sp: unknown; impl_status: unknown }>)
+      .filter((t) => !(t.key.startsWith('sp:') && !t.key.includes('/')))
+      .map((t) => ({ sp: t.sp, done: closed.has(effectiveStatus(plan.get(t.key), tracker.get(t.key)).status) || (t.key.startsWith('sp:') && t.impl_status === 'done') }));
+    const rows = upsertScope(readScope(ctx.dir), snapshotRow(isoDay(ctx.now()), `jira:${tenant}`, tasks));
+    precheckTargets(ctx, [path.join(ctx.dir, 'cache', 'scope.jsonl')]);
+    writeScope(ctx.dir, ctx.root, rows);
+  } catch { /* a snapshot that cannot be written leaves the history as it was */ }
 }
 
 const B = { type: 'boolean' };

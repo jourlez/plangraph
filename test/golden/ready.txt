@@ -2,7 +2,7 @@ $ plangraph ticket T-8
 exit: 0
 --- stdout
 == ticket
-T-8 | 4 SP | <untrusted n="0b7beb77">Jira To Do | verdict READY (audit) | plan S2 Cleo</untrusted> | needs 3 | needed by 3 | <untrusted n="f49c932d">ticket 8</untrusted>
+T-8 | 4 SP | <untrusted n="<N>">Jira To Do | verdict READY (audit) | plan S2 Cleo</untrusted> | needs 3 | needed by 3 | <untrusted n="<N>">ticket 8</untrusted>
 == ready
 NOT READY T-8
 - waits for T-2 (To Do, planned S1 Cleo)
@@ -10,14 +10,14 @@ NOT READY T-8
 - waits for T-7 (To Do, planned S2 Cleo)
 (statuses as of the last build: pass --jira snapshot.json for live ones)
 == links
-T-8 needs (3): T-2 S1/<untrusted n="a86b18c7">Cleo</untrusted>, T-6 S1/<untrusted n="dea210f0">Ana</untrusted>, T-7 S2/<untrusted n="a86b18c7">Cleo</untrusted>
-T-8 is needed by (3): T-16 S3/<untrusted n="030d7562">Ben</untrusted>, T-17 S2/<untrusted n="a86b18c7">Cleo</untrusted>, T-30 S3/<untrusted n="dea210f0">Ana</untrusted>
+T-8 needs (3): T-2 S1/<untrusted n="<N>">Cleo</untrusted>, T-6 S1/<untrusted n="<N>">Ana</untrusted>, T-7 S2/<untrusted n="<N>">Cleo</untrusted>
+T-8 is needed by (3): T-16 S3/<untrusted n="<N>">Ben</untrusted>, T-17 S2/<untrusted n="<N>">Cleo</untrusted>, T-30 S3/<untrusted n="<N>">Ana</untrusted>
 == chain
 longest chain behind T-8: 2 hops, 1 handoffs, 1 critical path
-  T-1 S1 <untrusted n="dea210f0">Ana</untrusted>
-  T-7 S2 <untrusted n="a86b18c7">Cleo</untrusted>
-  T-8 S2 <untrusted n="a86b18c7">Cleo</untrusted>
+  T-1 S1 <untrusted n="<N>">Ana</untrusted>
+  T-7 S2 <untrusted n="<N>">Cleo</untrusted>
+  T-8 S2 <untrusted n="<N>">Cleo</untrusted>
 == context
-context T-8 <untrusted n="f49c932d">ticket 8</untrusted> | owner Cleo | S2 | 4sp
+context T-8 <untrusted n="<N>">ticket 8</untrusted> | owner Cleo | S2 | 4sp
 blockers: T-2, T-6, T-7
 --- stderr

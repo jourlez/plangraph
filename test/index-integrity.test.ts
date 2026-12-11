@@ -26,7 +26,7 @@ function repo() {
   assert.equal(run(d, ['setup', 'init']).status, 0);
   const b = path.join(d, '.plangraph');
   const put = (f: string, rows: object[]) => fs.writeFileSync(path.join(b, f), jl(rows));
-  put('tickets.jsonl', [{ key: 'T-1', summary: 'one', sp: 3, v2_owner: 'Ana', v2_sprint: 1 }, { key: 'T-2', summary: 'two', sp: 2, v2_owner: 'Ana', v2_sprint: 1 }]);
+  put('tickets.jsonl', [{ key: 'T-1', summary: 'one', sp: 3, owner: 'Ana', sprint: 1 }, { key: 'T-2', summary: 'two', sp: 2, owner: 'Ana', sprint: 1 }]);
   put('edges.jsonl', [{ consumer: 'T-2', producer: 'T-1', kind: 'plan_need' }]);
   put('schedule.jsonl', [{ version: 'current', key: 'T-1', owner: 'Ana', sprint: 1 }, { version: 'current', key: 'T-2', owner: 'Ana', sprint: 1 }]);
   put('evidence.jsonl', [{ key: 'T-1', source: 'audit', verdict: 'READY' }]);
@@ -141,7 +141,7 @@ test('the digest of a 1,400-ticket index is the full digest, the same on every r
   const b = path.join(d, '.plangraph'); fs.mkdirSync(b);
   const t = [], sc = [], e = [];
   for (let i = 0; i < 1400; i++) {
-    t.push({ key: `T-${i}`, summary: `ticket ${i}`, sp: 1 + (i % 5), v2_owner: 'Ana', v2_sprint: 1 + (i % 30) });
+    t.push({ key: `T-${i}`, summary: `ticket ${i}`, sp: 1 + (i % 5), owner: 'Ana', sprint: 1 + (i % 30) });
     sc.push({ version: 'current', key: `T-${i}`, owner: 'Ana', sprint: 1 + (i % 30) });
     if (i) e.push({ consumer: `T-${i}`, producer: `T-${(i * 7919) % i}`, kind: 'plan_need' });
   }

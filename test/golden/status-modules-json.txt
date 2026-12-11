@@ -1,0 +1,5 @@
+$ plangraph status --modules --json
+exit: 1
+--- stdout
+{"v":2,"cmd":"status","ok":false,"exit":1,"data":{"lines":["no modules: run plangraph ingest modules"]},"fresh":{"fp":"<FP>","built":"<FP>"},"next":[]}
+--- stderr

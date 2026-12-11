@@ -20,6 +20,7 @@ function rec(steps: Step[]): { run: Runner; calls: string[][] } {
   const calls: string[][] = []; let i = 0;
   const run: Runner = async (argv) => {
     if ((argv.at(-1) ?? '').startsWith('/rest/api/3/field')) return { code: 0, out: 'HTTP/2.0 200 OK\n\n[]', err: '' }; // the sprint field lookup: a site with no Sprint field; not one of the recorded steps
+    if (/\/pulls\/\d+\/files\?/.test(argv.at(-1) ?? '')) return { code: 0, out: 'HTTP/2.0 200 OK\n\n[]', err: '' }; // the changed files of a merged pull request that carries a key: none; not one of the recorded steps
     calls.push([...argv]);
     const s = steps[Math.min(i++, steps.length - 1)];
     if (s instanceof Error) throw s;

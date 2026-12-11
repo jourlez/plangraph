@@ -1,7 +1,7 @@
 $ plangraph graph T-12 --depth 2
 exit: 0
 --- stdout
-<untrusted src="graph" n="68d73ad9" len="132">
+<untrusted src="graph" n="<N>" len="132">
 1 assigned_to Ana person
 1 belongs_to E3 epic
 1 scheduled_in S1 sprint

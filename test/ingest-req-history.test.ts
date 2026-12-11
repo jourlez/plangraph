@@ -122,7 +122,7 @@ test('real repository: every change kind, tickets and decisions, a table per cri
   assert.deepEqual(c.CA2?.[1]?.tickets, ['PRJ-2']); assert.deepEqual(c.CA2?.[1]?.decisions, ['D3']);
   assert.ok(!bytes.includes('catalog'), 'criterion text is not stored');
   const b = r.run('ingest', 'history-reqs');
-  assert.equal(b.status, 0); assert.equal(fs.readFileSync(file, 'utf8'), bytes, 'a second run writes the same bytes'); assert.equal(b.stdout, a.stdout);
+  assert.equal(b.status, 0); assert.equal(fs.readFileSync(file, 'utf8'), bytes, 'a second run writes the same bytes'); assert.equal(b.stdout.replace(/ n="[0-9a-f]{8}"/g, ''), a.stdout.replace(/ n="[0-9a-f]{8}"/g, '')); // the fence nonce is random per process
   const show = r.run('ingest', 'history-reqs', 'CA2', '--spec', 'widgets');
   assert.equal(show.status, 0, show.stderr);
   assert.match(show.stdout, /docs\/specs\/old\/widgets\.md CA2: 3 revision\(s\)/); assert.match(show.stdout, /reworded/); assert.match(show.stdout, /tickets PRJ-2; decisions D3/);

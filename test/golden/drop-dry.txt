@@ -1,0 +1,6 @@
+$ plangraph record drop T-3 --reason scope change --dry-run
+exit: 0
+--- stdout
+would drop 1, keep 0 done
+(dry run: nothing written; drop --dry-run to apply)
+--- stderr

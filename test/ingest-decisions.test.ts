@@ -24,7 +24,7 @@ Generado desde las especificaciones: no se edita a mano.
 | D4 | Id sin especificación | accepted | CA1 |
 | K1 | Duplicado | accepted | CA2 |
 `;
-const BULLETS = '# Decisions made\n\n- K5: Use a queue for slow jobs — Status: accepted; Source: gadget-rules CA2\n- **D6** Drop the legacy export (rejected) Source: widget-rules:CA2\n';
+const BULLETS = '# Decisions made\n\n- K5: Use a queue for slow jobs — Status: accepted; Source: gadget-rules CA2\n- **D6** Drop the old export (rejected) Source: widget-rules:CA2\n';
 
 const find = (ctx: never, ref: string) => readNodeKind(ctx, 'decision').find((n) => n.ref === ref);
 const targets = (n: { id: string } | undefined) => ((((n ?? {}) as { links?: unknown }).links ?? []) as Array<{ rel: string; to: string; attrs: { why: string } }>);

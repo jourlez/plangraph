@@ -43,9 +43,9 @@ test('M4: ingest jira text accepts the snapshot that ingest jira import writes',
   assert.equal(bad.status, 2); assert.match(all(bad), /ingest jira import --out/);
 });
 
-test('M5: explain maintain hook says it prints nothing unless opted in', () => {
+test('M5: explain maintain hook says it is silent unless the prompt asks about the plan', () => {
   const r = run(project(), ['explain', 'maintain', 'hook']);
-  assert.match(r.stdout, /prints nothing unless PLANGRAPH_PROMPT_HOOK=on or the plugin option prompt_hook is on/);
+  assert.match(r.stdout, /prompt facts only when the prompt asks about the plan.*silent, exit 0/);
 });
 
 test('M7: maintain schedule names the accepted shape in the first error, and says a schedules/ file is the stored form', () => {

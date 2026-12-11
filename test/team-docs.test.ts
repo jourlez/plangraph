@@ -17,7 +17,7 @@ const scriptsIn = (text: string): string[] => [...text.matchAll(/npm run ([A-Za-
 
 test('docs/TEAM.md exists and covers the second-teammate path', () => {
   const t = read('docs/TEAM.md');
-  for (const needle of ['--scope project', 'plangraph check', 'plangraph maintain resolve', 'JIRA.md', '.gitattributes', 'plangraph.sqlite', 'v0.3.0', 'conflict']) {
+  for (const needle of ['--scope project', 'plangraph check', 'plangraph maintain resolve', 'JIRA.md', '.gitattributes', 'plangraph.sqlite', 'vX.Y.Z', 'conflict']) {
     assert.ok(t.includes(needle), `TEAM.md does not mention ${needle}`);
   }
 });
@@ -63,12 +63,11 @@ test('SECURITY.md states the design limits of token redaction under "Limits you 
   for (const re of [/Redaction of the Jira API token/, /case-changed piece of the token shorter than 16 characters/, /case-changed token shorter than 12 characters/, /case-changed derived form/, /percent-encoding or JSON escaping/]) assert.match(limits, re);
 });
 
-test('CHANGELOG: one [Unreleased] heading with the 0.3.0 Added section; history untouched in count', () => {
+test('CHANGELOG: one [Unreleased] heading, then the entry of the current version', () => {
   const t = read('CHANGELOG.md');
   assert.equal(t.match(/^## \[Unreleased\]$/gm)?.length, 1);
   assert.match(t, /^### Added$/m);
-  assert.ok(t.includes('docs/TEAM.md'));
-  assert.ok(/^## 0\.2\.4$/m.test(t) && /^## 0\.2\.0$/m.test(t));
+  assert.match(t, new RegExp(`^## \\[${JSON.parse(read('package.json')).version.replace(/\./g, '\\.')}\\] - `, 'm'));
 });
 
 test('dependabot: labels, grouped updates, and no version ignored (every dependency follows the latest release)', () => {

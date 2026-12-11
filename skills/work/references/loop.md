@@ -2,7 +2,7 @@
 
 ## Start from a document
 
-1. `plangraph setup doctor --integrations`, `plangraph setup doctor`. No plan directory: use the `setup` skill first.
+1. `plangraph setup doctor --integrations`, `plangraph setup doctor`. No graph directory: use the `setup` skill first.
 2. Show the owner what the document will become and ask once for approval of the requirements. With that one-time yes, run `plangraph ingest requirements DOC` (it writes requirement nodes and prompts). The yes covers this document only.
 3. Write the plan with `superpowers:writing-plans` (recommend it; the owner starts it unless they said to proceed). When the document already settles scope, skip the brainstorming questions and say so. Name `Requirement`, `Repo` and `Assignee` in each task so plangraph can link them. Then `plangraph ingest plan PLAN` (prompts) and `plangraph check`. Placement of the tickets in sprints is the `plan` skill's job.
 4. If a plan already exists, skip to the loop.

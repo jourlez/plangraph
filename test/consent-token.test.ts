@@ -253,3 +253,19 @@ test('a token directory that cannot be written says so, not "unknown or already 
     assert.doesNotMatch(why.reason ?? '', /already used/);
   } finally { fs.chmodSync(dir, 0o700); }
 });
+
+test('the unwritable-directory reason tells a first-time owner how to get out: own terminal, full binary path, restart after exclusion', { skip: process.getuid?.() === 0 }, () => {
+  const env = envOf();
+  const t = mintConsentToken(env);
+  const dir = consentDir(env);
+  fs.chmodSync(dir, 0o500);
+  try {
+    const why: { reason?: string } = {};
+    consumeConsentToken(t, env, { why });
+    const r = why.reason ?? '';
+    assert.match(r, /own terminal/); // the way out before settings.json lists the command
+    assert.ok(r.includes(String(process.argv[1])), 'names the full path of this launcher, which a plain terminal may not have on PATH');
+    assert.match(r, /restart/i); // an exclusion added this session is read at the next start
+    assert.doesNotMatch(r, /after setup harden/); // the old circular wording
+  } finally { fs.chmodSync(dir, 0o700); }
+});

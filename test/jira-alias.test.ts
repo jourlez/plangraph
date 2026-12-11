@@ -84,54 +84,50 @@ test('an alias supplies site, jql and credentials names', async () => {
   assert.deepEqual(r.execCalls, []);
 });
 
-test('an approved alias in force decides alone; an old projects[root] entry is never read; the alias wins over committed fields', () => {
+test('an approved alias in force decides alone; a projects[root] key is never read; the alias wins over committed fields', () => {
   const root = repo(), committed = { tenant: 'work', cloud_id: 'committed-cloud-1', jql: 'project = C', sprint_field: 'customfield_9' };
   const mk = (extra: Record<string, unknown>) => envFor(cfgDir({ aliases: { work: alias(root, { jql: 'project = A' }) }, ...extra }));
   const viaAlias = resolveTenant(committed, root, mk({}));
-  assert.deepEqual([viaAlias.tenant, viaAlias.jira.jql, viaAlias.jira.sprint_field, viaAlias.jira.userTenant, viaAlias.source, viaAlias.legacyEntry], [CLOUD, 'project = A', 'customfield_9', true, 'alias', false]);
-  // 2.7.5: a projects entry beside an approved alias is not read at all (it used to win, and a jql-only entry mixed its query with the alias's site)
+  assert.deepEqual([viaAlias.tenant, viaAlias.jira.jql, viaAlias.jira.sprint_field, viaAlias.jira.userTenant, viaAlias.source], [CLOUD, 'project = A', 'customfield_9', true, 'alias']);
+  // a projects entry beside an approved alias is not read at all (it used to win, and a jql-only entry mixed its query with the alias's site)
   const viaProject = resolveTenant(committed, root, mk({ projects: { [root]: { cloud_id: 'project-cloud-1' } } }));
-  assert.deepEqual([viaProject.tenant, viaProject.jira.jql, viaProject.alias, viaProject.source, viaProject.legacyEntry], [CLOUD, 'project = A', 'work', 'alias', true]);
+  assert.deepEqual([viaProject.tenant, viaProject.jira.jql, viaProject.alias, viaProject.source], [CLOUD, 'project = A', 'work', 'alias']);
   assert.deepEqual(viaProject.entry, { email_env: 'WORK_MAIL', token_env: 'WORK_TOKEN' }, 'the alias credentials go with the alias tenant');
   const projectJql = resolveTenant(committed, root, mk({ projects: { [root]: { jql: 'project = P' } } }));
-  assert.deepEqual([projectJql.tenant, projectJql.jira.jql, projectJql.legacyEntry], [CLOUD, 'project = A', true]);
+  assert.deepEqual([projectJql.tenant, projectJql.jira.jql], [CLOUD, 'project = A']);
   const committedOnly = resolveTenant({ cloud_id: 'committed-cloud-1', jql: 'project = C' }, root, mk({}));
   assert.deepEqual([committedOnly.tenant, committedOnly.alias, committedOnly.jira.userTenant, committedOnly.source], ['committed-cloud-1', null, false, 'committed']);
   // no alias in force (the named one is not approved here): the projects entry does not make the refusal moot and decides nothing
   const unapproved = resolveTenant(committed, root, envFor(cfgDir({ aliases: { work: alias(null) }, projects: { [root]: { cloud_id: 'project-cloud-1' } } })));
-  assert.deepEqual([unapproved.tenant, unapproved.alias, unapproved.jira.jql, unapproved.source, unapproved.legacyEntry], ['', null, 'project = C', 'committed', true]);
+  assert.deepEqual([unapproved.tenant, unapproved.alias, unapproved.jira.jql, unapproved.source], ['', null, 'project = C', 'committed']);
   assert.match(String(unapproved.aliasProblem), /not approved for this repository/);
 });
 
-const LEGACY_LINE = /^jira registry: the "projects" entry for this checkout in .*jira-sites\.json is no longer read \(only an approved alias binds a repository to Jira\); replace it with: plangraph setup connect jira --host <your-jira-host> --jql "<query>" --alias work, then delete the entry$/m;
-
-test('ingest jira pull says which source decides, runs the alias query, and says the old projects entry beside it is not read', async () => {
+test('ingest jira pull says which source decides, runs the alias query', async () => {
   const root = repo({ tenant: 'work' }), bodies: string[] = [];
-  const cfg = cfgDir({ aliases: { work: alias(root, { jql: 'project = PRJ AND cf[10099] = "TEAM - Beta Unit"' }), alpha: alias(root, { jql: 'project = PRJ' }) }, projects: { [root]: { cloud_id: CLOUD, jql: 'project = LEGACY' } } });
+  const cfg = cfgDir({ aliases: { work: alias(root, { jql: 'project = PRJ AND cf[10099] = "TEAM - Beta Unit"' }), alpha: alias(root, { jql: 'project = PRJ' }) } });
   const env = envFor(cfg, { WORK_MAIL: 'me@example.invalid', WORK_TOKEN: 'work-secret-token' });
   trust(`jira:${CLOUD}`, env);
   const r = recorders(), fetch: FetchLike = async (url, init) => { if (init.body) bodies.push(String(init.body)); return r.fetch(url, init); };
   const res = await run(['ingest', 'jira', 'pull', '--out', path.join(root, 'snap.jsonl')], root, env, { exec: r.exec, fetch });
   assert.equal(res.code, 0, res.text);
   const queries = bodies.map((b) => String((JSON.parse(b) as { jql?: unknown }).jql ?? '')).filter(Boolean);
-  assert.ok(queries.length > 0 && queries.every((q) => q.includes('cf[10099] = "TEAM - Beta Unit"') && !q.includes('LEGACY')), queries.join(' | '));
+  assert.ok(queries.length > 0 && queries.every((q) => q.includes('cf[10099] = "TEAM - Beta Unit"')), queries.join(' | '));
   const line = res.out.find((l) => l.startsWith('jira source:')) ?? '';
   assert.match(line, /^jira source: alias work \(named by jira\.tenant in config\.json, approved for this repository; its site and query are in force\)/);
   assert.match(line, /other aliases approved for this repository are not used: alpha \(config\.json jira\.tenant names work\)/);
-  assert.match(res.out.join('\n'), LEGACY_LINE);
 });
 
-test('setup doctor prints the source line and the old-entry line; with no alias in force the old entry is still not the source', async () => {
+test('setup doctor prints the source line; with no alias in force there is no source line', async () => {
   const root = repo({ tenant: 'work' }), cfgFile = path.join(root, '.plangraph', 'config.json'), before = fs.readFileSync(cfgFile, 'utf8');
   assert.equal((await run(['setup', 'init'], root, envFor(cfgDir({})))).code, 0);
   fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), ...JSON.parse(before) })); // the jira block of the fixture back
-  const inForce = await run(['setup', 'doctor'], root, envFor(cfgDir({ aliases: { work: alias(root) }, projects: { [root]: { jql: 'project = LEGACY' } } })));
-  assert.match(inForce.out.join('\n'), /^jira source: alias work \(named by jira\.tenant/m); assert.match(inForce.out.join('\n'), LEGACY_LINE);
-  const none = await run(['setup', 'doctor'], root, envFor(cfgDir({ aliases: { work: alias(null) }, projects: { [root]: { cloud_id: CLOUD, jql: 'project = LEGACY' } } })));
+  const inForce = await run(['setup', 'doctor'], root, envFor(cfgDir({ aliases: { work: alias(root) } })));
+  assert.match(inForce.out.join('\n'), /^jira source: alias work \(named by jira\.tenant/m);
+  const none = await run(['setup', 'doctor'], root, envFor(cfgDir({ aliases: { work: alias(null) } })));
   const text = none.out.join('\n');
-  assert.doesNotMatch(text, /^jira source:/m); assert.match(text, LEGACY_LINE);
+  assert.doesNotMatch(text, /^jira source:/m);
   assert.match(text, /^warning: alias work is not approved for this repository/m);
-  assert.doesNotMatch(text, /LEGACY|jql set/, 'no field of the old entry is used');
   const clean = await run(['setup', 'doctor'], root, envFor(cfgDir({ aliases: { work: alias(root) } })));
   assert.doesNotMatch(clean.out.join('\n'), /no longer read/);
 });

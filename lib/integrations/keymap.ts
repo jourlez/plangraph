@@ -2,6 +2,7 @@
 // whatever created the Jira issues). The id format is a pattern the caller supplies, so no repository's convention is built in: group 1 of `epic` is the
 // plan slug of an epic, groups 1 and 2 of `id` are the plan slug and the task id. Pure; no I/O. One work item is one Jira key: a task with several keys
 // (a task split in Jira) links the first key in id order and reports the rest; nothing is ever replaced.
+import { LINE_CAP } from '../regexsafe.ts';
 type Rec = Record<string, unknown>;
 export interface TrackMapInput { entries: ReadonlyArray<readonly [string, string]>; id: RegExp; epic?: RegExp | undefined; tickets: ReadonlySet<string>; xrefs: readonly Rec[]; names?: ReadonlyMap<string, readonly string[]> | undefined }
 export interface TrackMapPlan {
@@ -32,6 +33,7 @@ export function planTrackMap(inp: TrackMapInput): TrackMapPlan {
   const rows: Row[] = [];
   for (const [id, key] of inp.entries) {
     if (typeof key !== 'string' || !JIRA_KEY.test(key)) { out.badKey++; continue; }
+    if (id.length > LINE_CAP) { out.ignored++; continue; } // a user pattern is never run unanchored on text over the cap (lib/regexsafe.ts)
     const e = epicD?.exec(id) as (RegExpExecArray & { indices: Array<[number, number]> }) | null | undefined, t = e ? null : (idD.exec(id) as (RegExpExecArray & { indices: Array<[number, number]> }) | null);
     const m = e ?? t;
     if (!m) { out.ignored++; continue; }

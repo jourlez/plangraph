@@ -52,9 +52,9 @@ Ownership: each worker edits ONLY the files assigned to it (new files under `lib
 
 Model shape (`lib/model.ts`): `{ tickets: Map<key,row>, edges: [{consumer,producer,kind,note}], prods: Map<consumer,[producer]>, cons: Map<producer,[consumer]>, sched: Map<key,{owner,sprint}> (current schedule), config, findings, evidence, learnings, refs }`. `config.caps[person] ?? config.caps.default` is capacity in story points per person per sprint (`capOf`). `ticket.sp` is story points. A link "consumer needs producer". **Strict handoff rule:** `sprint[consumer] >= sprint[producer] + (owner[consumer] !== owner[producer] ? 1 : 0)`: another person's output must land in an earlier sprint; the same person may share the sprint.
 
-**Verify gate and slot** (1.0): `check --independent` also reports `SPRINT_CLOSED` (an error) and `BLOCKED` (a warning: listed, exit 0, an error only with `--strict`, as in `try`). A schedule row is checked only when its ticket is not done, not frozen, and its sprint is `first_sprint` or later. `SPRINT_CLOSED`: the row sits in a sprint whose state is `closed`. `BLOCKED`: the ticket has an open `held_by` item (or an open finding) or a verdict other than READY. A done ticket in a past sprint is never flagged. `try` reads the same two predicates (`blockedRow`, `closedSprintRow` in `lib/graph/blockers.ts`) and the Python verifier in `bin/plangraph-solve` mirrors `SPRINT_CLOSED` (sprint states from the index or `sprints.jsonl`) and the solver never places a free ticket in a closed sprint; it ignores `BLOCKED`, since a ticket waiting on an open item is normally planned.
+**Verify gate and slot:** `check --independent` also reports `SPRINT_CLOSED` (an error) and `BLOCKED` (a warning: listed, exit 0, an error only with `--strict`, as in `try`). A schedule row is checked only when its ticket is not done, not frozen, and its sprint is `first_sprint` or later. `SPRINT_CLOSED`: the row sits in a sprint whose state is `closed`. `BLOCKED`: the ticket has an open `held_by` item (or an open finding) or a verdict other than READY. A done ticket in a past sprint is never flagged. `try` reads the same two predicates (`blockedRow`, `closedSprintRow` in `lib/graph/blockers.ts`) and the Python verifier in `bin/plangraph-solve` mirrors `SPRINT_CLOSED` (sprint states from the index or `sprints.jsonl`) and the solver never places a free ticket in a closed sprint; it ignores `BLOCKED`, since a ticket waiting on an open item is normally planned.
 
-**Whatif gate and slot** (0.5.0): `BLOCKED` when the moved ticket has an open `held_by` item or a verdict other than READY (a warning; a stop under `--strict`), `SPRINT_CLOSED` when the target sprint's state is `closed` or its `end` is before today (a stop). Neither is repairable by moving tickets, so a stop gives no suggestion. The result may carry one `touches:` line (at most 40 estimated tokens) from a depth-2 walk over trace and identity relations (group, info and extension relations are never read); it never changes a verdict.
+**Whatif gate and slot:** `BLOCKED` when the moved ticket has an open `held_by` item or a verdict other than READY (a warning; a stop under `--strict`), `SPRINT_CLOSED` when the target sprint's state is `closed` or its `end` is before today (a stop). Neither is repairable by moving tickets, so a stop gives no suggestion. The result may carry one `touches:` line (at most 40 estimated tokens) from a depth-2 walk over trace and identity relations (group, info and extension relations are never read); it never changes a verdict.
 
 **Frozen history** (stated once, in `lib/frozen.ts`; `bin/plangraph-solve` mirrors it and `test/frozen.test.ts` compares the two on a grid; `check --independent`, `try` (STARTED and the tickets a
 repair may move), `proposeMove` and `--relieve` all read this one predicate. In `plangraph try`, a closed ticket, a ticket below
@@ -65,7 +65,7 @@ stop under `--strict`); only a listed status is frozen for verify, the solver, r
 `jira_status` in `frozen_statuses` (only what config lists), or `--freeze` / `opts.frozen`, or a current sprint below `frozen_before_sprint`.
 A constraint exists only where at least one side is FREE: a link whose producer is closed is satisfied wherever the producer sits (a
 finished producer cannot be late); a link between two frozen tickets is a fixed fact, never a violation and never a constraint; every other
-link obeys the strict handoff rule. A person-sprint cell's capacity binds only its free load, which must fit in `max(0, cap - frozen load)`:
+link obeys the strict handoff rule (`lib/handoff.ts`: the producer of another owner must be `config.handoff_delay` sprints ahead, 1 by default, 0 to 3; the same owner may always share a sprint). A person-sprint cell's capacity binds only its free load, which must fit in `max(0, cap - frozen load)`:
 a cell of frozen tickets only is never over capacity, and no free story point joins a cell whose frozen load already reaches cap (a 0-SP
 ticket may). `plangraph check --independent`/`check`, `plangraph try` (and `--relieve`), `plangraph ticket` and the solver all apply this rule, and the solver never
 moves a frozen ticket or delays a consumer because of a closed producer's slot. `plangraph check --independent FILE` checks the file against the frozen
@@ -90,7 +90,7 @@ Exit codes:
 | 1 | a negative verdict: `check`, `check --independent`, `status --ready`, `try` or `setup doctor` found a problem |
 | 2 | usage or data error: unknown command or option, missing or bad argument, unreadable or invalid input file, no index, corrupt index, data format too new for a writing command |
 | 3 | environment missing: Node older than 26.0 (with `--if-present`, any command: exit 0 and one line `plangraph: needs Node >= 26.0, found <v>; install Node 26` instead), Jira credentials or configuration missing or rejected |
-| 4 | refused: a stale index (the text changed since the index was built: every command that reads the index, and `export`, refuse it, print nothing from it and name `plangraph maintain build`), a plan directory outside the repository (absolute, or escaping it through `..` or a symlink), a write target that is a symlink, not a regular file or outside the repository (nothing is written), a `record repair` write that would add violations |
+| 4 | refused: a stale index (the text changed since the index was built: every command that reads the index, and `export`, refuse it, print nothing from it and name `plangraph maintain build`), a graph directory outside the repository (absolute, or escaping it through `..` or a symlink), a write target that is a symlink, not a regular file or outside the repository (nothing is written), a `record repair` write that would add violations |
 | 5 | unexpected internal error (`error: internal error: ...`) |
 
 A key or id the plan does not hold: a command that answers a question about it (`ticket`, `graph`, `status --person`, `try`) exits 1, a negative answer; a command that would change something for it (`flow claim`, `flow progress`, `record verdict`, `record link repo`) exits 2, a usage error, and nothing is written.
@@ -109,19 +109,19 @@ schedule row; an `sp:` task is exempt until someone places it). Its one line add
 and `check` saying all is well can no longer both happen.
 
 Session hook: `plangraph maintain card --if-present` (with or without `--refresh`) prints nothing and exits 0 whenever anything fails: a too-old Node, a bad
-`.plangraphrc`, a refused plan directory (`PLANGRAPH_DIR` or `--dir` absolute or escaping), a missing or corrupt index, a bad option, or any
-thrown error. On success it prints the card (a last `STALE:` line when the index is stale: the card is the one reader that answers from a stale index). With no index but plan data present (the plangraph
+`.plangraphrc`, a refused graph directory (`PLANGRAPH_DIR` or `--dir` absolute or escaping), a missing or corrupt index, a bad option, or any
+thrown error. On success it prints the card (a last `STALE:` line when the index is stale: the card is the one reader that answers from a stale index). With no index but graph data present (the plangraph
 directory resolves inside the repository and holds `tickets.jsonl` or `config.json`) it prints ONE fixed first-use line instead, still exit 0:
-`plangraph: plan data found in <dir> but no index: run plangraph maintain build` (`<dir>` is the plan directory relative
+`plangraph: graph data found in <dir> but no index: run plangraph maintain build` (`<dir>` is the graph directory relative
 to the repository, one sanitized line; nothing from the data files is in it). The line is decided from `lstat` and sizes only, with no git process;
-the hook never writes or builds. It stays silent (exit 0) for no plangraph, a plan directory with no data file, a newer format, and every
+the hook never writes or builds. It stays silent (exit 0) for no plangraph, a graph directory with no data file, a newer format, and every
 refusal above plus a symlink, FIFO, directory, unreadable or over-cap data file, `config.json` or `format.json`, a bad `format.json`, and anything
 at the index path. A manual `plangraph maintain card` is unchanged (`error: no index`, exit 2). Only `card` has
 this guarantee: other commands given `--if-present` still report errors (it only makes them read a stale index silently).
 
 Errors print `error: <what>` on stderr, optionally `hint: <what to do>` (prose), and always a last line `try: <exact command>`
 (the error table in `src/errors.ts`: a hint that names a `plangraph ...` command becomes the try line; otherwise `plangraph setup init` when there is no
-plan directory, `plangraph maintain build` for a missing index, `plangraph setup doctor` for environment and internal errors, else `plangraph explain <the command that failed>`). A mistyped command gets
+graph directory, `plangraph maintain build` for a missing index, `plangraph setup doctor` for environment and internal errors, else `plangraph explain <the command that failed>`). A mistyped command gets
 `did you mean <name>?` (edit distance at most 2); the command list itself is `plangraph explain`. A line never carries a newline or a forged
 `<untrusted>` tag from the data, and untrusted text never reaches the try line. Commands print through `ctx.io.out(line)`, which takes
 exactly one line: a line break of any kind (LF, CR, VT, FF, NEL, U+2028, U+2029) is a programmer error that fails the tests
@@ -188,14 +188,14 @@ slip, load and the exact `plangraph try` dry-run command, then the dry-run note;
 
 Session card (`plangraph maintain card`, the SessionStart hook): a pure function of the data, byte-identical across runs (no clock, no age, no
 modification time): `plangraph <fp> | N tickets, M links, S<first>-S<last>, P people`, verdicts, over-cap, findings, the steer
-line `plan questions: use plangraph (ticket, status, try, check); do not read <plan dir>/*.jsonl` (lib/steer.ts; the
+line `graph questions: use plangraph (ticket, status, try, check); do not read <plan dir>/*.jsonl` (lib/steer.ts; the
 directory as the repo configures it, default `.plangraph`), and a last `STALE: index older than text, run \`plangraph maintain build\`` line only when the fingerprint check fails.
 
-Plan directory: `--dir`, else a non-empty `PLANGRAPH_DIR`, else `{"dir": "..."}` in `.plangraphrc` at the repository root, else `.plangraph`. It must be
-a relative path inside the repository: an absolute or escaping directory is refused with exit 4 (`plan directory is outside the repository`), and so is a name with whitespace, a control character or any of `* ? [ ] \ ! # "` (`plan directory name has a character that is not allowed`; the merge driver is only wired for names made of `A-Z a-z 0-9 . _ / -`), except under
+Graph directory: `--dir`, else a non-empty `PLANGRAPH_DIR`, else `{"dir": "..."}` in `.plangraphrc` at the repository root, else `.plangraph`. It must be
+a relative path inside the repository: an absolute or escaping directory is refused with exit 4 (`graph directory is outside the repository`), and so is a name with whitespace, a control character or any of `* ? [ ] \ ! # "` (`graph directory name has a character that is not allowed`; the merge driver is only wired for names made of `A-Z a-z 0-9 . _ / -`), except under
 `plangraph maintain card --if-present`, which stays silent with exit 0.
 
-Staleness: the index stores a source fingerprint (sha256 of the index source files: the eight text files of format 1, always, and each of the seven graph files of `docs/FORMAT.md` section 7 that is present; a missing graph file adds no bytes, so a directory without graph files keeps the fingerprint 0.3.0 computed). When the text no longer matches,
+Staleness: the index stores a source fingerprint (sha256 of the index source files: the eight text files of format 1, always, and each of the seven graph files of `docs/FORMAT.md` section 7 that is present; a missing graph file adds no bytes). When the text no longer matches,
 the index is REFUSED, in one place (`ctx.db()` of `src/context.ts`, the gateway of every index reader): exit 4, nothing on stdout, and on stderr
 `error: the index is stale: the text files changed since it was built, so no answer was read from it` and `try: plangraph maintain build`. Exceptions, all explicit:
 the session card and `check` (the rules check, whose job is to name damaged text) answer with one `STALE: ...` line on stderr; the global
@@ -209,7 +209,7 @@ table of `plangraph.sqlite`, `index_meta` included except the digest row, in a c
 under `content_digest`. Every index open (every index-reading command, `record repair --write`, `maintain schedule`, `export`, and the session hook's
 card) recomputes it. A mismatch, meaning a row was inserted, deleted or changed inside the sqlite file outside plangraph, is refused: exit 2,
 `error: the index content does not match its integrity digest (it was edited outside plangraph)`, `try: plangraph maintain build`; the hook prints nothing
-(exit 0), so a tampered index is never served. An index without a digest (built by an older version) is treated as stale (every reader refuses it,
+(exit 0), so a tampered index is never served. An index without a digest (built by a different plangraph) is treated as stale (every reader refuses it,
 query-only, `export` refused), and `record repair --write` / `maintain schedule` refuse it (exit 2, `plangraph maintain build`). Those two commands and export's
 fingerprint stamp re-stamp the digest inside their transaction. Cost: a full digest on every open, never sampled, streamed in 64 KiB batches;
 measured on the dev machine (Apple silicon, other load present) at 1,400 tickets (7.5k rows) open 6 ms, digest 5 ms; at 100,000 tickets
@@ -221,11 +221,7 @@ Graph views: the index holds the seven graph tables (`person`, `sprint`, `epic`,
 format 1, and exactly two views, `g_nodes(id, type)` and `g_links(src, src_type, rel, dst, dst_type, version, kind)` (`lib/graph/views.ts`). A
 view holds no rows, so the content digest still covers tables only; instead the schema check compares the `sql` of each view byte for byte with
 the DDL this build writes, so a planted or changed view, an extra view and any trigger are refused like any other unexpected schema (exit 2,
-`plangraph maintain build`; the solver does the same). Every column name in SQL is double-quoted (`from` and `to` are keywords). An index built by 0.3.0 (the
-eight v1 tables, no view) is a known older schema: its digest is checked over the 0.3.0 table list, it opens stale and query-only, the commands that
-read only v1 tables refuse it like any stale index, `maintain schedule`, `record repair --write` and the fingerprint stamp refuse it (exit 4, `STALE`, `try:
-plangraph maintain build`), and every reader of `g_nodes` or `g_links` refuses it with the same error (the solver: `the index was built by an older
-plangraph`). Run `plangraph maintain build` once after upgrading from 0.3.0.
+`plangraph maintain build`; the solver does the same). Every column name in SQL is double-quoted (`from` and `to` are keywords). Any index whose schema differs from what this build writes is refused with `the index was built by a different plangraph` (exit 2, `try: plangraph maintain build`); the solver does the same.
 
 SQLite sidecars: SQLite replays a hot rollback journal (`plangraph.sqlite-journal`) into the database on the first read-write open, whatever
 database it came from, and a read-only open of a database with a hot journal fails. A planted or committed journal holding every page of a
@@ -238,20 +234,57 @@ beside it (plangraph.sqlite-journal); it is never replayed`, `try: plangraph mai
 regular sidecar of the index and of its own temp name right before the rename (it belongs to a prior or foreign index and is never
 replayed), and refuses a symlinked or non-file sidecar (exit 4, `refusing to build the index: plangraph.sqlite-wal is a symlink; remove it by
 hand, then run ...`), following and removing nothing. `plangraph setup init` writes `*.sqlite`, `*.sqlite-journal`, `*.sqlite-wal` and
-`*.sqlite-shm` to the plan directory's `.gitignore` (appending only the missing lines to an existing one), and `plangraph setup doctor` warns about a
+`*.sqlite-shm` to the graph directory's `.gitignore` (appending only the missing lines to an existing one), and `plangraph setup doctor` warns about a
 sidecar beside the index, a git-tracked sidecar, and a `.gitignore` without the sidecar lines (warnings, exit code unchanged). Consequences:
 a crash in the middle of `maintain schedule` or `record repair --write` leaves a real hot journal; it is refused like a planted one, and `plangraph maintain build`
 rebuilds from the text, so index-only changes not yet exported are lost (export after every index write, as above). A reader that starts
 while another process is inside an index write sees that writer's journal and is refused (exit 2) for that moment.
 
-`plangraph docs report [--out DIR] [--jira SNAPSHOT --as-of YYYY-MM-DD]` writes `report.md` and `report.html` (default: the plan directory; `--out` must be an existing directory inside the repository) atomically, after checking both targets (a symlink or non-file target: exit 4, nothing written). Same inputs give the same bytes: no clock, sorted order, no randomness. Sections: sprint load against cap, can start today (the same set `plangraph ticket` accepts: one shared function, `lib/ready.ts`, checked against the CLI and an independent brute-force oracle; a ticket whose own status is closed (`Done` or a `closed_statuses` entry; an `sp:` task with `impl_status` done) is `DONE` for `plangraph ticket`, exit 1, and never listed), blocked by an open item, per person, critical chain, stale count, forecast state tag. Each section carries a source label: `computed`, `from jira snapshot dated X` (X is the `--as-of` you gave; the file's own age is not read), `from history n=N`, or `not computed`. All free text is sanitized and escaped; the HTML has no script, handler or external resource. The stale count and forecast state are computed when possible and shown as `not computed` when git or history is unavailable. Publishing and sharing are not done by the command (see the plangraph:report skill). Race left: a target swapped for a symlink between the pre-check and the rename is replaced by the rename, not followed.
+`plangraph docs report [--out DIR] [--jira SNAPSHOT --as-of YYYY-MM-DD]` writes `report.md` and `report.html` (default: the graph directory; `--out` must be an existing directory inside the repository) atomically, after checking both targets (a symlink or non-file target: exit 4, nothing written). Same inputs give the same bytes: no clock, sorted order, no randomness. Sections: sprint load against cap, can start today (the same set `plangraph ticket` accepts: one shared function, `lib/ready.ts`, checked against the CLI and an independent brute-force oracle; a ticket whose own status is closed (`Done` or a `closed_statuses` entry; an `sp:` task with `impl_status` done) is `DONE` for `plangraph ticket`, exit 1, and never listed), blocked by an open item, per person, critical chain, stale count, forecast state tag. Each section carries a source label: `computed`, `from jira snapshot dated X` (X is the `--as-of` you gave; the file's own age is not read), `from history n=N`, or `not computed`. All free text is sanitized and escaped; the HTML has no script, handler or external resource. The stale count and forecast state are computed when possible and shown as `not computed` when git or history is unavailable. Publishing and sharing are not done by the command (see the plangraph:report skill). Race left: a target swapped for a symlink between the pre-check and the rename is replaced by the rename, not followed.
+
+## Further commands and flags
+
+Every name below is registered (`plangraph explain --json`) and covered by a test.
+
+| Command or flag | Meaning | Exit |
+|---|---|---|
+| `record rename OLD NEW [--dry-run]` | rename a ticket or a plan epic prefix; the old key resolves as an alias | 0, 2 when NEW exists |
+| `record node TYPE ID [--set k=v] [--link REL=TARGET]` | create or update an extension node | 0, 2 for a kind outside `x-<sys>.<kind>` |
+| `record drop KEY\|EPIC --reason TEXT [--dry-run] [--undo]` | remove scope from the plan, keep the nodes | 0 |
+| `record capacity PERSON --sprint N[-M] --cap POINTS [--note TEXT]` | per-sprint capacity row | 0 |
+| `record sprint N [--start DATE --end DATE] [--state S]` | sprint row without a tracker | 0 |
+| `status --versions`, `status --changes [--since NAME\|DATE] [--tracker\|--plain]` | schedule versions and what changed between two of them | 0 |
+| `status --today`, `status --sprint N\|current --review` | daily view per person; sprint review | 0 |
+| `forecast --velocity LO,HI`, `forecast --risk` | forecast from a range the owner gives; Monte Carlo risk | 0, 4 with no history and no range |
+| `maintain schedule FILE PREV [--meta FILE] [--reason TEXT]` | verified load of a schedule | 0, 4 on a refused schedule |
+| `ingest plan FILE [--was OLDPATH] [--renumber MAP.json]` | re-key a renamed or renumbered plan document | 0, 2 on a probable rename |
+| `docs report --audience client` | one-page report without ticket keys | 0 |
+| `scenario --scale\|--without\|--drop-epic`, named sets in `--caps` | scenarios over capacities, people and scope | 0 |
+| `setup init --agents [FILE]` | plan-question steer between plangraph markers | 0, 2 unpaired markers, 4 refused target |
+| `maintain card --fast` | the hook form: no fetch, no documents | 0 |
+| `OPEN_IN_CLOSED_SPRINT` | an open ticket placed in a closed sprint (`check`, exit 1) | |
+| `OWNER_UNKNOWN` | a schedule owner with no person node while person nodes exist | |
+| `NEEDS_DROPPED` | a consumer of a dropped producer (a note, exit unchanged) | |
+
+### Modules, progress, scope and live documents
+
+| Command or flag | Meaning | Exit |
+|---|---|---|
+| `ingest modules [--cochange] [--dry-run] [--repo ID]` | derive product modules into `modules.jsonl` | 0 |
+| `status --modules` | percent done per module (points and count, unsized share) | 0, 1 when there is no `modules.jsonl` |
+| `status --module ID` | the brief of one module | 0, 1 when the module is unknown |
+| `status --portfolio [ALIAS...]` | one line per project (CLI only) | 0 |
+| `forecast --by module` | ETA per module, project ETA is the slowest module | 0, 4 when every module is refused |
+| `check --drift --code` | the tracker's done count against merged code; in a shallow clone it prints one warning line that commit evidence is incomplete (and that pull request evidence is absent when `cache/github.jsonl` is missing) | 0, 1 on drift |
+| `docs check --ci` | one line per region; an edited region does not fail | 0, 1 when a region is stale or missing |
+| `docs build --auto [--quiet]` | rebuild existing documents, never overwrite a hand edit; exclusive with `--force` | 0 |
 
 ## Symlink and swap races
 
 What is closed (tests: `test/toctou-race.test.ts`, each race forced at an exact point by an injected `fsImpl` that swaps the file right
 after the check, asserting the outside file is never read or written):
 
-- Reading a plan data file (the index sources (eight v1 files and up to seven graph files), `config.json`, `format.json`, `.gitattributes`, `open-items.jsonl`,
+- Reading a graph data file (the index sources (eight v1 files and up to seven graph files), `config.json`, `format.json`, `.gitattributes`, `open-items.jsonl`,
   the `card --line` hash inputs, and the OpenWolf files read by `rules --repo` and `doctor`: `.wolf/cerebrum.md`, `.wolf/STATUS.md`,
   `.wolf/anatomy-index.json`) goes through `readDataCapped`: `lstat` (a symlink is refused), then `open` with `O_NOFOLLOW` (a symlink
   swapped in after the `lstat` fails the open, refused as a symlink), then the `fstat` of the opened descriptor must have the `lstat`'s device,

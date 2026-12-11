@@ -2,10 +2,10 @@ $ plangraph ticket T-5 -v
 exit: 0
 --- stdout
 == ticket
-T-5 | 5 SP | <untrusted n="6d9eebe2">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted>
+T-5 | 5 SP | <untrusted n="<N>">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted>
 needs: nothing
 needed by: 3 tickets
-<untrusted src="ticket:T-5" n="ff27bef2" len="119">
+<untrusted src="ticket:T-5" n="<N>" len="119">
 summary: ticket 5
 finding [external]: needs an outside login
 finding [plan_text]: second issue
@@ -15,18 +15,18 @@ evidence [audit] READY:
 NOT READY T-5
 - open item [external]
 - open item [plan_text]
-<untrusted src="ready:T-5" n="7bff2a1f" len="58">
+<untrusted src="ready:T-5" n="<N>" len="58">
 [external] needs an outside login
 [plan_text] second issue
 </untrusted>
 (statuses as of the last build: pass --jira snapshot.json for live ones)
 == links
 T-5 needs (0):
-T-5 is needed by (3): T-10 S2/<untrusted n="a86b18c7">Cleo</untrusted>, T-35 S2/<untrusted n="a86b18c7">Cleo</untrusted>, T-39 S4/<untrusted n="a86b18c7">Cleo</untrusted>
+T-5 is needed by (3): T-10 S2/<untrusted n="<N>">Cleo</untrusted>, T-35 S2/<untrusted n="<N>">Cleo</untrusted>, T-39 S4/<untrusted n="<N>">Cleo</untrusted>
 == chain
 longest chain behind T-5: 0 hops, 0 handoffs, 1 critical path
-  T-5 S1 <untrusted n="dea210f0">Ana</untrusted>
+  T-5 S1 <untrusted n="<N>">Ana</untrusted>
 == context
-context T-5 <untrusted n="d71730c7">ticket 5</untrusted> | owner Ana | S1 | 5sp
+context T-5 <untrusted n="<N>">ticket 5</untrusted> | owner Ana | S1 | 5sp
 blockers: none
 --- stderr

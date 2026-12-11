@@ -46,7 +46,7 @@ function snapshot(dir: string): Map<string, string> {
   return m;
 }
 
-test('a criterion edited in the spec with no re-ingest is named by check --stale --impact, and the plan directory stays byte-identical', async () => {
+test('a criterion edited in the spec with no re-ingest is named by check --stale --impact, and the graph directory stays byte-identical', async () => {
   const w = await workspace();
   w.edit('| AC-2 | An export names its date range. |', '| AC-2 | An export names its date range and time zone. |');
   const before = snapshot(path.join(w.root, '.plangraph'));

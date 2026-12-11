@@ -27,7 +27,8 @@ const extras = (n = 3): Extras => ({
   requirements: [{ id: 'R-1', text: 'x', status: 'accepted', acceptance: ['works'] }],
   modules: [{ repo: 'svc/r0', path: 'db.ts', hotspot: 9, churn: 4, authors: ['carol'], bus1: true }],
 });
-const build = (m = model(), cfg = {}, ex = extras()) => { const fs = memfs(); const r = buildDocs(m, cfg, fs, ex); return { fs, r }; };
+const PRIVATE = { docs: { include: [] } }; // the default of docs.include is now names and tracker text; these tests are about the private form
+const build = (m = model(), cfg: Record<string, unknown> = PRIVATE, ex = extras()) => { const fs = memfs(); const r = buildDocs(m, cfg, fs, ex); return { fs, r }; };
 const get = (fs: ReturnType<typeof memfs>, n: string) => fs.files.get(`docs/plangraph/${n}`)!;
 
 test('all eight generators build clean and are byte-identical across runs and cwd', () => {
@@ -50,7 +51,7 @@ test('architecture follows arc42 headings 1 to 12', () => {
 });
 
 test('architecture with no decisions prints Unknown: decisions, in section 9 and in the top list', () => {
-  const { fs } = build(model(), {}, { repos: extras().repos! });
+  const { fs } = build(model(), PRIVATE, { repos: extras().repos! });
   const t = get(fs, 'architecture.md');
   assert.ok(t.split('\n').filter((l) => l === 'Unknown: decisions').length === 1);
   const unknowns = t.slice(t.indexOf('## Unknowns'), t.indexOf('## 1.'));
@@ -70,7 +71,7 @@ test('repo-page: 60 repos give 60 files with stable distinct names', () => {
   assert.equal(names.length, 60);
   assert.equal(new Set(names).size, 60);
   assert.deepEqual(planDocs(m, {}, ex).map((u) => u.path).filter((p) => p.includes('/repos/')), names);
-  const { fs } = build(m, {}, ex);
+  const { fs } = build(m, PRIVATE, ex);
   assert.equal([...fs.files.keys()].filter((p) => p.includes('/repos/')).length, 60);
 });
 
@@ -79,8 +80,8 @@ test('repo-page: names differing in case stay apart; adding a repo leaves others
   const ex = { repos: [{ id: 'Repo' }, { id: 'repo' }] };
   assert.equal(new Set(planDocs(m, {}, ex).filter((u) => u.gen === 'repo-page').map((u) => u.path)).size, 2);
   const fs = memfs();
-  buildDocs(m, {}, fs, ex);
-  const c = checkDocs(m, {}, fs, { repos: [...ex.repos, { id: 'new' }] });
+  buildDocs(m, PRIVATE, fs, ex);
+  const c = checkDocs(m, PRIVATE, fs, { repos: [...ex.repos, { id: 'new' }] });
   assert.deepEqual(c.rows.filter((r) => r.status === 'missing').length, 1);
   assert.ok(c.rows.filter((r) => r.id.startsWith('repo-page.')).filter((r) => r.status === 'fresh').length === 2);
 });
@@ -109,7 +110,7 @@ test('onboarding lists owners as ids, hotspots and open decisions; names absent 
 });
 
 test('repo-page authors need docs.include authors', () => {
-  const page = (cfg: object) => [...build(model(), cfg).fs.files.entries()].find(([k, t]) => k.includes('/repos/') && t.includes('db.ts'))![1];
+  const page = (cfg: Record<string, unknown>) => [...build(model(), cfg).fs.files.entries()].find(([k, t]) => k.includes('/repos/') && t.includes('db.ts'))![1];
   assert.ok(!page({}).includes('carol') && /Authors in these modules: 1\./.test(page({})));
   assert.ok(page({ docs: { include: ['authors'] } }).includes('carol'));
 });
@@ -126,12 +127,12 @@ test('release-notes for a sprint range lists only done tickets, grouped by epic'
 test('release-notes default range covers all sprints; a status change makes it stale', () => {
   const { fs } = build();
   assert.match(get(fs, 'release-notes.md'), /Sprints 1 to 4\./);
-  const c = checkDocs(model('done'), {}, fs, extras());
+  const c = checkDocs(model('done'), PRIVATE, fs, extras());
   assert.deepEqual(c.rows.filter((r) => r.status === 'stale').map((r) => r.id).sort(), ['release-notes', 'roadmap']);
 });
 
 test('empty extras still build: every extras-fed section says Unknown', () => {
-  const { fs, r } = build(buildModel({}), {}, {});
+  const { fs, r } = build(buildModel({}), PRIVATE, {});
   assert.deepEqual(r.violations, []);
   assert.match(get(fs, 'onboarding.md'), /Unknown: repositories/);
   assert.match(get(fs, 'release-notes.md'), /Unknown: sprint range/);

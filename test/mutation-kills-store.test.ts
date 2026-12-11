@@ -2,7 +2,7 @@
 // written to kill mutants that survived scripts/mutate-all.ts: canonical values, lines and files for every schema (sets, defaults,
 // unknown fields, duplicates, the evidence content hash), record reads and their refusals, the lock (exclusive create, a live owner kept,
 // a stale dead owner stolen, symlinked lock paths refused, release only by the holder), format.json reads with every refusal and the
-// read/write format gate (format 2, the pre-1.0 refusal).
+// read/write format gate (format 2, the newer-format refusal).
 // NOT covered: concurrent processes racing for the lock (test/store.test.ts); running as root.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -94,7 +94,7 @@ test('format.json: reads, every refusal, the read and write gates, writes that k
 });
 
 test('schemas: field order and defaults are exact for every file', () => {
-  const full = { impl_status: 'done', first_verdict: 'READY', verdict_source: 'audit', verdict: 'READY', v2_sprint: 2, v2_owner: 'Ana', jira_status: 'Done', sp: 3, epic: 'E', summary: 's', key: 'A', zz: 1, aa: 2 };
+  const full = { impl_status: 'done', first_verdict: 'READY', verdict_source: 'audit', verdict: 'READY', sprint: 2, owner: 'Ana', jira_status: 'Done', sp: 3, epic: 'E', summary: 's', key: 'A', zz: 1, aa: 2 };
   G('order-tickets', () => S.canonLine(full, S.SCHEMAS['tickets.jsonl']));
   G('order-open-items', () => S.canonLine({ text: 't', status: 'open', due_sprint: 1, kind: 'k', key: 'A', owner: 'x' }, S.SCHEMAS['open-items.jsonl']));
   G('order-all', () => Object.entries(S.SCHEMAS).filter(([f]) => V1_FILES.includes(f)).map(([f, s]) => [f, s.file, s.order, s.sets, s.defaults])); // the nine format-1 files; the graph files are pinned in test/graph-files.test.ts

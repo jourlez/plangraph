@@ -4,7 +4,7 @@
 // only inside a fence.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { gitBytes } from '../../lib/gitsafe.ts';
 import { readCapped } from '../../lib/jsonl.ts';
 import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
 import { oneLine } from '../../lib/sanitize.ts';
@@ -21,7 +21,7 @@ const LISTED = 20; // paths printed per list without -v
 
 const gitZ = (root: string, args: string[]): Buffer[] => {
   let out: Buffer;
-  try { out = execFileSync('git', ['-C', root, ...args], { maxBuffer: 1 << 29, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }); } // raw bytes: a name that is not UTF-8 must stay itself
+  try { out = gitBytes(root, args, { maxBuffer: 1 << 29 }); } // raw bytes: a name that is not UTF-8 must stay itself
   catch { throw usage('census needs a git repository: `git ls-files` failed here'); }
   const names: Buffer[] = []; let at = 0;
   for (let i = out.indexOf(0, at); i >= 0; i = out.indexOf(0, at)) { if (i > at) names.push(out.subarray(at, i)); at = i + 1; }
@@ -146,7 +146,7 @@ export const cachePaths = (ctx: Ctx): { dir: string; file: string; rel: string }
 /** Stores the rows (no timestamp: two runs on one tree write the same bytes). */
 export function writeCensus(ctx: Ctx, rows: readonly CensusRow[]): void {
   const { dir, file } = cachePaths(ctx);
-  assertInside(ctx.root, dir); // before any mkdir: a plan directory or cache directory that is a symlink out of the repository is refused
+  assertInside(ctx.root, dir); // before any mkdir: a graph directory or cache directory that is a symlink out of the repository is refused
   try { if (fs.lstatSync(dir).isSymbolicLink()) throw new PlangraphError('DATA', 'cache: is a symlink, not a directory'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   writeAtomicSafe(file, `${JSON.stringify({ version: 1, rows })}\n`, { root: ctx.root, mode: 0o600 });

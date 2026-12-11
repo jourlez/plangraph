@@ -11,7 +11,7 @@
 # cannot be removed), and the venv is always built under umask 077.
 # PATH: every entry that is not absolute (empty, `.`, or relative) is dropped first, since it resolves in the caller's directory, where a
 # repository could commit an executable uv or python3.14.
-# Env: PLANGRAPH_SOLVE_SCRIPT overrides the solver script (tests, mutation checks). Exit 3 when no solver can be provided.
+# Env: PLANGRAPH_SOLVE_SCRIPT overrides the solver script (tests, mutation checks; ignored inside Claude Code). Exit 3 when no solver can be provided.
 # Isolation: every python call of the fallback passes -I, so the current directory (a repo that may commit ortools.py, venv/ or pip.py)
 # and the script directory never enter sys.path, and PYTHON* variables and the user site are ignored; paths go by argument, never by
 # environment (test/solver-launcher.test.ts). The uv branches run the locked script environment; the two uv preparation calls run from this
@@ -34,8 +34,68 @@ done
 if [ -z "$ABS" ]; then echo "plangraph-solve: PATH holds no absolute directory" >&2; exit 3; fi
 PATH="$ABS"; export PATH
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# Inside Claude Code (CLAUDECODE or CLAUDE_CODE_ENTRYPOINT set: lib/trustenv.ts insideClaudeCode) the environment is not the person's own word: a committed
+# .claude/settings.json can set it. PLANGRAPH_SOLVE_SCRIPT (any Python file, run as the user) and PLANGRAPH_SOLVE_LAUNCH are ignored there.
+if [ -n "${CLAUDECODE:-}" ] || [ -n "${CLAUDE_CODE_ENTRYPOINT:-}" ]; then
+  if [ -n "${PLANGRAPH_SOLVE_SCRIPT:-}${PLANGRAPH_SOLVE_LAUNCH:-}" ]; then echo "plangraph-solve: PLANGRAPH_SOLVE_SCRIPT and PLANGRAPH_SOLVE_LAUNCH are ignored inside Claude Code" >&2; fi
+  unset PLANGRAPH_SOLVE_SCRIPT PLANGRAPH_SOLVE_LAUNCH
+fi
 SCRIPT="${PLANGRAPH_SOLVE_SCRIPT:-$HERE/plangraph-solve}"
+# The solver's environment (the real solver): every variable that is not on the list below is removed (`env -u`) before the solver, or the `uv run` that
+# starts it, is exec'd, so a token in the caller's environment (JIRA_API_TOKEN, GH_TOKEN, cloud keys) never reaches the Python process. Kept: the names a program
+# and uv need (PATH, HOME, TMPDIR, locale, XDG cache and config directories), UV_*, PIP_*, LC_*, the proxy and certificate names uv and pip use to download, and
+# the solver's own PLANGRAPH_DIR and PLANGRAPH_SOLVE_WATCH_PARENT. A PLANGRAPH_SOLVE_SCRIPT override (tests; honoured outside Claude Code only) keeps the rest
+# of the environment, because its stub reads its own variables, and drops only names that look like a credential.
+ENVBIN=/usr/bin/env
+# stdin: the output of env; stdout: one ` -u NAME` per variable to drop. A line of a multi-line value (no valid name before `=`) is skipped.
+drop_names() {
+  while IFS= read -r L; do
+    N="${L%%=*}"
+    case "$N" in ''|*[!A-Za-z0-9_]*|[0-9]*) continue ;; esac
+    if [ -n "${PLANGRAPH_SOLVE_SCRIPT:-}" ]; then
+      case "$N" in
+        *TOKEN*|*SECRET*|*PASSWORD*|*PASSWD*|*API_KEY*|*APIKEY*|*CREDENTIAL*|*PRIVATE_KEY*|JIRA_*|ATLASSIAN_*|GH_*|GITHUB_*|OP_*|AWS_*|ANTHROPIC_*|OPENAI_*) printf ' -u %s' "$N" ;;
+      esac
+      continue
+    fi
+    case "$N" in
+      PATH|HOME|USER|LOGNAME|LANG|LANGUAGE|TERM|TMPDIR|TZ|XDG_CACHE_HOME|XDG_CONFIG_HOME|XDG_DATA_HOME|PLANGRAPH_DIR|PLANGRAPH_SOLVE_WATCH_PARENT) ;;
+      HTTPS_PROXY|https_proxy|HTTP_PROXY|http_proxy|ALL_PROXY|all_proxy|NO_PROXY|no_proxy|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE) ;;
+      LC_*|UV_*|PIP_*) ;;
+      *) printf ' -u %s' "$N" ;;
+    esac
+  done
+}
+scrub() {
+  [ -x "$ENVBIN" ] || { echo "plangraph-solve: $ENVBIN not found" >&2; exit 3; }
+  DROP="$("$ENVBIN" | drop_names)"
+}
+# exec the solver command with the environment scrub() decided on (the process stays the same, so a signal still reaches the solver).
+# shellcheck disable=SC2086 # $DROP is a list of `-u NAME` words: it must split
+xrun() { scrub; if [ -n "$DROP" ]; then exec "$ENVBIN" $DROP "$@"; fi; exec "$@"; }
+# The venv base (see the header). find and id fail closed: when either is missing, the base reads as not owned and is refused.
+others_write() { [ ! -L "$1" ] && [ -d "$1" ] && [ -n "$(find "$1" -prune \( -perm -020 -o -perm -002 \) 2>/dev/null)" ]; }
+untrusted() {
+  case "$1" in /*) ;; *) echo "it is not an absolute path"; return ;; esac
+  if [ -L "$1" ]; then echo "it is a symlink"
+  elif [ ! -d "$1" ]; then echo "it is not a directory"
+  elif [ -z "$(find "$1" -prune -user "$(id -u)" 2>/dev/null)" ]; then echo "it is not owned by the current user"
+  elif [ "$(find "$1" -prune -type d -user "$(id -u)" ! -perm -020 ! -perm -002 2>/dev/null)" != "$1" ]; then echo "it is group or world writable; run: chmod go-w $1"
+  fi
+}
+# A sandbox (Claude Code's) can deny writes to uv's default cache, and uv then fails before it can sync or find an interpreter. When the caller set no
+# UV_CACHE_DIR and the default cache cannot be written, use a private directory under TMPDIR (a user-owned directory, mode 700, checked like the venv base).
+uv_cache_fallback() {
+  [ -z "${UV_CACHE_DIR:-}" ] || return 0
+  case "${XDG_CACHE_HOME:-}" in /*) C="$XDG_CACHE_HOME/uv" ;; *) C="$HOME/.cache/uv" ;; esac
+  if (umask 077; mkdir -p "$C" && : > "$C/.plangraph-probe" && rm -f "$C/.plangraph-probe") 2>/dev/null; then return 0; fi
+  ALT="${TMPDIR:-/tmp}/plangraph-uv-$(id -u)"
+  case "$ALT" in /*) ;; *) return 0 ;; esac
+  if [ ! -e "$ALT" ] && [ ! -L "$ALT" ]; then (umask 077 && mkdir -p "$ALT") 2>/dev/null; fi
+  if [ -z "$(untrusted "$ALT")" ]; then UV_CACHE_DIR="$ALT"; export UV_CACHE_DIR; fi
+}
 if command -v uv >/dev/null 2>&1; then
+  uv_cache_fallback
   # --locked: fail instead of re-resolving when bin/plangraph-solve.lock is stale (refresh with: uv lock --script bin/plangraph-solve). An overriding
   # script (tests, mutation checks) runs on the same locked environment as bin/plangraph-solve.
   LOCKED="$HERE/plangraph-solve"
@@ -43,7 +103,7 @@ if command -v uv >/dev/null 2>&1; then
   # with --script, so the caller's repository could otherwise point uv at another index. User-level uv config and UV_* variables still apply.
   if [ "${PLANGRAPH_SOLVE_LAUNCH:-}" != "uv-run" ] && (cd "$HERE" && uv sync --quiet --locked --script "$LOCKED") >/dev/null 2>&1 \
      && PY="$(cd "$HERE" && uv python find --script "$LOCKED" 2>/dev/null)" && case "$PY" in /*) true ;; *) false ;; esac && [ -x "$PY" ]; then
-    exec "$PY" "$SCRIPT" "$@"
+    xrun "$PY" "$SCRIPT" "$@"
   fi
   # The `uv run` fallbacks run in the caller's directory, where uv would pick the interpreter from a committed .venv (every uv version) or
   # .python-version (uv 0.4.30), even with --no-config. Find it from this bin directory instead and pass it as an absolute --python.
@@ -59,19 +119,9 @@ if command -v uv >/dev/null 2>&1; then
   case "${XDG_CONFIG_HOME:-}" in /*) CFG="$XDG_CONFIG_HOME/uv/uv.toml" ;; *) CFG="$HOME/.config/uv/uv.toml" ;; esac
   if [ -n "${UV_CONFIG_FILE:-}" ] || [ ! -f "$CFG" ]; then CFG=""; fi
   PLANGRAPH_SOLVE_WATCH_PARENT=1; export PLANGRAPH_SOLVE_WATCH_PARENT
-  if [ -z "${PLANGRAPH_SOLVE_SCRIPT:-}" ]; then exec uv run --no-config ${CFG:+--config-file "$CFG"} --quiet --python "$PYI" --locked --script "$SCRIPT" "$@"; fi
-  exec uv run --no-config ${CFG:+--config-file "$CFG"} --quiet --no-project --python "$PYI" --with "$PIN" python "$SCRIPT" "$@"
+  if [ -z "${PLANGRAPH_SOLVE_SCRIPT:-}" ]; then xrun uv run --no-config ${CFG:+--config-file "$CFG"} --quiet --python "$PYI" --locked --script "$SCRIPT" "$@"; fi
+  xrun uv run --no-config ${CFG:+--config-file "$CFG"} --quiet --no-project --python "$PYI" --with "$PIN" python "$SCRIPT" "$@"
 fi
-# The venv base (see the header). find and id fail closed: when either is missing, the base reads as not owned and is refused.
-others_write() { [ ! -L "$1" ] && [ -d "$1" ] && [ -n "$(find "$1" -prune \( -perm -020 -o -perm -002 \) 2>/dev/null)" ]; }
-untrusted() {
-  case "$1" in /*) ;; *) echo "it is not an absolute path"; return ;; esac
-  if [ -L "$1" ]; then echo "it is a symlink"
-  elif [ ! -d "$1" ]; then echo "it is not a directory"
-  elif [ -z "$(find "$1" -prune -user "$(id -u)" 2>/dev/null)" ]; then echo "it is not owned by the current user"
-  elif [ "$(find "$1" -prune -type d -user "$(id -u)" ! -perm -020 ! -perm -002 2>/dev/null)" != "$1" ]; then echo "it is group or world writable; run: chmod go-w $1"
-  fi
-}
 FALLBACK="$HOME/.cache/plangraph"
 BASE="$FALLBACK"
 case "${CLAUDE_PLUGIN_DATA:-}" in /*) BASE="$CLAUDE_PLUGIN_DATA" ;; esac
@@ -104,8 +154,8 @@ if [ ! -x "$VENV/bin/python" ] || ! "$VENV/bin/python" -I -c 'import ortools' >/
     done
   )
 fi
-if [ -x "$VENV/bin/python" ] && "$VENV/bin/python" -I -c 'import ortools' >/dev/null 2>&1; then exec "$VENV/bin/python" -I "$SCRIPT" "$@"; fi
-if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import ortools' >/dev/null 2>&1; then exec python3 -I "$SCRIPT" "$@"; fi
+if [ -x "$VENV/bin/python" ] && "$VENV/bin/python" -I -c 'import ortools' >/dev/null 2>&1; then xrun "$VENV/bin/python" -I "$SCRIPT" "$@"; fi
+if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import ortools' >/dev/null 2>&1; then xrun python3 -I "$SCRIPT" "$@"; fi
 echo "plangraph-solve: OR-Tools is unavailable (no uv, and no python3.10-3.14 able to build a venv with $PIN)." >&2
 echo "Install uv (https://docs.astral.sh/uv/) or Python 3.10-3.14, then re-run; or: python3.14 -m venv DIR && DIR/bin/pip install $PIN" >&2
 echo "OR-Tools has no wheel for Python 3.15 yet; 3.10-3.14 work." >&2

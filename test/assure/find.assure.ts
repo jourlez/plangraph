@@ -75,7 +75,7 @@ export function assureFind(lvl: Level): { instances: number; found: number; none
           if (got.status !== (want.tried ? 'frozen' : 'none') || got.valid || got.tried > 1 || (want.tried && got.tried !== 1) || want.valid.length) assert.fail(`find on a stopped key\n${JSON.stringify({ key, st, strict, got })}`);
           counts.frozen++; continue;
         }
-        const g = got.slots.map((x) => `${x.owner} S${x.sprint} ${x.slip} ${x.load}/${x.cap}`), w = want.valid.map((x) => `${x.owner} S${x.sprint} ${x.slip} ${x.load}/${x.cap}`);
+        const g = got.slots.map((x) => `${x.owner} S${x.sprint} ${x.slip} ${x.load}/${x.cap}`), w = want.valid.map((x) => `${x.owner} S${x.sprint} ${x.slip} ${x.load + spOf(tickets.find((t) => t.key === key))}/${x.cap}`); // the library prints the cell after the move: its points plus the moved ticket's
         if (got.tried !== want.tried || g.join('|') !== w.join('|') || got.valid !== want.valid.length || got.status !== (want.valid.length ? 'found' : 'none') || !got.searchComplete
           || Object.values(got.reasons).some((n) => n > got.tried - got.valid)) {
           assert.fail(`find differs\n${JSON.stringify({ edges, sched: [...sched], tickets, key, flags, strict, got: { tried: got.tried, slots: g, reasons: got.reasons }, want: { tried: want.tried, slots: w } })}`);

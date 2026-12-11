@@ -2,4 +2,5 @@ $ plangraph forecast
 exit: 4
 --- stdout
 FORECAST [REFUSED n=0] plan 120 pts: no probability: insufficient history
+no finished sprint is recorded: run plangraph record history --write to derive them from the tracker or flow events, or give a pace yourself: plangraph forecast --velocity LO,HI (points per sprint)
 --- stderr

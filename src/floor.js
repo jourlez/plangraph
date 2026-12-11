@@ -29,7 +29,7 @@ export const floorHookLine = (/** @type {unknown} */ version) => `plangraph: nee
 /** The PreToolUse consent hook below the floor fails closed: one deny answer on stdout (exit 0), since a hook that only errors lets the tool call run. */
 export const floorConsentLine = (/** @type {unknown} */ version) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `${floorHookLine(version)}; plangraph cannot check this tool call for a trust or credentials change, so it was denied` } });
 
-/** Hook fast path (kept in this plain-JS file so entry.js stays thin). True when no plan directory can exist for this run: no --dir, PLANGRAPH_DIR, GIT_DIR or .plangraphrc, and no .plangraph in the repository root (the nearest ancestor with .git, else the cwd). Errs towards false. */
+/** Hook fast path (kept in this plain-JS file so entry.js stays thin). True when no graph directory can exist for this run: no --dir, PLANGRAPH_DIR, GIT_DIR or .plangraphrc, and no .plangraph in the repository root (the nearest ancestor with .git, else the cwd). Errs towards false. */
 export async function noPlanDir() {
   try {
     const fs = await import('node:fs'), { join, dirname, resolve } = await import('node:path');
@@ -44,10 +44,32 @@ export async function noPlanDir() {
   } catch { return false; }
 }
 
-/** The opt-in hooks (benchmark ruling): `maintain card --if-present` runs only when the option card (CLAUDE_PLUGIN_OPTION_CARD or PLANGRAPH_CARD) is `auto` or `on`, `maintain hook` only when prompt_hook (CLAUDE_PLUGIN_OPTION_PROMPT_HOOK or PLANGRAPH_PROMPT_HOOK) is `on`. Unset, empty or anything else is off. Any other command: true. */
-export function hookOptedIn(/** @type {string[]} */ argv, /** @type {Record<string, string | undefined>} */ env) {
-  const is = (/** @type {Array<string | undefined>} */ vals, /** @type {string[]} */ ok) => vals.some((v) => ok.includes(String(v ?? '').trim().toLowerCase()));
-  if (argv[2] === 'maintain' && argv[3] === 'card' && argv.includes('--if-present')) return is([env.CLAUDE_PLUGIN_OPTION_CARD, env.PLANGRAPH_CARD], ['auto', 'on']);
-  if (argv[2] === 'maintain' && argv[3] === 'hook') return is([env.CLAUDE_PLUGIN_OPTION_PROMPT_HOOK, env.PLANGRAPH_PROMPT_HOOK], ['on']);
+/** True when a kill switch is set: plugin option activation=off, env PLANGRAPH_AUTO=off, the user file <config>/plangraph/auto holding off, or CI set. Same rule as lib/bootstrap/policy.ts (test/floor.test.ts keeps them equal); this copy exists so a hook can exit before the CLI loads. */
+export function killedEarly(/** @type {Record<string, string | undefined>} */ env, /** @type {(name: string) => string | null} */ readUserFile) {
+  const low = (/** @type {unknown} */ v) => String(v ?? '').trim().toLowerCase();
+  if (low(env.CLAUDE_PLUGIN_OPTION_ACTIVATION) === 'off' || low(env.PLANGRAPH_AUTO) === 'off') return true;
+  let f = null;
+  try { f = readUserFile('auto'); } catch { f = null; }
+  return (f !== null && low(String(f).slice(0, 64)) === 'off') || String(env.CI ?? '') !== '';
+}
+
+/** The hooks pass unless the user turned them off: `maintain card --if-present` unless the option card (CLAUDE_PLUGIN_OPTION_CARD or PLANGRAPH_CARD) is `off`, `maintain hook` and `maintain bootstrap` always, and every one of them stops on a kill switch. What is printed is decided later by lib/bootstrap/policy.ts (mayInject). Any other command: true. */
+export function hookOptedIn(/** @type {string[]} */ argv, /** @type {Record<string, string | undefined>} */ env, /** @type {(name: string) => string | null} */ readUserFile = defaultUserFile(env)) {
+  const hook = argv[2] === 'maintain' && ((argv[3] === 'card' && argv.includes('--if-present')) || argv[3] === 'hook' || argv[3] === 'bootstrap' || (argv[3] === 'refresh' && (argv.includes('--if-changed') || argv.includes('--max-age'))));
+  if (!hook) return true;
+  if (killedEarly(env, readUserFile)) return false;
+  if (argv[3] === 'card') return ![env.CLAUDE_PLUGIN_OPTION_CARD, env.PLANGRAPH_CARD].some((v) => String(v ?? '').trim().toLowerCase() === 'off');
   return true;
+}
+
+/** The reader of the user-level switch file (64 bytes, a regular file, no symlink). */
+function defaultUserFile(/** @type {Record<string, string | undefined>} */ env) {
+  return (/** @type {string} */ name) => {
+    const fs = process.getBuiltinModule('node:fs'), path = process.getBuiltinModule('node:path'), os = process.getBuiltinModule('node:os');
+    const base = env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(env.HOME || os.homedir(), '.config');
+    const f = path.join(base, 'plangraph', name), st = fs.lstatSync(f, { throwIfNoEntry: false });
+    if (!st || !st.isFile()) return null;
+    const fd = fs.openSync(f, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    try { const b = Buffer.alloc(64); return b.toString('utf8', 0, fs.readSync(fd, b, 0, 64, 0)); } finally { fs.closeSync(fd); }
+  };
 }

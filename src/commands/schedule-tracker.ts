@@ -9,6 +9,7 @@ import { ident, oneLine } from '../../lib/sanitize.ts';
 import { fenceBlock, identityMapOf, needBrain, usage, verbose } from './shared.ts';
 import { spErrors } from './integrations.ts';
 import { newestObs, obsFor, sysName } from './tracker-obs.ts';
+import { syncSprintRows } from './sprint-rows.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -23,6 +24,7 @@ async function scheduleTracker(ctx: Ctx, args: Args<{ write?: boolean; 'overwrit
     needBrain(ctx);
     const store = openStore(ctx);
     store.precheck(['schedule', 'ticket']);
+    const sr = syncSprintRows(ctx, Boolean(v.write)); if (sr) out(sr.line);
     const tickets = store.readValidated('ticket', {}) as Rec[], xrefs = store.readValidated('xref', {}) as Rec[], schedule = store.readValidated('schedule', {}) as Rec[];
     const map = identityMapOf(ctx), observed = newestObs(ctx), byKey = new Map(tickets.map((t) => [String(t.key), t]));
     const current = new Map<string, number>();

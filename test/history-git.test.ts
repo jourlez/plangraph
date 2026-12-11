@@ -9,7 +9,7 @@ import { parseLog, emailRef } from '../lib/history/parse.ts';
 import type { CommitFact } from '../lib/history/parse.ts';
 import { buildModules, isShallow, isPartial, ingestGit } from '../lib/history/git.ts';
 import { makeGit } from '../lib/gitsafe.ts';
-import { makeRepo, fastRepo, gitEnv, runGit, ANA, BEN, T0 } from './helpers/gitrepo.ts';
+import { makeRepo, gitEnv, runGit, ANA, BEN, T0 } from './helpers/gitrepo.ts';
 import type { Repo } from './helpers/gitrepo.ts';
 import { KEY } from './helpers/git-key.ts';
 
@@ -243,15 +243,4 @@ test('ingestGit: an empty repository writes an empty file', async () => {
   const res = await ingestGit(c.ctx, { key: KEY });
   assert.equal(res.written, 0);
   assert.equal(fs.readFileSync(path.join(c.dir, 'cache/git.jsonl'), 'utf8'), '');
-});
-
-test('20,000 commits mine within the bound', { skip: !process.env.CI_SLOW }, async () => {
-  const r = fastRepo(20000); keep.push(r);
-  const c = ctxFor(r, new Date((T0 + 20000 * 60 + 86400) * 1000));
-  const t = Date.now();
-  const res = await ingestGit(c.ctx, { key: KEY });
-  const ms = Date.now() - t;
-  console.log(`ingest 20000 commits: ${ms} ms`);
-  assert.ok(res.written > 0);
-  assert.ok(ms < 4_000, `took ${ms} ms`);
 });

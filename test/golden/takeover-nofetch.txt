@@ -17,7 +17,7 @@ census: 9 file(s), 0 mined, 9 indexed only
   doc             3 files  0 mined, 3 indexed only, 2 not named by the graph
   config          1 files  0 mined, 1 indexed only, 1 not named by the graph
   vendored        4 files  0 mined, 4 indexed only, 4 not named by the graph
-  graph          59 files  plangraph's own store, not counted above
+  graph          60 files  plangraph's own store, not counted above
   other           1 files  0 mined, 1 indexed only, 1 not named by the graph
 unaccounted: 0
 gaps: 5
@@ -25,9 +25,9 @@ gaps: 5
 - history-reqs: no criteria
 - no CODEOWNERS
 - no tracker access (fetch skipped by --no-fetch)
-- unmapped authors: 55 module(s) with commits by authors that map to no person
+- unmapped authors: 56 module(s) with commits by authors that map to no person
 questions: 2
-<untrusted src="takeover-questions" n="a1e1bb6e" len="313">
+<untrusted src="takeover-questions" n="<N>" len="313">
 identity:person:tester: add person tester (tester, name) with git:4c47606c71d300fc: plangraph record link person REF tester --name NAME, once per ref
 tracker-access: give the plugin tracker access: name the targets in config.json, trust them with `plangraph setup trust`, and sign in to gh or the Atlassian tenant
 </untrusted>

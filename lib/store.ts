@@ -7,7 +7,7 @@ import { writeAtomicSafe } from './fsafe.ts';
 import { parseJsonl, readDataCapped, presentDataFile, IngestError, DATA_REFUSALS } from './jsonl.ts';
 
 export const FORMAT_VERSION = 2; // what this tool writes (2: entity files, docs/FORMAT.md)
-export type FormatErrorCode = 'BAD_FORMAT' | 'TOO_NEW' | 'PRE_1_0';
+export type FormatErrorCode = 'BAD_FORMAT' | 'TOO_NEW';
 export class FormatError extends Error { declare code: FormatErrorCode; constructor(code: FormatErrorCode, msg: string) { super(msg); this.code = code; } }
 
 const sha = (s: string, n = 32): string => crypto.createHash('sha256').update(s).digest('hex').slice(0, n);
@@ -39,7 +39,7 @@ const mk = (file: string, key: string[], order: string[], extra: Partial<Schema>
 // A file with no natural key is a set: the whole canonical record is its identity (also FALLBACK, and links.jsonl).
 const wholeRecord: KeyFn = (r) => sha(canonLine(r, { order: [], sets: [] }));
 export const SCHEMAS: Record<string, Schema> = {
-  'tickets.jsonl': mk('tickets.jsonl', ['key'], ['key', 'summary', 'epic', 'sp', 'jira_status', 'v2_owner', 'v2_sprint', 'verdict', 'verdict_source', 'first_verdict', 'impl_status'], { defaults: { summary: '', epic: '', jira_status: '', verdict: '', verdict_source: '', first_verdict: '' } }),
+  'tickets.jsonl': mk('tickets.jsonl', ['key'], ['key', 'summary', 'epic', 'sp', 'jira_status', 'owner', 'sprint', 'verdict', 'verdict_source', 'first_verdict', 'impl_status'], { defaults: { summary: '', epic: '', jira_status: '', verdict: '', verdict_source: '', first_verdict: '' } }),
   'edges.jsonl': mk('edges.jsonl', ['consumer', 'producer'], ['consumer', 'producer', 'kind', 'note'], { defaults: { kind: 'plan_need', note: '' } }),
   'schedule.jsonl': mk('schedule.jsonl', ['version', 'key'], ['version', 'key', 'owner', 'sprint'], { defaults: { version: 'current' } }),
   // evidence has no natural unique key: identity is a content hash (a "change" is a delete plus an add; the file is a set)
@@ -231,19 +231,13 @@ export function writeFormat(dir: string, { format_version, min_reader, storage }
 // supported = {version, min}. mode 'write' (default): any newer directory is a hard error. mode 'read': a newer directory is readable
 // when its min_reader <= our version (additive changes only; unknown fields are ignored).
 export interface FormatCheck { version: number; min_reader: number; status: 'newer-readable' | 'ok' }
-/** The refusal text for a directory written by a pre-1.0 tool (format below 2, or no stamp beside old-layout files). */
-export const PRE_1_0_MESSAGE = 'unsupported pre-1.0 directory: recreate it with plangraph setup takeover';
-/** The plan files of the old (one JSONL file per kind) layout; meta.jsonl is also a file of the entity layout and is not one of them. */
-export const OLD_LAYOUT_FILES: readonly string[] = Object.freeze(Object.keys(SCHEMAS).filter((f) => f !== 'meta.jsonl'));
-const hasOldLayout = (dir: string): boolean => OLD_LAYOUT_FILES.some((f) => { try { fs.lstatSync(path.join(dir, f)); return true; } catch { return false; } }); // lstat: only presence matters, nothing is read
 export function checkFormat(dir: string, supported: { version: number } = { version: FORMAT_VERSION }, { mode = 'write' }: { mode?: 'read' | 'write' } = {}): FormatCheck {
   const f = readFormat(dir);
-  if (f.format_version < 2 && (f.format_version > 0 || hasOldLayout(dir))) throw new FormatError('PRE_1_0', PRE_1_0_MESSAGE);
   const tooNew = mode === 'read' ? f.min_reader > supported.version : f.format_version > supported.version;
   if (tooNew) throw new FormatError('TOO_NEW', `${dir}: data format ${f.format_version} (needs reader >= ${f.min_reader}) is newer than this tool supports (${supported.version}): upgrade the plangraph tool`);
   return { version: f.format_version, min_reader: f.min_reader, status: f.format_version > supported.version ? 'newer-readable' : 'ok' };
 }
 
-// ---------- plan directory names ----------
-/** A plan directory name that may go into hook output: A-Z a-z 0-9 . _ / - only. */
+// ---------- graph directory names ----------
+/** A graph directory name that may go into hook output: A-Z a-z 0-9 . _ / - only. */
 export const SAFE_ATTR_DIR = /^[A-Za-z0-9._/-]+$/;

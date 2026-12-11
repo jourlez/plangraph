@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { IndexHandle } from '../src/db.ts';
 import { resolveKey } from '../src/commands/resolve-key.ts';
 
-function ctxOf(older = false, extraXref: Array<[string, string]> = []) {
+function ctxOf(extraXref: Array<[string, string]> = []) {
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE ticket(key TEXT PRIMARY KEY);
     CREATE TABLE schedule(version TEXT, key TEXT, owner TEXT, sprint INTEGER);
@@ -16,7 +16,7 @@ function ctxOf(older = false, extraXref: Array<[string, string]> = []) {
   db.prepare("INSERT INTO xref VALUES ('ticket','sp:p/3','jira','ABC-3')").run();
   for (const [id, xid] of extraXref) db.prepare("INSERT INTO xref VALUES ('ticket',?,'jira:acme',?)").run(id, xid);
   db.prepare("INSERT INTO obs VALUES ('jira:acme','ABC-9','ticket', NULL)").run();
-  const h = new IndexHandle(db); h.older = older;
+  const h = new IndexHandle(db);
   return { db: () => h } as never;
 }
 
@@ -37,11 +37,6 @@ test('a fetched key with no link names the systems; an unknown key names none', 
 });
 
 test('two xrefs on one key: the lowest plan key wins', () => {
-  const r = resolveKey(ctxOf(false, [['sp:p/4', 'DUP-1'], ['sp:p/2', 'DUP-1']]), 'DUP-1');
+  const r = resolveKey(ctxOf([['sp:p/4', 'DUP-1'], ['sp:p/2', 'DUP-1']]), 'DUP-1');
   assert.deepEqual([r.key, r.via], ['sp:p/2', 'tracker']);
-});
-
-test('an older index answers via null without throwing', () => {
-  const r = resolveKey(ctxOf(true), 'ABC-3');
-  assert.deepEqual([r.key, r.via, r.fetched], [null, null, []]);
 });

@@ -120,7 +120,7 @@ test('a D24 violation exits 2 with one line and writes nothing', async () => {
 
 test('a data class violation exits 2 and writes nothing', async () => {
   // a person name used as a ticket id is printed by the roadmap id column and is a known name
-  const f = fixture({}, [{ key: 'Alice', impl_status: 'todo', v2_owner: 'Alice' }]);
+  const f = fixture({ docs: { include: [] } }, [{ key: 'Alice', impl_status: 'todo', owner: 'Alice' }]); // names are in the default policy now: the private form is an explicit empty list
   const code = await call(writeCmds, 'docs build', f.ctx);
   assert.equal(code, 2);
   assert.ok(f.err.every((l) => l.includes('DATA_CLASS_VIOLATION')), f.err.join('\n'));
@@ -191,7 +191,7 @@ test('rtm withholds a requirement text that holds a ticket summary (tracker text
     st.writeKind('link', [{ from: 'A-1', from_type: 'ticket', rel: 'satisfies', to: 'R-1', to_type: 'requirement' }]);
     return { code: await call(writeCmds, 'docs build', f.ctx), f };
   };
-  const strict = await build({});
+  const strict = await build({ docs: { include: [] } }); // the default policy lists tracker text now: the strict form is an explicit empty list
   assert.equal(strict.code, 0, strict.f.err.join('\n'));
   const md = read(strict.f.root, 'docs/plangraph/rtm.md');
   assert.ok(!md.includes('Export the gadget catalog'), 'the summary is not printed');

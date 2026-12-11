@@ -34,7 +34,7 @@ test('loadExtras: sparse rows, odd path and ref shapes, decision links and sever
       { id: 'b', paths: 'not a list', cmds: ['x'] }, { id: 'c', cmds: null }, { id: 'd' },
     ],
     requirement: [{ id: 'R-1' }, { id: 'R-2', text: '', status: 5 }],
-    decision: [{ id: 'D-1', affects: ['a', 3] }, { id: 'D-2', title: 'second' }, { id: 'D-3' }],
+    decision: [{ id: 'D-1', affects: ['a', 3] }, { id: 'D-2', title: 'second' }, { id: 'D-3', title: 'third' }],
     team: [{ id: 'TEAM-2' }, { id: 'TEAM-1' }],
     link: [
       { from: 'T-1', from_type: 'ticket', rel: 'touches', to: 'a', to_type: 'repo' }, { from: 'T-2', from_type: 'ticket', rel: 'touches', to: 'a', to_type: 'repo' },

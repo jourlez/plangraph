@@ -2409,6 +2409,7 @@
    "the links contain a loop (run `plangraph check`)"
   ],
   "runs": 0,
+  "cause": "loop",
   "text": "FORECAST [REFUSED n=8] plan ? pts: no probability: the links contain a loop (run `plangraph check`)",
   "tokens": 25
  },

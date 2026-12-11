@@ -2,5 +2,5 @@ $ plangraph scenario
 exit: 2
 --- stdout
 --- stderr
-error: scenario needs --caps, such as --caps 40,60,100
+error: scenario needs --caps (such as --caps 40,60,100 or --caps "ana=300;ana=260"), --scale 0.8,1.0, --without PERSON or --drop-epic KEY
 try: plangraph explain scenario

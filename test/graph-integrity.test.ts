@@ -68,12 +68,14 @@ test('build prints violations on stderr and exits 0; check exits 1 on an error a
   assert.equal((await run(w, ['check'])).code, base);
 });
 
-test('build exits 2 on XREF_BAD_ID and LINK_DERIVED_REL (a duplicate id cannot be written in the entity layout: check reports DUPLICATE_ID)', async () => {
+test('build exits 2 on XREF_BAD_ID, and a needs link row is refused when written (a duplicate id cannot be written in the entity layout: check reports DUPLICATE_ID)', async () => {
   for (const [f, rows, code] of [
     ['xrefs.jsonl', [{ type: 'ticket', id: 'T-1', sys: 'jira', xid: 'a..b' }], 'XREF_BAD_ID'],
     ['links.jsonl', [{ from: 'T-1', from_type: 'ticket', rel: 'needs', to: 'T-2', to_type: 'ticket' }], 'LINK_DERIVED_REL'],
   ] as const) {
-    const d = copy(); put(d, f, rows);
+    const d = copy();
+    if (code === 'LINK_DERIVED_REL') { assert.throws(() => put(d, f, rows), /LINK_DERIVED_REL/, code); continue; } // a `needs` link row is an edge: the store refuses it when it is written
+    put(d, f, rows);
     assert.equal((await run(d, ['maintain', 'build'])).code, 2, code);
   }
 });

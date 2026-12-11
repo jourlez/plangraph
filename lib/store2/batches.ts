@@ -1,5 +1,5 @@
-// Append-only batch files for the plan directory (spec 4.0 rule 3): task events, sealed run files, immutable schedule versions.
-// `root` is the plan directory. All writes go through withTxn (lib/store2/txn.ts), all reads through readDataCapped (never follow a symlink).
+// Append-only batch files for the graph directory (spec 4.0 rule 3): task events, sealed run files, immutable schedule versions.
+// `root` is the graph directory. All writes go through withTxn (lib/store2/txn.ts), all reads through readDataCapped (never follow a symlink).
 //   events/<yyyy-mm>/<actor>.<bh8>.<dd>.jsonl    one writer per file; bh8 = first 8 hex of sha256(branch name at write time, `nogit` if none)
 //   events/<yyyy-mm>/_compact.<h8>.jsonl         compaction output; its lines carry `actor` and `bh8` themselves
 //   runs/<kind>/<yyyy-mm>/<h8>.jsonl             h8 = first 8 hex of sha256(file content): identical runs are one file
@@ -174,11 +174,28 @@ export function readRuns(root: string, kind: string): Row[] { return runFiles(ro
 const VERSION = /^v(\d+)-([0-9a-f]{8})$/;
 const versions = (root: string): string[] => ls(path.join(root, 'schedules')).filter((n) => n.endsWith('.jsonl')).map((n) => n.slice(0, -6)).filter((n) => VERSION.test(n));
 
-/** Write an immutable schedule version `v<n>-<h8 of content>` (n = highest existing n + 1); the same content gives the same version. */
-export function writeSchedule(root: string, rows: readonly Row[]): string {
-  const body = text([...new Set(lines(rows))].sort()), h8 = sha8(body);
+/** One header row of a schedule version file: who loaded the named version, when and why. `name` is the `version` column it describes (`current` or an archive name).
+ *  at: `yyyy-mm-ddThh:mm:ssZ`, or '' when unknown; by: a person id or `u` + 8 hex (the hash of the git user name), '' when unknown; reason: one line; parent: the archive name
+ *  that holds the plan this version replaced ('' for the first). A file has one header per name, `current` first, then the other names in ascending order, before the data rows. */
+export interface ScheduleHeader { k: 'version'; name: string; at: string; by: string; reason: string; parent: string }
+const strOf = (v: unknown): string => (typeof v === 'string' ? v : '');
+const headerOf = (r: Row): ScheduleHeader | null => (r.k === 'version' && strOf(r.name) !== '' ? { k: 'version', name: strOf(r.name), at: strOf(r.at), by: strOf(r.by), reason: strOf(r.reason), parent: strOf(r.parent) } : null);
+const byName = (a: ScheduleHeader, b: ScheduleHeader): number => (a.name === 'current' ? -1 : b.name === 'current' ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+
+/** The headers of a schedule version file (default: the current one); [] when there is none or the file has no header row (data written before headers existed). */
+export function readScheduleHeaders(root: string, version: string | null = currentVersion(root)): ScheduleHeader[] {
+  if (version === null || !VERSION.test(version)) return [];
+  return readRows(path.join(root, 'schedules', `${version}.jsonl`)).rows.map((r) => headerOf(r.row)).filter((h): h is ScheduleHeader => h !== null).sort(byName);
+}
+
+/** Write an immutable schedule version `v<n>-<h8 of content>` (n = highest existing n + 1); the same content gives the same version. The headers come first, then the sorted rows.
+ *  Without opts.headers the headers of the current version file whose name still occurs in `rows` are kept, so a rewrite of the same rows loses none. */
+export function writeSchedule(root: string, rows: readonly Row[], opts: { headers?: readonly ScheduleHeader[] } = {}): string {
   let version = '';
   withTxn(root, (tx) => {
+    const names = new Set(rows.map((r) => strOf(r.version) || 'current'));
+    const headers = (opts.headers ?? readScheduleHeaders(root).filter((h) => names.has(h.name))).slice().sort(byName);
+    const body = text([...lines(headers.map((h) => ({ k: 'version', name: h.name, at: h.at, by: h.by, reason: h.reason, parent: h.parent }))), ...[...new Set(lines(rows))].sort()]), h8 = sha8(body);
     const existing = versions(root);
     const same = existing.find((v) => (VERSION.exec(v) as RegExpExecArray)[2] === h8 && readDataCapped(path.join(root, 'schedules', `${v}.jsonl`), MAX_FILE) === body);
     if (same) { version = same; return; }
@@ -189,9 +206,10 @@ export function writeSchedule(root: string, rows: readonly Row[]): string {
   return version;
 }
 export const scheduleVersions = versions;
+/** The data rows of a version file (a header row is not one). */
 export const readSchedule = (root: string, version: string): Row[] => {
   if (!VERSION.test(version)) throw Object.assign(new Error('bad schedule version name'), { code: 'BAD_VERSION' });
-  return readRows(path.join(root, 'schedules', `${version}.jsonl`)).rows.map((r) => r.row);
+  return readRows(path.join(root, 'schedules', `${version}.jsonl`)).rows.map((r) => r.row).filter((r) => r.k !== 'version');
 };
 
 /** The version named by schedules/CURRENT, or null when the file is missing or does not hold one version name. */

@@ -22,20 +22,20 @@ test('the same open reason many times is counted once, not repeated', () => {
 });
 
 test('mixed reasons: a verdict plus a repeated open kind (open items arrive sorted by kind)', () => {
-  const m = model([ticket('T-1', { verdict: 'NOT_READY' })], [['T-1', 1]]);
+  const m = model([ticket('T-1', { verdict: 'UNSURE' })], [['T-1', 1]]);
   const items = [0, 1].map((i) => ({ ...held[0], text: `x${i}` }));
-  assert.equal(blockedRow(m, 'T-1', 1, { items })?.detail, 'verdict NOT_READY, open decision x2');
+  assert.equal(blockedRow(m, 'T-1', 1, { items })?.detail, 'verdict UNSURE, open decision x2');
 });
 test('verdict is counted next to a single open item', () => {
-  const m = model([ticket('T-1', { verdict: 'NOT_READY' })], [['T-1', 1]]);
-  assert.equal(blockedRow(m, 'T-1', 1, { items: held })?.detail, 'verdict NOT_READY, open decision');
+  const m = model([ticket('T-1', { verdict: 'UNSURE' })], [['T-1', 1]]);
+  assert.equal(blockedRow(m, 'T-1', 1, { items: held })?.detail, 'verdict UNSURE, open decision');
 });
 test('more than three distinct reasons show three and +n for the rest; repeats do not inflate n', () => {
-  const m = model([ticket('T-1', { verdict: 'NOT_READY' })], [['T-1', 1]]);
+  const m = model([ticket('T-1', { verdict: 'UNSURE' })], [['T-1', 1]]);
   const kinds = ['decision', 'constraint', 'question', 'risk'];
   const items = [...kinds, 'risk'].map((kind, i) => ({ ...held[0], kind, text: `x${i}` }));
-  assert.equal(blockedRow(m, 'T-1', 1, { items })?.detail, 'verdict NOT_READY, open constraint, open decision +2');
-  assert.equal(blockedRow(m, 'T-1', 1, { items: items.slice(0, 3) })?.detail, 'verdict NOT_READY, open constraint, open decision +1');
+  assert.equal(blockedRow(m, 'T-1', 1, { items })?.detail, 'verdict UNSURE, open constraint, open decision +2');
+  assert.equal(blockedRow(m, 'T-1', 1, { items: items.slice(0, 3) })?.detail, 'verdict UNSURE, open constraint, open decision +1');
 });
 
 test('an open held_by item blocks the row of an open ticket in the current sprint', () => {
@@ -47,13 +47,13 @@ test('an open held_by item blocks the row of an open ticket in the current sprin
 });
 
 test('a verdict other than READY blocks the row', () => {
-  const m = model([ticket('T-1', { verdict: 'BLOCKED_BY_DECISION' })], [['T-1', 2]]);
+  const m = model([ticket('T-1', { verdict: 'UNSURE' })], [['T-1', 2]]);
   assert.deepEqual(codes(m), ['BLOCKED']);
 });
 
 test('a done ticket in a closed past sprint is clean; a not-done row in a closed sprint is SPRINT_CLOSED', () => {
   const sprints = [{ n: 1, state: 'closed' }, { n: 2, state: 'closed' }];
-  const done = model([ticket('T-1', { jira_status: 'Done', verdict: 'NOT_READY' })], [['T-1', 1]], { sprints });
+  const done = model([ticket('T-1', { jira_status: 'Done', verdict: 'UNSURE' })], [['T-1', 1]], { sprints });
   assert.deepEqual(codes(done, held), []);
   const open = model([ticket('T-1')], [['T-1', 2]], { sprints });
   assert.deepEqual(verifyPlan(open), [{ code: 'SPRINT_CLOSED', key: 'T-1', detail: 'S2 is closed' }]);
@@ -63,10 +63,10 @@ test('a done ticket in a closed past sprint is clean; a not-done row in a closed
 
 test('rows before first_sprint and frozen rows are not checked', () => {
   const sprints = [{ n: 1, state: 'closed' }];
-  const past = buildModel({ tickets: [ticket('T-1', { verdict: 'X' })] as never, edges: [], config: { first_sprint: 3, end_sprint: 6, caps: { default: 9 } } as never, schedule: [{ key: 'T-1', owner: 'Ana', sprint: 1 }], sprints });
+  const past = buildModel({ tickets: [ticket('T-1', { verdict: 'UNSURE' })] as never, edges: [], config: { first_sprint: 3, end_sprint: 6, caps: { default: 9 } } as never, schedule: [{ key: 'T-1', owner: 'Ana', sprint: 1 }], sprints });
   assert.equal(blockedRow(past, 'T-1', 1), null);
   assert.equal(closedSprintRow(past, 'T-1', 1), false);
-  const frozen = model([ticket('T-1', { verdict: 'X', jira_status: 'In Progress' })], [['T-1', 1]], { sprints });
+  const frozen = model([ticket('T-1', { verdict: 'UNSURE', jira_status: 'In Progress' })], [['T-1', 1]], { sprints });
   frozen.config.frozen_statuses = ['In Progress'];
   assert.deepEqual(codes(frozen), []);
 });

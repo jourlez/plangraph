@@ -74,7 +74,7 @@ test('without --apply it prints the file and the block and writes nothing', () =
   const a = account({ CLAUDE_CONFIG_DIR: '/elsewhere/claude', PLANGRAPH_CONFIG_DIR: '' });
   assert.equal(a.run({}), 0);
   assert.equal(a.out[0], `settings file: ${a.settings}`, 'the account home decides; no environment variable moves the file');
-  const json = a.out.slice(a.out.findIndex((l) => l === '{'), a.out.lastIndexOf('}') + 1).join('\n');
+  const json = a.out.slice(a.out.indexOf('{'), a.out.lastIndexOf('}') + 1).join('\n');
   assert.deepEqual(JSON.parse(json), hardenBlock(a.configDir, a.settings));
   assert.deepEqual(files(a.home), [], 'nothing was created under the home');
   assert.equal((a.data[0] as { applied: boolean }).applied, false);

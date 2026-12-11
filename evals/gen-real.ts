@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Real-project eval generator. Reads a project's plan directory (READ-ONLY; found through its .plangraphrc, else .plangraph) and writes, into a
+// Real-project eval generator. Reads a project's graph directory (READ-ONLY; found through its .plangraphrc, else .plangraph) and writes, into a
 // TEMP directory only, a self-contained suite: a private copy of the plugin, the copied plan as fixture R, the native case directories
 // and cases.json (the case objects with ground truth, for evals/report.ts). Real people, ticket keys and summaries therefore exist only
 // in that temp directory: nothing is ever written into this repository or into the source project.
@@ -56,9 +56,9 @@ export function readBrain(from: string): { dir: string; files: Record<string, st
     if (!j || typeof j.dir !== 'string' || !j.dir) refuse('.plangraphrc needs a "dir" string');
     dir = j.dir;
   }
-  let abs: string | undefined; try { abs = resolveBrainDir(root, dir); } catch { refuse('the plan directory is not usable'); }
+  let abs: string | undefined; try { abs = resolveBrainDir(root, dir); } catch { refuse('the graph directory is not usable'); }
   const store = readStoreAt(abs);
-  if (!store.exists('ticket')) refuse('no tickets in the plan directory');
+  if (!store.exists('ticket')) refuse('no tickets in the graph directory');
   const files: Record<string, string> = {};
   for (const n of COPY) {
     const kind = kindOfFile(n);

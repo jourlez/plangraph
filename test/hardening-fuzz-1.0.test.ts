@@ -175,7 +175,7 @@ test('the trust list outside the work tree (garbage in its config directory): tr
   assert.deepEqual(bad, []);
 });
 
-test('no plan directory, no repository: every new command exits 0 or 2 with one short message', async () => {
+test('no graph directory, no repository: every new command exits 0 or 2 with one short message', async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(path.dirname(BASE.root), 'fz-'))); copies.push(root);
   const bad: string[] = [];
   for (const argv of CMDS) {

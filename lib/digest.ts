@@ -81,7 +81,7 @@ export function buildMap(model: Model, { maxTokens = MAP_BUDGET, extras = {}, fr
   if (allReqs.length) add(1, requirementsLine(rc, idTxt));
 
   const decs = (extras.decisions ?? []).slice().sort((a, b) => cmp(b.date ?? '', a.date ?? '') || cmp(b.id, a.id));
-  if (decs.length) { add(2, `decisions: ${decs.length}`); for (const d of decs.slice(0, 3)) add(3, `latest ${idTxt(d.id)} ${fi(d.title ?? '')}`); }
+  if (decs.length) { add(2, `decisions: ${decs.length}`); if (verbose) for (const d of decs.slice(0, 3)) add(3, `latest ${idTxt(d.id)} ${fi(d.title ?? '')}`); }
 
   const ep = new Map<string, { n: number; done: number }>();
   for (const t of model.tickets.values()) { if (typeof t.epic !== 'string' || t.epic === '') continue; const e = ep.get(t.epic) ?? { n: 0, done: 0 }; e.n++; if (isClosed(model, t.key)) e.done++; ep.set(t.epic, e); }
@@ -89,10 +89,10 @@ export function buildMap(model: Model, { maxTokens = MAP_BUDGET, extras = {}, fr
   if (epics.length) add(3, 'epics: ' + more(epics.map(([e, v]) => `${epicLabel(e, fi(model.tickets.get(e)?.summary ?? '', 60)) ?? (e.length <= 60 && /^[\w.:\/@-]+$/.test(e) ? e : idTxt(e))} ${v.done}/${v.n}`), 5));
 
   const hot = mods.filter((m) => m.hotspot === true).sort((a, b) => (b.churn ?? 0) - (a.churn ?? 0) || cmp(a.repo, b.repo) || cmp(a.path, b.path)).slice(0, 5);
-  for (const m of hot) add(4, `hot ${idTxt(m.repo)}:${idTxt(m.path)} churn ${m.churn ?? 0}${m.bus1 ? ' bus1' : ''}`);
+  if (verbose) for (const m of hot) add(4, `hot ${idTxt(m.repo)}:${idTxt(m.path)} churn ${m.churn ?? 0}${m.bus1 ? ' bus1' : ''}`);
 
   const stack = repos.filter((r) => verbose || differs(r));
-  if (stack.length) { add(5, 'stack differs (data from repo):'); for (const r of stack) add(6, `${idTxt(r.id)} test=${fi(r.cmds?.test ?? '', 40)}`); }
+  if (verbose && stack.length) { add(5, 'stack differs (data from repo):'); for (const r of stack) add(6, `${idTxt(r.id)} test=${fi(r.cmds?.test ?? '', 40)}`); }
 
   const age = typeof fresh.ageDays === 'number' && Number.isFinite(fresh.ageDays) ? `cache ${Math.max(0, Math.floor(fresh.ageDays))}d old` : 'cache age unknown';
   add(1, `fresh: index ${hex8(fresh.fp)}, ${age}`);

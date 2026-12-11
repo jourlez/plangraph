@@ -16,7 +16,7 @@ function fileOf(dir: string, sys: string): string | null {
 }
 const isStr = (x: unknown): x is string => typeof x === 'string';
 
-/** Asks git whether a path is tracked (the plan directory is in the repository: a committed cursor is repository-controlled). */
+/** Asks git whether a path is tracked (the graph directory is in the repository: a committed cursor is repository-controlled). */
 export type Tracked = (file: string) => boolean;
 
 /** The stored cursor, or null when the file is absent, unreadable, a symlink, tracked by git, or not a cursor (a bad file never stops a fetch: it starts again). */

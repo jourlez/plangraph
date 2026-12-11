@@ -37,7 +37,7 @@ test('nodeSupported compares major and minor against the floor and refuses anyth
   assert.match(floorTry, /^try: install Node /);
 });
 
-test('noPlanDir is false for every switch that can name a plan directory, from the environment or the command line', async () => {
+test('noPlanDir is false for every switch that can name a graph directory, from the environment or the command line', async () => {
   const d = tmp();
   fs.mkdirSync(path.join(d, '.git'));
   try {
@@ -77,18 +77,21 @@ test('noPlanDir errs towards false when the working directory cannot be read', a
   } finally { process.cwd = real; fs.rmSync(d, { recursive: true, force: true }); }
 });
 
-test('hookOptedIn: maintain card needs auto or on, maintain hook needs on, other commands always run', () => {
-  const card = ['node', 'entry', 'maintain', 'card', '--if-present'];
-  assert.equal(hookOptedIn(card, {}), false);
-  assert.equal(hookOptedIn(card, { CLAUDE_PLUGIN_OPTION_CARD: ' AUTO ' }), true);
-  assert.equal(hookOptedIn(card, { PLANGRAPH_CARD: 'on' }), true);
-  assert.equal(hookOptedIn(card, { PLANGRAPH_CARD: 'off', CLAUDE_PLUGIN_OPTION_CARD: '' }), false);
-  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'card'], {}), true, 'card without --if-present is not a hook');
-  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'hook'], {}), false);
-  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'hook'], { PLANGRAPH_PROMPT_HOOK: 'auto' }), false);
-  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'hook'], { CLAUDE_PLUGIN_OPTION_PROMPT_HOOK: 'On' }), true);
-  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'hook'], { PLANGRAPH_PROMPT_HOOK: 'on' }), true);
-  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'refresh', '--quiet'], {}), true);
+test('hookOptedIn: the hooks pass unless the card option is off or a kill switch is set; other commands always run', () => {
+  const card = ['node', 'entry', 'maintain', 'card', '--if-present'], none = () => null;
+  assert.equal(hookOptedIn(card, {}, none), true, 'unset is the default auto: the gate passes, mayInject decides what prints');
+  assert.equal(hookOptedIn(card, { CLAUDE_PLUGIN_OPTION_CARD: ' AUTO ' }, none), true);
+  assert.equal(hookOptedIn(card, { PLANGRAPH_CARD: 'on' }, none), true);
+  assert.equal(hookOptedIn(card, { PLANGRAPH_CARD: 'OFF ' }, none), false);
+  assert.equal(hookOptedIn(card, { PLANGRAPH_CARD: '', CLAUDE_PLUGIN_OPTION_CARD: 'off' }, none), false);
+  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'card'], { PLANGRAPH_CARD: 'off' }, none), true, 'card without --if-present is not a hook');
+  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'hook'], { PLANGRAPH_PROMPT_HOOK: 'off' }, none), true, 'the hook also refreshes after git commands: only a kill switch stops it');
+  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'bootstrap'], {}, none), true);
+  for (const env of [{ CLAUDE_PLUGIN_OPTION_ACTIVATION: 'off' }, { PLANGRAPH_AUTO: ' OFF' }, { CI: '1' }]) for (const sub of ['hook', 'bootstrap']) assert.equal(hookOptedIn(['node', 'entry', 'maintain', sub], env, none), false, JSON.stringify(env));
+  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'hook'], {}, () => 'off\n'), false, 'the user file');
+  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'hook'], {}, () => { throw new Error('unreadable'); }), true);
+  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'refresh', '--quiet'], { CI: '1' }, none), true, 'a manual refresh is no hook');
+  assert.equal(hookOptedIn(['node', 'entry', 'maintain', 'refresh', '--quiet', '--if-changed'], { CI: '1' }, none), false);
 });
 
 test('newId prefixes by kind, is stable per seed, extends by two hex per taken id and gives up after the full hash', () => {

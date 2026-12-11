@@ -214,19 +214,6 @@ describe('world A: the tester session on a 1500 ticket project', () => {
       assert.deepEqual(reg.aliases.beta?.repos, reg.aliases.alpha?.repos, 'both approved for this checkout');
     });
 
-    test('a legacy "projects" entry of the registry does not override the alias: pull asks Jira with the alias query and says the entry is not read', () => {
-      const file = path.join(A.env.PLANGRAPH_CONFIG_DIR as string, 'jira-sites.json'), reg = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
-      fs.writeFileSync(file, `${JSON.stringify({ ...reg, projects: { [A.repo]: { jql: 'project = LEGACY', base_url: 'https://legacy.atlassian.net' } } }, null, 2)}\n`, { mode: 0o600 });
-      fs.writeFileSync(A.logFile, '');
-      const r = must(A.cli(['ingest', 'jira', 'pull', '--out', path.join(A.repo, 'legacy.jsonl')]));
-      assert.match(r.out, /jira source: alias beta .*other aliases approved for this repository are not used: alpha/);
-      assert.match(r.out, /jira registry: the "projects" entry for this checkout in .*jira-sites\.json is no longer read .*--alias beta, then delete the entry/);
-      const sent = A.requests().filter((q) => q.jql !== null).map((q) => q.jql as string);
-      assert.ok(sent.length > 0 && sent.every((q) => q.startsWith(BETA_JQL)), sent.join(' | '));
-      assert.ok(!sent.some((q) => q.includes('LEGACY')));
-      fs.writeFileSync(file, `${JSON.stringify(reg, null, 2)}\n`, { mode: 0o600 });
-    });
-
     test('a key held under two aliases: both are in the cache, velocity counts each ticket once, and the mapping made under alpha still holds for beta', () => {
       must(A.cli(['ingest', 'fetch', '--sys', 'jira']));
       const sys = new Map<string, number>();
@@ -268,20 +255,16 @@ describe('world A: the tester session on a 1500 ticket project', () => {
       assert.ok(free.length > 30);
     });
 
-    test('after a write that changes the tracker cache the index is stale: every command that reads it refuses with exit 4 and the rebuild command, and prints no result', () => {
+    test('after ingest fetch changed the tracker cache the index follows it: no command refuses, and a read-only command still answers', () => {
       change([free[2] as string, free[3] as string], () => ({ status: { name: 'In Progress' } }), '2026-10-05T10:00:00.000+0000');
       A.serve({ ...model, issues });
       must(A.cli(['ingest', 'fetch', '--sys', 'jira']));
       const k = free[0] as string;
-      for (const argv of [['status'], ['status', '--ready'], ['status', '--sprint', '3'], ['ticket', k], ['graph', k], ['flow', 'next'], ['flow', 'status'], ['flow', 'brief', k], ['forecast'], ['forecast', '--risk'], ['check', '--drift'], ['record', 'history'], ['flow', 'claim', k, '--by', 'x']]) {
+      for (const argv of [['status'], ['ticket', k], ['graph', k], ['flow', 'status']]) {
         const r = A.cli(argv);
-        assert.equal(r.code, 4, `${argv.join(' ')}: ${text(r)}`);
-        assert.equal(r.out, '', `${argv.join(' ')} printed a result from a stale index`);
-        assert.match(r.err, /the index is stale/);
-        assert.match(r.err, /try: plangraph maintain build/);
+        assert.notEqual(r.code, 4, `${argv.join(' ')}: ${text(r)}`);
+        assert.doesNotMatch(r.err, /the index is stale/);
       }
-      const json = A.cli(['status', '--json']);
-      assert.equal(json.code, 4); assert.equal((json.json as { ok: boolean; exit: number }).ok, false);
       assert.equal(must(A.cli(['status', '--velocity'])).code, 0, 'a command that reads the cache and not the index still answers');
       must(A.cli(['maintain', 'build']));
       must(A.cli(['status']));
@@ -347,11 +330,6 @@ describe('world A: the tester session on a 1500 ticket project', () => {
       assert.doesNotMatch(must(A.cli(['flow', 'status', '--help'])).out, /next \[--by/, 'not the text of `flow`');
     });
 
-    test('explain ready names where ready went instead of refusing', () => {
-      const r = must(A.cli(['explain', 'ready']));
-      assert.match(r.out, /^renamed: ready is part of ticket: plangraph ticket KEY \(many tickets: plangraph status --ready\)/);
-    });
-
     test('a Jira 404 is a data error (exit 2) that names the issue, not "environment missing"', () => {
       const r = must(A.cli(['ingest', 'jira', 'text', 'NOPE-1', '--out', path.join(A.base, 'text')]), 2);
       assert.match(r.err, /issue NOPE-1 not found: Jira answered 404/);
@@ -373,7 +351,8 @@ describe('world A: the tester session on a 1500 ticket project', () => {
       assert.ok(all.length > capped.length, `${all.length} vs ${capped.length}`);
       const limited = lines(must(A.cli(['status', '--ready', '--limit', '200']))).filter(Boolean);
       assert.ok(limited.length <= 201 && all.length >= limited.length, `${all.length} vs ${limited.length}`);
-      assert.deepEqual(all.slice(0, limited.length - 1), limited.slice(0, limited.length - 1), 'the same list, longer');
+      const nm = (l: string): string => l.replace(/(<untrusted [^>]*?n=")[0-9a-f]{8}/g, '$1<N>'); // the fence nonce is random per process
+      assert.deepEqual(all.slice(0, limited.length - 1).map(nm), limited.slice(0, limited.length - 1).map(nm), 'the same list, longer');
     });
   });
 
@@ -420,7 +399,7 @@ describe('world B: forecast history grows with the fetched sprints', () => {
     assert.equal(j.ok, false); assert.equal(j.exit, 4);
   });
 
-  for (const [closed, state, code, prevN, prevState, prevCode] of [[4, 'REFUSED', 4, 0, 'REFUSED', 4], [7, 'PRIOR-ONLY', 0, 4, 'REFUSED', 4], [12, 'PROVISIONAL', 0, 7, 'PRIOR-ONLY', 0]] as const) {
+  for (const [closed, state, code, prevN, prevState, prevCode] of [[4, 'LOW-CONFIDENCE', 0, 0, 'REFUSED', 4], [7, 'PRIOR-ONLY', 0, 4, 'LOW-CONFIDENCE', 0], [12, 'PROVISIONAL', 0, 7, 'PRIOR-ONLY', 0]] as const) {
     test(`${closed} closed sprints: record history --write derives them from the fetched sprints and the forecast is ${state}`, () => {
       const m = step(closed);
       const hint = must(W.cli(['forecast']), prevCode);

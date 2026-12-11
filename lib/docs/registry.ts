@@ -1,4 +1,4 @@
-// Generated documents: the generator list, build and check over an injected file interface (no real plan directory needed).
+// Generated documents: the generator list, build and check over an injected file interface (no real graph directory needed).
 // Each generator output sits in one marker region whose fingerprint covers exactly the facts it prints plus its template version.
 import type { Model, PlanConfig } from '../model.ts';
 import { cmp, idText } from './fence.ts';
@@ -6,8 +6,8 @@ import { knownOf, policyFromList, policyKey, scanData, scanDocs, type DataPolicy
 import { checkRegions, fingerprint, injectRegions, type Region, type RefusalReason, type RegionStatus } from './regions.ts';
 import type { Ctx, Extras, Generator } from './types.ts';
 import { docsOut } from './generators/common.ts';
-import { roadmap } from './generators/roadmap.ts';
-import { rtm } from './generators/rtm.ts';
+import { roadmap, roadmapEpic } from './generators/roadmap.ts';
+import { rtm, rtmEpic } from './generators/rtm.ts';
 import { adrIndex } from './generators/adr-index.ts';
 import { status } from './generators/status.ts';
 import { architecture } from './generators/architecture.ts';
@@ -15,6 +15,9 @@ import { repoPage } from './generators/repo-page.ts';
 import { onboarding } from './generators/onboarding.ts';
 import { releaseNotes } from './generators/release-notes.ts';
 import { impact } from './generators/impact.ts';
+import { modules } from './generators/modules.ts';
+import { progress } from './generators/progress.ts';
+import { scopeChanges } from './generators/scope-changes.ts';
 
 export type { DataPolicy } from './policy.ts';
 export { knownOf } from './policy.ts';
@@ -23,9 +26,13 @@ export type { Generator, Extras } from './types.ts';
 /** The file operations a build needs. read is only called for a path that exists. */
 export type FsLike = { read(path: string): string; write(path: string, text: string): void; exists(path: string): boolean; mkdirp(dir: string): void };
 
-export const GENERATORS: readonly Generator[] = [roadmap, rtm, adrIndex, status, architecture, repoPage, onboarding, releaseNotes, impact];
+export const GENERATORS: readonly Generator[] = [roadmap, roadmapEpic, rtm, rtmEpic, adrIndex, status, architecture, repoPage, onboarding, releaseNotes, impact, modules, progress, scopeChanges];
 
-export const policyOf = (cfg: PlanConfig): DataPolicy => policyFromList(((cfg.docs ?? {}) as { include?: unknown }).include);
+/** docs.include as written; absent means names and tracker text, except for committed documents (docs.commit true), which keep the private default. */
+export const policyOf = (cfg: PlanConfig): DataPolicy => {
+  const d = (cfg.docs ?? {}) as { include?: unknown; commit?: unknown };
+  return policyFromList(d.include === undefined && d.commit !== true ? ['names', 'tracker_text'] : d.include);
+};
 
 /** The out directory must be a relative path inside the repository root. */
 export function checkOut(cfg: PlanConfig): string {
@@ -47,10 +54,16 @@ export function planDocs(model: Model, cfg: PlanConfig, extras: Extras = {}, gen
     const keys = g.keys ? g.keys(model, extras) : [undefined];
     for (const key of keys) {
       const c: Ctx = key === undefined ? { extras, cfg, policy } : { extras, cfg, policy, key };
-      const body = g.render(model, policy, c);
       const fp = fingerprint([...g.inputs(model, c), `policy:${policyKey(policy)}`], g.v);
       const id = key === undefined ? g.id : `${g.id}.${key}`;
-      units.push({ gen: g.id, path: `${out}/${g.out(cfg, key)}`, title: g.title(key), region: { id, fp, v: g.v, body }, body, ...(g.scanText ? { scan: g.scanText(model, policy, c) } : {}) });
+      // The body is rendered on first use only (memoized): a check or an unchanged document compares the fingerprint and never pays for the render, which dominates a large graph.
+      let body: string | undefined;
+      const region = { id, fp, v: g.v } as Region;
+      Object.defineProperty(region, 'body', { enumerable: true, get: () => (body ??= g.render(model, policy, c)) });
+      const unit = { gen: g.id, path: `${out}/${g.out(cfg, key)}`, title: g.title(key), region } as Unit;
+      Object.defineProperty(unit, 'body', { enumerable: true, get: () => region.body });
+      if (g.scanText) { let scan: string | undefined; Object.defineProperty(unit, 'scan', { enumerable: true, get: () => (scan ??= g.scanText?.(model, policy, c)) }); }
+      units.push(unit);
     }
   }
   return units.sort((a, b) => cmp(a.path, b.path));
@@ -66,8 +79,8 @@ const dirOf = (p: string): string => p.slice(0, p.lastIndexOf('/'));
 const head = (title: string): string => `${title}\n`;
 
 /** Build every document. A violation in any document stops the whole build before anything is written. */
-export function buildDocs(model: Model, cfg: PlanConfig, fs: FsLike, extras: Extras = {}, opts: { force?: boolean; generators?: readonly Generator[] } = {}): BuildResult {
-  const units = planDocs(model, cfg, extras, opts.generators);
+export function buildDocs(model: Model, cfg: PlanConfig, fs: FsLike, extras: Extras = {}, opts: { force?: boolean; generators?: readonly Generator[]; only?: (u: Unit) => boolean } = {}): BuildResult {
+  const units = planDocs(model, cfg, extras, opts.generators).filter((u) => opts.only === undefined || opts.only(u));
   const policy = policyOf(cfg);
   const known = knownOf(model, extras);
   const violations: BuildResult['violations'] = [];
@@ -102,3 +115,14 @@ export function checkDocs(model: Model, cfg: PlanConfig, fs: FsLike, extras: Ext
 /** One line per document: path and generator id, for `docs list`. */
 export const listDocs = (model: Model, cfg: PlanConfig, extras: Extras = {}, generators: readonly Generator[] = GENERATORS): string[] =>
   planDocs(model, cfg, extras, generators).map((u) => `${idText(u.path)} ${u.gen}`);
+
+export type AutoResult = BuildResult & { rebuilt: number; kept: number; skipped: number };
+/** The unattended rebuild: a document that does not exist yet (the owner never built it) is skipped, one with a hand-edited region is kept as it is, a stale one is rebuilt.
+ *  Never forced. `kept` counts edited regions, `skipped` the documents (or regions) not built yet. */
+export function autoBuild(model: Model, cfg: PlanConfig, fs: FsLike, extras: Extras = {}, opts: { generators?: readonly Generator[] } = {}): AutoResult {
+  const rows = checkDocs(model, cfg, fs, extras, opts).rows, by = new Map<string, RegionStatus[]>();
+  for (const r of rows) by.set(r.path, [...(by.get(r.path) ?? []), r.status]);
+  const rebuild = new Set([...by].filter(([, st]) => st.includes('stale') && !st.includes('edited') && !st.includes('missing')).map(([p]) => p));
+  const res = rebuild.size ? buildDocs(model, cfg, fs, extras, { ...opts, only: (u) => rebuild.has(u.path) }) : { written: [], refused: [], violations: [] };
+  return { ...res, rebuilt: res.written.length, kept: rows.filter((r) => r.status === 'edited').length, skipped: rows.filter((r) => r.status === 'missing').length };
+}

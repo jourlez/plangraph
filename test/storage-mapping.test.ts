@@ -79,11 +79,11 @@ test('schedule-load then export writes a new schedule version file and moves CUR
   const v0 = cur();
   fs.writeFileSync(path.join(d, 's.json'), JSON.stringify(genPlan({ n: 12, people: 2, seed: 4 }).schedule.map((s) => ({ item: s.key, owner: s.owner, sprint: s.sprint + 1 }))));
   assert.equal(run('maintain', 'schedule', 's.json', 'old').status, 0);
-  assert.equal(cur(), v0, 'schedule-load changes the index only');
-  assert.equal(run('maintain', 'export').status, 0);
   const v1 = cur();
-  assert.notEqual(v1, v0);
-  assert.deepEqual(fs.readdirSync(path.join(b, 'schedules')).filter((f) => f.endsWith('.jsonl')).sort(), [`${v0}.jsonl`, `${v1}.jsonl`].sort());
+  assert.notEqual(v1, v0, 'a verified schedule load writes a new version and moves CURRENT');
+  assert.equal(run('maintain', 'export').status, 0);
+  assert.equal(cur(), v1, 'export leaves the loaded version current');
+  assert.deepEqual(fs.readdirSync(path.join(b, 'schedules')).filter((f) => f.endsWith('.jsonl')).sort(), [`${v0}.jsonl`, `${v1}.jsonl`].sort(), 'the old version stays');
   assert.match(fs.readFileSync(path.join(b, 'schedules', `${v1}.jsonl`), 'utf8'), /"version":"old"/);
 });
 

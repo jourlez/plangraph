@@ -1,4 +1,4 @@
-// Converts a plan directory written in the old layout (one JSONL file per kind) into the entity layout and stamps format.json as `init` does.
+// Converts a graph directory written in the old layout (one JSONL file per kind) into the entity layout and stamps format.json as `init` does.
 // Not a takeover: it reads the old files as they are (no validation, no repair) and removes each one once its rows are in the store. Used by the
 // eval scaffolds and the test fixtures, which author old-layout files and need entity files before the first command.
 import fs from 'node:fs';

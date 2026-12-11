@@ -1,4 +1,4 @@
-// In-process CLI runs for the stratified CLI properties: a throwaway repository (mkdtemp, a `.git` directory, a plan directory written as old-layout JSONL and converted to entity files) and
+// In-process CLI runs for the stratified CLI properties: a throwaway repository (mkdtemp, a `.git` directory, a graph directory written as old-layout JSONL and converted to entity files) and
 // src/cli.ts main() with a captured io, which is the whole CLI except the bin/plangraph Node-floor shim (spawned separately on a few cases).
 import fs from 'node:fs';
 import os from 'node:os';

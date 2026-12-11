@@ -15,7 +15,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { TABLES, SIDECARS, EXPECTED_COLUMNS, EXPECTED_INDEXES, INDEX_FILE } from '../src/db.ts';
 import { G_LINKS_SQL, G_NODES_SQL } from '../lib/graph/views.ts';
-import { downgradeToV1 } from './helpers/older-index.ts';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
@@ -53,7 +52,7 @@ function repo() {
   const env = { ...process.env, CLAUDE_PLUGIN_DATA: path.join(d, '.git', 'plangraph-data') }; // private data dir: never the real HOME
   assert.equal(spawnSync(process.execPath, [BRAIN, 'setup', 'init'], { cwd: d, encoding: 'utf8', env }).status, 0);
   const b = path.join(d, '.plangraph');
-  fs.writeFileSync(path.join(b, 'tickets.jsonl'), jl([{ key: 'T-1', summary: 'one', sp: 1.5, v2_owner: 'Ana', v2_sprint: 1 }, { key: 'T-2', summary: 'two x', sp: 2, v2_owner: 'Ana', v2_sprint: 1 }]));
+  fs.writeFileSync(path.join(b, 'tickets.jsonl'), jl([{ key: 'T-1', summary: 'one', sp: 1.5, owner: 'Ana', sprint: 1 }, { key: 'T-2', summary: 'two x', sp: 2, owner: 'Ana', sprint: 1 }]));
   fs.writeFileSync(path.join(b, 'edges.jsonl'), jl([{ consumer: 'T-2', producer: 'T-1', kind: 'plan_need' }]));
   fs.writeFileSync(path.join(b, 'schedule.jsonl'), jl([{ version: 'current', key: 'T-1', owner: 'Ana', sprint: 1 }, { version: 'current', key: 'T-2', owner: 'Ana', sprint: 2 }]));
   fs.writeFileSync(path.join(b, 'learnings.jsonl'), '');
@@ -66,7 +65,7 @@ const fromDir = (r: { si: string }) => `print(json.dumps(load(jsonl_dir=${JSON.s
 
 test('the Python schema allowlist, table order and sidecar list are the same as src/db.ts', { skip: SKIP }, () => {
   const r = spawnSync('python3', ['-I', '-c', `${HEAD}
-print(json.dumps({'cols': m.EXPECTED_COLUMNS, 'idx': m.EXPECTED_INDEXES, 'order': [[t, m.index_order(t)] for t in m.INDEX_TABLES], 'side': list(m.SIDECARS), 'views': m.GRAPH_VIEWS, 'v1': list(m.V1_TABLES)}))`, SOLVE], { encoding: 'utf8' });
+print(json.dumps({'cols': m.EXPECTED_COLUMNS, 'idx': m.EXPECTED_INDEXES, 'order': [[t, m.index_order(t)] for t in m.INDEX_TABLES], 'side': list(m.SIDECARS), 'views': m.GRAPH_VIEWS}))`, SOLVE], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const got = JSON.parse(r.stdout);
   assert.deepEqual(got.cols, Object.fromEntries(EXPECTED_COLUMNS));
@@ -74,7 +73,6 @@ print(json.dumps({'cols': m.EXPECTED_COLUMNS, 'idx': m.EXPECTED_INDEXES, 'order'
   assert.deepEqual(got.order, [...TABLES.values()].map((t) => [t.name, t.order]));
   assert.deepEqual(got.side, [...SIDECARS]);
   assert.deepEqual(got.views, { g_nodes: G_NODES_SQL, g_links: G_LINKS_SQL }, 'the Python view SQL equals src/db.ts');
-  assert.deepEqual(got.v1, [...TABLES.keys()].slice(0, 8), 'the 0.3.0 table list');
 });
 
 test('the solver loads an index built by this tree with graph files present (seven graph tables, two views, digest verified)', { skip: SKIP }, () => {
@@ -89,17 +87,17 @@ test('the solver loads an index built by this tree with graph files present (sev
   assert.deepEqual(py(r.d, fromDb(r)), { ok: true, tickets: ['T-1', 'T-2'], edges: 1 });
 });
 
-test('the solver refuses an index in the 0.3.0 shape with the older-plangraph message, not the tampering message', { skip: SKIP }, () => {
+test('the solver refuses an index without the graph tables or the obs table like any index this build did not write', { skip: SKIP }, () => {
+  const refuse = { ok: false, status: 'MODEL_INVALID', msg: 'the index was built by a different plangraph: run `plangraph maintain build`', code: 2 };
   const r = repo();
-  const first = spawnSync(process.execPath, [BRAIN, 'maintain', 'build'], { cwd: r.d, encoding: 'utf8', env: r.env }); assert.equal(first.status, 0, first.stderr);
-  downgradeToV1(r.db);
-  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index was built by an older plangraph: run `plangraph maintain build`', code: 2 });
+  { const h = new DatabaseSync(r.db); h.exec('DROP TABLE obs'); h.close(); }
+  assert.deepEqual(py(r.d, fromDb(r)), refuse);
   assert.equal(spawnSync(process.execPath, [BRAIN, 'maintain', 'build'], { cwd: r.d, encoding: 'utf8', env: r.env }).status, 0);
   assert.equal(py(r.d, fromDb(r)).ok, true);
 });
 
 test('a planted g_links with a different body, a planted g_nodes, an extra view, a trigger and a dropped view are each refused by the solver', { skip: SKIP }, () => {
-  const refuse = { ok: false, status: 'MODEL_INVALID', msg: 'the index has an unexpected schema (not built by plangraph maintain build): run `plangraph maintain build`', code: 2 };
+  const refuse = { ok: false, status: 'MODEL_INVALID', msg: 'the index was built by a different plangraph: run `plangraph maintain build`', code: 2 };
   for (const sql of [
     "DROP VIEW g_links; CREATE VIEW g_links(src, src_type, rel, dst, dst_type, version, kind) AS SELECT 'T-2', 'ticket', 'needs', 'T-1', 'ticket', NULL, NULL",
     "DROP VIEW g_nodes; CREATE VIEW g_nodes(id, type) AS SELECT 'T-1', 'ticket'",
@@ -124,7 +122,7 @@ test('a legitimate index loads read-only (digest verified like the CLI) and is l
 test('a planted VIEW over an infinite WITH RECURSIVE is refused by the schema check before any query (it used to hang the solver)', { skip: SKIP }, () => {
   const r = repo();
   { const h = new DatabaseSync(r.db); h.exec("DROP TABLE edge; CREATE VIEW edge(consumer, producer, kind, note, extra) AS WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT 'T-2', 'T-1', '', NULL, NULL FROM n"); h.close(); }
-  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index has an unexpected schema (not built by plangraph maintain build): run `plangraph maintain build`', code: 2 });
+  assert.deepEqual(py(r.d, fromDb(r)), { ok: false, status: 'MODEL_INVALID', msg: 'the index was built by a different plangraph: run `plangraph maintain build`', code: 2 });
 });
 
 test('a row edited inside the index is refused (content digest mismatch)', { skip: SKIP }, () => {
@@ -172,8 +170,8 @@ test('a symlinked index, JSONL file or default config.json is refused; an oversi
 test('index mode keeps impl_status, so a done sp: task is closed history for the solver', { skip: SKIP }, () => {
   const r = repo();
   fs.writeFileSync(path.join(r.b, 'tickets.jsonl'), jl([
-    { key: 'T-1', summary: 'one', sp: 1, v2_owner: 'Ana', v2_sprint: 1 },
-    { key: 'sp:plan/1', summary: 'a task', sp: 1, v2_owner: 'Ana', v2_sprint: 1, impl_status: 'done' },
+    { key: 'T-1', summary: 'one', sp: 1, owner: 'Ana', sprint: 1 },
+    { key: 'sp:plan/1', summary: 'a task', sp: 1, owner: 'Ana', sprint: 1, impl_status: 'done' },
   ]));
   fs.writeFileSync(path.join(r.b, 'edges.jsonl'), '');
   fs.writeFileSync(path.join(r.b, 'schedule.jsonl'), jl([{ version: 'current', key: 'T-1', owner: 'Ana', sprint: 1 }, { version: 'current', key: 'sp:plan/1', owner: 'Ana', sprint: 1 }]));

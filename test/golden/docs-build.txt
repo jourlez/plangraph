@@ -1,5 +1,5 @@
 $ plangraph docs build
 exit: 0
 --- stdout
-wrote 8 documents to docs/plangraph
+wrote 11 documents to docs/plangraph
 --- stderr

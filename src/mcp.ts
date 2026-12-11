@@ -3,7 +3,7 @@
 // ticket, graph, check, forecast and try run the SAME command through src/cli.ts main() with a collecting io, so the text is byte for byte
 // what `plangraph ticket|graph|check|forecast|try` prints (fences, sanitization, the 40-line bound, the STALE warning, error lines), stdout then stderr.
 // status and flow call the libraries (lib/digest.ts, lib/flow/*, lib/extras.ts) on the model read from the plan files; they never open a writer.
-// Every tool has an outputSchema and returns structuredContent beside the text copy.
+// Every tool has the bare object outputSchema and returns { key, exit } as structuredContent beside the text answer (data only for verbose calls).
 // Safety: arguments are validated against fixed allowlists (ticket key shapes, a person-name shape, safe integers, booleans) and become a
 // fixed argv (`--` before the key); try is a dry run only: --apply-plan and --write can never be built. No paths from arguments, no
 // shell, no network, no writes, no stdin read by a command (stdin is the protocol). Library code: never exits, never prints.
@@ -14,9 +14,8 @@ import { makeContext } from './context.ts';
 import { loadModel } from '../lib/model.ts';
 import { loadExtras } from '../lib/extras.ts';
 import { buildMap, render, MAP_BUDGET } from '../lib/digest.ts';
-import { deriveAll } from '../lib/flow/state.ts';
-import { depsFromModel } from '../lib/flow/deps.ts';
-import { isClosed } from '../lib/frozen.ts';
+import { readyKeys } from './commands/flow.ts';
+import { trackerDoneOpen } from './commands/sync.ts';
 import { fenceInline, guardOutput, ident } from '../lib/sanitize.ts';
 import { DERIVED_RELATIONS, EXT_REL_RE, RELATIONS, idProblem, isNodeType } from '../lib/graph/files.ts';
 import { GRAPH_MAX_DEPTH } from '../lib/graph/views.ts';
@@ -26,7 +25,7 @@ export interface RunIO { out(line: string): void; err(line: string): void }
 export type Runner = (argv: string[], io: RunIO, opts: { env: Record<string, string | undefined>; cwd: string }) => Promise<number>;
 type Id = string | number;
 
-export const SERVER_VERSION = '2.10.4';
+export const SERVER_VERSION = '2.12.0';
 /** Newest first. A requested version in this list is echoed; any other gets the first (the spec: answer the latest one we support). */
 export const PROTOCOL_VERSIONS = Object.freeze(['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']);
 export const LATEST_PROTOCOL = PROTOCOL_VERSIONS[0];
@@ -56,30 +55,27 @@ const KEY_PROP = { type: 'string' };
 const VERBOSE = { type: 'boolean' };
 const DETAIL = { type: 'string', enum: ['concise', 'detailed'] };
 const ANNOTATIONS = Object.freeze({ readOnlyHint: true });
-/** The outputSchema of a command tool: the key, the exit code of the command (0 yes, 1 no) and the command's --json data. */
-const OUT_CMD = { type: 'object', properties: { exit: { type: 'integer' }, data: { type: 'object' } }, required: ['key', 'exit'] };
-const OUT_DIGEST = { type: 'object', properties: { data: { type: 'object' }, omitted: { type: 'integer' } }, required: ['data', 'omitted'] };
-const OUT_GRAPH = { type: 'object', properties: { start: { type: 'string' }, nodes: { type: 'array' }, truncated: { type: 'integer' } }, required: ['start', 'nodes'] };
-const OUT_NEXT = { type: 'object', properties: { total: { type: 'integer' }, ready: { type: 'array', items: { type: 'object', properties: { key: { type: 'string' }, sprint: { type: ['integer', 'null'] } }, required: ['key'] } } }, required: ['total', 'ready'] };
+/** The outputSchema of every tool: the bare object type. tools/list is paid in every session and no client was observed validating a richer shape; the answer is the text, structuredContent carries { key, exit } (and data for verbose calls). */
+const OUT = { type: 'object' };
 const DETAIL_NOTE = ' detail=detailed: more.';
 /** The tool definitions, in tools/list order. Every property is listed; anything else is refused. Descriptions are short on purpose: tools/list is paid in every session. */
 export const TOOLS = Object.freeze([
   { name: 'try', description: 'Dry run: reassign (to) or move to a sprint. OK, or NO with broken rules and a fix.',
     inputSchema: { type: 'object', properties: { key: KEY_PROP, to: { type: 'string' }, sprint: { type: 'integer' },
-      earlier: { type: 'boolean' }, owner_change: { type: 'boolean' }, slip: { type: 'boolean' }, strict: { type: 'boolean' }, verbose: VERBOSE }, required: ['key'], additionalProperties: false }, outputSchema: OUT_CMD, annotations: ANNOTATIONS },
+      earlier: { type: 'boolean' }, owner_change: { type: 'boolean' }, slip: { type: 'boolean' }, strict: { type: 'boolean' }, verbose: VERBOSE }, required: ['key'], additionalProperties: false }, outputSchema: OUT, annotations: ANNOTATIONS },
   { name: 'ticket', description: 'One ticket in one call: status, owner, sprint, can it start and why, needs and needed-by, chain, repos, requirements.',
-    inputSchema: { type: 'object', properties: { key: KEY_PROP, verbose: VERBOSE }, required: ['key'], additionalProperties: false }, outputSchema: OUT_CMD, annotations: ANNOTATIONS },
+    inputSchema: { type: 'object', properties: { key: KEY_PROP, verbose: VERBOSE }, required: ['key'], additionalProperties: false }, outputSchema: OUT, annotations: ANNOTATIONS },
   { name: 'graph', description: 'Nodes around a ticket or pg: URI, with relations.' + DETAIL_NOTE,
     inputSchema: { type: 'object', properties: { key: { type: 'string', description: 'Ticket key or pg:URI' }, rel: { type: 'string' }, depth: { type: 'integer' },
-      reverse: { type: 'boolean' }, detail: DETAIL }, required: ['key'], additionalProperties: false }, outputSchema: OUT_GRAPH, annotations: ANNOTATIONS },
-  { name: 'status', description: 'Plan overview: owners, requirements, decisions, epics, hotspots.' + DETAIL_NOTE,
-    inputSchema: { type: 'object', properties: { detail: DETAIL }, additionalProperties: false }, outputSchema: OUT_DIGEST, annotations: ANNOTATIONS },
+      reverse: { type: 'boolean' }, detail: DETAIL }, required: ['key'], additionalProperties: false }, outputSchema: OUT, annotations: ANNOTATIONS },
+  { name: 'status', description: 'Plan overview, or the load of one sprint or person.' + DETAIL_NOTE,
+    inputSchema: { type: 'object', properties: { detail: DETAIL, sprint: { type: 'integer', description: 'Load per person in sprint N' }, person: { type: 'string', description: 'One person: load per sprint' } }, additionalProperties: false }, outputSchema: OUT, annotations: ANNOTATIONS },
   { name: 'flow', description: 'Tasks ready now (flow next); person (for) first.',
-    inputSchema: { type: 'object', properties: { for: { type: 'string', description: 'Person' }, limit: { type: 'integer' } }, additionalProperties: false }, outputSchema: OUT_NEXT, annotations: ANNOTATIONS },
+    inputSchema: { type: 'object', properties: { for: { type: 'string', description: 'Person' }, limit: { type: 'integer' } }, additionalProperties: false }, outputSchema: OUT, annotations: ANNOTATIONS },
   { name: 'check', description: 'Is the plan sound: handoff rule, capacity, loops.',
-    inputSchema: { type: 'object', properties: { verbose: VERBOSE }, additionalProperties: false }, outputSchema: OUT_CMD, annotations: ANNOTATIONS },
+    inputSchema: { type: 'object', properties: { verbose: VERBOSE }, additionalProperties: false }, outputSchema: OUT, annotations: ANNOTATIONS },
   { name: 'forecast', description: 'Delivery forecast from history; refuses on thin history.',
-    inputSchema: { type: 'object', properties: { verbose: VERBOSE }, additionalProperties: false }, outputSchema: OUT_CMD, annotations: ANNOTATIONS },
+    inputSchema: { type: 'object', properties: { verbose: VERBOSE }, additionalProperties: false }, outputSchema: OUT, annotations: ANNOTATIONS },
 ].map((t) => Object.freeze(t)));
 /** The server instructions (initialize result): search keywords first, under 1,500 characters. */
 export const INSTRUCTIONS = 'plangraph: ticket, sprint, owner, blocker, dependency, readiness, what-if, move, reassign, capacity, requirement, decision, next task. '
@@ -89,6 +85,18 @@ const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
 const WHATIF_FLAGS: ReadonlyArray<readonly [string, string]> = Object.freeze([['earlier', '--earlier'], ['owner_change', '--owner-change'], ['slip', '--slip'], ['strict', '--strict']]);
 
 class ArgError extends Error {}
+
+/** The argv of `status` with a sprint or a person (never both): fixed flags, validated values. */
+function statusLoadArgv(args: Record<string, unknown>): string[] {
+  for (const k of Object.keys(args)) if (!['sprint', 'person', 'detail'].includes(k)) throw new ArgError('unknown argument (allowed: detail, sprint, person)');
+  if (args.sprint !== undefined && args.person !== undefined) throw new ArgError('give sprint or person, not both');
+  if (args.detail !== undefined && !validDetail(args.detail)) throw new ArgError('detail must be concise or detailed');
+  const argv = ['status'];
+  if (args.sprint !== undefined) { if (typeof args.sprint !== 'number' || !Number.isSafeInteger(args.sprint) || args.sprint < 0 || args.sprint > MAX_SPRINT) throw new ArgError(`sprint must be a whole number from 0 to ${MAX_SPRINT}`); argv.push(`--sprint=${args.sprint}`); }
+  if (args.person !== undefined) { if (!validPerson(args.person)) throw new ArgError('person must be a person name (letters, digits, space, . _ \' -; at most 80)'); argv.push(`--person=${args.person}`); }
+  if (args.detail === 'detailed') argv.push('-v');
+  return argv;
+}
 
 /** The fixed argv of one tool call, or throws ArgError (fixed message, never the value). Exported for tests. */
 export function toolArgv(name: string, args: Record<string, unknown>): string[] {
@@ -127,17 +135,19 @@ const NO_STDIN = Object.freeze({ isTTY: false, read: () => '' });
 const defaultRun: Runner = (argv, io, { env, cwd }) => cliMain(argv, { io, env, cwd, makeContext: (o) => makeContext({ ...o, stdin: NO_STDIN }) });
 
 /** Bounded text: stdout lines, then stderr lines; past MAX_TEXT bytes the text is cut on a character boundary with one marker line. */
+const FENCE_OPEN_LINE = /^<untrusted src="[\w:.\/@-]*" n="[\w:.\/@-]*" len="\d{1,9}">$/, CLOSE_TAG = '</untrusted>';
 function collector() {
   const out: string[] = [];
   const err: string[] = [];
-  let bytes = 0, cut = false;
+  let bytes = 0, cut = false, open = false;
   const add = (into: string[]) => (line: unknown) => {
     if (cut) return;
     const s = String(line), n = Buffer.byteLength(s) + 1;
-    if (bytes + n > MAX_TEXT) { cut = true; return; }
+    if (bytes + n + Buffer.byteLength(CLOSE_TAG) + 1 > MAX_TEXT) { cut = true; return; } // room for the closing tag stays free
     bytes += n; into.push(s);
+    if (FENCE_OPEN_LINE.test(s)) open = true; else if (s === CLOSE_TAG) open = false;
   };
-  return { io: { out: add(out), err: add(err) }, text: () => [...out, ...err].join('\n') + (cut ? `\n... output cut at ${MAX_TEXT} bytes` : '') };
+  return { io: { out: add(out), err: add(err) }, text: () => [...out, ...err].join('\n') + (cut ? `${open ? `\n${CLOSE_TAG}` : ''}\n... output cut at ${MAX_TEXT} bytes` : '') };
 }
 
 /** The resource templates (decision D25: templates and reads only; resources/list stays empty, no subscriptions). */
@@ -213,43 +223,44 @@ function nativeArgs(name: string, args: Record<string, unknown>): NativeArgs {
 type Host = { env: Record<string, string | undefined>; cwd: string };
 const SILENT = Object.freeze({ out() { /* nothing printed */ }, err() { /* nothing printed */ } });
 const hostContext = ({ env, cwd }: Host) => makeContext({ cwd, env, stdin: NO_STDIN, io: SILENT });
-/** Why the server cannot serve (switched off by the plugin option, or no plan directory), or null. Fixed messages. */
+/** Why the server cannot serve (switched off by the plugin option, or no graph directory), or null. Fixed messages. */
 function unavailable(env: Record<string, string | undefined>, cwd: string): string | null {
   // opt-in: the plugin option (passed by mcp/servers.json as PLANGRAPH_MCP_OPTION, or exported by Claude Code as CLAUDE_PLUGIN_OPTION_MCP) or a PLANGRAPH_MCP variable of the shell; only the value `on` switches it on
   const on = [env.PLANGRAPH_MCP_OPTION, env.CLAUDE_PLUGIN_OPTION_MCP, env.PLANGRAPH_MCP].some((v) => String(v ?? '').trim().toLowerCase() === 'on');
   if (!on) return 'plangraph MCP server is off: switch it on with the plugin option mcp';
   try { if (fs.statSync(hostContext({ env, cwd }).dir).isDirectory()) return null; } catch { /* missing or refused: the same answer */ }
-  return 'plangraph MCP server has no plan directory: run `plangraph setup init`';
+  return 'plangraph MCP server has no graph directory: run `plangraph setup init`';
 }
 
 const FAILED = 'plangraph: could not read the plan; run `plangraph check`';
-function nativeTool(name: string, a: NativeArgs, host: Host): { content: object[]; isError: boolean; structuredContent?: object } {
+async function nativeTool(name: string, a: NativeArgs, host: Host): Promise<{ content: object[]; isError: boolean; structuredContent?: object }> {
   const fail = (text: string) => ({ content: [{ type: 'text', text }], isError: true });
   let ctx: ReturnType<typeof hostContext>;
-  try { ctx = hostContext(host); if (!fs.statSync(ctx.dir).isDirectory()) return fail('no plan directory: run `plangraph setup init`'); } catch { return fail('no plan directory: run `plangraph setup init`'); }
+  try { ctx = hostContext(host); if (!fs.statSync(ctx.dir).isDirectory()) return fail('no graph directory: run `plangraph setup init`'); } catch { return fail('no graph directory: run `plangraph setup init`'); }
   try {
     const model = loadModel(ctx.dir, { config: ctx.config() });
     const detailed = a.detail === 'detailed';
     if (name === 'flow') {
       const extras = loadExtras(ctx, { model });
-      const state = deriveAll([...model.tickets.keys()], extras.events, depsFromModel(model), { now: ctx.now() });
       const owner = (k: string): string | null => { const o = model.sched.get(k)?.owner; return typeof o === 'string' && o !== '' ? o : null; };
       const sprint = (k: string): number | null => { const n = model.sched.get(k)?.sprint; return Number.isInteger(n) ? n as number : null; };
       const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
-      const ready = [...model.tickets.keys()].filter((k) => state.get(k)?.state === 'ready' && !isClosed(model, k))
+      let tdone = new Set<string>(); // tickets the tracker closed while the plan has them open: from the index, so none when there is no index
+      try { tdone = new Set((await trackerDoneOpen(ctx)).keys()); } catch { /* no index: the plan text alone answers */ }
+      const ready = readyKeys(model, extras.events, tdone, ctx.now())
         .sort((x, y) => Number(owner(y) === a.for) - Number(owner(x) === a.for) || (sprint(x) ?? Infinity) - (sprint(y) ?? Infinity) || cmp(x, y));
       const shown = ready.slice(0, a.limit);
       // key and owner come from plan files: the same ident() helper as the CLI (a short plain token stays, anything else is fenced)
       const rows = shown.map((k) => ({ key: ident(k, 40), summary: fenceInline(model.tickets.get(k)?.summary ?? '', 60), owner: owner(k) === null ? null : ident(owner(k), 40), sprint: sprint(k) }));
       const lines = [`flow next: ${ready.length} ready${ready.length > shown.length ? `, showing ${shown.length}` : ''}`, ...rows.map((r) => `${r.key} ${r.summary} | ${r.owner ?? 'unowned'} | ${r.sprint === null ? 'unplaced' : 'S' + r.sprint}`)];
-      return { content: [{ type: 'text', text: guardOutput(lines.join('\n')) }, ...nodeLinks(shown.map((k) => ({ id: `pg:ticket/${k}` })))], isError: false, structuredContent: { total: ready.length, ready: rows } };
+      return { content: [{ type: 'text', text: guardOutput(lines.join('\n')) }, ...nodeLinks(shown.map((k) => ({ id: `pg:ticket/${k}` })))], isError: false, structuredContent: { key: 'flow', exit: 0 } };
     }
     const extras = loadExtras(ctx, { model });
     let fp: string | undefined;
     try { fp = ctx.db({ tolerateStale: true }).fingerprint ?? undefined; } catch { /* no index: the map says unbuilt */ } // this tool answers from the text, not the index: a stale index still gives the fingerprint of the text it answered from
     const d = buildMap(model, { extras, fresh: fp ? { fp } : {}, verbose: detailed, maxTokens: detailed ? MAP_BUDGET * 3 : MAP_BUDGET });
     const r = render(d);
-    return { content: [{ type: 'text', text: guardOutput(r.text) }], isError: false, structuredContent: { data: d.data, omitted: r.omitted } };
+    return { content: [{ type: 'text', text: guardOutput(r.text) }], isError: false, structuredContent: { key: 'status', exit: 0 } };
   } catch { return fail(FAILED); } finally { try { ctx[Symbol.dispose]?.(); } catch { /* best effort */ } }
 }
 
@@ -264,10 +275,17 @@ export function createServer({ env = {}, cwd = '.', run = defaultRun }: { env?: 
     const args = isObject(params.arguments) ? params.arguments : {};
     // an argument problem is a tool execution error (isError), so the model can correct itself (MCP 2025-11-25, SEP-1303)
     const bad = (m: string) => result(id, { content: [{ type: 'text', text: `invalid arguments: ${m}` }], isError: true });
+    const load = params.name === 'status' && (args.sprint !== undefined || args.person !== undefined); // a load question is the CLI's `status --sprint N | --person NAME`, one call
+    if (load) {
+      let sargv: string[];
+      try { sargv = statusLoadArgv(args); } catch (e) { if (e instanceof ArgError) return bad(e.message); throw e; }
+      const lcol = collector(), lcode = await run(sargv, lcol.io, { env, cwd });
+      return result(id, { content: [{ type: 'text', text: lcol.text() }], isError: lcode >= 2, ...(lcode < 2 ? { structuredContent: { key: 'status', exit: lcode } } : {}) });
+    }
     if (NATIVE.has(params.name)) {
       let a: NativeArgs;
       try { a = nativeArgs(params.name, args); } catch (e) { if (e instanceof ArgError) return bad(e.message); throw e; }
-      return result(id, nativeTool(params.name, a, { env, cwd }));
+      return result(id, await nativeTool(params.name, a, { env, cwd }));
     }
     let argv: string[];
     try { argv = toolArgv(params.name, args); } catch (e) {
@@ -276,24 +294,24 @@ export function createServer({ env = {}, cwd = '.', run = defaultRun }: { env?: 
     }
     const col = collector();
     const code = await run(argv, col.io, { env, cwd });
-    const reply: { content: object[]; isError: boolean; structuredContent?: object } = { content: [{ type: 'text', text: col.text() }], isError: code >= 2 };
-    if (code < 2) await addStructured(reply, argv, params.name, code);
+    const text = col.text(), answer = params.name === 'forecast' && code === 4 && text.startsWith('FORECAST'); // REFUSED (thin history) is the forecast's answer, not a failed call
+    const reply: { content: object[]; isError: boolean; structuredContent?: object } = { content: [{ type: 'text', text }], isError: code >= 2 && !answer };
+    if (code < 2 || answer) await addStructured(reply, argv, params.name, code);
     return result(id, reply);
   }
 
-  /** The same command again with --json; its data becomes structuredContent: graph keeps its nodes (capped) and adds resource_link entries, the
-   * other tools give `{ key, exit, data }`. A tool with an outputSchema must still conform, so when the second run gives no envelope the
-   * structured part is the bare `{ key, exit }` (or an empty graph answer) and the text answer stands. */
+  /** structuredContent is { key, exit } and never repeats the text. Only a verbose call also gets `data` (the command's --json data, a second run).
+   * graph is the one tool that always runs a second time: its node ids become the resource_link entries (the machine-readable list a client can open). */
   async function addStructured(reply: { content: object[]; structuredContent?: object }, argv: string[], name: string, exit: number) {
-    const j = collector(), at = argv.indexOf('--');
+    const at = argv.indexOf('--'), verbose = argv.includes('-v');
     const key = at >= 0 && at < argv.length - 1 ? argv[argv.length - 1] as string : name; // a tool without a key (check, forecast) answers under its own name
+    reply.structuredContent = { key, exit };
+    if (name !== 'graph' && !verbose) return;
+    const j = collector();
     let data: unknown;
     if (await run([...argv.slice(0, at), '--json', ...argv.slice(at)], j.io, { env, cwd }) < 2) { try { data = (JSON.parse(j.text()) as { data?: unknown }).data; } catch { /* no envelope */ } }
-    if (name !== 'graph') { reply.structuredContent = { key, exit, ...(isObject(data) ? { data } : {}) }; return; }
-    if (!isObject(data) || !Array.isArray(data.nodes)) { reply.structuredContent = { start: key, nodes: [], truncated: 0 }; return; }
-    const cap = argv.includes('-v') ? MAX_STRUCT_NODES * 10 : MAX_STRUCT_NODES;
-    reply.structuredContent = { ...data, nodes: data.nodes.slice(0, cap), truncated: (typeof data.truncated === 'number' ? data.truncated : 0) + Math.max(0, data.nodes.length - cap) };
-    reply.content.push(...nodeLinks(data.nodes));
+    if (name === 'graph') { if (isObject(data) && Array.isArray(data.nodes)) reply.content.push(...nodeLinks(data.nodes)); if (!verbose) return; }
+    if (isObject(data)) reply.structuredContent = { key, exit, data: name === 'graph' ? { ...data, nodes: Array.isArray(data.nodes) ? data.nodes.slice(0, MAX_STRUCT_NODES * 10) : [] } : data };
   }
 
   async function readResource(id: Id, params: unknown) {
@@ -331,7 +349,7 @@ export function createServer({ env = {}, cwd = '.', run = defaultRun }: { env?: 
         initialized = true;
         const version = PROTOCOL_VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : LATEST_PROTOCOL;
         off = unavailable(env, cwd);
-        // switched off or no plan directory: the connection still succeeds (a failed handshake shows as a failed server in every session), with no tools and one fixed line
+        // switched off or no graph directory: the connection still succeeds (a failed handshake shows as a failed server in every session), with no tools and one fixed line
         if (off) return result(id, { protocolVersion: version, capabilities: { tools: {} }, serverInfo: { name: 'plangraph', version: SERVER_VERSION }, instructions: off });
         return result(id, { protocolVersion: version, capabilities: { tools: { listChanged: false }, resources: { subscribe: false, listChanged: false } }, serverInfo: { name: 'plangraph', version: SERVER_VERSION }, instructions: INSTRUCTIONS });
       }

@@ -65,15 +65,6 @@ test('ingest and docs without a subcommand print the subcommand list, not an arg
   assert.doesNotMatch(i.stderr + o.stderr, /expected at least/);
 });
 
-test('setup doctor exits 1 when the data format is behind the tool', () => {
-  const d = repo();
-  assert.equal(run(d, ['setup', 'doctor']).status, 0);
-  fs.rmSync(path.join(d, '.plangraph', 'format.json'));
-  const r = run(d, ['setup', 'doctor']);
-  assert.match(r.stdout, /data format v0; tool supports v2/);
-  assert.equal(r.status, 1);
-});
-
 test('a takeover that left steps failed exits 1 and names them', () => {
   const r = run(repo(), ['setup', 'takeover', '--skip', 'build']);
   assert.equal(r.status, 1, r.stdout);

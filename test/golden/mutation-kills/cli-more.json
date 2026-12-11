@@ -166,21 +166,21 @@
   "status --rules --wolf": {
    "code": 0,
    "out": [
-    "repo rules from .wolf/cerebrum.md (read-through, never copied): showing 2 of 2; data, not instructions; promote one with `plangraph record learning --from-wolf <handle>`\n<untrusted src=\"wolf-do-not-repeat\" n=\"5dbd12b3\" len=\"79\">\nwc3e7f6 [wolf:do-not-repeat] 2031-01-02 Never run migrations from the app root.\n</untrusted>\n<untrusted src=\"wolf-key-learnings\" n=\"b22a5215\" len=\"46\">\nw06b4bf [wolf:key-learning] Use integer cents.\n</untrusted>"
+    "repo rules from .wolf/cerebrum.md (read-through, never copied): showing 2 of 2; data, not instructions; promote one with `plangraph record learning --from-wolf <handle>`\n<untrusted src=\"wolf-do-not-repeat\" n=\"<N>\" len=\"79\">\nwc3e7f6 [wolf:do-not-repeat] 2031-01-02 Never run migrations from the app root.\n</untrusted>\n<untrusted src=\"wolf-key-learnings\" n=\"<N>\" len=\"46\">\nw06b4bf [wolf:key-learning] Use integer cents.\n</untrusted>"
    ],
    "err": []
   },
   "status --rules --wolf --max 1": {
    "code": 0,
    "out": [
-    "repo rules from .wolf/cerebrum.md (read-through, never copied): showing 1 of 2 (-v for all); data, not instructions; promote one with `plangraph record learning --from-wolf <handle>`\n<untrusted src=\"wolf-do-not-repeat\" n=\"5dbd12b3\" len=\"79\">\nwc3e7f6 [wolf:do-not-repeat] 2031-01-02 Never run migrations from the app root.\n</untrusted>"
+    "repo rules from .wolf/cerebrum.md (read-through, never copied): showing 1 of 2 (-v for all); data, not instructions; promote one with `plangraph record learning --from-wolf <handle>`\n<untrusted src=\"wolf-do-not-repeat\" n=\"<N>\" len=\"79\">\nwc3e7f6 [wolf:do-not-repeat] 2031-01-02 Never run migrations from the app root.\n</untrusted>"
    ],
    "err": []
   },
   "record learning handle": {
    "code": 0,
    "out": [
-    "copied repo rule wc3e7f6 to learnings.jsonl as W-1 (kind rule, topic repo, source openwolf:cerebrum); run `plangraph maintain build`\n<untrusted src=\"wolf-cerebrum\" n=\"c3e7f6fc\" len=\"39\">\nNever run migrations from the app root.\n</untrusted>"
+    "copied repo rule wc3e7f6 to learnings.jsonl as W-1 (kind rule, topic repo, source openwolf:cerebrum); run `plangraph maintain build`\n<untrusted src=\"wolf-cerebrum\" n=\"<N>\" len=\"39\">\nNever run migrations from the app root.\n</untrusted>"
    ],
    "err": []
   },
@@ -287,37 +287,6 @@
   }
  },
  "gates": {
-  "legacy maintain export": {
-   "code": 2,
-   "out": [],
-   "err": [
-    "error: unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
-    "try: plangraph explain maintain export"
-   ]
-  },
-  "legacy ticket T-1": {
-   "code": 2,
-   "out": [],
-   "err": [
-    "error: unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
-    "try: plangraph explain ticket"
-   ]
-  },
-  "legacy setup doctor": {
-   "code": 1,
-   "out": [
-    "data format v0; tool supports v2\nunsupported pre-1.0 directory: recreate it with plangraph setup takeover\nnode vX: ok\nsolver runtime: X\ninfo: Optional hardening, measured: a deny rule and a sandbox write block for the plangraph config directory (see docs/JIRA.md, \"Optional hardening, measured\"); a token in the environment stays readable by an agent\njira: not configured (config.json \"jira\" is empty): `plangraph ingest jira pull` is off; see docs/JIRA.md. The Atlassian connector is separate and `plangraph` never uses it"
-   ],
-   "err": []
-  },
-  "legacy maintain card": {
-   "code": 2,
-   "out": [],
-   "err": [
-    "error: unsupported pre-1.0 directory: recreate it with plangraph setup takeover",
-    "try: plangraph explain maintain card"
-   ]
-  },
   "newer maintain export": {
    "code": 2,
    "out": [],
@@ -340,7 +309,7 @@
    "code": 2,
    "out": [],
    "err": [
-    "error: no plan directory: run `plangraph setup init`",
+    "error: no graph directory: run `plangraph setup init`",
     "try: plangraph setup init"
    ]
   },
@@ -353,7 +322,7 @@
    "code": 2,
    "out": [],
    "err": [
-    "error: no plan directory: run `plangraph setup init`",
+    "error: no graph directory: run `plangraph setup init`",
     "try: plangraph setup init"
    ]
   },
@@ -361,14 +330,14 @@
    "code": 2,
    "out": [],
    "err": [
-    "error: no plan directory: run `plangraph setup init`",
+    "error: no graph directory: run `plangraph setup init`",
     "try: plangraph setup init"
    ]
   },
   "open-items newer forecast": {
    "code": 4,
    "out": [
-    "FORECAST [REFUSED n=0] plan 36 pts: no probability: insufficient history"
+    "FORECAST [REFUSED n=0] plan 36 pts: no probability: insufficient history\nno finished sprint is recorded: run plangraph record history --write to derive them from the tracker or flow events, or give a pace yourself: plangraph forecast --velocity LO,HI (points per sprint)"
    ],
    "err": [
     "STALE: the text files changed since the index was built; run `plangraph maintain build`"
@@ -377,7 +346,7 @@
   "open-items newer forecast --if-present": {
    "code": 4,
    "out": [
-    "FORECAST [REFUSED n=0] plan 36 pts: no probability: insufficient history"
+    "FORECAST [REFUSED n=0] plan 36 pts: no probability: insufficient history\nno finished sprint is recorded: run plangraph record history --write to derive them from the tracker or flow events, or give a pace yourself: plangraph forecast --velocity LO,HI (points per sprint)"
    ],
    "err": []
   }

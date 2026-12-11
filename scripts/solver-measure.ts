@@ -37,5 +37,5 @@ for (const v of variants) {
   const [name, flags = ''] = v.split('=');
   console.log(JSON.stringify({ variant: name, ...keepVariant(base, all(name, flags.split(/\s+/).filter(Boolean))) }));
 }
-const h = listSchedule(g.tickets.map((t) => ({ key: t.key, owner: String(t.v2_owner), sp: Number(t.sp), deps: g.edges.filter((e) => e.consumer === t.key).map((e) => e.producer) })), { cap: Number(process.env.CAP || 60) });
+const h = listSchedule(g.tickets.map((t) => ({ key: t.key, owner: String(t.owner), sp: Number(t.sp), deps: g.edges.filter((e) => e.consumer === t.key).map((e) => e.producer) })), { cap: Number(process.env.CAP || 60) });
 console.log(JSON.stringify({ heuristic_end: h.end, lower_bound: h.lowerBound, label: h.label, solver_ends: base.map((b) => b.end) }));

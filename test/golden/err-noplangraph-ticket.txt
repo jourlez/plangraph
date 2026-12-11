@@ -2,5 +2,5 @@ $ plangraph ticket T-1
 exit: 2
 --- stdout
 --- stderr
-error: no plan directory: run `plangraph setup init`
+error: no graph directory: run `plangraph setup init`
 try: plangraph setup init

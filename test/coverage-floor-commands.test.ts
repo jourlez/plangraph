@@ -1,5 +1,5 @@
 // Per-file coverage floor: the singular and plural messages, the option and environment switches and the refusals of the compact, map, trust and
-// uninstall commands, driven through the `commands` exports with a fake context over a temporary plan directory. Synthetic data only.
+// uninstall commands, driven through the `commands` exports with a fake context over a temporary graph directory. Synthetic data only.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -26,7 +26,7 @@ function planWithEvents(months: Record<string, string[]>): { ctx: never; out: st
     for (const [i, content] of files.entries()) fs.writeFileSync(path.join(dir, 'events', m, `ana.${String(i).repeat(8)}.01.jsonl`), content);
   }
   const out: string[] = [];
-  const ctx = { root, dir, flags: {}, env: { CI: 'true' }, io: { out: (s: string) => out.push(s), err: () => undefined } } as never;
+  const ctx = { root, dir, flags: {}, now: () => new Date('2026-12-09T12:00:00Z'), env: { CI: 'true' }, io: { out: (s: string) => out.push(s), err: () => undefined } } as never;
   return { ctx, out, dir };
 }
 const good = (n: number, month: string) => evRow(`sp:t${n}`, 'ana', n, `${month}-05T10:00:00Z`) + '\n';
@@ -91,7 +91,7 @@ test('map prints a bounded digest, hands the data to the JSON sink and passes --
   assert.ok(g.out.length > 0);
 });
 
-test('map without a plan directory is a NO_PLANGRAPH error', async () => {
+test('map without a graph directory is a NO_PLANGRAPH error', async () => {
   const f = flowFixture();
   fs.rmSync((f.ctx as { dir: string }).dir, { recursive: true, force: true });
   assert.notEqual(await run(f, mapCmds, 'map'), 0);

@@ -26,7 +26,7 @@ const argv = process.argv.slice(2);
 const CALIBRATION = path.join(ROOT, 'test/token-calibration.json');
 const SCRATCH = path.resolve(argv.includes('--dir') ? argv[argv.indexOf('--dir') + 1] : path.join(os.tmpdir(), 'plangraph-bench'));
 const BRAIN = path.join(SCRATCH, 'plangraph');
-// what an agent would otherwise read: the plan as one JSONL file per kind (the plan directory itself holds entity files)
+// what an agent would otherwise read: the plan as one JSONL file per kind (the graph directory itself holds entity files)
 const RAW = path.join(SCRATCH, 'raw');
 const lt = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -42,8 +42,8 @@ function generate() {
   const evidence: Array<{ key: string; source: string; [extra: string]: unknown }> = [], findings: Array<{ key: string; kind: string; text: string }> = [], plan: string[] = [];
   const kinds = ['missing_ac', 'owner_unclear', 'scope_gap', 'needs_design', 'stale_spec'];
   for (const t of p.tickets) {
-    const bad = r() < 0.15; t.verdict = bad ? ['NEEDS_INFO', 'BLOCKED', 'NEEDS_DESIGN'][Math.floor(r() * 3)] : 'READY'; t.first_verdict = r() < 0.7 ? t.verdict : 'READY';
-    t.jira_status = (t.v2_sprint as number /* generated rows carry v2_sprint */) <= Math.floor(last * 0.4) ? 'Done' : 'To Do';
+    const bad = r() < 0.15; t.verdict = bad ? ['UNSURE', 'BLOCKED', 'EXTERNAL'][Math.floor(r() * 3)] : 'READY'; t.first_verdict = r() < 0.7 ? t.verdict : 'READY';
+    t.jira_status = (t.sprint as number /* generated rows carry sprint */) <= Math.floor(last * 0.4) ? 'Done' : 'To Do';
     t.summary = `${['Add', 'Fix', 'Wire', 'Split', 'Document'][Math.floor(r() * 5)]} ${sentence(r, 40 + Math.floor(r() * 30)).replace(/\.$/, '')}`;
     for (let i = 0, c = r() < 0.6 ? 2 : 1; i < c; i++) evidence.push({ key: t.key, source: ['audit', 'reverify'][i], verdict: i === c - 1 ? t.verdict : t.first_verdict, resolution: sentence(r, 300), needs: bad ? sentence(r, 60) : '' });
     if (r() < 0.1) findings.push({ key: t.key, kind: kinds[Math.floor(r() * kinds.length)], text: sentence(r, 120) });
@@ -102,7 +102,7 @@ function main() {
     q(4, `Is ${K1} ready to start?`, ['ticket', K1], has(notReady(K1) ? /NOT READY/i : /READY TO START/i), [FILE.t, FILE.e, FILE.f], prodGrep(K1)),
     q(5, `What is in sprint ${S_MID} (load per person)?`, ['status', '--sprint', String(S_MID)], (out) => Object.entries(sprintLoad(S_MID)).every(([o, v]) => new RegExp(`${o}\\D{0,12}\\b${v}\\b`).test(out)), [FILE.s, FILE.t], [[FILE.s, `"sprint":${S_MID}}`], [FILE.t, `"key":"(${[...m.sched].filter(([, s]) => s.sprint === S_MID).map(([k]) => k).join('|')})"`]]),
     q(6, `How many person-sprints are over capacity?`, ['check'], has(new RegExp(`over cap\\D{0,6}\\b${overCap()}\\b`)), [FILE.s, FILE.t, FILE.c], [[FILE.s, '.'], [FILE.t, '.'], [FILE.c, '.']]),
-    q(7, `How many points in total is ${people[0]} planned?`, ['status', '--person', people[0]], has(new RegExp(`total\\D{0,3}\\b${personTotal(people[0])}\\b`)), [FILE.s, FILE.t], [[FILE.s, `"owner":"${people[0]}"`], [FILE.t, `"v2_owner":"${people[0]}"`]]),
+    q(7, `How many points in total is ${people[0]} planned?`, ['status', '--person', people[0]], has(new RegExp(`total\\D{0,3}\\b${personTotal(people[0])}\\b`)), [FILE.s, FILE.t], [[FILE.s, `"owner":"${people[0]}"`], [FILE.t, `"owner":"${people[0]}"`]]),
     q(8, `Critical chain behind ${K2}: how many hops?`, ['ticket', K2], has(new RegExp(`\\b${hops(K2)} hops`)), [FILE.e], [[FILE.e, cons(K2)]]),
     q(9, `Everything ${K2} needs within 3 levels (how many)?`, ['ticket', K2, '--depth', '3'], has(new RegExp(`needs \\(${reach(K2, m.prods, 3).size}\\)`)), [FILE.e], [[FILE.e, cons(K2)]]),
     q(10, `What kinds of findings are open (counts)?`, ['status', '--findings'], (out) => Object.entries(kindCount).every(([k, c]) => new RegExp(`${k}\\D{0,3}\\b${c}\\b`).test(out)), [FILE.f], [[FILE.f, '.']]),
@@ -118,7 +118,7 @@ function main() {
     q(20, `Critical chain behind ${K1}: how many hops?`, ['ticket', K1], has(new RegExp(`\\b${hops(K1)} hops`)), [FILE.e], [[FILE.e, cons(K1)]]),
     q(21, `How many tickets need ${K3} (direct)?`, ['ticket', K3], has(new RegExp(`needed by\\D{0,3}\\b${outgoing(K3).length}\\b`)), [FILE.e, FILE.t, FILE.s], [[FILE.e, prod(K3)], [FILE.t, eq(K3)], [FILE.s, eq(K3)]]),
     q(22, `Is T-99999 in the plan?`, ['ticket', 'T-99999'], has(/not in the plan/i), [FILE.t], [[FILE.t, '"key":"T-99999"']]),
-    q(23, `How many points in total is ${people[1]} planned?`, ['status', '--person', people[1]], has(new RegExp(`total\\D{0,3}\\b${personTotal(people[1])}\\b`)), [FILE.s, FILE.t], [[FILE.s, `"owner":"${people[1]}"`], [FILE.t, `"v2_owner":"${people[1]}"`]]),
+    q(23, `How many points in total is ${people[1]} planned?`, ['status', '--person', people[1]], has(new RegExp(`total\\D{0,3}\\b${personTotal(people[1])}\\b`)), [FILE.s, FILE.t], [[FILE.s, `"owner":"${people[1]}"`], [FILE.t, `"owner":"${people[1]}"`]]),
     q(24, `Load per person in sprint ${S_ALT}?`, ['status', '--sprint', String(S_ALT)], (out) => Object.entries(sprintLoad(S_ALT)).every(([o, v]) => new RegExp(`${o}\\D{0,12}\\b${v}\\b`).test(out)), [FILE.s, FILE.t], [[FILE.s, `"sprint":${S_ALT}}`], [FILE.t, `"key":"(${[...m.sched].filter(([, s]) => s.sprint === S_ALT).map(([k]) => k).join('|')})"`]]),
   ];
 

@@ -1,0 +1,50 @@
+# What runs on its own
+
+Install is the only setup. This page lists what plangraph does without a request, what it does not do, and how to stop each part. It never asks you to switch an option on. Sources: `docs/INTEGRATIONS.md` (hooks, refresh, CI), `docs/MCP.md` (the MCP server), `docs/BENCHMARK.md` (why injection stays dark until it is measured).
+
+## Automatic, no user action
+
+| What | When |
+|---|---|
+| A local graph is created in `<root>/.plangraph/` (plus one `plangraph-local` block in `.git/info/exclude`, so `git status` stays clean) | The first time a git repository with module signals is opened |
+| The SessionStart card | Once per session, for every graph, once injection is validated |
+| Intent facts in the prompt | Only above the size rule, once injection is validated |
+| Refresh after git commands run by Claude | Asynchronous, fingerprint-driven |
+| Fingerprint check | On every prompt; nothing runs when the fingerprint is unchanged |
+| The subagent card | When a subagent starts |
+| Rebuild of generated documents (`plangraph docs build --auto`) | After `plangraph ingest fetch`; only documents that exist, never a hand-edited region |
+
+## Not automatic
+
+- A tracker fetch stays explicit, or Claude does it through a connector you already have.
+- The status line is not used (the VS Code extension does not render it).
+- `FileChanged` is unverified in VS Code.
+- Git hooks are optional (`plangraph setup githooks`, only when you ask for it).
+
+## The injection rule
+
+The card is injected once per session for every graph. Intent facts are injected only above the size rule. Both stay dark until the benchmark in `docs/BENCHMARK.md` validates them (`INJECT_VALIDATED` in `lib/bootstrap/policy.ts`); until then nothing is injected into prompts and Claude pulls facts with `plangraph status` and `plangraph ticket KEY`.
+
+## Kill switches
+
+Any one of these stops the automatic parts:
+
+- the plugin options `activation`, `auto_refresh`, `card`, `prompt_hook` set to `off`;
+- the environment variable `PLANGRAPH_AUTO=off`;
+- a file `~/.config/plangraph/auto` containing `off`;
+- a file `<root>/.plangraph-off`;
+- the environment variable `CI` being set.
+
+`plangraph setup doctor` prints every `automation:` line: what is on, whether a kill switch is active and which one.
+
+## Undo the local graph
+
+Delete the `.plangraph/` directory and the `plangraph-local` block of `.git/info/exclude`. Nothing else was written.
+
+## Consent
+
+Nothing that git tracks is ever written without a yes. The local graph lives in the git-excluded directory only. `plangraph setup init` adopts it into git after a yes.
+
+## Optional: a periodic tracker fetch
+
+For a graph that should follow its tracker while no session is open, schedule `plangraph ingest fetch` with the operating system's own job runner (launchd, cron or a systemd timer) in the repository root. This is the owner's choice; plangraph installs no job.

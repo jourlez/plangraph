@@ -9,6 +9,7 @@ import { FIX, listBatchFiles, listKinds, listNodeFiles, loadRaw } from './nodes.
 import { nodePath } from './layout.ts';
 import { canon, formatPg } from './pg.ts';
 import { checkBatches } from './check-batches.ts';
+import { VOLATILE_REF, VOLATILE_TICKET } from './fingerprints.ts';
 import type { Node } from './pg.ts';
 
 export type ViolationCode = 'ID_MISMATCH' | 'DUPLICATE_ID' | 'CASE_COLLISION' | 'NOT_CANONICAL' | 'DANGLING_LINK' | 'BAD_SCHEMA' | 'CONFLICT_MARKERS' | 'BAD_LINE' | 'UNSORTED_BATCH' | 'SYMLINK' | 'OVERSIZE' | 'MISSING_CURRENT';
@@ -43,6 +44,12 @@ function schemaProblem(kind: string, n: Node): [string, string] | null {
   if (n.schema_version !== undefined && !(Number.isSafeInteger(n.schema_version) && (n.schema_version as number) > 0)) return ['schema_version', 'schema_version must be a positive whole number'];
   for (const f of ['src', 'fp', 'valid_to', 'superseded_by']) if (n[f] !== undefined && typeof n[f] !== 'string') return [f, `${f} must be a string`];
   if (n.derivation !== undefined && !DERIVATION.includes(n.derivation as string)) return ['derivation', `derivation must be one of ${DERIVATION.join(', ')}`];
+  // a ticket or epic node holds no volatile stamp: audit fingerprints and jira_status live in runs/fingerprints/ (docs/FORMAT.md section 11)
+  if (kind === 'ticket' || kind === 'epic') {
+    const held = [...VOLATILE_REF.filter((c) => n[c] !== undefined), ...(kind === 'ticket' ? VOLATILE_TICKET.filter((f) => n[f] !== undefined) : [])][0];
+    if (held !== undefined) return [held, `${held} is a volatile stamp and belongs in runs/fingerprints/, not in the node: run plangraph record fingerprints and delete the line`];
+    if (Array.isArray(n.plans) && n.plans.some((p) => isObj(p) && p.fp !== undefined)) return ['plans', 'plans[].fp is a volatile stamp and belongs in runs/fingerprints/, not in the node: run plangraph record fingerprints'];
+  }
   const st = STATUS[kind];
   if (st && n.status !== undefined && !st.includes(n.status as string)) return ['status', `status must be one of ${st.join(', ')}`];
   if (kind === 'requirement') {

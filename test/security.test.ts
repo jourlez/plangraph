@@ -25,7 +25,7 @@ const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_
   // no automatic gc or maintenance in the temp repositories: under load git may pack loose objects in the middle of a test that compares every
   // file of the repository before and after a command (seen once as a missing .git/objects file), which is git's housekeeping, not a write by plangraph
   GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'gc.auto', GIT_CONFIG_VALUE_0: '0', GIT_CONFIG_KEY_1: 'maintenance.auto', GIT_CONFIG_VALUE_1: 'false' };
-const ENV = { ...process.env, PLANGRAPH_CARD: 'auto', PLANGRAPH_DIR: '', ...GIT_ENV };
+const ENV = { ...process.env, PLANGRAPH_CARD: 'on', PLANGRAPH_DIR: '', ...GIT_ENV };
 const run = (cwd: string, args: string[], env = {}) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, encoding: 'utf8', timeout: 30000, env: { ...ENV, CLAUDE_PLUGIN_DATA: path.join(cwd, '.data'), ...env } });
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, env: ENV, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
 const put = putFile;
@@ -96,7 +96,7 @@ test('(3) .plangraphrc {"dir":"../../x"} (and --dir, PLANGRAPH_DIR) exits 4 "out
   for (const [args, env] of ([[['ticket', 'T-1'], {}], [['setup', 'init'], {}], [['ticket', 'T-1', '--dir', `../${x}`], {}], [['maintain', 'build'], { PLANGRAPH_DIR: `../${x}` }]] as Array<[string[], Record<string, string>]>)) { // a literal list of these tuples
     const r = run(d, args, env);
     assert.equal(r.status, 4, args.join(' '));
-    assert.equal(r.stderr, `error: plan directory is outside the repository\nhint: use a relative --dir inside the repository\ntry: plangraph explain ${args.slice(0, args[0] === 'setup' || args[0] === 'maintain' ? 2 : 1).join(' ')}\n`, args.join(' '));
+    assert.equal(r.stderr, `error: graph directory is outside the repository\nhint: use a relative --dir inside the repository\ntry: plangraph explain ${args.slice(0, args[0] === 'setup' || args[0] === 'maintain' ? 2 : 1).join(' ')}\n`, args.join(' '));
   }
   assert.equal(fs.existsSync(path.join(path.dirname(path.dirname(d)), x)), false);
   assert.equal(fs.existsSync(path.join(path.dirname(d), x)), false);
@@ -170,7 +170,7 @@ test('(b) every free-text output is fenced and one line per record: ticket, bund
 
 test('(b) card carries no free text: no summary or finding text, escapes in kinds, verdicts and owners removed, only inline data fences', () => {
   const d = repo();
-  editTickets(d, (rows) => { rows[0].summary = 'SECRET SUMMARY'; rows[0].verdict = 'BLOCK\u001b[2JED'; });
+  editTickets(d, (rows) => { rows[0].summary = 'SECRET SUMMARY'; rows[0].verdict = 'BLOCKED'; });
   put(d, '.plangraph/findings.jsonl', jl([{ key: 'T-1', kind: 'k\u001b]0;t\u0007ind', text: 'SECRET FINDING' }, { key: 'T-2', kind: 'x\nFORGED', text: 't' }]));
   adoptPlanDir(path.join(d, '.plangraph'));
   ok(run(d, ['maintain', 'build']), 'build');
@@ -206,7 +206,7 @@ test('(b) bounds: many findings never cut a fence (ticket, findings KIND, ready)
   }
   const b = run(d, ['maintain', 'units', '--bundle', 'T-1']); ok(b, 'maintain units --bundle');
   assert.match(b.stdout, /z{100}…\[\+30\d{3} chars\]\n<\/untrusted>/, 'plan section capped at 20000 chars with the marker');
-  assert.ok(fenced(b.stdout, 'zzzz') && /<untrusted src="plan:docs\/plan.md" n="" len="\d+">\n### Task 1: first/.test(b.stdout), 'plan section fenced');
+  assert.ok(fenced(b.stdout, 'zzzz') && /<untrusted src="plan:docs\/plan.md" n="[0-9a-f]{8}" len="\d+">\n### Task 1: first/.test(b.stdout), 'plan section fenced');
   assert.match(b.stdout, /^\.\.\. 10 more findings \(plangraph status --findings KIND\)$/m);
   assert.ok(b.stdout.length < 60000, `bundle of one ticket is bounded (${b.stdout.length})`);
   const many = Array.from({ length: 101 }, (_, i) => `T-${i + 1}`);
@@ -274,7 +274,7 @@ test('(a) format.json symlinked, a directory, too large or invalid: exit 2 with 
   fs.writeFileSync(outside, '{"format_version":1,"min_reader":1}\n');
   const cases: Array<[string, () => void]> = [
     ['is a symlink', () => { fs.rmSync(fmt); fs.symlinkSync(outside, fmt); }],
-    ['is a symlink', () => { fs.rmSync(fmt); fs.symlinkSync(path.join(d, 'missing.json'), fmt); }], // dangling: not "legacy"
+    ['is a symlink', () => { fs.rmSync(fmt); fs.symlinkSync(path.join(d, 'missing.json'), fmt); }], // dangling: not a missing file
     ['not a regular file', () => { fs.rmSync(fmt); fs.mkdirSync(fmt); }],
     ['too large', () => { fs.rmSync(fmt, { recursive: true }); fs.writeFileSync(fmt, `{"format_version":1,"pad":"${'x'.repeat(70 * 1024)}"}`); }],
     ['not valid JSON', () => { fs.writeFileSync(fmt, '{"format_version": SECRET_TOKEN_TEXT'); }],

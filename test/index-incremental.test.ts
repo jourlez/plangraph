@@ -19,7 +19,7 @@ test.after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: 
 const plan = genPlan({ n: 12, seed: 4 });
 const ROWS: Partial<Record<Kind, Row[]>> = {
   ticket: plan.tickets as unknown as Row[], edge: plan.edges, schedule: plan.schedule,
-  person: [{ id: 'Ana' }, { id: 'Ben' }], capacity: [{ person: 'Ana', sprint: 1, sp: 5, review_h: 2 }], sprint: [{ n: 1 }], epic: [{ id: 'E0' }], repo: [{ id: 'api', langs: ['ts'] }],
+  person: [{ id: 'Ana', name: 'Ana' }, { id: 'Ben', name: 'Ben' }], capacity: [{ person: 'Ana', sprint: 1, sp: 5, review_h: 2 }], sprint: [{ n: 1 }], epic: [{ id: 'E0' }], repo: [{ id: 'api', langs: ['ts'] }],
   link: [{ from: 'T-1', from_type: 'ticket', rel: 'relates_to', to: 'T-2', to_type: 'ticket' }], xref: [{ type: 'ticket', id: 'T-1', sys: 'jira', xid: 'ABC-1' }],
   ref: [{ key: 'T-1', plans: [], files: {}, fp_files: '', jira_updated: '', audited_at: '' }], learning: [{ id: 'L-1', kind: 'rule', topic: 't', text: 'x' }],
   evidence: [{ key: 'T-1', source: 'audit', verdict: 'READY' }], finding: [{ key: 'T-1', kind: 'gap', text: 'a' }], meta: [{ k: 'a', v: '1' }],
@@ -44,7 +44,7 @@ function ageFiles(dir: string): void {
 }
 const dump = (file: string): Record<string, unknown[]> => {
   const db = new DatabaseSync(file, { readOnly: true }), out: Record<string, unknown[]> = {};
-  for (const n of [...TABLES.keys(), 'index_meta', 'source_file']) out[n] = db.prepare(`SELECT * FROM ${n} ORDER BY rowid`).all().map((r) => JSON.stringify(r));
+  for (const n of [...TABLES.keys(), 'index_meta', 'source_file']) out[n] = db.prepare(`SELECT * FROM ${n} ORDER BY rowid`).all().map((r) => JSON.stringify(r)).sort(); // row order is not part of the contract: a patched index appends the rows of a changed node (digest and exports sort by key)
   db.close();
   return out;
 };
@@ -83,7 +83,7 @@ test('editing one ticket node rebuilds only the tables that depend on tickets, a
   edit(dir, 'ticket', (r) => r.map((x) => (x.key === 'T-3' ? { ...x, summary: 'edited' } : x)));
   const rows = spyRows(), hash = mock.method(builders, 'hash');
   try { buildIndex({ dir }); } finally { rows.mock.restore(); hash.mock.restore(); }
-  assert.deepEqual(built(rows), ['edge', 'link', 'ref', 'ticket', 'xref']);
+  assert.deepEqual(built(rows), ['edge', 'ticket']); // one changed node is a row patch: only the tables it has rows in are parsed, from that node alone
   assert.equal(hash.mock.callCount(), 1, 'only the changed file is read for its hash');
   assert.match(String(hash.mock.calls[0]?.arguments[0]), /nodes\/ticket\/.*t-3~/);
   sameAsFull(dir);
@@ -93,7 +93,7 @@ test('editing one ticket node rebuilds only the tables that depend on tickets, a
 test('other dependent sets: a person, a schedule, a run, a cache file, meta', () => {
   const dir = planDir('entity'); buildIndex({ dir });
   const run = (fn: () => void): string[] => { fn(); ageFiles(dir); const rows = spyRows(); try { buildIndex({ dir }); } finally { rows.mock.restore(); } return built(rows); };
-  assert.deepEqual(run(() => edit(dir, 'capacity', (r) => [...r, { person: 'Ben', sprint: 1, sp: 3 }])), ['capacity', 'link', 'person', 'xref']);
+  assert.deepEqual(run(() => edit(dir, 'capacity', (r) => [...r, { person: 'Ben', sprint: 1, sp: 3 }])), ['capacity', 'person']); // a patched person node
   assert.deepEqual(run(() => edit(dir, 'schedule', (r) => r.map((x, i) => (i ? x : { ...x, sprint: 9 })))), ['schedule']);
   assert.deepEqual(run(() => edit(dir, 'evidence', (r) => [...r, { key: 'T-2', source: 'audit', verdict: 'BLOCKED' }])), ['evidence']);
   assert.deepEqual(run(() => edit(dir, 'meta', () => [{ k: 'a', v: '2' }])), ['meta']);
@@ -123,7 +123,7 @@ for (const git of [true, false]) {
     edit(dir, 'ticket', (r) => [...r, { key: 'T-50', summary: 'untracked' }]); // a new file git does not know
     if (git) assert.match(execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }), /\?\?|^ M/m);
     const r = buildIndex({ dir });
-    assert.ok(r.rebuilt.includes('ticket'));
+    assert.ok(r.patched >= 2 && r.rebuilt.length === 0); // two changed node files, patched
     const db = new DatabaseSync(path.join(dir, INDEX_FILE), { readOnly: true });
     assert.equal((db.prepare("SELECT summary FROM ticket WHERE key='T-2'").get() as { summary: string }).summary, 'unstaged');
     assert.equal((db.prepare("SELECT summary FROM ticket WHERE key='T-50'").get() as { summary: string }).summary, 'untracked');
@@ -136,7 +136,7 @@ test('an edit inside the racy window (same size, same second) is still seen', ()
   const dir = planDir('entity', { old: false }); buildIndex({ dir });
   edit(dir, 'ticket', (r) => r.map((x) => (x.key === 'T-4' ? { ...x, summary: 'tikket 4' } : x))); // same length as 'ticket 4'
   const r = buildIndex({ dir });
-  assert.ok(r.rebuilt.includes('ticket'));
+  assert.equal(r.patched, 1);
   sameAsFull(dir);
 });
 
@@ -173,7 +173,7 @@ test('openIndex accepts an advisory table of any shape and refuses an unknown on
   { using h = openIndex(file, { dir }); assert.equal(h.stale, false); }
   assert.equal(buildIndex({ dir }).rebuilt.length, 0, 'and an incremental build still works on it (advisory tables are never rebuilt when no source changed)');
   { const db = new DatabaseSync(file); db.exec('CREATE TABLE sneaky(a)'); db.close(); }
-  assert.throws(() => openIndex(file), /unexpected schema/);
+  assert.throws(() => openIndex(file), /different plangraph/);
 });
 
 // m3: an edit that keeps the size and the modification time (touch -r, rsync -t, tar extraction, an editor that restores the mtime) changes the inode's
@@ -198,7 +198,7 @@ test('m3: an edit that keeps size and mtime is seen: the freshness check is stal
   sameSizeEdit(dir);
   { using h = openIndex(file, { dir }); assert.equal(h.stale, true, 'the fingerprint no longer matches the text'); }
   const r = buildIndex({ dir });
-  assert.ok(r.rebuilt.includes('ticket'), 'the ticket table is rebuilt');
+  assert.equal(r.patched, 1, 'the changed ticket node is patched');
   { using h = openIndex(file, { dir }); assert.equal(h.stale, false); }
   sameAsFull(dir);
 });

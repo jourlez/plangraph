@@ -32,10 +32,8 @@ const isPlainObject = (x: unknown): x is Record<string, unknown> => Boolean(x) &
 /** Validates the user-level registry; returns a null-prototype map host -> entry, dropping anything malformed (reported in `problems`). */
 export function parseSiteRegistry(text: string): ParsedRegistry {
   const reg: Record<string, SiteEntry> = Object.create(null), problems: string[] = [];
-  const aliases: Record<string, AliasEntry> = Object.create(null), legacyProjects: string[] = [];
-  let j: RawRegistryFile | null; try { j = JSON.parse(text); } catch { return { reg, legacyProjects, aliases, problems: ['jira-sites.json is not valid JSON'] }; }
-  // The old path-keyed `projects` map is not read (an approved alias is the only binding of a repository to a Jira site); its paths are kept so a command can say so.
-  if (isPlainObject(j) && isPlainObject(j.projects)) for (const root of Object.keys(j.projects)) if (root.startsWith('/') && !root.includes('\0')) legacyProjects.push(root.replace(/\/+$/, '') || '/');
+  const aliases: Record<string, AliasEntry> = Object.create(null);
+  let j: RawRegistryFile | null; try { j = JSON.parse(text); } catch { return { reg, aliases, problems: ['jira-sites.json is not valid JSON'] }; }
   if (isPlainObject(j) && isPlainObject(j.aliases)) {
     for (const [name, e] of Object.entries(j.aliases)) {
       if (!isAliasName(name)) { problems.push(`alias ${oneLine(name, 40)}: the name must match ALIAS_RE ${ALIAS_RE.source}`); continue; }
@@ -57,8 +55,8 @@ export function parseSiteRegistry(text: string): ParsedRegistry {
       if (Object.keys(o).length) aliases[name] = o; else problems.push(`${who}: no usable field`);
     }
   }
-  const sites = j && typeof j === 'object' && j.sites && typeof j.sites === 'object' ? j.sites : (legacyProjects.length || Object.keys(aliases).length ? {} : null);
-  if (!sites) return { reg, legacyProjects, aliases, problems: [...problems, 'jira-sites.json needs a "sites" object'] };
+  const sites = j && typeof j === 'object' && j.sites && typeof j.sites === 'object' ? j.sites : (Object.keys(aliases).length ? {} : null);
+  if (!sites) return { reg, aliases, problems: [...problems, 'jira-sites.json needs a "sites" object'] };
   for (const [h, e] of Object.entries(sites)) {
     const host = h.toLowerCase();
     if (!HOST_RE.test(host) || !e || typeof e !== 'object') { problems.push(`site ${oneLine(h, 60)}: bad host or entry`); continue; }
@@ -66,7 +64,7 @@ export function parseSiteRegistry(text: string): ParsedRegistry {
     if (!Object.keys(out).length) { problems.push(`site ${host}: no credential source`); continue; }
     reg[host] = out;
   }
-  return { reg, legacyProjects, aliases, problems };
+  return { reg, aliases, problems };
 }
 
 /**

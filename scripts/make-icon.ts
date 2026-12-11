@@ -35,7 +35,6 @@ const hex = (h: number) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
 const BG_TL = hex(0x2a1f6b), BG_BR = hex(0x0b0e29);
 const COOL = hex(0xaebfff), COOL_NODE = hex(0xcfd9ff);
 const WARM_A = hex(0xffc15a), WARM_B = hex(0xff8a3c);
-const mix = (a: Rgb, b: Rgb, t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 // ---------- geometry ----------
 const GAP = 14;
@@ -56,39 +55,51 @@ function inEdge(e: Shape, px: number, py: number) {
   return false;
 }
 
+/** sqrt(dx*dx + dy*dy): exact in IEEE arithmetic, several times faster than Math.hypot. */
+const dist = (dx: number, dy: number) => Math.sqrt(dx * dx + dy * dy);
 const R_CORNER = 232;
 function roundedSquareAlpha(x: number, y: number) {
   const c = SIZE / 2, h = c - R_CORNER;
   const qx = Math.abs(x - c) - h, qy = Math.abs(y - c) - h;
-  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) <= R_CORNER ? 1 : 0;
+  return dist(Math.max(qx, 0), Math.max(qy, 0)) <= R_CORNER ? 1 : 0;
 }
 
-// colour of one sample, or null when outside the rounded square
-function sample(x: number, y: number) {
-  if (!roundedSquareAlpha(x, y)) return null;
+// The shapes and discs by role, split once: the per-sample loops below run 16 million times per render.
+const HOT_SHAPES = SHAPES.filter((e) => e.hot), COOL_SHAPES = SHAPES.filter((e) => !e.hot);
+const HOT_NODES = Object.values(NODES).filter((n) => n.hot), COOL_NODES = Object.values(NODES).filter((n) => !n.hot);
+/** out[i] = a[i] + (b[i] - a[i]) * t, channel by channel (out may be a). */
+function mixInto(out: Float64Array, a: ArrayLike<number>, b: ArrayLike<number>, t: number) { out[0] = a[0] + (b[0] - a[0]) * t; out[1] = a[1] + (b[1] - a[1]) * t; out[2] = a[2] + (b[2] - a[2]) * t; }
+const GLOW_COL = [120, 110, 230], GLOW_HOT = [255, 150, 70];
+const SCRATCH = new Float64Array(3), WARM = new Float64Array(3);
+
+// colour of one sample, written to `col`; false when outside the rounded square. The arithmetic is the same as the allocating version it
+// replaced (same operations in the same order), so the pixels are byte-identical (the committed icon.png is the proof).
+function sampleInto(x: number, y: number, col: Float64Array): boolean {
+  if (!roundedSquareAlpha(x, y)) return false;
   // background: diagonal gradient plus a soft light in the upper left
   const g = Math.min(1, Math.max(0, (x + y) / (2 * SIZE)));
-  let col = mix(BG_TL, BG_BR, g ** 0.9);
-  const gl = Math.exp(-Math.hypot(x - 260, y - 220) / 380) * 0.22;
-  col = mix(col, [120, 110, 230], gl);
+  mixInto(col, BG_TL, BG_BR, g ** 0.9);
+  const gl = Math.exp(-dist(x - 260, y - 220) / 380) * 0.22;
+  mixInto(col, col, GLOW_COL, gl);
   // glow under the critical path
   let glow = 0;
-  for (const e of SHAPES) if (e.hot) {
+  for (const e of HOT_SHAPES) {
     const rx = x - e.x0, ry = y - e.y0, t = Math.min(Math.max(rx * e.ux + ry * e.uy, e.s), e.tip);
-    glow = Math.max(glow, Math.exp(-Math.hypot(rx - e.ux * t, ry - e.uy * t) / 34));
+    glow = Math.max(glow, Math.exp(-dist(rx - e.ux * t, ry - e.uy * t) / 34));
   }
-  for (const n of Object.values(NODES)) if (n.hot) glow = Math.max(glow, Math.exp(-Math.max(Math.hypot(x - n.x, y - n.y) - n.r, 0) / 34));
-  col = mix(col, [255, 150, 70], glow * 0.2);
+  for (const n of HOT_NODES) glow = Math.max(glow, Math.exp(-Math.max(dist(x - n.x, y - n.y) - n.r, 0) / 34));
+  mixInto(col, col, GLOW_HOT, glow * 0.2);
   // cool edges, then cool nodes, then warm edges and nodes on top
-  for (const e of SHAPES) if (!e.hot && inEdge(e, x, y)) col = mix(col, COOL, 0.9);
-  for (const n of Object.values(NODES)) if (!n.hot && Math.hypot(x - n.x, y - n.y) <= n.r) col = COOL_NODE;
-  const warm = mix(WARM_A, WARM_B, Math.min(1, Math.max(0, (x - 200 + (y - 250) * 0.0) / 700)));
-  for (const e of SHAPES) if (e.hot && inEdge(e, x, y)) col = warm;
-  for (const n of Object.values(NODES)) if (n.hot) {
-    const d = Math.hypot(x - n.x, y - n.y);
-    if (d <= n.r) col = d <= n.r * 0.36 ? BG_BR : warm; // hot nodes are rings: a dark core reads as a vertex at small sizes
+  for (const e of COOL_SHAPES) if (inEdge(e, x, y)) mixInto(col, col, COOL, 0.9);
+  for (const n of COOL_NODES) if (dist(x - n.x, y - n.y) <= n.r) { col[0] = COOL_NODE[0]; col[1] = COOL_NODE[1]; col[2] = COOL_NODE[2]; }
+  const wt = Math.min(1, Math.max(0, (x - 200 + (y - 250) * 0.0) / 700));
+  mixInto(WARM, WARM_A, WARM_B, wt);
+  for (const e of HOT_SHAPES) if (inEdge(e, x, y)) { col[0] = WARM[0]; col[1] = WARM[1]; col[2] = WARM[2]; }
+  for (const n of HOT_NODES) {
+    const d = dist(x - n.x, y - n.y);
+    if (d <= n.r) { const c = d <= n.r * 0.36 ? BG_BR : WARM; col[0] = c[0]; col[1] = c[1]; col[2] = c[2]; } // hot nodes are rings: a dark core reads as a vertex at small sizes
   }
-  return col;
+  return true;
 }
 
 // ---------- rasterizer: returns RGBA bytes (SIZE*SIZE*4) ----------
@@ -99,8 +110,7 @@ export function rasterize() {
     for (let x = 0; x < SIZE; x++) {
       let r = 0, g = 0, b = 0, hit = 0;
       for (let j = 0; j < SS; j++) for (let i = 0; i < SS; i++) {
-        const c = sample(x + (i + 0.5) * step, y + (j + 0.5) * step);
-        if (c) { r += c[0]; g += c[1]; b += c[2]; hit++; }
+        if (sampleInto(x + (i + 0.5) * step, y + (j + 0.5) * step, SCRATCH)) { r += SCRATCH[0]; g += SCRATCH[1]; b += SCRATCH[2]; hit++; }
       }
       const o = (y * SIZE + x) * 4;
       if (hit) { px[o] = Math.round(r / hit); px[o + 1] = Math.round(g / hit); px[o + 2] = Math.round(b / hit); px[o + 3] = Math.round((255 * hit) / (SS * SS)); }

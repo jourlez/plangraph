@@ -210,7 +210,7 @@ function writePlanFresh(w: World, m: Pick<Model, 'issues'>, o: PlanOpts, cfg: Re
     const f = it.fields, who = (f.assignee as { displayName: string } | null)?.displayName, owner = personId(who ?? (PEOPLE[idx % PEOPLE.length] as string));
     const sprint = placed(f, idx), pts = f[POINTS_FIELD] as number | null;
     sprintOf.set(it.key, sprint); ownerOf.set(it.key, owner);
-    tickets.push({ key: it.key, summary: f.summary as string, epic: `E${idx % 12}`, ...(pts === null ? {} : { sp: pts }), jira_status: (f.status as { name: string }).name, v2_owner: owner, v2_sprint: sprint, verdict: 'READY', verdict_source: 'audit', first_verdict: 'READY' } as unknown as Ticket);
+    tickets.push({ key: it.key, summary: f.summary as string, epic: `E${idx % 12}`, ...(pts === null ? {} : { sp: pts }), jira_status: (f.status as { name: string }).name, owner: owner, sprint: sprint, verdict: 'READY', verdict_source: 'audit', first_verdict: 'READY' } as unknown as Ticket);
     schedule.push({ version: 'current', key: it.key, owner, sprint });
     for (const l of f.issuelinks as Array<{ outwardIssue?: { key: string } }>) if (l.outwardIssue) edges.push({ consumer: l.outwardIssue.key, producer: it.key, kind: 'plan_need', note: '' });
   }

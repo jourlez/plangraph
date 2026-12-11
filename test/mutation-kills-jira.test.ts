@@ -138,9 +138,9 @@ test('pullSnapshot: full, delta, reconcile, failures, drift', async () => {
 });
 
 test('normalization, import, snapshots, changelog, issue text', async () => {
-  const legacy = 'com.atlassian.greenhopper.service.sprint.Sprint@1[id=7,rapidViewId=1,state=ACTIVE,name=Sprint 7,startDate=x]';
+  const sprintString = 'com.atlassian.greenhopper.service.sprint.Sprint@1[id=7,rapidViewId=1,state=ACTIVE,name=Sprint 7,startDate=x]';
   G('normalize', () => [
-    J.normalizeIssue(issue('A-1', '2026-04-01T10:00:00Z', { customfield_1: [legacy, { id: 9, name: 'S <9>', state: 'future' }, 'garbage'] }), { sprintField: 'customfield_1' }),
+    J.normalizeIssue(issue('A-1', '2026-04-01T10:00:00Z', { customfield_1: [sprintString, { id: 9, name: 'S <9>', state: 'future' }, 'garbage'] }), { sprintField: 'customfield_1' }),
     J.normalizeIssue({ key: 'A-2', fields: { customFields: { Sprint: { id: 'cf_s', value: [{ id: 3, name: 'S3', state: 'closed' }] }, Other: 'x' } } }),
     J.normalizeIssue({ key: 'A-3', fields: { customFields: { Iteration: { id: 'customfield_9', value: [{ id: 4 }] }, __proto__: { id: 'customfield_9' } } } }, { sprintField: 'customfield_9' }),
     J.normalizeIssue({ key: 'A-4', fields: { customfield_2: Array.from({ length: 25 }, (_, i) => ({ id: 100 - i, name: `S${100 - i}` })) } }, { sprintField: 'customfield_2' }),

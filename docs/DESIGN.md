@@ -1,4 +1,6 @@
-# plangraph 2.0 surface: one core, thirteen commands, seven read tools, five skills
+# plangraph command surface: one core, fifteen commands, seven read tools, five skills
+
+`plangraph explain` prints the current command list; the design below states the grammar every command follows.
 
 Owner-approved design (2026-11-28). Goal: the plugin is used seamlessly from plain requests; commands, MCP tools and skills align and never overlap.
 
@@ -13,29 +15,27 @@ Owner-approved design (2026-11-28). Goal: the plugin is used seamlessly from pla
 - Skills hold process, commands hold access (Anthropic skills explainer): a skill names commands, never adds one. Progressive disclosure: short bodies, long procedures in reference files.
 - Gaps in the evidence: no study isolates description quality; no published guidance on overlapping skills (disjoint descriptions are our inference). The release is gated by measured routing, not by this document.
 
-## The thirteen commands
+## The fifteen commands
 
 | Command | Job | Risk | MCP tool |
 |---|---|---|---|
 | `ticket KEY` | everything about one ticket in one call | read | `ticket` |
-| `status` | project view; `--sprint N`, `--person NAME`, `--ready`, `--blockers`, `--findings [KIND]`, `--open`, `--rules`, `--line` | read | `status` |
+| `status` | project view; `--sprint N`, `--person NAME`, `--ready`, `--blockers`, `--findings [KIND]`, `--open`, `--rules`, `--line`, `--versions`, `--changes`, `--today`, `--sprint N --review` | read | `status` |
 | `graph NODE` | relations from any node | read | `graph` |
 | `check` | is the plan sound; `--independent`, `--drift`, `--stale`, `--docs` | read | `check` |
-| `forecast` | will we finish; `--risk` | read | `forecast` |
+| `forecast` | will we finish; `--risk`, `--velocity LO,HI` | read | `forecast` |
+| `scenario` | compare capacity scenarios through the solver without changing the plan | write (cache) | none |
 | `try` | what-if, dry run | read | `try` |
 | `flow` | `next`, `brief`, `status`, `actions` read; `claim`, `progress`, `done`, `link` write | mixed | `flow` (read forms) |
 | `ingest` | bring data in: `git`, `links`, `requirements`, `plan`, `jira pull\|import\|text`, `fetch`, `saved`, `repos` | write | none |
-| `record` | write knowledge: `link plan\|repo\|person`, `open-item`, `learning`, `fingerprints` | write | none |
+| `record` | write knowledge: `link plan\|repo\|person`, `open-item`, `learning`, `fingerprints`, `rename`, `node`, `drop`, `capacity`, `sprint` | write | none |
 | `docs` | `list`, `check`, `export` read; `build`, `report` write | mixed | none |
 | `setup` | `init`, `takeover`, `doctor [--integrations]`, `trust`, `githooks`, `uninstall` | write | none |
 | `maintain` | plumbing: `build`, `export`, `refresh`, `compact`, `fmt`, `resolve`, `schedule`, `units [--bundle]`, `card`, `hook` | write | none |
+| `census` | a role for every file of the repository, from the last `ingest census` | read | none |
 | `explain` | help for every command | read | none |
 
-Old names are deleted everywhere (no aliases). `graph-materialize` (a v1 migration helper behind the pre-1.0 refusal) is deleted.
-
-## Old to new (complete)
-
-`ticket` `ready KEY` `neighbors` `chain` `context` -> `ticket KEY`. `ready --person/--sprint` -> `status --ready [--person N] [--sprint N]`. `map` -> `status`. `card` -> `status --line` (and `maintain card` for the hook). `blockers` -> `status --blockers`. `findings` -> `status --findings`. `sprint N` -> `status --sprint N`. `person NAME` -> `status --person NAME`. `open-items` (read) -> `status --open`. `rules` -> `status --rules`. `graph` -> `graph`. `check` -> `check`. `verify` -> `check --independent`. `sync --plan` -> `check --drift`. `stale` -> `check --stale`. `forecast` -> `forecast`. `simulate` -> `forecast --risk`. `whatif` -> `try`. `flow` -> `flow`. `flow-claim|progress|done|link` -> `flow claim|progress|done|link`. `ingest git|links|requirements` unchanged. `sp-ingest` -> `ingest plan`. `jira-pull|import|text` -> `ingest jira pull|import|text`. `sync-fetch` -> `ingest fetch`. `import` -> `ingest saved`. `repo scan` -> `ingest repos`. `sp-link` -> `record link plan`. `repo link` -> `record link repo`. `identity-map` -> `record link person`. `identity propose|list` -> `record link person --propose|--list`. `open-items --register|--close|--reopen` -> `record open-item`. `learn` -> `record learning`. `refs-update` -> `record fingerprints`. `docs list|check|export` unchanged. `docs-build` -> `docs build`. `report` -> `docs report`. `init` -> `setup init`. `takeover` -> `setup takeover`. `doctor` -> `setup doctor`. `integrations` -> `setup doctor --integrations`. `trust` -> `setup trust`. `githooks-install` -> `setup githooks`. `uninstall` -> `setup uninstall`. `build` -> `maintain build`. `export` -> `maintain export`. `refresh` -> `maintain refresh`. `compact` -> `maintain compact`. `fmt` -> `maintain fmt`. `resolve` -> `maintain resolve`. `schedule-load` -> `maintain schedule`. `units` -> `maintain units`. `bundle` -> `maintain units --bundle`. `hook-prompt` -> `maintain hook`. `explain` -> `explain`. `graph-materialize` -> deleted.
+Old names are deleted everywhere (no aliases).
 
 ## The five skills
 

@@ -119,7 +119,7 @@ test('I1: the documentation states the limit and the deny rule', () => {
 });
 
 // ---- M4 ----
-test('M4: the steer prints only a plain short plan directory name', () => {
+test('M4: the steer prints only a plain short graph directory name', () => {
   for (const d of ['a;b', 'a|b', 'a$b', 'a`b`', 'a b', 'x'.repeat(41)]) {
     assert.equal(steerLine(d), steerLine('.plangraph'), d); assert.deepEqual(claudeSnippet(d), claudeSnippet('.plangraph'), d);
   }

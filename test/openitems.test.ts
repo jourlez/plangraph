@@ -9,8 +9,9 @@ import { buildModel } from '../lib/model.ts';
 import type { Model, PlanRecord } from '../lib/model.ts';
 import type { OpenItem, OpenItemsConfig } from '../lib/openitems.ts';
 import { genPlan, rng } from './fixtures/gen.ts';
+import { serializeItems } from './helpers/open-items-text.ts';
 import {
-  openItemsFromFindings, reconcileItems, registerItem, closeItem, reopenItem, serializeItems, parseItems,
+  openItemsFromFindings, reconcileItems, registerItem, closeItem, reopenItem, parseItems,
   effectiveDue, overdueItems, renderOpenItems, renderCompact, blocksReady, blockingItems, closedSet, parseFindings, MAX_FINDINGS_BYTES,
 } from '../lib/openitems.ts';
 

@@ -98,7 +98,7 @@ function brainDir(root: string, flags: Record<string, unknown>, env: Record<stri
   }
   try { return resolveBrainDir(root, dir ?? '.plangraph'); }
   catch (e) { // lib/fsafe.ts throws an Error with a code
-    if ((e as NodeJS.ErrnoException).code === 'OUTSIDE_REPO') throw new PlangraphError('REFUSED', 'plan directory is outside the repository', { hint: 'use a relative --dir inside the repository', cause: e }); // fs and the readers throw errno-style errors with a code
+    if ((e as NodeJS.ErrnoException).code === 'OUTSIDE_REPO') throw new PlangraphError('REFUSED', 'graph directory is outside the repository', { hint: 'use a relative --dir inside the repository', cause: e }); // fs and the readers throw errno-style errors with a code
     if ((e as NodeJS.ErrnoException).code === 'BAD_DIR_NAME') throw new PlangraphError('REFUSED', (e as Error).message, { hint: 'use a plain relative --dir such as .plangraph', cause: e }); // fs and the readers throw errno-style errors with a code
     throw e;
   }

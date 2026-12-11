@@ -3,7 +3,8 @@
 // the names of the kinds' canonical text (kindFile) in messages, the index and the solver input.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Rec } from './store.ts';
+import { canonFile, SCHEMAS } from './store.ts';
+import type { Rec, Schema } from './store.ts';
 import { assertInside, writeAtomicSafe } from './fsafe.ts';
 import { oneLine } from './sanitize.ts';
 import { PlangraphError } from '../src/errors.ts';
@@ -36,6 +37,8 @@ export interface WriteOpts { precheck?: boolean }
 /** now: the clock of the run (a command passes its ctx, whose `now` honours SOURCE_DATE_EPOCH); it names the month folder of a new run file
  *  (`runs/<kind>/YYYY-MM/`). Without it the wall clock is used. */
 export interface StoreCtx { dir: string; root: string; now?: () => Date }
+/** An extension node (type x-<sys>.<kind>): its fields, as strings. */
+export interface ExtNode { type: string; id: string; fields: Record<string, unknown> }
 export interface ReadTextOpts { maxBytes?: number; bare?: boolean }
 
 export interface PlanStore {
@@ -54,6 +57,10 @@ export interface PlanStore {
   addRows(kind: Kind, rows: readonly Row[], opts?: WriteOpts): number;
   /** Removes the rows named by `keys` (rows holding the identity columns) of a node kind, under the store lock. Returns the number of files changed. */
   removeRows(kind: Kind, keys: readonly Row[], opts?: WriteOpts): number;
+  /** Every node of nodes/ext/ with a `pg:<type>/<id>` id, sorted by type then id; fields {} for a node that holds only links or xrefs. */
+  readExtNodes(): ExtNode[];
+  /** Creates the extension node `type`:`id` or merges `fields` into it; returns how many files changed. */
+  setExtNode(type: string, id: string, fields: Record<string, string>, opts?: WriteOpts): number;
   /** Applies the change from `old` to `next` (removed, added and changed rows, by the identity addRows uses) to the rows on disk under the store lock:
    * a row another writer added or changed after `old` was read is kept. A node kind only. Returns the number of files changed. */
   writeDelta(kind: Kind, old: readonly Row[], next: readonly Row[], opts?: { validate?: boolean }): number;
@@ -61,6 +68,8 @@ export interface PlanStore {
   writeText(kind: Kind, text: string, opts?: WriteOpts): WriteResult;
   /** Validates (optionally) and writes only the kinds whose canonical rows differ from `old`, after one precheck of every target; returns how many were written. */
   writeChanged(entries: ReadonlyArray<{ kind: Kind; rows: readonly Row[]; old: readonly Row[] }>, opts?: { validate?: boolean }): number;
+  /** readValidated of several kinds over one parse of the node files they share; the rows come back in the order of `kinds`. */
+  readValidatedKinds(kinds: readonly Kind[]): Row[][];
   /** writeChanged plus writeDelta of one node kind: everything is validated and prechecked first, then the changed node kinds and the delta are
    * written in one transaction under the store lock; schedule and run kinds follow, each as writeKind does. Returns how many kinds were written. */
   writeChangedWithDelta(entries: ReadonlyArray<{ kind: Kind; rows: readonly Row[]; old: readonly Row[] }>, delta: { kind: Kind; old: readonly Row[]; next: readonly Row[] } | undefined, opts?: { validate?: boolean }): number;
@@ -94,7 +103,9 @@ export function writeState(ctx: { root: string }, file: string, text: string): v
   try { writeAtomicSafe(file, text, { root: ctx.root }); } catch (e) { refuseWrite(e); }
 }
 
-/** The store of a plan directory: always the entity backend (docs/FORMAT.md). root: the repository the writes are confined to. */
+/** The store of a graph directory: always the entity backend (docs/FORMAT.md). root: the repository the writes are confined to. */
+/** The canonical text of `rows` as the kind's file holds it (what a reader of that file parses). */
+export const rowsText = (kind: Kind, rows: readonly Row[]): string => canonFile(rows, SCHEMAS[kindFile(kind)] as Schema);
 export const openStore = (ctx: StoreCtx): PlanStore => new EntityStore(ctx);
-/** A store for reading a plan directory when no repository root is at hand (a reader never writes). */
+/** A store for reading a graph directory when no repository root is at hand (a reader never writes). */
 export const readStoreAt = (dir: string): PlanStore => openStore({ dir, root: dir });

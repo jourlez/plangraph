@@ -6,7 +6,7 @@ const NAMES = ['Ana', 'Ben', 'Cleo', 'Dan', 'Eva', 'Finn', 'Gia', 'Hal'];
 
 // genPlan({ n, people, density, seed, cap }): a feasible plan by construction (each ticket sprint = max over producers of
 // producer sprint + 1 when owners differ, else +0; first sprint 1). Capacity is NOT enforced by construction: pass a large cap or check it.
-export interface GenTicket { key: string; summary: string; epic: string; sp: number; jira_status: string; v2_owner: string; v2_sprint: number; verdict: string; verdict_source: string; first_verdict: string; [extra: string]: unknown }
+export interface GenTicket { key: string; summary: string; epic: string; sp: number; jira_status: string; owner: string; sprint: number; verdict: string; verdict_source: string; first_verdict: string; [extra: string]: unknown }
 export interface GenEdge { consumer: string; producer: string; kind: string; note: string; [extra: string]: unknown }
 export interface GenScheduleRow { version: string; key: string; owner: string; sprint: number; [extra: string]: unknown }
 export interface GenConfig extends PlanConfig { first_sprint: number; end_sprint: number; caps: { default: number } & Record<string, number>; min_per_sprint: Record<string, number>; ignore_link_kinds: string[]; weights: { shortfall: number; load: number; owner_change: number } }
@@ -24,7 +24,7 @@ export function genPlan({ n = 20, people = 3, density = 0.1, seed = 1, cap = 100
       s = Math.max(s, sprint[j] + (owner[j] === owner[i] ? 0 : 1));
     }
     sprint[i] = s;
-    tickets.push({ key: key(i), summary: `ticket ${i + 1}`, epic: `E${i % 4}`, sp: 1 + Math.floor(r() * maxSp), jira_status: 'To Do', v2_owner: owner[i], v2_sprint: s, verdict: 'READY', verdict_source: 'audit', first_verdict: 'READY' });
+    tickets.push({ key: key(i), summary: `ticket ${i + 1}`, epic: `E${i % 4}`, sp: 1 + Math.floor(r() * maxSp), jira_status: 'To Do', owner: owner[i], sprint: s, verdict: 'READY', verdict_source: 'audit', first_verdict: 'READY' });
     sched.push({ version: 'current', key: key(i), owner: owner[i], sprint: s });
   }
   const config = { first_sprint: 1, end_sprint: Math.max(...sprint) + 2, caps: { default: cap }, min_per_sprint: {}, ignore_link_kinds: [], weights: { shortfall: 10000, load: 2, owner_change: 1 } };

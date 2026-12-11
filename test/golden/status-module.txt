@@ -1,0 +1,5 @@
+$ plangraph status --module web
+exit: 1
+--- stdout
+no modules: run plangraph ingest modules
+--- stderr

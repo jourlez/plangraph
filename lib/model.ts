@@ -6,7 +6,6 @@ import type fs from 'node:fs';
 import type { CapacityRow, Sprint } from './graph/files.ts';
 import { readDataCapped, IngestError } from './jsonl.ts';
 import { readStoreAt } from './planstore.ts';
-import type { Kind } from './planstore.ts';
 
 /** What the config reader's catch reads from a thrown value (whatever was thrown is read the same way as before). */
 type Coded = Error & { code?: string };
@@ -22,7 +21,7 @@ export type ImplStatus = 'todo' | 'in_progress' | 'done' | 'blocked';
 /** One line of tickets.jsonl. */
 export interface Ticket {
   key: string;
-  summary?: string | null; epic?: string | null; sp?: number | null; jira_status?: string | null; v2_owner?: string | null; v2_sprint?: number | null;
+  summary?: string | null; epic?: string | null; sp?: number | null; jira_status?: string | null; owner?: string | null; sprint?: number | null;
   verdict?: string | null; verdict_source?: string | null; first_verdict?: string | null; impl_status?: ImplStatus | null;
   [extra: string]: unknown;
 }
@@ -36,7 +35,7 @@ export interface Placement { owner: ScheduleRow['owner']; sprint: ScheduleRow['s
  * libraries read, typed as docs/CONTRACT.md describes them; each reader still tests the value it uses (ownNumber, Array.isArray, ...). */
 export interface PlanConfig {
   caps?: Record<string, unknown>; min_per_sprint?: Record<string, unknown>; first_sprint?: number; end_sprint?: number; frozen_before_sprint?: number;
-  closed_statuses?: string[]; frozen_statuses?: string[]; ignore_link_kinds?: string[]; minimize_load_of?: string[];
+  closed_statuses?: string[]; frozen_statuses?: string[]; ignore_link_kinds?: string[]; minimize_load_of?: string[]; handoff_delay?: number;
   [key: string]: unknown;
 }
 /** A record of findings, evidence, learnings or refs (typed with their libraries). */
@@ -113,6 +112,8 @@ export function readConfig(f: string, { fsImpl }: { fsImpl?: typeof fs } = {}): 
 }
 /** config: an already-read config (the CLI passes ctx.config()). */
 export function loadModel(dir: string, { config }: { config?: PlanConfig } = {}): Model {
-  const st = readStoreAt(dir), j = (k: Kind) => st.readValidated(k);
-  return buildModel({ tickets: j('ticket') as Ticket[], edges: j('edge') as Edge[], schedule: j('schedule') as ScheduleRow[], config: config ?? readConfig(path.join(dir, 'config.json')), findings: j('finding'), evidence: j('evidence'), learnings: j('learning'), refs: j('ref') }); // readJsonl validates each known file with its lib/schema validator (required fields are strings)
+  const st = readStoreAt(dir);
+  // ref first: it reads the ticket and epic nodes, which the ticket and edge kinds then share (one parse of the node files, not three)
+  const [refs = [], tickets = [], edges = [], schedule = [], findings = [], evidence = [], learnings = []] = st.readValidatedKinds(['ref', 'ticket', 'edge', 'schedule', 'finding', 'evidence', 'learning']);
+  return buildModel({ tickets: tickets as Ticket[], edges: edges as Edge[], schedule: schedule as ScheduleRow[], config: config ?? readConfig(path.join(dir, 'config.json')), findings, evidence, learnings, refs }); // readJsonl validates each known file with its lib/schema validator (required fields are strings)
 }

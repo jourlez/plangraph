@@ -1,4 +1,4 @@
-// Reads the verdict nodes of a plan directory (nodes/evidence/, kind `verdict`) and folds them. Read-only; a damaged node file is left out
+// Reads the verdict nodes of a graph directory (nodes/evidence/, kind `verdict`) and folds them. Read-only; a damaged node file is left out
 // (plangraph check reports it). The writer is src/commands/verdict-io.ts; the pure rules are lib/flow/verdict.ts.
 import { readNodes } from '../store2/nodes.ts';
 import { foldAll, verdictRows } from './verdict.ts';

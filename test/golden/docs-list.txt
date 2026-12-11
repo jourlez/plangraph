@@ -4,9 +4,12 @@ exit: 0
 docs/plangraph/architecture.md architecture
 docs/plangraph/decisions.md adr-index
 docs/plangraph/impact.md impact
+docs/plangraph/modules.md modules
 docs/plangraph/onboarding.md onboarding
+docs/plangraph/progress.md progress
 docs/plangraph/release-notes.md release-notes
 docs/plangraph/roadmap.md roadmap
 docs/plangraph/rtm.md rtm
+docs/plangraph/scope-changes.md scope-changes
 docs/plangraph/status.md status
 --- stderr

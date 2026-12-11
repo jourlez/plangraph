@@ -233,3 +233,5 @@ export function regexSafe(src: string, flags = ''): boolean {
   if (verdicts.size < 256) verdicts.set(k, ok);
   return ok;
 }
+/** The longest line a user pattern is run on when the pattern is not anchored: an anchored pattern costs O(n) per attempt, an unanchored one can be quadratic on one long word. Longer input is ignored by the caller. */
+export const LINE_CAP = 2000;

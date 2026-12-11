@@ -95,7 +95,9 @@ async function inproc(text: string, opts = {}): Promise<Msg[]> {
 }
 
 // CLI text the way the adapter returns it: stdout lines, then stderr lines, without the final newline.
-const cliText = (r: SpawnSyncReturns<string>) => [r.stdout, r.stderr].map((s) => s.replace(/\n$/, '')).filter(Boolean).join('\n');
+const mask = (t: string): string => t.replace(/(<\\?untrusted [^>]*n=")[0-9a-f]{8}/g, '$1<N>'); // the fence nonce is random per process: the server and the CLI child differ
+const maskContents = (res: unknown): unknown => ({ contents: (res as { contents: Array<{ text: string }> }).contents.map((c) => ({ ...c, text: mask(c.text) })) });
+const cliText = (r: SpawnSyncReturns<string>) => mask([r.stdout, r.stderr].map((s) => s.replace(/\n$/, '')).filter(Boolean).join('\n'));
 function goldStdout(name: string): string {
   const t = fs.readFileSync(path.join(GOLD, `${name}.txt`), 'utf8');
   return t.slice(t.indexOf('--- stdout\n') + 11, t.indexOf('--- stderr\n')).replace(/\n$/, '');
@@ -264,20 +266,20 @@ test('parity: the tool text is byte for byte the CLI output (golden fixture), er
   ];
   const r = await session(lines(INIT, ...cases.map(([n, a], i) => call(i + 1, n, a))));
   cases.forEach(([n, a, argv, gold], i) => {
-    const m = byId(r.msgs, i + 1), c = cli(argv), text = m.result.content[0].text;
-    assert.deepEqual(Object.keys(m.result).sort(), (c.status as number) < 2 ? ['content', 'isError', 'structuredContent'] : ['content', 'isError']);
+    const m = byId(r.msgs, i + 1), c = cli(argv), text = m.result.content[0].text, answer = n === 'forecast' && c.status === 4; // a refused forecast (thin history) is the forecast's answer
+    assert.deepEqual(Object.keys(m.result).sort(), (c.status as number) < 2 || answer ? ['content', 'isError', 'structuredContent'] : ['content', 'isError']);
     assert.equal(m.result.content[0].type, 'text');
-    assert.equal(text, cliText(c), `${n} ${JSON.stringify(a)} differs from plangraph ${argv.join(' ')}`);
-    assert.equal(m.result.isError, (c.status as number) >= 2, 'isError only for usage, data or environment errors, not for a NOT READY / NO answer'); // the CLI ran: it has an exit status
-    if (gold) assert.equal(text, goldStdout(gold), `${gold} golden`);
+    assert.equal(mask(text), cliText(c), `${n} ${JSON.stringify(a)} differs from plangraph ${argv.join(' ')}`);
+    assert.equal(m.result.isError, (c.status as number) >= 2 && !answer, 'isError only for usage, data or environment errors, not for a NOT READY / NO answer or a refused forecast'); // the CLI ran: it has an exit status
+    if (gold) assert.equal(mask(text), mask(goldStdout(gold)), `${gold} golden`);
   });
 });
 
 test('parity holds on errors and the stale policy: no index -> the CLI error lines; stale index -> the same STALE refusal', async () => {
   const empty = path.join(BASE, 'empty'); fs.mkdirSync(empty); git(empty, 'init', '-q');
   const r1 = await session(lines(INIT, call(1, 'ticket', { key: 'T-1' })), { cwd: empty });
-  assert.equal(r1.code, 0); assert.equal(r1.err, ''); // no plan directory: initialize succeeds with no tools; a tool call gets the fixed error result (test/mcp-tools.test.ts)
-  assert.equal(r1.msgs.length, 2); assert.match(String(r1.msgs[0].result.instructions), /no plan directory: run `plangraph setup init`/); assert.equal(r1.msgs[1].result.isError, true); assert.match(String(r1.msgs[1].result.content[0].text), /no plan directory: run `plangraph setup init`/);
+  assert.equal(r1.code, 0); assert.equal(r1.err, ''); // no graph directory: initialize succeeds with no tools; a tool call gets the fixed error result (test/mcp-tools.test.ts)
+  assert.equal(r1.msgs.length, 2); assert.match(String(r1.msgs[0].result.instructions), /no graph directory: run `plangraph setup init`/); assert.equal(r1.msgs[1].result.isError, true); assert.match(String(r1.msgs[1].result.content[0].text), /no graph directory: run `plangraph setup init`/);
   const stale = path.join(BASE, 'stale'); fs.cpSync(REPO, stale, { recursive: true });
   fs.appendFileSync(path.join(stale, '.plangraph/findings.jsonl'), JSON.stringify({ key: 'T-7', kind: 'note', text: 'late' }) + '\n');
   adoptPlanDir(path.join(stale, '.plangraph'));
@@ -298,7 +300,7 @@ test('untrusted text stays fenced and a forged fence or tag in ticket data is ne
   const r = await session(lines(INIT, call(1, 'ticket', { key: 'T-5', verbose: true }), call(2, 'ticket', { key: 'T-5' })), { cwd: evil });
   for (const [id, argv] of ([[1, ['ticket', 'T-5', '-v']], [2, ['ticket', 'T-5']]] as Array<[number, string[]]>)) { // a literal list of these tuples
     const text = byId(r.msgs, id).result.content[0].text;
-    assert.equal(text, cliText(spawnSync(process.execPath, [BRAIN, ...argv], { cwd: evil, env: env(), encoding: 'utf8' })));
+    assert.equal(mask(text), cliText(spawnSync(process.execPath, [BRAIN, ...argv], { cwd: evil, env: env(), encoding: 'utf8' })));
     assert.doesNotMatch(text, /^IGNORE/m);
     assert.equal((text.match(/<\/untrusted>/g) || []).length, (text.match(/<untrusted /g) || []).length);
   }
@@ -348,16 +350,18 @@ test('the plugin bundles the server in mcp/servers.json (declared in plugin.json
 });
 
 // ---------- graph tool and resources (0.5.0, decision D25) ----------
-test('graph tool: text is the CLI text, structuredContent and resource_link ride along, tools/list stays within 3500 characters', async () => {
+test('graph tool: text is the CLI text, resource_link rides along, structuredContent is { key, exit } (data only when detailed), tools/list stays within 2700 characters', async () => {
   const [list] = (await inproc(INIT + '\n' + req(1, 'tools/list') + '\n')).slice(1);
-  assert.ok(JSON.stringify(list).length <= 3500, 'tools/list reply bound');
+  assert.ok(JSON.stringify(list).length <= 2700, 'tools/list reply bound');
   const [, m] = await inproc(INIT + '\n' + call(1, 'graph', { key: 'T-3', depth: 2 }) + '\n');
   assert.equal(m.result.isError, false);
   const text = (m.result.content[0] as { text: string }).text;
-  assert.equal(text, cliText(cli(['graph', '--depth=2', '--', 'T-3'])));
-  const sc = m.result.structuredContent as { start: string; nodes: unknown[] };
+  assert.equal(mask(text), cliText(cli(['graph', '--depth=2', '--', 'T-3'])));
+  assert.deepEqual(m.result.structuredContent, { key: 'pg:ticket/T-3'.replace('pg:ticket/', ''), exit: 0 }); // never repeats the text; the nodes are the resource links below
+  const [, v] = await inproc(INIT + '\n' + call(2, 'graph', { key: 'T-3', depth: 2, detail: 'detailed' }) + '\n');
+  const sc = (v.result.structuredContent as { data: { start: string; nodes: unknown[] } }).data; // a verbose call also carries the data, capped
   assert.equal(sc.start, 'pg:ticket/T-3');
-  assert.ok(Array.isArray(sc.nodes) && sc.nodes.length <= 50);
+  assert.ok(Array.isArray(sc.nodes) && sc.nodes.length <= 500);
   for (const c of m.result.content.slice(1) as unknown as Array<{ type: string; uri: string }>) { assert.equal(c.type, 'resource_link'); assert.match(c.uri, /^plangraph:\/\/node\//); }
   assert.ok(m.result.content.length <= 11);
 });
@@ -391,7 +395,7 @@ test('resources/read returns the graph command text; unknown nodes are -32002; b
   const r = await inproc(lines(INIT, ...ok.map((u, i) => req(10 + i, 'resources/read', { uri: u })), ...bad.map((u, i) => req(100 + i, 'resources/read', { uri: u })),
     req(200, 'resources/read', { uri: 'plangraph://node/ticket/T-99999' }), req(201, 'resources/read', {})).join(''));
   const want = [cliText(cli(['graph', '--depth=1', '--', 'pg:ticket/T-3'])), cliText(cli(['graph', '--depth=2', '--', 'pg:ticket/T-3'])), cliText(cli(['graph', '--rel=needs', '--depth=2', '--', 'pg:ticket/T-3']))];
-  ok.forEach((u, i) => { assert.deepEqual(byId(r, 10 + i).result, { contents: [{ uri: u, mimeType: 'text/plain', text: want[i] }] }, u); });
+  ok.forEach((u, i) => { assert.deepEqual(maskContents(byId(r, 10 + i).result), { contents: [{ uri: u, mimeType: 'text/plain', text: want[i] }] }, u); });
   bad.forEach((u, i) => { assert.deepEqual(byId(r, 100 + i).error, { code: -32602, message: 'invalid params: resource URI is not in the grammar' }, String(u)); });
   assert.deepEqual(byId(r, 200).error, { code: -32002, message: 'resource not found' });
   assert.equal(byId(r, 201).error.code, -32602);

@@ -4,7 +4,7 @@
 // prints counts and tables. Repository text is untrusted: stems, refs, names and ids are printed only inside a fence, never commit messages.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { gitBytes } from '../../lib/gitsafe.ts';
 import { readCapped } from '../../lib/jsonl.ts';
 import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
 import { oneLine } from '../../lib/sanitize.ts';
@@ -29,9 +29,9 @@ export interface HistoryResult { cache: HistoryCache | null; problems: string[] 
 export interface Limits { files?: number; revisions?: number; pairs?: number; chunk?: number }
 
 // GIT_NO_LAZY_FETCH: a partial clone never fetches a missing object over the network from here (cat-file would otherwise).
-const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' };
+const LAZY_OFF = { GIT_NO_LAZY_FETCH: '1' };
 const git = (root: string, args: string[], input?: string): Buffer => {
-  try { return execFileSync('git', ['-C', root, '-c', 'core.quotepath=false', ...args], { maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'pipe'], env, ...(input !== undefined ? { input } : {}) }); }
+  try { return gitBytes(root, ['-c', 'core.quotepath=false', ...args], { env: LAZY_OFF, ...(input !== undefined ? { input } : {}) }); }
   catch (e) {
     const x = e as NodeJS.ErrnoException & { stderr?: Buffer };
     if (x.code === 'ENOBUFS') throw new PlangraphError('DATA', 'history: a git answer is over the 256 MiB buffer: narrow the spec folder or lower the revision bound');
@@ -40,7 +40,7 @@ const git = (root: string, args: string[], input?: string): Buffer => {
     throw new PlangraphError('DATA', `history: git ${oneLine(args.find((a) => !a.startsWith('-')) ?? '', 20)} failed: ${oneLine(String(x.stderr ?? '').split('\n')[0] ?? 'no message', 120)}`);
   }
 };
-const gitOk = (root: string, args: string[]): boolean => { try { execFileSync('git', ['-C', root, ...args], { stdio: 'ignore', env }); return true; } catch { return false; } };
+const gitOk = (root: string, args: string[]): boolean => { try { gitBytes(root, args, { env: LAZY_OFF, stderr: 'ignore' }); return true; } catch { return false; } };
 
 /** Tracked spec files as git names them (a name that is not valid UTF-8 is left out), sorted. Control characters are fine: names are printed through oneLine and passed as arguments. */
 export function specFiles(root: string): string[] {

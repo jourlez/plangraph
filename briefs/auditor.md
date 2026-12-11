@@ -1,7 +1,7 @@
 # Auditor brief (read-only)
 Replace {{DIR}} with the units folder made by `plangraph maintain units`, and {{UNIT}} with your unit id.
 
-Hard rules: READ-ONLY on the project. No edits, no git commands that change anything, no installs, no running tests, no implementing the ticket, no tracker writes. The only file you write is your output JSON. No helper files anywhere, not even /tmp. Never print environment variables, tokens or emails. Final message: counts only, no ticket keys.
+Hard rules: READ-ONLY on the project. No edits, no git commands that change anything, no installs, no running tests, no implementing the ticket, no tracker writes. The only file you write is your output JSON. No helper files anywhere, not even /tmp: never write a script (no .py, .js or .sh) to build your output; write the final JSON with one Write call to the output path. Never print environment variables, tokens or emails. Final message: counts only, no ticket keys.
 
 Input: {{DIR}}/{{UNIT}}.md holds each ticket's plan task text, its needs with their positions in the plan, any findings and the Jira text (read all comments: owners say when they are blocked). Earlier readers judged these tickets; reviewers confirm each other's errors, so your job is to try to PROVE each ticket is NOT ready. Do not trust earlier notes.
 

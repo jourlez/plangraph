@@ -32,8 +32,7 @@ export interface TenantFields { auth?: { mode: AuthMode }; base_url?: string; cl
  * the alias host; `repos` lists the approved repositories (each the SHA-256 hex of the real path of a git common directory), written only by
  * `plangraph setup doctor --fix --alias NAME` after an interactive confirmation; `invalid` is the first bad credentials field (resolution refuses it). */
 export interface AliasEntry extends TenantFields { credentials?: SiteEntry; repos?: string[]; invalid?: string }
-/** `legacyProjects`: the absolute paths of the registry's old `projects` map (no longer read: a repository is bound to Jira only through an approved alias); kept only so a command can say so. */
-export interface ParsedRegistry { reg: Record<string, SiteEntry>; legacyProjects: string[]; aliases: Record<string, AliasEntry>; problems: string[] }
+export interface ParsedRegistry { reg: Record<string, SiteEntry>; aliases: Record<string, AliasEntry>; problems: string[] }
 /** Overrides of the variable names and helper references getCredentials reads (getCredentialsFor binds them to one host). */
 interface CredentialNames { emailVar?: string; tokenVar?: string; opVar?: string; opRef?: string | undefined; service?: string }
 export interface CredentialOptions { env?: Record<string, string | undefined>; exec?: Exec; platform?: string; names?: CredentialNames }

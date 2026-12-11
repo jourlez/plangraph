@@ -60,7 +60,7 @@ export function requirementsOf(reqRows: readonly Row[], links: readonly Row[], v
   }).sort((a, b) => cmp(a.id, b.id));
 }
 
-/** Every extra of a plan directory. `model` is the loaded model when the caller has one (else it is loaded here, for the requirement states). */
+/** Every extra of a graph directory. `model` is the loaded model when the caller has one (else it is loaded here, for the requirement states). */
 export function loadExtras(ctx: StoreCtx, { model }: { model?: Model } = {}): Extras {
   const st = openStore(ctx), rows = (k: Parameters<typeof st.readKind>[0]): Row[] => st.readKind(k, { defaults: false });
   const [linkRows, refRows, xrefRows] = st.readKinds(['link', 'ref', 'xref'], { defaults: false }) as [Row[], Row[], Row[]]; // all three live in the ticket files: parse them once

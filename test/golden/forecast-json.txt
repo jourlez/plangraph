@@ -1,5 +1,5 @@
 $ plangraph forecast --json
-exit: 4
+exit: 0
 --- stdout
-{"v":2,"cmd":"forecast","ok":false,"exit":4,"data":{"lines":["FORECAST [REFUSED n=4] plan 120 pts: no probability: insufficient history"]},"fresh":{"fp":"<FP>","built":"<FP>"},"next":[]}
+{"v":2,"cmd":"forecast","ok":true,"exit":0,"data":{"lines":["FORECAST [LOW-CONFIDENCE n=4] remaining 120 pts, resampled from 4 finished sprints (28 to 36 per sprint, median 32): P50 4 | P85 5 | P95 5 sprints from now (S8 | S9 | S9), model-conditional, not a prediction","range if every coming sprint is as fast as the fastest and as slow as the slowest finished sprint: 3 to 4 sprints from now (S7 to S8)","note: 4 finished sprints give a wide range from resampling with an assumed spread (log-sd 0.30), not a calibrated probability; plangraph record history --write adds finished sprints","planned load 120 per sprint (S5 to S5) against delivered median 32 (4 finished sprints)","warning: the plan asks 275% more per sprint than was delivered; at the delivered pace the open work ends near S8, not S5","scope: growth not modelled (0 measured sprints, 3 needed)","burn-up: needs 2 daily scope snapshots (have 0); each plangraph ingest fetch adds one"]},"fresh":{"fp":"<FP>","built":"<FP>"},"next":[]}
 --- stderr
