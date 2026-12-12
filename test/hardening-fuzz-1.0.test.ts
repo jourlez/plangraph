@@ -33,6 +33,7 @@ before(async () => {
     const r = await run(root, argv, { env });
     assert.ok(r.code === 0, `${argv.join(' ')}: ${r.code} ${r.err.join('|')}`);
   }
+  git(root, 'config', 'gc.auto', '0'); git(root, 'config', 'maintenance.auto', 'false'); // no detached git maintenance may rewrite .git while a case copies this world
   git(root, 'add', '-A'); git(root, 'commit', '-qm', 'documents and plan nodes');
   // an event batch the fixture knows how to read, a run file, a git cache and a trust record
   fs.mkdirSync(path.join(dir, 'cache'), { recursive: true });
