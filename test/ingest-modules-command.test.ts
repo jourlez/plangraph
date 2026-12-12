@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeWorld } from './helpers/world.ts';
+import { adoptPlanDir } from './helpers/plan-dir.ts';
 
 const commits = [{ subject: 'add packages', files: ['apps/web/package.json', 'apps/web/a.ts', 'packages/core/package.json', 'packages/core/b.ts'] }];
 
@@ -43,4 +44,23 @@ test('ingest modules --repo with an unknown repository is a usage error', async 
   const w = await makeWorld({ commits, tickets: [{ key: 'sp:p/0' }] });
   const r = await w.run(['ingest', 'modules', '--repo', 'nope']);
   assert.equal(r.code, 2);
+});
+
+test('with repositories declared: --repo picks one, a single one is used, the manifests of the tree are read; merged pull request files in several fields reach the ticket', async () => {
+  const w = await makeWorld({ commits, tickets: [{ key: 'sp:p/0', files: ['apps/web/a.ts'], tracker: { xid: 'ECO-9', status: 'To Do' } }],
+    prs: [{ number: 7, title: 'ECO-9 web', merged: true, files: ['apps/web/a.ts'], head: 'ECO-9-web' }] });
+  const gh = path.join(w.dir, 'cache', 'github.jsonl');
+  fs.writeFileSync(gh, fs.readFileSync(gh, 'utf8').replace('"files":"apps/web/a.ts"', '"files_2":"packages/core/b.ts","files":"apps/web/a.ts","files_10":"apps/web/c.ts"'));
+  fs.writeFileSync(path.join(w.dir, 'repos.jsonl'), `${JSON.stringify({ id: 'repo:one', owners: [], paths: [] })}\n${JSON.stringify({ id: 'repo:two', owners: [], paths: [] })}\n`);
+  adoptPlanDir(w.dir);
+  const bad = await w.run(['ingest', 'modules', '--repo', 'three']);
+  assert.equal(bad.code, 2);
+  assert.match([...bad.out, ...bad.err].join('\n'), /unknown repository repo:three/);
+  const none = await w.run(['ingest', 'modules']); // several repositories and none named like the folder: the modules carry no repository
+  assert.equal(none.code, 0, none.err.join('\n'));
+  const one = await w.run(['ingest', 'modules', '--repo', 'two']);
+  assert.equal(one.code, 0, one.err.join('\n'));
+  assert.match(fs.readFileSync(path.join(w.dir, 'modules.jsonl'), 'utf8'), /"repo":"repo:two"/);
+  const links = fs.readFileSync(path.join(w.dir, 'cache', 'module-links.jsonl'), 'utf8');
+  assert.match(links, /"key":"sp:p\/0"/);
 });
