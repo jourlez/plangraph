@@ -22,7 +22,7 @@ function project(plan = PLAN) {
   execFileSync('git', ['init', '-q'], { cwd: root });
   fs.mkdirSync(path.join(root, 'docs/superpowers/plans'), { recursive: true });
   fs.writeFileSync(path.join(root, REL), plan);
-  const pg = (args: string[], o: { input?: string; env?: Record<string, string> } = {}) => spawnSync(process.execPath, [BRAIN, ...args], { cwd: root, encoding: 'utf8', input: o.input, env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: DATA, ...o.env } });
+  const pg = (args: string[], o: { input?: string; env?: Record<string, string> } = {}) => spawnSync(process.execPath, [BRAIN, ...args], { cwd: root, encoding: 'utf8', input: o.input, env: { ...process.env, CI: '', PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: DATA, ...o.env } });
   assert.equal(pg(['setup', 'init']).status, 0);
   const r = pg(['ingest', 'plan', REL, '--ledger', 'none']); assert.equal(r.status, 0, r.stdout + r.stderr);
   execFileSync('git', ['add', '-A'], { cwd: root });

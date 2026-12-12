@@ -15,7 +15,7 @@ import { nodePath } from '../lib/store2/layout.ts';
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
-const ENV = { ...process.env, PLANGRAPH_CARD: 'on', PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+const ENV = { ...process.env, CI: '', PLANGRAPH_CARD: 'on', PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 const run = (cwd: string, args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, encoding: 'utf8', env: { ...ENV, CLAUDE_PLUGIN_DATA: path.join(cwd, '.data'), ...env } });
 /** A git repo with `plangraph setup init` run (data, no index). Built once; each call is a copy of it (the copy keeps symlinks as they are), so
  * the case under test starts from the same bytes a fresh `git init` + `setup init` + ticket write gives, without three processes per case. */

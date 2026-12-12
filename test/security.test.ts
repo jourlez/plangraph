@@ -25,7 +25,7 @@ const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_
   // no automatic gc or maintenance in the temp repositories: under load git may pack loose objects in the middle of a test that compares every
   // file of the repository before and after a command (seen once as a missing .git/objects file), which is git's housekeeping, not a write by plangraph
   GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'gc.auto', GIT_CONFIG_VALUE_0: '0', GIT_CONFIG_KEY_1: 'maintenance.auto', GIT_CONFIG_VALUE_1: 'false' };
-const ENV = { ...process.env, PLANGRAPH_CARD: 'on', PLANGRAPH_DIR: '', ...GIT_ENV };
+const ENV = { ...process.env, CI: '', PLANGRAPH_CARD: 'on', PLANGRAPH_DIR: '', ...GIT_ENV };
 const run = (cwd: string, args: string[], env = {}) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, encoding: 'utf8', timeout: 30000, env: { ...ENV, CLAUDE_PLUGIN_DATA: path.join(cwd, '.data'), ...env } });
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, env: ENV, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
 const put = putFile;

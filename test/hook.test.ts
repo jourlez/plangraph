@@ -32,7 +32,7 @@ const sub = (a: string) => a.replace('${CLAUDE_PLUGIN_ROOT}', PLUGIN);
 function world() {
   const dataDir = tmp('hk-data-'), home = tmp('hk-home-'), repo = tmp('hk-repo-');
   git(repo, 'init', '-q', '-b', 'main');
-  const env = { PATH: binDir, HOME: home, CLAUDE_PLUGIN_DATA: dataDir, PLANGRAPH_CARD: 'on', ...GIT_ENV };
+  const env = { PATH: binDir, HOME: home, CLAUDE_PLUGIN_DATA: dataDir, CI: '', PLANGRAPH_CARD: 'on', ...GIT_ENV };
   const run = (e = env) => spawnSync(hook.command, hook.args.map(sub), { cwd: repo, env: e, encoding: 'utf8' });
   const plangraph = (args: string[]) => spawnSync(process.execPath, [path.join(PLUGIN, 'bin/plangraph'), ...args], { cwd: repo, env: { ...process.env, ...env, PATH: `${binDir}:${path.dirname(process.execPath)}` }, encoding: 'utf8' });
   return { dataDir, repo, env, run, plangraph };

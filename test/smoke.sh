@@ -42,7 +42,9 @@ printf '{"key":"T-1","plans":[{"plan":"docs/plan.md","task":"1","fp":""}],"files
 "$BRAIN" status --blockers | grep -q "T-3: verdict BLOCKED" || fail blockers
 "$BRAIN" status --rules | grep -q "solver" || fail rules
 "$BRAIN" maintain card --write >/dev/null && grep -q "3 tickets" .plangraph/CARD.md || fail card
-PLANGRAPH_CARD=auto "$BRAIN" maintain card --if-present | grep -q "3 tickets" || fail "session-start hook command"
+# the injected card ships dark (INJECT_VALIDATED false): `auto` prints nothing, `on` prints it; CI is a kill switch, so unset it here
+env -u CI PLANGRAPH_CARD=on "$BRAIN" maintain card --if-present | grep -q "3 tickets" || fail "session-start hook command"
+[ -z "$(env -u CI PLANGRAPH_CARD=auto "$BRAIN" maintain card --if-present)" ] || fail "the card is dark under auto"
 # the card hook is opt-in: without the option it prints nothing
 [ -z "$(env -u PLANGRAPH_CARD -u CLAUDE_PLUGIN_OPTION_CARD "$BRAIN" maintain card --if-present)" ] || fail "card hook is silent without the option"
 "$BRAIN" check --stale --ref HEAD | grep -q ": 0 of " || fail stale-clean
@@ -103,9 +105,11 @@ printf '[{"item":"T-1","owner":"Ghost","sprint":1}]' > bad.json
 if "$BRAIN" maintain schedule bad.json x >/dev/null 2>&1; then fail "ghost owner accepted"; fi
 # violation is caught: put the consumer before its producer
 printf '[{"item":"T-1","owner":"Ana","sprint":2},{"item":"T-2","owner":"Ben","sprint":2},{"item":"T-3","owner":"Ana","sprint":3}]' > viol.json
-"$BRAIN" maintain schedule viol.json v-old >/dev/null
-{ "$BRAIN" check || true; } | grep -q "strict-rule violations 1" || fail violation-detected
-if "$BRAIN" check >/dev/null 2>&1; then fail "check must exit 1 on a violation"; fi
+# the independent check names the broken rule, and loading such a schedule is refused with exit 4 (nothing is written)
+if "$BRAIN" check --independent viol.json >/dev/null 2>&1; then fail "check --independent must exit 1 on a violation"; fi
+{ "$BRAIN" check --independent viol.json || true; } | grep -q "HANDOFF" || fail violation-detected
+vc=0; vo="$("$BRAIN" maintain schedule viol.json v-old 2>&1)" || vc=$?
+[ "$vc" = 4 ] && printf %s "$vo" | grep -q "refusing to load" || fail "a schedule that breaks a rule must be refused"
 # a corrupt line is reported as file:line and the old index survives a failed build
 cp .plangraph/plangraph.sqlite keep.sqlite
 printf '%s\n' '{"k":"a"' >> .plangraph/meta.jsonl
