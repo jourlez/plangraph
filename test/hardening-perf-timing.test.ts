@@ -17,7 +17,7 @@ import type { Row } from '../lib/planstore.ts';
 const SLOW = process.env.CI_SLOW === '1';
 const skip = SLOW ? false : 'set CI_SLOW=1 to run the timing assertions';
 // milliseconds
-const BOUND = { map: 3300, context: 3300, refreshFast: 3000, refreshNoop: 2200, check: 11000, build: 24000, ingestGit: 8200 }; // medians: map 327, context 325, refresh no-op 220, rebuild 1600, check 1100, build 2400, ingest git 820
+const BOUND = { map: 3300, context: 3300, refreshFast: 8000, refreshNoop: 2200, check: 11000, build: 24000, ingestGit: 8200 }; // refreshFast stays under the SessionStart hook's 10 s timeout with room for a slow shared runner (rebuild 3.0 s seen on one); medians: map 327, context 325, refresh no-op 220, rebuild 1600, check 1100, build 2400, ingest git 820
 
 let root = '', dir = '';
 let repoCleanup: () => void = () => {};
@@ -68,7 +68,7 @@ test('map and context answer within 10x their measured median warm on the large 
   assert.ok(c.med < BOUND.context, `context median ${c.med} ms`);
 });
 
-test('refresh --fast: a no-op on a fresh index, and under 3 s when the index must be rebuilt', { skip }, async () => {
+test('refresh --fast: a no-op on a fresh index, and well inside the 10 s hook timeout (under 8 s) when the index must be rebuilt', { skip }, async () => {
   const noop = await timed(['maintain', 'refresh', '--fast', '--quiet'], 5);
   assert.deepEqual(noop.last.out, []);
   fs.rmSync(path.join(dir, 'plangraph.sqlite'), { force: true }); // a missing index: the rebuild path
