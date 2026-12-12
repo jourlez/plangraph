@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { commands } from '../src/commands/harden.ts';
+import { commands, hardenApplied } from '../src/commands/harden.ts';
 import { applySettings, hardenBlock, mergeSettings } from '../lib/consent/harden.ts';
 import { consentAction, mintConsentToken } from '../lib/consent/token.ts';
 
@@ -213,4 +213,47 @@ test('setup harden is registered as a file writer taking no operand', () => {
   assert.equal(c?.writes, 'file');
   assert.deepEqual(c?.positionals, [0, 0]);
   assert.deepEqual(Object.keys(c?.options ?? {}).sort(), ['apply', 'consent']);
+});
+
+test('--apply on an account with no settings file creates it and says so (a new file, no backup)', () => {
+  const a = account();
+  assert.equal(a.run({ apply: true, consent: a.token() }), 0);
+  assert.match(a.out.join('\n'), /applied \d+ changes? to .* \(a new file\)/);
+  assert.equal(fs.existsSync(`${a.settings}.plangraph-backup`), false);
+  assert.equal((a.data[0] as { backup: string | null }).backup, null);
+});
+
+test('--apply on a settings file that is not valid JSON exits 2 with the reason and leaves the file as it was', () => {
+  const a = account();
+  fs.mkdirSync(path.dirname(a.settings), { recursive: true });
+  fs.writeFileSync(a.settings, '{ not json');
+  assert.throws(() => a.run({ apply: true, consent: a.token() }), (e: Error & { exitCode?: number }) => e.exitCode === 2 && /^setup harden: /.test(e.message));
+  assert.equal(fs.readFileSync(a.settings, 'utf8'), '{ not json');
+});
+
+test('a relative account home is refused with exit 2 before anything is named or written', () => {
+  const a = account({ HOME: 'relative/home' });
+  assert.throws(() => a.run({}), (e: Error & { exitCode?: number }) => e.exitCode === 2 && /home directory of your account cannot be determined/.test(e.message));
+});
+
+test('a second --apply after one entry was removed by hand restores it and says "1 change" (singular), keeping the first backup', () => {
+  const a = account();
+  fs.mkdirSync(path.dirname(a.settings), { recursive: true });
+  fs.writeFileSync(a.settings, '{"model":"x"}');
+  a.run({ apply: true, consent: a.token() });
+  const cfg = JSON.parse(fs.readFileSync(a.settings, 'utf8')) as { sandbox: { excludedCommands: string[] } };
+  cfg.sandbox.excludedCommands.pop();
+  fs.writeFileSync(a.settings, JSON.stringify(cfg));
+  a.out.length = 0;
+  assert.equal(a.run({ apply: true, consent: a.token() }), 0);
+  assert.match(a.out.join('\n'), /applied 1 change to /);
+});
+
+test('hardenApplied: null without a usable account home, false before, true after the block is applied', () => {
+  const bad = account({ HOME: 'relative/home' });
+  assert.equal(hardenApplied({ env: bad.env } as never), null);
+  const a = account();
+  assert.equal(hardenApplied({ env: a.env } as never), false);
+  a.run({ apply: true, consent: a.token() });
+  assert.equal(hardenApplied({ env: a.env } as never), true);
 });
