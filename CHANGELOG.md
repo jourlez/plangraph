@@ -4,6 +4,13 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [2.12.1] - 2026-12-13
+
+### Fixed
+
+- Upgrading a graph written by 2.10.x or earlier: those releases kept the audit stamps (`audited_at`, `fp_*`, `jira_updated`, `jira_status`, `rules`, the fingerprint of each plan entry) inside every ticket and epic node, and 2.12.0 rejected such nodes with `BAD_SCHEMA` and no way to fix them short of editing every file by hand. `plangraph maintain fmt` now moves the stamps into `runs/fingerprints/` and rewrites the nodes without them; a fingerprint row that already exists is never overridden, and a second run changes nothing. `check` names `maintain fmt` as the remedy. Found by running 2.12.0 on a real 1,518-ticket graph (1,573 nodes migrated).
+- Housekeeping: dev tools bumped (biome 2.6.10, knip 6.54.0, lefthook 2.3.2, setup-node 7.2.0, setup-uv 10.4.2), 36 exports that nothing imported are no longer exported, tests no longer depend on a developer's `CI` variable, slow-runner timing bounds and a fixture race fixed.
+
 ## [2.12.0] - 2026-12-10
 
 ### Added

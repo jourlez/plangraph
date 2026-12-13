@@ -8,11 +8,12 @@ import type { CommandMap } from '../registry.ts';
 
 function fmt(ctx: Ctx): number {
   needBrain(ctx);
-  const { rewritten } = fmtStore(ctx.dir);
-  ctx.io.data?.({ rewritten: rewritten.length, files: rewritten.slice(0, 50) }, { next: nextList(rewritten.length ? ['plangraph check'] : []) });
+  const { rewritten, migrated } = fmtStore(ctx.dir, ctx.now());
+  ctx.io.data?.({ rewritten: rewritten.length, migrated, files: rewritten.slice(0, 50) }, { next: nextList(migrated ? ['plangraph maintain build', 'plangraph check'] : rewritten.length ? ['plangraph check'] : []) });
   for (const f of rewritten.slice(0, 20)) ctx.io.out(`rewrote ${oneLine(f, 120)}`);
   if (rewritten.length > 20) ctx.io.out(`... and ${rewritten.length - 20} more`);
-  ctx.io.out(rewritten.length ? `fmt: ${rewritten.length} file${rewritten.length === 1 ? '' : 's'} rewritten` : 'fmt: nothing to rewrite');
+  if (migrated) ctx.io.out(`fmt: ${migrated} node${migrated === 1 ? '' : 's'} migrated: their audit stamps moved to runs/fingerprints/`);
+  ctx.io.out(rewritten.length ? `fmt: ${rewritten.length} file${rewritten.length === 1 ? '' : 's'} rewritten` : migrated ? 'fmt: no other file to rewrite' : 'fmt: nothing to rewrite');
   return 0;
 }
 
