@@ -42,11 +42,12 @@ printf '{"key":"T-1","plans":[{"plan":"docs/plan.md","task":"1","fp":""}],"files
 "$BRAIN" status --blockers | grep -q "T-3: verdict BLOCKED" || fail blockers
 "$BRAIN" status --rules | grep -q "solver" || fail rules
 "$BRAIN" maintain card --write >/dev/null && grep -q "3 tickets" .plangraph/CARD.md || fail card
-# the injected card ships dark (INJECT_VALIDATED false): `auto` prints nothing, `on` prints it; CI is a kill switch, so unset it here
+# the injected card is on under `auto` (INJECT_VALIDATED true): the default prints it, `off` and the CI kill switch print nothing; CI is unset for the first three
 env -u CI PLANGRAPH_CARD=on "$BRAIN" maintain card --if-present | grep -q "3 tickets" || fail "session-start hook command"
-[ -z "$(env -u CI PLANGRAPH_CARD=auto "$BRAIN" maintain card --if-present)" ] || fail "the card is dark under auto"
-# the card hook is opt-in: without the option it prints nothing
-[ -z "$(env -u PLANGRAPH_CARD -u CLAUDE_PLUGIN_OPTION_CARD "$BRAIN" maintain card --if-present)" ] || fail "card hook is silent without the option"
+env -u CI PLANGRAPH_CARD=auto "$BRAIN" maintain card --if-present | grep -q "3 tickets" || fail "the card prints under auto"
+env -u PLANGRAPH_CARD -u CLAUDE_PLUGIN_OPTION_CARD -u CI "$BRAIN" maintain card --if-present | grep -q "3 tickets" || fail "the card prints by default"
+[ -z "$(env -u CI PLANGRAPH_CARD=off "$BRAIN" maintain card --if-present)" ] || fail "card off prints nothing"
+[ -z "$(env CI=true PLANGRAPH_CARD=auto "$BRAIN" maintain card --if-present)" ] || fail "CI is a kill switch"
 "$BRAIN" check --stale --ref HEAD | grep -q ": 0 of " || fail stale-clean
 printf '\n### Task 3: third\n' >> docs/plan.md && sed -i.bak 's/build a$/build a differently/' docs/plan.md && git add -A && git commit -qm change
 "$BRAIN" check --stale --ref HEAD | grep -qE ": [123] of " || fail stale-detects-change

@@ -175,9 +175,9 @@ test('policy: card, prompt hook and auto refresh read the plugin option first, t
   assert.equal(pol({ PLANGRAPH_AUTO_REFRESH: 'on' }).autoRefresh, true);
 });
 
-test('policy: the size rule is 150 leaf tickets and (5 modules or 1 finished sprint); the shipped validation flags are dark', () => {
+test('policy: the size rule is 150 leaf tickets and (5 modules or 1 finished sprint); the shipped validation flags are on (2.13.0)', () => {
   assert.equal(INTENT_MIN_TICKETS, 150);
-  assert.deepEqual(INJECT_VALIDATED, { card: false, intent: false });
+  assert.deepEqual(INJECT_VALIDATED, { card: true, intent: true });
   const ok = (leafTickets: number, modules: number, finishedSprints: number): boolean => intentSizeOk({ leafTickets, modules, finishedSprints });
   assert.deepEqual([ok(149, 9, 9), ok(150, 5, 0), ok(151, 0, 1), ok(150, 4, 0), ok(150, 0, 0), ok(150, 5, 1), ok(150, 6, 0), ok(150, 0, 2)], [false, true, true, false, false, true, true, true]);
 });
@@ -200,6 +200,7 @@ test('policy: mayInject, the whole table', () => {
   assert.equal(mayInject(p('auto', 'auto'), small, 'intent', intentOnly), false, 'auto intent needs the size rule');
   assert.equal(mayInject(p('auto', 'auto'), big, 'intent', intentOnly), true);
   assert.equal(mayInject(p('auto', 'auto'), big, 'intent', cardOnly), false);
-  assert.equal(mayInject(p('auto', 'auto'), big, 'card'), false, 'default: the shipped dark flags');
-  assert.equal(mayInject(p('auto', 'auto'), big, 'intent'), false);
+  assert.equal(mayInject(p('auto', 'auto'), big, 'card'), true, 'default: the shipped flags are on');
+  assert.equal(mayInject(p('auto', 'auto'), big, 'intent'), true);
+  assert.equal(mayInject(p('auto', 'auto'), small, 'intent'), false, 'default intent still needs the size rule');
 });

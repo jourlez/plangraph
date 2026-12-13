@@ -43,5 +43,5 @@ test('setup doctor names a kill switch and a githooks directory in its automatio
   assert.match(off.out.join('\n'), /git hooks are optional and not required; \.githooks exists/);
   const on = await run(w.root, ['setup', 'doctor'], {});
   assert.match(on.out.join('\n'), /^automation: activation on$/m);
-  assert.match(on.out.join('\n'), /^automation: graph 1 tickets, card dark, intent facts too small$/m);
+  assert.match(on.out.join('\n'), /^automation: graph 1 tickets, card validated, intent facts too small$/m);
 });

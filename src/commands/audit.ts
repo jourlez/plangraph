@@ -22,21 +22,28 @@ import type { GitDepsExtra, JiraSnapEntry, StaleOpts } from '../../lib/stale.ts'
 type StaleValues = { ref?: string; jira?: string; full?: boolean };
 
 /** A git failure (bad or unknown ref, not a repository) is a DATA error with the first line of git's message, sanitized. */
-function gitErrors(e: unknown): never {
+function gitErrors(e: unknown, ctx?: Ctx): never {
   if (e instanceof TypeError && /^invalid git ref|^invalid repo path|^ref_heading/.test(e.message)) throw usage(oneLine(e.message, 200));
   if (e && typeof e === 'object' && 'status' in e && 'stderr' in e) {
     const first = String(e.stderr || '').split('\n').find((l) => l.trim()) || 'git failed';
+    if (ctx && noCommitYet(ctx)) throw dataError('this repository has no commit yet, so there is nothing to compare with', 'commit once, or pass --ref REF');
     throw dataError(`git: ${oneLine(first, 200)}`, 'check --ref and that this is a git repository');
   }
   throw e;
 }
 
 // ---- fingerprints: what each verdict was based on, and what changed since ----
+/** True in a git repository whose HEAD names no commit yet (false outside a repository, so that failure keeps its own message). */
+function noCommitYet(ctx: Ctx): boolean {
+  try { ctx.git('rev-parse', '--is-inside-work-tree'); } catch { return false; }
+  try { ctx.git('rev-parse', '--verify', '--quiet', 'HEAD'); return false; } catch { return true; }
+}
+
 async function staleSetup(ctx: Ctx, args: Args<StaleValues>) {
   needBrain(ctx);
   const S = await import('../../lib/stale.ts'), { loadModel } = await import('../../lib/model.ts');
   const cfg = ctx.config(), model = loadModel(ctx.dir, { config: cfg }), v = args.values;
-  let ref: string; try { ref = S.resolveRef(cfg as { default_ref?: unknown }, v.ref); } catch (e) { gitErrors(e); } // config.json's default_ref sits in PlanConfig's index signature: lib/model.ts does not name it (concern)
+  let ref: string; try { ref = S.resolveRef(cfg as { default_ref?: unknown }, v.ref); } catch (e) { gitErrors(e, ctx); } // config.json's default_ref sits in PlanConfig's index signature: lib/model.ts does not name it (concern)
   const jira = (v.jira !== undefined ? await loadJiraSnap(v.jira) : undefined) as Record<string, JiraSnapEntry> | undefined; // every LegacyIssue field fits the looser JiraSnapEntry (the interface only lacks an implicit index signature)
   const [stored, linkRows, xrefRows] = openStore(ctx).readKinds(['requirement', 'link', 'xref'], { defaults: false }) as [Record<string, unknown>[], Record<string, unknown>[], Record<string, unknown>[]]; // one array per kind asked
   // 2.7.0: the specs on disk, not only what the last `ingest requirements` stored: each source spec is re-read and parsed in memory and its text
@@ -82,7 +89,7 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
     ctx.io.outBlock(lines);
     const why = res.stale.length === 0 ? noStampLine(edits) : null; // a text edit that no stamp can be compared with is not an all-clear
     if (why !== null) { lines.push(why); ctx.io.out(why); }
-  } catch (e) { gitErrors(e); }
+  } catch (e) { gitErrors(e, ctx); }
   { // 2.7.1: `ingest requirements` says ID_SCHEME_CHANGED for the ref-less R-<6hex> nodes an older build stored for a document it now reads; `check --stale` says it too, in one line
     const { isOldScheme, sourceStem } = await import('../../lib/ingest/requirements.ts');
     const live = new Set(reqRows.filter((r) => typeof r.ref === 'string' && r.status !== 'dropped' && typeof r.source === 'string').map((r) => sourceStem(r.source as string)));
@@ -134,7 +141,7 @@ async function refsUpdate(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; '
   if (specsChanged.length) return specsChangedLines(ctx, specsChanged); // stamping now would record the old ids: nothing written
   let r: ReturnType<typeof S.refsUpdate>, commit: string;
   const reqsOnly = Boolean(args.values.reqs);
-  try { commit = deps.commit(ref); r = S.refsUpdate(model, model.refs, deps, { ...sopts, commit }, keys.length ? keys : null, reqsOnly); } catch (e) { gitErrors(e); }
+  try { commit = deps.commit(ref); r = S.refsUpdate(model, model.refs, deps, { ...sopts, commit }, keys.length ? keys : null, reqsOnly); } catch (e) { gitErrors(e, ctx); }
   if (reqsOnly) { // the requirement baseline alone: audit freshness untouched, an existing stamp never overwritten
     if (r.stamped.length) openStore(ctx).writeKind('ref', r.rows, { precheck: true });
     const had = (model.refs ?? []).filter((x) => (x as { fp_reqs?: unknown }).fp_reqs !== undefined).length;
@@ -250,7 +257,7 @@ async function bundler(ctx: Ctx, args: Args<{ ref?: string; text?: string }>): P
   const { compileHeading } = await import('../../lib/gitsafe.ts'), { planSection, DEFAULT_HEADING } = await import('../../lib/stale.ts');
   const d = ctx.db(), heading = (ctx.config().ref_heading || DEFAULT_HEADING) as string, textDir = args.values.text; // config text: compileHeading below refuses a non-string
   let ref: string;
-  try { ref = checkRef(args.values.ref ?? 'HEAD'); compileHeading(heading); } catch (e) { gitErrors(e); }
+  try { ref = checkRef(args.values.ref ?? 'HEAD'); compileHeading(heading); } catch (e) { gitErrors(e, ctx); }
   const shownRef = oneLine(ref, 200), w = (x: unknown, n = 60) => oneLine(x, n);
   return (key: string) => {
     const k = oneLine(key, 120); // keys can come from data (units --stale): one sanitized line in every header
@@ -309,7 +316,7 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
       const res = S.computeStale(model, model.refs, deps, sopts);
       const done = new Set(jira ? Object.keys(jira).filter((k) => (jira[k] as JiraSnapEntry).status === 'Done') : []); // k comes from Object.keys(jira)
       keys = S.staleKeys(res, done).sort();
-    } catch (e) { gitErrors(e); }
+    } catch (e) { gitErrors(e, ctx); }
     const why = keys.length === 0 ? noStampLine(edits) : null;
     if (why !== null) { ctx.io.out(why); return 1; } // not "0 tickets -> 0 units": the question could not be answered (nothing written)
     if (v['open-producers']) { // keep the tickets with at least one producer that is not done (doneIn: the one definition of done); a producer outside the plan never blocks (as blockersOf)

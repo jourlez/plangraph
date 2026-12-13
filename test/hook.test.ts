@@ -154,7 +154,7 @@ test('card is off: CLAUDE_PLUGIN_OPTION_CARD=off and PLANGRAPH_CARD=off silence 
   const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
   for (const key of ['CLAUDE_PLUGIN_OPTION_CARD', 'PLANGRAPH_CARD']) {
     const r = ok(w.run({ ...w.env, PLANGRAPH_CARD: '', [key]: 'off' })); assert.equal(r.stdout, '');
-    assert.equal(ok(w.run({ ...w.env, PLANGRAPH_CARD: '', [key]: 'auto' })).stdout, '', 'auto stays dark until INJECT_VALIDATED.card is true');
+    assert.ok(ok(w.run({ ...w.env, PLANGRAPH_CARD: '', [key]: 'auto' })).stdout.length > 0, 'auto prints the card (INJECT_VALIDATED.card is true)');
     assert.ok(ok(w.run({ ...w.env, PLANGRAPH_CARD: '', [key]: 'on' })).stdout.length > 0);
   }
   assert.ok(ok(w.run({ ...w.env, PLANGRAPH_CARD: 'on' })).stdout.length > 0, 'on is accepted too');
@@ -233,12 +233,12 @@ test('prompt_hook: off, unset (auto, tiny graph) and a kill switch print nothing
   assert.equal(fs.existsSync(cache), true, 'on: the CLI was loaded');
 });
 
-test('card: unset, empty, unknown, auto and off print nothing (auto is dark); off stops before the CLI loads; on prints', () => {
+test('card: unset, empty, unknown and auto print the card (auto is on); off prints nothing and stops before the CLI loads; on prints', () => {
   const w = world(); ok(w.plangraph(['setup', 'init'])); ok(w.plangraph(['maintain', 'build']));
   const { PLANGRAPH_CARD: _c, ...rest } = w.env, unset = rest as typeof w.env;
   const cache = path.join(w.dataDir, 'compile-cache');
   fs.rmSync(cache, { recursive: true, force: true });
   const off = ok(w.run({ ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'off' } as typeof w.env)); assert.equal(off.stdout, ''); assert.equal(fs.existsSync(cache), false, 'the CLI was not loaded (no compile cache made)');
-  for (const e of [unset, { ...unset, PLANGRAPH_CARD: '' }, { ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'yes' }, { ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'auto' }] as Array<typeof w.env>) assert.equal(ok(w.run(e)).stdout, '', 'dark while INJECT_VALIDATED.card is false');
+  for (const e of [unset, { ...unset, PLANGRAPH_CARD: '' }, { ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'yes' }, { ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'auto' }] as Array<typeof w.env>) assert.ok(ok(w.run(e)).stdout.length > 0, 'auto is the default and the card is on (INJECT_VALIDATED.card is true)');
   assert.ok(ok(w.run({ ...unset, CLAUDE_PLUGIN_OPTION_CARD: 'on' } as typeof w.env)).stdout.length > 0);
 });

@@ -19,9 +19,10 @@ test('card on: exactly one JSON line with additionalContext within 250 tokens an
   assert.ok(!lines[0]?.includes('<'), 'no raw angle bracket');
 });
 
-test('auto is dark, off and kill switches print nothing; no graph directory and an unknown event are silent with --if-present', async () => {
+test('auto prints the card; off and kill switches print nothing; no graph directory and an unknown event are silent with --if-present', async () => {
   const w = world(); await run(w.root, ['maintain', 'build']);
-  for (const env of [{ PLANGRAPH_CARD: 'auto' }, { PLANGRAPH_CARD: 'off' }, { CLAUDE_PLUGIN_OPTION_CARD: 'off' }, { PLANGRAPH_AUTO: 'off' }]) assert.deepEqual((await run(w.root, CARD, { env })).out.filter(Boolean), [], JSON.stringify(env));
+  assert.equal((await run(w.root, CARD, { env: { PLANGRAPH_CARD: 'auto' } })).out.filter(Boolean).length, 1, 'auto prints the card once');
+  for (const env of [{ PLANGRAPH_CARD: 'off' }, { CLAUDE_PLUGIN_OPTION_CARD: 'off' }, { PLANGRAPH_AUTO: 'off' }]) assert.deepEqual((await run(w.root, CARD, { env })).out.filter(Boolean), [], JSON.stringify(env));
   const empty = tmp(); git(empty, 'init', '-q');
   const none = await run(empty, CARD); assert.deepEqual([none.code, none.out.filter(Boolean)], [0, []]);
   const bogus = await run(w.root, ['maintain', 'card', '--if-present', '--hook-json', 'Bogus']); assert.deepEqual([bogus.code, bogus.out.filter(Boolean)], [0, []]);

@@ -16,15 +16,16 @@ const baseEnv = (data: string, extra: Record<string, string> = {}): NodeJS.Proce
 const fire = (event: string, repo: string, env: NodeJS.ProcessEnv, input: object): Array<{ stdout: string; stderr: string; status: number | null }> =>
   (hooks[event] ?? []).flatMap((g) => g.hooks).map((h) => { const r = spawnSync('node', h.args.map((a) => a.replace('${CLAUDE_PLUGIN_ROOT}', ROOT)), { cwd: repo, env, input: JSON.stringify(input), encoding: 'utf8' }); return { stdout: r.stdout, stderr: r.stderr, status: r.status }; });
 
-test('install, open, ask, commit with plain git: a local graph appears, stays hidden, nothing is injected while dark, and the index follows plain git', () => {
+test('install, open, ask, commit with plain git: a local graph appears and stays hidden, the bootstrap says so once, no intent facts below the size rule, and the index follows plain git', () => {
   const repo = wsRepo(), data = tmp(), env = baseEnv(data);
   const tracked = snapshot(repo);
   const start = fire('SessionStart', repo, env, { hook_event_name: 'SessionStart', source: 'startup', session_id: 's1' });
-  for (const r of start) assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], 'the card has no graph yet; the bootstrap is silent while the card is dark');
+  for (const r of start) assert.deepEqual([r.status, r.stderr], [0, ''], 'the hooks succeed and print nothing on stderr');
+  assert.deepEqual(start.map((r) => r.stdout).filter(Boolean).map((o) => (JSON.parse(o) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext.replace(/\d+ modules?/, 'N modules')), ['plangraph: built a local graph in .plangraph (ignored by git), N modules; to keep the graph in git, ask to adopt plangraph here'], 'the card has no graph yet; the bootstrap announces the local graph once');
   assert.ok(fs.existsSync(path.join(repo, '.plangraph', 'modules.jsonl')), 'the async bootstrap built the local graph');
   assert.equal(git(repo, 'status', '--porcelain'), ''); assert.deepEqual(snapshot(repo), tracked);
   const ask = fire('UserPromptSubmit', repo, env, { hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'how long until we are done' });
-  for (const r of ask) assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], 'no intent facts without the size rule and a validated constant');
+  for (const r of ask) assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], 'no intent facts below the size rule');
   const fp = fs.readFileSync(path.join(repo, '.plangraph', 'cache', 'refresh.fp'), 'utf8');
   fs.writeFileSync(path.join(repo, 'later.txt'), 'x'); git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'plain git');
   fire('UserPromptSubmit', repo, env, { hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'hello' });

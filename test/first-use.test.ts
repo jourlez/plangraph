@@ -108,7 +108,7 @@ test('every unsafe or hostile shape stays silent with exit 0 (hook and hook --re
 
 test('card off silences the nudge too', () => {
   const d = repo(); silent(run(d, HOOK, { PLANGRAPH_CARD: 'off' }), 'PLANGRAPH_CARD=off'); silent(run(d, HOOK, { PLANGRAPH_CARD: '', CLAUDE_PLUGIN_OPTION_CARD: 'off' }), 'option off');
-  silent(run(d, HOOK, { PLANGRAPH_CARD: '' }), 'option unset: the card hook is opt-in, so the nudge is silent too');
+  const unset = run(d, HOOK, { PLANGRAPH_CARD: '' }); assert.deepEqual([unset.status, unset.stdout, unset.stderr], [0, NO_INDEX, ''], 'option unset: the card is on by default, so the nudge prints');
 });
 
 test('the no-index nudge never prints a committed directory name that is not a plain safe name', () => {

@@ -4,6 +4,16 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-13
+
+### Changed
+
+- The session card and the intent facts are injected under `auto` (`INJECT_VALIDATED` is `{ card: true, intent: true }`). Before, they were built but never shown. The card is injected once per session for every graph; the intent facts only on a graph above the size rule (150 tickets, and 5 modules or one finished sprint). The plugin options `card` and `prompt_hook` set to `off`, `PLANGRAPH_AUTO=off`, `CI`, `activation: off` and the user file `~/.config/plangraph/auto` still turn them off. The paid benchmark was not run, so the benefit is not measured (docs/AUTOMATION.md).
+
+### Fixed
+
+- `check --stale`, `record fingerprints` and the other commands that compare with `HEAD` say "this repository has no commit yet, so there is nothing to compare with" (hint: commit once, or pass `--ref REF`) in a repository without a commit, instead of git's own `Needed a single revision`.
+
 ## [2.12.2] - 2026-12-13
 
 ### Added

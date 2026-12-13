@@ -4,7 +4,7 @@
 
 plangraph is a Claude Code plugin that keeps a project's plan as a small graph in git: requirements, decisions, tasks and tickets, people, repositories and history, as one small text file per node. It takes over an existing repository (`plangraph setup takeover`) or starts from one plan document, answers plan questions with one local command that prints a few lines ("can this start?", "who owns this?", "what breaks if it moves to Ben?"), generates documents from the graph, and checks every answer against two exact rules (a handoff rule and a capacity rule). It never calls a model and never writes to Jira, GitHub or Confluence.
 
-Status: 2.12.2: fifteen commands, seven read-only MCP tools, five skills, spec traceability (`ingest trace`) and document reconciliation: registers, decisions-made lists, errata, rules, requirement history and reviewer verdicts (`ingest registers|errata|rules|history-reqs`, `record verdict`, `status --verdicts`). Evidence is a citation check, and verdicts come from reviewers outside the tool. What was verified, and what was not, is listed in [docs/LAUNCH.md](docs/LAUNCH.md) and in [Known limits](#known-limits-and-roadmap). No token or accuracy benefit has been measured (see [Measured results](#measured-results)); nothing here claims one.
+Status: 2.13.0: fifteen commands, seven read-only MCP tools, five skills, spec traceability (`ingest trace`) and document reconciliation: registers, decisions-made lists, errata, rules, requirement history and reviewer verdicts (`ingest registers|errata|rules|history-reqs`, `record verdict`, `status --verdicts`). Evidence is a citation check, and verdicts come from reviewers outside the tool. What was verified, and what was not, is listed in [docs/LAUNCH.md](docs/LAUNCH.md) and in [Known limits](#known-limits-and-roadmap). No token or accuracy benefit has been measured (see [Measured results](#measured-results)); nothing here claims one.
 
 ## Contents
 
@@ -47,7 +47,7 @@ What it does:
 - Lists only the readiness verdicts whose inputs changed (plan text, files, Jira, links, producers), so a re-audit covers what changed and nothing else (`plangraph check --stale`).
 - Tracks product modules and progress: `plangraph ingest modules` derives modules from manifests, CODEOWNERS and directories; `plangraph status --modules` prints percent done per module, `plangraph status --module ID` one module's brief, `plangraph status --portfolio` one line per project, `plangraph forecast --by module` the finish range per module (the project finish is the slowest module), `plangraph check --drift --code` the tracker's done count against merged code, and `plangraph docs build --auto` and `plangraph docs check --ci` keep the `modules.md`, `progress.md` and `scope-changes.md` documents live. `status --modules` counts a ticket as mapped at any confidence; `ingest modules` counts medium confidence or better.
 - Install is the only setup. A local graph is created in a git-excluded directory at first open and refreshed by fingerprint. The kill switches are `PLANGRAPH_AUTO=off`, `~/.config/plangraph/auto`, a `.plangraph-off` file, the options `activation`, `auto_refresh`, `card` and `prompt_hook` set to `off`, and `CI`; [docs/AUTOMATION.md](docs/AUTOMATION.md) lists them and how to undo the local graph. Nothing is injected into prompts until injection is validated.
-- Offers three opt-in injections, all off by default: a short plan card at session start, a prompt hook that adds owner and blockers of a ticket you name, and a read-only MCP server. The skills and the `plangraph` command need none of them.
+- Injects, by default, a short plan card once per session and, on a graph above the size rule, owner and blockers of a ticket you name in a prompt; a read-only MCP server is opt-in. Each turns off with its option, and the skills and the `plangraph` command need none of them.
 
 What it deliberately does not do (decision record: [docs/REUSE.md](docs/REUSE.md)):
 
@@ -126,16 +126,16 @@ claude plugin marketplace remove plangraph-marketplace
 
 To remove what the plugin added to a repository, run `plangraph setup uninstall` first: it removes the `.githooks/` scripts it wrote (if you did not edit them) and the `.gitignore` lines it added, and, after you confirm with `--yes` or a typed `y`, the local cache and the index. It never deletes `nodes/`, `events/`, `runs/`, `schedules/`, `config.json` or `format.json`; delete the graph directory yourself if you want the plan gone. To remove one person's data from the plan and its history, see [docs/ERASURE.md](docs/ERASURE.md).
 
-### Turning the card, the prompt hook and the MCP server on
+### Turning the card, the prompt hook and the MCP server on or off
 
-No token or accuracy benefit has been measured; the default injections were measured and found not to help on a small plan (see [Measured results](#measured-results)). So all three are off by default. The skills and the `plangraph` command (`plangraph status`, `plangraph ticket`) work without them.
+No token or accuracy benefit has been measured; the one measurement, on a small plan, found the injections did not help (see [Measured results](#measured-results)). The card and the prompt hook are on by default since 2.13.0 by the owner's decision, and the prompt hook keeps its size rule; the MCP server is off by default. The skills and the `plangraph` command (`plangraph status`, `plangraph ticket`) work without them.
 
 The plugin declares three options:
 
 | Option | Values | Default | What `on` does |
 |---|---|---|---|
-| `card` | `auto`, `off` | `off` | `auto` injects the short plan card at session start (and runs the quiet refresh) |
-| `prompt_hook` | `on`, `off` | `off` | `on` adds owner and blockers of a ticket named in your prompt (UserPromptSubmit). The hook stays registered; with the option off it exits silently at once |
+| `card` | `auto`, `on`, `off` | `auto` | `auto` injects the short plan card at session start (and runs the quiet refresh) |
+| `prompt_hook` | `auto`, `on`, `off` | `auto` | `auto` adds them above the size rule, `on` always: owner and blockers of a ticket named in your prompt (UserPromptSubmit). The hook stays registered; with the option off it exits silently at once |
 | `mcp` | `on`, `off` | `off` | `on` starts the read-only MCP server |
 
 - Inside Claude Code: `/plugin configure plangraph@plangraph-marketplace`.

@@ -30,7 +30,7 @@ test('hooksPath set or not prints the same line; a refresh 3 minutes ago is show
   const at = path.join(w.dir, 'cache', 'refresh.at'); fs.mkdirSync(path.dirname(at), { recursive: true });
   fs.writeFileSync(at, `${new Date(1795305600 * 1000 - 180_000).toISOString().slice(0, 19)}Z\n`);
   const t = auto((await run(w.root, ['setup', 'doctor'])).out).join('\n');
-  assert.match(t, /last refresh 3 minutes ago/); assert.match(t, /live documents: 11 built, 0 stale/); assert.match(t, /graph 6 tickets, card dark, intent facts too small/);
+  assert.match(t, /last refresh 3 minutes ago/); assert.match(t, /live documents: 11 built, 0 stale/); assert.match(t, /graph 6 tickets, card validated, intent facts too small/);
 });
 
 test('a 2 MiB or invalid settings file is ignored without an error; no settings value other than fixed words is printed', async () => {

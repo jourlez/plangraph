@@ -76,18 +76,18 @@ test('live documents: none built yet, then the built count, then the stale count
   assert.ok(stale && Number(stale[1]) >= 1 && Number(stale[1]) < 11, 'some, not all, documents are stale');
 });
 
-test('the graph line: tickets, the card flag, and intent facts too small / dark by the 150-ticket and (5 modules or 1 finished sprint) rule', async () => {
+test('the graph line: tickets, the card flag, and intent facts too small / validated by the 150-ticket and (5 modules or 1 finished sprint) rule', async () => {
   const progress = (dir: string, modules: number, finished: number): void => put(path.join(dir, 'cache', 'card-progress.json'), JSON.stringify({ fp: 'x', modules, finished }));
   const graph = async (root: string): Promise<string> => (await lines(root, { HOME: tmp() })).find((l) => l.startsWith('automation: graph')) as string;
   const small = await built(); progress(small.dir, 9, 9);
-  assert.equal(await graph(small.root), 'automation: graph 6 tickets, card dark, intent facts too small');
+  assert.equal(await graph(small.root), 'automation: graph 6 tickets, card validated, intent facts too small');
   const b149 = bigWorld(149); assert.equal((await run(b149.root, ['maintain', 'build'])).code, 0); progress(b149.dir, 9, 9);
-  assert.equal(await graph(b149.root), 'automation: graph 149 tickets, card dark, intent facts too small', '149 tickets');
+  assert.equal(await graph(b149.root), 'automation: graph 149 tickets, card validated, intent facts too small', '149 tickets');
   const big = bigWorld(150); assert.equal((await run(big.root, ['maintain', 'build'])).code, 0);
-  assert.equal(await graph(big.root), 'automation: graph 150 tickets, card dark, intent facts too small', 'no progress numbers');
-  progress(big.dir, 4, 0); assert.equal(await graph(big.root), 'automation: graph 150 tickets, card dark, intent facts too small', '4 modules, none finished');
-  progress(big.dir, 5, 0); assert.equal(await graph(big.root), 'automation: graph 150 tickets, card dark, intent facts dark', '5 modules');
-  progress(big.dir, 0, 1); assert.equal(await graph(big.root), 'automation: graph 150 tickets, card dark, intent facts dark', 'one finished sprint');
+  assert.equal(await graph(big.root), 'automation: graph 150 tickets, card validated, intent facts too small', 'no progress numbers');
+  progress(big.dir, 4, 0); assert.equal(await graph(big.root), 'automation: graph 150 tickets, card validated, intent facts too small', '4 modules, none finished');
+  progress(big.dir, 5, 0); assert.equal(await graph(big.root), 'automation: graph 150 tickets, card validated, intent facts validated', '5 modules');
+  progress(big.dir, 0, 1); assert.equal(await graph(big.root), 'automation: graph 150 tickets, card validated, intent facts validated', 'one finished sprint');
 });
 
 test('the bootstrap line: only a string that starts with a date, shown as the date', async () => {

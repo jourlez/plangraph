@@ -13,6 +13,6 @@ automation: refresh is fingerprint-driven (session start, prompts, git commands 
 automation: last refresh never
 automation: activation on
 automation: live documents: none built yet
-automation: graph 40 tickets, card dark, intent facts too small
+automation: graph 40 tickets, card validated, intent facts too small
 automation: status line not used (the VS Code extension does not render it)
 --- stderr

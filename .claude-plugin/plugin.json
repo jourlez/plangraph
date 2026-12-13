@@ -1,6 +1,6 @@
 {
   "name": "plangraph",
-  "version": "2.12.2",
+  "version": "2.13.0",
   "description": "A small knowledge graph for planning with Claude Code: tickets, dependency links, readiness verdicts with evidence fingerprints, schedules, and learnings. Text in git, a cheap query CLI, no model calls.",
   "author": { "name": "jourlez" },
   "keywords": ["planning", "jira", "knowledge-graph", "memory", "scheduling"],
@@ -15,7 +15,7 @@
     "card": {
       "type": "string",
       "title": "Session-start card",
-      "description": "auto (default): inject the short plan card once per session for any project with a graph, once its measurement allows it; on: always; off: never. The plangraph command and skills work either way.",
+      "description": "auto (default): inject the short plan card once per session for any project with a graph; on: always; off: never. The plangraph command and skills work either way.",
       "options": ["auto", "on", "off"],
       "default": "auto"
     },

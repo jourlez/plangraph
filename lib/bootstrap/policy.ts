@@ -1,14 +1,14 @@
 // lib/bootstrap/policy.ts: what the automation may do, decided from the plugin options, the environment and one user file; pure except the injected reader.
 // Two kinds of automation: invisible (local index, refresh, documents) is on unless killed; injected context (card, intent facts) is model-visible, so it is
-// dark (INJECT_VALIDATED false) until a measurement says otherwise. An unset, empty or unknown option value is the manifest default (.claude-plugin/plugin.json),
+// on under `auto` since 2.13.0 by the owner's decision (INJECT_VALIDATED true); the options `off` and the kill switches below turn it off. An unset, empty or unknown option value is the manifest default (.claude-plugin/plugin.json),
 // so a `--plugin-dir` run, an old Claude Code and the eval harness behave like an installed plugin. A repository can never turn anything on.
 export interface Policy { activation: boolean; card: 'auto' | 'on' | 'off'; promptHook: 'auto' | 'on' | 'off'; autoRefresh: boolean; killedBy: string | null }
 interface Metrics { hasGraph: boolean; leafTickets: number; modules: number; finishedSprints: number }
 
 /** The only size constant: below it the graph file reads in one call and the benchmark ruling measured every injection as useless or harmful. Calibrated in Task 12b. */
 export const INTENT_MIN_TICKETS = 150;
-/** Shipped dark: behaviour equals the measured harmless configuration until Task 12b sets each to true. */
-export const INJECT_VALIDATED: Readonly<{ card: boolean; intent: boolean }> = { card: false, intent: false };
+/** Shipped on since 2.13.0 (owner decision; the paid benchmark of docs/BENCHMARK.md is not run). `auto` injects the card for every graph and the intent facts above INTENT_MIN_TICKETS; `off` and every kill switch still win. */
+export const INJECT_VALIDATED: Readonly<{ card: boolean; intent: boolean }> = { card: true, intent: true };
 
 type Env = Record<string, string | undefined>;
 const word = (vals: Array<string | undefined>, ok: readonly string[], dflt: string): string => {

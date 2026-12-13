@@ -26,9 +26,9 @@ test('a workspace repository gets a local graph: 2 modules, one exclude block, a
 });
 
 test('the SessionStart announcement is printed only when the card may inject (card on), and says how to adopt', async () => {
-  const dark = await run(wsRepo(), BOOT, { env: { PLANGRAPH_CARD: 'auto' } });
-  assert.deepEqual(dark.out.filter(Boolean), [], 'dark: nothing reaches Claude');
-  const lit = await run(wsRepo(), BOOT);
+  const off = await run(wsRepo(), BOOT, { env: { PLANGRAPH_CARD: 'off' } });
+  assert.deepEqual(off.out.filter(Boolean), [], 'card off: nothing reaches Claude');
+  const lit = await run(wsRepo(), BOOT, { env: { PLANGRAPH_CARD: 'auto' } });
   const o = JSON.parse(lit.out.filter(Boolean)[0] as string) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } };
   assert.equal(o.hookSpecificOutput.hookEventName, 'SessionStart');
   assert.match(o.hookSpecificOutput.additionalContext, /^plangraph: built a local graph in \.plangraph \(ignored by git\), 2 modules; to keep the graph in git, ask to adopt plangraph here$/);

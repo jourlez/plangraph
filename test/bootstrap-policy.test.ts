@@ -35,10 +35,11 @@ test('intentSizeOk: 150 tickets and either 5 modules or a finished sprint', () =
   assert.equal(intentSizeOk({ leafTickets: 150, modules: 1, finishedSprints: 1 }), true);
 });
 
-test('shipped dark: auto injects nothing on any graph; card on injects on any graph with one; prompt_hook on injects intent without a size test', () => {
-  assert.deepEqual(INJECT_VALIDATED, { card: false, intent: false });
+test('shipped on (2.13.0): auto injects the card on any graph and the intent facts only above the size rule; card on and prompt_hook on need no size test', () => {
+  assert.deepEqual(INJECT_VALIDATED, { card: true, intent: true });
   const auto = policyOf({}, none), cardOn = policyOf({ PLANGRAPH_CARD: 'on' }, none), hookOn = policyOf({ PLANGRAPH_PROMPT_HOOK: 'on' }, none);
-  for (const n of [3, 30, 1500]) { assert.equal(mayInject(auto, graph(n), 'card'), false); assert.equal(mayInject(auto, graph(n), 'intent'), false); }
+  for (const n of [3, 30, 1500]) assert.equal(mayInject(auto, graph(n), 'card'), true);
+  for (const [n, want] of [[3, false], [30, false], [1500, true]] as const) assert.equal(mayInject(auto, graph(n), 'intent'), want);
   for (const n of [3, 30, 1500]) assert.equal(mayInject(cardOn, graph(n), 'card'), true);
   assert.equal(mayInject(cardOn, { ...graph(30), hasGraph: false }, 'card'), false);
   assert.equal(mayInject(hookOn, graph(30, 0, 0), 'intent'), true);
