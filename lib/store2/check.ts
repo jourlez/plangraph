@@ -12,7 +12,7 @@ import { checkBatches } from './check-batches.ts';
 import { VOLATILE_REF, VOLATILE_TICKET } from './fingerprints.ts';
 import type { Node } from './pg.ts';
 
-export type ViolationCode = 'ID_MISMATCH' | 'DUPLICATE_ID' | 'CASE_COLLISION' | 'NOT_CANONICAL' | 'DANGLING_LINK' | 'BAD_SCHEMA' | 'CONFLICT_MARKERS' | 'BAD_LINE' | 'UNSORTED_BATCH' | 'SYMLINK' | 'OVERSIZE' | 'MISSING_CURRENT';
+type ViolationCode = 'ID_MISMATCH' | 'DUPLICATE_ID' | 'CASE_COLLISION' | 'NOT_CANONICAL' | 'DANGLING_LINK' | 'BAD_SCHEMA' | 'CONFLICT_MARKERS' | 'BAD_LINE' | 'UNSORTED_BATCH' | 'SYMLINK' | 'OVERSIZE' | 'MISSING_CURRENT';
 export interface StoreViolation { code: ViolationCode; path: string; line: number; fix: string }
 
 const FIXES: Readonly<Record<string, string>> = {

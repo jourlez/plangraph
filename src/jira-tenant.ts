@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { AUTH_MODES, JiraError, dcHostsFromEnv, getCredentialsFor, isAuthMode, parseSiteRegistry, siteHostsFromEnv, validateBase } from '../lib/jira.ts';
 import type { AliasEntry, AuthMode, Exec, JiraCredentials, TenantFields, SiteEntry } from '../lib/jira.ts';
-import { ALIAS_RE, isAliasName, isEnvName, withAliasEntry } from '../lib/jira/registry.ts';
+import { ALIAS_RE, isAliasName, withAliasEntry } from '../lib/jira/registry.ts';
 import { gitCommonDir } from '../lib/gitsafe.ts';
 import { writeAtomicSafe } from '../lib/fsafe.ts';
 import { canonicalTarget, configRoot, isSiteProof, userConfigDir } from '../lib/fetch/trust.ts';
@@ -132,7 +132,7 @@ export function repoKey(root: string): string | null {
   return k;
 }
 /** The alias a committed config names: null when it names none. @throws JiraError bad_input (exit 2) when `tenant` is present and not an alias name (ALIAS_RE, no Object.prototype member): never looked up. */
-export function aliasNamed(committed: JiraSettings): string | null {
+function aliasNamed(committed: JiraSettings): string | null {
   const t: unknown = committed.tenant;
   if (t === undefined) return null;
   if (!isAliasName(t)) throw new JiraError('bad_input', `jira.tenant must be an alias name (ALIAS_RE ${ALIAS_RE.source}) that names an entry of "aliases" in your jira-sites.json, never a host; see docs/JIRA.md (Keep the tenant out of the repository, portably)`);
@@ -180,7 +180,7 @@ export function prepareAliasEntry(name: string, entry: AliasEntry, root: string,
   return { file, text };
 }
 
-export { AUTH_MODES, ALIAS_RE, isAliasName, isEnvName };
+export { isAliasName };
 
 // committed is untrusted at runtime: its auth.mode is checked here, before any credential helper runs (makeClient checks it again).
 /**

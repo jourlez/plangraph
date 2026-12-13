@@ -22,7 +22,7 @@ export function usablePattern(p: unknown, groups = 0): p is string {
 }
 
 /** The words as a safe alternation source: each is matched literally, case-insensitively with the flag `i`, a space matches any whitespace, a vowel matches its accented form. */
-export function wordsAlternation(words: readonly string[], fold: boolean): string {
+function wordsAlternation(words: readonly string[], fold: boolean): string {
   const cls: Record<string, string> = { a: '[aáàâä]', e: '[eéèêë]', i: '[iíìîï]', o: '[oóòôö]', u: '[uúùûü]' };
   return words.map((w) => w.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().split(/\s+/).map((t) => [...t].map((c) => (fold && cls[c] ? cls[c] : c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'))).join('')).join('\\s+')).join('|');
 }
@@ -45,10 +45,10 @@ function section(cfg: unknown, name: string): { sec: Record<string, unknown>; ba
 const BASE_DECISION_ID = '(?:D|DEC|ADR)-?\\d+';
 /** The default decision id: anything the criteria id pattern (config `requirements.id_pattern`, default CA or AC ids) accepts is not a decision id. */
 const defaultDecisionId = (criteria: string): string => `(?!(?:${criteria})(?![A-Za-z0-9_]))${BASE_DECISION_ID}`;
-export const DEFAULT_DECISION_ID = defaultDecisionId(DEFAULT_CRITERIA.idPattern);
+const DEFAULT_DECISION_ID = defaultDecisionId(DEFAULT_CRITERIA.idPattern);
 /** A bullet whose first token links `path#fragment`: a plain index of `[text](file.md)` links is not an entry. */
-export const DEFAULT_DECISION_ENTRY = '^[-*+]\\s+\\[[^\\]]+\\]\\(([^)\\s#]{1,300}#[^)\\s]{1,200})\\)';
-export const DEFAULT_ANSWER_MARKER: readonly string[] = ['Decisión tomada', 'Decision made', 'Decided'];
+const DEFAULT_DECISION_ENTRY = '^[-*+]\\s+\\[[^\\]]+\\]\\(([^)\\s#]{1,300}#[^)\\s]{1,200})\\)';
+const DEFAULT_ANSWER_MARKER: readonly string[] = ['Decisión tomada', 'Decision made', 'Decided'];
 
 export interface DecisionFormat {
   /** The id pattern source. */
@@ -67,7 +67,7 @@ export interface DecisionFormat {
   inText: RegExp;
 }
 
-export function buildDecisionFormat(idSrc: string, entrySrc: string, words: readonly string[]): DecisionFormat {
+function buildDecisionFormat(idSrc: string, entrySrc: string, words: readonly string[]): DecisionFormat {
   return {
     idSrc,
     id: new RegExp(`^(?:${idSrc})$`, 'u'),
@@ -103,8 +103,8 @@ export function readHistoryIds(cfg: unknown): { re: RegExp; tickets: boolean; ba
 }
 
 // ---- errata ----
-export const DEFAULT_ERRATA_ID = 'E\\d+';
-export const DEFAULT_ERRATA_COLUMNS = { where: ['where', 'donde', 'ubicacion', 'lugar'], wrong: ['wrong', 'incorrect', 'error', 'equivoc'], correct: ['correct', 'corrig'] } as const;
+const DEFAULT_ERRATA_ID = 'E\\d+';
+const DEFAULT_ERRATA_COLUMNS = { where: ['where', 'donde', 'ubicacion', 'lugar'], wrong: ['wrong', 'incorrect', 'error', 'equivoc'], correct: ['correct', 'corrig'] } as const;
 export interface ErrataFormat { idSrc: string; id: RegExp; where: RegExp; wrong: RegExp; correct: RegExp }
 const plain = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const colRe = (words: readonly string[]): RegExp => new RegExp(words.map((w) => plain(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'));

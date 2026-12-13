@@ -21,7 +21,7 @@ import { blockedRow, closedSprintRow } from './graph/blockers.ts';
 import type { PlanRecord } from './model.ts';
 
 /** The violation codes, in report order (ORDER). */
-export type ViolationCode = 'CONFIG' | 'UNKNOWN_TICKET' | 'UNPLACED' | 'BEFORE_FIRST' | 'SPRINT_CLOSED' | 'BLOCKED' | 'HANDOFF' | 'CAPACITY' | 'FROZEN_MOVED' | 'MINLOAD' | 'CYCLE';
+type ViolationCode = 'CONFIG' | 'UNKNOWN_TICKET' | 'UNPLACED' | 'BEFORE_FIRST' | 'SPRINT_CLOSED' | 'BLOCKED' | 'HANDOFF' | 'CAPACITY' | 'FROZEN_MOVED' | 'MINLOAD' | 'CYCLE';
 /** One violation, discriminated on its code (the key conventions per code are in the header comment). warn: a BLOCKED row, which is an error only under opts.strict. */
 export type Violation = { [C in ViolationCode]: { code: C; key: string; detail: string; warn?: true } }[ViolationCode];
 /** A schedule to verify: key -> placement (model.sched, or a candidate plan). */

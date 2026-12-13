@@ -8,10 +8,10 @@ import { EVIDENCE_MAX_BYTES } from '../../lib/ingest/evidence.ts';
 import type { RepoFile } from '../../lib/ingest/evidence-repo.ts';
 import type { Ctx } from '../context.ts';
 
-export const INFERRED_COMMITS = 5000, INFERRED_FILES = 50, GIT_LOG_MS = 60000; // commits read in one pass, files kept per key, time allowed
+const INFERRED_COMMITS = 5000, INFERRED_FILES = 50, GIT_LOG_MS = 60000; // commits read in one pass, files kept per key, time allowed
 const KEY_SHAPE = /^[A-Za-z][A-Za-z0-9]{0,15}-[0-9]{1,9}$/; // a Jira-style key: letters, hyphen, number
 const KEY_TOKEN = /(?<![A-Za-z0-9_-])[A-Za-z][A-Za-z0-9]{0,15}-[0-9]{1,9}(?![A-Za-z0-9_])/g;
-export const isKeyShaped = (k: string): boolean => KEY_SHAPE.test(k);
+const isKeyShaped = (k: string): boolean => KEY_SHAPE.test(k);
 
 /**
  * The regular files of the repository (tracked and untracked, not ignored) with their sizes, and a reader confined to it: the bytes git gave are

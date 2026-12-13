@@ -69,7 +69,7 @@ export function trackerFacts(ctx: Ctx, key: string): string {
   return [g('status'), g('assignee'), g('sprint_name'), g('summary')].filter((x) => x !== '').join(' | ');
 }
 /** The answer for a key the plan does not hold: names the fetch when it holds that key, so "not in the plan" is not read as "unknown to the tracker". */
-export function notInPlan(key: string, fetched: readonly string[], facts = ''): string {
+function notInPlan(key: string, fetched: readonly string[], facts = ''): string {
   return fetched.length === 0 ? 'not in the plan' : `not in the plan; ${w(key, 60)} is fetched (${fetched.map((s) => w(s, 60)).join(', ')}) but not linked to a plan task (a \`**Ticket:** ${w(key, 60)}\` line in the plan, or plangraph record link plan sp:SLUG/N --track ${w(key, 60)})${facts === '' ? '' : `; tracker: ${facts}`}`;
 }
 /** `tracker ABC-1 To Do, Person One (pone)` for a plan task that tracks a Jira key the fetch holds: status, assignee and, when the identity map names one, the plan person. */

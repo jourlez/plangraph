@@ -11,7 +11,7 @@ import { buildModel } from '../../lib/model.ts';
 import { sprintRowsOf } from './sprint-word.ts';
 import type { Ctx } from '../context.ts';
 
-export function loadReviewInput(ctx: Ctx, n: number): ReviewInput {
+function loadReviewInput(ctx: Ctx, n: number): ReviewInput {
   // from the plan text, not the index: `record history` calls this right after it may have written sprint rows (which leaves the index stale)
   const store = openStore(ctx), sched = store.readKind('schedule', { defaults: false }) as Array<Record<string, unknown>>, rows = store.readKind('ticket', { defaults: false }) as Array<Record<string, unknown>>;
   const model = buildModel({ tickets: rows as never, schedule: sched as never, config: ctx.config() }), by = new Map<string, ReviewRow[]>();

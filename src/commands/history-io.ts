@@ -16,14 +16,14 @@ import { PlangraphError } from '../errors.ts';
 import { fenceBlock, sayBadConfig, usage } from './shared.ts';
 import type { Ctx } from '../context.ts';
 
-export const HISTORY_FILE = 'req-history.json';
-export const MAX_FILES = 200, MAX_REVISIONS = 2000, CHUNK = 50;
-export const CACHE_MAX = 256 * 1024 * 1024;
+const HISTORY_FILE = 'req-history.json';
+const MAX_FILES = 200, MAX_REVISIONS = 2000, CHUNK = 50;
+const CACHE_MAX = 256 * 1024 * 1024;
 const BLOB_MAX = 1024 * 1024, LISTED = 20;
 const OID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
 /** Keyed by the full repository path of the spec file, so two files with one stem never overwrite each other. */
-export interface SpecEntry { path: string; criteria: Record<string, Revision[]>; candidates: RenumberCandidate[] }
+interface SpecEntry { path: string; criteria: Record<string, Revision[]>; candidates: RenumberCandidate[] }
 export interface HistoryCache { version: 1; cut: { files: number; revisions: string[] }; specs: Record<string, SpecEntry> }
 export interface HistoryResult { cache: HistoryCache | null; problems: string[] }
 export interface Limits { files?: number; revisions?: number; pairs?: number; chunk?: number }
@@ -99,7 +99,7 @@ export function blobs(root: string, specs: readonly string[]): Array<string | nu
   return res;
 }
 
-export function isShallow(root: string): boolean { return git(root, ['rev-parse', '--is-shallow-repository']).toString().trim() === 'true'; }
+function isShallow(root: string): boolean { return git(root, ['rev-parse', '--is-shallow-repository']).toString().trim() === 'true'; }
 
 /** Walk the first-parent history of every spec file. A shallow clone gives `SHALLOW` and no cache; an unborn HEAD gives an empty cache; a file with no commit is skipped;
  * cuts (files, revisions, pairs) are reported, never silent. Blobs are read and parsed in chunks, so a long history never sits in memory at once. */
@@ -136,7 +136,7 @@ export function serializeHistory(cache: HistoryCache, max: number = CACHE_MAX): 
   return Buffer.byteLength(text) > max ? null : text;
 }
 
-export function writeHistory(ctx: Ctx, text: string): void {
+function writeHistory(ctx: Ctx, text: string): void {
   const { dir, file } = cachePath(ctx);
   assertInside(ctx.root, dir);
   try { if (fs.lstatSync(dir).isSymbolicLink()) throw new PlangraphError('DATA', 'cache: is a symlink, not a directory'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
@@ -164,7 +164,7 @@ const line = (s: unknown, n = 60): string => oneLine(s, n);
 const lastLive = (revs: readonly Revision[]): boolean => revs.at(-1)?.change !== 'removed';
 
 /** Counts per change, the criteria changed in the last `days` days, cuts and renumbering candidates. `criteria` counts the refs that exist now (last revision not `removed`). Free text sits inside a fence. */
-export function printBuild(ctx: Ctx, cache: HistoryCache, days: number, all: boolean, extra: readonly string[] = []): { criteria: number; revisions: number; byChange: Record<Change, number>; recent: number } {
+function printBuild(ctx: Ctx, cache: HistoryCache, days: number, all: boolean, extra: readonly string[] = []): { criteria: number; revisions: number; byChange: Record<Change, number>; recent: number } {
   const byChange = Object.fromEntries(CHANGES.map((c) => [c, 0])) as Record<Change, number>;
   let criteria = 0, revisions = 0, recent = 0;
   const since = new Date(ctx.now().getTime() - days * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -186,10 +186,10 @@ export function printBuild(ctx: Ctx, cache: HistoryCache, days: number, all: boo
 }
 
 /** The spec keys (full paths) a `--spec` value selects: the full path, or every file with that stem. */
-export const specMatches = (cache: HistoryCache, spec: string | undefined): string[] => Object.keys(cache.specs).filter((k) => spec === undefined || k === spec || stemOf(k) === spec).sort();
+const specMatches = (cache: HistoryCache, spec: string | undefined): string[] => Object.keys(cache.specs).filter((k) => spec === undefined || k === spec || stemOf(k) === spec).sort();
 
 /** The revisions of one criterion as a table, one section per spec that holds it. Several specs matching `--spec` by stem is AMBIGUOUS_SPEC. Returns the number of specs shown. */
-export function printShow(ctx: Ctx, cache: HistoryCache, ref: string, spec: string | undefined): number {
+function printShow(ctx: Ctx, cache: HistoryCache, ref: string, spec: string | undefined): number {
   const sel = specMatches(cache, spec);
   if (spec !== undefined && sel.length > 1) {
     ctx.io.out(`AMBIGUOUS_SPEC ${sel.length} spec files have the stem ${line(spec, 64)}: pass the full path with --spec`);

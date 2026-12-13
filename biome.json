@@ -1,5 +1,5 @@
 {
-	"$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+	"$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
 	"formatter": { "enabled": false },
 	"assist": { "enabled": false },
 	"linter": {
@@ -42,7 +42,12 @@
 			"linter": { "rules": { "correctness": { "noPrecisionLoss": "off" } } }
 		},
 		{
-			"includes": ["test/**/*.ts", "evals/**/*.ts", "scripts/baseline.ts", "scripts/mutate.ts"],
+			"includes": [
+				"test/**/*.ts",
+				"evals/**/*.ts",
+				"scripts/baseline.ts",
+				"scripts/mutate.ts"
+			],
 			"linter": {
 				"rules": { "suspicious": { "noTemplateCurlyInString": "off" } }
 			}

@@ -1,8 +1,8 @@
 // lib/handoff.ts: the handoff delay of the strict rule: sprint[consumer] >= sprint[producer] + (owner differs ? handoffDelay : 0).
 // config.handoff_delay, a whole number from 0 to 3, default 1 (the rule since 2.0: another owner's producer is in an earlier sprint). 0 lets a
 // dependency of another owner sit in the same sprint; the same owner may always share a sprint. Anything else reads as the default.
-export const DEFAULT_HANDOFF_DELAY = 1;
-export const MAX_HANDOFF_DELAY = 3;
+const DEFAULT_HANDOFF_DELAY = 1;
+const MAX_HANDOFF_DELAY = 3;
 
 export function handoffDelay(config: { handoff_delay?: unknown } | undefined | null): number {
   const v = config?.handoff_delay;

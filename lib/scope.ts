@@ -11,7 +11,7 @@ export interface BurnUp { dates: string[]; scope: number[]; done: number[] }
 /** A sprint with both dates (YYYY-MM-DD). */
 export interface ScopeWindow { n: number; start: string; end: string }
 
-export const MAX_SCOPE_ROWS = 800;
+const MAX_SCOPE_ROWS = 800;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const COLS = ['at', 'open_pts', 'done_pts', 'total_pts', 'open_n', 'done_n', 'unsized_n', 'src'];
 const pts = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);

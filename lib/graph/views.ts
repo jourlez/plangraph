@@ -109,7 +109,7 @@ function viewEdges(db: Queryable, from: readonly NodeRef[], rels: readonly strin
   return out;
 }
 
-export type LinkEdge = { src: string; src_type: string; rel: string; dst: string; dst_type: string };
+type LinkEdge = { src: string; src_type: string; rel: string; dst: string; dst_type: string };
 
 /** Every edge over `rels` whose two ends are both in `nodes`, in the stored direction, from the view (tree and non-tree edges alike). */
 function viewEdgesAmong(db: Queryable, nodes: readonly NodeRef[], rels: readonly string[], version: string): LinkEdge[] {

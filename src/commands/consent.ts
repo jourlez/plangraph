@@ -208,7 +208,7 @@ export function consentHook(stdin: string, env: Env = process.env): string {
 }
 
 /** Read the hook input from `stdin` (a terminal or a read error is no input: deny) and return the one output line. */
-export function consentStdin(stdin: { readonly isTTY: boolean; read(max: number): string }, env: Env = process.env): string {
+function consentStdin(stdin: { readonly isTTY: boolean; read(max: number): string }, env: Env = process.env): string {
   let text = '';
   try { text = stdin.isTTY ? '' : stdin.read(MAX_STDIN); } catch { text = ''; }
   return consentHook(text, env).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e');
