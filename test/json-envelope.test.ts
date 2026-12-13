@@ -20,7 +20,8 @@ const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '
 const put = (root: string, rel: string, text: string) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
 const run = (cwd: string, args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> => new Promise((resolve) => {
   const p = spawn(process.execPath, [BRAIN, ...args], { cwd, env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
-  let stdout = '', stderr = ''; const timer = setTimeout(() => p.kill('SIGKILL'), 60000);
+  // the solver commands start CP-SAT (a Python process with OR-Tools), which takes minutes on a loaded macOS runner: they get a longer limit than the 60 s of the rest
+  let stdout = '', stderr = ''; const timer = setTimeout(() => p.kill('SIGKILL'), args[0] === 'scenario' ? 240000 : 60000);
   p.stdout.setEncoding('utf8').on('data', (d: string) => { stdout += d; }); p.stderr.setEncoding('utf8').on('data', (d: string) => { stderr += d; });
   p.on('close', (status) => { clearTimeout(timer); resolve({ status, stdout, stderr }); });
 });
