@@ -15,6 +15,7 @@ Contribute through issues and pull requests on the project's GitHub repository (
    - `node --test $(ls test/*.test.ts | grep -v solver)` (the solver suite is slow and run separately)
    - `node --test test/docs-examples.test.ts test/readme.test.ts` after any change to a command's output or to the README or `docs/GETTING-STARTED.md`: every command marked `# runs` in those two documents is executed and its output compared with the block that follows (update the block, never the test)
    - `bash test/smoke.sh`
+   - `npm run ci:local`: the CI conditions on your machine (`CI=true`, which turns the session hook's automatic behavior off, the coverage group with its floors, the serial slow group, the upgrade gate), so a push does not find what your laptop hid
    - `npm run validate:plugin` (`node test/validate-plugin.ts`)
    - after `npm ci`, the development scripts:
      - `npm run bulletproof`: the whole gate in one command (lint with autofix, typecheck, full test suite)
@@ -29,6 +30,7 @@ Contribute through issues and pull requests on the project's GitHub repository (
 
 ## Rules the code follows
 - No network or model calls outside the read-only Jira client (`lib/jira/`) and the GET-only `gh` runner (`src/fetch-runners.ts`); no telemetry, ever; never write, log or accept a credential.
+- Data written by a released version must open with the next one. A change to what is stored on disk (a field moved, renamed or newly required in `.plangraph/`) needs a migration that `plangraph maintain fmt` runs, and `check` must say in one line what to run, never a line per node. If old data cannot be read at all, raise `FORMAT_VERSION` and `min_reader` (docs/FORMAT.md section 6). `npm run upgrade:check` enforces this: it builds a project with each released tag (v2.9.2, v2.10.4, v2.12.0 and the newest tag) and opens it with this checkout. A release whose data fails to open blocks the merge.
 - Library modules do no I/O beyond what they are handed and never print or exit.
 - State files are written atomically and refuse symlink targets.
 - Text from tickets, Jira, plans or people is untrusted: sanitize it and fence it before it reaches output.

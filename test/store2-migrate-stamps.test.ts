@@ -75,3 +75,19 @@ test('maintain fmt says how many nodes it migrated and points to build then chec
   assert.deepEqual(d.next, ['plangraph maintain build', 'plangraph check']);
   assert.match((await w.run(['maintain', 'fmt'])).out.join('\n'), /^fmt: nothing to rewrite$/m);
 });
+
+test('check names old stamps in one line, and -v names each node; fmt then clears both', async () => {
+  const { makeWorld } = await import('./helpers/world.ts');
+  const w = await makeWorld({ tickets: [{ key: 'sp:p/0' }, { key: 'sp:p/1' }] });
+  const files: string[] = [];
+  const walk = (d: string): void => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (p.includes(`${path.sep}ticket${path.sep}`)) files.push(p); } };
+  walk(path.join(w.dir, 'nodes'));
+  for (const f of files) fs.writeFileSync(f, `${fs.readFileSync(f, 'utf8')}audited_at "abc"\n`);
+  const quiet = (await w.run(['check'])).out.join('\n');
+  assert.equal(quiet.split('\n').filter((l) => l.startsWith('error: BAD_SCHEMA')).length, 1, quiet);
+  assert.match(quiet, /error: BAD_SCHEMA 2 node\(s\) written by an older plangraph keep audit stamps inside the node: run plangraph maintain fmt, which moves them/);
+  const loud = (await w.run(['check', '-v'])).out.join('\n');
+  assert.equal(loud.split('\n').filter((l) => l.startsWith('error: BAD_SCHEMA')).length, 2, loud);
+  await w.run(['maintain', 'fmt']);
+  assert.doesNotMatch((await w.run(['check'])).out.join('\n'), /BAD_SCHEMA/);
+});

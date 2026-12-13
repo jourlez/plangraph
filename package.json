@@ -1,6 +1,6 @@
 {
   "name": "plangraph",
-  "version": "2.12.1",
+  "version": "2.12.2",
   "description": "Planning memory for AI coding agents: a dependency graph in git text, safe reassignment, provable schedules, token-minimal answers.",
   "type": "module",
   "private": true,
@@ -20,6 +20,8 @@
     "smoke": "bash test/smoke.sh",
     "bench": "node test/bench-tokens.ts",
     "validate:plugin": "node test/validate-plugin.ts",
+    "ci:local": "npm run lint:check && npm run typecheck && npm run knip && npm run upgrade:check && CI=true node scripts/test-coverage.ts --group coverage && CI=true npm run test:slow",
+    "upgrade:check": "node scripts/upgrade-check.ts",
     "validate": "npm run lint:check && npm run typecheck && npm run test:coverage && npm run test:slow && npm run assure && npm run validate:plugin && npm run knip && npm run lint:sh && npm audit --audit-level=high",
     "test:coverage": "node scripts/test-coverage.ts",
     "test:watch": "node --test --watch \"test/*.test.{mjs,ts}\"",

@@ -20,11 +20,12 @@ census: 9 file(s), 0 mined, 9 indexed only
   graph          60 files  plangraph's own store, not counted above
   other           1 files  0 mined, 1 indexed only, 1 not named by the graph
 unaccounted: 0
-gaps: 5
+gaps: 6
 - documents indexed but not mined: doc 3
 - history-reqs: no criteria
 - no CODEOWNERS
 - no tracker access (fetch skipped by --no-fetch)
+- schedule owners without a person node: 3; plangraph record link person --from-owners adds them
 - unmapped authors: 56 module(s) with commits by authors that map to no person
 questions: 2
 <untrusted src="takeover-questions" n="<N>" len="313">

@@ -405,6 +405,12 @@ function gapReport(ctx: Ctx, state: Checkpoint, c: Counts): string[] {
     const dangling = x.decisions.filter((d) => d.affects.some((g) => { if (reqIds.has(g)) return false; try { const re = globRe(g); return !files.some((f) => re.test(f)); } catch { return true; } })).length;
     if (dangling) gaps.push(`decisions with dangling affects: ${dangling}`);
   }
+  try {
+    const store = openStore(ctx), known = new Set(store.readKind('person', { defaults: false }).flatMap((p) => [p.id, p.name].filter((n): n is string => typeof n === 'string' && n !== '')));
+    const owners = new Set<string>();
+    for (const r of store.readKind('schedule', { defaults: false })) if ((r.version ?? 'current') === 'current' && typeof r.owner === 'string' && r.owner !== '' && !known.has(r.owner)) owners.add(r.owner);
+    if (owners.size) gaps.push(`schedule owners without a person node: ${owners.size}; plangraph record link person --from-owners adds them`);
+  } catch { /* an unreadable plan is a failed step, listed below */ }
   for (const f of state.failed) gaps.push(`step ${f.step} failed: ${oneLine(f.reason, 160)}`);
   return [...new Set(gaps)].sort(cmp);
 }

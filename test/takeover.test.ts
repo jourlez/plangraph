@@ -213,6 +213,15 @@ test('a shallow clone ends with the gap `shallow clone` and no module facts', as
   assert.ok(p.state().done.includes('report'));
 });
 
+test('a schedule owner with no person node is a gap that names the fix', async () => {
+  const p = project();
+  await p.go();
+  const st = openStore(p.ctx); st.writeKind('schedule', [...st.readKind('schedule', { defaults: false }), { key: 'ZZ-1', owner: 'zoe-nobody', sprint: 1 }], { precheck: false });
+  await p.go();
+  const gaps = (p.data.at(-1) as { gaps: string[] }).gaps;
+  assert.ok(gaps.includes('schedule owners without a person node: 1; plangraph record link person --from-owners adds them'), gaps.join('|'));
+});
+
 test('the gap report is deterministic, sorted and lists the unknowns', async () => {
   const a = project(), b = project();
   await a.go(); await b.go();

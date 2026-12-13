@@ -38,3 +38,22 @@ test('only the current schedule counts: an archived row with an unknown owner is
   const v = integrity(files as never, { tickets: [{ key: 'T-1', sp: 1 }], schedule: [{ version: 'old', key: 'T-1', owner: 'bem', sprint: 1 }, { key: 'T-1', owner: 'ana', sprint: 1 }], config: {} }, []);
   assert.deepEqual(v.filter((x) => x.code === 'OWNER_UNKNOWN'), []);
 });
+test('record link person --from-owners adds a person for each unknown owner and check passes', () => {
+  const w = makeWorld({ tickets: [T('T-1'), T('T-2'), T('T-3')], people: [{ id: 'ana' }], schedule: [['T-1', 'zed', 1], ['T-2', 'zed', 1], ['T-3', 'Bem Ortiz', 1]] });
+  assert.equal(w.run('check').status, 1);
+  const r = w.run('record', 'link', 'person', '--from-owners'); assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /added person zed \(zed, 2 tickets\)/); assert.match(r.stdout, /added person bem-ortiz \(Bem Ortiz, 1 ticket\)/);
+  w.run('maintain', 'build');
+  const c = w.run('check'); assert.equal(c.status, 0, c.stdout); assert.doesNotMatch(c.stdout, /OWNER_UNKNOWN/);
+  assert.match(w.run('record', 'link', 'person', '--from-owners').stdout, /every owner of the schedule already has a person row/);
+});
+test('--from-owners refuses a REF, a PERSON and --name', () => {
+  const w = makeWorld({ tickets: [T('T-1')], people: [{ id: 'ana' }], schedule: [['T-1', 'bem', 1]] });
+  assert.notEqual(w.run('record', 'link', 'person', '--from-owners', 'x').status, 0);
+  assert.notEqual(w.run('record', 'link', 'person', '--from-owners', '--name', 'X').status, 0);
+});
+test('--from-owners skips an owner with no usable id and an id already taken', () => {
+  const w = makeWorld({ tickets: [T('T-1'), T('T-2')], people: [{ id: 'bem-ortiz', name: 'Someone Else' }], schedule: [['T-1', '???', 1], ['T-2', 'Bem Ortiz', 1]] });
+  const r = w.run('record', 'link', 'person', '--from-owners'); assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /skipped \?\?\?: not usable as a person id/); assert.match(r.stdout, /skipped Bem Ortiz: not usable/);
+});

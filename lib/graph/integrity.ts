@@ -63,7 +63,7 @@ export function integrity(files: GraphFiles, v1: ModelRecords, items: readonly O
   if (files.people.length) {
     const known = new Set(files.people.flatMap((p) => [p.id, ...(typeof p.name === 'string' && p.name !== '' ? [p.name] : [])])), count = new Map<string, number>();
     for (const r of v1.schedule ?? []) if ((r.version ?? 'current') === 'current' && typeof r.owner === 'string' && r.owner !== '' && !known.has(r.owner)) count.set(r.owner, (count.get(r.owner) ?? 0) + 1);
-    for (const [o, n] of [...count].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) put('OWNER_UNKNOWN', '', `${s(o, 60)} (${n} tickets): no person node; add it with plangraph record link person REF ${s(o, 60)} --name NAME (REF is the tracker or git name), or correct the owner`);
+    for (const [o, n] of [...count].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) put('OWNER_UNKNOWN', '', `${s(o, 60)} (${n} tickets): no person node; add it with plangraph record link person REF ${s(o, 60)} --name NAME (REF is the tracker or git name), or correct the owner; to add every such owner at once run plangraph record link person --from-owners`);
   }
   // an open ticket placed in a closed sprint: the plan says the sprint is over and the ticket is not done (verify calls it SPRINT_CLOSED; this is the line `check` prints)
   const co = carriedOver(buildModel({ tickets: (v1.tickets ?? []) as Ticket[], schedule: v1.schedule ?? [], config: v1.config ?? {}, sprints: files.sprints }));

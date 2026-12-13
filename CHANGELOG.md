@@ -4,6 +4,20 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [2.12.2] - 2026-12-13
+
+### Added
+
+- `npm run upgrade:check` (`scripts/upgrade-check.ts`, a CI job): builds a project with each released tag (v2.9.2, v2.10.4, v2.12.0 and the newest) and opens it with this checkout; `maintain fmt`, `maintain build`, `check` and `status` must succeed afterwards. It reproduces the 2.12.0 break when pointed at that release.
+- `npm run ci:local`: the CI conditions (`CI=true`, coverage floors, serial slow group, upgrade gate) in one command.
+- `scripts/acceptance.ts PROJECT_DIR`: runs the release's commands on a copy of a real project and times them. `UPGRADING.md` states the support policy.
+- `plangraph setup takeover` lists schedule owners without a person node as a gap.
+- `plangraph record link person --from-owners` adds a person row for every owner of the current schedule that no person row names yet (the id is the owner string, or its lowercase hyphenated form; capacity is the configured cap), and the `OWNER_UNKNOWN` finding now points to it. Before, each missing owner needed its own `record link person REF PERSON --name NAME` call.
+
+### Changed
+
+- `plangraph check` prints one line for all nodes that still hold old audit stamps (`-v` names each node) instead of one `BAD_SCHEMA` line per node; on a 1,500-ticket graph that was more than 1,500 lines.
+
 ## [2.12.1] - 2026-12-13
 
 ### Fixed
