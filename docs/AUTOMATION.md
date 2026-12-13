@@ -23,7 +23,7 @@ Install is the only setup. This page lists what plangraph does without a request
 
 ## The injection rule
 
-The card is injected once per session for every graph. Intent facts are injected only above the size rule (150 tickets, and 5 modules or one finished sprint). Both are on under `auto` since 2.13.0 (`INJECT_VALIDATED` in `lib/bootstrap/policy.ts`): the owner decided to ship them on. The paid benchmark of `docs/BENCHMARK.md` has not been run, so the benefit is not measured. The one measurement that exists (a 30-ticket graph that a plain document reads in one call) found every injection useless or harmful, which is why the intent facts keep the size rule. Set the plugin option `card` or `prompt_hook` to `off`, or use any kill switch below, to turn the injection off.
+The card is injected once per session for every graph. Intent facts are injected only above the size rule (150 tickets, and 5 modules or one finished sprint). Both are on under `auto` (`INJECT_VALIDATED` in `lib/bootstrap/policy.ts`): the owner decided to ship them on. The paid benchmark of `docs/BENCHMARK.md` has not been run, so the benefit is not measured. The one measurement that exists (a 30-ticket graph that a plain document reads in one call) found every injection useless or harmful, which is why the intent facts keep the size rule. Set the plugin option `card` or `prompt_hook` to `off`, or use any kill switch below, to turn the injection off.
 
 ## Kill switches
 

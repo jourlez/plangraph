@@ -128,7 +128,7 @@ To remove what the plugin added to a repository, run `plangraph setup uninstall`
 
 ### Turning the card, the prompt hook and the MCP server on or off
 
-No token or accuracy benefit has been measured; the one measurement, on a small plan, found the injections did not help (see [Measured results](#measured-results)). The card and the prompt hook are on by default since 2.13.0 by the owner's decision, and the prompt hook keeps its size rule; the MCP server is off by default. The skills and the `plangraph` command (`plangraph status`, `plangraph ticket`) work without them.
+No token or accuracy benefit has been measured; the one measurement, on a small plan, found the injections did not help (see [Measured results](#measured-results)). The card and the prompt hook are on by default (the owner's decision), and the prompt hook keeps its size rule; the MCP server is off by default. The skills and the `plangraph` command (`plangraph status`, `plangraph ticket`) work without them.
 
 The plugin declares three options:
 
