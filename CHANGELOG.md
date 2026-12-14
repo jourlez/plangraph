@@ -10,6 +10,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ### Fixed
 
+- `record open-item` rebuilds and writes `OPEN-ITEMS.md` under a lock of its own. Two commands running at once could write an older rebuild over a newer one, or have the second write refused with "the destination changed while it was being written" (seen on the Linux runner in the eight-parallel-registers test).
 - `npm run upgrade:check` asks a release to refuse the migrated data only when that release writes an older data format than the checkout. A release that writes the same format reads it, as it should.
 
 ## [2.14.0] - 2026-12-14

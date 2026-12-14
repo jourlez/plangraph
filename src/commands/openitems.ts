@@ -1,9 +1,11 @@
 // open-items: the open-items list derived from findings (plus registered items), compact view, close/reopen/register, findings from a
 // file or stdin, and --suggest-from-status (prints suggested --register lines from .wolf/STATUS.md; registers nothing).
 // `--close KEY KIND`, `--reopen KEY KIND` and `--register KEY KIND` take the two positionals; only one of them per run.
+import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped } from '../../lib/jsonl.ts';
 import { openStore } from '../../lib/planstore.ts';
+import { acquireLock } from '../../lib/store.ts';
 import { oneLine, sanitizeText } from '../../lib/sanitize.ts';
 import { verbose, usage, modelFromDb, readItems, writeState, fenceBlock } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -95,7 +97,11 @@ async function openItems(ctx: Ctx, args: Args<OpenItemsValues>): Promise<number>
     // A delta under the store lock: an act without --write writes only the item it names (`seen` is the baseline, so derived items are not written); --write alone
     // writes the difference to what is stored, so an item another process registered meanwhile is kept.
     store.writeDelta('openitem', act && !v.write ? seen : existing, items, { validate: true });
-    const now = OI.reconcileItems((await readItems(ctx)).items, derived); // the register as it is on disk after every writer, plus what still derives
+    // OPEN-ITEMS.md is rebuilt from the register as it is on disk after every writer. Two processes doing that at once either wrote an older rebuild over a newer one
+    // or had the second rename refused as a swap (the post-rename identity check of writeAtomicSafe), so the rebuild and its write are one step under a lock of their own.
+    fs.mkdirSync(path.join(ctx.dir, 'cache'), { recursive: true });
+    using _doc = acquireLock(path.join(ctx.dir, 'cache', 'open-items-doc.lock'), { retries: 1500, waitMs: 20 });
+    const now = OI.reconcileItems((await readItems(ctx)).items, derived);
     writeState(ctx, md, OI.renderOpenItems(now));
     ctx.io.out(`open-items.jsonl and OPEN-ITEMS.md written (${now.filter((i) => i.status !== 'done').length} open)`);
     return 0;
