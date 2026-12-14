@@ -4,6 +4,8 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [2.15.1] - 2026-12-14
+
 ### Changed
 
 - `plangraph setup connect github --repo OWNER/NAME` now also lists the repository under `fetch.github` in the same all-or-nothing step, so the fetch reads what was trusted with no hand edit of config.json. When `ingest fetch` finds nothing to fetch and the checkout's `origin` is a github.com repository, it prints the exact connect line for it.
