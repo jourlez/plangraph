@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { NO_COVERAGE, groups, GROUP_NAMES } from '../scripts/ci-tests.ts';
+import { NO_COVERAGE, groups, GROUP_NAMES, shardOf } from '../scripts/ci-tests.ts';
 import type { GroupName } from '../scripts/ci-tests.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -118,4 +118,55 @@ test('CI_SLOW=1 is set only in the serial slow group: found by content, run alon
   assert.equal(pkg['test:slow'], 'CI_SLOW=1 node --test --test-concurrency=1 $(node scripts/ci-tests.ts slow)');
   assert.match(pkg.validate ?? '', /npm run test:coverage && npm run test:slow && npm run assure/);
   assert.ok(!/CI_SLOW/.test(`${pkg.test}${read('scripts/test-coverage.ts').replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '')}`), 'the parallel runs never set CI_SLOW');
+});
+
+// ---------------------------------------------------------------------------------------------------------------- duration-balanced shards
+const timings = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'test-timings.json'), 'utf8')) as Record<string, number>;
+
+test('shards partition the files: every file in exactly one shard, whatever the shard count', () => {
+  const files = groups(all).portable;
+  for (const n of [1, 2, 3, 4, 7]) {
+    const shards = Array.from({ length: n }, (_, i) => shardOf(files, timings, i + 1, n));
+    assert.deepEqual(shards.flat().sort(), [...files].sort(), `${n} shards cover every file once`);
+    for (const sh of shards) assert.deepEqual(sh, [...sh].sort(), 'each shard is sorted');
+  }
+});
+
+test('shards are balanced by recorded duration, within the length of the longest file', () => {
+  const files = groups(all).portable, w = (f: string) => timings[f] ?? 1;
+  for (const n of [2, 3, 4]) {
+    const loads = Array.from({ length: n }, (_, i) => shardOf(files, timings, i + 1, n).reduce((a, f) => a + w(f), 0));
+    const longest = Math.max(...files.map(w));
+    assert.ok(Math.max(...loads) - Math.min(...loads) <= longest, `${n} shards: loads ${loads.join(', ')} differ by at most the longest file (${longest})`);
+  }
+});
+
+test('a file with no recorded time weighs the median and is placed, never dropped', () => {
+  const t = { 'a.test.ts': 10, 'b.test.ts': 10, 'c.test.ts': 10 };
+  const shards = [1, 2].map((i) => shardOf(['a.test.ts', 'b.test.ts', 'c.test.ts', 'new.test.ts'], t, i, 2));
+  assert.deepEqual(shards.flat().sort(), ['a.test.ts', 'b.test.ts', 'c.test.ts', 'new.test.ts']);
+  assert.deepEqual(shards.map((s) => s.length), [2, 2], 'the new file counts as a 10-second file, so the two shards hold two files each');
+  assert.deepEqual(shardOf([], t, 1, 2), [], 'no files, an empty shard');
+  assert.deepEqual(shardOf(['x.test.ts'], {}, 1, 1), ['x.test.ts'], 'no timings at all');
+});
+
+test('the shards are the same on every call, and a bad shard is refused', () => {
+  const files = groups(all).portable;
+  assert.deepEqual(shardOf(files, timings, 2, 3), shardOf([...files].reverse(), timings, 2, 3), 'the order the files arrive in does not matter');
+  for (const [i, n] of [[0, 2], [3, 2], [1, 0], [1.5, 2], [1, 2.5]] as const) assert.throws(() => shardOf(files, timings, i, n), RangeError, `${i}/${n}`);
+});
+
+test('the command line: --shard I/N prints that shard, and a malformed or out-of-range shard exits 2', () => {
+  const lines = (r: ReturnType<typeof run>) => r.stdout.split('\n').filter(Boolean);
+  const two = [1, 2].map((i) => lines(run(['portable', '--shard', `${i}/2`])));
+  assert.deepEqual(two.flat().sort(), lines(run(['portable'])).sort(), 'the two shards are the portable group');
+  for (const bad of [['portable', '--shard', '3/2'], ['portable', '--shard', 'x'], ['portable', '--shard'], ['--shard', '1/2']]) assert.equal(run(bad).status, 2, bad.join(' '));
+});
+
+test('the timings file is a map from existing test files to positive whole seconds, and covers most of the suite', () => {
+  const entries = Object.entries(timings);
+  assert.ok(entries.length > 400);
+  for (const [f, sec] of entries) { assert.ok(Number.isInteger(sec) && sec >= 0, `${f}: ${sec}`); assert.ok(/^test\/.+\.test\.(mjs|ts)$/.test(f), f); }
+  const missing = all.filter((f) => !(f in timings)).length;
+  assert.ok(missing <= all.length * 0.1, `${missing} of ${all.length} test files have no recorded time: refresh scripts/test-timings.json`);
 });

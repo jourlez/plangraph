@@ -41,15 +41,41 @@ export function groups(files: string[], read: (f: string) => string = readText):
   };
 }
 
+/**
+ * One shard of `files`, balanced by recorded duration: the longest files first, each onto the shard with the least load so far (longest-processing-time first).
+ * Splitting by file count (`node --test --test-shard`) gave one macOS shard twice the minutes of the other. A file with no recorded time weighs the median,
+ * so a new test file never lands as free. Deterministic: the same files and timings give the same shards on every runner.
+ */
+export function shardOf(files: readonly string[], timings: Readonly<Record<string, number>>, index: number, total: number): string[] {
+  if (!Number.isInteger(index) || !Number.isInteger(total) || total < 1 || index < 1 || index > total) throw new RangeError(`shard ${index}/${total}: index and total are whole numbers with 1 <= index <= total`);
+  const known = files.map((f) => timings[f]).filter((w): w is number => typeof w === 'number' && Number.isFinite(w)).sort((a, b) => a - b);
+  const median = known.length ? (known[Math.floor((known.length - 1) / 2)] as number) : 1;
+  const weight = (f: string): number => { const w = timings[f]; return typeof w === 'number' && Number.isFinite(w) ? w : median; };
+  const order = [...files].sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : 1));
+  const load = new Array<number>(total).fill(0), bins: string[][] = Array.from({ length: total }, () => []);
+  for (const f of order) {
+    let at = 0;
+    for (let i = 1; i < total; i++) if ((load[i] as number) < (load[at] as number)) at = i;
+    (bins[at] as string[]).push(f); load[at] = (load[at] as number) + weight(f);
+  }
+  return (bins[index - 1] as string[]).sort();
+}
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  if (args.length !== 1 || !GROUP_NAMES.includes(args[0] as GroupName)) {
-    console.error('usage: node scripts/ci-tests.ts coverage|nocoverage|portable|timing|nontiming|slow');
+  const sh = args.indexOf('--shard'), shardArg = sh >= 0 ? args.splice(sh, 2)[1] : undefined;
+  const shard = shardArg === undefined ? null : /^(\d+)\/(\d+)$/.exec(shardArg);
+  if (args.length !== 1 || !GROUP_NAMES.includes(args[0] as GroupName) || (sh >= 0 && !shard)) {
+    console.error('usage: node scripts/ci-tests.ts coverage|nocoverage|portable|timing|nontiming|slow [--shard I/N]');
     process.exit(2);
   }
   const root = ROOT;
   const ls = (d: string) => (fs.existsSync(path.join(root, d)) ? fs.readdirSync(path.join(root, d)) : []).filter((f) => /\.test\.(mjs|ts)$/.test(f)).map((f) => `${d}/${f}`);
   const files = [...ls('test'), ...ls('test/differential')]; // test/differential/*.test.ts: the brute-force oracle tests (Task 7C)
-  const g = groups(files)[args[0] as GroupName]; // args[0] was checked against the group names above
+  let g = groups(files)[args[0] as GroupName]; // args[0] was checked against the group names above
+  if (shard) {
+    const timings = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'test-timings.json'), 'utf8')) as Record<string, number>;
+    try { g = shardOf(g, timings, Number(shard[1]), Number(shard[2])); } catch (e) { console.error((e as Error).message); process.exit(2); }
+  }
   process.stdout.write(`${g.join('\n')}\n`);
 }

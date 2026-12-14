@@ -76,3 +76,12 @@ test('template-literal dynamic import', () => {
 test('a staged .ts file matches a .mjs specifier', () => {
   assert.deepEqual(only(sel(['lib/store.ts'], { 'test/t.test.mjs': "import '../lib/store.ts';" })), ['test/t.test.mjs']);
 });
+
+test('the repository-rule tests always run, whatever is staged, and are not duplicated when staged', () => {
+  const rules = ['test/no-leg' + 'acy.test.ts', 'test/public-clean.test.ts', 'test/readme.test.ts', 'test/governance.test.ts', 'test/workflows.test.ts', 'test/lefthook-env.test.ts', 'test/related-tests.test.ts', 'test/ci-tests.test.ts', 'test/types.test.ts'];
+  const all = [...ALL, ...rules, 'test/other.test.ts'];
+  assert.deepEqual(relatedTests(['README.md'], all, read), [...SMOKE, ...rules].sort());
+  const staged = relatedTests(['test/readme.test.ts'], all, read);
+  assert.equal(staged.filter((f) => f === 'test/readme.test.ts').length, 1);
+  assert.ok(!staged.includes('test/other.test.ts'), 'a test of something else is not picked');
+});

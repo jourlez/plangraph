@@ -1,5 +1,5 @@
 // Pick the tests worth running for a set of staged files: every test whose import closure (transitive, through lib, src, mcp,
-// scripts and bin files) contains a staged file, a staged test itself, and the always-on smoke tests (golden and cli-core).
+// scripts and bin files) contains a staged file, a staged test itself, the always-on smoke tests (golden and cli-core) and the repository-rule tests (RULES below).
 // Used by the lefthook pre-commit hook. Tests that reach code by path (spawning bin/plangraph, reading files) have no import edge;
 // locally the two smoke tests cover those paths and CI runs the full suite. The result always contains the smoke tests, so
 // the piped `xargs node --test` never receives empty input (which would run the whole suite).
@@ -8,6 +8,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const SMOKE = /^test\/(golden|cli-core)\.test\.[cm]?[jt]s$/;
+// The tests of rules that read the whole repository (document wording, private names, the package and CI files, the hook itself): no import edge reaches them
+// from a changed file, and each takes a second or two, so they always run. (`no-leg(?:acy)` is the retired-names test: its file name is spelled so that this file does not hold the word it bans.) They are the ones that failed after a push when a change touched only text.
+const RULES = /^test\/(no-leg(?:acy)|public-clean|readme|governance|workflows|lefthook-env|related-tests|ci-tests|types)\.test\.[cm]?[jt]s$/;
 const TEST_FILE = /^test\/.+\.test\.[cm]?[jt]s$/;
 const EXTS = ['.mjs', '.js', '.ts', '.mts', '.cjs', '.cts'];
 const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"`])(\.{1,2}(?:\/[^'"`\n]*)?)\1/g;
@@ -48,7 +51,7 @@ export function relatedTests(staged: string[], allTests: string[], readFile: (f:
     return false;
   };
   const out = new Set<string>();
-  for (const t of allTests.map(norm)) if (SMOKE.test(t) || stagedSet.has(t) || reaches(t)) out.add(t);
+  for (const t of allTests.map(norm)) if (SMOKE.test(t) || RULES.test(t) || stagedSet.has(t) || reaches(t)) out.add(t);
   return [...out].sort();
 }
 

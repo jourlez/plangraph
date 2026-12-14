@@ -39,6 +39,9 @@ Contribute through issues and pull requests on the project's GitHub repository (
 ## How CI works
 `.github/workflows/ci.yml` runs on every pull request and on `main`: unit tests with coverage, the slow solver and eval tests, typecheck, lint and plugin layout, a macOS test shard, the mutation gate and secret scanning. All of them must be green before a squash merge. `npm run bulletproof:check` is the quick local version of the lint, typecheck and test part; run `npm run validate` before a larger change (it needs the network for the audit).
 
+## The hooks and how fast they are
+`lefthook` installs two git hooks with `npm ci`. `pre-commit` runs biome, then the typecheck, then the tests related to the staged files (the import closure in `scripts/related-tests.ts`, plus the tests of repository-wide rules: document wording, private names, the package, CI and hook files), 8 test files at a time. `pre-push` runs the tests related to everything being pushed. CI runs the whole suite. `scripts/test-timings.json` holds the recorded seconds of each test file, which `node scripts/ci-tests.ts GROUP --shard I/N` uses to balance the macOS and portable shards by duration instead of by file count; refresh it when the suite changes a lot (time each file, write whole seconds, keep the keys sorted). A tag does not repeat CI: the release workflow reuses the green run of the same commit and runs CI itself only when there is none.
+
 ## Commits
 Plain imperative subject, lower case, no trailing period, for example `add license, changelog, security policy and complete manifests`. Say why in the body when it is not obvious. Commit only the files your change needs. Dependabot pull requests keep Dependabot's default messages.
 

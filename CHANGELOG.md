@@ -4,6 +4,14 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-14
+
+### Changed
+
+- The pre-commit hook runs biome, the typecheck and the related tests one after the other, with 8 test files at a time (it ran one file at a time before, on a 12-core machine: 20 to 35 minutes per commit). A new `pre-push` hook runs the tests related to what is pushed. Both always add the cheap tests of repository-wide rules (document wording, private names, package and CI files), which no import reaches and which failed after a push when a change touched only text.
+- The release workflow reuses the green CI run of the tagged commit and runs CI itself only when there is none (a `gate` job reads the workflow runs; `verify` runs when it finds none). It saves about 20 minutes per release.
+- The macOS tests run in 3 shards and each portable Node job in 2, balanced by the recorded duration of each test file (`scripts/test-timings.json`, `node scripts/ci-tests.ts GROUP --shard I/N`) instead of by file count. One macOS shard took 14.5 minutes and the other 6.5.
+
 ## [2.14.1] - 2026-12-14
 
 2.14.0 was tagged but its release workflow failed, so nothing was published for it, and the repository does not allow a tag to be moved. The cause was the upgrade gate: once 2.14.0 was tagged, the gate tested it as "the newest release", and its new check wanted that release to refuse the data it had just written. This release is 2.14.0 with the gate fixed.

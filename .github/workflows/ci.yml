@@ -16,7 +16,7 @@ jobs:
   unit:
     name: unit tests with coverage (ubuntu, node ${{ matrix.node }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 30 # 8 to 12 minutes observed on shared runners (the same job has taken 4 to 12); the limit leaves room for a slow runner
+    timeout-minutes: 30 # 8 to 15 minutes observed on shared runners; the limit leaves room for a slow runner
     strategy:
       fail-fast: false
       matrix:
@@ -187,13 +187,13 @@ jobs:
           "$bin" check | grep -F "loop-free true"
           "$bin" setup takeover --no-fetch | grep -F "gaps:"
   macos:
-    name: macos tests (shard ${{ matrix.shard }}/2, node 26)
+    name: macos tests (shard ${{ matrix.shard }}/3, node 26)
     runs-on: macos-latest
-    timeout-minutes: 30 # 4 to 12 minutes per shard observed on shared runners; the limit leaves room for a slow runner
+    timeout-minutes: 30 # one third of the portable group by recorded duration: a few minutes per shard; the limit leaves room for a slow runner
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -208,21 +208,22 @@ jobs:
         run: npm ci --ignore-scripts --no-fund
       - name: portable test group, one shard (every test file but the Linux-only solver; coverage is measured by the unit job)
         run: |
-          files=$(node scripts/ci-tests.ts portable)
+          files=$(node scripts/ci-tests.ts portable --shard ${{ matrix.shard }}/3)
           test -n "$files"
           # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
-          node --test --test-shard=${{ matrix.shard }}/2 $files
+          node --test $files
       - name: smoke on macOS (BSD userland; the solver part needs uv and runs in the slow job)
         if: matrix.shard == 1
         run: npm run smoke
   compat:
-    name: portable tests on node ${{ matrix.node }} (ubuntu, no runtime warning)
+    name: portable tests on node ${{ matrix.node }}, shard ${{ matrix.shard }}/2 (ubuntu, no runtime warning)
     runs-on: ubuntu-26.04
-    timeout-minutes: 30 # 7 to 12 minutes observed on shared runners; the limit leaves room for a slow runner
+    timeout-minutes: 30 # half the portable group by recorded duration; the limit leaves room for a slow runner
     strategy:
       fail-fast: false
       matrix:
         node: ['26.0.0', '26'] # the exact floor and the latest 26
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -236,11 +237,11 @@ jobs:
         run: npm ci --ignore-scripts --no-fund
       # Node writes every runtime warning of this process and of every child the tests spawn to the file instead of stderr, so a warning that
       # a user would see (ExperimentalWarning, a DEP00xx deprecation) leaves the file non-empty and fails the job.
-      - name: portable test group; any Node runtime warning fails
+      - name: portable test group, one shard; any Node runtime warning fails
         env:
           NODE_OPTIONS: --redirect-warnings=${{ runner.temp }}/w.log
         run: |
-          files=$(node scripts/ci-tests.ts portable)
+          files=$(node scripts/ci-tests.ts portable --shard ${{ matrix.shard }}/2)
           test -n "$files"
           # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
           node --test $files

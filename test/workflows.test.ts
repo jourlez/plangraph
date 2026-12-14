@@ -117,12 +117,12 @@ test('ci.yml: macOS runs the portable group in shards that together cover every 
   const m = job(t, 'macos');
   assert.match(m, /^ {4}runs-on: macos-latest$/m);
   const shards = /^ {8}shard: \[([^\]]*)\]$/m.exec(m)?.[1].split(',').map((x) => Number(x.trim()));
-  const n = Number(/--test-shard=\$\{\{ matrix\.shard \}\}\/(\d+) \$files$/m.exec(m)?.[1]);
+  const n = Number(/ci-tests\.ts portable --shard \$\{\{ matrix\.shard \}\}\/(\d+)\)$/m.exec(m)?.[1]); // balanced by recorded duration (scripts/test-timings.json), not by file count
   assert.ok(n >= 2, 'the macOS tests run sharded');
   assert.deepEqual(shards, Array.from({ length: n }, (_, k) => k + 1), 'the matrix lists every shard 1..N exactly once');
   assert.match(m, /fail-fast: false/);
   assert.ok(!/experimental-test-coverage/.test(m), 'coverage is measured once, by the unit job');
-  assert.match(m, /^ {10}files=\$\(node scripts\/ci-tests\.ts portable\)\n {10}test -n "\$files"$/m);
+  assert.match(m, /^ {10}files=\$\(node scripts\/ci-tests\.ts portable --shard \$\{\{ matrix\.shard \}\}\/\d+\)\n {10}test -n "\$files"$/m);
 });
 
 test('ci.yml: the slow job runs the no-coverage group with uv, smoke first, without coverage', () => {
@@ -230,7 +230,13 @@ test('ci.yml: no continue-on-error anywhere, and the coverage floors and include
 
 test('release.yml: the release job needs verify, checks the tag is on main, and attests a specific subject', () => {
   const t = read('workflows', 'release.yml');
-  assert.match(job(t, 'release'), /^ {4}needs: verify$/m);
+  assert.match(job(t, 'release'), /^ {4}needs: \[gate, verify\]$/m);
+  assert.match(job(t, 'release'), /needs\.verify\.result == 'skipped'/, 'a skipped verify (the gate found a green run) lets the release go on');
+  assert.match(job(t, 'release'), /needs\.verify\.result == 'success'/);
+  assert.match(job(t, 'verify'), /if: needs\.gate\.outputs\.green != 'true'/, 'CI is repeated only when no green run exists for the commit');
+  assert.deepEqual(jobPermissions(job(t, 'gate')), { contents: 'read', actions: 'read' }, 'the gate only reads workflow runs');
+  assert.match(job(t, 'gate'), /head_sha=\$GITHUB_SHA/, 'the run must be for the tagged commit itself');
+  assert.match(job(t, 'gate'), /\.head_branch == "main" and \.conclusion == "success"/);
   assert.match(t, /git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/);
   const a = /actions\/attest@[^\n]*\n\s+with:\n\s+subject-path:\s*(.+)\n/.exec(t);
   assert.ok(a, 'no attest subject-path');
@@ -261,7 +267,7 @@ test('ci.yml: the unit job runs the coverage group once with the floors; `npm te
   const run = steps[1][1];
   assert.equal(run, 'node scripts/test-coverage.ts --group coverage', 'the floors and includes live in scripts/test-coverage.ts, checked in the floors test');
   assert.ok(!/npm test|npm run mutate|npm run smoke/.test(j), 'npm test would run the suite a second time; the mutation run and smoke belong to their own jobs');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts.test, 'node --test $(node scripts/ci-tests.ts nontiming) && node --test --test-concurrency=1 $(node scripts/ci-tests.ts timing)', 'local npm test: the non-timing files, then the timing files serially');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts.test, 'node --test $(node scripts/ci-tests.ts nontiming) && node --test --test-concurrency=1 $(node scripts/ci-tests.ts timing)', 'local npm test: the non-timing files in parallel, then the timing files one at a time');
 });
 
 test('ci.yml: the mutation job is its own required job, ubuntu only, same Node and uv setup, 30 minute cap, never allowed to fail', () => {

@@ -5,14 +5,35 @@ on:
 permissions:
   contents: read
 jobs:
+  # The tagged commit is on main (the release job checks it) and CI already ran on main for that exact commit. When that run succeeded there is nothing to
+  # verify again: the gate finds it, and `verify` (a full CI run, 15 to 20 minutes) runs only when it is missing, failed or cannot be read.
+  gate:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      green: ${{ steps.find.outputs.green }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=20" --jq '[.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success")] | length' 2>/dev/null || echo 0)
+          if [ "${n:-0}" -ge 1 ]; then echo "green=true" >> "$GITHUB_OUTPUT"; echo "CI already passed on $GITHUB_SHA: not repeated"; else echo "green=false" >> "$GITHUB_OUTPUT"; echo "no green CI run for $GITHUB_SHA: running it"; fi
   verify:
+    needs: gate
+    if: needs.gate.outputs.green != 'true'
     uses: ./.github/workflows/ci.yml
     # a called workflow gets at most what its caller grants: ci.yml's gitleaks job asks for pull-requests: read besides contents: read
     permissions:
       contents: read
       pull-requests: read
   release:
-    needs: verify
+    needs: [gate, verify]
+    # verify is skipped when the gate found a green run; it must not have failed or been cancelled
+    if: ${{ !cancelled() && needs.gate.result == 'success' && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
