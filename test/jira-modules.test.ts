@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(ROOT, 'lib/jira');
@@ -29,7 +30,7 @@ test('the directory holds exactly the eleven modules', () => {
 
 test('each module imports alone in a child process', () => {
   for (const m of MODULES) {
-    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(path.join(DIR, `${m}.ts`))});`], { encoding: 'utf8', timeout: 30000 });
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(pathToFileURL(path.join(DIR, `${m}.ts`)).href)});`], { encoding: 'utf8', timeout: 30000 });
     assert.equal(r.status, 0, `${m}: ${r.stderr}`);
   }
 });

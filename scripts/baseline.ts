@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BRAIN = path.join(PLUGIN, 'bin/plangraph');
@@ -200,7 +200,7 @@ export function runMcpSession(root: string): string[] {
 }
 
 // ---------------------------------------------------------------------------------------------------------------- library probes
-const lib = (p: string) => import(path.join(PLUGIN, p));
+const lib = (p: string) => import(pathToFileURL(path.join(PLUGIN, p)).href);
 
 /** A real git repository with a .plangraph/config.json (`jira` block) and a user config dir whose alias map is built from the approval key of that repository. */
 function aliasWorld(jira: Record<string, unknown>, aliases: (key: string) => Record<string, unknown>) {
@@ -233,7 +233,7 @@ const attemptSync = (f: () => unknown) => { try { return f(); } catch (e) { retu
 const attempt = async (f: () => unknown) => { try { return await f(); } catch (e) { return e; } };
 
 async function genModel(o: Record<string, unknown> = {}) {
-  const { genPlan } = await import(path.join(PLUGIN, 'test/fixtures/gen.ts'));
+  const { genPlan } = await import(pathToFileURL(path.join(PLUGIN, 'test/fixtures/gen.ts')).href);
   const { buildModel } = await lib('lib/model.ts');
   const p = genPlan({ n: 14, people: 3, seed: 9, cap: 8, ...o });
   return { p, model: buildModel(p) };
