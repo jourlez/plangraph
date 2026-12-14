@@ -16,6 +16,11 @@ const PLAN = path.join(ROOT, 'test/fixtures/superpowers/coverage-plan.md');
 const ENV = { ...process.env, PLANGRAPH_AUTO: 'off', CI: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
 
 type Run = { status: number | null; out: string };
+
+/** `FORMAT_VERSION` of lib/store.ts as text (a tag read with `git show`, or this checkout); 0 when it cannot be read, which only ever strengthens the check. */
+const formatIn = (text: string): number => Number(/export const FORMAT_VERSION = (\d+)/.exec(text)?.[1] ?? 0);
+const formatOf = (tag: string): number => formatIn(spawnSync('git', ['show', `${tag}:lib/store.ts`], { cwd: ROOT, encoding: 'utf8' }).stdout ?? '');
+const formatOfCheckout = (): number => formatIn(fs.readFileSync(path.join(CURRENT, 'lib/store.ts'), 'utf8'));
 const run = (cmd: string, args: string[], cwd: string): Run => {
   const r = spawnSync(cmd, args, { cwd, env: ENV, encoding: 'utf8', timeout: 120_000 });
   return { status: r.status, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() };
@@ -44,9 +49,10 @@ function gate(tag: string, tmp: string): string[] {
     const r = cur(...a);
     if (r.status !== 0) { fail.push(`${tag}: after the upgrade "${a.join(' ')}" exited ${r.status}: ${r.out.slice(0, 300)}`); break; }
   }
-  // the other direction: once fmt has raised the format, the release that wrote the data must refuse it (a clear message), not read it wrongly
+  // the other direction: once fmt has raised the format, a release that wrote an older format must refuse the data (a clear message), not read it wrongly.
+  // A release that writes the same format as this checkout (the newest tag is always one until the next version is cut) reads it, and rightly so.
   const back = oldCli('status');
-  if (back.status === 0 || !/newer than this tool supports/.test(back.out)) fail.push(`${tag}: after the upgrade the old release must refuse the data ("newer than this tool supports"), and it exited ${back.status}: ${back.out.slice(0, 200)}`);
+  if (formatOf(tag) < formatOfCheckout() && (back.status === 0 || !/newer than this tool supports/.test(back.out))) fail.push(`${tag}: after the upgrade the old release must refuse the data ("newer than this tool supports"), and it exited ${back.status}: ${back.out.slice(0, 200)}`);
   return fail;
 }
 

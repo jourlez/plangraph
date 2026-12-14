@@ -4,6 +4,14 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [2.14.1] - 2026-12-14
+
+2.14.0 was tagged but its release workflow failed, so nothing was published for it, and the repository does not allow a tag to be moved. The cause was the upgrade gate: once 2.14.0 was tagged, the gate tested it as "the newest release", and its new check wanted that release to refuse the data it had just written. This release is 2.14.0 with the gate fixed.
+
+### Fixed
+
+- `npm run upgrade:check` asks a release to refuse the migrated data only when that release writes an older data format than the checkout. A release that writes the same format reads it, as it should.
+
 ## [2.14.0] - 2026-12-14
 
 ### Changed
