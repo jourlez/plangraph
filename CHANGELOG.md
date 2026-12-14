@@ -4,6 +4,15 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-12-14
+
+### Changed
+
+- The data format is 3 (it was 2). `plangraph maintain fmt` moves the audit stamps out of the nodes and then raises `format.json` to `format_version 3`, `min_reader 3`; new graphs are created at 3. The tool still reads format 2. Why: an older plangraph that opened the migrated data did not fail, it read it wrongly. On a real graph of 1,518 tickets, 2.10.4 reported 26 strict-rule violations where the data had one before the migration, because it looks for `jira_status` in the nodes and did not find it. A tool that only knows format 2 now refuses the directory with "upgrade the plangraph tool".
+- `setup doctor` says when the data format is below the one this tool writes and names the command that raises it.
+- `maintain fmt` prints a line when it raised the format, and `--json` carries `formatRaised`.
+- The upgrade gate (`npm run upgrade:check`) also checks the other direction: after the upgrade, the release that wrote the data must refuse it with the "newer than this tool supports" message.
+
 ## [2.13.1] - 2026-12-13
 
 2.13.0 was tagged but its release workflow failed on a coverage floor, so nothing was published for it, and the repository does not allow a tag to be deleted or moved. This release carries the same change plus the fixes below.

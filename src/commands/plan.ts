@@ -415,6 +415,7 @@ async function doctor(ctx: Ctx, args: Args<{ fix?: boolean; alias?: string; cons
   const f = S.readFormat(ctx.dir);
   ctx.config(); // a bad config.json is refused (exit 2) exactly as by every reader, after the data-format check
   out(fs.existsSync(ctx.dir) ? `data format v${f.format_version}; tool supports v${S.FORMAT_VERSION}` : 'no graph directory yet (run plangraph setup init)');
+  if (fs.existsSync(ctx.dir) && f.format_version >= 1 && f.format_version < S.FORMAT_VERSION) out(`info: data format v${f.format_version} is readable here; plangraph maintain fmt raises it to v${S.FORMAT_VERSION}, and an older plangraph then refuses the data instead of misreading it`);
   try { S.checkFormat(ctx.dir); } catch (e) {
     if (!(e instanceof S.FormatError)) throw e;
     out(e.message); bad++; // the refusal every other command prints, and the exit code of a problem

@@ -1,4 +1,4 @@
-# Graph data layout (format 2)
+# Graph data layout (format 3)
 
 The plan is a directory of small text files in the repository (`.plangraph/` by default, or the `dir` of `.plangraphrc`). The text files are the source of truth. The SQLite index, the observation cache and the solver input are derived, git-ignored and rebuilt by `plangraph maintain build`. Implemented in `lib/store2/`, `lib/planstore.ts` (the one door every read and write goes through), `lib/store.ts` (format stamp, canonical text of a row, locks) and `src/db.ts` (index).
 
@@ -6,7 +6,7 @@ The plan is a directory of small text files in the repository (`.plangraph/` by 
 
 ```
 .plangraph/
-  format.json                   {"format_version":2,"min_reader":2,"storage":"entity"}
+  format.json                   {"format_version":3,"min_reader":3,"storage":"entity"}
   config.json                   constraints (caps, stage order, ...); one file, not an entity
   meta.jsonl                    key/value rows; the one plan file that stays a single JSONL file
   nodes/<kind>/<h2>/<slug>~<h12>.pg      one file per node: ticket, person, sprint, epic, repo, openitem, ext
@@ -127,7 +127,7 @@ Graph rules checked on the plan (`LINK_MISSING_NODE`, `UNDATED_SPRINT`, `XREF_BA
 
 ## 6. `format.json`
 
-`{"format_version":N,"min_reader":M,"storage":"entity"}`. This tool writes `FORMAT_VERSION = 2`. Unknown fields are ignored and preserved.
+`{"format_version":N,"min_reader":M,"storage":"entity"}`. This tool writes `FORMAT_VERSION = 3` (format 2: entity files; format 3: the audit stamps of section 11 live in `runs/fingerprints/` and not in the nodes). It reads format 2 data, and `plangraph maintain fmt` migrates the stamps and raises `format.json` to 3 in one step; a tool that only knows format 2 then refuses the directory (`TOO_NEW`, "upgrade the plangraph tool") instead of reading it wrongly (it would not find `jira_status` in the nodes and would treat finished tickets as open). Unknown fields are ignored and preserved.
 
 `checkFormat(dir, {version}, {mode})` rules:
 

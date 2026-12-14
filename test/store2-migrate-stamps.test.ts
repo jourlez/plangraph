@@ -29,7 +29,7 @@ test('old stamps in a ticket and an epic move to runs/fingerprints/ and the node
   assert.deepEqual(rows.get('ref\0E-1'), { at: '2026-12-13T01:02:03Z', key: 'E-1', kind: 'ref', audited_at: '9', fp_reqs: 'rr' });
   assert.equal(rows.has('ticket\0E-1'), false, 'an epic has no ticket row');
   assert.deepEqual(checkStore(root), []);
-  assert.deepEqual(fmtStore(root, NOW), { rewritten: [], migrated: 0 });
+  assert.deepEqual(fmtStore(root, NOW), { rewritten: [], migrated: 0, formatRaised: false });
 });
 
 test('the fingerprint of each plans entry moves too, and the plan and task stay in the node', () => {
@@ -90,4 +90,31 @@ test('check names old stamps in one line, and -v names each node; fmt then clear
   assert.equal(loud.split('\n').filter((l) => l.startsWith('error: BAD_SCHEMA')).length, 2, loud);
   await w.run(['maintain', 'fmt']);
   assert.doesNotMatch((await w.run(['check'])).out.join('\n'), /BAD_SCHEMA/);
+});
+
+test('fmt raises the data format once no stamp is left, and a tool of the earlier format then refuses the data instead of misreading it', async () => {
+  const { checkFormat, readFormat, FORMAT_VERSION } = await import('../lib/store.ts');
+  fs.writeFileSync(path.join(root, 'format.json'), '{"format_version":2,"min_reader":2,"storage":"entity"}\n');
+  put('ticket', 'T-1', OLD_TICKET);
+  assert.equal(checkFormat(root).status, 'ok', 'format 2 data stays readable for this tool');
+  const r = fmtStore(root, NOW);
+  assert.deepEqual([r.migrated, r.formatRaised], [1, true]);
+  assert.deepEqual([readFormat(root).format_version, readFormat(root).min_reader, FORMAT_VERSION], [3, 3, 3]);
+  assert.throws(() => checkFormat(root, { version: 2 }), (e: Error & { code?: string }) => e.code === 'TOO_NEW' && /upgrade the plangraph tool/.test(e.message), 'a tool that knows format 2 only refuses');
+  assert.throws(() => checkFormat(root, { version: 2 }, { mode: 'read' }), (e: Error & { code?: string }) => e.code === 'TOO_NEW', 'and refuses to read it too');
+  assert.equal(fmtStore(root, NOW).formatRaised, false, 'a second run raises nothing');
+});
+
+test('fmt raises the format of data that holds no stamp, and creates no format.json where there is none', async () => {
+  const { readFormat } = await import('../lib/store.ts');
+  fs.writeFileSync(path.join(root, 'format.json'), '{"format_version":2,"min_reader":2,"storage":"entity"}\n');
+  put('ticket', 'T-2', 'id "T-2"\nowner "ana"\n');
+  assert.equal(fmtStore(root, NOW).formatRaised, true);
+  assert.equal(readFormat(root).format_version, 3);
+  fs.rmSync(path.join(root, 'format.json'));
+  assert.equal(fmtStore(root, NOW).formatRaised, false, 'no format.json: nothing is created');
+  assert.equal(fs.existsSync(path.join(root, 'format.json')), false);
+  fs.writeFileSync(path.join(root, 'format.json'), '{ not json');
+  assert.equal(fmtStore(root, NOW).formatRaised, false, 'a damaged format.json is left to check, never overwritten');
+  assert.equal(fs.readFileSync(path.join(root, 'format.json'), 'utf8'), '{ not json');
 });

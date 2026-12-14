@@ -9,6 +9,8 @@ import { FIX, listBatchFiles, listKinds, listNodeFiles, loadRaw } from './nodes.
 import { nodePath } from './layout.ts';
 import { canon, formatPg } from './pg.ts';
 import { checkBatches } from './check-batches.ts';
+import { FORMAT_VERSION, readFormat, writeFormat } from '../store.ts';
+import type { FormatInfo } from '../store.ts';
 import { VOLATILE_REF, VOLATILE_TICKET, readFingerprints, splitRef, stageFingerprints, isoSecond } from './fingerprints.ts';
 import type { FpRow } from './fingerprints.ts';
 import { withTxn } from './txn.ts';
@@ -160,7 +162,7 @@ function migrateStamps(root: string, now: Date): number {
   return edits.length;
 }
 
-export function fmtStore(root: string, now: Date = new Date()): { rewritten: string[]; migrated: number } {
+export function fmtStore(root: string, now: Date = new Date()): { rewritten: string[]; migrated: number; formatRaised: boolean } {
   const migrated = migrateStamps(root, now), rewritten: string[] = [];
   for (const kind of listKinds(root)) {
     for (const abs of listNodeFiles(root, kind)) {
@@ -173,7 +175,15 @@ export function fmtStore(root: string, now: Date = new Date()): { rewritten: str
       rewritten.push(path.relative(root, abs));
     }
   }
-  return { rewritten: rewritten.sort(), migrated };
+  return { rewritten: rewritten.sort(), migrated, formatRaised: raiseFormat(root) };
+}
+
+/** Raises format.json to FORMAT_VERSION once migrateStamps has run (every parsed node is then free of stamps): from then on a tool older than the stamp move refuses the data (TOO_NEW) instead of reading it as if every ticket were open. Only a format.json that exists; a damaged one is left to `check`. */
+function raiseFormat(root: string): boolean {
+  let f: FormatInfo; try { f = readFormat(root); } catch { return false; }
+  if (f.format_version < 1 || f.format_version >= FORMAT_VERSION) return false;
+  writeFormat(root, { format_version: FORMAT_VERSION, min_reader: FORMAT_VERSION });
+  return true;
 }
 
 /** How many files the readers skip (damaged, misplaced or duplicated node files, damaged batch lines): what the card reports. Reads every node file, writes nothing, never throws on content. */

@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { writeAtomicSafe } from './fsafe.ts';
 import { parseJsonl, readDataCapped, presentDataFile, IngestError, DATA_REFUSALS } from './jsonl.ts';
 
-export const FORMAT_VERSION = 2; // what this tool writes (2: entity files, docs/FORMAT.md)
+export const FORMAT_VERSION = 3; // what this tool writes (2: entity files; 3: the volatile audit stamps live in runs/fingerprints/ and not in the nodes, docs/FORMAT.md section 11)
 export type FormatErrorCode = 'BAD_FORMAT' | 'TOO_NEW';
 export class FormatError extends Error { declare code: FormatErrorCode; constructor(code: FormatErrorCode, msg: string) { super(msg); this.code = code; } }
 

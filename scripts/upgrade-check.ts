@@ -44,6 +44,9 @@ function gate(tag: string, tmp: string): string[] {
     const r = cur(...a);
     if (r.status !== 0) { fail.push(`${tag}: after the upgrade "${a.join(' ')}" exited ${r.status}: ${r.out.slice(0, 300)}`); break; }
   }
+  // the other direction: once fmt has raised the format, the release that wrote the data must refuse it (a clear message), not read it wrongly
+  const back = oldCli('status');
+  if (back.status === 0 || !/newer than this tool supports/.test(back.out)) fail.push(`${tag}: after the upgrade the old release must refuse the data ("newer than this tool supports"), and it exited ${back.status}: ${back.out.slice(0, 200)}`);
   return fail;
 }
 

@@ -75,7 +75,7 @@ test('locks: exclusive, live owners kept, stale dead owners stolen, symlinks ref
 
 test('format.json: reads, every refusal, the read and write gates, writes that keep unknown fields', () => {
   const cases = [['missing', null], ['ok', '{"format_version":1}'], ['bom', '﻿{"format_version":1,"min_reader":0,"x":1}'], ['bad-json', '{'], ['array', '[1]'], ['negative', '{"format_version":-1}'],
-    ['float', '{"format_version":1.5}'], ['min-above', '{"format_version":1,"min_reader":2}'], ['min-negative', '{"format_version":1,"min_reader":-1}'], ['min-float', '{"format_version":2,"min_reader":1.5}'], ['newer', '{"format_version":3,"min_reader":1}'], ['newer-hard', '{"format_version":3,"min_reader":3}'], ['old', '{"format_version":0}'], ['v2', '{"format_version":2,"min_reader":2,"storage":"entity"}'], ['v2-no-min', '{"format_version":2}'], ['pre-1-0', '{"format_version":1,"min_reader":1}'], ['v2-newer-min', '{"format_version":2,"min_reader":3}']];
+    ['float', '{"format_version":1.5}'], ['min-above', '{"format_version":1,"min_reader":2}'], ['min-negative', '{"format_version":1,"min_reader":-1}'], ['min-float', '{"format_version":2,"min_reader":1.5}'], ['newer', '{"format_version":4,"min_reader":1}'], ['newer-hard', '{"format_version":4,"min_reader":3}'], ['old', '{"format_version":0}'], ['v2', '{"format_version":2,"min_reader":2,"storage":"entity"}'], ['v2-no-min', '{"format_version":2}'], ['pre-1-0', '{"format_version":1,"min_reader":1}'], ['v2-newer-min', '{"format_version":2,"min_reader":3}']];
   const out = [];
   for (const [name, text] of cases) {
     const d = tmp(); if (text !== null) put(d, 'format.json', text);

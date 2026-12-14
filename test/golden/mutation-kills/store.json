@@ -248,16 +248,16 @@
   [
    "newer",
    {
-    "format_version": 3,
+    "format_version": 4,
     "min_reader": 1
    },
    {
     "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 3 (needs reader >= 1) is newer than this tool supports (2): upgrade the plangraph tool",
+    "message": "<tmp>/storek-X: data format 4 (needs reader >= 1) is newer than this tool supports (3): upgrade the plangraph tool",
     "code": "TOO_NEW"
    },
    {
-    "version": 3,
+    "version": 4,
     "min_reader": 1,
     "status": "newer-readable"
    }
@@ -265,18 +265,18 @@
   [
    "newer-hard",
    {
-    "format_version": 3,
+    "format_version": 4,
     "min_reader": 3
    },
    {
     "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 3 (needs reader >= 3) is newer than this tool supports (2): upgrade the plangraph tool",
+    "message": "<tmp>/storek-X: data format 4 (needs reader >= 3) is newer than this tool supports (3): upgrade the plangraph tool",
     "code": "TOO_NEW"
    },
    {
-    "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 3 (needs reader >= 3) is newer than this tool supports (2): upgrade the plangraph tool",
-    "code": "TOO_NEW"
+    "version": 4,
+    "min_reader": 3,
+    "status": "newer-readable"
    }
   ],
   [
