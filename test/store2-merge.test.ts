@@ -10,7 +10,7 @@ import { writeNode, readNodes } from '../lib/store2/nodes.ts';
 import { checkStore } from '../lib/store2/check.ts';
 import { resolveConflicts } from '../lib/store2/resolve.ts';
 import { nodePath } from '../lib/store2/layout.ts';
-import { relPosix } from "../lib/relpath.ts";
+import { relPosix } from '../lib/relpath.ts';
 import type { Node } from '../lib/store2/pg.ts';
 
 let BASE = '', n = 0;

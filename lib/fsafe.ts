@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { renameReplaceSync } from './platform-fs.ts';
+import { renameReplaceSync, sameFile } from './platform-fs.ts';
 
 const fail = (code: string, message: string): Error & { code: string } => Object.assign(new Error(message), { code });
 const outside = (m: string) => fail('OUTSIDE_REPO', m);
@@ -41,7 +41,8 @@ export function assertInside(root: string, target: string): SafePath {
 // The name also reaches hook output and printed lines, so a control character,
 // any whitespace or a pattern, comment or quote character is refused with code
 // BAD_DIR_NAME; the message never echoes the name.
-const BAD_DIR_CHARS = /[\u0000- \u007F-\u009F\s*?[\]\\!#"]/u;
+// On Windows the backslash is the path separator, so an absolute `C:\repo\.plangraph` must pass; every other refused character stays refused there.
+const BAD_DIR_CHARS = process.platform === 'win32' ? /[\u0000- \u007F-\u009F\s*?[\]!#"]/u : /[\u0000- \u007F-\u009F\s*?[\]\\!#"]/u;
 export function resolveBrainDir(root: string, dir: string): SafePath {
   if (BAD_DIR_CHARS.test(String(dir))) throw fail('BAD_DIR_NAME', 'graph directory name has a character that is not allowed (whitespace, control characters and * ? [ ] \\ ! # " are refused)');
   const bad = () => outside(`graph directory is outside the repository: ${String(dir).slice(0, 80)}`);
@@ -61,7 +62,7 @@ const refuseSymlink = (file: string, f: typeof fs = fs) => {
   catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; } // whatever was thrown: read its code
 };
 const NOFOLLOW = fs.constants.O_NOFOLLOW || 0; // 0 on Windows: the identity checks are the guard there
-const same = (a: fs.Stats, b: fs.Stats) => a.dev === b.dev && a.ino === b.ino;
+const same = (a: fs.Stats, b: fs.Stats) => sameFile(a, b);
 const swapped = (what: string) => fail('SWAPPED', `refusing to write: ${what} changed while it was being written`);
 
 function syncDir(dir: string) {

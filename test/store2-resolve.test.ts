@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { relPosix } from '../lib/relpath.ts';
 import { resolveConflicts } from '../lib/store2/resolve.ts';
 import { checkStore } from '../lib/store2/check.ts';
 import { readNodes } from '../lib/store2/nodes.ts';
@@ -13,7 +14,7 @@ let root = '';
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-resolve-')); });
 afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
 const put = (id: string, text: string) => { const p = nodePath(root, 'ticket', id); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
-const rel = (p: string) => path.relative(root, p);
+const rel = (p: string) => relPosix(root, p);
 const targets = () => { for (const t of ['A', 'B', 'C']) put(t, `id "${t}"\n`); };
 
 test('a hunk of link lines on both sides is unioned, deduplicated and sorted; the file is canonical afterwards', () => {

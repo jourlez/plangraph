@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { validators } from './schema.ts';
 import type { Rec } from './schema.ts';
+import { sameFile } from './platform-fs.ts';
 
 const SHOWN = 10, SCAN_LIMIT = 1000;
 // Memory is bounded: only the first 10 problems are kept (as .errors, Error objects, each message prefixed file:line:) and .total counts
@@ -124,7 +125,7 @@ export function readCapped(file: string, maxBytes: number, { fsImpl = fs, follow
   try {
     const st = fsImpl.fstatSync(fd);
     if (!st.isFile()) throw err('NOT_A_FILE', 'not a regular file');
-    if (pre && (st.dev !== pre.dev || st.ino !== pre.ino || st.ctimeMs !== pre.ctimeMs)) throw err('SWAPPED', 'file was replaced while it was opened');
+    if (pre && !sameFile(st, pre, { ctime: true })) throw err('SWAPPED', 'file was replaced while it was opened');
     return readStreamCapped(fd, maxBytes, { fsImpl });
   } finally { fsImpl.closeSync(fd); }
 }

@@ -35,7 +35,7 @@ test('a trust command asks, and the reason names the site, the folder and the cr
   assert.equal(decision(o), 'ask');
   const r = o.hookSpecificOutput?.permissionDecisionReason ?? '';
   assert.match(r, /jira:acme\.atlassian\.net/, 'the canonical site');
-  assert.match(r, /\/work\/acme-repo/, 'the repository folder');
+  assert.match(r, /[\\/]work[\\/]acme-repo/, 'the repository folder');
   assert.match(r, /credentials/);
   assert.match(r, /send/);
 });
@@ -65,7 +65,7 @@ test('dontAsk, no mode and an unknown mode deny with the instruction, naming the
 test('alias approval and connect ask too', () => {
   const a = decide(bash('plangraph setup doctor --fix --alias acme'));
   assert.equal(decision(a), 'ask'); assert.match(a.hookSpecificOutput?.permissionDecisionReason ?? '', /alias acme/);
-  assert.match(a.hookSpecificOutput?.permissionDecisionReason ?? '', /\/work\/acme-repo/);
+  assert.match(a.hookSpecificOutput?.permissionDecisionReason ?? '', /[\\/]work[\\/]acme-repo/);
   const c = decide(bash('plangraph setup connect jira --host acme.atlassian.net --alias acme --jql x'));
   assert.equal(decision(c), 'ask'); assert.match(c.hookSpecificOutput?.permissionDecisionReason ?? '', /Jira site acme\.atlassian\.net under the alias acme/);
 });
@@ -74,7 +74,7 @@ test('a Write into the trust directory is denied in every mode', () => {
   const w = (mode?: string) => JSON.stringify({ tool_name: 'Write', tool_input: { file_path: path.join(home, '.config/plangraph/trust/x.json'), content: '{}' }, cwd: '/work/r', ...(mode ? { permission_mode: mode } : {}) });
   const o = decide(w('acceptEdits'));
   assert.equal(decision(o), 'deny'); assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /trust/);
-  assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /\/work\/r/);
+  assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /[\\/]work[\\/]r/);
   assert.equal(decision(decide(w('dontAsk'))), 'deny');
   assert.equal(decision(decide(w())), 'deny');
   assert.equal(decision(decide(bash(`echo x > ${path.join(home, 'cfg', 'jira-sites.json')}`))), 'ask', 'shell redirection');

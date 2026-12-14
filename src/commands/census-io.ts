@@ -56,7 +56,7 @@ const parentOf = (raw: Buffer): Buffer => { const i = raw.lastIndexOf(SLASH); re
 /** File system access confined to the repository: the real path of a file's parent directory must sit under the real path of the root, so a directory replaced by a symlink out of the tree is never followed. */
 export function repoFs(root: string) {
   const rootReal = fs.realpathSync(root, { encoding: 'buffer' }), rootB = Buffer.from(root);
-  const under = Buffer.concat([rootReal, Buffer.from('/')]);
+  const under = Buffer.concat([rootReal, Buffer.from(path.sep)]); // realpath spells a child with the platform separator: `\\` on Windows
   const verdict = new Map<string, boolean | 'gone'>(); // parent directory (bytes, latin1 key) -> inside the root, outside, or gone
   const abs = (raw: Buffer): Buffer => Buffer.concat([rootB, Buffer.from('/'), raw]);
   const inside = (raw: Buffer): boolean | 'gone' => {

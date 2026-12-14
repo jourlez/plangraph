@@ -23,7 +23,7 @@ import { writeAliasEntry, approveAlias } from '../src/jira-tenant.ts';
 import { defaultFetchDeps } from '../src/fetch-runners.ts';
 import type { ContextOptions, Stdin } from '../src/context.ts';
 import type { Exec, FetchLike } from '../lib/jira.ts';
-import { assertMode } from './helpers/posix-mode.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
 process.on('exit', () => { for (const d of made) { try { fs.chmodSync(d, 0o700); } catch { /* gone */ } fs.rmSync(d, { recursive: true, force: true }); } });
@@ -186,7 +186,7 @@ test('host spelling variants bind the same token (case, trailing dot, default po
   assert.equal(JSON.parse(fs.readFileSync(regOf(env), 'utf8')).aliases.work.base_url, 'https://acmework.atlassian.net');
 });
 
-test('rollback: a registry write that fails leaves no trust, no registry and no config change', { skip: process.getuid?.() === 0 ? 'root ignores file modes' : false }, async () => {
+test('rollback: a registry write that fails leaves no trust, no registry and no config change', { skip: NO_POSIX || (process.getuid?.() === 0 ? 'root ignores file modes' : false) }, async () => {
   const root = repo(), env = envFor(), before = fs.readFileSync(cfgOf(root), 'utf8');
   fs.mkdirSync(env.PLANGRAPH_CONFIG_DIR as string, { recursive: true, mode: 0o700 });
   fs.chmodSync(env.PLANGRAPH_CONFIG_DIR as string, 0o500); // readable (validation passes), not writable: the registry write fails after the trust was recorded
@@ -199,7 +199,7 @@ test('rollback: a registry write that fails leaves no trust, no registry and no 
   } finally { fs.chmodSync(env.PLANGRAPH_CONFIG_DIR as string, 0o700); }
 });
 
-test('rollback: a config write that fails puts the registry and the trust list back as they were', { skip: process.getuid?.() === 0 ? 'root ignores file modes' : false }, async () => {
+test('rollback: a config write that fails puts the registry and the trust list back as they were', { skip: NO_POSIX || (process.getuid?.() === 0 ? 'root ignores file modes' : false) }, async () => {
   const root = repo(), env = envFor(), before = fs.readFileSync(cfgOf(root), 'utf8');
   writeAliasEntry('home', { cloud_id: 'home-cloud', jql: 'project = H' }, root, env);
   assert.equal((await run(['setup', 'trust', 'github:o/r'], root, env, { stdin: tty() })).code, 0);
@@ -224,7 +224,7 @@ test('connect says which source decides: the new alias', async () => {
   assert.match(plain.out.join('\n'), /^jira source: alias work /m);
 });
 
-test('writeAliasEntry keeps other content, drops approvals when the host changes, and refuses a symlink, an open directory or a registry inside the repository', () => {
+test('writeAliasEntry keeps other content, drops approvals when the host changes, and refuses a symlink, an open directory or a registry inside the repository', { skip: NO_POSIX }, () => {
   const root = repo(), env = envFor(), reg = regOf(env);
   fs.mkdirSync(env.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true });
   fs.writeFileSync(reg, JSON.stringify({ sites: { 'a.example': { keychain: 'k' } }, projects: { '/p': { jql: 'project = P' } }, aliases: { home: { cloud_id: 'c' }, work: { auth: { mode: 'site-token' }, base_url: 'https://old.atlassian.net', repos: ['ab'.repeat(32)] } } }), { mode: 0o600 });
@@ -403,7 +403,7 @@ test('rollback with a fresh config directory (trust and registry both under it) 
   }
 });
 
-test('connect github lists the repository under fetch.github with the trust, once, and a failed write undoes both', { skip: process.getuid?.() === 0 ? 'root ignores file modes' : false }, async () => {
+test('connect github lists the repository under fetch.github with the trust, once, and a failed write undoes both', { skip: NO_POSIX || (process.getuid?.() === 0 ? 'root ignores file modes' : false) }, async () => {
   const root = repo({ keep: { a: 1 }, fetch: { max_items: 7 } }), env = envFor();
   fs.mkdirSync(env.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true });
   const before = fs.readFileSync(cfgOf(root), 'utf8');

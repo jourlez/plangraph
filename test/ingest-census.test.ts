@@ -10,7 +10,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { roleOf, buildCensus, summarize, collectMentions, ROLES } from '../lib/ingest/census.ts';
 import type { CensusInput } from '../lib/ingest/census.ts';
 import { escapeName, listFiles, headReader } from '../src/commands/census-io.ts';
-import { assertMode } from './helpers/posix-mode.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 // ---- roleOf ----
 const roleIs = (p: string, role: string, head?: string) => assert.equal(roleOf(p, head).role, role, p);
@@ -283,7 +283,7 @@ test('a stale census prints the scheduled line first and the census line after i
 
 // ---- awkward names, special files, symlinked directories ----
 const rowOf = (root: string, p: string) => rowsOf(root).find((x) => x.path === p);
-test('names with spaces, a newline and a leading dash are rows, printed on one line', () => {
+test('names with spaces, a newline and a leading dash are rows, printed on one line', { skip: NO_POSIX }, () => {
   const r = repo();
   r.put('a b.md', '# x\n'); r.put('new\nline.md', '# y\n'); r.put('-dash.md', '# z\n'); r.put('back\\slash.md', '# w\n');
   r.git('add', '-A'); r.git('commit', '-q', '-m', 'x');

@@ -21,3 +21,14 @@ export function renameReplaceSync(from: string, to: string, f: Pick<typeof fs, '
     }
   }
 }
+
+/**
+ * Whether two stats name the same file. POSIX: the pair (dev, ino) is the identity, and `ctime` (when asked) catches an in-place rewrite.
+ * Windows: Node derives `dev` and `ctimeMs` from different calls for a path stat and a handle stat, so they can differ for one unchanged file;
+ * the NTFS file index (`ino`) is the identity and a rename or replace gives the new file a new index. A volume without file indexes (FAT: `ino` 0)
+ * falls back to creation time and size.
+ */
+export function sameFile(a: fs.Stats, b: fs.Stats, { ctime = false, platform = process.platform }: { ctime?: boolean; platform?: NodeJS.Platform } = {}): boolean {
+  if (platform === 'win32') return a.ino === b.ino && (a.ino !== 0 || (a.birthtimeMs === b.birthtimeMs && a.size === b.size));
+  return a.dev === b.dev && a.ino === b.ino && (!ctime || a.ctimeMs === b.ctimeMs);
+}

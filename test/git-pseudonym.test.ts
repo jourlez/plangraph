@@ -17,7 +17,7 @@ import { makeRepo, ANA, T0 } from './helpers/gitrepo.ts';
 import { outsideClaudeCode } from './helpers/outside-claude.ts';
 import { KEY, OTHER_KEY } from './helpers/git-key.ts';
 import type { Repo } from './helpers/gitrepo.ts';
-import { assertMode } from './helpers/posix-mode.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 const tmps: string[] = [], repos: Repo[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); for (const r of repos) r.cleanup(); });
@@ -86,7 +86,7 @@ test('a different key, or a cursor from before keys, makes the next run read the
   assert.deepEqual(readGitPeople(dir, KEY), {}, 'a names file made under another key reads as empty');
 });
 
-test('a key path that is a directory, a file over 1 KiB, an unreadable file and a lost creation race each give a one-run key or the winner\'s key', () => {
+test('a key path that is a directory, a file over 1 KiB, an unreadable file and a lost creation race each give a one-run key or the winner\'s key', { skip: NO_POSIX }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-key-')), env = { ...outsideClaudeCode(), XDG_CONFIG_HOME: home, HOME: home };
   try {
     const f = path.join(home, 'plangraph', 'pseudonym.key');

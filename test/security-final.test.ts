@@ -16,6 +16,7 @@ import type { FetchLike, JiraError } from '../lib/jira.ts';
 import type { Rec } from '../lib/store.ts';
 import { adoptPlanDir, readPlanFile, writePlanFile } from './helpers/plan-dir.ts';
 import { nodePath } from '../lib/store2/layout.ts';
+import { NO_POSIX } from './helpers/posix-mode.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 const tmps: string[] = [];
@@ -43,7 +44,7 @@ function repo({ build = true }: { build?: boolean } = {}): string {
 
 // ---------- I1: a plan dir name with a newline or a pattern character is refused (it would reach hook output and printed lines) ----------
 const EVIL_DIR = 'b\n* working-tree-encoding=UTF-16\n#';
-test('I1: a committed .plangraphrc dir with a newline is refused; card --if-present --refresh prints and writes nothing', () => {
+test('I1: a committed .plangraphrc dir with a newline is refused; card --if-present --refresh prints and writes nothing', { skip: NO_POSIX }, () => {
   const d = tmp(); git(d, 'init', '-q');
   fs.mkdirSync(path.join(d, EVIL_DIR));
   put(d, '.plangraphrc', JSON.stringify({ dir: EVIL_DIR }));

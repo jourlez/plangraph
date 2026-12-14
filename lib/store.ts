@@ -176,6 +176,8 @@ export interface LockOptions { retries?: number; waitMs?: number; staleMs?: numb
 export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30000, onStealDecision }: LockOptions = {}): Disposable {
   const token = crypto.randomBytes(12).toString('hex');
   for (let i = 0; ; i++) {
+    // POSIX O_EXCL never follows a link at the path; Windows CREATE_NEW can, so a link there is refused by name before the create
+    if (process.platform === 'win32') { try { if (fs.lstatSync(lockPath).isSymbolicLink()) throw Object.assign(new Error(`lock path is a symlink: ${path.basename(lockPath)}`), { code: 'SYMLINK' }); } catch (e) { if ((e as Coded).code !== 'ENOENT') throw e; } }
     try { const fd = fs.openSync(lockPath, 'wx'); fs.writeSync(fd, JSON.stringify({ pid: process.pid, token })); fs.closeSync(fd); break; }
     catch (e) {
       if ((e as Coded).code !== 'EEXIST') throw e; // whatever was thrown: its fields are read as before

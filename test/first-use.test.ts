@@ -11,6 +11,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import type { SpawnSyncReturns } from 'node:child_process';
 import { writePlanFile } from './helpers/plan-dir.ts';
 import { nodePath } from '../lib/store2/layout.ts';
+import { NO_POSIX } from './helpers/posix-mode.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 const tmps: string[] = [];
@@ -73,7 +74,7 @@ test('a manual `plangraph maintain card` keeps the error (exit 2, no index)', ()
   assert.deepEqual([r.status, r.stdout], [2, '']); assert.match(r.stderr, /^error: no index: run `plangraph maintain build`\ntry: plangraph maintain build\n$/);
 });
 
-test('every unsafe or hostile shape stays silent with exit 0 (hook and hook --refresh)', () => {
+test('every unsafe or hostile shape stays silent with exit 0 (hook and hook --refresh)', { skip: NO_POSIX }, () => {
   const cases: Record<string, (d: string, b: string) => void> = {
     'a ticket node is a symlink': (d: string, b: string) => { const f = ticketNode(b); fs.rmSync(f); fs.symlinkSync('/etc/hosts', f); },
     'config.json is a symlink': (d: string, b: string) => { fs.rmSync(path.join(b, 'config.json')); fs.symlinkSync('/etc/hosts', path.join(b, 'config.json')); },

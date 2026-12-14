@@ -50,8 +50,9 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * @returns {string}
  */
 export function normalizeOutput(text: string, roots: string[] = []) {
-  let s = String(text);
-  const byLength = (list: string[]) => [...new Set(list.filter((r) => r && r !== '/'))].sort((a, b) => b.length - a.length);
+  const fwd = process.platform === 'win32' ? (x: string): string => x.split('\\').join('/') : (x: string): string => x; // Windows spells a path with `\`; the patterns below read `/`
+  let s = fwd(String(text));
+  const byLength = (list: string[]) => [...new Set(list.map(fwd).filter((r) => r && r !== '/'))].sort((a, b) => b.length - a.length);
   for (const r of byLength([...roots, PLUGIN, fs.realpathSync(PLUGIN)])) s = s.split(r).join('<ROOT>');
   // The temp directory (/tmp on Linux, /var/folders/../T on macOS) takes the per-run directory below it along, whatever the platform,
   // the same as the fixed /tmp and /var/folders patterns below.

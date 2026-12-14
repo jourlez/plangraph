@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cleanup, git, run, tmp } from './helpers/hook-world.ts';
 import { snapshot, wsRepo } from './helpers/bootstrap-repo.ts';
+import { NO_POSIX } from './helpers/posix-mode.ts';
 
 after(cleanup);
 const BOOT = ['maintain', 'bootstrap', '--hook-json', 'SessionStart'];
@@ -27,7 +28,7 @@ test('.git/info is a symlink, and .git is a file: no .plangraph, nothing written
   await go(b); assert.equal(fs.existsSync(path.join(b, '.plangraph')), false);
 });
 
-test('a core.fsmonitor command in .git/config never runs; a hostile workspaces string and a newline-and-escape directory name print nothing', async () => {
+test('a core.fsmonitor command in .git/config never runs; a hostile workspaces string and a newline-and-escape directory name print nothing', { skip: NO_POSIX }, async () => {
   const root = wsRepo({ 'package.json': '{"workspaces":"$(touch CANARY)"}', 'apps/evil\u001b[31m dir/package.json': '{}', 'apps/evil\u001b[31m dir/a.ts': 'x' });
   git(root, 'config', 'core.fsmonitor', `touch ${path.join(root, 'CANARY')}`);
   await go(root);
@@ -35,7 +36,7 @@ test('a core.fsmonitor command in .git/config never runs; a hostile workspaces s
   assert.equal(git(root, 'status', '--porcelain').includes('.plangraph'), false);
 });
 
-test('20,000 empty files under apps/ stay within the budget and the caps', async () => {
+test('20,000 empty files under apps/ stay within the budget and the caps', { skip: NO_POSIX }, async () => {
   const root = wsRepo(), d = path.join(root, 'apps', 'many'); fs.mkdirSync(d, { recursive: true });
   for (let i = 0; i < 20000; i++) fs.writeFileSync(path.join(d, `f${i}`), '');
   const before = snapshot(root); await go(root); assert.deepEqual(snapshot(root), before);

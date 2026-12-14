@@ -14,3 +14,7 @@ export function assertMode(file: string, expected: number, message?: string): vo
 // A PATH shim is a `#!/bin/sh` script that stands in for git, op, claude and so on. Windows runs a program by extension and execFile cannot start a .cmd file,
 // so a shim test would exercise the shim and not plangraph. These tests run on every POSIX runner; Windows skips them with this reason.
 export const NO_SHIMS: string | false = IS_WINDOWS ? 'PATH shims are POSIX sh scripts: execFile cannot run a Windows shim' : false;
+
+// Mode bits, uid ownership, chmod-denied reads and file names with control characters are POSIX file semantics. A test that needs one of them skips on Windows with this reason;
+// the product code behind it has its own Windows rule (an ACL is not readable from Node), covered by the tests that do run there.
+export const NO_POSIX: string | false = IS_WINDOWS ? 'relies on POSIX file semantics (mode bits, uid ownership, chmod-denied access or control characters in names)' : false;

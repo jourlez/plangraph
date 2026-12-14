@@ -9,7 +9,7 @@ import { makeContext } from '../../src/context.ts';
 import { modelFromDb } from '../../src/commands/shared.ts';
 import { PLUGIN_DIR } from './run.ts';
 
-const real = (p: string): string => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+const real = (p: string): string => { try { return fs.realpathSync.native(path.resolve(p)); } catch { return path.resolve(p); } };
 const inside = (child: string, parent: string): boolean => { const r = path.relative(parent, child); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
 
 /** SHA-256 over every relative path, its type and its bytes (symlinks by target), in sorted order: equal hashes mean an identical tree. mtimes are not part of it. */

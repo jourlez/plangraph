@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { relPosix } from '../lib/relpath.ts';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { findLedgers, parseLedger, ledgerLayoutOf, SP_LAYOUTS } from '../lib/integrations/superpowers.ts';
 
@@ -25,7 +26,7 @@ const DONE1 = 'Task 1: complete (commits 1a2b3c4..5d6e7f8, tests: npm test → 1
 test('findLedgers: a marker-less per-plan workspace (6.2.0/6.3.0) is used only when its identity line names this plan', () => {
   const root = tmp(), warnings: string[] = [];
   put(root, `.superpowers/sdd/${SLUG}/progress.md`, ID(PLAN_REL) + DONE1);
-  assert.deepEqual(findLedgers(root, { planSlug: SLUG, planPath: PLAN_REL, warnings }).map((x) => [path.relative(root, x.path), x.layout]), [[`.superpowers/sdd/${SLUG}/progress.md`, 'per-plan']]);
+  assert.deepEqual(findLedgers(root, { planSlug: SLUG, planPath: PLAN_REL, warnings }).map((x) => [relPosix(root, x.path), x.layout]), [[`.superpowers/sdd/${SLUG}/progress.md`, 'per-plan']]);
   assert.deepEqual(warnings, []);
   put(root, `.superpowers/sdd/${SLUG}/progress.md`, ID('docs/plans/other/2026-11-20-widget-export.md') + DONE1);
   assert.deepEqual(findLedgers(root, { planSlug: SLUG, planPath: PLAN_REL, warnings }), [], 'another plan with the same basename: skipped');
@@ -46,7 +47,7 @@ test('findLedgers: 7.0.2 markers: absolute marker for a plan outside the repo, `
   put(root, `.superpowers/sdd/${SLUG}-plans-2/progress.md`, ID(path.join(root, PLAN_REL)) + DONE1); put(root, `.superpowers/sdd/${SLUG}-plans-2/plan-path`, PLAN_REL + '\n');
   put(root, `.superpowers/sdd/${SLUG}/progress.md`, ID('/abs/other/2026-11-20-widget-export.md') + DONE1); put(root, `.superpowers/sdd/${SLUG}/plan-path`, '/abs/other/2026-11-20-widget-export.md\n');
   const got = findLedgers(root, { planSlug: SLUG, planPath: PLAN_REL });
-  assert.deepEqual(got.map((x) => path.relative(root, x.path)), [`.superpowers/sdd/${SLUG}-plans-2/progress.md`]);
+  assert.deepEqual(got.map((x) => relPosix(root, x.path)), [`.superpowers/sdd/${SLUG}-plans-2/progress.md`]);
   const l = parseLedger(fs.readFileSync(got[0].path, 'utf8'), got[0].path);
   assert.equal(l.plan, path.join(root, PLAN_REL));
   assert.deepEqual(l.entries, [{ task: '1', status: 'done', commits: '1a2b3c4..5d6e7f8', notes: [] }]);

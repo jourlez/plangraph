@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readAllowlist, ALLOWLIST_FILE } from '../lib/fetch/allowlist.ts';
 import { isTrusted } from '../lib/fetch/trust.ts';
+import { NO_POSIX } from './helpers/posix-mode.ts';
 
 const dir = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'pg-allow-'));
 const withFile = (body: string): { PLANGRAPH_MANAGED_DIR: string; PLANGRAPH_CONFIG_DIR: string } => {
@@ -90,7 +91,7 @@ test('PLANGRAPH_ALLOWED_SITES allows, merges with the file, and drops bad entrie
   assert.equal(isTrusted('github:acme/web', { PLANGRAPH_ALLOWED_SITES: 'github:acme/web', PLANGRAPH_MANAGED_DIR: dir(), PLANGRAPH_CONFIG_DIR: dir() }), true);
 });
 
-test('final review, I3: an ignored entry names its index, never its value', () => {
+test('final review, I3: an ignored entry names its index, never its value', { skip: NO_POSIX }, () => {
   const e = { ...withFile(JSON.stringify({ sites: ['jira:ok.example', 'https://evil.example'] })), PLANGRAPH_ALLOWED_SITES: 'github:a/b,https://alert.example' };
   const r = readAllowlist(e, stat());
   assert.ok(r.problems.some((p) => /entry 2\b/.test(p) && p.includes(ALLOWLIST_FILE)), r.problems.join('|'));

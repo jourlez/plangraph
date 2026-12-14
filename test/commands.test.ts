@@ -261,7 +261,7 @@ test('unknown command and no command exit 2 pointing at plangraph explain (no co
 
 test('the repository root is found without git (nearest .git, real path), matching `git rev-parse --show-toplevel`, worktrees included', () => {
   const d = repo();
-  const top = (cwd: string) => execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' }).trim();
+  const top = (cwd: string) => path.resolve(execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' }).trim()); // git prints C:/x on Windows
   fs.mkdirSync(path.join(d, 'a/b'), { recursive: true });
   const calls: string[][] = [];
   const spy = (cwd: string) => (...a: string[]) => { calls.push(a); return execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' }); };

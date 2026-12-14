@@ -56,7 +56,7 @@ import { readIdentityMap, IDENTITY_FILE } from '../lib/identity.ts';
 import { PlangraphError } from './errors.ts';
 import { nodeSupported, floorMessage } from './floor.js';
 import type { DatabaseSync, StatementSync, SQLInputValue } from 'node:sqlite';
-import { renameReplaceSync } from '../lib/platform-fs.ts';
+import { renameReplaceSync, sameFile } from '../lib/platform-fs.ts';
 
 export const INDEX_FILE = 'plangraph.sqlite';
 export const NO_PLANGRAPH_MESSAGE = 'no graph directory: run `plangraph setup init`';
@@ -575,7 +575,7 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
       for (const t of TABLES.values()) counts[t.name] = (h.get(`SELECT COUNT(*) c FROM ${t.name}`) as { c: number }).c; // the pragma and COUNT(*) always return one row
     } // closed here, before the rename
     const now = fs.lstatSync(tmp);
-    if (!now.isFile() || now.dev !== mine.dev || now.ino !== mine.ino) throw new PlangraphError('REFUSED', 'refusing to build the index: its temp file was replaced during the build');
+    if (!now.isFile() || !sameFile(now, mine)) throw new PlangraphError('REFUSED', 'refusing to build the index: its temp file was replaced during the build');
     clearSidecars(tmp, true);
     clearSidecars(file, true); // a journal of the old (or a planted) index must never be replayed into the new one
     renameReplaceSync(tmp, file); // rename replaces a symlink at `file` itself, never its target
@@ -583,7 +583,7 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
     else writeSolverInput(ctx.dir); // derived, git-ignored: bin/plangraph-solve --jsonl-dir reads it
     return { file, counts, fingerprint, digest, rebuilt: [...TABLES.keys()].filter((n) => dirty.has(n)), patched: patch?.touched.filter((t) => t.rows !== null).length ?? 0 };
   } catch (e) {
-    try { const now = fs.lstatSync(tmp); if (now.isFile() && now.ino === mine.ino && now.dev === mine.dev) fs.rmSync(tmp, { force: true }); } catch { /* gone */ }
+    try { const now = fs.lstatSync(tmp); if (now.isFile() && sameFile(now, mine)) fs.rmSync(tmp, { force: true }); } catch { /* gone */ }
     throw e;
   } finally { fs.closeSync(tfd); }
 }
@@ -656,7 +656,7 @@ export function openIndex(file: string, { readOnly = true, dir }: { readOnly?: b
     try { fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0) | (fs.constants.O_NOFOLLOW || 0)); }
     catch (e) { if ((e as NodeJS.ErrnoException).code === 'ELOOP' || (e as NodeJS.ErrnoException).code === 'EMLINK') throw new PlangraphError('DATA', 'the index is a symlink, not a regular file', { hint: 'run `plangraph maintain build` to rebuild it' }); // fs and the readers throw errno-style errors with a code
       throw new PlangraphError('DATA', 'the index is not a readable SQLite database', { hint: 'run `plangraph maintain build` to rebuild it', cause: e }); }
-    try { const st = fs.fstatSync(fd); if (!st.isFile() || st.dev !== lst.dev || st.ino !== lst.ino) throw notFile(); }
+    try { const st = fs.fstatSync(fd); if (!st.isFile() || !sameFile(st, lst)) throw notFile(); }
     finally { fs.closeSync(fd); }
   }
   // a sidecar is never handed to SQLite: a hot journal would be replayed (read-write) or fail the open (read-only); see SIDECARS

@@ -10,6 +10,7 @@ import { makeContext } from '../src/context.ts';
 import type { Stdin } from '../src/context.ts';
 import { fixture, run, copy, state, tmp, git, made } from './helpers/cli-fixture.ts';
 import { readPlanFile } from './helpers/plan-dir.ts';
+import { NO_POSIX } from './helpers/posix-mode.ts';
 
 before(async () => { state.FIX = await fixture(); });
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
@@ -225,7 +226,7 @@ test('doctor --fix --alias with an alias that has no host asks for the alias nam
   }
 });
 
-test('doctor --fix --alias reports a registry that cannot be written as a usage error', async () => {
+test('doctor --fix --alias reports a registry that cannot be written as a usage error', { skip: NO_POSIX }, async () => {
   const d = copy(), cfg = aliasCfg({ cloud_id: 'work-cloud-0001', jql: 'project = W' });
   fs.chmodSync(cfg, 0o500);
   try {
