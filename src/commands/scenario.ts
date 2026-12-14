@@ -152,7 +152,7 @@ async function scenario(ctx: Ctx, args: Args<Values>): Promise<number> {
       const inDir = path.join(dir, `in-${spec.key}`);
       fs.mkdirSync(inDir, { recursive: true, mode: 0o700 });
       for (const f of fs.readdirSync(path.join(ctx.dir, SOLVER_INPUT_DIR))) if (f.endsWith('.jsonl')) fs.copyFileSync(path.join(ctx.dir, SOLVER_INPUT_DIR, f), path.join(inDir, f));
-      spec.input(inDir);
+      try { spec.input(inDir); } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; } // a refused request (an unknown epic) leaves no run directory behind
       sargs.unshift('--jsonl-dir', inDir);
     } else sargs.unshift('--db', dbFile(ctx));
     if (v.end !== undefined) sargs.push('--end', String(v.end));

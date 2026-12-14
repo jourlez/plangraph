@@ -13,6 +13,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 ### Fixed
 
 - `check --stale`, `record fingerprints` and the other commands that compare with `HEAD` say "this repository has no commit yet, so there is nothing to compare with" (hint: commit once, or pass `--ref REF`) in a repository without a commit, instead of git's own `Needed a single revision`.
+- `plangraph scenario --drop-epic` with an epic that has no ticket left an empty run directory under `cache/scenario/`; a refused request now leaves none.
 
 ## [2.12.2] - 2026-12-13
 

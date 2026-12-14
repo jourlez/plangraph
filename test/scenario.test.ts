@@ -363,3 +363,22 @@ test('scenario: exactly one of --caps, --scale, --without and --drop-epic', { sk
   const ex = await run(d, ['explain', 'scenario']);
   for (const opt of ['--scale', '--without', '--drop-epic']) assert.ok(ex.out.join('\n').includes(opt), opt);
 });
+// The usage errors are decided before the solver is ever started, so these run on every machine (no uv, no ortools): a runner without a solver
+// still reaches the branches of src/commands/scenario.ts that refuse a bad request, which keeps its per-file branch floor from resting on the solver tests.
+test('scenario, no solver needed: an unknown person, a second axis or an unknown epic is a usage error (exit 2) and nothing is written', async () => {
+  const d = await planCaps(), before = planBytes(d);
+  const bad: Array<[string[], RegExp]> = [
+    [['scenario', '--caps', 'Zed=3'], /--caps: unknown person "Zed" \(the plan knows: Ana, Ben\)/],
+    [['scenario', '--without', 'Zed'], /unknown person "Zed"/],
+    [['scenario', '--caps', '40', '--scale', '1'], /scenario takes one of --caps, --scale, --without and --drop-epic/],
+    [['scenario', '--without', 'Ben', '--drop-epic', 'E1'], /scenario takes one of/],
+    [['scenario', '--drop-epic', 'E9'], /--drop-epic: no ticket belongs to "E9"/],
+  ];
+  for (const [argv, re] of bad) {
+    const r = await run(d, argv);
+    assert.equal(r.code, 2, argv.join(' '));
+    assert.match(r.err.join('\n'), re, argv.join(' '));
+  }
+  assert.deepEqual(runDirs(d), []);
+  assert.deepEqual(planBytes(d), before);
+});
