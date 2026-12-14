@@ -4,7 +4,9 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
-## [2.13.0] - 2026-12-13
+## [2.13.1] - 2026-12-13
+
+2.13.0 was tagged but its release workflow failed on a coverage floor, so nothing was published for it, and the repository does not allow a tag to be deleted or moved. This release carries the same change plus the fixes below.
 
 ### Changed
 
