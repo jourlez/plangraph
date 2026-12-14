@@ -285,7 +285,7 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ["lib/trustenv.ts", "Boolean(env.CLAUDECODE) || Boolean(env.CLAUDE_CODE_ENTRYPOINT);", "Object.keys(env).some((k) => k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_'));", ["test/child-env.test.ts"]],
   ["src/jira-tenant.ts", "  if (intercept !== null) throw new JiraError('bad_config', intercept);\n", "", ["test/child-env.test.ts"]],
   ["src/commands/sync-fetch.ts", "if (sys !== undefined && !(SYSTEMS as readonly string[]).includes(sys)) throw usage(", "if (false) throw usage(", ["test/sync-fetch-command.test.ts"]],
-  ["src/commands/sync-fetch.ts", "ctx.git('--literal-pathspecs', 'ls-files', '--error-unmatch', '--', path.relative(ctx.root, f)); return true;", "return false;", ["test/fetch-security.test.ts"]],
+  ["src/commands/sync-fetch.ts", "ctx.git('--literal-pathspecs', 'ls-files', '--error-unmatch', '--', path.relative(ctx.root, f).split(path.sep).join('/')); return true;", "return false;", ["test/fetch-security.test.ts"]],
   ["src/commands/sync-fetch.ts", "{ root: ctx.root, mode: 0o600 }); } catch (e) { refuseWrite(e); }", "{ root: ctx.root }); } catch (e) { refuseWrite(e); }", ["test/sync-fetch-command.test.ts"]],
   // review fixes: trust outside the work tree, pinned resume page, linear globs, fenced flow_next, spawnLines line cap, killable index build
   ["lib/fetch/gh.ts", "&& !pg.includes('://')", "&& true", ["test/fetch-security.test.ts"]],
