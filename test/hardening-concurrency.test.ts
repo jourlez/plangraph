@@ -60,10 +60,12 @@ test('ingest writers in parallel with flow claim and each other: every node and 
   ];
   let jobs = await Promise.all(argvs.map((a) => child(a)));
   // a flow command that started while another writer had just made the index stale is refused (exit 4), never half done: run those again after a build
-  for (let round = 0; round < 6 && jobs.some((j) => j.code === 4); round++) {
+  // each flow write makes the index stale for the flow commands running beside it, so in the worst case only one of the 8 flow commands gets through per round: 12 rounds is the bound, not 6
+  for (let round = 0; round < 12 && jobs.some((j) => j.code === 4); round++) {
     assert.equal((await child(['maintain', 'build'])).code, 0);
     jobs = await Promise.all(jobs.map((j, i) => (j.code === 4 ? child(argvs[i] as string[]) : j)));
   }
+  assert.deepEqual(jobs.filter((j) => j.code === 4).length, 0, 'no command is still refused after the retries');
   assert.equal(readNodeKind({ dir: W.dir }, 'requirement').length, 12, '4 documents of 3 requirements, nothing lost, no duplicate');
   assert.equal(readEvents(W.dir).length, before + 1, 'the progress event is stored once');
   const xr = readStoreAt(W.dir).readKind('xref', { defaults: false });
