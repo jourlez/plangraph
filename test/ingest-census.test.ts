@@ -10,6 +10,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { roleOf, buildCensus, summarize, collectMentions, ROLES } from '../lib/ingest/census.ts';
 import type { CensusInput } from '../lib/ingest/census.ts';
 import { escapeName, listFiles, headReader } from '../src/commands/census-io.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 // ---- roleOf ----
 const roleIs = (p: string, role: string, head?: string) => assert.equal(roleOf(p, head).role, role, p);
@@ -179,9 +180,9 @@ test('ingest census: one file of each role, an ignored directory, a symlink and 
 });
 test('the cache is 0600 and two runs give identical JSON and the same output', () => {
   const r = populated();
-  const a = r.run('ingest', 'census'), first = fs.readFileSync(cache(r.root), 'utf8'), mode = fs.statSync(cache(r.root)).mode & 0o777;
+  const a = r.run('ingest', 'census'), first = fs.readFileSync(cache(r.root), 'utf8');
   const b = r.run('ingest', 'census'), second = fs.readFileSync(cache(r.root), 'utf8');
-  assert.equal(first, second); assert.equal(a.stdout, b.stdout); assert.equal(mode, 0o600);
+  assert.equal(first, second); assert.equal(a.stdout, b.stdout); assertMode(cache(r.root), 0o600);
   const j = r.run('ingest', 'census', '--json'); assert.equal(j.status, 0, j.stderr);
   const env = JSON.parse(j.stdout) as { data: { unaccounted: unknown[]; total: number } };
   assert.ok(Array.isArray(env.data.unaccounted), 'the envelope nests the fields under data');

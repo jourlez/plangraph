@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { proposeIdentities, resolve, readIdentityMap, writeIdentityMap, emptyIdentityMap } from '../lib/identity.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
@@ -36,7 +37,7 @@ test('write makes cache/identities.json mode 0600 with sorted keys; read returns
   assert.deepEqual(readIdentityMap(d), emptyIdentityMap());
   writeIdentityMap(d, { version: 1, byRef: { b: 'ben', a: 'ana' } });
   const f = path.join(d, 'cache/identities.json');
-  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  assertMode(f, 0o600);
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(f, 'utf8')).byRef), ['a', 'b']);
   assert.deepEqual(readIdentityMap(d).byRef, { a: 'ana', b: 'ben' });
 });

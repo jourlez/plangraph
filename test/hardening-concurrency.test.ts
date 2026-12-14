@@ -10,6 +10,7 @@ import { world, run, cleanup } from './helpers/hook-world.ts';
 import { readEvents } from '../lib/store2/batches.ts';
 import { readNodeKind } from '../lib/ingest/write.ts';
 import { readStoreAt } from '../lib/planstore.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const BIN = path.join(import.meta.dirname, '../bin/plangraph');
 let W: { root: string; dir: string };
@@ -94,7 +95,7 @@ test('refresh --quiet beside build, claims and ingest: nothing printed, exit 0, 
     assert.doesNotMatch(c.out + c.err, /BAD_LINE|CONFLICT_MARKERS|corrupt|malformed|not a database/i);
   }
   assert.equal(readEvents(W.dir).filter((e) => e.to === 'claimed').length, claims0, 'the refused claims wrote nothing');
-  assert.equal(fs.statSync(path.join(W.dir, 'plangraph.sqlite')).mode & 0o777, 0o600);
+  assertMode(path.join(W.dir, 'plangraph.sqlite'), 0o600);
   assert.deepEqual(fs.readdirSync(W.dir).filter((n) => /tmp|\.new|\.part/.test(n)), []);
   assert.deepEqual(leftovers(W.dir), []);
 });

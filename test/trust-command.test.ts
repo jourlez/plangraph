@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { commands } from '../src/commands/trust.ts';
 import { isTrusted, trustFile } from '../lib/fetch/trust.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const bases: string[] = [];
 const managed = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trust-managed-')); bases.push(managed);
@@ -29,7 +30,7 @@ test('trust records the target outside the work tree at 0600 and says so in one 
   const f = fixture();
   assert.equal(await run(f.ctx, ['github:acme/web']), 0);
   assert.equal(isTrusted('github:acme/web', { XDG_CONFIG_HOME: f.cfg, PLANGRAPH_MANAGED_DIR: managed }), true);
-  assert.equal(fs.statSync(trustFile({ XDG_CONFIG_HOME: f.cfg })).mode & 0o777, 0o600);
+  assertMode(trustFile({ XDG_CONFIG_HOME: f.cfg }), 0o600);
   assert.deepEqual(f.out, [`trusted github:acme/web (recorded in ${trustFile({ XDG_CONFIG_HOME: f.cfg })}, outside the work tree)`]);
 });
 test('trusting twice is idempotent and sorted', async () => {

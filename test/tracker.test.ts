@@ -18,6 +18,7 @@ import type { Ctx, ContextOptions } from '../src/context.ts';
 import type { Trust } from '../src/jira-tenant.ts';
 import type { TrackerProvider, Snapshot, PullResult } from '../lib/tracker.ts';
 import type { Exec, FetchLike } from '../lib/jira.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
 const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tracker-'))); made.push(d); return d; };
@@ -105,7 +106,7 @@ test('jira-pull uses an injected fake provider and never touches the network', a
 test('jira-pull --out through the provider writes mode 0600', async () => {
   const d = repo(), out = path.join(d, 'snap.jsonl');
   await main(['ingest', 'jira', 'pull', '--out', out], { io: io().io, env: cfgEnv(), cwd: d, makeContext: withTracker(fakeProvider()) });
-  assert.equal(fs.statSync(out).mode & 0o777, 0o600);
+  assertMode(out, 0o600);
 });
 
 test('a fake snapshot with an unknown field does not crash jira-import', async () => {

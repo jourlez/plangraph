@@ -22,6 +22,7 @@ import { consentHook } from '../src/commands/consent.ts';
 import type { ContextOptions, Stdin } from '../src/context.ts';
 import type { JiraSettings } from '../src/jira-tenant.ts';
 import type { Exec, FetchLike } from '../lib/jira.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
 const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'alias-'))); made.push(d); return d; };
@@ -270,7 +271,7 @@ test('doctor --fix --alias work on a TTY shows the alias host and the repository
   assert.match(shown, /alias work approved for this repository/);
   assert.equal(s.reads, 1);
   assert.deepEqual(approved(reg, root), [OTHER_KEY, keyOf(root)]);
-  assert.equal(fs.statSync(reg).mode & 0o777, 0o600);
+  assertMode(reg, 0o600);
   assert.deepEqual(JSON.parse(fs.readFileSync(reg, 'utf8')).sites, { 'keep.atlassian.net': { token_env: 'KEEP_TOKEN' } });
   assert.deepEqual(fs.readdirSync(cfg), ['jira-sites.json'], 'no temporary file is left behind');
   const t = resolveTenant({ tenant: 'work' }, root, env);

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 let BASE = '', n = 0;
@@ -34,7 +35,7 @@ test('a generic batch writes cache/generic.jsonl (mode 0600), ignores the cache 
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^imported 1 observation\(s\) from 1 file\(s\) into cache\/generic\.jsonl \(changed 1, dropped 0\); cache now 1\n$/);
   const f = path.join(d, '.plangraph/cache/generic.jsonl');
-  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  assertMode(f, 0o600);
   const row = JSON.parse(fs.readFileSync(f, 'utf8'));
   assert.deepEqual([row.sys, row.xid, row.type, row.seen], ['x-demo', 'item-1', 'x-demo.item', '2026-11-22']);
   assert.ok(fs.readFileSync(path.join(d, '.plangraph/.gitignore'), 'utf8').split('\n').includes('cache/'));

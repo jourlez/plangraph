@@ -16,6 +16,7 @@ import { trust } from '../lib/fetch/trust.ts';
 import { commands as fetchCmds } from '../src/commands/sync-fetch.ts';
 import { commands as planCmds } from '../src/commands/plan.ts';
 import type { Runner } from '../lib/fetch/gh.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const row = (at: string, total: number): ScopeRow => ({ at, open_pts: total, done_pts: 0, total_pts: total, open_n: 1, done_n: 0, unsized_n: 0, src: 'jira:t' });
 const made: string[] = [];
@@ -107,7 +108,7 @@ test('ingest fetch writes one scope row for the injected day and a second fetch 
   const rows = () => fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as ScopeRow);
   assert.deepEqual(rows().map((r) => r.at), ['2026-12-01']);
   assert.equal(rows()[0]?.src, 'jira:acme');
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assertMode(file, 0o600);
   await call(fetchCmds as never, 'ingest fetch');
   assert.equal(rows().length, 1);
 });

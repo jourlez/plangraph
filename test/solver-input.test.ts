@@ -13,6 +13,7 @@ import { canonFile, SCHEMAS } from '../lib/store.ts';
 import type { Schema } from '../lib/store.ts';
 import { readStoreAt, kindFile } from '../lib/planstore.ts';
 import { writePlanDir } from './helpers/plan-dir.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const ROOT = path.join(import.meta.dirname, '..'), BRAIN = path.join(ROOT, 'bin/plangraph'), SOLVE = path.join(ROOT, 'bin/plangraph-solve');
 const tmps: string[] = [];
@@ -43,7 +44,7 @@ test('build writes the v1-shaped canonical files of the plan, a config copy, mod
   assert.match(read(si, 'sprints'), /"n":1,"state":"closed"/);
   assert.equal(fs.readFileSync(path.join(si, 'config.json'), 'utf8'), fs.readFileSync(path.join(b, 'config.json'), 'utf8'));
   assert.equal(JSON.parse(fs.readFileSync(path.join(si, 'config.json'), 'utf8')).end_sprint, plan.config.end_sprint);
-  for (const f of [...Object.keys(FILES).map((n) => `${n}.jsonl`), 'config.json']) assert.equal(fs.statSync(path.join(si, f)).mode & 0o777, 0o600, f);
+  for (const f of [...Object.keys(FILES).map((n) => `${n}.jsonl`), 'config.json']) assertMode(path.join(si, f), 0o600, f);
   assert.equal(execFileSync('git', ['status', '--porcelain', '--untracked-files=all', '--', '.plangraph/cache'], { cwd: d, encoding: 'utf8' }), '', 'cache/ is ignored by the graph directory .gitignore');
 });
 

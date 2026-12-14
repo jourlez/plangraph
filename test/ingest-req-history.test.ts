@@ -12,6 +12,7 @@ import { buildFileHistory } from './helpers/file-history.ts';
 import type { Revision, Snapshot } from '../lib/ingest/history.ts';
 import { blobs, collectHistory, logOf, readHistory, serializeHistory, specFiles } from '../src/commands/history-io.ts';
 import type { HistoryCache } from '../src/commands/history-io.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const doc = (rows: Record<string, string>): string => `# Widgets\n\n## Acceptance criteria\n\n${Object.entries(rows).map(([r, t]) => `- ${r}: ${t}`).join('\n')}\n`;
 const snap = (n: number, rows: Record<string, string> | null, extra: Partial<Snapshot> = {}): Snapshot => ({ commit: n.toString(16).padStart(40, '0'), date: `2026-01-0${n}T00:00:00Z`, by: 'Ana', message: '', path: 'docs/specs/widgets.md', text: rows === null ? null : doc(rows), ...extra });
@@ -111,7 +112,7 @@ test('real repository: every change kind, tickets and decisions, a table per cri
   assert.match(a.stdout, /history: 1 spec file\(s\), 3 criteria now, 12 revision/);
   assert.match(a.stdout, /RENUMBER_CANDIDATE docs\/specs\/old\/widgets\.md CA3 -> CA4 similarity 1/);
   const file = path.join(r.root, '.plangraph/cache/req-history.json'), bytes = fs.readFileSync(file, 'utf8');
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assertMode(file, 0o600);
   const cache = JSON.parse(bytes) as { specs: Record<string, { criteria: Record<string, Revision[]> }> };
   const c = cache.specs['docs/specs/old/widgets.md']?.criteria ?? {};
   assert.deepEqual(kinds(c, 'CA1'), ['added', 'reworded', 'moved']);

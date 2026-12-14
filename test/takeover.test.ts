@@ -16,6 +16,7 @@ import { openStore } from '../lib/planstore.ts';
 import { loadExtras } from '../lib/extras.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { Runner } from '../lib/fetch/gh.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
@@ -98,7 +99,7 @@ test('a full run: stack facts, module facts, decisions, requirements, a plan wit
   const s = p.state();
   assert.deepEqual(s.failed, [], p.out.join('\n'));
   assert.deepEqual(s.done, STEP_ORDER);
-  assert.equal(fs.statSync(path.join(p.dir, 'cache', 'takeover.json')).mode & 0o777, 0o600);
+  assertMode(path.join(p.dir, 'cache', 'takeover.json'), 0o600);
   const x = loadExtras(p.ctx);
   const repo = x.repos.find((r) => r.id === 'repo:widgets');
   assert.ok(repo, 'a repo row with the stack facts');

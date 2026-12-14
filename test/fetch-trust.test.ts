@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { trust, isTrusted, trustLine, trustFile, canonicalTarget, trustProblems, userConfigDir } from '../lib/fetch/trust.ts';
 import { consentDir } from '../lib/consent/token.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'pg-trust-'));
 const envOf = (): { PLANGRAPH_CONFIG_DIR: string; PLANGRAPH_MANAGED_DIR: string } => ({ PLANGRAPH_CONFIG_DIR: tmp(), PLANGRAPH_MANAGED_DIR: tmp() });
@@ -16,7 +17,7 @@ test('nothing is trusted until trust() records it; the file is 0600 and sorted w
   trust('jira:abc', e); trust('github:example/widgets', e); trust('jira:abc', e);
   const f = trustFile(e);
   assert.equal(path.basename(f), 'trusted-sites.json');
-  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  assertMode(f, 0o600);
   assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { targets: ['github:example/widgets', 'jira:abc'] });
   assert.equal(isTrusted('jira:abc', e), true);
   assert.equal(isTrusted('jira:abd', e), false);

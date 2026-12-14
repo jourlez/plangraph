@@ -49,7 +49,7 @@ test('lastRefreshAgeSeconds and markRefreshed: null when absent or garbled, seco
   const fresh = tmp(), f = ctxAt(fresh, new Date('2026-11-20T10:00:00.789Z'));
   markRefreshed(f);
   const m = path.join(f.dir, 'cache', 'refresh.at');
-  assert.equal(fs.readFileSync(m, 'utf8'), '2026-11-20T10:00:00Z\n'); assert.equal(fs.statSync(m).mode & 0o777, 0o600); assert.equal(fs.statSync(path.join(f.dir, 'cache')).mode & 0o777, 0o700);
+  assert.equal(fs.readFileSync(m, 'utf8'), '2026-11-20T10:00:00Z\n'); assertMode(m, 0o600); assertMode(path.join(f.dir, 'cache'), 0o700);
   assert.equal(lastRefreshAgeSeconds(f), 0.789);
 });
 
@@ -110,7 +110,7 @@ test('storedFingerprint and storeFingerprint: null before, the fingerprint after
   assert.equal(storedFingerprint(w.c), null);
   storeFingerprint(w.c);
   assert.equal(storedFingerprint(w.c), fingerprint(w.c));
-  assert.equal(fs.statSync(path.join(w.c.dir, 'cache', 'refresh.fp')).mode & 0o777, 0o600);
+  assertMode(path.join(w.c.dir, 'cache', 'refresh.fp'), 0o600);
 });
 
 // ---------- the fingerprint walk: depth, entry cap, order, what a stat holds ----------
@@ -147,6 +147,7 @@ test('fingerprint: a stat is the modification time and the size, each alone enou
 // ---------- autoRefresh and refreshIfChanged ----------
 import { AUTO_REFRESH_BUDGET_MS, autoRefresh, refreshIfChanged } from '../src/commands/refresh-auto.ts';
 import { run, world as planWorld } from './helpers/hook-world.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const builtWorld = async () => { const w = planWorld(); assert.equal((await run(w.root, ['maintain', 'build'])).code, 0); assert.equal((await run(w.root, ['docs', 'build'])).code, 0); return w; };
 const rename = (dir: string): void => { const tdir = path.join(dir, 'nodes', 'ticket'), f = path.join(tdir, fs.readdirSync(tdir, { recursive: true, encoding: 'utf8' }).find((x) => x.endsWith('.pg')) as string); fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('summary "ticket 1"', 'summary "renamed"')); };

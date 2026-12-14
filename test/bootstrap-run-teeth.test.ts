@@ -9,6 +9,7 @@ import { snapshot, wsRepo } from './helpers/bootstrap-repo.ts';
 import { makeContext } from '../src/context.ts';
 import { commands } from '../src/commands/bootstrap.ts';
 import { fingerprint, storedFingerprint } from '../src/commands/refresh-auto.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 after(cleanup);
 const BOOT = ['maintain', 'bootstrap', '--hook-json', 'SessionStart'];
@@ -81,7 +82,7 @@ test('no signals: the negative entry is named by the repository, holds the time,
   const root = bare({ 'README.md': 'x' }), data = path.join(tmp(), 'fresh-data'), entry = path.join(data, 'seen', crypto.createHash('sha1').update(fs.realpathSync(root)).digest('hex'));
   assert.equal((await run(root, BOOT, { env: { CLAUDE_PLUGIN_DATA: data } })).code, 0);
   assert.equal(fs.readFileSync(entry, 'utf8'), `${NOW}\n`);
-  assert.equal(fs.statSync(entry).mode & 0o777, 0o600); assert.equal(fs.statSync(path.dirname(entry)).mode & 0o777, 0o700);
+  assertMode(entry, 0o600); assertMode(path.dirname(entry), 0o700);
   const other = bare({ 'README.md': 'y' }); assert.notEqual(path.basename(seenOf(other)), path.basename(entry));
   // workspace files appear, but the entry is younger than a day: nothing is scanned or built
   fs.writeFileSync(path.join(root, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n'); fs.mkdirSync(path.join(root, 'apps', 'web'), { recursive: true }); fs.writeFileSync(path.join(root, 'apps', 'web', 'a.ts'), 'x');
@@ -128,7 +129,7 @@ test('a built graph: bootstrap.json is private and exact, the marker and fingerp
   assert.deepEqual(r.out.filter(Boolean), ['built a local graph in .plangraph (ignored by git)']);
   const bj = path.join(dir, 'cache', 'bootstrap.json');
   assert.equal(fs.readFileSync(bj, 'utf8'), `${JSON.stringify({ at: `${NOW.slice(0, 19)}Z`, mode: 'local', signals: ['pnpm-workspace.yaml', 'apps/', 'packages/'] })}\n`);
-  assert.equal(fs.statSync(bj).mode & 0o777, 0o600);
+  assertMode(bj, 0o600);
   assert.equal(fs.readFileSync(path.join(dir, 'cache', 'refresh.at'), 'utf8'), `${NOW.slice(0, 19)}Z\n`);
   const env = { PATH: process.env.PATH, HOME: root, LC_ALL: 'C' };
   const ctx = makeContext({ cwd: root, env, io: { out: () => {}, err: () => {}, raw: () => {} } as never });

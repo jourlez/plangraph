@@ -11,6 +11,7 @@ import { readCursor } from '../lib/fetch/cursor.ts';
 import { ghRunner, jiraRunner } from '../src/fetch-runners.ts';
 import { makeClient } from '../lib/jira/client.ts';
 import type { Runner } from '../lib/fetch/gh.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
@@ -67,8 +68,8 @@ test('a trusted github target writes cache/github.jsonl and the cursor at 0600, 
   const f = fixture(GH, { github: gh.run });
   trust('github:example/widgets', f.env);
   assert.equal(await run(f.ctx), 0);
-  assert.equal(fs.statSync(f.cache('github.jsonl')).mode & 0o777, 0o600);
-  assert.equal(fs.statSync(f.cache('github_example_widgets.cursor')).mode & 0o777, 0o600);
+  assertMode(f.cache('github.jsonl'), 0o600);
+  assertMode(f.cache('github_example_widgets.cursor'), 0o600);
   const rs = f.rows('github.jsonl');
   assert.ok(rs.length >= 3);
   assert.ok(rs.every((r) => r.sys === 'github:example/widgets' && r.type === 'x-github.pr'));
@@ -146,7 +147,7 @@ test('jira: untrusted refused with the trust line; trusted pages by nextPageToke
   assert.deepEqual(f.rows('jira.jsonl').map((r) => r.xid), ['ABC-1', 'ABC-2', 'ABC-3']);
   assert.ok(f.rows('jira.jsonl').every((r) => r.sys === 'jira:acme'));
   assert.equal(readCursor(f.dir, 'jira:acme')?.watermark, '2026-11-04T10:00:00.000Z');
-  assert.equal(fs.statSync(f.cache('jira.jsonl')).mode & 0o777, 0o600);
+  assertMode(f.cache('jira.jsonl'), 0o600);
 });
 
 test('jira without a tenant alias or a jql is a note, not a fetch', async () => {

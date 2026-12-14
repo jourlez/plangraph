@@ -23,6 +23,7 @@ import { writeAliasEntry, approveAlias } from '../src/jira-tenant.ts';
 import { defaultFetchDeps } from '../src/fetch-runners.ts';
 import type { ContextOptions, Stdin } from '../src/context.ts';
 import type { Exec, FetchLike } from '../lib/jira.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
 process.on('exit', () => { for (const d of made) { try { fs.chmodSync(d, 0o700); } catch { /* gone */ } fs.rmSync(d, { recursive: true, force: true }); } });
@@ -77,7 +78,7 @@ test('after setup connect the committed config holds only tenant, the registry h
   assert.deepEqual(JSON.parse(fs.readFileSync(cfgOf(root), 'utf8')), { jira: { tenant: 'work' }, keep: { a: 1 } }, 'host and jql dropped, other keys kept');
   const reg = JSON.parse(fs.readFileSync(regOf(env), 'utf8'));
   assert.deepEqual(reg, { aliases: { work: { auth: { mode: 'site-token' }, base_url: 'https://acmework.atlassian.net', jql: 'project = PRJ', credentials: { email_env: 'WORK_MAIL', token_env: 'WORK_TOKEN' }, repos: [keyOf(root)] } } });
-  assert.equal(fs.statSync(regOf(env)).mode & 0o777, 0o600);
+  assertMode(regOf(env), 0o600);
   assert.ok(isTrusted('jira:acmework.atlassian.net', env));
   assert.equal(s.reads, 0, 'no prompt on a terminal');
   assert.match(r.out.join('\n'), /connected jira:acmework\.atlassian\.net as alias work/);
@@ -231,7 +232,7 @@ test('writeAliasEntry keeps other content, drops approvals when the host changes
   const j = JSON.parse(fs.readFileSync(reg, 'utf8'));
   assert.deepEqual(j.sites, { 'a.example': { keychain: 'k' } }); assert.deepEqual(j.projects, { '/p': { jql: 'project = P' } }); assert.deepEqual(j.aliases.home, { cloud_id: 'c' });
   assert.deepEqual(j.aliases.work, { auth: { mode: 'site-token' }, base_url: 'https://new.atlassian.net', jql: 'project = N' }, 'a new host drops the old approvals');
-  assert.equal(fs.statSync(reg).mode & 0o777, 0o600);
+  assertMode(reg, 0o600);
   const link = envFor(); fs.mkdirSync(link.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true }); fs.symlinkSync(reg, regOf(link));
   assert.throws(() => writeAliasEntry('work', { cloud_id: 'x' }, root, link), /symlink/); assert.ok(fs.lstatSync(regOf(link)).isSymbolicLink());
   const open = envFor(); fs.mkdirSync(open.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true }); fs.chmodSync(open.PLANGRAPH_CONFIG_DIR as string, 0o777);

@@ -19,6 +19,7 @@ import { CORE_NODE_TYPES, RELATIONS, REL_SEMANTICS } from '../lib/graph/files.ts
 import { nodeUri, parseNodeUri } from '../lib/graph/uri.ts';
 import { sourceProblem, validators } from '../lib/schema.ts';
 import { ADVISORY_TABLES, INDEX_FILE } from '../src/db.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 const GIT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
@@ -135,13 +136,13 @@ test('the index holds the advisory tables, the views list the new nodes, and a b
 
 test('the index file is mode 0600, and a rebuild keeps the advisory tables current', () => {
   const d = plan({ requirement: REQ }), idx = path.join(d, '.plangraph', INDEX_FILE);
-  assert.equal(fs.statSync(idx).mode & 0o777, 0o600);
+  assertMode(idx, 0o600);
   openStore({ dir: path.join(d, '.plangraph'), root: d }).writeKind('requirement', [...REQ, { id: 'R-3', text: 'new' }]);
   assert.equal(run(d, ['maintain', 'build']).status, 0);
   const db = new DatabaseSync(idx, { readOnly: true });
   assert.equal((db.prepare('SELECT COUNT(*) c FROM requirement').get() as { c: number }).c, 3);
   db.close();
-  assert.equal(fs.statSync(idx).mode & 0o777, 0o600);
+  assertMode(idx, 0o600);
 });
 
 test('module and identity rows come from cache/git.jsonl and cache/identities.json; a bad module line is a data error', () => {

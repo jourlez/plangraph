@@ -11,6 +11,7 @@ import path from 'node:path';
 import { loadRegistry, approveAlias, resolutionOf, effectiveJira, registryFile, configDir, resolveTenant, tenantCredentials, clientBase } from '../src/jira-tenant.ts';
 import type { TenantResolution } from '../src/jira-tenant.ts';
 import type { JiraError } from '../lib/jira.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const posix = process.platform !== 'win32';
 const made: string[] = [];
@@ -79,7 +80,7 @@ test('approveAlias writes the key once, keeps everything else, mode 0600, 2-spac
   assert.deepEqual(j.aliases.work.repos, [H64, 'a'.repeat(64)]); assert.deepEqual(j.aliases.other, { cloud_id: 'c2' }); assert.deepEqual(j.sites, { 'a.example': { token_env: 'X' } });
   assert.equal(fs.readFileSync(w.file, 'utf8'), `${JSON.stringify(j, null, 2)}\n`);
   assert.match(fs.readFileSync(w.file, 'utf8'), /^\{\n {2}"sites": \{\n {4}"a\.example"/);
-  assert.equal((fs.statSync(w.file).mode & 0o777).toString(8), '600');
+  assertMode(w.file, 0o600);
   approveAlias(w.env, 'work', 'a'.repeat(64));
   assert.deepEqual(JSON.parse(fs.readFileSync(w.file, 'utf8')).aliases.work.repos, [H64, 'a'.repeat(64)], 'approving twice adds it once');
   approveAlias(w.env, 'other', H64);

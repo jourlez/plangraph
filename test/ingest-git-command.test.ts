@@ -12,6 +12,7 @@ import { makeRepo, gitEnv, ANA, BEN, T0 } from './helpers/gitrepo.ts';
 import type { Repo } from './helpers/gitrepo.ts';
 import { pseudonymKey } from '../lib/history/key.ts';
 import { outsideClaudeCode } from './helpers/outside-claude.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const keep: Repo[] = [];
 const keep2: string[] = [];
@@ -37,7 +38,7 @@ test('ingest is one writer command', () => {
 test('ingest git writes cache/git.jsonl at 0600 and git.cursor, and prints one summary line', async () => {
   const f = fixture();
   assert.equal(await run(f.ctx, ['git']), 0);
-  assert.equal(fs.statSync(path.join(f.dir, 'cache/git.jsonl')).mode & 0o777, 0o600);
+  assertMode(path.join(f.dir, 'cache/git.jsonl'), 0o600);
   assert.ok(fs.existsSync(path.join(f.dir, 'cache/git.cursor')));
   assert.equal(f.out.length, 1);
   assert.match(f.out[0] ?? '', /^ingested 1 modules from 2 commits \(full\)$/);

@@ -19,6 +19,7 @@ import { main } from '../src/cli.ts';
 import { makeContext } from '../src/context.ts';
 import { isTrusted, trustFile } from '../lib/fetch/trust.ts';
 import type { Stdin } from '../src/context.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
@@ -31,8 +32,8 @@ test('a token is 32 hex, stored 0600 in a 0700 directory, and works once', () =>
   const env = envOf(), t = mintConsentToken(env);
   assert.match(t, /^[0-9a-f]{32}$/);
   assert.equal(consentDir(env), path.join(env.PLANGRAPH_CONFIG_DIR, 'consent'));
-  assert.equal(fs.statSync(path.join(consentDir(env), t)).mode & 0o777, 0o600);
-  assert.equal(fs.statSync(consentDir(env)).mode & 0o777, 0o700);
+  assertMode(path.join(consentDir(env), t), 0o600);
+  assertMode(consentDir(env), 0o700);
   assert.equal(consumeConsentToken(t, env), true);
   assert.equal(consumeConsentToken(t, env), false, 'single use');
   assert.deepEqual(files(env), [], 'consumed tokens leave no file');

@@ -17,6 +17,7 @@ import {
   ECO_JQL, BETA_JQL, PEOPLE, POINTS_FIELD, SPRINT_FIELD, connectAlias, expectedVelocity, generate, makeWorld, personId, sprintNumber, sprintWindow, touch, velocityLines, writePlan, addRows,
 } from './helpers/real-project.ts';
 import type { Issue, Model, PlanFacts, RunResult, World } from './helpers/real-project.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const N = 1500;
 const text = (r: RunResult): string => `${r.out}${r.err}`;
@@ -61,7 +62,7 @@ describe('world A: the tester session on a 1500 ticket project', () => {
     assert.equal(reg.aliases.alpha?.jql, ECO_JQL);
     assert.equal(reg.aliases.alpha?.repos.length, 1);
     assert.deepEqual(A.readConfig().jira, { tenant: 'alpha' });
-    assert.equal(fs.statSync(path.join(A.env.PLANGRAPH_CONFIG_DIR as string, 'jira-sites.json')).mode & 0o777, 0o600);
+    assertMode(path.join(A.env.PLANGRAPH_CONFIG_DIR as string, 'jira-sites.json'), 0o600);
   });
 
   test('a) ingest fetch fills the cache and status --velocity prints the known per-sprint numbers', () => {

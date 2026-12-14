@@ -11,6 +11,7 @@ import { buildModel } from '../lib/model.ts';
 import { makeWorld } from './helpers/world.ts';
 import { world as hookWorld, run as hookRun, cleanup } from './helpers/hook-world.ts';
 import type { Ticket } from '../lib/model.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 after(cleanup);
 const base: CardProgress = { fp: 'a1', at: '2026-12-01', pctPts: 62.4, pctCount: 58, finish: { p50: 14, p85: 16 }, modules: 5, behind: 3 };
@@ -64,7 +65,7 @@ test('CLI: refresh --fast writes cache/card-progress.json, the card prints the l
   assert.equal(fs.existsSync(file), false);
   const r = await w.run(['maintain', 'refresh', '--fast', '--quiet']);
   assert.equal(r.code, 0);
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assertMode(file, 0o600);
   const { run } = await import('./helpers/cli-fixture.ts');
   const card = await run(w.root, ['maintain', 'card', '--if-present'], env);
   assert.match(card.out.join('\n'), /^progress: \d+% pts done, finish S\d+(-S\d+)?(, \d+ of \d+ modules behind plan)?$/m);

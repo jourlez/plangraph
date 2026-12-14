@@ -1,6 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { mkdtempSync, symlinkSync, writeFileSync, readFileSync, mkdirSync, readdirSync, statSync, existsSync, realpathSync } from 'node:fs'; import { join } from 'node:path'; import { tmpdir } from 'node:os';
+import { mkdtempSync, symlinkSync, writeFileSync, readFileSync, mkdirSync, readdirSync, existsSync, realpathSync } from 'node:fs'; import { join } from 'node:path'; import { tmpdir } from 'node:os';
 import { assertInside, resolveBrainDir, writeAtomicSafe } from '../lib/fsafe.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 const tmp = () => mkdtempSync(join(tmpdir(), 'fsafe-'));
 test('resolveBrainDir keeps the directory inside the repo', () => {
   const root = tmp(); assert.equal(resolveBrainDir(root, '.plangraph'), join(root, '.plangraph'));
@@ -75,14 +76,14 @@ test('content is exact UTF-8 with mode 0644 and no temp files remain', () => {
   const root = tmp(), f = join(root, 'f.txt'), text = 'café ñ \u{1F600}\n';
   writeAtomicSafe(f, text, { root }); writeAtomicSafe(f, text + 'two', { root });
   assert.equal(readFileSync(f, 'utf8'), text + 'two');
-  assert.equal(statSync(f).mode & 0o777, 0o644 & ~process.umask()); // temp files are created 0644 and the umask applies, so the test must not assume 022
+  assertMode(f, 0o644 & ~process.umask()); // temp files are created 0644 and the umask applies, so the test must not assume 022
   assert.deepEqual(readdirSync(root), ['f.txt']);
 });
 test('an optional mode creates the file with that mode; the default stays 0644', () => {
   const root = tmp(), priv = join(root, 'p.txt'), pub = join(root, 'q.txt');
   writeAtomicSafe(priv, 'x', { root, mode: 0o600 }); writeAtomicSafe(pub, 'x', { root });
-  assert.equal(statSync(priv).mode & 0o777, 0o600 & ~process.umask());
-  assert.equal(statSync(pub).mode & 0o777, 0o644 & ~process.umask());
+  assertMode(priv, 0o600 & ~process.umask());
+  assertMode(pub, 0o644 & ~process.umask());
   writeFileSync(join(root, 'r.txt'), 'old'); writeAtomicSafe(join(root, 'r.txt'), 'new', { mode: 0o600 }); // replacing a 0644 file: the rename gives the new mode
-  assert.equal(statSync(join(root, 'r.txt')).mode & 0o777, 0o600 & ~process.umask());
+  assertMode(join(root, 'r.txt'), 0o600 & ~process.umask());
 });

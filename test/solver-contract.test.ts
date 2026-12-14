@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { genPlan } from './fixtures/gen.ts';
 import { writePlanDir } from './helpers/plan-dir.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 import { TABLES, ADVISORY_TABLES, contentDigest, buildIndex, INDEX_FILE, type IndexHandle } from '../src/db.ts';
 import { GRAPH_VIEWS } from '../lib/graph/views.ts';
 
@@ -94,7 +95,7 @@ test('an index built here carries every advisory table, and the solver reads it'
   db.close();
   for (const t of ADVISORY_TABLES) assert.ok(have.includes(t), `${t} is built`);
   assert.equal(load(r).ok, true);
-  assert.equal(fs.statSync(r.db).mode & 0o777, 0o600, 'the index file is 0600 (it embeds identity refs)');
+  assertMode(r.db, 0o600, 'the index file is 0600 (it embeds identity refs)');
 });
 
 test('an index without source_file (an earlier build) is still a current one, and a planted trigger is still refused', { skip: SKIP }, () => {

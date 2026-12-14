@@ -17,6 +17,7 @@ import { makeRepo, ANA, T0 } from './helpers/gitrepo.ts';
 import { outsideClaudeCode } from './helpers/outside-claude.ts';
 import { KEY, OTHER_KEY } from './helpers/git-key.ts';
 import type { Repo } from './helpers/gitrepo.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const tmps: string[] = [], repos: Repo[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); for (const r of repos) r.cleanup(); });
@@ -38,7 +39,7 @@ test('the key is created once in the config directory, 64 hex, mode 0600, and re
   const a = pseudonymKey(env);
   assert.equal(a.note, null); assert.equal(a.key.length, 32);
   const f = path.join(home, 'plangraph', 'pseudonym.key');
-  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  assertMode(f, 0o600);
   assert.match(fs.readFileSync(f, 'utf8').trim(), /^[0-9a-f]{64}$/);
   assert.deepEqual(pseudonymKey(env).key, a.key);
 });
