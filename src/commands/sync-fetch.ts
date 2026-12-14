@@ -17,6 +17,7 @@ import { writeAtomicSafe } from '../../lib/fsafe.ts';
 import { canonFile } from '../../lib/store.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { readCursor, writeCursor, scrub } from '../../lib/fetch/cursor.ts';
+import { originRepo } from '../../lib/fetch/origin.ts';
 import { canonicalTarget, isTrusted, proveTrusted, trustLine, trustProblems, REPO_RE } from '../../lib/fetch/trust.ts';
 import type { SiteProof } from '../../lib/fetch/trust.ts';
 import { fetchDecision, isAliasName, loadRegistry, repoKey, resolveTenant } from '../jira-tenant.ts';
@@ -268,7 +269,11 @@ async function fetchTargets(ctx: Ctx, args: Args<Opts>): Promise<number> {
     }
   }
 
-  if (!did) { say('nothing to fetch: name targets in config.json (fetch.github, jira.jql with jira.tenant, fetch.confluence)'); return 0; }
+  if (!did) {
+    const repo = originRepo(ctx.root);
+    say(`nothing to fetch: name targets in config.json (fetch.github, jira.jql with jira.tenant, fetch.confluence)${repo !== null ? `; this checkout's origin is github ${repo}: plangraph setup connect github --repo ${repo} trusts it and lists it` : ''}`);
+    return 0;
+  }
   say(`caps: fetch.max_items ${maxItems}, fetch.max_bytes ${maxBytes}${capped ? ' (reached, see above)' : ''}`);
   ctx.io.data?.({ failed, capped, max_items: maxItems, max_bytes: maxBytes, ...(jiraMatch ? { jira: jiraMatch } : {}) }, { next: [] });
   return strict && failed ? 1 : 0;

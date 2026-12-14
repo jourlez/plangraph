@@ -1,6 +1,6 @@
 // plangraph setup connect jira --host H --jql Q --alias NAME [--email-env E --token-env T]: connect a tracker in one gated step, with no host
 // in the repository. Also `setup connect github --repo OWNER/NAME` and `setup connect confluence --host H --space ID`, which only trust the
-// target (they have no registry entry; the command says so).
+// target (they have no registry entry); github also lists the repository under fetch.github so the fetch reads it with no second step.
 // Order, all or nothing: (1) validate everything, reading only (kind, host, alias, query, credential NAMES, the registry, the committed
 // config, the git repository); (2) the consent gate (src/commands/shared.ts consentGate), bound to `connect <canonical target> [ALIAS]`
 // (lib/consent/connect.ts, the same subject the consent hook binds); (3) trust the site (lib/fetch/trust.ts); for Jira then (4) write the
@@ -75,6 +75,20 @@ function removeMade(dirs: readonly string[]): string[] {
   return left;
 }
 
+interface GithubPlan { repo: string; cfgFile: string; before: string | null; cfgText: string | null }
+/** The config change of a github connect: the trusted repository is also listed under fetch.github, so ingest fetch reads exactly what was trusted
+ * with no second step. Validated before consent; null text means it is listed already. */
+function planGithub(ctx: Ctx, s: ConnectSubject): GithubPlan {
+  const repo = s.target.slice('github:'.length), cfgFile = path.join(ctx.dir, 'config.json');
+  let cfg: Record<string, unknown>;
+  try { cfg = readConfig(cfgFile) as Record<string, unknown>; } catch (e) { throw dataError(`setup connect: ${oneLine((e as Error).message, 200)}; nothing was written`); }
+  precheckTargets(ctx, [cfgFile]);
+  const f = cfg.fetch !== null && typeof cfg.fetch === 'object' && !Array.isArray(cfg.fetch) ? cfg.fetch as Record<string, unknown> : {};
+  const list = Array.isArray(f.github) ? f.github as unknown[] : [];
+  if (list.includes(repo)) return { repo, cfgFile, before: null, cfgText: null };
+  return { repo, cfgFile, before: snapshot(cfgFile), cfgText: `${JSON.stringify({ ...cfg, fetch: { ...f, github: [...list, repo] } }, null, 2)}\n` };
+}
+
 interface JiraPlan { alias: string; entry: AliasEntry; key: string; cfgFile: string; cfgText: string | null; kept: string[] }
 /** Every check of the Jira steps, before consent and before any write. Never echoes a value it refuses. */
 function planJira(ctx: Ctx, v: One, s: ConnectSubject): JiraPlan {
@@ -115,6 +129,7 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const s = connectSubject(kind, { host: v.host, alias: v.alias, repo: v.repo, space: v.space, jql });
   if (s === null) throw usage(SHAPE[kind] as string);
   const plan = kind === 'jira' ? planJira(ctx, v, s) : null;
+  const gh = kind === 'github' ? planGithub(ctx, s) : null;
   let trustBefore: string | null;
   const made = [...missingDirs(trustFile(ctx.env)), ...(plan ? missingDirs(registryFile(ctx.env)) : [])]; // removed again on rollback
   try { trustBefore = snapshot(trustFile(ctx.env)); } catch { throw usage(`setup connect: ${trustFile(ctx.env)} is not a regular file of at most 1 MiB; nothing was written`); }
@@ -126,6 +141,11 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
     const tf = recordTrust(s.target, ctx.env);
     undo.push(() => restore(tf, trustBefore, fault));
     said.push(`trusted ${s.target} (recorded in ${oneLine(tf, 300)}, outside the work tree)`);
+    if (gh) {
+      fault?.('config');
+      if (gh.cfgText !== null) { undo.push(() => restore(gh.cfgFile, gh.before, fault)); writeState(ctx, gh.cfgFile, gh.cfgText); said.push(`${oneLine(path.relative(ctx.root, gh.cfgFile), 200)}: fetch.github now lists ${gh.repo}`); }
+      else said.push(`${oneLine(path.relative(ctx.root, gh.cfgFile), 200)}: fetch.github already lists ${gh.repo}; unchanged`);
+    }
     if (plan) {
       const rf = registryFile(ctx.env), regBefore = snapshot(rf);
       undo.push(() => restore(rf, regBefore, fault)); // before the write: a write that fails half way is undone too
@@ -152,7 +172,6 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
   }
   ctx.io.out(plan ? `connected ${s.target} as alias ${plan.alias} for the repository ${oneLine(ctx.root, 200)}` : `connected ${s.target}`);
   for (const l of said) ctx.io.out(l);
-  if (kind === 'github') ctx.io.out('github has no registry entry: list the repository under fetch.github in config.json for ingest fetch to read it');
   if (kind === 'confluence') ctx.io.out('confluence has no registry entry: ingest fetch reads fetch.confluence.space in config.json and the tenant of your jira alias');
   if (hardenApplied(ctx) === false) ctx.io.out('note: run plangraph setup harden --apply: the consent hook cannot stop every way to write the trust file; the sandbox rule can');
   return 0;

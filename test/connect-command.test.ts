@@ -401,3 +401,20 @@ test('rollback with a fresh config directory (trust and registry both under it) 
     assert.equal(fs.existsSync(trustFile(env)), false); assert.equal(fs.readFileSync(cfgOf(root), 'utf8'), before);
   }
 });
+
+test('connect github lists the repository under fetch.github with the trust, once, and a failed write undoes both', { skip: process.getuid?.() === 0 ? 'root ignores file modes' : false }, async () => {
+  const root = repo({ keep: { a: 1 }, fetch: { max_items: 7 } }), env = envFor();
+  fs.mkdirSync(env.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true });
+  const before = fs.readFileSync(cfgOf(root), 'utf8');
+  fs.chmodSync(path.join(root, '.plangraph'), 0o500);
+  try {
+    const bad = await run(['setup', 'connect', 'github', '--repo', 'o/r'], root, env, { stdin: tty() });
+    assert.notEqual(bad.code, 0, bad.text); assert.match(bad.text, /rolled back: nothing was kept/);
+  } finally { fs.chmodSync(path.join(root, '.plangraph'), 0o700); }
+  assert.equal(isTrusted('github:o/r', env), false); assert.equal(fs.readFileSync(cfgOf(root), 'utf8'), before);
+  const ok = await run(['setup', 'connect', 'github', '--repo', 'o/r'], root, env, { stdin: tty() });
+  assert.equal(ok.code, 0, ok.text); assert.match(ok.out.join('\n'), /fetch\.github now lists o\/r/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(cfgOf(root), 'utf8')), { keep: { a: 1 }, fetch: { max_items: 7, github: ['o/r'] } });
+  const again = await run(['setup', 'connect', 'github', '--repo', 'o/r'], root, env, { stdin: tty() });
+  assert.equal(again.code, 0, again.text); assert.match(again.out.join('\n'), /already lists o\/r; unchanged/);
+});
