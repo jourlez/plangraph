@@ -6,10 +6,10 @@ permissions:
   contents: read
 jobs:
   # The tagged commit is on main (the release job checks it) and CI already ran on main for that exact commit. When that run succeeded there is nothing to
-  # verify again: the gate finds it, and `verify` (a full CI run, 15 to 20 minutes) runs only when it is missing, failed or cannot be read.
+  # verify again: the gate finds it, and `verify` (a full CI run, 15 to 20 minutes) runs only when it is missing, failed or cannot be read. A run still in progress is waited for.
   gate:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: read
@@ -20,8 +20,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=20" --jq '[.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success")] | length' 2>/dev/null || echo 0)
-          if [ "${n:-0}" -ge 1 ]; then echo "green=true" >> "$GITHUB_OUTPUT"; echo "CI already passed on $GITHUB_SHA: not repeated"; else echo "green=false" >> "$GITHUB_OUTPUT"; echo "no green CI run for $GITHUB_SHA: running it"; fi
+          # A tag pushed right after the merge finds main's CI still running: wait for it (up to 25 minutes) instead of running CI a second time.
+          for _ in $(seq 1 50); do
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=20" --jq '[.workflow_runs[] | select(.head_branch == "main")]' 2>/dev/null || echo '[]')
+            ok=$(jq '[.[] | select(.conclusion == "success")] | length' <<<"$runs")
+            live=$(jq '[.[] | select(.status != "completed")] | length' <<<"$runs")
+            if [ "${ok:-0}" -ge 1 ]; then echo "green=true" >> "$GITHUB_OUTPUT"; echo "CI already passed on $GITHUB_SHA: not repeated"; exit 0; fi
+            if [ "${live:-0}" -eq 0 ]; then break; fi
+            echo "CI is still running on $GITHUB_SHA: waiting"; sleep 30
+          done
+          echo "green=false" >> "$GITHUB_OUTPUT"; echo "no green CI run for $GITHUB_SHA: running it"
   verify:
     needs: gate
     if: needs.gate.outputs.green != 'true'

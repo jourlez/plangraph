@@ -7,6 +7,9 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * 1' # weekly: the full macOS suite (10x minutes) runs here, not on every push
 permissions:
   contents: read
 concurrency:
@@ -188,6 +191,8 @@ jobs:
           "$bin" setup takeover --no-fetch | grep -F "gaps:"
   macos:
     name: macos tests (shard ${{ matrix.shard }}/3, node 26)
+    # macOS minutes cost 10x: the full suite (3 shards) runs weekly and on demand only; every push and pull request runs the macos-smoke job below
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 30 # one third of the portable group by recorded duration: a few minutes per shard; the limit leaves room for a slow runner
     strategy:
@@ -215,6 +220,52 @@ jobs:
       - name: smoke on macOS (BSD userland; the solver part needs uv and runs in the slow job)
         if: matrix.shard == 1
         run: npm run smoke
+  macos-smoke:
+    name: macos smoke (BSD userland, one job)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      - name: smoke on macOS (the real binary on BSD userland; the full suite runs weekly in the macos job)
+        run: npm run smoke
+  windows:
+    name: windows tests (shard ${{ matrix.shard }}/3, node 26)
+    # Windows is a supported platform (the owner's company runs only Windows): the portable group runs there on every pull request and push.
+    # Windows minutes cost 2x Linux, which is why it is sharded like macOS and runs one Node version.
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the portable group runs test/public-clean.test.ts, whose commit-author check needs history
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+      - name: install dev-only tools (typescript, @types/node, biome, lefthook, knip; exact versions from package-lock.json)
+        run: npm ci --ignore-scripts --no-fund
+      - name: portable test group, one shard (every test file but the Linux-only solver)
+        run: |
+          files=$(node scripts/ci-tests.ts portable --shard ${{ matrix.shard }}/3)
+          test -n "$files"
+          # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
+          node --test $files
+      - name: smoke on Windows
+        if: matrix.shard == 1
+        run: npm run smoke
   compat:
     name: portable tests on node ${{ matrix.node }}, shard ${{ matrix.shard }}/2 (ubuntu, no runtime warning)
     runs-on: ubuntu-26.04
@@ -222,7 +273,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ['26.0.0', '26'] # the exact floor and the latest 26
+        node: ['26.0.0'] # the exact floor only: the latest 26 already runs the same files in the unit job, so a second run of it would repeat them
         shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -310,14 +361,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+          fetch-depth: 2 # a pull request is checked out as a merge commit: HEAD^1 is the base, so the diff below is exactly the pull request
+      # A pull request that changes only documentation, licence or the release and mutation workflows cannot change a mutant's result: skip the 10 minute run
+      # (the job still reports success, so the required check stays green). Anything else, every push to main and every tag runs it in full.
+      - id: scope
+        run: |
+          run=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            other=$(git diff --name-only HEAD^1 HEAD | grep -Evc '^(docs/|.*\.md$|LICENSE$|\.github/workflows/(mutation|release)\.yml$)' || true)
+            if [ "${other:-1}" -eq 0 ]; then run=false; fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"; echo "mutation run: $run"
+      - if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
       # the mutants run the solver tests, which need uv
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: steps.scope.outputs.run == 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
       - name: mutation run (every listed mutant must be killed; exits non-zero on a survivor or a stale mutation)
+        if: steps.scope.outputs.run == 'true'
         run: npm run mutate
   secrets:
     name: gitleaks
