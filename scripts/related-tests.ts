@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 const SMOKE = /^test\/(golden|cli-core)\.test\.[cm]?[jt]s$/;
 // The tests of rules that read the whole repository (document wording, private names, the package and CI files, the hook itself): no import edge reaches them
 // from a changed file, and each takes a second or two, so they always run. (`no-leg(?:acy)` is the retired-names test: its file name is spelled so that this file does not hold the word it bans.) They are the ones that failed after a push when a change touched only text.
-const RULES = /^test\/(no-leg(?:acy)|public-clean|readme|governance|workflows|lefthook-env|related-tests|ci-tests|types)\.test\.[cm]?[jt]s$/;
+const RULES = /^test\/(no-leg(?:acy)|git-hostile-config|public-clean|readme|governance|workflows|lefthook-env|related-tests|ci-tests|types)\.test\.[cm]?[jt]s$/;
 const TEST_FILE = /^test\/.+\.test\.[cm]?[jt]s$/;
 const EXTS = ['.mjs', '.js', '.ts', '.mts', '.cjs', '.cts'];
 const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"`])(\.{1,2}(?:\/[^'"`\n]*)?)\1/g;

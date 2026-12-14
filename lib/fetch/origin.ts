@@ -1,6 +1,6 @@
 // The GitHub repository a checkout's `origin` remote names, as OWNER/NAME, or null (no remote, not github.com, or a name that fails REPO_RE).
 // Used only to print the exact `setup connect github --repo` line; it never trusts or reads anything.
-import { execFileSync } from 'node:child_process';
+import { gitBytes } from '../gitsafe.ts';
 import { REPO_RE } from './trust.ts';
 
 /** OWNER/NAME of a github.com remote URL (https, ssh or scp form), or null. */
@@ -13,6 +13,6 @@ export function githubRepoOfUrl(url: string): string | null {
 /** The repository of `origin` in the checkout at `root`, or null. Read-only: `git config --get remote.origin.url`. */
 export function originRepo(root: string): string | null {
   try {
-    return githubRepoOfUrl(execFileSync('git', ['config', '--get', 'remote.origin.url'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }));
+    return githubRepoOfUrl(gitBytes(root, ['config', '--get', 'remote.origin.url'], { timeoutMs: 5000, stderr: 'ignore' }).toString('utf8'));
   } catch { return null; }
 }
