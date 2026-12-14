@@ -3,6 +3,7 @@
 // (3) one random nonce per process, a generated document keeps its stable nonce, guardOutput trusts only a fence that carries this process's nonce;
 // (4) an MCP result cut at the limit closes the fence it cut; (5) a long unanchored user pattern cannot stall the track-map planner.
 import test, { after } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -86,7 +87,7 @@ test('oneLine breaks the same lookalikes: no angle bracket, no entity form of a 
 });
 
 test('two processes print different nonces; one process prints one; a generated document keeps its stable nonce', () => {
-  const probe = `import * as s from ${JSON.stringify(path.join(ROOT, 'lib', 'sanitize.ts'))}; import { fencedLines } from ${JSON.stringify(path.join(ROOT, 'lib', 'docs', 'fence.ts'))}; console.log(JSON.stringify({ n: s.FENCE_NONCE, inline: s.fenceInline('x'), block: s.fence('l', 'x'), doc: fencedLines('s', 'body') }));`;
+  const probe = `import * as s from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'lib', 'sanitize.ts')).href)}; import { fencedLines } from ${JSON.stringify(pathToFileURL(path.join(ROOT, 'lib', 'docs', 'fence.ts')).href)}; console.log(JSON.stringify({ n: s.FENCE_NONCE, inline: s.fenceInline('x'), block: s.fence('l', 'x'), doc: fencedLines('s', 'body') }));`;
   const one = () => JSON.parse(spawnSync(process.execPath, ['--input-type=module', '-e', probe], { encoding: 'utf8' }).stdout) as { n: string; inline: string; block: string; doc: string[] };
   const a = one(), b = one();
   assert.match(a.n, /^[0-9a-f]{8}$/);

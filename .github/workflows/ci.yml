@@ -234,18 +234,18 @@ jobs:
       - name: smoke on macOS (the real binary on BSD userland; the full suite runs weekly in the macos job)
         run: npm run smoke
   windows:
-    name: windows tests (shard ${{ matrix.shard }}/3, node 26)
+    name: windows tests (shard ${{ matrix.shard }}/6, node 26)
     # Windows is a supported platform (the owner's company runs only Windows): the portable group runs there on every pull request and push.
     # Windows minutes cost 2x Linux, which is why it is sharded like macOS and runs one Node version.
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 25 # a hung test fails by its own --test-timeout below and names itself; this limit only catches a hung runner
     defaults:
       run:
         shell: bash
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -257,12 +257,14 @@ jobs:
           cache: npm
       - name: install dev-only tools (typescript, @types/node, biome, lefthook, knip; exact versions from package-lock.json)
         run: npm ci --ignore-scripts --no-fund
-      - name: portable test group, one shard (every test file but the Linux-only solver)
+      - name: portable test group, one shard (the portable group minus the POSIX-only files listed in scripts/ci-tests.ts)
         run: |
-          files=$(node scripts/ci-tests.ts portable --shard ${{ matrix.shard }}/3)
+          node scripts/win-diag.ts || true # TEMPORARY diagnostic, removed after its output is read
+          files=$(node scripts/ci-tests.ts windows --shard ${{ matrix.shard }}/6)
           test -n "$files"
           # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
-          node --test $files
+          # --test-timeout: a test that hangs (a child process waiting for input) fails and is named in the log, instead of the job being cancelled at its time limit with no output
+          node --test --test-timeout=300000 $files
       - name: smoke on Windows
         if: matrix.shard == 1
         run: npm run smoke

@@ -249,3 +249,10 @@ test('layering: every spawn of a credential-bearing child takes its environment 
   assert.deepEqual(SOURCES.filter((f) => /\bCLAUDECODE\b|\bCLAUDE_CODE_[A-Z_]+\b/.test(code(f))), ['lib/trustenv.ts']);
   assert.match(code('lib/trustenv.ts'), /insideClaudeCode = \(env: Env\): boolean => Boolean\(env\.CLAUDECODE\) \|\| Boolean\(env\.CLAUDE_CODE_ENTRYPOINT\);/);
 });
+
+test('childEnv on Windows: names match without regard to case, the system and profile names pass, other names still do not', () => {
+  const env = { Path: 'C:\\Windows', SystemRoot: 'C:\\Windows', USERPROFILE: 'C:\\Users\\me', Temp: 'C:\\t', JIRA_API_TOKEN: 'secret', NODE_OPTIONS: '--require x', GH_HOST: 'evil' };
+  assert.deepEqual(Object.keys(childEnv('powershell.exe', env, 'win32')).sort(), ['Path', 'SystemRoot', 'Temp', 'USERPROFILE']);
+  assert.deepEqual(Object.keys(childEnv('gh', { ...env, Gh_Token: 't' }, 'win32')).sort(), ['Gh_Token', 'Path', 'SystemRoot', 'Temp', 'USERPROFILE']);
+  assert.deepEqual(Object.keys(childEnv('powershell.exe', env, 'linux')), [], 'on POSIX the names stay case-sensitive and the Windows names are not passed');
+});

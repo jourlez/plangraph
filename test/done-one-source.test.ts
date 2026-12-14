@@ -15,7 +15,7 @@ const LITERAL = /(['"`])((?:(?!\1)[^\\\n]|\\.)*)\1/g;
 const selectsStatus = (src: string): boolean => [...src.matchAll(LITERAL)].some((m) => /jira_status/.test(m[2] as string) && /\b(?:SELECT|FROM ticket|JOIN ticket)\b/i.test(m[2] as string));
 
 test('only the allowlisted files select jira_status in SQL, and each goes through done.ts / done-source.ts', () => {
-  const hits = [...walk('src'), ...walk('lib')].filter((f) => selectsStatus(fs.readFileSync(path.join(ROOT, f), 'utf8'))).sort();
+  const hits = [...walk('src'), ...walk('lib')].filter((f) => selectsStatus(fs.readFileSync(path.join(ROOT, f), 'utf8'))).map((f) => f.split(path.sep).join('/')).sort();
   assert.deepEqual(hits, ALLOW);
   for (const f of ALLOW) assert.match(fs.readFileSync(path.join(ROOT, f), 'utf8'), /from '(?:\.\.\/)*(?:\.\/)?(?:lib\/|\.\.\/\.\.\/lib\/|\.\.\/)?done(?:-source)?\.ts'|from '\.\/done-source\.ts'|from '\.\.\/done\.ts'/, f);
 });

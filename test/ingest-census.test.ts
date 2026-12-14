@@ -316,7 +316,7 @@ test('a tracked file replaced by a FIFO is listed as not a regular file and neve
   const r = populated();
   const fifo = path.join(r.root, 'lib', 'widget.ts'); fs.rmSync(fifo);
   const mk = spawnSync('mkfifo', [fifo]);
-  if (mk.error || mk.status !== 0) { t.skip('mkfifo is not available here'); return; }
+  if (process.platform === 'win32' || mk.error || mk.status !== 0) { t.skip('mkfifo is not available here'); return; }
   const c = r.run('ingest', 'census'); assert.equal(c.status, 0, `${c.stderr}`); // a blocking open would hit the timeout instead
   assert.deepEqual([rowOf(r.root, 'lib/widget.ts')?.role, rowOf(r.root, 'lib/widget.ts')?.why], ['other', 'not a regular file, not read']);
   assert.match(c.stdout, /^unaccounted: 0$/m);

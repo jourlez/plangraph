@@ -1,3 +1,5 @@
 # Not shipped in the release tarball (git archive): build plans of this repository, kept in git for the record.
 /docs/superpowers/ export-ignore
+# Text files are checked out with LF on every platform (tests compare bytes, digests and line contents); Windows batch files need CRLF.
+* text=auto eol=lf
 *.cmd text eol=crlf

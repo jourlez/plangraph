@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { NO_COVERAGE, groups, GROUP_NAMES, shardOf } from '../scripts/ci-tests.ts';
+import { NO_COVERAGE, POSIX_ONLY, groups, GROUP_NAMES, shardOf } from '../scripts/ci-tests.ts';
 import type { GroupName } from '../scripts/ci-tests.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -89,6 +89,11 @@ test('a new test file lands in the coverage group by default', () => {
   assert.ok(g.coverage.includes('test/zz-new.test.mjs'));
   assert.ok(g.portable.includes('test/zz-new.test.mjs'));
   assert.ok(!g.nocoverage.includes('test/zz-new.test.mjs'));
+});
+
+test('windows is the portable group minus the listed POSIX-only files, each of which exists and has a reason', () => {
+  assert.deepEqual(groups(all).windows, groups(all).portable.filter((f) => !Object.hasOwn(POSIX_ONLY, f)));
+  for (const [f, why] of Object.entries(POSIX_ONLY)) { assert.ok(all.includes(f), `${f} exists`); assert.ok(why.length > 20, `${f} has a reason`); assert.ok(groups(all).portable.includes(f), `${f} stays in the portable group`); }
 });
 
 test('CLI: prints a group one file per line, sorted; an unknown or missing group exits 2', () => {

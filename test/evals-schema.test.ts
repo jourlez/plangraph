@@ -3,6 +3,7 @@
 // caught), and the runner never spends money without --run and --max-cost-usd and never writes into this repository.
 // Never calls a model: `claude` is replaced by a fake that only records its argv. Files and child processes only; no network.
 import { test, before, after } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -251,7 +252,7 @@ test('should-not-trigger cases fail on any plangraph call or skill (router or su
 test('graders finish quickly on 2 MiB hostile messages and tool inputs', () => {
   const code = `
     import fs from 'node:fs';
-    import { grade } from ${JSON.stringify(path.join(root, 'evals/schema.ts'))};
+    import { grade } from ${JSON.stringify(pathToFileURL(path.join(root, 'evals/schema.ts')).href)};
     const dir = ${JSON.stringify(casesDir)};
     const cases = fs.readdirSync(dir).map((f) => JSON.parse(fs.readFileSync(dir + '/' + f, 'utf8')));
     const N = 2 * 1024 * 1024;

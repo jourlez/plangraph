@@ -16,6 +16,7 @@ import { effectiveStatuses } from './done-source.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import type { CapSet, ScenarioRow } from '../../lib/scenario.ts';
+import { relPosix } from '../../lib/relpath.ts';
 
 type Values = { caps?: string; scale?: string; without?: string; 'drop-epic'?: string; end?: number; time?: number; 'default-sp'?: string; 'first-sprint'?: number; seed?: number };
 // Windows has no sh and no exec: it runs the Node launcher through this Node (no shell, no .cmd); everywhere else the sh launcher execs the solver's Python.
@@ -140,7 +141,7 @@ async function scenario(ctx: Ctx, args: Args<Values>): Promise<number> {
   const planFirst = typeof base.first_sprint === 'number' ? base.first_sprint : 1; // the solver's own default when config.json sets none
   const overridden = v['first-sprint'] !== undefined;
   const { id, dir } = makeRunDir(ctx, seed);
-  const rel = path.relative(ctx.root, dir) || dir;
+  const rel = relPosix(ctx.root, dir) || dir;
   const env = Object.fromEntries(Object.entries(ctx.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
   const rows: ScenarioRow[] = [];
   if (specs.some((s) => s.input)) writeSolverInput(ctx.dir); // the derived input of the plan (cache/solver-input) is the source of the tickets, links and rows a scenario edits

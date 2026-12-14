@@ -1,6 +1,7 @@
 // Regression tests for the storage-integrity findings of the independent review (B1, B2, M1, M2, m1, m2, m6 and the hash length).
 // Each test reproduces the exploit as it was reported.
 import test, { after } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -144,8 +145,8 @@ test('m1: a file at the computed path that holds a different id is refused by wr
 
 // ---------- M2: no lost update between processes ----------
 const SCRIPT = (op: string): string => `
-import { EntityStore } from ${JSON.stringify(path.resolve(import.meta.dirname, '../lib/store2/entitystore.ts'))};
-import { withNodes, renameNode } from ${JSON.stringify(path.resolve(import.meta.dirname, '../lib/store2/nodes.ts'))};
+import { EntityStore } from ${JSON.stringify(pathToFileURL(path.resolve(import.meta.dirname, '../lib/store2/entitystore.ts')).href)};
+import { withNodes, renameNode } from ${JSON.stringify(pathToFileURL(path.resolve(import.meta.dirname, '../lib/store2/nodes.ts')).href)};
 const [dir, n] = process.argv.slice(1);
 const s = new EntityStore({ dir, root: dir });
 ${op}

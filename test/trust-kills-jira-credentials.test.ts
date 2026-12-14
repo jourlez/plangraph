@@ -66,11 +66,11 @@ test('a token alone: kept as a fallback while other sources are tried, returned 
   assert.equal(d.source, 'keychain'); assert.equal(d.email, 'kc@example.invalid'); assert.equal(d.token, `${TOK}-kc`);
 });
 
-test('no source at all is an exact no_credentials error, and win32 runs no helper', async () => {
+test('no source at all is an exact no_credentials error, and a platform with no keychain helper runs none', async () => {
   const r = recorder();
-  await assert.rejects(() => getCredentials({ env: {}, exec: r.exec, platform: 'win32' }), code('no_credentials', NONE));
+  await assert.rejects(() => getCredentials({ env: {}, exec: r.exec, platform: 'freebsd' }), code('no_credentials', NONE));
   assert.deepEqual(r.calls, []);
-  await assert.rejects(() => getCredentials({ env: { JIRA_EMAIL: 'a@b.c' }, exec: r.exec, platform: 'win32' }), code('no_credentials', NONE));
+  await assert.rejects(() => getCredentials({ env: { JIRA_EMAIL: 'a@b.c' }, exec: r.exec, platform: 'freebsd' }), code('no_credentials', NONE));
 });
 
 test('keychain helpers per platform, with the service name', async () => {
@@ -142,7 +142,7 @@ test('per-host credentials: registry entry first, then the convention, generic o
   assert.equal(reg.source, `registry ${H}:env`); assert.equal(reg.email, 'reg@example.invalid'); assert.equal(reg.token, `${TOK}-reg`);
   // an entry that finds nothing never falls back to the convention or the generic set
   await assert.rejects(() => getCredentialsFor(H, { env, platform: 'win32', registry: { [H]: { token_env: 'MISSING' } }, allowGeneric: true }), code('no_credentials', `registry entry for ${H} found no credentials (check the env var, op ref or keychain item it names)`));
-  await assert.rejects(() => getCredentialsFor(H, { env, platform: 'win32', registry: { [H]: {} }, allowGeneric: true }), code('no_credentials', `registry entry for ${H} found no credentials (check the env var, op ref or keychain item it names)`));
+  await assert.rejects(() => getCredentialsFor(H, { env, platform: 'freebsd', registry: { [H]: {} }, allowGeneric: true }), code('no_credentials', `registry entry for ${H} found no credentials (check the env var, op ref or keychain item it names)`));
   // other failures of an entry pass through unchanged
   await assert.rejects(() => getCredentialsFor(H, { env: { T2: 'short' }, platform: 'win32', registry: { [H]: { token_env: 'T2' } } }), code('bad_credentials', 'token from env is malformed (8+ printable characters, no spaces)'));
   // generic: refused unless allowed; the message names the host and tag
@@ -215,11 +215,11 @@ test('an empty token after the colon is malformed; a one-character prefix is sti
 
 test('a registry entry without email_env reads JIRA_EMAIL; names it does not give are not looked up under another name', async () => {
   const H = 'acme.atlassian.net';
-  const c = await getCredentialsFor(H, { env: { JIRA_EMAIL: 'plain@example.invalid', MY_T: TOK }, platform: 'win32', registry: { [H]: { token_env: 'MY_T' } } });
+  const c = await getCredentialsFor(H, { env: { JIRA_EMAIL: 'plain@example.invalid', MY_T: TOK }, platform: 'freebsd', registry: { [H]: { token_env: 'MY_T' } } });
   assert.equal(c.email, 'plain@example.invalid'); assert.equal(c.source, `registry ${H}:env`);
   // an entry without token_env or op_ref finds nothing, even when the environment holds a variable literally named "mutant"
-  await assert.rejects(() => getCredentialsFor(H, { env: { mutant: TOK, JIRA_EMAIL: 'plain@example.invalid' }, platform: 'win32', registry: { [H]: {} } }), code('no_credentials'));
+  await assert.rejects(() => getCredentialsFor(H, { env: { mutant: TOK, JIRA_EMAIL: 'plain@example.invalid' }, platform: 'freebsd', registry: { [H]: {} } }), code('no_credentials'));
   const op = recorder({ op: `o@example.invalid:${TOK}` });
-  await assert.rejects(() => getCredentialsFor(H, { env: { mutant: 'op://v/i/f' }, exec: op.exec, platform: 'win32', registry: { [H]: {} } }), code('no_credentials'));
+  await assert.rejects(() => getCredentialsFor(H, { env: { mutant: 'op://v/i/f' }, exec: op.exec, platform: 'freebsd', registry: { [H]: {} } }), code('no_credentials'));
   assert.deepEqual(op.calls, []);
 });

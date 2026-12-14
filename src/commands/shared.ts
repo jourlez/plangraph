@@ -25,6 +25,7 @@ import { consumeConsentToken } from '../../lib/consent/token.ts';
 import { configRoot } from '../../lib/fetch/trust.ts';
 import { insideClaudeCode } from '../../lib/trustenv.ts';
 import type { IdentityMap } from '../../lib/identity.ts';
+import { relPosix } from '../../lib/relpath.ts';
 /** A Map that the code reads only with keys it holds (built from the same key list, or checked with has() first): get() is never undefined. */
 export type Dense<K, V> = Omit<Map<K, V>, 'get'> & { get(key: K): V };
 
@@ -51,7 +52,7 @@ export function sayBadConfig(ctx: Ctx, lines: readonly string[]): void {
   for (const l of lines) if (!seen.has(l)) { seen.add(l); ctx.io.out(l); }
 }
 export const dbFile = (ctx: Ctx): string => path.join(ctx.dir, INDEX_FILE);
-export const rel = (ctx: Ctx, p: string): string => path.relative(ctx.root, p) || '.';
+export const rel = (ctx: Ctx, p: string): string => relPosix(ctx.root, p) || '.';
 export const verbose = (args: Args): boolean => Boolean(args.values.verbose);
 export const isPlaced = (s: { owner?: unknown; sprint?: unknown } | null | undefined): s is { owner: string; sprint: number } => !!s && typeof s.owner === 'string' && s.owner !== '' && Number.isInteger(s.sprint);
 

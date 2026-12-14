@@ -98,6 +98,7 @@ test('every unsafe or hostile shape stays silent with exit 0 (hook and hook --re
     '.plangraphrc dir has a bad name': (d: string) => { fs.writeFileSync(path.join(d, '.plangraphrc'), '{"dir":"a b"}'); },
   };
   for (const [what, setup] of Object.entries(cases)) {
+    if (process.platform === 'win32' && /FIFO/.test(what)) continue; // Windows has no FIFO
     const d = repo(); const b = path.join(d, '.plangraph'); setup(d, b);
     try { for (const a of [HOOK, HEAL]) silent(run(d, a), `${what} ${a.join(' ')}`); } finally { try { fs.chmodSync(path.join(b, 'config.json'), 0o644); } catch { /* not there */ } }
   }

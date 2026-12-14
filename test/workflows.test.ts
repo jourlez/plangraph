@@ -98,7 +98,7 @@ test('ci.yml: the parallel jobs, their commands and gates', () => {
     ['static', ['npm run validate:plugin', 'npm ci --ignore-scripts', 'npm run typecheck', 'npm run lint:check', 'npm run knip', 'npm run lint:sh', 'actionlint -shellcheck', 'node scripts/check-package.ts']],
     ['macos', ['node scripts/ci-tests.ts portable', 'npm run smoke']],
     ['macos-smoke', ['npm run smoke']],
-    ['windows', ['node scripts/ci-tests.ts portable', 'npm run smoke', 'shell: bash']],
+    ['windows', ['node scripts/ci-tests.ts windows', 'npm run smoke', 'shell: bash']],
     ['compat', ['node scripts/ci-tests.ts portable', 'node --test $files']],
     ['floor', ['node src/entry.js maintain card --if-present --refresh']],
     ['release-dry-run', ['git archive', 'sha256sum', 'node scripts/check-package.ts']],

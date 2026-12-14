@@ -43,7 +43,7 @@ before(() => {
 after(() => fs.rmSync(base, { recursive: true, force: true }));
 
 test('the copy sits under a path with a space and a non-ASCII letter and has no node_modules segment', () => {
-  assert.match(plugin, / é\//);
+  assert.match(plugin, / é[\\/]/);
   assert.ok(!plugin.split(path.sep).includes('node_modules'));
   assert.ok(fs.existsSync(path.join(plugin, 'bin', 'plangraph')) && fs.existsSync(path.join(plugin, 'package.json')));
   assert.ok(!fs.existsSync(path.join(plugin, 'node_modules')) && !fs.existsSync(path.join(plugin, '.git')));

@@ -27,6 +27,7 @@ test('readCapped refuses a directory', () => {
 });
 test('readCapped refuses a FIFO without blocking', (t) => {
   const d = tmp(); const p = path.join(d, 'fifo');
+  if (process.platform === 'win32') { t.skip('Windows has no FIFO'); return; }
   try { execFileSync('mkfifo', [p]); } catch { t.skip('no mkfifo'); return; }
   const t0 = Date.now();
   assert.throws(() => readCapped(p, 1024), code('NOT_A_FILE'));
@@ -68,6 +69,7 @@ test('readStreamCapped: the timeout is idle time, so a slow steady writer is not
   const { readStreamCapped } = await import('../lib/jsonl.ts');
   const { spawn } = await import('node:child_process');
   const d = tmp(); const p = path.join(d, 'fifo');
+  if (process.platform === 'win32') { t.skip('Windows has no FIFO'); return; }
   try { execFileSync('mkfifo', [p]); } catch { t.skip('no mkfifo'); return; }
   const rfd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
   const keep = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK); // no EOF while the child is between writes

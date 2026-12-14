@@ -41,6 +41,7 @@ const CFG = () => path.join(REPO, '.plangraph', 'config.json');
 let saved: Buffer | undefined;
 /** Replace config.json by a bad one for the duration of fn, then restore the original bytes. */
 function withBad(kind: string, fn: () => void) {
+  if (kind === 'fifo' && process.platform === 'win32') return; // Windows has no FIFO (a mkfifo from Git for Windows makes an emulated one that Node cannot open)
   saved ??= fs.readFileSync(CFG());
   fs.rmSync(CFG(), { recursive: true, force: true });
   if (kind === 'symlink') fs.symlinkSync(path.join(OUTSIDE, 'secret.json'), CFG());
