@@ -100,7 +100,7 @@ test('final review, I3: an ignored entry names its index, never its value', () =
 
 test('final review, I3: setup doctor reports a user-owned allowlist file and a refused personal trust file, one line each, paths only', async () => {
   const { main } = await import('../src/cli.ts');
-  const root = fs.realpathSync(dir()); fs.mkdirSync(path.join(root, '.plangraph')); fs.writeFileSync(path.join(root, '.plangraph', 'config.json'), '{}');
+  const root = fs.realpathSync.native(dir()); fs.mkdirSync(path.join(root, '.plangraph')); fs.writeFileSync(path.join(root, '.plangraph', 'config.json'), '{}');
   const managed = dir(), cfg = dir();
   fs.writeFileSync(path.join(managed, ALLOWLIST_FILE), JSON.stringify({ sites: ['jira:secret-site.example'] }));
   fs.mkdirSync(path.join(cfg, 'trust'), { mode: 0o700 }); fs.writeFileSync(path.join(cfg, 'trust', 'trusted-sites.json'), JSON.stringify({ targets: ['jira:secret-two.example'] })); fs.chmodSync(path.join(cfg, 'trust', 'trusted-sites.json'), 0o666);

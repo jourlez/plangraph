@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 
 const script = path.resolve(import.meta.dirname, '../scripts/tested-tree.ts');
 test('mark records the index tree, check finds it for HEAD, and a changed file is not recorded', () => {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tested-')));
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tested-')));
   const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
   const g = (...a: string[]) => { const r = spawnSync('git', a, { cwd: d, env, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); };
   const t = (m: string) => spawnSync('node', [script, m], { cwd: d, env, encoding: 'utf8' });

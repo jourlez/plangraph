@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const ENTRY = fileURLToPath(new URL('../src/entry.js', import.meta.url)), ACCOUNT_HOME = fileURLToPath(new URL('./helpers/account-home.ts', import.meta.url));
 const made: string[] = [];
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'unattach-'))); made.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'unattach-'))); made.push(d); return d; };
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
 const Q = 'project = PRJ AND cf[10099] = "TEAM - Beta Unit"';

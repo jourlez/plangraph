@@ -97,7 +97,7 @@ test('scripts/typecheck: the tsconfig include lists .ts and src/floor.js (no .mj
     fs.mkdirSync(path.join(dir, 'test/types-fixtures')); fs.writeFileSync(path.join(dir, 'test/types-fixtures/bad.ts'), 'export const y: number = "no";\n');
     fs.copyFileSync(path.join(ROOT, 'tsconfig.json'), path.join(dir, 'tsconfig.json'));
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(dir, 'node_modules'));
-    const out = execFileSync(tsc, ['--listFilesOnly', '-p', 'tsconfig.json'], { cwd: dir, encoding: 'utf8' }).split('\n').filter((f) => f && !f.includes('/node_modules/')).map((f) => path.relative(fs.realpathSync(dir), fs.realpathSync(f)));
+    const out = execFileSync(tsc, ['--listFilesOnly', '-p', 'tsconfig.json'], { cwd: dir, encoding: 'utf8' }).split('\n').filter((f) => f && !f.includes('/node_modules/')).map((f) => path.relative(fs.realpathSync.native(dir), fs.realpathSync.native(f)));
     assert.deepEqual(out.sort(), ['lib/a.ts', 'src/floor.js', 'test/t.test.ts']);
   } finally { rm(dir); }
 });

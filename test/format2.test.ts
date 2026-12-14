@@ -27,7 +27,7 @@ let BASE = '', n = 0;
 const env = () => ({ PATH: process.env.PATH as string, HOME: path.join(BASE, 'home'), CLAUDE_PLUGIN_DATA: path.join(BASE, 'data'), LC_ALL: 'C', TZ: 'UTC', PLANGRAPH_DIR: '', ...GIT });
 const run = (cwd: string, args: string[]) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, env: env(), encoding: 'utf8', timeout: 60000 });
 const tk = (key: string, more: Record<string, unknown> = {}) => ({ key, summary: key, epic: '', sp: 1, jira_status: 'To Do', verdict: 'READY', ...more });
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-format2-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-format2-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 const REQ: Row[] = [{ id: 'R-1', text: 'The system shall log in', kind: 'ears', status: 'accepted', source: 'docs/spec.md#login', acceptance: ['b second', 'a first'], priority: 'high' }, { id: 'R-2', source: 'confluence:12345', status: 'proposed' }];

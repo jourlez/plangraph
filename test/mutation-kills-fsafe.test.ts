@@ -13,7 +13,7 @@ import { assertInside, resolveBrainDir, writeAtomicSafe } from '../lib/fsafe.ts'
 
 const root0 = typeof process.getuid === 'function' && process.getuid() === 0, posix = process.platform !== 'win32';
 const made: string[] = [];
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fsafe-k-'))); made.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'fsafe-k-'))); made.push(d); return d; };
 const locked: string[] = [];
 after(() => { for (const d of locked) fs.chmodSync(d, 0o700); for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const fails = (fn: () => unknown, code: string, message?: string) => assert.throws(fn, (e: NodeJS.ErrnoException) => e.code === code && (message === undefined || e.message === message), `${code} ${message ?? ''}`);

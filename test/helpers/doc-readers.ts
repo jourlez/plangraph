@@ -16,7 +16,7 @@ export const GADGET = '# Gadget Rules\n\n## Acceptance criteria\n\n- CA1: A gadg
 export const KD_CONFIG = { decisions: { id_pattern: '[KD]\\d+' } };
 export function fixture(config: object = {}, opts: { plan?: boolean } = {}) {
   config = { ...KD_CONFIG, ...config };
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-docread-'))); bases.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-docread-'))); bases.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
   if (opts.plan) adoptPlanDir(dir);
   const out: string[] = [], err: string[] = [];

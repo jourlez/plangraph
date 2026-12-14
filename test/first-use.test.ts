@@ -22,12 +22,12 @@ const run = (cwd: string, args: string[], env: Record<string, string> = {}) => s
 let TEMPLATE = '';
 function repo() {
   if (!TEMPLATE) {
-    TEMPLATE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fu-tpl-'))); tmps.push(TEMPLATE);
+    TEMPLATE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fu-tpl-'))); tmps.push(TEMPLATE);
     execFileSync('git', ['init', '-q'], { cwd: TEMPLATE });
     assert.equal(run(TEMPLATE, ['setup', 'init']).status, 0);
     writePlanFile(path.join(TEMPLATE, '.plangraph'), 'tickets.jsonl', `${JSON.stringify({ key: 'T-0', summary: 's' })}\n`); // plan data: one ticket node
   }
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fu-'))); tmps.push(d);
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fu-'))); tmps.push(d);
   fs.cpSync(TEMPLATE, d, { recursive: true, verbatimSymlinks: true });
   return d;
 }
@@ -55,7 +55,7 @@ test('no format.json and no index: the same build line, and the hook writes no f
 });
 
 test('no plangraph at all, or a plan dir with no data files: silent', () => {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fu-'))); tmps.push(d); execFileSync('git', ['init', '-q'], { cwd: d });
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fu-'))); tmps.push(d); execFileSync('git', ['init', '-q'], { cwd: d });
   silent(run(d, HOOK), 'no plangraph'); silent(run(d, HEAL), 'no plangraph maintain refresh');
   fs.mkdirSync(path.join(d, '.plangraph')); silent(run(d, HOOK), 'empty plan dir');
   fs.writeFileSync(path.join(d, '.plangraph', 'notes.txt'), 'x'); silent(run(d, HOOK), 'unrelated file only');

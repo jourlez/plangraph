@@ -12,7 +12,7 @@ const GIT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GI
 let BASE = '';
 const env = () => ({ PATH: process.env.PATH as string, HOME: path.join(BASE, 'home'), CLAUDE_PLUGIN_DATA: path.join(BASE, 'data'), LC_ALL: 'C', TZ: 'UTC', PLANGRAPH_DIR: '', SOURCE_DATE_EPOCH: '1795305600', ...GIT });
 const run = (cwd: string, args: string[]) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, env: env(), encoding: 'utf8', timeout: 170000 });
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-jis-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-jis-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 const issue = (key: string, status: string, updated: string, extra: Record<string, unknown> = {}) => ({ key, summary: `s ${key}`, status, assignee: '', updated, resolutiondate: '', issuelinks: [], ...extra });

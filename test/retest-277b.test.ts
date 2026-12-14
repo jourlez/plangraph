@@ -23,7 +23,7 @@ const repo = (): string => {
 const issue = (key: string) => ({ key, fields: { summary: `s ${key}`, status: { name: 'To Do' }, updated: '2026-11-01T10:00:00.000+0000', issuelinks: [] } });
 const jsonl = (d: string, f: string) => put(d, f, [issue('ABC-1'), issue('ABC-2')].map((i) => JSON.stringify(i)).join('\n') + '\n');
 
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-277b-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-277b-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 test('ingest saved under a different, unrelated alias is refused unless --allow-duplicate', () => {

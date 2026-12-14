@@ -56,7 +56,7 @@ test('superpowers: perturbation sweeps of the plan and the ledger', () => {
 });
 
 test('superpowers: files and ledger discovery', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spk-'))); made.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'spk-'))); made.push(root);
   const put = (rel: string, text: string) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
   const slug = '2026-11-20-widget-export';
   put(`.superpowers/sdd/${slug}-7x/plan-path`, `${PLAN_REL}\n`); put(`.superpowers/sdd/${slug}-7x/progress.md`, LEDGER);
@@ -95,8 +95,8 @@ test('openwolf: parsers on fixtures, sweeps and hand-made documents', () => {
 });
 
 test('openwolf: reading files with every refusal', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'owk-'))); made.push(root);
-  const out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'owk-out-'))); made.push(out);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'owk-'))); made.push(root);
+  const out = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'owk-out-'))); made.push(out);
   const r = (rt: string, n: string) => OW.readWolfFile(rt, n);
   const res: unknown[] = [r(root, 'STATUS.md')];
   fs.mkdirSync(path.join(root, '.wolf'));
@@ -125,7 +125,7 @@ test('superpowers: parked-line shapes, identity tokens, a symbol produced by two
 });
 
 test('openwolf: size caps are exact (1 MiB for the markdown files, 20 MiB for the anatomy index), long entries and keys are cut', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'owcap-'))); made.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'owcap-'))); made.push(root);
   fs.mkdirSync(path.join(root, '.wolf'));
   const size = (name: string, n: number) => { const fd = fs.openSync(path.join(root, '.wolf', name), 'w'); fs.ftruncateSync(fd, n); fs.closeSync(fd); return OW.readWolfFile(root, name); };
   G('ow-caps', () => [size('STATUS.md', 1024 * 1024).ok, size('STATUS.md', 1024 * 1024 + 1), size('cerebrum.md', 1024 * 1024).ok, size('anatomy-index.json', 20 * 1024 * 1024).ok, size('anatomy-index.json', 20 * 1024 * 1024 + 1)]);

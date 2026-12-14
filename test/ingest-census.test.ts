@@ -129,7 +129,7 @@ const GENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', G
 const IDENT = ['-c', 'user.email=census@example.invalid', '-c', 'user.name=census'];
 
 function repo() {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-census-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-census-'))); made.push(base);
   for (const d of ['home', 'data', 'repo']) fs.mkdirSync(path.join(base, d));
   const root = path.join(base, 'repo');
   const env = { PATH: process.env.PATH, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: path.join(base, 'data'), LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: base, ...GENV };
@@ -249,7 +249,7 @@ test('a symlinked cache directory is refused and nothing is written through it',
   assert.deepEqual(fs.readdirSync(out), []);
 });
 test('outside a git repository the command says so', () => {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-census-nogit-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-census-nogit-'))); made.push(base);
   fs.mkdirSync(path.join(base, '.plangraph'));
   const env = { PATH: process.env.PATH, HOME: base, LC_ALL: 'C', PLANGRAPH_DIR: '', ...GENV, GIT_CEILING_DIRECTORIES: path.dirname(base) };
   const c = spawnSync(process.execPath, [BIN, 'ingest', 'census'], { cwd: base, env, encoding: 'utf8', timeout: 60000 });

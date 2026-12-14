@@ -16,10 +16,10 @@ import { clientBase, resolveTenant, tenantCredentials } from '../src/jira-tenant
 import type { JiraSettings, TenantResolution } from '../src/jira-tenant.ts';
 
 // A real git repository: an alias is approved for it by the SHA-256 of its git common directory (the only way a registry binds a repository to a site).
-const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-iso-repo-')));
+const ROOT = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-iso-repo-')));
 execFileSync('git', ['init', '-q'], { cwd: ROOT });
 process.on('exit', () => fs.rmSync(ROOT, { recursive: true, force: true }));
-const ROOT_KEY = crypto.createHash('sha256').update(fs.realpathSync(path.join(ROOT, '.git'))).digest('hex');
+const ROOT_KEY = crypto.createHash('sha256').update(fs.realpathSync.native(path.join(ROOT, '.git'))).digest('hex');
 /** A registry whose alias `acme` (approved for ROOT) holds `fields`; the committed config names it with `"tenant": "acme"`. */
 const userAlias = (fields: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ aliases: { acme: { ...fields, repos: [ROOT_KEY] } }, ...extra });
 const named = (committed: Record<string, unknown>) => ({ tenant: 'acme', ...committed });
@@ -169,7 +169,7 @@ test('an alias with only base_url (scoped by default) gets a message naming the 
 });
 
 test('plangraph ingest jira pull with no tenant configured runs no credential helper (a recording `op` and `security` on PATH stay unused)', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-iso-cli-'))), bin = path.join(root, 'fakebin'), log = path.join(root, 'helper.log');
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-iso-cli-'))), bin = path.join(root, 'fakebin'), log = path.join(root, 'helper.log');
   fs.mkdirSync(bin);
   for (const h of ['op', 'security', 'secret-tool']) { fs.writeFileSync(path.join(bin, h), `#!/bin/sh\necho "${h} $*" >> '${log}'\nexit 1\n`); fs.chmodSync(path.join(bin, h), 0o755); }
   const env = { ...outsideClaudeCode(), PATH: `${bin}:${process.env.PATH ?? ''}`, HOME: root, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: path.join(root, '.data'), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', JIRA_EMAIL: 'me@example.invalid', JIRA_OP_REF: 'op://Private/jira/generic', JIRA_API_TOKEN: '', ...cfgEnv() };

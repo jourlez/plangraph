@@ -49,7 +49,7 @@ function makeFixture(root: string): void {
 }
 
 before(() => {
-  BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-mcp-')));
+  BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-mcp-')));
   HOME = path.join(BASE, 'home'); DATA = path.join(BASE, 'data'); REPO = path.join(BASE, 'repo');
   for (const d of [HOME, DATA, REPO]) fs.mkdirSync(d);
   makeFixture(REPO);

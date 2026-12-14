@@ -135,7 +135,7 @@ test('doneOf says how a ticket is done by its own status and null when it is not
 });
 
 test('loadExtras sorts several teams by id', () => {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-gap-x-')));
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-gap-x-')));
   try {
     fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":2,"min_reader":2,"storage":"entity"}\n');
     const st = openStore({ dir: d, root: d });

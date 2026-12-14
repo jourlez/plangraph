@@ -12,7 +12,7 @@ import { withTxn, recoverTxn } from '../lib/store2/txn.ts';
 
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'txn-'))); made.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'txn-'))); made.push(d); return d; };
 const rd = (root: string, rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
 const has = (root: string, rel: string) => fs.existsSync(path.join(root, rel));
 const leftovers = (root: string) => { try { return fs.readdirSync(path.join(root, '.txn')).filter((n) => n !== 'lock'); } catch { return []; } };

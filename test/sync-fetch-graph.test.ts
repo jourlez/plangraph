@@ -35,7 +35,7 @@ const PLAN = [
 const PLAN_FILE = 'docs/superpowers/plans/2026-12-01-two.md';
 
 function project() {
-  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fetchgraph-'))); bases.push(parent);
+  const parent = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fetchgraph-'))); bases.push(parent);
   const root = path.join(parent, 'widgets');
   makeRepo({ dir: root }).commit({ files: { 'README.md': '# widgets\n', [PLAN_FILE]: PLAN } });
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);

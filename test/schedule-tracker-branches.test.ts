@@ -17,7 +17,7 @@ const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '
 const obs = (xid: string, f: Record<string, string>, seen = '2026-12-01', sys = 'jira:eco') => ({ sys, xid, type: 'ticket', fields: f, links: [], fp: '0123456789abcdef', seen });
 
 function repo(tickets: object[], xrefs: object[], observed: object[], schedule: object[] = []) {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-sched-'))); tmps.push(d);
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-sched-'))); tmps.push(d);
   execFileSync('git', ['init', '-q'], { cwd: d });
   assert.equal(run(d, ['setup', 'init']).status, 0);
   const p = path.join(d, '.plangraph');

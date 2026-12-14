@@ -11,7 +11,7 @@ import { projectCwd } from '../mcp/plangraph-mcp.ts';
 const ROOT = path.resolve(import.meta.dirname, '..'), BRAIN = path.join(ROOT, 'bin/plangraph'), ENTRY = path.join(ROOT, 'mcp/entry.js');
 const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-mcpdir-'))); tmps.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-mcpdir-'))); tmps.push(d); return d; };
 const BASE = { PATH: process.env.PATH ?? '', LC_ALL: 'C', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 function project(): string { const d = tmp(); execFileSync('git', ['init', '-q'], { cwd: d, env: BASE }); const r = spawnSync(process.execPath, [BRAIN, 'setup', 'init'], { cwd: d, env: { ...BASE, HOME: path.join(d, '.home'), PLANGRAPH_DIR: '' }, encoding: 'utf8' }); assert.equal(r.status, 0, r.stderr); return d; }
 

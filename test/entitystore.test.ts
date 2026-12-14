@@ -15,7 +15,7 @@ import { checkStore } from '../lib/store2/check.ts';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
 
 const tmps: string[] = [];
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-entity-'))); tmps.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-entity-'))); tmps.push(d); return d; };
 test.after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
 const entityDir = (): string => { const d = tmp(); fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":2,"min_reader":2,"storage":"entity"}\n'); return d; };
 /** What a kind reads back as: the canonical text of the rows, parsed again (canonical order), with the schema defaults when asked. */

@@ -10,13 +10,13 @@ import { adoptPlanDir } from './helpers/plan-dir.ts';
 import { seedKey } from './helpers/git-key.ts';
 
 const BRAIN = path.join(import.meta.dirname, '..', 'bin', 'plangraph'), made: string[] = [];
-const DATA = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-tp-data-'))); made.push(DATA); seedKey(DATA);
+const DATA = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-tp-data-'))); made.push(DATA); seedKey(DATA);
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 
 /** 69 open tickets, 6826 points in all (68 of 100 and one of 26), placed in sprints 5 to 15 for Ana and Ben; the history rows are the caller's. */
 function world(history: Array<{ sprint: number; planned: number; done: number | null }> | null, extra: { config?: object; tickets?: (t: Record<string, unknown>, i: number) => Record<string, unknown> } = {}) {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-tp-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-tp-'))); made.push(base);
   for (const d of ['home', 'repo']) fs.mkdirSync(path.join(base, d));
   const repo = path.join(base, 'repo');
   const env = { PATH: process.env.PATH, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: DATA, PLANGRAPH_CONFIG_DIR: DATA, LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: base, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };

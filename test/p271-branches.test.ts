@@ -39,7 +39,7 @@ const env = () => ({ PATH: process.env.PATH as string, HOME: path.join(BASE, 'ho
 const run = (cwd: string, args: string[]) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, env: env(), encoding: 'utf8', timeout: 120000 });
 const jl = (rows: readonly object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const put = (root: string, rel: string, text: string) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-p271-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-p271-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 const ob = (xid: string, fields: object, sys = 'jira:eco') => ({ sys, xid, type: 'ticket', fields, links: [], fp: '0123456789abcdef', seen: '2026-12-01' });
 

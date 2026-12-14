@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readJsonl, DATA_REFUSALS, readCapped } from '../lib/jsonl.ts';
 
-const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jsonlk-')));
+const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jsonlk-')));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const file = path.join(dir, 'x.jsonl');
 fs.writeFileSync(file, '{"a":1}\n');

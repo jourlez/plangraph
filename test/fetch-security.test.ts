@@ -18,7 +18,7 @@ import { assertMode } from './helpers/posix-mode.ts';
 
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
-const mk = (p: string): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); bases.push(d); return d; };
+const mk = (p: string): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); bases.push(d); return d; };
 const PAGE1 = fs.readFileSync(new URL('./fixtures/fetch/gh-page1.http', import.meta.url), 'utf8');
 const git = (root: string, ...a: string[]): string => execFileSync('git', ['-c', 'user.email=a@b.c', '-c', 'user.name=t', ...a], { cwd: root, encoding: 'utf8' });
 

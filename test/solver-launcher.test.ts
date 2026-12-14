@@ -30,7 +30,7 @@ import { assertMode } from './helpers/posix-mode.ts';
 
 const RUN = path.resolve(import.meta.dirname, '../bin/plangraph-solve-run');
 const made: string[] = [];
-const tmp = (p: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
+const tmp = (p: string) => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
 test('every python invocation in bin/plangraph-solve-run carries -I (isolated mode); the uv branches are left alone', () => {
@@ -112,7 +112,7 @@ test('uv path: uv sync and uv python find run from the plugin bin directory, nev
   const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: tmp('sl-uvhome-') };
   const r = spawnSync(RUN, ['--in', 'x.json'], { cwd, env, encoding: 'utf8', timeout: 60000 });
   assert.equal(r.status, 0, r.stderr);
-  const here = fs.realpathSync(path.dirname(RUN));
+  const here = fs.realpathSync.native(path.dirname(RUN));
   const lines = fs.readFileSync(log, 'utf8').trim().split('\n');
   assert.deepEqual(lines, [`uv ${here} sync --quiet`, `uv ${here} python find`, `solver ${cwd} ${path.join(here, 'plangraph-solve')} --in x.json`]);
 });
@@ -139,7 +139,7 @@ function fallback({ find, env: extra = {}, script, files = {}, home = tmp('sl-fb
   if (script) env.PLANGRAPH_SOLVE_SCRIPT = script;
   const r = spawnSync(RUN, ['--in', 'x.json'], { cwd, env, encoding: 'utf8', timeout: 60000 });
   const read = (f: string) => fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n') : [];
-  return { r, cwd, py, home, here: fs.realpathSync(path.dirname(RUN)), lines: read(log), uvEnv: read(`${log}.env`) };
+  return { r, cwd, py, home, here: fs.realpathSync.native(path.dirname(RUN)), lines: read(log), uvEnv: read(`${log}.env`) };
 }
 const POSIX_ONLY = process.platform === 'win32' ? 'POSIX sh launcher' : false;
 

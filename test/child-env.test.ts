@@ -31,7 +31,7 @@ import type { Stdin } from '../src/context.ts';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const made: string[] = [];
 process.on('exit', () => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'childenv-'))); made.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'childenv-'))); made.push(d); return d; };
 const posix = process.platform !== 'win32';
 
 const AMBIENT = {

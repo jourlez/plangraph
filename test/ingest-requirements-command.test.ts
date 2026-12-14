@@ -14,7 +14,7 @@ const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
 const fx = (n: string) => fs.readFileSync(new URL(`./fixtures/ingest/${n}`, import.meta.url), 'utf8');
 function fixture(config: object = {}) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-ingreq-'))); bases.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-ingreq-'))); bases.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
   const out: string[] = [], err: string[] = [];
   const ctx = { root, cwd: root, dir, flags: {}, env: {}, config: () => config, now: () => new Date('2026-11-29T00:00:00Z'),

@@ -13,7 +13,7 @@ import { buildIndex, openIndex, builders, stampContent, TABLES, INDEX_FILE, ADVI
 import { DatabaseSync } from 'node:sqlite';
 
 const tmps: string[] = [];
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-incr-'))); tmps.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-incr-'))); tmps.push(d); return d; };
 test.after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
 
 const plan = genPlan({ n: 12, seed: 4 });

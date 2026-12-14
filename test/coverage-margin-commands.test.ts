@@ -18,7 +18,7 @@ before(async () => { state.FIX = await cliFixture(); });
 after(() => { cleanup(); for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
 function idWorld(rows: object[], people = '{"id":"sam1","name":"Sam One"}\n{"id":"sam2","name":"Sam Two"}\n{"id":"kai","name":"Kai Ren"}\n') {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-margin-id-'))); tmps.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-margin-id-'))); tmps.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, 'people.jsonl'), people);
   adoptPlanDir(dir);

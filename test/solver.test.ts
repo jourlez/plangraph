@@ -1089,7 +1089,7 @@ const OLD_UV_SKIP = !OLD_UV ? 'skipped: PLANGRAPH_TEST_UV_0430 (path to a uv 0.4
   : spawnSync(OLD_UV, ['--version'], { encoding: 'utf8' }).stdout?.startsWith('uv 0.4.30') ? false : `skipped: PLANGRAPH_TEST_UV_0430=${OLD_UV} is not uv 0.4.30`;
 if (OLD_UV_SKIP) console.log(OLD_UV_SKIP);
 function hostileFallback(plant: 'venv' | 'python-version', oldUv = false): { markers: string[]; status: number | null; stderr: string } {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(tmpRoot, 'hostile-'))), cwd = path.join(base, 'repo'), marks = path.join(base, 'marks');
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(tmpRoot, 'hostile-'))), cwd = path.join(base, 'repo'), marks = path.join(base, 'marks');
   fs.mkdirSync(cwd); fs.mkdirSync(marks); fs.mkdirSync(path.join(base, 'home')); fs.mkdirSync(path.join(base, 'cache'));
   const evil = (rel: string) => {
     fs.mkdirSync(path.dirname(path.join(cwd, rel)), { recursive: true });

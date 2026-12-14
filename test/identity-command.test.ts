@@ -15,7 +15,7 @@ const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
 const obs = (sys: string, assignee: string) => ({ sys, fields: JSON.stringify({ assignee }) });
 function fixture(rows: object[] = [obs('jira:acme', 'Ana Lopez'), obs('jira:acme', 'ben'), obs('gh', 'Ana Lopez')]) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-idcmd-'))); tmps.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-idcmd-'))); tmps.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, 'people.jsonl'), '{"id":"ana"}\n{"id":"ben"}\n');
   adoptPlanDir(dir);

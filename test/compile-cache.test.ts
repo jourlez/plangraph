@@ -25,7 +25,7 @@ const posixUser = process.platform !== 'win32' && process.getuid?.() !== 0;
 const test = (name: string, fn: () => void | Promise<void>) => baseTest(name, { skip: !posixUser }, fn);
 const BRAIN = path.resolve(import.meta.dirname, '../bin/plangraph');
 const made: string[] = [];
-const tmp = (p: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
+const tmp = (p: string) => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
 after(() => { for (const d of made) { try { fs.chmodSync(d, 0o700); } catch { /* gone */ } fs.rmSync(d, { recursive: true, force: true }); } });
 
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };

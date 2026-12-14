@@ -16,7 +16,7 @@ import { assertMode } from './helpers/posix-mode.ts';
 const posix = process.platform !== 'win32';
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const scratch = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenk-'))); made.push(d); return d; };
+const scratch = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tenk-'))); made.push(d); return d; };
 const world = (text?: string) => { const d = scratch(), env = { PLANGRAPH_CONFIG_DIR: d }; if (text !== undefined) fs.writeFileSync(path.join(d, 'jira-sites.json'), text); return { d, env, file: path.join(d, 'jira-sites.json') }; };
 const bad = (code: string, msg: string | RegExp) => (e: JiraError) => e.code === code && (typeof msg === 'string' ? e.message === msg : msg.test(e.message));
 const H64 = 'b'.repeat(64);

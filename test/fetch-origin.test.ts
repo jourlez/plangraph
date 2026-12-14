@@ -15,7 +15,7 @@ test('githubRepoOfUrl reads https, ssh and scp forms and refuses everything else
 });
 
 test('originRepo reads origin of a checkout, and gives null with no remote or no repository', () => {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'origin-')));
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'origin-')));
   try {
     assert.equal(originRepo(d), null);
     const g = (...a: string[]) => assert.equal(spawnSync('git', a, { cwd: d, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } }).status, 0);

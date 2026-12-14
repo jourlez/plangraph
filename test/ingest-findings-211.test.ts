@@ -14,7 +14,7 @@ import { requirementState, verifies } from '../lib/flow/rtm.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 const roots: string[] = [];
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-211-'))); roots.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-211-'))); roots.push(d); return d; };
 const DATA = tmp();
 after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
 const cli = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, encoding: 'utf8', env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: DATA } });

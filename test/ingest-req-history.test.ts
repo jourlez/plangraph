@@ -79,7 +79,7 @@ const GENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', G
 const IDENT = ['-c', 'user.email=hist@example.invalid', '-c', 'user.name=hist'];
 
 function repo(name = 'repo') {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hist-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hist-'))); made.push(base);
   for (const d of ['home', 'data', name]) fs.mkdirSync(path.join(base, d));
   const root = path.join(base, name);
   const env = { PATH: process.env.PATH, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: path.join(base, 'data'), LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: base, ...GENV };
@@ -156,7 +156,7 @@ test('revision bound: a cut is reported by logOf', () => {
 
 test('a shallow clone gives SHALLOW, exit 0 and no cache file', () => {
   const src = story();
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hist-shallow-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hist-shallow-'))); made.push(base);
   for (const d of ['home', 'data']) fs.mkdirSync(path.join(base, d));
   const env = { PATH: process.env.PATH, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: path.join(base, 'data'), LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: base, ...GENV };
   const dest = path.join(base, 'clone');

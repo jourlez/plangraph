@@ -10,7 +10,7 @@ import { nodePath } from '../lib/store2/layout.ts';
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
 function fixture(planDir = true) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-resolve-'))); bases.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-resolve-'))); bases.push(root);
   const dir = path.join(root, '.plangraph'); if (planDir) fs.mkdirSync(dir);
   const out: string[] = [], data: Array<Record<string, unknown>> = [];
   const ctx = { root, dir, flags: {}, env: {}, config: () => ({}), io: { out: (s: string) => out.push(s), err: () => undefined, raw: () => undefined, outBlock: () => undefined, data: (d: Record<string, unknown>) => data.push(d) } } as never;

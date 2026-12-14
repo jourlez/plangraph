@@ -9,7 +9,7 @@ import { nextHeaders, versionList, pickBaseline } from '../lib/changes.ts';
 
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sched-hdr-'))); made.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sched-hdr-'))); made.push(d); return d; };
 const H = (name: string, at = '', by = '', reason = '', parent = '') => ({ k: 'version' as const, name, at, by, reason, parent });
 const lines = (d: string, v: string) => fs.readFileSync(path.join(d, 'schedules', `${v}.jsonl`), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
 

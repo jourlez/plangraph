@@ -38,7 +38,7 @@ const FP = '0123456789abcdef';
 const SEEN = '2026-12-01';
 
 export async function makeWorld(o: WorldOptions): Promise<World> {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'world-'))), dir = path.join(root, '.plangraph');
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'world-'))), dir = path.join(root, '.plangraph');
   const git = (at: string, ...a: string[]): string => runGit(root, a, gitEnv(ANA, Math.floor(Date.parse(at) / 1000)));
   git('2026-11-01T00:00:00Z', 'init', '-q', '-b', 'main');
   fs.writeFileSync(path.join(root, 'README.md'), 'world\n');

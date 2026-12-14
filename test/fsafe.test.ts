@@ -29,7 +29,7 @@ test('assertInside works for missing nested paths and a symlinked root', () => {
   const real = tmp(), holder = tmp(), link = join(holder, 'link'); symlinkSync(real, link);
   const got = assertInside(link, join(link, 'a', 'b', 'c.jsonl'));
   assert.ok(got.endsWith(join('a', 'b', 'c.jsonl')));
-  assert.equal(got, join(realpathSync(real), 'a', 'b', 'c.jsonl'));
+  assert.equal(got, join(realpathSync.native(real), 'a', 'b', 'c.jsonl'));
 });
 test('writeAtomicSafe does not mkdir: parents must exist', () => {
   const root = tmp(); const f = join(root, 'a', 'b', 'f.txt');
@@ -58,7 +58,7 @@ test('a dangling symlink anywhere in the path is refused, even with a missing ta
 });
 test('a symlink to an existing directory inside the repo is followed; a chain of symlinks resolves', () => {
   const root = tmp(); mkdirSync(join(root, 'real')); symlinkSync('real', join(root, 'a')); symlinkSync('a', join(root, 'b'));
-  assert.equal(assertInside(root, join(root, 'b', 'new', 'x')), join(realpathSync(root), 'real', 'new', 'x'));
+  assert.equal(assertInside(root, join(root, 'b', 'new', 'x')), join(realpathSync.native(root), 'real', 'new', 'x'));
 });
 test('a symlink loop is refused rather than looping', () => {
   const root = tmp(); symlinkSync('l2', join(root, 'l1')); symlinkSync('l1', join(root, 'l2'));

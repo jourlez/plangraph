@@ -47,7 +47,7 @@ export function resolveBrainDir(root: string, dir: string): SafePath {
   const under = (a: string, r: string): boolean => { const rel = path.relative(r, a); return !(rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)); };
   let abs = path.resolve(root, dir); // an absolute `dir` stays itself; a relative one is read from the root
   if (!under(abs, path.resolve(root))) { // an absolute path that spells the root by its real path (/private/var on macOS) is the same place
-    let real: string | null = null; try { real = fs.realpathSync(root); } catch { /* the root is gone: refused below */ }
+    let real: string | null = null; try { real = fs.realpathSync.native(root); } catch { /* the root is gone: refused below */ }
     if (!path.isAbsolute(dir) || real === null || !under(abs, real)) throw bad();
     abs = path.join(path.resolve(root), path.relative(real, abs));
   }

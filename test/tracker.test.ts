@@ -21,7 +21,7 @@ import type { Exec, FetchLike } from '../lib/jira.ts';
 import { assertMode } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tracker-'))); made.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tracker-'))); made.push(d); return d; };
 process.on('exit', () => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
 const GEN = { JIRA_EMAIL: 'me@example.invalid', JIRA_API_TOKEN: 'generic-token-1' };

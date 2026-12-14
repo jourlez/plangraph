@@ -22,7 +22,7 @@ const SKIP = spawnSync('python3', ['--version'], { stdio: 'ignore' }).status ===
 const FILES = { tickets: 'ticket', edges: 'edge', schedule: 'schedule', 'open-items': 'openitem', sprints: 'sprint' } as const;
 
 function repo(seed = 3) {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-sin-'))); tmps.push(d);
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-sin-'))); tmps.push(d);
   execFileSync('git', ['init', '-q'], { cwd: d });
   const env = { ...process.env, PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', CLAUDE_PLUGIN_DATA: path.join(d, '.data') };
   const run = (...a: string[]) => spawnSync(process.execPath, [BRAIN, ...a], { cwd: d, encoding: 'utf8', env });

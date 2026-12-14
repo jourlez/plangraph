@@ -14,7 +14,7 @@ import { seedKey } from './helpers/git-key.ts';
 
 const BRAIN = path.join(import.meta.dirname, '..', 'bin', 'plangraph'), made: string[] = [];
 // one data directory for every run: the first CLI run fills its compile cache (about 40 s cold), the rest reuse it
-const DATA = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-est-data-'))); made.push(DATA); seedKey(DATA);
+const DATA = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-est-data-'))); made.push(DATA); seedKey(DATA);
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const GIT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
@@ -23,7 +23,7 @@ const tk = (key: string, sp: number | null) => ({ key, summary: `s ${key}`, epic
 const at = (key: string, owner: string, sprint: number) => ({ version: 'current', key, owner, sprint });
 
 function plan(tickets: object[], schedule: object[], history = 0) {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-est-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-est-'))); made.push(base);
   for (const d of ['home', 'repo']) fs.mkdirSync(path.join(base, d));
   const repo = path.join(base, 'repo'), env = { PATH: process.env.PATH, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: DATA, PLANGRAPH_CONFIG_DIR: DATA, LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: base, ...GIT };
   const run = (...a: string[]) => spawnSync(process.execPath, [BRAIN, ...a], { cwd: repo, env, encoding: 'utf8', timeout: 180000 });

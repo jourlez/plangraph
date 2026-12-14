@@ -29,7 +29,7 @@ const ITEMS = [{ key: 'F-1', kind: 'dep', status: 'done', owner: 'Ana', text: 'd
 const CONFIG = { closed_statuses: ['Closed'], ignore_link_kinds: ['soft'] };
 
 function fixture(extra: Record<string, readonly object[]> = {}) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'blockers-one-'))); tmps.push(dir);
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'blockers-one-'))); tmps.push(dir);
   const files: Record<string, readonly object[]> = { 'tickets.jsonl': TICKETS, 'edges.jsonl': EDGES, 'schedule.jsonl': SCHED, 'findings.jsonl': FINDINGS, ...extra };
   for (const [f, rows] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), jl(rows));
   adoptPlanDir(dir);

@@ -12,7 +12,7 @@ const ROOT = path.join(import.meta.dirname, '..'), BRAIN = path.join(ROOT, 'bin/
 const ENV = { ...process.env, PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
-function repo(): string { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-agents-'))); tmps.push(d); execFileSync('git', ['init', '-q'], { cwd: d, env: ENV }); return d; }
+function repo(): string { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-agents-'))); tmps.push(d); execFileSync('git', ['init', '-q'], { cwd: d, env: ENV }); return d; }
 const run = (cwd: string, args: string[]) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, encoding: 'utf8', env: { ...ENV, HOME: path.join(cwd, '.home'), CLAUDE_PLUGIN_DATA: path.join(cwd, '.data') } });
 const BLOCK = [AGENTS_START, ...agentsSnippet(), AGENTS_END].join('\n');
 const THREE = '# Agents\nUse tabs.\nRun the tests.\n';

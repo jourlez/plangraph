@@ -20,7 +20,7 @@ const bare = (files: Record<string, string> = {}): string => {
   for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(r, f)), { recursive: true }); fs.writeFileSync(path.join(r, f), t); }
   return r;
 };
-const seenOf = (root: string): string => path.join(path.dirname(root), '.pg-data', 'seen', crypto.createHash('sha1').update(fs.realpathSync(root)).digest('hex'));
+const seenOf = (root: string): string => path.join(path.dirname(root), '.pg-data', 'seen', crypto.createHash('sha1').update(fs.realpathSync.native(root)).digest('hex'));
 
 test('an unknown hook event is silent: nothing is built', async () => {
   const root = wsRepo(), before = snapshot(root);
@@ -79,7 +79,7 @@ test('a directory that is not a git repository gets no graph, even with workspac
 });
 
 test('no signals: the negative entry is named by the repository, holds the time, is private, and a second look inside a day does nothing', async () => {
-  const root = bare({ 'README.md': 'x' }), data = path.join(tmp(), 'fresh-data'), entry = path.join(data, 'seen', crypto.createHash('sha1').update(fs.realpathSync(root)).digest('hex'));
+  const root = bare({ 'README.md': 'x' }), data = path.join(tmp(), 'fresh-data'), entry = path.join(data, 'seen', crypto.createHash('sha1').update(fs.realpathSync.native(root)).digest('hex'));
   assert.equal((await run(root, BOOT, { env: { CLAUDE_PLUGIN_DATA: data } })).code, 0);
   assert.equal(fs.readFileSync(entry, 'utf8'), `${NOW}\n`);
   assertMode(entry, 0o600); assertMode(path.dirname(entry), 0o700);

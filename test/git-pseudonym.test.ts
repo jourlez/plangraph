@@ -21,7 +21,7 @@ import { assertMode } from './helpers/posix-mode.ts';
 
 const tmps: string[] = [], repos: Repo[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); for (const r of repos) r.cleanup(); });
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-pseudo-'))); tmps.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-pseudo-'))); tmps.push(d); return d; };
 const NOW = new Date((T0 + 400 * 3600) * 1000);
 
 test('emailRef is HMAC-SHA256 under the key, over the lowercased trimmed email, 16 hex; another key gives another ref', () => {

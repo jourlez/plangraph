@@ -13,7 +13,7 @@ after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true 
 
 type Rows = { tickets: object[] };
 function fixture(config: Record<string, unknown> = {}, tickets: object[] = [{ key: 'A-1', impl_status: 'todo', epic: 'E-1', sp: 3 }, { key: 'A-2', impl_status: 'done', epic: 'E-1', sp: 2 }]) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-docscmd-'))); tmps.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-docscmd-'))); tmps.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
   const rows: Rows = { tickets };
   const out: string[] = [], err: string[] = [];

@@ -35,7 +35,7 @@ test('the defaults, the documented example and common id patterns pass', () => {
 
 const LIB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'lib');
 test('a configured id_pattern with ten adjacent repeated groups gives BAD_PATTERN and the run stays fast on the hostile row', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-regexsafe-')));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-regexsafe-')));
   try {
     const script = `import { parseRequirementsDoc } from ${JSON.stringify(path.join(LIB, 'ingest', 'requirements.ts'))};
 import { expandCoverage } from ${JSON.stringify(path.join(LIB, 'integrations', 'superpowers.ts'))};

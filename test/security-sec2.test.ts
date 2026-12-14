@@ -15,7 +15,7 @@ import { steerLine, claudeSnippet } from '../lib/steer.ts';
 import type { Stdin } from '../src/context.ts';
 
 const made: string[] = [];
-const tmp = (p = 'sec2-'): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
+const tmp = (p = 'sec2-'): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
 after(() => { for (const d of made) { try { fs.chmodSync(d, 0o700); } catch { /* gone */ } fs.rmSync(d, { recursive: true, force: true }); } });
 const POSIX = process.platform !== 'win32' ? false : 'POSIX only';
 const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
@@ -28,7 +28,7 @@ function repo(): string {
   fs.writeFileSync(path.join(d, '.plangraph', 'config.json'), JSON.stringify({ jira: { tenant: 'work', jql: 'project = TST' } }));
   return d;
 }
-const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync(path.join(root, '.git'))).digest('hex');
+const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync.native(path.join(root, '.git'))).digest('hex');
 const regText = (root: string): string => JSON.stringify({ aliases: { work: { cloud_id: CLOUD, jql: 'project = W', credentials: { email_env: 'A_MAIL', token_env: 'A_TOKEN' }, repos: [keyOf(root)] } } });
 // HOME holds the config dir as `.config/plangraph`: the one place read inside Claude Code (lib/fetch/trust.ts configRoot)
 const envFor = (cfg: string, extra: Record<string, string> = {}): Record<string, string> => { const h = path.resolve(cfg, '..', '..'); return { PATH: process.env.PATH as string, HOME: h, CLAUDE_PLUGIN_DATA: path.join(h, 'data'), PLANGRAPH_CONFIG_DIR: cfg, ...extra }; };

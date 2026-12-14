@@ -100,7 +100,7 @@ for (const [name, fn] of Object.entries(FAMILIES)) {
 // 2.3.4: a hostile table line under a coverage heading (3000 spaces, a pipe, 3000 spaces, a letter; and 16 KiB variants) took 26 s in
 // `ingest plan` (minutes at 16 KiB). The whole CLI run now ends well inside 2 s, in a child process with a kill timer (a hang fails at 20 s).
 test('a hostile coverage-table line: ingest plan finishes in under 2 s', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-table-redos-')));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-table-redos-')));
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-table-redos-data-'));
   try {
     const BIN = path.join(import.meta.dirname, '..', 'bin', 'plangraph');
@@ -120,7 +120,7 @@ test('a hostile coverage-table line: ingest plan finishes in under 2 s', () => {
 // and plan coverage line cost nothing: the whole CLI run (ingest requirements, then ingest trace) ends well inside 1 s each, in a child
 // process with a kill timer (a hang would be killed at 10 s and fail).
 test('a hostile configured id pattern against 400-character lines: the CLI finishes in under 1 s', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-redos-')));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-redos-')));
   try {
     const BIN = path.join(import.meta.dirname, '..', 'bin', 'plangraph');
     const data = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-redos-data-'));

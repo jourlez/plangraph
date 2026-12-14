@@ -58,7 +58,7 @@ test('every automatic script ends with exit 0 and runs refresh --fast --quiet ||
 });
 
 test('the scripts run under sh with exit 0 when plangraph is missing, fails, or stdin is empty (post-rewrite)', () => {
-  const bin = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR ?? '/tmp'), 'ghb-'));
+  const bin = fs.mkdtempSync(path.join(fs.realpathSync.native(process.env.TMPDIR ?? '/tmp'), 'ghb-'));
   try {
     for (const mode of ['missing', 'failing']) {
       if (mode === 'failing') { fs.writeFileSync(path.join(bin, 'plangraph'), '#!/bin/sh\nexit 7\n', { mode: 0o755 }); }

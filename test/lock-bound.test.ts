@@ -10,7 +10,7 @@ import * as S from '../lib/store.ts';
 
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lockbound-'))); made.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'lockbound-'))); made.push(d); return d; };
 
 // acquireLock's retry bound, proved by counting attempts instead of waiting for a hang: a spy on fs.openSync (the module's own fs object)
 // counts the exclusive creates of the lock path and throws a distinct error past 50, far above the retries + 1 a bounded loop makes. A

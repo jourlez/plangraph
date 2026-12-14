@@ -141,7 +141,7 @@ test('privacy: no person name and no ticket text in the three documents', async 
 
 const fixture = (n: string): string => fs.readFileSync(new URL(`./fixtures/fetch/${n}`, import.meta.url), 'utf8');
 async function fetchWorld(docs: Record<string, unknown>) {
-  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-livedocs-'))); made.push(parent);
+  const parent = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-livedocs-'))); made.push(parent);
   const root = path.join(parent, 'widgets');
   makeRepo({ dir: root }).commit({ files: { 'README.md': '# w\n', '.gitignore': 'docs/plangraph/\n' } });
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);

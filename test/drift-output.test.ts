@@ -60,7 +60,7 @@ function repo(tickets: object[], xrefs: object[], cache: object[]): string {
   assert.equal(run(d, ['maintain', 'build']).status, 0);
   return d;
 }
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-driftout-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-driftout-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 test('end to end: the line shows plan key, tracker key, tracker status and plan state; exit 1; -v and --json carry the same fields', () => {

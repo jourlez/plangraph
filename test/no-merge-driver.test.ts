@@ -11,7 +11,7 @@ import { sourceFilesIn } from './helpers/source-files.ts';
 const ROOT = path.join(import.meta.dirname, '..');
 const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
-const repo = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-nmd-'))); tmps.push(d); execFileSync('git', ['init', '-q'], { cwd: d }); return d; };
+const repo = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-nmd-'))); tmps.push(d); execFileSync('git', ['init', '-q'], { cwd: d }); return d; };
 const ENV = { ...process.env, CI: '', PLANGRAPH_CARD: 'on', PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 const run = (cwd: string, args: string[], entry = path.join(ROOT, 'bin/plangraph')) => spawnSync(process.execPath, [entry, ...args], { cwd, encoding: 'utf8', env: { ...ENV, CLAUDE_PLUGIN_DATA: path.join(cwd, '.data') } });
 

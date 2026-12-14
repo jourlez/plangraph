@@ -13,7 +13,7 @@ import { flowFixture, cleanup, run } from './helpers/flow-ctx.ts';
 
 const bases: string[] = [];
 after(() => { cleanup(); for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
-const tmp = (p: string): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); bases.push(d); return d; };
+const tmp = (p: string): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); bases.push(d); return d; };
 type Cmd = { run: (c: never, a: never) => unknown };
 const call = async (cmds: unknown, name: string, ctx: unknown, values: object = {}, positionals: string[] = []): Promise<number> => ((await (cmds as Record<string, Cmd>)[name]?.run(ctx as never, { values, positionals } as never)) as number | undefined) ?? 0;
 

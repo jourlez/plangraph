@@ -21,7 +21,7 @@ const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
 
 function fixture() {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-verdict-'))); bases.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-verdict-'))); bases.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
   const out: string[] = [], data: unknown[] = [];
   let tick = 0;
@@ -173,7 +173,7 @@ test('--file and --test are confined: no .., no absolute path, must exist unless
   assert.equal(nodes(f.dir).length, 1);
 });
 test('a symlink target, a symlinked directory and a symlink out of the repository are refused', () => {
-  const f = fixture(), outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-verdict-out-'))); bases.push(outside);
+  const f = fixture(), outside = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-verdict-out-'))); bases.push(outside);
   fs.writeFileSync(path.join(outside, 'secret.txt'), 's');
   fs.symlinkSync(path.join(outside, 'secret.txt'), path.join(f.root, 'src/link.ts'));
   fs.symlinkSync(f.root + '/src/a.ts', path.join(f.root, 'src/inner.ts'));
@@ -183,7 +183,7 @@ test('a symlink target, a symlinked directory and a symlink out of the repositor
   assert.equal(nodes(f.dir).length, 0);
 });
 test('a symlinked verdict directory is refused and nothing is written through it', () => {
-  const f = fixture(), outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-verdict-out-'))); bases.push(outside);
+  const f = fixture(), outside = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-verdict-out-'))); bases.push(outside);
   fs.mkdirSync(path.join(f.dir, 'nodes'), { recursive: true });
   fs.symlinkSync(outside, path.join(f.dir, 'nodes', 'evidence'));
   assert.throws(() => rec(f.ctx, ['R-aaa111', 'partial'], { file: 'src/a.ts', by: 'ana' }), /REFUSED|symlink|not a (regular )?(file|directory)|cannot|outside/i);

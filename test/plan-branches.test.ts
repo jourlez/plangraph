@@ -191,7 +191,7 @@ test('doctor names a tenant-bound env credential, a generic op reference, missin
 
 // ---- doctor --fix --alias: the host shown for each kind of alias, and a registry that cannot be written ----
 
-const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync(path.join(root, '.git'))).digest('hex');
+const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync.native(path.join(root, '.git'))).digest('hex');
 async function aliasRun(d: string, cfg: string, line: string, argv: string[] = ['setup', 'doctor', '--fix', '--alias', 'work']) {
   const out: string[] = [], err: string[] = [];
   const io = { out: (l: string) => out.push(l), err: (l: string) => err.push(l), raw: (t: string) => out.push(t) };

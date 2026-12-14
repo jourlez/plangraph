@@ -26,7 +26,7 @@ const worlds: string[] = [];
 export const cleanupWorlds = (): void => { for (const d of worlds.splice(0)) fs.rmSync(d, { recursive: true, force: true }); };
 /** A git repository with a generated plan of `n` tickets (T-1 .. T-n, 3 people, a few edges) and a built index. */
 export function planWorld(n: number): { root: string; dir: string } {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-world-'))), dir = path.join(root, '.plangraph');
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-world-'))), dir = path.join(root, '.plangraph');
   worlds.push(root);
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root, env: { ...process.env, ...GIT } });
   writePlanDir(dir, genPlan({ n, people: 3, seed: 5, density: 0.02, cap: 1000 }));

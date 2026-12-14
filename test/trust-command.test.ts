@@ -12,9 +12,9 @@ const bases: string[] = [];
 const managed = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trust-managed-')); bases.push(managed);
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
 function fixture(planDir = true, isTTY = true) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trust-'))); bases.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trust-'))); bases.push(root);
   const dir = path.join(root, '.plangraph'); if (planDir) fs.mkdirSync(dir);
-  const cfg = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trust-cfg-'))); bases.push(cfg);
+  const cfg = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trust-cfg-'))); bases.push(cfg);
   const out: string[] = [];
   const ctx = { root, dir, flags: {}, env: { XDG_CONFIG_HOME: cfg, PLANGRAPH_MANAGED_DIR: managed }, config: () => ({}), stdin: { isTTY, read: () => '' }, io: { out: (s: string) => out.push(s), err: () => undefined, raw: () => undefined, outBlock: () => undefined } } as never;
   return { ctx, root, dir, cfg, out };

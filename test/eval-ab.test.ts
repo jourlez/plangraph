@@ -166,7 +166,7 @@ test('grading and run output parsing', () => {
   assert.deepEqual(parseRun(JSON.stringify({ result: 'x', total_cost_usd: 0.5, num_turns: 3, usage: { input_tokens: 10, output_tokens: 5 } })), { reply: 'x', tokens: 15, firstIn: 0, tokensIn: 10, tokensOut: 5, calls: 3, toolCalls: 2, cost: 0.5, error: null });
 });
 
-const tmp = (): string => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ab-test-')));
+const tmp = (): string => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ab-test-')));
 
 test('cloned code runs in a stripped environment: a host sentinel never reaches it', () => {
   process.env.PG_BENCH_SENTINEL = 'secret-value';

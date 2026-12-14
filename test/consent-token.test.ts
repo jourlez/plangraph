@@ -23,7 +23,7 @@ import { assertMode } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = (p = 'consent-token-'): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
+const tmp = (p = 'consent-token-'): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
 const envOf = (home = tmp()) => ({ HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, '.config', 'plangraph'), PATH: process.env.PATH ?? '' });
 const files = (env: ReturnType<typeof envOf>): string[] => { try { return fs.readdirSync(consentDir(env)); } catch { return []; } };
 

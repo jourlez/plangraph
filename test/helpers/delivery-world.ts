@@ -55,7 +55,7 @@ export interface World {
 const made: string[] = [];
 
 export function makeWorld(spec: WorldSpec): World {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-world-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-world-'))); made.push(base);
   for (const d of ['home', 'data', 'repo']) fs.mkdirSync(path.join(base, d));
   const repo = path.join(base, 'repo'), dir = path.join(repo, '.plangraph');
   const env = (iso: string) => ({ PATH: process.env.PATH as string, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: path.join(base, 'data'), LC_ALL: 'C', TZ: 'UTC', PLANGRAPH_DIR: '', TMPDIR: base, SOURCE_DATE_EPOCH: epochOf(iso), ...GIT });

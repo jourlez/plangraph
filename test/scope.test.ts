@@ -87,7 +87,7 @@ test('forecast prints the measured growth line, or says growth is not modelled',
 });
 
 test('ingest fetch writes one scope row for the injected day and a second fetch the same day leaves one row', async () => {
-  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-scope-'))); made.push(parent);
+  const parent = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-scope-'))); made.push(parent);
   const root = path.join(parent, 'widgets');
   makeRepo({ dir: root }).commit({ files: { 'README.md': '# w\n' } });
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);

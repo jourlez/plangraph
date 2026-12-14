@@ -25,7 +25,7 @@ const repo = (): string => {
 const BATCH = JSON.stringify({ schema: 'plangraph-ext-batch@1', sys: 'x-demo', observations: [{ xid: 'item-1', type: 'x-demo.item', fields: { state: 'open' }, links: [] }] });
 const treeBytes = (d: string, skip: string[]) => fs.readdirSync(path.join(d, '.plangraph')).filter((f) => f.endsWith('.jsonl') && !skip.includes(f)).sort().map((f) => `${f}=${fs.readFileSync(path.join(d, '.plangraph', f), 'utf8')}`).join('|');
 
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-import-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-import-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 test('a generic batch writes cache/generic.jsonl (mode 0600), ignores the cache directory and changes no plan file', () => {

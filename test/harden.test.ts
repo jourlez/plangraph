@@ -13,7 +13,7 @@ import { consentAction, mintConsentToken } from '../lib/consent/token.ts';
 import { assertMode } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-harden-'))); made.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-harden-'))); made.push(d); return d; };
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
 /** A fake account: a home with nothing in it, the env of a command run inside Claude Code, and the output the command printed. */

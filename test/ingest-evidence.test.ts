@@ -53,7 +53,7 @@ test('an existing file that does not cite the ref is uncited, and uncited beats 
 });
 
 test('repoFileExists is true only for a regular file inside the root', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-exists-')));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-exists-')));
   try {
     fs.mkdirSync(path.join(root, 'd')); fs.writeFileSync(path.join(root, 'ok.ts'), 'x'); fs.symlinkSync(path.join(root, 'ok.ts'), path.join(root, 'l.ts'));
     assert.equal(repoFileExists(root, 'ok.ts'), true);
@@ -76,7 +76,7 @@ test('each distinct file is read once however many links use it', () => {
 });
 
 test('readRepoText refuses absolute paths, .., symlinks, binaries, directories and files over 1 MiB', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-evid-')));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-evid-')));
   try {
     fs.mkdirSync(path.join(root, 'd'));
     fs.writeFileSync(path.join(root, 'ok.ts'), 'CA1');

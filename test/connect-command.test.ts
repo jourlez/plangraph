@@ -27,7 +27,7 @@ import { assertMode } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
 process.on('exit', () => { for (const d of made) { try { fs.chmodSync(d, 0o700); } catch { /* gone */ } fs.rmSync(d, { recursive: true, force: true }); } });
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'connect-'))); made.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'connect-'))); made.push(d); return d; };
 const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 function repo(config: unknown = { jira: { auth: { mode: 'site-token' }, base_url: 'https://old.atlassian.net', jql: 'project = OLD' }, keep: { a: 1 } }): string {
   const d = tmp();
@@ -36,7 +36,7 @@ function repo(config: unknown = { jira: { auth: { mode: 'site-token' }, base_url
   fs.writeFileSync(path.join(d, '.plangraph', 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
   return d;
 }
-const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync(path.join(root, '.git'))).digest('hex');
+const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync.native(path.join(root, '.git'))).digest('hex');
 const envFor = (extra: Record<string, string> = {}): Record<string, string> => { const h = tmp(); return { PATH: process.env.PATH as string, HOME: h, PLANGRAPH_CONFIG_DIR: path.join(h, '.config', 'plangraph'), CLAUDE_PLUGIN_DATA: path.join(h, 'data'), ...extra }; };
 const regOf = (env: Record<string, string>): string => path.join(env.PLANGRAPH_CONFIG_DIR as string, 'jira-sites.json');
 const cfgOf = (root: string): string => path.join(root, '.plangraph', 'config.json');

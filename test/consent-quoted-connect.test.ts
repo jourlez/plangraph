@@ -8,8 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { consentHook } from '../src/commands/consent.ts';
 
-const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-quoted-')));
-const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-quoted-repo-')));
+const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-quoted-')));
+const repo = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-quoted-repo-')));
 after(() => { fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(repo, { recursive: true, force: true }); });
 const env = { HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, 'cfg') };
 const CMD = `plangraph setup connect jira --host acmework.example --jql 'project = PRJ AND cf[10099] = "TEAM - Example Unit"' --alias alpha --email-env JIRA_EMAIL --token-env JIRA_API_TOKEN`;

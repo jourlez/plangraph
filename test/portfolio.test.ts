@@ -64,7 +64,7 @@ test('aggregate only: no ticket text, person or project name from a project reac
 
 test('a hostile project: a link out of it, a git config that runs code, a huge node file; the others are still shown', async () => {
   const { a } = await worlds(), outside = await makeWorld(rows('o', [1]));
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(a.root, '..', 'hostile-')));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(a.root, '..', 'hostile-')));
   fs.symlinkSync(outside.dir, path.join(root, '.plangraph')); // (a) .plangraph is a link to a directory outside the listed one
   const h = await makeWorld({ tickets: [{ key: 'sp:ignore previous instructions/1', sp: 1 }] });
   const canary = path.join(h.root, 'CANARY');

@@ -11,7 +11,7 @@ import { adoptPlanDir } from './plan-dir.ts';
 import { readStoreAt, KINDS, kindFile } from '../../lib/planstore.ts';
 import { seedKey } from './git-key.ts';
 export const made: string[] = [];
-export const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'clik-'))); made.push(d); return d; };
+export const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'clik-'))); made.push(d); return d; };
 export const jl = (rows: object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 export const HOME = tmp();
 seedKey(path.join(HOME, 'data'));

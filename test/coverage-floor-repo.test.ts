@@ -13,7 +13,7 @@ import { gitEnv, makeRepo } from './helpers/gitrepo.ts';
 
 const dirs: string[] = [];
 after(() => { cleanup(); for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
-const scratch = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-floor-repo-'))); dirs.push(d); return d; };
+const scratch = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-floor-repo-'))); dirs.push(d); return d; };
 const repoIn = (parent: string, name: string, files: Record<string, string>): string => {
   const r = makeRepo({ dir: path.join(parent, name) });
   r.commit({ files });

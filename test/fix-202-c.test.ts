@@ -10,14 +10,14 @@ import { isTicketKey, ticketKeysIn } from '../src/commands/keys.ts';
 
 const BRAIN = path.join(import.meta.dirname, '..', 'bin', 'plangraph');
 const REL = 'docs/superpowers/plans/x.md';
-const DATA = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fix202c-data-')));
+const DATA = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fix202c-data-')));
 const MADE: string[] = [DATA];
 process.on('exit', () => { for (const d of MADE) fs.rmSync(d, { recursive: true, force: true }); });
 
 const PLAN = '# X Plan\n\n**Goal:** g\n\n### Task 1: First\n\n- [ ] **Step 1: a**\n\n### Task 2: Second\n\n**Interfaces:**\n- Consumes: Task 1\n\n- [ ] **Step 1: a**\n\n### Task 3: Third\n\n**Interfaces:**\n- Consumes: Task 2\n\n- [ ] **Step 1: a**\n';
 
 function project(plan = PLAN) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fix202c-')));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fix202c-')));
   MADE.push(root);
   execFileSync('git', ['init', '-q'], { cwd: root });
   fs.mkdirSync(path.join(root, 'docs/superpowers/plans'), { recursive: true });
@@ -120,7 +120,7 @@ test('flow happy path: claim, in_progress, in_review, done with evidence, and th
 
 test('ingest plan prints the seeding warning only when an owner and a sprint are given', () => {
   const plan = PLAN.replace('### Task 1: First\n', '### Task 1: First\n\n**Assignee:** ana\n**Sprint:** 2\n**Points:** 3\n');
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fix202c-')));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-fix202c-')));
   MADE.push(root);
   execFileSync('git', ['init', '-q'], { cwd: root });
   fs.mkdirSync(path.join(root, 'docs/superpowers/plans'), { recursive: true });

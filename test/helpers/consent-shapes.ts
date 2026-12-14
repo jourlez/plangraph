@@ -52,7 +52,7 @@ export const EVERYDAY_CD = [
  * commands that write plangraph's files through it. Each must gate. Nothing here touches the real home directory.
  */
 export function deepLink(): { env: { HOME: string }; deep: string; commands: string[]; remove: () => void } {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-deep-'))), home = path.join(root, 'home'), tail = 'd/'.repeat(70).slice(0, -1), deep = path.join(root, tail);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-deep-'))), home = path.join(root, 'home'), tail = 'd/'.repeat(70).slice(0, -1), deep = path.join(root, tail);
   fs.mkdirSync(path.join(home, '.config', 'plangraph'), { recursive: true });
   fs.mkdirSync(path.join(deep, 'other'), { recursive: true });
   fs.symlinkSync(path.join(home, '.config'), path.join(deep, 'cfg'));

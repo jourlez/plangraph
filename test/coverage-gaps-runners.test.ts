@@ -17,7 +17,7 @@ test('github() gives a runner that refuses a request that is not a plain GET', a
 });
 
 test('tenant() and runner() read the committed config; runner(proof) is memoized and refuses without credentials', async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-gap-run-')));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-gap-run-')));
   try {
     let reads = 0;
     const ctx = { config: () => { reads++; return { jira: { mode: 'scoped', cloud_id: 'cloud-1' } }; }, root: dir, env: { XDG_CONFIG_HOME: path.join(dir, 'cfg') }, now: () => new Date('2026-01-01T00:00:00Z'), exec: async () => ({ code: 1, stdout: '', stderr: '' }) };

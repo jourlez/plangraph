@@ -16,7 +16,7 @@ import { run, cleanup, tmp } from './helpers/hook-world.ts';
 import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUB_VARS, SUSPECT_CD, deepLink } from './helpers/consent-shapes.ts';
 
 after(cleanup);
-const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-hook-')));
+const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-hook-')));
 after(() => fs.rmSync(home, { recursive: true, force: true }));
 const env = { HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, 'cfg') };
 const WORK = path.join(home, 'work', 'acme-repo'); // a folder that exists: the hook binds its token to the real path of the folder, and denies a command it cannot (src/commands/consent.ts)

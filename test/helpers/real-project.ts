@@ -118,7 +118,7 @@ export const BETA_JQL = 'project = PRJ AND cf[10099] = "TEAM - Beta Unit"';
 
 /** A temporary repository with `plangraph setup init` done, an account home of its own, and the site alpha.atlassian.net connected as alias `alpha` (through `setup connect`). */
 export async function makeWorld(model: Pick<Model, 'issues' | 'fields'>): Promise<World> {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-e2e-')));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-e2e-')));
   const repo = path.join(base, 'repo'), home = path.join(base, 'home');
   for (const d of [repo, home, path.join(home, 'data')]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   const dataFile = path.join(base, 'jira.json'), logFile = path.join(base, 'jira.log');

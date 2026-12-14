@@ -32,7 +32,7 @@ for (const [label, tmpdir] of [['host temp directory', null], ['Linux-style /tmp
     assert.equal(normalizeOutput('/tmp/abc123/x.mjs'), '<ROOT>/x.EXT');
     assert.equal(normalizeOutput('/private/var/folders/ab/cdef/T/clik-X1/.plangraph'), '<ROOT>/.plangraph');
     assert.equal(normalizeOutput(`${os.tmpdir()}/abc123/x.mjs`), '<ROOT>/x.EXT');
-    assert.equal(normalizeOutput(`${fs.realpathSync(os.tmpdir())}/abc123/x.mjs`), '<ROOT>/x.EXT');
+    assert.equal(normalizeOutput(`${fs.realpathSync.native(os.tmpdir())}/abc123/x.mjs`), '<ROOT>/x.EXT');
     assert.equal(normalizeOutput(`cwd ${os.tmpdir()}`), 'cwd <ROOT>');
   });
 }

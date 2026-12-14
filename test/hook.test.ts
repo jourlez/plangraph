@@ -17,7 +17,7 @@ import { adoptOldLayout } from '../lib/store2/adopt.ts';
 const test = (name: string, fn: () => void | Promise<void>) => baseTest(name, { skip: process.platform === 'win32' }, fn);
 const PLUGIN = path.resolve(import.meta.dirname, '..');
 const made: string[] = [];
-const tmp = (p: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
+const tmp = (p: string) => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
 const which = (name: string) => { const r = spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }); return r.stdout.trim(); };

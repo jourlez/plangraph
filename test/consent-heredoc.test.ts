@@ -10,7 +10,7 @@ import { consentHook } from '../src/commands/consent.ts';
 import { withoutMessage } from '../lib/consent/classify.ts';
 import { HEREDOC_MUST_STAY } from './helpers/consent-shapes.ts';
 
-const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-heredoc-')));
+const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-heredoc-')));
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 const env = { HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, 'cfg') };
 type Out = { hookSpecificOutput?: { permissionDecision: string; permissionDecisionReason?: string } };

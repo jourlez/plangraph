@@ -25,7 +25,7 @@ const run = (cwd: string, args: string[], extra: Record<string, string> = {}) =>
 const ok = (cwd: string, args: string[]) => { const r = run(cwd, args); assert.equal(r.status, 0, `${args.join(' ')}\n${r.stdout}${r.stderr}`); return r.stdout; };
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, env: env(), stdio: ['ignore', 'pipe', 'pipe'] }).toString();
 const refsOf = (root: string): Array<Record<string, unknown>> => openStore({ dir: path.join(root, '.plangraph'), root }).readKind('ref', { defaults: false }) as Array<Record<string, unknown>>;
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-p272x-'))); for (const d of ['home', 'data', 'cfg']) fs.mkdirSync(path.join(BASE, d), { mode: 0o700 }); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-p272x-'))); for (const d of ['home', 'data', 'cfg']) fs.mkdirSync(path.join(BASE, d), { mode: 0o700 }); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
 /** A style-b project ingested by hand (requirements, plan, trace), with no `record fingerprints`: refs rows without any stamp. */
@@ -103,7 +103,7 @@ function jiraRepo(): string {
   const cfgFile = path.join(d, '.plangraph', 'config.json'), cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8')) as Record<string, unknown>;
   const site = { base_url: 'https://example.atlassian.net', auth: { mode: 'site-token' }, jql: 'project = X' };
   fs.writeFileSync(cfgFile, `${JSON.stringify({ ...cfg, jira: site }, null, 2)}\n`);
-  const common = fs.realpathSync(path.resolve(d, git(d, 'rev-parse', '--git-common-dir').trim())), key = crypto.createHash('sha256').update(common).digest('hex');
+  const common = fs.realpathSync.native(path.resolve(d, git(d, 'rev-parse', '--git-common-dir').trim())), key = crypto.createHash('sha256').update(common).digest('hex');
   fs.writeFileSync(path.join(BASE, 'cfg', 'jira-sites.json'), JSON.stringify({ sites: { 'example.atlassian.net': { token_env: 'JIRA_TOKEN_T', email_env: 'JIRA_EMAIL_T' } }, aliases: { work: { ...site, repos: [key] } } }), { mode: 0o600 });
   return d;
 }
@@ -151,7 +151,7 @@ test('item 4: ingest jira pull says which fields its snapshot keeps and that spr
   const cfgFile = path.join(d, '.plangraph', 'config.json');
   fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')), jira: { tenant: 'work' } }));
   const cfg = path.join(BASE, `pcfg${n}`); fs.mkdirSync(cfg, { mode: 0o700 });
-  const common = fs.realpathSync(path.resolve(d, git(d, 'rev-parse', '--git-common-dir').trim()));
+  const common = fs.realpathSync.native(path.resolve(d, git(d, 'rev-parse', '--git-common-dir').trim()));
   fs.writeFileSync(path.join(cfg, 'jira-sites.json'), JSON.stringify({ aliases: { work: { cloud_id: 'work-cloud-0001', jql: 'project = WORK', credentials: { email_env: 'WORK_MAIL', token_env: 'WORK_TOKEN' }, repos: [crypto.createHash('sha256').update(common).digest('hex')] } } }), { mode: 0o600 });
   const e: Record<string, string> = { ...env(), PLANGRAPH_CONFIG_DIR: cfg, WORK_MAIL: 'me@example.invalid', WORK_TOKEN: 'synthetic-token', SOURCE_DATE_EPOCH: '1795305600' };
   trust('jira:work-cloud-0001', e);

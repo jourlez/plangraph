@@ -14,7 +14,7 @@ import type { TrackerProvider } from '../lib/tracker.ts';
 
 const made: string[] = [];
 process.on('exit', () => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const repo = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jtnf-'))); made.push(d); fs.mkdirSync(path.join(d, '.git')); fs.mkdirSync(path.join(d, '.plangraph')); fs.writeFileSync(path.join(d, '.plangraph', 'config.json'), '{}'); return d; };
+const repo = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jtnf-'))); made.push(d); fs.mkdirSync(path.join(d, '.git')); fs.mkdirSync(path.join(d, '.plangraph')); fs.writeFileSync(path.join(d, '.plangraph', 'config.json'), '{}'); return d; };
 const cfgDir = (): string => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'jtnf-cfg-')); made.push(d); return d; };
 const io = () => { const out: string[] = []; return { out, io: { out: (l: string) => out.push(l), err: (l: string) => out.push(`ERR ${l}`), raw: (t: string) => out.push(t) } }; };
 const failing = (e: JiraError): ((o: ContextOptions) => ReturnType<typeof makeContext>) => (o) => makeContext({ ...o, tracker: { kind: 'fake', fetchIssueText: async () => { throw e; } } as unknown as TrackerProvider });

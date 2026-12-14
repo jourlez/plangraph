@@ -11,7 +11,7 @@ import { writeAtomicSafe } from '../lib/fsafe.ts';
 
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fsk-'))); made.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'fsk-'))); made.push(d); return d; };
 const fake = (s: fs.Stats) => Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ino: Number(s.ino) + 12345 }) as fs.Stats;
 const swappedErr = (what: string) => (e: Error & { code?: string }) => e.code === 'SWAPPED' && e.message === `refusing to write: ${what} changed while it was being written`;
 const leftovers = (d: string) => fs.readdirSync(d).filter((n) => n.includes('.tmp-'));

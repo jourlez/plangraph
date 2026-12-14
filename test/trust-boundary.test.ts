@@ -30,7 +30,7 @@ import type { ContextOptions } from '../src/context.ts';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const made: string[] = [];
 process.on('exit', () => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'boundary-'))); made.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'boundary-'))); made.push(d); return d; };
 const GIT_ENV = { PATH: process.env.PATH ?? '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 function repo(config: unknown): string {
   const d = tmp();
@@ -39,7 +39,7 @@ function repo(config: unknown): string {
   fs.writeFileSync(path.join(d, '.plangraph', 'config.json'), JSON.stringify(config));
   return d;
 }
-const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync(path.join(root, '.git'))).digest('hex');
+const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync.native(path.join(root, '.git'))).digest('hex');
 /** A home with its `.config/plangraph` (holding `registry` as jira-sites.json when given) and the env that names it. */
 function home(registry?: unknown, extra: Record<string, string> = {}): Record<string, string> {
   const h = tmp(), cfg = path.join(h, '.config', 'plangraph');

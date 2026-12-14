@@ -54,7 +54,7 @@ const tracked = () => spawnSync('git', ['-C', root, 'ls-files', '-z', '--cached'
 const needles = (cv: ReturnType<typeof makeCanary>, keys: string[]) => [...cv.people, ...cv.people.map((p) => p.split(' ')[1]), cv.marker, ...keys];
 
 before(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'evals-real-')));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'evals-real-')));
   project = path.join(tmp, 'project'); fs.mkdirSync(project);
   canary = makeCanary(20261122);
   makeProject(project, canary);

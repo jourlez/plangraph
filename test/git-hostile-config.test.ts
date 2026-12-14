@@ -14,7 +14,7 @@ import * as gitsafe from '../lib/gitsafe.ts';
 import { untrackedSpecLines } from '../lib/spec-untracked.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), BRAIN = path.join(ROOT, 'bin', 'plangraph'), RUN = path.join(ROOT, 'bin', 'plangraph-solve-run'), made: string[] = [];
-const tmp = (p: string): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
+const tmp = (p: string): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const ISO = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
@@ -135,7 +135,7 @@ function launcher(env: Record<string, string>, script?: string) {
   const base = { PATH: `${bin}:/usr/bin:/bin`, HOME: tmp('ghc-home-'), JIRA_API_TOKEN: 'CANARY-TOKEN', GH_TOKEN: 'CANARY-GH', STUB_MODE: 'ok', PLANGRAPH_DIR: '.plangraph' };
   const r = spawnSync(RUN, ['--in', 'x.json'], { cwd, env: { ...base, ...env }, encoding: 'utf8', timeout: 60000 });
   const read = (f: string): string => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '');
-  return { r, cwd, here: fs.realpathSync(path.dirname(RUN)), log: read(log).trim(), env: read(envLog) };
+  return { r, cwd, here: fs.realpathSync.native(path.dirname(RUN)), log: read(log).trim(), env: read(envLog) };
 }
 
 test('inside Claude Code PLANGRAPH_SOLVE_SCRIPT and PLANGRAPH_SOLVE_LAUNCH are ignored: the repository solver runs, with a note', { skip: POSIX }, () => {

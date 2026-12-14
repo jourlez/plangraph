@@ -9,7 +9,7 @@ import { assertMode } from './helpers/posix-mode.ts';
 
 const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-identity-'))); tmps.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-identity-'))); tmps.push(d); return d; };
 const ppl = (...ids: string[]) => ids.map((id) => ({ id }));
 
 test('a display that is a person id is exact; a full name with a matching first name is fuzzy', () => {

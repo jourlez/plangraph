@@ -14,7 +14,7 @@ import { golden } from './helpers/golden-json.ts';
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const world = () => {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'detect-k-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'detect-k-'))); made.push(base);
   const root = path.join(base, 'proj'), home = path.join(base, 'home'); fs.mkdirSync(root); fs.mkdirSync(home);
   /** @param {string} f @param {unknown} v */
   const put = (f: string, v: unknown) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof v === 'string' ? v : JSON.stringify(v)); };

@@ -128,7 +128,7 @@ export function consentGate(ctx: Ctx, command: string, action: string, token: un
   const root = configRoot(ctx.env).problem; // inside Claude Code the environment cannot move the trust files: said before the token is looked at
   if (root !== null) throw usage(`${command}: ${root}; nothing was written`);
   if (token !== undefined) {
-    let cwd = ''; try { cwd = fs.realpathSync.native(ctx.cwd ?? process.cwd()); } catch { cwd = ''; }
+    let cwd = ''; try { cwd = fs.realpathSync.native(path.resolve(ctx.cwd ?? process.cwd())); } catch { cwd = ''; }
     const why: { reason?: string } = {};
     if (typeof token === 'string' && cwd && consumeConsentToken(token, ctx.env, { expect: { action, cwd }, why })) return true;
     throw usage(`${command}: the consent token is not valid: ${typeof token !== 'string' ? 'it is not a string' : why.reason ?? 'the folder of the command cannot be resolved'}; nothing was written. Inside Claude Code, run the command again and approve the dialog: the plangraph consent hook adds a new token${invalidTail}`);

@@ -25,7 +25,7 @@ const fx = (n: string) => fs.readFileSync(path.join(root, 'test', 'fixtures', 'e
 const cases = loadCases();
 const byId = (id: string) => cases.find((c) => c.id === id) as EvalCase; // every id passed names a case in evals/cases
 const tmps: string[] = [];
-const tmp = (p = 'evals-runp-'): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); tmps.push(d); return d; };
+const tmp = (p = 'evals-runp-'): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); tmps.push(d); return d; };
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
 
 test('parseTrace: plugin arm of pilot #1 = skill fired, plangraph exited 127, a denied Bash; not counted as plugin use', () => {

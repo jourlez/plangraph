@@ -16,7 +16,7 @@ import { golden, outcome } from './helpers/golden-json.ts';
 const G = (name: string, fn: () => unknown) => golden('store', name, JSON.parse(JSON.stringify(outcome(fn)).split(`pid ${process.pid}`).join('pid <self>')));
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'storek-'))); made.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'storek-'))); made.push(d); return d; };
 const put = (d: string, f: string, t: string) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t); };
 
 // The nine files of format 1 (the schemas that predate the graph files).
@@ -81,7 +81,7 @@ test('format.json: reads, every refusal, the read and write gates, writes that k
     const d = tmp(); if (text !== null) put(d, 'format.json', text);
     out.push([name, outcome(() => S.readFormat(d)), outcome(() => S.checkFormat(d)), outcome(() => S.checkFormat(d, undefined, { mode: 'read' }))]);
   }
-  golden('store', 'format', JSON.parse(JSON.stringify(out).split(fs.realpathSync(os.tmpdir())).join('<tmp>').replace(/storek-[A-Za-z0-9]+/g, 'storek-X')));
+  golden('store', 'format', JSON.parse(JSON.stringify(out).split(fs.realpathSync.native(os.tmpdir())).join('<tmp>').replace(/storek-[A-Za-z0-9]+/g, 'storek-X')));
   const d = tmp(); fs.symlinkSync(path.join(d, 'x'), path.join(d, 'format.json'));
   const e = tmp(); fs.mkdirSync(path.join(e, 'format.json'));
   const f = tmp(); put(f, 'format.json', `{"format_version":1}${' '.repeat(64 * 1024)}`);

@@ -43,7 +43,7 @@ after(() => { cleanup(); for (const d of copies) fs.rmSync(d, { recursive: true,
 
 /** A fresh copy of the base world (the plan lives in `.plangraph`, the repository around it). */
 function copy(): { root: string; dir: string } {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(path.dirname(BASE.root), 'fz-'))); copies.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(path.dirname(BASE.root), 'fz-'))); copies.push(root);
   fs.cpSync(BASE.root, root, { recursive: true });
   return { root, dir: path.join(root, '.plangraph') };
 }
@@ -177,7 +177,7 @@ test('the trust list outside the work tree (garbage in its config directory): tr
 });
 
 test('no graph directory, no repository: every new command exits 0 or 2 with one short message', async () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(path.dirname(BASE.root), 'fz-'))); copies.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(path.dirname(BASE.root), 'fz-'))); copies.push(root);
   const bad: string[] = [];
   for (const argv of CMDS) {
     const r = await run(root, argv, { env, ...((argv[0] === 'maintain' && argv[1] === 'hook') ? { stdin: '{"prompt":"ABC-1"}' } : {}) });

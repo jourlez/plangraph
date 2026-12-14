@@ -26,7 +26,7 @@ const batch = (...xids: string[]) => JSON.stringify({ schema: 'plangraph-ext-bat
 const gi = (d: string) => path.join(d, '.plangraph/.gitignore');
 const JIRA = JSON.stringify({ issues: [{ key: 'ABC-1', fields: { summary: 'S', status: { name: 'Done' } } }] });
 
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-isb-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-isb-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 test('ingest saved: the tenant comes from --tenant, else config.json jira.tenant; a non-string config tenant counts as none', () => {

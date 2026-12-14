@@ -18,8 +18,8 @@ const skip = process.platform === 'win32' ? 'symlinks need privileges on Windows
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 function world() {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'race-'))); made.push(root);
-  const out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'race-out-'))); made.push(out);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'race-'))); made.push(root);
+  const out = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'race-out-'))); made.push(out);
   fs.mkdirSync(path.join(root, '.plangraph'));
   const secret = path.join(out, 'secret.jsonl'); fs.writeFileSync(secret, '{"key":"OUTSIDE"}\n');
   const data = path.join(root, '.plangraph', 'tickets.jsonl'); fs.writeFileSync(data, '{"key":"T-1"}\n');

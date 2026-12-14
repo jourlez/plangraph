@@ -39,7 +39,7 @@ const bigTracker = (n: number): Runner => async (argv) => {
 
 interface Opts { runner?: Runner; config?: object; shallow?: boolean; files?: Record<string, string> }
 function project({ runner = jiraPages(), config = {}, shallow = false, files = {} }: Opts = {}) {
-  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-takeover-'))); bases.push(parent);
+  const parent = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-takeover-'))); bases.push(parent);
   const root = path.join(parent, 'widgets');
   const repo = makeRepo({ dir: root });
   repo.commit({ who: ANA, message: 'ABC-1 add api', files: {

@@ -17,7 +17,7 @@ import { readNodes, withNodes } from '../lib/store2/nodes.ts';
 import type { World } from './helpers/world.ts';
 
 const dirs: string[] = [];
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'evsize-'))); dirs.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'evsize-'))); dirs.push(d); return d; };
 after(() => { for (const d of [...dirs, ...made]) fs.rmSync(d, { recursive: true, force: true }); });
 
 const EPICS = ['E1', 'E2', 'E3', 'E4'];

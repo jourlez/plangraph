@@ -28,7 +28,7 @@ const repo = (name: string, files: Record<string, string>, parent = path.join(BA
 const rows = (p: string) => readPlanFile(path.join(p, '.plangraph'), 'repos.jsonl');
 const PKG = '{"name":"web","scripts":{"build":"tsc","test":"node --test"},"dependencies":{"react":"1"}}';
 
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-reposcan-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-reposcan-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 test('scan writes one canonical row; a second scan is byte-identical', () => {
