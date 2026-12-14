@@ -4,7 +4,7 @@
 // and every schedule stay as they were: the answer is a comparison, applying one is a separate step (docs/SOLVER.md).
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
 import { readCapped } from '../../lib/jsonl.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { parseCaps, parseScales, renderTable, rowFromMeta, setLabel } from '../../lib/scenario.ts';
@@ -18,7 +18,10 @@ import type { CommandMap } from '../registry.ts';
 import type { CapSet, ScenarioRow } from '../../lib/scenario.ts';
 
 type Values = { caps?: string; scale?: string; without?: string; 'drop-epic'?: string; end?: number; time?: number; 'default-sp'?: string; 'first-sprint'?: number; seed?: number };
-const RUN = path.join(import.meta.dirname, '../../bin/plangraph-solve-run');
+// Windows has no sh and no exec: it runs the Node launcher through this Node (no shell, no .cmd); everywhere else the sh launcher execs the solver's Python.
+const WIN_LAUNCHER = process.platform === 'win32';
+const RUN = path.join(import.meta.dirname, '../../bin', WIN_LAUNCHER ? 'plangraph-solve-run.mjs' : 'plangraph-solve-run');
+const runSolver = (a: string[], o: SpawnSyncOptionsWithStringEncoding) => (WIN_LAUNCHER ? spawnSync(process.execPath, [RUN, ...a], o) : spawnSync(RUN, a, o));
 const DEFAULT_TIME = 120, MAX_TIME = 3600, MAX_FILE = 64 * 1024 * 1024;
 const SP_RE = /^\d+(\.\d{1,4})?$/;
 
@@ -158,7 +161,7 @@ async function scenario(ctx: Ctx, args: Args<Values>): Promise<number> {
     if (v.end !== undefined) sargs.push('--end', String(v.end));
     if (defaultSp !== undefined) sargs.push('--default-sp', defaultSp);
     const limit = (time + 900) * 1000;
-    const r = ctx.solve ? ctx.solve(sargs, { cwd: ctx.root, env, timeout: limit }) : spawnSync(RUN, sargs, { cwd: ctx.root, env, encoding: 'utf8', timeout: limit, maxBuffer: 8 * 1024 * 1024 });
+    const r = ctx.solve ? ctx.solve(sargs, { cwd: ctx.root, env, timeout: limit }) : runSolver(sargs, { cwd: ctx.root, env, encoding: 'utf8', timeout: limit, maxBuffer: 8 * 1024 * 1024 });
     const firstLine = (s: unknown) => oneLine(String(s ?? '').split('\n').find((l) => l.trim() !== '') ?? '', 200);
     if (r.error || r.status === 3) { // no solver on this machine: nothing to compare, and the same for every row
       ctx.io.err(`scenario: the solver is not available: ${firstLine(r.stderr) || firstLine(r.stdout) || oneLine(r.error?.message, 200)} (see docs/SOLVER.md)`);
