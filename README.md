@@ -128,7 +128,7 @@ To remove what the plugin added to a repository, run `plangraph setup uninstall`
 
 ### Turning the card, the prompt hook and the MCP server on or off
 
-No token or accuracy benefit has been measured; the one measurement, on a small plan, found the injections did not help (see [Measured results](#measured-results)). The card and the prompt hook are on by default (the owner's decision), and the prompt hook keeps its size rule; the MCP server is off by default. The skills and the `plangraph` command (`plangraph status`, `plangraph ticket`) work without them.
+The injections were measured twice. On a synthetic plan of 30 tickets they did not help and one lowered accuracy. On a real plan of 1,518 tickets, with the prompt-hook facts injected, the model answered as accurately (no difference at n=22) with about 55 percent fewer input tokens and 33 to 39 percent lower cost than the baseline, and with about a fifth of the input tokens of pulling every fact by command (see [Measured results](#measured-results) and [docs/BENCHMARK.md](docs/BENCHMARK.md)). That is one plan and one repeat, and the session card was not part of it. The card and the prompt hook are on by default (the owner's decision), and the prompt hook keeps its size rule; the MCP server is off by default. The skills and the `plangraph` command (`plangraph status`, `plangraph ticket`) work without them.
 
 The plugin declares three options:
 
@@ -676,7 +676,9 @@ loaded as current; previous plan kept as before-solve; run `plangraph maintain e
 
 ## Measured results
 
-No token or accuracy benefit has been measured; the default injections were measured and found not to help on a small plan. The final benchmark pass (sonnet, haiku and an opus subset on a synthetic 30-ticket plan; 30 coding tasks, one repeat per cell; ruling in [docs/BENCHMARK.md](docs/BENCHMARK.md)) found no token or cost saving, no accuracy gain, and one harm: the default prompt hook lowered accuracy on multi-blocker questions (0.88 against 0.99 to 1.00). Every plugin arm added about 1k tokens to the first call. So the card, the prompt hook and the MCP server are opt-in, and this README makes no claim that the plugin saves tokens, saves money or improves accuracy. A larger real plan was not measured and may differ.
+On a synthetic plan of 30 tickets the default injections did not help. The final benchmark pass there (sonnet, haiku and an opus subset; 30 coding tasks, one repeat per cell; ruling in [docs/BENCHMARK.md](docs/BENCHMARK.md)) found no token or cost saving, no accuracy gain, and one harm: the default prompt hook lowered accuracy on multi-blocker questions (0.88 against 0.99 to 1.00). Every plugin arm added about 1k tokens to the first call.
+
+On a real plan of 1,518 tickets (22 questions of the kinds the owner asks, haiku and sonnet, one repeat; a markdown rendering of the plan as the baseline) the model with the prompt-hook facts injected was as accurate (every interval overlaps, n=22) and used about 55 percent fewer input tokens and 33 to 39 percent less money than the baseline, at the same median time, and about a fifth of the input tokens of the plugin without injection, where the model pulls each fact with a command. That is one plan and one repeat; the session card was not part of the run, no coding tasks were run on it, and a difference of up to about 15 points in accuracy cannot be ruled out at this size. So the README claims a lower cost per answer on a large plan, measured once, and no accuracy gain anywhere.
 
 What exists today, stated plainly:
 

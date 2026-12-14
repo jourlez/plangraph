@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+### Changed
+
+- docs/BENCHMARK.md and the README report a live benchmark pass on a real 1,518-ticket plan: the injected prompt-hook facts gave the same accuracy (n=22) with about 55 percent fewer input tokens and 33 to 39 percent lower cost than the baseline. One plan, one repeat, the session card not included.
+
 ## [2.15.0] - 2026-12-14
 
 ### Changed

@@ -135,7 +135,9 @@ test('every skill has a row in the Skills table, and the card option is document
   const opt = plugin.userConfig.card;
   for (const v of opt.options) assert.ok(readme.includes(`\`${v}\``), `card value ${v} not documented`);
   assert.ok(readme.includes('--config card=auto') && readme.includes('PLANGRAPH_CARD=off') && readme.includes('prompt_hook') && readme.includes('PLANGRAPH_PROMPT_HOOK=on'));
-  assert.ok(readme.includes('no token or accuracy benefit has been measured; the default injections were measured and found not to help on a small plan'.replace(/^n/, 'N')), 'the plain statement of the ruling');
+  assert.ok(readme.includes('the default injections did not help'), 'the ruling on the small plan, stated plainly');
+  assert.ok(readme.includes('about 55 percent fewer input tokens') && readme.includes('no accuracy gain anywhere'), 'the measured result on the large plan, with no accuracy claim');
+  assert.ok(readme.includes('That is one plan and one repeat') && readme.includes('the session card was not part of the run'), 'what the large-plan pass does not show');
 });
 
 test('the network hosts named in the README are exactly the ones plugin.json declares', () => {

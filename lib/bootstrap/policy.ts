@@ -7,7 +7,7 @@ interface Metrics { hasGraph: boolean; leafTickets: number; modules: number; fin
 
 /** The only size constant: below it the graph file reads in one call and the benchmark ruling measured every injection as useless or harmful. Calibrated in Task 12b. */
 export const INTENT_MIN_TICKETS = 150;
-/** Shipped on since 2.13.0 (owner decision; the paid benchmark of docs/BENCHMARK.md is not run). `auto` injects the card for every graph and the intent facts above INTENT_MIN_TICKETS; `off` and every kill switch still win. */
+/** Shipped on since 2.13.0 (owner decision, with one measurement on a large real plan in docs/BENCHMARK.md). `auto` injects the card for every graph and the intent facts above INTENT_MIN_TICKETS; `off` and every kill switch still win. */
 export const INJECT_VALIDATED: Readonly<{ card: boolean; intent: boolean }> = { card: true, intent: true };
 
 type Env = Record<string, string | undefined>;

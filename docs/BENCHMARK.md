@@ -94,6 +94,25 @@ Caveats
 - Coding: 4 of 30 tasks (packaging-defer-parse-messages, packaging-free-threaded-tags, pluggy-declined-entrypoint, pluggy-entrypoint-truthiness) fail in every arm, and rich-split-graphemes-loop passed only in plugin-off; the 4 are not investigated (possibly hard or a descriptor problem) and move all arms equally.
 - Harness bugs found and fixed in this pass: (1) a copy of the cached workspace rewrote `<cache>.bench` paths inside `.venv/pyvenv.cfg`, so uv-managed python could not start: every Python hidden test and every agent test run failed (first Python cells, discarded and rerun); (2) the graph grader scored the sprint label `S1` wrong for the answer `1` (the graph store holds sprint numbers); graph rows were regraded from the stored reply with the fixed grader; (3) a non-JSON stream line made a whole run a harness error ("no result (exit 0)", 17 percent of plugin coding cells on the first attempt; errored cells were rerun); (4) added `graph-pull-only`, `--repeats` and `--tasks` for graph.
 
+## A real large plan
+
+One live pass on a real plan of 1,518 tickets (1,463 tasks, 55 epics, 6,559 links, 4 people), run with the native binary 2.1.346 and the owner's login. The questions are the owner's own kinds, built by `evals/ab/owner-questions.ts` over a built copy of the plan: how long until everything is done, percent done per module, what changed in scope, who owns X, what blocks X, can X start. Ground truth is computed from the graph by the library, never typed. The plan yields 22 questions. Arms: `baseline` (no plugin, a markdown rendering of the plan, Read, Grep and Bash), `graph` (the plugin with its hooks, MCP off) and `graph-pull-only` (the plugin with no injection, so the model pulls facts with `plangraph` commands). One repeat per cell, haiku and sonnet, 132 cells, about 4.6 dollars of list-price spend, 3 minutes of wall time.
+
+| arm | model | n | accuracy (95% Wilson) | total input, median | cost, median | time, median |
+|---|---|---|---|---|---|---|
+| baseline | haiku | 22 | 1.00 (0.85-1.00) | 49,102 | $0.0036 | 5.4 s |
+| baseline | sonnet | 22 | 1.00 (0.85-1.00) | 52,338 | $0.0608 | 5.8 s |
+| graph | haiku | 22 | 0.95 (0.78-0.99) | 21,820 | $0.0024 | 6.3 s |
+| graph | sonnet | 22 | 1.00 (0.85-1.00) | 26,268 | $0.0369 | 5.9 s |
+| graph-pull-only | haiku | 22 | 1.00 (0.85-1.00) | 111,756 | $0.0044 | 12.8 s |
+| graph-pull-only | sonnet | 22 | 1.00 (0.85-1.00) | 119,533 | $0.0715 | 14.3 s |
+
+What it shows, and what it does not:
+- Accuracy does not differ: every interval overlaps, and the single miss (haiku, `graph` arm) is one cell of 22. With n=22 a difference of up to about 15 points cannot be ruled out. The questions are lookups a baseline already answers, so accuracy has no room to rise.
+- With the injection on, the model used about 55 percent fewer input tokens than the baseline (21,820 against 49,102 for haiku, 26,268 against 52,338 for sonnet) and cost 33 percent (haiku) and 39 percent (sonnet) less, at the same median time. Against `graph-pull-only` it used about 5 times fewer input tokens and about half the time, because a model that has to pull each fact makes 7 to 8 calls where the injected one makes 1.5 to 2.
+- This is the opposite sign to the pass on the 30-ticket plan above, where the injections only added tokens. The size rule of the intent facts (150 tickets) was set from that pass; this pass is the first on a plan far above it.
+- Not measured: the session card. In the sandbox this pass ran in, the session-start hook failed with a permission error on the Claude Code session directory, so the `graph` arm had the prompt-hook facts and not the card. Coding tasks were not run on this plan. Opus was not run. One plan, one repeat: a second plan and more repeats are needed before this is a claim about plans in general.
+
 ## Pilot
 
 Model `sonnet` (claude-sonnet-5-5), one run per cell, `EVAL_LIVE=1`, native binary 2.1.332, default config of the owner's login, sequential. Questions (`pilotQuestions`): two per topic (owner, blocker, stack, requirement, history) of different kinds, plus two more multi-hop or list questions: 12 questions, each in both arms. Coding tasks: the two with the fastest setup of four probed (`loguru-size-exponent` 14 s, `click-sentinel-copy` 15 s; `more-itertools-chunked-even-size` 17 s, `cachetools-cached-qualname` 23 s), each in both arms. Tokens in include cache reads and cache creation; cost is the `total_cost_usd` the binary reports.
