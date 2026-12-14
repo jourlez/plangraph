@@ -10,6 +10,7 @@ import { writeAtomicSafe, assertInside } from '../fsafe.ts';
 import { readCapped } from '../jsonl.ts';
 import { withLock } from '../store.ts';
 import { makeGit } from '../gitsafe.ts';
+import { renameReplaceSync } from '../platform-fs.ts';
 
 const TXN = '.txn';
 const fail = (code: string, message: string): Error & { code: string } => Object.assign(new Error(message), { code });
@@ -46,7 +47,7 @@ function applyOp(root: string, dir: string, op: Op): void {
   assertInside(root, dest);
   try { if (fs.lstatSync(dest).isSymbolicLink()) throw fail('SYMLINK', `refusing to write through a symlink: ${path.basename(dest)}`); }
   catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; } // whatever was thrown: read its code
-  fs.renameSync(staged, dest);
+  renameReplaceSync(staged, dest);
 }
 
 function rollForward(root: string, dir: string, journal: Journal, hooks?: TxnHooks): void {

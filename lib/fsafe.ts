@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { renameReplaceSync } from './platform-fs.ts';
 
 const fail = (code: string, message: string): Error & { code: string } => Object.assign(new Error(message), { code });
 const outside = (m: string) => fail('OUTSIDE_REPO', m);
@@ -100,7 +101,7 @@ export function writeAtomicSafe(file: string, text: string, { root, fsImpl: f = 
     refuseSymlink(file, f);
     if (!same(f.statSync(dir), dst)) throw swapped('the directory');
     if (!same(f.lstatSync(tmp), mine)) throw swapped('the temp file');
-    f.renameSync(tmp, file);
+    renameReplaceSync(tmp, file, f);
     if (!same(f.lstatSync(file), mine)) throw swapped('the destination');
   } catch (e) {
     try { if (f.lstatSync(tmp).isFile()) f.rmSync(tmp, { force: true }); } catch { /* gone */ } // never remove what we did not create

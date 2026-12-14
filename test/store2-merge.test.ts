@@ -10,6 +10,7 @@ import { writeNode, readNodes } from '../lib/store2/nodes.ts';
 import { checkStore } from '../lib/store2/check.ts';
 import { resolveConflicts } from '../lib/store2/resolve.ts';
 import { nodePath } from '../lib/store2/layout.ts';
+import { relPosix } from "../lib/relpath.ts";
 import type { Node } from '../lib/store2/pg.ts';
 
 let BASE = '', n = 0;
@@ -52,7 +53,7 @@ test('git CONFLICTS when two branches edit ADJACENT scalar fields; readNodes sti
   assert.equal(m.status, 1); assert.match(m.stdout, /CONFLICT \(content\)/);
   const got = readNodes(r.d, 'ticket');
   assert.equal(got.nodes.length, 99);
-  assert.deepEqual(got.problems.map((p) => [p.code, p.path]), [['CONFLICT_MARKERS', path.relative(r.d, nodePath(r.d, 'ticket', 'T-7'))]]);
+  assert.deepEqual(got.problems.map((p) => [p.code, p.path]), [['CONFLICT_MARKERS', relPosix(r.d, nodePath(r.d, 'ticket', 'T-7'))]]);
   assert.deepEqual(checkStore(r.d).map((v) => v.code), ['CONFLICT_MARKERS']);
   assert.match(text(r.d, 'T-7'), /<<<<<<< HEAD\nowner "bob"\nsprint 1\n=======\nowner "ana"\nsprint 2\n>>>>>>> t\n/);
 });
@@ -77,7 +78,7 @@ test('git CONFLICTS when two links are added at the SAME position; resolve union
   assert.equal(r.merge('o', 't').status, 1);
   assert.deepEqual(readNodes(r.d, 'ticket').problems.map((p) => p.code), ['CONFLICT_MARKERS']);
   const res = resolveConflicts(r.d);
-  assert.deepEqual([res.resolved, res.left], [[path.relative(r.d, nodePath(r.d, 'ticket', 'T-1'))], []]);
+  assert.deepEqual([res.resolved, res.left], [[relPosix(r.d, nodePath(r.d, 'ticket', 'T-1'))], []]);
   assert.deepEqual(readNodes(r.d, 'ticket').nodes.find((x) => x.id === 'T-1')?.links, [L('b', 'B'), L('f', 'F'), L('g', 'G'), L('h', 'H')]);
   assert.deepEqual(checkStore(r.d), []);
   ok(r.d, 'add', '-A'); ok(r.d, 'commit', '-qm', 'merge'); // the merge can be concluded
@@ -90,7 +91,7 @@ test('a conflict on a scalar hunk stays in place: resolve leaves the file untouc
   assert.equal(r.merge('o', 't').status, 1);
   const before = text(r.d, 'T-1'), res = resolveConflicts(r.d);
   assert.deepEqual(res.resolved, []);
-  assert.deepEqual(res.left.map((l) => [l.path, l.field]), [[path.relative(r.d, nodePath(r.d, 'ticket', 'T-1')), 'owner']]);
+  assert.deepEqual(res.left.map((l) => [l.path, l.field]), [[relPosix(r.d, nodePath(r.d, 'ticket', 'T-1')), 'owner']]);
   assert.equal(text(r.d, 'T-1'), before);
 });
 

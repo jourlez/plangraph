@@ -56,6 +56,7 @@ import { readIdentityMap, IDENTITY_FILE } from '../lib/identity.ts';
 import { PlangraphError } from './errors.ts';
 import { nodeSupported, floorMessage } from './floor.js';
 import type { DatabaseSync, StatementSync, SQLInputValue } from 'node:sqlite';
+import { renameReplaceSync } from '../lib/platform-fs.ts';
 
 export const INDEX_FILE = 'plangraph.sqlite';
 export const NO_PLANGRAPH_MESSAGE = 'no graph directory: run `plangraph setup init`';
@@ -577,7 +578,7 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
     if (!now.isFile() || now.dev !== mine.dev || now.ino !== mine.ino) throw new PlangraphError('REFUSED', 'refusing to build the index: its temp file was replaced during the build');
     clearSidecars(tmp, true);
     clearSidecars(file, true); // a journal of the old (or a planted) index must never be replayed into the new one
-    fs.renameSync(tmp, file); // rename replaces a symlink at `file` itself, never its target
+    renameReplaceSync(tmp, file); // rename replaces a symlink at `file` itself, never its target
     if (patch) { using idx = openIndex(file); writeSolverInput(ctx.dir, { rows: (table) => { const order = SOLVER_ORDER[table]; return idx.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>; } }); } // the node files are not read again: the solver input follows the index
     else writeSolverInput(ctx.dir); // derived, git-ignored: bin/plangraph-solve --jsonl-dir reads it
     return { file, counts, fingerprint, digest, rebuilt: [...TABLES.keys()].filter((n) => dirty.has(n)), patched: patch?.touched.filter((t) => t.rows !== null).length ?? 0 };

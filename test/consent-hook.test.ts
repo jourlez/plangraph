@@ -148,7 +148,7 @@ test('a terminal on stdin is read as no input: deny', async () => {
 
 const ENTRY = fileURLToPath(new URL('../src/entry.js', import.meta.url));
 /** The hook as Claude Code runs it: node src/entry.js maintain consent-hook, the JSON on stdin. */
-const ACCOUNT_HOME = fileURLToPath(new URL('./helpers/account-home.ts', import.meta.url)); // the child's account home is its HOME (a temporary directory), never the real one
+const ACCOUNT_HOME = new URL('./helpers/account-home.ts', import.meta.url).href; // --import takes a file:// URL: a bare D:\ path is a bad scheme on Windows // the child's account home is its HOME (a temporary directory), never the real one
 const viaEntry = (stdin: string, opts: { cwd?: string; env?: Record<string, string>; pre?: string[] } = {}) =>
   spawnSync(process.execPath, ['--import', ACCOUNT_HOME, ...(opts.pre ?? []), ENTRY, 'maintain', 'consent-hook'], { input: stdin, encoding: 'utf8', cwd: opts.cwd ?? home, timeout: 20000, env: { PATH: process.env.PATH ?? '', HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, 'cfg'), ...(opts.env ?? {}) } });
 

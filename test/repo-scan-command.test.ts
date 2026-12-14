@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { canonFile, SCHEMAS } from '../lib/store.ts';
 import { adoptPlanDir, readPlanFile } from './helpers/plan-dir.ts';
+import { NO_SHIMS } from './helpers/posix-mode.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph'), FX = path.join(import.meta.dirname, 'fixtures/repo-scan');
 const fx = (n: string) => fs.readFileSync(path.join(FX, n), 'utf8');
@@ -61,7 +62,7 @@ test('--check: a script or dependency change fails it, a README change does not,
   assert.equal(d.status, 1); assert.match(d.stdout, /repo:web: drift/);
 });
 
-test('only git is spawned: a planted postinstall and Makefile run nothing', () => {
+test('only git is spawned: a planted postinstall and Makefile run nothing', { skip: NO_SHIMS }, () => {
   const shims = path.join(BASE, 'shims'), log = path.join(BASE, 'spawn.log'); fs.mkdirSync(shims);
   const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
   fs.writeFileSync(path.join(shims, 'git'), `#!/bin/sh\necho git >> '${log}'\nexec '${realGit}' "$@"\n`, { mode: 0o755 });

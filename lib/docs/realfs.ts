@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FsLike } from './registry.ts';
+import { renameReplaceSync } from '../platform-fs.ts';
 
 type RealFsError = Error & { code: 'OUT_OUTSIDE_ROOT' };
 const outsideRoot = (): RealFsError => Object.assign(new Error('docs.out must be a plain directory inside the repository (no symlink)'), { code: 'OUT_OUTSIDE_ROOT' as const });
@@ -28,7 +29,7 @@ export function realFs(root: string): FsLike {
       guard(root, p);
       const tmp = `${abs(p)}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, text, { mode: 0o644 });
-      fs.renameSync(tmp, abs(p));
+      renameReplaceSync(tmp, abs(p));
     },
   };
 }

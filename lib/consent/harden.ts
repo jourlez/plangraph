@@ -11,6 +11,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { renameReplaceSync } from '../platform-fs.ts';
 
 export interface HardenBlock {
   permissions: { deny: string[] };
@@ -117,7 +118,7 @@ export function applySettings(file: string, block: HardenBlock): { added: number
   try {
     const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | O_NOFOLLOW, 0o600);
     try { fs.writeFileSync(fd, `${JSON.stringify(merged, null, 2)}\n`); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-    fs.renameSync(tmp, file);
+    renameReplaceSync(tmp, file);
   } catch (e) { try { fs.unlinkSync(tmp); } catch { /* never created, or already renamed */ } throw e; }
   return { added, wrote: true, backup };
 }

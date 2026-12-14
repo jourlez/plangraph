@@ -290,7 +290,7 @@ test('the hook denies, not asks, and mints no token when --host or --alias canno
 });
 
 const ENTRY = fileURLToPath(new URL('../src/entry.js', import.meta.url));
-const ACCOUNT_HOME = fileURLToPath(new URL('./helpers/account-home.ts', import.meta.url)); // the child's account home is its HOME (a temporary directory), as in this process
+const ACCOUNT_HOME = new URL('./helpers/account-home.ts', import.meta.url).href; // --import takes a file:// URL: a bare D:\ path is a bad scheme on Windows // the child's account home is its HOME (a temporary directory), as in this process
 const node = (args: string[], cwd: string, env: Record<string, string>, input = '') => spawnSync(process.execPath, ['--import', ACCOUNT_HOME, ENTRY, ...args], { cwd, env, input, encoding: 'utf8', timeout: 30000 });
 test('end to end: the hook mints and attaches a token, the rewritten setup connect succeeds once and the replay fails', () => {
   const root = repo(), env = envFor();

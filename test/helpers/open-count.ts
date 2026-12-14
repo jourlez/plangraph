@@ -8,7 +8,7 @@ import { genPlan } from '../fixtures/gen.ts';
 import { adoptPlanDir, writePlanDir } from './plan-dir.ts';
 
 export const ENTRY = path.join(import.meta.dirname, '..', '..', 'src', 'entry.js');
-export const PRELOAD = path.join(import.meta.dirname, 'open-count-preload.ts');
+export const PRELOAD = new URL('./open-count-preload.ts', import.meta.url).href;
 const GIT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
 export interface Counted { code: number | null; stdout: string; stderr: string; opens: number; files: number; max: number }
 

@@ -2,6 +2,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { IS_WINDOWS } from './helpers/posix-mode.ts';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { world, run, git, cleanup } from './helpers/hook-world.ts';
@@ -25,7 +26,7 @@ test('install writes executable scripts into .githooks, no pre-commit by default
   const r = await run(w.root, ['setup', 'githooks']);
   assert.equal(r.code, 0);
   assert.deepEqual(fs.readdirSync(path.join(w.root, '.githooks')).sort(), NAMES);
-  for (const n of NAMES) assert.ok(fs.statSync(path.join(w.root, '.githooks', n)).mode & 0o100, `${n} is executable`);
+  for (const n of NAMES) assert.ok(IS_WINDOWS ? fs.existsSync(path.join(w.root, '.githooks', n)) : fs.statSync(path.join(w.root, '.githooks', n)).mode & 0o100, `${n} is executable`); // Windows has no execute bit: Git for Windows runs a hook by its shebang
   assert.equal(fs.readFileSync(path.join(w.root, '.git/config'), 'utf8'), cfg);
   const text = r.out.join('\n');
   assert.match(text, /git config core\.hooksPath \.githooks/); assert.match(text, /lefthook/); assert.match(text, /husky/);

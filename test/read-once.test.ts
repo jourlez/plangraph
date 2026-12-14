@@ -13,6 +13,7 @@ import { rawCache } from '../lib/store2/nodes.ts';
 import { computeStale, gitDeps } from '../lib/stale.ts';
 import { makeGit } from '../lib/gitsafe.ts';
 import { repoKey } from '../src/jira-tenant.ts';
+import { NO_SHIMS } from './helpers/posix-mode.ts';
 
 after(cleanupWorlds);
 
@@ -75,7 +76,7 @@ test('a plan text is read and normalised once per ref and path; the answer equal
   repo.cleanup();
 });
 
-test('repoKey runs git rev-parse --git-common-dir once per root', () => {
+test('repoKey runs git rev-parse --git-common-dir once per root', { skip: NO_SHIMS }, () => {
   // counted through a git shim first on PATH (the child's environment is an allowlist, so GIT_TRACE does not reach it)
   const repo = makeRepo(), tmpd = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-trace-')), trace = path.join(tmpd, 'trace.txt'), shim = path.join(tmpd, 'git');
   const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();

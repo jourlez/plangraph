@@ -16,7 +16,7 @@ import type { Ticket } from '../../lib/model.ts';
 
 const ROOT = path.join(import.meta.dirname, '../..');
 export const ENTRY = path.join(ROOT, 'src/entry.js');
-const PRELOAD = path.join(import.meta.dirname, 'fake-jira-preload.ts');
+const PRELOAD = new URL('./fake-jira-preload.ts', import.meta.url).href;
 
 export const SPRINT_FIELD = 'customfield_10020', POINTS_FIELD = 'customfield_10016';
 export const SPRINTS = 14; // sprints in the project; how many of them are closed is a parameter of generate()

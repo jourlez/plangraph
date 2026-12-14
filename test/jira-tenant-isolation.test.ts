@@ -14,6 +14,7 @@ import { dcHostsFromEnv, makeClient, siteHostsFromEnv } from '../lib/jira.ts';
 import type { Exec, FetchLike, JiraError } from '../lib/jira.ts';
 import { clientBase, resolveTenant, tenantCredentials } from '../src/jira-tenant.ts';
 import type { JiraSettings, TenantResolution } from '../src/jira-tenant.ts';
+import { NO_SHIMS } from './helpers/posix-mode.ts';
 
 // A real git repository: an alias is approved for it by the SHA-256 of its git common directory (the only way a registry binds a repository to a site).
 const ROOT = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-iso-repo-')));
@@ -168,7 +169,7 @@ test('an alias with only base_url (scoped by default) gets a message naming the 
   assert.deepEqual(r.calls, []); assert.deepEqual(r.hits, []);
 });
 
-test('plangraph ingest jira pull with no tenant configured runs no credential helper (a recording `op` and `security` on PATH stay unused)', () => {
+test('plangraph ingest jira pull with no tenant configured runs no credential helper (a recording `op` and `security` on PATH stay unused)', { skip: NO_SHIMS }, () => {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-iso-cli-'))), bin = path.join(root, 'fakebin'), log = path.join(root, 'helper.log');
   fs.mkdirSync(bin);
   for (const h of ['op', 'security', 'secret-tool']) { fs.writeFileSync(path.join(bin, h), `#!/bin/sh\necho "${h} $*" >> '${log}'\nexit 1\n`); fs.chmodSync(path.join(bin, h), 0o755); }

@@ -1,7 +1,8 @@
 // Structural validation against the documented Claude Code plugin layout (no live session needed). Exit 1 on any problem.
 import fs from "node:fs";
 import path from "node:path";
-const root = path.resolve(new URL("..", import.meta.url).pathname);
+import { fileURLToPath } from "node:url";
+const root = fileURLToPath(new URL('..', import.meta.url));
 const bad: string[] = [];
 const must = (c: unknown, m: string) => { if (!c) bad.push(m); };
 const man = JSON.parse(fs.readFileSync(path.join(root, ".claude-plugin/plugin.json"), "utf8"));

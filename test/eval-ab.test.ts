@@ -15,6 +15,7 @@ import { parseArgs, outDirOk, unitKey, loadRecords, doneKeys, planUnits, runPool
 import { buildBaselineProject, buildGraphProject } from '../evals/ab/graph.ts';
 import { rule } from '../evals/graph-format/run.ts';
 import { estTokens, CHARS_PER_TOKEN } from '../lib/render.ts';
+import { NO_SHIMS } from './helpers/posix-mode.ts';
 
 const qs = graphQuestions();
 const T = PROJECT.tickets;
@@ -183,7 +184,7 @@ test('cloned code runs in a stripped environment: a host sentinel never reaches 
   } finally { delete process.env.PG_BENCH_SENTINEL; fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir + '.bench', { recursive: true, force: true }); }
 });
 
-test('setup runs in one shell session: an export persists into the hidden test command; a failing setup line stops', () => {
+test('setup runs in one shell session: an export persists into the hidden test command; a failing setup line stops', { skip: NO_SHIMS }, () => {
   const dir = tmp();
   try {
     assert.equal(runSetup(dir, ['mkdir -p bin', 'printf "#!/bin/sh\\necho from-setup\\n" > bin/tool', 'chmod +x bin/tool', 'export PATH="$PWD/bin:$PATH"', 'export MARK=kept']).ok, true);
@@ -195,7 +196,7 @@ test('setup runs in one shell session: an export persists into the hidden test c
   } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir + '.bench', { recursive: true, force: true }); }
 });
 
-test('a .venv made by the setup is on the PATH of the hidden test command without an export', () => {
+test('a .venv made by the setup is on the PATH of the hidden test command without an export', { skip: NO_SHIMS }, () => {
   const dir = tmp();
   try {
     assert.equal(runSetup(dir, ['mkdir -p .venv/bin', 'printf "#!/bin/sh\\necho venv-python\\n" > .venv/bin/python', 'chmod +x .venv/bin/python']).ok, true);
@@ -382,7 +383,7 @@ test('stored lines carry no absolute home path and no transcript', () => {
   assert.ok(!JSON.stringify(r).includes(home) && (r.reply?.length ?? 0) <= 80);
 });
 
-test('workspace cache: keyed by descriptor hash, copy is independent, venv paths and saved exports follow the copy', () => {
+test('workspace cache: keyed by descriptor hash, copy is independent, venv paths and saved exports follow the copy', { skip: NO_SHIMS }, () => {
   const t = loadCodingTasks().find((x) => x.language === 'python') as CodingTask;
   assert.equal(descriptorHash(t), descriptorHash({ ...t, task: 'other' } as CodingTask), 'the task text is not part of the key');
   assert.notEqual(descriptorHash(t), descriptorHash({ ...t, setup: [...(t.setup ?? []), 'true'] }));
