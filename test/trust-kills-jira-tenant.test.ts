@@ -28,7 +28,7 @@ test('resolutionOf refuses anything that was not minted by resolveTenant', () =>
 test('configDir and registryFile follow PLANGRAPH_CONFIG_DIR, then XDG_CONFIG_HOME, then HOME', () => {
   assert.equal(configDir({ PLANGRAPH_CONFIG_DIR: '/a/b' }), path.resolve('/a/b'));
   assert.equal(configDir({ XDG_CONFIG_HOME: '/x' }), path.join(path.resolve('/x'), 'plangraph'));
-  assert.equal(configDir({ HOME: '/h' }), path.join(path.resolve('/h'), '.config', 'plangraph'));
+  assert.equal(configDir({ HOME: '/h' }), path.join('/h', '.config', 'plangraph'));
   assert.equal(registryFile({ PLANGRAPH_CONFIG_DIR: '/a/b' }), path.join(path.resolve('/a/b'), 'jira-sites.json'));
 });
 

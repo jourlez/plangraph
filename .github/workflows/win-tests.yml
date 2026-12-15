@@ -1,0 +1,29 @@
+name: win-tests
+# TEMPORARY: times and runs the test files of one Windows shard one at a time, for a fast loop while the Windows port is finished. Removed before merge.
+on:
+  push:
+    paths: ['.github/win-tests.list']
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [3, 4]
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '26' }
+      - run: npm ci --ignore-scripts --no-fund
+      - name: each file of the shard on its own, with its time
+        run: |
+          for f in $(node scripts/ci-tests.ts windows --shard ${{ matrix.shard }}/8); do
+            s=$(date +%s)
+            timeout 420 node --test --test-timeout=300000 --import ./test/helpers/win-rm.ts "$f" > "out.txt" 2>&1; rc=$?
+            echo "FILE $f rc=$rc $(( $(date +%s) - s ))s"
+            if [ $rc -ne 0 ]; then grep -a "^✖\|Error\|not ok" out.txt | head -6 | cut -c1-220; fi
+          done

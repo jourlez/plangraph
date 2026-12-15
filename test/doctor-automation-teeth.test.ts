@@ -18,7 +18,7 @@ const lines = async (root: string, env: Record<string, string> = {}): Promise<st
 const settings = (o: unknown): string => { const h = tmp(); put(path.join(h, '.claude', 'settings.json'), typeof o === 'string' ? o : JSON.stringify(o)); return h; };
 const opts = (l: string[]): string => l.find((x) => x.startsWith('automation: plugin options')) as string;
 const hooks = (l: string[]): string => l.find((x) => x.startsWith('automation: hooks')) as string;
-const built = async () => { const w = world(); assert.equal((await run(w.root, ['maintain', 'build'])).code, 0); return w; };
+const built = async () => { const w = world(), b = await run(w.root, ['maintain', 'build']); assert.equal(b.code, 0, `${b.out.join('\n')}\n${b.err.join('\n')}`); return w; };
 function bigWorld(n: number): { root: string; dir: string } {
   const root = tmp(), dir = path.join(root, '.plangraph'); git(root, 'init', '-q', '-b', 'main');
   const p = genPlan({ n, people: 3, seed: 4, prefix: 'ABC', density: 0 });
@@ -71,7 +71,7 @@ test('live documents: none built yet, then the built count, then the stale count
   { const b = await run(w.root, ['docs', 'build']); assert.equal(b.code, 0, `${b.out.join('\n')}\n${b.err.join('\n')}`); }
   assert.equal(await docs(), 'automation: live documents: 11 built, 0 stale (docs build --auto rebuilds them)');
   const tdir = path.join(w.dir, 'nodes', 'ticket'), f = path.join(tdir, fs.readdirSync(tdir, { recursive: true, encoding: 'utf8' }).find((x) => x.endsWith('.pg')) as string);
-  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('summary "ticket 1"', 'summary "renamed"')); assert.equal((await run(w.root, ['maintain', 'build'])).code, 0);
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('summary "ticket 1"', 'summary "renamed"')); { const b2 = await run(w.root, ['maintain', 'build']); assert.equal(b2.code, 0, `${b2.out.join('\n')}\n${b2.err.join('\n')}`); }
   const stale = /^automation: live documents: 11 built, (\d+) stale \(docs build --auto rebuilds them\)$/.exec(await docs());
   assert.ok(stale && Number(stale[1]) >= 1 && Number(stale[1]) < 11, 'some, not all, documents are stale');
 });
