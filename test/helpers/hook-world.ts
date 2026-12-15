@@ -44,6 +44,8 @@ export async function run(cwd: string, argv: string[], opts: { stdin?: string; t
     const c = makeContext({ ...o, ...(opts.stdin !== undefined ? { stdin: { isTTY: false, read: () => opts.stdin as string } } : opts.tty ? { stdin: { isTTY: true, read: () => '' } } : { stdin: { isTTY: false, read: () => '' } }) }); // tty: a terminal on stdin (the consent gate of setup trust)
     return (opts.deps ? Object.assign(Object.create(Object.getPrototypeOf(c)), c, { refreshDeps: opts.deps }) : c) as typeof c;
   };
+  // the index rebuild is a child process under a default budget of 8 s: a Windows runner under load needs more room, and these tests are about what the refresh produces, not its deadline
+  if (process.platform === 'win32' && argv[0] === 'maintain' && argv[1] === 'refresh' && !argv.includes('--budget')) argv = [...argv, '--budget', '30'];
   let code: number | string;
   try { code = await main(argv, { io, env, cwd, registry: reg, makeContext: wrap as never }); } catch (e) { code = `threw ${(e as Error).message}`; }
   return { code, out, err };
