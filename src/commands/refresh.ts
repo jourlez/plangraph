@@ -16,7 +16,7 @@ import { quietIo } from './shared.ts';
 
 type Values = { fast?: boolean; budget?: number; quiet?: boolean; 'max-age'?: number; 'if-changed'?: boolean };
 /** Test seams, never set by the shell: syncFetch replaces the fetch step, beforeStep runs (and may delay) before each step. */
-export interface RefreshDeps { syncFetch?(ctx: Ctx): Promise<unknown>; beforeStep?(name: string): Promise<void> | void; buildCommand?: readonly string[]; injectValidated?: { card: boolean; intent: boolean } }
+export interface RefreshDeps { /** test seam: a floor for the budget (a loaded Windows runner needs more than the default to start the build child) */ budgetMs?: number; syncFetch?(ctx: Ctx): Promise<unknown>; beforeStep?(name: string): Promise<void> | void; buildCommand?: readonly string[]; injectValidated?: { card: boolean; intent: boolean } }
 const DEFAULT_BUDGET_SECONDS = 8;
 /** The budget of the SessionStart card (`maintain card --refresh --fast`): the card itself takes about 2 s of the hook's 10 s timeout, so the refresh gets 4 s. */
 export const FAST_CARD_BUDGET_SECONDS = 4;
@@ -90,7 +90,7 @@ async function regenerateDocs(ctx: Ctx, say: (line: string) => void): Promise<vo
 /** The whole refresh. Throws on a hard failure (the command turns it into exit 0 under --quiet). */
 export async function runRefresh(ctx: Ctx, { fast = false, docs = true, budgetMs = DEFAULT_BUDGET_SECONDS * 1000, say = () => {} }: { fast?: boolean; docs?: boolean; budgetMs?: number; say?: (line: string) => void } = {}): Promise<void> {
   if (!fs.existsSync(ctx.dir)) return;
-  const deps = (ctx as Ctx & { refreshDeps?: RefreshDeps }).refreshDeps ?? {}, deadline = Date.now() + budgetMs, left = () => deadline - Date.now();
+  const deps = (ctx as Ctx & { refreshDeps?: RefreshDeps }).refreshDeps ?? {}, deadline = Date.now() + Math.max(budgetMs, deps.budgetMs ?? 0), left = () => deadline - Date.now();
   const step = async (name: string, fn: () => unknown, grace = 0): Promise<boolean> => {
     if (left() <= 0) return false;
     return within((async () => { await deps.beforeStep?.(name); return fn(); })(), left() + grace); // grace: a step with its own hard deadline gets time to clean up after it
