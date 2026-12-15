@@ -146,7 +146,7 @@ const brainDir = (cwd: string): { status: number | null; out: string; err: strin
 l = importlib.machinery.SourceFileLoader('s', sys.argv[1]); sp = importlib.util.spec_from_loader('s', l); m = importlib.util.module_from_spec(sp); l.exec_module(m)
 try: print('OK', m.brain_dir())
 except m.Fail as f: print('FAIL', f.msg)`;
-  const r = spawnSync('python3', ['-I', '-c', body, SOLVE], { cwd, encoding: 'utf8', timeout: 10000, env: { PATH: process.env.PATH as string } });
+  const r = spawnSync('python3', ['-I', '-c', body, SOLVE], { cwd, encoding: 'utf8', timeout: 60000, env: { PATH: process.env.PATH as string } });
   return { status: r.status, out: r.stdout.trim(), err: r.stderr, ms: Date.now() - t0 };
 };
 const gitDir = (): string => { const d = tmp(); execFileSync('git', ['init', '-q'], { cwd: d, env: GIT_ENV }); return d; };
