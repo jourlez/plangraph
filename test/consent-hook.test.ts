@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { touchesProtectedFile } from '../lib/consent/classify.ts';
 import { fileURLToPath } from 'node:url';
 import { consentHook } from '../src/commands/consent.ts';
 import { spawnSync } from 'node:child_process';
@@ -72,6 +73,8 @@ test('alias approval and connect ask too', () => {
 
 test('a Write into the trust directory is denied in every mode', () => {
   const w = (mode?: string) => JSON.stringify({ tool_name: 'Write', tool_input: { file_path: path.join(home, '.config/plangraph/trust/x.json'), content: '{}' }, cwd: '/work/r', ...(mode ? { permission_mode: mode } : {}) });
+  const target = path.join(home, '.config/plangraph/trust/x.json');
+  assert.equal(touchesProtectedFile('Write', { file_path: target }, { env, cwd: path.resolve('/work/r') }), true, `touchesProtectedFile ${target}`);
   const o = decide(w('acceptEdits'));
   assert.equal(decision(o), 'deny'); assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /trust/);
   assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /[\\/]work[\\/]r/);
