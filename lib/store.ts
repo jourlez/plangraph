@@ -178,7 +178,7 @@ export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, stal
   const token = crypto.randomBytes(12).toString('hex');
   for (let i = 0; ; i++) {
     // POSIX O_EXCL never follows a link at the path; Windows CREATE_NEW can, so a link there is refused by name before the create
-    if (process.platform === 'win32') { try { if (fs.lstatSync(lockPath).isSymbolicLink()) throw Object.assign(new Error(`lock path is a symlink: ${path.basename(lockPath)}`), { code: 'SYMLINK' }); } catch (e) { if ((e as Coded).code !== 'ENOENT') throw e; } }
+    if (process.platform === 'win32') { try { fs.readlinkSync(lockPath); throw Object.assign(new Error(`lock path is a symlink: ${path.basename(lockPath)}`), { code: 'SYMLINK' }); } catch (e) { if ((e as Coded).code !== 'ENOENT' && (e as Coded).code !== 'EINVAL') throw e; } } // readlink answers only for a link: EINVAL for anything else
     try { const fd = fs.openSync(lockPath, 'wx'); fs.writeSync(fd, JSON.stringify({ pid: process.pid, token })); fs.closeSync(fd); break; }
     catch (e) {
       if ((e as Coded).code !== 'EEXIST') throw e; // whatever was thrown: its fields are read as before

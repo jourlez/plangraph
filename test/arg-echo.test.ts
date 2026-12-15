@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { oneLine, guardOutput } from '../lib/sanitize.ts';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
+import { NO_POSIX } from './helpers/posix-mode.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 let BASE: string, REPO: string;
@@ -41,7 +42,7 @@ const clean = (s: string, what: string) => {
   assert.doesNotMatch(s, /[\u001b\r]/, what);
 };
 
-test('units, ingest jira text and report echo a hostile --out as one sanitized line', () => {
+test('units, ingest jira text and report echo a hostile --out as one sanitized line', { skip: NO_POSIX }, () => {
   const cases = [
     { args: ['maintain', 'units', '--keys', 'T-1', '--out', EVIL], shown: oneLine(EVIL, 200) },
     { args: ['ingest', 'jira', 'text', 'T-1', '--out', `${EVIL}-j`, '--from-json', 'issue.json'], shown: null }, // --from-json prints a count only

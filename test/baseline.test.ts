@@ -23,6 +23,7 @@ test('captures twice and compares equal', { timeout: 600000 }, async () => {
 // The temp directory differs by platform (/tmp on Linux, /var/folders/../T on macOS), so the same assertions run under each: the host's
 // own os.tmpdir() and a mocked Linux-style /tmp. Whatever the platform, a temp path loses its temp prefix and the per-run directory name.
 for (const [label, tmpdir] of [['host temp directory', null], ['Linux-style /tmp', '/tmp']] as const) {
+  if (process.platform === 'win32' && tmpdir !== null) continue; // /tmp does not exist on Windows (its realpath is D:\\tmp)
   test(`normalizeOutput maps .mjs, .ts and .js to .EXT (${label})`, (t) => {
     if (tmpdir) t.mock.method(os, 'tmpdir', () => tmpdir);
     assert.equal(normalizeOutput('src/cli.ts lib/a.ts x.js'), 'src/cli.EXT lib/a.EXT x.EXT');

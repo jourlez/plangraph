@@ -3,7 +3,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
-import { IS_WINDOWS } from './helpers/posix-mode.ts';
+import { IS_WINDOWS, NO_SHIMS } from './helpers/posix-mode.ts';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { world, run, git, cleanup } from './helpers/hook-world.ts';
@@ -59,7 +59,7 @@ test('every automatic script ends with exit 0 and runs refresh --fast --quiet ||
   assert.match(pc, /plangraph check --quiet/); assert.ok(pc.trimEnd().endsWith('exit 0'));
 });
 
-test('the scripts run under sh with exit 0 when plangraph is missing, fails, or stdin is empty (post-rewrite)', () => {
+test('the scripts run under sh with exit 0 when plangraph is missing, fails, or stdin is empty (post-rewrite)', { skip: NO_SHIMS }, () => {
   const bin = fs.mkdtempSync(path.join(fs.realpathSync.native(process.env.TMPDIR ?? os.tmpdir()), 'ghb-'));
   try {
     for (const mode of ['missing', 'failing']) {
@@ -78,7 +78,7 @@ test('the scripts run under sh with exit 0 when plangraph is missing, fails, or 
   } finally { fs.rmSync(bin, { recursive: true, force: true }); }
 });
 
-test('post-rewrite with a closed stdin exits 0', () => {
+test('post-rewrite with a closed stdin exits 0', { skip: NO_SHIMS }, () => {
   const r = spawnSync('sh', ['-c', `sh ${JSON.stringify(path.join(PLUGIN, 'templates/githooks/post-rewrite'))} amend <&-`], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
   assert.equal(r.status, 0);
 });

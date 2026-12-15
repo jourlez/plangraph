@@ -19,7 +19,7 @@ import { main } from '../src/cli.ts';
 import { makeContext } from '../src/context.ts';
 import { isTrusted, trustFile } from '../lib/fetch/trust.ts';
 import type { Stdin } from '../src/context.ts';
-import { assertMode } from './helpers/posix-mode.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
@@ -83,7 +83,7 @@ test('the binding: a token bound to one action and folder is refused for another
   const unbound = mintConsentToken(env);
   assert.equal(consumeConsentToken(unbound, env, { expect: b }), false, 'an unbound token never approves a bound action');
 });
-test('fail closed: a token directory that is a symlink or open to the group, or a token file that is not a regular file, approves nothing', () => {
+test('fail closed: a token directory that is a symlink or open to the group, or a token file that is not a regular file, approves nothing', { skip: NO_POSIX }, () => {
   const env = envOf(), real = tmp(), t = mintConsentToken(env);
   fs.chmodSync(consentDir(env), 0o755);
   assert.equal(consumeConsentToken(t, env), false, 'group/world bits on the directory');

@@ -32,6 +32,8 @@ export interface Ctx {
   io: IO & { raw(text: string): void; outBlock(lines: string[]): void }; git: GitRun; now(): Date; stdin: Stdin;
   /** The index, read-only. A stale index (the text changed since the build) is REFUSED here, in this one place: exit 4 and the command that rebuilds it. `tolerateStale` (the session card only) answers from it with one STALE line on stderr; the global --if-present answers silently. */
   db(opts?: { tolerateStale?: boolean }): IndexHandle; flags: Record<string, unknown>;
+  /** Closes this run's read handle on the index (a later db() opens a new one). Windows cannot replace a file another handle holds open, so whatever is about to rebuild the index calls this first. */
+  release?(): void;
   /** the tracker provider (tracker.kind of config.json, default jira); memoized, replaceable only through makeContext({ tracker }) */
   tracker(): TrackerProvider;
   /** credential-helper seam (op, security, secret-tool): absent means the real process runner */
@@ -79,7 +81,7 @@ function configOf(dir: string): PlanConfig {
 // With GIT_DIR or GIT_WORK_TREE set the layout is the environment's, so git itself is asked. No repository: cwd.
 function findRoot(cwd: string, gitFactory: (root: string) => GitRun, env: Record<string, string | undefined>): string {
   if (env.GIT_DIR || env.GIT_WORK_TREE) {
-    try { return gitFactory(cwd)('rev-parse', '--show-toplevel').trim() || cwd; } catch { return cwd; }
+    try { const top = gitFactory(cwd)('rev-parse', '--show-toplevel').trim(); return top ? path.resolve(top) : cwd; } catch { return cwd; } // git prints C:/x on Windows: the root is kept as a native path
   }
   for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
     try { fs.lstatSync(path.join(d, '.git')); return fs.realpathSync.native(d); } catch { /* not here */ }
@@ -141,6 +143,7 @@ export function makeContext({ cwd = process.cwd(), env = process.env, flags = {}
     // built from (built; null for an index without one). null when this run opened no index.
     fresh: () => (handle?.fingerprint ? { fp: handle.fingerprint.slice(0, 8), built: handle.builtFingerprint ? String(handle.builtFingerprint).slice(0, 8) : null } : null),
     tracker: () => (trk ??= createTracker(ctx)),
+    release() { handle?.close(); handle = undefined; },
     [Symbol.dispose]() { handle?.close(); },
   });
   return ctx;

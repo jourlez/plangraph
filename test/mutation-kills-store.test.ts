@@ -81,7 +81,7 @@ test('format.json: reads, every refusal, the read and write gates, writes that k
     const d = tmp(); if (text !== null) put(d, 'format.json', text);
     out.push([name, outcome(() => S.readFormat(d)), outcome(() => S.checkFormat(d)), outcome(() => S.checkFormat(d, undefined, { mode: 'read' }))]);
   }
-  golden('store', 'format', JSON.parse(JSON.stringify(out).split(fs.realpathSync.native(os.tmpdir())).join('<tmp>').replace(/storek-[A-Za-z0-9]+/g, 'storek-X')));
+  golden('store', 'format', JSON.parse(JSON.stringify(out).split(JSON.stringify(fs.realpathSync.native(os.tmpdir())).slice(1, -1)).join('<tmp>').replace(/<tmp>(?:\\\\|\/)/g, '<tmp>/').replace(/storek-[A-Za-z0-9]+/g, 'storek-X')));
   const d = tmp(); fs.symlinkSync(path.join(d, 'x'), path.join(d, 'format.json'));
   const e = tmp(); fs.mkdirSync(path.join(e, 'format.json'));
   const f = tmp(); put(f, 'format.json', `{"format_version":1}${' '.repeat(64 * 1024)}`);

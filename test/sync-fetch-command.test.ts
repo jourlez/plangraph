@@ -11,7 +11,7 @@ import { readCursor } from '../lib/fetch/cursor.ts';
 import { ghRunner, jiraRunner } from '../src/fetch-runners.ts';
 import { makeClient } from '../lib/jira/client.ts';
 import type { Runner } from '../lib/fetch/gh.ts';
-import { assertMode } from './helpers/posix-mode.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
@@ -263,7 +263,7 @@ test('final review, I2: a Jira site that is not decided (alias undefined or not 
   }
 });
 
-test('final review, I3: a refusal for trust says why a trust source was ignored, once, paths only', async () => {
+test('final review, I3: a refusal for trust says why a trust source was ignored, once, paths only', { skip: NO_POSIX }, async () => {
   const f = fixture(GH, { github: rec(['gh-page1.http']).run });
   fs.writeFileSync(path.join(f.env.PLANGRAPH_MANAGED_DIR, 'plangraph-allowed-sites.json'), JSON.stringify({ sites: ['github:example/widgets'] }));
   await run(f.ctx);

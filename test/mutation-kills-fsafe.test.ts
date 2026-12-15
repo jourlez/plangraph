@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import { IS_WINDOWS, NO_POSIX } from './helpers/posix-mode.ts';
 import os from 'node:os';
 import path from 'node:path';
+import { relPosix } from '../lib/relpath.ts';
 import { assertInside, resolveBrainDir, writeAtomicSafe } from '../lib/fsafe.ts';
 
 const root0 = typeof process.getuid === 'function' && process.getuid() === 0, posix = process.platform !== 'win32';
@@ -53,7 +54,7 @@ test('resolveBrainDir: a symlink escape is reported with the plangraph-directory
 
 test('assertInside: excerpt of 80 characters, ENOTDIR ends the walk, a symlink into a file is dangling', () => {
   const root = tmp(), out = tmp();
-  const rel = path.relative(root, path.join(out, 'z'.repeat(120)));
+  const rel = relPosix(root, path.join(out, 'z'.repeat(120)));
   fails(() => assertInside(root, path.join(out, 'z'.repeat(120))), 'OUTSIDE_REPO', `path is outside the repository: ${rel.slice(0, 80)}`);
   fs.writeFileSync(path.join(root, 'file'), 'x');
   assert.equal(assertInside(root, path.join(root, 'file', 'sub')), path.join(root, 'file', 'sub'));

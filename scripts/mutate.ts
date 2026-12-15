@@ -124,7 +124,7 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ["lib/store2/txn.ts", "if (journal) rollForward(root, dir, journal);\n    else fs.rmSync", "if (!journal) rollForward(root, dir, journal as unknown as Journal);\n    else fs.rmSync", ["test/store2-txn.test.ts"]],
   ["lib/store2/txn.ts", "if (!fs.existsSync(staged)) return;", "", ["test/store2-txn.test.ts"]],
   ["lib/store2/txn.ts", "parts[0] === TXN) throw", "false) throw", ["test/store2-txn.test.ts"]],
-  ["lib/store2/txn.ts", "catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }", "catch (e) { throw e; }", ["test/store2-txn.test.ts"]],
+  ["lib/store2/txn.ts", "catch (e) { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 }); throw e; }", "catch (e) { throw e; }", ["test/store2-txn.test.ts"]],
   // storage-integrity review: journal validation, damaged-file refusal, strict event time, delta writes, identity
   ["lib/store2/txn.ts", " || (j as Journal).id !== id", "", ["test/store2-security.test.ts"]],
   ["lib/store2/txn.ts", "typeof stage === 'string' && STAGE.test(stage))", "typeof stage === 'string')", ["test/store2-security.test.ts"]],

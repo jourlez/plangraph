@@ -365,7 +365,8 @@ test('probe alias-resolved', async () => {
 test('probe alias-missing-ticket', async () => { assert.deepEqual(await probe('alias-missing-ticket'), { check: 'same', ticket: 'same' }); });
 test('probe alias-missing-pull', async () => {
   const r = await probe('alias-missing-pull') as { code: number; err: string[] };
-  assert.equal(r.code, 3); assert.deepEqual(r.err, ['error: jira.tenant names alias work, which is not defined in <cfg>/jira-sites.json; add it under "aliases" (docs/JIRA.md, Keep the tenant out of the repository, portably)']);
+  assert.equal(r.code, 3); r.err = r.err.map((l) => l.replace(/\\/g, '/')); // the registry path is printed natively: `<cfg>\\jira-sites.json` on Windows
+  assert.deepEqual(r.err, ['error: jira.tenant names alias work, which is not defined in <cfg>/jira-sites.json; add it under "aliases" (docs/JIRA.md, Keep the tenant out of the repository, portably)']);
 });
 test('probe alias-proto', async () => {
   const r = await probe('alias-proto') as { codes: Record<string, number>; messages: string[] };

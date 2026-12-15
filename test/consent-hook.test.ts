@@ -26,7 +26,7 @@ const bash = (command: string, mode: string | typeof NO_MODE = 'default', cwd = 
   JSON.stringify({ session_id: 's', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd, ...(mode === NO_MODE ? {} : { permission_mode: mode }) });
 type Out = { hookSpecificOutput?: { hookEventName: string; permissionDecision: string; permissionDecisionReason: string } };
 const decide = (stdin: string): Out => JSON.parse(consentHook(stdin, env)) as Out;
-const decision = (o: Out) => { assert.equal(o.hookSpecificOutput?.hookEventName, 'PreToolUse'); return o.hookSpecificOutput?.permissionDecision; };
+const decision = (o: Out) => { assert.equal(o.hookSpecificOutput?.hookEventName, 'PreToolUse', JSON.stringify(o).slice(0, 400)); return o.hookSpecificOutput?.permissionDecision; };
 /** The answer for a command the hook cannot attach its token to but that names the plangraph program: a denial that says so (src/commands/consent.ts; test/consent-unattachable.test.ts pins which shapes). */
 const notAsked = (o: Out): boolean => decision(o) === 'deny' && /^Denied, not asked: /.test(o.hookSpecificOutput?.permissionDecisionReason ?? '');
 

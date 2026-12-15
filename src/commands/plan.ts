@@ -280,6 +280,7 @@ async function exportText(ctx: Ctx, args: Args<{ 'dry-run'?: boolean }>): Promis
 async function build(ctx: Ctx): Promise<number> {
   ctx.config(); // config.json is not an index source, but a bad one is refused here exactly as by every reader (exit 2)
   const noCache = !fs.existsSync(path.join(ctx.dir, 'cache')); // checked before the build: a fresh clone has the committed graph only
+  ctx.release?.(); // Windows: no rename over an index this run still holds open
   const r = buildIndex(ctx);
   // `evidence rows` counts the evidence table, which is what `ticket` lists (reviewer verdicts). The refs of `flow done --evidence` live in flow events, not in the index (events are not an index source), so they are added in brackets, read as the flow commands do.
   const flowEvidence = (await import('../../lib/store2/batches.ts')).readEvents(ctx.dir).reduce((n, e) => n + (Array.isArray(e.evidence) ? e.evidence.length : 0), 0); // the event rows loadFlow reads (lib/extras.ts), without loading the model: a build stays a build
