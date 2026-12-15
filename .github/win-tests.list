@@ -1,1 +1,4 @@
-rerun shards 3 and 4, per file, continuing after a failure
+test/surface-commands.test.ts
+test/hardening-fuzz-1.0.test.ts
+test/store2-nodes.test.ts
+test/sync-fetch-graph.test.ts

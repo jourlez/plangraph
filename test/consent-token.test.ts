@@ -242,7 +242,7 @@ test('end to end: the hook mints and attaches a token, the rewritten command tru
   assert.equal(isTrusted('jira:e2e.example', env), true);
 });
 
-test('a token directory that cannot be written says so, not "unknown or already used"', { skip: process.getuid?.() === 0 }, () => {
+test('a token directory that cannot be written says so, not "unknown or already used"', { skip: NO_POSIX || process.getuid?.() === 0 }, () => {
   const env = envOf();
   const t = mintConsentToken(env);
   const dir = consentDir(env);
@@ -255,7 +255,7 @@ test('a token directory that cannot be written says so, not "unknown or already 
   } finally { fs.chmodSync(dir, 0o700); }
 });
 
-test('the unwritable-directory reason tells a first-time owner how to get out: own terminal, full binary path, restart after exclusion', { skip: process.getuid?.() === 0 }, () => {
+test('the unwritable-directory reason tells a first-time owner how to get out: own terminal, full binary path, restart after exclusion', { skip: NO_POSIX || process.getuid?.() === 0 }, () => {
   const env = envOf();
   const t = mintConsentToken(env);
   const dir = consentDir(env);

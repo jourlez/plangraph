@@ -68,7 +68,7 @@ test('openNoFollow: a plain file opens on both platforms, a missing one is ENOEN
 test('openNoFollow: a link is ELOOP on both platforms (O_NOFOLLOW on POSIX, an lstat refusal modelled for Windows)', () => {
   const d = dirOf(), real = path.join(d, 'real'), link = path.join(d, 'link');
   fs.writeFileSync(real, 'x'); fs.symlinkSync(real, link);
-  for (const platform of ['linux', 'win32'] as const) assert.throws(() => openNoFollow(link, fs.constants.O_RDONLY, undefined, fs, platform), { code: 'ELOOP' }, platform);
+  for (const platform of (process.platform === 'win32' ? ['win32'] : ['linux', 'win32']) as Array<'linux' | 'win32'>) assert.throws(() => openNoFollow(link, fs.constants.O_RDONLY, undefined, fs, platform), { code: 'ELOOP' }, platform);
   fs.symlinkSync(path.join(d, 'nowhere'), path.join(d, 'dangling'));
   assert.throws(() => openNoFollow(path.join(d, 'dangling'), fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600, fs, 'win32'), { code: 'ELOOP' });
 });

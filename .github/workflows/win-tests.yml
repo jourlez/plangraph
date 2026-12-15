@@ -1,5 +1,5 @@
 name: win-tests
-# TEMPORARY: times and runs the test files of one Windows shard one at a time, for a fast loop while the Windows port is finished. Removed before merge.
+# TEMPORARY: runs the test files named in .github/win-tests.list one at a time on Windows with their output shown, for a fast loop while the Windows port is finished. Removed before merge.
 on:
   push:
     paths: ['.github/win-tests.list']
@@ -8,23 +8,20 @@ permissions:
 jobs:
   win:
     runs-on: windows-latest
-    timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [3, 4]
+    timeout-minutes: 40
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '26' }
       - run: npm ci --ignore-scripts --no-fund
-      - name: each file of the shard on its own, with its time
+      - name: each listed file on its own
         run: |
           set +e
-          for f in $(node scripts/ci-tests.ts windows --shard ${{ matrix.shard }}/8); do
+          for f in $(cat .github/win-tests.list); do
+            echo "::group::$f"
             s=$(date +%s)
-            timeout 420 node --test --test-timeout=300000 --import ./test/helpers/win-rm.ts "$f" > "out.txt" 2>&1; rc=$?
-            echo "FILE $f rc=$rc $(( $(date +%s) - s ))s"
-            if [ $rc -ne 0 ]; then grep -a "^✖\|Error\|not ok" out.txt | head -6 | cut -c1-220; fi
+            timeout 200 node --test --test-timeout=60000 --import ./test/helpers/win-rm.ts "$f" < /dev/null 2>&1 | sed 's/^/  | /' | cut -c1-260
+            echo "FILE $f $(( $(date +%s) - s ))s"
+            echo "::endgroup::"
           done
