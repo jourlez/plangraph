@@ -1,5 +1,5 @@
 // Preload for the Windows test job (`node --test --import ./test/helpers/win-rm.ts`). git leaves read-only object files and Windows will not delete a read-only file,
-// so a test's `fs.rmSync(dir, { recursive: true })` of a repository fails with EPERM. This clears the read-only attribute below the path and tries once more.
+// so a test's `fs.rmSync(dir, { recursive: true })` of a repository fails with EPERM. It also fails while a test still holds an index handle open. This clears the read-only attribute, runs the garbage collector (the job passes --expose-gc, which closes a leaked handle) and tries once more.
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
@@ -18,7 +18,9 @@ if (process.platform === 'win32') {
     try { real(p, o); } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
       if (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') throw e;
-      writable(String(p)); real(p, o);
+      writable(String(p));
+      (globalThis as { gc?: () => void }).gc?.(); // a test that left an index handle to the collector: the collection closes it
+      real(p, o);
     }
   }) as typeof fs.rmSync;
   syncBuiltinESMExports();

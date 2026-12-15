@@ -173,7 +173,7 @@ function problems(text: string, where: string): string[] {
   const out: string[] = [];
   const bad = CONTROL.exec(text);
   if (bad) out.push(`${where}: raw control character U+${bad[0].charCodeAt(0).toString(16).padStart(4, '0')} near ${JSON.stringify(text.slice(Math.max(0, bad.index - 30), bad.index + 10))}`);
-  const generated = /^"docs" "export"| -> docs\//.test(where);
+  const generated = /^"docs" "export"| -> docs[\\/]/.test(where);
   if (guard(ours(text, generated)) !== ours(text, generated)) out.push(`${where}: a fence tag that is not one of ours (guardOutput changes the text)`);
   const lines = text.split('\n'); let free = -1;
   for (let i = 0; i < lines.length; i++) {

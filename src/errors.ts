@@ -43,7 +43,8 @@ export class PlangraphError extends Error {
 
 // A plan or cache path that is not what it must be (a FIFO or a directory where a file belongs, a file where a directory belongs) is a data error with its own message, never an internal error.
 const DATA_FS = new Set(['NOT_A_FILE', 'SWAPPED', 'ENOTDIR', 'EISDIR', 'ELOOP']);
-const isDataFs = (e: unknown): boolean => e instanceof Error && DATA_FS.has((e as { code?: unknown }).code as string);
+// POSIX answers ENOTDIR when a file stands where a directory is needed below a path; Windows answers EEXIST from the mkdir of that same path. Both mean a file where a directory belongs.
+const isDataFs = (e: unknown): boolean => e instanceof Error && (DATA_FS.has((e as { code?: unknown }).code as string) || ((e as { code?: unknown }).code === 'EEXIST' && (e as { syscall?: unknown }).syscall === 'mkdir'));
 
 /** Exit code for anything a command may throw. Parse and format errors of the data are 2; anything unexpected is 5. */
 export function exitCodeOf(e: unknown): number {
