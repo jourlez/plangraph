@@ -4,6 +4,14 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [2.16.1] - 2026-12-15
+
+2.16.0 was tagged but its release workflow did not publish: the full Windows suite that gates a release failed on one run, and the release job needs it, so nothing was published for 2.16.0 (the gate worked as designed), and the repository does not allow a tag to be moved. 2.16.1 carries the fix and everything 2.16.0 listed.
+
+### Fixed
+
+- On Windows, eight commands writing at once could fail with `EPERM` from `readlink` on the lock file: a lock another process holds open refuses `readlink` with a sharing violation, which was read as an error and not as a live lock. The check that refuses a link at the lock path now treats `EPERM`, `EBUSY` and `EACCES` as no link (`lockPathIsLink` in `lib/store.ts`); the create that follows reports a held lock as before.
+
 ## [2.16.0] - 2026-12-15
 
 ### Added

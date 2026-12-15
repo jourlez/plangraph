@@ -85,3 +85,13 @@ test('openNoFollow: on Windows a file swapped for another between the lstat and 
   const bad = { ...fs, fstatSync: () => { throw Object.assign(new Error('x'), { code: 'EIO' }); }, closeSync: (fd: number) => { closed.push(fd); fs.closeSync(fd); } } as unknown as typeof fs;
   assert.throws(() => openNoFollow(f, fs.constants.O_RDONLY, undefined, bad, 'win32'), { code: 'EIO' });
 });
+
+test('lockPathIsLink: a link is a link; nothing, a plain file and a lock another process holds open (a sharing violation) are not; other errors are thrown', async () => {
+  const { lockPathIsLink } = await import('../lib/store.ts');
+  const code = (c: string) => () => { throw Object.assign(new Error(c), { code: c }); };
+  assert.equal(lockPathIsLink('x', () => 'target'), true);
+  for (const c of ['ENOENT', 'EINVAL', 'EPERM', 'EBUSY', 'EACCES']) assert.equal(lockPathIsLink('x', code(c)), false, c);
+  assert.throws(() => lockPathIsLink('x', code('EIO')), { code: 'EIO' });
+  const d = dirOf(), f = path.join(d, 'lock'); fs.writeFileSync(f, 'x');
+  assert.equal(lockPathIsLink(f), false); assert.equal(lockPathIsLink(path.join(d, 'none')), false);
+});

@@ -172,13 +172,25 @@ function stealStale(lockPath: string, staleMs: number, onStealDecision?: () => v
     return false; // a live owner was put back: the caller waits and retries
   } finally { fs.closeSync(gfd); fs.rmSync(guard, { force: true }); }
 }
+/**
+ * Whether a link stands at the lock path (Windows only: there CREATE_NEW can follow a link where POSIX O_EXCL never does, so a link is refused by name before the create).
+ * readlink answers only for a link: ENOENT (nothing there) and EINVAL (a file) mean no link. A lock another process holds open is refused to readlink with EPERM, EBUSY or
+ * EACCES (a sharing violation): that is the normal live lock, not a link, and the create that follows reports EEXIST. Any other error is thrown.
+ */
+export function lockPathIsLink(lockPath: string, readlink: (p: string) => string = fs.readlinkSync): boolean {
+  try { readlink(lockPath); return true; } catch (e) {
+    const code = (e as Coded).code;
+    if (code === 'ENOENT' || code === 'EINVAL' || code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') return false;
+    throw e;
+  }
+}
 /** Take the lock; the returned object releases it on dispose (`using lock = acquireLock(p)`), only if the token is still ours. */
 export interface LockOptions { retries?: number; waitMs?: number; staleMs?: number; onStealDecision?: () => void }
 export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30000, onStealDecision }: LockOptions = {}): Disposable {
   const token = crypto.randomBytes(12).toString('hex');
   for (let i = 0; ; i++) {
     // POSIX O_EXCL never follows a link at the path; Windows CREATE_NEW can, so a link there is refused by name before the create
-    if (process.platform === 'win32') { try { fs.readlinkSync(lockPath); throw Object.assign(new Error(`lock path is a symlink: ${path.basename(lockPath)}`), { code: 'SYMLINK' }); } catch (e) { if ((e as Coded).code !== 'ENOENT' && (e as Coded).code !== 'EINVAL') throw e; } } // readlink answers only for a link: EINVAL for anything else
+    if (process.platform === 'win32' && lockPathIsLink(lockPath)) throw Object.assign(new Error(`lock path is a symlink: ${path.basename(lockPath)}`), { code: 'SYMLINK' });
     try { const fd = fs.openSync(lockPath, 'wx'); fs.writeSync(fd, JSON.stringify({ pid: process.pid, token })); fs.closeSync(fd); break; }
     catch (e) {
       if ((e as Coded).code !== 'EEXIST') throw e; // whatever was thrown: its fields are read as before
