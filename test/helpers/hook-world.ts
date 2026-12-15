@@ -41,7 +41,7 @@ export async function run(cwd: string, argv: string[], opts: { stdin?: string; t
   const io = { out: (s: string) => out.push(...String(s).split('\n')), err: (s: string) => err.push(s), raw: (s: string) => out.push(...String(s).split('\n')) };
   const env = { PATH: process.env.PATH, HOME: cwd, XDG_CONFIG_HOME: path.join(path.dirname(cwd), '.pg-config'), CLAUDE_PLUGIN_DATA: path.join(path.dirname(cwd), '.pg-data'), LC_ALL: 'C', TZ: 'UTC', SOURCE_DATE_EPOCH: '1795305600', PLANGRAPH_PROMPT_HOOK: 'on', PLANGRAPH_CARD: 'on', ...GIT_ENV, ...(opts.env ?? {}) };
   const wrap = (o: Parameters<typeof makeContext>[0]) => {
-    const c = makeContext({ ...o, ...(opts.stdin !== undefined ? { stdin: { isTTY: false, read: () => opts.stdin as string } } : opts.tty ? { stdin: { isTTY: true, read: () => '' } } : {}) }); // tty: a terminal on stdin (the consent gate of setup trust)
+    const c = makeContext({ ...o, ...(opts.stdin !== undefined ? { stdin: { isTTY: false, read: () => opts.stdin as string } } : opts.tty ? { stdin: { isTTY: true, read: () => '' } } : { stdin: { isTTY: false, read: () => '' } }) }); // tty: a terminal on stdin (the consent gate of setup trust)
     return (opts.deps ? Object.assign(Object.create(Object.getPrototypeOf(c)), c, { refreshDeps: opts.deps }) : c) as typeof c;
   };
   let code: number | string;

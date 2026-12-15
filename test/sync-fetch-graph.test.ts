@@ -24,8 +24,8 @@ import { commands as takeoverCmds } from '../src/commands/takeover.ts';
 import type { CommandMap } from '../src/registry.ts';
 import type { Runner } from '../lib/fetch/gh.ts';
 
-const bases: string[] = [];
-after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
+const bases: string[] = [], open: Array<{ release?: () => void }> = [];
+after(() => { for (const c of open) c.release?.(); for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); }); // Windows cannot remove an index file a context still holds open
 const fx = (n: string): string => fs.readFileSync(new URL(`./fixtures/fetch/${n}`, import.meta.url), 'utf8');
 const PLAN = [
   '# Two Task Plan', '', '**Goal:** Two tasks.', '', '---', '',
@@ -49,6 +49,7 @@ function project() {
   const out: string[] = [], data: unknown[] = [];
   const fetchDeps = { github: () => runner, atlassian: { tenant: () => 'cloud-1234', runner: async () => runner } };
   const ctx = { ...makeContext({ cwd: root, env, now: () => new Date('2026-11-26T00:00:00Z'), io: { out: (l: string) => out.push(l), err: () => {}, data: (d: unknown) => data.push(d), outBlock: (l: string[]) => out.push(...l) } as never }), fetchDeps } as never;
+  open.push(ctx);
   const call = async (cmds: CommandMap, name: string, positionals: string[] = [], values: object = {}, want = 0): Promise<string[]> => {
     out.length = 0; data.length = 0;
     const code = await (cmds[name] as unknown as { run: (c: never, a: never) => number | Promise<number> }).run(ctx, { values, positionals } as never);

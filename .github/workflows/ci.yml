@@ -234,7 +234,7 @@ jobs:
       - name: smoke on macOS (the real binary on BSD userland; the full suite runs weekly in the macos job)
         run: npm run smoke
   windows:
-    name: windows tests (shard ${{ matrix.shard }}/8, node 26)
+    name: windows tests (shard ${{ matrix.shard }}/10, node 26)
     # Windows is a supported platform (the owner's company runs only Windows): the portable group runs there on every pull request and push.
     # Windows minutes cost 2x Linux, which is why it is sharded like macOS and runs one Node version.
     runs-on: windows-latest
@@ -245,7 +245,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -259,7 +259,7 @@ jobs:
         run: npm ci --ignore-scripts --no-fund
       - name: portable test group, one shard (the portable group minus the POSIX-only files listed in scripts/ci-tests.ts)
         run: |
-          files=$(node scripts/ci-tests.ts windows --shard ${{ matrix.shard }}/8)
+          files=$(node scripts/ci-tests.ts windows --shard ${{ matrix.shard }}/10)
           test -n "$files"
           # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
           # --test-timeout: a test that hangs (a child process waiting for input) fails and is named in the log, instead of the job being cancelled at its time limit with no output
