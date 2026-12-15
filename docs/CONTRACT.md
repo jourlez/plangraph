@@ -329,5 +329,5 @@ example `.plangraph` itself, or a directory above it inside the repository) swap
 detected for reads, and for writes it is detected only when it is the target's own parent directory (the device and inode check; no
 descriptor of that directory is held, so a directory deleted and recreated on the same filesystem can get its inode number back). To use
 it, a local attacker needs write access to a directory on that path inside your repository and to win a race of a few system calls while a
-plangraph command runs; with that access they can usually edit the data files directly anyway. On Windows there is no `O_NOFOLLOW`: the device
-and inode comparisons are the guard there (not tested on Windows), and creating symlinks needs a privilege. The data directory of the
+plangraph command runs; with that access they can usually edit the data files directly anyway. On Windows there is no `O_NOFOLLOW`: a link is refused with an `lstat` check before the open and the opened handle
+must be the file that check saw (`openNoFollow` and `sameFile` in `lib/platform-fs.ts`; the NTFS file index is the identity, because Node reports a device and a change time that can differ between a path stat and a handle stat), and creating symlinks needs a privilege. The data directory of the

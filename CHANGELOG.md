@@ -4,6 +4,23 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- Windows is a supported platform. CI runs the portable test files on `windows-latest` (Node 26, ten shards) on every push and pull request. `bin\plangraph.cmd` and `bin\plangraph-solve-run.cmd` start the CLI and the solver without a POSIX shell. The Jira credential is also read from the Windows Credential Manager (`PasswordVault`, through `powershell.exe`). An organisation allowlist of fetch sites is read on Windows from `%ProgramFiles%\ClaudeCode` only.
+- `lib/platform-fs.ts` holds the file rules that differ by platform: `renameReplaceSync` (a rename over a file that antivirus or an indexer holds open is retried), `sameFile` (the file identity: dev, inode and change time on POSIX, the NTFS file index on Windows) and `openNoFollow` (an `lstat` refusal and an identity check where there is no `O_NOFOLLOW`). `lib/relpath.ts` gives paths in messages with `/` on every platform.
+
+### Changed
+
+- CI: the full macOS suite (3 shards) runs weekly and on demand, and one `macos-smoke` job runs on every push; the compatibility matrix runs Node 26.0.0 only; the mutation job skips pull requests that only change documents; the release workflow waits (up to 25 minutes) for the CI run of the tagged commit before it starts its own.
+
+### Fixed
+
+- On Windows the index recorded the 64-bit file index of every source file in a column SQLite cannot hand back past 2^53, so no incremental build could read the previous index and every build was a full one. It keeps the low 52 bits.
+- On Windows a command closes its read handle on the index before the index is rebuilt over it (a rename over an open file fails there), and a file where a directory belongs (`EEXIST` from `mkdir`) is a data error like `ENOTDIR` on POSIX.
+- On Windows the census confined paths with a `/` prefix against paths the file system spells with `\`, so every file was reported as escaping the repository; graph and portfolio directories accept absolute `C:\` paths; git's `C:/x` repository root is turned into a native path.
+- The trust file, the Jira registry, the lock, the census, the hardening files and the auto-refresh read no longer follow a link on Windows.
+- The Python solver compares the file identity like the TypeScript side on Windows.
+
 ## [2.15.1] - 2026-12-14
 
 ### Changed

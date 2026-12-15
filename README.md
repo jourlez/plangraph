@@ -58,7 +58,7 @@ What it deliberately does not do (decision record: [docs/REUSE.md](docs/REUSE.md
 
 ## Requirements
 
-**Supported platforms: macOS and Linux.** Windows is not supported (there is no `O_NOFOLLOW` there, and nothing was run on it). Verified means the suite and the real binary ran on macOS and on Linux; on Windows no command of plangraph was ever run. Use WSL at your own risk; it is untested. The Claude Code hooks of the plugin run `node` directly, not a shell script. The optional git hook scripts that `plangraph setup githooks` writes are three-line POSIX `sh` wrappers.
+**Supported platforms: macOS, Linux and Windows.** On Windows plangraph needs Git for Windows (git on the `PATH`; its `sh` runs the optional git hook scripts) and the same Node as elsewhere; the `bin\plangraph.cmd` and `bin\plangraph-solve-run.cmd` launchers start the CLI and the solver without a POSIX shell. Windows has no `O_NOFOLLOW` and no mode bits, so the file layer refuses a link with an `lstat` check before the open and compares the identity of the opened handle with it (the NTFS file index), and trust files rely on the ACL of your user profile; `docs/CONTRACT.md` says what is checked where. The Jira credential comes from the environment or from the Windows Credential Manager (`PasswordVault`, read through `powershell.exe`). An organisation allowlist of fetch sites is read from `%ProgramFiles%\ClaudeCode\plangraph-allowed-sites.json` only: a standard user cannot write there, and Node cannot read an ACL, so a file anywhere else is ignored. Verified means the suite and the real binary ran on macOS, on Linux and on Windows (`windows-latest`, Node 26) in CI. The Claude Code hooks of the plugin run `node` directly, not a shell script. The optional git hook scripts that `plangraph setup githooks` writes are three-line POSIX `sh` wrappers (Git for Windows runs them with its own `sh`). A few tests that need POSIX file modes, FIFOs or shell shims are skipped on Windows, each with its reason in the test; WSL is not needed. Not verified: ReFS, FAT and network drives.
 
 > **Which Node, how to get it.** Node.js 26.0 or newer (the floor; the index uses the built-in `node:sqlite`, which is still a release candidate in Node 26, so the floor is the one major this plugin is tested on, not a technical limit: the sources only need type stripping, stable since Node 24.12). Check with `node --version`. If it is older, install a current one with nvm (`nvm install 26`) or fnm (`fnm install 26`). The repository's `.node-version` file holds the Node major that development and CI use; `fnm use` reads it, and with nvm you pass the number yourself (`nvm use 26`).
 
@@ -714,7 +714,7 @@ What is defended, each covered by tests:
 - The swap check on reads relies on the change time for a file created after the original was deleted; a file created within the filesystem's timestamp granularity of the original's last change is not caught.
 - Files you name on the command line (`--jira`, `--keys-file`, input JSON) still follow symlinks.
 - The solver's first run downloads pinned, hash-verified packages; the packages themselves are not audited here.
-- Windows is not supported: there is no `O_NOFOLLOW` there.
+- Windows: no `O_NOFOLLOW` and no mode bits; the guards are an `lstat` refusal and an identity check of the opened handle (the NTFS file index). Network drives, ReFS and FAT are not verified.
 
 **Reporting a vulnerability.** Use GitHub private vulnerability reporting (enabled): the repository's Security tab, then Report a vulnerability. Do not put exploit details in a public issue. See [SECURITY.md](SECURITY.md).
 
@@ -733,14 +733,14 @@ What is defended, each covered by tests:
 - **Mutation testing.** `npm run mutate` runs hand-written mutants of known past defects; every one must be killed, on every push. `npm run mutate:all` generates every mutant of `lib/`, `src/` and `mcp/` (a long run); `npm run mutate:smoke` runs a seeded sample weekly as an informational job.
 - **Coverage floors.** The CI unit job enforces line, branch and function coverage floors on `lib/` and `src/`; the values live in `.github/workflows/ci.yml` and are raised, never lowered.
 - **Static checks.** `npm run typecheck` runs `tsc --noEmit` twice and fails on any error: `tsconfig.json` checks every `.ts` file except `test/types-fixtures` (only `test/types.test.ts` checks those) with `strict`, `noImplicitAny` and `exactOptionalPropertyTypes`, keeps `allowJs` and `checkJs` on so the plain-JavaScript `src/floor.js` Node-version guard is type-checked through JSDoc, and `tsconfig.prod.json` adds `noUncheckedIndexedAccess` for `lib/`, `src/` and `mcp/`. `noPropertyAccessFromIndexSignature` is not adopted: it only changes how index-signature reads are spelled (`env['NAME']` instead of `env.NAME`) and adds no safety beyond `noUncheckedIndexedAccess`. `npm run lint:check` runs Biome (`biome check`, formatter and import assist off). `claude plugin validate .` passes on Claude Code 2.1.329.
-- **CI layout.** Parallel jobs: `unit` (with coverage), `slow` (solver, evals, smoke), `static` (typecheck, lint, plugin layout), `macos-smoke` (one job; the full macOS suite, 3 shards, runs weekly and on demand), `windows` (three shards), `mutation` and `gitleaks`. A green run takes about 20 minutes of wall time.
+- **CI layout.** Parallel jobs: `unit` (with coverage), `slow` (solver, evals, smoke), `static` (typecheck, lint, plugin layout), `macos-smoke` (one job; the full macOS suite, 3 shards, runs weekly and on demand), `windows` (ten shards, a full gated platform: every portable test file except the few that need POSIX modes, FIFOs or shell shims), `mutation` and `gitleaks`. A green run takes about 15 to 20 minutes of wall time.
 - **Token budget.** `npm run bench` regenerates [docs/TOKENS.md](docs/TOKENS.md) and fails if any answer is wrong; a test fails when the committed table drifts.
 
 What is verified live, and what only against fixtures:
 
 | Area | Status |
 |---|---|
-| CLI, hook command, solver | tested on synthetic data, on Linux and macOS in CI |
+| CLI, hook command, solver | tested on synthetic data, on Linux, macOS (a smoke job per push, the full suite weekly) and Windows in CI |
 | Plugin install from GitHub and from a local path, configure, update, uninstall (`claude plugin` CLI) | run on Claude Code 2.1.329 in an isolated configuration |
 | Interactive `/plugin` menu | not exercised for this README |
 | Plugin loaded in live sessions (skills, card, `plangraph` on PATH) | not run in a live session |
@@ -750,7 +750,7 @@ What is verified live, and what only against fixtures:
 | superpowers, OpenWolf | fixtures from release sources; no live run |
 | Atlassian, Slack, Docs, Artifact, Meetings connectors | skill text and routing tests only |
 | Jira token client (`ingest jira pull`, `ingest jira text`) | tests against a local mock server only |
-| Claude Code releases newer than 2.1.329, Windows | not tested |
+| Claude Code releases newer than 2.1.329 | not tested |
 
 ## Troubleshooting
 
@@ -765,7 +765,7 @@ What is verified live, and what only against fixtures:
 | `plangraph-solve-run` exits 3 | no uv and no usable Python 3.10 to 3.14 | install uv (recommended), or a Python 3.10 to 3.14 |
 | `MODEL_INVALID: every ticket needs an sp` | a ticket without story points (for example the epic ticket `ingest plan` creates for a plan) | give every ticket an `sp` value (`0` is allowed) |
 | `error: graph directory is outside the repository` | `--dir`, `PLANGRAPH_DIR` or `.plangraphrc` names an absolute or escaping path | use a relative path inside the repository |
-| Errors on Windows | not supported (no `O_NOFOLLOW`; nothing was run there) | use macOS or Linux (WSL is untested) |
+| Errors on Windows | supported; Git for Windows must be installed and on the `PATH` | run `git --version` and `plangraph setup doctor` in a terminal; the optional git hooks need the `sh` of Git for Windows |
 
 ## FAQ
 
@@ -796,7 +796,7 @@ What was verified, and how, is in [docs/LAUNCH.md](docs/LAUNCH.md). The honest s
 - `ingest trace` reads plan-level coverage tables (a table outside the task bodies, under a heading about coverage, traceability, criteria or tasks, whose header row names a task column such as `Tasks` and a criteria column such as `Criterion`, `CA` or `Spec item`: each criteria cell is read with its task column, and a number under any other column, such as `Priority`, is never a task; a row whose first cell is a spec word qualifies its refs) and reports a row it cannot read as `TABLE_ROW`, never guessing; a row that tags refs with a spec letter (`R CA82; S CA59`) is reported, not linked. A plan that names several specs labels a bare ref only by a word that leads its `;` segment (rule R-b1), a spec word in parentheses after the refs, or a spec file stem right before the ref, each naming exactly one spec; other prose stays `AMBIGUOUS`. A qualified ref (`stem:CA12`) always resolves. Without `-v`, `ingest trace` prints at most 10 problem lines per type with a `... N more TYPE` line; `-v` prints all. Details in [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 - Not validated on a real project end to end.
-- Claude Code releases after 2.1.329 and the interactive `/plugin` menu flow are not tested; Windows is not supported.
+- Claude Code releases after 2.1.329 and the interactive `/plugin` menu flow are not tested.
 - Solver: an inactive person who owns a started open ticket makes the model infeasible; reactivate the person or reassign the ticket before the re-solve (deferred).
 - `check --impact` does not run a git `filter.*.clean` filter on the files it fingerprints, so a repository that uses one can show a difference that is not real (deferred).
 - Re-adding a dropped task through `ingest plan` is not supported; a dropped ticket stays dropped until `record drop --undo` (deferred).
