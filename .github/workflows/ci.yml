@@ -263,7 +263,8 @@ jobs:
           test -n "$files"
           # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
           # --test-timeout: a test that hangs (a child process waiting for input) fails and is named in the log, instead of the job being cancelled at its time limit with no output
-          node --test --test-timeout=300000 $files
+          # --import: test/helpers/win-rm.ts lets a test remove a git repository (read-only object files) on Windows
+          node --test --test-timeout=300000 --import ./test/helpers/win-rm.ts $files
       - name: smoke on Windows
         if: matrix.shard == 1
         run: npm run smoke

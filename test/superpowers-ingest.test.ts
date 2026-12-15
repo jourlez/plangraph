@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { relPosix } from '../lib/relpath.ts';
 import crypto from 'node:crypto';
 import { spawnSync, execFileSync } from 'node:child_process';
 
@@ -221,7 +222,7 @@ test('findLedgers: 7.x per-plan layout, worktree roots, and the flat 6.1.1 layou
   put(root, '.superpowers/sdd/progress.md', `# progress for ${PLAN_REL}\n` + fx('negative/8-flat-ledger.md'));
   put(wt, '.superpowers/sdd/progress.md', fx('negative/3-foreign-ledger.md'));
   const warnings: string[] = [];
-  const got = findLedgers(root, { planSlug: SLUG, planPath: PLAN_REL, worktrees: [wt], warnings }).map((x) => [path.relative(x.root, x.path), x.layout, x.root === wt ? 'wt' : 'root']);
+  const got = findLedgers(root, { planSlug: SLUG, planPath: PLAN_REL, worktrees: [wt], warnings }).map((x) => [relPosix(x.root, x.path), x.layout, x.root === wt ? 'wt' : 'root']);
   assert.deepEqual(got, [
     [`.superpowers/sdd/${SLUG}/progress.md`, 'per-plan', 'root'],
     [`.superpowers/sdd/${SLUG}-main/progress.md`, 'per-plan', 'wt'],

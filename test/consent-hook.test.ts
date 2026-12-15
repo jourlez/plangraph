@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { consentHook } from '../src/commands/consent.ts';
 import { spawnSync } from 'node:child_process';
 import { run, cleanup, tmp } from './helpers/hook-world.ts';
-import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUB_VARS, SUSPECT_CD, deepLink } from './helpers/consent-shapes.ts';
+import { bashPath, EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUB_VARS, SUSPECT_CD, deepLink } from './helpers/consent-shapes.ts';
 
 after(cleanup);
 const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-hook-')));
@@ -80,7 +80,7 @@ test('a Write into the trust directory is denied in every mode', () => {
   assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /[\\/]work[\\/]r/);
   assert.equal(decision(decide(w('dontAsk'))), 'deny');
   assert.equal(decision(decide(w())), 'deny');
-  assert.equal(decision(decide(bash(`echo x > ${path.join(home, 'cfg', 'jira-sites.json')}`))), 'ask', 'shell redirection');
+  assert.equal(decision(decide(bash(`echo x > ${bashPath(path.join(home, 'cfg', 'jira-sites.json'))}`))), 'ask', 'shell redirection');
 });
 
 test('ordinary tool calls get an empty object, in every mode', () => {

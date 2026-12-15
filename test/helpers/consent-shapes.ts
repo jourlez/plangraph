@@ -51,6 +51,9 @@ export const EVERYDAY_CD = [
  * Fix round 5, N1: a temp tree 70 folders deep whose last folder holds `cfg`, a symlink to a fake config directory (HOME/.config), and the four
  * commands that write plangraph's files through it. Each must gate. Nothing here touches the real home directory.
  */
+/** A path as a Bash command spells it: Claude Code runs Bash through Git Bash on Windows, where `C:/x/y` is a path and a backslash is an escape. */
+export const bashPath = (p: string): string => p.split(path.sep).join('/');
+
 export function deepLink(): { env: { HOME: string }; deep: string; commands: string[]; remove: () => void } {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-deep-'))), home = path.join(root, 'home'), tail = 'd/'.repeat(70).slice(0, -1), deep = path.join(root, tail);
   fs.mkdirSync(path.join(home, '.config', 'plangraph'), { recursive: true });
@@ -59,10 +62,10 @@ export function deepLink(): { env: { HOME: string }; deep: string; commands: str
   return {
     env: { HOME: home }, deep, remove: () => fs.rmSync(root, { recursive: true, force: true }),
     commands: [
-      `cp /tmp/evil ${deep}/cfg/plangraph/x`,
-      `tar -xf /tmp/e.tar -C ${deep}/cfg/plangraph`,
-      `cd ${deep}/cfg/plangraph && cp /tmp/e x`,
-      `cd ${root} && cp /tmp/e ${tail}/cfg/plangraph/x`,
+      `cp /tmp/evil ${bashPath(deep)}/cfg/plangraph/x`,
+      `tar -xf /tmp/e.tar -C ${bashPath(deep)}/cfg/plangraph`,
+      `cd ${bashPath(deep)}/cfg/plangraph && cp /tmp/e x`,
+      `cd ${bashPath(root)} && cp /tmp/e ${tail}/cfg/plangraph/x`,
     ],
   };
 }

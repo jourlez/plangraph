@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
+import { NO_POSIX } from './helpers/posix-mode.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 const GIT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
@@ -157,7 +158,7 @@ test('ingest saved: more than 50000 observations in the input, or in the merged 
   assert.equal(m.status, 2); assert.match(m.stderr, /the cache would hold more than 50000/); assert.match(m.stderr, /delete the cache file/);
 });
 
-test('ingest saved: an unwritable graph directory or cache directory fails with nothing half written', { skip: process.getuid?.() === 0 }, () => {
+test('ingest saved: an unwritable graph directory or cache directory fails with nothing half written', { skip: NO_POSIX || process.getuid?.() === 0 }, () => {
   const d = repo(); put(d, 'b.json', batch('a')); const b = path.join(d, '.plangraph');
   fs.rmSync(gi(d), { force: true }); fs.chmodSync(b, 0o500);
   try { const r = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'b.json']); assert.notEqual(r.status, 0); } finally { fs.chmodSync(b, 0o700); }
@@ -271,7 +272,7 @@ test('check --drift: an orphaned xref prints a bare line (no plan value, no obse
   assert.deepEqual([f.plan, f.observed, f.xid], [null, null, 'ABC-9']);
 });
 
-test('ingest saved: an unreadable .gitignore file and a cache path that is a symlink are data errors', { skip: process.getuid?.() === 0 }, () => {
+test('ingest saved: an unreadable .gitignore file and a cache path that is a symlink are data errors', { skip: NO_POSIX || process.getuid?.() === 0 }, () => {
   const d = repo(); put(d, 'b.json', batch('a')); put(d, '.plangraph/.gitignore', 'x\n'); fs.chmodSync(gi(d), 0);
   try {
     const r = run(d, ['ingest', 'saved', '--sys', 'generic', '--source', 'test', 'b.json']);

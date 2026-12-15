@@ -68,7 +68,7 @@ test('refresh line, last refresh wording and the activation line', async () => {
 test('live documents: none built yet, then the built count, then the stale count', async () => {
   const w = await built(), docs = async (): Promise<string> => (await lines(w.root, { HOME: tmp() })).find((l) => l.startsWith('automation: live documents')) as string;
   assert.equal(await docs(), 'automation: live documents: none built yet');
-  assert.equal((await run(w.root, ['docs', 'build'])).code, 0);
+  { const b = await run(w.root, ['docs', 'build']); assert.equal(b.code, 0, `${b.out.join('\n')}\n${b.err.join('\n')}`); }
   assert.equal(await docs(), 'automation: live documents: 11 built, 0 stale (docs build --auto rebuilds them)');
   const tdir = path.join(w.dir, 'nodes', 'ticket'), f = path.join(tdir, fs.readdirSync(tdir, { recursive: true, encoding: 'utf8' }).find((x) => x.endsWith('.pg')) as string);
   fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('summary "ticket 1"', 'summary "renamed"')); assert.equal((await run(w.root, ['maintain', 'build'])).code, 0);

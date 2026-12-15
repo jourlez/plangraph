@@ -2,6 +2,7 @@ import test, { after } from 'node:test'; import assert from 'node:assert/strict'
 import fs from 'node:fs'; import { execFileSync } from 'node:child_process'; import os from 'node:os'; import path from 'node:path';
 import { parseJsonl, readJsonl, IngestError } from '../lib/jsonl.ts'; import { validators } from '../lib/schema.ts';
 import { parseJsonlText, readRecords } from '../lib/store.ts'; import { parseItems } from '../lib/openitems.ts'; import { parseSnapshotJsonl } from '../lib/jira.ts';
+import { NO_POSIX } from './helpers/posix-mode.ts';
 /** What a failed parse throws (an IngestError), as these tests read it. */
 type Thrown = { message: string; total: number; errors: Error[] };
 const dirs: string[] = [];
@@ -118,7 +119,7 @@ test('readJsonl: a string sp names the field, not its value', () => {
   const d = tmp(); fs.writeFileSync(path.join(d, 'tickets.jsonl'), '{"key":"A","sp":"SECRETVALUE"}\n');
   assert.throws(() => readJsonl(path.join(d, 'tickets.jsonl')), (e: Error) => /"sp"/.test(e.message) && !/SECRETVALUE/.test(e.message));
 });
-test('readJsonl refuses a FIFO', (t) => {
+test('readJsonl refuses a FIFO', { skip: NO_POSIX }, (t) => {
   const d = tmp(), f = path.join(d, 'pipe.jsonl');
   try { execFileSync('mkfifo', [f]); } catch { t.skip('mkfifo unavailable'); return; }
   assert.throws(() => readJsonl(f), (e) => e instanceof IngestError && /not a regular file/.test(e.message));

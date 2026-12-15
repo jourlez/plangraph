@@ -82,7 +82,7 @@ test('start-up loads a small fraction of the code a command loads: size ratio of
     return { files, bytes: [...files].reduce((n, f) => n + fs.statSync(f).size, 0) };
   };
   const floorOnly = loadedBytes('20.11.0', ['maintain', 'card', '--if-present']);
-  assert.deepEqual([...floorOnly.files].map((f) => path.relative(root, f)).sort(), ['src/entry.js', 'src/floor.js'], 'below the floor only the two plain files load');
+  assert.deepEqual([...floorOnly.files].map((f) => path.relative(root, f).split(path.sep).join('/')).sort(), ['src/entry.js', 'src/floor.js'], 'below the floor only the two plain files load');
   const full = loadedBytes(null, ['explain']);
   assert.ok(full.files.size > 20, `the full path loads the command tree (${full.files.size} files)`);
   assert.ok(floorOnly.bytes * 20 < full.bytes, `floor path ${floorOnly.bytes} bytes vs full ${full.bytes}: must be under 5%`);

@@ -8,6 +8,7 @@ import { test, after } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { relPosix } from '../lib/relpath.ts';
 import crypto from 'node:crypto';
 import * as SP from '../lib/integrations/superpowers.ts';
 import * as OW from '../lib/integrations/openwolf.ts';
@@ -66,7 +67,7 @@ test('superpowers: files and ledger discovery', () => {
   put('.superpowers/sdd/progress.md', 'no identity here\n- Task 1: done\n');
   const wt = path.join(root, 'wt'); fs.mkdirSync(path.join(wt, '.superpowers/sdd'), { recursive: true });
   fs.writeFileSync(path.join(wt, '.superpowers/sdd/progress.md'), `# Plan: ${PLAN_REL}\n- Task 1: done\n`);
-  const rel = (xs: SP.FoundLedger[]) => xs.map((x) => ({ ...x, path: path.relative(root, x.path), root: path.relative(root, x.root) || '.' }));
+  const rel = (xs: SP.FoundLedger[]) => xs.map((x) => ({ ...x, path: relPosix(root, x.path), root: relPosix(root, x.root) || '.' }));
   const warnings: string[] = [];
   G('sp-find', () => ({ found: rel(SP.findLedgers(root, { planSlug: slug, planPath: PLAN_REL, worktrees: [wt, root], warnings })), warnings }));
   G('sp-find-no-path', () => rel(SP.findLedgers(root, { planSlug: slug, worktrees: [wt] })));

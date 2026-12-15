@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { relPosix } from '../lib/relpath.ts';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { genPlan } from './fixtures/gen.ts';
 import { writePlanDir, readTree } from './helpers/plan-dir.ts';
@@ -42,7 +43,7 @@ test('check lists each store violation on one line with file and line, exits 1 o
   const chk = (...a: string[]) => { run('maintain', 'build'); return run('check', ...a); }; // check refuses a stale index like status: build first (it goes on past damaged files)
   const r = chk();
   assert.equal(r.status, 1, r.stdout);
-  const rel = path.relative(b, f);
+  const rel = relPosix(b, f);
   assert.ok(r.stdout.split('\n').includes(`error: CONFLICT_MARKERS ${rel}:2: run plangraph maintain resolve, then settle any scalar conflict by hand and run plangraph check`), r.stdout);
   const j = JSON.parse(chk('--json').stdout);
   assert.deepEqual(j.data.store, [`error: CONFLICT_MARKERS ${rel}:2: run plangraph maintain resolve, then settle any scalar conflict by hand and run plangraph check`]);

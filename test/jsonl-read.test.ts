@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { readCapped, readJsonl } from '../lib/jsonl.ts';
+import { NO_SHIMS } from './helpers/posix-mode.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-read-'));
 const code = (c: string) => (e: unknown) => e instanceof Error && (e as NodeJS.ErrnoException).code === c; // an Error thrown by the reader carries its code
@@ -48,7 +49,7 @@ test('readCapped stops early on a huge file instead of reading it all', () => {
 });
 
 // Regression (review round 3): a producer writing tiny chunks must not make the capped stdin reader retain 64 KiB per read.
-test('readStreamCapped memory stays proportional to the input when a pipe delivers 1-byte writes', async () => {
+test('readStreamCapped memory stays proportional to the input when a pipe delivers 1-byte writes', { skip: NO_SHIMS }, async () => {
   const { execFileSync } = await import('node:child_process');
   const { mkdtempSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path'); const { tmpdir } = await import('node:os');

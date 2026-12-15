@@ -12,7 +12,7 @@ import { buildFileHistory } from './helpers/file-history.ts';
 import type { Revision, Snapshot } from '../lib/ingest/history.ts';
 import { blobs, collectHistory, logOf, readHistory, serializeHistory, specFiles } from '../src/commands/history-io.ts';
 import type { HistoryCache } from '../src/commands/history-io.ts';
-import { assertMode } from './helpers/posix-mode.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 const doc = (rows: Record<string, string>): string => `# Widgets\n\n## Acceptance criteria\n\n${Object.entries(rows).map(([r, t]) => `- ${r}: ${t}`).join('\n')}\n`;
 const snap = (n: number, rows: Record<string, string> | null, extra: Partial<Snapshot> = {}): Snapshot => ({ commit: n.toString(16).padStart(40, '0'), date: `2026-01-0${n}T00:00:00Z`, by: 'Ana', message: '', path: 'docs/specs/widgets.md', text: rows === null ? null : doc(rows), ...extra });
@@ -218,7 +218,7 @@ test('the revision date is the author date, not the committer date', () => {
   assert.equal(collectHistory(r.root, {}).cache?.specs[SPEC]?.criteria.CA1?.[0]?.date, '2026-01-05T08:00:00Z');
 });
 
-test('names with a quote, a newline, a space, $() and a leading dash are read as names (git -z, no quoting)', () => {
+test('names with a quote, a newline, a space, $() and a leading dash are read as names (git -z, no quoting)', { skip: NO_POSIX }, () => {
   const r = repo();
   r.put('.gitignore', '.plangraph/\n');
   const names = ['docs/specs/q"uote.md', 'docs/specs/new\nline.md', 'docs/specs/sp ace.md', 'docs/specs/$(touch pwned).md', 'docs/specs/-dash.md', 'docs/specs/back\\slash.md'];
