@@ -38,10 +38,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+  # The full Windows suite (10 shards) runs for every release, whether or not main's CI run was reused: a push runs only the Windows smoke job.
+  windows:
+    uses: ./.github/workflows/windows.yml
+    permissions:
+      contents: read
   release:
-    needs: [gate, verify]
+    needs: [gate, verify, windows]
     # verify is skipped when the gate found a green run; it must not have failed or been cancelled
-    if: ${{ !cancelled() && needs.gate.result == 'success' && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.gate.result == 'success' && needs.windows.result == 'success' && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:

@@ -233,40 +233,33 @@ jobs:
           node-version: '26'
       - name: smoke on macOS (the real binary on BSD userland; the full suite runs weekly in the macos job)
         run: npm run smoke
-  windows:
-    name: windows tests (shard ${{ matrix.shard }}/10, node 26)
-    # Windows is a supported platform (the owner's company runs only Windows): the portable group runs there on every pull request and push.
-    # Windows minutes cost 2x Linux, which is why it is sharded like macOS and runs one Node version.
+  windows-smoke:
+    name: windows smoke (the platform-specific tests, one job)
+    # Windows is a supported platform (the owner's company runs only Windows). The full portable group runs there at release, weekly and on demand
+    # (windows.yml, ten shards, 2x minutes); every push and pull request runs the files that reach platform-specific code, in one job.
     runs-on: windows-latest
-    timeout-minutes: 25 # a hung test fails by its own --test-timeout below and names itself; this limit only catches a hung runner
+    timeout-minutes: 20 # a hung test fails by its own --test-timeout below and names itself; this limit only catches a hung runner
     defaults:
       run:
         shell: bash
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # the portable group runs test/public-clean.test.ts, whose commit-author check needs history
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
           cache: npm
       - name: install dev-only tools (typescript, @types/node, biome, lefthook, knip; exact versions from package-lock.json)
         run: npm ci --ignore-scripts --no-fund
-      - name: portable test group, one shard (the portable group minus the POSIX-only files listed in scripts/ci-tests.ts)
+      - name: the platform-specific test files
         run: |
-          files=$(node scripts/ci-tests.ts windows --shard ${{ matrix.shard }}/10)
+          files=$(node scripts/ci-tests.ts windows-smoke)
           test -n "$files"
           # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
-          # --test-timeout: a test that hangs (a child process waiting for input) fails and is named in the log, instead of the job being cancelled at its time limit with no output
           # --import: test/helpers/win-rm.ts lets a test remove a git repository (read-only object files) on Windows
           node --test --expose-gc --test-timeout=300000 --import ./test/helpers/win-rm.ts $files
       - name: smoke on Windows
-        if: matrix.shard == 1
         run: npm run smoke
   compat:
     name: portable tests on node ${{ matrix.node }}, shard ${{ matrix.shard }}/2 (ubuntu, no runtime warning)

@@ -2,7 +2,8 @@
 //   coverage    every test file but NO_COVERAGE and the timing files: the unit job runs these with the coverage floors
 //   nocoverage  NO_COVERAGE: the slow job runs these without coverage, in parallel with the unit job
 //   portable    every test file but the solver one (it needs uv) and the timing files: the macOS job runs these, sharded
-//   windows     portable minus POSIX_ONLY: the Windows job runs these, sharded
+//   windows     portable minus POSIX_ONLY: the full Windows job (windows.yml: releases, weekly, on demand) runs these, sharded
+//   windows-smoke  WINDOWS_SMOKE: the files that reach platform-specific code (file identity, links, rename, launchers, credentials, trust): the one Windows job of every push and pull request
 //   timing      test/*-timing.test.* : ratio checks between input sizes that read a clock; they run serially (--test-concurrency=1), never in
 //               parallel with other files, and `npm test` runs them after everything else (the slow job runs them on one Python leg)
 //   nontiming   every other test file (what `npm test` runs first, in parallel)
@@ -10,7 +11,7 @@
 //               and runs on its own, serially, with CI_SLOW=1 and no coverage (`npm run test:slow`, the CI slow job); the parallel groups never set CI_SLOW
 // A new test file joins the coverage group by default. A file is added to NO_COVERAGE only after measuring that the coverage group alone
 // still reaches the same lib/ and src/ coverage (test/ci-tests.test.ts pins the list and the measurement).
-// Usage: node scripts/ci-tests.ts coverage|nocoverage|portable|windows|timing|nontiming|slow. Exit 2 on a bad argument.
+// Usage: node scripts/ci-tests.ts coverage|nocoverage|portable|windows|windows-smoke|timing|nontiming|slow. Exit 2 on a bad argument.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -26,9 +27,17 @@ export const POSIX_ONLY: Readonly<Record<string, string>> = Object.freeze({
   'test/solver-launcher.test.ts': 'tests the POSIX sh launcher bin/plangraph-solve-run (exec, signals, umask); its Windows twin is tested by test/solver-launcher-node.test.ts',
 });
 
+/** the test files that reach code which differs by platform; each is quick, and together they run in a few minutes on one Windows runner (every push and pull request; the full portable group runs at release) */
+export const WINDOWS_SMOKE: readonly string[] = Object.freeze([
+  'test/platform-fs.test.ts', 'test/solver-launcher-node.test.ts', 'test/child-env.test.ts', 'test/fetch-allowlist.test.ts', 'test/fetch-trust.test.ts',
+  'test/store.test.ts', 'test/lock-bound.test.ts', 'test/store2-txn.test.ts', 'test/store2-batches.test.ts', 'test/jsonl-read.test.ts', 'test/config-read.test.ts',
+  'test/consent-token.test.ts', 'test/consent-hook.test.ts', 'test/jira.test.ts', 'test/trust-kills-jira-credentials.test.ts', 'test/trust-kills-jsonl.test.ts',
+  'test/mutation-kills-fsafe.test.ts', 'test/state-paths.test.ts', 'test/launchers.test.ts', 'test/githooks-install.test.ts', 'test/install-path.test.ts',
+  'test/trust-boundary.test.ts', 'test/key-resolution.test.ts', 'test/security-sec2.test.ts', 'test/index-incremental.test.ts', 'test/surface-commands.test.ts',
+]);
 export const TIMING = /^test\/[^/]+-timing\.test\.(mjs|ts)$/;
-export type GroupName = 'coverage' | 'nocoverage' | 'portable' | 'windows' | 'timing' | 'nontiming' | 'slow';
-export const GROUP_NAMES: readonly GroupName[] = ['coverage', 'nocoverage', 'portable', 'windows', 'timing', 'nontiming', 'slow'];
+export type GroupName = 'coverage' | 'nocoverage' | 'portable' | 'windows' | 'windows-smoke' | 'timing' | 'nontiming' | 'slow';
+export const GROUP_NAMES: readonly GroupName[] = ['coverage', 'nocoverage', 'portable', 'windows', 'windows-smoke', 'timing', 'nontiming', 'slow'];
 const ROOT = path.join(import.meta.dirname, '..');
 const readText = (f: string): string => { try { return fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch { return ''; } };
 
@@ -41,6 +50,7 @@ export function groups(files: string[], read: (f: string) => string = readText):
     nocoverage: nontiming.filter((f) => NO_COVERAGE.includes(f)),
     portable: nontiming.filter((f) => f !== SOLVER),
     windows: nontiming.filter((f) => f !== SOLVER && !Object.hasOwn(POSIX_ONLY, f)),
+    'windows-smoke': nontiming.filter((f) => WINDOWS_SMOKE.includes(f) && !Object.hasOwn(POSIX_ONLY, f)),
     timing: s.filter((f) => TIMING.test(f)),
     nontiming,
     slow: s.filter((f) => /process\.env\.CI_SLOW/.test(read(f))), // an overlay, not a partition: found by content, run alone with CI_SLOW=1 (npm run test:slow)
@@ -72,7 +82,7 @@ if (import.meta.main) {
   const sh = args.indexOf('--shard'), shardArg = sh >= 0 ? args.splice(sh, 2)[1] : undefined;
   const shard = shardArg === undefined ? null : /^(\d+)\/(\d+)$/.exec(shardArg);
   if (args.length !== 1 || !GROUP_NAMES.includes(args[0] as GroupName) || (sh >= 0 && !shard)) {
-    console.error('usage: node scripts/ci-tests.ts coverage|nocoverage|portable|windows|timing|nontiming|slow [--shard I/N]');
+    console.error('usage: node scripts/ci-tests.ts coverage|nocoverage|portable|windows|windows-smoke|timing|nontiming|slow [--shard I/N]');
     process.exit(2);
   }
   const root = ROOT;

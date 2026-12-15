@@ -6,7 +6,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ### Added
 
-- Windows is a supported platform. CI runs the portable test files on `windows-latest` (Node 26, ten shards) on every push and pull request. `bin\plangraph.cmd` and `bin\plangraph-solve-run.cmd` start the CLI and the solver without a POSIX shell. The Jira credential is also read from the Windows Credential Manager (`PasswordVault`, through `powershell.exe`). An organisation allowlist of fetch sites is read on Windows from `%ProgramFiles%\ClaudeCode` only.
+- Windows is a supported platform. CI runs the platform-specific test files on `windows-latest` (Node 26, one job) on every push and pull request, and the full portable suite there (ten shards, `windows.yml`) for every release (`release.yml` needs it), weekly and on demand. `bin\plangraph.cmd` and `bin\plangraph-solve-run.cmd` start the CLI and the solver without a POSIX shell. The Jira credential is also read from the Windows Credential Manager (`PasswordVault`, through `powershell.exe`). An organisation allowlist of fetch sites is read on Windows from `%ProgramFiles%\ClaudeCode` only.
 - `lib/platform-fs.ts` holds the file rules that differ by platform: `renameReplaceSync` (a rename over a file that antivirus or an indexer holds open is retried), `sameFile` (the file identity: dev, inode and change time on POSIX, the NTFS file index on Windows) and `openNoFollow` (an `lstat` refusal and an identity check where there is no `O_NOFOLLOW`). `lib/relpath.ts` gives paths in messages with `/` on every platform.
 
 ### Changed

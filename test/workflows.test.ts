@@ -89,7 +89,7 @@ test('every reusable-workflow caller grants every permission the called workflow
 test('ci.yml: the parallel jobs, their commands and gates', () => {
   const t = read('workflows', 'ci.yml');
   assert.match(t, /workflow_call:/);
-  assert.deepEqual(jobNames(t), ['unit', 'slow', 'static', 'macos', 'macos-smoke', 'windows', 'compat', 'upgrade', 'floor', 'mutation', 'secrets', 'release-dry-run']);
+  assert.deepEqual(jobNames(t), ['unit', 'slow', 'static', 'macos', 'macos-smoke', 'windows-smoke', 'compat', 'upgrade', 'floor', 'mutation', 'secrets', 'release-dry-run']);
   assert.deepEqual(jobNames(t).filter((n) => /^ {4}needs:/m.test(job(t, n))), ['release-dry-run'], 'every CI job starts at once but the dry run');
   assert.deepEqual(jobNames(t).filter((n) => /^ {4}if:/m.test(job(t, n))), ['macos', 'release-dry-run'], 'every other CI job always runs; the full macos suite is weekly and on demand only');
   for (const [name, cmds] of ([
@@ -98,7 +98,7 @@ test('ci.yml: the parallel jobs, their commands and gates', () => {
     ['static', ['npm run validate:plugin', 'npm ci --ignore-scripts', 'npm run typecheck', 'npm run lint:check', 'npm run knip', 'npm run lint:sh', 'actionlint -shellcheck', 'node scripts/check-package.ts']],
     ['macos', ['node scripts/ci-tests.ts portable', 'npm run smoke']],
     ['macos-smoke', ['npm run smoke']],
-    ['windows', ['node scripts/ci-tests.ts windows', 'npm run smoke', 'shell: bash']],
+    ['windows-smoke', ['node scripts/ci-tests.ts windows-smoke', 'npm run smoke', 'shell: bash']],
     ['compat', ['node scripts/ci-tests.ts portable', 'node --test $files']],
     ['floor', ['node src/entry.js maintain card --if-present --refresh']],
     ['release-dry-run', ['git archive', 'sha256sum', 'node scripts/check-package.ts']],
@@ -111,7 +111,7 @@ test('ci.yml: the parallel jobs, their commands and gates', () => {
   assert.match(job(t, 'unit'), /node-version: \$\{\{ matrix\.node \}\}\n/);
   assert.equal(/typecheck skipped|lint skipped|if \[ -f (tsconfig|biome)\.json \]/.test(t), false, 'typecheck and lint always run (their configs are committed)');
   // a step-level condition could hide a check; the only ones run the no-coverage and timing groups on one Python leg, and the macOS and Windows smoke once instead of on every shard
-  assert.deepEqual([...t.matchAll(/^ {8}if: (.+)$/gm)].map((m) => m[1]), ["matrix.python == '3.14'", "matrix.python == '3.14'", "matrix.python == '3.14'", 'matrix.shard == 1', 'matrix.shard == 1', "steps.scope.outputs.run == 'true'"]); // the last: the mutation run step, scoped; its test counts all three scoped steps
+  assert.deepEqual([...t.matchAll(/^ {8}if: (.+)$/gm)].map((m) => m[1]), ["matrix.python == '3.14'", "matrix.python == '3.14'", "matrix.python == '3.14'", 'matrix.shard == 1', "steps.scope.outputs.run == 'true'"]); // the last: the mutation run step, scoped; its test counts all three scoped steps
 });
 
 test('ci.yml: macOS runs the portable group in shards that together cover every file, without coverage', () => {
@@ -120,7 +120,7 @@ test('ci.yml: macOS runs the portable group in shards that together cover every 
   assert.match(m, /^ {4}runs-on: macos-latest$/m);
   assert.match(m, /^ {4}if: github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'$/m, 'the full macOS suite (10x minutes) is weekly and on demand only');
   assert.match(job(read('workflows', 'ci.yml'), 'macos-smoke'), /^ {4}runs-on: macos-latest$/m);
-  assert.match(job(read('workflows', 'ci.yml'), 'windows'), /^ {4}runs-on: windows-latest$/m, 'Windows is a supported platform and runs on every push and pull request');
+  assert.match(job(read('workflows', 'ci.yml'), 'windows-smoke'), /^ {4}runs-on: windows-latest$/m, 'Windows is a supported platform: its platform-specific tests run on every push and pull request');
   const shards = /^ {8}shard: \[([^\]]*)\]$/m.exec(m)?.[1].split(',').map((x) => Number(x.trim()));
   const n = Number(/ci-tests\.ts portable --shard \$\{\{ matrix\.shard \}\}\/(\d+)\)$/m.exec(m)?.[1]); // balanced by recorded duration (scripts/test-timings.json), not by file count
   assert.ok(n >= 2, 'the macOS tests run sharded');
@@ -149,7 +149,7 @@ test('ci.yml: the slow job also runs the timing group alone and serially, after 
 // unit, macos and compat run test/types.test.ts, which runs tsc from node_modules, so they install the locked dev tools too (lifecycle scripts off).
 test('ci.yml: npm ci runs in static, unit, macos and compat only, always with the npm cache (the three test jobs: lockfile-exact, no scripts)', () => {
   const t = read('workflows', 'ci.yml');
-  const install = new Set(['static', 'unit', 'macos', 'windows', 'compat']);
+  const install = new Set(['static', 'unit', 'macos', 'windows-smoke', 'compat']);
   for (const name of jobNames(t)) {
     const j = job(t, name);
     assert.equal(/^ {8}run: npm ci/m.test(j), install.has(name), `npm ci in ${name}`);
@@ -235,7 +235,7 @@ test('ci.yml: no continue-on-error anywhere, and the coverage floors and include
 
 test('release.yml: the release job needs verify, checks the tag is on main, and attests a specific subject', () => {
   const t = read('workflows', 'release.yml');
-  assert.match(job(t, 'release'), /^ {4}needs: \[gate, verify\]$/m);
+  assert.match(job(t, 'release'), /^ {4}needs: \[gate, verify, windows\]$/m);
   assert.match(job(t, 'release'), /needs\.verify\.result == 'skipped'/, 'a skipped verify (the gate found a green run) lets the release go on');
   assert.match(job(t, 'release'), /needs\.verify\.result == 'success'/);
   assert.match(job(t, 'verify'), /if: needs\.gate\.outputs\.green != 'true'/, 'CI is repeated only when no green run exists for the commit');
@@ -397,4 +397,23 @@ test('package.json: lint:sh runs scripts/lint-sh.ts and the validate script runs
   const s = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts;
   assert.equal(s['lint:sh'], 'node scripts/lint-sh.ts');
   assert.match(s.validate, /npm run knip && npm run lint:sh && /);
+});
+
+test('windows.yml: the full Windows suite is sharded, runs for every release, weekly, on demand and when its wiring changes, and never on a plain push', () => {
+  const w = read('workflows', 'windows.yml'), r = read('workflows', 'release.yml');
+  assert.match(w, /^ {2}workflow_call:$/m); assert.match(w, /^ {2}workflow_dispatch:$/m); assert.match(w, /^ {2}schedule:$/m);
+  assert.ok(!/^ {2}push:/m.test(w), 'the 2x-minutes suite is not run by a push');
+  assert.match(w, /^ {2}pull_request:\n {4}paths: \[[^\]]+\]/m, 'a pull request runs it only when it changes the suite wiring (a paths filter)');
+  assert.deepEqual(jobNames(w), ['windows']);
+  const j = job(w, 'windows');
+  assert.match(j, /^ {4}runs-on: windows-latest$/m);
+  assert.ok(j.includes('node scripts/ci-tests.ts windows --shard ${{ matrix.shard }}/10') && j.includes('--import ./test/helpers/win-rm.ts') && j.includes('--test-timeout='));
+  const shards = /^ {8}shard: \[([^\]]*)\]$/m.exec(j)?.[1].split(',').map((x) => Number(x.trim()));
+  assert.deepEqual(shards, Array.from({ length: 10 }, (_, k) => k + 1), 'the matrix lists every shard 1..10 once');
+  assert.match(j, /fail-fast: false/);
+  // a release is never tagged without it: the job is not skipped when the gate reuses main's CI run, and the release job needs it
+  assert.match(job(r, 'windows'), /^ {4}uses: \.\/\.github\/workflows\/windows\.yml$/m);
+  assert.ok(!/^ {4}if:/m.test(job(r, 'windows')), 'the full Windows suite runs for every release');
+  assert.match(job(r, 'release'), /needs: \[gate, verify, windows\]/);
+  assert.match(job(r, 'release'), /needs\.windows\.result == 'success'/);
 });
