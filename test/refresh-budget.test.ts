@@ -18,7 +18,7 @@ const SLOW = (dir: string): string[] => [process.execPath, '-e', `require('node:
 
 test('a synchronous build that outlives the budget is killed at the deadline: exit 0, temp files gone, old index still valid', async () => {
   const w = world();
-  await run(w.root, ['maintain', 'refresh', '--fast', '--quiet']);
+  await run(w.root, ['maintain', 'refresh', '--fast', '--quiet', '--budget', '30']);
   const file = path.join(w.dir, INDEX_FILE), old = fs.readFileSync(file);
   editTicket(w.dir, 'summary "ticket 1"', 'summary "renamed"'); // stale again
   const t0 = Date.now();
@@ -32,7 +32,7 @@ test('a synchronous build that outlives the budget is killed at the deadline: ex
 
 test('a build that fails is not a crash: --quiet exits 0 and the old index stays', async () => {
   const w = world();
-  await run(w.root, ['maintain', 'refresh', '--fast', '--quiet']);
+  await run(w.root, ['maintain', 'refresh', '--fast', '--quiet', '--budget', '30']);
   editTicket(w.dir, 'summary "ticket 1"', 'summary "renamed"');
   const r = await run(w.root, ['maintain', 'refresh', '--quiet'], { deps: { buildCommand: [process.execPath, '-e', 'process.exit(3)'] } });
   assert.equal(r.code, 0);
