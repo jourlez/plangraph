@@ -87,7 +87,7 @@ set +e; out="$("$BRAIN" record open-item --findings - 2>&1 <big.jsonl)"; rc=$?; 
 [ "$rc" = "2" ] || fail "oversized stdin exit $rc"; case "$out" in *"too large"*) ;; *) fail "oversized stdin message: $out";; esac
 printf '%s\n' '{"key":"T-1","kind":"export_clash","text":"two exports"}' | "$BRAIN" record open-item --findings - 2>/dev/null | grep -q export_clash || fail stdin-findings
 # a device is refused as "not a regular file" and returns promptly (the old stat-then-read hung while allocating)
-if command -v timeout >/dev/null 2>&1; then TMO="timeout 10"; elif command -v perl >/dev/null 2>&1; then TMO="perl -e 'alarm 10; exec @ARGV' --"; else TMO=""; echo "skipped /dev/zero check (no timeout or perl)"; fi
+if [ "${OS:-}" = "Windows_NT" ]; then TMO=""; echo "skipped /dev/zero check (Windows has no device files at /dev)"; elif command -v timeout >/dev/null 2>&1; then TMO="timeout 10"; elif command -v perl >/dev/null 2>&1; then TMO="perl -e 'alarm 10; exec @ARGV' --"; else TMO=""; echo "skipped /dev/zero check (no timeout or perl)"; fi
 if [ -n "$TMO" ]; then
   set +e; out="$(eval "$TMO" '"$BRAIN"' record open-item --findings /dev/zero 2>&1 </dev/null)"; rc=$?; set -e
   [ "$rc" = "2" ] || fail "--findings /dev/zero exit $rc"
