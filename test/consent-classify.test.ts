@@ -58,7 +58,7 @@ test('a non-string command is none and never throws', () => {
 });
 
 test('touchesProtectedFile: Write, Edit and NotebookEdit into the trust directory or at jira-sites.json', () => {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-'))), cfg = path.join(home, 'cfg');
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-'))), cfg = path.join(home, 'cfg');
   try {
     const env = { HOME: home, PLANGRAPH_CONFIG_DIR: cfg };
     assert.equal(touchesProtectedFile('Write', { file_path: path.join(home, '.config/plangraph/trust/x.json') }, { env }), true, 'the default location');

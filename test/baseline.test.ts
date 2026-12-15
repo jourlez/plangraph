@@ -8,11 +8,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { MATRIX, PROBES, bench, captureAll, compareDirs, normalizeOutput, runMcpSession } from '../scripts/baseline.ts';
 import { fixture, made, tmp } from './helpers/cli-fixture.ts';
+import { MAINTAINER_TOOL } from './helpers/posix-mode.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const dir = () => tmp();
 
-test('captures twice and compares equal', { timeout: 600000 }, async () => {
+test('captures twice and compares equal', { timeout: 600000, skip: MAINTAINER_TOOL }, async () => {
   const a = dir(), b = dir();
   const [one, two] = await Promise.all([captureAll({ root: ROOT, outDir: a }), captureAll({ root: ROOT, outDir: b })]); // two independent captures (own work directory and home), their children overlap
   assert.ok(one.count >= 200, `count ${one.count}`);
@@ -23,6 +24,7 @@ test('captures twice and compares equal', { timeout: 600000 }, async () => {
 // The temp directory differs by platform (/tmp on Linux, /var/folders/../T on macOS), so the same assertions run under each: the host's
 // own os.tmpdir() and a mocked Linux-style /tmp. Whatever the platform, a temp path loses its temp prefix and the per-run directory name.
 for (const [label, tmpdir] of [['host temp directory', null], ['Linux-style /tmp', '/tmp']] as const) {
+  if (process.platform === 'win32' && tmpdir !== null) continue; // /tmp does not exist on Windows (its realpath is D:\\tmp)
   test(`normalizeOutput maps .mjs, .ts and .js to .EXT (${label})`, (t) => {
     if (tmpdir) t.mock.method(os, 'tmpdir', () => tmpdir);
     assert.equal(normalizeOutput('src/cli.ts lib/a.ts x.js'), 'src/cli.EXT lib/a.EXT x.EXT');
@@ -32,7 +34,7 @@ for (const [label, tmpdir] of [['host temp directory', null], ['Linux-style /tmp
     assert.equal(normalizeOutput('/tmp/abc123/x.mjs'), '<ROOT>/x.EXT');
     assert.equal(normalizeOutput('/private/var/folders/ab/cdef/T/clik-X1/.plangraph'), '<ROOT>/.plangraph');
     assert.equal(normalizeOutput(`${os.tmpdir()}/abc123/x.mjs`), '<ROOT>/x.EXT');
-    assert.equal(normalizeOutput(`${fs.realpathSync(os.tmpdir())}/abc123/x.mjs`), '<ROOT>/x.EXT');
+    assert.equal(normalizeOutput(`${fs.realpathSync.native(os.tmpdir())}/abc123/x.mjs`), '<ROOT>/x.EXT');
     assert.equal(normalizeOutput(`cwd ${os.tmpdir()}`), 'cwd <ROOT>');
   });
 }

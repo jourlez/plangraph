@@ -12,8 +12,11 @@ import type { Kind, Row } from '../lib/planstore.ts';
 import { buildIndex, openIndex, builders, stampContent, TABLES, INDEX_FILE, ADVISORY_TABLES } from '../src/db.ts';
 import { DatabaseSync } from 'node:sqlite';
 
+/** One row of the index, the handle closed at once: Windows cannot replace an index file that a handle still holds open. */
+const row1 = (dir: string, sql: string): Record<string, unknown> | undefined => { const db = new DatabaseSync(path.join(dir, INDEX_FILE), { readOnly: true }); try { return db.prepare(sql).get() as Record<string, unknown> | undefined; } finally { db.close(); } };
+
 const tmps: string[] = [];
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-incr-'))); tmps.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-incr-'))); tmps.push(d); return d; };
 test.after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
 
 const plan = genPlan({ n: 12, seed: 4 });
@@ -85,9 +88,9 @@ test('editing one ticket node rebuilds only the tables that depend on tickets, a
   try { buildIndex({ dir }); } finally { rows.mock.restore(); hash.mock.restore(); }
   assert.deepEqual(built(rows), ['edge', 'ticket']); // one changed node is a row patch: only the tables it has rows in are parsed, from that node alone
   assert.equal(hash.mock.callCount(), 1, 'only the changed file is read for its hash');
-  assert.match(String(hash.mock.calls[0]?.arguments[0]), /nodes\/ticket\/.*t-3~/);
+  assert.match(String(hash.mock.calls[0]?.arguments[0]).replaceAll(path.sep, "/"), /nodes\/ticket\/.*t-3~/);
   sameAsFull(dir);
-  assert.equal((new DatabaseSync(path.join(dir, INDEX_FILE), { readOnly: true }).prepare("SELECT summary FROM ticket WHERE key='T-3'").get() as { summary: string }).summary, 'edited');
+  assert.equal((row1(dir, "SELECT summary FROM ticket WHERE key='T-3'") as { summary: string }).summary, 'edited');
 });
 
 test('other dependent sets: a person, a schedule, a run, a cache file, meta', () => {
@@ -106,11 +109,11 @@ test('a deleted file is seen from the directory walk, a new file is seen, and bo
   const s = openStore({ dir, root: path.dirname(dir) });
   s.writeKind('ticket', s.readKind('ticket', { defaults: false }).filter((r) => r.key !== 'T-5')); // removes a node file
   buildIndex({ dir });
-  assert.equal(new DatabaseSync(path.join(dir, INDEX_FILE), { readOnly: true }).prepare("SELECT COUNT(*) c FROM ticket WHERE key='T-5'").get()?.c, 0);
+  assert.equal(row1(dir, "SELECT COUNT(*) c FROM ticket WHERE key='T-5'")?.c, 0);
   sameAsFull(dir);
   s.writeKind('ticket', [...s.readKind('ticket', { defaults: false }), { key: 'T-99', summary: 'new' }]); // adds one
   buildIndex({ dir });
-  assert.equal(new DatabaseSync(path.join(dir, INDEX_FILE), { readOnly: true }).prepare("SELECT COUNT(*) c FROM ticket WHERE key='T-99'").get()?.c, 1);
+  assert.equal(row1(dir, "SELECT COUNT(*) c FROM ticket WHERE key='T-99'")?.c, 1);
   sameAsFull(dir);
 });
 
@@ -210,7 +213,8 @@ test('m3: source_file records the inode and the change time of every file', () =
   const rows = db.prepare('SELECT path, ino, ctime FROM source_file').all() as Array<{ path: string; ino: number; ctime: number }>;
   db.close();
   assert.ok(rows.length > 0);
-  for (const r of rows) { const st = fs.lstatSync(path.join(dir, r.path)); assert.equal(r.ino, st.ino, r.path); assert.equal(r.ctime, Math.trunc(st.ctimeMs), r.path); }
+  // the low 52 bits: a 64-bit NTFS file index would not read back from SQLite
+  for (const r of rows) { const st = fs.lstatSync(path.join(dir, r.path)); assert.equal(r.ino, Number(BigInt(st.ino) & 0xFFFFFFFFFFFFFn), r.path); assert.equal(r.ctime, Math.trunc(st.ctimeMs), r.path); }
 });
 
 test('m3: a file replaced by another with the same size and mtime (new inode) is seen', () => {

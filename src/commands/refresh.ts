@@ -50,6 +50,7 @@ async function rebuildIndex(ctx: Ctx, ms: number, command?: readonly string[]): 
   const [exe, ...argv] = command ?? [process.execPath, fileURLToPath(new URL('../entry.js', import.meta.url)), 'maintain', 'build'];
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(ctx.env)) if (typeof v === 'string') env[k] = v;
+  ctx.release?.(); // the child renames a new index over the old one: Windows refuses while this process holds it open
   const child = spawn(exe as string, argv, { cwd: ctx.root, env, stdio: 'ignore', windowsHide: true });
   let late = false;
   const code = await new Promise<number | null>((resolve) => {

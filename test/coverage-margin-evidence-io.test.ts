@@ -31,12 +31,12 @@ test('repoFiles: a file over 1 MiB, a file with a NUL byte and a file that vanis
 });
 
 test('repoFiles gives null outside a repository', () => {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-nogit-'))); keep.push(d);
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-nogit-'))); keep.push(d);
   assert.equal(repoFiles({ root: d, dir: path.join(d, '.plangraph') } as never), null);
 });
 
 test('commitFilesForKeys: git that fails is a cut, a commit naming only other keys is skipped, a named key collects its files', () => {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-nogit-'))); keep.push(d);
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-nogit-'))); keep.push(d);
   assert.deepEqual(commitFilesForKeys(d, new Set(['PRJ-1'])), { byKey: new Map(), cut: 'git log failed or took longer than the time allowed' });
   assert.deepEqual(commitFilesForKeys(d, new Set()), { byKey: new Map(), cut: null });
   const r = makeRepo(); keep.push(r);

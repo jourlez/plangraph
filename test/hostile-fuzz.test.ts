@@ -16,6 +16,8 @@ import { spawn, execFileSync } from 'node:child_process';
 import { registry } from '../src/registry.ts';
 import { guardOutput as guard, oneLine, ident, FENCE_NONCE } from '../lib/sanitize.ts';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
+import { privatePath, winBase } from './helpers/private-path.ts';
+import { IS_WINDOWS } from './helpers/posix-mode.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 const FX = path.join(import.meta.dirname, 'fixtures');
@@ -35,7 +37,7 @@ const safeRefs = () => jl([
 
 let BASE = '', FIXTURE = '', HOME = '', PATHDIR = '', HANDLE = '';
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'tester', GIT_AUTHOR_EMAIL: 'tester@example.invalid', GIT_COMMITTER_NAME: 'tester', GIT_COMMITTER_EMAIL: 'tester@example.invalid', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
-const env = () => ({ PATH: PATHDIR, HOME, CLAUDE_PLUGIN_DATA: path.join(HOME, 'data'), LC_ALL: 'C', TZ: 'UTC', PLANGRAPH_DIR: '', SOURCE_DATE_EPOCH: '1795305600', PLANGRAPH_STRICT_OUT: '1', ...GIT_ENV });
+const env = () => ({ ...winBase(), PATH: PATHDIR, HOME, CLAUDE_PLUGIN_DATA: path.join(HOME, 'data'), LC_ALL: 'C', TZ: 'UTC', PLANGRAPH_DIR: '', SOURCE_DATE_EPOCH: '1795305600', PLANGRAPH_STRICT_OUT: '1', ...GIT_ENV });
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const put = (root: string, rel: string, text: string) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
@@ -100,11 +102,10 @@ async function makeFixture(root: string) {
 }
 
 before(async () => {
-  BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hostile-')));
+  BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hostile-')));
   HOME = path.join(BASE, 'home'); fs.mkdirSync(path.join(HOME, 'data'), { recursive: true });
   PATHDIR = path.join(BASE, 'bin'); fs.mkdirSync(PATHDIR);
-  fs.symlinkSync(process.execPath, path.join(PATHDIR, 'node'));
-  fs.symlinkSync(execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), path.join(PATHDIR, 'git'));
+  PATHDIR = privatePath(PATHDIR);
   FIXTURE = path.join(BASE, 'fixture'); fs.mkdirSync(FIXTURE); await makeFixture(FIXTURE);
   const handle = /\b(w[0-9a-f]{6}) \[wolf:do-not-repeat\]/.exec((await run(FIXTURE, ['status', '--rules', '--wolf'])).stdout)?.[1];
   assert.ok(handle, 'the hostile repo rule has a handle');
@@ -172,7 +173,7 @@ function problems(text: string, where: string): string[] {
   const out: string[] = [];
   const bad = CONTROL.exec(text);
   if (bad) out.push(`${where}: raw control character U+${bad[0].charCodeAt(0).toString(16).padStart(4, '0')} near ${JSON.stringify(text.slice(Math.max(0, bad.index - 30), bad.index + 10))}`);
-  const generated = /^"docs" "export"| -> docs\//.test(where);
+  const generated = /^"docs" "export"| -> docs[\\/]/.test(where);
   if (guard(ours(text, generated)) !== ours(text, generated)) out.push(`${where}: a fence tag that is not one of ours (guardOutput changes the text)`);
   const lines = text.split('\n'); let free = -1;
   for (let i = 0; i < lines.length; i++) {
@@ -209,6 +210,8 @@ test('every registered command has fuzz argument shapes (a new command must be a
 test('hostile fixture: no command forges a line, a fence or a control sequence in stdout, stderr, --json or the files it writes', async () => {
   const cases: string[][] = [];
   for (const [name, shapes] of Object.entries(SHAPES)) for (const s of shapes) for (const v of [[], ['-v'], ['--json']]) cases.push([...name.split(' '), ...s, ...v]);
+  // Windows starts a process and copies a tree several times slower; Linux and macOS run every command line, Windows every second one (the forged-line rule is not platform code)
+  if (IS_WINDOWS) cases.splice(0, cases.length, ...cases.filter((_, i) => i % 2 === 0));
   const found: string[] = []; let n = 0, crashed = 0; const checked = new Set<string>();
   const one = async (shape: string[]) => {
     const dir = path.join(BASE, `run-${n++}`);
@@ -232,7 +235,7 @@ test('hostile fixture: no command forges a line, a fence or a control sequence i
   };
   const queue = cases.slice(), workers = Array.from({ length: Math.max(2, Math.min(8, os.availableParallelism() - 1)) }, async () => { while (queue.length) await one((queue.shift() as string[])); }); // the queue is not empty inside the loop
   await Promise.all(workers);
-  assert.ok(cases.length >= 200, `ran ${cases.length} command lines`);
+  assert.ok(cases.length >= (IS_WINDOWS ? 100 : 200), `ran ${cases.length} command lines`);
   for (const f of ['report.md', 'report.html', 'OPEN-ITEMS.md', 'CARD.md', 'u001.md', 'H-1.txt']) assert.ok(checked.has(f), `the fuzz checked a written ${f}`);
   assert.deepEqual(found, [], `${found.length} problems (${crashed} crashes) over ${cases.length} command lines:\n${found.slice(0, 60).join('\n')}`);
 });

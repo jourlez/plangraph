@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readCursor, writeCursor, scrub } from '../lib/fetch/cursor.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'pg-cursor-'));
 const cur = { sys: 'github', watermark: '2026-11-03T10:00:00Z', etag: 'W/"a"', page: '', at: '2026-11-26T00:00:00.000Z' };
@@ -13,11 +14,11 @@ test('write then read round-trips, in cache/<sys>.cursor with mode 0600', () => 
   const d = tmp();
   writeCursor(d, cur);
   const f = path.join(d, 'cache', 'github.cursor');
-  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  assertMode(f, 0o600);
   assert.deepEqual(readCursor(d, 'github'), cur);
   writeCursor(d, { ...cur, etag: 'b' });
   assert.equal(readCursor(d, 'github')?.etag, 'b');
-  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  assertMode(f, 0o600);
   assert.deepEqual(fs.readdirSync(path.join(d, 'cache')), ['github.cursor'], 'no temp file is left');
 });
 

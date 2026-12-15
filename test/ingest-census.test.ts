@@ -10,6 +10,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { roleOf, buildCensus, summarize, collectMentions, ROLES } from '../lib/ingest/census.ts';
 import type { CensusInput } from '../lib/ingest/census.ts';
 import { escapeName, listFiles, headReader } from '../src/commands/census-io.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 // ---- roleOf ----
 const roleIs = (p: string, role: string, head?: string) => assert.equal(roleOf(p, head).role, role, p);
@@ -128,7 +129,7 @@ const GENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', G
 const IDENT = ['-c', 'user.email=census@example.invalid', '-c', 'user.name=census'];
 
 function repo() {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-census-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-census-'))); made.push(base);
   for (const d of ['home', 'data', 'repo']) fs.mkdirSync(path.join(base, d));
   const root = path.join(base, 'repo');
   const env = { PATH: process.env.PATH, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: path.join(base, 'data'), LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: base, ...GENV };
@@ -179,9 +180,9 @@ test('ingest census: one file of each role, an ignored directory, a symlink and 
 });
 test('the cache is 0600 and two runs give identical JSON and the same output', () => {
   const r = populated();
-  const a = r.run('ingest', 'census'), first = fs.readFileSync(cache(r.root), 'utf8'), mode = fs.statSync(cache(r.root)).mode & 0o777;
+  const a = r.run('ingest', 'census'), first = fs.readFileSync(cache(r.root), 'utf8');
   const b = r.run('ingest', 'census'), second = fs.readFileSync(cache(r.root), 'utf8');
-  assert.equal(first, second); assert.equal(a.stdout, b.stdout); assert.equal(mode, 0o600);
+  assert.equal(first, second); assert.equal(a.stdout, b.stdout); assertMode(cache(r.root), 0o600);
   const j = r.run('ingest', 'census', '--json'); assert.equal(j.status, 0, j.stderr);
   const env = JSON.parse(j.stdout) as { data: { unaccounted: unknown[]; total: number } };
   assert.ok(Array.isArray(env.data.unaccounted), 'the envelope nests the fields under data');
@@ -248,7 +249,7 @@ test('a symlinked cache directory is refused and nothing is written through it',
   assert.deepEqual(fs.readdirSync(out), []);
 });
 test('outside a git repository the command says so', () => {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-census-nogit-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-census-nogit-'))); made.push(base);
   fs.mkdirSync(path.join(base, '.plangraph'));
   const env = { PATH: process.env.PATH, HOME: base, LC_ALL: 'C', PLANGRAPH_DIR: '', ...GENV, GIT_CEILING_DIRECTORIES: path.dirname(base) };
   const c = spawnSync(process.execPath, [BIN, 'ingest', 'census'], { cwd: base, env, encoding: 'utf8', timeout: 60000 });
@@ -282,7 +283,7 @@ test('a stale census prints the scheduled line first and the census line after i
 
 // ---- awkward names, special files, symlinked directories ----
 const rowOf = (root: string, p: string) => rowsOf(root).find((x) => x.path === p);
-test('names with spaces, a newline and a leading dash are rows, printed on one line', () => {
+test('names with spaces, a newline and a leading dash are rows, printed on one line', { skip: NO_POSIX }, () => {
   const r = repo();
   r.put('a b.md', '# x\n'); r.put('new\nline.md', '# y\n'); r.put('-dash.md', '# z\n'); r.put('back\\slash.md', '# w\n');
   r.git('add', '-A'); r.git('commit', '-q', '-m', 'x');
@@ -315,7 +316,7 @@ test('a tracked file replaced by a FIFO is listed as not a regular file and neve
   const r = populated();
   const fifo = path.join(r.root, 'lib', 'widget.ts'); fs.rmSync(fifo);
   const mk = spawnSync('mkfifo', [fifo]);
-  if (mk.error || mk.status !== 0) { t.skip('mkfifo is not available here'); return; }
+  if (process.platform === 'win32' || mk.error || mk.status !== 0) { t.skip('mkfifo is not available here'); return; }
   const c = r.run('ingest', 'census'); assert.equal(c.status, 0, `${c.stderr}`); // a blocking open would hit the timeout instead
   assert.deepEqual([rowOf(r.root, 'lib/widget.ts')?.role, rowOf(r.root, 'lib/widget.ts')?.why], ['other', 'not a regular file, not read']);
   assert.match(c.stdout, /^unaccounted: 0$/m);

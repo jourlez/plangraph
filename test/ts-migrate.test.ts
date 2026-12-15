@@ -33,7 +33,7 @@ const FILES = {
 };
 
 function makeRepo(files: Record<string, string | Buffer> = FILES) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ts-migrate-')));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ts-migrate-')));
   git(dir, 'init', '-q');
   git(dir, 'config', 'user.email', 'a@example.test');
   git(dir, 'config', 'user.name', 'tester');

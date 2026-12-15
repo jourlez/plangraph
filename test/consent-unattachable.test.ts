@@ -13,10 +13,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { NO_SHIMS } from './helpers/posix-mode.ts';
 
 const ENTRY = fileURLToPath(new URL('../src/entry.js', import.meta.url)), ACCOUNT_HOME = fileURLToPath(new URL('./helpers/account-home.ts', import.meta.url));
 const made: string[] = [];
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'unattach-'))); made.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'unattach-'))); made.push(d); return d; };
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
 const Q = 'project = PRJ AND cf[10099] = "TEAM - Beta Unit"';
@@ -78,7 +79,7 @@ const FORMS: Form[] = [
 ];
 
 for (const sh of SHELLS) {
-  test(`${sh}: every way of writing the beta connect ends in exactly one of: it runs, or a denial that names --jql-file (never a dialog that cannot succeed)`, () => {
+  test(`${sh}: every way of writing the beta connect ends in exactly one of: it runs, or a denial that names --jql-file (never a dialog that cannot succeed)`, { skip: NO_SHIMS }, () => {
     const w = world(), seen: string[] = [];
     FORMS.forEach((f, i) => {
       const alias = `n${i}`, cmd = f.cmd(alias, w.repo), o = w.hook(cmd);
@@ -106,7 +107,7 @@ for (const sh of SHELLS) {
   });
 }
 
-test('the class: setup trust and setup doctor --fix --alias get the same rule (a token for the plain command, a denial with the exact form for the rest)', () => {
+test('the class: setup trust and setup doctor --fix --alias get the same rule (a token for the plain command, a denial with the exact form for the rest)', { skip: NO_SHIMS }, () => {
   for (const sh of SHELLS) {
     const w = world();
     // attachable: they run once
@@ -139,7 +140,7 @@ test('the class: setup trust and setup doctor --fix --alias get the same rule (a
   }
 });
 
-test('no weaker, no louder: a write into the trust files stays asked, every other spelling of a gated command and ordinary commands stay {}', () => {
+test('no weaker, no louder: a write into the trust files stays asked, every other spelling of a gated command and ordinary commands stay {}', { skip: NO_SHIMS }, () => {
   const w = world();
   assert.equal(w.hook(`cp /tmp/e ${w.home}/.config/plangraph/trust/trusted-sites.json`)?.permissionDecision, 'ask');
   fs.writeFileSync(path.join(w.repo, 'run.sh'), 'plangraph setup trust jira:x.example\n');
@@ -151,7 +152,7 @@ test('no weaker, no louder: a write into the trust files stays asked, every othe
   assert.deepEqual(w.tokens(), []);
 });
 
-test('a token that outlives its 30 seconds, is replayed, or is spent by a command that then refuses says exactly what happened', () => {
+test('a token that outlives its 30 seconds, is replayed, or is spent by a command that then refuses says exactly what happened', { skip: NO_SHIMS }, () => {
   for (const sh of SHELLS) {
     const w = world(), cmd = `${C('late')} --jql '${Q}'`;
     // expired: the dialog was answered after 30 seconds
@@ -170,7 +171,7 @@ test('a token that outlives its 30 seconds, is replayed, or is spent by a comman
   }
 });
 
-test('a command that refuses for a reason that needs no consent does not spend the token: an alias that is not defined, then the same command after it is', () => {
+test('a command that refuses for a reason that needs no consent does not spend the token: an alias that is not defined, then the same command after it is', { skip: NO_SHIMS }, () => {
   const w = world(), cmd = 'plangraph setup doctor --fix --alias ghost';
   const rewritten = w.hook(cmd)?.updatedInput?.command ?? '';
   assert.equal(w.tokens().length, 1);
@@ -181,7 +182,7 @@ test('a command that refuses for a reason that needs no consent does not spend t
   }
 });
 
-test('a command the model re-sent with the token it saw (a retry, a copy of the dialog text) gets that stale token replaced, not a refusal', () => {
+test('a command the model re-sent with the token it saw (a retry, a copy of the dialog text) gets that stale token replaced, not a refusal', { skip: NO_SHIMS }, () => {
   for (const sh of SHELLS) {
     const w = world(), cmd = `${C('retry')} --jql '${Q}'`;
     const first = w.hook(cmd)?.updatedInput?.command ?? '';
@@ -199,7 +200,7 @@ test('a command the model re-sent with the token it saw (a retry, a copy of the 
   }
 });
 
-test('where the token cannot be found, the message says where it looked and why: a different config directory, or another folder (both named)', () => {
+test('where the token cannot be found, the message says where it looked and why: a different config directory, or another folder (both named)', { skip: NO_SHIMS }, () => {
   const w = world(), cmd = `${C('elsewhere')} --jql '${Q}'`;
   const rewritten = w.hook(cmd)?.updatedInput?.command ?? '';
   // outside Claude Code (no marker) with another config directory: the directory that was looked in is named, and that it does not exist
@@ -215,7 +216,7 @@ test('where the token cannot be found, the message says where it looked and why:
   assert.equal(r.status, 2); assert.match(r.stderr, new RegExp(`it was approved for the folder ${w.repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} but this command runs in `)); // the folder of the command itself prints as `.` (the shell shows paths under the current folder relative)
 });
 
-test('from a folder inside the repository the same token works (the hook and the command both see that folder)', () => {
+test('from a folder inside the repository the same token works (the hook and the command both see that folder)', { skip: NO_SHIMS }, () => {
   for (const sh of SHELLS) {
     const w = world({}, 'packages/app');
     const o = w.hook(`${C('sub')} --jql-file q.jql`);
@@ -225,7 +226,7 @@ test('from a folder inside the repository the same token works (the hook and the
 });
 
 // The denial names the form that stopped the token, not only the shape rule (2.7.8; found in the final retest: a trailing `| head` was denied with a generic list).
-test('a doctor --fix --alias denial names the form that stopped the token', () => {
+test('a doctor --fix --alias denial names the form that stopped the token', { skip: NO_SHIMS }, () => {
   const w = world();
   const cases: [string, RegExp][] = [
     ["plangraph setup doctor --fix --alias acme # note", /it has a # comment/],
@@ -241,7 +242,7 @@ test('a doctor --fix --alias denial names the form that stopped the token', () =
 });
 
 // Exact-form matcher: an interpreter's here-document gives no opinion, whatever its text holds (prose, or a process call that runs a gated command).
-test('a python here-document gives no opinion, whether it holds prose about setup trust or a process call', () => {
+test('a python here-document gives no opinion, whether it holds prose about setup trust or a process call', { skip: NO_SHIMS }, () => {
   const w = world();
   const prose = "python3 -I - <<'E'\nnote = 'the denial of a setup trust, setup connect or setup doctor --fix --alias command now names the form'\nE";
   assert.equal(w.hook(prose), undefined, 'prose only: no opinion');

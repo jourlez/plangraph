@@ -16,7 +16,7 @@ import { sealedTmp } from './helpers/sealed-tmp.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const cases = loadCases();
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-native-')));
+const tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-native-')));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 function findBinary() {

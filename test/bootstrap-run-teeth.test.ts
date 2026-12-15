@@ -9,6 +9,7 @@ import { snapshot, wsRepo } from './helpers/bootstrap-repo.ts';
 import { makeContext } from '../src/context.ts';
 import { commands } from '../src/commands/bootstrap.ts';
 import { fingerprint, storedFingerprint } from '../src/commands/refresh-auto.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 after(cleanup);
 const BOOT = ['maintain', 'bootstrap', '--hook-json', 'SessionStart'];
@@ -19,7 +20,7 @@ const bare = (files: Record<string, string> = {}): string => {
   for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(r, f)), { recursive: true }); fs.writeFileSync(path.join(r, f), t); }
   return r;
 };
-const seenOf = (root: string): string => path.join(path.dirname(root), '.pg-data', 'seen', crypto.createHash('sha1').update(fs.realpathSync(root)).digest('hex'));
+const seenOf = (root: string): string => path.join(path.dirname(root), '.pg-data', 'seen', crypto.createHash('sha1').update(fs.realpathSync.native(root)).digest('hex'));
 
 test('an unknown hook event is silent: nothing is built', async () => {
   const root = wsRepo(), before = snapshot(root);
@@ -78,10 +79,10 @@ test('a directory that is not a git repository gets no graph, even with workspac
 });
 
 test('no signals: the negative entry is named by the repository, holds the time, is private, and a second look inside a day does nothing', async () => {
-  const root = bare({ 'README.md': 'x' }), data = path.join(tmp(), 'fresh-data'), entry = path.join(data, 'seen', crypto.createHash('sha1').update(fs.realpathSync(root)).digest('hex'));
+  const root = bare({ 'README.md': 'x' }), data = path.join(tmp(), 'fresh-data'), entry = path.join(data, 'seen', crypto.createHash('sha1').update(fs.realpathSync.native(root)).digest('hex'));
   assert.equal((await run(root, BOOT, { env: { CLAUDE_PLUGIN_DATA: data } })).code, 0);
   assert.equal(fs.readFileSync(entry, 'utf8'), `${NOW}\n`);
-  assert.equal(fs.statSync(entry).mode & 0o777, 0o600); assert.equal(fs.statSync(path.dirname(entry)).mode & 0o777, 0o700);
+  assertMode(entry, 0o600); assertMode(path.dirname(entry), 0o700);
   const other = bare({ 'README.md': 'y' }); assert.notEqual(path.basename(seenOf(other)), path.basename(entry));
   // workspace files appear, but the entry is younger than a day: nothing is scanned or built
   fs.writeFileSync(path.join(root, 'pnpm-workspace.yaml'), 'packages:\n  - apps/*\n'); fs.mkdirSync(path.join(root, 'apps', 'web'), { recursive: true }); fs.writeFileSync(path.join(root, 'apps', 'web', 'a.ts'), 'x');
@@ -111,7 +112,7 @@ test('the negative entry needs an absolute plugin data directory: a relative or 
   } finally { fs.rmSync(path.resolve(rel), { recursive: true, force: true }); }
 });
 
-test('a hiding place that cannot be written leaves nothing behind, and a .git file never even gets the directory created', async () => {
+test('a hiding place that cannot be written leaves nothing behind, and a .git file never even gets the directory created', { skip: NO_POSIX }, async () => {
   const ro = wsRepo(), info = path.join(ro, '.git', 'info'); fs.rmSync(path.join(info, 'exclude'), { force: true }); fs.chmodSync(info, 0o555);
   try { assert.equal((await run(ro, BOOT)).code, 0); } finally { fs.chmodSync(info, 0o755); }
   assert.equal(exists(ro, '.plangraph'), false, 'rolled back');
@@ -128,7 +129,7 @@ test('a built graph: bootstrap.json is private and exact, the marker and fingerp
   assert.deepEqual(r.out.filter(Boolean), ['built a local graph in .plangraph (ignored by git)']);
   const bj = path.join(dir, 'cache', 'bootstrap.json');
   assert.equal(fs.readFileSync(bj, 'utf8'), `${JSON.stringify({ at: `${NOW.slice(0, 19)}Z`, mode: 'local', signals: ['pnpm-workspace.yaml', 'apps/', 'packages/'] })}\n`);
-  assert.equal(fs.statSync(bj).mode & 0o777, 0o600);
+  assertMode(bj, 0o600);
   assert.equal(fs.readFileSync(path.join(dir, 'cache', 'refresh.at'), 'utf8'), `${NOW.slice(0, 19)}Z\n`);
   const env = { PATH: process.env.PATH, HOME: root, LC_ALL: 'C' };
   const ctx = makeContext({ cwd: root, env, io: { out: () => {}, err: () => {}, raw: () => {} } as never });

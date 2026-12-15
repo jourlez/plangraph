@@ -17,10 +17,11 @@ import { makeRepo, ANA, T0 } from './helpers/gitrepo.ts';
 import { outsideClaudeCode } from './helpers/outside-claude.ts';
 import { KEY, OTHER_KEY } from './helpers/git-key.ts';
 import type { Repo } from './helpers/gitrepo.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 const tmps: string[] = [], repos: Repo[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); for (const r of repos) r.cleanup(); });
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-pseudo-'))); tmps.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-pseudo-'))); tmps.push(d); return d; };
 const NOW = new Date((T0 + 400 * 3600) * 1000);
 
 test('emailRef is HMAC-SHA256 under the key, over the lowercased trimmed email, 16 hex; another key gives another ref', () => {
@@ -38,7 +39,7 @@ test('the key is created once in the config directory, 64 hex, mode 0600, and re
   const a = pseudonymKey(env);
   assert.equal(a.note, null); assert.equal(a.key.length, 32);
   const f = path.join(home, 'plangraph', 'pseudonym.key');
-  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  assertMode(f, 0o600);
   assert.match(fs.readFileSync(f, 'utf8').trim(), /^[0-9a-f]{64}$/);
   assert.deepEqual(pseudonymKey(env).key, a.key);
 });
@@ -85,7 +86,7 @@ test('a different key, or a cursor from before keys, makes the next run read the
   assert.deepEqual(readGitPeople(dir, KEY), {}, 'a names file made under another key reads as empty');
 });
 
-test('a key path that is a directory, a file over 1 KiB, an unreadable file and a lost creation race each give a one-run key or the winner\'s key', () => {
+test('a key path that is a directory, a file over 1 KiB, an unreadable file and a lost creation race each give a one-run key or the winner\'s key', { skip: NO_POSIX }, () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-key-')), env = { ...outsideClaudeCode(), XDG_CONFIG_HOME: home, HOME: home };
   try {
     const f = path.join(home, 'plangraph', 'pseudonym.key');

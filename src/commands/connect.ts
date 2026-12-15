@@ -29,6 +29,7 @@ import { consentGate, dataError, needBrain, precheckTargets, usage, writeState }
 import { hardenApplied } from './harden.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
+import { relPosix } from '../../lib/relpath.ts';
 
 // Every option is declared `multiple` so a repeated one is seen and refused (parseArgs would keep only the last: a second `--host` after the
 // one a person read must not win). The consent hook gives no token for a repeated option either (lib/consent/classify.ts connectIn).
@@ -143,8 +144,8 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
     said.push(`trusted ${s.target} (recorded in ${oneLine(tf, 300)}, outside the work tree)`);
     if (gh) {
       fault?.('config');
-      if (gh.cfgText !== null) { undo.push(() => restore(gh.cfgFile, gh.before, fault)); writeState(ctx, gh.cfgFile, gh.cfgText); said.push(`${oneLine(path.relative(ctx.root, gh.cfgFile), 200)}: fetch.github now lists ${gh.repo}`); }
-      else said.push(`${oneLine(path.relative(ctx.root, gh.cfgFile), 200)}: fetch.github already lists ${gh.repo}; unchanged`);
+      if (gh.cfgText !== null) { undo.push(() => restore(gh.cfgFile, gh.before, fault)); writeState(ctx, gh.cfgFile, gh.cfgText); said.push(`${oneLine(relPosix(ctx.root, gh.cfgFile), 200)}: fetch.github now lists ${gh.repo}`); }
+      else said.push(`${oneLine(relPosix(ctx.root, gh.cfgFile), 200)}: fetch.github already lists ${gh.repo}; unchanged`);
     }
     if (plan) {
       const rf = registryFile(ctx.env), regBefore = snapshot(rf);
@@ -155,8 +156,8 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
       said.push(`alias ${plan.alias} written to ${oneLine(rf, 300)} (host, query and credential names; no secret) and approved for this repository`);
       const holds = `"tenant": "${plan.alias}"${plan.kept.length ? ` and ${plan.kept.join(', ')}` : ''}`;
       fault?.('config');
-      if (plan.cfgText !== null) { writeState(ctx, plan.cfgFile, plan.cfgText); said.push(`${oneLine(path.relative(ctx.root, plan.cfgFile), 200)}: the jira block now holds only ${holds} (no host, no query, no credentials)`); }
-      else said.push(`${oneLine(path.relative(ctx.root, plan.cfgFile), 200)}: the jira block already holds only ${holds}; unchanged`);
+      if (plan.cfgText !== null) { writeState(ctx, plan.cfgFile, plan.cfgText); said.push(`${oneLine(relPosix(ctx.root, plan.cfgFile), 200)}: the jira block now holds only ${holds} (no host, no query, no credentials)`); }
+      else said.push(`${oneLine(relPosix(ctx.root, plan.cfgFile), 200)}: the jira block already holds only ${holds}; unchanged`);
       try { // which source decides now, and an old registry projects entry for this checkout that is not read: info only, never fails the connect
         const next = (plan.cfgText !== null ? JSON.parse(plan.cfgText) : readConfig(plan.cfgFile) as Record<string, unknown>).jira as never, t = resolveTenant(next, ctx.root, ctx.env);
         for (const line of [sourceLine(t)]) if (line !== null) said.push(line);

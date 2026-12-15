@@ -9,6 +9,7 @@ import { policyOf } from '../../lib/bootstrap/policy.ts';
 import type { Policy } from '../../lib/bootstrap/policy.ts';
 import type { Ctx } from '../context.ts';
 import { quietIo } from './shared.ts';
+import { openNoFollow } from '../../lib/platform-fs.ts';
 
 const LOCK_STALE_MS = 60_000, FP_MAX_ENTRIES = 20_000;
 /** The time an unattended refresh may take: the index step, then the stale documents only while it is not spent. */
@@ -21,7 +22,7 @@ export function policyFor(env: Record<string, string | undefined>): Policy {
     const f = path.join(base, 'plangraph', name);
     const st = fs.lstatSync(f, { throwIfNoEntry: false });
     if (!st?.isFile()) return null;
-    const fd = fs.openSync(f, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    const fd = openNoFollow(f, fs.constants.O_RDONLY);
     try { const b = Buffer.alloc(64); return b.toString('utf8', 0, fs.readSync(fd, b, 0, 64, 0)); } finally { fs.closeSync(fd); }
   });
 }

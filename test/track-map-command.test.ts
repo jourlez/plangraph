@@ -17,7 +17,7 @@ const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '
 const ID = '^T:([a-z0-9-]+)#(\\d+)(?:\\.p\\d+)?$', EPIC = '^E:([a-z0-9-]+)$';
 
 function repo(map: object = { 'E:a': 'PRJ-1', 'T:a#1.p1': 'PRJ-2', 'T:a#1.p2': 'PRJ-3', 'T:a#2': 'PRJ-4', 'T:gone#9': 'PRJ-5' }) {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trackmap-'))); tmps.push(d);
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trackmap-'))); tmps.push(d);
   execFileSync('git', ['init', '-q'], { cwd: d });
   assert.equal(run(d, ['setup', 'init']).status, 0);
   writePlanFile(path.join(d, '.plangraph'), 'tickets.jsonl', jl([{ key: 'sp:a', title: 'epic a', points: 0 }, { key: 'sp:a/1', title: 'one', points: 1 }, { key: 'sp:a/2', title: 'two', points: 1 }]));

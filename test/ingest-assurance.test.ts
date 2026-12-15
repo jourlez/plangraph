@@ -29,7 +29,7 @@ const PLAN_REL = 'docs/superpowers/plans/widget-sync.md';
 const PLAN = (t1: string, spec = 'docs/specs/a.md') => `# Widget Sync Implementation Plan\n\n**Goal:** Sync widgets.\n\n**Spec:** ${spec}\n\n---\n\n### Task 1: Copy\n\n**Spec coverage:** ${t1}\n\n- [ ] **Step 1: Copy**\n\n### Task 2: Check\n\n**Spec coverage:** CA3\n\n- [ ] **Step 1: Check**\n`;
 
 async function fixture(opts: { config?: object; plan?: string } = {}) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-assure-'))); bases.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-assure-'))); bases.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
   adoptPlanDir(dir);
   const out: string[] = [], err: string[] = [];

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 export function sealedTmp(prefix: string): { dir: string; tmpdir: string; remove(): void } {
-  const base = fs.realpathSync(os.tmpdir()), dir = fs.mkdtempSync(path.join(base, prefix)), tmpdir = path.join(dir, 'tmp');
+  const base = fs.realpathSync.native(os.tmpdir()), dir = fs.mkdtempSync(path.join(base, prefix)), tmpdir = path.join(dir, 'tmp');
   fs.mkdirSync(tmpdir);
   const remove = () => {
     if (path.dirname(dir) !== base || !path.basename(dir).startsWith(prefix)) throw new Error('sealedTmp: refusing to remove a dir it did not create');

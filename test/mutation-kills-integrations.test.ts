@@ -8,6 +8,7 @@ import { test, after } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { relPosix } from '../lib/relpath.ts';
 import crypto from 'node:crypto';
 import * as SP from '../lib/integrations/superpowers.ts';
 import * as OW from '../lib/integrations/openwolf.ts';
@@ -56,7 +57,7 @@ test('superpowers: perturbation sweeps of the plan and the ledger', () => {
 });
 
 test('superpowers: files and ledger discovery', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spk-'))); made.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'spk-'))); made.push(root);
   const put = (rel: string, text: string) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
   const slug = '2026-11-20-widget-export';
   put(`.superpowers/sdd/${slug}-7x/plan-path`, `${PLAN_REL}\n`); put(`.superpowers/sdd/${slug}-7x/progress.md`, LEDGER);
@@ -66,7 +67,7 @@ test('superpowers: files and ledger discovery', () => {
   put('.superpowers/sdd/progress.md', 'no identity here\n- Task 1: done\n');
   const wt = path.join(root, 'wt'); fs.mkdirSync(path.join(wt, '.superpowers/sdd'), { recursive: true });
   fs.writeFileSync(path.join(wt, '.superpowers/sdd/progress.md'), `# Plan: ${PLAN_REL}\n- Task 1: done\n`);
-  const rel = (xs: SP.FoundLedger[]) => xs.map((x) => ({ ...x, path: path.relative(root, x.path), root: path.relative(root, x.root) || '.' }));
+  const rel = (xs: SP.FoundLedger[]) => xs.map((x) => ({ ...x, path: relPosix(root, x.path), root: relPosix(root, x.root) || '.' }));
   const warnings: string[] = [];
   G('sp-find', () => ({ found: rel(SP.findLedgers(root, { planSlug: slug, planPath: PLAN_REL, worktrees: [wt, root], warnings })), warnings }));
   G('sp-find-no-path', () => rel(SP.findLedgers(root, { planSlug: slug, worktrees: [wt] })));
@@ -95,8 +96,8 @@ test('openwolf: parsers on fixtures, sweeps and hand-made documents', () => {
 });
 
 test('openwolf: reading files with every refusal', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'owk-'))); made.push(root);
-  const out = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'owk-out-'))); made.push(out);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'owk-'))); made.push(root);
+  const out = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'owk-out-'))); made.push(out);
   const r = (rt: string, n: string) => OW.readWolfFile(rt, n);
   const res: unknown[] = [r(root, 'STATUS.md')];
   fs.mkdirSync(path.join(root, '.wolf'));
@@ -125,7 +126,7 @@ test('superpowers: parked-line shapes, identity tokens, a symbol produced by two
 });
 
 test('openwolf: size caps are exact (1 MiB for the markdown files, 20 MiB for the anatomy index), long entries and keys are cut', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'owcap-'))); made.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'owcap-'))); made.push(root);
   fs.mkdirSync(path.join(root, '.wolf'));
   const size = (name: string, n: number) => { const fd = fs.openSync(path.join(root, '.wolf', name), 'w'); fs.ftruncateSync(fd, n); fs.closeSync(fd); return OW.readWolfFile(root, name); };
   G('ow-caps', () => [size('STATUS.md', 1024 * 1024).ok, size('STATUS.md', 1024 * 1024 + 1), size('cerebrum.md', 1024 * 1024).ok, size('anatomy-index.json', 20 * 1024 * 1024).ok, size('anatomy-index.json', 20 * 1024 * 1024 + 1)]);

@@ -12,7 +12,7 @@ import { adoptPlanDir } from './helpers/plan-dir.ts';
 import { seedKey } from './helpers/git-key.ts';
 
 const BRAIN = path.join(import.meta.dirname, '..', 'bin', 'plangraph'), made: string[] = [];
-const DATA = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hist-data-'))); made.push(DATA); seedKey(DATA);
+const DATA = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hist-data-'))); made.push(DATA); seedKey(DATA);
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const GIT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
@@ -22,7 +22,7 @@ const NOW = String(Math.floor(Date.parse('2026-12-01T00:00:00Z') / 1000)); // af
 
 interface Fixture { run: (...a: string[]) => import("node:child_process").SpawnSyncReturns<string>; B: string; read: (name: string) => string }
 function plan(o: { tickets?: object[]; schedule?: object[]; sprints?: object[]; config?: object; history?: object[]; cache?: object[]; after?: (B: string) => void } = {}): Fixture {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hist-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hist-'))); made.push(base);
   for (const d of ['home', 'repo']) fs.mkdirSync(path.join(base, d));
   const repo = path.join(base, 'repo'), env = { PATH: process.env.PATH, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: DATA, PLANGRAPH_CONFIG_DIR: DATA, LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: base, SOURCE_DATE_EPOCH: NOW, ...GIT };
   const run = (...a: string[]) => spawnSync(process.execPath, [BRAIN, ...a], { cwd: repo, env, encoding: 'utf8', timeout: 180000 });

@@ -2,6 +2,8 @@
   "$schema": "https://unpkg.com/knip@6.48.0/schema.json",
   "entry": [
     "bin/plangraph",
+    // the Windows launcher of the solver: bin/plangraph-solve-run.cmd and src/commands/scenario.ts start it by path
+    "bin/plangraph-solve-run.mjs",
     "src/cli.ts",
     "mcp/plangraph-mcp.ts",
     "scripts/*.ts",
@@ -17,6 +19,8 @@
     "templates/audit.workflow.js"
   ],
   "ignoreBinaries": [
+    // test/helpers/private-path.ts finds git on a Windows PATH with the built-in `where`
+    "where",
     // the plangraph shim test/consent-jql-quotes.test.ts writes into a temp PATH directory to run the consent hook the way Claude Code does
     "plangraph",
     // optional runtime for the Python solver: `plangraph doctor` probes for it and plangraph-solve-run falls back to a venv without it

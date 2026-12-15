@@ -116,7 +116,7 @@ const env = () => ({ PATH: process.env.PATH, HOME: path.join(BASE, 'home'), CLAU
 const plangraph = (cwd: string, ...a: string[]) => spawnSync(process.execPath, [BRAIN, ...a], { cwd, env: env(), encoding: 'utf8', timeout: 60000 });
 
 before(() => {
-  BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-report-')));
+  BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-report-')));
   fs.mkdirSync(path.join(BASE, 'home')); fs.mkdirSync(path.join(BASE, 'data'));
   ROOT = path.join(BASE, 'repo'); fs.mkdirSync(ROOT);
   execFileSync('git', ['init', '-q'], { cwd: ROOT, env: env() });

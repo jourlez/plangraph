@@ -31,6 +31,7 @@ import type { Txn } from './txn.ts';
 import { readFingerprints, splitRef, joinRef, rowFields, stageFingerprints, VOLATILE_REF, VOLATILE_TICKET, isoSecond } from './fingerprints.ts';
 import type { FpRow } from './fingerprints.ts';
 import { writeRun, runFiles, readRuns, writeSchedule, readSchedule, setCurrent, currentVersion, scheduleVersions } from './batches.ts';
+import { relPosix } from '../relpath.ts';
 
 type Fields = Record<string, unknown>;
 interface Parts { primary: Fields | null; ref: Fields | null; needs: Fields[]; links: Fields[]; xrefs: Fields[]; capacity: Fields[] }
@@ -308,7 +309,7 @@ export class EntityStore implements PlanStore {
         if (t === e.text) continue;
         const abs = nodePath(this.#dir, e.dir, e.id), why = m.occupied.get(abs);
         if (t !== null && why !== undefined) refuseOccupied(this.#dir, abs, why); // never write over a file that could not be read as this node
-        changes.push({ rel: path.relative(this.#dir, abs), text: t });
+        changes.push({ rel: relPosix(this.#dir, abs), text: t });
       }
       for (const c of changes) { if (c.text === null) tx.remove(c.rel); else tx.write(c.rel, c.text); }
       count = changes.length;

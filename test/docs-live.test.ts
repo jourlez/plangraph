@@ -7,7 +7,7 @@ import path from 'node:path';
 import { outsideClaudeCode } from './helpers/outside-claude.ts';
 import { makeWorld } from './helpers/world.ts';
 import { readTree } from './helpers/plan-dir.ts';
-import { makeContext } from '../src/context.ts';
+import { makeContext as makeContextRaw } from '../src/context.ts';
 import { openStore } from '../lib/planstore.ts';
 import { makeRepo } from './helpers/gitrepo.ts';
 import { trust } from '../lib/fetch/trust.ts';
@@ -16,6 +16,11 @@ import { commands as planCmds } from '../src/commands/plan.ts';
 import { commands as docsBuildCmds } from '../src/commands/docs-build.ts';
 import type { World } from './helpers/world.ts';
 import type { Runner } from '../lib/fetch/gh.ts';
+
+// every context a test makes is released when the file ends: Windows cannot remove an index file a context still holds open
+const openContexts: Array<{ release?: () => void }> = [];
+const makeContext: typeof makeContextRaw = (o) => { const c = makeContextRaw(o); openContexts.push(c); return c; };
+after(() => { for (const c of openContexts) c.release?.(); });
 
 const made: string[] = [];
 after(() => { for (const b of made) fs.rmSync(b, { recursive: true, force: true }); });
@@ -141,7 +146,7 @@ test('privacy: no person name and no ticket text in the three documents', async 
 
 const fixture = (n: string): string => fs.readFileSync(new URL(`./fixtures/fetch/${n}`, import.meta.url), 'utf8');
 async function fetchWorld(docs: Record<string, unknown>) {
-  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-livedocs-'))); made.push(parent);
+  const parent = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-livedocs-'))); made.push(parent);
   const root = path.join(parent, 'widgets');
   makeRepo({ dir: root }).commit({ files: { 'README.md': '# w\n', '.gitignore': 'docs/plangraph/\n' } });
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);

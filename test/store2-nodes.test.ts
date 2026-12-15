@@ -4,9 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { relPosix } from '../lib/relpath.ts';
 import { spawnSync } from 'node:child_process';
 import { readNodes, writeNode, deleteNode, renameNode, eraseNode } from '../lib/store2/nodes.ts';
 import { nodePath } from '../lib/store2/layout.ts';
+import { IS_WINDOWS } from './helpers/posix-mode.ts';
 
 let root = '';
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-nodes-')); });
@@ -44,7 +46,7 @@ test('one conflicted file among 100: the other 99 load and the problem is CONFLI
   const r = readNodes(root, 'ticket');
   assert.equal(r.nodes.length, 99);
   assert.equal(r.problems.length, 1);
-  assert.deepEqual(r.problems[0], { code: 'CONFLICT_MARKERS', path: path.relative(root, p), line: 2, fix: r.problems[0]?.fix });
+  assert.deepEqual(r.problems[0], { code: 'CONFLICT_MARKERS', path: relPosix(root, p), line: 2, fix: r.problems[0]?.fix });
   assert.match(r.problems[0]?.fix ?? '', /resolve/);
 });
 
@@ -57,11 +59,11 @@ test('hostile files give BAD_LINE, SYMLINK, OVERSIZE and ID_MISMATCH and never c
   fs.symlinkSync('/etc/hosts', path.join(dir, 'd~00000004.pg'));
   fs.writeFileSync(path.join(dir, 'e~00000005.pg'), 'id "T-1"\n');
   const fifo = path.join(dir, 'f~00000006.pg');
-  assert.equal(spawnSync('mkfifo', [fifo]).status, 0);
+  if (!IS_WINDOWS) assert.equal(spawnSync('mkfifo', [fifo]).status, 0); // Windows has no FIFO
   const r = readNodes(root, 'ticket');
   assert.deepEqual(r.nodes, [{ id: 'T-1' }]);
   const by = Object.fromEntries(r.problems.map((p) => [path.basename(p.path)[0], p.code]));
-  assert.deepEqual(by, { a: 'BAD_LINE', b: 'BAD_LINE', c: 'OVERSIZE', d: 'SYMLINK', e: 'ID_MISMATCH', f: 'BAD_LINE' });
+  assert.deepEqual(by, { a: 'BAD_LINE', b: 'BAD_LINE', c: 'OVERSIZE', d: 'SYMLINK', e: 'ID_MISMATCH', ...(IS_WINDOWS ? {} : { f: 'BAD_LINE' }) });
 });
 
 test('a node in the wrong directory (hash directory does not match) is ID_MISMATCH and skipped', () => {
@@ -100,8 +102,8 @@ test('eraseNode lists the node file, every node that links to the id, and every 
   fs.writeFileSync(path.join(root, 'events/2026-11/ana.00000000.01.jsonl'), '{"task":"T-1","to":"done"}\n{"task":"T-2","to":"done"}\n{"task":"T-1","to":"todo"}\n');
   const before = fs.readFileSync(nodePath(root, 'ticket', 'T-2'), 'utf8');
   const plan = eraseNode(root, 'ticket', 'T-1');
-  assert.deepEqual(plan.files, [path.relative(root, nodePath(root, 'ticket', 'T-1'))]);
-  assert.deepEqual(plan.links, [{ path: path.relative(root, nodePath(root, 'ticket', 'T-2')), rel: 'needs' }]);
+  assert.deepEqual(plan.files, [relPosix(root, nodePath(root, 'ticket', 'T-1'))]);
+  assert.deepEqual(plan.links, [{ path: relPosix(root, nodePath(root, 'ticket', 'T-2')), rel: 'needs' }]);
   assert.deepEqual(plan.events.map((e) => [e.path, e.line]), [['events/2026-11/ana.00000000.01.jsonl', 1], ['events/2026-11/ana.00000000.01.jsonl', 3]]);
   assert.equal(fs.readFileSync(nodePath(root, 'ticket', 'T-2'), 'utf8'), before);
   assert.ok(fs.existsSync(nodePath(root, 'ticket', 'T-1')));

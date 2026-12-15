@@ -182,7 +182,7 @@ test('scenario: one row per capacity in the order given, exit 0, a config copy p
     assert.deepEqual(logged.config.caps, { default: cap });
     const cfgPath = logged.args[logged.args.indexOf('--config') + 1] as string;
     assert.equal(cfgPath, path.join(dir, `cap-${cap}.json`));
-    assert.ok(fs.realpathSync(cfgPath).startsWith(fs.realpathSync(d) + path.sep), 'the config copy lives inside the repository');
+    assert.ok(fs.realpathSync.native(cfgPath).startsWith(fs.realpathSync.native(d) + path.sep), 'the config copy lives inside the repository');
     for (const [flag, val] of [['--time', '30'], ['--workers', '8'], ['--seed', '7'], ['--end', '12']] as const) assert.equal(logged.args[logged.args.indexOf(flag) + 1], val, flag);
     assert.ok(!logged.args.includes('--default-sp'));
     assert.equal(logged.config.first_sprint, 1);

@@ -16,7 +16,7 @@ const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
 const tk = (key: string) => ({ key, summary: key, epic: '', sp: 1, jira_status: 'To Do', verdict: 'READY' });
 function plan(kinds: Record<string, object[]>): string {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-margin-lib-'))); tmps.push(d);
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-margin-lib-'))); tmps.push(d);
   fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":2,"min_reader":2,"storage":"entity"}\n');
   const st = openStore({ dir: d, root: d });
   st.writeKind('ticket', [tk('T-1'), tk('T-2')]);

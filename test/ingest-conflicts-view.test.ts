@@ -17,7 +17,7 @@ const ENV = { ...process.env, PLANGRAPH_CARD: 'on', PLANGRAPH_DIR: '', GIT_CONFI
 const pg = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [BIN, ...args], { cwd, encoding: 'utf8', env: { ...ENV, CLAUDE_PLUGIN_DATA: path.join(cwd, '.data') } });
 
 function repo() {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-conf-'))); dirs.push(d);
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-conf-'))); dirs.push(d);
   execFileSync('git', ['init', '-q'], { cwd: d });
   assert.equal(pg(d, 'setup', 'init').status, 0);
   fs.mkdirSync(path.join(d, 'docs/specs'), { recursive: true });

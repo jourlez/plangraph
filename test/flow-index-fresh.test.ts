@@ -17,7 +17,7 @@ const env = () => ({ PATH: process.env.PATH as string, HOME: path.join(BASE, 'ho
 const run = (cwd: string, args: string[]) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, env: env(), encoding: 'utf8', timeout: 300000 });
 const ok = (cwd: string, args: string[]) => { const r = run(cwd, args); assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`); return r; };
 const tk = (key: string) => ({ key, summary: key, epic: '', sp: 1, jira_status: 'To Do', verdict: 'READY' });
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-flowfresh-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-flowfresh-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 /** A built graph directory in a git repository: two tickets, two people, a schedule. Returns the repo root. */

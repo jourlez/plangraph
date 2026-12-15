@@ -106,6 +106,6 @@ test('readLinkCommits lists commit messages newest first, with or without a sinc
   const dated = await readLinkCommits({ root: r.dir }, { since: new Date((T0 - 86400) * 1000), max: 1 });
   assert.deepEqual(dated.map((x) => x.sha), [b]);
   assert.deepEqual(await readLinkCommits({ root: r.dir }, { since: new Date((T0 + 10 ** 9) * 1000) }), []);
-  const bare = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-margin-nogit-'))); keep.push(bare);
+  const bare = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-margin-nogit-'))); keep.push(bare);
   assert.deepEqual(await readLinkCommits({ root: bare }, { since: new Date(0) }), []);
 });

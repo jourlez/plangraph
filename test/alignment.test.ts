@@ -84,7 +84,7 @@ test('every command a skill names is a registered command, and every skill allow
 });
 
 test('every registered command is used by a skill, a hook, a workflow or the CLI plumbing named below', () => {
-  const corpus = [...skillNames.map((n) => read(`skills/${n}/SKILL.md`)), read('hooks/hooks.json'), read('src/mcp.ts'), ...fs.readdirSync(path.join(root, '.github/workflows')).map((f) => read(`.github/workflows/${f}`))].join('\n');
+  const corpus = [...skillNames.map((n) => read(`skills/${n}/SKILL.md`)), read('hooks/hooks.json'), read('src/mcp.ts'), ...fs.readdirSync(path.join(root, '.github/workflows'), { withFileTypes: true }).filter((e) => e.isFile()).map((e) => read(`.github/workflows/${e.name}`))].join('\n');
   const dir = (d: string): string => (fs.existsSync(path.join(root, d)) ? fs.readdirSync(path.join(root, d), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => fs.readFileSync(path.join(e.parentPath, e.name), 'utf8')).join('\n') : '');
   const text = `${corpus}\n${dir('skills')}\n${dir('workflows')}\n${dir('templates')}`;
   // plumbing the owner or CI runs by hand, listed so an unused command cannot hide: each needs a reason

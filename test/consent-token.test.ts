@@ -19,10 +19,11 @@ import { main } from '../src/cli.ts';
 import { makeContext } from '../src/context.ts';
 import { isTrusted, trustFile } from '../lib/fetch/trust.ts';
 import type { Stdin } from '../src/context.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = (p = 'consent-token-'): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
+const tmp = (p = 'consent-token-'): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
 const envOf = (home = tmp()) => ({ HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, '.config', 'plangraph'), PATH: process.env.PATH ?? '' });
 const files = (env: ReturnType<typeof envOf>): string[] => { try { return fs.readdirSync(consentDir(env)); } catch { return []; } };
 
@@ -31,8 +32,8 @@ test('a token is 32 hex, stored 0600 in a 0700 directory, and works once', () =>
   const env = envOf(), t = mintConsentToken(env);
   assert.match(t, /^[0-9a-f]{32}$/);
   assert.equal(consentDir(env), path.join(env.PLANGRAPH_CONFIG_DIR, 'consent'));
-  assert.equal(fs.statSync(path.join(consentDir(env), t)).mode & 0o777, 0o600);
-  assert.equal(fs.statSync(consentDir(env)).mode & 0o777, 0o700);
+  assertMode(path.join(consentDir(env), t), 0o600);
+  assertMode(consentDir(env), 0o700);
   assert.equal(consumeConsentToken(t, env), true);
   assert.equal(consumeConsentToken(t, env), false, 'single use');
   assert.deepEqual(files(env), [], 'consumed tokens leave no file');
@@ -82,7 +83,7 @@ test('the binding: a token bound to one action and folder is refused for another
   const unbound = mintConsentToken(env);
   assert.equal(consumeConsentToken(unbound, env, { expect: b }), false, 'an unbound token never approves a bound action');
 });
-test('fail closed: a token directory that is a symlink or open to the group, or a token file that is not a regular file, approves nothing', () => {
+test('fail closed: a token directory that is a symlink or open to the group, or a token file that is not a regular file, approves nothing', { skip: NO_POSIX }, () => {
   const env = envOf(), real = tmp(), t = mintConsentToken(env);
   fs.chmodSync(consentDir(env), 0o755);
   assert.equal(consumeConsentToken(t, env), false, 'group/world bits on the directory');
@@ -224,7 +225,7 @@ test('setup trust with a valid token trusts once; a reused, wrong-site, wrong-fo
 
 // ---- end to end: the hook as Claude Code runs it, then the rewritten command ----
 const ENTRY = fileURLToPath(new URL('../src/entry.js', import.meta.url));
-const ACCOUNT_HOME = fileURLToPath(new URL('./helpers/account-home.ts', import.meta.url)); // the child's account home is its HOME (a temporary directory), never the real one
+const ACCOUNT_HOME = new URL('./helpers/account-home.ts', import.meta.url).href; // --import takes a file:// URL: a bare D:\ path is a bad scheme on Windows // the child's account home is its HOME (a temporary directory), never the real one
 const node = (args: string[], cwd: string, env: Record<string, string>, input = '') => spawnSync(process.execPath, ['--import', ACCOUNT_HOME, ENTRY, ...args], { cwd, env, input, encoding: 'utf8', timeout: 30000 });
 test('end to end: the hook mints and attaches a token, the rewritten command trusts once and fails the second time', () => {
   const { env, repo } = trustWorld();
@@ -241,7 +242,7 @@ test('end to end: the hook mints and attaches a token, the rewritten command tru
   assert.equal(isTrusted('jira:e2e.example', env), true);
 });
 
-test('a token directory that cannot be written says so, not "unknown or already used"', { skip: process.getuid?.() === 0 }, () => {
+test('a token directory that cannot be written says so, not "unknown or already used"', { skip: NO_POSIX || process.getuid?.() === 0 }, () => {
   const env = envOf();
   const t = mintConsentToken(env);
   const dir = consentDir(env);
@@ -254,7 +255,7 @@ test('a token directory that cannot be written says so, not "unknown or already 
   } finally { fs.chmodSync(dir, 0o700); }
 });
 
-test('the unwritable-directory reason tells a first-time owner how to get out: own terminal, full binary path, restart after exclusion', { skip: process.getuid?.() === 0 }, () => {
+test('the unwritable-directory reason tells a first-time owner how to get out: own terminal, full binary path, restart after exclusion', { skip: NO_POSIX || process.getuid?.() === 0 }, () => {
   const env = envOf();
   const t = mintConsentToken(env);
   const dir = consentDir(env);

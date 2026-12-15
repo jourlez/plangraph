@@ -13,6 +13,7 @@ import { canonFile, SCHEMAS } from '../lib/store.ts';
 import type { Schema } from '../lib/store.ts';
 import { readStoreAt, kindFile } from '../lib/planstore.ts';
 import { writePlanDir } from './helpers/plan-dir.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const ROOT = path.join(import.meta.dirname, '..'), BRAIN = path.join(ROOT, 'bin/plangraph'), SOLVE = path.join(ROOT, 'bin/plangraph-solve');
 const tmps: string[] = [];
@@ -21,7 +22,7 @@ const SKIP = spawnSync('python3', ['--version'], { stdio: 'ignore' }).status ===
 const FILES = { tickets: 'ticket', edges: 'edge', schedule: 'schedule', 'open-items': 'openitem', sprints: 'sprint' } as const;
 
 function repo(seed = 3) {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-sin-'))); tmps.push(d);
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-sin-'))); tmps.push(d);
   execFileSync('git', ['init', '-q'], { cwd: d });
   const env = { ...process.env, PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', CLAUDE_PLUGIN_DATA: path.join(d, '.data') };
   const run = (...a: string[]) => spawnSync(process.execPath, [BRAIN, ...a], { cwd: d, encoding: 'utf8', env });
@@ -43,7 +44,7 @@ test('build writes the v1-shaped canonical files of the plan, a config copy, mod
   assert.match(read(si, 'sprints'), /"n":1,"state":"closed"/);
   assert.equal(fs.readFileSync(path.join(si, 'config.json'), 'utf8'), fs.readFileSync(path.join(b, 'config.json'), 'utf8'));
   assert.equal(JSON.parse(fs.readFileSync(path.join(si, 'config.json'), 'utf8')).end_sprint, plan.config.end_sprint);
-  for (const f of [...Object.keys(FILES).map((n) => `${n}.jsonl`), 'config.json']) assert.equal(fs.statSync(path.join(si, f)).mode & 0o777, 0o600, f);
+  for (const f of [...Object.keys(FILES).map((n) => `${n}.jsonl`), 'config.json']) assertMode(path.join(si, f), 0o600, f);
   assert.equal(execFileSync('git', ['status', '--porcelain', '--untracked-files=all', '--', '.plangraph/cache'], { cwd: d, encoding: 'utf8' }), '', 'cache/ is ignored by the graph directory .gitignore');
 });
 

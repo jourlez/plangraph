@@ -25,7 +25,7 @@ export const gitEnv = (who: Who = ANA, at: number = T0): NodeJS.ProcessEnv => ({
 export const runGit = (dir: string, args: string[], env: NodeJS.ProcessEnv = gitEnv()): string => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
 
 export function makeRepo(opts: { dir?: string } = {}): Repo {
-  const dir = opts.dir ?? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-gitrepo-')));
+  const dir = opts.dir ?? fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-gitrepo-')));
   fs.mkdirSync(dir, { recursive: true });
   execFileSync('git', ['init', '-q', '-b', 'main', dir], { env: gitEnv(), stdio: 'ignore' });
   let clock = T0;

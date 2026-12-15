@@ -44,10 +44,10 @@ test('the scans catch a misspelled command and script', () => {
   assert.ok(scriptsIn('`npm run typechek`').some((s) => !Object.hasOwn(scripts, s)));
 });
 
-test('README: Windows unsupported and the Node box are in Requirements, before the table', () => {
+test('README: the supported platforms (Windows included) and the Node box are in Requirements, before the table', () => {
   const t = read('README.md');
   const req = t.slice(t.indexOf('\n## Requirements'), t.indexOf('\n## Installation'));
-  assert.ok(req.indexOf('Windows is not supported') > 0 && req.indexOf('Windows is not supported') < req.indexOf('| Requirement |'));
+  assert.ok(req.indexOf('Supported platforms: macOS, Linux and Windows') > 0 && req.indexOf('Supported platforms: macOS, Linux and Windows') < req.indexOf('| Requirement |'));
   assert.match(req, /Which Node, how to get it/);
   for (const w of ['nvm', 'fnm', '.node-version', '26.0']) assert.ok(req.includes(w), `Requirements lacks ${w}`);
 });

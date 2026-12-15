@@ -49,7 +49,7 @@ test('the same key twice in one session is injected once; another session gets i
   const more = ctxOf((await run(w.root, ['maintain', 'hook'], { stdin: prompt('ABC-3 and ABC-2') })).out);
   assert.ok(more.includes('ABC-2:') && !more.includes('ABC-3:'), 'a new key in the same session emits only the new one');
   const seen = path.join(w.dir, 'cache', 'prompt-seen');
-  assert.equal(fs.statSync(seen).mode & 0o777, 0o600);
+  assertMode(seen, 0o600);
   assert.equal(git(w.root, 'status', '--porcelain'), '');
 });
 
@@ -129,6 +129,7 @@ test('a stale index says so once instead of staying silent', async () => {
 import { genPlan } from './fixtures/gen.ts';
 import { adoptPlanDir, writePlanDir } from './helpers/plan-dir.ts';
 import { tmp } from './helpers/hook-world.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 /** A repository with n tickets (prefix ABC) where ABC-<n> needs ABC-1 .. ABC-<blockers>. */
 function wide(n: number, blockers: number): { root: string; dir: string } {

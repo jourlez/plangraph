@@ -15,6 +15,7 @@ import { VOLATILE_REF, VOLATILE_TICKET, readFingerprints, splitRef, stageFingerp
 import type { FpRow } from './fingerprints.ts';
 import { withTxn } from './txn.ts';
 import type { Node } from './pg.ts';
+import { relPosix } from '../relpath.ts';
 
 type ViolationCode = 'ID_MISMATCH' | 'DUPLICATE_ID' | 'CASE_COLLISION' | 'NOT_CANONICAL' | 'DANGLING_LINK' | 'BAD_SCHEMA' | 'CONFLICT_MARKERS' | 'BAD_LINE' | 'UNSORTED_BATCH' | 'SYMLINK' | 'OVERSIZE' | 'MISSING_CURRENT';
 export interface StoreViolation { code: ViolationCode; path: string; line: number; fix: string }
@@ -89,11 +90,11 @@ interface Entry { abs: string; kind: string; node: Node; text: string }
 /** Parsed nodes of the whole store plus every violation found while reading them. */
 export function checkStore(root: string): StoreViolation[] {
   const out: StoreViolation[] = [];
-  const add = (code: ViolationCode, abs: string, line: number, fix?: string) => out.push({ code, path: path.relative(root, abs), line, fix: fix ?? (FIXES[code] as string) }); // every code but the batch ones has a fix text
+  const add = (code: ViolationCode, abs: string, line: number, fix?: string) => out.push({ code, path: relPosix(root, abs), line, fix: fix ?? (FIXES[code] as string) }); // every code but the batch ones has a fix text
   const entries: Entry[] = [], names: string[] = [];
   for (const kind of listKinds(root)) {
     for (const abs of listNodeFiles(root, kind)) {
-      names.push(path.relative(root, abs));
+      names.push(relPosix(root, abs));
       const r = loadRaw(root, abs);
       if ('problem' in r) out.push(r.problem); else entries.push({ abs, kind, node: r.node, text: r.text });
     }
@@ -172,7 +173,7 @@ export function fmtStore(root: string, now: Date = new Date()): { rewritten: str
       if (text === r.text) continue;
       assertInside(root, abs);
       writeAtomicSafe(abs, text, { root });
-      rewritten.push(path.relative(root, abs));
+      rewritten.push(relPosix(root, abs));
     }
   }
   return { rewritten: rewritten.sort(), migrated, formatRaised: raiseFormat(root) };
@@ -194,7 +195,7 @@ export function problemFiles(root: string): number {
       const r = loadRaw(root, abs);
       if ('problem' in r) { bad.add(r.problem.path); continue; }
       const key = `${kind}\u0000${r.node.id}`;
-      if (abs !== nodePath(root, kind, r.node.id) || seen.has(key)) bad.add(path.relative(root, abs)); else seen.add(key);
+      if (abs !== nodePath(root, kind, r.node.id) || seen.has(key)) bad.add(relPosix(root, abs)); else seen.add(key);
     }
   }
   for (const v of checkBatches(root)) if (v.code === 'CONFLICT_MARKERS' || v.code === 'BAD_LINE') bad.add(v.path);

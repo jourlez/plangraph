@@ -10,6 +10,7 @@ import { makeGit } from '../lib/gitsafe.ts';
 import { makeRepo, ANA, BEN, T0 } from './helpers/gitrepo.ts';
 import type { Repo } from './helpers/gitrepo.ts';
 import { KEY } from './helpers/git-key.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const keep: Repo[] = [];
 after(() => { for (const r of keep) r.cleanup(); });
@@ -27,7 +28,7 @@ test('the authors seen are written to git-people.json (0600) and no name reaches
   const c = ctxFor(r);
   await ingestGit(c.ctx, { key: KEY });
   const f = path.join(c.dir, 'cache/git-people.json');
-  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  assertMode(f, 0o600);
   assert.deepEqual(readGitPeople(c.dir), { [emailRef(ANA.email, KEY)]: 'Ana Lopez', [emailRef(BEN.email, KEY)]: 'Ben Ito' });
   const rest = fs.readFileSync(path.join(c.dir, 'cache/git.jsonl'), 'utf8') + fs.readFileSync(path.join(c.dir, 'cache/git.cursor'), 'utf8') + fs.readFileSync(f, 'utf8');
   assert.doesNotMatch(rest, /example\.test/, 'no email anywhere');

@@ -22,7 +22,7 @@ const MADE: string[] = [];
 process.on('exit', () => { for (const d of MADE) fs.rmSync(d, { recursive: true, force: true }); });
 
 function ingested() {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-spsolve-')));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-spsolve-')));
   MADE.push(root);
   execFileSync('git', ['init', '-q'], { cwd: root });
   const rel = 'docs/superpowers/plans/demo.md';

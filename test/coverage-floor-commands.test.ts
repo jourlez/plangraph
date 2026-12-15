@@ -10,10 +10,11 @@ import { commands as mapCmds } from '../src/commands/map.ts';
 import { commands as trustCmds } from '../src/commands/trust.ts';
 import { commands as uninstallCmds } from '../src/commands/uninstall.ts';
 import { flowFixture, cleanup, run } from './helpers/flow-ctx.ts';
+import { NO_SHIMS } from './helpers/posix-mode.ts';
 
 const bases: string[] = [];
 after(() => { cleanup(); for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
-const tmp = (p: string): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); bases.push(d); return d; };
+const tmp = (p: string): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); bases.push(d); return d; };
 type Cmd = { run: (c: never, a: never) => unknown };
 const call = async (cmds: unknown, name: string, ctx: unknown, values: object = {}, positionals: string[] = []): Promise<number> => ((await (cmds as Record<string, Cmd>)[name]?.run(ctx as never, { values, positionals } as never)) as number | undefined) ?? 0;
 
@@ -179,7 +180,7 @@ test('uninstall --yes removes the derived files without asking, including the in
   assert.ok(w.out.includes('removed .plangraph/plangraph.sqlite, .plangraph/.txn'));
 });
 
-test('uninstall removes the hooks that equal the template, keeps an edited one, removes the empty directory and notes a hooksPath that still points at it', async () => {
+test('uninstall removes the hooks that equal the template, keeps an edited one, removes the empty directory and notes a hooksPath that still points at it', { skip: NO_SHIMS }, async () => {
   const w = uWorld();
   const hooks = path.join(w.root, '.githooks'); fs.mkdirSync(hooks);
   fs.copyFileSync(path.join(TEMPLATES, 'post-commit'), path.join(hooks, 'post-commit'));

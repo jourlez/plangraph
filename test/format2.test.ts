@@ -19,6 +19,7 @@ import { CORE_NODE_TYPES, RELATIONS, REL_SEMANTICS } from '../lib/graph/files.ts
 import { nodeUri, parseNodeUri } from '../lib/graph/uri.ts';
 import { sourceProblem, validators } from '../lib/schema.ts';
 import { ADVISORY_TABLES, INDEX_FILE } from '../src/db.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 const GIT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
@@ -26,7 +27,7 @@ let BASE = '', n = 0;
 const env = () => ({ PATH: process.env.PATH as string, HOME: path.join(BASE, 'home'), CLAUDE_PLUGIN_DATA: path.join(BASE, 'data'), LC_ALL: 'C', TZ: 'UTC', PLANGRAPH_DIR: '', ...GIT });
 const run = (cwd: string, args: string[]) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, env: env(), encoding: 'utf8', timeout: 60000 });
 const tk = (key: string, more: Record<string, unknown> = {}) => ({ key, summary: key, epic: '', sp: 1, jira_status: 'To Do', verdict: 'READY', ...more });
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-format2-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-format2-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 const REQ: Row[] = [{ id: 'R-1', text: 'The system shall log in', kind: 'ears', status: 'accepted', source: 'docs/spec.md#login', acceptance: ['b second', 'a first'], priority: 'high' }, { id: 'R-2', source: 'confluence:12345', status: 'proposed' }];
@@ -135,13 +136,13 @@ test('the index holds the advisory tables, the views list the new nodes, and a b
 
 test('the index file is mode 0600, and a rebuild keeps the advisory tables current', () => {
   const d = plan({ requirement: REQ }), idx = path.join(d, '.plangraph', INDEX_FILE);
-  assert.equal(fs.statSync(idx).mode & 0o777, 0o600);
+  assertMode(idx, 0o600);
   openStore({ dir: path.join(d, '.plangraph'), root: d }).writeKind('requirement', [...REQ, { id: 'R-3', text: 'new' }]);
   assert.equal(run(d, ['maintain', 'build']).status, 0);
   const db = new DatabaseSync(idx, { readOnly: true });
   assert.equal((db.prepare('SELECT COUNT(*) c FROM requirement').get() as { c: number }).c, 3);
   db.close();
-  assert.equal(fs.statSync(idx).mode & 0o777, 0o600);
+  assertMode(idx, 0o600);
 });
 
 test('module and identity rows come from cache/git.jsonl and cache/identities.json; a bad module line is a data error', () => {

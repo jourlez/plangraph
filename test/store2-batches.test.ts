@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { relPosix } from '../lib/relpath.ts';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { appendEvent, readEvents, writeRun, readRuns, writeSchedule, setCurrent, currentVersion, compact, branchHash } from '../lib/store2/batches.ts';
@@ -12,7 +13,7 @@ import { checkBatches } from '../lib/store2/check-batches.ts';
 
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'batches-'))); made.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'batches-'))); made.push(d); return d; };
 const sha8 = (s: string) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 8);
 const git = (cwd: string, ...a: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a],
   { cwd, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' } });
@@ -28,7 +29,7 @@ const commit = (d: string) => { ok(git(d, 'add', '-A')); ok(git(d, 'commit', '-q
 const T = (s: string) => new Date(s);
 const files = (root: string, sub: string): string[] => {
   const out: string[] = [];
-  const walk = (d: string) => { for (const n of fs.readdirSync(d).sort()) { const p = path.join(d, n); fs.statSync(p).isDirectory() ? walk(p) : out.push(path.relative(root, p)); } };
+  const walk = (d: string) => { for (const n of fs.readdirSync(d).sort()) { const p = path.join(d, n); fs.statSync(p).isDirectory() ? walk(p) : out.push(relPosix(root, p)); } };
   if (fs.existsSync(path.join(root, sub))) walk(path.join(root, sub));
   return out;
 };
@@ -236,7 +237,7 @@ test('checkBatches: UNSORTED_BATCH for out-of-order lines, MISSING_CURRENT for a
   const v = checkBatches(d);
   assert.equal(v.length, 1);
   assert.deepEqual(Object.keys(v[0] as object).sort(), ['code', 'fix', 'line', 'path']);
-  assert.equal(v[0]?.code, 'UNSORTED_BATCH'); assert.equal(v[0]?.path, path.relative(d, f)); assert.equal(v[0]?.line, 2);
+  assert.equal(v[0]?.code, 'UNSORTED_BATCH'); assert.equal(v[0]?.path, relPosix(d, f)); assert.equal(v[0]?.line, 2);
   assert.ok(v[0]?.fix.length);
   // schedules without CURRENT
   const ver = writeSchedule(d, [{ key: 'T-1' }]);

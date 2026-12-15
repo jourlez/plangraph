@@ -13,10 +13,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { NO_SHIMS } from './helpers/posix-mode.ts';
 
 const ENTRY = fileURLToPath(new URL('../src/entry.js', import.meta.url)), ACCOUNT_HOME = fileURLToPath(new URL('./helpers/account-home.ts', import.meta.url));
 const made: string[] = [];
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'jql-quotes-'))); made.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jql-quotes-'))); made.push(d); return d; };
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
 const Q = 'project = PRJ AND cf[10099] = "TEAM - Beta Unit"';
@@ -46,7 +47,7 @@ function world() {
   return { repo, home, env, hook, shell };
 }
 
-test('a single-quoted query: the hook asks and attaches a token, and bash and zsh each run the rewritten command once', () => {
+test('a single-quoted query: the hook asks and attaches a token, and bash and zsh each run the rewritten command once', { skip: NO_SHIMS }, () => {
   for (const sh of SHELLS) {
     const w = world(), o = w.hook(FORMS.single as string).hookSpecificOutput;
     assert.equal(o?.permissionDecision, 'ask'); assert.match(o?.permissionDecisionReason ?? '', /with the query project = PRJ AND cf\[10099\] = "TEAM - Beta Unit"/);
@@ -61,7 +62,7 @@ test('a single-quoted query: the hook asks and attaches a token, and bash and zs
   }
 });
 
-test('an escaped, $\'..\' or --jql= query is denied by the hook (no dialog that could not work), with a message that points at --jql-file', () => {
+test('an escaped, $\'..\' or --jql= query is denied by the hook (no dialog that could not work), with a message that points at --jql-file', { skip: NO_SHIMS }, () => {
   const w = world();
   for (const k of ['escaped', 'ansic', 'equals']) {
     const o = w.hook(FORMS[k] as string).hookSpecificOutput;
@@ -71,7 +72,7 @@ test('an escaped, $\'..\' or --jql= query is denied by the hook (no dialog that 
   }
 });
 
-test('each unreadable query form is named: --jql= (separate word), $\'..\' (single quotes), a backslash (none in the query)', () => {
+test('each unreadable query form is named: --jql= (separate word), $\'..\' (single quotes), a backslash (none in the query)', { skip: NO_SHIMS }, () => {
   const w = world(), why = (k: string): string => w.hook(FORMS[k] as string).hookSpecificOutput?.permissionDecisionReason ?? '';
   assert.match(why('equals'), /--jql= is not read: --jql takes its value as a separate word, `--jql 'QUERY'` \(single-quoted or double-quoted\)/);
   assert.doesNotMatch(why('equals'), /give each of --host/);
@@ -81,7 +82,7 @@ test('each unreadable query form is named: --jql= (separate word), $\'..\' (sing
   assert.match(why('escaped'), /a backslash in the query is not read.*write the query in single quotes/);
 });
 
-test('--jql-file carries the same query through the hook: asked, one token, both shells', () => {
+test('--jql-file carries the same query through the hook: asked, one token, both shells', { skip: NO_SHIMS }, () => {
   for (const sh of SHELLS) {
     const w = world();
     fs.writeFileSync(path.join(w.repo, 'q.jql'), `${Q}\n`);
@@ -92,7 +93,7 @@ test('--jql-file carries the same query through the hook: asked, one token, both
   }
 });
 
-test('a token that does not fit says why: another query (both digests), another folder (both named), malformed', () => {
+test('a token that does not fit says why: another query (both digests), another folder (both named), malformed', { skip: NO_SHIMS }, () => {
   const w = world();
   const cmd = (w.hook(FORMS.single as string).hookSpecificOutput?.updatedInput?.command ?? '');
   const token = /--consent ([0-9a-f]{32})$/.exec(cmd)?.[1] as string;

@@ -9,12 +9,13 @@ import { commands as writeCmds } from '../src/commands/identity-map.ts';
 import { readIdentityMap } from '../lib/identity.ts';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
 import { PlangraphError } from '../src/errors.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
 const obs = (sys: string, assignee: string) => ({ sys, fields: JSON.stringify({ assignee }) });
 function fixture(rows: object[] = [obs('jira:acme', 'Ana Lopez'), obs('jira:acme', 'ben'), obs('gh', 'Ana Lopez')]) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-idcmd-'))); tmps.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-idcmd-'))); tmps.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, 'people.jsonl'), '{"id":"ana"}\n{"id":"ben"}\n');
   adoptPlanDir(dir);
@@ -44,7 +45,7 @@ test('identity propose prints proposals and writes nothing; --sys filters', asyn
 test('record link person writes the map (0600); identity list shows it', async () => {
   const f = fixture();
   assert.equal(await call(writeCmds, 'record link person', f.ctx, ['jira:acme:Ana Lopez', 'ana']), 0);
-  assert.equal(fs.statSync(path.join(f.dir, 'cache/identities.json')).mode & 0o777, 0o600);
+  assertMode(path.join(f.dir, 'cache/identities.json'), 0o600);
   assert.deepEqual(readIdentityMap(f.dir).byRef, { 'jira:acme:Ana Lopez': 'ana' });
   await call(readCmds, 'identity', f.ctx, ['list']);
   assert.match(f.out.join('\n'), /jira:acme:Ana Lopez .*ana/);

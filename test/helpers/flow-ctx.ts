@@ -14,7 +14,7 @@ export const cleanup = (): void => { for (const d of tmps) fs.rmSync(d, { recurs
 const TABLE: Record<string, Kind> = { ticket: 'ticket', edge: 'edge', schedule: 'schedule', finding: 'finding', evidence: 'evidence', learning: 'learning', capacity: 'capacity', sprint: 'sprint' };
 
 export function flowFixture(opts: { plan?: GenPlan; n?: number; extras?: Partial<Record<Kind, readonly Row[]>>; git?: (...a: string[]) => string; obs?: object[] } = {}) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-flow-'))); tmps.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-flow-'))); tmps.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
   const plan = opts.plan ?? genPlan({ n: opts.n ?? 4, people: 2, density: 0, seed: 3 });
   writePlanDir(dir, plan, opts.extras ?? {});

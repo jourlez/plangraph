@@ -10,9 +10,10 @@ import path from 'node:path';
 import { commands, hardenApplied } from '../src/commands/harden.ts';
 import { applySettings, hardenBlock, mergeSettings } from '../lib/consent/harden.ts';
 import { consentAction, mintConsentToken } from '../lib/consent/token.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-harden-'))); made.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-harden-'))); made.push(d); return d; };
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
 /** A fake account: a home with nothing in it, the env of a command run inside Claude Code, and the output the command printed. */
@@ -102,8 +103,8 @@ test('--apply with a token merges the block, keeps the old bytes in the backup, 
   assert.equal(a.run({ apply: true, consent: a.token() }), 0);
   const backup = `${a.settings}.plangraph-backup`;
   assert.equal(fs.readFileSync(backup, 'utf8'), old);
-  assert.equal(fs.statSync(backup).mode & 0o777, 0o600);
-  assert.equal(fs.statSync(a.settings).mode & 0o777, 0o600);
+  assertMode(backup, 0o600);
+  assertMode(a.settings, 0o600);
   const got = JSON.parse(fs.readFileSync(a.settings, 'utf8'));
   assert.equal(got.model, 'x');
   assert.deepEqual(got.permissions.allow, ['Bash(ls:*)']);
@@ -141,7 +142,7 @@ test('a later --apply that adds something never overwrites an earlier backup: it
   assert.equal(a.run({ apply: true, consent: a.token() }), 0);
   assert.equal(fs.readFileSync(bak, 'utf8'), '{"model":"x"}', 'the original bytes survive');
   assert.equal(fs.readFileSync(`${bak}.2`, 'utf8'), second);
-  assert.equal(fs.statSync(`${bak}.2`).mode & 0o777, 0o600);
+  assertMode(`${bak}.2`, 0o600);
   const cut2 = JSON.parse(fs.readFileSync(a.settings, 'utf8'));
   cut2.sandbox.filesystem.denyWrite = [];
   const third = JSON.stringify(cut2);
@@ -155,7 +156,7 @@ test('a later --apply that adds something never overwrites an earlier backup: it
 test('--apply on an account with no settings file creates it at 0600 and makes no backup', () => {
   const a = account();
   assert.equal(a.run({ apply: true, consent: a.token() }), 0);
-  assert.equal(fs.statSync(a.settings).mode & 0o777, 0o600);
+  assertMode(a.settings, 0o600);
   assert.deepEqual(JSON.parse(fs.readFileSync(a.settings, 'utf8')), hardenBlock(a.configDir, a.settings));
   assert.equal(fs.existsSync(`${a.settings}.plangraph-backup`), false);
 });

@@ -59,7 +59,7 @@ test('commands with a chain, pipe, background, comment tail or an expansion outs
 
 test('documented limit: a token file written by hand is accepted (the token does not stop a script that runs as you)', () => {
   const env = { PLANGRAPH_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'pg-forge-')) };
-  const dir = consentDir(env), cwd = fs.realpathSync(os.tmpdir()), t = 'f'.repeat(32);
+  const dir = consentDir(env), cwd = fs.realpathSync.native(os.tmpdir()), t = 'f'.repeat(32);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.writeFileSync(path.join(dir, t), JSON.stringify({ v: 1, created: Date.now(), action: 'trust jira:h.example', cwd }), { mode: 0o600 });
   assert.equal(consumeConsentToken(t, env, { expect: { action: 'trust jira:h.example', cwd } }), true);

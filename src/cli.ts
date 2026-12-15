@@ -20,6 +20,7 @@ import { syncIndexAfterWrite } from './db.ts';
 import type { Ctx, ShellCtx, IO, ContextOptions } from './context.ts';
 import type { Command } from './registry.ts';
 
+
 export const GLOBAL_OPTIONS = Object.freeze({ json: { type: 'boolean' }, verbose: { type: 'boolean', short: 'v' }, dir: { type: 'string' }, 'if-present': { type: 'boolean' } });
 export const OUTPUT_LIMIT = 40;
 const MAX_STORED = 10000;
@@ -145,7 +146,7 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
     if (cmd.guard !== undefined && ctx?.dir) formatGuard(ctx, cmd, values);
     const r = await cmd.run(ctx, args);
     code = r === undefined ? EXIT.OK : typeof r === 'number' && Number.isSafeInteger(r) && r >= 0 && r <= 6 ? r : EXIT.UNKNOWN;
-    if (code === EXIT.OK && cmd.writes === 'text' && !values['dry-run'] && ctx?.dir && syncIndexAfterWrite(ctx.dir) === 'failed') io.err(STALE_WARNING); // the text is written; the index could not follow (bad data): it says so, as flow link did
+    if (code === EXIT.OK && cmd.writes === 'text' && !values['dry-run'] && ctx?.dir && (ctx.release?.(), syncIndexAfterWrite(ctx.dir)) === 'failed') io.err(STALE_WARNING); // the text is written; the index could not follow (bad data): it says so, as flow link did
     if (hook && code !== EXIT.OK) return EXIT.OK;
   } catch (e) {
     if (hook) return EXIT.OK;

@@ -9,7 +9,7 @@ import { withTxn, recoverTxn } from '../lib/store2/txn.ts';
 
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'txn-margin-'))); made.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'txn-margin-'))); made.push(d); return d; };
 const rd = (root: string, rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
 const names = (root: string) => fs.readdirSync(path.join(root, '.txn')).filter((n) => n !== 'lock').sort();
 const code = (c: string) => (e: unknown) => (e as NodeJS.ErrnoException).code === c;

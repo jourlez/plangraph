@@ -11,6 +11,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { relPosix } from '../lib/relpath.ts';
+import { IS_WINDOWS } from './helpers/posix-mode.ts';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { isSource } from '../scripts/mutate-all.ts';
 import { isSourceFile, sourceFilesIn } from './helpers/source-files.ts';
@@ -64,6 +66,7 @@ test('a new test/*.test.ts file runs in npm test, in the CI coverage and portabl
     const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts;
     assert.equal(scripts.test, 'node --test $(node scripts/ci-tests.ts nontiming) && node --test --test-concurrency=1 $(node scripts/ci-tests.ts timing)');
     // and `npm test` runs the non-timing files, then the timing files serially
+    if (IS_WINDOWS) return; // the package script uses $(...) command substitution, a POSIX shell feature; the groups it expands are the ones asserted above
     r = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['test', '--ignore-scripts'], { cwd: dir, encoding: 'utf8', env: CLEAN_ENV });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /zz-probe ran as typescript/);
@@ -87,9 +90,9 @@ test('scripts/mutate-all finds at least the target files it found before (and sr
 });
 
 test('scripts/typecheck: the tsconfig include lists .ts and src/floor.js (no .mjs file is left) and tsc lists at least as many files as before', () => {
-  const tsc = path.join(ROOT, 'node_modules/.bin/tsc');
+  const tsc = path.join(ROOT, 'node_modules/typescript/bin/tsc'); // run through node: a .bin shim is a .cmd file on Windows
   if (!fs.existsSync(tsc)) return; // dev dependencies not installed (the typecheck script itself exits 2 then)
-  const listed = execFileSync(tsc, ['--listFilesOnly', '-p', 'tsconfig.json'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n').filter((f) => f && !f.includes('/node_modules/'));
+  const listed = execFileSync(process.execPath, [tsc, '--listFilesOnly', '-p', 'tsconfig.json'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 26 }).split('\n').filter((f) => f && !f.includes('/node_modules/'));
   assert.ok(listed.length >= MIN.tscListed, `tsc lists ${listed.length} files`);
   const dir = tmp();
   try {
@@ -97,7 +100,7 @@ test('scripts/typecheck: the tsconfig include lists .ts and src/floor.js (no .mj
     fs.mkdirSync(path.join(dir, 'test/types-fixtures')); fs.writeFileSync(path.join(dir, 'test/types-fixtures/bad.ts'), 'export const y: number = "no";\n');
     fs.copyFileSync(path.join(ROOT, 'tsconfig.json'), path.join(dir, 'tsconfig.json'));
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(dir, 'node_modules'));
-    const out = execFileSync(tsc, ['--listFilesOnly', '-p', 'tsconfig.json'], { cwd: dir, encoding: 'utf8' }).split('\n').filter((f) => f && !f.includes('/node_modules/')).map((f) => path.relative(fs.realpathSync(dir), fs.realpathSync(f)));
+    const out = execFileSync(process.execPath, [tsc, '--listFilesOnly', '-p', 'tsconfig.json'], { cwd: dir, encoding: 'utf8' }).split('\n').filter((f) => f && !f.includes('/node_modules/')).map((f) => relPosix(fs.realpathSync.native(dir), fs.realpathSync.native(f)));
     assert.deepEqual(out.sort(), ['lib/a.ts', 'src/floor.js', 'test/t.test.ts']);
   } finally { rm(dir); }
 });

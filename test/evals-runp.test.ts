@@ -25,7 +25,7 @@ const fx = (n: string) => fs.readFileSync(path.join(root, 'test', 'fixtures', 'e
 const cases = loadCases();
 const byId = (id: string) => cases.find((c) => c.id === id) as EvalCase; // every id passed names a case in evals/cases
 const tmps: string[] = [];
-const tmp = (p = 'evals-runp-'): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); tmps.push(d); return d; };
+const tmp = (p = 'evals-runp-'): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); tmps.push(d); return d; };
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
 
 test('parseTrace: plugin arm of pilot #1 = skill fired, plangraph exited 127, a denied Bash; not counted as plugin use', () => {
@@ -139,8 +139,8 @@ test('claude command line: both arms identical except --plugin-dir; isolation fl
 });
 
 test('child environment: parent-session Claude variables and plangraph settings are dropped, auth kept, PATH entries with a plangraph binary removed', () => {
-  const e = childEnv({ PATH: '/usr/bin:/opt/brainbin:/bin', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'x', CLAUDE_PLUGIN_ROOT: '/p', CLAUDE_CONFIG_DIR: '/c', CLAUDE_CODE_OAUTH_TOKEN: 't', ANTHROPIC_API_KEY: 'k', PLANGRAPH_CARD: 'off', HOME: '/h' }, { hasBrain: (d) => d === '/opt/brainbin' });
-  assert.equal(e.PATH, '/usr/bin:/bin');
+  const e = childEnv({ PATH: ['/usr/bin', '/opt/brainbin', '/bin'].join(path.delimiter), CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'x', CLAUDE_PLUGIN_ROOT: '/p', CLAUDE_CONFIG_DIR: '/c', CLAUDE_CODE_OAUTH_TOKEN: 't', ANTHROPIC_API_KEY: 'k', PLANGRAPH_CARD: 'off', HOME: '/h' }, { hasBrain: (d) => d === '/opt/brainbin' });
+  assert.equal(e.PATH, ['/usr/bin', '/bin'].join(path.delimiter));
   for (const k of ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_ROOT', 'PLANGRAPH_CARD']) assert.equal(e[k], undefined, k);
   for (const k of ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'HOME']) assert.ok(e[k], k);
 });

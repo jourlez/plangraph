@@ -18,7 +18,7 @@ import { run, tmp, made } from './helpers/cli-fixture.ts';
 const OLD = (s: string) => ['BRAIN', s].join('_');
 const tmps: string[] = [];
 after(() => { for (const d of [...tmps, ...made]) fs.rmSync(d, { recursive: true, force: true }); });
-const repo = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-env-'))); tmps.push(d); execFileSync('git', ['init', '-q'], { cwd: d }); fs.mkdirSync(path.join(d, 'custom')); return d; };
+const repo = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-env-'))); tmps.push(d); execFileSync('git', ['init', '-q'], { cwd: d }); fs.mkdirSync(path.join(d, 'custom')); return d; };
 
 test('PLANGRAPH_DIR picks the graph directory; the old variable is ignored', () => {
   const d = repo();

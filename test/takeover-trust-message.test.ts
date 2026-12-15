@@ -13,7 +13,7 @@ import { seedKey } from './helpers/git-key.ts';
 
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
-const tmp = (p: string): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); bases.push(d); return d; };
+const tmp = (p: string): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); bases.push(d); return d; };
 
 async function run(config: object, registry?: object, trusted = false) {
   const root = tmp('pg-tm-'), repo = makeRepo({ dir: root });

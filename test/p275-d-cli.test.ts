@@ -110,7 +110,7 @@ test('flow link prints no STALE line itself: the shell refreshes the index after
 test('every index-reading command refuses a stale index after a text edit, prints nothing, and names the rebuild; check and the card refuse like status', async () => {
   const { execFileSync } = await import('node:child_process');
   const { openStore } = await import('../lib/planstore.ts');
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-stale-'))), BRAIN = path.resolve(import.meta.dirname, '../bin/plangraph');
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-stale-'))), BRAIN = path.resolve(import.meta.dirname, '../bin/plangraph');
   try {
     const env = { PATH: process.env.PATH as string, HOME: base, CLAUDE_PLUGIN_DATA: path.join(base, 'data'), LC_ALL: 'C', TZ: 'UTC', PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
     const d = path.join(base, 'repo'); fs.mkdirSync(d); fs.mkdirSync(path.join(base, 'data'));

@@ -12,10 +12,10 @@ import { adoptPlanDir } from './plan-dir.ts';
 import type { RefreshDeps } from '../../src/commands/refresh.ts';
 
 export const made: string[] = [];
-export const cleanup = (): void => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); };
+export const cleanup = (): void => { for (const d of made) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* Windows: git leaves read-only object files and an indexer can hold a handle; the OS temp directory is cleaned later */ } } };
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
 export const git = (cwd: string, ...a: string[]): string => execFileSync('git', a, { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_ENV }, stdio: ['ignore', 'pipe', 'pipe'] });
-export const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hkw-'))); made.push(d); return d; };
+export const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'hkw-'))); made.push(d); return d; };
 
 export const reg = new Map(registry);
 
@@ -41,9 +41,11 @@ export async function run(cwd: string, argv: string[], opts: { stdin?: string; t
   const io = { out: (s: string) => out.push(...String(s).split('\n')), err: (s: string) => err.push(s), raw: (s: string) => out.push(...String(s).split('\n')) };
   const env = { PATH: process.env.PATH, HOME: cwd, XDG_CONFIG_HOME: path.join(path.dirname(cwd), '.pg-config'), CLAUDE_PLUGIN_DATA: path.join(path.dirname(cwd), '.pg-data'), LC_ALL: 'C', TZ: 'UTC', SOURCE_DATE_EPOCH: '1795305600', PLANGRAPH_PROMPT_HOOK: 'on', PLANGRAPH_CARD: 'on', ...GIT_ENV, ...(opts.env ?? {}) };
   const wrap = (o: Parameters<typeof makeContext>[0]) => {
-    const c = makeContext({ ...o, ...(opts.stdin !== undefined ? { stdin: { isTTY: false, read: () => opts.stdin as string } } : opts.tty ? { stdin: { isTTY: true, read: () => '' } } : {}) }); // tty: a terminal on stdin (the consent gate of setup trust)
+    const c = makeContext({ ...o, ...(opts.stdin !== undefined ? { stdin: { isTTY: false, read: () => opts.stdin as string } } : opts.tty ? { stdin: { isTTY: true, read: () => '' } } : { stdin: { isTTY: false, read: () => '' } }) }); // tty: a terminal on stdin (the consent gate of setup trust)
     return (opts.deps ? Object.assign(Object.create(Object.getPrototypeOf(c)), c, { refreshDeps: opts.deps }) : c) as typeof c;
   };
+  // the index rebuild is a child process under a default budget of 8 s: a Windows runner under load needs more room, and these tests are about what the refresh produces, not its deadline
+  if (process.platform === 'win32' && argv[0] === 'maintain' && argv[1] === 'refresh' && !argv.includes('--budget')) argv = [...argv, '--budget', '30'];
   let code: number | string;
   try { code = await main(argv, { io, env, cwd, registry: reg, makeContext: wrap as never }); } catch (e) { code = `threw ${(e as Error).message}`; }
   return { code, out, err };

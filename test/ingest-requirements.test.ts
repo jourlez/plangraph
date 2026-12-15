@@ -213,7 +213,7 @@ test('a non-ASCII first H1 does not stop a later H1 from seeding the id', () => 
 });
 
 test('loadExtras exposes ref', () => {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-req-ref-')));
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-req-ref-')));
   try {
     fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":2,"min_reader":2,"storage":"entity"}\n');
     openStore({ dir: d, root: d }).writeKind('requirement', [{ id: 'R-1', text: 'Uno.', ref: 'AC-1' }, { id: 'R-2', text: 'Dos.' }] as never);

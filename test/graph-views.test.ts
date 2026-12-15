@@ -20,7 +20,7 @@ import { adoptPlanDir, writePlanFile } from './helpers/plan-dir.ts';
 const ROOT = path.join(import.meta.dirname, '..');
 const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = (p: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); tmps.push(d); return d; };
+const tmp = (p: string) => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); tmps.push(d); return d; };
 const jl = (rows: readonly object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + (rows.length ? '\n' : '');
 type Files = Record<string, readonly object[]>;
 /** A graph directory holding the given files, with its index built; the handle is opened with the source check. */

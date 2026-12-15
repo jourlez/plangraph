@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BRAIN = path.join(PLUGIN, 'bin/plangraph');
@@ -50,12 +50,13 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * @returns {string}
  */
 export function normalizeOutput(text: string, roots: string[] = []) {
-  let s = String(text);
-  const byLength = (list: string[]) => [...new Set(list.filter((r) => r && r !== '/'))].sort((a, b) => b.length - a.length);
-  for (const r of byLength([...roots, PLUGIN, fs.realpathSync(PLUGIN)])) s = s.split(r).join('<ROOT>');
+  const fwd = process.platform === 'win32' ? (x: string): string => x.split('\\').join('/') : (x: string): string => x; // Windows spells a path with `\`; the patterns below read `/`
+  let s = fwd(String(text));
+  const byLength = (list: string[]) => [...new Set(list.map(fwd).filter((r) => r && r !== '/'))].sort((a, b) => b.length - a.length);
+  for (const r of byLength([...roots, PLUGIN, fs.realpathSync.native(PLUGIN)])) s = s.split(r).join('<ROOT>');
   // The temp directory (/tmp on Linux, /var/folders/../T on macOS) takes the per-run directory below it along, whatever the platform,
   // the same as the fixed /tmp and /var/folders patterns below.
-  for (const t of byLength([os.tmpdir(), fs.realpathSync(os.tmpdir())])) s = s.replace(new RegExp(`${escapeRe(t)}(?![^/\\s"'<>])(?:/[^/\\s"'<>]+)?`, 'g'), '<ROOT>');
+  for (const t of byLength([os.tmpdir(), fs.realpathSync.native(os.tmpdir())])) s = s.replace(new RegExp(`${escapeRe(t)}(?![^/\\s"'<>])(?:/[^/\\s"'<>]+)?`, 'g'), '<ROOT>');
   s = s.replace(/(?:\/private)?\/var\/folders\/[^/\s"']+\/[^/\s"']+\/T\/[^/\s"'<>]+/g, '<ROOT>').replace(/\/tmp\/[A-Za-z0-9._-]+/g, '<ROOT>');
   s = s.replace(new RegExp(`${escapeRe('<ROOT>')}(?:/<ROOT>)+`, 'g'), '<ROOT>');
   s = s.replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\b/g, '<TIME>'); // a run's own time (takeover: `all steps done at ...`) differs between two captures
@@ -200,15 +201,15 @@ export function runMcpSession(root: string): string[] {
 }
 
 // ---------------------------------------------------------------------------------------------------------------- library probes
-const lib = (p: string) => import(path.join(PLUGIN, p));
+const lib = (p: string) => import(pathToFileURL(path.join(PLUGIN, p)).href);
 
 /** A real git repository with a .plangraph/config.json (`jira` block) and a user config dir whose alias map is built from the approval key of that repository. */
 function aliasWorld(jira: Record<string, unknown>, aliases: (key: string) => Record<string, unknown>) {
-  const w = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-alias-'))), root = path.join(w, 'repo'), cfg = path.join(w, 'cfg'), home = path.join(w, 'home');
+  const w = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-alias-'))), root = path.join(w, 'repo'), cfg = path.join(w, 'cfg'), home = path.join(w, 'home');
   fs.mkdirSync(path.join(root, '.plangraph'), { recursive: true }); fs.mkdirSync(cfg); fs.mkdirSync(home);
   spawnSync('git', ['init', '-q'], { cwd: root, env: { ...process.env, ...GIT_ENV }, stdio: 'ignore' });
   fs.writeFileSync(path.join(root, '.plangraph', 'config.json'), JSON.stringify(Object.keys(jira).length ? { jira } : {}));
-  const key = crypto.createHash('sha256').update(fs.realpathSync(path.join(root, '.git'))).digest('hex');
+  const key = crypto.createHash('sha256').update(fs.realpathSync.native(path.join(root, '.git'))).digest('hex');
   fs.writeFileSync(path.join(cfg, 'jira-sites.json'), JSON.stringify({ aliases: aliases(key) }));
   return { root, cfg, env: { PATH: process.env.PATH as string, HOME: home, CLAUDE_PLUGIN_DATA: path.join(home, 'data'), PLANGRAPH_CONFIG_DIR: cfg } as Record<string, string>, done: () => fs.rmSync(w, { recursive: true, force: true }) };
 }
@@ -233,7 +234,7 @@ const attemptSync = (f: () => unknown) => { try { return f(); } catch (e) { retu
 const attempt = async (f: () => unknown) => { try { return await f(); } catch (e) { return e; } };
 
 async function genModel(o: Record<string, unknown> = {}) {
-  const { genPlan } = await import(path.join(PLUGIN, 'test/fixtures/gen.ts'));
+  const { genPlan } = await import(pathToFileURL(path.join(PLUGIN, 'test/fixtures/gen.ts')).href);
   const { buildModel } = await lib('lib/model.ts');
   const p = genPlan({ n: 14, people: 3, seed: 9, cap: 8, ...o });
   return { p, model: buildModel(p) };
@@ -372,7 +373,7 @@ export const PROBES: Probe[] = [
   } },
   { id: 'provider-fake-pull', run: async () => {
     const { main } = await lib('src/cli.ts'), { makeContext } = await lib('src/context.ts'), { snapshotToJsonl } = await lib('lib/tracker.ts');
-    const w = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-pp-')));
+    const w = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-pp-')));
     try {
       fs.mkdirSync(path.join(w, '.git')); fs.mkdirSync(path.join(w, '.plangraph')); fs.writeFileSync(path.join(w, '.plangraph', 'config.json'), '{}');
       const snapshot = { schema: 1, meta: { jql: 'project = TST', complete: true }, issues: [{ key: 'TST-1', summary: 'one', status: 'To Do', assignee: '', updated: '2026-01-01T00:00:00.000Z', resolutiondate: '', issuelinks: [] }] };
@@ -442,7 +443,7 @@ const fileFor = (outDir: string, id: string) => path.join(outDir, `${id}.json`);
 export async function captureAll({ root, outDir, dataDir }: { root: string; outDir: string; dataDir?: string | undefined }): Promise<{ count: number }> {
   if (path.resolve(root) !== PLUGIN) throw new Error(`captureAll runs the plugin it lives in (${PLUGIN}), not ${root}`);
   fs.rmSync(outDir, { recursive: true, force: true }); fs.mkdirSync(outDir, { recursive: true });
-  const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-')));
+  const work = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-')));
   const home = path.join(work, 'home'); fs.mkdirSync(home);
   const env = childEnv(home);
   let count = 0, planSrc = '';
@@ -507,7 +508,7 @@ const median = (xs: number[]): number => { const s = xs.toSorted((a, b) => a - b
  */
 export async function bench({ runs, runOnce = (cwd: string, env: Record<string, string>) => brainRun(['maintain', 'card', '--if-present'], cwd, env) }: { runs: number; runOnce?: (cwd: string, env: Record<string, string>) => { code: number | string } }): Promise<{ median: number; samples: number[] }> {
   if (!Number.isSafeInteger(runs) || runs < 1) throw new Error('bench: --runs must be a whole number of at least 1');
-  const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-bench-')));
+  const work = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-bench-')));
   let planSrc = '';
   try {
     planSrc = await exclusive(planFixture); // the fixture is built in this process, which changes its working directory
@@ -530,7 +531,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (cmd === 'capture') {
     const out = opt(rest, 'out'); const data = opt(rest, 'data');
     if (!out) { process.stderr.write('usage: baseline.ts capture --out DIR [--data DIR]\n'); process.exit(2); }
-    const { count } = await captureAll({ root: PLUGIN, outDir: path.resolve(out), dataDir: data ? fs.realpathSync(data) : undefined });
+    const { count } = await captureAll({ root: PLUGIN, outDir: path.resolve(out), dataDir: data ? fs.realpathSync.native(data) : undefined });
     process.stdout.write(`captured: ${count}\n`);
   } else if (cmd === 'compare') {
     const a = opt(rest, 'a'), b = opt(rest, 'b'), onlyCommon = rest.includes('--only-common');

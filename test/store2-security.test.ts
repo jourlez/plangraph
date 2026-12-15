@@ -1,6 +1,7 @@
 // Regression tests for the storage-integrity findings of the independent review (B1, B2, M1, M2, m1, m2, m6 and the hash length).
 // Each test reproduces the exploit as it was reported.
 import test, { after } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +11,7 @@ import { withTxn } from '../lib/store2/txn.ts';
 
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sec2-'))); made.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sec2-'))); made.push(d); return d; };
 const git = (cwd: string, ...a: string[]): string => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
 
 // ---------- B1: a committed journal ----------
@@ -144,8 +145,8 @@ test('m1: a file at the computed path that holds a different id is refused by wr
 
 // ---------- M2: no lost update between processes ----------
 const SCRIPT = (op: string): string => `
-import { EntityStore } from ${JSON.stringify(path.resolve(import.meta.dirname, '../lib/store2/entitystore.ts'))};
-import { withNodes, renameNode } from ${JSON.stringify(path.resolve(import.meta.dirname, '../lib/store2/nodes.ts'))};
+import { EntityStore } from ${JSON.stringify(pathToFileURL(path.resolve(import.meta.dirname, '../lib/store2/entitystore.ts')).href)};
+import { withNodes, renameNode } from ${JSON.stringify(pathToFileURL(path.resolve(import.meta.dirname, '../lib/store2/nodes.ts')).href)};
 const [dir, n] = process.argv.slice(1);
 const s = new EntityStore({ dir, root: dir });
 ${op}

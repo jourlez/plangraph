@@ -22,7 +22,7 @@ const NOW = new Date('2026-03-01T10:00:00Z');
 const MOD = { repo: 'api', path: 'src/api/x.ts', commits: 3, churn: 40, authors: [{ person: 'Ana', share: 1 }], last: '2026-03-01', coupled: ['src/b.ts'], hotspot: true, bus1: true, window: 365, min_cochange: 5, hot_percentile: 90 };
 
 function fixture(): string {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-extras-'))); tmps.push(d);
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-extras-'))); tmps.push(d);
   fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":2,"min_reader":2,"storage":"entity"}\n');
   const st = openStore({ dir: d, root: d });
   st.writeKind('ticket', [tk('T-1'), tk('T-2'), tk('T-3')]);
@@ -76,7 +76,7 @@ test('a requirement whose satisfying tasks are done with proof is verified', () 
 });
 
 test('a plan with none of the new kinds gives empty extras and no error', () => {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-extras-'))); tmps.push(d);
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-extras-'))); tmps.push(d);
   fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":2,"min_reader":2,"storage":"entity"}\n');
   const x = loadExtras({ dir: d, root: d });
   for (const k of Object.keys(x) as Array<keyof typeof x>) assert.deepEqual(x[k], [], k);

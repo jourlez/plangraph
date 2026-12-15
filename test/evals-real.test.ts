@@ -14,6 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { genPlan, rng } from './fixtures/gen.ts';
 import { generateReal, checkOut, Refused } from '../evals/gen-real.ts';
 import { adoptPlanDir, writePlanFile } from './helpers/plan-dir.ts';
+import { NO_SHIMS } from './helpers/posix-mode.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 let tmp: string, project: string, canary: ReturnType<typeof makeCanary>;
@@ -54,7 +55,7 @@ const tracked = () => spawnSync('git', ['-C', root, 'ls-files', '-z', '--cached'
 const needles = (cv: ReturnType<typeof makeCanary>, keys: string[]) => [...cv.people, ...cv.people.map((p) => p.split(' ')[1]), cv.marker, ...keys];
 
 before(() => {
-  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'evals-real-')));
+  tmp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'evals-real-')));
   project = path.join(tmp, 'project'); fs.mkdirSync(project);
   canary = makeCanary(20261122);
   makeProject(project, canary);
@@ -123,7 +124,7 @@ test('the generator refuses to write into this repository, into the source proje
   assert.equal(gen(path.join(tmp, 'ok-out')).status, 0, 'a temp directory is accepted');
 });
 
-test('the runner --real --dry-run builds the real suite in a temp dir and prints commands and a cost range without calling claude', () => {
+test('the runner --real --dry-run builds the real suite in a temp dir and prints commands and a cost range without calling claude', { skip: NO_SHIMS }, () => {
   const fake = path.join(tmp, 'fakebin'); fs.mkdirSync(fake);
   fs.writeFileSync(path.join(fake, 'claude'), `#!/bin/sh\ntouch ${JSON.stringify(path.join(tmp, 'called'))}\n`, { mode: 0o755 });
   const r = spawnSync(process.execPath, [path.join(root, 'evals', 'run.ts'), '--dry-run', '--real', project], { encoding: 'utf8', timeout: 240000, env: { ...process.env, TMPDIR: tmp, PATH: `${fake}:${process.env.PATH}` } });

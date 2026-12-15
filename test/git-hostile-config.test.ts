@@ -12,9 +12,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
 import * as gitsafe from '../lib/gitsafe.ts';
 import { untrackedSpecLines } from '../lib/spec-untracked.ts';
+import { NO_SHIMS } from './helpers/posix-mode.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..'), BRAIN = path.join(ROOT, 'bin', 'plangraph'), RUN = path.join(ROOT, 'bin', 'plangraph-solve-run'), made: string[] = [];
-const tmp = (p: string): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
+const tmp = (p: string): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const ISO = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' };
@@ -55,7 +56,7 @@ test('a hostile core.fsmonitor in .git/config never runs: setup doctor, ingest c
   }
 });
 
-test('config injected through GIT_CONFIG_COUNT/KEY_0/VALUE_0 does not reach git either, and no git child sees a credential', () => {
+test('config injected through GIT_CONFIG_COUNT/KEY_0/VALUE_0 does not reach git either, and no git child sees a credential', { skip: NO_SHIMS }, () => {
   const w = hostile();
   assert.equal(w.run('maintain', 'build').status, 0);
   w.git('config', '--unset', 'core.fsmonitor');
@@ -91,7 +92,7 @@ test('gitEnv keeps the allowlist and drops everything else', () => {
   assert.deepEqual([...gitsafe.GIT_SAFE_FLAGS], ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']);
 });
 
-test('the spec diff never runs a diff.*.textconv driver from the repository config', () => {
+test('the spec diff never runs a diff.*.textconv driver from the repository config', { skip: NO_SHIMS }, () => {
   const base = tmp('plangraph-ghc-tc-'), repo = path.join(base, 'repo'), marker = path.join(base, 'textconv.log');
   fs.mkdirSync(path.join(repo, 'docs'), { recursive: true });
   const env = { ...process.env, ...ISO } as NodeJS.ProcessEnv, g = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...a], { cwd: repo, env, stdio: 'ignore' });
@@ -135,7 +136,7 @@ function launcher(env: Record<string, string>, script?: string) {
   const base = { PATH: `${bin}:/usr/bin:/bin`, HOME: tmp('ghc-home-'), JIRA_API_TOKEN: 'CANARY-TOKEN', GH_TOKEN: 'CANARY-GH', STUB_MODE: 'ok', PLANGRAPH_DIR: '.plangraph' };
   const r = spawnSync(RUN, ['--in', 'x.json'], { cwd, env: { ...base, ...env }, encoding: 'utf8', timeout: 60000 });
   const read = (f: string): string => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '');
-  return { r, cwd, here: fs.realpathSync(path.dirname(RUN)), log: read(log).trim(), env: read(envLog) };
+  return { r, cwd, here: fs.realpathSync.native(path.dirname(RUN)), log: read(log).trim(), env: read(envLog) };
 }
 
 test('inside Claude Code PLANGRAPH_SOLVE_SCRIPT and PLANGRAPH_SOLVE_LAUNCH are ignored: the repository solver runs, with a note', { skip: POSIX }, () => {

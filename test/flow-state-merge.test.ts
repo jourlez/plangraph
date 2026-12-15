@@ -10,7 +10,7 @@ import { deriveAll, deriveState, type Deps } from '../lib/flow/state.ts';
 
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'flowstate-'))); made.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'flowstate-'))); made.push(d); return d; };
 const NONE: Deps = { openDeps: () => [], gated: () => false };
 const T = (s: string) => new Date(s);
 const copy = (from: string, to: string) => fs.cpSync(from, to, { recursive: true });

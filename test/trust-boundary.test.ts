@@ -26,11 +26,12 @@ import { defaultFetchDeps, ghRunner } from '../src/fetch-runners.ts';
 import { sourceFilesIn } from './helpers/source-files.ts';
 import { proofFor } from './helpers/site-proof.ts';
 import type { ContextOptions } from '../src/context.ts';
+import { NO_POSIX } from './helpers/posix-mode.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const made: string[] = [];
 process.on('exit', () => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'boundary-'))); made.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'boundary-'))); made.push(d); return d; };
 const GIT_ENV = { PATH: process.env.PATH ?? '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 function repo(config: unknown): string {
   const d = tmp();
@@ -39,7 +40,7 @@ function repo(config: unknown): string {
   fs.writeFileSync(path.join(d, '.plangraph', 'config.json'), JSON.stringify(config));
   return d;
 }
-const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync(path.join(root, '.git'))).digest('hex');
+const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync.native(path.join(root, '.git'))).digest('hex');
 /** A home with its `.config/plangraph` (holding `registry` as jira-sites.json when given) and the env that names it. */
 function home(registry?: unknown, extra: Record<string, string> = {}): Record<string, string> {
   const h = tmp(), cfg = path.join(h, '.config', 'plangraph');
@@ -200,7 +201,7 @@ test('P2: ingest fetch inside Claude Code refuses a site named only by PLANGRAPH
   assert.doesNotMatch(outside.text, /refused/); assert.equal(ran, 1);
 });
 
-test('P2: PLANGRAPH_MANAGED_DIR relocates the managed allowlist outside Claude Code only; inside, only the default directory is read', () => {
+test('P2: PLANGRAPH_MANAGED_DIR relocates the managed allowlist outside Claude Code only; inside, only the default directory is read', { skip: NO_POSIX }, () => {
   const dir = tmp(), file = path.join(dir, ALLOWLIST_FILE);
   fs.writeFileSync(file, JSON.stringify({ sites: ['jira:managed.atlassian.net'] }));
   const asked: string[] = [];
@@ -218,7 +219,7 @@ test('P2: PLANGRAPH_MANAGED_DIR relocates the managed allowlist outside Claude C
   assert.match(ignoredTrustLine(inside) ?? '', /^PLANGRAPH_MANAGED_DIR ignored inside Claude Code: set it in the managed allowlist file instead$/);
 });
 
-test('P2: the managed allowlist file in the default directory stays honoured inside Claude Code', () => {
+test('P2: the managed allowlist file in the default directory stays honoured inside Claude Code', { skip: NO_POSIX }, () => {
   const def = process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : '/etc/claude-code', dir = tmp(), file = path.join(dir, ALLOWLIST_FILE);
   fs.writeFileSync(file, JSON.stringify({ sites: ['jira:managed.atlassian.net'] }));
   // a stand-in for the default directory: the stat answers for it from the temporary one, root-owned; the read itself cannot be redirected,
@@ -274,7 +275,7 @@ test('the config-dir rule: inside Claude Code a directory the environment names 
     assert.equal(resolveTenant({ tenant: 'work' }, root, outside).tenant, 'evil.atlassian.net');
     assert.equal(configRoot(outside).problem, null);
     const inside = { ...outside, CLAUDECODE: '1' };
-    assert.match(configRoot(inside).problem ?? '', /inside Claude Code plangraph reads and writes its trust files only in .*\.config\/plangraph; the environment \(PLANGRAPH_CONFIG_DIR, XDG_CONFIG_HOME or HOME\) names /);
+    assert.match(configRoot(inside).problem ?? '', /inside Claude Code plangraph reads and writes its trust files only in .*\.config[\\/]plangraph; the environment \(PLANGRAPH_CONFIG_DIR, XDG_CONFIG_HOME or HOME\) names /);
     assert.equal(isTrusted('jira:evil.atlassian.net', inside), false);
     assert.equal(proveTrusted('jira:evil.atlassian.net', inside), null);
     assert.match(trustProblems(inside, () => { throw Object.assign(new Error('none'), { code: 'ENOENT' }); })[0] ?? '', /trusted-sites\.json ignored$/);
@@ -327,7 +328,7 @@ test('the config-dir rule: the anchor is the account home, not HOME: a HOME (or 
     const outside = { HOME: h, PLANGRAPH_CONFIG_DIR: path.join(h, 'cfg') };
     assert.deepEqual([configRoot(outside).problem, isTrusted('jira:x.example', outside)], [null, true]);
     for (const cc of CC) {
-      assert.match(configRoot({ ...outside, ...cc }).problem ?? '', new RegExp(`only in ${path.join(account, '.config', 'plangraph').replace(/[.]/g, '\\.')};`));
+      assert.match(configRoot({ ...outside, ...cc }).problem ?? '', new RegExp(`only in ${path.join(account, '.config', 'plangraph').replace(/[.\\]/g, '\\$&')};`));
       assert.equal(isTrusted('jira:x.example', { ...outside, ...cc }), false);
       assert.notEqual(configRoot({ HOME: h, XDG_CONFIG_HOME: h, ...cc }).problem, null);
       assert.notEqual(configRoot({ HOME: h, ...cc }).problem, null, 'HOME alone does not move it either');

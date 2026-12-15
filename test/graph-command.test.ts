@@ -36,7 +36,7 @@ function plan(extra: Record<string, readonly object[]> = {}, build = true): stri
   return d;
 }
 let P = '';
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-graphcmd-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); P = plan(); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-graphcmd-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); P = plan(); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 const lines = (r: { stdout: string }) => r.stdout.split('\n').filter(Boolean);
 

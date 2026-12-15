@@ -20,7 +20,7 @@ import { writePlanFile } from './helpers/plan-dir.ts';
 const ROOT = path.join(import.meta.dirname, '..');
 const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = (p = 'graphf-') => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); tmps.push(d); return d; };
+const tmp = (p = 'graphf-') => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); tmps.push(d); return d; };
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const msg = (f: () => unknown): string | null => { try { f(); return null; } catch (e) { return (e as Error).message; } };
 const parse = (file: string, rows: object[]) => parseGraphFile(file, jl(rows));

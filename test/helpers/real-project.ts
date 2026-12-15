@@ -16,7 +16,7 @@ import type { Ticket } from '../../lib/model.ts';
 
 const ROOT = path.join(import.meta.dirname, '../..');
 export const ENTRY = path.join(ROOT, 'src/entry.js');
-const PRELOAD = path.join(import.meta.dirname, 'fake-jira-preload.ts');
+const PRELOAD = new URL('./fake-jira-preload.ts', import.meta.url).href;
 
 export const SPRINT_FIELD = 'customfield_10020', POINTS_FIELD = 'customfield_10016';
 export const SPRINTS = 14; // sprints in the project; how many of them are closed is a parameter of generate()
@@ -118,7 +118,7 @@ export const BETA_JQL = 'project = PRJ AND cf[10099] = "TEAM - Beta Unit"';
 
 /** A temporary repository with `plangraph setup init` done, an account home of its own, and the site alpha.atlassian.net connected as alias `alpha` (through `setup connect`). */
 export async function makeWorld(model: Pick<Model, 'issues' | 'fields'>): Promise<World> {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-e2e-')));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'pg-e2e-')));
   const repo = path.join(base, 'repo'), home = path.join(base, 'home');
   for (const d of [repo, home, path.join(home, 'data')]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   const dataFile = path.join(base, 'jira.json'), logFile = path.join(base, 'jira.log');
@@ -195,7 +195,7 @@ export function writePlan(w: World, m: Pick<Model, 'issues'>, o: PlanOpts = {}):
   if (hit) { fs.cpSync(hit.dir, dir, { recursive: true, force: true, filter: (f) => path.basename(f) !== 'config.json' }); fs.writeFileSync(path.join(dir, 'config.json'), `${JSON.stringify({ ...hit.config, jira: cfg.jira }, null, 2)}\n`); return hit.facts; }
   const facts = writePlanFresh(w, m, o, cfg);
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-e2e-plan-')); TEMPLATE_DIRS.push(copy);
-  fs.cpSync(dir, copy, { recursive: true, filter: (f) => !/(^|\/)(cache|plangraph\.sqlite[^/]*)$/.test(f) });
+  fs.cpSync(dir, copy, { recursive: true, filter: (f) => !/(^|[\\/])(cache|plangraph\.sqlite[^\\/]*)$/.test(f) }); // the path is native: `\` on Windows, and the cache of a fetched world must not travel into the template
   TEMPLATES.set(key, { dir: copy, facts, config: JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')) });
   return facts;
 }

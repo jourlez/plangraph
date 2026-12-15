@@ -11,6 +11,7 @@ import { buildModel } from '../lib/model.ts';
 import { makeWorld } from './helpers/world.ts';
 import { world as hookWorld, run as hookRun, cleanup } from './helpers/hook-world.ts';
 import type { Ticket } from '../lib/model.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 after(cleanup);
 const base: CardProgress = { fp: 'a1', at: '2026-12-01', pctPts: 62.4, pctCount: 58, finish: { p50: 14, p85: 16 }, modules: 5, behind: 3 };
@@ -64,7 +65,7 @@ test('CLI: refresh --fast writes cache/card-progress.json, the card prints the l
   assert.equal(fs.existsSync(file), false);
   const r = await w.run(['maintain', 'refresh', '--fast', '--quiet']);
   assert.equal(r.code, 0);
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assertMode(file, 0o600);
   const { run } = await import('./helpers/cli-fixture.ts');
   const card = await run(w.root, ['maintain', 'card', '--if-present'], env);
   assert.match(card.out.join('\n'), /^progress: \d+% pts done, finish S\d+(-S\d+)?(, \d+ of \d+ modules behind plan)?$/m);
@@ -84,7 +85,7 @@ test('CLI: refresh --fast writes cache/card-progress.json, the card prints the l
 
 test('hook: the first prompt of a session carries the progress line once; a new session again; off prints nothing', async () => {
   const w = hookWorld();
-  await hookRun(w.root, ['maintain', 'refresh', '--fast', '--quiet']);
+  await hookRun(w.root, ['maintain', 'refresh', '--fast', '--quiet', '--budget', '30']); // the build is a child process: a Windows runner under load needs more than the 8 s default
   assert.equal(fs.existsSync(path.join(w.dir, 'cache', 'card-progress.json')), true);
   const prompt = (session: string): string => JSON.stringify({ session_id: session, prompt: 'hello', hook_event_name: 'UserPromptSubmit' });
   const first = await hookRun(w.root, ['maintain', 'hook'], { stdin: prompt('s1') });

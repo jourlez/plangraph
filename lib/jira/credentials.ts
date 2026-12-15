@@ -11,6 +11,16 @@ import type { CredentialOptions, Exec, JiraCredentials, SiteEntry } from './type
 const execWith = (env: Record<string, string | undefined>): Exec => (file, args) => {
   return new Promise<string>((resolve, reject) => execFile(file, args, { env: childEnv(file, env), timeout: 10000, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));
 };
+// Windows Credential Manager through the PasswordVault of Windows PowerShell 5.1 (it ships with Windows; there is no console tool that prints a stored
+// secret). The service name is the vault resource (cmdkey / the Credential Manager app store it as a generic credential with that target). It is placed
+// inside a single-quoted PowerShell string, so only names that cannot end that string are accepted (a host name or `plangraph-jira:host`); anything
+// else gets no helper, and the lookup falls through to the next source.
+const VAULT_NAME = /^[A-Za-z0-9._:@-]{1,200}$/;
+function winVaultHelper(service: string | undefined): [string, string[]] | null {
+  if (typeof service !== 'string' || !VAULT_NAME.test(service)) return null;
+  const script = `[void][Windows.Security.Credentials.PasswordVault,Windows.Security.Credentials,ContentType=WindowsRuntime]; $c = (New-Object Windows.Security.Credentials.PasswordVault).FindAllByResource('${service}') | Select-Object -First 1; $c.RetrievePassword(); [Console]::Out.Write($c.Password)`;
+  return ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]];
+}
 const EMAIL_RE = /^[^\s:@]+@[^\s:@]+$/, TOKEN_RE = /^[\x21-\x7e]{8,}$/;
 function finishCreds(email: string, token: string, source: string): JiraCredentials {
   if (email && !EMAIL_RE.test(email)) throw new JiraError('bad_credentials', 'JIRA_EMAIL is not an email address');
@@ -38,7 +48,7 @@ export async function getCredentials({ env = {}, exec = execWith(env), platform 
     let out: string; try { out = await exec('op', ['read', ref]); } catch { throw new JiraError('no_credentials', `op read failed for ${N.opRef ? 'op_ref' : N.opVar} (is the 1Password CLI signed in?)`); }
     const c = take(String(out), 'op'); if (c) return c;
   }
-  const helper: [string, string[]] | null = platform === 'darwin' ? ['security', ['find-generic-password', '-s', N.service, '-w']] : platform === 'linux' ? ['secret-tool', ['lookup', 'service', N.service]] : null;
+  const helper: [string, string[]] | null = platform === 'darwin' ? ['security', ['find-generic-password', '-s', N.service, '-w']] : platform === 'linux' ? ['secret-tool', ['lookup', 'service', N.service]] : platform === 'win32' ? winVaultHelper(N.service) : null;
   if (helper) { let out: string | null = null; try { out = await exec(helper[0], helper[1]); } catch { /* item not found: fall through */ } if (out != null) { const c = take(String(out), 'keychain'); if (c) return c; } }
   if (tokenOnly) return tokenOnly;
   throw new JiraError('no_credentials', 'no Jira credentials: set JIRA_EMAIL and JIRA_API_TOKEN, or JIRA_OP_REF, or store the token in the OS keychain (see docs/JIRA.md)');

@@ -13,7 +13,7 @@ import * as P from '../lib/planstore.ts';
 import { PlangraphError } from '../src/errors.ts';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const tmp = (): string => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-planstore-')));
+const tmp = (): string => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-planstore-')));
 const plan = genPlan({ n: 12, seed: 7 });
 
 // one hand-made row set per kind (the three v1 kinds come from genPlan); unsorted on purpose

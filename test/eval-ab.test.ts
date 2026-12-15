@@ -15,6 +15,7 @@ import { parseArgs, outDirOk, unitKey, loadRecords, doneKeys, planUnits, runPool
 import { buildBaselineProject, buildGraphProject } from '../evals/ab/graph.ts';
 import { rule } from '../evals/graph-format/run.ts';
 import { estTokens, CHARS_PER_TOKEN } from '../lib/render.ts';
+import { NO_SHIMS, NO_POSIX } from './helpers/posix-mode.ts';
 
 const qs = graphQuestions();
 const T = PROJECT.tickets;
@@ -166,9 +167,9 @@ test('grading and run output parsing', () => {
   assert.deepEqual(parseRun(JSON.stringify({ result: 'x', total_cost_usd: 0.5, num_turns: 3, usage: { input_tokens: 10, output_tokens: 5 } })), { reply: 'x', tokens: 15, firstIn: 0, tokensIn: 10, tokensOut: 5, calls: 3, toolCalls: 2, cost: 0.5, error: null });
 });
 
-const tmp = (): string => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ab-test-')));
+const tmp = (): string => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ab-test-')));
 
-test('cloned code runs in a stripped environment: a host sentinel never reaches it', () => {
+test('cloned code runs in a stripped environment: a host sentinel never reaches it', { skip: NO_POSIX }, () => {
   process.env.PG_BENCH_SENTINEL = 'secret-value';
   const dir = tmp();
   try {
@@ -183,7 +184,7 @@ test('cloned code runs in a stripped environment: a host sentinel never reaches 
   } finally { delete process.env.PG_BENCH_SENTINEL; fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir + '.bench', { recursive: true, force: true }); }
 });
 
-test('setup runs in one shell session: an export persists into the hidden test command; a failing setup line stops', () => {
+test('setup runs in one shell session: an export persists into the hidden test command; a failing setup line stops', { skip: NO_SHIMS }, () => {
   const dir = tmp();
   try {
     assert.equal(runSetup(dir, ['mkdir -p bin', 'printf "#!/bin/sh\\necho from-setup\\n" > bin/tool', 'chmod +x bin/tool', 'export PATH="$PWD/bin:$PATH"', 'export MARK=kept']).ok, true);
@@ -195,7 +196,7 @@ test('setup runs in one shell session: an export persists into the hidden test c
   } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir + '.bench', { recursive: true, force: true }); }
 });
 
-test('a .venv made by the setup is on the PATH of the hidden test command without an export', () => {
+test('a .venv made by the setup is on the PATH of the hidden test command without an export', { skip: NO_SHIMS }, () => {
   const dir = tmp();
   try {
     assert.equal(runSetup(dir, ['mkdir -p .venv/bin', 'printf "#!/bin/sh\\necho venv-python\\n" > .venv/bin/python', 'chmod +x .venv/bin/python']).ok, true);
@@ -203,7 +204,7 @@ test('a .venv made by the setup is on the PATH of the hidden test command withou
   } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir + '.bench', { recursive: true, force: true }); }
 });
 
-test('timeoutSec bounds a command; a missing setup leaves the plain environment', () => {
+test('timeoutSec bounds a command; a missing setup leaves the plain environment', { skip: NO_POSIX }, () => {
   const dir = tmp();
   try {
     const t0 = Date.now();
@@ -231,7 +232,7 @@ test('descriptors: setup and timeoutSec are typed and a validated:false task is 
   assert.equal(runnableTasks([bare]).skipped[0]?.reason, 'not validated');
 });
 
-test('native binary: env var wins, argv carries the headless flags and an isolated config, plugin arms add --plugin-dir', () => {
+test('native binary: env var wins, argv carries the headless flags and an isolated config, plugin arms add --plugin-dir', { skip: NO_POSIX }, () => {
   assert.equal(claudeBin({ PLANGRAPH_BENCH_CLAUDE: '/x/claude' }), '/x/claude');
   assert.ok(claudeBin({}).endsWith('claude'));
   const off = argvFor({ arm: 'plugin-off', model: 'sonnet', repeat: 0 }, 'fix it');
@@ -244,7 +245,7 @@ test('native binary: env var wins, argv carries the headless flags and an isolat
   assert.ok(off.indexOf('--tools') > off.indexOf('--model'));
 });
 
-test('model run environment drops secrets, Claude session variables and PATH entries with a plangraph binary', () => {
+test('model run environment drops secrets, Claude session variables and PATH entries with a plangraph binary', { skip: NO_POSIX }, () => {
   const bin = tmp();
   fs.writeFileSync(path.join(bin, 'plangraph'), '');
   try {
@@ -300,7 +301,7 @@ test('accounting: first-call input is the prefix, totals sum all calls, calls ar
   assert.deepEqual([noIds.calls, noIds.firstIn], [2, 0], 'without message ids the calls are num_turns, without per-call usage firstIn is 0');
 });
 
-test('arm definitions: every arm gets the Skill tool; plugin arms differ by hooks and MCP; pull-only needs a prepared copy', () => {
+test('arm definitions: every arm gets the Skill tool; plugin arms differ by hooks and MCP; pull-only needs a prepared copy', { skip: NO_POSIX }, () => {
   const off = argvFor({ arm: 'plugin-off', model: 'sonnet', repeat: 0 }, 'p');
   assert.ok(off.at(-1)?.split(',').includes('Skill') && off.at(-3)?.split(',').includes('Skill'), 'plugin-off has the Skill tool');
   assert.ok(argvFor({ arm: 'baseline', model: 'haiku', repeat: 0 }, 'p').at(-1)?.split(',').includes('Skill'));
@@ -382,7 +383,7 @@ test('stored lines carry no absolute home path and no transcript', () => {
   assert.ok(!JSON.stringify(r).includes(home) && (r.reply?.length ?? 0) <= 80);
 });
 
-test('workspace cache: keyed by descriptor hash, copy is independent, venv paths and saved exports follow the copy', () => {
+test('workspace cache: keyed by descriptor hash, copy is independent, venv paths and saved exports follow the copy', { skip: NO_SHIMS }, () => {
   const t = loadCodingTasks().find((x) => x.language === 'python') as CodingTask;
   assert.equal(descriptorHash(t), descriptorHash({ ...t, task: 'other' } as CodingTask), 'the task text is not part of the key');
   assert.notEqual(descriptorHash(t), descriptorHash({ ...t, setup: [...(t.setup ?? []), 'true'] }));

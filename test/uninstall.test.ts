@@ -16,7 +16,7 @@ const made: string[] = [];
 test.after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
 function world(): string {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-uninstall-'))); made.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-uninstall-'))); made.push(root);
   const home = path.join(root, 'home'); fs.mkdirSync(home);
   const repo = path.join(root, 'repo'); fs.mkdirSync(repo);
   execFileSync('git', ['init', '-q', '-b', 'main', repo], { env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' } });
@@ -83,7 +83,7 @@ test('a user line added to the graph directory .gitignore survives, and a direct
   fs.appendFileSync(path.join(repo, '.plangraph/.gitignore'), 'scratch/\n');
   assert.equal(cli(repo, ['setup', 'uninstall', '--yes']).status, 0);
   assert.equal(fs.readFileSync(path.join(repo, '.plangraph/.gitignore'), 'utf8'), 'scratch/\n');
-  const bare = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-uninstall-bare-'))); made.push(bare);
+  const bare = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-uninstall-bare-'))); made.push(bare);
   fs.mkdirSync(path.join(bare, 'home'));
   execFileSync('git', ['init', '-q', path.join(bare, 'r')], { env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' } });
   const r = cli(path.join(bare, 'r'), ['setup', 'uninstall', '--yes']);

@@ -22,9 +22,10 @@ import { consentHook } from '../src/commands/consent.ts';
 import type { ContextOptions, Stdin } from '../src/context.ts';
 import type { JiraSettings } from '../src/jira-tenant.ts';
 import type { Exec, FetchLike } from '../lib/jira.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'alias-'))); made.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'alias-'))); made.push(d); return d; };
 process.on('exit', () => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
 const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
@@ -37,7 +38,7 @@ function repo(jira: unknown = { tenant: 'work', jql: 'project = TST' }): string 
   return d;
 }
 /** The approval key, computed independently of repoKey: SHA-256 hex of the real path of the git common directory. */
-const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync(path.join(root, '.git'))).digest('hex');
+const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync.native(path.join(root, '.git'))).digest('hex');
 const OTHER_KEY = 'ab'.repeat(32);
 const CLOUD = 'work-cloud-0001';
 const alias = (root: string | null, over: Record<string, unknown> = {}) => ({ cloud_id: CLOUD, jql: 'project = WORK', credentials: { email_env: 'WORK_MAIL', token_env: 'WORK_TOKEN' }, ...(root ? { repos: [keyOf(root)] } : {}), ...over });
@@ -270,7 +271,7 @@ test('doctor --fix --alias work on a TTY shows the alias host and the repository
   assert.match(shown, /alias work approved for this repository/);
   assert.equal(s.reads, 1);
   assert.deepEqual(approved(reg, root), [OTHER_KEY, keyOf(root)]);
-  assert.equal(fs.statSync(reg).mode & 0o777, 0o600);
+  assertMode(reg, 0o600);
   assert.deepEqual(JSON.parse(fs.readFileSync(reg, 'utf8')).sites, { 'keep.atlassian.net': { token_env: 'KEEP_TOKEN' } });
   assert.deepEqual(fs.readdirSync(cfg), ['jira-sites.json'], 'no temporary file is left behind');
   const t = resolveTenant({ tenant: 'work' }, root, env);
@@ -364,7 +365,8 @@ test('probe alias-resolved', async () => {
 test('probe alias-missing-ticket', async () => { assert.deepEqual(await probe('alias-missing-ticket'), { check: 'same', ticket: 'same' }); });
 test('probe alias-missing-pull', async () => {
   const r = await probe('alias-missing-pull') as { code: number; err: string[] };
-  assert.equal(r.code, 3); assert.deepEqual(r.err, ['error: jira.tenant names alias work, which is not defined in <cfg>/jira-sites.json; add it under "aliases" (docs/JIRA.md, Keep the tenant out of the repository, portably)']);
+  assert.equal(r.code, 3); r.err = r.err.map((l) => l.replace(/\\/g, '/')); // the registry path is printed natively: `<cfg>\\jira-sites.json` on Windows
+  assert.deepEqual(r.err, ['error: jira.tenant names alias work, which is not defined in <cfg>/jira-sites.json; add it under "aliases" (docs/JIRA.md, Keep the tenant out of the repository, portably)']);
 });
 test('probe alias-proto', async () => {
   const r = await probe('alias-proto') as { codes: Record<string, number>; messages: string[] };

@@ -9,14 +9,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { touchesProtectedFile } from '../lib/consent/classify.ts';
 import { fileURLToPath } from 'node:url';
 import { consentHook } from '../src/commands/consent.ts';
 import { spawnSync } from 'node:child_process';
 import { run, cleanup, tmp } from './helpers/hook-world.ts';
-import { EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUB_VARS, SUSPECT_CD, deepLink } from './helpers/consent-shapes.ts';
+import { bashPath, EVERYDAY_CD, LONG_ARGS, SLOW_WRITES, SUB_VARS, SUSPECT_CD, deepLink } from './helpers/consent-shapes.ts';
 
 after(cleanup);
-const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-hook-')));
+const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-hook-')));
 after(() => fs.rmSync(home, { recursive: true, force: true }));
 const env = { HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, 'cfg') };
 const WORK = path.join(home, 'work', 'acme-repo'); // a folder that exists: the hook binds its token to the real path of the folder, and denies a command it cannot (src/commands/consent.ts)
@@ -26,7 +27,7 @@ const bash = (command: string, mode: string | typeof NO_MODE = 'default', cwd = 
   JSON.stringify({ session_id: 's', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd, ...(mode === NO_MODE ? {} : { permission_mode: mode }) });
 type Out = { hookSpecificOutput?: { hookEventName: string; permissionDecision: string; permissionDecisionReason: string } };
 const decide = (stdin: string): Out => JSON.parse(consentHook(stdin, env)) as Out;
-const decision = (o: Out) => { assert.equal(o.hookSpecificOutput?.hookEventName, 'PreToolUse'); return o.hookSpecificOutput?.permissionDecision; };
+const decision = (o: Out) => { assert.equal(o.hookSpecificOutput?.hookEventName, 'PreToolUse', JSON.stringify(o).slice(0, 400)); return o.hookSpecificOutput?.permissionDecision; };
 /** The answer for a command the hook cannot attach its token to but that names the plangraph program: a denial that says so (src/commands/consent.ts; test/consent-unattachable.test.ts pins which shapes). */
 const notAsked = (o: Out): boolean => decision(o) === 'deny' && /^Denied, not asked: /.test(o.hookSpecificOutput?.permissionDecisionReason ?? '');
 
@@ -35,7 +36,7 @@ test('a trust command asks, and the reason names the site, the folder and the cr
   assert.equal(decision(o), 'ask');
   const r = o.hookSpecificOutput?.permissionDecisionReason ?? '';
   assert.match(r, /jira:acme\.atlassian\.net/, 'the canonical site');
-  assert.match(r, /\/work\/acme-repo/, 'the repository folder');
+  assert.match(r, /[\\/]work[\\/]acme-repo/, 'the repository folder');
   assert.match(r, /credentials/);
   assert.match(r, /send/);
 });
@@ -65,19 +66,21 @@ test('dontAsk, no mode and an unknown mode deny with the instruction, naming the
 test('alias approval and connect ask too', () => {
   const a = decide(bash('plangraph setup doctor --fix --alias acme'));
   assert.equal(decision(a), 'ask'); assert.match(a.hookSpecificOutput?.permissionDecisionReason ?? '', /alias acme/);
-  assert.match(a.hookSpecificOutput?.permissionDecisionReason ?? '', /\/work\/acme-repo/);
+  assert.match(a.hookSpecificOutput?.permissionDecisionReason ?? '', /[\\/]work[\\/]acme-repo/);
   const c = decide(bash('plangraph setup connect jira --host acme.atlassian.net --alias acme --jql x'));
   assert.equal(decision(c), 'ask'); assert.match(c.hookSpecificOutput?.permissionDecisionReason ?? '', /Jira site acme\.atlassian\.net under the alias acme/);
 });
 
 test('a Write into the trust directory is denied in every mode', () => {
   const w = (mode?: string) => JSON.stringify({ tool_name: 'Write', tool_input: { file_path: path.join(home, '.config/plangraph/trust/x.json'), content: '{}' }, cwd: '/work/r', ...(mode ? { permission_mode: mode } : {}) });
+  const target = path.join(home, '.config/plangraph/trust/x.json');
+  assert.equal(touchesProtectedFile('Write', { file_path: target }, { env, cwd: path.resolve('/work/r') }), true, `touchesProtectedFile ${target}`);
   const o = decide(w('acceptEdits'));
   assert.equal(decision(o), 'deny'); assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /trust/);
-  assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /\/work\/r/);
+  assert.match(o.hookSpecificOutput?.permissionDecisionReason ?? '', /[\\/]work[\\/]r/);
   assert.equal(decision(decide(w('dontAsk'))), 'deny');
   assert.equal(decision(decide(w())), 'deny');
-  assert.equal(decision(decide(bash(`echo x > ${path.join(home, 'cfg', 'jira-sites.json')}`))), 'ask', 'shell redirection');
+  assert.equal(decision(decide(bash(`echo x > ${bashPath(path.join(home, 'cfg', 'jira-sites.json'))}`))), 'ask', 'shell redirection');
 });
 
 test('ordinary tool calls get an empty object, in every mode', () => {
@@ -148,7 +151,7 @@ test('a terminal on stdin is read as no input: deny', async () => {
 
 const ENTRY = fileURLToPath(new URL('../src/entry.js', import.meta.url));
 /** The hook as Claude Code runs it: node src/entry.js maintain consent-hook, the JSON on stdin. */
-const ACCOUNT_HOME = fileURLToPath(new URL('./helpers/account-home.ts', import.meta.url)); // the child's account home is its HOME (a temporary directory), never the real one
+const ACCOUNT_HOME = new URL('./helpers/account-home.ts', import.meta.url).href; // --import takes a file:// URL: a bare D:\ path is a bad scheme on Windows // the child's account home is its HOME (a temporary directory), never the real one
 const viaEntry = (stdin: string, opts: { cwd?: string; env?: Record<string, string>; pre?: string[] } = {}) =>
   spawnSync(process.execPath, ['--import', ACCOUNT_HOME, ...(opts.pre ?? []), ENTRY, 'maintain', 'consent-hook'], { input: stdin, encoding: 'utf8', cwd: opts.cwd ?? home, timeout: 20000, env: { PATH: process.env.PATH ?? '', HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, 'cfg'), ...(opts.env ?? {}) } });
 

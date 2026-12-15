@@ -22,7 +22,7 @@ const env = () => ({ ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home
 const run = (args: string[], nodeArgs: string[] = []) => spawnSync(process.execPath, [...nodeArgs, path.join(plugin, 'bin', 'plangraph'), ...args], { cwd: work, encoding: 'utf8', env: env() });
 
 before(() => {
-  base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-install-')));
+  base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-install-')));
   plugin = path.join(base, 'with space é', 'plangraph', '0.0.0');
   const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter((f) => f && !SKIP_DIRS.test(f) && fs.existsSync(path.join(ROOT, f)));
   for (const f of files) {
@@ -43,7 +43,7 @@ before(() => {
 after(() => fs.rmSync(base, { recursive: true, force: true }));
 
 test('the copy sits under a path with a space and a non-ASCII letter and has no node_modules segment', () => {
-  assert.match(plugin, / é\//);
+  assert.match(plugin, / é[\\/]/);
   assert.ok(!plugin.split(path.sep).includes('node_modules'));
   assert.ok(fs.existsSync(path.join(plugin, 'bin', 'plangraph')) && fs.existsSync(path.join(plugin, 'package.json')));
   assert.ok(!fs.existsSync(path.join(plugin, 'node_modules')) && !fs.existsSync(path.join(plugin, '.git')));

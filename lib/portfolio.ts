@@ -1,5 +1,6 @@
 // Portfolio: one line of aggregate numbers per listed project. A trust boundary: this file only turns plain numbers into a summary and reads one small
 // user-level list. Nothing from another project is ever text here: a label is the alias the owner wrote, every other value is a number or a closed code.
+import path from 'node:path';
 import { readCapped } from './jsonl.ts';
 
 export interface PortfolioEntry { alias: string; dir: string }
@@ -30,7 +31,7 @@ export function readPortfolioConfig(file: string): PortfolioEntry[] {
     const alias = p !== null && typeof p === 'object' ? (p as { alias?: unknown }).alias : undefined, dir = p !== null && typeof p === 'object' ? (p as { dir?: unknown }).dir : undefined;
     if (typeof alias !== 'string' || !ALIAS.test(alias)) throw new Error('a portfolio alias is 1 to 32 characters of a-z, 0-9 and -');
     if (seen.has(alias)) throw new Error('a portfolio alias is listed twice');
-    if (typeof dir !== 'string' || !dir.startsWith('/') || /[\u0000-\u001f\u007f]/.test(dir)) throw new Error('a portfolio dir is an absolute path');
+    if (typeof dir !== 'string' || !path.isAbsolute(dir) || /[\u0000-\u001f\u007f]/.test(dir)) throw new Error('a portfolio dir is an absolute path');
     seen.add(alias);
     out.push({ alias, dir });
   }

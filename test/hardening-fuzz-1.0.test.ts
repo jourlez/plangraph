@@ -43,7 +43,7 @@ after(() => { cleanup(); for (const d of copies) fs.rmSync(d, { recursive: true,
 
 /** A fresh copy of the base world (the plan lives in `.plangraph`, the repository around it). */
 function copy(): { root: string; dir: string } {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(path.dirname(BASE.root), 'fz-'))); copies.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(path.dirname(BASE.root), 'fz-'))); copies.push(root);
   fs.cpSync(BASE.root, root, { recursive: true });
   return { root, dir: path.join(root, '.plangraph') };
 }
@@ -53,7 +53,7 @@ const BADLINES = ['not json', '{"task":5}', '[1,2]', 'null', '{"at":"x","task":"
 const mutateNode = (kind: string, f: (t: string) => string): Mut['apply'] => ({ dir }) => { const p = nodeFile(dir, kind); fs.writeFileSync(p, f(fs.readFileSync(p, 'utf8'))); return rel(dir, p); };
 const caseSensitive = ((): boolean => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-')); try { fs.writeFileSync(path.join(d, 'a'), ''); return !fs.existsSync(path.join(d, 'A')); } finally { fs.rmSync(d, { recursive: true, force: true }); } })();
 
-const MUTS: Mut[] = [
+const ALL_MUTS: Mut[] = [
   { name: 'ticket node: id line missing', apply: mutateNode('ticket', (t) => t.split('\n').slice(1).join('\n')) },
   { name: 'ticket node: a field with no value', apply: mutateNode('ticket', (t) => `${t}summary\n`) },
   { name: 'ticket node: a repeated scalar field', apply: mutateNode('ticket', (t) => `${t}summary "a"\nsummary "b"\n`) },
@@ -111,6 +111,8 @@ const MUTS: Mut[] = [
   { name: 'the documents are FIFOs', spawn: true, apply: ({ root }) => { fs.rmSync(path.join(root, 'docs/reqs.md')); execFileSync('mkfifo', [path.join(root, 'docs/reqs.md')]); return null; } },
   { name: 'a hook script directory that is a file', apply: ({ root }) => { fs.writeFileSync(path.join(root, '.githooks'), 'x'); return null; } },
 ];
+// Windows has no FIFO (and the mkfifo of Git for Windows makes an emulated one that Node cannot open): those damage cases cannot be made there
+const MUTS: Mut[] = process.platform === 'win32' ? ALL_MUTS.filter((m) => !/FIFO/.test(m.name)) : ALL_MUTS;
 
 const CMDS: string[][] = [
   ['check'], ['maintain', 'build'], ['status'], ['status', '-v'], ['ticket', 'ABC-1'], ['flow', 'next'], ['flow', 'brief', 'ABC-1'], ['flow', 'status'], ['flow', 'actions'],
@@ -177,7 +179,7 @@ test('the trust list outside the work tree (garbage in its config directory): tr
 });
 
 test('no graph directory, no repository: every new command exits 0 or 2 with one short message', async () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(path.dirname(BASE.root), 'fz-'))); copies.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(path.dirname(BASE.root), 'fz-'))); copies.push(root);
   const bad: string[] = [];
   for (const argv of CMDS) {
     const r = await run(root, argv, { env, ...((argv[0] === 'maintain' && argv[1] === 'hook') ? { stdin: '{"prompt":"ABC-1"}' } : {}) });

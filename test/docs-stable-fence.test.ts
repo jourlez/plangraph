@@ -3,9 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { fenceStable, idText } from '../lib/docs/fence.ts';
 
-const FENCE = path.join(import.meta.dirname, '../lib/docs/fence.ts');
+const FENCE = pathToFileURL(path.join(import.meta.dirname, '../lib/docs/fence.ts')).href;
 const inNewProcess = (expr: string): string => {
   const r = spawnSync(process.execPath, ['-e', `import(${JSON.stringify(FENCE)}).then((m) => process.stdout.write(${expr}))`], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);

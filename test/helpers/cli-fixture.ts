@@ -10,8 +10,10 @@ import { genPlan } from '../fixtures/gen.ts';
 import { adoptPlanDir } from './plan-dir.ts';
 import { readStoreAt, KINDS, kindFile } from '../../lib/planstore.ts';
 import { seedKey } from './git-key.ts';
+import { makeContext } from '../../src/context.ts';
+import type { ContextOptions } from '../../src/context.ts';
 export const made: string[] = [];
-export const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'clik-'))); made.push(d); return d; };
+export const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'clik-'))); made.push(d); return d; };
 export const jl = (rows: object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 export const HOME = tmp();
 seedKey(path.join(HOME, 'data'));
@@ -23,15 +25,17 @@ export const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd
 export interface RunOpts { env?: Record<string, string>; cwd?: string }
 /** code is the exit code, or `threw <message>` when main() threw; out and err are the scrubbed lines */
 export interface RunResult { code: number | string; out: string[]; err: string[] }
+const EMPTY_STDIN = { isTTY: false, read: (): string => '', readLine: (): string => '', readTty: (): string => '' };
 export async function run(cwd: string, argv: string[], env: Record<string, string> = {}): Promise<RunResult> {
   const out: string[] = [];
   const err: string[] = [];
   const io = { out: (s: string) => out.push(s), err: (s: string) => err.push(s), raw: (s: string) => out.push(...String(s).split('\n')) };
   let code: number | string;
   // like the real CLI, relative file arguments resolve against the process working directory: run from the fixture, then come back
+  // a test never reads the real stdin: a command that reads it until EOF would wait for ever on a runner whose stdin is an open pipe
   const prev = process.cwd();
   process.chdir(cwd);
-  try { code = await main(argv, { io, env: { ...ENV, ...env }, cwd } as unknown as NonNullable<Parameters<typeof main>[1]>); /* io fakes return push() counts, the real io write() booleans: main ignores both */ } catch (e) { code = `threw ${(e as Error).message}`; /* whatever main() threw is an Error here */ } finally { process.chdir(prev); }
+  try { code = await main(argv, { io, env: { ...ENV, ...env }, cwd, makeContext: (o: ContextOptions) => makeContext({ stdin: EMPTY_STDIN, ...o }) } as unknown as NonNullable<Parameters<typeof main>[1]>); /* io fakes return push() counts, the real io write() booleans: main ignores both */ } catch (e) { code = `threw ${(e as Error).message}`; /* whatever main() threw is an Error here */ } finally { process.chdir(prev); }
   // the host's node version and solver runtime (doctor) are not part of the behavior under test
   const scrub = (s: string) => s.split(cwd).join('<repo>').split(HOME).join('<home>').replace(/clik-[A-Za-z0-9]+/g, 'clik-X').replace(/node v\d+\.\d+\.\d+/g, 'node vX').replace(/solver runtime: [^\n]*/g, 'solver runtime: X');
   return { code, out: out.map(scrub), err: err.map(scrub) };

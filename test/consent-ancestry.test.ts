@@ -74,7 +74,7 @@ test('the real reader reads this very process without throwing (or gives null wh
 });
 
 type Out = { hookSpecificOutput?: { permissionDecision: string; permissionDecisionReason?: string } };
-const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-anc-')));
+const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'consent-anc-')));
 after(() => fs.rmSync(home, { recursive: true, force: true }));
 const env = { HOME: home, PLANGRAPH_CONFIG_DIR: path.join(home, 'cfg') };
 const raw = (command: string): string => consentHook(JSON.stringify({ session_id: 's', tool_name: 'Bash', tool_input: { command }, cwd: home, permission_mode: 'bypassPermissions' }), env);

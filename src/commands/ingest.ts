@@ -116,7 +116,7 @@ export function readDoc(ctx: Ctx, arg: string): { rel: string; text: string } {
   const base = ctx.cwd ?? ctx.root;
   const fail = (): never => { throw usage(`cannot read ${oneLine(arg, 80)}: not a file inside the repository`); };
   let real: string, root: string;
-  try { real = fs.realpathSync(path.resolve(base, arg)); root = fs.realpathSync(ctx.root); } catch { return fail(); }
+  try { real = fs.realpathSync.native(path.resolve(base, arg)); root = fs.realpathSync.native(ctx.root); } catch { return fail(); }
   const rel = path.relative(root, real);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return fail();
   let text: string;

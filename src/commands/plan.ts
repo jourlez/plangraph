@@ -32,6 +32,7 @@ import type { IndexHandle } from '../db.ts';
 import { withSprintNumber } from './sprint-word.ts';
 import { hardenApplied } from './harden.ts';
 import { carriedOver } from '../../lib/sprint-now.ts';
+import { relPosix } from '../../lib/relpath.ts';
 /** One row of a schedule file for schedule-load (checked field by field before use). */
 interface SlotRow { item: string; owner: string; sprint: number }
 type WhatifLib = typeof import('../../lib/whatif.ts');
@@ -279,6 +280,7 @@ async function exportText(ctx: Ctx, args: Args<{ 'dry-run'?: boolean }>): Promis
 async function build(ctx: Ctx): Promise<number> {
   ctx.config(); // config.json is not an index source, but a bad one is refused here exactly as by every reader (exit 2)
   const noCache = !fs.existsSync(path.join(ctx.dir, 'cache')); // checked before the build: a fresh clone has the committed graph only
+  ctx.release?.(); // Windows: no rename over an index this run still holds open
   const r = buildIndex(ctx);
   // `evidence rows` counts the evidence table, which is what `ticket` lists (reviewer verdicts). The refs of `flow done --evidence` live in flow events, not in the index (events are not an index source), so they are added in brackets, read as the flow commands do.
   const flowEvidence = (await import('../../lib/store2/batches.ts')).readEvents(ctx.dir).reduce((n, e) => n + (Array.isArray(e.evidence) ? e.evidence.length : 0), 0); // the event rows loadFlow reads (lib/extras.ts), without loading the model: a build stays a build
@@ -511,7 +513,7 @@ async function doctorWarnings(ctx: Ctx): Promise<void> {
   try { const n = (await import('../../lib/store2/check.ts')).problemFiles(DIR); if (n) out(`warning: store: ${n} problem files (run plangraph check)`); } catch { /* no graph directory yet */ }
   const strays: string[] = [];
   for (const d of [ROOT, path.join(ROOT, 'docs'), path.join(ROOT, '.claude')]) {
-    try { for (const n of fs.readdirSync(d).sort()) if (n.endsWith('.original.md') && fs.lstatSync(path.join(d, n)).isFile()) strays.push(path.relative(ROOT, path.join(d, n))); } catch { /* absent */ }
+    try { for (const n of fs.readdirSync(d).sort()) if (n.endsWith('.original.md') && fs.lstatSync(path.join(d, n)).isFile()) strays.push(relPosix(ROOT, path.join(d, n))); } catch { /* absent */ }
   }
   listMore(out, strays, 5, (s) => `warning: stray file ${oneLine(s, 80)} (left by caveman-compress; delete it or restore it)`);
   const { detectTools } = await import('../../lib/integrations/detect.ts');

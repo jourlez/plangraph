@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { readCapped, readJsonl } from '../lib/jsonl.ts';
+import { NO_SHIMS } from './helpers/posix-mode.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-read-'));
 const code = (c: string) => (e: unknown) => e instanceof Error && (e as NodeJS.ErrnoException).code === c; // an Error thrown by the reader carries its code
@@ -27,6 +28,7 @@ test('readCapped refuses a directory', () => {
 });
 test('readCapped refuses a FIFO without blocking', (t) => {
   const d = tmp(); const p = path.join(d, 'fifo');
+  if (process.platform === 'win32') { t.skip('Windows has no FIFO'); return; }
   try { execFileSync('mkfifo', [p]); } catch { t.skip('no mkfifo'); return; }
   const t0 = Date.now();
   assert.throws(() => readCapped(p, 1024), code('NOT_A_FILE'));
@@ -47,7 +49,7 @@ test('readCapped stops early on a huge file instead of reading it all', () => {
 });
 
 // Regression (review round 3): a producer writing tiny chunks must not make the capped stdin reader retain 64 KiB per read.
-test('readStreamCapped memory stays proportional to the input when a pipe delivers 1-byte writes', async () => {
+test('readStreamCapped memory stays proportional to the input when a pipe delivers 1-byte writes', { skip: NO_SHIMS }, async () => {
   const { execFileSync } = await import('node:child_process');
   const { mkdtempSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path'); const { tmpdir } = await import('node:os');
@@ -68,6 +70,7 @@ test('readStreamCapped: the timeout is idle time, so a slow steady writer is not
   const { readStreamCapped } = await import('../lib/jsonl.ts');
   const { spawn } = await import('node:child_process');
   const d = tmp(); const p = path.join(d, 'fifo');
+  if (process.platform === 'win32') { t.skip('Windows has no FIFO'); return; }
   try { execFileSync('mkfifo', [p]); } catch { t.skip('no mkfifo'); return; }
   const rfd = fs.openSync(p, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
   const keep = fs.openSync(p, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK); // no EOF while the child is between writes

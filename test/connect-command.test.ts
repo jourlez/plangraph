@@ -23,10 +23,11 @@ import { writeAliasEntry, approveAlias } from '../src/jira-tenant.ts';
 import { defaultFetchDeps } from '../src/fetch-runners.ts';
 import type { ContextOptions, Stdin } from '../src/context.ts';
 import type { Exec, FetchLike } from '../lib/jira.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 const made: string[] = [];
 process.on('exit', () => { for (const d of made) { try { fs.chmodSync(d, 0o700); } catch { /* gone */ } fs.rmSync(d, { recursive: true, force: true }); } });
-const tmp = (): string => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'connect-'))); made.push(d); return d; };
+const tmp = (): string => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'connect-'))); made.push(d); return d; };
 const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 function repo(config: unknown = { jira: { auth: { mode: 'site-token' }, base_url: 'https://old.atlassian.net', jql: 'project = OLD' }, keep: { a: 1 } }): string {
   const d = tmp();
@@ -35,7 +36,7 @@ function repo(config: unknown = { jira: { auth: { mode: 'site-token' }, base_url
   fs.writeFileSync(path.join(d, '.plangraph', 'config.json'), `${JSON.stringify(config, null, 2)}\n`);
   return d;
 }
-const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync(path.join(root, '.git'))).digest('hex');
+const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync.native(path.join(root, '.git'))).digest('hex');
 const envFor = (extra: Record<string, string> = {}): Record<string, string> => { const h = tmp(); return { PATH: process.env.PATH as string, HOME: h, PLANGRAPH_CONFIG_DIR: path.join(h, '.config', 'plangraph'), CLAUDE_PLUGIN_DATA: path.join(h, 'data'), ...extra }; };
 const regOf = (env: Record<string, string>): string => path.join(env.PLANGRAPH_CONFIG_DIR as string, 'jira-sites.json');
 const cfgOf = (root: string): string => path.join(root, '.plangraph', 'config.json');
@@ -77,7 +78,7 @@ test('after setup connect the committed config holds only tenant, the registry h
   assert.deepEqual(JSON.parse(fs.readFileSync(cfgOf(root), 'utf8')), { jira: { tenant: 'work' }, keep: { a: 1 } }, 'host and jql dropped, other keys kept');
   const reg = JSON.parse(fs.readFileSync(regOf(env), 'utf8'));
   assert.deepEqual(reg, { aliases: { work: { auth: { mode: 'site-token' }, base_url: 'https://acmework.atlassian.net', jql: 'project = PRJ', credentials: { email_env: 'WORK_MAIL', token_env: 'WORK_TOKEN' }, repos: [keyOf(root)] } } });
-  assert.equal(fs.statSync(regOf(env)).mode & 0o777, 0o600);
+  assertMode(regOf(env), 0o600);
   assert.ok(isTrusted('jira:acmework.atlassian.net', env));
   assert.equal(s.reads, 0, 'no prompt on a terminal');
   assert.match(r.out.join('\n'), /connected jira:acmework\.atlassian\.net as alias work/);
@@ -185,7 +186,7 @@ test('host spelling variants bind the same token (case, trailing dot, default po
   assert.equal(JSON.parse(fs.readFileSync(regOf(env), 'utf8')).aliases.work.base_url, 'https://acmework.atlassian.net');
 });
 
-test('rollback: a registry write that fails leaves no trust, no registry and no config change', { skip: process.getuid?.() === 0 ? 'root ignores file modes' : false }, async () => {
+test('rollback: a registry write that fails leaves no trust, no registry and no config change', { skip: NO_POSIX || (process.getuid?.() === 0 ? 'root ignores file modes' : false) }, async () => {
   const root = repo(), env = envFor(), before = fs.readFileSync(cfgOf(root), 'utf8');
   fs.mkdirSync(env.PLANGRAPH_CONFIG_DIR as string, { recursive: true, mode: 0o700 });
   fs.chmodSync(env.PLANGRAPH_CONFIG_DIR as string, 0o500); // readable (validation passes), not writable: the registry write fails after the trust was recorded
@@ -198,7 +199,7 @@ test('rollback: a registry write that fails leaves no trust, no registry and no 
   } finally { fs.chmodSync(env.PLANGRAPH_CONFIG_DIR as string, 0o700); }
 });
 
-test('rollback: a config write that fails puts the registry and the trust list back as they were', { skip: process.getuid?.() === 0 ? 'root ignores file modes' : false }, async () => {
+test('rollback: a config write that fails puts the registry and the trust list back as they were', { skip: NO_POSIX || (process.getuid?.() === 0 ? 'root ignores file modes' : false) }, async () => {
   const root = repo(), env = envFor(), before = fs.readFileSync(cfgOf(root), 'utf8');
   writeAliasEntry('home', { cloud_id: 'home-cloud', jql: 'project = H' }, root, env);
   assert.equal((await run(['setup', 'trust', 'github:o/r'], root, env, { stdin: tty() })).code, 0);
@@ -223,7 +224,7 @@ test('connect says which source decides: the new alias', async () => {
   assert.match(plain.out.join('\n'), /^jira source: alias work /m);
 });
 
-test('writeAliasEntry keeps other content, drops approvals when the host changes, and refuses a symlink, an open directory or a registry inside the repository', () => {
+test('writeAliasEntry keeps other content, drops approvals when the host changes, and refuses a symlink, an open directory or a registry inside the repository', { skip: NO_POSIX }, () => {
   const root = repo(), env = envFor(), reg = regOf(env);
   fs.mkdirSync(env.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true });
   fs.writeFileSync(reg, JSON.stringify({ sites: { 'a.example': { keychain: 'k' } }, projects: { '/p': { jql: 'project = P' } }, aliases: { home: { cloud_id: 'c' }, work: { auth: { mode: 'site-token' }, base_url: 'https://old.atlassian.net', repos: ['ab'.repeat(32)] } } }), { mode: 0o600 });
@@ -231,7 +232,7 @@ test('writeAliasEntry keeps other content, drops approvals when the host changes
   const j = JSON.parse(fs.readFileSync(reg, 'utf8'));
   assert.deepEqual(j.sites, { 'a.example': { keychain: 'k' } }); assert.deepEqual(j.projects, { '/p': { jql: 'project = P' } }); assert.deepEqual(j.aliases.home, { cloud_id: 'c' });
   assert.deepEqual(j.aliases.work, { auth: { mode: 'site-token' }, base_url: 'https://new.atlassian.net', jql: 'project = N' }, 'a new host drops the old approvals');
-  assert.equal(fs.statSync(reg).mode & 0o777, 0o600);
+  assertMode(reg, 0o600);
   const link = envFor(); fs.mkdirSync(link.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true }); fs.symlinkSync(reg, regOf(link));
   assert.throws(() => writeAliasEntry('work', { cloud_id: 'x' }, root, link), /symlink/); assert.ok(fs.lstatSync(regOf(link)).isSymbolicLink());
   const open = envFor(); fs.mkdirSync(open.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true }); fs.chmodSync(open.PLANGRAPH_CONFIG_DIR as string, 0o777);
@@ -289,7 +290,7 @@ test('the hook denies, not asks, and mints no token when --host or --alias canno
 });
 
 const ENTRY = fileURLToPath(new URL('../src/entry.js', import.meta.url));
-const ACCOUNT_HOME = fileURLToPath(new URL('./helpers/account-home.ts', import.meta.url)); // the child's account home is its HOME (a temporary directory), as in this process
+const ACCOUNT_HOME = new URL('./helpers/account-home.ts', import.meta.url).href; // --import takes a file:// URL: a bare D:\ path is a bad scheme on Windows // the child's account home is its HOME (a temporary directory), as in this process
 const node = (args: string[], cwd: string, env: Record<string, string>, input = '') => spawnSync(process.execPath, ['--import', ACCOUNT_HOME, ENTRY, ...args], { cwd, env, input, encoding: 'utf8', timeout: 30000 });
 test('end to end: the hook mints and attaches a token, the rewritten setup connect succeeds once and the replay fails', () => {
   const root = repo(), env = envFor();
@@ -402,7 +403,7 @@ test('rollback with a fresh config directory (trust and registry both under it) 
   }
 });
 
-test('connect github lists the repository under fetch.github with the trust, once, and a failed write undoes both', { skip: process.getuid?.() === 0 ? 'root ignores file modes' : false }, async () => {
+test('connect github lists the repository under fetch.github with the trust, once, and a failed write undoes both', { skip: NO_POSIX || (process.getuid?.() === 0 ? 'root ignores file modes' : false) }, async () => {
   const root = repo({ keep: { a: 1 }, fetch: { max_items: 7 } }), env = envFor();
   fs.mkdirSync(env.PLANGRAPH_CONFIG_DIR as string, { mode: 0o700, recursive: true });
   const before = fs.readFileSync(cfgOf(root), 'utf8');

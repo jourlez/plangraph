@@ -390,7 +390,7 @@ About working with the owner:
 | Largest command groups | `ingest` (17 forms) and `maintain` (10) are the first candidates to trim after real use |
 | Headless runs | `claude -p` denies writes, so setup and plan writes cannot be exercised headlessly |
 | Jira Data Center | Not supported by the fetcher |
-| Windows | Not supported; use WSL |
+| Windows | Supported with Git for Windows; see README "Requirements" |
 | Python 3.15 | The solver environment is not verified on Python 3.15 |
 | Third-party review | No independent third-party review of the code has been done |
 

@@ -21,7 +21,7 @@ async function within<T>(cwd: string, argv: string[], env: Partial<Record<(typeo
     for (const k of KEYS) { if (saved.env[k] === undefined) delete process.env[k]; else process.env[k] = saved.env[k]; }
   }
 }
-const tmp = (): string => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-margin-floor-')));
+const tmp = (): string => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-margin-floor-')));
 
 test('nodeSupported compares major and minor against the floor and refuses anything unparsable', () => {
   const [major, minor] = NODE_FLOOR.split('.').map(Number) as [number, number];

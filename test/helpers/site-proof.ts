@@ -11,7 +11,7 @@ process.on('exit', () => { for (const d of made) fs.rmSync(d, { recursive: true,
 
 /** The proof that `target` is trusted (in a temporary trust file made for this call). */
 export function proofFor(target: string): SiteProof {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-proof-')));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-proof-')));
   made.push(dir);
   const env = { PLANGRAPH_CONFIG_DIR: dir };
   trust(target, env);

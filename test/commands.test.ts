@@ -19,7 +19,7 @@ import type { Command } from '../src/registry.ts';
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-cmd-'))); tmps.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-cmd-'))); tmps.push(d); return d; };
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const ENV = { ...process.env, CI: '', PLANGRAPH_CARD: 'on', PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 const run = (cwd: string, args: string[], env = {}) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, encoding: 'utf8', env: { ...ENV, CLAUDE_PLUGIN_DATA: path.join(cwd, '.data'), ...env } });
@@ -261,7 +261,7 @@ test('unknown command and no command exit 2 pointing at plangraph explain (no co
 
 test('the repository root is found without git (nearest .git, real path), matching `git rev-parse --show-toplevel`, worktrees included', () => {
   const d = repo();
-  const top = (cwd: string) => execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' }).trim();
+  const top = (cwd: string) => path.resolve(execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' }).trim()); // git prints C:/x on Windows
   fs.mkdirSync(path.join(d, 'a/b'), { recursive: true });
   const calls: string[][] = [];
   const spy = (cwd: string) => (...a: string[]) => { calls.push(a); return execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' }); };

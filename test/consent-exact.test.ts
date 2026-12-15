@@ -48,9 +48,9 @@ test('plain setup harden --apply is classified as harden with the binding target
 });
 
 test('the hook asks about setup harden --apply with a token bound to harden settings, and denies a wrapped one with the plain form', () => {
-  const cfg = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'harden-exact-'))); // the token directory is a temporary one, never the real config directory
+  const cfg = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'harden-exact-'))); // the token directory is a temporary one, never the real config directory
   try {
-    const env = { XDG_CONFIG_HOME: cfg }, cwd = fs.realpathSync(os.tmpdir());
+    const env = { XDG_CONFIG_HOME: cfg }, cwd = fs.realpathSync.native(os.tmpdir());
     const ask = JSON.parse(consentHook(JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'plangraph setup harden --apply' }, cwd, permission_mode: 'default' }), env));
     assert.equal(ask.hookSpecificOutput.permissionDecision, 'ask');
     assert.match(ask.hookSpecificOutput.permissionDecisionReason, /hardening block/);

@@ -2,6 +2,8 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import { IS_WINDOWS, NO_SHIMS } from './helpers/posix-mode.ts';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { world, run, git, cleanup } from './helpers/hook-world.ts';
@@ -25,7 +27,7 @@ test('install writes executable scripts into .githooks, no pre-commit by default
   const r = await run(w.root, ['setup', 'githooks']);
   assert.equal(r.code, 0);
   assert.deepEqual(fs.readdirSync(path.join(w.root, '.githooks')).sort(), NAMES);
-  for (const n of NAMES) assert.ok(fs.statSync(path.join(w.root, '.githooks', n)).mode & 0o100, `${n} is executable`);
+  for (const n of NAMES) assert.ok(IS_WINDOWS ? fs.existsSync(path.join(w.root, '.githooks', n)) : fs.statSync(path.join(w.root, '.githooks', n)).mode & 0o100, `${n} is executable`); // Windows has no execute bit: Git for Windows runs a hook by its shebang
   assert.equal(fs.readFileSync(path.join(w.root, '.git/config'), 'utf8'), cfg);
   const text = r.out.join('\n');
   assert.match(text, /git config core\.hooksPath \.githooks/); assert.match(text, /lefthook/); assert.match(text, /husky/);
@@ -57,8 +59,8 @@ test('every automatic script ends with exit 0 and runs refresh --fast --quiet ||
   assert.match(pc, /plangraph check --quiet/); assert.ok(pc.trimEnd().endsWith('exit 0'));
 });
 
-test('the scripts run under sh with exit 0 when plangraph is missing, fails, or stdin is empty (post-rewrite)', () => {
-  const bin = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR ?? '/tmp'), 'ghb-'));
+test('the scripts run under sh with exit 0 when plangraph is missing, fails, or stdin is empty (post-rewrite)', { skip: NO_SHIMS }, () => {
+  const bin = fs.mkdtempSync(path.join(fs.realpathSync.native(process.env.TMPDIR ?? os.tmpdir()), 'ghb-'));
   try {
     for (const mode of ['missing', 'failing']) {
       if (mode === 'failing') { fs.writeFileSync(path.join(bin, 'plangraph'), '#!/bin/sh\nexit 7\n', { mode: 0o755 }); }
@@ -76,7 +78,7 @@ test('the scripts run under sh with exit 0 when plangraph is missing, fails, or 
   } finally { fs.rmSync(bin, { recursive: true, force: true }); }
 });
 
-test('post-rewrite with a closed stdin exits 0', () => {
+test('post-rewrite with a closed stdin exits 0', { skip: NO_SHIMS }, () => {
   const r = spawnSync('sh', ['-c', `sh ${JSON.stringify(path.join(PLUGIN, 'templates/githooks/post-rewrite'))} amend <&-`], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
   assert.equal(r.status, 0);
 });

@@ -111,7 +111,7 @@ test('units and bundle cover a ticket outside the plan, a ticket nobody schedule
 });
 
 // ---- Jira over a stub fetch
-const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync(path.join(root, '.git'))).digest('hex');
+const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync.native(path.join(root, '.git'))).digest('hex');
 function jiraWorld(): { d: string; env: Record<string, string> } {
   const d = copy();
   const cfgFile = path.join(d, '.plangraph', 'config.json');

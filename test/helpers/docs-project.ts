@@ -48,7 +48,7 @@ Points: 2
 
 /** The synthetic project: a git repository named `widgets` in a fresh temp directory, three commits by two authors, one plan document. */
 export function makeProject(): { dir: string; home: string; cleanup(): void } {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-docs-')));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-docs-')));
   const home = path.join(base, 'home'); fs.mkdirSync(home);
   const repo = makeRepo({ dir: path.join(base, 'widgets') });
   repo.commit({ files: { 'src/csv.mjs': 'export const HEADER = "id,name";\n', 'README.txt': 'widgets\n' }, who: ANA, message: 'add the csv header' });

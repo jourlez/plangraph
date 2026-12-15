@@ -348,7 +348,7 @@ test('makeContext finds the git top level from cwd and runs git without a shell'
   const root = tmp(); execFileSync('git', ['init', '-q'], { cwd: root });
   fs.mkdirSync(path.join(root, 'sub'));
   const ctx = makeContext({ cwd: path.join(root, 'sub'), env: {}, flags: {}, io: io().io });
-  assert.equal(fs.realpathSync(ctx.root), fs.realpathSync(root));
+  assert.equal(fs.realpathSync.native(ctx.root), fs.realpathSync.native(root));
   assert.equal(ctx.git('rev-parse', '--is-inside-work-tree').trim(), 'true');
   const plain = tmp();
   assert.equal(makeContext({ cwd: plain, env: {}, flags: {}, io: io().io }).root, plain);

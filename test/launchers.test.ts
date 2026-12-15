@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const root = path.join(import.meta.dirname, '..');
@@ -75,13 +76,13 @@ test('start-up loads a small fraction of the code a command loads: size ratio of
   fs.writeFileSync(pre, `import { registerHooks } from 'node:module'; import fs from 'node:fs'; import { fileURLToPath } from 'node:url';\nregisterHooks({ load(url, ctx, next) { const r = next(url, ctx); if (url.startsWith('file:')) fs.appendFileSync(${JSON.stringify(log)}, fileURLToPath(url) + '\\n'); return r; } });\n`);
   const loadedBytes = (preloadNode: string | null, args: string[]) => {
     fs.rmSync(log, { force: true });
-    const r = spawnSync(process.execPath, ['--import', pre, ...(preloadNode ? ['--import', pretend(preloadNode)] : []), path.join(root, 'src/entry.js'), ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: path.join(dir, 'data'), NODE_COMPILE_CACHE: dir } });
+    const r = spawnSync(process.execPath, ['--import', pathToFileURL(pre).href, ...(preloadNode ? ['--import', pretend(preloadNode)] : []), path.join(root, 'src/entry.js'), ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: path.join(dir, 'data'), NODE_COMPILE_CACHE: dir } });
     assert.notEqual(r.status, null, r.stderr);
     const files = new Set(fs.readFileSync(log, 'utf8').split('\n').filter((f) => f.startsWith(root)));
     return { files, bytes: [...files].reduce((n, f) => n + fs.statSync(f).size, 0) };
   };
   const floorOnly = loadedBytes('20.11.0', ['maintain', 'card', '--if-present']);
-  assert.deepEqual([...floorOnly.files].map((f) => path.relative(root, f)).sort(), ['src/entry.js', 'src/floor.js'], 'below the floor only the two plain files load');
+  assert.deepEqual([...floorOnly.files].map((f) => path.relative(root, f).split(path.sep).join('/')).sort(), ['src/entry.js', 'src/floor.js'], 'below the floor only the two plain files load');
   const full = loadedBytes(null, ['explain']);
   assert.ok(full.files.size > 20, `the full path loads the command tree (${full.files.size} files)`);
   assert.ok(floorOnly.bytes * 20 < full.bytes, `floor path ${floorOnly.bytes} bytes vs full ${full.bytes}: must be under 5%`);

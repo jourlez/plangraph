@@ -12,7 +12,7 @@ import { seedKey } from './helpers/git-key.ts';
 import type { ActualRow } from '../lib/forecast.ts';
 
 const BRAIN = path.join(import.meta.dirname, '..', 'bin', 'plangraph'), made: string[] = [];
-const DATA = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-risk-data-'))); made.push(DATA); seedKey(DATA);
+const DATA = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-risk-data-'))); made.push(DATA); seedKey(DATA);
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const tk = (key: string, sp: number) => ({ key, summary: `s ${key}`, epic: 'E', sp, verdict: 'READY' });
@@ -20,7 +20,7 @@ const at = (key: string, owner: string, sprint: number) => ({ version: 'current'
 
 /** A built plan in a fresh git repository; `write` fills the graph directory before the build. */
 function world(write: (B: string) => void) {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-risk-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-risk-'))); made.push(base);
   for (const d of ['home', 'repo']) fs.mkdirSync(path.join(base, d));
   const repo = path.join(base, 'repo');
   const env = { PATH: process.env.PATH, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: DATA, PLANGRAPH_CONFIG_DIR: DATA, LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: base, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };

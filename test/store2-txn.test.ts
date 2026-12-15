@@ -1,6 +1,7 @@
 // Tests for lib/store2/txn.ts. NOT covered: power loss between fsync and rename on real hardware (failure is injected through hooks),
 // NFS locking, Windows rename semantics.
 import test, { after } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,7 +13,7 @@ import { withTxn, recoverTxn } from '../lib/store2/txn.ts';
 
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'txn-'))); made.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'txn-'))); made.push(d); return d; };
 const rd = (root: string, rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
 const has = (root: string, rel: string) => fs.existsSync(path.join(root, rel));
 const leftovers = (root: string) => { try { return fs.readdirSync(path.join(root, '.txn')).filter((n) => n !== 'lock'); } catch { return []; } };
@@ -92,7 +93,7 @@ test('a symlink at the destination is refused and the transaction leaves nothing
 test('two processes in one clone serialize: no lost update', async () => {
   const root = tmp(), dir = tmp(), script = path.join(dir, 'w.mjs');
   fs.writeFileSync(script, `import fs from 'node:fs';
-import { withTxn } from ${JSON.stringify(LIB)};
+import { withTxn } from ${JSON.stringify(pathToFileURL(LIB).href)};
 const [root, n] = process.argv.slice(2);
 for (let i = 0; i < Number(n); i++) withTxn(root, (tx) => {
   const f = root + '/counter'; const v = fs.existsSync(f) ? Number(fs.readFileSync(f, 'utf8')) : 0;

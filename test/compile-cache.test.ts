@@ -18,13 +18,14 @@ import type { SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
 const spawnSync = (cmd: string, args: readonly string[], opts: SpawnSyncOptionsWithStringEncoding) => { const r = spawnRaw(cmd, args, opts); r.stdout = r.stdout.replace(/ n="[0-9a-f]{8}"/g, ' n=""'); return r; };
 import { genPlan } from './fixtures/gen.ts';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 // mode 0500 does not stop root, and Windows has no POSIX modes: there the unwritable case cannot be built
 const posixUser = process.platform !== 'win32' && process.getuid?.() !== 0;
 const test = (name: string, fn: () => void | Promise<void>) => baseTest(name, { skip: !posixUser }, fn);
 const BRAIN = path.resolve(import.meta.dirname, '../bin/plangraph');
 const made: string[] = [];
-const tmp = (p: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
+const tmp = (p: string) => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
 after(() => { for (const d of made) { try { fs.chmodSync(d, 0o700); } catch { /* gone */ } fs.rmSync(d, { recursive: true, force: true }); } });
 
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
@@ -72,7 +73,7 @@ test('the entry point keeps the cache in CLAUDE_PLUGIN_DATA/compile-cache with m
   for (const r of [first, second]) assert.deepEqual([r.status, r.stdout, r.stderr], [0, plain.stdout, '']);
   const dir = path.join(data, 'compile-cache');
   assert.ok(entries(dir).length > 0, 'the cache lives under CLAUDE_PLUGIN_DATA/compile-cache');
-  assert.equal(fs.statSync(dir).mode & 0o777, 0o700, 'the cache directory is private');
+  assertMode(dir, 0o700, 'the cache directory is private');
   assert.deepEqual(entries(path.join(tmpdir, 'node-compile-cache')), [], 'nothing in the shared temp directory');
 });
 
@@ -83,7 +84,7 @@ test('without an absolute CLAUDE_PLUGIN_DATA the cache lives under HOME/.cache/p
     assert.deepEqual([r.status, r.stderr], [0, '']);
     const dir = path.join(home, '.cache', 'plangraph', 'compile-cache');
     assert.ok(entries(dir).length > 0, `the cache is under HOME (${JSON.stringify(extra)})`);
-    assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+    assertMode(dir, 0o700);
   }
 });
 
@@ -98,7 +99,7 @@ test('a pre-created group- or world-writable compile-cache directory is refused:
     for (const r of runs) assert.deepEqual([r.status, r.stdout, r.stderr], [0, plain.stdout, ''], `mode ${mode.toString(8)}`);
     assert.deepEqual(entries(dir), [], `no cache entries were written into the mode ${mode.toString(8)} directory`);
     assert.deepEqual(entries(shared), [], `the shared TMPDIR/node-compile-cache (mode ${mode.toString(8)}, the audit's planted directory) is not used`);
-    assert.equal(fs.statSync(dir).mode & 0o777, mode, 'the directory is never chmodded');
+    assertMode(dir, mode, 'the directory is never chmodded');
   }
 });
 

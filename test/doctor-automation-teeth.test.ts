@@ -6,19 +6,24 @@ import path from 'node:path';
 import { cleanup, git, run, tmp, world } from './helpers/hook-world.ts';
 import { genPlan } from './fixtures/gen.ts';
 import { writePlanDir, adoptPlanDir } from './helpers/plan-dir.ts';
-import { makeContext } from '../src/context.ts';
+import { makeContext as makeContextRaw } from '../src/context.ts';
 import { automationLines } from '../src/commands/doctor-automation.ts';
 import type { Ctx } from '../src/context.ts';
+
+// every context a test makes is released when the file ends: Windows cannot remove an index file a context still holds open
+const openContexts: Array<{ release?: () => void }> = [];
+const makeContext: typeof makeContextRaw = (o) => { const c = makeContextRaw(o); openContexts.push(c); return c; };
+after(() => { for (const c of openContexts) c.release?.(); });
 
 after(cleanup);
 const NOW = new Date('2026-11-20T10:00:00Z');
 const ctxAt = (root: string, env: Record<string, string> = {}, now = NOW): Ctx => makeContext({ cwd: root, env: { PATH: process.env.PATH, HOME: tmp(), LC_ALL: 'C', ...env }, now: () => now, io: { out: () => {}, err: () => {}, raw: () => {} } as never }) as unknown as Ctx;
 const put = (f: string, text: string): void => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
-const lines = async (root: string, env: Record<string, string> = {}): Promise<string[]> => automationLines(ctxAt(root, env));
+const lines = async (root: string, env: Record<string, string> = {}): Promise<string[]> => { const c = ctxAt(root, env); try { return await automationLines(c); } finally { c.release?.(); } }; // the index handle is closed before the next build replaces the file (Windows)
 const settings = (o: unknown): string => { const h = tmp(); put(path.join(h, '.claude', 'settings.json'), typeof o === 'string' ? o : JSON.stringify(o)); return h; };
 const opts = (l: string[]): string => l.find((x) => x.startsWith('automation: plugin options')) as string;
 const hooks = (l: string[]): string => l.find((x) => x.startsWith('automation: hooks')) as string;
-const built = async () => { const w = world(); assert.equal((await run(w.root, ['maintain', 'build'])).code, 0); return w; };
+const built = async () => { const w = world(), b = await run(w.root, ['maintain', 'build']); assert.equal(b.code, 0, `${b.out.join('\n')}\n${b.err.join('\n')}`); return w; };
 function bigWorld(n: number): { root: string; dir: string } {
   const root = tmp(), dir = path.join(root, '.plangraph'); git(root, 'init', '-q', '-b', 'main');
   const p = genPlan({ n, people: 3, seed: 4, prefix: 'ABC', density: 0 });
@@ -68,10 +73,10 @@ test('refresh line, last refresh wording and the activation line', async () => {
 test('live documents: none built yet, then the built count, then the stale count', async () => {
   const w = await built(), docs = async (): Promise<string> => (await lines(w.root, { HOME: tmp() })).find((l) => l.startsWith('automation: live documents')) as string;
   assert.equal(await docs(), 'automation: live documents: none built yet');
-  assert.equal((await run(w.root, ['docs', 'build'])).code, 0);
+  { const b = await run(w.root, ['docs', 'build']); assert.equal(b.code, 0, `${b.out.join('\n')}\n${b.err.join('\n')}`); }
   assert.equal(await docs(), 'automation: live documents: 11 built, 0 stale (docs build --auto rebuilds them)');
   const tdir = path.join(w.dir, 'nodes', 'ticket'), f = path.join(tdir, fs.readdirSync(tdir, { recursive: true, encoding: 'utf8' }).find((x) => x.endsWith('.pg')) as string);
-  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('summary "ticket 1"', 'summary "renamed"')); assert.equal((await run(w.root, ['maintain', 'build'])).code, 0);
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('summary "ticket 1"', 'summary "renamed"')); { const b2 = await run(w.root, ['maintain', 'build']); assert.equal(b2.code, 0, `${b2.out.join('\n')}\n${b2.err.join('\n')}`); }
   const stale = /^automation: live documents: 11 built, (\d+) stale \(docs build --auto rebuilds them\)$/.exec(await docs());
   assert.ok(stale && Number(stale[1]) >= 1 && Number(stale[1]) < 11, 'some, not all, documents are stale');
 });

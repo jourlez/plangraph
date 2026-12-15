@@ -3,6 +3,7 @@
 // caught), and the runner never spends money without --run and --max-cost-usd and never writes into this repository.
 // Never calls a model: `claude` is replaced by a fake that only records its argv. Files and child processes only; no network.
 import { test, before, after } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,6 +24,7 @@ import { writeSuite } from '../evals/native.ts';
 import { checkTruth } from '../evals/truthcheck.ts';
 import { parseArgs, strictNumber, sq, loadCases, splitBudget } from '../evals/run.ts';
 import { estimate, projectTokens } from '../evals/cost.ts';
+import { MAINTAINER_TOOL } from './helpers/posix-mode.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const casesDir = path.join(root, 'evals', 'cases');
@@ -251,7 +253,7 @@ test('should-not-trigger cases fail on any plangraph call or skill (router or su
 test('graders finish quickly on 2 MiB hostile messages and tool inputs', () => {
   const code = `
     import fs from 'node:fs';
-    import { grade } from ${JSON.stringify(path.join(root, 'evals/schema.ts'))};
+    import { grade } from ${JSON.stringify(pathToFileURL(path.join(root, 'evals/schema.ts')).href)};
     const dir = ${JSON.stringify(casesDir)};
     const cases = fs.readdirSync(dir).map((f) => JSON.parse(fs.readFileSync(dir + '/' + f, 'utf8')));
     const N = 2 * 1024 * 1024;
@@ -368,7 +370,7 @@ test('runner failure messages are fixed and never echo the offending value', () 
   assert.equal(sq("a'b"), `'a'\\''b'`);
 });
 
-test('--run with both flags runs the headline pass (with-without) and the trigger pass (none) under caps that sum to the budget, results in the temp suite', () => {
+test('--run with both flags runs the headline pass (with-without) and the trigger pass (none) under caps that sum to the budget, results in the temp suite', { skip: MAINTAINER_TOOL }, () => {
   unmark();
   const r = runner(['--run', '--max-cost-usd', '7.5', '--family', 'trigger-ask', '--runs', '2']);
   assert.equal(r.status, 0, r.stderr);

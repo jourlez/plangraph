@@ -40,7 +40,7 @@ const snapshot = (d: string) => {
   put(d, 'snap.jsonl', [JSON.stringify({ schema: 1, meta }), JSON.stringify(row('ABC-1', 'Done')), JSON.stringify(row('ABC-2', 'In Progress')), JSON.stringify(row('ABC-3', 'To Do'))].join('\n') + '\n');
 };
 
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-ism-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-ism-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 test('a pull snapshot read by ingest saved keeps the sprint and story points ingest fetch stored', () => {

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { NO_COVERAGE, groups, GROUP_NAMES, shardOf } from '../scripts/ci-tests.ts';
+import { NO_COVERAGE, POSIX_ONLY, WINDOWS_SMOKE, groups, GROUP_NAMES, shardOf } from '../scripts/ci-tests.ts';
 import type { GroupName } from '../scripts/ci-tests.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -89,6 +89,19 @@ test('a new test file lands in the coverage group by default', () => {
   assert.ok(g.coverage.includes('test/zz-new.test.mjs'));
   assert.ok(g.portable.includes('test/zz-new.test.mjs'));
   assert.ok(!g.nocoverage.includes('test/zz-new.test.mjs'));
+});
+
+test('windows is the portable group minus the listed POSIX-only files, each of which exists and has a reason', () => {
+  assert.deepEqual(groups(all).windows, groups(all).portable.filter((f) => !Object.hasOwn(POSIX_ONLY, f)));
+  for (const [f, why] of Object.entries(POSIX_ONLY)) { assert.ok(all.includes(f), `${f} exists`); assert.ok(why.length > 20, `${f} has a reason`); assert.ok(groups(all).portable.includes(f), `${f} stays in the portable group`); }
+});
+
+test('windows-smoke is the listed platform-specific files that exist, none of them POSIX-only, all inside the windows group', () => {
+  const g = groups(all);
+  assert.deepEqual(g['windows-smoke'], WINDOWS_SMOKE.filter((f) => all.includes(f)).sort());
+  assert.deepEqual(WINDOWS_SMOKE.filter((f) => !all.includes(f)), [], 'every listed file exists');
+  for (const f of g['windows-smoke']) assert.ok(g.windows.includes(f), `${f} is also in the full Windows group`);
+  assert.ok(g['windows-smoke'].length >= 20 && g['windows-smoke'].length < g.windows.length / 3, 'a small subset');
 });
 
 test('CLI: prints a group one file per line, sorted; an unknown or missing group exits 2', () => {

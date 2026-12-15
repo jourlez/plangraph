@@ -20,7 +20,7 @@ const jl = (rows: readonly object[]) => rows.map((r) => JSON.stringify(r)).join(
 test('bfs equals the SQL reach over needs on generated fixtures, depths 1 to 3, both directions', () => {
   for (let seed = 1; seed <= 12; seed++) {
     const p = genPlan({ n: 6 + seed * 3, people: 2, density: 0.25, seed });
-    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'graph-mem-'))); tmps.push(dir);
+    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'graph-mem-'))); tmps.push(dir);
     fs.writeFileSync(path.join(dir, 'tickets.jsonl'), jl(p.tickets));
     fs.writeFileSync(path.join(dir, 'edges.jsonl'), jl(p.edges));
     adoptPlanDir(dir); buildIndex({ dir });

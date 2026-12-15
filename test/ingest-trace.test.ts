@@ -89,7 +89,7 @@ type LinkRow = { from: string; from_type: string; rel: string; to: string; to_ty
 const run = (ctx: never, positionals: string[], values: object = {}) => (commands.ingest as { run: (c: never, a: never) => unknown }).run(ctx, { values, positionals } as never);
 
 async function fixture(opts: { extraPlan?: string; config?: object } = {}) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trace-'))); bases.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-trace-'))); bases.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
   adoptPlanDir(dir);
   const out: string[] = [], err: string[] = [];

@@ -6,6 +6,7 @@ import { readDataCapped } from '../jsonl.ts';
 import { withTxn } from './txn.ts';
 import { listKinds, listNodeFiles, MAX_NODE_BYTES } from './nodes.ts';
 import { COLLECTION_FIELDS, canon, formatPg, parsePg } from './pg.ts';
+import { relPosix } from '../relpath.ts';
 
 export interface Left { path: string; field: string; line: number }
 const OPEN = /^<{7}( |$)/, BASE = /^\|{7}( |$)/, MID = /^={7}$/, CLOSE = /^>{7}( |$)/;
@@ -62,7 +63,7 @@ function plan(root: string): { resolved: string[]; left: Left[]; writes: Array<{
       const rows = text.split('\n');
       if (rows[rows.length - 1] === '') rows.pop();
       if (!rows.some((r) => OPEN.test(r) || MID.test(r) || CLOSE.test(r))) continue;
-      const rel = path.relative(root, abs), u = unionHunks(rows);
+      const rel = relPosix(root, abs), u = unionHunks(rows);
       if (typeof u[0] === 'string' && u.length === 2 && typeof u[1] === 'number') { left.push({ path: rel, field: u[0], line: u[1] }); continue; }
       const parsed = parsePg(`${(u as string[]).join('\n')}\n`, abs);
       if (!('node' in parsed)) { left.push({ path: rel, field: fieldOf((u as string[])[parsed.line - 1] ?? ''), line: parsed.line }); continue; }

@@ -16,7 +16,7 @@ const run = (cwd: string, args: string[]) => spawnSync(process.execPath, [BRAIN,
 const put = (root: string, rel: string, text: string) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
 const issue = (summary: string, extra: string[] = []) => JSON.stringify({ issues: ['T-1', ...extra].map((key) => ({ key, fields: { summary, status: { name: 'To Do' } } })) });
 
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-two-src-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-two-src-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 test('the same key from two Jira sources keeps two rows, one per system label, and drift does not mix them up', () => {

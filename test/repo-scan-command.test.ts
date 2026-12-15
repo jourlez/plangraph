@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { canonFile, SCHEMAS } from '../lib/store.ts';
 import { adoptPlanDir, readPlanFile } from './helpers/plan-dir.ts';
+import { NO_SHIMS } from './helpers/posix-mode.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph'), FX = path.join(import.meta.dirname, 'fixtures/repo-scan');
 const fx = (n: string) => fs.readFileSync(path.join(FX, n), 'utf8');
@@ -28,7 +29,7 @@ const repo = (name: string, files: Record<string, string>, parent = path.join(BA
 const rows = (p: string) => readPlanFile(path.join(p, '.plangraph'), 'repos.jsonl');
 const PKG = '{"name":"web","scripts":{"build":"tsc","test":"node --test"},"dependencies":{"react":"1"}}';
 
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-reposcan-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-reposcan-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 test('scan writes one canonical row; a second scan is byte-identical', () => {
@@ -61,7 +62,7 @@ test('--check: a script or dependency change fails it, a README change does not,
   assert.equal(d.status, 1); assert.match(d.stdout, /repo:web: drift/);
 });
 
-test('only git is spawned: a planted postinstall and Makefile run nothing', () => {
+test('only git is spawned: a planted postinstall and Makefile run nothing', { skip: NO_SHIMS }, () => {
   const shims = path.join(BASE, 'shims'), log = path.join(BASE, 'spawn.log'); fs.mkdirSync(shims);
   const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
   fs.writeFileSync(path.join(shims, 'git'), `#!/bin/sh\necho git >> '${log}'\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
@@ -99,7 +100,7 @@ test('a rescan keeps the id and hand-written fields; --all scans each child repo
   const parent = path.join(BASE, `p-${n++}`); repo('web', { 'package.json': '{"name":"renamed"}' }, parent); repo('lib', { 'go.mod': 'module x/lib\n' }, parent);
   const s = run(p, ['ingest', 'repos', parent, '--all']);
   assert.equal(s.status, 0, s.stderr);
-  assert.match(s.stdout, /--all scanned 2 repositories directly under .*\/p-\d+; repositories outside this project get a row too/); // says where it looked
+  assert.match(s.stdout, /--all scanned 2 repositories directly under .*[\\/]p-\d+; repositories outside this project get a row too/); // says where it looked
   const all = rows(p).trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(all.map((r) => r.id), ['repo:lib', 'repo:web']);
   const web = all[1];

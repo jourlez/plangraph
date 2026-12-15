@@ -135,7 +135,7 @@ test('README states the real status: what was verified, what was not, and the un
   // the install was exercised with the claude plugin CLI; the interactive /plugin menu, newer releases and Windows were not
   assert.match(t, /Interactive `\/plugin` menu \| not exercised/);
   assert.match(t, /releases after 2\.1\.329 have not been tested/i);
-  assert.match(t, /Windows is not supported/);
+  assert.match(t, /Supported platforms: macOS, Linux and Windows/);
   assert.doesNotMatch(t, /production[- ]ready|battle[- ]tested|enterprise[- ]grade|blazing|seamless/i, 'no marketing claims');
 });
 

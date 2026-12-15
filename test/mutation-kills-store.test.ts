@@ -11,12 +11,13 @@ import os from 'node:os';
 import path from 'node:path';
 import * as S from '../lib/store.ts';
 import { golden, outcome } from './helpers/golden-json.ts';
+import { NO_POSIX } from './helpers/posix-mode.ts';
 
 // this process's pid appears in lock messages: replaced so the goldens do not depend on it
 const G = (name: string, fn: () => unknown) => golden('store', name, JSON.parse(JSON.stringify(outcome(fn)).split(`pid ${process.pid}`).join('pid <self>')));
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'storek-'))); made.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'storek-'))); made.push(d); return d; };
 const put = (d: string, f: string, t: string) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), t); };
 
 // The nine files of format 1 (the schemas that predate the graph files).
@@ -81,7 +82,7 @@ test('format.json: reads, every refusal, the read and write gates, writes that k
     const d = tmp(); if (text !== null) put(d, 'format.json', text);
     out.push([name, outcome(() => S.readFormat(d)), outcome(() => S.checkFormat(d)), outcome(() => S.checkFormat(d, undefined, { mode: 'read' }))]);
   }
-  golden('store', 'format', JSON.parse(JSON.stringify(out).split(fs.realpathSync(os.tmpdir())).join('<tmp>').replace(/storek-[A-Za-z0-9]+/g, 'storek-X')));
+  golden('store', 'format', JSON.parse(JSON.stringify(out).split(JSON.stringify(fs.realpathSync.native(os.tmpdir())).slice(1, -1)).join('<tmp>').replace(/<tmp>(?:\\\\|\/)/g, '<tmp>/').replace(/storek-[A-Za-z0-9]+/g, 'storek-X')));
   const d = tmp(); fs.symlinkSync(path.join(d, 'x'), path.join(d, 'format.json'));
   const e = tmp(); fs.mkdirSync(path.join(e, 'format.json'));
   const f = tmp(); put(f, 'format.json', `{"format_version":1}${' '.repeat(64 * 1024)}`);
@@ -144,7 +145,7 @@ test('lock stealing: a live owner put in place during the steal is restored, a v
   fs.rmSync(lock);
 });
 
-test('lock races, simulated through fs: the lock vanishes, turns into a symlink or turns fresh between the first look and the steal', (t) => {
+test('lock races, simulated through fs: the lock vanishes, turns into a symlink or turns fresh between the first look and the steal', { skip: NO_POSIX }, (t) => {
   const d = tmp(), lock = path.join(d, '.lock'), old = new Date(Date.now() - 120000);
   const stale = () => { fs.writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 13, token: 's' })); fs.utimesSync(lock, old, old); };
   /** run acquireLock with fs.lstatSync on the lock path replaced on its n-th call */

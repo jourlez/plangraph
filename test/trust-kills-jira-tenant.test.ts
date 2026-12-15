@@ -11,11 +11,12 @@ import path from 'node:path';
 import { loadRegistry, approveAlias, resolutionOf, effectiveJira, registryFile, configDir, resolveTenant, tenantCredentials, clientBase } from '../src/jira-tenant.ts';
 import type { TenantResolution } from '../src/jira-tenant.ts';
 import type { JiraError } from '../lib/jira.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const posix = process.platform !== 'win32';
 const made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const scratch = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tenk-'))); made.push(d); return d; };
+const scratch = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tenk-'))); made.push(d); return d; };
 const world = (text?: string) => { const d = scratch(), env = { PLANGRAPH_CONFIG_DIR: d }; if (text !== undefined) fs.writeFileSync(path.join(d, 'jira-sites.json'), text); return { d, env, file: path.join(d, 'jira-sites.json') }; };
 const bad = (code: string, msg: string | RegExp) => (e: JiraError) => e.code === code && (typeof msg === 'string' ? e.message === msg : msg.test(e.message));
 const H64 = 'b'.repeat(64);
@@ -25,10 +26,10 @@ test('resolutionOf refuses anything that was not minted by resolveTenant', () =>
 });
 
 test('configDir and registryFile follow PLANGRAPH_CONFIG_DIR, then XDG_CONFIG_HOME, then HOME', () => {
-  assert.equal(configDir({ PLANGRAPH_CONFIG_DIR: '/a/b' }), '/a/b');
-  assert.equal(configDir({ XDG_CONFIG_HOME: '/x' }), '/x/plangraph');
-  assert.equal(configDir({ HOME: '/h' }), '/h/.config/plangraph');
-  assert.equal(registryFile({ PLANGRAPH_CONFIG_DIR: '/a/b' }), '/a/b/jira-sites.json');
+  assert.equal(configDir({ PLANGRAPH_CONFIG_DIR: '/a/b' }), path.resolve('/a/b'));
+  assert.equal(configDir({ XDG_CONFIG_HOME: '/x' }), path.join(path.resolve('/x'), 'plangraph'));
+  assert.equal(configDir({ HOME: '/h' }), path.join('/h', '.config', 'plangraph'));
+  assert.equal(registryFile({ PLANGRAPH_CONFIG_DIR: '/a/b' }), path.join(path.resolve('/a/b'), 'jira-sites.json'));
 });
 
 test('loadRegistry: a missing file, a non-file, the size edge, and a parsed file', { skip: !posix }, () => {
@@ -79,7 +80,7 @@ test('approveAlias writes the key once, keeps everything else, mode 0600, 2-spac
   assert.deepEqual(j.aliases.work.repos, [H64, 'a'.repeat(64)]); assert.deepEqual(j.aliases.other, { cloud_id: 'c2' }); assert.deepEqual(j.sites, { 'a.example': { token_env: 'X' } });
   assert.equal(fs.readFileSync(w.file, 'utf8'), `${JSON.stringify(j, null, 2)}\n`);
   assert.match(fs.readFileSync(w.file, 'utf8'), /^\{\n {2}"sites": \{\n {4}"a\.example"/);
-  assert.equal((fs.statSync(w.file).mode & 0o777).toString(8), '600');
+  assertMode(w.file, 0o600);
   approveAlias(w.env, 'work', 'a'.repeat(64));
   assert.deepEqual(JSON.parse(fs.readFileSync(w.file, 'utf8')).aliases.work.repos, [H64, 'a'.repeat(64)], 'approving twice adds it once');
   approveAlias(w.env, 'other', H64);

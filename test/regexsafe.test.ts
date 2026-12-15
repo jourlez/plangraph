@@ -1,6 +1,7 @@
 // lib/regexsafe.ts: the static backtracking check of user regexes. Refusals found in the final review, the patterns that must keep passing,
 // an end-to-end run of a refused pattern, and a seeded fuzz: every generated pattern the check accepts runs fast on hostile input.
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -35,10 +36,10 @@ test('the defaults, the documented example and common id patterns pass', () => {
 
 const LIB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'lib');
 test('a configured id_pattern with ten adjacent repeated groups gives BAD_PATTERN and the run stays fast on the hostile row', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-regexsafe-')));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-regexsafe-')));
   try {
-    const script = `import { parseRequirementsDoc } from ${JSON.stringify(path.join(LIB, 'ingest', 'requirements.ts'))};
-import { expandCoverage } from ${JSON.stringify(path.join(LIB, 'integrations', 'superpowers.ts'))};
+    const script = `import { parseRequirementsDoc } from ${JSON.stringify(pathToFileURL(path.join(LIB, 'ingest', 'requirements.ts')).href)};
+import { expandCoverage } from ${JSON.stringify(pathToFileURL(path.join(LIB, 'integrations', 'superpowers.ts')).href)};
 const p = ${JSON.stringify(TEN)};
 const r = parseRequirementsDoc('# S\\n\\n## Acceptance criteria\\n\\n- CA' + '1'.repeat(40) + 'x: text\\n', 'docs/s.md', { idPattern: p });
 expandCoverage('CA' + '1'.repeat(41) + 'x', p);

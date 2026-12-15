@@ -15,7 +15,7 @@ const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
 const H1 = 'git:1111111111111111', H2 = 'git:2222222222222222', H3 = 'git:3333333333333333';
 function world(rows: object[], gitNames: Record<string, string>, people = '', activity?: Record<string, Record<string, number>>) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-idderive-'))); tmps.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-idderive-'))); tmps.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(path.join(dir, 'cache'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'people.jsonl'), people);
   adoptPlanDir(dir);

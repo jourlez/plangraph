@@ -137,7 +137,7 @@ async function fetchTargets(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const day = isoDay(ctx.now()), at = ctx.now().toISOString();
   const alias = typeof jiraCfg.tenant === 'string' && sysOk(`jira:${jiraCfg.tenant}`) ? jiraCfg.tenant : '';
   let failed = 0, capped = false, did = 0, jiraMatch: PlanMatch | undefined;
-  const tracked = (f: string): boolean => { try { ctx.git('--literal-pathspecs', 'ls-files', '--error-unmatch', '--', path.relative(ctx.root, f)); return true; } catch { return false; } }; // a committed cursor is repository-controlled
+  const tracked = (f: string): boolean => { try { ctx.git('--literal-pathspecs', 'ls-files', '--error-unmatch', '--', path.relative(ctx.root, f).split(path.sep).join('/')); return true; } catch { return false; } }; // a committed cursor is repository-controlled
   const say = (l: string): void => ctx.io.out(l);
   const fail = (l: string): void => { failed++; say(l); };
 

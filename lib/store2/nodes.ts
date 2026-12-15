@@ -12,6 +12,7 @@ import { readDataCapped } from '../jsonl.ts';
 import { assertKind, nodePath } from './layout.ts';
 import { formatPg, parsePg } from './pg.ts';
 import type { Node, PgProblem } from './pg.ts';
+import { relPosix } from '../relpath.ts';
 
 export const MAX_NODE_BYTES = 256 * 1024;
 type ProblemCode = PgProblem | 'SYMLINK' | 'OVERSIZE';
@@ -25,7 +26,7 @@ export const FIX: Readonly<Record<string, string>> = {
   SYMLINK: 'replace the symlink with a regular file',
   OVERSIZE: 'node files are at most 256 KiB: split the content',
 };
-const problem = (root: string, abs: string, code: ProblemCode, line: number): Problem => ({ code, path: path.relative(root, abs), line, fix: FIX[code] as string }); // FIX has every code
+const problem = (root: string, abs: string, code: ProblemCode, line: number): Problem => ({ code, path: relPosix(root, abs), line, fix: FIX[code] as string }); // FIX has every code
 
 const sortById = (a: Node, b: Node) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const sortByPath = (a: Problem, b: Problem) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line);
@@ -88,7 +89,7 @@ export function readNodes(root: string, kind: string): { nodes: Node[]; problems
 
 /** The refusal for a node file that cannot be replaced safely: it did not parse, or it holds another id. Nothing is written. */
 export function refuseOccupied(root: string, abs: string, why: string): never {
-  throw new PlangraphError('DATA', `${path.relative(root, abs)} cannot be replaced (${why}): run plangraph maintain resolve or check`);
+  throw new PlangraphError('DATA', `${relPosix(root, abs)} cannot be replaced (${why}): run plangraph maintain resolve or check`);
 }
 
 /** Throws when the file at `abs` exists and is not a readable node with this id: a damaged file (conflict markers, a bad line, oversize) or a file that
@@ -114,7 +115,7 @@ export interface NodeTx {
   write(kind: string, n: Node): 'created' | 'changed' | 'same';
   remove(kind: string, id: string): void;
 }
-const rel = (root: string, file: string): string => path.relative(root, file).split(path.sep).join('/');
+const rel = relPosix;
 
 /** Run `fn` under the store lock, in one transaction: a read-modify-write of node files cannot lose another writer's update, and a throw writes nothing. */
 export function withNodes<T>(root: string, fn: (t: NodeTx) => T): T {
@@ -185,20 +186,20 @@ export function renameNode(root: string, kind: string, from: string, to: string,
 export function eraseNode(root: string, kind: string, id: string): ErasePlan {
   const plan: ErasePlan = { id, files: [], links: [], events: [] };
   const own = nodePath(root, kind, id);
-  if (fs.existsSync(own)) plan.files.push(path.relative(root, own));
+  if (fs.existsSync(own)) plan.files.push(relPosix(root, own));
   for (const k of listKinds(root)) {
     for (const abs of listNodeFiles(root, k)) {
       const r = loadRaw(root, abs);
       if ('problem' in r || abs === own) continue;
-      for (const l of (Array.isArray(r.node.links) ? r.node.links : []) as Array<Record<string, unknown>>) if (l && l.to === id) plan.links.push({ path: path.relative(root, abs), rel: String(l.rel) });
-      for (const x of (Array.isArray(r.node.xrefs) ? r.node.xrefs : []) as Array<Record<string, unknown>>) if (x && x.xid === id) plan.links.push({ path: path.relative(root, abs), rel: `xref:${String(x.sys)}` });
+      for (const l of (Array.isArray(r.node.links) ? r.node.links : []) as Array<Record<string, unknown>>) if (l && l.to === id) plan.links.push({ path: relPosix(root, abs), rel: String(l.rel) });
+      for (const x of (Array.isArray(r.node.xrefs) ? r.node.xrefs : []) as Array<Record<string, unknown>>) if (x && x.xid === id) plan.links.push({ path: relPosix(root, abs), rel: `xref:${String(x.sys)}` });
     }
   }
   const needle = JSON.stringify(id);
   for (const f of listBatchFiles(root)) {
     let text: string;
     try { text = readDataCapped(f, 64 * 1024 * 1024); } catch { continue; } // an unreadable batch file is check's business
-    text.split('\n').forEach((line, i) => { if (line.includes(needle)) plan.events.push({ path: path.relative(root, f), line: i + 1 }); });
+    text.split('\n').forEach((line, i) => { if (line.includes(needle)) plan.events.push({ path: relPosix(root, f), line: i + 1 }); });
   }
   plan.links.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
   return plan;

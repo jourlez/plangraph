@@ -159,7 +159,7 @@ export function consentHook(stdin: string, env: Env = process.env): string {
     if (stale) { try { consumeConsentToken(stale[2] as string, env); } catch { /* never throws; nothing to spend */ } t = { ...t, command: stale[1] as string }; }
     if (tool === 'Bash' ? typeof t.command !== 'string' : tool === 'NotebookEdit' ? typeof t.notebook_path !== 'string' : typeof t.file_path !== 'string') return UNREADABLE;
     const folder = typeof cwd === 'string' && cwd ? shown(cwd, 300) : 'an unknown folder';
-    const dir = typeof cwd === 'string' && cwd.startsWith('/') ? cwd : undefined;
+    const dir = typeof cwd === 'string' && path.isAbsolute(cwd) ? cwd : undefined;
     const started = performance.now(), gated = tool === 'Bash' ? classifyWithOrigin(t.command as string).map((c) => withQueryFile(c, dir)) : [];
     let reason: string;
     const lone = gated.length === 1 ? gated[0] as Gate : null, unnamed = lone !== null && lone.kind === 'trust' && lone.target === undefined;

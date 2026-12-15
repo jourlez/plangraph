@@ -25,6 +25,7 @@ import { consumeConsentToken } from '../../lib/consent/token.ts';
 import { configRoot } from '../../lib/fetch/trust.ts';
 import { insideClaudeCode } from '../../lib/trustenv.ts';
 import type { IdentityMap } from '../../lib/identity.ts';
+import { relPosix } from '../../lib/relpath.ts';
 /** A Map that the code reads only with keys it holds (built from the same key list, or checked with has() first): get() is never undefined. */
 export type Dense<K, V> = Omit<Map<K, V>, 'get'> & { get(key: K): V };
 
@@ -51,7 +52,7 @@ export function sayBadConfig(ctx: Ctx, lines: readonly string[]): void {
   for (const l of lines) if (!seen.has(l)) { seen.add(l); ctx.io.out(l); }
 }
 export const dbFile = (ctx: Ctx): string => path.join(ctx.dir, INDEX_FILE);
-export const rel = (ctx: Ctx, p: string): string => path.relative(ctx.root, p) || '.';
+export const rel = (ctx: Ctx, p: string): string => relPosix(ctx.root, p) || '.';
 export const verbose = (args: Args): boolean => Boolean(args.values.verbose);
 export const isPlaced = (s: { owner?: unknown; sprint?: unknown } | null | undefined): s is { owner: string; sprint: number } => !!s && typeof s.owner === 'string' && s.owner !== '' && Number.isInteger(s.sprint);
 
@@ -128,7 +129,7 @@ export function consentGate(ctx: Ctx, command: string, action: string, token: un
   const root = configRoot(ctx.env).problem; // inside Claude Code the environment cannot move the trust files: said before the token is looked at
   if (root !== null) throw usage(`${command}: ${root}; nothing was written`);
   if (token !== undefined) {
-    let cwd = ''; try { cwd = fs.realpathSync.native(ctx.cwd ?? process.cwd()); } catch { cwd = ''; }
+    let cwd = ''; try { cwd = fs.realpathSync.native(path.resolve(ctx.cwd ?? process.cwd())); } catch { cwd = ''; }
     const why: { reason?: string } = {};
     if (typeof token === 'string' && cwd && consumeConsentToken(token, ctx.env, { expect: { action, cwd }, why })) return true;
     throw usage(`${command}: the consent token is not valid: ${typeof token !== 'string' ? 'it is not a string' : why.reason ?? 'the folder of the command cannot be resolved'}; nothing was written. Inside Claude Code, run the command again and approve the dialog: the plangraph consent hook adds a new token${invalidTail}`);

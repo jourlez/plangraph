@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { makeContext } from '../src/context.ts';
+import { makeContext as makeContextRaw } from '../src/context.ts';
 import { commands } from '../src/commands/takeover.ts';
 import { makeRepo, ANA, BEN } from './helpers/gitrepo.ts';
 import { trust } from '../lib/fetch/trust.ts';
@@ -16,6 +16,12 @@ import { openStore } from '../lib/planstore.ts';
 import { loadExtras } from '../lib/extras.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { Runner } from '../lib/fetch/gh.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
+
+// every context a test makes is released when the file ends: Windows cannot remove an index file a context still holds open
+const openContexts: Array<{ release?: () => void }> = [];
+const makeContext: typeof makeContextRaw = (o) => { const c = makeContextRaw(o); openContexts.push(c); return c; };
+after(() => { for (const c of openContexts) c.release?.(); });
 
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
@@ -38,7 +44,7 @@ const bigTracker = (n: number): Runner => async (argv) => {
 
 interface Opts { runner?: Runner; config?: object; shallow?: boolean; files?: Record<string, string> }
 function project({ runner = jiraPages(), config = {}, shallow = false, files = {} }: Opts = {}) {
-  const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-takeover-'))); bases.push(parent);
+  const parent = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-takeover-'))); bases.push(parent);
   const root = path.join(parent, 'widgets');
   const repo = makeRepo({ dir: root });
   repo.commit({ who: ANA, message: 'ABC-1 add api', files: {
@@ -98,7 +104,7 @@ test('a full run: stack facts, module facts, decisions, requirements, a plan wit
   const s = p.state();
   assert.deepEqual(s.failed, [], p.out.join('\n'));
   assert.deepEqual(s.done, STEP_ORDER);
-  assert.equal(fs.statSync(path.join(p.dir, 'cache', 'takeover.json')).mode & 0o777, 0o600);
+  assertMode(path.join(p.dir, 'cache', 'takeover.json'), 0o600);
   const x = loadExtras(p.ctx);
   const repo = x.repos.find((r) => r.id === 'repo:widgets');
   assert.ok(repo, 'a repo row with the stack facts');
@@ -185,7 +191,7 @@ test('--no-fetch skips the tracker without a request', async () => {
   assert.ok(p.state().skipped?.some((x) => x.step === 'fetch' && x.reason === 'no-fetch'));
 });
 
-test('check findings from an unreadable file are the step finding, not a failure; the later steps run and a retry resumes there', async () => {
+test('check findings from an unreadable file are the step finding, not a failure; the later steps run and a retry resumes there', { skip: NO_POSIX }, async () => {
   const p = project();
   fs.chmodSync(path.join(p.root, 'docs', 'requirements.md'), 0o000); // unreadable: ingest requirements fails
   await p.go();

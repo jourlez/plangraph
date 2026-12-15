@@ -1027,26 +1027,14 @@
  },
  {
   "file": "lib/store.ts",
-  "line": "try { fd = fs.openSync(lockPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)); const j = JSON.parse(fs.readFileSync(fd, 'utf8')); return j && typeof j === 'object' ? j : null; }",
-  "mutated": "try { fd = fs.openSync(lockPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW && 0)); const j = JSON.parse(fs.readFileSync(fd, 'utf8')); return j && typeof j === 'object' ? j : null; }",
+  "line": "try { fd = openNoFollow(lockPath, fs.constants.O_RDONLY); const j = JSON.parse(fs.readFileSync(fd, 'utf8')); return j && typeof j === 'object' ? j : null; }",
+  "mutated": "try { fd = openNoFollow(lockPath, fs.constants.O_RDONLY); const j = JSON.parse(fs.readFileSync(fd, 'utf8')); return j || typeof j === 'object' ? j : null; }",
   "why": "the lock path was lstat-checked for a symlink just before (refused there), and a JSON value that is not an object has no pid either way"
  },
  {
   "file": "lib/store.ts",
-  "line": "try { fd = fs.openSync(lockPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)); const j = JSON.parse(fs.readFileSync(fd, 'utf8')); return j && typeof j === 'object' ? j : null; }",
-  "mutated": "try { fd = fs.openSync(lockPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)); const j = JSON.parse(fs.readFileSync(fd, 'utf8')); return j || typeof j === 'object' ? j : null; }",
-  "why": "the lock path was lstat-checked for a symlink just before (refused there), and a JSON value that is not an object has no pid either way"
- },
- {
-  "file": "lib/store.ts",
-  "line": "try { fd = fs.openSync(lockPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)); const j = JSON.parse(fs.readFileSync(fd, 'utf8')); return j && typeof j === 'object' ? j : null; }",
-  "mutated": "try { fd = fs.openSync(lockPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 1)); const j = JSON.parse(fs.readFileSync(fd, 'utf8')); return j && typeof j === 'object' ? j : null; }",
-  "why": "O_NOFOLLOW is defined on every supported platform, so the || fallback is never used"
- },
- {
-  "file": "lib/store.ts",
-  "line": "try { fd = fs.openSync(lockPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)); const j = JSON.parse(fs.readFileSync(fd, 'utf8')); return j && typeof j === 'object' ? j : null; }",
-  "mutated": "try { fd = fs.openSync(lockPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)); const j = JSON.parse(fs.readFileSync(fd, '')); return j && typeof j === 'object' ? j : null; }",
+  "line": "try { fd = openNoFollow(lockPath, fs.constants.O_RDONLY); const j = JSON.parse(fs.readFileSync(fd, 'utf8')); return j && typeof j === 'object' ? j : null; }",
+  "mutated": "try { fd = openNoFollow(lockPath, fs.constants.O_RDONLY); const j = JSON.parse(fs.readFileSync(fd, '')); return j && typeof j === 'object' ? j : null; }",
   "why": "readFileSync without an encoding returns a Buffer, which JSON.parse reads the same way"
  },
  {

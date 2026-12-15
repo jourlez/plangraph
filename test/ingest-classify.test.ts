@@ -106,7 +106,7 @@ test('refineCensus sets mined from the kind and leaves code and ignored paths al
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
 async function census(config: object) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-classify-'))); bases.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-classify-'))); bases.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir); adoptPlanDir(dir);
   const put = (rel: string, text: string) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
   put('docs/decisiones-pendientes.md', '# Registro\n'); put('docs/errata.md', '# Errata\n'); put('docs/guide.md', '# Guide\n'); put('notes/q.md', '# Notes\n'); put('lib/a.ts', 'export {};\n');
@@ -177,7 +177,7 @@ test('an override applies to a file whose head cannot be read', () => {
   assert.deepEqual(out.map((r) => r.role), ['errata', 'doc']);
 });
 function cli(config: object) {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-classify-cli-'))); bases.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-classify-cli-'))); bases.push(base);
   for (const d of ['home', 'data', 'repo']) fs.mkdirSync(path.join(base, d));
   const root = path.join(base, 'repo'), bin = path.join(import.meta.dirname, '..', 'bin', 'plangraph');
   const env = { PATH: process.env.PATH, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: path.join(base, 'data'), LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: base, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };

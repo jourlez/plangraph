@@ -226,7 +226,7 @@ test('a bare ref shared by a covered and an uncovered criterion is credited to n
 test('a file under a directory that is a symlink out of the tree is not read', async () => {
   const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
   const { readRepoText, repoFileExists } = await import('../lib/ingest/evidence.ts');
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-confine-')));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-confine-')));
   try {
     const root = path.join(base, 'repo'), out = path.join(base, 'outside');
     fs.mkdirSync(root); fs.mkdirSync(out); fs.mkdirSync(path.join(root, 'real'));
@@ -241,7 +241,7 @@ test('a file under a directory that is a symlink out of the tree is not read', a
 test('repoFiles reads a name that is not UTF-8 by its bytes, and nothing through a symlinked directory', async (t) => {
   const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), cp = await import('node:child_process');
   const { repoFiles } = await import('../src/commands/evidence-io.ts');
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-raw-')));
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-raw-')));
   try {
     const root = path.join(base, 'repo'), out = path.join(base, 'outside');
     fs.mkdirSync(root); fs.mkdirSync(out);

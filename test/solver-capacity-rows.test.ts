@@ -93,10 +93,10 @@ test('capacity rows and inactive people are part of the input hash', { skip: SKI
 });
 
 // ---------------------------------------------------------------------------------------------------------------- the CLI
-const DATA = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-caprows-data-'))); made.push(DATA); seedKey(DATA);
+const DATA = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-caprows-data-'))); made.push(DATA); seedKey(DATA);
 /** A built plan: three tickets for gwen (S5 and S6, 4 SP each) and two for ana (S6, 3 SP), caps 8; `extra` writes more before the build. */
 function world() {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-caprows-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-caprows-'))); made.push(base);
   for (const d of ['home', 'repo']) fs.mkdirSync(path.join(base, d));
   const repo = path.join(base, 'repo');
   const env = { PATH: process.env.PATH, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: DATA, PLANGRAPH_CONFIG_DIR: DATA, LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: base, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };

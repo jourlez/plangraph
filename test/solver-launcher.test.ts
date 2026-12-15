@@ -26,10 +26,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const RUN = path.resolve(import.meta.dirname, '../bin/plangraph-solve-run');
 const made: string[] = [];
-const tmp = (p: string) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
+const tmp = (p: string) => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p))); made.push(d); return d; };
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 
 test('every python invocation in bin/plangraph-solve-run carries -I (isolated mode); the uv branches are left alone', () => {
@@ -111,7 +112,7 @@ test('uv path: uv sync and uv python find run from the plugin bin directory, nev
   const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: tmp('sl-uvhome-') };
   const r = spawnSync(RUN, ['--in', 'x.json'], { cwd, env, encoding: 'utf8', timeout: 60000 });
   assert.equal(r.status, 0, r.stderr);
-  const here = fs.realpathSync(path.dirname(RUN));
+  const here = fs.realpathSync.native(path.dirname(RUN));
   const lines = fs.readFileSync(log, 'utf8').trim().split('\n');
   assert.deepEqual(lines, [`uv ${here} sync --quiet`, `uv ${here} python find`, `solver ${cwd} ${path.join(here, 'plangraph-solve')} --in x.json`]);
 });
@@ -138,7 +139,7 @@ function fallback({ find, env: extra = {}, script, files = {}, home = tmp('sl-fb
   if (script) env.PLANGRAPH_SOLVE_SCRIPT = script;
   const r = spawnSync(RUN, ['--in', 'x.json'], { cwd, env, encoding: 'utf8', timeout: 60000 });
   const read = (f: string) => fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n') : [];
-  return { r, cwd, py, home, here: fs.realpathSync(path.dirname(RUN)), lines: read(log), uvEnv: read(`${log}.env`) };
+  return { r, cwd, py, home, here: fs.realpathSync.native(path.dirname(RUN)), lines: read(log), uvEnv: read(`${log}.env`) };
 }
 const POSIX_ONLY = process.platform === 'win32' ? 'POSIX sh launcher' : false;
 
@@ -248,7 +249,6 @@ function plant(base: string) {
   fs.writeFileSync(py, `#!/bin/sh\necho ran >> ${JSON.stringify(record)}\nexit 0\n`, { mode: 0o755 });
   return { record, py };
 }
-const mode = (p: string) => fs.statSync(p).mode & 0o777;
 const UNAVAILABLE = /^plangraph-solve: OR-Tools is unavailable/m;
 
 test('a relative CLAUDE_PLUGIN_DATA never reaches rm -rf: the venv goes under ~/.cache/plangraph', { skip: POSIX_ONLY }, () => {
@@ -256,7 +256,7 @@ test('a relative CLAUDE_PLUGIN_DATA never reaches rm -rf: the venv goes under ~/
   assert.equal(v.r.status, 3, v.r.stderr); assert.match(v.r.stderr, UNAVAILABLE);
   assert.ok(fs.existsSync(path.join(v.cwd, 'rel', 'venv', 'keep')), 'the sentinel in the working directory survives');
   assert.deepEqual(v.lines, [`python3.14 -I -m venv ${path.join(v.home, '.cache', 'plangraph', 'venv')}`]);
-  assert.equal(mode(path.join(v.home, '.cache', 'plangraph')), 0o700);
+  assertMode(path.join(v.home, '.cache', 'plangraph'), 0o700);
 });
 
 test('a group- or world-writable CLAUDE_PLUGIN_DATA is not used: one stderr line, the venv goes under ~/.cache/plangraph, the directory is never changed and a planted venv python in it never runs (D19)', { skip: POSIX_ONLY }, () => {
@@ -268,7 +268,7 @@ test('a group- or world-writable CLAUDE_PLUGIN_DATA is not used: one stderr line
     assert.match(v.r.stderr, UNAVAILABLE);
     assert.ok(!fs.existsSync(p.record), `the planted python ran (mode ${m.toString(8)})`);
     assert.ok(fs.existsSync(p.py), 'no rm reached the untrusted directory');
-    assert.equal(mode(data), m, 'never chmod');
+    assertMode(data, m, 'never chmod');
     assert.deepEqual(v.lines, [`python3.14 -I -m venv ${path.join(v.home, '.cache', 'plangraph', 'venv')}`]);
     fs.chmodSync(data, 0o700);
   }
@@ -284,7 +284,7 @@ test('an untrusted venv base exits 3 before any python in it runs or any rm reac
   // the fallback itself group-writable (no CLAUDE_PLUGIN_DATA): refused with the chmod hint, never changed
   const home = tmp('sl-vhome-'), fb = path.join(home, '.cache', 'plangraph'), p = plant(fb); fs.chmodSync(fb, 0o775);
   check(venvRun({ home }), fb, `it is group or world writable; run: chmod go-w ${fb}`, p);
-  assert.equal(mode(fb), 0o775); fs.chmodSync(fb, 0o700);
+  assertMode(fb, 0o775); fs.chmodSync(fb, 0o700);
   // a symlinked CLAUDE_PLUGIN_DATA (to a private directory holding a planted venv)
   const real = tmp('sl-real-'), q = plant(real), link = path.join(tmp('sl-link-'), 'data'); fs.symlinkSync(real, link);
   check(venvRun({ data: link }), link, 'it is a symlink', q);
@@ -299,10 +299,10 @@ test('with umask 002 and no data directory, the launcher creates it 0700 and pro
   const data = path.join(tmp('sl-new-'), 'deep', 'data');
   const a = venvRun({ data, umask: '002' });
   assert.equal(a.r.status, 3, a.r.stderr); assert.match(a.r.stderr, UNAVAILABLE);
-  assert.equal(mode(data), 0o700); assert.equal(mode(path.dirname(data)), 0o700);
+  assertMode(data, 0o700); assertMode(path.dirname(data), 0o700);
   assert.deepEqual(a.lines, [`python3.14 -I -m venv ${path.join(data, 'venv')}`]);
   const b = venvRun({ umask: '002' });
-  assert.equal(mode(path.join(b.home, '.cache', 'plangraph')), 0o700);
+  assertMode(path.join(b.home, '.cache', 'plangraph'), 0o700);
   assert.deepEqual(b.lines, [`python3.14 -I -m venv ${path.join(b.home, '.cache', 'plangraph', 'venv')}`]);
 });
 
@@ -398,7 +398,7 @@ test('uv path: an unwritable default uv cache moves to a private directory under
   assert.equal(x.r.status, 0, x.r.stderr);
   const dir = `${x.tmpd}/plangraph-uv-${process.getuid?.()}`;
   assert.equal(x.line, `solver cache=${dir}`);
-  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assertMode(dir, 0o700);
 });
 test('uv path: a writable uv cache, or one the caller chose, is left alone', { skip: process.platform === 'win32' ? 'POSIX sh launcher' : false }, () => {
   assert.equal(uvCacheRun({ cacheWritable: true }).line, 'solver cache=unset');

@@ -20,7 +20,7 @@ const run = (cwd: string, ...a: string[]) => spawnSync(process.execPath, [BRAIN,
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 
 before(() => {
-  BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-cfg-')));
+  BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-cfg-')));
   HOME = path.join(BASE, 'home'); DATA = path.join(BASE, 'data'); OUTSIDE = path.join(BASE, 'outside');
   for (const d of [HOME, DATA, OUTSIDE]) fs.mkdirSync(d);
   fs.writeFileSync(path.join(OUTSIDE, 'secret.json'), '{"first_sprint": 1, "SECRET": "s3cr3t"}');
@@ -41,6 +41,7 @@ const CFG = () => path.join(REPO, '.plangraph', 'config.json');
 let saved: Buffer | undefined;
 /** Replace config.json by a bad one for the duration of fn, then restore the original bytes. */
 function withBad(kind: string, fn: () => void) {
+  if (kind === 'fifo' && process.platform === 'win32') return; // Windows has no FIFO (a mkfifo from Git for Windows makes an emulated one that Node cannot open)
   saved ??= fs.readFileSync(CFG());
   fs.rmSync(CFG(), { recursive: true, force: true });
   if (kind === 'symlink') fs.symlinkSync(path.join(OUTSIDE, 'secret.json'), CFG());

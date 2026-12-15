@@ -10,7 +10,7 @@ import { validators } from '../lib/schema.ts';
 const tmps: string[] = [];
 test.after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
 const store = (): EntityStore => {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-gap-')));
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-gap-')));
   tmps.push(d);
   fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":2,"min_reader":2,"storage":"entity"}\n');
   return new EntityStore({ dir: d, root: d });

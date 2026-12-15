@@ -14,6 +14,7 @@ import { PlangraphError } from '../errors.ts';
 import { fenceBlock, usage } from './shared.ts';
 import type { Ctx } from '../context.ts';
 import type { PlanStore } from '../../lib/planstore.ts';
+import { openNoFollow } from '../../lib/platform-fs.ts';
 
 const CENSUS_FILE = 'census.json';
 const CACHE_MAX = 256 * 1024 * 1024;
@@ -56,7 +57,7 @@ const parentOf = (raw: Buffer): Buffer => { const i = raw.lastIndexOf(SLASH); re
 /** File system access confined to the repository: the real path of a file's parent directory must sit under the real path of the root, so a directory replaced by a symlink out of the tree is never followed. */
 export function repoFs(root: string) {
   const rootReal = fs.realpathSync(root, { encoding: 'buffer' }), rootB = Buffer.from(root);
-  const under = Buffer.concat([rootReal, Buffer.from('/')]);
+  const under = Buffer.concat([rootReal, Buffer.from(path.sep)]); // realpath spells a child with the platform separator: `\\` on Windows
   const verdict = new Map<string, boolean | 'gone'>(); // parent directory (bytes, latin1 key) -> inside the root, outside, or gone
   const abs = (raw: Buffer): Buffer => Buffer.concat([rootB, Buffer.from('/'), raw]);
   const inside = (raw: Buffer): boolean | 'gone' => {
@@ -83,7 +84,7 @@ export function repoFs(root: string) {
       let st: fs.Stats; try { st = fs.lstatSync(file); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
       if (!st.isFile()) return null;
       let fd: number;
-      try { fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | (fs.constants.O_NOFOLLOW ?? 0)); } // NONBLOCK: a file swapped for a FIFO after the lstat must not hang
+      try { fd = openNoFollow(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK); } // NONBLOCK: a file swapped for a FIFO after the lstat must not hang
       catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
       try {
         if (!fs.fstatSync(fd).isFile()) return null;

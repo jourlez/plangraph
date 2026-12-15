@@ -10,6 +10,7 @@ import { writeAtomicSafe, assertInside } from '../fsafe.ts';
 import { readCapped } from '../jsonl.ts';
 import { withLock } from '../store.ts';
 import { makeGit } from '../gitsafe.ts';
+import { renameReplaceSync } from '../platform-fs.ts';
 
 const TXN = '.txn';
 const fail = (code: string, message: string): Error & { code: string } => Object.assign(new Error(message), { code });
@@ -27,6 +28,15 @@ export interface TxnOptions { hooks?: TxnHooks; lock?: { retries?: number; waitM
 const NO_FSYNC = { ...fs, fsyncSync: (): void => {} } as unknown as typeof fs;
 type Op = { op: 'write'; path: string; stage: string } | { op: 'remove'; path: string };
 interface Journal { id: string; ops: Op[] }
+
+/** POSIX reports ENOTDIR for `file/child`; Windows reports ENOENT, which would let the failure surface only when the staged file is applied. The nearest existing ancestor must be a directory. */
+function assertParentsAreDirs(root: string, dest: string): void {
+  for (let p = path.dirname(dest); p.length >= root.length && p !== path.dirname(p); p = path.dirname(p)) {
+    let st: fs.Stats; try { st = fs.statSync(p); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue; throw e; }
+    if (!st.isDirectory()) throw Object.assign(new Error(`ENOTDIR: not a directory, open '${path.basename(dest)}'`), { code: 'ENOTDIR' });
+    return;
+  }
+}
 
 /** A path relative to the graph directory: no absolute path, no `..`, no empty or NUL part, never inside the staging area. */
 function checkRel(rel: string): string {
@@ -46,13 +56,13 @@ function applyOp(root: string, dir: string, op: Op): void {
   assertInside(root, dest);
   try { if (fs.lstatSync(dest).isSymbolicLink()) throw fail('SYMLINK', `refusing to write through a symlink: ${path.basename(dest)}`); }
   catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; } // whatever was thrown: read its code
-  fs.renameSync(staged, dest);
+  renameReplaceSync(staged, dest);
 }
 
 function rollForward(root: string, dir: string, journal: Journal, hooks?: TxnHooks): void {
   hooks?.beforeApply?.();
   journal.ops.forEach((op, i) => { applyOp(root, dir, op); hooks?.afterOp?.(i); });
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 });
 }
 
 const STAGE = /^f\d{1,6}$/;
@@ -105,7 +115,7 @@ function recoverLocked(root: string): void {
     catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') bad = true; } // unreadable, a symlink or not JSON: never guessed at
     if (bad) { quarantine(base, n); continue; }
     if (journal) rollForward(root, dir, journal);
-    else fs.rmSync(dir, { recursive: true, force: true }); // never committed: roll back
+    else fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 }); // never committed: roll back
   }
 }
 
@@ -138,12 +148,12 @@ export function withTxn(root: string, fn: (tx: Txn) => void, opts?: TxnOptions):
         assertInside(root, dest); // refuse an escaping or dangling path before anything is staged for it
         if (o.op === 'remove') { list.push({ op: 'remove', path: p }); continue; }
         try { if (fs.lstatSync(dest).isSymbolicLink()) throw fail('SYMLINK', `refusing to write through a symlink: ${path.basename(dest)}`); }
-        catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; } // whatever was thrown: read its code
+        catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; assertParentsAreDirs(root, dest); } // whatever was thrown: read its code
         const stage = `f${i++}`;
         writeAtomicSafe(path.join(dir, stage), o.text, opts?.durable === false ? { root, fsImpl: NO_FSYNC } : { root });
         list.push({ op: 'write', path: p, stage });
       }
-    } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
+    } catch (e) { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 40 }); throw e; }
     opts?.hooks?.beforeJournal?.(); // test seam: a throw here leaves the staged directory behind, as a kill would
     const journal: Journal = { id, ops: list };
     writeAtomicSafe(path.join(dir, 'journal.json'), `${JSON.stringify(journal)}\n`, { root }); // the commit point

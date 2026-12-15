@@ -11,6 +11,7 @@ import { readCursor } from '../lib/fetch/cursor.ts';
 import { ghRunner, jiraRunner } from '../src/fetch-runners.ts';
 import { makeClient } from '../lib/jira/client.ts';
 import type { Runner } from '../lib/fetch/gh.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
@@ -30,9 +31,9 @@ function rec(steps: Step[]): { run: Runner; calls: string[][] } {
   return { run, calls };
 }
 function fixture(config: object, deps: { github?: Runner; jira?: Runner; confluence?: Runner } = {}) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-syncfetch-'))); bases.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-syncfetch-'))); bases.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
-  const out: string[] = [], err: string[] = [], env = { PLANGRAPH_MANAGED_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'pg-managed-')), XDG_CONFIG_HOME: fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-syncfetch-cfg-'))) }; bases.push(env.XDG_CONFIG_HOME);
+  const out: string[] = [], err: string[] = [], env = { PLANGRAPH_MANAGED_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'pg-managed-')), XDG_CONFIG_HOME: fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-syncfetch-cfg-'))) }; bases.push(env.XDG_CONFIG_HOME);
   const fetchDeps = {
     github: () => deps.github as Runner,
     atlassian: { tenant: () => 'cloud-1234', runner: async () => (deps.jira ?? deps.confluence) as Runner, confluenceRunner: async () => (deps.confluence ?? deps.jira) as Runner },
@@ -67,8 +68,8 @@ test('a trusted github target writes cache/github.jsonl and the cursor at 0600, 
   const f = fixture(GH, { github: gh.run });
   trust('github:example/widgets', f.env);
   assert.equal(await run(f.ctx), 0);
-  assert.equal(fs.statSync(f.cache('github.jsonl')).mode & 0o777, 0o600);
-  assert.equal(fs.statSync(f.cache('github_example_widgets.cursor')).mode & 0o777, 0o600);
+  assertMode(f.cache('github.jsonl'), 0o600);
+  assertMode(f.cache('github_example_widgets.cursor'), 0o600);
   const rs = f.rows('github.jsonl');
   assert.ok(rs.length >= 3);
   assert.ok(rs.every((r) => r.sys === 'github:example/widgets' && r.type === 'x-github.pr'));
@@ -146,7 +147,7 @@ test('jira: untrusted refused with the trust line; trusted pages by nextPageToke
   assert.deepEqual(f.rows('jira.jsonl').map((r) => r.xid), ['ABC-1', 'ABC-2', 'ABC-3']);
   assert.ok(f.rows('jira.jsonl').every((r) => r.sys === 'jira:acme'));
   assert.equal(readCursor(f.dir, 'jira:acme')?.watermark, '2026-11-04T10:00:00.000Z');
-  assert.equal(fs.statSync(f.cache('jira.jsonl')).mode & 0o777, 0o600);
+  assertMode(f.cache('jira.jsonl'), 0o600);
 });
 
 test('jira without a tenant alias or a jql is a note, not a fetch', async () => {
@@ -262,7 +263,7 @@ test('final review, I2: a Jira site that is not decided (alias undefined or not 
   }
 });
 
-test('final review, I3: a refusal for trust says why a trust source was ignored, once, paths only', async () => {
+test('final review, I3: a refusal for trust says why a trust source was ignored, once, paths only', { skip: NO_POSIX }, async () => {
   const f = fixture(GH, { github: rec(['gh-page1.http']).run });
   fs.writeFileSync(path.join(f.env.PLANGRAPH_MANAGED_DIR, 'plangraph-allowed-sites.json'), JSON.stringify({ sites: ['github:example/widgets'] }));
   await run(f.ctx);

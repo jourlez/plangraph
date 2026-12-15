@@ -10,6 +10,7 @@ import { detect } from '../lib/bootstrap/detect.ts';
 import { applyExclude, planExcludeBlock } from '../lib/bootstrap/exclude.ts';
 import { INJECT_VALIDATED, INTENT_MIN_TICKETS, intentSizeOk, mayInject, policyOf } from '../lib/bootstrap/policy.ts';
 import type { Policy } from '../lib/bootstrap/policy.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 after(cleanup);
 const put = (root: string, rel: string, text = ''): void => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
@@ -125,11 +126,11 @@ test('exclude: no .git, a .git file, a .git symlink, an info that is a file or a
   const l = wsRepo(); fs.rmSync(exFile(l)); fs.symlinkSync(path.join(tmp(), 'x'), exFile(l)); assert.equal(planExcludeBlock(l, 'add'), null);
 });
 
-test('exclude: apply creates a missing info directory, writes mode 0644, and returns false when the write fails', () => {
+test('exclude: apply creates a missing info directory, writes mode 0644, and returns false when the write fails', { skip: NO_POSIX }, () => {
   const r = wsRepo(); fs.rmSync(path.join(r, '.git', 'info'), { recursive: true, force: true });
   assert.equal(applyExclude(r, 'add'), true);
   assert.equal(fs.readFileSync(exFile(r), 'utf8'), `${BEGIN}\n/.plangraph/\n${END}\n`);
-  assert.equal(fs.statSync(exFile(r)).mode & 0o777, 0o644);
+  assertMode(exFile(r), 0o644);
   assert.equal(git(r, 'check-ignore', '.plangraph/x').trim(), '.plangraph/x');
   const ro = wsRepo(); fs.chmodSync(path.join(ro, '.git', 'info'), 0o555);
   try { assert.equal(applyExclude(ro, 'add'), false); } finally { fs.chmodSync(path.join(ro, '.git', 'info'), 0o755); }

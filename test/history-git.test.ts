@@ -12,6 +12,7 @@ import { makeGit } from '../lib/gitsafe.ts';
 import { makeRepo, gitEnv, runGit, ANA, BEN, T0 } from './helpers/gitrepo.ts';
 import type { Repo } from './helpers/gitrepo.ts';
 import { KEY } from './helpers/git-key.ts';
+import { assertMode } from './helpers/posix-mode.ts';
 
 const keep: (Repo | string)[] = [];
 after(() => { for (const r of keep) typeof r === 'string' ? fs.rmSync(r, { recursive: true, force: true }) : r.cleanup(); });
@@ -135,7 +136,7 @@ test('ingestGit writes git.jsonl (0600) and git.cursor; no author name or email 
   const c = ctxFor(r);
   const res = await ingestGit(c.ctx, { key: KEY, identity: { byRef: { [emailRef(ANA.email, KEY)]: 'ana' } } });
   assert.equal(res.cursor, head); assert.equal(res.written, 2);
-  assert.equal(fs.statSync(path.join(c.dir, 'cache/git.jsonl')).mode & 0o777, 0o600);
+  assertMode(path.join(c.dir, 'cache/git.jsonl'), 0o600);
   assert.equal(fs.readFileSync(path.join(c.dir, 'cache/git.cursor'), 'utf8').split('\n')[0], head);
   const text = fs.readFileSync(path.join(c.dir, 'cache/git.jsonl'), 'utf8') + fs.readFileSync(path.join(c.dir, 'cache/git.cursor'), 'utf8');
   assert.doesNotMatch(text, /Ana|Lopez|Ben|Ito|example\.test/);

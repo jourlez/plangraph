@@ -67,7 +67,7 @@ test('jiraRunner reports any other failure as code 1 with the message, whatever 
 });
 
 test('the Atlassian runner from defaultFetchDeps answers through the injected fetch with the credentials of the environment', async () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-floor-runner-')));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-floor-runner-')));
   try {
     const urls: string[] = [];
     const fetchStub = async (url: unknown, init?: { headers?: Record<string, string> }): Promise<Response> => {

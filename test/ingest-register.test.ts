@@ -143,7 +143,7 @@ const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
 const run = (ctx: never, positionals: string[], values: object = {}) => (commands.ingest as { run: (c: never, a: never) => unknown }).run(ctx, { values, positionals } as never);
 async function fixture() {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-register-'))); bases.push(root);
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-register-'))); bases.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir); adoptPlanDir(dir);
   const out: string[] = [], clock = { at: '2026-11-29T00:00:00Z' };
   const ctx = { root, cwd: root, dir, flags: {}, env: {}, config: () => ({}), now: () => new Date(clock.at), io: { out: (s: string) => out.push(s), err: () => {}, raw: (s: string) => out.push(s), outBlock: (l: string[]) => out.push(...l) } } as never;

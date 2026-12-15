@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { relPosix } from '../lib/relpath.ts';
 import { checkStore, caseCollisions, fmtStore } from '../lib/store2/check.ts';
 import { writeNode } from '../lib/store2/nodes.ts';
 import { nodePath } from '../lib/store2/layout.ts';
@@ -11,7 +12,7 @@ import { nodePath } from '../lib/store2/layout.ts';
 let root = '';
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-check-')); });
 afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
-const rel = (p: string) => path.relative(root, p);
+const rel = (p: string) => relPosix(root, p);
 const codes = () => checkStore(root).map((v) => v.code);
 const put = (kind: string, id: string, text: string) => { const p = nodePath(root, kind, id); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
 

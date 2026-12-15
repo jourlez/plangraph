@@ -27,7 +27,7 @@ const seed = (d: string, alias: string) => {
   assert.equal(run(d, ['ingest', 'saved', '--sys', 'jira', 'i.json', '--tenant', alias, '--allow-duplicate']).status, 0);
 };
 
-before(() => { BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-ist-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
+before(() => { BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-ist-'))); for (const d of ['home', 'data']) fs.mkdirSync(path.join(BASE, d)); });
 after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 
 test('one cached jira alias is used and announced', () => {

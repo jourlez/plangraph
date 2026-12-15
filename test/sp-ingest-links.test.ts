@@ -18,7 +18,7 @@ import type { Kind } from '../lib/planstore.ts';
 const BRAIN = path.join(import.meta.dirname, '..', 'bin', 'plangraph');
 const REL = 'docs/superpowers/plans/slug.md', URI = 'pg:plantask/docs%2Fsuperpowers%2Fplans%2Fslug.md%232';
 const HAS_SATISFIES = (RELATIONS as readonly string[]).includes('satisfies');
-const DATA = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-splinks-data-')));
+const DATA = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-splinks-data-')));
 const MADE: string[] = [DATA];
 process.on('exit', () => { for (const d of MADE) fs.rmSync(d, { recursive: true, force: true }); });
 
@@ -26,7 +26,7 @@ const plan = (head = '', t2 = '', t1 = '') => `# Slug Plan\n\n**Goal:** g\n${hea
 const T2 = '**Assignee:** ana\n**Sprint:** 3\n**Ticket:** ABC-9\n**Repo:** web\n';
 
 function project(text: string) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-splinks-')));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-splinks-')));
   MADE.push(root);
   execFileSync('git', ['init', '-q'], { cwd: root });
   fs.mkdirSync(path.join(root, 'docs/superpowers/plans'), { recursive: true });

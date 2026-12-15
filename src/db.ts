@@ -56,6 +56,7 @@ import { readIdentityMap, IDENTITY_FILE } from '../lib/identity.ts';
 import { PlangraphError } from './errors.ts';
 import { nodeSupported, floorMessage } from './floor.js';
 import type { DatabaseSync, StatementSync, SQLInputValue } from 'node:sqlite';
+import { renameReplaceSync, sameFile } from '../lib/platform-fs.ts';
 
 export const INDEX_FILE = 'plangraph.sqlite';
 export const NO_PLANGRAPH_MESSAGE = 'no graph directory: run `plangraph setup init`';
@@ -289,12 +290,14 @@ function entityFiles(dir: string): string[] {
 }
 /** (size, mtime, ino, ctime, hash) of every source file of an entity directory. A file whose (size, mtime, ino, ctime) equal the prior row's, and whose mtime is older
  * than racyBefore, keeps the prior hash without being read; every other file is hashed. An edit that restores the mtime (touch -r, rsync -t, tar) still moves the ctime. */
+/** The file index as a number SQLite can hand back: an NTFS file index is 64 bits (a sequence number in the high bits) and a value past 2^53 makes node:sqlite throw on read, so the low 52 bits are kept. The value only has to be stable for one unchanged file. */
+const inoOf = (st: fs.Stats): number => Number(BigInt(st.ino) & 0xFFFFFFFFFFFFFn);
 function scanEntity(dir: string, prior: SrcMap | null, racyBefore: number): SrcMap {
   const out: SrcMap = new Map();
   for (const rel of entityFiles(dir)) {
     const abs = path.join(dir, rel);
     let st: fs.Stats; try { st = fs.lstatSync(abs); } catch { continue; } // gone since the walk: a deleted file
-    const size = st.size, mtime = Math.trunc(st.mtimeMs), ino = Number(st.ino), ctime = Math.trunc(st.ctimeMs), was = prior?.get(rel);
+    const size = st.size, mtime = Math.trunc(st.mtimeMs), ino = inoOf(st), ctime = Math.trunc(st.ctimeMs), was = prior?.get(rel);
     const same = was && was.size === size && was.mtime === mtime && was.ino === ino && was.ctime === ctime && mtime < racyBefore;
     out.set(rel, { size, mtime, ino, ctime, hash: same ? was.hash : builders.hash(abs), node: same ? (was.node ?? null) : null });
   }
@@ -574,15 +577,15 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
       for (const t of TABLES.values()) counts[t.name] = (h.get(`SELECT COUNT(*) c FROM ${t.name}`) as { c: number }).c; // the pragma and COUNT(*) always return one row
     } // closed here, before the rename
     const now = fs.lstatSync(tmp);
-    if (!now.isFile() || now.dev !== mine.dev || now.ino !== mine.ino) throw new PlangraphError('REFUSED', 'refusing to build the index: its temp file was replaced during the build');
+    if (!now.isFile() || !sameFile(now, mine)) throw new PlangraphError('REFUSED', 'refusing to build the index: its temp file was replaced during the build');
     clearSidecars(tmp, true);
     clearSidecars(file, true); // a journal of the old (or a planted) index must never be replayed into the new one
-    fs.renameSync(tmp, file); // rename replaces a symlink at `file` itself, never its target
+    renameReplaceSync(tmp, file); // rename replaces a symlink at `file` itself, never its target
     if (patch) { using idx = openIndex(file); writeSolverInput(ctx.dir, { rows: (table) => { const order = SOLVER_ORDER[table]; return idx.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>; } }); } // the node files are not read again: the solver input follows the index
     else writeSolverInput(ctx.dir); // derived, git-ignored: bin/plangraph-solve --jsonl-dir reads it
     return { file, counts, fingerprint, digest, rebuilt: [...TABLES.keys()].filter((n) => dirty.has(n)), patched: patch?.touched.filter((t) => t.rows !== null).length ?? 0 };
   } catch (e) {
-    try { const now = fs.lstatSync(tmp); if (now.isFile() && now.ino === mine.ino && now.dev === mine.dev) fs.rmSync(tmp, { force: true }); } catch { /* gone */ }
+    try { const now = fs.lstatSync(tmp); if (now.isFile() && sameFile(now, mine)) fs.rmSync(tmp, { force: true }); } catch { /* gone */ }
     throw e;
   } finally { fs.closeSync(tfd); }
 }
@@ -655,7 +658,7 @@ export function openIndex(file: string, { readOnly = true, dir }: { readOnly?: b
     try { fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0) | (fs.constants.O_NOFOLLOW || 0)); }
     catch (e) { if ((e as NodeJS.ErrnoException).code === 'ELOOP' || (e as NodeJS.ErrnoException).code === 'EMLINK') throw new PlangraphError('DATA', 'the index is a symlink, not a regular file', { hint: 'run `plangraph maintain build` to rebuild it' }); // fs and the readers throw errno-style errors with a code
       throw new PlangraphError('DATA', 'the index is not a readable SQLite database', { hint: 'run `plangraph maintain build` to rebuild it', cause: e }); }
-    try { const st = fs.fstatSync(fd); if (!st.isFile() || st.dev !== lst.dev || st.ino !== lst.ino) throw notFile(); }
+    try { const st = fs.fstatSync(fd); if (!st.isFile() || !sameFile(st, lst)) throw notFile(); }
     finally { fs.closeSync(fd); }
   }
   // a sidecar is never handed to SQLite: a hot journal would be replayed (read-write) or fail the open (read-only); see SIDECARS

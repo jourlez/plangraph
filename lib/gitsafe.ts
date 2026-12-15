@@ -117,6 +117,6 @@ export function compileHeading(template: unknown): HeadingMatcher {
 export function gitCommonDir(cwd: string): string | null {
   try {
     const out = makeGit(cwd)('rev-parse', '--git-common-dir').replace(/\r?\n$/, '');
-    return out ? fs.realpathSync(path.resolve(cwd, out)) : null;
+    return out ? fs.realpathSync.native(path.resolve(cwd, out)) : null;
   } catch { return null; }
 }

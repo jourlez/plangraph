@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { relPosix } from '../lib/relpath.ts';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { genPlan } from './fixtures/gen.ts';
 import { writePlanDir, readTree } from './helpers/plan-dir.ts';
@@ -18,7 +19,7 @@ after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true 
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, env: { ...process.env, ...GIT_ENV }, encoding: 'utf8' });
 function repo() {
-  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-map-'))); tmps.push(d);
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-map-'))); tmps.push(d);
   git(d, 'init', '-q', '-b', 'main');
   const env = { ...process.env, ...GIT_ENV, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: path.join(d, '.data') };
   const run = (...a: string[]) => spawnSync(process.execPath, [BRAIN, ...a], { cwd: d, encoding: 'utf8', env });
@@ -42,7 +43,7 @@ test('check lists each store violation on one line with file and line, exits 1 o
   const chk = (...a: string[]) => { run('maintain', 'build'); return run('check', ...a); }; // check refuses a stale index like status: build first (it goes on past damaged files)
   const r = chk();
   assert.equal(r.status, 1, r.stdout);
-  const rel = path.relative(b, f);
+  const rel = relPosix(b, f);
   assert.ok(r.stdout.split('\n').includes(`error: CONFLICT_MARKERS ${rel}:2: run plangraph maintain resolve, then settle any scalar conflict by hand and run plangraph check`), r.stdout);
   const j = JSON.parse(chk('--json').stdout);
   assert.deepEqual(j.data.store, [`error: CONFLICT_MARKERS ${rel}:2: run plangraph maintain resolve, then settle any scalar conflict by hand and run plangraph check`]);

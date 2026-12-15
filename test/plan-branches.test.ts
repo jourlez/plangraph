@@ -10,6 +10,7 @@ import { makeContext } from '../src/context.ts';
 import type { Stdin } from '../src/context.ts';
 import { fixture, run, copy, state, tmp, git, made } from './helpers/cli-fixture.ts';
 import { readPlanFile } from './helpers/plan-dir.ts';
+import { NO_POSIX } from './helpers/posix-mode.ts';
 
 before(async () => { state.FIX = await fixture(); });
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
@@ -191,7 +192,7 @@ test('doctor names a tenant-bound env credential, a generic op reference, missin
 
 // ---- doctor --fix --alias: the host shown for each kind of alias, and a registry that cannot be written ----
 
-const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync(path.join(root, '.git'))).digest('hex');
+const keyOf = (root: string): string => crypto.createHash('sha256').update(fs.realpathSync.native(path.join(root, '.git'))).digest('hex');
 async function aliasRun(d: string, cfg: string, line: string, argv: string[] = ['setup', 'doctor', '--fix', '--alias', 'work']) {
   const out: string[] = [], err: string[] = [];
   const io = { out: (l: string) => out.push(l), err: (l: string) => err.push(l), raw: (t: string) => out.push(t) };
@@ -225,7 +226,7 @@ test('doctor --fix --alias with an alias that has no host asks for the alias nam
   }
 });
 
-test('doctor --fix --alias reports a registry that cannot be written as a usage error', async () => {
+test('doctor --fix --alias reports a registry that cannot be written as a usage error', { skip: NO_POSIX }, async () => {
   const d = copy(), cfg = aliasCfg({ cloud_id: 'work-cloud-0001', jql: 'project = W' });
   fs.chmodSync(cfg, 0o500);
   try {

@@ -12,6 +12,7 @@ import { buildFileHistory } from './helpers/file-history.ts';
 import type { Revision, Snapshot } from '../lib/ingest/history.ts';
 import { blobs, collectHistory, logOf, readHistory, serializeHistory, specFiles } from '../src/commands/history-io.ts';
 import type { HistoryCache } from '../src/commands/history-io.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 const doc = (rows: Record<string, string>): string => `# Widgets\n\n## Acceptance criteria\n\n${Object.entries(rows).map(([r, t]) => `- ${r}: ${t}`).join('\n')}\n`;
 const snap = (n: number, rows: Record<string, string> | null, extra: Partial<Snapshot> = {}): Snapshot => ({ commit: n.toString(16).padStart(40, '0'), date: `2026-01-0${n}T00:00:00Z`, by: 'Ana', message: '', path: 'docs/specs/widgets.md', text: rows === null ? null : doc(rows), ...extra });
@@ -78,7 +79,7 @@ const GENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', G
 const IDENT = ['-c', 'user.email=hist@example.invalid', '-c', 'user.name=hist'];
 
 function repo(name = 'repo') {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hist-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hist-'))); made.push(base);
   for (const d of ['home', 'data', name]) fs.mkdirSync(path.join(base, d));
   const root = path.join(base, name);
   const env = { PATH: process.env.PATH, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: path.join(base, 'data'), LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: base, ...GENV };
@@ -111,7 +112,7 @@ test('real repository: every change kind, tickets and decisions, a table per cri
   assert.match(a.stdout, /history: 1 spec file\(s\), 3 criteria now, 12 revision/);
   assert.match(a.stdout, /RENUMBER_CANDIDATE docs\/specs\/old\/widgets\.md CA3 -> CA4 similarity 1/);
   const file = path.join(r.root, '.plangraph/cache/req-history.json'), bytes = fs.readFileSync(file, 'utf8');
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assertMode(file, 0o600);
   const cache = JSON.parse(bytes) as { specs: Record<string, { criteria: Record<string, Revision[]> }> };
   const c = cache.specs['docs/specs/old/widgets.md']?.criteria ?? {};
   assert.deepEqual(kinds(c, 'CA1'), ['added', 'reworded', 'moved']);
@@ -155,7 +156,7 @@ test('revision bound: a cut is reported by logOf', () => {
 
 test('a shallow clone gives SHALLOW, exit 0 and no cache file', () => {
   const src = story();
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hist-shallow-'))); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hist-shallow-'))); made.push(base);
   for (const d of ['home', 'data']) fs.mkdirSync(path.join(base, d));
   const env = { PATH: process.env.PATH, HOME: path.join(base, 'home'), CLAUDE_PLUGIN_DATA: path.join(base, 'data'), LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: base, ...GENV };
   const dest = path.join(base, 'clone');
@@ -217,7 +218,7 @@ test('the revision date is the author date, not the committer date', () => {
   assert.equal(collectHistory(r.root, {}).cache?.specs[SPEC]?.criteria.CA1?.[0]?.date, '2026-01-05T08:00:00Z');
 });
 
-test('names with a quote, a newline, a space, $() and a leading dash are read as names (git -z, no quoting)', () => {
+test('names with a quote, a newline, a space, $() and a leading dash are read as names (git -z, no quoting)', { skip: NO_POSIX }, () => {
   const r = repo();
   r.put('.gitignore', '.plangraph/\n');
   const names = ['docs/specs/q"uote.md', 'docs/specs/new\nline.md', 'docs/specs/sp ace.md', 'docs/specs/$(touch pwned).md', 'docs/specs/-dash.md', 'docs/specs/back\\slash.md'];
