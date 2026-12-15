@@ -1,11 +1,17 @@
-// TEMPORARY (Windows debugging): runs each test of one file on its own with a short limit, to name the one that does not finish. Removed once the output is read.
-import fs from 'node:fs';
+// TEMPORARY (Windows debugging): runs every read command with no arguments in its own process with a short limit, to name the one that does not finish. Removed once the output is read.
 import { spawnSync } from 'node:child_process';
+import { registry } from '../src/registry.ts';
 
-const file = process.argv[2] as string;
-const names = [...fs.readFileSync(file, 'utf8').matchAll(/^test\((['"`])(.*?)\1\s*,/gm)].map((m) => m[2] as string);
-for (const n of names) {
+if (process.argv[2] === '--one') {
+  const { copy, fixture, run, state } = await import('../test/helpers/cli-fixture.ts');
+  state.FIX = await fixture();
+  const r = await run(copy(), (process.argv[3] as string).split(' '));
+  console.log(`code ${r.code}`);
+  process.exit(0);
+}
+for (const [k, c] of registry) {
+  if (c.risk !== 'read' || c.positionals[0] !== 0) continue;
   const t = Date.now();
-  const r = spawnSync(process.execPath, ['--test', '--test-timeout=40000', '--test-name-pattern', `^${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, file], { encoding: 'utf8', timeout: 60000, stdin: 'ignore' } as never);
-  console.log(`WPROBE ${r.error ? 'HUNG' : r.status === 0 ? 'ok  ' : 'FAIL'} ${Math.round((Date.now() - t) / 1000)}s ${n.slice(0, 90)}`);
+  const r = spawnSync(process.execPath, [import.meta.filename, '--one', k], { encoding: 'utf8', timeout: 40000, stdio: ['ignore', 'pipe', 'pipe'] });
+  console.log(`WPROBE ${r.error ? 'HUNG' : 'done'} ${Math.round((Date.now() - t) / 1000)}s ${k} ${r.error ? '' : (r.stdout ?? '').trim().slice(-40)}`);
 }
