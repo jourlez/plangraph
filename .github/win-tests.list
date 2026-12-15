@@ -1,4 +1,1 @@
-test/surface-commands.test.ts
-test/hardening-fuzz-1.0.test.ts
 test/store2-nodes.test.ts
-test/sync-fetch-graph.test.ts

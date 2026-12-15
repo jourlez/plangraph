@@ -15,6 +15,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '26' }
       - run: npm ci --ignore-scripts --no-fund
+      - name: where the shared CLI fixture stops
+        run: timeout 150 node scripts/win-probe.ts < /dev/null 2>&1 | cut -c1-240
+        continue-on-error: true
       - name: each listed file on its own
         run: |
           set +e
