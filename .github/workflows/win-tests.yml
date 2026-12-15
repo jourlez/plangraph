@@ -21,6 +21,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-fund
       - name: each file of the shard on its own, with its time
         run: |
+          set +e
           for f in $(node scripts/ci-tests.ts windows --shard ${{ matrix.shard }}/8); do
             s=$(date +%s)
             timeout 420 node --test --test-timeout=300000 --import ./test/helpers/win-rm.ts "$f" > "out.txt" 2>&1; rc=$?

@@ -1,1 +1,1 @@
-shards 3 and 4, per file
+rerun shards 3 and 4, per file, continuing after a failure
