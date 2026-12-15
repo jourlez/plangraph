@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { renameReplaceSync, sameFile } from './platform-fs.ts';
+import { relPosix } from './relpath.ts';
 
 const fail = (code: string, message: string): Error & { code: string } => Object.assign(new Error(message), { code });
 const outside = (m: string) => fail('OUTSIDE_REPO', m);
@@ -31,7 +32,7 @@ export function assertInside(root: string, target: string): SafePath {
     } else cur = next;
   }
   const real = path.join(realpath(cur), ...parts.slice(i)); // the existing prefix gets the OS spelling (case) too
-  if (real !== r && !real.startsWith(r + path.sep)) throw outside(`path is outside the repository: ${path.relative(r, real).slice(0, 80)}`);
+  if (real !== r && !real.startsWith(r + path.sep)) throw outside(`path is outside the repository: ${relPosix(r, real).slice(0, 80)}`);
   return real as SafePath; // confinement to root was checked on the line above
 }
 
