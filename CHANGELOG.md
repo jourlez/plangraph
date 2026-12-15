@@ -4,6 +4,8 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [2.16.0] - 2026-12-15
+
 ### Added
 
 - Windows is a supported platform. CI runs the platform-specific test files on `windows-latest` (Node 26, one job) on every push and pull request, and the full portable suite there (ten shards, `windows.yml`) for every release (`release.yml` needs it), weekly and on demand. `bin\plangraph.cmd` and `bin\plangraph-solve-run.cmd` start the CLI and the solver without a POSIX shell. The Jira credential is also read from the Windows Credential Manager (`PasswordVault`, through `powershell.exe`). An organisation allowlist of fetch sites is read on Windows from `%ProgramFiles%\ClaudeCode` only.
