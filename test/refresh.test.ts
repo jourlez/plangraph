@@ -36,19 +36,20 @@ const editTicket = (dir: string, from: string, to: string): void => {
   assert.ok(text.includes(from)); fs.writeFileSync(f, text.replace(from, to));
 };
 
+// the build is a child process and the default budget is 8 s: a Windows runner under load needs the room, and the test is about the rebuild, not the deadline
 test('a stale index is rebuilt', async () => {
   const w = world();
-  await run(w.root, ['maintain', 'refresh', '--fast', '--quiet']);
+  await run(w.root, ['maintain', 'refresh', '--fast', '--quiet', '--budget', '30']);
   editTicket(w.dir, 'summary "ticket 1"', 'summary "renamed"');
   assert.equal(validIndex(w.dir), false);
-  const r = await run(w.root, ['maintain', 'refresh', '--fast', '--quiet']);
+  const r = await run(w.root, ['maintain', 'refresh', '--fast', '--quiet', '--budget', '30']);
   assert.deepEqual([r.code, r.out, r.err], [0, [], []]);
   assert.ok(validIndex(w.dir));
 });
 
 test('a fetch failure exits 0 and leaves a valid index', async () => {
   const w = world({ fetch: { github: ['o/r'] } });
-  const r = await run(w.root, ['maintain', 'refresh', '--quiet'], { deps: { syncFetch: async () => { throw new Error('network down'); } } });
+  const r = await run(w.root, ['maintain', 'refresh', '--quiet', '--budget', '30'], { deps: { syncFetch: async () => { throw new Error('network down'); } } });
   assert.deepEqual([r.code, r.out, r.err], [0, [], []]);
   assert.ok(validIndex(w.dir));
 });

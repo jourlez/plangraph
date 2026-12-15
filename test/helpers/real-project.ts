@@ -195,7 +195,7 @@ export function writePlan(w: World, m: Pick<Model, 'issues'>, o: PlanOpts = {}):
   if (hit) { fs.cpSync(hit.dir, dir, { recursive: true, force: true, filter: (f) => path.basename(f) !== 'config.json' }); fs.writeFileSync(path.join(dir, 'config.json'), `${JSON.stringify({ ...hit.config, jira: cfg.jira }, null, 2)}\n`); return hit.facts; }
   const facts = writePlanFresh(w, m, o, cfg);
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-e2e-plan-')); TEMPLATE_DIRS.push(copy);
-  fs.cpSync(dir, copy, { recursive: true, filter: (f) => !/(^|\/)(cache|plangraph\.sqlite[^/]*)$/.test(f) });
+  fs.cpSync(dir, copy, { recursive: true, filter: (f) => !/(^|[\\/])(cache|plangraph\.sqlite[^\\/]*)$/.test(f) }); // the path is native: `\` on Windows, and the cache of a fetched world must not travel into the template
   TEMPLATES.set(key, { dir: copy, facts, config: JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')) });
   return facts;
 }
