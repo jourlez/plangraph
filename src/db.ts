@@ -290,12 +290,14 @@ function entityFiles(dir: string): string[] {
 }
 /** (size, mtime, ino, ctime, hash) of every source file of an entity directory. A file whose (size, mtime, ino, ctime) equal the prior row's, and whose mtime is older
  * than racyBefore, keeps the prior hash without being read; every other file is hashed. An edit that restores the mtime (touch -r, rsync -t, tar) still moves the ctime. */
+/** The file index as a number SQLite can hand back: an NTFS file index is 64 bits (a sequence number in the high bits) and a value past 2^53 makes node:sqlite throw on read, so the low 52 bits are kept. The value only has to be stable for one unchanged file. */
+const inoOf = (st: fs.Stats): number => Number(BigInt(st.ino) & 0xFFFFFFFFFFFFFn);
 function scanEntity(dir: string, prior: SrcMap | null, racyBefore: number): SrcMap {
   const out: SrcMap = new Map();
   for (const rel of entityFiles(dir)) {
     const abs = path.join(dir, rel);
     let st: fs.Stats; try { st = fs.lstatSync(abs); } catch { continue; } // gone since the walk: a deleted file
-    const size = st.size, mtime = Math.trunc(st.mtimeMs), ino = Number(st.ino), ctime = Math.trunc(st.ctimeMs), was = prior?.get(rel);
+    const size = st.size, mtime = Math.trunc(st.mtimeMs), ino = inoOf(st), ctime = Math.trunc(st.ctimeMs), was = prior?.get(rel);
     const same = was && was.size === size && was.mtime === mtime && was.ino === ino && was.ctime === ctime && mtime < racyBefore;
     out.set(rel, { size, mtime, ino, ctime, hash: same ? was.hash : builders.hash(abs), node: same ? (was.node ?? null) : null });
   }

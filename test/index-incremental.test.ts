@@ -213,7 +213,8 @@ test('m3: source_file records the inode and the change time of every file', () =
   const rows = db.prepare('SELECT path, ino, ctime FROM source_file').all() as Array<{ path: string; ino: number; ctime: number }>;
   db.close();
   assert.ok(rows.length > 0);
-  for (const r of rows) { const st = fs.lstatSync(path.join(dir, r.path)); assert.equal(r.ino, st.ino, r.path); assert.equal(r.ctime, Math.trunc(st.ctimeMs), r.path); }
+  // the low 52 bits: a 64-bit NTFS file index would not read back from SQLite
+  for (const r of rows) { const st = fs.lstatSync(path.join(dir, r.path)); assert.equal(r.ino, Number(BigInt(st.ino) & 0xFFFFFFFFFFFFFn), r.path); assert.equal(r.ctime, Math.trunc(st.ctimeMs), r.path); }
 });
 
 test('m3: a file replaced by another with the same size and mtime (new inode) is seen', () => {
