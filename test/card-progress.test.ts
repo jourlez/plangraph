@@ -85,7 +85,7 @@ test('CLI: refresh --fast writes cache/card-progress.json, the card prints the l
 
 test('hook: the first prompt of a session carries the progress line once; a new session again; off prints nothing', async () => {
   const w = hookWorld();
-  await hookRun(w.root, ['maintain', 'refresh', '--fast', '--quiet']);
+  await hookRun(w.root, ['maintain', 'refresh', '--fast', '--quiet', '--budget', '30']); // the build is a child process: a Windows runner under load needs more than the 8 s default
   assert.equal(fs.existsSync(path.join(w.dir, 'cache', 'card-progress.json')), true);
   const prompt = (session: string): string => JSON.stringify({ session_id: session, prompt: 'hello', hook_event_name: 'UserPromptSubmit' });
   const first = await hookRun(w.root, ['maintain', 'hook'], { stdin: prompt('s1') });
