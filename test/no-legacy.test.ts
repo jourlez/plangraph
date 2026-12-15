@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { relPosix } from '../lib/relpath.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 // the names are assembled so that this file does not hold them
@@ -19,8 +20,8 @@ const EXEMPT = new Set(['test/no-old-names.test.ts', 'test/env-names.test.ts']);
 function* walk(p: string): Generator<string> {
   const st = fs.lstatSync(p);
   if (st.isSymbolicLink()) return;
-  if (st.isDirectory()) { for (const n of fs.readdirSync(p).toSorted()) if (!SKIP_DIRS.has(n) && !SKIP_PATHS.has(path.relative(ROOT, path.join(p, n)))) yield* walk(path.join(p, n)); return; }
-  if (st.isFile() && p !== SELF && !EXEMPT.has(path.relative(ROOT, p)) && !path.relative(ROOT, p).startsWith('test/fixtures/release-')) yield p;
+  if (st.isDirectory()) { for (const n of fs.readdirSync(p).toSorted()) if (!SKIP_DIRS.has(n) && !SKIP_PATHS.has(relPosix(ROOT, path.join(p, n)))) yield* walk(path.join(p, n)); return; }
+  if (st.isFile() && p !== SELF && !EXEMPT.has(relPosix(ROOT, p)) && !relPosix(ROOT, p).startsWith('test/fixtures/release-')) yield p;
 }
 
 test('no file names an identifier that exists only for an earlier version', () => {
@@ -31,7 +32,7 @@ test('no file names an identifier that exists only for an earlier version', () =
     for (const f of walk(p)) {
       const b = fs.readFileSync(f);
       if (b.includes(0)) continue;
-      b.toString('utf8').split('\n').forEach((line, i) => { for (const w of BANNED) if (line.includes(w)) hits.push(`${path.relative(ROOT, f)}:${i + 1}: ${w}`); });
+      b.toString('utf8').split('\n').forEach((line, i) => { for (const w of BANNED) if (line.includes(w)) hits.push(`${relPosix(ROOT, f)}:${i + 1}: ${w}`); });
     }
   }
   assert.deepEqual(hits, []);

@@ -12,6 +12,7 @@ import { writeAtomicSafe } from '../lib/fsafe.ts';
 import { canonicalTarget, configRoot, isSiteProof, userConfigDir } from '../lib/fetch/trust.ts';
 import type { SiteProof } from '../lib/fetch/trust.ts';
 import { ignoredTrustLine, insideClaudeCode, interceptProblem, trustVar } from '../lib/trustenv.ts';
+import { openNoFollow } from '../lib/platform-fs.ts';
 
 /** The Jira settings of one project: the committed config.jira block with the approved alias it names laid over it. */
 export interface JiraSettings extends TenantFields {
@@ -72,7 +73,7 @@ function readRegistryText(file: string, env: Record<string, string | undefined>)
   catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOENT' ? { missing: true } : { problem: 'the config directory cannot be read; jira-sites.json was not read' }; }
   let fd: number | undefined;
   try {
-    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+    fd = openNoFollow(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
     const st = fs.fstatSync(fd);
     if (!st.isFile()) return { problem: 'jira-sites.json is not a regular file (a symlink is refused)' };
     if (unsafe(st)) return { problem: 'jira-sites.json is not owned by you or is group or world writable; it was not read' };

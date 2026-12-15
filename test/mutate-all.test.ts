@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tokenize, mutantsFor, applyMutant, parseArgs, select, testMap, importsOf, checkEquivalents, isEquivalent, mutantId, isSource, makeCopy, scoreOf, timeoutsOf, tailLines, redReport } from '../scripts/mutate-all.ts';
+import { MAINTAINER_TOOL } from './helpers/posix-mode.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 /** @param {string} src */
@@ -165,7 +166,7 @@ test('isSource accepts src/entry.js and src/floor.js, still refuses lib/x.js', (
   for (const f of ['lib/x.js', 'src/other.js', 'src/sub/entry.js', 'entry.js']) assert.equal(isSource(f), false, f);
 });
 
-test('a red baseline names the failing test file and prints its not-ok block', () => {
+test('a red baseline names the failing test file and prints its not-ok block', { skip: MAINTAINER_TOOL }, () => {
   const dir = fixtureRepo({ 'a.test.ts': `${head}test('boom-marker', () => assert.equal(f(1), 99));\n`, 'b.test.ts': `${head}test('fine', () => assert.equal(f(1), 2));\n` });
   try {
     const r = run(dir, ['scripts/mutate-all.ts', '--files', 'lib/a.ts', '--fresh', '--state', path.join(dir, '.state')]);
@@ -175,7 +176,7 @@ test('a red baseline names the failing test file and prints its not-ok block', (
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('every test file passes in a mutation copy: the copy is a git repository that lists its files and not node_modules', () => {
+test('every test file passes in a mutation copy: the copy is a git repository that lists its files and not node_modules', { skip: MAINTAINER_TOOL }, () => {
   const dir = fixtureRepo({ 'g.test.ts': `${head}import { execFileSync } from 'node:child_process';\ntest('git ls-files works', () => {\n  const files = execFileSync('git', ['ls-files'], { cwd: import.meta.dirname + '/..', encoding: 'utf8' }).split('\\n');\n  assert.ok(files.includes('lib/a.ts'));\n  assert.equal(f(1), 2);\n});\n` });
   fs.mkdirSync(path.join(dir, 'node_modules'));
   try {

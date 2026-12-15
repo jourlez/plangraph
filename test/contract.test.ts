@@ -21,6 +21,7 @@ import { fenceInline, FENCE_NONCE } from '../lib/sanitize.ts';
 import type { Command } from '../src/registry.ts';
 import { adoptPlanDir, writePlanFile } from './helpers/plan-dir.ts';
 import { section } from './helpers/sections.ts';
+import { IS_WINDOWS } from './helpers/posix-mode.ts';
 const mask = (t: string): string => t.replace(/(<untrusted n=")[0-9a-f]{8}/g, '$1<N>'); // the fence nonce is random per process
 /** The --json data fields the checks below read (each check reads its own command's; a missing one fails the assertion). */
 interface Data { sprint: number; rows: Array<{ owner: string }>; over: unknown; key: string; ready: boolean; ok: boolean; tickets: number; reasons: Array<{ code: unknown; key: unknown }>; violations: Array<{ code: unknown; key: unknown }> }
@@ -263,7 +264,7 @@ test('hostile: 2 MiB values never reach a next command and are rejected fast; a 
   const { didYouMean } = await import('../src/errors.ts');
   assert.equal(didYouMean('ticketx', ['ticket']), 'ticket'); assert.equal(didYouMean('t'.repeat(61), ['t'.repeat(61)]), null, 'names over 60 characters are not compared');
   assert.equal(didYouMean('constructor', NAMES), null); assert.equal(didYouMean(undefined, NAMES), null);
-  const r = run(R, ['z'.repeat(100000)]);
+  const r = run(R, ['z'.repeat(IS_WINDOWS ? 20000 : 100000)]) // CreateProcess caps a whole command line at 32,767 characters;
   assert.equal(r.status, EXIT.USAGE); assert.ok(r.stderr.length < 200, `${r.stderr.length}`); assert.equal(lastTry(r.stderr), 'try: plangraph explain');
 });
 

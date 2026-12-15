@@ -139,8 +139,8 @@ test('claude command line: both arms identical except --plugin-dir; isolation fl
 });
 
 test('child environment: parent-session Claude variables and plangraph settings are dropped, auth kept, PATH entries with a plangraph binary removed', () => {
-  const e = childEnv({ PATH: '/usr/bin:/opt/brainbin:/bin', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'x', CLAUDE_PLUGIN_ROOT: '/p', CLAUDE_CONFIG_DIR: '/c', CLAUDE_CODE_OAUTH_TOKEN: 't', ANTHROPIC_API_KEY: 'k', PLANGRAPH_CARD: 'off', HOME: '/h' }, { hasBrain: (d) => d === '/opt/brainbin' });
-  assert.equal(e.PATH, '/usr/bin:/bin');
+  const e = childEnv({ PATH: ['/usr/bin', '/opt/brainbin', '/bin'].join(path.delimiter), CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'x', CLAUDE_PLUGIN_ROOT: '/p', CLAUDE_CONFIG_DIR: '/c', CLAUDE_CODE_OAUTH_TOKEN: 't', ANTHROPIC_API_KEY: 'k', PLANGRAPH_CARD: 'off', HOME: '/h' }, { hasBrain: (d) => d === '/opt/brainbin' });
+  assert.equal(e.PATH, ['/usr/bin', '/bin'].join(path.delimiter));
   for (const k of ['CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_ROOT', 'PLANGRAPH_CARD']) assert.equal(e[k], undefined, k);
   for (const k of ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'HOME']) assert.ok(e[k], k);
 });

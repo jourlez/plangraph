@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { writeAtomicSafe } from './fsafe.ts';
 import { parseJsonl, readDataCapped, presentDataFile, IngestError, DATA_REFUSALS } from './jsonl.ts';
+import { openNoFollow } from './platform-fs.ts';
 
 export const FORMAT_VERSION = 3; // what this tool writes (2: entity files; 3: the volatile audit stamps live in runs/fingerprints/ and not in the nodes, docs/FORMAT.md section 11)
 export type FormatErrorCode = 'BAD_FORMAT' | 'TOO_NEW';
@@ -143,7 +144,7 @@ const pidAlive = (pid: unknown): boolean => {
 interface RawLock { pid?: unknown; token?: unknown } // unchecked: JSON.parse result, every field is tested afterwards
 const readLock = (lockPath: string): RawLock | null => {
   let fd: number | undefined;
-  try { fd = fs.openSync(lockPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0)); const j = JSON.parse(fs.readFileSync(fd, 'utf8')); return j && typeof j === 'object' ? j : null; }
+  try { fd = openNoFollow(lockPath, fs.constants.O_RDONLY); const j = JSON.parse(fs.readFileSync(fd, 'utf8')); return j && typeof j === 'object' ? j : null; }
   catch { return null; } finally { if (fd !== undefined) fs.closeSync(fd); }
 };
 // Returns true when the stale lock was removed (retry the create now), false when the caller should wait and retry.

@@ -23,6 +23,7 @@ import { ARMS, renderReport } from './report.ts';
 import type { Row } from './report.ts';
 import { PLUGIN_DIR, cells, copyWorkspace, grade, loadCodingTasks, preparePullOnlyPlugin, requireLive, rowOf, runClaudeAsync, runCodingCellAsync, runnableTasks, scrubHome, workspaceFromCache } from './run.ts';
 import type { Cell, CodingTask } from './run.ts';
+import { pathToFileURL } from 'node:url';
 
 export type Unit = { cell: Cell; id: string };
 const GRAPHS = ['control', 'mid', 'large'] as const;
@@ -224,4 +225,4 @@ async function main(): Promise<void> {
   console.log(renderReport(rowsOf(loadRecords(file))));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error(scrubHome(String((e as Error).message))); process.exitCode = 1; });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => { console.error(scrubHome(String((e as Error).message))); process.exitCode = 1; });

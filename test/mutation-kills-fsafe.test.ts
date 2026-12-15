@@ -7,6 +7,7 @@
 import { test, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { IS_WINDOWS, NO_POSIX } from './helpers/posix-mode.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { assertInside, resolveBrainDir, writeAtomicSafe } from '../lib/fsafe.ts';
@@ -74,15 +75,15 @@ test('writeAtomicSafe: fsyncs the file and then its directory; win32 skips the d
   const root = tmp(), f = path.join(root, 'a.txt');
   const sync = t.mock.method(fs, 'fsyncSync');
   writeAtomicSafe(f, 'x');
-  assert.equal(sync.mock.callCount(), 2, 'file fsync plus directory fsync');
+  assert.equal(sync.mock.callCount(), IS_WINDOWS ? 1 : 2, 'file fsync plus directory fsync (Windows: file only)');
   assert.equal(fs.readFileSync(f, 'utf8'), 'x');
   const desc = Object.getOwnPropertyDescriptor(process, 'platform') as PropertyDescriptor; // process.platform is an own property
   Object.defineProperty(process, 'platform', { ...desc, value: 'win32' });
   try { writeAtomicSafe(f, 'y'); } finally { Object.defineProperty(process, 'platform', desc); }
-  assert.equal(sync.mock.callCount(), 3, 'on win32 only the file is fsynced');
+  assert.equal(sync.mock.callCount(), IS_WINDOWS ? 2 : 3, 'on win32 only the file is fsynced');
 });
 
-test('writeAtomicSafe: a directory fsync failing with EINVAL or ENOTSUP is tolerated, any other error is thrown; the fd is closed', (t) => {
+test('writeAtomicSafe: a directory fsync failing with EINVAL or ENOTSUP is tolerated, any other error is thrown; the fd is closed', { skip: NO_POSIX }, (t) => {
   const root = tmp(), f = path.join(root, 'b.txt'), real = fs.fsyncSync;
   for (const [code, ok] of ([['EINVAL', true], ['ENOTSUP', true], ['EIO', false]] as Array<[string, boolean]>)) { // tuples, not (string | boolean)[]
     let n = 0;

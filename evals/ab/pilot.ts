@@ -11,6 +11,7 @@ import { graphQuestions } from './questions.ts';
 import type { GraphQuestion, Kind, Topic } from './questions.ts';
 import { buildBaselineProject, buildGraphProject } from './graph.ts';
 import { loadCodingTasks, prepareWorkspace, runClaude, runCodingCell, countTokens, requireLive, grade } from './run.ts';
+import { pathToFileURL } from 'node:url';
 
 const TOPICS: Topic[] = ['owner', 'blocker', 'stack', 'requirement', 'history'];
 /** Two questions per topic (different kinds, the one at position 5 of each kind), plus two multi-hop or list questions: 12. */
@@ -22,7 +23,7 @@ export function pilotQuestions(): GraphQuestion[] {
 
 const scrub = (s: string): string => s.replaceAll(os.homedir(), '~').replace(/\s+/g, ' ').slice(0, 80);
 const [cmd, out, ...rest] = process.argv.slice(2);
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (cmd === 'select') for (const q of pilotQuestions()) console.log(q.topic, q.kind, q.id, '|', q.text, '|', q.answer);
   else if (cmd === 'tokens') console.log(await countTokens([out, ...rest].map((f) => fs.readFileSync(f as string, 'utf8'))));
   else {

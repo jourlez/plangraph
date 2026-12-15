@@ -16,7 +16,7 @@ import type { FetchLike, JiraError } from '../lib/jira.ts';
 import type { Rec } from '../lib/store.ts';
 import { adoptPlanDir, readPlanFile, writePlanFile } from './helpers/plan-dir.ts';
 import { nodePath } from '../lib/store2/layout.ts';
-import { NO_POSIX } from './helpers/posix-mode.ts';
+import { NO_POSIX, IS_WINDOWS } from './helpers/posix-mode.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 const tmps: string[] = [];
@@ -60,7 +60,7 @@ test('I1: a committed .plangraphrc dir with a newline is refused; card --if-pres
 });
 test('I1: --dir with a pattern character, whitespace or control character is refused (exit 4)', () => {
   const d = tmp(); git(d, 'init', '-q');
-  for (const bad of ['a*b', 'a?b', 'a[b]', 'a\\b', '!a', 'a#b', 'a"b', 'a b', 'a\tb', 'a\rb', 'a\u0007b']) {
+  for (const bad of ['a*b', 'a?b', 'a[b]', ...(IS_WINDOWS ? [] : ['a\\b']), '!a', 'a#b', 'a"b', 'a b', 'a\tb', 'a\rb', 'a\u0007b']) {
     const r = run(d, ['setup', 'init', '--dir', bad]);
     assert.equal(r.status, 4, `${JSON.stringify(bad)}: ${r.stderr}`);
     assert.equal(fs.existsSync(path.join(d, '.gitattributes')), false, JSON.stringify(bad));
@@ -299,7 +299,7 @@ test('M1: fence() and errText neutralize fence tags (fence() linearity: test/sec
 });
 
 // ---------- M2: an internal error never prints the absolute repository path ----------
-test('M2: internal errors name paths relative to the repository root', { skip: process.getuid?.() === 0 ? 'root ignores file modes' : false }, () => {
+test('M2: internal errors name paths relative to the repository root', { skip: NO_POSIX || (process.getuid?.() === 0 ? 'root ignores file modes' : false) }, () => {
   const d = repo(), b = path.join(d, '.plangraph');
   fs.chmodSync(path.join(b, 'meta.jsonl'), 0o000); // meta.jsonl is the one plan file that stays a plain file
   try {

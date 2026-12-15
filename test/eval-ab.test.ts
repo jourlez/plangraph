@@ -15,7 +15,7 @@ import { parseArgs, outDirOk, unitKey, loadRecords, doneKeys, planUnits, runPool
 import { buildBaselineProject, buildGraphProject } from '../evals/ab/graph.ts';
 import { rule } from '../evals/graph-format/run.ts';
 import { estTokens, CHARS_PER_TOKEN } from '../lib/render.ts';
-import { NO_SHIMS } from './helpers/posix-mode.ts';
+import { NO_SHIMS, NO_POSIX } from './helpers/posix-mode.ts';
 
 const qs = graphQuestions();
 const T = PROJECT.tickets;
@@ -169,7 +169,7 @@ test('grading and run output parsing', () => {
 
 const tmp = (): string => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ab-test-')));
 
-test('cloned code runs in a stripped environment: a host sentinel never reaches it', () => {
+test('cloned code runs in a stripped environment: a host sentinel never reaches it', { skip: NO_POSIX }, () => {
   process.env.PG_BENCH_SENTINEL = 'secret-value';
   const dir = tmp();
   try {
@@ -204,7 +204,7 @@ test('a .venv made by the setup is on the PATH of the hidden test command withou
   } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir + '.bench', { recursive: true, force: true }); }
 });
 
-test('timeoutSec bounds a command; a missing setup leaves the plain environment', () => {
+test('timeoutSec bounds a command; a missing setup leaves the plain environment', { skip: NO_POSIX }, () => {
   const dir = tmp();
   try {
     const t0 = Date.now();
@@ -232,7 +232,7 @@ test('descriptors: setup and timeoutSec are typed and a validated:false task is 
   assert.equal(runnableTasks([bare]).skipped[0]?.reason, 'not validated');
 });
 
-test('native binary: env var wins, argv carries the headless flags and an isolated config, plugin arms add --plugin-dir', () => {
+test('native binary: env var wins, argv carries the headless flags and an isolated config, plugin arms add --plugin-dir', { skip: NO_POSIX }, () => {
   assert.equal(claudeBin({ PLANGRAPH_BENCH_CLAUDE: '/x/claude' }), '/x/claude');
   assert.ok(claudeBin({}).endsWith('claude'));
   const off = argvFor({ arm: 'plugin-off', model: 'sonnet', repeat: 0 }, 'fix it');
@@ -245,7 +245,7 @@ test('native binary: env var wins, argv carries the headless flags and an isolat
   assert.ok(off.indexOf('--tools') > off.indexOf('--model'));
 });
 
-test('model run environment drops secrets, Claude session variables and PATH entries with a plangraph binary', () => {
+test('model run environment drops secrets, Claude session variables and PATH entries with a plangraph binary', { skip: NO_POSIX }, () => {
   const bin = tmp();
   fs.writeFileSync(path.join(bin, 'plangraph'), '');
   try {
@@ -301,7 +301,7 @@ test('accounting: first-call input is the prefix, totals sum all calls, calls ar
   assert.deepEqual([noIds.calls, noIds.firstIn], [2, 0], 'without message ids the calls are num_turns, without per-call usage firstIn is 0');
 });
 
-test('arm definitions: every arm gets the Skill tool; plugin arms differ by hooks and MCP; pull-only needs a prepared copy', () => {
+test('arm definitions: every arm gets the Skill tool; plugin arms differ by hooks and MCP; pull-only needs a prepared copy', { skip: NO_POSIX }, () => {
   const off = argvFor({ arm: 'plugin-off', model: 'sonnet', repeat: 0 }, 'p');
   assert.ok(off.at(-1)?.split(',').includes('Skill') && off.at(-3)?.split(',').includes('Skill'), 'plugin-off has the Skill tool');
   assert.ok(argvFor({ arm: 'baseline', model: 'haiku', repeat: 0 }, 'p').at(-1)?.split(',').includes('Skill'));

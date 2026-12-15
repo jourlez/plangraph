@@ -120,6 +120,14 @@ def clamp_limits(a, cfg, clamped):
 DATA_CAP = 64 << 20     # a JSONL or config file larger than this is refused (as lib/jsonl.ts readDataCapped caps the plan data files)
 
 
+def same_file(a, b, ctime=False):
+    """Whether two stat results name one file. POSIX: (dev, ino), plus ctime when asked. Windows: Python derives dev and ctime from different calls for a path stat and a handle stat, so
+    the file index (ino) is the identity; a volume without file indexes (ino 0) falls back to size and creation time. Mirrors lib/platform-fs.ts sameFile."""
+    if os.name == 'nt':
+        return a.st_ino == b.st_ino and (a.st_ino != 0 or (a.st_size == b.st_size and a.st_ctime_ns == b.st_ctime_ns))
+    return a.st_dev == b.st_dev and a.st_ino == b.st_ino and (not ctime or a.st_ctime_ns == b.st_ctime_ns)
+
+
 def read_capped(path, follow=False, cap=None):
     """A data file's text, or None when it is missing. As lib/jsonl.ts readCapped: lstat (follow=False refuses a symlink), open with
     O_NONBLOCK (a FIFO never blocks) and O_NOFOLLOW, fstat must be a regular file (with follow=False: the lstat's device, inode and ctime),
@@ -137,7 +145,7 @@ def read_capped(path, follow=False, cap=None):
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode): raise invalid(f'{base}: not a regular file')
-        if not follow and (st.st_dev, st.st_ino, st.st_ctime_ns) != (pre.st_dev, pre.st_ino, pre.st_ctime_ns):
+        if not follow and not same_file(st, pre, ctime=True):
             raise invalid(f'{base}: file was replaced while it was opened')
         chunks, total = [], 0
         while True:
@@ -260,7 +268,7 @@ def open_index(dbp):
     except OSError as e: raise refuse('the index is a symlink, not a regular file' if e.errno == errno.ELOOP else 'the index is not a readable SQLite database')
     try:
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or (st.st_dev, st.st_ino) != (pre.st_dev, pre.st_ino): raise refuse('the index is not a regular file')
+        if not stat.S_ISREG(st.st_mode) or not same_file(st, pre): raise refuse('the index is not a regular file')
     finally: os.close(fd)
     for s in SIDECARS:
         if os.path.lexists(dbp + s): raise refuse(f'the index has a SQLite journal file beside it ({os.path.basename(dbp) + s}); it is never replayed')

@@ -18,3 +18,6 @@ export const NO_SHIMS: string | false = IS_WINDOWS ? 'PATH shims are POSIX sh sc
 // Mode bits, uid ownership, chmod-denied reads and file names with control characters are POSIX file semantics. A test that needs one of them skips on Windows with this reason;
 // the product code behind it has its own Windows rule (an ACL is not readable from Node), covered by the tests that do run there.
 export const NO_POSIX: string | false = IS_WINDOWS ? 'relies on POSIX file semantics (mode bits, uid ownership, chmod-denied access or control characters in names)' : false;
+
+// The mutation harness and the live-eval runners are maintainer tools: CI runs them on Linux. Their tests skip on Windows with this reason.
+export const MAINTAINER_TOOL: string | false = IS_WINDOWS ? 'a maintainer tool (mutation and eval harness) that CI runs on Linux' : false;

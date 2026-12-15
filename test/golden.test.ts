@@ -15,6 +15,7 @@ import { readStoreAt, kindOfFile } from '../lib/planstore.ts';
 import { serializeItems } from './helpers/open-items-text.ts';
 import type { OpenItem } from '../lib/openitems.ts';
 import { seedKey } from './helpers/git-key.ts';
+import { privatePath, winBase } from './helpers/private-path.ts';
 
 const HERE = import.meta.dirname, BRAIN = path.join(HERE, '../bin/plangraph'), GOLD = path.join(HERE, 'golden'), FX = path.join(HERE, 'fixtures');
 const UPDATE = process.env.UPDATE_GOLDEN === '1';
@@ -24,7 +25,7 @@ const fx = (rel: string) => fs.readFileSync(path.join(FX, rel), 'utf8');
 
 let PATHDIR: string, BASE: string, TEMPLATE: string, HOME: string, DATA: string, SPREPO: string, EMPTY: string;
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'tester', GIT_AUTHOR_EMAIL: 'tester@example.invalid', GIT_COMMITTER_NAME: 'tester', GIT_COMMITTER_EMAIL: 'tester@example.invalid', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
-const env = () => ({ ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot ?? 'C:\\Windows' } : {}), PATH: PATHDIR, HOME, CLAUDE_PLUGIN_DATA: DATA, LC_ALL: 'C', TZ: 'UTC', NO_COLOR: '1', PLANGRAPH_DIR: '', SOURCE_DATE_EPOCH: '1795305600', PLANGRAPH_STRICT_OUT: '1', PLANGRAPH_PROMPT_HOOK: 'on', PLANGRAPH_CARD: 'auto', ...GIT_ENV }); // strict: a multi-line ctx.io.out fails here
+const env = () => ({ ...winBase(), PATH: PATHDIR, HOME, CLAUDE_PLUGIN_DATA: DATA, LC_ALL: 'C', TZ: 'UTC', NO_COLOR: '1', PLANGRAPH_DIR: '', SOURCE_DATE_EPOCH: '1795305600', PLANGRAPH_STRICT_OUT: '1', PLANGRAPH_PROMPT_HOOK: 'on', PLANGRAPH_CARD: 'auto', ...GIT_ENV }); // strict: a multi-line ctx.io.out fails here
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
 const run = (cwd: string, args: string[], input?: string) => spawnSync(process.execPath, [BRAIN, ...args], { cwd, env: env(), encoding: 'utf8', input, timeout: 60000 });
 
@@ -62,13 +63,7 @@ before(() => {
   HOME = path.join(BASE, 'home'); DATA = path.join(BASE, 'data'); fs.mkdirSync(HOME); fs.mkdirSync(DATA); seedKey(DATA);
   // a private PATH holding only node and git, so doctor's probes (uv, python, ...) do not depend on the host
   PATHDIR = path.join(BASE, 'bin'); fs.mkdirSync(PATHDIR);
-  if (process.platform === 'win32') { // no symlinks without a privilege, and the exes need their own directory: PATH names the two directories instead
-    const gitExe = execFileSync('where', ['git'], { encoding: 'utf8' }).split(/\r?\n/)[0].trim();
-    PATHDIR = [path.dirname(process.execPath), path.dirname(gitExe)].join(path.delimiter);
-  } else {
-    fs.symlinkSync(process.execPath, path.join(PATHDIR, 'node'));
-    fs.symlinkSync(execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), path.join(PATHDIR, 'git'));
-  }
+  PATHDIR = privatePath(PATHDIR);
   TEMPLATE = path.join(BASE, 'template'); fs.mkdirSync(TEMPLATE); makeFixture(TEMPLATE);
   SPREPO = path.join(BASE, 'sp'); fs.mkdirSync(SPREPO); git(SPREPO, 'init', '-q'); assert.equal(run(SPREPO, ['setup', 'init']).status, 0);
   put(SPREPO, 'docs/superpowers/plans/2026-11-20-widget-export.md', fx('superpowers/plans/2026-11-20-widget-export.md'));

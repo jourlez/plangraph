@@ -11,7 +11,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { renameReplaceSync } from '../platform-fs.ts';
+import { renameReplaceSync, openNoFollow } from '../platform-fs.ts';
 
 export interface HardenBlock {
   permissions: { deny: string[] };
@@ -74,11 +74,10 @@ export function mergeSettings(existing: unknown, block: HardenBlock): { merged: 
 const MAX_SETTINGS = 1024 * 1024;
 const BACKUP_SUFFIX = '.plangraph-backup';
 const me = (): number | null => (process.platform !== 'win32' && typeof process.getuid === 'function' ? process.getuid() : null);
-const O_NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
 
 /** Create `file` at mode 0600 holding `data`; EEXIST (a file or a symlink already there) when the name is taken, so an existing file is never overwritten. */
 function writeExclusive(file: string, data: Buffer | string): void {
-  const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | O_NOFOLLOW, 0o600);
+  const fd = openNoFollow(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
   try { fs.fchmodSync(fd, 0o600); fs.writeFileSync(fd, data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }
 
@@ -98,7 +97,7 @@ export function applySettings(file: string, block: HardenBlock): { added: number
     const uid = me();
     if (uid !== null && st.uid !== uid) throw new Error(`settings: ${file} belongs to another user, so it is not changed`);
     if (st.size > MAX_SETTINGS) throw new Error(`settings: ${file} is larger than ${MAX_SETTINGS} bytes, so nothing was changed`);
-    const fd = fs.openSync(file, fs.constants.O_RDONLY | O_NOFOLLOW);
+    const fd = openNoFollow(file, fs.constants.O_RDONLY);
     try { old = fs.readFileSync(fd); } finally { fs.closeSync(fd); }
   }
   let existing: unknown = {};
@@ -116,7 +115,7 @@ export function applySettings(file: string, block: HardenBlock): { added: number
   }
   const tmp = path.join(dir, `.${path.basename(file)}.plangraph-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
   try {
-    const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | O_NOFOLLOW, 0o600);
+    const fd = openNoFollow(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o600);
     try { fs.writeFileSync(fd, `${JSON.stringify(merged, null, 2)}\n`); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     renameReplaceSync(tmp, file);
   } catch (e) { try { fs.unlinkSync(tmp); } catch { /* never created, or already renamed */ } throw e; }
@@ -131,7 +130,7 @@ export function isApplied(file: string, block: HardenBlock): boolean {
   try {
     const st = fs.lstatSync(file), uid = me();
     if (st.isSymbolicLink() || !st.isFile() || st.size > MAX_SETTINGS || (uid !== null && st.uid !== uid)) return false;
-    const fd = fs.openSync(file, fs.constants.O_RDONLY | O_NOFOLLOW);
+    const fd = openNoFollow(file, fs.constants.O_RDONLY);
     let text: string;
     try { text = fs.readFileSync(fd, 'utf8'); } finally { fs.closeSync(fd); }
     return mergeSettings(JSON.parse(text.replace(/^\uFEFF/, '')), block).added === 0;

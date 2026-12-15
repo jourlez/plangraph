@@ -24,6 +24,7 @@ import { writeSuite } from '../evals/native.ts';
 import { checkTruth } from '../evals/truthcheck.ts';
 import { parseArgs, strictNumber, sq, loadCases, splitBudget } from '../evals/run.ts';
 import { estimate, projectTokens } from '../evals/cost.ts';
+import { MAINTAINER_TOOL } from './helpers/posix-mode.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const casesDir = path.join(root, 'evals', 'cases');
@@ -369,7 +370,7 @@ test('runner failure messages are fixed and never echo the offending value', () 
   assert.equal(sq("a'b"), `'a'\\''b'`);
 });
 
-test('--run with both flags runs the headline pass (with-without) and the trigger pass (none) under caps that sum to the budget, results in the temp suite', () => {
+test('--run with both flags runs the headline pass (with-without) and the trigger pass (none) under caps that sum to the budget, results in the temp suite', { skip: MAINTAINER_TOOL }, () => {
   unmark();
   const r = runner(['--run', '--max-cost-usd', '7.5', '--family', 'trigger-ask', '--runs', '2']);
   assert.equal(r.status, 0, r.stderr);

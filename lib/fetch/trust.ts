@@ -12,6 +12,7 @@ import path from 'node:path';
 import { writeAtomicSafe } from '../fsafe.ts';
 import { readAllowlist } from './allowlist.ts';
 import { ignoredTrustLine, insideClaudeCode } from '../trustenv.ts';
+import { openNoFollow } from '../platform-fs.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 // `<sys>:<target>`: a system name, a colon, then a target made of plain characters (no URL, no `..`, no control character).
@@ -115,7 +116,7 @@ function load(env: Env): { targets: string[]; problem: string | null; unsafe: bo
   catch (e) { return (e as NodeJS.ErrnoException).code === 'ENOENT' ? none(null) : none(`${dir} cannot be read: trusted-sites.json ignored`, true); }
   let fd: number | undefined, text: string;
   try {
-    fd = fs.openSync(f, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+    fd = openNoFollow(f, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));
     const st = fs.fstatSync(fd);
     if (!st.isFile()) return none(`${f} is not a regular file: ignored`, true);
     if (foreign(st)) return none(`${f} is not owned by you or is writable by group or others: ignored`, true);

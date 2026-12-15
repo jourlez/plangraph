@@ -16,6 +16,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { registry } from '../src/registry.ts';
 import { guardOutput as guard, oneLine, ident, FENCE_NONCE } from '../lib/sanitize.ts';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
+import { privatePath, winBase } from './helpers/private-path.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph');
 const FX = path.join(import.meta.dirname, 'fixtures');
@@ -35,7 +36,7 @@ const safeRefs = () => jl([
 
 let BASE = '', FIXTURE = '', HOME = '', PATHDIR = '', HANDLE = '';
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'tester', GIT_AUTHOR_EMAIL: 'tester@example.invalid', GIT_COMMITTER_NAME: 'tester', GIT_COMMITTER_EMAIL: 'tester@example.invalid', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
-const env = () => ({ PATH: PATHDIR, HOME, CLAUDE_PLUGIN_DATA: path.join(HOME, 'data'), LC_ALL: 'C', TZ: 'UTC', PLANGRAPH_DIR: '', SOURCE_DATE_EPOCH: '1795305600', PLANGRAPH_STRICT_OUT: '1', ...GIT_ENV });
+const env = () => ({ ...winBase(), PATH: PATHDIR, HOME, CLAUDE_PLUGIN_DATA: path.join(HOME, 'data'), LC_ALL: 'C', TZ: 'UTC', PLANGRAPH_DIR: '', SOURCE_DATE_EPOCH: '1795305600', PLANGRAPH_STRICT_OUT: '1', ...GIT_ENV });
 const jl = (rows: object[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const put = (root: string, rel: string, text: string) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
@@ -103,8 +104,7 @@ before(async () => {
   BASE = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-hostile-')));
   HOME = path.join(BASE, 'home'); fs.mkdirSync(path.join(HOME, 'data'), { recursive: true });
   PATHDIR = path.join(BASE, 'bin'); fs.mkdirSync(PATHDIR);
-  fs.symlinkSync(process.execPath, path.join(PATHDIR, 'node'));
-  fs.symlinkSync(execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), path.join(PATHDIR, 'git'));
+  PATHDIR = privatePath(PATHDIR);
   FIXTURE = path.join(BASE, 'fixture'); fs.mkdirSync(FIXTURE); await makeFixture(FIXTURE);
   const handle = /\b(w[0-9a-f]{6}) \[wolf:do-not-repeat\]/.exec((await run(FIXTURE, ['status', '--rules', '--wolf'])).stdout)?.[1];
   assert.ok(handle, 'the hostile repo rule has a handle');

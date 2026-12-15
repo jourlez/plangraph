@@ -5,6 +5,7 @@ import './helpers/runaway.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { IS_WINDOWS } from './helpers/posix-mode.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { readJsonl, DATA_REFUSALS, readCapped } from '../lib/jsonl.ts';
@@ -71,7 +72,7 @@ test('an open that fails with ELOOP or EMLINK is a symlink refusal for data file
 
 test('a data file is SWAPPED when its device, inode or change time differs from the lstat, each on its own', () => {
   assert.equal(readCapped(file, 100, { follow: false }), '{"a":1}\n');
-  for (const patch of [{ dev: 1 + Number(fs.statSync(file).dev) }, { ino: 1 + Number(fs.statSync(file).ino) }, { ctimeMs: 1000 + fs.statSync(file).ctimeMs }]) {
+  for (const patch of [{ dev: 1 + Number(fs.statSync(file).dev) }, { ino: 1 + Number(fs.statSync(file).ino) }, { ctimeMs: 1000 + fs.statSync(file).ctimeMs }].filter((p) => !IS_WINDOWS || 'ino' in p)) { // Windows: the file index alone is the identity (lib/platform-fs.ts sameFile)
     const fsImpl = wrapFs({ fstatSync: (fd: number) => withStat(fs.fstatSync(fd), patch) });
     assert.throws(() => readCapped(file, 100, { follow: false, fsImpl }), (e: Error & { code?: string }) => e.code === 'SWAPPED' && e.message === 'file was replaced while it was opened', JSON.stringify(patch));
     assert.equal(readCapped(file, 100, { follow: true, fsImpl }), '{"a":1}\n', 'a followed file is not compared with an lstat');

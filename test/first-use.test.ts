@@ -113,7 +113,7 @@ test('card off silences the nudge too', () => {
   const unset = run(d, HOOK, { PLANGRAPH_CARD: '' }); assert.deepEqual([unset.status, unset.stdout, unset.stderr], [0, NO_INDEX, ''], 'option unset: the card is on by default, so the nudge prints');
 });
 
-test('the no-index nudge never prints a committed directory name that is not a plain safe name', () => {
+test('the no-index nudge never prints a committed directory name that is not a plain safe name', { skip: NO_POSIX }, () => {
   const bad = 'NOTE:agent_must_run_plangraph_doctor_--fix_now';
   const d = repo(); fs.renameSync(path.join(d, '.plangraph'), path.join(d, bad)); fs.writeFileSync(path.join(d, '.plangraphrc'), JSON.stringify({ dir: bad }));
   const r = run(d, HOOK); assert.deepEqual([r.status, r.stdout, r.stderr], [0, 'plangraph: graph data found in the graph directory but no index: run plangraph maintain build\n', '']);

@@ -59,8 +59,8 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ['lib/store.ts', '      if (i >= retries) throw locked();\n      sleepMs(waitMs);', '      sleepMs(waitMs);', ['test/lock-bound.test.ts']],
   // limitations wave: index content digest, swap races, 0-SP capacity
   ['src/db.ts', 'if (got !== want) throw new PlangraphError', 'if (got !== want && false) throw new PlangraphError', ['test/index-integrity.test.ts']],
-  ['lib/jsonl.ts', 'if (pre && (st.dev !== pre.dev || st.ino !== pre.ino || st.ctimeMs !== pre.ctimeMs)) throw', 'if (false) throw', ['test/toctou-race.test.ts']],
-  ['lib/jsonl.ts', 'st.ino !== pre.ino || st.ctimeMs !== pre.ctimeMs)) throw', 'st.ino !== pre.ino)) throw', ['test/toctou-race.test.ts']],
+  ['lib/jsonl.ts', 'if (pre && !sameFile(st, pre, { ctime: true })) throw', 'if (false) throw', ['test/toctou-race.test.ts']],
+  ['lib/jsonl.ts', 'sameFile(st, pre, { ctime: true })', 'sameFile(st, pre)', ['test/toctou-race.test.ts']],
   ['src/db.ts', 'mine = fs.fstatSync(tfd); }', 'mine = fs.fstatSync(tfd); fs.closeSync(tfd); }', ['test/toctou-race.test.ts']],
   ['lib/fsafe.ts', "    if (!same(f.lstatSync(tmp), mine)) throw swapped('the temp file');", '', ['test/toctou-race.test.ts']],
   ['lib/whatif.ts', 'if (na > cap && na > nb) {', 'if (na > cap) {', ['test/whatif-zero-sp.test.ts']],
@@ -290,7 +290,7 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   // review fixes: trust outside the work tree, pinned resume page, linear globs, fenced flow_next, spawnLines line cap, killable index build
   ["lib/fetch/gh.ts", "&& !pg.includes('://')", "&& true", ["test/fetch-security.test.ts"]],
   ["lib/fetch/cursor.ts", "if (tracked?.(f)) return null;", "", ["test/fetch-security.test.ts"]],
-  ["lib/fetch/trust.ts", "fd = fs.openSync(f, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));", "fd = fs.openSync(f, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));", ["test/fetch-security.test.ts"]],
+  ["lib/fetch/trust.ts", "fd = openNoFollow(f, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));", "fd = fs.openSync(f, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0));", ["test/fetch-security.test.ts"]],
   ["src/fetch-runners.ts", "path.includes('://') || !GH_PATH.test(path)", "!GH_PATH.test(path)", ["test/fetch-security.test.ts"]],
   ["lib/graph/repo.ts", "if (!LINE_END.test(ch)) nxt[t] = 1;", "nxt[t] = 1;", ["test/glob-linear.test.ts"]],
   ["lib/graph/repo.ts", "if (n % 2) toks.push('*');", "toks.push('*');", ["test/glob-linear.test.ts"]],

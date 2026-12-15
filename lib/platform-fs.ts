@@ -32,3 +32,18 @@ export function sameFile(a: fs.Stats, b: fs.Stats, { ctime = false, platform = p
   if (platform === 'win32') return a.ino === b.ino && (a.ino !== 0 || (a.birthtimeMs === b.birthtimeMs && a.size === b.size));
   return a.dev === b.dev && a.ino === b.ino && (!ctime || a.ctimeMs === b.ctimeMs);
 }
+
+/**
+ * open(2) that never follows a link at `file`. POSIX: O_NOFOLLOW does it (a link fails the open with ELOOP). Windows has no O_NOFOLLOW, so a link (symlink or junction: Node's
+ * lstat reports both) is refused by name before the open (ELOOP, as POSIX), and the opened handle must be the file the lstat saw (`sameFile`), which closes the swap between the two.
+ */
+export function openNoFollow(file: string | Buffer, flags: number, mode?: number, f: typeof fs = fs, platform: NodeJS.Platform = process.platform): number {
+  if (platform !== 'win32') return f.openSync(file, flags | (fs.constants.O_NOFOLLOW ?? 0), mode);
+  const loop = (): never => { throw Object.assign(new Error(`ELOOP: too many symbolic links encountered, open '${file}'`), { code: 'ELOOP', syscall: 'open', path: file }); };
+  let pre: fs.Stats | null = null;
+  try { pre = f.lstatSync(file); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
+  if (pre?.isSymbolicLink()) loop();
+  const fd = f.openSync(file, flags, mode);
+  if (pre !== null) { try { if (!sameFile(f.fstatSync(fd), pre)) loop(); } catch (e) { f.closeSync(fd); throw e; } }
+  return fd;
+}
