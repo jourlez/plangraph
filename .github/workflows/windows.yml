@@ -1,5 +1,5 @@
 name: windows
-# The full portable test group on Windows (10 shards). Called by release.yml, so a release is never tagged without it; weekly; on demand; and on a pull request that changes this file or the group lists.
+# The full portable test group on Windows (10 shards; hook-world tests give `maintain refresh` a 30 s budget here). Called by release.yml, so a release is never tagged without it; weekly; on demand; and on a pull request that changes this file or the group lists.
 on:
   pull_request:
     paths: ['.github/workflows/windows.yml', 'scripts/ci-tests.ts', 'test/helpers/win-rm.ts'] # a change to the suite's own wiring proves itself; any other change runs the windows-smoke job of ci.yml
