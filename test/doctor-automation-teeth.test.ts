@@ -6,15 +6,20 @@ import path from 'node:path';
 import { cleanup, git, run, tmp, world } from './helpers/hook-world.ts';
 import { genPlan } from './fixtures/gen.ts';
 import { writePlanDir, adoptPlanDir } from './helpers/plan-dir.ts';
-import { makeContext } from '../src/context.ts';
+import { makeContext as makeContextRaw } from '../src/context.ts';
 import { automationLines } from '../src/commands/doctor-automation.ts';
 import type { Ctx } from '../src/context.ts';
+
+// every context a test makes is released when the file ends: Windows cannot remove an index file a context still holds open
+const openContexts: Array<{ release?: () => void }> = [];
+const makeContext: typeof makeContextRaw = (o) => { const c = makeContextRaw(o); openContexts.push(c); return c; };
+after(() => { for (const c of openContexts) c.release?.(); });
 
 after(cleanup);
 const NOW = new Date('2026-11-20T10:00:00Z');
 const ctxAt = (root: string, env: Record<string, string> = {}, now = NOW): Ctx => makeContext({ cwd: root, env: { PATH: process.env.PATH, HOME: tmp(), LC_ALL: 'C', ...env }, now: () => now, io: { out: () => {}, err: () => {}, raw: () => {} } as never }) as unknown as Ctx;
 const put = (f: string, text: string): void => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
-const lines = async (root: string, env: Record<string, string> = {}): Promise<string[]> => automationLines(ctxAt(root, env));
+const lines = async (root: string, env: Record<string, string> = {}): Promise<string[]> => { const c = ctxAt(root, env); try { return await automationLines(c); } finally { c.release?.(); } }; // the index handle is closed before the next build replaces the file (Windows)
 const settings = (o: unknown): string => { const h = tmp(); put(path.join(h, '.claude', 'settings.json'), typeof o === 'string' ? o : JSON.stringify(o)); return h; };
 const opts = (l: string[]): string => l.find((x) => x.startsWith('automation: plugin options')) as string;
 const hooks = (l: string[]): string => l.find((x) => x.startsWith('automation: hooks')) as string;

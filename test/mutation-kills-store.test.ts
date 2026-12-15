@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import * as S from '../lib/store.ts';
 import { golden, outcome } from './helpers/golden-json.ts';
+import { NO_POSIX } from './helpers/posix-mode.ts';
 
 // this process's pid appears in lock messages: replaced so the goldens do not depend on it
 const G = (name: string, fn: () => unknown) => golden('store', name, JSON.parse(JSON.stringify(outcome(fn)).split(`pid ${process.pid}`).join('pid <self>')));
@@ -144,7 +145,7 @@ test('lock stealing: a live owner put in place during the steal is restored, a v
   fs.rmSync(lock);
 });
 
-test('lock races, simulated through fs: the lock vanishes, turns into a symlink or turns fresh between the first look and the steal', (t) => {
+test('lock races, simulated through fs: the lock vanishes, turns into a symlink or turns fresh between the first look and the steal', { skip: NO_POSIX }, (t) => {
   const d = tmp(), lock = path.join(d, '.lock'), old = new Date(Date.now() - 120000);
   const stale = () => { fs.writeFileSync(lock, JSON.stringify({ pid: 2 ** 22 + 13, token: 's' })); fs.utimesSync(lock, old, old); };
   /** run acquireLock with fs.lstatSync on the lock path replaced on its n-th call */

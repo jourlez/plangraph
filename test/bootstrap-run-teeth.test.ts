@@ -9,7 +9,7 @@ import { snapshot, wsRepo } from './helpers/bootstrap-repo.ts';
 import { makeContext } from '../src/context.ts';
 import { commands } from '../src/commands/bootstrap.ts';
 import { fingerprint, storedFingerprint } from '../src/commands/refresh-auto.ts';
-import { assertMode } from './helpers/posix-mode.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
 
 after(cleanup);
 const BOOT = ['maintain', 'bootstrap', '--hook-json', 'SessionStart'];
@@ -112,7 +112,7 @@ test('the negative entry needs an absolute plugin data directory: a relative or 
   } finally { fs.rmSync(path.resolve(rel), { recursive: true, force: true }); }
 });
 
-test('a hiding place that cannot be written leaves nothing behind, and a .git file never even gets the directory created', async () => {
+test('a hiding place that cannot be written leaves nothing behind, and a .git file never even gets the directory created', { skip: NO_POSIX }, async () => {
   const ro = wsRepo(), info = path.join(ro, '.git', 'info'); fs.rmSync(path.join(info, 'exclude'), { force: true }); fs.chmodSync(info, 0o555);
   try { assert.equal((await run(ro, BOOT)).code, 0); } finally { fs.chmodSync(info, 0o755); }
   assert.equal(exists(ro, '.plangraph'), false, 'rolled back');

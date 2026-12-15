@@ -8,11 +8,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { MATRIX, PROBES, bench, captureAll, compareDirs, normalizeOutput, runMcpSession } from '../scripts/baseline.ts';
 import { fixture, made, tmp } from './helpers/cli-fixture.ts';
+import { MAINTAINER_TOOL } from './helpers/posix-mode.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const dir = () => tmp();
 
-test('captures twice and compares equal', { timeout: 600000 }, async () => {
+test('captures twice and compares equal', { timeout: 600000, skip: MAINTAINER_TOOL }, async () => {
   const a = dir(), b = dir();
   const [one, two] = await Promise.all([captureAll({ root: ROOT, outDir: a }), captureAll({ root: ROOT, outDir: b })]); // two independent captures (own work directory and home), their children overlap
   assert.ok(one.count >= 200, `count ${one.count}`);

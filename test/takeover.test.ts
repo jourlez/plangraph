@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { makeContext } from '../src/context.ts';
+import { makeContext as makeContextRaw } from '../src/context.ts';
 import { commands } from '../src/commands/takeover.ts';
 import { makeRepo, ANA, BEN } from './helpers/gitrepo.ts';
 import { trust } from '../lib/fetch/trust.ts';
@@ -16,7 +16,12 @@ import { openStore } from '../lib/planstore.ts';
 import { loadExtras } from '../lib/extras.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { Runner } from '../lib/fetch/gh.ts';
-import { assertMode } from './helpers/posix-mode.ts';
+import { assertMode, NO_POSIX } from './helpers/posix-mode.ts';
+
+// every context a test makes is released when the file ends: Windows cannot remove an index file a context still holds open
+const openContexts: Array<{ release?: () => void }> = [];
+const makeContext: typeof makeContextRaw = (o) => { const c = makeContextRaw(o); openContexts.push(c); return c; };
+after(() => { for (const c of openContexts) c.release?.(); });
 
 const bases: string[] = [];
 after(() => { for (const b of bases) fs.rmSync(b, { recursive: true, force: true }); });
@@ -186,7 +191,7 @@ test('--no-fetch skips the tracker without a request', async () => {
   assert.ok(p.state().skipped?.some((x) => x.step === 'fetch' && x.reason === 'no-fetch'));
 });
 
-test('check findings from an unreadable file are the step finding, not a failure; the later steps run and a retry resumes there', async () => {
+test('check findings from an unreadable file are the step finding, not a failure; the later steps run and a retry resumes there', { skip: NO_POSIX }, async () => {
   const p = project();
   fs.chmodSync(path.join(p.root, 'docs', 'requirements.md'), 0o000); // unreadable: ingest requirements fails
   await p.go();

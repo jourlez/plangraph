@@ -10,13 +10,18 @@ import type { ScopeRow } from '../lib/scope.ts';
 import { monteCarlo } from '../lib/backtest.ts';
 import { makeWorld } from './helpers/world.ts';
 import { openStore } from '../lib/planstore.ts';
-import { makeContext } from '../src/context.ts';
+import { makeContext as makeContextRaw } from '../src/context.ts';
 import { makeRepo } from './helpers/gitrepo.ts';
 import { trust } from '../lib/fetch/trust.ts';
 import { commands as fetchCmds } from '../src/commands/sync-fetch.ts';
 import { commands as planCmds } from '../src/commands/plan.ts';
 import type { Runner } from '../lib/fetch/gh.ts';
 import { assertMode } from './helpers/posix-mode.ts';
+
+// every context a test makes is released when the file ends: Windows cannot remove an index file a context still holds open
+const openContexts: Array<{ release?: () => void }> = [];
+const makeContext: typeof makeContextRaw = (o) => { const c = makeContextRaw(o); openContexts.push(c); return c; };
+after(() => { for (const c of openContexts) c.release?.(); });
 
 const row = (at: string, total: number): ScopeRow => ({ at, open_pts: total, done_pts: 0, total_pts: total, open_n: 1, done_n: 0, unsized_n: 0, src: 'jira:t' });
 const made: string[] = [];
