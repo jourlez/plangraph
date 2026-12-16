@@ -46,9 +46,9 @@ test('slugOf: plain lower-case names stay, everything else becomes slug~hash so 
 
 test('shard functions: tickets by project and thousand, details by project and 250, commits by repo and year, edges by type', () => {
   assert.equal(shardOfRow('work_item', workItem('ST', 5469)), `history/work_item/${slugOf('ST')}/5.jsonl`);
-  assert.equal(shardOfRow('work_item_detail', SAMPLES.work_item_detail as Record<string, unknown>), `history/work_item_detail/${slugOf('ST')}/21.jsonl`);
-  assert.equal(shardOfRow('commit_ref', commit(1, 1)), `history/commit_ref/${slugOf(repoId(1))}/2020.jsonl`);
-  assert.equal(shardOfRow('edge', SAMPLES.edge as Record<string, unknown>), `history/edge/${(SAMPLES.edge as { type: string }).type}.jsonl`);
+  assert.equal(shardOfRow('work_item_detail', SAMPLES.work_item_detail as Record<string, unknown>), `history/work_item_detail/${slugOf('ST')}/109.jsonl`);
+  assert.match(shardOfRow('commit_ref', commit(1, 1)), /^history\/commit_ref\/[^/]+\/2020-01-[0-7]\.jsonl$/);
+  assert.equal(shardOfRow('edge', SAMPLES.edge as Record<string, unknown>), `history/edge/${(SAMPLES.edge as { type: string }).type}/${shardOfRow('edge', SAMPLES.edge as Record<string, unknown>).slice(-8, -6)}.jsonl`);
   assert.equal(shardOfRow('person', SAMPLES.person as Record<string, unknown>), 'history/person/all.jsonl');
 });
 

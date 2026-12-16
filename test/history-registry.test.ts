@@ -55,7 +55,7 @@ test('a ticket shard comes from the key after the first colon: tracker and proje
   assert.equal(shard('jira:123'), 'none/0', 'a bare number has no project');
   assert.equal(shard('jira:'), 'none/0', 'an empty key has none');
   assert.equal(shard('jira:ST'), `${slugOf('ST')}/0`, 'a key without a number is its own project');
-  assert.equal(kind('work_item_detail').shard({ id: 'jira:ST-251' }), `${slugOf('ST')}/1`);
+  assert.equal(kind('work_item_detail').shard({ id: 'jira:ST-251' }), `${slugOf('ST')}/5`);
   assert.equal(kind('work_item_detail').shard({}), 'none/0', 'a row without an id still gets a safe shard');
 });
 

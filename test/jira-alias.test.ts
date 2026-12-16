@@ -384,3 +384,13 @@ test('final review, I6: the CI recipe: an alias of the job\'s own registry that 
   assert.ok(r.urls.length > 0 && r.urls.every((u) => u.startsWith(`https://api.atlassian.com/ex/jira/${CLOUD}/`)), r.urls.join());
   assert.ok(r.auth.length > 0 && r.auth.every((a) => Buffer.from(a.replace('Basic ', ''), 'base64').toString() === 'ci@example.invalid:ci-token-1'));
 });
+
+test('a workspace root that is not a repository is keyed by its graph repository; a root without either has no key', () => {
+  const ws = tmp(), graph = path.join(ws, '.plangraph');
+  fs.mkdirSync(graph);
+  assert.equal(repoKey(ws), null, 'no repository anywhere: no key');
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: graph }).status, 0);
+  const key = repoKey(ws);
+  assert.match(String(key), /^[0-9a-f]{64}$/);
+  assert.equal(key, repoKey(graph), 'the same key from the graph directory itself');
+});

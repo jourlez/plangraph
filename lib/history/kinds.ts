@@ -55,7 +55,8 @@ export function slugOf(raw: string): string {
   const s = slug(raw).replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '').slice(0, 40) || 'x';
   return `${s}~${idHash(raw).slice(0, 8)}`;
 }
-const hex1 = (id: string): string => crypto.createHash('sha256').update(id).digest('hex').slice(0, 1);
+const hexOf = (id: string, n: number): string => crypto.createHash('sha256').update(id).digest('hex').slice(0, n);
+const hex1 = (id: string): string => hexOf(id, 1);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 /** `jira:ACME-12` -> project `ACME`, number 12 (the key after the first colon: a trailing number after an optional `-` or `#`). */
 function workKey(id: string): { project: string; n: number } {
@@ -63,6 +64,7 @@ function workKey(id: string): { project: string; n: number } {
   return m ? { project: m[1] || 'none', n: Number(m[2]) } : { project: key || 'none', n: 0 };
 }
 const year = (t: unknown): string => str(t).slice(0, 4);
+const month = (t: unknown): string => str(t).slice(0, 7); // 2026-03
 const ALL = (): string => 'all';
 const SYS_ID = /^[a-z][a-z0-9-]*:\S.*$/;
 const sysId = (what: string) => (r: Row): string | null => (SYS_ID.test(str(r.id)) ? null : `id must be "<system>:<native id>" for ${what}, such as "jira:123"`);
@@ -99,7 +101,7 @@ const KINDS_LIST: readonly KindDef[] = [
       f('worklogs', objs(f('id', S, R), f('author', 'person'), f('started', 'time'), f('seconds', 'integer'), f('comment', 'text')), R),
       f('remote_links', objs(f('id', S), f('title', 'text'), f('url', S, R), f('relationship', S), f('application', S)), R), f('dev', 'map'), f('media_refs', list(S))],
     checkId: sysId('the ticket'),
-    shard: (r) => { const k = workKey(str(r.id)); return `${slugOf(k.project)}/${Math.floor(k.n / 250)}`; },
+    shard: (r) => { const k = workKey(str(r.id)); return `${slugOf(k.project)}/${Math.floor(k.n / 50)}`; },
     columns: [], indexes: [],
   }),
   def({
@@ -137,7 +139,7 @@ const KINDS_LIST: readonly KindDef[] = [
     name: 'commit_ref', idRule: '`<repo id>@<sha>`',
     fields: [f('repo', 'id', R), f('sha', S, R), f('date', 'time', R), f('author', 'person'), f('subject', 'text', R), f('work_items', list('id'), R), f('files_changed', 'integer'), f('insertions', 'integer'), f('deletions', 'integer')],
     checkId: eq((r) => `${str(r.repo)}@${str(r.sha)}`, '"<repo>@<sha>"'),
-    shard: (r) => `${slugOf(str(r.repo))}/${year(r.date)}`,
+    shard: (r) => `${slugOf(str(r.repo))}/${month(r.date)}-${Number.parseInt(hexOf(str(r.id), 1), 16) % 8}`,
     columns: [col('repo'), col('sha'), col('date'), col('author'), col('files_changed', 'INTEGER')], indexes: [['repo', 'date'], ['sha'], ['date'], ['author']],
   }),
   def({
@@ -190,7 +192,7 @@ const KINDS_LIST: readonly KindDef[] = [
     name: 'edge', idRule: '`<type>|<from>|<to>`',
     fields: [f('type', en(...EDGE_TYPES), R), f('from', 'id', R), f('to', 'id', R), f('evidence', EVIDENCE, R), f('confidence', CONFIDENCE, R), f('since', 'time'), f('until', 'time'),
       f('confidence_history', objs(f('at', 'time', R), f('from', CONFIDENCE), f('to', CONFIDENCE, R), f('reason', 'text'), f('evidence', EVIDENCE), f('by', S)), R), f('confirmed_by', 'person'), f('confirmed_at', 'time')],
-    checkId: eq((r) => `${str(r.type)}|${str(r.from)}|${str(r.to)}`, '"<type>|<from>|<to>"'), shard: (r) => slugOf(str(r.type)),
+    checkId: eq((r) => `${str(r.type)}|${str(r.from)}|${str(r.to)}`, '"<type>|<from>|<to>"'), shard: (r) => `${slugOf(str(r.type))}/${hexOf(str(r.id), 2)}`,
     columns: [col('type'), col('from'), col('to'), col('confidence')], indexes: [['from'], ['to'], ['type'], ['type', 'from']],
   }),
   def({
