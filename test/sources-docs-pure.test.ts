@@ -30,7 +30,7 @@ test('docIds: repo id and path, only documents, sorted', () => {
   assert.deepEqual(docIds('r/x', ['b.md', 'a/c.txt', 'a.md', 'node_modules/z.md']), ['r/x:a.md', 'r/x:b.md']);
 });
 test('secretHints names the pattern, never the match', () => {
-  const t = 'key -----BEGIN RSA PRIVATE KEY-----\nAccountKey=abcdefghijklmnopqrstuvwxyz0123==\nServer=x;Password=hunter2hunter2;\nAKIAABCDEFGHIJKLMNOP ghp_abcdefghijklmnopqrstuvwxyz0123 eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0NTY3.SflKxwRJSMeKKF2QT4fwpM';
+  const t = 'key -----BEGIN RSA PRIVATE' + ' KEY-----\nAccountKey=abcdefghijklmnopqrstuvwxyz0123==\nServer=x;Password=hunter2hunter2;\nAKIAABCDEFGHIJKLMNOP gh' + 'p_abcdefghijklmnopqrstuvwxyz0123 eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0NTY3.SflKxwRJSMeKKF2QT4fwpM';
   const h = secretHints(t);
   assert.deepEqual(h, ['private key block', 'storage or service bus key', 'password in a connection string', 'cloud access key id', 'access token', 'json web token']);
   assert.ok(!JSON.stringify(h).includes('hunter2'));

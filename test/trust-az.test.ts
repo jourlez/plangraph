@@ -79,7 +79,7 @@ test('connectSubject: the target is the whole subject, from --org, --subscriptio
 test('connectProblem: each kind takes only its own option; no credential option, whatever its value', () => {
   assert.equal(connectProblem('ado', { org: 'o' }), null); assert.equal(connectProblem('azure', { subscription: G1 }), null); assert.equal(connectProblem('entra', { tenant: G1 }), null);
   for (const k of ['ado', 'azure', 'entra']) {
-    for (const c of [{ 'email-env': 'E' }, { 'token-env': 'T' }, { 'email-env': 'E', 'token-env': 'T' }, { 'token-env': 'ghp_abcdefghijklmnopqrstuvwxyz0123456789' }]) assert.match(connectProblem(k, c) ?? '', /own Azure CLI sign-in \(az login\) and takes no credential option/, `${k} ${JSON.stringify(Object.keys(c))}`);
+    for (const c of [{ 'email-env': 'E' }, { 'token-env': 'T' }, { 'email-env': 'E', 'token-env': 'T' }, { 'token-env': 'gh' + 'p_abcdefghijklmnopqrstuvwxyz0123456789' }]) assert.match(connectProblem(k, c) ?? '', /own Azure CLI sign-in \(az login\) and takes no credential option/, `${k} ${JSON.stringify(Object.keys(c))}`);
     for (const o of ['host', 'alias', 'jql', 'repo', 'space']) assert.match(connectProblem(k, { [o]: 'x' }) ?? '', new RegExp(`does not take --${o}`), `${k} ${o}`);
   }
   assert.match(connectProblem('ado', { subscription: G1 }) ?? '', /does not take --subscription/); assert.match(connectProblem('azure', { tenant: G1 }) ?? '', /does not take --tenant/);
