@@ -1,6 +1,7 @@
 // plangraph setup connect jira --host H --jql Q --alias NAME [--email-env E --token-env T]: connect a tracker in one gated step, with no host
 // in the repository. Also `setup connect github --repo OWNER/NAME` and `setup connect confluence --host H --space ID`, which only trust the
-// target (they have no registry entry); github also lists the repository under fetch.github so the fetch reads it with no second step.
+// target (they have no registry entry); `ado --org ORG`, `azure --subscription GUID` and `entra --tenant GUID` do the same and take no credential
+// option at all (they read with the person's own `az login`, lib/fetch/az.ts); github also lists the repository under fetch.github so the fetch reads it with no second step.
 // Order, all or nothing: (1) validate everything, reading only (kind, host, alias, query, credential NAMES, the registry, the committed
 // config, the git repository); (2) the consent gate (src/commands/shared.ts consentGate), bound to `connect <canonical target> [ALIAS]`
 // (lib/consent/connect.ts, the same subject the consent hook binds); (3) trust the site (lib/fetch/trust.ts); for Jira then (4) write the
@@ -33,8 +34,8 @@ import { relPosix } from '../../lib/relpath.ts';
 
 // Every option is declared `multiple` so a repeated one is seen and refused (parseArgs would keep only the last: a second `--host` after the
 // one a person read must not win). The consent hook gives no token for a repeated option either (lib/consent/classify.ts connectIn).
-type Opts = Partial<Record<'host' | 'alias' | 'jql' | 'jql-file' | 'email-env' | 'token-env' | 'repo' | 'space' | 'consent', string[]>>;
-type One = Partial<Record<'host' | 'alias' | 'jql' | 'jql-file' | 'email-env' | 'token-env' | 'repo' | 'space' | 'consent', string>>;
+type Opts = Partial<Record<'host' | 'alias' | 'jql' | 'jql-file' | 'email-env' | 'token-env' | 'repo' | 'space' | 'org' | 'subscription' | 'tenant' | 'consent', string[]>>;
+type One = Partial<Record<'host' | 'alias' | 'jql' | 'jql-file' | 'email-env' | 'token-env' | 'repo' | 'space' | 'org' | 'subscription' | 'tenant' | 'consent', string>>;
 const OPTION_NAMES = [...CONNECT_OPTIONS, 'consent'] as const;
 /** The options as single values; an option given twice is a usage error (never echoed). */
 function single(v: Opts): One {
@@ -48,6 +49,9 @@ const SHAPE: Record<string, string> = {
   jira: 'connect jira needs --host H (a plain host such as acme.atlassian.net, no URL) and --alias NAME (^[a-z][a-z0-9_-]{0,31}$)',
   github: 'connect github needs --repo OWNER/NAME',
   confluence: 'connect confluence needs --host H (a plain host, no URL) and --space ID (the numeric space id)',
+  ado: 'connect ado needs --org ORG (the Azure DevOps organization name: letters, digits and hyphens, at most 50)',
+  azure: 'connect azure needs --subscription GUID (the subscription id)',
+  entra: 'connect entra needs --tenant GUID (the directory id)',
 };
 
 /** The text of a file as it is now (null when there is none), read without following a symlink: what a rollback puts back. */
@@ -127,7 +131,7 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const { 'jql-file': fileGiven, ...others } = v;
   const problem = connectProblem(kind, kind === 'jira' ? { ...others, ...(jql !== undefined ? { jql } : {}) } : v, { jqlFile: fileGiven !== undefined }); // the same pure checks the consent hook runs before it mints a token
   if (problem !== null) throw usage(problem);
-  const s = connectSubject(kind, { host: v.host, alias: v.alias, repo: v.repo, space: v.space, jql });
+  const s = connectSubject(kind, { host: v.host, alias: v.alias, repo: v.repo, space: v.space, jql, org: v.org, subscription: v.subscription, tenant: v.tenant });
   if (s === null) throw usage(SHAPE[kind] as string);
   const plan = kind === 'jira' ? planJira(ctx, v, s) : null;
   const gh = kind === 'github' ? planGithub(ctx, s) : null;
@@ -173,6 +177,7 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
   }
   ctx.io.out(plan ? `connected ${s.target} as alias ${plan.alias} for the repository ${oneLine(ctx.root, 200)}` : `connected ${s.target}`);
   for (const l of said) ctx.io.out(l);
+  if (kind === 'ado' || kind === 'azure' || kind === 'entra') ctx.io.out(`${kind} has no registry entry and no credential: ingest reads it with your own Azure CLI sign-in (az login), read-only, and keeps the access token in memory only (docs/AZURE.md)`);
   if (kind === 'confluence') ctx.io.out('confluence has no registry entry: ingest fetch reads fetch.confluence.space in config.json and the tenant of your jira alias');
   if (hardenApplied(ctx) === false) ctx.io.out('note: run plangraph setup harden --apply: the consent hook cannot stop every way to write the trust file; the sandbox rule can');
   return 0;
@@ -182,6 +187,6 @@ export const commands: CommandMap = {
   'setup connect': {
     run: connectCmd as never, positionals: [1, 1], writes: 'file', guard: 'soft',
     options: Object.fromEntries(OPTION_NAMES.map((k) => [k, { type: 'string', multiple: true }])),
-    summary: 'jira --host H (--jql QUERY | --jql-file FILE) --alias NAME [--email-env E --token-env T] | github --repo OWNER/NAME | confluence --host H --space ID: trust the site, write the alias (host, query, credential NAMES) to your own registry, approve it for this repository and leave only "tenant" (and the reconcile settings) in config.json; one consent, all or nothing',
+    summary: 'jira --host H (--jql QUERY | --jql-file FILE) --alias NAME [--email-env E --token-env T] | github --repo OWNER/NAME | confluence --host H --space ID | ado --org ORG | azure --subscription GUID | entra --tenant GUID (these three read with your own az login: no credential option): trust the site, write the alias (host, query, credential NAMES) to your own registry, approve it for this repository and leave only "tenant" (and the reconcile settings) in config.json; one consent, all or nothing',
   },
 };

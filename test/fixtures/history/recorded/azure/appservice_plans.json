@@ -1,0 +1,18 @@
+[
+  {
+    "kind": "functionapp",
+    "name": "acme-name-1",
+    "numberOfSites": 1,
+    "rg": "acme-rg-1",
+    "sku": "Y1",
+    "tier": "Dynamic"
+  },
+  {
+    "kind": "functionapp",
+    "name": "acme-name-2",
+    "numberOfSites": 1,
+    "rg": "acme-rg-2",
+    "sku": "Y1",
+    "tier": "Dynamic"
+  }
+]

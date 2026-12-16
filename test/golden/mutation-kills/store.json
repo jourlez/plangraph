@@ -91,14 +91,14 @@
     "min_reader": 1
    },
    {
-    "version": 1,
-    "min_reader": 1,
-    "status": "ok"
+    "(error)": "FormatError",
+    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "code": "TOO_OLD"
    },
    {
-    "version": 1,
-    "min_reader": 1,
-    "status": "ok"
+    "(error)": "FormatError",
+    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "code": "TOO_OLD"
    }
   ],
   [
@@ -109,14 +109,14 @@
     "x": 1
    },
    {
-    "version": 1,
-    "min_reader": 0,
-    "status": "ok"
+    "(error)": "FormatError",
+    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "code": "TOO_OLD"
    },
    {
-    "version": 1,
-    "min_reader": 0,
-    "status": "ok"
+    "(error)": "FormatError",
+    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "code": "TOO_OLD"
    }
   ],
   [
@@ -248,16 +248,16 @@
   [
    "newer",
    {
-    "format_version": 4,
+    "format_version": 5,
     "min_reader": 1
    },
    {
     "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 4 (needs reader >= 1) is newer than this tool supports (3): upgrade the plangraph tool",
+    "message": "<tmp>/storek-X: data format 5 (needs reader >= 1) is newer than this tool supports (4): upgrade the plangraph tool",
     "code": "TOO_NEW"
    },
    {
-    "version": 4,
+    "version": 5,
     "min_reader": 1,
     "status": "newer-readable"
    }
@@ -265,17 +265,17 @@
   [
    "newer-hard",
    {
-    "format_version": 4,
-    "min_reader": 3
+    "format_version": 5,
+    "min_reader": 4
    },
    {
     "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 4 (needs reader >= 3) is newer than this tool supports (3): upgrade the plangraph tool",
+    "message": "<tmp>/storek-X: data format 5 (needs reader >= 4) is newer than this tool supports (4): upgrade the plangraph tool",
     "code": "TOO_NEW"
    },
    {
-    "version": 4,
-    "min_reader": 3,
+    "version": 5,
+    "min_reader": 4,
     "status": "newer-readable"
    }
   ],
@@ -304,14 +304,14 @@
     "storage": "entity"
    },
    {
-    "version": 2,
-    "min_reader": 2,
-    "status": "ok"
+    "(error)": "FormatError",
+    "message": "<tmp>/storek-X: data format 2 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "code": "TOO_OLD"
    },
    {
-    "version": 2,
-    "min_reader": 2,
-    "status": "ok"
+    "(error)": "FormatError",
+    "message": "<tmp>/storek-X: data format 2 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "code": "TOO_OLD"
    }
   ],
   [
@@ -321,14 +321,14 @@
     "min_reader": 2
    },
    {
-    "version": 2,
-    "min_reader": 2,
-    "status": "ok"
+    "(error)": "FormatError",
+    "message": "<tmp>/storek-X: data format 2 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "code": "TOO_OLD"
    },
    {
-    "version": 2,
-    "min_reader": 2,
-    "status": "ok"
+    "(error)": "FormatError",
+    "message": "<tmp>/storek-X: data format 2 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "code": "TOO_OLD"
    }
   ],
   [
@@ -338,14 +338,14 @@
     "min_reader": 1
    },
    {
-    "version": 1,
-    "min_reader": 1,
-    "status": "ok"
+    "(error)": "FormatError",
+    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "code": "TOO_OLD"
    },
    {
-    "version": 1,
-    "min_reader": 1,
-    "status": "ok"
+    "(error)": "FormatError",
+    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "code": "TOO_OLD"
    }
   ],
   [

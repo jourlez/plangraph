@@ -1,0 +1,279 @@
+// The Azure (ARM) source: one unit per subscription, read-only through an injected client (lib/fetch/az.ts azRunner, GET only, secret paths refused).
+// It maps what ARM says about a subscription into drafts of the history kinds `account`, `resource` and `edge` (docs/sources/AZURE-SOURCE.md):
+//   - the subscription as an account (an unreadable one is still an account row, readable false, with an `access` open item);
+//   - every resource of the subscription with its type, kind, location, sku, tags, resource group, state and times, and an environment verdict;
+//   - for App Service and Function apps: runtime, plan, state, hostnames, slots, function names, execution counts of the last 30 days and the
+//     non-secret site configuration. App settings, connection strings, keys, Key Vault contents and Application Insights keys are NEVER requested:
+//     the names of app settings cannot be listed with a GET (only the POST that returns values), so each app type gets one `limit` open item.
+//   - edges: a child belongs to its parent (`in`: slot to app, database to server), an app is in its plan (`in`), and a repository is deployed as
+//     an app (`deployed_as`) only when a deployment source URL (deterministic) or a repo tag (declared) says so.
+// Nothing here touches storage or starts a process; rows go through the sink. A partial load never marks anything gone.
+import { azPages, AzError } from '../../fetch/az.ts';
+import type { AzClient } from '../../fetch/az.ts';
+import { HISTORY_VERSION } from '../../history/kinds.ts';
+import { validateRow } from '../../history/validate.ts';
+import type { HistoryRowDraft, HistorySink, OpenItemDraft, PutResult, Source, SourceContext, SourceRun, SourceUnit } from '../port.ts';
+import { classifyEnv } from './env.ts';
+import type { EnvRule, EnvVerdict } from './env.ts';
+import { canonicalType, cleanTags, defaultRepoId, executionSummary, isObj, laterOf, lowerType, parentArmId, parseArmId, repoFromUrl, runtimeOf, siteConfig, strOf, toTime } from './facts.ts';
+import type { Json, RepoRef } from './facts.ts';
+
+
+const ARM = 'https://management.azure.com';
+const API = { subscription: '2022-12-01', resources: '2021-04-01', web: '2023-12-01', metrics: '2018-01-01' } as const;
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SITE = 'microsoft.web/sites', SLOT = 'microsoft.web/sites/slots';
+const REPO_TAGS = ['repo', 'repository', 'git-repo', 'source-repo'];
+
+export interface AzureSourceDeps {
+  /** The subscriptions to load (GUIDs): the trusted `azure:SUBSCRIPTION` targets. */
+  subscriptions: () => Promise<readonly string[]>;
+  /** The read-only client for one subscription (`azRunner(proveTrusted('azure:<id>'), ...)` in production). */
+  client: (subscriptionId: string) => AzClient;
+  /** Organization rules for the environment of a resource (the world configuration); they decide before tags and names. */
+  envRules?: readonly EnvRule[];
+  /** Turns a repository named by a bare tag value (`acme-api`) into the id of a known repo, or null when it is unknown or ambiguous. */
+  resolveRepo?: (hint: string) => string | null;
+  /** Builds the repo id of a repository named by a URL. Default: `azure-devops/<org>/<project>/<repo>` and `github/<owner>/<repo>`, lower-case. */
+  repoIdOf?: (ref: RepoRef) => string;
+  /** How many apps are read at once (default 4). */
+  concurrency?: number;
+}
+
+const AZURE_SOURCE_ID = 'azure';
+/** The id of the `resource` row of a resource named `name` in subscription `account` (when two resources of a subscription share a name, the later ones carry `@<type>`, see docs/sources/AZURE-SOURCE.md). */
+export const azureResourceId = (account: string, name: string): string => `azure:${account.toLowerCase()}/${name}`;
+export const azureAccountId = (account: string): string => `azure:${account.toLowerCase()}`;
+
+type Cell = string | number | boolean | null | undefined | object;
+/** A draft without undefined or empty values (a missing value is left out, never an empty string). */
+function compact<T extends Record<string, Cell>>(o: T): Record<string, Cell> {
+  const out: Record<string, Cell> = {};
+  for (const [k, v] of Object.entries(o)) { if (v === undefined || v === null || v === '') continue; out[k] = v; }
+  return out;
+}
+
+interface Entry { arm: string; lower: string; name: string; type: string; ltype: string; group: string | undefined; raw: Json; rowId: string }
+interface Detail { site?: Json; web?: Json; functions?: string[]; language?: string; sourceUrl?: string; metrics?: ReturnType<typeof executionSummary>; access: { readable: true } | { readable: false; reason: string }; errors: string[] }
+
+const propsOf = (d: Detail | undefined): Json | undefined => (d?.site !== undefined && isObj(d.site.properties) ? d.site.properties : undefined);
+const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').slice(0, 200);
+const code = (e: unknown): string => (e instanceof AzError ? e.code : 'other');
+
+async function pool<T>(items: readonly T[], size: number, fn: (x: T) => Promise<void>): Promise<void> {
+  let i = 0;
+  const worker = async (): Promise<void> => { for (;;) { const at = i++; if (at >= items.length) return; await fn(items[at] as T); } };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(size, items.length)) }, worker));
+}
+
+export function azureSource(deps: AzureSourceDeps): Source {
+  const repoIdOf = deps.repoIdOf ?? defaultRepoId;
+  return {
+    id: AZURE_SOURCE_ID,
+    kinds: ['account', 'resource', 'edge'],
+    async plan(): Promise<SourceUnit[]> {
+      const ids = [...new Set((await deps.subscriptions()).map((s) => String(s).toLowerCase()).filter((s) => GUID.test(s)))].sort();
+      return ids.map((id) => ({ id, label: id }));
+    },
+    async load(unit: SourceUnit, sink: HistorySink, ctx: SourceContext): Promise<SourceRun> {
+      const sub = unit.id.toLowerCase(), account = azureAccountId(sub), now = ctx.now(), at = now.toISOString();
+      const run: SourceRun = { source: AZURE_SOURCE_ID, unit: sub, fetched: 0, written: { added: 0, changed: 0, same: 0 }, excluded: [], openItems: [], errors: [] };
+      const open = (o: OpenItemDraft): void => { run.openItems.push(o); };
+      const add = (w: PutResult): void => { run.written.added += w.added; run.written.changed += w.changed; run.written.same += w.same; };
+      const client = deps.client(sub);
+      const get: AzClient['get'] = (u, o) => client.get(u, o);
+      const checked = (kind: string, rows: HistoryRowDraft[]): HistoryRowDraft[] => rows.filter((r) => {
+        const bad = validateRow(kind, r, { draft: true });
+        if (bad !== null) run.errors.push(`dropped ${kind} ${r.id}: ${bad}`);
+        return bad === null;
+      });
+      const put = async (kind: string, rows: HistoryRowDraft[], complete: boolean): Promise<void> => {
+        const ok = checked(kind, rows).sort((a, b) => (a.id < b.id ? -1 : 1));
+        if (ok.length > 0 || complete) add(await sink.put(kind, ok, { seen: at, source: AZURE_SOURCE_ID, unit: sub, complete }));
+      };
+
+      // ---- the subscription itself
+      let displayName: string | undefined, state: string | undefined, tenant: string | undefined;
+      try {
+        const j = (await get(`${ARM}/subscriptions/${sub}?api-version=${API.subscription}`)).json;
+        if (isObj(j)) { displayName = strOf(j.displayName); state = strOf(j.state); tenant = strOf(j.tenantId)?.toLowerCase(); }
+      } catch { /* the details are optional: the account is still recorded under its id */ }
+      const accountRow = (readable: boolean, reason?: string): HistoryRowDraft => ({
+        v: HISTORY_VERSION, kind: 'account', id: account, src: compact({ system: 'azure', tenant, native_id: sub }) as HistoryRowDraft['src'],
+        ...compact({ provider: 'azure', name: displayName ?? sub, account_kind: 'subscription', readable, reason, last_attempt: at }),
+        ...(state === undefined ? {} : { x: { 'azure.state': state } }),
+      });
+
+      // ---- the resource list (the unit is complete only when every page was read)
+      const items: unknown[] = [];
+      let listError: unknown = null;
+      try { for await (const p of azPages(get, `${ARM}/subscriptions/${sub}/resources?api-version=${API.resources}&$expand=createdTime,changedTime,provisioningState`, 'arm')) items.push(...p.items); } catch (e) { listError = e; }
+      if (listError !== null) {
+        const denied = listError instanceof AzError && (listError.status === 403 || listError.code === 'forbidden');
+        const reason = denied ? 'AuthorizationFailed, needs Reader' : `the resource list could not be read (${code(listError)})`;
+        await put('account', [accountRow(false, reason)], true);
+        open(denied
+          ? { class: 'access', subject: account, text: `subscription ${displayName ?? sub} is unreadable: AuthorizationFailed, needs Reader`, needs: `Reader on subscription ${sub} for the signed-in Azure CLI identity (Microsoft.Resources/subscriptions/resources/read)` }
+          : { class: 'gap', subject: account, text: `subscription ${displayName ?? sub}: the resource list could not be read, nothing was changed (${code(listError)})`, needs: 'run the load again' });
+        if (!denied) run.errors.push(`resource list: ${msg(listError)}`);
+        return run; // nothing is marked gone: an unreadable or partial list says nothing about what exists
+      }
+
+      // ---- entries, ids
+      const entries: Entry[] = [], seenArm = new Set<string>();
+      for (const it of items) {
+        const arm = isObj(it) ? strOf(it.id) : undefined, name = isObj(it) ? strOf(it.name) : undefined, type = isObj(it) ? strOf(it.type) : undefined;
+        if (!isObj(it) || arm === undefined || name === undefined || type === undefined) { run.excluded.push('a listed resource without id, name or type'); continue; }
+        if (seenArm.has(arm.toLowerCase())) { run.excluded.push(`duplicate id ${arm}`); continue; }
+        seenArm.add(arm.toLowerCase());
+        entries.push({ arm, lower: arm.toLowerCase(), name, type: canonicalType(type), ltype: lowerType(type), group: parseArmId(arm).group, raw: it, rowId: '' });
+      }
+      // two resources of one subscription may share a name (a site and its Application Insights component): the app keeps the plain id
+      const byName = new Map<string, Entry[]>();
+      for (const e of entries) { const k = e.name.toLowerCase(), l = byName.get(k) ?? []; l.push(e); byName.set(k, l); }
+      for (const l of byName.values()) {
+        l.sort((a, b) => (a.ltype === SITE ? 0 : 1) - (b.ltype === SITE ? 0 : 1) || (a.ltype < b.ltype ? -1 : a.ltype > b.ltype ? 1 : 0) || (a.lower < b.lower ? -1 : 1));
+        l.forEach((e, i) => { e.rowId = azureResourceId(sub, i === 0 ? e.name : `${e.name}@${e.ltype}`); });
+      }
+      const byArm = new Map(entries.map((e) => [e.lower, e] as const));
+
+      // ---- apps: site, site configuration, functions, deployment source, 30-day executions
+      const sites = entries.filter((e) => e.ltype === SITE && e.lower.startsWith(`/subscriptions/${sub}/`));
+      const details = new Map<string, Detail>();
+      const safe = async <T>(d: Detail, what: string, f: () => Promise<T>, quiet: readonly string[] = ['not_found']): Promise<T | undefined> => {
+        try { return await f(); } catch (e) { if (!quiet.includes(code(e))) d.errors.push(`${what}: ${msg(e)}`); return undefined; }
+      };
+      await pool(sites, deps.concurrency ?? 4, async (e) => {
+        const d: Detail = { access: { readable: true }, errors: [] }, fn = /functionapp/i.test(strOf(e.raw.kind) ?? '');
+        details.set(e.lower, d);
+        try {
+          const j = (await get(`${ARM}${e.arm}?api-version=${API.web}`)).json;
+          if (isObj(j)) d.site = j;
+        } catch (err) {
+          if (code(err) !== 'not_found') d.access = { readable: false, reason: code(err) === 'forbidden' ? 'AuthorizationFailed, needs Reader' : `the app could not be read (${code(err)})` };
+          d.errors.push(`${e.name}: ${msg(err)}`);
+          return;
+        }
+        const web = await safe(d, `${e.name} config/web`, async () => (await get(`${ARM}${e.arm}/config/web?api-version=${API.web}`)).json);
+        if (isObj(web)) d.web = isObj(web.properties) ? web.properties : web;
+        if (fn) {
+          const names: string[] = [], languages: string[] = [];
+          const ok = await safe(d, `${e.name} functions`, async () => {
+            for await (const p of azPages(get, `${ARM}${e.arm}/functions?api-version=${API.web}`, 'arm')) for (const f of p.items) {
+              const props = isObj(f) && isObj(f.properties) ? f.properties : (f as Json), n = (isObj(props) ? strOf(props.name) : undefined) ?? (isObj(f) ? strOf(f.name)?.split('/').pop() : undefined);
+              if (n !== undefined) names.push(n);
+              const l = isObj(props) ? strOf(props.language) : undefined; if (l !== undefined) languages.push(l);
+            }
+            return true;
+          });
+          if (ok === true) { d.functions = [...new Set(names)].sort(); const lang = languages.find((l) => /^(dotnetassembly|dotnet-isolated)$/i.test(l)); if (lang !== undefined) d.language = lang; }
+          const w = new Date(now.getTime() - 30 * 86_400_000).toISOString();
+          const m = await safe(d, `${e.name} metrics`, async () => (await get(`${ARM}${e.arm}/providers/Microsoft.Insights/metrics?api-version=${API.metrics}&metricnames=FunctionExecutionCount&aggregation=Total&interval=P1D&timespan=${w}/${at}`)).json, ['not_found', 'forbidden', 'bad_request']);
+          if (m !== undefined) d.metrics = executionSummary(m, now);
+        }
+        const sc = await safe(d, `${e.name} deployment source`, async () => (await get(`${ARM}${e.arm}/sourcecontrols/web?api-version=${API.web}`)).json, ['not_found', 'forbidden']);
+        const url = isObj(sc) && isObj(sc.properties) ? strOf(sc.properties.repoUrl) : undefined;
+        if (url !== undefined) d.sourceUrl = url;
+      });
+      for (const d of details.values()) run.errors.push(...d.errors);
+
+      // ---- environments (a slot takes its app's verdict)
+      const verdictOf = (e: Entry): EnvVerdict => classifyEnv({ name: e.name, group: e.group, subscriptionName: displayName, tags: cleanTags(e.raw.tags) }, deps.envRules);
+      const verdicts = new Map(entries.map((e) => [e.lower, verdictOf(e)] as const));
+      for (const e of entries) {
+        if (e.ltype !== SLOT) continue;
+        const p = byArm.get((parentArmId(e.arm) ?? '').toLowerCase()), pv = p === undefined ? undefined : verdicts.get(p.lower);
+        if (pv !== undefined && pv.env !== 'unknown' && pv.rule !== undefined) verdicts.set(e.lower, { ...pv, rule: pv.rule.replace(/^(deterministic|inferred):/, '$1:parent:') });
+      }
+      const slotsOf = new Map<string, string[]>();
+      for (const e of entries) if (e.ltype === SLOT) { const p = parentArmId(e.arm)?.toLowerCase(); if (p !== undefined) slotsOf.set(p, [...(slotsOf.get(p) ?? []), e.name.split('/').pop() as string]); }
+
+      // ---- resource rows
+      const rows: HistoryRowDraft[] = [];
+      for (const e of entries) {
+        const d = details.get(e.lower), props = propsOf(d), v = verdicts.get(e.lower) as EnvVerdict;
+        const fn = /functionapp/i.test(strOf(e.raw.kind) ?? '');
+        const rt = d === undefined ? {} : runtimeOf(d.web, { functionApp: fn, ...(d.language === undefined ? {} : { functionLanguage: d.language }) });
+        const sku = isObj(e.raw.sku) ? strOf(e.raw.sku.name) : undefined, tier = isObj(e.raw.sku) ? strOf(e.raw.sku.tier) : undefined;
+        const farm = props === undefined ? undefined : strOf(props.serverFarmId);
+        const cfg = d === undefined ? undefined : siteConfig(d.web, props?.httpsOnly);
+        const identity = isObj(e.raw.identity) ? strOf(e.raw.identity.type) : undefined, principal = isObj(e.raw.identity) ? strOf(e.raw.identity.principalId) : undefined;
+        const created = toTime(e.raw.createdTime), hosts = props !== undefined && Array.isArray(props.hostNames) ? [...new Set(props.hostNames.filter((h): h is string => typeof h === 'string' && h !== ''))].sort() : [];
+        const slots = (slotsOf.get(e.lower) ?? []).sort();
+        const x: Record<string, Cell> = compact({ 'azure.created': created, 'azure.env_detail': v.detail, 'azure.principal_id': principal, 'azure.sku_tier': tier, 'azure.runtime_model_source': rt.modelSource, 'azure.provisioning_state': strOf(e.raw.provisioningState) });
+        const row = compact({
+          v: HISTORY_VERSION, kind: 'resource', id: e.rowId,
+          src: compact({ system: 'azure', tenant, native_id: e.arm }),
+          provider: 'azure', account: sub, group: e.group, type: e.type, name: e.name, resource_kind: strOf(e.raw.kind), location: strOf(e.raw.location), sku,
+          state: (props === undefined ? undefined : strOf(props.state)) ?? strOf(e.raw.provisioningState),
+          env: v.env, env_rule: v.rule, tags: cleanTags(e.raw.tags),
+          last_modified: laterOf(toTime(e.raw.changedTime) ?? created, props === undefined ? undefined : toTime(props.lastModifiedTimeUtc)),
+          runtime: rt.runtime, hostnames: hosts.length === 0 ? undefined : hosts,
+          metrics: d?.metrics === undefined ? undefined : { source: 'azure-monitor', ...d.metrics },
+          functions: d?.functions, identity, access: d?.access ?? { readable: true }, config: cfg,
+          service_plan: farm === undefined ? undefined : parseArmId(farm).names.at(-1), deploy_slots: slots.length === 0 ? undefined : slots,
+          x: Object.keys(x).length === 0 ? undefined : x,
+        }) as unknown as HistoryRowDraft;
+        rows.push(row);
+        if (d !== undefined && !d.access.readable) open({ class: 'access', subject: e.rowId, text: `app ${e.name} could not be read: ${d.access.reason}`, needs: `Reader on subscription ${sub}` });
+        if (fn && rt.runtime?.stack === 'dotnet' && rt.runtime.model === undefined && d?.access.readable) open({ class: 'unverified', subject: e.rowId, text: `worker model (in-process or isolated) of ${e.name} is not determinable: only the app setting FUNCTIONS_WORKER_RUNTIME says, and app settings are not read` });
+      }
+
+      // ---- limits stated once per app type
+      const fnApps = sites.filter((e) => /functionapp/i.test(strOf(e.raw.kind) ?? '')), webApps = sites.filter((e) => !/functionapp/i.test(strOf(e.raw.kind) ?? ''));
+      for (const [label, list] of [['function app', fnApps], ['web app', webApps]] as const) {
+        if (list.length > 0) open({ class: 'limit', subject: account, text: `app setting names not collectable by read-only GET (${label}s in ${displayName ?? sub}: ${list.length}); the only call that lists them is a POST that returns the values with the names, so neither names nor values are read` });
+      }
+      if (fnApps.length > 0) open({ class: 'limit', subject: account, text: `function execution counts cover the last 30 days only: Azure Monitor keeps about 31 days of this metric, so 90-day counts are not collectable (${displayName ?? sub})`, needs: 'Log Analytics or Application Insights query access for longer history' });
+
+      // ---- edges
+      const edges = new Map<string, HistoryRowDraft>();
+      const edge = (type: 'in' | 'deployed_as', from: string, to: string, evidence: Array<{ kind: string; ref?: string }>, confidence: 'declared' | 'deterministic'): void => {
+        const id = `${type}|${from}|${to}`, old = edges.get(id);
+        const ev = [...((old?.evidence as typeof evidence | undefined) ?? []), ...evidence];
+        const conf = old?.confidence === 'deterministic' || confidence === 'deterministic' ? 'deterministic' : 'declared';
+        edges.set(id, { v: HISTORY_VERSION, kind: 'edge', id, src: { system: 'azure', native_id: id.slice(0, 200), ...(tenant === undefined ? {} : { tenant }) }, type, from, to, evidence: ev, confidence: conf,
+          confidence_history: [{ at, to: conf, reason: 'first observed from the Azure resource list', by: 'azure' }] });
+      };
+      const idOfArm = (arm: string): string => { const known = byArm.get(arm.toLowerCase()); if (known !== undefined) return known.rowId; const p = parseArmId(arm); return azureResourceId(p.subscription ?? sub, p.names.join('/')); };
+      for (const e of entries) {
+        const parent = parentArmId(e.arm);
+        if (parent !== null) edge('in', e.rowId, idOfArm(parent), [{ kind: 'arm_id', ref: e.arm }], 'deterministic');
+        const farm = strOf(propsOf(details.get(e.lower))?.serverFarmId);
+        if (farm !== undefined && parseArmId(farm).names.length > 0) edge('in', e.rowId, idOfArm(farm), [{ kind: 'serverFarmId', ref: farm }], 'deterministic');
+      }
+      const toRepo = (ref: RepoRef): string => repoIdOf(ref);
+      for (const e of sites) {
+        const d = details.get(e.lower);
+        if (d?.sourceUrl !== undefined) {
+          const r = repoFromUrl(d.sourceUrl);
+          if (r !== null) edge('deployed_as', toRepo(r), e.rowId, [{ kind: 'sourcecontrol', ref: r.url }], 'deterministic');
+          else open({ class: 'unverified', subject: e.rowId, text: `deployment source of ${e.name} names a repository host plangraph does not map; no repo link was recorded` });
+        }
+        const tags = cleanTags(e.raw.tags) ?? {}, tk = Object.keys(tags).find((k) => REPO_TAGS.includes(k.toLowerCase()));
+        if (tk === undefined) continue;
+        const val = (tags[tk] as string).trim(), r = repoFromUrl(val);
+        const id = r !== null ? toRepo(r) : deps.resolveRepo?.(val) ?? null;
+        if (id !== null) edge('deployed_as', id, e.rowId, [{ kind: 'tag', ref: r !== null ? `${tk}=${r.url}` : /^[\w./ -]{1,100}$/.test(val) ? `${tk}=${val}` : tk }], 'declared');
+        else open({ class: 'unverified', subject: e.rowId, text: `tag ${tk} of ${e.name} names a repository that is not known; no repo link was recorded`, needs: 'the repository in the graph, or the tag as a repository URL' });
+      }
+
+      // ---- write: account, resources, edges
+      run.fetched = rows.length;
+      run.expected = items.length - run.excluded.length;
+      await put('account', [accountRow(true)], true);
+      await put('resource', rows, true);
+      await put('edge', [...edges.values()], false);
+
+      // ---- reconcile: what the complete list no longer returns goes gone, with the edges that pointed at it
+      const now1 = new Set(rows.map((r) => r.id)), goneRes = (await sink.existingIds('resource', `azure:${sub}/`)).filter((i) => !now1.has(i));
+      if (goneRes.length > 0) await sink.markGone('resource', goneRes, at);
+      const inEdges = (await sink.existingIds('edge', `in|azure:${sub}/`)).filter((i) => !edges.has(i));
+      const goneSet = new Set(goneRes);
+      const deployed = goneSet.size === 0 ? [] : (await sink.existingIds('edge', 'deployed_as|')).filter((i) => goneSet.has(i.slice(i.lastIndexOf('|') + 1)));
+      const goneEdges = [...new Set([...inEdges, ...deployed])];
+      if (goneEdges.length > 0) await sink.markGone('edge', goneEdges, at);
+      return run;
+    },
+  };
+}

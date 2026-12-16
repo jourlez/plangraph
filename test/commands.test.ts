@@ -272,8 +272,10 @@ test('the repository root is found without git (nearest .git, real path), matchi
   assert.equal(ctxAt(wt).root, top(wt));
   assert.deepEqual(calls, [], 'no git process for the root');
   const plain = tmp(); assert.equal(ctxAt(plain).root, plain);
-  assert.equal(ctxAt(path.join(d, 'a'), { GIT_DIR: path.join(d, '.git'), GIT_WORK_TREE: d }).root, top(d));
-  assert.deepEqual(calls, [['rev-parse', '--show-toplevel']], 'with GIT_DIR / GIT_WORK_TREE set, git is asked');
+  // a workspace marker (.plangraph/format.json, .plangraphrc: lib/workspace.ts) outranks git, so the GIT_DIR case needs a repository that holds none
+  const e = tmp(); execFileSync('git', ['init', '-q'], { cwd: e }); fs.mkdirSync(path.join(e, 'a'));
+  assert.equal(ctxAt(path.join(e, 'a'), { GIT_DIR: path.join(e, '.git'), GIT_WORK_TREE: e }).root, top(e));
+  assert.deepEqual(calls, [['rev-parse', '--show-toplevel']], 'with GIT_DIR / GIT_WORK_TREE set (and no workspace marker), git is asked');
 });
 
 // ---------- review fixes (Task 11 review round) ----------

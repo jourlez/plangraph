@@ -17,6 +17,7 @@ import { registry as defaultRegistry, resolveCommand } from './registry.ts';
 import { parse } from './args.ts';
 import { makeContext as defaultMakeContext, STALE_WARNING } from './context.ts';
 import { syncIndexAfterWrite } from './db.ts';
+import { commitGraph, isWorkspaceGraph } from '../lib/workspace.ts';
 import type { Ctx, ShellCtx, IO, ContextOptions } from './context.ts';
 import type { Command } from './registry.ts';
 
@@ -97,6 +98,18 @@ const freshOf = (ctx: Pick<ShellCtx, 'fresh'> | null | undefined) => { try { ret
 const rawText = (text: unknown): string => { const s = guardOutput(sanitizeText(text, { max: Infinity })); return s.endsWith('\n') ? s.slice(0, -1) : s; };
 const rawOf = (io: IO) => (text: unknown): void => { const s = rawText(text); if (s) io.out(s); };
 
+/** Workspace graphs (setup init --workspace: the graph directory holds its own .git): ONE commit in that repository after a command that wrote and succeeded
+ * (`plangraph: <command> (<a> added, <c> changed, <g> gone)`, lib/workspace.ts commitGraph). Never for another kind of graph, never in another repository, off with
+ * config.json `workspace.autocommit: false`. A failure is one fixed warning (none in a hook, which must never print) and never changes the exit code. */
+function commitWorkspace(ctx: ShellCtx, name: string, env: Record<string, string | undefined>, warn: ((line: string) => void) | null): void {
+  try {
+    if (!isWorkspaceGraph(ctx.dir)) return;
+    let on = true;
+    try { const ws = ctx.config().workspace; on = !(ws !== null && typeof ws === 'object' && (ws as Record<string, unknown>).autocommit === false); } catch { /* an unreadable config: the default (on) stands */ }
+    if (on) commitGraph(ctx.dir, name, env);
+  } catch { warn?.('warning: the automatic commit in the graph repository failed (nothing was lost; see `git -C <graph directory> status`)'); }
+}
+
 /** Run one command line. Returns the exit code; never exits the process. */
 export async function main(argv: string[], { registry = defaultRegistry, makeContext = defaultMakeContext, io = processIo(), env = process.env, cwd = process.cwd() }:
   { registry?: Map<string, Command>; makeContext?: (opts: ContextOptions) => ShellCtx; io?: IO; env?: Record<string, string | undefined>; cwd?: string } = {}): Promise<number> {
@@ -147,6 +160,7 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
     const r = await cmd.run(ctx, args);
     code = r === undefined ? EXIT.OK : typeof r === 'number' && Number.isSafeInteger(r) && r >= 0 && r <= 6 ? r : EXIT.UNKNOWN;
     if (code === EXIT.OK && cmd.writes === 'text' && !values['dry-run'] && ctx?.dir && (ctx.release?.(), syncIndexAfterWrite(ctx.dir)) === 'failed') io.err(STALE_WARNING); // the text is written; the index could not follow (bad data): it says so, as flow link did
+    if (code === EXIT.OK && cmd.writes !== 'none' && !values['dry-run'] && ctx?.dir) commitWorkspace(ctx, name as string, env, hook ? null : io.err);
     if (hook && code !== EXIT.OK) return EXIT.OK;
   } catch (e) {
     if (hook) return EXIT.OK;

@@ -1,4 +1,4 @@
-// The public command surface: fifteen commands by job, built over the implementations of src/commands/impl.ts
+// The public command surface: eighteen commands by job, built over the implementations of src/commands/impl.ts
 // (design: docs/superpowers/specs/2026-11-28-plangraph-2-surface-design.md). One definition of each operation; the CLI, the MCP server and
 // the skills are checked against this registry (test/alignment.test.ts). A merged command (ticket, status, check, forecast) delegates to
 // the implementations it absorbs and copies no logic; a regrouped one (flow done, ingest plan, ...) is the same implementation under its new key.
@@ -14,6 +14,12 @@ import { commands as hardenCommands } from './harden.ts';
 import { commands as recordDataCommands } from './record-data.ts';
 import { commands as renameCommands } from './rename.ts';
 import { commands as extNodeCommands } from './ext-node.ts';
+import { commands as extArchiveCommands } from './ext-archive.ts';
+import { commands as extDeleteCommands } from './ext-delete.ts';
+import { commands as resetCommands } from './reset.ts';
+import { commands as absorbCommands } from './ingest-absorb.ts';
+import { commands as ingestSourceCommands } from './ingest-source.ts';
+import { commands as historyQueryCommands } from './history-query.ts';
 import { commands as sprintCommands } from './sprint-cmd.ts';
 import { commands as dropCommands } from './drop.ts';
 import { commands as capacityCommands } from './capacity.ts';
@@ -121,12 +127,15 @@ async function ticket(ctx: Ctx, args: Args<{ depth?: number; jira?: string; verb
   const by = await trackedTicket(ctx, asked), key = by ?? asked;
   const cycle: { msg: string | null } = { msg: null }, first = await section(ctx, impl('ticket'), [key], flags, cycle);
   if (by !== null) first.lines.unshift(`${oneLine(asked, 60)} is tracked by ${oneLine(by, 120)}`);
+  const hist = await (await import('./history-query.ts')).historyTicket(ctx, key); // history rows exist for this key: their detail is one more section; none: the answer is unchanged
+  if (first.lines.length === 1 && (first.lines[0] as string).startsWith('not in the plan') && hist !== null) { show(ctx, [['history', { lines: hist.lines, data: hist.data, code: 0 }]], { found: true }); return 0; }
   if (first.lines.length === 1 && (first.lines[0] as string).startsWith('not in the plan')) { const base = first.lines[0] as string, fetched = base === 'not in the plan' ? [] : (await import('./queries.ts')).fetchedIn(ctx, key), dn = base === 'not in the plan' ? (await import('./drop.ts')).droppedNote(ctx, key) : null, line = dn ? `${base}; ${dn}` : base; ctx.io.out(line); ctx.io.data?.({ found: false, key: oneLine(key, 120), lines: [line], ...(dn ? { dropped: true } : {}), ...(fetched.length ? { fetched: fetched.map((s) => oneLine(s, 60)) } : {}) }, { next: [] }); return 1; } // exit codes: a found ticket exits 0 (a ticket that cannot start is an answer); an unknown key exits 1 as graph and try do, `found:false` says so; `status --ready KEY` exits 1 for a ticket that cannot start
   const sections: [string, Part][] = [['ticket', first]];  sections.push(['ready', await section(ctx, impl('ready'), [key], jira === undefined ? {} : { jira }, cycle)]); // -v adds detail to the ticket section only: the other sections stay bounded
   sections.push(['links', await section(ctx, impl('neighbors'), depth === undefined ? [key] : [key, String(depth)], {}, cycle)]);
   sections.push(['chain', await section(ctx, impl('chain'), [key], {}, cycle)]);
   sections.push(['context', await section(ctx, impl('context'), [key], {}, cycle)]); // the digest is bounded on purpose; -v would repeat the findings the ticket section already prints
   for (const [t, p] of sections) if (t !== 'ticket' || !long) p.lines = clip(p.lines, long && t !== 'ticket' ? 40 : CLIP);
+  if (hist !== null) sections.push(['history', { lines: clip(hist.lines, long ? 60 : 12), data: hist.data, code: 0 }]);
   show(ctx, sections, { found: true, ...(by === null ? {} : { tracked: { key: oneLine(asked, 120), by: oneLine(by, 120) } }), ...(cycle.msg === null ? {} : { cycle: cycle.msg }) });
   return cycle.msg === null ? 0 : 1; // `ready` exits 1 for a ticket that cannot start; here that is an answer inside the section, not a failure
 }
@@ -318,9 +327,15 @@ export const commands: CommandMap = {
   ...recordDataCommands, // record size, record audit: write estimates and audit verdicts
   ...renameCommands, // record rename: one key, everywhere
   ...extNodeCommands, // record node: extension nodes with fields
+  ...extArchiveCommands, // record archive: archive or restore an extension node
+  ...extDeleteCommands, // record delete: remove an extension node
+  ...resetCommands, // setup reset: wipe the graph
   ...sprintCommands, // record sprint
   ...dropCommands, // record drop
   ...capacityCommands, // record capacity: time off and partial sprints
+  ...absorbCommands, // ingest absorb: merge a child graph into this one by id
+  ...ingestSourceCommands, // ingest source: read the configured sources into the history tier
+  ...historyQueryCommands, // find, trace, impact: the history queries (read-only)
   ...ingestModulesCommands, // ingest modules: product modules from manifests, CODEOWNERS and directories
   ...bootstrapCommands, // maintain bootstrap: the automatic local graph (hook)
   ...hardenCommands, // setup harden: the optional Claude Code hardening block (print, or --apply behind the consent gate)

@@ -1,0 +1,484 @@
+{
+  "_shape": "assumed",
+  "byPipelineId": {
+    "1": {
+      "count": 4,
+      "value": [
+        {
+          "id": 1001,
+          "name": "20260410.1",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-04-17T09:00:00.000Z",
+          "finishedDate": "2026-04-17T09:09:00.000Z",
+          "pipeline": {
+            "id": 1,
+            "name": "acme-api-ci"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "40ce8a4937bf3824f02c663e463f2acf2da1c7d7"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "ci"
+          }
+        },
+        {
+          "id": 1002,
+          "name": "20260411.2",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-04-29T09:00:00.000Z",
+          "finishedDate": "2026-04-29T09:09:00.000Z",
+          "pipeline": {
+            "id": 1,
+            "name": "acme-api-ci"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "9a4f8be2ab57cec465d27cb11d9cbea25818f46c"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "ci"
+          }
+        },
+        {
+          "id": 1003,
+          "name": "20260412.3",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-05-11T09:00:00.000Z",
+          "finishedDate": "2026-05-11T09:09:00.000Z",
+          "pipeline": {
+            "id": 1,
+            "name": "acme-api-ci"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "e0dc71becb508359499d173d564c578c3eb62827"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "ci"
+          }
+        },
+        {
+          "id": 1004,
+          "name": "20260513.4",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-05-23T09:00:00.000Z",
+          "finishedDate": "2026-05-23T09:09:00.000Z",
+          "pipeline": {
+            "id": 1,
+            "name": "acme-api-ci"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "4f33c078a40d24780692132c0f395c4d5c3fba21"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "ci"
+          }
+        }
+      ]
+    },
+    "2": {
+      "count": 5,
+      "value": [
+        {
+          "id": 2001,
+          "name": "20260410.1",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-04-17T09:00:00.000Z",
+          "finishedDate": "2026-04-17T09:09:00.000Z",
+          "pipeline": {
+            "id": 2,
+            "name": "acme-api-deploy"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "40ce8a4937bf3824f02c663e463f2acf2da1c7d7"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "prod"
+          }
+        },
+        {
+          "id": 2002,
+          "name": "20260411.2",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-04-28T09:00:00.000Z",
+          "finishedDate": "2026-04-28T09:09:00.000Z",
+          "pipeline": {
+            "id": 2,
+            "name": "acme-api-deploy"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "9a4f8be2ab57cec465d27cb11d9cbea25818f46c"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "prod"
+          }
+        },
+        {
+          "id": 2003,
+          "name": "20260412.3",
+          "state": "completed",
+          "result": "failed",
+          "createdDate": "2026-05-11T09:00:00.000Z",
+          "finishedDate": "2026-05-11T09:09:00.000Z",
+          "pipeline": {
+            "id": 2,
+            "name": "acme-api-deploy"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "e0dc71becb508359499d173d564c578c3eb62827"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "prod"
+          }
+        },
+        {
+          "id": 2004,
+          "name": "20260513.4",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-05-23T09:00:00.000Z",
+          "finishedDate": "2026-05-23T09:09:00.000Z",
+          "pipeline": {
+            "id": 2,
+            "name": "acme-api-deploy"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "4f33c078a40d24780692132c0f395c4d5c3fba21"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "prod"
+          }
+        },
+        {
+          "id": 2005,
+          "name": "20260514.5",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-06-03T09:00:00.000Z",
+          "finishedDate": "2026-06-03T09:09:00.000Z",
+          "pipeline": {
+            "id": 2,
+            "name": "acme-api-deploy"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "1751e0db2e5427e5a4d0aa02bbf3f7dcebacfb9a"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "prod"
+          }
+        }
+      ]
+    },
+    "3": {
+      "count": 4,
+      "value": [
+        {
+          "id": 3001,
+          "name": "20260410.1",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-04-16T09:00:00.000Z",
+          "finishedDate": "2026-04-16T09:09:00.000Z",
+          "pipeline": {
+            "id": 3,
+            "name": "acme-web-ci"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "d0d31fb8-f8fc-4b4c-a466-606bbc2009d3",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "c74644a411755842795489eaca420a73b3926e4e"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "ci"
+          }
+        },
+        {
+          "id": 3002,
+          "name": "20260411.2",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-04-30T09:00:00.000Z",
+          "finishedDate": "2026-04-30T09:09:00.000Z",
+          "pipeline": {
+            "id": 3,
+            "name": "acme-web-ci"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "d0d31fb8-f8fc-4b4c-a466-606bbc2009d3",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "c74644a411755842795489eaca420a73b3926e4e"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "ci"
+          }
+        },
+        {
+          "id": 3003,
+          "name": "20260412.3",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-05-10T09:00:00.000Z",
+          "finishedDate": "2026-05-10T09:09:00.000Z",
+          "pipeline": {
+            "id": 3,
+            "name": "acme-web-ci"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "d0d31fb8-f8fc-4b4c-a466-606bbc2009d3",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "c74644a411755842795489eaca420a73b3926e4e"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "ci"
+          }
+        },
+        {
+          "id": 3004,
+          "name": "20260513.4",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-05-23T09:00:00.000Z",
+          "finishedDate": "2026-05-23T09:09:00.000Z",
+          "pipeline": {
+            "id": 3,
+            "name": "acme-web-ci"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "d0d31fb8-f8fc-4b4c-a466-606bbc2009d3",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "c74644a411755842795489eaca420a73b3926e4e"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "ci"
+          }
+        }
+      ]
+    },
+    "4": {
+      "count": 4,
+      "value": [
+        {
+          "id": 4001,
+          "name": "20260410.1",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-04-16T09:00:00.000Z",
+          "finishedDate": "2026-04-16T09:09:00.000Z",
+          "pipeline": {
+            "id": 4,
+            "name": "acme-batch-deploy"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "fe4a5608-d694-4c71-a5ba-c5923676fce5",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "699fc6fd1249e752ee70ec69c32b6b2b09f36ce3"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "prod"
+          }
+        },
+        {
+          "id": 4002,
+          "name": "20260411.2",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-04-28T09:00:00.000Z",
+          "finishedDate": "2026-04-28T09:09:00.000Z",
+          "pipeline": {
+            "id": 4,
+            "name": "acme-batch-deploy"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "fe4a5608-d694-4c71-a5ba-c5923676fce5",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "699fc6fd1249e752ee70ec69c32b6b2b09f36ce3"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "prod"
+          }
+        },
+        {
+          "id": 4003,
+          "name": "20260412.3",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-05-12T09:00:00.000Z",
+          "finishedDate": "2026-05-12T09:09:00.000Z",
+          "pipeline": {
+            "id": 4,
+            "name": "acme-batch-deploy"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "fe4a5608-d694-4c71-a5ba-c5923676fce5",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "699fc6fd1249e752ee70ec69c32b6b2b09f36ce3"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "prod"
+          }
+        },
+        {
+          "id": 4004,
+          "name": "20260513.4",
+          "state": "completed",
+          "result": "succeeded",
+          "createdDate": "2026-05-22T09:00:00.000Z",
+          "finishedDate": "2026-05-22T09:09:00.000Z",
+          "pipeline": {
+            "id": 4,
+            "name": "acme-batch-deploy"
+          },
+          "resources": {
+            "repositories": {
+              "self": {
+                "repository": {
+                  "id": "fe4a5608-d694-4c71-a5ba-c5923676fce5",
+                  "type": "azureReposGit"
+                },
+                "refName": "refs/heads/main",
+                "version": "699fc6fd1249e752ee70ec69c32b6b2b09f36ce3"
+              }
+            }
+          },
+          "templateParameters": {
+            "environment": "prod"
+          }
+        }
+      ]
+    }
+  }
+}

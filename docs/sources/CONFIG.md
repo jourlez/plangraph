@@ -1,0 +1,88 @@
+# Source settings in `config.json`
+
+`plangraph ingest source` reads its settings from two keys of `config.json`: `sources` (what to read) and `identity` (how people are named and what is stored about them). The code is `lib/sources/config.ts`; the run is `docs/sources/INGEST.md`. Keys are `snake_case`. A key that is not listed here is a problem (so a typo cannot turn a setting off in silence), and a problem names the key path and never the value. A bad config stops the command with exit 2 before anything is read.
+
+```json
+{
+  "sources": {
+    "jira":  { "site_url": "https://acme.atlassian.net", "projects": ["ACME", "WEB"] },
+    "git":   { "roots": ["repos"], "stats": "files" },
+    "docs":  { "text_kinds": ["adr", "readme"] },
+    "ado":   { "org": "acme", "projects": ["platform"] },
+    "azure": { "subscriptions": ["875e4e61-beb3-4392-a4b7-f207d0a83614"] },
+    "entra": { "tenants": [{ "tenant": "11111111-2222-3333-4444-555555555555", "label": "Acme retail", "brand": "retail", "env": "prod", "kind": "customer", "roles": { "<client id>": "spa" } }] }
+  },
+  "identity": { "store_identifiers": false, "domains": ["acme.example"], "external": ["pat@vendor-corp.example"] }
+}
+```
+
+A source whose key is absent is not configured: `ingest source SRC` for it exits 2, and `ingest source all` skips it. `git` and `docs` need no key at all (their roots default to the workspace root); an empty section `{}` is a configured source with every default.
+
+## `sources.jira`
+
+The site and credentials are not here: `jira.tenant` (an alias) and `setup connect jira` decide them, exactly as for `ingest fetch` (docs/JIRA.md). Only a site that is trusted on this machine is read.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `site_url` | `https://` origin, no path, user name, port or query | the `base_url` of a site-token or Data Center alias | the address used for the browse links in `src.url`; required in scoped mode (the gateway does not say it) |
+| `projects` | list of Jira project keys | every project the account can read | only these projects are loaded |
+| `remote_links` | boolean | true | read each issue's remote links (one request per issue) |
+| `reconcile` | boolean | false | in a delta read, also compare the keys Jira still has with the stored keys |
+| `overlap_minutes` | 0 to 1440 | 10 | minutes subtracted from the watermark |
+
+## `sources.git` and `sources.docs`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `roots` | list of folders (at most 50) | the workspace root | clone folders, or folders that hold clones (walked up to four levels down). A relative folder is taken from the workspace root. `--root PATH` replaces the list for one run. `sources.docs.roots` defaults to `sources.git.roots` |
+| `stats` (git) | `lines`, `files`, `none` | `lines` | what to read of each commit's change (docs/sources/GIT.md) |
+| `projects` (git) | list of tracker project keys | `sources.jira.projects` | the keys that count as ticket keys in commit messages |
+| `tracker` (git) | name | `jira` | the tracker the keys belong to |
+| `max_docs`, `max_text_bytes`, `text_kinds`, `last_modified` (docs) | see docs/sources/GIT.md | adapter defaults | how much of each document is read and kept |
+
+The graph directory itself is never read as a clone, even when it is its own repository.
+
+## `sources.ado`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `org` | organization name | required | the trust target is `ado:ORG` (`setup connect ado --org ORG`) |
+| `projects` | list of project names | every project the login can list | |
+| `branch_stats`, `definitions` | boolean | adapter defaults | the two optional extra reads (docs/sources/ADO.md) |
+| `caps` | `threads`, `comments_per_thread`, `comment_chars`, `commits_per_pr`, `recent_runs`, `definition_bytes`, `description_chars`: whole numbers from 1 to 100 times the default | adapter defaults | bounds on what is kept of each pull request, pipeline and file |
+| `keys` | `pattern` (a regular expression), `tracker`, `ignore` (list of key prefixes) | `\b[A-Z][A-Z0-9]+-\d+\b`, `jira`, the adapter's list | which words in a pull request are tracker keys |
+
+## `sources.azure`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `subscriptions` | list of subscription ids (GUIDs), required | | each is read only when `azure:GUID` is trusted (`setup connect azure --subscription GUID`); an untrusted one is refused with that command and the others are still read |
+| `env_rules` | list of `{ "match": "subscription" or "group" or "name" or "tag", "pattern": REGEX, "tag": NAME (only for `tag`), "env": "prod" or "qa" or "dev" or "uat" or "staging" or "sandbox" or "nonprod" }` | none | organization rules for the environment of a resource; they decide before tags and names (docs/sources/AZURE-SOURCE.md). A pattern that can backtrack badly is refused |
+| `concurrency` | 1 to 16 | 4 | apps read at once |
+
+Resources are tied to repositories through the repository rows already in the history (a tag value that names exactly one repository).
+
+## `sources.entra`
+
+`tenants` is required: a list of directories. Each is read only when `entra:GUID` is trusted (`setup connect entra --tenant GUID`).
+
+| Key | Type | Meaning |
+|---|---|---|
+| `tenant` | GUID | the directory id (required, stored lower-case, listed once) |
+| `label` | text | the name shown when the directory cannot be read |
+| `brand`, `env` | short words | what the tenant does not say about itself: for example `retail` and `prod` |
+| `status` | `active` or `retired` | default `active` |
+| `kind` | `workforce` or `customer` | used only when the organization answer does not say |
+| `roles` | `{ CLIENT-ID: ROLE }` | the declared role of an app registration, which wins over the derived one |
+
+## `identity`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `store_identifiers` | boolean | **false** | whether a `person` row carries the emails, logins and ids of the person. False: none is stored in any row, and the identity keys in open items and in `coverage.md` are replaced by a hash. Switching it off removes what an earlier run stored |
+| `domains` | list of email domains | none | the organization's own domains: only these allow the same-local-part merge (docs/INSIGHT.md) |
+| `bot_patterns`, `generic_local_parts` | lists | the module defaults | replace the lists of docs/INSIGHT.md |
+| `merge`, `keep_separate` | lists of pairs of references | none | a human decision: two identities are one person, or are never merged |
+| `external`, `bot` | lists of references | none | the identities that are an external person, or a bot (never counted as owners) |
+
+A reference is an email, login, id or name, compared without case.

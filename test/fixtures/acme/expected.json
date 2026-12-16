@@ -1,0 +1,351 @@
+{
+  "_note": "Computed by computeExpected() in test/helpers/acme.ts from the fixture; never edit by hand.",
+  "asOf": "2026-06-15T00:00:00.000Z",
+  "q1": {
+    "question": "Which repos pin acme.Services.Encryption, with version, framework and live or retired state?",
+    "answer": [
+      {
+        "repo": "acme-api",
+        "version": "2.4.1",
+        "framework": "net6.0",
+        "state": "live",
+        "otherBranches": [
+          {
+            "branch": "feature/ACME-12-export-at-rest",
+            "version": "2.1.0",
+            "framework": "net6.0"
+          },
+          {
+            "branch": "feature/ACME-5-encryption-v3",
+            "version": "3.0.0-beta.1",
+            "framework": "net8.0"
+          },
+          {
+            "branch": "hotfix/ACME-27-null-guard",
+            "version": "2.2.0",
+            "framework": "net6.0"
+          }
+        ]
+      },
+      {
+        "repo": "acme-batch",
+        "version": "2.2.0",
+        "framework": "net6.0",
+        "state": "live",
+        "otherBranches": []
+      },
+      {
+        "repo": "acme-classic-portal",
+        "version": "1.9.0",
+        "framework": "net48",
+        "state": "retired",
+        "otherBranches": []
+      }
+    ]
+  },
+  "q2": {
+    "question": "Which production function apps run net6 in-process, and how many executions in 30 days?",
+    "answer": [
+      {
+        "app": "prod-acme-etl",
+        "subscriptionId": "875e4e61-beb3-4392-a4b7-f207d0a83614",
+        "runtime": "net6 in-process",
+        "functions": [
+          "LoadStaging"
+        ],
+        "executions30d": 0,
+        "executions90d": 44402
+      },
+      {
+        "app": "prod-acme-jobs",
+        "subscriptionId": "875e4e61-beb3-4392-a4b7-f207d0a83614",
+        "runtime": "net6 in-process",
+        "functions": [
+          "NightlyExport",
+          "InvoiceSync",
+          "CacheWarm"
+        ],
+        "executions30d": 1180438,
+        "executions90d": 3633714
+      }
+    ],
+    "coverageGaps": [
+      {
+        "subscriptionId": "e6a859a0-c15a-4d32-a739-030dfc71b1e2",
+        "displayName": "acme-classic",
+        "error": "AuthorizationFailed"
+      }
+    ]
+  },
+  "q3": {
+    "question": "What is connected to ACME-5 and WEB-3?",
+    "answer": [
+      {
+        "key": "ACME-5",
+        "summary": "Upgrade acme.Services.Encryption to the 3.x line",
+        "status": "In Progress",
+        "commentsCount": 6,
+        "pullRequests": [
+          {
+            "id": 6,
+            "repo": "acme-web",
+            "status": "completed",
+            "title": "WEB-3: server-side session tokens"
+          },
+          {
+            "id": 7,
+            "repo": "acme-api",
+            "status": "active",
+            "title": "ACME-5: encryption 3.x key format (beta)"
+          }
+        ],
+        "commitsByRepo": {
+          "acme-api": 7,
+          "acme-web": 2
+        },
+        "repos": [
+          "acme-api",
+          "acme-web"
+        ],
+        "decisions": [
+          {
+            "repo": "acme-api",
+            "path": "docs/adr/0004-pin-encryption-service.md",
+            "kind": "adr",
+            "title": "4. Pin the encryption service at 2.4.1"
+          },
+          {
+            "repo": "acme-api",
+            "path": "docs/superpowers/plans/2026-04-15-acme-5-encryption-upgrade.md",
+            "kind": "plan",
+            "title": "Plan: upgrade the encryption service"
+          }
+        ],
+        "linkedTickets": [
+          "ACME-12",
+          "WEB-3",
+          "WEB-20"
+        ]
+      },
+      {
+        "key": "WEB-3",
+        "summary": "Move browser token handling to a server-side session",
+        "status": "Done",
+        "commentsCount": 4,
+        "pullRequests": [
+          {
+            "id": 5,
+            "repo": "acme-api",
+            "status": "completed",
+            "title": "WEB-3: session endpoint for the web client"
+          },
+          {
+            "id": 6,
+            "repo": "acme-web",
+            "status": "completed",
+            "title": "WEB-3: server-side session tokens"
+          }
+        ],
+        "commitsByRepo": {
+          "acme-api": 1,
+          "acme-web": 4
+        },
+        "repos": [
+          "acme-api",
+          "acme-web"
+        ],
+        "decisions": [
+          {
+            "repo": "acme-api",
+            "path": "docs/adr/0003-server-side-session-tokens.md",
+            "kind": "adr",
+            "title": "3. Server-side session tokens"
+          }
+        ],
+        "linkedTickets": [
+          "ACME-5"
+        ]
+      }
+    ]
+  },
+  "q4": {
+    "question": "Is repo acme-api deployed as app prod-acme-api?",
+    "answer": {
+      "repo": "acme-api",
+      "app": "prod-acme-api",
+      "deployed": true,
+      "confidence": "confirmed",
+      "evidence": [
+        {
+          "kind": "pipeline-yaml",
+          "class": "declared",
+          "source": "acme-api:azure-pipelines.yml",
+          "detail": "appName: prod-acme-api"
+        },
+        {
+          "kind": "pipeline-run",
+          "class": "observed",
+          "source": "ado pipeline acme-api-deploy run 2005",
+          "detail": "succeeded 2026-06-03T09:09:00.000Z"
+        },
+        {
+          "kind": "resource-tag",
+          "class": "declared",
+          "source": "azure prod-acme-api",
+          "detail": "tag repo=acme-api"
+        },
+        {
+          "kind": "name-match",
+          "class": "inferred",
+          "source": "acme-api ~ prod-acme-api",
+          "detail": "names share a stem"
+        }
+      ]
+    },
+    "control": {
+      "repo": "acme-web",
+      "app": "prod-acme-api",
+      "deployed": false,
+      "confidence": "none",
+      "evidence": []
+    }
+  },
+  "q5": {
+    "question": "Which tickets mention 'encryption' in text or comments, and who is assigned?",
+    "answer": [
+      {
+        "key": "ACME-5",
+        "summary": "Upgrade acme.Services.Encryption to the 3.x line",
+        "assignee": "Ana Torres",
+        "where": [
+          "summary",
+          "description",
+          "comment:70008",
+          "comment:70010",
+          "comment:70012"
+        ]
+      },
+      {
+        "key": "ACME-6",
+        "summary": "Inventory callers of the encryption service",
+        "assignee": "Dara Novak",
+        "where": [
+          "summary",
+          "description"
+        ]
+      },
+      {
+        "key": "ACME-9",
+        "summary": "Decrypt errors return 500 on malformed payload",
+        "assignee": "Ben Okafor",
+        "where": [
+          "comment:70021"
+        ]
+      },
+      {
+        "key": "ACME-12",
+        "summary": "Export files at rest",
+        "assignee": "Ben Okafor",
+        "where": [
+          "description"
+        ]
+      },
+      {
+        "key": "ACME-33",
+        "summary": "Document the key rotation runbook",
+        "assignee": "Dara Novak",
+        "where": [
+          "description"
+        ]
+      },
+      {
+        "key": "ACME-38",
+        "summary": "Evaluate hardware key storage",
+        "assignee": null,
+        "where": [
+          "description"
+        ]
+      },
+      {
+        "key": "WEB-3",
+        "summary": "Move browser token handling to a server-side session",
+        "assignee": "Chen Wei",
+        "where": [
+          "comment:70049"
+        ]
+      }
+    ]
+  },
+  "q6": {
+    "question": "Which sign-in directories and apps does the acme API use?",
+    "answer": [
+      {
+        "brand": "acme-retail",
+        "directoryId": "d0c9cb9d-6856-41a0-a2c7-c0fc1c705f9f",
+        "directoryName": "Acme Retail",
+        "apiApp": {
+          "appId": "b9f29edf-3fce-4b78-a66a-0b2a3645b29f",
+          "displayName": "Acme Retail API"
+        },
+        "clientApps": [
+          {
+            "appId": "3ab0bb8c-4096-46c0-aa8d-3e4a035d07eb",
+            "displayName": "Acme Retail Backend",
+            "role": "system"
+          },
+          {
+            "appId": "5fa81dcd-96ef-486c-aef1-acf51df32a4d",
+            "displayName": "Acme Retail Mobile",
+            "role": "native"
+          },
+          {
+            "appId": "b3f0ee47-2b9f-4719-afa5-c5acc6869eed",
+            "displayName": "Acme Retail Web",
+            "role": "spa"
+          }
+        ],
+        "userFlows": [
+          "Acme Retail sign-up and sign-in"
+        ],
+        "matchesDeployedSettings": true
+      },
+      {
+        "brand": "acme-wholesale",
+        "directoryId": "80a9efb9-568d-4957-afb7-e953e677b61f",
+        "directoryName": "Acme Wholesale",
+        "apiApp": {
+          "appId": "1664b1c6-a9c8-4102-a113-bafc68363f54",
+          "displayName": "Acme Wholesale API"
+        },
+        "clientApps": [
+          {
+            "appId": "87836d0a-5a37-4657-af2a-99283fef09e7",
+            "displayName": "Acme Wholesale Backend",
+            "role": "system"
+          },
+          {
+            "appId": "16764db0-88bf-4886-a564-9a2e603197a7",
+            "displayName": "Acme Wholesale Web",
+            "role": "spa"
+          }
+        ],
+        "userFlows": [
+          "Acme Wholesale sign-up and sign-in"
+        ],
+        "matchesDeployedSettings": true
+      }
+    ]
+  },
+  "q7": {
+    "question": "What is the recorded state of the production Encryption__Mode setting?",
+    "answer": {
+      "app": "prod-acme-api",
+      "setting": "Encryption__Mode",
+      "value": "dual-write",
+      "recordedAt": "2026-06-10T09:00:00.000Z",
+      "recordedBy": "ben",
+      "previousValue": "classic",
+      "matchesDeployedSettings": true
+    }
+  }
+}

@@ -1,0 +1,128 @@
+{
+  "@odata.context": "https://acme.example/odata-context/1",
+  "value": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "appId": "00000000-0000-4000-8000-000000000002",
+      "displayName": "acme-displayname-1",
+      "signInAudience": "AzureADMyOrg",
+      "createdDateTime": "2026-06-02T17:34:47Z",
+      "isFallbackPublicClient": null,
+      "nativeAuthenticationApisEnabled": null,
+      "identifierUris": [],
+      "tags": [],
+      "spa": {
+        "redirectUris": [
+          "https://acme.example/redirecturis/2",
+          "https://acme.example/redirecturis/3"
+        ],
+        "enabledResponseModes": "acme-enabledresponsemodes-1"
+      },
+      "web": {
+        "redirectUris": [],
+        "homePageUrl": null,
+        "logoutUrl": null,
+        "enabledResponseModes": "acme-enabledresponsemodes-1",
+        "customAuthenticationUx": null,
+        "redirectUriSettings": [],
+        "implicitGrantSettings": {
+          "enableIdTokenIssuance": false,
+          "enableAccessTokenIssuance": false
+        }
+      },
+      "publicClient": {
+        "redirectUris": [],
+        "enabledResponseModes": "acme-enabledresponsemodes-1"
+      },
+      "requiredResourceAccess": [
+        {
+          "resourceAppId": "00000000-0000-4000-8000-000000000003",
+          "resourceAccess": [
+            {
+              "id": "00000000-0000-4000-8000-000000000004",
+              "type": "Scope"
+            }
+          ]
+        }
+      ],
+      "appRoles": [],
+      "api": {
+        "requestedAccessTokenVersion": 2,
+        "acceptMappedClaims": null,
+        "knownClientApplications": [],
+        "oauth2PermissionScopes": [],
+        "preAuthorizedApplications": [],
+        "tokenEncryptionSetting": {
+          "scheme": null,
+          "audience": null,
+          "automatedTokenVersion": {
+            "current": null,
+            "available": []
+          }
+        }
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "appId": "00000000-0000-4000-8000-000000000006",
+      "displayName": "acme-displayname-2",
+      "signInAudience": "AzureADMyOrg",
+      "createdDateTime": "2026-10-02T21:13:30Z",
+      "isFallbackPublicClient": true,
+      "nativeAuthenticationApisEnabled": "acme-nativeauthenticationapisenabled-1",
+      "identifierUris": [],
+      "tags": [],
+      "spa": {
+        "redirectUris": [],
+        "enabledResponseModes": "acme-enabledresponsemodes-1"
+      },
+      "web": {
+        "redirectUris": [],
+        "homePageUrl": null,
+        "logoutUrl": null,
+        "enabledResponseModes": "acme-enabledresponsemodes-1",
+        "customAuthenticationUx": null,
+        "redirectUriSettings": [],
+        "implicitGrantSettings": {
+          "enableIdTokenIssuance": false,
+          "enableAccessTokenIssuance": false
+        }
+      },
+      "publicClient": {
+        "redirectUris": [],
+        "enabledResponseModes": "acme-enabledresponsemodes-1"
+      },
+      "requiredResourceAccess": [
+        {
+          "resourceAppId": "00000000-0000-4000-8000-000000000003",
+          "resourceAccess": [
+            {
+              "id": "00000000-0000-4000-8000-000000000007",
+              "type": "Scope"
+            },
+            {
+              "id": "00000000-0000-4000-8000-000000000008",
+              "type": "Scope"
+            }
+          ]
+        }
+      ],
+      "appRoles": [],
+      "api": {
+        "requestedAccessTokenVersion": 2,
+        "acceptMappedClaims": null,
+        "knownClientApplications": [],
+        "oauth2PermissionScopes": [],
+        "preAuthorizedApplications": [],
+        "tokenEncryptionSetting": {
+          "scheme": null,
+          "audience": null,
+          "automatedTokenVersion": {
+            "current": null,
+            "available": []
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,204 @@
+{
+  "1": {
+    "maxResults": 50,
+    "startAt": 0,
+    "isLast": true,
+    "values": [
+      {
+        "id": 101,
+        "name": "ACME Sprint 1",
+        "state": "closed",
+        "boardId": 1,
+        "goal": "",
+        "startDate": "2026-03-02T09:00:00.000+0000",
+        "endDate": "2026-03-16T09:00:00.000+0000",
+        "completeDate": "2026-03-16T10:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/101",
+        "originBoardId": 1
+      },
+      {
+        "id": 102,
+        "name": "ACME Sprint 2",
+        "state": "closed",
+        "boardId": 1,
+        "goal": "",
+        "startDate": "2026-03-16T09:00:00.000+0000",
+        "endDate": "2026-03-30T09:00:00.000+0000",
+        "completeDate": "2026-03-30T10:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/102",
+        "originBoardId": 1
+      },
+      {
+        "id": 103,
+        "name": "ACME Sprint 3",
+        "state": "closed",
+        "boardId": 1,
+        "goal": "",
+        "startDate": "2026-03-30T09:00:00.000+0000",
+        "endDate": "2026-04-13T09:00:00.000+0000",
+        "completeDate": "2026-04-13T10:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/103",
+        "originBoardId": 1
+      },
+      {
+        "id": 104,
+        "name": "ACME Sprint 4",
+        "state": "closed",
+        "boardId": 1,
+        "goal": "",
+        "startDate": "2026-04-13T09:00:00.000+0000",
+        "endDate": "2026-04-27T09:00:00.000+0000",
+        "completeDate": "2026-04-27T10:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/104",
+        "originBoardId": 1
+      },
+      {
+        "id": 105,
+        "name": "ACME Sprint 5",
+        "state": "closed",
+        "boardId": 1,
+        "goal": "",
+        "startDate": "2026-04-27T09:00:00.000+0000",
+        "endDate": "2026-05-11T09:00:00.000+0000",
+        "completeDate": "2026-05-11T10:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/105",
+        "originBoardId": 1
+      },
+      {
+        "id": 106,
+        "name": "ACME Sprint 6",
+        "state": "closed",
+        "boardId": 1,
+        "goal": "",
+        "startDate": "2026-05-11T09:00:00.000+0000",
+        "endDate": "2026-05-25T09:00:00.000+0000",
+        "completeDate": "2026-05-25T10:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/106",
+        "originBoardId": 1
+      },
+      {
+        "id": 107,
+        "name": "ACME Sprint 7",
+        "state": "closed",
+        "boardId": 1,
+        "goal": "",
+        "startDate": "2026-05-25T09:00:00.000+0000",
+        "endDate": "2026-06-08T09:00:00.000+0000",
+        "completeDate": "2026-06-08T10:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/107",
+        "originBoardId": 1
+      },
+      {
+        "id": 108,
+        "name": "ACME Sprint 8",
+        "state": "active",
+        "boardId": 1,
+        "goal": "",
+        "startDate": "2026-06-08T09:00:00.000+0000",
+        "endDate": "2026-06-22T09:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/108",
+        "originBoardId": 1
+      },
+      {
+        "id": 109,
+        "name": "ACME Sprint 9",
+        "state": "future",
+        "boardId": 1,
+        "goal": "",
+        "startDate": "2026-06-22T09:00:00.000+0000",
+        "endDate": "2026-07-06T09:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/109",
+        "originBoardId": 1
+      }
+    ]
+  },
+  "2": {
+    "maxResults": 50,
+    "startAt": 0,
+    "isLast": true,
+    "values": [
+      {
+        "id": 201,
+        "name": "WEB Sprint 1",
+        "state": "closed",
+        "boardId": 2,
+        "goal": "",
+        "startDate": "2026-03-30T09:00:00.000+0000",
+        "endDate": "2026-04-13T09:00:00.000+0000",
+        "completeDate": "2026-04-13T10:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/201",
+        "originBoardId": 2
+      },
+      {
+        "id": 202,
+        "name": "WEB Sprint 2",
+        "state": "closed",
+        "boardId": 2,
+        "goal": "",
+        "startDate": "2026-04-13T09:00:00.000+0000",
+        "endDate": "2026-04-27T09:00:00.000+0000",
+        "completeDate": "2026-04-27T10:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/202",
+        "originBoardId": 2
+      },
+      {
+        "id": 203,
+        "name": "WEB Sprint 3",
+        "state": "closed",
+        "boardId": 2,
+        "goal": "",
+        "startDate": "2026-04-27T09:00:00.000+0000",
+        "endDate": "2026-05-11T09:00:00.000+0000",
+        "completeDate": "2026-05-11T10:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/203",
+        "originBoardId": 2
+      },
+      {
+        "id": 204,
+        "name": "WEB Sprint 4",
+        "state": "closed",
+        "boardId": 2,
+        "goal": "",
+        "startDate": "2026-05-11T09:00:00.000+0000",
+        "endDate": "2026-05-25T09:00:00.000+0000",
+        "completeDate": "2026-05-25T10:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/204",
+        "originBoardId": 2
+      },
+      {
+        "id": 205,
+        "name": "WEB Sprint 5",
+        "state": "closed",
+        "boardId": 2,
+        "goal": "",
+        "startDate": "2026-05-25T09:00:00.000+0000",
+        "endDate": "2026-06-08T09:00:00.000+0000",
+        "completeDate": "2026-06-08T10:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/205",
+        "originBoardId": 2
+      },
+      {
+        "id": 206,
+        "name": "WEB Sprint 6",
+        "state": "active",
+        "boardId": 2,
+        "goal": "",
+        "startDate": "2026-06-08T09:00:00.000+0000",
+        "endDate": "2026-06-22T09:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/206",
+        "originBoardId": 2
+      },
+      {
+        "id": 207,
+        "name": "WEB Sprint 7",
+        "state": "future",
+        "boardId": 2,
+        "goal": "",
+        "startDate": "2026-06-22T09:00:00.000+0000",
+        "endDate": "2026-07-06T09:00:00.000+0000",
+        "self": "https://acme.atlassian.example/rest/agile/1.0/sprint/207",
+        "originBoardId": 2
+      }
+    ]
+  }
+}

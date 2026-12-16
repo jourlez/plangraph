@@ -244,7 +244,11 @@ test('layering: every spawn of a credential-bearing child takes its environment 
   // no other module of lib/, src/ or mcp/ starts gh, op or a keychain helper
   const starts = /(?:execFile(?:Sync)?|spawn(?:Sync)?|exec)\(\s*['"`](?:gh|op|security|secret-tool)['"`]/;
   assert.deepEqual(SOURCES.filter((f) => starts.test(code(f))), ['lib/jira/credentials.ts', 'src/fetch-runners.ts']);
-  assert.deepEqual(SOURCES.filter((f) => /\bchildEnv\(/.test(code(f))), ['lib/childenv.ts', 'lib/jira/credentials.ts', 'src/fetch-runners.ts']);
+  // lib/fetch/az.ts starts no process itself: its exec is injected, and the one call that asks `az` for a token carries the allowlisted environment
+  const az = code('lib/fetch/az.ts');
+  assert.match(az, /await exec\('az', args, \{ env: childEnv\('az', env\),/);
+  assert.doesNotMatch(az, /\bprocess\.env\b|execFile|spawn/, 'lib/fetch/az.ts never reads the ambient environment or starts a process');
+  assert.deepEqual(SOURCES.filter((f) => /\bchildEnv\(/.test(code(f))), ['lib/childenv.ts', 'lib/fetch/az.ts', 'lib/jira/credentials.ts', 'src/fetch-runners.ts']);
   // the one definition of "inside Claude Code": nothing else looks at the markers
   assert.deepEqual(SOURCES.filter((f) => /\bCLAUDECODE\b|\bCLAUDE_CODE_[A-Z_]+\b/.test(code(f))), ['lib/trustenv.ts']);
   assert.match(code('lib/trustenv.ts'), /insideClaudeCode = \(env: Env\): boolean => Boolean\(env\.CLAUDECODE\) \|\| Boolean\(env\.CLAUDE_CODE_ENTRYPOINT\);/);

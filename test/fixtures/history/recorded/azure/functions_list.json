@@ -1,0 +1,68 @@
+[
+  {
+    "config": {
+      "bindings": [
+        {
+          "name": "acme-name-1",
+          "type": "activityTrigger"
+        }
+      ],
+      "configurationSource": "acme-configurationsource-1",
+      "disabled": false,
+      "entryPoint": "acme-entrypoint-1",
+      "generatedBy": "acme-generatedby-1",
+      "scriptFile": "acme-scriptfile-1"
+    },
+    "configHref": "https://acme.example/confighref/1",
+    "files": null,
+    "functionAppId": null,
+    "href": "https://acme.example/href/2",
+    "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/acme-rg-1/providers/Microsoft.Web/sites/acme-res-1/functions/acme-res-2",
+    "invokeUrlTemplate": null,
+    "isDisabled": false,
+    "kind": null,
+    "language": "DotNetAssembly",
+    "location": "East US 2",
+    "name": "acme-name-2",
+    "resourceGroup": "acme-resourcegroup-1",
+    "scriptHref": "https://acme.example/scripthref/3",
+    "scriptRootPathHref": "https://acme.example/scriptrootpathhref/4",
+    "secretsFileHref": null,
+    "testData": "",
+    "testDataHref": "https://acme.example/testdatahref/5",
+    "type": "Microsoft.Web/sites/functions"
+  },
+  {
+    "config": {
+      "bindings": [
+        {
+          "name": "acme-name-1",
+          "type": "activityTrigger"
+        }
+      ],
+      "configurationSource": "acme-configurationsource-1",
+      "disabled": false,
+      "entryPoint": "acme-entrypoint-2",
+      "generatedBy": "acme-generatedby-1",
+      "scriptFile": "acme-scriptfile-1"
+    },
+    "configHref": "https://acme.example/confighref/6",
+    "files": null,
+    "functionAppId": null,
+    "href": "https://acme.example/href/7",
+    "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/acme-rg-1/providers/Microsoft.Web/sites/acme-res-1/functions/acme-res-3",
+    "invokeUrlTemplate": null,
+    "isDisabled": false,
+    "kind": null,
+    "language": "DotNetAssembly",
+    "location": "East US 2",
+    "name": "acme-name-3",
+    "resourceGroup": "acme-resourcegroup-1",
+    "scriptHref": "https://acme.example/scripthref/3",
+    "scriptRootPathHref": "https://acme.example/scriptrootpathhref/8",
+    "secretsFileHref": null,
+    "testData": "",
+    "testDataHref": "https://acme.example/testdatahref/9",
+    "type": "Microsoft.Web/sites/functions"
+  }
+]

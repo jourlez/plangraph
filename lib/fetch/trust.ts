@@ -19,6 +19,9 @@ type Env = Readonly<Record<string, string | undefined>>;
 const TARGET_RE = /^[a-z][a-z0-9-]{0,23}:[A-Za-z0-9._#@/-][A-Za-z0-9._#@/ -]{0,199}$/;
 // The host of a `jira:` or `confluence:` target: non-empty dot-separated labels of lowercase letters, digits and hyphens, (the default port 443 is already stripped; no userinfo, no space, no empty label).
 const HOST_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
+/** The shapes of the targets of the Azure sources (lib/fetch/az.ts): an Azure DevOps organization name (letters, digits, hyphen; 1 to 50), and a subscription or tenant GUID (stored lower-case). */
+const ADO_ORG_RE = /^[A-Za-z0-9-]{1,50}$/;
+const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** The shape of a `github:` repository (`owner/name`): no space, no flag, no shell character. The one shape `ingest fetch`, `setup connect` and the messages share. */
 export const REPO_RE = /^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/;
 // A `jira:` or `confluence:` target whose host carries a port other than the default (a Data Center host such as `jira.corp.example:8443`): the one form with a second colon.
@@ -89,6 +92,8 @@ export function canonicalTarget(target: string): string | null {
   const sys = target.slice(0, i), rest = target.slice(i + 1);
   let out = target;
   if (sys === 'github' && !REPO_RE.test(rest)) return null;
+  if (sys === 'ado') { if (!ADO_ORG_RE.test(rest)) return null; }
+  if (sys === 'azure' || sys === 'entra') { const g = rest.toLowerCase(); if (!GUID_RE.test(g)) return null; out = `${sys}:${g}`; }
   if (sys === 'jira' || sys === 'confluence') {
     const slash = rest.indexOf('/');
     let host = (slash < 0 ? rest : rest.slice(0, slash)).toLowerCase(), port = '';

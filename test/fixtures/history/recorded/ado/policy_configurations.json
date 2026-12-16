@@ -1,0 +1,100 @@
+{
+  "count": 2,
+  "value": [
+    {
+      "createdBy": {
+        "displayName": "acme-displayname-1",
+        "url": "https://acme.example/url/1",
+        "_links": {
+          "avatar": {
+            "href": "https://acme.example/href/2"
+          }
+        },
+        "id": "00000000-0000-4000-8000-000000000001",
+        "uniqueName": "user-1@acme.example",
+        "imageUrl": "https://acme.example/imageurl/3",
+        "descriptor": "acme-descriptor-1"
+      },
+      "createdDate": "2026-06-10T02:29:23.1095974Z",
+      "isEnabled": true,
+      "isBlocking": true,
+      "isDeleted": false,
+      "settings": {
+        "maximumGitBlobSizeInBytes": 26214400,
+        "useUncompressedSize": false,
+        "scope": [
+          {
+            "repositoryId": "00000000-0000-4000-8000-000000000002"
+          }
+        ]
+      },
+      "isEnterpriseManaged": false,
+      "_links": {
+        "self": {
+          "href": "https://acme.example/href/4"
+        },
+        "policyType": {
+          "href": "https://acme.example/href/5"
+        }
+      },
+      "revision": 1,
+      "id": 36,
+      "url": "https://acme.example/url/4",
+      "type": {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "url": "https://acme.example/url/5",
+        "displayName": "acme-displayname-2"
+      }
+    },
+    {
+      "createdBy": {
+        "displayName": "acme-displayname-1",
+        "url": "https://acme.example/url/1",
+        "_links": {
+          "avatar": {
+            "href": "https://acme.example/href/2"
+          }
+        },
+        "id": "00000000-0000-4000-8000-000000000001",
+        "uniqueName": "user-1@acme.example",
+        "imageUrl": "https://acme.example/imageurl/3",
+        "descriptor": "acme-descriptor-1"
+      },
+      "createdDate": "2026-06-10T19:33:47.2427032Z",
+      "isEnabled": false,
+      "isBlocking": true,
+      "isDeleted": false,
+      "settings": {
+        "buildDefinitionId": 162,
+        "queueOnSourceUpdateOnly": false,
+        "manualQueueOnly": false,
+        "displayName": "acme-displayname-3",
+        "validDuration": 0.0,
+        "scope": [
+          {
+            "refName": "acme-refname-1",
+            "matchKind": "acme-matchkind-1",
+            "repositoryId": "00000000-0000-4000-8000-000000000004"
+          }
+        ]
+      },
+      "isEnterpriseManaged": false,
+      "_links": {
+        "self": {
+          "href": "https://acme.example/href/6"
+        },
+        "policyType": {
+          "href": "https://acme.example/href/7"
+        }
+      },
+      "revision": 1,
+      "id": 37,
+      "url": "https://acme.example/url/6",
+      "type": {
+        "id": "00000000-0000-4000-8000-000000000005",
+        "url": "https://acme.example/url/7",
+        "displayName": "acme-displayname-4"
+      }
+    }
+  ]
+}

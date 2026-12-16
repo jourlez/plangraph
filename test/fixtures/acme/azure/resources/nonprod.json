@@ -1,0 +1,87 @@
+{
+  "_shape": "assumed",
+  "value": [
+    {
+      "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Web/sites/qa-acme-api",
+      "name": "qa-acme-api",
+      "type": "Microsoft.Web/sites",
+      "kind": "app,linux",
+      "location": "eastus2",
+      "tags": {
+        "env": "qa",
+        "owner": "platform",
+        "repo": "acme-api"
+      }
+    },
+    {
+      "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Web/sites/qa-acme-jobs",
+      "name": "qa-acme-jobs",
+      "type": "Microsoft.Web/sites",
+      "kind": "functionapp",
+      "location": "eastus2",
+      "tags": {
+        "env": "qa",
+        "owner": "platform"
+      }
+    },
+    {
+      "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Web/serverfarms/acme-qa-plan",
+      "name": "acme-qa-plan",
+      "type": "Microsoft.Web/serverfarms",
+      "kind": "linux",
+      "location": "eastus2",
+      "sku": {
+        "name": "P1v3",
+        "tier": "PremiumV3"
+      },
+      "tags": {
+        "env": "qa"
+      }
+    },
+    {
+      "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Storage/storageAccounts/acmeqastore001",
+      "name": "acmeqastore001",
+      "type": "Microsoft.Storage/storageAccounts",
+      "kind": "StorageV2",
+      "location": "eastus2",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "tags": {
+        "env": "qa"
+      }
+    },
+    {
+      "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.KeyVault/vaults/acme-qa-kv",
+      "name": "acme-qa-kv",
+      "type": "Microsoft.KeyVault/vaults",
+      "location": "eastus2",
+      "tags": {
+        "env": "qa"
+      }
+    },
+    {
+      "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Sql/servers/acme-qa-sql",
+      "name": "acme-qa-sql",
+      "type": "Microsoft.Sql/servers",
+      "kind": "v12.0",
+      "location": "eastus2",
+      "tags": {
+        "env": "qa"
+      }
+    },
+    {
+      "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Sql/servers/acme-qa-sql/databases/acme_orders",
+      "name": "acme-qa-sql/acme_orders",
+      "type": "Microsoft.Sql/servers/databases",
+      "location": "eastus2",
+      "sku": {
+        "name": "S1",
+        "tier": "Standard"
+      },
+      "tags": {
+        "env": "qa"
+      }
+    }
+  ]
+}

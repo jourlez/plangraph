@@ -1,0 +1,55 @@
+{
+  "_shape": "assumed",
+  "value": [
+    {
+      "key": "retail",
+      "id": "d0c9cb9d-6856-41a0-a2c7-c0fc1c705f9f",
+      "displayName": "Acme Retail",
+      "kind": "brand",
+      "brand": "acme-retail",
+      "applications": 4,
+      "userFlows": 1,
+      "conditionalAccessPolicies": 2
+    },
+    {
+      "key": "wholesale",
+      "id": "80a9efb9-568d-4957-afb7-e953e677b61f",
+      "displayName": "Acme Wholesale",
+      "kind": "brand",
+      "brand": "acme-wholesale",
+      "applications": 3,
+      "userFlows": 1,
+      "conditionalAccessPolicies": 2
+    },
+    {
+      "key": "help",
+      "id": "590974f5-c967-405f-a51a-985d6ed0a9d0",
+      "displayName": "Acme Help",
+      "kind": "brand",
+      "brand": "acme-help",
+      "applications": 4,
+      "userFlows": 1,
+      "conditionalAccessPolicies": 3
+    },
+    {
+      "key": "retail-test",
+      "id": "34e3d6be-3c93-4aaa-ad06-dc53e6ad21a5",
+      "displayName": "Acme Retail Test",
+      "kind": "test",
+      "brand": "acme-retail",
+      "applications": 3,
+      "userFlows": 1,
+      "conditionalAccessPolicies": 2
+    },
+    {
+      "key": "sandbox",
+      "id": "1a736380-d829-4f67-af02-e64dd1367010",
+      "displayName": "Acme Sandbox",
+      "kind": "test",
+      "brand": null,
+      "applications": 2,
+      "userFlows": 1,
+      "conditionalAccessPolicies": 2
+    }
+  ]
+}

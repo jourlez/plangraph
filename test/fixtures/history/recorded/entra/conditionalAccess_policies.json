@@ -1,0 +1,125 @@
+{
+  "@odata.context": "https://acme.example/odata-context/1",
+  "value": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "templateId": null,
+      "displayName": "acme-displayname-1",
+      "createdDateTime": "2026-08-21T00:49:33.1906568Z",
+      "modifiedDateTime": "2026-08-21T16:19:22.2459878Z",
+      "state": "enabled",
+      "deletedDateTime": null,
+      "sessionControls": null,
+      "conditions": {
+        "userRiskLevels": [],
+        "signInRiskLevels": [],
+        "clientAppTypes": [
+          "acme-clientapptypes-1"
+        ],
+        "servicePrincipalRiskLevels": [],
+        "insiderRiskLevels": null,
+        "platforms": null,
+        "locations": null,
+        "devices": null,
+        "clientApplications": null,
+        "authenticationFlows": null,
+        "applications": {
+          "includeApplications": [
+            "acme-includeapplications-1"
+          ],
+          "excludeApplications": [],
+          "includeUserActions": [],
+          "includeAuthenticationContextClassReferences": [],
+          "applicationFilter": null
+        },
+        "users": {
+          "includeUsers": [],
+          "excludeUsers": [
+            "00000000-0000-4000-8000-000000000002",
+            "00000000-0000-4000-8000-000000000003"
+          ],
+          "includeGroups": [],
+          "excludeGroups": [],
+          "includeRoles": [
+            "00000000-0000-4000-8000-000000000004",
+            "00000000-0000-4000-8000-000000000005"
+          ],
+          "excludeRoles": [],
+          "includeGuestsOrExternalUsers": null,
+          "excludeGuestsOrExternalUsers": null
+        }
+      },
+      "grantControls": {
+        "operator": "acme-operator-1",
+        "builtInControls": [
+          "acme-builtincontrols-1"
+        ],
+        "customAuthenticationFactors": [],
+        "termsOfUse": [],
+        "authenticationStrength@odata.context": "https://acme.example/authenticationstrength-odata-context/2",
+        "authenticationStrength": null
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000006",
+      "templateId": null,
+      "displayName": "acme-displayname-2",
+      "createdDateTime": "2026-08-21T00:49:37.7284022Z",
+      "modifiedDateTime": "2026-10-21T21:32:42.7781644Z",
+      "state": "enabled",
+      "deletedDateTime": null,
+      "sessionControls": null,
+      "conditions": {
+        "userRiskLevels": [],
+        "signInRiskLevels": [],
+        "clientAppTypes": [
+          "acme-clientapptypes-1"
+        ],
+        "servicePrincipalRiskLevels": [],
+        "insiderRiskLevels": null,
+        "platforms": null,
+        "locations": null,
+        "devices": null,
+        "clientApplications": null,
+        "authenticationFlows": null,
+        "applications": {
+          "includeApplications": [
+            "acme-includeapplications-1"
+          ],
+          "excludeApplications": [
+            "00000000-0000-4000-8000-000000000007",
+            "00000000-0000-4000-8000-000000000008"
+          ],
+          "includeUserActions": [],
+          "includeAuthenticationContextClassReferences": [],
+          "applicationFilter": null
+        },
+        "users": {
+          "includeUsers": [],
+          "excludeUsers": [
+            "00000000-0000-4000-8000-000000000002",
+            "00000000-0000-4000-8000-000000000003"
+          ],
+          "includeGroups": [
+            "00000000-0000-4000-8000-000000000009"
+          ],
+          "excludeGroups": [],
+          "includeRoles": [],
+          "excludeRoles": [],
+          "includeGuestsOrExternalUsers": null,
+          "excludeGuestsOrExternalUsers": null
+        }
+      },
+      "grantControls": {
+        "operator": "acme-operator-1",
+        "builtInControls": [
+          "acme-builtincontrols-1"
+        ],
+        "customAuthenticationFactors": [],
+        "termsOfUse": [],
+        "authenticationStrength@odata.context": "https://acme.example/authenticationstrength-odata-context/3",
+        "authenticationStrength": null
+      }
+    }
+  ]
+}

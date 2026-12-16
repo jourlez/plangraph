@@ -143,11 +143,11 @@ test('every skill has a row in the Skills table, and the card option is document
 test('the network hosts named in the README are exactly the ones plugin.json declares', () => {
   const sec = readme.split('## What runs on your machine')[1].split('\n## ')[0];
   for (const h of plugin.network.hosts) assert.ok(sec.includes(`\`${h.replace('*', '<site>')}\``), `host ${h} not named`);
-  assert.match(sec, new RegExp(`declares the ${['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'][plugin.network.hosts.length]} network hosts`));
+  assert.match(sec, new RegExp(`declares the ${['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][plugin.network.hosts.length]} network hosts`));
 });
 
 // ---- counts, version and the writes table are compared with the registry, so they cannot drift again ----
-const NUMBER_WORD: Record<number, string> = { 5: 'five', 7: 'seven', 13: 'thirteen', 14: 'fourteen', 15: 'fifteen', 16: 'sixteen', 17: 'seventeen' };
+const NUMBER_WORD: Record<number, string> = { 5: 'five', 7: 'seven', 13: 'thirteen', 14: 'fourteen', 15: 'fifteen', 16: 'sixteen', 17: 'seventeen', 18: 'eighteen' };
 const topLevelCommands = new Set([...registry.keys()].map((k) => k.split(' ')[0])).size;
 
 test('the README status line names the package.json version and does not call the release unreleased', () => {

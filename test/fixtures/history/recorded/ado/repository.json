@@ -1,0 +1,51 @@
+{
+  "id": "00000000-0000-4000-8000-000000000001",
+  "name": "acme-name-1",
+  "url": "https://acme.example/url/1",
+  "project": {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "name": "acme-name-2",
+    "description": "acme-description-1",
+    "url": "https://acme.example/url/2",
+    "state": "wellFormed",
+    "revision": 102,
+    "visibility": "private",
+    "lastUpdateTime": "2026-06-18T21:58:06.013Z"
+  },
+  "defaultBranch": "acme-defaultbranch-1",
+  "size": 181180,
+  "remoteUrl": "https://acme.example/remoteurl/3",
+  "sshUrl": "user-1@acme.example",
+  "webUrl": "https://acme.example/weburl/4",
+  "_links": {
+    "self": {
+      "href": "https://acme.example/href/1"
+    },
+    "project": {
+      "href": "acme-href-1"
+    },
+    "web": {
+      "href": "https://acme.example/href/4"
+    },
+    "ssh": {
+      "href": "user-1@acme.example"
+    },
+    "commits": {
+      "href": "https://acme.example/href/5"
+    },
+    "refs": {
+      "href": "https://acme.example/href/6"
+    },
+    "pullRequests": {
+      "href": "https://acme.example/href/7"
+    },
+    "items": {
+      "href": "https://acme.example/href/8"
+    },
+    "pushes": {
+      "href": "https://acme.example/href/9"
+    }
+  },
+  "isDisabled": false,
+  "isInMaintenance": false
+}

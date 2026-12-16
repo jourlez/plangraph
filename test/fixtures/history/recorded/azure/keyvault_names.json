@@ -1,0 +1,12 @@
+[
+  {
+    "location": "eastus2",
+    "name": "acme-name-1",
+    "rg": "acme-rg-1"
+  },
+  {
+    "location": "eastus2",
+    "name": "acme-name-2",
+    "rg": "acme-rg-2"
+  }
+]

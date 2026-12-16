@@ -1,0 +1,41 @@
+{
+  "value": [
+    {
+      "name": "acme-name-1",
+      "objectId": "acme-objectid-1",
+      "creator": {
+        "displayName": "acme-displayname-1",
+        "url": "https://acme.example/url/1",
+        "_links": {
+          "avatar": {
+            "href": "https://acme.example/href/2"
+          }
+        },
+        "id": "00000000-0000-4000-8000-000000000001",
+        "uniqueName": "user-1@acme.example",
+        "imageUrl": "https://acme.example/imageurl/3",
+        "descriptor": "acme-descriptor-1"
+      },
+      "url": "https://acme.example/url/4"
+    },
+    {
+      "name": "acme-name-2",
+      "objectId": "acme-objectid-2",
+      "creator": {
+        "displayName": "acme-displayname-1",
+        "url": "https://acme.example/url/1",
+        "_links": {
+          "avatar": {
+            "href": "https://acme.example/href/2"
+          }
+        },
+        "id": "00000000-0000-4000-8000-000000000001",
+        "uniqueName": "user-1@acme.example",
+        "imageUrl": "https://acme.example/imageurl/3",
+        "descriptor": "acme-descriptor-1"
+      },
+      "url": "https://acme.example/url/5"
+    }
+  ],
+  "count": 2
+}

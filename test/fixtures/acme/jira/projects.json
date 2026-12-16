@@ -1,0 +1,179 @@
+{
+  "_shape": "jira-rest-v3",
+  "values": [
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/project/10001",
+      "id": "10001",
+      "key": "ACME",
+      "name": "Acme Platform",
+      "projectTypeKey": "software",
+      "simplified": false,
+      "style": "classic",
+      "lead": {
+        "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+        "accountId": "acme-acct-0001",
+        "emailAddress": "ana.torres@acme.example",
+        "avatarUrls": {
+          "48x48": "https://avatar.acme.example/ana/48.png",
+          "24x24": "https://avatar.acme.example/ana/24.png"
+        },
+        "displayName": "Ana Torres",
+        "active": true,
+        "timeZone": "America/New_York",
+        "accountType": "atlassian"
+      },
+      "components": [
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/component/110110",
+          "id": "110110",
+          "name": "Api",
+          "description": "Api component"
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/component/110111",
+          "id": "110111",
+          "name": "Jobs",
+          "description": "Jobs component"
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/component/110112",
+          "id": "110112",
+          "name": "Docs",
+          "description": "Docs component"
+        }
+      ],
+      "issueTypes": [
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10000",
+          "id": "10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/epic.png",
+          "name": "Epic",
+          "subtask": false,
+          "hierarchyLevel": 1
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10001",
+          "id": "10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/story.png",
+          "name": "Story",
+          "subtask": false,
+          "hierarchyLevel": 0
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10002",
+          "id": "10002",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/task.png",
+          "name": "Task",
+          "subtask": false,
+          "hierarchyLevel": 0
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10003",
+          "id": "10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/bug.png",
+          "name": "Bug",
+          "subtask": false,
+          "hierarchyLevel": 0
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10004",
+          "id": "10004",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/sub-task.png",
+          "name": "Sub-task",
+          "subtask": true,
+          "hierarchyLevel": -1
+        }
+      ]
+    },
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/project/10002",
+      "id": "10002",
+      "key": "WEB",
+      "name": "Acme Web",
+      "projectTypeKey": "software",
+      "simplified": false,
+      "style": "classic",
+      "lead": {
+        "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+        "accountId": "acme-acct-0003",
+        "emailAddress": "chen.wei@acme.example",
+        "avatarUrls": {
+          "48x48": "https://avatar.acme.example/chen/48.png",
+          "24x24": "https://avatar.acme.example/chen/24.png"
+        },
+        "displayName": "Chen Wei",
+        "active": true,
+        "timeZone": "America/New_York",
+        "accountType": "atlassian"
+      },
+      "components": [
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/component/110120",
+          "id": "110120",
+          "name": "Storefront",
+          "description": "Storefront component"
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/component/110121",
+          "id": "110121",
+          "name": "Checkout",
+          "description": "Checkout component"
+        }
+      ],
+      "issueTypes": [
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10000",
+          "id": "10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/epic.png",
+          "name": "Epic",
+          "subtask": false,
+          "hierarchyLevel": 1
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10001",
+          "id": "10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/story.png",
+          "name": "Story",
+          "subtask": false,
+          "hierarchyLevel": 0
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10002",
+          "id": "10002",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/task.png",
+          "name": "Task",
+          "subtask": false,
+          "hierarchyLevel": 0
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10003",
+          "id": "10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/bug.png",
+          "name": "Bug",
+          "subtask": false,
+          "hierarchyLevel": 0
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10004",
+          "id": "10004",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/sub-task.png",
+          "name": "Sub-task",
+          "subtask": true,
+          "hierarchyLevel": -1
+        }
+      ]
+    }
+  ],
+  "total": 2,
+  "isLast": true
+}

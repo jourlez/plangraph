@@ -1,0 +1,13 @@
+{
+  "_shape": "assumed",
+  "_note": "Files of repositories that are not built as git repositories here; commit ids in other ADO files are derived, not real git hashes.",
+  "byRepo": {
+    "acme-batch": {
+      "src/Acme.Batch/Acme.Batch.csproj": "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net6.0</TargetFramework>\n    <Nullable>enable</Nullable>\n  </PropertyGroup>\n  <ItemGroup>\n    <PackageReference Include=\"acme.Services.Encryption\" Version=\"2.2.0\" />\n    <PackageReference Include=\"acme.Services.Logging\" Version=\"1.2.0\" />\n  </ItemGroup>\n</Project>\n",
+      "azure-pipelines.yml": "trigger:\n  branches:\n    include:\n      - main\nstages:\n  - stage: build\n    jobs:\n      - job: build\n        steps:\n          - script: dotnet build src/Acme.Batch\n  - stage: deploy_prod\n    dependsOn: build\n    condition: eq(variables['Build.SourceBranch'], 'refs/heads/main')\n    jobs:\n      - deployment: deploy\n        environment: acme-prod\n        strategy:\n          runOnce:\n            deploy:\n              steps:\n                - task: AzureFunctionApp@1\n                  inputs:\n                    azureSubscription: acme-prod-connection\n                    appName: prod-acme-jobs\n"
+    },
+    "acme-classic-portal": {
+      "Acme.Portal/Acme.Portal.csproj": "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net48</TargetFramework>\n    <Nullable>enable</Nullable>\n  </PropertyGroup>\n  <ItemGroup>\n    <PackageReference Include=\"acme.Services.Encryption\" Version=\"1.9.0\" />\n    <PackageReference Include=\"acme.Services.Logging\" Version=\"1.2.0\" />\n  </ItemGroup>\n</Project>\n"
+    }
+  }
+}

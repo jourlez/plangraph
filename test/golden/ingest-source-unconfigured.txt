@@ -1,0 +1,6 @@
+$ plangraph ingest source ado
+exit: 2
+--- stdout
+--- stderr
+error: ado: not configured: add sources.ado to config.json (docs/sources/CONFIG.md)
+try: plangraph explain ingest source

@@ -58,7 +58,7 @@ export function idProblem(id: string): string | null {
 // ---------- xrefs ----------
 /** The `sys` of an xref: a lower-case name, optionally `:<alias>` or `:<owner>/<name>` (no host, no URL, no `..`). */
 const SYS_RE = /^[a-z][a-z0-9-]{0,23}(?::[A-Za-z0-9._-]{1,100}(?:\/[A-Za-z0-9._-]{1,100})?)?$/;
-const KNOWN_SYS = new Set(['jira', 'github', 'gitlab', 'bitbucket', 'linear', 'confluence', 'ci', 'local', 'sp']);
+const KNOWN_SYS = new Set(['jira', 'github', 'gitlab', 'bitbucket', 'linear', 'confluence', 'ci', 'local', 'sp', 'ado', 'azure', 'entra']);
 /** The generic `xid` rule: `[A-Za-z0-9._:/#@ -]{1,200}`, no `..`, no URL, nothing shaped like an email address. */
 const XID_RE = /^[A-Za-z0-9._:/#@ -]{1,200}$/;
 export const sysOk = (s: string): boolean => SYS_RE.test(s) && !s.includes('..');

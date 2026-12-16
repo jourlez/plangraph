@@ -104,6 +104,7 @@ const CASES: Case[] = [
   { name: 'ticket', args: ['ticket', 'T-5'] }, { name: 'ticket-json', args: J('ticket', 'T-5') },
   { name: 'ticket-verbose', args: ['ticket', 'T-5', '-v'] }, { name: 'ready-json-blocked', args: J('ticket', 'T-3') },
   { name: 'explain', args: ['explain'] }, { name: 'explain-whatif', args: ['explain', 'try'] }, { name: 'explain-json', args: J('explain', 'ticket') },
+  { name: 'find-nohistory', args: ['find', 'T-5'] }, { name: 'find-noarg', args: ['find'] }, { name: 'trace-nohistory', args: ['trace', 'T-5'] }, { name: 'trace-noarg', args: ['trace'] }, { name: 'impact-nohistory', args: ['impact', 'T-5'] }, { name: 'impact-noarg', args: ['impact'] },
   { name: 'err-typo', args: ['tikcet', 'T-5'] }, { name: 'explain-unknown', args: ['explain', 'nope'] },
   { name: 'ticket-missing', args: ['ticket', 'T-999'] }, { name: 'ticket-noarg', args: ['ticket'] },
   { name: 'neighbors', args: ['ticket', 'T-12', '--depth', '2'] }, { name: 'neighbors-json', args: J('ticket', 'T-12', '--depth', '2') },
@@ -137,6 +138,9 @@ const CASES: Case[] = [
   { name: 'harden-consent-without-apply', args: ['setup', 'harden', '--consent', 'x'] }, // the preview prints the real account home, which a child process cannot redirect, so only the usage refusal is frozen here; the preview and --apply are covered by test/harden.test.ts
   { name: 'scenario-nocaps', args: ['scenario'] }, { name: 'scenario-badcaps', args: ['scenario', '--caps', '0'] }, // usage refusals before any solver run; the table is covered by test/scenario.test.ts with a stub solver
   { name: 'uninstall', args: ['setup', 'uninstall'] }, { name: 'uninstall-yes', args: ['setup', 'uninstall', '--yes'] },
+  { name: 'archive-usage', args: ['record', 'archive'] }, { name: 'delete-usage', args: ['record', 'delete'] }, { name: 'reset', args: ['setup', 'reset'] },
+  { name: 'ingest-source-usage', args: ['ingest', 'source'] }, { name: 'ingest-source-unknown', args: ['ingest', 'source', 'nope'] }, { name: 'ingest-source-unconfigured', args: ['ingest', 'source', 'ado'] },
+  { name: 'absorb-usage', args: ['ingest', 'absorb'] }, { name: 'absorb-nograph', args: ['ingest', 'absorb', 'nope'] }, { name: 'init-workspace-refused', args: ['setup', 'init', '--workspace'] }, // the refusal without a consent token; the repository, the exclude line and the commits are covered by test/setup-init-workspace.test.ts and test/workspace-autocommit.test.ts
   { name: 'fmt', args: ['maintain', 'fmt'] }, { name: 'resolve', args: ['maintain', 'resolve'] }, { name: 'compact-refused', args: ['maintain', 'compact'] },
   { name: 'resolve-scalar-left', args: ['maintain', 'resolve'], setup: (r) => { const d = path.join(r, '.plangraph/nodes/ticket/ab'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x~00000000.pg'), 'id "x"\n<<<<<<< HEAD\nowner "a"\n=======\nowner "b"\n>>>>>>> t\n'); } },
   { name: 'link-needs', args: ['record', 'link', 'needs', '--from-tracker'] }, { name: 'link-needs-noflag', args: ['record', 'link', 'needs'] },

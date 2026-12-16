@@ -1,0 +1,54 @@
+{
+  "_shape": "assumed",
+  "site": {
+    "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Web/sites/qa-acme-api",
+    "name": "qa-acme-api",
+    "type": "Microsoft.Web/sites",
+    "kind": "app,linux",
+    "location": "eastus2",
+    "tags": {
+      "env": "qa",
+      "owner": "platform",
+      "repo": "acme-api"
+    },
+    "properties": {
+      "state": "Running",
+      "hostNames": [
+        "qa-acme-api.azurewebsites.example"
+      ],
+      "defaultHostName": "qa-acme-api.azurewebsites.example",
+      "httpsOnly": true,
+      "serverFarmId": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Web/serverfarms/acme-qa-plan",
+      "lastModifiedTimeUtc": "2026-06-03T09:00:00.000Z"
+    }
+  },
+  "config": {
+    "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Web/sites/qa-acme-api/config/web",
+    "name": "web",
+    "type": "Microsoft.Web/sites/config",
+    "properties": {
+      "netFrameworkVersion": "v6.0",
+      "linuxFxVersion": "DOTNETCORE|6.0",
+      "alwaysOn": true,
+      "ftpsState": "Disabled",
+      "minTlsVersion": "1.2"
+    }
+  },
+  "appSettings": {
+    "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Web/sites/qa-acme-api/config/appsettings",
+    "name": "appsettings",
+    "type": "Microsoft.Web/sites/config",
+    "properties": {
+      "AzureAd__RetailTenantId": "d0c9cb9d-6856-41a0-a2c7-c0fc1c705f9f",
+      "AzureAd__RetailClientId": "b9f29edf-3fce-4b78-a66a-0b2a3645b29f",
+      "AzureAd__WholesaleTenantId": "80a9efb9-568d-4957-afb7-e953e677b61f",
+      "AzureAd__WholesaleClientId": "1664b1c6-a9c8-4102-a113-bafc68363f54",
+      "ConnectionStrings__Orders": "@Microsoft.KeyVault(SecretUri=https://acme-qa-kv.vault.azure.net/secrets/orders-conn/)",
+      "Encryption__KeyVaultName": "acme-qa-kv",
+      "Encryption__Mode": "classic"
+    }
+  },
+  "functions": {
+    "value": []
+  }
+}

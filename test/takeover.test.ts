@@ -94,7 +94,7 @@ const snapshot = (root: string): Map<string, string> => {
 
 test('takeover is a writer command named takeover with no positionals', () => {
   assert.equal(commands['setup takeover']?.writes, 'text');
-  assert.equal(commands['setup takeover']?.guard, 'strict');
+  assert.equal(commands['setup takeover']?.guard, 'none'); // it rebuilds a graph of an older format, which a strict guard would refuse first
   assert.deepEqual(commands['setup takeover']?.positionals, [0, 0]);
 });
 
@@ -120,6 +120,16 @@ test('a full run: stack facts, module facts, decisions, requirements, a plan wit
   assert.ok(d.gaps.some((g) => g.startsWith('decisions with dangling affects')), d.gaps.join('|'));
   assert.ok(!d.gaps.includes('no CODEOWNERS'));
   assert.ok(d.questions.some((q) => q.id.startsWith('identity:')), 'the tracker assignee needs an owner confirmation');
+});
+
+test('a plan document with no task headings is skipped and named: the plans step succeeds, the other plan still becomes tickets and the rules step runs', async () => {
+  const p = project({ files: { 'docs/superpowers/plans/2026-11-21-program-overview.md': '# Program overview\n\nThis document describes the program. It is not a task list.\n\n## Background\n\nSome text.\n' } });
+  assert.equal(await p.go(), 0, p.out.join('\n'));
+  const s = p.state();
+  assert.deepEqual(s.failed, [], p.out.join('\n'));
+  assert.ok(s.done.includes('plans') && s.done.includes('rules'), JSON.stringify(s.done));
+  assert.ok(s.skipped?.some((x) => x.step === 'plans' && /program-overview/.test(x.reason) && /no Task headings/.test(x.reason)), JSON.stringify(s.skipped));
+  assert.ok(openStore(p.ctx).readKind('ticket', { defaults: false }).length > 0, 'the valid plan still became tickets');
 });
 
 test('a re-run changes nothing: every file is byte-equal', async () => {

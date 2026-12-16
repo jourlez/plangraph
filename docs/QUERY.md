@@ -1,0 +1,132 @@
+# Querying the history
+
+The history tier ([HISTORY.md](HISTORY.md)) holds work items, commits, pull requests, repos, pipelines, resources, documents, directories and the edges between them. `lib/history/query.ts` is a library of read-only functions that answer questions over it. It has no command and prints nothing; a command, a skill or a test calls the functions and renders the result.
+
+## 1. Opening
+
+The functions take an open index handle. Open it read-only, which is the default of `openIndex`:
+
+```ts
+import { INDEX_FILE, openIndex } from '../src/db.ts';
+import { find, trace } from '../lib/history/query.ts';
+
+using db = openIndex(path.join(graphDir, INDEX_FILE), { dir: graphDir });
+const hits = find(db, 'PROJ-12').hits;
+const around = trace(db, hits[0].id, { depth: 2 });
+```
+
+Any object with `all(sql, ...params)` and `get(sql, ...params)` works (the type is `Db`). The functions only run `SELECT`. The index is derived from the shards, so a query sees what the last `maintain build` loaded.
+
+## 2. Functions
+
+| Function | Answers |
+|---|---|
+| `find(db, text, { kinds?, limit?, live? })` | Which rows match this text? Ranked across every kind. |
+| `trace(db, id, { depth?, types?, direction?, maxNodes?, maxFanout?, includeGone? })` | What is connected to this id, through which edges, with what confidence? |
+| `impact(db, id, { depth?, side?, maxNodes?, maxFanout? })` | Where does a change to this id reach, and what feeds it? |
+| `ticket(db, key, { recent? })` | One ticket with its detail and everything linked to it. |
+| `repoView(db, idOrName, { recent?, tickets? })` | One repo: packages, pins, pipelines, deployments, commits, tickets. |
+| `deployment(db, repo, app)` | Is this repo deployed as this app, and what is the evidence? |
+| `select(db, kind, where?, { limit?, includeGone?, orderBy? })` | The rows of one kind whose index columns equal the given values. |
+| `coverage(db)` | What the index holds and what it could not read. |
+
+### find
+
+One text, every kind that can be searched (work items, repos, commits, pull requests, pipelines, packages, resources, accounts, documents, decisions, directories, app registrations, user flows, access policies, projects, sprints, boards, releases, people, workflows, fields). The text is one phrase; it is matched case-insensitively for ASCII. The ranks, best first:
+
+| Rank | Meaning |
+|---|---|
+| `id` | The text is a row's id, or its key: a ticket key (`PROJ-12`, in either case), a repo, package or resource name, a commit sha, a client id, a tenant id. |
+| `key` | The text starts an id or a key. A range read on the index, no scan. |
+| `label` | The text is inside the row's title: a ticket summary, a name, a commit subject, a pull request title. |
+| `text` | The text is inside the body: a ticket description or comment, a document, a pull request description. |
+
+A ticket and its detail row are one hit. `where` lists the parts that matched: `id`, `key`, `label`, `summary`, `description`, `comment:<id>`, `text`. Ties inside a rank sort by kind (the registry order), then id. `hits` holds at most `limit` entries (default 20, at most 500); `truncated` is true when more rows matched, or when a body scan stopped at its candidate bound. The body scan is the expensive part, so it runs last and only while the page is not already full of better hits. `%`, `_`, quotes and SQL in the text are plain text.
+
+### trace
+
+A breadth-first walk of the `edge` table from one id, in both directions (`direction`: `out`, `in`, `both`), to `depth` hops (default 3, at most 8), over all edge types or the `types` given. The result is a graph:
+
+- `nodes`: each with `kind` (null when an edge points at a row that was never loaded), `label`, `state` (a ticket's status, a repo's `live` or `retired`), `gone`, `depth`, `via` (the edge that first reached it) and `parent`. `via` and `parent` make the node list a tree when a caller wants one.
+- `edges`: each with its `confidence` (`declared`, `deterministic`, `inferred`), the `evidence` list the edge row carries, `since`, `until`, `gone`, the `depth` at which it was found and `followed` (`out` when it was followed from its `from` end).
+- `byConfidence`: how many nodes were reached through an edge of each class, so a caller can say how much of a picture is guessed.
+
+The walk is cycle-safe: an edge back to a known node is recorded as an edge, never as a new node. Rows marked gone are returned and flagged; `includeGone: false` leaves them out.
+
+### impact
+
+Where a change to one id reaches (`downstream`) and what feeds it (`upstream`); `side` defaults to both. A hop is an edge of a flow type, or a field that names a repo:
+
+| Flow | Hop |
+|---|---|
+| ticket to commit and pull request | `references` edge, followed from the ticket |
+| commit or pull request to repo | the repo of the row (`field:commit_ref.repo`, `field:pull_request.repo`) |
+| repo to pipeline | the pipeline's `repo` field |
+| repo to resource | `deployed_as` edge |
+| package to repo | `pins` edge, followed from the package |
+| parent to hosted resource, directory to app registration | `in` edge, followed from the parent |
+| app registration to user flow | `attached_to` edge |
+| API app to client | `uses` edge, followed from the API |
+| ticket to release | `fixed_in` edge |
+
+Organizational edges (sprint, parent ticket, relates, blocks, owns, documents) are not flow; `trace` shows them. Each node of the result has `side`, `depth`, `path` (the hops from the start, each with its `via` and `confidence`) and `confidence`, the weakest class on the path (a field hop counts as `declared`). `inferred` on a node means some hop on the way to it is a guess. `summary` counts nodes per kind and side.
+
+Reading it: the upstream side of a resource is its repo, that repo's pull requests and most recent commits, and the tickets those reference. The downstream side of a package is the repos that pin it and the apps those repos are deployed as.
+
+### ticket
+
+`ticket(db, 'PROJ-12')` takes a key or an id. It returns the work item row, its detail row (description, comments, changelog, attachments, worklogs, remote links), the linked tickets (from the ticket's own links, natural order), the pull requests, the commits (total, per repo name, the most recent `recent`), the repos, the pipelines of those repos, the resources those repos are deployed as, the documents that cite the ticket, the decisions that list it, and the sprints. A key the tracker moved is found through the `supersedes` edge of the new ticket; `movedFrom` then holds the key asked for. Commits are counted from `references` edges, which the git source writes for every ticket key in a commit message or branch name.
+
+### repoView and deployment
+
+`repoView` accepts an id or a name; two repos with one name give `candidates` and no row. It returns `state` (`live`, or `retired` when the repo is disabled), the row without its README text, packages, `pins` edges, `owns` edges, documents, pipelines with their last run, pull request counts by state, commit totals and the latest commits, the deployments (a `deployed_as` edge and the resource it points at) and the tickets its commits reference most.
+
+`deployment(db, repo, app)` says whether the repo is deployed as the app, by the class of the evidence:
+
+| Class | Evidence |
+|---|---|
+| `declared` | a `deployed_as` edge (from a resource tag or source control), a pipeline definition that names the app, a pipeline whose `deploys_to` lists it |
+| `observed` | a successful run of a pipeline whose definition names the app |
+| `inferred` | the repo and the app share a name stem (`api` and `prod-api`) |
+
+`confidence` is `confirmed` (declared and observed), `declared`, `inferred` or `none`; `deployed` is true for the first two.
+
+### select and coverage
+
+`select` is the plain filtered list: equality on the registry's index columns of one kind, plus `id`, `shard`, `gone` and `seen`, ordered by a column, bounded. Anything else is refused with the allowed names. `coverage` returns rows and gone rows per kind, edges by type and confidence, accounts and directories that could not be read with the reason, repo counts, the last run of every source (when, mode, counts, whether its own count reconciled) and the open items still open by class.
+
+## 3. Bounds, order and safety
+
+- **Bounded.** `trace` and `impact` stop at `maxNodes` (default 500, hard cap 2,000), follow at most `maxFanout` edges per node (default 100, cap 500) and go at most 8 hops. A request above a cap is clamped, not refused; a negative or fractional bound is refused. The result says what was cut: `truncated`, `nodesClipped`, `fanoutClipped` (the ids that have more edges than were followed) and `depthLimited` (a node at the last hop still has edges).
+- **Deterministic.** The same index and the same arguments give the same result, byte for byte: nodes by depth then id, edges by id, hits by rank, kind and id.
+- **Parametrized.** Every value is a bound parameter. The SQL text is built only from constants: table names come from the kind registry (`lib/history/kinds.ts`), column names from its index columns, edge types from its edge enum. A kind, edge type, column or direction that is not in those lists raises `QueryError` naming the allowed values.
+- **Read-only.** A handle opened read-only is enough.
+
+## 4. Cost
+
+Measured on the generated acceptance dataset (8,000 tickets with 10 KB detail rows, 130,000 commits, 10,000 edges, 171 repos, 250 resources: about 156,000 rows, a 283 MB index), worst of four calls including the first, on a laptop with a local SSD:
+
+| Call | Time |
+|---|---|
+| `find` exact key | 0.2 s |
+| `find` key prefix | under 5 ms |
+| `find` text that exists nowhere (every table read) | 0.2 s |
+| `trace` depth 3 around a repo | 15 ms |
+| `impact` depth 4 around a repo | 15 ms |
+| `repoView`, `ticket` | 1 ms |
+| `coverage` | 50 ms |
+
+The tests assert one second for `find`, `trace` and `impact` under `CI_SLOW=1`. The index columns of the registry carry every lookup: edges by `from`, `to` and `type`, commits by repo and date, work items by key, repos and resources by name. No query needed another index. A text search reads the stored rows once per kind (`LIKE` over the row), which is why `find` is the slowest call and why it stops as soon as better ranks fill the page.
+
+## 5. What a query cannot answer
+
+A query answers from what the sources recorded. These facts are not in the history, so no function can return them:
+
+- The versions a package has on branches other than a repo's default branch (the git source reads the default branch).
+- Execution counts for more than 30 days of a function app (the monitor keeps about 31 days), and whether a function app hosts in-process or isolated.
+- The value of an application setting, and its recorded changes: setting values are never read.
+- Which directories or apps a service uses when only its settings file says so: a settings file is recorded by path, never by content.
+- A person's display name when no `person` row exists: assignees are person ids until the identity pass has run.
+- A deployment's pipeline file when the pipeline's definition was not served to the adapter.
+
+`coverage` and the `open_item` rows list the same gaps the adapters found while loading.

@@ -1,0 +1,30 @@
+{
+  "_shape": "assumed",
+  "count": 3,
+  "value": [
+    {
+      "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614",
+      "subscriptionId": "875e4e61-beb3-4392-a4b7-f207d0a83614",
+      "tenantId": "6b904e01-f8b2-4b6d-a2e2-8ad9e57935d4",
+      "displayName": "acme-prod",
+      "state": "Enabled",
+      "authorizationSource": "RoleBased"
+    },
+    {
+      "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8",
+      "subscriptionId": "8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8",
+      "tenantId": "6b904e01-f8b2-4b6d-a2e2-8ad9e57935d4",
+      "displayName": "acme-nonprod",
+      "state": "Enabled",
+      "authorizationSource": "RoleBased"
+    },
+    {
+      "id": "/subscriptions/e6a859a0-c15a-4d32-a739-030dfc71b1e2",
+      "subscriptionId": "e6a859a0-c15a-4d32-a739-030dfc71b1e2",
+      "tenantId": "6b904e01-f8b2-4b6d-a2e2-8ad9e57935d4",
+      "displayName": "acme-classic",
+      "state": "Enabled",
+      "authorizationSource": "RoleBased"
+    }
+  ]
+}

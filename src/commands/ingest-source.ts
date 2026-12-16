@@ -1,0 +1,148 @@
+// plangraph ingest source SRC [--unit ID] [--full] [--dry-run] [--root PATH]...: read a configured source (jira, git, docs, ado, azure, entra, or all of them) read-only into the history
+// tier (docs/sources/INGEST.md). Settings are the `sources` and `identity` keys of config.json (docs/sources/CONFIG.md); a service is read only for a target `plangraph setup connect`
+// trusted (the Jira site, `ado:ORG`, `azure:GUID`, `entra:GUID`), with the user's own credentials; git and docs read clones from disk. The orchestration is lib/sources/run.ts: per source
+// a `source_run` row, the merged `open_item` register, the identity pass (people, and renamed person ids in the rows), `coverage.md`, and a rebuilt index.
+// Watermarks (what each adapter read last) and the identity observations live in the git-ignored cache (cache/source-watermarks.json, cache/source-identities.json, 0600); --full ignores the
+// watermarks. --dry-run lists the units each source would load (planning reads the source's catalogue, never a row of data) and writes nothing. Exit: 0 ok, 1 a unit failed or a count did not
+// reconcile, 2 bad usage or config, 3 a source that cannot be used here (no credential), 4 a target that is not trusted.
+import fs from 'node:fs';
+import path from 'node:path';
+import { readCapped } from '../../lib/jsonl.ts';
+import { writeAtomicSafe } from '../../lib/fsafe.ts';
+import { withLock } from '../../lib/store.ts';
+import { checkOut } from '../../lib/docs/registry.ts';
+import { realFs } from '../../lib/docs/realfs.ts';
+import { HistoryError, readHistory } from '../../lib/history/index.ts';
+import { oneLine } from '../../lib/sanitize.ts';
+import { buildSteps } from '../../lib/sources/build.ts';
+import type { SourceDeps } from '../../lib/sources/build.ts';
+import { SOURCE_IDS, parseSourcesConfig } from '../../lib/sources/config.ts';
+import { identityStore, readIdentityState } from '../../lib/sources/identity-store.ts';
+import { runIngest } from '../../lib/sources/run.ts';
+import type { IngestResult } from '../../lib/sources/run.ts';
+import { watermarkStore } from '../../lib/sources/state.ts';
+import { buildIndex } from '../db.ts';
+import { defaultSourceDeps } from '../source-deps.ts';
+import { PlangraphError } from '../errors.ts';
+import { dataError, fenceBlock, needBrain, precheckTargets, refuseWrite, usage } from './shared.ts';
+import type { Ctx, Args } from '../context.ts';
+import type { CommandMap } from '../registry.ts';
+
+type Opts = { unit?: string; full?: boolean; 'dry-run'?: boolean; root?: string[]; verbose?: boolean }; // verbose: the global option
+const USAGE = 'usage: plangraph ingest source jira|git|docs|ado|azure|entra|all [--unit ID] [--full] [--dry-run] [--root PATH]...';
+const MARKS = 'source-watermarks.json', IDENTITIES = 'source-identities.json';
+const UNIT = /^[\x20-\x7e]{1,300}$/;
+const MAX_CACHE = 256 * 1024 * 1024;
+const MAX_ERRORS_SHOWN = 10;
+
+const readCache = (ctx: Ctx, name: string): unknown => { try { return JSON.parse(readCapped(path.join(ctx.dir, 'cache', name), MAX_CACHE, { follow: false })) as unknown; } catch { return null; } };
+function writeCache(ctx: Ctx, name: string, value: unknown): void {
+  const dir = path.join(ctx.dir, 'cache'), file = path.join(dir, name);
+  precheckTargets(ctx, [file]);
+  try { const st = fs.lstatSync(dir); if (!st.isDirectory()) throw dataError('the cache path is not a directory'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; fs.mkdirSync(dir, { mode: 0o700 }); }
+  try { writeAtomicSafe(file, `${JSON.stringify(value)}\n`, { root: ctx.root, mode: 0o600 }); } catch (e) { refuseWrite(e); }
+}
+
+const counts = (w: { added: number; changed: number; same: number; gone: number }): string => `${w.added} added, ${w.changed} changed, ${w.same} unchanged, ${w.gone} gone`;
+
+function say(ctx: Ctx, r: IngestResult, verbose: boolean): void {
+  for (const x of r.refusals) ctx.io.out(oneLine(x.line, 400));
+  for (const s of r.skipped) {
+    if (s.kind === 'unconfigured') continue;
+    ctx.io.out(`${s.source}: ${s.kind === 'refused' ? 'refused' : 'not usable'}: ${oneLine(s.reason, 300)}`);
+    for (const l of s.lines) ctx.io.out(oneLine(l, 600));
+  }
+  for (const p of r.planned) {
+    ctx.io.out(`${p.source}: would load ${p.units.length} unit${p.units.length === 1 ? '' : 's'}`);
+    if (p.units.length > 0) ctx.io.outBlock(fenceBlock('ingest-source', p.units.slice(0, verbose ? Infinity : 20).map((u) => oneLine(u.id, 200))));
+    if (!verbose && p.units.length > 20) ctx.io.out(`... ${p.units.length - 20} more units (-v prints all)`);
+  }
+  for (const s of r.sources) {
+    const read = s.units.reduce((n, u) => n + u.fetched, 0);
+    ctx.io.out(`${s.source}: ${s.units.length} unit${s.units.length === 1 ? '' : 's'} (${s.mode}), ${read} rows read: ${counts(s.written)}${s.openItems ? `, ${s.openItems} open item${s.openItems === 1 ? '' : 's'}` : ''}`);
+    if (s.reconcile !== null && !s.reconcile.ok) { ctx.io.out(`${s.source}: the count does not match the source: loaded ${s.reconcile.actual}, the source reports ${s.reconcile.expected}`); ctx.io.outBlock(fenceBlock('ingest-source', s.reconcile.messages.map((m) => oneLine(m, 300)))); }
+    if (s.errors.length > 0) {
+      ctx.io.out(`${s.source}: ${s.errors.length} error${s.errors.length === 1 ? '' : 's'}`);
+      ctx.io.outBlock(fenceBlock('ingest-source', s.errors.slice(0, verbose ? Infinity : MAX_ERRORS_SHOWN).map((e) => oneLine(e, 300))));
+      if (!verbose && s.errors.length > MAX_ERRORS_SHOWN) ctx.io.out(`... ${s.errors.length - MAX_ERRORS_SHOWN} more errors (-v prints all)`);
+    }
+  }
+  if (r.identity !== null) ctx.io.out(`identity: ${r.identity.people} people from ${r.identity.identities} identities${r.identity.renames ? `, ${r.identity.renames} person id${r.identity.renames === 1 ? '' : 's'} renamed in ${r.identity.rows} rows` : ''}${r.identity.split ? `, ${r.identity.split} id${r.identity.split === 1 ? '' : 's'} now shared by several people (see the open items)` : ''}`);
+  if (r.coverage !== null) ctx.io.out(`coverage: ${oneLine(r.coverage, 200)}`);
+  if (r.dryRun) ctx.io.out('(dry run: nothing written)');
+  else if (r.sources.length > 0) ctx.io.out(r.unchanged ? 'nothing changed' : 'rows written; index rebuilt');
+}
+
+async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
+  const [src] = args.positionals, { unit, full = false, 'dry-run': dry = false } = args.values, rootArgs = args.values.root ?? [];
+  if (src === undefined || !(src === 'all' || (SOURCE_IDS as readonly string[]).includes(src))) throw usage(USAGE);
+  if (unit !== undefined && !UNIT.test(unit)) throw usage('--unit: a unit id of printable characters (at most 300)');
+  if (rootArgs.length > 0 && !(src === 'git' || src === 'docs' || src === 'all')) throw usage('--root goes with git, docs or all: they read clones on disk');
+  needBrain(ctx);
+  const parsed = parseSourcesConfig(ctx.config());
+  if (parsed.problems.length > 0) throw dataError(`config.json: ${oneLine(parsed.problems.slice(0, 5).join('; '), 600)}${parsed.problems.length > 5 ? `; and ${parsed.problems.length - 5} more` : ''}`, 'fix the keys named above (docs/sources/CONFIG.md)');
+  const base = ctx.cwd ?? ctx.root, rootOverride: string[] = [];
+  for (const r of rootArgs) {
+    const abs = path.resolve(base, r);
+    let ok = false; try { ok = fs.statSync(abs).isDirectory(); } catch { ok = false; }
+    if (!ok) throw usage(`--root: ${oneLine(r, 80)} is not a folder`);
+    rootOverride.push(abs);
+  }
+  const deps: SourceDeps = (ctx as Ctx & { sourceDeps?: SourceDeps }).sourceDeps ?? defaultSourceDeps(ctx); // sourceDeps: a test seam, never set by the shell
+  const marks = watermarkStore(readCache(ctx, MARKS), { full }), identity = identityStore(readIdentityState(readCache(ctx, IDENTITIES)));
+  const steps = buildSteps({
+    settings: parsed.sources, deps, marks, full, rootOverride, workspaceRoot: ctx.root, graphDir: ctx.dir,
+    repoIds: async () => (readHistory(ctx.dir, 'repo') as Array<{ id: string; gone?: unknown }>).filter((r) => r.gone === undefined || r.gone === null).map((r) => r.id),
+  }).filter((s) => src === 'all' || s.id === src);
+  const { SERVER_VERSION } = await import('../mcp.ts');
+  const fsx = realFs(ctx.root);
+  let coverageDir: string; // checked before anything is read, so a bad docs.out never leaves a run half done
+  try { coverageDir = checkOut(ctx.config()); } catch (e) { throw usage(oneLine((e as Error).message, 200)); }
+  let result: IngestResult;
+  try {
+    result = await runIngest({
+      dir: ctx.dir, now: () => ctx.now(), steps, ...(unit !== undefined ? { unit } : {}), dryRun: dry, identity, policy: parsed.identity, version: SERVER_VERSION, say: (l) => ctx.io.out(oneLine(l, 400)),
+      writeCoverage(markdown) {
+        const rel = `${coverageDir}/coverage.md`;
+        fsx.mkdirp(coverageDir); fsx.write(rel, markdown);
+        return rel;
+      },
+      finish() {
+        const m = marks.changed();
+        if (m !== null) writeCache(ctx, MARKS, m);
+        writeCache(ctx, IDENTITIES, identity.state());
+        ctx.release?.();
+        fs.mkdirSync(path.join(ctx.dir, '.txn'), { recursive: true });
+        withLock(path.join(ctx.dir, '.txn', 'lock'), () => { buildIndex({ dir: ctx.dir }); }, { retries: 1500, waitMs: 20 });
+      },
+    });
+  } catch (e) {
+    if (e instanceof HistoryError) throw dataError(`history: ${oneLine(e.message, 300)}`, 'run `plangraph check` to see which row or shard it is');
+    throw e;
+  }
+  if (result.noUnit) throw usage(`no unit ${oneLine(unit as string, 80)} in ${src === 'all' ? 'any source' : src}: run with --dry-run to list the units`);
+  if (src !== 'all') {
+    const s = result.skipped[0];
+    if (s?.kind === 'unconfigured') throw usage(`${src}: ${oneLine(s.reason, 300)} (docs/sources/CONFIG.md)`);
+    if (s?.kind === 'refused') throw new PlangraphError('REFUSED', `${src}: ${oneLine(s.reason, 300)} (nothing was read)`, { hint: s.lines[0] === undefined ? undefined : `\`${oneLine(s.lines[0], 300)}\`` });
+    if (s?.kind === 'unavailable') throw new PlangraphError('ENV', `${src}: ${oneLine(s.reason, 300)}`, { hint: '`plangraph setup doctor`' });
+  }
+  say(ctx, result, Boolean(args.values.verbose));
+  const refused = result.refusals.length + result.skipped.filter((s) => s.kind === 'refused').length, unusable = result.skipped.filter((s) => s.kind === 'unavailable').length;
+  ctx.io.data?.({
+    dry_run: result.dryRun, unchanged: result.unchanged, failed: result.failed + unusable, refused,
+    sources: result.sources.map((s) => ({ source: s.source, mode: s.mode, units: s.units, rows_read: s.units.reduce((n, u) => n + u.fetched, 0), written: s.written, open_items: s.openItems, errors: s.errors, reconcile: s.reconcile })),
+    planned: result.planned.map((p) => ({ source: p.source, units: p.units.map((u) => u.id) })),
+    skipped: result.skipped.map((s) => ({ source: s.source, kind: s.kind, reason: s.reason })), refusals: result.refusals,
+    identity: result.identity, coverage: result.coverage,
+  }, { next: result.dryRun ? [] : ['plangraph check', 'plangraph maintain build'] });
+  return refused > 0 ? 4 : result.failed + unusable > 0 ? 1 : 0;
+}
+
+export const commands: CommandMap = {
+  'ingest source': {
+    run: ingestSource as never, positionals: [1, 1], writes: 'text', guard: 'strict',
+    options: { unit: { type: 'string' }, full: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, root: { type: 'string', multiple: true } },
+    summary: 'SRC [--unit ID] [--full] [--dry-run] [--root PATH]...: read a configured source (jira|git|docs|ado|azure|entra|all; settings under "sources" in config.json) read-only into the history tier: rows, a source_run row per source, open items, people (identity.store_identifiers in config.json decides whether emails and logins are stored), coverage.md and a fresh index; a service is read only for a target `setup connect` trusted; git and docs read the clones under the workspace root or --root; --unit ID loads one unit; --full ignores the watermarks; --dry-run lists the units and writes nothing; running it twice changes nothing',
+  },
+};

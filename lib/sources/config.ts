@@ -1,0 +1,236 @@
+// The `sources` and `identity` keys of config.json, read and checked in one place (docs/sources/CONFIG.md). Pure: the parsed config object in, typed settings and a list of
+// problems out; no file, no process, no network. A problem names the key path and what is wrong, never the value (the file is hand-edited, and a value may be anything).
+// Unknown keys are problems too, so a typo cannot silently turn a setting off. Defaults are the most private choice: identifiers of people are not stored.
+import { regexSafe } from '../regexsafe.ts';
+import type { EnvRule } from './azure/env.ts';
+import type { IdentityConfig, IdentityOverrides } from '../insight/identity.ts';
+import type { EntraTenant } from './entra/index.ts';
+import { DEFAULT_CAPS } from './ado/index.ts';
+import type { Caps } from './ado/index.ts';
+
+export const SOURCE_IDS = ['jira', 'git', 'docs', 'ado', 'azure', 'entra'] as const;
+
+interface JiraSettings { siteUrl?: string; projects?: string[]; remoteLinks?: boolean; reconcile?: boolean; overlapMinutes?: number }
+interface GitSettings { roots?: string[]; stats?: 'lines' | 'files' | 'none'; projects?: string[]; tracker?: string }
+interface DocsSettings { roots?: string[]; maxDocs?: number; maxTextBytes?: number; textKinds?: string[]; lastModified?: boolean }
+interface AdoSettings { org: string; projects?: string[]; branchStats?: boolean; definitions?: boolean; caps?: Partial<Caps>; keys?: { pattern?: string; tracker?: string; ignore?: string[] } }
+interface AzureSettings { subscriptions: string[]; envRules?: EnvRule[]; concurrency?: number }
+interface EntraSettings { tenants: EntraTenant[] }
+export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; ado?: AdoSettings; azure?: AzureSettings; entra?: EntraSettings }
+export interface IdentityPolicy { storeIdentifiers: boolean; config: IdentityConfig; overrides: IdentityOverrides }
+export interface ParsedSources { sources: SourcesSettings; identity: IdentityPolicy; problems: string[] }
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => v !== null && typeof v === 'object' && !Array.isArray(v);
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ORG = /^[A-Za-z0-9-]{1,50}$/;
+const JIRA_KEY = /^[A-Z][A-Z0-9_]{1,19}$/;
+const WORD = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/; // a project, brand, env or role name
+const CONTROL = /[\x00-\x1f\x7f]/;
+const ENV_WORDS = ['prod', 'qa', 'dev', 'uat', 'staging', 'sandbox', 'nonprod'];
+const DOC_KINDS = ['plan', 'spec', 'adr', 'readme', 'agent_instructions', 'runbook', 'register', 'other'];
+const MAX_LIST = 500;
+
+class Reader {
+  readonly problems: string[] = [];
+  bad(path: string, what: string): void { this.problems.push(`${path}: ${what}`); }
+  /** The object at `v`, refusing keys not in `known`. */
+  obj(v: unknown, path: string, known: readonly string[]): Obj | undefined {
+    if (v === undefined) return undefined;
+    if (!isObj(v)) { this.bad(path, 'must be an object'); return undefined; }
+    for (const k of Object.keys(v)) if (!known.includes(k)) this.bad(`${path}.${k}`, `is not a known key (${known.join(', ')})`);
+    return v;
+  }
+  list<T>(v: unknown, path: string, item: (x: unknown, at: string) => T | undefined, max = MAX_LIST): T[] | undefined {
+    if (v === undefined) return undefined;
+    if (!Array.isArray(v)) { this.bad(path, 'must be a list'); return undefined; }
+    if (v.length > max) { this.bad(path, `has more than ${max} entries`); return undefined; }
+    const out: T[] = [];
+    v.forEach((x, i) => { const r = item(x, `${path}[${i}]`); if (r !== undefined) out.push(r); });
+    return out;
+  }
+  str(v: unknown, path: string, ok: (s: string) => boolean, what: string): string | undefined {
+    if (typeof v !== 'string' || !ok(v)) { this.bad(path, what); return undefined; }
+    return v;
+  }
+  bool(v: unknown, path: string): boolean | undefined {
+    if (v === undefined) return undefined;
+    if (typeof v !== 'boolean') { this.bad(path, 'must be true or false'); return undefined; }
+    return v;
+  }
+  int(v: unknown, path: string, min: number, max: number): number | undefined {
+    if (v === undefined) return undefined;
+    if (!Number.isSafeInteger(v) || (v as number) < min || (v as number) > max) { this.bad(path, `must be a whole number from ${min} to ${max}`); return undefined; }
+    return v as number;
+  }
+  oneOf<T extends string>(v: unknown, path: string, words: readonly T[]): T | undefined {
+    if (v === undefined) return undefined;
+    if (typeof v !== 'string' || !(words as readonly string[]).includes(v)) { this.bad(path, `must be one of ${words.join(', ')}`); return undefined; }
+    return v as T;
+  }
+  pattern(v: unknown, path: string): string | undefined {
+    const s = this.str(v, path, (x) => x.length > 0 && x.length <= 200 && !CONTROL.test(x), 'must be a regular expression of at most 200 characters');
+    if (s === undefined) return undefined;
+    try { new RegExp(s, 'i'); } catch { this.bad(path, 'is not a valid regular expression'); return undefined; }
+    if (!regexSafe(s, 'i')) { this.bad(path, 'is a regular expression that can backtrack badly; write a simpler one'); return undefined; }
+    return s;
+  }
+}
+
+const set = <T extends object, K extends keyof T>(o: T, k: K, v: T[K] | undefined): void => { if (v !== undefined) o[k] = v; };
+const roots = (r: Reader, v: unknown, path: string): string[] | undefined => r.list(v, path, (x, at) => r.str(x, at, (s) => s.length > 0 && s.length <= 500 && !s.includes('\0'), 'must be a folder path (at most 500 characters)'), 50);
+const names = (r: Reader, v: unknown, path: string, ok: (s: string) => boolean, what: string): string[] | undefined => r.list(v, path, (x, at) => r.str(x, at, ok, what));
+
+function parseJira(r: Reader, v: unknown): JiraSettings | undefined {
+  const o = r.obj(v, 'sources.jira', ['site_url', 'projects', 'remote_links', 'reconcile', 'overlap_minutes']);
+  if (o === undefined) return undefined;
+  const out: JiraSettings = {};
+  if (o.site_url !== undefined) {
+    const s = r.str(o.site_url, 'sources.jira.site_url', (x) => { try { const u = new URL(x); return u.protocol === 'https:' && u.username === '' && u.password === '' && u.port === '' && u.pathname === '/' && u.search === '' && u.hash === ''; } catch { return false; } }, 'must be the https address of the site, such as https://acme.atlassian.net (no path, user name, port or query)');
+    if (s !== undefined) out.siteUrl = new URL(s).origin;
+  }
+  set(out, 'projects', names(r, o.projects, 'sources.jira.projects', (s) => JIRA_KEY.test(s), 'must be a Jira project key such as ACME'));
+  set(out, 'remoteLinks', r.bool(o.remote_links, 'sources.jira.remote_links'));
+  set(out, 'reconcile', r.bool(o.reconcile, 'sources.jira.reconcile'));
+  set(out, 'overlapMinutes', r.int(o.overlap_minutes, 'sources.jira.overlap_minutes', 0, 1440));
+  return out;
+}
+
+function parseGit(r: Reader, v: unknown): GitSettings | undefined {
+  const o = r.obj(v, 'sources.git', ['roots', 'stats', 'projects', 'tracker']);
+  if (o === undefined) return undefined;
+  const out: GitSettings = {};
+  set(out, 'roots', roots(r, o.roots, 'sources.git.roots'));
+  set(out, 'stats', r.oneOf(o.stats, 'sources.git.stats', ['lines', 'files', 'none'] as const));
+  set(out, 'projects', names(r, o.projects, 'sources.git.projects', (s) => JIRA_KEY.test(s), 'must be a tracker project key such as ACME'));
+  if (o.tracker !== undefined) set(out, 'tracker', r.str(o.tracker, 'sources.git.tracker', (s) => /^[a-z][a-z0-9-]{0,23}$/.test(s), 'must be a tracker name such as jira'));
+  return out;
+}
+
+function parseDocs(r: Reader, v: unknown): DocsSettings | undefined {
+  const o = r.obj(v, 'sources.docs', ['roots', 'max_docs', 'max_text_bytes', 'text_kinds', 'last_modified']);
+  if (o === undefined) return undefined;
+  const out: DocsSettings = {};
+  set(out, 'roots', roots(r, o.roots, 'sources.docs.roots'));
+  set(out, 'maxDocs', r.int(o.max_docs, 'sources.docs.max_docs', 1, 100000));
+  set(out, 'maxTextBytes', r.int(o.max_text_bytes, 'sources.docs.max_text_bytes', 1024, 4 * 1024 * 1024));
+  set(out, 'textKinds', names(r, o.text_kinds, 'sources.docs.text_kinds', (s) => DOC_KINDS.includes(s), `must be one of ${DOC_KINDS.join(', ')}`));
+  set(out, 'lastModified', r.bool(o.last_modified, 'sources.docs.last_modified'));
+  return out;
+}
+
+function parseAdo(r: Reader, v: unknown): AdoSettings | undefined {
+  const o = r.obj(v, 'sources.ado', ['org', 'projects', 'branch_stats', 'definitions', 'caps', 'keys']);
+  if (o === undefined) return undefined;
+  const org = r.str(o.org, 'sources.ado.org', (s) => ORG.test(s), 'is required: the Azure DevOps organization name (letters, digits and hyphens, at most 50)');
+  if (org === undefined) return undefined;
+  const out: AdoSettings = { org };
+  set(out, 'projects', names(r, o.projects, 'sources.ado.projects', (s) => s.length > 0 && s.length <= 64 && !CONTROL.test(s), 'must be a project name (at most 64 characters)'));
+  set(out, 'branchStats', r.bool(o.branch_stats, 'sources.ado.branch_stats'));
+  set(out, 'definitions', r.bool(o.definitions, 'sources.ado.definitions'));
+  const c = r.obj(o.caps, 'sources.ado.caps', ['threads', 'comments_per_thread', 'comment_chars', 'commits_per_pr', 'recent_runs', 'definition_bytes', 'description_chars']);
+  if (c !== undefined) {
+    const caps: Partial<Caps> = {}, cap = (k: string, to: keyof Caps): void => { set(caps, to, r.int(c[k], `sources.ado.caps.${k}`, 1, DEFAULT_CAPS[to] * 100)); }; // up to a hundred times the default
+    cap('threads', 'threads'); cap('comments_per_thread', 'commentsPerThread'); cap('comment_chars', 'commentChars'); cap('commits_per_pr', 'commitsPerPr'); cap('recent_runs', 'recentRuns'); cap('definition_bytes', 'definitionBytes'); cap('description_chars', 'descriptionChars');
+    out.caps = caps;
+  }
+  const k = r.obj(o.keys, 'sources.ado.keys', ['pattern', 'tracker', 'ignore']);
+  if (k !== undefined) {
+    const keys: NonNullable<AdoSettings['keys']> = {};
+    if (k.pattern !== undefined) set(keys, 'pattern', r.pattern(k.pattern, 'sources.ado.keys.pattern'));
+    if (k.tracker !== undefined) set(keys, 'tracker', r.str(k.tracker, 'sources.ado.keys.tracker', (s) => /^[a-z][a-z0-9-]{0,23}$/.test(s), 'must be a tracker name such as jira'));
+    set(keys, 'ignore', names(r, k.ignore, 'sources.ado.keys.ignore', (s) => /^[A-Z][A-Z0-9]{0,19}$/.test(s), 'must be a key prefix such as UTF'));
+    out.keys = keys;
+  }
+  return out;
+}
+
+function parseAzure(r: Reader, v: unknown): AzureSettings | undefined {
+  const o = r.obj(v, 'sources.azure', ['subscriptions', 'env_rules', 'concurrency']);
+  if (o === undefined) return undefined;
+  const subs = names(r, o.subscriptions, 'sources.azure.subscriptions', (s) => GUID.test(s), 'must be a subscription id (a GUID)');
+  if (subs === undefined || subs.length === 0) { if (o.subscriptions === undefined || (Array.isArray(o.subscriptions) && o.subscriptions.length === 0)) r.bad('sources.azure.subscriptions', 'is required: a list of subscription ids (GUIDs)'); return undefined; }
+  const out: AzureSettings = { subscriptions: [...new Set(subs.map((s) => s.toLowerCase()))].sort() };
+  const rules = r.list(o.env_rules, 'sources.azure.env_rules', (x, at): EnvRule | undefined => {
+    const e = r.obj(x, at, ['match', 'pattern', 'tag', 'env']);
+    if (e === undefined) return undefined;
+    const match = r.oneOf(e.match, `${at}.match`, ['subscription', 'group', 'name', 'tag'] as const), pattern = r.pattern(e.pattern, `${at}.pattern`), env = r.oneOf(e.env, `${at}.env`, ENV_WORDS as readonly EnvRule['env'][]);
+    if (match === undefined && e.match === undefined) r.bad(`${at}.match`, 'is required');
+    if (env === undefined && e.env === undefined) r.bad(`${at}.env`, 'is required');
+    let tag: string | undefined;
+    if (match === 'tag') tag = r.str(e.tag, `${at}.tag`, (s) => /^[A-Za-z0-9._:-]{1,64}$/.test(s), 'is required for match "tag": the tag name');
+    else if (e.tag !== undefined) r.bad(`${at}.tag`, 'goes only with match "tag"');
+    return match !== undefined && pattern !== undefined && env !== undefined && (match !== 'tag' || tag !== undefined) ? { match, pattern, env, ...(tag !== undefined ? { tag } : {}) } : undefined;
+  }, 200);
+  set(out, 'envRules', rules);
+  set(out, 'concurrency', r.int(o.concurrency, 'sources.azure.concurrency', 1, 16));
+  return out;
+}
+
+function parseEntra(r: Reader, v: unknown): EntraSettings | undefined {
+  const o = r.obj(v, 'sources.entra', ['tenants']);
+  if (o === undefined) return undefined;
+  const tenants = r.list(o.tenants, 'sources.entra.tenants', (x, at): EntraTenant | undefined => {
+    const t = r.obj(x, at, ['tenant', 'label', 'brand', 'env', 'status', 'kind', 'roles']);
+    if (t === undefined) return undefined;
+    const id = r.str(t.tenant, `${at}.tenant`, (s) => GUID.test(s), 'is required: the tenant (directory) id, a GUID');
+    const out: Partial<EntraTenant> = {};
+    if (t.label !== undefined) set(out, 'label', r.str(t.label, `${at}.label`, (s) => s.length > 0 && s.length <= 100 && !CONTROL.test(s), 'must be a short name'));
+    if (t.brand !== undefined) set(out, 'brand', r.str(t.brand, `${at}.brand`, (s) => WORD.test(s), 'must be a short name'));
+    if (t.env !== undefined) set(out, 'env', r.str(t.env, `${at}.env`, (s) => WORD.test(s), 'must be a short word such as prod or nonprod'));
+    set(out, 'status', r.oneOf(t.status, `${at}.status`, ['active', 'retired'] as const));
+    set(out, 'kind', r.oneOf(t.kind, `${at}.kind`, ['workforce', 'customer'] as const));
+    if (t.roles !== undefined) {
+      if (!isObj(t.roles)) r.bad(`${at}.roles`, 'must be an object of client id to role');
+      else {
+        const roles: Record<string, string> = {}; // keys are GUIDs (checked below), so no key can be __proto__
+        for (const [k, role] of Object.entries(t.roles)) {
+          if (!GUID.test(k)) r.bad(`${at}.roles`, 'has a key that is not a client id (a GUID)');
+          else if (typeof role !== 'string' || !WORD.test(role)) r.bad(`${at}.roles.${k}`, 'must be a short role word such as spa or api');
+          else roles[k.toLowerCase()] = role;
+        }
+        out.roles = roles;
+      }
+    }
+    return id === undefined ? undefined : { tenant: id.toLowerCase(), ...out } as EntraTenant;
+  }, 100);
+  if (tenants === undefined || tenants.length === 0) { if (o.tenants === undefined || (Array.isArray(o.tenants) && o.tenants.length === 0)) r.bad('sources.entra.tenants', 'is required: a list of tenants'); return undefined; }
+  const seen = new Set<string>();
+  for (const t of tenants) { if (seen.has(t.tenant)) r.bad('sources.entra.tenants', 'names a tenant twice'); seen.add(t.tenant); }
+  return { tenants };
+}
+
+const refs = (r: Reader, v: unknown, path: string): string[] | undefined => names(r, v, path, (s) => s.length > 0 && s.length <= 200 && !CONTROL.test(s), 'must be a person reference (an email, login, id or name)');
+function parseIdentity(r: Reader, v: unknown): IdentityPolicy {
+  const o = r.obj(v, 'identity', ['store_identifiers', 'domains', 'bot_patterns', 'generic_local_parts', 'merge', 'keep_separate', 'external', 'bot']) ?? {};
+  const config: IdentityConfig = {}, overrides: IdentityOverrides = {};
+  set(config, 'domains', names(r, o.domains, 'identity.domains', (s) => /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/i.test(s) && s.includes('.'), 'must be an email domain such as acme.example'));
+  if (o.bot_patterns !== undefined) set(config, 'botPatterns', r.list(o.bot_patterns, 'identity.bot_patterns', (x, at) => r.pattern(x, at)));
+  set(config, 'genericLocalParts', names(r, o.generic_local_parts, 'identity.generic_local_parts', (s) => /^[A-Za-z0-9._+-]{1,64}$/.test(s), 'must be an email local part such as info'));
+  const pairs = (x: unknown, path: string): [string, string][] | undefined => r.list(x, path, (p, at): [string, string] | undefined => {
+    if (!Array.isArray(p) || p.length !== 2 || p.some((e) => typeof e !== 'string' || e === '' || e.length > 200 || CONTROL.test(e))) { r.bad(at, 'must be a pair of person references'); return undefined; }
+    return [p[0] as string, p[1] as string];
+  });
+  set(overrides, 'merge', pairs(o.merge, 'identity.merge'));
+  set(overrides, 'keepSeparate', pairs(o.keep_separate, 'identity.keep_separate'));
+  set(overrides, 'external', refs(r, o.external, 'identity.external'));
+  set(overrides, 'bot', refs(r, o.bot, 'identity.bot'));
+  return { storeIdentifiers: r.bool(o.store_identifiers, 'identity.store_identifiers') ?? false, config, overrides };
+}
+
+/** The `sources` and `identity` settings of a config.json object (docs/sources/CONFIG.md). A source key that is absent is not configured; git and docs need none (their roots default to the workspace). */
+export function parseSourcesConfig(config: unknown): ParsedSources {
+  const r = new Reader(), c = isObj(config) ? config : {};
+  const s = r.obj(c.sources, 'sources', SOURCE_IDS);
+  const sources: SourcesSettings = {};
+  if (s !== undefined) {
+    set(sources, 'jira', parseJira(r, s.jira));
+    set(sources, 'git', parseGit(r, s.git));
+    set(sources, 'docs', parseDocs(r, s.docs));
+    set(sources, 'ado', parseAdo(r, s.ado));
+    set(sources, 'azure', parseAzure(r, s.azure));
+    set(sources, 'entra', parseEntra(r, s.entra));
+  }
+  const identity = parseIdentity(r, c.identity);
+  return { sources, identity, problems: r.problems };
+}

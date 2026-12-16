@@ -375,8 +375,38 @@ export class EntityStore implements PlanStore {
     if (!EXT_TYPE.test(type)) throw new TypeError('an extension node type is x-<sys>.<kind>');
     text1(id, 'an extension node id');
     for (const k of Object.keys(fields)) if (!EXT_FIELD.test(k) || RESERVED.has(k) || COLLECTION_FIELDS.has(k)) throw new TypeError(`field name not allowed: ${k.slice(0, 40)}`);
-    if (opts.precheck) { const top = path.join(this.#dir, 'nodes', 'ext'); try { assertInside(this.ctx.root, top); } catch (e) { refuseWrite(e); } precheckTargets(this.ctx, (() => { try { return fs.lstatSync(top).isDirectory() ? [] : [top]; } catch { return [top]; } })()); }
+    if (opts.precheck) this.#extPrecheck();
     return this.#mutateDirs(['ext'], (m) => { const e = m.at('ext', `pg:${type}/${id}`); e.parts.primary = { ...(e.parts.primary ?? {}), ...fields }; });
+  }
+
+  /** Removes the named fields from the extension node `type`:`id` under the store lock; returns how many files changed (0 when the node or the fields are absent). */
+  clearExtFields(type: string, id: string, names: readonly string[], opts: WriteOpts = {}): number {
+    if (!EXT_TYPE.test(type)) throw new TypeError('an extension node type is x-<sys>.<kind>');
+    text1(id, 'an extension node id');
+    if (opts.precheck) this.#extPrecheck();
+    return this.#mutateDirs(['ext'], (m) => {
+      const e = m.find('ext', `pg:${type}/${id}`);
+      if (!e?.parts.primary) return;
+      const rest = { ...e.parts.primary };
+      for (const n of names) delete rest[n];
+      e.parts.primary = rest;
+    });
+  }
+
+  /** Removes the extension node `type`:`id` (its file and its own outbound links); returns how many files changed (0 when it is absent). */
+  removeExtNode(type: string, id: string, opts: WriteOpts = {}): number {
+    if (!EXT_TYPE.test(type)) throw new TypeError('an extension node type is x-<sys>.<kind>');
+    text1(id, 'an extension node id');
+    if (opts.precheck) this.#extPrecheck();
+    const n = this.#mutateDirs(['ext'], (m) => { const e = m.find('ext', `pg:${type}/${id}`); if (e) e.parts = emptyParts(); });
+    if (n) { try { fs.rmdirSync(path.dirname(nodePath(this.#dir, 'ext', `pg:${type}/${id}`))); } catch { /* the hash folder still holds another node */ } }
+    return n;
+  }
+
+  #extPrecheck(): void {
+    const top = path.join(this.#dir, 'nodes', 'ext');
+    try { assertInside(this.ctx.root, top); } catch (e) { refuseWrite(e); }
+    precheckTargets(this.ctx, (() => { try { return fs.lstatSync(top).isDirectory() ? [] : [top]; } catch { return [top]; } })());
   }
 
   /** Applies the change from `old` to `next` (the rows of `old` whose identity `next` lacks are removed; the rows of `next` that are not in `old`

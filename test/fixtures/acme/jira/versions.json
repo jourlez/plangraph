@@ -1,0 +1,81 @@
+{
+  "ACME": [
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/version/111010",
+      "id": "111010",
+      "description": "ACME release 1.0.0",
+      "name": "1.0.0",
+      "archived": false,
+      "released": true,
+      "releaseDate": "2026-03-13",
+      "startDate": "2026-03-02",
+      "projectId": 10001
+    },
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/version/111011",
+      "id": "111011",
+      "description": "ACME release 2.0.0",
+      "name": "2.0.0",
+      "archived": false,
+      "released": true,
+      "releaseDate": "2026-04-10",
+      "startDate": "2026-03-14",
+      "projectId": 10001
+    },
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/version/111012",
+      "id": "111012",
+      "description": "ACME release 2.4.1",
+      "name": "2.4.1",
+      "archived": false,
+      "released": true,
+      "releaseDate": "2026-04-20",
+      "startDate": "2026-04-11",
+      "projectId": 10001
+    },
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/version/111013",
+      "id": "111013",
+      "description": "ACME release 2.5.0",
+      "name": "2.5.0",
+      "archived": false,
+      "released": false,
+      "startDate": "2026-04-21",
+      "projectId": 10001
+    }
+  ],
+  "WEB": [
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/version/111020",
+      "id": "111020",
+      "description": "WEB release 0.1.0",
+      "name": "0.1.0",
+      "archived": false,
+      "released": true,
+      "releaseDate": "2026-04-15",
+      "startDate": "2026-03-30",
+      "projectId": 10002
+    },
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/version/111021",
+      "id": "111021",
+      "description": "WEB release 0.2.0",
+      "name": "0.2.0",
+      "archived": false,
+      "released": true,
+      "releaseDate": "2026-04-29",
+      "startDate": "2026-04-16",
+      "projectId": 10002
+    },
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/version/111022",
+      "id": "111022",
+      "description": "WEB release 0.3.0",
+      "name": "0.3.0",
+      "archived": false,
+      "released": false,
+      "startDate": "2026-04-30",
+      "projectId": 10002
+    }
+  ]
+}

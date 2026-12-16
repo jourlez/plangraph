@@ -4,7 +4,7 @@ Goal: the best planning memory for AI coding agents. Hard rules, in priority ord
 
 1. **Correctness is provable.** Every feature ships with tests that could fail: property tests against an independent oracle, golden outputs, mutation-sensitive assertions. Say what a test does NOT cover in a comment at the top of the test file.
 2. **Tokens are a budget.** Every answer a command prints is read by a model. Default output is the smallest useful answer (target: one line for a yes/no, under 250 tokens for anything, under 60 for the common case). No prose, no decoration, stable ordering, stable field names. Bounded output: an explicit limit plus a `... N more` marker. Every answer that depends on data states its freshness when it could be stale. Estimate tokens as `ceil(chars / 4)`.
-3. **No network or model calls** anywhere except `lib/jira.ts`. Never write, log or echo secrets (Jira token). Tokens only from the process environment or an OS keychain helper.
+3. **No network or model calls** anywhere except `lib/jira.ts` (and the Jira fetchers built on it) and `lib/fetch/az.ts` (GET only, three fixed hosts, `docs/AZURE.md`); GitHub is read only through the user's own `gh`. Never write, log or echo secrets (Jira token, Azure access token). The Jira token comes only from the process environment or an OS keychain helper; the Azure access token only from the user's own `az account get-access-token`, in memory.
 4. **Pure core.** Library modules are ES modules in `lib/*.ts` that take plain data (the model from `lib/model.ts`, see `buildModel`) and return plain data or strings. No SQLite, no `process.exit`, no `console.log` inside library functions (return strings or objects; the CLI prints). This keeps them testable and lets the CLI drop SQLite later.
 5. **No runtime dependencies** (Node built-ins only; Python solver only uses OR-Tools). Dev-only, exact-pinned, never shipped: `typescript`, `@types/node`, `@biomejs/biome` (`npm run typecheck`, `npm run lint`). Node >= 26.0. Tests use `node:test` + `node:assert/strict`, files named `test/<module>.test.ts`, runnable with `npm test`. Fixtures come from `test/fixtures/gen.ts` (`genPlan`, `rng`). Never use real people, tickets or company data; names are invented.
 6. **Determinism.** Same input gives byte-identical output. Sort with plain `<` comparison (not localeCompare). Seeded RNG only (`rng` from the fixtures file; copy the tiny function into lib if the module needs randomness).
@@ -250,6 +250,9 @@ Every name below is registered (`plangraph explain --json`) and covered by a tes
 |---|---|---|
 | `record rename OLD NEW [--dry-run]` | rename a ticket or a plan epic prefix; the old key resolves as an alias | 0, 2 when NEW exists |
 | `record node TYPE ID [--set k=v] [--link REL=TARGET]` | create or update an extension node | 0, 2 for a kind outside `x-<sys>.<kind>` |
+| `record archive TYPE ID --reason TEXT [--undo] [--dry-run]` | archive an extension node (`valid_to`, `archived_reason`) or restore it | 0, 2 for an unknown node or a missing reason |
+| `record delete TYPE ID [--dry-run]` | delete an extension node and its own links | 0, 2 while another row links to it or the node is unknown |
+| `setup reset [--yes] [--config]` | wipe the graph (nodes, events, runs, schedules, meta, cache, index); keeps `format.json` and `config.json` unless `--config` | 0 |
 | `record drop KEY\|EPIC --reason TEXT [--dry-run] [--undo]` | remove scope from the plan, keep the nodes | 0 |
 | `record capacity PERSON --sprint N[-M] --cap POINTS [--note TEXT]` | per-sprint capacity row | 0 |
 | `record sprint N [--start DATE --end DATE] [--state S]` | sprint row without a tracker | 0 |
@@ -261,6 +264,9 @@ Every name below is registered (`plangraph explain --json`) and covered by a tes
 | `docs report --audience client` | one-page report without ticket keys | 0 |
 | `scenario --scale\|--without\|--drop-epic`, named sets in `--caps` | scenarios over capacities, people and scope | 0 |
 | `setup init --agents [FILE]` | plan-question steer between plangraph markers | 0, 2 unpaired markers, 4 refused target |
+| `setup init --workspace [--consent TOKEN]` | the graph directory becomes its own private git repository (`git init`), `/.plangraph/` goes into the parent's local `.git/info/exclude`; every later writing command ends with one local commit `plangraph: <command> (<a> added, <c> changed, <g> gone)` (off with `workspace.autocommit: false` in `config.json`; never pushed, never in another repository) | 0, 2 without the approval token or with `--dir`, 4 refused target |
+| `ingest source SRC [--unit ID] [--full] [--dry-run] [--root PATH]...` | read a configured source (jira, git, docs, ado, azure, entra, all) read-only into the history tier: rows, a `source_run` row per source, merged open items, people, `coverage.md`, a fresh index; settings are the `sources` and `identity` keys of `config.json` (docs/sources/CONFIG.md), the run is docs/sources/INGEST.md | 0; 1 a unit failed or a count does not reconcile; 2 bad usage, bad config or an unknown unit; 3 a source that cannot be used here (no credential or site address); 4 a target that is not trusted |
+| `ingest absorb PATH` | merge a child graph's nodes by id with `absorbed_from`; a conflicting id stays and becomes an open item `conflict` | 0, 2 for the graph itself or a path with no graph, 4 for a path outside the workspace root or a link |
 | `maintain card --fast` | the hook form: no fetch, no documents | 0 |
 | `OPEN_IN_CLOSED_SPRINT` | an open ticket placed in a closed sprint (`check`, exit 1) | |
 | `OWNER_UNKNOWN` | a schedule owner with no person node while person nodes exist | |

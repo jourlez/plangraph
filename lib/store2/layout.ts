@@ -4,6 +4,9 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 
+/** The history tier's directory (format 4, docs/HISTORY.md): `<root>/history/<kind>/<shard>.jsonl`. Its files are laid out by lib/history/, not by this module (they are sorted JSON Lines shards, not node files). */
+export const HISTORY_DIR = 'history';
+
 const KIND_RE = /^[a-z][a-z0-9-]{0,39}$/;
 const SLUG_MAX = 60;
 const sha = (s: string): string => crypto.createHash('sha256').update(s).digest('hex');

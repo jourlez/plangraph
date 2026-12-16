@@ -19,6 +19,8 @@ import { slugOf, globRe } from '../../lib/graph/repo.ts';
 import { isShallow } from '../../lib/history/git.ts';
 import { MAP_BUDGET } from '../../lib/digest.ts';
 import { PlangraphError } from '../errors.ts';
+import { checkFormat, readFormat, writeFormat, FormatError, FORMAT_VERSION } from '../../lib/store.ts';
+import { wipeForRebuild } from './reset.ts';
 import { fenceBlock, identityMapOf, needBrain, usage, writeState } from './shared.ts';
 import { openCounts } from '../../lib/openitems.ts';
 import { requirementCounts } from '../../lib/flow/rtm.ts';
@@ -224,7 +226,14 @@ const BODIES: Record<Step, Body> = {
     const all = mdIn(path.join(ctx.root, 'docs', 'superpowers', 'plans'), /\.md$/i), plans = all.slice(0, cap);
     if (!plans.length) return SKIP;
     let bad: string | undefined;
-    for (const f of plans) { try { must(await run(ctx, integrationCmds, 'ingest plan', [relOf(ctx, f)]), 'sp-ingest'); } catch (e) { bad ??= one(e); } }
+    for (const f of plans) {
+      try { must(await run(ctx, integrationCmds, 'ingest plan', [relOf(ctx, f)]), 'sp-ingest'); } catch (e) {
+        const why = one(e);
+        // an overview or approval document in the plans folder is not a task plan: it is named and left as a document, and the other plans and the later steps go on
+        if (/: no Task headings/.test(why)) (state.skipped ??= []).push({ step: 'plans', reason: `${why}: kept as a document, not read as a task plan` });
+        else bad ??= why;
+      }
+    }
     const labels = await coverageLabelsOf(ctx, plans.map((f) => relOf(ctx, f)), all.length - plans.length);
     if (labels) ctx.io.out(labels);
     if (all.length > plans.length) (state.skipped ??= []).push({ step: 'plans', reason: `${all.length - plans.length} more plan(s) not read (cap ${cap})` });
@@ -464,6 +473,15 @@ async function takeoverRun(ctx: Ctx, args: Args<Opts>): Promise<number> {
     const init = await run(ctx, planCmds, 'setup init');
     if (init.code !== 0) throw new PlangraphError('DATA', `could not initialise the graph directory: init exited ${init.code}`, { hint: 'run `plangraph setup init` and read its error' });
     say('no graph directory: initialised one');
+  } else { // a graph older than format 4 is rebuilt from its sources (3.0 migrates nothing); a newer or damaged one is refused as every other command does
+    try { checkFormat(ctx.dir); } catch (e) {
+      if (!(e instanceof FormatError)) throw e;
+      if (e.code !== 'TOO_OLD') throw new PlangraphError('DATA', e.message, { cause: e });
+      const was = readFormat(ctx.dir).format_version;
+      wipeForRebuild(ctx);
+      writeFormat(ctx.dir, { format_version: FORMAT_VERSION, min_reader: FORMAT_VERSION, storage: 'entity' });
+      say(`data format ${was} is older than the format ${FORMAT_VERSION}: rebuilt the graph from its sources`);
+    }
   }
   fs.mkdirSync(ctx.dir, { recursive: true });
   const state = readState(ctx.dir);
@@ -529,7 +547,7 @@ async function takeoverRun(ctx: Ctx, args: Args<Opts>): Promise<number> {
 const B = { type: 'boolean' };
 export const commands: CommandMap = {
   'setup takeover': {
-    run: takeover as never, positionals: [0, 0], writes: 'text', guard: 'strict',
+    run: takeover as never, positionals: [0, 0], writes: 'text', guard: 'none', // the format check is in takeoverRun: an older graph is rebuilt here, a newer or damaged one refused
     options: { from: { type: 'string' }, skip: { type: 'string', multiple: true }, 'no-fetch': B, redo: B },
     summary: '[--from STEP] [--skip STEP] [--no-fetch] [--redo]: resumable pipeline (detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, baseline, build, check, map, docs-build, report) with checkpoints in cache/takeover.json (a finished run says so and runs nothing: --from STEP or --redo run again) and a gap report of every unknown plus the questions only the owner can answer',
   },

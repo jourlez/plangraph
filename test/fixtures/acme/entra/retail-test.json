@@ -1,0 +1,318 @@
+{
+  "_shape": "assumed",
+  "directory": {
+    "id": "34e3d6be-3c93-4aaa-ad06-dc53e6ad21a5",
+    "displayName": "Acme Retail Test",
+    "verifiedDomains": [
+      {
+        "name": "acme-retail-test.example",
+        "isDefault": true
+      }
+    ],
+    "_kind": "test",
+    "_brand": "acme-retail"
+  },
+  "applications": [
+    {
+      "id": "8a4b4816-504e-4ccf-a0d5-b0207b8065d2",
+      "appId": "64261955-96bf-48b5-ad73-71aba97a1949",
+      "displayName": "Acme Retail Test Web",
+      "signInAudience": "AzureADMyOrg",
+      "identifierUris": [],
+      "createdDateTime": "2026-01-31T09:00:00.000Z",
+      "_role": "spa",
+      "spa": {
+        "redirectUris": [
+          "https://app.acme-retail-test.example/auth/callback",
+          "http://localhost:5173/auth/callback"
+        ]
+      },
+      "web": {
+        "redirectUris": [],
+        "implicitGrantSettings": {
+          "enableIdTokenIssuance": false,
+          "enableAccessTokenIssuance": false
+        }
+      },
+      "publicClient": {
+        "redirectUris": []
+      },
+      "isFallbackPublicClient": false,
+      "nativeAuth": {
+        "enabled": false
+      },
+      "api": {
+        "requestedAccessTokenVersion": 2,
+        "oauth2PermissionScopes": []
+      },
+      "requiredResourceAccess": [
+        {
+          "resourceAppId": "ee9cb870-87f9-4d71-ac1b-df9a198ac63b",
+          "resourceAccess": [
+            {
+              "id": "56b7dcf5-2bce-4124-a801-7be6832ad2f0",
+              "type": "Scope"
+            }
+          ]
+        },
+        {
+          "resourceAppId": "9fa028b9-b075-46cb-a6ef-154ebe7f0d9b",
+          "resourceAccess": [
+            {
+              "id": "c6a7834a-4179-4c65-af02-219adf05fd67",
+              "type": "Scope"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "33ca4c7c-e0b6-4795-aec2-514ac3ae2db8",
+      "appId": "ee9cb870-87f9-4d71-ac1b-df9a198ac63b",
+      "displayName": "Acme Retail Test API",
+      "signInAudience": "AzureADMyOrg",
+      "identifierUris": [
+        "api://ee9cb870-87f9-4d71-ac1b-df9a198ac63b"
+      ],
+      "createdDateTime": "2026-01-31T09:00:00.000Z",
+      "_role": "api",
+      "spa": {
+        "redirectUris": []
+      },
+      "web": {
+        "redirectUris": [],
+        "implicitGrantSettings": {
+          "enableIdTokenIssuance": false,
+          "enableAccessTokenIssuance": false
+        }
+      },
+      "publicClient": {
+        "redirectUris": []
+      },
+      "isFallbackPublicClient": false,
+      "nativeAuth": {
+        "enabled": false
+      },
+      "api": {
+        "requestedAccessTokenVersion": 2,
+        "oauth2PermissionScopes": [
+          {
+            "id": "56b7dcf5-2bce-4124-a801-7be6832ad2f0",
+            "value": "access_as_user",
+            "type": "User",
+            "isEnabled": true,
+            "adminConsentDisplayName": "Access the API as the signed-in user"
+          }
+        ]
+      },
+      "requiredResourceAccess": []
+    },
+    {
+      "id": "00b6cc25-50e6-4394-a238-9b7d18fe1910",
+      "appId": "5bb7e7f4-0b3a-4684-a82e-ee89b050b9cc",
+      "displayName": "Acme Retail Test Mobile",
+      "signInAudience": "AzureADMyOrg",
+      "identifierUris": [],
+      "createdDateTime": "2026-01-31T09:00:00.000Z",
+      "_role": "native",
+      "spa": {
+        "redirectUris": []
+      },
+      "web": {
+        "redirectUris": [],
+        "implicitGrantSettings": {
+          "enableIdTokenIssuance": false,
+          "enableAccessTokenIssuance": false
+        }
+      },
+      "publicClient": {
+        "redirectUris": [
+          "msauth://acme.acme-retail-test/callback"
+        ]
+      },
+      "isFallbackPublicClient": true,
+      "nativeAuth": {
+        "enabled": true
+      },
+      "api": {
+        "requestedAccessTokenVersion": 2,
+        "oauth2PermissionScopes": []
+      },
+      "requiredResourceAccess": [
+        {
+          "resourceAppId": "ee9cb870-87f9-4d71-ac1b-df9a198ac63b",
+          "resourceAccess": [
+            {
+              "id": "56b7dcf5-2bce-4124-a801-7be6832ad2f0",
+              "type": "Scope"
+            }
+          ]
+        },
+        {
+          "resourceAppId": "9fa028b9-b075-46cb-a6ef-154ebe7f0d9b",
+          "resourceAccess": [
+            {
+              "id": "c6a7834a-4179-4c65-af02-219adf05fd67",
+              "type": "Scope"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "servicePrincipals": [
+    {
+      "id": "bd5aaca1-4ae7-4526-a2a1-5f9c817d1ed5",
+      "appId": "64261955-96bf-48b5-ad73-71aba97a1949",
+      "displayName": "Acme Retail Test Web",
+      "accountEnabled": true,
+      "servicePrincipalType": "Application",
+      "appRoleAssignmentRequired": false,
+      "signInAudience": "AzureADMyOrg",
+      "tags": [
+        "WindowsAzureActiveDirectoryIntegratedApp"
+      ]
+    },
+    {
+      "id": "d62e7553-61f5-493a-a0d5-2deaf1fc9e50",
+      "appId": "ee9cb870-87f9-4d71-ac1b-df9a198ac63b",
+      "displayName": "Acme Retail Test API",
+      "accountEnabled": true,
+      "servicePrincipalType": "Application",
+      "appRoleAssignmentRequired": false,
+      "signInAudience": "AzureADMyOrg",
+      "tags": [
+        "WindowsAzureActiveDirectoryIntegratedApp"
+      ]
+    },
+    {
+      "id": "7b08b506-3ad6-4744-acc3-2fb07defbcff",
+      "appId": "5bb7e7f4-0b3a-4684-a82e-ee89b050b9cc",
+      "displayName": "Acme Retail Test Mobile",
+      "accountEnabled": false,
+      "servicePrincipalType": "Application",
+      "appRoleAssignmentRequired": false,
+      "signInAudience": "AzureADMyOrg",
+      "tags": [
+        "WindowsAzureActiveDirectoryIntegratedApp"
+      ]
+    }
+  ],
+  "oauth2PermissionGrants": [
+    {
+      "id": "ea4a3d26-446e-4b76-a028-1438c6dcbe88",
+      "clientId": "bd5aaca1-4ae7-4526-a2a1-5f9c817d1ed5",
+      "clientAppId": "64261955-96bf-48b5-ad73-71aba97a1949",
+      "resourceId": "d62e7553-61f5-493a-a0d5-2deaf1fc9e50",
+      "resourceAppId": "ee9cb870-87f9-4d71-ac1b-df9a198ac63b",
+      "consentType": "AllPrincipals",
+      "scope": "access_as_user"
+    },
+    {
+      "id": "b9ddb64c-7c3d-4dcd-abbc-7911cd8835bf",
+      "clientId": "7b08b506-3ad6-4744-acc3-2fb07defbcff",
+      "clientAppId": "5bb7e7f4-0b3a-4684-a82e-ee89b050b9cc",
+      "resourceId": "d62e7553-61f5-493a-a0d5-2deaf1fc9e50",
+      "resourceAppId": "ee9cb870-87f9-4d71-ac1b-df9a198ac63b",
+      "consentType": "AllPrincipals",
+      "scope": "access_as_user"
+    }
+  ],
+  "userFlows": [
+    {
+      "id": "cc0a5cc9-8d17-44cc-ac2a-20fd408befab",
+      "@odata.type": "#microsoft.graph.externalUsersSelfServiceSignUpEventsFlow",
+      "displayName": "Acme Retail Test sign-up and sign-in",
+      "priority": 100,
+      "conditions": {
+        "applications": {
+          "includeAllApplications": false,
+          "includeApplications": [
+            {
+              "appId": "64261955-96bf-48b5-ad73-71aba97a1949"
+            },
+            {
+              "appId": "5bb7e7f4-0b3a-4684-a82e-ee89b050b9cc"
+            }
+          ]
+        }
+      },
+      "onAuthenticationMethodLoadStart": {
+        "@odata.type": "#microsoft.graph.onAuthenticationMethodLoadStartExternalUsersSelfServiceSignUp",
+        "identityProviders": [
+          {
+            "id": "EmailPassword-OAUTH"
+          }
+        ]
+      },
+      "onAttributeCollection": {
+        "attributes": [
+          {
+            "id": "email"
+          },
+          {
+            "id": "displayName"
+          }
+        ]
+      }
+    }
+  ],
+  "conditionalAccessPolicies": [
+    {
+      "id": "aa21f1e4-273b-4b98-aab4-00ebd4dde487",
+      "displayName": "Require MFA for staff",
+      "state": "disabled",
+      "conditions": {
+        "applications": {
+          "includeApplications": [
+            "All"
+          ]
+        },
+        "users": {
+          "includeUsers": [
+            "All"
+          ],
+          "excludeUsers": [
+            "9091de89-7155-4960-a06d-a5c2c95e7035"
+          ]
+        },
+        "clientAppTypes": [
+          "all"
+        ]
+      },
+      "grantControls": {
+        "operator": "OR",
+        "builtInControls": [
+          "mfa"
+        ]
+      }
+    },
+    {
+      "id": "be719129-42fa-4e4e-ad39-324bd9aa87f3",
+      "displayName": "Block classic authentication",
+      "state": "enabled",
+      "conditions": {
+        "applications": {
+          "includeApplications": [
+            "All"
+          ]
+        },
+        "users": {
+          "includeUsers": [
+            "All"
+          ]
+        },
+        "clientAppTypes": [
+          "exchangeActiveSync",
+          "other"
+        ]
+      },
+      "grantControls": {
+        "operator": "OR",
+        "builtInControls": [
+          "block"
+        ]
+      }
+    }
+  ]
+}

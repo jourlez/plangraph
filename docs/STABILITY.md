@@ -4,6 +4,10 @@
 
 This is the promise about the files plangraph writes in your repository and the commands that read them. It covers the graph directory ([docs/FORMAT.md](FORMAT.md)), the `--json` envelope, the command names and the exit codes. It does not cover the git-ignored, rebuildable files (`plangraph.sqlite`, `cache/`, the solver input): those can change in any release, and `plangraph maintain build` recreates them.
 
+## 3.0 is a clean break
+
+plangraph 3.0 reads and writes data format 4 only (`docs/FORMAT.md` section 6). It ships no migration command and no compatibility shim: a graph of format 1 to 3 is refused with a message that ends "rebuild it with plangraph setup takeover", and such a graph is rebuilt, not converted. The promise below holds in full for format 4: data written by any 3.x opens with every later 3.x, and the history tier (`docs/HISTORY.md`) is part of it (rows only gain optional fields, kinds and edge types within `v` 1).
+
 ## The rule
 
 - **Minor releases only add.** A minor release may add a new optional field, a new node kind, a new relation, a new command, a new option, a new document generator, a new violation code, or a new key in the `--json` `data` object. It does not remove, rename or repurpose any of these, and it does not change what an existing field means.

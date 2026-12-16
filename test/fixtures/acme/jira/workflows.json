@@ -1,0 +1,139 @@
+{
+  "isLast": true,
+  "values": [
+    {
+      "id": {
+        "name": "ACME workflow",
+        "entityId": "be2c6af0-e17d-4d34-a4db-aaffc69f1711"
+      },
+      "description": "",
+      "statuses": [
+        {
+          "id": "10000",
+          "name": "To Do"
+        },
+        {
+          "id": "10001",
+          "name": "In Progress"
+        },
+        {
+          "id": "10002",
+          "name": "In Review"
+        },
+        {
+          "id": "10003",
+          "name": "Done"
+        }
+      ],
+      "transitions": [
+        {
+          "id": "11",
+          "name": "Start",
+          "from": [
+            "10000"
+          ],
+          "to": "10001"
+        },
+        {
+          "id": "12",
+          "name": "Send to review",
+          "from": [
+            "10001"
+          ],
+          "to": "10002"
+        },
+        {
+          "id": "13",
+          "name": "Finish",
+          "from": [
+            "10002"
+          ],
+          "to": "10003"
+        },
+        {
+          "id": "14",
+          "name": "Reopen",
+          "from": [
+            "10003"
+          ],
+          "to": "10000"
+        },
+        {
+          "id": "15",
+          "name": "Back to progress",
+          "from": [
+            "10002"
+          ],
+          "to": "10001"
+        }
+      ]
+    },
+    {
+      "id": {
+        "name": "WEB workflow",
+        "entityId": "4862d325-2bca-454b-ae3b-7447b0e01086"
+      },
+      "description": "",
+      "statuses": [
+        {
+          "id": "10000",
+          "name": "To Do"
+        },
+        {
+          "id": "10001",
+          "name": "In Progress"
+        },
+        {
+          "id": "10002",
+          "name": "In Review"
+        },
+        {
+          "id": "10003",
+          "name": "Done"
+        }
+      ],
+      "transitions": [
+        {
+          "id": "11",
+          "name": "Start",
+          "from": [
+            "10000"
+          ],
+          "to": "10001"
+        },
+        {
+          "id": "12",
+          "name": "Send to review",
+          "from": [
+            "10001"
+          ],
+          "to": "10002"
+        },
+        {
+          "id": "13",
+          "name": "Finish",
+          "from": [
+            "10002"
+          ],
+          "to": "10003"
+        },
+        {
+          "id": "14",
+          "name": "Reopen",
+          "from": [
+            "10003"
+          ],
+          "to": "10000"
+        },
+        {
+          "id": "15",
+          "name": "Back to progress",
+          "from": [
+            "10002"
+          ],
+          "to": "10001"
+        }
+      ]
+    }
+  ]
+}

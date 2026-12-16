@@ -54,7 +54,27 @@ def invalid(msg): return Fail('MODEL_INVALID', msg, EXIT['usage'])
 
 
 # ----------------------------------------------------------------------------------------------------------------- input
+def _is_file(path):
+    try: return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError: return False
+
+
+def workspace_root():
+    """The workspace root (src/context.ts findRoot, lib/workspace.ts): the first directory above cwd holding .plangraph/format.json or a .plangraphrc,
+    or the parent of a .plangraph directory (one holding format.json) the cwd is inside; None when nothing marks one."""
+    d = os.path.abspath(os.getcwd())
+    while True:
+        inside = os.path.basename(d) == '.plangraph' and _is_file(os.path.join(d, 'format.json'))
+        if inside or _is_file(os.path.join(d, '.plangraph', 'format.json')) or _is_file(os.path.join(d, '.plangraphrc')):
+            return os.path.realpath(os.path.dirname(d) if inside else d)
+        parent = os.path.dirname(d)
+        if parent == d: return None
+        d = parent
+
+
 def repo_root():
+    root = workspace_root()
+    if root is not None: return root
     try: root = subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], stderr=subprocess.DEVNULL).decode().strip()
     except Exception: root = os.getcwd()
     return os.path.realpath(root)
@@ -191,6 +211,11 @@ INDEX_TABLES = {
 }
 # Tables the solver never reads: schema_kind and content_digest ignore them, and their shape is not checked (src/db.ts ADVISORY_TABLES; test/solver-contract.test.ts keeps the two lists equal).
 ADVISORY_TABLES = frozenset(('source_file', 'identity', 'module', 'requirement', 'decision', 'team'))
+# The history tier (docs/HISTORY.md): one table per kind, named h_<kind> (lib/history/tables.ts). They are advisory too: the solver reads none of them, and their indexes are named h_<kind>_*.
+HISTORY_PREFIX = 'h_'
+
+
+def is_advisory(name): return name in ADVISORY_TABLES or (isinstance(name, str) and name.startswith(HISTORY_PREFIX))
 # The two views of the graph (lib/graph/views.ts): accepted only with this exact SQL, as SQLite stores it in sqlite_master.
 GRAPH_VIEWS = {
     'g_nodes': "CREATE VIEW g_nodes(id, type) AS WITH pe(k, plan, task) AS (SELECT r.\"key\", CASE WHEN j.type = 'object' THEN CASE WHEN json_type(j.value, '$.plan') = 'text' THEN json_extract(j.value, '$.plan') END END, CASE WHEN j.type = 'object' THEN CASE WHEN json_type(j.value, '$.task') = 'text' THEN json_extract(j.value, '$.task') END END FROM ref r, json_each(r.\"plans\") j), sb(repo, sub) AS (SELECT p.\"id\", CASE WHEN j.type = 'object' THEN CASE WHEN json_type(j.value, '$.sub') = 'text' THEN json_extract(j.value, '$.sub') END END FROM repo p, json_each(p.\"paths\") j) SELECT \"key\", 'ticket' FROM ticket UNION SELECT \"id\", 'person' FROM person UNION SELECT \"owner\", 'person' FROM schedule WHERE \"owner\" IS NOT NULL AND \"owner\" <> '' UNION SELECT 'S' || \"n\", 'sprint' FROM sprint UNION SELECT 'S' || \"sprint\", 'sprint' FROM schedule WHERE typeof(\"sprint\") = 'integer' UNION SELECT \"id\", 'epic' FROM epic UNION SELECT \"epic\", 'epic' FROM ticket WHERE \"epic\" IS NOT NULL AND \"epic\" <> '' UNION SELECT \"id\", 'repo' FROM repo UNION SELECT \"id\", 'requirement' FROM requirement UNION SELECT \"id\", 'decision' FROM decision UNION SELECT \"id\", 'team' FROM team UNION SELECT repo || '#' || sub, 'repo' FROM sb WHERE sub IS NOT NULL AND sub <> '' UNION SELECT plan, 'plan' FROM pe WHERE plan IS NOT NULL UNION SELECT plan || '#' || task, 'plantask' FROM pe WHERE plan IS NOT NULL AND task IS NOT NULL UNION SELECT j.\"key\", 'doc' FROM ref r, json_each(r.\"files\") j WHERE substr(r.\"key\", 1, 3) = 'sp:' AND instr(r.\"key\", '/') = 0",
@@ -219,11 +244,11 @@ def schema_kind(db):
     tables, views = set(), set()
     for typ, name, tbl, sql in objects:
         if typ == 'table':
-            if not (name in family or name in ADVISORY_TABLES) or name != tbl or not isinstance(sql, str) or VIRTUAL_RE.match(sql): return None
+            if not (name in family or is_advisory(name)) or name != tbl or not isinstance(sql, str) or VIRTUAL_RE.match(sql): return None
             tables.add(name)
         elif typ == 'index':
             auto = isinstance(name, str) and name.startswith(f'sqlite_autoindex_{tbl}_') and sql is None
-            if not (tbl in family or tbl in ADVISORY_TABLES if auto else EXPECTED_INDEXES.get(name) == tbl): return None
+            if not (tbl in family or is_advisory(tbl) if auto else EXPECTED_INDEXES.get(name) == tbl or (is_advisory(tbl) and name.startswith(tbl + '_'))): return None
         elif typ == 'view':
             if name != tbl or GRAPH_VIEWS.get(name) != sql: return None   # a view whose body differs could forge every answer
             views.add(name)
@@ -231,7 +256,7 @@ def schema_kind(db):
     if any(t != 'index_meta' and t not in tables for t in family): return None
     if views != set(GRAPH_VIEWS): return None
     for t in tables:
-        if t in ADVISORY_TABLES: continue   # an advisory table is only a plain table: the solver reads none of it
+        if is_advisory(t): continue   # an advisory table is only a plain table: the solver reads none of it
         info = list(db.execute('SELECT name, hidden FROM pragma_table_xinfo(?)', (t,)))
         if any(h != 0 for _, h in info) or ','.join(n for n, _ in info) != EXPECTED_COLUMNS[t]: return None
     return 'current'

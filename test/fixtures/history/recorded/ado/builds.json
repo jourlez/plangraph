@@ -1,0 +1,297 @@
+{
+  "count": 2,
+  "value": [
+    {
+      "_links": {
+        "self": {
+          "href": "https://acme.example/href/1"
+        },
+        "web": {
+          "href": "https://acme.example/href/2"
+        },
+        "sourceVersionDisplayUri": {
+          "href": "https://acme.example/href/3"
+        },
+        "timeline": {
+          "href": "https://acme.example/href/4"
+        },
+        "badge": {
+          "href": "https://acme.example/href/5"
+        }
+      },
+      "properties": {},
+      "tags": [],
+      "validationResults": [],
+      "plans": [
+        {
+          "planId": "00000000-0000-4000-8000-000000000001"
+        }
+      ],
+      "triggerInfo": {
+        "ci.sourceBranch": "acme-ci-sourcebranch-1",
+        "ci.sourceSha": "acme-ci-sourcesha-1",
+        "ci.message": "acme-ci-message-1",
+        "ci.triggerRepository": "00000000-0000-4000-8000-000000000002"
+      },
+      "id": 61982,
+      "buildNumber": "acme-buildnumber-1",
+      "status": "completed",
+      "result": "succeeded",
+      "queueTime": "2026-12-15T22:21:52.1080646Z",
+      "startTime": "2026-12-15T22:21:57.3843461Z",
+      "finishTime": "2026-12-15T22:32:02.0254316Z",
+      "url": "https://acme.example/url/1",
+      "definition": {
+        "drafts": [],
+        "id": 160,
+        "name": "acme-name-1",
+        "url": "https://acme.example/url/6",
+        "uri": "acme-uri-1",
+        "path": "acme-path-1",
+        "type": "build",
+        "queueStatus": "enabled",
+        "revision": 2,
+        "project": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "name": "acme-name-1",
+          "description": "acme-description-1",
+          "url": "https://acme.example/url/7",
+          "state": "wellFormed",
+          "revision": 89,
+          "visibility": "private",
+          "lastUpdateTime": "2026-06-09T02:20:31.48Z"
+        }
+      },
+      "buildNumberRevision": 32,
+      "project": {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "name": "acme-name-1",
+        "description": "acme-description-1",
+        "url": "https://acme.example/url/7",
+        "state": "wellFormed",
+        "revision": 89,
+        "visibility": "private",
+        "lastUpdateTime": "2026-06-09T02:20:31.48Z"
+      },
+      "uri": "acme-uri-2",
+      "sourceBranch": "acme-sourcebranch-1",
+      "sourceVersion": "acme-sourceversion-1",
+      "queue": {
+        "id": 81,
+        "name": "acme-name-2",
+        "pool": {
+          "id": 9,
+          "name": "acme-name-2",
+          "isHosted": true
+        }
+      },
+      "priority": "normal",
+      "reason": "individualCI",
+      "requestedFor": {
+        "displayName": "acme-displayname-1",
+        "url": "https://acme.example/url/8",
+        "_links": {
+          "avatar": {
+            "href": "https://acme.example/href/9"
+          }
+        },
+        "id": "00000000-0000-4000-8000-000000000004",
+        "uniqueName": "user-1@acme.example",
+        "imageUrl": "https://acme.example/imageurl/9",
+        "descriptor": "acme-descriptor-1"
+      },
+      "requestedBy": {
+        "displayName": "Microsoft.VisualStudio.Services.TFS",
+        "url": "https://acme.example/url/10",
+        "_links": {
+          "avatar": {
+            "href": "https://acme.example/href/11"
+          }
+        },
+        "id": "00000000-0000-4000-8000-000000000005",
+        "uniqueName": "user-2@acme.example",
+        "imageUrl": "https://acme.example/imageurl/11",
+        "descriptor": "acme-descriptor-2"
+      },
+      "lastChangedDate": "2026-12-15T22:32:02.437Z",
+      "lastChangedBy": {
+        "displayName": "Microsoft.VisualStudio.Services.TFS",
+        "url": "https://acme.example/url/10",
+        "_links": {
+          "avatar": {
+            "href": "https://acme.example/href/11"
+          }
+        },
+        "id": "00000000-0000-4000-8000-000000000005",
+        "uniqueName": "user-2@acme.example",
+        "imageUrl": "https://acme.example/imageurl/11",
+        "descriptor": "acme-descriptor-2"
+      },
+      "orchestrationPlan": {
+        "planId": "00000000-0000-4000-8000-000000000001"
+      },
+      "logs": {
+        "id": 0,
+        "type": "Container",
+        "url": "https://acme.example/url/12"
+      },
+      "repository": {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "type": "TfsGit",
+        "name": "acme-name-1",
+        "url": "https://acme.example/url/13",
+        "clean": null,
+        "checkoutSubmodules": false
+      },
+      "retainedByRelease": false,
+      "triggeredByBuild": null,
+      "appendCommitMessageToRunName": true
+    },
+    {
+      "_links": {
+        "self": {
+          "href": "https://acme.example/href/14"
+        },
+        "web": {
+          "href": "https://acme.example/href/15"
+        },
+        "sourceVersionDisplayUri": {
+          "href": "https://acme.example/href/16"
+        },
+        "timeline": {
+          "href": "https://acme.example/href/17"
+        },
+        "badge": {
+          "href": "https://acme.example/href/5"
+        }
+      },
+      "properties": {},
+      "tags": [],
+      "validationResults": [],
+      "plans": [
+        {
+          "planId": "00000000-0000-4000-8000-000000000006"
+        }
+      ],
+      "triggerInfo": {
+        "ci.sourceBranch": "acme-ci-sourcebranch-2",
+        "ci.sourceSha": "acme-ci-sourcesha-2",
+        "ci.message": "acme-ci-message-2",
+        "ci.triggerRepository": "00000000-0000-4000-8000-000000000002"
+      },
+      "id": 61994,
+      "buildNumber": "acme-buildnumber-2",
+      "status": "completed",
+      "result": "succeeded",
+      "queueTime": "2026-12-15T22:25:33.0698678Z",
+      "startTime": "2026-12-15T22:25:39.3385753Z",
+      "finishTime": "2026-12-15T22:30:12.2102386Z",
+      "url": "https://acme.example/url/14",
+      "definition": {
+        "drafts": [],
+        "id": 160,
+        "name": "acme-name-1",
+        "url": "https://acme.example/url/6",
+        "uri": "acme-uri-1",
+        "path": "acme-path-1",
+        "type": "build",
+        "queueStatus": "enabled",
+        "revision": 2,
+        "project": {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "name": "acme-name-1",
+          "description": "acme-description-1",
+          "url": "https://acme.example/url/7",
+          "state": "wellFormed",
+          "revision": 89,
+          "visibility": "private",
+          "lastUpdateTime": "2026-06-09T02:20:31.48Z"
+        }
+      },
+      "buildNumberRevision": 33,
+      "project": {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "name": "acme-name-1",
+        "description": "acme-description-1",
+        "url": "https://acme.example/url/7",
+        "state": "wellFormed",
+        "revision": 89,
+        "visibility": "private",
+        "lastUpdateTime": "2026-06-09T02:20:31.48Z"
+      },
+      "uri": "acme-uri-3",
+      "sourceBranch": "acme-sourcebranch-2",
+      "sourceVersion": "acme-sourceversion-2",
+      "queue": {
+        "id": 81,
+        "name": "acme-name-2",
+        "pool": {
+          "id": 9,
+          "name": "acme-name-2",
+          "isHosted": true
+        }
+      },
+      "priority": "normal",
+      "reason": "individualCI",
+      "requestedFor": {
+        "displayName": "acme-displayname-2",
+        "url": "https://acme.example/url/18",
+        "_links": {
+          "avatar": {
+            "href": "https://acme.example/href/19"
+          }
+        },
+        "id": "00000000-0000-4000-8000-000000000007",
+        "uniqueName": "user-3@acme.example",
+        "imageUrl": "https://acme.example/imageurl/19",
+        "descriptor": "acme-descriptor-3"
+      },
+      "requestedBy": {
+        "displayName": "Microsoft.VisualStudio.Services.TFS",
+        "url": "https://acme.example/url/10",
+        "_links": {
+          "avatar": {
+            "href": "https://acme.example/href/11"
+          }
+        },
+        "id": "00000000-0000-4000-8000-000000000005",
+        "uniqueName": "user-2@acme.example",
+        "imageUrl": "https://acme.example/imageurl/11",
+        "descriptor": "acme-descriptor-2"
+      },
+      "lastChangedDate": "2026-12-15T22:30:12.653Z",
+      "lastChangedBy": {
+        "displayName": "Microsoft.VisualStudio.Services.TFS",
+        "url": "https://acme.example/url/10",
+        "_links": {
+          "avatar": {
+            "href": "https://acme.example/href/11"
+          }
+        },
+        "id": "00000000-0000-4000-8000-000000000005",
+        "uniqueName": "user-2@acme.example",
+        "imageUrl": "https://acme.example/imageurl/11",
+        "descriptor": "acme-descriptor-2"
+      },
+      "orchestrationPlan": {
+        "planId": "00000000-0000-4000-8000-000000000006"
+      },
+      "logs": {
+        "id": 0,
+        "type": "Container",
+        "url": "https://acme.example/url/20"
+      },
+      "repository": {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "type": "TfsGit",
+        "name": "acme-name-1",
+        "url": "https://acme.example/url/13",
+        "clean": null,
+        "checkoutSubmodules": false
+      },
+      "retainedByRelease": false,
+      "triggeredByBuild": null,
+      "appendCommitMessageToRunName": true
+    }
+  ]
+}

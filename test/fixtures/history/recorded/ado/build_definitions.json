@@ -1,0 +1,135 @@
+{
+  "count": 2,
+  "value": [
+    {
+      "_links": {
+        "self": {
+          "href": "https://acme.example/href/1"
+        },
+        "web": {
+          "href": "https://acme.example/href/2"
+        },
+        "editor": {
+          "href": "https://acme.example/href/3"
+        },
+        "badge": {
+          "href": "https://acme.example/href/4"
+        }
+      },
+      "quality": "acme-quality-1",
+      "authoredBy": {
+        "displayName": "acme-displayname-1",
+        "url": "https://acme.example/url/5",
+        "_links": {
+          "avatar": {
+            "href": "https://acme.example/href/6"
+          }
+        },
+        "id": "00000000-0000-4000-8000-000000000001",
+        "uniqueName": "user-1@acme.example",
+        "imageUrl": "https://acme.example/imageurl/6",
+        "descriptor": "acme-descriptor-1"
+      },
+      "drafts": [],
+      "queue": {
+        "_links": {
+          "self": {
+            "href": "https://acme.example/href/7"
+          }
+        },
+        "id": 81,
+        "name": "acme-name-1",
+        "url": "https://acme.example/url/7",
+        "pool": {
+          "id": 9,
+          "name": "acme-name-1",
+          "isHosted": true
+        }
+      },
+      "id": 160,
+      "name": "acme-name-2",
+      "url": "https://acme.example/url/1",
+      "uri": "acme-uri-1",
+      "path": "acme-path-1",
+      "type": "build",
+      "queueStatus": "enabled",
+      "revision": 2,
+      "createdDate": "2026-12-15T14:38:00.883Z",
+      "project": {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "acme-name-2",
+        "description": "acme-description-1",
+        "url": "https://acme.example/url/8",
+        "state": "wellFormed",
+        "revision": 89,
+        "visibility": "private",
+        "lastUpdateTime": "2026-06-09T02:20:31.48Z"
+      }
+    },
+    {
+      "_links": {
+        "self": {
+          "href": "https://acme.example/href/9"
+        },
+        "web": {
+          "href": "https://acme.example/href/10"
+        },
+        "editor": {
+          "href": "https://acme.example/href/11"
+        },
+        "badge": {
+          "href": "https://acme.example/href/12"
+        }
+      },
+      "quality": "acme-quality-1",
+      "authoredBy": {
+        "displayName": "acme-displayname-2",
+        "url": "https://acme.example/url/13",
+        "_links": {
+          "avatar": {
+            "href": "https://acme.example/href/14"
+          }
+        },
+        "id": "00000000-0000-4000-8000-000000000003",
+        "uniqueName": "user-2@acme.example",
+        "imageUrl": "https://acme.example/imageurl/14",
+        "descriptor": "acme-descriptor-2"
+      },
+      "drafts": [],
+      "queue": {
+        "_links": {
+          "self": {
+            "href": "https://acme.example/href/15"
+          }
+        },
+        "id": 80,
+        "name": "acme-name-3",
+        "url": "https://acme.example/url/15",
+        "pool": {
+          "id": 8,
+          "name": "acme-name-3",
+          "isHosted": true
+        }
+      },
+      "id": 168,
+      "name": "acme-name-4",
+      "url": "https://acme.example/url/9",
+      "uri": "acme-uri-2",
+      "path": "acme-path-1",
+      "type": "build",
+      "queueStatus": "enabled",
+      "revision": 6,
+      "createdDate": "2026-06-11T23:25:31.253Z",
+      "project": {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "acme-name-2",
+        "description": "acme-description-1",
+        "url": "https://acme.example/url/8",
+        "state": "wellFormed",
+        "revision": 89,
+        "visibility": "private",
+        "lastUpdateTime": "2026-06-09T02:20:31.48Z"
+      }
+    }
+  ]
+}

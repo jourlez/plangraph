@@ -1,0 +1,36 @@
+{
+  "cost": 44639,
+  "interval": "P1D",
+  "namespace": "Microsoft.Web/sites",
+  "resourceregion": "eastus2",
+  "timespan": "2026-11-14T23:02:02Z/2026-12-15T23:02:02Z",
+  "value": [
+    {
+      "displayDescription": "acme-displaydescription-1",
+      "errorCode": "acme-errorcode-1",
+      "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/acme-rg-1/providers/Microsoft.Web/sites/acme-res-1/providers/acme-res-2/metrics/acme-res-3",
+      "name": {
+        "localizedValue": "Function Execution Count",
+        "value": "acme-value-1"
+      },
+      "resourceGroup": "acme-resourcegroup-1",
+      "timeseries": [
+        {
+          "data": [
+            {
+              "timeStamp": "2026-11-14T23:02:00Z",
+              "total": 6080.0
+            },
+            {
+              "timeStamp": "2026-11-15T23:02:00Z",
+              "total": 6604.0
+            }
+          ],
+          "metadatavalues": []
+        }
+      ],
+      "type": "Microsoft.Insights/metrics",
+      "unit": "Count"
+    }
+  ]
+}

@@ -1,0 +1,588 @@
+{
+  "_shape": "assumed",
+  "count": 11,
+  "value": [
+    {
+      "repository": {
+        "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+        "name": "acme-api",
+        "project": {
+          "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+          "name": "platform"
+        }
+      },
+      "pullRequestId": 1,
+      "codeReviewId": 1,
+      "status": "completed",
+      "createdBy": {
+        "displayName": "Dara Novak",
+        "uniqueName": "dara.novak@acme.example",
+        "id": "9585d6e2-10c4-4e9b-a235-414833bb7d9f",
+        "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/dara"
+      },
+      "creationDate": "2026-03-08T09:00:00.000Z",
+      "closeDate": "2026-03-09T09:00:00.000Z",
+      "title": "ACME-6: invoice export",
+      "description": "Adds the invoice export. Closes ACME-6.",
+      "sourceRefName": "refs/heads/feature/ACME-6-invoice-export",
+      "targetRefName": "refs/heads/main",
+      "mergeStatus": "succeeded",
+      "isDraft": false,
+      "lastMergeCommit": {
+        "commitId": "bae3e0a2f06343a868c4140e7924e67f9b6918aa"
+      },
+      "lastMergeSourceCommit": {
+        "commitId": "bae3e0a2f06343a868c4140e7924e67f9b6918aa"
+      },
+      "reviewers": [
+        {
+          "displayName": "Ana Torres",
+          "uniqueName": "ana.torres@acme.example",
+          "id": "47430d70-3588-4048-a38e-a8a883070da1",
+          "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/ana",
+          "vote": 10,
+          "isRequired": true
+        }
+      ],
+      "labels": [],
+      "workItemRefs": [
+        {
+          "id": "ACME-6",
+          "url": "https://acme.atlassian.example/browse/ACME-6"
+        }
+      ],
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/985b045f-3471-4112-afd3-f20aa213a25a/pullRequests/1"
+    },
+    {
+      "repository": {
+        "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+        "name": "acme-api",
+        "project": {
+          "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+          "name": "platform"
+        }
+      },
+      "pullRequestId": 2,
+      "codeReviewId": 2,
+      "status": "completed",
+      "createdBy": {
+        "displayName": "Ben Okafor",
+        "uniqueName": "ben.okafor@acme.example",
+        "id": "252fd44e-9869-45d6-a221-b990fffe0061",
+        "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/ben"
+      },
+      "creationDate": "2026-03-19T09:00:00.000Z",
+      "closeDate": "2026-03-23T09:00:00.000Z",
+      "title": "ACME-12: export files at rest",
+      "description": "Writes exports through the shared encryption service. Refs ACME-12.",
+      "sourceRefName": "refs/heads/feature/ACME-12-export-at-rest",
+      "targetRefName": "refs/heads/main",
+      "mergeStatus": "succeeded",
+      "isDraft": false,
+      "lastMergeCommit": {
+        "commitId": "4b3632f84b40c03d18aa52258f61c03e6f640d5f"
+      },
+      "lastMergeSourceCommit": {
+        "commitId": "4b3632f84b40c03d18aa52258f61c03e6f640d5f"
+      },
+      "reviewers": [
+        {
+          "displayName": "Ana Torres",
+          "uniqueName": "ana.torres@acme.example",
+          "id": "47430d70-3588-4048-a38e-a8a883070da1",
+          "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/ana",
+          "vote": 10,
+          "isRequired": true
+        },
+        {
+          "displayName": "Chen Wei",
+          "uniqueName": "chen.wei@acme.example",
+          "id": "1da2bf25-0cce-41c9-aeaa-faebd96ce6fb",
+          "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/chen",
+          "vote": 10,
+          "isRequired": false
+        }
+      ],
+      "labels": [],
+      "workItemRefs": [
+        {
+          "id": "ACME-12",
+          "url": "https://acme.atlassian.example/browse/ACME-12"
+        }
+      ],
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/985b045f-3471-4112-afd3-f20aa213a25a/pullRequests/2"
+    },
+    {
+      "repository": {
+        "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+        "name": "acme-api",
+        "project": {
+          "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+          "name": "platform"
+        }
+      },
+      "pullRequestId": 3,
+      "codeReviewId": 3,
+      "status": "completed",
+      "createdBy": {
+        "displayName": "Ana Torres",
+        "uniqueName": "ana.torres@acme.example",
+        "id": "47430d70-3588-4048-a38e-a8a883070da1",
+        "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/ana"
+      },
+      "creationDate": "2026-03-19T09:00:00.000Z",
+      "closeDate": "2026-03-20T09:00:00.000Z",
+      "title": "ACME-9: map decrypt errors to 422",
+      "description": "Maps malformed payload errors from the encryption wrapper to 422. Fixes ACME-9.",
+      "sourceRefName": "refs/heads/bugfix/ACME-9-decrypt-422",
+      "targetRefName": "refs/heads/main",
+      "mergeStatus": "succeeded",
+      "isDraft": false,
+      "lastMergeCommit": {
+        "commitId": "5510ab50dcbeaedccad52569c9ca1214052df384"
+      },
+      "lastMergeSourceCommit": {
+        "commitId": "5510ab50dcbeaedccad52569c9ca1214052df384"
+      },
+      "reviewers": [
+        {
+          "displayName": "Ben Okafor",
+          "uniqueName": "ben.okafor@acme.example",
+          "id": "252fd44e-9869-45d6-a221-b990fffe0061",
+          "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/ben",
+          "vote": 10,
+          "isRequired": true
+        }
+      ],
+      "labels": [],
+      "workItemRefs": [
+        {
+          "id": "ACME-9",
+          "url": "https://acme.atlassian.example/browse/ACME-9"
+        }
+      ],
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/985b045f-3471-4112-afd3-f20aa213a25a/pullRequests/3"
+    },
+    {
+      "repository": {
+        "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+        "name": "acme-api",
+        "project": {
+          "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+          "name": "platform"
+        }
+      },
+      "pullRequestId": 4,
+      "codeReviewId": 4,
+      "status": "completed",
+      "createdBy": {
+        "displayName": "Ben Okafor",
+        "uniqueName": "ben.okafor@acme.example",
+        "id": "252fd44e-9869-45d6-a221-b990fffe0061",
+        "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/ben"
+      },
+      "creationDate": "2026-04-09T09:00:00.000Z",
+      "closeDate": "2026-04-12T09:00:00.000Z",
+      "title": "ACME-27: guard null customer id",
+      "description": "Hotfix. Fixes ACME-27.",
+      "sourceRefName": "refs/heads/hotfix/ACME-27-null-guard",
+      "targetRefName": "refs/heads/main",
+      "mergeStatus": "succeeded",
+      "isDraft": false,
+      "lastMergeCommit": {
+        "commitId": "1be39829543f23726ec3dfdc3cc48d678ba0a6b7"
+      },
+      "lastMergeSourceCommit": {
+        "commitId": "1be39829543f23726ec3dfdc3cc48d678ba0a6b7"
+      },
+      "reviewers": [
+        {
+          "displayName": "Ana Torres",
+          "uniqueName": "ana.torres@acme.example",
+          "id": "47430d70-3588-4048-a38e-a8a883070da1",
+          "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/ana",
+          "vote": 10,
+          "isRequired": true
+        }
+      ],
+      "labels": [],
+      "workItemRefs": [
+        {
+          "id": "ACME-27",
+          "url": "https://acme.atlassian.example/browse/ACME-27"
+        }
+      ],
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/985b045f-3471-4112-afd3-f20aa213a25a/pullRequests/4"
+    },
+    {
+      "repository": {
+        "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+        "name": "acme-api",
+        "project": {
+          "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+          "name": "platform"
+        }
+      },
+      "pullRequestId": 5,
+      "codeReviewId": 5,
+      "status": "completed",
+      "createdBy": {
+        "displayName": "Ana Torres",
+        "uniqueName": "ana.torres@acme.example",
+        "id": "47430d70-3588-4048-a38e-a8a883070da1",
+        "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/ana"
+      },
+      "creationDate": "2026-04-04T09:00:00.000Z",
+      "closeDate": "2026-04-05T09:00:00.000Z",
+      "title": "WEB-3: session endpoint for the web client",
+      "description": "Server-side session endpoint. Part of WEB-3, see ADR 0003.",
+      "sourceRefName": "refs/heads/feature/WEB-3-session-endpoint",
+      "targetRefName": "refs/heads/main",
+      "mergeStatus": "succeeded",
+      "isDraft": false,
+      "lastMergeCommit": {
+        "commitId": "1d1f7dacdfb43a81aa7d7891e8f0ff8f0ddeb4df"
+      },
+      "lastMergeSourceCommit": {
+        "commitId": "1d1f7dacdfb43a81aa7d7891e8f0ff8f0ddeb4df"
+      },
+      "reviewers": [
+        {
+          "displayName": "Chen Wei",
+          "uniqueName": "chen.wei@acme.example",
+          "id": "1da2bf25-0cce-41c9-aeaa-faebd96ce6fb",
+          "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/chen",
+          "vote": 10,
+          "isRequired": true
+        }
+      ],
+      "labels": [],
+      "workItemRefs": [
+        {
+          "id": "WEB-3",
+          "url": "https://acme.atlassian.example/browse/WEB-3"
+        }
+      ],
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/985b045f-3471-4112-afd3-f20aa213a25a/pullRequests/5"
+    },
+    {
+      "repository": {
+        "id": "d0d31fb8-f8fc-4b4c-a466-606bbc2009d3",
+        "name": "acme-web",
+        "project": {
+          "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+          "name": "platform"
+        }
+      },
+      "pullRequestId": 6,
+      "codeReviewId": 6,
+      "status": "completed",
+      "createdBy": {
+        "displayName": "Chen Wei",
+        "uniqueName": "chen.wei@acme.example",
+        "id": "1da2bf25-0cce-41c9-aeaa-faebd96ce6fb",
+        "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/chen"
+      },
+      "creationDate": "2026-04-07T09:00:00.000Z",
+      "closeDate": "2026-04-14T09:00:00.000Z",
+      "title": "WEB-3: server-side session tokens",
+      "description": "Removes browser token storage. Depends on ACME-5 for the encryption helper. Closes WEB-3.",
+      "sourceRefName": "refs/heads/feature/WEB-3-token-storage",
+      "targetRefName": "refs/heads/main",
+      "mergeStatus": "succeeded",
+      "isDraft": false,
+      "lastMergeCommit": {
+        "commitId": "9ece8cb8d6de73463a47d8e553a3ffc28193d696"
+      },
+      "lastMergeSourceCommit": {
+        "commitId": "9ece8cb8d6de73463a47d8e553a3ffc28193d696"
+      },
+      "reviewers": [
+        {
+          "displayName": "Ana Torres",
+          "uniqueName": "ana.torres@acme.example",
+          "id": "47430d70-3588-4048-a38e-a8a883070da1",
+          "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/ana",
+          "vote": 10,
+          "isRequired": true
+        },
+        {
+          "displayName": "Eli Brandt",
+          "uniqueName": "eli.brandt@acme.example",
+          "id": "7a726612-1036-421a-a799-ca313eae841a",
+          "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/eli",
+          "vote": 10,
+          "isRequired": false
+        }
+      ],
+      "labels": [],
+      "workItemRefs": [
+        {
+          "id": "WEB-3",
+          "url": "https://acme.atlassian.example/browse/WEB-3"
+        },
+        {
+          "id": "ACME-5",
+          "url": "https://acme.atlassian.example/browse/ACME-5"
+        }
+      ],
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/d0d31fb8-f8fc-4b4c-a466-606bbc2009d3/pullRequests/6"
+    },
+    {
+      "repository": {
+        "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+        "name": "acme-api",
+        "project": {
+          "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+          "name": "platform"
+        }
+      },
+      "pullRequestId": 7,
+      "codeReviewId": 7,
+      "status": "active",
+      "createdBy": {
+        "displayName": "Ana Torres",
+        "uniqueName": "ana.torres@acme.example",
+        "id": "47430d70-3588-4048-a38e-a8a883070da1",
+        "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/ana"
+      },
+      "creationDate": "2026-04-13T09:00:00.000Z",
+      "title": "ACME-5: encryption 3.x key format (beta)",
+      "description": "Draft of the 3.x upgrade behind a feature flag. Refs ACME-5. Not for merge until the vendor note arrives.",
+      "sourceRefName": "refs/heads/feature/ACME-5-encryption-v3",
+      "targetRefName": "refs/heads/main",
+      "mergeStatus": "succeeded",
+      "isDraft": true,
+      "lastMergeSourceCommit": {
+        "commitId": "4f33c078a40d24780692132c0f395c4d5c3fba21"
+      },
+      "reviewers": [
+        {
+          "displayName": "Ben Okafor",
+          "uniqueName": "ben.okafor@acme.example",
+          "id": "252fd44e-9869-45d6-a221-b990fffe0061",
+          "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/ben",
+          "vote": 5,
+          "isRequired": true
+        },
+        {
+          "displayName": "Dara Novak",
+          "uniqueName": "dara.novak@acme.example",
+          "id": "9585d6e2-10c4-4e9b-a235-414833bb7d9f",
+          "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/dara",
+          "vote": 0,
+          "isRequired": false
+        }
+      ],
+      "labels": [],
+      "workItemRefs": [
+        {
+          "id": "ACME-5",
+          "url": "https://acme.atlassian.example/browse/ACME-5"
+        },
+        {
+          "id": "ACME-7",
+          "url": "https://acme.atlassian.example/browse/ACME-7"
+        }
+      ],
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/985b045f-3471-4112-afd3-f20aa213a25a/pullRequests/7"
+    },
+    {
+      "repository": {
+        "id": "d0d31fb8-f8fc-4b4c-a466-606bbc2009d3",
+        "name": "acme-web",
+        "project": {
+          "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+          "name": "platform"
+        }
+      },
+      "pullRequestId": 8,
+      "codeReviewId": 8,
+      "status": "active",
+      "createdBy": {
+        "displayName": "Eli Brandt",
+        "uniqueName": "eli.brandt@acme.example",
+        "id": "7a726612-1036-421a-a799-ca313eae841a",
+        "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/eli"
+      },
+      "creationDate": "2026-04-21T09:00:00.000Z",
+      "title": "WEB-8: checkout layout refresh",
+      "description": "Responsive layout. Refs WEB-8.",
+      "sourceRefName": "refs/heads/feature/WEB-8-ui-refresh",
+      "targetRefName": "refs/heads/main",
+      "mergeStatus": "succeeded",
+      "isDraft": false,
+      "lastMergeSourceCommit": {
+        "commitId": "739012c11956082123554ecc76916ae061ab8045"
+      },
+      "reviewers": [
+        {
+          "displayName": "Chen Wei",
+          "uniqueName": "chen.wei@acme.example",
+          "id": "1da2bf25-0cce-41c9-aeaa-faebd96ce6fb",
+          "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/chen",
+          "vote": 5,
+          "isRequired": true
+        }
+      ],
+      "labels": [],
+      "workItemRefs": [
+        {
+          "id": "WEB-8",
+          "url": "https://acme.atlassian.example/browse/WEB-8"
+        }
+      ],
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/d0d31fb8-f8fc-4b4c-a466-606bbc2009d3/pullRequests/8"
+    },
+    {
+      "repository": {
+        "id": "d0d31fb8-f8fc-4b4c-a466-606bbc2009d3",
+        "name": "acme-web",
+        "project": {
+          "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+          "name": "platform"
+        }
+      },
+      "pullRequestId": 9,
+      "codeReviewId": 9,
+      "status": "completed",
+      "createdBy": {
+        "displayName": "Dara Novak",
+        "uniqueName": "dara.novak@acme.example",
+        "id": "9585d6e2-10c4-4e9b-a235-414833bb7d9f",
+        "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/dara"
+      },
+      "creationDate": "2026-04-04T09:00:00.000Z",
+      "closeDate": "2026-04-05T09:00:00.000Z",
+      "title": "WEB-2: product grid focus fix",
+      "description": "Keyboard focus fix. Fixes WEB-2.",
+      "sourceRefName": "refs/heads/bugfix/WEB-2-focus",
+      "targetRefName": "refs/heads/main",
+      "mergeStatus": "succeeded",
+      "isDraft": false,
+      "lastMergeCommit": {
+        "commitId": "be1e5af8b2a2d4ac358199862c49c36c9c3236e9"
+      },
+      "lastMergeSourceCommit": {
+        "commitId": "be1e5af8b2a2d4ac358199862c49c36c9c3236e9"
+      },
+      "reviewers": [
+        {
+          "displayName": "Eli Brandt",
+          "uniqueName": "eli.brandt@acme.example",
+          "id": "7a726612-1036-421a-a799-ca313eae841a",
+          "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/eli",
+          "vote": 10,
+          "isRequired": true
+        }
+      ],
+      "labels": [],
+      "workItemRefs": [
+        {
+          "id": "WEB-2",
+          "url": "https://acme.atlassian.example/browse/WEB-2"
+        }
+      ],
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/d0d31fb8-f8fc-4b4c-a466-606bbc2009d3/pullRequests/9"
+    },
+    {
+      "repository": {
+        "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+        "name": "acme-api",
+        "project": {
+          "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+          "name": "platform"
+        }
+      },
+      "pullRequestId": 10,
+      "codeReviewId": 10,
+      "status": "abandoned",
+      "createdBy": {
+        "displayName": "Ben Okafor",
+        "uniqueName": "ben.okafor@acme.example",
+        "id": "252fd44e-9869-45d6-a221-b990fffe0061",
+        "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/ben"
+      },
+      "creationDate": "2026-04-21T09:00:00.000Z",
+      "closeDate": "2026-04-24T09:00:00.000Z",
+      "title": "ACME-31: backport log fix to 2.4",
+      "description": "Backport. Refs ACME-31.",
+      "sourceRefName": "refs/heads/release/2.4",
+      "targetRefName": "refs/heads/main",
+      "mergeStatus": "succeeded",
+      "isDraft": false,
+      "lastMergeSourceCommit": {
+        "commitId": "69c0ba7fbacdc0eb2d3b618af224ccbfc2aa0974"
+      },
+      "reviewers": [
+        {
+          "displayName": "Ana Torres",
+          "uniqueName": "ana.torres@acme.example",
+          "id": "47430d70-3588-4048-a38e-a8a883070da1",
+          "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/ana",
+          "vote": 5,
+          "isRequired": true
+        }
+      ],
+      "labels": [],
+      "workItemRefs": [
+        {
+          "id": "ACME-31",
+          "url": "https://acme.atlassian.example/browse/ACME-31"
+        }
+      ],
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/985b045f-3471-4112-afd3-f20aa213a25a/pullRequests/10"
+    },
+    {
+      "repository": {
+        "id": "fe4a5608-d694-4c71-a5ba-c5923676fce5",
+        "name": "acme-batch",
+        "project": {
+          "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+          "name": "platform"
+        }
+      },
+      "pullRequestId": 11,
+      "codeReviewId": 11,
+      "status": "completed",
+      "createdBy": {
+        "displayName": "Dara Novak",
+        "uniqueName": "dara.novak@acme.example",
+        "id": "9585d6e2-10c4-4e9b-a235-414833bb7d9f",
+        "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/dara"
+      },
+      "creationDate": "2026-03-16T09:00:00.000Z",
+      "closeDate": "2026-03-17T09:00:00.000Z",
+      "title": "ACME-8: retry policy for batch calls",
+      "description": "Refs ACME-8.",
+      "sourceRefName": "refs/heads/feature/ACME-8-retry",
+      "targetRefName": "refs/heads/main",
+      "mergeStatus": "succeeded",
+      "isDraft": false,
+      "lastMergeCommit": {
+        "commitId": "699fc6fd1249e752ee70ec69c32b6b2b09f36ce3"
+      },
+      "lastMergeSourceCommit": {
+        "commitId": "699fc6fd1249e752ee70ec69c32b6b2b09f36ce3"
+      },
+      "reviewers": [
+        {
+          "displayName": "Ben Okafor",
+          "uniqueName": "ben.okafor@acme.example",
+          "id": "252fd44e-9869-45d6-a221-b990fffe0061",
+          "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/ben",
+          "vote": 10,
+          "isRequired": true
+        }
+      ],
+      "labels": [],
+      "workItemRefs": [
+        {
+          "id": "ACME-8",
+          "url": "https://acme.atlassian.example/browse/ACME-8"
+        }
+      ],
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/fe4a5608-d694-4c71-a5ba-c5923676fce5/pullRequests/11"
+    }
+  ]
+}

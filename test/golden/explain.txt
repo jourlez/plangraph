@@ -3,13 +3,13 @@ exit: 0
 --- stdout
 plangraph: one plan question per command. terse by default; -v detail; --json envelope v2 {v,cmd,ok,exit,data,fresh,next}
 exit: 0 ok, 1 negative answer, 2 usage or data error, 3 environment missing, 4 refused, 5 internal error
-look: census, graph, status, ticket
+look: census, find, graph, impact, status, ticket, trace
 judge: check, forecast, scenario, try
 run work: flow, flow claim, flow done, flow link, flow progress
-bring data in: ingest, ingest drop, ingest fetch, ingest jira import, ingest jira pull, ingest jira text, ingest modules, ingest plan, ingest repos, ingest saved
-record: record audit, record capacity, record drop, record fingerprints, record history, record learning, record link needs, record link person, record link plan, record link repo, record node, record open-item, record rename, record repair, record schedule tracker, record size, record sprint, record verdict
+bring data in: ingest, ingest absorb, ingest drop, ingest fetch, ingest jira import, ingest jira pull, ingest jira text, ingest modules, ingest plan, ingest repos, ingest saved, ingest source
+record: record archive, record audit, record capacity, record delete, record drop, record fingerprints, record history, record learning, record link needs, record link person, record link plan, record link repo, record node, record open-item, record rename, record repair, record schedule tracker, record size, record sprint, record verdict
 documents: docs, docs build, docs report
-setup: setup connect, setup doctor, setup githooks, setup harden, setup init, setup takeover, setup trust, setup uninstall
+setup: setup connect, setup doctor, setup githooks, setup harden, setup init, setup reset, setup takeover, setup trust, setup uninstall
 maintain: maintain bootstrap, maintain build, maintain card, maintain compact, maintain consent-hook, maintain export, maintain fmt, maintain hook, maintain refresh, maintain resolve, maintain schedule, maintain units
 help: explain
 global: --json -v --dir DIR --if-present

@@ -59,3 +59,10 @@ condition = "AND"
 paths = ['''^test/redact-forms\.test\.ts$''']
 regexTarget = "line"
 regexes = ['''(CLIENT_)?TOKEN = '[A-Za-z0-9]+'; // synthetic''']
+
+[[allowlists]]
+description = "test/fixtures/history/recorded/azure/webapp_config_show_keys.json: the property NAME apiDefinition next to a made-up placeholder value (acme-apidefinition-1); the fixture holds setting names only, never values"
+condition = "AND"
+paths = ['''^test/fixtures/history/recorded/azure/webapp_config_show_keys\.json$''']
+regexTarget = "line"
+regexes = ['''"apiDefinition": "acme-apidefinition-1"''']

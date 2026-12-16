@@ -1,0 +1,189 @@
+// Builds the prepared sources of one `ingest source` run from settings (lib/sources/config.ts), what the caller can reach (`SourceDeps`: a Jira client, an Azure client per trusted
+// target, a git runner) and the watermark store. This is where trust meets the adapters: a source that reads a service gets its client only from a trust proof for its target
+// (`ado:ORG`, `azure:GUID`, `entra:GUID`; Jira through its own site decision), and a target that is not trusted becomes a refusal naming the command that connects it. Nothing here
+// starts a process or reads the network: that is behind `SourceDeps`, which tests replace.
+import path from 'node:path';
+import type { AzClient } from '../fetch/az.ts';
+import type { SiteProof } from '../fetch/trust.ts';
+import { JiraError } from '../jira/error.ts';
+import type { JiraClient } from '../jira/types.ts';
+import { oneLine } from '../sanitize.ts';
+import { DEFAULT_KEYS, adoSource } from './ado/index.ts';
+import type { AdoRun, KeyRules } from './ado/index.ts';
+import { azureSource } from './azure/index.ts';
+import { entraSource } from './entra/source.ts';
+import { createGitSource } from './git/source.ts';
+import type { GitExec, GitSource, GitSourceOptions } from './git/index.ts';
+import { discoverClones } from './git/access.ts';
+import { createDocsSource } from './docs/source.ts';
+import { createJiraSource } from './jira/index.ts';
+import type { Prepared, Skipped, Step } from './run.ts';
+import type { SourcesSettings } from './config.ts';
+import type { WatermarkStore } from './state.ts';
+
+interface JiraConnection { client: JiraClient; /** the tenant alias or host recorded in `src.tenant` */ tenant: string; /** the site address, when the connection knows it (else sources.jira.site_url) */ siteUrl?: string }
+export interface SourceDeps {
+  /** The read-only Jira client of the connected, trusted site. Throws JiraError: `not_trusted` is a refusal, anything else makes Jira unavailable. */
+  jira(): Promise<JiraConnection>;
+  /** The trust proof of a canonical target (`ado:ORG`), or null when it is not trusted. */
+  proof(target: string): SiteProof | null;
+  /** The read-only client bound to one proved target. */
+  az(proof: SiteProof): AzClient;
+  /** The git runner; absent: the real one. */
+  gitExec?: GitExec;
+}
+
+export interface BuildInput {
+  settings: SourcesSettings;
+  deps: SourceDeps;
+  marks: WatermarkStore;
+  full: boolean;
+  /** `--root` values, absolute: replace the configured roots of git and docs */
+  rootOverride: readonly string[];
+  /** where a relative configured root and the default root are taken from: the workspace root */
+  workspaceRoot: string;
+  /** the graph directory: never read as a repository, even when it holds its own .git */
+  graphDir: string;
+  /** the ids of the repositories already in the history, for the sources that tie resources and apps to repositories */
+  repoIds(): Promise<string[]>;
+}
+
+const unconfigured = (what: string): Skipped => ({ skipped: `not configured: add ${what} to config.json`, kind: 'unconfigured' });
+const connectLine = (target: string): string => {
+  const i = target.indexOf(':'), sys = target.slice(0, i), name = target.slice(i + 1);
+  return sys === 'ado' ? `plangraph setup connect ado --org ${name}` : sys === 'azure' ? `plangraph setup connect azure --subscription ${name}` : `plangraph setup connect entra --tenant ${name}`;
+};
+const lowerWin = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p);
+export const inside = (child: string, parent: string): boolean => { const c = lowerWin(path.resolve(child)), p = lowerWin(path.resolve(parent)); return c === p || c.startsWith(p.endsWith(path.sep) ? p : p + path.sep); };
+
+/** The source of a repository by the last segment of its id (a bare tag value `acme-api`): the id when exactly one repository has that name, else null. */
+export function resolver(ids: readonly string[]): (hint: string) => string | null {
+  const by = new Map<string, string[]>();
+  for (const id of ids) { const last = (id.split(/[/#:]/).filter(Boolean).pop() ?? id).toLowerCase(); (by.get(last) ?? by.set(last, []).get(last) as string[]).push(id); }
+  return (hint) => { const hit = by.get(hint.trim().toLowerCase()); return hit !== undefined && hit.length === 1 ? (hit[0] as string) : null; };
+}
+
+/** The tracker key rules of `sources.ado.keys` over the defaults (the pattern is read with the global flag, as the adapter needs). */
+export const keyRules = (k: NonNullable<NonNullable<BuildInput['settings']['ado']>['keys']>): KeyRules => ({ pattern: k.pattern === undefined ? DEFAULT_KEYS.pattern : new RegExp(k.pattern, 'g'), tracker: k.tracker ?? DEFAULT_KEYS.tracker, ignore: k.ignore ?? DEFAULT_KEYS.ignore });
+
+/** The trusted subset of `targets`: their proofs, and a refusal line for each of the others. */
+function trusted(deps: SourceDeps, targets: readonly string[]): { proofs: Map<string, SiteProof>; refusals: string[] } {
+  const proofs = new Map<string, SiteProof>(), refusals: string[] = [];
+  for (const t of targets) {
+    const p = deps.proof(t);
+    if (p === null) refusals.push(`refused ${oneLine(t, 120)}: not trusted yet; to allow it run: ${connectLine(t)}`); else proofs.set(t, p);
+  }
+  return { proofs, refusals };
+}
+
+export function buildSteps(i: BuildInput): Step[] {
+  const { settings: s, deps, marks, full } = i;
+  const roots = (configured: readonly string[] | undefined): string[] => (i.rootOverride.length > 0 ? [...i.rootOverride] : configured !== undefined && configured.length > 0 ? configured.map((r) => path.resolve(i.workspaceRoot, r)) : [path.resolve(i.workspaceRoot)]);
+  const discover = (root: string): readonly string[] => discoverClones(root).filter((d) => !inside(d, i.graphDir));
+  const keys = s.git?.projects ?? s.jira?.projects;
+
+  const jira: Step = {
+    id: 'jira',
+    async prepare(): Promise<Prepared | Skipped> {
+      if (s.jira === undefined) return unconfigured('sources.jira');
+      let conn: JiraConnection;
+      try { conn = await deps.jira(); } catch (e) {
+        if (!(e instanceof JiraError)) throw e;
+        return e.code === 'not_trusted' ? { skipped: 'the Jira site is not trusted on this machine', kind: 'refused', lines: [oneLine(e.message, 600)] } : { skipped: oneLine(e.message, 300), kind: 'unavailable', lines: ['plangraph setup doctor'] };
+      }
+      const siteUrl = conn.siteUrl ?? s.jira.siteUrl;
+      if (siteUrl === undefined) return { skipped: 'the site address is not known: set sources.jira.site_url in config.json', kind: 'unavailable' };
+      const mark = (unit: string): string => `jira:${conn.tenant}:${unit}`;
+      const source = createJiraSource({
+        client: conn.client, siteUrl, tenant: conn.tenant,
+        ...(s.jira.projects !== undefined ? { projects: s.jira.projects } : {}), ...(s.jira.remoteLinks !== undefined ? { remoteLinks: s.jira.remoteLinks } : {}), ...(s.jira.reconcile !== undefined ? { reconcile: s.jira.reconcile } : {}), ...(s.jira.overlapMinutes !== undefined ? { overlapMinutes: s.jira.overlapMinutes } : {}),
+        since: (unit) => marks.peek(mark(unit)), // the catalog unit is never asked: the adapter reads it whole and its watermark is never stored
+      });
+      return {
+        id: 'jira', source,
+        isDelta: (unit) => unit.id !== 'catalog' && marks.peek(mark(unit.id)) !== undefined,
+        after: (unit) => { const w = source.watermark(unit.id); if (w !== undefined) marks.set(mark(unit.id), w); },
+      };
+    },
+  };
+
+  const git: Step = {
+    id: 'git',
+    async prepare(): Promise<Prepared | Skipped> {
+      const options: GitSourceOptions = {
+        roots: roots(s.git?.roots), discover, watermarks: marks, full, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
+        ...(keys !== undefined ? { projects: keys } : {}), ...(s.git?.stats !== undefined ? { stats: s.git.stats } : {}), ...(s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}),
+      };
+      const source: GitSource = createGitSource(options);
+      return { id: 'git', source, isDelta: (unit) => !full && marks.hit(`git:${unit.id}`) };
+    },
+  };
+
+  const docs: Step = {
+    id: 'docs',
+    async prepare(): Promise<Prepared | Skipped> {
+      const d = s.docs;
+      const source = createDocsSource({
+        roots: roots(d?.roots ?? s.git?.roots), discover, watermarks: marks, full, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
+        ...(keys !== undefined ? { projects: keys } : {}), ...(s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}),
+        ...(d?.maxDocs !== undefined ? { maxDocs: d.maxDocs } : {}), ...(d?.maxTextBytes !== undefined ? { maxTextBytes: d.maxTextBytes } : {}), ...(d?.textKinds !== undefined ? { textKinds: d.textKinds as never } : {}), ...(d?.lastModified !== undefined ? { lastModified: d.lastModified } : {}),
+      });
+      return { id: 'docs', source, isDelta: (unit) => !full && marks.hit(`docs:${unit.id}`) };
+    },
+  };
+
+  const ado: Step = {
+    id: 'ado',
+    async prepare(): Promise<Prepared | Skipped> {
+      const a = s.ado;
+      if (a === undefined) return unconfigured('sources.ado');
+      const target = `ado:${a.org}`, t = trusted(deps, [target]), proof = t.proofs.get(target);
+      if (proof === undefined) return { skipped: `the organization ${oneLine(a.org, 60)} is not trusted on this machine`, kind: 'refused', lines: [connectLine(target)] };
+      const mark = (unit: string): string => `ado:${a.org}:${unit}`;
+      const source = adoSource({
+        org: a.org, get: deps.az(proof).get, full, watermark: (unit) => marks.peek(mark(unit)),
+        ...(a.projects !== undefined ? { projects: a.projects } : {}), ...(a.branchStats !== undefined ? { branchStats: a.branchStats } : {}), ...(a.definitions !== undefined ? { definitions: a.definitions } : {}),
+        ...(a.caps !== undefined ? { caps: a.caps } : {}), ...(a.keys !== undefined ? { keys: keyRules(a.keys) } : {}),
+      });
+      return {
+        id: 'ado', source,
+        isDelta: (_unit, run) => (run as AdoRun | null)?.mode === 'delta',
+        after: (unit, run) => { const w = (run as AdoRun).watermark; if (w !== undefined) marks.set(mark(unit.id), w); },
+      };
+    },
+  };
+
+  const azure: Step = {
+    id: 'azure',
+    async prepare(): Promise<Prepared | Skipped> {
+      const a = s.azure;
+      if (a === undefined) return unconfigured('sources.azure');
+      const t = trusted(deps, a.subscriptions.map((g) => `azure:${g}`));
+      if (t.proofs.size === 0) return { skipped: 'no subscription of sources.azure is trusted on this machine', kind: 'refused', lines: t.refusals };
+      const repos = await i.repoIds();
+      const source = azureSource({
+        subscriptions: async () => [...t.proofs.keys()].map((k) => k.slice('azure:'.length)),
+        client: (id) => deps.az(t.proofs.get(`azure:${id.toLowerCase()}`) as SiteProof),
+        resolveRepo: resolver(repos),
+        ...(a.envRules !== undefined ? { envRules: a.envRules } : {}), ...(a.concurrency !== undefined ? { concurrency: a.concurrency } : {}),
+      });
+      return { id: 'azure', source, isDelta: () => false, refusals: t.refusals };
+    },
+  };
+
+  const entra: Step = {
+    id: 'entra',
+    async prepare(): Promise<Prepared | Skipped> {
+      const e = s.entra;
+      if (e === undefined) return unconfigured('sources.entra');
+      const t = trusted(deps, e.tenants.map((x) => `entra:${x.tenant}`));
+      const tenants = e.tenants.filter((x) => t.proofs.has(`entra:${x.tenant}`));
+      if (tenants.length === 0) return { skipped: 'no tenant of sources.entra is trusted on this machine', kind: 'refused', lines: t.refusals };
+      const repos = await i.repoIds();
+      const source = entraSource({ tenants, client: (tenant) => deps.az(t.proofs.get(`entra:${tenant.toLowerCase()}`) as SiteProof), repoHints: { repos } });
+      return { id: 'entra', source, isDelta: () => false, refusals: t.refusals };
+    },
+  };
+
+  return [jira, git, docs, ado, azure, entra];
+}

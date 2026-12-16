@@ -1,0 +1,1505 @@
+{
+  "ACME-3": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 1,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20003/worklog/150010",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-07T09:00:00.000+0000",
+        "updated": "2026-03-07T09:00:00.000+0000",
+        "started": "2026-03-07T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150010",
+        "issueId": "20003"
+      }
+    ]
+  },
+  "ACME-5": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 1,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20005/worklog/150016",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+          "accountId": "acme-acct-0001",
+          "emailAddress": "ana.torres@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ana/48.png",
+            "24x24": "https://avatar.acme.example/ana/24.png"
+          },
+          "displayName": "Ana Torres",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+          "accountId": "acme-acct-0001",
+          "emailAddress": "ana.torres@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ana/48.png",
+            "24x24": "https://avatar.acme.example/ana/24.png"
+          },
+          "displayName": "Ana Torres",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-10T09:00:00.000+0000",
+        "updated": "2026-03-10T09:00:00.000+0000",
+        "started": "2026-03-10T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150016",
+        "issueId": "20005"
+      }
+    ]
+  },
+  "ACME-6": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 2,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20006/worklog/150019",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-11T09:00:00.000+0000",
+        "updated": "2026-03-11T09:00:00.000+0000",
+        "started": "2026-03-11T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150019",
+        "issueId": "20006"
+      },
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20006/worklog/150020",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-12T09:00:00.000+0000",
+        "updated": "2026-03-12T09:00:00.000+0000",
+        "started": "2026-03-12T08:00:00.000+0000",
+        "timeSpent": "3h",
+        "timeSpentSeconds": 10800,
+        "id": "150020",
+        "issueId": "20006"
+      }
+    ]
+  },
+  "ACME-9": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 2,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20009/worklog/150028",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-15T09:00:00.000+0000",
+        "updated": "2026-03-15T09:00:00.000+0000",
+        "started": "2026-03-15T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150028",
+        "issueId": "20009"
+      },
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20009/worklog/150029",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-16T09:00:00.000+0000",
+        "updated": "2026-03-16T09:00:00.000+0000",
+        "started": "2026-03-16T08:00:00.000+0000",
+        "timeSpent": "3h",
+        "timeSpentSeconds": 10800,
+        "id": "150029",
+        "issueId": "20009"
+      }
+    ]
+  },
+  "ACME-12": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 2,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20012/worklog/150037",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-19T09:00:00.000+0000",
+        "updated": "2026-03-19T09:00:00.000+0000",
+        "started": "2026-03-19T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150037",
+        "issueId": "20012"
+      },
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20012/worklog/150038",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-20T09:00:00.000+0000",
+        "updated": "2026-03-20T09:00:00.000+0000",
+        "started": "2026-03-20T08:00:00.000+0000",
+        "timeSpent": "3h",
+        "timeSpentSeconds": 10800,
+        "id": "150038",
+        "issueId": "20012"
+      }
+    ]
+  },
+  "ACME-13": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 1,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20013/worklog/150040",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+          "accountId": "acme-acct-0003",
+          "emailAddress": "chen.wei@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/chen/48.png",
+            "24x24": "https://avatar.acme.example/chen/24.png"
+          },
+          "displayName": "Chen Wei",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+          "accountId": "acme-acct-0003",
+          "emailAddress": "chen.wei@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/chen/48.png",
+            "24x24": "https://avatar.acme.example/chen/24.png"
+          },
+          "displayName": "Chen Wei",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-20T09:00:00.000+0000",
+        "updated": "2026-03-20T09:00:00.000+0000",
+        "started": "2026-03-20T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150040",
+        "issueId": "20013"
+      }
+    ]
+  },
+  "ACME-14": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 1,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20014/worklog/150043",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-21T09:00:00.000+0000",
+        "updated": "2026-03-21T09:00:00.000+0000",
+        "started": "2026-03-21T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150043",
+        "issueId": "20014"
+      }
+    ]
+  },
+  "ACME-15": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 1,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20015/worklog/150046",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-23T09:00:00.000+0000",
+        "updated": "2026-03-23T09:00:00.000+0000",
+        "started": "2026-03-23T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150046",
+        "issueId": "20015"
+      }
+    ]
+  },
+  "ACME-16": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 2,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20016/worklog/150049",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+          "accountId": "acme-acct-0001",
+          "emailAddress": "ana.torres@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ana/48.png",
+            "24x24": "https://avatar.acme.example/ana/24.png"
+          },
+          "displayName": "Ana Torres",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+          "accountId": "acme-acct-0001",
+          "emailAddress": "ana.torres@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ana/48.png",
+            "24x24": "https://avatar.acme.example/ana/24.png"
+          },
+          "displayName": "Ana Torres",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-24T09:00:00.000+0000",
+        "updated": "2026-03-24T09:00:00.000+0000",
+        "started": "2026-03-24T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150049",
+        "issueId": "20016"
+      },
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20016/worklog/150050",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+          "accountId": "acme-acct-0001",
+          "emailAddress": "ana.torres@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ana/48.png",
+            "24x24": "https://avatar.acme.example/ana/24.png"
+          },
+          "displayName": "Ana Torres",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+          "accountId": "acme-acct-0001",
+          "emailAddress": "ana.torres@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ana/48.png",
+            "24x24": "https://avatar.acme.example/ana/24.png"
+          },
+          "displayName": "Ana Torres",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-25T09:00:00.000+0000",
+        "updated": "2026-03-25T09:00:00.000+0000",
+        "started": "2026-03-25T08:00:00.000+0000",
+        "timeSpent": "3h",
+        "timeSpentSeconds": 10800,
+        "id": "150050",
+        "issueId": "20016"
+      }
+    ]
+  },
+  "ACME-20": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 2,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20020/worklog/150061",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-29T09:00:00.000+0000",
+        "updated": "2026-03-29T09:00:00.000+0000",
+        "started": "2026-03-29T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150061",
+        "issueId": "20020"
+      },
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20020/worklog/150062",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-03-30T09:00:00.000+0000",
+        "updated": "2026-03-30T09:00:00.000+0000",
+        "started": "2026-03-30T08:00:00.000+0000",
+        "timeSpent": "3h",
+        "timeSpentSeconds": 10800,
+        "id": "150062",
+        "issueId": "20020"
+      }
+    ]
+  },
+  "ACME-28": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 1,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20031/worklog/150094",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-04-08T09:00:00.000+0000",
+        "updated": "2026-04-08T09:00:00.000+0000",
+        "started": "2026-04-08T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150094",
+        "issueId": "20031"
+      }
+    ]
+  },
+  "WEB-4": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 1,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20033/worklog/150100",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-04-10T09:00:00.000+0000",
+        "updated": "2026-04-10T09:00:00.000+0000",
+        "started": "2026-04-10T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150100",
+        "issueId": "20033"
+      }
+    ]
+  },
+  "ACME-32": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 2,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20037/worklog/150112",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-04-14T09:00:00.000+0000",
+        "updated": "2026-04-14T09:00:00.000+0000",
+        "started": "2026-04-14T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150112",
+        "issueId": "20037"
+      },
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20037/worklog/150113",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-04-15T09:00:00.000+0000",
+        "updated": "2026-04-15T09:00:00.000+0000",
+        "started": "2026-04-15T08:00:00.000+0000",
+        "timeSpent": "3h",
+        "timeSpentSeconds": 10800,
+        "id": "150113",
+        "issueId": "20037"
+      }
+    ]
+  },
+  "ACME-34": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 2,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20039/worklog/150118",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-04-16T09:00:00.000+0000",
+        "updated": "2026-04-16T09:00:00.000+0000",
+        "started": "2026-04-16T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150118",
+        "issueId": "20039"
+      },
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20039/worklog/150119",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-04-17T09:00:00.000+0000",
+        "updated": "2026-04-17T09:00:00.000+0000",
+        "started": "2026-04-17T08:00:00.000+0000",
+        "timeSpent": "3h",
+        "timeSpentSeconds": 10800,
+        "id": "150119",
+        "issueId": "20039"
+      }
+    ]
+  },
+  "WEB-8": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 2,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20046/worklog/150139",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-04-22T09:00:00.000+0000",
+        "updated": "2026-04-22T09:00:00.000+0000",
+        "started": "2026-04-22T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150139",
+        "issueId": "20046"
+      },
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20046/worklog/150140",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-04-23T09:00:00.000+0000",
+        "updated": "2026-04-23T09:00:00.000+0000",
+        "started": "2026-04-23T08:00:00.000+0000",
+        "timeSpent": "3h",
+        "timeSpentSeconds": 10800,
+        "id": "150140",
+        "issueId": "20046"
+      }
+    ]
+  },
+  "WEB-11": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 2,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20053/worklog/150160",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+          "accountId": "acme-acct-0003",
+          "emailAddress": "chen.wei@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/chen/48.png",
+            "24x24": "https://avatar.acme.example/chen/24.png"
+          },
+          "displayName": "Chen Wei",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+          "accountId": "acme-acct-0003",
+          "emailAddress": "chen.wei@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/chen/48.png",
+            "24x24": "https://avatar.acme.example/chen/24.png"
+          },
+          "displayName": "Chen Wei",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-05-01T09:00:00.000+0000",
+        "updated": "2026-05-01T09:00:00.000+0000",
+        "started": "2026-05-01T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150160",
+        "issueId": "20053"
+      },
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20053/worklog/150161",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+          "accountId": "acme-acct-0003",
+          "emailAddress": "chen.wei@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/chen/48.png",
+            "24x24": "https://avatar.acme.example/chen/24.png"
+          },
+          "displayName": "Chen Wei",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+          "accountId": "acme-acct-0003",
+          "emailAddress": "chen.wei@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/chen/48.png",
+            "24x24": "https://avatar.acme.example/chen/24.png"
+          },
+          "displayName": "Chen Wei",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-05-02T09:00:00.000+0000",
+        "updated": "2026-05-02T09:00:00.000+0000",
+        "started": "2026-05-02T08:00:00.000+0000",
+        "timeSpent": "3h",
+        "timeSpentSeconds": 10800,
+        "id": "150161",
+        "issueId": "20053"
+      }
+    ]
+  },
+  "WEB-13": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 1,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20055/worklog/150166",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+          "accountId": "acme-acct-0001",
+          "emailAddress": "ana.torres@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ana/48.png",
+            "24x24": "https://avatar.acme.example/ana/24.png"
+          },
+          "displayName": "Ana Torres",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+          "accountId": "acme-acct-0001",
+          "emailAddress": "ana.torres@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ana/48.png",
+            "24x24": "https://avatar.acme.example/ana/24.png"
+          },
+          "displayName": "Ana Torres",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-05-07T09:00:00.000+0000",
+        "updated": "2026-05-07T09:00:00.000+0000",
+        "started": "2026-05-07T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150166",
+        "issueId": "20055"
+      }
+    ]
+  },
+  "WEB-14": {
+    "startAt": 0,
+    "maxResults": 5000,
+    "total": 1,
+    "worklogs": [
+      {
+        "self": "https://acme.atlassian.example/rest/api/3/issue/20056/worklog/150169",
+        "author": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "updateAuthor": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "comment": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Worked on it."
+                }
+              ]
+            }
+          ]
+        },
+        "created": "2026-05-10T09:00:00.000+0000",
+        "updated": "2026-05-10T09:00:00.000+0000",
+        "started": "2026-05-10T08:00:00.000+0000",
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "id": "150169",
+        "issueId": "20056"
+      }
+    ]
+  }
+}

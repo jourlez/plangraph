@@ -1,0 +1,47 @@
+{
+  "count": 2,
+  "value": [
+    {
+      "commitId": "acme-commitid-1",
+      "author": {
+        "name": "acme-name-1",
+        "email": "user-1@acme.example",
+        "date": "2026-11-12T16:07:59Z"
+      },
+      "committer": {
+        "name": "acme-name-1",
+        "email": "user-1@acme.example",
+        "date": "2026-11-12T16:07:59Z"
+      },
+      "comment": "acme-comment-1",
+      "changeCounts": {
+        "Add": 2,
+        "Edit": 4,
+        "Delete": 0
+      },
+      "url": "https://acme.example/url/1",
+      "remoteUrl": "https://acme.example/remoteurl/2"
+    },
+    {
+      "commitId": "acme-commitid-2",
+      "author": {
+        "name": "acme-name-2",
+        "email": "user-2@acme.example",
+        "date": "2026-11-04T14:21:08Z"
+      },
+      "committer": {
+        "name": "acme-name-2",
+        "email": "user-2@acme.example",
+        "date": "2026-11-04T14:21:08Z"
+      },
+      "comment": "acme-comment-2",
+      "changeCounts": {
+        "Add": 0,
+        "Edit": 7,
+        "Delete": 0
+      },
+      "url": "https://acme.example/url/3",
+      "remoteUrl": "https://acme.example/remoteurl/4"
+    }
+  ]
+}

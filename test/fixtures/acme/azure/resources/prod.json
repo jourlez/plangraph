@@ -1,0 +1,135 @@
+{
+  "_shape": "assumed",
+  "value": [
+    {
+      "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Web/sites/prod-acme-api",
+      "name": "prod-acme-api",
+      "type": "Microsoft.Web/sites",
+      "kind": "app,linux",
+      "location": "eastus2",
+      "tags": {
+        "env": "prod",
+        "owner": "platform",
+        "repo": "acme-api"
+      }
+    },
+    {
+      "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Web/sites/prod-acme-jobs",
+      "name": "prod-acme-jobs",
+      "type": "Microsoft.Web/sites",
+      "kind": "functionapp",
+      "location": "eastus2",
+      "tags": {
+        "env": "prod",
+        "owner": "platform",
+        "repo": "acme-batch"
+      }
+    },
+    {
+      "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Web/sites/prod-acme-etl",
+      "name": "prod-acme-etl",
+      "type": "Microsoft.Web/sites",
+      "kind": "functionapp",
+      "location": "eastus2",
+      "tags": {
+        "env": "prod",
+        "owner": "platform"
+      }
+    },
+    {
+      "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Web/sites/prod-acme-notify",
+      "name": "prod-acme-notify",
+      "type": "Microsoft.Web/sites",
+      "kind": "functionapp",
+      "location": "eastus2",
+      "tags": {
+        "env": "prod",
+        "owner": "platform"
+      }
+    },
+    {
+      "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Web/sites/prod-acme-webhooks",
+      "name": "prod-acme-webhooks",
+      "type": "Microsoft.Web/sites",
+      "kind": "functionapp",
+      "location": "eastus2",
+      "tags": {
+        "env": "prod",
+        "owner": "platform"
+      }
+    },
+    {
+      "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Web/serverfarms/acme-prod-plan",
+      "name": "acme-prod-plan",
+      "type": "Microsoft.Web/serverfarms",
+      "kind": "linux",
+      "location": "eastus2",
+      "sku": {
+        "name": "P1v3",
+        "tier": "PremiumV3"
+      },
+      "tags": {
+        "env": "prod"
+      }
+    },
+    {
+      "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Web/serverfarms/acme-prod-func-plan",
+      "name": "acme-prod-func-plan",
+      "type": "Microsoft.Web/serverfarms",
+      "kind": "functionapp",
+      "location": "eastus2",
+      "sku": {
+        "name": "Y1",
+        "tier": "Dynamic"
+      },
+      "tags": {
+        "env": "prod"
+      }
+    },
+    {
+      "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Storage/storageAccounts/acmeprodstore001",
+      "name": "acmeprodstore001",
+      "type": "Microsoft.Storage/storageAccounts",
+      "kind": "StorageV2",
+      "location": "eastus2",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "tags": {
+        "env": "prod"
+      }
+    },
+    {
+      "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.KeyVault/vaults/acme-prod-kv",
+      "name": "acme-prod-kv",
+      "type": "Microsoft.KeyVault/vaults",
+      "location": "eastus2",
+      "tags": {
+        "env": "prod"
+      }
+    },
+    {
+      "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Sql/servers/acme-prod-sql",
+      "name": "acme-prod-sql",
+      "type": "Microsoft.Sql/servers",
+      "kind": "v12.0",
+      "location": "eastus2",
+      "tags": {
+        "env": "prod"
+      }
+    },
+    {
+      "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Sql/servers/acme-prod-sql/databases/acme_orders",
+      "name": "acme-prod-sql/acme_orders",
+      "type": "Microsoft.Sql/servers/databases",
+      "location": "eastus2",
+      "sku": {
+        "name": "S1",
+        "tier": "Standard"
+      },
+      "tags": {
+        "env": "prod"
+      }
+    }
+  ]
+}

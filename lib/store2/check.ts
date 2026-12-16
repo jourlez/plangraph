@@ -9,15 +9,13 @@ import { FIX, listBatchFiles, listKinds, listNodeFiles, loadRaw } from './nodes.
 import { nodePath } from './layout.ts';
 import { canon, formatPg } from './pg.ts';
 import { checkBatches } from './check-batches.ts';
-import { FORMAT_VERSION, readFormat, writeFormat } from '../store.ts';
-import type { FormatInfo } from '../store.ts';
-import { VOLATILE_REF, VOLATILE_TICKET, readFingerprints, splitRef, stageFingerprints, isoSecond } from './fingerprints.ts';
-import type { FpRow } from './fingerprints.ts';
-import { withTxn } from './txn.ts';
+import { VOLATILE_REF, VOLATILE_TICKET } from './fingerprints.ts';
 import type { Node } from './pg.ts';
 import { relPosix } from '../relpath.ts';
+import { checkHistory, fmtHistory } from '../history/check.ts';
+import type { HistoryCode } from '../history/check.ts';
 
-type ViolationCode = 'ID_MISMATCH' | 'DUPLICATE_ID' | 'CASE_COLLISION' | 'NOT_CANONICAL' | 'DANGLING_LINK' | 'BAD_SCHEMA' | 'CONFLICT_MARKERS' | 'BAD_LINE' | 'UNSORTED_BATCH' | 'SYMLINK' | 'OVERSIZE' | 'MISSING_CURRENT';
+type ViolationCode = 'ID_MISMATCH' | 'DUPLICATE_ID' | 'CASE_COLLISION' | 'NOT_CANONICAL' | 'DANGLING_LINK' | 'BAD_SCHEMA' | 'CONFLICT_MARKERS' | 'BAD_LINE' | 'UNSORTED_BATCH' | 'SYMLINK' | 'OVERSIZE' | 'MISSING_CURRENT' | HistoryCode;
 export interface StoreViolation { code: ViolationCode; path: string; line: number; fix: string }
 
 const FIXES: Readonly<Record<string, string>> = {
@@ -52,8 +50,8 @@ function schemaProblem(kind: string, n: Node): [string, string] | null {
   // a ticket or epic node holds no volatile stamp: audit fingerprints and jira_status live in runs/fingerprints/ (docs/FORMAT.md section 11)
   if (kind === 'ticket' || kind === 'epic') {
     const held = [...VOLATILE_REF.filter((c) => n[c] !== undefined), ...(kind === 'ticket' ? VOLATILE_TICKET.filter((f) => n[f] !== undefined) : [])][0];
-    if (held !== undefined) return [held, `${held} is a volatile stamp and belongs in runs/fingerprints/, not in the node: run plangraph maintain fmt, which moves it`];
-    if (Array.isArray(n.plans) && n.plans.some((p) => isObj(p) && p.fp !== undefined)) return ['plans', 'plans[].fp is a volatile stamp and belongs in runs/fingerprints/, not in the node: run plangraph maintain fmt, which moves it'];
+    if (held !== undefined) return [held, `${held} is a volatile stamp and belongs in runs/fingerprints/, not in the node`];
+    if (Array.isArray(n.plans) && n.plans.some((p) => isObj(p) && p.fp !== undefined)) return ['plans', 'plans[].fp is a volatile stamp and belongs in runs/fingerprints/, not in the node'];
   }
   const st = STATUS[kind];
   if (st && n.status !== undefined && !st.includes(n.status as string)) return ['status', `status must be one of ${st.join(', ')}`];
@@ -138,33 +136,8 @@ function checkJsonl(root: string, f: string, add: (code: ViolationCode, abs: str
 }
 
 /** Rewrite every file whose only problem is NOT_CANONICAL; returns their paths (relative, sorted). A damaged file is left alone. */
-/** Moves the stamps an older release kept inside ticket and epic nodes (2.10.x) into runs/fingerprints/ and rewrites those nodes without them; returns the number of nodes changed.
- *  A winning fingerprint row of the same (kind, key) is never overridden: the node's values are then only dropped. The rows are staged first, so a crash leaves nodes that migrate on the next run. */
-function migrateStamps(root: string, now: Date): number {
-  const old = readFingerprints(root), rows: FpRow[] = [], at = isoSecond(now), edits: Array<{ abs: string; text: string }> = [];
-  for (const kind of listKinds(root)) {
-    if (kind !== 'ticket' && kind !== 'epic') continue;
-    for (const abs of listNodeFiles(root, kind)) {
-      const r = loadRaw(root, abs);
-      if ('problem' in r) continue;
-      const { stable, fields } = splitRef(r.node as Record<string, unknown>), ticketFields: Record<string, unknown> = {};
-      if (kind === 'ticket') for (const k of VOLATILE_TICKET) if (stable[k] !== undefined) { ticketFields[k] = stable[k]; delete stable[k]; }
-      const hasRef = Object.keys(fields).length > 0, hasTicket = Object.keys(ticketFields).length > 0;
-      if (!hasRef && !hasTicket) continue;
-      const key = String(r.node.id);
-      if (hasRef && !old.has(`ref\0${key}`)) rows.push({ at, key, kind: 'ref', ...fields });
-      if (hasTicket && !old.has(`ticket\0${key}`)) rows.push({ at, key, kind: 'ticket', ...ticketFields });
-      edits.push({ abs, text: formatPg(stable as Node) });
-    }
-  }
-  if (!edits.length) return 0;
-  if (rows.length) withTxn(root, (tx) => { stageFingerprints(root, tx, rows, { now }); });
-  for (const e of edits) { assertInside(root, e.abs); writeAtomicSafe(e.abs, e.text, { root }); }
-  return edits.length;
-}
-
-export function fmtStore(root: string, now: Date = new Date()): { rewritten: string[]; migrated: number; formatRaised: boolean } {
-  const migrated = migrateStamps(root, now), rewritten: string[] = [];
+export function fmtStore(root: string): { rewritten: string[] } {
+  const rewritten: string[] = [];
   for (const kind of listKinds(root)) {
     for (const abs of listNodeFiles(root, kind)) {
       const r = loadRaw(root, abs);
@@ -176,15 +149,8 @@ export function fmtStore(root: string, now: Date = new Date()): { rewritten: str
       rewritten.push(relPosix(root, abs));
     }
   }
-  return { rewritten: rewritten.sort(), migrated, formatRaised: raiseFormat(root) };
-}
-
-/** Raises format.json to FORMAT_VERSION once migrateStamps has run (every parsed node is then free of stamps): from then on a tool older than the stamp move refuses the data (TOO_NEW) instead of reading it as if every ticket were open. Only a format.json that exists; a damaged one is left to `check`. */
-function raiseFormat(root: string): boolean {
-  let f: FormatInfo; try { f = readFormat(root); } catch { return false; }
-  if (f.format_version < 1 || f.format_version >= FORMAT_VERSION) return false;
-  writeFormat(root, { format_version: FORMAT_VERSION, min_reader: FORMAT_VERSION });
-  return true;
+  rewritten.push(...fmtHistory(root)); // the history shards of format 4 (docs/HISTORY.md): sorted by id, canonical lines
+  return { rewritten: rewritten.sort() };
 }
 
 /** How many files the readers skip (damaged, misplaced or duplicated node files, damaged batch lines): what the card reports. Reads every node file, writes nothing, never throws on content. */
@@ -198,7 +164,7 @@ export function problemFiles(root: string): number {
       if (abs !== nodePath(root, kind, r.node.id) || seen.has(key)) bad.add(relPosix(root, abs)); else seen.add(key);
     }
   }
-  for (const v of checkBatches(root)) if (v.code === 'CONFLICT_MARKERS' || v.code === 'BAD_LINE') bad.add(v.path);
+  for (const v of [...checkBatches(root), ...checkHistory(root)]) if (v.code === 'CONFLICT_MARKERS' || v.code === 'BAD_LINE') bad.add(v.path);
   return bad.size;
 }
 
@@ -208,7 +174,7 @@ export interface StoreProblem { code: string; path: string; line: number | null;
 /** Every violation of the entity store (node files and batch files), once each, sorted by path, line and code. */
 export function storeProblems(root: string): StoreProblem[] {
   const seen = new Set<string>(), out: StoreProblem[] = [];
-  for (const v of [...checkStore(root), ...checkBatches(root)]) {
+  for (const v of [...checkStore(root), ...checkBatches(root), ...checkHistory(root)]) {
     const line = v.line === 0 ? null : v.line, k = `${v.code}\u0000${v.path}\u0000${line}`;
     if (!seen.has(k)) { seen.add(k); out.push({ code: v.code, path: v.path, line, fix: v.fix, warning: WARNING_CODES.has(v.code) }); }
   }
