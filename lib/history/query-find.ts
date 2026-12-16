@@ -24,11 +24,11 @@ export interface FindHit { id: string; kind: string; rank: Rank; label: string |
 export interface Found { text: string; hits: FindHit[]; /** true when more rows matched than `limit` */ truncated: boolean }
 
 /** What can be searched in each kind: a `key` column (exact and prefix), and the body fields (top-level fields of the row, read in code after a LIKE on the stored row narrowed the candidates). */
-export interface Spec { key?: string; body?: readonly string[]; bodyIsDetail?: boolean }
+export interface Spec { key?: string; body?: readonly string[]; /** top-level fields that hold a list of strings (a commit's changed paths): a match names the matching entries */ lists?: readonly string[]; bodyIsDetail?: boolean }
 const SPEC: Readonly<Record<string, Spec>> = {
-  work_item: { key: 'key' }, work_item_detail: { bodyIsDetail: true }, sprint: {}, board: {}, release: {}, person: {}, repo: { key: 'name' }, commit_ref: { key: 'sha' }, pull_request: { body: ['description'] },
+  work_item: { key: 'key' }, work_item_detail: { bodyIsDetail: true }, sprint: {}, board: {}, release: {}, person: {}, repo: { key: 'name' }, commit_ref: { key: 'sha', lists: ['paths'] }, pull_request: { body: ['description'] },
   pipeline: {}, package: { key: 'name' }, resource: { key: 'name' }, account: {}, doc: { key: 'path', body: ['text'] }, decision: {}, directory: { key: 'tenant_id' }, app_registration: { key: 'client_id' },
-  user_flow: {}, access_policy: {}, project: { key: 'key' }, workflow: {}, field: {},
+  user_flow: {}, access_policy: {}, project: { key: 'key' }, workflow: {}, field: {}, api_operation: { key: 'operation_id', body: ['path', 'summary'] },
 };
 const SEARCH_KINDS: readonly string[] = KIND_NAMES.filter((k) => k in SPEC);
 /** Throws when a spec names something that is not a kind of the registry, a key that is not a column of its table, or a body field that the kind lacks. */
@@ -112,10 +112,11 @@ export function find(db: Db, text: string, opts: FindOptions = {}): Found {
         const item = db.get(`${base('work_item')} WHERE id = ?`, r.id) as Row0 | undefined;
         for (const [p, x] of parts) add(k, item ?? { id: r.id, label: null, state: null, gone: r.gone }, 'text', p, x);
       }
-    } else if (bodyFields) {
+    } else if (bodyFields || SPEC[k]?.lists) {
       for (const r of db.all(`SELECT id, json, ${labelSql(k)} AS label, ${stateSql(k)} AS state, gone FROM ${tableOf(k)} WHERE json LIKE ? ESCAPE '\\'${goneSql} LIMIT ?`, likeEsc(inJson(t)), cap * 4) as Array<Row0 & { json: unknown }>) {
         const row = parseRow(r.json, k);
-        for (const f of bodyFields) if (has(row[f], t)) add(k, r, 'text', f, excerpt(row[f], t));
+        for (const f of bodyFields ?? []) if (has(row[f], t)) add(k, r, 'text', f, excerpt(row[f], t));
+        for (const f of SPEC[k]?.lists ?? []) { const hit = (Array.isArray(row[f]) ? (row[f] as unknown[]) : []).filter((v) => has(v, t)); if (hit.length) add(k, r, 'text', f, `${hit.slice(0, 3).join(' ')}${hit.length > 3 ? ` (+${hit.length - 3} more)` : ''}`); }
       }
     }
   }

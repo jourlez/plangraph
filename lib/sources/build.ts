@@ -15,6 +15,7 @@ import { entraSource } from './entra/source.ts';
 import { createGitSource } from './git/source.ts';
 import type { GitExec, GitSource, GitSourceOptions } from './git/index.ts';
 import { discoverClones } from './git/access.ts';
+import { createOpenapiSource } from './openapi/index.ts';
 import { createDocsSource } from './docs/source.ts';
 import { createJiraSource } from './jira/index.ts';
 import type { Prepared, Skipped, Step } from './run.ts';
@@ -119,6 +120,20 @@ export function buildSteps(i: BuildInput): Step[] {
     },
   };
 
+  const openapi: Step = {
+    id: 'openapi',
+    async prepare(): Promise<Prepared | Skipped> {
+      const c = s.openapi;
+      if (c === undefined) return unconfigured('sources.openapi');
+      const source = createOpenapiSource({
+        roots: roots(c?.roots ?? s.git?.roots), discover, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
+        specs: (c?.specs ?? []).map((f) => path.resolve(i.workspaceRoot, f)),
+        ...(c?.scanClients !== undefined ? { scanClients: c.scanClients } : {}), ...(c?.maxScanFiles !== undefined ? { maxScanFiles: c.maxScanFiles } : {}),
+      });
+      return { id: 'openapi', source, isDelta: () => false };
+    },
+  };
+
   const docs: Step = {
     id: 'docs',
     async prepare(): Promise<Prepared | Skipped> {
@@ -127,6 +142,7 @@ export function buildSteps(i: BuildInput): Step[] {
         roots: roots(d?.roots ?? s.git?.roots), discover, watermarks: marks, full, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
         ...(keys !== undefined ? { projects: keys } : {}), ...(s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}),
         ...(d?.maxDocs !== undefined ? { maxDocs: d.maxDocs } : {}), ...(d?.maxTextBytes !== undefined ? { maxTextBytes: d.maxTextBytes } : {}), ...(d?.textKinds !== undefined ? { textKinds: d.textKinds as never } : {}), ...(d?.lastModified !== undefined ? { lastModified: d.lastModified } : {}),
+        ...(d?.files?.length ? { files: d.files.map((f) => path.resolve(i.workspaceRoot, f)) } : {}),
       });
       return { id: 'docs', source, isDelta: (unit) => !full && marks.hit(`docs:${unit.id}`) };
     },
@@ -185,5 +201,5 @@ export function buildSteps(i: BuildInput): Step[] {
     },
   };
 
-  return [jira, git, docs, ado, azure, entra];
+  return [jira, git, docs, openapi, ado, azure, entra];
 }

@@ -4,6 +4,7 @@
 //   edge  doc -> work item `documents` (a ticket key written in the text)
 // Read-only. A secret file (.env, keys, certificates) is never read. Secret-looking text is reported as an open item and stored as is (scanning is advisory).
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import { HISTORY_VERSION, MAX_ROW_BYTES } from '../../history/kinds.ts';
 import type { HistoryRowDraft, HistorySink, OpenItemDraft, PutResult, Source, SourceContext, SourceRun, SourceUnit } from '../port.ts';
 import { planClones, readBlobs, readRefs, readTree } from '../git/access.ts';
@@ -13,7 +14,7 @@ import type { GitExec } from '../git/exec.ts';
 import { isoOf, ticketKeys } from '../git/parse.ts';
 import { repoIdentity } from '../git/remote.ts';
 import type { Watermarks } from '../git/watermark.ts';
-import { baseName } from '../git/paths.ts';
+import { baseName, hasControl, isSecretFile } from '../git/paths.ts';
 import { capBytes } from '../git/source.ts';
 import { docFacts, docKindOf, isDocPath, secretHints } from './classify.ts';
 import type { DocKind } from './classify.ts';
@@ -31,9 +32,13 @@ export interface DocsSourceOptions extends CloneOptions {
   textKinds?: readonly DocKind[];
   /** Read the last change of each document from the log (default true; the log walks the history of the markdown files). */
   lastModified?: boolean;
+  /** Absolute paths of extra files outside any clone (a checklist, an exported page): read from disk as one unit `local/files`. Regular files only; a symlink, a secret file or a file over 4 MiB gets no text. */
+  files?: readonly string[];
 }
 
 const SOURCE = 'docs';
+export const FILES_UNIT = 'local/files';
+const TEXT_FILE = /\.(md|mdx|markdown|txt)$/i;
 const MAX_READ = 4 * 1024 * 1024; // a document over this size gets a row without text
 const CHUNK_FILES = 300, CHUNK_BYTES = 32 * 1024 * 1024;
 const cmp = (a: string, b: string): number => (a < b ? -1 : 1); // only ever called on unique keys (tree paths, map keys)
@@ -51,10 +56,55 @@ export function createDocsSource(o: DocsSourceOptions): Source & { duplicates():
     byId.clear();
     for (const r of p.repos) byId.set(r.identity.id, r);
     dups = p.duplicates;
-    return p.repos.map((r) => ({ id: r.identity.id, label: r.identity.name }));
+    const units = p.repos.map((r) => ({ id: r.identity.id, label: r.identity.name }));
+    return o.files?.length ? [...units, { id: FILES_UNIT, label: 'extra files' }] : units;
+  }
+
+  /** The `local/files` unit: each configured file read from disk, one doc row each (id `local/files:<absolute path>`), ticket keys as `documents` edges. */
+  async function loadFiles(sink: HistorySink, ctx: SourceContext): Promise<SourceRun> {
+    const seen = ctx.now().toISOString(), run: SourceRun = { source: SOURCE, unit: FILES_UNIT, fetched: 0, written: { added: 0, changed: 0, same: 0 }, excluded: [], openItems: [], errors: [] };
+    const rows: HistoryRowDraft[] = [], edges = new Map<string, HistoryRowDraft>();
+    for (const file of [...new Set(o.files ?? [])].sort(cmp)) {
+      const id = `${FILES_UNIT}:${file}`;
+      let st: fs.Stats;
+      try { st = fs.lstatSync(file); } catch { run.openItems.push({ class: 'gap', subject: id, text: 'The file does not exist or cannot be read.', needs: 'a correct path in sources.docs.files' }); run.excluded.push(id); continue; }
+      if (!st.isFile()) { run.openItems.push({ class: 'gap', subject: id, text: 'Not a regular file (a link or a folder is not read).' }); run.excluded.push(id); continue; }
+      if (!TEXT_FILE.test(file) || isSecretFile(file) || hasControl(file)) { run.openItems.push({ class: 'gap', subject: id, text: 'Not a text document (.md, .mdx, .markdown, .txt), or a secret file.' }); run.excluded.push(id); continue; }
+      const src = { system: SOURCE, tenant: 'local', native_id: file };
+      const row: HistoryRowDraft = { v: HISTORY_VERSION, kind: 'doc', id, src, repo: FILES_UNIT, path: file, doc_kind: docKindOf(file), size: st.size, last_modified: st.mtime.toISOString() };
+      const x: Record<string, unknown> = {};
+      if (st.size > MAX_READ) { run.openItems.push({ class: 'limit', subject: id, text: `The file is ${st.size} bytes, over ${MAX_READ}; its text was not read.` }); x['docs.truncated'] = true; row.title = baseName(file); }
+      else {
+        const full = fs.readFileSync(file, 'utf8'), f = docFacts(full), keys = ticketKeys(full, { projects }, 50);
+        row.title = f.title ?? baseName(file).replace(/\.(md|mdx|markdown|txt)$/i, '');
+        row.headings = f.headings;
+        if (keys.length) row.refs = { work_items: keys.map((k) => `${tracker}:${k}`) };
+        row.h_content = `sha256:${createHash('sha256').update(full).digest('hex')}`;
+        let cap = maxText, t = capBytes(full, cap);
+        row.text = t.text;
+        while (Buffer.byteLength(JSON.stringify(row)) > MAX_ROW_BYTES && cap > 1024) { cap = Math.floor(cap / 2); t = capBytes(full, cap); row.text = t.text; }
+        if (t.cut) x['docs.truncated'] = true;
+        const hints = secretHints(full);
+        if (hints.length) { x['docs.secret_hints'] = hints; run.openItems.push({ class: 'unverified', subject: id, text: `The text matches ${hints.join(', ')}. It is stored as written (scanning is advisory).`, needs: 'a person to check the file and rotate the value if it is real' }); }
+        for (const k of keys) { const eid = `documents|${id}|${tracker}:${k}`; edges.set(eid, { v: HISTORY_VERSION, kind: 'edge', id: eid, src, type: 'documents', from: id, to: `${tracker}:${k}`, evidence: [{ kind: 'doc_text', ref: file, weight: 1 }], confidence: 'deterministic', confidence_history: [] }); }
+      }
+      if (Object.keys(x).length) row.x = x;
+      rows.push(row);
+    }
+    run.fetched = rows.length; run.expected = o.files?.length ? new Set(o.files).size : 0;
+    for (const [kind, list] of [['doc', rows], ['edge', [...edges.values()].sort((a, b) => cmp(a.id, b.id))]] as const) {
+      if (!list.length) continue;
+      const r: PutResult = await sink.put(kind, [...list], { seen, source: SOURCE, unit: FILES_UNIT, complete: false });
+      run.written.added += r.added; run.written.changed += r.changed; run.written.same += r.same;
+    }
+    const keep = new Set(rows.map((r) => r.id)), keepE = new Set(edges.keys());
+    const gone = async (kind: string, prefix: string, k: ReadonlySet<string>): Promise<void> => { const missing = (await sink.existingIds(kind, prefix)).filter((i) => !k.has(i)); if (missing.length) await sink.markGone(kind, missing, seen); };
+    await gone('doc', `${FILES_UNIT}:`, keep); await gone('edge', `documents|${FILES_UNIT}:`, keepE);
+    return run;
   }
 
   async function load(unit: SourceUnit, sink: HistorySink, ctx: SourceContext): Promise<SourceRun> {
+    if (unit.id === FILES_UNIT) return loadFiles(sink, ctx);
     const repo = byId.get(unit.id);
     if (!repo) throw new Error(`docs source: unit ${unit.id} is not in the plan`);
     const { dir, identity } = repo, repoId = identity.id, seen = ctx.now().toISOString();

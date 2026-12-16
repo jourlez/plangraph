@@ -22,6 +22,8 @@ before(() => {
   writeFormat(dir, { format_version: FORMAT_VERSION, min_reader: FORMAT_VERSION, storage: 'entity' });
   writeHistoryRows(dir, 'work_item', [wi('X-1', 'Excerpt ticket')] as never, { seen: SEEN });
   writeHistoryRows(dir, 'work_item_detail', [draft('work_item_detail', { id: 'jira:X-1', description: 'short description', comments: [{ id: '7', created: '2026-03-04T00:00:00.000Z', body: LONG }], changelog: [] })] as never, { seen: SEEN });
+  const RP = 'azure-devops/acme/p/alpha', SHA = 'a'.repeat(40);
+  writeHistoryRows(dir, 'commit_ref', [draft('commit_ref', { id: `${RP}@${SHA}`, repo: RP, sha: SHA, date: '2026-03-01T00:00:00.000Z', subject: 'touch files', work_items: ['jira:X-1'], paths: ['src/orders/OrderService.cs', 'src/orders/OrderRepo.cs', 'docs/readme.md'] })] as never, { seen: SEEN });
   buildIndex({ dir });
 });
 async function run(...argv: string[]): Promise<{ code: number; text: string; data: Record<string, unknown> }> {
@@ -51,4 +53,12 @@ test('ticket: the plain form cuts a long comment, -v prints it up to 2,000 chara
   assert.equal(plain.text.includes('END-MARK'), false);
   const long = await run('ticket', 'X-1', '-v');
   assert.ok(long.text.includes('END-MARK'));
+});
+test('find: a changed path returns the commits that touched it, with the matching paths', async () => {
+  const r = await run('find', 'orders/Order', '--json');
+  const hit = (r.data.hits as Array<{ kind: string; where: string[]; excerpts?: Record<string, string> }>).find((h) => h.kind === 'commit_ref');
+  assert.deepEqual(hit?.where, ['paths']);
+  assert.equal(hit?.excerpts?.paths, 'src/orders/OrderService.cs src/orders/OrderRepo.cs');
+  const none = await run('find', 'no/such/path.cs');
+  assert.equal(none.code, 1);
 });

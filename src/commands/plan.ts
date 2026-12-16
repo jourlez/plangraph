@@ -442,6 +442,7 @@ async function doctor(ctx: Ctx, args: Args<{ fix?: boolean; alias?: string; cons
   const uv = spawnSync('uv', ['--version'], { encoding: 'utf8', timeout: 10000 });
   out(`solver runtime: ${uv.status === 0 ? 'uv found (plangraph-solve-run will use it)' : 'uv not found (plangraph-solve-run falls back to a python3.10-3.14 venv)'}`);
   doctorJira(ctx);
+  await doctorCodeIntel(ctx);
   for (const p of trustProblems(ctx.env || {})) out(`warning: trust source ignored: ${oneLine(p, 400)}`); // the personal trust file and the organisation allowlist (info only: paths and entry numbers, never content)
   await doctorGraph(ctx);
   await doctorWarnings(ctx);
@@ -462,6 +463,23 @@ async function doctorGraph(ctx: Ctx): Promise<void> {
   if (r.files.ext) out(`ext ignored ${r.files.ext}`);
   const cfg = ctx.config();
   listMore(out, r.files.capacity.filter((c) => c.sp > capOf(cfg, c.person)).map((c) => `warning: capacity.jsonl: ${oneLine(c.person, 60)} sprint ${c.sprint} has ${c.sp} sp, above the configured cap of ${capOf(cfg, c.person)}: a row only lowers a cap, so it changes nothing`), 5, (l) => l);
+}
+// Code intelligence, info only (never changes the exit code; no process, no network): for the languages the ingested repositories hold, says whether the language
+// server binary the Claude Code plugin needs is on PATH, and which plugin to install when it is not (lib/code-intel.ts). Nothing is printed without ingested repositories.
+async function doctorCodeIntel(ctx: Ctx): Promise<void> {
+  const out = ctx.io.out;
+  let langs: Record<string, number>[] = [];
+  try {
+    const { tableOf } = await import('../../lib/history/query-core.ts'), db = ctx.db();
+    langs = (db.all(`SELECT json FROM ${tableOf('repo')} WHERE gone IS NULL`) as Array<{ json: unknown }>).map((r) => { try { const j = JSON.parse(String(r.json)) as { languages?: unknown }; return typeof j.languages === 'object' && j.languages !== null ? (j.languages as Record<string, number>) : {}; } catch { return {}; } });
+  } catch { return; } // no index or no history tier: nothing to say
+  if (!langs.length) return;
+  const { langNeeds } = await import('../../lib/code-intel.ts'), dirs = String((ctx.env || {}).PATH ?? '').split(path.delimiter).filter(Boolean);
+  const onPath = (bin: string): boolean => dirs.some((d) => { try { fs.accessSync(path.join(d, bin), fs.constants.X_OK); return true; } catch { return false; } });
+  const needs = langNeeds(langs);
+  if (!needs.length) return;
+  out('code intelligence: language servers for the code in the ingested repositories (the Claude Code LSP tool needs the plugin and the binary)');
+  for (const n of needs.slice(0, 8)) out(`  ${n.server.language}: ${n.files} files; ${n.server.binary} ${onPath(n.server.binary) ? 'found on PATH' : `not found on PATH; install it, then /plugin install ${n.server.plugin}@claude-plugins-official`}`);
 }
 // Jira status line, info only (never changes the exit code, no network, no process, no secret read or printed): says whether `plangraph ingest jira pull`
 // is set up, so nobody has to guess. The Atlassian connector (MCP) is separate: `plangraph` never uses it, `plangraph setup doctor --integrations` cannot see it.

@@ -73,6 +73,7 @@ export const SAMPLES: Readonly<Record<string, Row>> = {
   project: { v: 1, kind: 'project', id: 'jira:ST', src: src('jira', 'ST'), key: 'ST', name: 'Acme Platform', lead: 'person:jane-doe', issue_types: ['Story', 'Bug'] },
   workflow: { v: 1, kind: 'workflow', id: 'jira:wf1', src: src('jira', 'wf1'), name: 'Default', statuses: [{ name: 'To Do' }, { name: 'Done', category: 'done' }], transitions: [{ name: 'Start', from: ['To Do'], to: 'Done' }] },
   field: { v: 1, kind: 'field', id: 'jira:customfield_10020', src: src('jira', 'customfield_10020'), name: 'Sprint', type: 'array', custom: true },
+  api_operation: { v: 1, kind: 'api_operation', id: 'local/specs:/s/orders.json#GET /api/orders/{id}', src: src('openapi', 'GET /api/orders/{id}'), spec: 'local/specs:/s/orders.json', method: 'GET', path: '/api/orders/{id}', operation_id: 'getOrder', summary: 'Get one order', tags: ['orders'], deprecated: false, spec_title: 'Orders', spec_version: '2.3', servers: ['https://api.acme.test'] },
 };
 if (Object.keys(SAMPLES).length !== KIND_NAMES.length) throw new Error('SAMPLES must have one draft per kind');
 
