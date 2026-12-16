@@ -28,7 +28,7 @@ export const GRAPH_RESOURCE = 'https://graph.microsoft.com/';
 /** The hosts this module talks to, each with the one resource its token is asked for. Nothing else is ever contacted. */
 export const AZ_HOSTS: Readonly<Record<string, string>> = Object.freeze({ 'dev.azure.com': ADO_RESOURCE, 'management.azure.com': ARM_RESOURCE, 'graph.microsoft.com': GRAPH_RESOURCE });
 
-export type AzErrorCode = 'read_only' | 'bad_url' | 'bad_host' | 'secret_path' | 'out_of_scope' | 'not_trusted' | 'no_token' | 'redirect' | 'rate_limited' | 'rate_limit_wait' | 'too_large' | 'network' | 'auth' | 'forbidden' | 'not_found' | 'bad_request' | 'http' | 'bad_json' | 'bad_page';
+export type AzErrorCode = 'read_only' | 'bad_url' | 'bad_host' | 'secret_path' | 'out_of_scope' | 'not_trusted' | 'no_token' | 'redirect' | 'rate_limited' | 'rate_limit_wait' | 'too_large' | 'network' | 'auth' | 'forbidden' | 'not_found' | 'bad_request' | 'http' | 'bad_json' | 'bad_page' | 'gone';
 /** The one error type of this module; its message is redacted when it is built, so a token cannot reach it. */
 export class AzError extends Error {
   declare readonly code: AzErrorCode;
@@ -133,12 +133,14 @@ function parseUrl(url: unknown): Parsed {
 }
 
 // ---------------------------------------------------------------- the client
-export interface AzReply { status: number; headers: Readonly<Record<string, string>>; json: unknown }
-export interface AzGetOptions { /** an `Accept` value */ accept?: string; /** an `If-None-Match` value (a 304 answer has `json: undefined`) */ ifNoneMatch?: string; /** `eventual`: the Graph `ConsistencyLevel` header that `$count` and some `$expand` queries need; only for graph.microsoft.com */ consistencyLevel?: 'eventual' }
+export interface AzReply { status: number; headers: Readonly<Record<string, string>>; json: unknown; /** the raw bytes of a `download` answer */ body?: Buffer }
+export interface AzGetOptions { /** an `Accept` value */ accept?: string; /** an `If-None-Match` value (a 304 answer has `json: undefined`) */ ifNoneMatch?: string; /** `eventual`: the Graph `ConsistencyLevel` header that `$count` and some `$expand` queries need; only for graph.microsoft.com */ consistencyLevel?: 'eventual'; /** read the answer as bytes (at most `maxBytes`); a redirect to a file host on the SharePoint allowlist is followed once, WITHOUT the Authorization header */ download?: { maxBytes: number } }
 export interface AzClient {
   /** Any method: only GET is allowed, anything else is a `read_only` error before a token is asked for. */
   request(method: string, url: string, opts?: AzGetOptions): Promise<AzReply>;
   get(url: string, opts?: AzGetOptions): Promise<AzReply>;
+  /** The bytes of a file (Graph `/content`): see AzGetOptions.download. */
+  download?(url: string, maxBytes: number): Promise<AzReply>;
 }
 export interface AzClientOptions {
   tokens: AzTokenSource;
@@ -149,6 +151,7 @@ export interface AzClientOptions {
   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
   sleep?: (ms: number) => Promise<void>;
   random?: () => number;
+  /** treat a 503 like a 429 (SharePoint throttles with either, both with Retry-After) */ retryUnavailable?: boolean;
   maxRetries?: number; backoffMs?: number; maxSleepSeconds?: number; timeoutMs?: number; maxBodyBytes?: number;
 }
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
@@ -168,8 +171,29 @@ async function readBody(res: Response, max: number, where: string): Promise<stri
   return Buffer.concat(chunks).toString('utf8');
 }
 
+async function readBytes(res: Response, max: number, where: string): Promise<Buffer> {
+  if (!res.body || typeof res.body.getReader !== 'function') { const b = Buffer.from(await res.arrayBuffer()); if (b.length > max) throw new AzError('too_large', `the answer on ${where} is over ${max} bytes`); return b; }
+  const reader = res.body.getReader(), chunks: Uint8Array[] = []; let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) { try { await reader.cancel(); } catch { /* ignore */ } throw new AzError('too_large', `the answer on ${where} is over ${max} bytes`); }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+// Where the pre-authenticated download URL of a Graph `/content` answer may point: SharePoint and OneDrive file hosts only, https, no user name, no port.
+const DOWNLOAD_HOST = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:sharepoint\.(?:com|us|cn|de)|sharepoint-df\.com|1drv\.com|microsoftpersonalcontent\.com)$/;
+function downloadTarget(location: string | null): string {
+  let u: URL;
+  try { u = new URL(location ?? ''); } catch { throw new AzError('redirect', 'redirect refused: the download address is not a URL'); }
+  if (u.protocol !== 'https:' || u.username !== '' || u.password !== '' || u.port !== '' || location === null || location.length > MAX_URL || !DOWNLOAD_HOST.test(u.hostname.toLowerCase())) throw new AzError('redirect', `redirect refused: ${oneLine(redact(u.hostname), 60)} is not a SharePoint or OneDrive file host`);
+  return u.href;
+}
+
 /** The read-only client. Tokens come only from `tokens`; the Authorization header is built here and never leaves this function. */
-export function makeAzClient({ tokens, tenant, scope, fetchImpl, sleep, random, maxRetries = 4, backoffMs = 1000, maxSleepSeconds = 120, timeoutMs = 30_000, maxBodyBytes = MAX_BODY_BYTES }: AzClientOptions): AzClient {
+export function makeAzClient({ tokens, tenant, scope, fetchImpl, sleep, random, retryUnavailable = false, maxRetries = 4, backoffMs = 1000, maxSleepSeconds = 120, timeoutMs = 30_000, maxBodyBytes = MAX_BODY_BYTES }: AzClientOptions): AzClient {
   if (tenant !== undefined && !GUID_RE.test(tenant)) throw new AzError('bad_url', 'azure: the tenant must be a GUID');
   const tn = tenant?.toLowerCase();
   const fetchFn = fetchImpl ?? ((u: string, i: RequestInit) => globalThis.fetch(u, i)), sleepFn = sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))), rnd = random ?? Math.random;
@@ -190,13 +214,23 @@ export function makeAzClient({ tokens, tenant, scope, fetchImpl, sleep, random, 
         res = await fetchFn(u.href, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(timeoutMs), headers: { Authorization: `Bearer ${token}`, Accept: opts.accept ?? 'application/json', ...(opts.ifNoneMatch !== undefined ? { 'If-None-Match': opts.ifNoneMatch } : {}), ...(opts.consistencyLevel !== undefined ? { ConsistencyLevel: opts.consistencyLevel } : {}) } });
       } catch (e) { throw new AzError('network', `network error on GET ${shown}: ${(e as Error)?.name === 'TimeoutError' ? 'timeout' : oneLine(redact((e as Error)?.message), 120)}`); }
       const drain = async (): Promise<void> => { try { await res.body?.cancel(); } catch { /* ignore */ } };
+      if (opts.download !== undefined && [301, 302, 303, 307, 308].includes(res.status)) { // a Graph /content answer: follow once to a file host, never with the token
+        const to = downloadTarget(res.headers.get('location'));
+        await drain();
+        let file: Response;
+        try { file = await fetchFn(to, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(timeoutMs), headers: { Accept: '*/*' } }); }
+        catch (e) { throw new AzError('network', `network error on the download of GET ${shown}: ${(e as Error)?.name === 'TimeoutError' ? 'timeout' : oneLine(redact((e as Error)?.message), 120)}`); }
+        if (!file.ok) { try { await file.body?.cancel(); } catch { /* ignore */ } throw new AzError(file.status === 403 ? 'forbidden' : file.status === 404 ? 'not_found' : 'http', `the file host answered ${file.status} on the download of GET ${shown}`, file.status); }
+        const body = await readBytes(file, opts.download.maxBytes, `the download of GET ${shown}`).catch((e) => { if (e instanceof AzError) throw e; throw new AzError('network', `network error reading the download of GET ${shown}`); });
+        return { status: file.status, headers: {}, json: undefined, body };
+      }
       if ((res.status >= 300 && res.status < 400 && res.status !== 304) || res.type === 'opaqueredirect') { await drain(); throw new AzError('redirect', `redirect refused on GET ${shown} (status ${res.status}); the token is never forwarded`, res.status); }
       if (res.status === 401 && !refreshed) { await drain(); refreshed = true; tokens.forget(tn, resource); continue; } // the token expired: one fresh one
-      if (res.status === 429) {
+      if (res.status === 429 || (res.status === 503 && retryUnavailable)) {
         await drain();
         const ra = Number(res.headers.get('retry-after')), raOk = res.headers.get('retry-after') !== null && Number.isFinite(ra) && ra >= 0;
-        if (raOk && ra > maxSleepSeconds) throw new AzError('rate_limit_wait', `rate limited, Retry-After ${ra}s exceeds the ${maxSleepSeconds}s limit; stopping`, 429);
-        if (attempt >= maxRetries) throw new AzError('rate_limited', `rate limited after ${maxRetries} retries`, 429);
+        if (raOk && ra > maxSleepSeconds) throw new AzError('rate_limit_wait', `rate limited, Retry-After ${ra}s exceeds the ${maxSleepSeconds}s limit; stopping`, res.status);
+        if (attempt >= maxRetries) throw new AzError('rate_limited', `rate limited after ${maxRetries} retries`, res.status);
         await sleepFn(Math.round(Math.max(raOk ? ra * 1000 : 0, backoffMs * 2 ** attempt * (0.7 + 0.6 * rnd())))); // Retry-After is a minimum
         continue;
       }
@@ -208,9 +242,10 @@ export function makeAzClient({ tokens, tenant, scope, fetchImpl, sleep, random, 
         if (res.status === 400 || res.status === 403 || res.status === 404) { // the message of the error body is untrusted: one line, capped, redacted
           try { const j = JSON.parse(await readBody(res, 64 * 1024, shown)) as { message?: unknown; error?: { message?: unknown } }; const m = j.error?.message ?? j.message; if (typeof m === 'string') extra = `: ${oneLine(redact(m), 200)}`; } catch { /* no detail */ }
         } else await drain();
-        const code = ({ 400: 'bad_request', 401: 'auth', 403: 'forbidden', 404: 'not_found' } as Record<number, AzErrorCode>)[res.status] ?? 'http';
+        const code = ({ 400: 'bad_request', 401: 'auth', 403: 'forbidden', 404: 'not_found', 410: 'gone' } as Record<number, AzErrorCode>)[res.status] ?? 'http';
         throw new AzError(code, `the service answered ${res.status} on GET ${shown}${extra}`, res.status);
       }
+      if (opts.download !== undefined) { const body = await readBytes(res, opts.download.maxBytes, `GET ${shown}`).catch((e) => { if (e instanceof AzError) throw e; throw new AzError('network', `network error reading the answer to GET ${shown}`); }); return { status: res.status, headers, json: undefined, body }; }
       const text = await readBody(res, maxBodyBytes, `GET ${shown}`).catch((e) => {
         if (e instanceof AzError) throw e;
         throw new AzError('network', `network error reading the answer to GET ${shown}: ${(e as Error)?.name === 'TimeoutError' ? 'timeout' : oneLine(redact((e as Error)?.message), 120)}`);
@@ -219,7 +254,7 @@ export function makeAzClient({ tokens, tenant, scope, fetchImpl, sleep, random, 
       try { return { status: res.status, headers, json: JSON.parse(text) as unknown }; } catch { throw new AzError('bad_json', `the service answered ${res.status} with a non-JSON body on GET ${shown}`); }
     }
   }
-  return Object.freeze({ request, get: (url: string, opts?: AzGetOptions) => request('GET', url, opts) });
+  return Object.freeze({ request, get: (url: string, opts?: AzGetOptions) => request('GET', url, opts), download: (url: string, maxBytes: number) => request('GET', url, { download: { maxBytes } }) });
 }
 
 // ---------------------------------------------------------------- bound to one trusted target
@@ -234,16 +269,16 @@ const lc = (s: string): string => s.toLowerCase();
  */
 export function azRunner(proof: SiteProof | null, deps: AzDeps): AzClient {
   const t = isSiteProof(proof) ? proof.target : '', i = t.indexOf(':'), sys = t.slice(0, i), name = t.slice(i + 1);
-  const known = i > 0 && (sys === 'ado' || sys === 'azure' || sys === 'entra');
-  const refuse = (): never => { throw new AzError('not_trusted', 'the target is not trusted (plangraph setup trust ado:ORG, azure:SUBSCRIPTION or entra:TENANT)'); };
-  if (!known) return Object.freeze({ request: async () => refuse(), get: async () => refuse() });
+  const known = i > 0 && (sys === 'ado' || sys === 'azure' || sys === 'entra' || sys === 'sharepoint');
+  const refuse = (): never => { throw new AzError('not_trusted', 'the target is not trusted (plangraph setup trust ado:ORG, azure:SUBSCRIPTION, entra:TENANT or sharepoint:TENANT)'); };
+  if (!known) return Object.freeze({ request: async () => refuse(), get: async () => refuse(), download: async () => refuse() });
   const scope = (host: string, path: string): string | null => {
     if (sys === 'ado') return host === 'dev.azure.com' && lc(path.split('/')[1] as string) === lc(name) ? null : 'the request is not for the trusted Azure DevOps organization';
     if (sys === 'azure') return host === 'management.azure.com' && (lc(path) === `/subscriptions/${lc(name)}` || lc(path).startsWith(`/subscriptions/${lc(name)}/`)) ? null : 'the request is not for the trusted subscription';
     return host === 'graph.microsoft.com' ? null : 'the request is not for Microsoft Graph';
   };
-  const tenant = sys === 'entra' ? name : deps.tenant;
-  return makeAzClient({ tokens: azTokenSource(deps.exec, deps.env ?? {}, deps.now), tenant, scope, ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}), ...(deps.sleep ? { sleep: deps.sleep } : {}), ...(deps.random ? { random: deps.random } : {}) });
+  const tenant = sys === 'entra' || sys === 'sharepoint' ? name : deps.tenant;
+  return makeAzClient({ tokens: azTokenSource(deps.exec, deps.env ?? {}, deps.now), tenant, scope, ...(sys === 'sharepoint' ? { retryUnavailable: true } : {}), ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}), ...(deps.sleep ? { sleep: deps.sleep } : {}), ...(deps.random ? { random: deps.random } : {}) });
 }
 
 // ---------------------------------------------------------------- paging

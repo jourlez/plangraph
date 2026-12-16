@@ -52,6 +52,7 @@ const SHAPE: Record<string, string> = {
   ado: 'connect ado needs --org ORG (the Azure DevOps organization name: letters, digits and hyphens, at most 50)',
   azure: 'connect azure needs --subscription GUID (the subscription id)',
   entra: 'connect entra needs --tenant GUID (the directory id)',
+  sharepoint: 'connect sharepoint needs --tenant GUID (the directory id)',
 };
 
 /** The text of a file as it is now (null when there is none), read without following a symlink: what a rollback puts back. */
@@ -177,7 +178,7 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
   }
   ctx.io.out(plan ? `connected ${s.target} as alias ${plan.alias} for the repository ${oneLine(ctx.root, 200)}` : `connected ${s.target}`);
   for (const l of said) ctx.io.out(l);
-  if (kind === 'ado' || kind === 'azure' || kind === 'entra') ctx.io.out(`${kind} has no registry entry and no credential: ingest reads it with your own Azure CLI sign-in (az login), read-only, and keeps the access token in memory only (docs/AZURE.md)`);
+  if (kind === 'ado' || kind === 'azure' || kind === 'entra' || kind === 'sharepoint') ctx.io.out(`${kind} has no registry entry and no credential: ingest reads it with your own Azure CLI sign-in (az login), read-only, and keeps the access token in memory only (docs/AZURE.md)`);
   if (kind === 'confluence') ctx.io.out('confluence has no registry entry: ingest fetch reads fetch.confluence.space in config.json and the tenant of your jira alias');
   if (hardenApplied(ctx) === false) ctx.io.out('note: run plangraph setup harden --apply: the consent hook cannot stop every way to write the trust file; the sandbox rule can');
   return 0;
@@ -187,6 +188,6 @@ export const commands: CommandMap = {
   'setup connect': {
     run: connectCmd as never, positionals: [1, 1], writes: 'file', guard: 'soft',
     options: Object.fromEntries(OPTION_NAMES.map((k) => [k, { type: 'string', multiple: true }])),
-    summary: 'jira --host H (--jql QUERY | --jql-file FILE) --alias NAME [--email-env E --token-env T] | github --repo OWNER/NAME | confluence --host H --space ID | ado --org ORG | azure --subscription GUID | entra --tenant GUID (these three read with your own az login: no credential option): trust the site, write the alias (host, query, credential NAMES) to your own registry, approve it for this repository and leave only "tenant" (and the reconcile settings) in config.json; one consent, all or nothing',
+    summary: 'jira --host H (--jql QUERY | --jql-file FILE) --alias NAME [--email-env E --token-env T] | github --repo OWNER/NAME | confluence --host H --space ID | ado --org ORG | azure --subscription GUID | entra --tenant GUID | sharepoint --tenant GUID (these four read with your own az login: no credential option): trust the site, write the alias (host, query, credential NAMES) to your own registry, approve it for this repository and leave only "tenant" (and the reconcile settings) in config.json; one consent, all or nothing',
   },
 };

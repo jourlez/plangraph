@@ -12,6 +12,8 @@ import { DEFAULT_KEYS, adoSource } from './ado/index.ts';
 import type { AdoRun, KeyRules } from './ado/index.ts';
 import { azureSource } from './azure/index.ts';
 import { entraSource } from './entra/source.ts';
+import { sharepointSource } from './sharepoint/source.ts';
+import type { SharepointRun } from './sharepoint/source.ts';
 import { createGitSource } from './git/source.ts';
 import type { GitExec, GitSource, GitSourceOptions } from './git/index.ts';
 import { discoverClones } from './git/access.ts';
@@ -52,7 +54,7 @@ export interface BuildInput {
 const unconfigured = (what: string): Skipped => ({ skipped: `not configured: add ${what} to config.json`, kind: 'unconfigured' });
 const connectLine = (target: string): string => {
   const i = target.indexOf(':'), sys = target.slice(0, i), name = target.slice(i + 1);
-  return sys === 'ado' ? `plangraph setup connect ado --org ${name}` : sys === 'azure' ? `plangraph setup connect azure --subscription ${name}` : `plangraph setup connect entra --tenant ${name}`;
+  return sys === 'ado' ? `plangraph setup connect ado --org ${name}` : sys === 'azure' ? `plangraph setup connect azure --subscription ${name}` : `plangraph setup connect ${sys === 'sharepoint' ? 'sharepoint' : 'entra'} --tenant ${name}`;
 };
 const lowerWin = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p);
 export const inside = (child: string, parent: string): boolean => { const c = lowerWin(path.resolve(child)), p = lowerWin(path.resolve(parent)); return c === p || c.startsWith(p.endsWith(path.sep) ? p : p + path.sep); };
@@ -135,8 +137,8 @@ export function buildSteps(i: BuildInput): Step[] {
   };
 
   // Steps of the sources still to be written: not configured until their owner replaces the body (see docs/research/2026-12-16-enterprise-roadmap.md).
-  const pending = (id: 'catalog' | 'symbols' | 'confluence' | 'sharepoint'): Step => ({ id, async prepare(): Promise<Prepared | Skipped> { return unconfigured(`sources.${id}`); } });
-  const catalog = pending('catalog'), symbols = pending('symbols'), confluence = pending('confluence'), sharepoint = pending('sharepoint');
+  const pending = (id: 'catalog' | 'symbols' | 'confluence'): Step => ({ id, async prepare(): Promise<Prepared | Skipped> { return unconfigured(`sources.${id}`); } });
+  const catalog = pending('catalog'), symbols = pending('symbols'), confluence = pending('confluence');
 
   const docs: Step = {
     id: 'docs',
@@ -202,6 +204,26 @@ export function buildSteps(i: BuildInput): Step[] {
       const repos = await i.repoIds();
       const source = entraSource({ tenants, client: (tenant) => deps.az(t.proofs.get(`entra:${tenant.toLowerCase()}`) as SiteProof), repoHints: { repos } });
       return { id: 'entra', source, isDelta: () => false, refusals: t.refusals };
+    },
+  };
+
+  const sharepoint: Step = {
+    id: 'sharepoint',
+    async prepare(): Promise<Prepared | Skipped> {
+      const p = s.sharepoint;
+      if (p === undefined) return unconfigured('sources.sharepoint');
+      const target = `sharepoint:${p.tenant}`, t = trusted(deps, [target]), proof = t.proofs.get(target);
+      if (proof === undefined) return { skipped: `the tenant ${oneLine(p.tenant, 60)} is not trusted for SharePoint on this machine`, kind: 'refused', lines: [connectLine(target)] };
+      const source = sharepointSource({
+        tenant: p.tenant, sites: p.sites, client: deps.az(proof), full, watermark: (key) => marks.peek(key),
+        ...(p.maxFiles !== undefined ? { maxFiles: p.maxFiles } : {}), ...(p.maxTextBytes !== undefined ? { maxTextBytes: p.maxTextBytes } : {}),
+        ...(s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}), ...(keys !== undefined ? { projects: keys } : {}),
+      });
+      return {
+        id: 'sharepoint', source,
+        isDelta: (_unit, run) => (run as SharepointRun | null)?.mode === 'delta',
+        after: (_unit, run) => { for (const [k, v] of Object.entries((run as SharepointRun).watermarks)) marks.set(k, v); },
+      };
     },
   };
 

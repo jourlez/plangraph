@@ -6,6 +6,7 @@ import type { EnvRule } from './azure/env.ts';
 import type { IdentityConfig, IdentityOverrides } from '../insight/identity.ts';
 import type { EntraTenant } from './entra/index.ts';
 import { DEFAULT_CAPS } from './ado/index.ts';
+import { parseSite } from './sharepoint/site.ts';
 import type { Caps } from './ado/index.ts';
 
 export const SOURCE_IDS = ['jira', 'git', 'docs', 'openapi', 'catalog', 'symbols', 'confluence', 'sharepoint', 'ado', 'azure', 'entra'] as const;
@@ -17,7 +18,7 @@ interface DocsSettings { roots?: string[]; files?: string[]; maxDocs?: number; m
 interface CatalogSettings { [k: string]: never }
 interface SymbolsSettings { [k: string]: never }
 interface ConfluenceSettings { [k: string]: never }
-interface SharepointSettings { [k: string]: never }
+interface SharepointSettings { tenant: string; sites: string[]; maxFiles?: number; maxTextBytes?: number }
 interface OpenapiSettings { specs: string[]; roots?: string[]; scanClients?: boolean; maxScanFiles?: number }
 interface AdoSettings { org: string; projects?: string[]; branchStats?: boolean; definitions?: boolean; caps?: Partial<Caps>; keys?: { pattern?: string; tracker?: string; ignore?: string[] } }
 interface AzureSettings { subscriptions: string[]; envRules?: EnvRule[]; concurrency?: number }
@@ -117,7 +118,19 @@ function parseGit(r: Reader, v: unknown): GitSettings | undefined {
 const parseCatalog = (r: Reader, v: unknown): CatalogSettings | undefined => (r.obj(v, 'sources.catalog', []) === undefined ? undefined : {});
 const parseSymbols = (r: Reader, v: unknown): SymbolsSettings | undefined => (r.obj(v, 'sources.symbols', []) === undefined ? undefined : {});
 const parseConfluence = (r: Reader, v: unknown): ConfluenceSettings | undefined => (r.obj(v, 'sources.confluence', []) === undefined ? undefined : {});
-const parseSharepoint = (r: Reader, v: unknown): SharepointSettings | undefined => (r.obj(v, 'sources.sharepoint', []) === undefined ? undefined : {});
+function parseSharepoint(r: Reader, v: unknown): SharepointSettings | undefined {
+  const o = r.obj(v, 'sources.sharepoint', ['tenant', 'sites', 'caps']);
+  if (o === undefined) return undefined;
+  const tenant = r.str(o.tenant, 'sources.sharepoint.tenant', (s) => GUID.test(s), 'is required: the tenant (directory) id, a GUID');
+  const sites = names(r, o.sites, 'sources.sharepoint.sites', (s) => parseSite(s) !== null, 'must be a SharePoint site address such as https://acme.sharepoint.com/sites/engineering');
+  if (sites === undefined || sites.length === 0) { if (o.sites === undefined || (Array.isArray(o.sites) && o.sites.length === 0)) r.bad('sources.sharepoint.sites', 'is required: a list of site addresses'); return undefined; }
+  if (tenant === undefined) return undefined;
+  if (new Set(sites).size !== sites.length) r.bad('sources.sharepoint.sites', 'names a site twice');
+  const out: SharepointSettings = { tenant: tenant.toLowerCase(), sites };
+  const c = r.obj(o.caps, 'sources.sharepoint.caps', ['max_files', 'max_text_bytes']);
+  if (c !== undefined) { set(out, 'maxFiles', r.int(c.max_files, 'sources.sharepoint.caps.max_files', 1, 1_000_000)); set(out, 'maxTextBytes', r.int(c.max_text_bytes, 'sources.sharepoint.caps.max_text_bytes', 1024, 2_000_000)); }
+  return out;
+}
 
 function parseOpenapi(r: Reader, v: unknown): OpenapiSettings | undefined {
   const o = r.obj(v, 'sources.openapi', ['specs', 'roots', 'scan_clients', 'max_scan_files']);
