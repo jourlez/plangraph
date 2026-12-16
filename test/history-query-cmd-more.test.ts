@@ -66,7 +66,7 @@ test('find: a row marked gone is printed with its date, and a page that is full 
 
 test('find: a hit without a label or a state prints without them', async () => {
   const orphan = await run(dir, 'find', 'orphaned');
-  assert.deepEqual(orphan.out, ['text  work_item jira:ORPHAN-1 [description]']);
+  assert.deepEqual(orphan.out, ['text  work_item jira:ORPHAN-1 [description]', '  description: orphaned words']);
   const commit = await run(dir, 'find', 'ghost commit');
   assert.deepEqual(commit.out, [`label commit_ref ${CG} ghost commit [label]`]);
 });

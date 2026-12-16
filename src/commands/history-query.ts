@@ -23,7 +23,10 @@ async function find(ctx: Ctx, args: Args<{ kind?: string[]; limit?: number }>): 
   const { find: run } = await import('../../lib/history/query-find.ts'), db = ctx.db();
   const r = await wrap(() => run(db, text, { ...(args.values.kind?.length ? { kinds: args.values.kind } : {}), ...(limit === undefined ? {} : { limit }) }));
   if (r.hits.length === 0) { ctx.io.out(`nothing found for ${s(text, 80)}`); ctx.io.data?.({ text: s(text, 200), hits: [], truncated: false }, { next: [] }); return 1; }
-  for (const h of r.hits) ctx.io.out(`${h.rank.padEnd(5)} ${h.kind} ${s(h.id)}${h.label ? ` ${s(h.label, 80)}` : ''}${h.state ? ` (${s(h.state, 30)})` : ''}${tag(h.gone)} [${h.where.map((w) => s(w, 30)).join(',')}]`);
+  for (const h of r.hits) {
+    ctx.io.out(`${h.rank.padEnd(5)} ${h.kind} ${s(h.id)}${h.label ? ` ${s(h.label, 80)}` : ''}${h.state ? ` (${s(h.state, 30)})` : ''}${tag(h.gone)} [${h.where.map((w) => s(w, 30)).join(',')}]`);
+    for (const [part, x] of Object.entries(h.excerpts ?? {})) ctx.io.out(`  ${s(part, 30)}: ${s(x, 300)}`);
+  }
   if (r.truncated) ctx.io.out('... more matched: raise --limit');
   ctx.io.data?.({ text: s(text, 200), hits: r.hits, truncated: r.truncated }, { next: [`plangraph trace ${(r.hits[0] as { id: string }).id}`] });
   return 0;
@@ -56,13 +59,13 @@ async function impact(ctx: Ctx, args: Args<{ depth?: number; side?: string }>): 
 }
 
 /** The history-tier detail of a ticket as text lines (comments, changelog, commits, pull requests, repos), or null when the index has no history or no such ticket. */
-export async function historyTicket(ctx: Ctx, key: string): Promise<{ lines: string[]; data: unknown } | null> {
+export async function historyTicket(ctx: Ctx, key: string, long = false): Promise<{ lines: string[]; data: unknown } | null> {
   const db = ctx.db();
   const { ticket } = await import('../../lib/history/query-views.ts'), t = ticket(db, key);
   if (!t.found) return null;
   const d = (t.detail ?? {}) as { comments?: Array<{ created?: unknown; author?: unknown; body?: unknown }>; changelog?: Array<{ created?: unknown; items: Array<{ field?: unknown; from?: unknown; to?: unknown }> }> };
   const lines = [`${s(t.id)}: ${t.commits.total} commits, ${t.pullRequests.length} pull requests, ${t.repos.length} repos`];
-  for (const c of d.comments ?? []) lines.push(`  comment ${s(c.created, 40).slice(0, 10)} ${s(c.author, 40)}: ${s(c.body, 100)}`);
+  for (const c of d.comments ?? []) lines.push(`  comment ${s(c.created, 40).slice(0, 10)} ${s(c.author, 40)}: ${s(c.body, long ? 2000 : 100)}`);
   for (const c of d.changelog ?? []) for (const i of c.items) lines.push(`  change ${s(c.created, 40).slice(0, 10)} ${s(i.field, 30)}: ${s(i.from, 30)} -> ${s(i.to, 30)}`);
   for (const c of t.commits.recent) lines.push(`  commit ${s(c.repoName ?? c.repo, 40)}@${s(c.sha, 40).slice(0, 8)} ${s(c.date, 40).slice(0, 10)} ${s(c.subject, 80)} [${c.confidence}]`);
   for (const p of t.pullRequests) lines.push(`  pr ${s(p.repoName ?? p.repo, 40)}#${p.number} ${s(p.state, 20)} ${s(p.title, 80)} [${p.confidence}]`);

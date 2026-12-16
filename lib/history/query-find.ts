@@ -20,7 +20,7 @@ export interface FindOptions {
   live?: boolean;
 }
 /** @public */
-export interface FindHit { id: string; kind: string; rank: Rank; label: string | null; state: string | null; gone: string | null; /** which parts matched: `id`, `key`, `label`, `summary`, `description`, `comment:<id>`, `text` */ where: string[] }
+export interface FindHit { id: string; kind: string; rank: Rank; label: string | null; state: string | null; gone: string | null; /** which parts matched: `id`, `key`, `label`, `summary`, `description`, `comment:<id>`, `text` */ where: string[]; /** for a text hit, the part (`description`, `comment:<id>`, a body field) to a window of its text around the first match */ excerpts?: Record<string, string> }
 export interface Found { text: string; hits: FindHit[]; /** true when more rows matched than `limit` */ truncated: boolean }
 
 /** What can be searched in each kind: a `key` column (exact and prefix), and the body fields (top-level fields of the row, read in code after a LIKE on the stored row narrowed the candidates). */
@@ -47,6 +47,13 @@ const likeEsc = (t: string): string => `%${t.replace(/[\\%_]/g, (c) => `\\${c}`)
 const inJson = (t: string): string => JSON.stringify(t).slice(1, -1);
 const past = (t: string): string => `${t.slice(0, -1)}${String.fromCharCode(t.charCodeAt(t.length - 1) + 1)}`; // the first string after every string that starts with t
 const has = (hay: unknown, t: string): boolean => typeof hay === 'string' && hay.toLowerCase().includes(t.toLowerCase());
+/** The EXCERPT_CHARS window of `hay` around the first match of `t`, cut at word-free boundaries with `...` marking each cut; whitespace is folded to single spaces. */
+const EXCERPT_CHARS = 240;
+const excerpt = (hay: unknown, t: string): string => {
+  const flat = String(hay).replace(/\s+/g, ' ').trim(), at = Math.max(0, flat.toLowerCase().indexOf(t.toLowerCase()));
+  const from = Math.max(0, at - Math.floor((EXCERPT_CHARS - t.length) / 2)), to = Math.min(flat.length, from + EXCERPT_CHARS);
+  return `${from > 0 ? '...' : ''}${flat.slice(from, to)}${to < flat.length ? '...' : ''}`;
+};
 
 interface Row0 { id: string; label: unknown; state: unknown; gone: unknown }
 export function find(db: Db, text: string, opts: FindOptions = {}): Found {
@@ -60,10 +67,10 @@ export function find(db: Db, text: string, opts: FindOptions = {}): Found {
   const goneSql = opts.live ? ' AND gone IS NULL' : '';
   const keys = [...new Set([t, t.toUpperCase()])]; // ticket keys are upper case, names as stored: try both spellings
   const got = new Map<string, FindHit>();
-  const add = (kind: string, r: Row0, rank: Rank, where: string): void => {
+  const add = (kind: string, r: Row0, rank: Rank, where: string, text?: string): void => {
     const id = r.id, folded = kind === 'work_item_detail' ? 'work_item' : kind, k = `${folded}\u0000${id}`, prior = got.get(k);
-    if (prior) { if (!prior.where.includes(where)) prior.where.push(where); return; } // ranks are asked best first, so a hit that is already there has the better rank
-    got.set(k, { id, kind: folded, rank, label: r.label === null || r.label === undefined ? null : String(r.label), state: r.state === null || r.state === undefined ? null : String(r.state), gone: typeof r.gone === 'string' ? r.gone : null, where: [where] });
+    if (prior) { if (!prior.where.includes(where)) prior.where.push(where); if (text !== undefined) (prior.excerpts ??= {})[where] = text; return; } // ranks are asked best first, so a hit that is already there has the better rank
+    got.set(k, { id, kind: folded, rank, label: r.label === null || r.label === undefined ? null : String(r.label), state: r.state === null || r.state === undefined ? null : String(r.state), gone: typeof r.gone === 'string' ? r.gone : null, where: [where], ...(text === undefined ? {} : { excerpts: { [where]: text } }) });
   };
   let scanClipped = false; // a LIKE over stored rows also matches field names and ids: it reads at most 4 pages of candidates, and a full read says more may exist
   const cap = limit + 1; // one more than kept per query, so a full page tells the caller more exists
@@ -98,17 +105,17 @@ export function find(db: Db, text: string, opts: FindOptions = {}): Found {
       const rows = db.all(`SELECT id, json, gone FROM ${tableOf(k)} WHERE json LIKE ? ESCAPE '\\'${goneSql} LIMIT ?`, likeEsc(inJson(t)), cap * 4) as Array<{ id: string; json: unknown; gone: unknown }>;
       if (rows.length === cap * 4) scanClipped = true;
       for (const r of rows) {
-        const d = parseRow(r.json, k), parts: string[] = [];
-        if (has(d.description, t)) parts.push('description');
-        for (const c of (d.comments as Array<{ id?: unknown; body?: unknown }>)) if (has(c.body, t)) parts.push(`comment:${String(c.id)}`);
+        const d = parseRow(r.json, k), parts: Array<[string, string]> = [];
+        if (has(d.description, t)) parts.push(['description', excerpt(d.description, t)]);
+        for (const c of (d.comments as Array<{ id?: unknown; body?: unknown }>)) if (has(c.body, t)) parts.push([`comment:${String(c.id)}`, excerpt(c.body, t)]);
         if (parts.length === 0) continue;
         const item = db.get(`${base('work_item')} WHERE id = ?`, r.id) as Row0 | undefined;
-        for (const p of parts) add(k, item ?? { id: r.id, label: null, state: null, gone: r.gone }, 'text', p);
+        for (const [p, x] of parts) add(k, item ?? { id: r.id, label: null, state: null, gone: r.gone }, 'text', p, x);
       }
     } else if (bodyFields) {
       for (const r of db.all(`SELECT id, json, ${labelSql(k)} AS label, ${stateSql(k)} AS state, gone FROM ${tableOf(k)} WHERE json LIKE ? ESCAPE '\\'${goneSql} LIMIT ?`, likeEsc(inJson(t)), cap * 4) as Array<Row0 & { json: unknown }>) {
         const row = parseRow(r.json, k);
-        for (const f of bodyFields) if (has(row[f], t)) add(k, r, 'text', f);
+        for (const f of bodyFields) if (has(row[f], t)) add(k, r, 'text', f, excerpt(row[f], t));
       }
     }
   }
