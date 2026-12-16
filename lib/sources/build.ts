@@ -17,6 +17,7 @@ import type { GitExec, GitSource, GitSourceOptions } from './git/index.ts';
 import { discoverClones } from './git/access.ts';
 import { createOpenapiSource } from './openapi/index.ts';
 import { createDocsSource } from './docs/source.ts';
+import { createSymbolsSource } from './symbols/index.ts';
 import { createJiraSource } from './jira/index.ts';
 import type { Prepared, Skipped, Step } from './run.ts';
 import type { SourcesSettings } from './config.ts';
@@ -135,8 +136,22 @@ export function buildSteps(i: BuildInput): Step[] {
   };
 
   // Steps of the sources still to be written: not configured until their owner replaces the body (see docs/research/2026-12-16-enterprise-roadmap.md).
-  const pending = (id: 'catalog' | 'symbols' | 'confluence' | 'sharepoint'): Step => ({ id, async prepare(): Promise<Prepared | Skipped> { return unconfigured(`sources.${id}`); } });
-  const catalog = pending('catalog'), symbols = pending('symbols'), confluence = pending('confluence'), sharepoint = pending('sharepoint');
+  const pending = (id: 'catalog' | 'confluence' | 'sharepoint'): Step => ({ id, async prepare(): Promise<Prepared | Skipped> { return unconfigured(`sources.${id}`); } });
+  const catalog = pending('catalog'), confluence = pending('confluence'), sharepoint = pending('sharepoint');
+
+  const symbols: Step = {
+    id: 'symbols',
+    async prepare(): Promise<Prepared | Skipped> {
+      const c = s.symbols;
+      if (c === undefined) return unconfigured('sources.symbols');
+      const source = createSymbolsSource({
+        roots: roots(c.roots ?? s.git?.roots), discover, watermarks: marks, full, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
+        indexes: c.indexes.map((f) => path.resolve(i.workspaceRoot, f)),
+        ...(c.maxSymbols !== undefined ? { maxSymbols: c.maxSymbols } : {}), ...(c.members !== undefined ? { members: c.members } : {}),
+      });
+      return { id: 'symbols', source, isDelta: (unit) => !full && source.unchanged(unit.id) };
+    },
+  };
 
   const docs: Step = {
     id: 'docs',

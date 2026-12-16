@@ -15,9 +15,9 @@ interface GitSettings { roots?: string[]; stats?: 'lines' | 'files' | 'none'; pr
 interface DocsSettings { roots?: string[]; files?: string[]; maxDocs?: number; maxTextBytes?: number; textKinds?: string[]; lastModified?: boolean }
 // Placeholders: each source's owner replaces the empty shape and its parser (parseCatalog etc.) with the real settings.
 interface CatalogSettings { [k: string]: never }
-interface SymbolsSettings { [k: string]: never }
 interface ConfluenceSettings { [k: string]: never }
 interface SharepointSettings { [k: string]: never }
+interface SymbolsSettings { indexes: string[]; roots?: string[]; maxSymbols?: number; members?: boolean }
 interface OpenapiSettings { specs: string[]; roots?: string[]; scanClients?: boolean; maxScanFiles?: number }
 interface AdoSettings { org: string; projects?: string[]; branchStats?: boolean; definitions?: boolean; caps?: Partial<Caps>; keys?: { pattern?: string; tracker?: string; ignore?: string[] } }
 interface AzureSettings { subscriptions: string[]; envRules?: EnvRule[]; concurrency?: number }
@@ -115,9 +115,20 @@ function parseGit(r: Reader, v: unknown): GitSettings | undefined {
 }
 
 const parseCatalog = (r: Reader, v: unknown): CatalogSettings | undefined => (r.obj(v, 'sources.catalog', []) === undefined ? undefined : {});
-const parseSymbols = (r: Reader, v: unknown): SymbolsSettings | undefined => (r.obj(v, 'sources.symbols', []) === undefined ? undefined : {});
 const parseConfluence = (r: Reader, v: unknown): ConfluenceSettings | undefined => (r.obj(v, 'sources.confluence', []) === undefined ? undefined : {});
 const parseSharepoint = (r: Reader, v: unknown): SharepointSettings | undefined => (r.obj(v, 'sources.sharepoint', []) === undefined ? undefined : {});
+
+function parseSymbols(r: Reader, v: unknown): SymbolsSettings | undefined {
+  const o = r.obj(v, 'sources.symbols', ['indexes', 'roots', 'max_symbols', 'members']);
+  if (o === undefined) return undefined;
+  const indexes = r.list(o.indexes, 'sources.symbols.indexes', (x, at) => r.str(x, at, (f) => f.length > 0 && f.length <= 500 && !f.includes('\0'), 'must be a path to a SCIP index file (at most 500 characters)'), 100);
+  if (indexes === undefined || indexes.length === 0) { if (o.indexes === undefined || (Array.isArray(o.indexes) && o.indexes.length === 0)) r.bad('sources.symbols.indexes', 'is required: a list of SCIP index file paths'); return undefined; }
+  const out: SymbolsSettings = { indexes };
+  set(out, 'roots', roots(r, o.roots, 'sources.symbols.roots'));
+  set(out, 'maxSymbols', r.int(o.max_symbols, 'sources.symbols.max_symbols', 1, 2_000_000));
+  set(out, 'members', r.bool(o.members, 'sources.symbols.members'));
+  return out;
+}
 
 function parseOpenapi(r: Reader, v: unknown): OpenapiSettings | undefined {
   const o = r.obj(v, 'sources.openapi', ['specs', 'roots', 'scan_clients', 'max_scan_files']);
