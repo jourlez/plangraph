@@ -1,0 +1,242 @@
+{
+  "_shape": "assumed",
+  "directory": {
+    "id": "1a736380-d829-4f67-af02-e64dd1367010",
+    "displayName": "Acme Sandbox",
+    "verifiedDomains": [
+      {
+        "name": "acme-sandbox.example",
+        "isDefault": true
+      }
+    ],
+    "_kind": "test",
+    "_brand": null
+  },
+  "applications": [
+    {
+      "id": "3f4bd363-07b4-4694-a8ef-a133348e5a41",
+      "appId": "ff2dcda1-7168-4045-a343-e11ec125cdcb",
+      "displayName": "Acme Sandbox Web",
+      "signInAudience": "AzureADMyOrg",
+      "identifierUris": [],
+      "createdDateTime": "2026-01-31T09:00:00.000Z",
+      "_role": "spa",
+      "spa": {
+        "redirectUris": [
+          "https://app.acme-sandbox.example/auth/callback",
+          "http://localhost:5173/auth/callback"
+        ]
+      },
+      "web": {
+        "redirectUris": [],
+        "implicitGrantSettings": {
+          "enableIdTokenIssuance": false,
+          "enableAccessTokenIssuance": false
+        }
+      },
+      "publicClient": {
+        "redirectUris": []
+      },
+      "isFallbackPublicClient": false,
+      "nativeAuth": {
+        "enabled": false
+      },
+      "api": {
+        "requestedAccessTokenVersion": 2,
+        "oauth2PermissionScopes": []
+      },
+      "requiredResourceAccess": [
+        {
+          "resourceAppId": "d8370622-543a-49e6-a030-c20980dd4d47",
+          "resourceAccess": [
+            {
+              "id": "1a1d94e7-8add-45fd-a412-8ee317868b04",
+              "type": "Scope"
+            }
+          ]
+        },
+        {
+          "resourceAppId": "9fa028b9-b075-46cb-a6ef-154ebe7f0d9b",
+          "resourceAccess": [
+            {
+              "id": "c6a7834a-4179-4c65-af02-219adf05fd67",
+              "type": "Scope"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "7930b481-5d55-426d-a56e-19913ccdff71",
+      "appId": "d8370622-543a-49e6-a030-c20980dd4d47",
+      "displayName": "Acme Sandbox API",
+      "signInAudience": "AzureADMyOrg",
+      "identifierUris": [
+        "api://d8370622-543a-49e6-a030-c20980dd4d47"
+      ],
+      "createdDateTime": "2026-01-31T09:00:00.000Z",
+      "_role": "api",
+      "spa": {
+        "redirectUris": []
+      },
+      "web": {
+        "redirectUris": [],
+        "implicitGrantSettings": {
+          "enableIdTokenIssuance": false,
+          "enableAccessTokenIssuance": false
+        }
+      },
+      "publicClient": {
+        "redirectUris": []
+      },
+      "isFallbackPublicClient": false,
+      "nativeAuth": {
+        "enabled": false
+      },
+      "api": {
+        "requestedAccessTokenVersion": 2,
+        "oauth2PermissionScopes": [
+          {
+            "id": "1a1d94e7-8add-45fd-a412-8ee317868b04",
+            "value": "access_as_user",
+            "type": "User",
+            "isEnabled": true,
+            "adminConsentDisplayName": "Access the API as the signed-in user"
+          }
+        ]
+      },
+      "requiredResourceAccess": []
+    }
+  ],
+  "servicePrincipals": [
+    {
+      "id": "a02a4788-d7c1-4637-ac00-ac9ed8b1a734",
+      "appId": "ff2dcda1-7168-4045-a343-e11ec125cdcb",
+      "displayName": "Acme Sandbox Web",
+      "accountEnabled": true,
+      "servicePrincipalType": "Application",
+      "appRoleAssignmentRequired": false,
+      "signInAudience": "AzureADMyOrg",
+      "tags": [
+        "WindowsAzureActiveDirectoryIntegratedApp"
+      ]
+    },
+    {
+      "id": "36886af8-d0e6-4a57-a8b9-08c333efcbbf",
+      "appId": "d8370622-543a-49e6-a030-c20980dd4d47",
+      "displayName": "Acme Sandbox API",
+      "accountEnabled": true,
+      "servicePrincipalType": "Application",
+      "appRoleAssignmentRequired": false,
+      "signInAudience": "AzureADMyOrg",
+      "tags": [
+        "WindowsAzureActiveDirectoryIntegratedApp"
+      ]
+    }
+  ],
+  "oauth2PermissionGrants": [
+    {
+      "id": "67be15d9-83c9-474f-a110-770b438d5cc8",
+      "clientId": "a02a4788-d7c1-4637-ac00-ac9ed8b1a734",
+      "clientAppId": "ff2dcda1-7168-4045-a343-e11ec125cdcb",
+      "resourceId": "36886af8-d0e6-4a57-a8b9-08c333efcbbf",
+      "resourceAppId": "d8370622-543a-49e6-a030-c20980dd4d47",
+      "consentType": "AllPrincipals",
+      "scope": "access_as_user"
+    }
+  ],
+  "userFlows": [
+    {
+      "id": "92914a92-0161-4571-a981-6dbc6c343b03",
+      "@odata.type": "#microsoft.graph.externalUsersSelfServiceSignUpEventsFlow",
+      "displayName": "Acme Sandbox sign-up and sign-in",
+      "priority": 100,
+      "conditions": {
+        "applications": {
+          "includeAllApplications": false,
+          "includeApplications": [
+            {
+              "appId": "ff2dcda1-7168-4045-a343-e11ec125cdcb"
+            }
+          ]
+        }
+      },
+      "onAuthenticationMethodLoadStart": {
+        "@odata.type": "#microsoft.graph.onAuthenticationMethodLoadStartExternalUsersSelfServiceSignUp",
+        "identityProviders": [
+          {
+            "id": "EmailPassword-OAUTH"
+          }
+        ]
+      },
+      "onAttributeCollection": {
+        "attributes": [
+          {
+            "id": "email"
+          },
+          {
+            "id": "displayName"
+          }
+        ]
+      }
+    }
+  ],
+  "conditionalAccessPolicies": [
+    {
+      "id": "c11c7292-efa3-45ab-afec-554ed9ffa1aa",
+      "displayName": "Require MFA for staff",
+      "state": "disabled",
+      "conditions": {
+        "applications": {
+          "includeApplications": [
+            "All"
+          ]
+        },
+        "users": {
+          "includeUsers": [
+            "All"
+          ],
+          "excludeUsers": [
+            "691c180a-e4b2-41c6-a035-5fd753f98504"
+          ]
+        },
+        "clientAppTypes": [
+          "all"
+        ]
+      },
+      "grantControls": {
+        "operator": "OR",
+        "builtInControls": [
+          "mfa"
+        ]
+      }
+    },
+    {
+      "id": "ae5d8427-0df0-459e-a856-1aa21602c1aa",
+      "displayName": "Block classic authentication",
+      "state": "enabled",
+      "conditions": {
+        "applications": {
+          "includeApplications": [
+            "All"
+          ]
+        },
+        "users": {
+          "includeUsers": [
+            "All"
+          ]
+        },
+        "clientAppTypes": [
+          "exchangeActiveSync",
+          "other"
+        ]
+      },
+      "grantControls": {
+        "operator": "OR",
+        "builtInControls": [
+          "block"
+        ]
+      }
+    }
+  ]
+}

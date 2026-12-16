@@ -1,6 +1,6 @@
 # Jira reader (lib/jira.ts)
 
-Read-only, the only module that touches the network. Never put a token in a file, a CLI argument or a log.
+Read-only, and the only Jira module that touches the network (the Azure DevOps, Azure and Entra reader is a separate client, `lib/fetch/az.ts`: `docs/AZURE.md`). Never put a token in a file, a CLI argument or a log.
 
 ## Modes (`jira.auth.mode` in config)
 
@@ -131,7 +131,7 @@ An alias takes `auth.mode`, `base_url`, `cloud_id`, `jql` and `sprint_field`, pl
 
 Each option is given once: a repeated option is refused (a second `--host` must not win over the one you read).
 
-Re-running it with the same host keeps the alias approvals; a new host drops them (an approval never follows the name to another site). `setup connect github --repo OWNER/NAME` and `setup connect confluence --host H --space ID` only trust the target: they have no registry entry (list the repository under `fetch.github`, or the space under `fetch.confluence.space`, in `config.json`). For an `*.atlassian.net` site, `ingest fetch` then reads the host and the query from the alias. Another host is recorded as Data Center, which `ingest jira pull` reads but `ingest fetch` does not support; the command says so. Inside Claude Code the alias itself is what allows the host; in a terminal or CI the host must also be in `PLANGRAPH_JIRA_DC_HOSTS`.
+Re-running it with the same host keeps the alias approvals; a new host drops them (an approval never follows the name to another site). `setup connect github --repo OWNER/NAME`, `setup connect confluence --host H --space ID`, `setup connect ado --org ORG`, `setup connect azure --subscription GUID` and `setup connect entra --tenant GUID` only trust the target (the last three take no credential option: they read with your own `az login`, `docs/AZURE.md`): they have no registry entry (list the repository under `fetch.github`, or the space under `fetch.confluence.space`, in `config.json`). For an `*.atlassian.net` site, `ingest fetch` then reads the host and the query from the alias. Another host is recorded as Data Center, which `ingest jira pull` reads but `ingest fetch` does not support; the command says so. Inside Claude Code the alias itself is what allows the host; in a terminal or CI the host must also be in `PLANGRAPH_JIRA_DC_HOSTS`.
 
 ### Approving an alias
 

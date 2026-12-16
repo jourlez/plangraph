@@ -1,0 +1,646 @@
+{
+  "ACME": [
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/issuetype/10000",
+      "id": "10000",
+      "name": "Epic",
+      "subtask": false,
+      "statuses": [
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_new.png",
+          "name": "To Do",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10002",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Review",
+          "id": "10002",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+          "name": "Done",
+          "id": "10003",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+            "id": 3,
+            "key": "done",
+            "colorName": "green",
+            "name": "Done"
+          }
+        }
+      ]
+    },
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/issuetype/10001",
+      "id": "10001",
+      "name": "Story",
+      "subtask": false,
+      "statuses": [
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_new.png",
+          "name": "To Do",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10002",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Review",
+          "id": "10002",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+          "name": "Done",
+          "id": "10003",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+            "id": 3,
+            "key": "done",
+            "colorName": "green",
+            "name": "Done"
+          }
+        }
+      ]
+    },
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/issuetype/10002",
+      "id": "10002",
+      "name": "Task",
+      "subtask": false,
+      "statuses": [
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_new.png",
+          "name": "To Do",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10002",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Review",
+          "id": "10002",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+          "name": "Done",
+          "id": "10003",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+            "id": 3,
+            "key": "done",
+            "colorName": "green",
+            "name": "Done"
+          }
+        }
+      ]
+    },
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/issuetype/10003",
+      "id": "10003",
+      "name": "Bug",
+      "subtask": false,
+      "statuses": [
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_new.png",
+          "name": "To Do",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10002",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Review",
+          "id": "10002",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+          "name": "Done",
+          "id": "10003",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+            "id": 3,
+            "key": "done",
+            "colorName": "green",
+            "name": "Done"
+          }
+        }
+      ]
+    },
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/issuetype/10004",
+      "id": "10004",
+      "name": "Sub-task",
+      "subtask": true,
+      "statuses": [
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_new.png",
+          "name": "To Do",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10002",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Review",
+          "id": "10002",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+          "name": "Done",
+          "id": "10003",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+            "id": 3,
+            "key": "done",
+            "colorName": "green",
+            "name": "Done"
+          }
+        }
+      ]
+    }
+  ],
+  "WEB": [
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/issuetype/10000",
+      "id": "10000",
+      "name": "Epic",
+      "subtask": false,
+      "statuses": [
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_new.png",
+          "name": "To Do",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10002",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Review",
+          "id": "10002",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+          "name": "Done",
+          "id": "10003",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+            "id": 3,
+            "key": "done",
+            "colorName": "green",
+            "name": "Done"
+          }
+        }
+      ]
+    },
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/issuetype/10001",
+      "id": "10001",
+      "name": "Story",
+      "subtask": false,
+      "statuses": [
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_new.png",
+          "name": "To Do",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10002",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Review",
+          "id": "10002",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+          "name": "Done",
+          "id": "10003",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+            "id": 3,
+            "key": "done",
+            "colorName": "green",
+            "name": "Done"
+          }
+        }
+      ]
+    },
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/issuetype/10002",
+      "id": "10002",
+      "name": "Task",
+      "subtask": false,
+      "statuses": [
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_new.png",
+          "name": "To Do",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10002",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Review",
+          "id": "10002",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+          "name": "Done",
+          "id": "10003",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+            "id": 3,
+            "key": "done",
+            "colorName": "green",
+            "name": "Done"
+          }
+        }
+      ]
+    },
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/issuetype/10003",
+      "id": "10003",
+      "name": "Bug",
+      "subtask": false,
+      "statuses": [
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_new.png",
+          "name": "To Do",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10002",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Review",
+          "id": "10002",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+          "name": "Done",
+          "id": "10003",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+            "id": 3,
+            "key": "done",
+            "colorName": "green",
+            "name": "Done"
+          }
+        }
+      ]
+    },
+    {
+      "self": "https://acme.atlassian.example/rest/api/3/issuetype/10004",
+      "id": "10004",
+      "name": "Sub-task",
+      "subtask": true,
+      "statuses": [
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_new.png",
+          "name": "To Do",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10002",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Review",
+          "id": "10002",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+          "name": "Done",
+          "id": "10003",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+            "id": 3,
+            "key": "done",
+            "colorName": "green",
+            "name": "Done"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -351,8 +351,8 @@ test('layering: only the choke point calls a credential getter', () => {
   assert.equal(tenant.match(/\bgetCredentials\(/g) ?? null, null);
   const fn = tenant.slice(tenant.indexOf('export async function tenantCredentials('));
   assert.ok(fn.indexOf('if (!proofCovers(proof, t.tenant)) throw notTrusted(t, env);') > 0 && fn.indexOf('if (!proofCovers(proof, t.tenant)) throw notTrusted(t, env);') < fn.indexOf('getCredentialsFor('), 'the proof is checked before the getter is reached');
-  assert.deepEqual(users(/\btenantCredentials\(/), ['src/fetch-runners.ts', 'src/jira-tenant.ts', 'src/tracker-factory.ts'], 'the callers of the choke point: ingest fetch and the tracker provider');
-  assert.deepEqual(users(/\bmakeClient\(/), ['lib/jira/client.ts', 'lib/jira/provider.ts', 'src/fetch-runners.ts'], 'a client is built only where the credentials came from the choke point');
+  assert.deepEqual(users(/\btenantCredentials\(/), ['src/fetch-runners.ts', 'src/jira-tenant.ts', 'src/source-deps.ts', 'src/tracker-factory.ts'], 'the callers of the choke point: ingest fetch, ingest source and the tracker provider');
+  assert.deepEqual(users(/\bmakeClient\(/), ['lib/jira/client.ts', 'lib/jira/provider.ts', 'src/fetch-runners.ts', 'src/source-deps.ts'], 'a client is built only where the credentials came from the choke point');
   assert.deepEqual(users(/\bghRunner\(/), ['src/fetch-runners.ts']);
   assert.deepEqual(users(/\bPROVEN\.add\(/), ['lib/fetch/trust.ts'], 'one maker of proofs');
   assert.equal(code('lib/fetch/trust.ts').match(/\bPROVEN\.add\(/g)?.length, 1);

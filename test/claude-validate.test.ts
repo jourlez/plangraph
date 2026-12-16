@@ -78,7 +78,9 @@ test('the declared network hosts match what lib/jira/host.ts can reach', () => {
   // solver/solver-requirements.txt); github.com and release-assets.githubusercontent.com only when uv must download a Python (python-build-standalone,
   // docs/SOLVER.md "What the first run downloads").
   const hosts = ['api.atlassian.com', '*.atlassian.net', 'pypi.org', 'files.pythonhosted.org', 'github.com', 'release-assets.githubusercontent.com'];
-  assert.deepEqual(man.network?.hosts, hosts);
+  // the read-only readers of lib/fetch/az.ts: Azure DevOps, Azure Resource Manager and Microsoft Graph (docs/AZURE.md)
+  const azure = ['dev.azure.com', 'management.azure.com', 'graph.microsoft.com'];
+  assert.deepEqual(man.network?.hosts, [...hosts, ...azure]);
   const solver = fs.readFileSync(path.join(root, 'docs/SOLVER.md'), 'utf8');
   for (const h of hosts.slice(2)) assert.ok(solver.includes(h), `docs/SOLVER.md does not explain ${h}`);
   assert.ok(fs.readFileSync(path.join(root, 'bin/plangraph-solve.lock'), 'utf8').includes('registry = "https://pypi.org/simple"'), 'the lock no longer points at pypi.org: update network.hosts');

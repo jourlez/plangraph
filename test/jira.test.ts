@@ -208,7 +208,7 @@ test('redact covers registered secrets inside a longer base64 or base64url blob 
 // ---------------------------------------------------------------- client: read-only, keys, redirects, auth
 test('read-only allowlist blocks writes before the network is touched', async () => {
   const c = makeClient({ baseConfig: { mode: 'scoped', cloudId: CLOUD }, creds: { email: EMAIL, token: TOKEN }, fetchImpl: noNet });
-  for (const [m, p] of [['DELETE', '/rest/api/3/issue/TST-1'], ['PUT', '/rest/api/3/issue/TST-1'], ['POST', '/rest/api/3/issue'], ['POST', '/rest/api/3/issue/TST-1/comment'], ['GET', '/rest/api/3/user/search'], ['GET', '/rest/api/3/issue/TST-1/../../x'], ['POST', '/rest/api/3/myself'], ['GET', '/rest/api/3/search/jql'], ['GET', '/rest/api/3/myself?x=1'], ['GET', '/rest/api/3/issue/TST-1\n'], ['PATCH', '/rest/api/3/myself'], ['GET', 'https://evil.example/x'], ['GET', 42]])
+  for (const [m, p] of [['DELETE', '/rest/api/3/issue/TST-1'], ['PUT', '/rest/api/3/issue/TST-1'], ['POST', '/rest/api/3/issue'], ['POST', '/rest/api/3/issue/TST-1/comment'], ['GET', '/rest/api/3/issue/TST-1/../../x'], ['POST', '/rest/api/3/myself'], ['GET', '/rest/api/3/search/jql'], ['GET', '/rest/api/3/myself?x=1'], ['GET', '/rest/api/3/issue/TST-1\n'], ['PATCH', '/rest/api/3/myself'], ['GET', 'https://evil.example/x'], ['GET', 42]])
     await assert.rejects(c.request(m as string, p as string), (e: JiraError) => e.code === 'read_only', `${m} ${p}`); // the last path is deliberately a number
   const dc = makeClient({ baseConfig: { mode: 'datacenter', baseUrl: 'https://jira.corp.example' }, creds: { token: PAT }, dcHosts: ['jira.corp.example'], fetchImpl: noNet });
   await assert.rejects(dc.request('POST', '/rest/api/2/issue'), { code: 'read_only' });

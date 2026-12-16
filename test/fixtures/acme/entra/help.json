@@ -1,0 +1,406 @@
+{
+  "_shape": "assumed",
+  "directory": {
+    "id": "590974f5-c967-405f-a51a-985d6ed0a9d0",
+    "displayName": "Acme Help",
+    "verifiedDomains": [
+      {
+        "name": "acme-help.example",
+        "isDefault": true
+      }
+    ],
+    "_kind": "brand",
+    "_brand": "acme-help"
+  },
+  "applications": [
+    {
+      "id": "fd68cb88-8cfe-45cf-a015-6424df6d4ba6",
+      "appId": "82f7d82d-af14-4bea-ab87-0afb0164d689",
+      "displayName": "Acme Help Web",
+      "signInAudience": "AzureADandPersonalMicrosoftAccount",
+      "identifierUris": [],
+      "createdDateTime": "2026-01-31T09:00:00.000Z",
+      "_role": "spa",
+      "spa": {
+        "redirectUris": [
+          "https://app.acme-help.example/auth/callback"
+        ]
+      },
+      "web": {
+        "redirectUris": [],
+        "implicitGrantSettings": {
+          "enableIdTokenIssuance": false,
+          "enableAccessTokenIssuance": false
+        }
+      },
+      "publicClient": {
+        "redirectUris": []
+      },
+      "isFallbackPublicClient": false,
+      "nativeAuth": {
+        "enabled": false
+      },
+      "api": {
+        "requestedAccessTokenVersion": 2,
+        "oauth2PermissionScopes": []
+      },
+      "requiredResourceAccess": [
+        {
+          "resourceAppId": "7f28d995-8d37-4238-ae14-cc47e037fea5",
+          "resourceAccess": [
+            {
+              "id": "e0d1f68a-6908-4e79-ad56-36c68ea92e7a",
+              "type": "Scope"
+            }
+          ]
+        },
+        {
+          "resourceAppId": "9fa028b9-b075-46cb-a6ef-154ebe7f0d9b",
+          "resourceAccess": [
+            {
+              "id": "c6a7834a-4179-4c65-af02-219adf05fd67",
+              "type": "Scope"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0d884002-6ead-4180-ac05-1f1948a9e6fd",
+      "appId": "7f28d995-8d37-4238-ae14-cc47e037fea5",
+      "displayName": "Acme Help API",
+      "signInAudience": "AzureADMyOrg",
+      "identifierUris": [
+        "api://7f28d995-8d37-4238-ae14-cc47e037fea5"
+      ],
+      "createdDateTime": "2026-01-31T09:00:00.000Z",
+      "_role": "api",
+      "spa": {
+        "redirectUris": []
+      },
+      "web": {
+        "redirectUris": [],
+        "implicitGrantSettings": {
+          "enableIdTokenIssuance": false,
+          "enableAccessTokenIssuance": false
+        }
+      },
+      "publicClient": {
+        "redirectUris": []
+      },
+      "isFallbackPublicClient": false,
+      "nativeAuth": {
+        "enabled": false
+      },
+      "api": {
+        "requestedAccessTokenVersion": 2,
+        "oauth2PermissionScopes": [
+          {
+            "id": "e0d1f68a-6908-4e79-ad56-36c68ea92e7a",
+            "value": "access_as_user",
+            "type": "User",
+            "isEnabled": true,
+            "adminConsentDisplayName": "Access the API as the signed-in user"
+          }
+        ]
+      },
+      "requiredResourceAccess": []
+    },
+    {
+      "id": "f5101f22-f5f1-41ea-a073-7b40c504e47b",
+      "appId": "a82ad590-0c9e-4125-a227-4a4338f1e35c",
+      "displayName": "Acme Help Help Desk",
+      "signInAudience": "AzureADandPersonalMicrosoftAccount",
+      "identifierUris": [],
+      "createdDateTime": "2026-01-31T09:00:00.000Z",
+      "_role": "help-desk",
+      "spa": {
+        "redirectUris": [
+          "https://desk.acme-help.example/auth/callback"
+        ]
+      },
+      "web": {
+        "redirectUris": [],
+        "implicitGrantSettings": {
+          "enableIdTokenIssuance": false,
+          "enableAccessTokenIssuance": false
+        }
+      },
+      "publicClient": {
+        "redirectUris": []
+      },
+      "isFallbackPublicClient": false,
+      "nativeAuth": {
+        "enabled": false
+      },
+      "api": {
+        "requestedAccessTokenVersion": 2,
+        "oauth2PermissionScopes": []
+      },
+      "requiredResourceAccess": [
+        {
+          "resourceAppId": "7f28d995-8d37-4238-ae14-cc47e037fea5",
+          "resourceAccess": [
+            {
+              "id": "e0d1f68a-6908-4e79-ad56-36c68ea92e7a",
+              "type": "Scope"
+            }
+          ]
+        },
+        {
+          "resourceAppId": "9fa028b9-b075-46cb-a6ef-154ebe7f0d9b",
+          "resourceAccess": [
+            {
+              "id": "c6a7834a-4179-4c65-af02-219adf05fd67",
+              "type": "Scope"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a0267143-a199-4b5f-a3ac-ed32ab838a12",
+      "appId": "61a05bd7-ebf3-4e75-a869-6525e7651c6b",
+      "displayName": "Acme Help Backend",
+      "signInAudience": "AzureADMyOrg",
+      "identifierUris": [],
+      "createdDateTime": "2026-01-31T09:00:00.000Z",
+      "_role": "system",
+      "spa": {
+        "redirectUris": []
+      },
+      "web": {
+        "redirectUris": [],
+        "implicitGrantSettings": {
+          "enableIdTokenIssuance": false,
+          "enableAccessTokenIssuance": false
+        }
+      },
+      "publicClient": {
+        "redirectUris": []
+      },
+      "isFallbackPublicClient": false,
+      "nativeAuth": {
+        "enabled": false
+      },
+      "api": {
+        "requestedAccessTokenVersion": 2,
+        "oauth2PermissionScopes": []
+      },
+      "requiredResourceAccess": [
+        {
+          "resourceAppId": "7f28d995-8d37-4238-ae14-cc47e037fea5",
+          "resourceAccess": [
+            {
+              "id": "bfb2cc0f-80c3-449f-aecd-4a9177bbdf2d",
+              "type": "Role"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "servicePrincipals": [
+    {
+      "id": "87cab4e4-fd2e-49cb-a581-d5a1b3b8fb1a",
+      "appId": "82f7d82d-af14-4bea-ab87-0afb0164d689",
+      "displayName": "Acme Help Web",
+      "accountEnabled": true,
+      "servicePrincipalType": "Application",
+      "appRoleAssignmentRequired": false,
+      "signInAudience": "AzureADandPersonalMicrosoftAccount",
+      "tags": [
+        "WindowsAzureActiveDirectoryIntegratedApp"
+      ]
+    },
+    {
+      "id": "9490f88a-8052-41ea-a012-e9eb8af3377e",
+      "appId": "7f28d995-8d37-4238-ae14-cc47e037fea5",
+      "displayName": "Acme Help API",
+      "accountEnabled": true,
+      "servicePrincipalType": "Application",
+      "appRoleAssignmentRequired": false,
+      "signInAudience": "AzureADMyOrg",
+      "tags": [
+        "WindowsAzureActiveDirectoryIntegratedApp"
+      ]
+    },
+    {
+      "id": "099a7b3c-9edc-4f22-a732-0695e3a2a5df",
+      "appId": "a82ad590-0c9e-4125-a227-4a4338f1e35c",
+      "displayName": "Acme Help Help Desk",
+      "accountEnabled": true,
+      "servicePrincipalType": "Application",
+      "appRoleAssignmentRequired": true,
+      "signInAudience": "AzureADandPersonalMicrosoftAccount",
+      "tags": [
+        "WindowsAzureActiveDirectoryIntegratedApp"
+      ]
+    },
+    {
+      "id": "e51aba99-11d3-42a1-a1c7-b0e998af1681",
+      "appId": "61a05bd7-ebf3-4e75-a869-6525e7651c6b",
+      "displayName": "Acme Help Backend",
+      "accountEnabled": true,
+      "servicePrincipalType": "Application",
+      "appRoleAssignmentRequired": true,
+      "signInAudience": "AzureADMyOrg",
+      "tags": [
+        "WindowsAzureActiveDirectoryIntegratedApp"
+      ]
+    }
+  ],
+  "oauth2PermissionGrants": [
+    {
+      "id": "c8f2a02d-883b-4ac5-a79c-39bc1bfb196b",
+      "clientId": "87cab4e4-fd2e-49cb-a581-d5a1b3b8fb1a",
+      "clientAppId": "82f7d82d-af14-4bea-ab87-0afb0164d689",
+      "resourceId": "9490f88a-8052-41ea-a012-e9eb8af3377e",
+      "resourceAppId": "7f28d995-8d37-4238-ae14-cc47e037fea5",
+      "consentType": "AllPrincipals",
+      "scope": "access_as_user"
+    },
+    {
+      "id": "1cfd4f38-334d-43d2-af7e-d10a91231875",
+      "clientId": "099a7b3c-9edc-4f22-a732-0695e3a2a5df",
+      "clientAppId": "a82ad590-0c9e-4125-a227-4a4338f1e35c",
+      "resourceId": "9490f88a-8052-41ea-a012-e9eb8af3377e",
+      "resourceAppId": "7f28d995-8d37-4238-ae14-cc47e037fea5",
+      "consentType": "AllPrincipals",
+      "scope": "access_as_user"
+    },
+    {
+      "id": "1faad399-ab2f-49ef-a89c-5f096dcda479",
+      "clientId": "e51aba99-11d3-42a1-a1c7-b0e998af1681",
+      "clientAppId": "61a05bd7-ebf3-4e75-a869-6525e7651c6b",
+      "resourceId": "9490f88a-8052-41ea-a012-e9eb8af3377e",
+      "resourceAppId": "7f28d995-8d37-4238-ae14-cc47e037fea5",
+      "consentType": "Application",
+      "scope": "Orders.ReadWrite.All"
+    }
+  ],
+  "userFlows": [
+    {
+      "id": "5fe762c9-e757-4e46-a49c-c66bad18690f",
+      "@odata.type": "#microsoft.graph.externalUsersSelfServiceSignUpEventsFlow",
+      "displayName": "Acme Help sign-up and sign-in",
+      "priority": 100,
+      "conditions": {
+        "applications": {
+          "includeAllApplications": false,
+          "includeApplications": [
+            {
+              "appId": "82f7d82d-af14-4bea-ab87-0afb0164d689"
+            },
+            {
+              "appId": "a82ad590-0c9e-4125-a227-4a4338f1e35c"
+            }
+          ]
+        }
+      },
+      "onAuthenticationMethodLoadStart": {
+        "@odata.type": "#microsoft.graph.onAuthenticationMethodLoadStartExternalUsersSelfServiceSignUp",
+        "identityProviders": [
+          {
+            "id": "EmailPassword-OAUTH"
+          }
+        ]
+      },
+      "onAttributeCollection": {
+        "attributes": [
+          {
+            "id": "email"
+          },
+          {
+            "id": "displayName"
+          }
+        ]
+      }
+    }
+  ],
+  "conditionalAccessPolicies": [
+    {
+      "id": "46e74b40-c1e9-4d80-a807-85ec244644d8",
+      "displayName": "Require MFA for staff",
+      "state": "enabled",
+      "conditions": {
+        "applications": {
+          "includeApplications": [
+            "All"
+          ]
+        },
+        "users": {
+          "includeUsers": [
+            "All"
+          ],
+          "excludeUsers": [
+            "dd4777c1-c60f-481c-a18f-1f0a439cde09"
+          ]
+        },
+        "clientAppTypes": [
+          "all"
+        ]
+      },
+      "grantControls": {
+        "operator": "OR",
+        "builtInControls": [
+          "mfa"
+        ]
+      }
+    },
+    {
+      "id": "2b50a8ba-3445-47a3-abd7-da1e96c2db9e",
+      "displayName": "Block classic authentication",
+      "state": "enabled",
+      "conditions": {
+        "applications": {
+          "includeApplications": [
+            "All"
+          ]
+        },
+        "users": {
+          "includeUsers": [
+            "All"
+          ]
+        },
+        "clientAppTypes": [
+          "exchangeActiveSync",
+          "other"
+        ]
+      },
+      "grantControls": {
+        "operator": "OR",
+        "builtInControls": [
+          "block"
+        ]
+      }
+    },
+    {
+      "id": "7d2cf09f-ed4d-4080-aec6-fa7b61f7059d",
+      "displayName": "Help desk app report-only",
+      "state": "enabledForReportingButNotEnforced",
+      "conditions": {
+        "applications": {
+          "includeApplications": [
+            "a82ad590-0c9e-4125-a227-4a4338f1e35c"
+          ]
+        },
+        "users": {
+          "includeUsers": [
+            "All"
+          ]
+        },
+        "clientAppTypes": [
+          "all"
+        ]
+      },
+      "grantControls": {
+        "operator": "AND",
+        "builtInControls": [
+          "mfa",
+          "compliantDevice"
+        ]
+      }
+    }
+  ]
+}

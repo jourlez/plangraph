@@ -1,0 +1,30 @@
+{
+  "maxResults": 50,
+  "startAt": 0,
+  "total": 2,
+  "isLast": true,
+  "values": [
+    {
+      "id": 1,
+      "self": "https://acme.atlassian.example/rest/agile/1.0/board/1",
+      "name": "ACME board",
+      "type": "scrum",
+      "location": {
+        "projectId": 10001,
+        "projectKey": "ACME",
+        "displayName": "Acme Platform"
+      }
+    },
+    {
+      "id": 2,
+      "self": "https://acme.atlassian.example/rest/agile/1.0/board/2",
+      "name": "WEB board",
+      "type": "scrum",
+      "location": {
+        "projectId": 10002,
+        "projectKey": "WEB",
+        "displayName": "Acme Web"
+      }
+    }
+  ]
+}

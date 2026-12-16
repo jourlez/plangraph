@@ -1,4 +1,4 @@
-# plangraph command surface: one core, fifteen commands, seven read tools, five skills
+# plangraph command surface: one core, eighteen commands, seven read tools, five skills
 
 `plangraph explain` prints the current command list; the design below states the grammar every command follows.
 
@@ -15,13 +15,16 @@ Owner-approved design (2026-11-28). Goal: the plugin is used seamlessly from pla
 - Skills hold process, commands hold access (Anthropic skills explainer): a skill names commands, never adds one. Progressive disclosure: short bodies, long procedures in reference files.
 - Gaps in the evidence: no study isolates description quality; no published guidance on overlapping skills (disjoint descriptions are our inference). The release is gated by measured routing, not by this document.
 
-## The fifteen commands
+## The eighteen commands
 
 | Command | Job | Risk | MCP tool |
 |---|---|---|---|
 | `ticket KEY` | everything about one ticket in one call | read | `ticket` |
 | `status` | project view; `--sprint N`, `--person NAME`, `--ready`, `--blockers`, `--findings [KIND]`, `--open`, `--rules`, `--line`, `--versions`, `--changes`, `--today`, `--sprint N --review` | read | `status` |
 | `graph NODE` | relations from any node | read | `graph` |
+| `find TEXT` | one text across every history kind, ranked | read | none |
+| `trace ID` | history edges around an id with confidence class | read | none |
+| `impact ID` | what a change reaches downstream and what feeds it | read | none |
 | `check` | is the plan sound; `--independent`, `--drift`, `--stale`, `--docs` | read | `check` |
 | `forecast` | will we finish; `--risk`, `--velocity LO,HI` | read | `forecast` |
 | `scenario` | compare capacity scenarios through the solver without changing the plan | write (cache) | none |

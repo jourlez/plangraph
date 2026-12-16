@@ -89,7 +89,7 @@ test('every reusable-workflow caller grants every permission the called workflow
 test('ci.yml: the parallel jobs, their commands and gates', () => {
   const t = read('workflows', 'ci.yml');
   assert.match(t, /workflow_call:/);
-  assert.deepEqual(jobNames(t), ['unit', 'slow', 'static', 'macos', 'macos-smoke', 'windows-smoke', 'compat', 'upgrade', 'floor', 'mutation', 'secrets', 'release-dry-run']);
+  assert.deepEqual(jobNames(t), ['unit', 'slow', 'static', 'macos', 'macos-smoke', 'windows-smoke', 'compat', 'floor', 'mutation', 'secrets', 'release-dry-run']);
   assert.deepEqual(jobNames(t).filter((n) => /^ {4}needs:/m.test(job(t, n))), ['release-dry-run'], 'every CI job starts at once but the dry run');
   assert.deepEqual(jobNames(t).filter((n) => /^ {4}if:/m.test(job(t, n))), ['macos', 'release-dry-run'], 'every other CI job always runs; the full macos suite is weekly and on demand only');
   for (const [name, cmds] of ([
@@ -105,8 +105,8 @@ test('ci.yml: the parallel jobs, their commands and gates', () => {
     ['mutation', ['npm run mutate']],
     ['secrets', ['gitleaks/gitleaks-action@']],
   ] as Array<[string, string[]]>)) for (const c of cmds) assert.ok(job(t, name).includes(c), `job ${name} is missing ${c}`);
-  for (const name of ['unit', 'slow', 'static', 'compat', 'upgrade', 'floor', 'mutation', 'secrets', 'release-dry-run']) assert.match(job(t, name), /^ {4}runs-on: ubuntu-26\.04$/m, `${name} on ubuntu`);
-  assert.equal((t.match(/actions\/setup-node@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+node-version: '26'\n/g) ?? []).length, 8, 'slow, static, macos, macos-smoke, upgrade, mutation, windows and the dry run set up Node 26 (unit, compat and floor through a matrix; gitleaks needs none)');
+  for (const name of ['unit', 'slow', 'static', 'compat', 'floor', 'mutation', 'secrets', 'release-dry-run']) assert.match(job(t, name), /^ {4}runs-on: ubuntu-26\.04$/m, `${name} on ubuntu`);
+  assert.equal((t.match(/actions\/setup-node@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+node-version: '26'\n/g) ?? []).length, 7, 'slow, static, macos, macos-smoke, mutation, windows and the dry run set up Node 26 (unit, compat and floor through a matrix; gitleaks needs none)');
   assert.match(job(t, 'unit'), /^ {8}node: \['26'(?:, '\d+')*\]/m, 'the unit job runs a Node matrix of the floor major');
   assert.match(job(t, 'unit'), /node-version: \$\{\{ matrix\.node \}\}\n/);
   assert.equal(/typecheck skipped|lint skipped|if \[ -f (tsconfig|biome)\.json \]/.test(t), false, 'typecheck and lint always run (their configs are committed)');
@@ -300,7 +300,7 @@ test('ci.yml: the mutation job is its own required job, ubuntu only, same Node a
 test('ci.yml: every job has a timeout; concurrency cancels superseded runs but never on main', () => {
   const t = read('workflows', 'ci.yml');
   assert.deepEqual(jobNames(t).filter((n) => !/^ {4}timeout-minutes: \d+\b/m.test(job(t, n))), [], 'a job without a timeout');
-  for (const [name, mins] of ([['unit', 30], ['slow', 30], ['static', 10], ['macos', 30], ['compat', 30], ['upgrade', 10], ['floor', 5], ['mutation', 30], ['secrets', 10], ['release-dry-run', 10]] as Array<[string, number]>)) {
+  for (const [name, mins] of ([['unit', 30], ['slow', 30], ['static', 10], ['macos', 30], ['compat', 30], ['floor', 5], ['mutation', 30], ['secrets', 10], ['release-dry-run', 10]] as Array<[string, number]>)) {
     assert.match(job(t, name), new RegExp(`^ {4}timeout-minutes: ${mins}\\b`, 'm'), `${name} timeout`);
   }
   assert.match(t, /^concurrency:\n {2}group: .+\n {2}cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}$/m);

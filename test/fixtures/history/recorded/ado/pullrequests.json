@@ -1,0 +1,130 @@
+{
+  "value": [
+    {
+      "repository": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "acme-name-1",
+        "url": "https://acme.example/url/1",
+        "project": {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "name": "acme-name-2",
+          "state": "unchanged",
+          "visibility": "unchanged",
+          "lastUpdateTime": "0001-01-01T00:00:00"
+        }
+      },
+      "pullRequestId": 14436,
+      "codeReviewId": 14436,
+      "status": "abandoned",
+      "createdBy": {
+        "displayName": "acme-displayname-1",
+        "url": "https://acme.example/url/2",
+        "_links": {
+          "avatar": {
+            "href": "https://acme.example/href/3"
+          }
+        },
+        "id": "00000000-0000-4000-8000-000000000003",
+        "uniqueName": "user-1@acme.example",
+        "imageUrl": "https://acme.example/imageurl/4",
+        "descriptor": "acme-descriptor-1"
+      },
+      "creationDate": "2026-11-16T00:56:10.6187065Z",
+      "closedDate": "2026-11-24T09:35:56.6939615Z",
+      "title": "acme-title-1",
+      "description": "acme-description-1",
+      "sourceRefName": "acme-sourcerefname-1",
+      "targetRefName": "acme-targetrefname-1",
+      "isDraft": true,
+      "mergeId": "00000000-0000-4000-8000-000000000004",
+      "lastMergeSourceCommit": {
+        "commitId": "acme-commitid-1",
+        "url": "https://acme.example/url/5"
+      },
+      "lastMergeTargetCommit": {
+        "commitId": "acme-commitid-2",
+        "url": "https://acme.example/url/6"
+      },
+      "reviewers": [],
+      "url": "https://acme.example/url/7",
+      "supportsIterations": true
+    },
+    {
+      "repository": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "acme-name-1",
+        "url": "https://acme.example/url/1",
+        "project": {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "name": "acme-name-2",
+          "state": "unchanged",
+          "visibility": "unchanged",
+          "lastUpdateTime": "0001-01-01T00:00:00"
+        }
+      },
+      "pullRequestId": 14055,
+      "codeReviewId": 14055,
+      "status": "completed",
+      "createdBy": {
+        "displayName": "acme-displayname-1",
+        "url": "https://acme.example/url/2",
+        "_links": {
+          "avatar": {
+            "href": "https://acme.example/href/3"
+          }
+        },
+        "id": "00000000-0000-4000-8000-000000000003",
+        "uniqueName": "user-1@acme.example",
+        "imageUrl": "https://acme.example/imageurl/4",
+        "descriptor": "acme-descriptor-1"
+      },
+      "creationDate": "2026-11-12T16:06:53.5003457Z",
+      "closedDate": "2026-11-12T16:08:20.1420426Z",
+      "title": "acme-title-2",
+      "description": "acme-description-2",
+      "sourceRefName": "acme-sourcerefname-2",
+      "targetRefName": "acme-targetrefname-2",
+      "mergeStatus": "succeeded",
+      "isDraft": false,
+      "mergeId": "00000000-0000-4000-8000-000000000005",
+      "lastMergeSourceCommit": {
+        "commitId": "acme-commitid-3",
+        "url": "https://acme.example/url/8"
+      },
+      "lastMergeTargetCommit": {
+        "commitId": "acme-commitid-4",
+        "url": "https://acme.example/url/9"
+      },
+      "lastMergeCommit": {
+        "commitId": "acme-commitid-5",
+        "url": "https://acme.example/url/10"
+      },
+      "reviewers": [
+        {
+          "reviewerUrl": "https://acme.example/reviewerurl/11",
+          "vote": 10,
+          "hasDeclined": false,
+          "isFlagged": false,
+          "displayName": "acme-displayname-1",
+          "url": "https://acme.example/url/2",
+          "_links": {
+            "avatar": {
+              "href": "https://acme.example/href/3"
+            }
+          },
+          "id": "00000000-0000-4000-8000-000000000003",
+          "uniqueName": "user-1@acme.example",
+          "imageUrl": "https://acme.example/imageurl/4"
+        }
+      ],
+      "url": "https://acme.example/url/12",
+      "completionOptions": {
+        "squashMerge": true,
+        "mergeStrategy": "acme-mergestrategy-1"
+      },
+      "supportsIterations": true,
+      "completionQueueTime": "2026-11-12T16:08:19.3877605Z"
+    }
+  ],
+  "count": 2
+}

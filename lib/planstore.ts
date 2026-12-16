@@ -61,6 +61,10 @@ export interface PlanStore {
   readExtNodes(): ExtNode[];
   /** Creates the extension node `type`:`id` or merges `fields` into it; returns how many files changed. */
   setExtNode(type: string, id: string, fields: Record<string, string>, opts?: WriteOpts): number;
+  /** Removes the named fields from the extension node `type`:`id`; returns how many files changed. */
+  clearExtFields(type: string, id: string, names: readonly string[], opts?: WriteOpts): number;
+  /** Removes the extension node `type`:`id` (its file and its own links); returns how many files changed. */
+  removeExtNode(type: string, id: string, opts?: WriteOpts): number;
   /** Applies the change from `old` to `next` (removed, added and changed rows, by the identity addRows uses) to the rows on disk under the store lock:
    * a row another writer added or changed after `old` was read is kept. A node kind only. Returns the number of files changed. */
   writeDelta(kind: Kind, old: readonly Row[], next: readonly Row[], opts?: { validate?: boolean }): number;

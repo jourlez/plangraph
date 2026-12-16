@@ -1,0 +1,51 @@
+// The port every source adapter implements (ports and adapters): an adapter reads one source read-only, maps what it reads into plain row drafts
+// of the history kinds (docs/HISTORY.md) and hands them to a sink. The sink is what lib/history writes through: it adds the envelope fields
+// (v, seen, first_seen, h), merges by id and marks rows gone. Adapters never touch storage, never start a process themselves and never hold a secret.
+
+/** A row as an adapter produces it: v (HISTORY_VERSION), the kind, the id and the source reference, plus the kind's own fields. The sink adds seen, first_seen and h. */
+export interface HistoryRowDraft {
+  v?: number;
+  kind: string;
+  id: string;
+  src: { system: string; tenant?: string; native_id?: string; url?: string; conv?: string };
+  [field: string]: unknown;
+}
+
+export interface PutResult { added: number; changed: number; same: number }
+
+/** Where rows go. `complete` is true when the batch is every row of the unit, so rows of the unit that are not in it may be marked gone. */
+export interface HistorySink {
+  put(kind: string, rows: readonly HistoryRowDraft[], opts: { seen: string; source: string; unit: string; complete: boolean }): Promise<PutResult>;
+  markGone(kind: string, ids: readonly string[], at: string): Promise<number>;
+  /** The ids of this kind already stored whose id starts with `prefix` (for example `jira:ST-`), so an adapter can find what the source no longer returns. */
+  existingIds(kind: string, prefix: string): Promise<string[]>;
+}
+
+/** An open item an adapter found (an unreadable account, a truncated list, an unverified link). The caller merges it with lib/insight/openitems. */
+export interface OpenItemDraft { class: 'access' | 'unverified' | 'conflict' | 'gap' | 'limit'; subject: string; text: string; needs?: string }
+
+/** One loadable piece of a source: a project, a repository, a subscription, a tenant. */
+export interface SourceUnit { id: string; label: string }
+
+/** What one load did, for reconciliation and the coverage report. `expected` is the source's own count when the source can say it. */
+export interface SourceRun {
+  source: string;
+  unit: string;
+  fetched: number;
+  written: PutResult;
+  expected?: number;
+  excluded: string[];
+  openItems: OpenItemDraft[];
+  errors: string[];
+}
+
+/** What an adapter needs from its caller. `person` turns an observed identity into the id of a person row (for example `person:ana-torres`) and records the observation for the identity pass (lib/insight/identity.ts), so rows can name people before the final grouping is known; the caller rewrites ids when two identities merge. */
+export interface IdentityObservation { system: 'git' | 'tracker' | 'directory'; name?: string; email?: string; login?: string; id?: string }
+export interface SourceContext { now: () => Date; person: (o: IdentityObservation) => string }
+
+export interface Source {
+  readonly id: string;
+  readonly kinds: readonly string[];
+  plan(ctx: SourceContext): Promise<SourceUnit[]>;
+  load(unit: SourceUnit, sink: HistorySink, ctx: SourceContext): Promise<SourceRun>;
+}

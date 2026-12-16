@@ -1,0 +1,15 @@
+{
+  "@odata.context": "https://acme.example/odata-context/1",
+  "value": [
+    {
+      "id": "acme-id-1",
+      "isDefault": true,
+      "isVerified": true
+    },
+    {
+      "id": "acme-id-2",
+      "isDefault": false,
+      "isVerified": true
+    }
+  ]
+}

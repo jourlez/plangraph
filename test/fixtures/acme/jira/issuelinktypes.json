@@ -1,0 +1,25 @@
+{
+  "issueLinkTypes": [
+    {
+      "id": "10000",
+      "name": "Blocks",
+      "inward": "is blocked by",
+      "outward": "blocks",
+      "self": "https://acme.atlassian.example/rest/api/3/issueLinkType/10000"
+    },
+    {
+      "id": "10001",
+      "name": "Relates",
+      "inward": "relates to",
+      "outward": "relates to",
+      "self": "https://acme.atlassian.example/rest/api/3/issueLinkType/10001"
+    },
+    {
+      "id": "10002",
+      "name": "Duplicate",
+      "inward": "is duplicated by",
+      "outward": "duplicates",
+      "self": "https://acme.atlassian.example/rest/api/3/issueLinkType/10002"
+    }
+  ]
+}

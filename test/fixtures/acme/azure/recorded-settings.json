@@ -1,0 +1,33 @@
+{
+  "_shape": "assumed",
+  "_note": "State of production settings as recorded by read-only checks; values that are secrets are never recorded.",
+  "records": [
+    {
+      "app": "prod-acme-api",
+      "subscription": "875e4e61-beb3-4392-a4b7-f207d0a83614",
+      "setting": "Encryption__Mode",
+      "value": "classic",
+      "recordedAt": "2026-05-06T09:00:00.000Z",
+      "recordedBy": "ana",
+      "source": "appsettings list"
+    },
+    {
+      "app": "prod-acme-api",
+      "subscription": "875e4e61-beb3-4392-a4b7-f207d0a83614",
+      "setting": "Encryption__Mode",
+      "value": "dual-write",
+      "recordedAt": "2026-06-10T09:00:00.000Z",
+      "recordedBy": "ben",
+      "source": "appsettings list"
+    },
+    {
+      "app": "prod-acme-api",
+      "subscription": "875e4e61-beb3-4392-a4b7-f207d0a83614",
+      "setting": "ConnectionStrings__Orders",
+      "value": "<key vault reference>",
+      "recordedAt": "2026-06-10T09:00:00.000Z",
+      "recordedBy": "ben",
+      "source": "appsettings list"
+    }
+  ]
+}

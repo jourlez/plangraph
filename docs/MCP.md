@@ -113,7 +113,7 @@ not errors.
   the key. `--write`, `--apply-plan`, `--jira` and `--dir` cannot be built (checked twice). No shell, no paths from arguments.
 - Read-only: no tool writes. `test/mcp.test.ts` hashes the whole fixture repository before and after a session of every tool,
   `try` included, and finds it byte-identical; it also checks that nothing appears in HOME.
-- No network. A command never reads stdin (stdin is the protocol stream; commands get an empty one).
+- No network: none of the MCP tools fetches (`ingest fetch` and the Azure, Jira and GitHub readers are not tools). A command never reads stdin (stdin is the protocol stream; commands get an empty one).
 - One message line may be at most 1 MiB; a longer one is answered with one error and skipped up to its newline without being kept.
   Messages are handled one at a time, in order, and input is only read after the previous chunk is answered, so memory stays bounded.
 - Rate limiting: the spec says servers MUST rate limit tool invocations. Calls here are sequential and local (tens of milliseconds);
@@ -209,7 +209,7 @@ Tokenizer: est tok = ceil(chars/4) x 1 (test/token-calibration.json, unverified)
 | - check | 256 | 64 |
 | - forecast | 266 | 67 |
 | tools/list reply line | 2659 | 665 |
-| initialize reply line | 610 | 153 |
+| initialize reply line | 609 | 153 |
 
 | # | call | cli bytes | mcp text bytes | same text | reply line bytes | wrapper bytes | cli est tok | reply est tok |
 |--:|---|--:|--:|:-:|--:|--:|--:|--:|

@@ -1,0 +1,23 @@
+{
+  "count": 1,
+  "value": [
+    {
+      "id": 1,
+      "rev": 78,
+      "fields": {
+        "System.Id": 1,
+        "System.TeamProject": "acme-system-teamproject-1",
+        "System.WorkItemType": "acme-system-workitemtype-1",
+        "System.State": "acme-system-state-1",
+        "System.ChangedDate": "2026-12-13T22:35:20.397Z"
+      },
+      "multilineFieldsFormat": {},
+      "commentVersionRef": {
+        "commentId": 22073387,
+        "version": 1,
+        "url": "https://acme.example/url/1"
+      },
+      "url": "https://acme.example/url/2"
+    }
+  ]
+}

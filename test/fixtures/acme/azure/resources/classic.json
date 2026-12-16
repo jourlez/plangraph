@@ -1,0 +1,7 @@
+{
+  "_shape": "assumed",
+  "error": {
+    "code": "AuthorizationFailed",
+    "message": "The client 'acme-reader' with object id 'af352f60-25e7-47a2-af41-b52c684f9f61' does not have authorization to perform action 'Microsoft.Resources/subscriptions/resources/read' over scope '/subscriptions/e6a859a0-c15a-4d32-a739-030dfc71b1e2' or the scope is invalid. If access was recently granted, please refresh your credentials."
+  }
+}

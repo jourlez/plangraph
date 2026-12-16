@@ -1,0 +1,6 @@
+$ plangraph setup init --workspace
+exit: 2
+--- stdout
+--- stderr
+error: setup init --workspace needs an interactive terminal on stdin or a consent token from the Claude Code dialog; nothing was written. Run it in your own terminal outside Claude Code
+try: plangraph explain setup init

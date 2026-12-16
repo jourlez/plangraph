@@ -1,0 +1,5 @@
+$ plangraph setup reset
+exit: 0
+--- stdout
+kept nodes, runs, schedules, meta.jsonl, cache, .txn, plangraph.sqlite in .plangraph (pass --yes to wipe the graph)
+--- stderr

@@ -1,0 +1,66 @@
+{
+  "_shape": "assumed",
+  "count": 4,
+  "value": [
+    {
+      "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+      "name": "acme-api",
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/985b045f-3471-4112-afd3-f20aa213a25a",
+      "project": {
+        "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+        "name": "platform"
+      },
+      "defaultBranch": "refs/heads/main",
+      "size": 182000,
+      "remoteUrl": "https://dev.azure.com/acme/platform/_git/acme-api",
+      "webUrl": "https://dev.azure.com/acme/platform/_git/acme-api",
+      "isDisabled": false,
+      "isFork": false
+    },
+    {
+      "id": "d0d31fb8-f8fc-4b4c-a466-606bbc2009d3",
+      "name": "acme-web",
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/d0d31fb8-f8fc-4b4c-a466-606bbc2009d3",
+      "project": {
+        "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+        "name": "platform"
+      },
+      "defaultBranch": "refs/heads/main",
+      "size": 96000,
+      "remoteUrl": "https://dev.azure.com/acme/platform/_git/acme-web",
+      "webUrl": "https://dev.azure.com/acme/platform/_git/acme-web",
+      "isDisabled": false,
+      "isFork": false
+    },
+    {
+      "id": "fe4a5608-d694-4c71-a5ba-c5923676fce5",
+      "name": "acme-batch",
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/fe4a5608-d694-4c71-a5ba-c5923676fce5",
+      "project": {
+        "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+        "name": "platform"
+      },
+      "defaultBranch": "refs/heads/main",
+      "size": 41000,
+      "remoteUrl": "https://dev.azure.com/acme/platform/_git/acme-batch",
+      "webUrl": "https://dev.azure.com/acme/platform/_git/acme-batch",
+      "isDisabled": false,
+      "isFork": false
+    },
+    {
+      "id": "6a51b71e-ec79-4923-a7f8-8078b906c806",
+      "name": "acme-classic-portal",
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/git/repositories/6a51b71e-ec79-4923-a7f8-8078b906c806",
+      "project": {
+        "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+        "name": "platform"
+      },
+      "defaultBranch": "refs/heads/main",
+      "size": 770000,
+      "remoteUrl": "https://dev.azure.com/acme/platform/_git/acme-classic-portal",
+      "webUrl": "https://dev.azure.com/acme/platform/_git/acme-classic-portal",
+      "isDisabled": true,
+      "isFork": false
+    }
+  ]
+}

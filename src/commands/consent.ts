@@ -87,15 +87,17 @@ const UNREADABLE = answer('deny', 'plangraph could not read this tool call (the 
 
 const shown = (s: string | undefined, max = 200): string => (s === undefined || s === '' ? '' : oneLine(s, max));
 function what(c: Classification): string {
+  if (c.kind === 'workspace') return 'plangraph is about to run `git init` inside the graph folder (.plangraph), making it its own private git repository, to commit every later change to the graph there automatically (it never pushes and never commits in another repository), and to add /.plangraph/ to the local .git/info/exclude of this folder if it is a git repository: approving lets plangraph start git in that folder';
   if (c.kind === 'harden') return 'plangraph is about to merge its hardening block (Edit deny rules, the sandbox on, a denyWrite on the plangraph config directory and on this file, and the one excluded command `plangraph setup trust *`) into your Claude Code user settings file ~/.claude/settings.json, after saving the old file as settings.json.plangraph-backup: approving changes how Claude Code runs commands in every session of yours';
   const site = c.target === undefined ? 'a site this command does not name' : /[$`]/.test(c.target) ? `a site decided only when the command runs (${shown(c.target)}): check what it expands to` : `the site ${shown(c.target)}`;
   if (c.kind === 'approve-alias') return `plangraph is about to approve the Jira alias ${shown(c.alias, 40) || '(no name given)'}: approving lets plangraph send your credentials to the site that alias points at`;
   if (c.kind === 'connect') {
-    if (c.target === undefined) return 'plangraph is about to connect a site this command does not name in a form plangraph can read (give each of --host, --alias, --repo or --space once, as `--host H`; a query with quotes goes in a file: `--jql-file FILE`): approving lets plangraph send your credentials to whatever site it names';
+    if (c.target === undefined) return 'plangraph is about to connect a site this command does not name in a form plangraph can read (give each of --host, --alias, --repo, --space, --org, --subscription or --tenant once, as `--host H`; a query with quotes goes in a file: `--jql-file FILE`): approving lets plangraph send your credentials to whatever site it names';
     if (c.alias !== undefined) {
       const host = shown(c.target.slice(c.target.indexOf(':') + 1));
       return `plangraph is about to connect the Jira site ${host} under the alias ${shown(c.alias, 40)}${c.jql === undefined ? '' : ` with the query ${shown(c.jql, 300)}`} (trust the site, write the alias to your own registry and approve it for this repository): approving lets plangraph send your credentials to ${host}${c.jql === undefined ? '' : ' and run that query there'}`;
     }
+    if (/^(?:ado|azure|entra):/.test(c.target)) return `plangraph is about to connect and trust ${site}: approving lets plangraph read it, read-only, with your own Azure CLI sign-in (az login); plangraph keeps no credential, and the access token it asks az for stays in memory`;
     return `plangraph is about to connect and trust ${site}: approving lets plangraph send your credentials to ${site}`;
   }
   return `plangraph is about to trust ${site}: approving lets plangraph send your credentials to ${site}`;
@@ -116,10 +118,14 @@ function workingForm(c: Classification): string {
   const lit = (s: string | undefined, d: string): string => (s === undefined || s === '' || /[$`\\'"\s*?[\]{}~!]/.test(s) ? d : shown(s, 80));
   if (c.kind === 'approve-alias') return `plangraph setup doctor --fix --alias ${lit(c.alias, 'NAME')}`;
   if (c.kind === 'harden') return 'plangraph setup harden --apply';
+  if (c.kind === 'workspace') return 'plangraph setup init --workspace';
   if (c.kind === 'connect') {
     const [sys, rest = ''] = c.target === undefined ? ['jira', ''] : [c.target.slice(0, c.target.indexOf(':')), c.target.slice(c.target.indexOf(':') + 1)];
     if (sys === 'github') return `plangraph setup connect github --repo ${lit(rest, 'OWNER/NAME')}`;
     if (sys === 'confluence') { const [h = '', sp = ''] = rest.split('/'); return `plangraph setup connect confluence --host ${lit(h, 'HOST')} --space ${lit(sp, 'ID')}`; }
+    if (sys === 'ado') return `plangraph setup connect ado --org ${lit(rest, 'ORG')}`;
+    if (sys === 'azure') return `plangraph setup connect azure --subscription ${lit(rest, 'SUBSCRIPTION_GUID')}`;
+    if (sys === 'entra') return `plangraph setup connect entra --tenant ${lit(rest, 'TENANT_GUID')}`;
     return `plangraph setup connect jira --host ${lit(rest, 'HOST')} --alias ${lit(c.alias, 'NAME')} --jql-file FILE (the query on one line in a file inside the repository: no shell quoting involved), or --jql 'QUERY' single-quoted`;
   }
   return `plangraph setup trust ${lit(c.target, 'SYS:TARGET')}`;

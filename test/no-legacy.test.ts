@@ -14,8 +14,8 @@ const SKIP_DIRS = new Set(['research', 'node_modules', '__pycache__', 'golden', 
 const SKIP_PATHS = new Set(['docs/superpowers']); // the plans and specs are history
 const SCAN = ['src', 'lib', 'bin', 'scripts', 'mcp', 'hooks', 'skills', 'test', 'docs', 'README.md'];
 const SELF = path.join(ROOT, 'test/no-legacy.test.ts');
-// the files whose job is to name the old names: the rename guard and the test that the old variables have no effect
-const EXEMPT = new Set(['test/no-old-names.test.ts', 'test/env-names.test.ts']);
+// the files whose job is to name the old names: the rename guard and the test that the old variables have no effect; the timings file names every test file, this one included
+const EXEMPT = new Set(['test/no-old-names.test.ts', 'test/env-names.test.ts', 'scripts/test-timings.json']);
 
 function* walk(p: string): Generator<string> {
   const st = fs.lstatSync(p);

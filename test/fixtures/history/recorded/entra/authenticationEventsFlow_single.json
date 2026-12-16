@@ -1,0 +1,83 @@
+{
+  "@odata.context": "https://acme.example/odata-context/1",
+  "@odata.type": "#microsoft.graph.externalUsersSelfServiceSignUpEventsFlow",
+  "id": "00000000-0000-4000-8000-000000000001",
+  "displayName": "acme-displayname-1",
+  "description": null,
+  "priority": 500,
+  "onAttributeCollectionStart": null,
+  "onAttributeCollectionSubmit": null,
+  "conditions": {
+    "applications": {
+      "includeAllApplications": false,
+      "includeApplications@odata.context": "https://acme.example/includeapplications-odata-context/2",
+      "includeApplications": [
+        {
+          "appId": "00000000-0000-4000-8000-000000000002"
+        },
+        {
+          "appId": "00000000-0000-4000-8000-000000000003"
+        }
+      ]
+    }
+  },
+  "onInteractiveAuthFlowStart": {
+    "@odata.type": "#microsoft.graph.onInteractiveAuthFlowStartExternalUsersSelfServiceSignUp",
+    "isSignUpAllowed": true
+  },
+  "onAuthenticationMethodLoadStart": {
+    "@odata.type": "#microsoft.graph.onAuthenticationMethodLoadStartExternalUsersSelfServiceSignUp",
+    "identityProviders": [
+      {
+        "@odata.type": "#microsoft.graph.builtInIdentityProvider",
+        "id": "acme-id-1",
+        "displayName": "acme-displayname-2",
+        "supportedTenantTypes": "acme-supportedtenanttypes-1",
+        "identityProviderType": "acme-identityprovidertype-1",
+        "state": null
+      }
+    ]
+  },
+  "onAttributeCollection": {
+    "@odata.type": "#microsoft.graph.onAttributeCollectionExternalUsersSelfServiceSignUp",
+    "accessPackages": [],
+    "attributeCollectionPage": {
+      "customStringsFileId": null,
+      "views": [
+        {
+          "title": "",
+          "description": "",
+          "inputs": [
+            {
+              "attribute": "acme-attribute-1",
+              "label": "acme-label-1",
+              "inputType": "acme-inputtype-1",
+              "defaultValue": null,
+              "hidden": false,
+              "editable": false,
+              "writeToDirectory": true,
+              "required": true,
+              "validationRegEx": "user-1@acme.example",
+              "options": []
+            }
+          ]
+        }
+      ]
+    },
+    "attributes": [
+      {
+        "id": "acme-id-2",
+        "displayName": "acme-displayname-3",
+        "description": "acme-description-1",
+        "userFlowAttributeType": "acme-userflowattributetype-1",
+        "dataType": "string",
+        "supportedTenantTypes": "acme-supportedtenanttypes-1"
+      }
+    ]
+  },
+  "onUserCreateStart": {
+    "@odata.type": "#microsoft.graph.onUserCreateStartExternalUsersSelfServiceSignUp",
+    "userTypeToCreate": "acme-usertypetocreate-1",
+    "accessPackages": []
+  }
+}

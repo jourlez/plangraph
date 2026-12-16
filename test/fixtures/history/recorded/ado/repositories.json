@@ -1,0 +1,49 @@
+{
+  "value": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "acme-name-1",
+      "url": "https://acme.example/url/1",
+      "project": {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "acme-name-2",
+        "description": "acme-description-1",
+        "url": "https://acme.example/url/2",
+        "state": "wellFormed",
+        "revision": 57,
+        "visibility": "private",
+        "lastUpdateTime": "2024-05-21T19:37:36.1Z"
+      },
+      "defaultBranch": "acme-defaultbranch-1",
+      "size": 141967,
+      "remoteUrl": "https://acme.example/remoteurl/3",
+      "sshUrl": "user-1@acme.example",
+      "webUrl": "https://acme.example/weburl/4",
+      "isDisabled": false,
+      "isInMaintenance": false
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "name": "acme-name-3",
+      "url": "https://acme.example/url/5",
+      "project": {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "acme-name-2",
+        "description": "acme-description-1",
+        "url": "https://acme.example/url/2",
+        "state": "wellFormed",
+        "revision": 57,
+        "visibility": "private",
+        "lastUpdateTime": "2024-05-21T19:37:36.1Z"
+      },
+      "defaultBranch": "acme-defaultbranch-1",
+      "size": 37471,
+      "remoteUrl": "https://acme.example/remoteurl/6",
+      "sshUrl": "user-2@acme.example",
+      "webUrl": "https://acme.example/weburl/7",
+      "isDisabled": false,
+      "isInMaintenance": false
+    }
+  ],
+  "count": 2
+}

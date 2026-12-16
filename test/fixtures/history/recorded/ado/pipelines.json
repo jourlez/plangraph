@@ -1,0 +1,35 @@
+{
+  "count": 2,
+  "value": [
+    {
+      "_links": {
+        "self": {
+          "href": "https://acme.example/href/1"
+        },
+        "web": {
+          "href": "https://acme.example/href/2"
+        }
+      },
+      "url": "https://acme.example/url/1",
+      "id": 194,
+      "revision": 1,
+      "name": "acme-name-1",
+      "folder": "acme-folder-1"
+    },
+    {
+      "_links": {
+        "self": {
+          "href": "https://acme.example/href/3"
+        },
+        "web": {
+          "href": "https://acme.example/href/4"
+        }
+      },
+      "url": "https://acme.example/url/3",
+      "id": 168,
+      "revision": 6,
+      "name": "acme-name-2",
+      "folder": "acme-folder-1"
+    }
+  ]
+}

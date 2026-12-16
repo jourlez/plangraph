@@ -1,4 +1,4 @@
-// lib/childenv.ts: the environment of a child process that carries a credential (`gh`, `op`, `security`, `secret-tool`, `powershell.exe`). Such a child never
+// lib/childenv.ts: the environment of a child process that carries a credential (`gh`, `op`, `az`, `security`, `secret-tool`, `powershell.exe`). Such a child never
 // inherits the ambient environment: this module builds it from an allowlist, in one place, so a variable that redirects the request or the
 // helper (GH_HOST, GH_ENTERPRISE_TOKEN, GH_REPO, a loader or interpreter variable, anything not listed) cannot reach it. What a child gets:
 // the base names every program needs, then the names its own sign-in needs. Proxy and certificate variables (lib/trustenv.ts
@@ -9,7 +9,7 @@
 import { INTERCEPT_VARS, insideClaudeCode } from './trustenv.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
-type Helper = 'gh' | 'op' | 'security' | 'secret-tool' | 'powershell.exe';
+type Helper = 'gh' | 'op' | 'az' | 'security' | 'secret-tool' | 'powershell.exe';
 
 const BASE = ['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'TERM', 'TMPDIR'];
 const BASE_PREFIX = ['LC_'];
@@ -21,6 +21,7 @@ const SESSION = ['XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'];
 const OWN: Readonly<Record<Helper, { names: string[]; prefixes: string[]; moves: string[] }>> = Object.freeze({
   gh: { names: ['GH_TOKEN', 'GITHUB_TOKEN', ...SESSION], prefixes: [], moves: ['GH_CONFIG_DIR', 'XDG_CONFIG_HOME'] },
   op: { names: ['OP_SERVICE_ACCOUNT_TOKEN', ...SESSION], prefixes: ['OP_SESSION_', 'OP_CONNECT_'], moves: [] },
+  az: { names: [], prefixes: [], moves: ['AZURE_CONFIG_DIR'] }, // the Azure CLI signs in from its own cache (lib/fetch/az.ts); it needs HOME/USERPROFILE (base) and, outside Claude Code, the directory the person moved it to
   security: { names: [], prefixes: [], moves: [] },
   'secret-tool': { names: [...SESSION], prefixes: [], moves: [] },
   'powershell.exe': { names: [], prefixes: [], moves: [] }, // Windows Credential Manager reader (lib/jira/credentials.ts)

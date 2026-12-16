@@ -1,0 +1,27 @@
+{
+  "@odata.context": "https://acme.example/odata-context/1",
+  "value": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "displayName": "acme-displayname-1",
+      "tenantType": "CIAM",
+      "createdDateTime": "2026-05-20T02:13:25Z",
+      "verifiedDomains": [
+        {
+          "capabilities": "Email, OfficeCommunicationsOnline",
+          "isDefault": true,
+          "isInitial": true,
+          "name": "acme-name-1",
+          "type": "Managed"
+        },
+        {
+          "capabilities": "CustomUrlDomain",
+          "isDefault": false,
+          "isInitial": false,
+          "name": "acme-name-2",
+          "type": "Managed"
+        }
+      ]
+    }
+  ]
+}

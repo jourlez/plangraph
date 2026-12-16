@@ -1,0 +1,58 @@
+[
+  {
+    "changedTime": "2025-05-28T22:52:24.437921+00:00",
+    "createdTime": "2023-07-18T00:40:19.939743+00:00",
+    "extendedLocation": null,
+    "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/acme-rg-1/providers/Microsoft.Web/sites/acme-res-1",
+    "identity": {
+      "principalId": "00000000-0000-4000-8000-000000000002",
+      "tenantId": "00000000-0000-4000-8000-000000000003",
+      "type": "SystemAssigned",
+      "userAssignedIdentities": null
+    },
+    "kind": "functionapp",
+    "location": "eastus2",
+    "managedBy": null,
+    "name": "acme-name-1",
+    "plan": null,
+    "properties": null,
+    "provisioningState": "Succeeded",
+    "resourceGroup": "acme-resourcegroup-1",
+    "sku": null,
+    "tags": {
+      "Action": "acme-action-1",
+      "DB": "acme-db-1",
+      "Platform": "acme-platform-1",
+      "author": "user-1@acme.example",
+      "hidden-link: /app-insights-conn-string": "acme-hidden-link-app-insights-conn-string-1",
+      "hidden-link: /app-insights-instrumentation-key": "00000000-0000-4000-8000-000000000004",
+      "hidden-link: /app-insights-resource-id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/acme-rg-1/providers/microsoft.insights/components/acme-res-1"
+    },
+    "type": "Microsoft.Web/sites"
+  },
+  {
+    "changedTime": "2025-12-11T12:59:59.342877+00:00",
+    "createdTime": "2022-07-19T21:14:40.356854+00:00",
+    "extendedLocation": null,
+    "id": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/acme-rg-2/providers/Microsoft.Sql/servers/acme-res-2/databases/acme-res-3",
+    "identity": null,
+    "kind": "v12.0,user,vcore,pool",
+    "location": "eastus2",
+    "managedBy": null,
+    "name": "acme-name-2",
+    "plan": null,
+    "properties": null,
+    "provisioningState": "Succeeded",
+    "resourceGroup": "acme-resourcegroup-2",
+    "sku": {
+      "capacity": 0,
+      "family": null,
+      "model": null,
+      "name": "acme-name-3",
+      "size": null,
+      "tier": "GeneralPurpose"
+    },
+    "tags": {},
+    "type": "Microsoft.Sql/servers/databases"
+  }
+]

@@ -1,0 +1,234 @@
+{
+  "ACME-5": [
+    {
+      "id": 50060,
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20005/remotelink/50060",
+      "globalId": "ado-pr-6",
+      "application": {
+        "type": "com.acme.devops",
+        "name": "Azure DevOps"
+      },
+      "relationship": "pull request",
+      "object": {
+        "url": "https://dev.azure.com/acme/platform/_git/acme-web/pullrequest/6",
+        "title": "WEB-3: server-side session tokens",
+        "icon": {}
+      }
+    },
+    {
+      "id": 50071,
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20005/remotelink/50071",
+      "globalId": "ado-pr-7",
+      "application": {
+        "type": "com.acme.devops",
+        "name": "Azure DevOps"
+      },
+      "relationship": "pull request",
+      "object": {
+        "url": "https://dev.azure.com/acme/platform/_git/acme-api/pullrequest/7",
+        "title": "ACME-5: encryption 3.x key format (beta)",
+        "icon": {}
+      }
+    },
+    {
+      "id": 59001,
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20005/remotelink/59001",
+      "globalId": "wiki-encryption-upgrade",
+      "application": {
+        "type": "com.atlassian.confluence",
+        "name": "Confluence"
+      },
+      "relationship": "mentioned in",
+      "object": {
+        "url": "https://acme.atlassian.example/wiki/spaces/ENG/pages/1001/Encryption+upgrade+notes",
+        "title": "Encryption upgrade notes",
+        "icon": {}
+      }
+    }
+  ],
+  "ACME-6": [
+    {
+      "id": 50010,
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20006/remotelink/50010",
+      "globalId": "ado-pr-1",
+      "application": {
+        "type": "com.acme.devops",
+        "name": "Azure DevOps"
+      },
+      "relationship": "pull request",
+      "object": {
+        "url": "https://dev.azure.com/acme/platform/_git/acme-api/pullrequest/1",
+        "title": "ACME-6: invoice export",
+        "icon": {}
+      }
+    }
+  ],
+  "ACME-7": [
+    {
+      "id": 50070,
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20007/remotelink/50070",
+      "globalId": "ado-pr-7",
+      "application": {
+        "type": "com.acme.devops",
+        "name": "Azure DevOps"
+      },
+      "relationship": "pull request",
+      "object": {
+        "url": "https://dev.azure.com/acme/platform/_git/acme-api/pullrequest/7",
+        "title": "ACME-5: encryption 3.x key format (beta)",
+        "icon": {}
+      }
+    }
+  ],
+  "ACME-8": [
+    {
+      "id": 50110,
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20008/remotelink/50110",
+      "globalId": "ado-pr-11",
+      "application": {
+        "type": "com.acme.devops",
+        "name": "Azure DevOps"
+      },
+      "relationship": "pull request",
+      "object": {
+        "url": "https://dev.azure.com/acme/platform/_git/acme-batch/pullrequest/11",
+        "title": "ACME-8: retry policy for batch calls",
+        "icon": {}
+      }
+    }
+  ],
+  "ACME-9": [
+    {
+      "id": 50030,
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20009/remotelink/50030",
+      "globalId": "ado-pr-3",
+      "application": {
+        "type": "com.acme.devops",
+        "name": "Azure DevOps"
+      },
+      "relationship": "pull request",
+      "object": {
+        "url": "https://dev.azure.com/acme/platform/_git/acme-api/pullrequest/3",
+        "title": "ACME-9: map decrypt errors to 422",
+        "icon": {}
+      }
+    }
+  ],
+  "ACME-12": [
+    {
+      "id": 50020,
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20012/remotelink/50020",
+      "globalId": "ado-pr-2",
+      "application": {
+        "type": "com.acme.devops",
+        "name": "Azure DevOps"
+      },
+      "relationship": "pull request",
+      "object": {
+        "url": "https://dev.azure.com/acme/platform/_git/acme-api/pullrequest/2",
+        "title": "ACME-12: export files at rest",
+        "icon": {}
+      }
+    }
+  ],
+  "WEB-2": [
+    {
+      "id": 50090,
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20026/remotelink/50090",
+      "globalId": "ado-pr-9",
+      "application": {
+        "type": "com.acme.devops",
+        "name": "Azure DevOps"
+      },
+      "relationship": "pull request",
+      "object": {
+        "url": "https://dev.azure.com/acme/platform/_git/acme-web/pullrequest/9",
+        "title": "WEB-2: product grid focus fix",
+        "icon": {}
+      }
+    }
+  ],
+  "ACME-27": [
+    {
+      "id": 50040,
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20029/remotelink/50040",
+      "globalId": "ado-pr-4",
+      "application": {
+        "type": "com.acme.devops",
+        "name": "Azure DevOps"
+      },
+      "relationship": "pull request",
+      "object": {
+        "url": "https://dev.azure.com/acme/platform/_git/acme-api/pullrequest/4",
+        "title": "ACME-27: guard null customer id",
+        "icon": {}
+      }
+    }
+  ],
+  "WEB-3": [
+    {
+      "id": 50050,
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20030/remotelink/50050",
+      "globalId": "ado-pr-5",
+      "application": {
+        "type": "com.acme.devops",
+        "name": "Azure DevOps"
+      },
+      "relationship": "pull request",
+      "object": {
+        "url": "https://dev.azure.com/acme/platform/_git/acme-api/pullrequest/5",
+        "title": "WEB-3: session endpoint for the web client",
+        "icon": {}
+      }
+    },
+    {
+      "id": 50061,
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20030/remotelink/50061",
+      "globalId": "ado-pr-6",
+      "application": {
+        "type": "com.acme.devops",
+        "name": "Azure DevOps"
+      },
+      "relationship": "pull request",
+      "object": {
+        "url": "https://dev.azure.com/acme/platform/_git/acme-web/pullrequest/6",
+        "title": "WEB-3: server-side session tokens",
+        "icon": {}
+      }
+    }
+  ],
+  "ACME-31": [
+    {
+      "id": 50100,
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20035/remotelink/50100",
+      "globalId": "ado-pr-10",
+      "application": {
+        "type": "com.acme.devops",
+        "name": "Azure DevOps"
+      },
+      "relationship": "pull request",
+      "object": {
+        "url": "https://dev.azure.com/acme/platform/_git/acme-api/pullrequest/10",
+        "title": "ACME-31: backport log fix to 2.4",
+        "icon": {}
+      }
+    }
+  ],
+  "WEB-8": [
+    {
+      "id": 50080,
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20046/remotelink/50080",
+      "globalId": "ado-pr-8",
+      "application": {
+        "type": "com.acme.devops",
+        "name": "Azure DevOps"
+      },
+      "relationship": "pull request",
+      "object": {
+        "url": "https://dev.azure.com/acme/platform/_git/acme-web/pullrequest/8",
+        "title": "WEB-8: checkout layout refresh",
+        "icon": {}
+      }
+    }
+  ]
+}

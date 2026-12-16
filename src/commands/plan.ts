@@ -17,6 +17,7 @@ import { hasAgentsBlock, planAgentsBlock } from './agents-block.ts';
 import { resolveTenant, sourceLine, loadRegistry, repoKey, approveAlias, isAliasName, fetchDecision } from '../jira-tenant.ts';
 import { siteTag } from '../../lib/tracker.ts';
 import { consentAction } from '../../lib/consent/token.ts';
+import { initGraphRepo, excludeFromParent, isWorkspaceGraph } from '../../lib/workspace.ts';
 import { trustProblems } from '../../lib/fetch/trust.ts';
 import { CUR, SEED, claudeSteer, consentGate, dbFile, rel, verbose, usage, dataError, readJsonInput, modelFromDb, readItems, capOf, precheckTargets, writeState, refuseWrite, nextCommand, nextList, dataText } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -330,9 +331,14 @@ function ignoreDocsOut(ctx: Ctx, cfgFile: string): string | null {
   return line;
 }
 /** `local`: the automatic local graph (src/commands/bootstrap.ts) writes the graph directory only: no line in the repository root .gitignore, no steer text. */
-export async function init(ctx: Ctx, args: Args<{ agents?: boolean }>, { local = false }: { local?: boolean } = {}): Promise<number> {
-  const agents = Boolean(args.values.agents), [named] = args.positionals;
+export async function init(ctx: Ctx, args: Args<{ agents?: boolean; workspace?: boolean; consent?: string }>, { local = false }: { local?: boolean } = {}): Promise<number> {
+  const agents = Boolean(args.values.agents), workspace = Boolean(args.values.workspace), [named] = args.positionals;
   if (named !== undefined && !agents) throw usage('setup init: FILE is only valid with --agents');
+  if (args.values.consent !== undefined && !workspace) throw usage('setup init: --consent belongs to --workspace');
+  if (workspace) { // a workspace graph is its own git repository under <root>/.plangraph: every refusal and the consent gate (git init) come before the first write
+    if (ctx.dir !== path.join(ctx.root, '.plangraph')) throw usage('setup init --workspace needs the default graph directory <workspace root>/.plangraph (no --dir, PLANGRAPH_DIR or .plangraphrc dir)');
+    if (!isWorkspaceGraph(ctx.dir)) consentGate(ctx, 'setup init --workspace', consentAction('workspace', 'init'), args.values.consent, 'Run it in your own terminal outside Claude Code'); // refuses (exit 2) before anything is written
+  }
   const block = agents ? planAgentsBlock(ctx.root, named) : null; // every refusal comes before the first write
   const S = await import('../../lib/store.ts'), dir = ctx.dir, cfg = path.join(dir, 'config.json'), fmt = path.join(dir, S.FORMAT_FILE);
   precheckTargets(ctx, [fmt]); // a symlinked format.json (even a dangling one) is REFUSED (exit 4) before anything is written
@@ -340,9 +346,10 @@ export async function init(ctx: Ctx, args: Args<{ agents?: boolean }>, { local =
   fs.mkdirSync(dir, { recursive: true });
   const missing = (f: string) => !fs.existsSync(f), gi = path.join(dir, '.gitignore'), changes: string[] = [];
   const store = openStore(ctx), existing = !missing(cfg) || store.exists('ticket'); // a plangraph that was set up before: init must not read as a first set-up
-  precheckTargets(ctx, local ? [gi] : [gi, path.join(ctx.root, '.gitignore')]);
+  const rootIgnore = !local && !workspace; // the root .gitignore is a tracked file of the parent repository: a workspace init never touches it
+  precheckTargets(ctx, rootIgnore ? [gi, path.join(ctx.root, '.gitignore')] : [gi]);
   if (missing(cfg)) writeState(ctx, cfg, `${JSON.stringify(CONFIG, null, 2)}\n`);
-  const docsLine = local ? null : ignoreDocsOut(ctx, cfg); // printed below: everything init does not print, it did not do
+  const docsLine = rootIgnore ? ignoreDocsOut(ctx, cfg) : null; // printed below: everything init does not print, it did not do
   if (!store.exists('learning') && fs.existsSync(SEED)) store.writeText('learning', readCapped(SEED, 1024 * 1024));
   // Only ADD the lines init needs (cache, index and its SQLite sidecars, staging): every user line in an existing .gitignore stays, in order, byte for
   // byte; the missing lines are appended in IGNORE_LINES order with the file's own line ending; nothing is written when all are there.
@@ -359,6 +366,13 @@ export async function init(ctx: Ctx, args: Args<{ agents?: boolean }>, { local =
   if (missing(fmt)) { try { S.writeFormat(dir, { format_version: S.FORMAT_VERSION, min_reader: S.FORMAT_VERSION, storage: 'entity' }); changes.push('created format.json'); } catch (e) { refuseWrite(e); } }
   if (existing) ctx.io.out(`already initialised: ${rel(ctx, dir)} (${changes.length ? changes.join('; ') : 'no changes'})`);
   else ctx.io.out(`initialised ${rel(ctx, dir)}: edit config.json, then fill the plan with \`plangraph setup takeover\` (an existing project) or \`plangraph ingest plan PLAN\` (a plan document), then \`plangraph maintain build\``);
+  if (workspace) {
+    let made: 'created' | 'present';
+    try { made = initGraphRepo(ctx.dir, ctx.env); } catch (e) { throw usage(`setup init --workspace: ${oneLine(String((e as Error).message), 200)}`); }
+    ctx.io.out(made === 'created' ? `created the graph repository (git init in ${rel(ctx, dir)}): every change to the graph is committed there automatically, never pushed` : `the graph repository is already there (${rel(ctx, dir)}/.git)`);
+    const ex = excludeFromParent(ctx.root);
+    ctx.io.out(ex === 'added' ? 'added /.plangraph/ to .git/info/exclude (local, not a tracked file)' : ex === 'present' ? '/.plangraph/ is already in .git/info/exclude' : ex === 'no-repo' ? 'the workspace root is not a git repository: nothing to exclude' : 'could not add /.plangraph/ to .git/info/exclude (.git is a file or a link, or its info folder is unsafe); nothing was written there');
+  }
   if (docsLine) ctx.io.out(`added ${oneLine(docsLine, 200)} to .gitignore`); // the repository root one; docs.out is config text: one sanitized line
   if (block) {
     if (block.action !== 'unchanged') writeState(ctx, block.file, block.text);
@@ -417,7 +431,6 @@ async function doctor(ctx: Ctx, args: Args<{ fix?: boolean; alias?: string; cons
   const f = S.readFormat(ctx.dir);
   ctx.config(); // a bad config.json is refused (exit 2) exactly as by every reader, after the data-format check
   out(fs.existsSync(ctx.dir) ? `data format v${f.format_version}; tool supports v${S.FORMAT_VERSION}` : 'no graph directory yet (run plangraph setup init)');
-  if (fs.existsSync(ctx.dir) && f.format_version >= 1 && f.format_version < S.FORMAT_VERSION) out(`info: data format v${f.format_version} is readable here; plangraph maintain fmt raises it to v${S.FORMAT_VERSION}, and an older plangraph then refuses the data instead of misreading it`);
   try { S.checkFormat(ctx.dir); } catch (e) {
     if (!(e instanceof S.FormatError)) throw e;
     out(e.message); bad++; // the refusal every other command prints, and the exit code of a problem
@@ -542,6 +555,6 @@ export const commands: CommandMap = {
   'maintain schedule': { run: scheduleLoad as never, positionals: [0, 2], writes: 'text', guard: 'strict', options: { meta: { type: 'string' }, reason: { type: 'string', missing: '--reason needs a text of one line' }, by: { type: 'string', missing: '--by needs a person id (a-z 0-9 _ -)' } }, summary: 'FILE PREV [--meta FILE] [--reason TEXT]: verify the schedule FILE (handoff, placement, partial meta), keep the current plan under the archive name PREV, load FILE, save the text, print what moved' },
   'maintain export': { run: exportText as never, positionals: [0, 0], writes: 'text', guard: 'strict', options: { 'dry-run': B }, summary: 'index -> canonical text (stable order, diffable); --dry-run counts the rows each kind would rewrite and writes nothing' },
   'maintain build': { run: build, positionals: [0, 0], writes: 'index', summary: 'text -> index (atomic; stores the source fingerprint)' },
-  'setup init': { run: init as never, positionals: [0, 1], options: { agents: B }, writes: 'text', guard: 'none', summary: '[--agents [FILE]]: create the graph directory, config, generic learnings and the entity-layout stamp; --agents also writes the plan-question steer into AGENTS.md (or FILE) between plangraph markers' },
+  'setup init': { run: init as never, positionals: [0, 1], options: { agents: B, workspace: B, consent: { type: 'string' } }, writes: 'text', guard: 'none', summary: '[--agents [FILE]] [--workspace]: create the graph directory, config, generic learnings and the entity-layout stamp; --agents also writes the plan-question steer into AGENTS.md (or FILE) between plangraph markers; --workspace makes <root>/.plangraph its own private git repository (git init, behind the approval dialog; --consent TOKEN is added by the consent hook), adds /.plangraph/ to the parent repository\'s local .git/info/exclude and commits every later change to the graph automatically, never pushing' },
   doctor: { run: doctor, positionals: [0, 0], guard: 'none', options: { fix: B, alias: { type: 'string' }, consent: { type: 'string' } }, summary: 'data format, node and solver runtime checks (exit 1 on a problem)' },
 };

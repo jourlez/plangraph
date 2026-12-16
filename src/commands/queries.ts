@@ -362,10 +362,7 @@ async function censusLines(ctx: Ctx, lots: boolean): Promise<{ lines: string[]; 
 async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   // the damaged files first: a file the model cannot load is named here before the load stops the check
   const { storeProblems, renderStoreProblem } = await import('../../lib/store2/check.ts'), sv = storeProblems(ctx.dir); // node and batch files: one line each, file and line
-  // nodes written by 2.10.x or earlier keep their audit stamps in the node: one line for all of them (-v names each), not a line per node
-  const stamped = sv.filter((x) => x.code === 'BAD_SCHEMA' && x.fix.endsWith('run plangraph maintain fmt, which moves it'));
-  if (stamped.length && !lots) ctx.io.out(`error: BAD_SCHEMA ${stamped.length} node(s) written by an older plangraph keep audit stamps inside the node: run plangraph maintain fmt, which moves them (nothing else changes; -v names each node)`);
-  for (const x of sv) if (lots || !stamped.includes(x)) ctx.io.out(oneLine(renderStoreProblem(x), 500));
+  for (const x of sv) ctx.io.out(oneLine(renderStoreProblem(x), 500));
   const F = await import('../../lib/frozen.ts');
   const d = ctx.db(), cfg = ctx.config(), skip = new Set<unknown>(cfg.ignore_link_kinds || []), model = modelFromDb(ctx), frozen = F.frozenTest(model);
   const sched = new Map((d.all(`SELECT key,owner,sprint FROM schedule WHERE ${CUR}`) as PlaceRow[]).map((r) => [r.key, r])); // the columns this SELECT names

@@ -1,0 +1,49 @@
+{
+  "count": 2,
+  "value": [
+    {
+      "commit": {
+        "commitId": "acme-commitid-1",
+        "author": {
+          "name": "acme-name-1",
+          "email": "user-1@acme.example",
+          "date": "2026-11-12T15:07:30Z"
+        },
+        "committer": {
+          "name": "acme-name-1",
+          "email": "user-1@acme.example",
+          "date": "2026-11-12T15:07:30Z"
+        },
+        "comment": "acme-comment-1",
+        "commentTruncated": true,
+        "url": "https://acme.example/url/1"
+      },
+      "name": "acme-name-2",
+      "aheadCount": 1,
+      "behindCount": 1,
+      "isBaseVersion": false
+    },
+    {
+      "commit": {
+        "commitId": "acme-commitid-2",
+        "author": {
+          "name": "acme-name-1",
+          "email": "user-1@acme.example",
+          "date": "2026-11-12T16:06:31Z"
+        },
+        "committer": {
+          "name": "acme-name-1",
+          "email": "user-1@acme.example",
+          "date": "2026-11-12T16:06:31Z"
+        },
+        "comment": "acme-comment-2",
+        "commentTruncated": true,
+        "url": "https://acme.example/url/2"
+      },
+      "name": "acme-name-3",
+      "aheadCount": 23,
+      "behindCount": 7,
+      "isBaseVersion": false
+    }
+  ]
+}

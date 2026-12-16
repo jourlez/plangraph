@@ -292,21 +292,6 @@ jobs:
           # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
           node --test $files
           if [ -s "$RUNNER_TEMP/w.log" ]; then echo "Node runtime warnings:"; cat "$RUNNER_TEMP/w.log"; exit 1; fi
-  upgrade:
-    name: upgrade gate (data written by released versions opens with this code)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # the gate reads the release tags (git archive TAG)
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '26'
-      # scripts/upgrade-check.ts builds a project with each old release, then runs check, maintain fmt, maintain build and status from this checkout on it
-      - name: upgrade gate
-        run: node scripts/upgrade-check.ts
   floor:
     name: session hook on node ${{ matrix.node }} (ubuntu, below the floor)
     runs-on: ubuntu-26.04

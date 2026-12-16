@@ -1,0 +1,68 @@
+{
+  "_shape": "assumed",
+  "site": {
+    "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Web/sites/prod-acme-webhooks",
+    "name": "prod-acme-webhooks",
+    "type": "Microsoft.Web/sites",
+    "kind": "functionapp",
+    "location": "eastus2",
+    "tags": {
+      "env": "prod",
+      "owner": "platform"
+    },
+    "properties": {
+      "state": "Running",
+      "hostNames": [
+        "prod-acme-webhooks.azurewebsites.example"
+      ],
+      "defaultHostName": "prod-acme-webhooks.azurewebsites.example",
+      "httpsOnly": true,
+      "serverFarmId": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Web/serverfarms/acme-prod-func-plan",
+      "lastModifiedTimeUtc": "2026-06-03T09:00:00.000Z"
+    }
+  },
+  "config": {
+    "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Web/sites/prod-acme-webhooks/config/web",
+    "name": "web",
+    "type": "Microsoft.Web/sites/config",
+    "properties": {
+      "nodeVersion": "~18",
+      "alwaysOn": false,
+      "ftpsState": "Disabled",
+      "minTlsVersion": "1.2"
+    }
+  },
+  "appSettings": {
+    "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Web/sites/prod-acme-webhooks/config/appsettings",
+    "name": "appsettings",
+    "type": "Microsoft.Web/sites/config",
+    "properties": {
+      "FUNCTIONS_EXTENSION_VERSION": "~4",
+      "FUNCTIONS_WORKER_RUNTIME": "node",
+      "AzureWebJobsStorage": "@Microsoft.KeyVault(SecretUri=https://acme-prod-kv.vault.azure.net/secrets/storage-conn/)"
+    }
+  },
+  "functions": {
+    "value": [
+      {
+        "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Web/sites/prod-acme-webhooks/functions/Receive",
+        "name": "prod-acme-webhooks/Receive",
+        "type": "Microsoft.Web/sites/functions",
+        "properties": {
+          "name": "Receive",
+          "language": "node",
+          "isDisabled": false,
+          "config": {
+            "bindings": [
+              {
+                "name": "trigger",
+                "type": "httpTrigger",
+                "direction": "in"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

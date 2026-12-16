@@ -7,9 +7,10 @@ import { needBrain, usage } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
-const EXT_TYPE = /^x-[a-z][a-z0-9-]{0,23}\.[a-z][a-z0-9-]{0,23}$/, FIELD = /^[a-z][a-z0-9_]{0,31}$/;
+export const EXT_TYPE = /^x-[a-z][a-z0-9-]{0,23}\.[a-z][a-z0-9-]{0,23}$/;
+const FIELD = /^[a-z][a-z0-9_]{0,31}$/;
 const RESERVED = new Set(['id', 'links', 'xrefs', 'capacity', 'acceptance', 'members', 'owns', 'affects']);
-const BAD_VALUE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+export const BAD_VALUE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : v === undefined ? [] : [String(v)]);
 
 function recordNode(ctx: Ctx, args: Args<{ set?: string[]; link?: string[] }>): number {

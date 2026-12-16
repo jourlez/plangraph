@@ -36,6 +36,6 @@ function trustCmd(ctx: Ctx, args: Args<{ consent?: string }>): number {
 export const commands: CommandMap = {
   'setup trust': {
     run: trustCmd as never, positionals: [1, 1], writes: 'file', guard: 'soft', options: { consent: { type: 'string' } },
-    summary: 'SYS:TARGET: allow ingest fetch to read this target with your own credentials (github:owner/repo, jira:TENANT, confluence:TENANT/SPACE); recorded outside the work tree (CLAUDE_PLUGIN_DATA or the user config directory), one list per user, keyed by the site',
+    summary: 'SYS:TARGET: allow ingest fetch to read this target with your own credentials (github:owner/repo, jira:TENANT, confluence:TENANT/SPACE) or your own az login (ado:ORG, azure:SUBSCRIPTION, entra:TENANT); recorded outside the work tree (CLAUDE_PLUGIN_DATA or the user config directory), one list per user, keyed by the site',
   },
 };

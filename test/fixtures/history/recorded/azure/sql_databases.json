@@ -1,0 +1,12 @@
+[
+  {
+    "name": "acme-name-1",
+    "sku": "ElasticPool",
+    "status": "Online"
+  },
+  {
+    "name": "acme-name-2",
+    "sku": "ElasticPool",
+    "status": "Online"
+  }
+]

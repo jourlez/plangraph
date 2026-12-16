@@ -1,0 +1,21 @@
+{
+  "count": 1,
+  "value": [
+    {
+      "commitId": "acme-commitid-1",
+      "author": {
+        "name": "acme-name-1",
+        "email": "user-1@acme.example",
+        "date": "2026-11-16T00:55:19Z"
+      },
+      "committer": {
+        "name": "acme-name-1",
+        "email": "user-1@acme.example",
+        "date": "2026-11-16T00:55:19Z"
+      },
+      "comment": "acme-comment-1",
+      "commentTruncated": true,
+      "url": "https://acme.example/url/1"
+    }
+  ]
+}

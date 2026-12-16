@@ -1,0 +1,5 @@
+$ plangraph find T-5
+exit: 1
+--- stdout
+nothing found for T-5
+--- stderr

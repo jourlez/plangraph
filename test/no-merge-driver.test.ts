@@ -29,12 +29,12 @@ test('no file under lib, src, bin or scripts mentions the merge driver or --heal
   assert.deepEqual(Object.keys(pkg.bin), ['plangraph']);
 });
 
-test('init writes no .gitattributes and no git config, and stamps format 3 with the entity storage', () => {
+test('init writes no .gitattributes and no git config, and stamps format 4 with the entity storage and the history marker', () => {
   const d = repo(), cfg = fs.readFileSync(path.join(d, '.git/config'), 'utf8');
   const r = run(d, ['setup', 'init']); assert.equal(r.status, 0, r.stderr);
   assert.equal(fs.existsSync(path.join(d, '.gitattributes')), false);
   assert.equal(fs.readFileSync(path.join(d, '.git/config'), 'utf8'), cfg);
-  assert.equal(fs.readFileSync(path.join(d, '.plangraph/format.json'), 'utf8'), '{"format_version":3,"min_reader":3,"storage":"entity"}\n');
+  assert.equal(fs.readFileSync(path.join(d, '.plangraph/format.json'), 'utf8'), '{"format_version":4,"min_reader":4,"storage":"entity","history":1}\n');
   assert.equal(fs.readFileSync(path.join(d, '.plangraph/.gitignore'), 'utf8'), 'cache/\nplangraph.sqlite*\n.txn/\n');
 });
 

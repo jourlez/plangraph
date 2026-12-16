@@ -3,7 +3,7 @@
 // for a trusted site (src/jira-tenant.ts tenantCredentials), trust variables ignored inside Claude Code (lib/trustenv.ts), a fixed config
 // directory there (lib/fetch/trust.ts configRoot), and the consent token of the gated commands (lib/consent/token.ts).
 // classifyWithOrigin is an exact-form matcher: it names a gated action only when the command is exactly ONE plain `plangraph setup trust`,
-// `plangraph setup connect`, `plangraph setup harden --apply` or `plangraph setup doctor --fix --alias` invocation (the launcher also as a path ending in `/plangraph` or
+// `plangraph setup connect`, `plangraph setup harden --apply`, `plangraph setup init --workspace` or `plangraph setup doctor --fix --alias` invocation (the launcher also as a path ending in `/plangraph` or
 // `node PATH/entry.js`), read the way a shell splits it (lib/consent/shell.ts): no pipe, `;`, `&&`, `cd`, variable, substitution, here-document,
 // env prefix, wrapper or redirection but `2>&1`. Every other text, a script, quoted text that only mentions the command, inline code, an
 // assignment of a trust variable, gets [] and the hook has no opinion: the CLI still refuses a gated command without its consent token.
@@ -21,7 +21,7 @@ import type { Seg } from './shell.ts';
 import { connectProblem, connectSubject } from './connect.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
-type ConsentKind = 'trust' | 'approve-alias' | 'connect' | 'harden' | 'none';
+type ConsentKind = 'trust' | 'approve-alias' | 'connect' | 'harden' | 'workspace' | 'none';
 export interface Classification { kind: ConsentKind; target?: string; alias?: string; /** a connect: the query as the command line gives it (`--jql`), bound by the token */ jql?: string; /** a connect: the `--jql-file` path the hook reads (src/commands/consent.ts) to learn the query it binds */ jqlFile?: string }
 
 /** A gated command with where it came from: `cli` when the words of the command name the plangraph program itself (`plangraph`, a path ending in `/plangraph`, `entry.js`), so the CLI refuses it without its consent token; absent for text that only looks like one (an unquoted `echo setup trust x`, inline code). The hook (src/commands/consent.ts) reads this one, to deny what it cannot attach a token to and only ask about the rest. */
@@ -63,13 +63,13 @@ const TRUST_ENV_READ = new RegExp(`\\$\\{?(?:${[...TRUST_ENV].join('|')})\\b\\}?
 const assignment = (w: string): [string, string] | null => { const m = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/.exec(w); return m ? [m[1] as string, m[2] as string] : null; };
 
 // `setup connect KIND --host H --alias NAME ...` (src/commands/connect.ts). Options that take a value; each may appear once, as a separate word.
-const CONNECT_VALUE = new Set(['--host', '--alias', '--jql', '--jql-file', '--email-env', '--token-env', '--repo', '--space']);
+const CONNECT_VALUE = new Set(['--host', '--alias', '--jql', '--jql-file', '--email-env', '--token-env', '--repo', '--space', '--org', '--subscription', '--tenant']);
 const CONNECT_FLAG = new Set(['--json', '--verbose']);
 /**
  * The subject of `setup connect` read from the words after `connect`: the same connectSubject the command computes from its parsed options,
  * so the token binds what the command will do. Any shape the CLI might read differently gives `{ kind: 'connect' }` (asked, no site named,
  * no token): an `--opt=value` form, an option given twice, a value that starts with `-`, `--`, an unknown option (`--dir`, `--consent`), a
- * second operand, a kind other than jira, github or confluence, a missing or malformed host, alias, repository or space, or anything
+ * second operand, a kind other than jira, github, confluence, ado, azure or entra, a missing or malformed host, alias, repository, space, organization, subscription or tenant, or anything
  * connectProblem refuses (an option the kind does not take, a bad query or credential name), which the command would refuse anyway.
  */
 function connectIn(words: readonly string[], from: number): Origin {
@@ -89,7 +89,7 @@ function connectIn(words: readonly string[], from: number): Origin {
   const { 'jql-file': _file, ...rest } = given;
   const problem = kind === undefined ? null : connectProblem(kind, file !== undefined ? { ...rest, jql: 'x' } : rest, file !== undefined ? { jqlFile: true } : {});
   if (kind === undefined || problem !== null) return problem === null ? none : { ...none, problem }; // the command would refuse it before spending a token
-  const s = connectSubject(kind, { host: given.host, alias: given.alias, repo: given.repo, space: given.space, jql: given.jql });
+  const s = connectSubject(kind, { host: given.host, alias: given.alias, repo: given.repo, space: given.space, jql: given.jql, org: given.org, subscription: given.subscription, tenant: given.tenant });
   return s === null ? none : { kind: 'connect', ...s, ...(file !== undefined ? { jqlFile: file } : {}) };
 }
 
@@ -108,6 +108,11 @@ function gatedIn(words: readonly string[], budget: Budget): Origin[] {
       const rest = words.slice(j + 1);
       if (!rest.includes('--apply')) return;
       out.push({ kind: 'harden', ...(rest.length === 1 ? { target: 'settings' } : {}), ...(cli ? { cli } : {}) }); return;
+    }
+    if (sub === 'init') { // `setup init --workspace` runs git init: gated; only `--workspace` and `--agents` (no value) can carry a token, any other word is gated without a target
+      const rest = words.slice(j + 1);
+      if (!rest.includes('--workspace')) return;
+      out.push({ kind: 'workspace', ...(rest.every((x) => x === '--workspace' || x === '--agents') && new Set(rest).size === rest.length ? { target: 'init' } : {}), ...(cli ? { cli } : {}) }); return;
     }
     if (sub !== 'doctor') return;
     const rest = words.slice(j + 1), at = rest.findIndex((x) => x === '--alias' || x.startsWith('--alias='));
@@ -236,6 +241,7 @@ export function wrappedGate(command: string): Classification | null {
       if (verb === 'trust') { const t = w.slice(j + 1).find((x) => !x.startsWith('-')); return { kind: 'trust', ...(t && !/[$`\\]/.test(t) ? { target: canonicalTarget(t) ?? t } : {}) }; }
       if (verb === 'connect') return { kind: 'connect' };
       if (verb === 'harden' && w.includes('--apply')) return { kind: 'harden', target: 'settings' };
+      if (verb === 'init' && w.includes('--workspace')) return { kind: 'workspace', target: 'init' };
       if (verb === 'doctor' && w.includes('--fix') && w.some((x) => x === '--alias' || x.startsWith('--alias='))) {
         const a = w.indexOf('--alias'), eq = w.find((x) => x.startsWith('--alias='));
         const alias = a >= 0 ? w[a + 1] : eq?.slice(8);

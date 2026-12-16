@@ -1,0 +1,180 @@
+// Shard files of the history tier: history/<kind>/<shard>.jsonl, sorted JSON Lines (docs/HISTORY.md). Reading, listing, streaming and the
+// merge-and-write of rows through the store transaction layer (lib/store2/txn.ts), so a refresh is all-or-nothing and never writes outside history/.
+import fs from 'node:fs';
+import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
+import { readDataCapped } from '../jsonl.ts';
+import { openNoFollow } from '../platform-fs.ts';
+import { withTxn } from '../store2/txn.ts';
+import { HISTORY_DIR } from '../store2/layout.ts';
+import { KINDS, MAX_ROW_BYTES, MAX_SHARD_BYTES } from './kinds.ts';
+import type { Row } from './kinds.ts';
+import { canonicalRow, contentHash, shardText } from './envelope.ts';
+import { isTime, validateRow } from './validate.ts';
+
+export { HISTORY_DIR };
+export type HistoryErrorCode = 'NO_DIR' | 'BAD_KIND' | 'BAD_ROW' | 'BAD_LINE' | 'OVERSIZE' | 'BAD_SEEN' | 'DUPLICATE_ID' | 'BAD_SHARD' | 'WRONG_KIND';
+export class HistoryError extends Error { declare code: HistoryErrorCode; constructor(code: HistoryErrorCode, msg: string) { super(msg); this.name = 'HistoryError'; this.code = code; } }
+
+/** What the public functions take as the graph: a store context (`{dir}`) or the graph directory itself. */
+export type HistoryCtx = string | { readonly dir: string };
+const dirOf = (c: HistoryCtx): string => (typeof c === 'string' ? c : c.dir);
+
+const SEG = /^[a-z0-9][a-z0-9._~-]*$/;
+/** A shard name: `/`-separated segments of lower-case letters, digits and `._~-`, none starting with a dot (so never `..`), none empty. */
+export const isShardName = (s: string): boolean => s.length > 0 && s.length <= 200 && s.split('/').every((p) => SEG.test(p) && !p.endsWith('.'));
+/** `history/<kind>/<shard>.jsonl` (the path relative to the graph directory, always with `/`). */
+const shardRel = (kind: string, shard: string): string => `${HISTORY_DIR}/${kind}/${shard}.jsonl`;
+const kindOf = (kind: string) => { const d = KINDS.get(kind); if (!d) throw new HistoryError('BAD_KIND', `unknown history kind "${String(kind).slice(0, 40)}"`); return d; };
+
+/** The shard a row of `kind` belongs in, as a path relative to the graph directory. The row must already be valid. */
+export function shardOfRow(kind: string, row: Row): string {
+  const shard = kindOf(kind).shard(row);
+  if (!isShardName(shard)) throw new HistoryError('BAD_SHARD', `${kind}: the shard name for a row is not a safe file name`);
+  return shardRel(kind, shard);
+}
+
+export interface HistoryFile { kind: string; shard: string; rel: string; bytes: number }
+
+/** The shard files under history/ (all kinds, or one), sorted by path: a regular `.jsonl` file under a directory named for a kind. A link, another file name or an unknown kind directory is not listed (plangraph check reports it). */
+export function listHistoryFiles(ctx: HistoryCtx, kind?: string): HistoryFile[] {
+  const dir = dirOf(ctx), out: HistoryFile[] = [], root = path.join(dir, HISTORY_DIR);
+  if (kind !== undefined) kindOf(kind);
+  const walk = (abs: string, rel: string, k: string): void => {
+    let ents: fs.Dirent[]; try { ents = fs.readdirSync(abs, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      const r = `${rel}/${e.name}`;
+      if (e.isDirectory()) walk(path.join(abs, e.name), r, k);
+      else if (e.isFile() && e.name.endsWith('.jsonl')) out.push({ kind: k, shard: r.slice(`${HISTORY_DIR}/${k}/`.length, -'.jsonl'.length), rel: r, bytes: fs.lstatSync(path.join(abs, e.name)).size });
+    }
+  };
+  let kinds: string[]; try { kinds = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && KINDS.has(e.name)).map((e) => e.name); } catch { return []; }
+  for (const k of kinds.sort()) if (kind === undefined || k === kind) walk(path.join(root, k), `${HISTORY_DIR}/${k}`, k);
+  return out.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+}
+
+/** Calls `onLine(line, lineNumber)` for each non-empty line of a shard file, reading it in 1 MiB chunks (a shard is never held in memory whole). The file is opened without following a link. A line longer than MAX_ROW_BYTES is refused. */
+export function streamShard(abs: string, onLine: (line: string, n: number) => void): void {
+  const fd = openNoFollow(abs, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+  try {
+    if (!fs.fstatSync(fd).isFile()) throw Object.assign(new Error('not a regular file'), { code: 'NOT_A_FILE' });
+    const buf = Buffer.allocUnsafe(1 << 20), dec = new StringDecoder('utf8');
+    let rest = '', n = 0, first = true;
+    const take = (text: string, last: boolean): void => {
+      let at = 0;
+      for (;;) {
+        const nl = text.indexOf('\n', at);
+        if (nl < 0) break;
+        const line = (rest + text.slice(at, nl)).replace(/\r$/, ''); rest = ''; at = nl + 1; n++;
+        if (line.length > MAX_ROW_BYTES) throw new HistoryError('OVERSIZE', `line ${n}: a row is longer than ${MAX_ROW_BYTES} bytes`);
+        if (line !== '') onLine(line, n);
+      }
+      rest += text.slice(at);
+      if (rest.length > MAX_ROW_BYTES) throw new HistoryError('OVERSIZE', `line ${n + 1}: a row is longer than ${MAX_ROW_BYTES} bytes`);
+      if (last && rest !== '') { n++; const line = rest.replace(/\r$/, ''); rest = ''; if (line !== '') onLine(line, n); }
+    };
+    for (;;) {
+      const got = fs.readSync(fd, buf, 0, buf.length, null);
+      if (got === 0) break;
+      let text = dec.write(buf.subarray(0, got));
+      if (first) { text = text.replace(/^﻿/, ''); first = false; }
+      take(text, false);
+    }
+    take(dec.end(), true);
+  } finally { fs.closeSync(fd); }
+}
+
+/** The validated rows of one shard file (a damaged row, a row of another kind or a duplicate id is a HistoryError naming file and line, never the row's text). */
+function readShardRows(dir: string, kind: string, rel: string): Row[] {
+  const abs = path.join(dir, rel), rows: Row[] = [], seen = new Set<string>();
+  try { streamShard(abs, (line, n) => {
+    let row: unknown; try { row = JSON.parse(line); } catch { throw new HistoryError('BAD_LINE', `${rel}:${n}: not valid JSON`); }
+    const bad = validateRow(kind, row);
+    if (bad) throw new HistoryError(typeof row === 'object' && row !== null && (row as Row).kind !== kind ? 'WRONG_KIND' : 'BAD_ROW', `${rel}:${n}: ${bad}`);
+    const id = (row as Row).id as string;
+    if (seen.has(id)) throw new HistoryError('DUPLICATE_ID', `${rel}:${n}: the id appears twice in this shard`);
+    seen.add(id); rows.push(row as Row);
+  }); } catch (e) { if (e instanceof HistoryError) throw e; throw new HistoryError('BAD_LINE', `${rel}: ${(e as Error).message}`); }
+  return rows;
+}
+
+/** Every row of a kind, validated, sorted by id. */
+export function readHistory(ctx: HistoryCtx, kind: string): Row[] {
+  const dir = dirOf(ctx), out: Row[] = [];
+  for (const f of listHistoryFiles(dir, kind)) out.push(...readShardRows(dir, kind, f.rel));
+  return out.sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+}
+
+export interface WriteOpts {
+  /** The time of this retrieval (ISO 8601 UTC with Z): the `seen` of every row written, the `first_seen` of a new one and the `gone` date of a row marked gone. */
+  seen: string;
+  /** Ids of this kind the source no longer returns: each gets `gone` = `seen` (an id already gone keeps its earlier date; an unknown id is counted in `missing`). The row is kept. */
+  gone?: readonly string[];
+  /** Rewrite `seen` even for a row whose content did not change (default false: an unchanged row leaves its shard untouched, so a refresh rewrites only what changed). */
+  touch?: boolean;
+}
+export interface WriteResult { added: number; changed: number; unchanged: number; gone: number; missing: number; shards: string[] }
+
+const byId = (a: Row, b: Row): number => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
+const clean = (row: Row): Row => Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined));
+const rowBytes = (text: string): number => Buffer.byteLength(text, 'utf8');
+
+/** Merges `rows` (drafts: the envelope without `seen`, `first_seen` and `h`) into the kind's shards by id and writes every shard that changed in one transaction.
+ * A new row gets `first_seen` = `seen`; an existing row keeps its `first_seen`; `h` is recomputed; a row not mentioned stays as it is (a partial load never deletes). A row that comes back
+ * without `gone` loses its `gone`. Nothing is written when any row is invalid, a shard would pass MAX_SHARD_BYTES, or a row MAX_ROW_BYTES. */
+export function writeHistoryRows(ctx: HistoryCtx, kind: string, rows: readonly Row[], opts: WriteOpts): WriteResult {
+  const dir = dirOf(ctx);
+  kindOf(kind);
+  if (!isTime(opts.seen)) throw new HistoryError('BAD_SEEN', '"seen" must be an ISO 8601 UTC time such as 2026-11-04T15:20:02.282Z');
+  let st: fs.Stats | null = null; try { st = fs.statSync(dir); } catch { /* missing */ }
+  if (!st?.isDirectory()) throw new HistoryError('NO_DIR', 'the graph directory does not exist: run plangraph setup init');
+  const drafts = new Map<string, Row>();
+  rows.forEach((r, i) => {
+    const bad = validateRow(kind, r, { draft: true });
+    if (bad) throw new HistoryError('BAD_ROW', `row ${i + 1}: ${bad}`);
+    const id = r.id as string;
+    if (drafts.has(id)) throw new HistoryError('DUPLICATE_ID', `row ${i + 1}: the id appears twice in this load`);
+    drafts.set(id, clean(r));
+  });
+  const goneIds = new Set(opts.gone ?? []);
+  const res: WriteResult = { added: 0, changed: 0, unchanged: 0, gone: 0, missing: 0, shards: [] };
+  withTxn(dir, (tx) => {
+    // the shards to merge into: those the drafts belong in, plus (to find a row by id) every shard of the kind when ids are marked gone
+    const targets = new Map<string, Row[]>(); // rel -> drafts
+    for (const d of drafts.values()) { const rel = shardOfRow(kind, d); (targets.get(rel) ?? targets.set(rel, []).get(rel) as Row[]).push(d); }
+    const rels = new Set<string>(targets.keys());
+    if (goneIds.size) for (const f of listHistoryFiles(dir, kind)) rels.add(f.rel);
+    for (const rel of [...rels].sort()) {
+      let oldText = ''; try { oldText = readDataCapped(path.join(dir, rel), 64 * 1024 * 1024); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
+      if (rowBytes(oldText) > MAX_SHARD_BYTES) throw new HistoryError('OVERSIZE', `${rel}: the file is already larger than ${MAX_SHARD_BYTES} bytes`);
+      const existing = oldText === '' ? new Map<string, Row>() : new Map(readShardRows(dir, kind, rel).map((r) => [r.id as string, r]));
+      const next = new Map(existing);
+      for (const d of targets.get(rel) ?? []) {
+        const id = d.id as string, prev = existing.get(id);
+        const body = d.gone === undefined || d.gone === null ? clean({ ...d, gone: undefined }) : d;
+        const h = contentHash(body);
+        if (prev && prev.h === h && !opts.touch) { res.unchanged++; goneIds.delete(id); continue; }
+        next.set(id, { ...body, first_seen: prev ? prev.first_seen : opts.seen, h, seen: opts.seen });
+        if (prev) res.changed++; else res.added++;
+        goneIds.delete(id); // a row in this load is by definition still there
+      }
+      for (const id of [...goneIds]) {
+        const row = next.get(id);
+        if (!row) continue;
+        goneIds.delete(id);
+        if (row.gone) continue; // already gone: the earlier date stays
+        const body = { ...row, gone: opts.seen } as Record<string, unknown>; delete body.h;
+        next.set(id, { ...body, h: contentHash(body), seen: opts.seen });
+        res.gone++;
+      }
+      const text = shardText([...next.values()].sort(byId));
+      if (text === oldText) continue;
+      if (rowBytes(text) > MAX_SHARD_BYTES) throw new HistoryError('OVERSIZE', `${rel}: the shard would be ${rowBytes(text)} bytes, over the ${MAX_SHARD_BYTES} byte limit`);
+      for (const r of next.values()) if (existing.get(r.id as string) !== r && rowBytes(canonicalRow(r)) > MAX_ROW_BYTES) throw new HistoryError('OVERSIZE', `${rel}: one row is larger than ${MAX_ROW_BYTES} bytes`);
+      tx.write(rel, text);
+      res.shards.push(rel);
+    }
+    res.missing = goneIds.size;
+  });
+  return res;
+}

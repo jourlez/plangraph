@@ -1,0 +1,19 @@
+{
+  "@odata.context": "https://acme.example/odata-context/1",
+  "value": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "appId": "00000000-0000-4000-8000-000000000002",
+      "displayName": "acme-displayname-1",
+      "signInAudience": "AzureADMyOrg",
+      "createdDateTime": "2026-06-02T17:34:47Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "appId": "00000000-0000-4000-8000-000000000004",
+      "displayName": "acme-displayname-2",
+      "signInAudience": "AzureADMyOrg",
+      "createdDateTime": "2026-10-02T21:13:30Z"
+    }
+  ]
+}

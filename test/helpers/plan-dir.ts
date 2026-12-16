@@ -56,6 +56,7 @@ export function normalizeGolden(text: string): string {
 /** Test files that mention old-layout names only as text or in memory, or that test the raw JSONL readers and canonical-text functions that remain
  * (lib/jsonl.ts, lib/store.ts), or that author the solver's own v1-shaped input directory: no graph directory is authored, so there is nothing to adopt. */
 export const TEXT_ONLY: readonly string[] = [
+  'trust-az.test.ts', // trust targets and consent, no graph directory
   'solver-stability.test.ts', // writes the JSONL text the solver reads through --jsonl-dir: the solver's input format, not a graph directory
   'run-clock.test.ts', // calls adoptOldLayout itself, with an explicit clock: the clock is what it tests
   'glob-linear.test.ts', // in-memory validators['repos.jsonl'] calls, no plan files

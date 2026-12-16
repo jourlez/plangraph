@@ -1,0 +1,68 @@
+{
+  "_shape": "assumed",
+  "site": {
+    "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Web/sites/qa-acme-jobs",
+    "name": "qa-acme-jobs",
+    "type": "Microsoft.Web/sites",
+    "kind": "functionapp",
+    "location": "eastus2",
+    "tags": {
+      "env": "qa",
+      "owner": "platform"
+    },
+    "properties": {
+      "state": "Running",
+      "hostNames": [
+        "qa-acme-jobs.azurewebsites.example"
+      ],
+      "defaultHostName": "qa-acme-jobs.azurewebsites.example",
+      "httpsOnly": true,
+      "serverFarmId": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Web/serverfarms/acme-qa-plan",
+      "lastModifiedTimeUtc": "2026-06-03T09:00:00.000Z"
+    }
+  },
+  "config": {
+    "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Web/sites/qa-acme-jobs/config/web",
+    "name": "web",
+    "type": "Microsoft.Web/sites/config",
+    "properties": {
+      "netFrameworkVersion": "v6.0",
+      "alwaysOn": true,
+      "ftpsState": "Disabled",
+      "minTlsVersion": "1.2"
+    }
+  },
+  "appSettings": {
+    "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Web/sites/qa-acme-jobs/config/appsettings",
+    "name": "appsettings",
+    "type": "Microsoft.Web/sites/config",
+    "properties": {
+      "FUNCTIONS_EXTENSION_VERSION": "~4",
+      "FUNCTIONS_WORKER_RUNTIME": "dotnet",
+      "AzureWebJobsStorage": "@Microsoft.KeyVault(SecretUri=https://acme-qa-kv.vault.azure.net/secrets/storage-conn/)"
+    }
+  },
+  "functions": {
+    "value": [
+      {
+        "id": "/subscriptions/8c5f4ea9-4050-4861-a8d9-9a9f2d3178e8/resourceGroups/rg-acme-qa/providers/Microsoft.Web/sites/qa-acme-jobs/functions/NightlyExport",
+        "name": "qa-acme-jobs/NightlyExport",
+        "type": "Microsoft.Web/sites/functions",
+        "properties": {
+          "name": "NightlyExport",
+          "language": "dotnet",
+          "isDisabled": false,
+          "config": {
+            "bindings": [
+              {
+                "name": "trigger",
+                "type": "timerTrigger",
+                "direction": "in"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  }
+}

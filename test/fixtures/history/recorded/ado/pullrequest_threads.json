@@ -1,0 +1,147 @@
+{
+  "value": [
+    {
+      "pullRequestThreadContext": null,
+      "id": 63972,
+      "publishedDate": "2026-11-24T09:35:57Z",
+      "lastUpdatedDate": "2026-11-24T09:35:57Z",
+      "comments": [
+        {
+          "id": 1,
+          "parentCommentId": 0,
+          "author": {
+            "displayName": "Microsoft.VisualStudio.Services.TFS",
+            "url": "https://acme.example/url/1",
+            "_links": {
+              "avatar": {
+                "href": "https://acme.example/href/2"
+              }
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "uniqueName": "",
+            "imageUrl": "https://acme.example/imageurl/2",
+            "descriptor": "acme-descriptor-1"
+          },
+          "content": "acme-content-1",
+          "publishedDate": "2026-11-24T09:35:57Z",
+          "lastUpdatedDate": "2026-11-24T09:35:57Z",
+          "lastContentUpdatedDate": "2026-11-24T09:35:57Z",
+          "commentType": "system",
+          "usersLiked": [],
+          "_links": {
+            "self": {
+              "href": "https://acme.example/href/3"
+            },
+            "repository": {
+              "href": "https://acme.example/href/4"
+            },
+            "threads": {
+              "href": "https://acme.example/href/5"
+            },
+            "pullRequests": {
+              "href": "https://acme.example/href/6"
+            }
+          }
+        }
+      ],
+      "threadContext": null,
+      "properties": {
+        "CodeReviewStatus": {
+          "$type": "acme-type-1",
+          "$value": "acme-value-1"
+        },
+        "CodeReviewThreadType": {
+          "$type": "acme-type-1",
+          "$value": "acme-value-2"
+        },
+        "CodeReviewStatusUpdatedByIdentity": {
+          "$type": "acme-type-1",
+          "$value": "acme-value-3"
+        }
+      },
+      "identities": {
+        "1": {
+          "displayName": "acme-displayname-1",
+          "url": "https://acme.example/url/7",
+          "_links": {
+            "avatar": {
+              "href": "https://acme.example/href/8"
+            }
+          },
+          "id": "00000000-0000-4000-8000-000000000002",
+          "uniqueName": "user-1@acme.example",
+          "imageUrl": "https://acme.example/imageurl/8",
+          "descriptor": "acme-descriptor-2"
+        }
+      },
+      "isDeleted": false,
+      "_links": {
+        "self": {
+          "href": "https://acme.example/href/5"
+        },
+        "repository": {
+          "href": "https://acme.example/href/4"
+        }
+      }
+    },
+    {
+      "pullRequestThreadContext": null,
+      "id": 63973,
+      "publishedDate": "2026-11-24T09:36:29.3Z",
+      "lastUpdatedDate": "2026-11-24T09:36:29.3Z",
+      "comments": [
+        {
+          "id": 1,
+          "parentCommentId": 0,
+          "author": {
+            "displayName": "acme-displayname-1",
+            "url": "https://acme.example/url/7",
+            "_links": {
+              "avatar": {
+                "href": "https://acme.example/href/8"
+              }
+            },
+            "id": "00000000-0000-4000-8000-000000000002",
+            "uniqueName": "user-1@acme.example",
+            "imageUrl": "https://acme.example/imageurl/8",
+            "descriptor": "acme-descriptor-2"
+          },
+          "content": "acme-content-2",
+          "publishedDate": "2026-11-24T09:36:29.3Z",
+          "lastUpdatedDate": "2026-11-24T09:36:29.3Z",
+          "lastContentUpdatedDate": "2026-11-24T09:36:29.3Z",
+          "commentType": "text",
+          "usersLiked": [],
+          "_links": {
+            "self": {
+              "href": "https://acme.example/href/9"
+            },
+            "repository": {
+              "href": "https://acme.example/href/4"
+            },
+            "threads": {
+              "href": "https://acme.example/href/10"
+            },
+            "pullRequests": {
+              "href": "https://acme.example/href/6"
+            }
+          }
+        }
+      ],
+      "status": "closed",
+      "threadContext": null,
+      "properties": null,
+      "identities": null,
+      "isDeleted": false,
+      "_links": {
+        "self": {
+          "href": "https://acme.example/href/10"
+        },
+        "repository": {
+          "href": "https://acme.example/href/4"
+        }
+      }
+    }
+  ],
+  "count": 2
+}

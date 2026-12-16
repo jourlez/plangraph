@@ -4,6 +4,40 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-15
+
+Major release. Data format 4 only (no 2.x compatibility): rebuild an older graph with `plangraph setup takeover`. Adds the workspace graph, the history tier, six read-only sources and the `find`, `trace`, `impact` commands. The plugin hook and the binary ship together, so the new consent kinds are approved automatically.
+
+### Added
+
+- Trust, consent and network layer for the Azure sources (3.0, P5a): `lib/fetch/az.ts` is a GET-only client for `dev.azure.com`, `management.azure.com` and `graph.microsoft.com` (https, exact hosts, no redirects, 429 handling, 64 MiB cap, a refusal of secret-bearing paths and of Graph application requests without a safe `$select`) that takes its access token from the user's own `az account get-access-token` (in memory only, redacted, never written), is bound to one trusted target by a proof, and pages Azure DevOps, ARM and Graph lists without letting an answer choose the host. New trust targets `ado:ORG`, `azure:SUBSCRIPTION`, `entra:TENANT`; `setup connect ado --org ORG`, `azure --subscription GUID` and `entra --tenant GUID` (one consent, no credential option); `az` joins the allowlisted child environments; three hosts added to `plugin.json` `network.hosts`; `docs/AZURE.md`. The readers that use the client come later.
+- History tier (3.0, core): data format 4. `history/<kind>/<shard>.jsonl` holds 25 kinds of rows (tickets with full text, repositories, commits, pull requests, pipelines, cloud resources, identity directories, documents, decisions, edges with evidence and confidence) as sorted JSON Lines with an envelope (`v`, `kind`, `id`, `src`, `seen`, `first_seen`, `h`, `gone`, `x`). `docs/HISTORY.md` is the schema; `lib/history/` has the kind registry, the validators, the canonical hash and the shard writer (`writeHistoryRows`, `readHistory`, `listHistoryFiles`). `plangraph check` validates shards (`BAD_LINE`, `WRONG_KIND`, `BAD_SCHEMA`, `UNSORTED_SHARD`, `BAD_HASH`, `DUPLICATE_ID`, `WRONG_SHARD`, `OVERSIZE`, `SYMLINK`, `NOT_CANONICAL`), `maintain fmt` rewrites them canonically, `setup reset` removes them. No command writes history yet (the source adapters come later in 3.0).
+- Index: one advisory table `h_<kind>` per kind with the registry's index columns, streamed from the shards one line at a time, reloaded one shard at a time and patched in place when only history changed. 156,381 rows (8,000 tickets with 10 KB details, 130,000 commits, 10,000 edges) build in about 3 s, a one-shard change in about 0.1 s, with a peak of about 210 MB (measured on Windows, `test/history-scale-timing.test.ts`).
+- Workspace graph (3.0, first part): the workspace root is the first directory above the working directory with `.plangraph/format.json` or a `.plangraphrc` (a working directory inside `.plangraph` resolves to its parent), else the nearest `.git`, then the working directory; `bin/plangraph-solve` and the hook fast path follow the same rule.
+- `plangraph setup init --workspace`: the graph directory becomes its own private git repository (behind the approval dialog, like `setup harden --apply`), `/.plangraph/` goes into the parent's local `.git/info/exclude`, and every command that writes ends with one local commit `plangraph: <command> (<a> added, <c> changed, <g> gone)` (`workspace.autocommit: false` turns it off; never pushed; never in another repository).
+- `plangraph ingest absorb PATH`: merge the nodes of a child graph by id with `absorbed_from`; a different version of an id stays and becomes an open item of class `conflict` naming both content hashes; the child is only read, and running it twice changes nothing.
+- `plangraph ingest source SRC [--unit ID] [--full] [--dry-run] [--root PATH]...`: the one command that reads the six sources (`jira`, `git`, `docs`, `ado`, `azure`, `entra`, or `all`) into the history tier, read-only. Settings are the new `sources` and `identity` keys of `config.json` (docs/sources/CONFIG.md). A service is read only for a target `setup connect` trusted; git and docs read the clones under the workspace root or `--root`. Per source one `source_run` row (counts, errors, reconciliation against what the source reports), the open items merged into one register (an item a source stops reporting is closed as resolved), the identity pass (people, `identity.store_identifiers` default false, person ids renamed across the rows when two identities merge), `docs/plangraph/coverage.md` and a rebuilt index. Watermarks and identity observations are kept in the git-ignored cache; a second run reads only what is new and changes no data row; `--full` ignores the watermarks; `--dry-run` lists the units. Exit 1 for a failed unit or a count that does not reconcile, 3 for a source that cannot be used, 4 for a target that is not trusted (docs/sources/INGEST.md).
+- Azure CLI on Windows: `az` is started as `cmd.exe /d /s /c` over the absolute path of `az.cmd`, only when every argument and the path are plain characters (`lib/fetch/az-exec.ts`); Graph `$count` is asked with `ConsistencyLevel: eventual` (the one header `AzGetOptions` adds, Graph only).
+- The history sink keeps one repo row for a repository both the Azure DevOps and the git lane describe: the Azure DevOps lane owns the fields both state, in either order, so a rerun of either changes nothing.
+- `plangraph record archive TYPE ID --reason TEXT [--undo] [--dry-run]`: archive an extension node (reserved field `valid_to` and `archived_reason`, the node and its links stay) or restore it.
+- `plangraph record delete TYPE ID [--dry-run]`: delete an extension node and the links it holds; refused while another row links to it.
+- `plangraph setup reset [--yes] [--config]`: wipe the graph (nodes, events, runs, schedules, meta, cache, index) after confirmation; keeps `format.json` and `config.json` unless `--config`.
+
+### Changed
+
+- Data format 4 is the only format 3.0 reads or writes: a graph of format 1 to 3 is refused with "rebuild it with plangraph setup takeover" (`TOO_OLD`). There is no migration command and no compatibility shim; 3.0 is a clean break (`docs/STABILITY.md`). `format.json` of a new graph holds the marker `"history":1`.
+- Index builds write the schema in one transaction (the 25 history tables and their indexes are about 100 statements; each was a synced commit, 1.4 s on Windows) and use 64 KiB pages when more than 4 MiB of history is loaded.
+
+### Removed
+
+- The 2.x migration (3.0 has no compatibility with 2.x, decision 11): `maintain fmt` no longer moves audit stamps out of nodes or raises `format.json` (its `--json` has no `migrated` or `formatRaised`), `scripts/upgrade-check.ts`, `npm run upgrade:check` and the CI upgrade gate are gone, and `check` no longer groups old-stamp nodes into one line.
+
+### Fixed
+
+- `setup takeover` rebuilds a graph of an older data format from its sources (it was refused before it could run); `setup doctor` names that remedy instead of `maintain fmt`.
+- Documentation that stopped being true with the Azure client: SECURITY.md, README, docs/LAUNCH.md, docs/CONTRACT.md, CONTRIBUTING.md, docs/GETTING-STARTED.md, docs/JIRA.md and docs/MCP.md said there was one HTTP client or no other network path; they now name `lib/fetch/az.ts`. SECURITY.md said the consent token lives 120 seconds; the code (`TOKEN_TTL_MS`) says 30, and the text now does too.
+- `setup takeover`: a file in `docs/superpowers/plans/` that has no task headings (an overview or an approval document) no longer fails the whole plans step and blocks the rules step. It is named in the run's skipped list and kept as a document; the other plans are read as before. Any other failure of a plan file still fails the step.
+
 ## [2.16.1] - 2026-12-15
 
 2.16.0 was tagged but its release workflow did not publish: the full Windows suite that gates a release failed on one run, and the release job needs it, so nothing was published for 2.16.0 (the gate worked as designed), and the repository does not allow a tag to be moved. 2.16.1 carries the fix and everything 2.16.0 listed.

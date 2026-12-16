@@ -31,7 +31,8 @@ const counting = (make: (n: number) => Response | object) => {
 test('the read-only allowlist lets exactly the listed method and path pairs through, for Cloud and for Data Center', async () => {
   const cloudOk: Array<[string, string]> = [
     ['GET', '/rest/api/3/myself'], ['POST', '/rest/api/3/search/jql'], ['POST', '/rest/api/3/search/approximate-count'], ['GET', '/rest/api/3/issue/AB-12'],
-    ['GET', '/rest/api/3/issue/AB-12/changelog'], ['GET', '/rest/agile/1.0/board'], ['GET', '/rest/agile/1.0/board/7/sprint'], ['GET', '/rest/agile/1.0/sprint/9/issue'],
+    ['GET', '/rest/api/3/issue/AB-12/changelog'], ['GET', '/rest/api/3/issue/AB-12/comment'], ['GET', '/rest/api/3/issue/AB-12/remotelink'], ['GET', '/rest/api/3/issue/AB-12/worklog'],
+    ['GET', '/rest/api/3/project'], ['GET', '/rest/api/3/project/search'], ['GET', '/rest/api/3/project/AB/versions'], ['GET', '/rest/api/3/status'], ['GET', '/rest/api/3/workflow/search'], ['GET', '/rest/api/3/user/search'], ['GET', '/rest/agile/1.0/board'], ['GET', '/rest/agile/1.0/board/7/sprint'], ['GET', '/rest/agile/1.0/sprint/9/issue'],
   ];
   const dcOk: Array<[string, string]> = [['GET', '/rest/api/2/myself'], ['POST', '/rest/api/2/search'], ['GET', '/rest/api/2/issue/AB-12'], ['GET', '/rest/agile/1.0/board'], ['GET', '/rest/agile/1.0/board/7/sprint'], ['GET', '/rest/agile/1.0/sprint/9/issue']];
   for (const [mk, list] of [[cloud, cloudOk], [dcClient, dcOk]] as const) {

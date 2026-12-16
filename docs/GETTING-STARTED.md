@@ -10,7 +10,7 @@ This walks one small project from nothing to a plan graph: take over an existing
 - Optional: `gh`, signed in, if you want `plangraph ingest fetch` to read GitHub issues and pull requests. This guide does not use it.
 - plangraph itself: `claude plugin marketplace add jourlez/plangraph` then `claude plugin install plangraph@plangraph-marketplace` (see the [README](../README.md#installation)). Inside a Claude Code session with the plugin, `plangraph` is on the Bash PATH. In a terminal outside Claude Code, run `node /path/to/plangraph/bin/plangraph ...` instead.
 
-plangraph sends no telemetry. The only network calls are the documented read-only fetchers (`ingest fetch`, `ingest jira pull`), and they run only for targets you named in `config.json` and trusted with `plangraph setup trust`.
+plangraph sends no telemetry. The only network calls are the documented read-only fetchers (`ingest fetch`, `ingest jira pull`), and they run only for targets you named in `config.json` (Jira, GitHub, Confluence) or connected with `plangraph setup connect` (`ado:`, `azure:`, `entra:`) and trusted with `plangraph setup trust`.
 
 ## 1. Set up the graph directory
 

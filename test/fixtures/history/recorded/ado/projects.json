@@ -1,0 +1,24 @@
+{
+  "count": 2,
+  "value": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "acme-name-1",
+      "url": "https://acme.example/url/1",
+      "state": "wellFormed",
+      "revision": 126,
+      "visibility": "private",
+      "lastUpdateTime": "2026-08-24T12:14:42.243Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "acme-name-2",
+      "description": "acme-description-1",
+      "url": "https://acme.example/url/2",
+      "state": "wellFormed",
+      "revision": 57,
+      "visibility": "private",
+      "lastUpdateTime": "2024-05-21T19:37:36.1Z"
+    }
+  ]
+}

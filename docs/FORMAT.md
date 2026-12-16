@@ -1,4 +1,4 @@
-# Graph data layout (format 3)
+# Graph data layout (format 4)
 
 The plan is a directory of small text files in the repository (`.plangraph/` by default, or the `dir` of `.plangraphrc`). The text files are the source of truth. The SQLite index, the observation cache and the solver input are derived, git-ignored and rebuilt by `plangraph maintain build`. Implemented in `lib/store2/`, `lib/planstore.ts` (the one door every read and write goes through), `lib/store.ts` (format stamp, canonical text of a row, locks) and `src/db.ts` (index).
 
@@ -6,7 +6,7 @@ The plan is a directory of small text files in the repository (`.plangraph/` by 
 
 ```
 .plangraph/
-  format.json                   {"format_version":3,"min_reader":3,"storage":"entity"}
+  format.json                   {"format_version":4,"min_reader":4,"storage":"entity","history":1}
   config.json                   constraints (caps, stage order, ...); one file, not an entity
   meta.jsonl                    key/value rows; the one plan file that stays a single JSONL file
   nodes/<kind>/<h2>/<slug>~<h12>.pg      one file per node: ticket, person, sprint, epic, repo, openitem, ext
@@ -14,6 +14,7 @@ The plan is a directory of small text files in the repository (`.plangraph/` by 
   runs/<kind>/<yyyy-mm>/<h8>.jsonl      sealed audit output: evidence, findings, learnings
   schedules/<version>.jsonl     immutable schedule versions
   schedules/CURRENT             one line: the current version name
+  history/<kind>/<shard>.jsonl  the history tier (format 4, section 15): sorted JSON Lines, committed
   .gitignore                    cache/  plangraph.sqlite*  .txn/
   cache/                        git-ignored: observations, solver-input/
   plangraph.sqlite              git-ignored: the index (and its journal files)
@@ -98,7 +99,7 @@ A requirement may carry `ref`, the id its criterion has in the source document (
 | `BAD_LINE` | a line that is not `<name> <json>` (node) or not one JSON object (batch), a NUL, or a line over its limit |
 | `UNSORTED_BATCH` | lines out of order in an event or run file |
 | `SYMLINK` | the file is a symlink: never read, never followed |
-| `OVERSIZE` | a node file over 256 KiB |
+| `OVERSIZE` | a node file over 256 KiB, or a history shard over 8 MiB |
 | `MISSING_CURRENT` | `schedules/CURRENT` absent or naming a version that does not exist |
 
 Backstage names are a mapping for catalog import and export, not extra relations:
@@ -127,11 +128,12 @@ Graph rules checked on the plan (`LINK_MISSING_NODE`, `UNDATED_SPRINT`, `XREF_BA
 
 ## 6. `format.json`
 
-`{"format_version":N,"min_reader":M,"storage":"entity"}`. This tool writes `FORMAT_VERSION = 3` (format 2: entity files; format 3: the audit stamps of section 11 live in `runs/fingerprints/` and not in the nodes). It reads format 2 data, and `plangraph maintain fmt` migrates the stamps and raises `format.json` to 3 in one step; a tool that only knows format 2 then refuses the directory (`TOO_NEW`, "upgrade the plangraph tool") instead of reading it wrongly (it would not find `jira_status` in the nodes and would treat finished tickets as open). Unknown fields are ignored and preserved.
+`{"format_version":N,"min_reader":M,"storage":"entity","history":1}`. This tool writes `FORMAT_VERSION = 4` and reads format 4 only (format 2: entity files; format 3: the audit stamps of section 11 live in `runs/fingerprints/` and not in the nodes; format 4: the history tier of section 15, whose schema major version the `history` marker names). plangraph 3.0 ships no migration: a directory of format 1 to 3 is refused (`TOO_OLD`) with a message that ends "rebuild it with plangraph setup takeover". Unknown fields are ignored and preserved.
 
 `checkFormat(dir, {version}, {mode})` rules:
 
 - A directory whose `format.json` says a newer format than the tool writes is refused everywhere (exit 2): `data format N ... is newer than this tool supports`. `plangraph setup doctor` prints the same line. An empty directory with no stamp is accepted (a fresh start).
+- A directory older than the tool (format 1 to 3) is a hard error `TOO_OLD`, in either mode: `data format N is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover`. A directory with no `format.json` is a fresh start.
 - A directory newer than the tool is a hard error `TOO_NEW` (`upgrade the plangraph tool`). In `mode:'read'` it is allowed when `min_reader <= tool version` (additive changes only); writing to a newer directory is never allowed.
 
 
@@ -181,7 +183,7 @@ Audit stamps stay out of ticket and epic nodes so a re-audit does not rewrite th
 
 - Moved out of nodes: the ref fields `audited_at`, `fp_files`, `fp_links`, `fp_prods`, `fp_reqs`, `jira_updated`, `rules`, the `fp` of each `plans` entry, and a ticket's `jira_status`. Everything else stays in the node (`plans` as `[{plan, task}]`, `files`, `verdict`, `impl_status`, links, xrefs, and any ref column this tool does not know).
 - They live in `runs/fingerprints/<yyyy-mm>/<bh8>.jsonl` (`bh8` as in `events/`): one file per branch and month, one canonical JSON object per line, lines sorted, each (kind, key) once per file. A row is `{"at","key","kind":"ref"|"ticket", ...fields}` with `plan_fp` a list of `[plan, task, fp]`; `{"gone":true}` removes a pair. A row replaces every volatile field of its (kind, key); the winner over all files has the greatest `at`, then file path, then line.
-- A node that still holds one of these fields (a graph written by 2.10.x or earlier) is a data error: `check` reports it as `BAD_SCHEMA` and readers ignore the field. `plangraph maintain fmt` migrates it: it moves the stamps into `runs/fingerprints/` (a fingerprint row that already exists is never overridden) and rewrites the node without them.
+- A node that still holds one of these fields is a data error: `check` reports it as `BAD_SCHEMA` and readers ignore the field. Nothing moves it: the tool never writes such a node.
 - `maintain compact --ci` collapses the files to the winning rows of live nodes. `maintain compact --dropped` deletes dropped requirement nodes whose source is under `<plan dir>/cache/` and that no link names.
 - A key rename (`record rename`, `ingest plan --was`) rewrites `key` and the producer keys of `fp_prods` in every fingerprint file.
 - The index treats `runs/fingerprints/` as a source of its `ref` and `ticket` tables.
@@ -191,3 +193,19 @@ Audit stamps stay out of ticket and epic nodes so a re-audit does not rewrite th
 A node of an extension type `x-<sys>.<kind>` (`x-client.stakeholder`, `x-risk.item`, ...) is a file `nodes/ext/<h2>/<slug>~<h12>.pg` whose id is `pg:x-<sys>.<kind>/<id>` (the id as written, not percent-encoded; the hash is of that id). Beside its `links` and `xrefs` lines it may hold any `name "value"` lines: names are lower-case letters, digits and `_` (at most 32, not `id` or a collection field), values are strings of at most 2,000 characters with no control character, at most 40 fields.
 
 `plangraph record node TYPE ID --set k=v --link REL=TARGET` writes one. `plangraph graph pg:<type>/<id>` prints its fields (inside an `<untrusted>` fence: they are data) and its links. Extension nodes are read from the files, not from the index: `g_nodes` and `g_links` stay byte-identical because the solver accepts them only in that form.
+
+An extension node is archived with `plangraph record archive TYPE ID --reason TEXT`: it gains the reserved field `valid_to` (the UTC day) and the field `archived_reason`, keeps its other fields and its links, and `--undo` removes both fields. `plangraph record delete TYPE ID` removes the node file and the links the node itself holds; it refuses while another row links to the node, so no link is left pointing at nothing. `plangraph setup reset` removes `nodes/`, `events/`, `runs/`, `schedules/`, `meta.jsonl`, `cache/`, the index and `.txn/`, and keeps `format.json` and `config.json` (`--config` removes `config.json` too); `plangraph setup init` then recreates a usable graph.
+
+## 14. Workspace graph (3.0, P1)
+
+The workspace root is the first directory above the working directory that holds `.plangraph/format.json` or a `.plangraphrc` (inside a `.plangraph` directory it is that directory's parent); without one the nearest `.git` ancestor, then the working directory, is the root. `plangraph setup init --workspace` makes `<root>/.plangraph/` its own git repository: it holds `.git/` and the `.gitignore` lines for the derived files (`cache/`, `plangraph.sqlite*`, `.txn/`); the parent repository, when there is one, excludes it through its local `.git/info/exclude` (never a tracked file). After every command that writes, one commit `plangraph: <command> (<a> added, <c> changed, <g> gone)` is made in that repository (author: the user's git identity, else `plangraph <plangraph@localhost>`; never pushed).
+
+`plangraph ingest absorb PATH` adds the nodes of a child graph (`nodes/` only; events, runs and schedules are not absorbed) with the field `absorbed_from`, the child graph directory relative to the workspace root. A node whose id exists with different content (compared without `absorbed_from`, by the first 12 hex of the sha256 of its canonical file text) stays as it is and an open item with `key` `<node kind>:<id>`, `kind` `conflict` names both hashes. The child is only read.
+
+## 15. History tier (format 4)
+
+`history/<kind>/<shard>.jsonl` holds the whole estate an organization works in (tickets with their full text, repositories, commits, pull requests, pipelines, cloud resources, identity directories, documents, decisions) as sorted JSON Lines with an envelope on every row (`v`, `kind`, `id`, `src`, `seen`, `first_seen`, `h`, optional `gone` and `x`). The row schema of the 25 kinds, the id and shard rules, the limits (a shard at most 8 MiB, a row at most 4 MiB) and the index tables are in [HISTORY.md](HISTORY.md); the code is `lib/history/` (`writeHistoryRows`, `readHistory`, `listHistoryFiles`).
+
+- It is committed with the rest of the graph; the shards are canonical text (keys sorted, LF), two loads of the same rows give identical bytes, and a refresh rewrites only the shards whose rows changed. There is no merge driver: a conflict shows as `CONFLICT_MARKERS`, which `plangraph check` reports.
+- `plangraph check` validates every shard with the codes `BAD_LINE`, `CONFLICT_MARKERS`, `WRONG_KIND`, `BAD_SCHEMA`, `UNSORTED_SHARD`, `DUPLICATE_ID`, `BAD_HASH`, `WRONG_SHARD`, `OVERSIZE`, `SYMLINK` and (a warning) `NOT_CANONICAL`. `plangraph maintain fmt` rewrites the shards canonically and never touches a hash; `plangraph maintain compact` leaves `history/` alone; `plangraph setup reset` removes it.
+- The index (section 5) gets one advisory table `h_<kind>` per kind, streamed from the shards, reloaded one shard at a time (the per-file hash in `source_file` decides), and not part of the content digest. `bin/plangraph-solve` accepts the `h_` tables as advisory.

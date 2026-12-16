@@ -1,0 +1,148 @@
+{
+  "_shape": "assumed",
+  "cost": 0,
+  "timespan": "2026-05-16T00:00:00.000Z/2026-06-15T00:00:00.000Z",
+  "interval": "P1D",
+  "namespace": "microsoft.web/sites",
+  "resourceregion": "eastus2",
+  "value": [
+    {
+      "id": "/subscriptions/875e4e61-beb3-4392-a4b7-f207d0a83614/resourceGroups/rg-acme-prod/providers/Microsoft.Web/sites/prod-acme-notify/providers/Microsoft.Insights/metrics/FunctionExecutionCount",
+      "type": "Microsoft.Insights/metrics",
+      "name": {
+        "value": "FunctionExecutionCount",
+        "localizedValue": "Function Execution Count"
+      },
+      "displayDescription": "Function execution count",
+      "unit": "Count",
+      "errorCode": "Success",
+      "timeseries": [
+        {
+          "metadatavalues": [],
+          "data": [
+            {
+              "timeStamp": "2026-05-16T00:00:00.000Z",
+              "total": 14394
+            },
+            {
+              "timeStamp": "2026-05-17T00:00:00.000Z",
+              "total": 11892
+            },
+            {
+              "timeStamp": "2026-05-18T00:00:00.000Z",
+              "total": 16412
+            },
+            {
+              "timeStamp": "2026-05-19T00:00:00.000Z",
+              "total": 15935
+            },
+            {
+              "timeStamp": "2026-05-20T00:00:00.000Z",
+              "total": 12853
+            },
+            {
+              "timeStamp": "2026-05-21T00:00:00.000Z",
+              "total": 11211
+            },
+            {
+              "timeStamp": "2026-05-22T00:00:00.000Z",
+              "total": 14499
+            },
+            {
+              "timeStamp": "2026-05-23T00:00:00.000Z",
+              "total": 10846
+            },
+            {
+              "timeStamp": "2026-05-24T00:00:00.000Z",
+              "total": 18704
+            },
+            {
+              "timeStamp": "2026-05-25T00:00:00.000Z",
+              "total": 13864
+            },
+            {
+              "timeStamp": "2026-05-26T00:00:00.000Z",
+              "total": 13656
+            },
+            {
+              "timeStamp": "2026-05-27T00:00:00.000Z",
+              "total": 15777
+            },
+            {
+              "timeStamp": "2026-05-28T00:00:00.000Z",
+              "total": 11994
+            },
+            {
+              "timeStamp": "2026-05-29T00:00:00.000Z",
+              "total": 19015
+            },
+            {
+              "timeStamp": "2026-05-30T00:00:00.000Z",
+              "total": 18124
+            },
+            {
+              "timeStamp": "2026-05-31T00:00:00.000Z",
+              "total": 18897
+            },
+            {
+              "timeStamp": "2026-06-01T00:00:00.000Z",
+              "total": 18280
+            },
+            {
+              "timeStamp": "2026-06-02T00:00:00.000Z",
+              "total": 12829
+            },
+            {
+              "timeStamp": "2026-06-03T00:00:00.000Z",
+              "total": 18984
+            },
+            {
+              "timeStamp": "2026-06-04T00:00:00.000Z",
+              "total": 17617
+            },
+            {
+              "timeStamp": "2026-06-05T00:00:00.000Z",
+              "total": 15754
+            },
+            {
+              "timeStamp": "2026-06-06T00:00:00.000Z",
+              "total": 12164
+            },
+            {
+              "timeStamp": "2026-06-07T00:00:00.000Z",
+              "total": 14531
+            },
+            {
+              "timeStamp": "2026-06-08T00:00:00.000Z",
+              "total": 12697
+            },
+            {
+              "timeStamp": "2026-06-09T00:00:00.000Z",
+              "total": 15251
+            },
+            {
+              "timeStamp": "2026-06-10T00:00:00.000Z",
+              "total": 13878
+            },
+            {
+              "timeStamp": "2026-06-11T00:00:00.000Z",
+              "total": 19206
+            },
+            {
+              "timeStamp": "2026-06-12T00:00:00.000Z",
+              "total": 12792
+            },
+            {
+              "timeStamp": "2026-06-13T00:00:00.000Z",
+              "total": 11206
+            },
+            {
+              "timeStamp": "2026-06-14T00:00:00.000Z",
+              "total": 18944
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

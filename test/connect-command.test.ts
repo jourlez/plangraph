@@ -130,7 +130,7 @@ test('invalid kind, host, alias, query or credential name writes nothing and nev
     [jira({ 'token-env': null }), /go together/], [jira({ 'email-env': 'ATATT3xFfGF0abcdefghijklmnop' }), /looks like a token/],
     [jira({ 'token-env': 'Zx9QwErTy7UiOp3AsDfGh' }), /looks like a token/], [jira({ 'token-env': 'ghp_abc' }), /looks like a token/], [jira({ 'token-env': '1ABC' }), /NAME of an environment variable/],
     [jira({ 'token-env': 'A-B' }), /NAME of an environment variable/], [[...jira({}), '--repo', 'o/r'], /does not take --repo/],
-    [['setup', 'connect', 'gitlab', '--host', 'x.example'], /jira, github or confluence/], [['setup', 'connect', 'jira:acmework.atlassian.net'], /jira, github or confluence/],
+    [['setup', 'connect', 'gitlab', '--host', 'x.example'], /jira, github, confluence, ado, azure or entra/], [['setup', 'connect', 'jira:acmework.atlassian.net'], /jira, github, confluence, ado, azure or entra/],
     [['setup', 'connect', 'github', '--repo', 'o/r/x'], /--repo OWNER\/NAME/], [['setup', 'connect', 'github', '--repo', 'o/r', '--host', 'h'], /does not take --host/],
     [['setup', 'connect', 'confluence', '--host', 'c.example', '--space', 'KEY'], /numeric space id/],
   ];

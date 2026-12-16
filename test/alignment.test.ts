@@ -33,9 +33,9 @@ function problem(tokens: string[]): string | null {
   return pureGroup && !continues ? `${first} ${second} is not a command` : null;
 }
 
-test('the registry has fifteen top-level commands, each key one to three tokens', () => {
+test('the registry has eighteen top-level commands, each key one to three tokens', () => {
   const tops = new Set([...registry.keys()].map((k) => k.split(' ')[0]));
-  assert.equal(tops.size, 15, [...tops].join(' '));
+  assert.equal(tops.size, 18, [...tops].join(' '));
   for (const k of registry.keys()) assert.ok(k.split(' ').length <= 3, k);
 });
 
@@ -94,6 +94,11 @@ test('every registered command is used by a skill, a hook, a workflow or the CLI
     ['record node', 'owner or agent records a client, milestone or risk'],
     ['record sprint', 'owner records a sprint state or its dates when no tracker does'],
     ['record drop', 'owner removes scope: a ticket or an epic'],
+    ['record archive', 'owner archives or restores an extension node'],
+    ['record delete', 'owner deletes an extension node'],
+    ['setup reset', 'owner wipes a graph'],
+    ['ingest absorb', 'owner merges a child graph into the workspace graph'],
+    ['ingest source', 'owner reads the configured sources (Jira, git, documents, Azure DevOps, Azure, Entra) into the workspace graph'],
     ['record capacity', 'owner records time off or a partial sprint for a person'],
     ['maintain compact', 'CI on the default branch'], ['maintain fmt', 'owner normalizes files'], ['maintain resolve', 'git merge conflicts in plan files'],
     ['maintain export', 'owner saves the index as text'], ['maintain schedule', 'owner or the plan skill loads a solved schedule'],

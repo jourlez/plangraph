@@ -1,0 +1,202 @@
+// The run of source adapters (docs/sources/INGEST.md): for each prepared source, plan its units, load them through the history sink, then fold what happened into the insight
+// tier: one `source_run` row per source, the merged `open_item` register, the identity pass (`person` rows, person id renames across the rows), the coverage report and
+// a fresh index. This module holds no knowledge of the CLI, of config, of trust or of any real service: it is given prepared sources, a clock and a few callbacks.
+// A unit that throws or reports errors never stops the others; its errors go into the source run, and nothing it did not read completely is marked gone (the adapters' own rule).
+import { KIND_NAMES, readHistory } from '../history/index.ts';
+import type { HistoryCtx, Row } from '../history/index.ts';
+import { validateRow } from '../history/validate.ts';
+import { buildCoverage, renderCoverageMarkdown } from '../insight/coverage.ts';
+import type { CountRow } from '../insight/coverage.ts';
+import { mergeOpenItems } from '../insight/openitems.ts';
+import type { InsightOpenItem, OpenItemDraft as InsightDraft } from '../insight/openitems.ts';
+import { historySink } from './history-sink.ts';
+import type { HistorySink, Source, SourceContext, SourceRun, SourceUnit } from './port.ts';
+import type { IdentityPolicy } from './config.ts';
+import { UNATTRIBUTED } from './identity-store.ts';
+import type { IdentityStore } from './identity-store.ts';
+import { aggregate, insightDraft, openItemRow, personRow, readOpenItems, reconcileOf, scrubber, sourceRunInput, sourceRunRow, unattributedRow } from './insight-rows.ts';
+import type { Aggregate, Origin, UnitRun } from './insight-rows.ts';
+import { applyRenames } from './rewrite.ts';
+
+/** A source ready to run: built from config and trust by the caller. */
+export interface Prepared {
+  id: string;
+  source: Source;
+  /** true when this unit read only what changed since a stored watermark (asked after the load, with its run, or null when it threw) */
+  isDelta(unit: SourceUnit, run: SourceRun | null): boolean;
+  /** lines to print first: targets this source was not allowed to read (not trusted), each with the command that trusts it; each counts as a refusal */
+  refusals?: readonly string[];
+  /** called after a unit loaded without throwing: the caller stores the next watermark */
+  after?(unit: SourceUnit, run: SourceRun): void;
+}
+/** A source that did not run: not configured, not trusted (the command exits 4) or not usable here (no credential, no site address: exit 3). `lines` are the commands that fix it. */
+export interface Skipped { skipped: string; kind: 'unconfigured' | 'refused' | 'unavailable'; lines?: string[] }
+export interface Step { id: string; prepare(): Promise<Prepared | Skipped> }
+
+export interface IngestInput {
+  dir: string;
+  now: () => Date;
+  steps: readonly Step[];
+  /** only the unit with this id (of any source) */
+  unit?: string;
+  dryRun: boolean;
+  identity: IdentityStore;
+  policy: IdentityPolicy;
+  /** the plangraph version, recorded in `source_run.tool` */
+  version: string;
+  /** writes the coverage report; returns the path it wrote (for the summary) */
+  writeCoverage(markdown: string): string;
+  /** called once after the last write: the caller saves its caches and rebuilds the index */
+  finish(): void;
+  say(line: string): void;
+}
+
+interface UnitSummary { id: string; label: string; fetched: number; expected?: number; written?: { added: number; changed: number; same: number }; errors: number; openItems: number; mode: 'full' | 'delta' }
+interface SourceSummary {
+  source: string; mode: 'full' | 'delta'; units: UnitSummary[]; fetched: number; written: Aggregate['written']; errors: string[]; openItems: number;
+  reconcile: { ok: boolean; expected: number; actual: number; messages: string[] } | null;
+}
+export interface IngestResult {
+  dryRun: boolean;
+  sources: SourceSummary[];
+  /** the units a dry run would load, per source */
+  planned: Array<{ source: string; units: SourceUnit[] }>;
+  skipped: Array<{ source: string; reason: string; kind: Skipped['kind']; lines: string[] }>;
+  /** targets of a source that ran which were not trusted, with the trust line of each */
+  refusals: Array<{ source: string; line: string }>;
+  identity: { people: number; identities: number; renames: number; rows: number; split: number } | null;
+  coverage: string | null;
+  /** nothing but the run log changed */
+  unchanged: boolean;
+  /** units that threw or reported errors, and sources whose count does not match what the source reports */
+  failed: number;
+  /** no unit of any source matched `unit` */
+  noUnit: boolean;
+}
+
+interface Found { draft: InsightDraft; origin: Origin }
+const same = (n: Aggregate['written']): boolean => n.added === 0 && n.changed === 0 && n.gone === 0;
+
+function countingSink(inner: HistorySink, gone: Map<string, number>, unit: string): HistorySink {
+  return {
+    put: (kind, rows, o) => inner.put(kind, rows, o),
+    existingIds: (kind, prefix) => inner.existingIds(kind, prefix),
+    async markGone(kind, ids, at) { const n = await inner.markGone(kind, ids, at); gone.set(unit, (gone.get(unit) ?? 0) + n); return n; },
+  };
+}
+
+const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').slice(0, 300);
+
+export async function runIngest(input: IngestInput): Promise<IngestResult> {
+  const { dir, now, say } = input, ctx: HistoryCtx = dir;
+  const sink = historySink(ctx), replace = historySink(ctx, { mergeKinds: [] });
+  const sctx: SourceContext = { now, person: (o) => input.identity.person(o) };
+  const result: IngestResult = { dryRun: input.dryRun, sources: [], planned: [], skipped: [], refusals: [], identity: null, coverage: null, unchanged: true, failed: 0, noUnit: false };
+  const found: Found[] = [], covered = new Map<string, { full: boolean; units: Set<string> }>();
+  let matched = 0, dataChanged = false;
+
+  for (const step of input.steps) {
+    const prepared = await step.prepare();
+    if ('skipped' in prepared) { result.skipped.push({ source: step.id, reason: prepared.skipped, kind: prepared.kind, lines: prepared.lines ?? [] }); continue; }
+    for (const line of prepared.refusals ?? []) result.refusals.push({ source: step.id, line });
+    const started = now().toISOString();
+    let units: SourceUnit[];
+    try { units = await prepared.source.plan(sctx); } catch (e) {
+      result.failed++;
+      if (!input.dryRun) {
+        const a = aggregate([{ unit: 'plan', run: null, delta: false, error: msg(e) }], new Map());
+        await replace.put('source_run', [sourceRunRow(step.id, started, now().toISOString(), input.version, a)], { seen: started, source: 'plangraph', unit: step.id, complete: false });
+        result.sources.push({ source: step.id, mode: 'full', units: [], fetched: 0, written: a.written, errors: a.errors, openItems: 0, reconcile: null });
+        dataChanged = true;
+      } else say(`${step.id}: could not plan: ${msg(e)}`);
+      continue;
+    }
+    const wanted = input.unit === undefined ? units : units.filter((u) => u.id === input.unit);
+    matched += wanted.length;
+    if (input.dryRun) { result.planned.push({ source: step.id, units: wanted }); continue; }
+    if (wanted.length === 0) continue;
+
+    const runs: UnitRun[] = [], summaries: UnitSummary[] = [], gone = new Map<string, number>(), loadedUnits = new Set<string>();
+    let failedUnits = 0;
+    for (const unit of wanted) {
+      let delta = false;
+      try {
+        const run = await prepared.source.load(unit, countingSink(sink, gone, unit.id), sctx);
+        delta = prepared.isDelta(unit, run);
+        runs.push({ unit: unit.id, run, delta });
+        prepared.after?.(unit, run);
+        if (!delta) loadedUnits.add(unit.id); // a delta read does not look at everything: it may not repeat an item a full read found, so it closes nothing
+        for (const d of run.openItems) found.push({ draft: insightDraft(d), origin: { source: step.id, unit: unit.id } });
+        if (run.errors.length > 0) { failedUnits++; result.failed++; }
+        summaries.push({ id: unit.id, label: unit.label, fetched: run.fetched, ...(run.expected !== undefined ? { expected: run.expected } : {}), written: run.written, errors: run.errors.length, openItems: run.openItems.length, mode: delta ? 'delta' : 'full' });
+      } catch (e) {
+        failedUnits++; result.failed++;
+        runs.push({ unit: unit.id, run: null, delta, error: msg(e) });
+        summaries.push({ id: unit.id, label: unit.label, fetched: 0, errors: 1, openItems: 0, mode: delta ? 'delta' : 'full' });
+      }
+    }
+    covered.set(step.id, { full: input.unit === undefined && failedUnits === 0 && !runs.some((r) => r.delta), units: loadedUnits });
+    const agg = aggregate(runs, gone), rec = reconcileOf(agg);
+    if (rec !== null && !rec.ok) result.failed++;
+    if (!same(agg.written)) dataChanged = true;
+    await replace.put('source_run', [sourceRunRow(step.id, started, now().toISOString(), input.version, agg)], { seen: started, source: 'plangraph', unit: step.id, complete: false });
+    result.sources.push({ source: step.id, mode: agg.mode, units: summaries, fetched: agg.fetched, written: agg.written, errors: agg.errors, openItems: runs.reduce((n, r) => n + (r.run?.openItems.length ?? 0), 0), reconcile: rec === null ? null : { ok: rec.ok, expected: rec.expected, actual: rec.actual, messages: rec.messages } });
+  }
+
+  if (input.unit !== undefined && matched === 0) { result.noUnit = true; return result; }
+  if (input.dryRun || result.sources.length === 0) return result;
+
+  // ---- the identity pass: people, and the person ids that changed
+  const at = now().toISOString();
+  const pass = input.identity.pass(input.policy), state = input.identity.state();
+  const scrub = scrubber(state.observations);
+  const persons = [...pass.persons].map(([id, p]) => personRow(id, p, input.policy, scrub));
+  if (pass.unattributed) persons.push(unattributedRow(UNATTRIBUTED));
+  const before = new Set(await replace.existingIds('person', 'person:'));
+  const put = await replace.put('person', persons, { seen: at, source: 'plangraph', unit: 'identity', complete: true });
+  const keep = new Set(persons.map((p) => p.id)), vanished = [...before].filter((id) => !keep.has(id));
+  const gone = vanished.length > 0 ? await replace.markGone('person', vanished, at) : 0;
+  const rewritten = await applyRenames(ctx, replace, pass.renames, at);
+  if (put.added + put.changed + gone + rewritten.rows > 0) dataChanged = true;
+  covered.set('identity', { full: true, units: new Set() });
+  for (const d of pass.result.openItems) found.push({ draft: { class: d.class, subject: scrub(d.subject), text: scrub(d.text), needs: d.needs ?? 'a human decision' }, origin: { source: 'identity', unit: '' } });
+  for (const old of pass.split) found.push({ draft: { class: 'gap', subject: `identity-split:${old}`, text: `rows that name ${old} may belong to more than one person, because identities that were one person are now kept apart`, needs: 'a full reload of the sources (plangraph ingest source all --full)' }, origin: { source: 'identity', unit: '' } });
+  result.identity = { people: pass.persons.size, identities: Object.keys(state.resolved).length, renames: pass.renames.size, rows: rewritten.rows, split: pass.split.length };
+
+  // ---- open items: what this run found, merged with the register
+  const stored = readOpenItems(readHistory(ctx, 'open_item')), originOf = new Map<string, Origin | null>(stored.map((s) => [s.item.id, s.origin]));
+  const drafts = new Map<string, Found>();
+  for (const f of found) {
+    const bad = validateRow('open_item', { v: 1, kind: 'open_item', id: 'x', src: { system: 'plangraph' }, class: f.draft.class, text: f.draft.text, needs: f.draft.needs, subject: f.draft.subject, opened: at, status: 'open' }, { draft: true });
+    if (bad === null) drafts.set(`${f.draft.class}\0${f.draft.subject}`, f); else say(`warning: an open item (${f.draft.class}) was left out: ${bad}`);
+  }
+  const mergedItems = mergeOpenItems(stored.map((s) => s.item), [...drafts.values()].map((f) => f.draft), at, {
+    covers: (item: InsightOpenItem) => { const o = originOf.get(item.id); if (o === null || o === undefined) return false; const c = covered.get(o.source); return c !== undefined && (c.full || c.units.has(o.unit)); },
+  });
+  const itemRows = mergedItems.map((item) => {
+    const f = [...drafts.values()].find((d) => d.draft.class === item.class && d.draft.subject === item.subject);
+    return openItemRow(item, f?.origin ?? originOf.get(item.id) ?? null);
+  });
+  const oi = await replace.put('open_item', itemRows, { seen: at, source: 'plangraph', unit: 'open-items', complete: false });
+  if (oi.added + oi.changed > 0) dataChanged = true;
+
+  // ---- coverage
+  const runs = (readHistory(ctx, 'source_run') as Row[]).map(sourceRunInput).filter((r): r is NonNullable<typeof r> => r !== null);
+  const counts: CountRow[] = [];
+  for (const kind of KIND_NAMES) {
+    const by = new Map<string, { count: number; seen: string }>();
+    for (const r of readHistory(ctx, kind) as Row[]) {
+      if (r.gone !== undefined && r.gone !== null) continue;
+      const system = typeof (r.src as { system?: unknown } | undefined)?.system === 'string' ? (r.src as { system: string }).system : 'unknown';
+      const e = by.get(system) ?? { count: 0, seen: '' };
+      e.count++; if (typeof r.seen === 'string' && r.seen > e.seen) e.seen = r.seen;
+      by.set(system, e);
+    }
+    for (const [source, e] of by) counts.push({ kind, source, count: e.count, as_of: e.seen.slice(0, 10) });
+  }
+  const model = buildCoverage(runs, counts, mergedItems);
+  result.coverage = input.writeCoverage(renderCoverageMarkdown(model));
+  result.unchanged = !dataChanged;
+  input.finish();
+  return result;
+}

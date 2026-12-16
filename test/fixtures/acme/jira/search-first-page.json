@@ -1,0 +1,5053 @@
+{
+  "issues": [
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "20001",
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20001",
+      "key": "ACME-1",
+      "_markdown": {
+        "description": "Platform modernisation.\n\nAcceptance: behaviour verified on the test environment (ACME-1).\n"
+      },
+      "fields": {
+        "summary": "Platform modernisation",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Platform modernisation."
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Acceptance: behaviour verified on the test environment (ACME-1)."
+                }
+              ]
+            }
+          ]
+        },
+        "issuetype": {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10000",
+          "id": "10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/epic.png",
+          "name": "Epic",
+          "subtask": false,
+          "hierarchyLevel": 1
+        },
+        "project": {
+          "self": "https://acme.atlassian.example/rest/api/3/project/10001",
+          "id": "10001",
+          "key": "ACME",
+          "name": "Acme Platform",
+          "projectTypeKey": "software",
+          "simplified": false
+        },
+        "status": {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        "statuscategorychangedate": "2026-03-03T09:00:00.000+0000",
+        "resolution": null,
+        "resolutiondate": null,
+        "priority": {
+          "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+          "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+          "name": "Medium",
+          "id": "3"
+        },
+        "assignee": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+          "accountId": "acme-acct-0001",
+          "emailAddress": "ana.torres@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ana/48.png",
+            "24x24": "https://avatar.acme.example/ana/24.png"
+          },
+          "displayName": "Ana Torres",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "reporter": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+          "accountId": "acme-acct-0001",
+          "emailAddress": "ana.torres@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ana/48.png",
+            "24x24": "https://avatar.acme.example/ana/24.png"
+          },
+          "displayName": "Ana Torres",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "creator": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+          "accountId": "acme-acct-0001",
+          "emailAddress": "ana.torres@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ana/48.png",
+            "24x24": "https://avatar.acme.example/ana/24.png"
+          },
+          "displayName": "Ana Torres",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "labels": [
+          "tech-debt"
+        ],
+        "components": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/component/110111",
+            "id": "110111",
+            "name": "Jobs",
+            "description": "Jobs component"
+          }
+        ],
+        "fixVersions": [],
+        "versions": [],
+        "subtasks": [],
+        "issuelinks": [
+          {
+            "id": "40011",
+            "type": {
+              "id": "10001",
+              "name": "Relates",
+              "inward": "relates to",
+              "outward": "relates to",
+              "self": "https://acme.atlassian.example/rest/api/3/issueLinkType/10001"
+            },
+            "inwardIssue": {
+              "id": "20034",
+              "key": "ACME-30",
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20034",
+              "fields": {
+                "summary": "Release train tracking",
+                "status": {
+                  "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+                  "description": "",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+                  "name": "In Progress",
+                  "id": "10001",
+                  "statusCategory": {
+                    "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+                    "id": 4,
+                    "key": "indeterminate",
+                    "colorName": "yellow",
+                    "name": "In Progress"
+                  }
+                },
+                "priority": {
+                  "self": "https://acme.atlassian.example/rest/api/3/priority/2",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/priority_high.svg",
+                  "name": "High",
+                  "id": "2"
+                },
+                "issuetype": {
+                  "self": "https://acme.atlassian.example/rest/api/3/issuetype/10002",
+                  "id": "10002",
+                  "description": "",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/task.png",
+                  "name": "Task",
+                  "subtask": false,
+                  "hierarchyLevel": 0
+                }
+              }
+            }
+          }
+        ],
+        "attachment": [],
+        "customfield_10020": null,
+        "customfield_10026": null,
+        "comment": {
+          "startAt": 0,
+          "maxResults": 100,
+          "total": 1,
+          "comments": [
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20001/comment/70001",
+              "id": "70001",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+                "accountId": "acme-acct-0003",
+                "emailAddress": "chen.wei@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/chen/48.png",
+                  "24x24": "https://avatar.acme.example/chen/24.png"
+                },
+                "displayName": "Chen Wei",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Reproduced locally."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+                "accountId": "acme-acct-0003",
+                "emailAddress": "chen.wei@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/chen/48.png",
+                  "24x24": "https://avatar.acme.example/chen/24.png"
+                },
+                "displayName": "Chen Wei",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-03T13:48:00.000+0000",
+              "updated": "2026-03-03T13:48:00.000+0000",
+              "jsdPublic": true
+            }
+          ]
+        },
+        "worklog": {
+          "startAt": 0,
+          "maxResults": 20,
+          "total": 0,
+          "worklogs": []
+        },
+        "watches": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-1/watchers",
+          "watchCount": 2,
+          "isWatching": false
+        },
+        "votes": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-1/votes",
+          "votes": 0,
+          "hasVoted": false
+        },
+        "progress": {
+          "progress": 0,
+          "total": 0
+        },
+        "aggregateprogress": {
+          "progress": 0,
+          "total": 0
+        },
+        "workratio": -1,
+        "timetracking": {},
+        "duedate": null,
+        "created": "2026-03-03T09:00:00.000+0000",
+        "updated": "2026-03-04T09:00:00.000+0000"
+      },
+      "changelog": {
+        "startAt": 0,
+        "maxResults": 2,
+        "total": 2,
+        "histories": [
+          {
+            "id": "30001",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+              "accountId": "acme-acct-0001",
+              "emailAddress": "ana.torres@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ana/48.png",
+                "24x24": "https://avatar.acme.example/ana/24.png"
+              },
+              "displayName": "Ana Torres",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-03T11:24:00.000+0000",
+            "items": [
+              {
+                "field": "assignee",
+                "fieldtype": "jira",
+                "fieldId": "assignee",
+                "from": null,
+                "fromString": null,
+                "to": "acme-acct-0001",
+                "toString": "Ana Torres"
+              }
+            ]
+          },
+          {
+            "id": "30002",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+              "accountId": "acme-acct-0001",
+              "emailAddress": "ana.torres@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ana/48.png",
+                "24x24": "https://avatar.acme.example/ana/24.png"
+              },
+              "displayName": "Ana Torres",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-04T09:00:00.000+0000",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "fieldId": "status",
+                "from": "10000",
+                "fromString": "To Do",
+                "to": "10001",
+                "toString": "In Progress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "20002",
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20002",
+      "key": "ACME-2",
+      "_markdown": {
+        "description": "Customer notifications.\n\nAcceptance: behaviour verified on the test environment (ACME-2).\n"
+      },
+      "fields": {
+        "summary": "Customer notifications",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Customer notifications."
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Acceptance: behaviour verified on the test environment (ACME-2)."
+                }
+              ]
+            }
+          ]
+        },
+        "issuetype": {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10000",
+          "id": "10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/epic.png",
+          "name": "Epic",
+          "subtask": false,
+          "hierarchyLevel": 1
+        },
+        "project": {
+          "self": "https://acme.atlassian.example/rest/api/3/project/10001",
+          "id": "10001",
+          "key": "ACME",
+          "name": "Acme Platform",
+          "projectTypeKey": "software",
+          "simplified": false
+        },
+        "status": {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        "statuscategorychangedate": "2026-03-05T09:00:00.000+0000",
+        "resolution": null,
+        "resolutiondate": null,
+        "priority": {
+          "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+          "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+          "name": "Medium",
+          "id": "3"
+        },
+        "assignee": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "reporter": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "creator": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "labels": [],
+        "components": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/component/110111",
+            "id": "110111",
+            "name": "Jobs",
+            "description": "Jobs component"
+          }
+        ],
+        "fixVersions": [],
+        "versions": [],
+        "subtasks": [],
+        "issuelinks": [],
+        "attachment": [],
+        "customfield_10020": null,
+        "customfield_10026": null,
+        "comment": {
+          "startAt": 0,
+          "maxResults": 100,
+          "total": 1,
+          "comments": [
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20002/comment/70002",
+              "id": "70002",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Estimate updated after the call."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-05T13:48:00.000+0000",
+              "updated": "2026-03-05T13:48:00.000+0000",
+              "jsdPublic": true
+            }
+          ]
+        },
+        "worklog": {
+          "startAt": 0,
+          "maxResults": 20,
+          "total": 0,
+          "worklogs": []
+        },
+        "watches": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-2/watchers",
+          "watchCount": 3,
+          "isWatching": false
+        },
+        "votes": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-2/votes",
+          "votes": 0,
+          "hasVoted": false
+        },
+        "progress": {
+          "progress": 0,
+          "total": 0
+        },
+        "aggregateprogress": {
+          "progress": 0,
+          "total": 0
+        },
+        "workratio": -1,
+        "timetracking": {},
+        "duedate": null,
+        "created": "2026-03-05T09:00:00.000+0000",
+        "updated": "2026-03-06T09:00:00.000+0000"
+      },
+      "changelog": {
+        "startAt": 0,
+        "maxResults": 2,
+        "total": 2,
+        "histories": [
+          {
+            "id": "30003",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-05T11:24:00.000+0000",
+            "items": [
+              {
+                "field": "assignee",
+                "fieldtype": "jira",
+                "fieldId": "assignee",
+                "from": null,
+                "fromString": null,
+                "to": "acme-acct-0004",
+                "toString": "Dara Novak"
+              }
+            ]
+          },
+          {
+            "id": "30004",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+              "accountId": "acme-acct-0004",
+              "emailAddress": "dara.novak@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/dara/48.png",
+                "24x24": "https://avatar.acme.example/dara/24.png"
+              },
+              "displayName": "Dara Novak",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-06T09:00:00.000+0000",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "fieldId": "status",
+                "from": "10000",
+                "fromString": "To Do",
+                "to": "10001",
+                "toString": "In Progress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "20003",
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20003",
+      "key": "ACME-3",
+      "_markdown": {
+        "description": "Refactor login redirect.\n\nAcceptance: behaviour verified on the test environment (ACME-3).\n"
+      },
+      "fields": {
+        "summary": "Refactor login redirect",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Refactor login redirect."
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Acceptance: behaviour verified on the test environment (ACME-3)."
+                }
+              ]
+            }
+          ]
+        },
+        "issuetype": {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10002",
+          "id": "10002",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/task.png",
+          "name": "Task",
+          "subtask": false,
+          "hierarchyLevel": 0
+        },
+        "project": {
+          "self": "https://acme.atlassian.example/rest/api/3/project/10001",
+          "id": "10001",
+          "key": "ACME",
+          "name": "Acme Platform",
+          "projectTypeKey": "software",
+          "simplified": false
+        },
+        "status": {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        "statuscategorychangedate": "2026-03-06T09:00:00.000+0000",
+        "resolution": null,
+        "resolutiondate": null,
+        "priority": {
+          "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+          "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+          "name": "Medium",
+          "id": "3"
+        },
+        "assignee": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "reporter": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+          "accountId": "acme-acct-0003",
+          "emailAddress": "chen.wei@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/chen/48.png",
+            "24x24": "https://avatar.acme.example/chen/24.png"
+          },
+          "displayName": "Chen Wei",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "creator": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+          "accountId": "acme-acct-0003",
+          "emailAddress": "chen.wei@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/chen/48.png",
+            "24x24": "https://avatar.acme.example/chen/24.png"
+          },
+          "displayName": "Chen Wei",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "labels": [],
+        "components": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/component/110111",
+            "id": "110111",
+            "name": "Jobs",
+            "description": "Jobs component"
+          }
+        ],
+        "fixVersions": [],
+        "versions": [],
+        "parent": {
+          "id": "20001",
+          "key": "ACME-1",
+          "self": "https://acme.atlassian.example/rest/api/3/issue/20001",
+          "fields": {
+            "summary": "Platform modernisation",
+            "status": {
+              "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+              "name": "In Progress",
+              "id": "10001",
+              "statusCategory": {
+                "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+                "id": 4,
+                "key": "indeterminate",
+                "colorName": "yellow",
+                "name": "In Progress"
+              }
+            },
+            "priority": {
+              "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+              "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+              "name": "Medium",
+              "id": "3"
+            },
+            "issuetype": {
+              "self": "https://acme.atlassian.example/rest/api/3/issuetype/10000",
+              "id": "10000",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/epic.png",
+              "name": "Epic",
+              "subtask": false,
+              "hierarchyLevel": 1
+            }
+          }
+        },
+        "subtasks": [],
+        "issuelinks": [
+          {
+            "id": "40010",
+            "type": {
+              "id": "10000",
+              "name": "Blocks",
+              "inward": "is blocked by",
+              "outward": "blocks",
+              "self": "https://acme.atlassian.example/rest/api/3/issueLinkType/10000"
+            },
+            "outwardIssue": {
+              "id": "20008",
+              "key": "ACME-8",
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20008",
+              "fields": {
+                "summary": "Tune order sync",
+                "status": {
+                  "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+                  "description": "",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+                  "name": "In Progress",
+                  "id": "10001",
+                  "statusCategory": {
+                    "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+                    "id": 4,
+                    "key": "indeterminate",
+                    "colorName": "yellow",
+                    "name": "In Progress"
+                  }
+                },
+                "priority": {
+                  "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+                  "name": "Medium",
+                  "id": "3"
+                },
+                "issuetype": {
+                  "self": "https://acme.atlassian.example/rest/api/3/issuetype/10003",
+                  "id": "10003",
+                  "description": "",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/bug.png",
+                  "name": "Bug",
+                  "subtask": false,
+                  "hierarchyLevel": 0
+                }
+              }
+            }
+          }
+        ],
+        "attachment": [],
+        "customfield_10020": [
+          {
+            "id": 107,
+            "name": "ACME Sprint 7",
+            "state": "closed",
+            "boardId": 1,
+            "goal": "",
+            "startDate": "2026-05-25T09:00:00.000+0000",
+            "endDate": "2026-06-08T09:00:00.000+0000",
+            "completeDate": "2026-06-08T10:00:00.000+0000"
+          },
+          {
+            "id": 108,
+            "name": "ACME Sprint 8",
+            "state": "active",
+            "boardId": 1,
+            "goal": "",
+            "startDate": "2026-06-08T09:00:00.000+0000",
+            "endDate": "2026-06-22T09:00:00.000+0000"
+          }
+        ],
+        "customfield_10026": null,
+        "comment": {
+          "startAt": 0,
+          "maxResults": 100,
+          "total": 3,
+          "comments": [
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20003/comment/70003",
+              "id": "70003",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Picked this up, starting tomorrow."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-06T13:48:00.000+0000",
+              "updated": "2026-03-06T13:48:00.000+0000",
+              "jsdPublic": true
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20003/comment/70004",
+              "id": "70004",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Estimate updated after the call."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-07T06:36:00.000+0000",
+              "updated": "2026-03-07T06:36:00.000+0000",
+              "jsdPublic": true
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20003/comment/70005",
+              "id": "70005",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+                "accountId": "acme-acct-0003",
+                "emailAddress": "chen.wei@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/chen/48.png",
+                  "24x24": "https://avatar.acme.example/chen/24.png"
+                },
+                "displayName": "Chen Wei",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Linked the pull request."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+                "accountId": "acme-acct-0003",
+                "emailAddress": "chen.wei@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/chen/48.png",
+                  "24x24": "https://avatar.acme.example/chen/24.png"
+                },
+                "displayName": "Chen Wei",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-07T23:24:00.000+0000",
+              "updated": "2026-03-07T23:24:00.000+0000",
+              "jsdPublic": true
+            }
+          ]
+        },
+        "worklog": {
+          "startAt": 0,
+          "maxResults": 5000,
+          "total": 1,
+          "worklogs": [
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20003/worklog/150010",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+                "accountId": "acme-acct-0005",
+                "emailAddress": "eli.brandt@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/eli/48.png",
+                  "24x24": "https://avatar.acme.example/eli/24.png"
+                },
+                "displayName": "Eli Brandt",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+                "accountId": "acme-acct-0005",
+                "emailAddress": "eli.brandt@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/eli/48.png",
+                  "24x24": "https://avatar.acme.example/eli/24.png"
+                },
+                "displayName": "Eli Brandt",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "comment": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Worked on it."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-03-07T09:00:00.000+0000",
+              "updated": "2026-03-07T09:00:00.000+0000",
+              "started": "2026-03-07T08:00:00.000+0000",
+              "timeSpent": "2h",
+              "timeSpentSeconds": 7200,
+              "id": "150010",
+              "issueId": "20003"
+            }
+          ]
+        },
+        "watches": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-3/watchers",
+          "watchCount": 4,
+          "isWatching": false
+        },
+        "votes": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-3/votes",
+          "votes": 0,
+          "hasVoted": false
+        },
+        "progress": {
+          "progress": 0,
+          "total": 0
+        },
+        "aggregateprogress": {
+          "progress": 0,
+          "total": 0
+        },
+        "workratio": -1,
+        "timetracking": {},
+        "duedate": null,
+        "created": "2026-03-06T09:00:00.000+0000",
+        "updated": "2026-03-07T23:24:00.000+0000"
+      },
+      "changelog": {
+        "startAt": 0,
+        "maxResults": 3,
+        "total": 3,
+        "histories": [
+          {
+            "id": "30005",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+              "accountId": "acme-acct-0003",
+              "emailAddress": "chen.wei@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/chen/48.png",
+                "24x24": "https://avatar.acme.example/chen/24.png"
+              },
+              "displayName": "Chen Wei",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-06T11:24:00.000+0000",
+            "items": [
+              {
+                "field": "assignee",
+                "fieldtype": "jira",
+                "fieldId": "assignee",
+                "from": null,
+                "fromString": null,
+                "to": "acme-acct-0005",
+                "toString": "Eli Brandt"
+              }
+            ]
+          },
+          {
+            "id": "30006",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+              "accountId": "acme-acct-0003",
+              "emailAddress": "chen.wei@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/chen/48.png",
+                "24x24": "https://avatar.acme.example/chen/24.png"
+              },
+              "displayName": "Chen Wei",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-06T16:12:00.000+0000",
+            "items": [
+              {
+                "field": "Sprint",
+                "fieldtype": "custom",
+                "fieldId": "customfield_10020",
+                "from": "",
+                "fromString": "",
+                "to": "107, 108",
+                "toString": "ACME Sprint 7, ACME Sprint 8"
+              }
+            ]
+          },
+          {
+            "id": "30007",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+              "accountId": "acme-acct-0005",
+              "emailAddress": "eli.brandt@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/eli/48.png",
+                "24x24": "https://avatar.acme.example/eli/24.png"
+              },
+              "displayName": "Eli Brandt",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-07T09:00:00.000+0000",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "fieldId": "status",
+                "from": "10000",
+                "fromString": "To Do",
+                "to": "10001",
+                "toString": "In Progress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "20004",
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20004",
+      "key": "ACME-4",
+      "_markdown": {
+        "description": "Document batch scheduler.\n\nAcceptance: behaviour verified on the test environment (ACME-4).\n"
+      },
+      "fields": {
+        "summary": "Document batch scheduler",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Document batch scheduler."
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Acceptance: behaviour verified on the test environment (ACME-4)."
+                }
+              ]
+            }
+          ]
+        },
+        "issuetype": {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10003",
+          "id": "10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/bug.png",
+          "name": "Bug",
+          "subtask": false,
+          "hierarchyLevel": 0
+        },
+        "project": {
+          "self": "https://acme.atlassian.example/rest/api/3/project/10001",
+          "id": "10001",
+          "key": "ACME",
+          "name": "Acme Platform",
+          "projectTypeKey": "software",
+          "simplified": false
+        },
+        "status": {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10002",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Review",
+          "id": "10002",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        "statuscategorychangedate": "2026-03-07T09:00:00.000+0000",
+        "resolution": null,
+        "resolutiondate": null,
+        "priority": {
+          "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+          "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+          "name": "Medium",
+          "id": "3"
+        },
+        "assignee": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "reporter": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "creator": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "labels": [
+          "tech-debt"
+        ],
+        "components": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/component/110112",
+            "id": "110112",
+            "name": "Docs",
+            "description": "Docs component"
+          }
+        ],
+        "fixVersions": [],
+        "versions": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/version/111010",
+            "id": "111010",
+            "description": "ACME release 1.0.0",
+            "name": "1.0.0",
+            "archived": false,
+            "released": true,
+            "releaseDate": "2026-03-13",
+            "startDate": "2026-03-02",
+            "projectId": 10001
+          }
+        ],
+        "parent": {
+          "id": "20002",
+          "key": "ACME-2",
+          "self": "https://acme.atlassian.example/rest/api/3/issue/20002",
+          "fields": {
+            "summary": "Customer notifications",
+            "status": {
+              "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+              "name": "In Progress",
+              "id": "10001",
+              "statusCategory": {
+                "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+                "id": 4,
+                "key": "indeterminate",
+                "colorName": "yellow",
+                "name": "In Progress"
+              }
+            },
+            "priority": {
+              "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+              "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+              "name": "Medium",
+              "id": "3"
+            },
+            "issuetype": {
+              "self": "https://acme.atlassian.example/rest/api/3/issuetype/10000",
+              "id": "10000",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/epic.png",
+              "name": "Epic",
+              "subtask": false,
+              "hierarchyLevel": 1
+            }
+          }
+        },
+        "subtasks": [],
+        "issuelinks": [],
+        "attachment": [],
+        "customfield_10020": [
+          {
+            "id": 107,
+            "name": "ACME Sprint 7",
+            "state": "closed",
+            "boardId": 1,
+            "goal": "",
+            "startDate": "2026-05-25T09:00:00.000+0000",
+            "endDate": "2026-06-08T09:00:00.000+0000",
+            "completeDate": "2026-06-08T10:00:00.000+0000"
+          },
+          {
+            "id": 108,
+            "name": "ACME Sprint 8",
+            "state": "active",
+            "boardId": 1,
+            "goal": "",
+            "startDate": "2026-06-08T09:00:00.000+0000",
+            "endDate": "2026-06-22T09:00:00.000+0000"
+          }
+        ],
+        "customfield_10026": 1,
+        "comment": {
+          "startAt": 0,
+          "maxResults": 100,
+          "total": 2,
+          "comments": [
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20004/comment/70006",
+              "id": "70006",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+                "accountId": "acme-acct-0004",
+                "emailAddress": "dara.novak@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/dara/48.png",
+                  "24x24": "https://avatar.acme.example/dara/24.png"
+                },
+                "displayName": "Dara Novak",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Moved to the next sprint."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+                "accountId": "acme-acct-0004",
+                "emailAddress": "dara.novak@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/dara/48.png",
+                  "24x24": "https://avatar.acme.example/dara/24.png"
+                },
+                "displayName": "Dara Novak",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-07T13:48:00.000+0000",
+              "updated": "2026-03-07T13:48:00.000+0000",
+              "jsdPublic": true
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20004/comment/70007",
+              "id": "70007",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+                "accountId": "acme-acct-0003",
+                "emailAddress": "chen.wei@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/chen/48.png",
+                  "24x24": "https://avatar.acme.example/chen/24.png"
+                },
+                "displayName": "Chen Wei",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Verified on the test environment."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+                "accountId": "acme-acct-0003",
+                "emailAddress": "chen.wei@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/chen/48.png",
+                  "24x24": "https://avatar.acme.example/chen/24.png"
+                },
+                "displayName": "Chen Wei",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-08T06:36:00.000+0000",
+              "updated": "2026-03-08T06:36:00.000+0000",
+              "jsdPublic": true
+            }
+          ]
+        },
+        "worklog": {
+          "startAt": 0,
+          "maxResults": 20,
+          "total": 0,
+          "worklogs": []
+        },
+        "watches": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-4/watchers",
+          "watchCount": 1,
+          "isWatching": false
+        },
+        "votes": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-4/votes",
+          "votes": 0,
+          "hasVoted": false
+        },
+        "progress": {
+          "progress": 0,
+          "total": 0
+        },
+        "aggregateprogress": {
+          "progress": 0,
+          "total": 0
+        },
+        "workratio": -1,
+        "timetracking": {},
+        "duedate": null,
+        "created": "2026-03-07T09:00:00.000+0000",
+        "updated": "2026-03-09T21:00:00.000+0000"
+      },
+      "changelog": {
+        "startAt": 0,
+        "maxResults": 5,
+        "total": 5,
+        "histories": [
+          {
+            "id": "30008",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-07T11:24:00.000+0000",
+            "items": [
+              {
+                "field": "assignee",
+                "fieldtype": "jira",
+                "fieldId": "assignee",
+                "from": null,
+                "fromString": null,
+                "to": "acme-acct-0005",
+                "toString": "Eli Brandt"
+              }
+            ]
+          },
+          {
+            "id": "30009",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-07T13:48:00.000+0000",
+            "items": [
+              {
+                "field": "Story Points",
+                "fieldtype": "custom",
+                "fieldId": "customfield_10026",
+                "from": null,
+                "fromString": null,
+                "to": null,
+                "toString": "1"
+              }
+            ]
+          },
+          {
+            "id": "30010",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-07T16:12:00.000+0000",
+            "items": [
+              {
+                "field": "Sprint",
+                "fieldtype": "custom",
+                "fieldId": "customfield_10020",
+                "from": "",
+                "fromString": "",
+                "to": "107, 108",
+                "toString": "ACME Sprint 7, ACME Sprint 8"
+              }
+            ]
+          },
+          {
+            "id": "30011",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+              "accountId": "acme-acct-0005",
+              "emailAddress": "eli.brandt@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/eli/48.png",
+                "24x24": "https://avatar.acme.example/eli/24.png"
+              },
+              "displayName": "Eli Brandt",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-08T09:00:00.000+0000",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "fieldId": "status",
+                "from": "10000",
+                "fromString": "To Do",
+                "to": "10001",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "id": "30012",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+              "accountId": "acme-acct-0005",
+              "emailAddress": "eli.brandt@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/eli/48.png",
+                "24x24": "https://avatar.acme.example/eli/24.png"
+              },
+              "displayName": "Eli Brandt",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-09T21:00:00.000+0000",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "fieldId": "status",
+                "from": "10001",
+                "fromString": "In Progress",
+                "to": "10002",
+                "toString": "In Review"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "20005",
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20005",
+      "key": "ACME-5",
+      "_markdown": {
+        "description": "## Context\n\nThe shared encryption package has a new key format in the 3.x line.\n\nGoal: move the API to 3.x without a data migration; keep the pinned 2.x line until the beta is proven.\n"
+      },
+      "fields": {
+        "summary": "Upgrade acme.Services.Encryption to the 3.x line",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "heading",
+              "attrs": {
+                "level": 2
+              },
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Context"
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "The shared encryption package has a new key format in the 3.x line."
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Goal: move the API to 3.x without a data migration; keep the pinned 2.x line until the beta is proven."
+                }
+              ]
+            }
+          ]
+        },
+        "issuetype": {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10001",
+          "id": "10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/story.png",
+          "name": "Story",
+          "subtask": false,
+          "hierarchyLevel": 0
+        },
+        "project": {
+          "self": "https://acme.atlassian.example/rest/api/3/project/10001",
+          "id": "10001",
+          "key": "ACME",
+          "name": "Acme Platform",
+          "projectTypeKey": "software",
+          "simplified": false
+        },
+        "status": {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        "statuscategorychangedate": "2026-03-09T09:00:00.000+0000",
+        "resolution": null,
+        "resolutiondate": null,
+        "priority": {
+          "self": "https://acme.atlassian.example/rest/api/3/priority/2",
+          "iconUrl": "https://acme.atlassian.example/images/icons/priority_high.svg",
+          "name": "High",
+          "id": "2"
+        },
+        "assignee": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+          "accountId": "acme-acct-0001",
+          "emailAddress": "ana.torres@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ana/48.png",
+            "24x24": "https://avatar.acme.example/ana/24.png"
+          },
+          "displayName": "Ana Torres",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "reporter": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "creator": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "labels": [
+          "security",
+          "dependency"
+        ],
+        "components": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/component/110110",
+            "id": "110110",
+            "name": "Api",
+            "description": "Api component"
+          }
+        ],
+        "fixVersions": [],
+        "versions": [],
+        "parent": {
+          "id": "20001",
+          "key": "ACME-1",
+          "self": "https://acme.atlassian.example/rest/api/3/issue/20001",
+          "fields": {
+            "summary": "Platform modernisation",
+            "status": {
+              "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+              "name": "In Progress",
+              "id": "10001",
+              "statusCategory": {
+                "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+                "id": 4,
+                "key": "indeterminate",
+                "colorName": "yellow",
+                "name": "In Progress"
+              }
+            },
+            "priority": {
+              "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+              "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+              "name": "Medium",
+              "id": "3"
+            },
+            "issuetype": {
+              "self": "https://acme.atlassian.example/rest/api/3/issuetype/10000",
+              "id": "10000",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/epic.png",
+              "name": "Epic",
+              "subtask": false,
+              "hierarchyLevel": 1
+            }
+          }
+        },
+        "subtasks": [
+          {
+            "id": "20006",
+            "key": "ACME-6",
+            "self": "https://acme.atlassian.example/rest/api/3/issue/20006",
+            "fields": {
+              "summary": "Inventory callers of the encryption service",
+              "status": {
+                "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+                "description": "",
+                "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+                "name": "Done",
+                "id": "10003",
+                "statusCategory": {
+                  "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+                  "id": 3,
+                  "key": "done",
+                  "colorName": "green",
+                  "name": "Done"
+                }
+              },
+              "priority": {
+                "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+                "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+                "name": "Medium",
+                "id": "3"
+              },
+              "issuetype": {
+                "self": "https://acme.atlassian.example/rest/api/3/issuetype/10004",
+                "id": "10004",
+                "description": "",
+                "iconUrl": "https://acme.atlassian.example/images/icons/sub-task.png",
+                "name": "Sub-task",
+                "subtask": true,
+                "hierarchyLevel": -1
+              }
+            }
+          },
+          {
+            "id": "20007",
+            "key": "ACME-7",
+            "self": "https://acme.atlassian.example/rest/api/3/issue/20007",
+            "fields": {
+              "summary": "Update unit tests for the new key format",
+              "status": {
+                "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+                "description": "",
+                "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+                "name": "In Progress",
+                "id": "10001",
+                "statusCategory": {
+                  "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+                  "id": 4,
+                  "key": "indeterminate",
+                  "colorName": "yellow",
+                  "name": "In Progress"
+                }
+              },
+              "priority": {
+                "self": "https://acme.atlassian.example/rest/api/3/priority/2",
+                "iconUrl": "https://acme.atlassian.example/images/icons/priority_high.svg",
+                "name": "High",
+                "id": "2"
+              },
+              "issuetype": {
+                "self": "https://acme.atlassian.example/rest/api/3/issuetype/10004",
+                "id": "10004",
+                "description": "",
+                "iconUrl": "https://acme.atlassian.example/images/icons/sub-task.png",
+                "name": "Sub-task",
+                "subtask": true,
+                "hierarchyLevel": -1
+              }
+            }
+          },
+          {
+            "id": "20010",
+            "key": "ACME-10",
+            "self": "https://acme.atlassian.example/rest/api/3/issue/20010",
+            "fields": {
+              "summary": "Fix audit log",
+              "status": {
+                "self": "https://acme.atlassian.example/rest/api/3/status/10000",
+                "description": "",
+                "iconUrl": "https://acme.atlassian.example/images/icons/status_new.png",
+                "name": "To Do",
+                "id": "10000",
+                "statusCategory": {
+                  "self": "https://acme.atlassian.example/rest/api/3/statuscategory/2",
+                  "id": 2,
+                  "key": "new",
+                  "colorName": "blue-gray",
+                  "name": "To Do"
+                }
+              },
+              "priority": {
+                "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+                "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+                "name": "Medium",
+                "id": "3"
+              },
+              "issuetype": {
+                "self": "https://acme.atlassian.example/rest/api/3/issuetype/10004",
+                "id": "10004",
+                "description": "",
+                "iconUrl": "https://acme.atlassian.example/images/icons/sub-task.png",
+                "name": "Sub-task",
+                "subtask": true,
+                "hierarchyLevel": -1
+              }
+            }
+          }
+        ],
+        "issuelinks": [
+          {
+            "id": "40001",
+            "type": {
+              "id": "10000",
+              "name": "Blocks",
+              "inward": "is blocked by",
+              "outward": "blocks",
+              "self": "https://acme.atlassian.example/rest/api/3/issueLinkType/10000"
+            },
+            "outwardIssue": {
+              "id": "20030",
+              "key": "WEB-3",
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20030",
+              "fields": {
+                "summary": "Move browser token handling to a server-side session",
+                "status": {
+                  "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+                  "description": "",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+                  "name": "Done",
+                  "id": "10003",
+                  "statusCategory": {
+                    "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+                    "id": 3,
+                    "key": "done",
+                    "colorName": "green",
+                    "name": "Done"
+                  }
+                },
+                "priority": {
+                  "self": "https://acme.atlassian.example/rest/api/3/priority/2",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/priority_high.svg",
+                  "name": "High",
+                  "id": "2"
+                },
+                "issuetype": {
+                  "self": "https://acme.atlassian.example/rest/api/3/issuetype/10001",
+                  "id": "10001",
+                  "description": "",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/story.png",
+                  "name": "Story",
+                  "subtask": false,
+                  "hierarchyLevel": 0
+                }
+              }
+            }
+          },
+          {
+            "id": "40002",
+            "type": {
+              "id": "10001",
+              "name": "Relates",
+              "inward": "relates to",
+              "outward": "relates to",
+              "self": "https://acme.atlassian.example/rest/api/3/issueLinkType/10001"
+            },
+            "outwardIssue": {
+              "id": "20012",
+              "key": "ACME-12",
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20012",
+              "fields": {
+                "summary": "Export files at rest",
+                "status": {
+                  "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+                  "description": "",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+                  "name": "Done",
+                  "id": "10003",
+                  "statusCategory": {
+                    "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+                    "id": 3,
+                    "key": "done",
+                    "colorName": "green",
+                    "name": "Done"
+                  }
+                },
+                "priority": {
+                  "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+                  "name": "Medium",
+                  "id": "3"
+                },
+                "issuetype": {
+                  "self": "https://acme.atlassian.example/rest/api/3/issuetype/10001",
+                  "id": "10001",
+                  "description": "",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/story.png",
+                  "name": "Story",
+                  "subtask": false,
+                  "hierarchyLevel": 0
+                }
+              }
+            }
+          },
+          {
+            "id": "40006",
+            "type": {
+              "id": "10001",
+              "name": "Relates",
+              "inward": "relates to",
+              "outward": "relates to",
+              "self": "https://acme.atlassian.example/rest/api/3/issueLinkType/10001"
+            },
+            "inwardIssue": {
+              "id": "20017",
+              "key": "WEB-20",
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20017",
+              "fields": {
+                "summary": "Rotate the storefront session signing key",
+                "status": {
+                  "self": "https://acme.atlassian.example/rest/api/3/status/10002",
+                  "description": "",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+                  "name": "In Review",
+                  "id": "10002",
+                  "statusCategory": {
+                    "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+                    "id": 4,
+                    "key": "indeterminate",
+                    "colorName": "yellow",
+                    "name": "In Progress"
+                  }
+                },
+                "priority": {
+                  "self": "https://acme.atlassian.example/rest/api/3/priority/2",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/priority_high.svg",
+                  "name": "High",
+                  "id": "2"
+                },
+                "issuetype": {
+                  "self": "https://acme.atlassian.example/rest/api/3/issuetype/10002",
+                  "id": "10002",
+                  "description": "",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/task.png",
+                  "name": "Task",
+                  "subtask": false,
+                  "hierarchyLevel": 0
+                }
+              }
+            }
+          }
+        ],
+        "attachment": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/attachment/100011",
+            "id": "100011",
+            "filename": "notes.txt",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-09T10:00:00.000+0000",
+            "size": 1204,
+            "mimeType": "text/plain",
+            "content": "https://acme.atlassian.example/rest/api/3/attachment/content/100011"
+          },
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/attachment/100012",
+            "id": "100012",
+            "filename": "diagram.png",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-09T11:00:00.000+0000",
+            "size": 30122,
+            "mimeType": "image/png",
+            "content": "https://acme.atlassian.example/rest/api/3/attachment/content/100012",
+            "thumbnail": "https://acme.atlassian.example/rest/api/3/attachment/thumbnail/100012"
+          }
+        ],
+        "customfield_10020": [
+          {
+            "id": 107,
+            "name": "ACME Sprint 7",
+            "state": "closed",
+            "boardId": 1,
+            "goal": "",
+            "startDate": "2026-05-25T09:00:00.000+0000",
+            "endDate": "2026-06-08T09:00:00.000+0000",
+            "completeDate": "2026-06-08T10:00:00.000+0000"
+          },
+          {
+            "id": 108,
+            "name": "ACME Sprint 8",
+            "state": "active",
+            "boardId": 1,
+            "goal": "",
+            "startDate": "2026-06-08T09:00:00.000+0000",
+            "endDate": "2026-06-22T09:00:00.000+0000"
+          }
+        ],
+        "customfield_10026": 8,
+        "comment": {
+          "startAt": 0,
+          "maxResults": 100,
+          "total": 6,
+          "comments": [
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20005/comment/70008",
+              "id": "70008",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Scoping the upgrade: the encryption package has a new key format in 3.x."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-09T13:48:00.000+0000",
+              "updated": "2026-03-09T13:48:00.000+0000",
+              "jsdPublic": true
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20005/comment/70009",
+              "id": "70009",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+                "accountId": "acme-acct-0004",
+                "emailAddress": "dara.novak@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/dara/48.png",
+                  "24x24": "https://avatar.acme.example/dara/24.png"
+                },
+                "displayName": "Dara Novak",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Inventory done, six call sites. Details in the sub-task."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+                "accountId": "acme-acct-0004",
+                "emailAddress": "dara.novak@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/dara/48.png",
+                  "24x24": "https://avatar.acme.example/dara/24.png"
+                },
+                "displayName": "Dara Novak",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-10T06:36:00.000+0000",
+              "updated": "2026-03-10T06:36:00.000+0000",
+              "jsdPublic": true
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20005/comment/70010",
+              "id": "70010",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Decision: keep acme.Services.Encryption pinned at 2.4.1 on main until the 3.x line is stable."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-10T23:24:00.000+0000",
+              "updated": "2026-03-10T23:24:00.000+0000",
+              "jsdPublic": true
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20005/comment/70011",
+              "id": "70011",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+                "accountId": "acme-acct-0002",
+                "emailAddress": "ben.okafor@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ben/48.png",
+                  "24x24": "https://avatar.acme.example/ben/24.png"
+                },
+                "displayName": "Ben Okafor",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Opened the draft pull request against acme-api, see the link on this ticket."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+                "accountId": "acme-acct-0002",
+                "emailAddress": "ben.okafor@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ben/48.png",
+                  "24x24": "https://avatar.acme.example/ben/24.png"
+                },
+                "displayName": "Ben Okafor",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-11T16:12:00.000+0000",
+              "updated": "2026-03-11T16:12:00.000+0000",
+              "jsdPublic": true
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20005/comment/70012",
+              "id": "70012",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0090",
+                "accountId": "acme-acct-0090",
+                "emailAddress": "ci-bot@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/bot/48.png",
+                  "24x24": "https://avatar.acme.example/bot/24.png"
+                },
+                "displayName": "acme-ci[bot]",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "app"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Build 1042 succeeded for branch feature/ACME-5-encryption-v3."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0090",
+                "accountId": "acme-acct-0090",
+                "emailAddress": "ci-bot@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/bot/48.png",
+                  "24x24": "https://avatar.acme.example/bot/24.png"
+                },
+                "displayName": "acme-ci[bot]",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "app"
+              },
+              "created": "2026-03-12T09:00:00.000+0000",
+              "updated": "2026-03-12T09:00:00.000+0000",
+              "jsdPublic": true
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20005/comment/70013",
+              "id": "70013",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Waiting on the vendor note about the key-rotation API."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-13T01:48:00.000+0000",
+              "updated": "2026-03-13T01:48:00.000+0000",
+              "jsdPublic": true
+            }
+          ]
+        },
+        "worklog": {
+          "startAt": 0,
+          "maxResults": 5000,
+          "total": 1,
+          "worklogs": [
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20005/worklog/150016",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "comment": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Worked on it."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-03-10T09:00:00.000+0000",
+              "updated": "2026-03-10T09:00:00.000+0000",
+              "started": "2026-03-10T08:00:00.000+0000",
+              "timeSpent": "2h",
+              "timeSpentSeconds": 7200,
+              "id": "150016",
+              "issueId": "20005"
+            }
+          ]
+        },
+        "watches": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-5/watchers",
+          "watchCount": 2,
+          "isWatching": false
+        },
+        "votes": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-5/votes",
+          "votes": 0,
+          "hasVoted": false
+        },
+        "progress": {
+          "progress": 0,
+          "total": 0
+        },
+        "aggregateprogress": {
+          "progress": 0,
+          "total": 0
+        },
+        "workratio": -1,
+        "timetracking": {},
+        "duedate": null,
+        "created": "2026-03-09T09:00:00.000+0000",
+        "updated": "2026-03-13T01:48:00.000+0000"
+      },
+      "changelog": {
+        "startAt": 0,
+        "maxResults": 4,
+        "total": 4,
+        "histories": [
+          {
+            "id": "30013",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-09T11:24:00.000+0000",
+            "items": [
+              {
+                "field": "assignee",
+                "fieldtype": "jira",
+                "fieldId": "assignee",
+                "from": null,
+                "fromString": null,
+                "to": "acme-acct-0001",
+                "toString": "Ana Torres"
+              }
+            ]
+          },
+          {
+            "id": "30014",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-09T13:48:00.000+0000",
+            "items": [
+              {
+                "field": "Story Points",
+                "fieldtype": "custom",
+                "fieldId": "customfield_10026",
+                "from": null,
+                "fromString": null,
+                "to": null,
+                "toString": "8"
+              }
+            ]
+          },
+          {
+            "id": "30015",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-09T16:12:00.000+0000",
+            "items": [
+              {
+                "field": "Sprint",
+                "fieldtype": "custom",
+                "fieldId": "customfield_10020",
+                "from": "",
+                "fromString": "",
+                "to": "107, 108",
+                "toString": "ACME Sprint 7, ACME Sprint 8"
+              }
+            ]
+          },
+          {
+            "id": "30016",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+              "accountId": "acme-acct-0001",
+              "emailAddress": "ana.torres@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ana/48.png",
+                "24x24": "https://avatar.acme.example/ana/24.png"
+              },
+              "displayName": "Ana Torres",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-10T09:00:00.000+0000",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "fieldId": "status",
+                "from": "10000",
+                "fromString": "To Do",
+                "to": "10001",
+                "toString": "In Progress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "20006",
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20006",
+      "key": "ACME-6",
+      "_markdown": {
+        "description": "List every class that calls the encryption wrapper and note the key format it expects.\n"
+      },
+      "fields": {
+        "summary": "Inventory callers of the encryption service",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "List every class that calls the encryption wrapper and note the key format it expects."
+                }
+              ]
+            }
+          ]
+        },
+        "issuetype": {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10004",
+          "id": "10004",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/sub-task.png",
+          "name": "Sub-task",
+          "subtask": true,
+          "hierarchyLevel": -1
+        },
+        "project": {
+          "self": "https://acme.atlassian.example/rest/api/3/project/10001",
+          "id": "10001",
+          "key": "ACME",
+          "name": "Acme Platform",
+          "projectTypeKey": "software",
+          "simplified": false
+        },
+        "status": {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+          "name": "Done",
+          "id": "10003",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+            "id": 3,
+            "key": "done",
+            "colorName": "green",
+            "name": "Done"
+          }
+        },
+        "statuscategorychangedate": "2026-03-14T09:00:00.000+0000",
+        "resolution": {
+          "self": "https://acme.atlassian.example/rest/api/3/resolution/10000",
+          "id": "10000",
+          "description": "Work has been completed.",
+          "name": "Done"
+        },
+        "resolutiondate": "2026-03-14T09:00:00.000+0000",
+        "priority": {
+          "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+          "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+          "name": "Medium",
+          "id": "3"
+        },
+        "assignee": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "reporter": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "creator": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "labels": [],
+        "components": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/component/110110",
+            "id": "110110",
+            "name": "Api",
+            "description": "Api component"
+          }
+        ],
+        "fixVersions": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/version/111011",
+            "id": "111011",
+            "description": "ACME release 2.0.0",
+            "name": "2.0.0",
+            "archived": false,
+            "released": true,
+            "releaseDate": "2026-04-10",
+            "startDate": "2026-03-14",
+            "projectId": 10001
+          }
+        ],
+        "versions": [],
+        "parent": {
+          "id": "20005",
+          "key": "ACME-5",
+          "self": "https://acme.atlassian.example/rest/api/3/issue/20005",
+          "fields": {
+            "summary": "Upgrade acme.Services.Encryption to the 3.x line",
+            "status": {
+              "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+              "name": "In Progress",
+              "id": "10001",
+              "statusCategory": {
+                "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+                "id": 4,
+                "key": "indeterminate",
+                "colorName": "yellow",
+                "name": "In Progress"
+              }
+            },
+            "priority": {
+              "self": "https://acme.atlassian.example/rest/api/3/priority/2",
+              "iconUrl": "https://acme.atlassian.example/images/icons/priority_high.svg",
+              "name": "High",
+              "id": "2"
+            },
+            "issuetype": {
+              "self": "https://acme.atlassian.example/rest/api/3/issuetype/10001",
+              "id": "10001",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/story.png",
+              "name": "Story",
+              "subtask": false,
+              "hierarchyLevel": 0
+            }
+          }
+        },
+        "subtasks": [],
+        "issuelinks": [],
+        "attachment": [],
+        "customfield_10020": null,
+        "customfield_10026": null,
+        "comment": {
+          "startAt": 0,
+          "maxResults": 100,
+          "total": 2,
+          "comments": [
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20006/comment/70014",
+              "id": "70014",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+                "accountId": "acme-acct-0002",
+                "emailAddress": "ben.okafor@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ben/48.png",
+                  "24x24": "https://avatar.acme.example/ben/24.png"
+                },
+                "displayName": "Ben Okafor",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Verified on the test environment."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+                "accountId": "acme-acct-0002",
+                "emailAddress": "ben.okafor@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ben/48.png",
+                  "24x24": "https://avatar.acme.example/ben/24.png"
+                },
+                "displayName": "Ben Okafor",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-10T13:48:00.000+0000",
+              "updated": "2026-03-10T13:48:00.000+0000",
+              "jsdPublic": true
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20006/comment/70015",
+              "id": "70015",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+                "accountId": "acme-acct-0004",
+                "emailAddress": "dara.novak@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/dara/48.png",
+                  "24x24": "https://avatar.acme.example/dara/24.png"
+                },
+                "displayName": "Dara Novak",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Verified on the test environment."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+                "accountId": "acme-acct-0004",
+                "emailAddress": "dara.novak@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/dara/48.png",
+                  "24x24": "https://avatar.acme.example/dara/24.png"
+                },
+                "displayName": "Dara Novak",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-11T06:36:00.000+0000",
+              "updated": "2026-03-11T06:36:00.000+0000",
+              "jsdPublic": true
+            }
+          ]
+        },
+        "worklog": {
+          "startAt": 0,
+          "maxResults": 5000,
+          "total": 2,
+          "worklogs": [
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20006/worklog/150019",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+                "accountId": "acme-acct-0004",
+                "emailAddress": "dara.novak@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/dara/48.png",
+                  "24x24": "https://avatar.acme.example/dara/24.png"
+                },
+                "displayName": "Dara Novak",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+                "accountId": "acme-acct-0004",
+                "emailAddress": "dara.novak@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/dara/48.png",
+                  "24x24": "https://avatar.acme.example/dara/24.png"
+                },
+                "displayName": "Dara Novak",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "comment": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Worked on it."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-03-11T09:00:00.000+0000",
+              "updated": "2026-03-11T09:00:00.000+0000",
+              "started": "2026-03-11T08:00:00.000+0000",
+              "timeSpent": "2h",
+              "timeSpentSeconds": 7200,
+              "id": "150019",
+              "issueId": "20006"
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20006/worklog/150020",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+                "accountId": "acme-acct-0004",
+                "emailAddress": "dara.novak@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/dara/48.png",
+                  "24x24": "https://avatar.acme.example/dara/24.png"
+                },
+                "displayName": "Dara Novak",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+                "accountId": "acme-acct-0004",
+                "emailAddress": "dara.novak@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/dara/48.png",
+                  "24x24": "https://avatar.acme.example/dara/24.png"
+                },
+                "displayName": "Dara Novak",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "comment": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Worked on it."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-03-12T09:00:00.000+0000",
+              "updated": "2026-03-12T09:00:00.000+0000",
+              "started": "2026-03-12T08:00:00.000+0000",
+              "timeSpent": "3h",
+              "timeSpentSeconds": 10800,
+              "id": "150020",
+              "issueId": "20006"
+            }
+          ]
+        },
+        "watches": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-6/watchers",
+          "watchCount": 3,
+          "isWatching": false
+        },
+        "votes": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-6/votes",
+          "votes": 0,
+          "hasVoted": false
+        },
+        "progress": {
+          "progress": 0,
+          "total": 0
+        },
+        "aggregateprogress": {
+          "progress": 0,
+          "total": 0
+        },
+        "workratio": -1,
+        "timetracking": {},
+        "duedate": null,
+        "created": "2026-03-10T09:00:00.000+0000",
+        "updated": "2026-03-14T09:00:00.000+0000"
+      },
+      "changelog": {
+        "startAt": 0,
+        "maxResults": 4,
+        "total": 4,
+        "histories": [
+          {
+            "id": "30017",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+              "accountId": "acme-acct-0004",
+              "emailAddress": "dara.novak@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/dara/48.png",
+                "24x24": "https://avatar.acme.example/dara/24.png"
+              },
+              "displayName": "Dara Novak",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-10T11:24:00.000+0000",
+            "items": [
+              {
+                "field": "assignee",
+                "fieldtype": "jira",
+                "fieldId": "assignee",
+                "from": null,
+                "fromString": null,
+                "to": "acme-acct-0004",
+                "toString": "Dara Novak"
+              }
+            ]
+          },
+          {
+            "id": "30018",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+              "accountId": "acme-acct-0004",
+              "emailAddress": "dara.novak@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/dara/48.png",
+                "24x24": "https://avatar.acme.example/dara/24.png"
+              },
+              "displayName": "Dara Novak",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-11T09:00:00.000+0000",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "fieldId": "status",
+                "from": "10000",
+                "fromString": "To Do",
+                "to": "10001",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "id": "30019",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+              "accountId": "acme-acct-0004",
+              "emailAddress": "dara.novak@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/dara/48.png",
+                "24x24": "https://avatar.acme.example/dara/24.png"
+              },
+              "displayName": "Dara Novak",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-12T21:00:00.000+0000",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "fieldId": "status",
+                "from": "10001",
+                "fromString": "In Progress",
+                "to": "10002",
+                "toString": "In Review"
+              }
+            ]
+          },
+          {
+            "id": "30020",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+              "accountId": "acme-acct-0004",
+              "emailAddress": "dara.novak@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/dara/48.png",
+                "24x24": "https://avatar.acme.example/dara/24.png"
+              },
+              "displayName": "Dara Novak",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-14T09:00:00.000+0000",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "fieldId": "status",
+                "from": "10002",
+                "fromString": "In Review",
+                "to": "10003",
+                "toString": "Done"
+              },
+              {
+                "field": "resolution",
+                "fieldtype": "jira",
+                "fieldId": "resolution",
+                "from": null,
+                "fromString": null,
+                "to": "10000",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "20007",
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20007",
+      "key": "ACME-7",
+      "_markdown": {
+        "description": "Cover the dual-write path with tests.\n"
+      },
+      "fields": {
+        "summary": "Update unit tests for the new key format",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Cover the dual-write path with tests."
+                }
+              ]
+            }
+          ]
+        },
+        "issuetype": {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10004",
+          "id": "10004",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/sub-task.png",
+          "name": "Sub-task",
+          "subtask": true,
+          "hierarchyLevel": -1
+        },
+        "project": {
+          "self": "https://acme.atlassian.example/rest/api/3/project/10001",
+          "id": "10001",
+          "key": "ACME",
+          "name": "Acme Platform",
+          "projectTypeKey": "software",
+          "simplified": false
+        },
+        "status": {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        "statuscategorychangedate": "2026-03-11T09:00:00.000+0000",
+        "resolution": null,
+        "resolutiondate": null,
+        "priority": {
+          "self": "https://acme.atlassian.example/rest/api/3/priority/2",
+          "iconUrl": "https://acme.atlassian.example/images/icons/priority_high.svg",
+          "name": "High",
+          "id": "2"
+        },
+        "assignee": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "reporter": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+          "accountId": "acme-acct-0003",
+          "emailAddress": "chen.wei@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/chen/48.png",
+            "24x24": "https://avatar.acme.example/chen/24.png"
+          },
+          "displayName": "Chen Wei",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "creator": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+          "accountId": "acme-acct-0003",
+          "emailAddress": "chen.wei@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/chen/48.png",
+            "24x24": "https://avatar.acme.example/chen/24.png"
+          },
+          "displayName": "Chen Wei",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "labels": [],
+        "components": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/component/110110",
+            "id": "110110",
+            "name": "Api",
+            "description": "Api component"
+          }
+        ],
+        "fixVersions": [],
+        "versions": [],
+        "parent": {
+          "id": "20005",
+          "key": "ACME-5",
+          "self": "https://acme.atlassian.example/rest/api/3/issue/20005",
+          "fields": {
+            "summary": "Upgrade acme.Services.Encryption to the 3.x line",
+            "status": {
+              "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+              "name": "In Progress",
+              "id": "10001",
+              "statusCategory": {
+                "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+                "id": 4,
+                "key": "indeterminate",
+                "colorName": "yellow",
+                "name": "In Progress"
+              }
+            },
+            "priority": {
+              "self": "https://acme.atlassian.example/rest/api/3/priority/2",
+              "iconUrl": "https://acme.atlassian.example/images/icons/priority_high.svg",
+              "name": "High",
+              "id": "2"
+            },
+            "issuetype": {
+              "self": "https://acme.atlassian.example/rest/api/3/issuetype/10001",
+              "id": "10001",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/story.png",
+              "name": "Story",
+              "subtask": false,
+              "hierarchyLevel": 0
+            }
+          }
+        },
+        "subtasks": [],
+        "issuelinks": [],
+        "attachment": [],
+        "customfield_10020": null,
+        "customfield_10026": null,
+        "comment": {
+          "startAt": 0,
+          "maxResults": 100,
+          "total": 1,
+          "comments": [
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20007/comment/70016",
+              "id": "70016",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+                "accountId": "acme-acct-0002",
+                "emailAddress": "ben.okafor@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ben/48.png",
+                  "24x24": "https://avatar.acme.example/ben/24.png"
+                },
+                "displayName": "Ben Okafor",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Picked this up, starting tomorrow."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+                "accountId": "acme-acct-0002",
+                "emailAddress": "ben.okafor@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ben/48.png",
+                  "24x24": "https://avatar.acme.example/ben/24.png"
+                },
+                "displayName": "Ben Okafor",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-11T13:48:00.000+0000",
+              "updated": "2026-03-11T13:48:00.000+0000",
+              "jsdPublic": true
+            }
+          ]
+        },
+        "worklog": {
+          "startAt": 0,
+          "maxResults": 20,
+          "total": 0,
+          "worklogs": []
+        },
+        "watches": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-7/watchers",
+          "watchCount": 4,
+          "isWatching": false
+        },
+        "votes": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-7/votes",
+          "votes": 0,
+          "hasVoted": false
+        },
+        "progress": {
+          "progress": 0,
+          "total": 0
+        },
+        "aggregateprogress": {
+          "progress": 0,
+          "total": 0
+        },
+        "workratio": -1,
+        "timetracking": {},
+        "duedate": null,
+        "created": "2026-03-11T09:00:00.000+0000",
+        "updated": "2026-03-12T09:00:00.000+0000"
+      },
+      "changelog": {
+        "startAt": 0,
+        "maxResults": 2,
+        "total": 2,
+        "histories": [
+          {
+            "id": "30021",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+              "accountId": "acme-acct-0003",
+              "emailAddress": "chen.wei@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/chen/48.png",
+                "24x24": "https://avatar.acme.example/chen/24.png"
+              },
+              "displayName": "Chen Wei",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-11T11:24:00.000+0000",
+            "items": [
+              {
+                "field": "assignee",
+                "fieldtype": "jira",
+                "fieldId": "assignee",
+                "from": null,
+                "fromString": null,
+                "to": "acme-acct-0002",
+                "toString": "Ben Okafor"
+              }
+            ]
+          },
+          {
+            "id": "30022",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-12T09:00:00.000+0000",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "fieldId": "status",
+                "from": "10000",
+                "fromString": "To Do",
+                "to": "10001",
+                "toString": "In Progress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "20008",
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20008",
+      "key": "ACME-8",
+      "_markdown": {
+        "description": "Tune order sync.\n\nAcceptance: behaviour verified on the test environment (ACME-8).\n"
+      },
+      "fields": {
+        "summary": "Tune order sync",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Tune order sync."
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Acceptance: behaviour verified on the test environment (ACME-8)."
+                }
+              ]
+            }
+          ]
+        },
+        "issuetype": {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10003",
+          "id": "10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/bug.png",
+          "name": "Bug",
+          "subtask": false,
+          "hierarchyLevel": 0
+        },
+        "project": {
+          "self": "https://acme.atlassian.example/rest/api/3/project/10001",
+          "id": "10001",
+          "key": "ACME",
+          "name": "Acme Platform",
+          "projectTypeKey": "software",
+          "simplified": false
+        },
+        "status": {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+          "name": "In Progress",
+          "id": "10001",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+            "id": 4,
+            "key": "indeterminate",
+            "colorName": "yellow",
+            "name": "In Progress"
+          }
+        },
+        "statuscategorychangedate": "2026-03-12T09:00:00.000+0000",
+        "resolution": null,
+        "resolutiondate": null,
+        "priority": {
+          "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+          "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+          "name": "Medium",
+          "id": "3"
+        },
+        "assignee": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "reporter": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "creator": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "labels": [
+          "tech-debt"
+        ],
+        "components": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/component/110112",
+            "id": "110112",
+            "name": "Docs",
+            "description": "Docs component"
+          }
+        ],
+        "fixVersions": [],
+        "versions": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/version/111010",
+            "id": "111010",
+            "description": "ACME release 1.0.0",
+            "name": "1.0.0",
+            "archived": false,
+            "released": true,
+            "releaseDate": "2026-03-13",
+            "startDate": "2026-03-02",
+            "projectId": 10001
+          }
+        ],
+        "parent": {
+          "id": "20002",
+          "key": "ACME-2",
+          "self": "https://acme.atlassian.example/rest/api/3/issue/20002",
+          "fields": {
+            "summary": "Customer notifications",
+            "status": {
+              "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+              "name": "In Progress",
+              "id": "10001",
+              "statusCategory": {
+                "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+                "id": 4,
+                "key": "indeterminate",
+                "colorName": "yellow",
+                "name": "In Progress"
+              }
+            },
+            "priority": {
+              "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+              "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+              "name": "Medium",
+              "id": "3"
+            },
+            "issuetype": {
+              "self": "https://acme.atlassian.example/rest/api/3/issuetype/10000",
+              "id": "10000",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/epic.png",
+              "name": "Epic",
+              "subtask": false,
+              "hierarchyLevel": 1
+            }
+          }
+        },
+        "subtasks": [],
+        "issuelinks": [
+          {
+            "id": "40010",
+            "type": {
+              "id": "10000",
+              "name": "Blocks",
+              "inward": "is blocked by",
+              "outward": "blocks",
+              "self": "https://acme.atlassian.example/rest/api/3/issueLinkType/10000"
+            },
+            "inwardIssue": {
+              "id": "20003",
+              "key": "ACME-3",
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20003",
+              "fields": {
+                "summary": "Refactor login redirect",
+                "status": {
+                  "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+                  "description": "",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+                  "name": "In Progress",
+                  "id": "10001",
+                  "statusCategory": {
+                    "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+                    "id": 4,
+                    "key": "indeterminate",
+                    "colorName": "yellow",
+                    "name": "In Progress"
+                  }
+                },
+                "priority": {
+                  "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+                  "name": "Medium",
+                  "id": "3"
+                },
+                "issuetype": {
+                  "self": "https://acme.atlassian.example/rest/api/3/issuetype/10002",
+                  "id": "10002",
+                  "description": "",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/task.png",
+                  "name": "Task",
+                  "subtask": false,
+                  "hierarchyLevel": 0
+                }
+              }
+            }
+          }
+        ],
+        "attachment": [],
+        "customfield_10020": [
+          {
+            "id": 107,
+            "name": "ACME Sprint 7",
+            "state": "closed",
+            "boardId": 1,
+            "goal": "",
+            "startDate": "2026-05-25T09:00:00.000+0000",
+            "endDate": "2026-06-08T09:00:00.000+0000",
+            "completeDate": "2026-06-08T10:00:00.000+0000"
+          },
+          {
+            "id": 108,
+            "name": "ACME Sprint 8",
+            "state": "active",
+            "boardId": 1,
+            "goal": "",
+            "startDate": "2026-06-08T09:00:00.000+0000",
+            "endDate": "2026-06-22T09:00:00.000+0000"
+          }
+        ],
+        "customfield_10026": 8,
+        "comment": {
+          "startAt": 0,
+          "maxResults": 100,
+          "total": 3,
+          "comments": [
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20008/comment/70017",
+              "id": "70017",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+                "accountId": "acme-acct-0003",
+                "emailAddress": "chen.wei@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/chen/48.png",
+                  "24x24": "https://avatar.acme.example/chen/24.png"
+                },
+                "displayName": "Chen Wei",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Linked the pull request."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0003",
+                "accountId": "acme-acct-0003",
+                "emailAddress": "chen.wei@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/chen/48.png",
+                  "24x24": "https://avatar.acme.example/chen/24.png"
+                },
+                "displayName": "Chen Wei",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-12T13:48:00.000+0000",
+              "updated": "2026-03-12T13:48:00.000+0000",
+              "jsdPublic": true
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20008/comment/70018",
+              "id": "70018",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Blocked on review, pinging the owner."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-13T06:36:00.000+0000",
+              "updated": "2026-03-13T06:36:00.000+0000",
+              "jsdPublic": true
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20008/comment/70019",
+              "id": "70019",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Estimate updated after the call."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-13T23:24:00.000+0000",
+              "updated": "2026-03-13T23:24:00.000+0000",
+              "jsdPublic": true
+            }
+          ]
+        },
+        "worklog": {
+          "startAt": 0,
+          "maxResults": 20,
+          "total": 0,
+          "worklogs": []
+        },
+        "watches": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-8/watchers",
+          "watchCount": 1,
+          "isWatching": false
+        },
+        "votes": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-8/votes",
+          "votes": 0,
+          "hasVoted": false
+        },
+        "progress": {
+          "progress": 0,
+          "total": 0
+        },
+        "aggregateprogress": {
+          "progress": 0,
+          "total": 0
+        },
+        "workratio": -1,
+        "timetracking": {},
+        "duedate": null,
+        "created": "2026-03-12T09:00:00.000+0000",
+        "updated": "2026-03-13T23:24:00.000+0000"
+      },
+      "changelog": {
+        "startAt": 0,
+        "maxResults": 4,
+        "total": 4,
+        "histories": [
+          {
+            "id": "30023",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-12T11:24:00.000+0000",
+            "items": [
+              {
+                "field": "assignee",
+                "fieldtype": "jira",
+                "fieldId": "assignee",
+                "from": null,
+                "fromString": null,
+                "to": "acme-acct-0005",
+                "toString": "Eli Brandt"
+              }
+            ]
+          },
+          {
+            "id": "30024",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-12T13:48:00.000+0000",
+            "items": [
+              {
+                "field": "Story Points",
+                "fieldtype": "custom",
+                "fieldId": "customfield_10026",
+                "from": null,
+                "fromString": null,
+                "to": null,
+                "toString": "8"
+              }
+            ]
+          },
+          {
+            "id": "30025",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-12T16:12:00.000+0000",
+            "items": [
+              {
+                "field": "Sprint",
+                "fieldtype": "custom",
+                "fieldId": "customfield_10020",
+                "from": "",
+                "fromString": "",
+                "to": "107, 108",
+                "toString": "ACME Sprint 7, ACME Sprint 8"
+              }
+            ]
+          },
+          {
+            "id": "30026",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+              "accountId": "acme-acct-0005",
+              "emailAddress": "eli.brandt@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/eli/48.png",
+                "24x24": "https://avatar.acme.example/eli/24.png"
+              },
+              "displayName": "Eli Brandt",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-13T09:00:00.000+0000",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "fieldId": "status",
+                "from": "10000",
+                "fromString": "To Do",
+                "to": "10001",
+                "toString": "In Progress"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "20009",
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20009",
+      "key": "ACME-9",
+      "_markdown": {
+        "description": "A truncated payload makes the API answer 500 instead of 422.\n"
+      },
+      "fields": {
+        "summary": "Decrypt errors return 500 on malformed payload",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "A truncated payload makes the API answer 500 instead of 422."
+                }
+              ]
+            }
+          ]
+        },
+        "issuetype": {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10003",
+          "id": "10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/bug.png",
+          "name": "Bug",
+          "subtask": false,
+          "hierarchyLevel": 0
+        },
+        "project": {
+          "self": "https://acme.atlassian.example/rest/api/3/project/10001",
+          "id": "10001",
+          "key": "ACME",
+          "name": "Acme Platform",
+          "projectTypeKey": "software",
+          "simplified": false
+        },
+        "status": {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+          "name": "Done",
+          "id": "10003",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+            "id": 3,
+            "key": "done",
+            "colorName": "green",
+            "name": "Done"
+          }
+        },
+        "statuscategorychangedate": "2026-03-18T09:00:00.000+0000",
+        "resolution": {
+          "self": "https://acme.atlassian.example/rest/api/3/resolution/10000",
+          "id": "10000",
+          "description": "Work has been completed.",
+          "name": "Done"
+        },
+        "resolutiondate": "2026-03-18T09:00:00.000+0000",
+        "priority": {
+          "self": "https://acme.atlassian.example/rest/api/3/priority/2",
+          "iconUrl": "https://acme.atlassian.example/images/icons/priority_high.svg",
+          "name": "High",
+          "id": "2"
+        },
+        "assignee": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "reporter": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "creator": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+          "accountId": "acme-acct-0005",
+          "emailAddress": "eli.brandt@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/eli/48.png",
+            "24x24": "https://avatar.acme.example/eli/24.png"
+          },
+          "displayName": "Eli Brandt",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "labels": [],
+        "components": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/component/110110",
+            "id": "110110",
+            "name": "Api",
+            "description": "Api component"
+          }
+        ],
+        "fixVersions": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/version/111011",
+            "id": "111011",
+            "description": "ACME release 2.0.0",
+            "name": "2.0.0",
+            "archived": false,
+            "released": true,
+            "releaseDate": "2026-04-10",
+            "startDate": "2026-03-14",
+            "projectId": 10001
+          }
+        ],
+        "versions": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/version/111010",
+            "id": "111010",
+            "description": "ACME release 1.0.0",
+            "name": "1.0.0",
+            "archived": false,
+            "released": true,
+            "releaseDate": "2026-03-13",
+            "startDate": "2026-03-02",
+            "projectId": 10001
+          }
+        ],
+        "parent": {
+          "id": "20001",
+          "key": "ACME-1",
+          "self": "https://acme.atlassian.example/rest/api/3/issue/20001",
+          "fields": {
+            "summary": "Platform modernisation",
+            "status": {
+              "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+              "name": "In Progress",
+              "id": "10001",
+              "statusCategory": {
+                "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+                "id": 4,
+                "key": "indeterminate",
+                "colorName": "yellow",
+                "name": "In Progress"
+              }
+            },
+            "priority": {
+              "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+              "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+              "name": "Medium",
+              "id": "3"
+            },
+            "issuetype": {
+              "self": "https://acme.atlassian.example/rest/api/3/issuetype/10000",
+              "id": "10000",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/epic.png",
+              "name": "Epic",
+              "subtask": false,
+              "hierarchyLevel": 1
+            }
+          }
+        },
+        "subtasks": [],
+        "issuelinks": [
+          {
+            "id": "40003",
+            "type": {
+              "id": "10002",
+              "name": "Duplicate",
+              "inward": "is duplicated by",
+              "outward": "duplicates",
+              "self": "https://acme.atlassian.example/rest/api/3/issueLinkType/10002"
+            },
+            "inwardIssue": {
+              "id": "20039",
+              "key": "ACME-34",
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20039",
+              "fields": {
+                "summary": "Add invoice export",
+                "status": {
+                  "self": "https://acme.atlassian.example/rest/api/3/status/10003",
+                  "description": "",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/status_done.png",
+                  "name": "Done",
+                  "id": "10003",
+                  "statusCategory": {
+                    "self": "https://acme.atlassian.example/rest/api/3/statuscategory/3",
+                    "id": 3,
+                    "key": "done",
+                    "colorName": "green",
+                    "name": "Done"
+                  }
+                },
+                "priority": {
+                  "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+                  "name": "Medium",
+                  "id": "3"
+                },
+                "issuetype": {
+                  "self": "https://acme.atlassian.example/rest/api/3/issuetype/10001",
+                  "id": "10001",
+                  "description": "",
+                  "iconUrl": "https://acme.atlassian.example/images/icons/story.png",
+                  "name": "Story",
+                  "subtask": false,
+                  "hierarchyLevel": 0
+                }
+              }
+            }
+          }
+        ],
+        "attachment": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/attachment/100019",
+            "id": "100019",
+            "filename": "trace.txt",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+              "accountId": "acme-acct-0005",
+              "emailAddress": "eli.brandt@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/eli/48.png",
+                "24x24": "https://avatar.acme.example/eli/24.png"
+              },
+              "displayName": "Eli Brandt",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-14T10:00:00.000+0000",
+            "size": 2310,
+            "mimeType": "text/plain",
+            "content": "https://acme.atlassian.example/rest/api/3/attachment/content/100019"
+          },
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/attachment/100020",
+            "id": "100020",
+            "filename": "failure.png",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+              "accountId": "acme-acct-0005",
+              "emailAddress": "eli.brandt@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/eli/48.png",
+                "24x24": "https://avatar.acme.example/eli/24.png"
+              },
+              "displayName": "Eli Brandt",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-14T11:00:00.000+0000",
+            "size": 20311,
+            "mimeType": "image/png",
+            "content": "https://acme.atlassian.example/rest/api/3/attachment/content/100020",
+            "thumbnail": "https://acme.atlassian.example/rest/api/3/attachment/thumbnail/100020"
+          }
+        ],
+        "customfield_10020": [
+          {
+            "id": 101,
+            "name": "ACME Sprint 1",
+            "state": "closed",
+            "boardId": 1,
+            "goal": "",
+            "startDate": "2026-03-02T09:00:00.000+0000",
+            "endDate": "2026-03-16T09:00:00.000+0000",
+            "completeDate": "2026-03-16T10:00:00.000+0000"
+          },
+          {
+            "id": 102,
+            "name": "ACME Sprint 2",
+            "state": "closed",
+            "boardId": 1,
+            "goal": "",
+            "startDate": "2026-03-16T09:00:00.000+0000",
+            "endDate": "2026-03-30T09:00:00.000+0000",
+            "completeDate": "2026-03-30T10:00:00.000+0000"
+          }
+        ],
+        "customfield_10026": 2,
+        "comment": {
+          "startAt": 0,
+          "maxResults": 100,
+          "total": 3,
+          "comments": [
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20009/comment/70020",
+              "id": "70020",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+                "accountId": "acme-acct-0002",
+                "emailAddress": "ben.okafor@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ben/48.png",
+                  "24x24": "https://avatar.acme.example/ben/24.png"
+                },
+                "displayName": "Ben Okafor",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Reproduced with a truncated payload."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+                "accountId": "acme-acct-0002",
+                "emailAddress": "ben.okafor@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ben/48.png",
+                  "24x24": "https://avatar.acme.example/ben/24.png"
+                },
+                "displayName": "Ben Okafor",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-14T13:48:00.000+0000",
+              "updated": "2026-03-14T13:48:00.000+0000",
+              "jsdPublic": true
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20009/comment/70021",
+              "id": "70021",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Root cause is in the Encryption wrapper: decrypt errors are not mapped."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0001",
+                "accountId": "acme-acct-0001",
+                "emailAddress": "ana.torres@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ana/48.png",
+                  "24x24": "https://avatar.acme.example/ana/24.png"
+                },
+                "displayName": "Ana Torres",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-15T06:36:00.000+0000",
+              "updated": "2026-03-15T06:36:00.000+0000",
+              "jsdPublic": true
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20009/comment/70022",
+              "id": "70022",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+                "accountId": "acme-acct-0002",
+                "emailAddress": "ben.okafor@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ben/48.png",
+                  "24x24": "https://avatar.acme.example/ben/24.png"
+                },
+                "displayName": "Ben Okafor",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Fix merged, closing after verification."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+                "accountId": "acme-acct-0002",
+                "emailAddress": "ben.okafor@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ben/48.png",
+                  "24x24": "https://avatar.acme.example/ben/24.png"
+                },
+                "displayName": "Ben Okafor",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "created": "2026-03-15T23:24:00.000+0000",
+              "updated": "2026-03-15T23:24:00.000+0000",
+              "jsdPublic": true
+            }
+          ]
+        },
+        "worklog": {
+          "startAt": 0,
+          "maxResults": 5000,
+          "total": 2,
+          "worklogs": [
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20009/worklog/150028",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+                "accountId": "acme-acct-0002",
+                "emailAddress": "ben.okafor@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ben/48.png",
+                  "24x24": "https://avatar.acme.example/ben/24.png"
+                },
+                "displayName": "Ben Okafor",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+                "accountId": "acme-acct-0002",
+                "emailAddress": "ben.okafor@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ben/48.png",
+                  "24x24": "https://avatar.acme.example/ben/24.png"
+                },
+                "displayName": "Ben Okafor",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "comment": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Worked on it."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-03-15T09:00:00.000+0000",
+              "updated": "2026-03-15T09:00:00.000+0000",
+              "started": "2026-03-15T08:00:00.000+0000",
+              "timeSpent": "2h",
+              "timeSpentSeconds": 7200,
+              "id": "150028",
+              "issueId": "20009"
+            },
+            {
+              "self": "https://acme.atlassian.example/rest/api/3/issue/20009/worklog/150029",
+              "author": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+                "accountId": "acme-acct-0002",
+                "emailAddress": "ben.okafor@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ben/48.png",
+                  "24x24": "https://avatar.acme.example/ben/24.png"
+                },
+                "displayName": "Ben Okafor",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "updateAuthor": {
+                "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+                "accountId": "acme-acct-0002",
+                "emailAddress": "ben.okafor@acme.example",
+                "avatarUrls": {
+                  "48x48": "https://avatar.acme.example/ben/48.png",
+                  "24x24": "https://avatar.acme.example/ben/24.png"
+                },
+                "displayName": "Ben Okafor",
+                "active": true,
+                "timeZone": "America/New_York",
+                "accountType": "atlassian"
+              },
+              "comment": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "content": [
+                      {
+                        "type": "text",
+                        "text": "Worked on it."
+                      }
+                    ]
+                  }
+                ]
+              },
+              "created": "2026-03-16T09:00:00.000+0000",
+              "updated": "2026-03-16T09:00:00.000+0000",
+              "started": "2026-03-16T08:00:00.000+0000",
+              "timeSpent": "3h",
+              "timeSpentSeconds": 10800,
+              "id": "150029",
+              "issueId": "20009"
+            }
+          ]
+        },
+        "watches": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-9/watchers",
+          "watchCount": 2,
+          "isWatching": false
+        },
+        "votes": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-9/votes",
+          "votes": 0,
+          "hasVoted": false
+        },
+        "progress": {
+          "progress": 0,
+          "total": 0
+        },
+        "aggregateprogress": {
+          "progress": 0,
+          "total": 0
+        },
+        "workratio": -1,
+        "timetracking": {},
+        "duedate": null,
+        "created": "2026-03-14T09:00:00.000+0000",
+        "updated": "2026-03-18T09:00:00.000+0000"
+      },
+      "changelog": {
+        "startAt": 0,
+        "maxResults": 6,
+        "total": 6,
+        "histories": [
+          {
+            "id": "30027",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+              "accountId": "acme-acct-0005",
+              "emailAddress": "eli.brandt@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/eli/48.png",
+                "24x24": "https://avatar.acme.example/eli/24.png"
+              },
+              "displayName": "Eli Brandt",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-14T11:24:00.000+0000",
+            "items": [
+              {
+                "field": "assignee",
+                "fieldtype": "jira",
+                "fieldId": "assignee",
+                "from": null,
+                "fromString": null,
+                "to": "acme-acct-0002",
+                "toString": "Ben Okafor"
+              }
+            ]
+          },
+          {
+            "id": "30028",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+              "accountId": "acme-acct-0005",
+              "emailAddress": "eli.brandt@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/eli/48.png",
+                "24x24": "https://avatar.acme.example/eli/24.png"
+              },
+              "displayName": "Eli Brandt",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-14T13:48:00.000+0000",
+            "items": [
+              {
+                "field": "Story Points",
+                "fieldtype": "custom",
+                "fieldId": "customfield_10026",
+                "from": null,
+                "fromString": null,
+                "to": null,
+                "toString": "2"
+              }
+            ]
+          },
+          {
+            "id": "30029",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0005",
+              "accountId": "acme-acct-0005",
+              "emailAddress": "eli.brandt@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/eli/48.png",
+                "24x24": "https://avatar.acme.example/eli/24.png"
+              },
+              "displayName": "Eli Brandt",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-14T16:12:00.000+0000",
+            "items": [
+              {
+                "field": "Sprint",
+                "fieldtype": "custom",
+                "fieldId": "customfield_10020",
+                "from": "",
+                "fromString": "",
+                "to": "101, 102",
+                "toString": "ACME Sprint 1, ACME Sprint 2"
+              }
+            ]
+          },
+          {
+            "id": "30030",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-15T09:00:00.000+0000",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "fieldId": "status",
+                "from": "10000",
+                "fromString": "To Do",
+                "to": "10001",
+                "toString": "In Progress"
+              }
+            ]
+          },
+          {
+            "id": "30031",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-16T21:00:00.000+0000",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "fieldId": "status",
+                "from": "10001",
+                "fromString": "In Progress",
+                "to": "10002",
+                "toString": "In Review"
+              }
+            ]
+          },
+          {
+            "id": "30032",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+              "accountId": "acme-acct-0002",
+              "emailAddress": "ben.okafor@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/ben/48.png",
+                "24x24": "https://avatar.acme.example/ben/24.png"
+              },
+              "displayName": "Ben Okafor",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-18T09:00:00.000+0000",
+            "items": [
+              {
+                "field": "status",
+                "fieldtype": "jira",
+                "fieldId": "status",
+                "from": "10002",
+                "fromString": "In Review",
+                "to": "10003",
+                "toString": "Done"
+              },
+              {
+                "field": "resolution",
+                "fieldtype": "jira",
+                "fieldId": "resolution",
+                "from": null,
+                "fromString": null,
+                "to": "10000",
+                "toString": "Done"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+      "id": "20010",
+      "self": "https://acme.atlassian.example/rest/api/3/issue/20010",
+      "key": "ACME-10",
+      "_markdown": {
+        "description": "Fix audit log.\n\nAcceptance: behaviour verified on the test environment (ACME-10).\n"
+      },
+      "fields": {
+        "summary": "Fix audit log",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Fix audit log."
+                }
+              ]
+            },
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Acceptance: behaviour verified on the test environment (ACME-10)."
+                }
+              ]
+            }
+          ]
+        },
+        "issuetype": {
+          "self": "https://acme.atlassian.example/rest/api/3/issuetype/10004",
+          "id": "10004",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/sub-task.png",
+          "name": "Sub-task",
+          "subtask": true,
+          "hierarchyLevel": -1
+        },
+        "project": {
+          "self": "https://acme.atlassian.example/rest/api/3/project/10001",
+          "id": "10001",
+          "key": "ACME",
+          "name": "Acme Platform",
+          "projectTypeKey": "software",
+          "simplified": false
+        },
+        "status": {
+          "self": "https://acme.atlassian.example/rest/api/3/status/10000",
+          "description": "",
+          "iconUrl": "https://acme.atlassian.example/images/icons/status_new.png",
+          "name": "To Do",
+          "id": "10000",
+          "statusCategory": {
+            "self": "https://acme.atlassian.example/rest/api/3/statuscategory/2",
+            "id": 2,
+            "key": "new",
+            "colorName": "blue-gray",
+            "name": "To Do"
+          }
+        },
+        "statuscategorychangedate": "2026-03-15T09:00:00.000+0000",
+        "resolution": null,
+        "resolutiondate": null,
+        "priority": {
+          "self": "https://acme.atlassian.example/rest/api/3/priority/3",
+          "iconUrl": "https://acme.atlassian.example/images/icons/priority_medium.svg",
+          "name": "Medium",
+          "id": "3"
+        },
+        "assignee": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0002",
+          "accountId": "acme-acct-0002",
+          "emailAddress": "ben.okafor@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/ben/48.png",
+            "24x24": "https://avatar.acme.example/ben/24.png"
+          },
+          "displayName": "Ben Okafor",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "reporter": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "creator": {
+          "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+          "accountId": "acme-acct-0004",
+          "emailAddress": "dara.novak@acme.example",
+          "avatarUrls": {
+            "48x48": "https://avatar.acme.example/dara/48.png",
+            "24x24": "https://avatar.acme.example/dara/24.png"
+          },
+          "displayName": "Dara Novak",
+          "active": true,
+          "timeZone": "America/New_York",
+          "accountType": "atlassian"
+        },
+        "labels": [],
+        "components": [
+          {
+            "self": "https://acme.atlassian.example/rest/api/3/component/110112",
+            "id": "110112",
+            "name": "Docs",
+            "description": "Docs component"
+          }
+        ],
+        "fixVersions": [],
+        "versions": [],
+        "parent": {
+          "id": "20005",
+          "key": "ACME-5",
+          "self": "https://acme.atlassian.example/rest/api/3/issue/20005",
+          "fields": {
+            "summary": "Upgrade acme.Services.Encryption to the 3.x line",
+            "status": {
+              "self": "https://acme.atlassian.example/rest/api/3/status/10001",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/status_indeterminate.png",
+              "name": "In Progress",
+              "id": "10001",
+              "statusCategory": {
+                "self": "https://acme.atlassian.example/rest/api/3/statuscategory/4",
+                "id": 4,
+                "key": "indeterminate",
+                "colorName": "yellow",
+                "name": "In Progress"
+              }
+            },
+            "priority": {
+              "self": "https://acme.atlassian.example/rest/api/3/priority/2",
+              "iconUrl": "https://acme.atlassian.example/images/icons/priority_high.svg",
+              "name": "High",
+              "id": "2"
+            },
+            "issuetype": {
+              "self": "https://acme.atlassian.example/rest/api/3/issuetype/10001",
+              "id": "10001",
+              "description": "",
+              "iconUrl": "https://acme.atlassian.example/images/icons/story.png",
+              "name": "Story",
+              "subtask": false,
+              "hierarchyLevel": 0
+            }
+          }
+        },
+        "subtasks": [],
+        "issuelinks": [],
+        "attachment": [],
+        "customfield_10020": null,
+        "customfield_10026": null,
+        "comment": {
+          "comments": [],
+          "self": "https://acme.atlassian.example/rest/api/3/issue/20010/comment",
+          "maxResults": 0,
+          "total": 0,
+          "startAt": 0
+        },
+        "worklog": {
+          "startAt": 0,
+          "maxResults": 20,
+          "total": 0,
+          "worklogs": []
+        },
+        "watches": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-10/watchers",
+          "watchCount": 3,
+          "isWatching": false
+        },
+        "votes": {
+          "self": "https://acme.atlassian.example/rest/api/3/issue/ACME-10/votes",
+          "votes": 0,
+          "hasVoted": false
+        },
+        "progress": {
+          "progress": 0,
+          "total": 0
+        },
+        "aggregateprogress": {
+          "progress": 0,
+          "total": 0
+        },
+        "workratio": -1,
+        "timetracking": {},
+        "duedate": null,
+        "created": "2026-03-15T09:00:00.000+0000",
+        "updated": "2026-03-15T11:24:00.000+0000"
+      },
+      "changelog": {
+        "startAt": 0,
+        "maxResults": 1,
+        "total": 1,
+        "histories": [
+          {
+            "id": "30033",
+            "author": {
+              "self": "https://acme.atlassian.example/rest/api/3/user?accountId=acme-acct-0004",
+              "accountId": "acme-acct-0004",
+              "emailAddress": "dara.novak@acme.example",
+              "avatarUrls": {
+                "48x48": "https://avatar.acme.example/dara/48.png",
+                "24x24": "https://avatar.acme.example/dara/24.png"
+              },
+              "displayName": "Dara Novak",
+              "active": true,
+              "timeZone": "America/New_York",
+              "accountType": "atlassian"
+            },
+            "created": "2026-03-15T11:24:00.000+0000",
+            "items": [
+              {
+                "field": "assignee",
+                "fieldtype": "jira",
+                "fieldId": "assignee",
+                "from": null,
+                "fromString": null,
+                "to": "acme-acct-0002",
+                "toString": "Ben Okafor"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "nextPageToken": "pt-000010",
+  "isLast": false
+}

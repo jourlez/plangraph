@@ -52,6 +52,7 @@ import { GRAPH_FILES, parseGraphFile } from '../lib/graph/files.ts';
 import { GRAPH_VIEWS } from '../lib/graph/views.ts';
 import { CACHE_FILES, OBS_COLUMNS, obsProblem } from '../lib/graph/obs.ts';
 import { parseModuleFacts, MODULE_FILE } from '../lib/history/module-facts.ts';
+import { HISTORY_DDL, HISTORY_INDEXES, HISTORY_TABLES, historyKindOfRel, historyTableName, loadHistoryShard, HistoryLoadError } from '../lib/history/tables.ts';
 import { readIdentityMap, IDENTITY_FILE } from '../lib/identity.ts';
 import { PlangraphError } from './errors.ts';
 import { nodeSupported, floorMessage } from './floor.js';
@@ -154,7 +155,7 @@ const ADV_DEFS: ReadonlyArray<readonly [string, readonly string[], readonly stri
 ];
 const ADVISORY_SPECS: ReadonlyMap<string, Readonly<TableSpec>> = new Map(ADV_DEFS.map(([name, names, pk, ints, prep]) => [name, makeSpec(name, name, Object.freeze([...names]), pk, ints, false, prep)]));
 if (ADVISORY_SPECS.size !== ADVISORY_TABLES.size - 1 || [...ADVISORY_SPECS.keys()].some((n) => !ADVISORY_TABLES.has(n))) throw new Error('the advisory table specs and ADVISORY_TABLES differ');
-const ADVISORY_DDL = [...ADVISORY_SPECS.values()].map((t) => `CREATE TABLE ${t.name}(${t.ddl});`).join('\n');
+const ADVISORY_DDL = [...ADVISORY_SPECS.values()].map((t) => `CREATE TABLE ${t.name}(${t.ddl});`).join('\n') + '\n' + HISTORY_DDL; // the history tables (one per kind, lib/history/tables.ts) are advisory too: the solver never reads them
 const GRAPH_SET: ReadonlySet<string> = new Set([...GRAPH_FILES, ...CACHE_FILES]); // files that add bytes to the fingerprint only when present
 const DDL = [...TABLES.values()].map((t) => `CREATE TABLE ${t.name}(${t.ddl});`).join('\n')
   + `\nCREATE INDEX edge_p ON edge(producer); CREATE INDEX ev_k ON evidence(key);\nCREATE TABLE index_meta(k TEXT PRIMARY KEY, v TEXT);\n${SOURCE_FILE_DDL}\n${ADVISORY_DDL}\n`
@@ -283,6 +284,7 @@ function entityFiles(dir: string): string[] {
   };
   for (const k of NODE_DIRS) walk(`nodes/${k}`, (n) => n.endsWith('.pg'));
   walk('schedules', (n) => n.endsWith('.jsonl') || n === 'CURRENT');
+  walk('history', (n) => n.endsWith('.jsonl')); // the history shards (format 4, docs/HISTORY.md): a source of the h_<kind> tables, loaded and replaced one shard at a time
   walk('runs/fingerprints', (n) => n.endsWith('.jsonl')); // the volatile stamps of ticket and epic nodes: a source of the ref and ticket tables
   for (const k of Object.keys(RUN_DIRS)) walk(`runs/${k}`, (n) => n.endsWith('.jsonl'));
   for (const f of ['meta.jsonl', ...CACHE_FILES, ...ADVISORY_FILES]) { try { fs.lstatSync(path.join(dir, f)); out.push(f); } catch { /* absent */ } }
@@ -443,6 +445,7 @@ function summaryOf(h: IndexHandle): { counts: Record<string, number>; fingerprin
 
 const NODE_FILE = /^nodes\/([a-z][a-z0-9-]*)\/[0-9a-f]{2}\/[^/]+\.pg$/;
 const PATCH_MAX = 1000; // more changed node files than this: the tables are rebuilt whole
+const BIG_HISTORY = 4 * 1024 * 1024; // history shard bytes to load from which a new index file uses large pages
 interface Touched { dir: string; id: string; rows: Partial<Record<Kind, Record<string, unknown>[]>> | null }
 interface PatchPlan { touched: Touched[] }
 const dirOfNode = (rel: string): string | null => { const m = NODE_FILE.exec(rel); return m && NODE_DIRS.includes(m[1] as string) ? (m[1] as string) : null; };
@@ -477,7 +480,7 @@ const SOLVER_ORDER: Readonly<Record<'ticket' | 'edge' | 'sprint', string>> = { t
 /** Build the index for ctx.dir into `file` (default <dir>/plangraph.sqlite). Throws IngestError on bad data, keeping the old index.
  * incremental (default): when the old index is usable (a current schema, an intact digest, source_file rows), only the tables built from a source file whose
  * hash changed, that is new or that is gone are rebuilt; the rest is copied from the old index. The result equals a full rebuild. `rebuilt` names the tables built from text. */
-export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, INDEX_FILE), now = Date.now(), incremental = true, patchMax = PATCH_MAX }: { file?: string; now?: number; incremental?: boolean; patchMax?: number } = {}): { file: string; counts: Record<string, number>; fingerprint: string; digest: string; rebuilt: string[]; patched: number } {
+export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, INDEX_FILE), now = Date.now(), incremental = true, patchMax = PATCH_MAX }: { file?: string; now?: number; incremental?: boolean; patchMax?: number } = {}): { file: string; counts: Record<string, number>; fingerprint: string; digest: string; rebuilt: string[]; patched: number; history: { shards: number; rows: number } } {
   let st = null;
   try { st = fs.statSync(ctx.dir); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT' && (e as NodeJS.ErrnoException).code !== 'ENOTDIR') throw e; } // fs throws errno errors
   if (!st?.isDirectory()) throw new PlangraphError('NO_PLANGRAPH', 'no graph directory', { hint: 'run `plangraph setup init` first' });
@@ -504,9 +507,19 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
       clearSidecars(own, true);
       using h = openIndex(file);
       const sum = summaryOf(h);
-      if (sum.fingerprint === fingerprint) { try { const t = new Date(now); fs.utimesSync(file, t, t); } catch { /* read-only index: the answer is the same, the stamp stays */ } /* the build just verified the index against the text: say so, or a source outside the fingerprint (open items) stays "newer than the index" for ever (forecast's STALE warning) */ if (fs.existsSync(path.join(ctx.dir, SOLVER_INPUT_DIR, 'tickets.jsonl'))) writeSolverConfig(ctx.dir); else writeSolverInput(ctx.dir); return { file, ...sum, rebuilt: [], patched: 0 }; }
+      if (sum.fingerprint === fingerprint) { try { const t = new Date(now); fs.utimesSync(file, t, t); } catch { /* read-only index: the answer is the same, the stamp stays */ } /* the build just verified the index against the text: say so, or a source outside the fingerprint (open items) stays "newer than the index" for ever (forecast's STALE warning) */ if (fs.existsSync(path.join(ctx.dir, SOLVER_INPUT_DIR, 'tickets.jsonl'))) writeSolverConfig(ctx.dir); else writeSolverInput(ctx.dir); return { file, ...sum, rebuilt: [], patched: 0, history: { shards: 0, rows: 0 } }; }
     }
   }
+  // the history shards (docs/HISTORY.md) are loaded one file at a time: a shard that is new or whose hash differs is reloaded, one that is gone is dropped, every other row is copied
+  const histLoad = [...scan].filter(([rel, r]) => historyKindOfRel(rel) !== null && (!prior || prior.rows.get(rel)?.hash !== r.hash)).map(([rel]) => rel).sort();
+  const histDrop = prior ? [...prior.rows.keys()].filter((rel) => historyKindOfRel(rel) !== null && !scan.has(rel)) : [];
+  const histBytes = histLoad.reduce((n, rel) => n + (scan.get(rel)?.size ?? 0), 0);
+  // Only history shards changed (no plan source, no advisory source): the index is patched in place, in one transaction, instead of copied whole into a new file. The rows of a changed or gone shard are
+  // replaced, every other row stays where it is, and the source list, the fingerprint and the content digest are re-stamped in the same transaction. A failure rolls back and keeps the old index.
+  const histOnly = prior !== null && !patch && !dirty.size && !advChanged && (histLoad.length > 0 || histDrop.length > 0)
+    && [...scan].every(([rel, r]) => historyKindOfRel(rel) !== null || (prior.rows.get(rel)?.size === r.size && prior.rows.get(rel)?.mtime === r.mtime && prior.rows.get(rel)?.ino === r.ino && prior.rows.get(rel)?.ctime === r.ctime))
+    && [...prior.rows.keys()].every((rel) => scan.has(rel) || historyKindOfRel(rel) !== null);
+  if (histOnly) return patchHistory(file, scan, fingerprint, histLoad, histDrop, ctx.dir);
   // parse everything before touching the database
   const rows = [...TABLES.values()].filter((t) => dirty.has(t.name)).map((t) => ([t, builders.rows(t, textOf)] as const));
   const advWhole = !prior || advChanged || !patch; // the advisory tables are rebuilt whole unless only patched node files changed (then they are copied and patched like the others)
@@ -525,13 +538,14 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
     throw e;
   }
   try {
-    const counts: Record<string, number> = {}; let digest = '';
+    const counts: Record<string, number> = {}, hist = { shards: 0, rows: 0 }; let digest = '';
     clearSidecars(tmp, true); // a leftover journal at the temp name would be replayed into the build
     {
       using h = new IndexHandle(new DatabaseSync(tmp));
       // journal_mode OFF, set before the first write: SQLite creates no journal (and no WAL) for the temp file at all, so none can be renamed
       // or replayed onto the final name; the build is all-or-nothing anyway (a failed build deletes the temp file).
-      h.exec('PRAGMA journal_mode=OFF'); h.exec(DDL);
+      h.exec('PRAGMA journal_mode=OFF'); if (histBytes >= BIG_HISTORY) h.exec('PRAGMA page_size=65536'); // a fresh file: 64 KiB pages write the large history rows about 3.5x faster than the default 4 KiB (measured, docs/HISTORY.md); a small history keeps the default so a small graph stays a small file
+      h.exec('BEGIN'); h.exec(DDL); h.exec('COMMIT'); // one transaction: the 25 history tables and their indexes are about 100 statements, each its own synced commit otherwise (1.4 s on Windows)
       if (prior) h.prepare('ATTACH DATABASE ? AS old').run(file); // the verified old index: its tables are copied where no source changed
       h.exec('BEGIN');
       if (patch) {
@@ -546,6 +560,18 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
       };
       for (const t of TABLES.values()) if (!dirty.has(t.name)) copy(t.name, t.columnList);
       if (!advWhole) for (const t of ADVISORY_SPECS.values()) copy(t.name, t.columnList);
+      if (prior) { // the history rows of every shard that did not change are copied; the rows of a changed or gone shard are left out (a changed shard is reloaded below)
+        h.exec('CREATE TEMP TABLE hist_skip(path TEXT PRIMARY KEY)');
+        const skip = h.prepare('INSERT INTO hist_skip(path) VALUES(?)');
+        for (const rel of [...histLoad, ...histDrop]) skip.run(rel);
+        for (const t of HISTORY_TABLES.values()) h.exec(`INSERT INTO ${t.name}(${t.columnList}) SELECT ${t.columnList} FROM old.${t.name} t WHERE NOT EXISTS (SELECT 1 FROM hist_skip s WHERE s.path = t."shard")`);
+      }
+      for (const rel of histLoad) { // streamed: one line at a time, one prepared statement per kind
+        const kind = historyKindOfRel(rel) as string, ins = h.cached(`hist:${kind}`, (HISTORY_TABLES.get(historyTableName(kind)) as { insert: string }).insert); // histLoad holds shards of known kinds only
+        try { hist.rows += loadHistoryShard(kind, rel, path.join(ctx.dir, rel), (v) => { ins.run(...(v as SQLInputValue[])); }); }
+        catch (e) { if (e instanceof HistoryLoadError) throw new IngestError(e.message); throw e; }
+        hist.shards++;
+      }
       for (const [t, recs] of rows) {
         const ins = h.cached(t.name, insertSql(t, t.upsert ? 'INSERT OR REPLACE' : 'INSERT')); // once per table
         recs.forEach((r, i) => {
@@ -583,11 +609,41 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
     renameReplaceSync(tmp, file); // rename replaces a symlink at `file` itself, never its target
     if (patch) { using idx = openIndex(file); writeSolverInput(ctx.dir, { rows: (table) => { const order = SOLVER_ORDER[table]; return idx.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>; } }); } // the node files are not read again: the solver input follows the index
     else writeSolverInput(ctx.dir); // derived, git-ignored: bin/plangraph-solve --jsonl-dir reads it
-    return { file, counts, fingerprint, digest, rebuilt: [...TABLES.keys()].filter((n) => dirty.has(n)), patched: patch?.touched.filter((t) => t.rows !== null).length ?? 0 };
+    return { file, counts, fingerprint, digest, rebuilt: [...TABLES.keys()].filter((n) => dirty.has(n)), patched: patch?.touched.filter((t) => t.rows !== null).length ?? 0, history: hist };
   } catch (e) {
     try { const now = fs.lstatSync(tmp); if (now.isFile() && sameFile(now, mine)) fs.rmSync(tmp, { force: true }); } catch { /* gone */ }
     throw e;
   } finally { fs.closeSync(tfd); }
+}
+
+/** The in-place update of buildIndex for a change confined to history shards (see histOnly there). */
+function patchHistory(file: string, scan: SrcMap, fingerprint: string, load: readonly string[], drop: readonly string[], dir: string): ReturnType<typeof buildIndex> {
+  const hist = { shards: 0, rows: 0 };
+  using h = openIndex(file, { readOnly: false }); // verifies the schema and the content digest first: a tampered index is never patched
+  h.exec('BEGIN');
+  try {
+    h.exec('CREATE TEMP TABLE hist_skip(path TEXT PRIMARY KEY)');
+    const skip = h.prepare('INSERT INTO hist_skip(path) VALUES(?)');
+    for (const rel of [...load, ...drop]) skip.run(rel);
+    for (const t of HISTORY_TABLES.values()) h.exec(`DELETE FROM ${t.name} WHERE "shard" IN (SELECT path FROM hist_skip)`);
+    for (const rel of load) {
+      const kind = historyKindOfRel(rel) as string, ins = h.cached(`hist:${kind}`, (HISTORY_TABLES.get(historyTableName(kind)) as { insert: string }).insert); // load holds shards of known kinds only
+      hist.rows += loadHistoryShard(kind, rel, path.join(dir, rel), (v) => { ins.run(...(v as SQLInputValue[])); });
+      hist.shards++;
+    }
+    h.exec('DELETE FROM source_file');
+    const rec = h.prepare('INSERT INTO source_file(path, size, mtime, hash, ino, ctime, node) VALUES(?, ?, ?, ?, ?, ?, ?)');
+    for (const rel of [...scan.keys()].sort()) { const r = scan.get(rel) as SrcRow; rec.run(rel, r.size, r.mtime, r.hash, r.ino, r.ctime, r.node); }
+    h.prepare('INSERT OR REPLACE INTO index_meta(k, v) VALUES(?, ?)').run(FINGERPRINT_KEY, fingerprint);
+    stampDigest(h);
+    h.exec('COMMIT');
+  } catch (e) {
+    try { h.exec('ROLLBACK'); } catch { /* nothing to roll back */ }
+    if (e instanceof HistoryLoadError) throw new IngestError(e.message);
+    throw e;
+  }
+  const sum = summaryOf(h);
+  return { file, ...sum, rebuilt: [], patched: 0, history: hist };
 }
 
 /** After a command wrote plan text: bring an existing index up to date under the store lock. none: no index file (nothing to keep fresh); failed: the build threw (bad data), the old index stays and is stale. */
@@ -615,22 +671,23 @@ function schemaKind(h: IndexHandle): 'current' | null {
   const tables = new Set<string>(), views = new Set<string>();
   for (const o of objects) {
     if (o.type === 'table') {
-      if (!(family.has(o.name) || ADVISORY_TABLES.has(o.name)) || o.name !== o.tbl_name || typeof o.sql !== 'string' || /^\s*CREATE\s+VIRTUAL\b/i.test(o.sql)) return null;
+      if (!(family.has(o.name) || ADVISORY_TABLES.has(o.name) || HISTORY_TABLES.has(o.name)) || o.name !== o.tbl_name || typeof o.sql !== 'string' || /^\s*CREATE\s+VIRTUAL\b/i.test(o.sql)) return null;
       tables.add(o.name);
     } else if (o.type === 'index') {
       const auto = typeof o.name === 'string' && o.name.startsWith(`sqlite_autoindex_${o.tbl_name}_`) && o.sql === null;
-      if (!(auto ? family.has(o.tbl_name) || ADVISORY_TABLES.has(o.tbl_name) : EXPECTED_INDEXES.get(o.name) === o.tbl_name)) return null;
+      if (!(auto ? family.has(o.tbl_name) || ADVISORY_TABLES.has(o.tbl_name) || HISTORY_TABLES.has(o.tbl_name) : EXPECTED_INDEXES.get(o.name) === o.tbl_name || HISTORY_INDEXES.get(o.name) === o.tbl_name)) return null;
     } else if (o.type === 'view') {
       if (o.name !== o.tbl_name || EXPECTED_VIEWS.get(o.name) !== o.sql) return null; // a view whose body differs could forge every answer
       views.add(o.name);
     } else return null; // trigger or anything else
   }
   for (const t of family.keys()) if (t !== 'index_meta' && !tables.has(t)) return null;
+  for (const t of HISTORY_TABLES.keys()) if (!tables.has(t)) return null; // an index of a build before the history tables is rebuilt
   if (views.size !== EXPECTED_VIEWS.size) return null;
   for (const t of tables) {
     if (ADVISORY_TABLES.has(t)) continue; // an advisory table is only a plain table: the solver reads none of it
     const info = h.all('SELECT name, hidden FROM pragma_table_xinfo(?)', t) as Array<{ name: string; hidden: number }>; // the pragma's columns
-    if (info.some((c) => c.hidden !== 0) || info.map((c) => c.name).join(',') !== EXPECTED_COLUMNS.get(t)) return null;
+    if (info.some((c) => c.hidden !== 0) || info.map((c) => c.name).join(',') !== (EXPECTED_COLUMNS.get(t) ?? HISTORY_TABLES.get(t)?.columns.join(','))) return null;
   }
   return 'current';
 }

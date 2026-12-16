@@ -1,7 +1,7 @@
 ---
 name: ask
 description: Answer a plan question with one read-only command, such as who owns a task, can it start yet, which tasks are stuck, how full a sprint is, will we ship by the deadline, which requirements have no ticket, percent done per module, how long until everything is done, what changed in scope, or which modules are behind. Use when the owner asks about tickets, owners, sprints, blockers, capacity or dates and nothing should change. Not for changing the plan, use plan, and not for a document to send, use report.
-allowed-tools: Bash(plangraph ticket:*), Bash(plangraph status:*), Bash(plangraph graph:*), Bash(plangraph check:*), Bash(plangraph forecast:*), Bash(plangraph try:*), Bash(plangraph explain:*), Bash(plangraph flow next:*), Bash(plangraph flow brief:*), Bash(plangraph docs list:*), Bash(plangraph docs check:*), Bash(plangraph docs export:*), Bash(plangraph setup doctor:*)
+allowed-tools: Bash(plangraph ticket:*), Bash(plangraph status:*), Bash(plangraph graph:*), Bash(plangraph find:*), Bash(plangraph trace:*), Bash(plangraph impact:*), Bash(plangraph check:*), Bash(plangraph forecast:*), Bash(plangraph try:*), Bash(plangraph explain:*), Bash(plangraph flow next:*), Bash(plangraph flow brief:*), Bash(plangraph docs list:*), Bash(plangraph docs check:*), Bash(plangraph docs export:*), Bash(plangraph setup doctor:*)
 ---
 
 # Ask the plan
@@ -12,7 +12,7 @@ Run each plangraph command as its own plain command in the session's directory: 
 
 Ask the graph before reading files or searching. The session card, the prompt hook and the MCP server are opt-in and usually off: never assume the plan was injected. If a command refuses because the index is stale (`error: the index is stale`, exit 4, nothing printed from it), tell the owner the index needs `plangraph maintain build`, which prompts. No graph directory: use the `setup` skill. Output is terse by default; add `-v` for the full list and `--json` for a versioned envelope.
 
-The five skills (setup, plan, ask, work, report) are not commands: never ask `plangraph` for help on a skill name. Plan task tickets have ids like `sp:<plan-slug>/<n>`, listed by `plangraph status` or `plangraph status --ready`; what depends on a ticket is `plangraph graph KEY --reverse`.
+The five skills (setup, plan, ask, work, report) are not commands: never ask `plangraph` for help on a skill name. Plan task tickets have ids like `sp:<plan-slug>/<n>`, listed by `plangraph status` or `plangraph status --ready`; what depends on a ticket is `plangraph graph KEY --reverse`. For history questions (who touched it, which commits, repos or pull requests, where a change reaches) use `plangraph find TEXT`, `plangraph trace ID` and `plangraph impact ID`; they read what `ingest source` loaded and exit 1 when nothing is found.
 
 ## One question, one command
 

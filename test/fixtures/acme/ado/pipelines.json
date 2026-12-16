@@ -1,0 +1,70 @@
+{
+  "_shape": "assumed",
+  "count": 4,
+  "value": [
+    {
+      "id": 1,
+      "name": "acme-api-ci",
+      "folder": "\\",
+      "revision": 3,
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/pipelines/1",
+      "configuration": {
+        "type": "yaml",
+        "path": "azure-pipelines.yml",
+        "repository": {
+          "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+          "name": "acme-api",
+          "type": "azureReposGit"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "acme-api-deploy",
+      "folder": "\\",
+      "revision": 3,
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/pipelines/2",
+      "configuration": {
+        "type": "yaml",
+        "path": "azure-pipelines.yml",
+        "repository": {
+          "id": "985b045f-3471-4112-afd3-f20aa213a25a",
+          "name": "acme-api",
+          "type": "azureReposGit"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "acme-web-ci",
+      "folder": "\\",
+      "revision": 3,
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/pipelines/3",
+      "configuration": {
+        "type": "yaml",
+        "path": "azure-pipelines.yml",
+        "repository": {
+          "id": "d0d31fb8-f8fc-4b4c-a466-606bbc2009d3",
+          "name": "acme-web",
+          "type": "azureReposGit"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "name": "acme-batch-deploy",
+      "folder": "\\",
+      "revision": 3,
+      "url": "https://dev.azure.com/acme/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c/_apis/pipelines/4",
+      "configuration": {
+        "type": "yaml",
+        "path": "azure-pipelines.yml",
+        "repository": {
+          "id": "fe4a5608-d694-4c71-a5ba-c5923676fce5",
+          "name": "acme-batch",
+          "type": "azureReposGit"
+        }
+      }
+    }
+  ]
+}

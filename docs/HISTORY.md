@@ -1,0 +1,623 @@
+# History tier: row schema (format 4)
+
+The history tier is the part of a graph that holds the whole estate an organization works in: every ticket with its full text, repositories, commits, pull requests, pipelines, cloud resources, identity directories, documents and decisions, each row saying where it came from and when. It lives in `<graph dir>/history/<kind>/<shard>.jsonl`, next to the plan tier (`nodes/`, `events/`, `runs/`, `schedules/`, see `docs/FORMAT.md`), and it is part of format 4. This document is the reference for what a row contains. The code that enforces it is `lib/history/kinds.ts` (the registry every other part is generated from), `lib/history/validate.ts` (the validators) and `lib/history/shards.ts` (the writer); `test/history-docs.test.ts` fails when a kind or a field of the registry is missing here.
+
+Nothing in the schema names an organization, a tracker product or a cloud. Product-specific data lives in `src` and in `x`.
+
+## 1. Envelope
+
+Every row has these fields besides the fields of its kind.
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `v` | integer | yes | the schema major version, `1` |
+| `kind` | string | yes | one of the kinds in section 3 |
+| `id` | string | yes | the stable id, unique within the kind; an id never changes |
+| `src` | object | yes | where the row came from: `system` (required), `tenant`, `native_id`, `url`, `conv`, `field_ids` |
+| `seen` | time | yes | when the row was last written (see "seen" below) |
+| `first_seen` | time | yes | when the row first appeared in the graph |
+| `h` | string | yes | `sha256:` and 64 hex digits: the hash of the canonical JSON of the row without `seen`, `first_seen` and `h` |
+| `gone` | time | no | set when the source no longer returns the item; the row is kept |
+| `x` | object | no | extension fields; every key is `<namespace>.<name>`; never interpreted by plangraph |
+
+`src.conv` names the converter (and its version) when the adapter converted rich text to markdown. `src.field_ids` holds the tracker's own field ids for the custom fields of a `work_item`.
+
+`seen`: a refresh that finds a row with identical content leaves the row, and so its shard, untouched, so a refresh rewrites only the shards that changed. `seen` is therefore the last time the content was written; the record of each retrieval is the `source_run` row. `writeHistoryRows` takes `touch: true` to force it.
+
+`gone`: the writer sets it to the date of the load that no longer found the item (`gone` ids in the call), keeps the earlier date if it was already set, and removes it when the row comes back. Rows are never deleted.
+
+## 2. Conventions
+
+- Encoding: UTF-8, LF, JSON Lines: one object per line, keys sorted at every depth, no spaces, one trailing newline, rows sorted by `id` (plain code-unit order). Two loads of the same rows give byte-identical files.
+- Times: ISO 8601 UTC with `Z` (`2026-11-04T15:20:02.282Z`); the source's offset is dropped and the instant kept. Where a field is a "time or date" a date such as `2026-11-04` is also valid.
+- Ids: `<system>:<native id>` for rows of a source (`jira:ACME-12`), `<host>/<path>` for repositories, `person:<slug>` for people, and the rule given with each kind. A reference to another row is that row's id.
+- Text fields keep markdown. A field of type `text` may be empty; a field of type `string` must not be an empty string.
+- Missing is `null` or absent, never an empty string standing for unknown. A required field is present and not null; every other field may be absent or null.
+- Secrets: no field may hold a credential. Setting names are stored, never values; secret scanning is advisory and never blocks or redacts.
+- People: a person is referenced by person id (`person:<slug>`) everywhere; raw names appear only in `person` rows.
+- A row may hold only the fields its kind declares plus the envelope; any other field is refused ("unknown field"), so a typo cannot be stored. Extensions go in `x`.
+- `kind` is the envelope's field, so no kind has a field of that name: the schema's `resource.kind`, `account.kind` and `directory.kind` are `resource_kind`, `account_kind` and `directory_kind` (as `doc_kind` already was).
+
+## 3. Kinds
+
+There are 25: the 18 kinds of the world-map schema v1.1 (`work_item` to `source_run`) and the seven added to it (`directory`, `app_registration`, `user_flow`, `access_policy`, `project`, `workflow`, `field`). In the tables a type of the form `list of T` is a JSON array, `object {a: T, b?: T}` is a nested object whose fields are checked the same way (`?` marks an optional one, an unknown nested field is refused), `id` is a reference to a row of any kind, `person id` is a `person:<slug>` id, and `object` is a free-form JSON object. Fields marked v1.1 are the additions of the v1.1 schema (section 8).
+
+### 3.1 `work_item`
+
+One row per ticket (a tracker issue, task or story). The same shape holds issues of any tracker.
+
+Id: `<tracker>:<key>`, for example `jira:ACME-12`. Shard: `<project>/<n div 1000>` (the number of the key).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `tracker` | string | yes | for example `jira` |
+| `project` | string | yes | the project key, for example `ACME` |
+| `key` | string | yes | for example `ACME-12` |
+| `type` | string | yes | the issue type name |
+| `hierarchy` | integer | no | issue type level: epic 1, standard 0, sub-task -1 |
+| `status` | string | yes | the raw status name |
+| `status_category` | `new`, `indeterminate`, `done` | yes | the tracker's own category |
+| `resolution` | string | no |  |
+| `priority` | string | no |  |
+| `summary` | string | yes |  |
+| `created` | time | yes |  |
+| `updated` | time | yes |  |
+| `resolved` | time | no |  |
+| `due` | time | no |  |
+| `assignee` | person id | no |  |
+| `reporter` | person id | no |  |
+| `creator` | person id | no |  |
+| `labels` | list of string | yes |  |
+| `components` | list of string | yes |  |
+| `fix_versions` | list of id | yes | `release` ids |
+| `affects_versions` | list of id | yes | `release` ids |
+| `sprints` | list of id | yes | `sprint` ids, every sprint the item was in, oldest first |
+| `epic` | id | no | a `work_item` id |
+| `parent` | id | no | a `work_item` id |
+| `subtasks` | list of id | yes | `work_item` ids |
+| `points` | number | no | story points |
+| `estimate_s` | integer | no | seconds |
+| `spent_s` | integer | no | seconds |
+| `remaining_s` | integer | no | seconds |
+| `environment` | text | no |  |
+| `security_level` | string | no | rows above a configured level are not exported |
+| `links` | list of object {type: string, direction: `out`, `in`, to: id} | yes | for example `{"type":"Relates","direction":"in","to":"jira:SE-495"}` |
+| `custom` | object | yes | every non-null custom field by display name; the field ids go in `src.field_ids` |
+| `counts` | object {comments: integer, changes: integer, attachments: integer, worklogs: integer, remote_links: integer} | yes | a consistency check against the detail row |
+| `workflow` | object {status_id?: string, status_since?: time} | no | `status_since` is when the item entered its status |
+| `watchers` | list of person id | no | person ids (v1.1) |
+| `voters` | list of person id | no | person ids (v1.1) |
+| `derived` | object {time_in_status?: object, cycle_time_s?: integer, reopen_count?: integer} | no | time in each status, cycle time and how often it was reopened (v1.1) |
+
+Index columns: `key`, `project`, `type`, `status`, `status_category`, `assignee`, `parent`, `epic`, `created`, `updated`, `resolved`, `summary`. Indexes: `shard`, `key`, `project`, `status`, `assignee`, `parent`, `updated`, `epic`.
+
+### 3.2 `work_item_detail`
+
+One row per ticket, with the id of the `work_item`, in a separate shard because it holds everything long: the full text, every comment and every change.
+
+Id: the id of its `work_item`. Shard: `<project>/<n div 250>`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `description` | text | no | markdown, the full text; an inline image is the token `![media:<attachment id>]` |
+| `comments` | list of object {id: string, author?: person id, created: time, updated?: time, body: text, visibility?: any} | yes | complete, not truncated |
+| `changelog` | list of object {id: string, author?: person id, created: time, items: list of object {field: string, from?: any, to?: any}} | yes | complete, oldest first; status transitions are derivable |
+| `attachments` | list of object {id: string, filename: string, size?: integer, mime?: string, author?: person id, created?: time, url?: string, sha256?: string, class?: `image`, `video`, `text`, `other`, inline_refs?: list of string, mirror?: object {state: `none`, `mirrored`, path?: string, bytes?: integer}} | yes | metadata only, except text-class attachments, which are mirrored; images and videos are never mirrored (v1.1) |
+| `worklogs` | list of object {id: string, author?: person id, started?: time, seconds?: integer, comment?: text} | yes |  |
+| `remote_links` | list of object {id?: string, title?: text, url: string, relationship?: string, application?: string} | yes | pull requests, wiki pages, build links |
+| `dev` | object | no | the tracker's development panel when it exposes one; adapter-specific |
+| `media_refs` | list of string | no | the attachment ids the markdown refers to (v1.1) |
+
+No index columns: the table holds the id, the envelope columns and the row.
+
+### 3.3 `sprint`
+
+A sprint of a board.
+
+Id: `<system>:<native id>`, for example `jira:1587`. Shard: `all`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `board` | id | no | a `board` id |
+| `state` | `future`, `active`, `closed` | yes |  |
+| `start` | time | no |  |
+| `end` | time | no |  |
+| `complete` | time | no |  |
+| `goal` | text | no |  |
+
+Index columns: `name`, `board`, `state`, `start`. Indexes: `shard`, `board`, `state`.
+
+### 3.4 `board`
+
+A tracker board.
+
+Id: `<system>:<native id>`. Shard: `all`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `type` | string | no |  |
+| `projects` | list of string | yes |  |
+| `filter_jql` | text | no |  |
+
+Index columns: `name`, `type`. Indexes: `shard`.
+
+### 3.5 `release`
+
+A release (a fix version).
+
+Id: `<system>:<native id>`, for example `jira:21433`. Shard: `<project>`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `project` | string | yes |  |
+| `name` | string | yes |  |
+| `description` | text | no |  |
+| `released` | boolean | yes |  |
+| `release_date` | time or date | no | a date or a time |
+| `archived` | boolean | no |  |
+| `work_items` | list of id | no | a derived list of `work_item` ids |
+
+Index columns: `project`, `name`, `released`, `release_date`. Indexes: `shard`, `project`, `name`.
+
+### 3.6 `person`
+
+One row per human or bot. The identity map builds them from every git author name and email and every tracker name; a person is referenced by this id everywhere, and raw names appear only here.
+
+Id: `person:<slug>`, for example `person:jane-doe`. Shard: `all`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `display_name` | string | yes |  |
+| `aliases` | list of string | yes | other spellings: git author names, tracker names |
+| `identifiers` | list of object {system: string, id_kind: string, value: string} | no | stored only when the organization policy `identity.store_identifiers` is true |
+| `active` | boolean | no |  |
+| `team` | string | no |  |
+| `bot` | boolean | no | true for a bot (v1.1) |
+
+Index columns: `display_name`, `active`, `team`, `bot`. Indexes: `shard`, `display_name`.
+
+### 3.7 `repo`
+
+A source repository: host data, aggregates computed from its history and what its manifests declare.
+
+Id: `<host>/<path>`, for example `azure-devops/<org>/<project>/<repo>`. Shard: `all`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `host` | string | yes | for example `azure-devops`, `github` |
+| `org` | string | no |  |
+| `project` | string | no |  |
+| `name` | string | yes |  |
+| `url` | string | no |  |
+| `default_branch` | string | no |  |
+| `disabled` | boolean | no |  |
+| `size_bytes` | integer | no |  |
+| `created` | time | no |  |
+| `last_commit` | object {sha: string, date: time, author?: person id} | no |  |
+| `commit_count` | integer | no | computed from history |
+| `first_commit` | time | no |  |
+| `contributors` | list of object {person: person id, commits: integer, first?: time, last?: time} | no | computed from history |
+| `branches` | object {count: integer, stale_90d?: integer, protected?: list of string} | no |  |
+| `languages` | object | no | file-extension counts |
+| `build` | object {frameworks?: list of string, sdk_versions?: list of string, package_managers?: list of string, lockfiles?: list of string} | no | for example `frameworks: ["net6.0"]` |
+| `packages` | list of object {ecosystem: string, name: string, spec?: string, resolved?: string, scope?: string, file?: string} | no | direct dependencies from the manifests |
+| `codeowners` | list of object {pattern: string, owners: list of string} | no |  |
+| `pipelines` | list of id | no | `pipeline` ids |
+| `docs` | list of id | no | `doc` ids |
+| `policies` | object | no | a summary of branch policy where the host exposes it |
+| `tags` | list of string | no | v1.1 |
+| `commits_by_year` | object | no | v1.1 |
+| `top_level_dirs` | list of string | no | v1.1 |
+| `readme_text` | text | no | v1.1 |
+| `submodules` | list of object | no | v1.1; the shape is the adapter's |
+
+Index columns: `host`, `org`, `project`, `name`, `disabled`, `commit_count`, `first_commit`. Indexes: `shard`, `name`, `host`.
+
+### 3.8 `commit_ref`
+
+Every commit header of a repository, with the work items its message names. No diffs: git already holds them.
+
+Id: `<repo id>@<sha>`. Shard: `<repo>/<year of date>`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `repo` | id | yes | a `repo` id |
+| `sha` | string | yes |  |
+| `date` | time | yes |  |
+| `author` | person id | no | a person id |
+| `subject` | text | yes |  |
+| `work_items` | list of id | yes | `work_item` ids the message names |
+| `files_changed` | integer | no |  |
+| `insertions` | integer | no |  |
+| `deletions` | integer | no |  |
+
+Index columns: `repo`, `sha`, `date`, `author`, `files_changed`. Indexes: `shard`, `repo + date`, `sha`, `date`, `author`.
+
+### 3.9 `pull_request`
+
+A pull request with every comment thread.
+
+Id: `<repo id>#<number>`, for example `azure-devops/<org>/<project>/<repo>#12`. Shard: `<repo>/<number div 250>`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `repo` | id | yes | a `repo` id |
+| `title` | text | yes |  |
+| `description` | text | no |  |
+| `state` | string | yes | the host's state name |
+| `author` | person id | no |  |
+| `created` | time | yes |  |
+| `closed` | time | no |  |
+| `source_branch` | string | no |  |
+| `target_branch` | string | no |  |
+| `reviewers` | list of object {person: person id, vote?: integer} | no |  |
+| `work_items` | list of id | yes | explicit links and keys found in the title or branch |
+| `labels` | list of string | no |  |
+| `comment_count` | integer | no |  |
+| `threads` | list of object | no | all comment text (v1.1) |
+| `commit_shas` | list of string | no | v1.1 |
+| `files_changed` | integer | no | v1.1 |
+| `merge_commit` | string | no | v1.1 |
+
+Index columns: `repo`, `state`, `author`, `created`, `closed`, `target_branch`. Indexes: `shard`, `repo`, `state`, `author`.
+
+### 3.10 `pipeline`
+
+A build or release pipeline with its definition and its recent runs.
+
+Id: `<system>:<native id>`. Shard: `<project>/<first hex of sha256(id)>`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `project` | string | no |  |
+| `name` | string | yes |  |
+| `repo` | id | no | a `repo` id |
+| `yaml_path` | string | no |  |
+| `triggers` | list of string | no |  |
+| `runs` | list of object {window_days: integer, total?: integer, succeeded?: integer, failed?: integer, last_run?: time, last_result?: string} | no | one entry per window (30 and 90 days) |
+| `deploys_to` | list of id | no | `resource` ids when the definition declares them |
+| `definition` | text | no | the YAML text (v1.1) |
+| `recent_runs` | list of object | no | the last 50 (v1.1) |
+
+Index columns: `project`, `name`, `repo`. Indexes: `shard`, `repo`, `name`.
+
+### 3.11 `package`
+
+A package of any ecosystem that a repository pins.
+
+Id: `<ecosystem>:<name>`, for example `nuget:Newtonsoft.Json`. Shard: `<ecosystem>`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `ecosystem` | string | yes |  |
+| `name` | string | yes |  |
+| `feed` | string | no |  |
+| `internal` | boolean | no | true when the organization publishes it |
+
+Index columns: `ecosystem`, `name`, `internal`. Indexes: `shard`, `name`.
+
+### 3.12 `resource`
+
+One row per cloud resource, any provider.
+
+Id: `<provider>:<account>/<name>`, for example `azure:0000aaaa/prod-app`. Shard: `<account>`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `provider` | string | yes |  |
+| `account` | string | yes |  |
+| `group` | string | no | the resource group |
+| `type` | string | yes | for example `Microsoft.Web/sites` |
+| `name` | string | yes |  |
+| `resource_kind` | string | no | for example `functionapp,linux`; named `resource_kind` because `kind` is the envelope's |
+| `location` | string | no |  |
+| `sku` | string | no |  |
+| `state` | string | no |  |
+| `env` | `prod`, `nonprod`, `unknown` | yes | with the rule that decided it in `env_rule` |
+| `env_rule` | string | no |  |
+| `tags` | object | no |  |
+| `last_modified` | time | no |  |
+| `runtime` | object {stack?: string, version?: string, model?: string} | no |  |
+| `hostnames` | list of string | no |  |
+| `settings` | list of string | no | names only, never values |
+| `metrics` | object {source?: string, window_days?: integer, executions_30d?: integer, executions_90d?: integer, last_active?: time or date} | no | `last_active` may be a date |
+| `functions` | list of string | no |  |
+| `identity` | string | no |  |
+| `access` | object {readable: boolean, reason?: text} | no | whether the resource could be read |
+| `config` | object | no | non-secret site configuration (v1.1) |
+| `service_plan` | string | no | v1.1 |
+| `deploy_slots` | list of string | no | v1.1 |
+
+Index columns: `provider`, `account`, `group`, `type`, `name`, `state`, `env`. Indexes: `shard`, `name`, `type`, `account`, `env`.
+
+### 3.13 `account`
+
+A subscription, tenant or organization, and whether it could be read.
+
+Id: `<provider>:<native id>`, for example `azure:0000aaaa`. Shard: `all`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `provider` | string | yes |  |
+| `name` | string | yes |  |
+| `account_kind` | string | yes | `subscription`, `tenant`, `ado-org`; named `account_kind` because `kind` is the envelope's |
+| `readable` | boolean | yes |  |
+| `reason` | text | no |  |
+| `last_attempt` | time | no |  |
+
+Index columns: `provider`, `name`, `account_kind`, `readable`. Indexes: `shard`.
+
+### 3.14 `doc`
+
+A document of a repository (plan, spec, decision record, readme, agent instructions, runbook).
+
+Id: `<repo id>:<path>`. Shard: `<repo>/<first hex of sha256(id)>`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `repo` | id | yes | a `repo` id |
+| `path` | string | yes |  |
+| `doc_kind` | `plan`, `spec`, `adr`, `readme`, `agent_instructions`, `runbook`, `register`, `other` | yes |  |
+| `title` | text | no |  |
+| `headings` | list of text | no |  |
+| `size` | integer | no |  |
+| `last_modified` | time | no |  |
+| `refs` | object {work_items?: list of id, repos?: list of id, resources?: list of id} | no | ids the document names |
+| `text` | text | no | full markdown for the kinds the organization policy lists, size-capped |
+| `h_content` | string | no | a hash of the content |
+
+Index columns: `repo`, `path`, `doc_kind`, `title`. Indexes: `shard`, `repo`, `path`.
+
+### 3.15 `decision`
+
+A recorded decision.
+
+Id: any non-empty id (the source decides). Shard: `all`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `text` | text | yes |  |
+| `status` | `proposed`, `accepted`, `superseded` | yes |  |
+| `date` | time | no |  |
+| `owner` | person id | no | a person id |
+| `source` | id | no | a `doc` or `work_item` id |
+| `affects` | list of id | no | ids of any kind |
+| `supersedes` | id | no | a decision id |
+
+Index columns: `status`, `date`, `owner`. Indexes: `shard`, `status`.
+
+### 3.16 `edge`
+
+One row per relation, with the evidence for it and how sure it is.
+
+Id: `<type>|<from>|<to>`. Shard: `<type>`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `type` | `relates`, `blocks`, `duplicates`, `parent_of`, `touches`, `implements`, `deployed_as`, `pins`, `owns`, `in_sprint`, `fixed_in`, `decided_by`, `supersedes`, `documents`, `references`, `in`, `attached_to`, `uses` | yes | the last three (`in`, `attached_to`, `uses`) are the identity edges of v1.1 |
+| `from` | id | yes | an id of any kind |
+| `to` | id | yes | an id of any kind |
+| `evidence` | list of object {kind: string, ref?: text, weight?: number} | yes | the evidence kinds in use: `declared`, `commit_key`, `pr_link`, `branch_name`, `function_names`, `pipeline_target`, `name_match`, `human`; a source may add its own |
+| `confidence` | `declared`, `deterministic`, `inferred` | yes | mutable (v1.1): two independent evidence kinds or a declaration promote one class, lost evidence demotes, each with an entry in `confidence_history` |
+| `since` | time | no | when the relation was first observed |
+| `until` | time | no | when it was last observed |
+| `confidence_history` | list of object {at: time, from?: `declared`, `deterministic`, `inferred`, to: `declared`, `deterministic`, `inferred`, reason?: text, evidence?: list of object {kind: string, ref?: text, weight?: number}, by?: string} | yes | v1.1 |
+| `confirmed_by` | person id | no | v1.1 |
+| `confirmed_at` | time | no | v1.1 |
+
+Index columns: `type`, `from`, `to`, `confidence`. Indexes: `shard`, `from`, `to`, `type`, `type + from`.
+
+### 3.17 `open_item`
+
+Something unknown, unreachable or in conflict, with the exact access or action it needs.
+
+Id: any non-empty id. Shard: `all`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `class` | `access`, `unverified`, `conflict`, `gap`, `limit` | yes |  |
+| `text` | text | yes |  |
+| `needs` | text | no | the exact access or action |
+| `subject` | id | no | the id of the affected row or source |
+| `opened` | time | yes |  |
+| `owner` | person id | no |  |
+| `status` | `open`, `closed` | yes |  |
+| `closed_reason` | text | no |  |
+
+Index columns: `class`, `status`, `subject`, `opened`. Indexes: `shard`, `status`, `subject`.
+
+### 3.18 `source_run`
+
+One load of one source: what it fetched, what changed and whether it matched the source's own count.
+
+Id: any non-empty id. Shard: `<source>/<year of started>`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `source` | string | yes | the source adapter id |
+| `started` | time | yes |  |
+| `finished` | time | no |  |
+| `tool` | object {name: string, version: string} | no |  |
+| `mode` | `full`, `delta` | yes |  |
+| `counts` | object {fetched: integer, added: integer, changed: integer, gone: integer} | no |  |
+| `reconcile` | object {expected?: integer, actual?: integer, exclusions?: list of any, ok: boolean} | no | the load's row count against the source's own count, after the listed exclusions |
+| `errors` | list of text | no |  |
+
+Index columns: `source`, `started`, `mode`. Indexes: `shard`, `source + started`.
+
+### 3.19 `directory`
+
+An identity directory (a tenant that signs people in).
+
+Id: `<system>:<tenant id>`, for example `entra:11111111-aaaa`. Shard: `all`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `tenant_id` | string | yes |  |
+| `name` | string | yes |  |
+| `brand` | string | no |  |
+| `env` | string | no |  |
+| `directory_kind` | `workforce`, `customer` | yes | named `directory_kind` because `kind` is the envelope's |
+| `status` | `active`, `retired` | yes | `retired` for a directory that no longer signs anyone in |
+| `readable` | boolean | yes | false for one the load could not read |
+
+Index columns: `tenant_id`, `name`, `brand`, `env`, `directory_kind`, `status`. Indexes: `shard`, `tenant_id`.
+
+### 3.20 `app_registration`
+
+An application registration of a directory. Never collected: client secrets, certificates, tokens.
+
+Id: `<system>:<client id>`. Shard: `all`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `client_id` | string | yes |  |
+| `display_name` | string | yes |  |
+| `role` | string | no | for example `spa`, `api`, `native`, `help-desk`, `wholesale`, `system` |
+| `client_type` | string | no |  |
+| `sign_in_audience` | string | no |  |
+| `redirect_uris` | list of object {uri: string, host_kind: `front-door`, `custom-domain`, `preview`, `other`} | no | `host_kind` classifies each host |
+| `native_auth` | any | no | the native-authentication setting as read |
+| `permissions` | list of string | no | consented permissions |
+| `service_principal_enabled` | boolean | no |  |
+| `assignment_required` | boolean | no |  |
+| `created` | time | no |  |
+| `retired` | object {at: time, work_item?: id} | no | when and by which work item |
+| `checks` | list of object {name: string, method: text, result: text, at: time} | no | the proofs made against it |
+| `notes` | list of object {text: text, source?: string} | no | free notes with their source |
+
+Index columns: `client_id`, `display_name`, `role`. Indexes: `shard`, `client_id`.
+
+### 3.21 `user_flow`
+
+A sign-in or sign-up flow of a directory and the registrations attached to it.
+
+Id: `<system>:<native id>`. Shard: `all`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `type` | string | yes |  |
+| `app_registrations` | list of id | yes | `app_registration` ids |
+
+Index columns: `name`, `type`. Indexes: `shard`.
+
+### 3.22 `access_policy`
+
+A conditional-access policy.
+
+Id: `<system>:<native id>`. Shard: `all`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `state` | string | yes |  |
+| `target` | text | yes | the target group or users |
+
+Index columns: `name`, `state`. Indexes: `shard`.
+
+### 3.23 `project`
+
+A tracker project.
+
+Id: `<system>:<project key>`, for example `jira:ACME`. Shard: `all`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `key` | string | yes | the project key |
+| `name` | string | yes |  |
+| `lead` | person id | no | a person id |
+| `type` | string | no |  |
+| `category` | string | no |  |
+| `issue_types` | list of string | no |  |
+
+Index columns: `key`, `name`, `lead`. Indexes: `shard`, `key`.
+
+### 3.24 `workflow`
+
+A tracker workflow: its statuses and transitions.
+
+Id: `<system>:<native id>`. Shard: `all`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `project` | string | no |  |
+| `statuses` | list of object {id?: string, name: string, category?: string} | yes | the workflow's statuses |
+| `transitions` | list of object {id?: string, name?: string, from: list of string, to: string} | yes | the workflow's transitions |
+
+Index columns: `name`, `project`. Indexes: `shard`.
+
+### 3.25 `field`
+
+An entry of the tracker's field catalog.
+
+Id: `<system>:<native field id>`, for example `jira:customfield_10020`. Shard: `all`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `type` | string | no |  |
+| `custom` | boolean | yes | true for a custom field |
+| `schema` | object | no | the tracker's own schema object |
+
+Index columns: `name`, `type`, `custom`. Indexes: `shard`, `name`.
+
+## 4. Fields left out, and why
+
+| Left out | Reason |
+|---|---|
+| Avatar urls, icon urls, API metadata (`expand`, `schema`, `names`, `operations`, `editmeta`, `renderedFields`, `versionedRepresentations`) | no information about the work, and large |
+| Credentials, tokens, connection strings, client secrets, certificates, setting values | never stored; a reader role cannot read them and they add nothing to a map. Setting names are stored |
+| Raw rich-text documents (ADF) | converted to markdown; the converter is recorded in `src.conv` |
+| Attachment content of images and videos | never mirrored (size, privacy and secrets risk); their metadata and a hash are kept. Text-class attachments are mirrored (`mirror.state`, `mirror.path`, `mirror.bytes` on the attachment record; the adapter decides where the bytes live) |
+| Diffs of commits | git already holds them; `commit_ref` holds the header |
+| Account ids and email addresses of people | stored only when the organization policy `identity.store_identifiers` is true |
+
+Watchers and voters were left out of the first draft as people noise; v1.1 (change 4) keeps them as lists of person ids.
+
+## 5. Where rows live
+
+`history/<kind>/<shard>.jsonl`, one file per shard. A shard name is derived from the row (section 3 gives each kind's rule), from fields a later change cannot alter, so a row never moves between shards. The rules are chosen so that a refresh rewrites few shards (a ticket's shard is its project and thousand, a commit's is its repository and year) and so that each shard stays small.
+
+- A shard is at most 8 MiB (`MAX_SHARD_BYTES`) and a row at most 4 MiB (`MAX_ROW_BYTES`). The writer refuses the whole call, writing nothing, when a shard would pass the limit; `plangraph check` reports a shard over it as `OVERSIZE`. The largest shard of the acceptance dataset (8,000 work items with 10 KB details, 130,000 commits, 10,000 edges) is 3.0 MB.
+- A shard name uses lower-case letters, digits and `._~-`, and `/` between directories. A name made from text that is not already such a word (a project key in capitals, a repository path) is a slug plus `~` and 8 hex of the exact text, so two spellings never share a file, even on a case-insensitive disk, and a Windows device name is never a file name.
+- The writer (`writeHistoryRows`) merges by id through the store transaction layer: all shards of a call are written together or none are, under the store lock, and nothing outside `history/` is ever written.
+
+`plangraph check` validates every shard: `BAD_LINE` (not one JSON object per line), `CONFLICT_MARKERS`, `WRONG_KIND` (a row of another kind, or a file that is not `history/<kind>/<shard>.jsonl`), `BAD_SCHEMA` (a row that breaks this document), `UNSORTED_SHARD`, `DUPLICATE_ID`, `BAD_HASH` (`h` is not the hash of the row), `WRONG_SHARD`, `OVERSIZE`, `SYMLINK`, and `NOT_CANONICAL` (a warning: bytes that are not the canonical form). `plangraph maintain fmt` rewrites every shard whose rows all parse into canonical form (sorted, canonical lines, LF) and never recomputes a hash; `plangraph maintain compact` does not touch history; `plangraph setup reset` removes it.
+
+## 6. In the index
+
+The SQLite index holds one table per kind, `h_<kind>`, built by streaming each shard line by line into prepared statements in one transaction (never the whole file in memory, no row limit). A table has `id` (primary key), `shard` (the file a row came from), `gone`, `seen`, the kind's index columns (section 3 lists them; a boolean is 0 or 1), and `json` (the whole row as the shard holds it). The registry also declares the indexes, for example `work_item` by `key`, `project`, `status`, `assignee`, `parent`, `updated`; `edge` by `from`, `to`, `type`; `commit_ref` by `repo` and `date`, by `sha`; `resource` by `name` and `type`; `repo` by `name`.
+
+The index records the hash of every shard (`source_file`), so a build reloads only the shards that are new or changed and drops the rows of a shard that is gone; when only history changed it patches the index in place. The history tables are advisory data like `module` and `identity`: the solver never reads them and the content digest leaves them out (a digest over 200,000 rows on every open is what it must not be), so the per-file shard hashes are what keep the tables honest, and a history row edited inside `plangraph.sqlite` by hand is not detected (the index is derived and git-ignored: delete it and run `plangraph maintain build`).
+
+## 7. Versioning
+
+A schema change is additive within `v` 1: a new optional field, a new kind, a new edge type. A breaking change bumps `v` and rewrites the shards in one reviewed commit. Format 4 is the only format plangraph 3.0 reads or writes (`docs/FORMAT.md`, `docs/STABILITY.md`); data written by 3.x opens with later 3.x.
+
+## 8. What v1.1 added
+
+Everything below is a field, a kind or a policy added to the draft; nothing was removed or renamed except where section 2 says so.
+
+| # | Area | Change | Where |
+|---|---|---|---|
+| 1 | Link confidence | `edge.confidence` is mutable; `confidence_history[]`, `confirmed_by`, `confirmed_at`; automatic promotion and demotion with a history entry | `edge` |
+| 2 | Secrets | policy only: scans are advisory, nothing is blocked or redacted | section 2 |
+| 3 | Credentials and setting values | not collected; setting names only | section 4 |
+| 4 | `work_item` | `watchers[]`, `voters[]`, `derived` | `work_item` |
+| 5 | Attachments | `class`, `inline_refs[]`, `mirror`; images and videos never mirrored, text mirrored | `work_item_detail` |
+| 6 | Inline images | the markdown token `![media:<attachment id>]` and `media_refs[]` | `work_item_detail` |
+| 7 | `commit_ref` | every commit header, with `files_changed`, `insertions`, `deletions`, `work_items[]` | `commit_ref` |
+| 8 | `repo` | `tags[]`, `commits_by_year`, `top_level_dirs[]`, `readme_text`, `submodules[]` | `repo` |
+| 9 | `pull_request` | `threads[]`, `commit_shas[]`, `files_changed`, `merge_commit` | `pull_request` |
+| 10 | `pipeline` | `definition` (YAML text), `recent_runs[]` | `pipeline` |
+| 11 | `resource` | `config`, `service_plan`, `deploy_slots[]` | `resource` |
+| 12 | New kinds | `project`, `workflow`, `field` | section 3 |
+| 13 | `person` | the identity map; bots are rows with `bot: true` | `person` |
+| 14 | Identity directories | `directory`, `app_registration`, `user_flow`, `access_policy`; `directory.status` and `readable`; `app_registration.checks[]`, `notes[]`, `retired`, `redirect_uris[]` with `host_kind`; the edges `in`, `attached_to` and `uses` | section 3 |
+| 15 | Policies | organization configuration, not schema: sources and tenants, project allowlist, `identity.store_identifiers`, `security.max_level`, `attachments.mirror`, `docs.store_text`, redaction patterns, resource environment rules, shard sizes. Every default is the most private choice | not enforced by the history core |
+
+What this implementation decided where the schema left room: ids of `edge` (`<type>|<from>|<to>`), `commit_ref` (`<repo>@<sha>`), `pull_request` (`<repo>#<number>`) and `doc` (`<repo>:<path>`) are computed from fields, so the same fact is always the same row; `person` ids carry the `person:` prefix that every reference uses; `pipeline.runs` is a list with one entry per window; the three `kind` fields were renamed (section 2); and the shapes of `workflow.statuses`, `workflow.transitions`, `repo.submodules`, `pull_request.threads` and `pipeline.recent_runs` are the minimum their adapters need and may gain optional fields.

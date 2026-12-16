@@ -1,0 +1,16 @@
+{
+  "_shape": "assumed",
+  "count": 1,
+  "value": [
+    {
+      "id": "fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+      "name": "platform",
+      "description": "Acme platform",
+      "url": "https://dev.azure.com/acme/_apis/projects/fb4a7e47-94ab-44d7-afdc-6d5ce26f240c",
+      "state": "wellFormed",
+      "revision": 41,
+      "visibility": "private",
+      "lastUpdateTime": "2026-06-01T10:00:00.000Z"
+    }
+  ]
+}

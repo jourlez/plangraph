@@ -6,6 +6,7 @@ import path from 'node:path';
 import { makeGit } from '../lib/gitsafe.ts';
 import { readCapped, readStreamCapped } from '../lib/jsonl.ts';
 import { resolveBrainDir } from '../lib/fsafe.ts';
+import { findWorkspaceRoot } from '../lib/workspace.ts';
 import { readConfig } from '../lib/model.ts';
 import { sourceNow } from '../lib/clock.ts';
 import { PlangraphError } from './errors.ts';
@@ -79,7 +80,11 @@ function configOf(dir: string): PlanConfig {
 // The repository root: the nearest ancestor of cwd holding a `.git` entry (a directory, or the file of a linked worktree or submodule),
 // as its real path, which is what `git rev-parse --show-toplevel` answers in those layouts, without starting a process (about 12 ms).
 // With GIT_DIR or GIT_WORK_TREE set the layout is the environment's, so git itself is asked. No repository: cwd.
+// A workspace marker comes first (lib/workspace.ts findWorkspaceRoot: the first directory above cwd with .plangraph/format.json or a .plangraphrc, or the
+// parent of a .plangraph directory the cwd is inside); only when nothing marks one does the rule above apply.
 function findRoot(cwd: string, gitFactory: (root: string) => GitRun, env: Record<string, string | undefined>): string {
+  const workspace = findWorkspaceRoot(cwd);
+  if (workspace !== null) return workspace;
   if (env.GIT_DIR || env.GIT_WORK_TREE) {
     try { const top = gitFactory(cwd)('rev-parse', '--show-toplevel').trim(); return top ? path.resolve(top) : cwd; } catch { return cwd; } // git prints C:/x on Windows: the root is kept as a native path
   }

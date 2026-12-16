@@ -1,0 +1,19 @@
+{
+  "@odata.context": "https://acme.example/odata-context/1",
+  "value": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "appId": "00000000-0000-4000-8000-000000000002",
+      "displayName": "acme-displayname-1",
+      "servicePrincipalType": "SocialIdp",
+      "createdDateTime": "2026-10-06T04:21:26Z"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "appId": "00000000-0000-4000-8000-000000000004",
+      "displayName": "acme-displayname-2",
+      "servicePrincipalType": "Application",
+      "createdDateTime": "2026-10-22T17:55:00Z"
+    }
+  ]
+}

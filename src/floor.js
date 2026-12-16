@@ -36,6 +36,10 @@ export async function noPlanDir() {
     const { env, argv } = process;
     if (env.PLANGRAPH_DIR || env.GIT_DIR || env.GIT_WORK_TREE || argv.some((a) => a === '--dir' || a.startsWith('--dir='))) return false;
     let root = resolve(process.cwd());
+    for (let d = root; ; d = dirname(d)) { // a workspace marker (src/context.ts findRoot): a plan can exist
+      if (fs.existsSync(join(d, '.plangraph', 'format.json')) || fs.existsSync(join(d, '.plangraphrc')) || (fs.existsSync(join(d, 'format.json')) && d.endsWith('.plangraph'))) return false;
+      if (dirname(d) === d) break;
+    }
     for (let d = root; ; d = dirname(d)) {
       if (fs.existsSync(join(d, '.git'))) { root = d; break; }
       if (dirname(d) === d) break;

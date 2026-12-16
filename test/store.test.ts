@@ -100,16 +100,18 @@ test('format: an empty dir without format.json reads as v0 and passes checkForma
   const d = noFormatDir();
   assert.equal(S.readFormat(d).format_version, 0);
   assert.equal(S.checkFormat(d).version, 0); // no stamp and no old-layout file: a fresh directory, not refused
-  fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":4,"min_reader":4}\n');
+  fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":5,"min_reader":5}\n');
   assert.throws(() => S.checkFormat(d), (e: Error & { code?: string }) => e.code === 'TOO_NEW' && /upgrade/.test(e.message));
   assert.throws(() => S.checkFormat(d, undefined, { mode: 'read' }), (e: Error & { code?: string }) => e.code === 'TOO_NEW');
-  fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":4,"min_reader":1,"future":true}\n');
+  fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":5,"min_reader":1,"future":true}\n');
   assert.throws(() => S.checkFormat(d), (e: Error & { code?: string }) => e.code === 'TOO_NEW'); // writing to a newer dir: never
   assert.equal(S.checkFormat(d, undefined, { mode: 'read' }).status, 'newer-readable');
   fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":"x"}\n');
   assert.throws(() => S.readFormat(d), (e: Error & { code?: string }) => e.code === 'BAD_FORMAT');
   fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":2}\n'); // missing min_reader defaults
   assert.equal(S.readFormat(d).min_reader, 2);
+  assert.throws(() => S.checkFormat(d), (e: Error & { code?: string }) => e.code === 'TOO_OLD'); // format 4 is the only one 3.0 reads
+  fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":4,"min_reader":4,"storage":"entity","history":1}\n');
   assert.equal(S.checkFormat(d).status, 'ok');
 });
 test('format.json write keeps unknown fields and writes the storage field when given', () => {

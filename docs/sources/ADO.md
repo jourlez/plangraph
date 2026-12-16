@@ -1,0 +1,73 @@
+# Azure DevOps source (`lib/sources/ado/`)
+
+Reads one Azure DevOps organization, read-only, and produces row drafts of the history kinds `project`, `repo`, `pipeline`, `pull_request` and `edge`. It does no I/O of its own: every request goes through an injected client (`azRunner(proof, deps).get` from `lib/fetch/az.ts` for a trusted `ado:ORG` target, a fake in tests), and every row goes to an injected `HistorySink`. Authentication, the host allowlist, GET-only and the refusal of secret paths are `lib/fetch/az.ts` (see `docs/AZURE.md`).
+
+```ts
+import { adoSource } from '../lib/sources/ado/index.ts';
+const ado = adoSource({ org: 'ORG', get: azRunner(proof, deps).get, projects: ['platform'], watermark: (unit) => stored[unit] });
+for (const unit of await ado.plan(ctx)) { const run = await ado.load(unit, sink, ctx); /* run.watermark, run.openItems, run.errors */ }
+```
+
+## Units
+
+| Unit id | What a load writes |
+|---|---|
+| `project:NAME` | the `project` row, every `repo` row of the project (with branch statistics, branch policies and pipeline ids), every `pipeline` row (with YAML text and run summaries) |
+| `prs:NAME/REPO` | every `pull_request` row of the repository and the `edge` rows of those pull requests |
+| `denied:ORG` | no rows: `plan` returns it when the project list itself answered 401 or 403, and its load is one `access` open item |
+
+A disabled repository has no `prs:` unit (its pull request endpoints answer 404); its `repo` row carries `disabled: true`.
+
+## Ids
+
+| Kind | Id |
+|---|---|
+| project | `azure-devops:ORG/PROJECT` |
+| repo | `azure-devops/ORG/PROJECT/REPO` |
+| pipeline | `azure-devops:ORG/PROJECT/pipeline/DEFINITION_ID` |
+| pull_request | `<repo id>#<number>` |
+| edge | `<type>\|<from>\|<to>` |
+
+## What is read (api-version 7.1, all GET)
+
+| Endpoint | Used for |
+|---|---|
+| `_apis/projects`, `_apis/projects/NAME` | units, project row (`$top`/`$skip`) |
+| `PROJECT/_apis/git/repositories` | repo rows, repository guid lookup |
+| `.../repositories/ID/stats/branches` | `branches {count, stale_90d, protected}`, `last_commit` (default branch head) |
+| `PROJECT/_apis/policy/configurations` | `repo.policies.items` (project-wide and repository-scoped), `branches.protected` (enabled and blocking, exact name or `prefix/*`) (`continuationToken`) |
+| `PROJECT/_apis/pipelines`, `PROJECT/_apis/build/definitions/ID` | pipeline name, repository, `yaml_path`, `triggers` |
+| `.../repositories/ID/items?path=YAML&includeContent=true` | `pipeline.definition` (YAML text, 256 KiB cap) |
+| `PROJECT/_apis/build/builds?statusFilter=completed&minTime=NOW-90d` | `runs` (30 and 90 days), `recent_runs` (last 50), by finish time (`continuationToken`) |
+| `.../repositories/ID/pullrequests?searchCriteria.status=...` | pull request list (`$top`/`$skip`, 1000 a page) |
+| `.../pullrequests/N/threads`, `/commits`, `/workitems` | `threads`, `comment_count`, `commit_shas`, linked work items |
+
+Never requested: variable groups, service connections, secure files, tokens (`lib/fetch/az.ts` refuses these paths as well). Of a build definition only the name, folder, queue status, repository reference, YAML file name and trigger types and branch filters are copied: its `variables` are never copied. Policy settings are copied without their scope list; none of the policy types read carries a credential.
+
+## Rows
+
+- **repo**: `host`, `org`, `project`, `name`, `url`, `default_branch`, `disabled`, `size_bytes`, `last_commit`, `branches`, `pipelines`, `policies`. The adapter does not know `commit_count`, `contributors`, `build`, `packages` or `readme_text`: the git source writes them. A sink that replaces a whole row on `put` must merge fields from different sources by id.
+- **pipeline**: `runs` is two windows `{window_days: 30|90, total, succeeded, failed, last_run, last_result}`; `x["ado.success_rate_30d"]` and `x["ado.success_rate_90d"]` are succeeded divided by total (absent when there were no runs). When builds could not be read, the row has no `runs` at all (never a wrong zero). `x["ado.queue_status"]` is `enabled`, `paused` or `disabled`.
+- **pull_request**: `state` is the raw status (`active`, `completed`, `abandoned`); `author` and each reviewer are person ids from `ctx.person` (group reviewers are skipped); `source_branch`/`target_branch` without `refs/heads/`; `closed`; `threads` (system comments and deleted ones dropped); `comment_count` counts every real comment even when `threads` is capped; `commit_shas`; `merge_commit`. `x["ado.is_draft"]`, `x["ado.merge_status"]`, `x["ado.threads_truncated"]`, `x["ado.commits_truncated"]` appear when true or known. Caps (`AdoOptions.caps`): 100 threads, 100 comments a thread, 4,000 characters a comment, 500 commits.
+- **edge** (type `references`, `confidence_history` empty: the link pass owns it):
+  - pull request to work item. A link the source states (the `workitems` endpoint, or `workItemRefs` on the pull request) is `deterministic` with evidence `pr_link`; a key found only in the source branch (`branch_name`), the title or description (`name_match`) or a commit message of the pull request (`commit_key`) is `inferred`. A key found in the text of a linked work item adds evidence to the same edge. Azure Boards ids are `azure-boards:N`; tracker keys are `jira:KEY` (`keys.tracker` and `keys.pattern` change this).
+  - pull request to commit: every commit of the pull request, `deterministic`, evidence `pr_link`. The `commit_ref` row itself comes from the git source and may not exist (the edge then points at a commit that is not stored).
+- Branch policies are attributes of the repo row, not edges: no edge type fits a policy.
+
+## Incremental loads and gone
+
+`AdoOptions.watermark(unitId)` returns the watermark of the last complete load. A `prs:` unit with a watermark reads the open pull requests plus those closed at or after it (`searchCriteria.queryTimeRangeType=closed`), writes with `complete: false` and never marks anything gone. The run returns the next `watermark` (the load start minus `overlapMs`, default one hour) only when nothing failed. `full: true` ignores watermarks.
+
+A full load whose every request succeeded passes `complete: true` to `put` and marks stored ids it did not see as gone (`repo` and `pipeline` per project prefix; `pull_request` and its `edge` rows per repository). Any error, any unreadable endpoint, any excluded draft makes the load partial: `complete: false` everywhere, nothing marked gone, no watermark.
+
+## Reconciliation
+
+`run.expected` is the source's own count: for a project, 1 plus the listed repositories plus the listed pipelines; for a repository, the pull requests its list returned. `run.fetched` is the rows of those kinds that passed `validateRow(kind, row, {draft: true})`. A draft that fails is left out and named in `run.excluded`, so a mismatch is visible and blocks gone-marking.
+
+## Access
+
+A 401 or 403 never throws. Each becomes an `OpenItemDraft` `{class: 'access', subject, text, needs}` (once per subject and need), the load continues with what it can read, and `run.complete` is false. Other failures (network, bad JSON, rate limit stop, paging stop) go to `run.errors`. A 404 on branch statistics or a YAML file is expected (disabled repository, YAML in another repository) and not an error.
+
+## Tests
+
+`test/sources-ado-map.test.ts` (mappers against `test/fixtures/history/recorded/ado/`) and `test/sources-ado-load.test.ts` (end to end on `test/fixtures/acme/ado/` through the real `makeAzClient` with a fake `fetch`, helper `test/helpers/ado-world.ts`). The acme ADO shapes are marked assumed; the recorded ones are real. The build definition detail, the build list with `definition.id`, the `items` content answer and the branch statistics values in the helper are built from documented shapes, not recorded: a live read-only probe should confirm them.

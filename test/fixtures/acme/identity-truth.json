@@ -1,0 +1,87 @@
+{
+  "people": [
+    {
+      "id": "ana",
+      "kind": "person",
+      "jiraAccountId": "acme-acct-0001",
+      "names": [
+        "Ana Torres",
+        "Ana M. Torres"
+      ],
+      "emails": [
+        "ana.torres@acme.example",
+        "atorres@acme-mail.example"
+      ]
+    },
+    {
+      "id": "ben",
+      "kind": "person",
+      "jiraAccountId": "acme-acct-0002",
+      "names": [
+        "Ben Okafor"
+      ],
+      "emails": [
+        "ben.okafor@acme.example"
+      ]
+    },
+    {
+      "id": "chen",
+      "kind": "person",
+      "jiraAccountId": "acme-acct-0003",
+      "names": [
+        "Chen Wei",
+        "Wei Chen"
+      ],
+      "emails": [
+        "chen.wei@acme.example",
+        "cwei@acme-mail.example"
+      ]
+    },
+    {
+      "id": "dara",
+      "kind": "person",
+      "jiraAccountId": "acme-acct-0004",
+      "names": [
+        "Dara Novak"
+      ],
+      "emails": [
+        "dara.novak@acme.example",
+        "dnovak@acme-mail.example"
+      ]
+    },
+    {
+      "id": "eli",
+      "kind": "person",
+      "jiraAccountId": "acme-acct-0005",
+      "names": [
+        "Eli Brandt"
+      ],
+      "emails": [
+        "eli.brandt@acme.example"
+      ]
+    },
+    {
+      "id": "bot",
+      "kind": "bot",
+      "jiraAccountId": "acme-acct-0090",
+      "names": [
+        "acme-ci[bot]"
+      ],
+      "emails": [
+        "ci-bot@acme.example"
+      ]
+    },
+    {
+      "id": "pat",
+      "kind": "external",
+      "jiraAccountId": "acme-acct-0091",
+      "names": [
+        "Pat Vendor"
+      ],
+      "emails": [
+        "pat@vendor-corp.example"
+      ]
+    }
+  ],
+  "note": "Ground truth for identity resolution: names[i] and emails[i] are used together by the git plan; the same person appears under two names and two emails."
+}

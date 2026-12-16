@@ -55,10 +55,11 @@ after(() => { if (BASE) fs.rmSync(BASE, { recursive: true, force: true }); });
 // Argument shapes per command; '@empty' runs in a git repo without a graph directory.
 /** @type {Record<string, string[][]>} */
 const SHAPES = {
+  find: [['T-1'], ['nope-nothing'], ['T-1', '--kind', 'work_item', '--limit', '3'], ['T-1', '--kind', 'nope']], trace: [['T-1'], ['nope'], ['T-1', '--depth', '1', '--direction', 'in'], ['T-1', '--direction', 'sideways']], impact: [['T-1'], ['nope'], ['T-1', '--side', 'up', '--depth', '1'], ['T-1', '--side', 'left']],
   ticket: [['T-1'], ['T-404'], ['T-2', '--depth', '1']], status: [[], ['--sprint', '1'], ['--sprint', '99'], ['--person', 'Ana'], ['--blockers'], ['--findings'], ['--findings', 'gap'], ['--rules'], ['--rules', '--wolf'], ['--line'],
     ['--ready', 'T-2'], ['--ready', 'T-404'], ['--ready', '--person', 'Ana', '--sprint', '1'], ['--open'], ['--identities'], ['--identities', '--propose']],
   check: [[], ['--independent'], ['--independent', 'sched.json'], ['--drift'], ['--stale']], try: [['T-2', '--sprint', '2']], 'record repair': [['T-2', '--sprint', '2']], 'record drop': [['sp:none', '--reason', 'x']], 'record sprint': [['0', '--state', 'closed']], forecast: [[], ['--risk', '--runs', '20']], scenario: [['--caps', '40,60'], ['--caps', '40', '--default-sp', '3']],
-  'maintain card': [[], ['--if-present'], ['@empty', '--if-present']], 'maintain schedule': [['sched.json', 'old']], 'maintain export': [[]], 'maintain build': [[]], 'setup init': [[]], 'setup doctor': [[], ['--integrations']],
+  'maintain card': [[], ['--if-present'], ['@empty', '--if-present']], 'maintain schedule': [['sched.json', 'old']], 'maintain export': [[]], 'maintain build': [[]], 'setup init': [[], ['--workspace']], 'setup doctor': [[], ['--integrations']],
   'record fingerprints': [[]], 'maintain units': [['--keys', 'T-1', '--out', 'u'], ['--bundle', 'T-1']], 'ingest jira pull': [['--out', 'snap.jsonl']], 'ingest jira text': [['T-1', '--out', 'jt', '--from-json', 'issue.json']],
   'ingest jira import': [['issue.json', '--out', 'imp.jsonl']], 'record open-item': [['--findings', 'f.jsonl']], 'ingest plan': [['docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none']],
   'record link plan': [['T-1', 'docs/plan.md']], 'record size': [['nofile.json']], 'record audit': [['nodir']], 'record verdict': [['T-1', 'met', '--by', 'Ana', '--file', 'README.md']], 'record learning': [['--from-wolf', 'w000000']], 'docs report': [[], ['--audience', 'client']], explain: [[], ['ticket'], ['nope']], 'maintain fmt': [[]], 'maintain resolve': [[]], 'maintain compact': [[]],
@@ -69,7 +70,7 @@ const SHAPES = {
   'record schedule tracker': [[], ['--write'], ['--sp', '--status']], 'record history': [[], ['--write'], ['--from', 'flow']],
   'ingest repos': [[], ['--check'], ['--all']], 'record link repo': [[]], 'record link needs': [['--from-tracker']],
   'ingest drop': [['--sys', 'jira:work'], ['--sys', 'nope'], []],
-  'record rename': [['T-1', 'T-100', '--dry-run'], ['T-404', 'T-100']], 'record node': [['x-github.pr', 'pr-1', '--set', 'title=a'], ['nope', 'pr-1']], 'record capacity': [['Ana', '--sprint', '2', '--cap', '5'], ['Ana']],
+  'record rename': [['T-1', 'T-100', '--dry-run'], ['T-404', 'T-100']], 'record node': [['x-github.pr', 'pr-1', '--set', 'title=a'], ['nope', 'pr-1']], 'record archive': [['x-github.pr', 'pr-1', '--reason', 'r'], ['nope', 'pr-1', '--reason', 'r']], 'record delete': [['x-github.pr', 'pr-1'], ['nope', 'pr-1']], 'setup reset': [[]], 'ingest absorb': [['nope'], ['.']], 'ingest source': [['git'], ['all', '--dry-run'], ['jira'], ['nope'], ['git', '--unit', 'nope']], 'record capacity': [['Ana', '--sprint', '2', '--cap', '5'], ['Ana']],
   'ingest saved': [['--sys', 'generic', '--source', 'test', 'batch.json'], ['--sys', 'jira', 'issue.json', '--tenant', 'work'], ['--sys', 'sp', 'docs/plan.md'], ['--sys', 'nope', 'batch.json'], []],
   census: [[], ['lib/a.ts']], // no census built in the fixture: the answer is one line
   graph: [['T-2'], ['T-2', '--depth', '2', '--reverse'], ['T-404'], ['pg:ticket/T-2'], ['T-2', '--rel', 'nope']],
