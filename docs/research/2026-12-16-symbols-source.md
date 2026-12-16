@@ -72,6 +72,16 @@ Reading: gains are real but small (about 1 to 7 points), come mostly from cheap 
   - Setup needed, none of it plangraph's: `dotnet` on `PATH` (scip-dotnet runs `dotnet restore` itself and failed with `Win32Exception (2) ... process 'dotnet'` without it), the SDK a repo's `global.json` pins (the sample pinned 11.0.101), and network to nuget.org. A hand-picked project (`Web.csproj`) indexed only its own 25 files; pass the `.sln` or `.slnx` for the whole solution.
   - Sandbox note: all three blocks (.NET networking `GetDomainName: -1`, MSBuild server, BuildHost) disappear outside the sandbox; the earlier hangs were sandbox, not scip-dotnet.
 
+## 5b. Does a symbols source need per-language code? [measured]
+
+One reader, three languages, no changes to it: the same dependency-free decoder read the index of TypeScript (scip-typescript), C# (scip-dotnet 0.2.16) and Python (scip-python, psf/requests, 19 files, 20 s with `npx`, 0.99 MB; 983 non-local definitions, 48 types, 268 methods, 63 `is_implementation` edges of which 33 are in-repo inheritance, decode 13 ms).
+
+- What is language-neutral: the file format, the occurrence and relationship messages, and the symbol string's descriptor suffixes (`#` type, `().` method, `.` term; `scip.proto` Descriptor.Suffix). Classifying by suffix worked on all three. Neither scip-dotnet nor scip-python sets `SymbolInformation.kind` (empty histogram), so a reader must not depend on `kind`.
+- What is not: the indexers. Each language has its own, maintained by its ecosystem, run by the project's owner or CI. plangraph carries no code for any language; adding a language means pointing `sources.symbols.indexes` at another `.scip` file.
+- Pitfall found: my measurement script counted "in-repo edges to interfaces" with an `I[A-Z]` name pattern, which is a C# naming convention and gave 0 for Python. The source must keep every in-repo `is_implementation` edge (extends, implements) and not guess from names.
+- What it still costs to maintain: the reader against `scip.proto` changes (the proto is versioned; fields are only added), and the user's chore of producing a fresh index. Nothing per language.
+- The alternative with no index at all is the live language server (Claude Code's LSP plugins): zero plangraph code, but one workspace and no history. The two do not exclude each other.
+
 ## 6. Services: OpenAPI [primary + measured]
 
 - Provider side: `Microsoft.Extensions.ApiDescription.Server` with `OpenApiGenerateDocumentsOnBuild=true` writes the document at build time to `obj/{ProjectName}.json` (or `OpenApiDocumentsDirectory`), JSON only; it runs the app's entry point with a mock server. [docs](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/openapi/overview?view=aspnetcore-10.0)
