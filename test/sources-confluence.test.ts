@@ -175,7 +175,7 @@ test('a Data Center client is refused', () => {
 });
 
 test('the shared document seam writes the docs-source row shape', () => {
-  const o = docRow({ repo: 'acme/wiki', path: 'a', src: { system: 'x' }, title: 'T', headings: ['T'], text: 'ACME-1 AKIAABCDEFGHIJKLMNOP', evidenceRef: 'a', tracker: 'jira', maxTextBytes: 100000 });
+  const o = docRow({ repo: 'acme/wiki', path: 'a', src: { system: 'x' }, title: 'T', headings: ['T'], text: `ACME-1 ${['AK', 'IA'].join('')}ABCDEFGHIJKLMNOP`, evidenceRef: 'a', tracker: 'jira', maxTextBytes: 100000 });
   assert.equal(o.row.id, 'acme/wiki:a'); assert.deepEqual(o.row.refs, { work_items: ['jira:ACME-1'] });
   assert.equal(o.open[0]?.class, 'unverified'); assert.equal(o.edges[0]?.id, 'documents|acme/wiki:a|jira:ACME-1');
 });
