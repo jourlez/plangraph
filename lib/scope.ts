@@ -1,10 +1,11 @@
-// Scope snapshots: one row per day in cache/scope.jsonl (points open, done and in total over the plan's tasks), the net points added to the plan
+// Scope snapshots: one row per day in runs/scope/<yyyy-mm>/<bh8>.jsonl, committed (points open, done and in total over the plan's tasks), the net points added to the plan
 // between two snapshots (the `added` of a sprint) and the growth series the forecast resamples. Pure except readScope and writeScope.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped, parseJsonl } from './jsonl.ts';
-import { writeAtomicSafe } from './fsafe.ts';
-import { canonFile } from './store.ts';
+import { branchHash } from './store2/batches.ts';
+import { canon } from './store2/pg.ts';
+import { withTxn } from './store2/txn.ts';
 
 export interface ScopeRow { at: string; open_pts: number; done_pts: number; total_pts: number; open_n: number; done_n: number; unsized_n: number; src: string }
 export interface BurnUp { dates: string[]; scope: number[]; done: number[] }
@@ -13,7 +14,6 @@ export interface ScopeWindow { n: number; start: string; end: string }
 
 const MAX_SCOPE_ROWS = 800;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const COLS = ['at', 'open_pts', 'done_pts', 'total_pts', 'open_n', 'done_n', 'unsized_n', 'src'];
 const pts = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
 
 /** One day's row over `tasks` (not epics): points of open and done tasks, and the open tasks that carry no points. */
@@ -75,18 +75,49 @@ export function burnUpLine(rows: readonly ScopeRow[]): string {
   return `burn-up: scope ${num(b.scope[0] as number)} to ${num(b.scope[last] as number)} pts, done ${num(b.done[0] as number)} to ${num(b.done[last] as number)} pts (${b.dates[0]} to ${b.dates[last]}, ${rows.length} snapshots)`;
 }
 
-const FILE = 'scope.jsonl';
+const LEGACY = 'scope.jsonl'; // before the move: cache/scope.jsonl (git-ignored, so the series was lost with a fresh clone)
+const SCOPE_DIR = 'runs/scope';
+const MONTH = /^\d{4}-\d{2}$/, NAME = /^[0-9a-f]{8}\.jsonl$/;
 const bad = (r: Record<string, unknown>): string | null => (typeof r.at !== 'string' || !DAY.test(r.at) ? 'at must be YYYY-MM-DD' : ['open_pts', 'done_pts', 'total_pts', 'open_n', 'done_n', 'unsized_n'].some((k) => pts(r[k]) === null) ? 'counts must be numbers >= 0' : null);
-/** The rows of `<plan dir>/cache/scope.jsonl` (sorted); [] when the file is absent. A damaged file throws. */
-export function readScope(dir: string): ScopeRow[] {
-  const f = path.join(dir, 'cache', FILE);
-  if (!fs.existsSync(f)) return [];
-  const rows = parseJsonl(readCapped(f, 4 * 1024 * 1024, { follow: false }), `cache/${FILE}`, { validate: bad }) as unknown as ScopeRow[];
-  return [...rows].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+const ls = (d: string): string[] => { try { return fs.readdirSync(d).sort(); } catch { return []; } };
+const byAt = (a: ScopeRow, b: ScopeRow): number => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+const parseRows = (f: string, label: string): ScopeRow[] => parseJsonl(readCapped(f, 4 * 1024 * 1024, { follow: false }), label, { validate: bad }) as unknown as ScopeRow[];
+/** The committed scope files, relative to the graph directory, sorted (month, then name). */
+export function scopeFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const m of ls(path.join(dir, SCOPE_DIR))) if (MONTH.test(m)) for (const n of ls(path.join(dir, SCOPE_DIR, m))) if (NAME.test(n)) out.push(`${SCOPE_DIR}/${m}/${n}`);
+  return out;
 }
-/** Writes the rows (mode 0600, canonical order) to `<plan dir>/cache/scope.jsonl`. */
-export function writeScope(dir: string, root: string, rows: readonly ScopeRow[]): void {
-  const cache = path.join(dir, 'cache');
-  fs.mkdirSync(cache, { recursive: true, mode: 0o700 });
-  writeAtomicSafe(path.join(cache, FILE), canonFile([...rows] as never, { order: COLS, id: (r: Record<string, unknown>) => String(r.at) }), { root, mode: 0o600 });
+/** Rows of the committed files only: one per `at`, the later file (in name order) winning, sorted by `at`. A damaged file throws. */
+function readCommitted(dir: string): ScopeRow[] {
+  const m = new Map<string, ScopeRow>();
+  for (const rel of scopeFiles(dir)) for (const r of parseRows(path.join(dir, rel), rel)) m.set(r.at, r);
+  return [...m.values()].sort(byAt);
+}
+const legacyFile = (dir: string): string => path.join(dir, 'cache', LEGACY);
+/** The rows of `<plan dir>/runs/scope/` (sorted, one per day); a not yet moved `cache/scope.jsonl` is read too, committed rows winning. [] when there is none. A damaged file throws. */
+export function readScope(dir: string): ScopeRow[] {
+  const m = new Map<string, ScopeRow>(), lf = legacyFile(dir);
+  if (fs.existsSync(lf)) for (const r of parseRows(lf, `cache/${LEGACY}`)) m.set(r.at, r);
+  for (const r of readCommitted(dir)) m.set(r.at, r);
+  return [...m.values()].sort(byAt);
+}
+/** Writes the rows that are new or changed since the committed files into this branch's file of their month (`runs/scope/<yyyy-mm>/<bh8>.jsonl`, lines sorted),
+ * and moves a leftover `cache/scope.jsonl` there: its rows are written like any other and the old file is removed in the same transaction. `branch` is a test seam. */
+export function writeScope(dir: string, _root: string, rows: readonly ScopeRow[], opts: { branch?: string } = {}): void {
+  const have = new Map(readCommitted(dir).map((r) => [r.at, canon(r)] as const));
+  const todo = new Map<string, ScopeRow[]>();
+  for (const r of rows) if (have.get(r.at) !== canon(r)) { const mo = r.at.slice(0, 7); todo.set(mo, [...(todo.get(mo) ?? []), r]); }
+  const legacy = fs.existsSync(legacyFile(dir));
+  if (!todo.size && !legacy) return;
+  const bh = branchHash(dir, opts.branch);
+  withTxn(dir, (tx) => {
+    for (const [mo, rs] of todo) {
+      const rel = `${SCOPE_DIR}/${mo}/${bh}.jsonl`, keep = new Map<string, string>();
+      if (fs.existsSync(path.join(dir, rel))) for (const r of parseRows(path.join(dir, rel), rel)) keep.set(r.at, canon(r));
+      for (const r of rs) keep.set(r.at, canon(r));
+      tx.write(rel, `${[...keep.values()].sort().join('\n')}\n`);
+    }
+    if (legacy) tx.remove(`cache/${LEGACY}`);
+  });
 }
