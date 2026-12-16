@@ -123,12 +123,12 @@ export function effectiveJira(committed: JiraSettings = {}, via: { alias?: Tenan
   return { ...merged, userTenant: decides && Boolean(mode === AUTH_MODES.SCOPED ? u.cloud_id : u.base_url) };
 }
 
-/** The hex SHA-256 of the real path of this repository's git common directory (the key of an alias approval); null outside a git repository. */
+/** The hex SHA-256 of the real path of this repository's git common directory (the key of an alias approval); null outside a git repository. A workspace root that is not itself a repository is keyed by its graph repository (.plangraph has its own .git there). */
 const repoKeys = new Map<string, string>(); // a non-null key per root: git is asked once per process (null is not cached, a repository may be created later)
 export function repoKey(root: string): string | null {
   const hit = repoKeys.get(root);
   if (hit !== undefined) return hit;
-  const c = gitCommonDir(root), k = c ? crypto.createHash('sha256').update(c).digest('hex') : null;
+  const c = gitCommonDir(root) ?? (fs.existsSync(path.join(root, '.plangraph', '.git')) ? gitCommonDir(path.join(root, '.plangraph')) : null), k = c ? crypto.createHash('sha256').update(c).digest('hex') : null;
   if (k !== null) repoKeys.set(root, k);
   return k;
 }

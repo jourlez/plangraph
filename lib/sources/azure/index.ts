@@ -8,6 +8,7 @@
 //   - edges: a child belongs to its parent (`in`: slot to app, database to server), an app is in its plan (`in`), and a repository is deployed as
 //     an app (`deployed_as`) only when a deployment source URL (deterministic) or a repo tag (declared) says so.
 // Nothing here touches storage or starts a process; rows go through the sink. A partial load never marks anything gone.
+import crypto from 'node:crypto';
 import { azPages, AzError } from '../../fetch/az.ts';
 import type { AzClient } from '../../fetch/az.ts';
 import { HISTORY_VERSION } from '../../history/kinds.ts';
@@ -134,6 +135,19 @@ export function azureSource(deps: AzureSourceDeps): Source {
       for (const l of byName.values()) {
         l.sort((a, b) => (a.ltype === SITE ? 0 : 1) - (b.ltype === SITE ? 0 : 1) || (a.ltype < b.ltype ? -1 : a.ltype > b.ltype ? 1 : 0) || (a.lower < b.lower ? -1 : 1));
         l.forEach((e, i) => { e.rowId = azureResourceId(sub, i === 0 ? e.name : `${e.name}@${e.ltype}`); });
+      }
+      // a name and a type can repeat across resource groups (two plans or two alert rules with one name): tell them apart by group, then by a short hash of the full ARM id
+      const rowIds = new Map<string, Entry[]>();
+      for (const e of entries) { const l = rowIds.get(e.rowId) ?? []; l.push(e); rowIds.set(e.rowId, l); }
+      for (const l of rowIds.values()) {
+        if (l.length < 2) continue;
+        for (const e of l) e.rowId = azureResourceId(sub, `${e.name}@${e.ltype}@${(e.group ?? 'none').toLowerCase()}`);
+      }
+      const byGroupId = new Map<string, Entry[]>();
+      for (const e of entries) { const l = byGroupId.get(e.rowId) ?? []; l.push(e); byGroupId.set(e.rowId, l); }
+      for (const l of byGroupId.values()) {
+        if (l.length < 2) continue;
+        for (const e of l) e.rowId = `${e.rowId}~${crypto.createHash('sha256').update(e.lower).digest('hex').slice(0, 8)}`;
       }
       const byArm = new Map(entries.map((e) => [e.lower, e] as const));
 

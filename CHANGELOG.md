@@ -4,6 +4,16 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-16
+
+Found by the first run on a real company (171 repositories, Azure DevOps, four Azure subscriptions, six Entra directories).
+
+### Fixed
+
+- A workspace root that is not a git repository can now approve a Jira alias: the approval is keyed by the graph repository inside `.plangraph` (`setup connect jira` was refused with "works only inside a git repository").
+- History shards stay under the 8 MiB limit on large estates: commits are sharded by repository, month and one of 8 hash buckets; edges by type and two hex characters of the id hash; ticket detail by 50 tickets. A graph written by 3.0.0 has the old layout: rebuild it with `plangraph setup reset` and ingest again.
+- Azure: three or more resources with one name and type (plans or alert rules across resource groups, sub-resources named `default`) no longer share a row id: the resource group tells them apart, then a short hash of the ARM id. The whole subscription load was refused before.
+
 ## [3.0.0] - 2026-12-15
 
 Major release. Data format 4 only (no 2.x compatibility): rebuild an older graph with `plangraph setup takeover`. Adds the workspace graph, the history tier, six read-only sources and the `find`, `trace`, `impact` commands. The plugin hook and the binary ship together, so the new consent kinds are approved automatically.

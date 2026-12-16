@@ -157,9 +157,9 @@ test('rebuild: delete the index, build again, and every answer is the same; two 
 test('a bad row stops the build with file and line, never the row text, and the old index stays', () => {
   const d = seeded();
   buildIndex({ dir: d });
-  const f = (listHistoryFiles(d, 'edge')[0] as { rel: string }).rel, text = fs.readFileSync(path.join(d, f), 'utf8');
+  const f = (listHistoryFiles(d, 'edge').find((x) => fs.readFileSync(path.join(d, x.rel), 'utf8').includes('"confidence":"inferred"')) as { rel: string }).rel, text = fs.readFileSync(path.join(d, f), 'utf8');
   fs.writeFileSync(path.join(d, f), text.replace('"confidence":"inferred"', '"confidence":"maybe"'));
-  assert.throws(() => buildIndex({ dir: d }), (e: Error) => e.name === 'IngestError' && /history\/edge\/[a-z]+\.jsonl:\d+: "confidence" must be one of declared, deterministic, inferred/.test(String((e as AggregateError).errors?.[0]?.message ?? e.message)) || /confidence/.test(JSON.stringify(e, Object.getOwnPropertyNames(e))));
+  assert.throws(() => buildIndex({ dir: d }), (e: Error) => e.name === 'IngestError' && /history\/edge\/[a-z]+\/[0-9a-f]{2}\.jsonl:\d+: "confidence" must be one of declared, deterministic, inferred/.test(String((e as AggregateError).errors?.[0]?.message ?? e.message)) || /confidence/.test(JSON.stringify(e, Object.getOwnPropertyNames(e))));
   fs.writeFileSync(path.join(d, f), `${text}{"secret":"never shown"\n`);
   assert.throws(() => buildIndex({ dir: d }), (e: Error) => !JSON.stringify(e, Object.getOwnPropertyNames(e)).includes('never shown'));
   const dupe = fs.readFileSync(path.join(d, f), 'utf8');

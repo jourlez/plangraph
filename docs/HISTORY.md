@@ -95,7 +95,7 @@ Index columns: `key`, `project`, `type`, `status`, `status_category`, `assignee`
 
 One row per ticket, with the id of the `work_item`, in a separate shard because it holds everything long: the full text, every comment and every change.
 
-Id: the id of its `work_item`. Shard: `<project>/<n div 250>`.
+Id: the id of its `work_item`. Shard: `<project>/<n div 50>` (a ticket with its full text and every comment is large; 50 of them stay well under the 8 MiB shard limit).
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
@@ -219,7 +219,7 @@ Index columns: `host`, `org`, `project`, `name`, `disabled`, `commit_count`, `fi
 
 Every commit header of a repository, with the work items its message names. No diffs: git already holds them.
 
-Id: `<repo id>@<sha>`. Shard: `<repo>/<year of date>`.
+Id: `<repo id>@<sha>`. Shard: `<repo>/<year-month of date>-<0 to 7>` (the digit is the first hex of sha256(id) mod 8; one busy repository adds more than 8 MiB of commits in a month, and this bounds a month at about 64 MiB).
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
@@ -392,7 +392,7 @@ Index columns: `status`, `date`, `owner`. Indexes: `shard`, `status`.
 
 One row per relation, with the evidence for it and how sure it is.
 
-Id: `<type>|<from>|<to>`. Shard: `<type>`.
+Id: `<type>|<from>|<to>`. Shard: `<type>/<first two hex of sha256(id)>` (one shard per type outgrows the limit once a company has a few hundred thousand commit-to-ticket references).
 
 | Field | Type | Required | Notes |
 |---|---|---|---|

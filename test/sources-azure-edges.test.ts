@@ -250,3 +250,19 @@ test('classifyEnv: a tag rule without a tag name never matches, and unknown matc
   assert.deepEqual(classifyEnv({ name: 'x', tags: { team: 'prod' } }, [{ match: 'tag', tag: 'Team', pattern: '^prod$', env: 'prod' }]), { env: 'prod', detail: 'prod', rule: 'deterministic:config-tag:team' });
   assert.deepEqual(classifyEnv({ name: 'x' }, [{ match: 'tag', tag: 'team', pattern: '(', env: 'prod' }]), { env: 'unknown' });
 });
+
+test('three resources of one name and one type (across resource groups, or under parents of one group) never share a row id: group first, then a short hash of the ARM id', async () => {
+  const items = [
+    { id: arm('g1', 'Microsoft.Web/serverfarms', 'plan'), name: 'plan', type: 'Microsoft.Web/serverfarms' },
+    { id: arm('g2', 'Microsoft.Web/serverfarms', 'plan'), name: 'plan', type: 'Microsoft.Web/serverfarms' },
+    { id: arm('g3', 'Microsoft.Web/serverfarms', 'plan'), name: 'plan', type: 'Microsoft.Web/serverfarms' },
+    ...['a', 'b', 'c'].map((p) => ({ id: `${arm('g4', 'Microsoft.Storage/storageAccounts', p)}/blobServices/default`, name: 'default', type: 'Microsoft.Storage/storageAccounts/blobServices' })),
+  ];
+  const { run, sink } = await load(rig(items));
+  const ids = rows(sink).map((r) => r.id);
+  assert.equal(ids.length, 6, 'every resource is a row');
+  assert.equal(new Set(ids).size, 6, `no two rows share an id: ${ids.join(' | ')}`);
+  assert.ok(ids.includes(`azure:${SUB}/plan`) && ids.includes(`azure:${SUB}/plan@microsoft.web/serverfarms@g2`) && ids.includes(`azure:${SUB}/plan@microsoft.web/serverfarms@g3`), 'groups tell the plans apart');
+  assert.equal(ids.filter((x) => /default@microsoft\.storage\/storageaccounts\/blobservices@g4~[0-9a-f]{8}$/.test(x)).length, 2, 'a hash tells the same-group pair apart');
+  assert.equal(run.errors.length, 0);
+});
