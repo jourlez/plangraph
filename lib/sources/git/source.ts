@@ -299,13 +299,13 @@ export function createGitSource(o: GitSourceOptions): GitSource {
     for (let i = 0; i < edges.length; i += batch) await put('edge', edges.slice(i, i + batch));
 
     // ---------- what the source no longer has ----------
-    const gone = async (kind: string, prefix: string, keep: ReadonlySet<string>, filter?: (id: string) => boolean): Promise<void> => {
-      const missing = (await sink.existingIds(kind, prefix)).filter((i) => !keep.has(i) && (!filter || filter(i)));
+    const gone = async (kind: string, prefix: string, keep: ReadonlySet<string>, filter?: (id: string) => boolean, lane?: { system: string }): Promise<void> => {
+      const missing = (await sink.existingIds(kind, prefix, lane)).filter((i) => !keep.has(i) && (!filter || filter(i)));
       if (missing.length) await sink.markGone(kind, missing, seen);
     };
     if (!partial) {
-      await gone('edge', `pins|${repoId}|`, new Set(pinRows.map((e) => e.id)));
-      await gone('edge', 'owns|', new Set(ownRows.map((e) => e.id)), (i) => i.endsWith(`|${repoId}`));
+      await gone('edge', `pins|${repoId}|`, new Set(pinRows.map((e) => e.id)), undefined, { system: SOURCE }); // only its own: the catalog source also writes pins and owns edges
+      await gone('edge', 'owns|', new Set(ownRows.map((e) => e.id)), (i) => i.endsWith(`|${repoId}`), { system: SOURCE });
       if (!incremental && !emptyRepo) {
         await gone('commit_ref', `${repoId}@`, new Set(commitRows.map((r) => r.id)));
         await gone('edge', `references|${repoId}@`, new Set([...edgeRows.keys()]));

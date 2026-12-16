@@ -58,8 +58,9 @@ export function historySink(ctx: HistoryCtx, opts: HistorySinkOptions = {}): His
       cache.delete(kind);
       return r.gone;
     },
-    async existingIds(kind, prefix): Promise<string[]> {
-      return [...stored(kind).values()].filter((r) => !r.gone && (r.id as string).startsWith(prefix)).map((r) => r.id as string).sort();
+    async existingIds(kind, prefix, lane): Promise<string[]> {
+      const mine = (r: Row): boolean => { if (!lane) return true; const s = r.src as { system?: unknown; native_id?: unknown } | undefined; return s?.system === lane.system && (lane.native_id === undefined || s?.native_id === lane.native_id); };
+      return [...stored(kind).values()].filter((r) => !r.gone && (r.id as string).startsWith(prefix) && mine(r)).map((r) => r.id as string).sort();
     },
   };
 }

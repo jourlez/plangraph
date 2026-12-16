@@ -2,10 +2,13 @@
 // in client code to an operation path. No I/O. Untrusted input: every field is type-checked and capped, nothing is evaluated.
 export const METHODS = ['get', 'put', 'post', 'delete', 'patch', 'head', 'options', 'trace'] as const;
 export type Method = (typeof METHODS)[number];
+/** The methods of the other contract formats (lib/sources/openapi/contracts.ts): protobuf rpc, AsyncAPI send and receive, GraphQL root fields. */
+export const CONTRACT_METHODS = ['rpc', 'send', 'receive', 'query', 'mutation', 'subscription'] as const;
+export type ContractMethod = (typeof CONTRACT_METHODS)[number];
 export const MAX_OPS = 5000, MAX_TEXT = 300;
 
-export interface ApiOp { method: Method; path: string; operationId?: string; summary?: string; tags?: string[]; deprecated?: boolean }
-export interface ApiSpec { title?: string; version?: string; servers: string[]; ops: ApiOp[]; truncated: boolean }
+export interface ApiOp { method: Method | ContractMethod; path: string; operationId?: string; summary?: string; tags?: string[]; deprecated?: boolean }
+export interface ApiSpec { title?: string; version?: string; servers: string[]; ops: ApiOp[]; truncated: boolean; /** operations left out because another had the same method and path (contract formats only) */ duplicates?: number }
 export type SpecResult = { ok: true; spec: ApiSpec } | { ok: false; error: string };
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);

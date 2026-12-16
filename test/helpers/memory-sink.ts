@@ -27,7 +27,7 @@ export function memorySink(): MemorySink {
       return r;
     },
     async markGone(kind, ids): Promise<number> { const s = goneIds.get(kind) ?? new Set<string>(); goneIds.set(kind, s); for (const i of ids) s.add(i); return ids.length; },
-    async existingIds(kind, prefix): Promise<string[]> { return [...(store.get(kind)?.keys() ?? [])].filter((i) => i.startsWith(prefix)).sort(); },
+    async existingIds(kind, prefix, lane): Promise<string[]> { return [...(store.get(kind)?.values() ?? [])].filter((r) => r.id.startsWith(prefix) && (!lane || (r.src.system === lane.system && (lane.native_id === undefined || r.src.native_id === lane.native_id)))).map((r) => r.id).sort(); },
     rows: (kind) => [...(store.get(kind)?.values() ?? [])].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     kinds: () => [...store.keys()].sort(),
     gone: (kind) => [...(goneIds.get(kind) ?? [])].sort(),

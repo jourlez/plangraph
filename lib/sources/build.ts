@@ -18,6 +18,7 @@ import { createGitSource } from './git/source.ts';
 import type { GitExec, GitSource, GitSourceOptions } from './git/index.ts';
 import { discoverClones } from './git/access.ts';
 import { createOpenapiSource } from './openapi/index.ts';
+import { createCatalogSource } from './catalog/index.ts';
 import { createDocsSource } from './docs/source.ts';
 import { createConfluenceSource } from './confluence/index.ts';
 import { createSymbolsSource } from './symbols/index.ts';
@@ -139,9 +140,6 @@ export function buildSteps(i: BuildInput): Step[] {
   };
 
   // Steps of the sources still to be written: not configured until their owner replaces the body (see docs/research/2026-12-16-enterprise-roadmap.md).
-  const pending = (id: 'catalog'): Step => ({ id, async prepare(): Promise<Prepared | Skipped> { return unconfigured(`sources.${id}`); } });
-  const catalog = pending('catalog');
-
   // Confluence Cloud: the same Atlassian site, trust decision and credentials as Jira (deps.jira()); a site that is not trusted is a refusal that names the `plangraph setup connect jira ...` line.
   const confluence: Step = {
     id: 'confluence',
@@ -183,6 +181,17 @@ export function buildSteps(i: BuildInput): Step[] {
         ...(c.maxSymbols !== undefined ? { maxSymbols: c.maxSymbols } : {}), ...(c.members !== undefined ? { members: c.members } : {}),
       });
       return { id: 'symbols', source, isDelta: (unit) => !full && source.unchanged(unit.id) };
+    },
+  };
+
+  const catalog: Step = {
+    id: 'catalog',
+    async prepare(): Promise<Prepared | Skipped> {
+      const c = s.catalog;
+      if (c === undefined) return unconfigured('sources.catalog');
+      const abs = (list: readonly string[] | undefined): string[] => (list ?? []).map((f) => path.resolve(i.workspaceRoot, f));
+      const source = createCatalogSource({ roots: roots(c.roots ?? s.git?.roots), discover, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}), files: abs(c.files), sbom: abs(c.sbom), edgeFiles: abs(c.edgeFiles) });
+      return { id: 'catalog', source, isDelta: () => false };
     },
   };
 
