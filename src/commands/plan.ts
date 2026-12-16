@@ -19,7 +19,7 @@ import { siteTag } from '../../lib/tracker.ts';
 import { consentAction } from '../../lib/consent/token.ts';
 import { initGraphRepo, excludeFromParent } from '../../lib/workspace.ts';
 import { trustProblems } from '../../lib/fetch/trust.ts';
-import { CUR, SEED, claudeSteer, consentGate, dbFile, rel, verbose, usage, dataError, readJsonInput, modelFromDb, readItems, capOf, precheckTargets, writeState, refuseWrite, nextCommand, nextList, dataText } from './shared.ts';
+import { CUR, SEED, claudeSteer, tokenApprover, type Approver, dbFile, rel, verbose, usage, dataError, readJsonInput, modelFromDb, readItems, capOf, precheckTargets, writeState, refuseWrite, nextCommand, nextList, dataText } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import type { Model, PlanRecord } from '../../lib/model.ts';
@@ -394,7 +394,9 @@ export async function init(ctx: Ctx, args: Args<{ agents?: boolean; workspace?: 
 // - no token: outside Claude Code only (inside it, consentGate refuses even on a terminal), a terminal on stdin (an agent that follows a
 //   printed hint has none) and a typed host; nothing is written before the confirmation. Without a terminal it refuses (exit 2).
 // Returns false when the user did not confirm.
-async function approveAliasHere(ctx: Ctx, name: string, token: string | undefined): Promise<boolean> {
+// The work itself takes an Approver (src/commands/shared.ts): the CLI passes the token or a terminal (tokenApprover), the MCP tool approve_alias
+// (src/mcp-consent.ts) the person's answer to Claude Code's prompt (promptApprover); both run this function.
+export async function approveAliasHere(ctx: Ctx, name: string, approve: Approver): Promise<boolean> {
   if (!isAliasName(name)) throw usage(`--alias needs an alias name (ALIAS_RE ^[a-z][a-z0-9_-]{0,31}$)`);
   // Every check that does not need the person's consent comes BEFORE the gate: the gate spends the consent token, and a token spent by a command that then refuses
   // for an alias it does not know or a folder that is no repository would leave the person with a dialog to answer again for nothing.
@@ -402,7 +404,7 @@ async function approveAliasHere(ctx: Ctx, name: string, token: string | undefine
   if (!entry) throw usage(`alias ${name} is not defined in ${reg.file}; add it under "aliases" first (docs/JIRA.md, Keep the tenant out of the repository, portably)`);
   const key = repoKey(ctx.root);
   if (!key) throw usage(`alias ${name} can be approved only inside a git repository; this directory is not one`);
-  const viaDialog = consentGate(ctx, 'doctor --fix --alias', consentAction('approve-alias', name), token, 'The user approves an alias in an interactive terminal (docs/JIRA.md, Approving an alias)');
+  const viaDialog = approve('doctor --fix --alias', consentAction('approve-alias', name), { elsewhere: 'The user approves an alias in an interactive terminal (docs/JIRA.md, Approving an alias)', route: { tool: 'approve_alias', input: { alias: name, folder: ctx.root }, terminal: `plangraph setup doctor --fix --alias ${name}` } });
   let host = ''; try { host = entry.base_url ? new URL(entry.base_url).host.toLowerCase() : String(entry.cloud_id || '').toLowerCase(); } catch { host = ''; }
   const expect = host || name;
   // already approved for this repository: the token above is spent, nothing is rewritten and no question is asked again (an approval is idempotent, as `setup trust` is)
@@ -425,7 +427,7 @@ async function doctor(ctx: Ctx, args: Args<{ fix?: boolean; alias?: string; cons
   if (args.values.consent !== undefined && args.values.alias === undefined) throw usage('--consent goes with --fix --alias: plangraph setup doctor --fix --alias NAME');
   if (args.values.alias !== undefined) {
     if (!args.values.fix) throw usage('--alias goes with --fix: plangraph setup doctor --fix --alias NAME');
-    if (!(await approveAliasHere(ctx, args.values.alias, args.values.consent))) return 1;
+    if (!(await approveAliasHere(ctx, args.values.alias, tokenApprover(ctx, args.values.consent)))) return 1;
   }
   const f = S.readFormat(ctx.dir);
   ctx.config(); // a bad config.json is refused (exit 2) exactly as by every reader, after the data-format check

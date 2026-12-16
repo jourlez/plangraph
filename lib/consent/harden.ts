@@ -136,3 +136,78 @@ export function isApplied(file: string, block: HardenBlock): boolean {
     return mergeSettings(JSON.parse(text.replace(/^\uFEFF/, '')), block).added === 0;
   } catch { return false; } // absent, unreadable, not JSON, not an object: not protected
 }
+
+// ---- managed settings (`plangraph setup harden --managed`): a document for an administrator to deploy; nothing here reads or writes a file ----
+// Every key below was checked against the Claude Code documentation on 2026-12-16 (settings-reference, managed-settings, monitoring-usage,
+// permissions, mcp); the quotes the choice rests on are next to each key in managedSettings. test/harden-managed.test.ts pins the document.
+
+/** The plugin id the document force-enables by default: `plugin-name@marketplace-name` of this repository's marketplace (.claude-plugin/marketplace.json). */
+export const DEFAULT_PLUGIN_ID = 'plangraph@plangraph-marketplace';
+const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}@[a-z0-9][a-z0-9._-]{0,63}$/;
+/** One key of the managed document: its dotted name, whether the consent boundary needs it, why, and the documentation page it was checked against. */
+export interface ManagedKey { key: string; optional: boolean; why: string; doc: string }
+export interface ManagedSettings { document: Record<string, unknown>; keys: ManagedKey[]; deploy: string[] }
+
+/** An https collector URL with no user, password, query, fragment, space or control character, at most 300 characters; null when it is not one. */
+function collectorUrl(s: string): string | null {
+  if (typeof s !== 'string' || s.length > 300 || /[\s\x00-\x1f\x7f]/.test(s)) return null;
+  let u: URL;
+  try { u = new URL(s); } catch { return null; }
+  if (u.protocol !== 'https:' || u.username !== '' || u.password !== '' || u.search !== '' || u.hash !== '' || u.hostname === '') return null;
+  return s;
+}
+
+/**
+ * The managed-settings document for plangraph's consent boundary. Paths use the `~/` prefix (each person's own home on a shared machine): the trust
+ * directory inside Claude Code is always `<account home>/.config/plangraph` (lib/fetch/trust.ts configRoot). `pluginId` (default DEFAULT_PLUGIN_ID)
+ * is the `plugin@marketplace` id the organisation installs plangraph under; `otelEndpoint` adds the optional audit telemetry block.
+ * @throws when pluginId or otelEndpoint is malformed (the message never repeats the value)
+ */
+export function managedSettings(opts: { pluginId?: string; otelEndpoint?: string } = {}): ManagedSettings {
+  const pluginId = opts.pluginId ?? DEFAULT_PLUGIN_ID;
+  if (!PLUGIN_ID_RE.test(pluginId)) throw new Error('--plugin-id takes plugin-name@marketplace-name (lower-case letters, digits, . _ -)');
+  const endpoint = opts.otelEndpoint === undefined ? null : collectorUrl(opts.otelEndpoint);
+  if (opts.otelEndpoint !== undefined && endpoint === null) throw new Error('--otel-endpoint takes an https URL with no user, password, query or fragment, at most 300 characters');
+  const document: Record<string, unknown> = {
+    permissions: {
+      // settings-reference, permissions.disableBypassPermissionsMode: "Prevent anyone from entering `bypassPermissions` mode." Type: the string "disable".
+      disableBypassPermissionsMode: 'disable',
+      // settings-reference, permissions.deny; permissions: "Deny and ask rules apply when any subcommand matches them" and "`Edit(docs/**)` in place of `Write(docs/**)`";
+      // `~/path` is "Path from home directory". Bash rules are "not a security boundary around the program": the sandbox keys below are the OS-level part.
+      deny: ['Edit(~/.config/plangraph/**)', 'Edit(~/.claude/settings.json)', 'Bash(plangraph setup trust *)', 'Bash(plangraph setup connect *)', 'Bash(plangraph setup doctor --fix --alias *)', 'Bash(plangraph setup harden --apply *)'],
+    },
+    // settings-reference, allowManagedHooksOnly: "`true`: only managed hooks run, plus Agent SDK hooks and hooks from plugins your managed settings force-enable";
+    // enabledPlugins: "keyed by `plugin-name@marketplace-name`"; "Claude Code matches on the full `plugin@marketplace` ID".
+    allowManagedHooksOnly: true,
+    enabledPlugins: { [pluginId]: true },
+    // settings-reference, sandbox.allowUnsandboxedCommands: "`false`: Claude Code ignores that parameter, so while the sandbox is running, commands Claude runs are
+    // sandboxed unless they match an `excludedCommands` entry"; sandbox.filesystem.denyWrite: "Block sandboxed commands from writing to specific paths";
+    // sandbox path prefixes: "`~/` Relative to home directory".
+    // sandbox.excludedCommands: "Name commands that Claude Code runs outside the sandbox"; "Your entries take a Bash call out of the sandbox only when they cover every command in it".
+    sandbox: { enabled: true, allowUnsandboxedCommands: false, excludedCommands: ['plangraph ingest jira pull *', 'plangraph ingest fetch *'], filesystem: { denyWrite: ['~/.config/plangraph', '~/.claude/settings.json'] } },
+  };
+  // monitoring-usage, Administrator configuration (the managed example: CLAUDE_CODE_ENABLE_TELEMETRY, OTEL_LOGS_EXPORTER, OTEL_EXPORTER_OTLP_ENDPOINT) and
+  // Audit MCP activity: "enable the logs exporter and set `OTEL_LOG_TOOL_DETAILS=1`" (server name, tool name and call arguments in the events).
+  if (endpoint !== null) document.env = { CLAUDE_CODE_ENABLE_TELEMETRY: '1', OTEL_LOGS_EXPORTER: 'otlp', OTEL_EXPORTER_OTLP_ENDPOINT: endpoint, OTEL_LOG_TOOL_DETAILS: '1' };
+  const ref = 'https://code.claude.com/docs/en/settings-reference';
+  const keys: ManagedKey[] = [
+    { key: 'permissions.deny', optional: false, why: 'Claude\'s file tools cannot edit the trust directory or the user settings file, and the gated commands cannot run through Bash inside Claude Code, so trust is granted only through the plangraph MCP tools, whose prompt a person answers on every call. Deny rules hold in every permission mode.', doc: `${ref}#permissions-deny` },
+    { key: 'sandbox.enabled', optional: false, why: 'Bash commands run in the OS sandbox.', doc: `${ref}#sandbox-enabled` },
+    { key: 'sandbox.allowUnsandboxedCommands', optional: false, why: 'false: a command cannot be retried outside the sandbox.', doc: `${ref}#sandbox-allowunsandboxedcommands` },
+    { key: 'sandbox.filesystem.denyWrite', optional: false, why: 'A sandboxed command (a script an agent wrote included) cannot write the trust directory or the user settings file. The plangraph MCP server runs outside the sandbox and still can, after the prompt.', doc: `${ref}#sandbox-filesystem-denywrite` },
+    { key: 'sandbox.excludedCommands', optional: true, why: 'ingest jira pull and ingest fetch refuse to send a credential through the sandbox proxy, so inside Claude Code they must run outside the sandbox. They write no trust file. Without these entries, run them in a terminal.', doc: `${ref}#sandbox-excludedcommands` },
+    { key: 'permissions.disableBypassPermissionsMode', optional: true, why: 'Recommended. The MCP tools prompt in bypassPermissions anyway; this also keeps every other prompt (the consent hook\'s included).', doc: `${ref}#permissions-disablebypasspermissionsmode` },
+    { key: 'allowManagedHooksOnly', optional: true, why: 'Only managed hooks and the hooks of force-enabled plugins run, so no user or repository hook can answer for the person. It blocks every other hook in the organisation: decide it for the whole fleet.', doc: `${ref}#allowmanagedhooksonly` },
+    { key: 'enabledPlugins', optional: true, why: `Force-enables ${pluginId}, so its consent hook keeps running under allowManagedHooksOnly. Give your organisation's own id with --plugin-id.`, doc: `${ref}#enabledplugins` },
+    { key: 'env', optional: true, why: endpoint === null ? 'Not emitted: add --otel-endpoint URL for the OpenTelemetry audit trail (tool_decision events with the MCP tool name and its input).' : 'OpenTelemetry audit trail: tool_decision events carry the MCP tool name and its input. OTEL_LOG_TOOL_DETAILS=1 also logs Bash commands and tool input: check that with your privacy rules. Set OTEL_EXPORTER_OTLP_PROTOCOL and OTEL_EXPORTER_OTLP_HEADERS for your collector.', doc: 'https://code.claude.com/docs/en/monitoring-usage#audit-security-events' },
+  ];
+  const deploy = [
+    'Save it as managed-settings.json, or as a drop-in such as managed-settings.d/50-plangraph.json next to it, in the system directory: macOS /Library/Application Support/ClaudeCode/, Linux and WSL /etc/claude-code/, Windows C:\\Program Files\\ClaudeCode\\ (https://code.claude.com/docs/en/managed-settings). Or deliver the same keys through MDM or server-managed settings.',
+    'Only an administrator may be able to write the file and its directory. Delete the keys marked optional that your organisation does not want.',
+    'Sites everyone may use: list them in plangraph-allowed-sites.json in the same directory, owned by root and not writable by group or others; plangraph reads it as the trust source an agent cannot edit (docs/TEAM-SETUP.md, Administrator: the allowlist file).',
+    'With these keys the gated plangraph commands are refused inside Claude Code; people use the plangraph MCP tools (trust_site, connect_site, approve_alias, init_workspace, apply_hardening), which ask on every call, or a terminal outside Claude Code. Do not also deploy `plangraph setup harden --apply` (its excludedCommands entries would be denied anyway).',
+    'To make the plugin\'s hooks harder to edit, deploy its marketplace to a directory only an administrator can write and declare it in extraKnownMarketplaces (https://code.claude.com/docs/en/settings-reference#allowmanagedhooksonly).',
+    'Check it on one machine first: docs/INTEGRATIONS.md, Verify the MCP approval tools.',
+  ];
+  return { document, keys, deploy };
+}

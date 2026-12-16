@@ -110,6 +110,49 @@ export function claudeSteer(ctx: Ctx): { exists: boolean; steered: boolean } {
 /** A usage or data error with a long-standing message and no hint (the message already says what to do). */
 export const usage = (message: string): PlangraphError => new PlangraphError('USAGE', message);
 
+/**
+ * The other two routes to a gated action, named in a refusal of the token path: the plangraph MCP tool (src/mcp-consent.ts; Claude Code shows its
+ * permission prompt on every call in every permission mode, and the server runs outside the Bash sandbox, so it works where the sandbox stops the token
+ * claim) and the exact command for a plain terminal outside Claude Code. `input` is the tool input that names what is granted.
+ */
+export interface GateRoute { tool: string; input: Record<string, string>; terminal: string }
+/** The callable name Claude Code gives a tool of the plugin's server: `mcp__plugin_<plugin>_<server>__<tool>` (https://code.claude.com/docs/en/mcp, "Tools from a plugin-bundled MCP server"). */
+export const PLUGIN_TOOL_PREFIX = 'mcp__plugin_plangraph_plangraph__';
+/**
+ * One sentence naming the MCP tool, its input, and the terminal command; it leads the refusal because an error line is cut at 400 characters
+ * (src/errors.ts errorLines). A `folder` is shown as a placeholder: errorLines prints the repository path as `.`, which the tool would refuse.
+ */
+export function routeText(r: GateRoute): string {
+  const input = Object.hasOwn(r.input, 'folder') ? { ...r.input, folder: '<absolute path of this repository>' } : r.input;
+  return `use the MCP tool ${PLUGIN_TOOL_PREFIX}${r.tool} ${JSON.stringify(input)} (it asks you each call and works in the sandbox) or, in a terminal outside Claude Code, ${r.terminal}`;
+}
+/** A shell word for a terminal command shown to the person: plain words as they are, anything else single-quoted. */
+export const shellWord = (s: string): string => (/^[A-Za-z0-9._:/@%+=,-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
+
+/**
+ * How a gated action learns that a person agreed: `approve(command, action)` returns true when the agreement came from a dialog or a prompt (no further
+ * question), false when the command's own terminal path must still ask, and throws (exit 2, nothing written) when there is no agreement. The CLI passes
+ * tokenApprover (the consent token or a terminal, consentGate); the MCP tools pass promptApprover (the person answered Claude Code's prompt for the call).
+ * The work of each gated action is one function that takes an Approver (src/commands/trust.ts trustSite, connect.ts connectSite, plan.ts
+ * approveAliasHere, harden.ts applyHardening), so the two routes run the same code.
+ */
+export type Approver = (command: string, action: string, opts?: { elsewhere?: string; invalidTail?: string; route?: GateRoute }) => boolean;
+/** The CLI route: the consent token the hook appended (`--consent TOKEN`), or a terminal outside Claude Code (consentGate). */
+export const tokenApprover = (ctx: Ctx, token: unknown): Approver => (command, action, o = {}) => consentGate(ctx, command, action, token, o.elsewhere, o.invalidTail, o.route);
+/**
+ * The MCP route: the person approved Claude Code's prompt for a tool call whose input named `approved` (the same consentAction string the command
+ * computes). The command recomputes its action from what it parsed and must reach exactly this string, or it refuses: the prompt cannot approve one
+ * thing and the server do another. Inside Claude Code a config directory the environment moved is refused first, as consentGate does.
+ */
+export function promptApprover(ctx: Ctx, approved: string): Approver {
+  return (command, action) => {
+    const root = configRoot(ctx.env).problem;
+    if (root !== null) throw usage(`${command}: ${root}; nothing was written`);
+    if (action !== approved) throw usage(`${command}: this request would do something other than what was approved (${oneLine(action, 120)}); nothing was written`);
+    return true;
+  };
+}
+
 const ALLOWLIST_HINT = 'In CI or a script, list the site in the organisation allowlist (PLANGRAPH_ALLOWED_SITES or the managed plangraph-allowed-sites.json) instead';
 /**
  * The consent rule of the four gated actions: `setup trust`, `setup doctor --fix --alias`, `setup connect` and `setup harden --apply` (controller ruling, Task 4;
@@ -125,19 +168,21 @@ const ALLOWLIST_HINT = 'In CI or a script, list the site in the organisation all
  * - Inside Claude Code, a config directory the environment moved away from the fixed one (lib/fetch/trust.ts configRoot): refuses first.
  * Never prints the token.
  */
-export function consentGate(ctx: Ctx, command: string, action: string, token: unknown, elsewhere = ALLOWLIST_HINT, invalidTail = ''): boolean {
+export function consentGate(ctx: Ctx, command: string, action: string, token: unknown, elsewhere = ALLOWLIST_HINT, invalidTail = '', route?: GateRoute): boolean {
   const root = configRoot(ctx.env).problem; // inside Claude Code the environment cannot move the trust files: said before the token is looked at
   if (root !== null) throw usage(`${command}: ${root}; nothing was written`);
   if (token !== undefined) {
     let cwd = ''; try { cwd = fs.realpathSync.native(path.resolve(ctx.cwd ?? process.cwd())); } catch { cwd = ''; }
-    const why: { reason?: string } = {};
+    const why: { reason?: string; unwritable?: string } = {};
     if (typeof token === 'string' && cwd && consumeConsentToken(token, ctx.env, { expect: { action, cwd }, why })) return true;
-    throw usage(`${command}: the consent token is not valid: ${typeof token !== 'string' ? 'it is not a string' : why.reason ?? 'the folder of the command cannot be resolved'}; nothing was written. Inside Claude Code, run the command again and approve the dialog: the plangraph consent hook adds a new token${invalidTail}`);
+    const reason = typeof token !== 'string' ? 'it is not a string' : why.reason ?? 'the folder of the command cannot be resolved';
+    if (why.unwritable !== undefined && route) throw usage(`${command}: the consent token directory is not writable here (${why.unwritable}, a sandbox): ${routeText(route)}. Nothing was written. Details: ${reason}`); // a sandbox: no token can ever be spent here, so the MCP tool is the route that works
+    throw usage(`${command}: the consent token is not valid: ${reason}; nothing was written. Inside Claude Code, run the command again and approve the dialog: the plangraph consent hook adds a new token${invalidTail}`);
   }
   // Inside Claude Code a terminal proves nothing (a script wrapped in script(1) has a pseudo-terminal): refuse without a token, even on a TTY.
   // An agent can unset the markers and run the command under a pseudo-terminal (`env -u CLAUDECODE script -q /dev/null plangraph ...`): a terminal on stdin proves
   // nothing while a Claude Code process is an ancestor (lib/consent/ancestry.ts). A chain that cannot be read keeps the terminal path. The real `ps` is read only on the real environment.
-  if (insideClaudeCode(ctx.env) || (ctx.stdin?.isTTY && (ctx.procs !== undefined || ctx.env === process.env) && hasClaudeAncestor(ctx.procs))) throw usage(`${command} needs your approval inside Claude Code: ask Claude to run it as a plain command so the permission dialog appears; approving the dialog adds the consent token. A command you type with ! gets no dialog: approve it in your own terminal outside Claude Code instead. Nothing was written${invalidTail}`);
+  if (insideClaudeCode(ctx.env) || (ctx.stdin?.isTTY && (ctx.procs !== undefined || ctx.env === process.env) && hasClaudeAncestor(ctx.procs))) throw usage(`${command} needs your approval inside Claude Code: ${route ? `${routeText(route)}. Or ask Claude to run it as one plain command so the dialog appears (a ! command gets none). Nothing was written` : 'ask Claude to run it as a plain command so the permission dialog appears; approving the dialog adds the consent token. A command you type with ! gets no dialog: approve it in your own terminal outside Claude Code instead. Nothing was written'}${invalidTail}`); // with a route, the tool leads: an error line stops at 400 characters (src/errors.ts)
   if (ctx.stdin?.isTTY) return false;
   throw usage(`${command} needs an interactive terminal on stdin or a consent token from the Claude Code dialog; nothing was written. ${elsewhere}`);
 }

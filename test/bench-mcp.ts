@@ -2,7 +2,7 @@
 // Token cost of the optional MCP adapter (docs/MCP.md), measured as follows:
 //   node test/bench-mcp.ts [--dir SCRATCH] [--check [--doc FILE]]
 // --check compares the block with the one between the MCP-BENCH markers of docs/MCP.md (or FILE) and exits 1 on drift; it never writes.
-// 1. the up-front cost (bound: 2,700 characters of tools/list): bytes of the tools/list result (what a client without deferred tool loading puts in context every session)
+// 1. the up-front cost (bound: 2,700 characters of tools/list, and 2,700 characters for the approval tool definitions): bytes of the tools/list result (what a client without deferred tool loading puts in context every session)
 //    and of the initialize result; 2. the per-call cost on the token benchmark's plan (test/bench-tokens.ts, 1400 tickets): for each
 //    of its 24 questions that one of the tools can answer (ticket), the CLI answer vs the MCP tool text and the whole
 //    JSON-RPC reply line. est tok = ceil(chars/4 x factor) from test/token-calibration.json (UNVERIFIED until the owner calibrates it).
@@ -14,6 +14,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { estimator, loadCalibration } from './bench-tokens.ts';
 import { createServer, serve, TOOLS } from '../src/mcp.ts';
+import { CONSENT_TOOLS } from '../src/mcp-consent.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const argv = process.argv.slice(2);
@@ -22,7 +23,8 @@ const bytes = (s: string) => Buffer.byteLength(s, 'utf8');
 
 const gen = spawnSync(process.execPath, [path.join(ROOT, 'test/bench-tokens.ts'), '--dir', SCRATCH, '--no-write'], { encoding: 'utf8', timeout: 300000 });
 if (gen.status !== 0) { console.error('bench-tokens failed:\n' + (gen.stderr || '').slice(0, 800)); process.exit(2); }
-const env = { ...process.env, PLANGRAPH_DIR: 'plangraph', PLANGRAPH_MCP: 'on', CLAUDE_PLUGIN_DATA: path.join(SCRATCH, '.plugin-data') }; // private data dir: bin/plangraph's compile cache never goes to the real HOME
+const env: Record<string, string | undefined> = { ...process.env, PLANGRAPH_DIR: 'plangraph', PLANGRAPH_MCP: 'on', CLAUDE_PLUGIN_DATA: path.join(SCRATCH, '.plugin-data') }; // private data dir: bin/plangraph's compile cache never goes to the real HOME
+delete env.PLANGRAPH_CONSENT_TOOLS; // the read-only reply line is measured alone; the approval tools get their own rows
 const est = estimator(loadCalibration());
 
 // The bench-tokens questions a tool answers (same numbering and keys: K1 T-700, K2 T-1200, K3 T-20).
@@ -46,11 +48,15 @@ const cli = (a: string[]) => { const r = spawnSync(process.execPath, [path.join(
 const list = reply(1), init = reply(0), defs = JSON.stringify(TOOLS);
 const MAX_LIST_CHARS = 2700; // task 28: tools/list stays under this many characters (the reply line, what a client loads eagerly)
 if (list.length > MAX_LIST_CHARS) { console.error(`tools/list reply is ${list.length} characters, over the ${MAX_LIST_CHARS} character bound`); process.exit(1); }
+const consentDefs = JSON.stringify(CONSENT_TOOLS), MAX_CONSENT_CHARS = 2700; // the approval tools (src/mcp-consent.ts), listed beside the read-only ones when PLANGRAPH_CONSENT_TOOLS=on: their own bound, test/mcp-consent.test.ts
+if (consentDefs.length > MAX_CONSENT_CHARS) { console.error(`the approval tool definitions are ${consentDefs.length} characters, over the ${MAX_CONSENT_CHARS} character bound`); process.exit(1); }
 const md = [`Tokenizer: est tok = ceil(chars/4) x ${loadCalibration().factor} (test/token-calibration.json, unverified). Bytes are exact.`, '',
   '| up-front item | bytes | est tok |', '|---|--:|--:|',
   `| tool definitions (JSON of the ${TOOLS.length} tools) | ${bytes(defs)} | ${est(defs)} |`,
   ...TOOLS.map((t) => `| - ${t.name} | ${bytes(JSON.stringify(t))} | ${est(JSON.stringify(t))} |`),
-  `| tools/list reply line | ${bytes(list)} | ${est(list)} |`, `| initialize reply line | ${bytes(init)} | ${est(init)} |`, '',
+  `| tools/list reply line | ${bytes(list)} | ${est(list)} |`, `| initialize reply line | ${bytes(init)} | ${est(init)} |`,
+  `| approval tool definitions (JSON of the ${CONSENT_TOOLS.length} tools, listed when PLANGRAPH_CONSENT_TOOLS=on) | ${bytes(consentDefs)} | ${est(consentDefs)} |`,
+  ...CONSENT_TOOLS.map((t) => `| - ${t.name} | ${bytes(JSON.stringify(t))} | ${est(JSON.stringify(t))} |`), '',
   '| # | call | cli bytes | mcp text bytes | same text | reply line bytes | wrapper bytes | cli est tok | reply est tok |', '|--:|---|--:|--:|:-:|--:|--:|--:|--:|'];
 let sc = 0, sr = 0;
 [...Q, ...EXTRA].forEach(([id, name, args, a], i) => {

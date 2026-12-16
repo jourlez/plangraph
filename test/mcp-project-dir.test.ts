@@ -30,7 +30,7 @@ function session(cwd: string, env: Record<string, string>): Promise<{ init: Repl
 
 test('mcp/servers.json passes the project directory and keeps the option variable', () => {
   const s = JSON.parse(fs.readFileSync(path.join(ROOT, 'mcp/servers.json'), 'utf8')) as { mcpServers: { plangraph: { env: Record<string, string> } } };
-  assert.deepEqual(s.mcpServers.plangraph.env, { PLANGRAPH_MCP_OPTION: '${user_config.mcp}', PLANGRAPH_PROJECT_DIR: '${CLAUDE_PROJECT_DIR}' });
+  assert.deepEqual(s.mcpServers.plangraph.env, { PLANGRAPH_MCP_OPTION: '${user_config.mcp}', PLANGRAPH_PROJECT_DIR: '${CLAUDE_PROJECT_DIR}', PLANGRAPH_CONSENT_TOOLS: 'on' });
 });
 
 test('started outside the project, with PLANGRAPH_PROJECT_DIR set: seven tools and a plan', async () => {
