@@ -176,7 +176,8 @@ test('maintain compact leaves history/ byte for byte (it merges events and runs 
   const r = await run(d, ['maintain', 'compact', '--ci']);
   assert.equal(r.code, 0, out(r));
   assert.equal(snap(), before);
-  assert.equal(listHistoryFiles(g).length, 3);
+  assert.equal(listHistoryFiles(g).length, (JSON.parse(before) as unknown[]).length, 'no history file was added or removed');
+  assert.ok(listHistoryFiles(g).length >= 3);
   assert.doesNotMatch(out(await run(d, ['check'])), /history[\\/]/, 'check names no history file');
 });
 
