@@ -107,3 +107,71 @@ test('absorbed tickets keep the parent buildable and checkable', async () => {
   assert.equal(c.code, 0, out(c));
   assert.ok(readStoreAt(path.join(ws, '.plangraph')).readKind('ticket', { defaults: false }).length > 0);
 });
+
+test('PATH may name the graph directory itself', async () => {
+  const w = await world();
+  const r = await run(w.ws, ['ingest', 'absorb', path.join('svc', '.plangraph')]);
+  assert.equal(r.code, 0, out(r));
+  assert.match(out(r), /absorbed svc\/\.plangraph: 2 added/);
+  assert.deepEqual(ids(w.parent), [`${T}/acme`, `${T}/beta`]);
+});
+
+test('a child whose data format is newer than this tool is a data error naming the child, and nothing is written', async () => {
+  const w = await world();
+  fs.writeFileSync(path.join(w.child, 'format.json'), '{"format_version":999,"min_reader":999,"storage":"entity","history":1}');
+  const p = tree(w.parent);
+  const r = await run(w.ws, ['ingest', 'absorb', 'svc']);
+  assert.equal(r.code, 2, out(r)); assert.match(out(r), /the child graph: \.: data format 999/);
+  assert.ok(!out(r).includes(w.child), 'the child path is not echoed');
+  assert.deepEqual(tree(w.parent), p);
+});
+
+test('a graph directory inside this graph directory is refused', async () => {
+  const w = await world();
+  const inner = path.join(w.parent, 'inner'); fs.mkdirSync(inner);
+  fs.copyFileSync(path.join(w.child, 'format.json'), path.join(inner, 'format.json'));
+  const r = await run(w.ws, ['ingest', 'absorb', path.join('.plangraph', 'inner')]);
+  assert.equal(r.code, 2, out(r)); assert.match(out(r), /inside this graph directory/);
+});
+
+test('a symlinked child graph directory is refused', async (t) => {
+  const w = await world(), link = path.join(w.ws, 'lnk');
+  try { fs.symlinkSync(w.child, link, 'junction'); } catch { t.skip('symlinks are not available here'); return; }
+  const r = await run(w.ws, ['ingest', 'absorb', link]);
+  assert.equal(r.code, 4, out(r)); assert.match(out(r), /symlink/);
+  assert.deepEqual(ids(w.parent), []);
+});
+
+test('damaged child files are skipped and counted (singular, then plural); the rest is still absorbed', async () => {
+  const w = await world();
+  const files = fs.readdirSync(path.join(w.child, 'nodes', 'ext'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith('.pg'));
+  fs.writeFileSync(path.join(files[0]!.parentPath, files[0]!.name), 'not a node file\n\0\0');
+  const one = await run(w.ws, ['ingest', 'absorb', 'svc']);
+  assert.equal(one.code, 0, out(one));
+  assert.match(out(one), /1 added, 0 unchanged, 0 conflicts, 1 damaged file skipped \(run plangraph check in the child\)/);
+  fs.writeFileSync(path.join(files[1]!.parentPath, files[1]!.name), 'not a node file either\n\0\0');
+  const two = await run(w.ws, ['ingest', 'absorb', 'svc']);
+  assert.match(out(two), /0 added, 0 unchanged, 0 conflicts, 2 damaged files skipped/);
+});
+
+test('conflicts: the open item is rewritten only when its text changes; more than 20 are listed as 20 plus a count', async () => {
+  const w = await world();
+  await node(w.ws, 'acme', 'Parent One');
+  await run(w.ws, ['ingest', 'absorb', 'svc']);
+  const first = readStoreAt(w.parent).readKind('openitem').filter((i) => i.kind === 'conflict');
+  assert.equal(first.length, 1);
+  assert.equal((await run(w.svc, ['record', 'node', T, 'acme', '--set', 'name=Child Two'])).code, 0);
+  const again = await run(w.ws, ['ingest', 'absorb', 'svc']);
+  assert.match(out(again), /1 conflict/);
+  const second = readStoreAt(w.parent).readKind('openitem').filter((i) => i.kind === 'conflict' && i.key === first[0]?.key);
+  assert.notEqual(second.at(-1)?.text, first[0]?.text, 'the new child version is named in the item');
+  for (let i = 0; i < 21; i++) {
+    assert.equal((await node(w.svc, `n${String(i).padStart(2, '0')}`, `Child ${i}`)).code, 0);
+    assert.equal((await node(w.ws, `n${String(i).padStart(2, '0')}`, `Parent ${i}`)).code, 0);
+  }
+  const many = await run(w.ws, ['ingest', 'absorb', 'svc']);
+  assert.equal(many.code, 0, out(many));
+  assert.match(out(many), /22 conflicts/);
+  assert.equal(out(many).split('\n').filter((l) => l.startsWith('conflict ')).length, 20);
+  assert.match(out(many), /\.\.\. 2 more conflicts \(see plangraph status --open\)/);
+});
