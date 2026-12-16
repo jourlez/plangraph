@@ -97,7 +97,7 @@ export function buildSteps(i: BuildInput): Step[] {
       const mark = (unit: string): string => `jira:${conn.tenant}:${unit}`;
       const source = createJiraSource({
         client: conn.client, siteUrl, tenant: conn.tenant,
-        ...(s.jira.projects !== undefined ? { projects: s.jira.projects } : {}), ...(s.jira.remoteLinks !== undefined ? { remoteLinks: s.jira.remoteLinks } : {}), ...(s.jira.reconcile !== undefined ? { reconcile: s.jira.reconcile } : {}), ...(s.jira.overlapMinutes !== undefined ? { overlapMinutes: s.jira.overlapMinutes } : {}),
+        ...(s.jira.projects !== undefined ? { projects: s.jira.projects } : {}), ...(s.jira.jql !== undefined ? { jql: s.jira.jql } : {}), ...(s.jira.remoteLinks !== undefined ? { remoteLinks: s.jira.remoteLinks } : {}), ...(s.jira.reconcile !== undefined ? { reconcile: s.jira.reconcile } : {}), ...(s.jira.overlapMinutes !== undefined ? { overlapMinutes: s.jira.overlapMinutes } : {}),
         since: (unit) => marks.peek(mark(unit)), // the catalog unit is never asked: the adapter reads it whole and its watermark is never stored
       });
       return {

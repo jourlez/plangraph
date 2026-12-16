@@ -26,6 +26,7 @@ The site and credentials are not here: `jira.tenant` (an alias) and `setup conne
 |---|---|---|---|
 | `site_url` | `https://` origin, no path, user name, port or query | the `base_url` of a site-token or Data Center alias | the address used for the browse links in `src.url`; required in scoped mode (the gateway does not say it) |
 | `projects` | list of Jira project keys | every project the account can read | only these projects are loaded |
+| `jql` | a JQL condition, at most 1,000 characters, no `ORDER BY` | none | added to every issue search of a project as `project = "KEY" AND (jql)`: for a project several customers or teams share (`cf[10045] = "Acme"`). The tenant alias's own query is used by `ingest jira pull` only; the history source reads by project and by this key. |
 | `remote_links` | boolean | true | read each issue's remote links (one request per issue) |
 | `reconcile` | boolean | false | in a delta read, also compare the keys Jira still has with the stored keys |
 | `overlap_minutes` | 0 to 1440 | 10 | minutes subtracted from the watermark |

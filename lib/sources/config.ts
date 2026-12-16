@@ -10,7 +10,7 @@ import type { Caps } from './ado/index.ts';
 
 export const SOURCE_IDS = ['jira', 'git', 'docs', 'openapi', 'ado', 'azure', 'entra'] as const;
 
-interface JiraSettings { siteUrl?: string; projects?: string[]; remoteLinks?: boolean; reconcile?: boolean; overlapMinutes?: number }
+interface JiraSettings { siteUrl?: string; projects?: string[]; jql?: string; remoteLinks?: boolean; reconcile?: boolean; overlapMinutes?: number }
 interface GitSettings { roots?: string[]; stats?: 'lines' | 'files' | 'none'; projects?: string[]; tracker?: string }
 interface DocsSettings { roots?: string[]; files?: string[]; maxDocs?: number; maxTextBytes?: number; textKinds?: string[]; lastModified?: boolean }
 interface OpenapiSettings { specs: string[]; roots?: string[]; scanClients?: boolean; maxScanFiles?: number }
@@ -83,7 +83,7 @@ const roots = (r: Reader, v: unknown, path: string): string[] | undefined => r.l
 const names = (r: Reader, v: unknown, path: string, ok: (s: string) => boolean, what: string): string[] | undefined => r.list(v, path, (x, at) => r.str(x, at, ok, what));
 
 function parseJira(r: Reader, v: unknown): JiraSettings | undefined {
-  const o = r.obj(v, 'sources.jira', ['site_url', 'projects', 'remote_links', 'reconcile', 'overlap_minutes']);
+  const o = r.obj(v, 'sources.jira', ['site_url', 'projects', 'jql', 'remote_links', 'reconcile', 'overlap_minutes']);
   if (o === undefined) return undefined;
   const out: JiraSettings = {};
   if (o.site_url !== undefined) {
@@ -93,6 +93,7 @@ function parseJira(r: Reader, v: unknown): JiraSettings | undefined {
   set(out, 'projects', names(r, o.projects, 'sources.jira.projects', (s) => JIRA_KEY.test(s), 'must be a Jira project key such as ACME'));
   set(out, 'remoteLinks', r.bool(o.remote_links, 'sources.jira.remote_links'));
   set(out, 'reconcile', r.bool(o.reconcile, 'sources.jira.reconcile'));
+  if (o.jql !== undefined) set(out, 'jql', r.str(o.jql, 'sources.jira.jql', (q) => q.trim().length > 0 && q.length <= 1000 && !/[\x00-\x1f]/.test(q) && !/\border\s+by\b/i.test(q), 'must be a JQL condition without ORDER BY (at most 1000 characters)'));
   set(out, 'overlapMinutes', r.int(o.overlap_minutes, 'sources.jira.overlap_minutes', 0, 1440));
   return out;
 }
