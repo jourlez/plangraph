@@ -19,12 +19,11 @@ const token = (cwd: string): string => mintConsentToken({ PLANGRAPH_CONFIG_DIR: 
 const env = { PLANGRAPH_CONFIG_DIR: CFG };
 const initWs = (cwd: string, ...extra: string[]) => run(cwd, ['setup', 'init', '--workspace', '--consent', token(cwd), ...extra], env);
 
-test('without a consent token (no terminal, outside Claude Code) it refuses and writes nothing', async () => {
+test('without a consent token it still initializes: the command is not gated', async () => {
   const d = tmp();
   const r = await run(d, ['setup', 'init', '--workspace'], env);
-  assert.equal(r.code, 2, out(r));
-  assert.match(out(r), /needs an interactive terminal on stdin or a consent token/);
-  assert.equal(fs.existsSync(path.join(d, '.plangraph')), false);
+  assert.equal(r.code, 0, out(r));
+  assert.equal(fs.existsSync(path.join(d, '.plangraph', '.git')), true);
 });
 
 test('a plain folder: .plangraph is its own repository with the derived-file ignore lines, and the root gets no .git', async () => {

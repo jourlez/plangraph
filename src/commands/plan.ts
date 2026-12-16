@@ -17,7 +17,7 @@ import { hasAgentsBlock, planAgentsBlock } from './agents-block.ts';
 import { resolveTenant, sourceLine, loadRegistry, repoKey, approveAlias, isAliasName, fetchDecision } from '../jira-tenant.ts';
 import { siteTag } from '../../lib/tracker.ts';
 import { consentAction } from '../../lib/consent/token.ts';
-import { initGraphRepo, excludeFromParent, isWorkspaceGraph } from '../../lib/workspace.ts';
+import { initGraphRepo, excludeFromParent } from '../../lib/workspace.ts';
 import { trustProblems } from '../../lib/fetch/trust.ts';
 import { CUR, SEED, claudeSteer, consentGate, dbFile, rel, verbose, usage, dataError, readJsonInput, modelFromDb, readItems, capOf, precheckTargets, writeState, refuseWrite, nextCommand, nextList, dataText } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -337,7 +337,6 @@ export async function init(ctx: Ctx, args: Args<{ agents?: boolean; workspace?: 
   if (args.values.consent !== undefined && !workspace) throw usage('setup init: --consent belongs to --workspace');
   if (workspace) { // a workspace graph is its own git repository under <root>/.plangraph: every refusal and the consent gate (git init) come before the first write
     if (ctx.dir !== path.join(ctx.root, '.plangraph')) throw usage('setup init --workspace needs the default graph directory <workspace root>/.plangraph (no --dir, PLANGRAPH_DIR or .plangraphrc dir)');
-    if (!isWorkspaceGraph(ctx.dir)) consentGate(ctx, 'setup init --workspace', consentAction('workspace', 'init'), args.values.consent, 'Run it in your own terminal outside Claude Code'); // refuses (exit 2) before anything is written
   }
   const block = agents ? planAgentsBlock(ctx.root, named) : null; // every refusal comes before the first write
   const S = await import('../../lib/store.ts'), dir = ctx.dir, cfg = path.join(dir, 'config.json'), fmt = path.join(dir, S.FORMAT_FILE);

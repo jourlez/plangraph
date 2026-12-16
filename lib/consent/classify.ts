@@ -109,11 +109,6 @@ function gatedIn(words: readonly string[], budget: Budget): Origin[] {
       if (!rest.includes('--apply')) return;
       out.push({ kind: 'harden', ...(rest.length === 1 ? { target: 'settings' } : {}), ...(cli ? { cli } : {}) }); return;
     }
-    if (sub === 'init') { // `setup init --workspace` runs git init: gated; only `--workspace` and `--agents` (no value) can carry a token, any other word is gated without a target
-      const rest = words.slice(j + 1);
-      if (!rest.includes('--workspace')) return;
-      out.push({ kind: 'workspace', ...(rest.every((x) => x === '--workspace' || x === '--agents') && new Set(rest).size === rest.length ? { target: 'init' } : {}), ...(cli ? { cli } : {}) }); return;
-    }
     if (sub !== 'doctor') return;
     const rest = words.slice(j + 1), at = rest.findIndex((x) => x === '--alias' || x.startsWith('--alias='));
     if (!rest.includes('--fix') || at < 0) return;
@@ -241,7 +236,6 @@ export function wrappedGate(command: string): Classification | null {
       if (verb === 'trust') { const t = w.slice(j + 1).find((x) => !x.startsWith('-')); return { kind: 'trust', ...(t && !/[$`\\]/.test(t) ? { target: canonicalTarget(t) ?? t } : {}) }; }
       if (verb === 'connect') return { kind: 'connect' };
       if (verb === 'harden' && w.includes('--apply')) return { kind: 'harden', target: 'settings' };
-      if (verb === 'init' && w.includes('--workspace')) return { kind: 'workspace', target: 'init' };
       if (verb === 'doctor' && w.includes('--fix') && w.some((x) => x === '--alias' || x.startsWith('--alias='))) {
         const a = w.indexOf('--alias'), eq = w.find((x) => x.startsWith('--alias='));
         const alias = a >= 0 ? w[a + 1] : eq?.slice(8);
