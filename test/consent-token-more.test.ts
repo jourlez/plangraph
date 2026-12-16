@@ -20,7 +20,7 @@ function plant(env: Env, id: string, content: unknown, mtime?: number): string {
   const dir = consentDir(env);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const f = path.join(dir, id);
-  fs.writeFileSync(f, typeof content === 'string' ? content : JSON.stringify(content));
+  fs.writeFileSync(f, typeof content === 'string' ? content : JSON.stringify(content), { mode: 0o600 });
   if (mtime !== undefined) fs.utimesSync(f, mtime / 1000, mtime / 1000);
   return f;
 }
@@ -122,7 +122,7 @@ test('minting sweeps what is expired or unreadable and keeps what is fresh; an e
 
 test('minting works when the directory cannot be listed (the sweep is best effort)', (ctx) => {
   const env = envOf();
-  fs.mkdirSync(consentDir(env), { recursive: true });
+  fs.mkdirSync(consentDir(env), { recursive: true, mode: 0o700 });
   ctx.mock.method(fs, 'readdirSync', () => { throw new Error('denied'); });
   const t = mintConsentToken(env);
   ctx.mock.restoreAll();
