@@ -75,7 +75,7 @@ Tokenizer: est tok is an estimate, ceil(chars/4) x calibration factor 1 (test/to
 | output (no ground-truth check) | bytes | est tok |
 |---|--:|--:|
 | card (session start, printed once per session) | 501 | 126 |
-| explain | 1427 | 357 |
+| explain | 1445 | 362 |
 | explain try | 511 | 128 |
 | ticket T-1200 -v | 2623 | 656 |
 
@@ -131,4 +131,4 @@ full sentences for human-facing text).
 
 ## Surface size
 
-`plangraph explain` prints 1,427 bytes without the final newline (`wc -c` counts 1,428; about 357 est tok, chars/4) for the eighteen commands and their sub-commands; `plangraph explain try` prints 511 bytes, `plangraph explain flow done` 416 bytes and `plangraph explain status` 1,230 bytes. The MCP `tools/list` reply is 2,659 characters for seven tools (see [docs/MCP.md](MCP.md)). The tables above were measured with an earlier command surface and have not been re-measured; the row labelled `explain whatif` is the help of `try`.
+`plangraph explain` prints 1,445 bytes without the final newline (`wc -c` counts 1,446; about 362 est tok, chars/4) for the eighteen commands and their sub-commands; `plangraph explain try` prints 511 bytes, `plangraph explain flow done` 416 bytes and `plangraph explain status` 1,230 bytes. The MCP `tools/list` reply is 2,659 characters for seven tools (see [docs/MCP.md](MCP.md)). The tables above were measured with an earlier command surface and have not been re-measured; the row labelled `explain whatif` is the help of `try`.

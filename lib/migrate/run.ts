@@ -30,7 +30,7 @@ export interface MigrateOptions {
   /** Largest total size of rewritten text staged in one transaction (default 512 MiB). */
   maxBytes?: number;
 }
-export interface StepReport { id: string; from: number; to: number; summary: string; files: string[] }
+interface StepReport { id: string; from: number; to: number; summary: string; files: string[] }
 export interface MigrateReport {
   status: 'current' | 'dry-run' | 'migrated';
   from: number;

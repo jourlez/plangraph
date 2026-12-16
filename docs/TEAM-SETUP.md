@@ -137,6 +137,52 @@ The allowlist protects against a different thing: a user or an agent adding site
 
 It is not a sandbox. Hooks and commands run as you. More in [SECURITY.md](../SECURITY.md) and in [research/2026-12-01-trust-boundary.md](research/2026-12-01-trust-boundary.md), which has the threat model.
 
+## Administrator: pin the plugin and run channels
+
+This section is for an administrator who wants the fleet on one reviewed release of plangraph, and optionally a stable and a latest channel. It follows the Claude Code pages [Host and distribute marketplaces](https://code.claude.com/docs/en/plugins/host-marketplace.md) and [Manage Claude Code plugins for your organization](https://code.claude.com/docs/en/plugins/org.md) and the [marketplace reference](https://code.claude.com/docs/en/plugins/marketplace-reference.md), read on 2026-12-16. Nothing here was run against a live Claude Code.
+
+Why the entry in this repository does not pin. `.claude-plugin/marketplace.json` lists plangraph with `"source": "./"`, a path inside the same repository. The documented fields `ref` and `sha` exist only for the `github`, `url` and `git-subdir` source types, so a relative-path entry cannot carry them, and this file adds none. The plugin's `version` lives in `.claude-plugin/plugin.json` (the documentation says to set it in one of the two places, and a test here keeps the marketplace entry free of it). The pin belongs in a marketplace file that you own.
+
+Steps.
+
+1. Pick a release. Releases are tags `vX.Y.Z` on `main`. Take the full commit id: `git ls-remote https://github.com/jourlez/plangraph 'refs/tags/vX.Y.Z^{}'` (the release notes also say `Commit: <sha>`). Check the release asset: `gh attestation verify plangraph-X.Y.Z.tar.gz --repo jourlez/plangraph` and compare `sha256sum -c plangraph-X.Y.Z.tar.gz.sha256`. The SBOM is the asset `plangraph-sbom.cdx.json` (SECURITY.md).
+2. Create a marketplace repository of your own, for example `acme-corp/plugins`, with `.claude-plugin/marketplace.json`:
+
+```json
+{
+  "name": "acme-plugins",
+  "owner": { "name": "Acme Platform Team" },
+  "plugins": [
+    {
+      "name": "plangraph",
+      "source": { "source": "github", "repo": "jourlez/plangraph", "ref": "vX.Y.Z", "sha": "<the full 40-character lowercase commit id of step 1>" }
+    }
+  ]
+}
+```
+
+   When `ref` and `sha` are both set, Claude Code checks out the `sha`, so the install still works if the tag is later moved or deleted. Do not add a `version` here: plangraph sets it in `plugin.json`, and setting both is reported by `claude plugin validate`. Run `claude plugin validate .` in the repository before you commit.
+3. Register it for everyone in managed settings, and turn the plugin on. Pin the marketplace repository itself to a reviewed commit with a full SHA in `ref` (needs Claude Code 2.1.324 or later on every machine), and decide auto-update yourself:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "acme-plugins": {
+      "source": { "source": "github", "repo": "acme-corp/plugins", "ref": "<full commit id of your marketplace repository>" },
+      "autoUpdate": false
+    }
+  },
+  "enabledPlugins": { "plangraph@acme-plugins": true }
+}
+```
+
+4. Move to a new release by review: change `ref` and `sha` in your marketplace file, commit, and move the `ref` of step 3 to that commit. Users receive the new copy because the plugin's version (from `plugin.json`) changed; a pin that moves without a version change would leave them on the cached copy.
+5. Optional lock-down: `strictKnownMarketplaces` in managed settings is the allowlist of marketplaces users may add (see "Restrict what users can install" in the organization page); `DISABLE_AUTOUPDATER` in the managed `env` block turns plugin auto-update off for the fleet.
+
+Stable and latest channels. Host two marketplaces with different `name` values (Claude Code identifies a marketplace by its name, so one user cannot register two with the same name): `acme-stable` with the `ref` and `sha` of the reviewed release, and `acme-latest` with `"ref": "main"` and no `sha`. Give each user group the matching `extraKnownMarketplaces` entry through that group's managed settings (a managed settings file or MDM profile per group, a gateway policy per group, or server-managed settings per group on an Enterprise plan; a group's settings do not merge with the organization-wide ones, so list every marketplace the group needs). Because the plugin sets `version` in `plugin.json`, the `latest` channel moves when a new version is committed on `main`, and a commit that does not change the version does not reach users with a cached copy.
+
+A single developer who wants a fixed release without an administrator can add the catalog at a tag: `/plugin marketplace add jourlez/plangraph#vX.Y.Z` (documented: `#<ref>` on the add command pins the branch or tag of the catalog).
+
 ## Troubleshooting
 
 | What you see | What it means | What to run |
