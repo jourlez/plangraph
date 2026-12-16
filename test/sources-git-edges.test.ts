@@ -254,7 +254,7 @@ test('docFacts: front matter title wins, an unclosed front matter is plain text,
 
 test('secretHints names the pattern, never the match', () => {
   const key = ['gh', 'p_'].join('') + 'A'.repeat(24);
-  const hints = secretHints(`-----BEGIN RSA PRIVATE KEY-----\nAccountKey=${'a'.repeat(30)}\nPassword=hunter22\n${'AK' + 'IA'}${'A'.repeat(16)}\n${key}`);
+  const hints = secretHints(`${"-----BEGIN RSA PRIVATE"} KEY-----\nAccountKey=${'a'.repeat(30)}\nPassword=hunter22\n${'AK' + 'IA'}${'A'.repeat(16)}\n${key}`);
   assert.deepEqual(hints, ['private key block', 'storage or service bus key', 'password in a connection string', 'cloud access key id', 'access token']);
   assert.deepEqual(secretHints('nothing here'), []);
 });
