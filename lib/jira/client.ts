@@ -18,6 +18,9 @@ const RULES: Record<'cloud' | 'datacenter', Array<[string, RegExp]>> = {
     ['GET', /^\/rest\/api\/3\/status$/], ['GET', /^\/rest\/api\/3\/workflow\/search$/], ['GET', /^\/rest\/api\/3\/user\/search$/],
     ['GET', /^\/rest\/agile\/1\.0\/board$/], ['GET', /^\/rest\/agile\/1\.0\/board\/\d+\/sprint$/], ['GET', /^\/rest\/agile\/1\.0\/sprint\/\d+\/issue$/],
     ['GET', /^\/wiki\/api\/v2\/spaces\/\d{1,20}\/pages$/], // Confluence Cloud v2: the pages of one space (sync-fetch)
+    // Confluence Cloud v2, the `confluence` source (lib/sources/confluence). Verified against https://dac-static.atlassian.com/cloud/confluence/openapi-v2.v3.json on 2026-12-16:
+    // getPages GET /pages (scope read:page:confluence), getSpaces GET /spaces (read:space:confluence), getPageById GET /pages/{id} (read:page:confluence), getPageLabels GET /pages/{id}/labels. Reads only.
+    ['GET', /^\/wiki\/api\/v2\/pages$/], ['GET', /^\/wiki\/api\/v2\/spaces$/], ['GET', /^\/wiki\/api\/v2\/pages\/\d{1,20}$/], ['GET', /^\/wiki\/api\/v2\/pages\/\d{1,20}\/labels$/],
   ],
   datacenter: [
     ['GET', /^\/rest\/api\/2\/myself$/], ['POST', /^\/rest\/api\/2\/search$/], ['GET', new RegExp(`^/rest/api/2/issue/${K}$`)],

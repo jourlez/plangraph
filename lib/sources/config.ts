@@ -16,7 +16,7 @@ interface DocsSettings { roots?: string[]; files?: string[]; maxDocs?: number; m
 // Placeholders: each source's owner replaces the empty shape and its parser (parseCatalog etc.) with the real settings.
 interface CatalogSettings { [k: string]: never }
 interface SymbolsSettings { [k: string]: never }
-interface ConfluenceSettings { [k: string]: never }
+interface ConfluenceSettings { spaces: string[]; maxPages?: number; bodyFormat?: 'storage' | 'atlas_doc_format'; maxTextBytes?: number; labels?: boolean; overlapMinutes?: number; reconcileDays?: number }
 interface SharepointSettings { [k: string]: never }
 interface OpenapiSettings { specs: string[]; roots?: string[]; scanClients?: boolean; maxScanFiles?: number }
 interface AdoSettings { org: string; projects?: string[]; branchStats?: boolean; definitions?: boolean; caps?: Partial<Caps>; keys?: { pattern?: string; tracker?: string; ignore?: string[] } }
@@ -116,7 +116,21 @@ function parseGit(r: Reader, v: unknown): GitSettings | undefined {
 
 const parseCatalog = (r: Reader, v: unknown): CatalogSettings | undefined => (r.obj(v, 'sources.catalog', []) === undefined ? undefined : {});
 const parseSymbols = (r: Reader, v: unknown): SymbolsSettings | undefined => (r.obj(v, 'sources.symbols', []) === undefined ? undefined : {});
-const parseConfluence = (r: Reader, v: unknown): ConfluenceSettings | undefined => (r.obj(v, 'sources.confluence', []) === undefined ? undefined : {});
+function parseConfluence(r: Reader, v: unknown): ConfluenceSettings | undefined {
+  const o = r.obj(v, 'sources.confluence', ['spaces', 'max_pages', 'body_format', 'max_text_bytes', 'labels', 'overlap_minutes', 'reconcile_days']);
+  if (o === undefined) return undefined;
+  const spaces = names(r, o.spaces, 'sources.confluence.spaces', (s) => /^[A-Za-z0-9~._-]{1,255}$/.test(s), 'must be a Confluence space key such as ENG');
+  if (spaces === undefined || spaces.length === 0) { if (spaces?.length === 0 || o.spaces === undefined) r.bad('sources.confluence.spaces', 'is required: a list of Confluence space keys (at most 100)'); return undefined; }
+  if (spaces.length > 100) { r.bad('sources.confluence.spaces', 'has more than 100 entries'); return undefined; }
+  const out: ConfluenceSettings = { spaces };
+  set(out, 'maxPages', r.int(o.max_pages, 'sources.confluence.max_pages', 1, 1000000));
+  set(out, 'bodyFormat', r.oneOf(o.body_format, 'sources.confluence.body_format', ['storage', 'atlas_doc_format'] as const));
+  set(out, 'maxTextBytes', r.int(o.max_text_bytes, 'sources.confluence.max_text_bytes', 1024, 4 * 1024 * 1024));
+  set(out, 'labels', r.bool(o.labels, 'sources.confluence.labels'));
+  set(out, 'overlapMinutes', r.int(o.overlap_minutes, 'sources.confluence.overlap_minutes', 0, 1440));
+  set(out, 'reconcileDays', r.int(o.reconcile_days, 'sources.confluence.reconcile_days', 0, 365));
+  return out;
+}
 const parseSharepoint = (r: Reader, v: unknown): SharepointSettings | undefined => (r.obj(v, 'sources.sharepoint', []) === undefined ? undefined : {});
 
 function parseOpenapi(r: Reader, v: unknown): OpenapiSettings | undefined {

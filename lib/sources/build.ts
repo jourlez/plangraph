@@ -17,6 +17,7 @@ import type { GitExec, GitSource, GitSourceOptions } from './git/index.ts';
 import { discoverClones } from './git/access.ts';
 import { createOpenapiSource } from './openapi/index.ts';
 import { createDocsSource } from './docs/source.ts';
+import { createConfluenceSource } from './confluence/index.ts';
 import { createJiraSource } from './jira/index.ts';
 import type { Prepared, Skipped, Step } from './run.ts';
 import type { SourcesSettings } from './config.ts';
@@ -135,8 +136,38 @@ export function buildSteps(i: BuildInput): Step[] {
   };
 
   // Steps of the sources still to be written: not configured until their owner replaces the body (see docs/research/2026-12-16-enterprise-roadmap.md).
-  const pending = (id: 'catalog' | 'symbols' | 'confluence' | 'sharepoint'): Step => ({ id, async prepare(): Promise<Prepared | Skipped> { return unconfigured(`sources.${id}`); } });
-  const catalog = pending('catalog'), symbols = pending('symbols'), confluence = pending('confluence'), sharepoint = pending('sharepoint');
+  const pending = (id: 'catalog' | 'symbols' | 'sharepoint'): Step => ({ id, async prepare(): Promise<Prepared | Skipped> { return unconfigured(`sources.${id}`); } });
+  const catalog = pending('catalog'), symbols = pending('symbols'), sharepoint = pending('sharepoint');
+
+  // Confluence Cloud: the same Atlassian site, trust decision and credentials as Jira (deps.jira()); a site that is not trusted is a refusal that names the `plangraph setup connect jira ...` line.
+  const confluence: Step = {
+    id: 'confluence',
+    async prepare(): Promise<Prepared | Skipped> {
+      const c = s.confluence;
+      if (c === undefined) return unconfigured('sources.confluence');
+      let conn: JiraConnection;
+      try { conn = await deps.jira(); } catch (e) {
+        if (!(e instanceof JiraError)) throw e;
+        return e.code === 'not_trusted' ? { skipped: 'the Atlassian site is not trusted on this machine', kind: 'refused', lines: [oneLine(e.message, 600)] } : { skipped: oneLine(e.message, 300), kind: 'unavailable', lines: ['plangraph setup doctor'] };
+      }
+      const siteUrl = conn.siteUrl ?? s.jira?.siteUrl;
+      const mark = (unit: string): string => `confluence:${conn.tenant}:${unit}`, keysMark = (unit: string): string => `${mark(unit)}:keys`;
+      const dueMs = (c.reconcileDays ?? 7) * 86400000;
+      const source = createConfluenceSource({
+        client: conn.client, tenant: conn.tenant, spaces: c.spaces, ...(siteUrl !== undefined ? { siteUrl } : {}),
+        ...(c.maxPages !== undefined ? { maxPages: c.maxPages } : {}), ...(c.bodyFormat !== undefined ? { bodyFormat: c.bodyFormat } : {}), ...(c.maxTextBytes !== undefined ? { maxTextBytes: c.maxTextBytes } : {}),
+        ...(c.labels !== undefined ? { labels: c.labels } : {}), ...(c.overlapMinutes !== undefined ? { overlapMinutes: c.overlapMinutes } : {}),
+        ...(keys !== undefined ? { projects: keys } : {}), ...(s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}),
+        since: (unit) => marks.peek(mark(unit)),
+        reconcile: (unit) => { const t = Date.parse(marks.peek(keysMark(unit)) ?? ''); return !Number.isFinite(t) || Date.now() - t >= dueMs; }, // the periodic key pass that finds deleted and moved pages
+      });
+      return {
+        id: 'confluence', source,
+        isDelta: (unit) => marks.peek(mark(unit.id)) !== undefined,
+        after: (unit) => { const w = source.watermark(unit.id), k = source.keyPassAt(unit.id); if (w !== undefined) marks.set(mark(unit.id), w); if (k !== undefined) marks.set(keysMark(unit.id), k); },
+      };
+    },
+  };
 
   const docs: Step = {
     id: 'docs',
