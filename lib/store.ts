@@ -239,10 +239,14 @@ export function readFormat(dir: string): FormatInfo {
   if (!Number.isInteger(min) || (min as number) < 0 || (min as number) > (j.format_version as number)) throw bad('min_reader must be an integer <= format_version'); // Number.isInteger is the check (both)
   return { ...j, min_reader: min } as FormatInfo; // format_version and min_reader were both tested as integers above
 }
+/** The canonical text of format.json for `info`: unknown fields kept by the caller, `history` stamped from format 4 on. */
+export function formatText(info: { format_version: number; min_reader: number; storage?: string; [k: string]: unknown }): string {
+  // format 4 holds the history tier: the marker names its schema major version (lib/history/kinds.ts HISTORY_VERSION, docs/HISTORY.md)
+  return canonLine({ ...info, ...(info.format_version >= 4 ? { history: 1 } : {}) }, { order: ['format_version', 'min_reader', 'storage', 'history'] }) + '\n';
+}
 export function writeFormat(dir: string, { format_version, min_reader, storage }: { format_version: number; min_reader: number; storage?: string }): void {
   const old = ((): Partial<FormatInfo> => { try { return readFormat(dir); } catch { return {}; } })(); // keep unknown fields
-  // format 4 holds the history tier: the marker names its schema major version (lib/history/kinds.ts HISTORY_VERSION, docs/HISTORY.md)
-  writeAtomic(path.join(dir, FORMAT_FILE), canonLine({ ...old, format_version, min_reader, ...(storage === undefined ? {} : { storage }), ...(format_version >= 4 ? { history: 1 } : {}) }, { order: ['format_version', 'min_reader', 'storage', 'history'] }) + '\n');
+  writeAtomic(path.join(dir, FORMAT_FILE), formatText({ ...old, format_version, min_reader, ...(storage === undefined ? {} : { storage }) }));
 }
 // supported = {version, min}. mode 'write' (default): any newer directory is a hard error. mode 'read': a newer directory is readable
 // when its min_reader <= our version (additive changes only; unknown fields are ignored).
