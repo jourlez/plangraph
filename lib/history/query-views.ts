@@ -8,7 +8,7 @@ import { KIND_NAMES } from './kinds.ts';
 const CHUNK = 100;
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /** `ACME-12` before `ACME-3`'s successor: project name, then the number as a number. */
-const keyCmp = (a: string, b: string): number => { const x = /^(.*?)(\d+)$/.exec(a), y = /^(.*?)(\d+)$/.exec(b); return x && y ? cmp(x[1] ?? '', y[1] ?? '') || Number(x[2]) - Number(y[2]) : cmp(a, b); };
+const keyCmp = (a: string, b: string): number => { const x = /^(.*?)(\d+)$/.exec(a), y = /^(.*?)(\d+)$/.exec(b); return x && y ? cmp(x[1] as string, y[1] as string) || Number(x[2]) - Number(y[2]) : cmp(a, b); };
 const keyOf = (id: string): string => id.slice(id.indexOf(':') + 1);
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 
@@ -77,8 +77,9 @@ export function ticket(db: Db, keyOrId: string, opts: { recent?: number } = {}):
   if (!item) return empty(keyOrId);
   const detail = rowOf(db, 'work_item_detail', id);
   const incoming = edgesAt(db, 'to', id, undefined, TICKET_EDGES + 1);
-  let truncated = incoming.length > TICKET_EDGES;
+  const truncated = incoming.length > TICKET_EDGES; // at most that many edges are read, so at most that many commits are counted
   const confidence = new Map<string, EdgeInfo['confidence']>();
+  const conf = (id: string): EdgeInfo['confidence'] => confidence.get(id) as EdgeInfo['confidence']; // every pull request, commit and document id was read from an edge, which set it
   const commitIds: string[] = [], prIds: string[] = [], docIds: string[] = [];
   for (const e of incoming.slice(0, TICKET_EDGES)) {
     if (e.type === 'references' && COMMIT_ID.test(e.from)) commitIds.push(e.from);
@@ -90,12 +91,12 @@ export function ticket(db: Db, keyOrId: string, opts: { recent?: number } = {}):
   // commits: counted per repo from the ids alone, the most recent few read
   const uniqCommits = [...new Set(commitIds)].sort(cmp), byRepoId: Record<string, number> = {};
   for (const c of uniqCommits) { const r = COMMIT_ID.exec(c)?.[1] as string; byRepoId[r] = (byRepoId[r] ?? 0) + 1; }
-  const commitRows: Array<{ id: string; repo: string; sha: string; date: string | null; subject: string | null }> = [];
+  const commitRows: Array<{ id: string; repo: string; sha: string; date: string; subject: string | null }> = [];
   for (let i = 0; i < uniqCommits.length; i += CHUNK) {
     const part = uniqCommits.slice(i, i + CHUNK);
-    for (const r of db.all(`SELECT id, repo, sha, date, json_extract(json,'$.subject') AS subject FROM ${tableOf('commit_ref')} WHERE id IN (${part.map(() => '?').join(',')})`, ...part) as Array<{ id: string; repo: string; sha: string; date: unknown; subject: unknown }>) commitRows.push({ id: r.id, repo: r.repo, sha: r.sha, date: str(r.date), subject: str(r.subject) });
+    for (const r of db.all(`SELECT id, repo, sha, date, json_extract(json,'$.subject') AS subject FROM ${tableOf('commit_ref')} WHERE id IN (${part.map(() => '?').join(',')})`, ...part) as Array<{ id: string; repo: string; sha: string; date: unknown; subject: unknown }>) commitRows.push({ id: r.id, repo: r.repo, sha: r.sha, date: String(r.date), subject: str(r.subject) });
   }
-  commitRows.sort((a, b) => cmp(b.date ?? '', a.date ?? '') || cmp(a.id, b.id));
+  commitRows.sort((a, b) => cmp(b.date, a.date) || cmp(a.id, b.id));
   // pull requests and documents
   const prs = rowsById(db, 'pull_request', prIds), docs = rowsById(db, 'doc', docIds);
   const repoIds = [...new Set([...Object.keys(byRepoId), ...[...prs.values()].map((p) => String(p.repo)), ...[...docs.values()].map((d) => String(d.repo))])].sort();
@@ -110,17 +111,16 @@ export function ticket(db: Db, keyOrId: string, opts: { recent?: number } = {}):
     for (const p of db.all(`SELECT id, name FROM ${tableOf('pipeline')} WHERE repo = ? ORDER BY id`, r) as Array<{ id: string; name: string }>) pipelines.push({ id: p.id, name: p.name, repo: r });
     for (const e of edgesAt(db, 'from', r, ['deployed_as'], 200)) { const n = nodeInfo(db, e.to), row = rowOf(db, 'resource', e.to); resources.push({ id: e.to, name: n.label ?? e.to, env: str(row?.env), repo: r, confidence: e.confidence }); }
   }
-  const linked = ((item.links ?? []) as Array<{ type: string; direction: string; to: string }>).map((l) => { const n = nodeInfo(db, l.to); return { key: keyOf(l.to), id: l.to, type: l.type, direction: l.direction, summary: n.label, status: n.state }; }).sort((a, b) => keyCmp(a.key, b.key) || cmp(a.type, b.type));
+  const linked = (item.links as Array<{ type: string; direction: string; to: string }>).map((l) => { const n = nodeInfo(db, l.to); return { key: keyOf(l.to), id: l.to, type: l.type, direction: l.direction, summary: n.label, status: n.state }; }).sort((a, b) => keyCmp(a.key, b.key) || cmp(a.type, b.type));
   const decisions = (db.all(`SELECT id, json FROM ${tableOf('decision')} WHERE instr(json, ?) > 0 ORDER BY id LIMIT 50`, JSON.stringify(id)) as Array<{ id: string; json: unknown }>).map((r) => { const d = parseRow(r.json, 'decision'); return { id: r.id, text: String(d.text), status: String(d.status) }; });
-  if (uniqCommits.length > TICKET_EDGES) truncated = true;
   return {
     key: String(item.key), found: true, id, movedFrom, alsoIds: ids.slice(1), item, detail, linkedTickets: linked,
-    pullRequests: [...prs.entries()].map(([pid, p]) => ({ id: pid, repo: String(p.repo), repoName: nameOf(String(p.repo)), number: Number(PR_ID.exec(pid)?.[2]), state: str(p.state), title: str(p.title), confidence: confidence.get(pid) ?? 'declared' })).sort((a, b) => cmp(a.repoName ?? a.repo, b.repoName ?? b.repo) || a.number - b.number),
-    commits: { total: uniqCommits.length, byRepo, recent: commitRows.slice(0, recentMax).map((c) => ({ ...c, repoName: nameOf(c.repo), confidence: confidence.get(c.id) ?? 'declared' })) },
+    pullRequests: [...prs.entries()].map(([pid, p]) => ({ id: pid, repo: String(p.repo), repoName: nameOf(String(p.repo)), number: Number((PR_ID.exec(pid) as RegExpExecArray)[2]), state: str(p.state), title: str(p.title), confidence: conf(pid) })).sort((a, b) => cmp(a.repoName ?? a.repo, b.repoName ?? b.repo) || a.number - b.number),
+    commits: { total: uniqCommits.length, byRepo, recent: commitRows.slice(0, recentMax).map((c) => ({ ...c, repoName: nameOf(c.repo), confidence: conf(c.id) })) },
     repos: ticketRepos.map((r) => ({ id: r, name: nameOf(r) ?? r, state: names.get(r)?.state ?? 'unknown' })).sort((a, b) => cmp(a.name, b.name)),
     pipelines, resources: resources.sort((a, b) => cmp(a.id, b.id)),
-    docs: [...docs.entries()].map(([did, d]) => ({ id: did, repo: String(d.repo), repoName: nameOf(String(d.repo)), path: String(d.path), doc_kind: str(d.doc_kind), title: str(d.title), confidence: confidence.get(did) ?? 'declared' })).sort((a, b) => cmp(a.repoName ?? a.repo, b.repoName ?? b.repo) || cmp(a.path, b.path)),
-    decisions, sprints: ((item.sprints ?? []) as string[]).map((s) => nodeInfo(db, s)).sort((a, b) => cmp(a.id, b.id)), truncated,
+    docs: [...docs.entries()].map(([did, d]) => ({ id: did, repo: String(d.repo), repoName: nameOf(String(d.repo)), path: String(d.path), doc_kind: str(d.doc_kind), title: str(d.title), confidence: conf(did) })).sort((a, b) => cmp(a.repoName ?? a.repo, b.repoName ?? b.repo) || cmp(a.path, b.path)),
+    decisions, sprints: (item.sprints as string[]).map((s) => nodeInfo(db, s)).sort((a, b) => cmp(a.id, b.id)), truncated,
   };
 }
 
@@ -163,9 +163,7 @@ export function repoView(db: Db, idOrName: string, opts: { recent?: number; tick
   const c = db.get(`SELECT COUNT(*) AS n, MIN(date) AS first, MAX(date) AS last FROM ${t('commit_ref')} WHERE repo = ?`, id) as { n: number; first: unknown; last: unknown };
   const recent = db.all(`SELECT id, date, author, json_extract(json,'$.subject') AS subject FROM ${t('commit_ref')} WHERE repo = ? ORDER BY date DESC, id LIMIT ?`, id, recentMax) as Array<{ id: string; date: unknown; author: unknown; subject: unknown }>;
   const tickets = db.all(`SELECT e."to" AS id, COUNT(*) AS n FROM ${t('commit_ref')} c JOIN ${t('edge')} e ON e."from" = c.id AND e.type = 'references' WHERE c.repo = ? AND e."to" NOT LIKE '%@%' GROUP BY e."to" ORDER BY n DESC, e."to" LIMIT ?`, id, ticketsMax) as Array<{ id: string; n: number }>;
-  const patterns = new Map<string, string>(); // owner person -> the first CODEOWNERS pattern the edge cites
   const owners = edgesAt(db, 'to', id, ['owns'], 200).map((e) => ({ person: e.from, pattern: e.evidence[0]?.ref?.replace(/^CODEOWNERS:/, '') ?? null, edge: e }));
-  for (const o of owners) if (o.pattern !== null && !patterns.has(o.person)) patterns.set(o.person, o.pattern);
   return {
     found: true, id, candidates: [], name: String(row.name), state: row.disabled === true ? 'retired' : 'live', row: { ...rest, contributors: ((contributors ?? []) as unknown[]).slice(0, 10) } as Row, readmeChars: typeof readme === 'string' ? readme.length : 0,
     packages: ((row.packages ?? []) as Array<Record<string, unknown>>).map((p) => ({ ecosystem: String(p.ecosystem), name: String(p.name), spec: str(p.spec), scope: str(p.scope), file: str(p.file) })),
@@ -218,7 +216,7 @@ export function deployment(db: Db, repo: string, app: string): Deployment {
     const ok = ((full?.recent_runs ?? []) as Array<Record<string, unknown>>).filter((x) => x.result === 'succeeded').sort((a, b) => cmp(String(a.finished), String(b.finished))).at(-1);
     if (ok) evidence.push({ kind: 'pipeline-run', class: 'observed', source: `${p.name} run ${String(ok.id)}`, detail: `succeeded ${String(ok.finished)}` });
   }
-  if ([...names].some((n) => shareStem(r.name ?? '', n))) evidence.push({ kind: 'name-match', class: 'inferred', source: `${r.name} ~ ${[...names][0]}`, detail: 'names share a stem' });
+  if ([...names].some((n) => shareStem(r.name as string, n))) evidence.push({ kind: 'name-match', class: 'inferred', source: `${r.name} ~ ${[...names][0]}`, detail: 'names share a stem' });
   const has = (c: EvidenceClass): boolean => evidence.some((e) => e.class === c);
   const confidence = has('declared') && has('observed') ? 'confirmed' : has('declared') ? 'declared' : has('inferred') ? 'inferred' : 'none';
   return { ...base, confidence, deployed: confidence === 'confirmed' || confidence === 'declared', evidence };

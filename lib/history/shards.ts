@@ -50,7 +50,7 @@ export function listHistoryFiles(ctx: HistoryCtx, kind?: string): HistoryFile[] 
   };
   let kinds: string[]; try { kinds = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && KINDS.has(e.name)).map((e) => e.name); } catch { return []; }
   for (const k of kinds.sort()) if (kind === undefined || k === kind) walk(path.join(root, k), `${HISTORY_DIR}/${k}`, k);
-  return out.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+  return out.sort((a, b) => (a.rel < b.rel ? -1 : 1)); // paths are unique
 }
 
 /** Calls `onLine(line, lineNumber)` for each non-empty line of a shard file, reading it in 1 MiB chunks (a shard is never held in memory whole). The file is opened without following a link. A line longer than MAX_ROW_BYTES is refused. */
@@ -115,7 +115,7 @@ export interface WriteOpts {
 }
 export interface WriteResult { added: number; changed: number; unchanged: number; gone: number; missing: number; shards: string[] }
 
-const byId = (a: Row, b: Row): number => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
+const byId = (a: Row, b: Row): number => (String(a.id) < String(b.id) ? -1 : 1); // the ids of one shard are unique
 const clean = (row: Row): Row => Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined));
 const rowBytes = (text: string): number => Buffer.byteLength(text, 'utf8');
 

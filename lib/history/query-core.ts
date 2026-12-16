@@ -1,7 +1,7 @@
 // Shared parts of the history queries (docs/QUERY.md): the read-only database shape, the allowlists derived from the kind registry (lib/history/kinds.ts),
 // the node summary every query returns for an id, and the bounds. Nothing here writes. SQL text is built only from registry constants and the
 // allowlists below; every value reaches SQLite as a bound parameter.
-import { KINDS, KIND_NAMES } from './kinds.ts';
+import { EDGE_TYPES, KINDS, KIND_NAMES } from './kinds.ts';
 import type { KindDef, Row } from './kinds.ts';
 import { historyTableName } from './tables.ts';
 
@@ -32,11 +32,7 @@ const defOf = (kind: string): KindDef => { const d = KINDS.get(kind); if (!d) th
 export const columnsOf = (kind: string): ReadonlySet<string> => new Set(['id', 'shard', 'gone', 'seen', ...defOf(kind).columns.map((c) => c.name)]);
 export const q = (c: string): string => `"${c}"`;
 
-/** The edge types of the registry (the one source of the list). */
-const EDGE_TYPES: readonly string[] = (() => {
-  const t = defOf('edge').fields.find((f) => f.name === 'type')?.ty;
-  return typeof t === 'object' && 'enum' in t ? t.enum : [];
-})();
+const EDGE_LIST: readonly string[] = EDGE_TYPES;
 
 export const clamp = (v: number | undefined, def: number, max: number, what: string): number => {
   if (v === undefined) return def;
@@ -51,7 +47,7 @@ export function parseRow(json: unknown, kind: string): Row {
 
 // ---------- the label and state of a node, per kind ----------
 // A label is a column of the kind's table or a top-level field of its row (read with json_extract, a constant path); both are checked against the registry when this module loads.
-type Part = { col: string } | { field: string };
+export type Part = { col: string } | { field: string };
 const LABEL: Readonly<Record<string, Part>> = {
   work_item: { col: 'summary' }, sprint: { col: 'name' }, board: { col: 'name' }, release: { col: 'name' }, person: { col: 'display_name' }, repo: { col: 'name' }, commit_ref: { field: 'subject' },
   pull_request: { field: 'title' }, pipeline: { col: 'name' }, package: { col: 'name' }, resource: { col: 'name' }, account: { col: 'name' }, doc: { col: 'path' }, decision: { field: 'text' },
@@ -61,12 +57,15 @@ const LABEL: Readonly<Record<string, Part>> = {
 const STATE: Readonly<Record<string, Part>> = {
   work_item: { col: 'status' }, sprint: { col: 'state' }, pull_request: { col: 'state' }, resource: { col: 'state' }, directory: { col: 'status' }, decision: { col: 'status' }, repo: { col: 'disabled' }, release: { col: 'released' },
 };
-for (const [kind, parts] of [['label', LABEL], ['state', STATE]] as const) {
+/** Throws when a label or state names a kind that is not a node kind, or a column or field that the kind lacks. `what` is the table's name in the message. */
+export function checkParts(parts: Readonly<Record<string, Part>>, what: string, nodeKinds: readonly string[] = NODE_KINDS): void {
   for (const [k, p] of Object.entries(parts)) {
-    if (!NODE_KINDS.includes(k)) throw new Error(`${parts === LABEL ? 'LABEL' : 'STATE'} names ${k}, which is not a node kind`);
-    if ('col' in p ? !columnsOf(k).has(p.col) : !defOf(k).fields.some((f) => f.name === p.field)) throw new Error(`${kind} of ${k} is not a column or field of the kind`);
+    if (!nodeKinds.includes(k)) throw new Error(`${what} names ${k}, which is not a node kind`);
+    if ('col' in p ? !columnsOf(k).has(p.col) : !defOf(k).fields.some((f) => f.name === p.field)) throw new Error(`${what} of ${k} is not a column or field of the kind`);
   }
 }
+checkParts(LABEL, 'label');
+checkParts(STATE, 'state');
 const partSql = (p: Part): string => ('col' in p ? q(p.col) : `json_extract(json,'$.${p.field}')`);
 export const stateSql = (k: string): string => {
   const p = STATE[k];
@@ -129,6 +128,6 @@ export function edgesAt(db: Db, end: 'from' | 'to', id: string, types: readonly 
 /** Refuses an edge type that the registry does not declare. */
 export function checkTypes(types: readonly string[] | undefined): readonly string[] | undefined {
   if (types === undefined) return undefined;
-  for (const t of types) if (!EDGE_TYPES.includes(t)) throw new QueryError(`unknown edge type "${t}" (types: ${EDGE_TYPES.join(', ')})`);
+  for (const t of types) if (!EDGE_LIST.includes(t)) throw new QueryError(`unknown edge type "${t}" (types: ${EDGE_LIST.join(', ')})`);
   return [...new Set(types)].sort();
 }

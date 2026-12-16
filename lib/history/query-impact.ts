@@ -83,7 +83,7 @@ export function impact(db: Db, id: string, opts: ImpactOptions = {}): Impact {
       const next: ImpactNode[] = [];
       for (const at of frontier) {
         const mine: Link[] = links(db, at, side, fan, () => clipped.add(at.id));
-        mine.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.via < b.via ? -1 : a.via > b.via ? 1 : 0));
+        mine.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.via < b.via ? -1 : 1));
         for (const l of mine) {
           if (seen.has(l.id)) continue;
           if (count >= maxNodes) { nodesClipped = true; continue; }
@@ -99,7 +99,7 @@ export function impact(db: Db, id: string, opts: ImpactOptions = {}): Impact {
       if (links(db, at, side, fan, () => undefined).some((l) => !seen.has(l.id))) { depthLimited = true; break; }
     }
   }
-  result.sort((a, b) => (a.side === b.side ? 0 : a.side === 'downstream' ? -1 : 1) || a.depth - b.depth || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  result.sort((a, b) => (a.side === b.side ? 0 : a.side === 'downstream' ? -1 : 1) || a.depth - b.depth || (a.id < b.id ? -1 : 1));
   const summary: Impact['summary'] = {};
   for (const n of result) { const s = summary[n.kind ?? 'unknown'] ?? { downstream: 0, upstream: 0 }; s[n.side]++; summary[n.kind ?? 'unknown'] = s; }
   return { root: id, found: start.kind !== null || result.length > 0, nodes: result, summary, truncated: nodesClipped || clipped.size > 0 || depthLimited, nodesClipped, fanoutClipped: [...clipped].sort().slice(0, 50), depthLimited };

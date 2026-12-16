@@ -111,8 +111,7 @@ function secretProblem(host: string, path: string, query: string): string | null
   try { p = decodeURIComponent(path).toLowerCase(); } catch { return 'a path that does not decode'; }
   for (const [re, what] of SECRET_PATHS) if (re.test(p)) return what;
   if (host === 'graph.microsoft.com' && GRAPH_CREDENTIAL_PATH.test(p)) {
-    let select = '';
-    try { select = (new URLSearchParams(query).get('$select') ?? '').toLowerCase(); } catch { /* none */ }
+    const select = (new URLSearchParams(query).get('$select') ?? '').toLowerCase(); // URLSearchParams never throws on a string
     if (select === '' || CREDENTIAL_FIELD.test(select)) return 'applications or service principals without a $select that leaves the secrets and certificates out';
   }
   return null;
@@ -239,7 +238,7 @@ export function azRunner(proof: SiteProof | null, deps: AzDeps): AzClient {
   const refuse = (): never => { throw new AzError('not_trusted', 'the target is not trusted (plangraph setup trust ado:ORG, azure:SUBSCRIPTION or entra:TENANT)'); };
   if (!known) return Object.freeze({ request: async () => refuse(), get: async () => refuse() });
   const scope = (host: string, path: string): string | null => {
-    if (sys === 'ado') return host === 'dev.azure.com' && lc(path.split('/')[1] ?? '') === lc(name) ? null : 'the request is not for the trusted Azure DevOps organization';
+    if (sys === 'ado') return host === 'dev.azure.com' && lc(path.split('/')[1] as string) === lc(name) ? null : 'the request is not for the trusted Azure DevOps organization';
     if (sys === 'azure') return host === 'management.azure.com' && (lc(path) === `/subscriptions/${lc(name)}` || lc(path).startsWith(`/subscriptions/${lc(name)}/`)) ? null : 'the request is not for the trusted subscription';
     return host === 'graph.microsoft.com' ? null : 'the request is not for Microsoft Graph';
   };

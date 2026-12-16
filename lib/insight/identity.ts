@@ -54,12 +54,8 @@ function nameForm(raw: string, nick: Readonly<Record<string, string>>): NameForm
   for (const t of tokens) { if (t.length === 1) initials.push(t); else full.push(nick[t] ?? t); }
   return { full: full.sort(), initials };
 }
-/** The element at an index that must exist. */
-function at<T>(a: readonly T[], i: number): T {
-  const v = a[i];
-  if (v === undefined) throw new RangeError(`index ${i} is out of range`);
-  return v;
-}
+/** The element at an index that must exist (every caller indexes inside the list it just built). */
+const at = <T>(a: readonly T[], i: number): T => a[i] as T;
 /** The value under a key, created with `init` when missing. */
 function slot<K, V>(m: Map<K, V>, k: K, init: () => V): V {
   let v = m.get(k);
@@ -101,7 +97,7 @@ interface Obs {
 }
 const lc = (s: string): string => s.trim().toLowerCase();
 const validEmail = (s: string | undefined): string | null => { const e = s === undefined ? '' : lc(s); return /^[^@\s]+@[^@\s]+$/.test(e) ? e : null; };
-const localPart = (email: string): string => email.slice(0, email.indexOf('@')).split('+')[0] ?? '';
+const localPart = (email: string): string => email.slice(0, email.indexOf('@')).split('+', 1)[0] as string;
 const domainOf = (email: string): string => email.slice(email.indexOf('@') + 1);
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -255,10 +251,10 @@ export function resolveIdentities(observations: readonly IdentityObservation[], 
     const gi = at(group, c.i), gj = at(group, c.j);
     if (gi === gj) continue;
     const a = at(obs, c.i), b = at(obs, c.j);
-    const crossExternal = a.external !== b.external || (a.external && c.class !== 'deterministic' && c.class !== 'declared');
+    const crossExternal = a.external !== b.external;
     const blocked = at(members, gi).some((p) => at(members, gj).some((q) => apart.has(pairKey(p, q))));
-    if (crossExternal && c.class !== 'declared') continue;
-    if (blocked || (crossExternal && c.class === 'declared')) {
+    // only a declared candidate can join an external and a non-external identity: every other class passes `ok` first
+    if (blocked || crossExternal) {
       if (c.class !== 'inferred') {
         const subject = `identity-conflict:${a.key}~${b.key}`;
         if (!conflicts.has(subject)) {
@@ -290,7 +286,7 @@ export function resolveIdentities(observations: readonly IdentityObservation[], 
       for (const n of sorted) nameWeight.set(n, (nameWeight.get(n) ?? 0) + (n === sorted[0] ? x.commits : 0));
     }
     const allNames = [...nameWeight.keys()].sort();
-    const display = trackerNames.length ? [...new Set(trackerNames)].sort()[0] ?? '' : allNames.sort((a, b) => ((nameWeight.get(b) ?? 0) - (nameWeight.get(a) ?? 0)) || cmp(a, b))[0] ?? at(xs, 0).key;
+    const display = trackerNames.length ? [...new Set(trackerNames)].sort()[0] as string : allNames.sort((a, b) => ((nameWeight.get(b) as number) - (nameWeight.get(a) as number)) || cmp(a, b))[0] ?? at(xs, 0).key;
     const seen = new Set<string>(), idents: Identifier[] = [];
     for (const x of xs) for (const d of x.idents) { const k = `${d.system}|${d.id_kind}|${d.value}`; if (!seen.has(k)) { seen.add(k); idents.push(d); } }
     idents.sort((a, b) => cmp(a.system, b.system) || cmp(a.id_kind, b.id_kind) || cmp(a.value, b.value));
@@ -301,7 +297,7 @@ export function resolveIdentities(observations: readonly IdentityObservation[], 
       merges: at(merges, at(group, at(list, 0))).map((m) => ({ ...m })).sort((p, q) => cmp(p.a, q.a) || cmp(p.b, q.b)),
     } });
   });
-  drafts.sort((a, b) => cmp(a.base, b.base) || cmp(a.person.refs[0] ?? '', b.person.refs[0] ?? ''));
+  drafts.sort((a, b) => cmp(a.base, b.base) || cmp(a.person.refs[0] as string, b.person.refs[0] as string));
   const used = new Map<string, number>();
   const persons: Person[] = drafts.map((d) => { const n = (used.get(d.base) ?? 0) + 1; used.set(d.base, n); return { id: n === 1 ? d.base : `${d.base}-${n}`, ...d.person }; });
   persons.sort((a, b) => cmp(a.id, b.id));

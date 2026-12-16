@@ -159,7 +159,7 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
   const rewritten = await applyRenames(ctx, replace, pass.renames, at);
   if (put.added + put.changed + gone + rewritten.rows > 0) dataChanged = true;
   covered.set('identity', { full: true, units: new Set() });
-  for (const d of pass.result.openItems) found.push({ draft: { class: d.class, subject: scrub(d.subject), text: scrub(d.text), needs: d.needs ?? 'a human decision' }, origin: { source: 'identity', unit: '' } });
+  for (const d of pass.result.openItems) found.push({ draft: { class: d.class, subject: scrub(d.subject), text: scrub(d.text), needs: d.needs }, origin: { source: 'identity', unit: '' } });
   for (const old of pass.split) found.push({ draft: { class: 'gap', subject: `identity-split:${old}`, text: `rows that name ${old} may belong to more than one person, because identities that were one person are now kept apart`, needs: 'a full reload of the sources (plangraph ingest source all --full)' }, origin: { source: 'identity', unit: '' } });
   result.identity = { people: pass.persons.size, identities: Object.keys(state.resolved).length, renames: pass.renames.size, rows: rewritten.rows, split: pass.split.length };
 
@@ -187,7 +187,7 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
     const by = new Map<string, { count: number; seen: string }>();
     for (const r of readHistory(ctx, kind) as Row[]) {
       if (r.gone !== undefined && r.gone !== null) continue;
-      const system = typeof (r.src as { system?: unknown } | undefined)?.system === 'string' ? (r.src as { system: string }).system : 'unknown';
+      const system = (r.src as { system: string }).system; // the history reader refuses a row without one
       const e = by.get(system) ?? { count: 0, seen: '' };
       e.count++; if (typeof r.seen === 'string' && r.seen > e.seen) e.seen = r.seen;
       by.set(system, e);

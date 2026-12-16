@@ -123,7 +123,7 @@ export function adoSource(o: AdoOptions): AdoSource {
       let yaml: { text: string; truncated: boolean } | undefined;
       if (o.definitions !== false && repoGuid !== undefined && repoId !== undefined && yamlPath !== undefined) {
         const repo = repos.find((r) => str(r.id)?.toLowerCase() === repoGuid);
-        const text = await t.guard(pipelineIdOf(org, project, defId ?? 0), 'the pipeline YAML', 'Read access to the code of the project', () => api.fileText(project, repoGuid, yamlPath, str(obj(detail?.repository).defaultBranch)?.replace(/^refs\/heads\//, '') ?? str(repo?.defaultBranch)?.replace(/^refs\/heads\//, '')), true);
+        const text = await t.guard(pipelineIdOf(org, project, defId ?? 0), 'the pipeline YAML', 'Read access to the code of the project', () => api.fileText(project, repoGuid, yamlPath, str(obj(detail?.repository).defaultBranch)?.replace(/^refs\/heads\//, '') ?? str((repo as J).defaultBranch)?.replace(/^refs\/heads\//, '')), true);
         if (text !== undefined) yaml = text.length > caps.definitionBytes ? { text: text.slice(0, caps.definitionBytes), truncated: true } : { text, truncated: false };
       }
       const stats = runs === undefined || defId === undefined ? undefined : runs.get(defId) ?? NO_RUNS;

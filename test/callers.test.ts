@@ -34,6 +34,9 @@ const NEEDS_DECISION: Readonly<Record<string, readonly string[]>> = {
     'lib/insight/confidence.ts#removeEvidence', 'lib/insight/confidence.ts#revokeConfirmation', 'lib/insight/confidence.ts#targetConfidence', 'lib/insight/identity.ts#namesAgree',
     'lib/sources/entra/render-signin.ts#renderSignin', 'lib/sources/git/watermark.ts#memoryWatermarks',
   ],
+  'load-time registry guards: each module calls its own guard once when it is imported, and exports it so a test can feed it a malformed registry (the guard throws at import, so it cannot be tested through the module itself)': [
+    'lib/history/kinds.ts#checkRegistry', 'lib/history/query-core.ts#checkParts', 'lib/history/query-find.ts#checkSpec',
+  ],
   'a fixture converter for tests (test/helpers/plan-dir.ts adoptPlanDir): it belongs under test/helpers, moving it changes the imports of four test files': ['lib/store2/adopt.ts#adoptOldLayout'],
   'older than 1.0, called by tests or by scripts/ only (backtest, forecast, solver measurement, the older Jira client, open-item helpers): delete them or accept them as library surface': [
     'lib/backtest.ts#throughputOf', 'lib/forecast.ts#conformalQuantile', 'lib/forecast.ts#normCdf',

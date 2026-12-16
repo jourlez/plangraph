@@ -35,7 +35,7 @@ export function historySink(ctx: HistoryCtx, opts: HistorySinkOptions = {}): His
     const base: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(prev)) if (!ENVELOPE.includes(k)) base[k] = v;
     const out: Record<string, unknown> = { ...base };
-    const weaker = rank(d.src?.system) > rank(isObj(prev.src) ? prev.src.system : undefined), keep = new Set(weaker ? contested[kind] ?? [] : []);
+    const weaker = rank(d.src?.system) > rank((prev.src as { system?: unknown }).system), keep = new Set(weaker ? contested[kind] ?? [] : []);
     for (const [k, v] of Object.entries(d)) { if (v === undefined || v === null || (keep.has(k) && base[k] !== undefined)) continue; out[k] = k === 'x' && isObj(v) && isObj(base.x) ? { ...base.x, ...v } : v; }
     return out;
   };

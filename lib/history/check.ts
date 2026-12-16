@@ -50,7 +50,7 @@ export function checkHistory(root: string): HistoryViolation[] {
     else add('WRONG_KIND', r, 0, `history/ holds only a directory per kind (${[...KINDS.keys()].slice(0, 3).join(', ')}, ...): remove ${JSON.stringify(e.name.slice(0, 40))}`);
   }
   for (const rel of files.sort()) checkShard(root, rel, add);
-  return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line !== b.line ? a.line - b.line : a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+  return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line !== b.line ? a.line - b.line : a.code < b.code ? -1 : 1)); // one violation per code and file, so two never tie
 }
 
 function checkShard(root: string, rel: string, add: (code: HistoryCode, rel: string, line: number, fix?: string) => void): void {
@@ -65,7 +65,7 @@ function checkShard(root: string, rel: string, add: (code: HistoryCode, rel: str
   catch (e) { const c = (e as { code?: string }).code; add(c === 'ELOOP' || c === 'SYMLINK' ? 'SYMLINK' : c === 'TOO_LARGE' ? 'OVERSIZE' : 'BAD_LINE', rel, 0); return; }
   if (text.charCodeAt(0) === 0xfeff) note('NOT_CANONICAL', 1);
   const ls = text.replace(/^\uFEFF/, '').split('\n');
-  if (ls[ls.length - 1] === '') ls.pop(); else if (ls.length) note('NOT_CANONICAL', ls.length);
+  if (ls[ls.length - 1] === '') ls.pop(); else note('NOT_CANONICAL', ls.length); // split gives at least one piece: a last piece that is not empty is a last line without its newline
   for (let i = 0; i < ls.length; i++) {
     const n = i + 1, raw = ls[i] as string, line = raw.replace(/\r$/, '');
     if (line !== raw) note('NOT_CANONICAL', n);

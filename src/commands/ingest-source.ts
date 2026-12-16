@@ -120,7 +120,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
     if (e instanceof HistoryError) throw dataError(`history: ${oneLine(e.message, 300)}`, 'run `plangraph check` to see which row or shard it is');
     throw e;
   }
-  if (result.noUnit) throw usage(`no unit ${oneLine(unit ?? '', 80)} in ${src === 'all' ? 'any source' : src}: run with --dry-run to list the units`);
+  if (result.noUnit) throw usage(`no unit ${oneLine(unit as string, 80)} in ${src === 'all' ? 'any source' : src}: run with --dry-run to list the units`);
   if (src !== 'all') {
     const s = result.skipped[0];
     if (s?.kind === 'unconfigured') throw usage(`${src}: ${oneLine(s.reason, 300)} (docs/sources/CONFIG.md)`);

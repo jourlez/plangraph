@@ -50,7 +50,7 @@ const obsKey = (o: StoredObservation): string => JSON.stringify([o.system, o.nam
 const labelOf = (o: StoredObservation): string => {
   const name = o.name?.trim() ?? '';
   if (!JUNK.has(name.toLowerCase())) return name;
-  return o.login?.trim() || (o.email?.includes('@') ? o.email.slice(0, o.email.indexOf('@')).split('+')[0] ?? '' : '') || o.id?.trim() || '';
+  return o.login?.trim() || (o.email?.includes('@') ? o.email.slice(0, o.email.indexOf('@')).split('+')[0] as string : '') || o.id?.trim() || '';
 };
 
 export interface IdentityStore {
@@ -90,7 +90,7 @@ export function identityStore(initial: IdentityState = emptyIdentityState()): Id
       return `person:${slug}`;
     },
     state(): IdentityState {
-      const observations = [...seen.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, o]) => o);
+      const observations = [...seen.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, o]) => o);
       const out: Record<string, string> = {};
       for (const k of [...resolved.keys()].sort()) out[k] = resolved.get(k) as string;
       return { v: 1, observations, resolved: out, ...(unattributed ? { unattributed: true as const } : {}) };

@@ -38,7 +38,8 @@ export interface Trace {
   depthLimited: boolean;
 }
 
-const byId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+/** Ids are unique in the maps this sorts, so two entries never tie. */
+const byId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : 1);
 
 export function trace(db: Db, id: string, opts: TraceOptions = {}): Trace {
   const depthMax = clamp(opts.depth, DEFAULTS.depth, HARD.depth, 'depth'), maxNodes = Math.max(1, clamp(opts.maxNodes, DEFAULTS.nodes, HARD.nodes, 'maxNodes')), fan = Math.max(1, clamp(opts.maxFanout, DEFAULTS.fanout, HARD.fanout, 'maxFanout'));

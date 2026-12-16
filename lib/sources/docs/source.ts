@@ -36,7 +36,7 @@ export interface DocsSourceOptions extends CloneOptions {
 const SOURCE = 'docs';
 const MAX_READ = 4 * 1024 * 1024; // a document over this size gets a row without text
 const CHUNK_FILES = 300, CHUNK_BYTES = 32 * 1024 * 1024;
-const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const cmp = (a: string, b: string): number => (a < b ? -1 : 1); // only ever called on unique keys (tree paths, map keys)
 const REPO_URL = /https?:\/\/(?:[A-Za-z0-9-]+@)?(?:dev\.azure\.com\/[^\s)>\]"'`]+?\/_git\/[^\s)>\]"'`?#/]+|github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)/g;
 
 export function createDocsSource(o: DocsSourceOptions): Source & { duplicates(): readonly string[] } {

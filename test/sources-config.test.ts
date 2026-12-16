@@ -109,3 +109,33 @@ test('lists are bounded', () => {
   const p = parseSourcesConfig({ sources: { git: { roots: Array.from({ length: 51 }, (_, i) => `r${i}`) }, jira: { projects: Array.from({ length: 501 }, (_, i) => `P${i + 10}`) } } });
   assert.deepEqual(p.problems.map((x) => x.split(':')[0]).sort(), ['sources.git.roots', 'sources.jira.projects']);
 });
+
+test('a site address with a query or a fragment, or that is not an address at all, is refused; a regular expression that is not text is refused without being compiled', () => {
+  for (const url of ['https://acme.atlassian.net/?q=1', 'https://acme.atlassian.net/#top', 'not an address', 5]) {
+    const p = parseSourcesConfig({ sources: { jira: { site_url: url } } });
+    assert.ok(p.problems.some((x) => x.startsWith('sources.jira.site_url:')), `${String(url)}: ${JSON.stringify(p.problems)}`);
+    assert.equal(p.sources.jira?.siteUrl, undefined);
+  }
+  for (const bad of [5, '', 'x'.repeat(201), 'a\u0001b']) {
+    const p = parseSourcesConfig({ sources: { ado: { org: 'acme', keys: { pattern: bad } } } });
+    assert.ok(p.problems.some((x) => x.startsWith('sources.ado.keys.pattern:')), JSON.stringify(p.problems));
+    assert.equal(p.sources.ado?.keys?.pattern, undefined, 'a refused pattern is not kept');
+  }
+});
+
+test('an environment rule must be an object and must say what it matches and which environment it sets; a tenant entry must be an object', () => {
+  const p = parseSourcesConfig({ sources: { azure: { subscriptions: [G1], env_rules: [5, { pattern: 'x' }, { match: 'name', pattern: 'x' }, { match: 'name', env: 'dev' }] }, entra: { tenants: ['text', 7, { tenant: G3 }] } } });
+  assert.deepEqual(p.problems, [
+    'sources.azure.env_rules[0]: must be an object',
+    'sources.azure.env_rules[1].match: is required',
+    'sources.azure.env_rules[1].env: is required',
+    'sources.azure.env_rules[2].env: is required',
+    'sources.azure.env_rules[3].pattern: must be a regular expression of at most 200 characters',
+    'sources.entra.tenants[0]: must be an object',
+    'sources.entra.tenants[1]: must be an object',
+  ]);
+  assert.deepEqual(p.sources.azure?.envRules, [], 'no incomplete rule is kept');
+  const roles = parseSourcesConfig({ sources: { entra: { tenants: [{ tenant: G3, roles: 'spa' }] } } });
+  assert.deepEqual(roles.problems, ['sources.entra.tenants[0].roles: must be an object of client id to role']);
+  assert.deepEqual(p.sources.entra?.tenants, [{ tenant: G3 }], 'the valid tenant is kept');
+});

@@ -28,10 +28,14 @@ export interface ReconcileResult {
 function natural(a: string, b: string): number {
   const x = a.match(/\d+|\D+/g) ?? [], y = b.match(/\d+|\D+/g) ?? [];
   for (let i = 0; i < Math.min(x.length, y.length); i++) {
-    const p = x[i] ?? '', q = y[i] ?? '';
+    const p = x[i] as string, q = y[i] as string;
     if (p === q) continue;
     const dp = /^\d/.test(p), dq = /^\d/.test(q);
-    if (dp && dq) { const d = Number(p) - Number(q); if (d !== 0) return d; if (p.length !== q.length) return p.length - q.length; continue; }
+    if (dp && dq) {
+      const np = p.replace(/^0+(?=\d)/, ''), nq = q.replace(/^0+(?=\d)/, ''); // exact for any length: no float rounding
+      if (np.length !== nq.length) return np.length - nq.length;
+      return np !== nq ? (np < nq ? -1 : 1) : p.length - q.length;
+    }
     return p < q ? -1 : 1;
   }
   return x.length - y.length;
@@ -78,7 +82,7 @@ export function reconcile(loaded: Side, expected: Side, exclusions: readonly Exc
     if (r.extra.length) messages.push(`${r.extra.length} loaded ${noun(r.extra.length)} not expected: ${list(r.extra)}`);
     for (const k of r.extra) { const e = byKey.get(k); if (e) messages.push(`${k} is excluded (${e.reason}) but was loaded`); }
     const unnamed = exclusions.filter((e) => e.key === undefined);
-    const excluded = [...r.excluded.flatMap((k) => byKey.get(k) ?? []), ...unnamed];
+    const excluded = [...r.excluded.map((k) => byKey.get(k) as Exclusion), ...unnamed];
     return { ok: r.ok, expected: new Set(expected).size - r.excluded.length, actual: new Set(loaded).size, missing: r.missing, extra: r.extra, excluded, unexplained: sorted([...r.missing, ...r.extra]), messages };
   }
 

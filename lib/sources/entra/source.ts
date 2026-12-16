@@ -147,41 +147,41 @@ async function loadTenant(tenant: EntraTenant, deps: EntraDeps, sink: HistorySin
     }
   }
 
-  const rows: Record<string, HistoryRowDraft[]> = { directory: [mapDirectory(tenant, orgRow, domains, flowList !== null && flowList.length > 0)], app_registration: [], user_flow: [], access_policy: [], edge: [] };
+  const rows = { directory: [mapDirectory(tenant, orgRow, domains, flowList !== null && flowList.length > 0)], app_registration: [] as HistoryRowDraft[], user_flow: [] as HistoryRowDraft[], access_policy: [] as HistoryRowDraft[], edge: [] as HistoryRowDraft[] };
   const dir = dirId(t), clientIds = new Set<string>();
   const personFor = (o: { id?: string | undefined; name?: string | undefined }): string => ctx.person({ system: 'directory', ...(o.id !== undefined ? { id: o.id } : {}), ...(o.name !== undefined ? { name: o.name } : {}) });
   const appRows: Array<{ row: HistoryRowDraft; app: Json }> = [];
   for (const a of apps ?? []) {
     const client = str(a.appId);
     const row = mapApp(tenant, a, { sp: client === undefined ? undefined : spByApp.get(client), owners: ownerRows === null ? undefined : ownersByObject.get(str(a.id) ?? '') ?? [], permissions: grants === null || client === undefined ? undefined : permsByApp.get(client) ?? [], person: personFor });
-    if (row !== null) { rows.app_registration?.push(row); appRows.push({ row, app: a }); clientIds.add(String(client)); }
+    if (row !== null) { rows.app_registration.push(row); appRows.push({ row, app: a }); clientIds.add(String(client)); }
   }
   const unmatchedFlowApps: string[] = [];
   for (const f of flows) {
     const m = mapFlow(tenant, f, clientIds);
     if (m === null) continue;
-    rows.user_flow?.push(m.row);
+    rows.user_flow.push(m.row);
     if (m.unmatched > 0 && apps !== null) unmatchedFlowApps.push(`${m.row.name as string} (${m.unmatched})`);
   }
-  for (const p of policies ?? []) { const m = mapPolicy(tenant, p); if (m !== null) rows.access_policy?.push(m); }
+  for (const p of policies ?? []) { const m = mapPolicy(tenant, p); if (m !== null) rows.access_policy.push(m); }
   if (unmatchedFlowApps.length > 0) r.openItems.push({ class: 'gap', subject: `${SYSTEM}:${t}#flow-apps`, text: `Entra tenant ${t}: user flow(s) name applications that are not in the application list: ${unmatchedFlowApps.sort().join(', ')}.`, needs: 'Check that the applications exist in this tenant; the link to them was left out.' });
 
   // edges
-  const edges = rows.edge as HistoryRowDraft[];
-  for (const kind of ['app_registration', 'user_flow', 'access_policy'] as const) for (const row of rows[kind] ?? []) edges.push(edge(t, 'in', row.id, dir, 'declared', [{ kind: 'declared', ref: `listed by the ${kind === 'app_registration' ? 'applications' : kind === 'user_flow' ? 'authentication events flows' : 'conditional access policies'} endpoint of the tenant`, weight: 1 }]));
-  for (const f of rows.user_flow ?? []) for (const a of (f.app_registrations as string[])) edges.push(edge(t, 'attached_to', a, f.id, 'declared', [{ kind: 'declared', ref: 'the flow lists the app in its application condition', weight: 1 }]));
+  const edges = rows.edge;
+  for (const kind of ['app_registration', 'user_flow', 'access_policy'] as const) for (const row of rows[kind]) edges.push(edge(t, 'in', row.id, dir, 'declared', [{ kind: 'declared', ref: `listed by the ${kind === 'app_registration' ? 'applications' : kind === 'user_flow' ? 'authentication events flows' : 'conditional access policies'} endpoint of the tenant`, weight: 1 }]));
+  for (const f of rows.user_flow) for (const a of (f.app_registrations as string[])) edges.push(edge(t, 'attached_to', a, f.id, 'declared', [{ kind: 'declared', ref: 'the flow lists the app in its application condition', weight: 1 }]));
   edges.push(...repoEdges(t, appRows, deps.repoHints));
 
   // write
   const written: PutResult = { added: 0, changed: 0, same: 0 };
   const add = (p: PutResult): void => { written.added += p.added; written.changed += p.changed; written.same += p.same; };
   const complete: Record<string, boolean> = { directory: true, app_registration: apps !== null, user_flow: flowList !== null && !r.partial.has('flows'), access_policy: policies !== null, edge: apps !== null && flowList !== null && policies !== null && !r.partial.has('flows') };
-  for (const kind of ['directory', 'app_registration', 'user_flow', 'access_policy', 'edge'] as const) add(await sink.put(kind, (rows[kind] ?? []).sort((a, b) => by(a.id, b.id)), { seen, source: SYSTEM, unit: unitId, complete: complete[kind] as boolean }));
+  for (const kind of ['directory', 'app_registration', 'user_flow', 'access_policy', 'edge'] as const) add(await sink.put(kind, rows[kind].sort((a, b) => by(a.id, b.id)), { seen, source: SYSTEM, unit: unitId, complete: complete[kind] as boolean }));
 
   // gone: only for a kind that was read completely; the members of this tenant are those with an `in` edge to its directory
   const suffix = `|${dir}`, inEdges = (await sink.existingIds('edge', 'in|')).filter((i) => i.endsWith(suffix));
   const members = new Set(inEdges.map((i) => i.slice(3, i.length - suffix.length)));
-  const have = new Set<string>(); for (const kind of ['app_registration', 'user_flow', 'access_policy'] as const) for (const row of rows[kind] ?? []) have.add(row.id);
+  const have = new Set<string>(); for (const kind of ['app_registration', 'user_flow', 'access_policy'] as const) for (const row of rows[kind]) have.add(row.id);
   for (const kind of ['app_registration', 'user_flow', 'access_policy'] as const) {
     if (!complete[kind]) continue;
     const missing = (await sink.existingIds(kind, `${SYSTEM}:`)).filter((i) => members.has(i) && !have.has(i));
@@ -195,8 +195,8 @@ async function loadTenant(tenant: EntraTenant, deps: EntraDeps, sink: HistorySin
     if (stale.size > 0) await sink.markGone('edge', [...stale].sort(), seen);
   }
 
-  const counts = (rows.app_registration?.length ?? 0) + (rows.user_flow?.length ?? 0) + (rows.access_policy?.length ?? 0) + 1;
-  const expected = expectedApps === undefined || apps === null || flowList === null || policies === null ? undefined : 1 + expectedApps + (rows.user_flow?.length ?? 0) + (rows.access_policy?.length ?? 0);
+  const counts = rows.app_registration.length + rows.user_flow.length + rows.access_policy.length + 1;
+  const expected = expectedApps === undefined || apps === null || flowList === null || policies === null ? undefined : 1 + expectedApps + rows.user_flow.length + rows.access_policy.length;
   return { source: SYSTEM, unit: unitId, fetched: counts, written, ...(expected !== undefined ? { expected } : {}), excluded: [], openItems: r.openItems.sort((a, b) => by(a.subject, b.subject)), errors: r.errors };
 }
 
@@ -208,14 +208,14 @@ function repoEdges(tenant: string, apps: ReadonlyArray<{ row: HistoryRowDraft; a
   const byName = new Map<string, string[]>();
   for (const repo of hints.repos ?? []) { const k = norm(lastSeg(repo)); if (k !== '') byName.set(k, [...(byName.get(k) ?? []), repo]); }
   for (const { row, app } of apps) {
-    const redirects = ((row.x as Json | undefined)?.['entra.redirects'] as Array<{ uri: string }> | undefined) ?? [];
+    const redirects = (row.x as Json)['entra.redirects'] as Array<{ uri: string }>;
     for (const { uri } of redirects) {
       const host = displayHost(uri).replace(/:\d+$/, '').toLowerCase(), repo = hosts.get(host);
       if (repo !== undefined && hostKind(uri) !== 'other') out.set(`${repo}|${row.id}`, edge(tenant, 'uses', repo, row.id, 'deterministic', [{ kind: 'declared', ref: `redirect host ${host} is the host of ${repo} (host map given by the caller)`, weight: 1 }]));
     }
-    const name = str(app.displayName), candidates = name === undefined ? [] : byName.get(norm(name)) ?? [];
+    const name = str(app.displayName) as string, candidates = byName.get(norm(name)) ?? [];
     const only = candidates.length === 1 ? candidates[0] : undefined;
-    if (only !== undefined && !out.has(`${only}|${row.id}`)) out.set(`${only}|${row.id}`, edge(tenant, 'uses', only, row.id, 'inferred', [{ kind: 'name_match', ref: `app name "${name as string}" equals repo name "${lastSeg(only)}"`, weight: 0.5 }]));
+    if (only !== undefined && !out.has(`${only}|${row.id}`)) out.set(`${only}|${row.id}`, edge(tenant, 'uses', only, row.id, 'inferred', [{ kind: 'name_match', ref: `app name "${name}" equals repo name "${lastSeg(only)}"`, weight: 0.5 }]));
   }
   return [...out.values()];
 }

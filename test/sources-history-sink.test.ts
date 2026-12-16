@@ -92,3 +92,22 @@ test('lanes the options name decide who owns the contested fields; with no merge
   await replace.put('repo', [base as never], { seen: T2, source: 'a', unit: 'r', complete: false });
   assert.equal((readHistory(plain, 'repo')[0] as Record<string, unknown>).branches, undefined);
 });
+
+test('a draft from a lane that is not listed, or that names none, never overwrites a contested field a listed lane wrote; kinds with no contested fields are plain merges', async () => {
+  const dir = graph(), sink = historySink(dir);
+  const base = { v: 1, kind: 'repo', id: 'h/o/r', src: { system: 'azure-devops' }, host: 'h', name: 'server-name', pipelines: ['ci'] };
+  const put = (row: object, at: string) => sink.put('repo', [row as never], { seen: at, source: 's', unit: 'r', complete: false });
+  await put(base, T1);
+  await put({ ...base, src: { system: 'unlisted-lane' }, name: 'other-name', commit_count: 4 }, T2);
+  await put({ v: 1, kind: 'repo', id: 'h/o/r', name: 'nameless-lane', languages: { ts: 1 } }, T2);
+  const [repo] = readHistory(dir, 'repo') as Array<Record<string, any>>;
+  assert.equal(repo?.name, 'server-name', 'the lane that ranks first keeps what it wrote');
+  assert.equal(repo?.src.system, 'azure-devops');
+  assert.equal(repo?.commit_count, 4, 'a fact the stronger lane does not state is taken');
+  assert.deepEqual(repo?.languages, { ts: 1 });
+  // a kind with no contested fields: the later draft wins field by field
+  const person = { v: 1, kind: 'person', id: 'person:ana', src: { system: 'azure-devops' }, display_name: 'Ana', aliases: [], bot: false };
+  await sink.put('person', [person as never], { seen: T1, source: 's', unit: 'u', complete: false });
+  await sink.put('person', [{ ...person, src: { system: 'plangraph' }, display_name: 'Ana T.' } as never], { seen: T2, source: 's', unit: 'u', complete: false });
+  assert.equal((readHistory(dir, 'person')[0] as Record<string, unknown>).display_name, 'Ana T.');
+});

@@ -54,17 +54,17 @@ const connectLine = (target: string): string => {
   return sys === 'ado' ? `plangraph setup connect ado --org ${name}` : sys === 'azure' ? `plangraph setup connect azure --subscription ${name}` : `plangraph setup connect entra --tenant ${name}`;
 };
 const lowerWin = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p);
-const inside = (child: string, parent: string): boolean => { const c = lowerWin(path.resolve(child)), p = lowerWin(path.resolve(parent)); return c === p || c.startsWith(p.endsWith(path.sep) ? p : p + path.sep); };
+export const inside = (child: string, parent: string): boolean => { const c = lowerWin(path.resolve(child)), p = lowerWin(path.resolve(parent)); return c === p || c.startsWith(p.endsWith(path.sep) ? p : p + path.sep); };
 
 /** The source of a repository by the last segment of its id (a bare tag value `acme-api`): the id when exactly one repository has that name, else null. */
-function resolver(ids: readonly string[]): (hint: string) => string | null {
+export function resolver(ids: readonly string[]): (hint: string) => string | null {
   const by = new Map<string, string[]>();
   for (const id of ids) { const last = (id.split(/[/#:]/).filter(Boolean).pop() ?? id).toLowerCase(); (by.get(last) ?? by.set(last, []).get(last) as string[]).push(id); }
   return (hint) => { const hit = by.get(hint.trim().toLowerCase()); return hit !== undefined && hit.length === 1 ? (hit[0] as string) : null; };
 }
 
 /** The tracker key rules of `sources.ado.keys` over the defaults (the pattern is read with the global flag, as the adapter needs). */
-const keyRules = (k: NonNullable<NonNullable<BuildInput['settings']['ado']>['keys']>): KeyRules => ({ pattern: k.pattern === undefined ? DEFAULT_KEYS.pattern : new RegExp(k.pattern, 'g'), tracker: k.tracker ?? DEFAULT_KEYS.tracker, ignore: k.ignore ?? DEFAULT_KEYS.ignore });
+export const keyRules = (k: NonNullable<NonNullable<BuildInput['settings']['ado']>['keys']>): KeyRules => ({ pattern: k.pattern === undefined ? DEFAULT_KEYS.pattern : new RegExp(k.pattern, 'g'), tracker: k.tracker ?? DEFAULT_KEYS.tracker, ignore: k.ignore ?? DEFAULT_KEYS.ignore });
 
 /** The trusted subset of `targets`: their proofs, and a refusal line for each of the others. */
 function trusted(deps: SourceDeps, targets: readonly string[]): { proofs: Map<string, SiteProof>; refusals: string[] } {
@@ -97,7 +97,7 @@ export function buildSteps(i: BuildInput): Step[] {
       const source = createJiraSource({
         client: conn.client, siteUrl, tenant: conn.tenant,
         ...(s.jira.projects !== undefined ? { projects: s.jira.projects } : {}), ...(s.jira.remoteLinks !== undefined ? { remoteLinks: s.jira.remoteLinks } : {}), ...(s.jira.reconcile !== undefined ? { reconcile: s.jira.reconcile } : {}), ...(s.jira.overlapMinutes !== undefined ? { overlapMinutes: s.jira.overlapMinutes } : {}),
-        since: (unit) => (unit === 'catalog' ? undefined : marks.peek(mark(unit))),
+        since: (unit) => marks.peek(mark(unit)), // the catalog unit is never asked: the adapter reads it whole and its watermark is never stored
       });
       return {
         id: 'jira', source,

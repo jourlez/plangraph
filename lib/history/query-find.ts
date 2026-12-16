@@ -24,19 +24,23 @@ export interface FindHit { id: string; kind: string; rank: Rank; label: string |
 export interface Found { text: string; hits: FindHit[]; /** true when more rows matched than `limit` */ truncated: boolean }
 
 /** What can be searched in each kind: a `key` column (exact and prefix), and the body fields (top-level fields of the row, read in code after a LIKE on the stored row narrowed the candidates). */
-interface Spec { key?: string; body?: readonly string[]; bodyIsDetail?: boolean }
+export interface Spec { key?: string; body?: readonly string[]; bodyIsDetail?: boolean }
 const SPEC: Readonly<Record<string, Spec>> = {
   work_item: { key: 'key' }, work_item_detail: { bodyIsDetail: true }, sprint: {}, board: {}, release: {}, person: {}, repo: { key: 'name' }, commit_ref: { key: 'sha' }, pull_request: { body: ['description'] },
   pipeline: {}, package: { key: 'name' }, resource: { key: 'name' }, account: {}, doc: { key: 'path', body: ['text'] }, decision: {}, directory: { key: 'tenant_id' }, app_registration: { key: 'client_id' },
   user_flow: {}, access_policy: {}, project: { key: 'key' }, workflow: {}, field: {},
 };
 const SEARCH_KINDS: readonly string[] = KIND_NAMES.filter((k) => k in SPEC);
-for (const [k, s] of Object.entries(SPEC)) {
-  const def = KINDS.get(k);
-  if (!def) throw new Error(`find: ${k} is not a kind`);
-  if (s.key !== undefined && !columnsOf(k).has(s.key)) throw new Error(`find: ${k}.${s.key} is not a column`);
-  for (const f of s.body ?? []) if (!def.fields.some((x) => x.name === f)) throw new Error(`find: ${k}.${f} is not a field`);
+/** Throws when a spec names something that is not a kind of the registry, a key that is not a column of its table, or a body field that the kind lacks. */
+export function checkSpec(spec: Readonly<Record<string, Spec>>): void {
+  for (const [k, s] of Object.entries(spec)) {
+    const def = KINDS.get(k);
+    if (!def) throw new Error(`find: ${k} is not a kind`);
+    if (s.key !== undefined && !columnsOf(k).has(s.key)) throw new Error(`find: ${k}.${s.key} is not a column`);
+    for (const f of s.body ?? []) if (!def.fields.some((x) => x.name === f)) throw new Error(`find: ${k}.${f} is not a field`);
+  }
 }
+checkSpec(SPEC);
 
 const likeEsc = (t: string): string => `%${t.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 /** The text as it is inside the stored JSON of a row (quotes, backslashes and control characters escaped), for the LIKE that narrows candidates. */
@@ -58,7 +62,7 @@ export function find(db: Db, text: string, opts: FindOptions = {}): Found {
   const got = new Map<string, FindHit>();
   const add = (kind: string, r: Row0, rank: Rank, where: string): void => {
     const id = r.id, folded = kind === 'work_item_detail' ? 'work_item' : kind, k = `${folded}\u0000${id}`, prior = got.get(k);
-    if (prior) { if (RANKS.indexOf(rank) < RANKS.indexOf(prior.rank)) prior.rank = rank; if (!prior.where.includes(where)) prior.where.push(where); return; }
+    if (prior) { if (!prior.where.includes(where)) prior.where.push(where); return; } // ranks are asked best first, so a hit that is already there has the better rank
     got.set(k, { id, kind: folded, rank, label: r.label === null || r.label === undefined ? null : String(r.label), state: r.state === null || r.state === undefined ? null : String(r.state), gone: typeof r.gone === 'string' ? r.gone : null, where: [where] });
   };
   let scanClipped = false; // a LIKE over stored rows also matches field names and ids: it reads at most 4 pages of candidates, and a full read says more may exist
@@ -96,7 +100,7 @@ export function find(db: Db, text: string, opts: FindOptions = {}): Found {
       for (const r of rows) {
         const d = parseRow(r.json, k), parts: string[] = [];
         if (has(d.description, t)) parts.push('description');
-        for (const c of (d.comments ?? []) as Array<{ id?: unknown; body?: unknown }>) if (has(c.body, t)) parts.push(`comment:${String(c.id)}`);
+        for (const c of (d.comments as Array<{ id?: unknown; body?: unknown }>)) if (has(c.body, t)) parts.push(`comment:${String(c.id)}`);
         if (parts.length === 0) continue;
         const item = db.get(`${base('work_item')} WHERE id = ?`, r.id) as Row0 | undefined;
         for (const p of parts) add(k, item ?? { id: r.id, label: null, state: null, gone: r.gone }, 'text', p);
@@ -109,7 +113,7 @@ export function find(db: Db, text: string, opts: FindOptions = {}): Found {
     }
   }
   const order = (h: FindHit): [number, number, string] => [RANKS.indexOf(h.rank), KIND_NAMES.indexOf(h.kind), h.id];
-  const all = [...got.values()].sort((a, b) => { const x = order(a), y = order(b); return x[0] - y[0] || x[1] - y[1] || (x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : 0); });
+  const all = [...got.values()].sort((a, b) => { const x = order(a), y = order(b); return x[0] - y[0] || x[1] - y[1] || (x[2] < y[2] ? -1 : 1); }); // ids of one kind are unique, so two hits never tie
   for (const h of all) h.where.sort();
   return { text, hits: all.slice(0, limit), truncated: all.length > limit || scanClipped };
 }

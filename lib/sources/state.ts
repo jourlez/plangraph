@@ -26,6 +26,6 @@ export function watermarkStore(raw: unknown, { full }: { full: boolean }): Water
     set(key, value) { if (!KEY.test(key)) throw new RangeError('watermark key is not plain'); if (marks.get(key) !== value) { marks.set(key, value); dirty = true; } },
     peek: read,
     hit: (key) => hits.has(key),
-    changed: () => (dirty ? { v: 1, marks: Object.fromEntries([...marks].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) } : null),
+    changed: () => (dirty ? { v: 1, marks: Object.fromEntries([...marks].sort(([a], [b]) => (a < b ? -1 : 1))) } : null),
   };
 }

@@ -37,7 +37,7 @@ function mediaToken(n: Node, c: Ctx): string {
 
 function wrap(t: string, mark: string): string {
   if (!t.trim()) return t;
-  const lead = /^\s*/.exec(t)?.[0] ?? '', trail = /\s*$/.exec(t)?.[0] ?? '';
+  const lead = t.slice(0, t.length - t.trimStart().length), trail = t.slice(t.trimEnd().length);
   return `${lead}${mark}${t.trim()}${mark}${trail}`;
 }
 function textNode(n: Node): string {
@@ -97,7 +97,8 @@ function table(n: Node, c: Ctx): string {
   if (!rows.length) return '';
   const width = Math.max(...rows.map((r) => r.length));
   const pad = (r: string[]) => `| ${[...r, ...Array(width - r.length).fill('')].join(' | ')} |`;
-  return [pad(rows[0] ?? []), `| ${Array(width).fill('---').join(' | ')} |`, ...rows.slice(1).map(pad)].join('\n');
+  const [head, ...rest] = rows as [string[], ...string[][]];
+  return [pad(head), `| ${Array(width).fill('---').join(' | ')} |`, ...rest.map(pad)].join('\n');
 }
 
 function block(n: Node, c: Ctx): string {

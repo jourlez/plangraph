@@ -54,7 +54,7 @@ function compact<T extends Record<string, Cell>>(o: T): Record<string, Cell> {
 }
 
 interface Entry { arm: string; lower: string; name: string; type: string; ltype: string; group: string | undefined; raw: Json; rowId: string }
-interface Detail { site?: Json; web?: Json; functions?: string[]; language?: string; sourceUrl?: string; metrics?: ReturnType<typeof executionSummary>; access: { readable: boolean; reason?: string }; errors: string[] }
+interface Detail { site?: Json; web?: Json; functions?: string[]; language?: string; sourceUrl?: string; metrics?: ReturnType<typeof executionSummary>; access: { readable: true } | { readable: false; reason: string }; errors: string[] }
 
 const propsOf = (d: Detail | undefined): Json | undefined => (d?.site !== undefined && isObj(d.site.properties) ? d.site.properties : undefined);
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').slice(0, 200);
@@ -88,7 +88,7 @@ export function azureSource(deps: AzureSourceDeps): Source {
         return bad === null;
       });
       const put = async (kind: string, rows: HistoryRowDraft[], complete: boolean): Promise<void> => {
-        const ok = checked(kind, rows).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        const ok = checked(kind, rows).sort((a, b) => (a.id < b.id ? -1 : 1));
         if (ok.length > 0 || complete) add(await sink.put(kind, ok, { seen: at, source: AZURE_SOURCE_ID, unit: sub, complete }));
       };
 
@@ -215,7 +215,7 @@ export function azureSource(deps: AzureSourceDeps): Source {
           x: Object.keys(x).length === 0 ? undefined : x,
         }) as unknown as HistoryRowDraft;
         rows.push(row);
-        if (d !== undefined && !d.access.readable) open({ class: 'access', subject: e.rowId, text: `app ${e.name} could not be read: ${d.access.reason ?? 'unreadable'}`, needs: `Reader on subscription ${sub}` });
+        if (d !== undefined && !d.access.readable) open({ class: 'access', subject: e.rowId, text: `app ${e.name} could not be read: ${d.access.reason}`, needs: `Reader on subscription ${sub}` });
         if (fn && rt.runtime?.stack === 'dotnet' && rt.runtime.model === undefined && d?.access.readable) open({ class: 'unverified', subject: e.rowId, text: `worker model (in-process or isolated) of ${e.name} is not determinable: only the app setting FUNCTIONS_WORKER_RUNTIME says, and app settings are not read` });
       }
 

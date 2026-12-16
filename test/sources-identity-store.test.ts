@@ -141,3 +141,72 @@ test('applyRenames: renames apply at once, so two ids may swap', async () => {
   assert.equal(wi.assignee, 'person:y');
   assert.equal(wi.reporter, 'person:x');
 });
+
+test('a person with no name is named by the first identifier that has a usable value: login, then the local part of the address (without a tag), then the id', () => {
+  const s = identityStore();
+  assert.equal(s.person({ system: 'tracker', name: 'n/a', login: 'Ana-L', email: 'x@acme.example' }), 'person:ana-l', 'a junk name falls back to the login');
+  assert.equal(s.person({ system: 'git', name: 'none', email: 'ben+work@acme.example' }), 'person:ben');
+  assert.equal(s.person({ system: 'tracker', name: 'null', email: 'not-an-address', id: 'acct-42' }), 'person:acct-42', 'an address with no @ is skipped for the id');
+  assert.equal(s.person({ system: 'tracker', name: 'undefined', login: 'Ana-L' }), 'person:ana-l', 'the login is compared without case: the same identity');
+  assert.equal(s.person({ system: 'directory', login: 'Dir-1', id: 'obj-1' }), 'person:dir-1');
+  assert.match(s.person({ system: 'git', name: 'none', email: '+tag@acme.example' }), /^person:[a-z0-9-]+$/, 'nothing usable to name the person: still a valid id');
+});
+
+test('the state keeps the unattributed mark and the observations in a fixed order, whatever the order they were seen in', () => {
+  const s = identityStore();
+  s.person({ system: 'git', name: 'Zed Last', email: 'zed@acme.example' });
+  s.person({ system: 'git', name: 'Ana First', email: 'ana@acme.example' });
+  s.person({ system: 'git', name: 'unknown' });
+  const state = s.state();
+  assert.equal(state.unattributed, true);
+  const again = identityStore(readIdentityState(JSON.parse(JSON.stringify(state))));
+  assert.equal(again.state().unattributed, true, 'the mark survives a round trip');
+  assert.deepEqual(again.state(), state);
+  const reversed = identityStore();
+  reversed.person({ system: 'git', name: 'unknown' });
+  reversed.person({ system: 'git', name: 'Ana First', email: 'ana@acme.example' });
+  reversed.person({ system: 'git', name: 'Zed Last', email: 'zed@acme.example' });
+  assert.deepEqual(reversed.state().observations, state.observations, 'the same observations give the same state in any order');
+});
+
+test('pass: an observation that was kept from an earlier run but never asked for in this one has no old id, so it is no rename', () => {
+  const stored = identityStore();
+  stored.person({ system: 'directory', name: 'Dana Reyes', login: 'dreyes', id: 'obj-7', email: 'dana.reyes@acme.example' });
+  const resumed = identityStore({ v: 1, observations: stored.state().observations, resolved: {} });
+  const pass = resumed.pass(POLICY);
+  assert.deepEqual([...pass.persons.keys()], ['person:dana-reyes']);
+  assert.equal(pass.renames.size, 0);
+  assert.deepEqual(pass.split, []);
+  assert.equal(pass.unattributed, false);
+  // and the identifiers it kept are what the next run hands out
+  assert.equal(identityStore(readIdentityState(resumed.state())).person({ system: 'directory', name: 'Dana Reyes', login: 'dreyes', id: 'obj-7', email: 'dana.reyes@acme.example' }), 'person:dana-reyes');
+});
+
+test('a blank or oversized field counts as absent in the stored observation', () => {
+  const s = identityStore();
+  assert.equal(s.person({ system: 'git', name: 'Sam Lee', email: '   ', login: '', id: 'x'.repeat(301) }), 'person:sam-lee');
+  assert.deepEqual(s.state().observations, [{ system: 'git', name: 'Sam Lee' }]);
+});
+
+test('applyRenames: when two contributor entries fold into one, a date the first lacks is taken from the entry that has it', async () => {
+  const dir = graph(), sink = historySink(dir, { mergeKinds: [] });
+  const repo = { ...(draft('repo') as Record<string, unknown>), contributors: [{ person: 'person:a', commits: 1 }, { person: 'person:b', commits: 2, first: '2020-01-01T00:00:00.000Z', last: '2020-02-01T00:00:00.000Z' }, { person: 'person:b', commits: 3, first: '2021-01-01T00:00:00.000Z', last: '2019-01-01T00:00:00.000Z' }, { person: 'person:c', commits: 4 }, { person: 'person:d', commits: 5, last: '2018-01-01T00:00:00.000Z' }, { person: 'person:d', commits: 5, first: '2017-01-01T00:00:00.000Z' }] };
+  await put(dir, 'repo', [repo]);
+  const res = await applyRenames(dir, sink, new Map([['person:b', 'person:a'], ['person:d', 'person:c']]), T2);
+  assert.deepEqual(res, { rows: 1, edges: 0 });
+  const [row] = readHistory(dir, 'repo') as Array<Record<string, any>>;
+  assert.deepEqual(row?.contributors, [
+    { person: 'person:a', commits: 6, first: '2020-01-01T00:00:00.000Z', last: '2020-02-01T00:00:00.000Z' },
+    { person: 'person:c', commits: 14, first: '2017-01-01T00:00:00.000Z', last: '2018-01-01T00:00:00.000Z' },
+  ], 'counts add up; the earliest first and the latest last win; a date the first entry lacked is the other\'s');
+});
+
+test('applyRenames: an edge that would collide with an existing edge under its new id is written once, and the rows that name nobody renamed are untouched', async () => {
+  const dir = graph(), sink = historySink(dir, { mergeKinds: [] });
+  await put(dir, 'edge', [draft('edge', { id: 'owns|person:a|repo-x', type: 'owns', from: 'person:a', to: 'repo-x' }), draft('edge', { id: 'owns|person:b|repo-x', type: 'owns', from: 'person:b', to: 'repo-x' }), draft('edge', { id: 'owns|person:q|repo-y', type: 'owns', from: 'person:q', to: 'repo-y' })]);
+  const res = await applyRenames(dir, sink, new Map([['person:b', 'person:a']]), T2);
+  assert.deepEqual(res, { rows: 1, edges: 1 });
+  const edges = readHistory(dir, 'edge') as Array<Record<string, any>>;
+  assert.equal(edges.filter((e) => e.gone === undefined).length, 2, 'the live edges are the merged one and the untouched one');
+  assert.equal(typeof edges.find((e) => e.id === 'owns|person:b|repo-x')?.gone, 'string');
+});

@@ -12,10 +12,9 @@ import type { RepoIdentity } from './remote.ts';
 
 /** A clone folder: a working copy (`.git` folder or file) or a bare repository. */
 function isClone(dir: string): boolean {
-  try {
-    if (fs.existsSync(path.join(dir, '.git'))) return true;
-    return fs.existsSync(path.join(dir, 'HEAD')) && fs.existsSync(path.join(dir, 'objects')) && fs.existsSync(path.join(dir, 'refs'));
-  } catch { return false; }
+  // fs.existsSync answers false on any error and never throws
+  if (fs.existsSync(path.join(dir, '.git'))) return true;
+  return fs.existsSync(path.join(dir, 'HEAD')) && fs.existsSync(path.join(dir, 'objects')) && fs.existsSync(path.join(dir, 'refs'));
 }
 const SKIP_DIRS = new Set(['node_modules', '.git', 'bin', 'obj']);
 /** The clones under `root` (`root` itself when it is one), found by walking at most `depth` folders down and not descending into a clone. Sorted. */
@@ -26,7 +25,7 @@ export function discoverClones(root: string, depth = 4): string[] {
     if (left === 0) return;
     let names: fs.Dirent[];
     try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const e of names.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) if (e.isDirectory() && !SKIP_DIRS.has(e.name)) walk(path.join(dir, e.name), left - 1);
+    for (const e of names.sort((a, b) => (a.name < b.name ? -1 : 1))) if (e.isDirectory() && !SKIP_DIRS.has(e.name)) walk(path.join(dir, e.name), left - 1);
   };
   walk(root, depth);
   return out;
@@ -66,7 +65,7 @@ export async function planClones(o: CloneOptions, exec: GitExec): Promise<{ repo
       byId.set(identity.id, { dir: abs, identity });
     }
   }
-  return { repos: [...byId.values()].sort((a, b) => (a.identity.id < b.identity.id ? -1 : a.identity.id > b.identity.id ? 1 : 0)), duplicates };
+  return { repos: [...byId.values()].sort((a, b) => (a.identity.id < b.identity.id ? -1 : 1)), duplicates };
 }
 
 export interface RefState {

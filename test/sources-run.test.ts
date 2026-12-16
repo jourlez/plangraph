@@ -7,9 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { readHistory } from '../lib/history/index.ts';
 import { validateRow } from '../lib/history/validate.ts';
-import type { OpenItemDraft, Source, SourceRun, SourceUnit } from '../lib/sources/port.ts';
+import type { IdentityObservation, OpenItemDraft, Source, SourceRun, SourceUnit } from '../lib/sources/port.ts';
+import { historySink } from '../lib/sources/history-sink.ts';
 import { identityStore } from '../lib/sources/identity-store.ts';
-import { aggregate, openItemRow, readOpenItems, reconcileOf, sourceRunInput, sourceRunRow } from '../lib/sources/insight-rows.ts';
+import { aggregate, openItemRow, readOpenItems, reconcileOf, scrubber, sourceRunInput, sourceRunRow } from '../lib/sources/insight-rows.ts';
 import { runIngest } from '../lib/sources/run.ts';
 import type { IngestInput, Prepared, Skipped, Step } from '../lib/sources/run.ts';
 import { watermarkStore } from '../lib/sources/state.ts';
@@ -227,4 +228,152 @@ test('watermark store: reads answer nothing under --full, hits are recorded, a c
   full.set('git:r', 'new');
   assert.equal(full.changed()?.marks['git:r'], 'new');
   for (const junk of [null, 5, 'x', {}, { v: 2, marks: {} }, { v: 1, marks: 5 }]) assert.equal(watermarkStore(junk, { full: false }).changed(), null);
+});
+
+// ---------------------------------------------------------------------------------------------------------------- the identity pass and failures of a run
+/** A source that only names people: each unit of `people` is the list of observations its load asks the identity store about. */
+function namers(id: string, people: Record<string, IdentityObservation[]>, over: { throwText?: unknown } = {}): Step {
+  const source: Source = {
+    id, kinds: ['person'],
+    async plan() { return Object.keys(people).map((u): SourceUnit => ({ id: u, label: u })); },
+    async load(unit, _sink, ctx): Promise<SourceRun> {
+      if ('throwText' in over) throw over.throwText;
+      for (const o of people[unit.id] ?? []) ctx.person(o);
+      return { source: id, unit: unit.id, fetched: 0, written: { added: 0, changed: 0, same: 0 }, excluded: [], openItems: [], errors: [] };
+    },
+  };
+  return { id, prepare: async () => ({ id, source, isDelta: () => false }) };
+}
+
+test('a person who stops existing after two identities merge is marked gone, never deleted', async () => {
+  const r = rig();
+  await r.go([namers('n', { u: [{ system: 'git', name: 'A. Torres', email: 'atorres@acme.example' }, { system: 'tracker', name: 'Zed Other', id: 'z' }] })], { policy: { ...POLICY, config: { domains: ['acme.example'] } } });
+  assert.deepEqual(r.rows('person').map((p) => p.id).sort(), ['person:a-torres', 'person:zed-other']);
+  const res = await r.go([namers('n', { u: [{ system: 'directory', name: 'Zed Other', email: 'atorres@acme.example', id: 'z' }] })], { policy: { ...POLICY, config: { domains: ['acme.example'] } } });
+  assert.deepEqual(r.rows('person').filter((p) => p.gone === undefined).map((p) => p.id), ['person:zed-other']);
+  assert.equal(typeof r.rows('person').find((p) => p.id === 'person:a-torres')?.gone, 'string', 'the person is kept as history, marked gone');
+  assert.equal(res.identity?.people, 1);
+  assert.equal(res.identity?.renames, 2);
+  assert.equal(res.unchanged, false);
+});
+
+test('an observation with nothing to tell people apart is the unattributed person, written once', async () => {
+  const r = rig();
+  const res = await r.go([namers('n', { u: [{ system: 'git' }, { system: 'git', name: 'unknown' }] })]);
+  const un = r.rows('person').filter((p) => p.id === 'person:unattributed');
+  assert.equal(un.length, 1);
+  assert.equal(un[0]?.display_name, 'Unattributed');
+  assert.equal(res.identity?.people, 0, 'it is not counted among the people the pass found');
+});
+
+test('a person that one identity splits into two by a human decision is an open item that asks for a full reload', async () => {
+  const r = rig();
+  const both: IdentityObservation[] = [{ system: 'git', name: 'Ana Torres', email: 'ana@acme.example' }, { system: 'tracker', name: 'Ana Torres', id: 't1' }];
+  await r.go([namers('n', { u: both })]);
+  assert.deepEqual(r.rows('person').map((p) => p.id), ['person:ana-torres']);
+  const res = await r.go([namers('n', { u: [] })], { policy: { ...POLICY, overrides: { keepSeparate: [['ana@acme.example', 't1']] } } });
+  assert.equal(res.identity?.split, 1);
+  const item = r.rows('open_item').find((i) => i.subject === 'identity-split:person:ana-torres');
+  assert.equal(item?.class, 'gap');
+  assert.match(item?.needs, /--full/);
+  assert.equal(item?.x['insight.source'], 'identity');
+});
+
+test('something thrown that is not an Error is still reported, in one line, in the run row; a plan that throws text is a failed plan', async () => {
+  const r = rig();
+  const res = await r.go([namers('n', { u: [] }, { throwText: 'plain\ntext   thrown' })]);
+  assert.equal(res.failed, 1);
+  assert.deepEqual(res.sources[0]?.errors, ['u: plain text thrown']);
+  const planFails: Step = { id: 'p', prepare: async () => ({ id: 'p', isDelta: () => false, source: { id: 'p', kinds: [], plan: () => Promise.reject('no plan, just text'), load: async () => { throw new Error('unreachable'); } } }) };
+  const planned = await r.go([planFails]);
+  assert.equal(planned.failed, 1);
+  assert.deepEqual(r.rows('source_run').find((x) => x.source === 'p')?.errors, ['plan: no plan, just text']);
+});
+
+test('a source that marks rows gone through its sink has them counted in its run row', async () => {
+  const r = rig();
+  const seed = async (): Promise<void> => { await r.go([fake('s', { units: ['u1'] }).step]); };
+  await seed();
+  const id = r.rows('work_item')[0]?.id as string;
+  const marker: Step = {
+    id: 's',
+    prepare: async () => ({
+      id: 's', isDelta: () => false,
+      source: {
+        id: 's', kinds: ['work_item'],
+        async plan() { return [{ id: 'u1', label: 'u1' }]; },
+        async load(unit, sink, ctx): Promise<SourceRun> {
+          assert.deepEqual(await sink.existingIds('work_item', 's:'), [id]);
+          const n = await sink.markGone('work_item', [id], ctx.now().toISOString());
+          return { source: 's', unit: unit.id, fetched: 0, written: { added: 0, changed: 0, same: n }, excluded: [], openItems: [], errors: [] };
+        },
+      },
+    }),
+  };
+  const res = await r.go([marker]);
+  assert.equal(res.sources[0]?.written.gone, 1);
+  assert.equal(r.rows('source_run').at(-1)?.counts?.gone, 1);
+  assert.equal(typeof r.rows('work_item').find((w) => w.id === id)?.gone, 'string');
+  assert.equal(res.unchanged, false, 'marking a row gone is a change of the data');
+});
+
+test('an open item that is on record without a source is kept as it is, and no run closes it', async () => {
+  const r = rig();
+  const item = { id: 'oi-gap-1', class: 'gap' as const, text: 'written by hand', needs: 'a human', subject: 'manual:thing', opened: T(0), owner: null, status: 'open' as const, closed_reason: null, closed_at: null };
+  await historySink(r.dir, { mergeKinds: [] }).put('open_item', [openItemRow(item, null)], { seen: T(0), source: 'plangraph', unit: 'seed', complete: false });
+  const res = await r.go([fake('s').step]);
+  assert.equal(res.failed, 0);
+  const kept = r.rows('open_item').find((i) => i.id === 'oi-gap-1');
+  assert.equal(kept?.status, 'open');
+  assert.equal(kept?.x, undefined, 'no source is invented for it');
+});
+
+// ---------------------------------------------------------------------------------------------------------------- insight rows
+test('a run row that lacks optional fields still reads back, with the fields it has; one that is not a run is ignored', () => {
+  const base = { id: 'run:x:1', source: 'x', started: T(1), mode: 'full' } as never;
+  assert.deepEqual(sourceRunInput(base), { id: 'run:x:1', source: 'x', started: T(1), finished: T(1), mode: 'full' });
+  const full = sourceRunInput({ ...(base as object), finished: T(2), counts: { fetched: 1, added: 1, changed: 0, gone: 0 }, reconcile: { ok: false }, errors: ['e', 5, null] } as never);
+  assert.equal(full?.finished, T(2));
+  assert.deepEqual(full?.reconcile, { expected: 0, actual: 0, exclusions: [], ok: false }, 'counts the row does not state read as zero');
+  assert.deepEqual(full?.errors, ['e'], 'only text is an error');
+  assert.deepEqual(sourceRunInput({ ...(base as object), counts: null, reconcile: null } as never)?.counts, undefined);
+  assert.equal(sourceRunInput({ ...(base as object), mode: 'sometimes' } as never), null);
+  assert.equal(sourceRunInput({ ...(base as object), started: 5 } as never), null);
+});
+
+test('open items read back with the defaults of a row that lacks the optional fields, and the origin only when its source is text', () => {
+  const row = { id: 'oi-gap-9', class: 'gap', text: 't', subject: 's', opened: T(1), status: 'open' };
+  const [bare] = readOpenItems([row as never]);
+  assert.deepEqual(bare?.item, { id: 'oi-gap-9', class: 'gap', text: 't', needs: '', subject: 's', opened: T(1), owner: null, status: 'open', closed_reason: null, closed_at: null });
+  assert.equal(bare?.origin, null);
+  const [odd] = readOpenItems([{ ...row, needs: 5, owner: 5, closed_reason: 5, x: { 'insight.source': 'jira', 'insight.closed_at': 7 } } as never]);
+  assert.deepEqual([odd?.item.needs, odd?.item.owner, odd?.item.closed_reason, odd?.item.closed_at], ['', null, null, null]);
+  assert.deepEqual(odd?.origin, { source: 'jira', unit: '' }, 'a source with no unit reads as the whole source');
+  const [noOrigin] = readOpenItems([{ ...row, x: { 'insight.source': 4, 'insight.unit': 'u' } } as never]);
+  assert.equal(noOrigin?.origin, null);
+  const [unit] = readOpenItems([{ ...row, x: { 'insight.source': 'jira', 'insight.unit': 'u1' } } as never]);
+  assert.deepEqual(unit?.origin, { source: 'jira', unit: 'u1' });
+});
+
+test('an open item row carries only what it has: an origin without a unit, a close date without an origin', () => {
+  const item = { id: 'oi-gap-2', class: 'gap' as const, text: 't', needs: 'n', subject: 's', opened: T(1), owner: null, status: 'open' as const, closed_reason: null, closed_at: null };
+  const plain = openItemRow(item, null);
+  assert.equal('x' in plain, false);
+  assert.equal('owner' in plain, false);
+  assert.equal('closed_reason' in plain, false);
+  assert.deepEqual(openItemRow(item, { source: 'identity', unit: '' }).x, { 'insight.source': 'identity' });
+  assert.deepEqual(openItemRow({ ...item, status: 'closed', closed_reason: 'resolved', closed_at: T(2) }, null).x, { 'insight.closed_at': T(2) });
+  assert.equal(openItemRow({ ...item, owner: 'person:ana' }, null).owner, 'person:ana');
+});
+
+test('scrubber: with nothing to hide the text is returned as it is; short identifiers are left alone; an identity key made of a login or an address is hidden too', () => {
+  assert.equal(scrubber([])('keep ana@acme.example as is'), 'keep ana@acme.example as is');
+  const scrub = scrubber([{ system: 'git', login: 'Dev-Login' }, { system: 'git', email: 'only@acme.example' }, { system: 'tracker', id: 'ab' }, { system: 'directory', name: 'Nobody' }]);
+  const out = scrub('git:dev-login wrote as DEV-LOGIN, mail only@acme.example, tracker id ab, Nobody');
+  assert.doesNotMatch(out, /dev-login|only@acme/i);
+  assert.match(out, /git:#[0-9a-f]{8} wrote as #[0-9a-f]{8}, mail #[0-9a-f]{8}, tracker id ab, Nobody/);
+  assert.equal(scrub('DEV-LOGIN'), scrub('dev-login'), 'case does not change the token');
+  // letters that fold together under a case-insensitive match but have different lower case forms (final and medial sigma): the text is returned as written, never lost or thrown on
+  const greek = scrubber([{ system: 'git', login: '\u03b1\u03c3\u03c3-x' }]);
+  assert.equal(greek('\u03b1\u03c3\u03c2-x'), '\u03b1\u03c3\u03c2-x');
 });

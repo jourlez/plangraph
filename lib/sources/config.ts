@@ -86,7 +86,7 @@ function parseJira(r: Reader, v: unknown): JiraSettings | undefined {
   if (o === undefined) return undefined;
   const out: JiraSettings = {};
   if (o.site_url !== undefined) {
-    const s = r.str(o.site_url, 'sources.jira.site_url', (x) => { try { const u = new URL(x); return u.protocol === 'https:' && u.username === '' && u.password === '' && u.port === '' && (u.pathname === '/' || u.pathname === '') && u.search === '' && u.hash === ''; } catch { return false; } }, 'must be the https address of the site, such as https://acme.atlassian.net (no path, user name, port or query)');
+    const s = r.str(o.site_url, 'sources.jira.site_url', (x) => { try { const u = new URL(x); return u.protocol === 'https:' && u.username === '' && u.password === '' && u.port === '' && u.pathname === '/' && u.search === '' && u.hash === ''; } catch { return false; } }, 'must be the https address of the site, such as https://acme.atlassian.net (no path, user name, port or query)');
     if (s !== undefined) out.siteUrl = new URL(s).origin;
   }
   set(out, 'projects', names(r, o.projects, 'sources.jira.projects', (s) => JIRA_KEY.test(s), 'must be a Jira project key such as ACME'));

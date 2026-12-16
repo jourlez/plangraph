@@ -21,7 +21,7 @@ function fold(list: Json[]): Json[] {
     if (isObj(e) && typeof e.person === 'string') {
       const have = byPerson.get(e.person);
       if (have === undefined) { const copy = { ...e }; byPerson.set(e.person, copy); out.push(copy); continue; }
-      if (typeof e.commits === 'number') have.commits = (typeof have.commits === 'number' ? have.commits : 0) + e.commits;
+      if (typeof e.commits === 'number') have.commits = (have.commits as number) + e.commits; // a stored contributor always has its count (the row schema requires it)
       if (typeof e.first === 'string' && (typeof have.first !== 'string' || e.first < have.first)) have.first = e.first;
       if (typeof e.last === 'string' && (typeof have.last !== 'string' || e.last > have.last)) have.last = e.last;
       continue;

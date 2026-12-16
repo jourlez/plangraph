@@ -101,7 +101,7 @@ export function mapWorkflow(w: Rec, statusCats: ReadonlyMap<string, string>, env
 const TEXT_EXT = /\.(txt|log|md|markdown|csv|tsv|json|xml|ya?ml|sql|ini|conf|cfg|properties|sh|ps1|bat|cs|ts|js|py|java|go|html?|css)$/i;
 /** The class of an attachment: images and videos are never mirrored, text is, everything else is only described. */
 function attachmentClass(mime: string | undefined, filename: string): 'image' | 'video' | 'text' | 'other' {
-  const m = (mime ?? '').toLowerCase().split(';')[0]?.trim() ?? '';
+  const m = (mime ?? '').toLowerCase().replace(/;.*$/s, '').trim();
   if (m.startsWith('image/')) return 'image';
   if (m.startsWith('video/')) return 'video';
   if (m.startsWith('text/') || ['application/json', 'application/xml', 'application/x-yaml', 'application/yaml', 'application/sql'].includes(m)) return 'text';
@@ -145,7 +145,7 @@ const MAX_EDGE_ID = 900;
 function remoteTarget(url: string): { to: string; kind: string } | null {
   const m = ADO_PR.exec(url);
   let to: string;
-  if (m) { try { to = `azure-devops/${decodeURIComponent(m[1] ?? '')}/${decodeURIComponent(m[2] ?? '')}/${decodeURIComponent(m[3] ?? '')}#${m[4]}`; } catch { return null; } return { to, kind: 'pr_link' }; }
+  if (m) { try { to = `azure-devops/${decodeURIComponent(String(m[1]))}/${decodeURIComponent(String(m[2]))}/${decodeURIComponent(String(m[3]))}#${m[4]}`; } catch { return null; } return { to, kind: 'pr_link' }; }
   return /^https?:\/\//.test(url) && url.length <= MAX_EDGE_ID ? { to: `url:${url}`, kind: 'declared' } : null;
 }
 /** The edge that says a moved issue replaced an old key. */
@@ -212,14 +212,14 @@ export function mapIssue(raw: Rec, extra: IssueExtra, env: MapEnv): IssueRows | 
   const environment = convert(f.environment, 'environment');
 
   const comments = dedupe(extra.comments).sort(byTime).flatMap((c) => {
-    const cid = idStr(c.id), when = iso(c.created);
-    if (!cid || !when) return [];
+    const cid = idStr(c.id) as string, when = iso(c.created); // dedupe keeps only rows with an id
+    if (!when) return [];
     return [compact({ id: cid, author: person(env, c.author), created: when, updated: iso(c.updated), body: convert(c.body, `comment:${cid}`) ?? '', visibility: isRec(c.visibility) ? c.visibility : undefined })];
   });
   const rawChangelog = dedupe(extra.changelog).sort(byTime);
   const changelog = rawChangelog.flatMap((h) => {
-    const cid = idStr(h.id), when = iso(h.created);
-    if (!cid || !when) return [];
+    const cid = idStr(h.id) as string, when = iso(h.created); // dedupe keeps only rows with an id
+    if (!when) return [];
     const items = recs(h.items).flatMap((it) => {
       const field = str(it.field) ?? str(it.fieldId);
       return field ? [{ field, from: own(it, 'fromString') ?? it.from ?? null, to: own(it, 'toString') ?? it.to ?? null }] : [];
@@ -227,8 +227,8 @@ export function mapIssue(raw: Rec, extra: IssueExtra, env: MapEnv): IssueRows | 
     return [compact({ id: cid, author: person(env, h.author), created: when, items })];
   });
   const worklogs = dedupe(extra.worklogs).flatMap((w) => {
-    const wid = idStr(w.id);
-    return wid ? [compact({ id: wid, author: person(env, w.author), started: iso(w.started), seconds: int(w.timeSpentSeconds), comment: convert(w.comment, `worklog:${wid}`) })] : [];
+    const wid = idStr(w.id) as string; // dedupe keeps only rows with an id
+    return [compact({ id: wid, author: person(env, w.author), started: iso(w.started), seconds: int(w.timeSpentSeconds), comment: convert(w.comment, `worklog:${wid}`) })];
   });
   const remote = dedupe(extra.remoteLinks).flatMap((l) => {
     const o = rec(l.object), url = str(o.url);
@@ -245,7 +245,8 @@ export function mapIssue(raw: Rec, extra: IssueExtra, env: MapEnv): IssueRows | 
 
   // work item
   const sprintObjs = recs(sprintId ? f[sprintId] : undefined);
-  const sprintsSorted = [...sprintObjs].sort((a, b) => ((iso(a.startDate) ?? '') < (iso(b.startDate) ?? '') ? -1 : (iso(a.startDate) ?? '') > (iso(b.startDate) ?? '') ? 1 : Number(a.id) - Number(b.id)));
+  const startOf = (x: Rec): string => iso(x.startDate) ?? '';
+  const sprintsSorted = [...sprintObjs].sort((a, b) => (startOf(a) < startOf(b) ? -1 : startOf(a) > startOf(b) ? 1 : Number(a.id) - Number(b.id)));
   const sprintIds = [...new Set(sprintsSorted.map((s) => idStr(s.id)).filter((x): x is string => !!x))].map((x) => `${SYSTEM}:${x}`);
   const parentKey = str(rec(f.parent).key) ?? str(f[epicLinkId ?? '']);
   const parentLevel = num(rec(rec(rec(f.parent).fields).issuetype).hierarchyLevel);

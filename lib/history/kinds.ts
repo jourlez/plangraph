@@ -42,7 +42,8 @@ const objs = (...fields: Field[]): Ty => list(obj(...fields));
 const EVIDENCE = objs(f('kind', 'string', R), f('ref', 'text'), f('weight', 'number'));
 const CONFIDENCE = en('declared', 'deterministic', 'inferred');
 
-const EDGE_TYPES = Object.freeze(['relates', 'blocks', 'duplicates', 'parent_of', 'touches', 'implements', 'deployed_as', 'pins', 'owns', 'in_sprint', 'fixed_in', 'decided_by', 'supersedes', 'documents', 'references', 'in', 'attached_to', 'uses'] as const);
+/** The edge types, in the order docs/HISTORY.md lists them (the one source of the list: the edge kind's enum and the queries read it). */
+export const EDGE_TYPES = Object.freeze(['relates', 'blocks', 'duplicates', 'parent_of', 'touches', 'implements', 'deployed_as', 'pins', 'owns', 'in_sprint', 'fixed_in', 'decided_by', 'supersedes', 'documents', 'references', 'in', 'attached_to', 'uses'] as const);
 const DOC_KINDS = Object.freeze(['plan', 'spec', 'adr', 'readme', 'agent_instructions', 'runbook', 'register', 'other'] as const);
 const S = 'string';
 
@@ -253,9 +254,10 @@ const ENVELOPE_COLUMNS: readonly string[] = Object.freeze(['gone', 'seen']);
 export const HISTORY_VERSION = 1;
 
 // A registry that disagrees with itself is a programming error: caught when the module loads (and by test/history-kinds.test.ts).
-{
+/** Throws on a kind list that disagrees with itself: a bad kind name, a repeated field, a field that collides with the envelope, a column that is not a scalar field or has the wrong SQL type, an index over a column the table lacks. */
+export function checkRegistry(kinds: readonly KindDef[]): void {
   const scalar = (t: Ty): boolean => typeof t === 'string' && t !== 'any' && t !== 'map';
-  for (const k of KINDS_LIST) {
+  for (const k of kinds) {
     if (!/^[a-z][a-z_]*$/.test(k.name)) throw new Error(`bad kind name ${k.name}`);
     const byName = new Map(k.fields.map((x) => [x.name, x]));
     if (byName.size !== k.fields.length) throw new Error(`${k.name}: duplicate field`);
@@ -269,3 +271,4 @@ export const HISTORY_VERSION = 1;
     for (const ix of k.indexes) for (const c of ix) if (!cols.has(c)) throw new Error(`${k.name}: index column ${c} is not a column`);
   }
 }
+checkRegistry(KINDS_LIST);
