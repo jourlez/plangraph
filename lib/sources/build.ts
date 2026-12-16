@@ -20,6 +20,7 @@ import { discoverClones } from './git/access.ts';
 import { createOpenapiSource } from './openapi/index.ts';
 import { createDocsSource } from './docs/source.ts';
 import { createConfluenceSource } from './confluence/index.ts';
+import { createSymbolsSource } from './symbols/index.ts';
 import { createJiraSource } from './jira/index.ts';
 import type { Prepared, Skipped, Step } from './run.ts';
 import type { SourcesSettings } from './config.ts';
@@ -138,8 +139,8 @@ export function buildSteps(i: BuildInput): Step[] {
   };
 
   // Steps of the sources still to be written: not configured until their owner replaces the body (see docs/research/2026-12-16-enterprise-roadmap.md).
-  const pending = (id: 'catalog' | 'symbols'): Step => ({ id, async prepare(): Promise<Prepared | Skipped> { return unconfigured(`sources.${id}`); } });
-  const catalog = pending('catalog'), symbols = pending('symbols');
+  const pending = (id: 'catalog'): Step => ({ id, async prepare(): Promise<Prepared | Skipped> { return unconfigured(`sources.${id}`); } });
+  const catalog = pending('catalog');
 
   // Confluence Cloud: the same Atlassian site, trust decision and credentials as Jira (deps.jira()); a site that is not trusted is a refusal that names the `plangraph setup connect jira ...` line.
   const confluence: Step = {
@@ -168,6 +169,20 @@ export function buildSteps(i: BuildInput): Step[] {
         isDelta: (unit) => marks.peek(mark(unit.id)) !== undefined,
         after: (unit) => { const w = source.watermark(unit.id), k = source.keyPassAt(unit.id); if (w !== undefined) marks.set(mark(unit.id), w); if (k !== undefined) marks.set(keysMark(unit.id), k); },
       };
+    },
+  };
+
+  const symbols: Step = {
+    id: 'symbols',
+    async prepare(): Promise<Prepared | Skipped> {
+      const c = s.symbols;
+      if (c === undefined) return unconfigured('sources.symbols');
+      const source = createSymbolsSource({
+        roots: roots(c.roots ?? s.git?.roots), discover, watermarks: marks, full, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
+        indexes: c.indexes.map((f) => path.resolve(i.workspaceRoot, f)),
+        ...(c.maxSymbols !== undefined ? { maxSymbols: c.maxSymbols } : {}), ...(c.members !== undefined ? { members: c.members } : {}),
+      });
+      return { id: 'symbols', source, isDelta: (unit) => !full && source.unchanged(unit.id) };
     },
   };
 

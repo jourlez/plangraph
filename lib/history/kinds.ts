@@ -251,6 +251,12 @@ const KINDS_LIST: readonly KindDef[] = [
     checkId: eq((r) => `${str(r.spec)}#${str(r.method)} ${str(r.path)}`, '"<spec>#<METHOD> <path>"'), shard: (r) => `${slugOf(str(r.spec))}/${hex1(str(r.id))}`,
     columns: [col('spec'), col('method'), col('path'), col('operation_id'), col('repo'), col('deprecated', 'INTEGER')], indexes: [['spec'], ['path'], ['operation_id'], ['repo']],
   }),
+  def({
+    name: 'symbol', idRule: '`<index key>#<symbol>`, for example `acme/orders:index.scip#scip-dotnet nuget Acme.Orders 1.0.0 Acme.Orders/OrderService#`; the index key is `<repo id or local/indexes>:<file path>`',
+    fields: [f('index', S, R), f('symbol', S, R), f('name', S), f('symbol_kind', en('type', 'method', 'term'), R), f('member', 'boolean'), f('file', S), f('repo', 'id'), f('enclosing', S), f('language', S), f('implements', list(S)), f('documentation', 'text')],
+    checkId: eq((r) => `${str(r.index)}#${str(r.symbol)}`, '"<index>#<symbol>"'), shard: (r) => `${slugOf(str(r.index))}/${hexOf(str(r.id), 2)}`,
+    columns: [col('index'), col('name'), col('symbol_kind'), col('file'), col('repo'), col('language')], indexes: [['index'], ['name'], ['repo']],
+  }),
 ];
 
 /** Every kind, in the order docs/HISTORY.md lists them. */

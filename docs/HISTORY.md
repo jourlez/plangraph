@@ -40,7 +40,7 @@ Every row has these fields besides the fields of its kind.
 
 ## 3. Kinds
 
-There are 26: the 18 kinds of the world-map schema v1.1 (`work_item` to `source_run`) and the eight added to it (`directory`, `app_registration`, `user_flow`, `access_policy`, `project`, `workflow`, `field`, `api_operation`). In the tables a type of the form `list of T` is a JSON array, `object {a: T, b?: T}` is a nested object whose fields are checked the same way (`?` marks an optional one, an unknown nested field is refused), `id` is a reference to a row of any kind, `person id` is a `person:<slug>` id, and `object` is a free-form JSON object. Fields marked v1.1 are the additions of the v1.1 schema (section 8).
+There are 27: the 18 kinds of the world-map schema v1.1 (`work_item` to `source_run`) and the nine added to it (`directory`, `app_registration`, `user_flow`, `access_policy`, `project`, `workflow`, `field`, `api_operation`, `symbol`). In the tables a type of the form `list of T` is a JSON array, `object {a: T, b?: T}` is a nested object whose fields are checked the same way (`?` marks an optional one, an unknown nested field is refused), `id` is a reference to a row of any kind, `person id` is a `person:<slug>` id, and `object` is a free-form JSON object. Fields marked v1.1 are the additions of the v1.1 schema (section 8).
 
 ### 3.1 `work_item`
 
@@ -587,6 +587,28 @@ Id: `<spec key>#<METHOD> <path>`, for example `local/files:/specs/orders.json#GE
 | `repo` | id | no | the repository the spec file lies in, when it lies in a configured clone |
 
 Index columns: `spec`, `method`, `path`, `operation_id`, `repo`, `deprecated`. Indexes: `shard`, `spec`, `path`, `operation_id`, `repo`.
+
+### 3.27 `symbol`
+
+One declaration read from a SCIP index file (`docs/sources/SYMBOLS.md`): a type, a method or function, or a term (constant, field, property) of a language the indexer understands. plangraph reads the index; it never runs an indexer.
+
+Id: `<index key>#<symbol>`, for example `acme/orders:index.scip#scip-dotnet nuget Acme.Orders 1.0.0 Acme.Orders/OrderService#`; the index key is `<repo id or local/indexes>:<file path>`. Shard: the index key and two hex digits of the id.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `index` | string | yes | the index key |
+| `symbol` | string | yes | the SCIP symbol string, as the indexer wrote it |
+| `name` | string | no | the last name of the symbol (its display name when the indexer gives one) |
+| `symbol_kind` | enum type, method, term | yes | from the descriptor suffix of the symbol string (`#`, `().`, `.`), not from the indexer's `kind` |
+| `member` | boolean | no | true when the symbol sits inside a type, a method or a term (kept only with `sources.symbols.members`) |
+| `file` | string | no | the path of the document that declares it, relative to the project the indexer read |
+| `repo` | id | no | the repository the index file lies in, when it lies in a configured clone |
+| `enclosing` | string | no | the enclosing symbol, when the indexer writes one |
+| `language` | string | no | the language the indexer names for the document |
+| `implements` | list of string | no | what the symbol implements or extends (at most 20): a name such as `System:System/IDisposable#` for a target outside the index, the symbol string for one inside it |
+| `documentation` | text | no | the start of the documentation the indexer attached, cut to 300 characters (a cut text ends with a marker) |
+
+Index columns: `index`, `name`, `symbol_kind`, `file`, `repo`, `language`. Indexes: `index`, `name`, `repo`.
 
 ## 4. Fields left out, and why
 

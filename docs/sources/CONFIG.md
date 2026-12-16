@@ -42,6 +42,7 @@ The site and credentials are not here: `jira.tenant` (an alias) and `setup conne
 | `tracker` (git) | name | `jira` | the tracker the keys belong to |
 | `files` (docs) | list of file paths (at most 500 characters each) | none | extra text files outside any clone (a release checklist, an exported page; `.md`, `.mdx`, `.markdown`, `.txt`). A relative path is taken from the workspace root. They form the unit `local/files`: one `doc` row each (id `local/files:<absolute path>`), ticket keys in the text become `documents` edges. A link, a folder, a secret file, a non-text file or a missing path is excluded and reported as an open item; a file over 4 MiB gets a row without text. |
 | `max_docs`, `max_text_bytes`, `text_kinds`, `last_modified` (docs) | see docs/sources/GIT.md | adapter defaults | how much of each document is read and kept |
+| `indexes`, `roots`, `max_symbols`, `members` (symbols) | see docs/sources/SYMBOLS.md | none (`indexes` is required) | SCIP index files to read (produced by the project's own indexer; plangraph never runs one), the clones that tie an index to a repository, the rows kept per index (default 200000), and whether members of types are kept (default false) |
 
 The graph directory itself is never read as a clone, even when it is its own repository.
 

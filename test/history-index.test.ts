@@ -29,7 +29,7 @@ function seeded(): string {
 }
 
 test('every kind has one table h_<kind> with the declared columns and indexes, and no history table is a plan or advisory table', () => {
-  assert.equal(HISTORY_TABLES.size, 26);
+  assert.equal(HISTORY_TABLES.size, 27);
   for (const k of KIND_NAMES) {
     const t = HISTORY_TABLES.get(historyTableName(k)), def = KINDS.get(k);
     assert.ok(t && def, k);
@@ -86,8 +86,8 @@ test('every sample row of every kind loads, and the table answers a lookup by id
   const d = graph();
   for (const k of KIND_NAMES) writeHistoryRows(d, k, [SAMPLES[k] as Record<string, unknown>], { seen: SEEN });
   const r = buildIndex({ dir: d });
-  assert.equal(r.history.shards, 26);
-  assert.equal(r.history.rows, 26);
+  assert.equal(r.history.shards, 27);
+  assert.equal(r.history.rows, 27);
   using h = idx(d);
   for (const k of KIND_NAMES) assert.equal(((h.get(`SELECT json FROM ${historyTableName(k)} WHERE id = ?`, (SAMPLES[k] as { id: string }).id) as { json: string }).json.includes(`"kind":"${k}"`)), true, k);
 });

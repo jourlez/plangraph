@@ -15,7 +15,7 @@ const sectionOf = (kind: string): string => {
   return HIST.slice(start, end);
 };
 
-test('HISTORY.md has a section for each of the 26 kinds, in registry order, numbered 3.1 to 3.26', () => {
+test('HISTORY.md has a section for each of the 27 kinds, in registry order, numbered 3.1 to 3.27', () => {
   const heads = [...HIST.matchAll(/^### 3\.(\d+) `([a-z_]+)`$/gm)].map((m) => [Number(m[1]), m[2]]);
   assert.deepEqual(heads, KIND_NAMES.map((k, i) => [i + 1, k]));
 });
@@ -32,7 +32,7 @@ test('every kind section lists every field with its required flag, the id rule, 
     for (const c of def.columns) assert.ok(sec.includes(`\`${c.name}\``), `${k}: index column ${c.name}`);
     assert.equal(sec.split('\n').filter((l) => /^\| `/.test(l)).length, def.fields.length, `${k}: no field in the doc that the registry lacks`);
   }
-  assert.equal(HISTORY_TABLES.size, 26);
+  assert.equal(HISTORY_TABLES.size, 27);
 });
 
 test('the envelope fields, the limits and the check codes are documented', () => {
