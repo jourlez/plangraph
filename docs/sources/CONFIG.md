@@ -44,6 +44,19 @@ The site and credentials are not here: `jira.tenant` (an alias) and `setup conne
 
 The graph directory itself is never read as a clone, even when it is its own repository.
 
+## `sources.openapi` and `sources.catalog`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `specs` (openapi) | list of file paths | none | API contracts: OpenAPI or AsyncAPI JSON, protobuf `.proto`, GraphQL SDL (docs/sources/OPENAPI.md) |
+| `roots`, `scan_clients`, `max_scan_files` (openapi) | see docs/sources/OPENAPI.md | adapter defaults | the clones read for consumers |
+| `roots` (catalog) | list of folders (at most 50) | `sources.git.roots` | clones to read for descriptors, CODEOWNERS and committed SBOMs |
+| `files` (catalog) | list of file paths | none | extra Backstage descriptor files (YAML) |
+| `sbom` (catalog) | list of file paths | none | CycloneDX JSON files |
+| `edge_files` (catalog) | list of file paths | none | JSON Lines edge files exported by other tools (docs/sources/CATALOG.md) |
+
+A relative path is taken from the workspace root. `"catalog": {}` reads the clones only.
+
 ## `sources.ado`
 
 | Key | Type | Default | Meaning |

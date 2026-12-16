@@ -98,7 +98,7 @@ test('refused: tabs, duplicate keys, odd indentation, multi-line scalars, __prot
   assert.match(err('a: "\\q"\n'), /escape/);
   assert.match(err('--- text\na: 1\n'), /after "---"/);
   assert.match(err('a: |2\n  x\n'), /indentation indicator/);
-  assert.match(err('a: 1\n  - b\n'), /indentation|unexpected/);
+  assert.match(err('a: 1\n  - b\n'), /next line/);
   assert.match(err('- - a\n'), /list inside a list/);
   assert.match(err('just text\nmore text\n'), /./);
   assert.match(err('a: @x\n'), /quote it/);

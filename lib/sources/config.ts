@@ -13,8 +13,8 @@ export const SOURCE_IDS = ['jira', 'git', 'docs', 'openapi', 'catalog', 'symbols
 interface JiraSettings { siteUrl?: string; projects?: string[]; jql?: string; remoteLinks?: boolean; reconcile?: boolean; overlapMinutes?: number }
 interface GitSettings { roots?: string[]; stats?: 'lines' | 'files' | 'none'; projects?: string[]; tracker?: string }
 interface DocsSettings { roots?: string[]; files?: string[]; maxDocs?: number; maxTextBytes?: number; textKinds?: string[]; lastModified?: boolean }
-// Placeholders: each source's owner replaces the empty shape and its parser (parseCatalog etc.) with the real settings.
-interface CatalogSettings { [k: string]: never }
+// Placeholders: each source's owner replaces the empty shape and its parser (parseSymbols etc.) with the real settings.
+interface CatalogSettings { files?: string[]; roots?: string[]; sbom?: string[]; edgeFiles?: string[] }
 interface SymbolsSettings { [k: string]: never }
 interface ConfluenceSettings { [k: string]: never }
 interface SharepointSettings { [k: string]: never }
@@ -114,15 +114,25 @@ function parseGit(r: Reader, v: unknown): GitSettings | undefined {
   return out;
 }
 
-const parseCatalog = (r: Reader, v: unknown): CatalogSettings | undefined => (r.obj(v, 'sources.catalog', []) === undefined ? undefined : {});
 const parseSymbols = (r: Reader, v: unknown): SymbolsSettings | undefined => (r.obj(v, 'sources.symbols', []) === undefined ? undefined : {});
 const parseConfluence = (r: Reader, v: unknown): ConfluenceSettings | undefined => (r.obj(v, 'sources.confluence', []) === undefined ? undefined : {});
 const parseSharepoint = (r: Reader, v: unknown): SharepointSettings | undefined => (r.obj(v, 'sources.sharepoint', []) === undefined ? undefined : {});
 
+function parseCatalog(r: Reader, v: unknown): CatalogSettings | undefined {
+  const o = r.obj(v, 'sources.catalog', ['files', 'roots', 'sbom', 'edge_files']);
+  if (o === undefined) return undefined;
+  const out: CatalogSettings = {}, paths = (x: unknown, key: string, what: string): string[] | undefined => r.list(x, `sources.catalog.${key}`, (p, at) => r.str(p, at, (f) => f.length > 0 && f.length <= 500 && !CONTROL.test(f), `must be ${what} (at most 500 characters)`));
+  set(out, 'files', paths(o.files, 'files', 'a path to a catalog-info.yaml file'));
+  set(out, 'roots', roots(r, o.roots, 'sources.catalog.roots'));
+  set(out, 'sbom', paths(o.sbom, 'sbom', 'a path to a CycloneDX JSON file'));
+  set(out, 'edgeFiles', paths(o.edge_files, 'edge_files', 'a path to an edge file (JSON Lines)'));
+  return out;
+}
+
 function parseOpenapi(r: Reader, v: unknown): OpenapiSettings | undefined {
   const o = r.obj(v, 'sources.openapi', ['specs', 'roots', 'scan_clients', 'max_scan_files']);
   if (o === undefined) return undefined;
-  const specs = r.list(o.specs, 'sources.openapi.specs', (x, at) => r.str(x, at, (f) => f.length > 0 && f.length <= 500 && !f.includes('\0'), 'must be a path to an OpenAPI JSON document (at most 500 characters)'));
+  const specs = r.list(o.specs, 'sources.openapi.specs', (x, at) => r.str(x, at, (f) => f.length > 0 && f.length <= 500 && !f.includes('\0'), 'must be a path to an OpenAPI or AsyncAPI JSON document, a .proto file or a GraphQL schema (at most 500 characters)'));
   const out: OpenapiSettings = { specs: specs ?? [] };
   set(out, 'roots', roots(r, o.roots, 'sources.openapi.roots'));
   set(out, 'scanClients', r.bool(o.scan_clients, 'sources.openapi.scan_clients'));

@@ -80,7 +80,7 @@ const same = (n: Aggregate['written']): boolean => n.added === 0 && n.changed ==
 function countingSink(inner: HistorySink, gone: Map<string, number>, unit: string): HistorySink {
   return {
     put: (kind, rows, o) => inner.put(kind, rows, o),
-    existingIds: (kind, prefix) => inner.existingIds(kind, prefix),
+    existingIds: (kind, prefix, lane) => inner.existingIds(kind, prefix, lane),
     async markGone(kind, ids, at) { const n = await inner.markGone(kind, ids, at); gone.set(unit, (gone.get(unit) ?? 0) + n); return n; },
   };
 }
