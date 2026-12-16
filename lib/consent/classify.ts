@@ -69,7 +69,7 @@ const CONNECT_FLAG = new Set(['--json', '--verbose']);
  * The subject of `setup connect` read from the words after `connect`: the same connectSubject the command computes from its parsed options,
  * so the token binds what the command will do. Any shape the CLI might read differently gives `{ kind: 'connect' }` (asked, no site named,
  * no token): an `--opt=value` form, an option given twice, a value that starts with `-`, `--`, an unknown option (`--dir`, `--consent`), a
- * second operand, a kind other than jira, github, confluence, ado, azure or entra, a missing or malformed host, alias, repository, space, organization, subscription or tenant, or anything
+ * second operand, a kind other than jira, github, confluence, ado, azure, entra or sharepoint, a missing or malformed host, alias, repository, space, organization, subscription or tenant, or anything
  * connectProblem refuses (an option the kind does not take, a bad query or credential name), which the command would refuse anyway.
  */
 function connectIn(words: readonly string[], from: number): Origin {

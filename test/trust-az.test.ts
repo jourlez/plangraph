@@ -84,7 +84,7 @@ test('connectProblem: each kind takes only its own option; no credential option,
   }
   assert.match(connectProblem('ado', { subscription: G1 }) ?? '', /does not take --subscription/); assert.match(connectProblem('azure', { tenant: G1 }) ?? '', /does not take --tenant/);
   assert.match(connectProblem('jira', { org: 'o', jql: 'x' }) ?? '', /does not take --org/); assert.match(connectProblem('github', { tenant: G1 }) ?? '', /does not take --tenant/);
-  assert.match(connectProblem('gitlab', {}) ?? '', /jira, github, confluence, ado, azure or entra/);
+  assert.match(connectProblem('gitlab', {}) ?? '', /jira, github, confluence, ado, azure, entra or sharepoint/);
 });
 
 test('the hook reads the three forms like the command does: the same subject, the same token binding', () => {

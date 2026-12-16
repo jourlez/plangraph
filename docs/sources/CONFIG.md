@@ -10,6 +10,7 @@
     "docs":  { "text_kinds": ["adr", "readme"] },
     "ado":   { "org": "acme", "projects": ["platform"] },
     "azure": { "subscriptions": ["875e4e61-beb3-4392-a4b7-f207d0a83614"] },
+    "sharepoint": { "tenant": "11111111-2222-3333-4444-555555555555", "sites": ["https://acme.sharepoint.com/sites/engineering"] },
     "entra": { "tenants": [{ "tenant": "11111111-2222-3333-4444-555555555555", "label": "Acme retail", "brand": "retail", "env": "prod", "kind": "customer", "roles": { "<client id>": "spa" } }] }
   },
   "identity": { "store_identifiers": false, "domains": ["acme.example"], "external": ["pat@vendor-corp.example"] }
@@ -63,6 +64,17 @@ The graph directory itself is never read as a clone, even when it is its own rep
 | `concurrency` | 1 to 16 | 4 | apps read at once |
 
 Resources are tied to repositories through the repository rows already in the history (a tag value that names exactly one repository).
+
+## `sources.sharepoint`
+
+`tenant` (the directory id, a GUID) and `sites` are required. The source is read only when `sharepoint:GUID` is trusted (`setup connect sharepoint --tenant GUID`). Full page: [SHAREPOINT.md](SHAREPOINT.md).
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `tenant` | GUID | | the tenant the token is asked for (stored lower-case) |
+| `sites` | list of site addresses, required | | `https://<name>.sharepoint.com/sites/<site>` (or a `/teams/` or `/personal/` address; `.us`, `.cn`, `.de` hosts too); each is one unit, listed once |
+| `caps.max_files` | 1 to 1000000 | 20000 | files read per document library; more is a `limit` open item and no watermark |
+| `caps.max_text_bytes` | 1024 to 2000000 | 200000 | text kept per document |
 
 ## `sources.entra`
 
