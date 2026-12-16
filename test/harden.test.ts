@@ -213,7 +213,7 @@ test('setup harden is registered as a file writer taking no operand', () => {
   const c = commands['setup harden'];
   assert.equal(c?.writes, 'file');
   assert.deepEqual(c?.positionals, [0, 0]);
-  assert.deepEqual(Object.keys(c?.options ?? {}).sort(), ['apply', 'consent']);
+  assert.deepEqual(Object.keys(c?.options ?? {}).sort(), ['apply', 'consent', 'managed', 'otel-endpoint', 'plugin-id']); // --managed and its two options print a document and write nothing (test/harden-managed.test.ts)
 });
 
 test('--apply on an account with no settings file creates it and says so (a new file, no backup)', () => {

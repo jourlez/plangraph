@@ -26,7 +26,7 @@ import type { ConnectSubject } from '../../lib/consent/connect.ts';
 import { approveAlias, prepareAliasEntry, registryFile, repoKey, resolveTenant, sourceLine, writeAliasEntry } from '../jira-tenant.ts';
 type AliasEntry = Parameters<typeof writeAliasEntry>[1];
 import { PlangraphError } from '../errors.ts';
-import { consentGate, dataError, needBrain, precheckTargets, usage, writeState } from './shared.ts';
+import { dataError, needBrain, precheckTargets, shellWord, tokenApprover, usage, writeState, type Approver, type GateRoute } from './shared.ts';
 import { hardenApplied } from './harden.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -35,7 +35,7 @@ import { relPosix } from '../../lib/relpath.ts';
 // Every option is declared `multiple` so a repeated one is seen and refused (parseArgs would keep only the last: a second `--host` after the
 // one a person read must not win). The consent hook gives no token for a repeated option either (lib/consent/classify.ts connectIn).
 type Opts = Partial<Record<'host' | 'alias' | 'jql' | 'jql-file' | 'email-env' | 'token-env' | 'repo' | 'space' | 'org' | 'subscription' | 'tenant' | 'consent', string[]>>;
-type One = Partial<Record<'host' | 'alias' | 'jql' | 'jql-file' | 'email-env' | 'token-env' | 'repo' | 'space' | 'org' | 'subscription' | 'tenant' | 'consent', string>>;
+export type One = Partial<Record<'host' | 'alias' | 'jql' | 'jql-file' | 'email-env' | 'token-env' | 'repo' | 'space' | 'org' | 'subscription' | 'tenant' | 'consent', string>>;
 const OPTION_NAMES = [...CONNECT_OPTIONS, 'consent'] as const;
 /** The options as single values; an option given twice is a usage error (never echoed). */
 function single(v: Opts): One {
@@ -117,8 +117,24 @@ function planJira(ctx: Ctx, v: One, s: ConnectSubject): JiraPlan {
   return { alias, entry, key, cfgFile, kept: Object.keys(next).slice(1), cfgText: isDeepStrictEqual(cfg.jira, next) ? null : `${JSON.stringify({ ...cfg, jira: next }, null, 2)}\n` };
 }
 
-async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
-  const kind = args.positionals[0] as string, v = single(args.values), fault = (ctx as Ctx & { connectFault?: (step: string) => void }).connectFault; // connectFault: a test seam, never set by the shell
+/** What a refusal of the token path names instead (src/commands/shared.ts routeText): the MCP tool connect_site with the canonical site, and the terminal command. */
+function connectRoute(ctx: Ctx, kind: string, v: One, s: ConnectSubject): GateRoute {
+  const input: Record<string, string> = { site: s.target, folder: ctx.root };
+  if (s.alias !== undefined) input.alias = s.alias;
+  if (s.jql !== undefined) input.jql = s.jql;
+  if (v['email-env'] !== undefined && v['token-env'] !== undefined) { input.email_env = v['email-env']; input.token_env = v['token-env']; }
+  const words = ['plangraph', 'setup', 'connect', kind];
+  for (const k of ['host', 'alias', 'repo', 'space', 'org', 'subscription', 'tenant', 'jql', 'jql-file', 'email-env', 'token-env'] as const) { const x = v[k]; if (x !== undefined) words.push(`--${k}`, shellWord(x)); }
+  return { tool: 'connect_site', input, terminal: words.join(' ') };
+}
+
+/**
+ * The work of `setup connect KIND` with these option values (single values; `consent` is ignored here), behind `approve` (src/commands/shared.ts
+ * Approver): the CLI passes the consent token or a terminal, the MCP tool connect_site (src/mcp-consent.ts) the person's answer to Claude Code's
+ * prompt. Every check comes first, then `approve`, then the writes, all or nothing (the header of this file). Returns 0.
+ */
+export async function connectSite(ctx: Ctx, kind: string, v: One, approve: Approver): Promise<number> {
+  const fault = (ctx as Ctx & { connectFault?: (step: string) => void }).connectFault; // connectFault: a test seam, never set by the shell
   needBrain(ctx);
   // The query: the `--jql` word, or the text of `--jql-file` (read here exactly as the consent hook read it, lib/consent/jqlfile.ts). The token binds the
   // digest of this text, so the quoting a command line needed never decides what was approved.
@@ -139,7 +155,7 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
   let trustBefore: string | null;
   const made = [...missingDirs(trustFile(ctx.env)), ...(plan ? missingDirs(registryFile(ctx.env)) : [])]; // removed again on rollback
   try { trustBefore = snapshot(trustFile(ctx.env)); } catch { throw usage(`setup connect: ${trustFile(ctx.env)} is not a regular file of at most 1 MiB; nothing was written`); }
-  consentGate(ctx, 'setup connect', consentAction('connect', connectBinding(s)), v.consent, undefined, kind === 'jira' ? '. The token binds the query too: a query with quotes goes in a file (--jql-file FILE) so no shell quoting is involved' : ''); // refuses (exit 2) before anything is written
+  approve('setup connect', consentAction('connect', connectBinding(s)), { invalidTail: kind === 'jira' ? '. The token binds the query too: a query with quotes goes in a file (--jql-file FILE) so no shell quoting is involved' : '', route: connectRoute(ctx, kind, v, s) }); // refuses (exit 2) before anything is written
 
   const undo: Array<() => string[]> = [], said: string[] = [];
   try {
@@ -182,6 +198,11 @@ async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (kind === 'confluence') ctx.io.out('confluence has no registry entry: ingest fetch reads fetch.confluence.space in config.json and the tenant of your jira alias');
   if (hardenApplied(ctx) === false) ctx.io.out('note: run plangraph setup harden --apply: the consent hook cannot stop every way to write the trust file; the sandbox rule can');
   return 0;
+}
+
+async function connectCmd(ctx: Ctx, args: Args<Opts>): Promise<number> {
+  const v = single(args.values);
+  return connectSite(ctx, args.positionals[0] as string, v, tokenApprover(ctx, v.consent));
 }
 
 export const commands: CommandMap = {

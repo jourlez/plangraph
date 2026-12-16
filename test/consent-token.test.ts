@@ -188,7 +188,7 @@ test('setup trust without a terminal and without a token refuses with exit 2 and
   const r = await cli(['setup', 'trust', 'jira:x.example'], repo, env, NO_TTY);
   assert.equal(r.code, 2); assert.match(r.err.join('\n'), /needs an interactive terminal on stdin or a consent token.*PLANGRAPH_ALLOWED_SITES/);
   const cc = await cli(['setup', 'trust', 'jira:x.example'], repo, { ...env, CLAUDECODE: '1' }, NO_TTY);
-  assert.equal(cc.code, 2); assert.match(cc.err.join('\n'), /ask Claude to run it as a plain command so the permission dialog appears; approving the dialog adds the consent token\. A command you type with ! gets no dialog/);
+  assert.equal(cc.code, 2); assert.match(cc.err.join('\n'), /needs your approval inside Claude Code: use the MCP tool mcp__plugin_plangraph_plangraph__trust_site \{"site":"jira:x\.example"\} .*Or ask Claude to run it as one plain command so the dialog appears \(a ! command gets none\)\. Nothing was written/); // the MCP route leads (src/commands/shared.ts routeText), then the dialog route
   assert.equal(fs.existsSync(trustFile(env)), false);
   assert.equal(isTrusted('jira:x.example', env), false);
 });

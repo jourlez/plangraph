@@ -216,7 +216,7 @@ test('plugin bundling: mcp/servers.json starts the server with node, passes the 
   const mcp = JSON.parse(fs.readFileSync(path.join(ROOT, 'mcp/servers.json'), 'utf8'));
   const s = mcp.mcpServers.plangraph;
   assert.equal(s.command, 'node'); assert.deepEqual(s.args, ['${CLAUDE_PLUGIN_ROOT}/mcp/entry.js']);
-  assert.deepEqual(s.env, { PLANGRAPH_MCP_OPTION: '${user_config.mcp}', PLANGRAPH_PROJECT_DIR: '${CLAUDE_PROJECT_DIR}' }, 'the option goes under its own name, so a PLANGRAPH_MCP variable of the shell is not overridden');
+  assert.deepEqual(s.env, { PLANGRAPH_MCP_OPTION: '${user_config.mcp}', PLANGRAPH_PROJECT_DIR: '${CLAUDE_PROJECT_DIR}', PLANGRAPH_CONSENT_TOOLS: 'on' }, 'the option goes under its own name, so a PLANGRAPH_MCP variable of the shell is not overridden');
   const man = JSON.parse(fs.readFileSync(path.join(ROOT, '.claude-plugin/plugin.json'), 'utf8'));
   assert.equal(man.mcpServers, './mcp/servers.json'); assert.equal(fs.existsSync(path.join(ROOT, '.mcp.json')), false, 'a root .mcp.json would load as a broken project server');
   assert.deepEqual(man.userConfig.mcp.options, ['on', 'off']);
