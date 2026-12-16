@@ -134,6 +134,10 @@ export function buildSteps(i: BuildInput): Step[] {
     },
   };
 
+  // Steps of the sources still to be written: not configured until their owner replaces the body (see docs/research/2026-12-16-enterprise-roadmap.md).
+  const pending = (id: 'catalog' | 'symbols' | 'confluence' | 'sharepoint'): Step => ({ id, async prepare(): Promise<Prepared | Skipped> { return unconfigured(`sources.${id}`); } });
+  const catalog = pending('catalog'), symbols = pending('symbols'), confluence = pending('confluence'), sharepoint = pending('sharepoint');
+
   const docs: Step = {
     id: 'docs',
     async prepare(): Promise<Prepared | Skipped> {
@@ -201,5 +205,5 @@ export function buildSteps(i: BuildInput): Step[] {
     },
   };
 
-  return [jira, git, docs, openapi, ado, azure, entra];
+  return [jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, azure, entra];
 }

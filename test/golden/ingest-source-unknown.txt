@@ -2,5 +2,5 @@ $ plangraph ingest source nope
 exit: 2
 --- stdout
 --- stderr
-error: usage: plangraph ingest source jira|git|docs|openapi|ado|azure|entra|all [--unit ID] [--full] [--dry-run] [--root PATH]...
+error: usage: plangraph ingest source jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|azure|entra|all [--unit ID] [--full] [--dry-run] [--root PATH]...
 try: plangraph explain ingest source

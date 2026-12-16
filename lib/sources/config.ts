@@ -8,16 +8,21 @@ import type { EntraTenant } from './entra/index.ts';
 import { DEFAULT_CAPS } from './ado/index.ts';
 import type { Caps } from './ado/index.ts';
 
-export const SOURCE_IDS = ['jira', 'git', 'docs', 'openapi', 'ado', 'azure', 'entra'] as const;
+export const SOURCE_IDS = ['jira', 'git', 'docs', 'openapi', 'catalog', 'symbols', 'confluence', 'sharepoint', 'ado', 'azure', 'entra'] as const;
 
 interface JiraSettings { siteUrl?: string; projects?: string[]; jql?: string; remoteLinks?: boolean; reconcile?: boolean; overlapMinutes?: number }
 interface GitSettings { roots?: string[]; stats?: 'lines' | 'files' | 'none'; projects?: string[]; tracker?: string }
 interface DocsSettings { roots?: string[]; files?: string[]; maxDocs?: number; maxTextBytes?: number; textKinds?: string[]; lastModified?: boolean }
+// Placeholders: each source's owner replaces the empty shape and its parser (parseCatalog etc.) with the real settings.
+interface CatalogSettings { [k: string]: never }
+interface SymbolsSettings { [k: string]: never }
+interface ConfluenceSettings { [k: string]: never }
+interface SharepointSettings { [k: string]: never }
 interface OpenapiSettings { specs: string[]; roots?: string[]; scanClients?: boolean; maxScanFiles?: number }
 interface AdoSettings { org: string; projects?: string[]; branchStats?: boolean; definitions?: boolean; caps?: Partial<Caps>; keys?: { pattern?: string; tracker?: string; ignore?: string[] } }
 interface AzureSettings { subscriptions: string[]; envRules?: EnvRule[]; concurrency?: number }
 interface EntraSettings { tenants: EntraTenant[] }
-export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; openapi?: OpenapiSettings; ado?: AdoSettings; azure?: AzureSettings; entra?: EntraSettings }
+export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; openapi?: OpenapiSettings; catalog?: CatalogSettings; symbols?: SymbolsSettings; confluence?: ConfluenceSettings; sharepoint?: SharepointSettings; ado?: AdoSettings; azure?: AzureSettings; entra?: EntraSettings }
 export interface IdentityPolicy { storeIdentifiers: boolean; config: IdentityConfig; overrides: IdentityOverrides }
 export interface ParsedSources { sources: SourcesSettings; identity: IdentityPolicy; problems: string[] }
 
@@ -108,6 +113,11 @@ function parseGit(r: Reader, v: unknown): GitSettings | undefined {
   if (o.tracker !== undefined) set(out, 'tracker', r.str(o.tracker, 'sources.git.tracker', (s) => /^[a-z][a-z0-9-]{0,23}$/.test(s), 'must be a tracker name such as jira'));
   return out;
 }
+
+const parseCatalog = (r: Reader, v: unknown): CatalogSettings | undefined => (r.obj(v, 'sources.catalog', []) === undefined ? undefined : {});
+const parseSymbols = (r: Reader, v: unknown): SymbolsSettings | undefined => (r.obj(v, 'sources.symbols', []) === undefined ? undefined : {});
+const parseConfluence = (r: Reader, v: unknown): ConfluenceSettings | undefined => (r.obj(v, 'sources.confluence', []) === undefined ? undefined : {});
+const parseSharepoint = (r: Reader, v: unknown): SharepointSettings | undefined => (r.obj(v, 'sources.sharepoint', []) === undefined ? undefined : {});
 
 function parseOpenapi(r: Reader, v: unknown): OpenapiSettings | undefined {
   const o = r.obj(v, 'sources.openapi', ['specs', 'roots', 'scan_clients', 'max_scan_files']);
@@ -242,6 +252,10 @@ export function parseSourcesConfig(config: unknown): ParsedSources {
     set(sources, 'git', parseGit(r, s.git));
     set(sources, 'docs', parseDocs(r, s.docs));
     set(sources, 'openapi', parseOpenapi(r, s.openapi));
+    set(sources, 'catalog', parseCatalog(r, s.catalog));
+    set(sources, 'symbols', parseSymbols(r, s.symbols));
+    set(sources, 'confluence', parseConfluence(r, s.confluence));
+    set(sources, 'sharepoint', parseSharepoint(r, s.sharepoint));
     set(sources, 'ado', parseAdo(r, s.ado));
     set(sources, 'azure', parseAzure(r, s.azure));
     set(sources, 'entra', parseEntra(r, s.entra));

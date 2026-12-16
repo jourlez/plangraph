@@ -1,4 +1,4 @@
-// plangraph ingest source SRC [--unit ID] [--full] [--dry-run] [--root PATH]...: read a configured source (jira, git, docs, openapi, ado, azure, entra, or all of them) read-only into the history
+// plangraph ingest source SRC [--unit ID] [--full] [--dry-run] [--root PATH]...: read a configured source (jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, azure, entra, or all of them) read-only into the history
 // tier (docs/sources/INGEST.md). Settings are the `sources` and `identity` keys of config.json (docs/sources/CONFIG.md); a service is read only for a target `plangraph setup connect`
 // trusted (the Jira site, `ado:ORG`, `azure:GUID`, `entra:GUID`), with the user's own credentials; git and docs read clones from disk. The orchestration is lib/sources/run.ts: per source
 // a `source_run` row, the merged `open_item` register, the identity pass (people, and renamed person ids in the rows), `coverage.md`, and a rebuilt index.
@@ -29,7 +29,7 @@ import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
 type Opts = { unit?: string; full?: boolean; 'dry-run'?: boolean; root?: string[]; verbose?: boolean }; // verbose: the global option
-const USAGE = 'usage: plangraph ingest source jira|git|docs|openapi|ado|azure|entra|all [--unit ID] [--full] [--dry-run] [--root PATH]...';
+const USAGE = 'usage: plangraph ingest source jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|azure|entra|all [--unit ID] [--full] [--dry-run] [--root PATH]...';
 const MARKS = 'source-watermarks.json', IDENTITIES = 'source-identities.json';
 const UNIT = /^[\x20-\x7e]{1,300}$/;
 const MAX_CACHE = 256 * 1024 * 1024;
@@ -143,6 +143,6 @@ export const commands: CommandMap = {
   'ingest source': {
     run: ingestSource as never, positionals: [1, 1], writes: 'text', guard: 'strict',
     options: { unit: { type: 'string' }, full: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, root: { type: 'string', multiple: true } },
-    summary: 'SRC [--unit ID] [--full] [--dry-run] [--root PATH]...: read a configured source (jira|git|docs|openapi|ado|azure|entra|all; settings under "sources" in config.json) read-only into the history tier: rows, a source_run row per source, open items, people (identity.store_identifiers in config.json decides whether emails and logins are stored), coverage.md and a fresh index; a service is read only for a target `setup connect` trusted; git and docs read the clones under the workspace root or --root; --unit ID loads one unit; --full ignores the watermarks; --dry-run lists the units and writes nothing; running it twice changes nothing',
+    summary: 'SRC [--unit ID] [--full] [--dry-run] [--root PATH]...: read a configured source (jira|git|docs|openapi|catalog|symbols|confluence|sharepoint|ado|azure|entra|all; settings under "sources" in config.json) read-only into the history tier: rows, a source_run row per source, open items, people (identity.store_identifiers in config.json decides whether emails and logins are stored), coverage.md and a fresh index; a service is read only for a target `setup connect` trusted; git and docs read the clones under the workspace root or --root; --unit ID loads one unit; --full ignores the watermarks; --dry-run lists the units and writes nothing; running it twice changes nothing',
   },
 };

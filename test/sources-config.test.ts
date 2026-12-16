@@ -14,7 +14,7 @@ test('no keys at all: nothing configured, the most private identity policy, no p
     assert.deepEqual(p.identity.config, {});
     assert.deepEqual(p.identity.overrides, {});
   }
-  assert.deepEqual([...SOURCE_IDS], ['jira', 'git', 'docs', 'openapi', 'ado', 'azure', 'entra']);
+  assert.deepEqual([...SOURCE_IDS], ['jira', 'git', 'docs', 'openapi', 'catalog', 'symbols', 'confluence', 'sharepoint', 'ado', 'azure', 'entra']);
 });
 
 test('a complete configuration: snake_case keys become the settings the adapters take', () => {
