@@ -137,7 +137,7 @@ const KINDS_LIST: readonly KindDef[] = [
   }),
   def({
     name: 'commit_ref', idRule: '`<repo id>@<sha>`',
-    fields: [f('repo', 'id', R), f('sha', S, R), f('date', 'time', R), f('author', 'person'), f('subject', 'text', R), f('work_items', list('id'), R), f('files_changed', 'integer'), f('insertions', 'integer'), f('deletions', 'integer')],
+    fields: [f('repo', 'id', R), f('sha', S, R), f('date', 'time', R), f('author', 'person'), f('subject', 'text', R), f('work_items', list('id'), R), f('files_changed', 'integer'), f('insertions', 'integer'), f('deletions', 'integer'), f('paths', list(S))],
     checkId: eq((r) => `${str(r.repo)}@${str(r.sha)}`, '"<repo>@<sha>"'),
     shard: (r) => `${slugOf(str(r.repo))}/${month(r.date)}-${Number.parseInt(hexOf(str(r.id), 1), 16) % 8}`,
     columns: [col('repo'), col('sha'), col('date'), col('author'), col('files_changed', 'INTEGER')], indexes: [['repo', 'date'], ['sha'], ['date'], ['author']],
@@ -243,6 +243,13 @@ const KINDS_LIST: readonly KindDef[] = [
     name: 'field', idRule: '`<system>:<native field id>`, for example `jira:customfield_10020`',
     fields: [f('name', S, R), f('type', S), f('custom', 'boolean', R), f('schema', 'map')],
     checkId: sysId('a field'), shard: ALL, columns: [col('name'), col('type'), col('custom', 'INTEGER')], indexes: [['name']],
+  }),
+  def({
+    name: 'api_operation', idRule: '`<spec key>#<METHOD> <path>`, for example `local/files:/specs/orders.json#GET /api/orders/{id}`; the spec key is `<repo id or local/specs>:<file path>`',
+    fields: [f('spec', S, R), f('method', en('GET', 'PUT', 'POST', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS', 'TRACE'), R), f('path', S, R), f('operation_id', S), f('summary', 'text'), f('tags', list(S)), f('deprecated', 'boolean'),
+      f('spec_title', S), f('spec_version', S), f('servers', list(S)), f('repo', 'id')],
+    checkId: eq((r) => `${str(r.spec)}#${str(r.method)} ${str(r.path)}`, '"<spec>#<METHOD> <path>"'), shard: (r) => `${slugOf(str(r.spec))}/${hex1(str(r.id))}`,
+    columns: [col('spec'), col('method'), col('path'), col('operation_id'), col('repo'), col('deprecated', 'INTEGER')], indexes: [['spec'], ['path'], ['operation_id'], ['repo']],
   }),
 ];
 

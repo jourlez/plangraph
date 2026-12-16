@@ -8,15 +8,16 @@ import type { EntraTenant } from './entra/index.ts';
 import { DEFAULT_CAPS } from './ado/index.ts';
 import type { Caps } from './ado/index.ts';
 
-export const SOURCE_IDS = ['jira', 'git', 'docs', 'ado', 'azure', 'entra'] as const;
+export const SOURCE_IDS = ['jira', 'git', 'docs', 'openapi', 'ado', 'azure', 'entra'] as const;
 
-interface JiraSettings { siteUrl?: string; projects?: string[]; remoteLinks?: boolean; reconcile?: boolean; overlapMinutes?: number }
+interface JiraSettings { siteUrl?: string; projects?: string[]; jql?: string; remoteLinks?: boolean; reconcile?: boolean; overlapMinutes?: number }
 interface GitSettings { roots?: string[]; stats?: 'lines' | 'files' | 'none'; projects?: string[]; tracker?: string }
-interface DocsSettings { roots?: string[]; maxDocs?: number; maxTextBytes?: number; textKinds?: string[]; lastModified?: boolean }
+interface DocsSettings { roots?: string[]; files?: string[]; maxDocs?: number; maxTextBytes?: number; textKinds?: string[]; lastModified?: boolean }
+interface OpenapiSettings { specs: string[]; roots?: string[]; scanClients?: boolean; maxScanFiles?: number }
 interface AdoSettings { org: string; projects?: string[]; branchStats?: boolean; definitions?: boolean; caps?: Partial<Caps>; keys?: { pattern?: string; tracker?: string; ignore?: string[] } }
 interface AzureSettings { subscriptions: string[]; envRules?: EnvRule[]; concurrency?: number }
 interface EntraSettings { tenants: EntraTenant[] }
-export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; ado?: AdoSettings; azure?: AzureSettings; entra?: EntraSettings }
+export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; openapi?: OpenapiSettings; ado?: AdoSettings; azure?: AzureSettings; entra?: EntraSettings }
 export interface IdentityPolicy { storeIdentifiers: boolean; config: IdentityConfig; overrides: IdentityOverrides }
 export interface ParsedSources { sources: SourcesSettings; identity: IdentityPolicy; problems: string[] }
 
@@ -82,7 +83,7 @@ const roots = (r: Reader, v: unknown, path: string): string[] | undefined => r.l
 const names = (r: Reader, v: unknown, path: string, ok: (s: string) => boolean, what: string): string[] | undefined => r.list(v, path, (x, at) => r.str(x, at, ok, what));
 
 function parseJira(r: Reader, v: unknown): JiraSettings | undefined {
-  const o = r.obj(v, 'sources.jira', ['site_url', 'projects', 'remote_links', 'reconcile', 'overlap_minutes']);
+  const o = r.obj(v, 'sources.jira', ['site_url', 'projects', 'jql', 'remote_links', 'reconcile', 'overlap_minutes']);
   if (o === undefined) return undefined;
   const out: JiraSettings = {};
   if (o.site_url !== undefined) {
@@ -92,6 +93,7 @@ function parseJira(r: Reader, v: unknown): JiraSettings | undefined {
   set(out, 'projects', names(r, o.projects, 'sources.jira.projects', (s) => JIRA_KEY.test(s), 'must be a Jira project key such as ACME'));
   set(out, 'remoteLinks', r.bool(o.remote_links, 'sources.jira.remote_links'));
   set(out, 'reconcile', r.bool(o.reconcile, 'sources.jira.reconcile'));
+  if (o.jql !== undefined) set(out, 'jql', r.str(o.jql, 'sources.jira.jql', (q) => q.trim().length > 0 && q.length <= 1000 && !/[\x00-\x1f]/.test(q) && !/\border\s+by\b/i.test(q), 'must be a JQL condition without ORDER BY (at most 1000 characters)'));
   set(out, 'overlapMinutes', r.int(o.overlap_minutes, 'sources.jira.overlap_minutes', 0, 1440));
   return out;
 }
@@ -107,11 +109,23 @@ function parseGit(r: Reader, v: unknown): GitSettings | undefined {
   return out;
 }
 
+function parseOpenapi(r: Reader, v: unknown): OpenapiSettings | undefined {
+  const o = r.obj(v, 'sources.openapi', ['specs', 'roots', 'scan_clients', 'max_scan_files']);
+  if (o === undefined) return undefined;
+  const specs = r.list(o.specs, 'sources.openapi.specs', (x, at) => r.str(x, at, (f) => f.length > 0 && f.length <= 500 && !f.includes('\0'), 'must be a path to an OpenAPI JSON document (at most 500 characters)'));
+  const out: OpenapiSettings = { specs: specs ?? [] };
+  set(out, 'roots', roots(r, o.roots, 'sources.openapi.roots'));
+  set(out, 'scanClients', r.bool(o.scan_clients, 'sources.openapi.scan_clients'));
+  set(out, 'maxScanFiles', r.int(o.max_scan_files, 'sources.openapi.max_scan_files', 1, 100000));
+  return out;
+}
+
 function parseDocs(r: Reader, v: unknown): DocsSettings | undefined {
-  const o = r.obj(v, 'sources.docs', ['roots', 'max_docs', 'max_text_bytes', 'text_kinds', 'last_modified']);
+  const o = r.obj(v, 'sources.docs', ['roots', 'files', 'max_docs', 'max_text_bytes', 'text_kinds', 'last_modified']);
   if (o === undefined) return undefined;
   const out: DocsSettings = {};
   set(out, 'roots', roots(r, o.roots, 'sources.docs.roots'));
+  set(out, 'files', r.list(o.files, 'sources.docs.files', (x, at) => r.str(x, at, (f) => f.length > 0 && f.length <= 500 && !f.includes('\0'), 'must be a file path (at most 500 characters)')));
   set(out, 'maxDocs', r.int(o.max_docs, 'sources.docs.max_docs', 1, 100000));
   set(out, 'maxTextBytes', r.int(o.max_text_bytes, 'sources.docs.max_text_bytes', 1024, 4 * 1024 * 1024));
   set(out, 'textKinds', names(r, o.text_kinds, 'sources.docs.text_kinds', (s) => DOC_KINDS.includes(s), `must be one of ${DOC_KINDS.join(', ')}`));
@@ -227,6 +241,7 @@ export function parseSourcesConfig(config: unknown): ParsedSources {
     set(sources, 'jira', parseJira(r, s.jira));
     set(sources, 'git', parseGit(r, s.git));
     set(sources, 'docs', parseDocs(r, s.docs));
+    set(sources, 'openapi', parseOpenapi(r, s.openapi));
     set(sources, 'ado', parseAdo(r, s.ado));
     set(sources, 'azure', parseAzure(r, s.azure));
     set(sources, 'entra', parseEntra(r, s.entra));

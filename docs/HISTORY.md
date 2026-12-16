@@ -40,7 +40,7 @@ Every row has these fields besides the fields of its kind.
 
 ## 3. Kinds
 
-There are 25: the 18 kinds of the world-map schema v1.1 (`work_item` to `source_run`) and the seven added to it (`directory`, `app_registration`, `user_flow`, `access_policy`, `project`, `workflow`, `field`). In the tables a type of the form `list of T` is a JSON array, `object {a: T, b?: T}` is a nested object whose fields are checked the same way (`?` marks an optional one, an unknown nested field is refused), `id` is a reference to a row of any kind, `person id` is a `person:<slug>` id, and `object` is a free-form JSON object. Fields marked v1.1 are the additions of the v1.1 schema (section 8).
+There are 26: the 18 kinds of the world-map schema v1.1 (`work_item` to `source_run`) and the eight added to it (`directory`, `app_registration`, `user_flow`, `access_policy`, `project`, `workflow`, `field`, `api_operation`). In the tables a type of the form `list of T` is a JSON array, `object {a: T, b?: T}` is a nested object whose fields are checked the same way (`?` marks an optional one, an unknown nested field is refused), `id` is a reference to a row of any kind, `person id` is a `person:<slug>` id, and `object` is a free-form JSON object. Fields marked v1.1 are the additions of the v1.1 schema (section 8).
 
 ### 3.1 `work_item`
 
@@ -232,6 +232,7 @@ Id: `<repo id>@<sha>`. Shard: `<repo>/<year-month of date>-<0 to 7>` (the digit 
 | `files_changed` | integer | no |  |
 | `insertions` | integer | no |  |
 | `deletions` | integer | no |  |
+| `paths` | list of text | no | the paths the commit changed (a rename gives the new name), at most 200 per commit |
 
 Index columns: `repo`, `sha`, `date`, `author`, `files_changed`. Indexes: `shard`, `repo + date`, `sha`, `date`, `author`.
 
@@ -564,6 +565,28 @@ Id: `<system>:<native field id>`, for example `jira:customfield_10020`. Shard: `
 | `schema` | object | no | the tracker's own schema object |
 
 Index columns: `name`, `type`, `custom`. Indexes: `shard`, `name`.
+
+### 3.26 `api_operation`
+
+One operation of an OpenAPI document (`docs/sources/OPENAPI.md`): a method and a path template of an API.
+
+Id: `<spec key>#<METHOD> <path>`, for example `local/files:/specs/orders.json#GET /api/orders/{id}`; the spec key is `<repo id or local/specs>:<file path>`. Shard: the spec key and one hex digit of the id.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `spec` | string | yes | the spec key |
+| `method` | enum GET, PUT, POST, DELETE, PATCH, HEAD, OPTIONS, TRACE | yes |  |
+| `path` | string | yes | the path template, for example `/api/orders/{id}` |
+| `operation_id` | string | no |  |
+| `summary` | text | no | the operation's summary or description, cut to 300 characters |
+| `tags` | list of string | no | at most 10 |
+| `deprecated` | boolean | no |  |
+| `spec_title` | string | no | the document's `info.title` |
+| `spec_version` | string | no | the document's `info.version` |
+| `servers` | list of string | no | the document's server URLs |
+| `repo` | id | no | the repository the spec file lies in, when it lies in a configured clone |
+
+Index columns: `spec`, `method`, `path`, `operation_id`, `repo`, `deprecated`. Indexes: `shard`, `spec`, `path`, `operation_id`, `repo`.
 
 ## 4. Fields left out, and why
 

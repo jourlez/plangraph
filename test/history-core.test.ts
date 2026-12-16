@@ -17,10 +17,10 @@ const tmp = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'pg-history-'));
 const read = (d: string, rel: string): string => fs.readFileSync(path.join(d, rel), 'utf8');
 const walk = (d: string, base = d): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name), base) : [path.relative(base, path.join(d, e.name)).split(path.sep).join('/')])).sort();
 
-test('the registry has 25 kinds: the 18 of schema v1.1 and the 7 added to it', () => {
-  assert.equal(KIND_NAMES.length, 25);
+test('the registry has 26 kinds: the 18 of schema v1.1 and the 8 added to it', () => {
+  assert.equal(KIND_NAMES.length, 26);
   assert.deepEqual([...KIND_NAMES].slice(0, 18), ['work_item', 'work_item_detail', 'sprint', 'board', 'release', 'person', 'repo', 'commit_ref', 'pull_request', 'pipeline', 'package', 'resource', 'account', 'doc', 'decision', 'edge', 'open_item', 'source_run']);
-  assert.deepEqual([...KIND_NAMES].slice(18), ['directory', 'app_registration', 'user_flow', 'access_policy', 'project', 'workflow', 'field']);
+  assert.deepEqual([...KIND_NAMES].slice(18), ['directory', 'app_registration', 'user_flow', 'access_policy', 'project', 'workflow', 'field', 'api_operation']);
   for (const k of KIND_NAMES) assert.equal(KINDS.get(k)?.name, k);
 });
 
@@ -265,7 +265,7 @@ test('a shard is never written outside history/: every kind and shard name stays
   const d = tmp();
   for (const k of KIND_NAMES) writeHistoryRows(d, k, [SAMPLES[k] as Record<string, unknown>], { seen: SEEN });
   for (const p of walk(d)) assert.ok(p.startsWith('history/') || p.startsWith('.txn/'), p);
-  assert.equal(walk(d).filter((p) => p.startsWith('history/')).length, 25);
+  assert.equal(walk(d).filter((p) => p.startsWith('history/')).length, 26);
   assert.equal(isShardName('../x'), false);
   assert.equal(isShardName('a//b'), false);
   assert.equal(isShardName('A'), false);

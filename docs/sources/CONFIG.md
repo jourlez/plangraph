@@ -26,6 +26,7 @@ The site and credentials are not here: `jira.tenant` (an alias) and `setup conne
 |---|---|---|---|
 | `site_url` | `https://` origin, no path, user name, port or query | the `base_url` of a site-token or Data Center alias | the address used for the browse links in `src.url`; required in scoped mode (the gateway does not say it) |
 | `projects` | list of Jira project keys | every project the account can read | only these projects are loaded |
+| `jql` | a JQL condition, at most 1,000 characters, no `ORDER BY` | none | added to every issue search of a project as `project = "KEY" AND (jql)`: for a project several customers or teams share (`cf[10045] = "Acme"`). The tenant alias's own query is used by `ingest jira pull` only; the history source reads by project and by this key. |
 | `remote_links` | boolean | true | read each issue's remote links (one request per issue) |
 | `reconcile` | boolean | false | in a delta read, also compare the keys Jira still has with the stored keys |
 | `overlap_minutes` | 0 to 1440 | 10 | minutes subtracted from the watermark |
@@ -38,6 +39,7 @@ The site and credentials are not here: `jira.tenant` (an alias) and `setup conne
 | `stats` (git) | `lines`, `files`, `none` | `lines` | what to read of each commit's change (docs/sources/GIT.md) |
 | `projects` (git) | list of tracker project keys | `sources.jira.projects` | the keys that count as ticket keys in commit messages |
 | `tracker` (git) | name | `jira` | the tracker the keys belong to |
+| `files` (docs) | list of file paths (at most 500 characters each) | none | extra text files outside any clone (a release checklist, an exported page; `.md`, `.mdx`, `.markdown`, `.txt`). A relative path is taken from the workspace root. They form the unit `local/files`: one `doc` row each (id `local/files:<absolute path>`), ticket keys in the text become `documents` edges. A link, a folder, a secret file, a non-text file or a missing path is excluded and reported as an open item; a file over 4 MiB gets a row without text. |
 | `max_docs`, `max_text_bytes`, `text_kinds`, `last_modified` (docs) | see docs/sources/GIT.md | adapter defaults | how much of each document is read and kept |
 
 The graph directory itself is never read as a clone, even when it is its own repository.

@@ -4,6 +4,14 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+### Added
+- `find` returns the text around a text match (`excerpts` in `--json`, one indented line per part in text); `ticket -v` prints each comment up to 2000 characters.
+- `commit_ref` rows carry `paths`, the files the commit changed (a rename gives the new name, at most 200 per commit), read from the same git output that gave `files_changed`. `find PATH` lists the commits that touched a path.
+- `sources.docs.files`: extra text files outside any clone are read as the unit `local/files`.
+
+### Fixed
+- `setup init --workspace` no longer needs a consent token: it runs a local `git init` and sends no credential, and the token write failed inside the Claude Code sandbox.
+
 ## [3.0.1] - 2026-12-16
 
 Found by the first run on a real company (171 repositories, Azure DevOps, four Azure subscriptions, six Entra directories).

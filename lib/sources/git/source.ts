@@ -176,7 +176,7 @@ export function createGitSource(o: GitSourceOptions): GitSource {
       if (c.parents.length > 1) x['git.parents'] = c.parents;
       commitRows.push({
         v: HISTORY_VERSION, kind: 'commit_ref', id, src, repo: repoId, sha: c.sha, date: isoOf(c.at), author, subject, work_items: all.map((k) => `${tracker}:${k}`),
-        ...(c.files === undefined ? {} : { files_changed: c.files, insertions: c.insertions, deletions: c.deletions }), ...(Object.keys(x).length ? { x } : {}),
+        ...(c.files === undefined ? {} : { files_changed: c.files, insertions: c.insertions, deletions: c.deletions }), ...(c.paths === undefined ? {} : { paths: c.paths }), ...(Object.keys(x).length ? { x } : {}),
       });
       for (const k of all) {
         const ev: Edge['evidence'] = [];
