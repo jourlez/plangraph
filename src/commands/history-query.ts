@@ -35,16 +35,18 @@ async function find(ctx: Ctx, args: Args<{ kind?: string[]; limit?: number }>): 
   return 0;
 }
 
+const cleanRoot = <T extends { root: string; nodes: Array<{ id: string }> }>(r: T): T => ({ ...r, root: s(r.root, 200), nodes: r.nodes.map((n) => ({ ...n, id: s(n.id, 200) })) });
+
 async function trace(ctx: Ctx, args: Args<{ depth?: number; type?: string[]; direction?: string }>): Promise<number> {
   const id = args.positionals[0] as string, dir = args.values.direction ?? 'both', depth = num(args.values.depth, 'depth', 1, 8);
   if (!['in', 'out', 'both'].includes(dir)) throw usage('--direction is in, out or both');
   const { trace: run } = await import('../../lib/history/query-trace.ts'), db = ctx.db();
   if (!hasHistory(db)) { ctx.io.out('no history: run `plangraph ingest source all`'); return 1; }
   const r = await wrap(() => run(db, id, { ...(depth === undefined ? {} : { depth }), direction: dir as 'in' | 'out' | 'both', ...(args.values.type?.length ? { types: args.values.type } : {}) }));
-  if (!r.found) { ctx.io.out(`nothing found for ${s(id, 80)}`); ctx.io.data?.(r, { next: [] }); return 1; }
+  if (!r.found) { ctx.io.out(`nothing found for ${s(id, 80)}`); ctx.io.data?.(cleanRoot(r), { next: [] }); return 1; }
   ctx.io.out(`${s(r.root)}: ${r.nodes.length - 1} nodes, ${r.edges.length} edges (${Object.entries(r.byConfidence).map(([k, n]) => `${n} ${k}`).join(', ') || 'none'})${r.truncated ? ' [clipped]' : ''}`);
   for (const e of r.edges) ctx.io.out(`${'  '.repeat(e.depth)}${e.followed === 'out' ? '->' : '<-'} ${e.type} ${s(e.followed === 'out' ? e.to : e.from)} [${e.confidence}]${tag(e.gone)}`);
-  ctx.io.data?.(r, { next: [] });
+  ctx.io.data?.(cleanRoot(r), { next: [] });
   return 0;
 }
 
@@ -54,10 +56,10 @@ async function impact(ctx: Ctx, args: Args<{ depth?: number; side?: string }>): 
   const { impact: run } = await import('../../lib/history/query-impact.ts'), db = ctx.db();
   if (!hasHistory(db)) { ctx.io.out('no history: run `plangraph ingest source all`'); return 1; }
   const r = await wrap(() => run(db, id, { ...(depth === undefined ? {} : { depth }), side: side === 'up' ? 'upstream' : side === 'down' ? 'downstream' : 'both' }));
-  if (!r.found) { ctx.io.out(`nothing found for ${s(id, 80)}`); ctx.io.data?.(r, { next: [] }); return 1; }
+  if (!r.found) { ctx.io.out(`nothing found for ${s(id, 80)}`); ctx.io.data?.(cleanRoot(r), { next: [] }); return 1; }
   ctx.io.out(`${s(r.root)}: ${r.nodes.length} nodes${r.truncated ? ' [clipped]' : ''}`);
   for (const n of r.nodes) ctx.io.out(`${n.side === 'downstream' ? 'down' : 'up  '} ${n.depth} ${n.kind ?? '?'} ${s(n.id)}${n.label ? ` ${s(n.label, 60)}` : ''} [${n.confidence}]${tag(n.gone)}`);
-  ctx.io.data?.(r, { next: [] });
+  ctx.io.data?.(cleanRoot(r), { next: [] });
   return 0;
 }
 
