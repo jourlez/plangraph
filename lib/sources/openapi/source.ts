@@ -1,5 +1,6 @@
 // The openapi source: API contracts and who uses them, read-only, no network, no process of its own beyond the injected `git`.
-//   api_operation  one row per operation of each configured OpenAPI document (JSON): method, path template, operation id, tags, deprecated, spec title, version, servers
+//   api_operation  one row per operation of each configured contract: an OpenAPI document (JSON), an AsyncAPI document (JSON), a protobuf .proto file or a GraphQL schema (lib/sources/openapi/contracts.ts):
+//                  method, path template (or rpc path, channel address, Type.field), operation id, tags, deprecated, spec title, version, servers
 //   edge `uses`    repository -> operation, from (a) a Kiota lock file in the repository (`kiota-lock.json`, declared by the lock: its include and exclude patterns pick the operations)
 //                  and (b) with `scanClients`, a string literal in the repository's code that ends with the operation's path (confidence `inferred`: a heuristic, the evidence names the file)
 // Units: `specs` (the documents) and one `clients:<repo id>` per clone. Nothing is evaluated; every document and file is untrusted data.
@@ -12,7 +13,8 @@ import type { CloneOptions, RepoRef } from '../git/access.ts';
 import { nodeGitExec } from '../git/exec.ts';
 import type { GitExec } from '../git/exec.ts';
 import { extOf, hasControl, isVendored } from '../git/paths.ts';
-import { kiotaOps, literalMatches, normalizePath, parseKiotaLock, parseSpec, specificEnough } from './parse.ts';
+import { isHttpMethod, parseContract } from './contracts.ts';
+import { kiotaOps, literalMatches, normalizePath, parseKiotaLock, specificEnough } from './parse.ts';
 import type { ApiOp, ApiSpec } from './parse.ts';
 
 export interface OpenapiSourceOptions extends CloneOptions {
@@ -48,8 +50,9 @@ export function createOpenapiSource(o: OpenapiSourceOptions): Source {
       let st: fs.Stats;
       try { st = fs.lstatSync(file); } catch { problems.push({ class: 'gap', subject: file, text: 'The OpenAPI document does not exist or cannot be read.', needs: 'a correct path in sources.openapi.specs' }); continue; }
       if (!st.isFile() || st.size > MAX_SPEC_BYTES) { problems.push({ class: 'gap', subject: file, text: 'Not a regular file, or over 32 MiB: not read.' }); continue; }
-      const r = parseSpec(fs.readFileSync(file, 'utf8'));
-      if (!r.ok) { problems.push({ class: 'gap', subject: file, text: `Not read: ${r.error}.`, needs: 'the document as JSON' }); continue; }
+      const { result: r } = parseContract(file, fs.readFileSync(file, 'utf8'));
+      if (!r.ok) { problems.push({ class: 'gap', subject: file, text: `Not read: ${r.error}.`, needs: 'the document as JSON (OpenAPI, AsyncAPI), a .proto file or a GraphQL schema' }); continue; }
+      if (r.spec.duplicates) problems.push({ class: 'gap', subject: file, text: `${r.spec.duplicates} operation(s) repeat the method and path of another and were left out.` });
       if (r.spec.truncated) problems.push({ class: 'limit', subject: file, text: 'More than 5000 operations; the first 5000 by path were loaded.' });
       const home = p.repos.find((rp) => inside(rp.dir, file)), key = `${home ? home.identity.id : 'local/specs'}:${home ? path.relative(home.dir, file).split(path.sep).join('/') : file}`;
       specs.push({ key, file, ...(home ? { repo: home.identity.id } : {}), spec: r.spec });
@@ -101,7 +104,7 @@ export function createOpenapiSource(o: OpenapiSourceOptions): Source {
     const state = await readRefs(exec, repo.dir);
     if (!state.ok || !state.treeRef) return run;
     const tree = await readTree(exec, repo.dir, state.treeRef);
-    const ops = specs.flatMap((s) => s.spec.ops.map((op) => ({ s, op, id: opId(s.key, op) })));
+    const ops = specs.flatMap((s) => s.spec.ops.filter((op) => isHttpMethod(op.method)).map((op) => ({ s, op, id: opId(s.key, op) }))); // consumers are read for the HTTP formats only
     const norm = ops.map((x) => normalizePath(x.op.path)), usable = ops.map((x) => specificEnough(x.op.path));
     const edges = new Map<string, HistoryRowDraft>();
     const link = (to: string, kind: 'kiota_lock' | 'route_literal', ref: string, confidence: 'declared' | 'inferred'): void => {

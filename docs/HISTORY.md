@@ -568,15 +568,15 @@ Index columns: `name`, `type`, `custom`. Indexes: `shard`, `name`.
 
 ### 3.26 `api_operation`
 
-One operation of an OpenAPI document (`docs/sources/OPENAPI.md`): a method and a path template of an API.
+One operation of an API contract (`docs/sources/OPENAPI.md`): an OpenAPI operation, an AsyncAPI send or receive, a protobuf rpc or a GraphQL root field.
 
 Id: `<spec key>#<METHOD> <path>`, for example `local/files:/specs/orders.json#GET /api/orders/{id}`; the spec key is `<repo id or local/specs>:<file path>`. Shard: the spec key and one hex digit of the id.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `spec` | string | yes | the spec key |
-| `method` | enum GET, PUT, POST, DELETE, PATCH, HEAD, OPTIONS, TRACE | yes |  |
-| `path` | string | yes | the path template, for example `/api/orders/{id}` |
+| `method` | enum GET, PUT, POST, DELETE, PATCH, HEAD, OPTIONS, TRACE, RPC, SEND, RECEIVE, QUERY, MUTATION, SUBSCRIPTION | yes | the first eight are OpenAPI; RPC a protobuf rpc, SEND and RECEIVE an AsyncAPI operation, QUERY, MUTATION and SUBSCRIPTION a GraphQL root field |
+| `path` | string | yes | the path template, for example `/api/orders/{id}`; for the other formats the rpc path `/pkg.Service/Method`, the channel address, or `Type.field` |
 | `operation_id` | string | no |  |
 | `summary` | text | no | the operation's summary or description, cut to 300 characters |
 | `tags` | list of string | no | at most 10 |

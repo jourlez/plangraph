@@ -246,7 +246,7 @@ const KINDS_LIST: readonly KindDef[] = [
   }),
   def({
     name: 'api_operation', idRule: '`<spec key>#<METHOD> <path>`, for example `local/files:/specs/orders.json#GET /api/orders/{id}`; the spec key is `<repo id or local/specs>:<file path>`',
-    fields: [f('spec', S, R), f('method', en('GET', 'PUT', 'POST', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS', 'TRACE'), R), f('path', S, R), f('operation_id', S), f('summary', 'text'), f('tags', list(S)), f('deprecated', 'boolean'),
+    fields: [f('spec', S, R), f('method', en('GET', 'PUT', 'POST', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS', 'TRACE', 'RPC', 'SEND', 'RECEIVE', 'QUERY', 'MUTATION', 'SUBSCRIPTION'), R), f('path', S, R), f('operation_id', S), f('summary', 'text'), f('tags', list(S)), f('deprecated', 'boolean'),
       f('spec_title', S), f('spec_version', S), f('servers', list(S)), f('repo', 'id')],
     checkId: eq((r) => `${str(r.spec)}#${str(r.method)} ${str(r.path)}`, '"<spec>#<METHOD> <path>"'), shard: (r) => `${slugOf(str(r.spec))}/${hex1(str(r.id))}`,
     columns: [col('spec'), col('method'), col('path'), col('operation_id'), col('repo'), col('deprecated', 'INTEGER')], indexes: [['spec'], ['path'], ['operation_id'], ['repo']],
