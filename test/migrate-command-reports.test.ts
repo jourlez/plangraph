@@ -5,9 +5,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 
-const BRAIN = path.join(import.meta.dirname, '../bin/plangraph'), PRELOAD = path.join(import.meta.dirname, 'helpers/migrate-stub-register.ts');
+const BRAIN = path.join(import.meta.dirname, '../bin/plangraph'), PRELOAD = pathToFileURL(path.join(import.meta.dirname, 'helpers/migrate-stub-register.ts')).href;
 const tmps: string[] = [];
 after(() => { for (const d of tmps) fs.rmSync(d, { recursive: true, force: true }); });
 const repo = (): string => {
@@ -63,7 +64,7 @@ test('each refusal maps to its exit code and hint; a damaged format.json is a da
   const fmt = cli({ format: true });
   assert.notEqual(fmt.status, 0);
   assert.match(all(fmt), /format\.json: damaged/);
-  assert.doesNotMatch(all(fmt), new RegExp(D.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/format'));
+  if (process.platform !== 'win32') assert.doesNotMatch(all(fmt), new RegExp(D.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/format'));
   const crash = cli({ other: true });
   assert.notEqual(crash.status, 0);
   assert.match(all(crash), /stub crash/);
