@@ -38,6 +38,10 @@ Pick by evidence, not by what the owner calls it. A repository with history and 
 
 After a takeover or init, run `plangraph ingest modules --dry-run`, show the owner the derived modules, then `plangraph ingest modules`. It writes `modules.jsonl` in the graph directory: review it, because a module the owner edits is kept on every later run. `plangraph status --modules` then answers percent done per module.
 
+## Spec documents
+
+When the census finds files with the role `spec` (a requirements document) and `config.json` has no `spec.documents` yet, run `plangraph spec init FILE` (it prints a draft profile and writes nothing), show it to the owner with its first-reading problems, and leave the `--write` and the rest of the procedure to the `plan` skill (`skills/plan/references/spec-coverage.md`). Say in the gap report that the document is not read into requirement nodes yet.
+
 ## Upkeep routine (every run ends here)
 
 1. `plangraph maintain build`, then `plangraph check` (loops, caps, handoff rule).
