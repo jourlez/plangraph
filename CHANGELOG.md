@@ -8,6 +8,21 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `find` returns the text around a text match (`excerpts` in `--json`, one indented line per part in text); `ticket -v` prints each comment up to 2000 characters.
 - `commit_ref` rows carry `paths`, the files the commit changed (a rename gives the new name, at most 200 per commit), read from the same git output that gave `files_changed`. `find PATH` lists the commits that touched a path.
 - `sources.docs.files`: extra text files outside any clone are read as the unit `local/files`.
+- `sources.openapi` also reads AsyncAPI (JSON), protobuf `.proto` and GraphQL SDL; `api_operation.method` adds RPC, SEND, RECEIVE, QUERY, MUTATION and SUBSCRIPTION.
+- `sources.catalog`: Backstage `catalog-info.yaml` (its own strict YAML subset reader), CODEOWNERS (last match wins), CycloneDX SBOMs and JSON Lines edge files, all as declared edges. `HistorySink.existingIds` takes an optional `lane` so a source sweeps only its own rows. docs/sources/CATALOG.md.
+- `sources.symbols`: reads SCIP index files (`index.scip`) the owner or CI produced; new `symbol` kind and `implements` edges between symbols of one index; classified by descriptor suffix, so it works for any language; `find`, `trace` and `impact` cover symbols. plangraph never runs an indexer. docs/sources/SYMBOLS.md.
+- `sources.confluence`: reads Confluence Cloud pages of the configured spaces as `doc` rows and `documents` edges through the trusted Jira site connection (read-only, allowlisted routes); delta by modification watermark with a periodic key pass for deleted and moved pages. Shared document seam `lib/sources/docrow.ts`. docs/sources/CONFLUENCE.md.
+- `sources.sharepoint`: SharePoint and OneDrive documents through Microsoft Graph delta, read-only, text from `.md`, `.txt`, `.csv` and `.docx`; trust target `sharepoint:<tenant>` (`setup connect sharepoint --tenant GUID`); the Azure client can download Graph file content, retries 503 for it and reports 410 as `gone`. docs/sources/SHAREPOINT.md.
+- MCP approval tools (`trust_site`, `connect_site`, `approve_alias`, `init_workspace`, `apply_hardening`) that Claude Code prompts for on every call in every permission mode, including `bypassPermissions`; they work inside the Bash sandbox. `plangraph setup harden --managed` prints a managed-settings.json for administrators and writes nothing.
+- `plangraph maintain migrate` (dry run, backup, staged apply, index rebuild); the step registry holds no step yet, because the current format is the latest.
+- The index is stamped with `application_id` and `user_version`; a different stamp says to run `maintain build`.
+- Releases ship a CycloneDX SBOM, attested next to the tarball (`scripts/sbom.ts`).
+- `sources.jira.jql`: a condition added to every issue search as `project = "KEY" AND (jql)`, for a project several customers or teams share; a stored ticket that leaves the filter is marked gone.
+
+### Changed
+- Scope snapshots moved from `cache/scope.jsonl` to the committed `runs/scope/`; an old file is moved on the next fetch.
+- A gated command that cannot spend its token (the sandbox blocks the write) or has none inside Claude Code names the MCP approval tool and the terminal command.
+- The commit gate is biome and typecheck only (seconds); the related tests run at push and in CI. The pre-push selection caps a central file at 80 tests (`--all` lifts it).
 
 ### Fixed
 - `setup init --workspace` no longer needs a consent token: it runs a local `git init` and sends no credential, and the token write failed inside the Claude Code sandbox.
