@@ -9,6 +9,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { adoptPlanDir } from './helpers/plan-dir.ts';
 import { writeHistoryRows } from '../lib/history/shards.ts';
 import { SAMPLES, SEEN, workItem } from './helpers/history-gen.ts';
+import { makeContext } from '../src/context.ts';
+import { writeDerivedHistory } from '../src/commands/history-derive.ts';
 import type { Row } from '../lib/history/kinds.ts';
 
 const BRAIN = path.join(import.meta.dirname, '..', 'bin', 'plangraph'), made: string[] = [];
@@ -38,7 +40,7 @@ function world() {
   ], { seen: SEEN });
   assert.equal(fs.existsSync(path.join(B, 'cache', 'jira.jsonl')), false, 'there is no tracker cache');
   assert.equal(run('maintain', 'build').status, 0);
-  return run;
+  return Object.assign(run, { repo, env });
 }
 
 test('with only the history tier, a plan ticket that Jira closed counts as done and the ticket view names the tracker status and the plan person', () => {
@@ -58,4 +60,18 @@ test('the schedule-from-tracker preview maps the assignee to the plan person wit
   const r = run('record', 'schedule', 'tracker');
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /0 unmapped assignee/, r.stdout);
+});
+
+test('writeDerivedHistory runs on a real context (its io is read-only), adds the finished sprint once, and keeps a row the owner wrote', () => {
+  const run = world();
+  const ctx = makeContext({ cwd: run.repo, env: run.env as never, flags: {}, io: { out: () => {}, err: () => {} } } as never);
+  const first = writeDerivedHistory(ctx);
+  assert.match(first ?? '', /^wrote 1 row\(s\) to history\.jsonl$/);
+  const file = path.join(run.repo, '.plangraph', 'history.jsonl');
+  const rows = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { sprint: number; source: string });
+  assert.deepEqual(rows.map((r) => [r.sprint, r.source]), [[7, 'tracker']]);
+  fs.writeFileSync(file, `${JSON.stringify({ sprint: 7, planned: 1, done: 1, source: 'owner' })}\n`);
+  const again = writeDerivedHistory(makeContext({ cwd: run.repo, env: run.env as never, flags: {}, io: { out: () => {}, err: () => {} } } as never));
+  assert.equal(again, null, 'nothing to write: the owner row of that sprint is kept');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8').trim()).source, 'owner');
 });

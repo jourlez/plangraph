@@ -92,12 +92,12 @@
    },
    {
     "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; this plangraph cannot migrate it: rebuild it from its sources with plangraph setup takeover (the rebuild discards schedules, people and other data that no document holds)",
     "code": "TOO_OLD"
    },
    {
     "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; this plangraph cannot migrate it: rebuild it from its sources with plangraph setup takeover (the rebuild discards schedules, people and other data that no document holds)",
     "code": "TOO_OLD"
    }
   ],
@@ -110,12 +110,12 @@
    },
    {
     "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; this plangraph cannot migrate it: rebuild it from its sources with plangraph setup takeover (the rebuild discards schedules, people and other data that no document holds)",
     "code": "TOO_OLD"
    },
    {
     "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; this plangraph cannot migrate it: rebuild it from its sources with plangraph setup takeover (the rebuild discards schedules, people and other data that no document holds)",
     "code": "TOO_OLD"
    }
   ],
@@ -305,12 +305,12 @@
    },
    {
     "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 2 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "message": "<tmp>/storek-X: data format 2 is older than the format 4 this plangraph reads; this plangraph cannot migrate it: rebuild it from its sources with plangraph setup takeover (the rebuild discards schedules, people and other data that no document holds)",
     "code": "TOO_OLD"
    },
    {
     "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 2 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "message": "<tmp>/storek-X: data format 2 is older than the format 4 this plangraph reads; this plangraph cannot migrate it: rebuild it from its sources with plangraph setup takeover (the rebuild discards schedules, people and other data that no document holds)",
     "code": "TOO_OLD"
    }
   ],
@@ -322,12 +322,12 @@
    },
    {
     "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 2 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "message": "<tmp>/storek-X: data format 2 is older than the format 4 this plangraph reads; this plangraph cannot migrate it: rebuild it from its sources with plangraph setup takeover (the rebuild discards schedules, people and other data that no document holds)",
     "code": "TOO_OLD"
    },
    {
     "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 2 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "message": "<tmp>/storek-X: data format 2 is older than the format 4 this plangraph reads; this plangraph cannot migrate it: rebuild it from its sources with plangraph setup takeover (the rebuild discards schedules, people and other data that no document holds)",
     "code": "TOO_OLD"
    }
   ],
@@ -339,12 +339,12 @@
    },
    {
     "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; this plangraph cannot migrate it: rebuild it from its sources with plangraph setup takeover (the rebuild discards schedules, people and other data that no document holds)",
     "code": "TOO_OLD"
    },
    {
     "(error)": "FormatError",
-    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover",
+    "message": "<tmp>/storek-X: data format 1 is older than the format 4 this plangraph reads; this plangraph cannot migrate it: rebuild it from its sources with plangraph setup takeover (the rebuild discards schedules, people and other data that no document holds)",
     "code": "TOO_OLD"
    }
   ],
