@@ -4,7 +4,14 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
-## [3.1.1] - 2026-12-17
+## [3.1.2] - 2026-12-17
+
+3.1.1 was tagged but never published: its coverage job failed the per-file branch floor on eight files added in 3.1.0. This release is 3.1.1 plus tests for those branches.
+
+### Fixed
+- Tests now cover the error and empty-input paths of the build settings, the catalog, Confluence and SharePoint sources, the zip reader, document rows and the migrate command, so every file clears the per-file coverage floor.
+
+## [3.1.1] - 2026-12-17 (not published)
 
 3.1.0 was tagged but never published: the Windows run of its release found a test that cannot run there. This release is 3.1.0 plus that fix.
 
