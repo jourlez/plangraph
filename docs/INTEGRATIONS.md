@@ -540,7 +540,7 @@ Checklist for the owner (Claude Code 2.1.329 or later, a throwaway git repositor
 1. In the throwaway repository run `plangraph setup init`, start Claude Code, and open `/mcp`: the plangraph server is connected and lists `trust_site`, `connect_site`, `approve_alias`, `init_workspace` and `apply_hardening`, with or without the plugin option `mcp`.
 2. In the default mode ask Claude to trust `jira:example.atlassian.net` with the plangraph MCP tool. A prompt for `mcp__plugin_plangraph_plangraph__trust_site` must appear with no "don't ask again" choice. Note whether it shows `site`. Deny it and check that `~/.config/plangraph/trust/trusted-sites.json` did not change. Ask again, allow it, and check the site is listed.
 3. Switch to `bypassPermissions` (`claude --permission-mode bypassPermissions`), then to `acceptEdits` and `auto`, and repeat with another site each time: the prompt must appear in every mode.
-4. Run `claude -p "trust jira:example2.atlassian.net with the plangraph trust_site tool" --permission-mode dontAsk`: the call must be denied and nothing written.
+4. Run `claude -p "trust jira:example2.atlassian.net with the trust_site tool of the plangraph MCP server" --permission-mode dontAsk`: the call must be denied and nothing written.
 5. Turn the sandbox on (`/sandbox`) without `plangraph setup harden --apply`, and ask Claude to run `plangraph setup trust jira:example3.atlassian.net` through Bash: approve the hook dialog and check that the refusal names `trust_site`. In the same sandbox run `touch "$CLAUDE_PLUGIN_DATA/probe"` through Bash and note whether it was allowed. Report the five results (an issue or the release notes), then delete the throwaway sites from the trust file.
 
 ## Fetch trust
