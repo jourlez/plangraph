@@ -57,7 +57,7 @@ import { readIdentityMap, IDENTITY_FILE } from '../lib/identity.ts';
 import { PlangraphError } from './errors.ts';
 import { nodeSupported, floorMessage } from './floor.js';
 import type { DatabaseSync, StatementSync, SQLInputValue } from 'node:sqlite';
-import { INDEX_BACKOFF_MS, renameReplaceSync, sameFile } from '../lib/platform-fs.ts';
+import { INDEX_BACKOFF_MS, LOCKED_INDEX_BACKOFF_MS, renameReplaceSync, sameFile } from '../lib/platform-fs.ts';
 
 export const INDEX_FILE = 'plangraph.sqlite';
 export const NO_PLANGRAPH_MESSAGE = 'no graph directory: run `plangraph setup init`';
@@ -484,7 +484,7 @@ const SOLVER_ORDER: Readonly<Record<'ticket' | 'edge' | 'sprint', string>> = { t
 /** Build the index for ctx.dir into `file` (default <dir>/plangraph.sqlite). Throws IngestError on bad data, keeping the old index.
  * incremental (default): when the old index is usable (a current schema, an intact digest, source_file rows), only the tables built from a source file whose
  * hash changed, that is new or that is gone are rebuilt; the rest is copied from the old index. The result equals a full rebuild. `rebuilt` names the tables built from text. */
-function buildIndexUnlocked(ctx: { dir: string }, { file = path.join(ctx.dir, INDEX_FILE), now = Date.now(), incremental = true, patchMax = PATCH_MAX }: { file?: string; now?: number; incremental?: boolean; patchMax?: number } = {}): { file: string; counts: Record<string, number>; fingerprint: string; digest: string; rebuilt: string[]; patched: number; history: { shards: number; rows: number } } {
+function buildIndexUnlocked(ctx: { dir: string }, { file = path.join(ctx.dir, INDEX_FILE), now = Date.now(), incremental = true, patchMax = PATCH_MAX, swapBackoff = INDEX_BACKOFF_MS }: { file?: string; now?: number; incremental?: boolean; patchMax?: number; swapBackoff?: readonly number[] } = {}): { file: string; counts: Record<string, number>; fingerprint: string; digest: string; rebuilt: string[]; patched: number; history: { shards: number; rows: number } } {
   let st = null;
   try { st = fs.statSync(ctx.dir); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT' && (e as NodeJS.ErrnoException).code !== 'ENOTDIR') throw e; } // fs throws errno errors
   if (!st?.isDirectory()) throw new PlangraphError('NO_PLANGRAPH', 'no graph directory', { hint: 'run `plangraph setup init` first' });
@@ -612,7 +612,7 @@ function buildIndexUnlocked(ctx: { dir: string }, { file = path.join(ctx.dir, IN
     if (!now.isFile() || !sameFile(now, mine)) throw new PlangraphError('REFUSED', 'refusing to build the index: its temp file was replaced during the build');
     clearSidecars(tmp, true);
     clearSidecars(file, true); // a journal of the old (or a planted) index must never be replayed into the new one
-    replaceIndex(tmp, file); // rename replaces a symlink at `file` itself, never its target
+    replaceIndex(tmp, file, fs, process.platform, swapBackoff); // rename replaces a symlink at `file` itself, never its target
     if (patch) { using idx = openIndex(file); writeSolverInput(ctx.dir, { rows: (table) => { const order = SOLVER_ORDER[table]; return idx.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>; } }); } // the node files are not read again: the solver input follows the index
     else writeSolverInput(ctx.dir); // derived, git-ignored: bin/plangraph-solve --jsonl-dir reads it
     return { file, counts, fingerprint, digest, rebuilt: [...TABLES.keys()].filter((n) => dirty.has(n)), patched: patch?.touched.filter((t) => t.rows !== null).length ?? 0, history: hist };
@@ -685,7 +685,7 @@ export function syncIndexAfterWrite(dir: string): 'synced' | 'none' | 'failed' {
   try { fs.lstatSync(path.join(dir, INDEX_FILE)); } catch { return 'none'; }
   try {
     fs.mkdirSync(path.join(dir, '.txn'), { recursive: true });
-    withLock(path.join(dir, '.txn', 'lock'), () => { buildIndex({ dir }); }, { retries: 1500, waitMs: 20 });
+    withLock(path.join(dir, '.txn', 'lock'), () => { buildIndex({ dir }, { swapBackoff: LOCKED_INDEX_BACKOFF_MS }); }, { retries: 1500, waitMs: 20 });
     return 'synced';
   } catch { return 'failed'; }
 }

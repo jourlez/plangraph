@@ -8,6 +8,8 @@ import fs from 'node:fs';
 
 const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const BACKOFF_MS = [5, 10, 20, 40, 80, 120, 160, 200, 250]; // about 0.9 s in all
+/** The short budget (about 0.9 s) for an index swap made while the store lock is held: a build that cannot replace the index in that time leaves the old one, stale, rather than keep every other writer waiting. */
+export const LOCKED_INDEX_BACKOFF_MS: readonly number[] = Object.freeze([...BACKOFF_MS]);
 /** The longer budget of the index swap (about 10 s): the target can be held open by a reader that is mid-query, or by an antivirus scan of the 100 MB index. */
 export const INDEX_BACKOFF_MS: readonly number[] = Object.freeze([...BACKOFF_MS, ...Array<number>(18).fill(500)]);
 

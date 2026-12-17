@@ -8,7 +8,7 @@ import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { buildIndex, discardTemp, removeStaleTemps, replaceIndex, INDEX_FILE } from '../src/db.ts';
-import { INDEX_BACKOFF_MS, renameReplaceSync } from '../lib/platform-fs.ts';
+import { INDEX_BACKOFF_MS, LOCKED_INDEX_BACKOFF_MS, renameReplaceSync } from '../lib/platform-fs.ts';
 import { PlangraphError } from '../src/errors.ts';
 
 const BRAIN = path.join(import.meta.dirname, '../bin/plangraph'), STORE = pathToFileURL(path.join(import.meta.dirname, '../lib/store.ts')).href; // a file URL: Windows rejects a drive path as an import specifier
@@ -114,4 +114,13 @@ test('removeStaleTemps sweeps the temp file and the journal of a dead build, and
   for (const n of names) fs.writeFileSync(path.join(d, n), '');
   removeStaleTemps(d, `${INDEX_FILE}.tmp-`);
   assert.deepEqual(fs.readdirSync(d).sort(), [`${INDEX_FILE}.tmp-${live}`, `${INDEX_FILE}.tmp-${live}-journal`, `${INDEX_FILE}.tmp-x`, 'other.tmp-1'].sort());
+});
+
+test('a build made under the store lock waits at most about a second for the swap; an explicit build waits about ten', () => {
+  const sum = (a: readonly number[]) => a.reduce((x, y) => x + y, 0);
+  assert.ok(sum(LOCKED_INDEX_BACKOFF_MS) <= 1000, 'a writer holding the store lock must not keep the others waiting for the swap');
+  assert.ok(sum(INDEX_BACKOFF_MS) >= 9000);
+  const dir = graph();
+  assert.equal(typeof buildIndex({ dir }, { swapBackoff: LOCKED_INDEX_BACKOFF_MS }).file, 'string'); // the option reaches the build and changes nothing where the swap is not contended
+  assert.deepEqual(leftovers(dir), []);
 });

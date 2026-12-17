@@ -24,6 +24,7 @@ import { runIngest } from '../../lib/sources/run.ts';
 import type { IngestResult } from '../../lib/sources/run.ts';
 import { watermarkStore } from '../../lib/sources/state.ts';
 import { buildIndex } from '../db.ts';
+import { LOCKED_INDEX_BACKOFF_MS } from '../../lib/platform-fs.ts';
 import { defaultSourceDeps } from '../source-deps.ts';
 import { PlangraphError } from '../errors.ts';
 import { dataError, fenceBlock, needBrain, precheckTargets, refuseWrite, usage } from './shared.ts';
@@ -116,7 +117,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
         writeCache(ctx, IDENTITIES, identity.state());
         ctx.release?.();
         fs.mkdirSync(path.join(ctx.dir, '.txn'), { recursive: true });
-        withLock(path.join(ctx.dir, '.txn', 'lock'), () => { buildIndex({ dir: ctx.dir }); }, { retries: 1500, waitMs: 20 });
+        withLock(path.join(ctx.dir, '.txn', 'lock'), () => { buildIndex({ dir: ctx.dir }, { swapBackoff: LOCKED_INDEX_BACKOFF_MS }); }, { retries: 1500, waitMs: 20 });
       },
     });
   } catch (e) {
