@@ -2,8 +2,8 @@
 // Each step is a pure function of one file's text: it decides by the relative path whether it rewrites the file (`select`) and returns
 // the new text (`transform`). A step never deletes a file, never reads the clock or the environment, and is idempotent (its output run
 // through it again is unchanged). Derived data (the index, cache/) is never migrated: it is rebuilt by `plangraph maintain build`.
-// Today the registry is EMPTY: format 4 is the latest, so there is nothing to convert. The first real step is added here, with its tests,
-// in the same release that bumps FORMAT_VERSION (lib/store.ts).
+// Format 4 is the latest. Its one step, 3 -> 4, rewrites no file: format 4 adds the history tier (history/<kind>/<shard>.jsonl), and every format 3 file is
+// valid as it is. The step exists so that a format 3 graph is migrated in place (nodes, schedules, people, runs and history kept) and never rebuilt.
 export interface MigrationStep {
   /** Format version the step reads. */
   from: number;
@@ -21,8 +21,16 @@ export interface MigrationStep {
   minReader?: number;
 }
 
-/** The registered steps, ordered by `from`. Empty until the next format bump. */
-export const STEPS: readonly MigrationStep[] = Object.freeze([]);
+/** The registered steps, ordered by `from`. */
+export const STEPS: readonly MigrationStep[] = Object.freeze([
+  {
+    from: 3, to: 4, id: 'history-tier',
+    summary: 'format 4 adds the history tier; no file changes (the new format.json carries the history stamp)',
+    select: () => false,
+    transform: (_rel: string, text: string): string => text,
+    minReader: 4,
+  },
+]);
 
 /** A list of steps that is not one unbroken ascending chain (each `to` = `from + 1`, each `from` the previous `to`) is a programming error. */
 export function checkSteps(steps: readonly MigrationStep[]): void {

@@ -46,9 +46,13 @@ const tree = (g: string): Record<string, string> => Object.fromEntries(sourceFil
 const noIndex = { rebuild: () => {} };
 const rejects = async (p: Promise<unknown>, code: string, re: RegExp): Promise<void> => { await assert.rejects(p, (e: MigrateError) => e instanceof MigrateError && e.code === code && re.test(e.message)); };
 
-test('the registry holds no real step today: the current format is the latest', () => {
-  assert.deepEqual(STEPS, []);
-  assert.equal(oldestSupported(STEPS, FORMAT_VERSION), FORMAT_VERSION);
+test('the registry holds one step, 3 to 4, which rewrites no file: format 3 files are valid format 4 files', () => {
+  assert.deepEqual(STEPS.map((x) => [x.from, x.to, x.id]), [[3, 4, 'history-tier']]);
+  assert.equal(oldestSupported(STEPS, FORMAT_VERSION), 3);
+  assert.doesNotThrow(() => checkSteps(STEPS));
+  const [step] = STEPS as readonly [MigrationStep];
+  for (const rel of ['nodes/ticket/ab/x.pg', 'schedules/CURRENT', 'history.jsonl', 'meta.jsonl', 'config.json']) assert.equal(step.select(rel), false, rel);
+  assert.equal(step.transform('x', 'unchanged\n'), 'unchanged\n');
 });
 
 test('checkSteps accepts one unbroken chain and refuses gaps, repeats and jumps; oldestSupported finds the start of the chain', () => {
@@ -191,7 +195,7 @@ test('maintain migrate on a current graph says nothing to migrate (exit 0); an o
   assert.equal(dry.status, 0);
   assert.equal(JSON.parse(dry.stdout).data.status, 'current');
   const fmt = path.join(d, '.plangraph', 'format.json'), orig = fs.readFileSync(fmt, 'utf8');
-  fs.writeFileSync(fmt, '{"format_version":3,"min_reader":3}\n');
+  fs.writeFileSync(fmt, '{"format_version":2,"min_reader":2}\n');
   const old = cli(d, ['maintain', 'migrate']);
   assert.equal(old.status, 2);
   assert.match(old.stderr + old.stdout, /no migration path.*setup takeover/s);

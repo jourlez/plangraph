@@ -4,6 +4,17 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [3.1.4] - 2026-12-17
+
+A format 3 graph is migrated, not rebuilt, and one Jira ingest now feeds every reader of tracker data.
+
+### Fixed
+- `plangraph setup takeover` wiped a format 3 graph (`nodes`, `schedules`, `runs`, `history`, `meta.jsonl`) and rebuilt it from the plan documents, which discarded the plan people, the schedule versions, the story points, the plan-to-Jira links and the audit verdicts. Format 3 differs from format 4 only by the `history` marker, so a real 3 to 4 migration step now exists (`lib/migrate/steps.ts`, it rewrites no file) and `takeover` uses it. Only a graph below format 3 is still rebuilt.
+- The first command that meets a format 3 graph migrates it in place (`lib/migrate/auto.ts`; one line on stderr; the restore point is a copy in the temporary directory, no commit in the repository). Before, every command refused it.
+- The done count, `status --velocity`, `forecast`, `record schedule tracker`, `check --drift` and the impact views read tracker data from a legacy cache that no 3.x command fills, so a graph built with `ingest source jira` showed 0 done and too few finished sprints. They now also read the Jira work items of the history tier (`src/commands/history-obs.ts`, through `newestObs`): status, story points, assignee and sprint.
+- A Jira assignee is mapped to a plan person with no question when it is unambiguous: the display is a person's id or name, or its first name belongs to exactly one plan person and one display. Anything else stays a question for `identity propose`, and what the owner confirmed always wins (`autoIdentities`, never stored).
+- `ingest source jira` writes the derived sprint rows to `history.jsonl` after it succeeds (add-only: a row the owner wrote is kept), so the forecast has the finished sprints without a separate `record history --write`.
+
 ## [3.1.3] - 2026-12-17
 
 3.1.2 was tagged but never published: its Windows run found two of the new tests assume POSIX. This release is 3.1.2 plus that fix.

@@ -30,7 +30,7 @@ Contribute through issues and pull requests on the project's GitHub repository (
 
 ## Rules the code follows
 - No network or model calls outside the read-only Jira client (`lib/jira/`), the GET-only `gh` runner (`src/fetch-runners.ts`) and the GET-only Azure client (`lib/fetch/az.ts`: three fixed hosts, a token from the user's own `az`, bound to one trusted target); no telemetry, ever; never write, log or accept a credential. A new network path needs a test that pins its allowlist (`test/az-client.test.ts` is the pattern).
-- Data format: 3.0 reads and writes format 4 only and migrates nothing. A change to what is stored on disk raises `FORMAT_VERSION` and `min_reader` (docs/FORMAT.md section 6); an older graph is refused with `TOO_OLD` and rebuilt from its sources with `plangraph setup takeover`.
+- Data format: this tool reads and writes format 4 and migrates a format 3 graph in place (lib/migrate/steps.ts). A change to what is stored on disk raises `FORMAT_VERSION` and `min_reader` (docs/FORMAT.md section 6) and adds its migration step in the same release, with a test that a graph of the previous format keeps every file; only a graph below the oldest migratable format is refused with `TOO_OLD` and rebuilt with `plangraph setup takeover`.
 - Library modules do no I/O beyond what they are handed and never print or exit.
 - State files are written atomically and refuse symlink targets.
 - Text from tickets, Jira, plans or people is untrusted: sanitize it and fence it before it reaches output.

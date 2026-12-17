@@ -12,13 +12,12 @@ import type { Ctx } from '../context.ts';
 type Row = Record<string, unknown>;
 const memo = new WeakMap<Ctx, { tracker: Map<string, string>; all: Map<string, EffectiveStatus> }>();
 
-/** plan ticket key -> status of the newest cache observation of its Jira xref (xref rows type 'ticket', sys jira*). Empty when there is no cache;
+/** plan ticket key -> status of the newest observation of its Jira xref (xref rows type 'ticket', sys jira*): the cache and the history tier of `ingest source jira`. Empty when neither holds one;
  *  `maxCacheBytes` skips the tracker tier (empty map) when a cache file is bigger, for the hooks that must stay fast. */
 export function trackerStatuses(ctx: Ctx, opts: { maxCacheBytes?: number; db?: { all(sql: string, ...a: unknown[]): unknown[] } } = {}): Map<string, string> {
   const out = new Map<string, string>();
   const cache = path.join(ctx.dir, 'cache');
-  let files: string[]; try { files = fs.readdirSync(cache).filter((f) => f.endsWith('.jsonl')); } catch { return out; }
-  if (!files.length) return out;
+  let files: string[] = []; try { files = fs.readdirSync(cache).filter((f) => f.endsWith('.jsonl')); } catch { /* no cache directory: the history tier can still answer */ }
   if (opts.maxCacheBytes !== undefined) for (const f of files) { try { if (fs.statSync(path.join(cache, f)).size > opts.maxCacheBytes) return out; } catch { /* a vanished file: no tier */ } }
   const observed = newestObs(ctx);
   if (!observed.size) return out;
