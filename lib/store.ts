@@ -185,15 +185,19 @@ export function lockPathIsLink(lockPath: string, readlink: (p: string) => string
   }
 }
 /** Take the lock; the returned object releases it on dispose (`using lock = acquireLock(p)`), only if the token is still ours. */
-export interface LockOptions { retries?: number; waitMs?: number; staleMs?: number; onStealDecision?: () => void }
-export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30000, onStealDecision }: LockOptions = {}): Disposable {
+export interface LockOptions { retries?: number; waitMs?: number; staleMs?: number; onStealDecision?: () => void; /** test seams: the create call and the platform */ open?: typeof fs.openSync; platform?: string }
+export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30000, onStealDecision, open = fs.openSync, platform = process.platform }: LockOptions = {}): Disposable {
   const token = crypto.randomBytes(12).toString('hex');
   for (let i = 0; ; i++) {
     // POSIX O_EXCL never follows a link at the path; Windows CREATE_NEW can, so a link there is refused by name before the create
-    if (process.platform === 'win32' && lockPathIsLink(lockPath)) throw Object.assign(new Error(`lock path is a symlink: ${path.basename(lockPath)}`), { code: 'SYMLINK' });
-    try { const fd = fs.openSync(lockPath, 'wx'); fs.writeSync(fd, JSON.stringify({ pid: process.pid, token })); fs.closeSync(fd); break; }
+    if (platform === 'win32' && lockPathIsLink(lockPath)) throw Object.assign(new Error(`lock path is a symlink: ${path.basename(lockPath)}`), { code: 'SYMLINK' });
+    try { const fd = open(lockPath, 'wx'); fs.writeSync(fd, JSON.stringify({ pid: process.pid, token })); fs.closeSync(fd); break; }
     catch (e) {
-      if ((e as Coded).code !== 'EEXIST') throw e; // whatever was thrown: its fields are read as before
+      const code = (e as Coded).code;
+      // Windows: a lock file the previous owner has just deleted stays "delete pending" until the last handle closes, and creating it then fails with EPERM (or EACCES, EBUSY), not EEXIST.
+      // That is contention, so it is retried like a held lock; when the budget runs out the original error is thrown, so a real permission problem is still reported as itself.
+      if (platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY')) { if (i >= retries) throw e; sleepMs(waitMs); continue; }
+      if (code !== 'EEXIST') throw e; // whatever was thrown: its fields are read as before
       let st: fs.Stats | null; try { st = fs.lstatSync(lockPath); } catch (e2) { if ((e2 as Coded).code !== 'ENOENT') throw e2; st = null; } // whatever was thrown: its fields are read as before
       if (st?.isSymbolicLink()) throw Object.assign(new Error(`lock path is a symlink: ${path.basename(lockPath)}`), { code: 'SYMLINK' });
       const owner = st ? readLock(lockPath) : null;
