@@ -26,7 +26,7 @@ const FULL = {
     git: { roots: ['clones'], stats: 'files', projects: ['ACME'], tracker: 'jira' },
     docs: { roots: ['clones'], files: ['notes/plan.md'], max_docs: 10, max_text_bytes: 2048, text_kinds: ['plan', 'spec'], last_modified: true },
     openapi: { specs: ['api.yaml'], roots: ['clones'], scan_clients: true, max_scan_files: 20 },
-    catalog: { files: ['catalog.yaml'], roots: ['clones'], sbom: ['bom.json'], edge_files: ['edges.jsonl'] },
+    catalog: { files: ['catalog.yaml'], roots: ['clones'], sbom: ['bom.json'], edge_files: ['relations.jsonl'] },
     symbols: { indexes: ['index.scip'], roots: ['clones'], max_symbols: 100, members: true },
     confluence: { spaces: ['ENG'], max_pages: 50, body_format: 'atlas_doc_format', max_text_bytes: 2048, labels: false, overlap_minutes: 3, reconcile_days: 1 },
     sharepoint: { tenant: TENANT_A, sites: ['https://acme.sharepoint.com/sites/Engineering'], caps: { max_files: 10, max_text_bytes: 2048 } },
