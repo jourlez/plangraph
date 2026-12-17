@@ -12,7 +12,9 @@ import { writeAtomicSafe } from '../../lib/fsafe.ts';
 import { withLock } from '../../lib/store.ts';
 import { checkOut } from '../../lib/docs/registry.ts';
 import { realFs } from '../../lib/docs/realfs.ts';
-import { HistoryError, readHistory } from '../../lib/history/index.ts';
+import { HistoryError } from '../../lib/history/index.ts';
+import { byIdOrder, scanHistory } from '../../lib/history/shards.ts';
+import type { Row } from '../../lib/history/kinds.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { buildSteps } from '../../lib/sources/build.ts';
 import type { SourceDeps } from '../../lib/sources/build.ts';
@@ -92,7 +94,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const marks = watermarkStore(readCache(ctx, MARKS), { full }), identity = identityStore(readIdentityState(readCache(ctx, IDENTITIES)));
   const steps = buildSteps({
     settings: parsed.sources, deps, marks, full, rootOverride, workspaceRoot: ctx.root, graphDir: ctx.dir,
-    repoIds: async () => (readHistory(ctx.dir, 'repo') as Array<{ id: string; gone?: unknown }>).filter((r) => r.gone === undefined || r.gone === null).map((r) => r.id),
+    repoIds: async () => { const live: Row[] = []; scanHistory(ctx.dir, 'repo', (r) => { if (r.gone === undefined || r.gone === null) live.push({ id: r.id } as Row); }); return live.sort(byIdOrder).map((r) => r.id as string); }, // only the ids are kept
   }).filter((s) => src === 'all' || s.id === src);
   const { SERVER_VERSION } = await import('../mcp.ts');
   const fsx = realFs(ctx.root);

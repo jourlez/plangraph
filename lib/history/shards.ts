@@ -38,14 +38,18 @@ export interface HistoryFile { kind: string; shard: string; rel: string; bytes: 
 
 /** The shard files under history/ (all kinds, or one), sorted by path: a regular `.jsonl` file under a directory named for a kind. A link, another file name or an unknown kind directory is not listed (plangraph check reports it). */
 export function listHistoryFiles(ctx: HistoryCtx, kind?: string): HistoryFile[] {
-  const dir = dirOf(ctx), out: HistoryFile[] = [], root = path.join(dir, HISTORY_DIR);
+  return listShardStats(ctx, kind).map(({ st, ...f }) => f);
+}
+/** listHistoryFiles with the lstat of each file (the history reader compares it with what the index recorded, lib/history/lookup.ts). */
+export function listShardStats(ctx: HistoryCtx, kind?: string): Array<HistoryFile & { st: fs.Stats }> {
+  const dir = dirOf(ctx), out: Array<HistoryFile & { st: fs.Stats }> = [], root = path.join(dir, HISTORY_DIR);
   if (kind !== undefined) kindOf(kind);
   const walk = (abs: string, rel: string, k: string): void => {
     let ents: fs.Dirent[]; try { ents = fs.readdirSync(abs, { withFileTypes: true }); } catch { return; }
     for (const e of ents) {
       const r = `${rel}/${e.name}`;
       if (e.isDirectory()) walk(path.join(abs, e.name), r, k);
-      else if (e.isFile() && e.name.endsWith('.jsonl')) out.push({ kind: k, shard: r.slice(`${HISTORY_DIR}/${k}/`.length, -'.jsonl'.length), rel: r, bytes: fs.lstatSync(path.join(abs, e.name)).size });
+      else if (e.isFile() && e.name.endsWith('.jsonl')) { const st = fs.lstatSync(path.join(abs, e.name)); out.push({ kind: k, shard: r.slice(`${HISTORY_DIR}/${k}/`.length, -'.jsonl'.length), rel: r, bytes: st.size, st }); }
     }
   };
   let kinds: string[]; try { kinds = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && KINDS.has(e.name)).map((e) => e.name); } catch { return []; }
@@ -98,11 +102,34 @@ function readShardRows(dir: string, kind: string, rel: string): Row[] {
   return rows;
 }
 
-/** Every row of a kind, validated, sorted by id. */
+/** The validated rows of one shard of `kind` (`rel` as listHistoryFiles gives it), in file order. One shard (at most MAX_SHARD_BYTES) is held at a time. */
+export function shardRows(ctx: HistoryCtx, kind: string, rel: string): Row[] {
+  kindOf(kind);
+  return readShardRows(dirOf(ctx), kind, rel);
+}
+
+/** The order readHistory returns rows in: by id, plain code-unit order (a stable sort, so rows with one id keep the order of their shards). */
+export const byIdOrder = (a: Row, b: Row): number => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
+
+/** Every row of a kind, validated, sorted by id. Holds the whole kind in memory: for a kind sharded by more than one file, prefer scanHistory or lib/history/lookup.ts. */
 export function readHistory(ctx: HistoryCtx, kind: string): Row[] {
   const dir = dirOf(ctx), out: Row[] = [];
   for (const f of listHistoryFiles(dir, kind)) out.push(...readShardRows(dir, kind, f.rel));
-  return out.sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+  return out.sort(byIdOrder);
+}
+
+/** Calls `onRow(row, rel)` for every row of a kind: shard by shard in path order, each shard validated whole before its first row is handed out (the same refusals as
+ * readHistory, raised before any row of the bad shard is seen), rows in file order. Memory: one shard. A caller that needs readHistory's order sorts what it keeps with byIdOrder. */
+export function scanHistory(ctx: HistoryCtx, kind: string, onRow: (row: Row, rel: string) => void): void {
+  const dir = dirOf(ctx);
+  for (const f of listHistoryFiles(dir, kind)) for (const r of readShardRows(dir, kind, f.rel)) onRow(r, f.rel);
+}
+
+/** For each id the first shard (by path) that holds it, reading every shard of the kind; an id no shard holds is left out. The default `locate` of writeHistoryRows. */
+export function locateByScan(ctx: HistoryCtx, kind: string, ids: readonly string[]): Map<string, string> {
+  const want = new Set(ids), out = new Map<string, string>();
+  scanHistory(ctx, kind, (r, rel) => { const id = r.id as string; if (want.has(id) && !out.has(id)) out.set(id, rel); });
+  return out;
 }
 
 export interface WriteOpts {
@@ -112,6 +139,10 @@ export interface WriteOpts {
   gone?: readonly string[];
   /** Rewrite `seen` even for a row whose content did not change (default false: an unchanged row leaves its shard untouched, so a refresh rewrites only what changed). */
   touch?: boolean;
+  /** Finds the ids of `gone`, called inside the transaction (under the store lock): for each id the first shard by path that holds it, as a path relative to the graph directory;
+   * an id it leaves out is counted in `missing`. Only those shards (and the shards of `rows`) are read and written. Default locateByScan (reads every shard of the kind);
+   * lib/history/lookup.ts answers from the index for the shards it holds unchanged. */
+  locate?: (kind: string, ids: readonly string[]) => ReadonlyMap<string, string>;
 }
 export interface WriteResult { added: number; changed: number; unchanged: number; gone: number; missing: number; shards: string[] }
 
@@ -139,11 +170,17 @@ export function writeHistoryRows(ctx: HistoryCtx, kind: string, rows: readonly R
   const goneIds = new Set(opts.gone ?? []);
   const res: WriteResult = { added: 0, changed: 0, unchanged: 0, gone: 0, missing: 0, shards: [] };
   withTxn(dir, (tx) => {
-    // the shards to merge into: those the drafts belong in, plus (to find a row by id) every shard of the kind when ids are marked gone
+    // the shards to merge into: those the drafts belong in, plus the shards that hold the ids marked gone (the first by path for each id, as a walk over every shard would find it)
     const targets = new Map<string, Row[]>(); // rel -> drafts
     for (const d of drafts.values()) { const rel = shardOfRow(kind, d); (targets.get(rel) ?? targets.set(rel, []).get(rel) as Row[]).push(d); }
     const rels = new Set<string>(targets.keys());
-    if (goneIds.size) for (const f of listHistoryFiles(dir, kind)) rels.add(f.rel);
+    if (goneIds.size) {
+      const prefix = `${HISTORY_DIR}/${kind}/`;
+      for (const rel of new Set((opts.locate ?? ((k, ids) => locateByScan(dir, k, ids)))(kind, [...goneIds]).values())) {
+        if (!(rel.startsWith(prefix) && rel.endsWith('.jsonl') && isShardName(rel.slice(prefix.length, -'.jsonl'.length)))) throw new HistoryError('BAD_SHARD', `${kind}: a located shard is not a shard file of the kind`);
+        rels.add(rel);
+      }
+    }
     for (const rel of [...rels].sort()) {
       let oldText = ''; try { oldText = readDataCapped(path.join(dir, rel), 64 * 1024 * 1024); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
       if (rowBytes(oldText) > MAX_SHARD_BYTES) throw new HistoryError('OVERSIZE', `${rel}: the file is already larger than ${MAX_SHARD_BYTES} bytes`);

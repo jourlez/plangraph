@@ -45,7 +45,7 @@ import type { PlanStore } from '../lib/planstore.ts';
 import { writeSolverInput, writeSolverConfig, SOLVER_INPUT_DIR } from '../lib/solver-input.ts';
 import type { Kind } from '../lib/planstore.ts';
 import { loadRaw } from '../lib/store2/nodes.ts';
-import { nodePath } from '../lib/store2/layout.ts';
+import { HISTORY_DIR, nodePath } from '../lib/store2/layout.ts';
 import { nodeRows, fromExt } from '../lib/store2/entitystore.ts';
 import { readFingerprints } from '../lib/store2/fingerprints.ts';
 import { GRAPH_FILES, parseGraphFile } from '../lib/graph/files.ts';
@@ -694,7 +694,7 @@ function schemaKind(h: IndexHandle): 'current' | null {
 
 // ---------- open ----------
 /** Open an index. With `dir`, verify its source fingerprint: stale -> handle.stale = true and PRAGMA query_only = ON. */
-export function openIndex(file: string, { readOnly = true, dir }: { readOnly?: boolean; dir?: string | undefined } = {}): IndexHandle {
+export function openIndex(file: string, { readOnly = true, dir, digest = true }: { readOnly?: boolean; dir?: string | undefined; digest?: boolean } = {}): IndexHandle {
   let lst = null; try { lst = fs.lstatSync(file); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT' && (e as NodeJS.ErrnoException).code !== 'ENOTDIR') throw e; } // fs throws errno errors
   if (!lst) {
     // no graph directory at all: the first step is `plangraph setup init` (a `plangraph maintain build` there would fail and say so itself)
@@ -737,7 +737,8 @@ export function openIndex(file: string, { readOnly = true, dir }: { readOnly?: b
     const has = h.get("SELECT 1 x FROM sqlite_master WHERE type='table' AND name='index_meta'");
     const meta = (k: string) => (has ? (h.get('SELECT v FROM index_meta WHERE k=?', k) as { v: unknown } | undefined)?.v : undefined); // one row or none
     const want = meta(CONTENT_KEY);
-    if (want === undefined) {
+    if (!digest) { /* the caller reads only tables the digest leaves out (openHistoryIndex): verifying it would protect nothing it reads */ }
+    else if (want === undefined) {
       if (!readOnly) throw new PlangraphError('DATA', 'the index has no integrity digest (built by an older plangraph)', { hint: 'run `plangraph maintain build` to rebuild it' });
     } else {
       let got = null;
@@ -752,6 +753,32 @@ export function openIndex(file: string, { readOnly = true, dir }: { readOnly?: b
     if (h.stale) h.exec('PRAGMA query_only = ON');
   } catch (e) { h.close(); throw e; }
   return h;
+}
+
+// ---------- the history tables, for the history reader ----------
+/** The index of `dir` as a source of history rows (lib/history/lookup.ts), or null when there is none usable (no index, a symlink, a journal beside it, another
+ * plangraph's schema, an index without source_file rows: the reader then streams the shards). `fresh(rel, st)` is true when the index holds the rows of the shard
+ * `rel` exactly as the file is now: the file's (size, mtime, ino, ctime) equal what the index recorded for it and its mtime is older than the index's own by more than
+ * RACY_MS, the same rule an incremental build uses to keep a file's rows without reading it. The handle is read-only; the content digest is not verified, because it
+ * leaves out every table this reader uses (source_file and the h_ tables). The caller closes it. */
+export function openHistoryIndex(dir: string, kind: string): { h: IndexHandle; fresh(rel: string, st: fs.Stats): boolean } | null {
+  const file = path.join(dir, INDEX_FILE);
+  try { fs.lstatSync(file); } catch { return null; }
+  let h: IndexHandle;
+  try { h = openIndex(file, { digest: false }); } catch { return null; } // any refusal: the reader streams the shards
+  try {
+    const rows = new Map<string, { size: number; mtime: number; ino: number; ctime: number }>();
+    const lo = `${HISTORY_DIR}/${kind}/`, hi = `${HISTORY_DIR}/${kind}0`; // '0' follows '/': every path under the kind's directory, and nothing else
+    for (const r of h.all('SELECT path, size, mtime, ino, ctime FROM source_file WHERE path >= ? AND path < ?', lo, hi) as Array<{ path: string; size: number; mtime: number; ino: number; ctime: number }>) rows.set(r.path, r); // the columns this SELECT names
+    const racyBefore = fs.lstatSync(file).mtimeMs - RACY_MS;
+    return {
+      h,
+      fresh(rel, st) {
+        const was = rows.get(rel), mtime = Math.trunc(st.mtimeMs);
+        return was !== undefined && st.isFile() && was.size === st.size && was.mtime === mtime && was.ino === inoOf(st) && was.ctime === Math.trunc(st.ctimeMs) && mtime < racyBefore;
+      },
+    };
+  } catch { h.close(); return null; }
 }
 
 // ---------- stamp ----------
