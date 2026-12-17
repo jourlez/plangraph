@@ -1,0 +1,6 @@
+$ plangraph spec ingest
+exit: 2
+--- stdout
+--- stderr
+error: no spec.documents in config.json: plangraph spec init FILE shows a draft profile, --write adds it
+try: plangraph explain spec ingest

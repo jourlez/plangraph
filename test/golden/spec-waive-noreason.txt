@@ -1,0 +1,6 @@
+$ plangraph spec waive R-nope
+exit: 2
+--- stdout
+--- stderr
+error: R-nope is not a live spec requirement (plangraph spec gaps lists them)
+try: plangraph explain spec waive

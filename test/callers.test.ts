@@ -24,7 +24,7 @@ const rel = (f: string): string => path.relative(ROOT, f).split(path.sep).join('
 const NEEDS_DECISION: Readonly<Record<string, readonly string[]>> = {
   'added in 1.0, no command, hook or tool calls it (its own test does): the controller decides to wire it or delete it with the test; the pins in scripts/mutate/*.json may name it': [
     'lib/digest.ts#contextJson', 'lib/digest.ts#mapJson', 'lib/docs/regions.ts#renderMarkers', 'lib/flow/state.ts#canTransition', 'lib/flow/state.ts#mapTrackerStatus',
-    'lib/ingest/write.ts#readNodeKind', 'lib/history/parse.ts#parseLog', 'lib/ingest/adr.ts#parseAdr', 'lib/ingest/requirements.ts#parseRequirements',
+    'lib/history/parse.ts#parseLog', 'lib/ingest/adr.ts#parseAdr', 'lib/ingest/requirements.ts#parseRequirements',
     'lib/store2/nodes.ts#deleteNode', 'lib/store2/nodes.ts#eraseNode', 'lib/store2/nodes.ts#renameNode', 'lib/store2/nodes.ts#writeNode', 'lib/store2/txn.ts#recoverTxn',
   ],
   'the history tier library (docs/HISTORY.md): the source adapters of the later 3.0 sub-plans call the writer and the readers, no command does yet; a command that loads a source wires them and removes these lines': ['lib/history/kinds.ts#slugOf'],

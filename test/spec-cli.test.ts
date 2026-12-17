@@ -8,7 +8,7 @@ import { specWorld, fixTickets, FLAT_PROFILE, STRUCT_PROFILE, FIX } from './help
 import type { World } from './helpers/world.ts';
 import { openStore } from '../lib/planstore.ts';
 
-const flatWorld = (extra: Record<string, unknown> = {}): Promise<World> => specWorld({ profiles: [FLAT_PROFILE], tickets: fixTickets('flat-es.tickets.jsonl'), docs: ['flat-es.md'], extraConfig: extra });
+const flatWorld = (extra: Record<string, unknown> = {}): Promise<World> => specWorld({ profiles: [FLAT_PROFILE], tickets: fixTickets('flat-es.work-items.jsonl'), docs: ['flat-es.md'], extraConfig: extra });
 const json = async (w: World, argv: string[]): Promise<{ code: number; data: Record<string, any> }> => { const r = await w.run([...argv, '--json']); return { code: Number(r.code), data: (JSON.parse(r.out.join('\n')) as { data: Record<string, any> }).data }; };
 const text = async (w: World, argv: string[], code = 0): Promise<string> => { const r = await w.run(argv); assert.equal(r.code, code, `${argv.join(' ')}: ${r.out.join(' ')} ${r.err.join(' ')}`); return [...r.out, ...r.err].join('\n'); };
 /** a digest of every file of the graph directory except the caches */
@@ -314,7 +314,7 @@ test('spec init: a draft prints and writes nothing; --write adds the entry once;
 });
 
 test('structured English: ingest merges the criteria reader, a coverage-label link counts as covered, the stage and module filters work', async () => {
-  const w = await specWorld({ profiles: [STRUCT_PROFILE], tickets: fixTickets('structured-en.tickets.jsonl'), docs: ['structured-en.md'] });
+  const w = await specWorld({ profiles: [STRUCT_PROFILE], tickets: fixTickets('structured-en.work-items.jsonl'), docs: ['structured-en.md'] });
   const out = await text(w, ['spec', 'ingest']);
   assert.match(out, /read 21 requirement\(s\) \(mandatory 6, optional 3, informational 1; modal 7, infinitive 0, list 0, table 3, criteria 11\) in 7 module\(s\); created 21/);
   assert.equal(reqs(w).filter((n) => n.form === 'criteria').length, 11);

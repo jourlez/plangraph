@@ -1,0 +1,6 @@
+$ plangraph spec init nope.md
+exit: 2
+--- stdout
+--- stderr
+error: cannot read nope.md: not a file inside the repository
+try: plangraph explain spec init

@@ -145,6 +145,8 @@ const EXCEPTIONS: Array<{ file: string; line: RegExp; reason: string }> = [
   { file: 'lib/store2/adopt.ts', line: /readRecords/, reason: 'reads the old-layout files it converts into the store' },
   { file: 'lib/solver-input.ts', line: /canonFile/, reason: 'the derived solver input is the v1-shaped canonical text of five kinds' },
   { file: 'src/commands/import.ts', line: /canonFile/, reason: 'cache/obs.jsonl is an observation cache, not a plan kind (it has its own column order)' },
+  { file: 'lib/spec/store.ts', line: /canonFile/, reason: 'spec/modules.jsonl, spec/decisions.jsonl and cache/spec-proposals.jsonl are spec-coverage files with their own row order, not plan kinds' },
+  { file: 'src/commands/spec-io.ts', line: /writeState/, reason: 'spec init --write adds a spec.documents entry to config.json, which is configuration, not a plan kind' },
   { file: 'lib/modules/store.ts', line: /canonFile|writeAtomicSafe/, reason: 'modules.jsonl and cache/module-links.jsonl are derived product-module files, not plan kinds' },
   { file: 'src/commands/ingest-modules.ts', line: /canonFile|writeAtomicSafe/, reason: 'writes the derived cache/module-links.jsonl, not a plan kind' },
   { file: 'src/commands/sync-fetch.ts', line: /canonFile/, reason: 'cache/<sys>.jsonl is an observation cache, not a plan kind (same writer shape as import)' },

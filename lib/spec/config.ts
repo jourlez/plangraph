@@ -24,7 +24,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof
 const strList = (v: unknown, max: number): string[] | null => (Array.isArray(v) && v.length <= max && v.every((x) => typeof x === 'string' && x.length <= PATTERN_MAX) ? (v as string[]) : null);
 
 /** Compiles a configured pattern; null (and a BAD_PATTERN line naming `where`) when it is not a string, too long, refused by regexSafe or invalid. */
-export function compile(src: unknown, flags: string, where: string, problems: string[]): RegExp | null {
+function compile(src: unknown, flags: string, where: string, problems: string[]): RegExp | null {
   if (typeof src !== 'string' || src.length === 0 || src.length > PATTERN_MAX || !regexSafe(src, flags)) { problems.push(`BAD_PATTERN ${where}`); return null; }
   try { return new RegExp(src, flags); } catch { problems.push(`BAD_PATTERN ${where}`); return null; }
 }

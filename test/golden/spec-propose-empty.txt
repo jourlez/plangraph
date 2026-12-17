@@ -1,0 +1,5 @@
+$ plangraph spec propose
+exit: 0
+--- stdout
+proposed for 0 of 0 requirement(s) (0 with no candidate); candidates high 0, medium 0, low 0, ambiguous 0; nothing is confirmed: spec accept REQ TICKET [--partial] records a decision, spec reject REQ TICKET remembers a no
+--- stderr

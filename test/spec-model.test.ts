@@ -182,7 +182,7 @@ test('recall at 5 on the Spanish fixture: every clear and partial match, no high
   const r = extractSpec(fs.readFileSync(path.join(FIX, 'flat-es.md'), 'utf8'), c.documents[0] as never, lexiconFor('es'));
   const live = r.nodes.filter((n) => n.strength !== 'informational');
   const reqs = live.map((n) => pr(n.id, String(n.text), { module: String(n.module), moduleTitle: r.modules.find((m) => m.id === n.module)?.title ?? '', fp: String(n.fp) }));
-  const tickets = fixTickets('flat-es.tickets.jsonl'), rows = run(reqs, tickets.map((t) => pt(t.key, `${t.summary} ${t.epic ?? ''}`)));
+  const tickets = fixTickets('flat-es.work-items.jsonl'), rows = run(reqs, tickets.map((t) => pt(t.key, `${t.summary} ${t.epic ?? ''}`)));
   let want = 0, got = 0;
   for (const t of tickets.filter((x) => x.kind === 'clear' || x.kind === 'partial')) {
     for (const frag of t.expect) {

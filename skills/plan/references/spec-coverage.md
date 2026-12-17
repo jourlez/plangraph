@@ -29,6 +29,7 @@ After the tickets exist (the plan flow above), `plangraph spec propose` ranks ca
 - Not the job: `plangraph spec reject REQ TICKET` (the pair is not proposed again).
 - Does not apply to this project: ask the owner, then `plangraph spec waive REQ --why "reason"`.
 - `ambiguous` rows have no top pick, and a ticket in another language than the document is capped at `low`: read them, or list them for the owner in one message.
+- A spec module can be joined to a code module so that the proposer adds a signal: set `code_module` (a `mod:` id from `plangraph status --modules`) on its row in `spec/modules.jsonl` by hand; the value survives every later `spec ingest`.
 - The score is a candidate generator and never a verdict. Do not use `plangraph spec accept --from-proposals --apply` without reading the pairs; without `--apply` it only lists what it would accept.
 
 ## 4. Answer and keep it true

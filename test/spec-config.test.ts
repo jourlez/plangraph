@@ -1,7 +1,7 @@
 // The `spec` section of config.json: every bad entry is skipped and named by position, never by value; every pattern passes regexSafe.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { compile, specConfig, PATTERN_MAX } from '../lib/spec/config.ts';
+import { specConfig, PATTERN_MAX } from '../lib/spec/config.ts';
 
 const doc = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ id: 'main', path: 'docs/spec.md', ...over });
 const cfg = (documents: unknown, more: Record<string, unknown> = {}) => specConfig({ spec: { documents, ...more } });
@@ -84,11 +84,4 @@ test('lexicons.extra, stages and link settings', () => {
   const inverted = specConfig({ spec: { link: { min_score: 0.3 } } });
   assert.ok(inverted.problems.includes('BAD_CONFIG spec.link.bands'), 'min_score above the medium band');
   assert.equal(specConfig({ spec: { link: { bands: { high: 'x' } } } }).problems[0], 'BAD_CONFIG spec.link.bands.high');
-});
-
-test('compile refuses regex bombs, long, empty and invalid patterns, and accepts ordinary ones', () => {
-  const problems: string[] = [];
-  for (const bad of ['(a+)+$', '(a|aa)+$', '.*.*x', '', 'a'.repeat(PATTERN_MAX + 1), '(', 7, null]) assert.equal(compile(bad, '', 'w', problems), null, String(bad));
-  assert.equal(problems.length, 8);
-  assert.ok(compile('^M[OÓ]DULO\\b', '', 'w', problems) instanceof RegExp);
 });
