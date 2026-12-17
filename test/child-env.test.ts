@@ -250,7 +250,7 @@ test('layering: every spawn of a credential-bearing child takes its environment 
   assert.doesNotMatch(az, /\bprocess\.env\b|execFile|spawn/, 'lib/fetch/az.ts never reads the ambient environment or starts a process');
   assert.deepEqual(SOURCES.filter((f) => /\bchildEnv\(/.test(code(f))), ['lib/childenv.ts', 'lib/fetch/az.ts', 'lib/jira/credentials.ts', 'src/fetch-runners.ts']);
   // the one definition of "inside Claude Code": nothing else looks at the markers
-  assert.deepEqual(SOURCES.filter((f) => /\bCLAUDECODE\b|\bCLAUDE_CODE_[A-Z_]+\b/.test(code(f))), ['lib/trustenv.ts']);
+  assert.deepEqual(SOURCES.filter((f) => /\bCLAUDECODE\b|\bCLAUDE_CODE_[A-Z_]+\b/.test(code(f))), ['lib/consent/harden.ts', 'lib/trustenv.ts']); // harden.ts only NAMES the telemetry variable inside the managed-settings document it prints for an administrator; it never reads the markers
   assert.match(code('lib/trustenv.ts'), /insideClaudeCode = \(env: Env\): boolean => Boolean\(env\.CLAUDECODE\) \|\| Boolean\(env\.CLAUDE_CODE_ENTRYPOINT\);/);
 });
 

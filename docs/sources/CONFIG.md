@@ -10,6 +10,7 @@
     "docs":  { "text_kinds": ["adr", "readme"] },
     "ado":   { "org": "acme", "projects": ["platform"] },
     "azure": { "subscriptions": ["875e4e61-beb3-4392-a4b7-f207d0a83614"] },
+    "sharepoint": { "tenant": "11111111-2222-3333-4444-555555555555", "sites": ["https://acme.sharepoint.com/sites/engineering"] },
     "entra": { "tenants": [{ "tenant": "11111111-2222-3333-4444-555555555555", "label": "Acme retail", "brand": "retail", "env": "prod", "kind": "customer", "roles": { "<client id>": "spa" } }] }
   },
   "identity": { "store_identifiers": false, "domains": ["acme.example"], "external": ["pat@vendor-corp.example"] }
@@ -26,6 +27,7 @@ The site and credentials are not here: `jira.tenant` (an alias) and `setup conne
 |---|---|---|---|
 | `site_url` | `https://` origin, no path, user name, port or query | the `base_url` of a site-token or Data Center alias | the address used for the browse links in `src.url`; required in scoped mode (the gateway does not say it) |
 | `projects` | list of Jira project keys | every project the account can read | only these projects are loaded |
+| `jql` | a JQL condition, at most 1,000 characters, no `ORDER BY` | none | added to every issue search of a project as `project = "KEY" AND (jql)`: for a project several customers or teams share (`cf[10045] = "Acme"`). The tenant alias's own query is used by `ingest jira pull` only; the history source reads by project and by this key. |
 | `remote_links` | boolean | true | read each issue's remote links (one request per issue) |
 | `reconcile` | boolean | false | in a delta read, also compare the keys Jira still has with the stored keys |
 | `overlap_minutes` | 0 to 1440 | 10 | minutes subtracted from the watermark |
@@ -38,9 +40,24 @@ The site and credentials are not here: `jira.tenant` (an alias) and `setup conne
 | `stats` (git) | `lines`, `files`, `none` | `lines` | what to read of each commit's change (docs/sources/GIT.md) |
 | `projects` (git) | list of tracker project keys | `sources.jira.projects` | the keys that count as ticket keys in commit messages |
 | `tracker` (git) | name | `jira` | the tracker the keys belong to |
+| `files` (docs) | list of file paths (at most 500 characters each) | none | extra text files outside any clone (a release checklist, an exported page; `.md`, `.mdx`, `.markdown`, `.txt`). A relative path is taken from the workspace root. They form the unit `local/files`: one `doc` row each (id `local/files:<absolute path>`), ticket keys in the text become `documents` edges. A link, a folder, a secret file, a non-text file or a missing path is excluded and reported as an open item; a file over 4 MiB gets a row without text. |
 | `max_docs`, `max_text_bytes`, `text_kinds`, `last_modified` (docs) | see docs/sources/GIT.md | adapter defaults | how much of each document is read and kept |
+| `indexes`, `roots`, `max_symbols`, `members` (symbols) | see docs/sources/SYMBOLS.md | none (`indexes` is required) | SCIP index files to read (produced by the project's own indexer; plangraph never runs one), the clones that tie an index to a repository, the rows kept per index (default 200000), and whether members of types are kept (default false) |
 
 The graph directory itself is never read as a clone, even when it is its own repository.
+
+## `sources.openapi` and `sources.catalog`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `specs` (openapi) | list of file paths | none | API contracts: OpenAPI or AsyncAPI JSON, protobuf `.proto`, GraphQL SDL (docs/sources/OPENAPI.md) |
+| `roots`, `scan_clients`, `max_scan_files` (openapi) | see docs/sources/OPENAPI.md | adapter defaults | the clones read for consumers |
+| `roots` (catalog) | list of folders (at most 50) | `sources.git.roots` | clones to read for descriptors, CODEOWNERS and committed SBOMs |
+| `files` (catalog) | list of file paths | none | extra Backstage descriptor files (YAML) |
+| `sbom` (catalog) | list of file paths | none | CycloneDX JSON files |
+| `edge_files` (catalog) | list of file paths | none | JSON Lines edge files exported by other tools (docs/sources/CATALOG.md) |
+
+A relative path is taken from the workspace root. `"catalog": {}` reads the clones only.
 
 ## `sources.ado`
 
@@ -61,6 +78,17 @@ The graph directory itself is never read as a clone, even when it is its own rep
 | `concurrency` | 1 to 16 | 4 | apps read at once |
 
 Resources are tied to repositories through the repository rows already in the history (a tag value that names exactly one repository).
+
+## `sources.sharepoint`
+
+`tenant` (the directory id, a GUID) and `sites` are required. The source is read only when `sharepoint:GUID` is trusted (`setup connect sharepoint --tenant GUID`). Full page: [SHAREPOINT.md](SHAREPOINT.md).
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `tenant` | GUID | | the tenant the token is asked for (stored lower-case) |
+| `sites` | list of site addresses, required | | `https://<name>.sharepoint.com/sites/<site>` (or a `/teams/` or `/personal/` address; `.us`, `.cn`, `.de` hosts too); each is one unit, listed once |
+| `caps.max_files` | 1 to 1000000 | 20000 | files read per document library; more is a `limit` open item and no watermark |
+| `caps.max_text_bytes` | 1024 to 2000000 | 200000 | text kept per document |
 
 ## `sources.entra`
 

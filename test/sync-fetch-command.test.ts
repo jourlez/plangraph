@@ -244,7 +244,7 @@ test('the Jira client allows GET of Confluence v2 pages of a space and refuses e
   const scoped = makeClient({ baseConfig: { mode: 'scoped', cloudId: 'cloud-1234' }, creds: { email: 'a@b.example', token: 'tok' }, fetchImpl: fetchImpl as never });
   await scoped.request('GET', '/wiki/api/v2/spaces/123/pages', { query: { limit: '100' } });
   assert.deepEqual(urls, ['GET https://api.atlassian.com/ex/confluence/cloud-1234/wiki/api/v2/spaces/123/pages?limit=100']);
-  for (const [m, p] of [['POST', '/wiki/api/v2/spaces/123/pages'], ['PUT', '/wiki/api/v2/pages/1'], ['GET', '/wiki/rest/api/content'], ['GET', '/wiki/api/v2/spaces'], ['DELETE', '/wiki/api/v2/spaces/123/pages']] as const)
+  for (const [m, p] of [['POST', '/wiki/api/v2/spaces/123/pages'], ['PUT', '/wiki/api/v2/pages/1'], ['GET', '/wiki/rest/api/content'], ['GET', '/wiki/api/v2/spaces/123'], ['POST', '/wiki/api/v2/spaces'], ['DELETE', '/wiki/api/v2/spaces/123/pages']] as const)
     await assert.rejects(scoped.request(m, p), { code: 'read_only' }, `${m} ${p}`);
   assert.equal(urls.length, 1);
 });

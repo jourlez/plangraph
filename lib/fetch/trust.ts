@@ -93,7 +93,7 @@ export function canonicalTarget(target: string): string | null {
   let out = target;
   if (sys === 'github' && !REPO_RE.test(rest)) return null;
   if (sys === 'ado') { if (!ADO_ORG_RE.test(rest)) return null; }
-  if (sys === 'azure' || sys === 'entra') { const g = rest.toLowerCase(); if (!GUID_RE.test(g)) return null; out = `${sys}:${g}`; }
+  if (sys === 'azure' || sys === 'entra' || sys === 'sharepoint') { const g = rest.toLowerCase(); if (!GUID_RE.test(g)) return null; out = `${sys}:${g}`; }
   if (sys === 'jira' || sys === 'confluence') {
     const slash = rest.indexOf('/');
     let host = (slash < 0 ? rest : rest.slice(0, slash)).toLowerCase(), port = '';

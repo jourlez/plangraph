@@ -93,7 +93,7 @@ test('I1: doctor --fix --alias refuses inside Claude Code and writes nothing', a
     const before = fs.readFileSync(c.file, 'utf8'); let reads = 0;
     const stdin: Stdin = { isTTY: true, read() { reads++; return CLOUD; }, readTty() { reads++; return CLOUD; } };
     const res = await run(['setup', 'doctor', '--fix', '--alias', 'work'], root, envFor(c.dir, { [k]: '1' }), stdin);
-    assert.equal(res.code, 2, res.text); assert.match(res.err, /approve it in your own terminal outside Claude Code/);
+    assert.equal(res.code, 2, res.text); assert.match(res.err, /in a terminal outside Claude Code/);
     assert.equal(reads, 0); assert.equal(fs.readFileSync(c.file, 'utf8'), before);
   }
 });

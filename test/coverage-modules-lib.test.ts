@@ -135,7 +135,7 @@ test('scope: snapshots, replacement of a day, growth between sprint windows and 
   fs.mkdirSync(path.join(dir, 'cache'));
   writeScope(dir, dir, rows);
   assert.deepEqual(readScope(dir).map((r) => r.at), ['2026-11-01', '2026-11-08', '2026-11-15']);
-  fs.writeFileSync(path.join(dir, 'cache', 'scope.jsonl'), `${JSON.stringify({ ...s1, at: 'yesterday' })}\n`);
+  fs.mkdirSync(path.join(dir, 'runs', 'scope', '2026-11'), { recursive: true }); fs.writeFileSync(path.join(dir, 'runs', 'scope', '2026-11', 'bbbbbbbb.jsonl'), `${JSON.stringify({ ...s1, at: 'yesterday' })}\n`);
   assert.throws(() => readScope(dir), /at must be YYYY-MM-DD/);
 });
 

@@ -97,7 +97,7 @@ function what(c: Classification): string {
       const host = shown(c.target.slice(c.target.indexOf(':') + 1));
       return `plangraph is about to connect the Jira site ${host} under the alias ${shown(c.alias, 40)}${c.jql === undefined ? '' : ` with the query ${shown(c.jql, 300)}`} (trust the site, write the alias to your own registry and approve it for this repository): approving lets plangraph send your credentials to ${host}${c.jql === undefined ? '' : ' and run that query there'}`;
     }
-    if (/^(?:ado|azure|entra):/.test(c.target)) return `plangraph is about to connect and trust ${site}: approving lets plangraph read it, read-only, with your own Azure CLI sign-in (az login); plangraph keeps no credential, and the access token it asks az for stays in memory`;
+    if (/^(?:ado|azure|entra|sharepoint):/.test(c.target)) return `plangraph is about to connect and trust ${site}: approving lets plangraph read it, read-only, with your own Azure CLI sign-in (az login); plangraph keeps no credential, and the access token it asks az for stays in memory`;
     return `plangraph is about to connect and trust ${site}: approving lets plangraph send your credentials to ${site}`;
   }
   return `plangraph is about to trust ${site}: approving lets plangraph send your credentials to ${site}`;
@@ -126,6 +126,7 @@ function workingForm(c: Classification): string {
     if (sys === 'ado') return `plangraph setup connect ado --org ${lit(rest, 'ORG')}`;
     if (sys === 'azure') return `plangraph setup connect azure --subscription ${lit(rest, 'SUBSCRIPTION_GUID')}`;
     if (sys === 'entra') return `plangraph setup connect entra --tenant ${lit(rest, 'TENANT_GUID')}`;
+    if (sys === 'sharepoint') return `plangraph setup connect sharepoint --tenant ${lit(rest, 'TENANT_GUID')}`;
     return `plangraph setup connect jira --host ${lit(rest, 'HOST')} --alias ${lit(c.alias, 'NAME')} --jql-file FILE (the query on one line in a file inside the repository: no shell quoting involved), or --jql 'QUERY' single-quoted`;
   }
   return `plangraph setup trust ${lit(c.target, 'SYS:TARGET')}`;

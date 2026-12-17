@@ -1,11 +1,11 @@
-// Task 4 of the modules/progress plan: daily scope snapshots (cache/scope.jsonl), net points added per sprint, and a growth draw in the forecast.
+// Task 4 of the modules/progress plan: daily scope snapshots (runs/scope/), net points added per sprint, and a growth draw in the forecast.
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { outsideClaudeCode } from './helpers/outside-claude.ts';
-import { snapshotRow, upsertScope, addedBySprint, growthSeries, burnUp } from '../lib/scope.ts';
+import { snapshotRow, upsertScope, addedBySprint, growthSeries, burnUp, readScope, writeScope, scopeFiles } from '../lib/scope.ts';
 import type { ScopeRow } from '../lib/scope.ts';
 import { monteCarlo } from '../lib/backtest.ts';
 import { makeWorld } from './helpers/world.ts';
@@ -16,7 +16,7 @@ import { trust } from '../lib/fetch/trust.ts';
 import { commands as fetchCmds } from '../src/commands/sync-fetch.ts';
 import { commands as planCmds } from '../src/commands/plan.ts';
 import type { Runner } from '../lib/fetch/gh.ts';
-import { assertMode } from './helpers/posix-mode.ts';
+
 
 // every context a test makes is released when the file ends: Windows cannot remove an index file a context still holds open
 const openContexts: Array<{ release?: () => void }> = [];
@@ -109,11 +109,33 @@ test('ingest fetch writes one scope row for the injected day and a second fetch 
   const call = async (cmds: Record<string, unknown>, name: string) => (cmds[name] as { run: (c: never, a: never) => Promise<number> | number }).run(ctx, { values: {}, positionals: [] } as never);
   await call(planCmds as never, 'setup init');
   await call(fetchCmds as never, 'ingest fetch');
-  const file = path.join(dir, 'cache', 'scope.jsonl');
+  const file = fs.readdirSync(path.join(dir, 'runs', 'scope', '2026-12')).map((n) => path.join(dir, 'runs', 'scope', '2026-12', n))[0] as string;
   const rows = () => fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as ScopeRow);
   assert.deepEqual(rows().map((r) => r.at), ['2026-12-01']);
   assert.equal(rows()[0]?.src, 'jira:acme');
-  assertMode(file, 0o600);
   await call(fetchCmds as never, 'ingest fetch');
   assert.equal(rows().length, 1);
+});
+
+test('scope rows live in committed runs/scope files; a cache/scope.jsonl is moved there once and two branches merge by day', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-scope-move-'));
+  try {
+    const row = (at: string, total: number): ScopeRow => ({ at, open_pts: total, done_pts: 0, total_pts: total, open_n: 1, done_n: 0, unsized_n: 0, src: 'jira:acme' });
+    fs.mkdirSync(path.join(dir, 'cache'));
+    fs.writeFileSync(path.join(dir, 'cache', 'scope.jsonl'), `${JSON.stringify(row('2026-11-30', 3))}\n${JSON.stringify(row('2026-12-01', 4))}\n`);
+    assert.deepEqual(readScope(dir).map((r) => r.at), ['2026-11-30', '2026-12-01'], 'a leftover file at the old place is still read');
+    writeScope(dir, dir, upsertScope(readScope(dir), row('2026-12-02', 5)), { branch: 'main' });
+    assert.equal(fs.existsSync(path.join(dir, 'cache', 'scope.jsonl')), false, 'the old file is gone');
+    const files = scopeFiles(dir);
+    assert.equal(files.length, 2, 'one file per month');
+    assert.match(files[0] as string, /^runs\/scope\/2026-11\/[0-9a-f]{8}\.jsonl$/);
+    assert.deepEqual(readScope(dir).map((r) => r.total_pts), [3, 4, 5]);
+    const before = files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
+    writeScope(dir, dir, readScope(dir), { branch: 'main' });
+    assert.deepEqual(scopeFiles(dir).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')), before, 'a second write changes nothing');
+    writeScope(dir, dir, upsertScope(readScope(dir), row('2026-12-02', 9)), { branch: 'feature' });
+    assert.equal(scopeFiles(dir).length, 3, 'another branch writes its own file');
+    assert.equal(readScope(dir).find((r) => r.at === '2026-12-02')?.total_pts, 9);
+    assert.equal(readScope(dir).length, 3, 'one row per day');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -10,7 +10,7 @@ bring data in: ingest, ingest absorb, ingest drop, ingest fetch, ingest jira imp
 record: record archive, record audit, record capacity, record delete, record drop, record fingerprints, record history, record learning, record link needs, record link person, record link plan, record link repo, record node, record open-item, record rename, record repair, record schedule tracker, record size, record sprint, record verdict
 documents: docs, docs build, docs report
 setup: setup connect, setup doctor, setup githooks, setup harden, setup init, setup reset, setup takeover, setup trust, setup uninstall
-maintain: maintain bootstrap, maintain build, maintain card, maintain compact, maintain consent-hook, maintain export, maintain fmt, maintain hook, maintain refresh, maintain resolve, maintain schedule, maintain units
+maintain: maintain bootstrap, maintain build, maintain card, maintain compact, maintain consent-hook, maintain export, maintain fmt, maintain hook, maintain migrate, maintain refresh, maintain resolve, maintain schedule, maintain units
 help: explain
 global: --json -v --dir DIR --if-present
 more: plangraph explain COMMAND | plangraph explain --json

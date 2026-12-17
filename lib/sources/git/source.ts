@@ -176,7 +176,7 @@ export function createGitSource(o: GitSourceOptions): GitSource {
       if (c.parents.length > 1) x['git.parents'] = c.parents;
       commitRows.push({
         v: HISTORY_VERSION, kind: 'commit_ref', id, src, repo: repoId, sha: c.sha, date: isoOf(c.at), author, subject, work_items: all.map((k) => `${tracker}:${k}`),
-        ...(c.files === undefined ? {} : { files_changed: c.files, insertions: c.insertions, deletions: c.deletions }), ...(Object.keys(x).length ? { x } : {}),
+        ...(c.files === undefined ? {} : { files_changed: c.files, insertions: c.insertions, deletions: c.deletions }), ...(c.paths === undefined ? {} : { paths: c.paths }), ...(Object.keys(x).length ? { x } : {}),
       });
       for (const k of all) {
         const ev: Edge['evidence'] = [];
@@ -299,13 +299,13 @@ export function createGitSource(o: GitSourceOptions): GitSource {
     for (let i = 0; i < edges.length; i += batch) await put('edge', edges.slice(i, i + batch));
 
     // ---------- what the source no longer has ----------
-    const gone = async (kind: string, prefix: string, keep: ReadonlySet<string>, filter?: (id: string) => boolean): Promise<void> => {
-      const missing = (await sink.existingIds(kind, prefix)).filter((i) => !keep.has(i) && (!filter || filter(i)));
+    const gone = async (kind: string, prefix: string, keep: ReadonlySet<string>, filter?: (id: string) => boolean, lane?: { system: string }): Promise<void> => {
+      const missing = (await sink.existingIds(kind, prefix, lane)).filter((i) => !keep.has(i) && (!filter || filter(i)));
       if (missing.length) await sink.markGone(kind, missing, seen);
     };
     if (!partial) {
-      await gone('edge', `pins|${repoId}|`, new Set(pinRows.map((e) => e.id)));
-      await gone('edge', 'owns|', new Set(ownRows.map((e) => e.id)), (i) => i.endsWith(`|${repoId}`));
+      await gone('edge', `pins|${repoId}|`, new Set(pinRows.map((e) => e.id)), undefined, { system: SOURCE }); // only its own: the catalog source also writes pins and owns edges
+      await gone('edge', 'owns|', new Set(ownRows.map((e) => e.id)), (i) => i.endsWith(`|${repoId}`), { system: SOURCE });
       if (!incremental && !emptyRepo) {
         await gone('commit_ref', `${repoId}@`, new Set(commitRows.map((r) => r.id)));
         await gone('edge', `references|${repoId}@`, new Set([...edgeRows.keys()]));

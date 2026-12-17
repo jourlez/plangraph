@@ -25,6 +25,7 @@ import { commands as dropCommands } from './drop.ts';
 import { commands as capacityCommands } from './capacity.ts';
 import { commands as ingestModulesCommands } from './ingest-modules.ts';
 import { commands as bootstrapCommands } from './bootstrap.ts';
+import { commands as migrateCommands } from './migrate.ts';
 import { withSprintNumber, endDateOf } from './sprint-word.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -127,7 +128,7 @@ async function ticket(ctx: Ctx, args: Args<{ depth?: number; jira?: string; verb
   const by = await trackedTicket(ctx, asked), key = by ?? asked;
   const cycle: { msg: string | null } = { msg: null }, first = await section(ctx, impl('ticket'), [key], flags, cycle);
   if (by !== null) first.lines.unshift(`${oneLine(asked, 60)} is tracked by ${oneLine(by, 120)}`);
-  const hist = await (await import('./history-query.ts')).historyTicket(ctx, key); // history rows exist for this key: their detail is one more section; none: the answer is unchanged
+  const hist = await (await import('./history-query.ts')).historyTicket(ctx, key, long); // history rows exist for this key: their detail is one more section; none: the answer is unchanged
   if (first.lines.length === 1 && (first.lines[0] as string).startsWith('not in the plan') && hist !== null) { show(ctx, [['history', { lines: hist.lines, data: hist.data, code: 0 }]], { found: true }); return 0; }
   if (first.lines.length === 1 && (first.lines[0] as string).startsWith('not in the plan')) { const base = first.lines[0] as string, fetched = base === 'not in the plan' ? [] : (await import('./queries.ts')).fetchedIn(ctx, key), dn = base === 'not in the plan' ? (await import('./drop.ts')).droppedNote(ctx, key) : null, line = dn ? `${base}; ${dn}` : base; ctx.io.out(line); ctx.io.data?.({ found: false, key: oneLine(key, 120), lines: [line], ...(dn ? { dropped: true } : {}), ...(fetched.length ? { fetched: fetched.map((s) => oneLine(s, 60)) } : {}) }, { next: [] }); return 1; } // exit codes: a found ticket exits 0 (a ticket that cannot start is an answer); an unknown key exits 1 as graph and try do, `found:false` says so; `status --ready KEY` exits 1 for a ticket that cannot start
   const sections: [string, Part][] = [['ticket', first]];  sections.push(['ready', await section(ctx, impl('ready'), [key], jira === undefined ? {} : { jira }, cycle)]); // -v adds detail to the ticket section only: the other sections stay bounded
@@ -338,6 +339,7 @@ export const commands: CommandMap = {
   ...historyQueryCommands, // find, trace, impact: the history queries (read-only)
   ...ingestModulesCommands, // ingest modules: product modules from manifests, CODEOWNERS and directories
   ...bootstrapCommands, // maintain bootstrap: the automatic local graph (hook)
+  ...migrateCommands, // maintain migrate: convert the source-of-truth files to a newer data format (dry run, backup)
   ...hardenCommands, // setup harden: the optional Claude Code hardening block (print, or --apply behind the consent gate)
   'setup doctor': { ...impl('doctor'), run: doctor as never, options: union(impl('doctor').options, { integrations: { type: 'boolean' } }), summary: `${impl('doctor').summary}; --integrations lists the companion tools instead` },
   'setup uninstall': { ...as('setup uninstall'), destructive: true },

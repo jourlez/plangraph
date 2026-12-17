@@ -1,4 +1,4 @@
-// The read-only MCP adapter: seven tools (ticket, status, graph, check, forecast, try, flow) and two resource templates (read only, decision D25) over the stdio transport, hand-written JSON-RPC 2.0, no SDK.
+// The MCP adapter: seven read-only tools (ticket, status, graph, check, forecast, try, flow) and two resource templates (read only, decision D25) over the stdio transport, hand-written JSON-RPC 2.0, no SDK.
 // The plugin bundles it in mcp/servers.json, declared in plugin.json (an entry that the userConfig option `mcp` switches on or off; the default is off, per the benchmark ruling).
 // ticket, graph, check, forecast and try run the SAME command through src/cli.ts main() with a collecting io, so the text is byte for byte
 // what `plangraph ticket|graph|check|forecast|try` prints (fences, sanitization, the 40-line bound, the STALE warning, error lines), stdout then stderr.
@@ -8,6 +8,9 @@
 // fixed argv (`--` before the key); try is a dry run only: --apply-plan and --write can never be built. No paths from arguments, no
 // shell, no network, no writes, no stdin read by a command (stdin is the protocol). Library code: never exits, never prints.
 // Protocol (handshake-based revisions 2025-11-25 and earlier): see docs/MCP.md for what was verified against the spec and what was not.
+// Beside them, when PLANGRAPH_CONSENT_TOOLS is on (the plugin sets it), five approval tools that DO write, each behind Claude Code's own prompt on
+// every call (src/mcp-consent.ts): trust_site, connect_site, approve_alias, init_workspace, apply_hardening. They are served even when the read-only
+// option is off or there is no graph directory; everything said above about no writes holds for the seven read-only tools.
 import { main as cliMain } from './cli.ts';
 import fs from 'node:fs';
 import { makeContext } from './context.ts';
@@ -20,12 +23,13 @@ import { fenceInline, guardOutput, ident } from '../lib/sanitize.ts';
 import { DERIVED_RELATIONS, EXT_REL_RE, RELATIONS, idProblem, isNodeType } from '../lib/graph/files.ts';
 import { GRAPH_MAX_DEPTH } from '../lib/graph/views.ts';
 import { nodeUri, parseNodeUri } from '../lib/graph/uri.ts';
+import { CONSENT_NAMES, CONSENT_NOTE, CONSENT_TOOLS, callConsentTool, consentToolsOn } from './mcp-consent.ts';
 
 export interface RunIO { out(line: string): void; err(line: string): void }
 export type Runner = (argv: string[], io: RunIO, opts: { env: Record<string, string | undefined>; cwd: string }) => Promise<number>;
 type Id = string | number;
 
-export const SERVER_VERSION = '3.0.1';
+export const SERVER_VERSION = '3.1.0';
 /** Newest first. A requested version in this list is echoed; any other gets the first (the spec: answer the latest one we support). */
 export const PROTOCOL_VERSIONS = Object.freeze(['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']);
 export const LATEST_PROTOCOL = PROTOCOL_VERSIONS[0];
@@ -267,9 +271,15 @@ async function nativeTool(name: string, a: NativeArgs, host: Host): Promise<{ co
 /** One server: protocol state plus the runner. handle(text) answers one message line (a reply object, or null for none). */
 export function createServer({ env = {}, cwd = '.', run = defaultRun }: { env?: Record<string, string | undefined>; cwd?: string; run?: Runner } = {}) {
   let initialized = false, off: string | null = null;
+  const consent = consentToolsOn(env); // the approval tools (src/mcp-consent.ts): served whatever the read-only option says, only when PLANGRAPH_CONSENT_TOOLS is on
 
   async function callTool(id: Id, params: unknown) {
     if (!isObject(params) || typeof params.name !== 'string') return error(id, ERR.PARAMS, 'invalid params: name must be a string');
+    if (consent && CONSENT_NAMES.has(params.name)) {
+      if (params.arguments !== undefined && !isObject(params.arguments)) return error(id, ERR.PARAMS, 'invalid params: arguments must be an object');
+      return result(id, await callConsentTool(params.name, isObject(params.arguments) ? params.arguments : {}, { env, cwd }));
+    }
+    if (off) return result(id, { content: [{ type: 'text', text: off }], isError: true });
     if (!TOOL_BY_NAME.has(params.name)) return error(id, ERR.PARAMS, 'unknown tool');
     if (params.arguments !== undefined && !isObject(params.arguments)) return error(id, ERR.PARAMS, 'invalid params: arguments must be an object');
     const args = isObject(params.arguments) ? params.arguments : {};
@@ -350,16 +360,16 @@ export function createServer({ env = {}, cwd = '.', run = defaultRun }: { env?: 
         const version = PROTOCOL_VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : LATEST_PROTOCOL;
         off = unavailable(env, cwd);
         // switched off or no graph directory: the connection still succeeds (a failed handshake shows as a failed server in every session), with no tools and one fixed line
-        if (off) return result(id, { protocolVersion: version, capabilities: { tools: {} }, serverInfo: { name: 'plangraph', version: SERVER_VERSION }, instructions: off });
-        return result(id, { protocolVersion: version, capabilities: { tools: { listChanged: false }, resources: { subscribe: false, listChanged: false } }, serverInfo: { name: 'plangraph', version: SERVER_VERSION }, instructions: INSTRUCTIONS });
+        if (off) return result(id, { protocolVersion: version, capabilities: { tools: {} }, serverInfo: { name: 'plangraph', version: SERVER_VERSION }, instructions: consent ? `${off}. ${CONSENT_NOTE}` : off });
+        return result(id, { protocolVersion: version, capabilities: { tools: { listChanged: false }, resources: { subscribe: false, listChanged: false } }, serverInfo: { name: 'plangraph', version: SERVER_VERSION }, instructions: consent ? `${INSTRUCTIONS} ${CONSENT_NOTE}` : INSTRUCTIONS });
       }
       case 'tools/list':
         if (!initialized) return error(id, ERR.INVALID, 'server not initialized');
         if (isObject(msg.params) && msg.params.cursor !== undefined) return error(id, ERR.PARAMS, 'invalid params: unknown cursor');
-        return result(id, { tools: off ? [] : TOOLS });
+        return result(id, { tools: consent ? [...(off ? [] : TOOLS), ...CONSENT_TOOLS] : off ? [] : TOOLS });
       case 'tools/call':
         if (!initialized) return error(id, ERR.INVALID, 'server not initialized');
-        if (off) return result(id, { content: [{ type: 'text', text: off }], isError: true });
+        if (off && !consent) return result(id, { content: [{ type: 'text', text: off }], isError: true });
         return callTool(id, msg.params);
       case 'resources/list':
         if (off) return error(id, ERR.METHOD, 'method not found');

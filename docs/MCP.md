@@ -1,9 +1,11 @@
 # Read-only MCP server
 
+The same server also carries five approval tools that do write, each behind Claude Code's own prompt on every call: see [Approval tools](#approval-tools-they-write-behind-a-prompt-on-every-call). Everything else on this page is about the read-only tools.
+
 `mcp/plangraph-mcp.ts` is a small MCP server (stdio) with seven read-only tools, `ticket`, `status`, `graph`, `check`, `forecast`, `try` (dry run only)
 and `flow` (the read form `flow next`), and two read-only resource templates. They are exactly the registry's read commands that an agent benefits from
 (the command registry marks them for MCP); every write command (`ingest`, `record`, `docs build`, `setup`, `maintain`, `record repair`, `flow claim|progress|done|link`) is
-absent. The plugin bundles it in `mcp/servers.json` (declared in `plugin.json` as `mcpServers`; there is no `.mcp.json` at the repository root, which Claude Code would load as a broken project server), and it is opt-in:
+absent from them. The only writers are the five approval tools below, each behind a prompt. The plugin bundles it in `mcp/servers.json` (declared in `plugin.json` as `mcpServers`; there is no `.mcp.json` at the repository root, which Claude Code would load as a broken project server), and it is opt-in:
 the plugin option `mcp` defaults to `off` (the benchmark ruling in docs/BENCHMARK.md: no benefit measured, +25 percent cost in the coding arm).
 Turn it on with `/plugin configure plangraph@plangraph-marketplace` (`mcp` = `on`).
 Start it through `mcp/entry.js`, which is plain JavaScript: on a Node below the floor (26.0) it answers the handshake with no tools and an `instructions` line that says to install Node 26, instead of exiting, because Claude Code reports a server that exits at once as a failed connection in every session. On a supported Node it loads `mcp/plangraph-mcp.ts`.
@@ -83,6 +85,35 @@ The result carries the command's text, then `structuredContent` (`{ key, exit }`
 call, at most 500 nodes) and up to 10 `resource_link` entries (`plangraph://node/...`) for the nodes reached. `graph` runs a second time only to
 name those nodes; when that run does not give the envelope, the text stands alone.
 
+## Approval tools (they write, behind a prompt on every call)
+
+Five tools perform the gated actions of the `plangraph setup` commands themselves: `trust_site`, `connect_site`, `approve_alias`, `init_workspace` and `apply_hardening` (`src/mcp-consent.ts`). Each `tools/list` entry carries `"_meta": { "anthropic/requiresUserInteraction": true }`. Claude Code documents what that does (https://code.claude.com/docs/en/mcp#require-approval-for-a-specific-tool, read 2026-12-16): it "shows that tool's permission prompt on every call Claude makes, even in `acceptEdits`, `auto`, and `bypassPermissions`", offers no "don't ask again", allow rules do not skip it, a hook's `allow` does not skip it (hooks reference), a mod's `tool.check` approval does not skip it (permissions reference, 2.1.292 and later), and in `dontAsk` or a `-p` run with nobody to answer, "Claude Code denies the call instead". So the prompt on the call is the consent: no token file and no hook are involved. Inside Claude Code their names are `mcp__plugin_plangraph_plangraph__<tool>`.
+
+They are served when `PLANGRAPH_CONSENT_TOOLS` is `on`. The plugin's `mcp/servers.json` sets it, so a plugin install has them whether the read-only option `mcp` is on or off, and with no graph directory too (`init_workspace` makes one; the other tools say what they need). A server you add by hand lists them only with `PLANGRAPH_CONSENT_TOOLS=on` in its environment. With the option `mcp` off the server answers `initialize` with the one "is off" line plus one line naming the approval tools, and `tools/list` holds only the five.
+
+| tool | input (all strings; nothing else accepted) | what it runs (the CLI's own function) |
+|---|---|---|
+| `trust_site` | `site`: one canonical target, `jira:HOST`, `confluence:HOST/SPACE`, `github:OWNER/REPO`, `ado:ORG`, `azure:GUID`, `entra:GUID` | `src/commands/trust.ts` `trustSite`, as `plangraph setup trust SITE` |
+| `connect_site` | `site`, `folder`; for `jira:` also `alias`, `jql`, optional `email_env` with `token_env` (variable NAMES) | `src/commands/connect.ts` `connectSite`, as `plangraph setup connect ...` |
+| `approve_alias` | `alias`, `folder` | `src/commands/plan.ts` `approveAliasHere`, as `plangraph setup doctor --fix --alias NAME` |
+| `init_workspace` | `folder` | `src/commands/plan.ts` `init` with `--workspace`, as `plangraph setup init --workspace` |
+| `apply_hardening` | `settings_file`: must be `<account home>/.claude/settings.json` | `src/commands/harden.ts` `applyHardening`, as `plangraph setup harden --apply` |
+
+How a call is checked, before anything is written:
+
+- The input names what is granted, so the prompt can show it: the canonical site, the repository folder, the alias, the settings file. The server never widens it: a `site` must be exactly its canonical spelling (a lower-case host, no trailing dot, no `:443`), one target of a known system with no wildcard, URL, space, backslash, path or query (`jira:*`, `jira:https://...`, `jira:host/x`, `jira:host?x`, `evil:host` are refused).
+- `folder` must be the absolute, normalized path of the repository the server serves (`PLANGRAPH_PROJECT_DIR`, which the plugin sets from `${CLAUDE_PROJECT_DIR}`, else the server's working directory, resolved to its repository root); `..`, a relative path, a trailing separator, another directory or a file are refused.
+- Unknown or missing fields, a non-string, an empty value, a value over its cap (site 300, alias 32, jql 2,000, names 64, paths 4,096 characters), a control or bidirectional character, or arguments over 8 KiB are refused.
+- The command code then recomputes what it is about to do from its own parsed input (the same consent action string the token path binds, `src/commands/shared.ts` `promptApprover`) and refuses unless it is exactly what the tool input named. Inside Claude Code the config directory must be the fixed one, as for the token path.
+- A refusal is a tool result with `isError: true` and a fixed message (`invalid arguments: ...; nothing was written`) that never repeats the value. A failed action returns the command's own error lines. No tool reads a credential or returns a secret: Jira takes variable NAMES, and a value that looks like a token is refused and not written.
+- Each tool is idempotent: a second identical call changes nothing and says so.
+
+The server is a local stdio server and runs outside the Bash sandbox ("Command hooks and local MCP servers run outside the sandbox, with the same access you have", https://code.claude.com/docs/en/sandboxing), so it can write `~/.config/plangraph` where a sandboxed `plangraph setup trust` cannot claim its token. When the CLI meets that case (the token directory is not writable: `EPERM`, `EACCES`, `EROFS`), or runs inside Claude Code with no token, its refusal names the tool with its input and the exact command for a terminal outside Claude Code.
+
+Tested here: `test/mcp-consent.test.ts` (in process: every tool, idempotence, hostile input) and `test/mcp-consent-stdio.test.ts` (the real server process over stdio: `initialize`, `tools/list` with the flag, `tools/call` against a temporary config directory, refusals, a repeat). Not tested here, because it needs Claude Code itself: that the prompt appears in every mode, that it shows the input, and the data directory question. The checklist to verify them by hand is in [INTEGRATIONS.md](INTEGRATIONS.md), section Verify the MCP approval tools.
+
+Cost: with tool search (the Claude Code default) only the five names load at session start ("Only tool names and server instructions load at session start", mcp reference); without it the definitions load up front (the approval rows of the table below). Their own bound is 2,700 characters (`test/mcp-consent.test.ts`, `test/bench-mcp.ts`); the read-only `tools/list` bound below is measured without them and is unchanged.
+
 ## Resources (read only)
 
 `resources/templates/list` gives `plangraph://node/{type}/{id}` and `plangraph://graph/{type}/{id}{?rel,depth}`. `resources/read` returns
@@ -111,7 +142,7 @@ not errors.
   returns `isError: true` with a fixed message that never repeats the value.
 - The argv is built from a fixed list: the command name, `--to=`/`--sprint=` with the checked value, the allowed flags, then `--` and
   the key. `--write`, `--apply-plan`, `--jira` and `--dir` cannot be built (checked twice). No shell, no paths from arguments.
-- Read-only: no tool writes. `test/mcp.test.ts` hashes the whole fixture repository before and after a session of every tool,
+- Read-only: no read-only tool writes (the approval tools are the writers, section Approval tools). `test/mcp.test.ts` hashes the whole fixture repository before and after a session of every tool,
   `try` included, and finds it byte-identical; it also checks that nothing appears in HOME.
 - No network: none of the MCP tools fetches (`ingest fetch` and the Azure, Jira and GitHub readers are not tools). A command never reads stdin (stdin is the protocol stream; commands get an empty one).
 - One message line may be at most 1 MiB; a longer one is answered with one error and skipped up to its newline without being kept.
@@ -193,7 +224,7 @@ and any other MCP client.
 
 ## Token cost (measured, with limits)
 
-`node test/bench-mcp.ts` (2026-11-28). The plan is the token benchmark's synthetic one (test/bench-tokens.ts: 1400 tickets). Of its questions, the ones that `ticket` answers are measured against the CLI; `try` has no benchmark question, so one dry run is listed for size only.
+`node test/bench-mcp.ts` (2026-11-28; approval tool rows 2026-12-16). The plan is the token benchmark's synthetic one (test/bench-tokens.ts: 1400 tickets). Of its questions, the ones that `ticket` answers are measured against the CLI; `try` has no benchmark question, so one dry run is listed for size only.
 
 <!-- MCP-BENCH:START -->
 Tokenizer: est tok = ceil(chars/4) x 1 (test/token-calibration.json, unverified). Bytes are exact.
@@ -210,6 +241,12 @@ Tokenizer: est tok = ceil(chars/4) x 1 (test/token-calibration.json, unverified)
 | - forecast | 266 | 67 |
 | tools/list reply line | 2659 | 665 |
 | initialize reply line | 609 | 153 |
+| approval tool definitions (JSON of the 5 tools, listed when PLANGRAPH_CONSENT_TOOLS=on) | 2556 | 639 |
+| - trust_site | 496 | 124 |
+| - connect_site | 663 | 166 |
+| - approve_alias | 503 | 126 |
+| - init_workspace | 461 | 116 |
+| - apply_hardening | 427 | 107 |
 
 | # | call | cli bytes | mcp text bytes | same text | reply line bytes | wrapper bytes | cli est tok | reply est tok |
 |--:|---|--:|--:|:-:|--:|--:|--:|--:|

@@ -107,11 +107,11 @@ test('trust prints no target when the display pattern refuses what the trust lis
   const realTest = RegExp.prototype.test;
   let seen = 0;
   RegExp.prototype.test = function (this: RegExp, s: string): boolean {
-    if (this.source.startsWith('^[a-z][a-z0-9-]{0,23}:') && s === 'github:acme/web') { seen++; return seen < 3 ? realTest.call(this, s) : false; } // the target check before the consent gate, the trust list, then the display
+    if (this.source.startsWith('^[a-z][a-z0-9-]{0,23}:') && s === 'github:acme/web') { seen++; return seen < 4 ? realTest.call(this, s) : false; } // the target check before the consent gate, the approval route, the trust list, then the display
     return realTest.call(this, s);
   };
   try { assert.equal(await call(trustCmds, 'setup trust', ctx, {}, ['github:acme/web']), 0); } finally { RegExp.prototype.test = realTest; }
-  assert.equal(seen, 3);
+  assert.equal(seen, 4);
   assert.match(out[0] ?? '', /^trusted \(recorded in .+, outside the work tree\)$/);
   assert.doesNotMatch(out[0] ?? '', /github:acme\/web \(/);
 });

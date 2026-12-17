@@ -3,8 +3,9 @@
 // a list that now names one person twice is folded (strings are de-duplicated, entries with a `person` add their commits and widen first and last). An edge's id is made of its
 // endpoints, so an edge whose endpoint changed is written under its new id and the old row is marked gone. All renames apply at once, so two ids may swap.
 // The `person` rows themselves are not touched here (the caller writes the people of the pass and marks the others gone).
-import { KIND_NAMES, readHistory } from '../history/index.ts';
+import { KIND_NAMES } from '../history/index.ts';
 import type { HistoryCtx, Row } from '../history/index.ts';
+import { scanHistory } from '../history/shards.ts';
 import type { HistoryRowDraft, HistorySink } from './port.ts';
 
 type Json = unknown;
@@ -55,9 +56,9 @@ export async function applyRenames(ctx: HistoryCtx, sink: HistorySink, renames: 
   if (renames.size === 0) return res;
   for (const kind of KIND_NAMES) {
     if (SKIP_KINDS.has(kind)) continue;
-    const puts: HistoryRowDraft[] = [], newIds = new Set<string>(), oldIds: string[] = [];
-    for (const row of readHistory(ctx, kind) as Row[]) {
-      if (row.gone !== undefined && row.gone !== null) continue;
+    const changedRows: Array<{ old: string; draft: Record<string, Json> }> = [];
+    scanHistory(ctx, kind, (row: Row) => { // one shard at a time: only the rows that name a renamed person are kept
+      if (row.gone !== undefined && row.gone !== null) return;
       let changed = false;
       const draft: Record<string, Json> = {};
       for (const [k, v] of Object.entries(row)) {
@@ -66,10 +67,15 @@ export async function applyRenames(ctx: HistoryCtx, sink: HistorySink, renames: 
         const r = remap(v, renames);
         changed ||= r.changed; draft[k] = r.value;
       }
-      if (!changed) continue;
+      if (changed) changedRows.push({ old: row.id as string, draft });
+    });
+    // in id order, as a whole-kind read gives the rows (a stable sort: one id in two shards keeps the order of its shards), so the first by id still wins below
+    changedRows.sort((a, b) => (a.old < b.old ? -1 : a.old > b.old ? 1 : 0));
+    const puts: HistoryRowDraft[] = [], newIds = new Set<string>(), oldIds: string[] = [];
+    for (const { old, draft } of changedRows) {
       if (kind === 'edge') {
         const id = `${String(draft.type)}|${String(draft.from)}|${String(draft.to)}`;
-        if (id !== row.id) { oldIds.push(row.id as string); draft.id = id; res.edges++; }
+        if (id !== old) { oldIds.push(old); draft.id = id; res.edges++; }
       }
       newIds.add(draft.id as string);
       puts.push(draft as unknown as HistoryRowDraft);

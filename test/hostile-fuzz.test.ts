@@ -151,6 +151,7 @@ const SHAPES = {
   'maintain build': [[]], 'maintain export': [[]], 'maintain schedule': [['sched.json', ARCHIVE]], 'maintain card': [[], ['--write'], ['--if-present'], ['--if-present', '--hook-json', 'SubagentStart'], ['--hook-json', 'x']],
   'maintain bootstrap': [['--dry-run'], ['--hook-json', 'SessionStart'], ['--hook-json', 'x']],
   'maintain units': [['--keys', 'H-1,H-2,H-3', '--out', 'u', '--text', 'jt'], [SAFE_REFS, '--stale', '--full', '--out', 'u2'], ['--bundle', 'H-1', 'H-2', '--text', 'jt'], ['--bundle', 'H-3']],
+  'maintain migrate': [[], ['--dry-run'], ['--to', '1'], ['--to', 'x'], ['--backup', ARCHIVE]],
   'maintain fmt': [[]], 'maintain resolve': [[]], 'maintain compact': [[]], 'maintain refresh': [['--quiet'], ['--fast'], ['--fast', '--quiet', '--max-age', '600'], ['--max-age', 'x'], ['--if-changed']], 'maintain hook': [[]], 'maintain consent-hook': [[]],
   // @handle: the handle `status --rules --wolf` prints for the hostile rule (its exact text holds line breaks, so the text form finds no rule)
   explain: [[], ['ticket']],

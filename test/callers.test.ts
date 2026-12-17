@@ -27,7 +27,7 @@ const NEEDS_DECISION: Readonly<Record<string, readonly string[]>> = {
     'lib/ingest/write.ts#readNodeKind', 'lib/history/parse.ts#parseLog', 'lib/ingest/adr.ts#parseAdr', 'lib/ingest/requirements.ts#parseRequirements',
     'lib/store2/nodes.ts#deleteNode', 'lib/store2/nodes.ts#eraseNode', 'lib/store2/nodes.ts#renameNode', 'lib/store2/nodes.ts#writeNode', 'lib/store2/txn.ts#recoverTxn',
   ],
-  'the history tier library (docs/HISTORY.md): the source adapters of the later 3.0 sub-plans call the writer and the readers, no command does yet; a command that loads a source wires them and removes these lines': ['lib/history/kinds.ts#slugOf', 'lib/history/shards.ts#readHistory', 'lib/history/shards.ts#writeHistoryRows'],
+  'the history tier library (docs/HISTORY.md): the source adapters of the later 3.0 sub-plans call the writer and the readers, no command does yet; a command that loads a source wires them and removes these lines': ['lib/history/kinds.ts#slugOf'],
   'finished 3.0 library pieces whose command or run step is the next wiring (docs/superpowers/plans/2026-12-15-plangraph-3-0-master.md): the repo, deployment and select views have no command yet, edge confidence promotion is not called by `ingest source` yet, renderSignin has no report command yet, and memoryWatermarks is the in-memory store tests inject; each line goes when its caller lands': [
     'lib/history/query-views.ts#deployment', 'lib/history/query-views.ts#repoView', 'lib/history/query-views.ts#select',
     'lib/insight/confidence.ts#addEvidence', 'lib/insight/confidence.ts#confirmEdge', 'lib/insight/confidence.ts#evaluate', 'lib/insight/confidence.ts#familyOf', 'lib/insight/confidence.ts#newEdge',
@@ -37,6 +37,7 @@ const NEEDS_DECISION: Readonly<Record<string, readonly string[]>> = {
   'load-time registry guards: each module calls its own guard once when it is imported, and exports it so a test can feed it a malformed registry (the guard throws at import, so it cannot be tested through the module itself)': [
     'lib/history/kinds.ts#checkRegistry', 'lib/history/query-core.ts#checkParts', 'lib/history/query-find.ts#checkSpec',
   ],
+  'exported so their own tests can check the file lists they return directly; the commands reach them only through a larger function of the same module': ['lib/migrate/run.ts#sourceFiles', 'lib/scope.ts#scopeFiles'],
   'a fixture converter for tests (test/helpers/plan-dir.ts adoptPlanDir): it belongs under test/helpers, moving it changes the imports of four test files': ['lib/store2/adopt.ts#adoptOldLayout'],
   'older than 1.0, called by tests or by scripts/ only (backtest, forecast, solver measurement, the older Jira client, open-item helpers): delete them or accept them as library surface': [
     'lib/backtest.ts#throughputOf', 'lib/forecast.ts#conformalQuantile', 'lib/forecast.ts#normCdf',

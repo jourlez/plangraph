@@ -6,7 +6,7 @@
 //   - tickets: one ticket row each (summary, epic, sp, jira_status), a current schedule row (owner default 'Ana', sprint default 1), a `ref` row holding
 //     `files` ({path: ''} per declared path) and, with `tracker`, an `xref` row (sys 'jira', xid) plus a `cache/jira.jsonl` observation.
 //   - epics: one epic row (key = the id) per entry.
-//   - modulesJsonl / scopeRows: written as `modules.jsonl` and `cache/scope.jsonl`.
+//   - modulesJsonl / scopeRows: written as `modules.jsonl` and `runs/scope/2026-12/aaaaaaaa.jsonl`.
 //   - commits: files are created (content = the subject) and committed with the subject as message; `date` is an ISO instant (default: 2026-12-01 + index).
 //   - prs: `cache/github.jsonl` observations of sys `github:acme/app`, xid `acme/app#N`, type `x-github.pr`; fields title, state (`merged` or `open`), branch (head)
 //     and files (the changed paths joined by a newline).
@@ -72,7 +72,11 @@ export async function makeWorld(o: WorldOptions): Promise<World> {
   });
   if (jira.length) fs.writeFileSync(path.join(cache, 'jira.jsonl'), jl(jira));
   if (o.prs?.length) fs.writeFileSync(path.join(cache, 'github.jsonl'), jl(o.prs.map((p) => ({ sys: 'github:acme/app', xid: `acme/app#${p.number}`, type: 'x-github.pr', seen: SEEN, fields: { title: p.title, state: p.merged ? 'merged' : 'open', branch: p.head ?? '', files: p.files.join('\n') }, links: [], fp: FP }))));
-  if (o.scopeRows?.length) fs.writeFileSync(path.join(cache, 'scope.jsonl'), jl(o.scopeRows));
+  if (o.scopeRows?.length) {
+    const byMonth = new Map<string, object[]>();
+    for (const r of o.scopeRows as Array<{ at: string }>) byMonth.set(r.at.slice(0, 7), [...(byMonth.get(r.at.slice(0, 7)) ?? []), r]);
+    for (const [mo, rs] of byMonth) { const d = path.join(dir, 'runs', 'scope', mo); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'aaaaaaaa.jsonl'), jl(rs)); }
+  }
   if (o.modulesJsonl?.length) fs.writeFileSync(path.join(dir, 'modules.jsonl'), jl(o.modulesJsonl));
   adoptPlanDir(dir);
 

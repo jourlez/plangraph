@@ -6,17 +6,24 @@ import type { EnvRule } from './azure/env.ts';
 import type { IdentityConfig, IdentityOverrides } from '../insight/identity.ts';
 import type { EntraTenant } from './entra/index.ts';
 import { DEFAULT_CAPS } from './ado/index.ts';
+import { parseSite } from './sharepoint/site.ts';
 import type { Caps } from './ado/index.ts';
 
-export const SOURCE_IDS = ['jira', 'git', 'docs', 'ado', 'azure', 'entra'] as const;
+export const SOURCE_IDS = ['jira', 'git', 'docs', 'openapi', 'catalog', 'symbols', 'confluence', 'sharepoint', 'ado', 'azure', 'entra'] as const;
 
-interface JiraSettings { siteUrl?: string; projects?: string[]; remoteLinks?: boolean; reconcile?: boolean; overlapMinutes?: number }
+interface JiraSettings { siteUrl?: string; projects?: string[]; jql?: string; remoteLinks?: boolean; reconcile?: boolean; overlapMinutes?: number }
 interface GitSettings { roots?: string[]; stats?: 'lines' | 'files' | 'none'; projects?: string[]; tracker?: string }
-interface DocsSettings { roots?: string[]; maxDocs?: number; maxTextBytes?: number; textKinds?: string[]; lastModified?: boolean }
+interface DocsSettings { roots?: string[]; files?: string[]; maxDocs?: number; maxTextBytes?: number; textKinds?: string[]; lastModified?: boolean }
+// Settings of the sources, one parser each (parseCatalog etc.).
+interface CatalogSettings { files?: string[]; roots?: string[]; sbom?: string[]; edgeFiles?: string[] }
+interface ConfluenceSettings { spaces: string[]; maxPages?: number; bodyFormat?: 'storage' | 'atlas_doc_format'; maxTextBytes?: number; labels?: boolean; overlapMinutes?: number; reconcileDays?: number }
+interface SharepointSettings { tenant: string; sites: string[]; maxFiles?: number; maxTextBytes?: number }
+interface SymbolsSettings { indexes: string[]; roots?: string[]; maxSymbols?: number; members?: boolean }
+interface OpenapiSettings { specs: string[]; roots?: string[]; scanClients?: boolean; maxScanFiles?: number }
 interface AdoSettings { org: string; projects?: string[]; branchStats?: boolean; definitions?: boolean; caps?: Partial<Caps>; keys?: { pattern?: string; tracker?: string; ignore?: string[] } }
 interface AzureSettings { subscriptions: string[]; envRules?: EnvRule[]; concurrency?: number }
 interface EntraSettings { tenants: EntraTenant[] }
-export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; ado?: AdoSettings; azure?: AzureSettings; entra?: EntraSettings }
+export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; openapi?: OpenapiSettings; catalog?: CatalogSettings; symbols?: SymbolsSettings; confluence?: ConfluenceSettings; sharepoint?: SharepointSettings; ado?: AdoSettings; azure?: AzureSettings; entra?: EntraSettings }
 export interface IdentityPolicy { storeIdentifiers: boolean; config: IdentityConfig; overrides: IdentityOverrides }
 export interface ParsedSources { sources: SourcesSettings; identity: IdentityPolicy; problems: string[] }
 
@@ -82,7 +89,7 @@ const roots = (r: Reader, v: unknown, path: string): string[] | undefined => r.l
 const names = (r: Reader, v: unknown, path: string, ok: (s: string) => boolean, what: string): string[] | undefined => r.list(v, path, (x, at) => r.str(x, at, ok, what));
 
 function parseJira(r: Reader, v: unknown): JiraSettings | undefined {
-  const o = r.obj(v, 'sources.jira', ['site_url', 'projects', 'remote_links', 'reconcile', 'overlap_minutes']);
+  const o = r.obj(v, 'sources.jira', ['site_url', 'projects', 'jql', 'remote_links', 'reconcile', 'overlap_minutes']);
   if (o === undefined) return undefined;
   const out: JiraSettings = {};
   if (o.site_url !== undefined) {
@@ -92,6 +99,7 @@ function parseJira(r: Reader, v: unknown): JiraSettings | undefined {
   set(out, 'projects', names(r, o.projects, 'sources.jira.projects', (s) => JIRA_KEY.test(s), 'must be a Jira project key such as ACME'));
   set(out, 'remoteLinks', r.bool(o.remote_links, 'sources.jira.remote_links'));
   set(out, 'reconcile', r.bool(o.reconcile, 'sources.jira.reconcile'));
+  if (o.jql !== undefined) set(out, 'jql', r.str(o.jql, 'sources.jira.jql', (q) => q.trim().length > 0 && q.length <= 1000 && !/[\x00-\x1f]/.test(q) && !/\border\s+by\b/i.test(q), 'must be a JQL condition without ORDER BY (at most 1000 characters)'));
   set(out, 'overlapMinutes', r.int(o.overlap_minutes, 'sources.jira.overlap_minutes', 0, 1440));
   return out;
 }
@@ -107,11 +115,75 @@ function parseGit(r: Reader, v: unknown): GitSettings | undefined {
   return out;
 }
 
+function parseConfluence(r: Reader, v: unknown): ConfluenceSettings | undefined {
+  const o = r.obj(v, 'sources.confluence', ['spaces', 'max_pages', 'body_format', 'max_text_bytes', 'labels', 'overlap_minutes', 'reconcile_days']);
+  if (o === undefined) return undefined;
+  const spaces = names(r, o.spaces, 'sources.confluence.spaces', (s) => /^[A-Za-z0-9~._-]{1,255}$/.test(s), 'must be a Confluence space key such as ENG');
+  if (spaces === undefined || spaces.length === 0) { if (spaces?.length === 0 || o.spaces === undefined) r.bad('sources.confluence.spaces', 'is required: a list of Confluence space keys (at most 100)'); return undefined; }
+  if (spaces.length > 100) { r.bad('sources.confluence.spaces', 'has more than 100 entries'); return undefined; }
+  const out: ConfluenceSettings = { spaces };
+  set(out, 'maxPages', r.int(o.max_pages, 'sources.confluence.max_pages', 1, 1000000));
+  set(out, 'bodyFormat', r.oneOf(o.body_format, 'sources.confluence.body_format', ['storage', 'atlas_doc_format'] as const));
+  set(out, 'maxTextBytes', r.int(o.max_text_bytes, 'sources.confluence.max_text_bytes', 1024, 4 * 1024 * 1024));
+  set(out, 'labels', r.bool(o.labels, 'sources.confluence.labels'));
+  set(out, 'overlapMinutes', r.int(o.overlap_minutes, 'sources.confluence.overlap_minutes', 0, 1440));
+  set(out, 'reconcileDays', r.int(o.reconcile_days, 'sources.confluence.reconcile_days', 0, 365));
+  return out;
+}
+function parseSharepoint(r: Reader, v: unknown): SharepointSettings | undefined {
+  const o = r.obj(v, 'sources.sharepoint', ['tenant', 'sites', 'caps']);
+  if (o === undefined) return undefined;
+  const tenant = r.str(o.tenant, 'sources.sharepoint.tenant', (s) => GUID.test(s), 'is required: the tenant (directory) id, a GUID');
+  const sites = names(r, o.sites, 'sources.sharepoint.sites', (s) => parseSite(s) !== null, 'must be a SharePoint site address such as https://acme.sharepoint.com/sites/engineering');
+  if (sites === undefined || sites.length === 0) { if (o.sites === undefined || (Array.isArray(o.sites) && o.sites.length === 0)) r.bad('sources.sharepoint.sites', 'is required: a list of site addresses'); return undefined; }
+  if (tenant === undefined) return undefined;
+  if (new Set(sites).size !== sites.length) r.bad('sources.sharepoint.sites', 'names a site twice');
+  const out: SharepointSettings = { tenant: tenant.toLowerCase(), sites };
+  const c = r.obj(o.caps, 'sources.sharepoint.caps', ['max_files', 'max_text_bytes']);
+  if (c !== undefined) { set(out, 'maxFiles', r.int(c.max_files, 'sources.sharepoint.caps.max_files', 1, 1_000_000)); set(out, 'maxTextBytes', r.int(c.max_text_bytes, 'sources.sharepoint.caps.max_text_bytes', 1024, 2_000_000)); }
+  return out;
+}
+
+function parseSymbols(r: Reader, v: unknown): SymbolsSettings | undefined {
+  const o = r.obj(v, 'sources.symbols', ['indexes', 'roots', 'max_symbols', 'members']);
+  if (o === undefined) return undefined;
+  const indexes = r.list(o.indexes, 'sources.symbols.indexes', (x, at) => r.str(x, at, (f) => f.length > 0 && f.length <= 500 && !f.includes('\0'), 'must be a path to a SCIP index file (at most 500 characters)'), 100);
+  if (indexes === undefined || indexes.length === 0) { if (o.indexes === undefined || (Array.isArray(o.indexes) && o.indexes.length === 0)) r.bad('sources.symbols.indexes', 'is required: a list of SCIP index file paths'); return undefined; }
+  const out: SymbolsSettings = { indexes };
+  set(out, 'roots', roots(r, o.roots, 'sources.symbols.roots'));
+  set(out, 'maxSymbols', r.int(o.max_symbols, 'sources.symbols.max_symbols', 1, 2_000_000));
+  set(out, 'members', r.bool(o.members, 'sources.symbols.members'));
+  return out;
+}
+
+function parseCatalog(r: Reader, v: unknown): CatalogSettings | undefined {
+  const o = r.obj(v, 'sources.catalog', ['files', 'roots', 'sbom', 'edge_files']);
+  if (o === undefined) return undefined;
+  const out: CatalogSettings = {}, paths = (x: unknown, key: string, what: string): string[] | undefined => r.list(x, `sources.catalog.${key}`, (p, at) => r.str(p, at, (f) => f.length > 0 && f.length <= 500 && !CONTROL.test(f), `must be ${what} (at most 500 characters)`));
+  set(out, 'files', paths(o.files, 'files', 'a path to a catalog-info.yaml file'));
+  set(out, 'roots', roots(r, o.roots, 'sources.catalog.roots'));
+  set(out, 'sbom', paths(o.sbom, 'sbom', 'a path to a CycloneDX JSON file'));
+  set(out, 'edgeFiles', paths(o.edge_files, 'edge_files', 'a path to an edge file (JSON Lines)'));
+  return out;
+}
+
+function parseOpenapi(r: Reader, v: unknown): OpenapiSettings | undefined {
+  const o = r.obj(v, 'sources.openapi', ['specs', 'roots', 'scan_clients', 'max_scan_files']);
+  if (o === undefined) return undefined;
+  const specs = r.list(o.specs, 'sources.openapi.specs', (x, at) => r.str(x, at, (f) => f.length > 0 && f.length <= 500 && !f.includes('\0'), 'must be a path to an OpenAPI or AsyncAPI JSON document, a .proto file or a GraphQL schema (at most 500 characters)'));
+  const out: OpenapiSettings = { specs: specs ?? [] };
+  set(out, 'roots', roots(r, o.roots, 'sources.openapi.roots'));
+  set(out, 'scanClients', r.bool(o.scan_clients, 'sources.openapi.scan_clients'));
+  set(out, 'maxScanFiles', r.int(o.max_scan_files, 'sources.openapi.max_scan_files', 1, 100000));
+  return out;
+}
+
 function parseDocs(r: Reader, v: unknown): DocsSettings | undefined {
-  const o = r.obj(v, 'sources.docs', ['roots', 'max_docs', 'max_text_bytes', 'text_kinds', 'last_modified']);
+  const o = r.obj(v, 'sources.docs', ['roots', 'files', 'max_docs', 'max_text_bytes', 'text_kinds', 'last_modified']);
   if (o === undefined) return undefined;
   const out: DocsSettings = {};
   set(out, 'roots', roots(r, o.roots, 'sources.docs.roots'));
+  set(out, 'files', r.list(o.files, 'sources.docs.files', (x, at) => r.str(x, at, (f) => f.length > 0 && f.length <= 500 && !f.includes('\0'), 'must be a file path (at most 500 characters)')));
   set(out, 'maxDocs', r.int(o.max_docs, 'sources.docs.max_docs', 1, 100000));
   set(out, 'maxTextBytes', r.int(o.max_text_bytes, 'sources.docs.max_text_bytes', 1024, 4 * 1024 * 1024));
   set(out, 'textKinds', names(r, o.text_kinds, 'sources.docs.text_kinds', (s) => DOC_KINDS.includes(s), `must be one of ${DOC_KINDS.join(', ')}`));
@@ -227,6 +299,11 @@ export function parseSourcesConfig(config: unknown): ParsedSources {
     set(sources, 'jira', parseJira(r, s.jira));
     set(sources, 'git', parseGit(r, s.git));
     set(sources, 'docs', parseDocs(r, s.docs));
+    set(sources, 'openapi', parseOpenapi(r, s.openapi));
+    set(sources, 'catalog', parseCatalog(r, s.catalog));
+    set(sources, 'symbols', parseSymbols(r, s.symbols));
+    set(sources, 'confluence', parseConfluence(r, s.confluence));
+    set(sources, 'sharepoint', parseSharepoint(r, s.sharepoint));
     set(sources, 'ado', parseAdo(r, s.ado));
     set(sources, 'azure', parseAzure(r, s.azure));
     set(sources, 'entra', parseEntra(r, s.entra));

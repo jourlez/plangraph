@@ -12,10 +12,16 @@ import { DEFAULT_KEYS, adoSource } from './ado/index.ts';
 import type { AdoRun, KeyRules } from './ado/index.ts';
 import { azureSource } from './azure/index.ts';
 import { entraSource } from './entra/source.ts';
+import { sharepointSource } from './sharepoint/source.ts';
+import type { SharepointRun } from './sharepoint/source.ts';
 import { createGitSource } from './git/source.ts';
 import type { GitExec, GitSource, GitSourceOptions } from './git/index.ts';
 import { discoverClones } from './git/access.ts';
+import { createOpenapiSource } from './openapi/source.ts';
+import { createCatalogSource } from './catalog/source.ts';
 import { createDocsSource } from './docs/source.ts';
+import { createConfluenceSource } from './confluence/index.ts';
+import { createSymbolsSource } from './symbols/source.ts';
 import { createJiraSource } from './jira/index.ts';
 import type { Prepared, Skipped, Step } from './run.ts';
 import type { SourcesSettings } from './config.ts';
@@ -51,7 +57,7 @@ export interface BuildInput {
 const unconfigured = (what: string): Skipped => ({ skipped: `not configured: add ${what} to config.json`, kind: 'unconfigured' });
 const connectLine = (target: string): string => {
   const i = target.indexOf(':'), sys = target.slice(0, i), name = target.slice(i + 1);
-  return sys === 'ado' ? `plangraph setup connect ado --org ${name}` : sys === 'azure' ? `plangraph setup connect azure --subscription ${name}` : `plangraph setup connect entra --tenant ${name}`;
+  return sys === 'ado' ? `plangraph setup connect ado --org ${name}` : sys === 'azure' ? `plangraph setup connect azure --subscription ${name}` : `plangraph setup connect ${sys === 'sharepoint' ? 'sharepoint' : 'entra'} --tenant ${name}`;
 };
 const lowerWin = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p);
 export const inside = (child: string, parent: string): boolean => { const c = lowerWin(path.resolve(child)), p = lowerWin(path.resolve(parent)); return c === p || c.startsWith(p.endsWith(path.sep) ? p : p + path.sep); };
@@ -96,7 +102,7 @@ export function buildSteps(i: BuildInput): Step[] {
       const mark = (unit: string): string => `jira:${conn.tenant}:${unit}`;
       const source = createJiraSource({
         client: conn.client, siteUrl, tenant: conn.tenant,
-        ...(s.jira.projects !== undefined ? { projects: s.jira.projects } : {}), ...(s.jira.remoteLinks !== undefined ? { remoteLinks: s.jira.remoteLinks } : {}), ...(s.jira.reconcile !== undefined ? { reconcile: s.jira.reconcile } : {}), ...(s.jira.overlapMinutes !== undefined ? { overlapMinutes: s.jira.overlapMinutes } : {}),
+        ...(s.jira.projects !== undefined ? { projects: s.jira.projects } : {}), ...(s.jira.jql !== undefined ? { jql: s.jira.jql } : {}), ...(s.jira.remoteLinks !== undefined ? { remoteLinks: s.jira.remoteLinks } : {}), ...(s.jira.reconcile !== undefined ? { reconcile: s.jira.reconcile } : {}), ...(s.jira.overlapMinutes !== undefined ? { overlapMinutes: s.jira.overlapMinutes } : {}),
         since: (unit) => marks.peek(mark(unit)), // the catalog unit is never asked: the adapter reads it whole and its watermark is never stored
       });
       return {
@@ -119,6 +125,76 @@ export function buildSteps(i: BuildInput): Step[] {
     },
   };
 
+  const openapi: Step = {
+    id: 'openapi',
+    async prepare(): Promise<Prepared | Skipped> {
+      const c = s.openapi;
+      if (c === undefined) return unconfigured('sources.openapi');
+      const source = createOpenapiSource({
+        roots: roots(c?.roots ?? s.git?.roots), discover, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
+        specs: (c?.specs ?? []).map((f) => path.resolve(i.workspaceRoot, f)),
+        ...(c?.scanClients !== undefined ? { scanClients: c.scanClients } : {}), ...(c?.maxScanFiles !== undefined ? { maxScanFiles: c.maxScanFiles } : {}),
+      });
+      return { id: 'openapi', source, isDelta: () => false };
+    },
+  };
+
+  // Steps of the sources still to be written: not configured until their owner replaces the body (see docs/research/2026-12-16-enterprise-roadmap.md).
+  // Confluence Cloud: the same Atlassian site, trust decision and credentials as Jira (deps.jira()); a site that is not trusted is a refusal that names the `plangraph setup connect jira ...` line.
+  const confluence: Step = {
+    id: 'confluence',
+    async prepare(): Promise<Prepared | Skipped> {
+      const c = s.confluence;
+      if (c === undefined) return unconfigured('sources.confluence');
+      let conn: JiraConnection;
+      try { conn = await deps.jira(); } catch (e) {
+        if (!(e instanceof JiraError)) throw e;
+        return e.code === 'not_trusted' ? { skipped: 'the Atlassian site is not trusted on this machine', kind: 'refused', lines: [oneLine(e.message, 600)] } : { skipped: oneLine(e.message, 300), kind: 'unavailable', lines: ['plangraph setup doctor'] };
+      }
+      const siteUrl = conn.siteUrl ?? s.jira?.siteUrl;
+      const mark = (unit: string): string => `confluence:${conn.tenant}:${unit}`, keysMark = (unit: string): string => `${mark(unit)}:keys`;
+      const dueMs = (c.reconcileDays ?? 7) * 86400000;
+      const source = createConfluenceSource({
+        client: conn.client, tenant: conn.tenant, spaces: c.spaces, ...(siteUrl !== undefined ? { siteUrl } : {}),
+        ...(c.maxPages !== undefined ? { maxPages: c.maxPages } : {}), ...(c.bodyFormat !== undefined ? { bodyFormat: c.bodyFormat } : {}), ...(c.maxTextBytes !== undefined ? { maxTextBytes: c.maxTextBytes } : {}),
+        ...(c.labels !== undefined ? { labels: c.labels } : {}), ...(c.overlapMinutes !== undefined ? { overlapMinutes: c.overlapMinutes } : {}),
+        ...(keys !== undefined ? { projects: keys } : {}), ...(s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}),
+        since: (unit) => marks.peek(mark(unit)),
+        reconcile: (unit) => { const t = Date.parse(marks.peek(keysMark(unit)) ?? ''); return !Number.isFinite(t) || Date.now() - t >= dueMs; }, // the periodic key pass that finds deleted and moved pages
+      });
+      return {
+        id: 'confluence', source,
+        isDelta: (unit) => marks.peek(mark(unit.id)) !== undefined,
+        after: (unit) => { const w = source.watermark(unit.id), k = source.keyPassAt(unit.id); if (w !== undefined) marks.set(mark(unit.id), w); if (k !== undefined) marks.set(keysMark(unit.id), k); },
+      };
+    },
+  };
+
+  const symbols: Step = {
+    id: 'symbols',
+    async prepare(): Promise<Prepared | Skipped> {
+      const c = s.symbols;
+      if (c === undefined) return unconfigured('sources.symbols');
+      const source = createSymbolsSource({
+        roots: roots(c.roots ?? s.git?.roots), discover, watermarks: marks, full, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
+        indexes: c.indexes.map((f) => path.resolve(i.workspaceRoot, f)),
+        ...(c.maxSymbols !== undefined ? { maxSymbols: c.maxSymbols } : {}), ...(c.members !== undefined ? { members: c.members } : {}),
+      });
+      return { id: 'symbols', source, isDelta: (unit) => !full && source.unchanged(unit.id) };
+    },
+  };
+
+  const catalog: Step = {
+    id: 'catalog',
+    async prepare(): Promise<Prepared | Skipped> {
+      const c = s.catalog;
+      if (c === undefined) return unconfigured('sources.catalog');
+      const abs = (list: readonly string[] | undefined): string[] => (list ?? []).map((f) => path.resolve(i.workspaceRoot, f));
+      const source = createCatalogSource({ roots: roots(c.roots ?? s.git?.roots), discover, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}), files: abs(c.files), sbom: abs(c.sbom), edgeFiles: abs(c.edgeFiles) });
+      return { id: 'catalog', source, isDelta: () => false };
+    },
+  };
+
   const docs: Step = {
     id: 'docs',
     async prepare(): Promise<Prepared | Skipped> {
@@ -127,6 +203,7 @@ export function buildSteps(i: BuildInput): Step[] {
         roots: roots(d?.roots ?? s.git?.roots), discover, watermarks: marks, full, ...(deps.gitExec !== undefined ? { exec: deps.gitExec } : {}),
         ...(keys !== undefined ? { projects: keys } : {}), ...(s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}),
         ...(d?.maxDocs !== undefined ? { maxDocs: d.maxDocs } : {}), ...(d?.maxTextBytes !== undefined ? { maxTextBytes: d.maxTextBytes } : {}), ...(d?.textKinds !== undefined ? { textKinds: d.textKinds as never } : {}), ...(d?.lastModified !== undefined ? { lastModified: d.lastModified } : {}),
+        ...(d?.files?.length ? { files: d.files.map((f) => path.resolve(i.workspaceRoot, f)) } : {}),
       });
       return { id: 'docs', source, isDelta: (unit) => !full && marks.hit(`docs:${unit.id}`) };
     },
@@ -185,5 +262,25 @@ export function buildSteps(i: BuildInput): Step[] {
     },
   };
 
-  return [jira, git, docs, ado, azure, entra];
+  const sharepoint: Step = {
+    id: 'sharepoint',
+    async prepare(): Promise<Prepared | Skipped> {
+      const p = s.sharepoint;
+      if (p === undefined) return unconfigured('sources.sharepoint');
+      const target = `sharepoint:${p.tenant}`, t = trusted(deps, [target]), proof = t.proofs.get(target);
+      if (proof === undefined) return { skipped: `the tenant ${oneLine(p.tenant, 60)} is not trusted for SharePoint on this machine`, kind: 'refused', lines: [connectLine(target)] };
+      const source = sharepointSource({
+        tenant: p.tenant, sites: p.sites, client: deps.az(proof), full, watermark: (key) => marks.peek(key),
+        ...(p.maxFiles !== undefined ? { maxFiles: p.maxFiles } : {}), ...(p.maxTextBytes !== undefined ? { maxTextBytes: p.maxTextBytes } : {}),
+        ...(s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}), ...(keys !== undefined ? { projects: keys } : {}),
+      });
+      return {
+        id: 'sharepoint', source,
+        isDelta: (_unit, run) => (run as SharepointRun | null)?.mode === 'delta',
+        after: (_unit, run) => { for (const [k, v] of Object.entries((run as SharepointRun).watermarks)) marks.set(k, v); },
+      };
+    },
+  };
+
+  return [jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, azure, entra];
 }

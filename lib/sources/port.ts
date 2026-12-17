@@ -11,6 +11,9 @@ export interface HistoryRowDraft {
   [field: string]: unknown;
 }
 
+/** Only the rows a source wrote itself: the `src.system` of the stored row, and when given its `src.native_id`. Two sources that write the same kind use it so that one never marks the other's rows gone. */
+export interface Lane { system: string; native_id?: string }
+
 export interface PutResult { added: number; changed: number; same: number }
 
 /** Where rows go. `complete` is true when the batch is every row of the unit, so rows of the unit that are not in it may be marked gone. */
@@ -18,7 +21,7 @@ export interface HistorySink {
   put(kind: string, rows: readonly HistoryRowDraft[], opts: { seen: string; source: string; unit: string; complete: boolean }): Promise<PutResult>;
   markGone(kind: string, ids: readonly string[], at: string): Promise<number>;
   /** The ids of this kind already stored whose id starts with `prefix` (for example `jira:ST-`), so an adapter can find what the source no longer returns. */
-  existingIds(kind: string, prefix: string): Promise<string[]>;
+  existingIds(kind: string, prefix: string, lane?: Lane): Promise<string[]>;
 }
 
 /** An open item an adapter found (an unreadable account, a truncated list, an unverified link). The caller merges it with lib/insight/openitems. */

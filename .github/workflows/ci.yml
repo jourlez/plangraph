@@ -403,3 +403,5 @@ jobs:
           (cd "$RUNNER_TEMP" && sha256sum plangraph-dry.tar.gz > plangraph-dry.tar.gz.sha256 && sha256sum -c plangraph-dry.tar.gz.sha256)
       - name: package contents
         run: node scripts/check-package.ts
+      - name: CycloneDX SBOM generates (nothing is published)
+        run: node scripts/sbom.ts --out "$RUNNER_TEMP/plangraph-sbom.cdx.json"

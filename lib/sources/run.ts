@@ -4,6 +4,7 @@
 // A unit that throws or reports errors never stops the others; its errors go into the source run, and nothing it did not read completely is marked gone (the adapters' own rule).
 import { KIND_NAMES, readHistory } from '../history/index.ts';
 import type { HistoryCtx, Row } from '../history/index.ts';
+import { historyLookup } from '../history/lookup.ts';
 import { validateRow } from '../history/validate.ts';
 import { buildCoverage, renderCoverageMarkdown } from '../insight/coverage.ts';
 import type { CountRow } from '../insight/coverage.ts';
@@ -80,7 +81,7 @@ const same = (n: Aggregate['written']): boolean => n.added === 0 && n.changed ==
 function countingSink(inner: HistorySink, gone: Map<string, number>, unit: string): HistorySink {
   return {
     put: (kind, rows, o) => inner.put(kind, rows, o),
-    existingIds: (kind, prefix) => inner.existingIds(kind, prefix),
+    existingIds: (kind, prefix, lane) => inner.existingIds(kind, prefix, lane),
     async markGone(kind, ids, at) { const n = await inner.markGone(kind, ids, at); gone.set(unit, (gone.get(unit) ?? 0) + n); return n; },
   };
 }
@@ -180,20 +181,11 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
   const oi = await replace.put('open_item', itemRows, { seen: at, source: 'plangraph', unit: 'open-items', complete: false });
   if (oi.added + oi.changed > 0) dataChanged = true;
 
-  // ---- coverage
+  // ---- coverage (the live rows per kind and source: counted from the index for the shards it holds unchanged, streamed for the others; the open items and the run log are
+  // small kinds, one shard each or one per source and year, read whole)
   const runs = (readHistory(ctx, 'source_run') as Row[]).map(sourceRunInput).filter((r): r is NonNullable<typeof r> => r !== null);
-  const counts: CountRow[] = [];
-  for (const kind of KIND_NAMES) {
-    const by = new Map<string, { count: number; seen: string }>();
-    for (const r of readHistory(ctx, kind) as Row[]) {
-      if (r.gone !== undefined && r.gone !== null) continue;
-      const system = (r.src as { system: string }).system; // the history reader refuses a row without one
-      const e = by.get(system) ?? { count: 0, seen: '' };
-      e.count++; if (typeof r.seen === 'string' && r.seen > e.seen) e.seen = r.seen;
-      by.set(system, e);
-    }
-    for (const [source, e] of by) counts.push({ kind, source, count: e.count, as_of: e.seen.slice(0, 10) });
-  }
+  const counts: CountRow[] = [], lookup = historyLookup(ctx);
+  for (const kind of KIND_NAMES) for (const [source, e] of lookup.liveBySystem(kind)) counts.push({ kind, source, count: e.count, as_of: e.seen.slice(0, 10) });
   const model = buildCoverage(runs, counts, mergedItems);
   result.coverage = input.writeCoverage(renderCoverageMarkdown(model));
   result.unchanged = !dataChanged;

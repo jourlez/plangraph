@@ -9,7 +9,7 @@ The one command that runs the six source adapters (`docs/sources/JIRA.md`, `GIT.
 
 | Option | Meaning |
 |---|---|
-| `SRC` | one source, or `all` (in the order jira, git, docs, ado, azure, entra: git and docs come first so Azure DevOps, Azure and Entra can tie their rows to repositories already there) |
+| `SRC` | one source, or `all` (in the order jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, azure, entra: git and docs come first so Azure DevOps, Azure and Entra can tie their rows to repositories already there) |
 | `--unit ID` | load only the unit with this id (`catalog`, `project:ACME`, a repository id, `prs:project/repo`, a subscription or tenant GUID). A unit that no source has is exit 2 and writes nothing |
 | `--full` | ignore the watermarks: read everything and store the new watermarks |
 | `--dry-run` | list the units each source would load and write nothing, not even the cache. Planning reads the source's catalogue (the project list, the repositories), never a row of data |

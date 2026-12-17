@@ -309,7 +309,7 @@ async function refreshDocs(ctx: Ctx): Promise<void> {
   } catch { /* the fetch itself succeeded; a document that cannot be rebuilt stays as it was */ }
 }
 
-/** Today's scope snapshot (cache/scope.jsonl): the plan's tasks with the effective status of the plan and the tracker cache. Only after a Jira fetch that failed nowhere and left a cache; it never fails the fetch. */
+/** Today's scope snapshot (runs/scope/, committed): the plan's tasks with the effective status of the plan and the tracker cache. Only after a Jira fetch that failed nowhere and left a cache; it never fails the fetch. */
 function writeScopeSnapshot(ctx: Ctx): void {
   try {
     const jiraCfg = (ctx.config() as { jira?: unknown }).jira, tenant = isObj(jiraCfg) && typeof jiraCfg.tenant === 'string' && sysOk(`jira:${jiraCfg.tenant}`) ? jiraCfg.tenant : '';
@@ -319,7 +319,7 @@ function writeScopeSnapshot(ctx: Ctx): void {
       .filter((t) => !(t.key.startsWith('sp:') && !t.key.includes('/')))
       .map((t) => ({ sp: t.sp, done: closed.has(effectiveStatus(plan.get(t.key), tracker.get(t.key)).status) || (t.key.startsWith('sp:') && t.impl_status === 'done') }));
     const rows = upsertScope(readScope(ctx.dir), snapshotRow(isoDay(ctx.now()), `jira:${tenant}`, tasks));
-    precheckTargets(ctx, [path.join(ctx.dir, 'cache', 'scope.jsonl')]);
+    precheckTargets(ctx, [path.join(ctx.dir, 'runs', 'scope')]);
     writeScope(ctx.dir, ctx.root, rows);
   } catch { /* a snapshot that cannot be written leaves the history as it was */ }
 }

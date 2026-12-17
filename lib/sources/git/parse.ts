@@ -7,6 +7,19 @@ export interface RawCommit {
   at: number; ct: number; body: string;
   /** numstat totals; absent for a merge (git lists no files for it) and when statistics were not requested */
   files?: number; insertions?: number; deletions?: number;
+  /** the paths the commit changed (the new name of a rename), at most MAX_PATHS of them, each at most MAX_PATH_CHARS; absent for a merge and when file lists were not requested */
+  paths?: string[];
+}
+export const MAX_PATHS = 200;
+const MAX_PATH_CHARS = 300;
+/** One path from a numstat or name-only line: a rename (`dir/{old => new}/f`, `old => new`) gives the new name; control characters and over-long paths are dropped. */
+export function cleanPath(raw: string): string | null {
+  let p = raw.trim();
+  const brace = /^(.*)\{[^{}]* => ([^{}]*)\}(.*)$/.exec(p);
+  if (brace) p = `${brace[1]}${brace[2]}${brace[3]}`.replace(/\/\//g, '/');
+  else if (p.includes(' => ')) p = p.slice(p.indexOf(' => ') + 4);
+  if (p === '' || p.length > MAX_PATH_CHARS || /[\x00-\x1f\x7f]/.test(p)) return null;
+  return p;
 }
 
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
@@ -17,7 +30,7 @@ export const LOG_FORMAT = '%x01%H%x1f%P%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%at%x1f%c
 /** The lighter format used to aggregate a repository without reading messages and files. */
 export const AGG_FORMAT = '%x01%H%x1f%an%x1f%ae%x1f%at';
 
-const NUMSTAT = /^(\d+|-)\t(\d+|-)\t/;
+const NUMSTAT = /^(\d+|-)\t(\d+|-)\t(.*)$/;
 const sec = (s: string): number => { const n = Number(s); return Number.isSafeInteger(n) && n >= 0 && n < 1e11 ? n : 0; };
 
 /** How much of each commit's change the log carries: `lines` (`--numstat`: files, insertions, deletions; the slow one, it diffs every file), `files` (`--name-only`: the number of files only, a tree comparison), `none`. */
@@ -36,16 +49,22 @@ export function* parseLog(text: string, mode: StatsMode): Generator<RawCommit> {
     const c: RawCommit = { sha: f[0] as string, parents, authorName: f[2] as string, authorEmail: f[3] as string, committerName: f[4] as string, committerEmail: f[5] as string, at: sec(f[6] as string), ct: sec(f[7] as string), body };
     if (mode === 'lines' && parents.length < 2) {
       let files = 0, ins = 0, del = 0;
+      const paths: string[] = [];
       for (const line of rec.slice(end + 1).split('\n')) {
         const m = NUMSTAT.exec(line);
         if (!m) continue;
         files++;
+        const cp = cleanPath(m[3] as string);
+        if (cp !== null && paths.length < MAX_PATHS) paths.push(cp);
         if (m[1] !== '-') ins += Number(m[1]);
         if (m[2] !== '-') del += Number(m[2]);
       }
-      c.files = files; c.insertions = ins; c.deletions = del;
+      c.files = files; c.insertions = ins; c.deletions = del; if (paths.length) c.paths = paths;
     } else if (mode === 'files' && parents.length < 2) {
-      c.files = rec.slice(end + 1).split('\n').filter((l) => l.trim() !== '').length;
+      const lines = rec.slice(end + 1).split('\n').filter((l) => l.trim() !== '');
+      c.files = lines.length;
+      const paths = lines.map(cleanPath).filter((x): x is string => x !== null).slice(0, MAX_PATHS);
+      if (paths.length) c.paths = paths;
     }
     yield c;
   }

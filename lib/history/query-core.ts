@@ -51,7 +51,7 @@ export type Part = { col: string } | { field: string };
 const LABEL: Readonly<Record<string, Part>> = {
   work_item: { col: 'summary' }, sprint: { col: 'name' }, board: { col: 'name' }, release: { col: 'name' }, person: { col: 'display_name' }, repo: { col: 'name' }, commit_ref: { field: 'subject' },
   pull_request: { field: 'title' }, pipeline: { col: 'name' }, package: { col: 'name' }, resource: { col: 'name' }, account: { col: 'name' }, doc: { col: 'path' }, decision: { field: 'text' },
-  directory: { col: 'name' }, app_registration: { col: 'display_name' }, user_flow: { col: 'name' }, access_policy: { col: 'name' }, project: { col: 'name' }, workflow: { col: 'name' }, field: { col: 'name' },
+  directory: { col: 'name' }, app_registration: { col: 'display_name' }, user_flow: { col: 'name' }, access_policy: { col: 'name' }, project: { col: 'name' }, workflow: { col: 'name' }, api_operation: { col: 'path' }, symbol: { col: 'name' }, field: { col: 'name' },
 };
 /** One short state word per kind where the kind has one (a ticket's status, a pull request's state, a repo's live or retired). */
 const STATE: Readonly<Record<string, Part>> = {

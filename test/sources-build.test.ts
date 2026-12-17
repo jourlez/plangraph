@@ -40,10 +40,10 @@ function rig(settings: SourcesSettings, over: Partial<BuildInput> = {}, deps: Pa
 const ready = async (s: Step | undefined): Promise<Prepared> => { const p = await (s as Step).prepare(); assert.ok(!('skipped' in p), JSON.stringify(p)); return p as Prepared; };
 const skipped = async (s: Step | undefined): Promise<Skipped> => { const p = await (s as Step).prepare(); assert.ok('skipped' in p, 'expected a skipped source'); return p as Skipped; };
 
-test('the six steps come in the documented order; a source with nothing configured says what to add', async () => {
+test('the eleven steps come in the documented order; a source with nothing configured says what to add', async () => {
   const r = rig({});
-  assert.deepEqual(Object.keys(r.steps), ['jira', 'git', 'docs', 'ado', 'azure', 'entra']);
-  for (const id of ['jira', 'ado', 'azure', 'entra']) assert.deepEqual(await skipped(r.steps[id]), { skipped: `not configured: add sources.${id} to config.json`, kind: 'unconfigured' });
+  assert.deepEqual(Object.keys(r.steps), ['jira', 'git', 'docs', 'openapi', 'catalog', 'symbols', 'confluence', 'sharepoint', 'ado', 'azure', 'entra']);
+  for (const id of ['jira', 'openapi', 'catalog', 'symbols', 'confluence', 'sharepoint', 'ado', 'azure', 'entra']) assert.deepEqual(await skipped(r.steps[id]), { skipped: `not configured: add sources.${id} to config.json`, kind: 'unconfigured' });
   assert.deepEqual(r.asked, [], 'nothing configured: no trust was asked');
 });
 

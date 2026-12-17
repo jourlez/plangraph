@@ -21,6 +21,8 @@ export interface JiraSourceOptions {
   tenant: string;
   /** Only these project keys are planned; absent means every project the account can read. */
   projects?: readonly string[];
+  /** A JQL condition added to every issue search of a project, as `project = "KEY" AND (jql)`: for a project shared by several customers or teams (`cf[10045] = "Acme"`). No ORDER BY. */
+  jql?: string;
   /** Delta mode: only issues with `updated` at or after this watermark (ISO time) are read; absent means a full load. A function is asked per unit id. */
   since?: string | ((unitId: string) => string | undefined);
   /** Minutes subtracted from the watermark (Jira's JQL time has minute precision). Default 10. */
@@ -200,7 +202,8 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
       }
 
       // the issues
-      let where = `project = "${key}"`;
+      const scope = opts.jql ? `project = "${key}" AND (${opts.jql})` : `project = "${key}"`;
+      let where = scope;
       if (since) where += ` AND updated >= "${jqlTime(since, (await client.verify()).timeZone, opts.overlapMinutes ?? 10)}"`;
       let expected: number | undefined;
       try { expected = (await client.count(where)) ?? undefined; } catch (e) { if (FATAL.has(code(e))) throw e; }
@@ -246,7 +249,7 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
         let live = returned;
         if (delta) {
           live = new Set<string>();
-          const ok = await searchAll(`project = "${key}"`, { fields: ['summary'] }, async (page) => { for (const i of page) { const k = str(i.key); if (k) live.add(k); } }, run.errors);
+          const ok = await searchAll(scope, { fields: ['summary'] }, async (page) => { for (const i of page) { const k = str(i.key); if (k) live.add(k); } }, run.errors);
           if (!ok) live = new Set(); // an incomplete key pass proves nothing
         }
         if (live.size > 0 || !delta) await reconcile(key, live, sink, seenAt, run, env, put);
@@ -270,6 +273,7 @@ export function createJiraSource(opts: JiraSourceOptions): JiraSource {
         const a = rec(await get(`/rest/api/3/issue/${k}`, { fields: 'summary' }));
         const now = str(a.key);
         if (now && now !== k) { gone.push(id); edges.push(supersedesEdge(now, k, env)); run.excluded.push(id); }
+        else if (now === k && opts.jql) gone.push(id); // outside the configured jql: it left the scope, so the graph drops it
         else if (now === k) run.openItems.push({ class: 'unverified', subject: id, text: `${k} still exists in Jira but the project query did not return it; it was not marked gone` });
       } catch (e) {
         if (code(e) === 'not_found') { gone.push(id); run.excluded.push(id); }

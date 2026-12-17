@@ -69,7 +69,7 @@ const CONNECT_FLAG = new Set(['--json', '--verbose']);
  * The subject of `setup connect` read from the words after `connect`: the same connectSubject the command computes from its parsed options,
  * so the token binds what the command will do. Any shape the CLI might read differently gives `{ kind: 'connect' }` (asked, no site named,
  * no token): an `--opt=value` form, an option given twice, a value that starts with `-`, `--`, an unknown option (`--dir`, `--consent`), a
- * second operand, a kind other than jira, github, confluence, ado, azure or entra, a missing or malformed host, alias, repository, space, organization, subscription or tenant, or anything
+ * second operand, a kind other than jira, github, confluence, ado, azure, entra or sharepoint, a missing or malformed host, alias, repository, space, organization, subscription or tenant, or anything
  * connectProblem refuses (an option the kind does not take, a bad query or credential name), which the command would refuse anyway.
  */
 function connectIn(words: readonly string[], from: number): Origin {
@@ -108,11 +108,6 @@ function gatedIn(words: readonly string[], budget: Budget): Origin[] {
       const rest = words.slice(j + 1);
       if (!rest.includes('--apply')) return;
       out.push({ kind: 'harden', ...(rest.length === 1 ? { target: 'settings' } : {}), ...(cli ? { cli } : {}) }); return;
-    }
-    if (sub === 'init') { // `setup init --workspace` runs git init: gated; only `--workspace` and `--agents` (no value) can carry a token, any other word is gated without a target
-      const rest = words.slice(j + 1);
-      if (!rest.includes('--workspace')) return;
-      out.push({ kind: 'workspace', ...(rest.every((x) => x === '--workspace' || x === '--agents') && new Set(rest).size === rest.length ? { target: 'init' } : {}), ...(cli ? { cli } : {}) }); return;
     }
     if (sub !== 'doctor') return;
     const rest = words.slice(j + 1), at = rest.findIndex((x) => x === '--alias' || x.startsWith('--alias='));
@@ -241,7 +236,6 @@ export function wrappedGate(command: string): Classification | null {
       if (verb === 'trust') { const t = w.slice(j + 1).find((x) => !x.startsWith('-')); return { kind: 'trust', ...(t && !/[$`\\]/.test(t) ? { target: canonicalTarget(t) ?? t } : {}) }; }
       if (verb === 'connect') return { kind: 'connect' };
       if (verb === 'harden' && w.includes('--apply')) return { kind: 'harden', target: 'settings' };
-      if (verb === 'init' && w.includes('--workspace')) return { kind: 'workspace', target: 'init' };
       if (verb === 'doctor' && w.includes('--fix') && w.some((x) => x === '--alias' || x.startsWith('--alias='))) {
         const a = w.indexOf('--alias'), eq = w.find((x) => x.startsWith('--alias='));
         const alias = a >= 0 ? w[a + 1] : eq?.slice(8);

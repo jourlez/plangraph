@@ -1,7 +1,7 @@
-# pre-commit: biome, typecheck, then the tests related to the staged files, one step after the other (the tests then have the machine to themselves and run 8 files at a time).
-# pre-push: the tests related to everything being pushed, so a change that fails them never reaches CI. CI runs the whole suite; these two steps run the part a change can reach.
-# The tree the pre-commit tests passed on is recorded (scripts/tested-tree.ts); pre-push skips its tests when HEAD holds a recorded tree, so nothing runs twice.
-# git exports GIT_DIR (in a worktree) and GIT_INDEX_FILE to hooks; a test that runs `git init` in a temp directory would then re-initialize the real repository, so every test step unsets them.
+# pre-commit: biome, then typecheck, one step after the other. A commit gate stays in seconds (docs/research/2026-12-16-enterprise-roadmap.md, section 6); proof that costs minutes runs at push and in CI.
+# pre-push: the tests related to everything being pushed, so a change that fails them never reaches CI. CI runs the whole suite; this step runs the part a change can reach.
+# The tree the pre-push tests passed on is recorded (scripts/tested-tree.ts); a second push of the same tree skips its tests, so nothing runs twice.
+# git exports GIT_DIR (in a worktree) and GIT_INDEX_FILE to hooks; a test that runs `git init` in a temp directory would then re-initialize the real repository, so the test step unsets them.
 pre-commit:
   parallel: false
   commands:
@@ -10,9 +10,7 @@ pre-commit:
       run: npx @biomejs/biome check --no-errors-on-unmatched {staged_files}
     typecheck:
       run: npm run typecheck
-    related-tests:
-      run: node scripts/related-tests.ts {staged_files} | env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES xargs node --test --test-concurrency=8 && node scripts/tested-tree.ts mark
 pre-push:
   commands:
     related-tests:
-      run: node scripts/tested-tree.ts check || node scripts/related-tests.ts {push_files} | env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES xargs node --test --test-concurrency=8
+      run: node scripts/tested-tree.ts check || node scripts/related-tests.ts {push_files} | env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES xargs node --test --test-concurrency=8 && node scripts/tested-tree.ts mark
