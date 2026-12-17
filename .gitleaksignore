@@ -1,0 +1,2 @@
+# A fake key-shaped string in a test fixture, in the commit that introduced the Confluence source; the file builds it from parts since the next commit.
+50d2a18ba2c26329520dd344fae37b7dca020bb5:test/sources-confluence.test.ts:aws-access-token:178
