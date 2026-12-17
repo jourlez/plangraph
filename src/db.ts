@@ -63,6 +63,10 @@ export const INDEX_FILE = 'plangraph.sqlite';
 export const NO_PLANGRAPH_MESSAGE = 'no graph directory: run `plangraph setup init`';
 export const FINGERPRINT_KEY = 'source_fingerprint';
 export const CONTENT_KEY = 'content_digest';
+/** SQLite header stamp of every index this tool builds (PRAGMA application_id): 0x504C4752, "PLGR". Fixed for ever; docs/FORMAT.md section 5. */
+export const INDEX_APPLICATION_ID = 0x504C4752;
+/** The index schema number (PRAGMA user_version): the one place to raise when a table, column or view of the index changes. A different value is refused with a rebuild line: the index is derived. */
+export const INDEX_SCHEMA_VERSION = 1;
 const MAX_SOURCE_BYTES = 64 * 1024 * 1024;
 const IDENT = /^[a-z][a-z0-9_]*$/;
 /** Tables the solver does not read: the schema check and the content digest ignore them (bin/plangraph-solve has the same list). */
@@ -545,6 +549,7 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
       // journal_mode OFF, set before the first write: SQLite creates no journal (and no WAL) for the temp file at all, so none can be renamed
       // or replayed onto the final name; the build is all-or-nothing anyway (a failed build deletes the temp file).
       h.exec('PRAGMA journal_mode=OFF'); if (histBytes >= BIG_HISTORY) h.exec('PRAGMA page_size=65536'); // a fresh file: 64 KiB pages write the large history rows about 3.5x faster than the default 4 KiB (measured, docs/HISTORY.md); a small history keeps the default so a small graph stays a small file
+      h.exec(`PRAGMA application_id = ${INDEX_APPLICATION_ID}`); h.exec(`PRAGMA user_version = ${INDEX_SCHEMA_VERSION}`); // the stamp of this build (a copied or patched index never carries the old header: every build writes it here)
       h.exec('BEGIN'); h.exec(DDL); h.exec('COMMIT'); // one transaction: the 25 history tables and their indexes are about 100 statements, each its own synced commit otherwise (1.4 s on Windows)
       if (prior) h.prepare('ATTACH DATABASE ? AS old').run(file); // the verified old index: its tables are copied where no source changed
       h.exec('BEGIN');
@@ -732,6 +737,13 @@ export function openIndex(file: string, { readOnly = true, dir }: { readOnly?: b
   }
   let kind: 'current' | null = null;
   try { kind = schemaKind(h); } catch { kind = null; }
+  const id = (h.get('PRAGMA application_id') as { application_id: number }).application_id, uv = (h.get('PRAGMA user_version') as { user_version: number }).user_version;
+  if (kind || id === INDEX_APPLICATION_ID) { // an index of this tool: its stamp must be the one this build writes (derived data: a different one is rebuilt, never read)
+    if (id !== INDEX_APPLICATION_ID || uv !== INDEX_SCHEMA_VERSION) {
+      h.close();
+      throw new PlangraphError('STALE', id !== INDEX_APPLICATION_ID ? 'the index carries no plangraph stamp (built by an older plangraph); it is derived data' : `the index schema is ${uv}, this plangraph reads ${INDEX_SCHEMA_VERSION}; it is derived data`, { hint: 'run `plangraph maintain build` to rebuild it (the text files are the source of truth and are not touched)' });
+    }
+  }
   if (!kind) { h.close(); throw new PlangraphError('DATA', 'the index was built by a different plangraph', { hint: 'run `plangraph maintain build` to rebuild it' }); }
   try {
     const has = h.get("SELECT 1 x FROM sqlite_master WHERE type='table' AND name='index_meta'");

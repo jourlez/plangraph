@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { relatedTests } from '../scripts/related-tests.ts';
+import { relatedTests, selectTests, FAN_OUT_CAP } from '../scripts/related-tests.ts';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 
 const SMOKE = ['test/cli-core.test.ts', 'test/golden.test.ts'];
 const ALL = ['test/a.test.mjs', 'test/b.test.mjs', 'test/c.test.mjs', 'test/golden.test.ts', 'test/cli-core.test.ts'];
@@ -84,4 +86,52 @@ test('the repository-rule tests always run, whatever is staged, and are not dupl
   const staged = relatedTests(['test/readme.test.ts'], all, read);
   assert.equal(staged.filter((f) => f === 'test/readme.test.ts').length, 1);
   assert.ok(!staged.includes('test/other.test.ts'), 'a test of something else is not picked');
+});
+
+// ---- the fan-out cap
+// 5 tests import the central file directly, 120 reach it through lib/mid.ts
+const central = () => {
+  const files: Record<string, string> = { 'lib/mid.ts': "import '../lib/central.ts';" };
+  const tests: string[] = [];
+  for (let i = 0; i < 5; i++) { files[`test/direct${i}.test.ts`] = "import '../lib/central.ts';"; tests.push(`test/direct${i}.test.ts`); }
+  for (let i = 0; i < 120; i++) { files[`test/far${i}.test.ts`] = "import '../lib/mid.ts';"; tests.push(`test/far${i}.test.ts`); }
+  for (const f of SMOKE) files[f] = '';
+  return { files, all: [...tests, ...SMOKE, 'test/readme.test.ts'], read: (p: string) => { if (!(p in files)) throw new Error('ENOENT'); return files[p]; } };
+};
+
+test('FAN_OUT_CAP is 80', () => { assert.equal(FAN_OUT_CAP, 80); });
+
+test('a central file that reaches more than the cap keeps smoke, rule and direct tests plus a deterministic sample, and counts what CI gets', () => {
+  const { all, read } = central();
+  const a = selectTests(['lib/central.ts'], all, read);
+  assert.equal(a.reached, 5 + 120 + 2 + 1);
+  assert.equal(a.tests.length, FAN_OUT_CAP);
+  assert.equal(a.leftToCi, a.reached - FAN_OUT_CAP);
+  for (const must of [...SMOKE, 'test/readme.test.ts', ...[0, 1, 2, 3, 4].map((i) => `test/direct${i}.test.ts`)]) assert.ok(a.tests.includes(must), `${must} is kept`);
+  const b = selectTests(['lib/central.ts'], [...all].reverse(), read);
+  assert.deepEqual(b.tests, a.tests, 'the sample does not depend on the order the tests are listed in');
+  assert.deepEqual(relatedTests(['lib/central.ts'], all, read), a.tests);
+});
+
+test('--all (the all option) keeps every related test; a selection at or under the cap is untouched; a smaller cap samples less but never drops the must-keep tests', () => {
+  const { all, read } = central();
+  const full = selectTests(['lib/central.ts'], all, read, { all: true });
+  assert.equal(full.tests.length, full.reached);
+  assert.equal(full.leftToCi, 0);
+  assert.equal(selectTests(['lib/mid.ts'], all, read, { cap: 200 }).leftToCi, 0);
+  const tiny = selectTests(['lib/central.ts'], all, read, { cap: 3 });
+  assert.equal(tiny.tests.length, 8, 'two smoke, one rule and five direct tests stay whatever the cap');
+  assert.equal(tiny.leftToCi, 120);
+});
+
+test('the command prints the selection on stdout, one line on stderr when tests are left to CI, and takes --all', () => {
+  const run = (...args: string[]) => spawnSync(process.execPath, [path.join(import.meta.dirname, '../scripts/related-tests.ts'), ...args], { encoding: 'utf8' });
+  const capped = run('lib/store.ts');
+  assert.equal(capped.status, 0);
+  const n = capped.stdout.trim().split(/\s+/).length;
+  assert.ok(n <= FAN_OUT_CAP, `lib/store.ts selects ${n}`);
+  assert.match(capped.stderr, /^related-tests: \d+ of \d+ related test files left to CI \(cap 80; .*--all runs every one\)\n$/);
+  const all = run('--all', 'lib/store.ts');
+  assert.ok(all.stdout.trim().split(/\s+/).length > n);
+  assert.equal(all.stderr, '');
 });

@@ -72,6 +72,7 @@ const SHAPES = {
   'ingest drop': [['--sys', 'jira:work'], ['--sys', 'nope'], []],
   'record rename': [['T-1', 'T-100', '--dry-run'], ['T-404', 'T-100']], 'record node': [['x-github.pr', 'pr-1', '--set', 'title=a'], ['nope', 'pr-1']], 'record archive': [['x-github.pr', 'pr-1', '--reason', 'r'], ['nope', 'pr-1', '--reason', 'r']], 'record delete': [['x-github.pr', 'pr-1'], ['nope', 'pr-1']], 'setup reset': [[]], 'ingest absorb': [['nope'], ['.']], 'ingest source': [['git'], ['all', '--dry-run'], ['jira'], ['nope'], ['git', '--unit', 'nope']], 'record capacity': [['Ana', '--sprint', '2', '--cap', '5'], ['Ana']],
   'ingest saved': [['--sys', 'generic', '--source', 'test', 'batch.json'], ['--sys', 'jira', 'issue.json', '--tenant', 'work'], ['--sys', 'sp', 'docs/plan.md'], ['--sys', 'nope', 'batch.json'], []],
+  'maintain migrate': [[], ['--dry-run'], ['--to', '9']],
   census: [[], ['lib/a.ts']], // no census built in the fixture: the answer is one line
   graph: [['T-2'], ['T-2', '--depth', '2', '--reverse'], ['T-404'], ['pg:ticket/T-2'], ['T-2', '--rel', 'nope']],
 };

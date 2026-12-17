@@ -100,7 +100,7 @@ test('every registered command is used by a skill, a hook, a workflow or the CLI
     ['ingest absorb', 'owner merges a child graph into the workspace graph'],
     ['ingest source', 'owner reads the configured sources (Jira, git, documents, Azure DevOps, Azure, Entra) into the workspace graph'],
     ['record capacity', 'owner records time off or a partial sprint for a person'],
-    ['maintain compact', 'CI on the default branch'], ['maintain fmt', 'owner normalizes files'], ['maintain resolve', 'git merge conflicts in plan files'],
+    ['maintain compact', 'CI on the default branch'], ['maintain migrate', 'owner converts the graph files to a newer data format (dry run, backup)'], ['maintain fmt', 'owner normalizes files'], ['maintain resolve', 'git merge conflicts in plan files'],
     ['maintain export', 'owner saves the index as text'], ['maintain schedule', 'owner or the plan skill loads a solved schedule'],
     ['record schedule tracker', 'owner builds the schedule from linked tracker tickets'], ['maintain refresh', 'the card hook and githooks'], ['maintain hook', 'UserPromptSubmit hook'], ['maintain card', 'SessionStart hook'],
     ['ingest saved', 'owner loads saved tool output'], ['ingest drop', 'owner removes a leftover alias label from the cache'], ['ingest repos', 'takeover and the owner'], ['docs report', 'report skill'],

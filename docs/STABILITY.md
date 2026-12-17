@@ -2,11 +2,11 @@
 
 **The current surface is the baseline.** What the current command surface, the seven read-only MCP tools and the five skills name and print is the baseline that later minor releases only add to.
 
-This is the promise about the files plangraph writes in your repository and the commands that read them. It covers the graph directory ([docs/FORMAT.md](FORMAT.md)), the `--json` envelope, the command names and the exit codes. It does not cover the git-ignored, rebuildable files (`plangraph.sqlite`, `cache/`, the solver input): those can change in any release, and `plangraph maintain build` recreates them.
+This is the promise about the files plangraph writes in your repository and the commands that read them. It covers the graph directory ([docs/FORMAT.md](FORMAT.md)), the `--json` envelope, the command names and the exit codes. It does not cover the git-ignored, derived files (`plangraph.sqlite`, `cache/`, the solver input): those can change in any release, and `plangraph maintain build` recreates them. Everything that cannot be fetched or computed again is source data and is covered, which is why the daily scope snapshots live in the committed `runs/scope/` and not in `cache/` (`docs/FORMAT.md` section 5).
 
 ## 3.0 is a clean break
 
-plangraph 3.0 reads and writes data format 4 only (`docs/FORMAT.md` section 6). It ships no migration command and no compatibility shim: a graph of format 1 to 3 is refused with a message that ends "rebuild it with plangraph setup takeover", and such a graph is rebuilt, not converted. The promise below holds in full for format 4: data written by any 3.x opens with every later 3.x, and the history tier (`docs/HISTORY.md`) is part of it (rows only gain optional fields, kinds and edge types within `v` 1).
+plangraph 3.0 reads and writes data format 4 only (`docs/FORMAT.md` section 6). It migrates nothing from formats 1 to 3 and ships no compatibility shim (`plangraph maintain migrate` exists for formats from 4 on, and holds no step yet): a graph of format 1 to 3 is refused with a message that ends "rebuild it with plangraph setup takeover", and such a graph is rebuilt, not converted. The promise below holds in full for format 4: data written by any 3.x opens with every later 3.x, and the history tier (`docs/HISTORY.md`) is part of it (rows only gain optional fields, kinds and edge types within `v` 1).
 
 ## The rule
 
@@ -14,6 +14,13 @@ plangraph 3.0 reads and writes data format 4 only (`docs/FORMAT.md` section 6). 
 - **A change that breaks a reader needs a major version.** Anything that would make a tool of one minor release misread, refuse or damage a directory written by a later minor release of the same major version, or the reverse, waits for the next major version. That includes: removing or renaming a field, changing a field's type or meaning, changing the canonical text of a node or batch file, changing a file name or path scheme, changing an id derivation, and raising `min_reader`.
 - **Unknown data survives.** A reader never interprets a field it does not know and never drops it: an older tool that edits a node keeps the newer tool's fields, sorted with the rest (`docs/FORMAT.md` section 2). This is what makes "additive" safe.
 - **Newer directories are refused for writing.** `format.json` holds `format_version` and `min_reader`. A tool that finds `format_version` above its own refuses to write; it reads only when `min_reader` is not above its own. The message says to upgrade the tool.
+
+## Derived data is rebuilt, source data is migrated
+
+- **Derived data is dropped and rebuilt.** The index carries `application_id` and `user_version` (`docs/FORMAT.md` section 5); a different stamp is refused with `plangraph maintain build`. No derived file has a migration.
+- **Source data is migrated.** A release that must change the shape of a node, event, run, schedule, history or config file raises `FORMAT_VERSION` and ships an ordered, tested step `N -> N+1` for `plangraph maintain migrate` (`docs/UPGRADING.md`), with a dry run and a backup. Today there is none.
+- **Expand, then contract, inside a major version.** A new field or file is added first and readers accept both shapes; the old shape is removed only in a major version, after tools that wrote it are no longer supported. A minor release never removes or reinterprets a field (the rule above).
+- **Retired names are reserved.** A field name, kind, relation, command, option or violation code that was removed is not reused for something else (the protobuf rule: a retired field number or name stays retired), so old data and old tools never read a new meaning into it.
 
 ## `schema_version` per entity
 

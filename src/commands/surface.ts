@@ -25,6 +25,7 @@ import { commands as dropCommands } from './drop.ts';
 import { commands as capacityCommands } from './capacity.ts';
 import { commands as ingestModulesCommands } from './ingest-modules.ts';
 import { commands as bootstrapCommands } from './bootstrap.ts';
+import { commands as migrateCommands } from './migrate.ts';
 import { withSprintNumber, endDateOf } from './sprint-word.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -338,6 +339,7 @@ export const commands: CommandMap = {
   ...historyQueryCommands, // find, trace, impact: the history queries (read-only)
   ...ingestModulesCommands, // ingest modules: product modules from manifests, CODEOWNERS and directories
   ...bootstrapCommands, // maintain bootstrap: the automatic local graph (hook)
+  ...migrateCommands, // maintain migrate: convert the source-of-truth files to a newer data format (dry run, backup)
   ...hardenCommands, // setup harden: the optional Claude Code hardening block (print, or --apply behind the consent gate)
   'setup doctor': { ...impl('doctor'), run: doctor as never, options: union(impl('doctor').options, { integrations: { type: 'boolean' } }), summary: `${impl('doctor').summary}; --integrations lists the companion tools instead` },
   'setup uninstall': { ...as('setup uninstall'), destructive: true },

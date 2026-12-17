@@ -3,9 +3,15 @@
 // Used by the lefthook pre-commit hook. Tests that reach code by path (spawning bin/plangraph, reading files) have no import edge;
 // locally the two smoke tests cover those paths and CI runs the full suite. The result always contains the smoke tests, so
 // the piped `xargs node --test` never receives empty input (which would run the whole suite).
+// A central file (more than FAN_OUT_CAP related tests) keeps the smoke, rule and directly importing tests and a deterministic sample of the rest; one line on stderr says
+// how many were left to CI. `--all` (or PLANGRAPH_RELATED_ALL=1) runs every related test.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+
+/** A staged file that reaches more than this many tests (a central module) is capped: CI runs the rest (docs/research/2026-12-16-enterprise-roadmap.md, section 6). */
+export const FAN_OUT_CAP = 80;
 
 const SMOKE = /^test\/(golden|cli-core)\.test\.[cm]?[jt]s$/;
 // The tests of rules that read the whole repository (document wording, private names, the package and CI files, the hook itself): no import edge reaches them
@@ -28,7 +34,10 @@ const variants = (spec: string, importer: string) => {
   return [...out];
 };
 
-export function relatedTests(staged: string[], allTests: string[], readFile: (f: string) => unknown): string[] {
+export interface Selection { tests: string[]; leftToCi: number; reached: number }
+/** The selection with its fan-out cap. Over `cap` tests the pre-push set keeps the smoke tests, the repository-rule tests, the staged tests, the tests that import a staged file
+ * DIRECTLY, and a deterministic sample (ordered by a hash of the file name) of the rest up to the cap; `all` keeps every test. `leftToCi` counts what was dropped. */
+export function selectTests(staged: string[], allTests: string[], readFile: (f: string) => unknown, { cap = FAN_OUT_CAP, all = false }: { cap?: number; all?: boolean } = {}): Selection {
   const stagedSet = new Set(staged.map(norm));
   const edges = new Map<string, string[][] | null>(); // file -> candidate-file lists, one per specifier; null when unreadable
   const edgesOf = (f: string): string[][] | null => {
@@ -50,9 +59,21 @@ export function relatedTests(staged: string[], allTests: string[], readFile: (f:
     }
     return false;
   };
-  const out = new Set<string>();
-  for (const t of allTests.map(norm)) if (SMOKE.test(t) || RULES.test(t) || stagedSet.has(t) || reaches(t)) out.add(t);
-  return [...out].sort();
+  const direct = (test: string) => (edgesOf(test) ?? []).some((cands) => cands.some((c) => stagedSet.has(c)));
+  const must = new Set<string>(), rest: string[] = [];
+  for (const t of allTests.map(norm)) {
+    if (SMOKE.test(t) || RULES.test(t) || stagedSet.has(t) || direct(t)) must.add(t);
+    else if (reaches(t)) rest.push(t);
+  }
+  const reached = must.size + rest.length;
+  if (all || reached <= cap) return { tests: [...must, ...rest].sort(), leftToCi: 0, reached };
+  const order = (t: string) => crypto.createHash('sha1').update(t).digest('hex');
+  const room = Math.max(0, cap - must.size), sample = [...rest].sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : a < b ? -1 : 1)).slice(0, room);
+  return { tests: [...must, ...sample].sort(), leftToCi: reached - must.size - sample.length, reached };
+}
+
+export function relatedTests(staged: string[], allTests: string[], readFile: (f: string) => unknown, opts?: { cap?: number; all?: boolean }): string[] {
+  return selectTests(staged, allTests, readFile, opts).tests;
 }
 
 function listTests(dir: string): string[] {
@@ -68,7 +89,9 @@ function listTests(dir: string): string[] {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const root = path.resolve(import.meta.dirname, '..');
   process.chdir(root);
-  const rel = process.argv.slice(2).map((f) => norm(path.isAbsolute(f) ? path.relative(root, f) : f));
-  const picked = relatedTests(rel, listTests('test'), (f: string) => fs.readFileSync(f, 'utf8'));
-  process.stdout.write(picked.join(' ') + (picked.length ? '\n' : ''));
+  const args = process.argv.slice(2), all = args.includes('--all') || process.env.PLANGRAPH_RELATED_ALL === '1';
+  const rel = args.filter((a) => !a.startsWith('--')).map((f) => norm(path.isAbsolute(f) ? path.relative(root, f) : f));
+  const sel = selectTests(rel, listTests('test'), (f: string) => fs.readFileSync(f, 'utf8'), { all });
+  process.stdout.write(sel.tests.join(' ') + (sel.tests.length ? '\n' : ''));
+  if (sel.leftToCi) process.stderr.write(`related-tests: ${sel.leftToCi} of ${sel.reached} related test files left to CI (cap ${FAN_OUT_CAP}; smoke, rule and direct-import tests kept; --all runs every one)\n`);
 }
