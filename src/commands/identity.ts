@@ -6,6 +6,7 @@ import { resolve, proposeIdentities, matchIdentity, deriveGroups, pairByActivity
 import { readGitPeople, readGitActivity } from '../../lib/history/people.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { fenceBlock, needBrain, usage, identityMapOf } from './shared.ts';
+import { withHistoryObs } from './history-obs.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -16,7 +17,7 @@ const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof
 function observed(ctx: Ctx, sys: string | undefined): { list: { ref: string; display: string }[]; keys: Map<string, string> } {
   const db = ctx.db();
   const seen = new Map<string, string>(), keys = new Map<string, string>();
-  for (const r of db.all('SELECT sys, xid, fields FROM obs') as { sys: string; xid?: unknown; fields: unknown }[]) {
+  for (const r of withHistoryObs(ctx, db.all('SELECT sys, xid, fields FROM obs') as { sys: string; xid?: unknown; fields: unknown }[]) as { sys: string; xid?: unknown; fields: unknown }[]) {
     if (sys !== undefined && r.sys !== sys && !r.sys.startsWith(`${sys}:`)) continue;
     let f: unknown = r.fields; if (typeof f === 'string') { try { f = JSON.parse(f); } catch { f = null; } }
     const who = isObj(f) && typeof f.assignee === 'string' ? f.assignee.trim() : '';

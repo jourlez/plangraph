@@ -47,3 +47,11 @@ export function historyObsOf(ctx: Ctx, key: string): Obs | undefined {
   if (!m) { m = new Map(historyObs(ctx).map((o) => [o.xid, o])); byKeyMemo.set(ctx, m); }
   return m.get(key);
 }
+
+/** The index `obs` rows (the legacy tracker cache) plus the history-tier observations, in the row shape the SQL readers of `obs` use (`check --drift`, `flow acts`, the identity
+ *  view). A (sys, xid) the cache already holds is not duplicated: the cache row stands. */
+export function withHistoryObs<T extends { sys: unknown; xid?: unknown }>(ctx: Ctx, rows: readonly T[]): Array<T | { sys: string; xid: string; type: string; fields: Rec; links: unknown[]; seen: string }> {
+  const have = new Set(rows.map((r) => `${String(r.sys)}\0${String(r.xid)}`));
+  const extra = historyObs(ctx).filter((o) => !have.has(`${o.sys}\0${o.xid}`)).map((o) => ({ sys: o.sys, xid: o.xid, type: 'ticket', fields: o.fields, links: [] as unknown[], seen: o.seen }));
+  return extra.length ? [...rows, ...extra] : [...rows];
+}

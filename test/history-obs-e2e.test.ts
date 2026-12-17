@@ -74,3 +74,11 @@ test('writeDerivedHistory runs on a real context (its io is read-only), adds the
   assert.equal(again, null, 'nothing to write: the owner row of that sprint is kept');
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8').trim()).source, 'owner');
 });
+
+test('check --drift reads the Jira work items of the history tier: a plan ticket Jira closed is DRIFT_DONE with no tracker cache', () => {
+  const run = world();
+  const r = run('check', '--drift');
+  assert.match(r.stdout, /DRIFT_DONE sp:demo\/0 ST-1/, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /DRIFT_DONE sp:demo\/1/, 'an In Progress issue is not a done drift');
+  assert.match(r.stdout, /jira:acme: 2 fetched, 2 linked to a plan ticket/);
+});
