@@ -129,8 +129,10 @@ const STEP: Record<(typeof STEPS)[number], (dir: string, n: number, units: numbe
   },
   async gone(dir, n, _units, goneAt) {
     const ids = Array.from({ length: 10 }, (_, k) => { const c = commitsOf(n, (k * 13) % REPOS); return c[goneAt % Math.max(1, c.length)]?.id as string; }).filter(Boolean);
-    const r = writeHistoryRows(dir, 'commit_ref', [], { seen: LATER, gone: ids });
-    return { gone: r.gone, shardsWritten: r.shards.length };
+    const before = new Map(listHistoryFiles(dir, 'commit_ref').map((f) => [f.rel, fs.statSync(path.join(dir, f.rel)).mtimeMs]));
+    const gone = await historySink(dir).markGone('commit_ref', ids, LATER); // as a source marks rows gone: through the sink
+    const written = listHistoryFiles(dir, 'commit_ref').filter((f) => before.get(f.rel) !== fs.statSync(path.join(dir, f.rel)).mtimeMs).length;
+    return { gone, shardsWritten: written };
   },
   'build-gone': (dir) => { const r = buildIndex({ dir }); return { shards: r.history.shards, rows: r.history.rows }; },
   'node-build'(dir) {

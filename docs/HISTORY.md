@@ -611,6 +611,43 @@ Watchers and voters were left out of the first draft as people noise; v1.1 (chan
 
 `plangraph check` validates every shard: `BAD_LINE` (not one JSON object per line), `CONFLICT_MARKERS`, `WRONG_KIND` (a row of another kind, or a file that is not `history/<kind>/<shard>.jsonl`), `BAD_SCHEMA` (a row that breaks this document), `UNSORTED_SHARD`, `DUPLICATE_ID`, `BAD_HASH` (`h` is not the hash of the row), `WRONG_SHARD`, `OVERSIZE`, `SYMLINK`, and `NOT_CANONICAL` (a warning: bytes that are not the canonical form). `plangraph maintain fmt` rewrites every shard whose rows all parse into canonical form (sorted, canonical lines, LF) and never recomputes a hash; `plangraph maintain compact` does not touch history; `plangraph setup reset` removes it.
 
+### Limits at scale
+
+Measured with `node scripts/history-scale.ts --rows N` (a synthetic history written through `writeHistoryRows` and indexed by the real build: 60 % `commit_ref` over 171 repositories and 24 months, 30 % `work_item` over 7 projects, 10 % `doc`; each step in its own process, so its peak RSS is its own; macOS, Node 26, a local SSD shared with other work, so the times are indicative, not bounds). "Before" is the code before the bounded reads below, "after" is this version.
+
+| Step | 200,000 rows before | after | 1,000,000 rows before | after |
+|---|---|---|---|---|
+| Shards, bytes | 34,899, 128 MB | | 35,869, 643 MB | |
+| First write of every row | 30 min | | 23 min | |
+| Full index build | 7.4 s, 269 MB | 7.0 s, 243 MB | 30 s, 227 MB | 34 s, 214 MB |
+| Build with nothing changed | 0.3 s | 0.3 s | 0.3 s | 0.4 s |
+| Every row written again unchanged (no file written) | 11 s, 332 MB | 11 s | 30 s, 450 MB | 31 s |
+| `readHistory` of the three kinds | 12 s, 323 MB | 12 s | 43 s, 787 MB | 44 s |
+| `scanHistory` of the three kinds | | 8 s, 172 MB | | 11 s, 204 MB |
+| Coverage counts of an ingest run (every kind) | 14 s, 252 MB | 1.0 s, 219 MB | 15 s, 556 MB | 6.0 s, 185 MB |
+| One git unit in the sink (put its commits and docs unchanged, list its ids, mark the missing gone) | 14.5 s, 302 MB | 0.31 s, 241 MB | 50 s, 776 MB | 0.36 s, 284 MB |
+| All 171 units | about 41 min (extrapolated) | 53 s | about 2.4 h (extrapolated) | 61 s |
+| `markGone` of 10 ids through the sink | 3.7 to 11 s | 0.95 s | 12 s | 0.79 s |
+| Build after those 10 shards changed | 0.5 s | 0.5 s | 0.6 s | 0.6 s |
+| Build after one ticket node changed | 3.6 s | 2.9 s | 22 s | 21 s |
+
+The first write is dominated by creating about 36,000 files: creating one file took 25 to 55 ms on the measuring machine (a bare write-and-rename loop, with or without fsync), so it is the file system's number more than plangraph's.
+
+What is bounded, and how:
+
+- The ingest path never holds a kind in memory. The sink reads the stored rows of its own ids, and only for the kinds that merge (`repo`, `person`) or keep an edge's history; `existingIds` reads the ids under one prefix; the run counts live rows per source; the rename pass streams each kind and keeps only the rows it changes. `lib/history/lookup.ts` answers from the index for a shard the index holds exactly as it is on disk (the same size, mtime, inode and ctime that `source_file` recorded, and older than the index by more than the racy window, the rule an incremental build uses), and streams every other shard one at a time with the same validation and refusals as `readHistory`. Without an index every shard is streamed: memory stays at one shard (at most 8 MiB) plus the answer, time grows with the kind. `test/history-lookup.test.ts` runs both paths on the same data and compares them with a whole-kind read.
+- A write rewrites only the shards whose bytes change: a load of unchanged rows writes no file (the run above wrote none), and `markGone` reads and rewrites only the shards that hold the ids (from the index when it holds them unchanged; without an index it still reads every shard of the kind to find them, and writes only the holders).
+- `readHistory` still loads a whole kind. It is used for `open_item` (one shard) and `source_run` (one row per source and run), and by tests; the ingest path does not use it for any other kind.
+
+Where JSONL stops being the right shape:
+
+- A changed row rewrites its whole shard: a `work_item` shard holds 1,000 tickets (717 KB here), so one changed ticket writes 717 KB, and a refresh that changes one row in each of N shards writes N whole files. The cap is 8 MiB per shard (`MAX_SHARD_BYTES`).
+- The number of files: every lookup lists and stats the shards of its kind (33,000 `commit_ref` shards here, part of the 0.36 s per unit), and every build stats every source file (the 0.3 s of a build with nothing changed). A first load creates every file.
+- Without the index, a lookup streams the kind: about 90,000 rows a second here (`scanHistory`, 1,000,000 rows in 11 s).
+- A change to a plan source (a node, a schedule, a run file) rebuilds the index into a new file and copies every unchanged table, the history tables too: 22 s at 1,000,000 rows. Patching the plan tables in place, as a change confined to history shards already is, would remove that copy; it is not done yet.
+
+The rule for moving a kind to append segments (a base file per shard plus small appended files of changed rows, merged by id when read and compacted when they outgrow the base): move a kind when, measured with the script on the organization's own shape, a typical refresh writes more than 10 times the bytes of the rows it changes, or the kind passes 100,000 shard files, or its shards routinely pass half of `MAX_SHARD_BYTES`. Append segments change the files on disk, so they need a format version (`docs/FORMAT.md` section 6) and a migration; no kind needs them at the sizes measured above.
+
 ## 6. In the index
 
 The SQLite index holds one table per kind, `h_<kind>`, built by streaming each shard line by line into prepared statements in one transaction (never the whole file in memory, no row limit). A table has `id` (primary key), `shard` (the file a row came from), `gone`, `seen`, the kind's index columns (section 3 lists them; a boolean is 0 or 1), and `json` (the whole row as the shard holds it). The registry also declares the indexes, for example `work_item` by `key`, `project`, `status`, `assignee`, `parent`, `updated`; `edge` by `from`, `to`, `type`; `commit_ref` by `repo` and `date`, by `sha`; `resource` by `name` and `type`; `repo` by `name`.
