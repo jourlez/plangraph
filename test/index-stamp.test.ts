@@ -44,7 +44,7 @@ test('a different user_version or a missing stamp is a STALE refusal that says t
     assert.equal(run(d, ['maintain', 'build']).status, 0);
     assert.equal(pragma(file, 'user_version'), INDEX_SCHEMA_VERSION);
     assert.equal(pragma(file, 'application_id'), INDEX_APPLICATION_ID);
-    assert.equal(openIndex(file).stale, null);
+    { using h = openIndex(file); assert.equal(h.stale, null); } // disposed: an open handle locks the file on Windows, and the next build could not replace it
   }
 });
 
