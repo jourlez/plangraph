@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-16
+
+Enterprise work: contracts and service links, documents outside repositories, approval that works in every permission mode, data durability, a fast commit gate.
+
 ### Added
 - `find` returns the text around a text match (`excerpts` in `--json`, one indented line per part in text); `ticket -v` prints each comment up to 2000 characters.
 - `commit_ref` rows carry `paths`, the files the commit changed (a rename gives the new name, at most 200 per commit), read from the same git output that gave `files_changed`. `find PATH` lists the commits that touched a path.
