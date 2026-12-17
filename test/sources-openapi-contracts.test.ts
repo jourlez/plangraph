@@ -76,7 +76,7 @@ type Root {
   """All
   orders"""
   orders(filter: OrderFilter, first: Int = 10): [Order!]! @auth(role: "x")
-  legacy: String @deprecated(reason: "use orders")
+  outdated: String @deprecated(reason: "use orders")
   __typename: String
 }
 extend type Root { extra: Int }
@@ -89,11 +89,11 @@ test('graphql: root fields by the schema block, extend type, descriptions, depre
   const r = parseGraphql(GQL);
   assert.equal(r.ok, true);
   if (!r.ok) return;
-  assert.deepEqual(r.spec.ops.map((o) => `${o.method} ${o.path}`), ['mutation Mutation.placeOrder', 'query Root.extra', 'query Root.legacy', 'query Root.order', 'query Root.orders']);
+  assert.deepEqual(r.spec.ops.map((o) => `${o.method} ${o.path}`), ['mutation Mutation.placeOrder', 'query Root.extra', 'query Root.order', 'query Root.orders', 'query Root.outdated']);
   const by = Object.fromEntries(r.spec.ops.map((o) => [o.operationId, o]));
   assert.equal(by.order?.summary, 'One order');
   assert.equal(by.orders?.summary, 'All orders');
-  assert.equal(by.legacy?.deprecated, true);
+  assert.equal(by.outdated?.deprecated, true);
 });
 
 test('graphql: default root names without a schema block', () => {

@@ -94,10 +94,10 @@ function readCommitted(dir: string): ScopeRow[] {
   for (const rel of scopeFiles(dir)) for (const r of parseRows(path.join(dir, rel), rel)) m.set(r.at, r);
   return [...m.values()].sort(byAt);
 }
-const legacyFile = (dir: string): string => path.join(dir, 'cache', LEGACY);
+const oldPlaceFile = (dir: string): string => path.join(dir, 'cache', LEGACY);
 /** The rows of `<plan dir>/runs/scope/` (sorted, one per day); a not yet moved `cache/scope.jsonl` is read too, committed rows winning. [] when there is none. A damaged file throws. */
 export function readScope(dir: string): ScopeRow[] {
-  const m = new Map<string, ScopeRow>(), lf = legacyFile(dir);
+  const m = new Map<string, ScopeRow>(), lf = oldPlaceFile(dir);
   if (fs.existsSync(lf)) for (const r of parseRows(lf, `cache/${LEGACY}`)) m.set(r.at, r);
   for (const r of readCommitted(dir)) m.set(r.at, r);
   return [...m.values()].sort(byAt);
@@ -108,8 +108,8 @@ export function writeScope(dir: string, _root: string, rows: readonly ScopeRow[]
   const have = new Map(readCommitted(dir).map((r) => [r.at, canon(r)] as const));
   const todo = new Map<string, ScopeRow[]>();
   for (const r of rows) if (have.get(r.at) !== canon(r)) { const mo = r.at.slice(0, 7); todo.set(mo, [...(todo.get(mo) ?? []), r]); }
-  const legacy = fs.existsSync(legacyFile(dir));
-  if (!todo.size && !legacy) return;
+  const hadOldFile = fs.existsSync(oldPlaceFile(dir));
+  if (!todo.size && !hadOldFile) return;
   const bh = branchHash(dir, opts.branch);
   withTxn(dir, (tx) => {
     for (const [mo, rs] of todo) {
@@ -118,6 +118,6 @@ export function writeScope(dir: string, _root: string, rows: readonly ScopeRow[]
       for (const r of rs) keep.set(r.at, canon(r));
       tx.write(rel, `${[...keep.values()].sort().join('\n')}\n`);
     }
-    if (legacy) tx.remove(`cache/${LEGACY}`);
+    if (hadOldFile) tx.remove(`cache/${LEGACY}`);
   });
 }

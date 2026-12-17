@@ -123,7 +123,7 @@ test('scope rows live in committed runs/scope files; a cache/scope.jsonl is move
     const row = (at: string, total: number): ScopeRow => ({ at, open_pts: total, done_pts: 0, total_pts: total, open_n: 1, done_n: 0, unsized_n: 0, src: 'jira:acme' });
     fs.mkdirSync(path.join(dir, 'cache'));
     fs.writeFileSync(path.join(dir, 'cache', 'scope.jsonl'), `${JSON.stringify(row('2026-11-30', 3))}\n${JSON.stringify(row('2026-12-01', 4))}\n`);
-    assert.deepEqual(readScope(dir).map((r) => r.at), ['2026-11-30', '2026-12-01'], 'a leftover legacy file is still read');
+    assert.deepEqual(readScope(dir).map((r) => r.at), ['2026-11-30', '2026-12-01'], 'a leftover file at the old place is still read');
     writeScope(dir, dir, upsertScope(readScope(dir), row('2026-12-02', 5)), { branch: 'main' });
     assert.equal(fs.existsSync(path.join(dir, 'cache', 'scope.jsonl')), false, 'the old file is gone');
     const files = scopeFiles(dir);

@@ -23,7 +23,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 ### Changed
 - Scope snapshots moved from `cache/scope.jsonl` to the committed `runs/scope/`; an old file is moved on the next fetch.
 - A gated command that cannot spend its token (the sandbox blocks the write) or has none inside Claude Code names the MCP approval tool and the terminal command.
-- The commit gate is biome and typecheck only (seconds); the related tests run at push and in CI. The pre-push selection caps a central file at 80 tests (`--all` lifts it).
+- The commit gate is biome and typecheck only (seconds); the related tests run at push and in CI. The pre-push selection caps a central file at 80 test files (`--all` lifts it).
 
 ### Fixed
 - `setup init --workspace` no longer needs a consent token: it runs a local `git init` and sends no credential, and the token write failed inside the Claude Code sandbox.
