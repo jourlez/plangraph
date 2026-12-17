@@ -57,7 +57,7 @@ import { readIdentityMap, IDENTITY_FILE } from '../lib/identity.ts';
 import { PlangraphError } from './errors.ts';
 import { nodeSupported, floorMessage } from './floor.js';
 import type { DatabaseSync, StatementSync, SQLInputValue } from 'node:sqlite';
-import { renameReplaceSync, sameFile } from '../lib/platform-fs.ts';
+import { INDEX_BACKOFF_MS, renameReplaceSync, sameFile } from '../lib/platform-fs.ts';
 
 export const INDEX_FILE = 'plangraph.sqlite';
 export const NO_PLANGRAPH_MESSAGE = 'no graph directory: run `plangraph setup init`';
@@ -371,7 +371,7 @@ export const TEMP_MAX_AGE_MS = 10 * 60 * 1000;
 function pidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; } // process.kill throws errno errors
 }
-/** Remove leftovers of crashed builds: `<index>.tmp-<pid>` files that are older than TEMP_MAX_AGE_MS or whose pid is dead (or is
+/** Remove leftovers of crashed builds: `<index>.tmp-<pid>` files (and their `-journal`) that are older than TEMP_MAX_AGE_MS or whose pid is dead (or is
  * this process: a build runs synchronously, so a temp file with our own pid is a leftover). A fresh temp file of another live build
  * is never touched, so two concurrent builds cannot delete each other's work. Only regular files with this exact prefix are removed. */
 export function removeStaleTemps(where: string, prefix: string, now: number = Date.now()): void {
@@ -380,7 +380,7 @@ export function removeStaleTemps(where: string, prefix: string, now: number = Da
     const p = path.join(where, f); let st: fs.Stats;
     try { st = fs.lstatSync(p); } catch { continue; }
     if (!st.isFile()) continue;
-    const tail = f.slice(prefix.length), pid = /^\d{1,10}$/.test(tail) ? Number(tail) : NaN;
+    const tail = f.slice(prefix.length), lead = /^(\d{1,10})(?:-journal)?$/.exec(tail), pid = lead ? Number(lead[1]) : NaN; // `<pid>` and the `<pid>-journal` a crashed build left beside it
     const old = now - st.mtimeMs > TEMP_MAX_AGE_MS;
     const dead = Number.isSafeInteger(pid) && pid > 0 && (pid === process.pid || !pidAlive(pid));
     if (old || dead) fs.rmSync(p, { force: true });
@@ -484,7 +484,7 @@ const SOLVER_ORDER: Readonly<Record<'ticket' | 'edge' | 'sprint', string>> = { t
 /** Build the index for ctx.dir into `file` (default <dir>/plangraph.sqlite). Throws IngestError on bad data, keeping the old index.
  * incremental (default): when the old index is usable (a current schema, an intact digest, source_file rows), only the tables built from a source file whose
  * hash changed, that is new or that is gone are rebuilt; the rest is copied from the old index. The result equals a full rebuild. `rebuilt` names the tables built from text. */
-export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, INDEX_FILE), now = Date.now(), incremental = true, patchMax = PATCH_MAX }: { file?: string; now?: number; incremental?: boolean; patchMax?: number } = {}): { file: string; counts: Record<string, number>; fingerprint: string; digest: string; rebuilt: string[]; patched: number; history: { shards: number; rows: number } } {
+function buildIndexUnlocked(ctx: { dir: string }, { file = path.join(ctx.dir, INDEX_FILE), now = Date.now(), incremental = true, patchMax = PATCH_MAX }: { file?: string; now?: number; incremental?: boolean; patchMax?: number } = {}): { file: string; counts: Record<string, number>; fingerprint: string; digest: string; rebuilt: string[]; patched: number; history: { shards: number; rows: number } } {
   let st = null;
   try { st = fs.statSync(ctx.dir); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT' && (e as NodeJS.ErrnoException).code !== 'ENOTDIR') throw e; } // fs throws errno errors
   if (!st?.isDirectory()) throw new PlangraphError('NO_PLANGRAPH', 'no graph directory', { hint: 'run `plangraph setup init` first' });
@@ -535,7 +535,8 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
   // open until the rename is done: while it is open the inode cannot be freed, so no file created at that path meanwhile (even after a delete;
   // ext4 reuses a freed inode number at once) can have its number, and the dev/ino check is a guarantee. It is closed only after SQLite closed
   // its own (closing any descriptor of a file drops the process's POSIX locks on it, which SQLite holds while it is open).
-  let mine: fs.Stats, tfd: number;
+  let mine: fs.Stats, tfd: number, tfdOpen = true;
+  const closeTemp = (): void => { if (tfdOpen) { tfdOpen = false; fs.closeSync(tfd); } }; // once: the failure path may close it before the file is removed
   try { tfd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW || 0), 0o600); mine = fs.fstatSync(tfd); }
   catch (e) { // fs throws errno errors
     if ((e as NodeJS.ErrnoException).code === 'EEXIST' || (e as NodeJS.ErrnoException).code === 'ELOOP') throw new PlangraphError('REFUSED', 'refusing to build the index: its temp path already exists and was not created by this build'); // fs and the readers throw errno-style errors with a code
@@ -611,14 +612,42 @@ export function buildIndex(ctx: { dir: string }, { file = path.join(ctx.dir, IND
     if (!now.isFile() || !sameFile(now, mine)) throw new PlangraphError('REFUSED', 'refusing to build the index: its temp file was replaced during the build');
     clearSidecars(tmp, true);
     clearSidecars(file, true); // a journal of the old (or a planted) index must never be replayed into the new one
-    renameReplaceSync(tmp, file); // rename replaces a symlink at `file` itself, never its target
+    replaceIndex(tmp, file); // rename replaces a symlink at `file` itself, never its target
     if (patch) { using idx = openIndex(file); writeSolverInput(ctx.dir, { rows: (table) => { const order = SOLVER_ORDER[table]; return idx.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>; } }); } // the node files are not read again: the solver input follows the index
     else writeSolverInput(ctx.dir); // derived, git-ignored: bin/plangraph-solve --jsonl-dir reads it
     return { file, counts, fingerprint, digest, rebuilt: [...TABLES.keys()].filter((n) => dirty.has(n)), patched: patch?.touched.filter((t) => t.rows !== null).length ?? 0, history: hist };
   } catch (e) {
-    try { const now = fs.lstatSync(tmp); if (now.isFile() && sameFile(now, mine)) fs.rmSync(tmp, { force: true }); } catch { /* gone */ }
+    discardTemp(tmp, mine, () => { closeTemp(); });
     throw e;
-  } finally { fs.closeSync(tfd); }
+  } finally { closeTemp(); }
+}
+
+/** The index swap: the new file replaces the old one. On Windows a reader can hold the old file open (a query in progress, an antivirus scan), so the rename is retried for about
+ *  ten seconds; when the hold outlasts that, the error names what holds it and says nothing was lost (the old index is intact), instead of a bare EPERM. */
+export function replaceIndex(tmp: string, file: string, f: Pick<typeof fs, 'renameSync'> = fs, platform: string = process.platform, backoff: readonly number[] = INDEX_BACKOFF_MS): void {
+  try { renameReplaceSync(tmp, file, f, platform, backoff); }
+  catch (e) {
+    const code = (e as NodeJS.ErrnoException | null)?.code;
+    if (platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY')) throw new PlangraphError('ENV', 'could not replace the index: another process holds plangraph.sqlite open (an editor, an antivirus scan or another plangraph session); the old index is intact', { hint: 'retry `plangraph maintain build` once the other process has finished', cause: e });
+    throw e;
+  }
+}
+
+/** Removes the temp file of a failed build when it is still the file this build created. On Windows an open file cannot be deleted, so the descriptor is closed first there (a
+ *  failed build used to leave `plangraph.sqlite.tmp-<pid>` behind); elsewhere it stays open until the file is gone, which keeps its inode from being reused meanwhile. */
+export function discardTemp(tmp: string, mine: fs.Stats, closeFd: () => void, platform: string = process.platform, f: Pick<typeof fs, 'lstatSync' | 'rmSync'> = fs): void {
+  if (platform === 'win32') closeFd();
+  try { const now = f.lstatSync(tmp); if (now.isFile() && sameFile(now, mine, { platform: platform as NodeJS.Platform })) f.rmSync(tmp, { force: true }); } catch { /* gone */ }
+}
+
+/** Builds (or incrementally updates) the index. Two builds of one graph never overlap, in one process or two: the whole build runs under `.txn/index-build.lock` (a lock with dead-owner
+ *  takeover), so a second builder waits for the first and then builds on top of its result. Before, concurrent builds held each other's old index open, which on Windows made the
+ *  rename of the first to finish fail with EPERM. */
+export function buildIndex(ctx: { dir: string }, opts: Parameters<typeof buildIndexUnlocked>[1] = {}): ReturnType<typeof buildIndexUnlocked> {
+  let isDir = false; try { isDir = fs.statSync(ctx.dir).isDirectory(); } catch { /* the build below refuses a missing directory */ }
+  if (!isDir) return buildIndexUnlocked(ctx, opts);
+  fs.mkdirSync(path.join(ctx.dir, '.txn'), { recursive: true });
+  return withLock(path.join(ctx.dir, '.txn', 'index-build.lock'), () => buildIndexUnlocked(ctx, opts), { retries: 3000, waitMs: 20 });
 }
 
 /** The in-place update of buildIndex for a change confined to history shards (see histOnly there). */
