@@ -18,6 +18,7 @@ export interface LinkConfig { topK: number; minScore: number; high: number; medi
 export interface StageConfig { id: string; doc: string | null; deadline: string }
 export interface SpecConfig { documents: Profile[]; extraLex: Record<string, Record<string, unknown>>; stages: StageConfig[]; link: LinkConfig; problems: string[] }
 
+const isDate = (s: string): boolean => DATE.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s; // 2027-02-30 is not a day
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const strList = (v: unknown, max: number): string[] | null => (Array.isArray(v) && v.length <= max && v.every((x) => typeof x === 'string' && x.length <= PATTERN_MAX) ? (v as string[]) : null);
 
@@ -28,9 +29,8 @@ export function compile(src: unknown, flags: string, where: string, problems: st
 }
 function compileList(v: unknown, flags: string, where: string, problems: string[]): RegExp[] {
   if (v === undefined) return [];
-  const list = strList(v, 50);
-  if (list === null) { problems.push(`BAD_CONFIG ${where}`); return []; }
-  return list.flatMap((s, i) => { const r = compile(s, flags, `${where}[${i}]`, problems); return r === null ? [] : [r]; });
+  if (!Array.isArray(v) || v.length > 50) { problems.push(`BAD_CONFIG ${where}`); return []; }
+  return v.flatMap((s, i) => { const r = compile(s, flags, `${where}[${i}]`, problems); return r === null ? [] : [r]; });
 }
 
 function parseDoc(raw: unknown, i: number, problems: string[]): Profile | null {
@@ -108,7 +108,7 @@ export function specConfig(cfg: unknown): SpecConfig {
   if (sec.stages !== undefined) {
     if (!Array.isArray(sec.stages) || sec.stages.length > 100) problems.push('BAD_CONFIG spec.stages');
     else for (const [i, e] of sec.stages.entries()) {
-      if (isObj(e) && typeof e.id === 'string' && STAGE.test(e.id) && typeof e.deadline === 'string' && DATE.test(e.deadline) && !Number.isNaN(Date.parse(e.deadline)) && (e.doc === undefined || (typeof e.doc === 'string' && DOC_ID.test(e.doc)))) stages.push({ id: e.id, doc: typeof e.doc === 'string' ? e.doc : null, deadline: e.deadline });
+      if (isObj(e) && typeof e.id === 'string' && STAGE.test(e.id) && typeof e.deadline === 'string' && isDate(e.deadline) && (e.doc === undefined || (typeof e.doc === 'string' && DOC_ID.test(e.doc)))) stages.push({ id: e.id, doc: typeof e.doc === 'string' ? e.doc : null, deadline: e.deadline });
       else problems.push(`BAD_CONFIG spec.stages[${i}]`);
     }
   }

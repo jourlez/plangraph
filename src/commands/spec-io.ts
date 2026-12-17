@@ -131,7 +131,7 @@ export async function specInit(ctx: Ctx, args: Args<{ lang?: string; id?: string
   if (args.values.lang !== undefined && !/^[a-z]{2,3}$/.test(args.values.lang)) throw usage('--lang: a language code such as en or es');
   const d = draftProfile(text, { id, path: rel, lang: args.values.lang });
   ctx.io.out(`draft profile for ${oneLine(rel, 100)} (id ${id}): would read ${d.stats.statements} statement(s) (mandatory ${d.stats.mandatory}, optional ${d.stats.optional}, informational ${d.stats.informational}) in ${d.stats.modules} module(s); ${d.stats.skipped} sentence(s) without a modal`);
-  say(ctx, 'spec-profile', JSON.stringify(d.profile, null, 1).split('\n').map((l) => oneLine(l, 300)));
+  say(ctx, 'spec-profile', [oneLine(JSON.stringify(d.profile).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e'), 4000)]); // one line, and an angle bracket as a JSON escape: the fence would turn it into a question mark
   for (const n of d.notes) ctx.io.out(oneLine(n, 300));
   ctx.io.data?.({ id, path: rel, profile: d.profile, notes: d.notes, stats: d.stats }, { next: ['plangraph spec init FILE --write', 'plangraph spec ingest'] });
   if (!args.values.write) { ctx.io.out('draft only: nothing written; show it to the owner, then add --write (writes spec.documents in config.json)'); return 0; }

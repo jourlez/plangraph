@@ -83,7 +83,7 @@ export function propose(input: PropInput): Proposal[] {
       const code = input.codeModules.get(r.module);
       if (cfg.moduleMatch && code !== undefined && code !== '' && code === tk.codeModule) { score += BOOST; signals.push('module'); }
       if (tk.epic !== '' && input.neighborEpics.get(r.module)?.has(tk.epic)) { score += BOOST; signals.push('epic'); }
-      found.push({ req: ri, ticket: ti, score: Math.min(1, score), signals });
+      found.push({ req: ri, ticket: ti, score, signals }); // a boost may take the score past 1: it ranks, it is not a probability
     }
     return found.sort((a, b) => b.score - a.score || ((tickets[a.ticket] as PropTicket).key < (tickets[b.ticket] as PropTicket).key ? -1 : 1)).slice(0, cfg.topK);
   });

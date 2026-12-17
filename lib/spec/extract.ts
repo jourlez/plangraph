@@ -202,8 +202,12 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
   const keep: Node[] = [];
   for (const n of opts.reader ?? []) {
     const body = typeof n.text === 'string' ? n.text : '', nn = norm(body), prefix = nn.split(' ').slice(0, 4).join(' ');
-    const find = (test: (l: string) => boolean): number => (prefix === '' ? -1 : normLines.findIndex(test));
-    const at = [find((l) => l === nn), find((l) => l.startsWith(prefix)), find((l) => l.endsWith(nn)), find((l) => l.includes(prefix))].find((x) => x >= 0) ?? -1, line = at + 1;
+    // the line that holds the whole text and is the closest to it in length (a scenario name sits in a short line, not in a long table row that repeats it);
+    // a text that wraps over lines has no such line: the first line that starts with, or holds, its first words
+    let at = -1;
+    if (nn !== '') for (const [i, l] of normLines.entries()) if (l.includes(nn) && (at < 0 || l.length < (normLines[at] as string).length)) at = i;
+    if (at < 0 && prefix !== '') at = [normLines.findIndex((l) => l.startsWith(prefix)), normLines.findIndex((l) => l.includes(prefix))].find((x) => x >= 0) ?? -1;
+    const line = at + 1;
     const strength = strengthOf(body, false) ?? 'mandatory';
     keep.push({ ...n, doc, module: line > 0 ? (lineMod[line] ?? '') : '', ...((line > 0 ? lineStage[line] : '') ? { stage: lineStage[line] as string } : {}), ...(line > 0 ? { line } : {}), strength: strength === 'informational' ? 'informational' : 'mandatory', form: 'criteria', fp: sha(nn, 16) });
     counts.criteria = (counts.criteria ?? 0) + 1;
@@ -227,8 +231,8 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
     }
   }
   if (rows.size === 0) problems.push({ code: 'NO_MODULES' });
-  const unplaced = nodes.filter((n) => n.module === '' && n.form !== 'criteria');
-  if (rows.size > 0 && unplaced.length > 0) problems.push({ code: 'UNPLACED', line: unplaced[0]?.line as number, detail: String(unplaced.length) });
+  const unplaced = nodes.filter((n) => n.module === ''), firstAt = unplaced.map((n) => Number(n.line) || 0).find((l) => l > 0);
+  if (rows.size > 0 && unplaced.length > 0) problems.push({ code: 'UNPLACED', ...(firstAt !== undefined ? { line: firstAt } : {}), detail: String(unplaced.length) });
   if (lex === null || !lex.usable) problems.push({ code: 'NO_LEXICON' });
   else if (nodes.length === 0) problems.push({ code: 'NO_MODAL_FOUND' });
   return { nodes, modules: [...rows.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), problems, counts, skipped };
