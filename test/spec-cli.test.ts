@@ -362,4 +362,22 @@ test('a hostile profile never hangs a command and never echoes the pattern', asy
   assert.ok(!out.includes('(M+)+X'));
 });
 
+test('the new files and fields do not break the format guard, the index build, migrate, compact or reset', async () => {
+  const w = await flatWorld();
+  await text(w, ['spec', 'ingest']);
+  await text(w, ['spec', 'accept', idOf(w, /ruta más corta/), 'FL-9']);
+  await text(w, ['spec', 'propose']);
+  const format = fs.readFileSync(path.join(w.dir, 'format.json'), 'utf8');
+  assert.match(await text(w, ['check']), /./);
+  assert.match(await text(w, ['maintain', 'build']), /./);
+  assert.match(await text(w, ['maintain', 'migrate', '--dry-run']), /./);
+  assert.equal(fs.readFileSync(path.join(w.dir, 'format.json'), 'utf8'), format, 'no format bump');
+  assert.match(await text(w, ['maintain', 'fmt']), /./);
+  assert.match(await text(w, ['status', '--spec']), /covered 1/);
+  assert.match(await text(w, ['maintain', 'compact', '--ci']), /./);
+  assert.match(await text(w, ['status', '--spec']), /covered 1/, 'still read after compact');
+  assert.match(await text(w, ['setup', 'reset', '--yes']), /removed .*spec/);
+  assert.equal(fs.existsSync(path.join(w.dir, 'spec')), false);
+});
+
 void FIX;

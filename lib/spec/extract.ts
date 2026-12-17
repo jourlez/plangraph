@@ -12,12 +12,12 @@ import type { Lexicon } from './lexicon.ts';
 import { PhraseSet } from './lexicon.ts';
 import { cap, cleanDoc, norm, oneSpace, sha, slug, splitSentences, words } from './text.ts';
 
-export type Strength = 'mandatory' | 'optional' | 'informational';
-export interface ModuleRow { id: string; doc: string; title: string; level: number; parent: string; stage: string; line: number; expected?: true }
-export interface Problem { code: string; line?: number; detail?: string }
+type Strength = 'mandatory' | 'optional' | 'informational';
+interface ModuleRow { id: string; doc: string; title: string; level: number; parent: string; stage: string; line: number; expected?: true }
+interface Problem { code: string; line?: number; detail?: string }
 export interface ExtractResult { nodes: Node[]; modules: ModuleRow[]; problems: Problem[]; counts: Record<string, number>; skipped: { line: number; text: string }[] }
 
-export const LINE_CAP = 2000, TEXT_MAX = 2000, LONG = 600, MAX_STATEMENTS = 20000, MAX_LINES = 200000;
+const LINE_CAP = 2000, TEXT_MAX = 2000, LONG = 600, MAX_STATEMENTS = 20000, MAX_LINES = 200000;
 const MAX_SKIPPED = 5000;
 const esc = (c: string): string => c.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
 const ATX = /^(#{1,6})\s+(.*?)\s*#*\s*$/;

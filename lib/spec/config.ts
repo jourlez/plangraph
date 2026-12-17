@@ -3,10 +3,11 @@
 // (`BAD_PATTERN spec.documents[1].modules.line`), never by its value. Pure.
 import { regexSafe } from '../regexsafe.ts';
 
-export const MAX_DOCS = 20, MAX_MODULES = 500, PATTERN_MAX = 200;
+const MAX_DOCS = 20, MAX_MODULES = 500;
+export const PATTERN_MAX = 200;
 export const DEFAULT_BULLETS: readonly string[] = ['●', '○', '•', '▪', '◦', '-', '*', '+', '–'];
 /** An id-shaped first cell of a table row (`FR-12`, `REQ3`). */
-export const DEFAULT_ID = '^[A-Za-z]{1,6}-?\\d{1,5}[a-z]?$';
+const DEFAULT_ID = '^[A-Za-z]{1,6}-?\\d{1,5}[a-z]?$';
 const DOC_ID = /^[a-z0-9][a-z0-9-]{0,31}$/, LANG = /^[a-z]{2,3}$/, DATE = /^\d{4}-\d{2}-\d{2}$/, STAGE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 
 export interface Profile {
@@ -15,7 +16,7 @@ export interface Profile {
   statements: { mandatory: string[] | null; optional: string[] | null; leadIn: RegExp | null; bullets: string[]; splitOn: 'sentence' | 'block'; ignoreActor: RegExp | null; optionalRe: RegExp[]; id: RegExp };
 }
 export interface LinkConfig { topK: number; minScore: number; high: number; medium: number; synonyms: string[][]; moduleMatch: boolean }
-export interface StageConfig { id: string; doc: string | null; deadline: string }
+interface StageConfig { id: string; doc: string | null; deadline: string }
 export interface SpecConfig { documents: Profile[]; extraLex: Record<string, Record<string, unknown>>; stages: StageConfig[]; link: LinkConfig; problems: string[] }
 
 const isDate = (s: string): boolean => DATE.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s; // 2027-02-30 is not a day

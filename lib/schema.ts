@@ -66,7 +66,7 @@ export function refProblem(v: unknown): string | null {
 }
 const optRef: FieldCheck = (r, k) => (has(r, k) ? refProblem(r[k]) : null);
 /** The optional fields a spec reader (`plangraph spec ingest`) adds to a requirement: [field, message] of the first bad one, or null. A message names the field, never the value. */
-export const SPEC_STRENGTHS = ['mandatory', 'optional', 'informational'];
+const SPEC_STRENGTHS = ['mandatory', 'optional', 'informational'];
 export function specFieldProblem(r: Rec): [string, string] | null {
   if (has(r, 'module') && !(typeof r.module === 'string' && (r.module === '' || /^smod:[a-z0-9][a-z0-9._:-]{0,119}$/.test(r.module)))) return ['module', 'module must be empty or a spec module id (smod:...)'];
   if (has(r, 'strength') && !SPEC_STRENGTHS.includes(r.strength as string)) return ['strength', `strength must be one of ${SPEC_STRENGTHS.join(', ')}`];

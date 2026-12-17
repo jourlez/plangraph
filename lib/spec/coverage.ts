@@ -9,7 +9,7 @@
 import { requirementState } from '../flow/rtm.ts';
 import type { SpecDecision } from './store.ts';
 
-export type CovState = 'covered' | 'partial' | 'uncovered' | 'pending' | 'waived' | 'informational';
+type CovState = 'covered' | 'partial' | 'uncovered' | 'pending' | 'waived' | 'informational';
 export interface CovReq { id: string; module: string; stage: string; line: number; strength: string; fp: string; text: string; supersededBy?: string }
 export interface CovLink { from: string; to: string; attrs: Record<string, unknown> }
 export interface CovTicket { key: string; done: boolean; proven: boolean; ignored: boolean; sp: number | null; sprintEnd: string | null }
