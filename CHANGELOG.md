@@ -4,7 +4,15 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
-## [3.1.2] - 2026-12-17
+## [3.1.3] - 2026-12-17
+
+3.1.2 was tagged but never published: its Windows run found two of the new tests assume POSIX. This release is 3.1.2 plus that fix.
+
+### Fixed
+- The unreadable-file catalog test is skipped on Windows, where a file cannot be made unreadable with chmod.
+- The migrate report tests pass the preload to `node --import` as a file URL, which Windows requires.
+
+## [3.1.2] - 2026-12-17 (not published)
 
 3.1.1 was tagged but never published: its coverage job failed the per-file branch floor on eight files added in 3.1.0. This release is 3.1.1 plus tests for those branches.
 

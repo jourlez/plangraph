@@ -41,7 +41,7 @@ test('descriptor files: a missing path, a folder, a link and a too-big file each
   assert.ok(sink.rows('edge').some((e) => e.id.startsWith('in|catalog:component:default/svc-a|catalog:system:default/shop')));
   assert.deepEqual(sink.gone('edge'), []);
 });
-test('an unreadable descriptor file is reported, not thrown', { skip: process.getuid?.() === 0 }, async () => {
+test('an unreadable descriptor file is reported, not thrown', { skip: process.getuid?.() === 0 || process.platform === 'win32' }, async () => {
   const d = tmp(), f = put(path.join(d, 'locked.yaml'), COMPONENT('svc-a'));
   fs.chmodSync(f, 0);
   const { runs } = await runAll(createCatalogSource({ roots: [], files: [f] }));
