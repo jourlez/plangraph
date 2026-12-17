@@ -5,7 +5,7 @@
 import { CONTRACT_METHODS, MAX_OPS, MAX_TEXT, parseSpec } from './parse.ts';
 import type { ApiOp, ApiSpec, SpecResult } from './parse.ts';
 
-export const MAX_TOKENS = 1_000_000, MAX_DEPTH = 64;
+const MAX_TOKENS = 1_000_000, MAX_DEPTH = 64;
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const text = (x: unknown): string | undefined => (typeof x === 'string' && x.trim() !== '' ? x.replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT) : undefined);
 const fail = (error: string): SpecResult => ({ ok: false, error });

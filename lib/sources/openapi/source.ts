@@ -27,7 +27,7 @@ export interface OpenapiSourceOptions extends CloneOptions {
 }
 
 const SOURCE = 'openapi';
-export const SPECS_UNIT = 'specs', CLIENT_PREFIX = 'clients:';
+const SPECS_UNIT = 'specs', CLIENT_PREFIX = 'clients:';
 const MAX_SPEC_BYTES = 32 * 1024 * 1024, MAX_CODE_BYTES = 256 * 1024, CHUNK_FILES = 300, CHUNK_BYTES = 32 * 1024 * 1024;
 const CODE_EXTS = new Set(['cs', 'vb', 'fs', 'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'java', 'kt', 'py', 'go', 'rb', 'php', 'swift', 'rs', 'scala', 'dart']);
 const cmp = (a: string, b: string): number => (a < b ? -1 : 1);

@@ -32,7 +32,7 @@ export interface CatalogSourceOptions extends CloneOptions {
 }
 
 const SOURCE = 'catalog';
-export const FILES_UNIT = 'local/files', SBOM_UNIT = 'sbom', EDGES_UNIT = 'edge_files';
+const FILES_UNIT = 'local/files', SBOM_UNIT = 'sbom', EDGES_UNIT = 'edge_files';
 const MAX_DESCRIPTOR_BYTES = 1024 * 1024, MAX_SBOM_BYTES = 32 * 1024 * 1024, MAX_EDGE_FILE_BYTES = 16 * 1024 * 1024, MAX_PATHS = 100_000, MAX_DESCRIPTORS = 50, MAX_TREE_SBOMS = 5;
 const DESCRIPTOR = /^catalog-info\.ya?ml$/i, TREE_SBOM = /(^|\/)(bom\.json|[^/]+\.(cdx|bom)\.json)$/i;
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

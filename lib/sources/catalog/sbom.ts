@@ -1,9 +1,9 @@
 // CycloneDX JSON (ECMA-424, https://cyclonedx.org/specification/overview/): the components with a package URL become packages, the dependency graph becomes package-to-package pairs
 // kept only when both ends are components of the same document. Pure: text in, plain facts out. Untrusted input: every field is type-checked, text is cut, counts are capped.
-export const MAX_COMPONENTS = 50_000, MAX_PAIRS = 100_000, MAX_NEST = 8;
+const MAX_COMPONENTS = 50_000, MAX_PAIRS = 100_000, MAX_NEST = 8;
 
-export interface SbomPackage { id: string; ecosystem: string; name: string; version?: string; ref?: string }
-export interface Sbom {
+interface SbomPackage { id: string; ecosystem: string; name: string; version?: string; ref?: string }
+interface Sbom {
   specVersion: string;
   packages: SbomPackage[];
   /** [from package id, to package id], sorted, no repeat, both ends are components of this document */

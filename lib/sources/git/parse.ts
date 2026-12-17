@@ -10,7 +10,8 @@ export interface RawCommit {
   /** the paths the commit changed (the new name of a rename), at most MAX_PATHS of them, each at most MAX_PATH_CHARS; absent for a merge and when file lists were not requested */
   paths?: string[];
 }
-export const MAX_PATHS = 200, MAX_PATH_CHARS = 300;
+export const MAX_PATHS = 200;
+const MAX_PATH_CHARS = 300;
 /** One path from a numstat or name-only line: a rename (`dir/{old => new}/f`, `old => new`) gives the new name; control characters and over-long paths are dropped. */
 export function cleanPath(raw: string): string | null {
   let p = raw.trim();

@@ -17,10 +17,10 @@ import { parseSite } from './site.ts';
 import type { SiteAddress } from './site.ts';
 import { ZipRefused, docxText } from './zip.ts';
 
-export const SYSTEM = 'sharepoint';
+const SYSTEM = 'sharepoint';
 const GRAPH = 'https://graph.microsoft.com/v1.0';
-export const DEFAULT_MAX_FILES = 20_000;
-export const DEFAULT_MAX_TEXT_BYTES = 200_000;
+const DEFAULT_MAX_FILES = 20_000;
+const DEFAULT_MAX_TEXT_BYTES = 200_000;
 const MAX_FOLDERS_SEEN = 100_000; // not kept: folders are only counted, so memory stays bounded by max_files
 const MAX_DOWNLOAD = 8 * 1024 * 1024; // a text file larger than this is not downloaded, whatever max_text_bytes says
 const MAX_DOCX = 10 * 1024 * 1024, MAX_DOCX_XML = 16 * 1024 * 1024; // compressed file and inflated word/document.xml

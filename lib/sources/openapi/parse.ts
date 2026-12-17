@@ -1,10 +1,10 @@
 // Pure parsers for the openapi source: an OpenAPI document (JSON) to its operations, a Kiota lock file to its include patterns, and the match of a string literal
 // in client code to an operation path. No I/O. Untrusted input: every field is type-checked and capped, nothing is evaluated.
-export const METHODS = ['get', 'put', 'post', 'delete', 'patch', 'head', 'options', 'trace'] as const;
-export type Method = (typeof METHODS)[number];
+const METHODS = ['get', 'put', 'post', 'delete', 'patch', 'head', 'options', 'trace'] as const;
+type Method = (typeof METHODS)[number];
 /** The methods of the other contract formats (lib/sources/openapi/contracts.ts): protobuf rpc, AsyncAPI send and receive, GraphQL root fields. */
 export const CONTRACT_METHODS = ['rpc', 'send', 'receive', 'query', 'mutation', 'subscription'] as const;
-export type ContractMethod = (typeof CONTRACT_METHODS)[number];
+type ContractMethod = (typeof CONTRACT_METHODS)[number];
 export const MAX_OPS = 5000, MAX_TEXT = 300;
 
 export interface ApiOp { method: Method | ContractMethod; path: string; operationId?: string; summary?: string; tags?: string[]; deprecated?: boolean }
@@ -83,7 +83,7 @@ export function parseKiotaLock(raw: string): KiotaLock | null {
 }
 
 /** Kiota's include/exclude path glob: `*` matches any run of characters, including `/` (the inclusive reading, so a pattern never hides an operation it meant to keep). */
-export function kiotaPatternMatches(pattern: string, opPath: string): boolean {
+function kiotaPatternMatches(pattern: string, opPath: string): boolean {
   const re = new RegExp(`^${pattern.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 'i');
   return re.test(opPath);
 }

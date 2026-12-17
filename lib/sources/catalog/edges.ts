@@ -3,13 +3,14 @@
 //   {"v":1,"from":"<id>","to":"<id>","type":"uses","evidence":"text","confidence":"inferred","source":"otel"}
 // `v` must be 1; `from`, `to`, `type`, `confidence` and `source` are required; `evidence` is optional text (at most 300 characters). Any other field is refused (a typo must not pass).
 // Pure: text in, rows and problems out.
-export const EDGE_FILE_VERSION = 1;
+const EDGE_FILE_VERSION = 1;
 export const EDGE_FILE_TYPES = ['uses', 'relates', 'in', 'owns'] as const;
-export const EDGE_FILE_CONFIDENCE = ['inferred', 'declared'] as const;
-export const EDGE_FILE_SOURCES = ['otel', 'appmap', 'other'] as const;
-export const MAX_EDGE_ROWS = 20_000, MAX_LINE = 4096, MAX_FILE_PROBLEMS = 20;
+const EDGE_FILE_CONFIDENCE = ['inferred', 'declared'] as const;
+const EDGE_FILE_SOURCES = ['otel', 'appmap', 'other'] as const;
+export const MAX_EDGE_ROWS = 20_000;
+const MAX_LINE = 4096, MAX_FILE_PROBLEMS = 20;
 
-export interface EdgeFileRow { type: (typeof EDGE_FILE_TYPES)[number]; from: string; to: string; confidence: (typeof EDGE_FILE_CONFIDENCE)[number]; source: (typeof EDGE_FILE_SOURCES)[number]; evidence: string }
+interface EdgeFileRow { type: (typeof EDGE_FILE_TYPES)[number]; from: string; to: string; confidence: (typeof EDGE_FILE_CONFIDENCE)[number]; source: (typeof EDGE_FILE_SOURCES)[number]; evidence: string }
 export interface EdgeFileResult { rows: EdgeFileRow[]; problems: string[]; /** lines that were refused (more than `problems` lists) */ refused: number; truncated: boolean }
 
 /** A reference id for an edge end: 1 to 300 characters, no control character, no `|` (it separates the parts of an edge id), no space at either end. A row of the history may or may not exist yet. */

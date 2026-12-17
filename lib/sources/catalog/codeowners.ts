@@ -5,9 +5,9 @@ import type { Glob } from '../../graph/repo.ts';
 
 /** Where GitHub looks, in its order: the first that exists is the file. */
 export const CODEOWNERS_PATHS = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'] as const;
-export const MAX_RULES = 1000, MAX_MATCH_TESTS = 1_500_000;
+const MAX_RULES = 1000, MAX_MATCH_TESTS = 1_500_000;
 
-export interface OwnerShare { owner: string; files: number; patterns: Array<{ pattern: string; files: number }> }
+interface OwnerShare { owner: string; files: number; patterns: Array<{ pattern: string; files: number }> }
 export interface Ownership { owners: OwnerShare[]; rules: number; unowned: number; /** false when the work budget ran out: the counts are partial */ complete: boolean }
 
 export function ownership(text: string, paths: readonly string[], budget: number = MAX_MATCH_TESTS): Ownership {

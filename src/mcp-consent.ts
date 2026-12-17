@@ -75,7 +75,7 @@ const SHAPES: Readonly<Record<string, RegExp>> = Object.freeze({ jira: new RegEx
 const SHAPE_NAMES: Readonly<Record<string, string>> = Object.freeze({ jira: 'HOST', confluence: 'HOST/SPACE', github: 'OWNER/REPO', ado: 'ORG', azure: 'GUID', entra: 'GUID' });
 
 /** A refused request: a fixed message that never repeats the value. */
-export class ConsentInputError extends Error {}
+class ConsentInputError extends Error {}
 const refuse = (m: string): never => { throw new ConsentInputError(m); };
 
 /** The string fields of a call, each checked: only the tool's properties, the required ones present, strings of bounded length with no control character. */

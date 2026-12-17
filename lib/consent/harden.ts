@@ -145,7 +145,7 @@ export function isApplied(file: string, block: HardenBlock): boolean {
 export const DEFAULT_PLUGIN_ID = 'plangraph@plangraph-marketplace';
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}@[a-z0-9][a-z0-9._-]{0,63}$/;
 /** One key of the managed document: its dotted name, whether the consent boundary needs it, why, and the documentation page it was checked against. */
-export interface ManagedKey { key: string; optional: boolean; why: string; doc: string }
+interface ManagedKey { key: string; optional: boolean; why: string; doc: string }
 export interface ManagedSettings { document: Record<string, unknown>; keys: ManagedKey[]; deploy: string[] }
 
 /** An https collector URL with no user, password, query, fragment, space or control character, at most 300 characters; null when it is not one. */

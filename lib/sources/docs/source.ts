@@ -37,7 +37,7 @@ export interface DocsSourceOptions extends CloneOptions {
 }
 
 const SOURCE = 'docs';
-export const FILES_UNIT = 'local/files';
+const FILES_UNIT = 'local/files';
 const TEXT_FILE = /\.(md|mdx|markdown|txt)$/i;
 const MAX_READ = 4 * 1024 * 1024; // a document over this size gets a row without text
 const CHUNK_FILES = 300, CHUNK_BYTES = 32 * 1024 * 1024;

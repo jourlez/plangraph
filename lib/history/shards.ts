@@ -126,7 +126,7 @@ export function scanHistory(ctx: HistoryCtx, kind: string, onRow: (row: Row, rel
 }
 
 /** For each id the first shard (by path) that holds it, reading every shard of the kind; an id no shard holds is left out. The default `locate` of writeHistoryRows. */
-export function locateByScan(ctx: HistoryCtx, kind: string, ids: readonly string[]): Map<string, string> {
+function locateByScan(ctx: HistoryCtx, kind: string, ids: readonly string[]): Map<string, string> {
   const want = new Set(ids), out = new Map<string, string>();
   scanHistory(ctx, kind, (r, rel) => { const id = r.id as string; if (want.has(id) && !out.has(id)) out.set(id, rel); });
   return out;

@@ -5,9 +5,9 @@
 import { parseYaml } from './yaml.ts';
 import type { Yaml } from './yaml.ts';
 
-export const ENTITY_KINDS = ['component', 'api', 'system', 'resource'] as const;
-export type EntityKind = (typeof ENTITY_KINDS)[number];
-export const MAX_RELATIONS = 200;
+const ENTITY_KINDS = ['component', 'api', 'system', 'resource'] as const;
+type EntityKind = (typeof ENTITY_KINDS)[number];
+const MAX_RELATIONS = 200;
 
 export interface EntityRef { kind: string; namespace: string; name: string }
 export interface Entity {
