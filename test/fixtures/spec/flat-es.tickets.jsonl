@@ -1,0 +1,12 @@
+{"key":"FL-1","summary":"Asignar rutas a vehículos y modificarlas durante la jornada","epic":"Despacho","expect":["asignar rutas a los vehículos"],"kind":"clear"}
+{"key":"FL-2","summary":"Programar mantenimientos preventivos por kilometraje o tiempo de uso del vehículo","epic":"Mantenimiento","expect":["programar los mantenimientos preventivos"],"kind":"clear"}
+{"key":"FL-3","summary":"Emitir facturas del servicio por zona y controlar los cobros pendientes","epic":"Facturación","expect":["emitir las facturas del servicio"],"kind":"clear"}
+{"key":"FL-4","summary":"Esquema de usuarios y permisos por rol con bitácora de auditoría","epic":"Administración","expect":["esquema de usuarios y permisos por rol"],"kind":"clear"}
+{"key":"FL-5","summary":"Alta de conductores con datos personales y licencia","epic":"Despacho","expect":["registrar los datos personales y la licencia"],"kind":"partial"}
+{"key":"FL-6","summary":"Registrar pagos parciales de una factura","epic":"Facturación","expect":["registrar pagos parciales"],"kind":"partial"}
+{"key":"FL-7","summary":"Avisar al despachador cuando el vehículo se desvíe de la ruta","epic":"Despacho","expect":["avise al despachador"],"kind":"ambiguous"}
+{"key":"FL-8","summary":"Avisar al despachador cuando el vehículo se desvíe de la ruta asignada","epic":"Despacho","expect":["avise al despachador"],"kind":"ambiguous"}
+{"key":"FL-9","summary":"Compute the shortest route between two points of the service zone","epic":"Despacho","expect":["ruta más corta"],"kind":"cross"}
+{"key":"FL-10","summary":"Actualizar el logotipo del sitio web institucional","epic":"Web","expect":[],"kind":"unrelated"}
+{"key":"FL-11","summary":"Migrar la base de datos de pruebas al nuevo servidor","epic":"Infra","expect":[],"kind":"unrelated"}
+{"key":"FL-12","summary":"Capacitar al personal comercial en el nuevo catálogo","epic":"Ventas","expect":[],"kind":"unrelated"}

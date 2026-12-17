@@ -1,0 +1,5 @@
+{"key":"ST-1","summary":"Define geofences as an administrator","epic":"Tracking","covers":"FR-1","expect":["define geofences"],"kind":"clear"}
+{"key":"ST-2","summary":"Alert the dispatcher when a vehicle leaves a geofence","epic":"Tracking","expect":["alert a dispatcher"],"kind":"clear"}
+{"key":"ST-3","summary":"Daily distance report for each vehicle in CSV and PDF","epic":"Reporting","expect":["daily distance report","csv and pdf"],"kind":"clear"}
+{"key":"ST-4","summary":"Record the position of every vehicle once per minute","epic":"Tracking","expect":["record the position of every vehicle"],"kind":"clear"}
+{"key":"ST-5","summary":"Refresh the marketing landing page","epic":"Web","expect":[],"kind":"unrelated"}

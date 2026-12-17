@@ -1,0 +1,15 @@
+{
+  "lang": "en",
+  "stopwords": ["a", "an", "and", "are", "as", "at", "be", "been", "by", "can", "for", "from", "has", "have", "if", "in", "into", "is", "it", "its", "of", "on", "or", "such", "that", "the", "their", "then", "there", "these", "this", "those", "to", "was", "were", "when", "where", "which", "while", "with", "within", "without", "all", "any", "each", "also", "other", "not", "no", "per", "so", "than", "who", "will"],
+  "suffixes": ["ations", "ation", "ments", "ment", "ness", "ings", "ing", "ies", "ied", "ers", "er", "ed", "es", "s"],
+  "abbreviations": ["e.g", "i.e", "etc", "vs", "approx", "no", "fig", "sec", "mr", "mrs", "dr", "inc", "ltd"],
+  "mandatory": ["shall", "must", "is required to", "are required to", "is required", "are required", "must not", "shall not"],
+  "prohibition": ["shall not", "must not", "is not allowed", "are not allowed", "is prohibited", "are prohibited", "may not"],
+  "optional": ["should", "may", "can optionally", "optionally", "is recommended", "are recommended", "nice to have", "could"],
+  "lead_in": ["at least the following", "^ the system shall support", "^ requirements"],
+  "note": ["^ note", "^ notes", "^ rationale", "^ informative", "^ example", "^ for example"],
+  "gherkin": ["^ feature", "^ scenario", "^ scenario outline", "^ background", "^ given", "^ when", "^ then", "^ and", "^ but", "^ rule", "^ examples"],
+  "module_words": ["modules", "components", "subsystems"],
+  "infinitive_suffixes": [],
+  "verbs": ["add", "allow", "assign", "authenticate", "calculate", "create", "delete", "display", "edit", "enable", "export", "generate", "import", "list", "log", "manage", "notify", "provide", "record", "register", "search", "send", "show", "store", "support", "track", "update", "upload", "validate", "view"]
+}
