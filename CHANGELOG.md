@@ -4,6 +4,9 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+### Added
+- Spec coverage, deterministic and without a model: `spec init` (a draft profile for a requirements document), `spec ingest` (requirement nodes with module, stage, line, strength and fingerprint, plus `spec/modules.jsonl`), `spec propose` (TF-IDF candidates, print only), `spec accept`, `spec reject`, `spec waive`, `spec gaps`, `status --spec` and `check --spec`. Modal words, stop words and suffixes are data (`lib/spec/lexicon/`, English and Spanish, more through `spec.lexicons.extra`); a document is described by a `spec.documents` profile in `config.json`. Confirmed links are `satisfies` links with `why: spec-confirmed` and a text fingerprint; an edited statement makes its links suspect. The data format is unchanged (docs/FORMAT.md section 16). The ask, plan and setup skills know the commands.
+
 ## [3.1.5] - 2026-12-17
 
 Status, forecast and check now say what the plan lags behind, an older plangraph refuses a newer graph in one clear line, and the burn-up no longer waits for snapshots.
