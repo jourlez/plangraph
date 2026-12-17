@@ -100,7 +100,8 @@ test('discardTemp leaves a file that is no longer the one the build created, and
   const d = mk(), tmp = path.join(d, 'x.tmp-2');
   fs.writeFileSync(tmp, 'a');
   const old = fs.lstatSync(tmp);
-  fs.rmSync(tmp); fs.writeFileSync(path.join(d, 'other'), 'b'); fs.renameSync(path.join(d, 'other'), tmp); // a different file at the name (a new inode)
+  fs.renameSync(tmp, `${tmp}.kept`); // the original stays alive, so its inode number cannot be handed to the next file (ext4 reuses a freed one at once)
+  fs.writeFileSync(tmp, 'b'); // a different file at the name
   discardTemp(tmp, old, () => {});
   assert.equal(fs.existsSync(tmp), true, 'another file is never removed');
   fs.rmSync(tmp);

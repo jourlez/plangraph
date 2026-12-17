@@ -647,7 +647,7 @@ export function buildIndex(ctx: { dir: string }, opts: Parameters<typeof buildIn
   let isDir = false; try { isDir = fs.statSync(ctx.dir).isDirectory(); } catch { /* the build below refuses a missing directory */ }
   if (!isDir) return buildIndexUnlocked(ctx, opts);
   fs.mkdirSync(path.join(ctx.dir, '.txn'), { recursive: true });
-  return withLock(path.join(ctx.dir, '.txn', 'index-build.lock'), () => buildIndexUnlocked(ctx, opts), { retries: 3000, waitMs: 20 });
+  return withLock(path.join(ctx.dir, '.txn', 'index-build.lock'), () => buildIndexUnlocked(ctx, opts), { retries: 9000, waitMs: 20 });
 }
 
 /** The in-place update of buildIndex for a change confined to history shards (see histOnly there). */

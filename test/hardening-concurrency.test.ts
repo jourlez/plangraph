@@ -67,7 +67,7 @@ test('ingest writers in parallel with flow claim and each other: every node and 
     jobs = await Promise.all(jobs.map((j, i) => (j.code === 4 ? child(argvs[i] as string[]) : j)));
   }
   assert.deepEqual(jobs.filter((j) => j.code === 4).length, 0, 'no command is still refused after the retries');
-  assert.equal(readNodeKind({ dir: W.dir }, 'requirement').length, 12, '4 documents of 3 requirements, nothing lost, no duplicate');
+  assert.equal(readNodeKind({ dir: W.dir }, 'requirement').length, 12, `4 documents of 3 requirements, nothing lost, no duplicate; the writers ended: ${jobs.slice(0, 6).map((j, i) => `${argvs[i]?.slice(2).join(' ')} exit ${String(j.code)} ${j.err.trim().slice(0, 120)}`).join(' | ')}`);
   assert.equal(readEvents(W.dir).length, before + 1, 'the progress event is stored once');
   const xr = readStoreAt(W.dir).readKind('xref', { defaults: false });
   for (const t of ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4', 'ABC-5', 'ABC-6']) assert.equal(xr.filter((r) => r.id === t && r.sys === 'jira').length, 1, `${t}: one xref row, none lost, none doubled`);

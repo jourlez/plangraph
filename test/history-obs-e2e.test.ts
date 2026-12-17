@@ -64,14 +64,13 @@ test('the schedule-from-tracker preview maps the assignee to the plan person wit
 
 test('writeDerivedHistory runs on a real context (its io is read-only), adds the finished sprint once, and keeps a row the owner wrote', () => {
   const run = world();
-  const ctx = makeContext({ cwd: run.repo, env: run.env as never, flags: {}, io: { out: () => {}, err: () => {} } } as never);
-  const first = writeDerivedHistory(ctx);
+  const first = (() => { using ctx = makeContext({ cwd: run.repo, env: run.env as never, flags: {}, io: { out: () => {}, err: () => {} } } as never); return writeDerivedHistory(ctx); })(); // disposed: an open index handle blocks the cleanup on Windows
   assert.match(first ?? '', /^wrote 1 row\(s\) to history\.jsonl$/);
   const file = path.join(run.repo, '.plangraph', 'history.jsonl');
   const rows = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { sprint: number; source: string });
   assert.deepEqual(rows.map((r) => [r.sprint, r.source]), [[7, 'tracker']]);
   fs.writeFileSync(file, `${JSON.stringify({ sprint: 7, planned: 1, done: 1, source: 'owner' })}\n`);
-  const again = writeDerivedHistory(makeContext({ cwd: run.repo, env: run.env as never, flags: {}, io: { out: () => {}, err: () => {} } } as never));
+  const again = (() => { using ctx = makeContext({ cwd: run.repo, env: run.env as never, flags: {}, io: { out: () => {}, err: () => {} } } as never); return writeDerivedHistory(ctx); })();
   assert.equal(again, null, 'nothing to write: the owner row of that sprint is kept');
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8').trim()).source, 'owner');
 });
