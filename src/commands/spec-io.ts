@@ -1,0 +1,367 @@
+// plangraph spec ...: the spec-coverage commands (init, ingest, propose, accept, reject, waive, gaps) and the two views (`status --spec`, `check --spec`).
+// Deterministic: no model, no network. Spec text, ticket text and config text are untrusted: printed through oneLine and inside fences. The only writes are
+// requirement nodes and spec/modules.jsonl (ingest), links and spec/decisions.jsonl (accept, reject, waive), cache/spec-proposals.jsonl (propose) and
+// config.json (init --write). Nothing is ever confirmed by the CLI on its own: accept is explicit, and a batch is a dry run until --apply.
+import fs from 'node:fs';
+import path from 'node:path';
+import { oneLine } from '../../lib/sanitize.ts';
+import { readCapped } from '../../lib/jsonl.ts';
+import { openStore } from '../../lib/planstore.ts';
+import { readNodeKind, updateNodes } from '../../lib/ingest/write.ts';
+import { parseRequirementsDoc, criteriaOptsOf } from '../../lib/ingest/requirements.ts';
+import { checkRepoPath } from '../../lib/gitsafe.ts';
+import { loadModel, readConfig } from '../../lib/model.ts';
+import { readEvents } from '../../lib/store2/batches.ts';
+import { taskFacts } from '../../lib/flow/rtm.ts';
+import { specConfig } from '../../lib/spec/config.ts';
+import type { SpecConfig } from '../../lib/spec/config.ts';
+import { lexiconFor, shippedLangs } from '../../lib/spec/lexicon.ts';
+import type { Lexicon } from '../../lib/spec/lexicon.ts';
+import { extractSpec } from '../../lib/spec/extract.ts';
+import { planIngest } from '../../lib/spec/ingest.ts';
+import { draftProfile } from '../../lib/spec/draft.ts';
+import { byModule, coverage } from '../../lib/spec/coverage.ts';
+import type { CovLink, CovReq, CovTicket, ReqCov } from '../../lib/spec/coverage.ts';
+import { propose } from '../../lib/spec/propose.ts';
+import type { PropReq, PropTicket } from '../../lib/spec/propose.ts';
+import { addDecision, mergeSpecModules, readProposals, readSpecDecisions, readSpecModules, writeProposals, writeSpecDecisions, writeSpecModules } from '../../lib/spec/store.ts';
+import type { Proposal, SpecDecision, SpecModule } from '../../lib/spec/store.ts';
+import { norm } from '../../lib/spec/text.ts';
+import { endDateOf } from './sprint-word.ts';
+import { actorOf } from './flow-util.ts';
+import { fenceBlock, needBrain, sayBadConfig, usage, writeState } from './shared.ts';
+import type { Ctx, Args } from '../context.ts';
+import type { Node } from '../../lib/store2/pg.ts';
+
+type Row = Record<string, unknown>;
+const MAX_DOC_BYTES = 8 * 1024 * 1024, SHOWN = 40, MAX_SHOWN = 500;
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const CONF = ['low', 'medium', 'high'];
+
+/** A file inside the repository, read capped: `arg` is resolved from `base`; anything that is not a regular file under the root is a usage error. */
+function readInside(ctx: Ctx, base: string, arg: string): { rel: string; text: string } {
+  const fail = (): never => { throw usage(`cannot read ${oneLine(arg, 80)}: not a file inside the repository`); };
+  let real: string, root: string;
+  try { real = fs.realpathSync.native(path.resolve(base, arg)); root = fs.realpathSync.native(ctx.root); } catch { return fail(); }
+  const rel = path.relative(root, real);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return fail();
+  let text: string;
+  try { text = readCapped(real, MAX_DOC_BYTES); } catch { return fail(); }
+  return { rel: rel.split(path.sep).join('/'), text };
+}
+const readConfigured = (ctx: Ctx, p: string): { rel: string; text: string } => { let safe: string; try { safe = checkRepoPath(p); } catch { throw usage('a spec document path in config.json is not a clean repository path'); } return readInside(ctx, ctx.root, safe); };
+
+function lexicons(cfg: SpecConfig): Map<string, Lexicon> {
+  const out = new Map<string, Lexicon>();
+  for (const l of [...new Set([...shippedLangs(), ...Object.keys(cfg.extraLex)])].sort()) { const x = lexiconFor(l, cfg.extraLex); if (x !== null) out.set(l, x); }
+  return out;
+}
+
+interface State {
+  cfg: SpecConfig; store: ReturnType<typeof openStore>; nodes: Node[]; reqs: CovReq[]; replaced: Map<string, string>; linkRows: Row[]; links: CovLink[];
+  decisions: SpecDecision[]; modules: SpecModule[]; tickets: Row[];
+}
+function loadState(ctx: Ctx): State {
+  needBrain(ctx);
+  const cfg = specConfig(ctx.config());
+  sayBadConfig(ctx, cfg.problems);
+  const store = openStore(ctx), nodes = readNodeKind(ctx, 'requirement').filter((n) => typeof n.doc === 'string' && n.doc !== '');
+  const live = nodes.filter((n) => n.status !== 'dropped' && n.gone !== true && ['mandatory', 'optional', 'informational'].includes(str(n.strength)));
+  const reqs = live.map((n): CovReq => ({ id: n.id, module: str(n.module), stage: str(n.stage), line: Number(n.line) || 0, strength: str(n.strength), fp: str(n.fp), text: str(n.text) }));
+  const replaced = new Map(nodes.filter((n) => typeof n.superseded_by === 'string' && n.superseded_by !== '').map((n) => [n.id, n.superseded_by as string] as const));
+  const linkRows = (store.readKind('link', { defaults: false }) as Row[]).filter((l) => l.rel === 'satisfies' && l.from_type === 'ticket' && l.to_type === 'requirement');
+  const links = linkRows.map((l): CovLink => ({ from: str(l.from), to: str(l.to), attrs: l.attrs !== null && typeof l.attrs === 'object' && !Array.isArray(l.attrs) ? l.attrs as Row : {} }));
+  return { cfg, store, nodes, reqs, replaced, linkRows, links, decisions: readSpecDecisions(ctx.dir), modules: readSpecModules(ctx.dir), tickets: store.readKind('ticket', { defaults: false }) as Row[] };
+}
+/** Plan tickets that are work (not epics, not plan epics): their keys. */
+function taskTickets(rows: readonly Row[]): Row[] {
+  const epics = new Set(rows.map((t) => str(t.epic)).filter(Boolean));
+  return rows.filter((t) => { const k = str(t.key); return k !== '' && !epics.has(k) && !(k.startsWith('sp:') && !k.includes('/')); });
+}
+function ticketFacts(ctx: Ctx, rows: readonly Row[]): Map<string, CovTicket> {
+  const model = loadModel(ctx.dir, { config: ctx.config() }), keys = rows.map((t) => str(t.key)).filter((k) => model.tickets.has(k));
+  const events = readEvents(ctx.dir).map((e) => ({ ...e, evidence: Array.isArray(e.evidence) ? e.evidence.filter((x): x is string => typeof x === 'string') : [] }));
+  const facts = taskFacts(model, events as never, keys), out = new Map<string, CovTicket>();
+  for (const t of rows) {
+    const key = str(t.key), f = facts.get(key);
+    if (f === undefined) continue;
+    const sprint = model.sched.get(key)?.sprint, end = typeof sprint === 'number' && Number.isInteger(sprint) && sprint > 0 ? endDateOf(ctx, sprint)?.end ?? null : null;
+    out.set(key, { key, done: f.done, proven: f.proven, ignored: f.ignored, sp: typeof t.sp === 'number' && t.sp > 0 ? t.sp : null, sprintEnd: end });
+  }
+  return out;
+}
+const pendingOf = (reqs: readonly CovReq[], proposals: readonly Proposal[]): Set<string> => {
+  const fp = new Map(reqs.map((r) => [r.id, r.fp] as const));
+  return new Set(proposals.filter((p) => (p.conf === 'high' || p.conf === 'medium') && p.ambiguous !== true && fp.get(p.req) === p.fp_req).map((p) => p.req));
+};
+function covered(ctx: Ctx, st: State): { rows: ReqCov[]; facts: Map<string, CovTicket> } {
+  const facts = ticketFacts(ctx, st.tickets), proposals = readProposals(ctx.dir);
+  return { rows: coverage({ reqs: st.reqs, links: st.links, decisions: st.decisions, tickets: facts, pending: pendingOf(st.reqs, proposals) }, st.replaced), facts };
+}
+/** A spec module named by id, a unique ending of its id, or its title (folded); null when none or several match. */
+function findModule(mods: readonly SpecModule[], want: string): SpecModule | null {
+  const hits = mods.filter((m) => m.id === want);
+  if (hits.length === 1) return hits[0] as SpecModule;
+  const w = norm(want), loose = mods.filter((m) => m.id.endsWith(`.${want}`) || m.id.endsWith(want) || norm(m.title) === w || norm(m.title).endsWith(` ${w}`));
+  return loose.length === 1 ? loose[0] as SpecModule : null;
+}
+const needModule = (mods: readonly SpecModule[], want: string): SpecModule => findModule(mods, want) ?? ((): never => { throw usage(`--module ${oneLine(want, 60)}: no single spec module has that id or title (plangraph status --spec lists them)`); })();
+function findReq(reqs: readonly CovReq[], arg: string): CovReq {
+  const a = arg.trim(), exact = reqs.filter((r) => r.id === a), pre = a.length >= 5 ? reqs.filter((r) => r.id.startsWith(a)) : [];
+  const hit = exact.length === 1 ? exact : pre;
+  if (hit.length === 1) return hit[0] as CovReq;
+  throw usage(hit.length > 1 ? `${oneLine(a, 40)} names several requirements: give more of the id` : `${oneLine(a, 40)} is not a live spec requirement (plangraph spec gaps lists them)`);
+}
+function needTicket(st: State, key: string): Row {
+  const t = taskTickets(st.tickets).find((x) => str(x.key) === key);
+  if (t === undefined) throw usage(`${oneLine(key, 60)} is not a task ticket of the plan (use the plan key)`);
+  return t;
+}
+const day = (ctx: Ctx): string => ctx.now().toISOString().slice(0, 10);
+const say = (ctx: Ctx, label: string, lines: string[]): void => { if (lines.length) ctx.io.outBlock(fenceBlock(label, lines)); };
+const limitOf = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 1 ? Math.min(v, MAX_SHOWN) : SHOWN);
+
+// ---------------------------------------------------------------- init
+export async function specInit(ctx: Ctx, args: Args<{ lang?: string; id?: string; write?: boolean }>): Promise<number> {
+  needBrain(ctx);
+  const [arg] = args.positionals as [string], { rel, text } = readInside(ctx, ctx.cwd ?? ctx.root, arg);
+  const id = args.values.id ?? (rel.split('/').pop() ?? 'doc').replace(/\.[^.]*$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) ?? 'doc';
+  if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(id)) throw usage('--id: 1 to 32 characters of a-z, 0-9 and -, starting with a letter or digit');
+  if (args.values.lang !== undefined && !/^[a-z]{2,3}$/.test(args.values.lang)) throw usage('--lang: a language code such as en or es');
+  const d = draftProfile(text, { id, path: rel, lang: args.values.lang });
+  ctx.io.out(`draft profile for ${oneLine(rel, 100)} (id ${id}): would read ${d.stats.statements} statement(s) (mandatory ${d.stats.mandatory}, optional ${d.stats.optional}, informational ${d.stats.informational}) in ${d.stats.modules} module(s); ${d.stats.skipped} sentence(s) without a modal`);
+  say(ctx, 'spec-profile', JSON.stringify(d.profile, null, 1).split('\n').map((l) => oneLine(l, 300)));
+  for (const n of d.notes) ctx.io.out(oneLine(n, 300));
+  ctx.io.data?.({ id, path: rel, profile: d.profile, notes: d.notes, stats: d.stats }, { next: ['plangraph spec init FILE --write', 'plangraph spec ingest'] });
+  if (!args.values.write) { ctx.io.out('draft only: nothing written; show it to the owner, then add --write (writes spec.documents in config.json)'); return 0; }
+  const file = path.join(ctx.dir, 'config.json');
+  let cfg: Row;
+  try { cfg = readConfig(file) as Row; } catch (e) { throw usage(`config.json is not readable (${oneLine((e as { code?: unknown }).code ?? 'unreadable', 40)}): nothing written`); }
+  const sec = cfg.spec;
+  if (sec !== undefined && (sec === null || typeof sec !== 'object' || Array.isArray(sec))) throw usage('spec in config.json is not an object: nothing written');
+  const docs = (sec as Row | undefined)?.documents;
+  if (docs !== undefined && !Array.isArray(docs)) throw usage('spec.documents in config.json is not a list: nothing written');
+  if ((docs ?? []).some((x: unknown) => x !== null && typeof x === 'object' && (x as Row).id === id)) throw usage(`spec.documents already has a document with id ${id}: use --id for another, or edit config.json`);
+  if ((docs ?? []).length >= 20) throw usage('spec.documents already holds 20 documents');
+  writeState(ctx, file, `${JSON.stringify({ ...cfg, spec: { ...(sec as Row | undefined), documents: [...(docs ?? []), d.profile] } }, null, 2)}\n`);
+  ctx.io.out(`wrote spec.documents entry ${id} to config.json; next: plangraph spec ingest`);
+  return 0;
+}
+
+// ---------------------------------------------------------------- ingest
+export async function specIngest(ctx: Ctx, args: Args<{ prune?: boolean; 'dry-run'?: boolean; skipped?: boolean }>): Promise<number> {
+  needBrain(ctx);
+  const cfg = specConfig(ctx.config()), dry = args.values['dry-run'] === true, prune = args.values.prune === true;
+  sayBadConfig(ctx, cfg.problems);
+  if (cfg.documents.length === 0) throw usage('no spec.documents in config.json: plangraph spec init FILE shows a draft profile, --write adds it');
+  const want = args.positionals, picked = want.length === 0 ? cfg.documents : want.map((w) => cfg.documents.find((d) => d.id === w || d.path === w) ?? ((): never => { throw usage(`${oneLine(w, 60)} is not a spec document of config.json (by id or path)`); })());
+  const lex = lexicons(cfg), popts = criteriaOptsOf((ctx.config() as { requirements?: unknown }).requirements);
+  const runs = [...new Map(picked.map((d) => [d.id, d] as const)).values()].map((p) => {
+    const { rel, text } = readConfigured(ctx, p.path);
+    const reader = parseRequirementsDoc(text, rel, popts).nodes, r = extractSpec(text, p, lex.get(p.lang) ?? null, { reader });
+    return { p, rel, r };
+  });
+  const many = runs.length > 1, lines: string[] = [];
+  const exec = (existing: Node[], write: (n: Node) => void): { id: string; created: number; changed: number; same: number; gone: number; superseded: number; dropped: number }[] => {
+    const out = [];
+    for (const { p, r } of runs) {
+      const plan = planIngest(existing, p.id, r.nodes, prune);
+      for (const n of plan.writes) { write(n); const i = existing.findIndex((x) => x.id === n.id); if (i >= 0) existing[i] = n; else existing.push(n); }
+      out.push({ id: p.id, created: plan.created, changed: plan.changed, same: plan.same, gone: plan.gone, superseded: plan.superseded, dropped: plan.dropped });
+    }
+    return out;
+  };
+  // the requirements on disk are read and rewritten under the store lock; a dry run only reads
+  const done = dry ? exec([...readNodeKind(ctx, 'requirement')], () => undefined) : updateNodes(ctx, (t) => exec([...t.read('requirement')], (n) => { t.write('requirement', n); }));
+  if (!dry) {
+    let mods = readSpecModules(ctx.dir);
+    for (const { p, r } of runs) mods = mergeSpecModules(mods, p.id, r.modules.map((m): SpecModule => ({ id: m.id, doc: m.doc, title: m.title, level: m.level, parent: m.parent, stage: m.stage, line: m.line, ...(m.expected ? { expected: true as const } : {}) })));
+    writeSpecModules(ctx.dir, mods);
+  }
+  for (const [i, { p, r }] of runs.entries()) {
+    const c = done[i] as (typeof done)[number], n = (s: string): number => r.counts[s] ?? 0;
+    ctx.io.out(`${many ? `${p.id}: ` : ''}${dry ? 'would read' : 'read'} ${r.nodes.length} requirement(s) (mandatory ${n('mandatory')}, optional ${n('optional')}, informational ${n('informational')}; modal ${n('modal')}, infinitive ${n('infinitive')}, list ${n('lead-in-list')}, table ${n('table') + n('declarative')}, criteria ${n('criteria')}) in ${r.modules.length} module(s); created ${c.created}, changed ${c.changed}, same ${c.same}${c.gone ? `; gone ${c.gone}${c.superseded ? ` (${c.superseded} replaced by an edited statement: their links are suspect until confirmed again)` : ''}` : ''}${prune && c.dropped ? `; dropped ${c.dropped}` : ''}`);
+    const byCode = new Map<string, number[]>();
+    for (const pr of r.problems) byCode.set(pr.code, [...(byCode.get(pr.code) ?? []), pr.line ?? 0]);
+    for (const [code, at] of [...byCode].sort((a, b) => cmp(a[0], b[0]))) lines.push(`${code} ${oneLine(p.id, 40)} x${at.length}${at.some((x) => x > 0) ? ` line ${at.filter((x) => x > 0).slice(0, 5).join(',')}${at.length > 5 ? ',...' : ''}` : ''}${code === 'DECLARED_EMPTY' ? ` ${r.problems.filter((x) => x.code === code).slice(0, 5).map((x) => `"${oneLine(x.detail ?? '', 60).replaceAll('"', "'")}"`).join(' ')}` : ''}`);
+    if (r.skipped.length) ctx.io.out(`${r.skipped.length} sentence(s) without a modal were not read${args.values.skipped ? '' : ' (--skipped lists them)'}`);
+    if (args.values.skipped) say(ctx, 'spec-skipped', r.skipped.slice(0, 200).map((s) => `${p.id}:${s.line} ${oneLine(s.text, 160)}`));
+  }
+  say(ctx, 'spec-ingest', lines);
+  if (dry) ctx.io.out('dry run: nothing written');
+  ctx.io.data?.({ documents: runs.map(({ p, r }, i) => ({ id: p.id, requirements: r.nodes.length, modules: r.modules.length, counts: r.counts, problems: r.problems.map((x) => x.code), ...(done[i] as object) })) }, { next: ['plangraph spec propose'] });
+  return 0;
+}
+
+// ---------------------------------------------------------------- propose
+interface PropOpts { module?: string; req?: string; top?: number; min?: string; limit?: number }
+export async function specPropose(ctx: Ctx, args: Args<PropOpts>): Promise<number> {
+  const st = loadState(ctx), v = args.values;
+  if (v.min !== undefined && !CONF.includes(v.min)) throw usage('--min: low, medium or high');
+  if (v.top !== undefined && !(v.top >= 1 && v.top <= 20)) throw usage('--top: 1 to 20');
+  const { rows } = covered(ctx, st), byId = new Map(st.reqs.map((r) => [r.id, r] as const)), modOf = new Map(st.modules.map((m) => [m.id, m] as const));
+  const only = v.req !== undefined ? findReq(st.reqs, v.req).id : null, mod = v.module !== undefined ? needModule(st.modules, v.module) : null;
+  // a requirement is proposed for when no full link holds it: uncovered, pending or partial (a named one always)
+  const targets = rows.filter((r) => (only === null ? r.state === 'uncovered' || r.state === 'pending' || r.state === 'partial' : r.id === only) && (mod === null || r.module === mod.id));
+  const cfgDoc = new Map(st.cfg.documents.map((d) => [d.id, d.lang] as const)), nodeOf = new Map(st.nodes.map((n) => [n.id, n] as const));
+  const reqs: PropReq[] = targets.map((r) => { const n = nodeOf.get(r.id) as Node; return { id: r.id, text: r.text, ...(typeof n.lead === 'string' ? { lead: n.lead } : {}), module: r.module, moduleTitle: modOf.get(r.module)?.title ?? '', fp: (byId.get(r.id) as CovReq).fp, lang: cfgDoc.get(str(n.doc)) ?? 'en' }; });
+  const tasks = taskTickets(st.tickets), epicName = new Map<string, string>();
+  for (const e of st.store.readKind('epic', { defaults: false }) as Row[]) epicName.set(str(e.id), str(e.name));
+  for (const t of st.tickets) epicName.set(str(t.key), epicName.get(str(t.key)) ?? str(t.summary));
+  const codeOf = new Map<string, string>();
+  const ml = path.join(ctx.dir, 'cache', 'module-links.jsonl');
+  if (fs.existsSync(ml)) { const { parseJsonl, presentDataFile, readDataCapped } = await import('../../lib/jsonl.ts'); if (presentDataFile(ml)) for (const r of parseJsonl(readDataCapped(ml, 16 * 1024 * 1024), 'module-links.jsonl')) if (typeof r.key === 'string' && typeof r.module === 'string' && r.module !== '' && r.conf !== 'unknown') codeOf.set(r.key, r.module); }
+  const tickets: PropTicket[] = tasks.map((t) => ({ key: str(t.key), epic: str(t.epic), codeModule: codeOf.get(str(t.key)) ?? '', text: [str(t.summary), epicName.get(str(t.epic)) ?? '', str(t.description), str(t.text), Array.isArray(t.labels) ? t.labels.filter((x) => typeof x === 'string').join(' ') : ''].filter(Boolean).join(' ') }));
+  const excluded = new Set<string>(), neighbor = new Map<string, Set<string>>();
+  for (const d of st.decisions) if (d.decision === 'rejected') excluded.add(`${d.req}\u0000${d.ticket}`);
+  const epicOfTicket = new Map(st.tickets.map((t) => [str(t.key), str(t.epic)] as const));
+  for (const l of st.links) { const r = byId.get(l.to); excluded.add(`${l.to}\u0000${l.from}`); if (r !== undefined && l.attrs.why === 'spec-confirmed') { const s = neighbor.get(r.module) ?? new Set<string>(); const e = epicOfTicket.get(l.from); if (e) s.add(e); neighbor.set(r.module, s); } }
+  const cfg = { ...st.cfg.link, ...(v.top !== undefined ? { topK: v.top } : {}) };
+  const out = propose({ reqs, tickets, lexicons: lexicons(st.cfg), cfg, excluded, codeModules: new Map(st.modules.filter((m) => m.code_module !== undefined && m.code_module !== '').map((m) => [m.id, m.code_module as string])), neighborEpics: neighbor });
+  const picked = new Set(reqs.map((r) => r.id));
+  writeProposals(ctx.dir, [...readProposals(ctx.dir).filter((p) => !picked.has(p.req)), ...out]);
+  const shown = out.filter((p) => v.min === undefined || (CONF.indexOf(p.conf) >= CONF.indexOf(v.min))), withCand = new Set(out.map((p) => p.req));
+  const count = (c: string): number => out.filter((p) => p.conf === c).length;
+  ctx.io.out(`proposed for ${withCand.size} of ${reqs.length} requirement(s) (${reqs.length - withCand.size} with no candidate); candidates high ${count('high')}, medium ${count('medium')}, low ${count('low')}, ambiguous ${out.filter((p) => p.ambiguous === true).length}; nothing is confirmed: spec accept REQ TICKET [--partial] records a decision, spec reject REQ TICKET remembers a no`);
+  const tk = new Map(tickets.map((t) => [t.key, t] as const)), lines: string[] = [], max = limitOf(v.limit);
+  let nreq = 0, last = '';
+  for (const p of shown) {
+    if (p.req !== last) { if (++nreq > max) break; last = p.req; const r = byId.get(p.req) as CovReq; lines.push(`${p.req} line ${r.line} [${oneLine(modOf.get(r.module)?.title ?? '(unplaced)', 60)}] ${r.strength}: ${oneLine(r.text, 200)}`); }
+    lines.push(`  ${p.rank} ${oneLine(p.ticket, 60)} ${p.score.toFixed(2)} ${p.conf}${p.ambiguous ? ' ambiguous' : ''} (${p.signals.join('+')}): ${oneLine((tk.get(p.ticket)?.text ?? '').slice(0, 160), 160)}`);
+  }
+  say(ctx, 'spec-proposals', lines);
+  const rest = new Set(shown.map((p) => p.req)).size - max;
+  if (rest > 0) ctx.io.out(`omitted ${rest} requirement(s): --limit N (up to ${MAX_SHOWN}) or --module M narrows`);
+  ctx.io.data?.({ proposals: shown.map((p) => ({ ...p })), requirements: reqs.length }, { next: ['plangraph spec accept REQ TICKET'] });
+  return 0;
+}
+
+// ---------------------------------------------------------------- accept, reject, waive
+type LinkRow = Row & { attrs?: Row };
+const sameLink = (a: Row, from: string, to: string): boolean => a.from === from && a.to === to && a.rel === 'satisfies';
+function writeLinks(ctx: Ctx, st: State, change: (all: LinkRow[]) => LinkRow[]): void {
+  const old = st.store.readKind('link', { defaults: false }) as LinkRow[];
+  st.store.writeDelta('link', old, change(old), { validate: true });
+}
+interface AcceptOpts { partial?: boolean; complete?: boolean; 'suspect-ok'?: boolean; 'from-proposals'?: boolean; min?: string; module?: string; apply?: boolean; why?: string; by?: string }
+const note = (v: unknown): string => oneLine(v ?? '', 200);
+export async function specAccept(ctx: Ctx, args: Args<AcceptOpts>): Promise<number> {
+  const st = loadState(ctx), v = args.values, [a0, a1] = args.positionals;
+  if (v['from-proposals']) return acceptBatch(ctx, st, args);
+  if (a0 === undefined) throw usage('usage: plangraph spec accept REQ TICKET [--partial] [--why TEXT] | REQ --complete | REQ --suspect-ok | --from-proposals --min high [--module M] [--apply]');
+  const req = findReq(st.reqs, a0), by = actorOf(ctx, v.by), at = day(ctx);
+  if (v['suspect-ok']) {
+    const mine = st.linkRows.filter((l) => st.reqs.some((r) => r.id === req.id) && resolveTo(str(l.to), st) === req.id && (str(l.to) !== req.id || ((l.attrs as Row | undefined)?.fp !== undefined && (l.attrs as Row).fp !== req.fp)));
+    if (mine.length === 0) { ctx.io.out(`${req.id}: no suspect link`); return 0; }
+    writeLinks(ctx, st, (all) => [...all.filter((l) => !mine.some((m) => sameLink(l, str(m.from), str(m.to)))), ...mine.map((m): LinkRow => ({ ...m, to: req.id, attrs: { ...((m.attrs as Row | undefined) ?? {}), why: 'spec-confirmed', fp: req.fp, by, at } }))]);
+    ctx.io.out(`${req.id}: re-confirmed ${mine.length} link(s) against the current text`);
+    return 0;
+  }
+  if (v.complete) {
+    writeSpecDecisions(ctx.dir, addDecision(st.decisions, { req: req.id, ticket: '', decision: 'accepted', covers: 'full', by, at, why: note(v.why) }));
+    ctx.io.out(`${req.id}: the linked tickets are marked complete for it (covered)`);
+    return 0;
+  }
+  if (a1 === undefined) throw usage('usage: plangraph spec accept REQ TICKET [--partial] [--why TEXT]');
+  recordAccept(ctx, st, req, str(needTicket(st, a1).key), v.partial === true, note(v.why), by, at);
+  ctx.io.out(`accepted ${req.id} <- ${oneLine(a1, 60)} (${v.partial ? 'partial' : 'full'})`);
+  return 0;
+}
+const resolveTo = (id: string, st: State): string => { let cur = id; for (let i = 0; i < 10 && st.replaced.has(cur); i++) cur = st.replaced.get(cur) as string; return cur; };
+function recordAccept(ctx: Ctx, st: State, req: CovReq, ticket: string, partial: boolean, why: string, by: string, at: string): void {
+  const held = st.linkRows.find((l) => sameLink(l, ticket, req.id));
+  if (!(held && (held.attrs as Row | undefined)?.why === 'coverage')) { // a link the plan's own coverage line made is kept as it is
+    const attrs: Row = { why: 'spec-confirmed', covers: partial ? 'partial' : 'full', fp: req.fp, by, at, ...(why !== '' ? { note: why } : {}) };
+    writeLinks(ctx, st, (all) => [...all.filter((l) => !sameLink(l, ticket, req.id)), { from: ticket, from_type: 'ticket', rel: 'satisfies', to: req.id, to_type: 'requirement', attrs }]);
+  }
+  const kept = st.decisions.filter((d) => !(d.req === req.id && d.ticket === ticket && d.decision === 'rejected'));
+  writeSpecDecisions(ctx.dir, addDecision(kept, { req: req.id, ticket, decision: 'accepted', covers: partial ? 'partial' : 'full', by, at, why }));
+}
+async function acceptBatch(ctx: Ctx, st: State, args: Args<AcceptOpts>): Promise<number> {
+  const v = args.values;
+  if (v.min === undefined || !CONF.includes(v.min)) throw usage('--from-proposals needs --min low|medium|high');
+  const mod = v.module !== undefined ? needModule(st.modules, v.module) : null, byId = new Map(st.reqs.map((r) => [r.id, r] as const)), tickets = new Set(taskTickets(st.tickets).map((t) => str(t.key)));
+  const chosen = new Map<string, Proposal>(); let stale = 0;
+  for (const p of readProposals(ctx.dir)) {
+    const r = byId.get(p.req);
+    if (r === undefined || !tickets.has(p.ticket) || p.ambiguous === true || CONF.indexOf(p.conf) < CONF.indexOf(v.min) || (mod !== null && r.module !== mod.id)) continue;
+    if (r.fp !== p.fp_req) { stale++; continue; }
+    const have = chosen.get(p.req);
+    if (have === undefined || p.rank < have.rank) chosen.set(p.req, p);
+  }
+  const list = [...chosen.values()].sort((a, b) => cmp(a.req, b.req));
+  say(ctx, 'spec-accept', list.slice(0, MAX_SHOWN).map((p) => `${p.req} <- ${oneLine(p.ticket, 60)} ${p.conf} ${p.score.toFixed(2)}`));
+  if (stale) ctx.io.out(`${stale} proposal(s) skipped: the requirement text changed since they were made (run spec propose again)`);
+  if (!v.apply) { ctx.io.out(`dry run: ${list.length} pair(s) would be accepted as full; add --apply to record them (read the requirement and the ticket first: nothing here is a judgment)`); return 0; }
+  const by = actorOf(ctx, v.by), at = day(ctx);
+  for (const p of list) { const fresh = loadState(ctx); recordAccept(ctx, fresh, byId.get(p.req) as CovReq, p.ticket, false, note(v.why), by, at); }
+  ctx.io.out(`accepted ${list.length} pair(s)`);
+  return 0;
+}
+export async function specReject(ctx: Ctx, args: Args<{ why?: string; by?: string }>): Promise<number> {
+  const st = loadState(ctx), [a0, a1] = args.positionals as [string, string], req = findReq(st.reqs, a0), ticket = str(needTicket(st, a1).key);
+  const held = st.linkRows.find((l) => sameLink(l, ticket, req.id) && (l.attrs as Row | undefined)?.why === 'spec-confirmed');
+  if (held) writeLinks(ctx, st, (all) => all.filter((l) => !sameLink(l, ticket, req.id)));
+  writeSpecDecisions(ctx.dir, addDecision(st.decisions.filter((d) => !(d.req === req.id && d.ticket === ticket && d.decision === 'accepted')), { req: req.id, ticket, decision: 'rejected', covers: '', by: actorOf(ctx, args.values.by), at: day(ctx), why: note(args.values.why) }));
+  ctx.io.out(`rejected ${req.id} <- ${oneLine(ticket, 60)}${held ? ' (its confirmed link was removed)' : ''}; it will not be proposed again`);
+  return 0;
+}
+export async function specWaive(ctx: Ctx, args: Args<{ why?: string; undo?: boolean; by?: string }>): Promise<number> {
+  const st = loadState(ctx), req = findReq(st.reqs, args.positionals[0] as string);
+  if (args.values.undo) { writeSpecDecisions(ctx.dir, st.decisions.filter((d) => !(d.req === req.id && d.ticket === '' && d.decision === 'waived'))); ctx.io.out(`${req.id}: waiver removed`); return 0; }
+  if (args.values.why === undefined || args.values.why.trim() === '') throw usage('spec waive needs --why TEXT: a waiver without a reason is not recorded');
+  writeSpecDecisions(ctx.dir, addDecision(st.decisions, { req: req.id, ticket: '', decision: 'waived', covers: '', by: actorOf(ctx, args.values.by), at: day(ctx), why: note(args.values.why) }));
+  ctx.io.out(`waived ${req.id}: left out of every percentage, listed with its reason`);
+  return 0;
+}
+
+// ---------------------------------------------------------------- gaps and status
+export async function specGaps(ctx: Ctx, args: Args<{ module?: string; limit?: number }>): Promise<number> {
+  const st = loadState(ctx), { rows } = covered(ctx, st), mod = args.values.module !== undefined ? needModule(st.modules, args.values.module) : null, title = new Map(st.modules.map((m) => [m.id, m.title] as const));
+  const gaps = rows.filter((r) => (r.state === 'uncovered' || r.state === 'pending' || r.state === 'partial') && (mod === null || r.module === mod.id)).sort((a, b) => cmp(a.module, b.module) || a.line - b.line || cmp(a.id, b.id));
+  const max = limitOf(args.values.limit), n = (s: string): number => gaps.filter((g) => g.state === s).length;
+  ctx.io.out(`${gaps.length} gap(s): no task ${n('uncovered')}, pending ${n('pending')}, partial ${n('partial')}${gaps.some((g) => g.suspect) ? ` (${gaps.filter((g) => g.suspect).length} with a suspect link)` : ''}`);
+  say(ctx, 'spec-gaps', gaps.slice(0, max).map((g) => `${g.id} line ${g.line} [${oneLine(title.get(g.module) ?? '(unplaced)', 50)}] ${g.state}${g.suspect ? ' suspect' : ''} ${g.strength}: ${oneLine(g.text, 160)}`));
+  if (gaps.length > max) ctx.io.out(`omitted ${gaps.length - max}: --limit N (up to ${MAX_SHOWN}) or --module M narrows`);
+  ctx.io.data?.({ gaps: gaps.map((g) => ({ id: g.id, line: g.line, module: g.module, state: g.state, suspect: g.suspect, strength: g.strength })) }, { next: ['plangraph spec propose'] });
+  return 0;
+}
+
+export async function specStatus(ctx: Ctx, opts: { module?: string; stage?: string }): Promise<number> {
+  const st = loadState(ctx);
+  if (st.reqs.length === 0 && st.nodes.length === 0) { ctx.io.out(st.cfg.documents.length ? 'no spec requirements yet: run plangraph spec ingest' : 'no spec documents: plangraph spec init FILE shows a draft profile'); return 0; }
+  const { rows, facts } = covered(ctx, st), proposals = readProposals(ctx.dir), pending = pendingOf(st.reqs, proposals);
+  const mod = opts.module !== undefined ? needModule(st.modules, opts.module) : null;
+  const deadlines = new Map(st.cfg.stages.map((s) => [`${s.doc ?? '*'}|${s.id}`, s.deadline] as const));
+  let mods = byModule(rows, st.modules.map((m) => ({ id: m.id, doc: m.doc, title: m.title, stage: m.stage })), facts, deadlines);
+  if (mod !== null) mods = mods.filter((m) => m.module === mod.id);
+  if (opts.stage !== undefined) mods = mods.filter((m) => m.stage === opts.stage);
+  const sum = (k: 'reqs' | 'covered' | 'partial' | 'uncovered' | 'pending' | 'waived' | 'informational'): number => mods.reduce((a, m) => a + m[k], 0), countable = sum('reqs') - sum('waived');
+  const unplaced = rows.filter((r) => r.module === '').length;
+  ctx.io.out(`spec: ${sum('reqs')} requirement(s) in ${mods.filter((m) => m.module !== '').length} module(s): covered ${sum('covered')}${countable ? ` (${Math.round((sum('covered') * 100) / countable)}%)` : ''}, partial ${sum('partial')}, pending ${sum('pending')}, no task ${sum('uncovered')}, waived ${sum('waived')}${sum('informational') ? `; ${sum('informational')} informational not counted` : ''}`);
+  ctx.io.out(`proposals waiting: ${pending.size}; unplaced: ${unplaced}; suspect links: ${rows.filter((r) => r.suspect).length}`);
+  const pctOf = (x: number | null): string => (x === null ? '-' : `${x}%`);
+  say(ctx, 'spec-status', mods.map((m) => `${oneLine(m.title, 60)} | reqs ${m.reqs} mandatory ${m.mandatory} covered ${m.covered} partial ${m.partial} no-task ${m.uncovered} pending ${m.pending} waived ${m.waived} | covered ${pctOf(m.pctCovered)} done ${pctOf(m.pctDone)} | stage ${oneLine(m.stage || '-', 20)} deadline ${m.deadline ?? '-'} ready ${m.ready ?? '-'}${m.unplanned ? ` (${m.unplanned} unplanned)` : ''}${m.late === true ? ' LATE' : ''}`));
+  ctx.io.data?.({ modules: mods, totals: { requirements: sum('reqs'), covered: sum('covered'), partial: sum('partial'), pending: sum('pending'), uncovered: sum('uncovered'), waived: sum('waived') }, proposals_waiting: pending.size, unplaced }, { next: ['plangraph spec gaps'] });
+  return 0;
+}
+
+export async function specCheck(ctx: Ctx): Promise<number> {
+  const st = loadState(ctx), lines: string[] = [];
+  let bad = 0;
+  for (const p of st.cfg.problems) { lines.push(oneLine(p, 120)); bad++; }
+  const byId = new Map(st.reqs.map((r) => [r.id, r] as const)), tickets = new Set(st.tickets.map((t) => str(t.key)));
+  for (const l of st.links) {
+    if (l.attrs.why !== 'spec-confirmed') continue;
+    const target = resolveTo(l.to, st), r = byId.get(target);
+    if (r === undefined) { lines.push(`DANGLING_LINK ${oneLine(l.from, 60)} ${oneLine(l.to, 40)}`); bad++; } else if (target !== l.to || (typeof l.attrs.fp === 'string' && l.attrs.fp !== r.fp)) { lines.push(`SUSPECT_LINK ${oneLine(l.from, 60)} ${r.id} (the requirement text changed: read it, then spec accept ${r.id} --suspect-ok)`); bad++; }
+  }
+  const known = new Set(st.nodes.map((n) => n.id));
+  for (const d of st.decisions) if (!known.has(d.req) || (d.ticket !== '' && !tickets.has(d.ticket))) { lines.push(`DECISION_ORPHAN ${oneLine(d.req, 40)} ${oneLine(d.ticket, 60)}`); bad++; }
+  for (const m of st.modules) if (m.expected === true && !st.reqs.some((r) => r.module === m.id || r.module.startsWith(`${m.id}.`))) lines.push(`DECLARED_EMPTY ${oneLine(m.title, 80)}`);
+  ctx.io.out(bad === 0 ? `spec: ok (${st.reqs.length} requirement(s), ${st.links.filter((l) => l.attrs.why === 'spec-confirmed').length} confirmed link(s))` : `spec: ${bad} problem(s)`);
+  say(ctx, 'spec-check', lines);
+  ctx.io.data?.({ problems: bad, lines }, { next: [] });
+  return bad === 0 ? 0 : 1;
+}

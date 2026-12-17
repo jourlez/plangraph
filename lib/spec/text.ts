@@ -2,7 +2,6 @@
 import { createHash } from 'node:crypto';
 
 // C0 and C1 controls (but tab and line feed), bidi and zero-width marks, line and paragraph separators, the byte order mark
-// biome-ignore lint/suspicious/noControlCharactersInRegex: the point is to remove them
 const CTRL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2069\ufeff]/g;
 
 /** The document as the reader sees it: NFC (so a decomposed accent equals a composed one), `\r\n` and lone `\r` as line breaks, no control or bidi character. */
