@@ -20,12 +20,12 @@ export const cap = (s: string, n: number): string => (s.length > n ? `${s.slice(
 export const oneSpace = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 const CLOSERS = new Set(['"', "'", ')', ']', '»', '”', '’']);
-const OPENERS = /[\p{Lu}\p{N}¿¡"“(\[«•●○▪◦*-]/u;
+const OPENERS = /[\p{Lu}\p{N}"“(\[«•●○▪◦*-]/u; // what may start a sentence in any language; a language adds its own marks (the lexicon's `sentence_openers`)
 const TERMINATORS = new Set(['.', '?', '!', ';', '…']);
 /** Splits a text into sentences at `. ? ! ;` followed by white space and, for a full stop, a capital, digit or opening mark. A full stop after an
  * abbreviation (`abbr`, folded, without the stop), after a single letter, or after a list number at the start of a sentence does not split.
  * One pass, linear. Each sentence carries the offset where it starts in `text`. */
-export function splitSentences(text: string, abbr: ReadonlySet<string>): { text: string; start: number }[] {
+export function splitSentences(text: string, abbr: ReadonlySet<string>, openers = ''): { text: string; start: number }[] {
   const out: { text: string; start: number }[] = [];
   let start = 0;
   const push = (end: number): void => {
@@ -47,7 +47,7 @@ export function splitSentences(text: string, abbr: ReadonlySet<string>): { text:
       while (p > 0 && /[\p{L}\p{N}.]/u.test(text[p - 1] as string)) p--;
       const prev = fold(text.slice(p, i));
       if (abbr.has(prev) || /^\p{L}$/u.test(prev) || (/^\d+$/.test(prev) && text.slice(start, p).trim() === '')) continue;
-      if (!OPENERS.test(text[k] as string)) continue;
+      if (!OPENERS.test(text[k] as string) && !openers.includes(text[k] as string)) continue;
     }
     push(j);
     start = k;

@@ -39,6 +39,13 @@ test('splitSentences: stops, semicolons, abbreviations, numbers, closers, offset
   const out = splitSentences('Uno.  Dos.', new Set());
   assert.deepEqual(out.map((s) => s.start), [0, 6]);
 });
+test('splitSentences: a language adds its own sentence openers through its lexicon', () => {
+  assert.deepEqual(splitSentences('Hola. ¿Qué tal? ¡Bien!', new Set()).map((s) => s.text), ['Hola. ¿Qué tal?', '¡Bien!'], 'after a full stop, a sentence starts only at a capital, a digit or a mark the language declares');
+  assert.deepEqual(splitSentences('Hola. ¿Qué tal? ¡Bien!', new Set(), '¿¡').map((s) => s.text), ['Hola.', '¿Qué tal?', '¡Bien!']);
+  assert.equal(shippedLexicon('es')?.openers, '¿¡');
+  assert.equal(shippedLexicon('en')?.openers, '');
+  assert.equal(buildLexicon('zz', { sentence_openers: 5 }).openers, '');
+});
 test('splitSentences is linear on hostile text', () => {
   const t = `${'a.'.repeat(60000)} ${'. '.repeat(30000)}`;
   const t0 = Date.now();

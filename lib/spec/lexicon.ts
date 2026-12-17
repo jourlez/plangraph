@@ -67,6 +67,8 @@ export interface Lexicon {
   lang: string; stop: ReadonlySet<string>; suffixes: readonly string[]; abbr: ReadonlySet<string>;
   mandatory: PhraseSet; optional: PhraseSet; prohibition: PhraseSet; leadIn: PhraseSet; note: PhraseSet; gherkin: PhraseSet;
   verbs: ReadonlySet<string>; infSuffix: readonly string[]; moduleWords: ReadonlySet<string>;
+  /** characters, besides capitals and digits, that start a sentence in this language (`¿¡` in Spanish) */
+  openers: string;
   /** false when the language has no modal phrase at all (nothing can be read as a requirement: NO_LEXICON) */
   usable: boolean;
 }
@@ -81,7 +83,7 @@ export function buildLexicon(lang: string, j: Record<string, unknown>): Lexicon 
   return {
     lang, stop: new Set(strs(j.stopwords).map(fold)), suffixes: strs(j.suffixes).map(fold).sort((a, b) => b.length - a.length || (a < b ? -1 : 1)), abbr: new Set(strs(j.abbreviations).map(fold)),
     mandatory, optional: set('optional'), prohibition: set('prohibition'), leadIn: set('lead_in'), note: set('note'), gherkin: set('gherkin'),
-    verbs: new Set(strs(j.verbs).map(fold)), infSuffix: strs(j.infinitive_suffixes).map(fold), moduleWords: new Set(strs(j.module_words).map(fold)), usable: mandatory.size > 0,
+    verbs: new Set(strs(j.verbs).map(fold)), infSuffix: strs(j.infinitive_suffixes).map(fold), moduleWords: new Set(strs(j.module_words).map(fold)), openers: typeof j.sentence_openers === 'string' ? j.sentence_openers.slice(0, 20) : '', usable: mandatory.size > 0,
   };
 }
 const shipped = new Map<string, Lexicon | null>();

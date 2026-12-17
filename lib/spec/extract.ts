@@ -44,6 +44,7 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
   if (lines.length > MAX_LINES) { problems.push({ code: 'TOO_LONG', detail: `${lines.length} lines: only the first ${MAX_LINES} are read` }); lines.length = MAX_LINES; }
   const bulletRe = new RegExp(`^(\\s*)(?:${[...st.bullets.map(esc), '\\d{1,3}[.)]', '[a-z][.)]'].join('|')})\\s+(\\S.*)$`);
   const declared = new Set(mo.declared.map(norm));
+  const startsSentence = (t: string): boolean => /^\p{Lu}/u.test(t) || (lex?.openers.includes(t[0] as string) ?? false);
 
   // ---- 1. lines to blocks, modules and stages ----
   const rows = new Map<string, ModuleRow>(), stack: { level: number; id: string; title: string }[] = [], blocks: Block[] = [];
@@ -113,7 +114,7 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
     const b = bulletRe.exec(body);
     if (b !== null && !quote) { flush(); cur = fresh('bullet', no, b[2] as string); continue; }
     const noteStart = quote || (lex?.note.has(words(body)) ?? false);
-    if (cur !== null && !quote && !noteStart && !(cur.kind === 'bullet' && /[.;:!?]$/.test(cur.text) && /^[\p{Lu}¿¡]/u.test(body))) { append(cur, no, body); continue; }
+    if (cur !== null && !quote && !noteStart && !(cur.kind === 'bullet' && /[.;:!?]$/.test(cur.text) && startsSentence(body))) { append(cur, no, body); continue; }
     flush();
     cur = fresh('para', no, body);
     cur.note = noteStart;
@@ -167,7 +168,7 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
   };
   const skip = (line: number, body: string): void => { if (skipped.length < MAX_SKIPPED && words(body).length >= 4 && !covered(norm(body))) skipped.push({ line, text: cap(oneSpace(body), 160) }); };
   const normal = (b: Block): void => {
-    const sents = st.splitOn === 'block' ? [{ text: b.text, start: 0 }] : splitSentences(b.text, lex?.abbr ?? new Set());
+    const sents = st.splitOn === 'block' ? [{ text: b.text, start: 0 }] : splitSentences(b.text, lex?.abbr ?? new Set(), lex?.openers);
     for (const s of sents) {
       const line = lineOf(b, s.start), strength = strengthOf(s.text, b.note);
       if (strength !== null) emit(b, line, s.text, strength, b.kind === 'table' ? 'table' : 'modal');
@@ -187,7 +188,7 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
     lead = null;
     const nextB = blocks[bi + 1];
     if (b.kind === 'para' && !b.note && b.text.trimEnd().endsWith(':') && nextB?.kind === 'bullet' && nextB.mod === b.mod) {
-      const sents = splitSentences(b.text, lex?.abbr ?? new Set()), last = sents[sents.length - 1];
+      const sents = splitSentences(b.text, lex?.abbr ?? new Set(), lex?.openers), last = sents[sents.length - 1];
       const q = last === undefined ? null : qualify(last.text);
       for (const s of sents.slice(0, -1)) { const line = lineOf(b, s.start), strength = strengthOf(s.text, false); if (strength !== null) emit(b, line, s.text, strength, 'modal'); else skip(line, s.text); }
       if (last !== undefined && q !== null) { lead = { mod: b.mod, strength: q, text: last.text, to: b.to }; continue; }

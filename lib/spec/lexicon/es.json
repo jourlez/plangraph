@@ -1,5 +1,6 @@
 {
   "lang": "es",
+  "sentence_openers": "¿¡",
   "stopwords": ["a", "al", "algo", "ante", "as", "con", "contra", "cual", "cuando", "de", "del", "desde", "donde", "durante", "e", "el", "ella", "en", "entre", "era", "es", "esta", "estas", "este", "estos", "fue", "ha", "han", "hasta", "la", "las", "le", "les", "lo", "los", "mas", "me", "mi", "mismo", "no", "o", "para", "pero", "por", "que", "se", "sea", "segun", "ser", "si", "sin", "sobre", "su", "sus", "tambien", "un", "una", "unas", "uno", "unos", "y", "ya", "todo", "todos", "toda", "todas", "cada", "otro", "otros"],
   "suffixes": ["amientos", "amiento", "aciones", "acion", "iciones", "icion", "ciones", "cion", "mente", "adores", "ador", "ando", "iendo", "ados", "adas", "ado", "ada", "idos", "idas", "ido", "ida", "ar", "er", "ir", "es", "os", "as", "s"],
   "abbreviations": ["etc", "sr", "sra", "dr", "dra", "ej", "p.ej", "art", "arts", "num", "no", "vs", "pag", "pags", "ud", "uds", "av", "cap", "inc"],

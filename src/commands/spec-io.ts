@@ -264,19 +264,24 @@ export async function specAccept(ctx: Ctx, args: Args<AcceptOpts>): Promise<numb
     return 0;
   }
   if (a1 === undefined) throw usage('usage: plangraph spec accept REQ TICKET [--partial] [--why TEXT]');
-  recordAccept(ctx, st, req, str(needTicket(st, a1).key), v.partial === true, note(v.why), by, at);
+  recordAccepts(ctx, st, [{ req, ticket: str(needTicket(st, a1).key), partial: v.partial === true }], note(v.why), by, at);
   ctx.io.out(`accepted ${req.id} <- ${oneLine(a1, 60)} (${v.partial ? 'partial' : 'full'})`);
   return 0;
 }
 const resolveTo = (id: string, st: State): string => { let cur = id; for (let i = 0; i < 10 && st.replaced.has(cur); i++) cur = st.replaced.get(cur) as string; return cur; };
-function recordAccept(ctx: Ctx, st: State, req: CovReq, ticket: string, partial: boolean, why: string, by: string, at: string): void {
-  const held = st.linkRows.find((l) => sameLink(l, ticket, req.id));
-  if (!(held && (held.attrs as Row | undefined)?.why === 'coverage')) { // a link the plan's own coverage line made is kept as it is
-    const attrs: Row = { why: 'spec-confirmed', covers: partial ? 'partial' : 'full', fp: req.fp, by, at, ...(why !== '' ? { note: why } : {}) };
-    writeLinks(ctx, st, (all) => [...all.filter((l) => !sameLink(l, ticket, req.id)), { from: ticket, from_type: 'ticket', rel: 'satisfies', to: req.id, to_type: 'requirement', attrs }]);
+/** Records accepted pairs with one write of the links and one of the decisions. A link the plan's own coverage line made is kept as it is. */
+function recordAccepts(ctx: Ctx, st: State, items: readonly { req: CovReq; ticket: string; partial: boolean }[], why: string, by: string, at: string): void {
+  const fresh: LinkRow[] = [], replaced = new Set<string>();
+  for (const { req, ticket, partial } of items) {
+    const held = st.linkRows.find((l) => sameLink(l, ticket, req.id));
+    if (held && (held.attrs as Row | undefined)?.why === 'coverage') continue;
+    replaced.add(`${ticket}\u0000${req.id}`);
+    fresh.push({ from: ticket, from_type: 'ticket', rel: 'satisfies', to: req.id, to_type: 'requirement', attrs: { why: 'spec-confirmed', covers: partial ? 'partial' : 'full', fp: req.fp, by, at, ...(why !== '' ? { note: why } : {}) } });
   }
-  const kept = st.decisions.filter((d) => !(d.req === req.id && d.ticket === ticket && d.decision === 'rejected'));
-  writeSpecDecisions(ctx.dir, addDecision(kept, { req: req.id, ticket, decision: 'accepted', covers: partial ? 'partial' : 'full', by, at, why }));
+  if (fresh.length > 0) writeLinks(ctx, st, (all) => [...all.filter((l) => !replaced.has(`${str(l.from)}\u0000${str(l.to)}`) || l.rel !== 'satisfies'), ...fresh]);
+  let decisions = st.decisions.filter((d) => !items.some((i) => d.req === i.req.id && d.ticket === i.ticket && d.decision === 'rejected'));
+  for (const { req, ticket, partial } of items) decisions = addDecision(decisions, { req: req.id, ticket, decision: 'accepted', covers: partial ? 'partial' : 'full', by, at, why });
+  writeSpecDecisions(ctx.dir, decisions);
 }
 async function acceptBatch(ctx: Ctx, st: State, args: Args<AcceptOpts>): Promise<number> {
   const v = args.values;
@@ -295,7 +300,7 @@ async function acceptBatch(ctx: Ctx, st: State, args: Args<AcceptOpts>): Promise
   if (stale) ctx.io.out(`${stale} proposal(s) skipped: the requirement text changed since they were made (run spec propose again)`);
   if (!v.apply) { ctx.io.out(`dry run: ${list.length} pair(s) would be accepted as full; add --apply to record them (read the requirement and the ticket first: nothing here is a judgment)`); return 0; }
   const by = actorOf(ctx, v.by), at = day(ctx);
-  for (const p of list) { const fresh = loadState(ctx); recordAccept(ctx, fresh, byId.get(p.req) as CovReq, p.ticket, false, note(v.why), by, at); }
+  recordAccepts(ctx, st, list.map((p) => ({ req: byId.get(p.req) as CovReq, ticket: p.ticket, partial: false })), note(v.why), by, at);
   ctx.io.out(`accepted ${list.length} pair(s)`);
   return 0;
 }
