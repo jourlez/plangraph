@@ -17,6 +17,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `plangraph maintain migrate` (dry run, backup, staged apply, index rebuild); the step registry holds no step yet, because the current format is the latest.
 - The index is stamped with `application_id` and `user_version`; a different stamp says to run `maintain build`.
 - Releases ship a CycloneDX SBOM, attested next to the tarball (`scripts/sbom.ts`).
+- The history tier scales to a million rows: ingest lookups read per shard from the index or one streamed shard at a time, never a whole kind, and marking rows gone rewrites only the shards that hold them. At 1M rows one git unit takes 0.4 s and 284 MB instead of 50 s and 776 MB. `scripts/history-scale.ts` measures it (docs/HISTORY.md, limits at scale).
 - `sources.jira.jql`: a condition added to every issue search as `project = "KEY" AND (jql)`, for a project several customers or teams share; a stored ticket that leaves the filter is marked gone.
 
 ### Changed

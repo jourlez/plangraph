@@ -7,8 +7,11 @@
 //    order the lanes run in, so a second run of either lane changes nothing;
 //  - an edge whose confidence did not change keeps its stored confidence_history.
 // The index is not refreshed here: the caller runs `maintain build` after a load, because the shards are part of its fingerprint.
-import { HISTORY_VERSION, readHistory, writeHistoryRows } from '../history/index.ts';
+// Reads are bounded (lib/history/lookup.ts): a put reads the stored rows of its own ids, and only for the kinds that merge or keep an edge's history; existingIds reads the ids
+// under one prefix; markGone rewrites only the shards that hold the ids. Shards the index holds unchanged are answered from it, the others are streamed one at a time.
+import { HISTORY_VERSION, writeHistoryRows } from '../history/index.ts';
 import type { HistoryCtx, Row } from '../history/index.ts';
+import { historyLookup } from '../history/lookup.ts';
 import type { HistoryRowDraft, HistorySink, PutResult } from './port.ts';
 
 export interface HistorySinkOptions {
@@ -25,12 +28,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 export function historySink(ctx: HistoryCtx, opts: HistorySinkOptions = {}): HistorySink {
   const mergeKinds = new Set(opts.mergeKinds ?? ['repo', 'person']), priority = opts.priority ?? ['azure-devops', 'git'], contested = opts.contested ?? CONTESTED;
   const rank = (lane: unknown): number => { const i = typeof lane === 'string' ? priority.indexOf(lane) : -1; return i < 0 ? Number.POSITIVE_INFINITY : i; };
-  const cache = new Map<string, Map<string, Row>>();
-  const stored = (kind: string): Map<string, Row> => {
-    let m = cache.get(kind);
-    if (!m) { m = new Map(readHistory(ctx, kind).map((r) => [r.id as string, r])); cache.set(kind, m); }
-    return m;
-  };
+  const lookup = historyLookup(ctx);
   const mergeRow = (kind: string, prev: Row, d: HistoryRowDraft): Record<string, unknown> => {
     const base: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(prev)) if (!ENVELOPE.includes(k)) base[k] = v;
@@ -41,7 +39,7 @@ export function historySink(ctx: HistoryCtx, opts: HistorySinkOptions = {}): His
   };
   return {
     async put(kind, rows, o): Promise<PutResult> {
-      const known = stored(kind), draftRows: Row[] = [];
+      const known = mergeKinds.has(kind) || kind === 'edge' ? lookup.rows(kind, rows.map((d) => d.id)) : new Map<string, Row>(), draftRows: Row[] = []; // no other kind reads the stored row
       for (const d of rows) {
         const prev = known.get(d.id);
         let row: Record<string, unknown> = { ...d, v: d.v ?? HISTORY_VERSION };
@@ -50,17 +48,18 @@ export function historySink(ctx: HistoryCtx, opts: HistorySinkOptions = {}): His
         draftRows.push(row as Row);
       }
       const r = writeHistoryRows(ctx, kind, draftRows, { seen: o.seen });
-      cache.delete(kind);
       return { added: r.added, changed: r.changed, same: r.unchanged };
     },
     async markGone(kind, ids, at): Promise<number> {
-      const r = writeHistoryRows(ctx, kind, [], { seen: at, gone: ids });
-      cache.delete(kind);
+      const r = writeHistoryRows(ctx, kind, [], { seen: at, gone: ids, locate: (k, which) => lookup.locate(k, which) });
       return r.gone;
     },
     async existingIds(kind, prefix, lane): Promise<string[]> {
-      const mine = (r: Row): boolean => { if (!lane) return true; const s = r.src as { system?: unknown; native_id?: unknown } | undefined; return s?.system === lane.system && (lane.native_id === undefined || s?.native_id === lane.native_id); };
-      return [...stored(kind).values()].filter((r) => !r.gone && (r.id as string).startsWith(prefix) && mine(r)).map((r) => r.id as string).sort();
+      const ids = lookup.liveIds(kind, prefix);
+      if (!lane || ids.length === 0) return ids;
+      // a lane (one source's rows, by src.system and optionally src.native_id) needs the rows themselves, fetched by id from the index or the stale shards
+      const rows = lookup.rows(kind, ids);
+      return ids.filter((id) => { const r = rows.get(id); const src = r?.src as { system?: unknown; native_id?: unknown } | undefined; return src?.system === lane.system && (lane.native_id === undefined || src?.native_id === lane.native_id); });
     },
   };
 }
