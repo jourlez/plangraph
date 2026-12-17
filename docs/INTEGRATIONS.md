@@ -525,6 +525,8 @@ The step fails with exit 1 and the problem lines are in its log; a note in paren
 
 ## Verify the MCP approval tools
 
+Windows: the approval tools and the stdio test have not been run on Windows (the test is listed as POSIX-only in `scripts/ci-tests.ts`); use the terminal route there until they have.
+
 What the tests here show (`test/mcp-consent.test.ts`, `test/mcp-consent-stdio.test.ts`, `test/consent-mcp-route.test.ts`): the real server process, spoken to over stdio JSON-RPC as a client does, lists the five tools with `"anthropic/requiresUserInteraction": true` in `_meta`; a `tools/call` performs the action against a temporary config directory with the CLI's own code; a malformed, over-broad or hostile request (wildcard or URL site, host injection, path traversal in `folder`, a huge or incomplete input, a secret where a name belongs) is refused with a fixed message and writes nothing; a repeated call changes nothing; and a CLI that cannot write its token directory names the tool.
 
 What could NOT be tested here, because it needs Claude Code itself and a person:

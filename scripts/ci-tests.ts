@@ -24,6 +24,7 @@ export const NO_COVERAGE = Object.freeze([
 const SOLVER = 'test/solver.test.ts';
 /** test files whose subject is a POSIX-only program (each needs a reason); every other portable file runs on Windows too */
 export const POSIX_ONLY: Readonly<Record<string, string>> = Object.freeze({
+  'test/mcp-consent-stdio.test.ts': 'starts the real MCP server with a minimal environment and a temporary HOME as the account home (test/helpers/account-home.ts maps HOME only); the approval tools have not been run on Windows, see docs/INTEGRATIONS.md',
   'test/solver-launcher.test.ts': 'tests the POSIX sh launcher bin/plangraph-solve-run (exec, signals, umask); its Windows twin is tested by test/solver-launcher-node.test.ts',
 });
 

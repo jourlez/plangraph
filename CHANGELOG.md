@@ -4,7 +4,14 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
-## [3.1.0] - 2026-12-16
+## [3.1.1] - 2026-12-17
+
+3.1.0 was tagged but never published: the Windows run of its release found a test that cannot run there. This release is 3.1.0 plus that fix.
+
+### Fixed
+- `test/mcp-consent-stdio.test.ts` starts the MCP server with a minimal environment and a temporary `HOME`, which the Windows run does not honour; it is listed as POSIX-only, and the approval tools are documented as not yet run on Windows.
+
+## [3.1.0] - 2026-12-16 (not published)
 
 Enterprise work: contracts and service links, documents outside repositories, approval that works in every permission mode, data durability, a fast commit gate.
 
