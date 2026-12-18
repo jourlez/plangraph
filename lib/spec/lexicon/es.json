@@ -72,6 +72,7 @@
     "otro",
     "otros"
   ],
+  "stem_passes": 3,
   "suffixes": [
     "amientos",
     "amiento",

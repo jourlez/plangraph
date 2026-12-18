@@ -56,3 +56,8 @@ export function splitSentences(text: string, abbr: ReadonlySet<string>, openers 
   push(n);
   return out;
 }
+
+/** A text as a quote is compared: NFC and white space collapsed to single spaces, nothing else (case, accents and punctuation count). */
+export const quoteForm = (s: string): string => s.normalize('NFC').replace(/\s+/g, ' ').trim();
+/** True when `quote` is a non-empty, exact excerpt of `text` once both are in quote form. */
+export const quotes = (text: string, quote: string): boolean => { const q = quoteForm(quote); return q !== '' && quoteForm(text).includes(q); };
