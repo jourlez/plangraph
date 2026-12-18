@@ -9,6 +9,7 @@ import path from 'node:path';
 import { readCapped, parseJsonl } from '../../lib/jsonl.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { oneLine } from '../../lib/sanitize.ts';
+import { specSourced } from '../../lib/spec/source.ts';
 import { needBrain, usage, identityMapOf } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -320,10 +321,10 @@ async function trace(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const [ticketRows, refRows, reqRows] = store.readKinds(['ticket', 'ref', 'requirement'], { defaults: false });
   const tickets = new Set((ticketRows ?? []).map((t) => str(t.key)).filter(Boolean));
   const asReq = (r: Record<string, unknown>): { id: string; ref?: string; source?: string; scope?: string; aliases?: string[] } => ({ id: str(r.id), ...(typeof r.ref === 'string' ? { ref: r.ref } : {}), ...(typeof r.source === 'string' ? { source: r.source } : {}), ...(r.scope === 'cross-cutting' ? { scope: 'cross-cutting' } : {}) });
-  const liveReqs = (reqRows ?? []).filter((r) => r.status !== 'dropped' && str(r.id)).map(asReq);
+  const liveReqs = (reqRows ?? []).filter((r) => r.status !== 'dropped' && str(r.id) && !specSourced(r)).map(asReq);
   // cross-cutting rules (scope, `ingest rules`) are constraints, not criteria a task covers: never resolved, counted or an orphan; printed on their own line
   const crossCutting = liveReqs.filter((r) => r.scope === 'cross-cutting'), requirements = liveReqs.filter((r) => r.scope !== 'cross-cutting');
-  const dropped = (reqRows ?? []).filter((r) => r.status === 'dropped' && str(r.id) && typeof r.ref === 'string').map(asReq); // DROPPED_REF only, never linked
+  const dropped = (reqRows ?? []).filter((r) => r.status === 'dropped' && str(r.id) && typeof r.ref === 'string' && !specSourced(r)).map(asReq); // DROPPED_REF only, never linked
   // plan path -> [ticket key, task id]: each plan is read and parsed once
   const byPlan = new Map<string, Array<[string, string]>>();
   for (const r of refRows ?? []) {
