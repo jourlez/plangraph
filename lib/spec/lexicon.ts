@@ -64,7 +64,7 @@ function matchFrom(ws: readonly string[], i: number, ph: Phrase): number {
 }
 
 export interface Lexicon {
-  lang: string; stop: ReadonlySet<string>; suffixes: readonly string[]; abbr: ReadonlySet<string>;
+  lang: string; stop: ReadonlySet<string>; suffixes: readonly string[]; /** how many suffixes `stemWord` may strip in a row (1 when the lexicon names none) */ stemPasses: number; abbr: ReadonlySet<string>;
   mandatory: PhraseSet; optional: PhraseSet; prohibition: PhraseSet; leadIn: PhraseSet; note: PhraseSet; gherkin: PhraseSet;
   /** phrases that make a lead line ask for the data a thing carries (`incluir`, `con los siguientes datos`): the verbless items under it are its attributes */
   attrLead: PhraseSet;
@@ -85,7 +85,7 @@ export function buildLexicon(lang: string, j: Record<string, unknown>): Lexicon 
   const set = (k: string): PhraseSet => new PhraseSet(strs(j[k]));
   const mandatory = set('mandatory');
   return {
-    lang, stop: new Set(strs(j.stopwords).map(fold)), suffixes: strs(j.suffixes).map(fold).sort((a, b) => b.length - a.length || (a < b ? -1 : 1)), abbr: new Set(strs(j.abbreviations).map(fold)),
+    lang, stop: new Set(strs(j.stopwords).map(fold)), suffixes: strs(j.suffixes).map(fold).sort((a, b) => b.length - a.length || (a < b ? -1 : 1)), abbr: new Set(strs(j.abbreviations).map(fold)), stemPasses: typeof j.stem_passes === 'number' && Number.isInteger(j.stem_passes) ? Math.min(Math.max(j.stem_passes, 1), 3) : 1,
     mandatory, attrLead: set('attribute_lead'), verbHints: new Set(strs(j.verb_hints).map(fold)), optional: set('optional'), prohibition: set('prohibition'), leadIn: set('lead_in'), note: set('note'), gherkin: set('gherkin'),
     verbs: new Set(strs(j.verbs).map(fold)), infSuffix: strs(j.infinitive_suffixes).map(fold), moduleWords: new Set(strs(j.module_words).map(fold)), openers: typeof j.sentence_openers === 'string' ? j.sentence_openers.slice(0, 20) : '', usable: mandatory.size > 0,
   };
@@ -119,8 +119,14 @@ function rawShipped(lang: string): Record<string, unknown> | null {
 }
 /** A word without its suffix (the longest suffix of the lexicon that leaves at least four letters); the lexicon's own stemming, shared by the module names and the proposer. */
 export function stemWord(w: string, lex: Lexicon | null): string {
-  if (lex !== null) for (const s of lex.suffixes) if (w.length - s.length >= 4 && w.endsWith(s)) return w.slice(0, -s.length);
-  return w;
+  if (lex === null) return w;
+  let cur = w;
+  for (let pass = lex.stemPasses; pass > 0; pass--) {
+    const s = lex.suffixes.find((x) => cur.length - x.length >= 4 && cur.endsWith(x));
+    if (s === undefined) break;
+    cur = cur.slice(0, -s.length);
+  }
+  return cur;
 }
 /** The content words of a name, folded and stemmed, without stop words: `ARREGLOS DE PAGO` and `Arreglo de pago` have the same key. */
 export function nameKey(name: string, lex: Lexicon | null): Set<string> {
