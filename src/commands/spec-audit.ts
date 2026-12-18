@@ -17,7 +17,7 @@ import type { Args, Ctx } from '../context.ts';
 const MAX_SAMPLE = 1000, SHEET_BYTES = 2 * 1024 * 1024, STATES = ['covered', 'partial', 'specified', 'any'];
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-export async function specAuditSample(ctx: Ctx, args: Args<{ n?: number; seed?: number; module?: string; state?: string; format?: string; out?: string }>): Promise<number> {
+async function specAuditSample(ctx: Ctx, args: Args<{ n?: number; seed?: number; module?: string; state?: string; format?: string; out?: string }>): Promise<number> {
   const v = args.values, state = v.state ?? 'covered', format = v.format ?? 'tsv';
   if (v.n === undefined || !Number.isInteger(v.n) || v.n < 1 || v.n > MAX_SAMPLE) throw usage(`spec audit sample needs --n N, a whole number from 1 to ${MAX_SAMPLE}`);
   if (v.seed !== undefined && (!Number.isSafeInteger(v.seed) || v.seed < 0)) throw usage('--seed must be a whole number, 0 or more');
@@ -41,8 +41,8 @@ export async function specAuditSample(ctx: Ctx, args: Args<{ n?: number; seed?: 
   return 0;
 }
 
-export async function specAuditRecord(ctx: Ctx, args: Args<{ by?: string }>): Promise<number> {
-  const file = args.positionals[0] as string;
+async function specAuditRecord(ctx: Ctx, args: Args<{ by?: string }>): Promise<number> {
+  const file = args.positionals[1] as string;
   let text: string;
   try { text = readCapped(file, SHEET_BYTES, { follow: false }); } catch { throw usage('audit sheet: cannot read the file (a regular file, at most 2 MiB; a symlink is refused); nothing was written'); }
   let labels: ReturnType<typeof parseSheet>;
@@ -71,11 +71,20 @@ export function reportLines(r: AuditReport): string[] {
     `precision of covered (decisions that read as a full cover when labelled): ${r.covered}/${r.testable} testable = ${pc(r.precision)}; Wilson 95% interval ${pc(r.lo)} to ${pc(r.hi)}`,
     `over every label, whatever the decision read: ${r.all.covered}/${r.all.testable} testable = ${pc(r.all.precision)}; Wilson 95% interval ${pc(r.all.lo)} to ${pc(r.all.hi)}`, 'decision when the sample was drawn (rows) against label (columns)', `  ${m('covered')}`, `  ${m('partial')}`, ...(r.matrix.unfrozen.covered + r.matrix.unfrozen.partial + r.matrix.unfrozen.not_covered + r.matrix.unfrozen.not_testable > 0 ? [`  ${m('unfrozen')} (sheets not drawn by spec audit sample: read against the decisions as recorded, never counted toward the publish rule)`] : [])];
 }
-export async function specAuditReport(ctx: Ctx, args: Args<{ by?: string }>): Promise<number> {
+async function specAuditReport(ctx: Ctx, args: Args<{ by?: string }>): Promise<number> {
   const st = loadState(ctx), { rows } = covered(ctx, st), by = args.values.by === undefined ? undefined : actorOf(ctx, args.values.by);
   const r = auditReport(readAuditLabels(ctx.dir), auditNow(st, rows), by), gate = publishGate(r, st.cfg.audit);
   for (const l of reportLines(r)) ctx.io.out(l);
   ctx.io.out(`publish rule: ${gate.publish ? 'met' : 'not met'}: ${gate.reason}`);
   ctx.io.data?.({ report: r, publish: gate.publish, reason: gate.reason, threshold: st.cfg.audit.threshold, min_labels: st.cfg.audit.minLabels }, { next: ['plangraph status --spec'] });
   return 0;
+}
+
+/** `spec audit sample | record SHEET | report`: one command, the first word picks the step. */
+export async function specAudit(ctx: Ctx, args: Args<Record<string, never>>): Promise<number> {
+  const [step, ...rest] = args.positionals, need = (n: number): void => { if (rest.length !== n) throw usage('usage: plangraph spec audit sample --n N --out FILE | record SHEET [--by NAME] | report [--by NAME]'); };
+  if (step === 'sample') { need(0); return specAuditSample(ctx, args as never); }
+  if (step === 'record') { need(1); return specAuditRecord(ctx, args as never); }
+  if (step === 'report') { need(0); return specAuditReport(ctx, args as never); }
+  throw usage('usage: plangraph spec audit sample --n N --out FILE | record SHEET [--by NAME] | report [--by NAME]');
 }

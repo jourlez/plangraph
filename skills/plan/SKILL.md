@@ -1,7 +1,7 @@
 ---
 name: plan
 description: Plan new or changed work into a sprint plan, such as a feature, a product from a written spec, scope added or cut after a client call, a person out or leaving, or a date that moves. Use when the owner wants tickets placed in sprints, a schedule re-solved with few moves, or a what-if applied. A requirements document is turned into tickets here, and building them is a different job. Not for questions about an existing plan, use ask, and not for writing code, use work.
-allowed-tools: Bash(plangraph setup doctor:*), Bash(plangraph status:*), Bash(plangraph ticket:*), Bash(plangraph graph:*), Bash(plangraph check:*), Bash(plangraph forecast:*), Bash(plangraph spec gaps:*), Bash(plangraph spec delivered:*), Bash(plangraph spec audit report:*), Bash(plangraph explain:*), mcp__*Atlassian*__getJiraIssue, mcp__*Atlassian*__searchJiraIssuesUsingJql
+allowed-tools: Bash(plangraph setup doctor:*), Bash(plangraph status:*), Bash(plangraph ticket:*), Bash(plangraph graph:*), Bash(plangraph check:*), Bash(plangraph forecast:*), Bash(plangraph spec gaps:*), Bash(plangraph spec delivered:*), Bash(plangraph explain:*), mcp__*Atlassian*__getJiraIssue, mcp__*Atlassian*__searchJiraIssuesUsingJql
 ---
 
 # Plan new work, replan, or run hands-off
