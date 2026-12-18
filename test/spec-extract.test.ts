@@ -174,7 +174,7 @@ test('lead-in lists: modal and phrase lead-ins, optional wording, own modal wins
   const plain = flat('Fin de la lista siguiente:\n- uno dos tres.\n', { modules: { mode: 'heading' }, statements: { lead_in: '^Fin de' } });
   assert.deepEqual(plain.nodes.map((n) => n.form), ['lead-in-list']);
   const mid = flat('Otra frase corta. Debe haber al menos las siguientes:\n- Cosa uno.\n', { modules: { mode: 'heading' } });
-  assert.deepEqual(mid.nodes.map((n) => n.text), ['Cosa uno.']);
+  assert.deepEqual(mid.nodes.map((n) => [n.form, n.text]), [['attributes', 'Debe haber al menos las siguientes: Cosa uno']], 'a verbless item under a normative lead is its attribute');
   const info = flat('El oferente deberá entregar lo siguiente:\n- Cosa uno.\n', { modules: { mode: 'heading' } });
   assert.deepEqual(info.nodes.map((n) => n.strength), ['informational'], 'a duty of the client opens no list of requirements: only the sentence is kept, as informational');
 });
@@ -247,6 +247,64 @@ test('the shipped lexicons name the usual list titles, so a draft needs no hand-
     const lx = lexiconFor(lang) as NonNullable<ReturnType<typeof lexiconFor>>;
     for (const t of titles) assert.ok(lx.leadIn.has(norm(t).split(' ')), `${lang}: ${t}`);
   }
+});
+
+// ---- attribute lists: the items of a report or a screen are not requirements of their own ----
+const ATTRS = `MÓDULO DE REPORTES
+El reporte debe contener los siguientes datos:
+  ● Nombre del destinatario.
+  ● Cuentas contables.
+  ● Fecha de confección.
+  ● Aplicado por.
+  ● Generar un resumen mensual de los saldos.
+
+Alcances
+  ● Control de vacaciones.
+  ● Cuentas contables.
+
+La información que se almacena es la siguiente:
+  ● Tipo de cédula (física o jurídica)
+  ● Interés fijo o variable
+
+El sistema deberá incluir al menos:
+  ● Nombre
+  ● Registrar los datos de cada usuario
+`;
+test('attribute lists: verbless items under a normative or data-asking lead line fold into that statement as its fields; titles and items with a verb keep their own requirements', () => {
+  const r = flat(ATTRS, { modules: { mode: 'line', line: '^M[OÓ]DULO\\b', caps: true, declared: [] }, statements: {} });
+  const by = (f: string): string[] => r.nodes.filter((n) => n.form === f).map((n) => String(n.text));
+  assert.deepEqual(r.folds.map((f) => f.fields), [['Nombre del destinatario', 'Cuentas contables', 'Fecha de confección', 'Aplicado por'], ['Tipo de cédula (física o jurídica)', 'Interés fijo o variable'], ['Nombre']]);
+  const parent = r.nodes.find((n) => n.form === 'attributes' && String(n.text).startsWith('El reporte debe contener'));
+  assert.equal(parent?.text, 'El reporte debe contener los siguientes datos: Nombre del destinatario; Cuentas contables; Fecha de confección; Aplicado por');
+  assert.deepEqual(parent?.fields, r.folds[0]?.fields);
+  assert.equal(parent?.strength, 'mandatory');
+  assert.equal(parent?.line, 2);
+  assert.deepEqual(by('infinitive'), ['Generar un resumen mensual de los saldos.', 'Registrar los datos de cada usuario'], 'an item with a verb is a requirement of its own');
+  assert.deepEqual(by('lead-in-list'), ['Control de vacaciones.', 'Cuentas contables.'], 'the items of a title list are the requirements, even when they are short');
+  assert.equal(by('attributes').length, 3);
+  assert.equal(r.nodes.some((n) => n.text === 'Cuentas contables.' && n.form === 'attributes'), false);
+  // an edit of an attribute is a new statement: new id, new fingerprint
+  const edited = flat(ATTRS.replace('Aplicado por', 'Aprobado por'), { modules: { mode: 'line', line: '^M[OÓ]DULO\\b', caps: true, declared: [] }, statements: {} });
+  const was = r.nodes.find((n) => n.form === 'attributes'), now = edited.nodes.find((n) => n.form === 'attributes');
+  assert.notEqual(was?.id, now?.id);
+  assert.notEqual(was?.fp, now?.fp);
+  assert.equal(r.problems.some((p) => p.code === 'MULTI_MODAL'), false);
+});
+test('attribute lists: a long item, too many items, an English lead, no lexicon', () => {
+  const long = flat('MÓDULO A\nEl reporte debe incluir:\n  ● Una descripción larga de la información que se muestra en cada columna\n  ● Fecha\n', { modules: { mode: 'line', line: '^M[OÓ]DULO', caps: true } });
+  assert.deepEqual(long.nodes.map((n) => `${n.form}:${n.text}`), ['lead-in-list:Una descripción larga de la información que se muestra en cada columna', 'attributes:El reporte debe incluir: Fecha']);
+  const many = flat(`El reporte debe incluir:\n${Array.from({ length: 70 }, (_, i) => `  ● Campo ${i}\n`).join('')}`, { modules: { mode: 'heading' } });
+  assert.equal(((many.nodes[0]?.fields ?? []) as string[]).length, 50);
+  const en = struct('## S\nThe report shall include the following fields:\n- Customer name\n- Order date\n- Total\n- Calculate the tax\n', {});
+  const parent = en.nodes.find((n) => n.form === 'attributes');
+  assert.deepEqual(parent?.fields, ['Customer name', 'Order date', 'Total']);
+  assert.ok(en.nodes.some((n) => n.form === 'infinitive' && /Calculate the tax/.test(String(n.text))));
+  const none = extractSpec('Il doit inclure:\n- Nom\n', specConfig({ spec: { documents: [{ id: 'f', path: 'x', lang: 'fr' }] } }).documents[0] as never, null);
+  assert.deepEqual(none.folds, []);
+});
+test('a sentence cut by a page marker with blank lines around it goes on at the next line in lower case', () => {
+  const r = flat('MÓDULO A\nEl sistema debe permitir la\n\n<!-- página 2 -->\n\nemisión de las autorizaciones.\n\nEl sistema debe cobrar.\n', { modules: { mode: 'line', line: '^M[OÓ]DULO', caps: true }, strip: ['^<!-- p[aá]gina \\d+ -->$'] });
+  assert.deepEqual(r.nodes.map((n) => n.text), ['El sistema debe permitir la emisión de las autorizaciones.', 'El sistema debe cobrar.']);
 });
 
 // ---- problem codes ----

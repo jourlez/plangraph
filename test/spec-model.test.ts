@@ -286,4 +286,20 @@ test('mergeSpecModules keeps an owner-set code module and other documents; addDe
   const d1 = dec({ req: 'R', ticket: 'T', decision: 'accepted', why: 'a' });
   assert.deepEqual(addDecision([d1, dec({ req: 'R', ticket: 'T', decision: 'rejected', covers: '' })], { ...d1, why: 'b' }).map((d) => `${d.decision}:${d.why}`), ['rejected:', 'accepted:b']);
 });
+test('the fields of a requirement are checked by the schema and by the node check', async () => {
+  const { validators } = await import('../lib/schema.ts');
+  const v = validators['requirements.jsonl'] as (r: Record<string, unknown>) => string | null;
+  assert.equal(v({ id: 'R-1', fields: ['a', 'b'] }), null);
+  assert.match(String(v({ id: 'R-1', fields: 'a' })), /fields/);
+  assert.match(String(v({ id: 'R-1', fields: [1] })), /fields/);
+  assert.match(String(v({ id: 'R-1', fields: Array.from({ length: 51 }, () => 'a') })), /at most 50/);
+});
+test('the lexicons carry the attribute-lead phrases and verb hints as data', () => {
+  for (const lang of ['es', 'en']) {
+    const lx = shippedLexicon(lang) as Lexicon;
+    assert.ok(lx.attrLead.size > 5 && lx.verbHints.size > 5, lang);
+  }
+  assert.ok((shippedLexicon('es') as Lexicon).attrLead.has(['informacion', 'que', 'se', 'almacena', 'es', 'la', 'siguiente']));
+  assert.ok((shippedLexicon('en') as Lexicon).attrLead.has(['must', 'include', 'the', 'following', 'fields']));
+});
 void STRUCT_PROFILE;

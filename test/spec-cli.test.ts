@@ -414,4 +414,20 @@ test('the proposer reads the tracker words of the history tier: a ticket the pla
   assert.equal((await json(off, ['spec', 'propose'])).data.proposals.length, 0, 'no history tier: nothing breaks');
 });
 
+test('spec ingest folds attribute lists: the summary says how many, --attributes lists them, the node keeps them as fields and check accepts it', async () => {
+  const w = await specWorld({ profiles: [{ ...FLAT_PROFILE, modules: { mode: 'heading' }, statements: {} }], tickets: [], docs: [] });
+  fs.writeFileSync(path.join(w.root, 'docs', 'spec', 'flat-es.md'), '# Parte\nEl reporte debe contener los siguientes datos:\n- Nombre del destinatario.\n- Cuentas contables.\n- Fecha de confección.\n\nEl sistema debe cobrar.\n');
+  const out = await text(w, ['spec', 'ingest', '--attributes']);
+  assert.match(out, /read 2 requirement\(s\)/);
+  assert.match(out, /3 attribute item\(s\) folded into 1 statement\(s\)\n/);
+  assert.match(out, /<untrusted src="spec-attributes"[^>]*>\nflat:2 El reporte debe contener los siguientes datos: Nombre del destinatario; Cuentas contables; Fecha de confección\n<\/untrusted>/);
+  assert.match(await text(w, ['spec', 'ingest']), /\(--attributes lists them\)/);
+  const n = reqs(w).find((x) => x.form === 'attributes');
+  assert.deepEqual(n?.fields, ['Nombre del destinatario', 'Cuentas contables', 'Fecha de confección']);
+  assert.match(String(n?.text), /Fecha de confección$/);
+  assert.equal((await text(w, ['check'])).includes('BAD_SCHEMA'), false);
+  const j = await json(w, ['status', '--spec']);
+  assert.equal(j.data.totals.requirements, 2, 'the items are no requirements of their own');
+});
+
 void FIX;

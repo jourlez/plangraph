@@ -151,7 +151,7 @@ export async function specInit(ctx: Ctx, args: Args<{ lang?: string; id?: string
 }
 
 // ---------------------------------------------------------------- ingest
-export async function specIngest(ctx: Ctx, args: Args<{ prune?: boolean; 'dry-run'?: boolean; skipped?: boolean }>): Promise<number> {
+export async function specIngest(ctx: Ctx, args: Args<{ prune?: boolean; 'dry-run'?: boolean; skipped?: boolean; attributes?: boolean }>): Promise<number> {
   needBrain(ctx);
   const cfg = specConfig(ctx.config()), dry = args.values['dry-run'] === true, prune = args.values.prune === true;
   sayBadConfig(ctx, cfg.problems);
@@ -186,6 +186,9 @@ export async function specIngest(ctx: Ctx, args: Args<{ prune?: boolean; 'dry-ru
     const byCode = new Map<string, number[]>();
     for (const pr of r.problems) byCode.set(pr.code, [...(byCode.get(pr.code) ?? []), pr.line ?? 0]);
     for (const [code, at] of [...byCode].sort((a, b) => cmp(a[0], b[0]))) lines.push(`${code} ${oneLine(p.id, 40)} x${at.length}${at.some((x) => x > 0) ? ` line ${at.filter((x) => x > 0).slice(0, 5).join(',')}${at.length > 5 ? ',...' : ''}` : ''}${code === 'DECLARED_EMPTY' ? ` ${r.problems.filter((x) => x.code === code).slice(0, 5).map((x) => `"${oneLine(x.detail ?? '', 60).replaceAll('"', "'")}"`).join(' ')}` : ''}`);
+    const items = r.folds.reduce((a, f) => a + f.fields.length, 0);
+    if (items > 0) ctx.io.out(`${items} attribute item(s) folded into ${r.folds.length} statement(s)${args.values.attributes ? '' : ' (--attributes lists them)'}`);
+    if (args.values.attributes) say(ctx, 'spec-attributes', r.folds.slice(0, 200).map((f) => `${p.id}:${f.line} ${oneLine(f.text, 100)}: ${f.fields.map((x) => oneLine(x, 60)).join('; ').slice(0, 300)}`));
     if (r.skipped.length) ctx.io.out(`${r.skipped.length} sentence(s) without a modal were not read${args.values.skipped ? '' : ' (--skipped lists them)'}`);
     if (args.values.skipped) say(ctx, 'spec-skipped', r.skipped.slice(0, 200).map((s) => `${p.id}:${s.line} ${oneLine(s.text, 160)}`));
   }

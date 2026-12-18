@@ -71,6 +71,7 @@ export function specFieldProblem(r: Rec): [string, string] | null {
   if (has(r, 'module') && !(typeof r.module === 'string' && (r.module === '' || /^smod:[a-z0-9][a-z0-9._:-]{0,119}$/.test(r.module)))) return ['module', 'module must be empty or a spec module id (smod:...)'];
   if (has(r, 'strength') && !SPEC_STRENGTHS.includes(r.strength as string)) return ['strength', `strength must be one of ${SPEC_STRENGTHS.join(', ')}`];
   if (has(r, 'line') && !(Number.isSafeInteger(r.line) && (r.line as number) > 0)) return ['line', 'line must be a positive whole number'];
+  if (has(r, 'fields') && !(Array.isArray(r.fields) && r.fields.length <= 50 && r.fields.every((x) => typeof x === 'string'))) return ['fields', 'fields must be a list of at most 50 strings'];
   for (const f of ['stage', 'doc', 'form', 'lead']) if (has(r, f) && typeof r[f] !== 'string') return [f, `${f} must be a string`];
   return null;
 }

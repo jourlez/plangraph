@@ -66,6 +66,10 @@ function matchFrom(ws: readonly string[], i: number, ph: Phrase): number {
 export interface Lexicon {
   lang: string; stop: ReadonlySet<string>; suffixes: readonly string[]; abbr: ReadonlySet<string>;
   mandatory: PhraseSet; optional: PhraseSet; prohibition: PhraseSet; leadIn: PhraseSet; note: PhraseSet; gherkin: PhraseSet;
+  /** phrases that make a lead line ask for the data a thing carries (`incluir`, `con los siguientes datos`): the verbless items under it are its attributes */
+  attrLead: PhraseSet;
+  /** finite verb forms and other words whose presence says an item is a sentence, not a name; with the verbs and the infinitive suffixes, the only verb knowledge */
+  verbHints: ReadonlySet<string>;
   verbs: ReadonlySet<string>; infSuffix: readonly string[]; moduleWords: ReadonlySet<string>;
   /** characters, besides capitals and digits, that start a sentence in this language (`¿¡` in Spanish) */
   openers: string;
@@ -82,7 +86,7 @@ export function buildLexicon(lang: string, j: Record<string, unknown>): Lexicon 
   const mandatory = set('mandatory');
   return {
     lang, stop: new Set(strs(j.stopwords).map(fold)), suffixes: strs(j.suffixes).map(fold).sort((a, b) => b.length - a.length || (a < b ? -1 : 1)), abbr: new Set(strs(j.abbreviations).map(fold)),
-    mandatory, optional: set('optional'), prohibition: set('prohibition'), leadIn: set('lead_in'), note: set('note'), gherkin: set('gherkin'),
+    mandatory, attrLead: set('attribute_lead'), verbHints: new Set(strs(j.verb_hints).map(fold)), optional: set('optional'), prohibition: set('prohibition'), leadIn: set('lead_in'), note: set('note'), gherkin: set('gherkin'),
     verbs: new Set(strs(j.verbs).map(fold)), infSuffix: strs(j.infinitive_suffixes).map(fold), moduleWords: new Set(strs(j.module_words).map(fold)), openers: typeof j.sentence_openers === 'string' ? j.sentence_openers.slice(0, 20) : '', usable: mandatory.size > 0,
   };
 }
