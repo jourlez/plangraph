@@ -18,7 +18,8 @@ import { parseSnapshotJsonl, toLegacyMap } from '../../lib/tracker.ts';
 import type { LegacyIssue } from '../../lib/tracker.ts';
 import type { CapacityRow, Sprint } from '../../lib/graph/files.ts';
 import type { OpenItem } from '../../lib/openitems.ts';
-import { readIdentityMap, IDENTITY_FILE } from '../../lib/identity.ts';
+import { readIdentityMap, autoIdentities, IDENTITY_FILE } from '../../lib/identity.ts';
+import { historyObs } from './history-obs.ts';
 import { loadRegistry } from '../jira-tenant.ts';
 import { effectiveStatuses } from './done-source.ts';
 import { consumeConsentToken } from '../../lib/consent/token.ts';
@@ -284,5 +285,12 @@ export function aliasSites(ctx: Ctx): Record<string, string> {
 export function identityMapOf(ctx: Ctx): IdentityMap {
   let map: IdentityMap;
   try { map = readIdentityMap(ctx.dir); } catch (e) { if (e instanceof PlangraphError) throw e; throw new PlangraphError('DATA', `${IDENTITY_FILE}: ${oneLine((e as Error).message, 160)}`, { hint: 'fix or delete the file' }); }
-  return { ...map, sites: aliasSites(ctx) };
+  return { ...map, sites: aliasSites(ctx), auto: autoOf(ctx) };
+}
+/** The unambiguous tracker-assignee -> plan person matches (lib/identity.ts autoIdentities), from the assignees of the history tier and the plan people. Never stored. */
+function autoOf(ctx: Ctx): Record<string, string> {
+  try {
+    const displays = historyObs(ctx).map((o) => String(o.fields.assignee ?? '')).filter((d) => d !== '');
+    return displays.length ? autoIdentities(displays, openStore(ctx).readKind('person', { defaults: false })) : {};
+  } catch { return {}; }
 }

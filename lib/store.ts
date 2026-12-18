@@ -7,7 +7,7 @@ import { writeAtomicSafe } from './fsafe.ts';
 import { parseJsonl, readDataCapped, presentDataFile, IngestError, DATA_REFUSALS } from './jsonl.ts';
 import { openNoFollow } from './platform-fs.ts';
 
-export const FORMAT_VERSION = 4; // what this tool writes and the only format it reads (2: entity files; 3: the volatile audit stamps live in runs/fingerprints/ and not in the nodes, docs/FORMAT.md section 11; 4: the history tier, history/<kind>/<shard>.jsonl, docs/HISTORY.md; 3.0 reads no older format and has no migration)
+export const FORMAT_VERSION = 4; // what this tool writes and the only format it reads (2: entity files; 3: the volatile audit stamps live in runs/fingerprints/ and not in the nodes, docs/FORMAT.md section 11; 4: the history tier, history/<kind>/<shard>.jsonl, docs/HISTORY.md; a format 3 graph is migrated in place, lib/migrate/steps.ts)
 export type FormatErrorCode = 'BAD_FORMAT' | 'TOO_NEW' | 'TOO_OLD';
 export class FormatError extends Error { declare code: FormatErrorCode; constructor(code: FormatErrorCode, msg: string) { super(msg); this.code = code; } }
 
@@ -185,15 +185,19 @@ export function lockPathIsLink(lockPath: string, readlink: (p: string) => string
   }
 }
 /** Take the lock; the returned object releases it on dispose (`using lock = acquireLock(p)`), only if the token is still ours. */
-export interface LockOptions { retries?: number; waitMs?: number; staleMs?: number; onStealDecision?: () => void }
-export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30000, onStealDecision }: LockOptions = {}): Disposable {
+export interface LockOptions { retries?: number; waitMs?: number; staleMs?: number; onStealDecision?: () => void; /** test seams: the create call and the platform */ open?: typeof fs.openSync; platform?: string }
+export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30000, onStealDecision, open = fs.openSync, platform = process.platform }: LockOptions = {}): Disposable {
   const token = crypto.randomBytes(12).toString('hex');
   for (let i = 0; ; i++) {
     // POSIX O_EXCL never follows a link at the path; Windows CREATE_NEW can, so a link there is refused by name before the create
-    if (process.platform === 'win32' && lockPathIsLink(lockPath)) throw Object.assign(new Error(`lock path is a symlink: ${path.basename(lockPath)}`), { code: 'SYMLINK' });
-    try { const fd = fs.openSync(lockPath, 'wx'); fs.writeSync(fd, JSON.stringify({ pid: process.pid, token })); fs.closeSync(fd); break; }
+    if (platform === 'win32' && lockPathIsLink(lockPath)) throw Object.assign(new Error(`lock path is a symlink: ${path.basename(lockPath)}`), { code: 'SYMLINK' });
+    try { const fd = open(lockPath, 'wx'); fs.writeSync(fd, JSON.stringify({ pid: process.pid, token })); fs.closeSync(fd); break; }
     catch (e) {
-      if ((e as Coded).code !== 'EEXIST') throw e; // whatever was thrown: its fields are read as before
+      const code = (e as Coded).code;
+      // Windows: a lock file the previous owner has just deleted stays "delete pending" until the last handle closes, and creating it then fails with EPERM (or EACCES, EBUSY), not EEXIST.
+      // That is contention, so it is retried like a held lock; when the budget runs out the original error is thrown, so a real permission problem is still reported as itself.
+      if (platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY')) { if (i >= retries) throw e; sleepMs(waitMs); continue; }
+      if (code !== 'EEXIST') throw e; // whatever was thrown: its fields are read as before
       let st: fs.Stats | null; try { st = fs.lstatSync(lockPath); } catch (e2) { if ((e2 as Coded).code !== 'ENOENT') throw e2; st = null; } // whatever was thrown: its fields are read as before
       if (st?.isSymbolicLink()) throw Object.assign(new Error(`lock path is a symlink: ${path.basename(lockPath)}`), { code: 'SYMLINK' });
       const owner = st ? readLock(lockPath) : null;
@@ -256,7 +260,7 @@ export function checkFormat(dir: string, supported: { version: number } = { vers
   const tooNew = mode === 'read' ? f.min_reader > supported.version : f.format_version > supported.version;
   if (tooNew) throw new FormatError('TOO_NEW', `${dir}: data format ${f.format_version} (needs reader >= ${f.min_reader}) is newer than this tool supports (${supported.version}): upgrade the plangraph tool`);
   // an older directory (format 1 to 3) is refused: 3.0 reads format 4 only and ships no migration. A directory without format.json (format 0) is a new one.
-  if (f.format_version >= 1 && f.format_version < supported.version) throw new FormatError('TOO_OLD', `${dir}: data format ${f.format_version} is older than the format ${supported.version} this plangraph reads; 3.0 does not migrate older data: rebuild it with plangraph setup takeover`);
+  if (f.format_version >= 1 && f.format_version < supported.version) throw new FormatError('TOO_OLD', `${dir}: data format ${f.format_version} is older than the format ${supported.version} this plangraph reads; ${f.format_version >= 3 ? 'run plangraph maintain migrate (it keeps every file)' : 'this plangraph cannot migrate it: rebuild it from its sources with plangraph setup takeover (the rebuild discards schedules, people and other data that no document holds)'}`);
   return { version: f.format_version, min_reader: f.min_reader, status: f.format_version > supported.version ? 'newer-readable' : 'ok' };
 }
 

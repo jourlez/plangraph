@@ -8,16 +8,20 @@ import fs from 'node:fs';
 
 const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const BACKOFF_MS = [5, 10, 20, 40, 80, 120, 160, 200, 250]; // about 0.9 s in all
+/** The short budget (about 0.9 s) for an index swap made while the store lock is held: a build that cannot replace the index in that time leaves the old one, stale, rather than keep every other writer waiting. */
+export const LOCKED_INDEX_BACKOFF_MS: readonly number[] = Object.freeze([...BACKOFF_MS]);
+/** The longer budget of the index swap (about 10 s): the target can be held open by a reader that is mid-query, or by an antivirus scan of the 100 MB index. */
+export const INDEX_BACKOFF_MS: readonly number[] = Object.freeze([...BACKOFF_MS, ...Array<number>(18).fill(500)]);
 
 const sleep = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
-export function renameReplaceSync(from: string, to: string, f: Pick<typeof fs, 'renameSync'> = fs, platform: string = process.platform): void {
+export function renameReplaceSync(from: string, to: string, f: Pick<typeof fs, 'renameSync'> = fs, platform: string = process.platform, backoff: readonly number[] = BACKOFF_MS): void {
   for (let i = 0; ; i++) {
     try { f.renameSync(from, to); return; }
     catch (e) {
       const code = (e as NodeJS.ErrnoException | null)?.code;
-      if (platform !== 'win32' || typeof code !== 'string' || !BUSY.has(code) || i >= BACKOFF_MS.length) throw e;
-      sleep(BACKOFF_MS[i] as number);
+      if (platform !== 'win32' || typeof code !== 'string' || !BUSY.has(code) || i >= backoff.length) throw e;
+      sleep(backoff[i] as number);
     }
   }
 }

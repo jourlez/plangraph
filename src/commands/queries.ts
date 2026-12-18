@@ -14,6 +14,7 @@ import { trackerDoneOpen, trackerDoneText } from './sync.ts';
 import { capacityFor } from '../../lib/capacity.ts';
 import type { CapacityRow } from '../../lib/graph/files.ts';
 import { CUR, MAX_DATA, dbFile, rel, verbose, isPlaced, needBrain, usage, dataError, readJsonInput, modelFromDb, readItems, loadJiraSnap, identityMapOf, precheckTargets, writeState, fenceBlock, fencedList, nextCommand, nextList, dataText } from './shared.ts';
+import { historyObsOf } from './history-obs.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import { openConflicts, conflictLines } from './conflicts-io.ts';
@@ -55,14 +56,15 @@ export function trackedBy(ctx: Ctx, key: string): string | null {
 }
 /** The fetched Jira systems (`jira:<alias>`) whose cache holds an issue with this key: a key the plan does not know can still be one the fetch saw. */
 export function fetchedIn(ctx: Ctx, key: string): string[] {
-  const d = ctx.db();
-  return (d.all("SELECT DISTINCT sys FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys", key) as Array<{ sys: unknown }>).map((r) => String(r.sys)); // rows of one column
+  const d = ctx.db(), seen = (d.all("SELECT DISTINCT sys FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys", key) as Array<{ sys: unknown }>).map((r) => String(r.sys)); // rows of one column
+  const h = historyObsOf(ctx, key); // the history tier holds the key too, when `ingest source jira` read it
+  return h && h.sys.startsWith('jira:') && !seen.includes(h.sys) ? [...seen, h.sys].sort() : seen;
 }
 /** What the tracker cache holds about a key no plan task tracks: `To Do | Alex Rivera | Acme Sprint 5 | title`, each part untrusted tracker text
  * made one inert line; '' when the key was not fetched. */
 export function trackerFacts(ctx: Ctx, key: string): string {
   const d = ctx.db();
-  const row = d.get("SELECT fields FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys LIMIT 1", key) as { fields?: unknown } | undefined;
+  const row = (d.get("SELECT fields FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys LIMIT 1", key) ?? historyObsOf(ctx, key)) as { fields?: unknown } | undefined;
   let f: unknown = row?.fields; if (typeof f === 'string') { try { f = JSON.parse(f); } catch { f = null; } }
   if (typeof f !== 'object' || f === null) return '';
   const g = (k: string): string => { const v = (f as Record<string, unknown>)[k]; return typeof v === 'string' ? ident(v, 100) : ''; };
@@ -76,7 +78,7 @@ function notInPlan(key: string, fetched: readonly string[], facts = ''): string 
 function trackerOf(ctx: Ctx, d: IndexHandle, key: string): string | null {
   const x = d.get("SELECT xid FROM xref WHERE type='ticket' AND id=? AND (sys='jira' OR sys LIKE 'jira:%') ORDER BY xid LIMIT 1", key) as { xid: unknown } | undefined;
   if (x === undefined) return null;
-  const xid = String(x.xid), o = d.get("SELECT sys, fields FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys LIMIT 1", xid) as { sys: unknown; fields: unknown } | undefined;
+  const xid = String(x.xid), o = (d.get("SELECT sys, fields FROM obs WHERE xid=? AND \"type\"='ticket' AND sys LIKE 'jira:%' ORDER BY sys LIMIT 1", xid) ?? historyObsOf(ctx, xid)) as { sys: unknown; fields: unknown } | undefined;
   if (o === undefined) return `tracker ${oneLine(xid, 40)} (not fetched)`;
   let f: unknown = o.fields; if (typeof f === 'string') { try { f = JSON.parse(f); } catch { f = null; } }
   const fx = f && typeof f === 'object' ? f as { status?: unknown; assignee?: unknown; sprint_name?: unknown; sprint_state?: unknown } : {};

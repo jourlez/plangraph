@@ -3,6 +3,7 @@
 // is written. Tracker text (the real assignee, status, sprint) is untrusted and is printed inside a fence, never on a finding line.
 import { ident, oneLine } from '../../lib/sanitize.ts';
 import { aliasSites, fenceBlock, identityMapOf, needBrain, usage, verbose } from './shared.ts';
+import { withHistoryObs } from './history-obs.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { planTierStatuses } from './done-source.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -26,7 +27,7 @@ async function driftInput(ctx: Ctx): Promise<import('../../lib/graph/drift.ts').
     schedule: all(`SELECT "key", owner, sprint FROM schedule WHERE version='current'`),
     edges: all('SELECT consumer, producer FROM edge'),
     xrefs: all('SELECT "type", "id", sys, xid FROM xref'),
-    obs: all('SELECT sys, xid, "type", fields, links, seen FROM obs'),
+    obs: withHistoryObs(ctx, all('SELECT sys, xid, "type", fields, links, seen FROM obs')) as never, // the cache and the history tier of `ingest source jira`
     closed: closedStatuses(ctx.config()), staleDays, today: isoDay(ctx.now()), identities, sites: aliasSites(ctx),
   };
 }

@@ -30,12 +30,13 @@ async function emptyGraph(): Promise<string> {
 }
 const codes = (d: string): string[] => checkHistory(d).map((v) => `${v.code}:${v.path}:${v.line}`);
 
-test('format 4: the tool writes and reads 4 only; an older directory is refused with the rebuild instruction', () => {
+test('format 4: the tool writes format 4; format 3 is told to migrate (kept), format 1 and 2 are refused with the rebuild instruction', () => {
   assert.equal(FORMAT_VERSION, 4);
   for (const v of [1, 2, 3]) {
     const d = tmp(); fs.writeFileSync(path.join(d, 'format.json'), `{"format_version":${v},"min_reader":${v},"storage":"entity"}\n`);
     for (const mode of ['write', 'read'] as const) {
-      assert.throws(() => checkFormat(d, undefined, { mode }), (e: Error) => e instanceof FormatError && e.code === 'TOO_OLD' && e.message.endsWith('rebuild it with plangraph setup takeover') && e.message.includes(`data format ${v} is older than the format 4`), `${v} ${mode}`);
+      const remedy = v === 3 ? 'run plangraph maintain migrate (it keeps every file)' : 'rebuild it from its sources with plangraph setup takeover';
+      assert.throws(() => checkFormat(d, undefined, { mode }), (e: Error) => e instanceof FormatError && e.code === 'TOO_OLD' && e.message.includes(remedy) && e.message.includes(`data format ${v} is older than the format 4`), `${v} ${mode}`);
     }
   }
   const none = tmp();
@@ -56,14 +57,18 @@ test('format.json of a new graph is stamped 4 and holds the history marker; the 
   assert.equal(readFormat(d).history, 1, 'a rewrite never drops a field it did not set (the marker stays)');
 });
 
-test('a format 3 graph is refused by a command, with the data error and the rebuild line', async () => {
+test('a format 2 graph is refused by a command, with the data error and the rebuild line; a format 3 graph is migrated and the command runs', async () => {
   const d = await fixture(), f = path.join(d, '.plangraph', 'format.json');
-  fs.writeFileSync(f, '{"format_version":3,"min_reader":3,"storage":"entity"}\n');
+  fs.writeFileSync(f, '{"format_version":2,"min_reader":2,"storage":"entity"}\n');
   const r = await run(d, ['status']);
   assert.notEqual(r.code, 0);
-  assert.match(out(r), /data format 3 is older than the format 4 this plangraph reads/);
-  assert.match(out(r), /rebuild it with plangraph setup takeover/);
+  assert.match(out(r), /data format 2 is older than the format 4 this plangraph reads/);
+  assert.match(out(r), /rebuild it from its sources with plangraph setup takeover/);
   assert.match(out(r), /\.plangraph/);
+  fs.writeFileSync(f, '{"format_version":3,"min_reader":3,"storage":"entity"}\n');
+  const ok = await run(d, ['status']);
+  assert.equal(ok.code, 0, out(ok));
+  assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).format_version, 4);
 });
 
 test('a new graph made by setup init is format 4 with the marker, and plangraph check is clean with an empty history', async () => {

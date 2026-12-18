@@ -10,6 +10,7 @@ import { actions } from '../../lib/flow/actions.ts';
 import { isClosed } from '../../lib/frozen.ts';
 import { trackerDoneOpen } from './sync.ts';
 import { fenceBlock, usage, verbose, needBrain } from './shared.ts';
+import { withHistoryObs } from './history-obs.ts';
 import { loadFlow, resolveTask } from './flow-util.ts';
 import type { Repo } from '../../lib/graph/files.ts';
 import type { Model } from '../../lib/model.ts';
@@ -103,7 +104,7 @@ function status(ctx: Ctx, args: Args<V>): number {
 function acts(ctx: Ctx, args: Args): number {
   const { model, extras } = loadFlow(ctx);
   const db = ctx.db();
-  const obs = db.all('SELECT sys, xid, "type", fields, links, seen FROM obs') as never[];
+  const obs = withHistoryObs(ctx, db.all('SELECT sys, xid, "type", fields, links, seen FROM obs') as never[]) as never[];
   const list = actions(model, obs, { xrefs: extras.xrefs as never, events: extras.events });
   ctx.io.data?.({ actions: list.slice(0, 2000) }, { next: [] });
   if (!list.length) { ctx.io.out('no tracker action'); return 0; }

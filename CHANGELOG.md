@@ -4,6 +4,20 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [3.1.4] - 2026-12-17
+
+A format 3 graph is migrated, not rebuilt, and one Jira ingest now feeds every reader of tracker data.
+
+### Fixed
+- `plangraph setup takeover` wiped a format 3 graph (`nodes`, `schedules`, `runs`, `history`, `meta.jsonl`) and rebuilt it from the plan documents, which discarded the plan people, the schedule versions, the story points, the plan-to-Jira links and the audit verdicts. Format 3 differs from format 4 only by the `history` marker, so a real 3 to 4 migration step now exists (`lib/migrate/steps.ts`, it rewrites no file) and `takeover` uses it. Only a graph below format 3 is still rebuilt.
+- The first command that meets a format 3 graph migrates it in place (`lib/migrate/auto.ts`; one line on stderr; the restore point is a copy in the temporary directory, no commit in the repository). Before, every command refused it.
+- The done count, `status --velocity`, `forecast`, `record schedule tracker`, `check --drift` and the impact views read tracker data from a legacy cache that no 3.x command fills, so a graph built with `ingest source jira` showed 0 done and too few finished sprints. They now also read the Jira work items of the history tier (`src/commands/history-obs.ts`, through `newestObs`): status, story points, assignee and sprint.
+- A Jira assignee is mapped to a plan person with no question when it is unambiguous: the display is a person's id or name, or its first name belongs to exactly one plan person and one display. Anything else stays a question for `identity propose`, and what the owner confirmed always wins (`autoIdentities`, never stored).
+- On Windows, several plangraph processes at once (a batch load, a hook refresh and a manual build) made an index build fail with `EPERM` at the final rename and leave `plangraph.sqlite.tmp-<pid>` files behind: each builder held the old index open (it copies unchanged tables from it) while another tried to replace it. A build now runs under `.txn/index-build.lock`, so builds never overlap; the swap of an explicit `maintain build` retries for about ten seconds instead of one (a build made while the store lock is held, after a write, keeps the one second budget and leaves the old index stale rather than make every other writer wait), and when it still fails the error says another process holds the index and that the old one is intact; a failed build closes its temp file before deleting it (an open file cannot be deleted on Windows); and the sweep of crashed builds also removes their `-journal` files.
+- On Windows the store lock itself failed under parallel writers: a lock file the previous owner had just deleted stays delete-pending, and creating it then fails with `EPERM` (or `EACCES`, `EBUSY`), not `EEXIST`, so `acquireLock` threw instead of waiting and that writer's work was lost (a parallel `ingest requirements` lost a document's requirements). It is now retried like a held lock, and a permission error that never clears is still thrown as itself once the retries are spent.
+- `check --drift`, `flow acts` and the identity view also read the history tier, so a plan ticket that Jira closed is reported as `DRIFT_DONE` and a Jira sprint that differs from the plan as `DRIFT_SPRINT` with no tracker cache.
+- `ingest source jira` writes the derived sprint rows to `history.jsonl` after it succeeds (add-only: a row the owner wrote is kept), so the forecast has the finished sprints without a separate `record history --write`.
+
 ## [3.1.3] - 2026-12-17
 
 3.1.2 was tagged but never published: its Windows run found two of the new tests assume POSIX. This release is 3.1.2 plus that fix.

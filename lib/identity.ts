@@ -7,7 +7,11 @@ import { readCapped } from './jsonl.ts';
 import { oneLine } from './sanitize.ts';
 
 /** `sites` (never stored in the file): alias -> the site it is, filled by the caller from the user's registry. The only thing that lets one alias's mappings hold for another. */
-export interface IdentityMap { version: 1; byRef: Record<string, string>; sites?: Readonly<Record<string, string>> }
+export interface IdentityMap {
+  version: 1; byRef: Record<string, string>; sites?: Readonly<Record<string, string>>;
+  /** Mappings the tool derived by itself (`autoIdentities`), never stored and never overriding `byRef`: `jira:<display>` -> person. */
+  auto?: Readonly<Record<string, string>>;
+}
 export interface Proposal { ref: string; person: string; conf: 'exact' | 'fuzzy'; why: string }
 interface PersonLike { id?: unknown; name?: unknown }
 interface Candidates { persons: string[]; conf: 'exact' | 'fuzzy'; why: string }
@@ -25,7 +29,8 @@ const lc = (v: unknown): string => (typeof v === 'string' ? v.trim().toLowerCase
  * `jira:beta:Ana`), ignoring case and edge spaces. An alias the map does not know as the same site is never read: two sites that share a display name
  * are two people until a mapping says otherwise. If the entries found name more than one person it is null: a guess between people is never made.
  * Without `display`, or for a ref that is not `<sys>:<display>` (a git author), only the exact ref counts. Own properties only. */
-export function resolve(map: IdentityMap, ref: string, display?: string): string | null {
+export function resolve(map0: IdentityMap, ref: string, display?: string): string | null {
+  const map: IdentityMap = map0.auto === undefined ? map0 : { ...map0, byRef: { ...map0.auto, ...map0.byRef } }; // what the owner confirmed wins over what the tool derived
   const exact = (r: string): string | null => (Object.hasOwn(map.byRef, r) && typeof map.byRef[r] === 'string' ? (map.byRef[r] as string) : null);
   const hit = exact(ref);
   if (hit !== null || display === undefined) return hit;
@@ -197,4 +202,24 @@ export function writeIdentityMap(dir: string, map: IdentityMap, file?: string): 
   const byRef: Record<string, string> = {};
   for (const k of Object.keys(map.byRef).sort()) byRef[k] = map.byRef[k] as string;
   writeAtomicSafe(f, `${JSON.stringify({ version: 1, byRef }, null, 2)}\n`, { root: dir, mode: 0o600 });
+}
+
+/** The mappings that need no question: a tracker display that is one plan person's id or name, or whose first name is the first name of exactly one plan person and of
+ *  exactly one observed display. Anything else (two people with a first name, a display that fits nobody, a person claimed by two displays) is left out and stays a
+ *  question for `identity propose`. Keys are `jira:<display>`: the alias-free form `resolve` reads for any alias of the provider. */
+export function autoIdentities(displays: readonly string[], people: readonly PersonLike[], provider = 'jira'): Record<string, string> {
+  const shown = [...new Set(displays.map((d) => d.trim()).filter((d) => d !== '' && !BOT.test(d)))];
+  const firstOf = (d: string): string => nameTokens(d)[0] ?? '';
+  const sameFirst = (d: string): number => shown.filter((x) => firstOf(x) === firstOf(d)).length;
+  const picks = new Map<string, string>(), claims = new Map<string, number>();
+  for (const d of shown) {
+    const m = matchIdentity(d, people);
+    if (!m || m.persons.length !== 1) continue;
+    if (m.conf === 'fuzzy' && sameFirst(d) !== 1) continue;
+    const who = m.persons[0] as string;
+    picks.set(d, who); claims.set(who, (claims.get(who) ?? 0) + 1);
+  }
+  const out: Record<string, string> = {};
+  for (const [d, who] of picks) if (claims.get(who) === 1) out[`${provider}:${d}`] = who;
+  return out;
 }

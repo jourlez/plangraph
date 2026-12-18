@@ -12,6 +12,7 @@ import path from 'node:path';
 import { clean, envelope } from '../lib/render.ts';
 import { oneLine, guardOutput, sanitizeText } from '../lib/sanitize.ts';
 import { FormatError, checkFormat } from '../lib/store.ts';
+import { migrateIfOlder } from '../lib/migrate/auto.ts';
 import { PlangraphError, EXIT, exitCodeOf, errorLines, didYouMean } from './errors.ts';
 import { registry as defaultRegistry, resolveCommand } from './registry.ts';
 import { parse } from './args.ts';
@@ -91,6 +92,13 @@ export function formatGuard(ctx: Ctx, cmd: Pick<Command, 'guard'>, values: Recor
   }
 }
 // The envelope's fresh object, read after the run (the handle's fingerprints outlive its close).
+/** An older graph that the registered steps can convert is migrated in place before the command runs; one line on stderr says so. A failure leaves the graph as it was and the guard below refuses it as before. */
+async function autoMigrate(ctx: Ctx, say: (l: string) => void): Promise<void> {
+  try {
+    const m = await migrateIfOlder(ctx.dir);
+    if (m) say(`plangraph: migrated the graph from data format ${m.from} to ${m.to}; nothing was removed (restore point: ${m.backup ?? 'none'})`);
+  } catch { /* the format guard names the problem */ }
+}
 const freshOf = (ctx: Pick<ShellCtx, 'fresh'> | null | undefined) => { try { return typeof ctx?.fresh === 'function' ? ctx.fresh() : null; } catch { return null; } };
 // Raw passthrough: the prepared text is printed as given (one trailing newline is the line end of io.out), after sanitizeText (no escape
 // sequence, control character or U+2028/2029 can reach the terminal; prepared text has none, so its bytes are unchanged) and the guard.
@@ -156,7 +164,10 @@ export async function main(argv: string[], { registry = defaultRegistry, makeCon
     const ctx = makeContext({ cwd, env, flags: values, io: { out: col.out, outBlock: col.outBlock, err: io.err, raw: values.json ? (t: unknown) => { const s = rawText(t); if (s) col.outBlock(s.split('\n')); } : rawOf(io), data: col.data } });
     if (typeof ctx?.[Symbol.dispose] === 'function') scope.use(ctx as Disposable); // its dispose method is checked on this line
     shown = ctx;
-    if (cmd.guard !== undefined && ctx?.dir) formatGuard(ctx, cmd, values);
+    if (cmd.guard !== undefined && ctx?.dir) {
+      if (!hook && (typeof cmd.guard === 'function' ? cmd.guard(values) : cmd.guard) !== 'none' && fs.existsSync(ctx.dir)) await autoMigrate(ctx, io.err); // an older graph is migrated, never refused or rebuilt
+      formatGuard(ctx, cmd, values);
+    }
     const r = await cmd.run(ctx, args);
     code = r === undefined ? EXIT.OK : typeof r === 'number' && Number.isSafeInteger(r) && r >= 0 && r <= 6 ? r : EXIT.UNKNOWN;
     if (code === EXIT.OK && cmd.writes === 'text' && !values['dry-run'] && ctx?.dir && (ctx.release?.(), syncIndexAfterWrite(ctx.dir)) === 'failed') io.err(STALE_WARNING); // the text is written; the index could not follow (bad data): it says so, as flow link did

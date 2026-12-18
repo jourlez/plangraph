@@ -100,6 +100,15 @@ function recordHistory(ctx: Ctx, args: Args<{ write?: boolean; overwrite?: boole
   return 0;
 }
 
+/** The add-only write of `record history --write`, for a command that has just refreshed the tracker data (`ingest source jira`): rows of sprints that have none are
+ *  written, a row the owner wrote is kept, and nothing is printed. Returns the line that says how many rows were written, or null when none were or it could not run. */
+export function writeDerivedHistory(ctx: Ctx): string | null {
+  const lines: string[] = [];
+  const quiet = Object.create(ctx, { io: { value: { ...ctx.io, out: (l: string) => { lines.push(l); } } } }) as Ctx; // `io` is read-only on the context: shadowed, not assigned
+  try { recordHistory(quiet, { values: { write: true }, positionals: [] } as never); } catch { return null; }
+  return lines.find((l) => /^wrote \d+ row/.test(l)) ?? null;
+}
+
 export const commands: CommandMap = {
   'record history': {
     run: recordHistory as never, positionals: [0, 0], writes: 'text', guard: 'strict',

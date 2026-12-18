@@ -1081,20 +1081,20 @@
  },
  {
   "file": "lib/store.ts",
-  "line": "export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30000, onStealDecision }: LockOptions = {}): Disposable {",
-  "mutated": "export function acquireLock(lockPath: string, { retries = 101, waitMs = 20, staleMs = 30000, onStealDecision }: LockOptions = {}): Disposable {",
+  "line": "export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30000, onStealDecision, open = fs.openSync, platform = process.platform }: LockOptions = {}): Disposable {",
+  "mutated": "export function acquireLock(lockPath: string, { retries = 101, waitMs = 20, staleMs = 30000, onStealDecision, open = fs.openSync, platform = process.platform }: LockOptions = {}): Disposable {",
   "why": "the defaults (100 retries, 20 ms wait, 30 s staleness) differ by one unit only in timing, which no test can observe without a real clock race"
  },
  {
   "file": "lib/store.ts",
-  "line": "export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30000, onStealDecision }: LockOptions = {}): Disposable {",
-  "mutated": "export function acquireLock(lockPath: string, { retries = 100, waitMs = 21, staleMs = 30000, onStealDecision }: LockOptions = {}): Disposable {",
+  "line": "export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30000, onStealDecision, open = fs.openSync, platform = process.platform }: LockOptions = {}): Disposable {",
+  "mutated": "export function acquireLock(lockPath: string, { retries = 100, waitMs = 21, staleMs = 30000, onStealDecision, open = fs.openSync, platform = process.platform }: LockOptions = {}): Disposable {",
   "why": "the defaults (100 retries, 20 ms wait, 30 s staleness) differ by one unit only in timing, which no test can observe without a real clock race"
  },
  {
   "file": "lib/store.ts",
-  "line": "export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30000, onStealDecision }: LockOptions = {}): Disposable {",
-  "mutated": "export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30001, onStealDecision }: LockOptions = {}): Disposable {",
+  "line": "export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30000, onStealDecision, open = fs.openSync, platform = process.platform }: LockOptions = {}): Disposable {",
+  "mutated": "export function acquireLock(lockPath: string, { retries = 100, waitMs = 20, staleMs = 30001, onStealDecision, open = fs.openSync, platform = process.platform }: LockOptions = {}): Disposable {",
   "why": "the defaults (100 retries, 20 ms wait, 30 s staleness) differ by one unit only in timing, which no test can observe without a real clock race"
  },
  {

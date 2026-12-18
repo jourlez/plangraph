@@ -10,6 +10,7 @@ import { closedStatuses, isClosed } from '../../lib/frozen.ts';
 import { readEvents } from '../../lib/store2/batches.ts';
 import { taskFacts } from '../../lib/flow/rtm.ts';
 import { identityMapOf } from './shared.ts';
+import { historyObs } from './history-obs.ts';
 import type { Ctx } from '../context.ts';
 import type { Model } from '../../lib/model.ts';
 import type { TicketFacts } from './impact-io.ts';
@@ -31,6 +32,7 @@ export function newestObs(ctx: Ctx): Map<string, Obs> {
       if (!p || o.seen >= p.seen) out.set(k, o);
     }
   }
+  for (const o of historyObs(ctx)) { const k = `${o.sys}\0${o.xid}`, p = out.get(k); if (!p || o.seen >= p.seen) out.set(k, o); } // the history tier: `ingest source jira` feeds the same readers
   return out;
 }
 
