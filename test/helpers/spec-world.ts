@@ -27,3 +27,16 @@ export async function specWorld(opts: { profiles: object[]; tickets: FixTicket[]
   store.writeKind('ticket', rows.map((r) => { const t = by.get(String(r.key)); return t === undefined ? r : { ...r, summary: t.summary, ...(t.epic !== undefined ? { labels: [t.epic] } : {}) }; }) as never);
   return w;
 }
+
+export interface FixProject { ref: string; text: string; tickets: string[] }
+export const fixProject = (name: string): FixProject[] => fs.readFileSync(path.join(FIX, name), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as FixProject);
+/** Writes the project requirements of a fixture as requirement nodes (source: the project's own specs) with the satisfies links of their tickets; returns ref -> node id. */
+export async function addProjectRequirements(w: World, rows: readonly FixProject[]): Promise<Map<string, string>> {
+  const { updateNodes } = await import('../../lib/ingest/write.ts'), { newId } = await import('../../lib/store2/layout.ts');
+  const ids = new Map<string, string>(), ctx = { dir: w.dir, root: w.root };
+  updateNodes(ctx, (t) => { for (const r of rows) { const id = newId('requirement', `project|${r.ref}`, () => false, 12); ids.set(r.ref, id); t.write('requirement', { id, kind: 'free', text: r.text, status: 'proposed', source: `docs/specs/project-${r.ref.toLowerCase()}.md` }); } });
+  const store = openStore({ dir: w.dir, root: w.root });
+  const old = store.readKind('link', { defaults: false });
+  store.writeKind('link', [...old, ...rows.flatMap((r) => r.tickets.map((k) => ({ from: k, from_type: 'ticket', rel: 'satisfies', to: ids.get(r.ref) as string, to_type: 'requirement', attrs: { why: 'coverage' } })))] as never);
+  return ids;
+}

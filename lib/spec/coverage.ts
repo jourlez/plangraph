@@ -2,6 +2,7 @@
 // per spec module. No I/O. Two separate axes, as in the traceability matrix: COVERAGE (is a ticket confirmed for it) and DONE (is that ticket finished).
 //   covered      a counted ticket holds a full, current link (or partial links the owner marked complete)
 //   partial      only partial links, or only links that went suspect (the requirement text changed since the link was confirmed)
+//   specified    the requirement was matched to a project requirement (a detailed requirement of the project's own specs) that no ticket satisfies yet: documented, not planned
 //   pending      no confirmed link, but a proposal of medium or high confidence waits for a decision
 //   uncovered    no link and no usable proposal (an orphan)
 //   waived       the owner decided it does not apply (excluded from every percentage, listed with its reason)
@@ -9,12 +10,14 @@
 import { requirementState } from '../flow/rtm.ts';
 import type { SpecDecision } from './store.ts';
 
-type CovState = 'covered' | 'partial' | 'uncovered' | 'pending' | 'waived' | 'informational';
+type CovState = 'covered' | 'partial' | 'specified' | 'uncovered' | 'pending' | 'waived' | 'informational';
 export interface CovReq { id: string; module: string; stage: string; line: number; strength: string; fp: string; text: string; supersededBy?: string }
 export interface CovLink { from: string; to: string; attrs: Record<string, unknown> }
 export interface CovTicket { key: string; done: boolean; proven: boolean; ignored: boolean; sp: number | null; sprintEnd: string | null }
-export interface ReqCov { id: string; module: string; stage: string; line: number; strength: string; text: string; state: CovState; suspect: boolean; tickets: string[]; done: 'none' | 'open' | 'implemented' | 'verified'; why?: string }
-export interface CoverageInput { reqs: readonly CovReq[]; links: readonly CovLink[]; decisions: readonly SpecDecision[]; tickets: ReadonlyMap<string, CovTicket>; pending: ReadonlySet<string> }
+export interface ReqCov { id: string; module: string; stage: string; line: number; strength: string; text: string; state: CovState; suspect: boolean; tickets: string[]; done: 'none' | 'open' | 'implemented' | 'verified'; /** the project requirements accepted for it */ via: string[]; why?: string }
+export interface CoverageInput { reqs: readonly CovReq[]; links: readonly CovLink[]; decisions: readonly SpecDecision[]; tickets: ReadonlyMap<string, CovTicket>; pending: ReadonlySet<string>;
+  /** the project requirements a decision may name: their text fingerprint and the tickets that satisfy them (the chain: spec requirement, project requirement, tickets) */
+  targets?: ReadonlyMap<string, { fp: string; tickets: readonly string[] }> }
 
 const MAX_CHAIN = 10;
 /** The requirement a (possibly replaced) requirement id stands for now: follows `superseded_by` links, at most MAX_CHAIN steps, never in a loop. */
@@ -40,14 +43,25 @@ export function coverage(input: CoverageInput, replaced: ReadonlyMap<string, str
     list.push({ link: l, suspect });
     linksTo.set(target, list);
   }
+  // the chain: a requirement accepted for a project requirement reaches the tickets that satisfy that one; a change of either text makes it suspect
+  const chain = new Map<string, { suspect: boolean }[]>(), via = new Map<string, string[]>();
+  for (const d of input.decisions) {
+    if (d.kind !== 'requirement' || d.decision !== 'accepted') continue;
+    const id = resolveSuccessor(d.req, replaced), req = byId.get(id), t = input.targets?.get(d.ticket);
+    if (req === undefined) continue;
+    const suspect = id !== d.req || (d.fp !== undefined && d.fp !== req.fp) || t === undefined || (d.tfp !== undefined && d.tfp !== t.fp);
+    chain.set(id, [...(chain.get(id) ?? []), { suspect }]);
+    via.set(id, [...new Set([...(via.get(id) ?? []), d.ticket])].sort());
+    for (const key of t?.tickets ?? []) { const list = linksTo.get(id) ?? []; list.push({ link: { from: key, to: id, attrs: { covers: d.covers === 'partial' ? 'partial' : 'full' } }, suspect }); linksTo.set(id, list); }
+  }
   const waived = new Map<string, string>(), complete = new Set<string>();
   for (const d of input.decisions) {
-    if (d.ticket !== '') continue;
+    if (d.ticket !== '' || d.kind === 'requirement') continue;
     if (d.decision === 'waived') waived.set(d.req, d.why);
     else if (d.decision === 'accepted' && d.covers === 'full') complete.add(d.req);
   }
   return input.reqs.map((r): ReqCov => {
-    const base = { id: r.id, module: r.module, stage: r.stage, line: r.line, strength: r.strength, text: r.text };
+    const base = { id: r.id, module: r.module, stage: r.stage, line: r.line, strength: r.strength, text: r.text, via: via.get(r.id) ?? [] };
     if (r.strength === 'informational') return { ...base, state: 'informational', suspect: false, tickets: [], done: 'none' };
     if (waived.has(r.id)) return { ...base, state: 'waived', suspect: false, tickets: [], done: 'none', why: waived.get(r.id) as string };
     const counted = (linksTo.get(r.id) ?? []).filter((x) => { const t = input.tickets.get(x.link.from); return t !== undefined && !t.ignored; });
@@ -57,13 +71,14 @@ export function coverage(input: CoverageInput, replaced: ReadonlyMap<string, str
     const done = st === 'orphan' ? 'none' : st;
     if (full.length > 0 || (part.length > 0 && complete.has(r.id))) return { ...base, state: 'covered', suspect: counted.length > current.length, tickets: keys, done };
     if (part.length > 0 || counted.length > 0) return { ...base, state: 'partial', suspect: counted.length > current.length, tickets: [...new Set(counted.map((x) => x.link.from))].sort(), done };
+    if (chain.has(r.id)) return { ...base, state: 'specified', suspect: (chain.get(r.id) as { suspect: boolean }[]).every((c) => c.suspect), tickets: [], done: 'none' };
     return { ...base, state: input.pending.has(r.id) ? 'pending' : 'uncovered', suspect: false, tickets: [], done: 'none' };
   });
 }
 
 export interface ModuleInfo { id: string; doc: string; title: string; stage: string }
 export interface ModuleCov {
-  module: string; title: string; stage: string; reqs: number; mandatory: number; covered: number; partial: number; uncovered: number; pending: number; waived: number; informational: number;
+  module: string; title: string; stage: string; reqs: number; mandatory: number; covered: number; partial: number; specified: number; /** the three layers besides `reqs`: with an accepted project requirement, reaching at least one ticket, done */ bridged: number; reaching: number; finished: number; uncovered: number; pending: number; waived: number; informational: number;
   suspect: number; pctCovered: number | null; pctDone: number | null; pts: number; ptsDone: number; ready: string | null; unplanned: number; deadline: string | null; late: boolean | null;
 }
 const pct = (a: number, b: number): number | null => (b === 0 ? null : Math.round((a * 100) / b));
@@ -81,7 +96,7 @@ export function byModule(rows: readonly ReqCov[], modules: readonly ModuleInfo[]
     const stage = m?.stage ?? rs.find((r) => r.stage !== '')?.stage ?? '', deadline = stage === '' ? null : (deadlines.get(`${m?.doc ?? ''}|${stage}`) ?? deadlines.get(`*|${stage}`) ?? null);
     const doneCovered = rs.filter((r) => r.state === 'covered' && (r.done === 'implemented' || r.done === 'verified')).length;
     return {
-      module: id, title: m?.title ?? (id === '' ? '(unplaced)' : id), stage, reqs: countable.length + count('waived'), mandatory: rs.filter((r) => r.strength === 'mandatory').length, covered, partial: count('partial'), uncovered: count('uncovered'),
+      module: id, title: m?.title ?? (id === '' ? '(unplaced)' : id), stage, reqs: countable.length + count('waived'), mandatory: rs.filter((r) => r.strength === 'mandatory').length, covered, partial: count('partial'), specified: count('specified'), bridged: countable.filter((r) => r.via.length > 0).length, reaching: countable.filter((r) => r.tickets.length > 0).length, finished: countable.filter((r) => r.done === 'implemented' || r.done === 'verified').length, uncovered: count('uncovered'),
       pending: count('pending'), waived: count('waived'), informational: count('informational'), suspect: rs.filter((r) => r.suspect).length, pctCovered: pct(covered, countable.length), pctDone: pct(doneCovered, covered),
       pts: ts.reduce((a, t) => a + (t.sp ?? 0), 0), ptsDone: ts.filter((t) => t.done).reduce((a, t) => a + (t.sp ?? 0), 0), ready, unplanned, deadline,
       late: ready !== null && deadline !== null ? ready > deadline : null,

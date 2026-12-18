@@ -1,0 +1,4 @@
+{"ref":"P1","text":"The tracking service stores the position of every vehicle once per minute and rejects reports older than a day.","tickets":["ST-4"]}
+{"ref":"P2","text":"A dispatcher receives an alert when a vehicle leaves a geofence defined by an administrator.","tickets":["ST-2","ST-1"]}
+{"ref":"P3","text":"Daily distance reports are generated for each vehicle in CSV and PDF format.","tickets":[]}
+{"ref":"P4","text":"The marketing landing page lists the product features.","tickets":["ST-5"]}

@@ -46,6 +46,20 @@ test('coverage: the done axis is separate; the same tickets show implemented or 
   const rows = coverage({ reqs: [req('A'), req('B'), req('C'), req('D')], links: [link('T1', 'A'), link('T2', 'B'), link('T3', 'C')], decisions: [], tickets: new Map([tk('T1', { done: true }), tk('T2', { done: true, proven: true }), tk('T3')].map((t) => [t.key, t])), pending: new Set() });
   assert.deepEqual(rows.map((r) => `${r.state}/${r.done}`), ['covered/implemented', 'covered/verified', 'covered/open', 'uncovered/none']);
 });
+test('coverage through the chain: covered, partial, specified, suspect on either text, a tender statement replaced, the layers', () => {
+  const targets = new Map([['P1', { fp: 'tp1', tickets: ['T1', 'T2'] }], ['P2', { fp: 'tp2', tickets: [] }], ['P3', { fp: 'tp3', tickets: ['T1'] }]]);
+  const d = (req: string, ticket: string, over: Partial<SpecDecision> = {}): SpecDecision => dec({ req, ticket, kind: 'requirement', fp: `fp-${req}`, tfp: `t${ticket.toLowerCase()}`, ...over });
+  const reqs = [req('A'), req('B'), req('C'), req('D'), req('E'), req('F'), req('G', { fp: 'new' }), req('H')];
+  const rows = coverage({ reqs, links: [], tickets: new Map([tk('T1', { done: true }), tk('T2')].map((t) => [t.key, t])), pending: new Set(['H']), targets,
+    decisions: [d('A', 'P1'), d('B', 'P1', { covers: 'partial' }), d('C', 'P2'), d('D', 'P1', { tfp: 'old' }), d('E', 'P9'), dec({ req: 'F', ticket: 'P3', decision: 'accepted', covers: 'full' }), d('G', 'P1', { fp: 'old' }), d('H', 'P1', { decision: 'rejected', covers: '' })] });
+  assert.deepEqual(rows.map((r) => `${r.id}:${r.state}${r.suspect ? '+suspect' : ''}:${r.tickets.join(',')}:${r.via.join(',')}`),
+    ['A:covered:T1,T2:P1', 'B:partial:T1,T2:P1', 'C:specified::P2', 'D:partial+suspect:T1,T2:P1', 'E:specified+suspect::P9', 'F:uncovered::', 'G:partial+suspect:T1,T2:P1', 'H:pending::']);
+  assert.equal(rows[0]?.done, 'open', 'one of the tickets is not done');
+  const replaced = coverage({ reqs: [req('B')], links: [], tickets: new Map([tk('T1')].map((t) => [t.key, t])), pending: new Set(), targets, decisions: [d('A', 'P3', { fp: 'fp-A' })] }, new Map([['A', 'B']]));
+  assert.equal(`${replaced[0]?.state}+${replaced[0]?.suspect}`, 'partial+true', 'a decision made for a replaced statement follows it, as suspect');
+  const mods = byModule(rows, [{ id: 'smod:m', doc: 'd', title: 'M', stage: '' }], new Map([tk('T1', { done: true }), tk('T2')].map((t) => [t.key, t])), new Map());
+  assert.deepEqual([mods[0]?.bridged, mods[0]?.reaching, mods[0]?.finished, mods[0]?.specified], [6, 4, 0, 2]);
+});
 test('resolveSuccessor follows replaced ids, never in a loop, at most ten steps', () => {
   const next = new Map([['A', 'B'], ['B', 'C'], ['C', 'A']]);
   assert.equal(resolveSuccessor('A', next), 'C');
@@ -61,7 +75,7 @@ test('byModule: counts, percentages, points counted once per ticket, ready date,
   const mods = byModule(rows, [{ id: 'smod:d.m1', doc: 'd', title: 'One', stage: 'I' }, { id: 'smod:d.m2', doc: 'd', title: 'Two', stage: '' }, { id: 'smod:d.m3', doc: 'd', title: 'Three', stage: '' }, { id: 'smod:d.m3.sub', doc: 'd', title: 'Sub', stage: '' }, { id: 'smod:d.empty', doc: 'd', title: 'Empty', stage: 'II' }],
     tickets, new Map([['d|I', '2027-02-01'], ['*|II', '2027-12-31']]));
   const one = mods.find((m) => m.module === 'smod:d.m1');
-  assert.deepEqual({ ...one }, { module: 'smod:d.m1', title: 'One', stage: 'I', reqs: 4, mandatory: 4, covered: 2, partial: 1, uncovered: 0, pending: 0, waived: 1, informational: 1, suspect: 0, pctCovered: 67, pctDone: 100, pts: 8, ptsDone: 5, ready: '2027-02-10', unplanned: 1, deadline: '2027-02-01', late: true });
+  assert.deepEqual({ ...one }, { module: 'smod:d.m1', title: 'One', stage: 'I', reqs: 4, mandatory: 4, covered: 2, partial: 1, specified: 0, bridged: 0, reaching: 3, finished: 2, uncovered: 0, pending: 0, waived: 1, informational: 1, suspect: 0, pctCovered: 67, pctDone: 100, pts: 8, ptsDone: 5, ready: '2027-02-10', unplanned: 1, deadline: '2027-02-01', late: true });
   assert.equal(mods.find((m) => m.module === 'smod:d.m2')?.late, null, 'no stage, no deadline');
   assert.equal(mods.find((m) => m.module === 'smod:d.m2')?.pts, 0, 'a ticket with no points adds none');
   assert.equal(mods.find((m) => m.module === 'smod:d.empty')?.deadline, '2027-12-31', 'a deadline for any document');
@@ -272,7 +286,7 @@ test('spec files: canonical text, atomic, empty files are not created, a bad row
   writeProposals(dir, [{ req: 'R1', ticket: 'T1', score: 0.5, signals: ['lexical'], conf: 'high', rank: 1, fp_req: 'a', fp_ticket: 'b' }]);
   assert.deepEqual(readProposals(dir).map((p) => p.ticket), ['T1']);
   if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(dir, 'cache', 'spec-proposals.jsonl')).mode & 0o777, 0o600);
-  for (const [file, bad] of [['spec/modules.jsonl', '{"id":"nope"}'], ['spec/modules.jsonl', '{"id":"smod:d.x","doc":1}'], ['spec/modules.jsonl', '{"id":"smod:d.x","doc":"d","title":1}'], ['spec/modules.jsonl', '{"id":"smod:d.x","doc":"d","title":"t","level":"1"}'], ['spec/modules.jsonl', '{"id":"smod:d.x","doc":"d","title":"t","level":1,"line":"x"}'], ['spec/modules.jsonl', '{"id":"smod:d.x","doc":"d","title":"t","level":1,"line":1,"stage":5}'],
+  for (const [file, bad] of [['spec/decisions.jsonl', '{"req":"R","ticket":"P","decision":"accepted","covers":"full","kind":"ticket"}'], ['spec/decisions.jsonl', '{"req":"R","ticket":"P","decision":"accepted","covers":"full","fp":5}'], ['spec/modules.jsonl', '{"id":"nope"}'], ['spec/modules.jsonl', '{"id":"smod:d.x","doc":1}'], ['spec/modules.jsonl', '{"id":"smod:d.x","doc":"d","title":1}'], ['spec/modules.jsonl', '{"id":"smod:d.x","doc":"d","title":"t","level":"1"}'], ['spec/modules.jsonl', '{"id":"smod:d.x","doc":"d","title":"t","level":1,"line":"x"}'], ['spec/modules.jsonl', '{"id":"smod:d.x","doc":"d","title":"t","level":1,"line":1,"stage":5}'],
     ['spec/decisions.jsonl', '{"req":"","ticket":"","decision":"waived"}'], ['spec/decisions.jsonl', '{"req":"R","ticket":5,"decision":"waived"}'], ['spec/decisions.jsonl', '{"req":"R","ticket":"","decision":"maybe"}'], ['spec/decisions.jsonl', '{"req":"R","ticket":"","decision":"waived","covers":"most"}'], ['spec/decisions.jsonl', '{"req":"R","ticket":"","decision":"waived","covers":"","by":1}'],
     ['cache/spec-proposals.jsonl', '{"req":1,"ticket":"T"}'], ['cache/spec-proposals.jsonl', '{"req":"R","ticket":"T","score":"x"}'], ['cache/spec-proposals.jsonl', '{"req":"R","ticket":"T","score":1,"conf":"sure"}'], ['cache/spec-proposals.jsonl', '{"req":"R","ticket":"T","score":1,"conf":"low","signals":"x"}']] as const) {
     fs.writeFileSync(path.join(dir, file), `${bad}\n`);

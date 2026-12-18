@@ -27,6 +27,7 @@ A rerun on an unchanged document creates nothing. When a statement is edited, it
 After the tickets exist (the plan flow above), `plangraph spec propose` ranks candidate tickets for every requirement with no confirmed link. It prints and writes only a cache. For each requirement read the top candidates:
 
 - Clearly the same job: `plangraph spec accept REQ TICKET`. Part of it: add `--partial`. Several tickets together cover it: `plangraph spec accept REQ --complete`.
+- The project already specified it in its own requirements: `plangraph spec accept REQ PROJECT-REQUIREMENT` (candidates are listed with the tickets each reaches). The statement is then covered when those tickets exist and `specified` (documented, not planned) when none does; say so to the owner.
 - Not the job: `plangraph spec reject REQ TICKET` (the pair is not proposed again).
 - Does not apply to this project: ask the owner, then `plangraph spec waive REQ --why "reason"`.
 - `ambiguous` rows have no top pick, and a ticket in another language than the document is capped at `low`: read them, or list them for the owner in one message.

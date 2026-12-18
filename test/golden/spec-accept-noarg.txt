@@ -2,5 +2,5 @@ $ plangraph spec accept
 exit: 2
 --- stdout
 --- stderr
-error: usage: plangraph spec accept REQ TICKET [--partial] [--why TEXT] | REQ --complete | REQ --suspect-ok | --from-proposals --min high [--module M] [--apply]
+error: usage: plangraph spec accept REQ TICKET|PROJECT-REQUIREMENT [--partial] [--why TEXT] | REQ --complete | REQ --suspect-ok | --from-proposals --min high [--module M] [--apply]
 try: plangraph explain spec accept

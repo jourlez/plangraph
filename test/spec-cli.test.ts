@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { specWorld, fixTickets, FLAT_PROFILE, STRUCT_PROFILE, FIX } from './helpers/spec-world.ts';
+import { specWorld, fixTickets, fixProject, addProjectRequirements, FLAT_PROFILE, STRUCT_PROFILE, FIX } from './helpers/spec-world.ts';
 import type { World } from './helpers/world.ts';
 import { openStore } from '../lib/planstore.ts';
 
@@ -62,9 +62,9 @@ test('status --spec: counts per module, the first lines, json, filters', async (
   assert.match(await text(w, ['status', '--spec']), /no spec requirements yet: run plangraph spec ingest/);
   await text(w, ['spec', 'ingest']);
   const out = await text(w, ['status', '--spec']);
-  assert.match(out, /^spec: 33 requirement\(s\) in 8 module\(s\): covered 0 \(0%\), partial 0, pending 0, no task 33, waived 0; 3 informational not counted/m);
+  assert.match(out, /^spec: 33 requirement\(s\) in 8 module\(s\): covered 0 \(0%\), partial 0, specified 0, pending 0, no task 33, waived 0; 3 informational not counted/m);
   assert.match(out, /^proposals waiting: 0; general \(before the first module\): 3; unplaced: 0; suspect links: 0/m);
-  assert.match(out, /SUBMÓDULO ASIGNACIÓN DE RUTAS \| reqs 7 mandatory 5 covered 0 partial 0 no-task 7 pending 0 waived 0 \| covered 0% done - \| stage I deadline - ready -/);
+  assert.match(out, /SUBMÓDULO ASIGNACIÓN DE RUTAS \| reqs 7 mandatory 5 covered 0 partial 0 specified 0 no-task 7 pending 0 waived 0 \| layers 7 > 0 > 0 > 0 \| covered 0% done - \| stage I deadline - ready -/);
   assert.match(out, /Inventario \| reqs 0/);
   const j = await json(w, ['status', '--spec']);
   assert.equal(j.data.view, 'spec');
@@ -198,7 +198,7 @@ test('gaps: counts, filters, limits, json', async () => {
   const w = await flatWorld();
   await text(w, ['spec', 'ingest']);
   const out = await text(w, ['spec', 'gaps']);
-  assert.match(out, /^33 gap\(s\): no task 33, pending 0, partial 0/m);
+  assert.match(out, /^33 gap\(s\): no task 33, specified \(in a project requirement no ticket satisfies\) 0, pending 0, partial 0/m);
   assert.match(out, /line 35 \[SUBMÓDULO ASIGNACIÓN DE RUTAS\] uncovered mandatory: El sistema debe permitir asignar rutas/);
   assert.match(await text(w, ['spec', 'gaps', '--limit', '2']), /omitted 31/);
   assert.match(await text(w, ['spec', 'gaps', '--module', 'facturacion']), /^5 gap\(s\)/m);
@@ -428,6 +428,135 @@ test('spec ingest folds attribute lists: the summary says how many, --attributes
   assert.equal((await text(w, ['check'])).includes('BAD_SCHEMA'), false);
   const j = await json(w, ['status', '--spec']);
   assert.equal(j.data.totals.requirements, 2, 'the items are no requirements of their own');
+});
+
+// ---- the bridge: tender statement -> the project's own requirement -> tickets ----
+async function bridgeWorld(): Promise<{ w: World; p: Map<string, string> }> {
+  const w = await flatWorld();
+  const p = await addProjectRequirements(w, fixProject('flat-es.project.jsonl'));
+  await text(w, ['spec', 'ingest']);
+  return { w, p };
+}
+const setStatus = (w: World, key: string, jira_status: string): void => { const st = openStore({ dir: w.dir, root: w.root }); st.writeKind('ticket', (st.readKind('ticket', { defaults: false }) as Array<Record<string, unknown>>).map((t) => (t.key === key ? { ...t, jira_status } : t)) as never); };
+
+test('propose ranks the project requirements too, each with the tickets it already reaches, and says how the two kinds of candidate compare', async () => {
+  const { w, p } = await bridgeWorld();
+  const out = await text(w, ['spec', 'propose', '--req', idOf(w, /asignar rutas a los vehículos/)]);
+  assert.match(out, /best band per requirement: against tickets 1 requirement\(s\): .*against project requirements 1 requirement\(s\): /);
+  assert.match(out, new RegExp(`requirement ${p.get('P1')} [\\d.]+ (high|medium|low) \\(lexical[^)]*\\): El módulo de despacho debe permitir`));
+  assert.match(out, /reaches: FL-1\n/);
+  const j = await json(w, ['spec', 'propose', '--req', idOf(w, /ruta más corta/)]);
+  const rows = j.data.proposals as Array<{ ticket: string; kind?: string }>;
+  assert.ok(rows.some((r) => r.kind === 'requirement' && r.ticket === p.get('P2')));
+  assert.match(await text(w, ['spec', 'propose', '--req', idOf(w, /ruta más corta/)]), /reaches: no ticket yet/);
+});
+
+test('accept REQ PROJECT-REQUIREMENT: covered through the chain, done when the tickets are done, three layers per module, no link row', async () => {
+  const { w, p } = await bridgeWorld();
+  const r1 = idOf(w, /asignar rutas a los vehículos/);
+  const out = await text(w, ['spec', 'accept', r1, String(p.get('P1')), '--why', 'same job']);
+  assert.match(out, new RegExp(`accepted ${r1} <- project requirement ${p.get('P1')} \\(reaches 1 ticket\\(s\\)\\) \\(full\\)`));
+  assert.equal(links(w).filter((l) => l.attrs.why === 'spec-confirmed').length, 0, 'the bridge is a decision, not a ticket link');
+  const d = JSON.parse(fs.readFileSync(path.join(w.dir, 'spec', 'decisions.jsonl'), 'utf8').trim().split('\n')[0] as string);
+  assert.deepEqual({ kind: d.kind, covers: d.covers, req: d.req, ticket: d.ticket }, { kind: 'requirement', covers: 'full', req: r1, ticket: p.get('P1') });
+  assert.match(d.fp, /^[0-9a-f]{16}$/);
+  assert.match(d.tfp, /^[0-9a-f]{16}$/);
+  let j = await json(w, ['status', '--spec', '--module', 'asignacion-de-rutas']);
+  assert.deepEqual([j.data.modules[0].covered, j.data.modules[0].bridged, j.data.modules[0].reaching, j.data.modules[0].finished], [1, 1, 1, 0]);
+  assert.match(await text(w, ['status', '--spec']), /layers: tender 33; with an accepted project requirement 1; reaching a ticket 1; done 0/);
+  assert.match(await text(w, ['status', '--spec', '--module', 'asignacion-de-rutas']), /layers 7 > 1 > 1 > 0/);
+  setStatus(w, 'FL-1', 'Done');
+  j = await json(w, ['status', '--spec', '--module', 'asignacion-de-rutas']);
+  assert.deepEqual([j.data.modules[0].covered, j.data.modules[0].bridged, j.data.modules[0].reaching, j.data.modules[0].finished], [1, 1, 1, 1], 'done follows the tickets of the chain');
+  // a chain of several tickets
+  const r3 = idOf(w, /programar los mantenimientos preventivos/);
+  await text(w, ['spec', 'accept', r3, String(p.get('P3')).slice(0, 8)]);
+  assert.equal((await json(w, ['status', '--spec'])).data.totals.reaching, 2);
+  assert.equal(JSON.stringify((await json(w, ['spec', 'gaps'])).data.gaps).includes(r1), false);
+});
+
+test('a project requirement no ticket satisfies is specified, not planned: its own state, listed by gaps, not covered', async () => {
+  const { w, p } = await bridgeWorld();
+  const r = idOf(w, /ruta más corta/);
+  await text(w, ['spec', 'accept', r, String(p.get('P2'))]);
+  const st = await text(w, ['status', '--spec']);
+  assert.match(st, /covered 0 \(0%\), partial 0, specified 1, pending/);
+  assert.match(st, /layers: tender 33; with an accepted project requirement 1; reaching a ticket 0; done 0/);
+  const g = await text(w, ['spec', 'gaps']);
+  assert.match(g, /specified \(in a project requirement no ticket satisfies\) 1/);
+  assert.match(g, new RegExp(`${r} line \\d+ \\[[^\\]]+\\] specified mandatory`));
+  // the project plans it later: the same decision now covers the statement
+  const store = openStore({ dir: w.dir, root: w.root });
+  store.writeKind('link', [...(store.readKind('link', { defaults: false }) as never[]), { from: 'FL-9', from_type: 'ticket', rel: 'satisfies', to: String(p.get('P2')), to_type: 'requirement', attrs: { why: 'coverage' } }] as never);
+  assert.match(await text(w, ['status', '--spec']), /covered 1 \(3%\), partial 0, specified 0/);
+});
+
+test('the chain is suspect when the tender text or the project requirement text changes, until it is confirmed again', async () => {
+  const { w, p } = await bridgeWorld();
+  const r = idOf(w, /asignar rutas a los vehículos/);
+  await text(w, ['spec', 'accept', r, String(p.get('P1'))]);
+  assert.match(await text(w, ['check', '--spec']), /spec: ok/);
+  // 1. the project requirement is edited
+  const { updateNodes } = await import('../lib/ingest/write.ts');
+  updateNodes({ dir: w.dir }, (t) => { const n = t.read('requirement').find((x) => x.id === p.get('P1')); t.write('requirement', { ...(n as object), text: `${String((n as unknown as { text: string }).text)} Ademas guarda un historial.` } as never); });
+  const chk = await w.run(['check', '--spec']);
+  assert.equal(chk.code, 1);
+  assert.match(chk.out.join('\n'), new RegExp(`SUSPECT_LINK ${r} ${p.get('P1')}`));
+  assert.match(await text(w, ['status', '--spec']), /partial 1, specified 0/);
+  assert.match(await text(w, ['status', '--spec']), /suspect links: 1/);
+  assert.match(await text(w, ['spec', 'accept', r, '--suspect-ok']), /re-confirmed 1 project requirement link\(s\)/);
+  assert.match(await text(w, ['check', '--spec']), /spec: ok/);
+  assert.match(await text(w, ['status', '--spec']), /covered 1 \(3%\)/);
+  // 2. the tender statement is edited: the decision follows the replacement and is suspect
+  const file = path.join(w.root, 'docs', 'spec', 'flat-es.md');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('asignar rutas a los vehículos de la flota y modificarlas', 'asignar rutas a los vehículos de la flota y consultarlas'));
+  await text(w, ['spec', 'ingest']);
+  const fresh = idOf(w, /y consultarlas/);
+  assert.match((await w.run(['check', '--spec'])).out.join('\n'), new RegExp(`SUSPECT_LINK ${fresh} ${p.get('P1')}`));
+  assert.match(await text(w, ['spec', 'accept', fresh, '--suspect-ok']), /re-confirmed 1 project requirement link/);
+  assert.match(await text(w, ['check', '--spec']), /spec: ok/);
+  // a project requirement that was dropped is an orphan decision
+  updateNodes({ dir: w.dir }, (t) => { const n = t.read('requirement').find((x) => x.id === p.get('P1')); t.write('requirement', { ...(n as object), status: 'dropped' } as never); });
+  assert.match((await w.run(['check', '--spec'])).out.join('\n'), /SUSPECT_LINK|DECISION_ORPHAN/);
+});
+
+test('reject a project requirement: remembered, never proposed again; the batch can take project requirements and is a dry run first', async () => {
+  const { w, p } = await bridgeWorld();
+  const r = idOf(w, /asignar rutas a los vehículos/), cache = path.join(w.dir, 'cache', 'spec-proposals.jsonl');
+  const has = (): boolean => fs.readFileSync(cache, 'utf8').split('\n').some((l) => l.includes(`"req":"${r}"`) && l.includes(`"ticket":"${p.get('P1')}"`));
+  await text(w, ['spec', 'propose', '--req', r]);
+  assert.equal(has(), true);
+  await text(w, ['spec', 'reject', r, String(p.get('P1')), '--why', 'not the same']);
+  await text(w, ['spec', 'propose', '--req', r]);
+  assert.equal(has(), false);
+  assert.match(fs.readFileSync(path.join(w.dir, 'spec', 'decisions.jsonl'), 'utf8'), /"kind":"requirement"/);
+  await text(w, ['spec', 'propose']);
+  const dry = await text(w, ['spec', 'accept', '--from-proposals', '--min', 'low']);
+  assert.match(dry, /requirement R-[0-9a-f]+ (high|medium|low)|<- FL-/);
+  assert.match(dry, /dry run/);
+  const before = fs.existsSync(path.join(w.dir, 'spec', 'decisions.jsonl')) ? fs.readFileSync(path.join(w.dir, 'spec', 'decisions.jsonl'), 'utf8') : '';
+  assert.match(await text(w, ['spec', 'accept', '--from-proposals', '--min', 'low', '--apply']), /accepted \d+ pair/);
+  assert.notEqual(fs.readFileSync(path.join(w.dir, 'spec', 'decisions.jsonl'), 'utf8'), before);
+  assert.match(await text(w, ['spec', 'accept', r, 'R-0000000001'], 2), /not a task ticket/, 'an unknown target is still refused');
+  assert.match(await text(w, ['spec', 'accept', r, 'R-'], 2), /not a task ticket/);
+});
+
+test('the bridge on the structured English document, and the decision file stays valid', async () => {
+  const w = await specWorld({ profiles: [STRUCT_PROFILE], tickets: fixTickets('structured-en.work-items.jsonl'), docs: ['structured-en.md'] });
+  const p = await addProjectRequirements(w, fixProject('structured-en.project.jsonl'));
+  await text(w, ['spec', 'ingest']);
+  const r = idOf(w, /alert a dispatcher/);
+  await text(w, ['spec', 'propose', '--req', r]);
+  const j = await json(w, ['spec', 'propose', '--req', r]);
+  assert.equal((j.data.proposals as Array<{ ticket: string; kind?: string }>).find((x) => x.kind === 'requirement')?.ticket, p.get('P2'));
+  await text(w, ['spec', 'accept', r, String(p.get('P2'))]);
+  const s2 = await json(w, ['status', '--spec', '--module', '2-1-vehicle-tracking']);
+  assert.equal(s2.data.modules[0].reaching, 1);
+  const r3 = idOf(w, /daily distance report/);
+  await text(w, ['spec', 'accept', r3, String(p.get('P3'))]);
+  assert.match(await text(w, ['spec', 'gaps']), /specified/);
+  assert.match(await text(w, ['check']), /./);
+  assert.match(await text(w, ['maintain', 'build']), /./);
 });
 
 void FIX;
