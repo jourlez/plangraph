@@ -349,7 +349,7 @@ test('injection text in a spec or a ticket stays data: printed inside fences, ne
 
 test('explain describes the spec commands; the registry marks their write classes', async () => {
   const w = await flatWorld();
-  assert.match(await text(w, ['explain', 'spec', 'accept']), /REQ TICKET \[--partial\]/);
+  assert.match(await text(w, ['explain', 'spec', 'accept']), /REQ TICKET\|PROJECT-REQUIREMENT \[--partial\]/);
   assert.match(await text(w, ['explain', 'spec', 'propose']), /writes: file/);
   assert.match(await text(w, ['explain', 'spec', 'gaps']), /writes: none/);
   assert.match(await text(w, ['explain', 'spec', 'ingest']), /writes: text/);
