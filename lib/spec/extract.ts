@@ -19,6 +19,7 @@ export interface ExtractResult { nodes: Node[]; modules: ModuleRow[]; problems: 
   /** attribute lists folded into their parent statement: the parent's line and text, and the items */
   folds: { line: number; text: string; fields: string[] }[] }
 
+const FRAGMENT_FORMS: ReadonlySet<string> = new Set(['lead-in-list']);
 const ATTR_WORDS = 6, MAX_FIELDS = 50, FIELD_CHARS = 60; // a node line holds at most 8 KiB
 const LINE_CAP = 2000, TEXT_MAX = 2000, LONG = 600, MAX_STATEMENTS = 20000, MAX_LINES = 200000;
 const MAX_SKIPPED = 5000;
@@ -27,7 +28,7 @@ const ATX = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const SEPARATOR = /^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 
 interface Block { kind: 'para' | 'bullet' | 'table'; text: string; parts: { line: number; off: number }[]; mod: string; stage: string; note: boolean; idCell: string; from: number; to: number; first: boolean }
-interface Lead { mod: string; strength: Strength; text: string; to: number; block: Block | null; line: number; fold: string[] }
+interface Lead { mod: string; strength: Strength; text: string; to: number; block: Block | null; line: number; fold: string[]; /** the line of the last folded item */ last: number }
 
 const modId = (doc: string, titles: readonly string[]): string => {
   const id = `smod:${doc}.${titles.map(slug).join('.')}`;
@@ -47,6 +48,7 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
   if (lines.length > MAX_LINES) { problems.push({ code: 'TOO_LONG', detail: `${lines.length} lines: only the first ${MAX_LINES} are read` }); lines.length = MAX_LINES; }
   const bulletRe = new RegExp(`^(\\s*)(?:${[...st.bullets.map(esc), '\\d{1,3}[.)]', '[a-z][.)]'].join('|')})\\s+(\\S.*)$`);
   const declared = new Set(mo.declared.map(norm));
+  const fragMax = st.fragmentWords ?? lex?.fragmentWords ?? 0;
   const startsSentence = (t: string): boolean => /^\p{Lu}/u.test(t) || (lex?.openers.includes(t[0] as string) ?? false);
 
   // ---- 1. lines to blocks, modules and stages ----
@@ -170,8 +172,10 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
   // the reader holds this statement when its text is the same, contains it, or is most of it (mine may carry an id cell in front)
   const covered = (n: string): boolean => readerNorms.some((r) => r === n || (n.length >= 20 && r.includes(n)) || (r.length >= 20 && n.includes(r) && r.length * 10 >= n.length * 7));
   let capped = false;
-  const emit = (b: Block, line: number, body: string, strength: Strength, form: string, lead?: string, fields?: string[]): void => {
-    const n = norm(body);
+  /** a list item with no verb and few words is a heading or a name, not a requirement: it stays a node, marked, and coverage leaves it out of its percentages unless the project counts it */
+  const fragmentOf = (body: string, form: string): boolean => fragMax > 0 && FRAGMENT_FORMS.has(form) && words(body).length <= fragMax && !hasVerb(body);
+  const emit = (b: Block, line: number, body: string, strength: Strength, form0: string, x: { lead?: string; fields?: string[]; end?: number } = {}): void => {
+    const n = norm(body), lead = x.lead, fields = x.fields, form = fragmentOf(body, form0) ? 'fragment' : form0;
     if (n === '' || covered(n)) return;
     if (out.length >= MAX_STATEMENTS) { if (!capped) problems.push({ code: 'TOO_MANY_STATEMENTS', line }); capped = true; return; }
     const key = `${b.mod}\u0000${n}`, k = (seen.get(key) ?? 0) + 1;
@@ -179,7 +183,7 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
     if (k > 1) problems.push({ code: 'DUPLICATE', line });
     const modPath = b.mod === '' ? '' : b.mod, id = newId('requirement', `${doc}|${modPath}|${sha(n, 12)}${k > 1 ? `|${k}` : ''}`, () => false, 12);
     const t = cap(oneSpace(body), TEXT_MAX);
-    out.push({ id, kind: 'free', text: t, status: 'proposed', source: `spec:${doc}`, doc, module: b.mod, ...(b.stage !== '' ? { stage: b.stage } : {}), line, strength, form, fp: sha(n, 16), ...(lead !== undefined ? { lead: cap(oneSpace(lead), 200) } : {}), ...(fields !== undefined ? { fields } : {}) });
+    out.push({ id, kind: 'free', text: t, status: 'proposed', source: `spec:${doc}`, doc, module: b.mod, ...(b.stage !== '' ? { stage: b.stage } : {}), line, ...(x.end !== undefined && x.end > line ? { end: x.end } : {}), strength, form, fp: sha(n, 16), ...(lead !== undefined ? { lead: cap(oneSpace(lead), 200) } : {}), ...(fields !== undefined ? { fields } : {}) });
     emitted.set(b.mod, (emitted.get(b.mod) ?? 0) + 1);
     counts[form] = (counts[form] ?? 0) + 1; counts[strength] = (counts[strength] ?? 0) + 1;
     if (body.length > LONG) problems.push({ code: 'LONG_STATEMENT', line });
@@ -192,9 +196,9 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
     if (b.kind === 'bullet') loose.push(b);
     const sents = st.splitOn === 'block' ? [{ text: b.text, start: 0 }] : splitSentences(b.text, lex?.abbr ?? new Set(), lex?.openers);
     for (const s of sents) {
-      const line = lineOf(b, s.start), strength = strengthOf(s.text, b.note);
-      if (strength !== null) emit(b, line, s.text, strength, b.kind === 'table' ? 'table' : 'modal');
-      else if (b.kind === 'table' && lex !== null && b.parts.length > 0 && profile.statements.id.test(b.idCell) && s.text.length > b.idCell.length + 3) emit(b, line, s.text, 'mandatory', 'declarative');
+      const line = lineOf(b, s.start), end = lineOf(b, s.start + s.text.length - 1), strength = strengthOf(s.text, b.note);
+      if (strength !== null) emit(b, line, s.text, strength, b.kind === 'table' ? 'table' : 'modal', { end });
+      else if (b.kind === 'table' && lex !== null && b.parts.length > 0 && profile.statements.id.test(b.idCell) && s.text.length > b.idCell.length + 3) emit(b, line, s.text, 'mandatory', 'declarative', { end });
       else skip(line, s.text);
     }
   };
@@ -204,7 +208,7 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
   const closeLead = (): void => {
     if (lead !== null && lead.fold.length > 0 && lead.block !== null) {
       const items = lead.fold.slice(0, MAX_FIELDS).map((x) => cap(oneSpace(x), FIELD_CHARS)), head = lead.text.replace(/[:\s]+$/, '');
-      emit(lead.block, lead.line, `${head}: ${items.join('; ')}`, lead.strength, 'attributes', undefined, items);
+      emit(lead.block, lead.line, `${head}: ${items.join('; ')}`, lead.strength, 'attributes', { fields: items, end: lead.last });
       folds.push({ line: lead.line, text: cap(oneSpace(head), 160), fields: items });
     }
     lead = null;
@@ -212,13 +216,13 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
   const listModules = new Set<string>(); // modules where a list was read as requirements: a titled list later in the same module is one too
   for (const [bi, b] of blocks.entries()) {
     // a list that opens a module, right after its heading, is the module's list of requirements
-    if (b.kind === 'bullet' && b.first && b.mod !== '' && (lead === null || lead.mod !== b.mod)) { closeLead(); lead = { mod: b.mod, strength: 'mandatory', text: rows.get(b.mod)?.title ?? '', to: b.from, block: null, line: 0, fold: [] }; listModules.add(b.mod); }
+    if (b.kind === 'bullet' && b.first && b.mod !== '' && (lead === null || lead.mod !== b.mod)) { closeLead(); lead = { mod: b.mod, strength: 'mandatory', text: rows.get(b.mod)?.title ?? '', to: b.from, block: null, line: 0, fold: [], last: 0 }; listModules.add(b.mod); }
     if (b.kind === 'bullet' && lead !== null && lead.mod === b.mod && b.from - lead.to <= 3) {
       lead.to = b.to;
-      const own = strengthOf(b.text, b.note), line = (b.parts[0] as { line: number }).line;
-      if (own !== null) emit(b, line, b.text, own, 'modal', lead.text);
-      else if (lead.block !== null && b.text.split(/\s+/).length <= ATTR_WORDS && !hasVerb(b.text)) lead.fold.push(b.text.replace(/[.;,\s]+$/, '')); // an attribute of the lead statement
-      else emit(b, line, b.text, lead.strength, infinitive(b.text) ? 'infinitive' : 'lead-in-list', lead.text);
+      const own = strengthOf(b.text, b.note), line = (b.parts[0] as { line: number }).line, end = (b.parts[b.parts.length - 1] as { line: number }).line;
+      if (own !== null) emit(b, line, b.text, own, 'modal', { lead: lead.text, end });
+      else if (lead.block !== null && b.text.split(/\s+/).length <= ATTR_WORDS && !hasVerb(b.text)) { lead.fold.push(b.text.replace(/[.;,\s]+$/, '')); lead.last = end; } // an attribute of the lead statement
+      else emit(b, line, b.text, lead.strength, infinitive(b.text) ? 'infinitive' : 'lead-in-list', { lead: lead.text, end });
       continue;
     }
     closeLead();
@@ -228,14 +232,14 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
       const sents = splitSentences(b.text, lex?.abbr ?? new Set(), lex?.openers), last = sents[sents.length - 1];
       const q = last === undefined ? null : (qualify(last.text) ?? qualify(b.text) ?? (titled && listModules.has(b.mod) ? 'mandatory' : null));
       if (q !== null) listModules.add(b.mod);
-      for (const s of sents.slice(0, -1)) { const line = lineOf(b, s.start), strength = strengthOf(s.text, false); if (strength !== null) emit(b, line, s.text, strength, 'modal'); else skip(line, s.text); }
+      for (const s of sents.slice(0, -1)) { const line = lineOf(b, s.start), strength = strengthOf(s.text, false); if (strength !== null) emit(b, line, s.text, strength, 'modal', { end: lineOf(b, s.start + s.text.length - 1) }); else skip(line, s.text); }
       if (last !== undefined && q !== null) {
         // a lead line that is itself normative, or asks for the data a thing carries, owns the verbless items under it as attributes; a title (`Alcances`) does not: its items are the requirements
         const attr = lex !== null && (strengthOf(last.text, false) !== null || lex.attrLead.has(words(last.text)));
-        lead = { mod: b.mod, strength: q, text: last.text, to: b.to, block: attr ? { ...b, parts: [{ line: lineOf(b, last.start), off: 0 }] } : null, line: lineOf(b, last.start), fold: [] };
+        lead = { mod: b.mod, strength: q, text: last.text, to: b.to, block: attr ? { ...b, parts: [{ line: lineOf(b, last.start), off: 0 }] } : null, line: lineOf(b, last.start), fold: [], last: 0 };
         continue;
       }
-      if (last !== undefined) normal({ ...b, text: last.text, parts: [{ line: lineOf(b, last.start), off: 0 }] });
+      if (last !== undefined) normal({ ...b, text: last.text, parts: [{ line: lineOf(b, last.start), off: 0 }, ...b.parts.filter((p) => p.off > last.start).map((p) => ({ line: p.line, off: p.off - last.start }))] });
       continue;
     }
     normal(b);
@@ -243,7 +247,7 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
   closeLead();
   // a module whose own text holds no modal sentence and no claimed list, but holds list items, is a list of what the module does: its items are the requirements
   const bare = new Set([...rows.keys()].filter((m) => (emitted.get(m) ?? 0) === 0));
-  for (const b of loose) if (bare.has(b.mod)) emit(b, (b.parts[0] as { line: number }).line, b.text, 'mandatory', infinitive(b.text) ? 'infinitive' : 'lead-in-list', rows.get(b.mod)?.title);
+  for (const b of loose) if (bare.has(b.mod)) emit(b, (b.parts[0] as { line: number }).line, b.text, 'mandatory', infinitive(b.text) ? 'infinitive' : 'lead-in-list', { lead: rows.get(b.mod)?.title ?? '', end: (b.parts[b.parts.length - 1] as { line: number }).line });
 
   // ---- 3. the criteria reader's nodes, annotated; modules that were declared ----
   const normLines = (opts.reader?.length ?? 0) > 0 ? lines.map((l) => norm(l)) : [];

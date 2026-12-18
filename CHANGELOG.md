@@ -4,6 +4,26 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-18
+
+Spec coverage stops counting headings as requirements and finds the node a project wrote for a statement by the lines it cites.
+
+### Added
+- Fragments. `spec ingest` marks a list item with no verb and at most 4 words as a fragment (`form` `fragment`): a heading or a name that may not be a requirement. It stays a node with the same id and is COUNTED like any statement: a heading-like short item is a waive candidate, never an automatic exclusion. `status --spec`, `spec gaps` and `spec ingest --fragments` list fragments as `fragment (waive?)`; `spec waive REQ --why TEXT` leaves one out for good. `spec.fragments.exclude: true` leaves fragments out of every count and percentage, `statements.fragment_words` sets the limit per document (0: no detection) and the lexicon's `fragment_max_words` is the default.
+- Statements record `end`, the last line they span, when it is later than `line`.
+- Citations. A project requirement that cites the lines of a statement in its own text (`(E L1269-1270)`, `lines 12 to 15`, `línea 12`) is listed first by `spec propose` as band `cited`, marked `exact` (the statement holds the whole range) or `range` (the range meets several statements: each gets the candidate, nothing is guessed), with the signal `cites L1269-1270`. Cited rows are extra: the lexical 15 are unchanged. The words that mark a citation are data (lexicon keys `cite_markers`, `cite_joiners`, `cite_to`, and `spec.link.cite` in the config), and `spec.link.cite.labels` says which document a label such as `E` is about, so a citation counts only for its own document. `spec accept --from-proposals` never takes a cited row at `--min high`; `--min cited` takes only exact ones. A page is not a line: `p. 12` is not read.
+- The plan skill's judging protocol (`skills/plan/references/spec-coverage.md`) gets the verifier pass: a second, independent pass sees only the statement and the cited node texts, downgrades to partial when a named sub-requirement is not stated, and proposes a waiver for what is not testable; a first-pass covered is provisional until verified; the agreement rate is reported with its Wilson interval; "% delivered" is not published while verified precision is below 85%, "% with evidence" is.
+
+### Measured
+Real tender of 683 statements judged by hand against 3,100 project requirements (604 statements judged; no text of it is in the repository).
+- Fragment detector, against the headings and fragments the judges flagged (27 statements: 23 by a note, 5 that an independent rater called not testable, 1 in both; 40 with every `waive_candidate`), on the 604 judged. Sweep over the word limit, precision and recall of the 27: 3 words 0.25 and 0.22; 4 words 0.24 and 0.41; 5 words 0.19 and 0.41; 6 words 0.19 and 0.44; 8 words 0.14 and 0.48; 12 words 0.10 and 0.52. The default is 4, the F1 maximum; more words only add short feature names the judges treated as requirements. At 4: against the 40 broad flags precision 0.24 and recall 0.28; against the 5 not testable labels recall 0.80 (4 of 5) and precision 0.09. Of the 27, 10 are cut sentences that hold a verb (a no-verb rule cannot reach them) and 6 are longer list items. Three of four fragments flagged were real requirements: a heading-like short item is a waive candidate, never an automatic exclusion, which is why fragments are counted by default. The measurement is Spanish only; English takes the same default.
+- `status --spec`: with fragments counted (the default) the numbers are those of 3.3.0, 683 requirements, covered 243 (36%), partial 329, pending 11, no task 100, plus a line saying 52 are fragments (waive candidates). With `spec.fragments.exclude` it is 631 counted, covered 214 (34%), partial 314, pending 11, no task 92: 29 of the 52 fragments were covered, 15 partial, 8 no task, which is why excluding them by default would have hidden real work.
+- Citations, on the 524 judged covered or partial statements: 97 (18.5%) have an evidence node that cites their line (27 exact, 70 range); 26 of those were not in the 3.3.0 top 15 and are found by the cited band. 235 of the 683 statements (34%) have a cited candidate (66 with an exact one). Of 301 cited pairs, 212 (70%) are range; of 154 distinct citations, 59 (38%) meet more than one statement. Of the cited pairs on judged statements, 101 of 276 (37%) are evidence nodes, exact and range alike: a citation says where to look, not that the node covers the statement.
+
+### Changed
+- `--min` of `spec propose` and `spec accept --from-proposals` takes `cited` besides `low`, `medium`, `high`. A cited candidate counts as a proposal that waits in `status --spec`.
+- Short list items with no verb (including those of a title list such as `Alcances`) are marked as fragments and listed as waive candidates; they stay counted.
+
 ## [3.3.0] - 2026-12-18
 
 Spec coverage gets evidence: the judge sees full texts, records several targets with verbatim quotes, and a weak inference can no longer count as covered.

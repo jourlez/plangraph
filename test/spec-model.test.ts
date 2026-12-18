@@ -76,7 +76,7 @@ test('byModule: counts, percentages, points counted once per ticket, ready date,
   const mods = byModule(rows, [{ id: 'smod:d.m1', doc: 'd', title: 'One', stage: 'I' }, { id: 'smod:d.m2', doc: 'd', title: 'Two', stage: '' }, { id: 'smod:d.m3', doc: 'd', title: 'Three', stage: '' }, { id: 'smod:d.m3.sub', doc: 'd', title: 'Sub', stage: '' }, { id: 'smod:d.empty', doc: 'd', title: 'Empty', stage: 'II' }],
     tickets, new Map([['d|I', '2027-02-01'], ['*|II', '2027-12-31']]));
   const one = mods.find((m) => m.module === 'smod:d.m1');
-  assert.deepEqual({ ...one }, { module: 'smod:d.m1', title: 'One', stage: 'I', reqs: 4, mandatory: 4, covered: 2, partial: 1, specified: 0, bridged: 0, reaching: 3, finished: 2, uncovered: 0, pending: 0, waived: 1, informational: 1, suspect: 0, pctCovered: 67, pctDone: 100, pts: 8, ptsDone: 5, ready: '2027-02-10', unplanned: 1, deadline: '2027-02-01', late: true });
+  assert.deepEqual({ ...one }, { module: 'smod:d.m1', title: 'One', stage: 'I', reqs: 4, mandatory: 4, covered: 2, partial: 1, specified: 0, bridged: 0, reaching: 3, finished: 2, uncovered: 0, pending: 0, waived: 1, informational: 1, fragment: 0, suspect: 0, pctCovered: 67, pctDone: 100, pts: 8, ptsDone: 5, ready: '2027-02-10', unplanned: 1, deadline: '2027-02-01', late: true });
   assert.equal(mods.find((m) => m.module === 'smod:d.m2')?.late, null, 'no stage, no deadline');
   assert.equal(mods.find((m) => m.module === 'smod:d.m2')?.pts, 0, 'a ticket with no points adds none');
   assert.equal(mods.find((m) => m.module === 'smod:d.empty')?.deadline, '2027-12-31', 'a deadline for any document');
@@ -340,3 +340,19 @@ test('the lexicons carry the attribute-lead phrases and verb hints as data', () 
   assert.ok((shippedLexicon('en') as Lexicon).attrLead.has(['must', 'include', 'the', 'following', 'fields']));
 });
 void STRUCT_PROFILE;
+
+test('coverage: a fragment is counted like any statement and marked as a waive candidate; with exclude it is its own state, left out of the percentages; a waiver comes first', () => {
+  const reqs = [req('A', { module: 'smod:d.m1' }), req('F', { module: 'smod:d.m1', form: 'fragment' }), req('W', { module: 'smod:d.m1', form: 'fragment' }), req('K', { module: 'smod:d.m1', form: 'fragment' })];
+  const base = { reqs, links: [link('T1', 'A'), link('T1', 'K')], decisions: [dec({ req: 'W', decision: 'waived', why: 'heading' })], tickets: new Map([tk('T1')].map((t) => [t.key, t] as const)), pending: new Set(['F']) };
+  const on = coverage(base), off = coverage({ ...base, excludeFragments: true });
+  assert.deepEqual(off.map((r) => `${r.id} ${r.state}`), ['A covered', 'F fragment', 'W waived', 'K fragment'], 'even a fragment that has a link is left out: it is not a requirement');
+  assert.deepEqual(on.map((r) => `${r.id} ${r.state}`), ['A covered', 'F pending', 'W waived', 'K covered']);
+  const mods = (rows: typeof off) => byModule(rows, [{ id: 'smod:d.m1', doc: 'd', title: 'One', stage: '' }], base.tickets, new Map());
+  const [a] = mods(off), [b] = mods(on);
+  assert.deepEqual([a?.reqs, a?.fragment, a?.mandatory, a?.pctCovered, a?.waived], [2, 2, 2, 100, 1]);
+  assert.deepEqual([b?.reqs, b?.fragment, b?.pctCovered], [4, 2, 67], 'counted, and still listed as waive candidates (the waived one is not)');
+  const onlyFrag = byModule(coverage({ ...base, excludeFragments: true, reqs: [req('F', { module: 'smod:d.m9', form: 'fragment' })], links: [], decisions: [] }), [{ id: 'smod:d.m9', doc: 'd', title: 'Nine', stage: '' }], base.tickets, new Map());
+  assert.deepEqual(onlyFrag.map((m) => [m.module, m.reqs, m.fragment]), [['smod:d.m9', 0, 1]], 'a module that holds only fragments is still listed');
+  const parent = byModule(coverage({ ...base, excludeFragments: true, reqs: [req('F', { module: 'smod:d.m9.sub', form: 'fragment' })], links: [], decisions: [] }), [{ id: 'smod:d.m9', doc: 'd', title: 'Nine', stage: '' }, { id: 'smod:d.m9.sub', doc: 'd', title: 'Sub', stage: '' }], base.tickets, new Map());
+  assert.deepEqual(parent.map((m) => m.module), ['smod:d.m9.sub'], 'the parent with nothing of its own is left out');
+});

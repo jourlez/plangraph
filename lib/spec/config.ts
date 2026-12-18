@@ -13,11 +13,13 @@ const DOC_ID = /^[a-z0-9][a-z0-9-]{0,31}$/, LANG = /^[a-z]{2,3}$/, DATE = /^\d{4
 export interface Profile {
   id: string; path: string; lang: string; strip: RegExp[];
   modules: { mode: 'heading' | 'line' | 'list'; line: RegExp | null; levels: { re: RegExp; level: number }[]; stage: RegExp | null; minLevel: number; maxLevel: number; caps: boolean; declared: string[] };
-  statements: { mandatory: string[] | null; optional: string[] | null; leadIn: RegExp | null; bullets: string[]; splitOn: 'sentence' | 'block'; ignoreActor: RegExp | null; optionalRe: RegExp[]; id: RegExp };
+  statements: { mandatory: string[] | null; optional: string[] | null; leadIn: RegExp | null; bullets: string[]; splitOn: 'sentence' | 'block'; ignoreActor: RegExp | null; optionalRe: RegExp[]; id: RegExp; /** the longest verbless list item that is a fragment (null: the lexicon's number; 0: none) */ fragmentWords: number | null };
 }
-export interface LinkConfig { topK: number; /** candidates per statement among the project's own requirements: a judge needs a wider list than a plan has tickets worth reading */ bridgeK: number; minScore: number; /** the score floor for those: lower, because the project's requirements are written in the statement's own register */ bridgeMin: number; high: number; medium: number; synonyms: string[][]; moduleMatch: boolean; bridge: boolean; prior: boolean; history: boolean }
+export interface LinkConfig { topK: number; /** candidates per statement among the project's own requirements: a judge needs a wider list than a plan has tickets worth reading */ bridgeK: number; minScore: number; /** the score floor for those: lower, because the project's requirements are written in the statement's own register */ bridgeMin: number; high: number; medium: number; synonyms: string[][]; moduleMatch: boolean; bridge: boolean; prior: boolean; history: boolean;
+  /** line citations in a project requirement's text (lib/spec/cite.ts): `on` (default true), marker, joiner and `to` words added to the lexicons' own, and per document the labels that say a citation is about it */
+  cite: { on: boolean; markers: string[]; joiners: string[]; to: string[]; labels: Record<string, string[]> } }
 interface StageConfig { id: string; doc: string | null; deadline: string }
-export interface SpecConfig { documents: Profile[]; extraLex: Record<string, Record<string, unknown>>; stages: StageConfig[]; link: LinkConfig; problems: string[] }
+export interface SpecConfig { documents: Profile[]; extraLex: Record<string, Record<string, unknown>>; stages: StageConfig[]; link: LinkConfig; /** leave fragments (headings, names) out of the requirement counts and percentages: false by default, they count until the owner waives them */ excludeFragments: boolean; problems: string[] }
 
 const isDate = (s: string): boolean => DATE.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s; // 2027-02-30 is not a day
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -79,6 +81,7 @@ function parseDoc(raw: unknown, i: number, problems: string[]): Profile | null {
       mandatory: phr('mandatory'), optional: phr('optional'), leadIn: s.lead_in === undefined ? null : compile(s.lead_in, 'i', `${w}.statements.lead_in`, problems),
       bullets: bullets ?? [...DEFAULT_BULLETS], splitOn: splitOn === 'block' ? 'block' : 'sentence', ignoreActor: s.ignore_actor === undefined ? null : compile(s.ignore_actor, '', `${w}.statements.ignore_actor`, problems),
       optionalRe: compileList(s.optional, 'i', `${w}.statements.optional`, problems),
+      fragmentWords: ((): number | null => { const v = num(s.fragment_words, -1, 0, 30, `${w}.statements.fragment_words`); return v < 0 ? null : v; })(),
       id: raw.id_pattern === undefined ? new RegExp(DEFAULT_ID) : (compile(raw.id_pattern, '', `${w}.id_pattern`, problems) ?? new RegExp(DEFAULT_ID)),
     },
   };
@@ -115,7 +118,7 @@ export function specConfig(cfg: unknown): SpecConfig {
   }
   const l = isObj(sec.link) ? sec.link : {};
   const frac = (v: unknown, d: number, where: string): number => { if (v === undefined) return d; if (typeof v === 'number' && v > 0 && v <= 1) return v; problems.push(`BAD_CONFIG spec.link.${where}`); return d; };
-  const link: LinkConfig = { topK: 5, bridgeK: 15, minScore: frac(l.min_score, 0.15, 'min_score'), bridgeMin: 0.08, high: 0.45, medium: 0.25, synonyms: [], moduleMatch: l.module_match !== false, bridge: l.bridge !== false, prior: l.prior !== false, history: l.history !== false };
+  const link: LinkConfig = { topK: 5, bridgeK: 15, minScore: frac(l.min_score, 0.15, 'min_score'), bridgeMin: 0.08, high: 0.45, medium: 0.25, synonyms: [], moduleMatch: l.module_match !== false, bridge: l.bridge !== false, prior: l.prior !== false, history: l.history !== false, cite: { on: true, markers: [], joiners: [], to: [], labels: {} } };
   if (l.top_k !== undefined) { if (Number.isInteger(l.top_k) && (l.top_k as number) >= 1 && (l.top_k as number) <= 20) link.topK = l.top_k as number; else problems.push('BAD_CONFIG spec.link.top_k'); }
   if (l.bridge_top_k !== undefined) { if (Number.isInteger(l.bridge_top_k) && (l.bridge_top_k as number) >= 1 && (l.bridge_top_k as number) <= 20) link.bridgeK = l.bridge_top_k as number; else problems.push('BAD_CONFIG spec.link.bridge_top_k'); }
   link.bridgeMin = frac(l.bridge_min_score, link.bridgeMin, 'bridge_min_score');
@@ -126,5 +129,24 @@ export function specConfig(cfg: unknown): SpecConfig {
     if (!Array.isArray(l.synonyms) || l.synonyms.length > 200) problems.push('BAD_CONFIG spec.link.synonyms');
     else for (const g of l.synonyms) { const gl = strList(g, 20); if (gl !== null && gl.length >= 2) link.synonyms.push(gl); else problems.push('BAD_CONFIG spec.link.synonyms'); }
   }
-  return { documents, extraLex, stages, link, problems: [...new Set(problems)] };
+  if (l.cite !== undefined) {
+    const c = l.cite;
+    if (c === false) link.cite.on = false;
+    else if (!isObj(c)) problems.push('BAD_CONFIG spec.link.cite');
+    else {
+      if (c.on === false) link.cite.on = false;
+      for (const k of ['markers', 'joiners', 'to'] as const) {
+        if (c[k] === undefined) continue;
+        const ws = strList(c[k], 20);
+        if (ws !== null && ws.every((x) => /^\p{L}{1,12}$/u.test(x))) link.cite[k] = ws; else problems.push(`BAD_CONFIG spec.link.cite.${k}`);
+      }
+      if (c.labels !== undefined) {
+        if (!isObj(c.labels)) problems.push('BAD_CONFIG spec.link.cite.labels');
+        else for (const [doc, v] of Object.entries(c.labels).slice(0, MAX_DOCS)) { const ls = strList(v, 10); if (DOC_ID.test(doc) && ls !== null && ls.every((x) => x.length <= 40)) link.cite.labels[doc] = ls; else problems.push('BAD_CONFIG spec.link.cite.labels'); }
+      }
+    }
+  }
+  const fr = isObj(sec.fragments) ? sec.fragments : {};
+  if (sec.fragments !== undefined && !isObj(sec.fragments)) problems.push('BAD_CONFIG spec.fragments');
+  return { documents, extraLex, stages, link, excludeFragments: fr.exclude === true, problems: [...new Set(problems)] };
 }

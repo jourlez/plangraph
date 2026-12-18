@@ -7,17 +7,20 @@
 //   uncovered    no link and no usable proposal (an orphan)
 //   waived       the owner decided it does not apply (excluded from every percentage, listed with its reason)
 //   informational  a statement the entity does not own (a note, or the client's own duty): kept, never counted
+//   fragment     only when the project sets spec.fragments.exclude: a heading or a name the reader kept (a list item with no verb), left out of every percentage; by default a fragment has the state of any statement and `fragment` marks the row, so it can be listed as a waive candidate
 import { requirementState } from '../flow/rtm.ts';
 import type { SpecDecision } from './store.ts';
 
-type CovState = 'covered' | 'partial' | 'specified' | 'uncovered' | 'pending' | 'waived' | 'informational';
-export interface CovReq { id: string; module: string; stage: string; line: number; strength: string; fp: string; text: string; supersededBy?: string }
+type CovState = 'covered' | 'partial' | 'specified' | 'uncovered' | 'pending' | 'waived' | 'informational' | 'fragment';
+export interface CovReq { id: string; module: string; stage: string; line: number; strength: string; fp: string; text: string; /** how the reader found it (`fragment`: a heading or a name) */ form?: string; supersededBy?: string }
 export interface CovLink { from: string; to: string; attrs: Record<string, unknown> }
 export interface CovTicket { key: string; done: boolean; proven: boolean; ignored: boolean; sp: number | null; sprintEnd: string | null }
-export interface ReqCov { id: string; module: string; stage: string; line: number; strength: string; text: string; state: CovState; suspect: boolean; tickets: string[]; done: 'none' | 'open' | 'implemented' | 'verified'; /** the project requirements accepted for it */ via: string[]; why?: string }
+export interface ReqCov { id: string; module: string; stage: string; line: number; strength: string; text: string; state: CovState; /** a heading or a name (form `fragment`): a waive candidate */ fragment?: true; suspect: boolean; tickets: string[]; done: 'none' | 'open' | 'implemented' | 'verified'; /** the project requirements accepted for it */ via: string[]; why?: string }
 export interface CoverageInput { reqs: readonly CovReq[]; links: readonly CovLink[]; decisions: readonly SpecDecision[]; tickets: ReadonlyMap<string, CovTicket>; pending: ReadonlySet<string>;
   /** the project requirements a decision may name: their text fingerprint and the tickets that satisfy them (the chain: spec requirement, project requirement, tickets) */
-  targets?: ReadonlyMap<string, { fp: string; tickets: readonly string[] }> }
+  targets?: ReadonlyMap<string, { fp: string; tickets: readonly string[] }>;
+  /** leave fragments out of every count and percentage (the default counts them until the owner waives them) */
+  excludeFragments?: boolean }
 
 const MAX_CHAIN = 10;
 /** The requirement a (possibly replaced) requirement id stands for now: follows `superseded_by` links, at most MAX_CHAIN steps, never in a loop. */
@@ -61,9 +64,10 @@ export function coverage(input: CoverageInput, replaced: ReadonlyMap<string, str
     else if (d.decision === 'accepted' && d.covers === 'full') complete.add(d.req);
   }
   return input.reqs.map((r): ReqCov => {
-    const base = { id: r.id, module: r.module, stage: r.stage, line: r.line, strength: r.strength, text: r.text, via: via.get(r.id) ?? [] };
+    const base = { ...(r.form === 'fragment' ? { fragment: true as const } : {}), id: r.id, module: r.module, stage: r.stage, line: r.line, strength: r.strength, text: r.text, via: via.get(r.id) ?? [] };
     if (r.strength === 'informational') return { ...base, state: 'informational', suspect: false, tickets: [], done: 'none' };
     if (waived.has(r.id)) return { ...base, state: 'waived', suspect: false, tickets: [], done: 'none', why: waived.get(r.id) as string };
+    if (r.form === 'fragment' && input.excludeFragments === true) return { ...base, state: 'fragment', suspect: false, tickets: [], done: 'none' };
     const counted = (linksTo.get(r.id) ?? []).filter((x) => { const t = input.tickets.get(x.link.from); return t !== undefined && !t.ignored; });
     const current = counted.filter((x) => !x.suspect), full = current.filter((x) => x.link.attrs.covers !== 'partial'), part = current.filter((x) => x.link.attrs.covers === 'partial');
     const keys = [...new Set(current.map((x) => x.link.from))].sort(), facts = keys.map((k) => input.tickets.get(k) as CovTicket);
@@ -78,7 +82,7 @@ export function coverage(input: CoverageInput, replaced: ReadonlyMap<string, str
 
 export interface ModuleInfo { id: string; doc: string; title: string; stage: string }
 export interface ModuleCov {
-  module: string; title: string; stage: string; reqs: number; mandatory: number; covered: number; partial: number; specified: number; /** the three layers besides `reqs`: with an accepted project requirement, reaching at least one ticket, done */ bridged: number; reaching: number; finished: number; uncovered: number; pending: number; waived: number; informational: number;
+  module: string; title: string; stage: string; reqs: number; mandatory: number; covered: number; partial: number; specified: number; /** the three layers besides `reqs`: with an accepted project requirement, reaching at least one ticket, done */ bridged: number; reaching: number; finished: number; uncovered: number; pending: number; waived: number; informational: number; fragment: number;
   suspect: number; pctCovered: number | null; pctDone: number | null; pts: number; ptsDone: number; ready: string | null; unplanned: number; deadline: string | null; late: boolean | null;
 }
 const pct = (a: number, b: number): number | null => (b === 0 ? null : Math.round((a * 100) / b));
@@ -89,20 +93,20 @@ export function byModule(rows: readonly ReqCov[], modules: readonly ModuleInfo[]
   for (const m of modules) groups.set(m.id, []);
   for (const r of rows) { const g = groups.get(r.module) ?? []; g.push(r); groups.set(r.module, g); }
   const out = [...groups].map(([id, rs]): ModuleCov => {
-    const m = info.get(id), count = (s: CovState): number => rs.filter((r) => r.state === s).length, countable = rs.filter((r) => r.state !== 'informational' && r.state !== 'waived');
+    const m = info.get(id), count = (s: CovState): number => rs.filter((r) => r.state === s).length, countable = rs.filter((r) => r.state !== 'informational' && r.state !== 'waived' && r.state !== 'fragment');
     const covered = count('covered'), linked = new Set(rs.filter((r) => r.state === 'covered' || r.state === 'partial').flatMap((r) => r.tickets));
     const ts = [...linked].sort().map((k) => tickets.get(k)).filter((t): t is CovTicket => t !== undefined);
     const ends = ts.map((t) => t.sprintEnd).filter((e): e is string => e !== null).sort(), ready = ends.length > 0 ? (ends[ends.length - 1] as string) : null, unplanned = ts.length - ends.length;
     const stage = m?.stage ?? rs.find((r) => r.stage !== '')?.stage ?? '', deadline = stage === '' ? null : (deadlines.get(`${m?.doc ?? ''}|${stage}`) ?? deadlines.get(`*|${stage}`) ?? null);
     const doneCovered = rs.filter((r) => r.state === 'covered' && (r.done === 'implemented' || r.done === 'verified')).length;
     return {
-      module: id, title: m?.title ?? (id === '' ? '(unplaced)' : id), stage, reqs: countable.length + count('waived'), mandatory: rs.filter((r) => r.strength === 'mandatory').length, covered, partial: count('partial'), specified: count('specified'), bridged: countable.filter((r) => r.via.length > 0).length, reaching: countable.filter((r) => r.tickets.length > 0).length, finished: countable.filter((r) => r.done === 'implemented' || r.done === 'verified').length, uncovered: count('uncovered'),
-      pending: count('pending'), waived: count('waived'), informational: count('informational'), suspect: rs.filter((r) => r.suspect).length, pctCovered: pct(covered, countable.length), pctDone: pct(doneCovered, covered),
+      module: id, title: m?.title ?? (id === '' ? '(unplaced)' : id), stage, reqs: countable.length + count('waived'), mandatory: rs.filter((r) => r.strength === 'mandatory' && r.state !== 'fragment').length, covered, partial: count('partial'), specified: count('specified'), bridged: countable.filter((r) => r.via.length > 0).length, reaching: countable.filter((r) => r.tickets.length > 0).length, finished: countable.filter((r) => r.done === 'implemented' || r.done === 'verified').length, uncovered: count('uncovered'),
+      pending: count('pending'), waived: count('waived'), informational: count('informational'), fragment: rs.filter((r) => r.fragment === true && r.state !== 'waived' && r.state !== 'informational').length, suspect: rs.filter((r) => r.suspect).length, pctCovered: pct(covered, countable.length), pctDone: pct(doneCovered, covered),
       pts: ts.reduce((a, t) => a + (t.sp ?? 0), 0), ptsDone: ts.filter((t) => t.done).reduce((a, t) => a + (t.sp ?? 0), 0), ready, unplanned, deadline,
       late: ready !== null && deadline !== null ? ready > deadline : null,
     };
   });
   // a parent module with nothing of its own (its statements sit in its submodules) is left out; so is an empty unplaced group
-  const hasChild = (id: string): boolean => out.some((o) => o.module.startsWith(`${id}.`) && o.reqs + o.informational > 0);
-  return out.filter((m) => (m.module !== '' && !(m.reqs + m.informational === 0 && hasChild(m.module))) || (m.module === '' && m.reqs + m.informational > 0)).sort((a, b) => (a.module === '' ? 1 : b.module === '' ? -1 : a.module < b.module ? -1 : a.module > b.module ? 1 : 0));
+  const hasChild = (id: string): boolean => out.some((o) => o.module.startsWith(`${id}.`) && o.reqs + o.informational + o.fragment > 0);
+  return out.filter((m) => (m.module !== '' && !(m.reqs + m.informational + m.fragment === 0 && hasChild(m.module))) || (m.module === '' && m.reqs + m.informational + m.fragment > 0)).sort((a, b) => (a.module === '' ? 1 : b.module === '' ? -1 : a.module < b.module ? -1 : a.module > b.module ? 1 : 0));
 }
