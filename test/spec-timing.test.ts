@@ -17,7 +17,7 @@ const profile = specConfig({ spec: { documents: [{ id: 'g', path: 'x', lang: 'es
 const es = shippedLexicon('es') as Lexicon;
 const reqs = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `R-${i}`, text: sentence(i + 1), module: 'smod:m', moduleTitle: '', fp: `f${i}`, lang: 'es' }));
 const tickets = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `T-${i}`, text: `${NOUNS[i % 20]} ${NOUNS[(i * 3) % 20]} ${NOUNS[(i * 13 + 1) % 20]} tarea ${i}`, epic: '', codeModule: '' }));
-const cfg = { topK: 5, minScore: 0.15, high: 0.45, medium: 0.25, synonyms: [] as string[][], moduleMatch: true };
+const cfg = { topK: 5, minScore: 0.15, high: 0.45, medium: 0.25, synonyms: [] as string[][], moduleMatch: true, bridge: true, prior: true };
 const run = (r: number, t: number): unknown => propose({ reqs: reqs(r), tickets: tickets(t), lexicons: new Map([['es', es]]), cfg, excluded: new Set(), codeModules: new Map(), neighborEpics: new Map() });
 
 test('extractSpec scales linearly in the size of the document', { skip: SLOW ? false : 'set CI_SLOW=1 to run the timing assertion' }, () => {

@@ -113,7 +113,7 @@ test('planIngest: an edited statement is gone and replaced; the old one names th
 
 // ---------------------------------------------------------------- the proposer
 const lexes = new Map<string, Lexicon>([['es', shippedLexicon('es') as Lexicon], ['en', shippedLexicon('en') as Lexicon]]);
-const baseCfg = { topK: 5, minScore: 0.15, high: 0.45, medium: 0.25, synonyms: [] as string[][], moduleMatch: true };
+const baseCfg = { topK: 5, minScore: 0.15, high: 0.45, medium: 0.25, synonyms: [] as string[][], moduleMatch: true, bridge: false, prior: false };
 const pr = (id: string, text: string, over: Partial<PropReq> = {}): PropReq => ({ id, text, module: 'smod:m', moduleTitle: '', fp: `fp-${id}`, lang: 'es', ...over });
 const pt = (key: string, text: string, over: Partial<PropTicket> = {}): PropTicket => ({ key, text, epic: '', codeModule: '', ...over });
 const run = (reqs: PropReq[], tickets: PropTicket[], over: Record<string, unknown> = {}) => propose({ reqs, tickets, lexicons: lexes, cfg: { ...baseCfg, ...(over.cfg as object | undefined) }, excluded: (over.excluded as Set<string>) ?? new Set(), codeModules: (over.codeModules as Map<string, string>) ?? new Map(), neighborEpics: (over.neighborEpics as Map<string, Set<string>>) ?? new Map() });
@@ -121,7 +121,7 @@ const run = (reqs: PropReq[], tickets: PropTicket[], over: Record<string, unknow
 test('tokenize: folded, stemmed, stop words and short words dropped, pairs added, synonym groups replace words', () => {
   const lex = shippedLexicon('es');
   const t = tokenize('Los vehículos deberán asignarse a rutas; ruta 7', lex, new Map([['rutas', '~g0'], ['ruta', '~g0']]));
-  assert.deepEqual([...t.terms.keys()].sort(), ['7', '~g0', '~g0_7', 'asignarse', 'asignarse_~g0', 'deberan', 'deberan_asignarse', 'vehicul', 'vehicul_deberan', '~g0_~g0'].sort());
+  assert.deepEqual([...t.terms.keys()].sort(), ['7', '~g0', '~g0_7', 'asignars', 'asignars_~g0', 'deberan', 'deberan_asignars', 'vehicul', 'vehicul_deberan', '~g0_~g0'].sort());
   assert.deepEqual([...t.groups], ['~g0']);
   assert.deepEqual([...tokenize('a b', null, new Map()).terms.keys()], []);
   assert.deepEqual([...tokenize('xx yy', null, new Map()).terms.keys()].sort(), ['xx', 'xx_yy', 'yy']);
@@ -165,14 +165,32 @@ test('propose: module and epic signals add to the score and allow high; a broad 
   assert.ok(run([pr('R1', 'Avisar al despachador de la ruta 1')], [pt('T1', 'Avisar al despachador de la ruta')], { cfg: { moduleMatch: false } }).length === 1);
 });
 test('propose: a ticket in another language is capped at low unless a synonym joins the texts', () => {
-  const r = [pr('R1', 'El sistema deberá ofrecer una API documentada para integrarse con otros sistemas')];
-  const t = [pt('T1', 'Documented API to integrate with other systems and the API of the entity')];
+  const r = [pr('R1', 'El sistema deberá ofrecer una API REST con salida JSON para integrarse con otros sistemas')];
+  const t = [pt('T1', 'Offer a REST API with JSON output to integrate with other systems of the entity'), pt('F1', 'Update the marketing landing page'), pt('F2', 'Migrate the staging database server'), pt('F3', 'Train the sales team on the catalog'), pt('F4', 'Rotate the signing certificates')];
   const plain = run(r, t);
   assert.equal(plain.length, 1);
   assert.equal(plain[0]?.conf, 'low');
-  const syn = run(r, t, { cfg: { synonyms: [['sistemas', 'systems'], ['integrarse', 'integrate']] } });
+  const syn = run(r, t, { cfg: { synonyms: [['sistemas', 'systems'], ['ofrecer', 'offer']] } });
   assert.ok(syn[0]?.signals.includes('synonym'));
   assert.notEqual(syn[0]?.conf, 'low');
+});
+
+test('propose, the bridge: character four-grams give a cross-language pair a weak candidate, never high', () => {
+  const r = [pr('R1', 'Configuración')], t = [pt('T1', 'Configuration'), pt('F1', 'Update the marketing landing page'), pt('F2', 'Migrate the staging database server'), pt('F3', 'Train the sales team on the catalog'), pt('F4', 'Rotate the signing certificates')];
+  assert.equal(run(r, t).length, 0, 'no shared word: no candidate');
+  const rows = run(r, t, { cfg: { bridge: true } });
+  assert.equal(rows.length, 1);
+  assert.notEqual(rows[0]?.conf, 'high', 'a bridge is a weak signal: never high');
+});
+test('propose, the module prior: tickets of the epic that reads like the module are admitted below the floor and boosted, and only those', () => {
+  const reqs = [pr('R1', 'Calcular la planilla de salarios mensual', { module: 'smod:m1', moduleTitle: 'MÓDULO DE PLANILLAS' }), pr('R2', 'Registrar el inventario de bodega', { module: 'smod:m2', moduleTitle: 'MÓDULO DE INVENTARIO' })];
+  const tickets = [pt('T1', 'Payroll run salarios', { epic: 'E1' }), pt('T2', 'Payroll deductions planilla', { epic: 'E1' }), pt('T3', 'Warehouse stock bodega', { epic: 'E2' }), pt('T4', 'Salarios del portal web', { epic: 'E3' })];
+  const off = run(reqs, tickets, { cfg: { minScore: 0.3 } }), on = run(reqs, tickets, { cfg: { minScore: 0.3, prior: true } });
+  assert.equal(off.length, 0);
+  assert.deepEqual(on.map((x) => `${x.req}>${x.ticket}`), ['R1>T2']);
+  const prior = on.filter((x) => x.signals.includes('prior'));
+  assert.equal(prior.length, 1, 'the ticket of the matching epic carries the signal');
+  assert.ok(!on.some((x) => x.ticket === 'T4'), 'a ticket of another epic is not admitted');
 });
 
 // ---- recall on the fixture tickets (the design's gate): the clear and partial matches are in the top 5, and the ambiguous pair has no high
@@ -182,7 +200,7 @@ test('recall at 5 on the Spanish fixture: every clear and partial match, no high
   const r = extractSpec(fs.readFileSync(path.join(FIX, 'flat-es.md'), 'utf8'), c.documents[0] as never, lexiconFor('es'));
   const live = r.nodes.filter((n) => n.strength !== 'informational');
   const reqs = live.map((n) => pr(n.id, String(n.text), { module: String(n.module), moduleTitle: r.modules.find((m) => m.id === n.module)?.title ?? '', fp: String(n.fp) }));
-  const tickets = fixTickets('flat-es.work-items.jsonl'), rows = run(reqs, tickets.map((t) => pt(t.key, `${t.summary} ${t.epic ?? ''}`)));
+  const tickets = fixTickets('flat-es.work-items.jsonl'), rows = run(reqs, tickets.map((t) => pt(t.key, `${t.summary} ${t.epic ?? ''}`)), { cfg: { bridge: true } });
   let want = 0, got = 0;
   for (const t of tickets.filter((x) => x.kind === 'clear' || x.kind === 'partial')) {
     for (const frag of t.expect) {

@@ -76,7 +76,7 @@ test('lexicons.extra, stages and link settings', () => {
     link: { top_k: 3, min_score: 0.2, bands: { high: 0.6, medium: 0.3 }, synonyms: [['cobro', 'billing'], ['solo'], 'x'], module_match: false } } });
   assert.deepEqual(Object.keys(c.extraLex), ['fr']);
   assert.deepEqual(c.stages, [{ id: 'I', doc: null, deadline: '2027-01-31' }, { id: 'II', doc: 'main', deadline: '2027-06-30' }]);
-  assert.deepEqual(c.link, { topK: 3, minScore: 0.2, high: 0.6, medium: 0.3, synonyms: [['cobro', 'billing']], moduleMatch: false });
+  assert.deepEqual(c.link, { topK: 3, minScore: 0.2, high: 0.6, medium: 0.3, synonyms: [['cobro', 'billing']], moduleMatch: false, bridge: true, prior: true, history: true });
   for (const want of ['BAD_CONFIG spec.lexicons.extra', 'BAD_CONFIG spec.stages[2]', 'BAD_CONFIG spec.stages[3]', 'BAD_CONFIG spec.stages[4]', 'BAD_CONFIG spec.stages[5]', 'BAD_CONFIG spec.stages[6]', 'BAD_CONFIG spec.link.synonyms']) assert.ok(c.problems.includes(want), want);
   const bad = specConfig({ spec: { stages: 'x', link: { top_k: 99, min_score: 5, bands: { high: 0.2, medium: 0.4 }, synonyms: 'x' } } });
   for (const want of ['BAD_CONFIG spec.stages', 'BAD_CONFIG spec.link.top_k', 'BAD_CONFIG spec.link.min_score', 'BAD_CONFIG spec.link.bands', 'BAD_CONFIG spec.link.synonyms']) assert.ok(bad.problems.includes(want), want);

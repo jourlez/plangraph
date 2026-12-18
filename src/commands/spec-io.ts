@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { oneLine } from '../../lib/sanitize.ts';
 import { readCapped } from '../../lib/jsonl.ts';
+import { readHistory } from '../../lib/history/shards.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { readNodeKind, updateNodes } from '../../lib/ingest/write.ts';
 import { parseRequirementsDoc, criteriaOptsOf } from '../../lib/ingest/requirements.ts';
@@ -195,6 +196,24 @@ export async function specIngest(ctx: Ctx, args: Args<{ prune?: boolean; 'dry-ru
 }
 
 // ---------------------------------------------------------------- propose
+/** Plan ticket key -> the words the history tier holds for its tracker issue (summary, labels, the summary of its epic, the description), which may be in the language of the specification. Nothing is read when there is no history. */
+function historyText(ctx: Ctx, xrefs: readonly Row[]): Map<string, string> {
+  const out = new Map<string, string>();
+  let items: Row[], details: Row[];
+  try { items = readHistory(ctx.dir, 'work_item'); details = readHistory(ctx.dir, 'work_item_detail'); } catch { return out; }
+  const byKey = new Map(items.map((r) => [str(r.key), r] as const)), desc = new Map(details.map((r) => [str(r.id), str(r.description)] as const));
+  const tracker = new Map<string, string>(); // plan key -> tracker key
+  for (const x of xrefs) if (x.type === 'ticket' && /^jira(:|$)/.test(str(x.sys))) tracker.set(str(x.id), str(x.xid));
+  const keys = new Set([...tracker.keys(), ...byKey.keys()]);
+  for (const k of keys) {
+    const it = byKey.get(tracker.get(k) ?? k);
+    if (it === undefined) continue;
+    const epic = byKey.get(str(it.epic).replace(/^[a-z]+:/, ''));
+    const labels = Array.isArray(it.labels) ? it.labels.filter((x): x is string => typeof x === 'string').map((x) => x.replaceAll('-', ' ')).join(' ') : '';
+    out.set(k, [str(it.summary), labels, str(epic?.summary), (desc.get(str(it.id)) ?? '').slice(0, 4000)].filter(Boolean).join(' '));
+  }
+  return out;
+}
 interface PropOpts { module?: string; req?: string; top?: number; min?: string; limit?: number }
 export async function specPropose(ctx: Ctx, args: Args<PropOpts>): Promise<number> {
   const st = loadState(ctx), v = args.values;
@@ -212,7 +231,8 @@ export async function specPropose(ctx: Ctx, args: Args<PropOpts>): Promise<numbe
   const codeOf = new Map<string, string>();
   const ml = path.join(ctx.dir, 'cache', 'module-links.jsonl');
   if (fs.existsSync(ml)) { const { parseJsonl, presentDataFile, readDataCapped } = await import('../../lib/jsonl.ts'); if (presentDataFile(ml)) for (const r of parseJsonl(readDataCapped(ml, 16 * 1024 * 1024), 'module-links.jsonl')) if (typeof r.key === 'string' && typeof r.module === 'string' && r.module !== '' && r.conf !== 'unknown') codeOf.set(r.key, r.module); }
-  const tickets: PropTicket[] = tasks.map((t) => ({ key: str(t.key), epic: str(t.epic), codeModule: codeOf.get(str(t.key)) ?? '', text: [str(t.summary), epicName.get(str(t.epic)) ?? '', str(t.description), str(t.text), Array.isArray(t.labels) ? t.labels.filter((x) => typeof x === 'string').join(' ') : ''].filter(Boolean).join(' ') }));
+  const extra = st.cfg.link.history ? historyText(ctx, st.store.readKind('xref', { defaults: false }) as Row[]) : new Map<string, string>(); // the tracker's own words, when the history tier holds them
+  const tickets: PropTicket[] = tasks.map((t) => ({ key: str(t.key), epic: str(t.epic), codeModule: codeOf.get(str(t.key)) ?? '', text: [str(t.summary), epicName.get(str(t.epic)) ?? '', str(t.description), str(t.text), Array.isArray(t.labels) ? t.labels.filter((x) => typeof x === 'string').join(' ') : '', extra.get(str(t.key)) ?? ''].filter(Boolean).join(' ') }));
   const excluded = new Set<string>(), neighbor = new Map<string, Set<string>>();
   for (const d of st.decisions) if (d.decision === 'rejected') excluded.add(`${d.req}\u0000${d.ticket}`);
   const epicOfTicket = new Map(st.tickets.map((t) => [str(t.key), str(t.epic)] as const));
@@ -344,11 +364,12 @@ export async function specStatus(ctx: Ctx, opts: { module?: string; stage?: stri
   if (opts.stage !== undefined) mods = mods.filter((m) => m.stage === opts.stage);
   const sum = (k: 'reqs' | 'covered' | 'partial' | 'uncovered' | 'pending' | 'waived' | 'informational'): number => mods.reduce((a, m) => a + m[k], 0), countable = sum('reqs') - sum('waived');
   const unplaced = rows.filter((r) => r.module === '').length;
+  const general = rows.filter((r) => r.module.endsWith(':general')).length; // statements before the first module marker: the `(general)` module
   ctx.io.out(`spec: ${sum('reqs')} requirement(s) in ${mods.filter((m) => m.module !== '').length} module(s): covered ${sum('covered')}${countable ? ` (${Math.round((sum('covered') * 100) / countable)}%)` : ''}, partial ${sum('partial')}, pending ${sum('pending')}, no task ${sum('uncovered')}, waived ${sum('waived')}${sum('informational') ? `; ${sum('informational')} informational not counted` : ''}`);
-  ctx.io.out(`proposals waiting: ${pending.size}; unplaced: ${unplaced}; suspect links: ${rows.filter((r) => r.suspect).length}`);
+  ctx.io.out(`proposals waiting: ${pending.size}; general (before the first module): ${general}; unplaced: ${unplaced}; suspect links: ${rows.filter((r) => r.suspect).length}`);
   const pctOf = (x: number | null): string => (x === null ? '-' : `${x}%`);
   say(ctx, 'spec-status', mods.map((m) => `${oneLine(m.title, 60)} | reqs ${m.reqs} mandatory ${m.mandatory} covered ${m.covered} partial ${m.partial} no-task ${m.uncovered} pending ${m.pending} waived ${m.waived} | covered ${pctOf(m.pctCovered)} done ${pctOf(m.pctDone)} | stage ${oneLine(m.stage || '-', 20)} deadline ${m.deadline ?? '-'} ready ${m.ready ?? '-'}${m.unplanned ? ` (${m.unplanned} unplanned)` : ''}${m.late === true ? ' LATE' : ''}`));
-  ctx.io.data?.({ modules: mods, totals: { requirements: sum('reqs'), covered: sum('covered'), partial: sum('partial'), pending: sum('pending'), uncovered: sum('uncovered'), waived: sum('waived') }, proposals_waiting: pending.size, unplaced }, { next: ['plangraph spec gaps'] });
+  ctx.io.data?.({ modules: mods, totals: { requirements: sum('reqs'), covered: sum('covered'), partial: sum('partial'), pending: sum('pending'), uncovered: sum('uncovered'), waived: sum('waived') }, proposals_waiting: pending.size, general, unplaced }, { next: ['plangraph spec gaps'] });
   return 0;
 }
 

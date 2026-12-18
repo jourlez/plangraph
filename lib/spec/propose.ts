@@ -5,14 +5,14 @@
 // unless a configured synonym joins the two texts.
 import type { LinkConfig } from './config.ts';
 import type { Lexicon } from './lexicon.ts';
-import { guessLang } from './lexicon.ts';
+import { guessLang, stemWord } from './lexicon.ts';
 import type { Proposal } from './store.ts';
 import { sha, words } from './text.ts';
 
 export interface PropReq { id: string; text: string; lead?: string; module: string; moduleTitle: string; fp: string; lang: string }
 export interface PropTicket { key: string; text: string; epic: string; codeModule: string }
 export interface PropInput {
-  reqs: readonly PropReq[]; tickets: readonly PropTicket[]; lexicons: ReadonlyMap<string, Lexicon>; cfg: Pick<LinkConfig, 'topK' | 'minScore' | 'high' | 'medium' | 'synonyms' | 'moduleMatch'>;
+  reqs: readonly PropReq[]; tickets: readonly PropTicket[]; lexicons: ReadonlyMap<string, Lexicon>; cfg: Pick<LinkConfig, 'topK' | 'minScore' | 'high' | 'medium' | 'synonyms' | 'moduleMatch' | 'bridge' | 'prior'>;
   /** `req id`, NUL, `ticket key`: pairs not to propose (rejected, or already linked) */
   excluded: ReadonlySet<string>;
   /** spec module id -> code module id (owner-set) */
@@ -20,23 +20,24 @@ export interface PropInput {
   /** spec module id -> epics of the tickets already confirmed for requirements of that module */
   neighborEpics: ReadonlyMap<string, ReadonlySet<string>>;
 }
-const BIGRAM = 0.6, BOOST = 0.1, MARGIN = 1.5, BROAD = 5, MIN_STEM = 4;
+const BIGRAM = 0.6, GRAM = 0.35, BOOST = 0.1, MARGIN = 1.5, BROAD = 5, PRIOR_EPICS = 3, PRIOR_MIN = 0.1, PRIOR_FLOOR = 0.6, GRAM_N = 4, GRAM_MIN_WORD = 6;
 const BAND = ['low', 'medium', 'high'] as const;
 
 /** Terms of a text: folded words, synonym groups replaced by one group term, stop words dropped, suffixes stripped, then the word pairs. */
-export function tokenize(text: string, lex: Lexicon | null, syn: ReadonlyMap<string, string>): { terms: Map<string, number>; groups: Set<string> } {
-  const out: string[] = [], groups = new Set<string>();
+export function tokenize(text: string, lex: Lexicon | null, syn: ReadonlyMap<string, string>, grams = false): { terms: Map<string, number>; groups: Set<string> } {
+  const out: string[] = [], groups = new Set<string>(), raw: string[] = [];
   for (const w of words(text)) {
     const g = syn.get(w);
     if (g !== undefined) { out.push(g); groups.add(g); continue; }
     if (lex !== null && lex.stop.has(w)) continue;
     if (w.length < 2 && !/\d/.test(w)) continue;
-    let t = w;
-    if (lex !== null) for (const s of lex.suffixes) if (t.length - s.length >= MIN_STEM && t.endsWith(s)) { t = t.slice(0, -s.length); break; }
-    out.push(t);
+    out.push(stemWord(w, lex));
+    if (grams && w.length >= GRAM_MIN_WORD && !/\d/.test(w)) raw.push(w);
   }
   const terms = new Map<string, number>();
   for (const t of out) terms.set(t, (terms.get(t) ?? 0) + 1);
+  // the bridge between languages: character four-grams of the longer words, a weak signal (domain words often share stems: `reportes`, `reports`)
+  for (const w of raw) for (let i = 0; i + GRAM_N <= w.length; i++) { const g = `#${w.slice(i, i + GRAM_N)}`; terms.set(g, (terms.get(g) ?? 0) + 1); }
   for (let i = 0; i + 1 < out.length; i++) { const b = `${out[i]}_${out[i + 1]}`; terms.set(b, (terms.get(b) ?? 0) + 1); }
   return { terms, groups };
 }
@@ -46,11 +47,50 @@ const synonymMap = (groups: readonly (readonly string[])[]): Map<string, string>
   return m;
 };
 
+/** For each group of `from`, the keys of `to` whose summed word terms are closest (cosine over tf-idf of the two collections together), at least `min`, at most `k`. */
+function nearest(from: ReadonlyMap<string, Map<string, number>>, to: ReadonlyMap<string, Map<string, number>>, k: number, min: number): Map<string, Set<string>> {
+  const df = new Map<string, number>(), all = [...from.values(), ...to.values()];
+  for (const d of all) for (const t of d.keys()) df.set(t, (df.get(t) ?? 0) + 1);
+  const vec = (d: Map<string, number>): { w: Map<string, number>; norm: number } => {
+    const w = new Map<string, number>();
+    let sq = 0;
+    for (const t of [...d.keys()].sort()) { const v = (1 + Math.log(d.get(t) as number)) * Math.log(1 + all.length / (df.get(t) as number)); w.set(t, v); sq += v * v; }
+    return { w, norm: Math.sqrt(sq) };
+  };
+  const tv = new Map([...to].map(([key, d]) => [key, vec(d)] as const));
+  const out = new Map<string, Set<string>>();
+  for (const [key, d] of [...from].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+    const me = vec(d), scored: [string, number][] = [];
+    if (me.norm > 0) for (const [other, v] of tv) {
+      if (v.norm === 0) continue;
+      let dot = 0;
+      for (const [t, x] of me.w) dot += x * (v.w.get(t) ?? 0);
+      const c = dot / (me.norm * v.norm);
+      if (c >= min) scored.push([other, c]);
+    }
+    out.set(key, new Set(scored.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, k).map((x) => x[0])));
+  }
+  return out;
+}
+
 export function propose(input: PropInput): Proposal[] {
   const { reqs, tickets, cfg } = input, syn = synonymMap(cfg.synonyms), all = [...input.lexicons.values()];
   const fallback = all[0] ?? null;
-  const rt = reqs.map((r) => tokenize(`${r.text} ${r.lead ?? ''} ${r.moduleTitle}`, input.lexicons.get(r.lang) ?? null, syn));
-  const tLang = tickets.map((t) => guessLang(t.text, all)), tt = tickets.map((t, i) => tokenize(t.text, (tLang[i] === null ? null : input.lexicons.get(tLang[i] as string)) ?? input.lexicons.get(reqs[0]?.lang ?? '') ?? fallback, syn));
+  const rt = reqs.map((r) => tokenize(`${r.text} ${r.lead ?? ''} ${r.moduleTitle}`, input.lexicons.get(r.lang) ?? null, syn, cfg.bridge));
+  const tLang = tickets.map((t) => guessLang(t.text, all)), tt = tickets.map((t, i) => tokenize(t.text, (tLang[i] === null ? null : input.lexicons.get(tLang[i] as string)) ?? input.lexicons.get(reqs[0]?.lang ?? '') ?? fallback, syn, cfg.bridge));
+  // module prior: the plan epics whose tickets read like the module's statements (aggregated per group, so one dense epic text meets one dense module text)
+  const prior = ((): Map<string, Set<string>> => {
+    if (!cfg.prior) return new Map();
+    const mods = new Map<string, Map<string, number>>(), epics = new Map<string, Map<string, number>>();
+    const add = (m: Map<string, Map<string, number>>, key: string, terms: ReadonlyMap<string, number>): void => {
+      const cur = m.get(key) ?? new Map<string, number>();
+      for (const [t, c] of terms) if (!t.startsWith('#') && !t.includes('_')) cur.set(t, (cur.get(t) ?? 0) + c);
+      m.set(key, cur);
+    };
+    for (const [i, r] of reqs.entries()) if (r.module !== '') add(mods, r.module, (rt[i] as { terms: Map<string, number> }).terms);
+    for (const [i, t] of tickets.entries()) if (t.epic !== '') add(epics, t.epic, (tt[i] as { terms: Map<string, number> }).terms);
+    return nearest(mods, epics, PRIOR_EPICS, PRIOR_MIN);
+  })();
   const df = new Map<string, number>();
   for (const d of [...rt, ...tt]) for (const t of d.terms.keys()) df.set(t, (df.get(t) ?? 0) + 1);
   const n = rt.length + tt.length;
@@ -58,7 +98,7 @@ export function propose(input: PropInput): Proposal[] {
     const w = new Map<string, number>();
     let sq = 0;
     for (const t of [...terms.keys()].sort()) {
-      const v = (1 + Math.log(terms.get(t) as number)) * Math.log(1 + n / (df.get(t) as number)) * (t.includes('_') ? BIGRAM : 1);
+      const v = (1 + Math.log(terms.get(t) as number)) * Math.log(1 + n / (df.get(t) as number)) * (t.startsWith('#') ? GRAM : t.includes('_') ? BIGRAM : 1);
       w.set(t, v); sq += v * v;
     }
     return { w, norm: Math.sqrt(sq) };
@@ -77,8 +117,10 @@ export function propose(input: PropInput): Proposal[] {
       const tk = tickets[ti] as PropTicket, other = tw[ti] as { norm: number };
       if (other.norm === 0 || input.excluded.has(`${r.id}\u0000${tk.key}`)) continue;
       let score = dot / (me.norm * other.norm);
-      if (score < cfg.minScore) continue;
+      const inPrior = tk.epic !== '' && (prior.get(r.module)?.has(tk.epic) ?? false);
+      if (score < (inPrior ? cfg.minScore * PRIOR_FLOOR : cfg.minScore)) continue;
       const signals = ['lexical'];
+      if (inPrior) { score += BOOST; signals.push('prior'); }
       if ([...(rt[ri] as { groups: Set<string> }).groups].some((g) => (tt[ti] as { groups: Set<string> }).groups.has(g))) signals.push('synonym');
       const code = input.codeModules.get(r.module);
       if (cfg.moduleMatch && code !== undefined && code !== '' && code === tk.codeModule) { score += BOOST; signals.push('module'); }

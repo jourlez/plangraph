@@ -25,7 +25,7 @@ const links = (w: World): Array<Record<string, any>> => (openStore({ dir: w.dir,
 test('spec ingest: dry run writes nothing; the real run writes nodes and modules; a rerun creates nothing and changes no byte', async () => {
   const w = await flatWorld(), before = tree(w.dir);
   const dry = await text(w, ['spec', 'ingest', '--dry-run']);
-  assert.match(dry, /would read 36 requirement\(s\) \(mandatory 29, optional 4, informational 3; modal 29, infinitive 7, list 0, table 0, criteria 0\) in 9 module\(s\); created 36, changed 0, same 0/);
+  assert.match(dry, /would read 36 requirement\(s\) \(mandatory 29, optional 4, informational 3; modal 29, infinitive 7, list 0, table 0, criteria 0\) in 10 module\(s\); created 36, changed 0, same 0/);
   assert.match(dry, /dry run: nothing written/);
   assert.equal(tree(w.dir), before);
   assert.equal(fs.existsSync(path.join(w.dir, 'spec')), false);
@@ -62,15 +62,17 @@ test('status --spec: counts per module, the first lines, json, filters', async (
   assert.match(await text(w, ['status', '--spec']), /no spec requirements yet: run plangraph spec ingest/);
   await text(w, ['spec', 'ingest']);
   const out = await text(w, ['status', '--spec']);
-  assert.match(out, /^spec: 33 requirement\(s\) in 7 module\(s\): covered 0 \(0%\), partial 0, pending 0, no task 33, waived 0; 3 informational not counted/m);
-  assert.match(out, /^proposals waiting: 0; unplaced: 3; suspect links: 0/m);
+  assert.match(out, /^spec: 33 requirement\(s\) in 8 module\(s\): covered 0 \(0%\), partial 0, pending 0, no task 33, waived 0; 3 informational not counted/m);
+  assert.match(out, /^proposals waiting: 0; general \(before the first module\): 3; unplaced: 0; suspect links: 0/m);
   assert.match(out, /SUBMÓDULO ASIGNACIÓN DE RUTAS \| reqs 7 mandatory 5 covered 0 partial 0 no-task 7 pending 0 waived 0 \| covered 0% done - \| stage I deadline - ready -/);
   assert.match(out, /Inventario \| reqs 0/);
   const j = await json(w, ['status', '--spec']);
   assert.equal(j.data.view, 'spec');
   assert.equal(j.data.totals.requirements, 33);
-  assert.equal(j.data.unplaced, 3);
+  assert.equal(j.data.general, 3);
+  assert.equal(j.data.unplaced, 0);
   assert.equal(j.data.modules.length, 8);
+  assert.ok(j.data.modules.some((m: { title: string; reqs: number }) => m.title === '(general)' && m.reqs === 0), 'the (general) module is listed, its informational statements are not counted');
   const one = await json(w, ['status', '--spec', '--module', 'asignacion-de-rutas']);
   assert.deepEqual(one.data.modules.map((m: { title: string }) => m.title), ['SUBMÓDULO ASIGNACIÓN DE RUTAS']);
   const st2 = await json(w, ['status', '--spec', '--stage', 'II']);
@@ -378,6 +380,38 @@ test('the new files and fields do not break the format guard, the index build, m
   assert.match(await text(w, ['status', '--spec']), /covered 1/, 'still read after compact');
   assert.match(await text(w, ['setup', 'reset', '--yes']), /removed .*spec/);
   assert.equal(fs.existsSync(path.join(w.dir, 'spec')), false);
+});
+
+test('spec requirements are left out of the requirement counts, flow status and ingest trace; they are counted by status --spec only', async () => {
+  const w = await flatWorld();
+  await text(w, ['maintain', 'build']);
+  const reqLine = (t: string): string => t.split('\n').filter((l) => /^requirements/.test(l)).join('\n');
+  const before = await text(w, ['flow', 'status']), statusBefore = reqLine(await text(w, ['status']));
+  await text(w, ['spec', 'ingest']);
+  await text(w, ['spec', 'accept', idOf(w, /ruta más corta/), 'FL-9']);
+  await text(w, ['maintain', 'build']);
+  assert.equal(await text(w, ['flow', 'status']), before, 'the traceability matrix does not list spec statements');
+  assert.equal(reqLine(await text(w, ['status'])), statusBefore, 'the project view counts no spec statement');
+  assert.match(await text(w, ['ingest', 'trace', '--dry-run']), /covered 0 of 0 requirement\(s\)/);
+  assert.match(await text(w, ['status', '--spec']), /covered 1 \(3%\)/);
+});
+
+test('the proposer reads the tracker words of the history tier: a ticket the plan names in English matches a requirement through its description', async () => {
+  const w = await specWorld({ profiles: [{ ...FLAT_PROFILE, modules: { mode: 'heading' }, statements: {} }], tickets: [{ key: 'HS-1', summary: 'Opaque title', expect: [], kind: 'x' }, { key: 'HS-2', summary: 'Other opaque title', expect: [], kind: 'x' }], docs: [] });
+  fs.writeFileSync(path.join(w.root, 'docs', 'spec', 'flat-es.md'), '# Parte\nEl sistema debe calcular las anualidades retroactivas del personal con la normativa vigente.\nEl sistema debe registrar uniformes.\n');
+  await text(w, ['spec', 'ingest']);
+  const store = openStore({ dir: w.dir, root: w.root });
+  store.writeKind('xref', [{ type: 'ticket', id: 'HS-1', sys: 'jira', xid: 'ST-1' }] as never);
+  const none = await json(w, ['spec', 'propose']);
+  assert.equal(none.data.proposals.length, 0, 'nothing to read without history');
+  const { writeHistoryRows } = await import('../lib/history/shards.ts'), { workItem, workItemDetail, SEEN } = await import('./helpers/history-gen.ts');
+  writeHistoryRows(w.dir, 'work_item', [{ ...workItem('ST', 1), summary: 'Anualidades', labels: ['planillas'] }], { seen: SEEN });
+  writeHistoryRows(w.dir, 'work_item_detail', [{ ...workItemDetail('ST', 1, 800), description: 'Calcular las anualidades retroactivas del personal según la normativa vigente' }], { seen: SEEN });
+  const some = await json(w, ['spec', 'propose']);
+  assert.ok(some.data.proposals.some((p: { ticket: string }) => p.ticket === 'HS-1'), 'the description of the tracker issue joins the two');
+  assert.ok(!some.data.proposals.some((p: { ticket: string }) => p.ticket === 'HS-2'));
+  const off = await specWorld({ profiles: [{ ...FLAT_PROFILE, modules: { mode: 'heading' }, statements: {} }], tickets: [], docs: [] });
+  assert.equal((await json(off, ['spec', 'propose'])).data.proposals.length, 0, 'no history tier: nothing breaks');
 });
 
 void FIX;
