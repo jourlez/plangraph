@@ -1,0 +1,5 @@
+{"ref":"P1","text":"El módulo de despacho debe permitir la asignación de rutas a los vehículos de la flota y su modificación durante la jornada de trabajo.","tickets":["FL-1"]}
+{"ref":"P2","text":"El sistema calculará automáticamente la ruta más corta entre dos puntos de la zona de servicio usando el catálogo de calles.","tickets":[]}
+{"ref":"P3","text":"Los mantenimientos preventivos de cada vehículo se programan según el kilometraje recorrido o el tiempo de uso.","tickets":["FL-2","FL-9"]}
+{"ref":"P4","text":"La facturación emite el comprobante de cada pago parcial registrado por el cajero.","tickets":["FL-6"]}
+{"ref":"P5","text":"El sitio web institucional muestra el logotipo y los datos de contacto de la entidad.","tickets":["FL-10"]}

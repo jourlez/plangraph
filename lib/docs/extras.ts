@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { requirementsOf } from '../extras.ts';
+import { specSourced } from '../spec/source.ts';
 import { CACHE_FILES, obsProblem } from '../graph/obs.ts';
 import { globRe } from '../graph/repo.ts';
 import { parseJsonl, presentDataFile, readDataCapped } from '../jsonl.ts';
@@ -74,7 +75,7 @@ export function loadExtras(store: ExtrasStore): Extras {
   if (repos.length > 0) out.repos = repos;
   const people = rows(store, 'person').filter((r) => typeof r.id === 'string' && r.id !== '').map((r) => ({ id: r.id as string, ...(typeof r.name === 'string' && r.name !== '' ? { name: r.name } : {}) })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   if (people.length > 0) out.people = people;
-  const reqs = rows(store, 'requirement').filter((r) => typeof r.id === 'string' && r.id !== '');
+  const reqs = rows(store, 'requirement').filter((r) => typeof r.id === 'string' && r.id !== '' && !specSourced(r));
   if (reqs.length > 0) {
     const root = (store as { describe?: () => { root: string } }).describe?.().root; // the graph directory of a PlanStore: the verdicts live in its node files
     let verdicts: Map<string, string> | undefined;

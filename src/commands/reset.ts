@@ -6,7 +6,7 @@ import { refuseWrite, rel } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
-const PLAN = ['nodes', 'events', 'runs', 'schedules', 'history', 'meta.jsonl'] as const;
+const PLAN = ['nodes', 'events', 'runs', 'schedules', 'history', 'spec', 'meta.jsonl'] as const;
 const DERIVED = ['cache', '.txn'] as const;
 
 function confirmed(ctx: Ctx, yes: boolean): boolean {

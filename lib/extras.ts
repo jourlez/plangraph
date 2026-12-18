@@ -8,6 +8,7 @@ import { openStore } from './planstore.ts';
 import type { StoreCtx } from './planstore.ts';
 import { loadModel } from './model.ts';
 import type { Model } from './model.ts';
+import { specSourced } from './spec/source.ts';
 import { readEvents } from './store2/batches.ts';
 import { readCapped } from './jsonl.ts';
 import { globRe } from './graph/repo.ts';
@@ -64,14 +65,15 @@ export function requirementsOf(reqRows: readonly Row[], links: readonly Row[], v
 export function loadExtras(ctx: StoreCtx, { model }: { model?: Model } = {}): Extras {
   const st = openStore(ctx), rows = (k: Parameters<typeof st.readKind>[0]): Row[] => st.readKind(k, { defaults: false });
   const [linkRows, refRows, xrefRows] = st.readKinds(['link', 'ref', 'xref'], { defaults: false }) as [Row[], Row[], Row[]]; // all three live in the ticket files: parse them once
-  const links = linkRows.map((l) => ({ ...l, from: String(l.from), from_type: String(l.from_type), rel: String(l.rel), to: String(l.to), to_type: String(l.to_type) })).sort((a, b) => cmp(`${a.from_type}\0${a.from}\0${a.rel}\0${a.to}`, `${b.from_type}\0${b.from}\0${b.rel}\0${b.to}`));
+  const specIds = new Set(rows('requirement').filter(specSourced).map((r) => String(r.id)));
+  const links = linkRows.filter((l) => !(l.to_type === 'requirement' && specIds.has(String(l.to)))).map((l) => ({ ...l, from: String(l.from), from_type: String(l.from_type), rel: String(l.rel), to: String(l.to), to_type: String(l.to_type) })).sort((a, b) => cmp(`${a.from_type}\0${a.from}\0${a.rel}\0${a.to}`, `${b.from_type}\0${b.from}\0${b.rel}\0${b.to}`));
   const by = (rel: string, fromType: string, toType: string): Map<string, string[]> => { // to -> sources
     const m = new Map<string, string[]>();
     for (const l of links) if (l.rel === rel && l.from_type === fromType && l.to_type === toType) m.set(l.to, [...(m.get(l.to) ?? []), l.from]);
     return m;
   };
   const events: ExtraEvent[] = readEvents(ctx.dir).map((e) => ({ ...e, evidence: strs(e.evidence) }));
-  const reqRows = rows('requirement');
+  const reqRows = rows('requirement').filter((r) => !specSourced(r));
   const states = new Map<string, string>();
   for (const r of rtm(model ?? loadModel(ctx.dir), events, { requirements: reqRows.map((r) => ({ id: String(r.id), ...(r.scope === 'cross-cutting' ? { crossCutting: true } : {}) })), links })) states.set(r.requirement, r.status);
   const verdicts = verdictLabels(ctx.dir), requirements = requirementsOf(reqRows, links, verdicts).map((r): ExtraRequirement => ({ ...r, state: states.get(r.id) ?? 'orphan' }));

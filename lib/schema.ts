@@ -65,10 +65,21 @@ export function refProblem(v: unknown): string | null {
   return typeof v === 'string' && v.length <= 64 && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v) ? null : '"ref" must be 1 to 64 characters of letters, digits, ".", "_" or "-", starting with a letter or digit';
 }
 const optRef: FieldCheck = (r, k) => (has(r, k) ? refProblem(r[k]) : null);
+/** The optional fields a spec reader (`plangraph spec ingest`) adds to a requirement: [field, message] of the first bad one, or null. A message names the field, never the value. */
+const SPEC_STRENGTHS = ['mandatory', 'optional', 'informational'];
+export function specFieldProblem(r: Rec): [string, string] | null {
+  if (has(r, 'module') && !(typeof r.module === 'string' && (r.module === '' || /^smod:[a-z0-9][a-z0-9._:-]{0,119}$/.test(r.module)))) return ['module', 'module must be empty or a spec module id (smod:...)'];
+  if (has(r, 'strength') && !SPEC_STRENGTHS.includes(r.strength as string)) return ['strength', `strength must be one of ${SPEC_STRENGTHS.join(', ')}`];
+  if (has(r, 'line') && !(Number.isSafeInteger(r.line) && (r.line as number) > 0)) return ['line', 'line must be a positive whole number'];
+  if (has(r, 'fields') && !(Array.isArray(r.fields) && r.fields.length <= 50 && r.fields.every((x) => typeof x === 'string'))) return ['fields', 'fields must be a list of at most 50 strings'];
+  for (const f of ['stage', 'doc', 'form', 'lead']) if (has(r, f) && typeof r[f] !== 'string') return [f, `${f} must be a string`];
+  return null;
+}
+const optSpec: FieldCheck = (r) => specFieldProblem(r)?.[1] ?? null;
 const optSource: FieldCheck = (r, k) => (has(r, k) ? sourceProblem(r[k]) : null);
 
 export const validators: Record<string, (r: Rec) => string | null> = {
-  'requirements.jsonl': withVersion((x) => nonEmpty(x, 'id'), (x) => optStr(x, 'text'), (x) => optEnum(...REQ_KINDS)(x, 'kind'), (x) => optEnum(...REQ_STATUS)(x, 'status'), (x) => optSource(x, 'source'), (x) => optRef(x, 'ref'), (x) => optStrings(x, 'acceptance'), (x) => optStr(x, 'priority')),
+  'requirements.jsonl': withVersion((x) => nonEmpty(x, 'id'), (x) => optStr(x, 'text'), (x) => optEnum(...REQ_KINDS)(x, 'kind'), (x) => optEnum(...REQ_STATUS)(x, 'status'), (x) => optSource(x, 'source'), (x) => optRef(x, 'ref'), (x) => optStrings(x, 'acceptance'), (x) => optStr(x, 'priority'), (x) => optSpec(x, '')),
   'decisions.jsonl': withVersion((x) => nonEmpty(x, 'id'), (x) => optStr(x, 'title'), (x) => optEnum(...DEC_STATUS)(x, 'status'), (x) => optDate(x, 'date'), (x) => optGlobs(x, 'affects'), (x) => optStr(x, 'source'), (x) => optStr(x, 'derivation')),
   'teams.jsonl': withVersion((x) => nonEmpty(x, 'id'), (x) => optStr(x, 'name'), (x) => optStrings(x, 'members'), (x) => optStrings(x, 'owns')),
   'tickets.jsonl': (r: Rec) => first(r, [need('key'), (x: Rec) => optNonNeg(x, 'sp'), (x: Rec) => optNum(x, 'sprint'), (x: Rec) => optStr(x, 'owner'), (x: Rec) => (has(x, 'impl_status') && !(IMPL_STATUSES as readonly unknown[]).includes(x.impl_status) /* includes accepts any value; the cast only widens the list type */ ? '"impl_status" must be one of todo, in_progress, done, blocked' : null), (x: Rec) => (has(x, 'verdict') && x.verdict !== '' && !(VERDICTS as readonly unknown[]).includes(x.verdict) ? '"verdict" must be empty or one of READY, BLOCKED, EXTERNAL, UNSURE' : null)]),

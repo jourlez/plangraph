@@ -142,7 +142,7 @@ async function ticket(ctx: Ctx, args: Args<{ depth?: number; jira?: string; verb
 }
 
 // ---------- status: the project, a sprint, a person, or one list ----------
-const VIEWS = ['line', 'blockers', 'findings', 'sprint', 'person', 'ready', 'open', 'rules', 'identities', 'verdicts', 'velocity', 'changes', 'versions', 'today', 'review', 'modules', 'module', 'portfolio'] as const;
+const VIEWS = ['line', 'blockers', 'findings', 'sprint', 'person', 'ready', 'open', 'rules', 'identities', 'verdicts', 'velocity', 'changes', 'versions', 'today', 'review', 'modules', 'module', 'portfolio', 'spec'] as const;
 const WRITING_OPEN_ITEMS = ['close', 'reopen', 'register'] as const;
 // What each view takes: the options it reads and how many arguments (the project view takes --repo ID only). An option of another view is refused.
 const VIEW_TAKES: Record<string, { options: readonly string[]; args: number }> = {
@@ -150,13 +150,14 @@ const VIEW_TAKES: Record<string, { options: readonly string[]; args: number }> =
   sprint: { options: ['sprint'], args: 0 }, person: { options: ['person', 'sprint'], args: 0 }, today: { options: ['today', 'person'], args: 0 }, review: { options: ['review', 'sprint'], args: 0 }, ready: { options: ['ready', 'person', 'sprint', 'jira', 'limit'], args: 1 },
   open: { options: ['open', 'person', 'sprint', 'suggest-from-status', 'mine', 'me', ...WRITING_OPEN_ITEMS], args: 2 },
   rules: { options: ['rules', 'wolf', 'max', 'topic', 'all'], args: 1 }, identities: { options: ['identities', 'propose', 'sys'], args: 0 }, verdicts: { options: ['verdicts'], args: 0 }, velocity: { options: ['velocity'], args: 0 },
-  changes: { options: ['changes', 'since', 'tracker', 'plain'], args: 0 }, versions: { options: ['versions'], args: 0 }, modules: { options: ['modules', 'limit'], args: 0 }, module: { options: ['module'], args: 0 }, portfolio: { options: ['portfolio'], args: 20 },
+  changes: { options: ['changes', 'since', 'tracker', 'plain'], args: 0 }, versions: { options: ['versions'], args: 0 }, modules: { options: ['modules', 'limit'], args: 0 }, module: { options: ['module'], args: 0 }, portfolio: { options: ['portfolio'], args: 20 }, spec: { options: ['spec', 'module', 'stage'], args: 0 },
 };
-const STATUS_HOME: Record<string, string> = { repo: 'the project view (no view flag)', wolf: '--rules', max: '--rules', topic: '--rules', all: '--rules', propose: '--identities', sys: '--identities', jira: '--ready', limit: '--ready', 'suggest-from-status': '--open', mine: '--open', me: '--open', since: '--changes', tracker: '--changes', plain: '--changes' };
+const STATUS_HOME: Record<string, string> = { stage: '--spec', repo: 'the project view (no view flag)', wolf: '--rules', max: '--rules', topic: '--rules', all: '--rules', propose: '--identities', sys: '--identities', jira: '--ready', limit: '--ready', 'suggest-from-status': '--open', mine: '--open', me: '--open', since: '--changes', tracker: '--changes', plain: '--changes' };
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 async function status(ctx: Ctx, args: Args<Values>): Promise<number | void> {
   const v = withSprintNumber(ctx, args.values, { all: args.values.blockers === true });
   let picked: string[] = VIEWS.filter((k) => v[k] !== undefined && v[k] !== false);
+  if (picked.includes('spec')) picked = picked.filter((k) => k !== 'module'); // --spec --module M narrows the spec view
   if (picked.includes('review')) picked = picked.filter((k) => k !== 'sprint');
   if (picked.includes('ready') || picked.includes('open') || picked.includes('blockers') || picked.includes('today')) picked = picked.filter((k) => k !== 'person' && k !== 'sprint'); // --person and --sprint narrow these views
   else if (picked.length === 2 && picked.includes('person') && picked.includes('sprint')) picked = ['person']; // --person P --sprint N together: that person's tickets in that sprint
@@ -184,6 +185,7 @@ async function status(ctx: Ctx, args: Args<Values>): Promise<number | void> {
     case 'changes': return marked(ctx, 'view', view, async () => (await import('./changes.ts')).changesView(ctx, { ...pick(v, 'since', 'tracker', 'plain'), verbose: v.verbose === true }));
     case 'versions': return marked(ctx, 'view', view, async () => (await import('./changes.ts')).versionsView(ctx));
     case 'modules': return marked(ctx, 'view', view, async () => (await import('./progress-view.ts')).modulesView(ctx, pick(v, 'limit')));
+    case 'spec': return marked(ctx, 'view', view, async () => (await import('./spec-io.ts')).specStatus(ctx, { ...(typeof v.module === 'string' ? { module: v.module } : {}), ...(typeof v.stage === 'string' ? { stage: v.stage } : {}) }));
     case 'portfolio': return marked(ctx, 'view', view, async () => (await import('./portfolio-io.ts')).portfolioView(ctx, { aliases: args.positionals }));
     case 'module': return marked(ctx, 'view', view, async () => (await import('./brief.ts')).moduleBrief(ctx, { module: String(v.module) }));
     case 'rules': return run('rules', args.positionals, { repo: v.wolf, ...pick(v, 'max', 'topic', 'all') });
@@ -198,7 +200,7 @@ async function status(ctx: Ctx, args: Args<Values>): Promise<number | void> {
 }
 
 // ---------- check: is the plan sound ----------
-const CHECK_MODES = ['independent', 'drift', 'stale', 'docs'] as const;
+const CHECK_MODES = ['independent', 'drift', 'stale', 'docs', 'spec'] as const;
 const CHECK_HOME: Record<string, string> = { 'enforce-min': '--independent', strict: '--independent', ref: '--stale', jira: '--stale', list: '--stale', full: '--stale', impact: '--stale' };
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
@@ -209,7 +211,7 @@ async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
     allow(v, ['drift', 'code'], 'check --drift --code');
     return marked(ctx, 'mode', 'drift-code', async () => (await import('./drift-code.ts')).codeDriftView(ctx, { verbose: v.verbose === true }));
   }
-  const want = (f: string) => all || v[f] === true, rules = all || !(v.independent || v.drift || v.stale || v.docs);
+  const want = (f: string) => (f === 'spec' ? v.spec === true : all || v[f] === true), rules = all || !(v.independent || v.drift || v.stale || v.docs || v.spec); // --all leaves the spec check out: it needs a spec profile
   // each mode takes only the options it reads (--all runs every mode, so it takes them all)
   allow(v, [...CHECK_MODES, 'all', ...(rules ? ['quiet'] : []), ...(want('independent') ? ['enforce-min', 'strict'] : []), ...(want('stale') ? ['ref', 'jira', 'list', 'full', 'impact'] : [])], v.all ? 'check --all' : `check${CHECK_MODES.filter((m) => v[m]).map((m) => ` --${m}`).join('')}`, CHECK_HOME);
   const parts: [string, Spec, string[], Values][] = [];
@@ -218,6 +220,7 @@ async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
   if (want('drift')) parts.push(['drift', impl('sync'), [], { plan: true }]);
   if (want('stale')) parts.push(['stale', impl('stale'), [], pick(v, 'ref', 'jira', 'list', 'full', 'impact')]);
   if (want('docs')) parts.push(['docs', impl('docs'), ['check'], {}]);
+  if (want('spec')) parts.push(['spec', { run: async (c: Ctx) => (await import('./spec-io.ts')).specCheck(c) } as unknown as Spec, [], {}]);
   const via = (_title: string): Ctx => ctx; // every mode refuses a stale index (ctx.db(), exit 4), as status does
   if (parts.length === 1) { const [mode, spec, positionals, values] = parts[0] as [string, Spec, string[], Values]; return marked(ctx, 'mode', mode, () => spec.run(via(mode), { values: { ...values, ...pick(v, 'verbose') }, positionals } as Args)); }
   const sections: [string, Part][] = []; let failed = 0;
@@ -300,13 +303,13 @@ export const commands: CommandMap = {
   ticket: { run: ticket as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, jira: { type: 'string' } },
     summary: 'KEY [--depth N] [--jira FILE]: everything about one ticket in one call: status and owner, can it start and why, what it needs and what needs it, the longest chain, repos, requirements and decisions' },
   status: { run: status as never, positionals: [0, 20], writes: 'none', guard: 'soft',
-    options: homed(union({ modules: { type: 'boolean' }, portfolio: { type: 'boolean' }, module: { type: 'string', missing: '--module needs a module id (mod:web, or a unique ending such as web)' }, verdicts: { type: 'boolean' }, review: { type: 'boolean' }, today: { type: 'boolean' }, changes: { type: 'boolean' }, versions: { type: 'boolean' }, since: { type: 'string', missing: '--since needs a version name or a date (YYYY-MM-DD)' }, tracker: { type: 'boolean' }, plain: { type: 'boolean' }, line: { type: 'boolean' }, blockers: { type: 'boolean' }, findings: { type: 'boolean' }, sprint: { type: 'integer' }, person: { type: 'string' }, ready: { type: 'boolean' }, velocity: { type: 'boolean' }, limit: { type: 'integer' }, open: { type: 'boolean' }, rules: { type: 'boolean' }, wolf: { type: 'boolean' }, identities: { type: 'boolean' }, propose: { type: 'boolean' } },
+    options: homed(union({ spec: { type: 'boolean' }, stage: { type: 'string' }, modules: { type: 'boolean' }, portfolio: { type: 'boolean' }, module: { type: 'string', missing: '--module needs a module id (mod:web, or a unique ending such as web)' }, verdicts: { type: 'boolean' }, review: { type: 'boolean' }, today: { type: 'boolean' }, changes: { type: 'boolean' }, versions: { type: 'boolean' }, since: { type: 'string', missing: '--since needs a version name or a date (YYYY-MM-DD)' }, tracker: { type: 'boolean' }, plain: { type: 'boolean' }, line: { type: 'boolean' }, blockers: { type: 'boolean' }, findings: { type: 'boolean' }, sprint: { type: 'integer' }, person: { type: 'string' }, ready: { type: 'boolean' }, velocity: { type: 'boolean' }, limit: { type: 'integer' }, open: { type: 'boolean' }, rules: { type: 'boolean' }, wolf: { type: 'boolean' }, identities: { type: 'boolean' }, propose: { type: 'boolean' } },
       impl('map').options, rulesOptions, openItemsReadOptions, impl('ready').options, impl('identity').options, { line: { type: 'boolean' } }, { sprint: { type: 'integer', words: ['current', 'all'] } }), STATUS_HOME),
-    summary: 'the project; one view with --blockers [--person P] [--sprint N|all] [--limit N], --findings [KIND], --sprint N, --person NAME [--sprint N], --ready, --open, --velocity, --rules [--wolf], --identities [--propose], --line, --today [--person P], --sprint N --review (commitment, done, added, carried over, say/do), --changes [--since NAME|DATE] [--tracker|--plain] (what the last re-plan changed), --versions (the schedule versions: name, date, author, reason), --modules [--limit N] (percent done per product module), --module ID (the brief of one module) or --portfolio [ALIAS...] (aggregate numbers per listed project)' },
+    summary: 'the project; one view with --blockers [--person P] [--sprint N|all] [--limit N], --findings [KIND], --sprint N, --person NAME [--sprint N], --ready, --open, --velocity, --rules [--wolf], --identities [--propose], --line, --today [--person P], --sprint N --review (commitment, done, added, carried over, say/do), --changes [--since NAME|DATE] [--tracker|--plain] (what the last re-plan changed), --versions (the schedule versions: name, date, author, reason), --modules [--limit N] (percent done per product module), --spec [--module M] [--stage S] (requirement coverage per spec module: covered, partial, pending, no task, waived, percent, stage deadline), --module ID (the brief of one module) or --portfolio [ALIAS...] (aggregate numbers per listed project)' },
   graph: as('graph'),
   census: as('census'),
-  check: { run: check as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: homed(union(impl('check').options, impl('verify').options, impl('stale').options, { independent: { type: 'boolean' }, drift: { type: 'boolean' }, code: { type: 'boolean' }, stale: { type: 'boolean' }, docs: { type: 'boolean' }, all: { type: 'boolean' } }), CHECK_HOME),
-    summary: 'is the plan sound: handoff rule, capacity, loops (default); --independent verifier, --drift against the tracker cache (--code: against merged code), --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --all' },
+  check: { run: check as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: homed(union(impl('check').options, impl('verify').options, impl('stale').options, { independent: { type: 'boolean' }, drift: { type: 'boolean' }, code: { type: 'boolean' }, stale: { type: 'boolean' }, docs: { type: 'boolean' }, spec: { type: 'boolean' }, all: { type: 'boolean' } }), CHECK_HOME),
+    summary: 'is the plan sound: handoff rule, capacity, loops (default); --independent verifier, --drift against the tracker cache (--code: against merged code), --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --spec (spec profile problems, suspect links, orphan decisions), --all' },
   forecast: { run: forecast as never, positionals: [0, 0], writes: 'none', guard: 'soft', options: homed(union(impl('forecast').options, impl('simulate').options, { risk: { type: 'boolean' }, by: { type: 'string' } }), FORECAST_HOME),
     summary: 'honest delivery forecast from history (low confidence from one finished sprint); --velocity LO,HI forecasts from a pace you give; --risk runs the Monte Carlo risk simulation; --by module gives the ETA of every product module and the project ETA as the slowest' },
   ...scenarioCommands, // scenario: capacity what-if through the solver (judge)

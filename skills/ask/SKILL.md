@@ -1,7 +1,7 @@
 ---
 name: ask
 description: Answer a plan question with one read-only command, such as who owns a task, can it start yet, which tasks are stuck, how full a sprint is, will we ship by the deadline, which requirements have no ticket, percent done per module, how long until everything is done, what changed in scope, or which modules are behind. Use when the owner asks about tickets, owners, sprints, blockers, capacity or dates and nothing should change. Not for changing the plan, use plan, and not for a document to send, use report.
-allowed-tools: Bash(plangraph ticket:*), Bash(plangraph status:*), Bash(plangraph graph:*), Bash(plangraph find:*), Bash(plangraph trace:*), Bash(plangraph impact:*), Bash(plangraph check:*), Bash(plangraph forecast:*), Bash(plangraph try:*), Bash(plangraph explain:*), Bash(plangraph flow next:*), Bash(plangraph flow brief:*), Bash(plangraph docs list:*), Bash(plangraph docs check:*), Bash(plangraph docs export:*), Bash(plangraph setup doctor:*)
+allowed-tools: Bash(plangraph ticket:*), Bash(plangraph status:*), Bash(plangraph graph:*), Bash(plangraph find:*), Bash(plangraph trace:*), Bash(plangraph impact:*), Bash(plangraph check:*), Bash(plangraph forecast:*), Bash(plangraph spec gaps:*), Bash(plangraph try:*), Bash(plangraph explain:*), Bash(plangraph flow next:*), Bash(plangraph flow brief:*), Bash(plangraph docs list:*), Bash(plangraph docs check:*), Bash(plangraph docs export:*), Bash(plangraph setup doctor:*)
 ---
 
 # Ask the plan
@@ -32,6 +32,8 @@ The five skills (setup, plan, ask, work, report) are not commands: never ask `pl
 | Is the plan sound: handoff rule, capacity, loops | `plangraph check` |
 | Independent verifier, drift against the tracker cache, stale verdicts, document freshness | `plangraph check --independent`, `plangraph check --drift`, `plangraph check --stale`, `plangraph check --docs` |
 | Will we finish, and when | `plangraph forecast` (a range labelled LOW-CONFIDENCE from one to four finished sprints, REFUSED, exit 4, with none: then there is no date; `--velocity LO,HI` forecasts from a pace the owner gives; `plangraph record history` previews history derived from the fetched sprints; `--risk` runs the risk simulation) |
+| How much of a requirements document is covered per module, which requirements have no ticket, is a stage on time | `plangraph status --spec` (`--module M`, `--stage S`), `plangraph spec gaps` (the uncovered requirements with line numbers); no spec profile yet: the `plan` skill sets it up |
+| Are the confirmed spec links still current | `plangraph check --spec` |
 | Percent done per module (points, count, unsized share) | `plangraph status --modules` (no modules yet: `plangraph ingest modules`, which the `setup` skill runs) |
 | One module's brief: progress, ETA, owners, open work | `plangraph status --module ID` |
 | Several projects at once | `plangraph status --portfolio [ALIAS...]` |

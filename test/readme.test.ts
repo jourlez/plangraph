@@ -147,7 +147,7 @@ test('the network hosts named in the README are exactly the ones plugin.json dec
 });
 
 // ---- counts, version and the writes table are compared with the registry, so they cannot drift again ----
-const NUMBER_WORD: Record<number, string> = { 5: 'five', 7: 'seven', 13: 'thirteen', 14: 'fourteen', 15: 'fifteen', 16: 'sixteen', 17: 'seventeen', 18: 'eighteen' };
+const NUMBER_WORD: Record<number, string> = { 5: 'five', 7: 'seven', 13: 'thirteen', 14: 'fourteen', 15: 'fifteen', 16: 'sixteen', 17: 'seventeen', 18: 'eighteen', 19: 'nineteen' };
 const topLevelCommands = new Set([...registry.keys()].map((k) => k.split(' ')[0])).size;
 
 test('the README status line names the package.json version and does not call the release unreleased', () => {

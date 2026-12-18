@@ -4,6 +4,13 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-18
+
+Spec coverage: a requirements document is read per module and covered with tickets, deterministically.
+
+### Added
+- Spec coverage, deterministic and without a model: `spec init` (a draft profile for a requirements document), `spec ingest` (requirement nodes with module, stage, line, strength and fingerprint, plus `spec/modules.jsonl`), `spec propose` (TF-IDF candidates, print only), `spec accept`, `spec reject`, `spec waive`, `spec gaps`, `status --spec` and `check --spec`. Modal words, stop words and suffixes are data (`lib/spec/lexicon/`, English and Spanish, more through `spec.lexicons.extra`); a document is described by a `spec.documents` profile in `config.json`. Confirmed links are `satisfies` links with `why: spec-confirmed` and a text fingerprint; an edited statement makes its links suspect. The data format is unchanged (docs/FORMAT.md section 16). The ask, plan and setup skills know the commands. Statements before the first module form a `(general)` module; numbered lists with no modal verb are read under lead lines (`Alcances`, `Objetivo Específico`), at the start of a module, or as a module's only content; declared and heading module names merge by their content words; the proposer adds a module-to-epic prior, a character-four-gram bridge between languages and the tracker words of the history tier; a verbless item list under a normative lead line is folded into that statement as its `fields` (`spec ingest --attributes` lists them); a sentence cut by a page marker is joined; `spec propose` also ranks the project's own requirements (with the tickets they reach), `spec accept REQ PROJECT-REQUIREMENT` bridges a tender statement to them, coverage and done follow the chain (`specified` when no ticket satisfies the project requirement) and `status --spec` shows four layers per module; spec requirements are left out of the requirement counts, the traceability matrix and `ingest trace`.
+
 ## [3.1.5] - 2026-12-17
 
 Status, forecast and check now say what the plan lags behind, an older plangraph refuses a newer graph in one clear line, and the burn-up no longer waits for snapshots.

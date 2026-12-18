@@ -4,7 +4,7 @@ import path from 'node:path';
 import { assertInside, writeAtomicSafe } from '../fsafe.ts';
 import { readDataCapped } from '../jsonl.ts';
 import { parseNodeUri } from '../graph/uri.ts';
-import { sourceProblem, refProblem, REQ_KINDS } from '../schema.ts';
+import { sourceProblem, refProblem, specFieldProblem, REQ_KINDS } from '../schema.ts';
 import { FIX, listBatchFiles, listKinds, listNodeFiles, loadRaw } from './nodes.ts';
 import { nodePath } from './layout.ts';
 import { canon, formatPg } from './pg.ts';
@@ -60,6 +60,8 @@ function schemaProblem(kind: string, n: Node): [string, string] | null {
     if (n.source !== undefined) { const m = sourceProblem(n.source); if (m) return ['source', m.replace(/^"source" /, 'source ')]; }
     if (n.ref !== undefined) { const m = refProblem(n.ref); if (m) return ['ref', m.replace(/^"ref" /, 'ref ')]; }
     for (const f of ['text', 'priority']) if (n[f] !== undefined && typeof n[f] !== 'string') return [f, `${f} must be a string`];
+    const sp = specFieldProblem(n);
+    if (sp) return sp;
     // only on the nodes the rules reader writes (ref `RULE-<n>`): elsewhere `scope` is a field 2.3 did not define, and unknown data survives
     if (n.scope !== undefined && typeof n.ref === 'string' && /^RULE-\d+$/.test(n.ref) && n.scope !== 'cross-cutting') return ['scope', 'scope must be cross-cutting (or left out) on a RULE-<n> node'];
   }

@@ -1,7 +1,7 @@
 ---
 name: plan
 description: Plan new or changed work into a sprint plan, such as a feature, a product from a written spec, scope added or cut after a client call, a person out or leaving, or a date that moves. Use when the owner wants tickets placed in sprints, a schedule re-solved with few moves, or a what-if applied. A requirements document is turned into tickets here, and building them is a different job. Not for questions about an existing plan, use ask, and not for writing code, use work.
-allowed-tools: Bash(plangraph setup doctor:*), Bash(plangraph status:*), Bash(plangraph ticket:*), Bash(plangraph graph:*), Bash(plangraph check:*), Bash(plangraph forecast:*), Bash(plangraph explain:*), mcp__*Atlassian*__getJiraIssue, mcp__*Atlassian*__searchJiraIssuesUsingJql
+allowed-tools: Bash(plangraph setup doctor:*), Bash(plangraph status:*), Bash(plangraph ticket:*), Bash(plangraph graph:*), Bash(plangraph check:*), Bash(plangraph forecast:*), Bash(plangraph spec gaps:*), Bash(plangraph explain:*), mcp__*Atlassian*__getJiraIssue, mcp__*Atlassian*__searchJiraIssuesUsingJql
 ---
 
 # Plan new work, replan, or run hands-off
@@ -19,6 +19,7 @@ Start with `plangraph setup doctor --integrations`, then `plangraph setup doctor
 | A new project or a new feature planned, tickets placed in sprints | Plan | below |
 | What changed since the last audit, to re-verify | Replan | `references/replan.md` |
 | Scope added or cut after the plan exists (read the growth first: `plangraph forecast`, scope line, and `plangraph status --modules`), a person out or leaving, a date that moves | Scope change | `references/scope-change.md` |
+| A requirements document to read per module and cover with tickets (which requirements have none), the profile `plangraph spec init`, `plangraph spec ingest`, then `plangraph spec propose` and the decisions `plangraph spec accept`, `plangraph spec reject`, `plangraph spec waive` | Spec coverage | `references/spec-coverage.md` |
 | A move, slip or reassignment repaired or applied | Apply a what-if | below |
 | The whole run with no questions, from a specification or an existing repository and Jira | Hands-off | `references/hands-off.md` |
 

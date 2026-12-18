@@ -1,0 +1,5 @@
+$ plangraph spec gaps --json
+exit: 0
+--- stdout
+{"v":2,"cmd":"spec gaps","ok":true,"exit":0,"data":{"gaps":[]},"fresh":null,"next":["plangraph spec propose"]}
+--- stderr
