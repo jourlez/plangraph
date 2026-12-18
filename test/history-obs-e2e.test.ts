@@ -127,9 +127,11 @@ test('writeScopeSnapshot refuses to write through a file or a symlink in place o
   const target = path.join(B, 'runs', 'scope');
   fs.writeFileSync(target, 'not a directory\n');
   assert.equal(writeScopeSnapshot(ctxOf(run)), false, 'a file');
-  fs.rmSync(target); fs.symlinkSync(os.tmpdir(), target);
-  assert.equal(writeScopeSnapshot(ctxOf(run)), false, 'a symlink');
-  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((f) => /^[0-9a-f]{8}\.jsonl$/.test(f)), []);
+  fs.rmSync(target); fs.symlinkSync(os.tmpdir(), target, 'dir');
+  try {
+    assert.equal(writeScopeSnapshot(ctxOf(run)), false, 'a symlink');
+    assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((f) => /^[0-9a-f]{8}\.jsonl$/.test(f)), []);
+  } finally { try { fs.unlinkSync(target); } catch { fs.rmdirSync(target); } } // the link goes first: a recursive cleanup must not meet a directory link to the temp directory (EPERM on Windows)
 });
 
 test('historyDatedItems reads created, resolved and points of the Jira tasks; an epic is left out and an unsized item has no points; the answer is read once per context', () => {

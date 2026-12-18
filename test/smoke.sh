@@ -97,7 +97,7 @@ rm -f big.jsonl
 node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(".plangraph/config.json","utf8"));c.checks=[{name:"x",command:"touch SHOULD_NOT_EXIST"}];fs.writeFileSync(".plangraph/config.json",JSON.stringify(c))'
 "$BRAIN" status --open >/dev/null 2>&1 || true
 [ ! -e SHOULD_NOT_EXIST ] || fail "config.checks was executed"
-"$BRAIN" setup doctor | grep -q "data format v4; tool supports v4" || fail doctor
+"$BRAIN" setup doctor | grep -q "data format v5; tool supports v5" || fail doctor
 fc=0; fo="$("$BRAIN" forecast)" || fc=$?
 [ "$fc" = 4 ] && printf %s "$fo" | grep -q "REFUSED" || fail forecast-refuses-without-history
 "$BRAIN" status --sprint 2 --json | grep -q '"v":2' || fail json-envelope
