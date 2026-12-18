@@ -349,7 +349,7 @@ test('injection text in a spec or a ticket stays data: printed inside fences, ne
 
 test('explain describes the spec commands; the registry marks their write classes', async () => {
   const w = await flatWorld();
-  assert.match(await text(w, ['explain', 'spec', 'accept']), /REQ TICKET\|PROJECT-REQUIREMENT \[--partial\]/);
+  assert.match(await text(w, ['explain', 'spec', 'accept']), /REQ TARGET \[TARGET...\] \[--partial\]/);
   assert.match(await text(w, ['explain', 'spec', 'propose']), /writes: file/);
   assert.match(await text(w, ['explain', 'spec', 'gaps']), /writes: none/);
   assert.match(await text(w, ['explain', 'spec', 'ingest']), /writes: text/);
@@ -560,3 +560,110 @@ test('the bridge on the structured English document, and the decision file stays
 });
 
 void FIX;
+
+// ---- evidence: full texts for the judge, several targets with quotes, latest decision wins ----
+const decisionRows = (w: World): Array<Record<string, any>> => { const f = path.join(w.dir, 'spec', 'decisions.jsonl'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, any>) : []; };
+
+test('propose --json carries the full statement and candidate texts, ticket titles and every reaching ticket; --full prints them uncut', async () => {
+  const { w, p } = await bridgeWorld();
+  const r3 = idOf(w, /programar los mantenimientos preventivos/);
+  const j = await json(w, ['spec', 'propose', '--req', r3]);
+  const st = (j.data.statements as Array<Record<string, any>>).find((s) => s.id === r3);
+  assert.match(String(st?.text), /programar los mantenimientos preventivos/);
+  assert.equal(typeof st?.module_title, 'string');
+  const rows = j.data.proposals as Array<Record<string, any>>, bridge = rows.find((r) => r.kind === 'requirement' && r.ticket === p.get('P3'));
+  assert.match(String(bridge?.text), /^Los mantenimientos preventivos de cada vehículo se programan según el kilometraje recorrido o el tiempo de uso\.$/);
+  assert.deepEqual(((bridge?.tickets ?? []) as Array<{ key: string; title: string }>).map((t) => t.key), ['FL-2', 'FL-9']);
+  assert.match(String(bridge?.tickets?.[0]?.title), /^Programar mantenimientos preventivos/);
+  const tk = rows.find((r) => r.kind === undefined && r.ticket === 'FL-2');
+  assert.match(String(tk?.title), /^Programar mantenimientos preventivos/);
+  assert.ok(String(tk?.text).length >= String(tk?.title).length);
+  const human = await text(w, ['spec', 'propose', '--req', r3]);
+  assert.match(human, /reaches: FL-2 FL-9\n/);
+  const full = await text(w, ['spec', 'propose', '--req', r3, '--full']);
+  assert.match(full, /reaches: FL-2 \(Programar mantenimientos preventivos[^)]*\); FL-9 \(/);
+});
+
+test('propose lists 15 project requirements per statement for the judge, 5 in the human list unless --full or --top', async () => {
+  const w = await flatWorld();
+  const rows = Array.from({ length: 18 }, (_, i) => ({ ref: `Q${i}`, text: `Asignar rutas a los vehículos de la flota y modificarlas durante la jornada, variante ${i}.`, tickets: [] as string[] }));
+  await addProjectRequirements(w, rows);
+  await text(w, ['spec', 'ingest']);
+  const id = idOf(w, /asignar rutas a los vehículos/);
+  const j = await json(w, ['spec', 'propose', '--req', id]);
+  assert.equal((j.data.proposals as Array<{ kind?: string }>).filter((r) => r.kind === 'requirement').length, 15);
+  const count = (s: string): number => (s.match(/^ {2}\d+ requirement /gm) ?? []).length;
+  const human = await text(w, ['spec', 'propose', '--req', id]);
+  assert.equal(count(human), 5);
+  assert.match(human, /10 more project-requirement candidate\(s\) are not listed \(the first 5 per statement are\): --full lists all of them uncut/);
+  assert.equal(count(await text(w, ['spec', 'propose', '--req', id, '--full'])), 15);
+  assert.equal(count(await text(w, ['spec', 'propose', '--req', id, '--top', '7'])), 7);
+  assert.equal((await json(w, ['spec', 'propose', '--req', id, '--top', '3'])).data.proposals.filter((r: { kind?: string }) => r.kind === 'requirement').length, 3);
+});
+
+test('accept takes several targets with a verified quote each, and stores quote, fingerprint and confidence', async () => {
+  const { w, p } = await bridgeWorld();
+  const r = idOf(w, /programar los mantenimientos preventivos/), p3 = String(p.get('P3')), p4 = String(p.get('P4'));
+  const out = await text(w, ['spec', 'accept', r, p3, p4, '--partial', '--quote', `${p3}=se programan según el  kilometraje`, '--quote', `${p4}=emite el comprobante`, '--confidence', 'high', '--why', 'two facets']);
+  assert.match(out, new RegExp(`accepted ${r} <- project requirement ${p3} .*\\(partial\\)`));
+  assert.match(out, new RegExp(`accepted ${r} <- project requirement ${p4} .*\\(partial\\)`));
+  const rows = decisionRows(w).filter((d) => d.req === r);
+  assert.equal(rows.length, 2);
+  const row3 = rows.find((d) => d.ticket === p3) as Record<string, any>;
+  assert.deepEqual({ quote: row3.quote, confidence: row3.confidence, covers: row3.covers, kind: row3.kind }, { quote: 'se programan según el kilometraje', confidence: 'high', covers: 'partial', kind: 'requirement' });
+  assert.match(row3.tfp, /^[0-9a-f]{16}$/);
+  // a ticket target: the quote is checked against its text and its fingerprint is stored; one target may leave the TARGET= out
+  const r2 = idOf(w, /asignar rutas a los vehículos/);
+  await text(w, ['spec', 'accept', r2, 'FL-1', '--quote', 'Asignar rutas a vehículos']);
+  const t = decisionRows(w).find((d) => d.req === r2 && d.ticket === 'FL-1') as Record<string, any>;
+  assert.deepEqual({ quote: t.quote, confidence: t.confidence }, { quote: 'Asignar rutas a vehículos', confidence: 'medium' });
+  assert.match(t.tfp, /^[0-9a-f]{16}$/);
+  assert.equal(t.kind, undefined);
+});
+
+test('accept: a quote that is not an exact excerpt exits 2, names the target, never echoes the quote, and writes nothing', async () => {
+  const { w, p } = await bridgeWorld();
+  const r = idOf(w, /programar los mantenimientos preventivos/), p3 = String(p.get('P3')), p4 = String(p.get('P4')), before = tree(w.dir);
+  const secret = 'texto inventado que no esta';
+  const msg = await text(w, ['spec', 'accept', r, p3, p4, '--quote', `${p3}=se programan según`, '--quote', `${p4}=${secret}`], 2);
+  assert.match(msg, new RegExp(`--quote for ${p4}: not an exact excerpt of its current text \\(checked after NFC and white-space collapse\\); nothing was written`));
+  assert.equal(msg.includes(secret), false);
+  assert.equal(tree(w.dir), before, 'the first, valid target is not written either');
+  assert.equal(decisionRows(w).length, 0);
+  for (const bad of [`${p3}=Se Programan`, `${p3}=`, `${p3}=se programan, segun`]) await text(w, ['spec', 'accept', r, p3, '--quote', bad], 2);
+  assert.match(await text(w, ['spec', 'accept', r, p3, p4, '--quote', 'no target prefix'], 2), /--quote needs TARGET=TEXT/);
+  assert.match(await text(w, ['spec', 'accept', r, p3, '--quote', `${p3}=se programan`, '--quote', `${p3}=el kilometraje`], 2), /one quote per target/);
+  await text(w, ['spec', 'accept', r, 'FL-2', '--quote', 'Programar mantenimientos preventivos']);
+  assert.equal(decisionRows(w).length, 1);
+});
+
+test('accept --confidence low is refused for a full acceptance and for --complete, allowed with --partial; a bad value is a usage error', async () => {
+  const { w, p } = await bridgeWorld();
+  const r = idOf(w, /programar los mantenimientos preventivos/), p3 = String(p.get('P3')), before = tree(w.dir);
+  assert.match(await text(w, ['spec', 'accept', r, p3, '--confidence', 'low'], 2), /low-confidence judgment cannot be recorded as a full acceptance: record the part it supports with --partial, or spec reject it; nothing was written/);
+  assert.match(await text(w, ['spec', 'accept', r, '--complete', '--confidence', 'low'], 2), /cannot be recorded as a full acceptance/);
+  assert.match(await text(w, ['spec', 'accept', r, p3, '--confidence', 'sure'], 2), /--confidence: low, medium or high/);
+  assert.equal(tree(w.dir), before);
+  await text(w, ['spec', 'accept', r, p3, '--partial', '--confidence', 'low']);
+  assert.equal(decisionRows(w)[0]?.confidence, 'low');
+  const rows = (await json(w, ['status', '--spec'])).data.totals;
+  assert.equal(rows.covered, 0, 'a low-confidence partial is not covered');
+});
+
+test('the latest decision wins: accepting again, or rejecting, replaces the earlier row; a file with duplicates reads as the last one', async () => {
+  const { w, p } = await bridgeWorld();
+  const r = idOf(w, /programar los mantenimientos preventivos/), p3 = String(p.get('P3'));
+  await text(w, ['spec', 'accept', r, p3, '--partial', '--why', 'first']);
+  await text(w, ['spec', 'accept', r, p3, '--why', 'second']);
+  assert.deepEqual(decisionRows(w).map((d) => `${d.covers}:${d.why}`), ['full:second']);
+  await text(w, ['spec', 'reject', r, p3, '--why', 'third']);
+  assert.deepEqual(decisionRows(w).map((d) => `${d.decision}:${d.why}`), ['rejected:third']);
+  await text(w, ['spec', 'accept', r, p3, '--why', 'fourth']);
+  assert.deepEqual(decisionRows(w).map((d) => `${d.decision}:${d.why}`), ['accepted:fourth']);
+  // rows of an earlier version: duplicates, no migration; the last wins and a rewrite leaves one row
+  const f = path.join(w.dir, 'spec', 'decisions.jsonl'), only = decisionRows(w)[0] as Record<string, any>;
+  fs.writeFileSync(f, `${[{ ...only, covers: 'partial', at: '2020-01-01', why: 'old' }, only, { ...only, decision: 'rejected', covers: '', at: '2020-02-01', why: 'older still' }].map((d) => JSON.stringify(d)).join('\n')}\n`);
+  assert.match(await text(w, ['status', '--spec']), /covered 1/);
+  await text(w, ['spec', 'waive', idOf(w, /asignar rutas a los vehículos/), '--why', 'not ours']);
+  assert.deepEqual(decisionRows(w).map((d) => d.why).sort(), ['fourth', 'not ours']);
+});

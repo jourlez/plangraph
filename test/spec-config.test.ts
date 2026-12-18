@@ -76,11 +76,16 @@ test('lexicons.extra, stages and link settings', () => {
     link: { top_k: 3, min_score: 0.2, bands: { high: 0.6, medium: 0.3 }, synonyms: [['cobro', 'billing'], ['solo'], 'x'], module_match: false } } });
   assert.deepEqual(Object.keys(c.extraLex), ['fr']);
   assert.deepEqual(c.stages, [{ id: 'I', doc: null, deadline: '2027-01-31' }, { id: 'II', doc: 'main', deadline: '2027-06-30' }]);
-  assert.deepEqual(c.link, { topK: 3, minScore: 0.2, high: 0.6, medium: 0.3, synonyms: [['cobro', 'billing']], moduleMatch: false, bridge: true, prior: true, history: true });
+  assert.deepEqual(c.link, { topK: 3, bridgeK: 15, minScore: 0.2, bridgeMin: 0.08, high: 0.6, medium: 0.3, synonyms: [['cobro', 'billing']], moduleMatch: false, bridge: true, prior: true, history: true });
   for (const want of ['BAD_CONFIG spec.lexicons.extra', 'BAD_CONFIG spec.stages[2]', 'BAD_CONFIG spec.stages[3]', 'BAD_CONFIG spec.stages[4]', 'BAD_CONFIG spec.stages[5]', 'BAD_CONFIG spec.stages[6]', 'BAD_CONFIG spec.link.synonyms']) assert.ok(c.problems.includes(want), want);
   const bad = specConfig({ spec: { stages: 'x', link: { top_k: 99, min_score: 5, bands: { high: 0.2, medium: 0.4 }, synonyms: 'x' } } });
   for (const want of ['BAD_CONFIG spec.stages', 'BAD_CONFIG spec.link.top_k', 'BAD_CONFIG spec.link.min_score', 'BAD_CONFIG spec.link.bands', 'BAD_CONFIG spec.link.synonyms']) assert.ok(bad.problems.includes(want), want);
   assert.equal(bad.link.high, 0.45);
+  const wide = specConfig({ spec: { link: { bridge_top_k: 12, bridge_min_score: 0.04 } } });
+  assert.deepEqual([wide.link.bridgeK, wide.link.bridgeMin, wide.problems], [12, 0.04, []]);
+  const badBridge = specConfig({ spec: { link: { bridge_top_k: 99, bridge_min_score: 0.5 } } });
+  for (const want of ['BAD_CONFIG spec.link.bridge_top_k', 'BAD_CONFIG spec.link.bridge_min_score']) assert.ok(badBridge.problems.includes(want), want);
+  assert.deepEqual([badBridge.link.bridgeK, badBridge.link.bridgeMin], [15, 0.15], 'a bridge floor above the ticket floor is lowered to it');
   const inverted = specConfig({ spec: { link: { min_score: 0.3 } } });
   assert.ok(inverted.problems.includes('BAD_CONFIG spec.link.bands'), 'min_score above the medium band');
   assert.equal(specConfig({ spec: { link: { bands: { high: 'x' } } } }).problems[0], 'BAD_CONFIG spec.link.bands.high');

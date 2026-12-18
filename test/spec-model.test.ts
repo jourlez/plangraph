@@ -11,9 +11,10 @@ import { propose, tokenize } from '../lib/spec/propose.ts';
 import type { PropReq, PropTicket } from '../lib/spec/propose.ts';
 import { draftProfile } from '../lib/spec/draft.ts';
 import { specConfig } from '../lib/spec/config.ts';
-import { lexiconFor, shippedLexicon } from '../lib/spec/lexicon.ts';
+import { buildLexicon, lexiconFor, shippedLexicon, stemWord } from '../lib/spec/lexicon.ts';
+import { quotes } from '../lib/spec/text.ts';
 import type { Lexicon } from '../lib/spec/lexicon.ts';
-import { addDecision, mergeSpecModules, readProposals, readSpecDecisions, readSpecModules, writeProposals, writeSpecDecisions, writeSpecModules } from '../lib/spec/store.ts';
+import { addDecision, latestDecisions, mergeSpecModules, readProposals, readSpecDecisions, readSpecModules, writeProposals, writeSpecDecisions, writeSpecModules } from '../lib/spec/store.ts';
 import type { SpecDecision, SpecModule } from '../lib/spec/store.ts';
 import { FIX, fixTickets, FLAT_PROFILE, STRUCT_PROFILE } from './helpers/spec-world.ts';
 
@@ -135,7 +136,7 @@ const run = (reqs: PropReq[], tickets: PropTicket[], over: Record<string, unknow
 test('tokenize: folded, stemmed, stop words and short words dropped, pairs added, synonym groups replace words', () => {
   const lex = shippedLexicon('es');
   const t = tokenize('Los vehículos deberán asignarse a rutas; ruta 7', lex, new Map([['rutas', '~g0'], ['ruta', '~g0']]));
-  assert.deepEqual([...t.terms.keys()].sort(), ['7', '~g0', '~g0_7', 'asignars', 'asignars_~g0', 'deberan', 'deberan_asignars', 'vehicul', 'vehicul_deberan', '~g0_~g0'].sort());
+  assert.deepEqual([...t.terms.keys()].sort(), ['7', '~g0', '~g0_7', 'asign', 'asign_~g0', 'deberan', 'deberan_asign', 'vehicul', 'vehicul_deberan', '~g0_~g0'].sort());
   assert.deepEqual([...t.groups], ['~g0']);
   assert.deepEqual([...tokenize('a b', null, new Map()).terms.keys()], []);
   assert.deepEqual([...tokenize('xx yy', null, new Map()).terms.keys()].sort(), ['xx', 'xx_yy', 'yy']);
@@ -298,7 +299,29 @@ test('mergeSpecModules keeps an owner-set code module and other documents; addDe
   const merged = mergeSpecModules(old, 'd', [{ id: 'smod:d.a', doc: 'd', title: 'A2', level: 1, parent: '', stage: 'I', line: 3 }, { id: 'smod:d.new', doc: 'd', title: 'N', level: 1, parent: '', stage: '', line: 9 }]);
   assert.deepEqual(merged.map((m) => `${m.id}:${m.code_module ?? ''}:${m.title}`), ['smod:d.a:mod:x:A2', 'smod:d.new::N', 'smod:o.a::O']);
   const d1 = dec({ req: 'R', ticket: 'T', decision: 'accepted', why: 'a' });
-  assert.deepEqual(addDecision([d1, dec({ req: 'R', ticket: 'T', decision: 'rejected', covers: '' })], { ...d1, why: 'b' }).map((d) => `${d.decision}:${d.why}`), ['rejected:', 'accepted:b']);
+  assert.deepEqual(addDecision([d1, dec({ req: 'R', ticket: 'T', decision: 'rejected', covers: '' })], { ...d1, why: 'b' }).map((d) => `${d.decision}:${d.why}`), ['accepted:b']);
+  assert.deepEqual(addDecision([dec({ req: 'R', ticket: '', decision: 'waived', covers: '' })], dec({ req: 'R', ticket: '', decision: 'accepted', covers: 'full' })).map((d) => d.decision), ['waived', 'accepted'], 'a waiver and a complete mark have no target: both stay');
+});
+test('latestDecisions keeps the later row of a statement and target, so a file with duplicates reads as one decision', () => {
+  const rows = [dec({ req: 'R', ticket: 'T', decision: 'accepted', at: '2026-01-01', why: 'old' }), dec({ req: 'R', ticket: 'T', decision: 'rejected', covers: '', at: '2026-02-01', why: 'new' }), dec({ req: 'R', ticket: 'T', kind: 'requirement', decision: 'accepted', why: 'bridge' }), dec({ req: 'R', ticket: 'T', decision: 'accepted', at: '2026-01-01', why: 'same day, later' })];
+  assert.deepEqual(latestDecisions(rows).map((d) => d.why), ['new', 'bridge']);
+});
+test('stemWord strips up to the lexicon\'s passes and nothing for an unknown language', () => {
+  const es = shippedLexicon('es'), en = shippedLexicon('en');
+  assert.equal(stemWord('modificaciones', es), stemWord('modificar', es));
+  assert.equal(stemWord('asignarse', es), stemWord('asignar', es));
+  assert.equal(stemWord('modificaciones', null), 'modificaciones');
+  assert.equal(buildLexicon('xx', { suffixes: ['ing', 'ed'], stem_passes: 9 }).stemPasses, 3);
+  assert.equal(buildLexicon('xx', { suffixes: ['ing'] }).stemPasses, 1);
+  assert.equal(stemWord('rendering', buildLexicon('xx', { suffixes: ['ing', 'er'] })), 'render');
+  assert.ok(en !== null);
+});
+test('quotes: an exact excerpt after NFC and white-space collapse, nothing looser', () => {
+  assert.equal(quotes('Los estados  del año\nse muestran', 'estados del año se'), true);
+  assert.equal(quotes('Año', 'An\u0303o'), true, 'a decomposed accent is the composed one');
+  assert.equal(quotes('Los estados', 'los estados'), false, 'case counts');
+  assert.equal(quotes('Los estados', 'estado.'), false);
+  assert.equal(quotes('Los estados', '   '), false);
 });
 test('the fields of a requirement are checked by the schema and by the node check', async () => {
   const { validators } = await import('../lib/schema.ts');

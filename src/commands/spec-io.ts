@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { oneLine } from '../../lib/sanitize.ts';
-import { readCapped } from '../../lib/jsonl.ts';
+import { parseJsonl, presentDataFile, readCapped, readDataCapped } from '../../lib/jsonl.ts';
 import { readHistory } from '../../lib/history/shards.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { readNodeKind, updateNodes } from '../../lib/ingest/write.ts';
@@ -27,7 +27,7 @@ import { propose } from '../../lib/spec/propose.ts';
 import type { PropReq, PropTicket } from '../../lib/spec/propose.ts';
 import { addDecision, mergeSpecModules, readProposals, readSpecDecisions, readSpecModules, writeProposals, writeSpecDecisions, writeSpecModules } from '../../lib/spec/store.ts';
 import type { Proposal, SpecDecision, SpecModule } from '../../lib/spec/store.ts';
-import { norm, sha } from '../../lib/spec/text.ts';
+import { norm, quoteForm, quotes, sha } from '../../lib/spec/text.ts';
 import { specSourced } from '../../lib/spec/source.ts';
 import { endDateOf } from './sprint-word.ts';
 import { isClosed } from '../../lib/frozen.ts';
@@ -37,10 +37,12 @@ import type { Ctx, Args } from '../context.ts';
 import type { Node } from '../../lib/store2/pg.ts';
 
 type Row = Record<string, unknown>;
-const MAX_DOC_BYTES = 8 * 1024 * 1024, SHOWN = 40, MAX_SHOWN = 500;
+const MAX_DOC_BYTES = 8 * 1024 * 1024, SHOWN = 40, MAX_SHOWN = 500, FULL_CAP = 20000;
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const CONF = ['low', 'medium', 'high'];
+/** A text for the JSON output: as it is (a quote is checked against it), cut at a size no statement or ticket reaches. */
+const capText = (s: string): string => (s.length > FULL_CAP ? s.slice(0, FULL_CAP) : s);
 
 /** A file inside the repository, read capped: `arg` is resolved from `base`; anything that is not a regular file under the root is a usage error. */
 function readInside(ctx: Ctx, base: string, arg: string): { rel: string; text: string } {
@@ -67,7 +69,7 @@ interface State {
   /** the project's own requirements (not read from a spec document, not dropped, not gone): the bridge between a tender statement and the tickets */
   project: Map<string, ProjectReq>;
 }
-interface ProjectReq { id: string; text: string; fp: string; tickets: string[] }
+interface ProjectReq { id: string; text: string; fp: string; tickets: string[]; /** the document the project wrote it in (the part of its `source` before the `#`): the pool it belongs to */ pool: string }
 function loadState(ctx: Ctx): State {
   needBrain(ctx);
   const cfg = specConfig(ctx.config());
@@ -79,7 +81,7 @@ function loadState(ctx: Ctx): State {
   const linkRows = (store.readKind('link', { defaults: false }) as Row[]).filter((l) => l.rel === 'satisfies' && l.from_type === 'ticket' && l.to_type === 'requirement');
   const links = linkRows.map((l): CovLink => ({ from: str(l.from), to: str(l.to), attrs: l.attrs !== null && typeof l.attrs === 'object' && !Array.isArray(l.attrs) ? l.attrs as Row : {} }));
   const project = new Map<string, ProjectReq>();
-  for (const n of readNodeKind(ctx, 'requirement')) if (!specSourced(n) && !(typeof n.doc === 'string' && n.doc !== '') && n.status !== 'dropped' && n.gone !== true && n.scope !== 'cross-cutting' && str(n.text) !== '') project.set(n.id, { id: n.id, text: str(n.text), fp: sha(norm(str(n.text)), 16), tickets: [] });
+  for (const n of readNodeKind(ctx, 'requirement')) if (!specSourced(n) && !(typeof n.doc === 'string' && n.doc !== '') && n.status !== 'dropped' && n.gone !== true && n.scope !== 'cross-cutting' && str(n.text) !== '') project.set(n.id, { id: n.id, text: str(n.text), fp: sha(norm(str(n.text)), 16), tickets: [], pool: str(n.source).split('#')[0] as string });
   for (const l of linkRows) { const p = project.get(str(l.to)); if (p !== undefined && !p.tickets.includes(str(l.from))) p.tickets.push(str(l.from)); }
   for (const p of project.values()) p.tickets.sort();
   return { cfg, store, nodes, reqs, replaced, linkRows, links, decisions: readSpecDecisions(ctx.dir), modules: readSpecModules(ctx.dir), tickets: store.readKind('ticket', { defaults: false }) as Row[], project };
@@ -234,7 +236,19 @@ function historyText(ctx: Ctx, xrefs: readonly Row[]): Map<string, string> {
   }
   return out;
 }
-interface PropOpts { module?: string; req?: string; top?: number; min?: string; limit?: number }
+/** The plan's task tickets as the proposer reads them (and as a quote is checked): one text per ticket made of its summary, its epic's name, its description, labels and the tracker words of the history tier. */
+function ticketView(ctx: Ctx, st: State): { epicName: Map<string, string>; tickets: PropTicket[] } {
+  const tasks = taskTickets(st.tickets), epicName = new Map<string, string>();
+  for (const e of st.store.readKind('epic', { defaults: false }) as Row[]) epicName.set(str(e.id), str(e.name));
+  for (const t of st.tickets) epicName.set(str(t.key), epicName.get(str(t.key)) ?? str(t.summary));
+  const codeOf = new Map<string, string>();
+  const ml = path.join(ctx.dir, 'cache', 'module-links.jsonl');
+  if (presentDataFile(ml)) for (const r of parseJsonl(readDataCapped(ml, 16 * 1024 * 1024), 'module-links.jsonl')) if (typeof r.key === 'string' && typeof r.module === 'string' && r.module !== '' && r.conf !== 'unknown') codeOf.set(r.key, r.module);
+  const extra = st.cfg.link.history ? historyText(ctx, st.store.readKind('xref', { defaults: false }) as Row[]) : new Map<string, string>(); // the tracker's own words, when the history tier holds them
+  const tickets: PropTicket[] = tasks.map((t) => ({ key: str(t.key), epic: str(t.epic), codeModule: codeOf.get(str(t.key)) ?? '', text: [str(t.summary), epicName.get(str(t.epic)) ?? '', str(t.description), str(t.text), Array.isArray(t.labels) ? t.labels.filter((x) => typeof x === 'string').join(' ') : '', extra.get(str(t.key)) ?? ''].filter(Boolean).join(' ') }));
+  return { epicName, tickets };
+}
+interface PropOpts { module?: string; req?: string; top?: number; min?: string; limit?: number; full?: boolean }
 export async function specPropose(ctx: Ctx, args: Args<PropOpts>): Promise<number> {
   const st = loadState(ctx), v = args.values;
   if (v.min !== undefined && !CONF.includes(v.min)) throw usage('--min: low, medium or high');
@@ -245,14 +259,7 @@ export async function specPropose(ctx: Ctx, args: Args<PropOpts>): Promise<numbe
   const targets = rows.filter((r) => (only === null ? r.state === 'uncovered' || r.state === 'pending' || r.state === 'partial' : r.id === only) && (mod === null || r.module === mod.id));
   const cfgDoc = new Map(st.cfg.documents.map((d) => [d.id, d.lang] as const)), nodeOf = new Map(st.nodes.map((n) => [n.id, n] as const));
   const reqs: PropReq[] = targets.map((r) => { const n = nodeOf.get(r.id) as Node; return { id: r.id, text: r.text, ...(typeof n.lead === 'string' ? { lead: n.lead } : {}), module: r.module, moduleTitle: modOf.get(r.module)?.title ?? '', fp: (byId.get(r.id) as CovReq).fp, lang: cfgDoc.get(str(n.doc)) ?? 'en' }; });
-  const tasks = taskTickets(st.tickets), epicName = new Map<string, string>();
-  for (const e of st.store.readKind('epic', { defaults: false }) as Row[]) epicName.set(str(e.id), str(e.name));
-  for (const t of st.tickets) epicName.set(str(t.key), epicName.get(str(t.key)) ?? str(t.summary));
-  const codeOf = new Map<string, string>();
-  const ml = path.join(ctx.dir, 'cache', 'module-links.jsonl');
-  if (fs.existsSync(ml)) { const { parseJsonl, presentDataFile, readDataCapped } = await import('../../lib/jsonl.ts'); if (presentDataFile(ml)) for (const r of parseJsonl(readDataCapped(ml, 16 * 1024 * 1024), 'module-links.jsonl')) if (typeof r.key === 'string' && typeof r.module === 'string' && r.module !== '' && r.conf !== 'unknown') codeOf.set(r.key, r.module); }
-  const extra = st.cfg.link.history ? historyText(ctx, st.store.readKind('xref', { defaults: false }) as Row[]) : new Map<string, string>(); // the tracker's own words, when the history tier holds them
-  const tickets: PropTicket[] = tasks.map((t) => ({ key: str(t.key), epic: str(t.epic), codeModule: codeOf.get(str(t.key)) ?? '', text: [str(t.summary), epicName.get(str(t.epic)) ?? '', str(t.description), str(t.text), Array.isArray(t.labels) ? t.labels.filter((x) => typeof x === 'string').join(' ') : '', extra.get(str(t.key)) ?? ''].filter(Boolean).join(' ') }));
+  const { epicName, tickets } = ticketView(ctx, st);
   const excluded = new Set<string>(), neighbor = new Map<string, Set<string>>();
   for (const d of st.decisions) if (d.decision === 'rejected' || (d.decision === 'accepted' && d.kind === 'requirement')) excluded.add(`${d.req}\u0000${d.ticket}`);
   const epicOfTicket = new Map(st.tickets.map((t) => [str(t.key), str(t.epic)] as const));
@@ -266,30 +273,41 @@ export async function specPropose(ctx: Ctx, args: Args<PropOpts>): Promise<numbe
     const eps = p.tickets.map((k) => epicOfTicket.get(k) ?? '').filter(Boolean), tally = new Map<string, number>();
     for (const e of eps) tally.set(e, (tally.get(e) ?? 0) + 1);
     const epic = [...tally].sort((x, y) => y[1] - x[1] || cmp(x[0], y[0]))[0]?.[0] ?? '';
-    return { key: p.id, epic, codeModule: '', text: [p.text, ...new Set(p.tickets.map(epicLabel).filter(Boolean))].join(' ') };
+    return { key: p.id, epic: p.pool !== '' ? p.pool : epic, codeModule: '', text: [p.text, ...new Set(p.tickets.map(epicLabel).filter(Boolean))].join(' ') };
   });
-  const outTargets = bridge.length === 0 ? [] : propose({ reqs, tickets: bridge, lexicons: lex, cfg, excluded, codeModules: new Map(), neighborEpics: new Map() }).map((p): Proposal => ({ ...p, kind: 'requirement' }));
+  const bcfg = { ...cfg, topK: v.top ?? cfg.bridgeK, minScore: cfg.bridgeMin };
+  const outTargets = bridge.length === 0 ? [] : propose({ reqs, tickets: bridge, lexicons: lex, cfg: bcfg, excluded, codeModules: new Map(), neighborEpics: new Map() }).map((p): Proposal => ({ ...p, kind: 'requirement' }));
   const out = [...outTickets, ...outTargets].sort((a, b2) => cmp(a.req, b2.req) || (a.kind === undefined ? 0 : 1) - (b2.kind === undefined ? 0 : 1) || a.rank - b2.rank);
   const picked = new Set(reqs.map((r) => r.id));
   writeProposals(ctx.dir, [...readProposals(ctx.dir).filter((p) => !picked.has(p.req)), ...out]);
   const shown = out.filter((p) => v.min === undefined || (CONF.indexOf(p.conf) >= CONF.indexOf(v.min))), withCand = new Set(out.map((p) => p.req));
   const count = (rows: readonly Proposal[], c: string): number => new Set(rows.filter((p) => p.conf === c).map((p) => p.req)).size;
   const bands = (rows: readonly Proposal[]): string => `${new Set(rows.map((p) => p.req)).size} requirement(s): high ${count(rows, 'high')}, medium ${count(rows, 'medium')}, low ${count(rows, 'low')}`;
-  ctx.io.out(`proposed for ${withCand.size} of ${reqs.length} requirement(s) (${reqs.length - withCand.size} with no candidate); best band per requirement: against tickets ${bands(outTickets)}; against project requirements ${bands(outTargets)}; ambiguous ${out.filter((p) => p.ambiguous === true).length}; nothing is confirmed: spec accept REQ TICKET|PROJECT-REQUIREMENT [--partial] records a decision, spec reject REQ TARGET remembers a no`);
-  const tk = new Map(tickets.map((t) => [t.key, t] as const)), lines: string[] = [], max = limitOf(v.limit);
-  let nreq = 0, last = '';
+  ctx.io.out(`proposed for ${withCand.size} of ${reqs.length} requirement(s) (${reqs.length - withCand.size} with no candidate); best band per requirement: against tickets ${bands(outTickets)}; against project requirements ${bands(outTargets)}; ambiguous ${out.filter((p) => p.ambiguous === true).length}; nothing is confirmed: spec accept REQ TICKET|PROJECT-REQUIREMENT [PROJECT-REQUIREMENT...] [--partial] [--quote TARGET=TEXT] records a decision, spec reject REQ TARGET remembers a no`);
+  const tk = new Map(tickets.map((t) => [t.key, t] as const)), title = new Map(st.tickets.map((t) => [str(t.key), str(t.summary)] as const)), lines: string[] = [], max = limitOf(v.limit);
+  // the human list is compact: a few project-requirement candidates per statement, texts cut; --full (or an explicit --top) lists them all, uncut. --json always carries everything.
+  const full = v.full === true, cut = (n: number): number => (full ? FULL_CAP : n), perReq = full || v.top !== undefined ? Number.POSITIVE_INFINITY : cfg.topK;
+  let nreq = 0, last = '', seen = 0, hidden = 0;
   for (const p of shown) {
-    if (p.req !== last) { if (++nreq > max) break; last = p.req; const r = byId.get(p.req) as CovReq; lines.push(`${p.req} line ${r.line} [${oneLine(modOf.get(r.module)?.title ?? '(unplaced)', 60)}] ${r.strength}: ${oneLine(r.text, 200)}`); }
+    if (p.req !== last) { if (++nreq > max) break; last = p.req; seen = 0; const r = byId.get(p.req) as CovReq; lines.push(`${p.req} line ${r.line} [${oneLine(modOf.get(r.module)?.title ?? '(unplaced)', 60)}] ${r.strength}: ${oneLine(r.text, cut(200))}`); }
     if (p.kind === 'requirement') {
+      if (++seen > perReq) { hidden++; continue; }
       const t = st.project.get(p.ticket) as ProjectReq;
-      lines.push(`  ${p.rank} requirement ${oneLine(p.ticket, 40)} ${p.score.toFixed(2)} ${p.conf}${p.ambiguous ? ' ambiguous' : ''} (${p.signals.join('+')}): ${oneLine(t.text, 160)}`);
-      lines.push(`      reaches: ${t.tickets.length ? `${t.tickets.slice(0, 6).map((k) => oneLine(k, 40)).join(' ')}${t.tickets.length > 6 ? ` ... ${t.tickets.length} tickets` : ''}` : 'no ticket yet'}`);
-    } else lines.push(`  ${p.rank} ${oneLine(p.ticket, 60)} ${p.score.toFixed(2)} ${p.conf}${p.ambiguous ? ' ambiguous' : ''} (${p.signals.join('+')}): ${oneLine((tk.get(p.ticket)?.text ?? '').slice(0, 160), 160)}`);
+      lines.push(`  ${p.rank} requirement ${oneLine(p.ticket, 40)} ${p.score.toFixed(2)} ${p.conf}${p.ambiguous ? ' ambiguous' : ''} (${p.signals.join('+')}): ${oneLine(t.text, cut(160))}`);
+      const shownKeys = full ? t.tickets : t.tickets.slice(0, 6);
+      lines.push(`      reaches: ${t.tickets.length ? `${shownKeys.map((k) => (full ? `${oneLine(k, 40)} (${oneLine(title.get(k) ?? '', 120)})` : oneLine(k, 40))).join(full ? '; ' : ' ')}${shownKeys.length < t.tickets.length ? ` ... ${t.tickets.length} tickets` : ''}` : 'no ticket yet'}`);
+    } else lines.push(`  ${p.rank} ${oneLine(p.ticket, 60)} ${p.score.toFixed(2)} ${p.conf}${p.ambiguous ? ' ambiguous' : ''} (${p.signals.join('+')}): ${oneLine(full ? (tk.get(p.ticket)?.text ?? '') : (tk.get(p.ticket)?.text ?? '').slice(0, 160), cut(160))}`);
   }
   say(ctx, 'spec-proposals', lines);
   const rest = new Set(shown.map((p) => p.req)).size - max;
   if (rest > 0) ctx.io.out(`omitted ${rest} requirement(s): --limit N (up to ${MAX_SHOWN}) or --module M narrows`);
-  ctx.io.data?.({ proposals: shown.map((p) => ({ ...p })), requirements: reqs.length }, { next: ['plangraph spec accept REQ TICKET'] });
+  if (hidden > 0) ctx.io.out(`${hidden} more project-requirement candidate(s) are not listed (the first ${cfg.topK} per statement are): --full lists all of them uncut, --top K sets how many, --json carries them with their full texts`);
+  const proposals = shown.map((p) => {
+    if (p.kind === 'requirement') { const t = st.project.get(p.ticket) as ProjectReq; return { ...p, text: capText(t.text), pool: t.pool, tickets: t.tickets.map((k) => ({ key: k, title: title.get(k) ?? '' })) }; }
+    return { ...p, title: title.get(p.ticket) ?? '', text: capText(tk.get(p.ticket)?.text ?? '') };
+  });
+  const statements = reqs.map((r) => { const c = byId.get(r.id) as CovReq; return { id: r.id, line: c.line, module: r.module, module_title: r.moduleTitle, strength: c.strength, text: capText(r.text), ...(r.lead !== undefined ? { lead: capText(r.lead) } : {}) }; });
+  ctx.io.data?.({ proposals, requirements: reqs.length, statements }, { next: ['plangraph spec accept REQ TARGET [TARGET...] --quote TARGET=TEXT'] });
   return 0;
 }
 
@@ -300,12 +318,13 @@ function writeLinks(ctx: Ctx, st: State, change: (all: LinkRow[]) => LinkRow[]):
   const old = st.store.readKind('link', { defaults: false }) as LinkRow[];
   st.store.writeDelta('link', old, change(old), { validate: true });
 }
-interface AcceptOpts { partial?: boolean; complete?: boolean; 'suspect-ok'?: boolean; 'from-proposals'?: boolean; min?: string; module?: string; apply?: boolean; why?: string; by?: string }
+interface AcceptOpts { quote?: string[]; confidence?: string; partial?: boolean; complete?: boolean; 'suspect-ok'?: boolean; 'from-proposals'?: boolean; min?: string; module?: string; apply?: boolean; why?: string; by?: string }
 const note = (v: unknown): string => oneLine(v ?? '', 200);
 export async function specAccept(ctx: Ctx, args: Args<AcceptOpts>): Promise<number> {
-  const st = loadState(ctx), v = args.values, [a0, a1] = args.positionals;
+  const st = loadState(ctx), v = args.values, [a0, ...targets] = args.positionals;
+  if (v.confidence !== undefined && !CONF.includes(v.confidence)) throw usage('--confidence: low, medium or high');
   if (v['from-proposals']) return acceptBatch(ctx, st, args);
-  if (a0 === undefined) throw usage('usage: plangraph spec accept REQ TICKET|PROJECT-REQUIREMENT [--partial] [--why TEXT] | REQ --complete | REQ --suspect-ok | --from-proposals --min high [--module M] [--apply]');
+  if (a0 === undefined) throw usage('usage: plangraph spec accept REQ TICKET|PROJECT-REQUIREMENT [TARGET...] [--partial] [--quote TARGET=TEXT] [--confidence low|medium|high] [--why TEXT] | REQ --complete | REQ --suspect-ok | --from-proposals --min high [--module M] [--apply]');
   const req = findReq(st.reqs, a0), by = actorOf(ctx, v.by), at = day(ctx);
   if (v['suspect-ok']) {
     const mine = st.linkRows.filter((l) => st.reqs.some((r) => r.id === req.id) && resolveTo(str(l.to), st) === req.id && (str(l.to) !== req.id || ((l.attrs as Row | undefined)?.fp !== undefined && (l.attrs as Row).fp !== req.fp)));
@@ -321,31 +340,56 @@ export async function specAccept(ctx: Ctx, args: Args<AcceptOpts>): Promise<numb
     return 0;
   }
   if (v.complete) {
-    writeSpecDecisions(ctx.dir, addDecision(st.decisions, { req: req.id, ticket: '', decision: 'accepted', covers: 'full', by, at, why: note(v.why) }));
+    if (v.confidence === 'low') throw usage(LOW);
+    writeSpecDecisions(ctx.dir, addDecision(st.decisions, { req: req.id, ticket: '', decision: 'accepted', covers: 'full', by, at, why: note(v.why), ...(v.confidence !== undefined ? { confidence: v.confidence as NonNullable<SpecDecision['confidence']> } : {}) }));
     ctx.io.out(`${req.id}: the linked tickets are marked complete for it (covered)`);
     return 0;
   }
-  if (a1 === undefined) throw usage('usage: plangraph spec accept REQ TICKET [--partial] [--why TEXT]');
-  const target = needTarget(st, a1);
-  recordAccepts(ctx, st, [{ req, ticket: target.id, partial: v.partial === true, ...(target.kind === 'requirement' ? { tfp: target.fp } : {}) }], note(v.why), by, at);
-  const reach = target.kind === 'requirement' ? (st.project.get(target.id)?.tickets.length ?? 0) : 0;
-  ctx.io.out(`accepted ${req.id} <- ${target.kind === 'requirement' ? `project requirement ${target.id} (reaches ${reach ? `${reach} ticket(s)` : 'no ticket yet: specified, not planned'}) ` : `${oneLine(a1, 60)} `}(${v.partial ? 'partial' : 'full'})`);
+  if (targets.length === 0) throw usage('usage: plangraph spec accept REQ TARGET [TARGET...] [--partial] [--quote TARGET=TEXT] [--why TEXT]');
+  const confidence = (v.confidence ?? 'medium') as NonNullable<SpecDecision['confidence']>;
+  if (confidence === 'low' && v.partial !== true) throw usage(LOW);
+  const picked = [...new Set(targets)].map((raw) => ({ raw, target: needTarget(st, raw) }));
+  const quoteOf = quotesByTarget(v.quote ?? [], picked.map((x) => x.raw));
+  const view = quoteOf.size > 0 ? ticketView(ctx, st) : null;
+  const items = picked.map(({ raw, target }) => {
+    const quote = quoteOf.get(raw), text = target.kind === 'requirement' ? (st.project.get(target.id) as ProjectReq).text : (view?.tickets.find((t) => t.key === target.id)?.text ?? '');
+    if (quote !== undefined && !quotes(text, quote)) throw usage(`--quote for ${oneLine(raw, 60)}: not an exact excerpt of its current text (checked after NFC and white-space collapse); nothing was written`);
+    const tfp = target.kind === 'requirement' ? target.fp : quote !== undefined ? sha(text, 16) : undefined;
+    return { req, ticket: target.id, partial: v.partial === true, bridge: target.kind === 'requirement', confidence, ...(tfp !== undefined ? { tfp } : {}), ...(quote !== undefined ? { quote: quoteForm(quote) } : {}) };
+  });
+  recordAccepts(ctx, st, items, note(v.why), by, at);
+  for (const { raw, target } of picked) {
+    const reach = target.kind === 'requirement' ? (st.project.get(target.id)?.tickets.length ?? 0) : 0;
+    ctx.io.out(`accepted ${req.id} <- ${target.kind === 'requirement' ? `project requirement ${target.id} (reaches ${reach ? `${reach} ticket(s)` : 'no ticket yet: specified, not planned'}) ` : `${oneLine(raw, 60)} `}(${v.partial ? 'partial' : 'full'})`);
+  }
   return 0;
+}
+const LOW = 'a low-confidence judgment cannot be recorded as a full acceptance: record the part it supports with --partial, or spec reject it; nothing was written';
+/** The quote of each target from `--quote TARGET=TEXT` (the target spelled as in the command; with one target the `TARGET=` may be left out). At most one quote per target. */
+function quotesByTarget(values: readonly string[], targets: readonly string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const value of values) {
+    const hit = [...targets].sort((a, b) => b.length - a.length).find((t) => value.startsWith(`${t}=`)) ?? (targets.length === 1 ? targets[0] : undefined);
+    if (hit === undefined) throw usage('--quote needs TARGET=TEXT, TARGET being one of the targets of the command as written');
+    if (out.has(hit)) throw usage(`--quote: more than one quote for ${oneLine(hit, 60)}: one quote per target`);
+    out.set(hit, value.startsWith(`${hit}=`) ? value.slice(hit.length + 1) : value);
+  }
+  return out;
 }
 const resolveTo = (id: string, st: State): string => { let cur = id; for (let i = 0; i < 10 && st.replaced.has(cur); i++) cur = st.replaced.get(cur) as string; return cur; };
 /** Records accepted pairs with one write of the links and one of the decisions. A link the plan's own coverage line made is kept as it is. */
-function recordAccepts(ctx: Ctx, st: State, items: readonly { req: CovReq; ticket: string; partial: boolean; tfp?: string }[], why: string, by: string, at: string): void {
+function recordAccepts(ctx: Ctx, st: State, items: readonly { req: CovReq; ticket: string; partial: boolean; bridge: boolean; tfp?: string; quote?: string; confidence?: NonNullable<SpecDecision['confidence']> }[], why: string, by: string, at: string): void {
   const fresh: LinkRow[] = [], replaced = new Set<string>();
-  for (const { req, ticket, partial, tfp } of items) {
-    if (tfp !== undefined) continue; // a project requirement is recorded in the decision only: the chain reaches the tickets that satisfy it
+  for (const { req, ticket, partial, bridge } of items) {
+    if (bridge) continue; // a project requirement is recorded in the decision only: the chain reaches the tickets that satisfy it
     const held = st.linkRows.find((l) => sameLink(l, ticket, req.id));
     if (held && (held.attrs as Row | undefined)?.why === 'coverage') continue;
     replaced.add(`${ticket}\u0000${req.id}`);
     fresh.push({ from: ticket, from_type: 'ticket', rel: 'satisfies', to: req.id, to_type: 'requirement', attrs: { why: 'spec-confirmed', covers: partial ? 'partial' : 'full', fp: req.fp, by, at, ...(why !== '' ? { note: why } : {}) } });
   }
   if (fresh.length > 0) writeLinks(ctx, st, (all) => [...all.filter((l) => !replaced.has(`${str(l.from)}\u0000${str(l.to)}`) || l.rel !== 'satisfies'), ...fresh]);
-  let decisions = st.decisions.filter((d) => !items.some((i) => d.req === i.req.id && d.ticket === i.ticket && d.decision === 'rejected'));
-  for (const { req, ticket, partial, tfp } of items) decisions = addDecision(decisions, { req: req.id, ticket, decision: 'accepted', covers: partial ? 'partial' : 'full', by, at, why, ...(tfp !== undefined ? { kind: 'requirement' as const, fp: req.fp, tfp } : {}) });
+  let decisions = st.decisions;
+  for (const { req, ticket, partial, bridge, tfp, quote, confidence } of items) decisions = addDecision(decisions, { req: req.id, ticket, decision: 'accepted', covers: partial ? 'partial' : 'full', by, at, why, ...(bridge ? { kind: 'requirement' as const, fp: req.fp } : {}), ...(tfp !== undefined ? { tfp } : {}), ...(confidence !== undefined ? { confidence } : {}), ...(quote !== undefined ? { quote } : {}) });
   writeSpecDecisions(ctx.dir, decisions);
 }
 async function acceptBatch(ctx: Ctx, st: State, args: Args<AcceptOpts>): Promise<number> {
@@ -365,7 +409,7 @@ async function acceptBatch(ctx: Ctx, st: State, args: Args<AcceptOpts>): Promise
   if (stale) ctx.io.out(`${stale} proposal(s) skipped: the requirement text changed since they were made (run spec propose again)`);
   if (!v.apply) { ctx.io.out(`dry run: ${list.length} pair(s) would be accepted as full; add --apply to record them (read the requirement and the ticket first: nothing here is a judgment)`); return 0; }
   const by = actorOf(ctx, v.by), at = day(ctx);
-  recordAccepts(ctx, st, list.map((p) => ({ req: byId.get(p.req) as CovReq, ticket: p.ticket, partial: false, ...(p.kind === 'requirement' ? { tfp: st.project.get(p.ticket)?.fp as string } : {}) })), note(v.why), by, at);
+  recordAccepts(ctx, st, list.map((p) => ({ req: byId.get(p.req) as CovReq, ticket: p.ticket, partial: false, bridge: p.kind === 'requirement', ...(p.kind === 'requirement' ? { tfp: st.project.get(p.ticket)?.fp as string } : {}) })), note(v.why), by, at);
   ctx.io.out(`accepted ${list.length} pair(s)`);
   return 0;
 }
@@ -373,7 +417,7 @@ export async function specReject(ctx: Ctx, args: Args<{ why?: string; by?: strin
   const st = loadState(ctx), [a0, a1] = args.positionals as [string, string], req = findReq(st.reqs, a0), target = needTarget(st, a1), ticket = target.id, kind = target.kind === 'requirement' ? { kind: 'requirement' as const } : {};
   const held = target.kind === 'requirement' ? undefined : st.linkRows.find((l) => sameLink(l, ticket, req.id) && (l.attrs as Row | undefined)?.why === 'spec-confirmed');
   if (held) writeLinks(ctx, st, (all) => all.filter((l) => !sameLink(l, ticket, req.id)));
-  writeSpecDecisions(ctx.dir, addDecision(st.decisions.filter((d) => !(d.req === req.id && d.ticket === ticket && d.decision === 'accepted')), { req: req.id, ticket, decision: 'rejected', covers: '', by: actorOf(ctx, args.values.by), at: day(ctx), why: note(args.values.why), ...kind }));
+  writeSpecDecisions(ctx.dir, addDecision(st.decisions, { req: req.id, ticket, decision: 'rejected', covers: '', by: actorOf(ctx, args.values.by), at: day(ctx), why: note(args.values.why), ...kind }));
   ctx.io.out(`rejected ${req.id} <- ${oneLine(ticket, 60)}${held ? ' (its confirmed link was removed)' : ''}; it will not be proposed again`);
   return 0;
 }

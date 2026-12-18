@@ -4,6 +4,21 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-18
+
+Spec coverage gets evidence: the judge sees full texts, records several targets with verbatim quotes, and a weak inference can no longer count as covered.
+
+### Added
+- `spec propose --json` carries `statements` (full statement text, module title) and, per candidate, its full `text`; a ticket candidate its `title`, a project requirement its `pool` and the complete list of tickets it reaches (`{key, title}`). `--full` prints the human output uncut, with the titles of the reaching tickets. The human list keeps 5 project requirements per statement (and says how many it left out); `--top K` sets the count.
+- Project requirements are proposed 15 per statement (`spec.link.bridge_top_k`, default 15, 1 to 20) with a lower score floor (`spec.link.bridge_min_score`, default 0.08, never above `min_score`). Measured on a judged module of a real project (47 judged statements, 62 evidence nodes): the share of evidence nodes within the top 15 of their statement rose from 59 to 61, and the mean reciprocal rank of the first evidence node from 0.671 to 0.729.
+- `spec accept REQ TARGET [TARGET...]`: several targets in one call, recorded together or not at all. `--quote TARGET=TEXT` (repeatable, one per target) is checked as an exact excerpt of the target's current text (after NFC and white-space collapse only); a mismatch exits 2, names the target, never echoes the quote and writes nothing. The quote, the target fingerprint (`tfp`) and `--confidence low|medium|high` (default medium) are stored in the decision row.
+- Lexicon data: `stem_passes` (1 to 3) lets the stemmer strip several suffixes in a row; Spanish ships 3. Project requirements of one source document form a pool that the module prior can prefer, as the plan's epics already did for tickets.
+
+### Changed
+- `spec accept --confidence low` is refused for a full acceptance and for `--complete` (exit 2): record a weak inference as `--partial`, or reject it.
+- One decision per statement and target: accepting again, or rejecting, replaces the earlier row instead of adding another. A file with duplicates from 3.2.0 reads as its latest row per pair; no migration.
+- The spec-coverage reference of the plan skill is now a judging protocol: decompose into facets, a verbatim quote per facet, abstain without one, never judge from a ticket title, low confidence is never covered, audit a sample of accepted rows.
+
 ## [3.2.0] - 2026-12-18
 
 Spec coverage: a requirements document is read per module and covered with tickets, deterministically.

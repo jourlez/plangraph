@@ -24,11 +24,23 @@ A rerun on an unchanged document creates nothing. When a statement is edited, it
 
 ## 3. Cover it with tickets
 
-After the tickets exist (the plan flow above), `plangraph spec propose` ranks candidate tickets for every requirement with no confirmed link. It prints and writes only a cache. For each requirement read the top candidates:
+After the tickets exist (the plan flow above), `plangraph spec propose --module M --json` ranks candidates for every requirement with no confirmed link: up to 5 tickets and 15 of the project's own requirements per statement. It writes only a cache. The JSON carries what you need to judge without another call: `statements` (the full text of each statement), and per candidate its full `text`, the `title` of a ticket, and for a project requirement the complete list of tickets it reaches (`tickets`: key and title). Human output cuts texts; `--full` prints them uncut. The candidate list is a retrieval step with a limit: a right node can be missing from it. If no candidate fits, widen the list for that statement (`plangraph spec propose --req ID --top 20 --full`) and tell the owner when a statement stays without a candidate: that is a retrieval limit, not proof that nothing covers it.
 
-- Clearly the same job: `plangraph spec accept REQ TICKET`. Part of it: add `--partial`. Several tickets together cover it: `plangraph spec accept REQ --complete`.
-- The project already specified it in its own requirements: `plangraph spec accept REQ PROJECT-REQUIREMENT` (candidates are listed with the tickets each reaches). The statement is then covered when those tickets exist and `specified` (documented, not planned) when none does; say so to the owner.
-- Not the job: `plangraph spec reject REQ TICKET` (the pair is not proposed again).
+### The judging protocol (per statement)
+
+1. Decompose the statement into its facets: each separate thing it demands (an action, a condition, a data item, a limit). A statement with one obligation has one facet.
+2. For every facet look for a candidate whose text states it, and copy a verbatim quote from that text. No quote, no claim: if you cannot copy words from the candidate that state the facet, the facet is not covered. Abstain; do not infer.
+3. Never judge from a ticket title alone. Read the ticket's own text (the `text` field) or the project requirement it reaches; a title says what a ticket is about, not what it delivers.
+4. Record the result with the quotes, one call per statement: `plangraph spec accept REQ TARGET1 TARGET2 --quote "TARGET1=exact words" --quote "TARGET2=exact words" --confidence medium --why "facets: a, b"`. The tool checks that each quote is an exact excerpt of the target's current text (after NFC and white-space collapse) and writes nothing when one is not. When the targets together cover every facet, the statement is covered; when only some facets are, add `--partial` and say which in `--why`.
+5. Confidence is honest: `high` only when the quote states the whole facet in the same terms, `medium` when it does, with some reading, and `low` when you are inferring. Low confidence is never covered: the tool refuses `--confidence low` without `--partial`. Record such a case as `--partial --confidence low`, or `spec reject` the pair and tell the owner it needs a person.
+6. A later decision about the same statement and target replaces the earlier one, so correct a mistake by accepting or rejecting again.
+7. Audit by sampling: after a batch, read a sample of the accepted rows (their quotes, targets and confidence are in `spec/decisions.jsonl`) against the texts, at least one in ten and every `low` and every one-word quote. Report the error rate to the owner and re-judge the module if a sample row is wrong.
+
+### Other outcomes
+
+- Clearly the same job in a ticket: `plangraph spec accept REQ TICKET --quote "..."`. Several tickets together cover it: list them all in one call, or `plangraph spec accept REQ --complete` after partial ones.
+- The project already specified it in its own requirements: `plangraph spec accept REQ PROJECT-REQUIREMENT --quote "..."`. The statement is then covered when the tickets of that requirement exist and `specified` (documented, not planned) when none does; say so to the owner.
+- Not the job: `plangraph spec reject REQ TARGET` (the pair is not proposed again).
 - Does not apply to this project: ask the owner, then `plangraph spec waive REQ --why "reason"`.
 - `ambiguous` rows have no top pick, and a ticket in another language than the document is capped at `low`: read them, or list them for the owner in one message.
 - A spec module can be joined to a code module so that the proposer adds a signal: set `code_module` (a `mod:` id from `plangraph status --modules`) on its row in `spec/modules.jsonl` by hand; the value survives every later `spec ingest`.
