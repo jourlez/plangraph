@@ -6,7 +6,7 @@
   "mandatory": ["shall", "must", "is required to", "are required to", "is required", "are required", "must not", "shall not"],
   "prohibition": ["shall not", "must not", "is not allowed", "are not allowed", "is prohibited", "are prohibited", "may not"],
   "optional": ["should", "may", "can optionally", "optionally", "is recommended", "are recommended", "nice to have", "could"],
-  "lead_in": ["at least the following", "^ the system shall support", "^ requirements"],
+  "lead_in": ["at least the following", "^ the system shall support", "^ scope", "^ specific objectives", "^ specific objective", "^ features", "^ functionality", "^ functions", "^ requirements"],
   "note": ["^ note", "^ notes", "^ rationale", "^ informative", "^ example", "^ for example"],
   "gherkin": ["^ feature", "^ scenario", "^ scenario outline", "^ background", "^ given", "^ when", "^ then", "^ and", "^ but", "^ rule", "^ examples"],
   "module_words": ["modules", "components", "subsystems"],

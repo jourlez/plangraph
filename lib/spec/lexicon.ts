@@ -113,6 +113,15 @@ function rawShipped(lang: string): Record<string, unknown> | null {
   if (!LANG.test(lang)) return null;
   try { const j: unknown = JSON.parse(fs.readFileSync(path.join(DIR, `${lang}.json`), 'utf8')); return j !== null && typeof j === 'object' && !Array.isArray(j) ? (j as Record<string, unknown>) : null; } catch { return null; }
 }
+/** A word without its suffix (the longest suffix of the lexicon that leaves at least four letters); the lexicon's own stemming, shared by the module names and the proposer. */
+export function stemWord(w: string, lex: Lexicon | null): string {
+  if (lex !== null) for (const s of lex.suffixes) if (w.length - s.length >= 4 && w.endsWith(s)) return w.slice(0, -s.length);
+  return w;
+}
+/** The content words of a name, folded and stemmed, without stop words: `ARREGLOS DE PAGO` and `Arreglo de pago` have the same key. */
+export function nameKey(name: string, lex: Lexicon | null): Set<string> {
+  return new Set(words(name).filter((w) => lex === null || !lex.stop.has(w)).map((w) => stemWord(w, lex)));
+}
 /** The language of a text by stop-word votes over the given lexicons: the one with most hits when it has at least `min` and beats the next; else null. */
 export function guessLang(text: string, lexicons: readonly Lexicon[], min = 3): string | null {
   const ws = words(text);

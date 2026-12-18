@@ -10,6 +10,7 @@ import { specConfig } from '../lib/spec/config.ts';
 import { extractSpec } from '../lib/spec/extract.ts';
 import type { ExtractResult } from '../lib/spec/extract.ts';
 import { lexiconFor } from '../lib/spec/lexicon.ts';
+import { norm } from '../lib/spec/text.ts';
 import { parseRequirementsDoc } from '../lib/ingest/requirements.ts';
 import { FIX, FLAT_PROFILE, STRUCT_PROFILE } from './helpers/spec-world.ts';
 
@@ -49,13 +50,13 @@ test('flat Spanish: statements by form and strength, in the documented places', 
 
 test('flat Spanish: the module tree, stages and problem codes', () => {
   const r = flat();
-  assert.deepEqual(r.modules.map((m) => `${m.level} ${m.id.replace('smod:flat.', '')}${m.stage ? ` ${m.stage}` : ''}${m.expected ? ' expected' : ''}`), [
+  assert.deepEqual(r.modules.map((m) => `${m.level} ${m.id.replace('smod:flat.', '').replace('smod:flat:general', ':general')}${m.stage ? ` ${m.stage}` : ''}${m.expected ? ' expected' : ''}`), [
     '1 inventario expected', '1 modulo-administracion II expected', '1 modulo-despacho I expected', '2 modulo-despacho.submodulo-asignacion-de-rutas I', '2 modulo-despacho.submodulo-control-de-conductores I',
-    '1 modulo-facturacion II expected', '1 modulo-mantenimiento I expected', '2 modulo-mantenimiento.submodulo-plan-de-mantenimiento-preventi I', '1 modulo-reportes II expected']);
+    '1 modulo-facturacion II expected', '1 modulo-mantenimiento I expected', '2 modulo-mantenimiento.submodulo-plan-de-mantenimiento-preventi I', '1 modulo-reportes II expected', '0 :general']);
   const codes = r.problems.map((p) => p.code);
-  assert.deepEqual([...new Set(codes)].sort(), ['DECLARED_EMPTY', 'DUPLICATE', 'MULTI_MODAL', 'UNPLACED']);
+  assert.deepEqual([...new Set(codes)].sort(), ['DECLARED_EMPTY', 'DUPLICATE', 'MULTI_MODAL']);
   assert.deepEqual(r.problems.filter((p) => p.code === 'DECLARED_EMPTY').map((p) => p.detail), ['MÓDULO REPORTES', 'Inventario'], 'a module with no content, and a declared module the document never has');
-  assert.equal(r.problems.find((p) => p.code === 'UNPLACED')?.detail, '3', 'statements before the first module');
+  assert.deepEqual(r.nodes.filter((n) => n.module === 'smod:flat:general').map((n) => n.line), [23, 24, 26], 'statements before the first module marker are the (general) module');
   assert.equal(r.problems.filter((p) => p.code === 'DUPLICATE').length, 1);
   assert.equal(r.skipped.length, 10);
   assert.ok(r.skipped.every((s) => s.line > 0 && s.text.length > 0));
@@ -140,21 +141,21 @@ test('modules by line pattern with a capture group for the title, and without ca
   const lv = flat('MODULO Alfa\nEl sistema debe hacer a.\nSUB Uno\nEl sistema debe hacer c.\n', { modules: { mode: 'line', levels: [{ match: '^MODULO', level: 1 }, { match: '^SUB', level: 2 }] } });
   assert.deepEqual(lv.modules.map((m) => `${m.level}${m.title}`), ['1MODULO Alfa', '2SUB Uno']);
   const none = flat('MODULO Alfa\nEl sistema debe hacer a.\n', { modules: { mode: 'line' } });
-  assert.deepEqual(none.modules, []);
+  assert.deepEqual(none.modules.map((m) => m.title), ['(general)'], 'no module marker: everything is general');
   const caps = flat('Modulo Alfa\nEl sistema debe hacer a.\nMODULO BETA\nEl sistema debe hacer b.\n', { modules: { mode: 'line', line: '^Modulo|^MODULO', caps: true } });
-  assert.deepEqual(caps.modules.map((m) => m.title), ['MODULO BETA']);
+  assert.deepEqual(caps.modules.map((m) => m.title), ['MODULO BETA', '(general)']);
   const lonely = flat('X\n', { modules: { mode: 'line', levels: [{ match: '^NOPE', level: 1 }] } });
   assert.ok(lonely.problems.some((p) => p.code === 'NO_MODULES'));
 });
 test('headings: only the levels in range make modules; a deeper heading stays in its parent', () => {
   const r = struct('# Title\nThe system shall a.\n\n## Part\nThe system shall b.\n\n### Sub\nThe system shall c.\n\n#### Deep\nThe system shall d.\n\n####### seven\nThe system shall e.\n#\nThe system shall f.\n', { modules: { mode: 'heading', min_heading_level: 2, max_heading_level: 3 } });
-  assert.deepEqual(r.modules.map((m) => m.title), ['Part', 'Sub']);
-  assert.deepEqual(r.nodes.map((n) => String(n.module).replace('smod:struct.', '')).sort(), ['', 'part', 'part.sub', 'part.sub', 'part.sub'], 'a line of seven # marks is text, and a bare # is text too');
-  assert.ok(r.problems.some((p) => p.code === 'UNPLACED'));
+  assert.deepEqual(r.modules.map((m) => m.title), ['Part', 'Sub', '(general)']);
+  assert.deepEqual(r.nodes.map((n) => String(n.module).replace('smod:struct.', '')).sort(), ['part', 'part.sub', 'part.sub', 'part.sub', 'smod:struct:general'], 'a line of seven # marks is text, and a bare # is text too');
+  assert.ok(r.modules.some((m) => m.title === '(general)'));
 });
 test('line mode ignores markdown headings as modules; heading mode ignores capital lines', () => {
-  assert.deepEqual(flat('# Uno\nEl sistema debe a.\n').modules.filter((m) => m.line > 0), []);
-  assert.deepEqual(struct('MODULO A\nThe system shall a.\n').modules, []);
+  assert.deepEqual(flat('# Uno\nEl sistema debe a.\n').modules.filter((m) => m.level > 0 && m.line > 0), []);
+  assert.deepEqual(struct('MODULO A\nThe system shall a.\n').modules.filter((m) => m.level > 0), []);
 });
 test('split_on block keeps a whole paragraph as one statement; a statement with no module in a document with none is NO_MODULES', () => {
   const r = flat('El sistema debe a. Luego debe b.\n', { modules: { mode: 'heading' }, statements: { split_on: 'block' } });
@@ -188,6 +189,64 @@ test('a bullet followed by a new sentence on the next line ends the bullet', () 
 test('gherkin keywords are boundaries, not statements', () => {
   const r = flat('Escenario: algo\nDado que hay algo\nEntonces el sistema debe pasar\n', { modules: { mode: 'heading' } });
   assert.deepEqual(r.nodes, []);
+});
+
+// ---- numbered lists without a modal (the shapes of a flat tender) ----
+const LISTS = `MÓDULO DE RECURSOS HUMANOS
+Objetivo Específico:
+   Confeccionar los procesos en las siguientes áreas:
+   1. El proceso de clasificación.
+   2. El proceso de reclutamiento y
+      selección del personal.
+Alcances
+   1. Control de vacaciones.
+   2. Control de incapacidades y
+      subsidios.
+
+<!-- página 3 -->
+
+   3. Cálculo de liquidación.
+
+MÓDULO DE PLANILLAS
+  1. Generar los archivos para la caja.
+  2. Realizar el asiento contable.
+
+Devengados
+  ● Detalle histórico de cada planilla.
+
+MÓDULO DE VALORACIÓN
+   El sistema se encargará de tasar la propiedad.
+   ● Registro de avalúos.
+   ● Registro de declaraciones.
+
+SUBMÓDULO DE ARREGLOS DE PAGO
+   Este submódulo debe tener una propuesta automatizada.
+Alcances
+   1. Aplicar los pagos recibidos.
+`;
+const LIST_PROFILE = { modules: { mode: 'line', line: '^(?:M[OÓ]DULO|SUBM[OÓ]DULO)\\b', caps: true, levels: [{ match: '^M[OÓ]DULO', level: 1 }, { match: '^SUBM', level: 2 }], declared: ['SUBMÓDULO ARREGLO DE PAGO', 'Planilla'] }, statements: {}, strip: ['^<!-- p[aá]gina \\d+ -->$'] };
+test('lists with no modal: lead lines with and without a colon, wrapped items across a page break, a list that opens a module, a titled list after it, a list under a description', () => {
+  const r = flat(LISTS, LIST_PROFILE);
+  const by = (m: string): string[] => r.nodes.filter((n) => String(n.module).endsWith(m)).map((n) => String(n.text));
+  assert.deepEqual(by('modulo-de-recursos-humanos'), ['El proceso de clasificación.', 'El proceso de reclutamiento y selección del personal.', 'Control de vacaciones.', 'Control de incapacidades y subsidios.', 'Cálculo de liquidación.']);
+  assert.deepEqual(by('modulo-de-planillas'), ['Generar los archivos para la caja.', 'Realizar el asiento contable.', 'Detalle histórico de cada planilla.']);
+  assert.deepEqual(by('modulo-de-valoracion'), ['Registro de avalúos.', 'Registro de declaraciones.'], 'a module with no modal and no claimed list: its items are its requirements');
+  assert.deepEqual(by('submodulo-de-arreglos-de-pago'), ['Este submódulo debe tener una propuesta automatizada.', 'Aplicar los pagos recibidos.']);
+  assert.ok(r.nodes.filter((n) => n.form === 'lead-in-list' || n.form === 'infinitive').every((n) => typeof n.lead === 'string'));
+});
+test('a declared name and a heading with an article, a plural or extra words are one module', () => {
+  const r = flat(LISTS, LIST_PROFILE);
+  assert.deepEqual(r.modules.filter((m) => m.expected).map((m) => m.title), ['MÓDULO DE PLANILLAS', 'SUBMÓDULO DE ARREGLOS DE PAGO'], 'ARREGLO DE PAGO and Planilla meet their headings');
+  assert.deepEqual(r.problems.filter((p) => p.code === 'DECLARED_EMPTY'), []);
+  const lone = flat('MÓDULO GESTIÓN DE COBRO MUNICIPAL\nEl sistema debe cobrar.\n', { modules: { ...LIST_PROFILE.modules, declared: ['MÓDULO DE GESTIÓN DE COBRO', 'SUBMÓDULO INGENIERÍA'] } });
+  assert.deepEqual(lone.modules.map((m) => `${m.title}${m.expected ? '*' : ''}`), ['MÓDULO GESTIÓN DE COBRO MUNICIPAL*', 'SUBMÓDULO INGENIERÍA*']);
+  assert.deepEqual(lone.problems.filter((p) => p.code === 'DECLARED_EMPTY').map((p) => p.detail), ['SUBMÓDULO INGENIERÍA']);
+});
+test('the shipped lexicons name the usual list titles, so a draft needs no hand-written lead_in', () => {
+  for (const [lang, titles] of [['es', ['Alcances', 'Objetivo Específico', 'Objetivos Específicos', 'Funcionalidades']], ['en', ['Scope', 'Specific objectives', 'Features']]] as const) {
+    const lx = lexiconFor(lang) as NonNullable<ReturnType<typeof lexiconFor>>;
+    for (const t of titles) assert.ok(lx.leadIn.has(norm(t).split(' ')), `${lang}: ${t}`);
+  }
 });
 
 // ---- problem codes ----
@@ -250,5 +309,5 @@ test('hostile input: a 2 MB single line, nested markup, an odd table, random byt
 });
 test('a configured pattern runs only on lines up to the cap', () => {
   const r = flat(`MÓDULO ${'A'.repeat(3000)}\nEl sistema debe a.\n`);
-  assert.deepEqual(r.modules.filter((m) => m.line > 0).length, 0);
+  assert.deepEqual(r.modules.filter((m) => m.level > 0 && m.line > 0).length, 0);
 });

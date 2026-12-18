@@ -1,6 +1,6 @@
-{"id":"R-0e3d01a86d5f","module":"","stage":"","line":23,"strength":"informational","form":"modal","text":"El oferente deberá entregar el sistema instalado, configurado y en ope"}
-{"id":"R-175091afdf57","module":"","stage":"","line":24,"strength":"informational","form":"modal","text":"La entidad contratante deberá facilitar el acceso a las instalaciones "}
-{"id":"R-22544cdb8468","module":"","stage":"","line":26,"strength":"informational","form":"modal","text":"Nota: el sistema deberá funcionar también en dispositivos móviles, seg"}
+{"id":"R-0e3d01a86d5f","module":"smod:flat:general","stage":"","line":23,"strength":"informational","form":"modal","text":"El oferente deberá entregar el sistema instalado, configurado y en ope"}
+{"id":"R-175091afdf57","module":"smod:flat:general","stage":"","line":24,"strength":"informational","form":"modal","text":"La entidad contratante deberá facilitar el acceso a las instalaciones "}
+{"id":"R-22544cdb8468","module":"smod:flat:general","stage":"","line":26,"strength":"informational","form":"modal","text":"Nota: el sistema deberá funcionar también en dispositivos móviles, seg"}
 {"id":"R-a1f588dc4254","module":"smod:flat.modulo-despacho.submodulo-asignacion-de-rutas","stage":"I","line":35,"strength":"mandatory","form":"modal","text":"El sistema debe permitir asignar rutas a los vehículos de la flota y m"}
 {"id":"R-7f5bc0eed120","module":"smod:flat.modulo-despacho.submodulo-asignacion-de-rutas","stage":"I","line":36,"strength":"mandatory","form":"modal","text":"Las rutas se deben poder consultar por conductor y por zona."}
 {"id":"R-5b51de97b4ea","module":"smod:flat.modulo-despacho.submodulo-asignacion-de-rutas","stage":"I","line":37,"strength":"mandatory","form":"modal","text":"Se requiere que el sistema avise al despachador cuando un vehículo se "}

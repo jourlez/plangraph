@@ -9,7 +9,7 @@ import { newId } from '../store2/layout.ts';
 import type { Node } from '../store2/pg.ts';
 import type { Profile } from './config.ts';
 import type { Lexicon } from './lexicon.ts';
-import { PhraseSet } from './lexicon.ts';
+import { PhraseSet, nameKey } from './lexicon.ts';
 import { cap, cleanDoc, norm, oneSpace, sha, slug, splitSentences, words } from './text.ts';
 
 type Strength = 'mandatory' | 'optional' | 'informational';
@@ -23,7 +23,7 @@ const esc = (c: string): string => c.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
 const ATX = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const SEPARATOR = /^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 
-interface Block { kind: 'para' | 'bullet' | 'table'; text: string; parts: { line: number; off: number }[]; mod: string; stage: string; note: boolean; idCell: string; from: number; to: number }
+interface Block { kind: 'para' | 'bullet' | 'table'; text: string; parts: { line: number; off: number }[]; mod: string; stage: string; note: boolean; idCell: string; from: number; to: number; first: boolean }
 interface Lead { mod: string; strength: Strength; text: string; to: number }
 
 const modId = (doc: string, titles: readonly string[]): string => {
@@ -49,7 +49,7 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
   // ---- 1. lines to blocks, modules and stages ----
   const rows = new Map<string, ModuleRow>(), stack: { level: number; id: string; title: string }[] = [], blocks: Block[] = [];
   const lineMod: string[] = [], lineStage: string[] = [];
-  let stage = '', cur: Block | null = null, tooMany = false, eff = 0;
+  let stage = '', cur: Block | null = null, tooMany = false, eff = 0, justEntered = false;
   const flush = (): void => { if (cur !== null) blocks.push(cur); cur = null; };
   const here = (): string => (stack[stack.length - 1]?.id ?? '');
   const enter = (title: string, level: number, line: number): void => {
@@ -57,9 +57,10 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
     while (stack.length > 0 && (stack[stack.length - 1] as { level: number }).level >= level) stack.pop();
     const parent = here(), path = [...stack.map((s) => s.title), title], id = modId(doc, path);
     stack.push({ level, id, title });
+    justEntered = true;
     if (!rows.has(id)) rows.set(id, { id, doc, title: cap(oneSpace(title), 200), level, parent, stage, line });
   };
-  const fresh = (kind: Block['kind'], line: number, body: string, idCell = ''): Block => ({ kind, text: body, parts: [{ line, off: 0 }], mod: here(), stage, note: false, idCell, from: eff, to: eff });
+  const fresh = (kind: Block['kind'], line: number, body: string, idCell = ''): Block => ({ kind, text: body, parts: [{ line, off: 0 }], mod: here(), stage, note: false, idCell, from: eff, to: eff, first: ((): boolean => { const f = justEntered; justEntered = false; return f; })() });
   const append = (b: Block, line: number, frag: string): void => {
     b.to = eff;
     const hyphen = /\p{L}-$/u.test(b.text) && /^\p{Ll}/u.test(frag);
@@ -114,7 +115,9 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
     const b = bulletRe.exec(body);
     if (b !== null && !quote) { flush(); cur = fresh('bullet', no, b[2] as string); continue; }
     const noteStart = quote || (lex?.note.has(words(body)) ?? false);
-    if (cur !== null && !quote && !noteStart && !(cur.kind === 'bullet' && /[.;:!?]$/.test(cur.text) && startsSentence(body))) { append(cur, no, body); continue; }
+    // a short line that names a list (`Alcances`) after a finished sentence starts a paragraph of its own, even with no blank line before it
+    const listTitle = cur !== null && /[.;:!?]$/.test(cur.text) && body.split(/\s+/).length <= 8 && !/[.;!?:]$/.test(body) && ((lex?.leadIn.has(words(body)) ?? false) || (st.leadIn !== null && body.length <= LINE_CAP && st.leadIn.test(body)));
+    if (cur !== null && !quote && !noteStart && !listTitle && !(cur.kind === 'bullet' && /[.;:!?]$/.test(cur.text) && startsSentence(body))) { append(cur, no, body); continue; }
     flush();
     cur = fresh('para', no, body);
     cur.note = noteStart;
@@ -162,12 +165,16 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
     const modPath = b.mod === '' ? '' : b.mod, id = newId('requirement', `${doc}|${modPath}|${sha(n, 12)}${k > 1 ? `|${k}` : ''}`, () => false, 12);
     const t = cap(oneSpace(body), TEXT_MAX);
     out.push({ id, kind: 'free', text: t, status: 'proposed', source: `spec:${doc}`, doc, module: b.mod, ...(b.stage !== '' ? { stage: b.stage } : {}), line, strength, form, fp: sha(n, 16), ...(lead !== undefined ? { lead: cap(oneSpace(lead), 200) } : {}) });
+    emitted.set(b.mod, (emitted.get(b.mod) ?? 0) + 1);
     counts[form] = (counts[form] ?? 0) + 1; counts[strength] = (counts[strength] ?? 0) + 1;
     if (body.length > LONG) problems.push({ code: 'LONG_STATEMENT', line });
     if (lex !== null && strength === 'mandatory' && lex.mandatory.hits(words(body)) - lex.prohibition.hits(words(body)) >= 2) problems.push({ code: 'MULTI_MODAL', line });
   };
   const skip = (line: number, body: string): void => { if (skipped.length < MAX_SKIPPED && words(body).length >= 4 && !covered(norm(body))) skipped.push({ line, text: cap(oneSpace(body), 160) }); };
+  const loose: Block[] = []; // list items that no lead-in claimed: read afterwards when their module has no statement at all
+  const emitted = new Map<string, number>();
   const normal = (b: Block): void => {
+    if (b.kind === 'bullet') loose.push(b);
     const sents = st.splitOn === 'block' ? [{ text: b.text, start: 0 }] : splitSentences(b.text, lex?.abbr ?? new Set(), lex?.openers);
     for (const s of sents) {
       const line = lineOf(b, s.start), strength = strengthOf(s.text, b.note);
@@ -177,7 +184,10 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
     }
   };
   let lead: Lead | null = null;
+  const listModules = new Set<string>(); // modules where a list was read as requirements: a titled list later in the same module is one too
   for (const [bi, b] of blocks.entries()) {
+    // a list that opens a module, right after its heading, is the module's list of requirements
+    if (b.kind === 'bullet' && b.first && b.mod !== '' && (lead === null || lead.mod !== b.mod)) { lead = { mod: b.mod, strength: 'mandatory', text: rows.get(b.mod)?.title ?? '', to: b.from }; listModules.add(b.mod); }
     if (b.kind === 'bullet' && lead !== null && lead.mod === b.mod && b.from - lead.to <= 3) {
       lead.to = b.to;
       const own = strengthOf(b.text, b.note), line = (b.parts[0] as { line: number }).line;
@@ -187,9 +197,11 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
     }
     lead = null;
     const nextB = blocks[bi + 1];
-    if (b.kind === 'para' && !b.note && b.text.trimEnd().endsWith(':') && nextB?.kind === 'bullet' && nextB.mod === b.mod) {
+    const titled = b.kind === 'para' && !b.note && !/[.;!?:]$/.test(b.text.trimEnd()) && b.text.split(/\s+/).length <= 8; // a short line with no end mark: a title of a list
+    if (b.kind === 'para' && !b.note && (b.text.trimEnd().endsWith(':') || titled) && nextB?.kind === 'bullet' && nextB.mod === b.mod) {
       const sents = splitSentences(b.text, lex?.abbr ?? new Set(), lex?.openers), last = sents[sents.length - 1];
-      const q = last === undefined ? null : qualify(last.text);
+      const q = last === undefined ? null : (qualify(last.text) ?? qualify(b.text) ?? (titled && listModules.has(b.mod) ? 'mandatory' : null));
+      if (q !== null) listModules.add(b.mod);
       for (const s of sents.slice(0, -1)) { const line = lineOf(b, s.start), strength = strengthOf(s.text, false); if (strength !== null) emit(b, line, s.text, strength, 'modal'); else skip(line, s.text); }
       if (last !== undefined && q !== null) { lead = { mod: b.mod, strength: q, text: last.text, to: b.to }; continue; }
       if (last !== undefined) normal({ ...b, text: last.text, parts: [{ line: lineOf(b, last.start), off: 0 }] });
@@ -197,6 +209,9 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
     }
     normal(b);
   }
+  // a module whose own text holds no modal sentence and no claimed list, but holds list items, is a list of what the module does: its items are the requirements
+  const bare = new Set([...rows.keys()].filter((m) => (emitted.get(m) ?? 0) === 0));
+  for (const b of loose) if (bare.has(b.mod)) emit(b, (b.parts[0] as { line: number }).line, b.text, 'mandatory', infinitive(b.text) ? 'infinitive' : 'lead-in-list', rows.get(b.mod)?.title);
 
   // ---- 3. the criteria reader's nodes, annotated; modules that were declared ----
   const normLines = (opts.reader?.length ?? 0) > 0 ? lines.map((l) => norm(l)) : [];
@@ -217,10 +232,13 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
   const perModule = new Map<string, number>();
   for (const n of nodes) { const m = String(n.module ?? ''); perModule.set(m, (perModule.get(m) ?? 0) + 1); }
   const descendants = (id: string): number => [...rows.values()].filter((r) => r.id === id || r.id.startsWith(`${id}.`)).reduce((a, r) => a + (perModule.get(r.id) ?? 0), 0);
-  const named = [...rows.values()].map((r) => [` ${norm(r.title)}`, r] as const);
+  // a declared name and a heading are the same module when one's content words (folded, stemmed, without articles and prepositions) hold the other's:
+  // `SUBMÓDULO ARREGLO DE PAGO` and `SUBMÓDULO DE ARREGLOS DE PAGO`, `Billing` and `MODULE BILLING`
+  const named = [...rows.values()].map((r) => [nameKey(r.title, lex), r] as const);
+  const same = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => { const [small, big] = a.size <= b.size ? [a, b] : [b, a]; return small.size > 0 && [...small].every((w) => big.has(w)); };
   for (const title of mo.declared) {
     if (title === '') continue;
-    const dn = ` ${norm(title)}`, row = dn === ' ' ? undefined : named.find(([t]) => t.endsWith(dn))?.[1]; // the module title ends with the declared name: `MODULE BILLING` holds `Billing`
+    const dk = nameKey(title, lex), row = dk.size === 0 ? undefined : named.find(([k]) => same(dk, k))?.[1];
     if (row === undefined) {
       if (rows.size >= 500) continue;
       const id = modId(doc, [title]);
@@ -232,8 +250,13 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
     }
   }
   if (rows.size === 0) problems.push({ code: 'NO_MODULES' });
-  const unplaced = nodes.filter((n) => n.module === ''), firstAt = unplaced.map((n) => Number(n.line) || 0).find((l) => l > 0);
-  if (rows.size > 0 && unplaced.length > 0) problems.push({ code: 'UNPLACED', ...(firstAt !== undefined ? { line: firstAt } : {}), detail: String(unplaced.length) });
+  // what comes before the first module marker is the document's own general part: a module of its own, `(general)`, never an unplaced remainder
+  const before = nodes.filter((n) => n.module === '');
+  if (before.length > 0) {
+    const id = `smod:${doc}:general`, firstAt = Math.min(...before.map((n) => Number(n.line) || Infinity));
+    for (const n of before) n.module = id;
+    rows.set(id, { id, doc, title: '(general)', level: 0, parent: '', stage: '', line: Number.isFinite(firstAt) ? firstAt : 0 });
+  }
   if (lex === null || !lex.usable) problems.push({ code: 'NO_LEXICON' });
   else if (nodes.length === 0) problems.push({ code: 'NO_MODAL_FOUND' });
   return { nodes, modules: [...rows.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), problems, counts, skipped };
