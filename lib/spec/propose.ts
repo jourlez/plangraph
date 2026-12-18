@@ -3,6 +3,7 @@
 // Rules that keep the output honest: a lexical score alone is never `high` unless the best candidate beats the next by a clear margin (a tie or near tie
 // is `ambiguous`, with no top pick); a ticket proposed to many requirements loses a band; a ticket in another language than the document is capped at `low`
 // unless a configured synonym joins the two texts.
+import type { CiteHit } from './cite.ts';
 import type { LinkConfig } from './config.ts';
 import type { Lexicon } from './lexicon.ts';
 import { guessLang, stemWord } from './lexicon.ts';
@@ -19,6 +20,8 @@ export interface PropInput {
   codeModules: ReadonlyMap<string, string>;
   /** spec module id -> epics of the tickets already confirmed for requirements of that module */
   neighborEpics: ReadonlyMap<string, ReadonlySet<string>>;
+  /** the statements the tickets (here: the project requirements) cite by line: they head the list as band `cited`, whatever the words say */
+  cited?: readonly CiteHit[];
 }
 const BIGRAM = 0.6, GRAM = 0.35, BOOST = 0.1, MARGIN = 1.5, BROAD = 5, PRIOR_EPICS = 3, PRIOR_MIN = 0.1, PRIOR_FLOOR = 0.6, GRAM_N = 4, GRAM_MIN_WORD = 6;
 const BAND = ['low', 'medium', 'high'] as const;
@@ -149,5 +152,31 @@ export function propose(input: PropInput): Proposal[] {
       rows.push({ req: r.id, ticket: tk.key, rank: rank + 1, score: Math.round(c.score * 10000) / 10000, signals: c.signals, conf: BAND[band] as Proposal['conf'], ...(ambiguous ? { ambiguous: true as const } : {}), fp_req: r.fp, fp_ticket: sha(tk.text, 16) });
     }
   }
-  return rows.sort((a, b) => (a.req < b.req ? -1 : a.req > b.req ? 1 : a.rank - b.rank));
+  return withCited(rows, input).sort((a, b) => (a.req < b.req ? -1 : a.req > b.req ? 1 : a.rank - b.rank));
+}
+
+/** The place a citation names, as the candidate shows it: `L1269` or `L1269-1270`. */
+const placeOf = (h: { from: number; to: number }): string => `L${h.from}${h.to > h.from ? `-${h.to}` : ''}`;
+/** Cited candidates first (an exact citation before a range one, a narrow range before a wide one), each with its lexical score when the words found it too; the lexical rows after them, renumbered. */
+function withCited(rows: Proposal[], input: PropInput): Proposal[] {
+  const hits = input.cited ?? [];
+  if (hits.length === 0) return rows;
+  const reqs = new Map(input.reqs.map((r) => [r.id, r] as const)), tickets = new Map(input.tickets.map((t) => [t.key, t] as const)), byReq = new Map<string, CiteHit[]>();
+  for (const h of hits) if (reqs.has(h.req) && tickets.has(h.target) && !input.excluded.has(`${h.req}\u0000${h.target}`)) byReq.set(h.req, [...(byReq.get(h.req) ?? []), h]);
+  if (byReq.size === 0) return rows;
+  const out = rows.filter((r) => !byReq.has(r.req));
+  for (const [id, list] of byReq) {
+    const lexical = rows.filter((r) => r.req === id), by = new Map(lexical.map((r) => [r.ticket, r] as const));
+    const cited = list.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'exact' ? -1 : 1) || a.to - a.from - (b.to - b.from) || (a.target < b.target ? -1 : a.target > b.target ? 1 : 0));
+    const keys = new Set<string>();
+    let rank = 0;
+    for (const h of cited) {
+      if (keys.has(h.target)) continue;
+      keys.add(h.target);
+      const lex = by.get(h.target), tk = tickets.get(h.target) as PropTicket;
+      out.push({ req: id, ticket: h.target, rank: ++rank, score: lex?.score ?? 0, signals: [`cites ${placeOf(h)}`, h.kind, ...(lex !== undefined ? ['lexical'] : [])], conf: 'cited', cite: { from: h.from, to: h.to, kind: h.kind }, fp_req: (reqs.get(id) as PropReq).fp, fp_ticket: lex?.fp_ticket ?? sha(tk.text, 16) });
+    }
+    for (const r of lexical) if (!keys.has(r.ticket)) out.push({ ...r, rank: ++rank });
+  }
+  return out;
 }

@@ -75,6 +75,10 @@ export interface Lexicon {
   openers: string;
   /** false when the language has no modal phrase at all (nothing can be read as a requirement: NO_LEXICON) */
   usable: boolean;
+  /** a list item of at most this many words with no verb is a heading or a name (a fragment), not a requirement; 0: never */
+  fragmentWords: number;
+  /** words that mark a line citation (`l`, `linea`, `line`, `p`), words that join two cited places (`y`, `and`), and words that stand for `to` in a range (`a`, `to`); folded */
+  citeMarkers: readonly string[]; citeJoiners: readonly string[]; citeTo: readonly string[];
 }
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 500) : []);
 const LANG = /^[a-z]{2,3}$/;
@@ -88,6 +92,8 @@ export function buildLexicon(lang: string, j: Record<string, unknown>): Lexicon 
     lang, stop: new Set(strs(j.stopwords).map(fold)), suffixes: strs(j.suffixes).map(fold).sort((a, b) => b.length - a.length || (a < b ? -1 : 1)), abbr: new Set(strs(j.abbreviations).map(fold)), stemPasses: typeof j.stem_passes === 'number' && Number.isInteger(j.stem_passes) ? Math.min(Math.max(j.stem_passes, 1), 3) : 1,
     mandatory, attrLead: set('attribute_lead'), verbHints: new Set(strs(j.verb_hints).map(fold)), optional: set('optional'), prohibition: set('prohibition'), leadIn: set('lead_in'), note: set('note'), gherkin: set('gherkin'),
     verbs: new Set(strs(j.verbs).map(fold)), infSuffix: strs(j.infinitive_suffixes).map(fold), moduleWords: new Set(strs(j.module_words).map(fold)), openers: typeof j.sentence_openers === 'string' ? j.sentence_openers.slice(0, 20) : '', usable: mandatory.size > 0,
+    fragmentWords: typeof j.fragment_max_words === 'number' && Number.isInteger(j.fragment_max_words) ? Math.min(Math.max(j.fragment_max_words, 0), 30) : 0,
+    citeMarkers: strs(j.cite_markers).map(fold).filter((m) => /^[\p{L}]{1,12}$/u.test(m)), citeJoiners: strs(j.cite_joiners).map(fold).filter((m) => /^[\p{L}]{1,12}$/u.test(m)), citeTo: strs(j.cite_to).map(fold).filter((m) => /^[\p{L}]{1,12}$/u.test(m)),
   };
 }
 const shipped = new Map<string, Lexicon | null>();

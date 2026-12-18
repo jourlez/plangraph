@@ -120,7 +120,7 @@ test('propose writes only the cache; nothing is confirmed; pending shows in stat
   assert.match(await text(w, ['spec', 'propose', '--limit', '1']), /omitted \d+ requirement\(s\)/);
   assert.match(await text(w, ['spec', 'propose', '--module', 'facturacion']), /\[MÓDULO FACTURACIÓN\]/);
   assert.match(await text(w, ['spec', 'propose', '--req', idOf(w, /Es deseable que el sistema integre/)]), /^proposed for \d of 1 requirement\(s\)/m);
-  assert.match(await text(w, ['spec', 'propose', '--min', 'sure'], 2), /--min: low, medium or high/);
+  assert.match(await text(w, ['spec', 'propose', '--min', 'sure'], 2), /--min: low, medium, high or cited/);
   assert.match(await text(w, ['spec', 'propose', '--top', '99'], 2), /--top: 1 to 20/);
 });
 
@@ -666,4 +666,100 @@ test('the latest decision wins: accepting again, or rejecting, replaces the earl
   assert.match(await text(w, ['status', '--spec']), /covered 1/);
   await text(w, ['spec', 'waive', idOf(w, /asignar rutas a los vehículos/), '--why', 'not ours']);
   assert.deepEqual(decisionRows(w).map((d) => d.why).sort(), ['fourth', 'not ours']);
+});
+
+// ---- fragments and citations (synthetic Acme documents, Spanish and English) ----
+const ES_DOC = 'MÓDULO DE COBROS\nEl sistema debe emitir el recibo\nde cada pago realizado.\nEl sistema debe registrar los pagos parciales.\n\nAlcances\n- Aplicación inmediata.\n- Generar el reporte de cierre diario.\n';
+const EN_DOC = '## Billing\nThe system must issue a receipt\nfor every payment made.\nThe system must record partial payments.\n\nScope:\n- Immediate effect.\n- Generate the daily closing report.\n';
+const ES_PROFILE = { id: 'doc', path: 'docs/spec/doc.md', lang: 'es', modules: { mode: 'line', line: '^M[OÓ]DULO\\b', caps: true }, statements: {} };
+const EN_PROFILE = { id: 'doc', path: 'docs/spec/doc.md', lang: 'en', modules: { mode: 'heading' }, statements: {} };
+async function acmeWorld(kind: 'es' | 'en', extra: Record<string, unknown> = {}): Promise<World> {
+  const w = await specWorld({ profiles: [kind === 'es' ? ES_PROFILE : EN_PROFILE], tickets: [], docs: [], extraConfig: { link: { cite: { labels: { doc: ['E'] } } }, ...extra } });
+  fs.writeFileSync(path.join(w.root, 'docs', 'spec', 'doc.md'), kind === 'es' ? ES_DOC : EN_DOC);
+  return w;
+}
+
+for (const kind of ['es', 'en'] as const) {
+  const frag = kind === 'es' ? /Aplicación inmediata/ : /Immediate effect/;
+  test(`fragments (${kind}): ingest counts them and --fragments lists them; status and gaps show them apart and leave them out of the percentages; waive removes one; a switch counts them`, async () => {
+    const w = await acmeWorld(kind);
+    const out = await text(w, ['spec', 'ingest', '--fragments']);
+    assert.match(out, /1 fragment\(s\) found \(a list item with no verb, a heading or a name\)/);
+    assert.match(out, new RegExp(`<untrusted src="spec-fragments"[^>]*>\\ndoc:7 ${frag.source}`));
+    assert.match(await text(w, ['spec', 'ingest']), /\(--fragments lists them\)/);
+    assert.equal(reqs(w).find((n) => frag.test(String(n.text)))?.form, 'fragment');
+    const status = await text(w, ['status', '--spec']);
+    assert.match(status, /^spec: 3 requirement\(s\) in 1 module\(s\): covered 0( \(0%\))?, partial 0, specified 0, pending 0, no task 3, waived 0/m);
+    assert.match(status, /fragments \(waive\?\): 1 not counted/);
+    assert.match(status, /waived 0 fragment 1 \|/);
+    const j = await json(w, ['status', '--spec']);
+    assert.deepEqual([j.data.totals.requirements, j.data.totals.fragments], [3, 1]);
+    const gaps = await text(w, ['spec', 'gaps']);
+    assert.match(gaps, /^3 gap\(s\)/m);
+    assert.match(gaps, /^1 fragment\(s\) \(waive\?\): headings or names/m);
+    assert.match(gaps, new RegExp(`<untrusted src="spec-fragments"[^>]*>\\n\\S+ line 7 \\[[^\\]]+\\] fragment: ${frag.source}`));
+    assert.equal((await json(w, ['spec', 'gaps'])).data.fragments.length, 1);
+    assert.match(await text(w, ['spec', 'gaps', '--module', 'zzz'], 2), /no single spec module/);
+    const id = String(reqs(w).find((n) => frag.test(String(n.text)))?.id);
+    await text(w, ['spec', 'waive', id, '--why', 'a heading']);
+    assert.match(await text(w, ['status', '--spec']), /waived 1(?!.*fragments \(waive)/s);
+    const counted = await acmeWorld(kind, { fragments: { count: true } });
+    await text(counted, ['spec', 'ingest']);
+    const c = await text(counted, ['status', '--spec']);
+    assert.match(c, /^spec: 4 requirement\(s\)/m);
+    assert.equal(c.includes('fragments (waive?)'), false);
+    assert.equal((await text(counted, ['spec', 'gaps'])).includes('fragment(s) (waive?)'), false);
+  });
+
+  test(`citations (${kind}): a project requirement that cites the statement's lines is listed first as cited, exact or range; --min high never takes it; --min cited takes only an exact one`, async () => {
+    const w = await acmeWorld(kind);
+    const lines = kind === 'es' ? 'líneas 2 a 3' : 'lines 2 to 3';
+    const p = await addProjectRequirements(w, [
+      { ref: 'P1', text: `Cada pago registrado genera su recibo en PDF (E L2–3).`, tickets: [] },
+      { ref: 'P2', text: `Un pago parcial se anota con su saldo (Annex 2020, E L3-4).`, tickets: [] },
+      { ref: 'P3', text: `Otro texto sin relación alguna con los demás (E ${lines}; K11).`, tickets: [] },
+      { ref: 'P4', text: `Cita de otro documento (X L2).`, tickets: [] },
+    ]);
+    await text(w, ['spec', 'ingest']);
+    const out = await text(w, ['spec', 'propose']);
+    assert.match(out, /against project requirements \d requirement\(s\): cited 2, /, 'two statements have a citation candidate');
+    const j = await json(w, ['spec', 'propose']);
+    const rows = j.data.proposals as Array<{ req: string; ticket: string; kind?: string; conf: string; rank: number; signals: string[]; cite?: { from: number; to: number; kind: string } }>;
+    const cited = rows.filter((r) => r.conf === 'cited');
+    const recibo = String(reqs(w).find((n) => n.line === 2)?.id), parciales = String(reqs(w).find((n) => n.line === 4)?.id);
+    assert.deepEqual(reqs(w).find((n) => n.id === recibo)?.end, 3);
+    assert.deepEqual(cited.filter((r) => r.req === recibo).map((r) => [r.rank, r.ticket === p.get('P1') ? 'P1' : r.ticket === p.get('P3') ? 'P3' : r.ticket === p.get('P2') ? 'P2' : '?', r.cite?.kind]), [[1, 'P1', 'exact'], [2, 'P3', 'exact'], [3, 'P2', 'range']]);
+    assert.deepEqual(cited.filter((r) => r.req === parciales).map((r) => [r.ticket === p.get('P2'), r.cite]), [[true, { from: 3, to: 4, kind: 'range' }]]);
+    assert.equal(cited.some((r) => r.ticket === p.get('P4')), false, 'a label that is not the document\'s');
+    assert.deepEqual(cited.find((r) => r.ticket === p.get('P1'))?.signals.slice(0, 2), ['cites L2-3', 'exact']);
+    assert.match(out, /requirement \S+ [\d.]+ cited \(cites L2-3\+exact[^)]*\): Cada pago registrado/);
+    assert.match(out, /cited \(cites L3-4\+range\)/);
+    const first = rows.filter((r) => r.req === recibo && r.kind === 'requirement').sort((a, b) => a.rank - b.rank);
+    assert.equal(first[0]?.conf, 'cited');
+    assert.match(await text(w, ['status', '--spec']), /proposals waiting: [23];/, 'a cited candidate is a proposal that waits');
+    const high = await text(w, ['spec', 'accept', '--from-proposals', '--min', 'high']);
+    assert.match(high, /dry run: 0 pair\(s\)/, 'a citation is not a judgment: --min high never takes it');
+    const dry = await text(w, ['spec', 'accept', '--from-proposals', '--min', 'cited']);
+    assert.match(dry, /dry run: 1 pair\(s\)/, 'only the statement with an exact citation, and its first one');
+    assert.match(dry, new RegExp(`${recibo} <- requirement ${p.get('P1')} cited`));
+    assert.match(await text(w, ['spec', 'accept', '--from-proposals', '--min', 'x'], 2), /--min low\|medium\|high\|cited/);
+  });
+}
+
+test('citations: spec.link.cite adds marker words and can be switched off; with no labels in the config an unlabelled citation is about the only document', async () => {
+  const rows = [{ ref: 'P1', text: 'Texto sin relación (E zeile 2).', tickets: [] }, { ref: 'P2', text: 'Otro texto sin relación (línea 4).', tickets: [] }];
+  const named = await acmeWorld('es', { link: { cite: { labels: { doc: ['E'] }, markers: ['zeile'] } } });
+  await addProjectRequirements(named, rows);
+  await text(named, ['spec', 'ingest']);
+  const one = await text(named, ['spec', 'propose']);
+  assert.match(one, /cited 1, /, 'a marker of the project; the unlabelled citation is not guessed when the project names its labels');
+  assert.match(one, /cites L2\+exact/);
+  const bare = await acmeWorld('es', { link: { cite: { markers: ['zeile'] } } });
+  await addProjectRequirements(bare, rows);
+  await text(bare, ['spec', 'ingest']);
+  assert.match(await text(bare, ['spec', 'propose']), /cited 2, /, 'no labels anywhere and one document');
+  const off = await acmeWorld('es', { link: { cite: false } });
+  await addProjectRequirements(off, [{ ref: 'P1', text: 'Texto sin relación (E L2).', tickets: [] }]);
+  await text(off, ['spec', 'ingest']);
+  assert.equal((await text(off, ['spec', 'propose'])).includes('cited'), false);
 });

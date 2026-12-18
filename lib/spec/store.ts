@@ -19,7 +19,8 @@ export interface SpecModule { id: string; doc: string; title: string; level: num
 export interface SpecDecision { req: string; ticket: string; decision: 'accepted' | 'rejected' | 'waived'; covers: 'full' | 'partial' | ''; by: string; at: string; why: string; kind?: 'requirement'; fp?: string; tfp?: string;
   /** what the judge said it relied on: a verbatim excerpt of the target's text (checked when recorded), and how sure it was; absent on rows of earlier versions (read as `medium`) */
   quote?: string; confidence?: 'low' | 'medium' | 'high' }
-export interface Proposal { req: string; ticket: string; kind?: 'requirement'; score: number; signals: string[]; conf: 'high' | 'medium' | 'low'; rank: number; ambiguous?: true; fp_req: string; fp_ticket: string }
+/** `cited`: the target names the statement's lines in its own text (`cite` says which lines, and whether the statement holds the whole range: `exact`, or only meets it: `range`) */
+export interface Proposal { req: string; ticket: string; kind?: 'requirement'; score: number; signals: string[]; conf: 'cited' | 'high' | 'medium' | 'low'; rank: number; ambiguous?: true; cite?: { from: number; to: number; kind: 'exact' | 'range' }; fp_req: string; fp_ticket: string }
 
 interface FileSpec { file: string; order: string[]; sort: (r: Row) => string; problem: (r: Row) => string | null; mode: number }
 const MODULES: FileSpec = {
@@ -31,8 +32,8 @@ const DECISIONS: FileSpec = {
   problem: (r) => (!isStr(r.req) || r.req === '' ? '"req" must be a requirement id' : !isStr(r.ticket) ? '"ticket" must be a string' : !['accepted', 'rejected', 'waived'].includes(r.decision as string) ? '"decision" must be accepted, rejected or waived' : !['full', 'partial', ''].includes(r.covers as string) ? '"covers" must be full, partial or empty' : r.kind !== undefined && r.kind !== 'requirement' ? '"kind" must be requirement' : r.confidence !== undefined && !['low', 'medium', 'high'].includes(r.confidence as string) ? '"confidence" must be low, medium or high' : (optStr(r, 'by') ?? optStr(r, 'at') ?? optStr(r, 'why') ?? optStr(r, 'fp') ?? optStr(r, 'tfp') ?? optStr(r, 'quote'))),
 };
 const PROPOSALS: FileSpec = {
-  file: 'cache/spec-proposals.jsonl', order: ['req', 'ticket', 'kind', 'rank', 'score', 'conf', 'signals', 'ambiguous', 'fp_req', 'fp_ticket'], mode: 0o600, sort: (r) => `${String(r.req)}\u0000${String(1000 + Number(r.rank))}\u0000${String(r.ticket)}`,
-  problem: (r) => (!isStr(r.req) || !isStr(r.ticket) ? '"req" and "ticket" must be strings' : !(typeof r.score === 'number' && Number.isFinite(r.score)) ? '"score" must be a number' : !['high', 'medium', 'low'].includes(r.conf as string) ? '"conf" must be high, medium or low' : !Array.isArray(r.signals) ? '"signals" must be a list' : null),
+  file: 'cache/spec-proposals.jsonl', order: ['req', 'ticket', 'kind', 'rank', 'score', 'conf', 'signals', 'ambiguous', 'cite', 'fp_req', 'fp_ticket'], mode: 0o600, sort: (r) => `${String(r.req)}\u0000${String(1000 + Number(r.rank))}\u0000${String(r.ticket)}`,
+  problem: (r) => (!isStr(r.req) || !isStr(r.ticket) ? '"req" and "ticket" must be strings' : !(typeof r.score === 'number' && Number.isFinite(r.score)) ? '"score" must be a number' : !['cited', 'high', 'medium', 'low'].includes(r.conf as string) ? '"conf" must be cited, high, medium or low' : !Array.isArray(r.signals) ? '"signals" must be a list' : null),
 };
 
 function read(dir: string, s: FileSpec): Row[] {

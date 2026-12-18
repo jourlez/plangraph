@@ -317,5 +317,9 @@
     "sean",
     "esta",
     "estan"
-  ]
+  ],
+  "fragment_max_words": 4,
+  "cite_markers": ["l", "ln", "lin", "linea", "lineas", "lns"],
+  "cite_joiners": ["y", "e"],
+  "cite_to": ["a", "al"]
 }

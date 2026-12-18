@@ -223,5 +223,9 @@
     "sends",
     "validates",
     "performs"
-  ]
+  ],
+  "fragment_max_words": 4,
+  "cite_markers": ["l", "ln", "line", "lines", "lns"],
+  "cite_joiners": ["and"],
+  "cite_to": ["to", "through", "thru"]
 }

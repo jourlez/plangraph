@@ -171,7 +171,7 @@ test('lead-in lists: modal and phrase lead-ins, optional wording, own modal wins
   const r = flat(t, { modules: { mode: 'heading' } });
   assert.deepEqual(r.nodes.map((n) => `${n.strength} ${n.form} ${n.text}`), ['optional infinitive Exportar datos.', 'mandatory modal El sistema debe cifrarlos.', 'mandatory infinitive Registrar usuarios.']);
   assert.equal(r.nodes[0]?.lead, 'La entidad podrá pedir, al menos, las siguientes funciones:');
-  const plain = flat('Fin de la lista siguiente:\n- uno dos tres.\n', { modules: { mode: 'heading' }, statements: { lead_in: '^Fin de' } });
+  const plain = flat('Fin de la lista siguiente:\n- uno dos tres.\n', { modules: { mode: 'heading' }, statements: { lead_in: '^Fin de', fragment_words: 0 } });
   assert.deepEqual(plain.nodes.map((n) => n.form), ['lead-in-list']);
   const mid = flat('Otra frase corta. Debe haber al menos las siguientes:\n- Cosa uno.\n', { modules: { mode: 'heading' } });
   assert.deepEqual(mid.nodes.map((n) => [n.form, n.text]), [['attributes', 'Debe haber al menos las siguientes: Cosa uno']], 'a verbless item under a normative lead is its attribute');
@@ -271,7 +271,7 @@ El sistema deberá incluir al menos:
   ● Registrar los datos de cada usuario
 `;
 test('attribute lists: verbless items under a normative or data-asking lead line fold into that statement as its fields; titles and items with a verb keep their own requirements', () => {
-  const r = flat(ATTRS, { modules: { mode: 'line', line: '^M[OÓ]DULO\\b', caps: true, declared: [] }, statements: {} });
+  const r = flat(ATTRS, { modules: { mode: 'line', line: '^M[OÓ]DULO\\b', caps: true, declared: [] }, statements: { fragment_words: 0 } });
   const by = (f: string): string[] => r.nodes.filter((n) => n.form === f).map((n) => String(n.text));
   assert.deepEqual(r.folds.map((f) => f.fields), [['Nombre del destinatario', 'Cuentas contables', 'Fecha de confección', 'Aplicado por'], ['Tipo de cédula (física o jurídica)', 'Interés fijo o variable'], ['Nombre']]);
   const parent = r.nodes.find((n) => n.form === 'attributes' && String(n.text).startsWith('El reporte debe contener'));
@@ -368,4 +368,75 @@ test('hostile input: a 2 MB single line, nested markup, an odd table, random byt
 test('a configured pattern runs only on lines up to the cap', () => {
   const r = flat(`MÓDULO ${'A'.repeat(3000)}\nEl sistema debe a.\n`);
   assert.deepEqual(r.modules.filter((m) => m.level > 0 && m.line > 0).length, 0);
+});
+
+// ---- fragments and the lines a statement spans ----
+const FRAG_ES = `MÓDULO DE COBROS
+Alcances
+- Aplicación inmediata.
+- Ministerio de Hacienda
+- Generar el recibo de cada pago.
+- Informes de cierre mensual del módulo.
+
+MÓDULO DE REPORTES
+El reporte debe contener los siguientes datos:
+- Nombre del destinatario.
+- Cuentas contables.
+
+El sistema debe emitir
+el comprobante
+al cerrar el día.
+`;
+const FRAG_EN = `## Billing
+Scope:
+- Immediate effect.
+- Ministry of Finance
+- Export every invoice to a file.
+- Monthly closing reports for every office in the region.
+
+| ID | Name |
+|---|---|
+| FR-1 | Customer search |
+`;
+const OPTS_ES = { modules: { mode: 'line', line: '^M[OÓ]DULO\\b', caps: true, declared: [] } };
+
+test('fragments: a list item with no verb and at most the lexicon\'s number of words is marked, kept as a node, and listed; the others keep their form', () => {
+  const r = flat(FRAG_ES, OPTS_ES);
+  assert.deepEqual(r.nodes.map((n) => `${n.form} ${n.text}`), [
+    'fragment Aplicación inmediata.', 'fragment Ministerio de Hacienda', 'infinitive Generar el recibo de cada pago.', 'lead-in-list Informes de cierre mensual del módulo.',
+    'attributes El reporte debe contener los siguientes datos: Nombre del destinatario; Cuentas contables', 'modal El sistema debe emitir el comprobante al cerrar el día.',
+  ]);
+  assert.equal(r.counts.fragment, 2);
+  assert.deepEqual(r.nodes.filter((n) => n.form === 'fragment').map((n) => [n.line, n.strength]), [[3, 'mandatory'], [4, 'mandatory']]);
+  const en = struct(FRAG_EN, { modules: { mode: 'heading' }, statements: {} });
+  assert.deepEqual(en.nodes.map((n) => `${n.form} ${n.text}`), ['fragment Immediate effect.', 'fragment Ministry of Finance', 'infinitive Export every invoice to a file.', 'lead-in-list Monthly closing reports for every office in the region.', 'declarative FR-1 Customer search'], 'an id row of a table is a requirement, short or not');
+});
+
+test('fragments: the word count is data (the lexicon, then statements.fragment_words per document); 0 turns it off; a stored fragment keeps its id when the switch changes only the form', () => {
+  const none = flat(FRAG_ES, { ...OPTS_ES, statements: { fragment_words: 0 } });
+  assert.equal(none.counts.fragment, undefined);
+  assert.deepEqual(none.nodes.slice(0, 2).map((n) => n.form), ['lead-in-list', 'lead-in-list']);
+  const wide = flat(FRAG_ES, { ...OPTS_ES, statements: { fragment_words: 6 } });
+  assert.equal(wide.counts.fragment, 3, 'a six-word item with no verb is one too');
+  const own = flat(FRAG_ES, OPTS_ES);
+  assert.deepEqual(own.nodes.slice(0, 2).map((n) => n.id), none.nodes.slice(0, 2).map((n) => n.id), 'the id comes from the text, not from the form');
+  const c = specConfig({ spec: { documents: [{ ...FLAT_PROFILE, statements: { fragment_words: 99 } }] } });
+  assert.ok(c.problems.includes(`BAD_CONFIG spec.documents[0].statements.fragment_words`));
+  assert.equal(c.documents[0]?.statements.fragmentWords, null, 'a bad value falls back to the lexicon\'s');
+  const lex = lexiconFor('es', { es: { fragment_max_words: 1 } });
+  assert.equal(lex?.fragmentWords, 1);
+  assert.equal(lexiconFor('es', { es: { fragment_max_words: 'x' } })?.fragmentWords, 0, 'no usable number: never');
+  assert.equal(lexiconFor('es', { es: { fragment_max_words: 500 } })?.fragmentWords, 30);
+});
+
+test('a statement records the last line it spans when it runs over several (`end`), and nothing when it holds one line', () => {
+  const r = flat(FRAG_ES, OPTS_ES), n = r.nodes.find((x) => x.form === 'modal');
+  assert.deepEqual([n?.line, n?.end], [13, 15]);
+  assert.equal(r.nodes[0]?.end, undefined, 'a one-line statement has no end');
+  const attrs = r.nodes.find((x) => x.form === 'attributes');
+  assert.deepEqual([attrs?.line, attrs?.end], [9, 11], 'a folded list spans down to its last item');
+  const two = flat('MÓDULO A\nEl sistema debe registrar a cada cliente y\nemitir su recibo. El sistema debe cerrar\nla caja.\n', OPTS_ES);
+  assert.deepEqual(two.nodes.map((x) => [x.line, x.end]), [[2, 3], [3, 4]], 'two sentences share a line: each spans its own lines');
+  const item = flat('MÓDULO A\nAlcances\n- Generar el informe de cada\n  mes y archivarlo.\n', OPTS_ES);
+  assert.deepEqual(item.nodes.map((x) => [x.line, x.end]), [[3, 4]]);
 });

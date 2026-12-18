@@ -18,6 +18,8 @@ import { specConfig } from '../../lib/spec/config.ts';
 import type { SpecConfig } from '../../lib/spec/config.ts';
 import { lexiconFor, shippedLangs } from '../../lib/spec/lexicon.ts';
 import type { Lexicon } from '../../lib/spec/lexicon.ts';
+import { resolveCites } from '../../lib/spec/cite.ts';
+import type { CiteSpec, Span } from '../../lib/spec/cite.ts';
 import { extractSpec } from '../../lib/spec/extract.ts';
 import { planIngest } from '../../lib/spec/ingest.ts';
 import { draftProfile } from '../../lib/spec/draft.ts';
@@ -40,7 +42,7 @@ type Row = Record<string, unknown>;
 const MAX_DOC_BYTES = 8 * 1024 * 1024, SHOWN = 40, MAX_SHOWN = 500, FULL_CAP = 20000;
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-const CONF = ['low', 'medium', 'high'];
+const CONF = ['low', 'medium', 'high', 'cited'];
 /** A text for the JSON output: as it is (a quote is checked against it), cut at a size no statement or ticket reaches. */
 const capText = (s: string): string => (s.length > FULL_CAP ? s.slice(0, FULL_CAP) : s);
 
@@ -66,6 +68,8 @@ function lexicons(cfg: SpecConfig): Map<string, Lexicon> {
 interface State {
   cfg: SpecConfig; store: ReturnType<typeof openStore>; nodes: Node[]; reqs: CovReq[]; replaced: Map<string, string>; linkRows: Row[]; links: CovLink[];
   decisions: SpecDecision[]; modules: SpecModule[]; tickets: Row[];
+  /** the lines each live statement spans in its document: what a citation is resolved against */
+  spans: Span[];
   /** the project's own requirements (not read from a spec document, not dropped, not gone): the bridge between a tender statement and the tickets */
   project: Map<string, ProjectReq>;
 }
@@ -76,7 +80,8 @@ function loadState(ctx: Ctx): State {
   sayBadConfig(ctx, cfg.problems);
   const store = openStore(ctx), nodes = readNodeKind(ctx, 'requirement').filter((n) => typeof n.doc === 'string' && n.doc !== '');
   const live = nodes.filter((n) => n.status !== 'dropped' && n.gone !== true && ['mandatory', 'optional', 'informational'].includes(str(n.strength)));
-  const reqs = live.map((n): CovReq => ({ id: n.id, module: str(n.module), stage: str(n.stage), line: Number(n.line) || 0, strength: str(n.strength), fp: str(n.fp), text: str(n.text) }));
+  const reqs = live.map((n): CovReq => ({ id: n.id, module: str(n.module), stage: str(n.stage), line: Number(n.line) || 0, strength: str(n.strength), fp: str(n.fp), text: str(n.text), form: str(n.form) }));
+  const spans = live.map((n): Span => { const line = Number(n.line) || 0; return { id: n.id, doc: str(n.doc), line, end: Math.max(line, Number(n.end) || 0) }; }).filter((s) => s.line > 0);
   const replaced = new Map(nodes.filter((n) => typeof n.superseded_by === 'string' && n.superseded_by !== '').map((n) => [n.id, n.superseded_by as string] as const));
   const linkRows = (store.readKind('link', { defaults: false }) as Row[]).filter((l) => l.rel === 'satisfies' && l.from_type === 'ticket' && l.to_type === 'requirement');
   const links = linkRows.map((l): CovLink => ({ from: str(l.from), to: str(l.to), attrs: l.attrs !== null && typeof l.attrs === 'object' && !Array.isArray(l.attrs) ? l.attrs as Row : {} }));
@@ -84,7 +89,12 @@ function loadState(ctx: Ctx): State {
   for (const n of readNodeKind(ctx, 'requirement')) if (!specSourced(n) && !(typeof n.doc === 'string' && n.doc !== '') && n.status !== 'dropped' && n.gone !== true && n.scope !== 'cross-cutting' && str(n.text) !== '') project.set(n.id, { id: n.id, text: str(n.text), fp: sha(norm(str(n.text)), 16), tickets: [], pool: str(n.source).split('#')[0] as string });
   for (const l of linkRows) { const p = project.get(str(l.to)); if (p !== undefined && !p.tickets.includes(str(l.from))) p.tickets.push(str(l.from)); }
   for (const p of project.values()) p.tickets.sort();
-  return { cfg, store, nodes, reqs, replaced, linkRows, links, decisions: readSpecDecisions(ctx.dir), modules: readSpecModules(ctx.dir), tickets: store.readKind('ticket', { defaults: false }) as Row[], project };
+  return { cfg, store, nodes, reqs, replaced, linkRows, links, decisions: readSpecDecisions(ctx.dir), modules: readSpecModules(ctx.dir), tickets: store.readKind('ticket', { defaults: false }) as Row[], spans, project };
+}
+/** The marker, joiner and `to` words of every lexicon (a citation in a project requirement may be in another language than the document) and of the config, with the labels per document. */
+function citeSpec(cfg: SpecConfig, lex: ReadonlyMap<string, Lexicon>): CiteSpec {
+  const all = [...lex.values()], c = cfg.link.cite;
+  return { markers: [...new Set([...all.flatMap((l) => l.citeMarkers), ...c.markers])], joiners: [...new Set([...all.flatMap((l) => l.citeJoiners), ...c.joiners])], to: [...new Set([...all.flatMap((l) => l.citeTo), ...c.to])], labels: new Map(Object.entries(c.labels)), docs: cfg.documents.map((d) => d.id) };
 }
 /** Plan tickets that are work (not epics, not plan epics): their keys. */
 function taskTickets(rows: readonly Row[]): Row[] {
@@ -105,11 +115,11 @@ function ticketFacts(ctx: Ctx, rows: readonly Row[]): Map<string, CovTicket> {
 }
 const pendingOf = (reqs: readonly CovReq[], proposals: readonly Proposal[]): Set<string> => {
   const fp = new Map(reqs.map((r) => [r.id, r.fp] as const));
-  return new Set(proposals.filter((p) => (p.conf === 'high' || p.conf === 'medium') && p.ambiguous !== true && fp.get(p.req) === p.fp_req).map((p) => p.req));
+  return new Set(proposals.filter((p) => (p.conf === 'cited' || p.conf === 'high' || p.conf === 'medium') && p.ambiguous !== true && fp.get(p.req) === p.fp_req).map((p) => p.req));
 };
 function covered(ctx: Ctx, st: State): { rows: ReqCov[]; facts: Map<string, CovTicket> } {
   const facts = ticketFacts(ctx, st.tickets), proposals = readProposals(ctx.dir);
-  return { rows: coverage({ reqs: st.reqs, links: st.links, decisions: st.decisions, tickets: facts, pending: pendingOf(st.reqs, proposals), targets: new Map([...st.project].map(([id, p]) => [id, { fp: p.fp, tickets: p.tickets }] as const)) }, st.replaced), facts };
+  return { rows: coverage({ reqs: st.reqs, links: st.links, decisions: st.decisions, tickets: facts, pending: pendingOf(st.reqs, proposals), targets: new Map([...st.project].map(([id, p]) => [id, { fp: p.fp, tickets: p.tickets }] as const)), countFragments: st.cfg.countFragments }, st.replaced), facts };
 }
 /** A spec module named by id, a unique ending of its id, or its title (folded); null when none or several match. */
 function findModule(mods: readonly SpecModule[], want: string): SpecModule | null {
@@ -170,7 +180,7 @@ export async function specInit(ctx: Ctx, args: Args<{ lang?: string; id?: string
 }
 
 // ---------------------------------------------------------------- ingest
-export async function specIngest(ctx: Ctx, args: Args<{ prune?: boolean; 'dry-run'?: boolean; skipped?: boolean; attributes?: boolean }>): Promise<number> {
+export async function specIngest(ctx: Ctx, args: Args<{ prune?: boolean; 'dry-run'?: boolean; skipped?: boolean; attributes?: boolean; fragments?: boolean }>): Promise<number> {
   needBrain(ctx);
   const cfg = specConfig(ctx.config()), dry = args.values['dry-run'] === true, prune = args.values.prune === true;
   sayBadConfig(ctx, cfg.problems);
@@ -208,6 +218,9 @@ export async function specIngest(ctx: Ctx, args: Args<{ prune?: boolean; 'dry-ru
     const items = r.folds.reduce((a, f) => a + f.fields.length, 0);
     if (items > 0) ctx.io.out(`${items} attribute item(s) folded into ${r.folds.length} statement(s)${args.values.attributes ? '' : ' (--attributes lists them)'}`);
     if (args.values.attributes) say(ctx, 'spec-attributes', r.folds.slice(0, 200).map((f) => `${p.id}:${f.line} ${oneLine(f.text, 100)}: ${f.fields.map((x) => oneLine(x, 60)).join('; ').slice(0, 300)}`));
+    const frags = r.nodes.filter((x) => x.form === 'fragment');
+    if (frags.length > 0) ctx.io.out(`${frags.length} fragment(s) found (a list item with no verb, a heading or a name): kept as statements, left out of the percentages until waived or counted${args.values.fragments ? '' : ' (--fragments lists them)'}`);
+    if (args.values.fragments) say(ctx, 'spec-fragments', frags.slice(0, 200).map((x) => `${p.id}:${String(x.line)} ${oneLine(x.text, 160)}`));
     if (r.skipped.length) ctx.io.out(`${r.skipped.length} sentence(s) without a modal were not read${args.values.skipped ? '' : ' (--skipped lists them)'}`);
     if (args.values.skipped) say(ctx, 'spec-skipped', r.skipped.slice(0, 200).map((s) => `${p.id}:${s.line} ${oneLine(s.text, 160)}`));
   }
@@ -251,7 +264,7 @@ function ticketView(ctx: Ctx, st: State): { epicName: Map<string, string>; ticke
 interface PropOpts { module?: string; req?: string; top?: number; min?: string; limit?: number; full?: boolean }
 export async function specPropose(ctx: Ctx, args: Args<PropOpts>): Promise<number> {
   const st = loadState(ctx), v = args.values;
-  if (v.min !== undefined && !CONF.includes(v.min)) throw usage('--min: low, medium or high');
+  if (v.min !== undefined && !CONF.includes(v.min)) throw usage('--min: low, medium, high or cited');
   if (v.top !== undefined && !(v.top >= 1 && v.top <= 20)) throw usage('--top: 1 to 20');
   const { rows } = covered(ctx, st), byId = new Map(st.reqs.map((r) => [r.id, r] as const)), modOf = new Map(st.modules.map((m) => [m.id, m] as const));
   const only = v.req !== undefined ? findReq(st.reqs, v.req).id : null, mod = v.module !== undefined ? needModule(st.modules, v.module) : null;
@@ -276,13 +289,14 @@ export async function specPropose(ctx: Ctx, args: Args<PropOpts>): Promise<numbe
     return { key: p.id, epic: p.pool !== '' ? p.pool : epic, codeModule: '', text: [p.text, ...new Set(p.tickets.map(epicLabel).filter(Boolean))].join(' ') };
   });
   const bcfg = { ...cfg, topK: v.top ?? cfg.bridgeK, minScore: cfg.bridgeMin };
-  const outTargets = bridge.length === 0 ? [] : propose({ reqs, tickets: bridge, lexicons: lex, cfg: bcfg, excluded, codeModules: new Map(), neighborEpics: new Map() }).map((p): Proposal => ({ ...p, kind: 'requirement' }));
+  const cited = st.cfg.link.cite.on ? resolveCites([...st.project.values()], st.spans, citeSpec(st.cfg, lex)) : [];
+  const outTargets = bridge.length === 0 ? [] : propose({ reqs, tickets: bridge, lexicons: lex, cfg: bcfg, excluded, codeModules: new Map(), neighborEpics: new Map(), cited }).map((p): Proposal => ({ ...p, kind: 'requirement' }));
   const out = [...outTickets, ...outTargets].sort((a, b2) => cmp(a.req, b2.req) || (a.kind === undefined ? 0 : 1) - (b2.kind === undefined ? 0 : 1) || a.rank - b2.rank);
   const picked = new Set(reqs.map((r) => r.id));
   writeProposals(ctx.dir, [...readProposals(ctx.dir).filter((p) => !picked.has(p.req)), ...out]);
   const shown = out.filter((p) => v.min === undefined || (CONF.indexOf(p.conf) >= CONF.indexOf(v.min))), withCand = new Set(out.map((p) => p.req));
   const count = (rows: readonly Proposal[], c: string): number => new Set(rows.filter((p) => p.conf === c).map((p) => p.req)).size;
-  const bands = (rows: readonly Proposal[]): string => `${new Set(rows.map((p) => p.req)).size} requirement(s): high ${count(rows, 'high')}, medium ${count(rows, 'medium')}, low ${count(rows, 'low')}`;
+  const bands = (rows: readonly Proposal[]): string => `${new Set(rows.map((p) => p.req)).size} requirement(s): ${rows.some((p) => p.conf === 'cited') ? `cited ${count(rows, 'cited')}, ` : ''}high ${count(rows, 'high')}, medium ${count(rows, 'medium')}, low ${count(rows, 'low')}`;
   ctx.io.out(`proposed for ${withCand.size} of ${reqs.length} requirement(s) (${reqs.length - withCand.size} with no candidate); best band per requirement: against tickets ${bands(outTickets)}; against project requirements ${bands(outTargets)}; ambiguous ${out.filter((p) => p.ambiguous === true).length}; nothing is confirmed: spec accept REQ TICKET|PROJECT-REQUIREMENT [PROJECT-REQUIREMENT...] [--partial] [--quote TARGET=TEXT] records a decision, spec reject REQ TARGET remembers a no`);
   const tk = new Map(tickets.map((t) => [t.key, t] as const)), title = new Map(st.tickets.map((t) => [str(t.key), str(t.summary)] as const)), lines: string[] = [], max = limitOf(v.limit);
   // the human list is compact: a few project-requirement candidates per statement, texts cut; --full (or an explicit --top) lists them all, uncut. --json always carries everything.
@@ -291,7 +305,7 @@ export async function specPropose(ctx: Ctx, args: Args<PropOpts>): Promise<numbe
   for (const p of shown) {
     if (p.req !== last) { if (++nreq > max) break; last = p.req; seen = 0; const r = byId.get(p.req) as CovReq; lines.push(`${p.req} line ${r.line} [${oneLine(modOf.get(r.module)?.title ?? '(unplaced)', 60)}] ${r.strength}: ${oneLine(r.text, cut(200))}`); }
     if (p.kind === 'requirement') {
-      if (++seen > perReq) { hidden++; continue; }
+      if (++seen > perReq && p.conf !== 'cited') { hidden++; continue; } // a citation is always shown
       const t = st.project.get(p.ticket) as ProjectReq;
       lines.push(`  ${p.rank} requirement ${oneLine(p.ticket, 40)} ${p.score.toFixed(2)} ${p.conf}${p.ambiguous ? ' ambiguous' : ''} (${p.signals.join('+')}): ${oneLine(t.text, cut(160))}`);
       const shownKeys = full ? t.tickets : t.tickets.slice(0, 6);
@@ -394,12 +408,12 @@ function recordAccepts(ctx: Ctx, st: State, items: readonly { req: CovReq; ticke
 }
 async function acceptBatch(ctx: Ctx, st: State, args: Args<AcceptOpts>): Promise<number> {
   const v = args.values;
-  if (v.min === undefined || !CONF.includes(v.min)) throw usage('--from-proposals needs --min low|medium|high');
+  if (v.min === undefined || !CONF.includes(v.min)) throw usage('--from-proposals needs --min low|medium|high|cited');
   const mod = v.module !== undefined ? needModule(st.modules, v.module) : null, byId = new Map(st.reqs.map((r) => [r.id, r] as const)), tickets = new Set(taskTickets(st.tickets).map((t) => str(t.key)));
   const chosen = new Map<string, Proposal>(); let stale = 0;
   for (const p of readProposals(ctx.dir)) {
     const r = byId.get(p.req);
-    if (r === undefined || !(p.kind === 'requirement' ? st.project.has(p.ticket) : tickets.has(p.ticket)) || p.ambiguous === true || CONF.indexOf(p.conf) < CONF.indexOf(v.min) || (mod !== null && r.module !== mod.id)) continue;
+    if (r === undefined || !(p.kind === 'requirement' ? st.project.has(p.ticket) : tickets.has(p.ticket)) || p.ambiguous === true || CONF.indexOf(p.conf) < CONF.indexOf(v.min) || (p.conf === 'cited' && (v.min !== 'cited' || p.cite?.kind !== 'exact')) || (mod !== null && r.module !== mod.id)) continue;
     if (r.fp !== p.fp_req) { stale++; continue; }
     const have = chosen.get(p.req);
     if (have === undefined || (have.kind !== undefined && p.kind === undefined) || (have.kind === p.kind && p.rank < have.rank)) chosen.set(p.req, p); // a ticket candidate outranks a project requirement of the same band
@@ -438,7 +452,13 @@ export async function specGaps(ctx: Ctx, args: Args<{ module?: string; limit?: n
   ctx.io.out(`${gaps.length} gap(s): no task ${n('uncovered')}, specified (in a project requirement no ticket satisfies) ${n('specified')}, pending ${n('pending')}, partial ${n('partial')}${gaps.some((g) => g.suspect) ? ` (${gaps.filter((g) => g.suspect).length} with a suspect link)` : ''}`);
   say(ctx, 'spec-gaps', gaps.slice(0, max).map((g) => `${g.id} line ${g.line} [${oneLine(title.get(g.module) ?? '(unplaced)', 50)}] ${g.state}${g.suspect ? ' suspect' : ''} ${g.strength}: ${oneLine(g.text, 160)}`));
   if (gaps.length > max) ctx.io.out(`omitted ${gaps.length - max}: --limit N (up to ${MAX_SHOWN}) or --module M narrows`);
-  ctx.io.data?.({ gaps: gaps.map((g) => ({ id: g.id, line: g.line, module: g.module, state: g.state, suspect: g.suspect, strength: g.strength })) }, { next: ['plangraph spec propose'] });
+  const frags = rows.filter((r) => r.state === 'fragment' && (mod === null || r.module === mod.id)).sort((a, b) => cmp(a.module, b.module) || a.line - b.line || cmp(a.id, b.id));
+  if (frags.length > 0) {
+    ctx.io.out(`${frags.length} fragment(s) (waive?): headings or names, not requirements; left out of the percentages. spec waive REQ --why TEXT removes one for good (spec.fragments.count counts them instead)`);
+    say(ctx, 'spec-fragments', frags.slice(0, max).map((g) => `${g.id} line ${g.line} [${oneLine(title.get(g.module) ?? '(unplaced)', 50)}] fragment: ${oneLine(g.text, 160)}`));
+    if (frags.length > max) ctx.io.out(`omitted ${frags.length - max} fragment(s): --limit N (up to ${MAX_SHOWN}) or --module M narrows`);
+  }
+  ctx.io.data?.({ gaps: gaps.map((g) => ({ id: g.id, line: g.line, module: g.module, state: g.state, suspect: g.suspect, strength: g.strength })), fragments: frags.map((g) => ({ id: g.id, line: g.line, module: g.module })) }, { next: ['plangraph spec propose'] });
   return 0;
 }
 
@@ -451,15 +471,15 @@ export async function specStatus(ctx: Ctx, opts: { module?: string; stage?: stri
   let mods = byModule(rows, st.modules.map((m) => ({ id: m.id, doc: m.doc, title: m.title, stage: m.stage })), facts, deadlines);
   if (mod !== null) mods = mods.filter((m) => m.module === mod.id);
   if (opts.stage !== undefined) mods = mods.filter((m) => m.stage === opts.stage);
-  const sum = (k: 'reqs' | 'covered' | 'partial' | 'specified' | 'bridged' | 'reaching' | 'finished' | 'uncovered' | 'pending' | 'waived' | 'informational'): number => mods.reduce((a, m) => a + m[k], 0), countable = sum('reqs') - sum('waived');
+  const sum = (k: 'reqs' | 'covered' | 'partial' | 'specified' | 'bridged' | 'reaching' | 'finished' | 'uncovered' | 'pending' | 'waived' | 'informational' | 'fragment'): number => mods.reduce((a, m) => a + m[k], 0), countable = sum('reqs') - sum('waived');
   const unplaced = rows.filter((r) => r.module === '').length;
   const general = rows.filter((r) => r.module.endsWith(':general')).length; // statements before the first module marker: the `(general)` module
   ctx.io.out(`spec: ${sum('reqs')} requirement(s) in ${mods.filter((m) => m.module !== '').length} module(s): covered ${sum('covered')}${countable ? ` (${Math.round((sum('covered') * 100) / countable)}%)` : ''}, partial ${sum('partial')}, specified ${sum('specified')}, pending ${sum('pending')}, no task ${sum('uncovered')}, waived ${sum('waived')}${sum('informational') ? `; ${sum('informational')} informational not counted` : ''}`);
   ctx.io.out(`layers: tender ${countable}; with an accepted project requirement ${sum('bridged')}; reaching a ticket ${sum('reaching')}; done ${sum('finished')}`);
-  ctx.io.out(`proposals waiting: ${pending.size}; general (before the first module): ${general}; unplaced: ${unplaced}; suspect links: ${rows.filter((r) => r.suspect).length}`);
+  ctx.io.out(`${sum('fragment') ? `fragments (waive?): ${sum('fragment')} not counted: headings or names (plangraph spec gaps lists them); ` : ''}proposals waiting: ${pending.size}; general (before the first module): ${general}; unplaced: ${unplaced}; suspect links: ${rows.filter((r) => r.suspect).length}`);
   const pctOf = (x: number | null): string => (x === null ? '-' : `${x}%`);
-  say(ctx, 'spec-status', mods.map((m) => `${oneLine(m.title, 60)} | reqs ${m.reqs} mandatory ${m.mandatory} covered ${m.covered} partial ${m.partial} specified ${m.specified} no-task ${m.uncovered} pending ${m.pending} waived ${m.waived} | layers ${m.reqs - m.waived} > ${m.bridged} > ${m.reaching} > ${m.finished} | covered ${pctOf(m.pctCovered)} done ${pctOf(m.pctDone)} | stage ${oneLine(m.stage || '-', 20)} deadline ${m.deadline ?? '-'} ready ${m.ready ?? '-'}${m.unplanned ? ` (${m.unplanned} unplanned)` : ''}${m.late === true ? ' LATE' : ''}`));
-  ctx.io.data?.({ modules: mods, totals: { requirements: sum('reqs'), covered: sum('covered'), partial: sum('partial'), specified: sum('specified'), bridged: sum('bridged'), reaching: sum('reaching'), finished: sum('finished'), pending: sum('pending'), uncovered: sum('uncovered'), waived: sum('waived') }, proposals_waiting: pending.size, general, unplaced }, { next: ['plangraph spec gaps'] });
+  say(ctx, 'spec-status', mods.map((m) => `${oneLine(m.title, 60)} | reqs ${m.reqs} mandatory ${m.mandatory} covered ${m.covered} partial ${m.partial} specified ${m.specified} no-task ${m.uncovered} pending ${m.pending} waived ${m.waived}${m.fragment ? ` fragment ${m.fragment}` : ''} | layers ${m.reqs - m.waived} > ${m.bridged} > ${m.reaching} > ${m.finished} | covered ${pctOf(m.pctCovered)} done ${pctOf(m.pctDone)} | stage ${oneLine(m.stage || '-', 20)} deadline ${m.deadline ?? '-'} ready ${m.ready ?? '-'}${m.unplanned ? ` (${m.unplanned} unplanned)` : ''}${m.late === true ? ' LATE' : ''}`));
+  ctx.io.data?.({ modules: mods, totals: { requirements: sum('reqs'), covered: sum('covered'), partial: sum('partial'), specified: sum('specified'), bridged: sum('bridged'), reaching: sum('reaching'), finished: sum('finished'), pending: sum('pending'), uncovered: sum('uncovered'), waived: sum('waived'), fragments: sum('fragment') }, proposals_waiting: pending.size, general, unplaced }, { next: ['plangraph spec gaps'] });
   return 0;
 }
 
