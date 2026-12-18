@@ -65,7 +65,7 @@ async function specAuditRecord(ctx: Ctx, args: Args<{ by?: string }>): Promise<n
 }
 
 const pc = (x: number | null): string => (x === null ? '-' : `${Math.round(x * 1000) / 10}%`);
-export function reportLines(r: AuditReport): string[] {
+function reportLines(r: AuditReport): string[] {
   const m = (k: 'covered' | 'partial' | 'unfrozen'): string => `${k}: ${(['covered', 'partial', 'not_covered', 'not_testable'] as const).map((c) => `${c} ${r.matrix[k][c]}`).join(', ')}`;
   return [`labels: ${r.labels} (stale ${r.stale}, statement gone ${r.orphaned}); by ${Object.entries(r.by).sort((a, b) => cmp(a[0], b[0])).map(([k, n]) => `${oneLine(k, 40)} ${n}`).join(', ') || '-'}`,
     `precision of covered (decisions that read as a full cover when labelled): ${r.covered}/${r.testable} testable = ${pc(r.precision)}; Wilson 95% interval ${pc(r.lo)} to ${pc(r.hi)}`,
