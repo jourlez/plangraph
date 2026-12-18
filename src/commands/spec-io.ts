@@ -119,7 +119,7 @@ const pendingOf = (reqs: readonly CovReq[], proposals: readonly Proposal[]): Set
 };
 function covered(ctx: Ctx, st: State): { rows: ReqCov[]; facts: Map<string, CovTicket> } {
   const facts = ticketFacts(ctx, st.tickets), proposals = readProposals(ctx.dir);
-  return { rows: coverage({ reqs: st.reqs, links: st.links, decisions: st.decisions, tickets: facts, pending: pendingOf(st.reqs, proposals), targets: new Map([...st.project].map(([id, p]) => [id, { fp: p.fp, tickets: p.tickets }] as const)), countFragments: st.cfg.countFragments }, st.replaced), facts };
+  return { rows: coverage({ reqs: st.reqs, links: st.links, decisions: st.decisions, tickets: facts, pending: pendingOf(st.reqs, proposals), targets: new Map([...st.project].map(([id, p]) => [id, { fp: p.fp, tickets: p.tickets }] as const)), excludeFragments: st.cfg.excludeFragments }, st.replaced), facts };
 }
 /** A spec module named by id, a unique ending of its id, or its title (folded); null when none or several match. */
 function findModule(mods: readonly SpecModule[], want: string): SpecModule | null {
@@ -219,7 +219,7 @@ export async function specIngest(ctx: Ctx, args: Args<{ prune?: boolean; 'dry-ru
     if (items > 0) ctx.io.out(`${items} attribute item(s) folded into ${r.folds.length} statement(s)${args.values.attributes ? '' : ' (--attributes lists them)'}`);
     if (args.values.attributes) say(ctx, 'spec-attributes', r.folds.slice(0, 200).map((f) => `${p.id}:${f.line} ${oneLine(f.text, 100)}: ${f.fields.map((x) => oneLine(x, 60)).join('; ').slice(0, 300)}`));
     const frags = r.nodes.filter((x) => x.form === 'fragment');
-    if (frags.length > 0) ctx.io.out(`${frags.length} fragment(s) found (a list item with no verb, a heading or a name): kept as statements, left out of the percentages until waived or counted${args.values.fragments ? '' : ' (--fragments lists them)'}`);
+    if (frags.length > 0) ctx.io.out(`${frags.length} fragment(s) found (a list item with no verb, a heading or a name): waive candidates, counted as requirements until the owner waives them${cfg.excludeFragments ? ' (spec.fragments.exclude leaves them out of the percentages)' : ''}${args.values.fragments ? '' : ' (--fragments lists them)'}`);
     if (args.values.fragments) say(ctx, 'spec-fragments', frags.slice(0, 200).map((x) => `${p.id}:${String(x.line)} ${oneLine(x.text, 160)}`));
     if (r.skipped.length) ctx.io.out(`${r.skipped.length} sentence(s) without a modal were not read${args.values.skipped ? '' : ' (--skipped lists them)'}`);
     if (args.values.skipped) say(ctx, 'spec-skipped', r.skipped.slice(0, 200).map((s) => `${p.id}:${s.line} ${oneLine(s.text, 160)}`));
@@ -452,9 +452,9 @@ export async function specGaps(ctx: Ctx, args: Args<{ module?: string; limit?: n
   ctx.io.out(`${gaps.length} gap(s): no task ${n('uncovered')}, specified (in a project requirement no ticket satisfies) ${n('specified')}, pending ${n('pending')}, partial ${n('partial')}${gaps.some((g) => g.suspect) ? ` (${gaps.filter((g) => g.suspect).length} with a suspect link)` : ''}`);
   say(ctx, 'spec-gaps', gaps.slice(0, max).map((g) => `${g.id} line ${g.line} [${oneLine(title.get(g.module) ?? '(unplaced)', 50)}] ${g.state}${g.suspect ? ' suspect' : ''} ${g.strength}: ${oneLine(g.text, 160)}`));
   if (gaps.length > max) ctx.io.out(`omitted ${gaps.length - max}: --limit N (up to ${MAX_SHOWN}) or --module M narrows`);
-  const frags = rows.filter((r) => r.state === 'fragment' && (mod === null || r.module === mod.id)).sort((a, b) => cmp(a.module, b.module) || a.line - b.line || cmp(a.id, b.id));
+  const frags = rows.filter((r) => r.fragment === true && r.state !== 'waived' && r.state !== 'informational' && (mod === null || r.module === mod.id)).sort((a, b) => cmp(a.module, b.module) || a.line - b.line || cmp(a.id, b.id));
   if (frags.length > 0) {
-    ctx.io.out(`${frags.length} fragment(s) (waive?): headings or names, not requirements; left out of the percentages. spec waive REQ --why TEXT removes one for good (spec.fragments.count counts them instead)`);
+    ctx.io.out(`${frags.length} fragment(s) (waive?): headings or names, waive candidates: ${st.cfg.excludeFragments ? 'left out of the percentages (spec.fragments.exclude)' : 'counted as requirements until waived'}. spec waive REQ --why TEXT leaves one out for good`);
     say(ctx, 'spec-fragments', frags.slice(0, max).map((g) => `${g.id} line ${g.line} [${oneLine(title.get(g.module) ?? '(unplaced)', 50)}] fragment: ${oneLine(g.text, 160)}`));
     if (frags.length > max) ctx.io.out(`omitted ${frags.length - max} fragment(s): --limit N (up to ${MAX_SHOWN}) or --module M narrows`);
   }
@@ -476,7 +476,7 @@ export async function specStatus(ctx: Ctx, opts: { module?: string; stage?: stri
   const general = rows.filter((r) => r.module.endsWith(':general')).length; // statements before the first module marker: the `(general)` module
   ctx.io.out(`spec: ${sum('reqs')} requirement(s) in ${mods.filter((m) => m.module !== '').length} module(s): covered ${sum('covered')}${countable ? ` (${Math.round((sum('covered') * 100) / countable)}%)` : ''}, partial ${sum('partial')}, specified ${sum('specified')}, pending ${sum('pending')}, no task ${sum('uncovered')}, waived ${sum('waived')}${sum('informational') ? `; ${sum('informational')} informational not counted` : ''}`);
   ctx.io.out(`layers: tender ${countable}; with an accepted project requirement ${sum('bridged')}; reaching a ticket ${sum('reaching')}; done ${sum('finished')}`);
-  ctx.io.out(`${sum('fragment') ? `fragments (waive?): ${sum('fragment')} not counted: headings or names (plangraph spec gaps lists them); ` : ''}proposals waiting: ${pending.size}; general (before the first module): ${general}; unplaced: ${unplaced}; suspect links: ${rows.filter((r) => r.suspect).length}`);
+  ctx.io.out(`${sum('fragment') ? `fragments (waive?): ${sum('fragment')} headings or names, ${st.cfg.excludeFragments ? 'not counted (spec.fragments.exclude)' : 'counted until waived'} (plangraph spec gaps lists them); ` : ''}proposals waiting: ${pending.size}; general (before the first module): ${general}; unplaced: ${unplaced}; suspect links: ${rows.filter((r) => r.suspect).length}`);
   const pctOf = (x: number | null): string => (x === null ? '-' : `${x}%`);
   say(ctx, 'spec-status', mods.map((m) => `${oneLine(m.title, 60)} | reqs ${m.reqs} mandatory ${m.mandatory} covered ${m.covered} partial ${m.partial} specified ${m.specified} no-task ${m.uncovered} pending ${m.pending} waived ${m.waived}${m.fragment ? ` fragment ${m.fragment}` : ''} | layers ${m.reqs - m.waived} > ${m.bridged} > ${m.reaching} > ${m.finished} | covered ${pctOf(m.pctCovered)} done ${pctOf(m.pctDone)} | stage ${oneLine(m.stage || '-', 20)} deadline ${m.deadline ?? '-'} ready ${m.ready ?? '-'}${m.unplanned ? ` (${m.unplanned} unplanned)` : ''}${m.late === true ? ' LATE' : ''}`));
   ctx.io.data?.({ modules: mods, totals: { requirements: sum('reqs'), covered: sum('covered'), partial: sum('partial'), specified: sum('specified'), bridged: sum('bridged'), reaching: sum('reaching'), finished: sum('finished'), pending: sum('pending'), uncovered: sum('uncovered'), waived: sum('waived'), fragments: sum('fragment') }, proposals_waiting: pending.size, general, unplaced }, { next: ['plangraph spec gaps'] });

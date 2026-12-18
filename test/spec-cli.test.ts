@@ -681,34 +681,36 @@ async function acmeWorld(kind: 'es' | 'en', extra: Record<string, unknown> = {})
 
 for (const kind of ['es', 'en'] as const) {
   const frag = kind === 'es' ? /Aplicación inmediata/ : /Immediate effect/;
-  test(`fragments (${kind}): ingest counts them and --fragments lists them; status and gaps show them apart and leave them out of the percentages; waive removes one; a switch counts them`, async () => {
+  test(`fragments (${kind}): ingest counts them and --fragments lists them; they are counted until waived, and status and gaps list them as waive candidates; waive removes one; spec.fragments.exclude leaves them out`, async () => {
     const w = await acmeWorld(kind);
     const out = await text(w, ['spec', 'ingest', '--fragments']);
-    assert.match(out, /1 fragment\(s\) found \(a list item with no verb, a heading or a name\)/);
+    assert.match(out, /1 fragment\(s\) found \(a list item with no verb, a heading or a name\): waive candidates, counted as requirements until the owner waives them/);
     assert.match(out, new RegExp(`<untrusted src="spec-fragments"[^>]*>\\ndoc:7 ${frag.source}`));
     assert.match(await text(w, ['spec', 'ingest']), /\(--fragments lists them\)/);
     assert.equal(reqs(w).find((n) => frag.test(String(n.text)))?.form, 'fragment');
     const status = await text(w, ['status', '--spec']);
-    assert.match(status, /^spec: 3 requirement\(s\) in 1 module\(s\): covered 0( \(0%\))?, partial 0, specified 0, pending 0, no task 3, waived 0/m);
-    assert.match(status, /fragments \(waive\?\): 1 not counted/);
+    assert.match(status, /^spec: 4 requirement\(s\) in 1 module\(s\): covered 0( \(0%\))?, partial 0, specified 0, pending 0, no task 4, waived 0/m);
+    assert.match(status, /fragments \(waive\?\): 1 headings or names, counted until waived/);
     assert.match(status, /waived 0 fragment 1 \|/);
     const j = await json(w, ['status', '--spec']);
-    assert.deepEqual([j.data.totals.requirements, j.data.totals.fragments], [3, 1]);
+    assert.deepEqual([j.data.totals.requirements, j.data.totals.fragments], [4, 1]);
     const gaps = await text(w, ['spec', 'gaps']);
-    assert.match(gaps, /^3 gap\(s\)/m);
-    assert.match(gaps, /^1 fragment\(s\) \(waive\?\): headings or names/m);
+    assert.match(gaps, /^4 gap\(s\)/m);
+    assert.match(gaps, /^1 fragment\(s\) \(waive\?\): headings or names, waive candidates: counted as requirements until waived/m);
     assert.match(gaps, new RegExp(`<untrusted src="spec-fragments"[^>]*>\\n\\S+ line 7 \\[[^\\]]+\\] fragment: ${frag.source}`));
     assert.equal((await json(w, ['spec', 'gaps'])).data.fragments.length, 1);
     assert.match(await text(w, ['spec', 'gaps', '--module', 'zzz'], 2), /no single spec module/);
     const id = String(reqs(w).find((n) => frag.test(String(n.text)))?.id);
     await text(w, ['spec', 'waive', id, '--why', 'a heading']);
-    assert.match(await text(w, ['status', '--spec']), /waived 1(?!.*fragments \(waive)/s);
-    const counted = await acmeWorld(kind, { fragments: { count: true } });
-    await text(counted, ['spec', 'ingest']);
-    const c = await text(counted, ['status', '--spec']);
-    assert.match(c, /^spec: 4 requirement\(s\)/m);
-    assert.equal(c.includes('fragments (waive?)'), false);
-    assert.equal((await text(counted, ['spec', 'gaps'])).includes('fragment(s) (waive?)'), false);
+    const after = await text(w, ['status', '--spec']);
+    assert.match(after, /^spec: 4 requirement\(s\).*waived 1/m);
+    assert.equal(after.includes('fragments (waive?)'), false, 'a waived fragment is no candidate any more');
+    const excluded = await acmeWorld(kind, { fragments: { exclude: true } });
+    await text(excluded, ['spec', 'ingest']);
+    const c = await text(excluded, ['status', '--spec']);
+    assert.match(c, /^spec: 3 requirement\(s\)/m);
+    assert.match(c, /fragments \(waive\?\): 1 headings or names, not counted \(spec\.fragments\.exclude\)/);
+    assert.match(await text(excluded, ['spec', 'gaps']), /^3 gap\(s\).*^1 fragment\(s\) \(waive\?\): .*left out of the percentages \(spec\.fragments\.exclude\)/ms);
   });
 
   test(`citations (${kind}): a project requirement that cites the statement's lines is listed first as cited, exact or range; --min high never takes it; --min cited takes only an exact one`, async () => {

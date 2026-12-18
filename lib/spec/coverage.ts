@@ -7,7 +7,7 @@
 //   uncovered    no link and no usable proposal (an orphan)
 //   waived       the owner decided it does not apply (excluded from every percentage, listed with its reason)
 //   informational  a statement the entity does not own (a note, or the client's own duty): kept, never counted
-//   fragment     a heading or a name the reader kept (a list item with no verb): kept, listed for the owner to waive, left out of every percentage unless the project counts it
+//   fragment     only when the project sets spec.fragments.exclude: a heading or a name the reader kept (a list item with no verb), left out of every percentage; by default a fragment has the state of any statement and `fragment` marks the row, so it can be listed as a waive candidate
 import { requirementState } from '../flow/rtm.ts';
 import type { SpecDecision } from './store.ts';
 
@@ -15,12 +15,12 @@ type CovState = 'covered' | 'partial' | 'specified' | 'uncovered' | 'pending' | 
 export interface CovReq { id: string; module: string; stage: string; line: number; strength: string; fp: string; text: string; /** how the reader found it (`fragment`: a heading or a name) */ form?: string; supersededBy?: string }
 export interface CovLink { from: string; to: string; attrs: Record<string, unknown> }
 export interface CovTicket { key: string; done: boolean; proven: boolean; ignored: boolean; sp: number | null; sprintEnd: string | null }
-export interface ReqCov { id: string; module: string; stage: string; line: number; strength: string; text: string; state: CovState; suspect: boolean; tickets: string[]; done: 'none' | 'open' | 'implemented' | 'verified'; /** the project requirements accepted for it */ via: string[]; why?: string }
+export interface ReqCov { id: string; module: string; stage: string; line: number; strength: string; text: string; state: CovState; /** a heading or a name (form `fragment`): a waive candidate */ fragment?: true; suspect: boolean; tickets: string[]; done: 'none' | 'open' | 'implemented' | 'verified'; /** the project requirements accepted for it */ via: string[]; why?: string }
 export interface CoverageInput { reqs: readonly CovReq[]; links: readonly CovLink[]; decisions: readonly SpecDecision[]; tickets: ReadonlyMap<string, CovTicket>; pending: ReadonlySet<string>;
   /** the project requirements a decision may name: their text fingerprint and the tickets that satisfy them (the chain: spec requirement, project requirement, tickets) */
   targets?: ReadonlyMap<string, { fp: string; tickets: readonly string[] }>;
-  /** count fragments as requirements (the default leaves them out of every percentage) */
-  countFragments?: boolean }
+  /** leave fragments out of every count and percentage (the default counts them until the owner waives them) */
+  excludeFragments?: boolean }
 
 const MAX_CHAIN = 10;
 /** The requirement a (possibly replaced) requirement id stands for now: follows `superseded_by` links, at most MAX_CHAIN steps, never in a loop. */
@@ -64,10 +64,10 @@ export function coverage(input: CoverageInput, replaced: ReadonlyMap<string, str
     else if (d.decision === 'accepted' && d.covers === 'full') complete.add(d.req);
   }
   return input.reqs.map((r): ReqCov => {
-    const base = { id: r.id, module: r.module, stage: r.stage, line: r.line, strength: r.strength, text: r.text, via: via.get(r.id) ?? [] };
+    const base = { ...(r.form === 'fragment' ? { fragment: true as const } : {}), id: r.id, module: r.module, stage: r.stage, line: r.line, strength: r.strength, text: r.text, via: via.get(r.id) ?? [] };
     if (r.strength === 'informational') return { ...base, state: 'informational', suspect: false, tickets: [], done: 'none' };
     if (waived.has(r.id)) return { ...base, state: 'waived', suspect: false, tickets: [], done: 'none', why: waived.get(r.id) as string };
-    if (r.form === 'fragment' && input.countFragments !== true) return { ...base, state: 'fragment', suspect: false, tickets: [], done: 'none' };
+    if (r.form === 'fragment' && input.excludeFragments === true) return { ...base, state: 'fragment', suspect: false, tickets: [], done: 'none' };
     const counted = (linksTo.get(r.id) ?? []).filter((x) => { const t = input.tickets.get(x.link.from); return t !== undefined && !t.ignored; });
     const current = counted.filter((x) => !x.suspect), full = current.filter((x) => x.link.attrs.covers !== 'partial'), part = current.filter((x) => x.link.attrs.covers === 'partial');
     const keys = [...new Set(current.map((x) => x.link.from))].sort(), facts = keys.map((k) => input.tickets.get(k) as CovTicket);
@@ -101,7 +101,7 @@ export function byModule(rows: readonly ReqCov[], modules: readonly ModuleInfo[]
     const doneCovered = rs.filter((r) => r.state === 'covered' && (r.done === 'implemented' || r.done === 'verified')).length;
     return {
       module: id, title: m?.title ?? (id === '' ? '(unplaced)' : id), stage, reqs: countable.length + count('waived'), mandatory: rs.filter((r) => r.strength === 'mandatory' && r.state !== 'fragment').length, covered, partial: count('partial'), specified: count('specified'), bridged: countable.filter((r) => r.via.length > 0).length, reaching: countable.filter((r) => r.tickets.length > 0).length, finished: countable.filter((r) => r.done === 'implemented' || r.done === 'verified').length, uncovered: count('uncovered'),
-      pending: count('pending'), waived: count('waived'), informational: count('informational'), fragment: count('fragment'), suspect: rs.filter((r) => r.suspect).length, pctCovered: pct(covered, countable.length), pctDone: pct(doneCovered, covered),
+      pending: count('pending'), waived: count('waived'), informational: count('informational'), fragment: rs.filter((r) => r.fragment === true && r.state !== 'waived' && r.state !== 'informational').length, suspect: rs.filter((r) => r.suspect).length, pctCovered: pct(covered, countable.length), pctDone: pct(doneCovered, covered),
       pts: ts.reduce((a, t) => a + (t.sp ?? 0), 0), ptsDone: ts.filter((t) => t.done).reduce((a, t) => a + (t.sp ?? 0), 0), ready, unplanned, deadline,
       late: ready !== null && deadline !== null ? ready > deadline : null,
     };

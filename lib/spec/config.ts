@@ -19,7 +19,7 @@ export interface LinkConfig { topK: number; /** candidates per statement among t
   /** line citations in a project requirement's text (lib/spec/cite.ts): `on` (default true), marker, joiner and `to` words added to the lexicons' own, and per document the labels that say a citation is about it */
   cite: { on: boolean; markers: string[]; joiners: string[]; to: string[]; labels: Record<string, string[]> } }
 interface StageConfig { id: string; doc: string | null; deadline: string }
-export interface SpecConfig { documents: Profile[]; extraLex: Record<string, Record<string, unknown>>; stages: StageConfig[]; link: LinkConfig; /** count fragments (headings, names) as requirements: false by default */ countFragments: boolean; problems: string[] }
+export interface SpecConfig { documents: Profile[]; extraLex: Record<string, Record<string, unknown>>; stages: StageConfig[]; link: LinkConfig; /** leave fragments (headings, names) out of the requirement counts and percentages: false by default, they count until the owner waives them */ excludeFragments: boolean; problems: string[] }
 
 const isDate = (s: string): boolean => DATE.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s; // 2027-02-30 is not a day
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -148,5 +148,5 @@ export function specConfig(cfg: unknown): SpecConfig {
   }
   const fr = isObj(sec.fragments) ? sec.fragments : {};
   if (sec.fragments !== undefined && !isObj(sec.fragments)) problems.push('BAD_CONFIG spec.fragments');
-  return { documents, extraLex, stages, link, countFragments: fr.count === true, problems: [...new Set(problems)] };
+  return { documents, extraLex, stages, link, excludeFragments: fr.exclude === true, problems: [...new Set(problems)] };
 }
