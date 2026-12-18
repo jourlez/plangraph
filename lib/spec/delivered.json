@@ -1,0 +1,7 @@
+{
+  "_doc": "Data of the delivered layer (lib/spec/delivered.ts). Every word is folded (no accents, lower case, punctuation as a space) when compared. spec.delivered in config.json replaces a list of this file.",
+  "not_delivered_resolutions": ["won't do", "wont do", "won't fix", "duplicate", "cannot reproduce", "can't reproduce", "rejected", "obsolete", "invalid", "declined", "no se hara", "no se corregira", "duplicado", "no se puede reproducir", "rechazado", "obsoleto", "invalido"],
+  "merged_states": ["merged", "completed"],
+  "skip_subject_prefixes": ["revert", "merge", "wip", "revertir", "fusion", "fusionar"],
+  "docs_extensions": [".md", ".txt", ".rst", ".adoc"]
+}
