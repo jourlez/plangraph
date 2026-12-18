@@ -48,4 +48,4 @@ cache/
 plangraph.sqlite*
 .txn/
 --- file .plangraph/format.json
-{"format_version":4,"min_reader":4,"storage":"entity","history":1}
+{"format_version":5,"min_reader":5,"storage":"entity","history":1,"written_by":"<VERSION>"}

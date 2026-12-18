@@ -27,10 +27,7 @@ import { fetchConfluence } from '../../lib/fetch/confluence.ts';
 import { sysOk } from '../../lib/graph/files.ts';
 import { defaultFetchDeps } from '../fetch-runners.ts';
 import { runRefresh } from './refresh.ts';
-import { planTierStatuses, trackerStatuses } from './done-source.ts';
-import { closedStatuses } from '../../lib/frozen.ts';
-import { readScope, snapshotRow, upsertScope, writeScope } from '../../lib/scope.ts';
-import { effectiveStatus } from '../../lib/done.ts';
+import { writeScopeSnapshot } from './scope-snapshot.ts';
 import { dataError, needBrain, precheckTargets, refuseWrite, usage } from './shared.ts';
 import type { FetchDeps } from '../fetch-runners.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -307,21 +304,6 @@ async function refreshDocs(ctx: Ctx): Promise<void> {
     if (h.stale) return;
     docsAuto({ ...ctx, db: () => h } as Ctx, { quiet: true });
   } catch { /* the fetch itself succeeded; a document that cannot be rebuilt stays as it was */ }
-}
-
-/** Today's scope snapshot (runs/scope/, committed): the plan's tasks with the effective status of the plan and the tracker cache. Only after a Jira fetch that failed nowhere and left a cache; it never fails the fetch. */
-function writeScopeSnapshot(ctx: Ctx): void {
-  try {
-    const jiraCfg = (ctx.config() as { jira?: unknown }).jira, tenant = isObj(jiraCfg) && typeof jiraCfg.tenant === 'string' && sysOk(`jira:${jiraCfg.tenant}`) ? jiraCfg.tenant : '';
-    if (tenant === '' || !fs.existsSync(path.join(ctx.dir, 'cache', 'jira.jsonl'))) return;
-    const closed = closedStatuses(ctx.config()), tracker = trackerStatuses(ctx), plan = planTierStatuses(ctx);
-    const tasks = (ctx.db().all('SELECT "key", sp, impl_status FROM ticket') as Array<{ key: string; sp: unknown; impl_status: unknown }>)
-      .filter((t) => !(t.key.startsWith('sp:') && !t.key.includes('/')))
-      .map((t) => ({ sp: t.sp, done: closed.has(effectiveStatus(plan.get(t.key), tracker.get(t.key)).status) || (t.key.startsWith('sp:') && t.impl_status === 'done') }));
-    const rows = upsertScope(readScope(ctx.dir), snapshotRow(isoDay(ctx.now()), `jira:${tenant}`, tasks));
-    precheckTargets(ctx, [path.join(ctx.dir, 'runs', 'scope')]);
-    writeScope(ctx.dir, ctx.root, rows);
-  } catch { /* a snapshot that cannot be written leaves the history as it was */ }
 }
 
 const B = { type: 'boolean' };

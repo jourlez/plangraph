@@ -1,7 +1,7 @@
 $ plangraph setup doctor --fix
 exit: 0
 --- stdout
-data format v4; tool supports v4
+data format v5; tool supports v5
 node v<NODE>: ok
 solver runtime: uv not found (plangraph-solve-run falls back to a python3.10-3.14 venv)
 warning: trust file: not sandbox-protected: the consent hook cannot stop every way to write the trust file, the sandbox rule can; run plangraph setup harden --apply (docs/JIRA.md, "Optional hardening, measured"); a token in the environment stays readable by an agent

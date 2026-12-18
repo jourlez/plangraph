@@ -8,6 +8,7 @@ import path from 'node:path';
 import { adoptPlanDir, writePlanDir, normalizeGolden, TEXT_ONLY } from './helpers/plan-dir.ts';
 import { genPlan } from './fixtures/gen.ts';
 import { readStoreAt } from '../lib/planstore.ts';
+import { TOOL_VERSION } from '../lib/version.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-plandir-'));
 const HERE = import.meta.dirname;
@@ -17,7 +18,7 @@ test('adoptPlanDir converts the old files, removes them, stamps the directory, a
   fs.writeFileSync(path.join(d, 'tickets.jsonl'), p.tickets.map((t) => JSON.stringify(t)).join('\n') + '\n');
   adoptPlanDir(d);
   assert.ok(!fs.existsSync(path.join(d, 'tickets.jsonl')));
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, 'format.json'), 'utf8')), { format_version: 4, min_reader: 4, storage: 'entity', history: 1 });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, 'format.json'), 'utf8')), { format_version: 5, min_reader: 5, storage: 'entity', history: 1, written_by: TOOL_VERSION });
   const s = readStoreAt(d);
   assert.equal(s.describe().backend, 'entity');
   assert.equal(s.readKind('ticket').length, 5);

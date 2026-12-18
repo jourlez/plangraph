@@ -4,6 +4,20 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [3.1.5] - 2026-12-17
+
+Status, forecast and check now say what the plan lags behind, an older plangraph refuses a newer graph in one clear line, and the burn-up no longer waits for snapshots.
+
+### Fixed
+- `status`, `status --modules` and `forecast` counted only the plan's own done and said nothing about the tracker: the effective status of a ticket is the plan's `jira_status` when it has one, so a ticket Jira closed while the plan still says `To Do` was open everywhere, and `status` printed `0 from tracker cache` even with 52 such tickets (the line also called the history tier a "cache"). The rule is unchanged; the views now name the lag: `the tracker says 52 more tasks (266 pts) are Done, still open in the plan: plangraph check --drift` (`status --json` has `done.lag`). The `done` line says where each number comes from: the plan snapshot, or the tracker's fetch cache or history tier.
+- `OPEN_IN_CLOSED_SPRINT` named no next step. It now names `plangraph try KEY --find` (the sprints a task can move to), `plangraph record repair KEY --sprint N` (apply, `--dry-run` previews) and, for all of them, `first_sprint` plus `plangraph-solve-run`; `status` mentions the closed-sprint tasks once.
+- `plangraph 3.0` read a graph written by 3.1 and printed `WRONG_SHARD` and `the index was built by a different plangraph`. Cause: 3.1.0 changed where history rows are sharded (`work_item_detail`, `commit_ref`, `edge`, new kinds) and stamped the index, without raising the data format, so 3.0 saw format 4 and read it. The data format is now 5 (step `4 -> 5`, no file changes; a format 4 graph is migrated in place by the first command, as format 3 is) and `min_reader` is 5, so 3.0 to 3.1.4 refuse a graph this version touched with their own `TOO_NEW` line. Those binaries cannot be changed: a graph that no 3.1.5 command has touched still gives them `WRONG_SHARD`.
+- `format.json` carries `written_by` (the plangraph version that wrote it). This plangraph meeting a newer graph prints one line, `this plangraph (X) is older than the graph (written by Y): update the plugin`, from every command and from `maintain migrate`; `check` prints it as a warning when the graph is newer at the same data format.
+- The burn-up said `needs 2 daily scope snapshots (have 0)` although the history tier holds the Jira work items with their created and resolved dates. `forecast` now derives scope and done points per day from them when fewer than 2 snapshots exist (`deriveScope`: deterministic, offline, today's points and last resolution, epics left out) and says so; real snapshots replace it once there are two. The measured scope growth the forecast resamples is still taken from snapshots only: a creation date is when an item entered the tracker, which for an imported backlog is not growth.
+- `ingest source jira` now writes today's scope snapshot (`runs/scope/`) like `ingest fetch` does, so the burn-up fills from the first run; before, only `ingest fetch` did, and it needed the fetch cache file.
+- The daily scope snapshot of `ingest fetch` was written once and then never again: the pre-write check refused the existing `runs/scope` directory as "not a regular file" and the error was swallowed, so the burn-up could not reach 2 snapshots. The check now accepts the directory (and still refuses a symlink or a file there).
+- `status --velocity` said `tracker cache` for data that also comes from the history tier.
+
 ## [3.1.4] - 2026-12-17
 
 A format 3 graph is migrated, not rebuilt, and one Jira ingest now feeds every reader of tracker data.

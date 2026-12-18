@@ -10,8 +10,9 @@ const UPDATE = process.env.UPDATE_GOLDEN === '1';
 const cache = new Map<string, Record<string, unknown>>();
 
 const NONCE = /(<untrusted(?: src=\\?"[^"\\]*\\?")? n=\\?")[0-9a-f]{8}(\\?")/g; // the fence nonce is random per process
+const WRITER = /"written_by":"\d+\.\d+\.\d+[^"]*"/g, THIS_VERSION = /this plangraph \(\d+\.\d+\.\d+[^)]*\)/g; // format.json's writer stamp and the older-than-the-graph line
 export function normalise(v: unknown): unknown {
-  if (typeof v === 'string') return v.replace(NONCE, '$1<N>$2');
+  if (typeof v === 'string') return v.replace(NONCE, '$1<N>$2').replace(WRITER, '"written_by":"<VERSION>"').replace(THIS_VERSION, 'this plangraph (<VERSION>)'); // the version of the tool is not part of a golden value
   if (typeof v === 'number') return Number.isNaN(v) ? 'NaN' : !Number.isFinite(v) ? (v > 0 ? 'Infinity' : '-Infinity') : Object.is(v, -0) ? 0 : Number.isInteger(v) ? v : Number(v.toPrecision(12));
   if (typeof v === 'bigint') return `${v}n`;
   if (v === undefined) return '(undefined)';

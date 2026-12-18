@@ -121,7 +121,7 @@ test('a child whose data format is newer than this tool is a data error naming t
   fs.writeFileSync(path.join(w.child, 'format.json'), '{"format_version":999,"min_reader":999,"storage":"entity","history":1}');
   const p = tree(w.parent);
   const r = await run(w.ws, ['ingest', 'absorb', 'svc']);
-  assert.equal(r.code, 2, out(r)); assert.match(out(r), /the child graph: \.: data format 999/);
+  assert.equal(r.code, 2, out(r)); assert.match(out(r), /the child graph: \.: this plangraph \(\S+\) reads data format 5 and the graph is format 999/);
   assert.ok(!out(r).includes(w.child), 'the child path is not echoed');
   assert.deepEqual(tree(w.parent), p);
 });

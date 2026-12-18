@@ -4,7 +4,7 @@
 
 plangraph is a Claude Code plugin that keeps a project's plan as a small graph in git: requirements, decisions, tasks and tickets, people, repositories and history, as one small text file per node. It takes over an existing repository (`plangraph setup takeover`) or starts from one plan document, answers plan questions with one local command that prints a few lines ("can this start?", "who owns this?", "what breaks if it moves to Ben?"), generates documents from the graph, and checks every answer against two exact rules (a handoff rule and a capacity rule). It never calls a model and never writes to Jira, GitHub or Confluence.
 
-Status: 3.1.4: eighteen commands, seven read-only MCP tools, five approval tools, five skills, spec traceability (`ingest trace`) and document reconciliation: registers, decisions-made lists, errata, rules, requirement history and reviewer verdicts (`ingest registers|errata|rules|history-reqs`, `record verdict`, `status --verdicts`). Evidence is a citation check, and verdicts come from reviewers outside the tool. What was verified, and what was not, is listed in [docs/LAUNCH.md](docs/LAUNCH.md) and in [Known limits](#known-limits-and-roadmap). No token or accuracy benefit has been measured (see [Measured results](#measured-results)); nothing here claims one.
+Status: 3.1.5: eighteen commands, seven read-only MCP tools, five approval tools, five skills, spec traceability (`ingest trace`) and document reconciliation: registers, decisions-made lists, errata, rules, requirement history and reviewer verdicts (`ingest registers|errata|rules|history-reqs`, `record verdict`, `status --verdicts`). Evidence is a citation check, and verdicts come from reviewers outside the tool. What was verified, and what was not, is listed in [docs/LAUNCH.md](docs/LAUNCH.md) and in [Known limits](#known-limits-and-roadmap). No token or accuracy benefit has been measured (see [Measured results](#measured-results)); nothing here claims one.
 
 ## Contents
 
@@ -284,7 +284,7 @@ plangraph status | 4 tickets (3 tasks, 1 epic), 0 repos, 1 person
 owners: Ana 3
 epics: sp:2026-01-05-widget-export 0/3
 fresh: index 9158ae19, cache age unknown
-done 0/3 tasks (0 from plan snapshot, 0 from tracker cache)
+done 0/3 tasks in the plan (0 from plan snapshot, 0 from the tracker's fetch cache or history tier)
 ```
 
    Text that comes from your data is printed inside `<untrusted>` fences, so the model treats it as data.

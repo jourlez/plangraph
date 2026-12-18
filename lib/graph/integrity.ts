@@ -68,8 +68,8 @@ export function integrity(files: GraphFiles, v1: ModelRecords, items: readonly O
   // an open ticket placed in a closed sprint: the plan says the sprint is over and the ticket is not done (verify calls it SPRINT_CLOSED; this is the line `check` prints)
   const co = carriedOver(buildModel({ tickets: (v1.tickets ?? []) as Ticket[], schedule: v1.schedule ?? [], config: v1.config ?? {}, sprints: files.sprints }));
   if (co.keys.length) {
-    const n = co.keys.length;
-    put('OPEN_IN_CLOSED_SPRINT', '', `${n} open ticket${n === 1 ? '' : 's'} (${co.sp} SP) ${n === 1 ? 'is' : 'are'} placed in closed sprint${co.sprints.length === 1 ? '' : 's'} ${co.sprints.map((x) => `S${x}`).join(', ')}; first: ${co.keys.slice(0, 5).map((k) => s(k, 120)).join(' ')}`);
+    const n = co.keys.length, one = co.keys.find((k) => !(k.startsWith('sp:') && !k.includes('/'))) ?? co.keys[0] as string; // a task, not an epic: `try` moves tasks
+    put('OPEN_IN_CLOSED_SPRINT', '', `${n} open ticket${n === 1 ? '' : 's'} (${co.sp} SP) ${n === 1 ? 'is' : 'are'} placed in closed sprint${co.sprints.length === 1 ? '' : 's'} ${co.sprints.map((x) => `S${x}`).join(', ')}; first: ${co.keys.slice(0, 5).map((k) => s(k, 120)).join(' ')}; next: \`plangraph try ${s(one, 120)} --find\` lists the sprints it can move to and \`plangraph record repair ${s(one, 120)} --sprint N\` applies one (\`--dry-run\` previews); to re-plan them all, set first_sprint in config.json to the next open sprint and run plangraph-solve-run (the plan skill)`);
   }
   // a live ticket that needs a dropped one: the edge stays in the plan text, the producer no longer blocks; one note per pair (Task 29)
   const gone = new Map<string, { at: string; reason: string }>();

@@ -11,6 +11,9 @@ import { writeHistoryRows } from '../lib/history/shards.ts';
 import { SAMPLES, SEEN, workItem } from './helpers/history-gen.ts';
 import { makeContext } from '../src/context.ts';
 import { writeDerivedHistory } from '../src/commands/history-derive.ts';
+import { writeScopeSnapshot } from '../src/commands/scope-snapshot.ts';
+import { historyDatedItems } from '../src/commands/history-obs.ts';
+import { readScope } from '../lib/scope.ts';
 import type { Row } from '../lib/history/kinds.ts';
 
 const BRAIN = path.join(import.meta.dirname, '..', 'bin', 'plangraph'), made: string[] = [];
@@ -81,4 +84,63 @@ test('check --drift reads the Jira work items of the history tier: a plan ticket
   assert.match(r.stdout, /DRIFT_DONE sp:demo\/0 ST-1/, r.stdout + r.stderr);
   assert.doesNotMatch(r.stdout, /DRIFT_DONE sp:demo\/1/, 'an In Progress issue is not a done drift');
   assert.match(r.stdout, /jira:acme: 2 fetched, 2 linked to a plan ticket/);
+});
+
+const ctxOf = (run: ReturnType<typeof world>) => makeContext({ cwd: run.repo, env: run.env as never, flags: {}, io: { out: () => {}, err: () => {} } } as never);
+
+test('forecast derives the burn-up from the created and resolved dates of the Jira work items when there are no scope snapshots', () => {
+  const run = world(), B = path.join(run.repo, '.plangraph');
+  writeHistoryRows(B, 'work_item', [
+    { ...workItem('ST', 1), status: 'Done', created: '2026-11-01T10:00:00.000Z', resolved: '2026-11-03T09:00:00.000Z', points: 2 },
+    { ...workItem('ST', 2), status: 'In Progress', created: '2026-11-02T10:00:00.000Z', points: 2 },
+  ], { seen: SEEN });
+  assert.equal(run('maintain', 'build').status, 0);
+  const f = run('forecast', '--velocity', '5,5');
+  assert.match(f.stdout, /^burn-up \(derived from the created and resolved dates of 2 Jira work items, with today's points; the daily scope snapshots replace it once there are 2\): scope 2 to 4 pts, done 0 to 2 pts \(2026-11-01 to \d{4}-\d{2}-\d{2}\)$/m, f.stdout + f.stderr);
+  assert.doesNotMatch(f.stdout, /needs 2 daily scope snapshots/);
+});
+
+test('writeScopeSnapshot writes today\'s row from the tracker tier (history only), replaces it the same day, and writes nothing without Jira configured', () => {
+  const run = world(), B = path.join(run.repo, '.plangraph');
+  assert.equal(writeScopeSnapshot(ctxOf(run)), false, 'no Jira in the configuration');
+  assert.deepEqual(readScope(B), []);
+  const cfg = JSON.parse(fs.readFileSync(path.join(B, 'config.json'), 'utf8')) as Record<string, unknown>;
+  fs.writeFileSync(path.join(B, 'config.json'), `${JSON.stringify({ ...cfg, sources: { jira: { site_url: 'https://tracker.example' } } })}\n`);
+  assert.equal(writeScopeSnapshot(ctxOf(run)), true);
+  const rows = readScope(B);
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0]?.src, rows[0]?.done_pts, rows[0]?.open_pts, rows[0]?.total_pts, rows[0]?.done_n], ['jira', 2, 4, 6, 1]);
+  assert.equal(run('maintain', 'build').status, 0); // a snapshot is a graph file: the index is rebuilt before the next command, as after any write
+  assert.equal(writeScopeSnapshot(ctxOf(run)), true);
+  assert.equal(readScope(B).length, 1, 'the same day: replaced, not added');
+  cfg.jira = { tenant: 'acme' }; fs.writeFileSync(path.join(B, 'config.json'), `${JSON.stringify(cfg)}\n`);
+  assert.equal(run('maintain', 'build').status, 0);
+  assert.equal(writeScopeSnapshot(ctxOf(run)), true);
+  assert.equal(readScope(B)[0]?.src, 'jira:acme', 'a configured tenant names the snapshot');
+});
+
+test('writeScopeSnapshot refuses to write through a file or a symlink in place of runs/scope', () => {
+  const run = world(), B = path.join(run.repo, '.plangraph');
+  const cfg = JSON.parse(fs.readFileSync(path.join(B, 'config.json'), 'utf8')) as Record<string, unknown>;
+  fs.writeFileSync(path.join(B, 'config.json'), `${JSON.stringify({ ...cfg, jira: { tenant: 'acme' } })}\n`);
+  fs.mkdirSync(path.join(B, 'runs'), { recursive: true });
+  const target = path.join(B, 'runs', 'scope');
+  fs.writeFileSync(target, 'not a directory\n');
+  assert.equal(writeScopeSnapshot(ctxOf(run)), false, 'a file');
+  fs.rmSync(target); fs.symlinkSync(os.tmpdir(), target);
+  assert.equal(writeScopeSnapshot(ctxOf(run)), false, 'a symlink');
+  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((f) => /^[0-9a-f]{8}\.jsonl$/.test(f)), []);
+});
+
+test('historyDatedItems reads created, resolved and points of the Jira tasks; an epic is left out and an unsized item has no points; the answer is read once per context', () => {
+  const run = world(), B = path.join(run.repo, '.plangraph');
+  writeHistoryRows(B, 'work_item', [
+    { ...workItem('ST', 1), created: '2026-11-01T10:00:00.000Z', resolved: '2026-11-03T09:00:00.000Z', points: 2 },
+    { ...workItem('ST', 2), created: '2026-11-02T10:00:00.000Z' },
+    { ...workItem('ST', 3), created: '2026-11-02T11:00:00.000Z', type: 'Epic', hierarchy: 1, points: 40 },
+  ], { seen: SEEN });
+  using ctx = ctxOf(run);
+  const got = historyDatedItems(ctx);
+  assert.deepEqual(got.map((i) => [i.created.slice(0, 10), i.resolved?.slice(0, 10) ?? null, i.points]).sort(), [['2026-11-01', '2026-11-03', 2], ['2026-11-02', null, null]]);
+  assert.equal(historyDatedItems(ctx), got, 'the same array: memoized');
 });

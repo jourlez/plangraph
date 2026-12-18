@@ -369,7 +369,7 @@ test('open-items is strict on the data format whenever it writes (--write, --clo
   fs.writeFileSync(path.join(b, 'format.json'), '{"format_version":99,"min_reader":99}\n'); // a newer directory: refused
   for (const args of [['record', 'open-item', '--write'], ['record', 'open-item', '--register', 'T-1', 'x', '--owner', 'A', '--due', '2', '--text', 't'], ['record', 'open-item', '--close', 'T-1', 'x'], ['record', 'open-item', '--reopen', 'T-1', 'x']]) {
     const r = run(d, args);
-    assert.equal(r.status, 2, args.join(' ')); assert.match(r.stderr, /^error: .*data format 99 .*newer.*\nhint: upgrade the plangraph plugin, then retry\n/, args.join(' '));
+    assert.equal(r.status, 2, args.join(' ')); assert.match(r.stderr, /^error: .*graph is format 99 .*update the plugin\n(?!hint:)/, args.join(' '));
     assert.equal(fs.existsSync(path.join(b, 'open-items.jsonl')), false, args.join(' '));
   }
 });

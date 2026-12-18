@@ -297,7 +297,7 @@ test('(c) the too-new error shows the plan dir relative to the repo root', () =>
   for (const args of [['ticket', 'T-1'], ['maintain', 'export']]) {
     const e = run(d, args);
     assert.equal(e.status, 2, args[0]);
-    assert.match(e.stderr, /^error: \.plangraph: data format 99 /, args[0]);
+    assert.match(e.stderr, /^error: \.plangraph: this plangraph \(\S+\) reads data format 5 and the graph is format 99 /, args[0]);
     assert.ok(!e.stderr.includes(d), e.stderr);
   }
 });

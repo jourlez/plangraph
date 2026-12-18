@@ -6,8 +6,9 @@ import crypto from 'node:crypto';
 import { writeAtomicSafe } from './fsafe.ts';
 import { parseJsonl, readDataCapped, presentDataFile, IngestError, DATA_REFUSALS } from './jsonl.ts';
 import { openNoFollow } from './platform-fs.ts';
+import { TOOL_VERSION, isVersion } from './version.ts';
 
-export const FORMAT_VERSION = 4; // what this tool writes and the only format it reads (2: entity files; 3: the volatile audit stamps live in runs/fingerprints/ and not in the nodes, docs/FORMAT.md section 11; 4: the history tier, history/<kind>/<shard>.jsonl, docs/HISTORY.md; a format 3 graph is migrated in place, lib/migrate/steps.ts)
+export const FORMAT_VERSION = 5; // what this tool writes and the only format it reads (2: entity files; 3: the volatile audit stamps live in runs/fingerprints/ and not in the nodes, docs/FORMAT.md section 11; 4: the history tier, history/<kind>/<shard>.jsonl, docs/HISTORY.md; 5: the shard layout of 3.1 (finer work_item, commit_ref and edge shards), which 3.0 misreads, so 3.0 must refuse it; a format 3 graph is migrated in place, lib/migrate/steps.ts)
 export type FormatErrorCode = 'BAD_FORMAT' | 'TOO_NEW' | 'TOO_OLD';
 export class FormatError extends Error { declare code: FormatErrorCode; constructor(code: FormatErrorCode, msg: string) { super(msg); this.code = code; } }
 
@@ -246,7 +247,8 @@ export function readFormat(dir: string): FormatInfo {
 /** The canonical text of format.json for `info`: unknown fields kept by the caller, `history` stamped from format 4 on. */
 export function formatText(info: { format_version: number; min_reader: number; storage?: string; [k: string]: unknown }): string {
   // format 4 holds the history tier: the marker names its schema major version (lib/history/kinds.ts HISTORY_VERSION, docs/HISTORY.md)
-  return canonLine({ ...info, ...(info.format_version >= 4 ? { history: 1 } : {}) }, { order: ['format_version', 'min_reader', 'storage', 'history'] }) + '\n';
+  // `written_by` names the plangraph that wrote the file: an older plangraph that meets a newer graph says so (checkFormat) instead of misreading it
+  return canonLine({ ...info, ...(info.format_version >= 4 ? { history: 1 } : {}), written_by: TOOL_VERSION }, { order: ['format_version', 'min_reader', 'storage', 'history', 'written_by'] }) + '\n';
 }
 export function writeFormat(dir: string, { format_version, min_reader, storage }: { format_version: number; min_reader: number; storage?: string }): void {
   const old = ((): Partial<FormatInfo> => { try { return readFormat(dir); } catch { return {}; } })(); // keep unknown fields
@@ -255,10 +257,15 @@ export function writeFormat(dir: string, { format_version, min_reader, storage }
 // supported = {version, min}. mode 'write' (default): any newer directory is a hard error. mode 'read': a newer directory is readable
 // when its min_reader <= our version (additive changes only; unknown fields are ignored).
 export interface FormatCheck { version: number; min_reader: number; status: 'newer-readable' | 'ok' }
+/** The one line an older plangraph prints for a newer graph: both versions when the graph names its writer (`written_by`), else the data formats. */
+export function newerText(f: FormatInfo, reads: number): string {
+  const by = f.written_by;
+  return isVersion(by) ? `this plangraph (${TOOL_VERSION}) is older than the graph (written by ${by}): update the plugin` : `this plangraph (${TOOL_VERSION}) reads data format ${reads} and the graph is format ${f.format_version} (needs reader >= ${f.min_reader}): update the plugin`;
+}
 export function checkFormat(dir: string, supported: { version: number } = { version: FORMAT_VERSION }, { mode = 'write' }: { mode?: 'read' | 'write' } = {}): FormatCheck {
   const f = readFormat(dir);
   const tooNew = mode === 'read' ? f.min_reader > supported.version : f.format_version > supported.version;
-  if (tooNew) throw new FormatError('TOO_NEW', `${dir}: data format ${f.format_version} (needs reader >= ${f.min_reader}) is newer than this tool supports (${supported.version}): upgrade the plangraph tool`);
+  if (tooNew) throw new FormatError('TOO_NEW', `${dir}: ${newerText(f, supported.version)}`);
   // an older directory (format 1 to 3) is refused: 3.0 reads format 4 only and ships no migration. A directory without format.json (format 0) is a new one.
   if (f.format_version >= 1 && f.format_version < supported.version) throw new FormatError('TOO_OLD', `${dir}: data format ${f.format_version} is older than the format ${supported.version} this plangraph reads; ${f.format_version >= 3 ? 'run plangraph maintain migrate (it keeps every file)' : 'this plangraph cannot migrate it: rebuild it from its sources with plangraph setup takeover (the rebuild discards schedules, people and other data that no document holds)'}`);
   return { version: f.format_version, min_reader: f.min_reader, status: f.format_version > supported.version ? 'newer-readable' : 'ok' };

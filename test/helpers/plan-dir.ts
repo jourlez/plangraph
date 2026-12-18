@@ -46,6 +46,8 @@ export function writePlanDir(dir: string, plan: GenPlan, extras: Extras = {}): v
 export function normalizeGolden(text: string): string {
   return text
     .replace(/"(fp|built)":"[0-9a-f]{8,16}"/g, '"$1":"<FP>"')
+    .replace(/"written_by":"\d+\.\d+\.\d+[^"]*"/g, '"written_by":"<VERSION>"') // the plangraph that wrote format.json: a release changes it
+    .replace(/this plangraph \(\d+\.\d+\.\d+[^)]*\)/g, 'this plangraph (<VERSION>)')
     .replace(/\bplangraph [0-9a-f]{8} \|/g, 'plangraph <FP> |')
     .replace(/ violations @[0-9a-f]{8}\b/g, ' violations @<FP>')
     .replace(/(stale vs \S+ \(|updated for \d+ tickets at |"audited_at":")[0-9a-f]{7}\b/g, '$1<SHA7>') // the commit of the fixture holds the plan files, so its short sha depends on the layout

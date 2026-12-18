@@ -77,7 +77,6 @@ export function render(col: ReturnType<typeof makeCollector>, { name, code, json
 }
 
 const processIo = (): IO => ({ out: (s) => process.stdout.write(`${s}\n`), err: (s) => process.stderr.write(`${s}\n`) });
-const FORMAT_HINTS = new Map([['TOO_NEW', 'upgrade the plangraph plugin, then retry']]);
 
 /** A format message names the plan dir by its absolute path (lib/store.ts); printed, it names it relative to the repository root. */
 export const relDir = (ctx: { dir?: string; root?: string } | null | undefined, msg: unknown): string => (ctx?.dir && ctx?.root ? String(msg).split(ctx.dir).join(path.relative(ctx.root, ctx.dir) || '.') : String(msg));
@@ -88,7 +87,7 @@ export function formatGuard(ctx: Ctx, cmd: Pick<Command, 'guard'>, values: Recor
   if (mode === 'none' || !fs.existsSync(ctx.dir)) return;
   try { checkFormat(ctx.dir); } catch (e) {
     if (!(e instanceof FormatError)) throw e;
-    throw new PlangraphError('DATA', relDir(ctx, e.message), { hint: FORMAT_HINTS.get(e.code), cause: e });
+    throw new PlangraphError('DATA', relDir(ctx, e.message), { cause: e });
   }
 }
 // The envelope's fresh object, read after the run (the handle's fingerprints outlive its close).

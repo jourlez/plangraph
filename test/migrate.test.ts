@@ -46,13 +46,15 @@ const tree = (g: string): Record<string, string> => Object.fromEntries(sourceFil
 const noIndex = { rebuild: () => {} };
 const rejects = async (p: Promise<unknown>, code: string, re: RegExp): Promise<void> => { await assert.rejects(p, (e: MigrateError) => e instanceof MigrateError && e.code === code && re.test(e.message)); };
 
-test('the registry holds one step, 3 to 4, which rewrites no file: format 3 files are valid format 4 files', () => {
-  assert.deepEqual(STEPS.map((x) => [x.from, x.to, x.id]), [[3, 4, 'history-tier']]);
+test('the registry holds the steps 3 to 4 and 4 to 5, which rewrite no file: format 3 and 4 files are valid format 5 files', () => {
+  assert.deepEqual(STEPS.map((x) => [x.from, x.to, x.id]), [[3, 4, 'history-tier'], [4, 5, 'shard-layout']]);
   assert.equal(oldestSupported(STEPS, FORMAT_VERSION), 3);
   assert.doesNotThrow(() => checkSteps(STEPS));
-  const [step] = STEPS as readonly [MigrationStep];
-  for (const rel of ['nodes/ticket/ab/x.pg', 'schedules/CURRENT', 'history.jsonl', 'meta.jsonl', 'config.json']) assert.equal(step.select(rel), false, rel);
-  assert.equal(step.transform('x', 'unchanged\n'), 'unchanged\n');
+  for (const step of STEPS as readonly MigrationStep[]) {
+    for (const rel of ['nodes/ticket/ab/x.pg', 'schedules/CURRENT', 'history.jsonl', 'meta.jsonl', 'config.json', 'history/work_item/x/0.jsonl']) assert.equal(step.select(rel), false, rel);
+    assert.equal(step.transform('x', 'unchanged\n'), 'unchanged\n');
+  }
+  assert.equal((STEPS[1] as MigrationStep).minReader, 5, 'format 5 needs a reader that knows the 3.1 shard layout: 3.0 must refuse it');
 });
 
 test('checkSteps accepts one unbroken chain and refuses gaps, repeats and jumps; oldestSupported finds the start of the chain', () => {
@@ -152,7 +154,7 @@ test('a graph outside git, a staged file or a non-empty backup directory is refu
 });
 
 test('a newer graph, a graph below the oldest supported format and a directory with no format.json are refused', async () => {
-  await rejects(migrateGraph(graph(9), { steps: STEPS2, latest: 6, ...noIndex }), 'TOO_NEW', /newer than this tool supports \(6\).*upgrade/);
+  await rejects(migrateGraph(graph(9), { steps: STEPS2, latest: 6, ...noIndex }), 'TOO_NEW', /this plangraph \(.*\) reads data format 6 and the graph is format 9.*update the plugin/);
   await rejects(migrateGraph(graph(3), { steps: STEPS2, latest: 6, ...noIndex }), 'NO_PATH', /oldest format this plangraph migrates \(4\).*setup takeover/);
   const empty = mk();
   await rejects(migrateGraph(empty, { steps: STEPS2, latest: 6, ...noIndex }), 'NO_GRAPH', /no format\.json/);
@@ -202,7 +204,7 @@ test('maintain migrate on a current graph says nothing to migrate (exit 0); an o
   fs.writeFileSync(fmt, '{"format_version":99,"min_reader":99}\n');
   const newer = cli(d, ['maintain', 'migrate']);
   assert.equal(newer.status, 2);
-  assert.match(newer.stderr + newer.stdout, /newer than this tool supports/);
+  assert.match(newer.stderr + newer.stdout, /this plangraph \(\S+\) reads data format 5 and the graph is format 99.*update the plugin/);
   fs.writeFileSync(fmt, orig);
   const bad = cli(d, ['maintain', 'migrate', '--to', '9']);
   assert.equal(bad.status, 2);

@@ -3,22 +3,28 @@ import { buildMap, render, MAP_BUDGET } from '../../lib/digest.ts';
 import { modelFromDb, needBrain, verbose } from './shared.ts';
 import { loadExtras } from '../../lib/extras.ts';
 import { doneCounts } from './done-source.ts';
+import { lagText, trackerLag } from './sync.ts';
+import { carriedOver } from '../../lib/sprint-now.ts';
 import { knowledgeFreshness, readKnowledgeRows } from '../../lib/knowledge.ts';
 import { isoDay } from '../../lib/clock.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
-function map(ctx: Ctx, args: Args<{ repo?: string }>): number {
+async function map(ctx: Ctx, args: Args<{ repo?: string }>): Promise<number> {
   needBrain(ctx);
   const model = modelFromDb(ctx), extras = loadExtras(ctx, { model });
   const fp = (ctx.db() as { fingerprint?: string }).fingerprint;
-  const done = doneCounts(ctx, model), line = `done ${done.done}/${done.tasks} tasks (${done.fromPlan} from plan snapshot, ${done.fromTracker} from tracker cache)`;
+  const done = doneCounts(ctx, model), lag = await trackerLag(ctx, model), co = carriedOver(model);
+  // where each number comes from: the plan's own status wins when a ticket has one, the tracker (fetch cache and history tier) answers for a ticket whose plan status is empty; what the tracker closed
+  // and the plan still holds open is named, not counted
+  const line = `done ${done.done}/${done.tasks} tasks in the plan (${done.fromPlan} from plan snapshot, ${done.fromTracker} from the tracker's fetch cache or history tier)${lag.tasks ? `; ${lagText(lag, '')}` : ''}`;
+  const sline = co.keys.length ? `${co.keys.length} open task${co.keys.length === 1 ? '' : 's'} (${co.sp} SP) sit${co.keys.length === 1 ? 's' : ''} in closed sprints (${co.sprints.map((x) => `S${x}`).join(', ')}): plangraph check names the next step` : null;
   const fresh = knowledgeFreshness(readKnowledgeRows(ctx.dir), isoDay(ctx.now()));
   const kline = fresh.sources ? `knowledge: ${fresh.sources} saved sources, newest ${fresh.newest}, ${fresh.stale} stale` : null;
-  const extra = Math.ceil((line.length + (kline?.length ?? 0) + 2) / 4); // the lines appended below count against the 500-token bound
+  const extra = Math.ceil((line.length + (kline?.length ?? 0) + (sline?.length ?? 0) + 3) / 4); // the lines appended below count against the 500-token bound
   const d = buildMap(model, { maxTokens: MAP_BUDGET - extra, extras, fresh: { fp: fp ?? '', ageDays: null }, ...(args.values.repo !== undefined ? { repo: args.values.repo } : {}), verbose: verbose(args) });
-  ctx.io.data?.({ ...(d.data as object), done, ...(fresh.sources ? { knowledge: fresh } : {}) }, { next: [] });
-  ctx.io.outBlock([...render(d).text.split('\n'), ...(d.single ? [] : [line]), ...(kline && !d.single ? [kline] : [])]);
+  ctx.io.data?.({ ...(d.data as object), done: { ...done, lag }, ...(fresh.sources ? { knowledge: fresh } : {}) }, { next: [] });
+  ctx.io.outBlock([...render(d).text.split('\n'), ...(d.single ? [] : [line]), ...(kline && !d.single ? [kline] : []), ...(sline && !d.single ? [sline] : [])]);
   return 0;
 }
 export const commands: CommandMap = {

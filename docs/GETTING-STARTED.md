@@ -126,7 +126,7 @@ plangraph status   # runs
 plangraph status | 4 tickets (3 tasks, 1 epic), 1 repos, 0 people
 epics: sp:2026-01-05-widget-export 0/3
 fresh: index 359cd635, cache age unknown
-done 0/3 tasks (0 from plan snapshot, 0 from tracker cache)
+done 0/3 tasks in the plan (0 from plan snapshot, 0 from the tracker's fetch cache or history tier)
 ```
 
 `status` is the short overview Claude reads at the start of a task: counts, epics with progress, how fresh the index is. It is bounded at 500 estimated tokens.

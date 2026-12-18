@@ -5,8 +5,10 @@ import { ident, oneLine } from '../../lib/sanitize.ts';
 import { aliasSites, fenceBlock, identityMapOf, needBrain, usage, verbose } from './shared.ts';
 import { withHistoryObs } from './history-obs.ts';
 import { openStore } from '../../lib/planstore.ts';
-import { planTierStatuses } from './done-source.ts';
+import { effectiveStatuses, planTierStatuses } from './done-source.ts';
+import { closedStatuses } from '../../lib/frozen.ts';
 import type { Ctx, Args } from '../context.ts';
+import type { Model } from '../../lib/model.ts';
 import type { CommandMap } from '../registry.ts';
 
 const MAX_LINES = 40, MAX_LINES_V = 500, MAX_PUSH = 20, MAX_JSON = 2000, MAX_STATUSES = 10;
@@ -38,6 +40,26 @@ export async function trackerDoneOpen(ctx: Ctx): Promise<Map<string, { xid: stri
   const { drift } = await import('../../lib/graph/drift.ts');
   for (const f of drift(await driftInput(ctx))) if (f.code === 'DRIFT_DONE' && !out.has(f.key)) out.set(f.key, { xid: f.xid, status: f.ext ?? 'Done' });
   return out;
+}
+
+/** The plan lag: the plan tasks (not epics) the tracker has closed while the plan still has them open (`check --drift` DRIFT_DONE), how many and their points. The effective status of a task is
+ *  the plan's own when it has one (the tracker answers only for a task whose plan status is empty, and that task is already counted done), so these count as open everywhere (done, forecast, ready) until the plan is updated; this is what says so. */
+export async function trackerLag(ctx: Ctx, model: Model): Promise<{ tasks: number; pts: number }> {
+  let tasks = 0, pts = 0;
+  try {
+    const eff = effectiveStatuses(ctx), closed = closedStatuses(model.config);
+    for (const key of (await trackerDoneOpen(ctx)).keys()) {
+      const t = model.tickets.get(key);
+      if (!t || (key.startsWith('sp:') && !key.includes('/')) || closed.has(eff.get(key)?.status ?? '')) continue; // a task the done count already takes from the tracker (empty plan status) does not lag
+      tasks++; if (typeof t.sp === 'number' && Number.isFinite(t.sp) && t.sp > 0) pts += t.sp;
+    }
+  } catch { /* no index or no tracker data: nothing is known to lag */ }
+  return { tasks, pts };
+}
+
+/** The line that names the plan lag, or null when there is none: `lead` opens the sentence. */
+export function lagText(lag: { tasks: number; pts: number }, lead: string): string | null {
+  return lag.tasks === 0 ? null : `${lead}the tracker says ${lag.tasks} more task${lag.tasks === 1 ? '' : 's'} (${Math.round(lag.pts * 10) / 10} pts) ${lag.tasks === 1 ? 'is' : 'are'} Done, still open in the plan: plangraph check --drift`;
 }
 
 /** The one line that says a plan task is still open in the plan while its tracker issue is closed. */

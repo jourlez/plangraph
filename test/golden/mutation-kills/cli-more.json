@@ -291,8 +291,7 @@
    "code": 2,
    "out": [],
    "err": [
-    "error: .plangraph: data format 9 (needs reader >= 9) is newer than this tool supports (4): upgrade the plangraph tool",
-    "hint: upgrade the plangraph plugin, then retry",
+    "error: .plangraph: this plangraph (<VERSION>) reads data format 5 and the graph is format 9 (needs reader >= 9): update the plugin",
     "try: plangraph explain maintain export"
    ]
   },
@@ -300,8 +299,7 @@
    "code": 2,
    "out": [],
    "err": [
-    "error: .plangraph: data format 9 (needs reader >= 9) is newer than this tool supports (4): upgrade the plangraph tool",
-    "hint: upgrade the plangraph plugin, then retry",
+    "error: .plangraph: this plangraph (<VERSION>) reads data format 5 and the graph is format 9 (needs reader >= 9): update the plugin",
     "try: plangraph explain ticket"
    ]
   },

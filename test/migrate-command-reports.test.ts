@@ -55,7 +55,7 @@ test('each refusal maps to its exit code and hint; a damaged format.json is a da
   const code = (c: string) => cli({ code: c });
   assert.equal(code('NO_PATH').status, 2);
   assert.match(all(code('NO_PATH')), /setup takeover/);
-  assert.match(all(code('TOO_NEW')), /upgrade the plangraph plugin/);
+  assert.match(all(code('TOO_NEW')), /stub refusal TOO_NEW/);
   assert.match(all(code('NO_GRAPH')), /plangraph setup init/);
   assert.match(all(code('NEEDS_BACKUP')), /stub refusal NEEDS_BACKUP/);
   const usage = code('BAD_TARGET'), backup = code('BACKUP_FAILED'), big = code('TOO_BIG');
