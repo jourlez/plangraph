@@ -16,7 +16,9 @@ const optStr = (r: Row, k: string): string | null => (r[k] !== undefined && !isS
 
 export interface SpecModule { id: string; doc: string; title: string; level: number; parent: string; stage: string; line: number; expected?: true; code_module?: string }
 /** `ticket` names a plan ticket, or, with `kind` `requirement`, a project requirement (the bridge); `fp` and `tfp` are the fingerprints of the spec statement and of the project requirement's text when it was accepted */
-export interface SpecDecision { req: string; ticket: string; decision: 'accepted' | 'rejected' | 'waived'; covers: 'full' | 'partial' | ''; by: string; at: string; why: string; kind?: 'requirement'; fp?: string; tfp?: string }
+export interface SpecDecision { req: string; ticket: string; decision: 'accepted' | 'rejected' | 'waived'; covers: 'full' | 'partial' | ''; by: string; at: string; why: string; kind?: 'requirement'; fp?: string; tfp?: string;
+  /** what the judge said it relied on: a verbatim excerpt of the target's text (checked when recorded), and how sure it was; absent on rows of earlier versions (read as `medium`) */
+  quote?: string; confidence?: 'low' | 'medium' | 'high' }
 export interface Proposal { req: string; ticket: string; kind?: 'requirement'; score: number; signals: string[]; conf: 'high' | 'medium' | 'low'; rank: number; ambiguous?: true; fp_req: string; fp_ticket: string }
 
 interface FileSpec { file: string; order: string[]; sort: (r: Row) => string; problem: (r: Row) => string | null; mode: number }
@@ -25,8 +27,8 @@ const MODULES: FileSpec = {
   problem: (r) => (!isStr(r.id) || !/^smod:[a-z0-9][a-z0-9._:-]{0,119}$/.test(r.id) ? '"id" is not a spec module id' : !isStr(r.doc) ? '"doc" must be a string' : !isStr(r.title) ? '"title" must be a string' : !Number.isSafeInteger(r.level) ? '"level" must be a whole number' : !Number.isSafeInteger(r.line) ? '"line" must be a whole number' : (optStr(r, 'parent') ?? optStr(r, 'stage') ?? optStr(r, 'code_module'))),
 };
 const DECISIONS: FileSpec = {
-  file: 'spec/decisions.jsonl', order: ['req', 'ticket', 'kind', 'decision', 'covers', 'by', 'at', 'why', 'fp', 'tfp'], mode: 0o644, sort: (r) => `${String(r.req)}\u0000${String(r.ticket)}\u0000${String(r.decision)}`,
-  problem: (r) => (!isStr(r.req) || r.req === '' ? '"req" must be a requirement id' : !isStr(r.ticket) ? '"ticket" must be a string' : !['accepted', 'rejected', 'waived'].includes(r.decision as string) ? '"decision" must be accepted, rejected or waived' : !['full', 'partial', ''].includes(r.covers as string) ? '"covers" must be full, partial or empty' : r.kind !== undefined && r.kind !== 'requirement' ? '"kind" must be requirement' : (optStr(r, 'by') ?? optStr(r, 'at') ?? optStr(r, 'why') ?? optStr(r, 'fp') ?? optStr(r, 'tfp'))),
+  file: 'spec/decisions.jsonl', order: ['req', 'ticket', 'kind', 'decision', 'covers', 'by', 'at', 'why', 'fp', 'tfp', 'confidence', 'quote'], mode: 0o644, sort: (r) => `${String(r.req)}\u0000${String(r.ticket)}\u0000${String(r.decision)}`,
+  problem: (r) => (!isStr(r.req) || r.req === '' ? '"req" must be a requirement id' : !isStr(r.ticket) ? '"ticket" must be a string' : !['accepted', 'rejected', 'waived'].includes(r.decision as string) ? '"decision" must be accepted, rejected or waived' : !['full', 'partial', ''].includes(r.covers as string) ? '"covers" must be full, partial or empty' : r.kind !== undefined && r.kind !== 'requirement' ? '"kind" must be requirement' : r.confidence !== undefined && !['low', 'medium', 'high'].includes(r.confidence as string) ? '"confidence" must be low, medium or high' : (optStr(r, 'by') ?? optStr(r, 'at') ?? optStr(r, 'why') ?? optStr(r, 'fp') ?? optStr(r, 'tfp') ?? optStr(r, 'quote'))),
 };
 const PROPOSALS: FileSpec = {
   file: 'cache/spec-proposals.jsonl', order: ['req', 'ticket', 'kind', 'rank', 'score', 'conf', 'signals', 'ambiguous', 'fp_req', 'fp_ticket'], mode: 0o600, sort: (r) => `${String(r.req)}\u0000${String(1000 + Number(r.rank))}\u0000${String(r.ticket)}`,
@@ -47,7 +49,15 @@ function write(dir: string, s: FileSpec, rows: readonly Row[]): void {
 
 export const readSpecModules = (dir: string): SpecModule[] => read(dir, MODULES) as unknown as SpecModule[];
 export const writeSpecModules = (dir: string, rows: readonly SpecModule[]): void => write(dir, MODULES, rows as unknown as Row[]);
-export const readSpecDecisions = (dir: string): SpecDecision[] => read(dir, DECISIONS) as unknown as SpecDecision[];
+/** What a decision is about: the statement and the target. A waiver and a `complete` mark have no target, so the kind of decision tells them apart. */
+const identity = (r: { req: string; ticket: string; kind?: string; decision: string }): string => `${r.req}\u0000${r.ticket}\u0000${r.kind ?? ''}\u0000${r.ticket === '' ? r.decision : ''}`;
+/** The decisions with the latest one per statement and target kept: the later `at` wins, and among equal days the later row of the file. A file written by an earlier version may hold several. */
+export function latestDecisions(rows: readonly SpecDecision[]): SpecDecision[] {
+  const out = new Map<string, SpecDecision>();
+  for (const r of rows) { const k = identity(r), old = out.get(k); if (old === undefined || r.at >= old.at) out.set(k, r); }
+  return [...out.values()];
+}
+export const readSpecDecisions = (dir: string): SpecDecision[] => latestDecisions(read(dir, DECISIONS) as unknown as SpecDecision[]);
 export const writeSpecDecisions = (dir: string, rows: readonly SpecDecision[]): void => write(dir, DECISIONS, rows as unknown as Row[]);
 export const readProposals = (dir: string): Proposal[] => read(dir, PROPOSALS) as unknown as Proposal[];
 export const writeProposals = (dir: string, rows: readonly Proposal[]): void => write(dir, PROPOSALS, rows as unknown as Row[]);
@@ -58,7 +68,8 @@ export function mergeSpecModules(existing: readonly SpecModule[], doc: string, f
   const next = fresh.map((m) => { const o = old.get(m.id); return o?.code_module !== undefined && o.code_module !== '' ? { ...m, code_module: o.code_module } : m; });
   return [...existing.filter((m) => m.doc !== doc), ...next].sort((a, b) => cmp(a.id, b.id));
 }
-/** Records one decision: a later decision of the same kind for the same requirement and ticket replaces the earlier one. */
+/** Records one decision: it replaces any earlier decision about the same statement and target (an acceptance, then a rejection, then an acceptance again leaves one row). */
 export function addDecision(rows: readonly SpecDecision[], d: SpecDecision): SpecDecision[] {
-  return [...rows.filter((r) => !(r.req === d.req && r.ticket === d.ticket && r.decision === d.decision && r.kind === d.kind)), d];
+  const k = identity(d);
+  return [...rows.filter((r) => identity(r) !== k), d];
 }
