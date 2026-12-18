@@ -1,0 +1,81 @@
+// plangraph spec audit sample | record | report: the second-reader audit of the judge's accepted decisions (lib/spec/audit.ts). `sample` writes a sheet with no verdict and empty label
+// columns; `record` reads the labelled sheet strictly and stores the labels in spec/audit.jsonl with the text fingerprints it was given; `report` computes the precision of "covered" and
+// its Wilson 95% interval from the stored labels. Deterministic, offline. Sheet text, statement text and node text are untrusted: printed through oneLine, never in an error message.
+import { oneLine } from '../../lib/sanitize.ts';
+import { readCapped } from '../../lib/jsonl.ts';
+import { writeAtomicSafe } from '../../lib/fsafe.ts';
+import { refuseWrite } from '../../lib/planstore.ts';
+import { auditReport, frozenToken, parseSheet, publishGate, renderSheet, sampleOrder } from '../../lib/spec/audit.ts';
+import type { AuditError, AuditLabel, AuditReport } from '../../lib/spec/audit.ts';
+import { readAuditLabels, writeAuditLabels } from '../../lib/spec/store.ts';
+import { actorOf } from './flow-util.ts';
+import { auditNow, covered, loadState } from './spec-io.ts';
+import { usage } from './shared.ts';
+import type { ReqCov } from '../../lib/spec/coverage.ts';
+import type { Args, Ctx } from '../context.ts';
+
+const MAX_SAMPLE = 1000, SHEET_BYTES = 2 * 1024 * 1024, STATES = ['covered', 'partial', 'specified', 'any'];
+const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+export async function specAuditSample(ctx: Ctx, args: Args<{ n?: number; seed?: number; module?: string; state?: string; format?: string; out?: string }>): Promise<number> {
+  const v = args.values, state = v.state ?? 'covered', format = v.format ?? 'tsv';
+  if (v.n === undefined || !Number.isInteger(v.n) || v.n < 1 || v.n > MAX_SAMPLE) throw usage(`spec audit sample needs --n N, a whole number from 1 to ${MAX_SAMPLE}`);
+  if (v.seed !== undefined && (!Number.isSafeInteger(v.seed) || v.seed < 0)) throw usage('--seed must be a whole number, 0 or more');
+  if (!STATES.includes(state)) throw usage(`--state: one of ${STATES.join(', ')}`);
+  if (format !== 'tsv' && format !== 'json') throw usage('--format: tsv or json');
+  if (v.out === undefined || v.out.trim() === '') throw usage('spec audit sample needs --out FILE: the sheet is written there (nothing else is written)');
+  const st = loadState(ctx), { rows } = covered(ctx, st), now = auditNow(st, rows), byId = new Map(rows.map((r) => [r.id, r] as const)), title = new Map(st.modules.map((m) => [m.id, m.title] as const));
+  let mod: string | null = null;
+  if (v.module !== undefined) { const hits = st.modules.filter((m) => m.id === v.module || m.title === v.module); if (hits.length !== 1) throw usage('--module: no single spec module has that id or title (plangraph status --spec lists them)'); mod = (hits[0] as { id: string }).id; }
+  const pool = [...now.keys()].filter((id) => { const r = byId.get(id); return r !== undefined && (state === 'any' || r.state === state) && (mod === null || r.module === mod); });
+  const picked = sampleOrder(pool, v.seed ?? 1).slice(0, v.n);
+  const summary = new Map(st.tickets.map((t) => [String(t.key), t.summary] as const)), nodeText = new Map([...st.project].map(([id, p]) => [id, p.text] as const));
+  const sheet = picked.map((id) => {
+    const r = byId.get(id) as ReqCov, ds = st.decisions.filter((d) => d.req === id && d.decision === 'accepted' && d.ticket !== '').sort((a, b) => cmp(a.ticket, b.ticket));
+    return { id, module: title.get(r.module) ?? '', statement: r.text, nodes: ds.map((d) => `${d.ticket}: ${[(d.kind === 'requirement' ? nodeText : summary).get(d.ticket)].join('')}`), quotes: ds.flatMap((d) => (d.quote !== undefined ? [d.quote] : [])), frozen: frozenToken(id, now.get(id)?.stored ?? 'covered', now.get(id) ?? { fp: '', nodes: '', nfp: '' }) };
+  });
+  try { writeAtomicSafe(v.out, renderSheet(sheet, format), { mode: 0o600 }); } catch (e) { refuseWrite(e); }
+  ctx.io.out(`audit sheet: ${sheet.length} of ${pool.length} accepted statement(s) (state ${state}${mod !== null ? `, module ${oneLine(title.get(mod) ?? mod, 60)}` : ''}, seed ${v.seed ?? 1}) written to ${oneLine(v.out, 120)}; the label column is empty and the first judge's verdict is not in it`);
+  ctx.io.out('next: a second reader fills label (covered, partial, not_covered or not_testable) and optionally missing; then plangraph spec audit record FILE --by NAME');
+  ctx.io.data?.({ sampled: sheet.length, pool: pool.length, seed: v.seed ?? 1, state, ids: picked }, { next: ['plangraph spec audit record FILE --by NAME'] });
+  return 0;
+}
+
+export async function specAuditRecord(ctx: Ctx, args: Args<{ by?: string }>): Promise<number> {
+  const file = args.positionals[0] as string;
+  let text: string;
+  try { text = readCapped(file, SHEET_BYTES, { follow: false }); } catch { throw usage('audit sheet: cannot read the file (a regular file, at most 2 MiB; a symlink is refused); nothing was written'); }
+  let labels: ReturnType<typeof parseSheet>;
+  try { labels = parseSheet(text); } catch (e) { throw usage(`${(e as AuditError).message}; nothing was written`); } // parseSheet throws AuditError only
+  const st = loadState(ctx), { rows } = covered(ctx, st), now = auditNow(st, rows), by = actorOf(ctx, args.values.by), at = ctx.now().toISOString().slice(0, 10);
+  const fresh: AuditLabel[] = [];
+  for (const l of labels) {
+    const cur = now.get(l.id);
+    if (cur === undefined) throw usage(`audit sheet: row ${l.line} names a statement with no accepted decision (an id this graph does not hold, or one that is waived or informational); nothing was written`);
+    // a drawn sheet carries the token of what the decision read then: read it back, and refuse a sheet whose statement text changed since
+    const drawn = l.frozen === '' ? 'unfrozen' : (['covered', 'partial'] as const).find((x) => frozenToken(l.id, x, cur) === l.frozen);
+    if (drawn === undefined) throw usage(`audit sheet: row ${l.line} was drawn from different statement or node texts or has a bad frozen token; draw the sample again; nothing was written`);
+    fresh.push({ req: l.id, label: l.label, by, at, fp: cur.fp, nodes: cur.nodes, nfp: cur.nfp, stored: drawn, ...(l.note !== '' ? { note: l.note } : {}) });
+  }
+  const replaced = new Set(fresh.map((l) => l.req));
+  writeAuditLabels(ctx.dir, [...readAuditLabels(ctx.dir).filter((l) => !(l.by === by && replaced.has(l.req))), ...fresh]);
+  ctx.io.out(`recorded ${fresh.length} label(s) by ${by}; next: plangraph spec audit report`);
+  ctx.io.data?.({ recorded: fresh.length, by }, { next: ['plangraph spec audit report'] });
+  return 0;
+}
+
+const pc = (x: number | null): string => (x === null ? '-' : `${Math.round(x * 1000) / 10}%`);
+export function reportLines(r: AuditReport): string[] {
+  const m = (k: 'covered' | 'partial' | 'unfrozen'): string => `${k}: ${(['covered', 'partial', 'not_covered', 'not_testable'] as const).map((c) => `${c} ${r.matrix[k][c]}`).join(', ')}`;
+  return [`labels: ${r.labels} (stale ${r.stale}, statement gone ${r.orphaned}); by ${Object.entries(r.by).sort((a, b) => cmp(a[0], b[0])).map(([k, n]) => `${oneLine(k, 40)} ${n}`).join(', ') || '-'}`,
+    `precision of covered (decisions that read as a full cover when labelled): ${r.covered}/${r.testable} testable = ${pc(r.precision)}; Wilson 95% interval ${pc(r.lo)} to ${pc(r.hi)}`,
+    `over every label, whatever the decision read: ${r.all.covered}/${r.all.testable} testable = ${pc(r.all.precision)}; Wilson 95% interval ${pc(r.all.lo)} to ${pc(r.all.hi)}`, 'decision when the sample was drawn (rows) against label (columns)', `  ${m('covered')}`, `  ${m('partial')}`, ...(r.matrix.unfrozen.covered + r.matrix.unfrozen.partial + r.matrix.unfrozen.not_covered + r.matrix.unfrozen.not_testable > 0 ? [`  ${m('unfrozen')} (sheets not drawn by spec audit sample: read against the decisions as recorded, never counted toward the publish rule)`] : [])];
+}
+export async function specAuditReport(ctx: Ctx, args: Args<{ by?: string }>): Promise<number> {
+  const st = loadState(ctx), { rows } = covered(ctx, st), by = args.values.by === undefined ? undefined : actorOf(ctx, args.values.by);
+  const r = auditReport(readAuditLabels(ctx.dir), auditNow(st, rows), by), gate = publishGate(r, st.cfg.audit);
+  for (const l of reportLines(r)) ctx.io.out(l);
+  ctx.io.out(`publish rule: ${gate.publish ? 'met' : 'not met'}: ${gate.reason}`);
+  ctx.io.data?.({ report: r, publish: gate.publish, reason: gate.reason, threshold: st.cfg.audit.threshold, min_labels: st.cfg.audit.minLabels }, { next: ['plangraph status --spec'] });
+  return 0;
+}

@@ -2,7 +2,8 @@
 import type { Args, Ctx } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
-const via = (name: 'specInit' | 'specIngest' | 'specPropose' | 'specAccept' | 'specReject' | 'specWaive' | 'specGaps') => (ctx: Ctx, args: Args): Promise<number> => import('./spec-io.ts').then((m) => m[name](ctx, args as never));
+const via = (name: 'specInit' | 'specIngest' | 'specPropose' | 'specAccept' | 'specReject' | 'specWaive' | 'specGaps' | 'specDelivered') => (ctx: Ctx, args: Args): Promise<number> => import('./spec-io.ts').then((m) => m[name](ctx, args as never));
+const audit = (name: 'specAuditSample' | 'specAuditRecord' | 'specAuditReport') => (ctx: Ctx, args: Args): Promise<number> => import('./spec-audit.ts').then((m) => m[name](ctx, args as never));
 const WHY = { type: 'string', missing: '--why needs a short text' } as const;
 const BY = { type: 'string' } as const;
 
@@ -21,4 +22,12 @@ export const commands: CommandMap = {
     summary: 'REQ --why TEXT [--undo]: record that a requirement does not apply (left out of every percentage and listed with its reason)' },
   'spec gaps': { run: via('specGaps'), positionals: [0, 0], writes: 'none', guard: 'soft', options: { module: { type: 'string', missing: '--module needs a spec module id or title' }, limit: { type: 'integer' } },
     summary: '[--module M] [--limit N]: the requirements with no confirmed ticket (no task, pending a decision, or partial), with their line numbers, then the fragments (headings and names: waive candidates, counted until waived) the owner may waive' },
+  'spec delivered': { run: via('specDelivered'), positionals: [0, 0], writes: 'none', guard: 'soft', options: { module: { type: 'string', missing: '--module needs a spec module id or title' }, state: { type: 'string' }, limit: { type: 'integer' } },
+    summary: '[--module M] [--state S] [--limit N]: the delivered state of each requirement statement (not_specified, specified, dropped, ticketed, in_progress, conflicted, claimed_done, code_evidenced, verified) with the weakest tickets that set it and the tier that gave their status (tracker history, tracker cache, plan); read-only, offline: the newest tracker observation beats the plan status, a Won\'t Do or Duplicate resolution is never delivered, code evidence is a merged pull request or a commit that names the ticket key, found in the history tier only when that data exists (no commit found means unverified, never not delivered); status --spec shows the counts and the two bounds' },
+  'spec audit sample': { run: audit('specAuditSample'), positionals: [0, 0], writes: 'file', guard: 'soft', options: { n: { type: 'integer' }, seed: { type: 'integer' }, module: { type: 'string' }, state: { type: 'string' }, format: { type: 'string' }, out: { type: 'string', missing: '--out needs a file path' } },
+    summary: '--n N --out FILE [--seed S] [--module M] [--state covered|partial|specified|any] [--format tsv|json]: write a deterministic random sample of the statements with an accepted decision (default: those the plan reads as covered; the same seed and decisions give the same sample) to a sheet for a second reader: statement text, the cited node texts, the judge\'s quotes, and EMPTY label and missing columns; the first judge\'s verdict is never in it'},
+  'spec audit record': { run: audit('specAuditRecord'), positionals: [1, 1], writes: 'text', guard: 'strict', options: { by: BY },
+    summary: 'SHEET [--by NAME]: read a labelled sheet (label: covered, partial, not_covered or not_testable; rows with an empty label are skipped) and store each label in spec/audit.jsonl with the statement and node text fingerprints, who (a person or a model name) and when; the whole sheet is validated first: a bad label, a repeated id, an id with no accepted decision or an oversize sheet writes nothing; a later label of the same reader for a statement replaces the earlier one' },
+  'spec audit report': { run: audit('specAuditReport'), positionals: [0, 0], writes: 'none', guard: 'soft', options: { by: BY },
+    summary: '[--by NAME]: from the stored labels (one per statement: the latest, or only NAME\'s): precision of covered (labelled covered over labelled testable, for decisions read as full), its Wilson 95% interval, n, the matrix of stored decision against label, labels gone stale (the statement or a node text changed) and whether the publish rule is met (spec.audit.min_labels testable labels and a lower bound of at least spec.audit.threshold)' },
 };
