@@ -68,9 +68,49 @@ const num = (x: number): string => String(Math.round(x * 10) / 10);
 export function scopeLine(growth: readonly number[], needed = 3): string {
   return growth.length >= needed ? `scope: +${num(median(growth))} pts per sprint (median of ${growth.length} measured, net)` : `scope: growth not modelled (${growth.length} measured sprints, ${needed} needed)`;
 }
-/** The burn-up line: scope and done points from the first to the last snapshot, or what is missing. */
-export function burnUpLine(rows: readonly ScopeRow[]): string {
-  if (rows.length < 2) return `burn-up: needs 2 daily scope snapshots (have ${rows.length}); each plangraph ingest fetch adds one`;
+/** A tracker work item as the burn-up derivation reads it: the day it was created, the day it was resolved (null while open) and its points (null when unsized). */
+export interface DatedItem { created: string; resolved: string | null; points: number | null }
+const DERIVED_DAYS = 400;
+const dayOf = (t: string): string => t.slice(0, 10);
+
+/** The daily scope rows the dates of work items give without any snapshot: on each day from the first creation to `today` (at most the last DERIVED_DAYS days), the points of the items
+ *  created by that day (scope) and of those resolved by it (done). Deterministic and offline. It reads today's points and the last resolution, so a later re-estimate, a reopened item or an item
+ *  the tracker deleted shows as if it had always been so; the daily snapshots (readScope) are exact and win whenever there are two. Items with no valid creation day are left out. */
+export function deriveScope(items: readonly DatedItem[], today: string, src = 'derived'): ScopeRow[] {
+  const made = new Map<string, DatedItem[]>(), shut = new Map<string, DatedItem[]>();
+  let first = '';
+  for (const it of items) {
+    const c = dayOf(it.created), r = it.resolved === null ? null : dayOf(it.resolved);
+    if (!DAY.test(c) || c > today) continue;
+    (made.get(c) ?? made.set(c, []).get(c) as DatedItem[]).push(it);
+    // an item resolved before its creation day closes on its creation day: the later of the two (ISO days sort as text)
+    if (r !== null && DAY.test(r) && r <= today) { const d = [c, r].sort()[1] as string; (shut.get(d) ?? shut.set(d, []).get(d) as DatedItem[]).push(it); }
+    if (first === '' || c < first) first = c;
+  }
+  if (first === '') return [];
+  const out: ScopeRow[] = [], row: ScopeRow = { at: first, open_pts: 0, done_pts: 0, total_pts: 0, open_n: 0, done_n: 0, unsized_n: 0, src };
+  const add = (it: DatedItem, sign: 1 | -1): void => { // an item enters as open and leaves the open set when it is resolved
+    const p = pts(it.points) ?? 0, unsized = pts(it.points) === null ? 1 : 0;
+    row.open_pts += sign * p; row.open_n += sign; row.unsized_n += sign * unsized;
+  };
+  const MS = 86_400_000;
+  for (let t = Date.parse(`${first}T00:00:00Z`), end = Date.parse(`${today}T00:00:00Z`); t <= end; t += MS) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    for (const it of made.get(day) ?? []) { add(it, 1); row.total_pts += pts(it.points) ?? 0; }
+    for (const it of shut.get(day) ?? []) { add(it, -1); row.done_n++; row.done_pts += pts(it.points) ?? 0; }
+    out.push({ ...row, at: day });
+  }
+  return out.slice(Math.max(0, out.length - DERIVED_DAYS));
+}
+
+/** The burn-up line: scope and done points from the first to the last snapshot, or what is missing. `derived` (the rows deriveScope gave, with `items` work items behind them) stands in
+ *  when there are fewer than 2 snapshots, and the line says so. */
+export function burnUpLine(rows: readonly ScopeRow[], derived: { rows: readonly ScopeRow[]; items: number } | null = null): string {
+  if (rows.length < 2 && derived && derived.rows.length >= 2) {
+    const b = burnUp(derived.rows), last = derived.rows.length - 1;
+    return `burn-up (derived from the created and resolved dates of ${derived.items} Jira work items, with today's points; the daily scope snapshots replace it once there are 2): scope ${num(b.scope[0] as number)} to ${num(b.scope[last] as number)} pts, done ${num(b.done[0] as number)} to ${num(b.done[last] as number)} pts (${b.dates[0]} to ${b.dates[last]})`;
+  }
+  if (rows.length < 2) return `burn-up: needs 2 daily scope snapshots (have ${rows.length}) or Jira work items in the history tier; each plangraph ingest fetch or ingest source jira adds one snapshot`;
   const b = burnUp(rows), last = rows.length - 1;
   return `burn-up: scope ${num(b.scope[0] as number)} to ${num(b.scope[last] as number)} pts, done ${num(b.done[0] as number)} to ${num(b.done[last] as number)} pts (${b.dates[0]} to ${b.dates[last]}, ${rows.length} snapshots)`;
 }

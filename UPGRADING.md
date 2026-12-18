@@ -1,12 +1,12 @@
 # Upgrading plangraph
 
-3.0 reads and writes data format 4 only and migrates nothing from older formats (docs/FORMAT.md section 6; the migration command for later formats is below). A graph written by an older format is refused with `TOO_OLD`, and `plangraph setup doctor` names the same remedy: rebuild it from its sources with `plangraph setup takeover`. The takeover wipes the plan content of the old graph (config.json is kept), writes format 4 and runs the whole pipeline again.
+This plangraph reads and writes data format 5 only (3.0 to 3.1.4 wrote 4; a format 3 or 4 graph is migrated in place by the first command, nothing is rebuilt) (docs/FORMAT.md section 6; the migration command for later formats is below). A graph written by an older format is refused with `TOO_OLD`, and `plangraph setup doctor` names the same remedy: rebuild it from its sources with `plangraph setup takeover`. The takeover wipes the plan content of the old graph (config.json is kept), writes format 5 and runs the whole pipeline again.
 
-A graph written by a newer format than the tool supports is refused with `TOO_NEW`: upgrade the plangraph tool.
+A graph written by a newer format than the tool supports is refused with `TOO_NEW` and one line, `this plangraph (X) is older than the graph (written by Y): update the plugin`. 3.1.5 raised the format to 5 because 3.1.0 had changed the history shard layout without raising it: plangraph 3.0 to 3.1.4 refuse a graph that 3.1.5 has migrated, instead of printing `WRONG_SHARD` for it. A graph that no 3.1.5 command has touched still reads wrongly in 3.0 (that binary cannot be changed); run any command with 3.1.5 first.
 
 ## Migrating source data
 
-Derived data (the index, `cache/`) is never migrated: `plangraph maintain build` rebuilds it, and an index with another stamp is refused with that command as the fix. Source data (nodes, events, runs, schedules, history, config) is migrated by `plangraph maintain migrate`, one step per format number. The registry (`lib/migrate/steps.ts`) holds no step today, because format 4 is the latest: on a format 4 graph the command prints "nothing to migrate" and writes nothing. From the release that first raises the format:
+Derived data (the index, `cache/`) is never migrated: `plangraph maintain build` rebuilds it, and an index with another stamp is refused with that command as the fix. Source data (nodes, events, runs, schedules, history, config) is migrated by `plangraph maintain migrate`, one step per format number. The registry (`lib/migrate/steps.ts`) holds two steps (3 to 4 and 4 to 5, neither rewrites a file): on a format 5 graph the command prints "nothing to migrate" and writes nothing. From the release that first raises the format:
 
 1. `plangraph maintain migrate --dry-run` lists the steps and the files each would rewrite. It writes nothing.
 2. Commit your graph (the graph directory must be clean and nothing else staged), or choose a backup directory.

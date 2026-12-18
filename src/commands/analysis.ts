@@ -11,7 +11,9 @@ import { derivedSprints } from './history-derive.ts';
 import { STALE_WARNING } from '../context.ts';
 import { CUR, MAX_DATA, capOf, dbFile, verbose, dataError, modelFromDb, usage } from './shared.ts';
 import { effectiveStatuses } from './done-source.ts';
-import { burnUpLine, growthSeries, readScope, scopeLine } from '../../lib/scope.ts';
+import { burnUpLine, deriveScope, growthSeries, readScope, scopeLine } from '../../lib/scope.ts';
+import { historyDatedItems } from './history-obs.ts';
+import { lagText, trackerLag } from './sync.ts';
 import { isoDay } from '../../lib/clock.ts';
 import { THROUGHPUT_HORIZON } from '../../lib/throughput.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -39,14 +41,25 @@ function loadAgainst(T: typeof import('../../lib/throughput.ts'), work: { points
   return T.loadLines({ points: work.points, first, last: Math.max(first, work.lastSprint) }, T.paceOf(done, lastDone).median, `${done.length} finished sprint${done.length === 1 ? '' : 's'}`, p50, lastDone);
 }
 
-/** The measured scope growth per completed sprint (dated, ended before today) and the burn-up line; a damaged or absent snapshot file means no measurement. */
-export function scopeFacts(ctx: Ctx): { growth: number[]; burn: string } {
+/** The burn-up line: the daily scope snapshots when there are two, else the series the Jira work items of the history tier give (deriveScope), else what is missing. */
+function burnOf(ctx: Ctx, rows: ReturnType<typeof readScope>): string {
+  if (rows.length >= 2) return burnUpLine(rows);
+  const items = historyDatedItems(ctx);
+  return burnUpLine(rows, items.length ? { rows: deriveScope(items, isoDay(ctx.now())), items: items.length } : null);
+}
+
+/** The measured scope growth per completed sprint (dated, ended before today) and the burn-up line (computed on first read); a damaged or absent snapshot file means no measurement of growth. The
+ *  growth stays a measurement of snapshots only: a creation date in the tracker is when an item entered the tracker, which for an imported backlog is not growth after a baseline. */
+export function scopeFacts(ctx: Ctx): { growth: number[]; readonly burn: string } {
+  let rows: ReturnType<typeof readScope> = [], growth: number[] = [];
   try {
-    const rows = readScope(ctx.dir), today = isoDay(ctx.now());
+    rows = readScope(ctx.dir);
+    const today = isoDay(ctx.now());
     const windows = (ctx.db().all('SELECT n,"start" AS "start","end" AS "end" FROM sprint') as Array<{ n: number; start: unknown; end: unknown }>)
       .filter((w): w is { n: number; start: string; end: string } => typeof w.start === 'string' && typeof w.end === 'string' && w.end < today);
-    return { growth: growthSeries(rows, windows), burn: burnUpLine(rows) };
-  } catch { return { growth: [], burn: burnUpLine([]) }; }
+    growth = growthSeries(rows, windows);
+  } catch { growth = []; }
+  return { growth, get burn(): string { return burnOf(ctx, rows); } };
 }
 
 /** `forecast --by module`: the ETA of every module with open points (its own pace when it has enough finished sprints, else the project pace, and each line says which) and the project ETA as the slowest module. */
@@ -89,6 +102,7 @@ async function forecast(ctx: Ctx, args: Args<{ seed?: number; velocity?: string 
   const r = F.forecast({ history: H.records, actuals: A.rows, model, config: ctx.config(), seed: args.values.seed ?? 1, sprints: ctx.db().all('SELECT n,"end" AS "end" FROM sprint') as Array<{ n: number; end: unknown }> });
   const recs = F.assessHistory(H.records, cfg).records, done = recs.map((x) => x.done), lastDone = recs.length ? (recs[recs.length - 1] as { sprint: number }).sprint : null;
   const thin = r.state === 'REFUSED' && r.reasons?.[0] === F.THIN_HISTORY, work = F.openWork(model);
+  const lagLine = lagText(await trackerLag(ctx, model), 'the forecast counts these as open; '); // plan lag: what the tracker closed and the plan holds open
   // History is never derived silently: when the tracker cache or the flow events know completed sprints history.jsonl lacks, say how to add them.
   const have = new Set(H.records.map((x) => x.sprint)), missing = derivable(ctx).filter((n) => !have.has(n));
   const hint = () => { if (missing.length) ctx.io.out(`${missing.length} completed sprint(s) can be derived: run plangraph record history --write (tracker sprints, flow done events; \`plangraph record history\` previews it)`); };
@@ -100,12 +114,13 @@ async function forecast(ctx: Ctx, args: Args<{ seed?: number; velocity?: string 
     const pace = given ? T.paceFromRange(given[0], given[1]) : T.paceOf(done, lastDone);
     const first = lastDone !== null ? lastDone + 1 : work.firstSprint;
     const sc = scopeFacts(ctx), lines = T.throughputLines({ pace, remaining: work.points, seed, load: { points: work.points, first, last: Math.max(first, work.lastSprint) }, growth: sc.growth });
-    for (const l of lines) ctx.io.out(l);
+    for (const [i, l] of lines.entries()) { ctx.io.out(l); if (i === 0 && lagLine) ctx.io.out(lagLine); }
     if (!(lines[0] as string).startsWith('FORECAST [REFUSED')) { ctx.io.out(scopeLine(sc.growth)); ctx.io.out(sc.burn); }
     hint();
     return (lines[0] as string).startsWith('FORECAST [REFUSED') ? EXIT.REFUSED : 0; // sprints that delivered nothing give no pace to resample: a refusal, exit 4
   }
   ctx.io.out(r.text);
+  if (lagLine) ctx.io.out(lagLine);
   if (thin) ctx.io.out('no finished sprint is recorded: run plangraph record history --write to derive them from the tracker or flow events, or give a pace yourself: plangraph forecast --velocity LO,HI (points per sprint)');
   else { for (const l of loadAgainst(T, work, done, lastDone, null)) ctx.io.out(l); if (r.state !== 'REFUSED') ctx.io.out(scopeFacts(ctx).burn); }
   hint();
@@ -156,6 +171,7 @@ async function simulate(ctx: Ctx, args: Args<{ runs?: number; sigma?: number; li
     return last;
   };
   if (gate.message) out(`note: ${gate.message}`);
+  { const lag = lagText(await trackerLag(ctx, modelFromDb(ctx)), 'the simulation counts these as open; '); if (lag) out(lag); } // plan lag: what the tracker closed and the plan holds open
   if (past) out(`note: ${past} ticket(s) are placed after end_sprint ${configured} in config.json: the limit follows the plan, not end_sprint`);
   const base = once(false);
   const ends = Array.from({ length: runs }, () => once(true)).sort((a, b) => a - b), pct = (p: number) => ends[Math.min(runs - 1, Math.floor((p / 100) * runs))];

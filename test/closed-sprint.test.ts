@@ -79,14 +79,28 @@ test('record schedule tracker --write also records the sprints', () => {
 test('check names the open tickets in closed sprints and exits 1; done tickets and open sprints do not count', () => {
   const w = makeWorld({ tickets: [T('T-1', 3), T('T-2', 2), T('T-3', 5, { jira_status: 'Done' })], schedule: [['T-1', 'ana', 1], ['T-2', 'ana', 2], ['T-3', 'ana', 1]], sprints: [{ n: 1, state: 'closed' }, { n: 2, state: 'active' }] });
   const r = w.run('check'); assert.equal(r.status, 1, r.stdout);
-  assert.match(r.stdout, /^error: OPEN_IN_CLOSED_SPRINT 1 open ticket \(3 SP\) is placed in closed sprint S1; first: T-1$/m);
+  assert.match(r.stdout, /^error: OPEN_IN_CLOSED_SPRINT 1 open ticket \(3 SP\) is placed in closed sprint S1; first: T-1; next: `plangraph try T-1 --find` lists the sprints it can move to and `plangraph record repair T-1 --sprint N` applies one \(`--dry-run` previews\); to re-plan them all, set first_sprint in config.json to the next open sprint and run plangraph-solve-run \(the plan skill\)$/m);
   const ok = makeWorld({ tickets: [T('T-1', 3)], schedule: [['T-1', 'ana', 1]] });
   assert.equal(ok.run('check').status, 0, 'a plan with no sprint rows has no closed sprint');
 });
 test('check lists the closed sprints and at most five keys for many tickets', () => {
   const keys = Array.from({ length: 7 }, (_, i) => `T-${i + 1}`);
   const w = makeWorld({ tickets: keys.map((k) => T(k)), schedule: keys.map((k, i) => [k, 'ana', 1 + (i % 2)] as [string, string, number]), sprints: [{ n: 1, state: 'closed' }, { n: 2, state: 'closed' }] });
-  assert.match(w.run('check').stdout, /^error: OPEN_IN_CLOSED_SPRINT 7 open tickets \(7 SP\) are placed in closed sprints S1, S2; first: T-1 T-2 T-3 T-4 T-5$/m);
+  assert.match(w.run('check').stdout, /^error: OPEN_IN_CLOSED_SPRINT 7 open tickets \(7 SP\) are placed in closed sprints S1, S2; first: T-1 T-2 T-3 T-4 T-5; next: `plangraph try T-1 --find` /m);
+});
+test('the next step named by check works: try KEY --find lists slots and record repair --dry-run previews a move', () => {
+  const w = makeWorld({ tickets: [T('T-1', 3), T('T-2', 2)], schedule: [['T-1', 'ana', 1], ['T-2', 'ana', 3]], sprints: [{ n: 1, state: 'closed' }, { n: 2, state: 'closed' }, { n: 3, state: 'active' }] });
+  const f = w.run('try', 'T-1', '--find');
+  assert.equal(f.status, 0, f.stdout + f.stderr); assert.match(f.stdout, /^FIND T-1 /m); assert.match(f.stdout, /plangraph try T-1 --sprint 3/);
+  const d = w.run('record', 'repair', 'T-1', '--sprint', '3', '--dry-run');
+  assert.equal(d.status, 0, d.stdout + d.stderr); assert.match(d.stdout, /^PLAN: 1 move\(s\)/m); assert.match(d.stdout, /dry run/);
+});
+test('status says once that open tasks sit in closed sprints and where to look', () => {
+  const w = makeWorld({ tickets: [T('T-1', 3), T('T-2', 2)], schedule: [['T-1', 'ana', 1], ['T-2', 'ana', 3]], sprints: [{ n: 1, state: 'closed' }, { n: 3, state: 'active' }] });
+  const r = w.run('status');
+  assert.equal((r.stdout.match(/in closed sprints/g) ?? []).length, 1, r.stdout);
+  assert.match(r.stdout, /^1 open task \(3 SP\) sits in closed sprints \(S1\): plangraph check names the next step$/m);
+  assert.doesNotMatch(makeWorld({ tickets: [T('T-1', 3)], schedule: [['T-1', 'ana', 1]] }).run('status').stdout, /closed sprints/);
 });
 
 // ---------- current ----------

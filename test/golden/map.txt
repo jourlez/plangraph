@@ -5,5 +5,5 @@ plangraph status | 40 tickets, 0 repos, 3 people
 owners: Cleo 17, Ana 14, Ben 9
 epics: E0 0/10, E1 0/10, E2 0/10, E3 0/10
 fresh: index cec96113, cache age unknown
-done 0/40 tasks (0 from plan snapshot, 0 from tracker cache)
+done 0/40 tasks in the plan (0 from plan snapshot, 0 from the tracker's fetch cache or history tier)
 --- stderr

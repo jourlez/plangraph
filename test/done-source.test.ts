@@ -29,7 +29,7 @@ test('pure: effectiveStatus is the plan snapshot, else the tracker, else none', 
 test('world T (tracker only): report, status and forecast count the cache Done ticket', async () => {
   const w = await makeWorld({ tickets: tickets() });
   assert.match(await report(w, 'out-t'), /1 of 3 tasks are done/);
-  assert.match(await w.text(['status']), /done 1\/3 tasks \(0 from plan snapshot, 1 from tracker cache\)/);
+  assert.match(await w.text(['status']), /done 1\/3 tasks in the plan \(0 from plan snapshot, 1 from the tracker's fetch cache or history tier\)(?!; the tracker says)/);
   const f = await w.run(['forecast', '--velocity', '5,5']);
   assert.match(f.out.join('\n'), /remaining 7 pts/);
 });
@@ -46,7 +46,7 @@ test('world T: a ticket that needs the cache-Done ticket is not blocked by it', 
 
 test('world P (plan snapshot only): inline Done counts, no cache needed', async () => {
   const w = await makeWorld({ tickets: tickets({ 'sp:w/1': { jira_status: 'Done', tracker: undefined as never }, 'sp:w/2': { tracker: undefined as never } }) });
-  assert.match(await w.text(['status']), /done 1\/3 tasks \(1 from plan snapshot, 0 from tracker cache\)/);
+  assert.match(await w.text(['status']), /done 1\/3 tasks in the plan \(1 from plan snapshot, 0 from the tracker's fetch cache or history tier\)/);
   assert.match(await report(w, 'out-p'), /1 of 3 tasks are done/);
 });
 
@@ -55,6 +55,31 @@ test('world X (the two disagree): the plan snapshot wins, and drift still report
   assert.match(await report(w, 'out-x'), /0 of 3 tasks are done/);
   const d = await w.run(['check', '--drift']);
   assert.equal((d.out.join('\n').match(/^DRIFT_DONE /gm) ?? []).length, 1, d.out.join('\n'));
+});
+
+test('plan lag: a task the tracker closed while the plan says In Progress is named in status, status --json, forecast and status --modules, and counted nowhere as done', async () => {
+  const w = await makeWorld({ tickets: tickets({ 'sp:w/1': { jira_status: 'In Progress' } }), commits: [{ subject: 'add packages', files: ['apps/web/package.json', 'apps/web/a.ts'] }] });
+  const lag = /the tracker says 1 more task \(3 pts\) is Done, still open in the plan: plangraph check --drift/;
+  const s = await w.text(['status']);
+  assert.match(s, /done 0\/3 tasks in the plan \(0 from plan snapshot, 0 from the tracker's fetch cache or history tier\); the tracker says 1 more task \(3 pts\) is Done, still open in the plan: plangraph check --drift$/m);
+  const j = JSON.parse((await w.run(['status', '--json'])).out.join('\n')) as { data: { done: { done: number; lag: { tasks: number; pts: number } } } };
+  assert.deepEqual([j.data.done.done, j.data.done.lag], [0, { tasks: 1, pts: 3 }]);
+  const f = (await w.run(['forecast', '--velocity', '5,5'])).out.join('\n').split('\n');
+  assert.match(f[0] as string, /^FORECAST /); assert.match(f[1] as string, /^the forecast counts these as open; the tracker says 1 more task \(3 pts\) is Done/);
+  assert.match(f.join('\n'), lag);
+  assert.match((await w.run(['forecast'])).out.join('\n'), /^FORECAST \[REFUSED[^\n]*\nthe forecast counts these as open; /, 'a refusal for thin history names the lag too');
+  assert.match((await w.run(['forecast', '--risk', '--runs', '20'])).out.join('\n'), /^the simulation counts these as open; the tracker says 1 more task \(3 pts\) is Done/m);
+  await w.run(['ingest', 'modules']);
+  const m = await w.run(['status', '--modules']);
+  assert.match(m.out.join('\n'), /^the figures above count the plan's own done; the tracker says 1 more task \(3 pts\) is Done, still open in the plan: plangraph check --drift$/m);
+  assert.deepEqual((JSON.parse((await w.run(['status', '--modules', '--json'])).out.join('\n')) as { data: { lag: unknown } }).data.lag, { tasks: 1, pts: 3 });
+});
+
+test('plan lag: nothing is said when the plan and the tracker agree, or when the tracker alone supplied the done', async () => {
+  for (const w of [await makeWorld({ tickets: tickets({ 'sp:w/1': { jira_status: 'Done' } }) }), await makeWorld({ tickets: tickets() })]) {
+    assert.doesNotMatch(await w.text(['status']), /the tracker says/);
+    assert.doesNotMatch((await w.run(['forecast', '--velocity', '5,5'])).out.join('\n'), /the tracker says/);
+  }
 });
 
 test('record fingerprints --from-cache keeps the count when the cache is gone', async () => {

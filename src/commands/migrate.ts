@@ -34,7 +34,7 @@ async function run(ctx: Ctx, args: Args<{ 'dry-run'?: boolean; to?: number; back
   } catch (e) {
     if (e instanceof FormatError) throw new PlangraphError('DATA', e.message.split(ctx.dir).join(rel(ctx, ctx.dir)), { cause: e });
     if (!(e instanceof MigrateError)) throw e;
-    const hint = e.code === 'NO_PATH' ? 'run `plangraph setup takeover`' : e.code === 'TOO_NEW' ? 'upgrade the plangraph plugin, then retry' : e.code === 'NO_GRAPH' ? 'run `plangraph setup init`' : undefined;
+    const hint = e.code === 'NO_PATH' ? 'run `plangraph setup takeover`' : e.code === 'NO_GRAPH' ? 'run `plangraph setup init`' : undefined;
     throw new PlangraphError(e.code === 'NEEDS_BACKUP' || e.code === 'BACKUP_FAILED' || e.code === 'TOO_BIG' ? 'REFUSED' : e.code === 'BAD_TARGET' ? 'USAGE' : 'DATA', e.message, { hint, cause: e });
   }
   ctx.io.data?.(r);

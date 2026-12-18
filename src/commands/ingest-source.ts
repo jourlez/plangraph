@@ -29,6 +29,7 @@ import { defaultSourceDeps } from '../source-deps.ts';
 import { PlangraphError } from '../errors.ts';
 import { dataError, fenceBlock, needBrain, precheckTargets, refuseWrite, usage } from './shared.ts';
 import { writeDerivedHistory } from './history-derive.ts';
+import { writeScopeSnapshot } from './scope-snapshot.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -132,7 +133,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
     if (s?.kind === 'unavailable') throw new PlangraphError('ENV', `${src}: ${oneLine(s.reason, 300)}`, { hint: '`plangraph setup doctor`' });
   }
   say(ctx, result, Boolean(args.values.verbose));
-  if (!result.dryRun && (src === 'jira' || src === 'all') && result.failed === 0) { const w = writeDerivedHistory(ctx); if (w) ctx.io.out(`sprint history: ${w} (finished sprints for the forecast; a row you wrote is kept)`); }
+  if (!result.dryRun && (src === 'jira' || src === 'all') && result.failed === 0) { const w = writeDerivedHistory(ctx); if (w) ctx.io.out(`sprint history: ${w} (finished sprints for the forecast; a row you wrote is kept)`); if (writeScopeSnapshot(ctx)) ctx.io.out('scope snapshot: today\'s row written to runs/scope/ (the burn-up fills from the daily rows)'); }
   const refused = result.refusals.length + result.skipped.filter((s) => s.kind === 'refused').length, unusable = result.skipped.filter((s) => s.kind === 'unavailable').length;
   ctx.io.data?.({
     dry_run: result.dryRun, unchanged: result.unchanged, failed: result.failed + unusable, refused,

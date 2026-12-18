@@ -6,7 +6,7 @@ This is the promise about the files plangraph writes in your repository and the 
 
 ## 3.0 is a clean break
 
-plangraph 3.0 reads and writes data format 4 only (`docs/FORMAT.md` section 6). It converts a format 3 graph in place (`plangraph maintain migrate`, run automatically by the first command that meets one; every file is kept, nothing is rebuilt) and ships no compatibility shim: a graph of format 1 or 2 is refused with a message that ends "rebuild it from its sources with plangraph setup takeover", and only that graph is rebuilt, not converted (a rebuild discards the schedules, people and other data no document holds). The promise below holds in full for format 4: data written by any 3.x opens with every later 3.x, and the history tier (`docs/HISTORY.md`) is part of it (rows only gain optional fields, kinds and edge types within `v` 1).
+plangraph 3.1.5 reads and writes data format 5 only (`docs/FORMAT.md` section 6). It converts a format 3 or 4 graph in place (`plangraph maintain migrate`, run automatically by the first command that meets one; every file is kept, nothing is rebuilt) and ships no compatibility shim: a graph of format 1 or 2 is refused with a message that ends "rebuild it from its sources with plangraph setup takeover", and only that graph is rebuilt, not converted (a rebuild discards the schedules, people and other data no document holds). The promise below holds in full for format 4: data written by any 3.x opens with every later 3.x, and the history tier (`docs/HISTORY.md`) is part of it (rows only gain optional fields, kinds and edge types within `v` 1).
 
 ## The rule
 

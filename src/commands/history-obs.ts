@@ -6,6 +6,7 @@ import { readHistory, scanHistory } from '../../lib/history/shards.ts';
 import { sysOk } from '../../lib/graph/files.ts';
 import type { Ctx } from '../context.ts';
 import type { Obs } from './tracker-obs.ts';
+import type { DatedItem } from '../../lib/scope.ts';
 
 type Rec = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -54,4 +55,22 @@ export function withHistoryObs<T extends { sys: unknown; xid?: unknown }>(ctx: C
   const have = new Set(rows.map((r) => `${String(r.sys)}\0${String(r.xid)}`));
   const extra = historyObs(ctx).filter((o) => !have.has(`${o.sys}\0${o.xid}`)).map((o) => ({ sys: o.sys, xid: o.xid, type: 'ticket', fields: o.fields, links: [] as unknown[], seen: o.seen }));
   return extra.length ? [...rows, ...extra] : [...rows];
+}
+
+const datedMemo = new WeakMap<Ctx, DatedItem[]>();
+/** The Jira work items of the history tier that are tasks (an epic, hierarchy above 0, is a container and holds no points of its own) with the day each was created and resolved and its
+ *  points: what the burn-up derives scope history from when there are no daily snapshots. Empty when the graph has no history or no Jira rows. */
+export function historyDatedItems(ctx: Ctx): DatedItem[] {
+  const hit = datedMemo.get(ctx);
+  if (hit) return hit;
+  const out: DatedItem[] = [];
+  try {
+    let n = 0;
+    scanHistory(ctx, 'work_item', (r) => {
+      if (++n > MAX_ROWS || str(r.tracker) !== 'jira' || str(r.created) === '' || (typeof r.hierarchy === 'number' && r.hierarchy > 0)) return;
+      out.push({ created: str(r.created), resolved: str(r.resolved) === '' ? null : str(r.resolved), points: typeof r.points === 'number' && Number.isFinite(r.points) ? r.points : null });
+    });
+  } catch { /* no history tier: nothing is derived */ }
+  datedMemo.set(ctx, out);
+  return out;
 }

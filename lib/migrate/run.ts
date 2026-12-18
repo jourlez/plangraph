@@ -5,7 +5,7 @@
 // writer); the index is rebuilt last. A file is never deleted. A second run finds the format current and changes nothing.
 import fs from 'node:fs';
 import path from 'node:path';
-import { FORMAT_FILE, FORMAT_VERSION, formatText, readFormat } from '../store.ts';
+import { FORMAT_FILE, FORMAT_VERSION, formatText, newerText, readFormat } from '../store.ts';
 import { readDataCapped } from '../jsonl.ts';
 import { makeGit } from '../gitsafe.ts';
 import { withTxn } from '../store2/txn.ts';
@@ -116,7 +116,7 @@ export async function migrateGraph(dir: string, opts: MigrateOptions = {}): Prom
   const info = readFormat(dir);
   if (info.format_version === 0) throw new MigrateError('NO_GRAPH', 'no format.json here: there is nothing to migrate (plangraph setup init starts a new graph)');
   const v = info.format_version;
-  if (v > latest) throw new MigrateError('TOO_NEW', `data format ${v} is newer than this tool supports (${latest}): upgrade the plangraph tool; nothing was changed`);
+  if (v > latest) throw new MigrateError('TOO_NEW', `${newerText(info, latest)}; nothing was changed`);
   const target = opts.to ?? latest;
   if (!Number.isInteger(target) || target < v || target > latest) throw new MigrateError('BAD_TARGET', `--to ${String(opts.to)} is not between the graph's format ${v} and the latest ${latest}`);
   const done = (status: MigrateReport['status']): MigrateReport => ({ status, from: v, to: v, steps: [], backup: null, skipped: [], indexNote: null });

@@ -11,13 +11,13 @@ const round = (x: number): number => Math.round(x * 10) / 10;
 
 function velocity(ctx: Ctx): number {
   const out = ctx.io.out, observed = newestObs(ctx);
-  if (!observed.size) { ctx.io.data?.({ sprints: [] }, { next: [] }); out('no tracker cache: run plangraph ingest fetch'); return 1; }
+  if (!observed.size) { ctx.io.data?.({ sprints: [] }, { next: [] }); out('no tracker data: run plangraph ingest source jira (or plangraph ingest fetch)'); return 1; }
   const { all, ambiguous, closedSprints, unnumbered } = trackerSprints(newestPerTicket(observed).map((o) => o.fields), closedStatuses(ctx.config())); // the aggregation `record history` uses too
   const rows = all.filter((r) => r.doneTickets > 0).map((r) => ({ n: r.sprint, id: r.id, done: r.doneTickets, pts: r.done, unsized: r.doneUnsized, shared: ambiguous.has(r.sprint) })); // a tracker sprint is its id: two boards' "Sprint 1" are two rows
   ctx.io.data?.({ sprints: rows.map((r) => ({ sprint: r.n, ...(r.id !== null ? { trackerSprint: Number(r.id) } : {}), done: r.done, points: r.pts, withoutPoints: r.unsized })), unnumbered }, { next: [] });
-  if (!rows.length && !unnumbered) { out(closedSprints ? 'no finished ticket in a closed sprint of the tracker cache' : 'no closed sprint in the tracker cache'); return 1; }
+  if (!rows.length && !unnumbered) { out(closedSprints ? 'no finished ticket in a closed sprint of the tracker data' : 'no closed sprint in the tracker data'); return 1; }
   const anyPts = rows.some((r) => r.pts > 0 || r.unsized < r.done);
-  out(`velocity: ${rows.length} closed sprint(s) in the tracker cache`);
+  out(`velocity: ${rows.length} closed sprint(s) in the tracker data (fetch cache and history tier)`);
   for (const r of rows) out(`S${r.n}${r.shared ? ` (${r.id !== null ? `tracker sprint ${r.id}` : 'no tracker sprint id'})` : ''}: ${r.done} done${anyPts ? `, ${round(r.pts)} pts${r.unsized ? ` (${r.unsized} without points)` : ''}` : ''}`);
   for (const [n, g] of ambiguous) out(`S${n} is the number of ${g.length} different tracker sprints (${g.map((x) => x.id ?? 'no id').join(', ')}): shown apart, never added together`);
   if (unnumbered) out(`${unnumbered} done in closed sprints with no number in the name`);

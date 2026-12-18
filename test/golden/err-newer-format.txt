@@ -2,6 +2,5 @@ $ plangraph ticket T-5
 exit: 2
 --- stdout
 --- stderr
-error: .plangraph: data format 99 (needs reader >= 99) is newer than this tool supports (4): upgrade the plangraph tool
-hint: upgrade the plangraph plugin, then retry
+error: .plangraph: this plangraph (<VERSION>) reads data format 5 and the graph is format 99 (needs reader >= 99): update the plugin
 try: plangraph explain ticket

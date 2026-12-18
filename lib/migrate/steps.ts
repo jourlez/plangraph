@@ -2,7 +2,8 @@
 // Each step is a pure function of one file's text: it decides by the relative path whether it rewrites the file (`select`) and returns
 // the new text (`transform`). A step never deletes a file, never reads the clock or the environment, and is idempotent (its output run
 // through it again is unchanged). Derived data (the index, cache/) is never migrated: it is rebuilt by `plangraph maintain build`.
-// Format 4 is the latest. Its one step, 3 -> 4, rewrites no file: format 4 adds the history tier (history/<kind>/<shard>.jsonl), and every format 3 file is
+// Format 5 is the latest. Step 4 -> 5 rewrites no file either: 3.1 changed where history rows are sharded without raising the format, so plangraph 3.0 read a 3.1 graph and
+// reported WRONG_SHARD; the new format makes every older plangraph refuse the graph with one clear line. Step 3 -> 4 rewrites no file: format 4 adds the history tier (history/<kind>/<shard>.jsonl), and every format 3 file is
 // valid as it is. The step exists so that a format 3 graph is migrated in place (nodes, schedules, people, runs and history kept) and never rebuilt.
 export interface MigrationStep {
   /** Format version the step reads. */
@@ -29,6 +30,13 @@ export const STEPS: readonly MigrationStep[] = Object.freeze([
     select: () => false,
     transform: (_rel: string, text: string): string => text,
     minReader: 4,
+  },
+  {
+    from: 4, to: 5, id: 'shard-layout',
+    summary: 'format 5 marks the history shard layout of 3.1 (finer work_item, commit_ref and edge shards): plangraph 3.0 misreads it, so it now refuses the graph; no file changes',
+    select: () => false,
+    transform: (_rel: string, text: string): string => text,
+    minReader: 5,
   },
 ]);
 

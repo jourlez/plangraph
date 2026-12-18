@@ -362,6 +362,10 @@ async function censusLines(ctx: Ctx, lots: boolean): Promise<{ lines: string[]; 
   return { lines, fail: s.unaccounted.length > 0, summary: { unaccounted: s.unaccounted.length, added, removed, unmentioned } };
 }
 async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
+  { // a graph written by a newer plangraph at the same data format: its findings below may come from that, and one line says so
+    const { readFormat, newerText } = await import('../../lib/store.ts'), { compareVersions, isVersion, TOOL_VERSION } = await import('../../lib/version.ts');
+    try { const f = readFormat(ctx.dir); if (isVersion(f.written_by) && compareVersions(f.written_by, TOOL_VERSION) > 0) ctx.io.out(`warning: ${newerText(f, f.format_version)}; findings below may come from that`); } catch { /* the format guard has already spoken */ }
+  }
   // the damaged files first: a file the model cannot load is named here before the load stops the check
   const { storeProblems, renderStoreProblem } = await import('../../lib/store2/check.ts'), sv = storeProblems(ctx.dir); // node and batch files: one line each, file and line
   for (const x of sv) ctx.io.out(oneLine(renderStoreProblem(x), 500));

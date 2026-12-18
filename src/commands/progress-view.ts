@@ -14,6 +14,7 @@ import { newestObs, newestPerTicket, sysName } from './tracker-obs.ts';
 import { scopeFacts } from './analysis.ts';
 import { MAX_DATA, modelFromDb, needBrain, usage } from './shared.ts';
 import { derivedSprints } from './history-derive.ts';
+import { lagText, trackerLag } from './sync.ts';
 import type { ModuleForecastInput } from '../../lib/module-forecast.ts';
 import type { Model } from '../../lib/model.ts';
 import type { ModuleProgress, ProgressTicket } from '../../lib/progress.ts';
@@ -75,7 +76,7 @@ const num = (x: number): string => String(Math.round(x * 10) / 10);
 const line = (id: string, w: number, m: ModuleProgress): string => `${id.padEnd(w)}  ${pct(m.pctPts)} pts (${num(m.donePts)}/${num(m.pts)})  ${pct(m.pctCount)} count (${m.done}/${m.tickets})  unsized ${Math.round(m.unsizedPct)}%  open ${num(m.openPts)} pts`;
 
 /** `status --modules`: percent done per product module by points and by count, the unsized share and how much could not be mapped. */
-export function modulesView(ctx: Ctx, o: { limit?: number }): number {
+export async function modulesView(ctx: Ctx, o: { limit?: number }): Promise<number> {
   if (o.limit !== undefined && (!Number.isInteger(o.limit) || o.limit < 1)) throw usage('--limit needs a whole number of at least 1');
   needBrain(ctx);
   const got = progressRows(ctx);
@@ -89,7 +90,9 @@ export function modulesView(ctx: Ctx, o: { limit?: number }): number {
   if (p.modules.length > cap) ctx.io.out(`... ${p.modules.length - cap} more`);
   ctx.io.out(line('total', w, t));
   if (p.unmapped) ctx.io.out(line('unmapped', w, p.unmapped));
-  ctx.io.data?.({ modules: p.modules, total: t, unmapped: p.unmapped, coverage }, { next: [] });
+  const lag = await trackerLag(ctx, got.model), lagLine = lagText(lag, 'the figures above count the plan\'s own done; ');
+  if (lagLine) ctx.io.out(lagLine);
+  ctx.io.data?.({ modules: p.modules, total: t, unmapped: p.unmapped, coverage, ...(lagLine ? { lag } : {}) }, { next: [] });
   return 0;
 }
 
