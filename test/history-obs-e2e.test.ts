@@ -88,6 +88,8 @@ test('check --drift reads the Jira work items of the history tier: a plan ticket
 
 const ctxOf = (run: ReturnType<typeof world>) => makeContext({ cwd: run.repo, env: run.env as never, flags: {}, io: { out: () => {}, err: () => {} } } as never);
 
+const snap = (run: ReturnType<typeof world>): boolean => { using ctx = ctxOf(run); return writeScopeSnapshot(ctx); }; // the index handle closes before the test's cleanup: Windows will not delete a directory with an open database in it
+
 test('forecast derives the burn-up from the created and resolved dates of the Jira work items when there are no scope snapshots', () => {
   const run = world(), B = path.join(run.repo, '.plangraph');
   writeHistoryRows(B, 'work_item', [
@@ -102,20 +104,20 @@ test('forecast derives the burn-up from the created and resolved dates of the Ji
 
 test('writeScopeSnapshot writes today\'s row from the tracker tier (history only), replaces it the same day, and writes nothing without Jira configured', () => {
   const run = world(), B = path.join(run.repo, '.plangraph');
-  assert.equal(writeScopeSnapshot(ctxOf(run)), false, 'no Jira in the configuration');
+  assert.equal(snap(run), false, 'no Jira in the configuration');
   assert.deepEqual(readScope(B), []);
   const cfg = JSON.parse(fs.readFileSync(path.join(B, 'config.json'), 'utf8')) as Record<string, unknown>;
   fs.writeFileSync(path.join(B, 'config.json'), `${JSON.stringify({ ...cfg, sources: { jira: { site_url: 'https://tracker.example' } } })}\n`);
-  assert.equal(writeScopeSnapshot(ctxOf(run)), true);
+  assert.equal(snap(run), true);
   const rows = readScope(B);
   assert.equal(rows.length, 1);
   assert.deepEqual([rows[0]?.src, rows[0]?.done_pts, rows[0]?.open_pts, rows[0]?.total_pts, rows[0]?.done_n], ['jira', 2, 4, 6, 1]);
   assert.equal(run('maintain', 'build').status, 0); // a snapshot is a graph file: the index is rebuilt before the next command, as after any write
-  assert.equal(writeScopeSnapshot(ctxOf(run)), true);
+  assert.equal(snap(run), true);
   assert.equal(readScope(B).length, 1, 'the same day: replaced, not added');
   cfg.jira = { tenant: 'acme' }; fs.writeFileSync(path.join(B, 'config.json'), `${JSON.stringify(cfg)}\n`);
   assert.equal(run('maintain', 'build').status, 0);
-  assert.equal(writeScopeSnapshot(ctxOf(run)), true);
+  assert.equal(snap(run), true);
   assert.equal(readScope(B)[0]?.src, 'jira:acme', 'a configured tenant names the snapshot');
 });
 
@@ -126,10 +128,10 @@ test('writeScopeSnapshot refuses to write through a file or a symlink in place o
   fs.mkdirSync(path.join(B, 'runs'), { recursive: true });
   const target = path.join(B, 'runs', 'scope');
   fs.writeFileSync(target, 'not a directory\n');
-  assert.equal(writeScopeSnapshot(ctxOf(run)), false, 'a file');
+  assert.equal(snap(run), false, 'a file');
   fs.rmSync(target); fs.symlinkSync(os.tmpdir(), target, 'dir');
   try {
-    assert.equal(writeScopeSnapshot(ctxOf(run)), false, 'a symlink');
+    assert.equal(snap(run), false, 'a symlink');
     assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((f) => /^[0-9a-f]{8}\.jsonl$/.test(f)), []);
   } finally { try { fs.unlinkSync(target); } catch { fs.rmdirSync(target); } } // the link goes first: a recursive cleanup must not meet a directory link to the temp directory (EPERM on Windows)
 });
