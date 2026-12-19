@@ -76,3 +76,13 @@ export async function getCredentialsFor(host: string, { env = {}, exec = execWit
   if (allowGeneric) return labelled(await getCredentials({ env, exec, platform }), 'generic');
   throw new JiraError('no_credentials', `no credentials bound to ${h}: add it to ~/.config/plangraph/jira-sites.json, or set JIRA_EMAIL__${tag} and JIRA_API_TOKEN__${tag}, or store a keychain item named plangraph-jira:${h}; generic JIRA_* credentials are never sent to an unpinned site (see docs/JIRA.md)`);
 }
+
+// ---------------------------------------------------------------- the write credential
+/** The environment variables of the write credential: a SEPARATE pair from the read credential, so a read token can never write. Nothing else is read (no keychain, no 1Password). */
+export const WRITE_TOKEN_VAR = 'PLANGRAPH_TRACKER_WRITE_TOKEN', WRITE_EMAIL_VAR = 'PLANGRAPH_TRACKER_WRITE_EMAIL';
+/** The write credential from `env`, or null when none is set (every write is then refused). Called only after the trust gate (src/jira-tenant.ts writeCredentials). */
+export function writeCredentialFrom(env: Record<string, string | undefined> = {}): JiraCredentials | null {
+  const token = String(env[WRITE_TOKEN_VAR] || '').trim();
+  if (token === '') return null;
+  return finishCreds(String(env[WRITE_EMAIL_VAR] || '').trim(), token, 'write-env');
+}

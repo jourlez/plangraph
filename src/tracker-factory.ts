@@ -2,7 +2,7 @@
 // lib/ has no value import from src/, and it reads the registry and the committed settings through src/jira-tenant.ts.
 import { PROVIDERS } from '../lib/tracker.ts';
 import { PlangraphError } from './errors.ts';
-import { clientBase, isMintedTrust, resolutionOf, tenantCredentials } from './jira-tenant.ts';
+import { clientBase, isMintedTrust, resolutionOf, tenantCredentials, writeCredentials } from './jira-tenant.ts';
 import { proveTrusted } from '../lib/fetch/trust.ts';
 import type { TrackerProvider } from '../lib/tracker.ts';
 import type { Ctx } from './context.ts';
@@ -16,6 +16,7 @@ export function createTracker(ctx: Ctx): TrackerProvider {
     verifyTrust: isMintedTrust,
     // The site must be trusted on this machine before a credential is read: proveTrusted gives null for an untrusted one and tenantCredentials then refuses.
     credentialsFor: (t) => { const r = resolutionOf(t); return tenantCredentials(r, proveTrusted(`jira:${r.tenant}`, ctx.env), ctx.env, ctx.exec ? { exec: ctx.exec } : {}); },
+    writeCredentialsFor: (t) => { const r = resolutionOf(t); return writeCredentials(r, proveTrusted(`jira:${r.tenant}`, ctx.env), ctx.env); },
     clientBaseFor: (t) => clientBase(resolutionOf(t), ctx.env),
   });
 }

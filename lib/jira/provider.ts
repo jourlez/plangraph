@@ -5,6 +5,7 @@
 import { AUTH_MODES } from './types.ts';
 import { JiraError } from './error.ts';
 import { makeClient } from './client.ts';
+import { makeWriter } from './write.ts';
 import { dcHostsFromEnv, siteHostsFromEnv } from './host.ts';
 import { importIssues, pullSnapshot } from './snapshot.ts';
 import { importSnapshot } from './snapshot.ts'; // not in the public list of lib/jira.ts: reached through the provider only
@@ -12,6 +13,7 @@ import { fetchIssueText, renderIssue } from './render.ts';
 import type { Ctx } from '../../src/context.ts';
 import type { Trust } from '../../src/jira-tenant.ts';
 import type { ProviderDeps, TrackerProvider, TrackerSettings } from '../tracker.ts';
+import type { Authorize, JiraWriter } from './write.ts';
 import type { JiraClient, JiraCredentials, PullOptions, PullResult } from './types.ts';
 import { trustVar } from '../trustenv.ts';
 
@@ -44,5 +46,13 @@ export function createJiraProvider(ctx: Ctx, deps: ProviderDeps): TrackerProvide
     importSnapshot,
     renderIssue,
     async fetchIssueText(trust: Trust, key: string, opts?: { maxChars?: number }): Promise<string> { return fetchIssueText(await clientFor(gate(trust)), key, opts); },
+    async readClient(trust: Trust): Promise<JiraClient> { return clientFor(gate(trust)); },
+    async writer(trust: Trust, authorize: Authorize | null): Promise<JiraWriter> {
+      const t = gate(trust);
+      if (!deps.writeCredentialsFor) throw new JiraError('no_credentials', 'this tracker has no write credential path');
+      const { dcHosts = dcHostsFromEnv(env), siteHosts = siteHostsFromEnv(env), ...base } = deps.clientBaseFor(t);
+      if (tenantOfRaw(base.auth?.mode, base.cloudId, base.baseUrl) !== t.tenant) throw new JiraError('bad_config', 'the client settings no longer match the tenant that was decided');
+      return makeWriter({ baseConfig: base, creds: deps.writeCredentialsFor(t), dcHosts, siteHosts, now: ctx.now, authorize, ...(ctx.fetch ? { fetchImpl: ctx.fetch } : {}) });
+    },
   });
 }

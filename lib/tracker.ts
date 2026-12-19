@@ -4,6 +4,8 @@
 import { createJiraProvider } from './jira/provider.ts';
 import type { Ctx } from '../src/context.ts';
 import type { Trust } from '../src/jira-tenant.ts';
+import type { Authorize, JiraWriter } from './jira/write.ts';
+import type { JiraClient } from './jira/types.ts';
 import type { AuthMode, ImportResult, JiraCredentials, PullOptions, PullResult, RawImport, RawIssue, Snapshot } from './jira.ts';
 
 export { siteTag, parseSnapshotJsonl, snapshotToJsonl, toLegacyMap } from './jira.ts';
@@ -22,12 +24,18 @@ export interface TrackerProvider {
   importSnapshot(previous: Snapshot | null, incoming: { issues?: unknown }, opts?: { now?: () => Date }): ImportResult;
   renderIssue(key: string, raw: RawIssue | null | undefined, opts?: { maxChars?: number }): string;
   fetchIssueText(trust: Trust, key: string, opts?: { maxChars?: number }): Promise<string>;
+  /** The read-only client of the trusted site (the tracker writer's reads: a re-read before an update, a search by label, a user search). */
+  readClient?(trust: Trust): Promise<JiraClient>;
+  /** The writer of the trusted site: needs the separate write credential and the owner's `authorize` grant; without either every write is refused. */
+  writer?(trust: Trust, authorize: Authorize | null): Promise<JiraWriter>;
 }
 
 /** What the provider may ask of src/jira-tenant.ts (which reads the registry and the committed settings; lib/ has no fs). */
 export interface ProviderDeps {
   verifyTrust(t: unknown): t is Trust;
   credentialsFor(t: Trust): Promise<JiraCredentials>;
+  /** the write credential (src/jira-tenant.ts writeCredentials): refused for an untrusted site and when none is set */
+  writeCredentialsFor?(t: Trust): JiraCredentials;
   clientBaseFor(t: Trust): { auth: { mode?: unknown } | undefined; cloudId: unknown; baseUrl: string | undefined; dcHosts?: string[]; siteHosts?: string[] };
 }
 

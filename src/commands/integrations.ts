@@ -204,7 +204,7 @@ async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; 
 
 // `sp-link SP_TICKET --track JIRA_KEY`: one tracked_by xref (xrefs.jsonl row, sys jira) from an sp: ticket to the Jira ticket it tracks, so the two
 // are one work item and DOUBLE_PLACED_WORK can tell when both are scheduled. It reads and writes xrefs.jsonl only.
-async function spTrack(ctx: Ctx, key: string, jira: string, tasks: string | undefined, planArg: string | undefined): Promise<void> {
+export async function spTrack(ctx: Ctx, key: string, jira: string, tasks: string | undefined, planArg: string | undefined): Promise<void> {
   if (planArg !== undefined || tasks !== undefined) throw usage('--track takes the sp: ticket and the Jira key only (no PLAN, no --tasks): plangraph record link plan sp:SLUG/N --track ABC-123');
   needBrain(ctx);
   if (!/^sp:[A-Za-z0-9][A-Za-z0-9._:/-]{0,115}$/.test(key) || key.includes('..')) throw usage('--track needs an sp: ticket (sp:SLUG/N) as the first argument');

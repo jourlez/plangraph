@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { AUTH_MODES, JiraError, dcHostsFromEnv, getCredentialsFor, isAuthMode, parseSiteRegistry, siteHostsFromEnv, validateBase } from '../lib/jira.ts';
 import type { AliasEntry, AuthMode, Exec, JiraCredentials, TenantFields, SiteEntry } from '../lib/jira.ts';
 import { ALIAS_RE, isAliasName, withAliasEntry } from '../lib/jira/registry.ts';
+import { writeCredentialFrom } from '../lib/jira/credentials.ts';
 import { gitCommonDir } from '../lib/gitsafe.ts';
 import { writeAtomicSafe } from '../lib/fsafe.ts';
 import { canonicalTarget, configRoot, isSiteProof, userConfigDir } from '../lib/fetch/trust.ts';
@@ -334,4 +335,21 @@ export async function tenantCredentials(t: TenantResolution, proof: SiteProof | 
  * unset, so scoped mode uses the fixed gateway instead of failing with bad_host "empty". dcHosts and siteHosts: hostLists. */
 export function clientBase(t: TenantResolution, env: Record<string, string | undefined> = {}): { auth: { mode?: unknown } | undefined; cloudId: unknown; baseUrl: string | undefined; dcHosts: string[]; siteHosts: string[] } {
   return { auth: t.jira.auth, cloudId: t.jira.cloud_id, baseUrl: trustVar(env, 'JIRA_BASE_URL') || t.jira.base_url || undefined, ...hostLists(t, env) };
+}
+
+/**
+ * The WRITE credential of a trusted tenant: the same boundary as tenantCredentials (an unresolved alias, an empty tenant, a site that is not trusted
+ * on this machine, a proxy or certificate variable inside Claude Code: all refused before the environment is read), then the separate write variables
+ * (lib/jira/credentials.ts writeCredentialFrom). The read credential is never consulted here and the write credential never serves a read.
+ * @throws JiraError no_credentials when no write credential is set (every write is then refused)
+ */
+export function writeCredentials(t: TenantResolution, proof: SiteProof | null, env: Record<string, string | undefined> = {}): JiraCredentials {
+  if (t.aliasProblem) throw new JiraError('bad_config', t.aliasProblem);
+  if (!t.tenant) throw new JiraError('bad_config', 'no tracker site is decided for this repository, so nothing can be written (see docs/JIRA.md)');
+  if (!proofCovers(proof, t.tenant)) throw notTrusted(t, env);
+  const intercept = interceptProblem(env);
+  if (intercept !== null) throw new JiraError('bad_config', intercept);
+  const c = writeCredentialFrom(env);
+  if (c === null) throw new JiraError('no_credentials', 'no write credential: set PLANGRAPH_TRACKER_WRITE_TOKEN (and PLANGRAPH_TRACKER_WRITE_EMAIL for a Cloud site); every write is refused without it (see docs/JIRA.md, Writing to the tracker)');
+  return c;
 }

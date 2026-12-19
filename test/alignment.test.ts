@@ -91,6 +91,7 @@ test('every registered command is used by a skill, a hook, a workflow or the CLI
   const BY_HAND = new Map<string, string>([
     ['explain', 'help'], ['scenario', 'owner compares capacity scenarios'], ['setup uninstall', 'owner removes plangraph'], ['setup githooks', 'owner installs git hooks'], ['setup trust', 'owner allows a tracker target'], ['setup harden', 'owner hardens the Claude Code settings'], ['setup connect', 'owner connects a tracker'],
     ['record rename', 'owner renames a ticket or a plan'],
+    ['record tracker sync', 'owner previews and applies a push of the plan to the tracker (gated by a write token and tracker.authorize)'],
     ['record node', 'owner or agent records a client, milestone or risk'],
     ['record sprint', 'owner records a sprint state or its dates when no tracker does'],
     ['record drop', 'owner removes scope: a ticket or an epic'],
