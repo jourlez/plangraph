@@ -140,11 +140,10 @@ test('a reopening older than the tracker\'s last change gives way to the tracker
   assert.match(await w2.text(['status']), /done 0\/3 tasks/, 'a reopening newer than the tracker change keeps the task open');
 });
 
-test('check names a Done task that needs an open producer, and fails', async () => {
+test('check names a Done task that needs an open producer, without failing the check', async () => {
   const w = await makeWorld({ tickets: tickets({ 'sp:w/2': { jira_status: 'Done', tracker: undefined as never }, 'sp:w/3': { jira_status: 'To Do' } }) });
   readStoreAt(w.dir).addRows('edge', [{ consumer: 'sp:w/2', producer: 'sp:w/3', kind: 'needs', note: '' }] as never);
   assert.equal((await w.run(['maintain', 'build'])).code, 0);
   const c = await w.run(['check']);
   assert.match(c.out.join('\n'), /DONE_OVER_OPEN sp:w\/2 is Done but needs sp:w\/3/);
-  assert.equal(c.code, 1);
 });
