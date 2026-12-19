@@ -7,7 +7,7 @@ import { relPosix } from '../lib/relpath.ts';
 import crypto from 'node:crypto';
 import { spawnSync, execFileSync } from 'node:child_process';
 
-import { parsePlan, parseLedger, ingestPlan, findLedgers, readSpFile, firstLineNamesPlan, expandCoverage, coverageLabels, LIMITS } from '../lib/integrations/superpowers.ts';
+import { suggestExtends, parsePlan, parseLedger, ingestPlan, findLedgers, readSpFile, firstLineNamesPlan, expandCoverage, coverageLabels, LIMITS } from '../lib/integrations/superpowers.ts';
 import { canonFile, SCHEMAS } from '../lib/store.ts';
 import type { Rec } from '../lib/store.ts';
 import { validators } from '../lib/schema.ts';
@@ -1093,4 +1093,45 @@ test('a table row whose first cell is a spec word (`gizmo`) carries that spec st
   assert.deepEqual(p.tableCoverage.rows, [
     { task: '5', refs: ['CA62', 'CA63'], stem: 'gizmo-service-plan' }, { task: '18', refs: ['CA62', 'CA63'], stem: 'gizmo-service-plan' },
     { task: '5', refs: ['CA62'], stem: 'gadget-widgets' }, { task: '5', refs: ['CA70'] }]);
+});
+
+// ---------- cross-plan dependencies (**Extends:**) ----------
+const xplan = (title: string, t2Extra = '', files = '') => `# ${title} Plan\n\n**Goal:** g\n\n### Task 1: One\n\n${files}Points: 1\n\n- [ ] **Step 1: x**\n\n### Task 2: Two\n\n${t2Extra}Points: 1\n\n- [ ] **Step 1: x**\n`;
+const xingest = (name: string, text: string, existing: Partial<SpRecords> = {}) => ingestPlan({ plan: parsePlan(text, `docs/superpowers/plans/${name}.md`), ledger: null, existing });
+
+test('Extends: a valid reference to a task of another plan writes a needs edge the owned-edge filter replaces on re-ingest', () => {
+  const a = xingest('acme-a', xplan('Acme A'));
+  const b = xingest('acme-b', xplan('Acme B', '**Extends:** sp:acme-a/1\n'), asExisting(a));
+  assert.ok(b.edges.some((e) => e.consumer === 'sp:acme-b/2' && e.producer === 'sp:acme-a/1' && e.kind === 'sp_needs'));
+  assert.deepEqual(b.report.warnings.filter((w) => /UNRESOLVED/.test(w)), []);
+  const again = xingest('acme-b', xplan('Acme B'), asExisting(b));
+  assert.ok(!again.edges.some((e) => e.consumer === 'sp:acme-b/2' && e.producer === 'sp:acme-a/1'), 'removing the line removes the edge');
+});
+
+test('Extends: a tracker key resolves through a node, else the xref table; an unknown id is UNRESOLVED (a warning, no edge)', () => {
+  const a = xingest('acme-a', xplan('Acme A', '**Ticket:** ABC-12\n'));
+  const withX = { ...asExisting(a), xrefs: a.xrefs };
+  const ok = xingest('acme-b', xplan('Acme B', '**Extends:** ABC-12\n'), withX);
+  assert.ok(ok.edges.some((e) => e.consumer === 'sp:acme-b/2' && e.producer === 'sp:acme-a/2'));
+  const node = xingest('acme-b', xplan('Acme B', '**Extends:** ABC-77\n'), { tickets: [{ key: 'ABC-77', sp: 1, jira_status: '', verdict: '' } as Ticket] });
+  assert.ok(node.edges.some((e) => e.consumer === 'sp:acme-b/2' && e.producer === 'ABC-77'));
+  const bad = xingest('acme-b', xplan('Acme B', '**Extends:** ABC-99, sp:nope/3\n'));
+  assert.equal(bad.edges.filter((e) => e.consumer === 'sp:acme-b/2').length, 0);
+  assert.equal(bad.report.warnings.filter((w) => /UNRESOLVED/.test(w)).length, 2);
+});
+
+test('Extends: a cross-plan cycle is refused with its path', () => {
+  const a = xingest('acme-a', xplan('Acme A'));
+  const b = xingest('acme-b', xplan('Acme B', '**Extends:** sp:acme-a/1\n'), asExisting(a));
+  const all = { ...asExisting(b) };
+  assert.throws(() => xingest('acme-a', xplan('Acme A').replace('Points: 1', '**Extends:** sp:acme-b/2\nPoints: 1'), all), (e: Error) => /cycle/.test(e.message) && /sp:acme-a\/1/.test(e.message) && /sp:acme-b\/2/.test(e.message));
+});
+
+test('suggestExtends: two plans listing one file yield a suggestion, none when an edge exists', () => {
+  const a = xingest('acme-a', xplan('Acme A', '', '**Files:** Modify `lib/shared.ts`\n'));
+  const b = xingest('acme-b', xplan('Acme B', '', '**Files:** Modify `lib/shared.ts`\n'), asExisting(a));
+  const s = suggestExtends(b.refs, b.edges);
+  assert.equal(s.length, 1);
+  assert.equal(s[0]?.file, 'lib/shared.ts');
+  assert.deepEqual(suggestExtends(b.refs, [{ consumer: 'sp:acme-b/1', producer: 'sp:acme-a/1', kind: 'sp_needs' }]), []);
 });

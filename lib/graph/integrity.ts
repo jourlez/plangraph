@@ -9,8 +9,9 @@ import type { ModelRecords, PlanConfig, ScheduleRow, Ticket } from '../model.ts'
 import { carriedOver } from '../sprint-now.ts';
 import type { OpenItem } from '../openitems.ts';
 import { oneLine } from '../sanitize.ts';
+import { suggestExtends } from '../integrations/superpowers.ts';
 
-type IntegrityCode = 'LINK_MISSING_NODE' | 'XREF_MISSING_NODE' | 'XREF_DUPLICATE' | 'UNDATED_SPRINT' | 'DOUBLE_PLACED_WORK' | 'OPEN_IN_CLOSED_SPRINT' | 'OWNER_UNKNOWN' | 'NEEDS_DROPPED';
+type IntegrityCode = 'LINK_MISSING_NODE' | 'XREF_MISSING_NODE' | 'XREF_DUPLICATE' | 'UNDATED_SPRINT' | 'DOUBLE_PLACED_WORK' | 'OPEN_IN_CLOSED_SPRINT' | 'OWNER_UNKNOWN' | 'NEEDS_DROPPED' | 'EXTENDS_SUGGESTED';
 export interface IntegrityViolation { code: IntegrityCode; file: string; line: number | null; detail: string; warning: boolean }
 
 const s = (x: unknown, n = 80): string => oneLine(String(x), n);
@@ -80,6 +81,10 @@ export function integrity(files: GraphFiles, v1: ModelRecords, items: readonly O
     for (const p of pairs.slice(0, 20)) { const [c, q] = p.split('\0') as [string, string], g = gone.get(q) as { at: string; reason: string }; put('NEEDS_DROPPED', '', `${s(c, 120)} -> ${s(q, 120)} (dropped ${s(g.at, 20)}: ${s(g.reason, 80)})`, true); }
     if (pairs.length > 20) put('NEEDS_DROPPED', '', `... ${pairs.length - 20} more`, true);
   }
+  // two plans list one file and nothing orders them: a suggestion only, never written (the owner adds an **Extends:** line)
+  const sug = suggestExtends((v1.refs ?? []) as Array<{ key: string; files?: Record<string, unknown> | null }>, v1.edges ?? []);
+  for (const x of sug.slice(0, 20)) put('EXTENDS_SUGGESTED', '', `${s(x.a, 120)} and ${s(x.b, 120)} both list ${s(x.file, 120)}; if one builds on the other, add "**Extends:** <key>" to the later task`, true);
+  if (sug.length > 20) put('EXTENDS_SUGGESTED', '', `... ${sug.length - 20} more`, true);
   return out;
 }
 

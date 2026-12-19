@@ -55,3 +55,13 @@ test('sp-ingest then plangraph maintain build then plangraph-solve-run: the solv
   assert.doesNotMatch(text, /every ticket needs an sp/);
   assert.doesNotMatch(text, /MODEL_INVALID/);
 });
+
+test('Extends: a task that extends a task of another plan reaches the solver input as a needs edge', () => {
+  const { root, plangraph } = ingested();
+  const rel = 'docs/superpowers/plans/other.md';
+  fs.writeFileSync(path.join(root, rel), ['# Other Plan', '', '**Goal:** g', '', '### Task 1: Follow-on', '', '**Extends:** sp:demo/2', 'Points: 1', ''].join('\n'));
+  let r = plangraph('ingest', 'plan', rel, '--ledger', 'none'); assert.equal(r.status, 0, r.stdout + r.stderr);
+  r = plangraph('maintain', 'build'); assert.equal(r.status, 0, r.stdout + r.stderr);
+  const edges = fs.readFileSync(path.join(root, '.plangraph', 'cache', 'solver-input', 'edges.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.ok(edges.some((e) => e.consumer === 'sp:other/1' && e.producer === 'sp:demo/2'), JSON.stringify(edges));
+});

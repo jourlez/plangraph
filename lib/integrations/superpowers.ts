@@ -26,6 +26,7 @@ export interface SpTask {
   coverageSpecs?: Record<string, string[]>; // set only in a plan whose header names 2+ specs: a bare coverage ref -> the lowercase file stems of the specs that label every occurrence of it (rule R-b1, labelRefs)
   coverageWords?: Record<string, string[]>; // set only when a coverage ref follows a hyphenated word (`widget-ledger CA36`): ref -> the lowercase words before its mentions, '' for a mention without one (sorted); ingest trace uses a word that is a spec file stem
   assignee?: string; sprint?: number; ticket?: string; repo?: string; requirements?: string[]; // set only when the plan names them
+  extends?: string[]; // set only by an `**Extends:** sp:SLUG/N, ABC-12` line: the other plans' tasks and tracker keys this task builds on (valid tokens only)
 }
 /** A plan's header fields (a type alias, so the header-field loop can write it by name). */
 export type PlanHeader = { title: string; goal: string; architecture: string; techStack: string; spec: string | null; banner: boolean };
@@ -78,6 +79,35 @@ export const LIMITS = { planBytes: 8 << 20, ledgerBytes: 2 << 20, tasks: 500, le
 const fail = (msgs: string | string[]) => new IngestError(Array.isArray(msgs) ? msgs : [msgs], 'SpIngestError');
 const ID = '[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*';
 const hasDigit = (id: string): boolean => /[0-9]/.test(id);
+const jiraXref = (x: Record<string, unknown>): boolean => x.type === 'ticket' && String(x.sys).split(':')[0] === 'jira';
+// A path of `needs` edges (consumer to producer) from one key to another, as the list of keys from `from` to `to`, or null.
+function edgePath(edges: readonly Edge[], from: string, to: string): string[] | null {
+  const next = new Map<string, string[]>(); for (const e of edges) (next.get(e.consumer) ?? next.set(e.consumer, []).get(e.consumer) as string[]).push(e.producer);
+  const prev = new Map<string, string>([[from, '']]), queue = [from];
+  for (let i = 0; i < queue.length; i++) {
+    const k = queue[i] as string;
+    if (k === to) { const out: string[] = []; for (let c: string = to; c !== ''; c = prev.get(c) as string) out.unshift(c); return out; }
+    for (const n of next.get(k) ?? []) if (!prev.has(n)) { prev.set(n, k); queue.push(n); }
+  }
+  return null;
+}
+/** Pairs of tasks of two different plans that list the same file and have no `needs` edge between the two plans: a suggestion to add an
+ * `**Extends:**` line, never written. One per pair of plans (the first shared file, in key order). */
+export function suggestExtends(refs: ReadonlyArray<{ key: string; files?: Record<string, unknown> | null }>, edges: ReadonlyArray<{ consumer: string; producer: string; kind?: string | null }>): Array<{ file: string; a: string; b: string }> {
+  const epicOf = (k: string): string => k.slice(0, k.indexOf('/')), byFile = new Map<string, string[]>();
+  for (const r of refs) if (r.key.startsWith('sp:') && r.key.includes('/')) for (const f of Object.keys(r.files ?? {})) (byFile.get(f) ?? byFile.set(f, []).get(f) as string[]).push(r.key);
+  const linked = new Set(edges.filter((e) => e.consumer.startsWith('sp:') && e.producer.startsWith('sp:')).flatMap((e) => [`${epicOf(e.consumer)}\u0000${epicOf(e.producer)}`, `${epicOf(e.producer)}\u0000${epicOf(e.consumer)}`]));
+  const out: Array<{ file: string; a: string; b: string }> = [], seen = new Set<string>();
+  for (const f of [...byFile.keys()].sort(lt)) {
+    const ks = (byFile.get(f) as string[]).sort(lt);
+    for (let i = 0; i < ks.length; i++) for (let j = i + 1; j < ks.length; j++) {
+      const a = ks[i] as string, b = ks[j] as string, pair = `${epicOf(a)}\u0000${epicOf(b)}`;
+      if (epicOf(a) === epicOf(b) || linked.has(pair) || seen.has(pair)) continue;
+      seen.add(pair); out.push({ file: f, a, b });
+    }
+  }
+  return out;
+}
 const lt = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 // ---------- linear-time line scanning ----------
@@ -147,6 +177,7 @@ const RX = {
   filesHdr: /^\*\*Files:\*\*\s*(.*)$/i,
   fileItem: /^\s*[-*]\s+(Create|Modify|Test|Delete|Rename|Move):\s*`([^`]+)`/i,
   ifaceHdr: /^\*\*Interfaces:\*\*\s*(.*)$/i,
+  extends: /^\s*(?:[-*]\s+)?\*\*Extends:\*\*\s*(.*)$/i,
   ifaceItem: /^\s*[-*]\s+(?:\*\*)?(Consumes|Produces)(?:\*\*)?:(?:\*\*)?\s*(.*)$/i,
   step: /^\s*[-*]\s+\[([ xX])\]\s+(?:\*\*)?Step\s+\d+/,
   points: /^\s*(?:[-*]\s+)?\*{0,2}Points:\*{0,2}\s*(\d+(?:\.\d+)?)\s*$/i,
@@ -602,6 +633,14 @@ function setMeta(into: Partial<SpTask> & Partial<PlanLinks>, label: string, raw:
   else { const ids = v.split(/[\s,]+/).filter(Boolean), good = ids.filter((x) => REQ_ID.test(x)); if (good.length !== ids.length) bad(); into.requirements = [...new Set([...(into.requirements ?? []), ...good])]; }
 }
 
+// `**Extends:**` tokens: a task of another plan (`sp:SLUG/ID`) or a tracker key; each token is checked, a bad one is a warning and never stored.
+const SP_REF = new RegExp(`^sp:[A-Za-z0-9][A-Za-z0-9._-]{0,47}/${ID}$`);
+function setExtends(into: SpTask, raw: string, where: string, warnings: string[]): void {
+  const toks = raw.split(/[\s,]+/).map((x) => x.trim().replace(/^`(.*)`$/, '$1')).filter(Boolean), good = toks.filter((x) => x.length <= 80 && (SP_REF.test(x) || JIRA_KEY.test(x)));
+  if (good.length !== toks.length) warnings.push(`${where}: Extends value not recorded (a token is not sp:SLUG/ID or a tracker key)`);
+  if (good.length) into.extends = [...new Set([...(into.extends ?? []), ...good])];
+}
+
 /** The key slug of a plan file name without `.md` (already checked against the key grammar). At most LIMITS.slugChars characters it is the name
  * itself; longer, it is the first 38 characters (a trailing `-` or `.` trimmed), a `-` and the first 8 hex digits of the sha256 of the whole name:
  * at most 48 characters, the same on every run and machine, and two long names that share their first 38 characters still differ. */
@@ -684,6 +723,8 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     const where = `task ${task.id}`;
     const st = RX.step.exec(l);
     if (st) { task.steps++; if (st[1] !== ' ') task.ticked++; mode = null; continue; }
+    const ex2 = RX.extends.exec(l);
+    if (ex2) { mode = null; setExtends(task, ex2[1] as string, where, warnings); continue; }
     const tm2 = RX.meta.exec(l);
     if (tm2) { mode = null; setMeta(task, tm2[1] as string, tm2[2] as string, where, warnings); continue; }
     const pts = RX.points.exec(l); if (pts) { task.points = Number(pts[1]); continue; }
@@ -1140,7 +1181,24 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   }
   const newEdges = [...pairs.values()].map((e): Edge => ({ consumer: keyOf(e.c), producer: keyOf(e.p), kind: EDGE_KIND, note: oneLine((e.names.size ? [...e.names] : [...e.refs]).sort(lt).join(', '), LIMITS.note) }));
   const keys = new Set(tickets.map((t) => t.key));
-  const edges: Edge[] = [...ex.edges.filter((e) => !(owned(e.consumer) && e.kind === EDGE_KIND)), ...newEdges];
+  // Extends: a task builds on a task of another plan or on a tracker key. A key resolves through a stored node, else the xref table (a
+  // tracked_by xref names the plan task that tracks it); otherwise it is UNRESOLVED, a warning with no edge.
+  const known = new Set([...ex.tickets.map((t) => String(t.key)), ...keys]);
+  const viaXref = new Map<string, string>(); for (const x of ex.xrefs) if (jiraXref(x)) viaXref.set(String(x.xid), String(x.id));
+  for (const t of plan.tasks) if (t.ticket) viaXref.set(t.ticket, keyOf(t.id));
+  const crossEdges: Edge[] = [];
+  for (const t of plan.tasks) for (const ref of t.extends ?? []) {
+    const to = known.has(ref) ? ref : viaXref.get(ref);
+    if (to === undefined || !known.has(to)) { warnings.push(`task ${t.id}: UNRESOLVED Extends ${oneLine(ref, 80)} (no such task or ticket; no edge)`); continue; }
+    if (to === keyOf(t.id)) continue;
+    if (!crossEdges.some((e) => e.consumer === keyOf(t.id) && e.producer === to)) crossEdges.push({ consumer: keyOf(t.id), producer: to, kind: EDGE_KIND, note: 'Extends' });
+  }
+  const edges: Edge[] = [...ex.edges.filter((e) => !(owned(e.consumer) && e.kind === EDGE_KIND)), ...newEdges, ...crossEdges.filter((c) => !newEdges.some((n) => n.consumer === c.consumer && n.producer === c.producer))];
+  for (const c of crossEdges) {
+    const path = edgePath(edges, c.producer, c.consumer);
+    if (path) errors.push(`dependency cycle across plans: ${[c.consumer, ...path].map((k) => oneLine(k, 80)).join(' -> ')} (Extends of ${oneLine(c.consumer, 80)} closes it; re-ingest refused)`);
+  }
+  if (errors.length) throw fail(errors);
 
   // findings: plan kinds are recomputed; ledger kinds are kept (they survive the ledger's deletion) and new ones added
   const f = (key: string, kind: string, text: string): SpFinding => ({ key, kind, text });

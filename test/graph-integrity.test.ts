@@ -97,3 +97,11 @@ test('the baseline probes integrity-missing-node and integrity-undated-sprint pr
   assert.deepEqual(await run1('integrity-missing-node'), ['error: LINK_MISSING_NODE links.jsonl: person Zed is not a node (link T-1 relates_to Zed)']);
   assert.deepEqual(await run1('integrity-undated-sprint'), ['warning: UNDATED_SPRINT sprints.jsonl: 1 of 2 sprints have no start and end date; give every sprint both, or none']);
 });
+
+test('EXTENDS_SUGGESTED: two plans listing one file, no edge between them (a note); an Extends edge silences it', () => {
+  const refs = [{ key: 'sp:a/1', files: { 'lib/x.ts': '' } }, { key: 'sp:b/3', files: { 'lib/x.ts': '' } }, { key: 'sp:b', files: { 'docs/spec.md': '' } }];
+  const v1 = { tickets: [], schedule: [], refs, edges: [] as Array<{ consumer: string; producer: string; kind: string }> };
+  assert.deepEqual(integrity(g({}), v1 as never, []).map(renderViolation), ['warning: EXTENDS_SUGGESTED sp:a/1 and sp:b/3 both list lib/x.ts; if one builds on the other, add "**Extends:** <key>" to the later task']);
+  v1.edges.push({ consumer: 'sp:b/3', producer: 'sp:a/1', kind: 'sp_needs' });
+  assert.deepEqual(integrity(g({}), v1 as never, []), []);
+});

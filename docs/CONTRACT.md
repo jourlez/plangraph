@@ -273,6 +273,7 @@ Every name below is registered (`plangraph explain --json`) and covered by a tes
 | `OPEN_IN_CLOSED_SPRINT` | an open ticket placed in a closed sprint (`check`, exit 1) | |
 | `OWNER_UNKNOWN` | a schedule owner with no person node while person nodes exist | |
 | `NEEDS_DROPPED` | a consumer of a dropped producer (a note, exit unchanged) | |
+| `EXTENDS_SUGGESTED` | two plans list one file and no needs edge orders them (a note, never written; add an `**Extends:**` line) | |
 
 ### Modules, progress, scope and live documents
 
