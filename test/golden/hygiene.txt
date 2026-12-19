@@ -1,0 +1,5 @@
+$ plangraph check --hygiene
+exit: 0
+--- stdout
+no hygiene problems
+--- stderr

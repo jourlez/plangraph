@@ -1,0 +1,5 @@
+$ plangraph check --done
+exit: 0
+--- stdout
+done: 0 Done task(s) checked: 0 built, 0 partial, 0 not_found, 0 unchecked (no file list)
+--- stderr

@@ -1,0 +1,6 @@
+$ plangraph spec label R-nope
+exit: 2
+--- stdout
+--- stderr
+error: spec label REQ needs --as covered|partial|not_covered|not_testable
+try: plangraph explain spec label

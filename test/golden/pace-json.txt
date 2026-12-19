@@ -1,0 +1,5 @@
+$ plangraph check --pace --json
+exit: 0
+--- stdout
+{"v":2,"cmd":"check","ok":true,"exit":0,"data":{"mode":"pace","pace":{"delivered_median":32,"planned_max":7,"ratio":0.21875,"sprints":4}},"fresh":{"fp":"<FP>","built":"<FP>"},"next":[]}
+--- stderr

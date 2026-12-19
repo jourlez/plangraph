@@ -1,0 +1,5 @@
+$ plangraph check --links
+exit: 0
+--- stdout
+links: 0 task(s) claimed by several tracker issues, 0 suggested link(s), 0 tracker issue(s) no task owns, 0 task(s) whose points differ, 0 open issue(s) resembling a Done task
+--- stderr

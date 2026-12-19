@@ -1,0 +1,6 @@
+$ plangraph spec rejudge
+exit: 2
+--- stdout
+--- stderr
+error: usage: plangraph spec rejudge --changed
+try: plangraph explain spec rejudge

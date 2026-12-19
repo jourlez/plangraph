@@ -1,0 +1,5 @@
+$ plangraph check --hygiene --json
+exit: 0
+--- stdout
+{"v":2,"cmd":"check","ok":true,"exit":0,"data":{"mode":"hygiene","counts":{"unsized":0,"closed_sprint_open":0,"capacity_missing":0},"unsized":[],"closed_sprint_open":[],"capacity_missing":[]},"fresh":{"fp":"<FP>","built":"<FP>"},"next":[]}
+--- stderr

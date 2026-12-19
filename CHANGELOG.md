@@ -2,9 +2,13 @@
 
 All notable changes are listed here, newest first. The format follows Keep a Changelog.
 
-## [Unreleased]
+## [3.6.0] - 2026-12-19
+
+One task is one tracker issue, and plangraph now says so when the tracker disagrees: it lists the tasks several issues claim, the issues no task owns, the Done claims with no code behind them, and the plan's asks against the pace actually delivered. It can also write the plan's differences back to the tracker through a separate, gated writer, and it traces code to tickets and back.
 
 ### Added
+- `ingest source github` reads pull requests of the repositories listed in `sources.github` (read-only; trust with `setup connect github --repo owner/name`), so a pull request that names a ticket key becomes a link.
+- `forecast` is about eight times faster on a large graph (per-ticket facts are resolved once per simulation); its output is unchanged.
 - `impact --file PATH` lists the tickets whose commits changed a path and the plan tasks that list it; `ticket` gains a `files:` line (distinct paths, most touched) from its commits. Query-time only: no new data, no index change.
 - `trace` and `impact` accept a plan key or a bare tracker key and say `resolved X -> jira:KEY`; `impact --file` lines carry the plan task, owner, status and requirements; `trace` edge lines name both ends (edges that share one end looked like repeats).
 - `check --paths` lists the files open tasks name against the repository: present, new (at most one new directory level), or two or more directory levels that exist nowhere, which is the mark of a guessed path in a drafted plan. `check --commits` also reports the share of branches whose name carries a ticket key.

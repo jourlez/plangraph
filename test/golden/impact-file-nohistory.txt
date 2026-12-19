@@ -1,0 +1,5 @@
+$ plangraph impact --file src/a.ts
+exit: 1
+--- stdout
+no commit changed src/a.ts: paths may not be recorded (re-run ingest source git)
+--- stderr

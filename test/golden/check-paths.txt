@@ -1,0 +1,5 @@
+$ plangraph check --paths
+exit: 0
+--- stdout
+paths: 0 listed by 0 open task(s): 0 present, 0 new (at most one new directory level), 0 two or more new directory levels
+--- stderr

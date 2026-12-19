@@ -1,0 +1,6 @@
+$ plangraph record tracker sync --preview
+exit: 0
+--- stdout
+tracker sync preview: 0 change(s) (0 create, 0 update, 0 transition, 0 delete); nothing is sent
+the plan and the tracker agree on every pushed field: nothing to send
+--- stderr

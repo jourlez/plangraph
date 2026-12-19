@@ -1,0 +1,5 @@
+$ plangraph check --pace
+exit: 0
+--- stdout
+planned up to 7 per sprint (S5) against delivered median 32 over 4 finished sprints: ratio 0.2
+--- stderr
