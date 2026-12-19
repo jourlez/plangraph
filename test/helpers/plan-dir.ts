@@ -28,14 +28,16 @@ export function readPlanFile(dir: string, name: string): string {
 export function writePlanFile(dir: string, name: string, text: string): void {
   const kind = kindOfFile(name);
   if (!kind) throw new Error(`not a plan kind file: ${name}`);
-  readStoreAt(dir).writeKind(kind, parseJsonlText(text, name));
+  readStoreAt(dir).writeKind(kind, kind === 'ticket' ? doneMarkers(parseJsonlText(text, name)) : parseJsonlText(text, name));
 }
+/** Format 6 stores no status: a fixture row written as Done keeps its closure as the done marker (impl_status done); any other stored status has no home and is dropped by the store. */
+export const doneMarkers = (rows: Row[]): Row[] => rows.map((t) => (t.jira_status === 'Done' && t.impl_status === undefined ? { ...t, impl_status: 'done' } : t));
 
 /** Writes a genPlan-style plan (tickets, edges, schedule, config.json) and any extras through the PlanStore of `dir`. */
 export function writePlanDir(dir: string, plan: GenPlan, extras: Extras = {}): void {
   fs.mkdirSync(dir, { recursive: true });
   const s = readStoreAt(dir);
-  s.writeKind('ticket', plan.tickets as Row[]);
+  s.writeKind('ticket', doneMarkers(plan.tickets as Row[]));
   s.writeKind('edge', plan.edges);
   s.writeKind('schedule', plan.schedule);
   for (const [k, rows] of Object.entries(extras)) if (rows) s.writeKind(k as Kind, rows);

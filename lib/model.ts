@@ -6,6 +6,8 @@ import type fs from 'node:fs';
 import type { CapacityRow, Sprint } from './graph/files.ts';
 import { readDataCapped, IngestError } from './jsonl.ts';
 import { readStoreAt } from './planstore.ts';
+import { withDerivedStatus } from './status-derive.ts';
+import { closedStatuses } from './frozen.ts';
 
 /** What the config reader's catch reads from a thrown value (whatever was thrown is read the same way as before). */
 type Coded = Error & { code?: string };
@@ -115,5 +117,7 @@ export function loadModel(dir: string, { config }: { config?: PlanConfig } = {})
   const st = readStoreAt(dir);
   // ref first: it reads the ticket and epic nodes, which the ticket and edge kinds then share (one parse of the node files, not three)
   const [refs = [], tickets = [], edges = [], schedule = [], findings = [], evidence = [], learnings = []] = st.readValidatedKinds(['ref', 'ticket', 'edge', 'schedule', 'finding', 'evidence', 'learning']);
-  return buildModel({ tickets: tickets as Ticket[], edges: edges as Edge[], schedule: schedule as ScheduleRow[], config: config ?? readConfig(path.join(dir, 'config.json')), findings, evidence, learnings, refs }); // readJsonl validates each known file with its lib/schema validator (required fields are strings)
+  const cfg = config ?? readConfig(path.join(dir, 'config.json'));
+  // format 6: the status is derived, not stored: it is derived from the files here (the tracker cache and the history tier are read)
+  return buildModel({ tickets: withDerivedStatus(dir, st, tickets as Ticket[], closedStatuses(cfg)), edges: edges as Edge[], schedule: schedule as ScheduleRow[], config: cfg, findings, evidence, learnings, refs }); // readJsonl validates each known file with its lib/schema validator (required fields are strings)
 }

@@ -1,0 +1,133 @@
+// Format 6: a task's status is not stored. The tracker owns it, so it is derived, at index-build time, from the newest tracker observation of the issue the task
+// is linked to (the fetch cache and the history tier), the owner's reopening, and a done marker (`impl_status: done`, the plan's own proof for a task the tracker does not
+// close). This module is the one rule; the index build (src/db.ts), `plangraph maintain migrate` (the 5 to 6 step) and the model loader all call it.
+// Tracker text is untrusted: it is compared and counted, never printed.
+import path from 'node:path';
+import { CACHE_FILES, obsProblem } from './graph/obs.ts';
+import { sysOk } from './graph/files.ts';
+import { readHistory, scanHistory } from './history/shards.ts';
+import { parseJsonl, readDataCapped } from './jsonl.ts';
+import { latestProof, readProofs } from './proof.ts';
+import type { PlanStore } from './planstore.ts';
+
+type Rec = Record<string, unknown>;
+export interface Obs { sys: string; xid: string; fields: Rec; seen: string }
+const CACHE_BYTES = 256 << 20;
+const MAX_ROWS = 250_000;
+const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+export const sysName = (s: string): string => (s.includes(':') ? s.slice(0, s.indexOf(':')) : s);
+
+/** The observation of a xref: the exact system, or (a bare `jira` xref) the newest of every `jira:<alias>`; `only` limits the system. */
+export function obsFor(observed: ReadonlyMap<string, Obs>, sys: string, xid: string, only?: string): Obs | null {
+  let best: Obs | null = null;
+  for (const o of observed.values()) {
+    if (o.xid !== xid || (o.sys !== sys && !(sys === 'jira' && sysName(o.sys) === 'jira'))) continue;
+    if (only !== undefined && o.sys !== only && sysName(o.sys) !== only) continue;
+    if (!best || o.seen >= best.seen) best = o;
+  }
+  return best;
+}
+
+/** One observation per Jira work_item of the history tier (see src/commands/history-obs.ts): status, updated, title, story_points, assignee (display name), sprint_name and sprint_state. */
+export function historyObservations(dir: string): Obs[] {
+  const out: Obs[] = [];
+  try {
+    const sprints = new Map<string, Rec>(), people = new Map<string, string>();
+    for (const r of readHistory(dir, 'sprint')) sprints.set(String(r.id), r);
+    for (const r of readHistory(dir, 'person')) people.set(String(r.id), str(r.display_name));
+    let n = 0;
+    scanHistory(dir, 'work_item', (r) => {
+      if (++n > MAX_ROWS || str(r.tracker) !== 'jira' || !str(r.key)) return;
+      const ids = Array.isArray(r.sprints) ? r.sprints.filter((x): x is string => typeof x === 'string') : [];
+      const rows = ids.map((id) => sprints.get(id)).filter((x): x is Rec => x !== undefined);
+      const current = rows.find((s) => s.state === 'active') ?? [...rows].sort((a, b) => str(b.start).localeCompare(str(a.start)) || str(b.name).localeCompare(str(a.name)))[0];
+      const assignee = str(r.assignee) === '' ? '' : people.get(str(r.assignee)) ?? '';
+      const fields: Rec = { status: str(r.status), updated: str(r.updated), title: str(r.summary), summary: str(r.summary) };
+      if (typeof r.points === 'number' && Number.isFinite(r.points)) fields.story_points = r.points;
+      if (assignee !== '') fields.assignee = assignee;
+      if (current) { fields.sprint_name = str(current.name); fields.sprint_state = str(current.state); }
+      const tenant = str((r.src as Rec | undefined)?.tenant), sys = tenant !== '' && sysOk(`jira:${tenant}`) ? `jira:${tenant}` : 'jira';
+      out.push({ sys, xid: str(r.key), fields, seen: (str(r.seen) || str(r.updated)).slice(0, 10) });
+    });
+  } catch { /* a graph with no history tier, or one unreadable: the cache alone speaks */ }
+  return out;
+}
+
+/** The newest observation (by `seen`; the later one on a tie) of each `sys\0xid`: the cache files, then the history tier. */
+export function newestObservations(dir: string, history: readonly Obs[] = historyObservations(dir)): Map<string, Obs> {
+  const out = new Map<string, Obs>();
+  for (const f of CACHE_FILES) {
+    let text: string;
+    try { text = readDataCapped(path.join(dir, f), CACHE_BYTES); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue; throw e; }
+    for (const r of parseJsonl(text, f, { validate: obsProblem })) {
+      const o: Obs = { sys: r.sys as string, xid: r.xid as string, fields: r.fields as Rec, seen: r.seen as string }, k = `${o.sys}\0${o.xid}`, p = out.get(k);
+      if (!p || o.seen >= p.seen) out.set(k, o);
+    }
+  }
+  for (const o of history) { const k = `${o.sys}\0${o.xid}`, p = out.get(k); if (!p || o.seen >= p.seen) out.set(k, o); }
+  return out;
+}
+
+/** plan ticket key -> status of the newest observation of its Jira xref (xref rows type `ticket`, sys jira*); `updated` gets the tracker's own last-change time. */
+export function trackerStatusesOf(observed: ReadonlyMap<string, Obs>, xrefs: ReadonlyArray<Rec>, updated?: Map<string, string>): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!observed.size) return out;
+  const byXid = new Map<string, Map<string, Obs>>();
+  for (const [k, o] of observed) { const m = byXid.get(o.xid) ?? new Map<string, Obs>(); m.set(k, o); byXid.set(o.xid, m); }
+  for (const x of xrefs) {
+    if (x.type !== 'ticket' || typeof x.id !== 'string' || typeof x.sys !== 'string' || typeof x.xid !== 'string' || sysName(x.sys) !== 'jira' || out.has(x.id)) continue;
+    const o = obsFor(byXid.get(x.xid) ?? new Map<string, Obs>(), x.sys, x.xid), s = o && typeof o.fields.status === 'string' ? o.fields.status.trim() : '';
+    if (s !== '') { out.set(x.id, s); const u = o && typeof o.fields.updated === 'string' ? o.fields.updated.trim() : ''; if (u !== '') updated?.set(x.id, u); }
+  }
+  return out;
+}
+
+/** True when the reopening is newer than the tracker's last change to the issue (or the tracker gives no time): the owner's word that the work is not there stands. */
+export const reopenStands = (reopened: string | undefined, trackerUpdated: string | undefined): boolean => reopened !== undefined && (trackerUpdated === undefined || trackerUpdated === '' || reopened > trackerUpdated);
+
+/** task key -> when it was last reopened, for the tasks whose newest proof is a reopening (a later reopen_undone cancels it). A ticket's `reopened` text (`reason (YYYY-MM-DD)`) stands in for a task with
+ *  no proof: its date, as the end of that day; an unreadable date counts as later than any tracker change. `reopenedText` gives each ticket's `reopened` field. */
+export function reopenedMap(store: Pick<PlanStore, 'readExtNodes'>, reopenedText: ReadonlyMap<string, unknown>): Map<string, string> {
+  const out = new Map<string, string>(), seen = new Set<string>(), proofs = readProofs(store);
+  for (const k of new Set(proofs.map((p) => p.task))) { const p = latestProof(proofs, k); if (p !== null) { seen.add(k); if (p.kind === 'reopened') out.set(k, p.at); } }
+  for (const [k, text] of reopenedText) {
+    if (seen.has(k) || typeof text !== 'string') continue;
+    const m = /\((\d{4}-\d{2}-\d{2})\)\s*$/.exec(text);
+    out.set(k, m ? `${m[1]}T23:59:59.999Z` : '9999-12-31T00:00:00.000Z');
+  }
+  return out;
+}
+
+export interface DerivedStatus {
+  /** The status the index holds in `jira_status` ('' when nothing says anything). */
+  status: string;
+  /** True when the owner's reopening stands: the done marker no longer closes the task for the solver. */
+  clearImpl: boolean;
+}
+export interface DeriveInput {
+  tickets: ReadonlyArray<{ key: string; impl_status?: unknown }>;
+  /** plan key -> the tracker's status and its `updated` (trackerStatusesOf). */
+  tracker: ReadonlyMap<string, string>;
+  updated: ReadonlyMap<string, string>;
+  reopened: ReadonlyMap<string, string>;
+  closed: ReadonlySet<string>;
+}
+/** The ONE rule of format 6. In order: a reopening that stands makes the task To Do (and no done marker closes it); a done marker closes a task the tracker has not closed ('Done');
+ *  else the tracker's status; else ''. A task with no tracker issue keeps its status through the done marker (a flow `done` with evidence writes it). */
+export function deriveStatuses(i: DeriveInput): Map<string, DerivedStatus> {
+  const out = new Map<string, DerivedStatus>();
+  for (const t of i.tickets) {
+    const tr = i.tracker.get(t.key) ?? '';
+    if (reopenStands(i.reopened.get(t.key), i.updated.get(t.key))) { out.set(t.key, { status: 'To Do', clearImpl: true }); continue; }
+    if (t.impl_status === 'done' && !i.closed.has(tr)) { out.set(t.key, { status: 'Done', clearImpl: false }); continue; }
+    out.set(t.key, { status: tr, clearImpl: false });
+  }
+  return out;
+}
+
+/** The tickets with the derived `jira_status` (and the `impl_status` a standing reopening clears) filled in, for a reader that loads the plan from its files and not from the index (`loadModel`). */
+export function withDerivedStatus<T extends { key: string; impl_status?: unknown; reopened?: unknown }>(dir: string, store: Pick<PlanStore, 'readKind' | 'readExtNodes'>, tickets: readonly T[], closed: ReadonlySet<string>): Array<T & { jira_status: string }> {
+  const updated = new Map<string, string>(), tracker = trackerStatusesOf(newestObservations(dir), store.readKind('xref') as Rec[], updated);
+  const derived = deriveStatuses({ tickets, tracker, updated, reopened: reopenedMap(store, new Map(tickets.map((t) => [t.key, t.reopened] as const))), closed });
+  return tickets.map((t) => { const d = derived.get(t.key) as DerivedStatus, { impl_status: _impl, ...rest } = t; return (d.clearImpl ? { ...rest, jira_status: d.status } : { ...t, jira_status: d.status }) as T & { jira_status: string }; });
+}

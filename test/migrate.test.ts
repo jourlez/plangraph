@@ -46,15 +46,19 @@ const tree = (g: string): Record<string, string> => Object.fromEntries(sourceFil
 const noIndex = { rebuild: () => {} };
 const rejects = async (p: Promise<unknown>, code: string, re: RegExp): Promise<void> => { await assert.rejects(p, (e: MigrateError) => e instanceof MigrateError && e.code === code && re.test(e.message)); };
 
-test('the registry holds the steps 3 to 4 and 4 to 5, which rewrite no file: format 3 and 4 files are valid format 5 files', () => {
-  assert.deepEqual(STEPS.map((x) => [x.from, x.to, x.id]), [[3, 4, 'history-tier'], [4, 5, 'shard-layout']]);
+test('the registry holds the steps 3 to 4 and 4 to 5, which rewrite no file, and 5 to 6, which drops the stored status copy', () => {
+  assert.deepEqual(STEPS.map((x) => [x.from, x.to, x.id]), [[3, 4, 'history-tier'], [4, 5, 'shard-layout'], [5, 6, 'status-contract']]);
   assert.equal(oldestSupported(STEPS, FORMAT_VERSION), 3);
   assert.doesNotThrow(() => checkSteps(STEPS));
-  for (const step of STEPS as readonly MigrationStep[]) {
+  for (const step of STEPS.slice(0, 2) as readonly MigrationStep[]) {
     for (const rel of ['nodes/ticket/ab/x.pg', 'schedules/CURRENT', 'history.jsonl', 'meta.jsonl', 'config.json', 'history/work_item/x/0.jsonl']) assert.equal(step.select(rel), false, rel);
     assert.equal(step.transform('x', 'unchanged\n'), 'unchanged\n');
   }
   assert.equal((STEPS[1] as MigrationStep).minReader, 5, 'format 5 needs a reader that knows the 3.1 shard layout: 3.0 must refuse it');
+  const six = STEPS[2] as MigrationStep;
+  assert.equal(six.dropsData, true, 'only maintain migrate may run it, after a restore point');
+  assert.equal(six.minReader, 6, 'an older reader must refuse a graph without the status copy');
+  assert.equal(typeof six.prepare, 'function'); assert.equal(typeof six.verify, 'function');
 });
 
 test('checkSteps accepts one unbroken chain and refuses gaps, repeats and jumps; oldestSupported finds the start of the chain', () => {
@@ -275,7 +279,7 @@ test('maintain migrate on a current graph says nothing to migrate (exit 0); an o
   fs.writeFileSync(fmt, '{"format_version":99,"min_reader":99}\n');
   const newer = cli(d, ['maintain', 'migrate']);
   assert.equal(newer.status, 2);
-  assert.match(newer.stderr + newer.stdout, /this plangraph \(\S+\) reads data format 5 and the graph is format 99.*update the plugin/);
+  assert.match(newer.stderr + newer.stdout, /this plangraph \(\S+\) reads data format 6 and the graph is format 99.*update the plugin/);
   fs.writeFileSync(fmt, orig);
   const bad = cli(d, ['maintain', 'migrate', '--to', '9']);
   assert.equal(bad.status, 2);

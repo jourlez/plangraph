@@ -54,6 +54,9 @@ import { CACHE_FILES, OBS_COLUMNS, obsProblem } from '../lib/graph/obs.ts';
 import { parseModuleFacts, MODULE_FILE } from '../lib/history/module-facts.ts';
 import { HISTORY_DDL, HISTORY_INDEXES, HISTORY_TABLES, historyKindOfRel, historyTableName, loadHistoryShard, HistoryLoadError } from '../lib/history/tables.ts';
 import { readIdentityMap, IDENTITY_FILE } from '../lib/identity.ts';
+import { deriveStatuses, newestObservations, reopenedMap, trackerStatusesOf } from '../lib/status-derive.ts';
+import { closedStatuses } from '../lib/frozen.ts';
+import { readConfig } from '../lib/model.ts';
 import { PlangraphError } from './errors.ts';
 import { nodeSupported, floorMessage } from './floor.js';
 import type { DatabaseSync, StatementSync, SQLInputValue } from 'node:sqlite';
@@ -602,6 +605,7 @@ function buildIndexUnlocked(ctx: { dir: string }, { file = path.join(ctx.dir, IN
       const rec = h.prepare('INSERT INTO source_file(path, size, mtime, hash, ino, ctime, node) VALUES(?, ?, ?, ?, ?, ?, ?)');
       // the id inside each node file, so a later build knows which node a deleted file held (a cache hit after a full build, one open for a changed file)
       for (const rel of [...scan.keys()].sort()) { const r = scan.get(rel) as SrcRow; if (r.node === null && dirOfNode(rel)) { const raw = loadRaw(ctx.dir, path.join(ctx.dir, rel)); r.node = 'node' in raw ? raw.node.id : null; } rec.run(rel, r.size, r.mtime, r.hash, r.ino, r.ctime, r.node); }
+      applyDerivedStatus(h, ctx.dir, store);
       digest = stampDigest(h);
       h.exec('COMMIT');
       if (prior) h.exec('DETACH DATABASE old');
@@ -613,8 +617,7 @@ function buildIndexUnlocked(ctx: { dir: string }, { file = path.join(ctx.dir, IN
     clearSidecars(tmp, true);
     clearSidecars(file, true); // a journal of the old (or a planted) index must never be replayed into the new one
     replaceIndex(tmp, file, fs, process.platform, swapBackoff); // rename replaces a symlink at `file` itself, never its target
-    if (patch) { using idx = openIndex(file); writeSolverInput(ctx.dir, { rows: (table) => { const order = SOLVER_ORDER[table]; return idx.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>; } }); } // the node files are not read again: the solver input follows the index
-    else writeSolverInput(ctx.dir); // derived, git-ignored: bin/plangraph-solve --jsonl-dir reads it
+    { using idx = openIndex(file); writeSolverInput(ctx.dir, { rows: (table) => { const order = SOLVER_ORDER[table]; return idx.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>; } }); } // derived, git-ignored: bin/plangraph-solve --jsonl-dir reads it; read from the index, whose ticket status is derived (format 6)
     return { file, counts, fingerprint, digest, rebuilt: [...TABLES.keys()].filter((n) => dirty.has(n)), patched: patch?.touched.filter((t) => t.rows !== null).length ?? 0, history: hist };
   } catch (e) {
     discardTemp(tmp, mine, () => { closeTemp(); });
@@ -650,6 +653,25 @@ export function buildIndex(ctx: { dir: string }, opts: Parameters<typeof buildIn
   return withLock(path.join(ctx.dir, '.txn', 'index-build.lock'), () => buildIndexUnlocked(ctx, opts), { retries: 9000, waitMs: 20 });
 }
 
+/** Format 6: the status of a ticket is not stored, so the `jira_status` column (and the `impl_status` a reopening clears) is derived here, inside the build transaction, from the tracker observations (cache and history tier),
+ *  the owner's reopenings and the done markers (lib/status-derive.ts). The solver and every index reader get the same columns as before. */
+function applyDerivedStatus(h: IndexHandle, dir: string, store: PlanStore): void {
+  const rows = h.all('SELECT "key", jira_status, impl_status, extra FROM ticket') as Array<{ key: string; jira_status: unknown; impl_status: unknown; extra: unknown }>;
+  if (!rows.length) return;
+  const xrefs = h.all('SELECT "type", "id", sys, xid FROM xref ORDER BY "id", sys, xid') as Array<Record<string, unknown>>, updated = new Map<string, string>();
+  const tracker = trackerStatusesOf(newestObservations(dir), xrefs, updated), text = new Map<string, unknown>();
+  for (const r of rows) if (typeof r.extra === 'string' && r.extra.includes('"reopened"')) { try { text.set(r.key, (JSON.parse(r.extra) as Record<string, unknown>).reopened); } catch { /* an unreadable extra: no reopening text */ } }
+  let config = {}; try { config = readConfig(path.join(dir, 'config.json')); } catch { /* a bad config is reported by check; the default closed set applies */ }
+  const derived = deriveStatuses({ tickets: rows, tracker, updated, reopened: reopenedMap(store, text), closed: closedStatuses(config) });
+  const set = h.prepare('UPDATE ticket SET jira_status = ?, impl_status = ? WHERE "key" = ?');
+  for (const r of rows) {
+    const d = derived.get(r.key);
+    if (!d) continue;
+    const impl = d.clearImpl ? null : (r.impl_status ?? null), was = typeof r.jira_status === 'string' ? r.jira_status : null; // an absent value is NULL: the column is always filled, '' when nothing says anything
+    if (was !== d.status || impl !== (r.impl_status ?? null)) set.run(d.status, impl as SQLInputValue, r.key);
+  }
+}
+
 /** The in-place update of buildIndex for a change confined to history shards (see histOnly there). */
 function patchHistory(file: string, scan: SrcMap, fingerprint: string, load: readonly string[], drop: readonly string[], dir: string): ReturnType<typeof buildIndex> {
   const hist = { shards: 0, rows: 0 };
@@ -669,6 +691,7 @@ function patchHistory(file: string, scan: SrcMap, fingerprint: string, load: rea
     const rec = h.prepare('INSERT INTO source_file(path, size, mtime, hash, ino, ctime, node) VALUES(?, ?, ?, ?, ?, ?, ?)');
     for (const rel of [...scan.keys()].sort()) { const r = scan.get(rel) as SrcRow; rec.run(rel, r.size, r.mtime, r.hash, r.ino, r.ctime, r.node); }
     h.prepare('INSERT OR REPLACE INTO index_meta(k, v) VALUES(?, ?)').run(FINGERPRINT_KEY, fingerprint);
+    applyDerivedStatus(h, dir, openStore({ dir, root: dir }));
     stampDigest(h);
     h.exec('COMMIT');
   } catch (e) {
@@ -677,6 +700,7 @@ function patchHistory(file: string, scan: SrcMap, fingerprint: string, load: rea
     throw e;
   }
   const sum = summaryOf(h);
+  writeSolverInput(dir, { rows: (table) => { const order = SOLVER_ORDER[table]; return h.all(`SELECT * FROM ${table} ORDER BY ${order}`) as Array<Record<string, unknown>>; } }); // a tracker status moved: the solver input follows
   return { file, ...sum, rebuilt: [], patched: 0, history: hist };
 }
 

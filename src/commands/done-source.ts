@@ -1,14 +1,14 @@
-// Where "done" comes from: the plan snapshot (a ticket's jira_status) first, then the newest tracker observation of the Jira issue the ticket is linked to
-// (cache/*.jsonl). The rule itself is lib/done.ts; this file only gathers its two inputs. Tracker text is untrusted: it is compared and counted, never printed.
+// Where "done" comes from: the index status (derived at build time, format 6: the owner's reopening and done marker, else the tracker's own word), then the newest tracker observation of the Jira issue the ticket is linked to
+// (cache/*.jsonl and the history tier). The rule itself is lib/done.ts; this file only gathers its two inputs. Tracker text is untrusted: it is compared and counted, never printed.
 import fs from 'node:fs';
 import path from 'node:path';
 import { effectiveStatus } from '../../lib/done.ts';
 import { closedStatuses } from '../../lib/frozen.ts';
-import { newestObs, obsFor, sysName } from './tracker-obs.ts';
+import { newestObs } from './tracker-obs.ts';
+import { reopenStands, reopenedMap, trackerStatusesOf } from '../../lib/status-derive.ts';
 import type { EffectiveStatus } from '../../lib/done.ts';
 import type { Model } from '../../lib/model.ts';
 import { openStore } from '../../lib/planstore.ts';
-import { readProofs, latestProof } from '../../lib/proof.ts';
 import type { Ctx } from '../context.ts';
 
 type Row = Record<string, unknown>;
@@ -24,12 +24,7 @@ export function trackerStatuses(ctx: Ctx, opts: { maxCacheBytes?: number; db?: {
   const observed = newestObs(ctx);
   if (!observed.size) return out;
   const xrefs = (opts.db ?? ctx.db()).all('SELECT "type", "id", sys, xid FROM xref ORDER BY "id", sys, xid') as Row[];
-  for (const x of xrefs) {
-    if (x.type !== 'ticket' || typeof x.id !== 'string' || typeof x.sys !== 'string' || typeof x.xid !== 'string' || sysName(x.sys) !== 'jira' || out.has(x.id)) continue;
-    const o = obsFor(observed, x.sys, x.xid), s = o && typeof o.fields.status === 'string' ? o.fields.status.trim() : '';
-    if (s !== '') { out.set(x.id, s); const u = o && typeof o.fields.updated === 'string' ? o.fields.updated.trim() : ''; if (u !== '') opts.updated?.set(x.id, u); }
-  }
-  return out;
+  return trackerStatusesOf(observed, xrefs, opts.updated);
 }
 
 /** key -> the plan's own jira_status (the snapshot tier alone): what `check --drift` compares with the tracker, so a tracker Done never silences DRIFT_DONE. */
@@ -42,7 +37,7 @@ export function effectiveStatuses(ctx: Ctx): Map<string, EffectiveStatus> {
   const hit = memo.get(ctx);
   if (hit) return hit.all;
   const tracker = trackerStatuses(ctx), all = new Map<string, EffectiveStatus>();
-  for (const [key, plan] of planTierStatuses(ctx)) all.set(key, effectiveStatus(plan, tracker.get(key)));
+  for (const [key, plan] of planTierStatuses(ctx)) { const tr = tracker.get(key); all.set(key, plan !== '' && tr === plan ? { status: plan, tier: 'tracker' } : effectiveStatus(plan, tr)); } // format 6: the index status is derived, so a status that is the tracker's own is the tracker's; only a done marker or a reopening is the plan's word
   memo.set(ctx, { tracker, all });
   return all;
 }
@@ -63,16 +58,7 @@ export function doneCounts(ctx: Ctx, model: Model): { tasks: number; done: numbe
 /** task key -> when it was last reopened, for the tasks whose newest proof is a reopening (a later reopen_undone cancels it). A graph written before proof records
  *  has only the ticket's `reopened` text (`reason (YYYY-MM-DD)`): its date, as the end of that day, stands in for the proof; an unreadable date counts as later than any tracker change. */
 export function reopenedAt(ctx: Ctx): Map<string, string> {
-  const store = openStore(ctx), out = new Map<string, string>(), seen = new Set<string>();
-  const proofs = readProofs(store);
-  for (const k of new Set(proofs.map((p) => p.task))) { const p = latestProof(proofs, k); if (p !== null) { seen.add(k); if (p.kind === 'reopened') out.set(k, p.at); } }
-  for (const t of store.readKind('ticket', { defaults: false }) as Array<Record<string, unknown>>) {
-    const k = String(t.key);
-    if (seen.has(k) || typeof t.reopened !== 'string') continue;
-    const m = /\((\d{4}-\d{2}-\d{2})\)\s*$/.exec(t.reopened);
-    out.set(k, m ? `${m[1]}T23:59:59.999Z` : '9999-12-31T00:00:00.000Z');
-  }
-  return out;
+  const store = openStore(ctx);
+  return reopenedMap(store, new Map((store.readKind('ticket', { defaults: false }) as Array<Record<string, unknown>>).map((t) => [String(t.key), t.reopened])));
 }
-/** True when the reopening is newer than the tracker's last change to the issue (or the tracker gives no time): the owner's word that the work is not there stands. */
-export const reopenStands = (reopened: string | undefined, trackerUpdated: string | undefined): boolean => reopened !== undefined && (trackerUpdated === undefined || trackerUpdated === '' || reopened > trackerUpdated);
+export { reopenStands };

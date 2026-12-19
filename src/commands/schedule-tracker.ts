@@ -60,15 +60,13 @@ async function scheduleTracker(ctx: Ctx, args: Args<{ write?: boolean; 'overwrit
       let nt = t;
       const pts = Number(str(o.fields.story_points));
       if (v.sp && (t.sp === null || t.sp === undefined) && str(o.fields.story_points) !== '' && Number.isFinite(pts) && pts >= 0) { nt = { ...nt, sp: pts }; rows.sized.push(key); }
-      const status = oneLine(str(o.fields.status), 80);
-      if (v.status && status !== '' && t.jira_status !== status && typeof t.reopened !== 'string') { nt = { ...nt, jira_status: status }; rows.status.push(key); }
       if (nt !== t) nextTickets[nextTickets.indexOf(t)] = nt;
     }
 
     out(`schedule from tracker: ${rows.write.length} to write, ${rows.same.length} already scheduled, ${rows.kept.length} kept (plan differs), ${rows.unmapped.length} unmapped assignee, ${rows.noSprint.length} no sprint number, ${rows.epics.length} epics skipped`);
     if (rows.noObs.length) out(`${rows.noObs.length} linked task(s) with no fetched observation (run \`plangraph ingest fetch\`)`);
     if (v.sp) out(`size from tracker: ${rows.sized.length} set (only where the plan has none)`);
-    if (v.status) out(`jira_status from tracker: ${rows.status.length} set`);
+    if (v.status) out('status from tracker: nothing stored; a task\'s status is derived from the tracker when the index is built');
     if (verbose(args)) {
       for (const [label, list] of [['to write', rows.write], ['kept (plan differs)', rows.kept], ['unmapped assignee', rows.unmapped], ['no sprint number', rows.noSprint], ['epics skipped', rows.epics]] as const) {
         if (list.length) ctx.io.outBlock(fenceBlock(label, list.slice(0, SHOWN).map((k) => oneLine(k, 120))));

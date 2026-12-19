@@ -9,7 +9,7 @@ import { openStore } from '../../lib/planstore.ts';
 import { writeProofs } from '../../lib/proof.ts';
 import { readEvents } from '../../lib/store2/batches.ts';
 import { closedStatuses } from '../../lib/frozen.ts';
-import { effectiveStatuses, trackerStatuses, reopenedAt, reopenStands } from './done-source.ts';
+import { effectiveStatuses, planTierStatuses } from './done-source.ts';
 import { oneLine, sanitizeText, fence, guardOutput, ident } from '../../lib/sanitize.ts';
 import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
 import { checkRef, checkRepoPath } from '../../lib/gitsafe.ts';
@@ -124,47 +124,34 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
   ctx.io.data?.({ lines: [...lines, ...out.head, ...out.block, ...out.tail, ...shown], impact: out.data }, { next: [] }); // `lines` as without --impact, plus the new `impact` object
   return !report.stamped || report.tickets.length ? 1 : 0; // no stamp at all: the question cannot be answered, and an exit 0 would read as an all-clear
 }
-/** `record fingerprints --from-cache`: the tracker cache's status of each linked ticket goes into the fingerprint snapshot (a ticket's jira_status, the rows `record schedule tracker --status` writes), so a checkout without the cache agrees with the one that fetched. */
-/** The tracker's newest status of each linked ticket goes into the plan's snapshot (a ticket's jira_status); a reopened ticket keeps the owner's word. Returns the number of tickets changed (the text is written). */
+/** Format 6 stores no status copy: the tracker's newest status, the owner's reopening and the done markers are combined when the index is built (lib/status-derive.ts), so there is nothing to write and no ticket changes.
+ *  Kept for the callers that refresh after a tracker read (`ingest source`); it returns 0. */
 export function syncStatusFromTracker(ctx: Ctx): number {
   needBrain(ctx);
-  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, updated = new Map<string, string>(), tracker = trackerStatuses(ctx, { updated }), reopened = reopenedAt(ctx);
-  let changed = 0;
-  const next = tickets.map((t) => {
-    const key = String(t.key), s = tracker.get(key);
-    if (s === undefined) return t;
-    if (reopenStands(reopened.get(key), updated.get(key))) { // the owner reopened it after the tracker's last change: the snapshot stays open and no done marker closes it for the solver
-      if (t.jira_status === 'To Do' && t.impl_status !== 'done') return t;
-      changed++; const { impl_status: _gone, ...rest } = t; return { ...rest, jira_status: 'To Do' };
-    }
-    if (t.jira_status === s) return t;
-    changed++; return { ...t, jira_status: oneLine(s, 80) };
-  });
-  if (changed) store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
-  return changed;
+  return 0;
 }
-/** `record fingerprints --from-cache`: the tracker cache's status of each linked ticket goes into the fingerprint snapshot (a ticket's jira_status, the rows `record schedule tracker --status` writes), so a checkout without the cache agrees with the one that fetched. */
+/** `record fingerprints --from-cache`: kept for scripts; the status is derived from the tracker when the index is built, so no snapshot is written. */
 function fromCache(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean }>): number {
   if (args.positionals.length || args.values.reqs || args.values.jira !== undefined || args.values.ref !== undefined || args.values.full) throw usage('--from-cache takes no key and no other option');
-  const changed = syncStatusFromTracker(ctx);
-  ctx.io.out(`fingerprint snapshot: jira_status set from the tracker cache for ${changed} ticket(s)${changed ? '; run `plangraph maintain build`' : ''}`);
+  syncStatusFromTracker(ctx);
+  ctx.io.out('fingerprint snapshot: nothing stored; a task\'s status is derived from the tracker when the index is built (plangraph maintain build)');
   return 0;
 }
 /** A status that says "not started": a `flow done` recorded with evidence outranks it (a snapshot that never moved is the usual way a built task stays open). */
 const NOT_STARTED = new Set(['', 'to do', 'todo', 'open', 'backlog', 'new']);
-/** `record fingerprints --from-flow`: a task whose newest flow event is `done` (recorded with evidence) and whose status is empty or not started gets jira_status Done in the snapshot, so status, forecast and the solver see it closed
+/** `record fingerprints --from-flow`: a task whose newest flow event is `done` (recorded with evidence) and whose status is empty or not started gets the done marker (impl_status done), so status, forecast and the solver see it closed
  *  (a task no tracker knows can only be closed this way). A started or closed status is never overridden: the tracker keeps the word on those. */
 export function syncStatusFromFlow(ctx: Ctx): number {
   needBrain(ctx);
   const last = new Map<string, string>();
   for (const e of readEvents(ctx.dir)) last.set(e.task, e.to); // sorted by (at, seq): the last write per task is its newest event
-  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, closed = closedStatuses(ctx.config());
+  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, closed = closedStatuses(ctx.config()), derived = planTierStatuses(ctx); // the status as the index derives it: no copy of it is stored
   let changed = 0;
   const done: string[] = [];
   const next = tickets.map((t) => {
-    const key = String(t.key), cur = typeof t.jira_status === 'string' ? t.jira_status : '';
-    if (last.get(key) !== 'done' || closed.has(cur) || !NOT_STARTED.has(cur.trim().toLowerCase())) return t;
-    changed++; done.push(key); return { ...t, jira_status: 'Done' };
+    const key = String(t.key), cur = derived.get(key) ?? '';
+    if (last.get(key) !== 'done' || t.impl_status === 'done' || closed.has(cur) || !NOT_STARTED.has(cur.trim().toLowerCase())) return t;
+    changed++; done.push(key); return { ...t, impl_status: 'done' };
   });
   if (changed) { store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true }); const at = new Date().toISOString(); writeProofs(store, done.map((k) => ({ task: k, kind: 'flow_done' as const, at, reason: 'a flow done with evidence was recorded' }))); }
   return changed;
@@ -172,7 +159,7 @@ export function syncStatusFromFlow(ctx: Ctx): number {
 function fromFlow(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean; 'from-flow'?: boolean }>): number {
   if (args.positionals.length || args.values.reqs || args.values.jira !== undefined || args.values.ref !== undefined || args.values.full || args.values['from-cache']) throw usage('--from-flow takes no key and no other option');
   const changed = syncStatusFromFlow(ctx);
-  ctx.io.out(`jira_status Done set from a recorded flow done for ${changed} ticket(s)${changed ? '; run `plangraph maintain build`' : ''}`);
+  ctx.io.out(`done marker set from a recorded flow done for ${changed} ticket(s)${changed ? '; run `plangraph maintain build`' : ''}`);
   return 0;
 }
 /** `record reopen KEY... --reason TEXT [--undo]`: the tracker says Done but the work cannot be found (the code was searched for and is not there): the ticket is open in the plan, with the reason kept on the ticket,
@@ -189,7 +176,7 @@ function reopen(ctx: Ctx, args: Args<{ reason?: string; undo?: boolean }>): numb
   const next = tickets.map((t) => {
     if (!hit.has(String(t.key))) return t;
     if (args.values.undo) { const { reopened: _gone, ...rest } = t; return rest; }
-    return { ...t, jira_status: 'To Do', reopened: `${reason} (${new Date().toISOString().slice(0, 10)})` };
+    return { ...t, reopened: `${reason} (${new Date().toISOString().slice(0, 10)})` };
   });
   store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
   const at = new Date().toISOString();

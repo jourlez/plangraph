@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { migratable, migrateIfOlder, needsManualMigration } from '../lib/migrate/auto.ts';
+import { STEPS } from '../lib/migrate/steps.ts';
 import type { MigrationStep } from '../lib/migrate/steps.ts';
 import { TOOL_VERSION } from '../lib/version.ts';
 
@@ -18,22 +19,26 @@ const graph = (version: number | null): string => {
   fs.mkdirSync(path.join(d, 'nodes', 'person'), { recursive: true }); fs.writeFileSync(path.join(d, 'nodes', 'person', 'ana.pg'), 'id "ana"\n');
   return d;
 };
+/** The registry as it was at format 5: the two steps that rewrite no file (the real 5 to 6 step removes data, so it is never automatic). */
+const PRE6 = { steps: STEPS.slice(0, 2), latest: 5 };
 /** The source-of-truth files: the derived index, cache/ and .txn are rebuilt by a migration and are not compared. */
 const tree = (d: string): string[] => fs.readdirSync(d, { recursive: true, encoding: 'utf8' }).filter((f) => f !== 'format.json' && !/^(\.txn|cache|plangraph\.sqlite)/.test(f)).sort();
 
 test('migratable is true only for a format inside the range the registry converts', () => {
-  assert.equal(migratable(graph(3)), true);
-  assert.equal(migratable(graph(4)), true, 'format 4 is converted by the step 4 to 5');
-  assert.equal(migratable(graph(5)), false, 'current');
-  assert.equal(migratable(graph(2)), false, 'below the oldest step');
-  assert.equal(migratable(graph(9)), false, 'newer');
-  assert.equal(migratable(graph(null)), false, 'no format.json');
-  assert.equal(migratable(path.join(os.tmpdir(), 'pg-auto-missing-dir')), false);
+  assert.equal(migratable(graph(3), PRE6), true);
+  assert.equal(migratable(graph(4), PRE6), true, 'format 4 is converted by the step 4 to 5');
+  assert.equal(migratable(graph(5), PRE6), false, 'current');
+  assert.equal(migratable(graph(2), PRE6), false, 'below the oldest step');
+  assert.equal(migratable(graph(9), PRE6), false, 'newer');
+  assert.equal(migratable(graph(null), PRE6), false, 'no format.json');
+  assert.equal(migratable(path.join(os.tmpdir(), 'pg-auto-missing-dir'), PRE6), false);
+  for (const v of [3, 4, 5]) { assert.equal(migratable(graph(v)), false, `the real registry: format ${v} has the 5 to 6 step on its way, which removes data`); assert.equal(needsManualMigration(graph(v)), true, String(v)); }
+  assert.equal(needsManualMigration(graph(6)), false, 'current');
 });
 
 test('a format 3 graph is migrated to 5 in place: every file stays, the restore point holds the old format.json', async () => {
   const d = graph(3), before = tree(d);
-  const m = await migrateIfOlder(d);
+  const m = await migrateIfOlder(d, PRE6);
   assert.deepEqual([m?.from, m?.to], [3, 5]);
   assert.match(m?.backup ?? '', /^copy .*format-3-/);
   assert.deepEqual(tree(d), before, 'no file was added or removed');
@@ -41,11 +46,12 @@ test('a format 3 graph is migrated to 5 in place: every file stays, the restore 
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, 'format.json'), 'utf8')), { format_version: 5, min_reader: 5, storage: 'entity', history: 1, written_by: TOOL_VERSION });
   const saved = (m?.backup ?? '').replace(/^copy /, '');
   assert.equal(JSON.parse(fs.readFileSync(path.join(saved, 'format.json'), 'utf8')).format_version, 3);
-  assert.equal(await migrateIfOlder(d), null, 'a second call has nothing to do');
+  assert.equal(await migrateIfOlder(d, PRE6), null, 'a second call has nothing to do');
+  assert.equal(await migrateIfOlder(graph(3)), null, 'the real registry never migrates a format 3 graph unattended');
 });
 
 test('a current, a too old, a newer and a missing graph are left alone', async () => {
-  for (const v of [5, 2, 9, null]) { const d = graph(v), f = path.join(d, 'format.json'), was = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null; assert.equal(await migrateIfOlder(d), null, String(v)); assert.equal(fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null, was); }
+  for (const v of [6, 2, 9, null]) { const d = graph(v), f = path.join(d, 'format.json'), was = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null; assert.equal(await migrateIfOlder(d), null, String(v)); assert.equal(fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null, was); }
 });
 
 // A step that removes data is never run unattended: the first command that meets the older graph leaves it alone and says to run `maintain migrate`.
