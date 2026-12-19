@@ -116,23 +116,23 @@ Points: 8
 
 Points: 6
 
-### Task 5: Drift on the new relations
+### Task 5: Lookalike report
 
 **Files:**
-- Modify: `lib/graph/drift.ts:9-25`, `src/commands/sync.ts`
-- Test: extend `test/graph-drift.test.ts`, `test/drift-output.test.ts`
+- Modify: `src/commands/check-links.ts`
+- Test: extend `test/check-links.test.ts`
 
 **Interfaces:**
-- Consumes: Task 2 `suggestLinks`; the existing `XREF_ORPHAN` and `TRACKER_ONLY` findings stay as they are.
-- Produces: drift codes `TRACKER_LOOKALIKE` (an open tracker issue no task owns whose nearest task, by `suggestLinks`, is counted Done) and `DRIFT_PROOF` (proof newer than the tracker status); existing codes unchanged.
+- Consumes: Task 2 `suggestLinks`. `DRIFT_DONE` of `check --drift` already reports a task the tracker calls Done while the plan has it open, which covers a reopened task, so no `DRIFT_PROOF` code is added.
+- Produces: `check --links` lists the lookalikes: open tracker issues no task owns whose nearest task, by title, is counted Done.
 
-- [ ] **Step 1:** Tests for both codes on a small fixture graph; a plain orphan with no Done lookalike gives only the existing finding.
-- [ ] **Step 2:** Run them and see them fail.
-- [ ] **Step 3:** Add the codes to `DRIFT_CODES` and the checks; update the header list.
-- [ ] **Step 4:** Run the drift tests.
+- [ ] **Step 1:** Test: an open issue titled like a Done task is listed; a plain orphan is not.
+- [ ] **Step 2:** Run it and see it fail.
+- [ ] **Step 3:** Implement `LinkView.lookalikes` in `linkReport` and print it.
+- [ ] **Step 4:** Run the link tests.
 - [ ] **Step 5:** Commit.
 
-Points: 3
+Points: 2
 
 ### Task 6: Verify Done claims
 

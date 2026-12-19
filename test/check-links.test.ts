@@ -32,7 +32,7 @@ test('check --links lists the violator, the orphan and the suggested link, and w
   const d = repo('\\(part \\d+ of \\d+\\)');
   const r = run(d, ['check', '--links']);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /1 task\(s\) claimed by several tracker issues, 1 suggested link\(s\), 1 tracker issue\(s\) no task owns, 0 task\(s\) whose points differ/);
+  assert.match(r.stdout, /1 task\(s\) claimed by several tracker issues, 1 suggested link\(s\), 1 tracker issue\(s\) no task owns, 0 task\(s\) whose points differ, 0 open issue\(s\) resembling a Done task/);
   assert.match(r.stdout, /sp:a\/1 keep PRJ-1 close PRJ-2/);
   assert.match(r.stdout, /PRJ-4 nearest/);
 });
@@ -62,4 +62,16 @@ test('--from-links refuses a map file or patterns', () => {
   const d = repo();
   const r = run(d, ['record', 'link', 'plan', '--from-links', '--track-map', 'x.json']);
   assert.notEqual(r.status, 0);
+});
+
+test('an open tracker issue that resembles a task counted Done is listed as a lookalike', () => {
+  const d = repo();
+  const pd = path.join(d, '.plangraph');
+  writePlanFile(pd, 'tickets.jsonl', jl([{ key: 'sp:a', summary: 'epic a', sp: 0 }, { key: 'sp:a/1', summary: 'Billing export', sp: 3, jira_status: 'Done' }]));
+  fs.writeFileSync(path.join(pd, 'cache/jira.jsonl'), jl([obs('PRJ-5', 'Billing export v2', 2)]));
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
+  const r = run(d, ['check', '--links']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /1 open issue\(s\) resembling a Done task/);
+  assert.match(r.stdout, /PRJ-5 resembles sp:a\/1/);
 });
