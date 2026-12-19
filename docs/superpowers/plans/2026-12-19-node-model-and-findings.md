@@ -160,7 +160,7 @@ Points: 8
 - Test: extend `test/commit-key.test.ts`
 
 **Interfaces:**
-- Produces: `plangraph check --commit-keys` prints the share of recent commits and branches naming a key and the hook that raises it; `plangraph check paths` lists every `**Files:**` entry of an open task that does not exist and is not marked `Create:`, which finds guessed paths in drafted plans; inferred links stay suggestions and never count as proof; the unsupported development-panel endpoint is never read.
+- Produces: `check --commits` also prints the share of branches naming a key; `plangraph check --paths` lists the `**Files:**` entries of open tasks with two or more directory levels that exist nowhere (the plan drops the Create or Modify word at ingest, so a new file in an existing directory is never flagged), which finds guessed paths in drafted plans; inferred links stay suggestions and never count as proof; the unsupported development-panel endpoint is never read.
 
 - [ ] **Step 1:** Tests: a fixture repo with 3 of 5 keyed commits prints 60 percent; a missing listed path is reported and a `Create:` one is not.
 - [ ] **Step 2:** Run them and see them fail.

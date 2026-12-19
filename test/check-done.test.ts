@@ -57,3 +57,16 @@ test('check --done --write reopens a not_found task and refuses while a Done con
   assert.match(await w.text(['status']), /done 3\/5/);
   assert.match(await w.text(['ticket', 'sp:w/2']), /proof: reopened .*no listed file/);
 });
+
+test('check --paths separates present files, new files, and paths with two or more directory levels that exist nowhere', async () => {
+  const w = await makeWorld({
+    tickets: [{ key: 'sp:w/1', sp: 2, files: ['src/a.ts', 'src/new.ts', 'zzz/deep/x.ts'] }, { key: 'sp:w/2', sp: 1, jira_status: 'Done', files: ['gone/y.ts'] }],
+    commits: [{ subject: 'add a', files: ['src/a.ts'] }],
+  });
+  const r = await w.run(['check', '--paths']);
+  assert.equal(r.code, 0, r.err.join('\n'));
+  const out = r.out.join('\n');
+  assert.match(out, /paths: 3 listed by 1 open task\(s\): 1 present, 1 new \(at most one new directory level\), 1 two or more new directory levels/);
+  assert.match(out, /sp:w\/1 zzz\/deep\/x\.ts/);
+  assert.doesNotMatch(out, /gone\/y\.ts/, 'a Done task is not listed');
+});

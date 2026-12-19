@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import { readCapped } from '../../lib/jsonl.ts';
 import { commitKeyRules, judge, missingLine } from '../../lib/commit-key.ts';
-import { spawnLines } from '../../lib/gitsafe.ts';
+import { spawnLines, gitBytes } from '../../lib/gitsafe.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { usage } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -51,6 +51,13 @@ export async function commitCoverage(ctx: Ctx, range: string | undefined): Promi
   const counted = keyed + unkeyed.length, share = counted === 0 ? null : keyed / counted;
   const pct = share === null ? 'n/a' : `${Math.round(share * 1000) / 10}%`;
   const lines = [`commits naming a ticket key: ${keyed} of ${counted} (${pct}); ${exempt} exempt (merge, revert, fixup, dependency bumps); ${total} read${range === undefined ? ` (default: last ${DEFAULT_COUNT} of the current branch)` : ` in ${oneLine(range, 80)}`}`, `key pattern: ${rules.pattern}`];
+  { // branches: a key in a branch name is the other link a code host reads; the main branches are left out
+    try {
+      const names = gitBytes(ctx.root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes'], { stderr: 'ignore' }).toString('utf8').split('\n').map((n) => n.trim()).filter((n) => n !== '' && !/^(?:[^/]+\/)?(?:main|master|develop|HEAD|origin|release[-/].*)$/.test(n));
+      const re = new RegExp(rules.key.source, 'i'), named = names.filter((n) => re.test(n)).length;
+      if (names.length) lines.push(`branches naming a ticket key: ${named} of ${names.length} (${Math.round((named / names.length) * 1000) / 10}%)`);
+    } catch { /* no branch listing here: the commit report stands alone */ }
+  }
   const authors = [...per.entries()].sort((a, b) => b[1].commits - a[1].commits || (a[0] < b[0] ? -1 : 1));
   if (authors.length) { lines.push('per author (with a key / commits):'); for (const [n, a] of authors.slice(0, AUTHOR_CAP)) lines.push(`  ${oneLine(n, 60)}: ${a.keyed} / ${a.commits}`); if (authors.length > AUTHOR_CAP) lines.push(`  ... and ${authors.length - AUTHOR_CAP} more`); }
   if (unkeyed.length) { lines.push(`commits without a key (${unkeyed.length}${unkeyed.length > SUBJECT_CAP ? `, first ${SUBJECT_CAP} shown` : ''}):`); for (const s of unkeyed.slice(0, SUBJECT_CAP)) lines.push(`  ${s}`); }

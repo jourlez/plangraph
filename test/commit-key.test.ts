@@ -114,3 +114,11 @@ test('the hook script ends the whole path in the real command (end to end in a r
   assert.match(text, /plangraph check commit-msg "\$1"/); assert.ok(text.startsWith('#!/bin/sh\n'));
   assert.equal((await run(w.root, ['check', 'commit-msg', msgFile(w.root, 'x\n')])).code, 1);
 });
+
+test('check --commits also reports how many branches name a key, leaving the main branches out', async () => {
+  const w = world({ project_keys: ['ECO'] });
+  commit(w.root, 'ECO-1 first');
+  git(w.root, 'branch', 'feature/ECO-7-login'); git(w.root, 'branch', 'feature/no-key'); git(w.root, 'branch', 'develop');
+  const r = await run(w.root, ['check', '--commits']);
+  assert.match(r.out.join('\n'), /branches naming a ticket key: 1 of 2 \(50%\)/);
+});

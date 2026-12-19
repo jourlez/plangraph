@@ -5,6 +5,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 ## [Unreleased]
 
 ### Added
+- `check --paths` lists the files open tasks name against the repository: present, new (at most one new directory level), or two or more directory levels that exist nowhere, which is the mark of a guessed path in a drafted plan. `check --commits` also reports the share of branches whose name carries a ticket key.
 - `check --done [--write [--cascade]]` gives each Done task a verdict from the files the plan lists, the files in the repository and the commits that name its tracker key: built, partial, not_found, or unchecked (no file list, and epics, are never judged). `--write` reopens the not_found ones with the reason kept as a proof record, and refuses while a Done task needs one of them unless `--cascade` reopens those too. `check` also names a Done task that needs an open producer (`DONE_OVER_OPEN`, information only), and a status refresh from the tracker keeps a task open when its reopening is newer than the tracker's last change.
 - Proof records: `record reopen` and `record fingerprints --from-flow` keep what was found as `x-plangraph.proof` extension nodes (the kind of proof, the time and the reason), and `ticket` lists them. They are extension nodes, so the format version does not change and an older release opens the graph.
 - `check --hygiene`: plan hygiene codes `UNSIZED`, `CLOSED_SPRINT_OPEN` (with a suggested `record repair` line, no automatic move) and `CAPACITY_MISSING`; read-only, not part of `--all`; `status` prints the counts.
