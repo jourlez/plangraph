@@ -21,7 +21,7 @@ interface LoadCell { sprint: number; owner: string; sp: number; n: number; cap: 
 interface PersonRow { owner: string; tickets: number; sp: number; ready: number; first: number; last: number }
 /** buildReport options; each value is tested or converted before use. */
 export interface ReportOpts {
-  items?: OpenItem[]; statuses?: Statuses | null; jira?: { date?: unknown } | null; forecast?: { state?: unknown; n?: unknown } | null;
+  items?: OpenItem[]; statuses?: Statuses | null; jira?: { date?: unknown; id?: unknown } | null; forecast?: { state?: unknown; n?: unknown } | null;
   stale?: { count?: unknown; ref?: unknown } | null;
 }
 /** One report section: a source label, text lines, an optional table. */
@@ -32,6 +32,8 @@ export interface ReportData {
   blocked_by_open_item: { label: string; count: number; rows: Array<{ key: string; kinds: string[] }> }; people: PersonRow[];
   critical_chain: { label: string; hops: number; keys: string[]; loop: boolean }; stale: { label: string; count: number } | null;
   forecast: { label: string; state: string; n: number; tag: string } | null;
+  /** the tracker snapshot the statuses were read from: its id (a short token) and date; null when no snapshot was given */
+  snapshot: { id: string; date: string } | null;
 }
 
 const LIMIT = 50;
@@ -86,13 +88,14 @@ function criticalChain(model: Model): { hops: number; chain: string[]; loop: boo
 
 // The shared notice without angle brackets: the report itself never contains a tag-like <untrusted> string, so none in it can be forged.
 const NOTICE = UNTRUSTED_NOTICE.replace(/[<>]/g, '');
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/, SNAP_ID = /^[0-9A-Za-z._-]{1,64}$/;
 /** opts: { items, statuses, jira: { date }|null, forecast: { state, n }|null, stale: { count, ref }|null }. */
 export function buildReport(model: Model, opts: ReportOpts = {}): { markdown: string; html: string; data: ReportData } {
   const items = opts.items || [], jiraDate = opts.jira ? (DATE.test(String(opts.jira.date)) ? String(opts.jira.date) : 'unknown date') : null;
   const rs = readySet(model, items, opts.statuses || null), load = sprintLoad(model), people = perPerson(model, rs.ready), cc = criticalChain(model);
   const placed = [...model.sched.values()].filter(isPlaced).length;
-  const readyLabel = jiraDate ? `from jira snapshot dated ${jiraDate}` : 'computed';
+  const snapId = opts.jira ? (typeof opts.jira.id === 'string' && SNAP_ID.test(opts.jira.id) ? opts.jira.id : 'unknown id') : null;
+  const readyLabel = jiraDate ? `from jira snapshot dated ${jiraDate}, id ${snapId}` : 'computed';
   const fc = opts.forecast ? { state: String(opts.forecast.state), n: Math.max(0, Math.trunc(num(opts.forecast.n))) } : null;
   const st = opts.stale ? { count: Math.max(0, Math.trunc(num(opts.stale.count))), ref: oneLine(opts.stale.ref ?? '', 60) } : null;
   const place = (k: string) => { const s = model.sched.get(k); return isPlaced(s) ? { sprint: s.sprint, owner: s.owner } : null; };
@@ -103,12 +106,13 @@ export function buildReport(model: Model, opts: ReportOpts = {}): { markdown: st
     blocked_by_open_item: { label: 'computed', count: rs.blocked.length, rows: rs.blocked },
     people, critical_chain: { label: 'computed', hops: cc.hops, keys: cc.chain, loop: cc.loop },
     stale: st ? { label: `computed at ${st.ref}`, count: st.count } : null,
+    snapshot: jiraDate && snapId ? { id: snapId, date: jiraDate } : null,
     forecast: fc ? { label: `from history n=${fc.n}`, state: fc.state, n: fc.n, tag: 'model-conditional, not a prediction' } : null,
   };
   const T = (s: unknown, max: number = 80): string => oneLine(s, max);
   const more = (n: number) => (n > LIMIT ? `+${n - LIMIT} more` : '');
   const sections: ReportSection[] = []; // { title, label, lines: string[] | table: { head, rows } }
-  sections.push({ title: 'Plan', label: 'computed', text: [`${data.tickets} tickets, ${placed} placed, last sprint ${data.last_sprint}.`] });
+  sections.push({ title: 'Plan', label: 'computed', text: [`${data.tickets} tickets, ${placed} placed, last sprint ${data.last_sprint}.`, ...(data.snapshot ? [`Tracker snapshot id ${data.snapshot.id}, dated ${data.snapshot.date}.`] : [])] });
   sections.push({ title: 'Sprint load against capacity', label: 'computed', table: { head: ['Sprint', 'Person', 'Tickets', 'SP', 'Cap', 'State'], rows: load.slice(0, LIMIT * 4).map((r) => [String(r.sprint), T(r.owner), String(r.n), String(r.sp), String(r.cap), r.over ? 'OVER CAP' : 'ok']) }, text: [`${data.over_cap} of ${load.length} person-sprints are over their cap.${load.length > LIMIT * 4 ? ` Showing ${LIMIT * 4}.` : ''}`] });
   sections.push({ title: 'Can start today', label: readyLabel, text: [`${rs.ready.length} tickets pass the definition of ready (same rules as \`plangraph ticket\`).`, rs.ready.slice(0, LIMIT).map((k) => T(k, 60)).join(', ') || 'none', more(rs.ready.length)].filter(Boolean) });
   sections.push({ title: 'Blocked by an open item', label: 'computed', table: { head: ['Ticket', 'Open items'], rows: rs.blocked.slice(0, LIMIT).map((b) => [T(b.key, 60), b.kinds.map((x) => T(x, 40)).join(', ')]) }, text: [`${rs.blocked.length} tickets have an unresolved finding or open item.${more(rs.blocked.length) ? ` ${more(rs.blocked.length)}.` : ''}`] });

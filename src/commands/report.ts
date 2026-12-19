@@ -2,6 +2,7 @@
 // confined to the repository; publishing and sharing belong to the Artifact and Slack tools, proposed by the plangraph:report skill.
 // Race left: between the pre-check and the rename another process could swap a target for a symlink; the rename replaces the link itself.
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { oneLine } from '../../lib/sanitize.ts';
 import { openStore } from '../../lib/planstore.ts';
@@ -65,6 +66,11 @@ async function clientReport(ctx: Ctx, file: string): Promise<number> {
   return 0;
 }
 
+/** The id of a snapshot file: the first 12 hex digits of the SHA-256 of its bytes, so the same file always has the same id and any change to it a new one. */
+function snapshotId(file: string): string {
+  try { return createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 12); } catch { return 'unknown'; }
+}
+
 async function report(ctx: Ctx, args: Args<{ out?: string; jira?: string; 'as-of'?: string; audience?: string }>): Promise<number> {
   needBrain(ctx);
   const v = args.values, outDir = path.resolve(ctx.root, v.out ?? rel(ctx, ctx.dir));
@@ -78,7 +84,7 @@ async function report(ctx: Ctx, args: Args<{ out?: string; jira?: string; 'as-of
   if (v.audience === 'client') return clientReport(ctx, files[0] as string);
   const { buildReport } = await import('../../lib/report.ts'), model = modelFromDb(ctx), { items } = await readItems(ctx);
   const r = buildReport(model, {
-    items, statuses: v.jira !== undefined ? await loadJiraSnap(v.jira) : null, jira: v.jira !== undefined ? { date: v['as-of'] } : null,
+    items, statuses: v.jira !== undefined ? await loadJiraSnap(v.jira) : null, jira: v.jira !== undefined ? { date: v['as-of'], id: snapshotId(v.jira) } : null,
     forecast: await forecastTag(ctx, model), stale: await staleCount(ctx),
   });
   writeState(ctx, files[0] as string, r.markdown); writeState(ctx, files[1] as string, r.html);

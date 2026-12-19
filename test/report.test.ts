@@ -63,6 +63,18 @@ test('can-start-today, blockers, chain, per person on a hand-built plan', () => 
   assert.deepEqual(reg.ready.keys, []);
 });
 
+test('a report names the tracker snapshot it read: its id and date, in the label, the plan line and the data; none without a snapshot', () => {
+  const r = buildReport(world(), { jira: { date: '2026-11-20', id: 'a1b2c3d4e5f6' } });
+  assert.match(r.markdown, /Source: from jira snapshot dated 2026-11-20, id a1b2c3d4e5f6/);
+  assert.match(r.markdown, /Tracker snapshot id a1b2c3d4e5f6, dated 2026-11-20\./);
+  assert.deepEqual(r.data.snapshot, { id: 'a1b2c3d4e5f6', date: '2026-11-20' });
+  assert.match(r.html, /id a1b2c3d4e5f6/);
+  assert.match(buildReport(world(), { jira: { date: '2026-11-20', id: 'x<script>' } }).markdown, /id unknown id/, 'an id that is not a short token is not printed');
+  assert.match(buildReport(world(), { jira: { date: '2026-11-20' } }).markdown, /id unknown id/);
+  const none = buildReport(world(), {});
+  assert.equal(none.data.snapshot, null); assert.doesNotMatch(none.markdown, /Tracker snapshot id/);
+});
+
 test('provenance labels: computed, jira snapshot date, history n', () => {
   const { markdown, data } = buildReport(world(), OPTS);
   assert.match(markdown, /Source: from jira snapshot dated 2026-11-20/); assert.match(markdown, /Source: from history n=7/); assert.match(markdown, /Source: computed\n/);
