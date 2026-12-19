@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { migratable, migrateIfOlder } from '../lib/migrate/auto.ts';
+import { migratable, migrateIfOlder, needsManualMigration } from '../lib/migrate/auto.ts';
+import type { MigrationStep } from '../lib/migrate/steps.ts';
 import { TOOL_VERSION } from '../lib/version.ts';
 
 const made: string[] = [];
@@ -45,4 +46,30 @@ test('a format 3 graph is migrated to 5 in place: every file stays, the restore 
 
 test('a current, a too old, a newer and a missing graph are left alone', async () => {
   for (const v of [5, 2, 9, null]) { const d = graph(v), f = path.join(d, 'format.json'), was = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null; assert.equal(await migrateIfOlder(d), null, String(v)); assert.equal(fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null, was); }
+});
+
+// A step that removes data is never run unattended: the first command that meets the older graph leaves it alone and says to run `maintain migrate`.
+const DROP: MigrationStep = { from: 5, to: 6, id: 'drop-field', summary: 'removes a stored field', dropsData: true, select: (r) => r.endsWith('.pg'), transform: (_r, t) => t.replace(/^extra .*\n/gm, '') };
+const KEEP: MigrationStep = { from: 5, to: 6, id: 'keep-field', summary: 'adds a field', select: () => false, transform: (_r, t) => t };
+
+test('auto-migration never runs a step with dropsData: nothing changes, no restore point is made, and the owner is pointed at maintain migrate', async () => {
+  const d = graph(5), f = path.join(d, 'nodes', 'person', 'ana.pg'); fs.writeFileSync(f, 'id "ana"\nextra "x"\n');
+  const before = tree(d), fmt = fs.readFileSync(path.join(d, 'format.json'), 'utf8');
+  const o = { steps: [DROP], latest: 6 };
+  assert.equal(migratable(d, o), false, 'not migratable unattended');
+  assert.equal(needsManualMigration(d, o), true);
+  assert.equal(await migrateIfOlder(d, o), null);
+  assert.deepEqual(tree(d), before);
+  assert.equal(fs.readFileSync(f, 'utf8'), 'id "ana"\nextra "x"\n');
+  assert.equal(fs.readFileSync(path.join(d, 'format.json'), 'utf8'), fmt);
+});
+
+test('a chain that holds a dropsData step anywhere is refused as a whole; a chain without one is still migrated', async () => {
+  const d = graph(4);
+  const mid: MigrationStep = { from: 4, to: 5, id: 'noop', summary: 'nothing', select: () => false, transform: (_r, t) => t };
+  assert.equal(needsManualMigration(d, { steps: [mid, DROP], latest: 6 }), true);
+  assert.equal(needsManualMigration(d, { steps: [mid, KEEP], latest: 6 }), false);
+  assert.equal(migratable(d, { steps: [mid, KEEP], latest: 6 }), true);
+  assert.equal(needsManualMigration(graph(5), { steps: [mid, DROP], latest: 5 }), false, 'a graph already at the latest needs nothing');
+  assert.equal(needsManualMigration(graph(null), { steps: [DROP], latest: 6 }), false);
 });

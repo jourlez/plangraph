@@ -74,3 +74,17 @@ test('the options --to and --backup reach the migration and --json carries the r
   assert.equal(r.status, 0, all(r));
   assert.equal(JSON.parse(r.stdout).data.status, 'current');
 });
+test('a migrated report tells how to undo it: --restore for a copy, git checkout for a restore-point commit', () => {
+  const copy = cli({ report: report({ backup: 'copy /tmp/bk' }) });
+  assert.match(copy.stdout, /to undo: plangraph maintain migrate --restore \/tmp\/bk\n/);
+  const g = cli({ report: report({ backup: 'git commit abc1234' }) });
+  assert.match(g.stdout, /to undo: git checkout abc1234 -- \S+, then plangraph maintain build/);
+});
+test('--restore reports the restored files and maps a refusal to exit 4', () => {
+  const ok = cli({ report: { files: 3, format: 4, indexNote: null } }, '--restore', '/tmp/bk');
+  assert.equal(ok.status, 0, all(ok));
+  assert.match(ok.stdout, /restored 3 files from \/tmp\/bk; the graph is at data format 4; no file was deleted/);
+  const no = cli({ code: 'NO_RESTORE' }, '--restore', '/tmp/bk');
+  assert.equal(no.status, 4);
+  assert.match(all(no), /stub refusal NO_RESTORE/);
+});

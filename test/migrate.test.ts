@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { migrateGraph, MigrateError, sourceFiles } from '../lib/migrate/run.ts';
+import { migrateGraph, MigrateError, restoreGraph, sourceFiles } from '../lib/migrate/run.ts';
 import { STEPS, checkSteps, oldestSupported } from '../lib/migrate/steps.ts';
 import type { MigrationStep } from '../lib/migrate/steps.ts';
 import { FORMAT_VERSION, readFormat } from '../lib/store.ts';
@@ -183,6 +183,77 @@ test('a failure of the index rebuild is reported, not thrown: the data is alread
   const r = await migrateGraph(g, { steps: STEPS2, latest: 6, rebuild: () => { throw new Error('disk full'); } });
   assert.equal(r.status, 'migrated');
   assert.match(r.indexNote ?? '', /disk full.*plangraph maintain build/);
+});
+
+// ---- cross-file steps: prepare, verify, dropsData, restore
+// 4 -> 5 reads every node's id (prepare, a cross-file fact) and writes the count of ticket nodes into config.json; its verify refuses a count that disagrees.
+const idsOf = (dir: string): string[] => sourceFiles(dir).files.filter((f) => f.endsWith('.pg')).map((f) => /^id "(.*)"/m.exec(get(dir, f))?.[1] ?? '').sort();
+const X: MigrationStep = {
+  from: 4, to: 5, id: 'count-tickets', summary: 'config.json records how many nodes exist', dropsData: true,
+  prepare: (dir) => ({ n: idsOf(dir).length }),
+  select: (r) => r === 'config.json',
+  transform: (_r, t, ctx) => t.replace(/\}\s*$/, `,"nodes":${(ctx as { n: number }).n}}\n`),
+  verify: (before, after, ctx) => {
+    const got = JSON.parse(after.read('config.json')).nodes, want = (ctx as { n: number }).n;
+    return [...(got === want ? [] : [`config says ${got} nodes, the graph has ${want}`]), ...(before.files.length === after.files.length ? [] : ['the file set changed'])];
+  },
+};
+
+test('a step whose verify returns a message aborts before any file is changed or any backup made, in a real run and in a dry run', async () => {
+  const g = gitGraph(), before = tree(g), root = path.dirname(g);
+  const bad: MigrationStep = { ...X, transform: (_r, t) => t.replace(/\}\s*$/, ',"nodes":99}\n') };
+  await rejects(migrateGraph(g, { steps: [bad], latest: 5, ...noIndex }), 'VERIFY_FAILED', /count-tickets.*config says 99 nodes, the graph has 2.*nothing was written/);
+  await rejects(migrateGraph(g, { steps: [bad], latest: 5, dryRun: true, ...noIndex }), 'VERIFY_FAILED', /config says 99/);
+  assert.deepEqual(tree(g), before);
+  assert.equal(git(root, 'log', '--oneline').trim().split('\n').length, 1, 'no restore-point commit for a refused migration');
+  assert.equal(fs.existsSync(path.join(g, '.txn')) ? fs.readdirSync(path.join(g, '.txn')).filter((n) => n !== 'lock').length : 0, 0);
+});
+
+test('prepare reads the whole graph once and hands its context to select and transform; a step without the hooks behaves as before', async () => {
+  const g = gitGraph();
+  const r = await migrateGraph(g, { steps: [X], latest: 5, ...noIndex });
+  assert.equal(r.status, 'migrated');
+  assert.equal(JSON.parse(get(g, 'config.json')).nodes, 2);
+  const plain = gitGraph();
+  const r2 = await migrateGraph(plain, { steps: STEPS2, latest: 6, ...noIndex });
+  assert.deepEqual(r2.steps.map((s) => s.id), ['config-flag', 'summary-to-title']);
+});
+
+test('the backup of a step with prepare holds every source file it may have read, not only the files that change', async () => {
+  const g = gitGraph(); put(g, 'nodes/ticket/ab/t~abc.pg', 'id "T-1"\nsummary "edited"\n');
+  const bk = path.join(mk('pg-migrate-bk-'), 'out');
+  const r = await migrateGraph(g, { steps: [X], latest: 5, backupDir: bk, ...noIndex });
+  assert.equal(r.backup, `copy ${bk}`);
+  const want: Record<string, string> = { 'config.json': '{"cap":3}\n', 'nodes/ticket/ab/t~abc.pg': 'id "T-1"\nsummary "edited"\n', 'nodes/ticket/cd/u~cde.pg': 'id "T-2"\nsummary "two"\n', 'events/2026-12/a.12345678.01.jsonl': '{"at":"2026-12-01T00:00:00Z"}\n' };
+  for (const [f, text] of Object.entries(want)) assert.equal(fs.readFileSync(path.join(bk, f), 'utf8'), text, f);
+  assert.match(fs.readFileSync(path.join(bk, 'format.json'), 'utf8'), /"format_version":4/);
+  assert.equal(fs.existsSync(path.join(bk, 'cache')), false, 'derived data is not source data');
+});
+
+test('a restore returns the graph byte-identical to the state the backup was taken from', async () => {
+  const g = gitGraph(); put(g, 'nodes/ticket/ab/t~abc.pg', 'id "T-1"\nsummary "edited"\n');
+  const before = tree(g), bk = path.join(mk('pg-migrate-bk-'), 'out');
+  await migrateGraph(g, { steps: [X], latest: 5, backupDir: bk, ...noIndex });
+  assert.notDeepEqual(tree(g), before);
+  const r = await restoreGraph(g, bk, { rebuild: () => {} });
+  assert.equal(r.format, 4);
+  assert.deepEqual(tree(g), before);
+  assert.equal(readFormat(g).format_version, 4);
+  await rejects(restoreGraph(g, mk('pg-migrate-nobk-'), { rebuild: () => {} }), 'NO_RESTORE', /not a restore point/);
+  await rejects(restoreGraph(g, path.join(g, 'nodes'), { rebuild: () => {} }), 'NO_RESTORE', /outside the graph directory/);
+});
+
+test('--restore DIR on the command restores a copy and refuses to be combined with other options', () => {
+  const d = mk('pg-migrate-cli-'); git(d, 'init', '-q');
+  assert.equal(cli(d, ['setup', 'init']).status, 0);
+  const bk = path.join(mk('pg-migrate-bk-'), 'out');
+  const g = path.join(d, '.plangraph'); fs.mkdirSync(bk); fs.copyFileSync(path.join(g, 'format.json'), path.join(bk, 'format.json'));
+  const ok = cli(d, ['maintain', 'migrate', '--restore', bk]);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /restored 1 file from/);
+  const both = cli(d, ['maintain', 'migrate', '--restore', bk, '--dry-run']);
+  assert.equal(both.status, 2);
+  assert.match(both.stderr + both.stdout, /--restore/);
 });
 
 // ---- the command

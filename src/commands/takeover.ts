@@ -21,7 +21,7 @@ import { MAP_BUDGET } from '../../lib/digest.ts';
 import { PlangraphError } from '../errors.ts';
 import { checkFormat, readFormat, writeFormat, FormatError, FORMAT_VERSION } from '../../lib/store.ts';
 import { wipeForRebuild } from './reset.ts';
-import { migrateIfOlder } from '../../lib/migrate/auto.ts';
+import { migrateIfOlder, needsManualMigration } from '../../lib/migrate/auto.ts';
 import { fenceBlock, identityMapOf, needBrain, usage, writeState } from './shared.ts';
 import { openCounts } from '../../lib/openitems.ts';
 import { requirementCounts } from '../../lib/flow/rtm.ts';
@@ -475,6 +475,7 @@ async function takeoverRun(ctx: Ctx, args: Args<Opts>): Promise<number> {
     if (init.code !== 0) throw new PlangraphError('DATA', `could not initialise the graph directory: init exited ${init.code}`, { hint: 'run `plangraph setup init` and read its error' });
     say('no graph directory: initialised one');
   } else { // a graph the registered steps can convert is migrated in place and keeps everything (schedules, people, story points, links); only a format below the oldest migratable one is rebuilt from its sources; a newer or damaged one is refused as every other command does
+    if (needsManualMigration(ctx.dir)) throw new PlangraphError('REFUSED', 'this graph needs a migration that removes stored data, so takeover will not run it and will not rebuild the graph', { hint: 'run `plangraph maintain migrate --dry-run`, then `plangraph maintain migrate`' });
     const m = await migrateIfOlder(ctx.dir);
     if (m) say(`data format ${m.from} is older than the format ${m.to}: migrated the graph in place, nothing was removed (restore point: ${m.backup ?? 'none'})`);
     try { checkFormat(ctx.dir); } catch (e) {

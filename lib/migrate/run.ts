@@ -2,7 +2,7 @@
 // Safety, in order: nothing is read for writing before the store lock is held; the whole new state is computed in memory first (a step that throws
 // writes nothing); a backup exists before anything is applied (a git commit in the graph repository, or a copy of the affected files); every rewrite
 // and the format.json bump are one staged transaction (lib/store2/txn.ts: temp files, a journal, atomic renames, rolled forward or back by the next
-// writer); the index is rebuilt last. A file is never deleted. A second run finds the format current and changes nothing.
+// writer); the index is rebuilt last. A file is never deleted. A second run finds the format current and changes nothing. `restoreGraph` puts a `--backup DIR` copy back.
 import fs from 'node:fs';
 import path from 'node:path';
 import { FORMAT_FILE, FORMAT_VERSION, formatText, newerText, readFormat } from '../store.ts';
@@ -10,9 +10,9 @@ import { readDataCapped } from '../jsonl.ts';
 import { makeGit } from '../gitsafe.ts';
 import { withTxn } from '../store2/txn.ts';
 import { STEPS, checkSteps, oldestSupported } from './steps.ts';
-import type { MigrationStep } from './steps.ts';
+import type { GraphView, MigrationStep } from './steps.ts';
 
-export type MigrateCode = 'NO_GRAPH' | 'TOO_NEW' | 'NO_PATH' | 'BAD_TARGET' | 'NEEDS_BACKUP' | 'BACKUP_FAILED' | 'TOO_BIG';
+export type MigrateCode = 'NO_GRAPH' | 'TOO_NEW' | 'NO_PATH' | 'BAD_TARGET' | 'NEEDS_BACKUP' | 'BACKUP_FAILED' | 'TOO_BIG' | 'VERIFY_FAILED' | 'NO_RESTORE';
 export class MigrateError extends Error { declare code: MigrateCode; constructor(code: MigrateCode, msg: string) { super(msg); this.code = code; } }
 
 export interface MigrateOptions {
@@ -61,18 +61,21 @@ export function sourceFiles(dir: string): { files: string[]; skipped: string[] }
   return { files: files.sort(), skipped: skipped.sort() };
 }
 
-interface Plan { chain: MigrationStep[]; steps: StepReport[]; writes: Map<string, string>; skipped: string[] }
+interface Plan { chain: MigrationStep[]; steps: StepReport[]; writes: Map<string, string>; skipped: string[]; files: string[] }
 /** Runs the chain over every source file in memory. Nothing is written. */
 function plan(dir: string, chain: MigrationStep[], maxBytes: number): Plan {
   const { files, skipped } = sourceFiles(dir), steps: StepReport[] = chain.map((s) => ({ id: s.id, from: s.from, to: s.to, summary: s.summary, files: [] }));
   const writes = new Map<string, string>(); let bytes = 0;
+  const ctxs = chain.map((s) => s.prepare?.(dir));
+  const readable: string[] = [];
   for (const rel of files) {
     let text: string;
     try { text = readDataCapped(path.join(dir, rel), FILE_CAP); } catch { skipped.push(rel); continue; }
     let cur = text;
+    readable.push(rel);
     chain.forEach((s, i) => {
-      if (!s.select(rel)) return;
-      const next = s.transform(rel, cur);
+      if (!s.select(rel, ctxs[i])) return;
+      const next = s.transform(rel, cur, ctxs[i]);
       if (typeof next !== 'string') throw new TypeError(`migration step ${s.id}: transform of ${rel} did not return text`);
       if (next !== cur) { (steps[i] as StepReport).files.push(rel); cur = next; }
     });
@@ -82,17 +85,23 @@ function plan(dir: string, chain: MigrationStep[], maxBytes: number): Plan {
       writes.set(rel, cur);
     }
   }
-  return { chain, steps, writes, skipped: skipped.sort() };
+  const before: GraphView = { files: readable, read: (rel) => readDataCapped(path.join(dir, rel), FILE_CAP) };
+  const after: GraphView = { files: readable, read: (rel) => writes.get(rel) ?? before.read(rel) };
+  chain.forEach((s, i) => {
+    const problems = s.verify?.(before, after, ctxs[i]) ?? [];
+    if (problems.length) throw new MigrateError('VERIFY_FAILED', `migration step ${s.id} failed its check: ${problems.slice(0, 10).join('; ')}${problems.length > 10 ? `; and ${problems.length - 10} more` : ''}; nothing was written`);
+  });
+  return { chain, steps, writes, skipped: skipped.sort(), files: readable };
 }
 
 /** The backup that exists before the first write: a git commit when the graph is in a git repository and its files are all committed, else a copy to `backupDir`. */
-function backUp(dir: string, from: number, to: number, writes: ReadonlyMap<string, string>, backupDir: string | undefined): string {
+function backUp(dir: string, from: number, to: number, files: readonly string[], backupDir: string | undefined): string {
   if (backupDir !== undefined) {
     const dest = path.resolve(backupDir), here = path.resolve(dir);
     if (dest === here || dest.startsWith(here + path.sep)) throw new MigrateError('BACKUP_FAILED', '--backup DIR must be outside the graph directory');
     let present: string[] = []; try { present = fs.readdirSync(dest); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new MigrateError('BACKUP_FAILED', '--backup DIR is not a directory'); }
     if (present.length) throw new MigrateError('BACKUP_FAILED', '--backup DIR must be empty or not exist yet: it is never overwritten');
-    for (const rel of [...writes.keys(), FORMAT_FILE]) { const to2 = path.join(dest, rel); fs.mkdirSync(path.dirname(to2), { recursive: true }); fs.copyFileSync(path.join(dir, rel), to2); }
+    for (const rel of [...files, FORMAT_FILE]) { const to2 = path.join(dest, rel); fs.mkdirSync(path.dirname(to2), { recursive: true }); fs.copyFileSync(path.join(dir, rel), to2); }
     return `copy ${backupDir}`;
   }
   const git = makeGit(dir);
@@ -133,7 +142,8 @@ export async function migrateGraph(dir: string, opts: MigrateOptions = {}): Prom
     const now = readFormat(dir).format_version;
     if (now !== v) throw new MigrateError('NO_PATH', `the graph changed format while waiting for the lock (now ${now}); run the command again`);
     const p = plan(dir, chain, maxBytes);
-    const backup = backUp(dir, v, target, p.writes, opts.backupDir);
+    // the backup holds every file a step may read (all source files when one has `prepare`), not only the files that change
+    const backup = backUp(dir, v, target, p.chain.some((s) => s.prepare) ? p.files : [...p.writes.keys()], opts.backupDir);
     for (const [rel, text] of p.writes) tx.write(rel, text);
     const minReader = Math.max(info.min_reader, ...chain.map((s) => s.minReader ?? 0));
     tx.write(FORMAT_FILE, formatText({ ...info, format_version: target, min_reader: minReader }));
@@ -143,4 +153,35 @@ export async function migrateGraph(dir: string, opts: MigrateOptions = {}): Prom
   try { await (opts.rebuild ?? (async (d: string) => { (await import('../../src/db.ts')).buildIndex({ dir: d }); }))(dir); }
   catch (e) { out.indexNote = `the data was migrated but the index could not be rebuilt (${(e as Error).message}); run plangraph maintain build`; }
   return out;
+}
+
+/** The files under a restore-point directory (relative, sorted); a symlink or anything that is not a file is refused. */
+function restoreFiles(root: string): string[] {
+  const out: string[] = [];
+  const walk = (rel: string): void => {
+    for (const e of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(r); else if (e.isFile()) out.push(r); else throw new MigrateError('NO_RESTORE', `${r} in the restore point is not a plain file; nothing was changed`);
+    }
+  };
+  walk('');
+  return out.sort();
+}
+
+export interface RestoreReport { files: number; format: number; indexNote: string | null }
+/** Puts the files of a `--backup DIR` restore point back into the graph directory in one staged transaction (every file byte-identical to the copy, format.json included),
+ * then rebuilds the index. A file the restore point does not hold is left as it is: nothing is deleted. A restore point made as a git commit is restored with git (docs/UPGRADING.md). */
+export async function restoreGraph(dir: string, backupDir: string, opts: { rebuild?: (dir: string) => void | Promise<void> } = {}): Promise<RestoreReport> {
+  const src = path.resolve(backupDir), here = path.resolve(dir);
+  if (src === here || src.startsWith(here + path.sep)) throw new MigrateError('NO_RESTORE', 'the restore point must be outside the graph directory');
+  if (readFormat(here).format_version === 0) throw new MigrateError('NO_GRAPH', 'no format.json here: there is no graph to restore into');
+  let files: string[]; try { files = restoreFiles(src); } catch (e) { if (e instanceof MigrateError) throw e; throw new MigrateError('NO_RESTORE', `${backupDir} is not a restore point: it cannot be read`); }
+  if (!files.includes(FORMAT_FILE)) throw new MigrateError('NO_RESTORE', `${backupDir} is not a restore point: it holds no format.json`);
+  const texts = new Map<string, string>(); for (const rel of files) texts.set(rel, readDataCapped(path.join(src, rel), FILE_CAP));
+  withTxn(dir, (tx) => { for (const [rel, text] of texts) tx.write(rel, text); });
+  const format = readFormat(dir).format_version;
+  let indexNote: string | null = null;
+  try { await (opts.rebuild ?? (async (d: string) => { (await import('../../src/db.ts')).buildIndex({ dir: d }); }))(dir); }
+  catch (e) { indexNote = `the files were restored but the index could not be rebuilt (${(e as Error).message}); run plangraph maintain build`; }
+  return { files: files.length, format, indexNote };
 }

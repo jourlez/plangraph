@@ -511,7 +511,7 @@ What the session hook does when `card` is `auto`: if the project has a plangraph
 |---|---|---|---|
 | `plangraph maintain build` | text to index (atomic; stores the source fingerprint); adds a bare node for each person, sprint and epic the tickets and the schedule name; idempotent | | index |
 | `plangraph maintain export` | index to canonical text (refuses a stale index) | | text |
-| `plangraph maintain migrate` | convert the source-of-truth files to a newer data format, step by step; `--dry-run` lists the steps and the files and writes nothing; a backup comes first (a git restore-point commit, or `--backup DIR`); rebuilds the index; idempotent; never deletes | `--dry-run`, `--to N`, `--backup DIR` | text |
+| `plangraph maintain migrate` | convert the source-of-truth files to a newer data format, step by step; `--dry-run` lists the steps and the files and writes nothing; a backup comes first (a git restore-point commit, or `--backup DIR`); rebuilds the index; idempotent; never deletes; `--restore DIR` puts a `--backup` copy back | `--dry-run`, `--to N`, `--backup DIR`, `--restore DIR` | text |
 | `plangraph maintain refresh` | rebuild a stale index, fetch trusted targets (not with `--fast`) and refresh the git-ignored live documents; silent, never fails with `--quiet` | `--fast`, `--budget SECONDS`, `--quiet` | file |
 | `plangraph maintain compact` | merge sealed months of event and run files into one content-hashed file per month and kind; refuses outside CI (`CI=true` or `--ci`) | `--ci` | text |
 | `plangraph maintain fmt` | rewrite every non-canonical entity file to its canonical form | | text |

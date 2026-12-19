@@ -12,7 +12,7 @@ import path from 'node:path';
 import { clean, envelope } from '../lib/render.ts';
 import { oneLine, guardOutput, sanitizeText } from '../lib/sanitize.ts';
 import { FormatError, checkFormat } from '../lib/store.ts';
-import { migrateIfOlder } from '../lib/migrate/auto.ts';
+import { migrateIfOlder, needsManualMigration } from '../lib/migrate/auto.ts';
 import { PlangraphError, EXIT, exitCodeOf, errorLines, didYouMean } from './errors.ts';
 import { registry as defaultRegistry, resolveCommand } from './registry.ts';
 import { parse } from './args.ts';
@@ -94,6 +94,7 @@ export function formatGuard(ctx: Ctx, cmd: Pick<Command, 'guard'>, values: Recor
 /** An older graph that the registered steps can convert is migrated in place before the command runs; one line on stderr says so. A failure leaves the graph as it was and the guard below refuses it as before. */
 async function autoMigrate(ctx: Ctx, say: (l: string) => void): Promise<void> {
   try {
+    if (needsManualMigration(ctx.dir)) { say('plangraph: this graph needs a migration that removes stored data, so it is never run automatically: run plangraph maintain migrate --dry-run, then plangraph maintain migrate'); return; }
     const m = await migrateIfOlder(ctx.dir);
     if (m) say(`plangraph: migrated the graph from data format ${m.from} to ${m.to}; nothing was removed (restore point: ${m.backup ?? 'none'})`);
   } catch { /* the format guard names the problem */ }

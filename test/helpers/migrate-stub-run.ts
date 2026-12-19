@@ -13,3 +13,8 @@ export async function migrateGraph(dir: string): Promise<unknown> {
   if (s.other) throw new Error('stub crash');
   return s.report;
 }
+export async function restoreGraph(): Promise<unknown> {
+  const s = JSON.parse(process.env.PG_MIGRATE_STUB ?? '{}') as { code?: string; report?: unknown };
+  if (s.code) throw new MigrateError(s.code, `stub refusal ${s.code}`);
+  return s.report;
+}
