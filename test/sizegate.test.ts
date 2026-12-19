@@ -36,3 +36,9 @@ test('NaN, undefined, null, Infinity count as missing; 0 is present', () => {
   assert.equal(g.missing, 4);
   assert.equal(sizeGate(new Map([['a', 0]]), ['a']).missing, 0);
 });
+
+test('an epic parent is never counted as an unsized ticket, its tasks are', () => {
+  const g = sizeGate(new Map([['sp:e/1', 3], ['sp:e/2', 3], ['sp:e/3', 3]]), ['sp:e', 'sp:e/1', 'sp:e/2', 'sp:e/3', 'sp:e/4']);
+  assert.deepEqual(g, { ok: true, missing: 1, total: 4, message: '1 of 4 open tickets have no size: the median size is used for them' });
+  assert.deepEqual(sizeGate(new Map(), ['sp:e', 'sp:f']), { ok: true, missing: 0, total: 0, message: '' });
+});

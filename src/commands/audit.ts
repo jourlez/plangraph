@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped } from '../../lib/jsonl.ts';
 import { openStore } from '../../lib/planstore.ts';
+import { readEvents } from '../../lib/store2/batches.ts';
+import { closedStatuses } from '../../lib/frozen.ts';
 import { effectiveStatuses, trackerStatuses } from './done-source.ts';
 import { oneLine, sanitizeText, fence, guardOutput, ident } from '../../lib/sanitize.ts';
 import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
@@ -132,7 +134,28 @@ function fromCache(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-ca
   ctx.io.out(`fingerprint snapshot: jira_status set from the tracker cache for ${changed} ticket(s)${changed ? '; run `plangraph maintain build`' : ''}`);
   return 0;
 }
-async function refsUpdate(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean }>): Promise<number> {
+/** A status that says "not started": a `flow done` recorded with evidence outranks it (a snapshot that never moved is the usual way a built task stays open). */
+const NOT_STARTED = new Set(['', 'to do', 'todo', 'open', 'backlog', 'new']);
+/** `record fingerprints --from-flow`: a task whose newest flow event is `done` (recorded with evidence) and whose status is empty or not started gets jira_status Done in the snapshot, so status, forecast and the solver see it closed
+ *  (a task no tracker knows can only be closed this way). A started or closed status is never overridden: the tracker keeps the word on those. */
+function fromFlow(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean; 'from-flow'?: boolean }>): number {
+  if (args.positionals.length || args.values.reqs || args.values.jira !== undefined || args.values.ref !== undefined || args.values.full || args.values['from-cache']) throw usage('--from-flow takes no key and no other option');
+  needBrain(ctx);
+  const last = new Map<string, string>();
+  for (const e of readEvents(ctx.dir)) last.set(e.task, e.to); // sorted by (at, seq): the last write per task is its newest event
+  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, closed = closedStatuses(ctx.config());
+  let changed = 0;
+  const next = tickets.map((t) => {
+    const key = String(t.key), cur = typeof t.jira_status === 'string' ? t.jira_status : '';
+    if (last.get(key) !== 'done' || closed.has(cur) || !NOT_STARTED.has(cur.trim().toLowerCase())) return t;
+    changed++; return { ...t, jira_status: 'Done' };
+  });
+  if (changed) store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
+  ctx.io.out(`jira_status Done set from a recorded flow done for ${changed} ticket(s)${changed ? '; run `plangraph maintain build`' : ''}`);
+  return 0;
+}
+async function refsUpdate(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean; 'from-flow'?: boolean }>): Promise<number> {
+  if (args.values['from-flow']) return fromFlow(ctx, args);
   if (args.values['from-cache']) return fromCache(ctx, args);
   const keys = args.positionals.filter(isTicketKey);
   // keys given but none is a ticket key: an error with nothing written, never "all tickets" (an empty list means all only when no key was given)
@@ -349,7 +372,7 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
 const B = { type: 'boolean' }, S = { type: 'string' };
 export const commands: CommandMap = {
   stale: { run: stale, positionals: [0, 0], options: { ref: S, jira: S, list: B, full: B, impact: B }, summary: 'which verdicts no longer match their inputs (plan text, files, Jira, links, rules)' },
-  'record fingerprints': { run: refsUpdate, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { ref: S, jira: S, full: B, reqs: B, 'from-cache': B }, summary: 'record fresh input fingerprints in refs.jsonl (all tickets, or the keys given); --reqs: only the criteria stamp on rows without one; --from-cache: tracker cache statuses into the snapshot' },
+  'record fingerprints': { run: refsUpdate, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { ref: S, jira: S, full: B, reqs: B, 'from-cache': B, 'from-flow': B }, summary: 'record fresh input fingerprints in refs.jsonl (all tickets, or the keys given); --reqs: only the criteria stamp on rows without one; --from-cache: tracker cache statuses into the snapshot; --from-flow: a recorded `flow done` closes a task whose status is empty or not started' },
   units: { run: units, positionals: [0, 0], writes: 'file', options: { keys: S, 'keys-file': S, stale: B, 'open-producers': B, jira: S, ref: S, full: B, size: { type: 'integer', min: 1, max: 1000 }, text: S, out: S, 'tokens-per-unit': { type: 'integer', min: 0, max: 100000000 } }, summary: 'audit units (bundles plus input lists) for agents' },
   bundle: { run: bundle, positionals: [0, Infinity], guard: 'none', options: { ref: S, text: S }, summary: 'one ticket per section: row, plan task text, needs with positions, findings, Jira text' },
   'ingest jira pull': { run: jiraPull, positionals: [0, 0], writes: 'file', guard: 'none', options: { out: S, full: B }, summary: 'read-only Jira snapshot (delta by default; credentials from env, 1Password or keychain)' },

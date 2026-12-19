@@ -98,3 +98,17 @@ test('record fingerprints --jira on the fetch cache says what to run instead', a
   assert.equal(r.code, 2);
   assert.match(r.err[r.err.length - 1] ?? '', /try: plangraph record fingerprints --from-cache$/);
 });
+
+test('record fingerprints --from-flow closes a task a flow done recorded, only where the status is empty or not started', async () => {
+  const w = await makeWorld({ tickets: tickets({ 'sp:w/1': { jira_status: '' }, 'sp:w/2': { jira_status: 'To Do' }, 'sp:w/3': { jira_status: 'In Progress' } }) });
+  for (const k of ['sp:w/1', 'sp:w/2', 'sp:w/3']) {
+    assert.equal((await w.run(['flow', 'claim', k, '--by', 'ana', '--force'])).code, 0);
+    assert.equal((await w.run(['flow', 'done', k, '--by', 'ana', '--evidence', 'code:checked', '--force'])).code, 0);
+  }
+  const r = await w.run(['record', 'fingerprints', '--from-flow']);
+  assert.equal(r.code, 0, r.err.join('\n'));
+  assert.match(r.out.join('\n'), /jira_status Done set from a recorded flow done for 2 ticket/, 'In Progress is never overridden');
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  assert.match(await w.text(['status']), /done 2\/3 tasks in the plan/);
+  assert.match((await w.run(['record', 'fingerprints', '--from-flow'])).out.join('\n'), /for 0 ticket/, 'running it again changes nothing');
+});

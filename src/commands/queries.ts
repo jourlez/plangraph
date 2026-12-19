@@ -1,6 +1,7 @@
 // Read-only queries over the index: ticket neighbors chain sprint person blockers findings rules check verify ready card.
 // Output and exit codes are those of the old bin/plangraph (frozen by test/golden.test.ts); errors are typed (src/errors.ts).
 import fs from 'node:fs';
+import { isEpicKey } from '../../lib/sizegate.ts';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { readDataCapped } from '../../lib/jsonl.ts';
@@ -400,7 +401,7 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   }
   const hdProblem = (await import('../../lib/handoff.ts')).handoffDelayProblem(cfg); if (hdProblem) ctx.io.out(`warning: CONFIG ${hdProblem}`); // a value that reads as the default is said once, not silently
   const cn = await censusLines(ctx, lots); // empty when no census was built
-  const unsizedSched = [...sched.keys()].filter((k) => model.tickets.has(k) && !((sp.get(k) ?? 0) > 0)).length, total = model.tickets.size; // placed tickets whose size is null
+  const unsizedSched = [...sched.keys()].filter((k) => model.tickets.has(k) && !isEpicKey(k) && !((sp.get(k) ?? 0) > 0)).length, total = model.tickets.size; // placed tickets whose size is null
   const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail ? 1 : 0;
   ctx.io.out(`scheduled ${sched.size} of ${total} tickets${sched.size ? '' : ': run record schedule tracker or ingest plan --owner O --sprint N'} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
   { // the two counts name no ticket or person: -v lists them (bounded), and without -v one line says so
