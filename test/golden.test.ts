@@ -179,6 +179,7 @@ const CASES: Case[] = [
   { name: 'card-write', args: ['maintain', 'card', '--write'], files: ['.wolf/STATUS.md'] }, { name: 'card-if-present', args: ['maintain', 'card', '--if-present'] },
   { name: 'card-if-present-noindex', args: ['maintain', 'card', '--if-present'], repo: 'empty' },
   { name: 'drift-code', args: ['check', '--drift', '--code'] }, { name: 'drift-code-alone', args: ['check', '--code'] },
+  { name: 'hygiene', args: ['check', '--hygiene'] }, { name: 'hygiene-json', args: J('check', '--hygiene') },
   { name: 'stale', args: ['check', '--stale', '--ref', 'HEAD'] }, { name: 'stale-list', args: ['check', '--stale', '--ref', 'HEAD', '--list'] },
   { name: 'refs-update', args: ['record', 'fingerprints', '--ref', 'HEAD'], files: ['.plangraph/refs.jsonl'] },
   { name: 'bundle', args: ['maintain', 'units', '--bundle', 'T-3', 'T-5'] }, { name: 'bundle-missing', args: ['maintain', 'units', '--bundle', 'T-999'] },

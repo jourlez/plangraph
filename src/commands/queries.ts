@@ -29,6 +29,8 @@ import { endDateOf, sprintRowsOf } from './sprint-word.ts';
 import { groupKeys } from '../../lib/render.ts';
 import { currentSprint } from '../../lib/sprint-now.ts';
 import { isoDay } from '../../lib/clock.ts';
+import { carriedOver } from '../../lib/sprint-now.ts';
+import { newestObs, obsFor } from './tracker-obs.ts';
 /** Columns of the index rows read below, as each SELECT names them (unchecked rows: printed through w() and oneLine()). */
 interface Place { owner: unknown; sprint: unknown }
 interface PlaceRow { key: string; owner: string; sprint: number }
@@ -296,6 +298,40 @@ function findings(ctx: Ctx, args: Args): number {
   if (!rows.length) { if (kind === 'conflict' && cf.length) return 0; ctx.io.out(`no findings of kind ${w(kind, 48)}`); return 1; }
   ctx.io.outBlock(fencedList(`findings:${kind}`, rows, v ? 2000 : 30, (r) => `${w(r.key, 120)}: ${oneLine(r.text, v ? 2000 : 100)}`, `findings${v ? '' : ' (-v for up to 2000)'}`));
   return 0;
+}
+
+// ---- plan hygiene (`check --hygiene`): read-only queries over the index; nothing is moved, sized or defaulted here ----
+export interface Hygiene { unsized: string[]; closedSprintOpen: Array<{ key: string; sprint: number }>; capacityMissing: Array<{ owner: string; tickets: number }> }
+/** UNSIZED: a task (not an epic) with no size and no tracker points. CLOSED_SPRINT_OPEN: an open task placed in a closed sprint. CAPACITY_MISSING: an owner with a plan load and no
+ * cap of their own and no `default` cap in config.json (the built-in fallback is never used silently). An epic is a plan epic (`sp:<plan>`, no slash) or an id in the epic file. */
+export function hygiene(ctx: Ctx): Hygiene {
+  const d = ctx.db(), model = modelFromDb(ctx), epics = new Set((d.all('SELECT id FROM epic') as Array<{ id: unknown }>).map((r) => String(r.id)));
+  const isEpic = (k: string): boolean => (k.startsWith('sp:') && !k.includes('/')) || epics.has(k);
+  const open = [...model.tickets.values()].filter((t) => !isEpic(t.key) && !(typeof t.sp === 'number' && Number.isFinite(t.sp)));
+  let unsized = open.map((t) => t.key);
+  if (unsized.length) { // the tracker's points count as a size: one cache read, only when something is unsized
+    const observed = newestObs(ctx), xrefs = d.all("SELECT \"id\", sys, xid FROM xref WHERE \"type\"='ticket' AND (sys='jira' OR sys LIKE 'jira:%')") as Array<{ id: unknown; sys: unknown; xid: unknown }>;
+    const pointed = new Set<string>();
+    for (const x of xrefs) { const o = obsFor(observed, String(x.sys), String(x.xid)), p = Number(o?.fields.story_points); if (o && o.fields.story_points !== '' && o.fields.story_points != null && Number.isFinite(p)) pointed.add(String(x.id)); }
+    unsized = unsized.filter((k) => !pointed.has(k));
+  }
+  const closedSprintOpen = carriedOver(model).keys.map((key) => ({ key, sprint: Number(model.sched.get(key)?.sprint) }));
+  const caps = (model.config.caps ?? {}) as Record<string, unknown>, hasCap = (k: string): boolean => Object.hasOwn(caps, k) && typeof caps[k] === 'number' && Number.isFinite(caps[k]);
+  const load = new Map<string, number>();
+  for (const [key, p] of model.sched) { const o = typeof p.owner === 'string' ? p.owner : ''; if (o === '' || isEpic(key)) continue; load.set(o, (load.get(o) ?? 0) + 1); }
+  const capacityMissing = hasCap('default') ? [] : [...load].filter(([o]) => !hasCap(o)).map(([owner, tickets]) => ({ owner, tickets })).sort((a, b) => (a.owner < b.owner ? -1 : 1));
+  return { unsized: unsized.sort(), closedSprintOpen: closedSprintOpen.sort((a, b) => (a.key < b.key ? -1 : 1)), capacityMissing };
+}
+export function hygieneView(ctx: Ctx, opts: { verbose?: boolean } = {}): number {
+  const h = hygiene(ctx), cap = opts.verbose ? 200 : 20, out = ctx.io.out;
+  const emit = (code: string, rows: string[], total = rows.length): void => { for (const l of rows.slice(0, cap)) out(`${code} ${l}`); if (total > cap) out(`${code} +${total - cap} more (-v for up to 200)`); };
+  emit('UNSIZED', h.unsized.map((k) => `${w(k, 120)}: no size in the plan and no tracker points; size it or fetch the tracker`));
+  emit('CLOSED_SPRINT_OPEN', h.closedSprintOpen.map((r) => `${w(r.key, 120)}: open in closed sprint S${r.sprint}; next: \`plangraph record repair ${w(r.key, 120)} --sprint N\` (\`--dry-run\` previews; nothing is moved for you)`));
+  emit('CAPACITY_MISSING', h.capacityMissing.map((r) => `${w(r.owner, 60)}: ${r.tickets} planned ticket${r.tickets === 1 ? '' : 's'} and no cap in config.json caps (no default cap either); set caps.${w(r.owner, 60)} or caps.default`));
+  const counts = { unsized: h.unsized.length, closed_sprint_open: h.closedSprintOpen.length, capacity_missing: h.capacityMissing.length }, bad = counts.unsized + counts.closed_sprint_open + counts.capacity_missing;
+  if (!bad) out('no hygiene problems');
+  ctx.io.data?.({ counts, unsized: h.unsized.slice(0, 200).map((k) => w(k, 120)), closed_sprint_open: h.closedSprintOpen.slice(0, 200).map((r) => ({ key: w(r.key, 120), sprint: r.sprint })), capacity_missing: h.capacityMissing.slice(0, 200).map((r) => ({ owner: w(r.owner, 60), tickets: r.tickets })) }, { next: [] });
+  return bad ? 1 : 0;
 }
 
 // ---- rules: plangraph learnings (index) or, with --repo, OpenWolf's .wolf/cerebrum.md read through and fenced ----

@@ -39,6 +39,7 @@ The five skills (setup, plan, ask, work, report) are not commands: never ask `pl
 | Several projects at once | `plangraph status --portfolio [ALIAS...]` |
 | How long until everything is done, ETA by module | `plangraph forecast --by module` |
 | Does merged code agree with the tracker's done count | `plangraph check --drift --code` |
+| Unsized tasks, open tasks in closed sprints, owners with no capacity set | `plangraph check --hygiene` |
 | Next ready task, a task brief, requirement traceability | `plangraph flow next`, `plangraph flow brief KEY`, `plangraph flow status` |
 | Generated documents and whether they are fresh | `plangraph docs list`, `plangraph docs check` |
 | What a command does | `plangraph explain COMMAND` |

@@ -200,7 +200,7 @@ async function status(ctx: Ctx, args: Args<Values>): Promise<number | void> {
 }
 
 // ---------- check: is the plan sound ----------
-const CHECK_MODES = ['independent', 'drift', 'stale', 'docs', 'spec', 'commits', 'links'] as const;
+const CHECK_MODES = ['independent', 'drift', 'stale', 'docs', 'spec', 'commits', 'links', 'hygiene'] as const;
 const CHECK_HOME: Record<string, string> = { 'enforce-min': '--independent', strict: '--independent', ref: '--stale', jira: '--stale', list: '--stale', full: '--stale', impact: '--stale' };
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
@@ -221,7 +221,7 @@ async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
     allow(v, ['drift', 'code'], 'check --drift --code');
     return marked(ctx, 'mode', 'drift-code', async () => (await import('./drift-code.ts')).codeDriftView(ctx, { verbose: v.verbose === true }));
   }
-  const want = (f: string) => (f === 'spec' ? v.spec === true : all || v[f] === true), rules = all || !(v.independent || v.drift || v.stale || v.docs || v.spec); // --all leaves the spec check out: it needs a spec profile
+  const want = (f: string) => (f === 'spec' || f === 'hygiene' ? v[f] === true : all || v[f] === true), rules = all || !(v.independent || v.drift || v.stale || v.docs || v.spec || v.hygiene); // --all leaves the spec check out (it needs a spec profile) and the hygiene check (advisory, opt-in)
   // each mode takes only the options it reads (--all runs every mode, so it takes them all)
   allow(v, [...CHECK_MODES, 'all', ...(rules ? ['quiet'] : []), ...(want('independent') ? ['enforce-min', 'strict'] : []), ...(want('stale') ? ['ref', 'jira', 'list', 'full', 'impact'] : [])], v.all ? 'check --all' : `check${CHECK_MODES.filter((m) => v[m]).map((m) => ` --${m}`).join('')}`, CHECK_HOME);
   const parts: [string, Spec, string[], Values][] = [];
@@ -231,6 +231,7 @@ async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
   if (want('stale')) parts.push(['stale', impl('stale'), [], pick(v, 'ref', 'jira', 'list', 'full', 'impact')]);
   if (want('docs')) parts.push(['docs', impl('docs'), ['check'], {}]);
   if (want('spec')) parts.push(['spec', { run: async (c: Ctx) => (await import('./spec-io.ts')).specCheck(c) } as unknown as Spec, [], {}]);
+  if (want('hygiene')) parts.push(['hygiene', { run: async (c: Ctx, a: Args) => (await import('./queries.ts')).hygieneView(c, { verbose: a.values.verbose === true }) } as unknown as Spec, [], {}]);
   const via = (_title: string): Ctx => ctx; // every mode refuses a stale index (ctx.db(), exit 4), as status does
   if (parts.length === 1) { const [mode, spec, positionals, values] = parts[0] as [string, Spec, string[], Values]; return marked(ctx, 'mode', mode, () => spec.run(via(mode), { values: { ...values, ...pick(v, 'verbose') }, positionals } as Args)); }
   const sections: [string, Part][] = []; let failed = 0;
@@ -318,8 +319,8 @@ export const commands: CommandMap = {
     summary: 'the project; one view with --blockers [--person P] [--sprint N|all] [--limit N], --findings [KIND], --sprint N, --person NAME [--sprint N], --ready, --open, --velocity, --rules [--wolf], --identities [--propose], --line, --today [--person P], --sprint N --review (commitment, done, added, carried over, say/do), --changes [--since NAME|DATE] [--tracker|--plain] (what the last re-plan changed), --versions (the schedule versions: name, date, author, reason), --modules [--limit N] (percent done per product module), --spec [--module M] [--stage S] (requirement coverage per spec module: covered, partial, pending, no task, waived, percent, stage deadline), --module ID (the brief of one module) or --portfolio [ALIAS...] (aggregate numbers per listed project)' },
   graph: as('graph'),
   census: as('census'),
-  check: { run: check as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: homed(union(impl('check').options, impl('verify').options, impl('stale').options, { independent: { type: 'boolean' }, drift: { type: 'boolean' }, code: { type: 'boolean' }, stale: { type: 'boolean' }, docs: { type: 'boolean' }, spec: { type: 'boolean' }, commits: { type: 'boolean' }, links: { type: 'boolean' }, all: { type: 'boolean' } }), CHECK_HOME),
-    summary: 'is the plan sound: handoff rule, capacity, loops (default); --commits [RANGE] share of commits that name a ticket key (exit 1 only below commit_key.min_share); --links which tracker issues belong to which plan task (tasks several issues claim, issues no task owns, points that differ); --independent verifier, --drift against the tracker cache (--code: against merged code), --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --spec (spec profile problems, suspect links, orphan decisions), --all' },
+  check: { run: check as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: homed(union(impl('check').options, impl('verify').options, impl('stale').options, { independent: { type: 'boolean' }, drift: { type: 'boolean' }, code: { type: 'boolean' }, stale: { type: 'boolean' }, docs: { type: 'boolean' }, spec: { type: 'boolean' }, commits: { type: 'boolean' }, links: { type: 'boolean' }, hygiene: { type: 'boolean' }, all: { type: 'boolean' } }), CHECK_HOME),
+    summary: 'is the plan sound: handoff rule, capacity, loops (default); --commits [RANGE] share of commits that name a ticket key (exit 1 only below commit_key.min_share); --links which tracker issues belong to which plan task (tasks several issues claim, issues no task owns, points that differ); --independent verifier, --drift against the tracker cache (--code: against merged code), --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --spec (spec profile problems, suspect links, orphan decisions), --hygiene (UNSIZED tasks, CLOSED_SPRINT_OPEN, CAPACITY_MISSING; opt-in, not part of --all), --all' },
   forecast: { run: forecast as never, positionals: [0, 0], writes: 'none', guard: 'soft', options: homed(union(impl('forecast').options, impl('simulate').options, { risk: { type: 'boolean' }, by: { type: 'string' } }), FORECAST_HOME),
     summary: 'honest delivery forecast from history (low confidence from one finished sprint); --velocity LO,HI forecasts from a pace you give; --risk runs the Monte Carlo risk simulation; --by module gives the ETA of every product module and the project ETA as the slowest' },
   ...scenarioCommands, // scenario: capacity what-if through the solver (judge)
