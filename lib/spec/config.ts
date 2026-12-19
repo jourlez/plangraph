@@ -19,7 +19,11 @@ export interface LinkConfig { topK: number; /** candidates per statement among t
   /** line citations in a project requirement's text (lib/spec/cite.ts): `on` (default true), marker, joiner and `to` words added to the lexicons' own, and per document the labels that say a citation is about it */
   cite: { on: boolean; markers: string[]; joiners: string[]; to: string[]; labels: Record<string, string[]> } }
 interface StageConfig { id: string; doc: string | null; deadline: string }
-export interface SpecConfig { documents: Profile[]; extraLex: Record<string, Record<string, unknown>>; stages: StageConfig[]; link: LinkConfig; /** leave fragments (headings, names) out of the requirement counts and percentages: false by default, they count until the owner waives them */ excludeFragments: boolean; problems: string[] }
+/** The word lists of the delivered layer that the config replaces (an absent list keeps the shipped one, lib/spec/delivered.json) */
+export interface DeliveredOverrides { notDelivered?: string[]; mergedStates?: string[]; skipPrefixes?: string[]; docsExt?: string[] }
+/** The publish rule: a headline percentage needs `minLabels` testable audit labels and a Wilson lower bound of covered precision of at least `threshold` */
+export interface AuditConfig { threshold: number; minLabels: number }
+export interface SpecConfig { documents: Profile[]; extraLex: Record<string, Record<string, unknown>>; stages: StageConfig[]; link: LinkConfig; /** leave fragments (headings, names) out of the requirement counts and percentages: false by default, they count until the owner waives them */ excludeFragments: boolean; delivered: DeliveredOverrides; audit: AuditConfig; problems: string[] }
 
 const isDate = (s: string): boolean => DATE.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s; // 2027-02-30 is not a day
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -148,5 +152,16 @@ export function specConfig(cfg: unknown): SpecConfig {
   }
   const fr = isObj(sec.fragments) ? sec.fragments : {};
   if (sec.fragments !== undefined && !isObj(sec.fragments)) problems.push('BAD_CONFIG spec.fragments');
-  return { documents, extraLex, stages, link, excludeFragments: fr.exclude === true, problems: [...new Set(problems)] };
+  const delivered: DeliveredOverrides = {}, dv = isObj(sec.delivered) ? sec.delivered : {};
+  if (sec.delivered !== undefined && !isObj(sec.delivered)) problems.push('BAD_CONFIG spec.delivered');
+  for (const [k, key] of [['not_delivered_resolutions', 'notDelivered'], ['merged_states', 'mergedStates'], ['skip_subject_prefixes', 'skipPrefixes'], ['docs_extensions', 'docsExt']] as const) {
+    if (dv[k] === undefined) continue;
+    const ls = strList(dv[k], 100);
+    if (ls !== null && ls.every((x) => x.length <= 60)) delivered[key] = ls; else problems.push(`BAD_CONFIG spec.delivered.${k}`);
+  }
+  const au = isObj(sec.audit) ? sec.audit : {}, audit: AuditConfig = { threshold: 0.85, minLabels: 30 };
+  if (sec.audit !== undefined && !isObj(sec.audit)) problems.push('BAD_CONFIG spec.audit');
+  if (au.threshold !== undefined) { if (typeof au.threshold === 'number' && au.threshold > 0 && au.threshold <= 1) audit.threshold = au.threshold; else problems.push('BAD_CONFIG spec.audit.threshold'); }
+  if (au.min_labels !== undefined) { if (Number.isInteger(au.min_labels) && (au.min_labels as number) >= 1 && (au.min_labels as number) <= 100000) audit.minLabels = au.min_labels as number; else problems.push('BAD_CONFIG spec.audit.min_labels'); }
+  return { documents, extraLex, stages, link, excludeFragments: fr.exclude === true, delivered, audit, problems: [...new Set(problems)] };
 }

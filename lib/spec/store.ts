@@ -1,12 +1,14 @@
 // The files of the spec feature, all text, one JSON object per line in canonical order, written atomically and never through a symlink:
 //   spec/modules.jsonl      (committed) the modules of each document: id, doc, title, level, parent, stage, line, expected, code_module (owner-set)
 //   spec/decisions.jsonl    (committed) what the owner or the skill decided: accepted, rejected or waived, per requirement and ticket
+//   spec/audit.jsonl       (committed) the labels a second reader gave to accepted decisions: statement, label, who, when, the text fingerprints it was given
 //   cache/spec-proposals.jsonl (derived, git-ignored) the ranked candidates of `spec propose`; regenerated freely, never authoritative
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeAtomicSafe } from '../fsafe.ts';
 import { parseJsonl, presentDataFile, readDataCapped } from '../jsonl.ts';
 import { canonFile } from '../store.ts';
+import type { AuditLabel } from './audit.ts';
 
 type Row = Record<string, unknown>;
 const MAX_BYTES = 16 * 1024 * 1024;
@@ -30,6 +32,10 @@ const MODULES: FileSpec = {
 const DECISIONS: FileSpec = {
   file: 'spec/decisions.jsonl', order: ['req', 'ticket', 'kind', 'decision', 'covers', 'by', 'at', 'why', 'fp', 'tfp', 'confidence', 'quote'], mode: 0o644, sort: (r) => `${String(r.req)}\u0000${String(r.ticket)}\u0000${String(r.decision)}`,
   problem: (r) => (!isStr(r.req) || r.req === '' ? '"req" must be a requirement id' : !isStr(r.ticket) ? '"ticket" must be a string' : !['accepted', 'rejected', 'waived'].includes(r.decision as string) ? '"decision" must be accepted, rejected or waived' : !['full', 'partial', ''].includes(r.covers as string) ? '"covers" must be full, partial or empty' : r.kind !== undefined && r.kind !== 'requirement' ? '"kind" must be requirement' : r.confidence !== undefined && !['low', 'medium', 'high'].includes(r.confidence as string) ? '"confidence" must be low, medium or high' : (optStr(r, 'by') ?? optStr(r, 'at') ?? optStr(r, 'why') ?? optStr(r, 'fp') ?? optStr(r, 'tfp') ?? optStr(r, 'quote'))),
+};
+const AUDIT: FileSpec = {
+  file: 'spec/audit.jsonl', order: ['req', 'label', 'by', 'at', 'stored', 'fp', 'nodes', 'nfp', 'note'], mode: 0o644, sort: (r) => `${String(r.req)}\u0000${String(r.by)}\u0000${String(r.at)}`,
+  problem: (r) => (!isStr(r.req) || r.req === '' ? '"req" must be a requirement id' : !['covered', 'partial', 'not_covered', 'not_testable'].includes(r.label as string) ? '"label" must be covered, partial, not_covered or not_testable' : !['covered', 'partial', 'unfrozen'].includes(r.stored as string) ? '"stored" must be covered, partial or unfrozen' : !isStr(r.by) || !isStr(r.at) || !isStr(r.fp) || !isStr(r.nodes) || !isStr(r.nfp) ? '"by", "at", "fp", "nodes" and "nfp" must be strings' : optStr(r, 'note')),
 };
 const PROPOSALS: FileSpec = {
   file: 'cache/spec-proposals.jsonl', order: ['req', 'ticket', 'kind', 'rank', 'score', 'conf', 'signals', 'ambiguous', 'cite', 'fp_req', 'fp_ticket'], mode: 0o600, sort: (r) => `${String(r.req)}\u0000${String(1000 + Number(r.rank))}\u0000${String(r.ticket)}`,
@@ -60,6 +66,8 @@ export function latestDecisions(rows: readonly SpecDecision[]): SpecDecision[] {
 }
 export const readSpecDecisions = (dir: string): SpecDecision[] => latestDecisions(read(dir, DECISIONS) as unknown as SpecDecision[]);
 export const writeSpecDecisions = (dir: string, rows: readonly SpecDecision[]): void => write(dir, DECISIONS, rows as unknown as Row[]);
+export const readAuditLabels = (dir: string): AuditLabel[] => read(dir, AUDIT) as unknown as AuditLabel[];
+export const writeAuditLabels = (dir: string, rows: readonly AuditLabel[]): void => write(dir, AUDIT, rows as unknown as Row[]);
 export const readProposals = (dir: string): Proposal[] => read(dir, PROPOSALS) as unknown as Proposal[];
 export const writeProposals = (dir: string, rows: readonly Proposal[]): void => write(dir, PROPOSALS, rows as unknown as Row[]);
 

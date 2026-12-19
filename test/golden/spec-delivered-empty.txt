@@ -1,0 +1,5 @@
+$ plangraph spec delivered --json
+exit: 0
+--- stdout
+{"v":2,"cmd":"spec delivered","ok":true,"exit":0,"data":{"statements":[],"total":0},"fresh":null,"next":["plangraph status --spec"]}
+--- stderr

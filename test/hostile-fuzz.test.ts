@@ -135,7 +135,7 @@ const SHAPES = {
   'ingest fetch': [[]], 'ingest repos': [[], ['--check'], ['--all']],
   'ingest modules': [[], ['--dry-run'], ['--cochange'], ['--repo', 'nope']],
   'spec init': [['README.md'], ['nope.md'], ['README.md', '--lang', 'xx', '--id', 'Bad Id']], 'spec ingest': [[], ['--dry-run'], ['nope'], ['--skipped']], 'spec propose': [[], ['--module', 'x'], ['--req', 'R-nope'], ['--min', 'bad']],
-  'spec accept': [['R-nope', 'H-1'], ['--from-proposals'], ['--from-proposals', '--min', 'high']], 'spec reject': [['R-nope', 'H-1']], 'spec waive': [['R-nope'], ['R-nope', '--why', 'x']], 'spec gaps': [[], ['--module', 'x']],
+  'spec accept': [['R-nope', 'H-1'], ['--from-proposals'], ['--from-proposals', '--min', 'high']], 'spec reject': [['R-nope', 'H-1']], 'spec waive': [['R-nope'], ['R-nope', '--why', 'x']], 'spec gaps': [[], ['--module', 'x']], 'spec delivered': [[], ['--module', 'x'], ['--state', 'dropped']], 'spec audit': [['report'], ['sample', '--n', '2', '--out', 'x.tsv'], ['record', 'nope.tsv']],
   'ingest drop': [['--sys', 'jira:work'], ['--sys', 'jira:../x'], ['--sys', 'jira:']],
   'ingest saved': [['--sys', 'generic', '--source', 'test', 'batch.json'], ['--sys', 'jira', 'issue.json', '--tenant', 'work'], ['--sys', 'sp', 'docs/superpowers/plans/2026-11-20-widget-export.md']],
   'record link plan': [['H-1', 'docs/plan.md']], 'record link repo': [[]], 'record link needs': [[], ['--from-tracker']], 'record link person': [['jira:u1', 'Nobody'], ['jira:u1', 'Ana']],

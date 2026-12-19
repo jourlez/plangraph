@@ -7,7 +7,7 @@ look: census, find, graph, impact, status, ticket, trace
 judge: check, forecast, scenario, try
 run work: flow, flow claim, flow done, flow link, flow progress
 bring data in: ingest, ingest absorb, ingest drop, ingest fetch, ingest jira import, ingest jira pull, ingest jira text, ingest modules, ingest plan, ingest repos, ingest saved, ingest source
-spec coverage: spec accept, spec gaps, spec ingest, spec init, spec propose, spec reject, spec waive
+spec coverage: spec accept, spec audit, spec delivered, spec gaps, spec ingest, spec init, spec propose, spec reject, spec waive
 record: record archive, record audit, record capacity, record delete, record drop, record fingerprints, record history, record learning, record link needs, record link person, record link plan, record link repo, record node, record open-item, record rename, record repair, record schedule tracker, record size, record sprint, record verdict
 documents: docs, docs build, docs report
 setup: setup connect, setup doctor, setup githooks, setup harden, setup init, setup reset, setup takeover, setup trust, setup uninstall

@@ -86,7 +86,7 @@ test('no skill file names an old command (v1 grammar)', () => {
 });
 
 test('allowed-tools: read commands only, in the new grammar; only work pre-approves the append-only flow writers', () => {
-  const READ = new Set(['ticket', 'status', 'graph', 'check', 'forecast', 'try', 'explain', 'flow next', 'flow brief', 'docs list', 'docs check', 'docs export', 'setup doctor', 'spec gaps', 'find', 'trace', 'impact'].map((c) => `Bash(plangraph ${c}:*)`));
+  const READ = new Set(['ticket', 'status', 'graph', 'check', 'forecast', 'try', 'explain', 'flow next', 'flow brief', 'docs list', 'docs check', 'docs export', 'setup doctor', 'spec gaps', 'spec delivered', 'find', 'trace', 'impact'].map((c) => `Bash(plangraph ${c}:*)`));
   // `maintain build` is a deliberate exception: the work loop rebuilds the derived index after each flow state change so `ticket` stops showing a finished task as ready. It writes only the cache, never plan state.
   const WORK_ONLY = ['flow claim', 'flow progress', 'flow done', 'flow link', 'maintain build'].map((c) => `Bash(plangraph ${c}:*)`);
   for (const n of names) {

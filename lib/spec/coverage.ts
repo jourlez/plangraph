@@ -14,7 +14,7 @@ import type { SpecDecision } from './store.ts';
 type CovState = 'covered' | 'partial' | 'specified' | 'uncovered' | 'pending' | 'waived' | 'informational' | 'fragment';
 export interface CovReq { id: string; module: string; stage: string; line: number; strength: string; fp: string; text: string; /** how the reader found it (`fragment`: a heading or a name) */ form?: string; supersededBy?: string }
 export interface CovLink { from: string; to: string; attrs: Record<string, unknown> }
-export interface CovTicket { key: string; done: boolean; proven: boolean; ignored: boolean; sp: number | null; sprintEnd: string | null }
+export interface CovTicket { key: string; done: boolean; proven: boolean; ignored: boolean; sp: number | null; sprintEnd: string | null; /** the flow's own state and whether its events say done (the delivered layer tells them from the plan's status) */ flow?: { state: string; done: boolean } }
 export interface ReqCov { id: string; module: string; stage: string; line: number; strength: string; text: string; state: CovState; /** a heading or a name (form `fragment`): a waive candidate */ fragment?: true; suspect: boolean; tickets: string[]; done: 'none' | 'open' | 'implemented' | 'verified'; /** the project requirements accepted for it */ via: string[]; why?: string }
 export interface CoverageInput { reqs: readonly CovReq[]; links: readonly CovLink[]; decisions: readonly SpecDecision[]; tickets: ReadonlyMap<string, CovTicket>; pending: ReadonlySet<string>;
   /** the project requirements a decision may name: their text fingerprint and the tickets that satisfy them (the chain: spec requirement, project requirement, tickets) */

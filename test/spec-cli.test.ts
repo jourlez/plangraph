@@ -62,9 +62,9 @@ test('status --spec: counts per module, the first lines, json, filters', async (
   assert.match(await text(w, ['status', '--spec']), /no spec requirements yet: run plangraph spec ingest/);
   await text(w, ['spec', 'ingest']);
   const out = await text(w, ['status', '--spec']);
-  assert.match(out, /^spec: 33 requirement\(s\) in 8 module\(s\): covered 0 \(0%\), partial 0, specified 0, pending 0, no task 33, waived 0; 3 informational not counted/m);
+  assert.match(out, /^spec: 33 requirement\(s\) in 8 module\(s\): covered 0, partial 0, specified 0, pending 0, no task 33, waived 0; 3 informational not counted/m);
   assert.match(out, /^proposals waiting: 0; general \(before the first module\): 3; unplaced: 0; suspect links: 0/m);
-  assert.match(out, /SUBMÓDULO ASIGNACIÓN DE RUTAS \| reqs 7 mandatory 5 covered 0 partial 0 specified 0 no-task 7 pending 0 waived 0 \| layers 7 > 0 > 0 > 0 \| covered 0% done - \| stage I deadline - ready -/);
+  assert.match(out, /SUBMÓDULO ASIGNACIÓN DE RUTAS \| reqs 7 mandatory 5 covered 0 partial 0 specified 0 no-task 7 pending 0 waived 0 \| layers 7 > 0 > 0 > 0 \| covered-ev 0% done-ev - delivered-ev 0% to 0% \| stage I deadline - ready -/);
   assert.match(out, /Inventario \| reqs 0/);
   const j = await json(w, ['status', '--spec']);
   assert.equal(j.data.view, 'spec');
@@ -393,7 +393,7 @@ test('spec requirements are left out of the requirement counts, flow status and 
   assert.equal(await text(w, ['flow', 'status']), before, 'the traceability matrix does not list spec statements');
   assert.equal(reqLine(await text(w, ['status'])), statusBefore, 'the project view counts no spec statement');
   assert.match(await text(w, ['ingest', 'trace', '--dry-run']), /covered 0 of 0 requirement\(s\)/);
-  assert.match(await text(w, ['status', '--spec']), /covered 1 \(3%\)/);
+  assert.match(await text(w, ['status', '--spec']), /covered 1, /);
 });
 
 test('the proposer reads the tracker words of the history tier: a ticket the plan names in English matches a requirement through its description', async () => {
@@ -480,7 +480,7 @@ test('a project requirement no ticket satisfies is specified, not planned: its o
   const r = idOf(w, /ruta más corta/);
   await text(w, ['spec', 'accept', r, String(p.get('P2'))]);
   const st = await text(w, ['status', '--spec']);
-  assert.match(st, /covered 0 \(0%\), partial 0, specified 1, pending/);
+  assert.match(st, /covered 0, partial 0, specified 1, pending/);
   assert.match(st, /layers: tender 33; with an accepted project requirement 1; reaching a ticket 0; done 0/);
   const g = await text(w, ['spec', 'gaps']);
   assert.match(g, /specified \(in a project requirement no ticket satisfies\) 1/);
@@ -488,7 +488,7 @@ test('a project requirement no ticket satisfies is specified, not planned: its o
   // the project plans it later: the same decision now covers the statement
   const store = openStore({ dir: w.dir, root: w.root });
   store.writeKind('link', [...(store.readKind('link', { defaults: false }) as never[]), { from: 'FL-9', from_type: 'ticket', rel: 'satisfies', to: String(p.get('P2')), to_type: 'requirement', attrs: { why: 'coverage' } }] as never);
-  assert.match(await text(w, ['status', '--spec']), /covered 1 \(3%\), partial 0, specified 0/);
+  assert.match(await text(w, ['status', '--spec']), /covered 1, partial 0, specified 0/);
 });
 
 test('the chain is suspect when the tender text or the project requirement text changes, until it is confirmed again', async () => {
@@ -506,7 +506,7 @@ test('the chain is suspect when the tender text or the project requirement text 
   assert.match(await text(w, ['status', '--spec']), /suspect links: 1/);
   assert.match(await text(w, ['spec', 'accept', r, '--suspect-ok']), /re-confirmed 1 project requirement link\(s\)/);
   assert.match(await text(w, ['check', '--spec']), /spec: ok/);
-  assert.match(await text(w, ['status', '--spec']), /covered 1 \(3%\)/);
+  assert.match(await text(w, ['status', '--spec']), /covered 1, /);
   // 2. the tender statement is edited: the decision follows the replacement and is suspect
   const file = path.join(w.root, 'docs', 'spec', 'flat-es.md');
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('asignar rutas a los vehículos de la flota y modificarlas', 'asignar rutas a los vehículos de la flota y consultarlas'));
