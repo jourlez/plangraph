@@ -4,6 +4,9 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+### Added
+- `setup githooks --commit-msg` writes an optional `commit-msg` hook that warns (or, with `commit_key.mode` set to `block`, refuses) a commit message with no ticket key. `check --commits [RANGE]` reports the share of commits that name a key, per author, and the unkeyed subjects; it exits 1 only below `commit_key.min_share`.
+
 ## [3.5.0] - 2026-12-18
 
 Spec coverage can say what is delivered, with two honest bounds, and stops showing a headline percentage that no audit backs.

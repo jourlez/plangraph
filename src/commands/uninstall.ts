@@ -12,7 +12,7 @@ import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
 const TEMPLATES = path.resolve(import.meta.dirname, '../../templates/githooks');
-const HOOKS = ['post-commit', 'post-merge', 'post-checkout', 'post-rewrite', 'pre-commit'];
+const HOOKS = ['post-commit', 'post-merge', 'post-checkout', 'post-rewrite', 'pre-commit', 'commit-msg'];
 const HOOKS_DIR = '.githooks';
 // The lines init writes into the graph directory's .gitignore (src/commands/plan.ts IGNORE_LINES), by the derived thing each one hides.
 const DERIVED: ReadonlyArray<{ line: string; names: readonly string[] }> = [

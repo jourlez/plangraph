@@ -1,0 +1,4 @@
+$ plangraph check commit-msg no-such-message-file
+exit: 0
+--- stdout
+--- stderr

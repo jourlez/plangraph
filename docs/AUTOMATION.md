@@ -37,6 +37,20 @@ Any one of these stops the automatic parts:
 
 `plangraph setup doctor` prints every `automation:` line: what is on, whether a kill switch is active and which one.
 
+## Optional: a ticket key in every commit
+
+An explicit key (`ECO-123`) in a commit message is the only reliable link from a ticket to code. `plangraph setup githooks --commit-msg` writes a `commit-msg` hook into `.githooks/` (enable it as the command prints). When the message names no key it prints one line saying which forms are accepted and how to add one, then follows `commit_key.mode`: `warn` (default, the commit goes on) or `block` (the commit stops). The hook reads `config.json` only: no network, no model. It does nothing when `plangraph` is not on the PATH, when `CI` is set, or on any error of its own; only the refusal of `block` stops a commit. An existing `.githooks/commit-msg` that differs from the template is kept, and `setup uninstall` removes only an unmodified one.
+
+```json
+{ "commit_key": { "pattern": "\\b(?:ECO|WEB)-[0-9]+\\b", "mode": "warn", "exempt": ["^WIP"], "min_share": 0.8 } }
+```
+
+- `pattern`: a regular expression (checked for safe backtracking). Default: the `project_keys` of `config.json` as `\b(?:ECO|WEB)-[0-9]+\b`, else `[A-Z][A-Z0-9]+-[0-9]+`.
+- `exempt`: regular expressions tested on the subject, added to the built-in ones (merge, revert, `fixup!`/`squash!`/`amend!`, `chore(deps):` style).
+- `min_share`: a number above 0 and up to 1, read only by the report below.
+
+`plangraph check --commits [RANGE]` is read-only. It prints the share of non-exempt commits that name a key, the count per author and the first unkeyed subjects. The default is the last 200 commits of the current branch; give `main..HEAD` for a range. It exits 1 only when `min_share` is set and not met, so run it before and after turning the hook on.
+
 ## Undo the local graph
 
 Delete the `.plangraph/` directory and the `plangraph-local` block of `.git/info/exclude`. Nothing else was written.

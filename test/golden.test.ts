@@ -135,7 +135,7 @@ const CASES: Case[] = [
   { name: 'refresh-quiet', args: ['maintain', 'refresh', '--quiet'] }, { name: 'refresh-fast', args: ['maintain', 'refresh', '--fast'] }, { name: 'maintain-refresh-max-age', args: ['maintain', 'refresh', '--fast', '--quiet', '--max-age', '600'] }, { name: 'maintain-bootstrap-dry-run', args: ['maintain', 'bootstrap', '--dry-run'] },
   { name: 'hook-prompt', args: ['maintain', 'hook'], stdin: JSON.stringify({ session_id: 's1', prompt: 'who owns T-3?' }) }, { name: 'hook-prompt-nokey', args: ['maintain', 'hook'], stdin: JSON.stringify({ session_id: 's2', prompt: 'hello' }) },
   { name: 'consent-hook-trust', args: ['maintain', 'consent-hook'], stdin: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'plangraph setup trust jira:fake.example' }, cwd: '/work/repo', permission_mode: 'default' }) },
-  { name: 'githooks-install-dry', args: ['setup', 'githooks', '--dry-run'] },
+  { name: 'githooks-install-dry', args: ['setup', 'githooks', '--dry-run'] }, { name: 'check-commit-msg-missing-file', args: ['check', 'commit-msg', 'no-such-message-file'] },
   { name: 'takeover-nofetch', args: ['setup', 'takeover', '--no-fetch'] },
   { name: 'harden-consent-without-apply', args: ['setup', 'harden', '--consent', 'x'] }, // the preview prints the real account home, which a child process cannot redirect, so only the usage refusal is frozen here; the preview and --apply are covered by test/harden.test.ts
   { name: 'scenario-nocaps', args: ['scenario'] }, { name: 'scenario-badcaps', args: ['scenario', '--caps', '0'] }, // usage refusals before any solver run; the table is covered by test/scenario.test.ts with a stub solver

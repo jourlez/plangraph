@@ -1,0 +1,10 @@
+#!/bin/sh
+# plangraph: optional commit-msg check, installed only by `plangraph setup githooks --commit-msg`.
+# Warns (or, with commit_key.mode "block" in config.json, refuses) a commit message that names no ticket key. Local only: no network, no model.
+# Only the check's own refusal (exit 1) blocks; a missing plangraph, an error, CI, or no message file never does.
+command -v plangraph >/dev/null 2>&1 || exit 0
+[ -n "$CI" ] && exit 0
+[ -n "$1" ] || exit 0
+plangraph check commit-msg "$1"
+[ "$?" = "1" ] && exit 1
+exit 0
