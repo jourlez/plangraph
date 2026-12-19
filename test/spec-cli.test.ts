@@ -353,6 +353,8 @@ test('explain describes the spec commands; the registry marks their write classe
   assert.match(await text(w, ['explain', 'spec', 'propose']), /writes: file/);
   assert.match(await text(w, ['explain', 'spec', 'gaps']), /writes: none/);
   assert.match(await text(w, ['explain', 'spec', 'ingest']), /writes: text/);
+  assert.match(await text(w, ['explain', 'spec', 'rejudge']), /writes: none/);
+  assert.match(await text(w, ['explain', 'spec', 'label']), /writes: text/);
 });
 
 test('a hostile profile never hangs a command and never echoes the pattern', async () => {

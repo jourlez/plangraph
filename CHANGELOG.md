@@ -12,6 +12,10 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - Migration engine for steps that need more than one file. A step may declare `prepare(dir)` (read-only; its context reaches `select` and `transform`), `verify(before, after, ctx)` (messages abort the migration, in a dry run too, with nothing written and no restore point made) and `dropsData`. Automatic migration never runs a chain that holds a `dropsData` step: it says to run `plangraph maintain migrate`, and `setup takeover` refuses instead of rebuilding. A step with `prepare` makes the `--backup DIR` copy hold every source file, not only the changed ones. `maintain migrate --restore DIR` puts a copy back, byte-identical, in one staged transaction; a migrated report prints the undo command. No registered step uses the hooks yet, so no graph changes.
 - Cross-plan dependencies: a task line `**Extends:** sp:SLUG/N, ABC-12` writes needs edges to tasks of other plans or to tracker keys (resolved through a node, else the xref table, else a `UNRESOLVED` warning); a cross-plan cycle is refused with its path; `check` notes `EXTENDS_SUGGESTED` when two plans list the same file and nothing orders them.
 - Windows smoke: `test/plan-dir.test.ts` now checks that `--dir` with a glob character (`a*b`) is refused at once (exit 4, fixed message) and joined the Windows smoke list, to find a reported stall on Windows; none was found by reading the code.
+- Tender audit workflow. `spec rejudge --changed` lists the accepted decisions whose statement changed since they were made (read-only; an edited statement has a new id, so its old decision is stale), as the statement reads now. `spec label` serves a stratified sample (one module at a time, no verdict) of accepted statements still to label, and `spec label REQ --as covered|partial|not_covered|not_testable` records one label. `spec audit report` prints `NOT PUBLISHABLE: n labels of 30, lower bound x` until the publish rule passes.
+
+### Fixed
+- A list item (numbered or dashed) cut by a page marker with blank lines around it now joins its rest, as a paragraph already did.
 
 ## [3.5.0] - 2026-12-18
 

@@ -12,7 +12,7 @@ import type { ExtractResult } from '../lib/spec/extract.ts';
 import { lexiconFor } from '../lib/spec/lexicon.ts';
 import { norm } from '../lib/spec/text.ts';
 import { parseRequirementsDoc } from '../lib/ingest/requirements.ts';
-import { FIX, FLAT_PROFILE, STRUCT_PROFILE } from './helpers/spec-world.ts';
+import { CLAUSES_PROFILE, FIX, FLAT_PROFILE, STRUCT_PROFILE } from './helpers/spec-world.ts';
 
 const read = (f: string): string => fs.readFileSync(path.join(FIX, f), 'utf8');
 const profile = (p: object, extra: Record<string, unknown> = {}) => { const c = specConfig({ spec: { documents: [p], ...extra } }); assert.deepEqual(c.problems, []); return c; };
@@ -455,4 +455,19 @@ test('a numbered item cut by a page marker is one statement, not a stub and a st
   assert.equal(hit.length, 1);
   assert.match(String(hit[0]?.text), /donde se solicita la licencia.*municipales/, 'the item is joined across the marker');
   assert.equal(r.nodes.some((n) => /^solicita la licencia/.test(String(n.text))), false, 'no statement starts mid-sentence');
+});
+
+test('a list item cut by a page marker with blank lines around it joins its rest, in a numbered and a dashed list (Task 15 regression)', () => {
+  const over = { modules: { mode: 'line', line: '^M[OÓ]DULO', caps: true, declared: [] }, strip: ['^<!-- p[aá]gina \\d+ -->$'] };
+  const r = flat('MÓDULO A\nAlcances\n   1. Control de incapacidades y\n\n<!-- página 3 -->\n\n      subsidios.\n   2. Otro control.\n\nEl sistema debe permitir:\n  - emitir las\n\n<!-- página 4 -->\n\n  autorizaciones.\n', over);
+  assert.deepEqual(r.nodes.map((n) => n.text), ['Control de incapacidades y subsidios.', 'Otro control.', 'emitir las autorizaciones.']);
+});
+
+test('a second document of another style (numbered clauses, English, footer page marks) reads by the same engine: modules, strengths and a clause cut by a page mark', () => {
+  const c = profile(CLAUSES_PROFILE), r = extractSpec(read('clauses-en.md'), c.documents[0] as never, lexiconFor('en'));
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.nodes.length, 10);
+  assert.equal(r.nodes.filter((n) => n.strength === 'mandatory').length, 9);
+  assert.ok(r.nodes.some((n) => String(n.text).endsWith('overlaps another booking for the same berth.')), 'the clause cut by the page mark is one statement');
+  assert.deepEqual([...new Set(r.nodes.map((n) => n.module))].sort(), ['smod:clauses.1-scheduling', 'smod:clauses.2-invoicing', 'smod:clauses.3-reporting']);
 });

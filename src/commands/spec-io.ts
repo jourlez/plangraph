@@ -147,7 +147,7 @@ function findModule(mods: readonly SpecModule[], want: string): SpecModule | nul
   return loose.length === 1 ? loose[0] as SpecModule : null;
 }
 const needModule = (mods: readonly SpecModule[], want: string): SpecModule => findModule(mods, want) ?? ((): never => { throw usage(`--module ${oneLine(want, 60)}: no single spec module has that id or title (plangraph status --spec lists them)`); })();
-function findReq(reqs: readonly CovReq[], arg: string): CovReq {
+export function findReq(reqs: readonly CovReq[], arg: string): CovReq {
   const a = arg.trim(), exact = reqs.filter((r) => r.id === a), pre = a.length >= 5 ? reqs.filter((r) => r.id.startsWith(a)) : [];
   const hit = exact.length === 1 ? exact : pre;
   if (hit.length === 1) return hit[0] as CovReq;

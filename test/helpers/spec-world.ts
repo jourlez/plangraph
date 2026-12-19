@@ -16,6 +16,7 @@ export const FLAT_PROFILE = {
   statements: { ignore_actor: '^(?:La entidad contratante|El oferente)\\b', optional: ['\\bser[ií]a deseable\\b', '\\bes deseable\\b'] },
 };
 export const STRUCT_PROFILE = { id: 'struct', path: 'docs/spec/structured-en.md', lang: 'en', modules: { mode: 'heading', min_heading_level: 2, max_heading_level: 3 } };
+export const CLAUSES_PROFILE = { id: 'clauses', path: 'docs/spec/clauses-en.md', lang: 'en', strip: ['^Page \\d+ of \\d+$'], modules: { mode: 'line', line: '^\\d+\\.\\s+[A-Z][a-z]+$', caps: false, declared: [] } };
 
 /** A world with the given spec profiles in config.json, the fixture documents copied in, and the ticket summaries of `tickets` written to the plan. */
 export async function specWorld(opts: { profiles: object[]; tickets: FixTicket[]; docs?: string[]; extraConfig?: Record<string, unknown> }): Promise<World> {

@@ -7,7 +7,7 @@ import os from 'node:os';
 import { AuditError, auditReport, frozenToken, parseSheet, publishGate, renderSheet, sampleOrder, wilson } from '../lib/spec/audit.ts';
 import type { AuditLabel, AuditNow } from '../lib/spec/audit.ts';
 import { specConfig } from '../lib/spec/config.ts';
-import { specWorld, fixTickets, fixProject, addProjectRequirements, FLAT_PROFILE } from './helpers/spec-world.ts';
+import { specWorld, fixTickets, fixProject, addProjectRequirements, CLAUSES_PROFILE, FLAT_PROFILE } from './helpers/spec-world.ts';
 import type { World } from './helpers/world.ts';
 import { openStore } from '../lib/planstore.ts';
 
@@ -271,4 +271,67 @@ test('status --spec prints the headline only when the audit passes the publish r
   assert.match(await text(w, ['status', '--spec']), /^headline: % covered/m);
   setAudit({ threshold: 0.5, min_labels: 30 });
   assert.match(await text(w, ['status', '--spec']), /^not published as % covered or % delivered: only 29 testable audit label\(s\) of the 30 needed/m);
+});
+
+// ---------------------------------------------------------------- Task 15: rejudge queue, label workflow, the NOT PUBLISHABLE line, a second document
+const decisionRows = (w: World): Array<Record<string, string>> => fs.readFileSync(path.join(w.dir, 'spec', 'decisions.jsonl'), 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l) as Record<string, string>);
+
+test('spec rejudge --changed queues the decisions whose statement changed since they were made; nothing else', async () => {
+  const w = await auditWorld(6), file = path.join(w.root, 'docs', 'spec', 'flat-es.md');
+  assert.equal((await w.run(['spec', 'rejudge'])).code, 2, '--changed is required');
+  assert.match(await text(w, ['spec', 'rejudge', '--changed']), /^rejudge queue: 0 decision\(s\)/m);
+  const doc = fs.readFileSync(file, 'utf8'), nodes = reqs(w), dec = decisionRows(w);
+  const old = dec.map((d) => nodes.find((n) => n.id === d.req) as Record<string, any>).find((n) => doc.includes(String(n.text)));
+  assert.ok(old, 'an accepted statement that sits on one line of the document');
+  fs.writeFileSync(file, doc.replace(String(old.text), `${String(old.text).replace(/\.$/, '')} y dejar registro del cambio.`));
+  await text(w, ['spec', 'ingest']);
+  const out = await text(w, ['spec', 'rejudge', '--changed']), j = await json(w, ['spec', 'rejudge', '--changed']);
+  assert.match(out, /^rejudge queue: 1 decision\(s\) of 6 whose statement changed since it was judged/m);
+  assert.deepEqual(j.queue.map((q: Record<string, any>) => ({ was: q.was, targets: q.targets.length })), [{ was: old.id, targets: 1 }]);
+  assert.notEqual(j.queue[0].req, old.id, 'the queue names the statement as it reads now');
+  assert.ok(String(j.queue[0].statement).includes('y dejar registro'));
+  // judged again: the queue empties
+  await text(w, ['spec', 'accept', j.queue[0].req, j.queue[0].targets[0], '--by', 'judge']);
+  assert.match(await text(w, ['spec', 'rejudge', '--changed']), /^rejudge queue: 0 decision\(s\)/m);
+});
+
+test('spec label serves a stratified sample with no verdict and records one label; the report says NOT PUBLISHABLE below the rule (12 labels of 30)', async () => {
+  const w = await auditWorld(12), mods = new Map(reqs(w).map((n) => [String(n.id), String(n.module)] as const));
+  const served = await json(w, ['spec', 'label', '--n', '6']);
+  assert.equal(served.items.length, 6);
+  const accepted = new Set(decisionRows(w).map((d) => mods.get(d.req)));
+  assert.deepEqual(served.items.slice(0, Math.min(accepted.size, 6)).map((i: Record<string, string>) => i.module).length, new Set(served.items.slice(0, Math.min(accepted.size, 6)).map((i: Record<string, string>) => i.module)).size, 'the first picks come from different modules');
+  assert.ok(accepted.size > 1, 'the fixture spans several modules');
+  assert.ok(served.items.every((i: Record<string, any>) => Object.keys(i).sort().join() === 'frozen,id,module,nodes,quotes,statement'), 'the first judge\'s verdict is not served');
+  assert.equal(JSON.stringify(await json(w, ['spec', 'label', '--n', '6'])), JSON.stringify(served), 'the same sample twice');
+  const rec = (id: string, extra: string[] = []): Promise<string> => text(w, ['spec', 'label', id, '--as', 'covered', '--by', 'ana', ...extra]);
+  const first = served.items[0].id as string;
+  assert.match(await rec(first, ['--frozen', served.items[0].frozen]), /recorded 1 label by ana/);
+  assert.match(fs.readFileSync(path.join(w.dir, 'spec', 'audit.jsonl'), 'utf8'), /"label":"covered","by":"ana"/);
+  assert.ok(!(await json(w, ['spec', 'label', '--n', '12', '--by', 'ana'])).items.some((i: Record<string, string>) => i.id === first), 'a labelled statement is not served again to the same reader');
+  for (const argv of [[first], [first, '--as', 'maybe'], ['R-nope', '--as', 'covered'], [first, '--as', 'covered', '--frozen', 'deadbeefdead'], ['--n', '0']]) assert.equal((await w.run(['spec', 'label', ...argv])).code, 2, argv.join(' '));
+  for (const i of served.items.slice(1)) await rec(i.id);
+  for (const i of (await json(w, ['spec', 'label', '--n', '12', '--by', 'ana'])).items) await rec(i.id);
+  const r = await text(w, ['spec', 'audit', 'report']);
+  assert.match(r, /^NOT PUBLISHABLE: 12 labels of 30, lower bound 7\d\.\d%$/m);
+  assert.match(r, /^publish rule: not met/m);
+  assert.match(await text(w, ['status', '--spec']), /^headline: % with evidence \(unaudited\)/m);
+  assert.equal((await json(w, ['spec', 'audit', 'report'])).publish, false);
+});
+
+test('a second document of another style ingests next to the first and passes the same gate: labels below the rule block, the rule met publishes', async () => {
+  const w = await specWorld({ profiles: [FLAT_PROFILE, CLAUSES_PROFILE], tickets: fixTickets('flat-es.work-items.jsonl'), docs: ['flat-es.md', 'clauses-en.md'], extraConfig: { audit: { min_labels: 9, threshold: 0.5 } } });
+  assert.match(await text(w, ['spec', 'ingest']), /clauses/);
+  const ours = reqs(w).filter((n) => n.gone !== true && n.strength === 'mandatory' && /^\d\.\d The system shall/.test(String(n.text))).map((n) => String(n.id)).sort();
+  assert.equal(ours.length, 9);
+  for (const [i, id] of ours.entries()) await text(w, ['spec', 'accept', id, `FL-${(i % 3) + 1}`, '--by', 'judge']);
+  assert.match(await text(w, ['status', '--spec']), /^headline: % with evidence \(unaudited\)/m);
+  for (const id of ours.slice(0, 8)) await text(w, ['spec', 'label', id, '--as', 'covered', '--by', 'ana']);
+  assert.match(await text(w, ['spec', 'audit', 'report']), /^NOT PUBLISHABLE: 8 labels of 9, lower bound \d+\.\d%$/m);
+  assert.match(await text(w, ['status', '--spec']), /^headline: % with evidence \(unaudited\)/m);
+  await text(w, ['spec', 'label', ours[8] as string, '--as', 'covered', '--by', 'ana']);
+  const done = await text(w, ['spec', 'audit', 'report']);
+  assert.doesNotMatch(done, /NOT PUBLISHABLE/);
+  assert.match(done, /^publish rule: met/m);
+  assert.match(await text(w, ['status', '--spec']), /^headline: % covered/m);
 });
