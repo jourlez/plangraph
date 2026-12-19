@@ -35,6 +35,7 @@ export const WINDOWS_SMOKE: readonly string[] = Object.freeze([
   'test/consent-token.test.ts', 'test/consent-hook.test.ts', 'test/jira.test.ts', 'test/trust-kills-jira-credentials.test.ts', 'test/trust-kills-jsonl.test.ts',
   'test/mutation-kills-fsafe.test.ts', 'test/state-paths.test.ts', 'test/launchers.test.ts', 'test/githooks-install.test.ts', 'test/install-path.test.ts',
   'test/trust-boundary.test.ts', 'test/key-resolution.test.ts', 'test/security-sec2.test.ts', 'test/index-incremental.test.ts', 'test/surface-commands.test.ts',
+  'test/plan-dir.test.ts',
 ]);
 export const TIMING = /^test\/[^/]+-timing\.test\.(mjs|ts)$/;
 export type GroupName = 'coverage' | 'nocoverage' | 'portable' | 'windows' | 'windows-smoke' | 'timing' | 'nontiming' | 'slow';

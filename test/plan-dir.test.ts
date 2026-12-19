@@ -9,6 +9,8 @@ import { adoptPlanDir, writePlanDir, normalizeGolden, TEXT_ONLY } from './helper
 import { genPlan } from './fixtures/gen.ts';
 import { readStoreAt } from '../lib/planstore.ts';
 import { TOOL_VERSION } from '../lib/version.ts';
+import { spawnSync } from 'node:child_process';
+import { resolveBrainDir } from '../lib/fsafe.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-plandir-'));
 const HERE = import.meta.dirname;
@@ -55,4 +57,24 @@ test('every test that authors the old layout goes through the plan-dir helpers o
   }
   assert.deepEqual(bad, []);
   for (const f of TEXT_ONLY) assert.ok(fs.existsSync(path.join(HERE, f)), `${f} listed but missing`);
+});
+
+// A glob character in --dir is refused at once on every platform (src/context.ts brainDir, lib/fsafe.ts resolveBrainDir): exit 4, a fixed message,
+// no wait for input and no retry. This test is on the Windows smoke list so the single Windows run reports a stall if one exists there; the timeout
+// is only the stall detector (a generous one: a slow runner is not a stall), never an assertion about seconds.
+test('--dir with a glob character is answered, not stalled, with the refusal exit and a fixed message', () => {
+  const root = fs.realpathSync.native(tmp());
+  spawnSync('git', ['init', '-q'], { cwd: root });
+  const data = path.join(root, '.data');
+  for (const bad of ['a*b', 'a?b', 'a[b]']) {
+    for (const argv of [['setup', 'init'], ['status'], ['maintain', 'build']]) {
+      const r = spawnSync(process.execPath, [path.join(HERE, '..', 'bin', 'plangraph'), ...argv, '--dir', bad], { cwd: root, encoding: 'utf8', input: '', timeout: 30000, env: { ...process.env, PLANGRAPH_DIR: '', CLAUDE_PLUGIN_DATA: data } });
+      assert.equal(r.error, undefined, `${argv.join(' ')} --dir ${bad}: stalled or failed to run (${String(r.error)})`);
+      assert.equal(r.status, 4, `${argv.join(' ')} --dir ${bad}: ${r.stderr}`);
+      assert.match(r.stderr, /^error: graph directory name has a character that is not allowed/m);
+      assert.ok(!r.stderr.includes(bad), 'the refusal does not echo the name');
+    }
+  }
+  assert.throws(() => resolveBrainDir(root, 'a*b'), { code: 'BAD_DIR_NAME' });
+  assert.equal(resolveBrainDir(root, 'plan/x-1.y').endsWith('x-1.y'), true, 'a plain nested name stays legal');
 });
