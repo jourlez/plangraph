@@ -136,6 +136,8 @@ async function ticket(ctx: Ctx, args: Args<{ depth?: number; jira?: string; verb
   sections.push(['chain', await section(ctx, impl('chain'), [key], {}, cycle)]);
   sections.push(['context', await section(ctx, impl('context'), [key], {}, cycle)]); // the digest is bounded on purpose; -v would repeat the findings the ticket section already prints
   for (const [t, p] of sections) if (t !== 'ticket' || !long) p.lines = clip(p.lines, long && t !== 'ticket' ? 40 : CLIP);
+  const proofs = (await import('../../lib/proof.ts')).proofLines((await import('../../lib/proof.ts')).readProofs((await import('../../lib/planstore.ts')).openStore(ctx)), key); // a ticket with no proof: the answer is unchanged
+  if (proofs.length) sections.push(['proof', { lines: clip(proofs, long ? 40 : 6), data: proofs, code: 0 }]);
   if (hist !== null) sections.push(['history', { lines: clip(hist.lines, long ? 60 : 12), data: hist.data, code: 0 }]);
   show(ctx, sections, { found: true, ...(by === null ? {} : { tracked: { key: oneLine(asked, 120), by: oneLine(by, 120) } }), ...(cycle.msg === null ? {} : { cycle: cycle.msg }) });
   return cycle.msg === null ? 0 : 1; // `ready` exits 1 for a ticket that cannot start; here that is an answer inside the section, not a failure

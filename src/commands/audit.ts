@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readCapped } from '../../lib/jsonl.ts';
 import { openStore } from '../../lib/planstore.ts';
+import { writeProofs } from '../../lib/proof.ts';
 import { readEvents } from '../../lib/store2/batches.ts';
 import { closedStatuses } from '../../lib/frozen.ts';
 import { effectiveStatuses, trackerStatuses } from './done-source.ts';
@@ -150,12 +151,13 @@ export function syncStatusFromFlow(ctx: Ctx): number {
   for (const e of readEvents(ctx.dir)) last.set(e.task, e.to); // sorted by (at, seq): the last write per task is its newest event
   const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, closed = closedStatuses(ctx.config());
   let changed = 0;
+  const done: string[] = [];
   const next = tickets.map((t) => {
     const key = String(t.key), cur = typeof t.jira_status === 'string' ? t.jira_status : '';
     if (last.get(key) !== 'done' || closed.has(cur) || !NOT_STARTED.has(cur.trim().toLowerCase())) return t;
-    changed++; return { ...t, jira_status: 'Done' };
+    changed++; done.push(key); return { ...t, jira_status: 'Done' };
   });
-  if (changed) store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
+  if (changed) { store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true }); const at = new Date().toISOString(); writeProofs(store, done.map((k) => ({ task: k, kind: 'flow_done' as const, at, reason: 'a flow done with evidence was recorded' }))); }
   return changed;
 }
 function fromFlow(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean; 'from-flow'?: boolean }>): number {
@@ -181,6 +183,8 @@ function reopen(ctx: Ctx, args: Args<{ reason?: string; undo?: boolean }>): numb
     return { ...t, jira_status: 'To Do', reopened: `${reason} (${new Date().toISOString().slice(0, 10)})` };
   });
   store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
+  const at = new Date().toISOString();
+  writeProofs(store, keys.map((k) => ({ task: k, kind: args.values.undo ? 'reopen_undone' as const : 'reopened' as const, at, reason: args.values.undo ? 'reopening removed' : reason })));
   ctx.io.out(`${args.values.undo ? 'reopening removed from' : 'reopened'} ${keys.length} ticket(s); run \`plangraph maintain build\``);
   return 0;
 }
