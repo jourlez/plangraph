@@ -30,7 +30,7 @@ Independent work runs in parallel in separate worktrees; the shared files (the c
 
 - One worker, in order: Tasks 1, 2, 3 (proof records), 4 (status; the early rehearsal), 5, 6, 7 (Task 7 edits Task 6's file).
 - Starting after Task 4, in parallel: Task 8; Tasks 9 and 10 (both touch files Task 4 rewrites); Tasks 11 and 12; Tasks 15 and 16; Tasks 13 and 14 as one worker, after Tasks 2 and 3.
-- Task 17 (engine) runs beside the parallel group; Task 18 after Tasks 3, 4 and 17; Task 19 last.
+- Task 17 (engine) and Task 20 (trace) run beside the parallel group; Task 18 after Tasks 3, 4 and 17; Task 19 last.
 - Each worktree links the main checkout's dev dependencies so typecheck and biome run there, and a worker never regenerates goldens or runs the full suite.
 
 ## Review Focus
@@ -359,6 +359,24 @@ Points: 8
 - [ ] **Step 5:** Commit.
 
 Points: 13
+
+### Task 20: Trace from code to tickets and back
+
+**Files:**
+- Modify: `lib/history/query-views.ts`, `src/commands/history-query.ts`, the `impact` option table in `src/commands/surface.ts`
+- Test: extend the history tests
+
+**Interfaces:**
+- Consumes: the history tier's commit records (`work_items`, `paths`) and their `references` edges with a confidence class; no index change.
+- Produces: `ticket KEY` gains a `files:` line (distinct paths and the most touched, from the commits linked to the ticket); `impact --file PATH` lists the tickets whose commits changed the path, with commit counts, newest date, authors and the link's confidence, plus the plan tasks that list the path. Query-time only: nothing is stored and no other command gets slower.
+
+- [ ] **Step 1:** Tests on a fixture with commits that carry paths and work items: the ticket line, a ticket with commits but no recorded paths, `impact --file` with two tickets, an untouched path, both ID and `--file` refused.
+- [ ] **Step 2:** Run them and see them fail.
+- [ ] **Step 3:** Implement the two views over the history index.
+- [ ] **Step 4:** Run the history tests.
+- [ ] **Step 5:** Commit.
+
+Points: 5
 
 ### Task 19: Release gate, run once
 
