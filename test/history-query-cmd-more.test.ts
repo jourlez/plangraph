@@ -77,7 +77,7 @@ test('trace: a ticket with no edge is found with none of anything; a chain cut b
   const cut = await run(dir, 'trace', 'jira:C-1', '--type', 'relates', '--depth', '1');
   assert.equal(cut.out[0], 'jira:C-1: 1 nodes, 1 edges (1 deterministic) [clipped]');
   const full = await run(dir, 'trace', 'jira:C-1', '--type', 'relates', '--direction', 'out');
-  assert.deepEqual(full.out.slice(1), ['  -> relates jira:C-2 [deterministic]', `    -> relates jira:C-3 [declared] [gone ${GONE_SHOWN}]`]);
+  assert.deepEqual(full.out.slice(1), ['  -> relates jira:C-2 [deterministic]', `    -> relates jira:C-3 (from jira:C-2) [declared] [gone ${GONE_SHOWN}]`]);
   assert.match(full.out[0] as string, /^jira:C-1: 2 nodes, 2 edges \(1 deterministic, 1 declared\)$/);
 });
 

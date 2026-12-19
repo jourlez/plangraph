@@ -32,21 +32,54 @@ async function find(ctx: Ctx, args: Args<{ kind?: string[]; limit?: number }>): 
   return 0;
 }
 
+/** The history work_item id an owner-typed key stands for, or null: a plan key goes through its tracked_by xref to the tracker key, a bare tracker key is the `key` of a history work_item (lowest id first, as `ticket` finds it). Query-time, no writes. */
+async function historyIdOf(ctx: Ctx, raw: string): Promise<string | null> {
+  const d = ctx.db(), { tableOf } = await import('../../lib/history/query-core.ts');
+  const find = (k: string): string | null => (d.get(`SELECT id FROM ${tableOf('work_item')} WHERE "key" = ? ORDER BY id LIMIT 1`, k) as { id?: unknown } | undefined)?.id as string | null ?? null;
+  const planned = d.get('SELECT 1 AS x FROM ticket WHERE key = ?', raw) !== undefined;
+  const keys = planned ? (d.all("SELECT xid FROM xref WHERE type = 'ticket' AND id = ? ORDER BY sys, xid LIMIT 5", raw) as Array<{ xid: unknown }>).map((r) => String(r.xid)) : [raw, raw.toUpperCase()];
+  for (const k of keys) { const id = find(k); if (id !== null) return id; }
+  return null;
+}
+/** Runs a history query on the id as typed; when nothing is found, on the history id the key resolves to, saying so with one line. */
+async function resolved<T extends { found: boolean }>(ctx: Ctx, id: string, run: (id: string) => T): Promise<{ r: T; id: string; from: string | null }> {
+  const first = await wrap(() => run(id));
+  if (first.found) return { r: first, id, from: null };
+  const h = await historyIdOf(ctx, id);
+  if (h === null || h === id) return { r: first, id, from: null };
+  const r = await wrap(() => run(h));
+  if (!r.found) return { r: first, id, from: null };
+  ctx.io.out(`resolved ${s(id, 100)} -> ${s(h, 100)}`);
+  return { r, id: h, from: id };
+}
+
 const cleanRoot = <T extends { root: string; nodes: Array<{ id: string }> }>(r: T): T => ({ ...r, root: s(r.root, 200), nodes: r.nodes.map((n) => ({ ...n, id: s(n.id, 200) })) });
 
 async function trace(ctx: Ctx, args: Args<{ depth?: number; type?: string[]; direction?: string }>): Promise<number> {
   const id = args.positionals[0] as string, dir = args.values.direction ?? 'both', depth = num(args.values.depth, 'depth', 1, 8);
   if (!['in', 'out', 'both'].includes(dir)) throw usage('--direction is in, out or both');
   const { trace: run } = await import('../../lib/history/query-trace.ts'), db = ctx.db();
-  const r = await wrap(() => run(db, id, { ...(depth === undefined ? {} : { depth }), direction: dir as 'in' | 'out' | 'both', ...(args.values.type?.length ? { types: args.values.type } : {}) }));
+  const { r, from } = await resolved(ctx, id, (x) => run(db, x, { ...(depth === undefined ? {} : { depth }), direction: dir as 'in' | 'out' | 'both', ...(args.values.type?.length ? { types: args.values.type } : {}) }));
   if (!r.found) { ctx.io.out(`nothing found for ${s(id, 80)}`); ctx.io.data?.(cleanRoot(r), { next: [] }); return 1; }
   ctx.io.out(`${s(r.root)}: ${r.nodes.length - 1} nodes, ${r.edges.length} edges (${Object.entries(r.byConfidence).map(([k, n]) => `${n} ${k}`).join(', ') || 'none'})${r.truncated ? ' [clipped]' : ''}`);
-  for (const e of r.edges) ctx.io.out(`${'  '.repeat(e.depth)}${e.followed === 'out' ? '->' : '<-'} ${e.type} ${s(e.followed === 'out' ? e.to : e.from)} [${e.confidence}]${tag(e.gone)}`);
-  ctx.io.data?.(cleanRoot(r), { next: [] });
+  // each edge row is distinct (its id is type|from|to), but a line names one end only: name the node it was followed from too (past the first hop, where it is the root), or edges that share one end read as repeats
+  for (const e of r.edges) ctx.io.out(`${'  '.repeat(e.depth)}${e.followed === 'out' ? '->' : '<-'} ${e.type} ${s(e.followed === 'out' ? e.to : e.from)}${e.depth > 1 ? ` (${e.followed === 'out' ? 'from' : 'to'} ${s(e.followed === 'out' ? e.from : e.to)})` : ''} [${e.confidence}]${tag(e.gone)}`);
+  ctx.io.data?.({ ...cleanRoot(r), ...(from === null ? {} : { resolved: { from: s(from, 200), to: s(r.root, 200) } }) }, { next: [] });
   return 0;
 }
 
 /** `impact --file PATH`: the tickets whose commits changed that path, and the plan tasks that list it. */
+/** The plan side of a tracker key: the plan ticket that tracks it, its owner and status as `ticket` shows them, and the requirements it satisfies; '' when no plan ticket tracks it. */
+async function planContext(ctx: Ctx, key: string): Promise<string> {
+  const d = ctx.db(), x = d.get("SELECT x.id FROM xref x JOIN ticket t ON t.key = x.id WHERE x.type = 'ticket' AND x.xid = ? ORDER BY x.id LIMIT 1", key) as { id?: unknown } | undefined;
+  if (x === undefined) return '';
+  const pk = String(x.id), t = d.get('SELECT jira_status, impl_status FROM ticket WHERE key = ?', pk) as { jira_status?: unknown; impl_status?: unknown } | undefined;
+  const place = (await import('./queries.ts')).placeOf(d, pk) as { owner?: unknown; sprint?: unknown } | undefined, fm = (await import('./flow-util.ts')).flowMarks(ctx, [pk]).get(pk);
+  const status = fm ? (fm.state === 'done' ? 'done (flow)' : fm.state) : t?.impl_status || t?.jira_status || '';
+  const reqs = (d.all("SELECT \"to\" AS r FROM link WHERE from_type = 'ticket' AND \"from\" = ? AND rel = 'satisfies' AND to_type = 'requirement' ORDER BY \"to\" LIMIT 4", pk) as Array<{ r: unknown }>).map((r) => ident(r.r, 40));
+  return ` | plan ${ident(pk, 60)}${place && place.owner ? ` owner ${ident(place.owner, 40)}` : ''}${status ? ` ${ident(status, 30)}` : ''}${reqs.length ? ` satisfies ${reqs.join(', ')}` : ''}`;
+}
+
 async function impactFile(ctx: Ctx, file: string, long: boolean): Promise<number> {
   const { fileTickets } = await import('../../lib/history/query-files.ts'), db = ctx.db(), r = await wrap(() => fileTickets(db, file, { limit: long ? 100 : 20 }));
   const tasks = (db.all(`SELECT r."key" AS k FROM ref r, json_each(r."files") j WHERE j."key" = ? ORDER BY r."key" LIMIT ?`, file, long ? 101 : 21) as Array<{ k: string }>).map((x) => x.k);
@@ -56,11 +89,13 @@ async function impactFile(ctx: Ctx, file: string, long: boolean): Promise<number
     const row = db.get(`SELECT display_name AS n FROM ${(await import('../../lib/history/query-core.ts')).tableOf('person')} WHERE id = ?`, a.author) as { n?: unknown } | undefined;
     names.set(a.author, typeof row?.n === 'string' && row.n ? row.n : git[a.author] ?? a.author);
   }
-  const data = { path: s(file, 300), commits: r.commits, total: r.total, truncated: r.truncated, tickets: r.tickets.map((t) => ({ ...t, key: s(t.key, 60), authors: t.authors.map((a) => ({ ...a, author: s(names.get(a.author), 60) })) })), planTasks: shown.map((k) => s(k, 60)), planTasksTruncated: tasks.length > cap };
+  const plans = new Map<string, string>();
+  for (const t of r.tickets) plans.set(t.key, await planContext(ctx, t.key));
+  const data = { path: s(file, 300), commits: r.commits, total: r.total, truncated: r.truncated, tickets: r.tickets.map((t) => ({ ...t, key: s(t.key, 60), plan: (plans.get(t.key) ?? '').replace(/^ \| /, ''), authors: t.authors.map((a) => ({ ...a, author: s(names.get(a.author), 60) })) })), planTasks: shown.map((k) => s(k, 60)), planTasksTruncated: tasks.length > cap };
   if (r.commits === 0) ctx.io.out(`no commit changed ${s(file, 200)}: paths may not be recorded (re-run ingest source git)`);
   else {
     ctx.io.out(`${s(file, 200)}: ${r.total} tickets from ${r.commits} commits${r.truncated ? ' [clipped]' : ''}`);
-    for (const t of r.tickets) ctx.io.out(`${ident(t.key, 60)} ${t.commits} commit${t.commits === 1 ? '' : 's'} newest ${s(t.newest, 40).slice(0, 10)}${t.confidence ? ` [${t.confidence}]` : ''}${t.authors.length ? ` by ${t.authors.map((a) => `${ident(names.get(a.author), 40)} ${a.commits}`).join(', ')}` : ''}`);
+    for (const t of r.tickets) ctx.io.out(`${ident(t.key, 60)} ${t.commits} commit${t.commits === 1 ? '' : 's'} newest ${s(t.newest, 40).slice(0, 10)}${t.confidence ? ` [${t.confidence}]` : ''}${t.authors.length ? ` by ${t.authors.map((a) => `${ident(names.get(a.author), 40)} ${a.commits}`).join(', ')}` : ''}${plans.get(t.key) ?? ''}`);
     if (r.total === 0) ctx.io.out('no ticket is linked to those commits');
   }
   for (const k of shown) ctx.io.out(`plan task ${ident(k, 60)} lists it`);
@@ -81,11 +116,11 @@ async function impact(ctx: Ctx, args: Args<{ depth?: number; side?: string; file
   const id = args.positionals[0] as string, side = args.values.side ?? 'both', depth = num(args.values.depth, 'depth', 1, 8);
   if (!['up', 'down', 'both'].includes(side)) throw usage('--side is up, down or both');
   const { impact: run } = await import('../../lib/history/query-impact.ts'), db = ctx.db();
-  const r = await wrap(() => run(db, id, { ...(depth === undefined ? {} : { depth }), side: side === 'up' ? 'upstream' : side === 'down' ? 'downstream' : 'both' }));
+  const { r, from } = await resolved(ctx, id, (x) => run(db, x, { ...(depth === undefined ? {} : { depth }), side: side === 'up' ? 'upstream' : side === 'down' ? 'downstream' : 'both' }));
   if (!r.found) { ctx.io.out(`nothing found for ${s(id, 80)}`); ctx.io.data?.(cleanRoot(r), { next: [] }); return 1; }
   ctx.io.out(`${s(r.root)}: ${r.nodes.length} nodes${r.truncated ? ' [clipped]' : ''}`);
   for (const n of r.nodes) ctx.io.out(`${n.side === 'downstream' ? 'down' : 'up  '} ${n.depth} ${n.kind ?? '?'} ${s(n.id)}${n.label ? ` ${s(n.label, 60)}` : ''} [${n.confidence}]${tag(n.gone)}`);
-  ctx.io.data?.(cleanRoot(r), { next: [] });
+  ctx.io.data?.({ ...cleanRoot(r), ...(from === null ? {} : { resolved: { from: s(from, 200), to: s(r.root, 200) } }) }, { next: [] });
   return 0;
 }
 

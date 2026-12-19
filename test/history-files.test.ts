@@ -34,6 +34,11 @@ before(() => {
   writeFormat(dir, { format_version: FORMAT_VERSION, min_reader: FORMAT_VERSION, storage: 'entity' });
   for (const [kind, rows] of ROWS) writeHistoryRows(dir, kind, rows as never, { seen: SEEN });
   writePlanFile(dir, 'refs.jsonl', `${JSON.stringify({ key: 'T-9', plans: [], files: { 'src/a.ts': 'x' }, fp_files: '', jira_updated: '', audited_at: '' })}\n`);
+  const jl = (rows: R[]): string => `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`;
+  writePlanFile(dir, 'tickets.jsonl', jl([{ key: 'sp:acme/1', sp: 3, jira_status: 'In Progress', impl_status: 'todo', summary: 'Plan task' }]));
+  writePlanFile(dir, 'schedule.jsonl', jl([{ version: 'current', key: 'sp:acme/1', owner: 'Ana', sprint: 2 }]));
+  writePlanFile(dir, 'xrefs.jsonl', jl([{ type: 'ticket', id: 'sp:acme/1', sys: 'jira:acme', xid: 'ACME-1' }]));
+  writePlanFile(dir, 'links.jsonl', jl([{ from: 'sp:acme/1', from_type: 'ticket', rel: 'satisfies', to: 'R-7', to_type: 'requirement' }]));
   buildIndex({ dir });
 });
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -59,7 +64,7 @@ test('impact --file: tickets by commits then key, authors by name, confidence, p
   const r = await run('impact', '--file', 'src/a.ts');
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.equal(r.out[0], 'src/a.ts: 2 tickets from 3 commits');
-  assert.equal(r.out[1], 'ACME-1 2 commits newest 2026-02-02 [inferred] by Ana 2');
+  assert.match(r.out[1] as string, /^ACME-1 2 commits newest 2026-02-02 \[inferred\] by Ana 2( \| plan .*)?$/);
   assert.equal(r.out[2], 'ACME-2 1 commit newest 2026-02-03 [declared] by Bo 1');
   assert.ok(r.out.includes('plan task T-9 lists it'));
   const j = await run('impact', '--file', 'src/a.ts', '--json');
@@ -78,4 +83,29 @@ test('impact --file: a path nobody touched is one honest line; ID and --file tog
 test('impact --file: output stays bounded', async () => {
   const r = await run('impact', '--file', 'src/a.ts', '-v');
   assert.ok(r.out.length <= 10, r.out.join('\n'));
+});
+
+test('impact --file: each ticket carries its plan task, owner, status and requirement', async () => {
+  const r = await run('impact', '--file', 'src/a.ts');
+  assert.match(r.out[1] as string, /^ACME-1 .* \| plan sp:acme\/1 owner Ana todo satisfies R-7$/, r.out.join('\n'));
+  assert.ok(!(r.out[2] as string).includes('| plan'));
+});
+
+test('trace and impact resolve a plan key or a bare tracker key to the history id and say so', async () => {
+  for (const cmd of ['trace', 'impact']) {
+    for (const id of ['sp:acme/1', 'ACME-1']) {
+      const r = await run(cmd, id);
+      assert.equal(r.code, 0, `${cmd} ${id}: ${r.out.join('\n')}`);
+      assert.equal(r.out[0], `resolved ${id} -> jira:ACME-1`);
+    }
+    assert.equal((await run(cmd, 'jira:ACME-1')).out.some((l) => l.startsWith('resolved')), false);
+    assert.equal((await run(cmd, 'NOPE-404')).code, 1);
+  }
+});
+
+test('trace prints the node an edge was followed from, so edges that share one end are not identical lines', async () => {
+  const r = await run('trace', 'jira:ACME-1', '--depth', '2');
+  const edge = r.out.filter((l) => /^\s*(<-|->) /.test(l));
+  assert.ok(edge.length > 1 && new Set(edge).size === edge.length, r.out.join('\n'));
+  assert.ok(edge.filter((l) => l.startsWith('    ')).every((l) => /\((from|to) \S+\)/.test(l)));
 });
