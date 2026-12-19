@@ -296,17 +296,35 @@ export function simulatePlan(model: Model, records: readonly HistoryRecord[], op
   const planned = Math.max(0, ...g.keys.map((k) => (model.sched.get(k) as Slot).sprint)), start = opts.start ?? (recs.length ? (recs[recs.length - 1] as DoneRecord).sprint + 1 : 1); // plan-graph keys come from model.sched; recs.length is tested
   const ratio = recs.map((r) => (mode === 'ticket' ? Math.max(0.1, 1 - r.added / r.planned) : Math.max(0.1, Math.max(0, r.done - r.added) / r.planned)));
   const ends = new Array<number>(runs);
+  // everything a run reads about a ticket that does not change between runs, resolved once: its position in g.order, owner, planned sprint, size, cap, producers
+  const n = g.order.length, pos = new Map<string, number>(g.order.map((k, i) => [k, i] as const));
+  const ownerOf = new Array<unknown>(n), ownerId = new Array<number>(n), sprintOf = new Array<number>(n), spOf = new Array<number>(n), capAt = new Array<number>(n), muAt = new Array<number>(n), prodAt = new Array<number[]>(n), prodSame = new Array<boolean[]>(n);
+  const ids = new Map<string, number>(), caps = new Map<string, number>();
+  g.order.forEach((k, i) => {
+    const slot = model.sched.get(k) as Slot, o = slot.owner, name = String(o);
+    let id = ids.get(name); if (id === undefined) { id = ids.size; ids.set(name, id); caps.set(name, capOf(cfg, o)); }
+    ownerOf[i] = o; ownerId[i] = id; sprintOf[i] = Math.max(slot.sprint, start); spOf[i] = g.sp.get(k) as number; capAt[i] = caps.get(name) as number;
+    muAt[i] = mode === 'ticket' ? par.mu[sizeClass(spOf[i] as number)] as number : 0;
+    const ps = g.prod.get(k) as string[]; prodAt[i] = ps.map((p) => pos.get(p) as number); prodSame[i] = ps.map((p) => String((model.sched.get(p) as Slot).owner) === name); // producers come first in g.order
+  });
+  const at = new Float64Array(n), used: Array<Map<number, number>> = [];
   for (let r = 0; r < runs; r++) {
-    const next = makeSeq(recs.length, L, rnd), ms: number[] = [], fac = makeFactors(par, rnd), used = new Map<string, number>(), at = new Map<string, number>(); let last = 0, dead = false;
-    const m = (s: number) => { const j = s - start; while (ms.length <= j) ms.push(ratio[next()] as number); return ms[j] as number; }; // unchecked: with no history next() is NaN and m returns undefined, so sizes are NaN (pre-existing); forecast passes >= 5 records. s >= start, so 0 <= j < ms.length
-    for (const k of g.order) {
-      const o = (model.sched.get(k) as Slot).owner; let s = Math.max((model.sched.get(k) as Slot).sprint, start); // keys come from model.sched
-      for (const p of g.prod.get(k) as string[]) { const q = at.get(p) as number; s = Math.max(s, (model.sched.get(p) as Slot).owner === o ? q : q + hd); } // producers come first in g.order
-      const e = mode === 'ticket' ? par.se * normal(rnd) : 0, mu = mode === 'ticket' ? par.mu[sizeClass(g.sp.get(k) as number)] as number : 0, cap = capOf(cfg, o); // every key has an sp; mu has S, M and L
-      const size = (sp: number) => (mode === 'ticket' ? (g.sp.get(k) as number) * Math.exp(mu + fac.person(o) + fac.sprint(sp) + e) : g.sp.get(k) as number) / m(sp); // every key has an sp
-      while (s < start + H) { const u = used.get(o + '|' + s) || 0, z = size(s); if (u === 0 || u + z <= cap) { used.set(o + '|' + s, u + z); break; } s++; }
+    const next = makeSeq(recs.length, L, rnd), ms: number[] = [], fac = makeFactors(par, rnd); let last = 0, dead = false;
+    used.length = 0; for (let i = 0; i < ids.size; i++) used.push(new Map());
+    for (let i = 0; i < n; i++) {
+      const o = ownerOf[i], uo = used[ownerId[i] as number] as Map<number, number>, cap = capAt[i] as number, sp = spOf[i] as number, ps = prodAt[i] as number[], same = prodSame[i] as boolean[];
+      let s = sprintOf[i] as number;
+      for (let j = 0; j < ps.length; j++) { const q = at[ps[j] as number] as number; s = Math.max(s, same[j] ? q : q + hd); }
+      const e = mode === 'ticket' ? par.se * normal(rnd) : 0, mu = muAt[i] as number;
+      while (s < start + H) {
+        const u = uo.get(s) || 0, jx = s - start, top = mode === 'ticket' ? sp * Math.exp(mu + fac.person(o) + fac.sprint(s) + e) : sp; // the factors draw before the ratio does, as the draw order of a seed is part of the output
+        while (ms.length <= jx) ms.push(ratio[next()] as number); // m(s): unchecked, with no history next() is NaN and the sizes are NaN (pre-existing); forecast passes >= 5 records
+        const z = top / (ms[jx] as number);
+        if (u === 0 || u + z <= cap) { uo.set(s, u + z); break; }
+        s++;
+      }
       if (s >= start + H) { dead = true; break; }
-      at.set(k, s); if (s > last) last = s;
+      at[i] = s; if (s > last) last = s;
     }
     ends[r] = dead ? Infinity : last;
   }
