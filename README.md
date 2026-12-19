@@ -531,6 +531,7 @@ One more executable ships in `bin/`:
 ### Flags, dry runs and what each command writes
 
 `plangraph check --hygiene` lists plan gaps without changing anything: `UNSIZED` tasks (no size and no tracker points), `CLOSED_SPRINT_OPEN` (an open task in a closed sprint, with the `record repair` line to run) and `CAPACITY_MISSING` (an owner with planned work and no cap in `config.json`; the default is never used silently). `plangraph status` shows the counts.
+`plangraph check --pace` compares the delivered median of the finished sprints with the heaviest planned sprint still to come and warns when the plan asks more than 20 percent above it. The forecast, the session card line and the prompt hook say how many finished sprints an estimate rests on, print `unreliable: prior only` below 3, and name no finish sprint while the plan asks more than 1.5 times the delivered pace.
 
 Flags go after the command: `plangraph status --json`, `plangraph check --drift`, `plangraph forecast -v`. The global options are `--json`, `-v`, `--dir DIR` and `--if-present`.
 

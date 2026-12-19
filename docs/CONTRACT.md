@@ -286,6 +286,7 @@ Every name below is registered (`plangraph explain --json`) and covered by a tes
 | `forecast --by module` | ETA per module, project ETA is the slowest module | 0, 4 when every module is refused |
 | `check --drift --code` | the tracker's done count against merged code; in a shallow clone it prints one warning line that commit evidence is incomplete (and that pull request evidence is absent when `cache/github.jsonl` is missing) | 0, 1 on drift |
 | `check --hygiene` | read-only plan hygiene from the index: `UNSIZED` (a task, never an epic, with no size and no tracker points), `CLOSED_SPRINT_OPEN` (an open task in a closed sprint, with a `record repair` line; nothing is moved), `CAPACITY_MISSING` (an owner with planned work and no cap and no `caps.default` in `config.json`); not part of `--all`; `status` prints the counts when any is nonzero | 0, 1 when any code is reported |
+| `check --pace` | read-only: the delivered median of the finished sprints against the heaviest planned sprint still to come (ratio, sprints it rests on); warns above 20 percent more; with fewer than 3 finished sprints it says `unreliable: prior only`; not part of `--all` | 0, 1 when the plan asks more than 20 percent above the delivered pace |
 | `docs check --ci` | one line per region; an edited region does not fail | 0, 1 when a region is stale or missing |
 | `docs build --auto [--quiet]` | rebuild existing documents, never overwrite a hand edit; exclusive with `--force` | 0 |
 

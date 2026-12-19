@@ -3,9 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { writeAtomicSafe } from './fsafe.ts';
+import { PRIOR_ONLY_BELOW, PROMISE_RATIO } from './throughput.ts';
 import type { Ctx } from '../src/context.ts';
 
-export interface CardProgress { fp: string; at: string; pctPts: number | null; pctCount: number; finish: { p50: number | null; p85: number | null }; modules: number; behind: number | null; tickets?: number; finished?: number; mods?: Array<{ id: string; pct: number | null; pts: number; open: number }> }
+export interface CardProgress { fp: string; at: string; pctPts: number | null; pctCount: number; finish: { p50: number | null; p85: number | null }; modules: number; behind: number | null; pace?: { sprints: number; ratio: number | null }; tickets?: number; finished?: number; mods?: Array<{ id: string; pct: number | null; pts: number; open: number }> }
 
 const FILE = 'card-progress.json', MAX_BYTES = 4096, MIN_PERIODS = 3;
 const pctOk = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0 && x <= 100;
@@ -22,7 +23,13 @@ export function progressLine(p: CardProgress | null, indexFp: string): string | 
   const pct = Math.round((sized ? p.pctPts : p.pctCount) as number), done = pct >= 100;
   const head = sized ? `${pct}% pts done` : `${pct}% of tickets done`;
   let finish = '';
-  if (!done) finish = f.p50 === null ? ', finish unknown (needs 3 finished sprints)' : f.p85 === null || f.p85 === f.p50 ? `, finish S${f.p50}${f.p85 === null ? ' or later' : ''}` : `, finish S${f.p50}-S${f.p85}`;
+  const pace = p.pace, n = pace && countOk(pace.sprints) ? pace.sprints : null, ratio = pace && typeof pace.ratio === 'number' && Number.isFinite(pace.ratio) && pace.ratio >= 0 ? pace.ratio : null;
+  const rests = n === null ? '' : ` (from ${n} sprint${n === 1 ? '' : 's'})`;
+  if (!done) {
+    if (f.p50 === null) finish = `, finish unknown (needs 3 finished sprints)${n !== null && n < PRIOR_ONLY_BELOW ? `, unreliable: prior only${rests}` : ''}`;
+    else if (ratio !== null && ratio > PROMISE_RATIO) finish = `, finish not promised: plan asks ${Math.round(ratio * 10) / 10}x the delivered pace${rests}`;
+    else finish = `${f.p85 === null || f.p85 === f.p50 ? `, finish S${f.p50}${f.p85 === null ? ' or later' : ''}` : `, finish S${f.p50}-S${f.p85}`}${rests}`;
+  }
   const behind = p.modules > 0 && p.behind !== null ? `, ${p.behind} of ${p.modules} modules behind plan` : '';
   return `progress: ${head}${finish}${behind}`;
 }
@@ -69,7 +76,8 @@ export async function writeCardProgress(ctx: Ctx): Promise<void> {
   if (!p.total.tickets) return;
   const cur = currentSprint(sprintRowsOf(own), isoDay(ctx.now()), ctx.config()), withTickets = new Set(p.modules.map((m) => m.module));
   const behind = cur && got.problem === null ? behindModules(got.rows, cur.n).filter((m) => withTickets.has(m)).length : null;
-  const out: CardProgress = { fp: h.fingerprint, at: isoDay(ctx.now()), pctPts: p.total.pctPts, pctCount: p.total.pctCount, finish: await finishOf(own, p.total.openPts), modules: got.problem === null ? p.modules.length : 0, behind, tickets: p.total.tickets, finished: (await import('../src/commands/progress-view.ts')).projectPace(own).done.length };
+  const { projectPace, paceGap } = await import('../src/commands/progress-view.ts'), sprintsDone = projectPace(own).done.length, gap = paceGap(own, got.rows);
+  const out: CardProgress = { fp: h.fingerprint, at: isoDay(ctx.now()), pctPts: p.total.pctPts, pctCount: p.total.pctCount, finish: await finishOf(own, p.total.openPts), modules: got.problem === null ? p.modules.length : 0, behind, ...(sprintsDone > 0 ? { pace: { sprints: sprintsDone, ratio: gap?.ratio ?? null } } : {}), tickets: p.total.tickets, finished: (await import('../src/commands/progress-view.ts')).projectPace(own).done.length };
   if (got.problem === null && p.modules.length > 0 && p.modules.length <= 8) out.mods = p.modules.map((m) => ({ id: m.module, pct: m.pctPts ?? m.pctCount, pts: m.pts, open: m.open })); // a list is complete or absent: stored only when it fits the hook's cap of 8
   const dir = path.join(ctx.dir, 'cache');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });

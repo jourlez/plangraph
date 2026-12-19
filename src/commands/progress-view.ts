@@ -8,6 +8,7 @@ import { leafOf, progressByModule } from '../../lib/progress.ts';
 import { parseJsonl, presentDataFile, readCapped, readDataCapped } from '../../lib/jsonl.ts';
 import { readModules } from '../../lib/modules/store.ts';
 import { assessHistory, parseHistory } from '../../lib/forecast.ts';
+import { paceGapOf } from '../../lib/throughput.ts';
 import { moduleThroughput } from '../../lib/module-forecast.ts';
 import { trackerSprints } from '../../lib/sprint-history.ts';
 import { newestObs, newestPerTicket, sysName } from './tracker-obs.ts';
@@ -69,6 +70,32 @@ export function projectPace(ctx: Ctx): { done: number[]; lastDone: number | null
   try { for (const f of derivedSprints(ctx, undefined).facts) if (!bySprint.has(f.sprint)) bySprint.set(f.sprint, f.done); } catch { /* no cache, no plan data: no derived sprint */ }
   const sorted = [...bySprint].sort((a, b) => a[0] - b[0]);
   return { done: sorted.map((e) => e[1]), lastDone: sorted.length ? (sorted[sorted.length - 1] as [number, number])[0] : null };
+}
+
+/** The delivered median against the heaviest planned sprint still to come (open points per sprint after the last finished one); null when either side is missing. Built on projectPace and paceGapOf. */
+export function paceGap(ctx: Ctx, rows: readonly ProgressTicket[] = progressRows(ctx).rows): { delivered_median: number; planned_max: number; ratio: number; sprints: number } | null {
+  const pace = projectPace(ctx), planned = new Map<number, number>();
+  for (const r of rows) if (r.leaf && !r.done && typeof r.sprint === 'number' && r.sprint > (pace.lastDone ?? 0) && r.sp !== null) planned.set(r.sprint, (planned.get(r.sprint) ?? 0) + r.sp);
+  return paceGapOf(pace.done, planned);
+}
+
+/** `check --pace`: the delivered median against the heaviest planned sprint, with the 20 percent warning of the forecast. */
+export function paceView(ctx: Ctx): number {
+  const pace = projectPace(ctx), g = paceGap(ctx), out = ctx.io.out;
+  if (!pace.done.length) { out('no finished sprint is recorded: there is no delivered pace to compare the plan with (plangraph record history --write)'); ctx.io.data?.({ pace: null }, { next: [] }); return 0; }
+  if (g === null) { out(`no open points are planned after the last finished sprint, or the delivered median is zero (${pace.done.length} finished sprint${pace.done.length === 1 ? '' : 's'})`); ctx.io.data?.({ pace: null }, { next: [] }); return 0; }
+  const num = (x: number): string => String(Math.round(x * 10) / 10);
+  out(`planned up to ${num(g.planned_max)} per sprint (S${peak(ctx, pace.lastDone)}) against delivered median ${num(g.delivered_median)} over ${g.sprints} finished sprint${g.sprints === 1 ? '' : 's'}: ratio ${num(g.ratio)}`);
+  const warn = g.ratio > 1.2;
+  if (warn) out(`warning: the plan asks ${Math.round((g.ratio - 1) * 100)}% more per sprint than was delivered${g.sprints < 3 ? '; unreliable: prior only' : ''}`);
+  ctx.io.data?.({ pace: g }, { next: [] });
+  return warn ? 1 : 0;
+}
+function peak(ctx: Ctx, lastDone: number | null): number {
+  const by = new Map<number, number>();
+  for (const r of progressRows(ctx).rows) if (r.leaf && !r.done && typeof r.sprint === 'number' && r.sprint > (lastDone ?? 0) && r.sp !== null) by.set(r.sprint, (by.get(r.sprint) ?? 0) + r.sp);
+  let best = 0, at = 0; for (const [n, v] of [...by].sort((a, b) => a[0] - b[0])) if (v > best) { best = v; at = n; }
+  return at;
 }
 
 const pct = (x: number | null): string => (x === null ? 'n/a' : `${x}%`);

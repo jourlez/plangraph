@@ -67,8 +67,20 @@ export function throughputLines(o: { pace: Pace; remaining: number; seed: number
       : `note: ${pace.n} finished sprint${pace.n === 1 ? ' gives' : 's give'} a wide range from resampling with an assumed spread (log-sd ${jitter.toFixed(2)}), not a calibrated probability; plangraph record history --write adds finished sprints`);
   }
   if (o.load) out.push(...loadLines(o.load, pace.median, pace.range ? `the middle of --velocity ${num(pace.lo)},${num(pace.hi)}` : `${pace.n} finished sprint${pace.n === 1 ? '' : 's'}`, r.p50, pace.lastDone));
+  if (!pace.range && pace.n < PRIOR_ONLY_BELOW) out.push(`unreliable: prior only (${pace.n} finished sprint${pace.n === 1 ? '' : 's'}; the spread is an assumption, give a pace with --velocity LO,HI or record more history)`);
+  if (o.load && pace.median > 0) { const ratio = o.load.points / Math.max(1, o.load.last - o.load.first + 1) / pace.median; if (ratio > PROMISE_RATIO) out.push(`not a promise: the plan asks ${num(ratio)}x the delivered pace, so no sprint above is a finish date`); }
   return out;
 }
+
+/** The delivered median against the heaviest planned sprint; null when there is no finished sprint, no open plan, or a delivered median of zero. `planned` maps a sprint number to its open points. */
+export function paceGapOf(done: readonly number[], planned: ReadonlyMap<number, number>): { delivered_median: number; planned_max: number; ratio: number; sprints: number } | null {
+  const m = done.length ? median(done) : 0, max = Math.max(0, ...planned.values());
+  return m > 0 && max > 0 ? { delivered_median: m, planned_max: max, ratio: max / m, sprints: done.length } : null;
+}
+/** Above this ratio of planned to delivered no finish sprint is printed as an answer. */
+export const PROMISE_RATIO = 1.5;
+/** Fewer delivered sprints than this back no estimate of their own: it rests on the prior. */
+export const PRIOR_ONLY_BELOW = 3;
 
 /** `planned load P per sprint (Sa to Sb) against delivered median M (basis)` and, when P is more than 20% above M, the warning that says what the delivered pace implies. */
 export function loadLines(load: LoadFacts, delivered: number, basis: string, p50: number | null, lastDone: number | null): string[] {

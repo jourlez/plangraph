@@ -68,7 +68,7 @@ test('CLI: refresh --fast writes cache/card-progress.json, the card prints the l
   assertMode(file, 0o600);
   const { run } = await import('./helpers/cli-fixture.ts');
   const card = await run(w.root, ['maintain', 'card', '--if-present'], env);
-  assert.match(card.out.join('\n'), /^progress: \d+% pts done, finish S\d+(-S\d+)?(, \d+ of \d+ modules behind plan)?$/m);
+  assert.match(card.out.join('\n'), /^progress: \d+% pts done, finish S\d+(-S\d+)?( \(from \d+ sprints\))?(, \d+ of \d+ modules behind plan)?$/m);
   // the stored numbers are read without touching the tracker cache (the card itself still reads it for the done tier of Task 0: not asserted here)
   const jira = path.join(w.dir, 'cache', 'jira.jsonl');
   fs.chmodSync(jira, 0o000);
