@@ -24,6 +24,7 @@ import { runIngest } from '../../lib/sources/run.ts';
 import type { IngestResult } from '../../lib/sources/run.ts';
 import { watermarkStore } from '../../lib/sources/state.ts';
 import { buildIndex } from '../db.ts';
+import { syncStatusFromFlow, syncStatusFromTracker } from './audit.ts';
 import { LOCKED_INDEX_BACKOFF_MS } from '../../lib/platform-fs.ts';
 import { defaultSourceDeps } from '../source-deps.ts';
 import { PlangraphError } from '../errors.ts';
@@ -133,7 +134,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
     if (s?.kind === 'unavailable') throw new PlangraphError('ENV', `${src}: ${oneLine(s.reason, 300)}`, { hint: '`plangraph setup doctor`' });
   }
   say(ctx, result, Boolean(args.values.verbose));
-  if (!result.dryRun && (src === 'jira' || src === 'all') && result.failed === 0) { const w = writeDerivedHistory(ctx); if (w) ctx.io.out(`sprint history: ${w} (finished sprints for the forecast; a row you wrote is kept)`); if (writeScopeSnapshot(ctx)) ctx.io.out('scope snapshot: today\'s row written to runs/scope/ (the burn-up fills from the daily rows)'); }
+  if (!result.dryRun && (src === 'jira' || src === 'all') && result.failed === 0) { const w = writeDerivedHistory(ctx); if (w) ctx.io.out(`sprint history: ${w} (finished sprints for the forecast; a row you wrote is kept)`); if (writeScopeSnapshot(ctx)) ctx.io.out('scope snapshot: today\'s row written to runs/scope/ (the burn-up fills from the daily rows)'); refreshPlanStatus(ctx); }
   const refused = result.refusals.length + result.skipped.filter((s) => s.kind === 'refused').length, unusable = result.skipped.filter((s) => s.kind === 'unavailable').length;
   ctx.io.data?.({
     dry_run: result.dryRun, unchanged: result.unchanged, failed: result.failed + unusable, refused,
@@ -143,6 +144,17 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
     identity: result.identity, coverage: result.coverage,
   }, { next: result.dryRun ? [] : ['plangraph check', 'plangraph maintain build'] });
   return refused > 0 ? 4 : result.failed + unusable > 0 ? 1 : 0;
+}
+
+/** After a tracker read the plan's snapshot follows the tracker (a copy is refreshed from its source, never the other way round): the linked tickets' jira_status from the newest observation, a reopened ticket untouched,
+ *  then a recorded `flow done` closes a task the tracker still shows as not started. The text changes only where a status differs; the index is rebuilt when it did. */
+function refreshPlanStatus(ctx: Ctx): void {
+  let changed = 0;
+  try { changed = syncStatusFromTracker(ctx) + syncStatusFromFlow(ctx); } catch { return; } // a repository with no plan tickets has nothing to refresh
+  if (!changed) return;
+  ctx.release?.();
+  withLock(path.join(ctx.dir, '.txn', 'lock'), () => { buildIndex({ dir: ctx.dir }, { swapBackoff: LOCKED_INDEX_BACKOFF_MS }); }, { retries: 1500, waitMs: 20 });
+  ctx.io.out(`plan status refreshed from the tracker for ${changed} ticket(s): the plan's copy follows Jira, and a ticket marked reopened keeps its reason`);
 }
 
 export const commands: CommandMap = {

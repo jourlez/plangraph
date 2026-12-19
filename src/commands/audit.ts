@@ -124,14 +124,19 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
   return !report.stamped || report.tickets.length ? 1 : 0; // no stamp at all: the question cannot be answered, and an exit 0 would read as an all-clear
 }
 /** `record fingerprints --from-cache`: the tracker cache's status of each linked ticket goes into the fingerprint snapshot (a ticket's jira_status, the rows `record schedule tracker --status` writes), so a checkout without the cache agrees with the one that fetched. */
-function fromCache(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean }>): number {
-  if (args.positionals.length || args.values.reqs || args.values.jira !== undefined || args.values.ref !== undefined || args.values.full) throw usage('--from-cache takes no key and no other option');
+/** The tracker's newest status of each linked ticket goes into the plan's snapshot (a ticket's jira_status); a reopened ticket keeps the owner's word. Returns the number of tickets changed (the text is written). */
+export function syncStatusFromTracker(ctx: Ctx): number {
   needBrain(ctx);
   const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, tracker = trackerStatuses(ctx);
   let changed = 0;
-  const next = tickets.map((t) => { const s = tracker.get(String(t.key)); if (s === undefined || t.jira_status === s || typeof t.reopened === 'string') return t; // a reopened ticket keeps the owner's word until `record reopen --undo`
-     changed++; return { ...t, jira_status: oneLine(s, 80) }; });
+  const next = tickets.map((t) => { const s = tracker.get(String(t.key)); if (s === undefined || t.jira_status === s || typeof t.reopened === 'string') return t; changed++; return { ...t, jira_status: oneLine(s, 80) }; });
   if (changed) store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
+  return changed;
+}
+/** `record fingerprints --from-cache`: the tracker cache's status of each linked ticket goes into the fingerprint snapshot (a ticket's jira_status, the rows `record schedule tracker --status` writes), so a checkout without the cache agrees with the one that fetched. */
+function fromCache(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean }>): number {
+  if (args.positionals.length || args.values.reqs || args.values.jira !== undefined || args.values.ref !== undefined || args.values.full) throw usage('--from-cache takes no key and no other option');
+  const changed = syncStatusFromTracker(ctx);
   ctx.io.out(`fingerprint snapshot: jira_status set from the tracker cache for ${changed} ticket(s)${changed ? '; run `plangraph maintain build`' : ''}`);
   return 0;
 }
@@ -139,8 +144,7 @@ function fromCache(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-ca
 const NOT_STARTED = new Set(['', 'to do', 'todo', 'open', 'backlog', 'new']);
 /** `record fingerprints --from-flow`: a task whose newest flow event is `done` (recorded with evidence) and whose status is empty or not started gets jira_status Done in the snapshot, so status, forecast and the solver see it closed
  *  (a task no tracker knows can only be closed this way). A started or closed status is never overridden: the tracker keeps the word on those. */
-function fromFlow(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean; 'from-flow'?: boolean }>): number {
-  if (args.positionals.length || args.values.reqs || args.values.jira !== undefined || args.values.ref !== undefined || args.values.full || args.values['from-cache']) throw usage('--from-flow takes no key and no other option');
+export function syncStatusFromFlow(ctx: Ctx): number {
   needBrain(ctx);
   const last = new Map<string, string>();
   for (const e of readEvents(ctx.dir)) last.set(e.task, e.to); // sorted by (at, seq): the last write per task is its newest event
@@ -152,6 +156,11 @@ function fromFlow(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cac
     changed++; return { ...t, jira_status: 'Done' };
   });
   if (changed) store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
+  return changed;
+}
+function fromFlow(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean; 'from-flow'?: boolean }>): number {
+  if (args.positionals.length || args.values.reqs || args.values.jira !== undefined || args.values.ref !== undefined || args.values.full || args.values['from-cache']) throw usage('--from-flow takes no key and no other option');
+  const changed = syncStatusFromFlow(ctx);
   ctx.io.out(`jira_status Done set from a recorded flow done for ${changed} ticket(s)${changed ? '; run `plangraph maintain build`' : ''}`);
   return 0;
 }
