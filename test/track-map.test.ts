@@ -61,3 +61,19 @@ test('a long plan file name that plangraph shortened in the key still resolves b
   const r = planTrackMap({ entries: [['E:presupuesto-formulacion-simulacion-y-compromisos', 'PRJ-1'], ['T:presupuesto-formulacion-simulacion-y-compromisos#7', 'PRJ-2']], id: /^T:([a-z0-9-]+)#(\d+)$/, epic: /^E:([a-z0-9-]+)$/, tickets: t, xrefs: [], names });
   assert.deepEqual(r.add.map((a) => `${a.ticket} ${a.key}`), ['sp:2026-10-31-presupuesto-formulacion-sim-533a8c3e PRJ-1', 'sp:2026-10-31-presupuesto-formulacion-sim-533a8c3e/7 PRJ-2']);
 });
+
+test('a rerun after the first key is linked reports the other parts as extra, never as conflicts', () => {
+  const xrefs = [{ type: 'ticket', id: 'sp:a/1', sys: 'jira', xid: 'PRJ-11' }];
+  const r = plan({ 'T:a#1.p1': 'PRJ-11', 'T:a#1.p2': 'PRJ-12' }, xrefs);
+  assert.deepEqual(r.add, []);
+  assert.equal(r.already, 1);
+  assert.deepEqual(r.extra, [{ ticket: 'sp:a/1', key: 'PRJ-12' }]);
+  assert.deepEqual(r.conflicts, []);
+});
+
+test('a different key for a linked task with no part suffix is still a conflict', () => {
+  const xrefs = [{ type: 'ticket', id: 'sp:a/1', sys: 'jira', xid: 'PRJ-11' }];
+  const r = plan({ 'T:a#1': 'PRJ-99' }, xrefs);
+  assert.deepEqual(r.extra, []);
+  assert.equal(r.conflicts.length, 1);
+});
