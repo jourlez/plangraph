@@ -440,3 +440,19 @@ test('a statement records the last line it spans when it runs over several (`end
   const item = flat('MÓDULO A\nAlcances\n- Generar el informe de cada\n  mes y archivarlo.\n', OPTS_ES);
   assert.deepEqual(item.nodes.map((x) => [x.line, x.end]), [[3, 4]]);
 });
+
+test('a numbered item cut by a page marker is one statement, not a stub and a stray line', () => {
+  const doc = [
+    'MÓDULO DE PRUEBA', '', 'Debe cumplir lo siguiente:', '',
+    '1. Permitir la consulta de datos.',
+    '2. Permitir la verificación de que el propietario del bien donde se', '',
+    '<!-- página 20 -->', '',
+    '    solicita la licencia, se encuentre al día en el pago de todos los tributos', '    municipales.',
+    '3. Permitir otra consulta.', '',
+  ].join('\n');
+  const r = flat(doc);
+  const hit = r.nodes.filter((n) => /propietario del bien/.test(String(n.text)));
+  assert.equal(hit.length, 1);
+  assert.match(String(hit[0]?.text), /donde se solicita la licencia.*municipales/, 'the item is joined across the marker');
+  assert.equal(r.nodes.some((n) => /^solicita la licencia/.test(String(n.text))), false, 'no statement starts mid-sentence');
+});

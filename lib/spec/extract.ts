@@ -124,9 +124,9 @@ export function extractSpec(text: string, profile: Profile, lex: Lexicon | null,
     const listTitle = cur !== null && /[.;:!?]$/.test(cur.text) && body.split(/\s+/).length <= 8 && !/[.;!?:]$/.test(body) && ((lex?.leadIn.has(words(body)) ?? false) || (st.leadIn !== null && body.length <= LINE_CAP && st.leadIn.test(body)));
     if (cur !== null && !quote && !noteStart && !listTitle && !(cur.kind === 'bullet' && /[.;:!?]$/.test(cur.text) && startsSentence(body))) { append(cur, no, body); continue; }
     flush();
-    // a sentence cut by a page marker with blank lines around it: the line below starts in lower case and the block above has no end mark, so it goes on
+    // a sentence (or a numbered item) cut by a page marker with blank lines around it: the line below starts in lower case and the block above has no end mark, so it goes on
     const prev = blocks[blocks.length - 1];
-    if (prev !== undefined && prev.kind === 'para' && !prev.note && !noteStart && prev.mod === here() && eff - prev.to <= 6 && !/[.;:!?]$/.test(prev.text.trimEnd()) && /^\p{Ll}/u.test(body)) {
+    if (prev !== undefined && (prev.kind === 'para' || prev.kind === 'bullet') && !prev.note && !noteStart && prev.mod === here() && eff - prev.to <= 6 && !/[.;:!?]$/.test(prev.text.trimEnd()) && /^\p{Ll}/u.test(body)) {
       cur = blocks.pop() as Block;
       append(cur, no, body);
       continue;
