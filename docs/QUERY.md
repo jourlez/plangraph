@@ -55,6 +55,8 @@ The walk is cycle-safe: an edge back to a known node is recorded as an edge, nev
 
 ### impact
 
+`impact --file PATH` (instead of an id) reads the history index only: the tickets whose commits changed that exact path (from the `paths` of `commit_ref` rows; the commit's `work_items`, else its `references` edges), most commits first, 20 lines (100 with `-v`), each with the weakest confidence class of its commit links, plus the plan tasks whose `files` list the path. `ticket` prints a `files:` line (distinct paths, most touched) from the commits already linked to it. Paths exist only after `ingest source git` recorded file lists; otherwise the lines say so. Nothing is stored and the index is unchanged.
+
 Where a change to one id reaches (`downstream`) and what feeds it (`upstream`); `side` defaults to both. A hop is an edge of a flow type, or a field that names a repo:
 
 | Flow | Hop |

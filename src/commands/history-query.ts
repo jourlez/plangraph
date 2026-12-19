@@ -1,6 +1,6 @@
 // plangraph find TEXT, trace ID, impact ID: the history queries (docs/QUERY.md) as three read-only top-level commands. They read the index (ctx.db(): a stale index is refused
 // like every reader) through the pure functions of lib/history/query.ts; nothing is written. Exit 0 results, 1 nothing found, 2 usage. Also `historyTicket`, the history-tier lines of `ticket`.
-import { oneLine } from '../../lib/sanitize.ts';
+import { ident, oneLine } from '../../lib/sanitize.ts';
 import { usage } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -46,7 +46,38 @@ async function trace(ctx: Ctx, args: Args<{ depth?: number; type?: string[]; dir
   return 0;
 }
 
-async function impact(ctx: Ctx, args: Args<{ depth?: number; side?: string }>): Promise<number> {
+/** `impact --file PATH`: the tickets whose commits changed that path, and the plan tasks that list it. */
+async function impactFile(ctx: Ctx, file: string, long: boolean): Promise<number> {
+  const { fileTickets } = await import('../../lib/history/query-files.ts'), db = ctx.db(), r = await wrap(() => fileTickets(db, file, { limit: long ? 100 : 20 }));
+  const tasks = (db.all(`SELECT r."key" AS k FROM ref r, json_each(r."files") j WHERE j."key" = ? ORDER BY r."key" LIMIT ?`, file, long ? 101 : 21) as Array<{ k: string }>).map((x) => x.k);
+  const cap = long ? 100 : 20, shown = tasks.slice(0, cap);
+  const names = new Map<string, string>(), { readGitPeople } = await import('../../lib/history/people.ts'), git = readGitPeople(ctx.dir);
+  for (const t of r.tickets) for (const a of t.authors) if (!names.has(a.author)) {
+    const row = db.get(`SELECT display_name AS n FROM ${(await import('../../lib/history/query-core.ts')).tableOf('person')} WHERE id = ?`, a.author) as { n?: unknown } | undefined;
+    names.set(a.author, typeof row?.n === 'string' && row.n ? row.n : git[a.author] ?? a.author);
+  }
+  const data = { path: s(file, 300), commits: r.commits, total: r.total, truncated: r.truncated, tickets: r.tickets.map((t) => ({ ...t, key: s(t.key, 60), authors: t.authors.map((a) => ({ ...a, author: s(names.get(a.author), 60) })) })), planTasks: shown.map((k) => s(k, 60)), planTasksTruncated: tasks.length > cap };
+  if (r.commits === 0) ctx.io.out(`no commit changed ${s(file, 200)}: paths may not be recorded (re-run ingest source git)`);
+  else {
+    ctx.io.out(`${s(file, 200)}: ${r.total} tickets from ${r.commits} commits${r.truncated ? ' [clipped]' : ''}`);
+    for (const t of r.tickets) ctx.io.out(`${ident(t.key, 60)} ${t.commits} commit${t.commits === 1 ? '' : 's'} newest ${s(t.newest, 40).slice(0, 10)}${t.confidence ? ` [${t.confidence}]` : ''}${t.authors.length ? ` by ${t.authors.map((a) => `${ident(names.get(a.author), 40)} ${a.commits}`).join(', ')}` : ''}`);
+    if (r.total === 0) ctx.io.out('no ticket is linked to those commits');
+  }
+  for (const k of shown) ctx.io.out(`plan task ${ident(k, 60)} lists it`);
+  if (tasks.length > cap) ctx.io.out('... more plan tasks list it: use -v');
+  ctx.io.data?.(data, { next: [] });
+  return r.commits === 0 && tasks.length === 0 ? 1 : 0;
+}
+
+async function impact(ctx: Ctx, args: Args<{ depth?: number; side?: string; file?: string }>): Promise<number> {
+  const file = args.values.file;
+  if (file !== undefined) {
+    if (args.positionals.length > 0) throw usage('impact takes an ID or --file PATH, not both');
+    if (args.values.depth !== undefined || args.values.side !== undefined) throw usage('--depth and --side belong to impact ID, not --file');
+    if (file === '') throw usage('--file needs a path');
+    return impactFile(ctx, file, (args.values as { verbose?: boolean }).verbose === true);
+  }
+  if (args.positionals.length === 0) throw usage('impact needs an ID or --file PATH');
   const id = args.positionals[0] as string, side = args.values.side ?? 'both', depth = num(args.values.depth, 'depth', 1, 8);
   if (!['up', 'down', 'both'].includes(side)) throw usage('--side is up, down or both');
   const { impact: run } = await import('../../lib/history/query-impact.ts'), db = ctx.db();
@@ -65,6 +96,10 @@ export async function historyTicket(ctx: Ctx, key: string, long = false): Promis
   if (!t.found) return null;
   const d = (t.detail ?? {}) as { comments?: Array<{ created?: unknown; author?: unknown; body?: unknown }>; changelog?: Array<{ created?: unknown; items: Array<{ field?: unknown; from?: unknown; to?: unknown }> }> };
   const lines = [`${s(t.id)}: ${t.commits.total} commits, ${t.pullRequests.length} pull requests, ${t.repos.length} repos`];
+  if (t.commits.total > 0 && t.id) { // the files line: query-time, from the file lists of the commits already linked (bounded like the ticket view)
+    const f = (await import('../../lib/history/query-files.ts')).ticketFiles(db, t.id, long ? 20 : 5);
+    lines.push(f.recorded === 0 ? '  files: not recorded (re-run ingest source git)' : `  files: ${f.paths} distinct paths changed by ${f.recorded} commits; most touched: ${f.top.map((p) => `${s(p.path, 100)} (${p.commits} commits)`).join(', ')}`);
+  }
   for (const c of d.comments ?? []) lines.push(`  comment ${s(c.created, 40).slice(0, 10)} ${s(c.author, 40)}: ${s(c.body, long ? 2000 : 100)}`);
   for (const c of d.changelog ?? []) for (const i of c.items) lines.push(`  change ${s(c.created, 40).slice(0, 10)} ${s(i.field, 30)}: ${s(i.from, 30)} -> ${s(i.to, 30)}`);
   for (const c of t.commits.recent) lines.push(`  commit ${s(c.repoName ?? c.repo, 40)}@${s(c.sha, 40).slice(0, 8)} ${s(c.date, 40).slice(0, 10)} ${s(c.subject, 80)} [${c.confidence}]`);
@@ -78,6 +113,6 @@ export const commands: CommandMap = {
     summary: 'TEXT [--kind K]... [--limit N]: find one text across every history kind (ticket keys, repos, commits, pull requests, documents, resources...), ranked id, key, label, text; gone rows are marked' },
   trace: { run: trace as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, type: { type: 'string', multiple: true }, direction: { type: 'string' } },
     summary: 'ID [--depth N] [--type T]... [--direction in|out|both]: the history edges around one id, each with its confidence class (declared, deterministic, inferred) and gone marks' },
-  impact: { run: impact as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, side: { type: 'string' } },
-    summary: 'ID [--depth N] [--side up|down|both]: what a change to one id reaches downstream and what feeds it upstream, with the weakest confidence on each path' },
+  impact: { run: impact as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, side: { type: 'string' }, file: { type: 'string' } },
+    summary: 'ID [--depth N] [--side up|down|both] | --file PATH: with --file (instead of ID) the tickets whose commits changed that path, with commits, newest date, authors and the confidence of the link, and the plan tasks that list it; otherwise what a change to one id reaches downstream and what feeds it upstream, with the weakest confidence on each path' },
 };

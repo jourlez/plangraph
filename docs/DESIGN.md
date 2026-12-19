@@ -25,6 +25,7 @@ Owner-approved design (2026-11-28). Goal: the plugin is used seamlessly from pla
 | `find TEXT` | one text across every history kind, ranked | read | none |
 | `trace ID` | history edges around an id with confidence class | read | none |
 | `impact ID` | what a change reaches downstream and what feeds it | read | none |
+| `impact --file PATH` | tickets whose commits changed a path, and plan tasks listing it | read | none |
 | `check` | is the plan sound; `--independent`, `--drift`, `--stale`, `--docs` | read | `check` |
 | `forecast` | will we finish; `--risk`, `--velocity LO,HI` | read | `forecast` |
 | `scenario` | compare capacity scenarios through the solver without changing the plan | write (cache) | none |

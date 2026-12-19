@@ -56,6 +56,8 @@ Model shape (`lib/model.ts`): `{ tickets: Map<key,row>, edges: [{consumer,produc
 
 **Whatif gate and slot:** `BLOCKED` when the moved ticket has an open `held_by` item or a verdict other than READY (a warning; a stop under `--strict`), `SPRINT_CLOSED` when the target sprint's state is `closed` or its `end` is before today (a stop). Neither is repairable by moving tickets, so a stop gives no suggestion. The result may carry one `touches:` line (at most 40 estimated tokens) from a depth-2 walk over trace and identity relations (group, info and extension relations are never read); it never changes a verdict.
 
+**Code and tickets:** `impact --file PATH` and the `files:` line of `ticket` are query-time reads of the `paths` of history commit rows (absent until `ingest source git` records file lists); they store nothing and change no table.
+
 **Frozen history** (stated once, in `lib/frozen.ts`; `bin/plangraph-solve` mirrors it and `test/frozen.test.ts` compares the two on a grid; `check --independent`, `try` (STARTED and the tickets a
 repair may move), `proposeMove` and `--relieve` all read this one predicate. In `plangraph try`, a closed ticket, a ticket below
 `frozen_before_sprint` or one frozen by the caller is a hard `STARTED` stop; `In Progress` always warns (`STARTED`, warn: someone
