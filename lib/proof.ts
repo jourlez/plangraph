@@ -3,7 +3,7 @@
 // older release opens the graph. The newest proof of a task is the one that counts. Pure: the callers read and write the nodes through the plan store.
 import { oneLine } from './sanitize.ts';
 export const PROOF_TYPE = 'x-plangraph.proof';
-export type ProofKind = 'reopened' | 'reopen_undone' | 'flow_done' | 'code_verified' | 'claim_unverified';
+type ProofKind = 'reopened' | 'reopen_undone' | 'flow_done' | 'code_verified' | 'claim_unverified';
 export interface Proof { task: string; kind: ProofKind; at: string; reason: string }
 const KINDS: readonly string[] = ['reopened', 'reopen_undone', 'flow_done', 'code_verified', 'claim_unverified'];
 
@@ -14,7 +14,7 @@ export const proofFields = (p: Proof): Record<string, string> => ({ task: p.task
 export function parseProof(_id: string, f: Record<string, unknown>): Proof {
   return { task: String(f.task ?? ''), kind: String(f.kind ?? '') as ProofKind, at: String(f.at ?? ''), reason: String(f.reason ?? '') };
 }
-export const isProof = (p: Proof): boolean => p.task !== '' && p.at !== '' && KINDS.includes(p.kind);
+const isProof = (p: Proof): boolean => p.task !== '' && p.at !== '' && KINDS.includes(p.kind);
 /** The newest proof of a task (the later `at`; the later kind name on a tie), or null. */
 export function latestProof(proofs: readonly Proof[], task: string): Proof | null {
   let best: Proof | null = null;

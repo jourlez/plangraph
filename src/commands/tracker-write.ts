@@ -5,7 +5,7 @@
 // the flags (lib/jira/write.ts refuses again inside the writer). Reads (a re-read before an update, a search by label, a user search) use the read-only client.
 import fs from 'node:fs';
 import path from 'node:path';
-import { changeSetId, ChangeError, CREATED_LABEL, DEFAULT_PUSH, describeChange, diffToTracker, ISSUE_KEY, PUSH_FIELDS, taskLabel } from '../../lib/tracker-changes.ts';
+import { changeSetId, ChangeError, CREATED_LABEL, describeChange, diffToTracker, ISSUE_KEY, PUSH_FIELDS, taskLabel } from '../../lib/tracker-changes.ts';
 import type { Change, PlanTicket, PushField, TrackerIssueState } from '../../lib/tracker-changes.ts';
 import { parseAuthorize } from '../../lib/jira/write.ts';
 import type { Authorize, JiraWriter } from '../../lib/jira/write.ts';
@@ -36,10 +36,10 @@ const LOG_DIR = 'cache/tracker-writes', USERS_FILE = 'cache/tracker-users.json';
 interface TrackerCfg { push: PushField[]; project: string; issueType: string; epicType: string; closeTo: string; reopenTo: string; sprintField: string | undefined; pointsField: string | undefined; authorize: Authorize | null }
 const CUSTOM = /^customfield_\d{1,9}$/;
 /** config.json `tracker`: push (default sprint, assignee, points, parent), project, issue_type, epic_type, close_to, reopen_to, fields {sprint, points}, authorize. */
-export function trackerCfg(ctx: Ctx): TrackerCfg {
+function trackerCfg(ctx: Ctx): TrackerCfg {
   const all = ctx.config() as unknown as Rec, t = (all.tracker !== null && typeof all.tracker === 'object' ? all.tracker : {}) as Rec;
   const fetchJira = (all.fetch !== null && typeof all.fetch === 'object' ? ((all.fetch as Rec).jira ?? {}) : {}) as Rec;
-  let push: PushField[] = [...DEFAULT_PUSH];
+  let push: PushField[] = [...PUSH_FIELDS];
   if (t.push !== undefined) {
     if (!Array.isArray(t.push) || t.push.some((x) => !(PUSH_FIELDS as readonly unknown[]).includes(x))) throw usage(`config tracker.push must list some of ${PUSH_FIELDS.join(', ')} (status is never pushed by a diff)`);
     push = [...new Set(t.push as PushField[])];

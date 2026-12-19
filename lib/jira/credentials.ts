@@ -79,7 +79,7 @@ export async function getCredentialsFor(host: string, { env = {}, exec = execWit
 
 // ---------------------------------------------------------------- the write credential
 /** The environment variables of the write credential: a SEPARATE pair from the read credential, so a read token can never write. Nothing else is read (no keychain, no 1Password). */
-export const WRITE_TOKEN_VAR = 'PLANGRAPH_TRACKER_WRITE_TOKEN', WRITE_EMAIL_VAR = 'PLANGRAPH_TRACKER_WRITE_EMAIL';
+const WRITE_TOKEN_VAR = 'PLANGRAPH_TRACKER_WRITE_TOKEN', WRITE_EMAIL_VAR = 'PLANGRAPH_TRACKER_WRITE_EMAIL';
 /** The write credential from `env`, or null when none is set (every write is then refused). Called only after the trust gate (src/jira-tenant.ts writeCredentials). */
 export function writeCredentialFrom(env: Record<string, string | undefined> = {}): JiraCredentials | null {
   const token = String(env[WRITE_TOKEN_VAR] || '').trim();

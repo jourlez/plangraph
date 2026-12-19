@@ -5,7 +5,7 @@ import { regexSafe } from './regexsafe.ts';
 
 export const DEFAULT_KEY_PATTERN = '[A-Z][A-Z0-9]+-[0-9]+';
 /** Exempt by default: merge, revert, fixup/squash/amend, and dependency-bump scopes such as `chore(deps): ...`. */
-export const DEFAULT_EXEMPT: readonly string[] = ['^Merge ', '^Revert ', '^(?:fixup|squash|amend)! ', '^[a-z]+\\(deps(?:-dev)?\\)!?:'];
+const DEFAULT_EXEMPT: readonly string[] = ['^Merge ', '^Revert ', '^(?:fixup|squash|amend)! ', '^[a-z]+\\(deps(?:-dev)?\\)!?:'];
 const MSG_MAX = 8000, PATTERN_MAX = 200, EXEMPT_MAX = 50;
 const KEY_PREFIX = /^[A-Z][A-Z0-9]*$/;
 
@@ -30,7 +30,7 @@ export function commitKeyRules(config: unknown): CommitKeyRules {
 }
 
 /** The message a person wrote: git's comment lines and everything under a scissors line are not part of it. */
-export function messageText(raw: string): string {
+function messageText(raw: string): string {
   const out: string[] = [];
   for (const line of raw.replace(/\r\n?/g, '\n').slice(0, MSG_MAX).split('\n')) {
     if (line.startsWith('# ------------------------ >8')) break;

@@ -122,7 +122,7 @@ export async function specRejudge(ctx: Ctx, args: Args<{ changed?: boolean }>): 
 }
 
 /** Statements to label, stratified: one group per spec module (sorted), each in the deterministic sample order of the seed, taken in turn across the groups, so every module is read before one is read twice. */
-export function stratified(groups: ReadonlyMap<string, readonly string[]>, seed: number, n: number): string[] {
+function stratified(groups: ReadonlyMap<string, readonly string[]>, seed: number, n: number): string[] {
   const lanes = [...groups].sort((a, b) => cmp(a[0], b[0])).map(([, ids]) => sampleOrder(ids, seed)), out: string[] = [];
   for (let i = 0; out.length < n && lanes.some((l) => i < l.length); i++) for (const l of lanes) if (out.length < n && i < l.length) out.push(l[i] as string);
   return out;

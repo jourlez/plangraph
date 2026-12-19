@@ -10,7 +10,7 @@ import type { HistoryRowDraft, HistorySink, OpenItemDraft, PutResult, Source, So
 import { GhError, nextLink } from './api.ts';
 import type { GhGet, GhReply } from './api.ts';
 
-export const SYSTEM = 'github';
+const SYSTEM = 'github';
 type J = Readonly<Record<string, unknown>>;
 const isObj = (v: unknown): v is J => v !== null && typeof v === 'object' && !Array.isArray(v);
 const obj = (v: unknown): J => (isObj(v) ? v : {});
@@ -42,8 +42,8 @@ export interface GithubSource extends Source { load(unit: SourceUnit, sink: Hist
 
 const ZERO: PutResult = { added: 0, changed: 0, same: 0 };
 const addPut = (a: PutResult, b: PutResult): PutResult => ({ added: a.added + b.added, changed: a.changed + b.changed, same: a.same + b.same });
-export const repoIdOf = (repo: string): string => `${SYSTEM}/${repo}`.toLowerCase();
-export const prIdOf = (repoId: string, n: number): string => `${repoId}#${n}`;
+const repoIdOf = (repo: string): string => `${SYSTEM}/${repo}`.toLowerCase();
+const prIdOf = (repoId: string, n: number): string => `${repoId}#${n}`;
 const draft = (kind: string, id: string, src: HistoryRowDraft['src'], fields: Record<string, unknown>): HistoryRowDraft => ({ v: 1, kind, id, src, ...compact(fields) });
 
 interface Ev { kind: string; ref: string; weight: number }
@@ -80,7 +80,7 @@ export function mapPull({ repo, pr, person, tracker, projects, descriptionChars 
   return { pr: row, edges };
 }
 
-export function repoRow(repo: string): HistoryRowDraft {
+function repoRow(repo: string): HistoryRowDraft {
   const owner = repo.slice(0, repo.indexOf('/')), name = repo.slice(repo.indexOf('/') + 1), url = `https://github.com/${repo}`;
   return draft('repo', repoIdOf(repo), { system: SYSTEM, tenant: owner, url }, { host: SYSTEM, org: owner, name, url });
 }

@@ -12,8 +12,8 @@ import type { ClientOptions, JiraErrorCode } from './types.ts';
 
 type Json = Record<string, unknown>;
 
-export type WriteOp = 'create' | 'update' | 'transition' | 'delete';
-export const WRITE_OPS: readonly WriteOp[] = ['create', 'update', 'transition', 'delete'];
+type WriteOp = 'create' | 'update' | 'transition' | 'delete';
+const WRITE_OPS: readonly WriteOp[] = ['create', 'update', 'transition', 'delete'];
 /** The owner's grant (config.json tracker.authorize): what may be written, where, and how much in one run. */
 export interface Authorize { operations: readonly string[]; projects: readonly string[]; maxChanges: number }
 
@@ -29,7 +29,7 @@ export function parseAuthorize(v: unknown): Authorize | null {
 }
 
 export interface WriterOptions extends ClientOptions { authorize?: Authorize | null }
-export interface CreateResult { key: string; id?: string }
+interface CreateResult { key: string; id?: string }
 export interface JiraWriter {
   readonly mode: string;
   /** writes sent so far by this writer */

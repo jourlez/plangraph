@@ -15,8 +15,8 @@ import type { Ctx } from '../context.ts';
 type Rec = Record<string, unknown>;
 const SAMPLE = 20, SHOWN = 30;
 
-export interface DoneRow { key: string; verdict: DoneVerdict; tracker: string }
-export function doneRows(ctx: Ctx): { rows: DoneRow[]; edges: Array<{ consumer: string; producer: string }>; closed: Set<string>; cut: string | null } {
+interface DoneRow { key: string; verdict: DoneVerdict; tracker: string }
+function doneRows(ctx: Ctx): { rows: DoneRow[]; edges: Array<{ consumer: string; producer: string }>; closed: Set<string>; cut: string | null } {
   const d = ctx.db(), closedSt = closedStatuses(ctx.config());
   const files = new Map<string, string[]>();
   for (const r of d.all('SELECT "key", files FROM ref') as Rec[]) { try { const f = JSON.parse(String(r.files ?? '{}')) as Record<string, unknown>; files.set(String(r.key), Object.keys(f)); } catch { /* a row with unreadable files lists none */ } }

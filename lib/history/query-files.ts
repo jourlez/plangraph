@@ -35,7 +35,7 @@ export function ticketFiles(db: Db, id: string, top = 5): TicketFiles {
   return { commits: ids.length, recorded, paths: per.size, top: ranked.slice(0, top).map(([path, commits]) => ({ path, commits })) };
 }
 
-export interface FileTicket { id: string; key: string; commits: number; newest: string; confidence: Confidence | null; authors: Array<{ author: string; commits: number }> }
+interface FileTicket { id: string; key: string; commits: number; newest: string; confidence: Confidence | null; authors: Array<{ author: string; commits: number }> }
 export interface FileTickets {
   path: string;
   /** commits whose file list holds the path (at most SCAN, newest first) */

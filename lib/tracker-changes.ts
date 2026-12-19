@@ -6,7 +6,6 @@ import crypto from 'node:crypto';
 
 export type PushField = 'sprint' | 'assignee' | 'points' | 'parent';
 export const PUSH_FIELDS: readonly PushField[] = ['sprint', 'assignee', 'points', 'parent'];
-export const DEFAULT_PUSH: readonly PushField[] = PUSH_FIELDS;
 export const ISSUE_KEY = /^[A-Z][A-Z0-9_]{0,23}-\d{1,9}$/;
 
 export type Change = { op: 'create' | 'update' | 'transition' | 'delete'; task: string; key?: string; fields: Record<string, unknown>; before?: Record<string, unknown> };
@@ -16,7 +15,7 @@ export interface PlanTicket { key: string; summary: string; epic: string | null;
 /** What the tracker says now about one issue (the newest observation). `parent`, `sprint` or `points` undefined: the observation does not carry it, so it is never diffed (null means the tracker says there is none). */
 export interface TrackerIssueState { key: string; summary: string; status: string; assignee: string; points: number | null | undefined; sprint: number | null | undefined; parent?: string | null; updated: string }
 export interface PlanSide { tickets: readonly PlanTicket[]; /** tasks whose reopening stands over the tracker's last change */ reopened: ReadonlySet<string> }
-export interface Named { close: readonly string[]; setStatus: { keys: readonly string[]; to: string } | null; violators: readonly string[]; closeViolators: boolean; deleteKeys: readonly string[]; allowDelete: boolean }
+interface Named { close: readonly string[]; setStatus: { keys: readonly string[]; to: string } | null; violators: readonly string[]; closeViolators: boolean; deleteKeys: readonly string[]; allowDelete: boolean }
 export interface DiffCfg {
   push: readonly PushField[]; project: string; issueType: string; epicType: string;
   /** closed tracker statuses (lib/frozen.ts closedStatuses): a task with a standing reopening and one of these is moved back */
