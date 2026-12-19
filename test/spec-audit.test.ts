@@ -143,7 +143,7 @@ test('spec audit sample writes a deterministic sheet with no verdict; record sto
   assert.match(await text(w, ['spec', 'audit', 'sample', '--n', '8', '--seed', '5', '--out', out]), /audit sheet: 8 of 12 accepted statement\(s\) \(state covered, seed 5\) written to .*the first judge's verdict is not in it/);
   await text(w, ['spec', 'audit', 'sample', '--n', '8', '--seed', '5', '--out', out2]);
   assert.equal(fs.readFileSync(out, 'utf8'), fs.readFileSync(out2, 'utf8'), 'same seed, same sheet');
-  assert.equal((fs.statSync(out).mode & 0o077), 0, 'the sheet is private');
+  if (process.platform !== 'win32') assert.equal((fs.statSync(out).mode & 0o077), 0, 'the sheet is private'); // Windows has no POSIX modes
   const sheet = fs.readFileSync(out, 'utf8');
   assert.equal(sheet.trimEnd().split('\n').length, 9);
   assert.match(sheet.split('\n')[1] as string, /^R-[0-9a-f]+\t/);
