@@ -46,11 +46,13 @@ export function planTrackMap(inp: TrackMapInput): TrackMapPlan {
     rows.push({ id, key, ticket: task === null ? `sp:${full}` : `sp:${full}/${task}`, suffix: id.slice((m.indices[task === null ? 1 : 2] as [number, number])[1]) });
   }
   rows.sort((a, b) => cmp(a.ticket, b.ticket) || cmp(a.suffix, b.suffix) || cmp(a.id, b.id)); // a task with parts: the key without a suffix, then .p1, .p2
+  const mapKeys = new Map<string, Set<string>>(); // the keys the map holds per task, to tell a part of a linked task from a stale link
+  for (const r of rows) mapKeys.set(r.ticket, (mapKeys.get(r.ticket) ?? new Set<string>()).add(r.key));
   const planned = new Map<string, string>();
   for (const { id, key, ticket, suffix } of rows) {
     if (!inp.tickets.has(ticket)) { out.missing.push({ id, key }); continue; }
     const held = keyOf.get(ticket);
-    if (held !== undefined) { if (held === key) out.already++; else if (suffix !== '') out.extra.push({ ticket, key }); else out.conflicts.push({ ticket, key, why: `${ticket} already tracks ${held}` }); continue; } // a part of a task already linked is reported again, never a conflict
+    if (held !== undefined) { if (held === key) out.already++; else if (suffix !== '' && mapKeys.get(ticket)?.has(held)) out.extra.push({ ticket, key }); else out.conflicts.push({ ticket, key, why: `${ticket} already tracks ${held}` }); continue; } // a part of a task already linked is reported again, never a conflict
     if (planned.has(ticket)) { out.extra.push({ ticket, key }); continue; }
     const taken = ownerOf.get(key) ?? [...planned].find(([, k]) => k === key)?.[0];
     if (taken !== undefined) { out.conflicts.push({ ticket, key, why: `${key} is already tracked by ${taken}` }); continue; }

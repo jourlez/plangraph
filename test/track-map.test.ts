@@ -77,3 +77,10 @@ test('a different key for a linked task with no part suffix is still a conflict'
   assert.deepEqual(r.extra, []);
   assert.equal(r.conflicts.length, 1);
 });
+
+test('a part of a task whose held key is not in the map is a conflict, so a stale or manual link is never hidden', () => {
+  const xrefs = [{ type: 'ticket', id: 'sp:a/1', sys: 'jira', xid: 'PRJ-50' }];
+  const r = plan({ 'T:a#1.p1': 'PRJ-11', 'T:a#1.p2': 'PRJ-12' }, xrefs);
+  assert.deepEqual(r.extra, []);
+  assert.equal(r.conflicts.length, 2);
+});
