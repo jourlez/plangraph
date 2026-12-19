@@ -9,7 +9,7 @@ import { openStore } from '../../lib/planstore.ts';
 import { writeProofs } from '../../lib/proof.ts';
 import { readEvents } from '../../lib/store2/batches.ts';
 import { closedStatuses } from '../../lib/frozen.ts';
-import { effectiveStatuses, trackerStatuses } from './done-source.ts';
+import { effectiveStatuses, trackerStatuses, reopenedAt, reopenStands } from './done-source.ts';
 import { oneLine, sanitizeText, fence, guardOutput, ident } from '../../lib/sanitize.ts';
 import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
 import { checkRef, checkRepoPath } from '../../lib/gitsafe.ts';
@@ -128,9 +128,18 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
 /** The tracker's newest status of each linked ticket goes into the plan's snapshot (a ticket's jira_status); a reopened ticket keeps the owner's word. Returns the number of tickets changed (the text is written). */
 export function syncStatusFromTracker(ctx: Ctx): number {
   needBrain(ctx);
-  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, tracker = trackerStatuses(ctx);
+  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, updated = new Map<string, string>(), tracker = trackerStatuses(ctx, { updated }), reopened = reopenedAt(ctx);
   let changed = 0;
-  const next = tickets.map((t) => { const s = tracker.get(String(t.key)); if (s === undefined || t.jira_status === s || typeof t.reopened === 'string') return t; changed++; return { ...t, jira_status: oneLine(s, 80) }; });
+  const next = tickets.map((t) => {
+    const key = String(t.key), s = tracker.get(key);
+    if (s === undefined) return t;
+    if (reopenStands(reopened.get(key), updated.get(key))) { // the owner reopened it after the tracker's last change: the snapshot stays open and no done marker closes it for the solver
+      if (t.jira_status === 'To Do' && t.impl_status !== 'done') return t;
+      changed++; const { impl_status: _gone, ...rest } = t; return { ...rest, jira_status: 'To Do' };
+    }
+    if (t.jira_status === s) return t;
+    changed++; return { ...t, jira_status: oneLine(s, 80) };
+  });
   if (changed) store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
   return changed;
 }

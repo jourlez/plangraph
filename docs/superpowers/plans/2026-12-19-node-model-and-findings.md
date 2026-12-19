@@ -98,19 +98,19 @@ Points: 5
 
 Points: 8
 
-### Task 4: Status precedence and tracker size
+### Task 4: Status refresh with proof, and Done over an open producer
 
 **Files:**
-- Modify: `lib/done.ts:9-15`, `src/commands/done-source.ts:15-45`, `src/commands/audit.ts:128-165`, `src/db.ts` (index build), `src/commands/scenario.ts:87`
-- Test: extend `test/done-source.test.ts` (keep its flow-only case); run scenario, hook-prompt, scope-snapshot and solver-contract tests
+- Modify: `src/commands/done-source.ts`, `src/commands/audit.ts:128-165`, `src/commands/queries.ts` (named function `checkBody`)
+- Test: extend `test/done-source.test.ts`; run the check, hook-prompt, scenario, schedule-tracker and solver-contract tests
 
 **Interfaces:**
-- Consumes: Task 3 `Proof`.
-- Produces: `effectiveStatus(plan, tracker, proof?: Proof | null): EffectiveStatus` keeps its argument order so the four callers (`done-source.ts:43`, `hook-prompt.ts:22`, `scope-snapshot.ts:26`, `lib/graph/views.ts:201`) compile; when the tracker holds an issue for the task the tracker wins and the plan's snapshot is ignored; the snapshot is a fallback only for a task no tracker issue is linked to (the flow-only case), so `syncStatusFromFlow` keeps working; a proof later than the tracker's `updated` or `resolved` time (the stated proxy, since observations carry no status-change time) gives tier `disputed`, written as a not-closed status and with `impl_status` cleared so the solver counts it open (`bin/plangraph-solve:519` and `lib/frozen.ts:31` close on `impl_status`); `syncStatusFromTracker` and `syncStatusFromFlow` call this function and write the result (it is the only path to the solver, which reads raw index rows); `syncSizeFromTracker` writes the linked issue's points into the task's size and keeps the plan's own size in the printed gap; `check` gains `DONE_OVER_OPEN` (a Done task with an open producer) and the solver error text names it.
+- Consumes: Task 3 proofs, and the `ticket.reopened` text of graphs written before proof records.
+- Produces: `reopenedAt(ctx): Map<string, string>` and `reopenStands(reopenedAt, trackerUpdated): boolean`; `syncStatusFromTracker` (the one path to the solver, which reads raw index rows) writes the tracker's status into the snapshot, except that a reopening newer than the tracker's last change to the issue (`updated`, the stated proxy, since observations carry no status-change time) keeps the task To Do and removes its `impl_status` so no done marker closes it for the solver; a tracker change after the reopening wins, so an owner who fixes the tracker is followed; the read order of `effectiveStatus` is unchanged here (the snapshot, then the tracker), because Task 18 removes the stored copy and makes the tracker the only source; `check` gains `DONE_OVER_OPEN` (a Done task that needs an open producer, which makes the solver infeasible), counted in the exit code. Tracker points are reported by `check --links`, not written: writing the first part's points would shrink a split task.
 
-- [ ] **Step 1:** Tests: plan To Do and tracker Done gives Done; a flow-done task with no tracker issue stays Done; a reopen proof newer than `resolved` gives `disputed` and the solver input shows it open; tracker points reach the solver input and the gap prints; `DONE_OVER_OPEN` fires on a Done consumer over an open producer.
+- [ ] **Step 1:** Tests: a reopening older than the tracker's change gives way to the tracker, a newer one stands; `check` names a Done task over an open producer and exits 1.
 - [ ] **Step 2:** Run them and see them fail.
-- [ ] **Step 3:** Implement the precedence, the two sync paths and the index write.
+- [ ] **Step 3:** Implement `reopenedAt`, the sync change and the check line.
 - [ ] **Step 4:** Run the listed tests, then the early rehearsal on a real-graph copy (status, ticket, solve) and compare the baseline.
 - [ ] **Step 5:** Commit.
 

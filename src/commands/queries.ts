@@ -415,6 +415,8 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   let viol = 0; const load = new Map<string, number>(), withFree = new Set<string>(), broken: string[] = []; // broken: one line per strict-rule violation, for -v and --json
   for (const [k, s] of sched) { const id = `${s.owner}|${s.sprint}`; load.set(id, (load.get(id) || 0) + (sp.get(k) || 0)); if ((sp.get(k) || 0) > 0 && model.tickets.has(k) && !frozen(k)) withFree.add(id); }
   for (const e of edges) { const c = sched.get(e.consumer), p = sched.get(e.producer); if (!c || !p || !F.linkBinds(model, frozen, e.consumer, e.producer)) continue; if (p.sprint + (p.owner === c.owner ? 0 : H) > c.sprint) { viol++; broken.push(`STRICT_RULE ${w(e.consumer, 80)} (${w(c.owner, 60)} S${c.sprint}) needs ${w(e.producer, 80)} (${w(p.owner, 60)} S${p.sprint}) (${p.owner === c.owner ? 'same owner: the producer is in a later sprint' : (H === 0 ? 'other owner: the producer is in a later sprint' : H === 1 ? 'other owner: the producer is not in an earlier sprint' : `other owner: the producer is not ${H} sprints ahead`)})`); } }
+  // a Done task over an open producer: the solver cannot place it (INFEASIBLE), and the Done is the claim to check
+  const doneOver = edges.filter((e) => model.tickets.has(e.consumer) && model.tickets.has(e.producer) && F.isClosed(model, e.consumer) && !F.isClosed(model, e.producer)).map((e) => `DONE_OVER_OPEN ${w(e.consumer, 120)} is Done but needs ${w(e.producer, 120)}, which is open: reopen it (plangraph record reopen KEY --reason TEXT) if the code is not there, else finish the producer`);
   const capCell = (id: string): number => { const [o, sp_] = id.split('|') as [string, string]; return capacityFor(o, Number(sp_), model.capacity ?? [], cfg); }; // a capacity row lowers the cap of its person in its sprint
   const overRows = [...load].filter(([k, v]) => withFree.has(k) && v > capCell(k)).sort((a, b) => (a[0] < b[0] ? -1 : 1)), over = overRows.length; // split always returns at least one item
   const overLines = overRows.map(([k, v]) => { const [o, sp] = k.split('|') as [string, string]; return `OVER_CAP ${w(o, 60)} S${sp}: ${v} points, cap ${capCell(k)}`; });
@@ -431,6 +433,8 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   const unplaced = (await import('../../lib/verify.ts')).verifyPlan(model).filter((x) => x.code === 'UNPLACED').length;
   const { integrityOf, renderViolation } = await import('../../lib/graph/integrity.ts'), ir = integrityOf(ctx.dir, cfg, (await readItems(ctx)).items), gv = ir.violations;
   for (const x of gv) ctx.io.out(renderViolation(x));
+  for (const l of doneOver.slice(0, lots ? 200 : 20)) ctx.io.out(l);
+  if (doneOver.length > (lots ? 200 : 20)) ctx.io.out(`... ${doneOver.length - (lots ? 200 : 20)} more DONE_OVER_OPEN`);
   { // a plan with schedule owners and no person node at all: information only, -v only (no node to compare the owners with)
     const owners = new Set([...sched.values()].map((x) => x.owner).filter((o) => typeof o === 'string' && o !== ''));
     if (lots && !ir.files.people.length && owners.size) ctx.io.out(`info: ${owners.size} owner${owners.size === 1 ? '' : 's'} in the schedule ${owners.size === 1 ? 'has' : 'have'} no person node (the plan has no person nodes at all): plangraph record link person REF OWNER --name NAME adds one`);
@@ -438,7 +442,7 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   const hdProblem = (await import('../../lib/handoff.ts')).handoffDelayProblem(cfg); if (hdProblem) ctx.io.out(`warning: CONFIG ${hdProblem}`); // a value that reads as the default is said once, not silently
   const cn = await censusLines(ctx, lots); // empty when no census was built
   const unsizedSched = [...sched.keys()].filter((k) => model.tickets.has(k) && !isEpicKey(k) && !((sp.get(k) ?? 0) > 0)).length, total = model.tickets.size; // placed tickets whose size is null
-  const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail ? 1 : 0;
+  const loopFree = seen === sched.size, lastSprint = sched.size ? last : 0, code = viol || over || unplaced || doneOver.length || !loopFree || gv.some((x) => !x.warning) || sv.some((x) => !x.warning) || cn.fail ? 1 : 0;
   ctx.io.out(`scheduled ${sched.size} of ${total} tickets${sched.size ? '' : ': run record schedule tracker or ingest plan --owner O --sprint N'} | links ${edges.length} | strict-rule violations ${viol} | person-sprints over cap ${over} | loop-free ${loopFree} | last sprint ${lastSprint}${unplaced ? ` | unplaced ${unplaced} (plangraph check --independent lists them)` : ''}`);
   { // the two counts name no ticket or person: -v lists them (bounded), and without -v one line says so
     const shown = lots ? 200 : 0, more = (all: string[]): string[] => (all.length > shown ? [`... ${all.length - shown} more (the first ${shown} are listed)`] : []);

@@ -126,3 +126,25 @@ test('record reopen keeps a ticket open against a tracker Done, and a sync does 
   assert.equal((await w.run(['record', 'reopen', 'sp:w/1', '--undo'])).code, 0);
   assert.match((await w.run(['record', 'fingerprints', '--from-cache'])).out.join('\n'), /set from the tracker cache for [12] ticket/);
 });
+
+test('a reopening older than the tracker\'s last change gives way to the tracker, a newer one stands', async () => {
+  const w = await makeWorld({ tickets: tickets({ 'sp:w/1': { jira_status: 'Done', tracker: { xid: 'ECO-1', status: 'In Progress', updated: '2099-01-01T00:00:00.000Z' } } }) });
+  assert.equal((await w.run(['record', 'reopen', 'sp:w/1', '--reason', 'no code found'])).code, 0);
+  assert.equal((await w.run(['record', 'fingerprints', '--from-cache'])).code, 0);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  assert.match(await w.text(['ticket', 'sp:w/1']), /In Progress/, 'the tracker moved the issue after the reopening, so its status is the tracker\'s');
+  const w2 = await makeWorld({ tickets: tickets({ 'sp:w/1': { jira_status: 'Done', tracker: { xid: 'ECO-1', status: 'Done', updated: '2020-01-01T00:00:00.000Z' } } }) });
+  assert.equal((await w2.run(['record', 'reopen', 'sp:w/1', '--reason', 'no code found'])).code, 0);
+  assert.equal((await w2.run(['record', 'fingerprints', '--from-cache'])).code, 0);
+  assert.equal((await w2.run(['maintain', 'build'])).code, 0);
+  assert.match(await w2.text(['status']), /done 0\/3 tasks/, 'a reopening newer than the tracker change keeps the task open');
+});
+
+test('check names a Done task that needs an open producer, and fails', async () => {
+  const w = await makeWorld({ tickets: tickets({ 'sp:w/2': { jira_status: 'Done', tracker: undefined as never }, 'sp:w/3': { jira_status: 'To Do' } }) });
+  readStoreAt(w.dir).addRows('edge', [{ consumer: 'sp:w/2', producer: 'sp:w/3', kind: 'needs', note: '' }] as never);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  const c = await w.run(['check']);
+  assert.match(c.out.join('\n'), /DONE_OVER_OPEN sp:w\/2 is Done but needs sp:w\/3/);
+  assert.equal(c.code, 1);
+});
