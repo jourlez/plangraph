@@ -12,6 +12,7 @@ import { assertInside } from '../../lib/fsafe.ts';
 import { readCapped } from '../../lib/jsonl.ts';
 import { regexSafe } from '../../lib/regexsafe.ts';
 import { planTrackMap } from '../../lib/integrations/keymap.ts';
+import { trackMapOf, TRACK_MAP_ID_PATTERN } from '../../lib/link-suggest.ts';
 import { checkRepoPath, makeGit } from '../../lib/gitsafe.ts';
 import { PlangraphError } from '../errors.ts';
 import { rekey, RekeyError } from '../../lib/store2/rekey.ts';
@@ -230,15 +231,20 @@ function compile(src: string, flag: string, groups: number, words: string): RegE
   if (groupsOf(re) < groups) throw usage(`${flag} needs ${words}`);
   return re;
 }
-async function spTrackMap(ctx: Ctx, v: { 'track-map': string; 'id-pattern'?: string; 'epic-pattern'?: string; write?: boolean; tasks?: string; track?: string }, positionals: readonly string[]): Promise<void> {
+async function spTrackMap(ctx: Ctx, v: { 'track-map'?: string; 'from-links'?: boolean; 'id-pattern'?: string; 'epic-pattern'?: string; write?: boolean; tasks?: string; track?: string }, positionals: readonly string[]): Promise<void> {
   if (positionals.length) throw usage('--track-map takes no ticket and no PLAN: plangraph record link plan --track-map FILE --id-pattern RE [--epic-pattern RE] [--write]');
-  if (v.tasks !== undefined || v.track !== undefined) throw usage('--track-map cannot be combined with --tasks or --track');
-  if (v['id-pattern'] === undefined) throw usage('--track-map needs --id-pattern RE (group 1 is the plan slug, group 2 the task id of an id in the file, for example ^T:([^#]+)#(\\d+)$)');
-  const id = compile(v['id-pattern'], '--id-pattern', 2, 'two capture groups: the plan slug and the task id'), epic = v['epic-pattern'] === undefined ? undefined : compile(v['epic-pattern'], '--epic-pattern', 1, 'one capture group: the plan slug');
+  if (v.tasks !== undefined || v.track !== undefined) throw usage('--track-map and --from-links cannot be combined with --tasks or --track');
+  const fromLinks = v['from-links'] === true;
+  if (fromLinks && (v['track-map'] !== undefined || v['id-pattern'] !== undefined || v['epic-pattern'] !== undefined)) throw usage('--from-links takes no map file and no patterns (it reads the tracker issues the plan already holds): plangraph record link plan --from-links [--write]');
+  if (!fromLinks && v['id-pattern'] === undefined) throw usage('--track-map needs --id-pattern RE (group 1 is the plan slug, group 2 the task id of an id in the file, for example ^T:([^#]+)#(\\d+)$)');
+  const id = compile(fromLinks ? TRACK_MAP_ID_PATTERN : (v['id-pattern'] as string), '--id-pattern', 2, 'two capture groups: the plan slug and the task id'), epic = v['epic-pattern'] === undefined ? undefined : compile(v['epic-pattern'], '--epic-pattern', 1, 'one capture group: the plan slug');
   needBrain(ctx);
-  const file = spFile(ctx, v['track-map'], 'track map');
   let parsed: unknown;
-  try { parsed = JSON.parse(readCapped(file.real, MAP_BYTES)); } catch (e) { throw usage(e instanceof SyntaxError ? `${oneLine(file.rel, 120)} is not valid JSON` : `cannot read the track map ${oneLine(file.rel, 120)}`); }
+  if (fromLinks) parsed = trackMapOf((await import('./check-links.ts')).linkReport(ctx));
+  else {
+    const file = spFile(ctx, v['track-map'] as string, 'track map');
+    try { parsed = JSON.parse(readCapped(file.real, MAP_BYTES)); } catch (e) { throw usage(e instanceof SyntaxError ? `${oneLine(file.rel, 120)} is not valid JSON` : `cannot read the track map ${oneLine(file.rel, 120)}`); }
+  }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw usage('the track map must be a JSON object { "<id>": "<KEY>" }');
   const entries = Object.entries(parsed as Record<string, unknown>);
   if (entries.length > MAP_ENTRIES) throw usage(`the track map has more than ${MAP_ENTRIES} entries`);
@@ -261,10 +267,10 @@ async function spTrackMap(ctx: Ctx, v: { 'track-map': string; 'id-pattern'?: str
   ctx.io.out(`linked ${plan.add.length} (tracked_by): keep only one of each pair placed in the schedule`);
 }
 
-async function spLink(ctx: Ctx, args: Args<{ tasks?: string; track?: string; 'track-map'?: string; 'id-pattern'?: string; 'epic-pattern'?: string; write?: boolean }>): Promise<number> {
+async function spLink(ctx: Ctx, args: Args<{ tasks?: string; track?: string; 'track-map'?: string; 'from-links'?: boolean; 'id-pattern'?: string; 'epic-pattern'?: string; write?: boolean }>): Promise<number> {
   const v = args.values;
   try {
-    if (v['track-map'] !== undefined) { await spTrackMap(ctx, v as never, args.positionals); return 0; }
+    if (v['track-map'] !== undefined || v['from-links'] === true) { await spTrackMap(ctx, v as never, args.positionals); return 0; }
     if (v.track !== undefined) {
       if (!args.positionals[0] || !v.track || v.track.startsWith('--')) throw usage('usage: plangraph record link plan sp:SLUG/N --track ABC-123');
       await spTrack(ctx, args.positionals[0], v.track, v.tasks, args.positionals[1]);
@@ -333,7 +339,7 @@ export const commands: CommandMap = {
     run: spIngest, positionals: [0, 1], writes: 'text', summary: 'superpowers plan + ledger -> tickets, edges, findings, refs (read-only on superpowers files)',
     options: { ledger: { type: 'string', missing: '--ledger needs a file path or none' }, owner: { type: 'string', missing: '--owner needs a plain name (at most 80 characters)' }, sprint: { type: 'string', missing: '--sprint needs a whole number' }, reassign: { type: 'boolean' }, was: { type: 'string', missing: '--was needs the path of the old plan file' }, renumber: { type: 'string', missing: '--renumber needs a JSON file that maps old task ids to new ones' } },
   },
-  'record link plan': { run: spLink, positionals: [0, 2], writes: 'text', options: { tasks: { type: 'string', missing: '--tasks needs a comma-separated list of task ids' }, track: { type: 'string', missing: '--track needs a Jira key such as ABC-123' }, 'track-map': { type: 'string', missing: '--track-map needs a JSON file in the repository' }, 'id-pattern': { type: 'string', missing: '--id-pattern needs a regular expression' }, 'epic-pattern': { type: 'string', missing: '--epic-pattern needs a regular expression' }, write: { type: 'boolean' } }, summary: 'point a ticket at superpowers plan tasks (refs.plans, fingerprinted by `plangraph check --stale`); --track JIRA_KEY records the Jira ticket an sp: ticket tracks (an xref); --track-map FILE --id-pattern RE [--epic-pattern RE] [--write] does it in bulk from an id-to-key map file (dry run unless --write)' },
+  'record link plan': { run: spLink, positionals: [0, 2], writes: 'text', options: { tasks: { type: 'string', missing: '--tasks needs a comma-separated list of task ids' }, track: { type: 'string', missing: '--track needs a Jira key such as ABC-123' }, 'track-map': { type: 'string', missing: '--track-map needs a JSON file in the repository' }, 'from-links': { type: 'boolean' }, 'id-pattern': { type: 'string', missing: '--id-pattern needs a regular expression' }, 'epic-pattern': { type: 'string', missing: '--epic-pattern needs a regular expression' }, write: { type: 'boolean' } }, summary: 'point a ticket at superpowers plan tasks (refs.plans, fingerprinted by `plangraph check --stale`); --track JIRA_KEY records the Jira ticket an sp: ticket tracks (an xref); --track-map FILE --id-pattern RE [--epic-pattern RE] [--write] does it in bulk from an id-to-key map file (dry run unless --write); --from-links [--write] does it from the matches `check --links` lists, with no map file' },
   'record learning': { run: learn, positionals: [0, 0], writes: 'text', guard: 'strict', options: { 'from-wolf': { type: 'string', missing: LEARN_USAGE } }, summary: 'copy ONE repo rule from .wolf/cerebrum.md into learnings.jsonl' },
 };
 

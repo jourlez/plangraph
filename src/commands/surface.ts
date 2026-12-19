@@ -200,7 +200,7 @@ async function status(ctx: Ctx, args: Args<Values>): Promise<number | void> {
 }
 
 // ---------- check: is the plan sound ----------
-const CHECK_MODES = ['independent', 'drift', 'stale', 'docs', 'spec', 'commits'] as const;
+const CHECK_MODES = ['independent', 'drift', 'stale', 'docs', 'spec', 'commits', 'links'] as const;
 const CHECK_HOME: Record<string, string> = { 'enforce-min': '--independent', strict: '--independent', ref: '--stale', jira: '--stale', list: '--stale', full: '--stale', impact: '--stale' };
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
@@ -209,6 +209,11 @@ async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
     if (all || CHECK_MODES.some((m) => m !== 'commits' && v[m] === true)) throw usage('--commits is a report of its own; run it without the other check modes');
     allow(v, ['commits'], 'check --commits');
     return marked(ctx, 'mode', 'commits', async () => (await import('./commit-key.ts')).commitCoverage(ctx, args.positionals[0]));
+  }
+  if (v.links === true) { // `check --links`: tracker issues against plan tasks (its own read-only report, not a part of --all)
+    if (all || CHECK_MODES.some((m) => m !== 'links' && v[m] === true)) throw usage('--links is a report of its own; run it without the other check modes');
+    allow(v, ['links'], 'check --links');
+    return marked(ctx, 'mode', 'links', async () => (await import('./check-links.ts')).checkLinks(ctx));
   }
   if (args.positionals.length && !(all || v.independent)) throw usage('check takes a FILE only with --independent (or a RANGE with --commits)');
   if (v.code === true) { // `check --drift --code`: the tracker against merged code (its own report, not a part of --all)
@@ -313,8 +318,8 @@ export const commands: CommandMap = {
     summary: 'the project; one view with --blockers [--person P] [--sprint N|all] [--limit N], --findings [KIND], --sprint N, --person NAME [--sprint N], --ready, --open, --velocity, --rules [--wolf], --identities [--propose], --line, --today [--person P], --sprint N --review (commitment, done, added, carried over, say/do), --changes [--since NAME|DATE] [--tracker|--plain] (what the last re-plan changed), --versions (the schedule versions: name, date, author, reason), --modules [--limit N] (percent done per product module), --spec [--module M] [--stage S] (requirement coverage per spec module: covered, partial, pending, no task, waived, percent, stage deadline), --module ID (the brief of one module) or --portfolio [ALIAS...] (aggregate numbers per listed project)' },
   graph: as('graph'),
   census: as('census'),
-  check: { run: check as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: homed(union(impl('check').options, impl('verify').options, impl('stale').options, { independent: { type: 'boolean' }, drift: { type: 'boolean' }, code: { type: 'boolean' }, stale: { type: 'boolean' }, docs: { type: 'boolean' }, spec: { type: 'boolean' }, commits: { type: 'boolean' }, all: { type: 'boolean' } }), CHECK_HOME),
-    summary: 'is the plan sound: handoff rule, capacity, loops (default); --commits [RANGE] share of commits that name a ticket key (exit 1 only below commit_key.min_share); --independent verifier, --drift against the tracker cache (--code: against merged code), --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --spec (spec profile problems, suspect links, orphan decisions), --all' },
+  check: { run: check as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: homed(union(impl('check').options, impl('verify').options, impl('stale').options, { independent: { type: 'boolean' }, drift: { type: 'boolean' }, code: { type: 'boolean' }, stale: { type: 'boolean' }, docs: { type: 'boolean' }, spec: { type: 'boolean' }, commits: { type: 'boolean' }, links: { type: 'boolean' }, all: { type: 'boolean' } }), CHECK_HOME),
+    summary: 'is the plan sound: handoff rule, capacity, loops (default); --commits [RANGE] share of commits that name a ticket key (exit 1 only below commit_key.min_share); --links which tracker issues belong to which plan task (tasks several issues claim, issues no task owns, points that differ); --independent verifier, --drift against the tracker cache (--code: against merged code), --stale verdicts (--impact: changed requirements and the tickets to review), --docs freshness, --spec (spec profile problems, suspect links, orphan decisions), --all' },
   forecast: { run: forecast as never, positionals: [0, 0], writes: 'none', guard: 'soft', options: homed(union(impl('forecast').options, impl('simulate').options, { risk: { type: 'boolean' }, by: { type: 'string' } }), FORECAST_HOME),
     summary: 'honest delivery forecast from history (low confidence from one finished sprint); --velocity LO,HI forecasts from a pace you give; --risk runs the Monte Carlo risk simulation; --by module gives the ETA of every product module and the project ETA as the slowest' },
   ...scenarioCommands, // scenario: capacity what-if through the solver (judge)

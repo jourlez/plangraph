@@ -5,6 +5,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 ## [Unreleased]
 
 ### Added
+- `check --links` lists which tracker issues belong to which plan task by title: the tasks several issues claim (one task is one issue, so the tracker owner closes the rest), the issues no task owns, the lowest-score matches to review and the points that differ. `record link plan --from-links [--write]` links the suggestions with no map file. `links.strip` (a title pattern the tracker appends), `links.min_score` and `links.ignore` in config.json tune it; no pattern is built in. A rerun of `--track-map` now reports the other parts of an already linked task as extra, never as conflicts.
 - `setup githooks --commit-msg` writes an optional `commit-msg` hook that warns (or, with `commit_key.mode` set to `block`, refuses) a commit message with no ticket key. `check --commits [RANGE]` reports the share of commits that name a key, per author, and the unkeyed subjects; it exits 1 only below `commit_key.min_share`.
 
 ## [3.5.0] - 2026-12-18
