@@ -6,10 +6,11 @@ import type { EnvRule } from './azure/env.ts';
 import type { IdentityConfig, IdentityOverrides } from '../insight/identity.ts';
 import type { EntraTenant } from './entra/index.ts';
 import { DEFAULT_CAPS } from './ado/index.ts';
+import { REPO_RE } from '../fetch/trust.ts';
 import { parseSite } from './sharepoint/site.ts';
 import type { Caps } from './ado/index.ts';
 
-export const SOURCE_IDS = ['jira', 'git', 'docs', 'openapi', 'catalog', 'symbols', 'confluence', 'sharepoint', 'ado', 'azure', 'entra'] as const;
+export const SOURCE_IDS = ['jira', 'git', 'docs', 'openapi', 'catalog', 'symbols', 'confluence', 'sharepoint', 'ado', 'github', 'azure', 'entra'] as const;
 
 interface JiraSettings { siteUrl?: string; projects?: string[]; jql?: string; remoteLinks?: boolean; reconcile?: boolean; overlapMinutes?: number }
 interface GitSettings { roots?: string[]; stats?: 'lines' | 'files' | 'none'; projects?: string[]; tracker?: string }
@@ -21,9 +22,10 @@ interface SharepointSettings { tenant: string; sites: string[]; maxFiles?: numbe
 interface SymbolsSettings { indexes: string[]; roots?: string[]; maxSymbols?: number; members?: boolean }
 interface OpenapiSettings { specs: string[]; roots?: string[]; scanClients?: boolean; maxScanFiles?: number }
 interface AdoSettings { org: string; projects?: string[]; branchStats?: boolean; definitions?: boolean; caps?: Partial<Caps>; keys?: { pattern?: string; tracker?: string; ignore?: string[] } }
+interface GithubSettings { repos: string[]; tokenEnv: string; since?: string; tracker?: string }
 interface AzureSettings { subscriptions: string[]; envRules?: EnvRule[]; concurrency?: number }
 interface EntraSettings { tenants: EntraTenant[] }
-export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; openapi?: OpenapiSettings; catalog?: CatalogSettings; symbols?: SymbolsSettings; confluence?: ConfluenceSettings; sharepoint?: SharepointSettings; ado?: AdoSettings; azure?: AzureSettings; entra?: EntraSettings }
+export interface SourcesSettings { jira?: JiraSettings; git?: GitSettings; docs?: DocsSettings; openapi?: OpenapiSettings; catalog?: CatalogSettings; symbols?: SymbolsSettings; confluence?: ConfluenceSettings; sharepoint?: SharepointSettings; ado?: AdoSettings; github?: GithubSettings; azure?: AzureSettings; entra?: EntraSettings }
 export interface IdentityPolicy { storeIdentifiers: boolean; config: IdentityConfig; overrides: IdentityOverrides }
 export interface ParsedSources { sources: SourcesSettings; identity: IdentityPolicy; problems: string[] }
 
@@ -191,6 +193,22 @@ function parseDocs(r: Reader, v: unknown): DocsSettings | undefined {
   return out;
 }
 
+function parseGithub(r: Reader, v: unknown): GithubSettings | undefined {
+  const o = r.obj(v, 'sources.github', ['repos', 'token_env', 'since', 'tracker']);
+  if (o === undefined) return undefined;
+  const repos = names(r, o.repos, 'sources.github.repos', (s) => REPO_RE.test(s) && !s.includes('..'), 'must be a repository as owner/name');
+  if ((repos === undefined || repos.length === 0) && (o.repos === undefined || (Array.isArray(o.repos) && o.repos.length === 0))) r.bad('sources.github.repos', 'is required: a list of owner/name');
+  // the NAME of an environment variable; a value that looks like a token is refused without being echoed
+  const tokenEnv = r.str(o.token_env, 'sources.github.token_env', (s) => /^[A-Za-z_][A-Za-z0-9_]{0,99}$/.test(s) && !/^(?:ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)/i.test(s), 'is required: the NAME of an environment variable that holds the token (never the token itself)');
+  let since: string | undefined;
+  if (o.since !== undefined) { const t = typeof o.since === 'string' && o.since.length <= 40 ? Date.parse(o.since) : Number.NaN; if (Number.isNaN(t)) r.bad('sources.github.since', 'must be a date or time such as 2026-01-01'); else since = new Date(t).toISOString(); }
+  if (repos === undefined || repos.length === 0 || tokenEnv === undefined) return undefined;
+  const out: GithubSettings = { repos, tokenEnv };
+  if (since !== undefined) out.since = since;
+  if (o.tracker !== undefined) set(out, 'tracker', r.str(o.tracker, 'sources.github.tracker', (s) => /^[a-z][a-z0-9-]{0,23}$/.test(s), 'must be a tracker name such as jira'));
+  return out;
+}
+
 function parseAdo(r: Reader, v: unknown): AdoSettings | undefined {
   const o = r.obj(v, 'sources.ado', ['org', 'projects', 'branch_stats', 'definitions', 'caps', 'keys']);
   if (o === undefined) return undefined;
@@ -305,6 +323,7 @@ export function parseSourcesConfig(config: unknown): ParsedSources {
     set(sources, 'confluence', parseConfluence(r, s.confluence));
     set(sources, 'sharepoint', parseSharepoint(r, s.sharepoint));
     set(sources, 'ado', parseAdo(r, s.ado));
+    set(sources, 'github', parseGithub(r, s.github));
     set(sources, 'azure', parseAzure(r, s.azure));
     set(sources, 'entra', parseEntra(r, s.entra));
   }

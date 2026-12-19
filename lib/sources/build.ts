@@ -11,6 +11,9 @@ import { oneLine } from '../sanitize.ts';
 import { DEFAULT_KEYS, adoSource } from './ado/index.ts';
 import type { AdoRun, KeyRules } from './ado/index.ts';
 import { azureSource } from './azure/index.ts';
+import { githubSource } from './github/index.ts';
+import type { GithubRun } from './github/index.ts';
+import type { GhGet } from './github/api.ts';
 import { entraSource } from './entra/source.ts';
 import { sharepointSource } from './sharepoint/source.ts';
 import type { SharepointRun } from './sharepoint/source.ts';
@@ -35,6 +38,8 @@ export interface SourceDeps {
   proof(target: string): SiteProof | null;
   /** The read-only client bound to one proved target. */
   az(proof: SiteProof): AzClient;
+  /** The read-only GitHub client bound to one proved `github:owner/name` target. The token is the value of the environment variable `tokenEnv`, read at the first request only. */
+  github?(proof: SiteProof, tokenEnv: string): GhGet;
   /** The git runner; absent: the real one. */
   gitExec?: GitExec;
 }
@@ -57,7 +62,7 @@ export interface BuildInput {
 const unconfigured = (what: string): Skipped => ({ skipped: `not configured: add ${what} to config.json`, kind: 'unconfigured' });
 const connectLine = (target: string): string => {
   const i = target.indexOf(':'), sys = target.slice(0, i), name = target.slice(i + 1);
-  return sys === 'ado' ? `plangraph setup connect ado --org ${name}` : sys === 'azure' ? `plangraph setup connect azure --subscription ${name}` : `plangraph setup connect ${sys === 'sharepoint' ? 'sharepoint' : 'entra'} --tenant ${name}`;
+  return sys === 'github' ? `plangraph setup connect github --repo ${name}` : sys === 'ado' ? `plangraph setup connect ado --org ${name}` : sys === 'azure' ? `plangraph setup connect azure --subscription ${name}` : `plangraph setup connect ${sys === 'sharepoint' ? 'sharepoint' : 'entra'} --tenant ${name}`;
 };
 const lowerWin = (p: string): string => (process.platform === 'win32' ? p.toLowerCase() : p);
 export const inside = (child: string, parent: string): boolean => { const c = lowerWin(path.resolve(child)), p = lowerWin(path.resolve(parent)); return c === p || c.startsWith(p.endsWith(path.sep) ? p : p + path.sep); };
@@ -230,6 +235,30 @@ export function buildSteps(i: BuildInput): Step[] {
     },
   };
 
+  const github: Step = {
+    id: 'github',
+    async prepare(): Promise<Prepared | Skipped> {
+      const g = s.github;
+      if (g === undefined) return unconfigured('sources.github');
+      if (deps.github === undefined) return { skipped: 'no GitHub client is available here', kind: 'unavailable' };
+      const t = trusted(deps, g.repos.map((r) => `github:${r}`));
+      const repos = g.repos.filter((r) => t.proofs.has(`github:${r}`));
+      if (repos.length === 0) return { skipped: 'no repository of sources.github is trusted on this machine', kind: 'refused', lines: t.refusals.map((l) => l.replace(/^.*run: /, '')) };
+      const make = deps.github;
+      const mark = (unit: string): string => `github:${unit}`;
+      const source = githubSource({
+        repos, get: (r) => make(t.proofs.get(`github:${r}`) as SiteProof, g.tokenEnv), full, watermark: (unit) => marks.peek(mark(unit)),
+        ...(g.since !== undefined ? { since: g.since } : {}), ...(g.tracker !== undefined ? { tracker: g.tracker } : s.git?.tracker !== undefined ? { tracker: s.git.tracker } : {}),
+        ...(keys !== undefined ? { projects: new Set(keys) } : {}),
+      });
+      return {
+        id: 'github', source, refusals: t.refusals,
+        isDelta: (_unit, run) => (run as GithubRun | null)?.mode === 'delta',
+        after: (unit, run) => { const w = (run as GithubRun).watermark; if (w !== undefined) marks.set(mark(unit.id), w); },
+      };
+    },
+  };
+
   const azure: Step = {
     id: 'azure',
     async prepare(): Promise<Prepared | Skipped> {
@@ -282,5 +311,5 @@ export function buildSteps(i: BuildInput): Step[] {
     },
   };
 
-  return [jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, azure, entra];
+  return [jira, git, docs, openapi, catalog, symbols, confluence, sharepoint, ado, github, azure, entra];
 }

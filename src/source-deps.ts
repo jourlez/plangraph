@@ -3,9 +3,10 @@
 // clients bound to one trusted target by lib/fetch/az.ts azRunner over the user's own `az` (lib/fetch/az-exec.ts), and the trust proofs of lib/fetch/trust.ts. A test passes its own as `ctx.sourceDeps`.
 import { azRunner } from '../lib/fetch/az.ts';
 import { nodeAzExec } from '../lib/fetch/az-exec.ts';
-import { canonicalTarget, proveTrusted } from '../lib/fetch/trust.ts';
+import { canonicalTarget, isSiteProof, proveTrusted } from '../lib/fetch/trust.ts';
 import { JiraError, makeClient } from '../lib/jira.ts';
 import type { SourceDeps } from '../lib/sources/build.ts';
+import { makeGithubGet } from '../lib/sources/github/api.ts';
 import { clientBase, isAliasName, resolveTenant, tenantCredentials } from './jira-tenant.ts';
 import type { JiraSettings } from './jira-tenant.ts';
 import type { Ctx } from './context.ts';
@@ -15,6 +16,7 @@ export function defaultSourceDeps(ctx: Ctx): SourceDeps {
   return {
     proof: (target) => proveTrusted(target, ctx.env),
     az: (proof) => azRunner(proof, { exec: az, env: ctx.env }),
+    github: (proof, tokenEnv) => { if (!isSiteProof(proof)) throw new Error('github: no trust proof'); return makeGithubGet({ token: () => ctx.env[tokenEnv], tokenName: tokenEnv, ...(ctx.fetch ? { fetch: ctx.fetch } : {}) }); },
     async jira() {
       const res = resolveTenant(ctx.config().jira as JiraSettings | undefined, ctx.root, ctx.env);
       if (res.aliasProblem !== null) throw new JiraError('bad_config', res.aliasProblem);

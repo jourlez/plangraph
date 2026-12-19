@@ -30,6 +30,7 @@ const FULL = {
     symbols: { indexes: ['index.scip'], roots: ['clones'], max_symbols: 100, members: true },
     confluence: { spaces: ['ENG'], max_pages: 50, body_format: 'atlas_doc_format', max_text_bytes: 2048, labels: false, overlap_minutes: 3, reconcile_days: 1 },
     sharepoint: { tenant: TENANT_A, sites: ['https://acme.sharepoint.com/sites/Engineering'], caps: { max_files: 10, max_text_bytes: 2048 } },
+    github: { repos: ['Acme/api'], token_env: 'ACME_PR_READER', since: '2026-01-01', tracker: 'jira' },
     ado: { org: 'acme', projects: ['platform'], branch_stats: true, definitions: true, caps: { threads: 5 }, keys: { pattern: 'ACME-\\d+', tracker: 'jira', ignore: ['UTF'] } },
     azure: { subscriptions: [SUB], env_rules: [{ match: 'name', pattern: 'prod', env: 'prod' }], concurrency: 2 },
     entra: { tenants: [{ tenant: TENANT_A, label: 'Acme' }] },
@@ -37,7 +38,7 @@ const FULL = {
 };
 function rig(settings: SourcesSettings, over: { deps?: Partial<SourceDeps>; trusted?: string[]; rootOverride?: string[]; full?: boolean } = {}) {
   const marks = watermarkStore(null, { full: over.full ?? false }), trusted = over.trusted ?? [];
-  const deps: SourceDeps = { jira: async () => { throw new JiraError('not_trusted', 'no'); }, proof: (t) => (trusted.includes(t) ? proofOf(t) : null), az: () => unused, ...over.deps };
+  const deps: SourceDeps = { jira: async () => { throw new JiraError('not_trusted', 'no'); }, proof: (t) => (trusted.includes(t) ? proofOf(t) : null), az: () => unused, github: () => async () => { throw new Error('unused'); }, ...over.deps };
   const steps = Object.fromEntries(buildSteps({ settings, deps, marks, full: over.full ?? false, rootOverride: over.rootOverride ?? [], workspaceRoot: path.resolve('ws-root'), graphDir: path.resolve('ws-root', '.graph'), repoIds: async () => [] }).map((s) => [s.id, s]));
   return { steps, marks };
 }
@@ -49,7 +50,7 @@ test('a fully set config builds every source with its options, in full and in de
   assert.deepEqual(parsed.problems, []);
   const jira = confluenceClient(confluenceDouble(acmeWorld()));
   for (const full of [false, true]) {
-    const r = rig(parsed.sources, { full, trusted: ['ado:acme', `azure:${SUB}`, `entra:${TENANT_A}`, `sharepoint:${TENANT_A}`], deps: { jira: async () => ({ client: jira, tenant: 'acme', siteUrl: SITE }) } });
+    const r = rig(parsed.sources, { full, trusted: ['ado:acme', 'github:Acme/api', `azure:${SUB}`, `entra:${TENANT_A}`, `sharepoint:${TENANT_A}`], deps: { jira: async () => ({ client: jira, tenant: 'acme', siteUrl: SITE }) } });
     for (const id of Object.keys(r.steps)) { const p = await prepared(r.steps[id]); assert.equal(p.id, id); }
   }
 });
