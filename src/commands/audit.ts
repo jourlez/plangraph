@@ -177,10 +177,8 @@ function fromFlow(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cac
 }
 /** `record reopen KEY... --reason TEXT [--undo]`: the tracker says Done but the work cannot be found (the code was searched for and is not there): the ticket is open in the plan, with the reason kept on the ticket,
  *  and no later tracker sync (`record schedule tracker --status`, `record fingerprints --from-cache`) puts Done back. `--undo` removes the reopening. The tracker itself is never written. */
-function reopen(ctx: Ctx, args: Args<{ reason?: string; undo?: boolean }>): number {
-  const keys = args.positionals, reason = oneLine(args.values.reason ?? '', 300);
-  if (!keys.length) throw usage('record reopen needs one or more ticket keys');
-  if (!args.values.undo && reason === '') throw usage('record reopen needs --reason TEXT: say what was searched and not found');
+/** Sets the given tickets open in the plan (or, with `undo`, removes the reopening), with the reason kept on the ticket and as a proof record. Throws a data error for a key the plan does not hold. */
+export function applyReopen(ctx: Ctx, keys: readonly string[], reason: string, undo: boolean): void {
   needBrain(ctx);
   const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, have = new Set(tickets.map((t) => String(t.key)));
   const missing = keys.filter((k) => !have.has(k));
@@ -188,12 +186,18 @@ function reopen(ctx: Ctx, args: Args<{ reason?: string; undo?: boolean }>): numb
   const hit = new Set(keys);
   const next = tickets.map((t) => {
     if (!hit.has(String(t.key))) return t;
-    if (args.values.undo) { const { reopened: _gone, ...rest } = t; return rest; }
+    if (undo) { const { reopened: _gone, ...rest } = t; return rest; }
     return { ...t, jira_status: 'To Do', reopened: `${reason} (${new Date().toISOString().slice(0, 10)})` };
   });
   store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
   const at = new Date().toISOString();
-  writeProofs(store, keys.map((k) => ({ task: k, kind: args.values.undo ? 'reopen_undone' as const : 'reopened' as const, at, reason: args.values.undo ? 'reopening removed' : reason })));
+  writeProofs(store, keys.map((k) => ({ task: k, kind: undo ? 'reopen_undone' as const : 'reopened' as const, at, reason: undo ? 'reopening removed' : reason })));
+}
+function reopen(ctx: Ctx, args: Args<{ reason?: string; undo?: boolean }>): number {
+  const keys = args.positionals, reason = oneLine(args.values.reason ?? '', 300);
+  if (!keys.length) throw usage('record reopen needs one or more ticket keys');
+  if (!args.values.undo && reason === '') throw usage('record reopen needs --reason TEXT: say what was searched and not found');
+  applyReopen(ctx, keys, reason, args.values.undo === true);
   ctx.io.out(`${args.values.undo ? 'reopening removed from' : 'reopened'} ${keys.length} ticket(s); run \`plangraph maintain build\``);
   return 0;
 }
