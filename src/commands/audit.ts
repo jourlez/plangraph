@@ -129,7 +129,8 @@ function fromCache(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-ca
   needBrain(ctx);
   const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, tracker = trackerStatuses(ctx);
   let changed = 0;
-  const next = tickets.map((t) => { const s = tracker.get(String(t.key)); if (s === undefined || t.jira_status === s) return t; changed++; return { ...t, jira_status: oneLine(s, 80) }; });
+  const next = tickets.map((t) => { const s = tracker.get(String(t.key)); if (s === undefined || t.jira_status === s || typeof t.reopened === 'string') return t; // a reopened ticket keeps the owner's word until `record reopen --undo`
+     changed++; return { ...t, jira_status: oneLine(s, 80) }; });
   if (changed) store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
   ctx.io.out(`fingerprint snapshot: jira_status set from the tracker cache for ${changed} ticket(s)${changed ? '; run `plangraph maintain build`' : ''}`);
   return 0;
@@ -152,6 +153,26 @@ function fromFlow(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cac
   });
   if (changed) store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
   ctx.io.out(`jira_status Done set from a recorded flow done for ${changed} ticket(s)${changed ? '; run `plangraph maintain build`' : ''}`);
+  return 0;
+}
+/** `record reopen KEY... --reason TEXT [--undo]`: the tracker says Done but the work cannot be found (the code was searched for and is not there): the ticket is open in the plan, with the reason kept on the ticket,
+ *  and no later tracker sync (`record schedule tracker --status`, `record fingerprints --from-cache`) puts Done back. `--undo` removes the reopening. The tracker itself is never written. */
+function reopen(ctx: Ctx, args: Args<{ reason?: string; undo?: boolean }>): number {
+  const keys = args.positionals, reason = oneLine(args.values.reason ?? '', 300);
+  if (!keys.length) throw usage('record reopen needs one or more ticket keys');
+  if (!args.values.undo && reason === '') throw usage('record reopen needs --reason TEXT: say what was searched and not found');
+  needBrain(ctx);
+  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, have = new Set(tickets.map((t) => String(t.key)));
+  const missing = keys.filter((k) => !have.has(k));
+  if (missing.length) throw dataError(`no such ticket: ${missing.map((k) => ident(k, 120)).join(', ')}`);
+  const hit = new Set(keys);
+  const next = tickets.map((t) => {
+    if (!hit.has(String(t.key))) return t;
+    if (args.values.undo) { const { reopened: _gone, ...rest } = t; return rest; }
+    return { ...t, jira_status: 'To Do', reopened: `${reason} (${new Date().toISOString().slice(0, 10)})` };
+  });
+  store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
+  ctx.io.out(`${args.values.undo ? 'reopening removed from' : 'reopened'} ${keys.length} ticket(s); run \`plangraph maintain build\``);
   return 0;
 }
 async function refsUpdate(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean; 'from-flow'?: boolean }>): Promise<number> {
@@ -372,6 +393,7 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
 const B = { type: 'boolean' }, S = { type: 'string' };
 export const commands: CommandMap = {
   stale: { run: stale, positionals: [0, 0], options: { ref: S, jira: S, list: B, full: B, impact: B }, summary: 'which verdicts no longer match their inputs (plan text, files, Jira, links, rules)' },
+  'record reopen': { run: reopen as never, positionals: [1, Infinity], writes: 'text', guard: 'strict', options: { reason: S, undo: B }, summary: 'KEY... --reason TEXT [--undo]: a ticket the tracker calls Done whose work cannot be found stays open in the plan, with the reason kept; tracker syncs do not put Done back; nothing is written to the tracker' },
   'record fingerprints': { run: refsUpdate, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { ref: S, jira: S, full: B, reqs: B, 'from-cache': B, 'from-flow': B }, summary: 'record fresh input fingerprints in refs.jsonl (all tickets, or the keys given); --reqs: only the criteria stamp on rows without one; --from-cache: tracker cache statuses into the snapshot; --from-flow: a recorded `flow done` closes a task whose status is empty or not started' },
   units: { run: units, positionals: [0, 0], writes: 'file', options: { keys: S, 'keys-file': S, stale: B, 'open-producers': B, jira: S, ref: S, full: B, size: { type: 'integer', min: 1, max: 1000 }, text: S, out: S, 'tokens-per-unit': { type: 'integer', min: 0, max: 100000000 } }, summary: 'audit units (bundles plus input lists) for agents' },
   bundle: { run: bundle, positionals: [0, Infinity], guard: 'none', options: { ref: S, text: S }, summary: 'one ticket per section: row, plan task text, needs with positions, findings, Jira text' },

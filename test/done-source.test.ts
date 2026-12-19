@@ -112,3 +112,17 @@ test('record fingerprints --from-flow closes a task a flow done recorded, only w
   assert.match(await w.text(['status']), /done 2\/3 tasks in the plan/);
   assert.match((await w.run(['record', 'fingerprints', '--from-flow'])).out.join('\n'), /for 0 ticket/, 'running it again changes nothing');
 });
+
+test('record reopen keeps a ticket open against a tracker Done, and a sync does not put Done back until --undo', async () => {
+  const w = await makeWorld({ tickets: tickets({ 'sp:w/1': { jira_status: 'Done' } }) });
+  assert.equal((await w.run(['record', 'reopen', 'sp:w/1'])).code, 2, 'a reason is required');
+  const r = await w.run(['record', 'reopen', 'sp:w/1', '--reason', 'searched every branch, no code']);
+  assert.equal(r.code, 0, r.err.join('\n'));
+  assert.equal((await w.run(['record', 'reopen', 'sp:nope/9', '--reason', 'x'])).code, 2, 'an unknown ticket is refused');
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  assert.match(await w.text(['status']), /done 0\/3 tasks in the plan/);
+  const sync = await w.run(['record', 'fingerprints', '--from-cache']);
+  assert.doesNotMatch(sync.out.join('\n'), /set from the tracker cache for 2 ticket/, 'the reopened ticket keeps the owner word');
+  assert.equal((await w.run(['record', 'reopen', 'sp:w/1', '--undo'])).code, 0);
+  assert.match((await w.run(['record', 'fingerprints', '--from-cache'])).out.join('\n'), /set from the tracker cache for [12] ticket/);
+});

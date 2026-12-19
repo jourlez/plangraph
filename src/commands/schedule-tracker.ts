@@ -61,7 +61,7 @@ async function scheduleTracker(ctx: Ctx, args: Args<{ write?: boolean; 'overwrit
       const pts = Number(str(o.fields.story_points));
       if (v.sp && (t.sp === null || t.sp === undefined) && str(o.fields.story_points) !== '' && Number.isFinite(pts) && pts >= 0) { nt = { ...nt, sp: pts }; rows.sized.push(key); }
       const status = oneLine(str(o.fields.status), 80);
-      if (v.status && status !== '' && t.jira_status !== status) { nt = { ...nt, jira_status: status }; rows.status.push(key); }
+      if (v.status && status !== '' && t.jira_status !== status && typeof t.reopened !== 'string') { nt = { ...nt, jira_status: status }; rows.status.push(key); }
       if (nt !== t) nextTickets[nextTickets.indexOf(t)] = nt;
     }
 
