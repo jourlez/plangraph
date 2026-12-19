@@ -42,7 +42,7 @@ const NEEDS_DECISION: Readonly<Record<string, readonly string[]>> = {
   'older than 1.0, called by tests or by scripts/ only (backtest, forecast, solver measurement, the older Jira client, open-item helpers): delete them or accept them as library surface': [
     'lib/backtest.ts#throughputOf', 'lib/forecast.ts#conformalQuantile', 'lib/forecast.ts#normCdf',
     'lib/graph/mem.ts#bfs', 'lib/graph/mem.ts#buildAdjacency', 'lib/graph/mem.ts#criticalPath', 'lib/graph/mem.ts#shortestPath',
-    'lib/jira/credentials.ts#getCredentials', 'lib/jira/credentials.ts#getCredentialsFor', 'lib/jira/credentials.ts#siteTag', 'lib/jira/render.ts#fetchChangelog',
+    'lib/jira/render.ts#fetchChangelog',
     'lib/jira/snapshot.ts#parseSnapshotJsonl', 'lib/jira/snapshot.ts#snapshotToJsonl', 'lib/jira/snapshot.ts#toLegacyMap',
     'lib/openitems.ts#blocksReady', 'lib/openitems.ts#effectiveDue', 'lib/openitems.ts#overdueItems', 'lib/render.ts#outputMode',
     'lib/solver-measure.ts#dominanceWeights', 'lib/solver-measure.ts#keepVariant', 'lib/solver-measure.ts#neighborhoodWins',

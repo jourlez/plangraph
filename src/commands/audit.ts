@@ -193,12 +193,17 @@ export function applyReopen(ctx: Ctx, keys: readonly string[], reason: string, u
   const at = new Date().toISOString();
   writeProofs(store, keys.map((k) => ({ task: k, kind: undo ? 'reopen_undone' as const : 'reopened' as const, at, reason: undo ? 'reopening removed' : reason })));
 }
-function reopen(ctx: Ctx, args: Args<{ reason?: string; undo?: boolean }>): number {
+async function reopen(ctx: Ctx, args: Args<{ reason?: string; undo?: boolean; unfound?: boolean; cascade?: boolean }>): Promise<number> {
+  if (args.values.unfound) { // the Done tasks `check --done` calls not_found: no keys, no reason (it records its own)
+    if (args.positionals.length || args.values.reason !== undefined || args.values.undo) throw usage('--unfound takes no key, no --reason and no --undo');
+    return (await import('./check-done.ts')).reopenUnfound(ctx, args.values.cascade === true);
+  }
+  if (args.values.cascade) throw usage('--cascade goes with --unfound');
   const keys = args.positionals, reason = oneLine(args.values.reason ?? '', 300);
-  if (!keys.length) throw usage('record reopen needs one or more ticket keys');
+  if (!keys.length) throw usage('record reopen needs one or more ticket keys (or --unfound)');
   if (!args.values.undo && reason === '') throw usage('record reopen needs --reason TEXT: say what was searched and not found');
   applyReopen(ctx, keys, reason, args.values.undo === true);
-  ctx.io.out(`${args.values.undo ? 'reopening removed from' : 'reopened'} ${keys.length} ticket(s); run \`plangraph maintain build\``);
+  ctx.io.out(`${args.values.undo ? 'reopening removed for' : 'reopened'} ${keys.length} ticket(s); run \`plangraph maintain build\``);
   return 0;
 }
 async function refsUpdate(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean; 'from-flow'?: boolean }>): Promise<number> {
@@ -419,7 +424,7 @@ async function units(ctx: Ctx, args: Args<StaleValues & { keys?: string; 'keys-f
 const B = { type: 'boolean' }, S = { type: 'string' };
 export const commands: CommandMap = {
   stale: { run: stale, positionals: [0, 0], options: { ref: S, jira: S, list: B, full: B, impact: B }, summary: 'which verdicts no longer match their inputs (plan text, files, Jira, links, rules)' },
-  'record reopen': { run: reopen as never, positionals: [1, Infinity], writes: 'text', guard: 'strict', options: { reason: S, undo: B }, summary: 'KEY... --reason TEXT [--undo]: a ticket the tracker calls Done whose work cannot be found stays open in the plan, with the reason kept; tracker syncs do not put Done back; nothing is written to the tracker' },
+  'record reopen': { run: reopen as never, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { reason: S, undo: B, unfound: B, cascade: B }, summary: 'KEY... --reason TEXT [--undo] | --unfound [--cascade]: a ticket the tracker calls Done whose work cannot be found stays open in the plan, with the reason kept; tracker syncs do not put Done back; nothing is written to the tracker' },
   'record fingerprints': { run: refsUpdate, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { ref: S, jira: S, full: B, reqs: B, 'from-cache': B, 'from-flow': B }, summary: 'record fresh input fingerprints in refs.jsonl (all tickets, or the keys given); --reqs: only the criteria stamp on rows without one; --from-cache: tracker cache statuses into the snapshot; --from-flow: a recorded `flow done` closes a task whose status is empty or not started' },
   units: { run: units, positionals: [0, 0], writes: 'file', options: { keys: S, 'keys-file': S, stale: B, 'open-producers': B, jira: S, ref: S, full: B, size: { type: 'integer', min: 1, max: 1000 }, text: S, out: S, 'tokens-per-unit': { type: 'integer', min: 0, max: 100000000 } }, summary: 'audit units (bundles plus input lists) for agents' },
   bundle: { run: bundle, positionals: [0, Infinity], guard: 'none', options: { ref: S, text: S }, summary: 'one ticket per section: row, plan task text, needs with positions, findings, Jira text' },

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { effectiveStatus } from '../../lib/done.ts';
 import { closedStatuses } from '../../lib/frozen.ts';
+import { isEpicKey } from '../../lib/sizegate.ts';
 import { newestObs, obsFor, sysName } from './tracker-obs.ts';
 import type { EffectiveStatus } from '../../lib/done.ts';
 import type { Model } from '../../lib/model.ts';
@@ -76,3 +77,16 @@ export function reopenedAt(ctx: Ctx): Map<string, string> {
 }
 /** True when the reopening is newer than the tracker's last change to the issue (or the tracker gives no time): the owner's word that the work is not there stands. */
 export const reopenStands = (reopened: string | undefined, trackerUpdated: string | undefined): boolean => reopened !== undefined && (trackerUpdated === undefined || trackerUpdated === '' || reopened > trackerUpdated);
+
+/** The `sp:` tasks (not epics) of the plan and which of them are closed: an effective status in the closed set (the plan snapshot, else the tracker), or a done marker (impl_status).
+ *  The one place the check reports ask "is this task done", so none of them reads a status column itself. */
+export function closedTasks(ctx: Ctx): { tasks: Set<string>; closed: Set<string> } {
+  const eff = effectiveStatuses(ctx), closedSt = closedStatuses(ctx.config()), tasks = new Set<string>(), closed = new Set<string>();
+  const marks = new Map((ctx.db().all('SELECT "key", impl_status FROM ticket') as Array<Record<string, unknown>>).map((r) => [String(r.key), r.impl_status]));
+  for (const [key, e] of eff) {
+    if (!key.startsWith('sp:') || isEpicKey(key)) continue;
+    tasks.add(key);
+    if (closedSt.has(e.status) || marks.get(key) === 'done') closed.add(key);
+  }
+  return { tasks, closed };
+}

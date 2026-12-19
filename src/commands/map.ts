@@ -20,7 +20,7 @@ async function map(ctx: Ctx, args: Args<{ repo?: string }>): Promise<number> {
   // and the plan still holds open is named, not counted
   const line = `done ${done.done}/${done.tasks} tasks in the plan (${done.fromPlan} from plan snapshot, ${done.fromTracker} from the tracker's fetch cache or history tier)${lag.tasks ? `; ${lagText(lag, '')}` : ''}`;
   const sline = co.keys.length ? `${co.keys.length} open task${co.keys.length === 1 ? '' : 's'} (${co.sp} SP) sit${co.keys.length === 1 ? 's' : ''} in closed sprints (${co.sprints.map((x) => `S${x}`).join(', ')}): plangraph check names the next step` : null;
-  const hy = hygiene(ctx), hline = hy.unsized.length + hy.closedSprintOpen.length + hy.capacityMissing.length ? `hygiene: ${hy.unsized.length} unsized, ${hy.closedSprintOpen.length} open in closed sprints, ${hy.capacityMissing.length} owner${hy.capacityMissing.length === 1 ? '' : 's'} without capacity: plangraph check --hygiene lists them` : null;
+  const hy = hygiene(ctx), hline = hy.unsized.length + hy.capacityMissing.length ? `hygiene: ${hy.unsized.length} unsized, ${hy.capacityMissing.length} owner${hy.capacityMissing.length === 1 ? '' : 's'} without capacity: plangraph check --hygiene lists them (open tasks in closed sprints are named above)` : null; // the closed-sprint count is the line above's
   const fresh = knowledgeFreshness(readKnowledgeRows(ctx.dir), isoDay(ctx.now()));
   const kline = fresh.sources ? `knowledge: ${fresh.sources} saved sources, newest ${fresh.newest}, ${fresh.stale} stale` : null;
   const extra = Math.ceil((line.length + (kline?.length ?? 0) + (sline?.length ?? 0) + (hline?.length ?? 0) + 3) / 4); // the lines appended below count against the 500-token bound

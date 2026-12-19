@@ -84,14 +84,14 @@ async function explain(ctx: Ctx, args: Args): Promise<number> {
     ctx.io.data?.({ commands: [describe(name, c)], exit: Object.fromEntries(EXIT_MEANING) }, { next: [] });
     return 0;
   }
-  out('plangraph: one plan question per command. terse by default; -v detail; --json envelope v2 {v,cmd,ok,exit,data,fresh,next}');
+  out('plangraph: terse, -v detail, --json envelope v2 {v,cmd,ok,exit,data,fresh,next}');
   out(exitLine());
   for (const [job, firsts] of JOBS) {
     const group = names.filter((n) => firsts.includes(n.split(' ')[0] as string));
     if (group.length) out(`${job}: ${group.join(', ')}`);
   }
   out(`global: ${GLOBAL}`);
-  out('more: plangraph explain COMMAND | plangraph explain --json');
+  out('more: explain COMMAND | explain --json');
   ctx.io.data?.({ commands: names.map((n) => describe(n, registry.get(n) as Command)), exit: Object.fromEntries(EXIT_MEANING) }, { next: [] }); // registry keys
   return 0;
 }

@@ -1,7 +1,7 @@
 $ plangraph explain
 exit: 0
 --- stdout
-plangraph: one plan question per command. terse by default; -v detail; --json envelope v2 {v,cmd,ok,exit,data,fresh,next}
+plangraph: terse, -v detail, --json envelope v2 {v,cmd,ok,exit,data,fresh,next}
 exit: 0 ok, 1 negative answer, 2 usage or data error, 3 environment missing, 4 refused, 5 internal error
 look: census, find, graph, impact, status, ticket, trace
 judge: check, check commit-msg, forecast, scenario, try
@@ -14,5 +14,5 @@ setup: setup connect, setup doctor, setup githooks, setup harden, setup init, se
 maintain: maintain bootstrap, maintain build, maintain card, maintain compact, maintain consent-hook, maintain export, maintain fmt, maintain hook, maintain migrate, maintain refresh, maintain resolve, maintain schedule, maintain units
 help: explain
 global: --json -v --dir DIR --if-present
-more: plangraph explain COMMAND | plangraph explain --json
+more: explain COMMAND | explain --json
 --- stderr

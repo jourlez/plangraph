@@ -7,6 +7,7 @@ import { closedStatuses } from '../../lib/frozen.ts';
 import { regexSafe } from '../../lib/regexsafe.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { newestObs, sysName } from './tracker-obs.ts';
+import { closedTasks } from './done-source.ts';
 import { usage, fenceBlock } from './shared.ts';
 import type { Ctx } from '../context.ts';
 
@@ -41,7 +42,7 @@ export function linkReport(ctx: Ctx): LinkView {
     issues.push({ key: o.xid, title: str(f.title) || str(f.summary), points: typeof pts === 'number' ? pts : null, status: str(f.status) });
   }
   const opts = linkOpts(ctx), r = suggestLinks(tasks, issues, opts), closed = closedStatuses(ctx.config());
-  const done = new Set((d.all('SELECT "key", jira_status, impl_status FROM ticket') as Rec[]).filter((t) => closed.has(String(t.jira_status ?? '')) || (String(t.key).startsWith('sp:') && t.impl_status === 'done')).map((t) => String(t.key)));
+  const done = closedTasks(ctx).closed;
   const open = new Map(issues.map((i) => [i.key, !closed.has(i.status)]));
   const floor = Math.min(opts.minScore, 0.5);
   return { ...r, lookalikes: r.orphans.filter((o) => o.nearest !== '' && o.score >= floor && done.has(o.nearest) && open.get(o.key) === true).map((o) => ({ key: o.key, task: o.nearest, score: o.score })) };

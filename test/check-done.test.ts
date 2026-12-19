@@ -34,7 +34,7 @@ const W = () => makeWorld({
   commits: [{ subject: 'PRJ-1 add a', files: ['src/a.ts'] }, { subject: 'misc work', files: ['src/d.ts'] }, { subject: 'PRJ-5 add e', files: ['src/e.ts'] }],
 });
 
-test('check --done gives each Done task a verdict and reopens nothing without --write', async () => {
+test('check --done gives each Done task a verdict and reopens nothing', async () => {
   const w = await W();
   const r = await w.run(['check', '--done']);
   assert.equal(r.code, 0, r.err.join('\n'));
@@ -44,14 +44,14 @@ test('check --done gives each Done task a verdict and reopens nothing without --
   assert.match(await w.text(['status']), /done 5\/5/);
 });
 
-test('check --done --write reopens a not_found task and refuses while a Done consumer needs it unless --cascade', async () => {
+test('record reopen --unfound reopens a not_found task and refuses while a Done consumer needs it unless --cascade', async () => {
   const w = await W();
   readStoreAt(w.dir).addRows('edge', [{ consumer: 'sp:w/5', producer: 'sp:w/2', kind: 'needs', note: '' }] as never);
   assert.equal((await w.run(['maintain', 'build'])).code, 0);
-  const refuse = await w.run(['check', '--done', '--write']);
+  const refuse = await w.run(['record', 'reopen', '--unfound']);
   assert.equal(refuse.code, 2);
   assert.match(refuse.err.join('\n'), /sp:w\/5/);
-  const ok = await w.run(['check', '--done', '--write', '--cascade']);
+  const ok = await w.run(['record', 'reopen', '--unfound', '--cascade']);
   assert.equal(ok.code, 0, ok.err.join('\n'));
   assert.equal((await w.run(['maintain', 'build'])).code, 0);
   assert.match(await w.text(['status']), /done 3\/5/);

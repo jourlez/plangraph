@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const DIR = path.join(ROOT, 'lib/jira');
-const MODULES = ['types', 'redact', 'error', 'host', 'registry', 'credentials', 'client', 'snapshot', 'render', 'provider', 'index'];
+const MODULES = ['types', 'redact', 'error', 'host', 'registry', 'credentials', 'client', 'snapshot', 'render', 'write', 'provider', 'index'];
 const read = (m: string) => fs.readFileSync(path.join(DIR, `${m}.ts`), 'utf8');
 
 interface SiblingImport { from: string; typeOnly: boolean }
@@ -24,7 +24,7 @@ function siblingImports(m: string): SiblingImport[] {
 const siblings = (m: string) => [...new Set(siblingImports(m).map((i) => i.from))].sort();
 const valueSiblings = (m: string) => [...new Set(siblingImports(m).filter((i) => !i.typeOnly).map((i) => i.from))].sort();
 
-test('the directory holds exactly the eleven modules', () => {
+test('the directory holds exactly the twelve modules', () => {
   assert.deepEqual(fs.readdirSync(DIR).sort(), MODULES.map((m) => `${m}.ts`).sort());
 });
 
@@ -35,7 +35,7 @@ test('each module imports alone in a child process', () => {
   }
 });
 
-test('every sibling import names one of the eleven modules', () => {
+test('every sibling import names one of the twelve modules', () => {
   for (const m of MODULES) for (const s of siblings(m)) assert.ok(MODULES.includes(s) && s !== 'index', `${m} imports ./${s}.ts`);
 });
 
@@ -48,7 +48,7 @@ test('types and redact import no sibling; error imports only redact (and types, 
 
 test('client is imported only by snapshot, render and index', () => {
   const importers = MODULES.filter((m) => siblings(m).includes('client'));
-  for (const m of importers) assert.ok(['snapshot', 'render', 'index', 'provider'].includes(m), `${m} imports client`);
+  for (const m of importers) assert.ok(['snapshot', 'render', 'index', 'provider', 'write'].includes(m), `${m} imports client`);
   assert.ok(importers.includes('index'));
 });
 

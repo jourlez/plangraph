@@ -348,7 +348,7 @@ export function writeCredentials(t: TenantResolution, proof: SiteProof | null, e
   if (!t.tenant) throw new JiraError('bad_config', 'no tracker site is decided for this repository, so nothing can be written (see docs/JIRA.md)');
   if (!proofCovers(proof, t.tenant)) throw notTrusted(t, env);
   const intercept = interceptProblem(env);
-  if (intercept !== null) throw new JiraError('bad_config', intercept);
+  if (intercept !== null) throw new JiraError('bad_config', intercept); // the same refusal as the read path: a proxy or certificate variable inside Claude Code
   const c = writeCredentialFrom(env);
   if (c === null) throw new JiraError('no_credentials', 'no write credential: set PLANGRAPH_TRACKER_WRITE_TOKEN (and PLANGRAPH_TRACKER_WRITE_EMAIL for a Cloud site); every write is refused without it (see docs/JIRA.md, Writing to the tracker)');
   return c;

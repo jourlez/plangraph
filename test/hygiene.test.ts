@@ -50,6 +50,6 @@ test('--json carries the three lists; --hygiene refuses another mode flag value 
   const bad = plain().run('check', '--hygiene', '--strict'); assert.equal(bad.status, 2, bad.stdout + bad.stderr);
 });
 test('status prints the counts when there are problems, nothing when the plan is clean', () => {
-  assert.match(tracked().run('status').stdout, /hygiene: 2 unsized, 1 open in closed sprints, 1 owner without capacity/);
+  assert.match(tracked().run('status').stdout, /hygiene: 2 unsized, 1 owner without capacity/);
   assert.doesNotMatch(plain().run('status').stdout, /hygiene:/);
 });

@@ -233,7 +233,8 @@ to enable them, pick one (this command never changes git config):
   git:      git config core.hooksPath .githooks
   lefthook: add to lefthook.yml, one block per hook, e.g.
               post-commit: { commands: { plangraph: { run: plangraph maintain refresh --fast --quiet || true } } }
-              (also post-merge, post-checkout, post-rewrite; for the check: pre-commit: plangraph check --quiet)
+              (also post-merge, post-checkout, post-rewrite; for the check: pre-commit: plangraph check --quiet;
+               for the key check: commit-msg: { commands: { plangraph: { run: plangraph check commit-msg {1} } } })
   husky:    copy a script to .husky/<hook> (for example cp .githooks/post-commit .husky/post-commit)
 ```
 

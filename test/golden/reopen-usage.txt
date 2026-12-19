@@ -2,5 +2,5 @@ $ plangraph record reopen
 exit: 2
 --- stdout
 --- stderr
-error: expected at least 1 argument, got 0
+error: record reopen needs one or more ticket keys (or --unfound)
 try: plangraph explain record reopen

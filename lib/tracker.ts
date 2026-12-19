@@ -6,6 +6,8 @@ import type { Ctx } from '../src/context.ts';
 import type { Trust } from '../src/jira-tenant.ts';
 import type { Authorize, JiraWriter } from './jira/write.ts';
 import type { JiraClient } from './jira/types.ts';
+export { parseAuthorize } from './jira/write.ts';
+export type { Authorize, JiraWriter, JiraClient };
 import type { AuthMode, ImportResult, JiraCredentials, PullOptions, PullResult, RawImport, RawIssue, Snapshot } from './jira.ts';
 
 export { siteTag, parseSnapshotJsonl, snapshotToJsonl, toLegacyMap } from './jira.ts';

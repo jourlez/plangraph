@@ -457,26 +457,26 @@
  },
  {
   "file": "lib/forecast.ts",
-  "line": "const e = mode === 'ticket' ? par.se * normal(rnd) : 0, mu = mode === 'ticket' ? par.mu[sizeClass(g.sp.get(k) as number)] as number : 0, cap = capOf(cfg, o); // every key has an sp; mu has S, M and L",
-  "mutated": "const e = mode === 'ticket' ? par.se * normal(rnd) : 1, mu = mode === 'ticket' ? par.mu[sizeClass(g.sp.get(k) as number)] as number : 0, cap = capOf(cfg, o); // every key has an sp; mu has S, M and L",
-  "why": "e and mu are only used in ticket mode; in capacity mode their value is never read"
+  "line": "const e = mode === 'ticket' ? par.se * normal(rnd) : 0, mu = muAt[i] as number;",
+  "mutated": "const e = mode === 'ticket' ? par.se * normal(rnd) : 1, mu = muAt[i] as number;",
+  "why": "e is only used in ticket mode; in capacity mode its value is never read"
  },
  {
   "file": "lib/forecast.ts",
-  "line": "const e = mode === 'ticket' ? par.se * normal(rnd) : 0, mu = mode === 'ticket' ? par.mu[sizeClass(g.sp.get(k) as number)] as number : 0, cap = capOf(cfg, o); // every key has an sp; mu has S, M and L",
-  "mutated": "const e = mode === 'ticket' ? par.se * normal(rnd) : 0, mu = mode === 'ticket' ? par.mu[sizeClass(g.sp.get(k) as number)] as number : 1, cap = capOf(cfg, o); // every key has an sp; mu has S, M and L",
-  "why": "e and mu are only used in ticket mode; in capacity mode their value is never read"
+  "line": "muAt[i] = mode === 'ticket' ? par.mu[sizeClass(spOf[i] as number)] as number : 0;",
+  "mutated": "muAt[i] = mode === 'ticket' ? par.mu[sizeClass(spOf[i] as number)] as number : 1;",
+  "why": "mu is only used in ticket mode; in capacity mode its value is never read"
  },
  {
   "file": "lib/forecast.ts",
-  "line": "while (s < start + H) { const u = used.get(o + '|' + s) || 0, z = size(s); if (u === 0 || u + z <= cap) { used.set(o + '|' + s, u + z); break; } s++; }",
-  "mutated": "while (s <= start + H) { const u = used.get(o + '|' + s) || 0, z = size(s); if (u === 0 || u + z <= cap) { used.set(o + '|' + s, u + z); break; } s++; }",
-  "why": "a ticket placed at exactly start + H is marked dead by the next line either way"
+  "line": "while (s < start + H) {",
+  "mutated": "while (s <= start + H) {",
+  "why": "a ticket placed at exactly start + H is marked dead by the check after the loop either way, and a dead run ends without using the extra draw"
  },
  {
   "file": "lib/forecast.ts",
-  "line": "at.set(k, s); if (s > last) last = s;",
-  "mutated": "at.set(k, s); if (s >= last) last = s;",
+  "line": "at[i] = s; if (s > last) last = s;",
+  "mutated": "at[i] = s; if (s >= last) last = s;",
   "why": "assigning the same value again when equal leaves last unchanged"
  },
  {

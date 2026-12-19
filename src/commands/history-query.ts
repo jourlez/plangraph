@@ -73,9 +73,9 @@ async function trace(ctx: Ctx, args: Args<{ depth?: number; type?: string[]; dir
 async function planContext(ctx: Ctx, key: string): Promise<string> {
   const d = ctx.db(), x = d.get("SELECT x.id FROM xref x JOIN ticket t ON t.key = x.id WHERE x.type = 'ticket' AND x.xid = ? ORDER BY x.id LIMIT 1", key) as { id?: unknown } | undefined;
   if (x === undefined) return '';
-  const pk = String(x.id), t = d.get('SELECT jira_status, impl_status FROM ticket WHERE key = ?', pk) as { jira_status?: unknown; impl_status?: unknown } | undefined;
+  const pk = String(x.id), t = d.get('SELECT impl_status FROM ticket WHERE key = ?', pk) as { impl_status?: unknown } | undefined, eff = (await import('./done-source.ts')).effectiveStatuses(ctx).get(pk)?.status ?? '';
   const place = (await import('./queries.ts')).placeOf(d, pk) as { owner?: unknown; sprint?: unknown } | undefined, fm = (await import('./flow-util.ts')).flowMarks(ctx, [pk]).get(pk);
-  const status = fm ? (fm.state === 'done' ? 'done (flow)' : fm.state) : t?.impl_status || t?.jira_status || '';
+  const status = fm ? (fm.state === 'done' ? 'done (flow)' : fm.state) : t?.impl_status || eff;
   const reqs = (d.all("SELECT \"to\" AS r FROM link WHERE from_type = 'ticket' AND \"from\" = ? AND rel = 'satisfies' AND to_type = 'requirement' ORDER BY \"to\" LIMIT 4", pk) as Array<{ r: unknown }>).map((r) => ident(r.r, 40));
   return ` | plan ${ident(pk, 60)}${place && place.owner ? ` owner ${ident(place.owner, 40)}` : ''}${status ? ` ${ident(status, 30)}` : ''}${reqs.length ? ` satisfies ${reqs.join(', ')}` : ''}`;
 }

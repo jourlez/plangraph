@@ -1,8 +1,7 @@
 // plangraph check --paths: the files an open task lists, against the repository. The plan keeps only the path (the Create or Modify word is dropped at ingest), so a
 // missing file is told apart by how many of its directory levels exist nowhere in the repository: none or one is plausibly new work; two or more is the mark of a
 // guessed path (a new feature area can look like this too, so it is a list to read, never a verdict). Read-only.
-import { closedStatuses } from '../../lib/frozen.ts';
-import { isEpicKey } from '../../lib/sizegate.ts';
+import { closedTasks } from './done-source.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { repoFiles } from './evidence-io.ts';
 import { fenceBlock } from './shared.ts';
@@ -13,10 +12,10 @@ const SHOWN = 30;
 const dirsOf = (p: string): string[] => { const out: string[] = []; for (let i = p.lastIndexOf('/'); i > 0; i = p.lastIndexOf('/', i - 1)) out.push(p.slice(0, i)); return out; };
 
 export function checkPaths(ctx: Ctx, verbose: boolean): number {
-  const d = ctx.db(), closedSt = closedStatuses(ctx.config()), repo = repoFiles(ctx);
+  const d = ctx.db(), repo = repoFiles(ctx);
   if (repo === null) { ctx.io.out('paths: the repository files cannot be listed here (is this a git repository?)'); return 0; }
   const present = new Set(repo.files.map((f) => f.path)), dirs = new Set(repo.files.flatMap((f) => dirsOf(f.path)));
-  const open = new Set((d.all('SELECT "key", jira_status, impl_status FROM ticket') as Rec[]).filter((t) => String(t.key).startsWith('sp:') && !isEpicKey(String(t.key)) && !closedSt.has(String(t.jira_status ?? '')) && t.impl_status !== 'done').map((t) => String(t.key)));
+  const { tasks: allTasks, closed } = closedTasks(ctx), open = new Set([...allTasks].filter((k) => !closed.has(k)));
   let listed = 0, here = 0, fresh = 0, suspect = 0, tasks = 0;
   const lines: string[] = [];
   for (const r of d.all('SELECT "key", files FROM ref ORDER BY "key"') as Rec[]) {
