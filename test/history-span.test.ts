@@ -78,6 +78,31 @@ test('an id nothing knows is not found', () => {
   assert.equal(span(overlay([]), 'sp:nothing/9').found, false);
 });
 
+test('--suggest: a plan task with no tracker link gets its best title match as an inferred edge with its score; a linked task and a plain run get none', () => {
+  const w = real.get('SELECT id, "key", summary FROM h_work_item WHERE summary IS NOT NULL AND summary != \'\' GROUP BY summary HAVING COUNT(*) = 1 ORDER BY id LIMIT 1') as { id: string; key: string; summary: string };
+  const sug = { strip: null, minScore: 0.8 };
+  const r = span(overlay([], { 'sp:t/9': w.summary }), 'sp:t/9', { depth: 1, suggest: sug });
+  const e = r.edges.find((x) => x.type === 'suggested_tracker');
+  assert.ok(e, 'a suggestion is added');
+  assert.equal(e?.to, w.id); assert.equal(e?.confidence, 'inferred'); assert.match(e?.basis ?? '', /title similarity 1: a suggestion, not a link/);
+  assert.equal(r.nodes.find((n) => n.id === w.id)?.path, 'inferred');
+  assert.ok(!span(overlay([], { 'sp:t/9': w.summary }), 'sp:t/9', { depth: 1 }).edges.some((x) => x.type === 'suggested_tracker'), 'no suggestion unless asked for');
+  assert.ok(!span(overlay([track('sp:t/9', work)], { 'sp:t/9': w.summary }), 'sp:t/9', { depth: 1, suggest: sug }).edges.some((x) => x.type === 'suggested_tracker'), 'a task that has its link needs no suggestion');
+  assert.ok(!span(overlay([], { 'sp:t/9': 'zzz qqq unrelated words' }), 'sp:t/9', { depth: 1, suggest: sug }).edges.some((x) => x.type === 'suggested_tracker'), 'a title that matches nothing suggests nothing');
+  assert.ok(!span(overlay([], { sp: w.summary }), 'sp', { depth: 1, suggest: sug }).edges.some((x) => x.type === 'suggested_tracker'), 'an epic (no task id) gets no suggestion');
+});
+
+test('the benchmark gate, counted not timed: the queries a span issues stay within a fixed number per node, so its cost grows with what it returns', () => {
+  let calls = 0;
+  const base = overlay([track('sp:t/1')], { 'sp:t/1': 'Task one' });
+  const counted = { all: (sql: string, ...p: unknown[]) => { calls++; return base.all(sql, ...p); }, get: (sql: string, ...p: unknown[]) => { calls++; return base.get(sql, ...p); } } as Db;
+  for (const depth of [1, 2, 3]) {
+    calls = 0;
+    const r = span(counted, 'sp:t/1', { depth, types: ['references'] });
+    assert.ok(calls <= 12 * r.nodes.length + 12, `depth ${depth}: ${calls} queries for ${r.nodes.length} nodes`);
+  }
+});
+
 test('the benchmark gate: the span code is loaded only by trace --plan, so no other command pays for it', () => {
   const src = fs.readFileSync(new URL('../src/commands/history-query.ts', import.meta.url), 'utf8');
   assert.ok(!/^import .*query-span/m.test(src), 'no top-level import of query-span');

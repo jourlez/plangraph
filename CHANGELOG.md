@@ -4,6 +4,13 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-20
+
+A plan task with no tracker link can show its best title match on a path, labelled as a suggestion.
+
+### Added
+- `trace ID --plan --suggest` adds, for a plan task with no tracker link, its best title match among the history work items as an `inferred` edge with its score (`links.strip` and `links.min_score` apply; a tie gives none). Nothing is stored.
+
 ## [3.8.0] - 2026-12-20
 
 One traversal across the plan and the history, with a confidence class on every edge and the weakest class on every path.

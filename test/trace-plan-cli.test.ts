@@ -31,6 +31,8 @@ test('trace --plan: --owners adds the owner, --rel narrows, and the history-only
   assert.match(only, /tracked_by jira:PRJ-2/); assert.ok(!/belongs_to|assigned_to/.test(only), only);
   assert.equal((await w.run(['trace', 'sp:w/2', '--plan', '--direction', 'in'])).code, 2);
   assert.equal((await w.run(['trace', 'sp:w/2', '--owners'])).code, 2);
+  assert.equal((await w.run(['trace', 'sp:w/2', '--suggest'])).code, 2, '--suggest goes with --plan');
+  assert.equal((await w.run(['trace', 'sp:w/2', '--plan', '--suggest', '--depth', '1'])).code, 0, 'no history work item: nothing to suggest, nothing breaks');
   assert.equal((await w.run(['trace', 'sp:w/2', '--plan', '--rel', 'nonsense'])).code, 2);
   assert.equal((await w.run(['trace', 'sp:nothing/9', '--plan'])).code, 1);
 });

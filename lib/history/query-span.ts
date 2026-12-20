@@ -4,7 +4,8 @@
 // Every edge carries a confidence class and where it comes from. Every node carries the WEAKEST class on the path that reached it, so a long path is never
 // read as stronger than its weakest hop. A link that cannot tell tasks apart is `inferred`, never stronger: a tracker issue claimed by several plan tasks
 // (split tasks share one issue) does not say which task a commit belongs to. Nothing is written and nothing is stored; only `trace --plan` calls this.
-import { DEFAULTS, HARD, QueryError, checkTypes, clamp, edgesAt, nodeInfo, weakest } from './query-core.ts';
+import { bestIssue } from '../link-suggest.ts';
+import { DEFAULTS, HARD, QueryError, checkTypes, clamp, edgesAt, nodeInfo, tableOf, weakest } from './query-core.ts';
 import type { Confidence, Db, EdgeInfo, NodeInfo } from './query-core.ts';
 
 /** Plan relations followed by default: the work itself. The hubs (a sprint, a person, an epic hold hundreds of tasks) join unrelated work, so they are left out unless asked for. */
@@ -24,6 +25,8 @@ export interface SpanOptions {
   maxNodes?: number;
   /** At most this many links per node and side are followed (default 100, at most 500). */
   maxFanout?: number;
+  /** For a plan task with no tracker link, add its best title match among the history work items as an `inferred` edge (a suggestion with its score, never a stored link). */
+  suggest?: { strip: RegExp | null; minScore: number };
   /** false leaves out history edges and nodes marked gone. */
   includeGone?: boolean;
 }
@@ -40,6 +43,7 @@ export interface Span {
   truncated: boolean; nodesClipped: boolean; fanoutClipped: string[]; depthLimited: boolean;
 }
 
+type Cand = { edge: Omit<SpanEdge, 'depth' | 'followed'>; other: string; followed: 'out' | 'in' };
 interface PlanLink { src: string; src_type: string; rel: string; dst: string; dst_type: string }
 const planAt = (db: Db, end: 'src' | 'dst', id: string, rels: readonly string[], limit: number): PlanLink[] =>
   db.all(`SELECT src, src_type, rel, dst, dst_type FROM g_links WHERE ${end} = ? AND rel IN (${rels.map(() => '?').join(',')}) ORDER BY rel, src, dst LIMIT ?`, id, ...rels, limit) as PlanLink[];
@@ -64,11 +68,21 @@ export function span(db: Db, id: string, opts: SpanOptions = {}): Span {
     return planType.has(nid) ? { id: nid, kind: planType.get(nid) as string, label: null, state: null, gone: null } : h;
   };
   const tierOf = (n: NodeInfo): Tier => (nodeInfo(db, n.id, cache).kind !== null ? 'history' : 'plan'); // a row of the history tier, else a node of the plan
+  let issues: Array<{ id: string; key: string; title: string }> | null = null; // the history work items, read once and only when a suggestion is asked for
+  const suggestion = (nid: string): Cand | null => {
+    if (opts.suggest === undefined || !nid.includes('/') || planAt(db, 'src', nid, ['tracked_by'], 1).length > 0) return null;
+    const t = db.get('SELECT summary FROM ticket WHERE "key" = ?', nid) as { summary?: unknown } | undefined;
+    if (typeof t?.summary !== 'string' || t.summary === '') return null;
+    issues ??= (db.all(`SELECT id, "key", summary FROM ${tableOf('work_item')}`) as Array<{ id: string; key: string; summary: string | null }>).map((r) => ({ id: r.id, key: r.key, title: r.summary ?? '' }));
+    const m = bestIssue(t.summary, issues, opts.suggest);
+    const hit = m === null ? undefined : issues.find((x) => x.key === m.key);
+    if (m === null || hit === undefined) return null;
+    return { edge: { id: `s:suggested_tracker|${nid}|${hit.id}`, tier: 'plan', type: 'suggested_tracker', from: nid, to: hit.id, confidence: 'inferred', basis: `title similarity ${m.score}: a suggestion, not a link`, gone: null }, other: hit.id, followed: 'out' };
+  };
   const nodes = new Map<string, SpanNode>(), edges = new Map<string, SpanEdge>(), fanoutClipped = new Set<string>();
   let nodesClipped = false, depthLimited = false;
   const start = labelOf(id);
   nodes.set(id, { ...start, tier: tierOf(start), depth: 0, via: null, parent: null, path: 'deterministic' });
-  type Cand = { edge: Omit<SpanEdge, 'depth' | 'followed'>; other: string; followed: 'out' | 'in' };
   const candidates = (at: string, limit: number): Cand[] => {
     const out: Cand[] = [];
     for (const end of ['from', 'to'] as const) {
@@ -85,6 +99,8 @@ export function span(db: Db, id: string, opts: SpanOptions = {}): Span {
         out.push({ edge: { id: `p:${l.rel}|${l.src}|${l.dst}`, tier: 'plan', type: l.rel, from: l.src, to: l.dst, confidence, basis, gone: null }, other: end === 'src' ? l.dst : l.src, followed: end === 'src' ? 'out' : 'in' });
       }
     }
+    const sug = suggestion(at);
+    if (sug !== null) out.push(sug);
     return out.sort((a, b) => (a.edge.id < b.edge.id ? -1 : 1));
   };
   let frontier = [id];

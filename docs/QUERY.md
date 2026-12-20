@@ -105,6 +105,7 @@ The plan graph and the history tier share one database, and a tracker issue has 
 - Every node has `path`: the weakest class on the path that reached it. A long path is never read as stronger than its weakest hop.
 - A tracker issue claimed by several plan tasks (split tasks share one issue) cannot tell them apart, so its plan link is `inferred`, and so is every path through it. This is measured, not assumed: a commit that names a shared key says nothing about which task it built.
 - The hub relations (`assigned_to`, `scheduled_in`, `belongs_to`) join unrelated work and are left out unless asked for (`--owners`, `--rel`). `--type` filters the history edge types, which keeps a walk from the plan task to its commits free of tracker `blocks` edges.
+- `--suggest` adds, for a plan task that has no tracker link, its best title match among the history work items as an `inferred` edge with its score, using `links.strip` and `links.min_score` from the config. It is a suggestion shown on the path, never a stored link; two equally good matches give none. Measured on one real project (1,450 known links hidden in turn), title similarity of 0.5 or more recovered 87.7% with 99.4% precision, but that project's tickets were created from the plan's titles; on tickets written independently expect less.
 - What the class does not say: a `deterministic` link between a commit and an issue says the commit names the key, not that the work is built. Use `check --done` for that.
 
 ## 3. Bounds, order and safety

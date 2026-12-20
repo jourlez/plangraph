@@ -30,6 +30,17 @@ const num = (key: string): number => { const m = /(\d+)$/.exec(key); return m ? 
 const byKey = (a: string, b: string): number => num(a) - num(b) || (a < b ? -1 : a > b ? 1 : 0);
 const round = (n: number): number => Math.round(n * 1000) / 1000;
 
+/** The one tracker issue whose title best matches `title`, with its score: null when none reaches `minScore` or two issues tie for the best (an ambiguous match is no match). Pure; the same title rules as `suggestLinks`. */
+export function bestIssue(title: string, issues: readonly { key: string; title: string }[], opts: { strip: RegExp | null; minScore: number }): { key: string; score: number } | null {
+  const a = tokens(title, opts.strip);
+  let best = '', top = 0, second = 0;
+  for (const i of issues) {
+    const s = jaccard(a, tokens(i.title, opts.strip));
+    if (s > top) { second = top; top = s; best = i.key; } else if (s > second) second = s;
+  }
+  return best !== '' && top >= opts.minScore && top > second ? { key: best, score: round(top) } : null;
+}
+
 export function suggestLinks(tasks: readonly PlanTask[], issues: readonly TrackerIssue[], opts: LinkOpts): LinkReport {
   const tk = tasks.map((t) => ({ t, tok: tokens(t.title, opts.strip) }));
   const linkedKeys = new Set(tasks.flatMap((t) => (t.linked === null ? [] : [t.linked])));

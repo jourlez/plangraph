@@ -56,9 +56,10 @@ async function resolved<T extends { found: boolean }>(ctx: Ctx, id: string, run:
 const cleanRoot = <T extends { root: string; nodes: Array<{ id: string }> }>(r: T): T => ({ ...r, root: s(r.root, 200), nodes: r.nodes.map((n) => ({ ...n, id: s(n.id, 200) })) });
 
 /** `trace ID --plan [--owners] [--rel R]...`: the plan links and the history edges as one graph (lib/history/query-span.ts), each edge with its class and where it comes from, each node with the weakest class on its path. */
-async function traceAcross(ctx: Ctx, id: string, depth: number | undefined, args: Args<{ owners?: boolean; rel?: string[]; type?: string[] }>): Promise<number> {
+async function traceAcross(ctx: Ctx, id: string, depth: number | undefined, args: Args<{ owners?: boolean; rel?: string[]; type?: string[]; suggest?: boolean }>): Promise<number> {
   const { span } = await import('../../lib/history/query-span.ts'), db = ctx.db();
-  const { r, from } = await resolved(ctx, id, (x) => span(db, x, { ...(depth === undefined ? {} : { depth }), ...(args.values.owners ? { owners: true } : {}), ...(args.values.rel?.length ? { rels: args.values.rel } : {}), ...(args.values.type?.length ? { types: args.values.type } : {}) }));
+  const suggest = args.values.suggest ? await (async () => { const { linkOpts } = await import('./check-links.ts'), o = linkOpts(ctx); return { strip: o.strip, minScore: o.minScore }; })() : undefined;
+  const { r, from } = await resolved(ctx, id, (x) => span(db, x, { ...(depth === undefined ? {} : { depth }), ...(args.values.owners ? { owners: true } : {}), ...(args.values.rel?.length ? { rels: args.values.rel } : {}), ...(args.values.type?.length ? { types: args.values.type } : {}), ...(suggest ? { suggest } : {}) }));
   if (!r.found) { ctx.io.out(`nothing found for ${s(id, 80)}`); ctx.io.data?.(cleanRoot(r), { next: [] }); return 1; }
   ctx.io.out(`${s(r.root)}: ${r.nodes.length - 1} nodes, ${r.edges.length} edges across the plan and the history; weakest class on the path to each node: ${Object.entries(r.byPath).map(([k, n]) => `${n} ${k}`).join(', ') || 'none'}${r.truncated ? ' [clipped]' : ''}`);
   const path = new Map(r.nodes.map((n) => [n.id, n.path]));
@@ -67,14 +68,14 @@ async function traceAcross(ctx: Ctx, id: string, depth: number | undefined, args
   return 0;
 }
 
-async function trace(ctx: Ctx, args: Args<{ depth?: number; type?: string[]; direction?: string; plan?: boolean; owners?: boolean; rel?: string[] }>): Promise<number> {
+async function trace(ctx: Ctx, args: Args<{ depth?: number; type?: string[]; direction?: string; plan?: boolean; owners?: boolean; rel?: string[]; suggest?: boolean }>): Promise<number> {
   const id = args.positionals[0] as string, dir = args.values.direction ?? 'both', depth = num(args.values.depth, 'depth', 1, 8);
   if (!['in', 'out', 'both'].includes(dir)) throw usage('--direction is in, out or both');
   if (args.values.plan) {
     if (args.values.direction !== undefined) throw usage('--plan follows both directions: --direction goes with the history trace alone');
     return traceAcross(ctx, id, depth, args);
   }
-  if (args.values.owners || args.values.rel?.length) throw usage('--owners and --rel go with --plan');
+  if (args.values.owners || args.values.rel?.length || args.values.suggest) throw usage('--owners, --rel and --suggest go with --plan');
   const { trace: run } = await import('../../lib/history/query-trace.ts'), db = ctx.db();
   const { r, from } = await resolved(ctx, id, (x) => run(db, x, { ...(depth === undefined ? {} : { depth }), direction: dir as 'in' | 'out' | 'both', ...(args.values.type?.length ? { types: args.values.type } : {}) }));
   if (!r.found) { ctx.io.out(`nothing found for ${s(id, 80)}`); ctx.io.data?.(cleanRoot(r), { next: [] }); return 1; }
@@ -163,8 +164,8 @@ export async function historyTicket(ctx: Ctx, key: string, long = false): Promis
 export const commands: CommandMap = {
   find: { run: find as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { kind: { type: 'string', multiple: true }, limit: { type: 'integer' } },
     summary: 'TEXT [--kind K]... [--limit N]: find one text across every history kind (ticket keys, repos, commits, pull requests, documents, resources...), ranked id, key, label, text; gone rows are marked' },
-  trace: { run: trace as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, type: { type: 'string', multiple: true }, direction: { type: 'string' }, plan: { type: 'boolean' }, owners: { type: 'boolean' }, rel: { type: 'string', multiple: true } },
-    summary: 'ID [--depth N] [--type T]... [--direction in|out|both] | --plan [--owners] [--rel R]... [--type T]...: the history edges around one id, each with its confidence class (declared, deterministic, inferred) and gone marks; --plan crosses into the plan graph (needs, satisfies, tracker link, owner) and the weakest class on each path' },
+  trace: { run: trace as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, type: { type: 'string', multiple: true }, direction: { type: 'string' }, plan: { type: 'boolean' }, owners: { type: 'boolean' }, rel: { type: 'string', multiple: true }, suggest: { type: 'boolean' } },
+    summary: 'ID [--depth N] [--type T]... [--direction in|out|both] | --plan [--owners] [--suggest] [--rel R]... [--type T]...: the history edges around one id, each with its confidence class (declared, deterministic, inferred) and gone marks; --plan crosses into the plan graph (needs, satisfies, tracker link, owner) and the weakest class on each path; --suggest adds the best title match of a plan task with no tracker link as an inferred edge with its score' },
   impact: { run: impact as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: { depth: { type: 'integer' }, side: { type: 'string' }, file: { type: 'string' } },
     summary: 'ID [--depth N] [--side up|down|both] | --file PATH: with --file (instead of ID) the tickets whose commits changed that path, with commits, newest date, authors and the confidence of the link, and the plan tasks that list it; otherwise what a change to one id reaches downstream and what feeds it upstream, with the weakest confidence on each path' },
 };
