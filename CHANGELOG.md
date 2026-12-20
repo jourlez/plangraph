@@ -4,6 +4,13 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-20
+
+One traversal across the plan and the history, with a confidence class on every edge and the weakest class on every path.
+
+### Added
+- `trace ID --plan [--owners] [--rel R]... [--type T]...` walks the plan links and the history edges as one graph. Each edge has its class and where it comes from; each node has the weakest class on the path that reached it. A tracker issue shared by several plan tasks makes its link `inferred`. Read-only, stores nothing, loaded only by this option.
+
 ## [3.7.0] - 2026-12-20
 
 A verified task can say when it needs reading again, and closing the extra issues of a split task no longer counts its points twice.

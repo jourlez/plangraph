@@ -97,6 +97,16 @@ Reading it: the upstream side of a resource is its repo, that repo's pull reques
 
 `select` is the plain filtered list: equality on the registry's index columns of one kind, plus `id`, `shard`, `gone` and `seen`, ordered by a column, bounded. Anything else is refused with the allowed names. `coverage` returns rows and gone rows per kind, edges by type and confidence, accounts and directories that could not be read with the reason, repo counts, the last run of every source (when, mode, counts, whether its own count reconciled) and the open items still open by class.
 
+## 2a. One traversal across the plan and the history (`trace --plan`)
+
+The plan graph and the history tier share one database, and a tracker issue has one id in both: the plan's `tracked_by` link points at `jira:KEY`, and the history work item is `jira:KEY`. `span(db, id, opts)` (`lib/history/query-span.ts`) walks the plan links (`g_links`) and the history edges as one graph, breadth first, bounded like `trace` (depth, node count, fan-out), and stores nothing. Only `trace ID --plan` calls it (a lazy import), so no other command pays for it.
+
+- Every edge has a class (`declared`, `deterministic`, `inferred`) and a `basis` that says where it comes from. A plan link is `declared`; a history edge keeps its own class.
+- Every node has `path`: the weakest class on the path that reached it. A long path is never read as stronger than its weakest hop.
+- A tracker issue claimed by several plan tasks (split tasks share one issue) cannot tell them apart, so its plan link is `inferred`, and so is every path through it. This is measured, not assumed: a commit that names a shared key says nothing about which task it built.
+- The hub relations (`assigned_to`, `scheduled_in`, `belongs_to`) join unrelated work and are left out unless asked for (`--owners`, `--rel`). `--type` filters the history edge types, which keeps a walk from the plan task to its commits free of tracker `blocks` edges.
+- What the class does not say: a `deterministic` link between a commit and an issue says the commit names the key, not that the work is built. Use `check --done` for that.
+
 ## 3. Bounds, order and safety
 
 - **Bounded.** `trace` and `impact` stop at `maxNodes` (default 500, hard cap 2,000), follow at most `maxFanout` edges per node (default 100, cap 500) and go at most 8 hops. A request above a cap is clamped, not refused; a negative or fractional bound is refused. The result says what was cut: `truncated`, `nodesClipped`, `fanoutClipped` (the ids that have more edges than were followed) and `depthLimited` (a node at the last hop still has edges).
