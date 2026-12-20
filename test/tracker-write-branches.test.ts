@@ -227,7 +227,7 @@ test('a parent that has no tracker issue stops the apply with the first error an
     const a = await r.run([...SYNC, '--apply', '--preview-id', idOf(p.out)], fake);
     assert.equal(a.code, 1, a.out);
     assert.match(a.out, /stopped at the first error after 0 applied: .*403/);
-    assert.match(a.out, /log: .*cache\/tracker-writes\/.*run the preview again/);
+    assert.match(a.out, /log: .*cache[\\/]tracker-writes[\\/].*run the preview again/);
   } finally { await fake.close(); }
 });
 

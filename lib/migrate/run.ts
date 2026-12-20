@@ -172,9 +172,10 @@ export interface RestoreReport { files: number; format: number; indexNote: strin
 /** Puts the files of a `--backup DIR` restore point back into the graph directory in one staged transaction (every file byte-identical to the copy, format.json included),
  * then rebuilds the index. A file the restore point does not hold is left as it is: nothing is deleted. A restore point made as a git commit is restored with git (docs/UPGRADING.md). */
 export async function restoreGraph(dir: string, backupDir: string, opts: { rebuild?: (dir: string) => void | Promise<void> } = {}): Promise<RestoreReport> {
-  const real = (p: string): string => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } }; // a symlinked path (/var against /private/var) must not hide a restore point inside the graph
+  const real = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } }; // the real path: a symlinked or short-named path (/var against /private/var, RUNNER~1) must not hide a restore point inside the graph
+  const fold = (p: string): string => (process.platform === 'win32' || process.platform === 'darwin' ? p.toLowerCase() : p); // these file systems ignore case by default
   const src = real(path.resolve(backupDir)), here = real(path.resolve(dir));
-  if (src === here || src.startsWith(here + path.sep)) throw new MigrateError('NO_RESTORE', 'the restore point must be outside the graph directory');
+  if (fold(src) === fold(here) || fold(src).startsWith(fold(here) + path.sep)) throw new MigrateError('NO_RESTORE', 'the restore point must be outside the graph directory');
   if (readFormat(here).format_version === 0) throw new MigrateError('NO_GRAPH', 'no format.json here: there is no graph to restore into');
   let files: string[]; try { files = restoreFiles(src); } catch (e) { if (e instanceof MigrateError) throw e; throw new MigrateError('NO_RESTORE', `${backupDir} is not a restore point: it cannot be read`); }
   if (!files.includes(FORMAT_FILE)) throw new MigrateError('NO_RESTORE', `${backupDir} is not a restore point: it holds no format.json`);
