@@ -42,6 +42,12 @@ export function jitterOf(throughput: readonly number[]): number {
   return Math.max(JITTER_FLOOR, 1.06 * s * throughput.length ** -0.2);
 }
 
+/** The finish of the open points at the delivered pace alone (resampled from the finished sprints, no plan schedule): P50 and P85 in sprints from now; null when the model gives no answer. */
+export function paceFinish(pace: Pace, remaining: number, seed: number, growth?: readonly number[]): { p50: number; p85: number } | null {
+  const r = monteCarlo(pace.throughput, remaining, { runs: THROUGHPUT_RUNS, seed, horizon: THROUGHPUT_HORIZON, jitter: pace.range ? 0 : jitterOf(pace.throughput), ...(pace.range ? { range: pace.range } : {}), ...(growth ? { growth } : {}) });
+  return r.ok ? { p50: r.p50, p85: r.p85 } : null;
+}
+
 const sprintsText = (k: number): string => (Number.isFinite(k) ? String(k) : `>${THROUGHPUT_HORIZON}`);
 /** The forecast as lines. `load` adds the planned-against-delivered line and, when the plan asks more than 20% above the delivered median, the warning. */
 export function throughputLines(o: { pace: Pace; remaining: number; seed: number; load: LoadFacts | null; growth?: readonly number[] }): string[] {
@@ -83,11 +89,11 @@ export const PROMISE_RATIO = 1.5;
 export const PRIOR_ONLY_BELOW = 3;
 
 /** `planned load P per sprint (Sa to Sb) against delivered median M (basis)` and, when P is more than 20% above M, the warning that says what the delivered pace implies. */
-export function loadLines(load: LoadFacts, delivered: number, basis: string, p50: number | null, lastDone: number | null): string[] {
+export function loadLines(load: LoadFacts, delivered: number, basis: string, p50: number | null, lastDone: number | null, p85: number | null = null): string[] {
   const sprints = Math.max(1, load.last - load.first + 1), planned = load.points / sprints;
   const out = [`planned load ${num(planned)} per sprint (S${load.first} to S${load.last}) against delivered median ${num(delivered)} (${basis})`];
   if (delivered > 0 && planned > delivered * 1.2) {
-    const more = Math.round((planned / delivered - 1) * 100), ends = p50 !== null && Number.isFinite(p50) ? `; at the delivered pace the open work ends near ${lastDone !== null ? `S${lastDone + p50}` : `${p50} sprints from now`}, not S${load.last}` : '';
+    const more = Math.round((planned / delivered - 1) * 100), at = (k: number): string => (lastDone !== null ? `S${lastDone + k}` : `${k} sprints from now`), ends = p50 !== null && Number.isFinite(p50) ? `; at the delivered pace the open work ends near ${at(p50)}${p85 !== null && Number.isFinite(p85) ? ` (P85 ${at(p85)})` : ''}, not S${load.last}` : '';
     out.push(`warning: the plan asks ${more}% more per sprint than was delivered${ends}`);
   }
   return out;

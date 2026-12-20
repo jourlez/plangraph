@@ -118,7 +118,7 @@ test('five or more sprints with some spread keep the plan-graph forecast and add
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^FORECAST \[PRIOR-ONLY n=6, model-conditional, not a prediction\]/m);
   assert.match(r.stdout, /^planned load \d+(\.\d)? per sprint \(S7 to S15\) against delivered median 410 \(6 finished sprints\)$/m);
-  assert.match(r.stdout, /^warning: the plan asks \d+% more per sprint than was delivered$/m);
+  assert.match(r.stdout, /^warning: the plan asks \d+% more per sprint than was delivered; at the delivered pace the open work ends near S\d+ \(P85 S\d+\), not S15$/m);
 });
 
 test('finished sprints that delivered nothing give no pace: a refusal, exit 4', () => {

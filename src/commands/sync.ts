@@ -72,13 +72,21 @@ async function sync(ctx: Ctx, args: Args<{ plan?: boolean }>): Promise<number> {
   const found = drift(input), cov = coverage(input), same = collapseSites(input.obs, input.sites);
   const counts: Record<string, number> = {};
   for (const f of found) counts[f.code] = (counts[f.code] ?? 0) + 1;
+  // why a task stays open while its kept issue is Done: a later split part (another tracker issue of the same task) is still open; no reason is claimed otherwise
+  const partsOpen = new Map<string, string[]>();
+  if (counts.DRIFT_DONE) {
+    const closedSt = new Set([...input.closed].map((x) => x.toLowerCase())), openIssue = new Set<string>();
+    for (const o of input.obs) { let f: unknown = o.fields; if (typeof f === 'string') { try { f = JSON.parse(f); } catch { f = null; } } const st = f !== null && typeof f === 'object' ? (f as Record<string, unknown>).status : ''; if (o.type === 'ticket' && typeof st === 'string' && st !== '' && !closedSt.has(st.toLowerCase())) openIssue.add(o.xid); }
+    for (const v of (await import('./check-links.ts')).linkReport(ctx).violators) { const open = v.extra.filter((x) => openIssue.has(x)); if (open.length) partsOpen.set(v.task, open); }
+  }
+  const why = (f: (typeof found)[number]): string | null => (f.code === 'DRIFT_DONE' && partsOpen.has(f.key) ? `later part ${(partsOpen.get(f.key) as string[]).slice(0, 3).map((x) => oneLine(x, 40)).join(', ')} still open` : null);
   const push = found.filter((f) => PUSH_OF[f.code] && f.ext !== undefined && f.sys.startsWith('jira'));
   // CODE <plan key> <tracker key> [tracker <status>] [plan <state>]: the tracker side is untrusted text, so it goes through ident (a plain word or two stays, anything else is fenced)
-  const line = (f: (typeof found)[number]): string => `${f.code} ${oneLine(f.key, 120)} ${ident(f.xid, 60)}${f.ext !== undefined ? ` tracker ${ident(f.ext, 80)}` : ''}${f.plan !== undefined ? ` plan ${oneLine(f.plan, 80)}` : ''}`;
+  const line = (f: (typeof found)[number]): string => `${f.code} ${oneLine(f.key, 120)} ${ident(f.xid, 60)}${f.ext !== undefined ? ` tracker ${ident(f.ext, 80)}` : ''}${f.plan !== undefined ? ` plan ${oneLine(f.plan, 80)}` : ''}${why(f) !== null ? ` (${why(f)})` : ''}`;
   const pushLine = (f: (typeof found)[number]): string => `push ${oneLine(f.xid, 60)} ${PUSH_OF[f.code]} ${oneLine(f.plan ?? '', 60)}`;
 
   ctx.io.data?.({
-    findings: found.slice(0, MAX_JSON).map((f) => ({ code: f.code, key: oneLine(f.key, 120), sys: oneLine(f.sys, 60), xid: oneLine(f.xid, 120), plan: f.plan === undefined ? null : oneLine(f.plan, 80), observed: f.ext === undefined ? null : oneLine(f.ext, 200) })),
+    findings: found.slice(0, MAX_JSON).map((f) => ({ code: f.code, key: oneLine(f.key, 120), sys: oneLine(f.sys, 60), xid: oneLine(f.xid, 120), plan: f.plan === undefined ? null : oneLine(f.plan, 80), observed: f.ext === undefined ? null : oneLine(f.ext, 200), ...(why(f) !== null ? { why: why(f) } : {}) })),
     counts, coverage: cov.map((c) => ({ ...c, sys: oneLine(c.sys, 60), byStatus: Object.fromEntries(Object.entries(c.byStatus).slice(0, MAX_STATUSES).map(([k, n]) => [oneLine(k, 40), n])) })), truncated: Math.max(0, found.length - MAX_JSON), push: push.slice(0, MAX_JSON).map((f) => ({ xid: oneLine(f.xid, 60), field: PUSH_OF[f.code], value: oneLine(f.plan ?? '', 60) })),
   }, { next: [] });
   // what the fetch holds against the plan: counts only (a fetched issue with no plan ticket is not drift); the tracker's status words are fenced

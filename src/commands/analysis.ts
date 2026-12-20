@@ -35,10 +35,11 @@ function derivable(ctx: Ctx): number[] {
 }
 
 /** The `planned load` lines for the plain forecast (five or more sprints): the plan against the median of the finished sprints. */
-function loadAgainst(T: typeof import('../../lib/throughput.ts'), work: { points: number; firstSprint: number; lastSprint: number } | null, done: readonly number[], lastDone: number | null, p50: number | null): string[] {
+function loadAgainst(T: typeof import('../../lib/throughput.ts'), work: { points: number; firstSprint: number; lastSprint: number } | null, done: readonly number[], lastDone: number | null, seed: number): string[] {
   if (!work || !done.length) return [];
-  const first = lastDone !== null ? lastDone + 1 : work.firstSprint;
-  return T.loadLines({ points: work.points, first, last: Math.max(first, work.lastSprint) }, T.paceOf(done, lastDone).median, `${done.length} finished sprint${done.length === 1 ? '' : 's'}`, p50, lastDone);
+  const first = lastDone !== null ? lastDone + 1 : work.firstSprint, pace = T.paceOf(done, lastDone), load = { points: work.points, first, last: Math.max(first, work.lastSprint) };
+  const warn = pace.median > 0 && work.points / Math.max(1, load.last - load.first + 1) > pace.median * 1.2, fin = warn ? T.paceFinish(pace, work.points, seed) : null; // the delivered-pace finish only where the plan asks more than the pace
+  return T.loadLines(load, pace.median, `${done.length} finished sprint${done.length === 1 ? '' : 's'}`, fin ? fin.p50 : null, lastDone, fin ? fin.p85 : null);
 }
 
 /** The burn-up line: the daily scope snapshots when there are two, else the series the Jira work items of the history tier give (deriveScope), else what is missing. */
@@ -122,7 +123,7 @@ async function forecast(ctx: Ctx, args: Args<{ seed?: number; velocity?: string 
   ctx.io.out(r.text);
   if (lagLine) ctx.io.out(lagLine);
   if (thin) ctx.io.out('no finished sprint is recorded: run plangraph record history --write to derive them from the tracker or flow events, or give a pace yourself: plangraph forecast --velocity LO,HI (points per sprint)');
-  else { for (const l of loadAgainst(T, work, done, lastDone, null)) ctx.io.out(l); if (r.state !== 'REFUSED') ctx.io.out(scopeFacts(ctx).burn); }
+  else { for (const l of loadAgainst(T, work, done, lastDone, seed)) ctx.io.out(l); if (r.state !== 'REFUSED') ctx.io.out(scopeFacts(ctx).burn); }
   hint();
   if (r.state === 'REFUSED') return EXIT.REFUSED; // one rule for every refusal (thin history, nothing placed, all done, too few sizes): a refusal is not an answer, so exit 4 and ok:false
   if (verbose(args)) for (const w of H.warnings) ctx.io.out(`note: ${w}`);

@@ -93,3 +93,12 @@ test('end to end: a hostile tracker status stays inside a fence', () => {
   assert.ok(line?.includes('<untrusted'), r.stdout);
   assert.ok(!r.stdout.split('\n').some((l) => l.startsWith('INJECTED-9') || l.startsWith('</untrusted> INJECTED')));
 });
+test('end to end: a Done kept issue with an open later part says so; without one no reason is claimed', () => {
+  const tk = (key: string, summary: string) => ({ key, sp: 3, summary });
+  const d = repo([tk('sp:a/1', 'Reports page'), tk('sp:a/2', 'Billing screen')], [{ type: 'ticket', id: 'sp:a/1', sys: 'jira', xid: 'PRJ-1' }, { type: 'ticket', id: 'sp:a/2', sys: 'jira', xid: 'PRJ-3' }],
+    [{ xid: 'PRJ-1', fields: { status: 'Done', title: 'Reports page' } }, { xid: 'PRJ-2', fields: { status: 'To Do', title: 'Reports page' } }, { xid: 'PRJ-3', fields: { status: 'Done', title: 'Billing screen' } }]);
+  const j = JSON.parse(run(d, ['check', '--drift', '--json']).stdout), done = (id: string) => j.data.findings.find((f: { code: string; xid: string }) => f.code === 'DRIFT_DONE' && f.xid === id);
+  assert.equal(done('PRJ-1')?.why, 'later part PRJ-2 still open');
+  assert.equal(done('PRJ-3')?.why, undefined);
+  assert.ok(run(d, ['check', '--drift']).stdout.includes('DRIFT_DONE sp:a/1 PRJ-1 tracker Done plan open (later part PRJ-2 still open)'));
+});

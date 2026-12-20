@@ -11,6 +11,9 @@ Tasks whose code is built and merged can be marked so the tracker follows, and t
 ### Added
 - `record verify KEY... --evidence TEXT [--undo]` marks tasks whose code was read and is built and merged as Done in the plan, with the evidence kept as a `code_verified` proof; the status refresh keeps them Done until a later change to the tracker issue, and `record tracker sync` moves the issue to Done. `check --links` no longer lists a task whose extra issues are all closed (delivered history) as a violator, and keeps the first open part.
 
+- The `forecast` warning (plan asks more per sprint than was delivered) now names where the open work ends at the delivered pace alone, with its P85 sprint, next to the plan's last sprint.
+- A `check --drift` DRIFT_DONE finding says `later part KEY still open` (text and a `why` field in `--json`) when the task has another tracker issue still open; it claims no reason otherwise.
+
 ### Changed
 - The `explain` text prints the exit meanings in short form to stay within its token budget; `--json` keeps the full names.
 
