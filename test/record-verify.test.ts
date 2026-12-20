@@ -1,0 +1,39 @@
+// record verify: a task whose code was read and is built and merged is Done in the plan whatever the tracker still says, and the writer moves the tracker.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { diffToTracker } from '../lib/tracker-changes.ts';
+import type { DiffCfg, PlanTicket } from '../lib/tracker-changes.ts';
+import { makeWorld } from './helpers/world.ts';
+
+const T = (o: Partial<PlanTicket> & { key: string }): PlanTicket => ({ summary: o.key, epic: null, sp: null, owner: null, sprint: null, isEpic: !o.key.includes('/'), linked: null, ...o });
+const CFG: DiffCfg = { push: [], project: 'ACME', issueType: 'Task', epicType: 'Epic', closed: new Set(['Done']), closeTo: 'Done', reopenTo: 'To Do', named: { close: [], setStatus: null, violators: [], closeViolators: false, deleteKeys: [], allowDelete: false } };
+const state = (status: string) => new Map([['ACME-1', { key: 'ACME-1', summary: 's', status, assignee: '', points: undefined, sprint: undefined, updated: 'x' }]]);
+
+test('diffToTracker: a verified task whose issue is open gets a transition to Done; a closed issue or an unverified task gets none', () => {
+  const tickets = [T({ key: 'sp:a/1', linked: 'ACME-1' })];
+  const t = diffToTracker({ tickets, reopened: new Set(), verified: new Set(['sp:a/1']) }, state('To Do'), CFG).filter((c) => c.op === 'transition');
+  assert.deepEqual(t.map((c) => [c.key, c.fields.status]), [['ACME-1', 'Done']]);
+  assert.deepEqual(diffToTracker({ tickets, reopened: new Set(), verified: new Set(['sp:a/1']) }, state('Done'), CFG).filter((c) => c.op === 'transition'), []);
+  assert.deepEqual(diffToTracker({ tickets, reopened: new Set() }, state('To Do'), CFG).filter((c) => c.op === 'transition'), []);
+});
+
+const W = () => makeWorld({ tickets: [{ key: 'sp:w/1', sp: 3, tracker: { xid: 'ECO-1', status: 'To Do', updated: '2020-01-01T00:00:00.000Z' } }, { key: 'sp:w/2', sp: 2, tracker: { xid: 'ECO-2', status: 'To Do', updated: '2099-01-01T00:00:00.000Z' } }] });
+
+test('record verify marks the task Done, the status refresh keeps it Done while the tracker has not moved, and a later tracker change wins', async () => {
+  const w = await W();
+  assert.equal((await w.run(['record', 'verify', 'sp:w/1'])).code, 2, 'evidence is required');
+  const r = await w.run(['record', 'verify', 'sp:w/1', 'sp:w/2', '--evidence', 'read the code: merged on main']);
+  assert.equal(r.code, 0, r.err.join('\n'));
+  assert.equal((await w.run(['record', 'fingerprints', '--from-cache'])).code, 0);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  assert.match(await w.text(['ticket', 'sp:w/1']), /proof: code_verified .*read the code/);
+  const st = await w.text(['status']);
+  assert.match(st, /done 1\/2 tasks/, 'sp:w/1 stays Done; sp:w/2 follows the tracker, which changed after the verification');
+});
+
+test('record verify --undo withdraws the verification and refuses a key the plan does not hold', async () => {
+  const w = await W();
+  assert.equal((await w.run(['record', 'verify', 'sp:w/1', '--evidence', 'x'])).code, 0);
+  assert.equal((await w.run(['record', 'verify', 'sp:w/1', '--undo'])).code, 0);
+  assert.equal((await w.run(['record', 'verify', 'sp:nope/1', '--evidence', 'x'])).code, 2);
+});
