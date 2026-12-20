@@ -96,3 +96,13 @@ test('record reopen --unfound: the refusal names at most five consumers and then
   assert.equal(ok.code, 0, ok.err.join('\n'));
   assert.match(ok.out.join('\n'), /reopened 1 task\(s\) and 7 that need them/);
 });
+
+test('check --done -v lists the partial verdicts', async () => {
+  const w = await makeWorld({
+    tickets: [{ key: 'sp:w/1', sp: 3, jira_status: 'Done', files: ['src/d.ts'], tracker: { xid: 'PRJ-4', status: 'Done' } }],
+    commits: [{ subject: 'misc work', files: ['src/d.ts'] }],
+  });
+  const r = await w.run(['check', '--done', '-v']);
+  assert.equal(r.code, 0, r.err.join('\n'));
+  assert.match(r.out.join('\n'), /sp:w\/1 partial PRJ-4/);
+});

@@ -39,6 +39,8 @@ export function checkDone(ctx: Ctx, opts: { verbose: boolean }): number {
   const notFound = rows.filter((r) => r.verdict === 'not_found');
   const shown = opts.verbose ? 200 : SHOWN;
   if (notFound.length) { ctx.io.out('not_found (no listed file present and no commit names the task\'s tracker key; `plangraph record reopen --unfound` reopens them):'); ctx.io.outBlock(fenceBlock('done', [...notFound.slice(0, shown).map((r) => oneLine(`${r.key} not_found${r.tracker ? ` ${r.tracker}` : ''}`, 200)), ...(notFound.length > shown ? [`${notFound.length - shown} more not shown`] : [])])); }
+  const partial = rows.filter((r) => r.verdict === 'partial');
+  if (opts.verbose && partial.length) { ctx.io.out(`partial (some listed file is present but no commit that names the task's tracker key touched it, or a keyed commit exists but no listed file does; read the code before trusting them):`); ctx.io.outBlock(fenceBlock('done', [...partial.slice(0, 200).map((r) => oneLine(`${r.key} partial${r.tracker ? ` ${r.tracker}` : ''}`, 200)), ...(partial.length > 200 ? [`${partial.length - 200} more not shown`] : [])])); }
   const sample = rows.filter((r) => r.verdict === 'built' || r.verdict === 'partial').slice(0, SAMPLE);
   if (sample.length) { ctx.io.out(`sample of ${sample.length} verdicts to hand-check before trusting the rest:`); ctx.io.outBlock(fenceBlock('done', sample.map((r) => oneLine(`${r.key} ${r.verdict}`, 200)))); }
   ctx.io.data?.({ checked: rows.length, built: n('built'), partial: n('partial'), not_found: n('not_found'), unchecked: n('unchecked'), notFound: notFound.map((r) => r.key) }, { next: ['plangraph record reopen --unfound'] });
