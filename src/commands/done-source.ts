@@ -82,6 +82,12 @@ export function verifiedAt(ctx: Ctx): Map<string, string> {
   for (const k of new Set(proofs.map((p) => p.task))) { const p = latestProof(proofs, k); if (p !== null && (p.kind === 'flow_done' || p.kind === 'code_verified')) out.set(k, p.at); }
   return out;
 }
+/** task key -> the commit its newest `code_verified` proof was made at, for the tasks verified with a commit and not reopened since. */
+export function verifiedCommits(ctx: Ctx): Map<string, string> {
+  const proofs = readProofs(openStore(ctx)), out = new Map<string, string>();
+  for (const k of new Set(proofs.map((p) => p.task))) { const p = latestProof(proofs, k); if (p !== null && p.kind === 'code_verified' && p.commit !== undefined) out.set(k, p.commit); }
+  return out;
+}
 /** True when the reopening is newer than the tracker's last change to the issue (or the tracker gives no time): the owner's word that the work is not there stands. */
 export const reopenStands = (reopened: string | undefined, trackerUpdated: string | undefined): boolean => reopened !== undefined && (trackerUpdated === undefined || trackerUpdated === '' || reopened > trackerUpdated);
 

@@ -37,3 +37,25 @@ test('record verify --undo withdraws the verification and refuses a key the plan
   assert.equal((await w.run(['record', 'verify', 'sp:w/1', '--undo'])).code, 0);
   assert.equal((await w.run(['record', 'verify', 'sp:nope/1', '--evidence', 'x'])).code, 2);
 });
+
+test('check --done lists a verified task whose listed file changed in a later commit, and no other', async () => {
+  const fs = await import('node:fs'), path = await import('node:path'), { execFileSync } = await import('node:child_process');
+  const w = await makeWorld({
+    tickets: [
+      { key: 'sp:w/1', sp: 3, jira_status: 'To Do', files: ['src/a.ts'], tracker: { xid: 'PRJ-1', status: 'To Do' } },
+      { key: 'sp:w/2', sp: 3, jira_status: 'To Do', files: ['src/b.ts'], tracker: { xid: 'PRJ-2', status: 'To Do' } },
+    ],
+    commits: [{ subject: 'PRJ-1 add a', files: ['src/a.ts'] }, { subject: 'PRJ-2 add b', files: ['src/b.ts'] }],
+  });
+  assert.equal((await w.run(['record', 'verify', 'sp:w/1', 'sp:w/2', '--evidence', 'read the code: merged on main'])).code, 0);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  const clean = (await w.run(['check', '--done'])).out.join('\n');
+  assert.match(clean, /verified by reading: 2 task\(s\) with the commit they were read at; 0 had a listed file change since/);
+  fs.writeFileSync(path.join(w.root, 'src/b.ts'), 'changed later\n');
+  const g = (...a: string[]) => execFileSync('git', ['-C', w.root, '-c', 'user.name=Ana', '-c', 'user.email=ana@example.com', ...a], { stdio: 'ignore' });
+  g('add', 'src/b.ts'); g('commit', '-qm', 'later work');
+  const out = (await w.run(['check', '--done'])).out.join('\n');
+  assert.match(out, /verified by reading: 2 task\(s\) .*; 1 had a listed file change since \(read these again\):/);
+  assert.match(out, /sp:w\/2 changed src\/b\.ts/);
+  assert.ok(!/sp:w\/1 changed/.test(out), out);
+});

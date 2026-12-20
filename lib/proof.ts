@@ -4,15 +4,17 @@
 import { oneLine } from './sanitize.ts';
 export const PROOF_TYPE = 'x-plangraph.proof';
 type ProofKind = 'reopened' | 'reopen_undone' | 'flow_done' | 'code_verified' | 'claim_unverified';
-export interface Proof { task: string; kind: ProofKind; at: string; reason: string }
+/** `commit` is the repository commit the code was read at (a `code_verified` proof): later commits to the task's files make the verification stale. */
+export interface Proof { task: string; kind: ProofKind; at: string; reason: string; commit?: string }
 const KINDS: readonly string[] = ['reopened', 'reopen_undone', 'flow_done', 'code_verified', 'claim_unverified'];
 
 /** The node id: the task, the kind and the time, so two proofs never share a node. */
 export const proofId = (p: Proof): string => `${p.task}~${p.kind}~${p.at}`;
-export const proofFields = (p: Proof): Record<string, string> => ({ task: p.task, kind: p.kind, at: p.at, reason: p.reason });
+export const proofFields = (p: Proof): Record<string, string> => ({ task: p.task, kind: p.kind, at: p.at, reason: p.reason, ...(p.commit ? { commit: p.commit } : {}) });
 /** A proof from a node's fields, or null when the node is not a well-formed proof. */
 export function parseProof(_id: string, f: Record<string, unknown>): Proof {
-  return { task: String(f.task ?? ''), kind: String(f.kind ?? '') as ProofKind, at: String(f.at ?? ''), reason: String(f.reason ?? '') };
+  const commit = typeof f.commit === 'string' && /^[0-9a-f]{7,64}$/.test(f.commit) ? f.commit : undefined;
+  return { task: String(f.task ?? ''), kind: String(f.kind ?? '') as ProofKind, at: String(f.at ?? ''), reason: String(f.reason ?? ''), ...(commit ? { commit } : {}) };
 }
 const isProof = (p: Proof): boolean => p.task !== '' && p.at !== '' && KINDS.includes(p.kind);
 /** The newest proof of a task (the later `at`; the later kind name on a tie), or null. */

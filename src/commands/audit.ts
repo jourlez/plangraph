@@ -12,7 +12,7 @@ import { closedStatuses } from '../../lib/frozen.ts';
 import { effectiveStatuses, trackerStatuses, reopenedAt, reopenStands, verifiedAt } from './done-source.ts';
 import { oneLine, sanitizeText, fence, guardOutput, ident } from '../../lib/sanitize.ts';
 import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
-import { checkRef, checkRepoPath } from '../../lib/gitsafe.ts';
+import { checkRef, checkRepoPath, gitBytes } from '../../lib/gitsafe.ts';
 import { CUR, KEY_RE, isTicketKey, MAX_DATA, needBrain, usage, dataError, readJiraInput, readJsonInput, loadJiraSnap, jiraErrors, refuseWrite, fenceLines } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -225,7 +225,9 @@ function verify(ctx: Ctx, args: Args<{ evidence?: string; undo?: boolean }>): nu
   const next = tickets.map((t) => { if (!hit.has(String(t.key))) return t; const { reopened: _gone, ...rest } = t; return { ...rest, jira_status: 'Done' }; });
   store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
   const at = new Date().toISOString();
-  writeProofs(store, keys.map((k) => ({ task: k, kind: 'code_verified' as const, at, reason: evidence })));
+  let commit: string | undefined; // the commit the code was read at: later commits to the task's files make the verification stale (`check --done -v`)
+  try { const h = gitBytes(ctx.root, ['rev-parse', '--verify', 'HEAD'], { timeoutMs: 10000, stderr: 'ignore' }).toString('utf8').trim(); if (/^[0-9a-f]{7,64}$/.test(h)) commit = h; } catch { /* no repository or no commit: the verification carries no commit and is never called stale */ }
+  writeProofs(store, keys.map((k) => ({ task: k, kind: 'code_verified' as const, at, reason: evidence, ...(commit ? { commit } : {}) })));
   ctx.io.out(`verified ${keys.length} ticket(s) as built; run \`plangraph maintain build\``);
   return 0;
 }

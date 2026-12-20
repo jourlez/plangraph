@@ -150,6 +150,19 @@ test('diffToTracker: tracker.push narrows the fields, an unknown tracker value i
   assert.match(taskLabel('sp:a/1'), /^plangraph-id-[0-9a-f]{12}$/);
 });
 
+test('diffToTracker: closing the extra issues of a split task first zeroes their points; a closed extra is left alone; it needs points in tracker.push', () => {
+  const plan = { tickets: [T({ key: 'sp:a/1', sp: 5, linked: 'ACME-1' })], reopened: new Set<string>() };
+  const st = (key: string, status: string, points: number) => [key, { key, summary: 's', status, assignee: '', points, sprint: undefined, updated: 'x' }] as const;
+  const states = new Map([st('ACME-1', 'Done', 5), st('ACME-2', 'To Do', 3), st('ACME-3', 'Done', 2)]);
+  const named = { ...CFG.named, violators: ['ACME-2', 'ACME-3'], closeViolators: true, zeroExtraPoints: true, extraTask: new Map([['ACME-2', 'sp:a/1'], ['ACME-3', 'sp:a/1']]) };
+  const out = diffToTracker(plan, states, { ...CFG, named });
+  assert.deepEqual(out.map((c) => [c.op, c.key, JSON.stringify(c.fields), c.task]), [['update', 'ACME-2', '{"points":0}', 'sp:a/1'], ['transition', 'ACME-2', '{"status":"Done"}', '']]);
+  assert.deepEqual(out[0]?.before, { points: 3, updated: 'x' });
+  assert.ok(out.findIndex((c) => c.op === 'update') < out.findIndex((c) => c.op === 'transition'), 'the points are zeroed before the issue is closed');
+  assert.throws(() => diffToTracker(plan, states, { ...CFG, push: ['sprint'], named }), ChangeError);
+  assert.equal(diffToTracker(plan, states, { ...CFG, named: { ...named, zeroExtraPoints: false } }).filter((c) => c.op === 'update').length, 0);
+});
+
 test('the writer refuses by itself: no authorize, no credential, an operation or a project outside the grant, and a path off its allowlist', async () => {
   const fake = await fakeTracker();
   const base = { baseConfig: { auth: { mode: 'site-token' }, baseUrl: fake.url }, allowInsecureLocalhostForTests: true, fetchImpl: globalThis.fetch as never };

@@ -117,7 +117,7 @@ function wireFields(c: Change, w: Wire): Json {
 
 // ---------------------------------------------------------------- the change set
 interface Built { changes: Change[]; payloads: Json[]; id: string; project: string; cfg: TrackerCfg; wire: Wire; notes: string[] }
-type Values = { preview?: boolean; apply?: boolean; 'preview-id'?: string; limit?: number; revert?: string; 'map-users'?: boolean; close?: boolean; 'set-status'?: boolean; to?: string; delete?: boolean; 'allow-delete'?: boolean; 'close-violators'?: boolean; 'delete-violators'?: boolean };
+type Values = { preview?: boolean; apply?: boolean; 'preview-id'?: string; limit?: number; revert?: string; 'map-users'?: boolean; close?: boolean; 'set-status'?: boolean; to?: string; delete?: boolean; 'allow-delete'?: boolean; 'close-violators'?: boolean; 'zero-extra-points'?: boolean; 'delete-violators'?: boolean };
 
 function build(ctx: Ctx, v: Values, keys: readonly string[]): Built {
   const cfg = trackerCfg(ctx), links = linkReport(ctx), opts = linkOpts(ctx);
@@ -127,7 +127,7 @@ function build(ctx: Ctx, v: Values, keys: readonly string[]): Built {
   for (const [task, at] of reopenedAt(ctx)) if (reopenStands(at, updated.get(task))) reopened.add(task);
   const verified = new Set<string>();
   for (const [task, at] of verifiedAt(ctx)) if (reopenStands(at, updated.get(task))) verified.add(task);
-  const named = { close: v.close ? keys : [], setStatus: v['set-status'] ? { keys, to: str(v.to) } : null, violators: links.violators.flatMap((x) => x.extra), closeViolators: v['close-violators'] === true,
+  const named = { close: v.close ? keys : [], setStatus: v['set-status'] ? { keys, to: str(v.to) } : null, violators: links.violators.flatMap((x) => x.extra), closeViolators: v['close-violators'] === true, zeroExtraPoints: v['zero-extra-points'] === true, extraTask: new Map(links.violators.flatMap((x) => x.extra.map((e) => [e, x.task] as const))),
     deleteKeys: [...(v.delete ? keys : []), ...(v['delete-violators'] ? links.violators.flatMap((x) => x.extra) : [])], allowDelete: v['allow-delete'] === true };
   const changes = diffToTracker({ tickets, reopened, verified }, states, { push: cfg.push, project: cfg.project, issueType: cfg.issueType, epicType: cfg.epicType, closed: closedStatuses(ctx.config()), closeTo: cfg.closeTo, reopenTo: cfg.reopenTo, named });
   const creating = new Set(changes.filter((c) => c.op === 'create').map((c) => c.task));
@@ -374,6 +374,7 @@ async function run(ctx: Ctx, args: Args<Values>): Promise<number> {
   if (named === 0 && keys.length) throw usage('keys go with --close, --set-status or --delete');
   if (v['set-status'] && !v.to) throw usage('--set-status needs --to NAME');
   if (v.to && !v['set-status']) throw usage('--to goes with --set-status');
+  if (v['zero-extra-points'] && !v['close-violators']) throw usage('--zero-extra-points goes with --close-violators');
   if (v['allow-delete'] && !(v.delete || v['delete-violators'])) throw usage('--allow-delete goes with --delete or --delete-violators');
   if (v.limit !== undefined && !v.apply) throw usage('--limit goes with --apply');
   if (v['preview-id'] !== undefined && !v.apply) throw usage('--preview-id goes with --apply');
@@ -391,8 +392,8 @@ export const commands: CommandMap = {
     options: {
       preview: { type: 'boolean' }, apply: { type: 'boolean' }, 'preview-id': { type: 'string', missing: '--preview-id needs the id the preview printed' }, limit: { type: 'integer', min: 1, max: 100000 },
       revert: { type: 'string', missing: '--revert needs a log file under cache/tracker-writes/' }, 'map-users': { type: 'boolean' },
-      close: { type: 'boolean' }, 'set-status': { type: 'boolean' }, to: { type: 'string', missing: '--to needs a status name' }, delete: { type: 'boolean' }, 'allow-delete': { type: 'boolean' }, 'close-violators': { type: 'boolean' }, 'delete-violators': { type: 'boolean' },
+      close: { type: 'boolean' }, 'set-status': { type: 'boolean' }, to: { type: 'string', missing: '--to needs a status name' }, delete: { type: 'boolean' }, 'allow-delete': { type: 'boolean' }, 'close-violators': { type: 'boolean' }, 'zero-extra-points': { type: 'boolean' }, 'delete-violators': { type: 'boolean' },
     },
-    summary: 'push the plan to the tracker: --preview (default) prints creates (epic first), updates of tracker.push fields, transitions and deletes with before and after and a preview id, sending nothing; --apply --preview-id ID [--limit N] sends exactly that change set (batches of ten, stops on the first error, a search by label before every create, a re-read before every update); --revert LOG restores the logged values; --map-users maps plan owners to tracker users; --close|--set-status --to NAME|--delete KEY... name keys, --close-violators and --delete-violators use check --links; needs PLANGRAPH_TRACKER_WRITE_TOKEN and config tracker.authorize',
+    summary: 'push the plan to the tracker: --preview (default) prints creates (epic first), updates of tracker.push fields, transitions and deletes with before and after and a preview id, sending nothing; --apply --preview-id ID [--limit N] sends exactly that change set (batches of ten, stops on the first error, a search by label before every create, a re-read before every update); --revert LOG restores the logged values; --map-users maps plan owners to tracker users; --close|--set-status --to NAME|--delete KEY... name keys, --close-violators and --delete-violators use check --links (--zero-extra-points with --close-violators first sets the points of each open extra issue to 0, kept in the revert log); needs PLANGRAPH_TRACKER_WRITE_TOKEN and config tracker.authorize',
   },
 };

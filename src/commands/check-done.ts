@@ -3,7 +3,8 @@
 // not_found ones (a claim whose code cannot be found after this search is treated as not done), with the reason kept as a proof record, and refuses while a Done
 // task needs one of them unless --cascade reopens those too, so no Done task is ever left over an open producer.
 import { doneVerdict, cascadeOf, type DoneVerdict } from '../../lib/done-evidence.ts';
-import { closedTasks } from './done-source.ts';
+import { closedTasks, verifiedCommits } from './done-source.ts';
+import { gitBytes } from '../../lib/gitsafe.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { commitFilesForKeys, repoFiles } from './evidence-io.ts';
 import { applyReopen } from './audit.ts';
@@ -32,8 +33,29 @@ function doneRows(ctx: Ctx): { rows: DoneRow[]; edges: Array<{ consumer: string;
   return { rows, edges: d.all('SELECT consumer, producer FROM edge') as Array<{ consumer: string; producer: string }>, closed, cut };
 }
 
+/** The tasks verified by reading their code (`record verify`, with the commit it was read at) whose listed files changed in a later commit: the verification may no longer hold, so these are the ones to read again.
+ *  One `git diff --name-only COMMIT HEAD` per distinct commit; a commit git cannot resolve (rewritten history) counts as unknown, never as unchanged. */
+function staleVerified(ctx: Ctx, closed: ReadonlySet<string>): { checked: number; stale: Array<{ key: string; files: string[] }>; unknown: string[] } {
+  const commits = verifiedCommits(ctx), files = new Map<string, string[]>();
+  for (const r of ctx.db().all('SELECT "key", files FROM ref') as Rec[]) { try { files.set(String(r.key), Object.keys(JSON.parse(String(r.files ?? '{}')) as Record<string, unknown>)); } catch { /* unreadable list: none */ } }
+  const changed = new Map<string, Set<string> | null>(), stale: Array<{ key: string; files: string[] }> = [], unknown: string[] = [];
+  let checked = 0;
+  for (const [key, commit] of [...commits].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+    if (!closed.has(key)) continue;
+    checked++;
+    if (!changed.has(commit)) {
+      try { changed.set(commit, new Set(gitBytes(ctx.root, ['diff', '--name-only', '-z', commit, 'HEAD'], { timeoutMs: 30000, stderr: 'ignore' }).toString('utf8').split('\0').filter(Boolean))); } catch { changed.set(commit, null); }
+    }
+    const set = changed.get(commit) as Set<string> | null;
+    if (set === null) { unknown.push(key); continue; }
+    const hit = (files.get(key) ?? []).filter((f) => set.has(f));
+    if (hit.length) stale.push({ key, files: hit.slice(0, 5) });
+  }
+  return { checked, stale, unknown };
+}
+
 export function checkDone(ctx: Ctx, opts: { verbose: boolean }): number {
-  const { rows, cut } = doneRows(ctx);
+  const { rows, cut, closed } = doneRows(ctx);
   const n = (v: DoneVerdict): number => rows.filter((r) => r.verdict === v).length;
   ctx.io.out(`done: ${rows.length} Done task(s) checked: ${n('built')} built, ${n('partial')} partial, ${n('not_found')} not_found, ${n('unchecked')} unchecked (no file list)${cut ? `; ${cut}` : ''}`);
   const notFound = rows.filter((r) => r.verdict === 'not_found');
@@ -41,9 +63,14 @@ export function checkDone(ctx: Ctx, opts: { verbose: boolean }): number {
   if (notFound.length) { ctx.io.out('not_found (no listed file present and no commit names the task\'s tracker key; `plangraph record reopen --unfound` reopens them):'); ctx.io.outBlock(fenceBlock('done', [...notFound.slice(0, shown).map((r) => oneLine(`${r.key} not_found${r.tracker ? ` ${r.tracker}` : ''}`, 200)), ...(notFound.length > shown ? [`${notFound.length - shown} more not shown`] : [])])); }
   const partial = rows.filter((r) => r.verdict === 'partial');
   if (opts.verbose && partial.length) { ctx.io.out(`partial (some listed file is present but no commit that names the task's tracker key touched it, or a keyed commit exists but no listed file does; read the code before trusting them):`); ctx.io.outBlock(fenceBlock('done', [...partial.slice(0, 200).map((r) => oneLine(`${r.key} partial${r.tracker ? ` ${r.tracker}` : ''}`, 200)), ...(partial.length > 200 ? [`${partial.length - 200} more not shown`] : [])])); }
+  const sv = staleVerified(ctx, closed);
+  if (sv.checked) {
+    ctx.io.out(`verified by reading: ${sv.checked} task(s) with the commit they were read at; ${sv.stale.length} had a listed file change since${sv.unknown.length ? `, ${sv.unknown.length} at a commit git no longer knows` : ''}${sv.stale.length ? ' (read these again):' : ''}`);
+    if (sv.stale.length) ctx.io.outBlock(fenceBlock('done', sv.stale.slice(0, opts.verbose ? 200 : SHOWN).map((x) => oneLine(`${x.key} changed ${x.files.join(' ')}`, 240))));
+  }
   const sample = rows.filter((r) => r.verdict === 'built' || r.verdict === 'partial').slice(0, SAMPLE);
   if (sample.length) { ctx.io.out(`sample of ${sample.length} verdicts to hand-check before trusting the rest:`); ctx.io.outBlock(fenceBlock('done', sample.map((r) => oneLine(`${r.key} ${r.verdict}`, 200)))); }
-  ctx.io.data?.({ checked: rows.length, built: n('built'), partial: n('partial'), not_found: n('not_found'), unchecked: n('unchecked'), notFound: notFound.map((r) => r.key) }, { next: ['plangraph record reopen --unfound'] });
+  ctx.io.data?.({ checked: rows.length, built: n('built'), partial: n('partial'), not_found: n('not_found'), unchecked: n('unchecked'), notFound: notFound.map((r) => r.key), ...(sv.checked ? { verified: { checked: sv.checked, stale: sv.stale, unknown: sv.unknown } } : {}) }, { next: ['plangraph record reopen --unfound'] });
   return 0;
 }
 

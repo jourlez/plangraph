@@ -15,7 +15,7 @@ export interface PlanTicket { key: string; summary: string; epic: string | null;
 /** What the tracker says now about one issue (the newest observation). `parent`, `sprint` or `points` undefined: the observation does not carry it, so it is never diffed (null means the tracker says there is none). */
 export interface TrackerIssueState { key: string; summary: string; status: string; assignee: string; points: number | null | undefined; sprint: number | null | undefined; parent?: string | null; updated: string }
 export interface PlanSide { tickets: readonly PlanTicket[]; /** tasks whose reopening stands over the tracker's last change */ reopened: ReadonlySet<string>; /** tasks whose verified-built proof stands over the tracker's last change */ verified?: ReadonlySet<string> }
-interface Named { close: readonly string[]; setStatus: { keys: readonly string[]; to: string } | null; violators: readonly string[]; closeViolators: boolean; deleteKeys: readonly string[]; allowDelete: boolean }
+interface Named { close: readonly string[]; setStatus: { keys: readonly string[]; to: string } | null; violators: readonly string[]; closeViolators: boolean; /** with closeViolators: first set the points of each open extra issue to 0, so closing it does not count work the kept issue already carries as delivered twice */ zeroExtraPoints?: boolean; /** extra issue key -> the plan task it belongs to (for the change log) */ extraTask?: ReadonlyMap<string, string>; deleteKeys: readonly string[]; allowDelete: boolean }
 export interface DiffCfg {
   push: readonly PushField[]; project: string; issueType: string; epicType: string;
   /** closed tracker statuses (lib/frozen.ts closedStatuses): a task with a standing reopening and one of these is moved back */
@@ -78,6 +78,14 @@ export function diffToTracker(plan: PlanSide, tracker: ReadonlyMap<string, Track
     transitions.push({ op: 'transition', task: taskOf.get(key) ?? '', key, fields: { status: to }, before: { status: cur?.status ?? '', updated: cur?.updated ?? '' } });
   };
   for (const k of n.close) trans(k, cfg.closeTo);
+  if (n.closeViolators && n.zeroExtraPoints) {
+    if (!push.has('points')) throw new ChangeError('--zero-extra-points needs points in config tracker.push');
+    for (const k of [...new Set(n.violators)].sort()) {
+      const cur = tracker.get(k);
+      if (cur === undefined || cur.points === undefined || cur.points === null || cur.points === 0 || cfg.closed.has(cur.status)) continue; // a closed extra is history: its points are left alone
+      updates.push({ op: 'update', task: n.extraTask?.get(k) ?? taskOf.get(k) ?? '', key: k, fields: { points: 0 }, before: { points: cur.points, updated: cur.updated } });
+    }
+  }
   if (n.closeViolators) for (const k of n.violators) trans(k, cfg.closeTo);
   if (n.setStatus) for (const k of n.setStatus.keys) trans(k, n.setStatus.to);
   const dseen = new Set<string>();

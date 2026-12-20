@@ -4,6 +4,14 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-20
+
+A verified task can say when it needs reading again, and closing the extra issues of a split task no longer counts its points twice.
+
+### Added
+- `record verify` keeps the commit the code was read at; `check --done` lists the verified tasks whose listed files changed in a later commit (read these again), so a re-audit reads only what changed.
+- `record tracker sync --close-violators --zero-extra-points` sets the points of each open extra issue to 0 before closing it, so closing the extras of a split task does not count the same work as delivered twice; the old points stay in the revert log.
+
 ## [3.6.1] - 2026-12-20
 
 Tasks whose code is built and merged can be marked so the tracker follows, and the split-issue report lists only what the tracker owner still has to close.
