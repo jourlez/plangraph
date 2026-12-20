@@ -75,6 +75,13 @@ export function reopenedAt(ctx: Ctx): Map<string, string> {
   }
   return out;
 }
+/** task key -> when its code was last verified as built (a flow `done` with evidence or a `code_verified` proof), for the tasks whose newest proof says so; a later reopening cancels it.
+ *  The mirror of `reopenedAt`: the tracker may still call the task open because nobody updated it. */
+export function verifiedAt(ctx: Ctx): Map<string, string> {
+  const proofs = readProofs(openStore(ctx)), out = new Map<string, string>();
+  for (const k of new Set(proofs.map((p) => p.task))) { const p = latestProof(proofs, k); if (p !== null && (p.kind === 'flow_done' || p.kind === 'code_verified')) out.set(k, p.at); }
+  return out;
+}
 /** True when the reopening is newer than the tracker's last change to the issue (or the tracker gives no time): the owner's word that the work is not there stands. */
 export const reopenStands = (reopened: string | undefined, trackerUpdated: string | undefined): boolean => reopened !== undefined && (trackerUpdated === undefined || trackerUpdated === '' || reopened > trackerUpdated);
 

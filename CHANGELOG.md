@@ -4,6 +4,16 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [3.6.1] - 2026-12-20
+
+Tasks whose code is built and merged can be marked so the tracker follows, and the split-issue report lists only what the tracker owner still has to close.
+
+### Added
+- `record verify KEY... --evidence TEXT [--undo]` marks tasks whose code was read and is built and merged as Done in the plan, with the evidence kept as a `code_verified` proof; the status refresh keeps them Done until a later change to the tracker issue, and `record tracker sync` moves the issue to Done. `check --links` no longer lists a task whose extra issues are all closed (delivered history) as a violator, and keeps the first open part.
+
+### Changed
+- The `explain` text prints the exit meanings in short form to stay within its token budget; `--json` keeps the full names.
+
 ## [3.6.0] - 2026-12-19
 
 One task is one tracker issue, and plangraph now says so when the tracker disagrees: it lists the tasks several issues claim, the issues no task owns, the Done claims with no code behind them, and the plan's asks against the pace actually delivered. It can also write the plan's differences back to the tracker through a separate, gated writer, and it traces code to tickets and back.

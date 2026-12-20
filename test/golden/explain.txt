@@ -2,13 +2,13 @@ $ plangraph explain
 exit: 0
 --- stdout
 plangraph: terse, -v detail, --json envelope v2 {v,cmd,ok,exit,data,fresh,next}
-exit: 0 ok, 1 negative answer, 2 usage or data error, 3 environment missing, 4 refused, 5 internal error
+exit: 0 ok, 1 negative answer, 2 usage/data error, 3 env missing, 4 refused, 5 internal
 look: census, find, graph, impact, status, ticket, trace
 judge: check, check commit-msg, forecast, scenario, try
 run work: flow, flow claim, flow done, flow link, flow progress
 bring data in: ingest, ingest absorb, ingest drop, ingest fetch, ingest jira import, ingest jira pull, ingest jira text, ingest modules, ingest plan, ingest repos, ingest saved, ingest source
 spec coverage: spec accept, spec audit, spec delivered, spec gaps, spec ingest, spec init, spec label, spec propose, spec reject, spec rejudge, spec waive
-record: record archive, record audit, record capacity, record delete, record drop, record fingerprints, record history, record learning, record link needs, record link person, record link plan, record link repo, record node, record open-item, record rename, record reopen, record repair, record schedule tracker, record size, record sprint, record tracker sync, record verdict
+record: record archive, record audit, record capacity, record delete, record drop, record fingerprints, record history, record learning, record link needs, record link person, record link plan, record link repo, record node, record open-item, record rename, record reopen, record repair, record schedule tracker, record size, record sprint, record tracker sync, record verdict, record verify
 documents: docs, docs build, docs report
 setup: setup connect, setup doctor, setup githooks, setup harden, setup init, setup reset, setup takeover, setup trust, setup uninstall
 maintain: maintain bootstrap, maintain build, maintain card, maintain compact, maintain consent-hook, maintain export, maintain fmt, maintain hook, maintain migrate, maintain refresh, maintain resolve, maintain schedule, maintain units

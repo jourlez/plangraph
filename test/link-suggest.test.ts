@@ -50,3 +50,13 @@ test('a task with tracker points that all agree has no points gap', () => {
   const r = suggestLinks([T('sp:a/1', 'Billing', 3, 'PRJ-1')], [I('PRJ-1', 'Billing', 3)], opts());
   assert.deepEqual(r.pointsGap, []);
 });
+
+test('extras that are all closed are history: no violator, and the first open part is the one to keep', () => {
+  const closed = new Set(['Done']);
+  const o = { ...opts(PART), closed };
+  const done = suggestLinks([T('sp:a/1', 'Reports', 8)], [I('PRJ-1', 'Reports (part 1 of 2)', 4, 'Done'), I('PRJ-2', 'Reports (part 2 of 2)', 4, 'Done')], o);
+  assert.deepEqual(done.violators, []);
+  assert.deepEqual(done.suggested, [{ task: 'sp:a/1', key: 'PRJ-1', score: 1 }], 'an unlinked task still gets its link');
+  const mixed = suggestLinks([T('sp:a/1', 'Reports', 8)], [I('PRJ-1', 'Reports (part 1 of 3)', 3, 'Done'), I('PRJ-2', 'Reports (part 2 of 3)', 3, 'To Do'), I('PRJ-3', 'Reports (part 3 of 3)', 2, 'To Do')], o);
+  assert.deepEqual(mixed.violators, [{ task: 'sp:a/1', keep: 'PRJ-2', extra: ['PRJ-1', 'PRJ-3'] }]);
+});

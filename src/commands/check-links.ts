@@ -41,7 +41,7 @@ export function linkReport(ctx: Ctx): LinkView {
     const f = o.fields, pts = f.story_points;
     issues.push({ key: o.xid, title: str(f.title) || str(f.summary), points: typeof pts === 'number' ? pts : null, status: str(f.status) });
   }
-  const opts = linkOpts(ctx), r = suggestLinks(tasks, issues, opts), closed = closedStatuses(ctx.config());
+  const closed = closedStatuses(ctx.config()), opts = { ...linkOpts(ctx), closed }, r = suggestLinks(tasks, issues, opts);
   const done = closedTasks(ctx).closed;
   const open = new Map(issues.map((i) => [i.key, !closed.has(i.status)]));
   const floor = Math.min(opts.minScore, 0.5);

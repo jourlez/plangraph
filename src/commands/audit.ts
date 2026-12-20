@@ -9,7 +9,7 @@ import { openStore } from '../../lib/planstore.ts';
 import { writeProofs } from '../../lib/proof.ts';
 import { readEvents } from '../../lib/store2/batches.ts';
 import { closedStatuses } from '../../lib/frozen.ts';
-import { effectiveStatuses, trackerStatuses, reopenedAt, reopenStands } from './done-source.ts';
+import { effectiveStatuses, trackerStatuses, reopenedAt, reopenStands, verifiedAt } from './done-source.ts';
 import { oneLine, sanitizeText, fence, guardOutput, ident } from '../../lib/sanitize.ts';
 import { writeAtomicSafe, assertInside } from '../../lib/fsafe.ts';
 import { checkRef, checkRepoPath } from '../../lib/gitsafe.ts';
@@ -128,7 +128,7 @@ async function stale(ctx: Ctx, args: Args<StaleValues & { list?: boolean; impact
 /** The tracker's newest status of each linked ticket goes into the plan's snapshot (a ticket's jira_status); a reopened ticket keeps the owner's word. Returns the number of tickets changed (the text is written). */
 export function syncStatusFromTracker(ctx: Ctx): number {
   needBrain(ctx);
-  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, updated = new Map<string, string>(), tracker = trackerStatuses(ctx, { updated }), reopened = reopenedAt(ctx);
+  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, updated = new Map<string, string>(), tracker = trackerStatuses(ctx, { updated }), reopened = reopenedAt(ctx), verified = verifiedAt(ctx), closedSt = closedStatuses(ctx.config());
   let changed = 0;
   const next = tickets.map((t) => {
     const key = String(t.key), s = tracker.get(key);
@@ -136,6 +136,10 @@ export function syncStatusFromTracker(ctx: Ctx): number {
     if (reopenStands(reopened.get(key), updated.get(key))) { // the owner reopened it after the tracker's last change: the snapshot stays open and no done marker closes it for the solver
       if (t.jira_status === 'To Do' && t.impl_status !== 'done') return t;
       changed++; const { impl_status: _gone, ...rest } = t; return { ...rest, jira_status: 'To Do' };
+    }
+    if (verified.has(key) && reopenStands(verified.get(key), updated.get(key)) && !closedSt.has(s)) { // the code was verified as built after the tracker's last change: the snapshot stays Done until the tracker catches up
+      if (t.jira_status === 'Done') return t;
+      changed++; return { ...t, jira_status: 'Done' };
     }
     if (t.jira_status === s) return t;
     changed++; return { ...t, jira_status: oneLine(s, 80) };
@@ -204,6 +208,25 @@ async function reopen(ctx: Ctx, args: Args<{ reason?: string; undo?: boolean; un
   if (!args.values.undo && reason === '') throw usage('record reopen needs --reason TEXT: say what was searched and not found');
   applyReopen(ctx, keys, reason, args.values.undo === true);
   ctx.io.out(`${args.values.undo ? 'reopening removed for' : 'reopened'} ${keys.length} ticket(s); run \`plangraph maintain build\``);
+  return 0;
+}
+/** `record verify KEY... --evidence TEXT [--undo]`: the code of these tasks was read and is built and merged, so they are Done in the plan whatever the tracker still says. The evidence is kept as a
+ *  `code_verified` proof; until the tracker catches up (a later change to the issue wins) the status refresh keeps them Done, and `record tracker sync` moves the issue to Done. `--undo` writes a reopening instead. */
+function verify(ctx: Ctx, args: Args<{ evidence?: string; undo?: boolean }>): number {
+  const keys = args.positionals, evidence = oneLine(args.values.evidence ?? '', 300);
+  if (!keys.length) throw usage('record verify needs one or more ticket keys');
+  if (args.values.undo) { applyReopen(ctx, keys, 'the verification was withdrawn', false); ctx.io.out(`verification withdrawn for ${keys.length} ticket(s); run \`plangraph maintain build\``); return 0; }
+  if (evidence === '') throw usage('record verify needs --evidence TEXT: say what was read and where it is merged');
+  needBrain(ctx);
+  const store = openStore(ctx), tickets = store.readValidated('ticket', {}) as Array<Record<string, unknown>>, have = new Set(tickets.map((t) => String(t.key)));
+  const missing = keys.filter((k) => !have.has(k));
+  if (missing.length) throw dataError(`no such ticket: ${missing.map((k) => ident(k, 120)).join(', ')}`);
+  const hit = new Set(keys);
+  const next = tickets.map((t) => { if (!hit.has(String(t.key))) return t; const { reopened: _gone, ...rest } = t; return { ...rest, jira_status: 'Done' }; });
+  store.writeChangedWithDelta([{ kind: 'ticket', rows: next, old: tickets }], undefined, { validate: true });
+  const at = new Date().toISOString();
+  writeProofs(store, keys.map((k) => ({ task: k, kind: 'code_verified' as const, at, reason: evidence })));
+  ctx.io.out(`verified ${keys.length} ticket(s) as built; run \`plangraph maintain build\``);
   return 0;
 }
 async function refsUpdate(ctx: Ctx, args: Args<StaleValues & { reqs?: boolean; 'from-cache'?: boolean; 'from-flow'?: boolean }>): Promise<number> {
@@ -425,6 +448,7 @@ const B = { type: 'boolean' }, S = { type: 'string' };
 export const commands: CommandMap = {
   stale: { run: stale, positionals: [0, 0], options: { ref: S, jira: S, list: B, full: B, impact: B }, summary: 'which verdicts no longer match their inputs (plan text, files, Jira, links, rules)' },
   'record reopen': { run: reopen as never, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { reason: S, undo: B, unfound: B, cascade: B }, summary: 'KEY... --reason TEXT [--undo] | --unfound [--cascade]: a ticket the tracker calls Done whose work cannot be found stays open in the plan, with the reason kept; tracker syncs do not put Done back; nothing is written to the tracker' },
+  'record verify': { run: verify as never, positionals: [1, Infinity], writes: 'text', guard: 'strict', options: { evidence: S, undo: B }, summary: 'KEY... --evidence TEXT [--undo]: tasks whose code was read and is built and merged are Done in the plan; the tracker is moved by record tracker sync' },
   'record fingerprints': { run: refsUpdate, positionals: [0, Infinity], writes: 'text', guard: 'strict', options: { ref: S, jira: S, full: B, reqs: B, 'from-cache': B, 'from-flow': B }, summary: 'record fresh input fingerprints in refs.jsonl (all tickets, or the keys given); --reqs: only the criteria stamp on rows without one; --from-cache: tracker cache statuses into the snapshot; --from-flow: a recorded `flow done` closes a task whose status is empty or not started' },
   units: { run: units, positionals: [0, 0], writes: 'file', options: { keys: S, 'keys-file': S, stale: B, 'open-producers': B, jira: S, ref: S, full: B, size: { type: 'integer', min: 1, max: 1000 }, text: S, out: S, 'tokens-per-unit': { type: 'integer', min: 0, max: 100000000 } }, summary: 'audit units (bundles plus input lists) for agents' },
   bundle: { run: bundle, positionals: [0, Infinity], guard: 'none', options: { ref: S, text: S }, summary: 'one ticket per section: row, plan task text, needs with positions, findings, Jira text' },

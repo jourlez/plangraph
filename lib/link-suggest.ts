@@ -3,7 +3,7 @@
 // `strip` (config links.strip) is whatever the repository's tracker appends to a title (a part suffix, a bracketed tag); with none, titles compare as written.
 export interface PlanTask { key: string; title: string; sp: number | null; linked: string | null }
 export interface TrackerIssue { key: string; title: string; points: number | null; status: string }
-export interface LinkOpts { strip: RegExp | null; minScore: number; ignore: ReadonlySet<string> }
+export interface LinkOpts { strip: RegExp | null; minScore: number; ignore: ReadonlySet<string>; /** closed tracker statuses: a task whose extra issues are all closed is history, not a violator */ closed?: ReadonlySet<string> }
 export interface LinkReport {
   violators: Array<{ task: string; keep: string; extra: string[] }>;
   suggested: Array<{ task: string; key: string; score: number }>;
@@ -50,8 +50,10 @@ export function suggestLinks(tasks: readonly PlanTask[], issues: readonly Tracke
   for (const [task, list] of [...owned.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
     const t = byTask.get(task) as PlanTask, keys = list.map((x) => x.key);
     if (keys.length > 1) {
-      const keep = t.linked ?? [...keys].sort(byKey)[0] as string;
-      violators.push({ task, keep, extra: keys.filter((k) => k !== keep).sort(byKey) });
+      const sorted = [...keys].sort(byKey), isClosed = (k: string): boolean => (opts.closed?.has(issueBy.get(k)?.status ?? '') ?? false);
+      const keep = t.linked ?? sorted.find((k) => !isClosed(k)) ?? sorted[0] as string, extra = sorted.filter((k) => k !== keep);
+      if (extra.every(isClosed)) { if (t.linked === null) suggested.push({ task, key: keep, score: (list.find((x) => x.key === keep)?.score ?? 0) }); } // the extras are delivered history: nothing for the tracker owner to close
+      else violators.push({ task, keep, extra });
     } else if (t.linked === null) suggested.push({ task, key: keys[0] as string, score: (list[0] as { score: number }).score });
     const pts = keys.map((k) => issueBy.get(k)?.points ?? null);
     if (t.sp !== null && pts.every((p): p is number => p !== null)) { const sum = pts.reduce((a, b) => a + b, 0); if (sum !== t.sp) pointsGap.push({ task, plan: t.sp, tracker: sum }); }

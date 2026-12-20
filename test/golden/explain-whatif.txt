@@ -6,5 +6,5 @@ usage: plangraph try [ARG] [options]
 options: --earlier --find --owner-change --relieve S --slip --sprint N --strict --to S
 global: --json -v --dir DIR --if-present
 writes: none (read)
-exit: 0 ok, 1 negative answer, 2 usage or data error, 3 environment missing, 4 refused, 5 internal error
+exit: 0 ok, 1 negative answer, 2 usage/data error, 3 env missing, 4 refused, 5 internal
 --- stderr

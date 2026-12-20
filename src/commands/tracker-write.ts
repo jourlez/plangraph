@@ -16,7 +16,7 @@ import { readCapped } from '../../lib/jsonl.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { PlangraphError } from '../errors.ts';
 import { newestObs, newestPerTicket, sysName } from './tracker-obs.ts';
-import { reopenedAt, reopenStands, trackerStatuses } from './done-source.ts';
+import { reopenedAt, reopenStands, trackerStatuses, verifiedAt } from './done-source.ts';
 import { linkOpts, linkReport } from './check-links.ts';
 import { spTrack } from './integrations.ts';
 import { fenceBlock, jiraErrors, needBrain, usage } from './shared.ts';
@@ -125,9 +125,11 @@ function build(ctx: Ctx, v: Values, keys: readonly string[]): Built {
   const reopened = new Set<string>();
   const updated = new Map<string, string>(); trackerStatuses(ctx, { updated });
   for (const [task, at] of reopenedAt(ctx)) if (reopenStands(at, updated.get(task))) reopened.add(task);
+  const verified = new Set<string>();
+  for (const [task, at] of verifiedAt(ctx)) if (reopenStands(at, updated.get(task))) verified.add(task);
   const named = { close: v.close ? keys : [], setStatus: v['set-status'] ? { keys, to: str(v.to) } : null, violators: links.violators.flatMap((x) => x.extra), closeViolators: v['close-violators'] === true,
     deleteKeys: [...(v.delete ? keys : []), ...(v['delete-violators'] ? links.violators.flatMap((x) => x.extra) : [])], allowDelete: v['allow-delete'] === true };
-  const changes = diffToTracker({ tickets, reopened }, states, { push: cfg.push, project: cfg.project, issueType: cfg.issueType, epicType: cfg.epicType, closed: closedStatuses(ctx.config()), closeTo: cfg.closeTo, reopenTo: cfg.reopenTo, named });
+  const changes = diffToTracker({ tickets, reopened, verified }, states, { push: cfg.push, project: cfg.project, issueType: cfg.issueType, epicType: cfg.epicType, closed: closedStatuses(ctx.config()), closeTo: cfg.closeTo, reopenTo: cfg.reopenTo, named });
   const creating = new Set(changes.filter((c) => c.op === 'create').map((c) => c.task));
   if (creating.size) {
     if (cfg.project === '') throw usage('config tracker.project (a project key such as ABC) is needed to create issues');

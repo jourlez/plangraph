@@ -75,8 +75,8 @@ Tokenizer: est tok is an estimate, ceil(chars/4) x calibration factor 1 (test/to
 | output (no ground-truth check) | bytes | est tok |
 |---|--:|--:|
 | card (session start, printed once per session) | 501 | 126 |
-| explain | 1592 | 398 |
-| explain try | 511 | 128 |
+| explain | 1590 | 398 |
+| explain try | 494 | 124 |
 | ticket T-1200 -v | 2623 | 656 |
 
 Plan shape: plan: 1400 tickets, 10062 links, 2253 evidence rows, 133 findings, last sprint 53, 4 people; raw files: tickets.jsonl 311925 bytes ~77982 est tok, edges.jsonl 694414 bytes ~173604 est tok, schedule.jsonl 87372 bytes ~21843 est tok, evidence.jsonl 875549 bytes ~218888 est tok, findings.jsonl 22189 bytes ~5548 est tok, config.json 155 bytes ~39 est tok; plan text 4181129 bytes (not used by any question: no CLI command answers from it).
@@ -131,4 +131,4 @@ full sentences for human-facing text).
 
 ## Surface size
 
-`plangraph explain` prints 1,592 bytes without the final newline (`wc -c` counts 1,655; about 398 est tok, chars/4) for the nineteen commands and their sub-commands; `plangraph explain try` prints 1,592 bytes, `plangraph explain flow done` 416 bytes and `plangraph explain status` 1,230 bytes. The MCP `tools/list` reply is 2,659 characters for seven tools (see [docs/MCP.md](MCP.md)). The tables above were measured with an earlier command surface and have not been re-measured; the row labelled `explain whatif` is the help of `try`.
+`plangraph explain` prints 1,590 bytes without the final newline (`wc -c` counts 1,655; about 398 est tok, chars/4) for the nineteen commands and their sub-commands; `plangraph explain try` prints 1,590 bytes, `plangraph explain flow done` 416 bytes and `plangraph explain status` 1,230 bytes. The MCP `tools/list` reply is 2,659 characters for seven tools (see [docs/MCP.md](MCP.md)). The tables above were measured with an earlier command surface and have not been re-measured; the row labelled `explain whatif` is the help of `try`.

@@ -13,7 +13,8 @@ const JOBS: readonly (readonly [string, readonly string[]])[] = Object.freeze([
   ['record', ['record']], ['documents', ['docs']], ['setup', ['setup']], ['maintain', ['maintain']], ['help', ['explain']],
 ]);
 const GLOBAL = '--json -v --dir DIR --if-present';
-const exitLine = () => `exit: ${EXIT_MEANING.map(([c, m]) => `${c} ${m}`).join(', ')}`;
+const SHORT: Record<string, string> = { 'usage or data error': 'usage/data error', 'environment missing': 'env missing', 'internal error': 'internal' }; // the text view is within a token budget (test/contract.test.ts); --json keeps the full names
+const exitLine = () => `exit: ${EXIT_MEANING.map(([c, m]) => `${c} ${SHORT[String(m)] ?? m}`).join(', ')}`;
 const VALUE = Object.freeze({ string: 'S', integer: 'N', number: 'X' });
 const MAX_OPTIONS = 30;
 

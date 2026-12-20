@@ -14,7 +14,7 @@ export type Change = { op: 'create' | 'update' | 'transition' | 'delete'; task: 
 export interface PlanTicket { key: string; summary: string; epic: string | null; sp: number | null; owner: string | null; sprint: number | null; isEpic: boolean; linked: string | null }
 /** What the tracker says now about one issue (the newest observation). `parent`, `sprint` or `points` undefined: the observation does not carry it, so it is never diffed (null means the tracker says there is none). */
 export interface TrackerIssueState { key: string; summary: string; status: string; assignee: string; points: number | null | undefined; sprint: number | null | undefined; parent?: string | null; updated: string }
-export interface PlanSide { tickets: readonly PlanTicket[]; /** tasks whose reopening stands over the tracker's last change */ reopened: ReadonlySet<string> }
+export interface PlanSide { tickets: readonly PlanTicket[]; /** tasks whose reopening stands over the tracker's last change */ reopened: ReadonlySet<string>; /** tasks whose verified-built proof stands over the tracker's last change */ verified?: ReadonlySet<string> }
 interface Named { close: readonly string[]; setStatus: { keys: readonly string[]; to: string } | null; violators: readonly string[]; closeViolators: boolean; deleteKeys: readonly string[]; allowDelete: boolean }
 export interface DiffCfg {
   push: readonly PushField[]; project: string; issueType: string; epicType: string;
@@ -64,6 +64,7 @@ export function diffToTracker(plan: PlanSide, tracker: ReadonlyMap<string, Track
       const parent = push.has('parent') && cur.parent !== undefined ? parentOf(t) : null;
       if (parent !== null && cur.parent !== parent && ISSUE_KEY.test(parent)) { fields.parent = parent; before.parent = cur.parent; }
       if (Object.keys(fields).length) updates.push({ op: 'update', task: t.key, key: t.linked, fields, before: { ...before, updated: cur.updated } });
+      if (plan.verified?.has(t.key) && cur.status !== '' && !cfg.closed.has(cur.status)) transitions.push({ op: 'transition', task: t.key, key: t.linked, fields: { status: cfg.closeTo }, before: { status: cur.status, updated: cur.updated } });
       if (plan.reopened.has(t.key) && cur.status !== '' && cfg.closed.has(cur.status)) transitions.push({ op: 'transition', task: t.key, key: t.linked, fields: { status: cfg.reopenTo }, before: { status: cur.status, updated: cur.updated } });
     }
   }
