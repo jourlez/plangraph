@@ -307,20 +307,21 @@ export function simulatePlan(model: Model, records: readonly HistoryRecord[], op
     muAt[i] = mode === 'ticket' ? par.mu[sizeClass(spOf[i] as number)] as number : 0;
     const ps = g.prod.get(k) as string[]; prodAt[i] = ps.map((p) => pos.get(p) as number); prodSame[i] = ps.map((p) => String((model.sched.get(p) as Slot).owner) === name); // producers come first in g.order
   });
-  const at = new Float64Array(n), used: Array<Map<number, number>> = [];
+  const at = new Float64Array(n), used: Float64Array[] = []; // used[owner][s - start]: the size already placed in a sprint (plain arrays: the keys are small whole numbers below the horizon)
+  for (let i = 0; i < ids.size; i++) used.push(new Float64Array(H));
   for (let r = 0; r < runs; r++) {
     const next = makeSeq(recs.length, L, rnd), ms: number[] = [], fac = makeFactors(par, rnd); let last = 0, dead = false;
-    used.length = 0; for (let i = 0; i < ids.size; i++) used.push(new Map());
+    for (let i = 0; i < used.length; i++) (used[i] as Float64Array).fill(0);
     for (let i = 0; i < n; i++) {
-      const o = ownerOf[i], uo = used[ownerId[i] as number] as Map<number, number>, cap = capAt[i] as number, sp = spOf[i] as number, ps = prodAt[i] as number[], same = prodSame[i] as boolean[];
+      const o = ownerOf[i], uo = used[ownerId[i] as number] as Float64Array, cap = capAt[i] as number, sp = spOf[i] as number, ps = prodAt[i] as number[], same = prodSame[i] as boolean[];
       let s = sprintOf[i] as number;
       for (let j = 0; j < ps.length; j++) { const q = at[ps[j] as number] as number; s = Math.max(s, same[j] ? q : q + hd); }
       const e = mode === 'ticket' ? par.se * normal(rnd) : 0, mu = muAt[i] as number;
       while (s < start + H) {
-        const u = uo.get(s) || 0, jx = s - start, top = mode === 'ticket' ? sp * Math.exp(mu + fac.person(o) + fac.sprint(s) + e) : sp; // the factors draw before the ratio does, as the draw order of a seed is part of the output
+        const jx = s - start, u = uo[jx] as number, top = mode === 'ticket' ? sp * Math.exp(mu + fac.person(o) + fac.sprint(s) + e) : sp; // the factors draw before the ratio does, as the draw order of a seed is part of the output
         while (ms.length <= jx) ms.push(ratio[next()] as number); // m(s): unchecked, with no history next() is NaN and the sizes are NaN (pre-existing); forecast passes >= 5 records
         const z = top / (ms[jx] as number);
-        if (u === 0 || u + z <= cap) { uo.set(s, u + z); break; }
+        if (u === 0 || u + z <= cap) { uo[jx] = u + z; break; }
         s++;
       }
       if (s >= start + H) { dead = true; break; }

@@ -13,6 +13,7 @@ import { VOLATILE_REF, VOLATILE_TICKET } from './fingerprints.ts';
 import type { Node } from './pg.ts';
 import { relPosix } from '../relpath.ts';
 import { checkHistory, fmtHistory } from '../history/check.ts';
+import { readProblemCache, writeProblemCache } from './problem-cache.ts';
 import type { HistoryCode } from '../history/check.ts';
 
 type ViolationCode = 'ID_MISMATCH' | 'DUPLICATE_ID' | 'CASE_COLLISION' | 'NOT_CANONICAL' | 'DANGLING_LINK' | 'BAD_SCHEMA' | 'CONFLICT_MARKERS' | 'BAD_LINE' | 'UNSORTED_BATCH' | 'SYMLINK' | 'OVERSIZE' | 'MISSING_CURRENT' | HistoryCode;
@@ -88,7 +89,8 @@ const lineOf = (text: string, field: string, exact?: string): number => {
 interface Entry { abs: string; kind: string; node: Node; text: string }
 
 /** Parsed nodes of the whole store plus every violation found while reading them. */
-export function checkStore(root: string): StoreViolation[] {
+/** The node-file part of `checkStore`: every violation of the node files, unsorted. The expensive part (it parses every node file), so `problem-cache.ts` keeps its result. */
+function checkNodes(root: string): StoreViolation[] {
   const out: StoreViolation[] = [];
   const add = (code: ViolationCode, abs: string, line: number, fix?: string) => out.push({ code, path: relPosix(root, abs), line, fix: fix ?? (FIXES[code] as string) }); // every code but the batch ones has a fix text
   const entries: Entry[] = [], names: string[] = [];
@@ -117,9 +119,19 @@ export function checkStore(root: string): StoreViolation[] {
     }
   }
   for (const group of caseCollisions(names)) for (const dup of group.slice(1)) add('CASE_COLLISION', path.join(root, dup), 0);
-  for (const f of listBatchFiles(root)) checkJsonl(root, f, add);
-  return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line !== b.line ? a.line - b.line : a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+  return out;
 }
+
+const sortViolations = (v: StoreViolation[]): StoreViolation[] => v.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line !== b.line ? a.line - b.line : a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+/** The line checks of the batch files under events/, runs/ and schedules/ (a few small files): never cached, so a flow write is seen at once. */
+function checkJsonlFiles(root: string): StoreViolation[] {
+  const out: StoreViolation[] = [];
+  const add = (code: ViolationCode, abs: string, line: number, fix?: string) => out.push({ code, path: relPosix(root, abs), line, fix: fix ?? (FIXES[code] as string) });
+  for (const f of listBatchFiles(root)) checkJsonl(root, f, add);
+  return out;
+}
+/** Every violation of the node files and the batch files' line checks, sorted by path, line and code. */
+export function checkStore(root: string): StoreViolation[] { return sortViolations([...checkNodes(root), ...checkJsonlFiles(root)]); }
 
 /** Generic line checks of one batch file: symlink, conflict markers, one JSON object per line. Order and CURRENT are the batch checks. */
 function checkJsonl(root: string, f: string, add: (code: ViolationCode, abs: string, line: number, fix?: string) => void): void {
@@ -155,8 +167,8 @@ export function fmtStore(root: string): { rewritten: string[] } {
   return { rewritten: rewritten.sort() };
 }
 
-/** How many files the readers skip (damaged, misplaced or duplicated node files, damaged batch lines): what the card reports. Reads every node file, writes nothing, never throws on content. */
-export function problemFiles(root: string): number {
+/** The node files the readers skip (damaged, misplaced or duplicated), as relative paths. Reads every node file: the expensive half of `problemFiles`, kept by `problem-cache.ts`. */
+function damagedNodePaths(root: string): string[] {
   const bad = new Set<string>(), seen = new Set<string>();
   for (const kind of listKinds(root)) {
     for (const abs of listNodeFiles(root, kind)) {
@@ -166,7 +178,26 @@ export function problemFiles(root: string): number {
       if (abs !== nodePath(root, kind, r.node.id) || seen.has(key)) bad.add(relPosix(root, abs)); else seen.add(key);
     }
   }
-  for (const v of [...checkBatches(root), ...checkHistory(root)]) if (v.code === 'CONFLICT_MARKERS' || v.code === 'BAD_LINE') bad.add(v.path);
+  return [...bad].sort();
+}
+const damagedHistory = (v: ReadonlyArray<{ code: string; path: string }>): string[] => v.filter((x) => x.code === 'CONFLICT_MARKERS' || x.code === 'BAD_LINE').map((x) => x.path);
+
+/** How many files the readers skip (damaged, misplaced or duplicated node files, damaged batch lines): what the card reports. Never throws on content. The node and history scans come from
+ *  the problem cache when it is valid (lib/store2/problem-cache.ts), else are read now; the batch files are always read now. */
+export function problemFiles(root: string): number {
+  const c = readProblemCache(root);
+  const bad = new Set<string>(c ? c.damaged : damagedNodePaths(root));
+  for (const p of damagedHistory(c ? c.hist : checkHistory(root))) bad.add(p);
+  for (const v of checkBatches(root)) if (v.code === 'CONFLICT_MARKERS' || v.code === 'BAD_LINE') bad.add(v.path);
+  return bad.size;
+}
+
+/** `maintain build`: scans the node files and the history shards now, keeps the result for `status` and `check` (lib/store2/problem-cache.ts) and returns the same count `problemFiles` gives. */
+export function buildProblemCache(root: string): number {
+  const c = writeProblemCache(root, () => ({ node: checkNodes(root), hist: checkHistory(root), damaged: damagedNodePaths(root) }));
+  const bad = new Set<string>(c.damaged);
+  for (const p of damagedHistory(c.hist)) bad.add(p);
+  for (const v of checkBatches(root)) if (v.code === 'CONFLICT_MARKERS' || v.code === 'BAD_LINE') bad.add(v.path);
   return bad.size;
 }
 
@@ -176,7 +207,9 @@ export interface StoreProblem { code: string; path: string; line: number | null;
 /** Every violation of the entity store (node files and batch files), once each, sorted by path, line and code. */
 export function storeProblems(root: string): StoreProblem[] {
   const seen = new Set<string>(), out: StoreProblem[] = [];
-  for (const v of [...checkStore(root), ...checkBatches(root), ...checkHistory(root)]) {
+  const c = readProblemCache(root); // the node and history scans when still valid; the batch files are read now either way
+  const store = sortViolations([...(c ? c.node : checkNodes(root)), ...checkJsonlFiles(root)]);
+  for (const v of [...store, ...checkBatches(root), ...(c ? c.hist : checkHistory(root))]) {
     const line = v.line === 0 ? null : v.line, k = `${v.code}\u0000${v.path}\u0000${line}`;
     if (!seen.has(k)) { seen.add(k); out.push({ code: v.code, path: v.path, line, fix: v.fix, warning: WARNING_CODES.has(v.code) }); }
   }

@@ -19,6 +19,7 @@
     "test:slow": "CI_SLOW=1 node --test --test-concurrency=1 $(node scripts/ci-tests.ts slow)",
     "smoke": "bash test/smoke.sh",
     "bench": "node test/bench-tokens.ts",
+    "bench:commands": "node scripts/bench-commands.ts",
     "validate:plugin": "node test/validate-plugin.ts",
     "ci:local": "npm run lint:check && npm run typecheck && npm run knip && CI=true node scripts/test-coverage.ts --group coverage && CI=true npm run test:slow",
     "validate": "npm run lint:check && npm run typecheck && npm run test:coverage && npm run test:slow && npm run assure && npm run validate:plugin && npm run knip && npm run lint:sh && npm audit --audit-level=high",

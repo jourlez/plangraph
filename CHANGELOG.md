@@ -4,6 +4,13 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+### Changed
+- `status` and `check` no longer parse every node file and every history shard on each run: `maintain build` keeps that scan in `cache/store-problems.json`, keyed on the size, times and inode of every file under `nodes/` and `history/`, and the commands reuse it only while all of them are unchanged (a file touched in the last 2 seconds before the cache was written is never trusted; the small batch files under `events/`, `runs/` and `schedules/` are always read live). On a 220 MB graph `status` went from 1.85 s to 1.07 s and `check` from 2.66 s to 1.81 s with byte-identical output.
+- `forecast` is about 35 percent faster (the per-sprint usage of the simulation is kept in plain arrays instead of maps); its output is unchanged, for every seed.
+
+### Added
+- `scripts/bench-commands.ts` (`npm run bench:commands`): the warm median, fastest and slowest time of `status`, `check`, `forecast` and a `trace --plan` on a graph directory, to repeat a speed claim or see a slowdown.
+
 ## [3.10.0] - 2026-12-20
 
 Closing a sprint no longer makes a plan infeasible because of Done work that waits on an open producer.
