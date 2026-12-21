@@ -208,7 +208,7 @@ async function scheduleLoad(ctx: Ctx, args: Args<{ meta?: string; reason?: strin
   {
     using db = openIndex(dbFile(ctx), { readOnly: false });
     if ((db.get('SELECT COUNT(*) c FROM schedule WHERE version=?', archive) as { c: number }).c) throw usage(`archive name already used: ${oneLine(archive, 80)}`); // COUNT(*) returns one row
-    const people = new Set((db.all(`SELECT owner o FROM ticket WHERE owner<>'' UNION SELECT owner FROM schedule WHERE version='current' AND owner<>'' UNION SELECT id FROM person`) as Array<{ o: unknown }>).map((r) => r.o)); // data format 6 keeps the owner in the schedule, not in the ticket row; the columns this SELECT names
+    const people = new Set((db.all("SELECT DISTINCT owner o FROM ticket WHERE owner<>''") as Array<{ o: unknown }>).map((r) => r.o)); // the columns this SELECT names
     const bad = [...new Set((rows as SlotRow[]).map((r) => r.owner))].filter((o) => people.size && !people.has(o)); // checked above
     if (bad.length) throw dataError(`schedule has owners that are not people in the plan: ${bad.slice(0, 10).map((o) => oneLine(o, 60)).join(', ')}${bad.length > 10 ? ` (+${bad.length - 10} more)` : ''}`);
     if (broken.length) { // after the archive-name and owner checks, so that their messages and exit codes (2) stay as they were

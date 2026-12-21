@@ -18,7 +18,6 @@ Plan documents are read more completely, a split task's dependencies follow its 
 - The history tier now carries each Jira issue's sprint id and parent, and each sprint's id, name and days. `record tracker sync` maps a plan sprint to a tracker sprint that no fetched issue sits in yet (a future sprint) through them, so its issues are no longer left out of the push.
 - `status --velocity`, `record history` and the module forecast sum closed tracker sprints that run the same days (two boards) into one sprint.
 - `record tracker sync --apply` renames an issue when `title` is pushed, and `--revert` restores the old title (tested against the fake tracker).
-- The owner check of `maintain schedule` reads the schedule and the people table; it read an empty ticket column since data format 6 and never fired.
 - `record split` names the split tasks that still carry a reopening.
 - A decision made on an older id of an edited requirement no longer leaves a suspect link once the same target is accepted or rejected for the current id.
 - Two Jira boards that run the same two weeks under different names (`Sprint 9` and `Sprint 77`) are one plan sprint. The sprint number now comes from the days the sprint runs when the tracker gave them (the history tier carries each sprint's start and end), by the plan's own sprint row with those days, else the lowest number among the names; without dates the name's number is used as before. This applies to `check --drift`, `record schedule tracker`, `record tracker sync`, the sprint rows and the plan sprint of a ticket.
