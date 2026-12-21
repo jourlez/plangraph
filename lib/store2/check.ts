@@ -90,9 +90,8 @@ const lineOf = (text: string, field: string, exact?: string): number => {
 
 interface Entry { abs: string; kind: string; node: Node; text: string }
 
-/** Parsed nodes of the whole store plus every violation found while reading them. */
-/** The node-file part of `checkStore`: every violation of the node files, unsorted. The expensive part (it parses every node file), so `problem-cache.ts` keeps its result. */
-function checkNodes(root: string): StoreViolation[] {
+/** The node-file part of `checkStore`: every violation of the node files, unsorted. The expensive part (it parses every node file), so `problem-cache.ts` keeps its result. @public */
+export function checkNodes(root: string): StoreViolation[] {
   const out: StoreViolation[] = [];
   const add = (code: ViolationCode, abs: string, line: number, fix?: string) => out.push({ code, path: relPosix(root, abs), line, fix: fix ?? (FIXES[code] as string) }); // every code but the batch ones has a fix text
   const entries: Entry[] = [], names: string[] = [];
@@ -210,7 +209,7 @@ export interface StoreProblem { code: string; path: string; line: number | null;
 export function storeProblems(root: string): StoreProblem[] {
   const seen = new Set<string>(), out: StoreProblem[] = [];
   const c = readProblemCache(root); // the node and history scans when still valid; the batch files are read now either way
-  const store = sortViolations([...(c ? c.node : checkNodes(root)), ...checkJsonlFiles(root)]);
+  const store = c ? sortViolations([...c.node, ...checkJsonlFiles(root)]) : checkStore(root);
   for (const v of [...store, ...checkBatches(root), ...(c ? c.hist : checkHistory(root))]) {
     const line = v.line === 0 ? null : v.line, k = `${v.code}\u0000${v.path}\u0000${line}`;
     if (!seen.has(k)) { seen.add(k); out.push({ code: v.code, path: v.path, line, fix: v.fix, warning: WARNING_CODES.has(v.code) }); }

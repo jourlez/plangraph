@@ -114,11 +114,11 @@ test('--files: a file listed by several tasks is an inferred link, a file only o
 });
 
 /** A tiny plan database: tasks with points, status and a schedule row, and needs links (consumer needs producer). */
-const planDb = (tasks: Record<string, { sp: number; st?: string; owner?: string; sprint?: number }>, needs: Array<[string, string, string]>): Db => ({
+const planDb = (tasks: Record<string, { sp: number; done?: boolean; owner?: string; sprint?: number }>, needs: Array<[string, string, string]>): Db => ({
   get: (sql: string, ...p: unknown[]) => {
     const t = tasks[p[0] as string];
     if (sql.includes('SELECT 1 AS x FROM ticket')) return t === undefined ? undefined : { x: 1 };
-    if (sql.includes('FROM ticket t LEFT JOIN schedule')) return t === undefined ? undefined : { summary: `task ${p[0]}`, sp: t.sp, st: t.st ?? '', im: '', owner: t.owner ?? null, sprint: t.sprint ?? null };
+    if (sql.includes('FROM ticket t LEFT JOIN schedule')) return t === undefined ? undefined : { summary: `task ${p[0]}`, sp: t.sp, owner: t.owner ?? null, sprint: t.sprint ?? null };
     if (sql.includes('SELECT 1 AS x FROM g_links')) return needs.some(([c, pr]) => (sql.includes('dst = ?') ? pr : c) === p[0]) ? { x: 1 } : undefined;
     return undefined;
   },
@@ -126,17 +126,17 @@ const planDb = (tasks: Record<string, { sp: number; st?: string; owner?: string;
 }) as Db;
 
 test('planImpact: what a task holds up and what it waits for, with points, owners and sprints; done tasks are listed but not counted as open', () => {
-  const db = planDb({ A: { sp: 3, owner: 'ana', sprint: 2 }, B: { sp: 5, owner: 'ben', sprint: 3 }, C: { sp: 8, owner: 'ana', sprint: 5 }, D: { sp: 2, st: 'Done', owner: 'ben', sprint: 1 }, P: { sp: 1, owner: 'ana', sprint: 1 } },
+  const db = planDb({ A: { sp: 3, owner: 'ana', sprint: 2 }, B: { sp: 5, owner: 'ben', sprint: 3 }, C: { sp: 8, owner: 'ana', sprint: 5 }, D: { sp: 2, owner: 'ben', sprint: 1 }, P: { sp: 1, owner: 'ana', sprint: 1 } },
     [['B', 'A', 'sp_needs'], ['C', 'B', 'sp_needs'], ['D', 'A', 'tracker_blocks'], ['A', 'P', 'sp_needs']]);
-  const r = planImpact(db, 'A');
+  const r = planImpact(db, 'A', { closed: new Set(['D']) });
   assert.equal(r.found, true);
   assert.deepEqual(r.nodes.filter((n) => n.side === 'downstream').map((n) => [n.id, n.depth, n.via]), [['B', 1, 'sp_needs'], ['D', 1, 'tracker_blocks'], ['C', 2, 'sp_needs']]);
   assert.deepEqual(r.totals.downstream, { tasks: 3, open: 2, points: 13, sprints: [3, 5], owners: ['ana', 'ben'] });
   assert.deepEqual(r.totals.upstream, { tasks: 1, open: 1, points: 1, sprints: [1, 1], owners: ['ana'] });
-  assert.deepEqual(planImpact(db, 'A', { side: 'down', depth: 1 }).totals.downstream.tasks, 2);
-  assert.equal(planImpact(db, 'A', { side: 'down', depth: 1 }).truncated, true, 'C lies beyond the one hop');
+  assert.deepEqual(planImpact(db, 'A', { side: 'down', depth: 1, closed: new Set(['D']) }).totals.downstream.tasks, 2);
+  assert.equal(planImpact(db, 'A', { side: 'down', depth: 1, closed: new Set(['D']) }).truncated, true, 'C lies beyond the one hop');
   assert.equal(planImpact(db, 'nothing').found, false);
-  assert.deepEqual(planImpact(db, 'A', { closed: new Set(['Done', '']) }).totals.downstream.open, 0, 'the closed statuses come from the plan config');
+  assert.deepEqual(planImpact(db, 'A', { closed: new Set(['B', 'C', 'D']) }).totals.downstream.open, 0, 'the closed tasks come from the one status source');
 });
 
 test('the benchmark gate, counted not timed: the queries a span issues stay within a fixed number per node, so its cost grows with what it returns', () => {

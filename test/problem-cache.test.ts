@@ -77,7 +77,7 @@ test('a corrupt, altered, old or symlinked cache is ignored', async () => {
   fs.writeFileSync(CACHE(dir), '{not json'); assert.equal(readProblemCache(dir), null);
   fs.writeFileSync(CACHE(dir), raw.replace('"v":1', '"v":2')); assert.equal(readProblemCache(dir), null);
   fs.writeFileSync(CACHE(dir), raw.replace(/"key":"[0-9a-f]+"/, '"key":"00"')); assert.equal(readProblemCache(dir), null);
-  fs.writeFileSync(CACHE(dir), JSON.stringify({ v: 1, key: 'x', written_ms: 1, node: 'no', hist: [], damaged: [] })); assert.equal(readProblemCache(dir), null);
+  fs.writeFileSync(CACHE(dir), JSON.stringify({ v: 1, key: 'x', node: 'no', hist: [], damaged: [] })); assert.equal(readProblemCache(dir), null);
   const real = path.join(dir, 'elsewhere.json'); fs.writeFileSync(real, raw); fs.rmSync(CACHE(dir)); fs.symlinkSync(real, CACHE(dir));
   assert.equal(readProblemCache(dir), null, 'a symlink is never followed');
 });

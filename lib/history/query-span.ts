@@ -173,7 +173,7 @@ export function span(db: Db, id: string, opts: SpanOptions = {}): Span {
 }
 
 // ---------- impact across the plan ----------
-interface PlanImpactNode { id: string; side: 'downstream' | 'upstream'; depth: number; via: string; summary: string | null; sp: number | null; owner: string | null; sprint: number | null; status: string; open: boolean }
+interface PlanImpactNode { id: string; side: 'downstream' | 'upstream'; depth: number; via: string; summary: string | null; sp: number | null; owner: string | null; sprint: number | null; open: boolean }
 export interface PlanImpact {
   root: string; found: boolean; nodes: PlanImpactNode[]; truncated: boolean;
   /** per side: tasks reached, how many are still open, their points and the sprints they sit in (null when none is placed) */
@@ -181,12 +181,11 @@ export interface PlanImpact {
 }
 /** What a plan task holds up (downstream: the tasks that need it, directly or through others) and what it waits for (upstream), over the plan's `needs` links, with the points, owners and sprints
  *  of each task and the totals per side. Read-only; the only question it answers is "if this slips, what slips with it". */
-export function planImpact(db: Db, id: string, opts: { depth?: number; side?: 'up' | 'down' | 'both'; maxNodes?: number; closed?: ReadonlySet<string> } = {}): PlanImpact {
-  const depthMax = clamp(opts.depth, DEFAULTS.depth, HARD.depth, 'depth'), maxNodes = Math.max(1, clamp(opts.maxNodes, DEFAULTS.nodes, HARD.nodes, 'maxNodes')), closed = opts.closed ?? new Set(['Done']);
-  const info = (k: string): { summary: string | null; sp: number | null; owner: string | null; sprint: number | null; status: string; open: boolean } => {
-    const r = db.get(`SELECT t.summary AS summary, t.sp AS sp, COALESCE(t.jira_status, '') AS st, COALESCE(t.impl_status, '') AS im, s.owner AS owner, s.sprint AS sprint FROM ticket t LEFT JOIN schedule s ON s."key" = t."key" AND s.version = 'current' WHERE t."key" = ?`, k) as { summary?: unknown; sp?: unknown; st?: unknown; im?: unknown; owner?: unknown; sprint?: unknown } | undefined;
-    const st = typeof r?.st === 'string' ? r.st : '', done = closed.has(st) || r?.im === 'done';
-    return { summary: typeof r?.summary === 'string' ? r.summary : null, sp: typeof r?.sp === 'number' ? r.sp : null, owner: typeof r?.owner === 'string' ? r.owner : null, sprint: typeof r?.sprint === 'number' ? r.sprint : null, status: st || (typeof r?.im === 'string' ? r.im : ''), open: r !== undefined && !done };
+export function planImpact(db: Db, id: string, opts: { depth?: number; side?: 'up' | 'down' | 'both'; maxNodes?: number; closed?: ReadonlySet<string> } = {}): PlanImpact { // `closed`: the keys of the tasks that are done, from the one status source (closedTasks); the status itself is never read here
+  const depthMax = clamp(opts.depth, DEFAULTS.depth, HARD.depth, 'depth'), maxNodes = Math.max(1, clamp(opts.maxNodes, DEFAULTS.nodes, HARD.nodes, 'maxNodes')), closed = opts.closed ?? new Set<string>();
+  const info = (k: string): { summary: string | null; sp: number | null; owner: string | null; sprint: number | null; open: boolean } => {
+    const r = db.get(`SELECT t.summary AS summary, t.sp AS sp, s.owner AS owner, s.sprint AS sprint FROM ticket t LEFT JOIN schedule s ON s."key" = t."key" AND s.version = 'current' WHERE t."key" = ?`, k) as { summary?: unknown; sp?: unknown; owner?: unknown; sprint?: unknown } | undefined;
+    return { summary: typeof r?.summary === 'string' ? r.summary : null, sp: typeof r?.sp === 'number' ? r.sp : null, owner: typeof r?.owner === 'string' ? r.owner : null, sprint: typeof r?.sprint === 'number' ? r.sprint : null, open: r !== undefined && !closed.has(k) };
   };
   const exists = db.get('SELECT 1 AS x FROM ticket WHERE "key" = ?', id) !== undefined;
   const nodes: PlanImpactNode[] = [];

@@ -12,7 +12,7 @@ import type { HistoryViolation } from '../history/check.ts';
 
 const CACHE_FILE = 'cache/store-problems.json', VERSION = 1, RACY_MS = 2000;
 export interface ProblemCache { node: StoreViolation[]; hist: HistoryViolation[]; damaged: string[] }
-interface Stored extends ProblemCache { v: number; key: string; written_ms: number }
+interface Stored extends ProblemCache { v: number; key: string }
 
 /** Every file under nodes/ and history/ (relative paths, sorted), any name and any depth; a symlink counts as a file and is never followed. */
 function* walk(root: string, rel: string): Generator<string> {
@@ -40,13 +40,13 @@ function signature(root: string): { key: string; newest: number } {
 
 /** The cached scans when they describe the files as they are now, else null (no cache, damaged, another version, a changed file, or a file too new to trust). */
 export function readProblemCache(root: string): ProblemCache | null {
-  let raw: string;
-  try { const f = path.join(root, CACHE_FILE); if (fs.lstatSync(f).isSymbolicLink()) return null; raw = fs.readFileSync(f, 'utf8'); } catch { return null; }
+  let raw: string, written: number;
+  try { const f = path.join(root, CACHE_FILE), st = fs.lstatSync(f); if (st.isSymbolicLink()) return null; written = st.mtimeMs; raw = fs.readFileSync(f, 'utf8'); } catch { return null; } // when it was written is the file's own time, so the content is the same on every run
   let c: Stored;
   try { c = JSON.parse(raw) as Stored; } catch { return null; }
-  if (c === null || typeof c !== 'object' || c.v !== VERSION || typeof c.key !== 'string' || typeof c.written_ms !== 'number' || !Array.isArray(c.node) || !Array.isArray(c.hist) || !Array.isArray(c.damaged)) return null;
+  if (c === null || typeof c !== 'object' || c.v !== VERSION || typeof c.key !== 'string' || !Array.isArray(c.node) || !Array.isArray(c.hist) || !Array.isArray(c.damaged)) return null;
   const now = signature(root);
-  if (now.key !== c.key || now.newest >= c.written_ms - RACY_MS) return null;
+  if (now.key !== c.key || now.newest >= written - RACY_MS) return null;
   return { node: c.node, hist: c.hist, damaged: c.damaged };
 }
 
@@ -61,7 +61,7 @@ export function writeProblemCache(root: string, scan: () => ProblemCache): Probl
     if (before === null || !gi.some((l) => l === 'cache/' || l === '/cache/' || l === 'cache')) return scans;
     const now = signature(root);
     if (now.key !== before) return scans; // a file changed during the scan: the scans may not describe it
-    const body: Stored = { v: VERSION, key: before, written_ms: Date.now(), ...scans };
+    const body: Stored = { v: VERSION, key: before, ...scans };
     writeAtomicSafe(path.join(root, CACHE_FILE), `${JSON.stringify(body)}\n`, { root });
   } catch { /* a cache that cannot be written is simply absent */ }
   return scans;

@@ -125,13 +125,13 @@ async function impactFile(ctx: Ctx, file: string, long: boolean): Promise<number
 /** `impact ID --plan`: what a plan task holds up and what it waits for, over the plan's needs links (lib/history/query-span.ts planImpact), with the points, owners and sprints. */
 async function impactPlan(ctx: Ctx, idRaw: string, side: string, depth: number | undefined): Promise<number> {
   if (!['up', 'down', 'both'].includes(side)) throw usage('--side is up, down or both');
-  const { planImpact } = await import('../../lib/history/query-span.ts'), { closedStatuses } = await import('../../lib/frozen.ts'), db = ctx.db();
+  const { planImpact } = await import('../../lib/history/query-span.ts'), { closedTasks } = await import('./done-source.ts'), db = ctx.db();
   let id = idRaw;
   if (db.get('SELECT 1 AS x FROM ticket WHERE "key" = ?', id) === undefined) { // a tracker key resolves to the plan task that tracks it
     const x = db.get("SELECT \"id\" AS id FROM xref WHERE \"type\" = 'ticket' AND xid = ? ORDER BY \"id\" LIMIT 1", id) as { id?: unknown } | undefined;
     if (typeof x?.id === 'string') { ctx.io.out(`resolved ${s(id, 100)} -> ${s(x.id, 100)}`); id = x.id; }
   }
-  const r = await wrap(() => planImpact(db, id, { ...(depth === undefined ? {} : { depth }), side: side as 'up' | 'down' | 'both', closed: closedStatuses(ctx.config()) }));
+  const r = await wrap(() => planImpact(db, id, { ...(depth === undefined ? {} : { depth }), side: side as 'up' | 'down' | 'both', closed: closedTasks(ctx).closed }));
   if (!r.found) { ctx.io.out(`nothing found for ${s(idRaw, 80)}`); ctx.io.data?.({ root: s(id, 200), found: false }, { next: [] }); return 1; }
   const line = (n: 'downstream' | 'upstream'): string => { const t = r.totals[n]; return `${n === 'downstream' ? 'holds up' : 'waits for'} ${t.tasks} task${t.tasks === 1 ? '' : 's'}: ${t.open} open, ${t.points} points${t.sprints ? `, sprints S${t.sprints[0]} to S${t.sprints[1]}` : ''}${t.owners.length ? `, owners ${t.owners.map((o) => ident(o, 40)).join(', ')}` : ''}`; };
   ctx.io.out(`${ident(r.root, 120)}: ${side === 'up' ? line('upstream') : side === 'down' ? line('downstream') : `${line('downstream')}; ${line('upstream')}`}${r.truncated ? ' [clipped]' : ''}`);
