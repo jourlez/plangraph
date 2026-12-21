@@ -13,6 +13,7 @@ Plan documents are read more completely, a split task's dependencies follow its 
 - `**Files:** none (reason)` in a plan task declares that it touches no file; the reason is kept and `check --conformance` accepts it.
 
 ### Fixed
+- `record tracker sync --apply` could not create issues in a project that requires a custom field on create (a required select such as a scope). The new config `tracker.create_fields` (custom field ids to the value to send, for example `{"customfield_10045": {"value": "NUG - Nugora Muni"}}`) is sent on every create; the writer still checks the field names against the project's create form and refuses one it does not offer.
 - `record tracker sync` read the owner and sprint of each task from ticket columns that data format 6 no longer fills, so no sprint or assignee was ever pushed. It now reads them from the current schedule. An epic gets no assignee, and a tracker assignee is compared to the plan owner through the identity map.
 - `record tracker sync --map-users` also tries the display names the identity map gives each owner (a plan owner `ana` is looked up as `Ana Costa`).
 - The history tier now carries each Jira issue's sprint id and parent, and each sprint's id, name and days. `record tracker sync` maps a plan sprint to a tracker sprint that no fetched issue sits in yet (a future sprint) through them, so its issues are no longer left out of the push.
