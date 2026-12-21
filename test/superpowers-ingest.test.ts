@@ -277,11 +277,11 @@ test('schema: tickets accept the four impl_status values and reject anything els
 
 test('build and export: a tickets.jsonl without impl_status round-trips byte-stable, and impl_status survives', () => {
   const root = repo({ ledger: 'none' });
-  const plain = '{"key":"T-1","summary":"first","epic":"E","sp":3,"jira_status":"To Do","owner":"Ana","sprint":1,"verdict":"READY","verdict_source":"audit","first_verdict":"READY"}\n';
+  const plain = '{"key":"T-1","summary":"first","epic":"E","sp":3,"owner":"Ana","sprint":1,"verdict":"READY","verdict_source":"audit","first_verdict":"READY"}\n'; // format 6: no jira_status (the store drops it)
   put(root, '.plangraph/tickets.jsonl', plain); put(root, '.plangraph/edges.jsonl', ''); put(root, '.plangraph/findings.jsonl', '');
   assert.equal(run(root, 'maintain', 'build').status, 0); assert.equal(run(root, 'maintain', 'export').status, 0);
   assert.equal(readPlanFile(path.join(root, '.plangraph'), 'tickets.jsonl'), plain);
-  const withImpl = plain.replace('"first_verdict":"READY"}', '"first_verdict":"READY","impl_status":"done"}') + '{"key":"T-2","summary":"s","epic":"E","sp":1,"jira_status":"","owner":"Ana","sprint":1,"verdict":"","verdict_source":"","first_verdict":""}\n';
+  const withImpl = plain.replace('"first_verdict":"READY"}', '"first_verdict":"READY","impl_status":"done"}') + '{"key":"T-2","summary":"s","epic":"E","sp":1,"owner":"Ana","sprint":1,"verdict":"","verdict_source":"","first_verdict":""}\n';
   put(root, '.plangraph/tickets.jsonl', withImpl);
   const b = run(root, 'maintain', 'build'); assert.equal(b.status, 0, b.stderr); assert.equal(run(root, 'maintain', 'export').status, 0);
   assert.equal(readPlanFile(path.join(root, '.plangraph'), 'tickets.jsonl'), withImpl);

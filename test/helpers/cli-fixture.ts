@@ -62,7 +62,7 @@ export async function fixture(): Promise<string> {
   fs.writeFileSync(path.join(b, 'refs.jsonl'), jl([{ key: 'T-1', plans: [{ plan: 'docs/plan.md', task: '1' }], files: { 'src.js': 1 }, fp_files: '', jira_updated: '', audited_at: '' }]));
   fs.writeFileSync(path.join(b, 'learnings.jsonl'), jl([{ id: 'L1', kind: 'rule', topic: 'db', text: 'use migrations', why: 'history', source: 'retro' }]));
   fs.writeFileSync(path.join(b, 'config.json'), JSON.stringify({ ...p.config, owner_of_decisions: 'Ana' }));
-  adoptPlanDir(b);
+  adoptPlanDir(b, { track: false }); // format 6: the plan stores no status; the shared fixture has no tracker, so the pinned outputs carry none
   assert.equal((await run(d, ['maintain', 'build'])).code, 0);
   return d;
 }

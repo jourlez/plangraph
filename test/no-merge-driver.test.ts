@@ -35,7 +35,7 @@ test('init writes no .gitattributes and no git config, and stamps format 5 with 
   const r = run(d, ['setup', 'init']); assert.equal(r.status, 0, r.stderr);
   assert.equal(fs.existsSync(path.join(d, '.gitattributes')), false);
   assert.equal(fs.readFileSync(path.join(d, '.git/config'), 'utf8'), cfg);
-  assert.equal(fs.readFileSync(path.join(d, '.plangraph/format.json'), 'utf8'), `{"format_version":5,"min_reader":5,"storage":"entity","history":1,"written_by":"${TOOL_VERSION}"}\n`);
+  assert.equal(fs.readFileSync(path.join(d, '.plangraph/format.json'), 'utf8'), `{"format_version":6,"min_reader":6,"storage":"entity","history":1,"written_by":"${TOOL_VERSION}"}\n`);
   assert.equal(fs.readFileSync(path.join(d, '.plangraph/.gitignore'), 'utf8'), 'cache/\nplangraph.sqlite*\n.txn/\n');
 });
 

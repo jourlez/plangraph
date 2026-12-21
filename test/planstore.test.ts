@@ -18,7 +18,8 @@ const plan = genPlan({ n: 12, seed: 7 });
 
 // one hand-made row set per kind (the three v1 kinds come from genPlan); unsorted on purpose
 const ROWS: Record<P.Kind, P.Row[]> = {
-  ticket: plan.tickets as unknown as P.Row[], edge: plan.edges, schedule: plan.schedule,
+  ticket: plan.tickets.map(({ jira_status: _derived, ...t }) => t) as unknown as P.Row[], // format 6: the status is derived, never stored, so the rows carry none
+  edge: plan.edges, schedule: plan.schedule,
   evidence: [{ key: 'T-2', source: 'audit', verdict: 'BLOCKED', resolution: 'wait', needs: 'T-1' }, { key: 'T-1', source: 'audit', verdict: 'READY', resolution: '', needs: '' }],
   finding: [{ key: 'T-2', kind: 'gap', text: 'b' }, { key: 'T-1', kind: 'gap', text: 'a' }],
   meta: [{ k: 'z', v: '1' }, { k: 'a', v: '2' }],

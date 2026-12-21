@@ -2,6 +2,8 @@
 // adoptPlanDir(dir) before the first read: it converts the old files into entity files (the only backend there is).
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { xidOk } from '../../lib/graph/files.ts';
 import { readStoreAt, kindOfFile } from '../../lib/planstore.ts';
 import { parseJsonlText } from '../../lib/store.ts';
 import { adoptOldLayout } from '../../lib/store2/adopt.ts';
@@ -15,7 +17,13 @@ export type Extras = Partial<Record<Kind, readonly Row[]>>;
  * does; the old file is removed. A directory that holds no old file is only stamped, so the call is safe to repeat. */
 /** The fixtures' run files are named by a fixed clock (SOURCE_DATE_EPOCH of the CLI fixtures, 2026-11-22), never by the real date. */
 const FIXTURE_NOW = new Date(1795305600 * 1000);
-export const adoptPlanDir = (dir: string): void => adoptOldLayout(dir, { now: () => FIXTURE_NOW });
+/** `track: false` leaves the stored statuses out (no tracker issue is made for them): for a fixture whose output is pinned and must not grow tracker lines. */
+export function adoptPlanDir(dir: string, { track = true }: { track?: boolean } = {}): void {
+  let old: Row[] = []; // the old-layout ticket rows: their stored status (format 6 stores none) is re-created as the tracker's word
+  try { old = parseJsonlText(fs.readFileSync(path.join(dir, 'tickets.jsonl'), 'utf8'), 'tickets.jsonl'); } catch { /* no old ticket file: nothing to carry */ }
+  adoptOldLayout(dir, { now: () => FIXTURE_NOW });
+  if (track) trackStatuses(dir, old);
+}
 
 /** The canonical text of a kind under its old file name (`tickets.jsonl`, ...), as the plan holds it now ('' when the kind has no data). The
  * entity layout keeps no such file: this is what a reader of the old file saw. */
@@ -28,10 +36,34 @@ export function readPlanFile(dir: string, name: string): string {
 export function writePlanFile(dir: string, name: string, text: string): void {
   const kind = kindOfFile(name);
   if (!kind) throw new Error(`not a plan kind file: ${name}`);
-  readStoreAt(dir).writeKind(kind, kind === 'ticket' ? doneMarkers(parseJsonlText(text, name)) : parseJsonlText(text, name));
+  const rows = parseJsonlText(text, name);
+  readStoreAt(dir).writeKind(kind, kind === 'ticket' ? doneMarkers(rows) : rows);
+  if (kind === 'ticket') trackStatuses(dir, rows);
 }
 /** Format 6 stores no status: a fixture row written as Done keeps its closure as the done marker (impl_status done); any other stored status has no home and is dropped by the store. */
 export const doneMarkers = (rows: Row[]): Row[] => rows.map((t) => (t.jira_status === 'Done' && t.impl_status === undefined ? { ...t, impl_status: 'done' } : t));
+
+/** Format 6 stores no status, and a fixture still says `jira_status: 'In Progress'` (or Closed, ...) to mean "the tracker calls it that": each such row gets a tracker issue (an xref row and an
+ *  observation in cache/jira.jsonl) carrying that status, so the index derives the same word the old fixture stored. Done is the done marker (doneMarkers). A ticket may have other Jira links: the fixture's own is one more, and the first with a status wins. */
+export function trackStatuses(dir: string, rows: readonly Row[]): void {
+  const want = rows.filter((t) => typeof t.jira_status === 'string' && t.jira_status !== '' && t.jira_status !== 'Done' && typeof t.key === 'string');
+  if (!want.length) return;
+  const store = readStoreAt(dir), xrefs = store.readKind('xref', { defaults: false }) as Row[], file = path.join(dir, 'cache', 'jira.jsonl');
+  const linked = new Set(xrefs.filter((x) => x.type === 'ticket' && x.sys === 'jira').map((x) => `${String(x.id)}\0${String(x.xid)}`));
+  let text = ''; try { text = fs.readFileSync(file, 'utf8'); } catch { /* no cache yet */ }
+  const taken = new Set(text.split('\n').filter(Boolean).map((l) => String((JSON.parse(l) as Row).xid))), add: Row[] = [], obs: string[] = [];
+  for (const t of want) {
+    let xid = `FX-${String(t.key)}`; if (!xidOk(xid)) xid = `FX-${createHash('sha256').update(String(t.key)).digest('hex').slice(0, 12)}`; // a hostile key is no external id: a digest stands in; one tracker issue per ticket, named by the ticket key: the same fixture always reads the same
+    if (linked.has(`${String(t.key)}\0${xid}`)) continue;
+    add.push({ type: 'ticket', id: t.key, sys: 'jira', xid });
+    if (taken.has(xid)) continue; // the observation is already in the cache (the link was rewritten by a later fixture write): only the link is restored
+    taken.add(xid);
+    obs.push(JSON.stringify({ sys: 'jira', xid, type: 'ticket', seen: '2026-11-01', fields: { status: t.jira_status, summary: String(t.key) }, links: [], fp: '0123456789abcdef' }));
+  }
+  if (!add.length) return;
+  store.writeKind('xref', [...xrefs, ...add]);
+  if (obs.length) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text + obs.join('\n') + '\n'); }
+}
 
 /** Writes a genPlan-style plan (tickets, edges, schedule, config.json) and any extras through the PlanStore of `dir`. */
 export function writePlanDir(dir: string, plan: GenPlan, extras: Extras = {}): void {
@@ -42,6 +74,7 @@ export function writePlanDir(dir: string, plan: GenPlan, extras: Extras = {}): v
   s.writeKind('schedule', plan.schedule);
   for (const [k, rows] of Object.entries(extras)) if (rows) s.writeKind(k as Kind, rows);
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(plan.config, null, 2) + '\n');
+  trackStatuses(dir, plan.tickets as Row[]);
 }
 
 /** Replaces the layout-specific parts of a golden: fingerprints become <FP>, short commit ids <SHA7>, plan file names <FILE>. */

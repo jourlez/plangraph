@@ -26,7 +26,7 @@ const run = (cwd: string, ...args: string[]) => execFileSync('node', [BRAIN, ...
 const bdir = (d: string) => path.join(d, '.plangraph');
 const put = (d: string, f: string, recs: readonly unknown[]) => writePlanFile(bdir(d), f, recs.map((r) => (typeof r === 'string' ? r : JSON.stringify(r))).join('\n') + '\n');
 const canonTickets = (recs: readonly S.Rec[]) => S.canonFile(recs, S.SCHEMAS['tickets.jsonl']);
-const tk = (key: string, more: S.Rec = {}) => ({ key, summary: 's' + key, epic: 'E', sp: 3, jira_status: 'To Do', owner: 'Ana', sprint: 1, verdict: 'READY', verdict_source: 'a', first_verdict: 'READY', ...more });
+const tk = (key: string, more: S.Rec = {}) => ({ key, summary: 's' + key, epic: 'E', sp: 3, owner: 'Ana', sprint: 1, verdict: 'READY', verdict_source: 'a', first_verdict: 'READY', ...more });
 const count = (d: string, t: string) => { const db = new DatabaseSync(path.join(bdir(d), 'plangraph.sqlite'), { readOnly: true }); try { return (db.prepare(`SELECT COUNT(*) c FROM ${t}`).get() as { c: number }).c; } finally { db.close(); } }; // COUNT(*) always returns one row
 
 test('(a) unknown scalar, object and array fields build and round-trip byte-stable', () => {

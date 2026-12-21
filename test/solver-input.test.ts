@@ -38,7 +38,8 @@ const read = (dir: string, n: string) => fs.readFileSync(path.join(dir, `${n}.js
 test('build writes the v1-shaped canonical files of the plan, a config copy, mode 0600, and the cache is git-ignored', () => {
   const { d, b, si, plan } = repo();
   const store = readStoreAt(b);
-  for (const [n, kind] of Object.entries(FILES)) assert.equal(read(si, n), canonFile(store.readKind(kind, { defaults: false }), SCHEMAS[kindFile(kind)] as Schema), n);
+  // format 6: the plan stores no status, the index derives it (here from the tracker issue each fixture ticket is linked to), and the solver input carries the derived value
+  for (const [n, kind] of Object.entries(FILES)) { const rows = store.readKind(kind, { defaults: false }).map((r) => (kind === 'ticket' ? { ...r, jira_status: 'To Do' } : r)); assert.equal(read(si, n), canonFile(rows, SCHEMAS[kindFile(kind)] as Schema), n); }
   assert.equal(read(si, 'tickets').split('\n').filter(Boolean).length, 12);
   assert.match(read(si, 'open-items'), /^\{"key":"T-1","kind":"gap","status":"open"\}\n$/);
   assert.match(read(si, 'sprints'), /"n":1,"state":"closed"/);

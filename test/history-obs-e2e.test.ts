@@ -78,8 +78,11 @@ test('writeDerivedHistory runs on a real context (its io is read-only), adds the
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8').trim()).source, 'owner');
 });
 
-test('check --drift reads the Jira work items of the history tier: a plan ticket Jira closed is DRIFT_DONE with no tracker cache', () => {
+test('check --drift reads the Jira work items of the history tier: a plan ticket Jira closed and the owner reopened is DRIFT_DONE with no tracker cache', () => {
   const run = world();
+  // format 6: the plan stores no status, so the plan only disagrees with a tracker Done where the owner reopened the ticket
+  assert.equal(run('record', 'reopen', 'sp:demo/0', '--reason', 'searched every branch, no code').status, 0);
+  assert.equal(run('maintain', 'build').status, 0);
   const r = run('check', '--drift');
   assert.match(r.stdout, /DRIFT_DONE sp:demo\/0 ST-1/, r.stdout + r.stderr);
   assert.doesNotMatch(r.stdout, /DRIFT_DONE sp:demo\/1/, 'an In Progress issue is not a done drift');
