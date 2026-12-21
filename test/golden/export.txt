@@ -1,7 +1,7 @@
 $ plangraph maintain export
 exit: 0
 --- stdout
-rewrote ticket: 40 rows (0 changed)
+rewrote ticket: 40 rows (40 changed)
 rewrote schedule: 40 rows (0 changed)
 rewrote edge: 76 rows (0 changed)
 rewrote evidence: 2 rows (0 changed)

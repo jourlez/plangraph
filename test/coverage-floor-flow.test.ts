@@ -15,7 +15,7 @@ const ev = (f: { dir: string }, task: string, to: string, by: string, evidence: 
 /** A plan whose tickets carry the given keys in the given order; owner '' leaves a task unowned. */
 function planOf(keys: string[], owner: (k: string, i: number) => string = (_k, i) => (i % 2 ? 'Ben' : 'Ana'), sprint: (k: string, i: number) => number = () => 1): GenPlan {
   const plan = genPlan({ n: 1, people: 2, density: 0, seed: 3 });
-  plan.tickets = keys.map((key, i) => ({ ...(plan.tickets[0] as object), key, summary: `task ${i}` })) as never;
+  plan.tickets = keys.map((key, i) => ({ ...(plan.tickets[0] as object), jira_status: undefined, key, summary: `task ${i}` })) as never; // format 6: no stored status, and no fixture tracker link: a linked task gets no create_ticket action
   plan.schedule = keys.map((key, i) => ({ version: 'current', key, owner: owner(key, i), sprint: sprint(key, i) })) as never;
   plan.edges = [];
   return plan;

@@ -9,6 +9,9 @@ import type { Schema } from './store.ts';
 import { readStoreAt, kindFile } from './planstore.ts';
 import type { Kind } from './planstore.ts';
 import { readCapped } from './jsonl.ts';
+import { readConfig } from './model.ts';
+import { closedStatuses } from './frozen.ts';
+import { withDerivedStatus } from './status-derive.ts';
 import { writeAtomicSafe } from './fsafe.ts';
 
 export const SOLVER_INPUT_DIR = 'cache/solver-input';
@@ -38,12 +41,17 @@ function toRecord(row: Record<string, unknown>): Record<string, unknown> {
   if (extra != null) { const o = JSON.parse(extra as string); for (const k of Object.keys(o)) Object.defineProperty(r, k, { value: o[k], enumerable: true, writable: true, configurable: true }); }
   return r;
 }
+/** Format 6: the ticket rows of the store hold no status, so without the index the solver input gets the derived one (tracker, reopening, done marker), the same words the index holds. */
+function withStatus(dir: string, store: ReturnType<typeof readStoreAt>): Array<Record<string, unknown>> {
+  let config = {}; try { config = readConfig(path.join(dir, 'config.json')); } catch { /* no or bad config: the default closed set */ }
+  return withDerivedStatus(dir, store, store.readKind('ticket', { defaults: false }) as Array<Record<string, unknown> & { key: string }>, closedStatuses(config));
+}
 /** Writes the solver input of the graph directory `dir` (mode 0600, a file is left alone when its bytes are unchanged); returns the files written.
  * With `index`, tickets, edges and sprints come from the index rows (the node files are not read); the schedule and open items come from the store. */
 export function writeSolverInput(dir: string, index?: IndexRowSource): string[] {
   const store = readStoreAt(dir), wrote: string[] = [], put = putter(dir, wrote);
   for (const [kind, name] of KINDS) {
-    const rows = index && (kind === 'ticket' || kind === 'edge' || kind === 'sprint') ? index.rows(kind).map(toRecord) : store.readKind(kind, { defaults: false });
+    const rows = index && (kind === 'ticket' || kind === 'edge' || kind === 'sprint') ? index.rows(kind).map(toRecord) : kind === 'ticket' ? withStatus(dir, store) : store.readKind(kind, { defaults: false });
     put(name, canonFile(rows, SCHEMAS[kindFile(kind)] as Schema));
   }
   putConfig(dir, put);

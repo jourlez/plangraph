@@ -54,13 +54,13 @@ test('record fingerprints writes runs/fingerprints and no ticket node', async ()
   assert.ok(ref.audited_at && ref.plans[0]?.fp, 'the row still reads with its stamps');
 });
 
-test('jira_status is a ticket row of the fingerprint file, not a node line', async () => {
+test('format 6: a jira_status written on a ticket is dropped, not a node line and not a fingerprint row (the status is derived, never stored)', async () => {
   const { dir } = await stampedWorld();
   const s = readStoreAt(dir);
   s.writeKind('ticket', s.readKind('ticket', { defaults: false }).map((t) => (t.key === 'T-2' ? { ...t, jira_status: 'Done' } : t)));
   assert.ok(Object.values(nodes(dir)).every((t) => !/^jira_status /m.test(t)));
-  assert.equal(s.readKind('ticket', { defaults: false }).find((t) => t.key === 'T-2')?.jira_status, 'Done');
-  assert.equal(readFingerprints(dir).get('ticket\0T-2')?.jira_status, 'Done');
+  assert.equal(s.readKind('ticket', { defaults: false }).find((t) => t.key === 'T-2')?.jira_status, undefined);
+  assert.equal(readFingerprints(dir).get('ticket\0T-2')?.jira_status, undefined);
 });
 
 test('check --stale answers the same before and after record fingerprints rewrites the stamps', async () => {
@@ -109,9 +109,9 @@ test('compactFingerprints keeps the winning row of each pair in one file and dro
   assert.equal((await run(d, ['record', 'fingerprints'])).code, 0);
   const winners = readFingerprints(dir);
   const r = compactFingerprints(dir, new Set(['T-1', 'T-2'])); // T-3 is no longer a node
-  assert.equal(r.files, 1); assert.equal(r.rows, 4); // a ref row and a ticket row (jira_status) for each of T-1 and T-2
+  assert.equal(r.files, 1); assert.equal(r.rows, 2); // a ref row for each of T-1 and T-2 (format 6 keeps no ticket row: the status is derived)
   const after = readFingerprints(dir);
-  assert.deepEqual([...after.keys()].sort(), ['ref\0T-1', 'ref\0T-2', 'ticket\0T-1', 'ticket\0T-2']);
+  assert.deepEqual([...after.keys()].sort(), ['ref\0T-1', 'ref\0T-2']);
   assert.equal(after.get('ref\0T-1')?.audited_at, winners.get('ref\0T-1')?.audited_at);
   const files = Object.keys(readTree(dir)).filter((k) => k.startsWith('runs/fingerprints/'));
   assert.equal(files.length, 1, files.join(","));

@@ -38,7 +38,7 @@ const NEEDS_DECISION: Readonly<Record<string, readonly string[]>> = {
     'lib/history/kinds.ts#checkRegistry', 'lib/history/query-core.ts#checkParts', 'lib/history/query-find.ts#checkSpec',
   ],
   'exported so their own tests can check the file lists they return directly; the commands reach them only through a larger function of the same module': ['lib/migrate/run.ts#sourceFiles', 'lib/scope.ts#scopeFiles'],
-  'a fixture converter for tests (test/helpers/plan-dir.ts adoptPlanDir): it belongs under test/helpers, moving it changes the imports of four test files': ['lib/store2/adopt.ts#adoptOldLayout'],
+  'a fixture converter for tests (test/helpers/plan-dir.ts adoptPlanDir; trackStatuses turns the stored statuses of an old file into tracker issues, since format 6 stores none): it belongs under test/helpers, moving it changes the imports of four test files': ['lib/store2/adopt.ts#adoptOldLayout', 'lib/store2/adopt.ts#trackStatuses'],
   'older than 1.0, called by tests or by scripts/ only (backtest, forecast, solver measurement, the older Jira client, open-item helpers): delete them or accept them as library surface': [
     'lib/backtest.ts#throughputOf', 'lib/forecast.ts#conformalQuantile', 'lib/forecast.ts#normCdf',
     'lib/graph/mem.ts#bfs', 'lib/graph/mem.ts#buildAdjacency', 'lib/graph/mem.ts#criticalPath', 'lib/graph/mem.ts#shortestPath',

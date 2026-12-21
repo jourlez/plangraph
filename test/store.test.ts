@@ -101,14 +101,14 @@ test('format: an empty dir without format.json reads as v0 and passes checkForma
   const d = noFormatDir();
   assert.equal(S.readFormat(d).format_version, 0);
   assert.equal(S.checkFormat(d).version, 0); // no stamp and no old-layout file: a fresh directory, not refused
-  fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":6,"min_reader":6}\n');
-  assert.throws(() => S.checkFormat(d), (e: Error & { code?: string }) => e.code === 'TOO_NEW' && /^.*: this plangraph \(\S+\) reads data format 5 and the graph is format 6 \(needs reader >= 6\): update the plugin$/.test(e.message));
-  fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":6,"min_reader":6,"written_by":"9.8.7"}\n'); // a graph that names its writer: the one-line form
+  fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":7,"min_reader":7}\n');
+  assert.throws(() => S.checkFormat(d), (e: Error & { code?: string }) => e.code === 'TOO_NEW' && /^.*: this plangraph \(\S+\) reads data format 6 and the graph is format 7 \(needs reader >= 7\): update the plugin$/.test(e.message));
+  fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":7,"min_reader":7,"written_by":"9.8.7"}\n'); // a graph that names its writer: the one-line form
   assert.throws(() => S.checkFormat(d), (e: Error & { code?: string }) => e.code === 'TOO_NEW' && e.message.endsWith(`this plangraph (${TOOL_VERSION}) is older than the graph (written by 9.8.7): update the plugin`));
-  fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":6,"min_reader":6,"written_by":"not a version"}\n'); // an invalid stamp is not echoed
-  assert.throws(() => S.checkFormat(d), (e: Error & { code?: string }) => e.code === 'TOO_NEW' && !e.message.includes('not a version') && /reads data format 5/.test(e.message));
+  fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":7,"min_reader":7,"written_by":"not a version"}\n'); // an invalid stamp is not echoed
+  assert.throws(() => S.checkFormat(d), (e: Error & { code?: string }) => e.code === 'TOO_NEW' && !e.message.includes('not a version') && /reads data format 6/.test(e.message));
   assert.throws(() => S.checkFormat(d, undefined, { mode: 'read' }), (e: Error & { code?: string }) => e.code === 'TOO_NEW');
-  fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":6,"min_reader":1,"future":true}\n');
+  fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":7,"min_reader":1,"future":true}\n');
   assert.throws(() => S.checkFormat(d), (e: Error & { code?: string }) => e.code === 'TOO_NEW'); // writing to a newer dir: never
   assert.equal(S.checkFormat(d, undefined, { mode: 'read' }).status, 'newer-readable');
   fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":"x"}\n');
@@ -119,6 +119,8 @@ test('format: an empty dir without format.json reads as v0 and passes checkForma
   fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":4,"min_reader":4,"storage":"entity","history":1}\n');
   assert.throws(() => S.checkFormat(d), (e: Error & { code?: string }) => e.code === 'TOO_OLD' && /maintain migrate/.test(e.message)); // format 4 is migrated, not read
   fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":5,"min_reader":5,"storage":"entity","history":1}\n');
+  assert.throws(() => S.checkFormat(d), (e: Error & { code?: string }) => e.code === 'TOO_OLD' && /maintain migrate/.test(e.message)); // format 5 is migrated too: format 6 drops the stored status copy
+  fs.writeFileSync(path.join(d, 'format.json'), '{"format_version":6,"min_reader":6,"storage":"entity","history":1}\n');
   assert.equal(S.checkFormat(d).status, 'ok');
 });
 test('format.json write keeps unknown fields and writes the storage field when given', () => {

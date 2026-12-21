@@ -31,7 +31,7 @@ function plan(extra: Record<string, readonly object[]> = {}, build = true): stri
   const d = path.join(BASE, `p-${n++}`); fs.mkdirSync(d); execFileSync('git', ['init', '-q'], { cwd: d, env: env() });
   assert.equal(run(d, ['setup', 'init']).status, 0);
   for (const [f, rows] of Object.entries({ ...FILES, ...extra })) fs.writeFileSync(path.join(d, '.plangraph', f), jl(rows));
-  adoptPlanDir(path.join(d, '.plangraph'));
+  adoptPlanDir(path.join(d, '.plangraph'), { track: false }); // format 6: no stored status; these outputs pin the xref rows, so no fixture tracker link is added
   if (build) assert.equal(run(d, ['maintain', 'build']).status, 0);
   return d;
 }

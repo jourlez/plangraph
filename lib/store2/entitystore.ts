@@ -28,7 +28,7 @@ import { canon, COLLECTION_FIELDS, formatPg, MAX_LINE } from './pg.ts';
 import type { Node } from './pg.ts';
 import { withTxn } from './txn.ts';
 import type { Txn } from './txn.ts';
-import { readFingerprints, splitRef, joinRef, rowFields, stageFingerprints, VOLATILE_REF, VOLATILE_TICKET, isoSecond } from './fingerprints.ts';
+import { readFingerprints, splitRef, joinRef, rowFields, stageFingerprints, VOLATILE_REF, VOLATILE_TICKET, DERIVED_TICKET, isoSecond } from './fingerprints.ts';
 import type { FpRow } from './fingerprints.ts';
 import { writeRun, runFiles, readRuns, writeSchedule, readSchedule, setCurrent, currentVersion, scheduleVersions } from './batches.ts';
 import { relPosix } from '../relpath.ts';
@@ -332,8 +332,12 @@ export class EntityStore implements PlanStore {
       if (kinds.includes('ref') && (!w || w.ref !== e.parts.ref)) {
         if (e.parts.ref) { const { stable, fields } = splitRef(e.parts.ref); put('ref', e.id, fields); e.parts.ref = stable; } else put('ref', e.id, null);
       }
-      if (kinds.includes('ticket') && e.dir === 'ticket' && (!w || w.primary !== e.parts.primary)) {
-        if (e.parts.primary) { const rest = { ...e.parts.primary }, fields: Fields = {}; for (const k of VOLATILE_TICKET) { if (rest[k] !== undefined) fields[k] = rest[k]; delete rest[k]; } put('ticket', e.id, fields); e.parts.primary = rest; } else put('ticket', e.id, null);
+      if (kinds.includes('ticket') && e.dir === 'ticket' && (!w || w.primary !== e.parts.primary) && e.parts.primary) { // a derived field (the status) is dropped, never stored; a stamp that is still volatile goes to the row
+        const rest = { ...e.parts.primary }, fields: Fields = {};
+        for (const k of DERIVED_TICKET) delete rest[k];
+        for (const k of VOLATILE_TICKET) { if (rest[k] !== undefined) fields[k] = rest[k]; delete rest[k]; }
+        if (VOLATILE_TICKET.length) put('ticket', e.id, fields);
+        e.parts.primary = rest;
       }
     }
     if (rows.length) stageFingerprints(this.#dir, tx, rows, { now });

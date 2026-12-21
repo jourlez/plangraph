@@ -171,7 +171,7 @@ test('timing: the hook path scales linearly with the plan size (n vs 4n tickets,
     const w = world(); ok(w.plangraph(['setup', 'init']));
     const p = genPlan({ n, people: 5, seed: 3 });
     for (const [f, rows] of ([['tickets', p.tickets], ['edges', p.edges], ['schedule', p.schedule]] as Array<[string, object[]]>)) fs.writeFileSync(path.join(w.repo, '.plangraph', `${f}.jsonl`), jl(rows)); // a literal list of these tuples
-    adoptOldLayout(path.join(w.repo, '.plangraph'));
+    adoptOldLayout(path.join(w.repo, '.plangraph'), { track: false }); // format 6: the scaling of the plan size is under test, so the fixture adds no tracker cache (reading a cache is a separate, size-proportional cost)
     ok(w.plangraph(['maintain', 'build']));
     return w;
   };
@@ -200,7 +200,7 @@ test('work: the hook path touches linearly many elements in the plan size (n vs 
     const w = world(); ok(w.plangraph(['setup', 'init']));
     const p = genPlan({ n: m, people: 5, seed: 3 });
     for (const [f, rows] of ([['tickets', p.tickets], ['edges', p.edges], ['schedule', p.schedule]] as Array<[string, object[]]>)) fs.writeFileSync(path.join(w.repo, '.plangraph', `${f}.jsonl`), jl(rows)); // a literal list of these tuples
-    adoptOldLayout(path.join(w.repo, '.plangraph'));
+    adoptOldLayout(path.join(w.repo, '.plangraph'), { track: false }); // format 6: the scaling of the plan size is under test, so the fixture adds no tracker cache (reading a cache is a separate, size-proportional cost)
     ok(w.plangraph(['maintain', 'build']));
     worlds.set(m, w);
   }

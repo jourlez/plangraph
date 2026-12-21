@@ -1,5 +1,5 @@
 $ plangraph maintain migrate
 exit: 0
 --- stdout
-the graph is at data format 5, the format this plangraph writes: nothing to migrate
+the graph is at data format 6, the format this plangraph writes: nothing to migrate
 --- stderr

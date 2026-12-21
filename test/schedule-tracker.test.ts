@@ -68,7 +68,7 @@ test('unmapped assignee and a sprint without a number give no row; epics are ski
   assert.deepEqual(sched(d).map((x) => x.key), ['sp:a/3']);
 });
 
-test('--sp fills only null sizes and --status sets jira_status', () => {
+test('--sp fills only null sizes and --status stores nothing: the status is read from the tracker when the index is built', () => {
   const d = repo([T('sp:a/1'), T('sp:a/2', { sp: 2 })], [X('sp:a/1', 'PRJ-1'), X('sp:a/2', 'PRJ-2')], [obs('PRJ-1', { ...G, story_points: '3' }), obs('PRJ-2', { ...G, story_points: '8' })]);
   assert.equal(run(d, ['record', 'schedule', 'tracker', '--write']).status, 0);
   assert.equal(ticketsOf(d).find((t) => t.key === 'sp:a/1').sp ?? null, null);
@@ -77,7 +77,9 @@ test('--sp fills only null sizes and --status sets jira_status', () => {
   const t = ticketsOf(d);
   assert.equal(t.find((x) => x.key === 'sp:a/1').sp, 3);
   assert.equal(t.find((x) => x.key === 'sp:a/2').sp, 2);
-  assert.equal(t.find((x) => x.key === 'sp:a/1').jira_status, 'In Progress');
+  assert.equal(t.find((x) => x.key === 'sp:a/1').jira_status, undefined, 'no ticket row holds a status');
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
+  assert.match(run(d, ['ticket', 'sp:a/1']).stdout, /Jira In Progress/);
 });
 
 test('hostile assignee text stays fenced in -v output', () => {

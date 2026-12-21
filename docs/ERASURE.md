@@ -29,7 +29,7 @@ console.log(JSON.stringify(eraseNode('.plangraph', 'person', 'Ana'), null, 2));"
 
 There is no `plangraph` command around it yet; it is a library function with a test (`test/store2-nodes.test.ts`). It is read-only, so running it is safe.
 
-What it does not find: a name that sits in the value of a field of another node (for example the `owner` of a ticket is a person's name, not a link), a name inside free text (a note, a summary, a requirement), or anything in `cache/`. Find those with a plain search of the working tree:
+What it does not find: a name that sits in the value of a field of another node (for example the `owner` of a schedule row is a person's name, not a link; format 6 ticket nodes hold no `owner`, but the `owner` of a node written before the 5 to 6 migration is removed only by that migration, and the restore point of that migration, a git commit or a `--backup` copy, still holds the old values until you delete it), a name inside free text (a note, a summary, a requirement), or anything in `cache/`. Find those with a plain search of the working tree:
 
 ```bash
 git grep -n -i -- 'the person' -- .plangraph docs

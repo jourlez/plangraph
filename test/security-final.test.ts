@@ -317,7 +317,7 @@ test('M3: canonical text with optional fields absent, explicit nulls and numbers
   const files: Record<string, object[]> = {
     'tickets.jsonl': [
       { key: 'N-1', summary: 'only some fields', epic: 'E1' }, // a real-project-like shape: optional fields absent
-      { key: 'N-2', summary: 123, epic: 4.5, sp: 3, jira_status: 'To Do', owner: 'Ana', sprint: 2, verdict: 'READY', verdict_source: 'audit', first_verdict: 'READY', impl_status: 'todo', team: 'core' },
+      { key: 'N-2', summary: 123, epic: 4.5, sp: 3, owner: 'Ana', sprint: 2, verdict: 'READY', verdict_source: 'audit', first_verdict: 'READY', impl_status: 'todo', team: 'core' }, // format 6: no jira_status (the store would drop it),
       { key: 'N-3', summary: 's', sp: null, verdict: null, tags: ['a', 'b'] },
       { key: 'N-4', summary: 1e21, sp: 2.5, sprint: 0 },
     ],

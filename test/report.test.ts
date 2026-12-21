@@ -124,6 +124,7 @@ test('long lists are bounded with a visible counter', () => {
 
 // ---- the oracle: the report's ready set equals what `plangraph ticket` says for every ticket ----
 let BASE: string, ROOT: string;
+const FIXTURE_STATUS = new Map<string, string>(); // format 6 stores no status: the oracle takes each ticket's status from the fixture it was given, not from the plan text
 const env = () => ({ PATH: process.env.PATH, HOME: path.join(BASE, 'home'), CLAUDE_PLUGIN_DATA: path.join(BASE, 'data'), LC_ALL: 'C', TZ: 'UTC', NO_COLOR: '1', PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' });
 const plangraph = (cwd: string, ...a: string[]) => spawnSync(process.execPath, [BRAIN, ...a], { cwd, env: env(), encoding: 'utf8', timeout: 60000 });
 
@@ -138,6 +139,7 @@ before(() => {
   const tickets: object[] = p.tickets.map((t, i) => ({ ...t, jira_status: status(i), verdict: i % 6 === 3 ? 'BLOCKED' : 'READY' }));
   tickets.push({ key: 'V-1', sp: 1, jira_status: 'To Do', verdict: 'BLOCKED' }, { key: 'V-2', sp: 1, jira_status: 'To Do', verdict: 'READY' }, { key: 'V-3', sp: 1, jira_status: 'To Do', verdict: 'READY' }, { key: 'sp:one', sp: 1, jira_status: 'To Do', verdict: 'READY', impl_status: 'done' }, { key: 'sp:two', sp: 1, jira_status: 'To Do', verdict: 'READY', impl_status: 'todo' }, { key: 'sp:three', sp: 1, jira_status: 'To Do', verdict: 'READY' });
   const edges = [...p.edges.map((e, i) => (i % 4 === 0 ? { ...e, kind: 'soft' } : e)), { consumer: 'sp:two', producer: 'sp:one', kind: 'plan_need', note: '' }, { consumer: 'sp:three', producer: 'sp:two', kind: 'plan_need', note: '' }, { consumer: 'V-2', producer: 'GONE-1', kind: 'plan_need', note: '' }, { consumer: 'T-2', producer: 'sp:one', kind: 'plan_need', note: '' }];
+  for (const t of tickets as Array<{ key: string; jira_status: string }>) FIXTURE_STATUS.set(t.key, t.jira_status);
   put(ROOT, '.plangraph/tickets.jsonl', jl(tickets)); put(ROOT, '.plangraph/edges.jsonl', jl(edges));
   put(ROOT, '.plangraph/schedule.jsonl', jl([...p.schedule, { version: 'current', key: 'V-1', owner: 'Ana', sprint: 1 }, { version: 'current', key: 'V-2', owner: 'Ana', sprint: 1 }, { version: 'current', key: 'V-3', owner: 'Ana', sprint: 1 }, { version: 'current', key: 'sp:one', owner: 'Ana', sprint: 1 }, { version: 'current', key: 'sp:two', owner: 'Ana', sprint: 2 }, { version: 'current', key: 'sp:three', owner: 'Ana', sprint: 3 }]));
   put(ROOT, '.plangraph/config.json', JSON.stringify({ ...p.config, ignore_link_kinds: ['soft'], caps: { default: 10, Ben: 6 }, closed_statuses: ['Done'] }, null, 2) + '\n');
@@ -177,7 +179,7 @@ function bruteReady(raw: RawPlan, items: OpenItem[], statuses: Record<string, { 
 }
 const readRaw = (dir: string): RawPlan => {
   const rows = (f: string) => { const t = readPlanFile(dir, f); return t.split('\n').filter(Boolean).map((l) => JSON.parse(l)); };
-  return { tickets: rows('tickets.jsonl'), edges: rows('edges.jsonl'), findings: rows('findings.jsonl'), config: JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')) };
+  return { tickets: rows('tickets.jsonl').map((t) => ({ ...t, jira_status: FIXTURE_STATUS.get(t.key) ?? '' })), edges: rows('edges.jsonl'), findings: rows('findings.jsonl'), config: JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')) };
 };
 
 test('oracle: the can-start set equals the tickets `plangraph ticket` accepts and an independent brute-force rule, with and without a Jira snapshot', () => {

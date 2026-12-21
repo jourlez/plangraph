@@ -69,8 +69,8 @@ test('ingest writers in parallel with flow claim and each other: every node and 
   assert.deepEqual(jobs.filter((j) => j.code === 4).length, 0, 'no command is still refused after the retries');
   assert.equal(readNodeKind({ dir: W.dir }, 'requirement').length, 12, `4 documents of 3 requirements, nothing lost, no duplicate; the writers ended: ${jobs.slice(0, 6).map((j, i) => `${argvs[i]?.slice(2).join(' ')} exit ${String(j.code)} ${j.err.trim().slice(0, 120)}`).join(' | ')}`);
   assert.equal(readEvents(W.dir).length, before + 1, 'the progress event is stored once');
-  const xr = readStoreAt(W.dir).readKind('xref', { defaults: false });
-  for (const t of ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4', 'ABC-5', 'ABC-6']) assert.equal(xr.filter((r) => r.id === t && r.sys === 'jira').length, 1, `${t}: one xref row, none lost, none doubled`);
+  const xr = readStoreAt(W.dir).readKind('xref', { defaults: false }); // the world's started ticket is linked to a fixture tracker issue (format 6 holds no status): only the rows the writers made are counted
+  for (const t of ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4', 'ABC-5', 'ABC-6']) assert.equal(xr.filter((r) => r.id === t && r.sys === 'jira' && r.xid === t).length, 1, `${t}: one xref row, none lost, none doubled`);
   const c = await child(['check']);
   assert.doesNotMatch(c.out + c.err, /BAD_LINE|CONFLICT_MARKERS|ID_MISMATCH|DUPLICATE_ID|NOT_CANONICAL|OVERSIZE/);
   assert.deepEqual(leftovers(W.dir), []);

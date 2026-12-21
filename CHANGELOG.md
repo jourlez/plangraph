@@ -4,11 +4,19 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-21
+
+Data format 6: a task's status is no longer stored in the plan; it is read from the tracker when the index is built. The status commands are faster, and the plan graph and the history can be walked as one.
+
 ### Changed
+- Data format 6. The plan used to keep a copy of each ticket's tracker status (`jira_status`, in `runs/fingerprints/`) and of its `owner` and `sprint` in the ticket nodes. The copy is gone: the status is derived when the index is built, from the newest tracker observation of the linked issue, the owner's reopening (`record reopen`), a `record verify` proof newer than the tracker's last change, and a done marker (`impl_status: done`) for a task the tracker does not close. `status`, `forecast`, the solver input and every other reader get the same words as before. Commands that only refreshed the copy (`record fingerprints --from-cache`, `record schedule tracker --status`) now store nothing and say so. `record drop` and `record review` read the derived status, so a Done ticket is still never dropped.
+- `check --drift` reports DRIFT_DONE only for a task the owner reopened while the tracker says Done: the plan holds no status of its own that could disagree with the tracker.
+- A graph of format 3, 4 or 5 is moved with `plangraph maintain migrate` (see UPGRADING.md). The 5 to 6 step removes the stored copies, so no command runs it unattended, `--dry-run` lists what it would change, and it refuses before writing when a ticket or a task's status would not survive. An older plangraph refuses a format 6 graph with one line.
 - `status` and `check` no longer parse every node file and every history shard on each run: `maintain build` keeps that scan in `cache/store-problems.json`, keyed on the size, times and inode of every file under `nodes/` and `history/`, and the commands reuse it only while all of them are unchanged (a file touched in the last 2 seconds before the cache was written is never trusted; the small batch files under `events/`, `runs/` and `schedules/` are always read live). On a 220 MB graph `status` went from 1.85 s to 1.07 s and `check` from 2.66 s to 1.81 s with byte-identical output.
 - `forecast` is about 35 percent faster (the per-sprint usage of the simulation is kept in plain arrays instead of maps); its output is unchanged, for every seed.
 
 ### Added
+- The 5 to 6 migration step (`status-contract`) and its checks: the same tickets, and the same derived status for every task, before and after.
 - `trace ID --plan --files` adds files as nodes (a plan task lists them, a commit changed them). A file listed by several plan tasks is an `inferred` link, a file only one task lists is `declared`.
 - `impact ID --plan [--side up|down|both] [--depth N]` answers "if this task slips, what slips with it": the tasks that need it and the tasks it needs over the plan's `needs` links, with points, owners, sprints and totals; a tracker key resolves to its plan task.
 - `check --done` counts the tasks a person or an audit read (`record verify`) apart, as `verified by reading`, and `record reopen --unfound` never reopens one of them for a file search.

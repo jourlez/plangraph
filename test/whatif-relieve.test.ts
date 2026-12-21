@@ -23,7 +23,8 @@ const GIT = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GI
 const env = () => ({ PATH: process.env.PATH, HOME: path.join(BASE, 'home'), CLAUDE_PLUGIN_DATA: path.join(BASE, 'data'), LC_ALL: 'C', PLANGRAPH_DIR: '', TMPDIR: BASE, PLANGRAPH_STRICT_OUT: '1', ...GIT });
 const run = (...a: string[]) => spawnSync(process.execPath, [BRAIN, ...a], { cwd: REPO, env: env(), encoding: 'utf8', timeout: 60000 });
 const jl = (rows: readonly unknown[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const T = (key: string, sp: number, o: Record<string, unknown> = {}) => ({ key, sp, jira_status: 'To Do', verdict: 'READY', ...o });
+// format 6: a To Do ticket is a ticket with no status (the plan stores none); only a started one needs a tracker issue, which the fixture makes
+const T = (key: string, sp: number, o: Record<string, unknown> = {}) => ({ key, sp, verdict: 'READY', ...o });
 // Ana S2 is 8/5: K-1 (3) can only go to S4 (S3 would be 6/5), K-2 feeds Ben S3 so it cannot slip, K-3 is In Progress, K-4 (1) fits S3.
 // Cleo S1 is 4/2: the In Progress C-1 (3) alone fills it, so the free C-2 (1) must leave, and it cannot: its consumer C-3 sits in Ben S2. Dan S1 is 2/1: D-1 must take its 0-SP consumer D-2 along (D-3 is In Progress).
 const TICKETS = [

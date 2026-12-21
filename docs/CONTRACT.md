@@ -65,6 +65,7 @@ started it, whatever `frozen_statuses` says; `plangraph setup init` writes `["Do
 stop under `--strict`); only a listed status is frozen for verify, the solver, repairs and relief). CLOSED: an
 `sp:` task with `impl_status` done, or a ticket whose `jira_status` is `Done` or in `closed_statuses`. FROZEN (keeps its slot): closed, or
 `jira_status` in `frozen_statuses` (only what config lists), or `--freeze` / `opts.frozen`, or a current sprint below `frozen_before_sprint`.
+Since data format 6 `jira_status` is not a stored field: it is the status the index derives from the tracker, the owner's reopening and the done marker (docs/FORMAT.md section 11), and every rule above reads that value.
 A constraint exists only where at least one side is FREE: a link whose producer is closed is satisfied wherever the producer sits (a
 finished producer cannot be late); a link between two frozen tickets is a fixed fact, never a violation and never a constraint; every other
 link obeys the strict handoff rule (`lib/handoff.ts`: the producer of another owner must be `config.handoff_delay` sprints ahead, 1 by default, 0 to 3; the same owner may always share a sprint). A person-sprint cell's capacity binds only its free load, which must fit in `max(0, cap - frozen load)`:

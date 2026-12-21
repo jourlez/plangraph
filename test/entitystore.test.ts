@@ -21,10 +21,12 @@ const entityDir = (): string => { const d = tmp(); fs.writeFileSync(path.join(d,
 /** What a kind reads back as: the canonical text of the rows, parsed again (canonical order), with the schema defaults when asked. */
 const expected = (k: Kind, rows: readonly Row[], defaults: boolean): Row[] => { const f = kindFile(k), sch = S.SCHEMAS[f] as S.Schema, out = S.parseJsonlText(S.canonFile(rows, sch), f); return defaults ? out.map((r) => S.withDefaults(sch, r)) : out; };
 
+/** Format 6 stores no status: a ticket row the store reads back has no `jira_status` of its own (it is derived when the index is built), so the rows written here carry none. */
+const noStatus = (rows: readonly Row[]): Row[] => rows.map(({ jira_status: _derived, ...r }) => r);
 const plan = genPlan({ n: 14, seed: 5 });
 // one hand-made row set per kind, unsorted on purpose; every optional column is present at least once, unknown columns too
 const ROWS: Record<Kind, Row[]> = {
-  ticket: [...plan.tickets as unknown as Row[], { key: 'sp:plan-a/1', summary: 'plan task', sp: 2, impl_status: 'done', extra_col: { a: [1, 2] } }],
+  ticket: [...noStatus(plan.tickets as unknown as Row[]), { key: 'sp:plan-a/1', summary: 'plan task', sp: 2, impl_status: 'done', extra_col: { a: [1, 2] } }],
   edge: [...plan.edges, { consumer: 'T-2', producer: 'sp:plan-a/1', kind: 'jira_link', note: 'why', conf: 3 }],
   schedule: [...plan.schedule, { version: 'v0', key: 'T-1', owner: 'Ben', sprint: 1 }],
   evidence: [{ key: 'T-2', source: 'audit', verdict: 'BLOCKED', resolution: 'wait', needs: 'T-1' }, { key: 'T-1', source: 'audit', verdict: 'READY', resolution: '', needs: '' }],
@@ -88,7 +90,7 @@ test('every kind reads back the canonical rows of what was written (with and wit
 test('the same on genPlan alone, at a larger size', () => {
   const big = genPlan({ n: 60, people: 4, density: 0.2, seed: 11 });
   const e = entityDir(), es = openStore({ dir: e, root: e });
-  const rows: Partial<Record<Kind, Row[]>> = { ticket: big.tickets as unknown as Row[], edge: big.edges, schedule: big.schedule };
+  const rows: Partial<Record<Kind, Row[]>> = { ticket: noStatus(big.tickets as unknown as Row[]), edge: big.edges, schedule: big.schedule };
   writeAll(es, rows);
   for (const k of ['ticket', 'edge', 'schedule'] as Kind[]) assert.deepEqual(es.readKind(k), expected(k, rows[k] as Row[], true), k);
   assert.equal(es.readKind('ticket').length, 60);
@@ -145,6 +147,14 @@ test('re-running a write changes nothing, byte for byte and mtime for mtime', as
   writeAll(s);
   assert.deepEqual(snapshot(e), before);
   assert.equal(s.writeChanged(KINDS.map((kind) => ({ kind, rows: ROWS[kind], old: s.readKind(kind, { defaults: false }) }))), 0);
+});
+
+test('format 6: a ticket row written with a jira_status reads back without it (the status is derived, never stored)', () => {
+  const e = entityDir(), s = openStore({ dir: e, root: e });
+  s.writeKind('ticket', [{ key: 'T-1', summary: 'a', jira_status: 'In Progress', impl_status: 'done' }]);
+  assert.deepEqual(s.readKind('ticket', { defaults: false }), [{ key: 'T-1', summary: 'a', impl_status: 'done' }]);
+  const files = fs.readdirSync(path.join(e, 'nodes', 'ticket'), { recursive: true }).map((f) => path.join(e, 'nodes', 'ticket', String(f))).filter((f) => fs.statSync(f).isFile());
+  assert.ok(files.length > 0 && files.every((f) => !fs.readFileSync(f, 'utf8').includes('jira_status')), 'no node holds it');
 });
 
 test('a write replaces the kind: a removed row is gone, the other parts of the node stay', () => {

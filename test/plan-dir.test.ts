@@ -20,7 +20,7 @@ test('adoptPlanDir converts the old files, removes them, stamps the directory, a
   fs.writeFileSync(path.join(d, 'tickets.jsonl'), p.tickets.map((t) => JSON.stringify(t)).join('\n') + '\n');
   adoptPlanDir(d);
   assert.ok(!fs.existsSync(path.join(d, 'tickets.jsonl')));
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, 'format.json'), 'utf8')), { format_version: 5, min_reader: 5, storage: 'entity', history: 1, written_by: TOOL_VERSION });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(d, 'format.json'), 'utf8')), { format_version: 6, min_reader: 6, storage: 'entity', history: 1, written_by: TOOL_VERSION });
   const s = readStoreAt(d);
   assert.equal(s.describe().backend, 'entity');
   assert.equal(s.readKind('ticket').length, 5);

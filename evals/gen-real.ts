@@ -12,6 +12,10 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readCapped } from '../lib/jsonl.ts';
 import { readStoreAt, kindOfFile } from '../lib/planstore.ts';
+import { canonFile, SCHEMAS } from '../lib/store.ts';
+import { readConfig } from '../lib/model.ts';
+import { closedStatuses } from '../lib/frozen.ts';
+import { withDerivedStatus } from '../lib/status-derive.ts';
 import { resolveBrainDir, writeAtomicSafe } from '../lib/fsafe.ts';
 import { validateCase } from './schema.ts';
 import type { EvalCase } from './schema.ts';
@@ -67,6 +71,10 @@ export function readBrain(from: string): { dir: string; files: Record<string, st
       if (!fs.existsSync(f)) { files[n] = '{}\n'; continue; }
       if (fs.lstatSync(f).isSymbolicLink()) refuse('a plan data file is a symlink');
       files[n] = readCapped(f, MAX_FILE);
+    } else if (kind === 'ticket') { // format 6 stores no status: the copied file carries the derived one (the tracker's word, a reopening, a done marker), as the old file held it
+      let config = {}; try { config = readConfig(path.join(abs, 'config.json')); } catch { /* a bad config: the default closed set */ }
+      const rows = store.readKind('ticket', { defaults: false }) as Array<Record<string, unknown> & { key: string }>;
+      files[n] = canonFile(withDerivedStatus(abs, store, rows, closedStatuses(config)), SCHEMAS['tickets.jsonl'] as never);
     } else files[n] = store.readText(kind, { maxBytes: MAX_FILE }) ?? ''; // the canonical text of the kind, as the old file held it
   }
   return { dir: path.posix.normalize(dir.split(path.sep).join('/')).replace(/\/$/, ''), files };

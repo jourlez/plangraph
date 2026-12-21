@@ -43,7 +43,7 @@ function makeFixture(root: string): void {
     { key: 'T-5', kind: 'plan_text', text: 'second issue' }, { key: 'T-9', kind: 'export_clash', text: 'two exports share a name' }, { key: 'T-12', kind: 'note', text: 'keep an eye' }]));
   put(root, B + 'evidence.jsonl', jl([
     { key: 'T-3', source: 'audit', verdict: 'BLOCKED', resolution: 'wait for T-1', needs: 'T-1' }, { key: 'T-5', source: 'audit', verdict: 'READY', resolution: '', needs: '' }]));
-  adoptPlanDir(path.join(root, B));
+  adoptPlanDir(path.join(root, B), { track: false }); // format 6: the golden fixture has no tracker link, so the pinned text carries no status
   git(root, 'add', '-A'); git(root, 'commit', '-qm', 'base');
   const b = cli(['maintain', 'build']); assert.equal(b.status, 0, b.stderr);
 }

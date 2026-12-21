@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { specWorld, fixTickets, fixProject, addProjectRequirements, FLAT_PROFILE, STRUCT_PROFILE, FIX } from './helpers/spec-world.ts';
 import type { World } from './helpers/world.ts';
 import { openStore } from '../lib/planstore.ts';
+import { trackStatuses } from './helpers/plan-dir.ts';
 
 const flatWorld = (extra: Record<string, unknown> = {}): Promise<World> => specWorld({ profiles: [FLAT_PROFILE], tickets: fixTickets('flat-es.work-items.jsonl'), docs: ['flat-es.md'], extraConfig: extra });
 const json = async (w: World, argv: string[]): Promise<{ code: number; data: Record<string, any> }> => { const r = await w.run([...argv, '--json']); return { code: Number(r.code), data: (JSON.parse(r.out.join('\n')) as { data: Record<string, any> }).data }; };
@@ -439,7 +440,7 @@ async function bridgeWorld(): Promise<{ w: World; p: Map<string, string> }> {
   await text(w, ['spec', 'ingest']);
   return { w, p };
 }
-const setStatus = (w: World, key: string, jira_status: string): void => { const st = openStore({ dir: w.dir, root: w.root }); st.writeKind('ticket', (st.readKind('ticket', { defaults: false }) as Array<Record<string, unknown>>).map((t) => (t.key === key ? { ...t, jira_status } : t)) as never); };
+const setStatus = (w: World, key: string, jira_status: string): void => trackStatuses(w.dir, [{ key, jira_status }], { done: true }); // format 6: the plan stores no status; the tracker's word is an observation of the linked issue
 
 test('propose ranks the project requirements too, each with the tickets it already reaches, and says how the two kinds of candidate compare', async () => {
   const { w, p } = await bridgeWorld();

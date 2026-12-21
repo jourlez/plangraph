@@ -18,7 +18,8 @@ const plan = genPlan({ n: 12, seed: 7 });
 
 // one hand-made row set per kind (the three v1 kinds come from genPlan); unsorted on purpose
 const ROWS: Record<P.Kind, P.Row[]> = {
-  ticket: plan.tickets as unknown as P.Row[], edge: plan.edges, schedule: plan.schedule,
+  ticket: plan.tickets.map(({ jira_status: _derived, ...t }) => t) as unknown as P.Row[], // format 6: the status is derived, never stored, so the rows carry none
+  edge: plan.edges, schedule: plan.schedule,
   evidence: [{ key: 'T-2', source: 'audit', verdict: 'BLOCKED', resolution: 'wait', needs: 'T-1' }, { key: 'T-1', source: 'audit', verdict: 'READY', resolution: '', needs: '' }],
   finding: [{ key: 'T-2', kind: 'gap', text: 'b' }, { key: 'T-1', kind: 'gap', text: 'a' }],
   meta: [{ k: 'z', v: '1' }, { k: 'a', v: '2' }],
@@ -144,6 +145,7 @@ const EXCEPTIONS: Array<{ file: string; line: RegExp; reason: string }> = [
   { file: 'lib/store2/entitystore.ts', line: /readRecords|canonFile|readJsonl|writeState/, reason: 'the entity backend of the PlanStore: it builds the canonical row order and text of a kind from entity files and keeps meta.jsonl as a single file' },
   { file: 'lib/store2/adopt.ts', line: /readRecords/, reason: 'reads the old-layout files it converts into the store' },
   { file: 'lib/solver-input.ts', line: /canonFile/, reason: 'the derived solver input is the v1-shaped canonical text of five kinds' },
+  { file: 'evals/gen-real.ts', line: /canonFile/, reason: 'the eval fixture copy of tickets.jsonl is the v1-shaped canonical text of the tickets with their derived status (format 6 stores none)' },
   { file: 'src/commands/import.ts', line: /canonFile/, reason: 'cache/obs.jsonl is an observation cache, not a plan kind (it has its own column order)' },
   { file: 'lib/spec/store.ts', line: /canonFile/, reason: 'spec/modules.jsonl, spec/decisions.jsonl and cache/spec-proposals.jsonl are spec-coverage files with their own row order, not plan kinds' },
   { file: 'src/commands/spec-io.ts', line: /writeState/, reason: 'spec init --write adds a spec.documents entry to config.json, which is configuration, not a plan kind' },

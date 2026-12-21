@@ -12,6 +12,7 @@ import { genPlan } from './fixtures/gen.ts';
 import { canonFile, SCHEMAS } from '../lib/store.ts';
 import type { Schema } from '../lib/store.ts';
 import { readStoreAt, kindFile } from '../lib/planstore.ts';
+import { writeSolverInput } from '../lib/solver-input.ts';
 import { writePlanDir } from './helpers/plan-dir.ts';
 import { assertMode } from './helpers/posix-mode.ts';
 
@@ -38,7 +39,8 @@ const read = (dir: string, n: string) => fs.readFileSync(path.join(dir, `${n}.js
 test('build writes the v1-shaped canonical files of the plan, a config copy, mode 0600, and the cache is git-ignored', () => {
   const { d, b, si, plan } = repo();
   const store = readStoreAt(b);
-  for (const [n, kind] of Object.entries(FILES)) assert.equal(read(si, n), canonFile(store.readKind(kind, { defaults: false }), SCHEMAS[kindFile(kind)] as Schema), n);
+  // format 6: the plan stores no status, the index derives it (here from the tracker issue each fixture ticket is linked to), and the solver input carries the derived value
+  for (const [n, kind] of Object.entries(FILES)) { const rows = store.readKind(kind, { defaults: false }).map((r) => (kind === 'ticket' ? { ...r, jira_status: 'To Do' } : r)); assert.equal(read(si, n), canonFile(rows, SCHEMAS[kindFile(kind)] as Schema), n); }
   assert.equal(read(si, 'tickets').split('\n').filter(Boolean).length, 12);
   assert.match(read(si, 'open-items'), /^\{"key":"T-1","kind":"gap","status":"open"\}\n$/);
   assert.match(read(si, 'sprints'), /"n":1,"state":"closed"/);
@@ -46,6 +48,14 @@ test('build writes the v1-shaped canonical files of the plan, a config copy, mod
   assert.equal(JSON.parse(fs.readFileSync(path.join(si, 'config.json'), 'utf8')).end_sprint, plan.config.end_sprint);
   for (const f of [...Object.keys(FILES).map((n) => `${n}.jsonl`), 'config.json']) assertMode(path.join(si, f), 0o600, f);
   assert.equal(execFileSync('git', ['status', '--porcelain', '--untracked-files=all', '--', '.plangraph/cache'], { cwd: d, encoding: 'utf8' }), '', 'cache/ is ignored by the graph directory .gitignore');
+});
+
+test('format 6: the solver input written without the index carries the same derived status as the one the build wrote', () => {
+  const { b, si } = repo(), built = fs.readFileSync(path.join(si, 'tickets.jsonl'), 'utf8');
+  assert.match(built, /"jira_status":"To Do"/);
+  fs.rmSync(si, { recursive: true, force: true });
+  writeSolverInput(b); // what `scenario` and `maintain export` do: the store alone, no index rows
+  assert.equal(fs.readFileSync(path.join(si, 'tickets.jsonl'), 'utf8'), built);
 });
 
 test('the same logical plan gives the same bytes, a changed plan rewrites only what changed, and export refreshes the input', () => {

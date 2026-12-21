@@ -210,7 +210,7 @@ function writePlanFresh(w: World, m: Pick<Model, 'issues'>, o: PlanOpts, cfg: Re
     const f = it.fields, who = (f.assignee as { displayName: string } | null)?.displayName, owner = personId(who ?? (PEOPLE[idx % PEOPLE.length] as string));
     const sprint = placed(f, idx), pts = f[POINTS_FIELD] as number | null;
     sprintOf.set(it.key, sprint); ownerOf.set(it.key, owner);
-    tickets.push({ key: it.key, summary: f.summary as string, epic: `E${idx % 12}`, ...(pts === null ? {} : { sp: pts }), jira_status: (f.status as { name: string }).name, owner: owner, sprint: sprint, verdict: 'READY', verdict_source: 'audit', first_verdict: 'READY' } as unknown as Ticket);
+    tickets.push({ key: it.key, summary: f.summary as string, epic: `E${idx % 12}`, ...(pts === null ? {} : { sp: pts }), ...((f.status as { name: string }).name === 'Done' ? { jira_status: 'Done' } : {}), owner: owner, sprint: sprint, verdict: 'READY', verdict_source: 'audit', first_verdict: 'READY' } as unknown as Ticket);
     schedule.push({ version: 'current', key: it.key, owner, sprint });
     for (const l of f.issuelinks as Array<{ outwardIssue?: { key: string } }>) if (l.outwardIssue) edges.push({ consumer: l.outwardIssue.key, producer: it.key, kind: 'plan_need', note: '' });
   }
@@ -219,8 +219,9 @@ function writePlanFresh(w: World, m: Pick<Model, 'issues'>, o: PlanOpts, cfg: Re
   const link = requirement.slice(0, nSat).map((r, i) => ({ from: m.issues[i * 3]?.key as string, from_type: 'ticket', rel: 'satisfies', to: r.id, to_type: 'requirement' }));
   const sprint = Array.from({ length: SPRINTS }, (_, i) => ({ n: i + 1, name: `Sprint ${i + 1}`, ...sprintWindow(i + 1) }));
   const plan = { tickets, edges, schedule, config: { ...cfg, first_sprint: 1, end_sprint: o.endSprint ?? SPRINTS + 2, caps: { default: 200 }, min_per_sprint: {}, ignore_link_kinds: [], weights: { shortfall: 10000, load: 2, owner_change: 1 } } } as unknown as GenPlan;
-  writePlanDir(dir, plan, { requirement, link, ...(o.dated === false ? {} : { sprint }) });
-  adoptPlanDir(dir);
+  const xref = m.issues.map((it) => ({ type: 'ticket', id: it.key, sys: 'jira', xid: it.key })); // the plan ticket is linked to the issue of the same key: the tracker's status is read through this link
+  writePlanDir(dir, plan, { requirement, link, xref, ...(o.dated === false ? {} : { sprint }) }, { track: false });
+  adoptPlanDir(dir, { track: false }); // format 6: the plan stores no status; the statuses come from the tracker (`ingest fetch`), as in a real project
   return { tickets: tickets.length, requirements: nReq, satisfied: nSat, sprintOf, ownerOf };
 }
 

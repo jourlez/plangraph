@@ -2,12 +2,13 @@
 // Each step is a pure function of one file's text: it decides by the relative path whether it rewrites the file (`select`) and returns
 // the new text (`transform`). A step never deletes a file, never reads the clock or the environment, and is idempotent (its output run
 // through it again is unchanged). Derived data (the index, cache/) is never migrated: it is rebuilt by `plangraph maintain build`.
-// Format 5 is the latest. Step 4 -> 5 rewrites no file either: 3.1 changed where history rows are sharded without raising the format, so plangraph 3.0 read a 3.1 graph and
+// Format 6 is the latest. Step 5 -> 6 (lib/migrate/v6.ts) removes the stored status copy and the `owner` and `sprint` of ticket rows: the status is derived at index-build time. Format 5 was the latest before it. Step 4 -> 5 rewrites no file either: 3.1 changed where history rows are sharded without raising the format, so plangraph 3.0 read a 3.1 graph and
 // reported WRONG_SHARD; the new format makes every older plangraph refuse the graph with one clear line. Step 3 -> 4 rewrites no file: format 4 adds the history tier (history/<kind>/<shard>.jsonl), and every format 3 file is
 // valid as it is. The step exists so that a format 3 graph is migrated in place (nodes, schedules, people, runs and history kept) and never rebuilt.
 // A step that needs a fact from more than one file declares `prepare` (read-only, run once before planning; its context reaches `select` and `transform`),
 // and may declare `verify`, which sees the whole graph before and after the plan and refuses it, with messages, before anything is written. A step that
 // removes stored data declares `dropsData`: automatic migration never runs it, `plangraph maintain migrate` does, after a durable restore point.
+import { STATUS_CONTRACT } from './v6.ts';
 /** Read-only access to the source files of a graph: the same file list in `before` and `after`; `after` shows the text the plan would write. */
 export interface GraphView { files: readonly string[]; read(rel: string): string }
 export interface MigrationStep {
@@ -48,6 +49,16 @@ export const STEPS: readonly MigrationStep[] = Object.freeze([
     select: () => false,
     transform: (_rel: string, text: string): string => text,
     minReader: 5,
+  },
+  {
+    from: 5, to: 6, id: 'status-contract',
+    summary: 'format 6 stores no status copy: jira_status leaves runs/fingerprints/ and owner and sprint leave ticket nodes; the status is derived from the tracker when the index is built, and a done marker (impl_status done) keeps a task the tracker does not close',
+    select: STATUS_CONTRACT.select,
+    transform: STATUS_CONTRACT.transform,
+    prepare: STATUS_CONTRACT.prepare,
+    verify: STATUS_CONTRACT.verify,
+    dropsData: true,
+    minReader: 6,
   },
 ]);
 

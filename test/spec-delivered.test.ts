@@ -110,8 +110,8 @@ async function deliveredWorld(): Promise<{ w: World; a: string; b: string; c: st
   const e = reqId(w, /emitir las facturas del servicio/);
   for (const [r, ref] of [[a, 'P1'], [b, 'P3'], [c, 'P4'], [d, 'P2'], [e, 'P5']] as const) await text(w, ['spec', 'accept', r, String(p.get(ref))]);
   const store = openStore({ dir: w.dir, root: w.root });
-  // plan: FL-1 still To Do (the plan lags), FL-2 Done, FL-9 In Progress in the tracker while the plan says Done (reopened), FL-6 Done
-  store.writeKind('ticket', (store.readKind('ticket', { defaults: false }) as Array<Record<string, unknown>>).map((t) => ({ ...t, jira_status: { 'FL-1': 'To Do', 'FL-2': 'Done', 'FL-9': 'Done', 'FL-6': 'Done', 'FL-10': 'To Do' }[String(t.key)] ?? t.jira_status })) as never);
+  // format 6: the plan stores no status. FL-2, FL-9 and FL-6 are Done in the plan through the done marker (FL-9 is In Progress in the tracker: reopened); FL-1 and FL-10 are Done in the tracker and the owner reopens them below (the plan lags)
+  store.writeKind('ticket', (store.readKind('ticket', { defaults: false }) as Array<Record<string, unknown>>).map((t) => (['FL-2', 'FL-9', 'FL-6'].includes(String(t.key)) ? { ...t, impl_status: 'done' } : t)) as never);
   // FL-1 has a second xref whose older observation does not win; FL-10 is known to the tracker cache only (no work item row in the history tier)
   store.writeKind('xref', [['FL-1', 1], ['FL-1', 11], ['FL-2', 2], ['FL-9', 9], ['FL-6', 6], ['FL-10', 10]].map(([k, n]) => ({ type: 'ticket', id: k, sys: 'jira', xid: `ACM-${n}` })) as never);
   const fs = await import('node:fs'), path = await import('node:path'), cache = (xid: string, status: string, seen: string) => ({ sys: 'jira:t', xid, type: 'ticket', seen, fields: { status }, links: [], fp: '0123456789abcdef' });
@@ -120,6 +120,8 @@ async function deliveredWorld(): Promise<{ w: World; a: string; b: string; c: st
   writeHistoryRows(w.dir, 'work_item', [item(50, { status: 'Done', status_category: 'done' }), item(1, { status: 'Done', status_category: 'done', resolution: 'Done' }), item(2, { status: 'Done', status_category: 'done', resolution: 'Fixed' }), item(9, { status: 'In Progress', status_category: 'indeterminate' }), item(6, { status: 'Done', status_category: 'done', resolution: "Won't Do" })], { seen: SEEN });
   writeHistoryRows(w.dir, 'commit_ref', [commitRow('a'.repeat(40), ['jira:ACM-1']), commitRow('b'.repeat(40), ['jira:ACM-2'], { subject: 'Revert "Add routes"' }), commitRow('c'.repeat(40), ['jira:ACM-2'], { paths: ['docs/readme.md'] }), commitRow('d'.repeat(40), ['jira:ACM-50'])], { seen: SEEN });
   writeHistoryRows(w.dir, 'pull_request', [{ ...SAMPLES.pull_request, id: 'host/acme/app#9', repo: 'host/acme/app', state: 'completed', work_items: ['jira:ACM-50'] }], { seen: SEEN });
+  assert.equal((await w.run(['record', 'reopen', 'FL-1', 'FL-10', '--reason', 'the plan lags: the tracker says Done and the owner has not confirmed it'])).code, 0);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
   return { w, a, b, c, d, e };
 }
 

@@ -9,15 +9,17 @@ import { makeWorld } from './helpers/world.ts';
 import { readStoreAt } from '../lib/planstore.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ALLOW = ['lib/graph/views.ts', 'src/commands/done-source.ts', 'src/commands/hook-prompt.ts'];
+const DERIVER = 'src/db.ts'; // format 6: the index build is where the derived status is written (lib/status-derive.ts holds the rule); it reads the column to update it, it is not a reader of "done"
+const ALLOW = ['lib/graph/views.ts', 'src/commands/done-source.ts', 'src/commands/hook-prompt.ts', DERIVER];
 const walk = (d: string): string[] => fs.readdirSync(path.join(ROOT, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : e.name.endsWith('.ts') ? [path.join(d, e.name)] : []));
 const LITERAL = /(['"`])((?:(?!\1)[^\\\n]|\\.)*)\1/g;
 const selectsStatus = (src: string): boolean => [...src.matchAll(LITERAL)].some((m) => /jira_status/.test(m[2] as string) && /\b(?:SELECT|FROM ticket|JOIN ticket)\b/i.test(m[2] as string));
 
 test('only the allowlisted files select jira_status in SQL, and each goes through done.ts / done-source.ts', () => {
   const hits = [...walk('src'), ...walk('lib')].filter((f) => selectsStatus(fs.readFileSync(path.join(ROOT, f), 'utf8'))).map((f) => f.split(path.sep).join('/')).sort();
-  assert.deepEqual(hits, ALLOW);
-  for (const f of ALLOW) assert.match(fs.readFileSync(path.join(ROOT, f), 'utf8'), /from '(?:\.\.\/)*(?:\.\/)?(?:lib\/|\.\.\/\.\.\/lib\/|\.\.\/)?done(?:-source)?\.ts'|from '\.\/done-source\.ts'|from '\.\.\/done\.ts'/, f);
+  assert.deepEqual(hits, [...ALLOW].sort());
+  assert.match(fs.readFileSync(path.join(ROOT, DERIVER), 'utf8'), /from '\.\.\/lib\/status-derive\.ts'/, 'the derivation point uses the one rule');
+  for (const f of ALLOW.filter((x) => x !== DERIVER)) assert.match(fs.readFileSync(path.join(ROOT, f), 'utf8'), /from '(?:\.\.\/)*(?:\.\/)?(?:lib\/|\.\.\/\.\.\/lib\/|\.\.\/)?done(?:-source)?\.ts'|from '\.\/done-source\.ts'|from '\.\.\/done\.ts'/, f);
 });
 
 test('an inline jira_status with no fingerprint row stays (the owner data)', async () => {

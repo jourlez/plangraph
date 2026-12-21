@@ -1,6 +1,7 @@
 // `status --sprint N --review`: the sprint review (lib/review.ts) from the sprint row, the schedule versions and the tickets. Read-only. Keys and names go through ident.
 import { openStore } from '../../lib/planstore.ts';
-import { isClosed } from '../../lib/frozen.ts';
+import { closedStatuses, isClosed } from '../../lib/frozen.ts';
+import { withDerivedStatus } from '../../lib/status-derive.ts';
 import { isoDay } from '../../lib/clock.ts';
 import { versionList } from '../../lib/changes.ts';
 import { buildReview } from '../../lib/review.ts';
@@ -14,7 +15,8 @@ import type { Ctx } from '../context.ts';
 function loadReviewInput(ctx: Ctx, n: number): ReviewInput {
   // from the plan text, not the index: `record history` calls this right after it may have written sprint rows (which leaves the index stale)
   const store = openStore(ctx), sched = store.readKind('schedule', { defaults: false }) as Array<Record<string, unknown>>, rows = store.readKind('ticket', { defaults: false }) as Array<Record<string, unknown>>;
-  const model = buildModel({ tickets: rows as never, schedule: sched as never, config: ctx.config() }), by = new Map<string, ReviewRow[]>();
+  const model = buildModel({ tickets: withDerivedStatus(ctx.dir, store, rows as Array<Record<string, unknown> & { key: string }>, closedStatuses(ctx.config())) as never, // format 6: "closed" is read from the derived status
+    schedule: sched as never, config: ctx.config() }), by = new Map<string, ReviewRow[]>();
   for (const r of sched) {
     const v = typeof r.version === 'string' && r.version !== '' ? r.version : 'current';
     if (typeof r.key === 'string' && typeof r.owner === 'string' && r.owner !== '' && Number.isInteger(r.sprint)) by.set(v, [...(by.get(v) ?? []), { key: r.key, owner: r.owner, sprint: r.sprint as number }]);

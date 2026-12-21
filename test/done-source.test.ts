@@ -50,15 +50,19 @@ test('world P (plan snapshot only): inline Done counts, no cache needed', async 
   assert.match(await report(w, 'out-p'), /1 of 3 tasks are done/);
 });
 
-test('world X (the two disagree): the plan snapshot wins, and drift still reports the tracker Done', async () => {
-  const w = await makeWorld({ tickets: tickets({ 'sp:w/1': { jira_status: 'In Progress' } }) });
+test('world X (the two disagree): a reopening is the plan\'s word over a tracker Done, and drift still reports the tracker Done', async () => {
+  const w = await makeWorld({ tickets: tickets() });
+  assert.equal((await w.run(['record', 'reopen', 'sp:w/1', '--reason', 'searched every branch, no code'])).code, 0);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
   assert.match(await report(w, 'out-x'), /0 of 3 tasks are done/);
   const d = await w.run(['check', '--drift']);
   assert.equal((d.out.join('\n').match(/^DRIFT_DONE /gm) ?? []).length, 1, d.out.join('\n'));
 });
 
-test('plan lag: a task the tracker closed while the plan says In Progress is named in status, status --json, forecast and status --modules, and counted nowhere as done', async () => {
-  const w = await makeWorld({ tickets: tickets({ 'sp:w/1': { jira_status: 'In Progress' } }), commits: [{ subject: 'add packages', files: ['apps/web/package.json', 'apps/web/a.ts'] }] });
+test('plan lag: a task the tracker closed and the owner reopened is named in status, status --json, forecast and status --modules, and counted nowhere as done', async () => {
+  const w = await makeWorld({ tickets: tickets(), commits: [{ subject: 'add packages', files: ['apps/web/package.json', 'apps/web/a.ts'] }] });
+  assert.equal((await w.run(['record', 'reopen', 'sp:w/1', '--reason', 'searched every branch, no code'])).code, 0);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
   const lag = /the tracker says 1 more task \(3 pts\) is Done, still open in the plan: plangraph check --drift/;
   const s = await w.text(['status']);
   assert.match(s, /done 0\/3 tasks in the plan \(0 from plan snapshot, 0 from the tracker's fetch cache or history tier\); the tracker says 1 more task \(3 pts\) is Done, still open in the plan: plangraph check --drift$/m);
@@ -82,12 +86,11 @@ test('plan lag: nothing is said when the plan and the tracker agree, or when the
   }
 });
 
-test('record fingerprints --from-cache keeps the count when the cache is gone', async () => {
+test('record fingerprints --from-cache stores nothing (the status is derived from the tracker at build time) and the count stays', async () => {
   const w = await makeWorld({ tickets: tickets() });
   const r = await w.run(['record', 'fingerprints', '--from-cache']);
   assert.equal(r.code, 0, r.err.join('\n'));
-  assert.match(r.out.join('\n'), /jira_status set from the tracker cache for 2 ticket/);
-  fs.rmSync(path.join(w.dir, 'cache'), { recursive: true, force: true });
+  assert.match(r.out.join('\n'), /nothing stored; a task's status is derived from the tracker when the index is built/);
   assert.equal((await w.run(['maintain', 'build'])).code, 0);
   assert.match(await report(w, 'out-c'), /1 of 3 tasks are done/);
 });
@@ -100,14 +103,14 @@ test('record fingerprints --jira on the fetch cache says what to run instead', a
 });
 
 test('record fingerprints --from-flow closes a task a flow done recorded, only where the status is empty or not started', async () => {
-  const w = await makeWorld({ tickets: tickets({ 'sp:w/1': { jira_status: '' }, 'sp:w/2': { jira_status: 'To Do' }, 'sp:w/3': { jira_status: 'In Progress' } }) });
+  const w = await makeWorld({ tickets: tickets({ 'sp:w/1': { tracker: undefined as never }, 'sp:w/2': { tracker: { xid: 'ECO-2', status: 'To Do' } }, 'sp:w/3': { tracker: { xid: 'ECO-3', status: 'In Progress' } } }) });
   for (const k of ['sp:w/1', 'sp:w/2', 'sp:w/3']) {
     assert.equal((await w.run(['flow', 'claim', k, '--by', 'ana', '--force'])).code, 0);
     assert.equal((await w.run(['flow', 'done', k, '--by', 'ana', '--evidence', 'code:checked', '--force'])).code, 0);
   }
   const r = await w.run(['record', 'fingerprints', '--from-flow']);
   assert.equal(r.code, 0, r.err.join('\n'));
-  assert.match(r.out.join('\n'), /jira_status Done set from a recorded flow done for 2 ticket/, 'In Progress is never overridden');
+  assert.match(r.out.join('\n'), /done marker set from a recorded flow done for 2 ticket/, 'In Progress is never overridden');
   assert.equal((await w.run(['maintain', 'build'])).code, 0);
   assert.match(await w.text(['status']), /done 2\/3 tasks in the plan/);
   assert.match((await w.run(['record', 'fingerprints', '--from-flow'])).out.join('\n'), /for 0 ticket/, 'running it again changes nothing');
@@ -121,10 +124,11 @@ test('record reopen keeps a ticket open against a tracker Done, and a sync does 
   assert.equal((await w.run(['record', 'reopen', 'sp:nope/9', '--reason', 'x'])).code, 2, 'an unknown ticket is refused');
   assert.equal((await w.run(['maintain', 'build'])).code, 0);
   assert.match(await w.text(['status']), /done 0\/3 tasks in the plan/);
-  const sync = await w.run(['record', 'fingerprints', '--from-cache']);
-  assert.doesNotMatch(sync.out.join('\n'), /set from the tracker cache for 2 ticket/, 'the reopened ticket keeps the owner word');
+  assert.equal((await w.run(['record', 'fingerprints', '--from-cache'])).code, 0);
+  assert.match(await w.text(['status']), /done 0\/3 tasks in the plan/, 'a sync stores nothing: the reopened ticket keeps the owner word');
   assert.equal((await w.run(['record', 'reopen', 'sp:w/1', '--undo'])).code, 0);
-  assert.match((await w.run(['record', 'fingerprints', '--from-cache'])).out.join('\n'), /set from the tracker cache for [12] ticket/);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  assert.match(await w.text(['status']), /done 1\/3 tasks in the plan/);
 });
 
 test('a reopening older than the tracker\'s last change gives way to the tracker, a newer one stands', async () => {

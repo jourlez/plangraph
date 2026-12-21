@@ -408,6 +408,7 @@ test('buildIndex produces the same rows and schema as the oracle build on the sa
   const files = fixtureFiles(), { root, dir, ctx } = brainRepo(files), old = tmp(); // the oracle oracle reads the same files as old-layout text
   for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(old, f), S.canonFile(S.parseJsonlText(t, f), S.SCHEMAS[f] as S.Schema));
   const theirs = dump(oracleBuild(old, path.join(old, 'oracle.sqlite')));
+  theirs.ticket = theirs.ticket.map((r) => ({ ...r, jira_status: r.jira_status ?? '' })); // format 6: the index always fills the derived status column ('' when nothing says anything); the frozen oracle leaves it NULL
   const b = brainBuild(root); assert.equal(b.status, 0, b.stderr);
   assert.deepEqual(dump(path.join(dir, INDEX_FILE)), theirs);
   const res = buildIndex(ctx, { file: path.join(dir, 'mine.sqlite') });

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readStoreAt, kindOfFile } from '../../lib/planstore.ts';
 import { parseJsonlText } from '../../lib/store.ts';
-import { adoptOldLayout } from '../../lib/store2/adopt.ts';
+import { adoptOldLayout, trackStatuses } from '../../lib/store2/adopt.ts';
 import type { Kind, Row } from '../../lib/planstore.ts';
 import type { GenPlan } from '../fixtures/gen.ts';
 
@@ -13,9 +13,11 @@ export type Extras = Partial<Record<Kind, readonly Row[]>>;
 
 /** Converts old-layout plan files under the graph directory `dir` (what a fixture writes inline) into entity files and stamps format.json as init
  * does; the old file is removed. A directory that holds no old file is only stamped, so the call is safe to repeat. */
+export { trackStatuses };
 /** The fixtures' run files are named by a fixed clock (SOURCE_DATE_EPOCH of the CLI fixtures, 2026-11-22), never by the real date. */
 const FIXTURE_NOW = new Date(1795305600 * 1000);
-export const adoptPlanDir = (dir: string): void => adoptOldLayout(dir, { now: () => FIXTURE_NOW });
+/** `track: false` leaves the stored statuses out (no tracker issue is made for them): for a fixture whose output is pinned and must not grow tracker lines. */
+export const adoptPlanDir = (dir: string, { track = true }: { track?: boolean } = {}): void => adoptOldLayout(dir, { now: () => FIXTURE_NOW, track });
 
 /** The canonical text of a kind under its old file name (`tickets.jsonl`, ...), as the plan holds it now ('' when the kind has no data). The
  * entity layout keeps no such file: this is what a reader of the old file saw. */
@@ -28,18 +30,23 @@ export function readPlanFile(dir: string, name: string): string {
 export function writePlanFile(dir: string, name: string, text: string): void {
   const kind = kindOfFile(name);
   if (!kind) throw new Error(`not a plan kind file: ${name}`);
-  readStoreAt(dir).writeKind(kind, parseJsonlText(text, name));
+  const rows = parseJsonlText(text, name);
+  readStoreAt(dir).writeKind(kind, kind === 'ticket' ? doneMarkers(rows) : rows);
+  if (kind === 'ticket') trackStatuses(dir, rows);
 }
+/** Format 6 stores no status: a fixture row written as Done keeps its closure as the done marker (impl_status done); any other stored status has no home and is dropped by the store. */
+export const doneMarkers = (rows: Row[]): Row[] => rows.map((t) => (t.jira_status === 'Done' && t.impl_status !== 'done' ? { ...t, impl_status: 'done' } : t));
 
 /** Writes a genPlan-style plan (tickets, edges, schedule, config.json) and any extras through the PlanStore of `dir`. */
-export function writePlanDir(dir: string, plan: GenPlan, extras: Extras = {}): void {
+export function writePlanDir(dir: string, plan: GenPlan, extras: Extras = {}, { track = true }: { track?: boolean } = {}): void {
   fs.mkdirSync(dir, { recursive: true });
   const s = readStoreAt(dir);
-  s.writeKind('ticket', plan.tickets as Row[]);
+  s.writeKind('ticket', doneMarkers(plan.tickets as Row[]));
   s.writeKind('edge', plan.edges);
   s.writeKind('schedule', plan.schedule);
   for (const [k, rows] of Object.entries(extras)) if (rows) s.writeKind(k as Kind, rows);
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(plan.config, null, 2) + '\n');
+  if (track) trackStatuses(dir, plan.tickets as Row[]);
 }
 
 /** Replaces the layout-specific parts of a golden: fingerprints become <FP>, short commit ids <SHA7>, plan file names <FILE>. */

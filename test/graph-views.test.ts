@@ -15,7 +15,7 @@ import { G_LINKS_SQL, G_NODES_SQL, GRAPH_MAX_DEPTH, graphReader, reach } from '.
 import type { NodeRef, Rel } from '../lib/graph/views.ts';
 import { DERIVED_RELATIONS } from '../lib/graph/files.ts';
 import { genPlan, rng } from './fixtures/gen.ts';
-import { adoptPlanDir, writePlanFile } from './helpers/plan-dir.ts';
+import { adoptPlanDir, trackStatuses, writePlanFile } from './helpers/plan-dir.ts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const tmps: string[] = [];
@@ -31,7 +31,7 @@ function plan(files: Files) {
   buildIndex({ dir });
   return { dir, file: path.join(dir, INDEX_FILE), open: () => openIndex(path.join(dir, INDEX_FILE), { dir }) };
 }
-const tk = (key: string, more: Record<string, unknown> = {}) => ({ key, summary: key, epic: '', sp: 1, jira_status: 'To Do', verdict: 'READY', ...more });
+const tk = (key: string, more: Record<string, unknown> = {}) => ({ key, summary: key, epic: '', sp: 1, verdict: 'READY', ...more }); // format 6: no stored status (a test that needs one says so)
 const T = (id: string): NodeRef => ({ id, type: 'ticket' });
 const ids = (rs: ReadonlyArray<{ id: string; type: string }>): string[] => rs.map((r) => `${r.type}:${r.id}`);
 const links = (h: ReturnType<typeof openIndex>, rel: string) => (h.all('SELECT src, src_type, dst, dst_type, version, kind FROM g_links WHERE rel = ? ORDER BY src, dst, version', rel) as Array<Record<string, unknown>>).map((r) => ({ ...r }));
@@ -161,11 +161,11 @@ test('held_by holds open items only, forward and reverse; every register item is
 });
 
 test('the reader gives the blocker facts of a ticket: verdict, findings in canonical order, open items, producers', () => {
-  const tickets = [tk('A', { verdict: 'BLOCKED', impl_status: 'todo' }), tk('B', { verdict: '', jira_status: 'Done' })];
+  const tickets = [tk('A', { verdict: 'BLOCKED', impl_status: 'todo', jira_status: 'To Do' }), tk('B', { verdict: '', jira_status: 'Done' })];
   using h = plan({ 'tickets.jsonl': tickets, 'edges.jsonl': [{ consumer: 'A', producer: 'B', kind: 'x' }, { consumer: 'A', producer: 'C' }], 'findings.jsonl': [{ key: 'A', kind: 'risk', text: 't1' }, { key: 'A', kind: 'gap', text: 't2' }, { key: 'B', kind: 'x', text: 'o' }] }).open();
   const rd = graphReader(h, [{ key: 'A', kind: 'decision', status: 'open', owner: 'Ana', text: 'tx' }, { key: 'A', kind: 'fix', status: 'done', owner: 'Ana', text: 'ty' }]);
   assert.deepEqual(rd.ticket('A'), { verdict: 'BLOCKED', jira_status: 'To Do', impl_status: 'todo' });
-  assert.deepEqual(rd.ticket('B'), { verdict: '', jira_status: 'Done', impl_status: null });
+  assert.deepEqual(rd.ticket('B'), { verdict: '', jira_status: 'Done', impl_status: 'done' }); // format 6: a stored Done is the done marker
   assert.equal(rd.ticket('nope'), null);
   assert.deepEqual(rd.findings('A'), [{ kind: 'gap', text: 't2' }, { kind: 'risk', text: 't1' }]);
   assert.deepEqual(rd.openItems('A'), [{ key: 'A', kind: 'decision', status: 'open', owner: 'Ana', text: 'tx' }]);
@@ -266,6 +266,7 @@ test('an x-github.pr node and an x-github/closes link build, and the v1 answers 
     adoptPlanDir(b);
     if (graph) for (const [f, rows] of Object.entries(FULL)) if (!['tickets.jsonl', 'edges.jsonl', 'schedule.jsonl', 'refs.jsonl'].includes(f)) fs.writeFileSync(path.join(b, f), jl(rows));
     adoptPlanDir(b);
+    trackStatuses(b, p.tickets as never); // the graph files replace the xref kind: the fixture's tracker links (the statuses of format 6) are restored
     const bl = cli(d, 'maintain', 'build'); assert.equal(bl.status, 0, bl.stderr);
     return d;
   };

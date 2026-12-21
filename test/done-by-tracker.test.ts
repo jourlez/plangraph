@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { adoptPlanDir } from './helpers/plan-dir.ts';
+import { adoptPlanDir, trackStatuses } from './helpers/plan-dir.ts';
 
 const BRAIN = path.join(import.meta.dirname, '..', 'bin', 'plangraph'), made: string[] = [];
 after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
@@ -20,11 +20,12 @@ function world() {
   execFileSync('git', ['init', '-q'], { cwd: repo, env });
   assert.equal(run('setup', 'init').status, 0);
   const B = path.join(repo, '.plangraph');
-  const tk = (n: number, more: Record<string, unknown> = {}) => ({ key: `sp:demo/${n}`, summary: `task ${n}`, epic: 'sp:demo', sp: 2, verdict: 'READY', impl_status: 'todo', jira_status: 'To Do', ...more });
-  fs.writeFileSync(path.join(B, 'tickets.jsonl'), jl([tk(0), tk(1, { jira_status: 'Done' }), tk(2), tk(3)]));
+  const tk = (n: number, more: Record<string, unknown> = {}) => ({ key: `sp:demo/${n}`, summary: `task ${n}`, epic: 'sp:demo', sp: 2, verdict: 'READY', impl_status: 'todo', ...more });
+  fs.writeFileSync(path.join(B, 'tickets.jsonl'), jl([tk(0), tk(1), tk(2), tk(3)]));
   fs.writeFileSync(path.join(B, 'edges.jsonl'), jl([['1', '0'], ['2', '1'], ['3', '0']].map(([c, p]) => ({ consumer: `sp:demo/${c}`, producer: `sp:demo/${p}`, kind: 'plan_need' }))));
   fs.writeFileSync(path.join(B, 'schedule.jsonl'), jl([0, 1, 2, 3].map((n) => ({ version: 'current', key: `sp:demo/${n}`, owner: 'ana', sprint: 1 + n }))));
   adoptPlanDir(B);
+  trackStatuses(B, [{ key: 'sp:demo/1', jira_status: 'Done' }], { done: true }); // Jira closed it (impl_status stays todo): the tracker's word, since the plan stores no status
   assert.equal(run('maintain', 'build').status, 0);
   return run;
 }

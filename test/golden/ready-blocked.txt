@@ -2,7 +2,7 @@ $ plangraph ticket T-3
 exit: 0
 --- stdout
 == ticket
-T-3 | 3 SP | <untrusted n="<N>">Jira To Do | verdict BLOCKED (refute) | plan S1 Ben</untrusted> | needs 0 | needed by 4 | 1 finding | <untrusted n="<N>">ticket 3</untrusted>
+T-3 | 3 SP | <untrusted n="<N>">verdict BLOCKED (refute) | plan S1 Ben</untrusted> | needs 0 | needed by 4 | 1 finding | <untrusted n="<N>">ticket 3</untrusted>
 == ready
 NOT READY T-3
 - readiness verdict is BLOCKED

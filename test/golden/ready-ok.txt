@@ -2,7 +2,7 @@ $ plangraph ticket T-1
 exit: 0
 --- stdout
 == ticket
-T-1 | 1 SP | <untrusted n="<N>">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 5 | <untrusted n="<N>">ticket 1</untrusted>
+T-1 | 1 SP | <untrusted n="<N>">verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 5 | <untrusted n="<N>">ticket 1</untrusted>
 == ready
 READY TO START T-1
 (statuses as of the last build: pass --jira snapshot.json for live ones)

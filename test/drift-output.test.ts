@@ -97,6 +97,9 @@ test('end to end: a Done kept issue with an open later part says so; without one
   const tk = (key: string, summary: string) => ({ key, sp: 3, summary });
   const d = repo([tk('sp:a/1', 'Reports page'), tk('sp:a/2', 'Billing screen')], [{ type: 'ticket', id: 'sp:a/1', sys: 'jira', xid: 'PRJ-1' }, { type: 'ticket', id: 'sp:a/2', sys: 'jira', xid: 'PRJ-3' }],
     [{ xid: 'PRJ-1', fields: { status: 'Done', title: 'Reports page' } }, { xid: 'PRJ-2', fields: { status: 'To Do', title: 'Reports page' } }, { xid: 'PRJ-3', fields: { status: 'Done', title: 'Billing screen' } }]);
+  // format 6: the plan stores no status, so a tracker Done is plan-open only where the owner reopened the ticket
+  for (const k of ['sp:a/1', 'sp:a/2']) assert.equal(run(d, ['record', 'reopen', k, '--reason', 'searched every branch, no code']).status, 0);
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
   const j = JSON.parse(run(d, ['check', '--drift', '--json']).stdout), done = (id: string) => j.data.findings.find((f: { code: string; xid: string }) => f.code === 'DRIFT_DONE' && f.xid === id);
   assert.equal(done('PRJ-1')?.why, 'later part PRJ-2 still open');
   assert.equal(done('PRJ-3')?.why, undefined);

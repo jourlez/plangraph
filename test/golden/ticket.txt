@@ -2,7 +2,7 @@ $ plangraph ticket T-5
 exit: 0
 --- stdout
 == ticket
-T-5 | 5 SP | <untrusted n="<N>">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 3 | 2 findings | <untrusted n="<N>">ticket 5</untrusted>
+T-5 | 5 SP | <untrusted n="<N>">verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 3 | 2 findings | <untrusted n="<N>">ticket 5</untrusted>
 == ready
 NOT READY T-5
 - open item [external]

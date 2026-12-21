@@ -8,7 +8,7 @@ import { parseJsonl, readDataCapped, presentDataFile, IngestError, DATA_REFUSALS
 import { openNoFollow } from './platform-fs.ts';
 import { TOOL_VERSION, isVersion } from './version.ts';
 
-export const FORMAT_VERSION = 5; // what this tool writes and the only format it reads (2: entity files; 3: the volatile audit stamps live in runs/fingerprints/ and not in the nodes, docs/FORMAT.md section 11; 4: the history tier, history/<kind>/<shard>.jsonl, docs/HISTORY.md; 5: the shard layout of 3.1 (finer work_item, commit_ref and edge shards), which 3.0 misreads, so 3.0 must refuse it; a format 3 graph is migrated in place, lib/migrate/steps.ts)
+export const FORMAT_VERSION = 6; // what this tool writes and the only format it reads (2: entity files; 3: the volatile audit stamps live in runs/fingerprints/ and not in the nodes, docs/FORMAT.md section 11; 4: the history tier, history/<kind>/<shard>.jsonl, docs/HISTORY.md; 5: the shard layout of 3.1 (finer work_item, commit_ref and edge shards), which 3.0 misreads, so 3.0 must refuse it; 6: a task's status is derived from the tracker when the index is built and no copy is stored, and ticket nodes hold no owner or sprint, lib/migrate/v6.ts; a format 3 graph is migrated in place, lib/migrate/steps.ts)
 export type FormatErrorCode = 'BAD_FORMAT' | 'TOO_NEW' | 'TOO_OLD';
 export class FormatError extends Error { declare code: FormatErrorCode; constructor(code: FormatErrorCode, msg: string) { super(msg); this.code = code; } }
 

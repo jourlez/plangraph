@@ -10,7 +10,10 @@ import type { Txn } from './txn.ts';
 
 const FP_DIR = 'runs/fingerprints';
 export const VOLATILE_REF: readonly string[] = Object.freeze(['audited_at', 'fp_files', 'fp_links', 'fp_prods', 'fp_reqs', 'jira_updated', 'rules']);
-export const VOLATILE_TICKET: readonly string[] = Object.freeze(['jira_status']); // empty this list and jira_status stays in the node (see the plan's deviations)
+/** Stored stamps of a ticket: none since format 6. The status is derived at index-build time from the tracker (lib/status-derive.ts), so a ticket row never carries it. */
+export const VOLATILE_TICKET: readonly string[] = Object.freeze([]);
+/** Ticket fields that are derived and never stored: a write drops them, a node that holds one is a schema problem (`check`). */
+export const DERIVED_TICKET: readonly string[] = Object.freeze(['jira_status']);
 export type FpRow = Record<string, unknown> & { at: string; key: string; kind: 'ref' | 'ticket' };
 type Rec = Record<string, unknown>;
 const isObj = (v: unknown): v is Rec => v !== null && typeof v === 'object' && !Array.isArray(v);
