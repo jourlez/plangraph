@@ -20,11 +20,16 @@ export const NO_COVERAGE = Object.freeze([
   'test/solver.test.ts', 'test/icon.test.ts',
   'test/evals-bashwrite.test.ts', 'test/evals-native.test.ts', 'test/evals-real.test.ts', 'test/evals-report.test.ts',
   'test/evals-runp.test.ts', 'test/evals-schema.test.ts',
+  'test/evals-truth-1.test.ts', 'test/evals-truth-2.test.ts', 'test/evals-truth-3.test.ts', 'test/evals-truth-4.test.ts',
 ]);
 const SOLVER = 'test/solver.test.ts';
 /** test files whose subject is a POSIX-only program (each needs a reason); every other portable file runs on Windows too */
 export const POSIX_ONLY: Readonly<Record<string, string>> = Object.freeze({
   'test/mcp-consent-stdio.test.ts': 'starts the real MCP server with a minimal environment and a temporary HOME as the account home (test/helpers/account-home.ts maps HOME only); the approval tools have not been run on Windows, see docs/INTEGRATIONS.md',
+  'test/evals-truth-1.test.ts': 'the cross-check builds the workspace of each case with its own POSIX shell script (scaffold.sh) and compares the generated truth with the answers of the CLI: the truth is platform-independent logic, so Linux and macOS prove it and Windows would only add about 800 billed seconds',
+  'test/evals-truth-2.test.ts': 'the cross-check builds the workspace of each case with its own POSIX shell script (scaffold.sh) and compares the generated truth with the answers of the CLI: the truth is platform-independent logic, so Linux and macOS prove it and Windows would only add about 800 billed seconds',
+  'test/evals-truth-3.test.ts': 'the cross-check builds the workspace of each case with its own POSIX shell script (scaffold.sh) and compares the generated truth with the answers of the CLI: the truth is platform-independent logic, so Linux and macOS prove it and Windows would only add about 800 billed seconds',
+  'test/evals-truth-4.test.ts': 'the cross-check builds the workspace of each case with its own POSIX shell script (scaffold.sh) and compares the generated truth with the answers of the CLI: the truth is platform-independent logic, so Linux and macOS prove it and Windows would only add about 800 billed seconds',
   'test/solver-launcher.test.ts': 'tests the POSIX sh launcher bin/plangraph-solve-run (exec, signals, umask); its Windows twin is tested by test/solver-launcher-node.test.ts',
 });
 
