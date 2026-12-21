@@ -19,7 +19,7 @@ jobs:
   unit:
     name: unit tests with coverage (ubuntu, node ${{ matrix.node }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 30 # 8 to 15 minutes observed on shared runners; the limit leaves room for a slow runner
+    timeout-minutes: 45 # 18 to 30 minutes observed on shared runners and growing with the suite (the 3.10.0 run hit 30); the limit leaves room for a slow runner
     strategy:
       fail-fast: false
       matrix:
