@@ -145,6 +145,7 @@ const EXCEPTIONS: Array<{ file: string; line: RegExp; reason: string }> = [
   { file: 'lib/store2/entitystore.ts', line: /readRecords|canonFile|readJsonl|writeState/, reason: 'the entity backend of the PlanStore: it builds the canonical row order and text of a kind from entity files and keeps meta.jsonl as a single file' },
   { file: 'lib/store2/adopt.ts', line: /readRecords/, reason: 'reads the old-layout files it converts into the store' },
   { file: 'lib/solver-input.ts', line: /canonFile/, reason: 'the derived solver input is the v1-shaped canonical text of five kinds' },
+  { file: 'evals/gen-real.ts', line: /canonFile/, reason: 'the eval fixture copy of tickets.jsonl is the v1-shaped canonical text of the tickets with their derived status (format 6 stores none)' },
   { file: 'src/commands/import.ts', line: /canonFile/, reason: 'cache/obs.jsonl is an observation cache, not a plan kind (it has its own column order)' },
   { file: 'lib/spec/store.ts', line: /canonFile/, reason: 'spec/modules.jsonl, spec/decisions.jsonl and cache/spec-proposals.jsonl are spec-coverage files with their own row order, not plan kinds' },
   { file: 'src/commands/spec-io.ts', line: /writeState/, reason: 'spec init --write adds a spec.documents entry to config.json, which is configuration, not a plan kind' },
