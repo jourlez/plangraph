@@ -37,3 +37,10 @@ test('the title push renames tasks only: an epic keeps the name it has in the tr
   const st = new Map([['ACME-9', { key: 'ACME-9', summary: 'NUG: Epic A', status: 'To Do', assignee: '', points: undefined, sprint: undefined, updated: 'x' }]]);
   assert.deepEqual(diffToTracker({ tickets, reopened: new Set() }, st, CFG(['title'])), []);
 });
+
+test('an epic the writer creates gets the configured prefix; a task and an existing epic do not', () => {
+  const tickets = [T({ key: 'sp:a', summary: 'Catastro', linked: null }), T({ key: 'sp:a/1', summary: 'Add x', epic: 'sp:a', linked: null })];
+  const c = diffToTracker({ tickets, reopened: new Set() }, new Map(), { ...CFG([]), epicPrefix: 'NUG: ' });
+  assert.equal(c.find((x) => x.task === 'sp:a')?.fields.summary, 'NUG: Catastro');
+  assert.equal(c.find((x) => x.task === 'sp:a/1')?.fields.summary, 'Add x');
+});

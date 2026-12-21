@@ -53,7 +53,9 @@ export function historyObservations(dir: string): Obs[] {
       if (++n > MAX_ROWS || str(r.tracker) !== 'jira' || !str(r.key)) return;
       const ids = Array.isArray(r.sprints) ? r.sprints.filter((x): x is string => typeof x === 'string') : [];
       const rows = ids.map((id) => sprints.get(id)).filter((x): x is Rec => x !== undefined);
-      const current = rows.find((s) => s.state === 'active') ?? [...rows].sort((a, b) => str(b.start).localeCompare(str(a.start)) || str(b.name).localeCompare(str(a.name)))[0];
+      const num = (s: Rec): number => Number(/(\d+)$/.exec(str(s.name))?.[1] ?? 0), open = rows.filter((s) => s.state !== 'closed');
+      // the sprint the issue is in now: the active one, else the highest open (future) one, else the latest closed; by the number in the name, never the name as text (`Sprint 6` sorts above `Sprint 10`)
+      const current = rows.find((s) => s.state === 'active') ?? [...open].sort((a, b) => num(b) - num(a))[0] ?? [...rows].sort((a, b) => str(b.start).localeCompare(str(a.start)) || num(b) - num(a))[0];
       const assignee = str(r.assignee) === '' ? '' : people.get(str(r.assignee)) ?? '';
       const fields: Rec = { status: str(r.status), updated: str(r.updated), title: str(r.summary), summary: str(r.summary) };
       if (typeof r.points === 'number' && Number.isFinite(r.points)) fields.story_points = r.points;

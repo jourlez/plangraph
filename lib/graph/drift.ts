@@ -152,7 +152,7 @@ export function drift(input: DriftInput): Finding[] {
         const want = epicIssue.get(str(t.epic)), got = str(f.parent);
         if (want !== undefined && got !== want) push({ code: 'DRIFT_PARENT', key, ...base, plan: want, ext: got || 'none' });
       }
-      if (inp.check?.title && str(t.summary) !== '' && str(f.summary || f.title) !== '' && str(f.summary || f.title) !== str(t.summary)) push({ code: 'DRIFT_TITLE', key, ...base, plan: str(t.summary), ext: str(f.summary || f.title) });
+      if (inp.check?.title && key.includes('/') && str(t.summary) !== '' && str(f.summary || f.title) !== '' && str(f.summary || f.title) !== str(t.summary)) push({ code: 'DRIFT_TITLE', key, ...base, plan: str(t.summary), ext: str(f.summary || f.title) });
       const status = str(f.status);
       if (status) {
         const trackerDone = closed.has(status.toLowerCase()), planDone = isDone(t);

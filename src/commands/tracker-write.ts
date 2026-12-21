@@ -34,7 +34,7 @@ const BATCH = 10;
 const LOG_DIR = 'cache/tracker-writes', USERS_FILE = 'cache/tracker-users.json';
 
 // ---------------------------------------------------------------- configuration
-interface TrackerCfg { push: PushField[]; project: string; issueType: string; epicType: string; closeTo: string; reopenTo: string; sprintField: string | undefined; pointsField: string | undefined; /** fields a create must carry because the project requires them (a custom select, say), sent as given */ createFields: Record<string, unknown>; authorize: Authorize | null }
+interface TrackerCfg { push: PushField[]; project: string; issueType: string; epicType: string; epicPrefix: string; closeTo: string; reopenTo: string; sprintField: string | undefined; pointsField: string | undefined; /** fields a create must carry because the project requires them (a custom select, say), sent as given */ createFields: Record<string, unknown>; authorize: Authorize | null }
 const CUSTOM = /^customfield_\d{1,9}$/;
 /** config.json `tracker`: push (default sprint, assignee, points, parent), project, issue_type, epic_type, close_to, reopen_to, fields {sprint, points}, authorize. */
 function trackerCfg(ctx: Ctx): TrackerCfg {
@@ -51,7 +51,7 @@ function trackerCfg(ctx: Ctx): TrackerCfg {
   if (cf === null || typeof cf !== 'object' || Array.isArray(cf) || Object.keys(cf).some((k) => !CUSTOM.test(k)) || JSON.stringify(cf).length > 2000) throw usage('config tracker.create_fields must be an object of custom field ids (customfield_10045) to the value to send, such as {"customfield_10045": {"value": "NUG - Nugora Muni"}}');
   const project = str(t.project);
   if (project !== '' && !/^[A-Z][A-Z0-9_]{0,23}$/.test(project)) throw usage('config tracker.project must be a project key such as ABC');
-  return { push, project, issueType: str(t.issue_type) || 'Task', epicType: str(t.epic_type) || 'Epic', closeTo: str(t.close_to) || 'Done', reopenTo: str(t.reopen_to) || 'To Do',
+  return { push, project, issueType: str(t.issue_type) || 'Task', epicType: str(t.epic_type) || 'Epic', epicPrefix: typeof t.epic_prefix === 'string' ? t.epic_prefix.slice(0, 40) : '', closeTo: str(t.close_to) || 'Done', reopenTo: str(t.reopen_to) || 'To Do',
     sprintField: field(fields.sprint, fetchJira.sprint_field, 'sprint'), pointsField: field(fields.points, fetchJira.story_points_field, 'points'), createFields: cf as Record<string, unknown>, authorize: parseAuthorize(t.authorize) };
 }
 
@@ -137,7 +137,7 @@ function build(ctx: Ctx, v: Values, keys: readonly string[]): Built {
   for (const [task, at] of verifiedAt(ctx)) if (reopenStands(at, updated.get(task))) verified.add(task);
   const named = { close: v.close ? keys : [], setStatus: v['set-status'] ? { keys, to: str(v.to) } : null, violators: links.violators.flatMap((x) => x.extra), closeViolators: v['close-violators'] === true, zeroExtraPoints: v['zero-extra-points'] === true, extraTask: new Map(links.violators.flatMap((x) => x.extra.map((e) => [e, x.task] as const))),
     deleteKeys: [...(v.delete ? keys : []), ...(v['delete-violators'] ? links.violators.flatMap((x) => x.extra) : [])], allowDelete: v['allow-delete'] === true };
-  const changes = diffToTracker({ tickets, reopened, verified }, states, { push: cfg.push, project: cfg.project, issueType: cfg.issueType, epicType: cfg.epicType, closed: closedStatuses(ctx.config()), closeTo: cfg.closeTo, reopenTo: cfg.reopenTo, named });
+  const changes = diffToTracker({ tickets, reopened, verified }, states, { push: cfg.push, project: cfg.project, issueType: cfg.issueType, epicType: cfg.epicType, epicPrefix: cfg.epicPrefix, closed: closedStatuses(ctx.config()), closeTo: cfg.closeTo, reopenTo: cfg.reopenTo, named });
   const creating = new Set(changes.filter((c) => c.op === 'create').map((c) => c.task));
   if (creating.size) {
     if (cfg.project === '') throw usage('config tracker.project (a project key such as ABC) is needed to create issues');

@@ -13,6 +13,9 @@ Plan documents are read more completely, a split task's dependencies follow its 
 - `**Files:** none (reason)` in a plan task declares that it touches no file; the reason is kept and `check --conformance` accepts it.
 
 ### Fixed
+- `record tracker sync` read a ticket's current sprint wrongly: it sorted sprint names as text (`Sprint 6` above `Sprint 10`) and let an old closed sprint win over the open one the ticket is in. The current sprint is now the active one, else the highest open one, else the latest closed.
+- New config `tracker.epic_prefix` (for example `"NUG: "`) is put before the name of every epic the writer creates, so created epics follow the naming of the tracker's existing ones.
+- `check --drift` reports `DRIFT_TITLE` for tasks only, as the writer renames tasks only.
 - `record tracker sync --apply` could not create issues in a project that requires a custom field on create (a required select such as a scope). The new config `tracker.create_fields` (custom field ids to the value to send, for example `{"customfield_10045": {"value": "NUG - Nugora Muni"}}`) is sent on every create; the writer still checks the field names against the project's create form and refuses one it does not offer.
 - `record tracker sync` read the owner and sprint of each task from ticket columns that data format 6 no longer fills, so no sprint or assignee was ever pushed. It now reads them from the current schedule. An epic gets no assignee, and a tracker assignee is compared to the plan owner through the identity map.
 - `record tracker sync --map-users` also tries the display names the identity map gives each owner (a plan owner `ana` is looked up as `Ana Costa`).

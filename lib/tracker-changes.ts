@@ -20,6 +20,7 @@ export interface PlanSide { tickets: readonly PlanTicket[]; /** tasks whose reop
 interface Named { close: readonly string[]; setStatus: { keys: readonly string[]; to: string } | null; violators: readonly string[]; closeViolators: boolean; /** with closeViolators: first set the points of each open extra issue to 0, so closing it does not count work the kept issue already carries as delivered twice */ zeroExtraPoints?: boolean; /** extra issue key -> the plan task it belongs to (for the change log) */ extraTask?: ReadonlyMap<string, string>; deleteKeys: readonly string[]; allowDelete: boolean }
 export interface DiffCfg {
   push: readonly PushField[]; project: string; issueType: string; epicType: string;
+  /** text put before the name of an epic the writer creates (the tracker's epics all start with it), `''` for none */ epicPrefix?: string;
   /** closed tracker statuses (lib/frozen.ts closedStatuses): a task with a standing reopening and one of these is moved back */
   closed: ReadonlySet<string>; closeTo: string; reopenTo: string;
   named: Named;
@@ -48,7 +49,7 @@ export function diffToTracker(plan: PlanSide, tracker: ReadonlyMap<string, Track
   const creates: Change[] = [], updates: Change[] = [], transitions: Change[] = [], deletes: Change[] = [];
   for (const t of tickets) {
     if (t.linked === null) {
-      const fields: Record<string, unknown> = { summary: t.summary, issuetype: t.isEpic ? cfg.epicType : cfg.issueType };
+      const fields: Record<string, unknown> = { summary: t.isEpic ? `${cfg.epicPrefix ?? ''}${t.summary}` : t.summary, issuetype: t.isEpic ? cfg.epicType : cfg.issueType };
       if (push.has('sprint') && t.sprint !== null && !t.isEpic) fields.sprint = t.sprint; // an epic is not work of a sprint
       if (push.has('assignee') && !t.isEpic && t.owner !== null && t.owner !== '') fields.assignee = t.owner; // an epic has no assignee to push
       if (push.has('points') && t.sp !== null && !t.isEpic) fields.points = t.sp; // an epic carries no points
