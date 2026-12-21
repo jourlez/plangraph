@@ -63,7 +63,7 @@ export function diffToTracker(plan: PlanSide, tracker: ReadonlyMap<string, Track
       if (push.has('sprint') && !t.isEpic && t.sprint !== null && cur.sprint !== undefined && cur.sprint !== t.sprint) { fields.sprint = t.sprint; before.sprint = cur.sprint; }
       if (push.has('assignee') && !t.isEpic && t.owner !== null && t.owner !== '' && norm(cur.assignee) !== norm(t.owner)) { fields.assignee = t.owner; before.assignee = cur.assignee; }
       if (push.has('points') && t.sp !== null && cur.points !== undefined && cur.points !== t.sp) { fields.points = t.sp; before.points = cur.points; }
-      if (push.has('title') && t.summary.trim() !== '' && cur.summary.trim() !== '' && cur.summary.trim() !== t.summary.trim()) { fields.summary = t.summary.trim(); before.summary = cur.summary; } // the plan title renames the issue
+      if (push.has('title') && !t.isEpic && t.summary.trim() !== '' && cur.summary.trim() !== '' && cur.summary.trim() !== t.summary.trim()) { fields.summary = t.summary.trim(); before.summary = cur.summary; } // the plan title renames the issue
       const parent = push.has('parent') && cur.parent !== undefined ? parentOf(t) : null;
       if (parent !== null && cur.parent !== parent && ISSUE_KEY.test(parent)) { fields.parent = parent; before.parent = cur.parent; }
       if (Object.keys(fields).length) updates.push({ op: 'update', task: t.key, key: t.linked, fields, before: { ...before, updated: cur.updated } });

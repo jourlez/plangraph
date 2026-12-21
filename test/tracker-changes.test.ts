@@ -31,3 +31,9 @@ test('an epic is created and updated without a sprint or an assignee; a task kee
   const up = diffToTracker({ tickets: [T({ key: 'sp:a', sprint: 8, linked: 'ACME-9', isEpic: true })], reopened: new Set() }, new Map([['ACME-9', { key: 'ACME-9', summary: 'sp:a', status: 'To Do', assignee: '', points: undefined, sprint: 3, updated: 'x' }]]), CFG(['sprint']));
   assert.deepEqual(up, [], 'an epic already in Jira is never moved to a sprint');
 });
+
+test('the title push renames tasks only: an epic keeps the name it has in the tracker', () => {
+  const tickets = [T({ key: 'sp:a', summary: 'Plan heading text', linked: 'ACME-9', isEpic: true })];
+  const st = new Map([['ACME-9', { key: 'ACME-9', summary: 'NUG: Epic A', status: 'To Do', assignee: '', points: undefined, sprint: undefined, updated: 'x' }]]);
+  assert.deepEqual(diffToTracker({ tickets, reopened: new Set() }, st, CFG(['title'])), []);
+});
