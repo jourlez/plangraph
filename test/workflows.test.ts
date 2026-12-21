@@ -300,7 +300,7 @@ test('ci.yml: the mutation job is its own required job, ubuntu only, same Node a
 test('ci.yml: every job has a timeout; concurrency cancels superseded runs but never on main', () => {
   const t = read('workflows', 'ci.yml');
   assert.deepEqual(jobNames(t).filter((n) => !/^ {4}timeout-minutes: \d+\b/m.test(job(t, n))), [], 'a job without a timeout');
-  for (const [name, mins] of ([['unit', 30], ['slow', 30], ['static', 10], ['macos', 30], ['compat', 30], ['floor', 5], ['mutation', 30], ['secrets', 10], ['release-dry-run', 10]] as Array<[string, number]>)) {
+  for (const [name, mins] of ([['unit', 45], ['slow', 30], ['static', 10], ['macos', 30], ['compat', 30], ['floor', 5], ['mutation', 30], ['secrets', 10], ['release-dry-run', 10]] as Array<[string, number]>)) {
     assert.match(job(t, name), new RegExp(`^ {4}timeout-minutes: ${mins}\\b`, 'm'), `${name} timeout`);
   }
   assert.match(t, /^concurrency:\n {2}group: .+\n {2}cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}$/m);
