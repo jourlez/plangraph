@@ -16,7 +16,7 @@ const made: string[] = [];
 process.on('exit', () => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 export const jl = (rows: object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 
-export interface FakeIssue { key: string; summary: string; status: string; assignee: string | null; points: number | null; sprint: number | null; labels: string[]; updated: string; parent: string | null }
+export interface FakeIssue { /** the fields a create sent, as received */ raw?: Record<string, unknown>; key: string; summary: string; status: string; assignee: string | null; points: number | null; sprint: number | null; labels: string[]; updated: string; parent: string | null }
 export interface Fake {
   url: string; issues: Map<string, FakeIssue>; log: string[]; bodies: Array<{ method: string; path: string; body: unknown }>;
   /** the Nth write request (1-based, counting POST/PUT/DELETE) answers with this status instead of acting */
@@ -55,7 +55,7 @@ export async function fakeTracker(seed: FakeIssue[] = []): Promise<Fake> {
       if (method === 'GET' && (m = /^\/rest\/api\/3\/issue\/([A-Z]+-\d+)$/.exec(p))) { const i = issues.get(m[1] as string); return i ? send(200, issueJson(i)) : send(404, { errorMessages: ['no'] }); }
       if (method === 'POST' && p === '/rest/api/3/issue') {
         const fl = body?.fields ?? {}, key = `${fl.project?.key ?? 'ACME'}-${next++}`;
-        issues.set(key, { key, summary: fl.summary, status: 'To Do', assignee: fl.assignee?.accountId ?? null, points: fl.customfield_10016 ?? null, sprint: fl.customfield_10020 ?? null, labels: fl.labels ?? [], updated: stamp(), parent: fl.parent?.key ?? null });
+        issues.set(key, { key, summary: fl.summary, status: 'To Do', assignee: fl.assignee?.accountId ?? null, points: fl.customfield_10016 ?? null, sprint: fl.customfield_10020 ?? null, labels: fl.labels ?? [], raw: fl, updated: stamp(), parent: fl.parent?.key ?? null });
         if (f.dropNextCreate) { f.dropNextCreate = false; req.socket.destroy(); return; }
         return send(201, { id: String(next), key });
       }
@@ -73,7 +73,7 @@ export async function fakeTracker(seed: FakeIssue[] = []): Promise<Fake> {
       if (method === 'GET' && (m = /^\/rest\/api\/3\/issue\/([A-Z]+-\d+)\/transitions$/.exec(p))) return send(200, { transitions: [{ id: '11', name: 'Finish', to: { name: 'Done' } }, { id: '21', name: 'Reopen', to: { name: 'To Do' } }] });
       if (method === 'POST' && (m = /^\/rest\/api\/3\/issue\/([A-Z]+-\d+)\/transitions$/.exec(p))) { const i = issues.get(m[1] as string); if (i) { i.status = body?.transition?.id === '11' ? 'Done' : 'To Do'; i.updated = stamp(); } return send(204); }
       if (method === 'GET' && p === '/rest/api/3/issue/createmeta/ACME/issuetypes') return send(200, { issueTypes: [{ id: '1', name: 'Task' }, { id: '2', name: 'Epic' }] });
-      if (method === 'GET' && /^\/rest\/api\/3\/issue\/createmeta\/ACME\/issuetypes\/\d+$/.test(p)) return send(200, { fields: ['summary', 'issuetype', 'labels', 'assignee', 'parent', 'customfield_10016', 'customfield_10020'].map((k) => ({ fieldId: k })) });
+      if (method === 'GET' && /^\/rest\/api\/3\/issue\/createmeta\/ACME\/issuetypes\/\d+$/.test(p)) return send(200, { fields: ['summary', 'issuetype', 'labels', 'assignee', 'parent', 'customfield_10016', 'customfield_10020', 'customfield_10045'].map((k) => ({ fieldId: k })) });
       if (method === 'GET' && p === '/rest/api/3/user/search') { const q = u.searchParams.get('query') ?? ''; return send(200, q === 'Ana' ? [{ accountId: 'acct-ana', displayName: 'Ana', active: true }] : q === 'Dup' ? [{ accountId: 'a1', displayName: 'Dup', active: true }, { accountId: 'a2', displayName: 'Dup', active: true }] : []); }
       send(404, { errorMessages: [`fake tracker: no such path ${p}`] });
     });
