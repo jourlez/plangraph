@@ -37,7 +37,7 @@ test('epics, parent and one_to_one', () => {
 });
 
 test('max_points, titles and files', () => {
-  const tasks = [T({ key: 'sp:a/1', sp: 9 }), T({ key: 'sp:a/2', title: 'Deliver x (part 1 of 2)' }), T({ key: 'sp:a/3', title: 'Budget rules' }), T({ key: 'sp:a/4', files: 0 }), T({ key: 'sp:a/5', files: 0 })];
+  const tasks = [T({ key: 'sp:a/1', sp: 9 }), T({ key: 'sp:a/2', title: 'Deliver x (part 1 of 2)' }), T({ key: 'sp:a/3', title: 'Budget rules' }), T({ key: 'sp:a/4', files: 0 }), T({ key: 'sp:a/5', files: 0 }), T({ key: 'sp:a/6', files: 0, noFiles: 'read-only check' })];
   const r = run(IN({ tasks }), { max_points: 8, titles: { verbs: ['add', 'deliver'] }, files: { exempt: { 'sp:a/5': 'docs only' } } });
   assert.deepEqual(r.max_points, ['sp:a/1: 9 points']);
   assert.deepEqual(r.titles, ['sp:a/2 "Deliver x (part 1 of 2)" holds a forbidden pattern', 'sp:a/3 "Budget rules" starts with "budget", not a listed verb']);

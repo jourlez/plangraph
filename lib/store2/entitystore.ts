@@ -47,7 +47,7 @@ const DIRS: Readonly<Partial<Record<Kind, readonly string[]>>> = {
 };
 const RESERVED: ReadonlySet<string> = new Set(['id', 'links', 'xrefs', 'capacity']);
 /** The columns of a ref row (a ticket or epic node stores them as plain fields). */
-const REF_COLS: ReadonlySet<string> = new Set([...(SCHEMAS['refs.jsonl']?.order ?? []).filter((c) => c !== 'key'), ...VOLATILE_REF, 'state', 'dropped_at', 'dropped_reason', 'dropped_owner', 'dropped_sprint', 'dropped_row']); // the last six: the tombstone of `record drop` (src/commands/drop.ts)
+const REF_COLS: ReadonlySet<string> = new Set([...(SCHEMAS['refs.jsonl']?.order ?? []).filter((c) => c !== 'key'), ...VOLATILE_REF, 'state', 'dropped_at', 'dropped_reason', 'dropped_owner', 'dropped_sprint', 'dropped_row', 'nofiles']); // the last six: the tombstone of `record drop` (src/commands/drop.ts); nofiles: the reason a task declares it touches no file (`**Files:** none (reason)`)
 const holdsRef = (dir: string): boolean => dir === 'ticket' || dir === 'epic';
 const EXT_TYPE = /^x-[a-z][a-z0-9-]{0,23}\.[a-z][a-z0-9-]{0,23}$/, EXT_FIELD = /^[a-z][a-z0-9_]{0,31}$/;
 const isObj = (v: unknown): v is Fields => v !== null && typeof v === 'object' && !Array.isArray(v);

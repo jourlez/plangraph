@@ -21,6 +21,7 @@ import { regexSafe } from '../regexsafe.ts';
 export interface SpTask {
   id: string; alias: string | null; title: string; level: number; line: number; files: string[]; consumes: string[]; produces: string[]; steps: number; ticked: number;
   refs: string[]; points: number | null;
+  /** `**Files:** none (reason)`: the task declares it touches no file; the reason (or `none`) */ noFiles?: string;
   coverage: string[]; enabling: boolean; // criteria refs from `**Spec coverage:**` (sorted, unique; a spec-qualified ref is kept as `<spec-stem>:<ref>`); true for a `none directly (enabling: ...)` line
   noRefs?: true; // set only when a `**Spec coverage:**` line named no criteria (not even in a note) and was not an enabling line
   noteRefs?: string[]; // set only when refs appear on coverage lines only inside balanced `( ... )`: not coverage (sorted, unique, none of them in coverage)
@@ -175,10 +176,10 @@ const RX = {
   heading: /^(#{1,6})\s/,
   hrule: /^---\s*$/,
   bullet: /^(\s*)[-*]\s+(.+)$/, // group 1 is the indent: a nested bullet joins its open parent item (see the section branch of parsePlan)
-  filesHdr: /^\*\*Files:\*\*\s*(.*)$/i,
-  fileItem: /^\s*[-*]\s+((?:Create|Modify|Test|Delete|Rename|Move)(?:\s*\/\s*(?:Create|Modify|Test|Delete|Rename|Move))*):\s*`([^`]+)`/i, // `Create:`, `Modify:` or a pair such as `Create / Modify:`
+  filesHdr: /^\*\*Files(?:\s*\([^)]*\))?:\*\*\s*(.*)$/i, // `**Files:**` or `**Files (only those that exist when this task runs):**`
+  fileItem: /^\s*[-*]\s+((?:Create|Modify|Test|Delete|Rename|Move)(?:\s*\([^)`]*\))?(?:\s*\/\s*(?:Create|Modify|Test|Delete|Rename|Move)(?:\s*\([^)`]*\))?)*):\s*`([^`]+)`/i, // `Create:`, `Create (only if ...):` or a pair such as `Create / Modify:`
   fileGroup: /^\s*[-*]\s+(?:Create|Modify|Test|Delete|Rename|Move)\b[^:`]*:\s*$/i, // `- Create:` alone on its line: the paths follow as nested bullets
-  fileNested: /^\s+[-*]\s+(?:(?:Create|Modify|Test|Delete|Rename|Move)(?:\s*\/\s*(?:Create|Modify|Test|Delete|Rename|Move))*:\s*)?`([^`]+)`/i,
+  fileNested: /^\s+[-*]\s+(?:(?:Create|Modify|Test|Delete|Rename|Move)(?:\s*\([^)`]*\))?(?:\s*\/\s*(?:Create|Modify|Test|Delete|Rename|Move)(?:\s*\([^)`]*\))?)*:\s*)?`([^`]+)`/i,
   ifaceHdr: /^\*\*Interfaces:\*\*\s*(.*)$/i,
   extends: /^\s*(?:[-*]\s+)?\*\*Extends:\*\*\s*(.*)$/i,
   ifaceItem: /^\s*[-*]\s+(?:\*\*)?(Consumes|Produces)(?:\*\*)?:(?:\*\*)?\s*(.*)$/i,
@@ -611,7 +612,7 @@ function blockMap(lines: string[]): { skip: boolean[]; text: string[]; unclosed:
 // Repo-relative path from a plan token: line range stripped, then checkRepoPath. Returns null (and a warning) when refused.
 function cleanPath(raw: unknown, where: string, warnings: string[]): string | null {
   const p = String(raw).trim().replace(/:(\d+)(?:-(\d+))?$/, '');
-  if (/[*?[\]]/.test(p)) { warnings.push(`${where}: glob not recorded as a file`); return null; }
+  if (/[*?[\]]/.test(p.replace(/\[{1,2}(?:\.{3})?[A-Za-z0-9_-]+\]{1,2}/g, ''))) { warnings.push(`${where}: glob not recorded as a file`); return null; } // a Next.js dynamic segment (`[id]`, `[...slug]`, `[[...slug]]`) is a real path, not a glob
   try { return checkRepoPath(p); } catch { warnings.push(`${where}: refused path ${oneLine(p, 60)}`); return null; }
 }
 const inlineFiles = (text: unknown): string[] => [...String(text).matchAll(/`([^`\s(]+)`/g)].map((m) => m[1] as string).filter((t) => t.includes('/') || CODE_EXT.test(t)); // group 1 always matches
@@ -733,7 +734,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     if (tm2) { mode = null; setMeta(task, tm2[1] as string, tm2[2] as string, where, warnings); continue; }
     const pts = RX.points.exec(l); if (pts) { task.points = Number(pts[1]); continue; }
     const fh = RX.filesHdr.exec(l);
-    if (fh) { mode = 'files'; inFileGroup = false; for (const p of inlineFiles(fh[1])) { const c = cleanPath(p, where, warnings); if (c) task.files.push(c); } continue; }
+    if (fh) { mode = 'files'; inFileGroup = false; const none = /^none\b[\s(:—–-]*(.*?)\)?\.?\s*$/i.exec(fh[1] as string); if (none !== null) task.noFiles = oneLine(none[1] as string, 200) || 'none'; for (const p of inlineFiles(fh[1])) { const c = cleanPath(p, where, warnings); if (c) task.files.push(c); } continue; }
     const ih = RX.ifaceHdr.exec(l);
     if (ih) {
       mode = 'iface'; item = null;
@@ -762,6 +763,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
       if (RX.fileGroup.test(l)) { inFileGroup = true; continue; }
       const fn = inFileGroup ? RX.fileNested.exec(l) : null;
       if (fn) { const c = cleanPath(fn[1] as string, where, warnings); if (c) task.files.push(c); continue; }
+      if (RX.bullet.test(l)) { for (const q of inlineFiles(l)) { const c = cleanPath(q, where, warnings); if (c) task.files.push(c); } continue; } // a bullet that names its paths in backticks after any label (`- Concejo: `a/b.ts`, `c/d.ts``)
       if (l.trim() && !/^\s/.test(l) && !RX.bullet.test(l)) mode = null;
       continue;
     }
@@ -1229,14 +1231,16 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
 
   // refs: files from Files lines (existing fingerprint values kept), one plans entry per task (existing entry object kept)
   const prevRefs = new Map(ex.refs.map((r) => [r.key, r]));
-  const mkRef = (key: string, files: string[], planEntry: PlanRef | null): RefsRow => {
+  const mkRef = (key: string, files: string[], planEntry: PlanRef | null, noFiles?: string): RefsRow => {
     const prev: Partial<RefsRow> = prevRefs.get(key) || {};
     const fm: Record<string, unknown> = {}; for (const p of files) fm[p] = prev.files && Object.hasOwn(prev.files, p) ? prev.files[p] : '';
     const others = (prev.plans || []).filter((x) => !(x && normPlan(x.plan) === normPlan(plan.path)));
     const mine = planEntry ? [(prev.plans || []).find((x) => x && normPlan(x.plan) === normPlan(plan.path) && String(x.task) === planEntry.task) || planEntry] : [];
-    return { ...prev, key, plans: [...others, ...mine], files: fm };
+    const row: RefsRow = { ...prev, key, plans: [...others, ...mine], files: fm };
+    if (noFiles !== undefined && files.length === 0) row.nofiles = noFiles; else delete row.nofiles; // the plan text is the one source of the marker
+    return row;
   };
-  const newRefs = [mkRef(epic, plan.header.spec ? [plan.header.spec] : [], null), ...plan.tasks.map((t) => mkRef(keyOf(t.id), t.files, { plan: plan.path, task: t.id }))];
+  const newRefs = [mkRef(epic, plan.header.spec ? [plan.header.spec] : [], null), ...plan.tasks.map((t) => mkRef(keyOf(t.id), t.files, { plan: plan.path, task: t.id }, t.noFiles))];
   const refs = [...ex.refs.filter((r) => !owned(r.key)), ...newRefs];
 
   // schedule: existing rows are never changed, except a task's own Assignee under --reassign. New rows: --owner with a sprint (as before), and a

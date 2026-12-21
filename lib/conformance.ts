@@ -5,6 +5,7 @@ export interface ConfTask {
   key: string; title: string; sp: number | null; owner: string | null; sprint: number | null; open: boolean;
   /** the plan epic key, and the plan document the task belongs to (null when it has none) */ epic: string | null; plan: string | null;
   /** how many files the task lists */ files: number;
+  /** the plan text says the task touches no file (`**Files:** none (reason)`): the reason, else null */ noFiles?: string | null;
   /** the tracker keys its links name */ issues: readonly string[];
 }
 export interface ConfInput {
@@ -117,8 +118,8 @@ export function conformance(input: ConfInput, cfgIn: unknown): RuleResult[] {
   }
   if (on('files')) {
     const ex = obj(obj(cfg.files).exempt), v: string[] = [];
-    for (const t of input.tasks) if (t.files === 0 && !Object.hasOwn(ex, t.key) && !Object.keys(ex).some((p) => p.endsWith('*') && t.key.startsWith(p.slice(0, -1)))) v.push(`${t.key} lists no file and has no exemption`);
-    out.push(res('files', input.tasks.length, v, 'every task lists its affected files, or carries a stated exemption in conformance.files.exempt', 'that a listed file is the right one'));
+    for (const t of input.tasks) if (t.files === 0 && (t.noFiles ?? null) === null && !Object.hasOwn(ex, t.key) && !Object.keys(ex).some((p) => p.endsWith('*') && t.key.startsWith(p.slice(0, -1)))) v.push(`${t.key} lists no file and has no exemption`);
+    out.push(res('files', input.tasks.length, v, 'every task lists its affected files, or declares `**Files:** none (reason)` in its plan, or carries a stated exemption in conformance.files.exempt', 'that a listed file is the right one'));
   }
   if (on('requirements')) {
     const r = input.requirements, v: string[] = r === null ? [] : [...r.uncovered.map((x) => `${x} has no task`), ...r.fragments.map((x) => `${x} is a fragment nobody waived`), ...r.suspect.map((x) => `${x} has a suspect link`)];

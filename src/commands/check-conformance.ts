@@ -32,8 +32,10 @@ async function conformanceInput(ctx: Ctx, wantReq: boolean): Promise<ConfInput> 
   const sched = new Map<string, { owner: string | null; sprint: number | null }>();
   for (const r of d.all(`SELECT "key", owner, sprint FROM schedule WHERE version='current'`) as Rec[]) sched.set(String(r.key), { owner: str(r.owner) || null, sprint: typeof r.sprint === 'number' ? r.sprint : null });
   const refs = new Map<string, { plan: string | null; files: number }>();
-  for (const r of d.all('SELECT "key", plans, files FROM ref') as Rec[]) {
+  const noFilesOf = new Map<string, string>();
+  for (const r of d.all('SELECT "key", plans, files, extra FROM ref') as Rec[]) {
     let plan: string | null = null, files = 0;
+    try { const x = JSON.parse(String(r.extra ?? '{}')) as Rec; if (typeof x.nofiles === 'string') noFilesOf.set(String(r.key), x.nofiles); } catch { /* no marker */ }
     try { const p = JSON.parse(String(r.plans ?? '[]')) as Array<Rec>; plan = typeof p[0]?.plan === 'string' ? p[0].plan : null; } catch { /* none */ }
     try { files = Object.keys(JSON.parse(String(r.files ?? '{}')) as Rec).length; } catch { /* none */ }
     refs.set(String(r.key), { plan, files });
@@ -47,7 +49,7 @@ async function conformanceInput(ctx: Ctx, wantReq: boolean): Promise<ConfInput> 
     if (!key.startsWith('sp:')) continue;
     if (isEpicKey(key)) { epicIssue.set(key, issuesOf.get(key)?.[0] ?? null); continue; }
     const s = sched.get(key), ref = refs.get(key);
-    tasks.push({ key, title: str(r.summary), sp: typeof r.sp === 'number' ? r.sp : null, owner: s?.owner ?? null, sprint: s?.sprint ?? null, open: !closed.has(key), epic: str(r.epic) || null, plan: ref?.plan ?? null, files: ref?.files ?? 0, issues: issuesOf.get(key) ?? [] });
+    tasks.push({ key, title: str(r.summary), sp: typeof r.sp === 'number' ? r.sp : null, owner: s?.owner ?? null, sprint: s?.sprint ?? null, open: !closed.has(key), epic: str(r.epic) || null, plan: ref?.plan ?? null, files: ref?.files ?? 0, noFiles: noFilesOf.get(key) ?? null, issues: issuesOf.get(key) ?? [] });
   }
   const observed = newestObs(ctx), parentOf = new Map<string, string | null>(), epicTyped = new Set<string>();
   for (const o of observed.values()) {
