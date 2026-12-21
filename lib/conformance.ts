@@ -53,7 +53,7 @@ export function conformance(input: ConfInput, cfgIn: unknown): RuleResult[] {
         else if (checkMin && min !== null && s !== last && l < min) v.push(`${p} sprint ${s}: ${l} is below ${min}`);
       }
     }
-    out.push(res('load', n, v, `every person-sprint from sprint ${first} to ${last} holds at most cap+${above} points${checkMin ? ' and, except in the last sprint, at least min_per_sprint' : ''} (open plus frozen Done work)`, 'that the points are honest estimates'));
+    out.push(res('load', n, v, `every person-sprint from sprint ${first} to ${last} holds at most cap+${above} points${checkMin ? ' and, except in the last sprint, at least min_per_sprint' : ''} (open plus frozen Done work; the command check --independent --enforce-min proves the same minimum from the independent verifier)`, 'that the points are honest estimates'));
   }
   if (on('handoff')) {
     const v: string[] = []; let n = 0;

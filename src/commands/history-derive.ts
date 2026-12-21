@@ -17,7 +17,7 @@ import { readEvents } from '../../lib/store2/batches.ts';
 import { taskFacts } from '../../lib/flow/rtm.ts';
 import { MAX_DATA, modelFromDb, needBrain, precheckTargets, usage, writeState } from './shared.ts';
 import { spErrors } from './integrations.ts';
-import { newestObs, newestPerTicket } from './tracker-obs.ts';
+import { newestObs, newestPerTicket, sprintWindowsOf } from './tracker-obs.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -29,7 +29,7 @@ export function derivedSprints(ctx: Ctx, from: HistorySource | undefined, only?:
   const found = new Map<number, SprintFact>(), notes: string[] = [], idle: number[] = [];
   const clash: Array<{ sprint: number; why: string }> = [];
   if (from !== 'flow') {
-    const t = trackerSprints(newestPerTicket(newestObs(ctx)).map((o) => o.fields), closedStatuses(ctx.config()), only);
+    const t = trackerSprints(newestPerTicket(newestObs(ctx)).map((o) => o.fields), closedStatuses(ctx.config()), only, sprintWindowsOf(ctx));
     for (const [n, f] of t.sprints) found.set(n, f);
     for (const [n, g] of t.ambiguous) clash.push({ sprint: n, why: `the number of ${g.length} tracker sprints (${g.map((x) => x.id ?? 'no id').join(', ')}), not added together: choose with --tracker-sprint ID (repeat it for each sprint of this plan)` });
   }

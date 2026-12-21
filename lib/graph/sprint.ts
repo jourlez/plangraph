@@ -34,6 +34,13 @@ export function sprintWindows(planRows: ReadonlyArray<{ n: unknown; start?: unkn
   return [...out, ...extra];
 }
 
+/** The window a tracker sprint belongs to, as `start..end` of the matching window in `windows`; null when the tracker gave no days or no window matches. */
+export function windowKeyOf(f: Record<string, unknown>, windows: readonly SprintWindow[]): string | null {
+  if (dayOf(f.sprint_start) === null || dayOf(f.sprint_end) === null) return null;
+  const w = windows.find((x) => sameWindow(x, { start: f.sprint_start, end: f.sprint_end }));
+  return w === undefined ? null : `${w.start}..${w.end}`;
+}
+
 /** The plan sprint number of a tracker sprint: the window it shares days with when the tracker gave dates, else the number its name ends with. */
 export function sprintNumberOf(f: Record<string, unknown>, windows: readonly SprintWindow[]): number | null {
   if (dayOf(f.sprint_start) !== null && dayOf(f.sprint_end) !== null) { const w = windows.find((x) => sameWindow(x, { start: f.sprint_start, end: f.sprint_end })); if (w !== undefined) return w.n; }

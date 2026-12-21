@@ -11,7 +11,7 @@ import { assessHistory, parseHistory } from '../../lib/forecast.ts';
 import { paceGapOf } from '../../lib/throughput.ts';
 import { moduleThroughput } from '../../lib/module-forecast.ts';
 import { trackerSprints } from '../../lib/sprint-history.ts';
-import { newestObs, newestPerTicket, sysName } from './tracker-obs.ts';
+import { newestObs, newestPerTicket, sprintWindowsOf, sysName } from './tracker-obs.ts';
 import { scopeFacts } from './analysis.ts';
 import { MAX_DATA, modelFromDb, needBrain, usage } from './shared.ts';
 import { derivedSprints } from './history-derive.ts';
@@ -133,6 +133,6 @@ export function moduleForecastFacts(ctx: Ctx, seed = 1, got: ProgressRows = prog
   const fields = new Map<string, Row[]>();
   for (const o of newestPerTicket(newestObs(ctx))) { const m = sysName(o.sys) === 'jira' ? moduleOf.get(keyOf.get(o.xid) ?? '') : undefined; if (m) fields.set(m, [...(fields.get(m) ?? []), o.fields]); }
   const closed = closedStatuses(ctx.config()), rows: Array<{ sprint: number; module: string; pts: number }> = [];
-  for (const [module, f] of fields) for (const s of trackerSprints(f, closed).sprints.values()) rows.push({ sprint: s.sprint, module, pts: s.done });
+  for (const [module, f] of fields) for (const s of trackerSprints(f, closed, undefined, sprintWindowsOf(ctx)).sprints.values()) rows.push({ sprint: s.sprint, module, pts: s.done });
   return { input: { remaining, throughput: moduleThroughput(rows, pace.lastDone ?? undefined), projectPace: pace.done, growth: scopeFacts(ctx).growth, lastDone: pace.lastDone, seed }, problem: got.problem, unmapped: p.unmapped?.openPts ?? 0 };
 }

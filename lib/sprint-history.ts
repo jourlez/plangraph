@@ -4,7 +4,8 @@
 // Both give planned = points of the tickets that belong to the sprint at its end, done = points of those finished. The scope a sprint started
 // with is NOT in either source, so a derived planned is end-of-sprint scope, not the original commitment. `added` is the net scope change between two daily
 // snapshots (lib/scope.ts) and is absent (null) when no two snapshots bracket the sprint. Nothing is invented: a sprint with no story points is skipped, an unsized ticket adds nothing and is counted.
-import { sprintNumber } from './graph/sprint.ts';
+import { sprintNumber, sprintNumberOf, windowKeyOf } from './graph/sprint.ts';
+import type { SprintWindow as SprintWindowOf } from './graph/sprint.ts';
 
 export type HistorySource = 'tracker' | 'flow';
 /** One completed sprint's facts. done and planned are points; doneUnsized counts finished tickets that carry no points. */
@@ -25,8 +26,8 @@ function trackerSprintId(f: Record<string, unknown>): string | null {
 /** Per closed tracker sprint: every ticket counts in `planned`, a ticket whose status is in `closed` also in `done`. The one aggregation of `status --velocity` and
  *  `record history`. A tracker sprint is its tracker id: two boards each have a "Sprint 1" with their own tickets, and those are two sprints, never one summed number.
  *  `all` lists every closed tracker sprint; `sprints` only the sprint numbers one tracker sprint holds (a number held by several goes to `ambiguous`, never merged).
- *  `only` (tracker sprint ids) keeps just those sprints. closedSprints: observations in a closed sprint; unnumbered: finished ones whose sprint name has no number. */
-export function trackerSprints(fieldsOf: Iterable<Record<string, unknown>>, closed: ReadonlySet<string>, only?: ReadonlySet<string>): { sprints: Map<number, TrackerSprint>; ambiguous: Map<number, TrackerSprint[]>; all: TrackerSprint[]; closedSprints: number; unnumbered: number } {
+ *  Given the sprint windows (lib/graph/sprint.ts), tracker sprints that run the same days are one sprint whatever their ids and names say, and their tickets sum. `only` (tracker sprint ids) keeps just those sprints. closedSprints: observations in a closed sprint; unnumbered: finished ones whose sprint name has no number. */
+export function trackerSprints(fieldsOf: Iterable<Record<string, unknown>>, closed: ReadonlySet<string>, only?: ReadonlySet<string>, windows?: readonly SprintWindowOf[]): { sprints: Map<number, TrackerSprint>; ambiguous: Map<number, TrackerSprint[]>; all: TrackerSprint[]; closedSprints: number; unnumbered: number } {
   const groups = new Map<string, TrackerSprint>();
   let closedSprints = 0, unnumbered = 0;
   for (const f of fieldsOf) {
@@ -34,9 +35,9 @@ export function trackerSprints(fieldsOf: Iterable<Record<string, unknown>>, clos
     const id = trackerSprintId(f);
     if (only && (id === null || !only.has(id))) continue;
     closedSprints++;
-    const isDone = closed.has(str(f.status)), n = sprintNumber(str(f.sprint_name));
+    const wk = windows ? windowKeyOf(f, windows) : null, isDone = closed.has(str(f.status)), n = wk !== null ? sprintNumberOf(f, windows as readonly SprintWindowOf[]) : sprintNumber(str(f.sprint_name));
     if (n === null) { if (isDone) unnumbered++; continue; }
-    const k = `${n}\0${id ?? ''}`, row = groups.get(k) ?? { sprint: n, planned: 0, done: 0, doneUnsized: 0, doneTickets: 0, source: 'tracker' as const, added: null, id }, p = points(f.story_points);
+    const k = wk !== null ? `${n}\0${wk}` : `${n}\0${id ?? ''}`, row = groups.get(k) ?? { sprint: n, planned: 0, done: 0, doneUnsized: 0, doneTickets: 0, source: 'tracker' as const, added: null, id }, p = points(f.story_points);
     if (p !== null) row.planned += p;
     if (isDone) { row.doneTickets++; if (p === null) row.doneUnsized++; else row.done += p; }
     groups.set(k, row);

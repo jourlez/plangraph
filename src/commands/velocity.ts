@@ -3,7 +3,7 @@
 // status in config.closed_statuses (and Done) is finished. Sprint names and statuses are tracker text: only the number a name ends with is printed.
 import { trackerSprints } from '../../lib/sprint-history.ts';
 import { closedStatuses } from '../../lib/frozen.ts';
-import { newestObs, newestPerTicket } from './tracker-obs.ts';
+import { newestObs, newestPerTicket, sprintWindowsOf } from './tracker-obs.ts';
 import type { Ctx } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
@@ -12,7 +12,7 @@ const round = (x: number): number => Math.round(x * 10) / 10;
 function velocity(ctx: Ctx): number {
   const out = ctx.io.out, observed = newestObs(ctx);
   if (!observed.size) { ctx.io.data?.({ sprints: [] }, { next: [] }); out('no tracker data: run plangraph ingest source jira (or plangraph ingest fetch)'); return 1; }
-  const { all, ambiguous, closedSprints, unnumbered } = trackerSprints(newestPerTicket(observed).map((o) => o.fields), closedStatuses(ctx.config())); // the aggregation `record history` uses too
+  const { all, ambiguous, closedSprints, unnumbered } = trackerSprints(newestPerTicket(observed).map((o) => o.fields), closedStatuses(ctx.config()), undefined, sprintWindowsOf(ctx)); // the aggregation `record history` uses too
   const rows = all.filter((r) => r.doneTickets > 0).map((r) => ({ n: r.sprint, id: r.id, done: r.doneTickets, pts: r.done, unsized: r.doneUnsized, shared: ambiguous.has(r.sprint) })); // a tracker sprint is its id: two boards' "Sprint 1" are two rows
   ctx.io.data?.({ sprints: rows.map((r) => ({ sprint: r.n, ...(r.id !== null ? { trackerSprint: Number(r.id) } : {}), done: r.done, points: r.pts, withoutPoints: r.unsized })), unnumbered }, { next: [] });
   if (!rows.length && !unnumbered) { out(closedSprints ? 'no finished ticket in a closed sprint of the tracker data' : 'no closed sprint in the tracker data'); return 1; }

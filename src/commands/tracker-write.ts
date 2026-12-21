@@ -15,6 +15,7 @@ import { readCapped } from '../../lib/jsonl.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { PlangraphError } from '../errors.ts';
 import { newestObs, newestPerTicket, sprintNo, sysName } from './tracker-obs.ts';
+import { historySprintRows } from '../../lib/status-derive.ts';
 import { resolve } from '../../lib/identity.ts';
 import { identityMapOf } from './shared.ts';
 import { reopenedAt, reopenStands, trackerStatuses, verifiedAt } from './done-source.ts';
@@ -68,6 +69,10 @@ function trackerStates(ctx: Ctx): { states: Map<string, TrackerIssueState>; spri
     if (sysName(o.sys) !== 'jira') continue;
     const n = numberOf(o.fields), ids = str(o.fields.sprint).split(',').map(Number).filter(Number.isSafeInteger), last = ids[ids.length - 1];
     if (n !== null && last !== undefined) sprintIds.set(n, last);
+  }
+  for (const sp of historySprintRows(ctx.dir)) { // a sprint no fetched issue sits in yet (a future one) is still a tracker sprint with an id
+    const n = numberOf({ sprint_name: sp.name, sprint_start: sp.start, sprint_end: sp.end });
+    if (n !== null && !sprintIds.has(n)) sprintIds.set(n, Number(sp.id));
   }
   for (const o of newestPerTicket(observed)) {
     if (sysName(o.sys) !== 'jira') continue;

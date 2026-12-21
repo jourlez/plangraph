@@ -66,6 +66,7 @@ export async function fakeTracker(seed: FakeIssue[] = []): Promise<Fake> {
         if ('customfield_10016' in fl) i.points = fl.customfield_10016;
         if ('customfield_10020' in fl) i.sprint = fl.customfield_10020;
         if ('parent' in fl) i.parent = fl.parent?.key ?? null;
+        if ('summary' in fl) i.summary = fl.summary;
         i.updated = stamp(); return send(204);
       }
       if (method === 'DELETE' && (m = /^\/rest\/api\/3\/issue\/([A-Z]+-\d+)$/.exec(p))) { issues.delete(m[1] as string); return send(204); }

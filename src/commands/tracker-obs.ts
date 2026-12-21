@@ -22,13 +22,16 @@ const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
 const windowMemo = new WeakMap<Ctx, SprintWindow[]>();
 /** The plan sprint number of a tracker sprint (`fields` of an observation): by the days of the sprint when the tracker gave them (two boards can run the same days under different names), else the number its name ends with. */
-export function sprintNo(ctx: Ctx): (fields: Record<string, unknown>) => number | null {
+export function sprintWindowsOf(ctx: Ctx): SprintWindow[] {
   let w = windowMemo.get(ctx);
   if (w === undefined) {
     let rows: Array<{ n: unknown; start?: unknown; end?: unknown }> = []; try { rows = ctx.db().all('SELECT n, "start", "end" FROM sprint') as typeof rows; } catch { /* no index yet: the names alone */ }
     w = sprintWindows(rows, [...newestObs(ctx).values()].map((o) => o.fields)); windowMemo.set(ctx, w);
   }
-  const windows = w;
+  return w;
+}
+export function sprintNo(ctx: Ctx): (fields: Record<string, unknown>) => number | null {
+  const windows = sprintWindowsOf(ctx);
   return (f) => sprintNumberOf(f, windows);
 }
 

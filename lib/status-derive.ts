@@ -28,6 +28,19 @@ export function obsFor(observed: ReadonlyMap<string, Obs>, sys: string, xid: str
   return best;
 }
 
+/** Every Jira sprint of the history tier, with or without issues: id (the number the tracker uses), name and the days it runs. The writer maps a plan sprint to one of these when no fetched issue sits in it yet. */
+export function historySprintRows(dir: string): Array<{ id: string; name: string; start: string; end: string }> {
+  const out: Array<{ id: string; name: string; start: string; end: string }> = [];
+  try {
+    for (const r of readHistory(dir, 'sprint')) {
+      const id = str(r.id).replace(/^jira:/, '');
+      if (!/^\d{1,12}$/.test(id) || str(r.tracker ?? 'jira') !== 'jira') continue;
+      out.push({ id, name: str(r.name), start: str(r.start).slice(0, 10), end: str(r.end).slice(0, 10) });
+    }
+  } catch { /* no history tier */ }
+  return out;
+}
+
 /** One observation per Jira work_item of the history tier (see src/commands/history-obs.ts): status, updated, title, story_points, assignee (display name), sprint_name and sprint_state. */
 export function historyObservations(dir: string): Obs[] {
   const out: Obs[] = [];

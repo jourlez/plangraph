@@ -268,6 +268,7 @@
 "test/history-scale-timing.test.ts": 0,
 "test/history-scale.test.ts": 1,
 "test/history-span.test.ts": 7,
+"test/history-sprint-fields.test.ts": 1,
 "test/hook-prompt.test.ts": 43,
 "test/hook.test.ts": 139,
 "test/hooks-contract.test.ts": 10,

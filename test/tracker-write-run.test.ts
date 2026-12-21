@@ -221,3 +221,26 @@ test('the writer retries a 5xx with backoff, and a create that may have landed i
     assert.equal(fake.log.filter((l) => l === 'POST /rest/api/3/issue').length, 1);
   } finally { await fake.close(); }
 });
+
+test('a title in tracker.push renames the issue, the log keeps the old title, and --revert restores it', async () => {
+  const r = repoWith({
+    users: USERS, tracker: { push: ['title'] },
+    tasks: [{ key: 'sp:a', summary: 'Epic A', sp: 0 }, { key: 'sp:a/1', summary: 'Add the reports screen', epic: 'sp:a', sp: 5, owner: 'Ana', sprint: 3 }],
+    xrefs: [{ type: 'ticket', id: 'sp:a/1', sys: 'jira', xid: 'ACME-1' }, { type: 'ticket', id: 'sp:a', sys: 'jira', xid: 'ACME-9' }],
+    obs: [obsRow('ACME-1', { status: 'To Do', summary: 'Deliver reports (part 1 of 2)', title: 'Deliver reports (part 1 of 2)', updated: '2026-12-01T10:00:00.000Z' }), obsRow('ACME-9', { status: 'To Do', summary: 'Epic A', title: 'Epic A', updated: '2026-12-01T10:00:00.000Z' })],
+  });
+  const fake = await fakeTracker([seedIssue('ACME-1', { summary: 'Deliver reports (part 1 of 2)' }), seedIssue('ACME-9', { summary: 'Epic A' })]);
+  try {
+    const p = await r.run([...SYNC, '--preview'], null);
+    assert.match(p.out, /update sp:a\/1 ACME-1 summary Deliver reports \(part 1 of 2\) to Add the reports screen/);
+    const a = await r.run([...SYNC, '--apply', '--preview-id', idOf(p.out)], fake);
+    assert.equal(a.code, 0, a.out);
+    assert.equal(fake.issues.get('ACME-1')?.summary, 'Add the reports screen');
+    const log = fs.readdirSync(path.join(r.plan, 'cache/tracker-writes'))[0] as string;
+    const rows = fs.readFileSync(path.join(r.plan, 'cache/tracker-writes', log), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(rows[0].previous, { summary: 'Deliver reports (part 1 of 2)' });
+    const back = await r.run([...SYNC, '--revert', `cache/tracker-writes/${log}`], fake);
+    assert.equal(back.code, 0, back.out);
+    assert.equal(fake.issues.get('ACME-1')?.summary, 'Deliver reports (part 1 of 2)');
+  } finally { await fake.close(); }
+});
