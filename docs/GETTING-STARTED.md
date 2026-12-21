@@ -55,7 +55,7 @@ census: 10 file(s), 1 mined, 9 indexed only
   code            3 files  0 mined, 3 indexed only, 0 not named by the graph
   config          1 files  0 mined, 1 indexed only, 1 not named by the graph
   vendored        4 files  0 mined, 4 indexed only, 4 not named by the graph
-  graph          12 files  plangraph's own store, not counted above
+  graph          11 files  plangraph's own store, not counted above
 unaccounted: 0
 gaps: 4
 - documents indexed but not mined: doc 1
