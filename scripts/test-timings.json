@@ -593,6 +593,7 @@
 "test/sprint-number.test.ts": 0,
 "test/sprint-review.test.ts": 76,
 "test/sprint-tickets-listing.test.ts": 4,
+"test/sprint-windows.test.ts": 1,
 "test/stale-no-commit.test.ts": 2,
 "test/stale-reqs.test.ts": 26,
 "test/stale.test.ts": 21,

@@ -12,6 +12,9 @@ Plan documents are read more completely, a split task's dependencies follow its 
 - `plangraph record retitle --from FILE`: gives plan tasks new titles by rewriting the heading line in each plan document and ingesting it again. A dry run unless `--write`.
 - `**Files:** none (reason)` in a plan task declares that it touches no file; the reason is kept and `check --conformance` accepts it.
 
+### Fixed
+- Two Jira boards that run the same two weeks under different names (`Sprint 9` and `Sprint 77`) are one plan sprint. The sprint number now comes from the days the sprint runs when the tracker gave them (the history tier carries each sprint's start and end), by the plan's own sprint row with those days, else the lowest number among the names; without dates the name's number is used as before. This applies to `check --drift`, `record schedule tracker`, `record tracker sync`, the sprint rows and the plan sprint of a ticket.
+
 ### Changed
 - `record split` redoes the dependencies of a split task part by part: the tracker's "blocks" links decide which part a consumer waits for, and with none every part is needed. A finished consumer gets no new edge to an unfinished part. A re-ingest no longer brings back the whole-task edge.
 - The plan reader now finds files written as nested bullets under `- Create:`, as `- Create / Modify:` pairs, as `- Create (only if ...):`, under `**Files (note):**`, as labelled bullets with several paths, and Next.js routes such as `[id]`.

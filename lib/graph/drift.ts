@@ -26,6 +26,8 @@ export interface DriftInput {
   identities?: IdentityMap | undefined;
   /** DRIFT_TITLE is reported only when the plan's titles are pushed (config tracker.push names `title`); DRIFT_PARENT only when `parent` is pushed (the default). Absent: both off. */
   check?: { title: boolean; parent: boolean } | undefined;
+  /** the plan sprint number of a tracker sprint (lib/graph/sprint.ts sprintNumberOf): the days it runs when the tracker gave them, else its name. Absent: the name. */
+  sprintNo?: ((fields: Record<string, unknown>) => number | null) | undefined;
   /** alias -> the site it points at (the registry: `cloud:<id>` or `host:<host>`). Two `jira:<alias>` labels with the same site hold ONE issue under one key, so
    * drift reads the newest copy of it only; an alias with no site is its own (two sites can share a key). Absent: no label is known to share a site. */
   sites?: Readonly<Record<string, string>> | undefined;
@@ -144,7 +146,7 @@ export function drift(input: DriftInput): Finding[] {
       // a tracker sprint id is unrelated to the plan's sprint number: with a sprint name, the number the name ends with (`Sprint 3`, `Team - Sprint 3`) is compared and a name with no number is not;
       // without a name (an older cache) the last id is compared as it always was
       const sp = Number.isSafeInteger(s?.sprint) ? String(s?.sprint) : '', named = str(f.sprint_name).trim();
-      const real = named ? String(sprintNumber(named) ?? '') : (str(f.sprint).split(',').map((x) => x.trim()).filter(Boolean).at(-1) ?? '');
+      const real = named ? String((inp.sprintNo ? inp.sprintNo(f) : sprintNumber(named)) ?? '') : (str(f.sprint).split(',').map((x) => x.trim()).filter(Boolean).at(-1) ?? '');
       if (sp && real && String(Number(real)) !== sp && real !== sp) push({ code: 'DRIFT_SPRINT', key, ...base, plan: `S${sp}`, ext: named || real });
       if (inp.check?.parent && f.parent !== undefined && str(t.epic) !== '' && key.includes('/')) { // the tracker epic of the plan's epic is the parent the issue should have
         const want = epicIssue.get(str(t.epic)), got = str(f.parent);

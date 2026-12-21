@@ -42,10 +42,10 @@ export function sprintDates(rows: readonly SprintRow[], n: number, len: number):
 }
 
 const RANK: Record<SprintState, number> = { future: 1, closed: 2, active: 3 };
-export function trackerSprintStates(fieldsOf: Iterable<Record<string, unknown>>): Map<number, { state: SprintState; id: string | null }> {
+export function trackerSprintStates(fieldsOf: Iterable<Record<string, unknown>>, numberOf: (f: Record<string, unknown>) => number | null = (f) => sprintNumber(typeof f.sprint_name === 'string' ? f.sprint_name : '')): Map<number, { state: SprintState; id: string | null }> {
   const out = new Map<number, { state: SprintState; id: string | null }>();
   for (const f of fieldsOf) {
-    const n = sprintNumber(typeof f.sprint_name === 'string' ? f.sprint_name : ''), state = stateOf(f.sprint_state);
+    const n = numberOf(f), state = stateOf(f.sprint_state);
     if (n === null || state === null) continue;
     const id = String(f.sprint ?? '').split(',').pop()?.trim() ?? '', cand = { state, id: /^\d{1,12}$/.test(id) ? id : null };
     const old = out.get(n), a = cand.id === null ? -1 : Number(cand.id), b = old === undefined ? -2 : old.id === null ? -1 : Number(old.id);

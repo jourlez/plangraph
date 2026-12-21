@@ -48,7 +48,9 @@ export function historyObservations(dir: string): Obs[] {
       const parentKey = str(r.parent).replace(/^jira:/, ''); // the issue's parent (its epic, in a team-managed project): `check --conformance` and DRIFT_PARENT read it
       if (parentKey !== '') fields.parent = parentKey;
       if (str(r.type) !== '') fields.issue_type = str(r.type);
-      if (current) { fields.sprint_name = str(current.name); fields.sprint_state = str(current.state); }
+      if (current) { fields.sprint_name = str(current.name); fields.sprint_state = str(current.state);
+        if (/^\d{4}-\d{2}-\d{2}/.test(str(current.start)) && /^\d{4}-\d{2}-\d{2}/.test(str(current.end))) { fields.sprint_start = str(current.start).slice(0, 10); fields.sprint_end = str(current.end).slice(0, 10); } // the days of the sprint: two boards can run the same days under different names
+      }
       const tenant = str((r.src as Rec | undefined)?.tenant), sys = tenant !== '' && sysOk(`jira:${tenant}`) ? `jira:${tenant}` : 'jira';
       out.push({ sys, xid: str(r.key), fields, seen: (str(r.seen) || str(r.updated)).slice(0, 10) });
     });

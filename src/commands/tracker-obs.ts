@@ -2,7 +2,8 @@
 // sprint to write) and `check --stale --impact` (who is affected). Tracker text (assignee, status) is untrusted: callers print it through oneLine
 // or ident inside a fence.
 import { resolve } from '../../lib/identity.ts';
-import { sprintNumber } from '../../lib/graph/sprint.ts';
+import { sprintNumberOf, sprintWindows } from '../../lib/graph/sprint.ts';
+import type { SprintWindow } from '../../lib/graph/sprint.ts';
 import { newestObservations, obsFor, sysName } from '../../lib/status-derive.ts';
 import type { Obs } from '../../lib/status-derive.ts';
 import { closedStatuses, isClosed } from '../../lib/frozen.ts';
@@ -18,6 +19,18 @@ type Rec = Record<string, unknown>;
 export { obsFor, sysName };
 export type { Obs };
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+
+const windowMemo = new WeakMap<Ctx, SprintWindow[]>();
+/** The plan sprint number of a tracker sprint (`fields` of an observation): by the days of the sprint when the tracker gave them (two boards can run the same days under different names), else the number its name ends with. */
+export function sprintNo(ctx: Ctx): (fields: Record<string, unknown>) => number | null {
+  let w = windowMemo.get(ctx);
+  if (w === undefined) {
+    let rows: Array<{ n: unknown; start?: unknown; end?: unknown }> = []; try { rows = ctx.db().all('SELECT n, "start", "end" FROM sprint') as typeof rows; } catch { /* no index yet: the names alone */ }
+    w = sprintWindows(rows, [...newestObs(ctx).values()].map((o) => o.fields)); windowMemo.set(ctx, w);
+  }
+  const windows = w;
+  return (f) => sprintNumberOf(f, windows);
+}
 
 /** The newest observation (by `seen`; the later file row on a tie) of each `sys\0xid` in the cache files. */
 export function newestObs(ctx: Ctx): Map<string, Obs> { return newestObservations(ctx.dir, historyObs(ctx)); } // the history tier: `ingest source jira` feeds the same readers
@@ -52,7 +65,7 @@ export function ticketFactsOf(ctx: Ctx, model: Model, xrefs: readonly Rec[], key
     const t = model.tickets.get(key), p = model.sched.get(key), f = flow.get(key), x = track.get(key), o = x ? obsFor(observed, String(x.sys), String(x.xid)) : null;
     const assignee = o ? str(o.fields.assignee) : '', tracker = o ? str(o.fields.status) : '';
     const owner = p?.owner || (assignee ? resolve(map, `${o?.sys}:${assignee}`, assignee) ?? assignee : null);
-    const sprint = typeof p?.sprint === 'number' ? p.sprint : o ? sprintNumber(str(o.fields.sprint_name)) : null;
+    const sprint = typeof p?.sprint === 'number' ? p.sprint : o ? sprintNo(ctx)(o.fields) : null;
     const status = tracker || (typeof t?.jira_status === 'string' && t.jira_status !== '' ? t.jira_status : '') || (f && f.state !== 'proposed' ? f.state : t?.impl_status ?? '');
     const done = isClosed(model, key) || (tracker !== '' && closed.has(tracker)) || f?.done === true;
     return { title: typeof t?.summary === 'string' && t.summary !== key ? t.summary : undefined, status: status || undefined, owner, sprint, done };

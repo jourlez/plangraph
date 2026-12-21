@@ -3,12 +3,11 @@
 // sprint name ends with. A row needs both. An existing row is never changed without --overwrite-owner / --overwrite-sprint. Dry run unless --write.
 // Tracker text (assignee, status, key) is untrusted and is printed only through ident/fenceInline and one fence per list.
 import { resolve } from '../../lib/identity.ts';
-import { sprintNumber } from '../../lib/graph/sprint.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { ident, oneLine } from '../../lib/sanitize.ts';
 import { fenceBlock, identityMapOf, needBrain, usage, verbose } from './shared.ts';
 import { spErrors } from './integrations.ts';
-import { newestObs, obsFor, sysName } from './tracker-obs.ts';
+import { newestObs, obsFor, sprintNo, sysName } from './tracker-obs.ts';
 import { syncSprintRows } from './sprint-rows.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -26,7 +25,7 @@ async function scheduleTracker(ctx: Ctx, args: Args<{ write?: boolean; 'overwrit
     store.precheck(['schedule', 'ticket']);
     const sr = syncSprintRows(ctx, Boolean(v.write)); if (sr) out(sr.line);
     const tickets = store.readValidated('ticket', {}) as Rec[], xrefs = store.readValidated('xref', {}) as Rec[], schedule = store.readValidated('schedule', {}) as Rec[];
-    const map = identityMapOf(ctx), observed = newestObs(ctx), byKey = new Map(tickets.map((t) => [String(t.key), t]));
+    const numberOf = sprintNo(ctx), map = identityMapOf(ctx), observed = newestObs(ctx), byKey = new Map(tickets.map((t) => [String(t.key), t]));
     const current = new Map<string, number>();
     schedule.forEach((r, i) => { if ((r.version ?? 'current') === 'current') current.set(String(r.key), i); });
 
@@ -43,7 +42,7 @@ async function scheduleTracker(ctx: Ctx, args: Args<{ write?: boolean; 'overwrit
       const o = obsOf(String(x.sys), String(x.xid));
       if (!o) { rows.noObs.push(key); continue; }
       seenKey.add(key);
-      const assignee = str(o.fields.assignee), owner = assignee ? resolve(map, `${o.sys}:${assignee}`, assignee) : null, sprint = sprintNumber(str(o.fields.sprint_name));
+      const assignee = str(o.fields.assignee), owner = assignee ? resolve(map, `${o.sys}:${assignee}`, assignee) : null, sprint = numberOf(o.fields);
       const at = current.get(key), old = at === undefined ? undefined : (next[at] as Rec);
       if (old === undefined) {
         if (owner === null) rows.unmapped.push(key);

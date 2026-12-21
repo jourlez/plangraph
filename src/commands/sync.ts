@@ -36,7 +36,7 @@ async function driftInput(ctx: Ctx): Promise<import('../../lib/graph/drift.ts').
     edges: all('SELECT consumer, producer FROM edge'),
     xrefs: all('SELECT "type", "id", sys, xid FROM xref'),
     obs: withHistoryObs(ctx, all('SELECT sys, xid, "type", fields, links, seen FROM obs')) as never, // the cache and the history tier of `ingest source jira`
-    check: pushOf(ctx), closed: closedStatuses(ctx.config()), staleDays, today: isoDay(ctx.now()), identities, sites: aliasSites(ctx),
+    check: pushOf(ctx), sprintNo: (await import('./tracker-obs.ts')).sprintNo(ctx), closed: closedStatuses(ctx.config()), staleDays, today: isoDay(ctx.now()), identities, sites: aliasSites(ctx),
   };
 }
 /** The plan tasks whose tracker issue is closed while the plan still has them open (the DRIFT_DONE findings of `check --drift`), by plan key:

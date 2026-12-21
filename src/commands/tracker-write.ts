@@ -10,12 +10,11 @@ import type { Change, PlanTicket, PushField, TrackerIssueState } from '../../lib
 import { parseAuthorize } from '../../lib/tracker.ts';
 import type { Authorize, JiraWriter, JiraClient } from '../../lib/tracker.ts';
 import { closedStatuses } from '../../lib/frozen.ts';
-import { sprintNumber } from '../../lib/graph/sprint.ts';
 import { writeAtomicSafe } from '../../lib/fsafe.ts';
 import { readCapped } from '../../lib/jsonl.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { PlangraphError } from '../errors.ts';
-import { newestObs, newestPerTicket, sysName } from './tracker-obs.ts';
+import { newestObs, newestPerTicket, sprintNo, sysName } from './tracker-obs.ts';
 import { reopenedAt, reopenStands, trackerStatuses, verifiedAt } from './done-source.ts';
 import { linkOpts, linkReport } from './check-links.ts';
 import { spTrack } from './integrations.ts';
@@ -62,16 +61,16 @@ function planTickets(ctx: Ctx): PlanTicket[] {
 }
 function trackerStates(ctx: Ctx): { states: Map<string, TrackerIssueState>; sprintIds: Map<number, number> } {
   const states = new Map<string, TrackerIssueState>(), sprintIds = new Map<number, number>();
-  const observed = newestObs(ctx);
+  const observed = newestObs(ctx), numberOf = sprintNo(ctx);
   for (const o of observed.values()) { // plan sprint number -> tracker sprint id, from what the tracker already told us; never guessed
     if (sysName(o.sys) !== 'jira') continue;
-    const n = sprintNumber(str(o.fields.sprint_name)), ids = str(o.fields.sprint).split(',').map(Number).filter(Number.isSafeInteger), last = ids[ids.length - 1];
+    const n = numberOf(o.fields), ids = str(o.fields.sprint).split(',').map(Number).filter(Number.isSafeInteger), last = ids[ids.length - 1];
     if (n !== null && last !== undefined) sprintIds.set(n, last);
   }
   for (const o of newestPerTicket(observed)) {
     if (sysName(o.sys) !== 'jira') continue;
     const f = o.fields, pts = Number(f.story_points), ids = str(f.sprint).split(',').map(Number).filter(Number.isSafeInteger);
-    const sp = f.sprint === undefined ? undefined : ids.length ? sprintNumber(str(f.sprint_name)) : null; // not carried: unknown, never diffed
+    const sp = f.sprint === undefined ? undefined : ids.length ? numberOf(f) : null; // not carried: unknown, never diffed
     states.set(o.xid, { key: o.xid, summary: str(f.summary) || str(f.title), status: str(f.status), assignee: str(f.assignee), ...(f.parent !== undefined ? { parent: str(f.parent) || null } : {}), points: f.story_points !== undefined && Number.isFinite(pts) ? pts : undefined, sprint: sp, updated: str(f.updated) });
   }
   return { states, sprintIds };
