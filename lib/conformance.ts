@@ -13,6 +13,7 @@ export interface ConfInput {
   edges: ReadonlyArray<{ consumer: string; producer: string }>;
   /** tracker issue key -> its parent key, for the issues observed (an issue absent here is not checked) */ parentOf: ReadonlyMap<string, string | null>;
   /** tracker issue keys in scope that no plan task owns */ unownedIssues: readonly string[];
+  /** config first_sprint: the first sprint the load window applies to (null: the first sprint that holds open work) */ firstSprint?: number | null;
   caps: Readonly<Record<string, number>>; minPerSprint: Readonly<Record<string, number>>;
   /** requirement ids with no task, fragments no one waived, and links read as suspect (null: the project has no requirements profile) */ requirements: { uncovered: readonly string[]; fragments: readonly string[]; suspect: readonly string[] } | null;
   /** open producers of tasks counted Done: "consumer needs producer" */ doneOverOpen: readonly string[];
@@ -40,7 +41,7 @@ export function conformance(input: ConfInput, cfgIn: unknown): RuleResult[] {
     const load = new Map<string, number>(); let last = 0;
     for (const t of input.tasks) { if (t.sprint === null || t.owner === null || t.sp === null) continue; const k = `${t.owner}\0${t.sprint}`; load.set(k, (load.get(k) ?? 0) + t.sp); }
     for (const t of open) if (t.sprint !== null && t.sprint > last) last = t.sprint;
-    const first = Math.min(...open.filter((t) => t.sprint !== null).map((t) => t.sprint as number), last);
+    const first = input.firstSprint ?? Math.min(...open.filter((t) => t.sprint !== null).map((t) => t.sprint as number), last);
     const v: string[] = []; let n = 0;
     for (const [p, cap] of Object.entries(input.caps).sort()) {
       if (p === 'default') continue;
@@ -73,8 +74,8 @@ export function conformance(input: ConfInput, cfgIn: unknown): RuleResult[] {
     }
     for (const [p, es] of [...perPlan].sort()) if (es.size > 1 || es.has('(none)')) v.push(`plan ${p} has ${es.size} epics: ${[...es].sort().join(', ')}`);
     for (const [e, ps] of [...perEpic].sort()) if (ps.size > 1 && e !== '(none)') v.push(`epic ${e} holds ${ps.size} plans`);
-    for (const [e, issue] of [...input.epicIssue].sort()) if (issue === null) v.push(`epic ${e} has no tracker epic`);
-    out.push(res('epics', perPlan.size, v, 'one plan document is one epic, and every epic has a tracker epic', 'that the epic is the right grouping of the work'));
+    if (obj(cfg.epics).require_tracker === true) for (const [e, issue] of [...input.epicIssue].sort()) if (issue === null) v.push(`epic ${e} has no tracker epic`); // off until the push has created them
+    out.push(res('epics', perPlan.size, v, 'one plan document is one epic (with `{"require_tracker": true}`, each epic also has a tracker epic)', 'that the epic is the right grouping of the work'));
   }
   if (on('parent')) {
     const v: string[] = []; let n = 0;

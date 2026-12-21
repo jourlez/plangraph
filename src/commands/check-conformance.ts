@@ -58,7 +58,7 @@ async function conformanceInput(ctx: Ctx, wantReq: boolean): Promise<ConfInput> 
   const edges = (d.all('SELECT consumer, producer FROM edge ORDER BY consumer, producer') as Rec[]).map((e) => ({ consumer: String(e.consumer), producer: String(e.producer) }));
   const doneOverOpen = edges.filter((e) => e.consumer.startsWith('sp:') && closed.has(e.consumer) && !closed.has(e.producer) && e.producer.startsWith('sp:')).map((e) => `${e.consumer} needs ${e.producer}`);
   const link = linkReport(ctx), inScope = new Set([...epicIssue.values()].filter((x): x is string => x !== null)), unownedIssues = link.orphans.map((o) => o.key).filter((k) => !epicTyped.has(k) && inScope.has(parentOf.get(k) ?? '')).sort(); // in scope: an issue under the tracker epic of a plan
-  return { tasks, epicIssue, edges, parentOf, unownedIssues, caps: nums(cfg.caps), minPerSprint: nums(cfg.min_per_sprint), requirements: wantReq ? await requirementsOf(ctx) : null, doneOverOpen };
+  return { tasks, epicIssue, edges, parentOf, unownedIssues, firstSprint: Number.isSafeInteger(cfg.first_sprint) ? (cfg.first_sprint as number) : null, caps: nums(cfg.caps), minPerSprint: nums(cfg.min_per_sprint), requirements: wantReq ? await requirementsOf(ctx) : null, doneOverOpen };
 }
 
 export async function checkConformance(ctx: Ctx, opts: { verbose: boolean }): Promise<number> {

@@ -310,7 +310,7 @@ async function spSplit(ctx: Ctx, args: Args<{ from?: string; files?: string; wri
     if (v.from === undefined || v.from === '' || v.from.startsWith('--')) throw usage('usage: plangraph record split --from FILE [--files inherit|none] [--write]');
     if (v.files !== undefined && v.files !== 'inherit' && v.files !== 'none') throw usage('--files is inherit (each part lists the task\'s files) or none');
     needBrain(ctx);
-    const SP = await import('../../lib/integrations/superpowers.ts'), { splitPlanText, partId } = await import('../../lib/split-plan.ts');
+    const SP = await import('../../lib/integrations/superpowers.ts'), { splitPlanText, partId } = await import('../../lib/split-plan.ts'), { splitEdges } = await import('../../lib/split-edges.ts');
     let raw: unknown; try { raw = JSON.parse(SP.readSpFile(spFile(ctx, v.from, 'split list').real, { max: 8 << 20 })); } catch { throw usage('--from needs a JSON list of {"task": "sp:SLUG/N", "parts": [{"title", "points", "jira"}]}'); }
     if (!Array.isArray(raw)) throw usage('--from needs a JSON list');
     const JIRA = /^[A-Z][A-Z0-9_]{0,23}-\d{1,9}$/, refs = spRead(ctx, 'ref'), planOf = new Map<string, string>();
@@ -332,20 +332,25 @@ async function spSplit(ctx: Ctx, args: Args<{ from?: string; files?: string; wri
     for (const [real, text] of texts) fs.writeFileSync(real, text);
     for (const plan of byPlan.keys()) await spIngest(ctx, { values: {}, positionals: [plan] } as never);
     const edges = spReadTarget(ctx, 'edge'), xrefs = spReadTarget(ctx, 'xref'), sched = spReadTarget(ctx, 'schedule');
-    const newEdges: Rec[] = [], newX: Rec[] = [], newS: Rec[] = [], have = new Set(edges.map((e) => `${e.consumer}\0${e.producer}`));
-    const claimed = new Set(xrefs.filter((x) => x.type === 'ticket' && String(x.sys).split(':')[0] === 'jira').map((x) => String(x.xid))), hasX = new Set(xrefs.filter((x) => x.type === 'ticket' && String(x.sys).split(':')[0] === 'jira').map((x) => String(x.id)));
+    const newX: Rec[] = [], newS: Rec[] = [], jiraRow = (x: Rec): boolean => x.type === 'ticket' && String(x.sys).split(':')[0] === 'jira';
+    const claimed = new Set(xrefs.filter(jiraRow).map((x) => String(x.xid))), hasX = new Set(xrefs.filter(jiraRow).map((x) => String(x.id)));
+    const partsOf = new Map<string, string[]>();
     for (const items of byPlan.values()) for (const it of items) {
       const slug = it.key.slice(0, it.key.length - it.id.length - 1), parent = sched.find((s) => s.key === it.key && s.version === 'current');
+      partsOf.set(it.key, it.parts.map((_, n) => `${slug}/${partId(it.id, n + 1)}`));
       it.parts.forEach((p, n) => {
         const key = `${slug}/${partId(it.id, n + 1)}`;
-        if (p.jira !== null && !claimed.has(p.jira) && !hasX.has(key)) { newX.push({ type: 'ticket', id: key, sys: 'jira', xid: p.jira }); claimed.add(p.jira); }
-        if (n === 0) return;
-        if (parent !== undefined && !sched.some((s) => s.key === key && s.version === 'current')) newS.push({ version: 'current', key, owner: parent.owner, sprint: parent.sprint });
-        for (const e of edges) if (e.producer === it.key && e.kind !== 'split' && !have.has(`${e.consumer}\0${key}`)) { have.add(`${e.consumer}\0${key}`); newEdges.push({ consumer: e.consumer, producer: key, kind: 'split', note: `needs every part of ${it.key}` }); }
+        if (p.jira !== null && !claimed.has(p.jira) && !hasX.has(key)) { newX.push({ type: 'ticket', id: key, sys: 'jira', xid: p.jira }); claimed.add(p.jira); hasX.add(key); }
+        if (n > 0 && parent !== undefined && !sched.some((s) => s.key === key && s.version === 'current')) newS.push({ version: 'current', key, owner: parent.owner, sprint: parent.sprint });
       });
     }
-    spWrite(ctx, [['edge', [...edges, ...newEdges], edges], ['xref', [...xrefs, ...newX], xrefs], ['schedule', [...sched, ...newS], sched]]);
-    ctx.io.out(`split ${tasks} task(s) into ${tasks + parts} (${parts} new): ${newX.length} tracker key(s) linked, ${newS.length} schedule row(s), ${newEdges.length} edge(s) of kind split; run plangraph maintain build, then plangraph check`);
+    // the dependencies, part by part: the tracker's "blocks" links say which part of a producer a consumer waits for; with none, every part (lib/split-edges.ts)
+    const issueOf = new Map<string, string>(); for (const x of [...xrefs, ...newX]) if (jiraRow(x) && !issueOf.has(String(x.id))) issueOf.set(String(x.id), String(x.xid));
+    const blocks = new Set<string>(), { scanHistory } = await import('../../lib/history/shards.ts');
+    try { scanHistory(ctx.dir, 'edge', (r) => { if (r.type === 'blocks') blocks.add(`${String(r.from).replace(/^jira:/, '')}>${String(r.to).replace(/^jira:/, '')}`); }); } catch { /* no history tier: no link narrows a need */ }
+    const ep = splitEdges(edges as never, partsOf, issueOf, blocks), newEdges = ep.add as Rec[], keptEdges = [...ep.keep, ...ep.add] as Rec[];
+    spWrite(ctx, [['edge', keptEdges, edges], ['xref', [...xrefs, ...newX], xrefs], ['schedule', [...sched, ...newS], sched]]);
+    ctx.io.out(`split ${tasks} task(s) into ${tasks + parts} (${parts} new): ${newX.length} tracker key(s) linked, ${newS.length} schedule row(s), ${newEdges.length} edge(s) of kind split (${ep.drop.length} whole-task edge(s) replaced); run plangraph maintain build, then plangraph check`);
     ctx.io.data?.({ tasks, newParts: parts, xrefs: newX.length, schedule: newS.length, edges: newEdges.length, written: true }, { next: ['plangraph maintain build'] });
   } catch (e) { spErrors(e); }
   return 0;

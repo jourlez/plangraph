@@ -585,6 +585,7 @@
 "test/spec-model.test.ts": 1,
 "test/spec-text.test.ts": 1,
 "test/spec-timing.test.ts": 1,
+"test/split-edges.test.ts": 1,
 "test/split-plan.test.ts": 1,
 "test/sprint-history-added.test.ts": 3,
 "test/sprint-number.test.ts": 0,

@@ -2,6 +2,7 @@
 // See docs/INTEGRATIONS.md ("Ingesting superpowers plans") and docs/research/integrations/superpowers.md sections 2, 5 and 7.
 // parsePlan, parseLedger and ingestPlan are pure. findLedgers and readSpFile read through the fs object they are handed (read-only:
 // superpowers' files are never written, and nothing found in a plan or ledger is ever executed). No printing, no process.exit.
+import { replacedEdges } from '../split-edges.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1193,7 +1194,8 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
     if (to === keyOf(t.id)) continue;
     if (!crossEdges.some((e) => e.consumer === keyOf(t.id) && e.producer === to)) crossEdges.push({ consumer: keyOf(t.id), producer: to, kind: EDGE_KIND, note: 'Extends' });
   }
-  const edges: Edge[] = [...ex.edges.filter((e) => !(owned(e.consumer) && e.kind === EDGE_KIND)), ...newEdges, ...crossEdges.filter((c) => !newEdges.some((n) => n.consumer === c.consumer && n.producer === c.producer))];
+  const replaced = replacedEdges(ex.edges), live = (e: Edge): boolean => !replaced.has(`${e.consumer}>${e.producer}`); // a split task's edge was replaced by edges between its parts (record split): the document still names the whole task
+  const edges: Edge[] = [...ex.edges.filter((e) => !(owned(e.consumer) && e.kind === EDGE_KIND)), ...newEdges.filter(live), ...crossEdges.filter((c) => live(c) && !newEdges.some((n) => n.consumer === c.consumer && n.producer === c.producer))];
   for (const c of crossEdges) {
     const path = edgePath(edges, c.producer, c.consumer);
     if (path) errors.push(`dependency cycle across plans: ${[c.consumer, ...path].map((k) => oneLine(k, 80)).join(' -> ')} (Extends of ${oneLine(c.consumer, 80)} closes it; re-ingest refused)`);

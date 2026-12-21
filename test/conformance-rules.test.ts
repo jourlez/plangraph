@@ -29,7 +29,8 @@ test('handoff: the same sprint is allowed for one person only', () => {
 test('epics, parent and one_to_one', () => {
   const tasks = [T({ key: 'sp:a/1', issues: ['E-1'] }), T({ key: 'sp:a/2', plan: 'b.md', epic: 'sp:a', issues: ['E-1'] }), T({ key: 'sp:a/3', issues: ['E-3', 'E-4'] })];
   const i = IN({ tasks, epicIssue: new Map([['sp:a', 'E-100'], ['sp:z', null]]), parentOf: new Map([['E-1', 'E-100'], ['E-3', 'E-999']]), unownedIssues: ['E-7'] });
-  const r = run(i, { epics: true, parent: true, one_to_one: true });
+  const r = run(i, { epics: { require_tracker: true }, parent: true, one_to_one: true });
+  assert.deepEqual(run(i, { epics: true }).epics, ['epic sp:a holds 2 plans'], 'without require_tracker an epic with no tracker epic is not a violation');
   assert.deepEqual(r.epics, ['epic sp:a holds 2 plans', 'epic sp:z has no tracker epic']);
   assert.deepEqual(r.parent, ['sp:a/3 E-3: parent E-999, its plan epic is E-100']);
   assert.deepEqual(r.one_to_one, ['sp:a/3 is linked to 2 issues: E-3, E-4', 'issue E-1 is claimed by sp:a/1, sp:a/2', 'issue E-7 has no plan task']);
