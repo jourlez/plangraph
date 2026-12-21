@@ -3,7 +3,7 @@
 // not_found ones (a claim whose code cannot be found after this search is treated as not done), with the reason kept as a proof record, and refuses while a Done
 // task needs one of them unless --cascade reopens those too, so no Done task is ever left over an open producer.
 import { doneVerdict, cascadeOf, type DoneVerdict } from '../../lib/done-evidence.ts';
-import { closedTasks, verifiedCommits } from './done-source.ts';
+import { closedTasks, verifiedAt, verifiedCommits } from './done-source.ts';
 import { gitBytes } from '../../lib/gitsafe.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { commitFilesForKeys, repoFiles } from './evidence-io.ts';
@@ -26,9 +26,11 @@ function doneRows(ctx: Ctx): { rows: DoneRow[]; edges: Array<{ consumer: string;
   const repo = repoFiles(ctx), present = new Set(repo?.files.map((f) => f.path) ?? []);
   const wanted = new Set([...closed].flatMap((k) => (tracker.has(k) ? [tracker.get(k) as string] : [])));
   const { byKey, cut } = commitFilesForKeys(ctx.root, wanted);
+  const read = verifiedAt(ctx); // tasks whose code was read (`record verify`, a flow done with evidence) and not reopened since: that outranks a search of files and commits
   const rows: DoneRow[] = [...closed].sort().map((k) => {
     const listed = files.get(k) ?? [], tk = tracker.get(k) ?? '';
-    return { key: k, tracker: tk, verdict: doneVerdict({ files: listed, present: listed.filter((p) => present.has(p)), keyed: tk === '' ? [] : byKey.get(tk) ?? [] }) };
+    const v = doneVerdict({ files: listed, present: listed.filter((p) => present.has(p)), keyed: tk === '' ? [] : byKey.get(tk) ?? [] });
+    return { key: k, tracker: tk, verdict: read.has(k) && v !== 'built' ? 'verified' : v };
   });
   return { rows, edges: d.all('SELECT consumer, producer FROM edge') as Array<{ consumer: string; producer: string }>, closed, cut };
 }
@@ -57,7 +59,7 @@ function staleVerified(ctx: Ctx, closed: ReadonlySet<string>): { checked: number
 export function checkDone(ctx: Ctx, opts: { verbose: boolean }): number {
   const { rows, cut, closed } = doneRows(ctx);
   const n = (v: DoneVerdict): number => rows.filter((r) => r.verdict === v).length;
-  ctx.io.out(`done: ${rows.length} Done task(s) checked: ${n('built')} built, ${n('partial')} partial, ${n('not_found')} not_found, ${n('unchecked')} unchecked (no file list)${cut ? `; ${cut}` : ''}`);
+  ctx.io.out(`done: ${rows.length} Done task(s) checked: ${n('built')} built, ${n('partial')} partial, ${n('not_found')} not_found, ${n('unchecked')} unchecked (no file list)${n('verified') ? `, ${n('verified')} verified by reading` : ''}${cut ? `; ${cut}` : ''}`);
   const notFound = rows.filter((r) => r.verdict === 'not_found');
   const shown = opts.verbose ? 200 : SHOWN;
   if (notFound.length) { ctx.io.out('not_found (no listed file present and no commit names the task\'s tracker key; `plangraph record reopen --unfound` reopens them):'); ctx.io.outBlock(fenceBlock('done', [...notFound.slice(0, shown).map((r) => oneLine(`${r.key} not_found${r.tracker ? ` ${r.tracker}` : ''}`, 200)), ...(notFound.length > shown ? [`${notFound.length - shown} more not shown`] : [])])); }
@@ -70,7 +72,7 @@ export function checkDone(ctx: Ctx, opts: { verbose: boolean }): number {
   }
   const sample = rows.filter((r) => r.verdict === 'built' || r.verdict === 'partial').slice(0, SAMPLE);
   if (sample.length) { ctx.io.out(`sample of ${sample.length} verdicts to hand-check before trusting the rest:`); ctx.io.outBlock(fenceBlock('done', sample.map((r) => oneLine(`${r.key} ${r.verdict}`, 200)))); }
-  ctx.io.data?.({ checked: rows.length, built: n('built'), partial: n('partial'), not_found: n('not_found'), unchecked: n('unchecked'), notFound: notFound.map((r) => r.key), ...(sv.checked ? { verified: { checked: sv.checked, stale: sv.stale, unknown: sv.unknown } } : {}) }, { next: ['plangraph record reopen --unfound'] });
+  ctx.io.data?.({ checked: rows.length, built: n('built'), partial: n('partial'), not_found: n('not_found'), unchecked: n('unchecked'), ...(n('verified') ? { verified_by_reading: n('verified') } : {}), notFound: notFound.map((r) => r.key), ...(sv.checked ? { verified: { checked: sv.checked, stale: sv.stale, unknown: sv.unknown } } : {}) }, { next: ['plangraph record reopen --unfound'] });
   return 0;
 }
 

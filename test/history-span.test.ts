@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { openIndex } from '../src/db.ts';
 import type { IndexHandle } from '../src/db.ts';
-import { span } from '../lib/history/query-span.ts';
+import { planImpact, span } from '../lib/history/query-span.ts';
 import { QueryError } from '../lib/history/query-core.ts';
 import type { Db } from '../lib/history/query-core.ts';
 import { acmeIndexFile, loadAcmeGraph } from './helpers/history-acme-graph.ts';
@@ -21,16 +21,18 @@ before(async () => {
 after(() => { real?.close(); graph?.cleanup(); });
 
 /** The history from the real index; the plan side (g_links and ticket) from the given links and summaries. */
-const overlay = (links: PL[], tickets: Record<string, string> = {}): Db => ({
+const overlay = (links: PL[], tickets: Record<string, string> = {}, refs: Record<string, string[]> = {}): Db => ({
   all: (sql: string, ...p: unknown[]) => {
     if (sql.includes('FROM g_links')) {
       const end = sql.includes('WHERE src = ?') ? 'src' : 'dst', rels = p.slice(1, -1) as string[], limit = p[p.length - 1] as number;
       return links.filter((l) => l[end] === p[0] && rels.includes(l.rel)).sort((a, b) => (a.rel + a.src + a.dst < b.rel + b.src + b.dst ? -1 : 1)).slice(0, limit);
     }
+    if (sql.includes('FROM ref ORDER BY')) return Object.entries(refs).sort().map(([key, f]) => ({ key, files: JSON.stringify(Object.fromEntries(f.map((x) => [x, '']))) }));
     return real.all(sql, ...p);
   },
   get: (sql: string, ...p: unknown[]) => {
     if (sql.includes('COUNT(*)') && sql.includes('g_links')) return { n: links.filter((l) => l.rel === 'tracked_by' && l.dst === p[0]).length };
+    if (sql.includes('FROM ref WHERE')) return refs[p[0] as string] === undefined ? undefined : { files: JSON.stringify(Object.fromEntries((refs[p[0] as string] as string[]).map((x) => [x, '']))) };
     if (sql.includes('FROM ticket')) return tickets[p[0] as string] === undefined ? undefined : { summary: tickets[p[0] as string], impl_status: null };
     return real.get(sql, ...p);
   },
@@ -90,6 +92,51 @@ test('--suggest: a plan task with no tracker link gets its best title match as a
   assert.ok(!span(overlay([track('sp:t/9', work)], { 'sp:t/9': w.summary }), 'sp:t/9', { depth: 1, suggest: sug }).edges.some((x) => x.type === 'suggested_tracker'), 'a task that has its link needs no suggestion');
   assert.ok(!span(overlay([], { 'sp:t/9': 'zzz qqq unrelated words' }), 'sp:t/9', { depth: 1, suggest: sug }).edges.some((x) => x.type === 'suggested_tracker'), 'a title that matches nothing suggests nothing');
   assert.ok(!span(overlay([], { sp: w.summary }), 'sp', { depth: 1, suggest: sug }).edges.some((x) => x.type === 'suggested_tracker'), 'an epic (no task id) gets no suggestion');
+});
+
+test('--files: a file listed by several tasks is an inferred link, a file only one task lists is declared, and a commit reaches the file it changed', () => {
+  const c = real.get("SELECT id, json_extract(json,'$.paths') AS p FROM h_commit_ref WHERE json_extract(json,'$.paths') IS NOT NULL ORDER BY id LIMIT 1") as { id: string; p: string };
+  const shared = (JSON.parse(c.p) as string[])[0] as string;
+  const refs = { 'sp:t/1': [shared, 'only/one.ts'], 'sp:t/2': [shared], 'sp:t/3': ['elsewhere.ts'] };
+  const db = overlay([], { 'sp:t/1': 'one', 'sp:t/2': 'two', 'sp:t/3': 'three' }, refs);
+  const r = span(db, 'sp:t/1', { depth: 3, files: true, rels: ['needs'], types: ['references'] });
+  const lists = (f: string) => r.edges.find((e) => e.type === 'lists' && e.from === 'sp:t/1' && e.to === `file:${f}`);
+  assert.equal(lists(shared)?.confidence, 'inferred'); assert.match(lists(shared)?.basis ?? '', /listed by 2 plan tasks/);
+  assert.equal(lists('only/one.ts')?.confidence, 'declared'); assert.match(lists('only/one.ts')?.basis ?? '', /this one plan task/);
+  assert.equal(r.nodes.find((n) => n.id === 'sp:t/2')?.path, 'inferred', 'the other task is reached through a shared file: only as strong as that link');
+  const ch = r.edges.find((e) => e.type === 'changed' && e.to === `file:${shared}`);
+  assert.ok(ch && ch.confidence === 'deterministic' && ch.tier === 'history', 'a commit that changed the file is a deterministic fact');
+  assert.ok(!r.nodes.some((n) => n.id === 'sp:t/3'), 'an unrelated task is not reached');
+  const off = span(db, 'sp:t/1', { depth: 2, rels: ['needs'], types: ['references'] });
+  assert.ok(!off.edges.some((e) => e.type === 'lists' || e.type === 'changed'), 'no file node unless asked for');
+  const fromCommit = span(db, c.id, { depth: 1, files: true, rels: ['needs'], types: ['references'] });
+  assert.ok(fromCommit.edges.some((e) => e.type === 'changed' && e.from === c.id && e.to === `file:${shared}`), 'a commit lists the files it changed');
+});
+
+/** A tiny plan database: tasks with points, status and a schedule row, and needs links (consumer needs producer). */
+const planDb = (tasks: Record<string, { sp: number; st?: string; owner?: string; sprint?: number }>, needs: Array<[string, string, string]>): Db => ({
+  get: (sql: string, ...p: unknown[]) => {
+    const t = tasks[p[0] as string];
+    if (sql.includes('SELECT 1 AS x FROM ticket')) return t === undefined ? undefined : { x: 1 };
+    if (sql.includes('FROM ticket t LEFT JOIN schedule')) return t === undefined ? undefined : { summary: `task ${p[0]}`, sp: t.sp, st: t.st ?? '', im: '', owner: t.owner ?? null, sprint: t.sprint ?? null };
+    if (sql.includes('SELECT 1 AS x FROM g_links')) return needs.some(([c, pr]) => (sql.includes('dst = ?') ? pr : c) === p[0]) ? { x: 1 } : undefined;
+    return undefined;
+  },
+  all: (sql: string, ...p: unknown[]) => needs.filter(([c, pr]) => (sql.includes('AND dst = ?') ? pr : c) === p[0]).map(([c, pr, kind]) => ({ other: sql.includes('AND dst = ?') ? c : pr, kind })).sort((a, b) => (a.other < b.other ? -1 : 1)),
+}) as Db;
+
+test('planImpact: what a task holds up and what it waits for, with points, owners and sprints; done tasks are listed but not counted as open', () => {
+  const db = planDb({ A: { sp: 3, owner: 'ana', sprint: 2 }, B: { sp: 5, owner: 'ben', sprint: 3 }, C: { sp: 8, owner: 'ana', sprint: 5 }, D: { sp: 2, st: 'Done', owner: 'ben', sprint: 1 }, P: { sp: 1, owner: 'ana', sprint: 1 } },
+    [['B', 'A', 'sp_needs'], ['C', 'B', 'sp_needs'], ['D', 'A', 'tracker_blocks'], ['A', 'P', 'sp_needs']]);
+  const r = planImpact(db, 'A');
+  assert.equal(r.found, true);
+  assert.deepEqual(r.nodes.filter((n) => n.side === 'downstream').map((n) => [n.id, n.depth, n.via]), [['B', 1, 'sp_needs'], ['D', 1, 'tracker_blocks'], ['C', 2, 'sp_needs']]);
+  assert.deepEqual(r.totals.downstream, { tasks: 3, open: 2, points: 13, sprints: [3, 5], owners: ['ana', 'ben'] });
+  assert.deepEqual(r.totals.upstream, { tasks: 1, open: 1, points: 1, sprints: [1, 1], owners: ['ana'] });
+  assert.deepEqual(planImpact(db, 'A', { side: 'down', depth: 1 }).totals.downstream.tasks, 2);
+  assert.equal(planImpact(db, 'A', { side: 'down', depth: 1 }).truncated, true, 'C lies beyond the one hop');
+  assert.equal(planImpact(db, 'nothing').found, false);
+  assert.deepEqual(planImpact(db, 'A', { closed: new Set(['Done', '']) }).totals.downstream.open, 0, 'the closed statuses come from the plan config');
 });
 
 test('the benchmark gate, counted not timed: the queries a span issues stay within a fixed number per node, so its cost grows with what it returns', () => {

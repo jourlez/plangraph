@@ -5,7 +5,7 @@
 // read as stronger than its weakest hop. A link that cannot tell tasks apart is `inferred`, never stronger: a tracker issue claimed by several plan tasks
 // (split tasks share one issue) does not say which task a commit belongs to. Nothing is written and nothing is stored; only `trace --plan` calls this.
 import { bestIssue } from '../link-suggest.ts';
-import { DEFAULTS, HARD, QueryError, checkTypes, clamp, edgesAt, nodeInfo, tableOf, weakest } from './query-core.ts';
+import { COMMIT_ID, DEFAULTS, HARD, QueryError, checkTypes, clamp, edgesAt, nodeInfo, tableOf, weakest } from './query-core.ts';
 import type { Confidence, Db, EdgeInfo, NodeInfo } from './query-core.ts';
 
 /** Plan relations followed by default: the work itself. The hubs (a sprint, a person, an epic hold hundreds of tasks) join unrelated work, so they are left out unless asked for. */
@@ -17,6 +17,8 @@ export interface SpanOptions {
   depth?: number;
   /** Plan relations to follow (default SPAN_RELS). */
   rels?: readonly string[];
+  /** Add the files as nodes: a plan task lists them, a commit changed them. A file listed by several plan tasks cannot tell them apart, so that link is `inferred` (measured: a shared file is the main reason path evidence is weak). */
+  files?: boolean;
   /** Only these history edge types (the registry's list); default all. */
   types?: readonly string[];
   /** Also follow the owner link (`assigned_to`): who owns the tasks on a path. */
@@ -61,6 +63,7 @@ export function span(db: Db, id: string, opts: SpanOptions = {}): Span {
     return n;
   };
   const labelOf = (nid: string): NodeInfo => {
+    if (opts.files && nid.startsWith('file:')) return { id: nid, kind: 'file', label: nid.slice(5), state: `listed by ${ownersOf(nid.slice(5)).length} plan task(s)`, gone: null };
     const h = nodeInfo(db, nid, cache);
     if (h.kind !== null) return h;
     const t = db.get('SELECT summary, impl_status FROM ticket WHERE "key" = ?', nid) as { summary?: unknown; impl_status?: unknown } | undefined;
@@ -78,6 +81,40 @@ export function span(db: Db, id: string, opts: SpanOptions = {}): Span {
     const hit = m === null ? undefined : issues.find((x) => x.key === m.key);
     if (m === null || hit === undefined) return null;
     return { edge: { id: `s:suggested_tracker|${nid}|${hit.id}`, tier: 'plan', type: 'suggested_tracker', from: nid, to: hit.id, confidence: 'inferred', basis: `title similarity ${m.score}: a suggestion, not a link`, gone: null }, other: hit.id, followed: 'out' };
+  };
+  let owners: Map<string, string[]> | null = null; // file -> the plan tasks that list it, read once and only when files are asked for
+  const ownersOf = (path: string): string[] => {
+    if (owners === null) {
+      owners = new Map();
+      for (const r of db.all('SELECT "key", files FROM ref ORDER BY "key"') as Array<{ key: string; files: unknown }>) {
+        let f: unknown; try { f = typeof r.files === 'string' ? JSON.parse(r.files) : null; } catch { f = null; }
+        if (f !== null && typeof f === 'object' && !Array.isArray(f)) for (const p of Object.keys(f as Record<string, unknown>)) (owners.get(p) ?? owners.set(p, []).get(p) as string[]).push(r.key);
+      }
+    }
+    return owners.get(path) ?? [];
+  };
+  const fileCands = (at: string, limit: number): Cand[] => {
+    if (!opts.files) return [];
+    const out: Cand[] = [], fileId = (p: string): string => `file:${p}`;
+    const lists = (task: string, p: string, followed: 'out' | 'in'): Cand => {
+      const n = ownersOf(p).length, shared = n > 1;
+      return { edge: { id: `f:lists|${task}|${fileId(p)}`, tier: 'plan', type: 'lists', from: task, to: fileId(p), confidence: shared ? 'inferred' : 'declared', basis: shared ? `file listed by ${n} plan tasks: it cannot tell them apart` : 'file listed by this one plan task', gone: null }, other: followed === 'out' ? fileId(p) : task, followed };
+    };
+    const changed = (commit: string, p: string, followed: 'out' | 'in'): Cand => ({ edge: { id: `f:changed|${commit}|${fileId(p)}`, tier: 'history', type: 'changed', from: commit, to: fileId(p), confidence: 'deterministic', basis: "path in the commit's changed files", gone: null }, other: followed === 'out' ? fileId(p) : commit, followed });
+    if (at.startsWith('file:')) {
+      const p = at.slice(5);
+      for (const t of ownersOf(p).slice(0, limit)) out.push(lists(t, p, 'in'));
+      for (const r of db.all(`SELECT id FROM ${tableOf('commit_ref')} c WHERE EXISTS (SELECT 1 FROM json_each(c.json,'$.paths') j WHERE j.value = ?) ORDER BY date DESC, id LIMIT ?`, p, limit) as Array<{ id: string }>) out.push(changed(r.id, p, 'in'));
+    } else if (COMMIT_ID.test(at)) {
+      const r = db.get(`SELECT json_extract(json,'$.paths') AS p FROM ${tableOf('commit_ref')} WHERE id = ?`, at) as { p?: unknown } | undefined;
+      let list: unknown; try { list = typeof r?.p === 'string' ? JSON.parse(r.p) : null; } catch { list = null; }
+      if (Array.isArray(list)) for (const p of [...new Set(list.filter((x): x is string => typeof x === 'string'))].sort().slice(0, limit)) out.push(changed(at, p, 'out'));
+    } else if (at.startsWith('sp:') && at.includes('/')) {
+      const r = db.get('SELECT files FROM ref WHERE "key" = ?', at) as { files?: unknown } | undefined;
+      let f: unknown; try { f = typeof r?.files === 'string' ? JSON.parse(r.files) : null; } catch { f = null; }
+      if (f !== null && typeof f === 'object' && !Array.isArray(f)) for (const p of Object.keys(f as Record<string, unknown>).sort().slice(0, limit)) out.push(lists(at, p, 'out'));
+    }
+    return out;
   };
   const nodes = new Map<string, SpanNode>(), edges = new Map<string, SpanEdge>(), fanoutClipped = new Set<string>();
   let nodesClipped = false, depthLimited = false;
@@ -99,6 +136,7 @@ export function span(db: Db, id: string, opts: SpanOptions = {}): Span {
         out.push({ edge: { id: `p:${l.rel}|${l.src}|${l.dst}`, tier: 'plan', type: l.rel, from: l.src, to: l.dst, confidence, basis, gone: null }, other: end === 'src' ? l.dst : l.src, followed: end === 'src' ? 'out' : 'in' });
       }
     }
+    out.push(...fileCands(at, limit));
     const sug = suggestion(at);
     if (sug !== null) out.push(sug);
     return out.sort((a, b) => (a.edge.id < b.edge.id ? -1 : 1));
@@ -132,4 +170,52 @@ export function span(db: Db, id: string, opts: SpanOptions = {}): Span {
   for (const n of nodes.values()) if (n.id !== id) byPath[n.path] = (byPath[n.path] ?? 0) + 1;
   const nodeList = [...nodes.values()].sort((a, b) => a.depth - b.depth || byId(a, b));
   return { root: id, found: start.kind !== null || edgeList.length > 0 || planType.has(id), nodes: nodeList, edges: edgeList, byPath, truncated: nodesClipped || fanoutClipped.size > 0 || depthLimited, nodesClipped, fanoutClipped: [...fanoutClipped].sort().slice(0, 20), depthLimited };
+}
+
+// ---------- impact across the plan ----------
+export interface PlanImpactNode { id: string; side: 'downstream' | 'upstream'; depth: number; via: string; summary: string | null; sp: number | null; owner: string | null; sprint: number | null; status: string; open: boolean }
+export interface PlanImpact {
+  root: string; found: boolean; nodes: PlanImpactNode[]; truncated: boolean;
+  /** per side: tasks reached, how many are still open, their points and the sprints they sit in (null when none is placed) */
+  totals: Record<'downstream' | 'upstream', { tasks: number; open: number; points: number; sprints: [number, number] | null; owners: string[] }>;
+}
+/** What a plan task holds up (downstream: the tasks that need it, directly or through others) and what it waits for (upstream), over the plan's `needs` links, with the points, owners and sprints
+ *  of each task and the totals per side. Read-only; the only question it answers is "if this slips, what slips with it". */
+export function planImpact(db: Db, id: string, opts: { depth?: number; side?: 'up' | 'down' | 'both'; maxNodes?: number; closed?: ReadonlySet<string> } = {}): PlanImpact {
+  const depthMax = clamp(opts.depth, DEFAULTS.depth, HARD.depth, 'depth'), maxNodes = Math.max(1, clamp(opts.maxNodes, DEFAULTS.nodes, HARD.nodes, 'maxNodes')), closed = opts.closed ?? new Set(['Done']);
+  const info = (k: string): { summary: string | null; sp: number | null; owner: string | null; sprint: number | null; status: string; open: boolean } => {
+    const r = db.get(`SELECT t.summary AS summary, t.sp AS sp, COALESCE(t.jira_status, '') AS st, COALESCE(t.impl_status, '') AS im, s.owner AS owner, s.sprint AS sprint FROM ticket t LEFT JOIN schedule s ON s."key" = t."key" AND s.version = 'current' WHERE t."key" = ?`, k) as { summary?: unknown; sp?: unknown; st?: unknown; im?: unknown; owner?: unknown; sprint?: unknown } | undefined;
+    const st = typeof r?.st === 'string' ? r.st : '', done = closed.has(st) || r?.im === 'done';
+    return { summary: typeof r?.summary === 'string' ? r.summary : null, sp: typeof r?.sp === 'number' ? r.sp : null, owner: typeof r?.owner === 'string' ? r.owner : null, sprint: typeof r?.sprint === 'number' ? r.sprint : null, status: st || (typeof r?.im === 'string' ? r.im : ''), open: r !== undefined && !done };
+  };
+  const exists = db.get('SELECT 1 AS x FROM ticket WHERE "key" = ?', id) !== undefined;
+  const nodes: PlanImpactNode[] = [];
+  let truncated = false;
+  for (const side of opts.side === 'up' ? (['upstream'] as const) : opts.side === 'down' ? (['downstream'] as const) : (['downstream', 'upstream'] as const)) {
+    const seen = new Set<string>([id]);
+    let frontier = [id];
+    for (let d = 1; d <= depthMax && frontier.length > 0; d++) {
+      const next: string[] = [];
+      for (const at of frontier) {
+        const rows = (side === 'downstream'
+          ? db.all("SELECT src AS other, kind FROM g_links WHERE rel = 'needs' AND dst = ? ORDER BY src", at)
+          : db.all("SELECT dst AS other, kind FROM g_links WHERE rel = 'needs' AND src = ? ORDER BY dst", at)) as Array<{ other: string; kind: string | null }>;
+        for (const r of rows) {
+          if (seen.has(r.other)) continue;
+          if (nodes.length >= maxNodes) { truncated = true; continue; }
+          seen.add(r.other); next.push(r.other);
+          nodes.push({ id: r.other, side, depth: d, via: r.kind ?? 'needs', ...info(r.other) });
+        }
+      }
+      frontier = next.sort();
+    }
+    if (frontier.length > 0 && depthMax >= 1) { // is there more beyond the last hop?
+      for (const at of frontier) if ((side === 'downstream' ? db.get("SELECT 1 AS x FROM g_links WHERE rel = 'needs' AND dst = ? LIMIT 1", at) : db.get("SELECT 1 AS x FROM g_links WHERE rel = 'needs' AND src = ? LIMIT 1", at)) !== undefined) { truncated = true; break; }
+    }
+  }
+  const total = (side: 'downstream' | 'upstream') => {
+    const own = nodes.filter((n) => n.side === side), open = own.filter((n) => n.open), sprints = open.map((n) => n.sprint).filter((x): x is number => x !== null);
+    return { tasks: own.length, open: open.length, points: open.reduce((a, n) => a + (n.sp ?? 0), 0), sprints: sprints.length ? ([Math.min(...sprints), Math.max(...sprints)] as [number, number]) : null, owners: [...new Set(open.map((n) => n.owner).filter((x): x is string => x !== null))].sort() };
+  };
+  return { root: id, found: exists, nodes: nodes.sort((a, b) => (a.side === b.side ? 0 : a.side === 'downstream' ? -1 : 1) || a.depth - b.depth || (a.id < b.id ? -1 : 1)), truncated, totals: { downstream: total('downstream'), upstream: total('upstream') } };
 }

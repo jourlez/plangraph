@@ -59,3 +59,23 @@ test('check --done lists a verified task whose listed file changed in a later co
   assert.match(out, /sp:w\/2 changed src\/b\.ts/);
   assert.ok(!/sp:w\/1 changed/.test(out), out);
 });
+
+test('check --done counts a task verified by reading apart, and --unfound never reopens it', async () => {
+  const w = await makeWorld({
+    tickets: [
+      { key: 'sp:w/1', sp: 3, jira_status: 'Done', files: ['src/a.ts'], tracker: { xid: 'PRJ-1', status: 'Done' } },
+      { key: 'sp:w/2', sp: 3, jira_status: 'Done', files: ['src/b.ts'], tracker: { xid: 'PRJ-2', status: 'Done' } },
+      { key: 'sp:w/3', sp: 2, jira_status: 'Done', tracker: { xid: 'PRJ-3', status: 'Done' } },
+    ],
+    commits: [{ subject: 'PRJ-1 add a', files: ['src/a.ts'] }],
+  });
+  const before = (await w.run(['check', '--done'])).out.join('\n');
+  assert.match(before, /done: 3 Done task\(s\) checked: 1 built, 0 partial, 1 not_found, 1 unchecked \(no file list\)\n?/);
+  assert.ok(!/verified by reading,|, \d+ verified by reading/.test(before.split('\n')[0] as string), 'no verified part in the line while nothing is verified');
+  assert.equal((await w.run(['record', 'verify', 'sp:w/2', 'sp:w/3', '--evidence', 'read the code: merged on main'])).code, 0);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  const after = await w.run(['check', '--done']);
+  assert.match(after.out[0] as string, /1 built, 0 partial, 0 not_found, 0 unchecked \(no file list\), 2 verified by reading/);
+  const reopen = await w.run(['record', 'reopen', '--unfound']);
+  assert.match(reopen.out.join('\n'), /nothing to reopen/, 'a task whose code a person read is not reopened for a file search');
+});

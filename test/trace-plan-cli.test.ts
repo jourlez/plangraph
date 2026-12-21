@@ -36,3 +36,20 @@ test('trace --plan: --owners adds the owner, --rel narrows, and the history-only
   assert.equal((await w.run(['trace', 'sp:w/2', '--plan', '--rel', 'nonsense'])).code, 2);
   assert.equal((await w.run(['trace', 'sp:nothing/9', '--plan'])).code, 1);
 });
+
+test('trace --files goes with --plan, and impact --plan answers for a plan task or its tracker key', async () => {
+  const w = await W();
+  assert.equal((await w.run(['trace', 'sp:w/2', '--files'])).code, 2);
+  assert.equal((await w.run(['trace', 'sp:w/2', '--plan', '--files', '--depth', '1'])).code, 0);
+  const r = await w.run(['impact', 'sp:w/2', '--plan']);
+  assert.equal(r.code, 0, r.err.join('\n'));
+  assert.match(r.out.join('\n'), /^sp:w\/2: holds up 0 tasks: 0 open, 0 points; waits for 0 tasks: 0 open, 0 points$/m);
+  const viaKey = (await w.run(['impact', 'PRJ-2', '--plan'])).out.join('\n');
+  assert.match(viaKey, /resolved PRJ-2 -> sp:w\/2/);
+  assert.equal((await w.run(['impact', 'sp:nothing/9', '--plan'])).code, 1);
+  assert.equal((await w.run(['impact', '--plan'])).code, 2);
+  assert.equal((await w.run(['impact', 'sp:w/2', '--plan', '--file', 'a.ts'])).code, 2);
+  assert.equal((await w.run(['impact', 'sp:w/2', '--plan', '--side', 'sideways'])).code, 2);
+  const j = JSON.parse((await w.run(['impact', 'sp:w/2', '--plan', '--json'])).out.join('\n'));
+  assert.deepEqual(Object.keys(j.data.totals), ['downstream', 'upstream']);
+});

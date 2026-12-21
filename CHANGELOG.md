@@ -9,6 +9,9 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `forecast` is about 35 percent faster (the per-sprint usage of the simulation is kept in plain arrays instead of maps); its output is unchanged, for every seed.
 
 ### Added
+- `trace ID --plan --files` adds files as nodes (a plan task lists them, a commit changed them). A file listed by several plan tasks is an `inferred` link, a file only one task lists is `declared`.
+- `impact ID --plan [--side up|down|both] [--depth N]` answers "if this task slips, what slips with it": the tasks that need it and the tasks it needs over the plan's `needs` links, with points, owners, sprints and totals; a tracker key resolves to its plan task.
+- `check --done` counts the tasks a person or an audit read (`record verify`) apart, as `verified by reading`, and `record reopen --unfound` never reopens one of them for a file search.
 - `scripts/bench-commands.ts` (`npm run bench:commands`): the warm median, fastest and slowest time of `status`, `check`, `forecast` and a `trace --plan` on a graph directory, to repeat a speed claim or see a slowdown.
 
 ## [3.10.0] - 2026-12-20
