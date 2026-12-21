@@ -31,8 +31,8 @@ export function sprintWindowsOf(ctx: Ctx): SprintWindow[] {
   return w;
 }
 export function sprintNo(ctx: Ctx): (fields: Record<string, unknown>) => number | null {
-  const windows = sprintWindowsOf(ctx);
-  return (f) => sprintNumberOf(f, windows);
+  // the windows (and so the index) are read only when an observation carries the days of its sprint; a name alone needs neither
+  return (f) => (typeof f.sprint_start === 'string' && typeof f.sprint_end === 'string' ? sprintNumberOf(f, sprintWindowsOf(ctx)) : sprintNumberOf(f, []));
 }
 
 /** The newest observation (by `seen`; the later file row on a tie) of each `sys\0xid` in the cache files. */
