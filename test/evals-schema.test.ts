@@ -267,15 +267,7 @@ test('graders finish quickly on 2 MiB hostile messages and tool inputs', () => {
 });
 
 // ------------------------------------------------------------------ truth agrees with the real CLI, and a corrupted derivation is caught
-test('generated truth matches the real plangraph CLI on workspaces built by each case\'s own scaffold.sh', () => {
-  const dest = fs.mkdtempSync(path.join(tmp, 'suite-'));
-  const fx = Object.fromEntries(['S', 'M', 'L'].map((z) => [z, path.join(root, 'evals', 'fixtures', z)]));
-  const plugin = writeSuite(path.join(dest, 'plugin'), { srcRoot: root, cases, fixtures: fx, runs: 1 });
-  const r = checkTruth(cases, { evalDir: path.join(plugin, 'evals'), tmp: dest });
-  assert.deepEqual(r.mismatches, []);
-  assert.ok(r.checked.length >= 40, `only ${r.checked.length} cases cross-checked`);
-  assert.equal(fs.readFileSync(path.join(plugin, 'evals', 'fixtures', 'M', 'tickets.jsonl'), 'utf8'), fixtureText('M', 'tickets.jsonl'), 'overlays never touch the shared fixture');
-});
+// the truth cross-check of every case against the real CLI runs in test/evals-truth-1..4.test.ts (parallel files; see test/helpers/evals-truth-chunk.ts)
 
 test('mutation proof: a corrupted derivation in the generator is caught by the CLI cross-check', () => {
   const w = buildWorld('M');
