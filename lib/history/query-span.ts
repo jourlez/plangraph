@@ -173,7 +173,7 @@ export function span(db: Db, id: string, opts: SpanOptions = {}): Span {
 }
 
 // ---------- impact across the plan ----------
-export interface PlanImpactNode { id: string; side: 'downstream' | 'upstream'; depth: number; via: string; summary: string | null; sp: number | null; owner: string | null; sprint: number | null; status: string; open: boolean }
+interface PlanImpactNode { id: string; side: 'downstream' | 'upstream'; depth: number; via: string; summary: string | null; sp: number | null; owner: string | null; sprint: number | null; status: string; open: boolean }
 export interface PlanImpact {
   root: string; found: boolean; nodes: PlanImpactNode[]; truncated: boolean;
   /** per side: tasks reached, how many are still open, their points and the sprints they sit in (null when none is placed) */

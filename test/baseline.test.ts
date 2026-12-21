@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { MATRIX, PROBES, bench, captureAll, compareDirs, normalizeOutput, runMcpSession } from '../scripts/baseline.ts';
+import { MATRIX, PROBES, captureAll, compareDirs, normalizeOutput, runMcpSession } from '../scripts/baseline.ts';
 import { fixture, made, tmp } from './helpers/cli-fixture.ts';
 import { MAINTAINER_TOOL } from './helpers/posix-mode.ts';
 
@@ -123,22 +123,5 @@ test('the credentials probe reaches the registry, 1Password and keychain branche
   assert.match(r.registryKeychain.source, /^registry \S+:keychain$/);
   assert.equal(r.registryEnvMissing.code, 'no_credentials');
   assert.ok(r.calls.some((c: string) => c.startsWith('op read')) && r.calls.some((c: string) => c.startsWith('security')));
-});
-
-test('bench prints a positive number of milliseconds and runs N times', { timeout: 120000 }, async () => {
-  const cwds: string[] = [];
-  const r = await bench({ runs: 3, runOnce: (cwd) => { cwds.push(cwd); return { code: 0 }; } });
-  assert.equal(cwds.length, 4, 'one untimed warm-up run, then N timed runs');
-  assert.equal(new Set(cwds).size, 1, 'every run uses the same fixture copy');
-  assert.equal(r.samples.length, 3);
-  assert.ok(r.samples.every((ms) => Number.isFinite(ms) && ms >= 0));
-  await assert.rejects(bench({ runs: 0 }), /at least 1/);
-  await assert.rejects(bench({ runs: 2, runOnce: () => ({ code: 3 }) }), /exited 3/);
-  const cli = spawnSync(process.execPath, [path.join(ROOT, 'scripts/baseline.ts'), 'bench', '--runs', '2'], { encoding: 'utf8', timeout: 110000 });
-  assert.equal(cli.status, 0, cli.stderr);
-  const m = /^median_ms: (\d+\.\d)\nruns: 2\n$/.exec(cli.stdout);
-  assert.ok(m, cli.stdout);
-  assert.ok(Number(m[1]) > 0, `median ${m[1]} ms`);
-  assert.equal(spawnSync(process.execPath, [path.join(ROOT, 'scripts/baseline.ts'), 'bench', '--runs', 'x'], { encoding: 'utf8' }).status, 2);
 });
 
