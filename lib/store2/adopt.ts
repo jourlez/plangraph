@@ -15,7 +15,7 @@ export function adoptOldLayout(dir: string, { now }: { now?: () => Date } = {}):
   const found = KINDS.filter((k) => k !== 'meta' && fs.existsSync(path.join(dir, kindFile(k))));
   const rows = new Map(found.map((k) => [k, readRecords(dir, kindFile(k), { defaults: false }) as Row[]]));
   const tickets = rows.get('ticket'); // format 6 stores no status: an old row that was Done keeps its closure as the done marker
-  if (tickets) rows.set('ticket', tickets.map((t) => (t.jira_status === 'Done' && t.impl_status === undefined ? { ...t, impl_status: 'done' } : t)));
+  if (tickets) rows.set('ticket', tickets.map((t) => (t.jira_status === 'Done' && t.impl_status !== 'done' ? { ...t, impl_status: 'done' } : t)));
   writeFormat(dir, { format_version: FORMAT_VERSION, min_reader: FORMAT_VERSION, storage: 'entity' });
   const nodes = found.filter((k) => !['schedule', 'evidence', 'finding', 'learning'].includes(k)); // kinds that live in node files: one pass over them
   entity.writeKinds(nodes.map((k) => [k, rows.get(k) as Row[]] as const));

@@ -279,7 +279,7 @@ function v1Repo(): string {
   const d = tmp('graphv1-'); execFileSync('git', ['init', '-q'], { cwd: d });
   assert.equal(runIn(d, ['setup', 'init']).status, 0);
   const p = genPlan({ n: 12, people: 3, seed: 5, cap: 9 }), b = path.join(d, '.plangraph');
-  writePlanFile(b, 'tickets.jsonl', jl(p.tickets)); writePlanFile(b, 'edges.jsonl', jl(p.edges)); writePlanFile(b, 'schedule.jsonl', jl(p.schedule));
+  writePlanFile(b, 'tickets.jsonl', jl(p.tickets.map(({ jira_status: _derived, ...t }) => t))); writePlanFile(b, 'edges.jsonl', jl(p.edges)); writePlanFile(b, 'schedule.jsonl', jl(p.schedule)); // format 6: no stored status and no fixture tracker link, since this test pins the card digest over the graph files
   fs.writeFileSync(path.join(b, 'config.json'), JSON.stringify(p.config));
   return d;
 }

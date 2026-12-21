@@ -41,12 +41,12 @@ export function writePlanFile(dir: string, name: string, text: string): void {
   if (kind === 'ticket') trackStatuses(dir, rows);
 }
 /** Format 6 stores no status: a fixture row written as Done keeps its closure as the done marker (impl_status done); any other stored status has no home and is dropped by the store. */
-export const doneMarkers = (rows: Row[]): Row[] => rows.map((t) => (t.jira_status === 'Done' && t.impl_status === undefined ? { ...t, impl_status: 'done' } : t));
+export const doneMarkers = (rows: Row[]): Row[] => rows.map((t) => (t.jira_status === 'Done' && t.impl_status !== 'done' ? { ...t, impl_status: 'done' } : t));
 
 /** Format 6 stores no status, and a fixture still says `jira_status: 'In Progress'` (or Closed, ...) to mean "the tracker calls it that": each such row gets a tracker issue (an xref row and an
- *  observation in cache/jira.jsonl) carrying that status, so the index derives the same word the old fixture stored. Done is the done marker (doneMarkers). A ticket may have other Jira links: the fixture's own is one more, and the first with a status wins. */
-export function trackStatuses(dir: string, rows: readonly Row[]): void {
-  const want = rows.filter((t) => typeof t.jira_status === 'string' && t.jira_status !== '' && t.jira_status !== 'Done' && typeof t.key === 'string');
+ *  observation in cache/jira.jsonl) carrying that status, so the index derives the same word the old fixture stored. Done is the done marker (doneMarkers); `done: true` links a tracker issue that says Done instead (a task the tracker closed). A ticket may have other Jira links: the fixture's own is one more, and the first with a status wins. */
+export function trackStatuses(dir: string, rows: readonly Row[], { done = false }: { done?: boolean } = {}): void {
+  const want = rows.filter((t) => typeof t.jira_status === 'string' && t.jira_status !== '' && (done || t.jira_status !== 'Done') && typeof t.key === 'string');
   if (!want.length) return;
   const store = readStoreAt(dir), xrefs = store.readKind('xref', { defaults: false }) as Row[], file = path.join(dir, 'cache', 'jira.jsonl');
   const linked = new Set(xrefs.filter((x) => x.type === 'ticket' && x.sys === 'jira').map((x) => `${String(x.id)}\0${String(x.xid)}`));
@@ -58,7 +58,7 @@ export function trackStatuses(dir: string, rows: readonly Row[]): void {
     add.push({ type: 'ticket', id: t.key, sys: 'jira', xid });
     if (taken.has(xid)) continue; // the observation is already in the cache (the link was rewritten by a later fixture write): only the link is restored
     taken.add(xid);
-    obs.push(JSON.stringify({ sys: 'jira', xid, type: 'ticket', seen: '2026-11-01', fields: { status: t.jira_status, summary: String(t.key) }, links: [], fp: '0123456789abcdef' }));
+    obs.push(JSON.stringify({ sys: 'jira:fx', xid, type: 'ticket', seen: '2026-11-01', fields: { status: t.jira_status, summary: String(t.key) }, links: [], fp: '0123456789abcdef' }));
   }
   if (!add.length) return;
   store.writeKind('xref', [...xrefs, ...add]);
