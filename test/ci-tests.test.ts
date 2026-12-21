@@ -29,9 +29,11 @@ test('coverage, no-coverage and timing groups partition every test file', () => 
 test('the no-coverage group is exactly the measured list, and every entry exists', () => {
   // measured 2026-11-23: the coverage group alone gives lines 99.68, branches 96.04, functions 98.61, the same as the whole suite
   // (99.68 / 96.01 / 98.61): these files reach no lib/ or src/ line, branch or function that the coverage group does not
+  // (evals-truth-1..4 hold the truth cross-check that was a test of evals-schema.test.ts, a file already outside the coverage group: the same code, split in four)
   assert.deepEqual([...NO_COVERAGE].sort(), [
     'test/evals-bashwrite.test.ts', 'test/evals-native.test.ts', 'test/evals-real.test.ts', 'test/evals-report.test.ts',
-    'test/evals-runp.test.ts', 'test/evals-schema.test.ts', 'test/icon.test.ts', 'test/solver.test.ts',
+    'test/evals-runp.test.ts', 'test/evals-schema.test.ts', 'test/evals-truth-1.test.ts', 'test/evals-truth-2.test.ts', 'test/evals-truth-3.test.ts', 'test/evals-truth-4.test.ts',
+    'test/icon.test.ts', 'test/solver.test.ts',
   ]);
   for (const f of NO_COVERAGE) assert.ok(all.includes(f), `stale entry: ${f}`);
 });
