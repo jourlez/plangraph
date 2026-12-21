@@ -48,7 +48,7 @@ function trackerCfg(ctx: Ctx): TrackerCfg {
   const fields = (t.fields !== null && typeof t.fields === 'object' ? t.fields : {}) as Rec;
   const field = (v: unknown, fallback: unknown, name: string): string | undefined => { const x = str(v) || str(fallback); if (x === '') return undefined; if (!CUSTOM.test(x)) throw usage(`config tracker.fields.${name} must be a custom field id such as customfield_10020`); return x; };
   const cf = t.create_fields === undefined ? {} : t.create_fields;
-  if (cf === null || typeof cf !== 'object' || Array.isArray(cf) || Object.keys(cf).some((k) => !CUSTOM.test(k)) || JSON.stringify(cf).length > 2000) throw usage('config tracker.create_fields must be an object of custom field ids (customfield_10045) to the value to send, such as {"customfield_10045": {"value": "NUG - Nugora Muni"}}');
+  if (cf === null || typeof cf !== 'object' || Array.isArray(cf) || Object.keys(cf).some((k) => !CUSTOM.test(k)) || JSON.stringify(cf).length > 2000) throw usage('config tracker.create_fields must be an object of custom field ids (customfield_10045) to the value to send, such as {"customfield_10045": {"value": "ACME - Acme Scope"}}');
   const project = str(t.project);
   if (project !== '' && !/^[A-Z][A-Z0-9_]{0,23}$/.test(project)) throw usage('config tracker.project must be a project key such as ABC');
   return { push, project, issueType: str(t.issue_type) || 'Task', epicType: str(t.epic_type) || 'Epic', epicPrefix: typeof t.epic_prefix === 'string' ? t.epic_prefix.slice(0, 40) : '', closeTo: str(t.close_to) || 'Done', reopenTo: str(t.reopen_to) || 'To Do',

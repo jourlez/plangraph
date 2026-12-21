@@ -267,13 +267,13 @@ test('the writer refuses while the plan breaks a rule of its conformance section
 });
 
 test('create_fields in tracker config are sent on every create and on no update; a bad one is refused', async () => {
-  const r = repoWith({ users: USERS, tasks: tasks(1), tracker: { create_fields: { customfield_10045: { value: 'NUG - Nugora Muni' } } } }), fake = await fakeTracker();
+  const r = repoWith({ users: USERS, tasks: tasks(1), tracker: { create_fields: { customfield_10045: { value: 'ACME - Acme Scope' } } } }), fake = await fakeTracker();
   try {
     const id = idOf((await r.run([...SYNC, '--preview'], null)).out);
     assert.equal((await r.run([...SYNC, '--apply', '--preview-id', id], fake)).code, 0);
     const made = [...fake.issues.values()];
     assert.equal(made.length, 2);
-    assert.ok(made.every((i) => JSON.stringify(i.raw?.customfield_10045) === '{"value":"NUG - Nugora Muni"}'), 'every create carries the required field');
+    assert.ok(made.every((i) => JSON.stringify(i.raw?.customfield_10045) === '{"value":"ACME - Acme Scope"}'), 'every create carries the required field');
   } finally { await fake.close(); }
   for (const bad of [{ summary: 'x' }, ['a'], 'x', { customfield_10045: 1, 'not a field': 2 }]) {
     const w = repoWith({ users: USERS, tasks: tasks(1), tracker: { create_fields: bad } });

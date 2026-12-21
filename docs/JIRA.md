@@ -233,4 +233,4 @@ The paths use `~/` (each person's own home): inside Claude Code the trust direct
 
 ## Required fields on create
 
-A project can require a custom field when an issue is created (a required select, for example a scope). Name it in the config and it is sent on every create, never on an update: `"tracker": { "create_fields": { "customfield_10045": { "value": "NUG - Nugora Muni" } } }`. The key must be a custom field id; the value is sent as given (a select takes `{"value": ...}`). The writer checks the field against the project's create form before it sends anything and refuses a field the project does not offer.
+A project can require a custom field when an issue is created (a required select, for example a scope). Name it in the config and it is sent on every create, never on an update: `"tracker": { "create_fields": { "customfield_10045": { "value": "ACME - Acme Scope" } } }`. The key must be a custom field id; the value is sent as given (a select takes `{"value": ...}`). The writer checks the field against the project's create form before it sends anything and refuses a field the project does not offer.
