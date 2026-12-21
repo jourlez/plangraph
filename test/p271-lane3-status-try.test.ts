@@ -34,7 +34,7 @@ test('5a: status --ready --person leaves out the task the tracker closed and cou
     'xrefs.jsonl': [{ type: 'ticket', id: 'sp:p/1', sys: 'jira', xid: 'PRJ-487' }],
     'cache/jira.jsonl': [{ sys: 'jira:acme', xid: 'PRJ-487', type: 'ticket', links: [], fp: '0123456789abcdef', seen: '2026-11-22', fields: { status: 'Done' } }],
   });
-  assert.match(run(d, ['check', '--drift']).stdout, /DRIFT_DONE sp:p\/1 PRJ-487/);
+  assert.doesNotMatch(run(d, ['check', '--drift']).stdout, /DRIFT_DONE/, 'format 6: the plan stores no status of its own, so a task the tracker closed is not a drift'); // was DRIFT_DONE sp:p/1 PRJ-487 while the plan kept a stored status
   const r = run(d, ['status', '--ready', '--person', 'ana']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /^ready: sp:p\/2 sp:p\/3$/m, r.stdout);
