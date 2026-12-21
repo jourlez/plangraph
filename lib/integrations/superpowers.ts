@@ -176,9 +176,9 @@ const RX = {
   hrule: /^---\s*$/,
   bullet: /^(\s*)[-*]\s+(.+)$/, // group 1 is the indent: a nested bullet joins its open parent item (see the section branch of parsePlan)
   filesHdr: /^\*\*Files:\*\*\s*(.*)$/i,
-  fileItem: /^\s*[-*]\s+(Create|Modify|Test|Delete|Rename|Move):\s*`([^`]+)`/i,
+  fileItem: /^\s*[-*]\s+((?:Create|Modify|Test|Delete|Rename|Move)(?:\s*\/\s*(?:Create|Modify|Test|Delete|Rename|Move))*):\s*`([^`]+)`/i, // `Create:`, `Modify:` or a pair such as `Create / Modify:`
   fileGroup: /^\s*[-*]\s+(?:Create|Modify|Test|Delete|Rename|Move)\b[^:`]*:\s*$/i, // `- Create:` alone on its line: the paths follow as nested bullets
-  fileNested: /^\s+[-*]\s+(?:(?:Create|Modify|Test|Delete|Rename|Move):\s*)?`([^`]+)`/i,
+  fileNested: /^\s+[-*]\s+(?:(?:Create|Modify|Test|Delete|Rename|Move)(?:\s*\/\s*(?:Create|Modify|Test|Delete|Rename|Move))*:\s*)?`([^`]+)`/i,
   ifaceHdr: /^\*\*Interfaces:\*\*\s*(.*)$/i,
   extends: /^\s*(?:[-*]\s+)?\*\*Extends:\*\*\s*(.*)$/i,
   ifaceItem: /^\s*[-*]\s+(?:\*\*)?(Consumes|Produces)(?:\*\*)?:(?:\*\*)?\s*(.*)$/i,
