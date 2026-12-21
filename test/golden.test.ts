@@ -103,7 +103,7 @@ const CASES: Case[] = [
   // read commands, default and --json
   { name: 'ticket', args: ['ticket', 'T-5'] }, { name: 'ticket-json', args: J('ticket', 'T-5') },
   { name: 'ticket-verbose', args: ['ticket', 'T-5', '-v'] }, { name: 'ready-json-blocked', args: J('ticket', 'T-3') },
-  { name: 'explain', args: ['explain'] }, { name: 'explain-whatif', args: ['explain', 'try'] }, { name: 'explain-json', args: J('explain', 'ticket') },
+  { name: 'record-split-usage', args: ['record', 'split'] }, { name: 'record-retitle-usage', args: ['record', 'retitle'] }, { name: 'explain', args: ['explain'] }, { name: 'explain-whatif', args: ['explain', 'try'] }, { name: 'explain-json', args: J('explain', 'ticket') },
   { name: 'find-nohistory', args: ['find', 'T-5'] }, { name: 'find-noarg', args: ['find'] }, { name: 'trace-nohistory', args: ['trace', 'T-5'] }, { name: 'trace-noarg', args: ['trace'] }, { name: 'impact-nohistory', args: ['impact', 'T-5'] }, { name: 'impact-noarg', args: ['impact'] }, { name: 'impact-file-nohistory', args: ['impact', '--file', 'src/a.ts'] },
   { name: 'spec-ingest-noprofile', args: ['spec', 'ingest'] }, { name: 'spec-init-missing', args: ['spec', 'init', 'nope.md'] }, { name: 'spec-propose-empty', args: ['spec', 'propose'] }, { name: 'spec-gaps-empty', args: J('spec', 'gaps') }, { name: 'spec-accept-noarg', args: ['spec', 'accept'] },
   { name: 'spec-reject-unknown', args: ['spec', 'reject', 'R-nope', 'T-1'] }, { name: 'spec-waive-noreason', args: ['spec', 'waive', 'R-nope'] }, { name: 'spec-delivered-empty', args: J('spec', 'delivered') }, { name: 'spec-audit-noarg', args: ['spec', 'audit'] }, { name: 'spec-rejudge-nochanged', args: ['spec', 'rejudge'] }, { name: 'spec-label-noas', args: ['spec', 'label', 'R-nope'] },

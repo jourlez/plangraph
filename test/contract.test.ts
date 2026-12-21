@@ -162,10 +162,10 @@ test('errors: the table maps every code to its exit and a try command; a hint wi
 });
 
 // ---------- (d) explain ----------
-test('explain: every registered command within 400 estimated tokens; --json lists the same names; one command in detail', () => {
+test('explain: every registered command within 410 estimated tokens; --json lists the same names; one command in detail', () => {
   const r = run(R, ['explain']);
   assert.equal(r.status, 0, r.stderr);
-  assert.ok(estTokens(r.stdout) <= 400, `${estTokens(r.stdout)} tokens`);
+  assert.ok(estTokens(r.stdout) <= 410, `${estTokens(r.stdout)} tokens`);
   const words = new Set(r.stdout.split(/[\s,|:]+/));
   for (const n of NAMES) assert.ok(n.includes(' ') ? r.stdout.includes(n) : words.has(n), `explain lists ${n}`); // a multi-word key is listed as written
   assert.match(r.stdout, /^exit: 0 ok, 1 /m);

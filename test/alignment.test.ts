@@ -97,6 +97,7 @@ test('every registered command is used by a skill, a hook, a workflow or the CLI
     ['record drop', 'owner removes scope: a ticket or an epic'],
     ['record archive', 'owner archives or restores an extension node'],
     ['record delete', 'owner deletes an extension node'],
+    ['record split', 'owner splits plan tasks so that one plan task is one tracker issue'], ['record retitle', 'owner gives plan tasks new titles'],
     ['setup reset', 'owner wipes a graph'],
     ['ingest absorb', 'owner merges a child graph into the workspace graph'],
     ['ingest source', 'owner reads the configured sources (Jira, git, documents, Azure DevOps, Azure, Entra) into the workspace graph'],

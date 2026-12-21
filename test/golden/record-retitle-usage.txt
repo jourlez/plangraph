@@ -1,0 +1,6 @@
+$ plangraph record retitle
+exit: 2
+--- stdout
+--- stderr
+error: usage: plangraph record retitle --from FILE [--write]
+try: plangraph explain record retitle

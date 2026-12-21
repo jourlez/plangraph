@@ -48,10 +48,13 @@ export function coverage(input: CoverageInput, replaced: ReadonlyMap<string, str
   }
   // the chain: a requirement accepted for a project requirement reaches the tickets that satisfy that one; a change of either text makes it suspect
   const chain = new Map<string, { suspect: boolean }[]>(), via = new Map<string, string[]>();
+  // a decision made on an older id of an edited statement is judged again once the same target is accepted or rejected for the current id: the older one is then history, not a suspect link
+  const judgedAgain = new Set(input.decisions.filter((d) => d.kind === 'requirement' && (d.decision === 'accepted' || d.decision === 'rejected') && resolveSuccessor(d.req, replaced) === d.req).map((d) => `${d.req}\0${d.ticket}`));
   for (const d of input.decisions) {
     if (d.kind !== 'requirement' || d.decision !== 'accepted') continue;
     const id = resolveSuccessor(d.req, replaced), req = byId.get(id), t = input.targets?.get(d.ticket);
     if (req === undefined) continue;
+    if (id !== d.req && judgedAgain.has(`${id}\0${d.ticket}`)) continue;
     const suspect = id !== d.req || (d.fp !== undefined && d.fp !== req.fp) || t === undefined || (d.tfp !== undefined && d.tfp !== t.fp);
     chain.set(id, [...(chain.get(id) ?? []), { suspect }]);
     via.set(id, [...new Set([...(via.get(id) ?? []), d.ticket])].sort());
