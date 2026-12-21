@@ -284,3 +284,23 @@ test('maintain migrate on a current graph says nothing to migrate (exit 0); an o
   const bad = cli(d, ['maintain', 'migrate', '--to', '9']);
   assert.equal(bad.status, 2);
 });
+
+test('an untracked file the migration never touches does not block the git restore point; one it would rewrite does', async () => {
+  const g = gitGraph(), root = path.dirname(g);
+  put(g, 'history/work_item/x/0.jsonl', '{"id":"jira:X-1"}\n'); // a private folder kept out of git on purpose: not a file the migration changes
+  assert.match(git(root, 'status', '--porcelain'), /\?\? .*history\//);
+  const r = await migrateGraph(g, { steps: STEPS2, latest: 6, ...noIndex });
+  assert.equal(r.status, 'migrated');
+  assert.match(r.backup ?? '', /^git commit /);
+  assert.equal(get(g, 'history/work_item/x/0.jsonl'), '{"id":"jira:X-1"}\n', 'the untracked file is left alone');
+  const h = gitGraph(), hroot = path.dirname(h);
+  git(hroot, 'rm', '-q', '--cached', '.plangraph/nodes/ticket/ab/t~abc.pg'); git(hroot, 'commit', '-q', '-m', 'untrack the node'); // the migration would rewrite a file the restore point does not hold
+  const before = tree(h);
+  await rejects(migrateGraph(h, { steps: STEPS2, latest: 6, ...noIndex }), 'NEEDS_BACKUP', /uncommitted changes.*--backup DIR.*nothing was written/);
+  assert.deepEqual(tree(h), before, 'nothing was written');
+  // a step that reads every file (prepare) copies them all for a --backup DIR, but a git restore point only has to hold the files it changes
+  const k = gitGraph(); put(k, 'history/work_item/x/0.jsonl', '{"id":"jira:X-1"}\n');
+  const rk = await migrateGraph(k, { steps: [X], latest: 5, ...noIndex });
+  assert.equal(rk.status, 'migrated', 'the untracked file is read by the step but not changed by it');
+  assert.match(rk.backup ?? '', /^git commit /);
+});

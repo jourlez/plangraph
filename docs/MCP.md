@@ -240,7 +240,7 @@ Tokenizer: est tok = ceil(chars/4) x 1 (test/token-calibration.json, unverified)
 | - check | 256 | 64 |
 | - forecast | 266 | 67 |
 | tools/list reply line | 2659 | 665 |
-| initialize reply line | 610 | 153 |
+| initialize reply line | 609 | 153 |
 | approval tool definitions (JSON of the 5 tools, listed when PLANGRAPH_CONSENT_TOOLS=on) | 2556 | 639 |
 | - trust_site | 496 | 124 |
 | - connect_site | 663 | 166 |
@@ -250,12 +250,12 @@ Tokenizer: est tok = ceil(chars/4) x 1 (test/token-calibration.json, unverified)
 
 | # | call | cli bytes | mcp text bytes | same text | reply line bytes | wrapper bytes | cli est tok | reply est tok |
 |--:|---|--:|--:|:-:|--:|--:|--:|--:|
-| 1 | ticket {"key":"T-700"} | 1821 | 1821 | yes | 2023 | 202 | 455 | 505 |
-| 15 | ticket {"key":"T-1200"} | 1420 | 1420 | yes | 1606 | 186 | 354 | 401 |
-| 21 | ticket {"key":"T-20"} | 2057 | 2057 | yes | 2272 | 215 | 515 | 568 |
+| 1 | ticket {"key":"T-700"} | 1858 | 1858 | yes | 2060 | 202 | 464 | 514 |
+| 15 | ticket {"key":"T-1200"} | 1458 | 1458 | yes | 1644 | 186 | 364 | 410 |
+| 21 | ticket {"key":"T-20"} | 2069 | 2069 | yes | 2284 | 215 | 518 | 571 |
 | 22 | ticket {"key":"T-99999"} | 15 | 15 | yes | 152 | 137 | 4 | 38 |
-| try (no bench question) | try {"key":"T-700","sprint":3} | 485 | 485 | yes | 620 | 135 | 122 | 155 |
-| | total | 5798 | | | 6673 | 875 | | |
+| try (no bench question) | try {"key":"T-700","sprint":3} | 508 | 508 | yes | 643 | 135 | 127 | 161 |
+| | total | 5908 | | | 6783 | 875 | | |
 <!-- MCP-BENCH:END -->
 
 The `tools/list` reply stays under the 2,700-character bound (`test/mcp-tools.test.ts`, `test/bench-mcp.ts`).

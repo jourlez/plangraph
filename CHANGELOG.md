@@ -15,6 +15,8 @@ Data format 6: a task's status is no longer stored in the plan; it is read from 
 - `status` and `check` no longer parse every node file and every history shard on each run: `maintain build` keeps that scan in `cache/store-problems.json`, keyed on the size, times and inode of every file under `nodes/` and `history/`, and the commands reuse it only while all of them are unchanged (a file touched in the last 2 seconds before the cache was written is never trusted; the small batch files under `events/`, `runs/` and `schedules/` are always read live). On a 220 MB graph `status` went from 1.85 s to 1.07 s and `check` from 2.66 s to 1.81 s with byte-identical output.
 - `forecast` is about 35 percent faster (the per-sprint usage of the simulation is kept in plain arrays instead of maps); its output is unchanged, for every seed.
 
+- `plangraph maintain migrate` with a git restore point no longer refuses because of an untracked file the migration does not change (a private `history/` folder kept out of git on purpose). It still refuses when a tracked file has uncommitted changes, or when an untracked file is one the migration would rewrite, and `--backup DIR` is unchanged.
+
 ### Added
 - The 5 to 6 migration step (`status-contract`) and its checks: the same tickets, and the same derived status for every task, before and after.
 - `trace ID --plan --files` adds files as nodes (a plan task lists them, a commit changed them). A file listed by several plan tasks is an `inferred` link, a file only one task lists is `declared`.

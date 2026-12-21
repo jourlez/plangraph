@@ -95,7 +95,7 @@ function plan(dir: string, chain: MigrationStep[], maxBytes: number): Plan {
 }
 
 /** The backup that exists before the first write: a git commit when the graph is in a git repository and its files are all committed, else a copy to `backupDir`. */
-function backUp(dir: string, from: number, to: number, files: readonly string[], backupDir: string | undefined): string {
+function backUp(dir: string, from: number, to: number, files: readonly string[], changed: readonly string[], backupDir: string | undefined): string {
   if (backupDir !== undefined) {
     const dest = path.resolve(backupDir), here = path.resolve(dir);
     if (dest === here || dest.startsWith(here + path.sep)) throw new MigrateError('BACKUP_FAILED', '--backup DIR must be outside the graph directory');
@@ -108,8 +108,19 @@ function backUp(dir: string, from: number, to: number, files: readonly string[],
   const refuse = (why: string): never => { throw new MigrateError('NEEDS_BACKUP', `${why}: commit your graph, or pass --backup DIR to copy the files that change; nothing was written`); };
   let inside = false; try { inside = git('rev-parse', '--is-inside-work-tree').trim() === 'true'; } catch { /* not a repository */ }
   if (!inside) return refuse('the graph directory is not in a git repository');
-  let dirty = ''; try { dirty = git('status', '--porcelain', '--', '.', ':(exclude).txn'); } catch { return refuse('git could not read the state of the graph directory'); }
-  if (dirty.trim()) return refuse('the graph directory has uncommitted changes');
+  let dirty = '', prefix = ''; try { dirty = git('status', '--porcelain', '--', '.', ':(exclude).txn'); prefix = git('rev-parse', '--show-prefix').trim(); } catch { return refuse('git could not read the state of the graph directory'); }
+  // A restore point is the commit that holds every file the migration changes. A tracked file with a change blocks it (restoring would drop that change), and so does an untracked file the migration would
+  // rewrite (the commit does not hold it). An untracked file the migration never touches, such as a private history/ folder kept out of git on purpose, is not at risk and does not block.
+  const mine = new Set([...changed, FORMAT_FILE]); // `files` (everything a step may read) is for the copy backup only
+  const blocking = dirty.split('\n').filter((l) => {
+    if (!l.trim()) return false;
+    if (!l.startsWith('?? ')) return true;
+    const raw = l.slice(3);
+    if (raw.startsWith('"')) return true; // git quoted an unusual name: cannot be matched, so it blocks
+    const rel = raw.startsWith(prefix) ? raw.slice(prefix.length) : raw;
+    return rel.endsWith('/') ? [...mine].some((f) => f.startsWith(rel)) : mine.has(rel);
+  });
+  if (blocking.length) return refuse('the graph directory has uncommitted changes');
   let staged = ''; try { staged = git('diff', '--cached', '--name-only'); } catch { return refuse('git could not read the staging area'); }
   if (staged.trim()) return refuse('files are staged in the repository, and a restore point must not commit them');
   try {
@@ -143,7 +154,7 @@ export async function migrateGraph(dir: string, opts: MigrateOptions = {}): Prom
     if (now !== v) throw new MigrateError('NO_PATH', `the graph changed format while waiting for the lock (now ${now}); run the command again`);
     const p = plan(dir, chain, maxBytes);
     // the backup holds every file a step may read (all source files when one has `prepare`), not only the files that change
-    const backup = backUp(dir, v, target, p.chain.some((s) => s.prepare) ? p.files : [...p.writes.keys()], opts.backupDir);
+    const backup = backUp(dir, v, target, p.chain.some((s) => s.prepare) ? p.files : [...p.writes.keys()], [...p.writes.keys()], opts.backupDir);
     for (const [rel, text] of p.writes) tx.write(rel, text);
     const minReader = Math.max(info.min_reader, ...chain.map((s) => s.minReader ?? 0));
     tx.write(FORMAT_FILE, formatText({ ...info, format_version: target, min_reader: minReader }));
