@@ -4,6 +4,13 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [3.10.0] - 2026-12-20
+
+Closing a sprint no longer makes a plan infeasible because of Done work that waits on an open producer.
+
+### Added
+- Config `done_consumer_links: "ignore"` (default `strict`): a Done consumer that waits on an open producer no longer makes the solver INFEASIBLE once its slot is in a closed sprint. The links are left out of the model, `check` still warns with `DONE_OVER_OPEN`, and the meta counts them as `done_over_open_ignored`.
+
 ## [3.9.0] - 2026-12-20
 
 A plan task with no tracker link can show its best title match on a path, labelled as a suggestion.

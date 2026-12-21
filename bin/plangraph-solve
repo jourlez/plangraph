@@ -531,6 +531,14 @@ def prepare(a, tickets, edges_raw, sched, cfg):
     # The links that constrain: a constraint exists only where at least one side is free. A link whose producer is closed is satisfied (a
     # finished producer cannot be late), and a link between two frozen tickets is a fixed fact of history (lib/frozen.ts).
     pr.live = [(c, p) for c, p in pr.edges if p not in pr.closed and not (c in pr.frozen and p in pr.frozen)]
+    # A finished consumer that waits on an unfinished producer is data that disagrees with itself. By default it stays a constraint (the producer must sit
+    # no later than the consumer's slot, which no schedule can satisfy once that slot is in a closed sprint). config `done_consumer_links: "ignore"` drops those
+    # links from the model, so closing a sprint does not make the plan infeasible; `check` still warns (DONE_OVER_OPEN) and the count is kept in the meta.
+    dco = cfg.get('done_consumer_links', 'strict')
+    if dco not in ('strict', 'ignore'): raise invalid('done_consumer_links must be strict or ignore')
+    pr.done_over_open = sum(1 for c, p in pr.live if c in pr.closed)
+    if dco == 'ignore': pr.live = [(c, p) for c, p in pr.live if c not in pr.closed]
+    pr.done_ignored = dco == 'ignore'
     pr.S0 = sprint_num(cfg.get('first_sprint', 1), 'first_sprint')   # free (not frozen) tickets go to sprint S0 or later: no new work lands in a past sprint
     st_raw = cfg.get('started_statuses', list(DEFAULT_STARTED))
     if not isinstance(st_raw, list) or not all(isinstance(x, str) for x in st_raw): raise invalid('started_statuses must be a list of status names')
@@ -690,7 +698,7 @@ def verify(pr, assign):
         if sprint in pr.closed_sprints: bad.append(f'{key} sprint {sprint} is closed')
     for c, p in pr.edges:
         kc, kp = pr.T[c], pr.T[p]
-        if p in pr.closed or (c in pr.frozen and p in pr.frozen): continue   # a closed producer, or two frozen tickets: history, no constraint
+        if p in pr.closed or (c in pr.frozen and p in pr.frozen) or (pr.done_ignored and c in pr.closed): continue   # a closed producer, two frozen tickets, or (done_consumer_links: ignore) a Done consumer: history, no constraint
         if kc in place and kp in place:
             (oc, sc), (op, sp_) = place[kc], place[kp]
             if sc < sp_ + (0 if oc == op else pr.handoff): bad.append(f'handoff {kc}>{kp}: S{sc}/{oc} vs S{sp_}/{op}')
@@ -1269,6 +1277,7 @@ def solve_all(pr, cp, a, clock, anytime):
         Eobj = m.NewIntVar(min(pr.lo, pr.end_floor), max(H, pr.end_floor), ''); m.AddMaxEquality(Eobj, [E, pr.end_floor])
         cx.aux.append((Eobj, lambda f: max(max(s for _, s in f.values()), pr.end_floor)))
     info = {'links_total': len(pr.edges), 'links_modeled': len(links), 'horizon': H, 'horizon_from_valid_construction': gok, 'dropped_links': pr.dropped, 'link_booleans': len(cx.d),
+            **({'done_over_open_ignored': pr.done_over_open} if pr.done_ignored and pr.done_over_open else {}),
             'current_valid': current is not None}
     if a.decompose: info['components'] = len(comps)
     best = greedy if gok else None; src = ('current' if greedy is current else 'constructive') if gok else None

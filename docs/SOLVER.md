@@ -148,6 +148,8 @@ output, so repeated runs on the same input are byte-identical. Without it, multi
 
 Capacity default when neither `caps[person]` nor `caps.default` exists: 140 (same as `lib/model.ts`).
 
+A finished (Done) consumer that waits on an unfinished producer is data that disagrees with itself. By default it stays a constraint, so once the consumer's slot is in a closed sprint the plan is INFEASIBLE and the message says to drop the link or close the producer. With config `done_consumer_links: "ignore"` those links are left out of the model (the open producer is placed freely from `first_sprint`), `check` still warns with `DONE_OVER_OPEN`, and `done_over_open_ignored` in the meta counts them. Values: `strict` (default), `ignore`.
+
 Fractional story points: `sp`, `caps` and `min_per_sprint` may be any non-negative numbers with at most 4 decimal places (more, or a
 non-number, exits 2 `story points, caps and min_per_sprint must be numbers with at most 4 decimal places`). They are read as exact decimals and
 scaled by the smallest power of ten that makes all of them whole numbers, so the integer model is exact (an all-integer plan is not scaled, and its

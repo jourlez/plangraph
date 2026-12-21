@@ -55,5 +55,5 @@ export function frozenSlots(model: Model): Map<string, { owner: string; sprint: 
   return out;
 }
 
-/** Does the link consumer <- producer constrain anything? false when the producer is closed or both ends are frozen. */
-export const linkBinds = (model: Model, frozen: (k: string) => boolean, c: string, p: string): boolean => !isClosed(model, p) && !(frozen(c) && frozen(p));
+/** Does the link consumer <- producer constrain anything? false when the producer is closed or both ends are frozen, and, with config `done_consumer_links: "ignore"`, when the consumer is closed (Done work that waits on an open producer is data that disagrees with itself; `check` still warns). */
+export const linkBinds = (model: Model, frozen: (k: string) => boolean, c: string, p: string): boolean => !isClosed(model, p) && !(frozen(c) && frozen(p)) && !(model.config.done_consumer_links === 'ignore' && isClosed(model, c));

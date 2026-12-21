@@ -26,8 +26,8 @@ print(json.dumps(out))
 
 test('the Python mirror (bin/plangraph-solve prepare) and lib/frozen.ts agree on closed, frozen and the links that bind, on a grid', { skip: HAVE_PY3 ? false : 'skipped: no python3' }, () => {
   const cases: Array<{ cfg: unknown; [k: string]: unknown }> = [], want: Array<[string[], string[], string[][]]> = [];
-  for (const closed_statuses of [undefined, ['Closed']]) for (const frozen_statuses of [undefined, [], ['In Progress']]) for (const fb of [undefined, 2]) {
-    const cfg = { first_sprint: 1, end_sprint: 9, caps: { default: 99 }, ...(closed_statuses ? { closed_statuses } : {}), ...(frozen_statuses ? { frozen_statuses } : {}), ...(fb !== undefined ? { frozen_before_sprint: fb } : {}) };
+  for (const closed_statuses of [undefined, ['Closed']]) for (const frozen_statuses of [undefined, [], ['In Progress']]) for (const fb of [undefined, 2]) for (const dco of [undefined, 'ignore']) {
+    const cfg = { first_sprint: 1, end_sprint: 9, caps: { default: 99 }, ...(dco ? { done_consumer_links: dco } : {}), ...(closed_statuses ? { closed_statuses } : {}), ...(frozen_statuses ? { frozen_statuses } : {}), ...(fb !== undefined ? { frozen_before_sprint: fb } : {}) };
     const tickets: Ticket[] = [], cur: Record<string, [string, number]> = {}, freeze: string[] = [];
     let n = 0;
     for (const sp of [false, true]) for (const st of [undefined, 'To Do', 'In Progress', 'Done', 'Closed']) for (const impl of [undefined, 'todo', 'done'] as const) for (const s of [1, 2, 3]) for (const fz of [false, true]) { // literal statuses (ImplStatus)

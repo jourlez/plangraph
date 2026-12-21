@@ -240,7 +240,7 @@ Tokenizer: est tok = ceil(chars/4) x 1 (test/token-calibration.json, unverified)
 | - check | 256 | 64 |
 | - forecast | 266 | 67 |
 | tools/list reply line | 2659 | 665 |
-| initialize reply line | 609 | 153 |
+| initialize reply line | 610 | 153 |
 | approval tool definitions (JSON of the 5 tools, listed when PLANGRAPH_CONSENT_TOOLS=on) | 2556 | 639 |
 | - trust_site | 496 | 124 |
 | - connect_site | 663 | 166 |

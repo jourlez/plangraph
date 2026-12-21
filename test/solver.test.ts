@@ -458,6 +458,19 @@ test('frozen history: a Done consumer waiting on an open producer is named as in
   assert.equal((r.meta.explanation as { done_pinned?: number }).done_pinned, 1);
 });
 
+test('config done_consumer_links "ignore": a Done consumer waiting on an open producer no longer makes the plan infeasible, and the count is kept', { skip: SKIP, timeout: T_LIGHT * 2 }, () => {
+  const p = { tickets: [tk('P-1', 'Ana', 1), tk('C-1', 'Ana', 1, 'Done')], edges: [sat(['C-1', 'P-1'])],
+    schedule: [{ key: 'P-1', owner: 'Ana', sprint: 2 }, { key: 'C-1', owner: 'Ana', sprint: 1 }],
+    config: { first_sprint: 2, end_sprint: 4, caps: { default: 10 }, done_consumer_links: 'ignore', ignore_link_kinds: [] } };
+  const r = solve(p, ['--deterministic'], { time: 5 }); assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(r.meta.done_over_open_ignored, 1);
+  const prod = r.schedule.find((x) => x.item === 'P-1') as Row; assert.ok(prod.sprint >= 2, 'the open producer is placed from the first sprint on');
+  const bad = solve({ ...p, config: { ...p.config, done_consumer_links: 'maybe' } }, ['--deterministic'], { time: 5 });
+  assert.equal(bad.code, 2, bad.stdout + bad.stderr); assert.match(bad.stdout + bad.stderr, /done_consumer_links must be strict or ignore/);
+  const strict = solve({ ...p, config: { ...p.config, done_consumer_links: 'strict' } }, ['--deterministic'], { time: 5 });
+  assert.equal(strict.code, 1, 'strict is the default behaviour: still infeasible');
+});
+
 // Brute force with random frozen sets: every (owner, sprint) of every free ticket in first_sprint..7, frozen tickets fixed; the rule written
 // here from the CONTRACT text (a constraint exists only where at least one side is free), not from lib/frozen.ts. Lexicographic optimum
 // [end sprint, owner changes of free tickets]; the solver must reach it, keep every frozen ticket in place and pass plangraph check --independent.
