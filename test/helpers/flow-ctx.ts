@@ -17,8 +17,8 @@ export function flowFixture(opts: { plan?: GenPlan; n?: number; extras?: Partial
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-flow-'))); tmps.push(root);
   const dir = path.join(root, '.plangraph'); fs.mkdirSync(dir);
   const plan = opts.plan ?? genPlan({ n: opts.n ?? 4, people: 2, density: 0, seed: 3 });
-  writePlanDir(dir, plan, opts.extras ?? {});
-  adoptPlanDir(dir);
+  writePlanDir(dir, plan, opts.extras ?? {}, { track: false }); // format 6: no fixture tracker link; a linked task gets no create_ticket action and the tests count xref rows
+  adoptPlanDir(dir, { track: false });
   const store = openStore({ dir, root });
   const out: string[] = [], err: string[] = [];
   const clock = { t: Date.parse('2026-11-26T10:00:00Z') };

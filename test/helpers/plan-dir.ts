@@ -38,7 +38,7 @@ export function writePlanFile(dir: string, name: string, text: string): void {
 export const doneMarkers = (rows: Row[]): Row[] => rows.map((t) => (t.jira_status === 'Done' && t.impl_status !== 'done' ? { ...t, impl_status: 'done' } : t));
 
 /** Writes a genPlan-style plan (tickets, edges, schedule, config.json) and any extras through the PlanStore of `dir`. */
-export function writePlanDir(dir: string, plan: GenPlan, extras: Extras = {}): void {
+export function writePlanDir(dir: string, plan: GenPlan, extras: Extras = {}, { track = true }: { track?: boolean } = {}): void {
   fs.mkdirSync(dir, { recursive: true });
   const s = readStoreAt(dir);
   s.writeKind('ticket', doneMarkers(plan.tickets as Row[]));
@@ -46,7 +46,7 @@ export function writePlanDir(dir: string, plan: GenPlan, extras: Extras = {}): v
   s.writeKind('schedule', plan.schedule);
   for (const [k, rows] of Object.entries(extras)) if (rows) s.writeKind(k as Kind, rows);
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(plan.config, null, 2) + '\n');
-  trackStatuses(dir, plan.tickets as Row[]);
+  if (track) trackStatuses(dir, plan.tickets as Row[]);
 }
 
 /** Replaces the layout-specific parts of a golden: fingerprints become <FP>, short commit ids <SHA7>, plan file names <FILE>. */

@@ -106,7 +106,7 @@ function drifted(): string {
 
 test('M6: status --ready and ticket say a task the tracker closed is done; flow next does not offer it', () => {
   const d = drifted();
-  assert.match(run(d, ['check', '--drift']).stdout, /DRIFT_DONE sp:p\/1 PRJ-487/);
+  assert.doesNotMatch(run(d, ['check', '--drift']).stdout, /DRIFT_DONE/, 'format 6: the plan stores no status of its own, so a task the tracker closed is not a drift'); // was DRIFT_DONE sp:p/1 PRJ-487
   const rd = run(d, ['status', '--ready', 'sp:p/1']);
   assert.match(rd.stdout, /^DONE sp:p\/1 \(status Done\)/); // the tracker's Done counts as done
   assert.ok(!rd.stdout.includes('READY TO START'), rd.stdout);
