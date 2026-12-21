@@ -40,6 +40,7 @@ Propose, the owner confirms, then apply. Run the dry run first (the host asks pe
 
 ## Rules
 
+- A plan task the tracker holds as several issues titled `<title> (part n of m)`: `plangraph record split --from-tracker` (a dry run first) makes one plan task per issue, each with its own steps and files, then `plangraph record retitle --from FILE` gives the tasks the owner's title form. `plangraph check --links` lists the issues no task owns.
 - Jira is optional. Use the Atlassian connector only when a tool matching `mcp__*Atlassian*__getJiraIssue` exists and `plangraph setup doctor` lists the project's tenant (its `jira:` lines name the tenant, whether credentials are bound and the one connector check to make). Otherwise the tickets are local `sp:` tickets and nothing is lost. Jira stays read-only without the owner's AUTHORIZATION block; the connector writes only inside it.
 - Use the tool that owns a job: superpowers for plan writing, TDD and review, OpenWolf for repository memory, the connectors for Jira, Slack and documents. Do not rebuild what they do.
 - One bulk command for a question about many tickets; never loop over tickets.
@@ -52,7 +53,7 @@ Propose, the owner confirms, then apply. Run the dry run first (the host asks pe
 
 ## Upkeep routine (every run ends here)
 
-1. `plangraph maintain build`, then `plangraph check` (loops, caps, handoff rule).
+1. `plangraph maintain build`, then `plangraph check` (loops, caps, handoff rule). When the config has a `conformance` section, `plangraph check --conformance` is the owner's own rules (load window, handoff, epic and plan, one plan task per tracker issue, titles, files, requirements): it prints one count per rule and what each cannot prove; fix every violation before the plan is called done. The tracker writer refuses while it is red.
 2. `plangraph check --stale`: verdicts whose inputs changed; replan only those (`references/replan.md`).
 3. `plangraph docs check`; if a document is stale, `plangraph docs build` (a refused hand edit is the owner's to resolve; never pass `--force` without asking).
 4. Record decisions and open questions: `plangraph record open-item --register KEY KIND --text "..." --write` for a decision or fix owed (a bare `plangraph record open-item` only lists), `plangraph record learning --from-wolf HANDLE` to copy one OpenWolf rule worth keeping (only when the owner asks).

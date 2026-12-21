@@ -2,5 +2,5 @@ $ plangraph record split
 exit: 2
 --- stdout
 --- stderr
-error: usage: plangraph record split --from FILE [--files inherit|none] [--write]
+error: usage: plangraph record split --from FILE | --from-tracker [--files inherit|none] [--write]
 try: plangraph explain record split

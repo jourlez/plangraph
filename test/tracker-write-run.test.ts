@@ -244,3 +244,24 @@ test('a title in tracker.push renames the issue, the log keeps the old title, an
     assert.equal(fake.issues.get('ACME-1')?.summary, 'Deliver reports (part 1 of 2)');
   } finally { await fake.close(); }
 });
+
+test('the writer refuses while the plan breaks a rule of its conformance section, and block_apply false lifts that', async () => {
+  const r = repoWith({ users: USERS, tasks: tasks(2) }), fake = await fakeTracker();
+  const cfgFile = path.join(r.plan, 'config.json'), cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8')) as Record<string, unknown>;
+  try {
+    cfg.conformance = { max_points: 1 }; // every task has 2 points
+    fs.writeFileSync(cfgFile, JSON.stringify(cfg));
+    assert.equal((await r.run(['maintain', 'build'], null)).code, 0);
+    const id = idOf((await r.run([...SYNC, '--preview'], null)).out);
+    const refused = await r.run([...SYNC, '--apply', '--preview-id', id], fake);
+    assert.notEqual(refused.code, 0);
+    assert.match(refused.out, /conformance gate is red \(max_points 2\)/);
+    assert.equal(fake.issues.size, 0, 'nothing was sent');
+    cfg.conformance = { max_points: 1, block_apply: false };
+    fs.writeFileSync(cfgFile, JSON.stringify(cfg));
+    assert.equal((await r.run(['maintain', 'build'], null)).code, 0);
+    const id2 = idOf((await r.run([...SYNC, '--preview'], null)).out);
+    assert.equal((await r.run([...SYNC, '--apply', '--preview-id', id2], fake)).code, 0);
+    assert.equal(fake.issues.size, 3);
+  } finally { await fake.close(); }
+});

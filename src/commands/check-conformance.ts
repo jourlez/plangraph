@@ -63,11 +63,23 @@ async function conformanceInput(ctx: Ctx, wantReq: boolean): Promise<ConfInput> 
   return { tasks, epicIssue, edges, parentOf, unownedIssues, firstSprint: Number.isSafeInteger(cfg.first_sprint) ? (cfg.first_sprint as number) : null, caps: nums(cfg.caps), minPerSprint: nums(cfg.min_per_sprint), requirements: wantReq ? await requirementsOf(ctx) : null, doneOverOpen };
 }
 
-export async function checkConformance(ctx: Ctx, opts: { verbose: boolean }): Promise<number> {
+/** The rule results of config `conformance`, or null when the config names no rule. */
+async function runConformance(ctx: Ctx): Promise<RuleResult[] | null> {
   const raw = (ctx.config() as unknown as Rec).conformance;
-  if (raw === undefined || raw === null || typeof raw !== 'object' || Object.keys(raw as Rec).length === 0) { ctx.io.out('conformance: no rules; add a `conformance` section to config.json (rules: load, handoff, epics, parent, one_to_one, max_points, titles, files, requirements, done_over_open)'); return 0; }
-  let results: RuleResult[];
-  try { results = conformance(await conformanceInput(ctx, (raw as Rec).requirements !== undefined && (raw as Rec).requirements !== false), raw); } catch (e) { throw usage(e instanceof Error ? e.message : String(e)); }
+  if (raw === undefined || raw === null || typeof raw !== 'object' || Object.keys(raw as Rec).filter((k) => k !== 'block_apply').length === 0) return null;
+  try { return conformance(await conformanceInput(ctx, (raw as Rec).requirements !== undefined && (raw as Rec).requirements !== false), raw); } catch (e) { throw usage(e instanceof Error ? e.message : String(e)); }
+}
+
+/** The broken rules (name and violation count) when the plan has a conformance section that fails and does not turn `block_apply` off; the empty list otherwise. The tracker writer refuses while it is not empty. */
+export async function conformanceBlocking(ctx: Ctx): Promise<Array<{ rule: string; violations: number }>> {
+  const raw = (ctx.config() as unknown as Rec).conformance;
+  if (raw !== null && typeof raw === 'object' && (raw as Rec).block_apply === false) return [];
+  return ((await runConformance(ctx)) ?? []).filter((r) => r.violations.length > 0).map((r) => ({ rule: r.rule, violations: r.violations.length }));
+}
+
+export async function checkConformance(ctx: Ctx, opts: { verbose: boolean }): Promise<number> {
+  const results = await runConformance(ctx);
+  if (results === null) { ctx.io.out('conformance: no rules; add a `conformance` section to config.json (rules: load, handoff, epics, parent, one_to_one, max_points, titles, files, requirements, done_over_open; block_apply: false lets the tracker writer send while a rule is broken)'); return 0; }
   const bad = results.filter((r) => r.violations.length > 0), shown = opts.verbose ? 500 : SHOWN;
   ctx.io.out(`conformance: ${bad.length === 0 ? 'all' : `${results.length - bad.length} of ${results.length}`} rule(s) hold${bad.length ? `; ${bad.length} broken (${bad.reduce((a, r) => a + r.violations.length, 0)} violation(s))` : ''}`);
   for (const r of results) ctx.io.out(`${r.violations.length === 0 ? 'ok  ' : 'FAIL'} ${r.rule}: ${r.violations.length} violation(s) in ${r.checked} checked. Proves: ${r.proves}. Cannot prove: ${r.cannot}`);

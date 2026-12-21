@@ -32,7 +32,7 @@ const res = (rule: string, checked: number, violations: string[], proves: string
 /** Every rule the config names, in a fixed order. @throws Error for a rule name that does not exist or an option of the wrong kind. */
 export function conformance(input: ConfInput, cfgIn: unknown): RuleResult[] {
   const cfg = obj(cfgIn);
-  for (const k of Object.keys(cfg)) if (!(RULES as readonly string[]).includes(k)) throw new Error(`config conformance.${k} is not a rule (${RULES.join(', ')})`);
+  for (const k of Object.keys(cfg)) if (k !== 'block_apply' && !(RULES as readonly string[]).includes(k)) throw new Error(`config conformance.${k} is not a rule (${RULES.join(', ')})`);
   const out: RuleResult[] = [];
   const on = (r: string): boolean => cfg[r] !== undefined && cfg[r] !== false;
   const open = input.tasks.filter((t) => t.open), byKey = new Map(input.tasks.map((t) => [t.key, t]));

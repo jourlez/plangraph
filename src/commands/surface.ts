@@ -253,6 +253,8 @@ async function check(ctx: Ctx, args: Args<Values>): Promise<number | void> {
   if (want('stale')) parts.push(['stale', impl('stale'), [], pick(v, 'ref', 'jira', 'list', 'full', 'impact')]);
   if (want('docs')) parts.push(['docs', impl('docs'), ['check'], {}]);
   if (want('spec')) parts.push(['spec', { run: async (c: Ctx) => (await import('./spec-io.ts')).specCheck(c) } as unknown as Spec, [], {}]);
+  const conf = (ctx.config() as unknown as { conformance?: unknown }).conformance;
+  if (all && conf !== null && typeof conf === 'object' && Object.keys(conf as object).some((k) => k !== 'block_apply')) parts.push(['conformance', { run: async (c: Ctx) => (await import('./check-conformance.ts')).checkConformance(c, { verbose: false }) } as unknown as Spec, [], {}]); // --all runs the plan's own conformance rules too, when the config names some
   if (want('hygiene')) parts.push(['hygiene', { run: async (c: Ctx, a: Args) => (await import('./queries.ts')).hygieneView(c, { verbose: a.values.verbose === true }) } as unknown as Spec, [], {}]);
   const via = (_title: string): Ctx => ctx; // every mode refuses a stale index (ctx.db(), exit 4), as status does
   if (parts.length === 1) { const [mode, spec, positionals, values] = parts[0] as [string, Spec, string[], Values]; return marked(ctx, 'mode', mode, () => spec.run(via(mode), { values: { ...values, ...pick(v, 'verbose') }, positionals } as Args)); }

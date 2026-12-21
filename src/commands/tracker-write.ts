@@ -261,6 +261,8 @@ function preview(ctx: Ctx, b: Built): number {
 async function apply(ctx: Ctx, v: Values, b: Built): Promise<number> {
   const bad = authorized(b.changes, b.cfg);
   if (bad !== null) throw refused(bad);
+  const red = await (await import('./check-conformance.ts')).conformanceBlocking(ctx); // the plan must satisfy its own rules before the tracker is changed to match it
+  if (red.length) throw refused(`the conformance gate is red (${red.map((r) => `${r.rule} ${r.violations}`).join(', ')}): fix it (plangraph check --conformance lists each violation), or set config conformance.block_apply to false`);
   const { read, write } = await session(ctx, b.cfg, true);
   const w = write as JiraWriter;
   ensureIgnored(ctx);
