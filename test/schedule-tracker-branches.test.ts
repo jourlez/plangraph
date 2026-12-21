@@ -63,7 +63,7 @@ test('-v lists each group, caps a long one with a count, and names the refs to m
   assert.match(r.stdout, /map with plangraph record link person REF PERSON: .*Stranger One/);
 });
 
-test('--sp ignores a negative or non-numeric size and keeps a size the plan has; --status alone updates tickets without schedule rows', () => {
+test('--sp ignores a negative or non-numeric size and keeps a size the plan has; --status alone stores nothing (format 6: the status is derived from the tracker)', () => {
   const d = repo([T('sp:a/1'), T('sp:a/2'), T('sp:a/3', { sp: 2 })], [X('sp:a/1', 'PRJ-1'), X('sp:a/2', 'PRJ-2'), X('sp:a/3', 'PRJ-3')],
     [obs('PRJ-1', { ...G, story_points: '-1' }), obs('PRJ-2', { ...G, story_points: 'x' }), obs('PRJ-3', { ...G, story_points: '8' })],
     [{ version: 'current', key: 'sp:a/1', owner: 'alex', sprint: 5 }, { version: 'current', key: 'sp:a/2', owner: 'alex', sprint: 5 }, { version: 'current', key: 'sp:a/3', owner: 'alex', sprint: 5 }]);
@@ -71,8 +71,10 @@ test('--sp ignores a negative or non-numeric size and keeps a size the plan has;
   assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /size from tracker: 0 set/);
   assert.deepEqual(ticketsOf(d).map((t) => t.sp ?? null), [null, null, 2]);
   r = run(d, ['record', 'schedule', 'tracker', '--status', '--write']);
-  assert.match(r.stdout, /jira_status from tracker: 3 set/); assert.match(r.stdout, /wrote 0 schedule row\(s\) and updated 3 ticket\(s\)/);
-  assert.deepEqual(ticketsOf(d).map((t) => t.jira_status), ['In Progress', 'In Progress', 'In Progress']);
+  assert.match(r.stdout, /status from tracker: nothing stored; a task's status is derived from the tracker when the index is built/); assert.doesNotMatch(r.stdout, /wrote /);
+  assert.deepEqual(ticketsOf(d).map((t) => t.jira_status), [undefined, undefined, undefined], 'no ticket row holds a status');
+  assert.equal(run(d, ['maintain', 'build']).status, 0);
+  for (const k of ['sp:a/1', 'sp:a/2', 'sp:a/3']) assert.match(run(d, ['ticket', k]).stdout, /Jira In Progress/, `${k} reads the tracker's status once the index is built`);
 });
 
 test('an assignee the identity map does not hold leaves the plan row alone; a changed owner with --overwrite-owner is written', () => {
@@ -96,5 +98,5 @@ test('a linked key whose task is not a ticket row, and an observation with no as
   const d = repo([T('sp:a/1')], [X('sp:a/1', 'PRJ-1'), X('sp:ghost/1', 'PRJ-2')], [obs('PRJ-1', { sprint_name: 'Acme Sprint 5', status: 'To Do' }), obs('PRJ-2', { ...G, story_points: '3' })]);
   const r = run(d, ['record', 'schedule', 'tracker', '--sp', '--status']);
   assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /1 unmapped assignee/);
-  assert.match(r.stdout, /dry run: nothing written; add --write to write 1 schedule row\(s\) and update 1 ticket\(s\)/);
+  assert.match(r.stdout, /dry run: nothing written; add --write to write 1 schedule row\(s\)\n/);
 });
