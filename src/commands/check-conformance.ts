@@ -21,7 +21,7 @@ async function requirementsOf(ctx: Ctx): Promise<ConfInput['requirements']> {
     const { rows } = io.covered(ctx, st);
     return {
       uncovered: rows.filter((r) => r.state === 'uncovered').map((r) => r.id).sort(),
-      fragments: rows.filter((r) => r.fragment === true && r.state !== 'waived' && r.state !== 'informational').map((r) => r.id).sort(),
+      fragments: rows.filter((r) => r.fragment === true && r.state !== 'waived' && r.state !== 'informational' && r.tickets.length === 0).map((r) => r.id).sort(),
       suspect: rows.filter((r) => r.suspect).map((r) => r.id).sort(),
     };
   } catch { return null; }
