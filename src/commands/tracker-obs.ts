@@ -1,11 +1,10 @@
 // The tracker observations of the fetched cache (cache/*.jsonl) and what they say about a ticket: shared by `record schedule tracker` (owner and
 // sprint to write) and `check --stale --impact` (who is affected). Tracker text (assignee, status) is untrusted: callers print it through oneLine
 // or ident inside a fence.
-import path from 'node:path';
 import { resolve } from '../../lib/identity.ts';
 import { sprintNumber } from '../../lib/graph/sprint.ts';
-import { CACHE_FILES, obsProblem } from '../../lib/graph/obs.ts';
-import { parseJsonl, readDataCapped } from '../../lib/jsonl.ts';
+import { newestObservations, obsFor, sysName } from '../../lib/status-derive.ts';
+import type { Obs } from '../../lib/status-derive.ts';
 import { closedStatuses, isClosed } from '../../lib/frozen.ts';
 import { readEvents } from '../../lib/store2/batches.ts';
 import { taskFacts } from '../../lib/flow/rtm.ts';
@@ -16,25 +15,12 @@ import type { Model } from '../../lib/model.ts';
 import type { TicketFacts } from './impact-io.ts';
 
 type Rec = Record<string, unknown>;
-export interface Obs { sys: string; xid: string; fields: Rec; seen: string }
-const CACHE_BYTES = 256 << 20;
-export const sysName = (s: string): string => (s.includes(':') ? s.slice(0, s.indexOf(':')) : s);
+export { obsFor, sysName };
+export type { Obs };
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
 /** The newest observation (by `seen`; the later file row on a tie) of each `sys\0xid` in the cache files. */
-export function newestObs(ctx: Ctx): Map<string, Obs> {
-  const out = new Map<string, Obs>();
-  for (const f of CACHE_FILES) {
-    let text: string;
-    try { text = readDataCapped(path.join(ctx.dir, f), CACHE_BYTES); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue; throw e; }
-    for (const r of parseJsonl(text, f, { validate: obsProblem })) {
-      const o: Obs = { sys: r.sys as string, xid: r.xid as string, fields: r.fields as Rec, seen: r.seen as string }, k = `${o.sys}\0${o.xid}`, p = out.get(k);
-      if (!p || o.seen >= p.seen) out.set(k, o);
-    }
-  }
-  for (const o of historyObs(ctx)) { const k = `${o.sys}\0${o.xid}`, p = out.get(k); if (!p || o.seen >= p.seen) out.set(k, o); } // the history tier: `ingest source jira` feeds the same readers
-  return out;
-}
+export function newestObs(ctx: Ctx): Map<string, Obs> { return newestObservations(ctx.dir, historyObs(ctx)); } // the history tier: `ingest source jira` feeds the same readers
 
 /** One observation per ticket, for a count over tickets (`status --velocity`, `record history`). A Jira alias is a local label for a site, so after a rename or
  *  with a second alias the cache holds the same key under both labels (`jira:alpha` and `jira:beta`): the copies are one ticket, and the one whose ticket was
@@ -50,17 +36,6 @@ export function newestPerTicket(observed: ReadonlyMap<string, Obs>): Obs[] {
     out.set(k, o);
   }
   return [...out.values()];
-}
-
-/** The observation of a xref: the exact system, or (a bare `jira` xref) the newest of every `jira:<alias>`; `only` limits the system. */
-export function obsFor(observed: ReadonlyMap<string, Obs>, sys: string, xid: string, only?: string): Obs | null {
-  let best: Obs | null = null;
-  for (const o of observed.values()) {
-    if (o.xid !== xid || (o.sys !== sys && !(sys === 'jira' && sysName(o.sys) === 'jira'))) continue;
-    if (only !== undefined && o.sys !== only && sysName(o.sys) !== only) continue;
-    if (!best || o.seen >= best.seen) best = o;
-  }
-  return best;
 }
 
 /** Who is affected, per ticket key (`check --stale --impact`): owner and sprint from the schedule row, else from the observation of the tracker key

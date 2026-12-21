@@ -4,7 +4,8 @@
 // Run `plangraph maintain build` after it: the text changed, the index did not.
 import { openStore } from '../../lib/planstore.ts';
 import { buildModel } from '../../lib/model.ts';
-import { isClosed } from '../../lib/frozen.ts';
+import { closedStatuses, isClosed } from '../../lib/frozen.ts';
+import { withDerivedStatus } from '../../lib/status-derive.ts';
 import { fenceInline, ident, oneLine } from '../../lib/sanitize.ts';
 import { PlangraphError } from '../errors.ts';
 import { dataError, needBrain, usage } from './shared.ts';
@@ -56,7 +57,8 @@ function recordDrop(ctx: Ctx, args: Args<{ reason?: string; 'dry-run'?: boolean;
 
   const members = tickets.filter((t) => t.epic === key), epicRow = tickets.find((t) => t.key === key);
   if (!members.length && !epicRow) throw new PlangraphError('DATA', `unknown ticket or epic ${oneLine(key, 80)}`, { hint: 'plangraph status lists the epics' });
-  const pool = members.length ? members : [epicRow as Row], model = buildModel({ tickets: tickets as never, schedule: sched as never, config: ctx.config() }), flow = flowMarks(ctx, pool.map((t) => String(t.key)));
+  const pool = members.length ? members : [epicRow as Row], model = buildModel({ tickets: withDerivedStatus(ctx.dir, store, tickets as Array<Row & { key: string }>, closedStatuses(ctx.config())) as never, // format 6: the status is derived, so "done" is read from the derived value, never from the stored row
+    schedule: sched as never, config: ctx.config() }), flow = flowMarks(ctx, pool.map((t) => String(t.key)));
   const targets = pool.filter((t) => !(isClosed(model, String(t.key)) || flow.get(String(t.key))?.state === 'done')), kept = pool.length - targets.length;
   const withEpic = members.length && epicRow && targets.length && !kept ? [...targets, epicRow] : targets;
   const tail = withEpic.length > targets.length ? ' (and the epic ticket)' : '';

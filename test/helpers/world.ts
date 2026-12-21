@@ -3,7 +3,7 @@
 // they describe the world in a few lines and call `world.run(argv)` / `world.text(argv)`. No network, no process spawn except git.
 //
 // What lands where:
-//   - tickets: one ticket row each (summary, epic, sp, jira_status), a current schedule row (owner default 'Ana', sprint default 1), a `ref` row holding
+//   - tickets: one ticket row each (summary, epic, sp; format 6 stores no status, so `jira_status: 'Done'` becomes the done marker, impl_status done, and any other value is dropped), a current schedule row (owner default 'Ana', sprint default 1), a `ref` row holding
 //     `files` ({path: ''} per declared path) and, with `tracker`, an `xref` row (sys 'jira', xid) plus a `cache/jira.jsonl` observation.
 //   - epics: one epic row (key = the id) per entry.
 //   - modulesJsonl / scopeRows: written as `modules.jsonl` and `runs/scope/2026-12/aaaaaaaa.jsonl`.
@@ -50,7 +50,7 @@ export async function makeWorld(o: WorldOptions): Promise<World> {
   const epicOf = (t: WorldTicket): string => t.epic ?? '';
   plan.tickets = [
     ...(o.epics ?? []).map((id) => ({ key: id, summary: id, epic: '', sp: null, jira_status: '', owner: '', sprint: 0, verdict: '', verdict_source: '', first_verdict: '' })),
-    ...o.tickets.map((t) => ({ key: t.key, summary: t.key, epic: epicOf(t), sp: t.sp === undefined ? null : t.sp, jira_status: t.jira_status ?? '', owner: t.owner ?? 'Ana', sprint: t.sprint ?? 1, verdict: '', verdict_source: '', first_verdict: '' })),
+    ...o.tickets.map((t) => ({ key: t.key, summary: t.key, epic: epicOf(t), sp: t.sp === undefined ? null : t.sp, jira_status: t.jira_status ?? '', ...(t.jira_status === 'Done' ? { impl_status: 'done' } : {}), owner: t.owner ?? 'Ana', sprint: t.sprint ?? 1, verdict: '', verdict_source: '', first_verdict: '' })),
   ] as never;
   plan.edges = [];
   plan.schedule = o.tickets.map((t) => ({ version: 'current', key: t.key, owner: t.owner ?? 'Ana', sprint: t.sprint ?? 1 }));

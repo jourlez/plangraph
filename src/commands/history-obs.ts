@@ -2,10 +2,10 @@
 // "what the tracker says about a ticket" (done, velocity, forecast, drift, schedule tracker) read observations through newestObs (tracker-obs.ts). This
 // module turns each Jira work_item into the observation those readers expect, so one ingest feeds both and no second fetch into cache/ is needed.
 // Tracker text (status, assignee, sprint name) is untrusted: it is compared and counted, never printed outside a fence, as for any observation.
-import { readHistory, scanHistory } from '../../lib/history/shards.ts';
-import { sysOk } from '../../lib/graph/files.ts';
+import { scanHistory } from '../../lib/history/shards.ts';
 import type { Ctx } from '../context.ts';
-import type { Obs } from './tracker-obs.ts';
+import { historyObservations } from '../../lib/status-derive.ts';
+import type { Obs } from '../../lib/status-derive.ts';
 import type { DatedItem } from '../../lib/scope.ts';
 
 type Rec = Record<string, unknown>;
@@ -18,26 +18,7 @@ const memo = new WeakMap<Ctx, Obs[]>(), byKeyMemo = new WeakMap<Ctx, Map<string,
 export function historyObs(ctx: Ctx): Obs[] {
   const hit = memo.get(ctx);
   if (hit) return hit;
-  const out: Obs[] = [];
-  try {
-    const sprints = new Map<string, Rec>(), people = new Map<string, string>();
-    for (const r of readHistory(ctx, 'sprint')) sprints.set(String(r.id), r);
-    for (const r of readHistory(ctx, 'person')) people.set(String(r.id), str(r.display_name));
-    let n = 0;
-    scanHistory(ctx, 'work_item', (r) => {
-      if (++n > MAX_ROWS || str(r.tracker) !== 'jira' || !str(r.key)) return;
-      const ids = Array.isArray(r.sprints) ? r.sprints.filter((x): x is string => typeof x === 'string') : [];
-      const rows = ids.map((id) => sprints.get(id)).filter((x): x is Rec => x !== undefined);
-      const current = rows.find((s) => s.state === 'active') ?? [...rows].sort((a, b) => str(b.start).localeCompare(str(a.start)) || str(b.name).localeCompare(str(a.name)))[0];
-      const assignee = str(r.assignee) === '' ? '' : people.get(str(r.assignee)) ?? '';
-      const fields: Rec = { status: str(r.status), updated: str(r.updated), title: str(r.summary), summary: str(r.summary) };
-      if (typeof r.points === 'number' && Number.isFinite(r.points)) fields.story_points = r.points;
-      if (assignee !== '') fields.assignee = assignee;
-      if (current) { fields.sprint_name = str(current.name); fields.sprint_state = str(current.state); }
-      const tenant = str((r.src as Rec | undefined)?.tenant), sys = tenant !== '' && sysOk(`jira:${tenant}`) ? `jira:${tenant}` : 'jira'; // the tenant is the alias the work item was ingested under
-      out.push({ sys, xid: str(r.key), fields, seen: (str(r.seen) || str(r.updated)).slice(0, 10) });
-    });
-  } catch { /* a graph with no history tier, or one unreadable: no observation from it, the cache alone speaks */ }
+  const out = historyObservations(ctx.dir);
   memo.set(ctx, out);
   return out;
 }
