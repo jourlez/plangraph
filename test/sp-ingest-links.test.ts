@@ -54,7 +54,7 @@ test('Assignee, Sprint and Ticket on a task: schedule row, tracked_by xref, one 
 
 test('a Jira ticket node that already exists is not duplicated: the xref attaches to the one canonical ticket', () => {
   const p = project(plan('', T2));
-  fs.writeFileSync(p.file('tickets.jsonl'), JSON.stringify({ key: 'ABC-9', summary: 'tracked', jira_status: 'To Do', verdict: '', epic: '', sp: 3 }) + '\n');
+  fs.writeFileSync(p.file('tickets.jsonl'), JSON.stringify({ key: 'ABC-9', summary: 'tracked', verdict: '', epic: '', sp: 3 }) + '\n');
   adoptPlanDir(path.join(p.root, '.plangraph'));
   const r = p.ingest(); assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(p.rows('tickets').filter((t) => t.key === 'ABC-9').length, 1);

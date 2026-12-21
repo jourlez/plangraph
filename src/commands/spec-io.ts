@@ -8,6 +8,7 @@ import { oneLine } from '../../lib/sanitize.ts';
 import { parseJsonl, presentDataFile, readCapped, readDataCapped } from '../../lib/jsonl.ts';
 import { readHistory } from '../../lib/history/shards.ts';
 import { openStore } from '../../lib/planstore.ts';
+import { withDerivedStatus } from '../../lib/status-derive.ts';
 import { readNodeKind, updateNodes } from '../../lib/ingest/write.ts';
 import { parseRequirementsDoc, criteriaOptsOf } from '../../lib/ingest/requirements.ts';
 import { checkRepoPath } from '../../lib/gitsafe.ts';
@@ -95,7 +96,7 @@ export function loadState(ctx: Ctx): State {
   for (const n of readNodeKind(ctx, 'requirement')) if (!specSourced(n) && !(typeof n.doc === 'string' && n.doc !== '') && n.status !== 'dropped' && n.gone !== true && n.scope !== 'cross-cutting' && str(n.text) !== '') project.set(n.id, { id: n.id, text: str(n.text), fp: sha(norm(str(n.text)), 16), tickets: [], pool: str(n.source).split('#')[0] as string });
   for (const l of linkRows) { const p = project.get(str(l.to)); if (p !== undefined && !p.tickets.includes(str(l.from))) p.tickets.push(str(l.from)); }
   for (const p of project.values()) p.tickets.sort();
-  return { cfg, store, nodes, reqs, replaced, linkRows, links, decisions: readSpecDecisions(ctx.dir), modules: readSpecModules(ctx.dir), tickets: store.readKind('ticket', { defaults: false }) as Row[], spans, project };
+  return { cfg, store, nodes, reqs, replaced, linkRows, links, decisions: readSpecDecisions(ctx.dir), modules: readSpecModules(ctx.dir), tickets: withDerivedStatus(ctx.dir, store, store.readKind('ticket', { defaults: false }) as Array<Row & { key: string }>, closedStatuses(ctx.config())) as Row[], spans, project };
 }
 /** The marker, joiner and `to` words of every lexicon (a citation in a project requirement may be in another language than the document) and of the config, with the labels per document. */
 function citeSpec(cfg: SpecConfig, lex: ReadonlyMap<string, Lexicon>): CiteSpec {
