@@ -12,6 +12,7 @@ import { sourceFiles } from '../lib/migrate/run.ts';
 import { nodePath } from '../lib/store2/layout.ts';
 import { formatPg, parsePg } from '../lib/store2/pg.ts';
 import { readStoreAt } from '../lib/planstore.ts';
+import { checkFormat, FormatError } from '../lib/store.ts';
 import type { World, WorldTicket } from './helpers/world.ts';
 
 const made: string[] = [];
@@ -86,6 +87,38 @@ test('migrate 5 to 6: the ticket set, the schedule and every status survive; the
   const back = await w.run(['maintain', 'migrate', '--restore', bk]);
   assert.equal(back.code, 0, back.err.join('\n'));
   assert.deepEqual(snapshotOf(w.dir), before);
+});
+
+test('migrate 5 to 6: the counts do not move, and a plangraph that reads format 5 refuses the migrated graph with one line', async () => {
+  const { w, files: before } = await formatFive(SNAPSHOT), bk = path.join(os.tmpdir(), `pg-v6-old-${path.basename(w.root)}`);
+  made.push(bk);
+  const closed = (rows: ReturnType<typeof indexRows>): number => [...rows.values()].filter((r) => r.jira_status === 'Done' || r.impl_status === 'done').length;
+  const stored = Object.values(SNAPSHOT).filter((s) => s === 'Done').length; // what the format 5 graph stored: three tasks closed
+  const dry = await w.run(['maintain', 'migrate', '--dry-run']);
+  assert.equal(dry.code, 0, dry.err.join('\n'));
+  assert.deepEqual(snapshotOf(w.dir), before, 'a dry run writes nothing: no source file and not format.json');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(w.dir, 'format.json'), 'utf8')).format_version, 5);
+  assert.equal((await w.run(['maintain', 'migrate', '--backup', bk])).code, 0);
+  assert.equal((await w.run(['maintain', 'build'])).code, 0);
+  const rows = indexRows(w.dir);
+  assert.equal(rows.size, Object.keys(SNAPSHOT).length, 'the same number of tickets');
+  assert.equal(closed(rows), stored, 'the same number of closed tasks');
+  assert.equal([...rows.values()].filter((r) => r.jira_status === 'To Do').length, Object.values(SNAPSHOT).filter((x) => x === 'To Do').length, 'the same number of open tasks the tracker calls To Do');
+  // an older plangraph (it reads format 5) meets the migrated graph: the format file says needs reader 6
+  const info = JSON.parse(fs.readFileSync(path.join(w.dir, 'format.json'), 'utf8')) as { format_version: number; min_reader: number };
+  assert.deepEqual([info.format_version, info.min_reader], [6, 6]);
+  const oneLine = (m: string): boolean => !m.includes('\n');
+  const formatFile = path.join(w.dir, 'format.json'), written = fs.readFileSync(formatFile, 'utf8');
+  for (const mode of ['write', 'read'] as const) {
+    // the graph names its writer, a release newer than the reader: the reader names it
+    fs.writeFileSync(formatFile, written.replace(/"written_by":"[^"]*"/, '"written_by":"99.0.0"'));
+    assert.throws(() => checkFormat(w.dir, { version: 5 }, { mode }), (e: Error & { code?: string }) => e instanceof FormatError && e.code === 'TOO_NEW' && oneLine(e.message) && /this plangraph \(\S+\) is older than the graph \(written by 99\.0\.0\): update the plugin$/.test(e.message), mode);
+    // no writer named: the reader says which format it reads and which the graph needs
+    fs.writeFileSync(formatFile, written.replace(/,"written_by":"[^"]*"/, ''));
+    assert.throws(() => checkFormat(w.dir, { version: 5 }, { mode }), (e: Error & { code?: string }) => e instanceof FormatError && e.code === 'TOO_NEW' && oneLine(e.message) && /this plangraph \(\S+\) reads data format 5 and the graph is format 6 \(needs reader >= 6\): update the plugin$/.test(e.message), mode);
+  }
+  fs.writeFileSync(formatFile, written);
+  assert.equal(checkFormat(w.dir).status, 'ok', 'this plangraph reads it');
 });
 
 test('migrate 5 to 6 refuses, before writing anything, a task whose status it could not keep', async () => {
