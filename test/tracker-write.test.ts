@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fakeTracker, obsRow, repoWith, seedIssue } from './helpers/tracker-world.ts';
+import { openStore } from '../lib/planstore.ts';
 import { diffToTracker, ChangeError, taskLabel } from '../lib/tracker-changes.ts';
 import type { DiffCfg, PlanTicket } from '../lib/tracker-changes.ts';
 import { makeWriter, parseAuthorize } from '../lib/jira/write.ts';
@@ -28,6 +29,24 @@ test('a tracker with none of the plan: preview sends no request, creates the epi
     assert.match(p.out, /sprint 3 of sp:a\/1 left out: no fetched tracker issue is in that sprint/);
     assert.match(p.out, /preview id: [0-9a-f]{16}/);
     assert.equal((await r.run(['record', 'tracker', 'sync'], fake)).out.includes('preview id'), true, 'preview is the default');
+  } finally { await fake.close(); }
+});
+
+test('the owner and sprint come from the schedule when the ticket rows hold none (data format 6): sprint and assignee are pushed, an epic gets no assignee, a person is matched by the identity map', async () => {
+  const r = repoWith({
+    users: USERS, tasks: [{ key: 'sp:a', summary: 'Epic A', sp: 0 }, { key: 'sp:a/1', summary: 'Reports', epic: 'sp:a', sp: 5 }],
+    xrefs: [{ type: 'ticket', id: 'sp:a/1', sys: 'jira', xid: 'ACME-1' }, { type: 'ticket', id: 'sp:a', sys: 'jira', xid: 'ACME-9' }],
+    obs: [sprintObs('ACME-1', 2, 102, { assignee: 'Bob Stone' }), sprintObs('ACME-2', 3, 103), obsRow('ACME-9', { status: 'To Do', summary: 'Epic A', updated: '2026-12-01T10:00:00.000Z' })],
+  });
+  openStore({ dir: r.plan, root: r.dir, now: () => new Date(1795305600 * 1000) }).writeKind('schedule', [{ version: 'current', key: 'sp:a', owner: 'Ana', sprint: 3 }, { version: 'current', key: 'sp:a/1', owner: 'Ana', sprint: 3 }] as never); // the schedule holds the owner and sprint; the ticket rows hold none
+  assert.equal((await r.run(['maintain', 'build'], null)).code, 0);
+  const fake = await fakeTracker();
+  try {
+    const p = await r.run(['record', 'tracker', 'sync', '--preview'], fake);
+    assert.equal(p.code, 0, p.out);
+    assert.match(p.out, /update sp:a\/1 ACME-1 .*sprint 2 to 3/);
+    assert.match(p.out, /update sp:a\/1 ACME-1 .*assignee Bob Stone to Ana/);
+    assert.doesNotMatch(p.out, /sp:a ACME-9/, 'an epic is not given an assignee or a sprint');
   } finally { await fake.close(); }
 });
 

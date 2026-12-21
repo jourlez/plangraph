@@ -13,6 +13,10 @@ Plan documents are read more completely, a split task's dependencies follow its 
 - `**Files:** none (reason)` in a plan task declares that it touches no file; the reason is kept and `check --conformance` accepts it.
 
 ### Fixed
+- `record tracker sync` read the owner and sprint of each task from ticket columns that data format 6 no longer fills, so no sprint or assignee was ever pushed. It now reads them from the current schedule. An epic gets no assignee, and a tracker assignee is compared to the plan owner through the identity map.
+- `record tracker sync --map-users` also tries the display names the identity map gives each owner (a plan owner `ana` is looked up as `Ana Costa`).
+- The history tier now carries each Jira issue's sprint id, so sprint changes are diffed from it.
+- A decision made on an older id of an edited requirement no longer leaves a suspect link once the same target is accepted or rejected for the current id.
 - Two Jira boards that run the same two weeks under different names (`Sprint 9` and `Sprint 77`) are one plan sprint. The sprint number now comes from the days the sprint runs when the tracker gave them (the history tier carries each sprint's start and end), by the plan's own sprint row with those days, else the lowest number among the names; without dates the name's number is used as before. This applies to `check --drift`, `record schedule tracker`, `record tracker sync`, the sprint rows and the plan sprint of a ticket.
 
 ### Changed

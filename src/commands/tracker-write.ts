@@ -15,6 +15,8 @@ import { readCapped } from '../../lib/jsonl.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { PlangraphError } from '../errors.ts';
 import { newestObs, newestPerTicket, sprintNo, sysName } from './tracker-obs.ts';
+import { resolve } from '../../lib/identity.ts';
+import { identityMapOf } from './shared.ts';
 import { reopenedAt, reopenStands, trackerStatuses, verifiedAt } from './done-source.ts';
 import { linkOpts, linkReport } from './check-links.ts';
 import { spTrack } from './integrations.ts';
@@ -54,14 +56,14 @@ function trackerCfg(ctx: Ctx): TrackerCfg {
 function planTickets(ctx: Ctx): PlanTicket[] {
   const linked = new Map<string, string>();
   for (const x of ctx.db().all('SELECT "type", "id", sys, xid FROM xref ORDER BY "id", sys, xid') as Rec[]) if (x.type === 'ticket' && sysName(String(x.sys)) === 'jira' && !linked.has(String(x.id))) linked.set(String(x.id), String(x.xid));
-  return (ctx.db().all('SELECT "key", summary, epic, sp, owner, sprint FROM ticket ORDER BY "key"') as Rec[]).filter((r) => String(r.key).startsWith('sp:')).map((r) => {
+  return (ctx.db().all(`SELECT t."key" AS "key", t.summary AS summary, t.epic AS epic, t.sp AS sp, COALESCE(NULLIF(s.owner, ''), t.owner) AS owner, COALESCE(s.sprint, t.sprint) AS sprint FROM ticket t LEFT JOIN schedule s ON s."key" = t."key" AND s.version = 'current' ORDER BY t."key"`) as Rec[]).filter((r) => String(r.key).startsWith('sp:')).map((r) => {
     const key = String(r.key);
     return { key, summary: str(r.summary), epic: str(r.epic) || null, sp: typeof r.sp === 'number' ? r.sp : null, owner: str(r.owner) || null, sprint: typeof r.sprint === 'number' ? r.sprint : null, isEpic: !key.includes('/'), linked: linked.get(key) ?? null };
   });
 }
 function trackerStates(ctx: Ctx): { states: Map<string, TrackerIssueState>; sprintIds: Map<number, number> } {
   const states = new Map<string, TrackerIssueState>(), sprintIds = new Map<number, number>();
-  const observed = newestObs(ctx), numberOf = sprintNo(ctx);
+  const observed = newestObs(ctx), numberOf = sprintNo(ctx), people = identityMapOf(ctx);
   for (const o of observed.values()) { // plan sprint number -> tracker sprint id, from what the tracker already told us; never guessed
     if (sysName(o.sys) !== 'jira') continue;
     const n = numberOf(o.fields), ids = str(o.fields.sprint).split(',').map(Number).filter(Number.isSafeInteger), last = ids[ids.length - 1];
@@ -71,7 +73,7 @@ function trackerStates(ctx: Ctx): { states: Map<string, TrackerIssueState>; spri
     if (sysName(o.sys) !== 'jira') continue;
     const f = o.fields, pts = Number(f.story_points), ids = str(f.sprint).split(',').map(Number).filter(Number.isSafeInteger);
     const sp = f.sprint === undefined ? undefined : ids.length ? numberOf(f) : null; // not carried: unknown, never diffed
-    states.set(o.xid, { key: o.xid, summary: str(f.summary) || str(f.title), status: str(f.status), assignee: str(f.assignee), ...(f.parent !== undefined ? { parent: str(f.parent) || null } : {}), points: f.story_points !== undefined && Number.isFinite(pts) ? pts : undefined, sprint: sp, updated: str(f.updated) });
+    states.set(o.xid, { key: o.xid, summary: str(f.summary) || str(f.title), status: str(f.status), assignee: ((who) => (who === '' ? '' : resolve(people, `${o.sys}:${who}`, who) ?? who))(str(f.assignee)), ...(f.parent !== undefined ? { parent: str(f.parent) || null } : {}), points: f.story_points !== undefined && Number.isFinite(pts) ? pts : undefined, sprint: sp, updated: str(f.updated) });
   }
   return { states, sprintIds };
 }
@@ -349,15 +351,22 @@ async function mapUsers(ctx: Ctx): Promise<number> {
   if (!owners.length) { ctx.io.out('every plan owner already has a tracker id'); return 0; }
   const { read } = await session(ctx, cfg, false), dc = read.mode === 'datacenter';
   const unmapped: string[] = []; let added = 0;
+  // the names a person goes by in the tracker: the owner's own name, and every assignee display name the identity map resolves to that owner
+  const map = identityMapOf(ctx), names = new Map<string, Set<string>>();
+  for (const ob of newestObs(ctx).values()) { const who = str(ob.fields.assignee); if (who === '' || sysName(ob.sys) !== 'jira') continue; const p = resolve(map, `${ob.sys}:${who}`, who); if (p !== null) (names.get(p.toLowerCase()) ?? names.set(p.toLowerCase(), new Set()).get(p.toLowerCase()) as Set<string>).add(who); }
   for (const o of owners) {
-    const found = await read.request('GET', `${dc ? '/rest/api/2' : '/rest/api/3'}/user/search`, { query: dc ? { username: o } : { query: o } }) as unknown;
-    const exact = (Array.isArray(found) ? found : []).filter((u: Json) => str(u.displayName).toLowerCase() === o.toLowerCase() && u.active !== false);
-    const id = exact.length === 1 ? str((exact[0] as Json).accountId) || str((exact[0] as Json).name) : '';
+    let id = '';
+    for (const name of [o, ...(names.get(o.toLowerCase()) ?? [])]) {
+      const found = await read.request('GET', `${dc ? '/rest/api/2' : '/rest/api/3'}/user/search`, { query: dc ? { username: name } : { query: name } }) as unknown;
+      const exact = (Array.isArray(found) ? found : []).filter((u: Json) => str(u.displayName).toLowerCase() === name.toLowerCase() && u.active !== false);
+      id = exact.length === 1 ? str((exact[0] as Json).accountId) || str((exact[0] as Json).name) : '';
+      if (id !== '') break;
+    }
     if (id === '') { unmapped.push(o); continue; }
     users[o.toLowerCase()] = id; added++;
   }
   if (added) { ensureIgnored(ctx); fs.mkdirSync(path.join(ctx.dir, 'cache'), { recursive: true }); writeAtomicSafe(path.join(ctx.dir, USERS_FILE), `${JSON.stringify(users, null, 2)}\n`, { root: ctx.root, mode: 0o600 }); }
-  ctx.io.out(`mapped ${added} owner(s) to a tracker user (an exact display name that matches one active user)`);
+  ctx.io.out(`mapped ${added} owner(s) to a tracker user (the owner's name, or a name the identity map gives that owner, that matches one active user exactly)`);
   if (unmapped.length) ctx.io.out(`not mapped, never guessed: ${unmapped.map((o) => oneLine(o, 60)).join(', ')}; add them to ${USERS_FILE} by hand`);
   return 0;
 }
