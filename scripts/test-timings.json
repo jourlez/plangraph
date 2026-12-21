@@ -458,6 +458,7 @@
 "test/ready.test.ts": 6,
 "test/record-data-hardening.test.ts": 18,
 "test/record-drop.test.ts": 47,
+"test/record-retitle.test.ts": 2,
 "test/record-size-audit.test.ts": 14,
 "test/record-split-cli.test.ts": 2,
 "test/record-verify.test.ts": 3,

@@ -4,6 +4,19 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.1.1] - 2026-12-21
+
+Plan documents are read more completely, a split task's dependencies follow its parts, and titles can be rewritten in bulk.
+
+### Added
+- `plangraph record retitle --from FILE`: gives plan tasks new titles by rewriting the heading line in each plan document and ingesting it again. A dry run unless `--write`.
+- `**Files:** none (reason)` in a plan task declares that it touches no file; the reason is kept and `check --conformance` accepts it.
+
+### Changed
+- `record split` redoes the dependencies of a split task part by part: the tracker's "blocks" links decide which part a consumer waits for, and with none every part is needed. A finished consumer gets no new edge to an unfinished part. A re-ingest no longer brings back the whole-task edge.
+- The plan reader now finds files written as nested bullets under `- Create:`, as `- Create / Modify:` pairs, as `- Create (only if ...):`, under `**Files (note):**`, as labelled bullets with several paths, and Next.js routes such as `[id]`.
+- `check --conformance`: the load window starts at `first_sprint`; the tracker epic of each plan is required only with `epics: {"require_tracker": true}`; `done_over_open` takes an `accepted` map with a reason for each pair.
+
 ## [4.1.0] - 2026-12-21
 
 A plan can now be checked against the owner's rules in one command, split into one task per tracker issue, and renamed in the tracker.

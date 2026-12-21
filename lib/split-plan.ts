@@ -1,11 +1,13 @@
 // lib/split-plan.ts: split plan tasks inside the text of a superpowers plan document, so that one task is one tracker issue. Pure: text in, text out.
 // The first part keeps the task id and its body (new title and points); each later part is a new section `Task <id>.p<n>` placed after the task's section.
+// When every part names its step range, the steps move to the part that covers them and each part lists the files its own steps name.
 import { parsePlan } from './integrations/superpowers.ts';
 
-interface SplitPart { title: string; points: number | null }
+interface SplitPart { title: string; points: number | null; /** the steps of the task this part covers, from to (inclusive): the part then carries those steps and the files they name */ steps?: readonly [number, number] }
 export interface SplitSpec { id: string; parts: readonly SplitPart[] }
 export interface SplitResult { text: string; /** task id -> the ids of its parts, the task's own first */ ids: Map<string, string[]> }
 
+const STEP = /^\s*(?:[-*]\s+(?:\[[ xX]\]\s+)?)?\*\*Step\s+(\d+)[a-z]?\b/i, PATHLIKE = /^[\w@.\-/[\]()]+\/[\w@.\-/[\]()]*\.[A-Za-z0-9]{1,8}$/;
 const HEADING = /^(#{1,6})[ \t]/, FENCE = /^[ \t]*(```|~~~)/, POINTS = /^(\s*(?:[-*]\s+)?\*{0,2}Points:\*{0,2}\s*)(\d+(?:\.\d+)?)\s*$/i, FILES = /^\s*(?:[-*]\s+)?\*{0,2}Files:\*{0,2}/i, ITEM = /^\s*[-*]\s+(?!\[[ xX]\])/;
 
 /** The ids a split gives the parts of task `id`: the task keeps `id`; part n (from 2) is `<id>.p<n>`. */
@@ -22,6 +24,35 @@ function sectionEnd(lines: readonly string[], start: number, level: number): num
     if (h !== null && (h[1] as string).length <= level) return i;
   }
   return lines.length;
+}
+
+
+/** Distribute the body of a task over its parts by step range. Returns the lines before the first step (the head, kept by the first part) and each part's own steps, in spec order. @throws Error when the ranges do not fit the steps the task has. */
+function distribute(id: string, body: readonly string[], parts: readonly SplitPart[]): { head: string[]; parts: string[][] } {
+  const marks: Array<{ at: number; n: number }> = [];
+  let fence = false;
+  body.forEach((l, i) => { if (FENCE.test(l)) { fence = !fence; return; } const m = fence ? null : STEP.exec(l); if (m !== null) marks.push({ at: i, n: Number(m[1]) }); });
+  if (marks.length === 0) throw new Error(`task ${id} has no steps to distribute`);
+  const owner = (n: number): number => parts.findIndex((p) => p.steps !== undefined && n >= p.steps[0] && n <= p.steps[1]);
+  parts.forEach((p, k) => {
+    const [a, b] = p.steps as readonly [number, number];
+    if (!(a <= b)) throw new Error(`task ${id}: part ${k + 1} has the step range ${a}-${b}`);
+    for (const q of parts.slice(k + 1)) { const [c, d] = q.steps as readonly [number, number]; if (a <= d && c <= b) throw new Error(`task ${id}: the step ranges ${a}-${b} and ${c}-${d} overlap`); }
+    if (!marks.some((m) => m.n >= a && m.n <= b)) throw new Error(`task ${id}: part ${k + 1} covers steps ${a}-${b}, which the task does not have`);
+  });
+  for (const m of marks) if (owner(m.n) < 0) throw new Error(`task ${id}: step ${m.n} is in no part`);
+  const out: string[][] = parts.map(() => []);
+  const head = body.slice(1, (marks[0] as { at: number }).at);
+  marks.forEach((m, i) => { const end = i + 1 < marks.length ? (marks[i + 1] as { at: number }).at : body.length; (out[owner(m.n)] as string[]).push(...body.slice(m.at, end)); });
+  for (const o of out) while (o.length && (o[o.length - 1] as string).trim() === '') o.pop();
+  return { head, parts: out };
+}
+
+/** The path-like names in backticks in some lines, in order, without repeats. */
+function pathsIn(lines: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const l of lines) for (const m of l.matchAll(/`([^`\s]+)`/g)) { const t = (m[1] as string).replace(/:\d+(?:-\d+)?$/, ''); if (PATHLIKE.test(t) && !t.startsWith('http') && !out.includes(t)) out.push(t); }
+  return out;
 }
 
 /** @throws Error for a task id the document does not hold, a task named twice, or fewer than two parts. */
@@ -44,6 +75,26 @@ export function splitPlanText(text: string, name: string, specs: readonly SplitS
     body[0] = `${hashes} Task ${t.id}: ${t.alias !== null ? `[${t.alias}] ` : ''}${first.title.trim()}`;
     const pi = body.findIndex((l) => POINTS.test(l));
     if (first.points !== null) { if (pi >= 0) body[pi] = (body[pi] as string).replace(POINTS, (_m, pre: string) => `${pre}${first.points}`); else body.splice(1, 0, '', `**Points:** ${first.points}`); }
+    const dist = s.parts.every((p) => p.steps !== undefined) ? distribute(t.id, body, s.parts) : null;
+    const filesBlock = (paths: readonly string[]): string[] => ['**Files:**', ...paths.map((q) => `- Create / Modify: \`${q}\``)];
+    if (dist !== null) { // the steps move to the part that covers them; each part lists the files its own steps name (else the task's list)
+      const fi0 = body.findIndex((l) => FILES.test(l)), orig: string[] = [];
+      if (fi0 >= 0) { orig.push(body[fi0] as string); for (let i = fi0 + 1; i < body.length && (ITEM.test(body[i] as string) || (body[i] as string).trim() === '' && ITEM.test(body[i + 1] ?? '')); i++) orig.push(body[i] as string); }
+      const head = [body[0] as string, ...dist.head];
+      const hp = head.findIndex((l) => POINTS.test(l));
+      if (first.points !== null) { if (hp >= 0) head[hp] = (head[hp] as string).replace(POINTS, (_m, pre: string) => `${pre}${first.points}`); else head.splice(1, 0, '', `**Points:** ${first.points}`); }
+      const mine0 = pathsIn(dist.parts[0] as string[]), hf = head.findIndex((l) => FILES.test(l));
+      if (hf >= 0 && mine0.length) { let e = hf + 1; while (e < head.length && (ITEM.test(head[e] as string) || (head[e] as string).trim() === '' && ITEM.test(head[e + 1] ?? ''))) e++; head.splice(hf, e - hf, ...filesBlock(mine0)); }
+      const made2: string[] = [t.id], extra2: string[] = [];
+      s.parts.slice(1).forEach((p, k) => {
+        const id = partId(t.id, k + 2), steps = dist.parts[k + 1] as string[], mine = pathsIn(steps);
+        made2.push(id);
+        extra2.push('', `${hashes} Task ${id}: ${p.title.trim()}`, '', ...(p.points !== null ? [`**Points:** ${p.points}`, ''] : []), `Split from Task ${t.id}: one plan task is one tracker issue.`, '', ...(mine.length ? filesBlock(mine) : orig.length && opts.files === 'inherit' ? orig : ['**Files:** none (the steps of this part name no file).']), '', ...steps);
+      });
+      ids.set(t.id, made2);
+      lines.splice(start, end - start, ...head, '', ...(dist.parts[0] as string[]), ...extra2, '');
+      continue;
+    }
     let inherit: string[] = [];
     if (opts.files === 'inherit') {
       const fi = body.findIndex((l) => FILES.test(l));

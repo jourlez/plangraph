@@ -302,7 +302,7 @@ async function spLink(ctx: Ctx, args: Args<{ tasks?: string; track?: string; 'tr
 
 
 // `record split --from FILE [--files inherit|none] [--write]`: split plan tasks so that one plan task is one tracker issue. FILE is a JSON list of
-// {"task": "sp:SLUG/N", "parts": [{"title", "points", "jira"}]}. The plan documents are rewritten (lib/split-plan.ts), each plan is ingested again, and the new
+// {"task": "sp:SLUG/N", "parts": [{"title", "points", "jira", "steps": [from, to]}]}. With "steps" on every part, the steps move to the part that covers them and each part lists the files its own steps name. The plan documents are rewritten (lib/split-plan.ts), each plan is ingested again, and the new
 // parts get a schedule row like their task, an edge of kind `split` from every consumer of the task, and the tracker key each part names. A dry run unless --write.
 async function spSplit(ctx: Ctx, args: Args<{ from?: string; files?: string; write?: boolean }>): Promise<number> {
   const v = args.values;
@@ -315,11 +315,11 @@ async function spSplit(ctx: Ctx, args: Args<{ from?: string; files?: string; wri
     if (!Array.isArray(raw)) throw usage('--from needs a JSON list');
     const JIRA = /^[A-Z][A-Z0-9_]{0,23}-\d{1,9}$/, refs = spRead(ctx, 'ref'), planOf = new Map<string, string>();
     for (const r of refs) { const p = Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown; task?: unknown }>)[0] : undefined; if (p !== undefined && typeof p.plan === 'string') planOf.set(String(r.key), p.plan); }
-    const byPlan = new Map<string, Array<{ id: string; key: string; parts: Array<{ title: string; points: number | null; jira: string | null }> }>>();
+    const byPlan = new Map<string, Array<{ id: string; key: string; parts: Array<{ title: string; points: number | null; jira: string | null; steps?: [number, number] }> }>>();
     for (const it of raw as Rec[]) {
       const key = String(it.task ?? ''), plan = planOf.get(key), m = /^sp:[^/]+\/(.+)$/.exec(key);
       if (plan === undefined || m === null) throw usage(`${oneLine(key, 120)} is not a plan task with a plan document (record link plan)`);
-      const parts = (Array.isArray(it.parts) ? it.parts : []).map((p: Rec) => ({ title: String(p.title ?? '').trim(), points: typeof p.points === 'number' && Number.isFinite(p.points) && p.points >= 0 ? p.points : null, jira: typeof p.jira === 'string' && JIRA.test(p.jira) ? p.jira : null }));
+      const parts = (Array.isArray(it.parts) ? it.parts : []).map((p: Rec) => ({ title: String(p.title ?? '').trim(), points: typeof p.points === 'number' && Number.isFinite(p.points) && p.points >= 0 ? p.points : null, jira: typeof p.jira === 'string' && JIRA.test(p.jira) ? p.jira : null, ...(Array.isArray(p.steps) && p.steps.length === 2 && p.steps.every((n: unknown) => Number.isSafeInteger(n)) ? { steps: [p.steps[0], p.steps[1]] as [number, number] } : {}) }));
       if (parts.length < 2 || parts.some((p) => p.title === '')) throw usage(`${oneLine(key, 120)} needs at least two parts, each with a title`);
       (byPlan.get(plan) ?? byPlan.set(plan, []).get(plan) as Array<never>).push({ id: m[1] as string, key, parts } as never);
     }
@@ -353,6 +353,37 @@ async function spSplit(ctx: Ctx, args: Args<{ from?: string; files?: string; wri
     spWrite(ctx, [['edge', keptEdges, edges], ['xref', [...xrefs, ...newX], xrefs], ['schedule', [...sched, ...newS], sched]]);
     ctx.io.out(`split ${tasks} task(s) into ${tasks + parts} (${parts} new): ${newX.length} tracker key(s) linked, ${newS.length} schedule row(s), ${newEdges.length} edge(s) of kind split (${ep.drop.length} whole-task edge(s) replaced); run plangraph maintain build, then plangraph check`);
     ctx.io.data?.({ tasks, newParts: parts, xrefs: newX.length, schedule: newS.length, edges: newEdges.length, written: true }, { next: ['plangraph maintain build'] });
+  } catch (e) { spErrors(e); }
+  return 0;
+}
+
+
+// `record retitle --from FILE [--write]`: give plan tasks new titles. FILE is a JSON object {"sp:SLUG/ID": "title"}. The heading line of each task is rewritten in its plan
+// document (lib/retitle-plan.ts) and each plan is ingested again; ids, bodies, files and links do not move. A dry run unless --write.
+async function spRetitle(ctx: Ctx, args: Args<{ from?: string; write?: boolean }>): Promise<number> {
+  const v = args.values;
+  try {
+    if (v.from === undefined || v.from === '' || v.from.startsWith('--')) throw usage('usage: plangraph record retitle --from FILE [--write]');
+    needBrain(ctx);
+    const SP = await import('../../lib/integrations/superpowers.ts'), { retitlePlanText } = await import('../../lib/retitle-plan.ts');
+    let raw: unknown; try { raw = JSON.parse(SP.readSpFile(spFile(ctx, v.from, 'title list').real, { max: 16 << 20 })); } catch { throw usage('--from needs a JSON object {"sp:SLUG/ID": "title"}'); }
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw usage('--from needs a JSON object {"sp:SLUG/ID": "title"}');
+    const planOf = new Map<string, string>();
+    for (const r of spRead(ctx, 'ref')) { const p = Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown }>)[0] : undefined; if (p !== undefined && typeof p.plan === 'string') planOf.set(String(r.key), p.plan); }
+    const byPlan = new Map<string, Map<string, string>>();
+    for (const [key, title] of Object.entries(raw as Rec)) {
+      const plan = planOf.get(key), m = /^sp:[^/]+\/(.+)$/.exec(key);
+      if (plan === undefined || m === null || typeof title !== 'string') throw usage(`${oneLine(key, 120)} is not a plan task with a plan document`);
+      (byPlan.get(plan) ?? byPlan.set(plan, new Map()).get(plan) as Map<string, string>).set(m[1] as string, title);
+    }
+    const texts = new Map<string, string>(); let changed = 0;
+    for (const [plan, titles] of byPlan) { const f = spFile(ctx, plan, 'plan'), r = retitlePlanText(SP.readSpFile(f.real, { max: SP.LIMITS.planBytes }), f.rel, titles); if (r.changed > 0) { texts.set(f.real, r.text); changed += r.changed; } }
+    if (!v.write) { ctx.io.out(`${changed} title(s) would change in ${texts.size} plan(s); dry run, nothing written; add --write`); ctx.io.data?.({ changed, plans: texts.size, written: false }, { next: [] }); return 0; }
+    for (const [real, text] of texts) fs.writeFileSync(real, text);
+    const rels = [...byPlan.keys()].filter((plan) => texts.has(spFile(ctx, plan, 'plan').real));
+    for (const plan of rels) await spIngest(ctx, { values: {}, positionals: [plan] } as never);
+    ctx.io.out(`retitled ${changed} task(s) in ${texts.size} plan(s); run plangraph maintain build, then plangraph check --conformance`);
+    ctx.io.data?.({ changed, plans: texts.size, written: true }, { next: ['plangraph maintain build'] });
   } catch (e) { spErrors(e); }
   return 0;
 }
@@ -397,6 +428,7 @@ export const commands: CommandMap = {
     options: { ledger: { type: 'string', missing: '--ledger needs a file path or none' }, owner: { type: 'string', missing: '--owner needs a plain name (at most 80 characters)' }, sprint: { type: 'string', missing: '--sprint needs a whole number' }, reassign: { type: 'boolean' }, was: { type: 'string', missing: '--was needs the path of the old plan file' }, renumber: { type: 'string', missing: '--renumber needs a JSON file that maps old task ids to new ones' } },
   },
   'record split': { run: spSplit as never, positionals: [0, 0], writes: 'text', options: { from: { type: 'string', missing: '--from needs a JSON file in the repository' }, files: { type: 'string', missing: '--files is inherit or none' }, write: { type: 'boolean' } }, summary: '--from FILE [--files inherit|none] [--write]: split plan tasks so that one plan task is one tracker issue (FILE lists {task, parts: [{title, points, jira}]}); rewrites the plan documents, ingests them again, links each part to its tracker key, copies the schedule and adds a split edge from every consumer; a dry run unless --write' },
+  'record retitle': { run: spRetitle as never, positionals: [0, 0], writes: 'text', options: { from: { type: 'string', missing: '--from needs a JSON file in the repository' }, write: { type: 'boolean' } }, summary: '--from FILE [--write]: give plan tasks new titles (FILE is {"sp:SLUG/ID": "title"}); rewrites the heading line in each plan document and ingests it again; a dry run unless --write' },
   'record link plan': { run: spLink, positionals: [0, 2], writes: 'text', options: { tasks: { type: 'string', missing: '--tasks needs a comma-separated list of task ids' }, track: { type: 'string', missing: '--track needs a Jira key such as ABC-123' }, 'track-map': { type: 'string', missing: '--track-map needs a JSON file in the repository' }, 'from-links': { type: 'boolean' }, 'id-pattern': { type: 'string', missing: '--id-pattern needs a regular expression' }, 'epic-pattern': { type: 'string', missing: '--epic-pattern needs a regular expression' }, write: { type: 'boolean' } }, summary: 'point a ticket at superpowers plan tasks (refs.plans, fingerprinted by `plangraph check --stale`); --track JIRA_KEY records the Jira ticket an sp: ticket tracks (an xref); --track-map FILE --id-pattern RE [--epic-pattern RE] [--write] does it in bulk from an id-to-key map file (dry run unless --write); --from-links [--write] does it from the matches `check --links` lists, with no map file' },
   'record learning': { run: learn, positionals: [0, 0], writes: 'text', guard: 'strict', options: { 'from-wolf': { type: 'string', missing: LEARN_USAGE } }, summary: 'copy ONE repo rule from .wolf/cerebrum.md into learnings.jsonl' },
 };
