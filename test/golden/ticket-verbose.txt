@@ -2,7 +2,7 @@ $ plangraph ticket T-5 -v
 exit: 0
 --- stdout
 == ticket
-T-5 | 5 SP | <untrusted n="<N>">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted>
+T-5 | 5 SP | <untrusted n="<N>">verdict READY (audit) | plan S1 Ana</untrusted>
 needs: nothing
 needed by: 3 tickets
 <untrusted src="ticket:T-5" n="<N>" len="119">

@@ -2,7 +2,7 @@ $ plangraph ticket T-12 --depth 2
 exit: 0
 --- stdout
 == ticket
-T-12 | 3 SP | <untrusted n="<N>">Jira To Do | verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 3 | 1 finding | <untrusted n="<N>">ticket 12</untrusted>
+T-12 | 3 SP | <untrusted n="<N>">verdict READY (audit) | plan S1 Ana</untrusted> | needs 0 | needed by 3 | 1 finding | <untrusted n="<N>">ticket 12</untrusted>
 == ready
 NOT READY T-12
 - open item [note]
