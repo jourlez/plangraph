@@ -33,14 +33,22 @@ function distribute(id: string, body: readonly string[], parts: readonly SplitPa
   let fence = false;
   body.forEach((l, i) => { if (FENCE.test(l)) { fence = !fence; return; } const m = fence ? null : STEP.exec(l); if (m !== null) marks.push({ at: i, n: Number(m[1]) }); });
   if (marks.length === 0) throw new Error(`task ${id} has no steps to distribute`);
-  const owner = (n: number): number => parts.findIndex((p) => p.steps !== undefined && n >= p.steps[0] && n <= p.steps[1]);
-  parts.forEach((p, k) => {
-    const [a, b] = p.steps as readonly [number, number];
+  const ranged = parts.map((p, k) => ({ k, a: (p.steps as readonly [number, number])[0], b: (p.steps as readonly [number, number])[1] }));
+  const top = Math.max(...marks.map((m) => m.n));
+  ranged.forEach(({ k, a, b }) => {
     if (!(a <= b)) throw new Error(`task ${id}: part ${k + 1} has the step range ${a}-${b}`);
-    for (const q of parts.slice(k + 1)) { const [c, d] = q.steps as readonly [number, number]; if (a <= d && c <= b) throw new Error(`task ${id}: the step ranges ${a}-${b} and ${c}-${d} overlap`); }
-    if (!marks.some((m) => m.n >= a && m.n <= b)) throw new Error(`task ${id}: part ${k + 1} covers steps ${a}-${b}, which the task does not have`);
+    for (const q of ranged.slice(k + 1)) if (a <= q.b && q.a <= b) throw new Error(`task ${id}: the step ranges ${a}-${b} and ${q.a}-${q.b} overlap`);
+    // a range that starts above the last step the document has: the tracker counted steps of an earlier text; the part then carries no step. Inside the document's span a range with no step is an error.
+    if (a <= top && !marks.some((m) => m.n >= a && m.n <= b)) throw new Error(`task ${id}: part ${k + 1} covers steps ${a}-${b}, which the task does not have`);
   });
-  for (const m of marks) if (owner(m.n) < 0) throw new Error(`task ${id}: step ${m.n} is in no part`);
+  // a step in a range goes to that part; a step outside every range (step 0, a gap, steps after the last range) goes to the part whose range ends nearest before it, else to the first range
+  const sorted = [...ranged].sort((x, y) => x.a - y.a);
+  const owner = (n: number): number => {
+    const hit = ranged.find((r) => n >= r.a && n <= r.b);
+    if (hit !== undefined) return hit.k;
+    const before = sorted.filter((r) => r.b < n).pop();
+    return (before ?? (sorted[0] as { k: number })).k;
+  };
   const out: string[][] = parts.map(() => []);
   const head = body.slice(1, (marks[0] as { at: number }).at);
   marks.forEach((m, i) => { const end = i + 1 < marks.length ? (marks[i + 1] as { at: number }).at : body.length; (out[owner(m.n)] as string[]).push(...body.slice(m.at, end)); });
@@ -84,7 +92,8 @@ export function splitPlanText(text: string, name: string, specs: readonly SplitS
       const hp = head.findIndex((l) => POINTS.test(l));
       if (first.points !== null) { if (hp >= 0) head[hp] = (head[hp] as string).replace(POINTS, (_m, pre: string) => `${pre}${first.points}`); else head.splice(1, 0, '', `**Points:** ${first.points}`); }
       const mine0 = pathsIn(dist.parts[0] as string[]), hf = head.findIndex((l) => FILES.test(l));
-      if (hf >= 0 && mine0.length) { let e = hf + 1; while (e < head.length && (ITEM.test(head[e] as string) || (head[e] as string).trim() === '' && ITEM.test(head[e + 1] ?? ''))) e++; head.splice(hf, e - hf, ...filesBlock(mine0)); }
+      if (hf < 0 && mine0.length) head.push('', ...filesBlock(mine0));
+      else if (hf >= 0 && mine0.length) { let e = hf + 1; while (e < head.length && (ITEM.test(head[e] as string) || (head[e] as string).trim() === '' && ITEM.test(head[e + 1] ?? ''))) e++; head.splice(hf, e - hf, ...filesBlock(mine0)); }
       const made2: string[] = [t.id], extra2: string[] = [];
       s.parts.slice(1).forEach((p, k) => {
         const id = partId(t.id, k + 2), steps = dist.parts[k + 1] as string[], mine = pathsIn(steps);

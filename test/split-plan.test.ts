@@ -35,9 +35,17 @@ test('splitPlanText with step ranges: each part carries its steps and the files 
   assert.match(r.text, /Step 99 inside a fence/);
 });
 
-test('splitPlanText with step ranges: an overlap, a step in no part and a range with no step are refused', () => {
+test('splitPlanText with step ranges: an overlap and a reversed range are refused; a range inside the span with no step is refused', () => {
   const go = (a: [number, number], b: [number, number]) => splitPlanText(STEPS, 'a.md', [{ id: '1', parts: [{ title: 'A', points: 1, steps: a }, { title: 'B', points: 1, steps: b }] }], { files: 'none' });
   assert.throws(() => go([1, 2], [2, 4]), /overlap/);
-  assert.throws(() => go([1, 2], [3, 3]), /step 4 is in no part/);
-  assert.throws(() => go([1, 2], [3, 4].map((n) => n + 10) as [number, number]), /does not have/);
+  assert.throws(() => go([3, 2], [4, 4]), /step range 3-2/);
+  const gap = ['# A', '', '### Task 1: X', '', '- [ ] **Step 1: a**', '- [ ] **Step 5: b**', ''].join('\n');
+  assert.throws(() => splitPlanText(gap, 'a.md', [{ id: '1', parts: [{ title: 'A', points: 1, steps: [1, 1] }, { title: 'B', points: 1, steps: [3, 4] }] }], { files: 'none' }), /covers steps 3-4, which the task does not have/);
+});
+
+test('splitPlanText with step ranges: step 0 and steps after the last range go to a neighbour; a range above the last step carries no step', () => {
+  const plan = ['# Acme', '', '### Task 1: Admin UI', '', '**Points:** 8', '', '- [ ] **Step 0: Guard** — `src/g.ts`', '- [ ] **Step 1: A** — `src/a.ts`', '- [ ] **Step 2: B** — `src/b.ts`', '- [ ] **Step 3: C** — `src/c.ts`', ''].join('\n');
+  const r = splitPlanText(plan, 'a.md', [{ id: '1', parts: [{ title: 'A', points: 1, steps: [1, 1] }, { title: 'B', points: 1, steps: [2, 2] }, { title: 'C', points: 1, steps: [9, 10] }] }], { files: 'none' });
+  const t = parsePlan(r.text, 'a.md').tasks;
+  assert.deepEqual(t.map((x) => [x.id, x.files]), [['1', ['src/g.ts', 'src/a.ts']], ['1.p2', ['src/b.ts', 'src/c.ts']], ['1.p3', []]], 'step 0 joins the first range, step 3 the range that ends before it');
 });
