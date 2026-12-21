@@ -26,3 +26,11 @@ test('sprint rows with their days, and work items with sprint id, sprint days an
   assert.equal(f?.parent, 'ST-100');
   assert.equal(f?.issue_type, 'Story');
 });
+
+test('a work item in no sprint carries an empty sprint (known) while a missing sprints list carries none', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-hsp-')); made.push(d);
+  writeHistoryRows(d, 'work_item', [{ ...workItem('ST', 1), sprints: [] }], { seen: SEEN });
+  const f = historyObservations(d)[0]?.fields;
+  assert.equal(f?.sprint, '');
+  assert.equal(f?.sprint_name, undefined);
+});

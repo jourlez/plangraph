@@ -58,6 +58,7 @@ export function historyObservations(dir: string): Obs[] {
       const fields: Rec = { status: str(r.status), updated: str(r.updated), title: str(r.summary), summary: str(r.summary) };
       if (typeof r.points === 'number' && Number.isFinite(r.points)) fields.story_points = r.points;
       if (assignee !== '') fields.assignee = assignee;
+      if (!current && Array.isArray(r.sprints) && r.sprints.length === 0) fields.sprint = ''; // in no sprint: known, not unknown (the writer then diffs it against the plan)
       if (current) { const sid = str(current.id).replace(/^jira:/, ''); if (/^\d{1,12}$/.test(sid)) fields.sprint = sid; } // the tracker sprint id: the writer maps a plan sprint to it and diffs the sprint of an issue
       const parentKey = str(r.parent).replace(/^jira:/, ''); // the issue's parent (its epic, in a team-managed project): `check --conformance` and DRIFT_PARENT read it
       if (parentKey !== '') fields.parent = parentKey;
