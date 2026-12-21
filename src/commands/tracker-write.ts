@@ -5,7 +5,7 @@
 // the flags (lib/jira/write.ts refuses again inside the writer). Reads (a re-read before an update, a search by label, a user search) use the read-only client.
 import fs from 'node:fs';
 import path from 'node:path';
-import { changeSetId, ChangeError, CREATED_LABEL, describeChange, diffToTracker, ISSUE_KEY, PUSH_FIELDS, taskLabel } from '../../lib/tracker-changes.ts';
+import { changeSetId, ChangeError, CREATED_LABEL, DEFAULT_PUSH, describeChange, diffToTracker, ISSUE_KEY, PUSH_FIELDS, taskLabel } from '../../lib/tracker-changes.ts';
 import type { Change, PlanTicket, PushField, TrackerIssueState } from '../../lib/tracker-changes.ts';
 import { parseAuthorize } from '../../lib/tracker.ts';
 import type { Authorize, JiraWriter, JiraClient } from '../../lib/tracker.ts';
@@ -38,7 +38,7 @@ const CUSTOM = /^customfield_\d{1,9}$/;
 function trackerCfg(ctx: Ctx): TrackerCfg {
   const all = ctx.config() as unknown as Rec, t = (all.tracker !== null && typeof all.tracker === 'object' ? all.tracker : {}) as Rec;
   const fetchJira = (all.fetch !== null && typeof all.fetch === 'object' ? ((all.fetch as Rec).jira ?? {}) : {}) as Rec;
-  let push: PushField[] = [...PUSH_FIELDS];
+  let push: PushField[] = [...DEFAULT_PUSH];
   if (t.push !== undefined) {
     if (!Array.isArray(t.push) || t.push.some((x) => !(PUSH_FIELDS as readonly unknown[]).includes(x))) throw usage(`config tracker.push must list some of ${PUSH_FIELDS.join(', ')} (status is never pushed by a diff)`);
     push = [...new Set(t.push as PushField[])];
@@ -72,7 +72,7 @@ function trackerStates(ctx: Ctx): { states: Map<string, TrackerIssueState>; spri
     if (sysName(o.sys) !== 'jira') continue;
     const f = o.fields, pts = Number(f.story_points), ids = str(f.sprint).split(',').map(Number).filter(Number.isSafeInteger);
     const sp = f.sprint === undefined ? undefined : ids.length ? sprintNumber(str(f.sprint_name)) : null; // not carried: unknown, never diffed
-    states.set(o.xid, { key: o.xid, summary: str(f.summary) || str(f.title), status: str(f.status), assignee: str(f.assignee), points: f.story_points !== undefined && Number.isFinite(pts) ? pts : undefined, sprint: sp, updated: str(f.updated) });
+    states.set(o.xid, { key: o.xid, summary: str(f.summary) || str(f.title), status: str(f.status), assignee: str(f.assignee), ...(f.parent !== undefined ? { parent: str(f.parent) || null } : {}), points: f.story_points !== undefined && Number.isFinite(pts) ? pts : undefined, sprint: sp, updated: str(f.updated) });
   }
   return { states, sprintIds };
 }
@@ -188,14 +188,14 @@ const appliedBefore = (ctx: Ctx, preview: string): Set<string> => {
 
 // ---------------------------------------------------------------- reading the tracker before a write
 const isoMs = (s: unknown): number => Date.parse(String(s ?? ''));
-interface Seen { updated: string; status: string; assignee: string | null; points: number | null; sprint: number | null; parent: string | null }
+interface Seen { summary: string; updated: string; status: string; assignee: string | null; points: number | null; sprint: number | null; parent: string | null }
 async function reread(read: JiraClient, key: string, cfg: TrackerCfg): Promise<Seen> {
   const fields = ['summary', 'status', 'assignee', 'updated', 'parent', ...(cfg.pointsField ? [cfg.pointsField] : []), ...(cfg.sprintField ? [cfg.sprintField] : [])];
   const j = (await read.issue(key, fields)) as unknown as { fields?: Json };
   const f = j.fields ?? {};
   const a = f.assignee as Json | null | undefined, sp = cfg.sprintField ? f[cfg.sprintField] : undefined, pt = cfg.pointsField ? f[cfg.pointsField] : undefined;
   const ids = Array.isArray(sp) ? sp.map((s) => Number((s as Json).id)).filter(Number.isSafeInteger) : [];
-  return { updated: str(f.updated), status: str((f.status as Json | undefined)?.name), assignee: a ? str(a.accountId) || str(a.name) || null : null, points: typeof pt === 'number' ? pt : null, sprint: ids.length ? (ids[ids.length - 1] as number) : null, parent: str((f.parent as Json | undefined)?.key) || null };
+  return { summary: str(f.summary), updated: str(f.updated), status: str((f.status as Json | undefined)?.name), assignee: a ? str(a.accountId) || str(a.name) || null : null, points: typeof pt === 'number' ? pt : null, sprint: ids.length ? (ids[ids.length - 1] as number) : null, parent: str((f.parent as Json | undefined)?.key) || null };
 }
 /** True when the issue already holds every value of the change. */
 function holds(s: Seen, payload: Json, cfg: TrackerCfg): boolean {
@@ -205,6 +205,7 @@ function holds(s: Seen, payload: Json, cfg: TrackerCfg): boolean {
     else if (k === cfg.sprintField) { if (s.sprint !== v) return false; }
     else if (k === 'parent') { if (s.parent !== str((v as Json).key)) return false; }
     else if (k === 'status') { if (s.status.toLowerCase() !== String(v).toLowerCase()) return false; }
+    else if (k === 'summary') { if (s.summary !== String(v)) return false; }
   }
   return true;
 }
@@ -216,6 +217,7 @@ function previousOf(s: Seen, payload: Json, cfg: TrackerCfg, dc: boolean): Json 
     else if (cfg.pointsField && k === cfg.pointsField) out[k] = s.points;
     else if (cfg.sprintField && k === cfg.sprintField) out[k] = s.sprint;
     else if (k === 'parent') out.parent = s.parent === null ? null : { key: s.parent };
+    else if (k === 'summary') out.summary = s.summary;
   }
   return out;
 }

@@ -300,6 +300,57 @@ async function spLink(ctx: Ctx, args: Args<{ tasks?: string; track?: string; 'tr
   return 0;
 }
 
+
+// `record split --from FILE [--files inherit|none] [--write]`: split plan tasks so that one plan task is one tracker issue. FILE is a JSON list of
+// {"task": "sp:SLUG/N", "parts": [{"title", "points", "jira"}]}. The plan documents are rewritten (lib/split-plan.ts), each plan is ingested again, and the new
+// parts get a schedule row like their task, an edge of kind `split` from every consumer of the task, and the tracker key each part names. A dry run unless --write.
+async function spSplit(ctx: Ctx, args: Args<{ from?: string; files?: string; write?: boolean }>): Promise<number> {
+  const v = args.values;
+  try {
+    if (v.from === undefined || v.from === '' || v.from.startsWith('--')) throw usage('usage: plangraph record split --from FILE [--files inherit|none] [--write]');
+    if (v.files !== undefined && v.files !== 'inherit' && v.files !== 'none') throw usage('--files is inherit (each part lists the task\'s files) or none');
+    needBrain(ctx);
+    const SP = await import('../../lib/integrations/superpowers.ts'), { splitPlanText, partId } = await import('../../lib/split-plan.ts');
+    let raw: unknown; try { raw = JSON.parse(SP.readSpFile(spFile(ctx, v.from, 'split list').real, { max: 8 << 20 })); } catch { throw usage('--from needs a JSON list of {"task": "sp:SLUG/N", "parts": [{"title", "points", "jira"}]}'); }
+    if (!Array.isArray(raw)) throw usage('--from needs a JSON list');
+    const JIRA = /^[A-Z][A-Z0-9_]{0,23}-\d{1,9}$/, refs = spRead(ctx, 'ref'), planOf = new Map<string, string>();
+    for (const r of refs) { const p = Array.isArray(r.plans) ? (r.plans as Array<{ plan?: unknown; task?: unknown }>)[0] : undefined; if (p !== undefined && typeof p.plan === 'string') planOf.set(String(r.key), p.plan); }
+    const byPlan = new Map<string, Array<{ id: string; key: string; parts: Array<{ title: string; points: number | null; jira: string | null }> }>>();
+    for (const it of raw as Rec[]) {
+      const key = String(it.task ?? ''), plan = planOf.get(key), m = /^sp:[^/]+\/(.+)$/.exec(key);
+      if (plan === undefined || m === null) throw usage(`${oneLine(key, 120)} is not a plan task with a plan document (record link plan)`);
+      const parts = (Array.isArray(it.parts) ? it.parts : []).map((p: Rec) => ({ title: String(p.title ?? '').trim(), points: typeof p.points === 'number' && Number.isFinite(p.points) && p.points >= 0 ? p.points : null, jira: typeof p.jira === 'string' && JIRA.test(p.jira) ? p.jira : null }));
+      if (parts.length < 2 || parts.some((p) => p.title === '')) throw usage(`${oneLine(key, 120)} needs at least two parts, each with a title`);
+      (byPlan.get(plan) ?? byPlan.set(plan, []).get(plan) as Array<never>).push({ id: m[1] as string, key, parts } as never);
+    }
+    const texts = new Map<string, string>(); let tasks = 0, parts = 0;
+    for (const [plan, items] of byPlan) {
+      const f = spFile(ctx, plan, 'plan'), r = splitPlanText(SP.readSpFile(f.real, { max: SP.LIMITS.planBytes }), f.rel, items.map((i) => ({ id: i.id, parts: i.parts })), { files: v.files === 'none' ? 'none' : 'inherit' });
+      texts.set(f.real, r.text); tasks += items.length; parts += items.reduce((a, i) => a + i.parts.length - 1, 0);
+    }
+    if (!v.write) { ctx.io.out(`${tasks} task(s) in ${byPlan.size} plan(s) would become ${tasks + parts} tasks (${parts} new); dry run, nothing written; add --write`); ctx.io.data?.({ tasks, newParts: parts, plans: byPlan.size, written: false }, { next: [] }); return 0; }
+    for (const [real, text] of texts) fs.writeFileSync(real, text);
+    for (const plan of byPlan.keys()) await spIngest(ctx, { values: {}, positionals: [plan] } as never);
+    const edges = spReadTarget(ctx, 'edge'), xrefs = spReadTarget(ctx, 'xref'), sched = spReadTarget(ctx, 'schedule');
+    const newEdges: Rec[] = [], newX: Rec[] = [], newS: Rec[] = [], have = new Set(edges.map((e) => `${e.consumer}\0${e.producer}`));
+    const claimed = new Set(xrefs.filter((x) => x.type === 'ticket' && String(x.sys).split(':')[0] === 'jira').map((x) => String(x.xid))), hasX = new Set(xrefs.filter((x) => x.type === 'ticket' && String(x.sys).split(':')[0] === 'jira').map((x) => String(x.id)));
+    for (const items of byPlan.values()) for (const it of items) {
+      const slug = it.key.slice(0, it.key.length - it.id.length - 1), parent = sched.find((s) => s.key === it.key && s.version === 'current');
+      it.parts.forEach((p, n) => {
+        const key = `${slug}/${partId(it.id, n + 1)}`;
+        if (p.jira !== null && !claimed.has(p.jira) && !hasX.has(key)) { newX.push({ type: 'ticket', id: key, sys: 'jira', xid: p.jira }); claimed.add(p.jira); }
+        if (n === 0) return;
+        if (parent !== undefined && !sched.some((s) => s.key === key && s.version === 'current')) newS.push({ version: 'current', key, owner: parent.owner, sprint: parent.sprint });
+        for (const e of edges) if (e.producer === it.key && e.kind !== 'split' && !have.has(`${e.consumer}\0${key}`)) { have.add(`${e.consumer}\0${key}`); newEdges.push({ consumer: e.consumer, producer: key, kind: 'split', note: `needs every part of ${it.key}` }); }
+      });
+    }
+    spWrite(ctx, [['edge', [...edges, ...newEdges], edges], ['xref', [...xrefs, ...newX], xrefs], ['schedule', [...sched, ...newS], sched]]);
+    ctx.io.out(`split ${tasks} task(s) into ${tasks + parts} (${parts} new): ${newX.length} tracker key(s) linked, ${newS.length} schedule row(s), ${newEdges.length} edge(s) of kind split; run plangraph maintain build, then plangraph check`);
+    ctx.io.data?.({ tasks, newParts: parts, xrefs: newX.length, schedule: newS.length, edges: newEdges.length, written: true }, { next: ['plangraph maintain build'] });
+  } catch (e) { spErrors(e); }
+  return 0;
+}
+
 // ---- OpenWolf: read-through only; the only write is one record into plangraph's own learnings.jsonl, printed fenced ----
 const LEARN_USAGE = 'usage: plangraph record learning --from-wolf <handle|"text">';
 async function learn(ctx: Ctx, args: Args<{ 'from-wolf'?: string }>): Promise<number> {
@@ -339,6 +390,7 @@ export const commands: CommandMap = {
     run: spIngest, positionals: [0, 1], writes: 'text', summary: 'superpowers plan + ledger -> tickets, edges, findings, refs (read-only on superpowers files)',
     options: { ledger: { type: 'string', missing: '--ledger needs a file path or none' }, owner: { type: 'string', missing: '--owner needs a plain name (at most 80 characters)' }, sprint: { type: 'string', missing: '--sprint needs a whole number' }, reassign: { type: 'boolean' }, was: { type: 'string', missing: '--was needs the path of the old plan file' }, renumber: { type: 'string', missing: '--renumber needs a JSON file that maps old task ids to new ones' } },
   },
+  'record split': { run: spSplit as never, positionals: [0, 0], writes: 'text', options: { from: { type: 'string', missing: '--from needs a JSON file in the repository' }, files: { type: 'string', missing: '--files is inherit or none' }, write: { type: 'boolean' } }, summary: '--from FILE [--files inherit|none] [--write]: split plan tasks so that one plan task is one tracker issue (FILE lists {task, parts: [{title, points, jira}]}); rewrites the plan documents, ingests them again, links each part to its tracker key, copies the schedule and adds a split edge from every consumer; a dry run unless --write' },
   'record link plan': { run: spLink, positionals: [0, 2], writes: 'text', options: { tasks: { type: 'string', missing: '--tasks needs a comma-separated list of task ids' }, track: { type: 'string', missing: '--track needs a Jira key such as ABC-123' }, 'track-map': { type: 'string', missing: '--track-map needs a JSON file in the repository' }, 'from-links': { type: 'boolean' }, 'id-pattern': { type: 'string', missing: '--id-pattern needs a regular expression' }, 'epic-pattern': { type: 'string', missing: '--epic-pattern needs a regular expression' }, write: { type: 'boolean' } }, summary: 'point a ticket at superpowers plan tasks (refs.plans, fingerprinted by `plangraph check --stale`); --track JIRA_KEY records the Jira ticket an sp: ticket tracks (an xref); --track-map FILE --id-pattern RE [--epic-pattern RE] [--write] does it in bulk from an id-to-key map file (dry run unless --write); --from-links [--write] does it from the matches `check --links` lists, with no map file' },
   'record learning': { run: learn, positionals: [0, 0], writes: 'text', guard: 'strict', options: { 'from-wolf': { type: 'string', missing: LEARN_USAGE } }, summary: 'copy ONE repo rule from .wolf/cerebrum.md into learnings.jsonl' },
 };

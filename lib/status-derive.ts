@@ -45,6 +45,9 @@ export function historyObservations(dir: string): Obs[] {
       const fields: Rec = { status: str(r.status), updated: str(r.updated), title: str(r.summary), summary: str(r.summary) };
       if (typeof r.points === 'number' && Number.isFinite(r.points)) fields.story_points = r.points;
       if (assignee !== '') fields.assignee = assignee;
+      const parentKey = str(r.parent).replace(/^jira:/, ''); // the issue's parent (its epic, in a team-managed project): `check --conformance` and DRIFT_PARENT read it
+      if (parentKey !== '') fields.parent = parentKey;
+      if (str(r.type) !== '') fields.issue_type = str(r.type);
       if (current) { fields.sprint_name = str(current.name); fields.sprint_state = str(current.state); }
       const tenant = str((r.src as Rec | undefined)?.tenant), sys = tenant !== '' && sysOk(`jira:${tenant}`) ? `jira:${tenant}` : 'jira';
       out.push({ sys, xid: str(r.key), fields, seen: (str(r.seen) || str(r.updated)).slice(0, 10) });

@@ -4,8 +4,10 @@
 // through a transition that a person named, the violators list of `check --links`, or a reopening that stands over a Done tracker status.
 import crypto from 'node:crypto';
 
-export type PushField = 'sprint' | 'assignee' | 'points' | 'parent';
-export const PUSH_FIELDS: readonly PushField[] = ['sprint', 'assignee', 'points', 'parent'];
+export type PushField = 'sprint' | 'assignee' | 'points' | 'parent' | 'title';
+export const PUSH_FIELDS: readonly PushField[] = ['sprint', 'assignee', 'points', 'parent', 'title'];
+/** What is pushed when config tracker.push is absent: the title is opt-in, since it renames existing issues. */
+export const DEFAULT_PUSH: readonly PushField[] = ['sprint', 'assignee', 'points', 'parent'];
 export const ISSUE_KEY = /^[A-Z][A-Z0-9_]{0,23}-\d{1,9}$/;
 
 export type Change = { op: 'create' | 'update' | 'transition' | 'delete'; task: string; key?: string; fields: Record<string, unknown>; before?: Record<string, unknown> };
@@ -61,6 +63,7 @@ export function diffToTracker(plan: PlanSide, tracker: ReadonlyMap<string, Track
       if (push.has('sprint') && t.sprint !== null && cur.sprint !== undefined && cur.sprint !== t.sprint) { fields.sprint = t.sprint; before.sprint = cur.sprint; }
       if (push.has('assignee') && t.owner !== null && t.owner !== '' && norm(cur.assignee) !== norm(t.owner)) { fields.assignee = t.owner; before.assignee = cur.assignee; }
       if (push.has('points') && t.sp !== null && cur.points !== undefined && cur.points !== t.sp) { fields.points = t.sp; before.points = cur.points; }
+      if (push.has('title') && t.summary.trim() !== '' && cur.summary.trim() !== '' && cur.summary.trim() !== t.summary.trim()) { fields.summary = t.summary.trim(); before.summary = cur.summary; } // the plan title renames the issue
       const parent = push.has('parent') && cur.parent !== undefined ? parentOf(t) : null;
       if (parent !== null && cur.parent !== parent && ISSUE_KEY.test(parent)) { fields.parent = parent; before.parent = cur.parent; }
       if (Object.keys(fields).length) updates.push({ op: 'update', task: t.key, key: t.linked, fields, before: { ...before, updated: cur.updated } });

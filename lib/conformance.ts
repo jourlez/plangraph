@@ -1,0 +1,131 @@
+// lib/conformance.ts: the rules a finished plan must satisfy, each an exact deterministic check over plain rows. Pure: no I/O, no clock, no network. The rules are
+// chosen by the `conformance` section of config.json (a rule that is not named is not run), so the tool stays general. Every rule says what it proves and what it cannot.
+
+export interface ConfTask {
+  key: string; title: string; sp: number | null; owner: string | null; sprint: number | null; open: boolean;
+  /** the plan epic key, and the plan document the task belongs to (null when it has none) */ epic: string | null; plan: string | null;
+  /** how many files the task lists */ files: number;
+  /** the tracker keys its links name */ issues: readonly string[];
+}
+export interface ConfInput {
+  tasks: readonly ConfTask[];
+  /** plan epic key -> its tracker issue key (null when it has none) */ epicIssue: ReadonlyMap<string, string | null>;
+  edges: ReadonlyArray<{ consumer: string; producer: string }>;
+  /** tracker issue key -> its parent key, for the issues observed (an issue absent here is not checked) */ parentOf: ReadonlyMap<string, string | null>;
+  /** tracker issue keys in scope that no plan task owns */ unownedIssues: readonly string[];
+  caps: Readonly<Record<string, number>>; minPerSprint: Readonly<Record<string, number>>;
+  /** requirement ids with no task, fragments no one waived, and links read as suspect (null: the project has no requirements profile) */ requirements: { uncovered: readonly string[]; fragments: readonly string[]; suspect: readonly string[] } | null;
+  /** open producers of tasks counted Done: "consumer needs producer" */ doneOverOpen: readonly string[];
+}
+export interface RuleResult { rule: string; ran: boolean; checked: number; violations: string[]; proves: string; cannot: string }
+
+type Rec = Record<string, unknown>;
+const obj = (v: unknown): Rec => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : {});
+const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+
+const RULES = ['load', 'handoff', 'epics', 'parent', 'one_to_one', 'max_points', 'titles', 'files', 'requirements', 'done_over_open'] as const;
+
+const res = (rule: string, checked: number, violations: string[], proves: string, cannot: string): RuleResult => ({ rule, ran: true, checked, violations, proves, cannot });
+
+/** Every rule the config names, in a fixed order. @throws Error for a rule name that does not exist or an option of the wrong kind. */
+export function conformance(input: ConfInput, cfgIn: unknown): RuleResult[] {
+  const cfg = obj(cfgIn);
+  for (const k of Object.keys(cfg)) if (!(RULES as readonly string[]).includes(k)) throw new Error(`config conformance.${k} is not a rule (${RULES.join(', ')})`);
+  const out: RuleResult[] = [];
+  const on = (r: string): boolean => cfg[r] !== undefined && cfg[r] !== false;
+  const open = input.tasks.filter((t) => t.open), byKey = new Map(input.tasks.map((t) => [t.key, t]));
+
+  if (on('load')) {
+    const o = obj(cfg.load), above = num(o.above, 10), checkMin = o.min !== false;
+    const load = new Map<string, number>(); let last = 0;
+    for (const t of input.tasks) { if (t.sprint === null || t.owner === null || t.sp === null) continue; const k = `${t.owner}\0${t.sprint}`; load.set(k, (load.get(k) ?? 0) + t.sp); }
+    for (const t of open) if (t.sprint !== null && t.sprint > last) last = t.sprint;
+    const first = Math.min(...open.filter((t) => t.sprint !== null).map((t) => t.sprint as number), last);
+    const v: string[] = []; let n = 0;
+    for (const [p, cap] of Object.entries(input.caps).sort()) {
+      if (p === 'default') continue;
+      const min = input.minPerSprint[p] ?? null;
+      for (let s = first; s <= last; s++) {
+        n++; const l = load.get(`${p}\0${s}`) ?? 0;
+        if (l > cap + above) v.push(`${p} sprint ${s}: ${l} is above ${cap + above}`);
+        else if (checkMin && min !== null && s !== last && l < min) v.push(`${p} sprint ${s}: ${l} is below ${min}`);
+      }
+    }
+    out.push(res('load', n, v, `every person-sprint from sprint ${first} to ${last} holds at most cap+${above} points${checkMin ? ' and, except in the last sprint, at least min_per_sprint' : ''} (open plus frozen Done work)`, 'that the points are honest estimates'));
+  }
+  if (on('handoff')) {
+    const v: string[] = []; let n = 0;
+    for (const e of input.edges) {
+      const c = byKey.get(e.consumer), p = byKey.get(e.producer);
+      if (c === undefined || p === undefined || !c.open || !p.open || c.sprint === null || p.sprint === null) continue;
+      n++;
+      if (c.owner !== p.owner && c.sprint <= p.sprint) v.push(`${e.consumer} (${c.owner ?? 'nobody'}, sprint ${c.sprint}) needs ${e.producer} (${p.owner ?? 'nobody'}, sprint ${p.sprint})`);
+    }
+    out.push(res('handoff', n, v, 'a dependency between two different people always puts the consumer in a later sprint than the producer (same sprint only for one person)', 'that a dependency makes sense, or that the plan lists every real dependency'));
+  }
+  if (on('epics')) {
+    const perPlan = new Map<string, Set<string>>(), perEpic = new Map<string, Set<string>>(), v: string[] = [];
+    for (const t of input.tasks) {
+      if (t.plan === null) continue;
+      const e = t.epic ?? '(none)';
+      (perPlan.get(t.plan) ?? perPlan.set(t.plan, new Set()).get(t.plan) as Set<string>).add(e);
+      (perEpic.get(e) ?? perEpic.set(e, new Set()).get(e) as Set<string>).add(t.plan);
+    }
+    for (const [p, es] of [...perPlan].sort()) if (es.size > 1 || es.has('(none)')) v.push(`plan ${p} has ${es.size} epics: ${[...es].sort().join(', ')}`);
+    for (const [e, ps] of [...perEpic].sort()) if (ps.size > 1 && e !== '(none)') v.push(`epic ${e} holds ${ps.size} plans`);
+    for (const [e, issue] of [...input.epicIssue].sort()) if (issue === null) v.push(`epic ${e} has no tracker epic`);
+    out.push(res('epics', perPlan.size, v, 'one plan document is one epic, and every epic has a tracker epic', 'that the epic is the right grouping of the work'));
+  }
+  if (on('parent')) {
+    const v: string[] = []; let n = 0;
+    for (const t of input.tasks) {
+      if (t.epic === null || t.issues.length === 0) continue;
+      const want = input.epicIssue.get(t.epic) ?? null;
+      for (const i of t.issues) {
+        if (!input.parentOf.has(i)) continue;
+        n++; const got = input.parentOf.get(i) ?? null;
+        if (want !== null && got !== want) v.push(`${t.key} ${i}: parent ${got ?? 'none'}, its plan epic is ${want}`);
+      }
+    }
+    out.push(res('parent', n, v, 'each linked tracker issue sits under the tracker epic of its plan', 'issues the tracker data does not hold (they are not counted)'));
+  }
+  if (on('one_to_one')) {
+    const v: string[] = [], owner = new Map<string, string[]>();
+    for (const t of input.tasks) {
+      if (t.issues.length > 1) v.push(`${t.key} is linked to ${t.issues.length} issues: ${t.issues.join(', ')}`);
+      for (const i of t.issues) (owner.get(i) ?? owner.set(i, []).get(i) as string[]).push(t.key);
+    }
+    for (const [i, ks] of [...owner].sort()) if (ks.length > 1) v.push(`issue ${i} is claimed by ${ks.join(', ')}`);
+    for (const i of input.unownedIssues) v.push(`issue ${i} has no plan task`);
+    out.push(res('one_to_one', input.tasks.length, v, 'no task has two tracker issues, no issue has two tasks, no issue in scope is without a task', 'that a task has an issue yet (an unlinked task is created by the push)'));
+  }
+  if (on('max_points')) {
+    const max = num(obj(cfg.max_points).max ?? cfg.max_points, 8), v = input.tasks.filter((t) => t.sp !== null && t.sp > max).map((t) => `${t.key}: ${t.sp} points`).sort();
+    out.push(res('max_points', input.tasks.length, v, `no task has more than ${max} points`, 'that a task of 8 points or less is small enough'));
+  }
+  if (on('titles')) {
+    const o = obj(cfg.titles), verbs = new Set((Array.isArray(o.verbs) ? o.verbs : []).map((x) => String(x).toLowerCase())), maxLen = num(o.max_length, 100);
+    const forbid = (Array.isArray(o.forbid) ? o.forbid : ['\\(part \\d+ of \\d+\\)']).map((x) => new RegExp(String(x), 'i'));
+    const v: string[] = [];
+    for (const t of input.tasks) {
+      const w = t.title.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+      const why = verbs.size > 0 && !verbs.has(w) ? `starts with "${w}", not a listed verb` : forbid.some((r) => r.test(t.title)) ? 'holds a forbidden pattern' : t.title.length > maxLen ? `is ${t.title.length} characters, the limit is ${maxLen}` : /[.:;,]$/.test(t.title.trim()) ? 'ends with punctuation' : '';
+      if (why !== '') v.push(`${t.key} "${t.title.slice(0, 80)}" ${why}`);
+    }
+    out.push(res('titles', input.tasks.length, v, 'every title starts with a listed verb, holds no forbidden pattern, fits the length limit and has no trailing punctuation', 'that a title is clear or true to the work'));
+  }
+  if (on('files')) {
+    const ex = obj(obj(cfg.files).exempt), v: string[] = [];
+    for (const t of input.tasks) if (t.files === 0 && !Object.hasOwn(ex, t.key) && !Object.keys(ex).some((p) => p.endsWith('*') && t.key.startsWith(p.slice(0, -1)))) v.push(`${t.key} lists no file and has no exemption`);
+    out.push(res('files', input.tasks.length, v, 'every task lists its affected files, or carries a stated exemption in conformance.files.exempt', 'that a listed file is the right one'));
+  }
+  if (on('requirements')) {
+    const r = input.requirements, v: string[] = r === null ? [] : [...r.uncovered.map((x) => `${x} has no task`), ...r.fragments.map((x) => `${x} is a fragment nobody waived`), ...r.suspect.map((x) => `${x} has a suspect link`)];
+    out.push(res('requirements', r === null ? 0 : r.uncovered.length + r.fragments.length + r.suspect.length, v, 'every requirement reaches a task or is waived with a reason, and no link is flagged suspect', 'that a task really satisfies the requirement it is linked to'));
+  }
+  if (on('done_over_open')) {
+    const v = [...input.doneOverOpen];
+    out.push(res('done_over_open', v.length, v, 'no Done task needs a producer that is still open', 'that the Done claim itself is true (check --done reads the code)'));
+  }
+  return out;
+}

@@ -4,6 +4,16 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-21
+
+A plan can now be checked against the owner's rules in one command, split into one task per tracker issue, and renamed in the tracker.
+
+### Added
+- `plangraph check --conformance`: runs every rule named in the config `conformance` section and exits 1 on any violation. The rules are `load` (each person-sprint between the minimum and the cap plus a window, the last sprint's minimum excepted), `handoff` (a dependency between two people puts the consumer in a later sprint), `epics`, `parent` (each linked issue sits under the tracker epic of its plan), `one_to_one` (a task has one issue and an issue one task), `max_points`, `titles` (a listed first verb, no forbidden pattern, a length cap), `files` (each task lists files or has a stated exemption), `requirements` (none uncovered, no unwaived fragment, no suspect link) and `done_over_open`. Each line says what the rule proves and what it cannot.
+- `plangraph record split --from FILE`: splits plan tasks, one plan task per tracker issue. It rewrites the plan documents (the first part keeps the id and body, later parts are `Task N.pK`), ingests them again, links each part to its tracker key, copies the schedule and adds a `split` edge from every consumer. A dry run unless `--write`.
+- `title` in config `tracker.push` (off by default): the preview shows the plan title against the issue title, the writer renames existing issues and the revert log restores the old title.
+- The tracker parent of each issue is read from the history tier, so `parent` in `tracker.push` now also moves an issue that sits under the wrong epic.
+
 ## [4.0.0] - 2026-12-21
 
 Data format 6: a task's status is no longer stored in the plan; it is read from the tracker when the index is built. The status commands are faster, and the plan graph and the history can be walked as one.

@@ -88,6 +88,8 @@ Warnings only; they never change the exit code. Every file name printed goes thr
 
 `plangraph record link plan sp:SLUG/N --track ABC-123` links an `sp:` ticket to the Jira ticket it tracks: it adds one `xrefs` line to the ticket node (`sys` jira, `xid` the Jira key), the `tracked_by` relation. It takes no PLAN and no `--tasks`, refuses a ticket not in tickets.jsonl, a key that is not `ABC-123` shaped, a second Jira key for the same `sp:` ticket and a Jira key already tracked by another ticket (exit 2, nothing written), and is a no-op when the row exists. It does not unplace anything: when both tickets are placed, `DOUBLE_PLACED_WORK` still warns until one is dropped from the schedule.
 
+`plangraph record split --from FILE [--files inherit|none] [--write]` makes one plan task one tracker issue. FILE is a JSON list of `{"task": "sp:SLUG/N", "parts": [{"title": "...", "points": 3, "jira": "ABC-12"}]}`. The first part keeps the task id and body (new title and points); each later part is a new section `Task N.pK` placed after it in the plan document (with the task's `**Files:**` list when `--files inherit`, the default). The command then ingests the plan again, links each part to the tracker key it names, copies the task's schedule row to the new parts and adds an edge of kind `split` from every consumer of the task to each new part. It writes the plan documents, so a dry run (no `--write`) comes first.
+
 Source: `lib/integrations/superpowers.ts` (`parsePlan`, `parseLedger`, `mergeLedgers`, `ingestPlan`, `findLedgers`, `readSpFile`). Record shapes and ownership are in `docs/FORMAT.md` section 6.
 
 What the ingest does:
