@@ -1,17 +1,17 @@
 // Drift between the plan and the observation cache (docs/superpowers/plans/2026-11-25-graph-v2-amendment.md section 3.4). Pure: rows in,
 // findings out, no file, no clock, no network. The plan files are the authority for the planned owner, sprint and `needs`; the tracker
 // observation is the authority for status, real assignee and real sprint. A finding is advisory: nothing here writes a file.
-// Codes: DRIFT_ASSIGNEE, UNMAPPED_ASSIGNEE, DRIFT_SPRINT, DRIFT_DONE, DRIFT_OPEN, DRIFT_LINK, XREF_STALE, XREF_ORPHAN. The same input gives the same findings in the same order.
+// Codes: DRIFT_ASSIGNEE, UNMAPPED_ASSIGNEE, DRIFT_SPRINT, DRIFT_DONE, DRIFT_OPEN, DRIFT_LINK, DRIFT_PARENT, DRIFT_TITLE, XREF_STALE, XREF_ORPHAN. The same input gives the same findings in the same order.
 
 import { resolve } from '../identity.ts';
 import { sprintNumber } from './sprint.ts';
 import type { IdentityMap } from '../identity.ts';
 
-const DRIFT_CODES = Object.freeze(['DRIFT_ASSIGNEE', 'UNMAPPED_ASSIGNEE', 'DRIFT_SPRINT', 'DRIFT_DONE', 'DRIFT_OPEN', 'DRIFT_LINK', 'XREF_STALE', 'XREF_ORPHAN'] as const);
+const DRIFT_CODES = Object.freeze(['DRIFT_ASSIGNEE', 'UNMAPPED_ASSIGNEE', 'DRIFT_SPRINT', 'DRIFT_DONE', 'DRIFT_OPEN', 'DRIFT_LINK', 'XREF_STALE', 'XREF_ORPHAN', 'DRIFT_PARENT', 'DRIFT_TITLE'] as const);
 type DriftCode = (typeof DRIFT_CODES)[number];
 export const DEFAULT_STALE_DAYS = 14;
 
-interface DriftTicket { key: string; jira_status?: unknown; impl_status?: unknown }
+interface DriftTicket { key: string; jira_status?: unknown; impl_status?: unknown; summary?: unknown; epic?: unknown }
 interface DriftSchedule { key: string; owner?: unknown; sprint?: unknown }
 interface DriftEdge { consumer: string; producer: string }
 interface DriftXref { type: string; id: string; sys: string; xid: string }
@@ -24,6 +24,8 @@ export interface DriftInput {
   /** the local identity map (task 14). Absent: an assignee differing from the owner is DRIFT_ASSIGNEE as before. Present: DRIFT_ASSIGNEE only when
    * `<sys>:<assignee>` resolves to a person other than the owner, and UNMAPPED_ASSIGNEE when it resolves to none. */
   identities?: IdentityMap | undefined;
+  /** DRIFT_TITLE is reported only when the plan's titles are pushed (config tracker.push names `title`); DRIFT_PARENT only when `parent` is pushed (the default). Absent: both off. */
+  check?: { title: boolean; parent: boolean } | undefined;
   /** alias -> the site it points at (the registry: `cloud:<id>` or `host:<host>`). Two `jira:<alias>` labels with the same site hold ONE issue under one key, so
    * drift reads the newest copy of it only; an alias with no site is its own (two sites can share a key). Absent: no label is known to share a site. */
   sites?: Readonly<Record<string, string>> | undefined;
@@ -116,6 +118,7 @@ export function drift(input: DriftInput): Finding[] {
   const closed = new Set([...inp.closed].map((s) => s.toLowerCase()));
   const obsKeys = new Set(inp.obs.map((o) => `${o.sys}\0${o.xid}`)), obsSys = new Set(inp.obs.map((o) => o.sys));
   const planKeysOf = matcher(inp);
+  const epicIssue = new Map<string, string>(); for (const x of inp.xrefs) if (x.type === 'ticket' && sysName(x.sys) === 'jira' && !epicIssue.has(x.id)) epicIssue.set(x.id, x.xid);
   const out: Finding[] = [], seen = new Set<string>(), linkPairs = new Set<string>();
   const push = (f: Finding): void => { const id = `${f.code}\0${f.key}\0${f.sys}\0${f.xid}\0${f.needs ?? ''}`; if (!seen.has(id)) { seen.add(id); out.push(f); } };
   const isDone = (t: DriftTicket): boolean => t.impl_status === 'done' || closed.has(lc(t.jira_status));
@@ -143,6 +146,11 @@ export function drift(input: DriftInput): Finding[] {
       const sp = Number.isSafeInteger(s?.sprint) ? String(s?.sprint) : '', named = str(f.sprint_name).trim();
       const real = named ? String(sprintNumber(named) ?? '') : (str(f.sprint).split(',').map((x) => x.trim()).filter(Boolean).at(-1) ?? '');
       if (sp && real && String(Number(real)) !== sp && real !== sp) push({ code: 'DRIFT_SPRINT', key, ...base, plan: `S${sp}`, ext: named || real });
+      if (inp.check?.parent && f.parent !== undefined && str(t.epic) !== '' && key.includes('/')) { // the tracker epic of the plan's epic is the parent the issue should have
+        const want = epicIssue.get(str(t.epic)), got = str(f.parent);
+        if (want !== undefined && got !== want) push({ code: 'DRIFT_PARENT', key, ...base, plan: want, ext: got || 'none' });
+      }
+      if (inp.check?.title && str(t.summary) !== '' && str(f.summary || f.title) !== '' && str(f.summary || f.title) !== str(t.summary)) push({ code: 'DRIFT_TITLE', key, ...base, plan: str(t.summary), ext: str(f.summary || f.title) });
       const status = str(f.status);
       if (status) {
         const trackerDone = closed.has(status.toLowerCase()), planDone = isDone(t);

@@ -145,6 +145,7 @@
 "test/done-one-source.test.ts": 2,
 "test/done-source.test.ts": 11,
 "test/drift-output.test.ts": 11,
+"test/drift-parent-title.test.ts": 1,
 "test/e2e-real-project-timing.test.ts": 44,
 "test/e2e-real-project.test.ts": 408,
 "test/entitystore.test.ts": 16,

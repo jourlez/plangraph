@@ -12,7 +12,13 @@ import type { Model } from '../../lib/model.ts';
 import type { CommandMap } from '../registry.ts';
 
 const MAX_LINES = 40, MAX_LINES_V = 500, MAX_PUSH = 20, MAX_JSON = 2000, MAX_STATUSES = 10;
-const PUSH_OF: Record<string, string> = { DRIFT_ASSIGNEE: 'assignee', DRIFT_SPRINT: 'sprint' }; // the plan is authoritative for these two
+const PUSH_OF: Record<string, string> = { DRIFT_ASSIGNEE: 'assignee', DRIFT_SPRINT: 'sprint', DRIFT_PARENT: 'parent', DRIFT_TITLE: 'title' }; // the plan is authoritative for these two
+
+/** Which pushed fields `check --drift` also reports as drift: the title only when config tracker.push names it, the parent unless tracker.push leaves it out. */
+function pushOf(ctx: Ctx): { title: boolean; parent: boolean } {
+  const t = (ctx.config() as { tracker?: { push?: unknown } }).tracker, push = Array.isArray(t?.push) ? (t.push as unknown[]) : null;
+  return { title: push !== null && push.includes('title'), parent: push === null || push.includes('parent') };
+}
 
 /** The rows `check --drift` compares, read from the index: one source for that report and for every command that says what the tracker holds against the plan. */
 async function driftInput(ctx: Ctx): Promise<import('../../lib/graph/drift.ts').DriftInput> {
@@ -25,12 +31,12 @@ async function driftInput(ctx: Ctx): Promise<import('../../lib/graph/drift.ts').
   const identities = identityMapOf(ctx);
   const all = (sql: string) => db.all(sql) as never[], plan = planTierStatuses(ctx);
   return {
-    tickets: (all('SELECT "key", impl_status FROM ticket') as Array<{ key: string; impl_status: unknown }>).map((t) => ({ ...t, jira_status: plan.get(t.key) ?? '' })) as never, // the plan tier alone: drift compares the plan snapshot with the tracker (lib/done.ts)
+    tickets: (all('SELECT "key", impl_status, summary, epic FROM ticket') as Array<{ key: string; impl_status: unknown; summary: unknown; epic: unknown }>).map((t) => ({ ...t, jira_status: plan.get(t.key) ?? '' })) as never, // the plan tier alone: drift compares the plan snapshot with the tracker (lib/done.ts)
     schedule: all(`SELECT "key", owner, sprint FROM schedule WHERE version='current'`),
     edges: all('SELECT consumer, producer FROM edge'),
     xrefs: all('SELECT "type", "id", sys, xid FROM xref'),
     obs: withHistoryObs(ctx, all('SELECT sys, xid, "type", fields, links, seen FROM obs')) as never, // the cache and the history tier of `ingest source jira`
-    closed: closedStatuses(ctx.config()), staleDays, today: isoDay(ctx.now()), identities, sites: aliasSites(ctx),
+    check: pushOf(ctx), closed: closedStatuses(ctx.config()), staleDays, today: isoDay(ctx.now()), identities, sites: aliasSites(ctx),
   };
 }
 /** The plan tasks whose tracker issue is closed while the plan still has them open (the DRIFT_DONE findings of `check --drift`), by plan key:
