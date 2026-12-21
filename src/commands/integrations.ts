@@ -348,7 +348,8 @@ async function spSplit(ctx: Ctx, args: Args<{ from?: string; files?: string; wri
     const issueOf = new Map<string, string>(); for (const x of [...xrefs, ...newX]) if (jiraRow(x) && !issueOf.has(String(x.id))) issueOf.set(String(x.id), String(x.xid));
     const blocks = new Set<string>(), { scanHistory } = await import('../../lib/history/shards.ts');
     try { scanHistory(ctx.dir, 'edge', (r) => { if (r.type === 'blocks') blocks.add(`${String(r.from).replace(/^jira:/, '')}>${String(r.to).replace(/^jira:/, '')}`); }); } catch { /* no history tier: no link narrows a need */ }
-    const ep = splitEdges(edges as never, partsOf, issueOf, blocks), newEdges = ep.add as Rec[], keptEdges = [...ep.keep, ...ep.add] as Rec[];
+    const closedKeys = new Set<string>(); { const { newestObs } = await import('./tracker-obs.ts'), { closedStatuses } = await import('../../lib/frozen.ts'), st = closedStatuses(ctx.config()), byIssue = new Map([...newestObs(ctx).values()].map((o) => [o.xid, String(o.fields.status ?? '')] as const)); for (const [k, i] of issueOf) if (st.has(byIssue.get(i) ?? '')) closedKeys.add(k); }
+    const ep = splitEdges(edges as never, partsOf, issueOf, blocks, closedKeys), newEdges = ep.add as Rec[], keptEdges = [...ep.keep, ...ep.add] as Rec[];
     spWrite(ctx, [['edge', keptEdges, edges], ['xref', [...xrefs, ...newX], xrefs], ['schedule', [...sched, ...newS], sched]]);
     ctx.io.out(`split ${tasks} task(s) into ${tasks + parts} (${parts} new): ${newX.length} tracker key(s) linked, ${newS.length} schedule row(s), ${newEdges.length} edge(s) of kind split (${ep.drop.length} whole-task edge(s) replaced); run plangraph maintain build, then plangraph check`);
     ctx.io.data?.({ tasks, newParts: parts, xrefs: newX.length, schedule: newS.length, edges: newEdges.length, written: true }, { next: ['plangraph maintain build'] });

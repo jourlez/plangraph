@@ -125,8 +125,8 @@ export function conformance(input: ConfInput, cfgIn: unknown): RuleResult[] {
     out.push(res('requirements', r === null ? 0 : r.uncovered.length + r.fragments.length + r.suspect.length, v, 'every requirement reaches a task or is waived with a reason, and no link is flagged suspect', 'that a task really satisfies the requirement it is linked to'));
   }
   if (on('done_over_open')) {
-    const v = [...input.doneOverOpen];
-    out.push(res('done_over_open', v.length, v, 'no Done task needs a producer that is still open', 'that the Done claim itself is true (check --done reads the code)'));
+    const acc = obj(obj(cfg.done_over_open).accepted), v = input.doneOverOpen.filter((x) => typeof acc[x] !== 'string' || String(acc[x]).trim() === '');
+    out.push(res('done_over_open', input.doneOverOpen.length, v, 'no Done task needs a producer that is still open, unless that pair is listed in conformance.done_over_open.accepted with a reason', 'that the Done claim itself is true (check --done reads the code)'));
   }
   return out;
 }

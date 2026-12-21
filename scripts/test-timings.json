@@ -436,6 +436,7 @@
 "test/plain-text.test.ts": 0,
 "test/plan-branches.test.ts": 18,
 "test/plan-dir.test.ts": 1,
+"test/plan-files-nested.test.ts": 1,
 "test/plangraph-mcp-branches.test.ts": 1,
 "test/plangraph-solve-input.test.ts": 36,
 "test/planstore.test.ts": 4,

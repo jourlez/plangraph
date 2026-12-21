@@ -29,3 +29,10 @@ test('a split consumer: parts pair by the links; an edge that touches no split t
   assert.deepEqual(r.add.map((e) => `${e.consumer}>${e.producer}`).sort(), ['sp:a/2.p2>sp:a/1.p2']);
   assert.deepEqual(r.keep.map((e) => e.consumer), ['sp:a/2', 'sp:a/9']);
 });
+
+test('a finished consumer gets no new edge to an unfinished part; the edge that stood is kept', () => {
+  const r = splitEdges([edge], parts, issues, new Set(), new Set(['sp:a/2', 'sp:a/1']));
+  assert.deepEqual(r.add, []);
+  assert.deepEqual(r.keep, [edge]);
+  assert.equal(splitEdges([edge], parts, issues, new Set(), new Set(['sp:a/2'])).add.length, 0, 'sp:a/1.p2 is open: the finished consumer was delivered without it');
+});

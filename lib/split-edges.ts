@@ -5,17 +5,20 @@
 export interface SplitEdge { consumer: string; producer: string; kind?: string | null; note?: string | null; [k: string]: unknown }
 export interface EdgePlan { keep: SplitEdge[]; add: SplitEdge[]; drop: SplitEdge[] }
 
-/** @param parts original task key -> its part keys (the task's own first)
+/** @param closed plan task keys the tracker counts finished
+ *  @param parts original task key -> its part keys (the task's own first)
  *  @param issueOf plan task key -> its tracker issue key
  *  @param blocks "A>B" for each tracker link "A blocks B" */
-export function splitEdges(edges: readonly SplitEdge[], parts: ReadonlyMap<string, readonly string[]>, issueOf: ReadonlyMap<string, string>, blocks: ReadonlySet<string>): EdgePlan {
+export function splitEdges(edges: readonly SplitEdge[], parts: ReadonlyMap<string, readonly string[]>, issueOf: ReadonlyMap<string, string>, blocks: ReadonlySet<string>, closed: ReadonlySet<string> = new Set()): EdgePlan {
   const keep: SplitEdge[] = [], add: SplitEdge[] = [], drop: SplitEdge[] = [], have = new Set(edges.map((e) => `${e.consumer}>${e.producer}`));
   for (const e of edges) {
     if (e.kind === 'split' || (!parts.has(e.consumer) && !parts.has(e.producer))) { keep.push(e); continue; }
     const cs = parts.get(e.consumer) ?? [e.consumer], ps = parts.get(e.producer) ?? [e.producer];
     const all: Array<[string, string]> = cs.flatMap((c) => ps.map((p): [string, string] => [c, p]));
     const proven = all.filter(([c, p]) => { const a = issueOf.get(p), b = issueOf.get(c); return a !== undefined && b !== undefined && blocks.has(`${a}>${b}`); });
-    const wanted = proven.length ? proven : all, basis = proven.length ? 'tracker blocks link' : 'every part (the tracker narrows nothing)';
+    // a finished consumer was delivered without an unfinished part: the tracker has not tied them, so no edge is invented (an edge that already stood is kept as it was)
+    const unproven = all.filter(([c, p]) => !(closed.has(c) && !closed.has(p)) || (c === e.consumer && p === e.producer));
+    const wanted = proven.length ? proven : unproven, basis = proven.length ? 'tracker blocks link' : 'every part (the tracker narrows nothing)';
     const origin = `${e.consumer}>${e.producer}`;
     const stays = wanted.some(([c, p]) => c === e.consumer && p === e.producer);
     if (stays) keep.push(e); else drop.push(e);

@@ -48,4 +48,6 @@ test('requirements and done_over_open', () => {
   const r = run(IN({ requirements: { uncovered: ['R1'], fragments: ['R2'], suspect: [] }, doneOverOpen: ['sp:a/1 needs sp:a/2'] }), { requirements: true, done_over_open: true });
   assert.deepEqual(r.requirements, ['R1 has no task', 'R2 is a fragment nobody waived']);
   assert.deepEqual(r.done_over_open, ['sp:a/1 needs sp:a/2']);
+  assert.deepEqual(run(IN({ doneOverOpen: ['sp:a/1 needs sp:a/2'] }), { done_over_open: { accepted: { 'sp:a/1 needs sp:a/2': 'built and read before its producer' } } }).done_over_open, []);
+  assert.deepEqual(run(IN({ doneOverOpen: ['sp:a/1 needs sp:a/2'] }), { done_over_open: { accepted: { 'sp:a/1 needs sp:a/2': ' ' } } }).done_over_open, ['sp:a/1 needs sp:a/2'], 'a reason is required');
 });

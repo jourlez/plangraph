@@ -177,6 +177,8 @@ const RX = {
   bullet: /^(\s*)[-*]\s+(.+)$/, // group 1 is the indent: a nested bullet joins its open parent item (see the section branch of parsePlan)
   filesHdr: /^\*\*Files:\*\*\s*(.*)$/i,
   fileItem: /^\s*[-*]\s+(Create|Modify|Test|Delete|Rename|Move):\s*`([^`]+)`/i,
+  fileGroup: /^\s*[-*]\s+(?:Create|Modify|Test|Delete|Rename|Move)\b[^:`]*:\s*$/i, // `- Create:` alone on its line: the paths follow as nested bullets
+  fileNested: /^\s+[-*]\s+(?:(?:Create|Modify|Test|Delete|Rename|Move):\s*)?`([^`]+)`/i,
   ifaceHdr: /^\*\*Interfaces:\*\*\s*(.*)$/i,
   extends: /^\s*(?:[-*]\s+)?\*\*Extends:\*\*\s*(.*)$/i,
   ifaceItem: /^\s*[-*]\s+(?:\*\*)?(Consumes|Produces)(?:\*\*)?:(?:\*\*)?\s*(.*)$/i,
@@ -677,6 +679,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   const shaped: number[] = [], covRe = coverageLineRe(opts.coverageLabels, opts.boldLabels), bareRe = bareLabelRe(opts.coverageLabels);
   const probes = (opts.plainProbe ?? []).filter((w) => /^[A-Za-z]{1,20}$/.test(w)).map((w) => [w, new RegExp(`^\\s*(?:[-*]\\s+)?${w}(?=[ \\t:])`, 'i'), new RegExp(`^\\s*(?:[-*]\\s+)?\\*\\*${w}(?:[ \\t]*\\([^)]{0,40}\\))?:\\*\\*`, 'i')] as const), plainLabels: Record<string, number> = {}, boldSeen: Record<string, number> = {}, probeRefs = opts.probeRefs ?? new Set<string>();
   const covLines = new Map<SpTask, Array<{ text: string; refs: string[]; capped: boolean; words?: Record<string, string[]> }>>(); // the non-enabling coverage lines of each task, for rule R-b1 and coverageWords
+  let inFileGroup = false; // inside a `- Create:` group of a Files section
   const closeTask = () => { if (task) tasks.push(task); task = null; mode = null; item = null; };
   for (let i = 0; i < lines.length; i++) {
     if (skip[i]) continue;
@@ -730,7 +733,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     if (tm2) { mode = null; setMeta(task, tm2[1] as string, tm2[2] as string, where, warnings); continue; }
     const pts = RX.points.exec(l); if (pts) { task.points = Number(pts[1]); continue; }
     const fh = RX.filesHdr.exec(l);
-    if (fh) { mode = 'files'; for (const p of inlineFiles(fh[1])) { const c = cleanPath(p, where, warnings); if (c) task.files.push(c); } continue; }
+    if (fh) { mode = 'files'; inFileGroup = false; for (const p of inlineFiles(fh[1])) { const c = cleanPath(p, where, warnings); if (c) task.files.push(c); } continue; }
     const ih = RX.ifaceHdr.exec(l);
     if (ih) {
       mode = 'iface'; item = null;
@@ -756,6 +759,9 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     if (mode === 'files') {
       const fi = RX.fileItem.exec(l);
       if (fi) { const c = cleanPath(fi[2], where, warnings); if (c) task.files.push(c); continue; }
+      if (RX.fileGroup.test(l)) { inFileGroup = true; continue; }
+      const fn = inFileGroup ? RX.fileNested.exec(l) : null;
+      if (fn) { const c = cleanPath(fn[1] as string, where, warnings); if (c) task.files.push(c); continue; }
       if (l.trim() && !/^\s/.test(l) && !RX.bullet.test(l)) mode = null;
       continue;
     }
