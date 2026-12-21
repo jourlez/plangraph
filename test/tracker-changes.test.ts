@@ -20,3 +20,14 @@ test('a parent the tracker holds that differs from the plan epic is moved', () =
   const r = diffToTracker({ tickets, reopened: new Set() }, state('Add money helpers', 'ACME-5'), CFG(['parent']));
   assert.deepEqual(r.map((c) => [c.fields, c.before?.parent]), [[{ parent: 'ACME-100' }, 'ACME-5']]);
 });
+
+test('an epic is created and updated without a sprint or an assignee; a task keeps both', () => {
+  const tickets = [T({ key: 'sp:a', sprint: 8, owner: 'Ana', linked: null }), T({ key: 'sp:a/1', summary: 'Add x', epic: 'sp:a', sprint: 8, owner: 'Ana', linked: null })];
+  const c = diffToTracker({ tickets, reopened: new Set() }, new Map(), CFG(['sprint', 'assignee']));
+  const epic = c.find((x) => x.task === 'sp:a'), task = c.find((x) => x.task === 'sp:a/1');
+  assert.deepEqual(Object.keys(epic?.fields ?? {}).sort(), ['issuetype', 'summary']);
+  assert.equal(task?.fields.sprint, 8);
+  assert.equal(task?.fields.assignee, 'Ana');
+  const up = diffToTracker({ tickets: [T({ key: 'sp:a', sprint: 8, linked: 'ACME-9', isEpic: true })], reopened: new Set() }, new Map([['ACME-9', { key: 'ACME-9', summary: 'sp:a', status: 'To Do', assignee: '', points: undefined, sprint: 3, updated: 'x' }]]), CFG(['sprint']));
+  assert.deepEqual(up, [], 'an epic already in Jira is never moved to a sprint');
+});

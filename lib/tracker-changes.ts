@@ -49,7 +49,7 @@ export function diffToTracker(plan: PlanSide, tracker: ReadonlyMap<string, Track
   for (const t of tickets) {
     if (t.linked === null) {
       const fields: Record<string, unknown> = { summary: t.summary, issuetype: t.isEpic ? cfg.epicType : cfg.issueType };
-      if (push.has('sprint') && t.sprint !== null) fields.sprint = t.sprint;
+      if (push.has('sprint') && t.sprint !== null && !t.isEpic) fields.sprint = t.sprint; // an epic is not work of a sprint
       if (push.has('assignee') && !t.isEpic && t.owner !== null && t.owner !== '') fields.assignee = t.owner; // an epic has no assignee to push
       if (push.has('points') && t.sp !== null && !t.isEpic) fields.points = t.sp; // an epic carries no points
       const parent = push.has('parent') ? parentOf(t) : null;
@@ -60,7 +60,7 @@ export function diffToTracker(plan: PlanSide, tracker: ReadonlyMap<string, Track
     const cur = tracker.get(t.linked);
     if (cur !== undefined) {
       const fields: Record<string, unknown> = {}, before: Record<string, unknown> = {};
-      if (push.has('sprint') && t.sprint !== null && cur.sprint !== undefined && cur.sprint !== t.sprint) { fields.sprint = t.sprint; before.sprint = cur.sprint; }
+      if (push.has('sprint') && !t.isEpic && t.sprint !== null && cur.sprint !== undefined && cur.sprint !== t.sprint) { fields.sprint = t.sprint; before.sprint = cur.sprint; }
       if (push.has('assignee') && !t.isEpic && t.owner !== null && t.owner !== '' && norm(cur.assignee) !== norm(t.owner)) { fields.assignee = t.owner; before.assignee = cur.assignee; }
       if (push.has('points') && t.sp !== null && cur.points !== undefined && cur.points !== t.sp) { fields.points = t.sp; before.points = cur.points; }
       if (push.has('title') && t.summary.trim() !== '' && cur.summary.trim() !== '' && cur.summary.trim() !== t.summary.trim()) { fields.summary = t.summary.trim(); before.summary = cur.summary; } // the plan title renames the issue
