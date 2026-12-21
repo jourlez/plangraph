@@ -58,7 +58,7 @@ export function newestObservations(dir: string, history: readonly Obs[] = histor
   const out = new Map<string, Obs>();
   for (const f of CACHE_FILES) {
     let text: string;
-    try { text = readDataCapped(path.join(dir, f), CACHE_BYTES); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue; throw e; }
+    try { text = readDataCapped(path.join(dir, f), CACHE_BYTES); } catch (e) { const c = (e as NodeJS.ErrnoException).code; if (c === 'ENOENT' || c === 'ENOTDIR') continue; throw e; } // a missing cache, or a path under a file, is no cache
     for (const r of parseJsonl(text, f, { validate: obsProblem })) {
       const o: Obs = { sys: r.sys as string, xid: r.xid as string, fields: r.fields as Rec, seen: r.seen as string }, k = `${o.sys}\0${o.xid}`, p = out.get(k);
       if (!p || o.seen >= p.seen) out.set(k, o);
