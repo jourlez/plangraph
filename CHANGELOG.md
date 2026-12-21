@@ -4,6 +4,16 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+Data format 6: a task's status is no longer stored in the plan; it is read from the tracker when the index is built.
+
+### Changed
+- Data format 6. The plan used to keep a copy of each ticket's tracker status (`jira_status`, in `runs/fingerprints/`) and of its `owner` and `sprint` in the ticket nodes. The copy is gone: the status is derived when the index is built, from the newest tracker observation of the linked issue, the owner's reopening (`record reopen`), a `record verify` proof newer than the tracker's last change, and a done marker (`impl_status: done`) for a task the tracker does not close. `status`, `forecast`, the solver input and every other reader get the same words as before. Commands that only refreshed the copy (`record fingerprints --from-cache`, `record schedule tracker --status`) now store nothing and say so. `record drop` and `record review` read the derived status, so a Done ticket is still never dropped.
+- `check --drift` reports DRIFT_DONE only for a task the owner reopened while the tracker says Done: the plan holds no status of its own that could disagree with the tracker.
+- A graph of format 3, 4 or 5 is moved with `plangraph maintain migrate` (see UPGRADING.md). The 5 to 6 step removes the stored copies, so no command runs it unattended, `--dry-run` lists what it would change, and it refuses before writing when a ticket or a task's status would not survive. An older plangraph refuses a format 6 graph with one line.
+
+### Added
+- The 5 to 6 migration step (`status-contract`) and its checks: the same tickets, and the same derived status for every task, before and after.
+
 ## [3.10.0] - 2026-12-20
 
 Closing a sprint no longer makes a plan infeasible because of Done work that waits on an open producer.
