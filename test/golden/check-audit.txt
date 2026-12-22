@@ -1,0 +1,6 @@
+$ plangraph check audit
+exit: 2
+--- stdout
+--- stderr
+error: no index: run `plangraph maintain build`
+try: plangraph maintain build

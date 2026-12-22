@@ -45,6 +45,8 @@ export type PlanRecord = Record<string, unknown>;
 /** The loaded plan. prods: consumer -> sorted producers; cons: producer -> sorted consumers (edges of an ignored kind left out of both). */
 export interface Model {
   tickets: Map<string, Ticket>;
+  /** link `consumer\u0000producer` -> its lag in whole sprints (only links that have one) */
+  lags?: Map<string, number>;
   edges: Edge[];
   prods: Map<string, string[]>;
   cons: Map<string, string[]>;
@@ -86,8 +88,10 @@ export function buildModel({ tickets = [], edges = [], schedule = [], config = {
     (prods.get(e.consumer) as string[]).push(e.producer); (cons.get(e.producer) as string[]).push(e.consumer); // both set just above
   }
   for (const m of [prods, cons]) for (const a of m.values()) a.sort();
+  const lags = new Map<string, number>(); // `lag`: whole sprints the consumer starts after the producer (edges.jsonl)
+  for (const e of edges) if (!skip.has(e.kind) && typeof e.lag === 'number' && Number.isSafeInteger(e.lag) && e.lag > 0) lags.set(`${e.consumer}\u0000${e.producer}`, e.lag);
   const sched = new Map(schedule.filter((r) => (r.version ?? 'current') === 'current').map((r) => [r.key, { owner: r.owner, sprint: r.sprint }]));
-  return { tickets: new Map(tickets.map((t) => [t.key, t])), edges: edges as Edge[], prods, cons, sched, config, findings: findings as PlanRecord[], evidence: evidence as PlanRecord[], learnings: learnings as PlanRecord[], refs: refs as PlanRecord[], capacity, sprints }; // the lists are returned as given: edges is readonly in the input only so that a frozen fixture fits (the model holds the same array, as before); the record lists are validated rows
+  return { tickets: new Map(tickets.map((t) => [t.key, t])), edges: edges as Edge[], prods, cons, lags, sched, config, findings: findings as PlanRecord[], evidence: evidence as PlanRecord[], learnings: learnings as PlanRecord[], refs: refs as PlanRecord[], capacity, sprints }; // the lists are returned as given: edges is readonly in the input only so that a frozen fixture fits (the model holds the same array, as before); the record lists are validated rows
 }
 
 // config.json: THE one reader (loadModel, src/context.ts ctx.config() and every command go through it). Small and repo-controlled: one

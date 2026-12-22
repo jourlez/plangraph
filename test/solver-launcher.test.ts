@@ -159,10 +159,18 @@ test('with no interpreter found the fallback exits 3 naming uv python install 3.
   for (const find of ['', './evil/python3', '/nonexistent/python3']) {
     const c = fallback({ find });
     assert.equal(c.r.status, 3, `find ${JSON.stringify(find)}: ${c.r.stderr}`);
-    assert.equal(c.r.stderr, 'plangraph-solve: no Python 3.10-3.14 found by uv; run: uv python install 3.14\n');
+    assert.equal(c.r.stderr, 'plangraph-solve: no Python 3.10-3.14 found by uv; run: uv python install 3.14 (a prerelease such as 3.14.0rc1 does not count: update uv first, or install 3.13)\n');
     assert.ok(!c.lines.some((l) => / run /.test(l)), `no uv run: ${c.lines.join(' | ')}`);
     assert.ok(!c.lines.some((l) => /python install/.test(l)), 'the launcher never installs a Python itself');
   }
+});
+
+test('a Windows path from uv gets its own message naming the Node launcher, not "no Python found"', { skip: POSIX_ONLY }, () => {
+  const c = fallback({ find: 'C:\\Python314\\python.exe' });
+  assert.equal(c.r.status, 3, c.r.stderr);
+  assert.match(c.r.stderr, /uv found a Python but its path is not a POSIX path/);
+  assert.match(c.r.stderr, /plangraph-solve-run\.mjs/);
+  assert.ok(!c.lines.some((l) => / run /.test(l)), 'no uv run');
 });
 
 // --no-config: the `uv run` fallbacks run in the caller's directory, where uv would read a uv.toml (or pyproject.toml [tool.uv]) that could

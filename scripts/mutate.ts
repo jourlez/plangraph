@@ -1,13 +1,15 @@
 // Tiny mutation runner: applies a fixed list of one-line source mutations to a COPY of the repo (the working tree is never touched),
 // runs the relevant test files against each, and prints killed/survived counts. A mutation is killed when its tests fail or time out.
 // The mutants run in parallel, one repository copy per worker (scripts/mutate-pool.ts); the report lists survivors in mutant order.
-// Usage: node scripts/mutate.ts [--list] [--stale] [--jobs N] (default: min(available cores, 4)). --stale only checks that every entry still matches its file.
+// Usage: node scripts/mutate.ts [--list] [--stale] [--jobs N] [--files a.ts,b.ts] [--shard I/N] [--dry-run] (default jobs: min(available cores, 4)). --stale only checks that every entry still matches its file.
+// --files runs only the mutants of those source files (a pre-push check of what you changed); --shard runs slice I of N, balanced by the recorded duration of each mutant's tests
+// (the CI mutation job runs the slices in parallel; together they are exactly the full run). --stale and --list always cover every entry.
 // Exit 0 when all mutants are killed, 1 when any survived, 2 on a stale mutation, a red baseline or a bad --jobs.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { pool, parseJobs } from './mutate-pool.ts';
+import { pool, parseJobs, parseSelect, selectMutants } from './mutate-pool.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const ST = 'test/stale.test.ts', OI = 'test/openitems.test.ts';
@@ -31,7 +33,7 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ['lib/frozen.ts', '&& !(frozen(c) && frozen(p)) &&', '&&', ['test/frozen-history.test.ts']],
   ['lib/frozen.ts', "&& !(model.config.done_consumer_links === 'ignore' && isClosed(model, c));", ';', ['test/frozen.test.ts']],
   ['lib/verify.ts', 'if (v < min) add(', 'if (v <= min) add(', ['test/verify.test.ts']],
-  ['lib/verify.ts', 'pp.sprint + (pp.owner !== pc.owner ? handoffDelay(model.config) : 0)', 'pp.sprint + (pp.owner === pc.owner ? handoffDelay(model.config) : 0)', ['test/verify.test.ts']],
+  ['lib/verify.ts', 'linkGap(model.config, model.lags, c, p, pp.owner !== pc.owner)', 'linkGap(model.config, model.lags, c, p, pp.owner === pc.owner)', ['test/verify.test.ts']],
   ['lib/verify.ts', " && !isSpKey(k)) add('UNPLACED'", ") add('UNPLACED'", ['test/verify.test.ts']],
   ['lib/verify.ts', 'if (cn === 1) {', 'if (cn === 2) {', ['test/verify.test.ts']],
   ['lib/verify.ts', 'if (p && p.sprint < first && !frozen(k))', 'if (p && p.sprint <= first && !frozen(k))', ['test/verify.test.ts']],
@@ -82,7 +84,7 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   // whatif --relieve: the choice rule, the links inside the cell, both capacity checks, frozen tickets, the budget, the apply order, the CLI
   ['lib/whatif.ts', 'if (x.slip !== y.slip) return x.slip < y.slip;', 'if (x.slip !== y.slip) return x.slip > y.slip;', ['test/whatif-relieve.test.ts', 'test/assure.test.ts']],
   ['lib/whatif.ts', 'if (x.oc !== y.oc) return x.oc < y.oc;', 'if (x.oc !== y.oc) return x.oc > y.oc;', ['test/whatif-relieve.test.ts']],
-  ['lib/whatif.ts', 'if (pp && pc && !okLink(pp, pc)) { ok = false; break; }', '', ['test/whatif-relieve.test.ts', 'test/assure.test.ts']],
+  ['lib/whatif.ts', 'if (pp && pc && !okLink(pp, pc, e.p, e.c)) { ok = false; break; }', '', ['test/whatif-relieve.test.ts', 'test/assure.test.ts']],
   ['lib/whatif.ts', '        if (cur > capacityFor(to.owner, to.sprint, model.capacity ?? [], cfg)) continue;', '', ['test/whatif-relieve.test.ts', 'test/assure.test.ts']],
   ['lib/whatif.ts', '      if ((loads.get(cellKey(to.owner, to.sprint)) || 0) + sp > capacityFor(to.owner, to.sprint, model.capacity ?? [], cfg)) continue;', '', ['test/whatif-relieve.test.ts', 'test/golden.test.ts']],
   ['lib/frozen.ts', 'if (closed.has(st) || fst.has(st)) return true;', 'if (closed.has(st)) return true;', ['test/frozen.test.ts', 'test/whatif-relieve.test.ts']],
@@ -319,8 +321,15 @@ if (process.argv.includes('--stale')) {
   process.exit(stale.length ? 2 : 0);
 }
 if (process.argv.includes('--list')) { for (const [f, a, b] of MUTATIONS) console.log(`${f}: ${a} -> ${b}`); process.exit(0); }
-let jobs = 1;
-try { jobs = parseJobs(process.argv, Math.min(os.availableParallelism(), 4)); } catch (e) { console.error(String((e as Error).message)); process.exit(2); } // as Error: whatever parseJobs threw
+let jobs = 1, ACTIVE = MUTATIONS;
+try {
+  jobs = parseJobs(process.argv, Math.min(os.availableParallelism(), 4));
+  const sel = parseSelect(process.argv);
+  const timings = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'test-timings.json'), 'utf8')) as Record<string, number>;
+  ACTIVE = selectMutants(MUTATIONS, { ...sel, timings });
+  if (process.argv.includes('--dry-run')) { const w = ACTIVE.reduce((n, m) => n + m[3].reduce((x, f) => x + (timings[f] ?? 0), 0), 0); console.log(`selected ${ACTIVE.length} mutants, recorded test time ${w} s, ${new Set(ACTIVE.flatMap((m) => m[3])).size} test files`); process.exit(0); }
+  if (!ACTIVE.length) { console.log(`mutants 0 selected (${sel.files ? `none is on ${sel.files.join(', ')}` : 'empty slice'}): nothing to run`); process.exit(0); }
+} catch (e) { console.error(String((e as Error).message)); process.exit(2); } // as Error: whatever the argument readers threw
 
 /** Run `node --test files` in `cwd`; resolves the exit code (null on a signal, a spawn error or the 180 s timeout: all count as a failure).
  * @param {string} cwd @param {string[]} files @returns {Promise<number | null>} */
@@ -344,21 +353,21 @@ const runBaseline = (cwd: string, files: string[]) => new Promise<{ code: number
 });
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-mutate-'));
-const copies = Array.from({ length: Math.min(jobs, MUTATIONS.length) }, (_, k) => path.join(tmp, `repo-${k}`));
+const copies = Array.from({ length: Math.min(jobs, ACTIVE.length) }, (_, k) => path.join(tmp, `repo-${k}`));
 try {
   for (const work of copies) fs.cpSync(ROOT, work, { recursive: true, filter: (s) => !/(^|\/)(\.git|node_modules)(\/|$)/.test(path.relative(ROOT, s)) });
-  const stale = MUTATIONS.find(([file, from]) => fs.readFileSync(path.join(copies[0], file), 'utf8').split(from).length !== 2);
+  const stale = ACTIVE.find(([file, from]) => fs.readFileSync(path.join(copies[0], file), 'utf8').split(from).length !== 2);
   if (stale) { console.error(`stale mutation (not exactly one match): ${stale[0]}: ${stale[1]}`); process.exitCode = 2; }
-  else if (await (async () => { const b = await runBaseline(copies[0], [...new Set(MUTATIONS.flatMap((m) => m[3]))]); if (b.code !== 0) console.error(b.timedOut ? `baseline timed out after ${BASELINE_TIMEOUT_MS / 1000} s (the listed test files take longer than the limit): refusing to mutate; last output lines:\n${b.tail}` : `baseline is red: refusing to mutate (exit ${b.code}); last output lines:\n${b.tail}`); return b.code; })() !== 0) process.exitCode = 2;
+  else if (await (async () => { const b = await runBaseline(copies[0], [...new Set(ACTIVE.flatMap((m) => m[3]))]); if (b.code !== 0) console.error(b.timedOut ? `baseline timed out after ${BASELINE_TIMEOUT_MS / 1000} s (the listed test files take longer than the limit): refusing to mutate; last output lines:\n${b.tail}` : `baseline is red: refusing to mutate (exit ${b.code}); last output lines:\n${b.tail}`); return b.code; })() !== 0) process.exitCode = 2;
   else {
     // worker w owns copies[w]: it applies one mutant, runs that mutant's tests and restores the file before taking the next mutant
-    const killedBy = await pool(MUTATIONS, copies.length, async ([file, from, to, tests], _k, w) => {
+    const killedBy = await pool(ACTIVE, copies.length, async ([file, from, to, tests], _k, w) => {
       const p = path.join(copies[w], file), orig = fs.readFileSync(p, 'utf8');
       fs.writeFileSync(p, orig.replace(from, () => to));
       try { return (await runTests(copies[w], tests)) !== 0; } finally { fs.writeFileSync(p, orig); }
     });
-    const survived = MUTATIONS.filter((_, k) => !killedBy[k]).map(([file, from]) => `${file}: ${from}`);
-    console.log(`mutants ${MUTATIONS.length}, killed ${MUTATIONS.length - survived.length}, survived ${survived.length}`);
+    const survived = ACTIVE.filter((_, k) => !killedBy[k]).map(([file, from]) => `${file}: ${from}`);
+    console.log(`mutants ${ACTIVE.length}, killed ${ACTIVE.length - survived.length}, survived ${survived.length}`);
     for (const s of survived) console.log(`SURVIVED ${s}`);
     process.exitCode = survived.length ? 1 : 0;
   }

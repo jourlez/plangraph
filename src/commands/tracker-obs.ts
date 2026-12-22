@@ -2,7 +2,8 @@
 // sprint to write) and `check --stale --impact` (who is affected). Tracker text (assignee, status) is untrusted: callers print it through oneLine
 // or ident inside a fence.
 import { resolve } from '../../lib/identity.ts';
-import { sprintNumberOf, sprintWindows } from '../../lib/graph/sprint.ts';
+import { sprintBoard, sprintNumberOf, sprintWindows } from '../../lib/graph/sprint.ts';
+import { openStore } from '../../lib/planstore.ts';
 import type { SprintWindow } from '../../lib/graph/sprint.ts';
 import { newestObservations, obsFor, sysName } from '../../lib/status-derive.ts';
 import type { Obs } from '../../lib/status-derive.ts';
@@ -25,14 +26,14 @@ const windowMemo = new WeakMap<Ctx, SprintWindow[]>();
 export function sprintWindowsOf(ctx: Ctx): SprintWindow[] {
   let w = windowMemo.get(ctx);
   if (w === undefined) {
-    let rows: Array<{ n: unknown; start?: unknown; end?: unknown }> = []; try { rows = ctx.db().all('SELECT n, "start", "end" FROM sprint') as typeof rows; } catch { /* no index yet: the names alone */ }
+    let rows: Array<{ n: unknown; start?: unknown; end?: unknown; boards?: unknown }> = []; try { rows = openStore(ctx).readKind('sprint', { defaults: false }) as typeof rows; } catch { /* no sprint rows yet: the names alone */ } // the text, not the index: the boards map is not an index column
     w = sprintWindows(rows, [...newestObs(ctx).values()].map((o) => o.fields)); windowMemo.set(ctx, w);
   }
   return w;
 }
 export function sprintNo(ctx: Ctx): (fields: Record<string, unknown>) => number | null {
-  // the windows (and so the index) are read only when an observation carries the days of its sprint; a name alone needs neither
-  return (f) => (typeof f.sprint_start === 'string' && typeof f.sprint_end === 'string' ? sprintNumberOf(f, sprintWindowsOf(ctx)) : sprintNumberOf(f, []));
+  // the windows are read when an observation carries the days of its sprint or a board name (`ST 78`); a bare name needs none
+  return (f) => ((typeof f.sprint_start === 'string' && typeof f.sprint_end === 'string') || (typeof f.sprint_name === 'string' && sprintBoard(f.sprint_name) !== '') ? sprintNumberOf(f, sprintWindowsOf(ctx)) : sprintNumberOf(f, []));
 }
 
 /** The newest observation (by `seen`; the later file row on a tie) of each `sys\0xid` in the cache files. */

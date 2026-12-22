@@ -28,3 +28,42 @@ export function parseJobs(argv: string[], dflt: number): number {
   if (v === undefined || !/^[1-9]\d*$/.test(v)) throw new Error(`--jobs needs a positive integer, got ${JSON.stringify(v ?? null)}`);
   return Number(v);
 }
+
+type Mutant = readonly [file: string, from: string, to: string, tests: readonly string[]];
+
+/** `--files a,b` and `--shard I/N` from argv; null when absent, an Error for a bad value. */
+export function parseSelect(argv: string[]): { files: string[] | null; shard: { index: number; total: number } | null } {
+  const f = argv.indexOf('--files'), s = argv.indexOf('--shard');
+  let files: string[] | null = null, shard: { index: number; total: number } | null = null;
+  if (f >= 0) {
+    const v = argv[f + 1];
+    if (v === undefined || v.startsWith('--') || !v.trim()) throw new Error('--files needs a comma-separated list of source files');
+    files = v.split(',').map((x) => x.trim()).filter(Boolean);
+  }
+  if (s >= 0) {
+    const m = /^(\d+)\/(\d+)$/.exec(argv[s + 1] ?? '');
+    if (!m || Number(m[1]) < 1 || Number(m[2]) < 1 || Number(m[1]) > Number(m[2])) throw new Error(`--shard needs I/N with 1 <= I <= N, got ${JSON.stringify(argv[s + 1] ?? null)}`);
+    shard = { index: Number(m[1]), total: Number(m[2]) };
+  }
+  return { files, shard };
+}
+
+/**
+ * The mutants one run executes: those on `files` when given, then one balanced slice when `shard` is given. A mutant weighs the recorded duration of its test files (a
+ * mutant with no recorded time weighs the median), longest first onto the lightest shard, so the slices take about equal time; deterministic, so every runner computes the
+ * same slices and together they are exactly the mutants of the full run. Input order is kept within a slice.
+ */
+export function selectMutants<M extends Mutant>(all: readonly M[], opts: { files?: readonly string[] | null; shard?: { index: number; total: number } | null; timings?: Readonly<Record<string, number>> }): M[] {
+  let list = opts.files ? all.filter((m) => opts.files?.includes(m[0])) : [...all];
+  const sh = opts.shard;
+  if (!sh || sh.total <= 1) return list;
+  const t = opts.timings ?? {}, known = list.flatMap((m) => m[3].map((x) => t[x])).filter((w): w is number => typeof w === 'number' && Number.isFinite(w)).sort((a, b) => a - b);
+  const median = known.length ? (known[Math.floor((known.length - 1) / 2)] as number) : 1;
+  const weight = (m: M): number => m[3].reduce((a, x) => a + (typeof t[x] === 'number' && Number.isFinite(t[x]) ? (t[x] as number) : median), 0) + 1; // +1: a mutant always costs one process start
+  const order = list.map((m, i) => ({ m, i, w: weight(m) })).sort((a, b) => b.w - a.w || a.i - b.i);
+  const load = new Array<number>(sh.total).fill(0), bins: number[][] = Array.from({ length: sh.total }, () => []);
+  for (const o of order) { let at = 0; for (let k = 1; k < sh.total; k++) if ((load[k] as number) < (load[at] as number)) at = k; (bins[at] as number[]).push(o.i); load[at] = (load[at] as number) + o.w; }
+  const mine = new Set(bins[sh.index - 1]);
+  list = list.filter((_, i) => mine.has(i));
+  return list;
+}

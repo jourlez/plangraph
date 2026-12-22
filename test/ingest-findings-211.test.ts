@@ -248,11 +248,13 @@ test('C7: ticket KEY resolves a tracked key through the xref; an unknown key kee
 });
 
 // ---- C8: the plan warning fence and the meta count ----
-test('C8: -v plan warnings carry a nonce; refused meta lines are counted in the default output', () => {
+test('C8: plan warnings carry a nonce; refused meta lines are always shown, with the task and the value', () => {
   const root = repo();
   put(root, 'docs/plans/p.md', '# P Implementation Plan\n\n### Task 1: a\n\n**Repo:** /abs/path\n**Ticket:** gad-413\n');
   const plain = ok(root, 'ingest', 'plan', 'docs/plans/p.md');
-  assert.match(plain, /^2 plan meta line\(s\) refused \(-v lists them\)$/m);
+  assert.match(plain, /task 1: Repo value not recorded \(not a valid repo: \/abs\/path\)/);
+  assert.match(plain, /task 1: Ticket value not recorded \(not a valid ticket: gad-413\)/);
+  assert.doesNotMatch(plain, /n=""/);
   const v = ok(root, 'ingest', 'plan', 'docs/plans/p.md', '-v');
   assert.doesNotMatch(v, /n=""/);
   assert.doesNotMatch(v, /plan meta line\(s\) refused/);

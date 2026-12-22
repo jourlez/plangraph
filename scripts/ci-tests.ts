@@ -67,13 +67,14 @@ export function groups(files: string[], read: (f: string) => string = readText):
 /**
  * One shard of `files`, balanced by recorded duration: the longest files first, each onto the shard with the least load so far (longest-processing-time first).
  * Splitting by file count (`node --test --test-shard`) gave one macOS shard twice the minutes of the other. A file with no recorded time weighs the median,
- * so a new test file never lands as free. Deterministic: the same files and timings give the same shards on every runner.
+ * so a new test file never lands as free. `overhead` is added to every file's weight. Deterministic: the same files and timings give the same shards on every runner.
  */
-export function shardOf(files: readonly string[], timings: Readonly<Record<string, number>>, index: number, total: number): string[] {
+export function shardOf(files: readonly string[], timings: Readonly<Record<string, number>>, index: number, total: number, overhead = 0): string[] {
   if (!Number.isInteger(index) || !Number.isInteger(total) || total < 1 || index < 1 || index > total) throw new RangeError(`shard ${index}/${total}: index and total are whole numbers with 1 <= index <= total`);
   const known = files.map((f) => timings[f]).filter((w): w is number => typeof w === 'number' && Number.isFinite(w)).sort((a, b) => a - b);
   const median = known.length ? (known[Math.floor((known.length - 1) / 2)] as number) : 1;
-  const weight = (f: string): number => { const w = timings[f]; return typeof w === 'number' && Number.isFinite(w) ? w : median; };
+  // `overhead`: the fixed cost of starting one test file in the units of the timings (a Windows runner spawns slowly: a shard of 198 tiny files took 3x the minutes of one of 52 larger files of the same recorded total)
+  const weight = (f: string): number => { const w = timings[f]; return (typeof w === 'number' && Number.isFinite(w) ? w : median) + overhead; };
   const order = [...files].sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : 1));
   const load = new Array<number>(total).fill(0), bins: string[][] = Array.from({ length: total }, () => []);
   for (const f of order) {
@@ -87,9 +88,11 @@ export function shardOf(files: readonly string[], timings: Readonly<Record<strin
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const sh = args.indexOf('--shard'), shardArg = sh >= 0 ? args.splice(sh, 2)[1] : undefined;
+  const oh = args.indexOf('--overhead'), overheadArg = oh >= 0 ? args.splice(oh, 2)[1] : undefined, overhead = overheadArg === undefined ? 0 : Number(overheadArg);
+  if (oh >= 0 && (!/^\d+$/.test(overheadArg ?? '') || !shardArg)) { console.error('--overhead N (a whole number) goes with --shard I/N'); process.exit(2); }
   const shard = shardArg === undefined ? null : /^(\d+)\/(\d+)$/.exec(shardArg);
   if (args.length !== 1 || !GROUP_NAMES.includes(args[0] as GroupName) || (sh >= 0 && !shard)) {
-    console.error('usage: node scripts/ci-tests.ts coverage|nocoverage|portable|windows|windows-smoke|timing|nontiming|slow [--shard I/N]');
+    console.error('usage: node scripts/ci-tests.ts coverage|nocoverage|portable|windows|windows-smoke|timing|nontiming|slow [--shard I/N [--overhead N]]');
     process.exit(2);
   }
   const root = ROOT;
@@ -98,7 +101,7 @@ if (import.meta.main) {
   let g = groups(files)[args[0] as GroupName]; // args[0] was checked against the group names above
   if (shard) {
     const timings = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'test-timings.json'), 'utf8')) as Record<string, number>;
-    try { g = shardOf(g, timings, Number(shard[1]), Number(shard[2])); } catch (e) { console.error((e as Error).message); process.exit(2); }
+    try { g = shardOf(g, timings, Number(shard[1]), Number(shard[2]), overhead); } catch (e) { console.error((e as Error).message); process.exit(2); }
   }
   process.stdout.write(`${g.join('\n')}\n`);
 }

@@ -354,7 +354,7 @@ export const commands: CommandMap = {
   flow: as('flow', { summary: `${impl('flow').summary}; the subcommands claim, progress, done and link write (see explain flow claim)` }), 'flow claim': as('flow claim'), 'flow progress': as('flow progress'), 'flow done': as('flow done'), 'flow link': as('flow link'),
   // bring data in
   ingest: as('ingest'), 'ingest plan': as('ingest plan'), 'ingest jira pull': as('ingest jira pull'), 'ingest jira import': as('ingest jira import'), 'ingest jira text': as('ingest jira text'),
-  'ingest fetch': as('ingest fetch'), 'ingest saved': as('ingest saved'), 'ingest drop': as('ingest drop'), 'ingest repos': as('repo', { prefix: ['scan'], options: SCAN_OPTIONS, positionals: [0, 1], summary: '[PATH] [--all] [--check] [--id NAME]: derive repos.jsonl rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); --check exits 1 on drift' }),
+  'ingest fetch': as('ingest fetch'), 'ingest adopt': as('ingest adopt'), 'ingest infra': as('ingest infra'), 'ingest saved': as('ingest saved'), 'ingest drop': as('ingest drop'), 'ingest repos': as('repo', { prefix: ['scan'], options: SCAN_OPTIONS, positionals: [0, 1], summary: '[PATH] [--all] [--check] [--id NAME]: derive repos.jsonl rows from manifests, CODEOWNERS and tool versions (git only, no scripts run); --check exits 1 on drift' }),
   // write knowledge
   'record link needs': as('needs'), 'record link plan': as('record link plan'), 'record split': as('record split'), 'record retitle': as('record retitle'), 'record link repo': as('repo', { prefix: ['link'], options: LINK_OPTIONS, positionals: [0, 2], summary: 'TICKET REPO [--conf N --why T] | --auto: record a touches link between a ticket and a repository' }),
   'record schedule tracker': as('record schedule tracker'), 'record tracker sync': as('record tracker sync'), 'record history': as('record history'), 'record link person': as('record link person'), 'record open-item': as('open-items'), 'record learning': as('record learning'), 'record verdict': as('record verdict'), 'record fingerprints': as('record fingerprints'), 'record reopen': as('record reopen'), 'record verify': as('record verify'),
@@ -362,7 +362,7 @@ export const commands: CommandMap = {
   // documents
   docs: as('docs'), 'docs build': as('docs build'), 'docs report': as('docs report'),
   // start, take over, check the environment
-  'setup init': as('setup init'), 'setup takeover': as('setup takeover'), 'setup trust': as('setup trust'), 'setup connect': as('setup connect'), 'setup githooks': as('setup githooks'), 'check commit-msg': as('check commit-msg'),
+  'setup init': as('setup init'), 'setup takeover': as('setup takeover'), 'setup trust': as('setup trust'), 'setup connect': as('setup connect'), 'setup githooks': as('setup githooks'), 'check commit-msg': as('check commit-msg'), 'check audit': as('check audit'),
   ...recordDataCommands, // record size, record audit: write estimates and audit verdicts
   ...renameCommands, // record rename: one key, everywhere
   ...extNodeCommands, // record node: extension nodes with fields

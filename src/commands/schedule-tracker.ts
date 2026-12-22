@@ -8,6 +8,7 @@ import { ident, oneLine } from '../../lib/sanitize.ts';
 import { fenceBlock, identityMapOf, needBrain, usage, verbose } from './shared.ts';
 import { spErrors } from './integrations.ts';
 import { newestObs, obsFor, sprintNo, sysName } from './tracker-obs.ts';
+import { pointsOf } from '../../lib/status-derive.ts';
 import { syncSprintRows } from './sprint-rows.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -16,7 +17,7 @@ type Rec = Record<string, unknown>;
 const SHOWN = 20;
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
-async function scheduleTracker(ctx: Ctx, args: Args<{ write?: boolean; 'overwrite-owner'?: boolean; 'overwrite-sprint'?: boolean; sp?: boolean; status?: boolean; sys?: string }>): Promise<number> {
+export async function scheduleTracker(ctx: Ctx, args: Args<{ write?: boolean; 'overwrite-owner'?: boolean; 'overwrite-sprint'?: boolean; sp?: boolean; status?: boolean; sys?: string }>): Promise<number> {
   const v = args.values, out = ctx.io.out;
   try {
     if (v.sys !== undefined && !/^[a-z][a-z0-9_-]*(:[A-Za-z0-9_.-]+)?$/.test(v.sys)) throw usage('--sys needs a tracker system such as jira or jira:eco');
@@ -32,7 +33,7 @@ async function scheduleTracker(ctx: Ctx, args: Args<{ write?: boolean; 'overwrit
     const obsOf = (sys: string, xid: string) => obsFor(observed, sys, xid, v.sys);
 
     const next = [...schedule], nextTickets = [...tickets];
-    const rows: { write: string[]; same: string[]; kept: string[]; unmapped: string[]; noSprint: string[]; epics: string[]; noObs: string[]; sized: string[]; status: string[] } = { write: [], same: [], kept: [], unmapped: [], noSprint: [], epics: [], noObs: [], sized: [], status: [] };
+    const rows: { write: string[]; same: string[]; kept: string[]; unmapped: string[]; noSprint: string[]; epics: string[]; noObs: string[]; sized: string[]; noPoints: string[]; status: string[] } = { write: [], same: [], kept: [], unmapped: [], noSprint: [], epics: [], noObs: [], sized: [], noPoints: [], status: [] };
     const seenKey = new Set<string>();
     const links = xrefs.filter((x) => x.type === 'ticket' && typeof x.sys === 'string' && sysName(x.sys) === 'jira').sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : String(a.xid) < String(b.xid) ? -1 : 1));
     for (const x of links) {
@@ -57,14 +58,17 @@ async function scheduleTracker(ctx: Ctx, args: Args<{ write?: boolean; 'overwrit
       const t = byKey.get(key);
       if (!t) continue;
       let nt = t;
-      const pts = Number(str(o.fields.story_points));
-      if (v.sp && (t.sp === null || t.sp === undefined) && str(o.fields.story_points) !== '' && Number.isFinite(pts) && pts >= 0) { nt = { ...nt, sp: pts }; rows.sized.push(key); }
+      const pts = pointsOf(o.fields.story_points);
+      if (v.sp && (t.sp === null || t.sp === undefined)) { if (pts !== null) { nt = { ...nt, sp: pts }; rows.sized.push(key); } else rows.noPoints.push(key); }
       if (nt !== t) nextTickets[nextTickets.indexOf(t)] = nt;
     }
 
     out(`schedule from tracker: ${rows.write.length} to write, ${rows.same.length} already scheduled, ${rows.kept.length} kept (plan differs), ${rows.unmapped.length} unmapped assignee, ${rows.noSprint.length} no sprint number, ${rows.epics.length} epics skipped`);
     if (rows.noObs.length) out(`${rows.noObs.length} linked task(s) with no fetched observation (run \`plangraph ingest fetch\`)`);
-    if (v.sp) out(`size from tracker: ${rows.sized.length} set (only where the plan has none)`);
+    if (v.sp) {
+      out(`size from tracker: ${rows.sized.length} set (only where the plan has none)${rows.noPoints.length ? `; ${rows.noPoints.length} unsized linked task(s) have no story points in their newest tracker observation` : ''}`);
+      if (!rows.sized.length && !rows.noPoints.length) out(`size from tracker: nothing to size: ${rows.noObs.length ? `${rows.noObs.length} linked task(s) have no fetched observation (run \`plangraph ingest fetch\`)` : 'every linked task already has points, or none is linked (record link plan --track)'}`);
+    }
     if (v.status) out('status from tracker: nothing stored; a task\'s status is derived from the tracker when the index is built');
     if (verbose(args)) {
       for (const [label, list] of [['to write', rows.write], ['kept (plan differs)', rows.kept], ['unmapped assignee', rows.unmapped], ['no sprint number', rows.noSprint], ['epics skipped', rows.epics]] as const) {

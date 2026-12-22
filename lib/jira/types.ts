@@ -79,6 +79,7 @@ export interface JiraClient {
 export interface SnapshotClient {
   readonly mode: string; readonly identity: Readonly<Record<string, unknown>>; now(): Date;
   verify(): Promise<{ timeZone?: string }>; search(q: SearchQuery): Promise<SearchPage>; count(jql: string): Promise<number | null>;
+  /** used once, to find the Sprint and story point custom fields */ request?(method: string, path: string): Promise<unknown>;
 }
 /** The parts of a client fetchIssueText and fetchChangelog use (the result of verify is not read). */
 export interface IssueTextClient { verify(): Promise<unknown>; issue(key: string, fields: string[]): Promise<RawIssue | null> }
@@ -99,7 +100,7 @@ export interface SnapshotMeta {
 export interface Snapshot { schema: number; meta: SnapshotMeta; issues: JiraIssue[] }
 export interface PullOptions {
   jql?: unknown; previous?: Snapshot | null; full?: boolean; overlapMinutes?: number; fullReconcileEvery?: number; pageSize?: number; maxPages?: number;
-  sprintField?: string; driftAbs?: number; driftPct?: number; since?: string | number | Date; fields?: unknown;
+  sprintField?: string; storyPointsField?: string; /** look the two field ids up in the site's field list when not given */ discoverFields?: boolean; driftAbs?: number; driftPct?: number; since?: string | number | Date; fields?: unknown;
 }
 interface PullBase { received: number; warnings: string[]; changedKeys: string[]; removedKeys: string[]; summary: string }
 // `?: never` members: reading a field of the other variant without narrowing on `ok` is allowed and gives undefined, as at run time.

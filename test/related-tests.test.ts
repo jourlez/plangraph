@@ -135,3 +135,18 @@ test('the command prints the selection on stdout, one line on stderr when tests 
   assert.ok(all.stdout.trim().split(/\s+/).length > n);
   assert.equal(all.stderr, '');
 });
+
+test('contract tests (they iterate the command registry) always run, uncapped, when a source, skill or doc file is staged', () => {
+  const tests = ['test/reg.test.ts', 'test/plain.test.ts', ...SMOKE];
+  const files: Record<string, string> = { 'test/reg.test.ts': "for (const [name, c] of registry) { /* every registered command */ }", 'test/plain.test.ts': "import '../lib/other.ts';", 'lib/other.ts': '' };
+  const read = (p: string) => { if (!(p in files)) throw new Error('ENOENT'); return files[p]; };
+  assert.ok(relatedTests(['src/commands/new-cmd.ts'], tests, read).includes('test/reg.test.ts'), 'a new command file pulls in the registry tests');
+  assert.ok(relatedTests(['skills/plan/SKILL.md'], tests, read).includes('test/reg.test.ts'), 'so does a skill');
+  assert.ok(!relatedTests(['test/plain.test.ts'], tests, read).includes('test/reg.test.ts'), 'a change to a test alone does not');
+  assert.ok(!relatedTests(['scripts/x.ts'], tests, read).includes('test/reg.test.ts'), 'nor a script outside the trigger set');
+  // the cap does not drop them
+  const many = Array.from({ length: 200 }, (_, i) => `test/m${i}.test.ts`), f2: Record<string, string> = { 'test/reg.test.ts': 'registry.keys()', 'src/commands/impl.ts': '' };
+  for (const m of many) f2[m] = "import '../src/commands/impl.ts';";
+  const sel = selectTests(['src/commands/impl.ts'], [...many, 'test/reg.test.ts', ...SMOKE], (p) => { if (!(p in f2)) throw new Error('ENOENT'); return f2[p]; });
+  assert.ok(sel.tests.includes('test/reg.test.ts'), 'kept under the fan-out cap');
+});

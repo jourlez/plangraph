@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { makeWorld } from './helpers/world.ts';
 import type { WorldTicket } from './helpers/world.ts';
 
@@ -13,7 +14,20 @@ test('check --paths: with no git repository it says the files cannot be listed a
   fs.rmSync(path.join(w.root, '.git'), { recursive: true, force: true });
   const r = await w.run(['check', '--paths']);
   assert.equal(r.code, 0, r.err.join('\n'));
-  assert.match(r.out.join('\n'), /paths: the repository files cannot be listed here \(is this a git repository\?\)/);
+  assert.match(r.out.join('\n'), /paths: the repository files cannot be listed here \(this folder is not a git repository and no folder directly under it is one\)/);
+});
+
+test('check --paths: a folder that is not a repository but holds repositories lists their files, as REPO/path and as path', async () => {
+  const w = await makeWorld({ tickets: [{ key: 'sp:w/1', sp: 1, files: ['app/src/a.ts', 'src/a.ts', 'app/zz/yy/ww.ts'] }] });
+  fs.rmSync(path.join(w.root, '.git'), { recursive: true, force: true });
+  const app = path.join(w.root, 'app');
+  fs.mkdirSync(path.join(app, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(app, 'src', 'a.ts'), 'x\n');
+  execFileSync('git', ['init', '-q'], { cwd: app });
+  execFileSync('git', ['add', '.'], { cwd: app });
+  const r = await w.run(['check', '--paths']);
+  assert.equal(r.code, 0, r.err.join('\n'));
+  assert.match(r.out.join('\n'), /paths: 3 listed by 1 open task\(s\): 2 present, /);
 });
 
 test('check --paths: a root-level file is new, a path under an existing directory is new, open tasks without files are not counted', async () => {

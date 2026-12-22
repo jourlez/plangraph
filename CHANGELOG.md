@@ -4,6 +4,39 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+### Changed (release speed)
+- Research basis: of the last 59 CI runs, 19 failed and a failed run took 48 minutes against 23 for a success, so failure costs more than any slow job. Ten of the 19 failed in the registry-wide tests (golden, explain budget, fuzz shapes, TOKENS.md, alignment, callers), found 25 to 48 minutes into CI; three in the mutation run; the macOS smoke job often ended at its time limit (4.2.2 found the cause: no `macos-latest` runner was given).
+- `scripts/related-tests.ts` (the pre-push hook) always runs the contract tests, uncapped, when a source, skill, hook, doc, README or package file is staged. They are found by content (a test that iterates the command registry, or checks exported functions for production callers), never by a name list. The 80-test fan-out cap used to sample them away, so they first failed in CI. Touching one command file now selects alignment, golden, json-envelope, hostile-fuzz, contract, readme, packaging, callers and surface-commands.
+- The macOS smoke job installs uv (the locked solver path every Linux job uses) and `test/smoke.sh` caps its solver step at `SMOKE_SOLVER_CAP` seconds (default 300), so a hang there fails with the step's name.
+- The CI mutation job runs 3 slices (`scripts/mutate.ts --shard I/N`, balanced by the recorded duration of each mutant's tests: 91 mutants and 1,349 s each). `--files a.ts,b.ts` runs only the mutants of those files (for a local check of what you changed), `--dry-run` prints what a selection would run. `mutation` keeps the name of the required check.
+- The CI `unit` job (28 minutes on one runner, the longest job) now runs as 4 shards balanced by recorded duration (`unit-shard`), each writing an lcov report; the `unit` job, which keeps the name of the required check, merges them (`scripts/lcov-merge.ts`, `scripts/test-coverage.ts --merge`) and applies the same floors once. The merge of two shard reports is byte-identical to one run over both.
+- The release gate accepts the pull request run that tested the exact tree being released: the new `green` job of `ci.yml` records an artifact named `ci-green-<tree>` (same-repository pull requests only), and `release.yml` finds it by the tag's tree and the repository id. A release no longer waits for the post-merge run on main.
+- The full Windows suite balances its 10 shards with a per-file overhead (`ci-tests.ts windows --shard I/10 --overhead 50`): one shard of 198 small files took 16 minutes while the others took 5. The estimate is about 6 minutes each.
+
+### Added
+- `ingest source jira` uses the connected alias's query when `sources.jira` is not set, so one scope drives it and `ingest fetch`; both print the scope. `ingest jira pull` looks up the Sprint and story point fields and returns both.
+- `ingest adopt` also reads blockers from the history tier.
+- `**Lag:** N` on a task: its links start N whole sprints after what it consumes (verifier, what-if, solver). A title that names a duration with no lag warns. The index gains a `lag` column (index schema 2: run `plangraph maintain build`).
+- `plangraph ingest infra`: Terraform, Kubernetes, Compose and CI environments of every repository as resource rows.
+- `plangraph check audit [--run]`: the plan against the code.
+- `setup takeover` derives modules, ticket-to-repository links and infrastructure, censuses every clone, and ends with a table of graph layers, each with the command that fills it when empty.
+- `plangraph ingest adopt (--epic KEY... | --all-open) [--include-closed] [--write]`: plan tasks from the fetched tracker issues the plan lacks. A preview unless `--write`. It creates `sp:adopt-<epic>/<KEY>` tasks under an epic ticket with the points, a tracked_by link, blocker edges between adopted tasks, the assignees as plan people (mapped), and the owner and sprint. Safe to run again.
+- Sprint rows carry `boards`: the number each tracker board gives a plan sprint (two boards on the same weeks, `Alpha 78` and `Beta 10`, are one plan sprint with both numbers). A tracker sprint name resolves by its dates, then by this map (board name plus number), then by the bare number. `sprintStateOf`: a sprint number with no row is `future`, never closed.
+- `setup takeover` finds every clone below the project folder (`<root>/<group>/<repo>`, depth 2 or 3), skips a second checkout of one origin and the graph directory, reads their plans and requirement documents, and takes `--exclude FOLDER`.
+- `plangraph ingest plan DIR` (or several `PLAN` files): ingests every `.md` plan in one run and rebuilds the index once, not after each plan. A failing plan is named and does not stop the rest. `--was`, `--renumber` and `--ledger FILE` still take one plan.
+- `capacity`/`first_sprint`: the solver says so in its result line when `first_sprint` is not set but the plan already places work in later sprints (free tickets could land in a past sprint).
+- `check --paths` lists the files of every git repository directly under a workspace folder that is not itself a repository (a path matches as `REPO/path` or `path`).
+
+### Fixed
+- `record schedule tracker --sp` read no story points from the history tier (they are stored as a number; the reader accepted strings only), and `check --links` ignored the cache's string points. One reader, `pointsOf`, now serves every producer. `--sp` says why when it sets nothing.
+- The graph directory (a private git repository in workspace mode) is no longer recorded as a project repository by takeover or `repo scan --all`.
+- `setup init` names the sandbox or folder permissions when `.plangraph/` cannot be created (EPERM, EACCES), and the consent tools say that `folder` is the git root.
+- `**Points:** 8 (estimate)` now reads as 8 points. Any other `Points:` value that is not a number prints a warning at ingest (it was dropped silently, and the solver failed later with "have no sp").
+- `ingest plan --reassign` also moves an existing schedule row to the sprint the plan names (task or plan header `**Sprint:**`); it kept the old sprint before. A `--sprint` default never moves a placed task.
+- `**Assignee:**` accepts letters of any script (`Josué Rojas`). A refused `Assignee`, `Ticket`, `Repo`, `Requirements` or `Points` value is always printed with its task and value, not only under `-v`.
+- `plangraph-solve-run` (POSIX launcher): a Windows path from uv is converted with `cygpath` when it exists; otherwise the message names the Node launcher instead of "no Python found". The no-Python message says a prerelease interpreter (3.14.0rc1) does not count.
+- The solver's "directory outside the repository" refusal names the path and the root it was measured against (the git toplevel of the working directory, else the working directory).
+
 ## [4.2.2] - 2026-12-22
 
 4.2.1 was tagged but never published (its release run could not finish: the macOS job was never given a runner, and a timing test was too tight). 4.2.2 is the same fix with those two things repaired.

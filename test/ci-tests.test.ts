@@ -185,3 +185,18 @@ test('the timings file is a map from existing test files to positive whole secon
   const missing = all.filter((f) => !(f in timings)).length;
   assert.ok(missing <= all.length * 0.1, `${missing} of ${all.length} test files have no recorded time: refresh scripts/test-timings.json`);
 });
+
+test('shardOf with a per-file overhead balances file counts as well as recorded time', () => {
+  const files = [...Array.from({ length: 12 }, (_, i) => `test/small${i}.test.ts`), 'test/big1.test.ts', 'test/big2.test.ts'];
+  const timings: Record<string, number> = { 'test/big1.test.ts': 100, 'test/big2.test.ts': 100 };
+  for (const f of files.slice(0, 12)) timings[f] = 1;
+  const load = (n: number, oh: number) => shardOf(files, timings, n, 2, oh).reduce((s, f) => s + (timings[f] ?? 0) + oh, 0);
+  assert.equal(shardOf(files, timings, 1, 2).length + shardOf(files, timings, 2, 2).length, files.length, 'every file lands in exactly one shard');
+  assert.ok(Math.abs(load(1, 50) - load(2, 50)) <= 50, 'balanced under the overhead');
+  assert.deepEqual(shardOf(files, timings, 1, 2, 50), shardOf(files, timings, 1, 2, 50), 'deterministic');
+  const skew = ['test/huge.test.ts', ...Array.from({ length: 20 }, (_, i) => `test/t${i}.test.ts`)], st: Record<string, number> = { 'test/huge.test.ts': 1000 };
+  for (const f of skew.slice(1)) st[f] = 1;
+  const counts = (oh: number) => [shardOf(skew, st, 1, 2, oh).length, shardOf(skew, st, 2, 2, oh).length].sort((x, y) => x - y);
+  assert.deepEqual(counts(0), [1, 20], 'by recorded time alone one shard takes the huge file, the other all the tiny ones');
+  assert.ok((counts(100)[0] as number) > 5, 'with a per-file overhead the huge file shares its shard with tiny ones');
+});

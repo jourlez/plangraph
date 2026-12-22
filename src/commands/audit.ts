@@ -262,7 +262,7 @@ async function jiraPull(ctx: Ctx, args: Args<{ out?: string; full?: boolean }>):
   let previous = null;
   if (!full && fs.existsSync(out)) { try { previous = parseSnapshotJsonl(readSnapshotText(out)); } catch { previous = null; } }
   let r: Awaited<ReturnType<typeof tracker.pull>>;
-  try { r = await tracker.pull(trust, { jql: cfg.jql, previous, full, sprintField: cfg.sprint_field, fullReconcileEvery: cfg.full_reconcile_every } as PullOptions); } catch (e) { jiraErrors(e); } // pull destructures with defaults, so an undefined sprintField or fullReconcileEvery acts as an absent one
+  try { r = await tracker.pull(trust, { jql: cfg.jql, previous, full, sprintField: cfg.sprint_field, storyPointsField: (cfg as { story_points_field?: string }).story_points_field, fullReconcileEvery: cfg.full_reconcile_every, discoverFields: true } as PullOptions); } catch (e) { jiraErrors(e); } // pull destructures with defaults, so an undefined sprintField or fullReconcileEvery acts as an absent one
   ctx.io.out(r.summary);
   if (!r.ok) return 2; // never write a partial snapshot
   writeOutput(out, snapshotToJsonl(r.snapshot));

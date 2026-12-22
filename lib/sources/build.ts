@@ -30,7 +30,7 @@ import type { Prepared, Skipped, Step } from './run.ts';
 import type { SourcesSettings } from './config.ts';
 import type { WatermarkStore } from './state.ts';
 
-interface JiraConnection { client: JiraClient; /** the tenant alias or host recorded in `src.tenant` */ tenant: string; /** the site address, when the connection knows it (else sources.jira.site_url) */ siteUrl?: string }
+interface JiraConnection { client: JiraClient; /** the tenant alias or host recorded in `src.tenant` */ tenant: string; /** the site address, when the connection knows it (else sources.jira.site_url) */ siteUrl?: string; /** the connected query, when there is one */ jql?: string }
 export interface SourceDeps {
   /** The read-only Jira client of the connected, trusted site. Throws JiraError: `not_trusted` is a refusal, anything else makes Jira unavailable. */
   jira(): Promise<JiraConnection>;
@@ -55,6 +55,8 @@ export interface BuildInput {
   workspaceRoot: string;
   /** the graph directory: never read as a repository, even when it holds its own .git */
   graphDir: string;
+  /** config.json names a `jira.tenant`: the connected alias query is then the Jira scope when sources.jira is absent */
+  hasTenant?: boolean;
   /** the ids of the repositories already in the history, for the sources that tie resources and apps to repositories */
   repoIds(): Promise<string[]>;
 }
@@ -77,6 +79,14 @@ export function resolver(ids: readonly string[]): (hint: string) => string | nul
 /** The tracker key rules of `sources.ado.keys` over the defaults (the pattern is read with the global flag, as the adapter needs). */
 export const keyRules = (k: NonNullable<NonNullable<BuildInput['settings']['ado']>['keys']>): KeyRules => ({ pattern: k.pattern === undefined ? DEFAULT_KEYS.pattern : new RegExp(k.pattern, 'g'), tracker: k.tracker ?? DEFAULT_KEYS.tracker, ignore: k.ignore ?? DEFAULT_KEYS.ignore });
 
+/** The project keys a JQL condition names (`project = X`, `project in (A, "B")`); none when it names no project. */
+export function projectsOfJql(jql: string): string[] {
+  const out = new Set<string>();
+  for (const m of jql.matchAll(/\bproject\s*(?:=\s*"?([A-Za-z][A-Za-z0-9_]*)"?|\bin\s*\(([^)]*)\))/gi)) for (const k of (m[1] ?? m[2] ?? '').split(',')) { const key = k.trim().replace(/^["']|["']$/g, '').toUpperCase(); if (/^[A-Z][A-Z0-9_]{0,23}$/.test(key)) out.add(key); }
+  return [...out].sort();
+}
+const withoutOrder = (jql: string): string => jql.replace(/\s+order\s+by\b[\s\S]*$/i, '').trim();
+
 /** The trusted subset of `targets`: their proofs, and a refusal line for each of the others. */
 function trusted(deps: SourceDeps, targets: readonly string[]): { proofs: Map<string, SiteProof>; refusals: string[] } {
   const proofs = new Map<string, SiteProof>(), refusals: string[] = [];
@@ -96,22 +106,28 @@ export function buildSteps(i: BuildInput): Step[] {
   const jira: Step = {
     id: 'jira',
     async prepare(): Promise<Prepared | Skipped> {
-      if (s.jira === undefined) return unconfigured('sources.jira');
+      if (s.jira === undefined && !i.hasTenant) return unconfigured('sources.jira');
       let conn: JiraConnection;
       try { conn = await deps.jira(); } catch (e) {
         if (!(e instanceof JiraError)) throw e;
         return e.code === 'not_trusted' ? { skipped: 'the Jira site is not trusted on this machine', kind: 'refused', lines: [oneLine(e.message, 600)] } : { skipped: oneLine(e.message, 300), kind: 'unavailable', lines: ['plangraph setup doctor'] };
       }
-      const siteUrl = conn.siteUrl ?? s.jira.siteUrl;
+      // one scope for both readers: config.json sources.jira wins; else the connected alias query (`setup connect jira --jql`), its project keys read from the query
+      const derived = conn.jql === undefined ? '' : withoutOrder(conn.jql);
+      const jql = s.jira?.jql ?? (derived !== '' ? derived : undefined);
+      const projects = s.jira?.projects ?? (jql === undefined ? undefined : projectsOfJql(jql));
+      if (s.jira === undefined && (projects === undefined || !projects.length)) return { skipped: 'the connected query names no project: set sources.jira.projects in config.json', kind: 'unavailable' };
+      const note = `jira scope: project${projects?.length === 1 ? '' : 's'} ${projects?.join(', ') ?? '(all visible)'}${jql ? `; query ${oneLine(jql, 200)}` : ''} (${s.jira?.jql !== undefined || s.jira?.projects !== undefined ? 'config.json sources.jira' : 'the connected alias'})`;
+      const siteUrl = conn.siteUrl ?? s.jira?.siteUrl;
       if (siteUrl === undefined) return { skipped: 'the site address is not known: set sources.jira.site_url in config.json', kind: 'unavailable' };
       const mark = (unit: string): string => `jira:${conn.tenant}:${unit}`;
       const source = createJiraSource({
         client: conn.client, siteUrl, tenant: conn.tenant,
-        ...(s.jira.projects !== undefined ? { projects: s.jira.projects } : {}), ...(s.jira.jql !== undefined ? { jql: s.jira.jql } : {}), ...(s.jira.remoteLinks !== undefined ? { remoteLinks: s.jira.remoteLinks } : {}), ...(s.jira.reconcile !== undefined ? { reconcile: s.jira.reconcile } : {}), ...(s.jira.overlapMinutes !== undefined ? { overlapMinutes: s.jira.overlapMinutes } : {}),
+        ...(projects !== undefined && projects.length ? { projects } : {}), ...(jql !== undefined ? { jql } : {}), ...(s.jira?.remoteLinks !== undefined ? { remoteLinks: s.jira?.remoteLinks } : {}), ...(s.jira?.reconcile !== undefined ? { reconcile: s.jira?.reconcile } : {}), ...(s.jira?.overlapMinutes !== undefined ? { overlapMinutes: s.jira?.overlapMinutes } : {}),
         since: (unit) => marks.peek(mark(unit)), // the catalog unit is never asked: the adapter reads it whole and its watermark is never stored
       });
       return {
-        id: 'jira', source,
+        id: 'jira', source, note,
         isDelta: (unit) => unit.id !== 'catalog' && marks.peek(mark(unit.id)) !== undefined,
         after: (unit) => { const w = source.watermark(unit.id); if (w !== undefined) marks.set(mark(unit.id), w); },
       };

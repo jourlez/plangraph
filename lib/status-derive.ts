@@ -11,7 +11,13 @@ import { latestProof, readProofs } from './proof.ts';
 import type { PlanStore } from './planstore.ts';
 
 type Rec = Record<string, unknown>;
-export interface Obs { sys: string; xid: string; fields: Rec; seen: string }
+/** The story points of an observation field: a finite number >= 0 from a number (the history tier stores one) or a numeric string (the fetch cache stores one); null for anything else. One reader for every producer. */
+export function pointsOf(v: unknown): number | null {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v.trim()) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+export interface Obs { sys: string; xid: string; fields: Rec; seen: string; links?: Rec[] }
 const CACHE_BYTES = 256 << 20;
 const MAX_ROWS = 250_000;
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -82,7 +88,7 @@ export function newestObservations(dir: string, history: readonly Obs[] = histor
     let text: string;
     try { text = readDataCapped(path.join(dir, f), CACHE_BYTES); } catch (e) { const c = (e as NodeJS.ErrnoException).code; if (c === 'ENOENT' || c === 'ENOTDIR') continue; throw e; } // a missing cache, or a path under a file, is no cache
     for (const r of parseJsonl(text, f, { validate: obsProblem })) {
-      const o: Obs = { sys: r.sys as string, xid: r.xid as string, fields: r.fields as Rec, seen: r.seen as string }, k = `${o.sys}\0${o.xid}`, p = out.get(k);
+      const o: Obs = { sys: r.sys as string, xid: r.xid as string, fields: r.fields as Rec, seen: r.seen as string, links: Array.isArray(r.links) ? (r.links as Rec[]) : [] }, k = `${o.sys}\0${o.xid}`, p = out.get(k);
       if (!p || o.seen >= p.seen) out.set(k, o);
     }
   }

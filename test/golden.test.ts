@@ -201,7 +201,7 @@ const CASES: Case[] = [
   { name: 'learn-bad-handle', args: ['record', 'learning', '--from-wolf', 'w000000'] },
   { name: 'sp-ingest', args: ['ingest', 'plan', 'docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none'], repo: 'sp', files: ['.plangraph/tickets.jsonl', '.plangraph/edges.jsonl', '.plangraph/refs.jsonl'] },
   { name: 'sp-ingest-json', args: J('ingest', 'plan', 'docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none', '--owner', 'Ana', '--sprint', '2'), repo: 'sp' },
-  { name: 'sp-ingest-missing', args: ['ingest', 'plan', 'docs/nope.md'], repo: 'sp' }, { name: 'sp-ingest-noarg', args: ['ingest', 'plan'], repo: 'sp' },
+  { name: 'sp-ingest-missing', args: ['ingest', 'plan', 'docs/nope.md'], repo: 'sp' }, { name: 'sp-ingest-noarg', args: ['ingest', 'plan'], repo: 'sp' }, { name: 'adopt-noscope', args: ['ingest', 'adopt'], repo: 'sp' }, { name: 'infra-dry', args: ['ingest', 'infra', '--dry-run'], repo: 'sp' }, { name: 'check-audit', args: ['check', 'audit'], repo: 'sp' },
   { name: 'sp-link', args: ['record', 'link', 'plan', 'T-3', 'docs/plan.md', '--tasks', '1,2'], files: ['.plangraph/refs.jsonl'] },
   { name: 'sp-link-missing', args: ['record', 'link', 'plan', 'T-3', 'docs/none.md'] }, { name: 'sp-link-noarg', args: ['record', 'link', 'plan'] },
   { name: 'jira-import', args: ['ingest', 'jira', 'import', 'issue.json', '--out', 'snap.jsonl'], setup: (r) => put(r, 'issue.json', fx('jira-connector-issue.json')), files: ['snap.jsonl'] },

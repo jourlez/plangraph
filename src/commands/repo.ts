@@ -114,7 +114,7 @@ async function repo(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (args.values.all && args.values.id !== undefined) throw usage('--id names one repository: it cannot be used with --all');
   if (args.values.all) {
     let names: string[] = []; try { names = fs.readdirSync(base).sort(); } catch { throw usage(`cannot read ${oneLine(target ?? '.', 80)}`); }
-    dirs = names.map((n) => path.join(base, n)).filter(isRepoDir).slice(0, MAX_REPOS);
+    dirs = names.map((n) => path.join(base, n)).filter((d) => isRepoDir(d) && path.resolve(d) !== path.resolve(ctx.dir)).slice(0, MAX_REPOS); // the graph directory is a private git repository in workspace mode: never a project repository
     if (!dirs.length) throw usage(`--all found no git repository directly under ${oneLine(target ?? '.', 80)} (looked at ${names.length} entries); pass PATH of the parent folder that holds the repositories, e.g. plangraph ingest repos --all ../projects`);
   } else {
     if (!isRepoDir(base)) throw usage('the path is not a git repository');

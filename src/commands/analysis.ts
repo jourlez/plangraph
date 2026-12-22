@@ -133,8 +133,9 @@ async function forecast(ctx: Ctx, args: Args<{ seed?: number; velocity?: string 
 // ---- risk simulation: owners fixed, people follow the plan, noisy ticket sizes, strict handoff rule ----
 async function simulate(ctx: Ctx, args: Args<{ runs?: number; sigma?: number; limit?: number; seed?: number }>): Promise<number> {
   const F = await import('../../lib/forecast.ts'), HD = await import('../../lib/handoff.ts');
+  const lags = new Map((ctx.db().all('SELECT consumer, producer, lag FROM edge WHERE lag > 0') as Array<{ consumer: string; producer: string; lag: number }>).map((r) => [`${r.consumer}\u0000${r.producer}`, r.lag]));
   const d = ctx.db(), cfg = ctx.config(), v = args.values, skip = new Set<unknown>(cfg.ignore_link_kinds || []), out = ctx.io.out;
-  const runs = v.runs ?? 500, hd = HD.handoffDelay(cfg), rnd = F.rng(v.seed ?? 1);
+  const runs = v.runs ?? 500, rnd = F.rng(v.seed ?? 1);
   const actualsFile = path.join(ctx.dir, 'actuals.jsonl'), noise = F.riskNoise(F.parseActuals(fs.existsSync(actualsFile) ? readCapped(actualsFile, MAX_DATA) : '').rows, v.sigma);
   const tickets = (d.all('SELECT key,sp,impl_status FROM ticket') as Array<{ key: string; sp: number | null; impl_status: unknown }>).map((r) => ({ ...r, jira_status: effectiveStatuses(ctx).get(r.key)?.status ?? '' })); // the columns this SELECT names; sp may be NULL
   const sp = new Map(tickets.map((r) => [r.key, r.sp]));
@@ -163,7 +164,7 @@ async function simulate(ctx: Ctx, args: Args<{ runs?: number; sigma?: number; li
     const used = (new Map() as Map<string, number>), at = (new Map() as Dense<string, number>), fac = F.makeFactors(noise.par, rnd); let last = 0; // at: producers come first in order
     for (const k of order) {
       const o = sch.get(k).owner; let s = sch.get(k).sprint;
-      for (const p of prod.get(k)) { const q = at.get(p); s = Math.max(s, sch.get(p).owner === o ? q : q + hd); }
+      for (const p of prod.get(k)) { const q = at.get(p); s = Math.max(s, q + HD.linkGap(cfg, lags, k, p, sch.get(p).owner !== o)); }
       const base = sized(k), cap = capOf(cfg, o), mu = typeof noise.par.mu === 'number' ? noise.par.mu : (noise.par.mu[F.sizeClass(base)] as number), e = noisy ? noise.par.se * F.normal(rnd) : 0; // every key in sch has a ticket (filtered above); a NULL sp takes the median size (the gate allows a few)
       const size = (sprint: number): number => (noisy ? base * Math.exp(mu + fac.person(o) + fac.sprint(sprint) + e) : base); // the person and sprint factors are shared by every ticket of that person or sprint
       while ((used.get(`${o}|${s}`) || 0) > 0 && (used.get(`${o}|${s}`) || 0) + size(s) > cap) s++;

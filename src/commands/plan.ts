@@ -342,7 +342,11 @@ export async function init(ctx: Ctx, args: Args<{ agents?: boolean; workspace?: 
   const S = await import('../../lib/store.ts'), dir = ctx.dir, cfg = path.join(dir, 'config.json'), fmt = path.join(dir, S.FORMAT_FILE);
   precheckTargets(ctx, [fmt]); // a symlinked format.json (even a dangling one) is REFUSED (exit 4) before anything is written
   if (fs.existsSync(dir)) S.checkFormat(dir); // a newer directory is refused before anything is written
-  fs.mkdirSync(dir, { recursive: true });
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'EPERM' || code === 'EACCES' || code === 'EROFS') throw new PlangraphError('ENV', `cannot create ${rel(ctx, dir)} (${code}): the sandbox or the folder permissions block writes here`, { hint: 'allow writes to this folder (Claude Code: add it to the sandbox write list or run outside the sandbox), or use the init_workspace tool of the plangraph MCP server from the git root', cause: e });
+    throw e;
+  }
   const missing = (f: string) => !fs.existsSync(f), gi = path.join(dir, '.gitignore'), changes: string[] = [];
   const store = openStore(ctx), existing = !missing(cfg) || store.exists('ticket'); // a plangraph that was set up before: init must not read as a first set-up
   const rootIgnore = !local && !workspace; // the root .gitignore is a tracked file of the parent repository: a workspace init never touches it

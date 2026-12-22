@@ -8,6 +8,7 @@ import type { Model, PlanRecord } from '../model.ts';
 import type { BlockerSource } from './views.ts';
 import { closedStatuses, frozenTest } from '../frozen.ts';
 import { VERDICTS } from '../schema.ts';
+import { sprintStateOf } from './sprint.ts';
 import { fenceInline } from '../sanitize.ts';
 export type { BlockerSource } from './views.ts';
 
@@ -90,7 +91,7 @@ export interface RowReason { code: 'BLOCKED'; detail: string }
 export interface RowOpts { items?: readonly PlanRecord[]; frozen?: (key: string) => boolean }
 
 /** Is this sprint number a sprint whose state is `closed`? */
-export const sprintIsClosed = (model: Model, sprint: number): boolean => (model.sprints ?? []).some((x) => Number(x.n) === sprint && String(x.state ?? '').toLowerCase() === 'closed');
+export const sprintIsClosed = (model: Model, sprint: number): boolean => sprintStateOf((model.sprints ?? []).map((x) => ({ n: Number(x.n), state: x.state })), sprint) === 'closed'; // a number with no row is future, never closed
 
 /** A schedule row is checked only when its ticket is known, not done, not frozen, and the sprint is the first schedulable one or later. */
 function checkedRow(model: Model, key: string, sprint: number, opts: RowOpts): boolean {

@@ -108,9 +108,13 @@ if command -v uv >/dev/null 2>&1; then
   # The `uv run` fallbacks run in the caller's directory, where uv would pick the interpreter from a committed .venv (every uv version) or
   # .python-version (uv 0.4.30), even with --no-config. Find it from this bin directory instead and pass it as an absolute --python.
   PYI="$(cd "$HERE" && uv python find "${UV_PYTHON:->=3.10,<3.15}" 2>/dev/null)"
-  case "$PYI" in /*) ;; *) PYI="" ;; esac
+  # Git Bash and MSYS: uv prints a Windows path (C:\...); cygpath turns it into one this script can run.
+  case "$PYI" in [A-Za-z]:*|*\\*) if command -v cygpath >/dev/null 2>&1; then PYI="$(cygpath -u "$PYI" 2>/dev/null || true)"; fi ;; esac
+  case "$PYI" in
+    [A-Za-z]:*|*\\*) echo "plangraph-solve: uv found a Python but its path is not a POSIX path this launcher can run ($PYI). Run the Node launcher instead: node bin/plangraph-solve-run.mjs (or bin/plangraph-solve-run.cmd on Windows)." >&2; exit 3 ;;
+  esac
   if [ -z "$PYI" ] || [ ! -x "$PYI" ]; then
-    echo "plangraph-solve: no Python 3.10-3.14 found by uv; run: uv python install 3.14" >&2
+    echo "plangraph-solve: no Python 3.10-3.14 found by uv; run: uv python install 3.14 (a prerelease such as 3.14.0rc1 does not count: update uv first, or install 3.13)" >&2
     exit 3
   fi
   # --no-config: the caller's directory may hold a uv.toml or pyproject.toml [tool.uv] naming another index. The user's own uv.toml comes back

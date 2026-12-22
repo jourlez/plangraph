@@ -17,6 +17,12 @@ const SMOKE = /^test\/(golden|cli-core)\.test\.[cm]?[jt]s$/;
 // The tests of rules that read the whole repository (document wording, private names, the package and CI files, the hook itself): no import edge reaches them
 // from a changed file, and each takes a second or two, so they always run. (`no-leg(?:acy)` is the retired-names test: its file name is spelled so that this file does not hold the word it bans.) They are the ones that failed after a push when a change touched only text.
 const RULES = /^test\/(no-leg(?:acy)|git-hostile-config|public-clean|readme|governance|workflows|lefthook-env|related-tests|ci-tests|types)\.test\.[cm]?[jt]s$/;
+// The contract tests: they read the whole command registry or a snapshot of it (alignment, golden, the explain budget, the fuzz shapes, the docs that quote the registry, the
+// functions nothing calls). Adding or changing one command breaks them all, yet no import edge leads from the changed file to them, and the fan-out cap sampled them away: of
+// 59 recent CI runs 19 failed, 10 of the 19 in exactly these tests, found 25 to 48 minutes into CI and then run again. So they always run, uncapped, whenever a file that can
+// change a command, a document or a snapshot is staged. Found by what the test file does (CONTRACT), never by a list of names; a new such test joins by itself.
+const CONTRACT = /\b(?:of|in) registry\b|\bregistry\.(?:keys|values|entries)\b|\[\.\.\.registry\b|\bevery registered command\b|\bSHAPES\b|\bproduction caller\b/;
+const CONTRACT_TRIGGER = /^(?:src|lib|mcp|skills|hooks|docs|bin)\/|^(?:README|CHANGELOG|package)\.(?:md|json)$/;
 const TEST_FILE = /^test\/.+\.test\.[cm]?[jt]s$/;
 const EXTS = ['.mjs', '.js', '.ts', '.mts', '.cjs', '.cts'];
 const SPEC = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"`])(\.{1,2}(?:\/[^'"`\n]*)?)\1/g;
@@ -60,9 +66,11 @@ export function selectTests(staged: string[], allTests: string[], readFile: (f: 
     return false;
   };
   const direct = (test: string) => (edgesOf(test) ?? []).some((cands) => cands.some((c) => stagedSet.has(c)));
+  const contractNow = [...stagedSet].some((f) => CONTRACT_TRIGGER.test(f));
+  const isContract = (t: string): boolean => { if (!contractNow) return false; try { return CONTRACT.test(String(readFile(t))); } catch { return false; } };
   const must = new Set<string>(), rest: string[] = [];
   for (const t of allTests.map(norm)) {
-    if (SMOKE.test(t) || RULES.test(t) || stagedSet.has(t) || direct(t)) must.add(t);
+    if (SMOKE.test(t) || RULES.test(t) || stagedSet.has(t) || direct(t) || isContract(t)) must.add(t);
     else if (reaches(t)) rest.push(t);
   }
   const reached = must.size + rest.length;

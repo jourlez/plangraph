@@ -130,7 +130,7 @@ const SHAPES = {
     ['--relieve', OWNER, '--sprint', '2', '--owner-change'], ['--relieve', OWNER, '--sprint', '1'], ['--relieve', OWNER, '--sprint', '1', '--owner-change', '--earlier'], ['--relieve', 'Ana', '--sprint', '2'], ['--relieve', M('nobody'), '--sprint', '1']],
   flow: [['next'], ['brief', 'H-1'], ['status'], ['actions']], 'flow claim': [['H-404'], ['H-1', '--by', 'ana']], 'flow progress': [['H-404', '--to', 'in_progress'], ['H-1', '--to', 'in_progress']],
   'flow done': [['H-404', '--evidence', 'test:suite']], 'flow link': [['H-1', 'jira:u1', 'ABC-1']],
-  ingest: [['links'], ['docs', 'docs/plan.md'], ['requirements', 'docs/plan.md'], ['git'], ['nope']], 'ingest plan': [['docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none']],
+  ingest: [['links'], ['docs', 'docs/plan.md'], ['requirements', 'docs/plan.md'], ['git'], ['nope']], 'ingest adopt': [['--all-open'], ['--epic', 'ABC-1']], 'ingest infra': [[], ['--dry-run']], 'check audit': [[], ['--run']], 'ingest plan': [['docs/superpowers/plans/2026-11-20-widget-export.md', '--ledger', 'none']],
   'ingest jira pull': [['--out', 'snap.jsonl']], 'ingest jira text': [['H-1', '--out', 'jtout', '--from-json', 'issue.json']], 'ingest jira import': [['issue.json', '--out', 'imp.jsonl']],
   'ingest fetch': [[]], 'ingest repos': [[], ['--check'], ['--all']],
   'ingest modules': [[], ['--dry-run'], ['--cochange'], ['--repo', 'nope']],

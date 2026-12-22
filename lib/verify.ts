@@ -12,7 +12,7 @@
 // number within +-1000000 is one CONFIG violation, and the window (and MINLOAD) is then not checked.
 // Key namespace rule: a key starting with `sp:` is a superpowers implementation task (or its plan epic). It is placed only when someone
 // assigns it, so an sp: ticket without a placement is NOT reported UNPLACED; once placed it is verified like any other ticket.
-import { handoffDelay } from './handoff.ts';
+import { linkGap } from './handoff.ts';
 import { ownNumber } from './model.ts';
 import { capacityFor } from './capacity.ts';
 import type { Model, Placement, Ticket } from './model.ts';
@@ -79,7 +79,7 @@ export function verifyPlan(model: Model, sched: Sched = model.sched, opts: Verif
     const pc = at(c); if (!pc) continue;
     for (const p of ps) {
       const pp = at(p); if (!pp || !linkBinds(model, frozen, c, p)) continue;
-      const need = pp.sprint + (pp.owner !== pc.owner ? handoffDelay(model.config) : 0);
+      const need = pp.sprint + linkGap(model.config, model.lags, c, p, pp.owner !== pc.owner);
       if (pc.sprint < need) add('HANDOFF', c, `producer ${p} S${pp.sprint} ${pp.owner}, consumer ${c} S${pc.sprint} ${pc.owner}, consumer needs >=S${need}`);
     }
   }

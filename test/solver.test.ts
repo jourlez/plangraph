@@ -956,7 +956,7 @@ try: m.atomic_write(target, 'x'); print('WROTE')
 except m.Fail as f: print('REFUSED', f.msg)
 `;
   const r = spawnSync('python3', ['-I', '-c', code, SOLVE, outside], { encoding: 'utf8', cwd: repo, timeout: 60000 });
-  assert.equal(r.status, 0, r.stdout + r.stderr); assert.deepEqual(r.stdout.trim().split('\n'), ['REFUSED directory outside the repository', 'REFUSED refusing to write through a symlink']);
+  assert.equal(r.status, 0, r.stdout + r.stderr); { const l = r.stdout.trim().split('\n'); assert.equal(l.length, 2); assert.match(l[0] as string, /^REFUSED directory outside the repository \(.*is not under .*the git toplevel of the working directory/); assert.equal(l[1], 'REFUSED refusing to write through a symlink'); }
   assert.deepEqual(fs.readdirSync(outside), []);
 });
 test('docs: SOLVER.md discloses the first-use download (pypi.org, --locked)', () => {

@@ -97,7 +97,7 @@ async function ingestSource(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const deps: SourceDeps = (ctx as Ctx & { sourceDeps?: SourceDeps }).sourceDeps ?? defaultSourceDeps(ctx); // sourceDeps: a test seam, never set by the shell
   const marks = watermarkStore(readCache(ctx, MARKS), { full }), identity = identityStore(readIdentityState(readCache(ctx, IDENTITIES)));
   const steps = buildSteps({
-    settings: parsed.sources, deps, marks, full, rootOverride, workspaceRoot: ctx.root, graphDir: ctx.dir,
+    settings: parsed.sources, deps, marks, full, rootOverride, workspaceRoot: ctx.root, graphDir: ctx.dir, hasTenant: typeof (ctx.config().jira as { tenant?: unknown } | undefined)?.tenant === 'string',
     repoIds: async () => { const live: Row[] = []; scanHistory(ctx.dir, 'repo', (r) => { if (r.gone === undefined || r.gone === null) live.push({ id: r.id } as Row); }); return live.sort(byIdOrder).map((r) => r.id as string); }, // only the ids are kept
   }).filter((s) => src === 'all' || s.id === src);
   const { SERVER_VERSION } = await import('../mcp.ts');

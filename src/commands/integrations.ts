@@ -15,6 +15,7 @@ import { planTrackMap } from '../../lib/integrations/keymap.ts';
 import { trackMapOf, TRACK_MAP_ID_PATTERN } from '../../lib/link-suggest.ts';
 import { checkRepoPath, makeGit } from '../../lib/gitsafe.ts';
 import { PlangraphError } from '../errors.ts';
+import { syncIndexAfterWrite } from '../db.ts';
 import { rekey, RekeyError } from '../../lib/store2/rekey.ts';
 import { verbose, usage, needBrain, refuseWrite, fenceBlock } from './shared.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -145,12 +146,40 @@ function siblingPlan(ctx: Ctx, slug: string, rel: string, refs: readonly Rec[]):
 const WARN_SHOWN = 200; // plan or ledger warning lines in one -v fence (each one line, capped)
 const normalized = (p: string): string => p.replace(/\\/g, '/').replace(/^\.\//, '');
 
-async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; sprint?: string; reassign?: boolean; was?: string; renumber?: string }>): Promise<number> {
+type IngestArgs = Args<{ ledger?: string; owner?: string; sprint?: string; reassign?: boolean; was?: string; renumber?: string }>;
+
+/** `ingest plan A.md B.md` or `ingest plan DIR`: several plans in one run, so the index is rebuilt once (the shell rebuilds it after every text-writing command). A directory gives its `*.md` files, not its sub-folders. A failing plan is reported and does not stop the rest; the others stay ingested. */
+async function spIngest(ctx: Ctx, args: IngestArgs): Promise<number> {
+  const base = ctx.cwd ?? process.cwd(), isDir = (p: string): boolean => { try { return fs.statSync(path.resolve(base, p)).isDirectory(); } catch { return false; } };
+  const given = args.positionals;
+  if (given.length <= 1 && !(given[0] !== undefined && isDir(given[0]))) return spIngestOne(ctx, args);
+  const v = args.values;
+  if (v.was !== undefined || v.renumber !== undefined || (v.ledger !== undefined && v.ledger !== 'none')) throw usage('--was, --renumber and --ledger FILE name one plan: give a single PLAN with them (--ledger none is fine in a batch)');
+  const files: string[] = [];
+  for (const g of given) {
+    if (!isDir(g)) { files.push(g); continue; }
+    const dir = path.resolve(base, g);
+    const names = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isFile() && /\.md$/i.test(d.name)).map((d) => d.name).sort();
+    if (!names.length) throw usage(`${oneLine(g, 120)} holds no .md plan file`);
+    for (const n of names) files.push(path.join(g, n));
+  }
+  let failed = 0;
+  const uniq = [...new Set(files.map((f) => path.resolve(base, f)))];
+  for (const f of uniq) {
+    const shown = oneLine(path.relative(base, f) || f, 160);
+    try { await spIngestOne(ctx, { ...args, positionals: [f] } as IngestArgs); } catch (e) { failed++; ctx.io.out(`error: ${shown}: ${oneLine(e instanceof Error ? e.message : String(e), 300)}`); }
+  }
+  ctx.io.out(`batch: ${uniq.length - failed} of ${uniq.length} plan${uniq.length === 1 ? '' : 's'} ingested${failed ? `, ${failed} failed` : ''}; the index is rebuilt once`);
+  if (failed) { ctx.release?.(); if (failed < uniq.length) syncIndexAfterWrite(ctx.dir); throw new PlangraphError('DATA', `${failed} of ${uniq.length} plans failed (the rest were ingested)`, { hint: 'fix the plans named above and run the same command again' }); }
+  return 0;
+}
+
+async function spIngestOne(ctx: Ctx, args: IngestArgs): Promise<number> {
   const v = args.values, out = ctx.io.out, V = verbose(args);
   try {
     const SP = await import('../../lib/integrations/superpowers.ts');
     const [planArg] = args.positionals;
-    if (!planArg) throw usage('usage: plangraph ingest plan PLAN [--ledger FILE|none] [--owner NAME --sprint N] [--reassign] [--was OLDPATH] [--renumber MAP.json]');
+    if (!planArg) throw usage('usage: plangraph ingest plan PLAN|DIR [PLAN...] [--ledger FILE|none] [--owner NAME --sprint N] [--reassign] [--was OLDPATH] [--renumber MAP.json]');
     if ((v.owner !== undefined) !== (v.sprint !== undefined)) throw usage('--owner and --sprint go together (seeding a schedule needs both)');
     needBrain(ctx);
     const plan = spFile(ctx, planArg, 'plan');
@@ -184,18 +213,17 @@ async function spIngest(ctx: Ctx, args: Args<{ ledger?: string; owner?: string; 
     if (p.removed) extra.push(`removed ${n(p.removed, 'task')} no longer in the plan`);
     if (p.orphanSchedule) extra.push(`${n(p.orphanSchedule, 'schedule row')} for removed tasks left in place`);
     if (p.seeded) extra.push(`scheduled ${n(p.seeded, 'task')}`);
+    if (p.moved) extra.push(`moved ${n(p.moved, 'task')} to the sprint the plan names`);
     if (p.links) extra.push(`${n(p.links, 'link')} (touches, satisfies)`);
     if (p.xrefs) extra.push(`${n(p.xrefs, 'xref')} (tracked_by)`);
     if (p.warnings.length) extra.push(n(p.warnings.length, 'warning') + (V ? '' : ' (-v lists them)'));
-    const refusedMeta = p.planWarnings.filter((x) => / value not recorded \(not a valid /.test(x)).length; // a **Repo:**, **Ticket:**, ... value that was refused
     out(`ingested ${oneLine(p.key, 120)}: ${p.tasks} tasks, ${p.edges} edges, ${p.findings} findings${p.ledger || lo !== undefined || V ? `, ${p.statuses} statuses from ledger` : ''}${p.ledger || (lo === undefined && !V) ? '' : ` (${lo === 'none' ? '--ledger none' : 'no ledger found'}: ${p.kept ? `kept the previous impl_status of ${n(p.kept, 'task')}` : 'no impl_status set'}; plan checkboxes are never read as progress)`}${extra.length ? `; ${extra.join('; ')}` : ''}`);
     for (const x of p.problems) out(`${x.code} ${oneLine(x.key, 120)}: ${oneLine(x.detail, 300)}`);
     for (const w of discovery) out(`warning: ${oneLine(w, 300)}`);
     if (p.seededWithPoints && owner !== undefined && sprintArg !== undefined) out(`warning: seeded ${n(p.seeded, 'task')} for ${oneLine(owner, 80)} in sprint ${+(sprintArg as string)}: ${n(p.seededPoints, 'story point')} (capacity is not checked here)`); // seeded only when --sprint was given
     // Parser warnings quote plan and ledger text: untrusted, so printed only inside a fence (research section 6.3).
-    // A task hidden inside an HTML comment is silent data loss: that warning is always shown; the rest only with -v.
-    const shownPlan = V ? p.planWarnings : p.planWarnings.filter((w) => /swallows a task heading/.test(w));
-    if (!V && refusedMeta) out(`${refusedMeta} plan meta line(s) refused (-v lists them)`);
+    // A task hidden inside an HTML comment, or a **Assignee:**, **Points:**, ... value that was not recorded, is silent data loss: those warnings are always shown (with the task and the value); the rest only with -v.
+    const shownPlan = V ? p.planWarnings : p.planWarnings.filter((w) => /swallows a task heading| value not recorded|names a duration/.test(w));
     if (shownPlan.length) ctx.io.outBlock(fenceBlock('sp-plan', shownPlan.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400)))); // fenceBlock gives the fence its nonce
     if (V && p.ledgerWarnings.length) ctx.io.outBlock(fenceBlock('sp-ledger', p.ledgerWarnings.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400))));
   } catch (e) { spErrors(e); }
@@ -437,7 +465,7 @@ async function learn(ctx: Ctx, args: Args<{ 'from-wolf'?: string }>): Promise<nu
 export const commands: CommandMap = {
   integrations: { run: integrations, positionals: [0, 0], guard: 'none', summary: 'which companion tools are installed or active (files only)' },
   'ingest plan': {
-    run: spIngest, positionals: [0, 1], writes: 'text', summary: 'superpowers plan + ledger -> tickets, edges, findings, refs (read-only on superpowers files)',
+    run: spIngest, positionals: [0, Infinity], writes: 'text', summary: 'superpowers plan or a folder of plans (one index rebuild) + ledger -> tickets, edges, findings, refs (read-only on superpowers files)',
     options: { ledger: { type: 'string', missing: '--ledger needs a file path or none' }, owner: { type: 'string', missing: '--owner needs a plain name (at most 80 characters)' }, sprint: { type: 'string', missing: '--sprint needs a whole number' }, reassign: { type: 'boolean' }, was: { type: 'string', missing: '--was needs the path of the old plan file' }, renumber: { type: 'string', missing: '--renumber needs a JSON file that maps old task ids to new ones' } },
   },
   'record split': { run: spSplit as never, positionals: [0, 0], writes: 'text', options: { from: { type: 'string', missing: '--from needs a JSON file in the repository' }, 'from-tracker': { type: 'boolean' }, files: { type: 'string', missing: '--files is inherit or none' }, write: { type: 'boolean' } }, summary: '--from FILE | --from-tracker [--files inherit|none] [--write]: split plan tasks (--from-tracker builds the list from the tracker issues titled `<title> (part n of m)`, with the step ranges their text names) so that one plan task is one tracker issue (FILE lists {task, parts: [{title, points, jira}]}); rewrites the plan documents, ingests them again, links each part to its tracker key, copies the schedule and adds a split edge from every consumer; a dry run unless --write' },

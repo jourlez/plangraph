@@ -9,7 +9,7 @@
 // `touches` line (touchesLine) is a bounded read-side note over trace and identity relations; it never changes a verdict.
 // Frozen history (lib/frozen.ts): a link whose producer is closed is satisfied wherever the producer sits, so it never yields
 // PRODUCER_LATE / CONSUMER_EARLY, never ripples and never needs a repair; the moved ticket itself is free, so every other link of it binds.
-import { handoffDelay } from './handoff.ts';
+import { linkGap } from './handoff.ts';
 import { capacityFor, capacityAdvice } from './capacity.ts';
 import type { Model, Placement, Ticket } from './model.ts';
 import { verifyPlan } from './verify.ts';
@@ -76,8 +76,8 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}/;
 const hasSize = (t: Ticket | undefined): boolean => Boolean(t && Number.isFinite(t.sp)); // a ticket with no size adds no load: its load is unknown, not zero
 const spOf = (t: Ticket | undefined): number => (t && Number.isFinite(t.sp) ? t.sp as number : 0); // Number.isFinite is the check
 const d = (a: unknown, b: unknown): number => (a !== b ? 1 : 0);
-/** The handoff delay between two owners under config.handoff_delay (lib/handoff.ts); d() above stays the owner-change count. */
-const hd = (model: { config?: unknown }, a: unknown, b: unknown): number => (a !== b ? handoffDelay(model.config as { handoff_delay?: unknown }) : 0);
+/** The sprints the link consumer -> producer needs between two owners (lib/handoff.ts linkGap: the handoff delay or the link's lag); d() above stays the owner-change count. */
+const hd = (model: { config?: unknown; lags?: ReadonlyMap<string, number> }, a: unknown, b: unknown, c: string, p: string): number => linkGap(model.config as { handoff_delay?: unknown }, model.lags, c, p, a !== b);
 const cellKey = (o: unknown, s: unknown): string => `${o}\t${s}`;
 const est = (s: string): number => Math.ceil(s.length / 4);
 export { est as estTokens };
@@ -172,12 +172,12 @@ export function whatif(model: Model, mv: MoveRequest, opts: WhatifOptions = {}):
   const P = (k: string): Slot | undefined => (k === key ? { owner, sprint } : (model.sched as SchedView).get(k)); // schedule rows are read as placed slots: a null owner or sprint is compared and printed as before (unchecked, pre-existing)
   for (const p of model.prods.get(key) || []) {
     const pp = P(p); if (!pp || !model.tickets.has(p) || isClosed(model, p)) continue;
-    const dd = hd(model, pp.owner, owner), need = pp.sprint + dd;
+    const dd = hd(model, pp.owner, owner, key, p), need = pp.sprint + dd;
     if (sprint < need) reasons.push({ code: 'PRODUCER_LATE', key: p, detail: `S${pp.sprint} ${pp.owner}, needs S${sprint - dd}${dd ? ' for handoff' : ''}`, fix: `move ${key} to S${need}+ or give it to ${pp.owner} from S${pp.sprint}` });
   }
   for (const c of isClosed(model, key) ? [] : model.cons.get(key) || []) {
     const cc = P(c); if (!cc || !model.tickets.has(c)) continue;
-    const dd = hd(model, owner, cc.owner), need = sprint + dd;
+    const dd = hd(model, owner, cc.owner, c, key), need = sprint + dd;
     if (cc.sprint < need) reasons.push({ code: 'CONSUMER_EARLY', key: c, detail: `S${cc.sprint} ${cc.owner}, needs S${need}`, fix: `move ${c} to S${need}+ or ${key} to <=S${cc.sprint - dd}` });
   }
 
@@ -209,7 +209,7 @@ export function whatif(model: Model, mv: MoveRequest, opts: WhatifOptions = {}):
     for (const c of isClosed(model, x) ? [] : model.cons.get(x) || []) {
       if (c === key) continue;
       const cc = (model.sched as SchedView).get(c); if (!cc || !model.tickets.has(c)) continue; // schedule rows are read as placed slots: a null owner or sprint is compared and printed as before (unchecked, pre-existing)
-      const need = px.sprint + hd(model, px.owner, cc.owner);
+      const need = px.sprint + hd(model, px.owner, cc.owner, c, x);
       const prev = rip.get(c)?.to.sprint ?? cc.sprint;
       if (prev < need && need <= sprint + model.tickets.size) { rip.set(c, { key: c, from: { owner: cc.owner, sprint: cc.sprint }, to: { owner: cc.owner, sprint: need }, why: `consumer of ${x} needs S${need}` }); q.push(c); }
     }
@@ -277,7 +277,7 @@ export function proposeMove(model: Model, mv: MoveRequest, opts: WhatifOptions =
     const out: OvViolation[] = [];
     for (const k of [...edges.keys()].sort()) {
       const [p, c] = edges.get(k) as [string, string], pp = PL(ov, p), pc = PL(ov, c); // k is one of edges' keys
-      if (pc.sprint < pp.sprint + hd(model, pp.owner, pc.owner)) out.push({ t: 'H', p, c });
+      if (pc.sprint < pp.sprint + hd(model, pp.owner, pc.owner, c, p)) out.push({ t: 'H', p, c });
     }
     const delta = new Map<string, number>();
     for (const [k, v] of ov) { const b = base.get(k) as Slot, sp = spOf(model.tickets.get(k)); delta.set(cellKey(b.owner, b.sprint), (delta.get(cellKey(b.owner, b.sprint)) || 0) - sp); delta.set(cellKey(v.owner, v.sprint), (delta.get(cellKey(v.owner, v.sprint)) || 0) + sp); } // the overlay holds only placed tickets
@@ -306,7 +306,7 @@ export function proposeMove(model: Model, mv: MoveRequest, opts: WhatifOptions =
       if (canMove(k, o, s, ov) && (opts.allowEarlier || k === key || s >= (base.get(k) as Slot).sprint)) out.push({ k, o, s }); // canMove read k's slot: it is placed
     };
     if (v.t === 'H') {
-      const pp = PL(ov, v.p), pc = PL(ov, v.c), dd = hd(model, pp.owner, pc.owner);
+      const pp = PL(ov, v.p), pc = PL(ov, v.c), dd = hd(model, pp.owner, pc.owner, v.c, v.p);
       push(v.c, pc.owner, pp.sprint + dd);
       if (opts.allowEarlier) push(v.p, pp.owner, pc.sprint - dd);
       if (opts.allowOwnerChange && dd) { push(v.c, pp.owner, pc.sprint); push(v.p, pc.owner, pp.sprint); }
@@ -445,7 +445,7 @@ export function relieve(model: Model, { person, sprint }: { person: string; spri
   const inCell = new Set(cell), { loads } = cellLoads(model), stays = new Set(cell.filter(pinned));
   const free = (k: string): boolean => inCell.has(k) && !stays.has(k); // a cell ticket that may move: its links are checked inside the search
   const placed = (k: string): Slot | null => { const p = model.sched.get(k); return model.tickets.has(k) && p && typeof p.owner === 'string' && p.owner !== '' && Number.isInteger(p.sprint) ? p as Slot : null; }; // Number.isInteger is the sprint check
-  const okLink = (pp: Slot, pc: Slot): boolean => pc.sprint >= pp.sprint + hd(model, pp.owner, pc.owner);
+  const okLink = (pp: Slot, pc: Slot, p: string, c: string): boolean => pc.sprint >= pp.sprint + hd(model, pp.owner, pc.owner, c, p);
   const closedP = (p: string): boolean => isClosed(model, p); // a closed producer satisfies its links wherever it sits
   // per candidate: its slots that pass the links to tickets outside the cell and the capacity of the target cell alone
   const cands: Candidate[] = [], why: Record<'FROZEN' | 'NO_SLOT' | 'LINKS' | 'FULL', string[]> = { FROZEN: [], NO_SLOT: [], LINKS: [], FULL: [] };
@@ -460,8 +460,8 @@ export function relieve(model: Model, { person, sprint }: { person: string; spri
     let linkOk = 0; const good: GoodSlot[] = [];
     for (const to of slots) {
       let ok = true;
-      for (const p of model.prods.get(k) || []) { if (p === k || free(p) || closedP(p)) continue; const pp = placed(p); if (pp && !okLink(pp, to)) { ok = false; break; } }
-      if (ok && !closedP(k)) for (const c of model.cons.get(k) || []) { if (c === k || free(c)) continue; const pc = placed(c); if (pc && !okLink(to, pc)) { ok = false; break; } }
+      for (const p of model.prods.get(k) || []) { if (p === k || free(p) || closedP(p)) continue; const pp = placed(p); if (pp && !okLink(pp, to, p, k)) { ok = false; break; } }
+      if (ok && !closedP(k)) for (const c of model.cons.get(k) || []) { if (c === k || free(c)) continue; const pc = placed(c); if (pc && !okLink(to, pc, k, c)) { ok = false; break; } }
       if (!ok) continue;
       linkOk++;
       if ((loads.get(cellKey(to.owner, to.sprint)) || 0) + sp > capacityFor(to.owner, to.sprint, model.capacity ?? [], cfg)) continue;
@@ -515,7 +515,7 @@ export function relieve(model: Model, { person, sprint }: { person: string; spri
         if (cur > capacityFor(to.owner, to.sprint, model.capacity ?? [], cfg)) continue;
         at.set(c.key, to);
         let ok = true;
-        for (const e of intra.get(c.key) as Array<{ p: string; c: string }>) { const pp = where(e.p), pc = where(e.c); if (pp && pc && !okLink(pp, pc)) { ok = false; break; } } // intra has every candidate
+        for (const e of intra.get(c.key) as Array<{ p: string; c: string }>) { const pp = where(e.p), pc = where(e.c); if (pp && pc && !okLink(pp, pc, e.p, e.c)) { ok = false; break; } } // intra has every candidate
         if (ok) { add.set(ck, (add.get(ck) || 0) + c.sp); dfs(i + 1, slip + to.slip, oc + to.oc); add.set(ck, (add.get(ck) as number) - c.sp); } // set at the start of this block
         at.delete(c.key);
         if (hit) return;

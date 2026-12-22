@@ -55,8 +55,10 @@ census: 10 file(s), 1 mined, 9 indexed only
   code            3 files  0 mined, 3 indexed only, 0 not named by the graph
   config          1 files  0 mined, 1 indexed only, 1 not named by the graph
   vendored        4 files  0 mined, 4 indexed only, 4 not named by the graph
-  graph          11 files  plangraph's own store, not counted above
+  graph          12 files  plangraph's own store, not counted above
 unaccounted: 0
+graph layers: 3 of 15 hold rows: plan tasks 4, blocker links 2, people 0, repositories 1, modules 0, ticket to repository links 0, requirements and criteria 0, decisions 0, commit references 0, documents 0, tracker issues 0, pull requests 0, API operations 0, code symbols 0, infrastructure resources 0
+to fill the empty layers: people: plangraph record link person --from-owners; modules: plangraph ingest modules; ticket to repository links: plangraph record link repo --auto; requirements and criteria: plangraph ingest requirements DOC...; decisions: plangraph ingest docs; commit references: plangraph ingest source git; documents: plangraph ingest source docs; tracker issues: plangraph ingest source jira (after plangraph setup connect jira); pull requests: plangraph ingest source github or ado (after plangraph setup connect); API operations: plangraph ingest source openapi; code symbols: plangraph ingest source symbols; infrastructure resources: plangraph ingest infra (from the repository files) or plangraph ingest source azure
 gaps: 4
 - documents indexed but not mined: doc 1
 - history-reqs: no criteria

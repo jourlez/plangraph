@@ -85,10 +85,16 @@ def inside(root, path):
     except ValueError: return False
 
 
+def outside_msg(real, flag=None):
+    """The refusal text: what was refused, and the root it was measured against (so a workspace that is not a git repository is clear at once)."""
+    who = f'{flag} ' if flag else ''
+    return f'directory outside the repository ({who}{real} is not under {repo_root()}; the root is the git toplevel of the working directory, else the working directory: write under .plangraph/cache/ or cd into the folder that holds it)'
+
+
 def confine(path):
     """Resolve a directory and require it to sit inside the repository root (cwd's git toplevel, else cwd)."""
     real = os.path.realpath(path)
-    if not inside(repo_root(), real): raise Fail('MODEL_INVALID', 'directory outside the repository', EXIT['usage'])
+    if not inside(repo_root(), real): raise Fail('MODEL_INVALID', outside_msg(real), EXIT['usage'])
     return real
 
 
@@ -103,11 +109,12 @@ def brain_dir():
     return confine(os.path.join(root, '.plangraph'))
 
 
-def check_out(path):
+def check_out(path, flag='--out'):
     """--out must not be a symlink and its parent directory must resolve inside the repository root."""
     if os.path.islink(path): raise Fail('MODEL_INVALID', 'refusing to write through a symlink', EXIT['usage'])
-    if not inside(repo_root(), os.path.realpath(os.path.dirname(os.path.abspath(path)))):
-        raise Fail('MODEL_INVALID', 'directory outside the repository', EXIT['usage'])
+    parent = os.path.realpath(os.path.dirname(os.path.abspath(path)))
+    if not inside(repo_root(), parent):
+        raise Fail('MODEL_INVALID', outside_msg(parent, flag), EXIT['usage'])
 
 
 def shown(v):
@@ -194,7 +201,7 @@ def read_jsonl(path):
 INDEX_TABLES = {
     'ticket': (('key', 'summary', 'epic', 'sp', 'jira_status', 'owner', 'sprint', 'verdict', 'verdict_source', 'first_verdict', 'impl_status'), ('key',)),
     'schedule': (('version', 'key', 'owner', 'sprint'), ('version', 'key')),
-    'edge': (('consumer', 'producer', 'kind', 'note'), ('consumer', 'producer')),
+    'edge': (('consumer', 'producer', 'kind', 'note', 'lag'), ('consumer', 'producer')),
     'evidence': (('key', 'source', 'verdict', 'resolution', 'needs'), ()),
     'finding': (('key', 'kind', 'text'), ()),
     'meta': (('k', 'v'), ('k',)),
@@ -323,7 +330,7 @@ def load_raw(a):
         if not os.path.lexists(os.path.join(d, 'tickets.jsonl')) and os.path.isdir(si): d = confine(si)
         cfgp = a.config or os.path.join(d, 'config.json')
         tickets = read_jsonl(os.path.join(d, 'tickets.jsonl'))
-        edges = [(e['consumer'], e['producer'], e.get('kind', '')) for e in read_jsonl(os.path.join(d, 'edges.jsonl'))]
+        edges = [(e['consumer'], e['producer'], e.get('kind', ''), e.get('lag')) for e in read_jsonl(os.path.join(d, 'edges.jsonl'))]
         sprints = [(r.get('n'), r.get('state')) for r in read_jsonl(os.path.join(d, 'sprints.jsonl'))]
         people = read_jsonl(os.path.join(d, 'people.jsonl')); capacity = read_jsonl(os.path.join(d, 'capacity.jsonl'))   # absent files: no person nodes, no capacity rows
         sched = {}
@@ -339,7 +346,7 @@ def load_raw(a):
             sprints = [tuple(r) for r in db.execute('SELECT n, state FROM sprint')]
             people = [dict(zip(('id', 'name', 'active'), r)) for r in db.execute('SELECT id, name, active FROM person ORDER BY id')]
             capacity = [dict(zip(('person', 'sprint', 'sp'), r)) for r in db.execute('SELECT person, sprint, sp FROM capacity ORDER BY person, sprint')]
-            edges = [tuple(r) for r in db.execute('SELECT consumer, producer, kind FROM edge')]
+            edges = [tuple(r) for r in db.execute('SELECT consumer, producer, kind, lag FROM edge')]
             sched = {}
             for v, k, o, s in db.execute('SELECT version, key, owner, sprint FROM schedule'): sched.setdefault(v, {})[k] = (o, s)
         finally: db.close()
@@ -429,6 +436,11 @@ def size_missing(mode, tickets, unsized, pr):
     return out
 
 
+def gap(pr, c, p, same_owner):
+    """lib/handoff.ts linkGap: whole sprints consumer c starts after producer p (the handoff delay of two owners, or the link's lag when that is longer)."""
+    return max(pr.lag.get((c, p), 0), 0 if same_owner else pr.handoff)
+
+
 def prepare(a, tickets, edges_raw, sched, cfg):
     pr = Problem(); pr.cfg = cfg
     _h = cfg.get('handoff_delay', 1)
@@ -461,11 +473,14 @@ def prepare(a, tickets, edges_raw, sched, cfg):
     pr.closed_sprints = set(cfg.get('_closed_sprints') or [])   # see gate_rows
     pr.v2 = [t.get('owner') or None for t in tickets]; pr.v2s = [t.get('sprint') for t in tickets]
     skip = set(cfg.get('ignore_link_kinds', []))
-    pr.dropped = 0; es = set()
-    for c, p, k in edges_raw:
+    pr.dropped = 0; es = set(); pr.lag = {}   # link (consumer, producer) -> whole sprints the consumer starts after the producer (edges.jsonl `lag`)
+    for c, p, k, *rest in edges_raw:
         if k in skip: continue
         if c not in ix or p not in ix or c == p: pr.dropped += 1; continue
         es.add((ix[c], ix[p]))
+        lg = rest[0] if rest else None
+        if isinstance(lg, float) and lg.is_integer(): lg = int(lg)
+        if isinstance(lg, int) and not isinstance(lg, bool) and lg > 0: pr.lag[(ix[c], ix[p])] = lg
     pr.edges = sorted(es)                                   # all links, never reduced (the verifier uses these)
     pr.prods = [[] for _ in range(n)]; pr.cons = [[] for _ in range(n)]
     for c, p in pr.edges: pr.prods[c].append(p); pr.cons[p].append(c)
@@ -663,7 +678,7 @@ def repair_hint(pr):
         if x in pr.closed: continue
         for c in pr.cons[x]:
             if c == r or c in pr.frozen: continue
-            need = pl[x][1] + (0 if pl[x][0] == pl[c][0] else pr.handoff)
+            need = pl[x][1] + gap(pr, c, x, pl[x][0] == pl[c][0])
             if pl[c][1] < need <= limit: pl[c] = (pl[c][0], need); todo.append(c)
     return pl
 
@@ -701,7 +716,7 @@ def verify(pr, assign):
         if p in pr.closed or (c in pr.frozen and p in pr.frozen) or (pr.done_ignored and c in pr.closed): continue   # a closed producer, two frozen tickets, or (done_consumer_links: ignore) a Done consumer: history, no constraint
         if kc in place and kp in place:
             (oc, sc), (op, sp_) = place[kc], place[kp]
-            if sc < sp_ + (0 if oc == op else pr.handoff): bad.append(f'handoff {kc}>{kp}: S{sc}/{oc} vs S{sp_}/{op}')
+            if sc < sp_ + gap(pr, c, p, oc == op): bad.append(f'handoff {kc}>{kp}: S{sc}/{oc} vs S{sp_}/{op}')
     for i, (pi, s) in pr.frozen.items():
         if place.get(pr.T[i]) != (pr.P[pi], s): bad.append(f'frozen {pr.T[i]} moved')
     for key, (owner, sprint) in place.items():   # an inactive person takes no open ticket (a frozen one keeps its owner)
@@ -734,7 +749,7 @@ def construct(pr):
         if o is None or o in pr.inactive or pr.sp[i] > pr.capf(pr.P[o]): o = next(q for q in range(len(pr.P)) if q not in pr.inactive and pr.sp[i] <= pr.capf(pr.P[q]))
         s = max(pr.S0, pr.base_sprint[i] if pr.base_sprint[i] is not None else pr.S0)
         for p in pr.prods[i]:
-            if p in place: po, ps = place[p]; s = max(s, ps if po == o else ps + pr.handoff)
+            if p in place: po, ps = place[p]; s = max(s, ps + gap(pr, i, p, po == o))
         while s in pr.closed_sprints or over(load.get((o, s), 0) + pr.sp[i], pr.capf(pr.P[o], s), i in pr.nd or ((o, s) in ndc and pr.sp[i] > 0)): s += 1
         place[i] = (o, s); load[(o, s)] = load.get((o, s), 0) + pr.sp[i]
         if i in pr.nd: ndc.add((o, s))
@@ -761,7 +776,7 @@ def construct_free(pr):
                 if q in pr.inactive or pr.sp[i] > pr.capf(pr.P[q]): continue
                 s = pr.S0
                 for p in pr.prods[i]:
-                    if p in place: po, ps = place[p]; s = max(s, ps if po == q else ps + pr.handoff)
+                    if p in place: po, ps = place[p]; s = max(s, ps + gap(pr, i, p, po == q))
                 while s in pr.closed_sprints or over(load.get((q, s), 0) + pr.sp[i], pr.capf(pr.P[q], s), i in pr.nd or ((q, s) in ndc and pr.sp[i] > 0)): s += 1
                 key = (s, 0 if q == bo else 1, q)
                 if best is None or key < best: best = key
@@ -791,7 +806,7 @@ def construct_stable(pr):
             if q in pr.inactive or pr.sp[i] > pr.capf(pr.P[q]): continue
             s = pr.S0
             for p in pr.prods[i]:
-                if p in place: po, ps = place[p]; s = max(s, ps if po == q else ps + pr.handoff)
+                if p in place: po, ps = place[p]; s = max(s, ps + gap(pr, i, p, po == q))
             while s in pr.closed_sprints or over(load.get((q, s), 0) + pr.sp[i], pr.capf(pr.P[q], s), i in pr.nd or ((q, s) in ndc and pr.sp[i] > 0)): s += 1
             key = (s, q)
             if best is None or key < best: best = key
@@ -939,8 +954,9 @@ def build(pr, cp, horizon, links, soft=False):
             d = m.NewBoolVar(''); cx.d.append((c, p, d))
             m.Add(cx.oi[c] == cx.oi[p]).OnlyEnforceIf(d.Not())
             m.Add(cx.spr[c] >= cx.spr[p] + pr.handoff * d - relax)
+            if pr.lag.get((c, p)): m.Add(cx.spr[c] >= cx.spr[p] + pr.lag[(c, p)] - relax)
         else:
-            m.Add(cx.spr[c] >= cx.spr[p] - relax)
+            m.Add(cx.spr[c] >= cx.spr[p] + pr.lag.get((c, p), 0) - relax)
     return cx
 
 
@@ -1536,7 +1552,7 @@ def main(argv=None):
     t_start = time.time()  # the budget starts after the import: the first import of OR-Tools after an install can take longer than the budget
     try:
         check_out(a.out)
-        if a.meta != 'none': check_out(a.meta or a.out + '.meta.json')
+        if a.meta != 'none': check_out(a.meta or a.out + '.meta.json', '--meta' if a.meta else '--out (meta file)')
         tickets, edges, sched, cfg = load_raw(a)
         clamped = []
         a.workers, total = clamp_limits(a, cfg, clamped)
@@ -1622,6 +1638,9 @@ def main(argv=None):
     if pr.estimated:
         meta['estimated_sp'] = pr.estimated
         line += f" [{pr.estimated['tickets']} ticket(s) had no sp and were sized by --default-sp {pr.estimated['mode']}: {pr.estimated['total_sp']} points in all, provisional]"
+    if 'first_sprint' not in pr.cfg and pr.cur and max(v[1] for v in pr.cur.values()) > 1:
+        meta['first_sprint_unset'] = True
+        line += f" [first_sprint is not set: free tickets may land as early as sprint {pr.S0}, a past sprint; set first_sprint to the open sprint (the plan already places work in sprint {max(v[1] for v in pr.cur.values())})]"
     if not a.deterministic: meta['wall_s'] = round(time.time() - t_start, 3)
     with WRITE_LOCK:   # the final schedule and its meta as one unit for the parent watchdog
         if best is None:

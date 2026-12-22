@@ -457,7 +457,8 @@
     "consumer",
     "producer",
     "kind",
-    "note"
+    "note",
+    "lag"
    ],
    [],
    {

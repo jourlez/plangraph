@@ -89,11 +89,12 @@ test('every reusable-workflow caller grants every permission the called workflow
 test('ci.yml: the parallel jobs, their commands and gates', () => {
   const t = read('workflows', 'ci.yml');
   assert.match(t, /workflow_call:/);
-  assert.deepEqual(jobNames(t), ['unit', 'slow', 'static', 'macos', 'macos-smoke', 'windows-smoke', 'compat', 'floor', 'mutation', 'secrets', 'release-dry-run']);
-  assert.deepEqual(jobNames(t).filter((n) => /^ {4}needs:/m.test(job(t, n))), ['release-dry-run'], 'every CI job starts at once but the dry run');
-  assert.deepEqual(jobNames(t).filter((n) => /^ {4}if:/m.test(job(t, n))), ['macos', 'release-dry-run'], 'every other CI job always runs; the full macos suite is weekly and on demand only');
+  assert.deepEqual(jobNames(t), ['unit-shard', 'unit', 'slow', 'static', 'macos', 'macos-smoke', 'windows-smoke', 'compat', 'floor', 'mutation-shard', 'mutation', 'secrets', 'release-dry-run', 'green']);
+  assert.deepEqual(jobNames(t).filter((n) => /^ {4}needs:/m.test(job(t, n))), ['unit', 'mutation', 'release-dry-run', 'green'], 'every CI job starts at once but the merges of the unit and mutation slices, the dry run and the record of the tested tree');
+  assert.deepEqual(jobNames(t).filter((n) => /^ {4}if:/m.test(job(t, n))), ['macos', 'release-dry-run', 'green'], 'every other CI job always runs; the full macos suite is weekly and on demand only');
   for (const [name, cmds] of ([
-    ['unit', ['node scripts/test-coverage.ts --group coverage']],
+    ['unit-shard', ['node scripts/test-coverage.ts --group coverage --shard']],
+    ['unit', ['node scripts/test-coverage.ts --merge coverage/lcov-*.info', 'actions/download-artifact@']],
     ['slow', ['npm run smoke', 'node scripts/ci-tests.ts nocoverage', 'node --test $files', 'astral-sh/setup-uv@']],
     ['static', ['npm run validate:plugin', 'npm ci --ignore-scripts', 'npm run typecheck', 'npm run lint:check', 'npm run knip', 'npm run lint:sh', 'actionlint -shellcheck', 'node scripts/check-package.ts']],
     ['macos', ['node scripts/ci-tests.ts portable', 'npm run smoke']],
@@ -102,10 +103,10 @@ test('ci.yml: the parallel jobs, their commands and gates', () => {
     ['compat', ['node scripts/ci-tests.ts portable', 'node --test $files']],
     ['floor', ['node src/entry.js maintain card --if-present --refresh']],
     ['release-dry-run', ['git archive', 'sha256sum', 'node scripts/check-package.ts']],
-    ['mutation', ['npm run mutate']],
+    ['mutation-shard', ['npm run mutate -- --shard']],
     ['secrets', ['gitleaks/gitleaks-action@']],
   ] as Array<[string, string[]]>)) for (const c of cmds) assert.ok(job(t, name).includes(c), `job ${name} is missing ${c}`);
-  for (const name of ['unit', 'slow', 'static', 'compat', 'floor', 'mutation', 'secrets', 'release-dry-run']) assert.match(job(t, name), /^ {4}runs-on: ubuntu-26\.04$/m, `${name} on ubuntu`);
+  for (const name of ['unit-shard', 'unit', 'slow', 'static', 'compat', 'floor', 'mutation-shard', 'mutation', 'secrets', 'release-dry-run']) assert.match(job(t, name), /^ {4}runs-on: ubuntu-26\.04$/m, `${name} on ubuntu`);
   assert.equal((t.match(/actions\/setup-node@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+node-version: '26'\n/g) ?? []).length, 7, 'slow, static, macos, macos-smoke, mutation, windows and the dry run set up Node 26 (unit, compat and floor through a matrix; gitleaks needs none)');
   assert.match(job(t, 'unit'), /^ {8}node: \['26'(?:, '\d+')*\]/m, 'the unit job runs a Node matrix of the floor major');
   assert.match(job(t, 'unit'), /node-version: \$\{\{ matrix\.node \}\}\n/);
@@ -149,7 +150,7 @@ test('ci.yml: the slow job also runs the timing group alone and serially, after 
 // unit, macos and compat run test/types.test.ts, which runs tsc from node_modules, so they install the locked dev tools too (lifecycle scripts off).
 test('ci.yml: npm ci runs in static, unit, macos and compat only, always with the npm cache (the three test jobs: lockfile-exact, no scripts)', () => {
   const t = read('workflows', 'ci.yml');
-  const install = new Set(['static', 'unit', 'macos', 'windows-smoke', 'compat']);
+  const install = new Set(['static', 'unit-shard', 'macos', 'windows-smoke', 'compat']);
   for (const name of jobNames(t)) {
     const j = job(t, name);
     assert.equal(/^ {8}run: npm ci/m.test(j), install.has(name), `npm ci in ${name}`);
@@ -230,7 +231,7 @@ test('ci.yml: no continue-on-error anywhere, and the coverage floors and include
   assert.ok(!/test-coverage-(lines|branches|functions)=/.test(t), 'the floors live in scripts/test-coverage.ts once, not in ci.yml');
   for (const f of WF) assert.ok(!/--experimental-test-coverage/.test(read('workflows', f)), `${f}: coverage is measured by scripts/test-coverage.ts only`);
   assert.equal((script.match(/--experimental-test-coverage/g) ?? []).length, 1);
-  for (const n of ['unit', 'macos', 'compat']) assert.match(job(t, n), /fetch-depth: 0/, `the ${n} job runs the commit-author check, which needs history`);
+  for (const n of ['unit-shard', 'macos', 'compat']) assert.match(job(t, n), /fetch-depth: 0/, `the ${n} job runs the commit-author check, which needs history`);
 });
 
 test('release.yml: the release job needs verify, checks the tag is on main, and attests a specific subject', () => {
@@ -265,24 +266,32 @@ test('SECURITY.md explains the organization licence and the data gitleaks-action
 });
 
 // The coverage group runs ONCE, with the coverage floors, in the unit job; the other Linux jobs and the mutation run run in parallel with it.
-test('ci.yml: the unit job runs the coverage group once with the floors; `npm test` is not run', () => {
+test('ci.yml: the unit shards run the coverage group once between them, the unit job merges the reports and applies the floors; `npm test` is not run', () => {
   const t = read('workflows', 'ci.yml');
-  const j = job(t, 'unit');
+  const j = job(t, 'unit-shard');
   const steps = j.split(/\n {6}- /).slice(1).map((x) => /^name: (.+)\n {8}run: [>|]?\s*([\s\S]*)$/.exec(x)).filter(Boolean).map((m) => [(m as RegExpExecArray)[1], (m as RegExpExecArray)[2].replace(/\s+/g, ' ').trim()]);
   assert.equal(steps.length, 2, `the dev-tool install, then one test step: ${JSON.stringify(steps)}`);
   assert.equal(steps[0][1], 'npm ci --ignore-scripts --no-fund', 'the first step installs the locked dev tools (test/types.test.ts runs tsc)');
   const run = steps[1][1];
-  assert.equal(run, 'node scripts/test-coverage.ts --group coverage', 'the floors and includes live in scripts/test-coverage.ts, checked in the floors test');
+  assert.equal(run, 'node scripts/test-coverage.ts --group coverage --shard ${{ matrix.shard }}/4', 'the floors and includes live in scripts/test-coverage.ts, checked in the floors test');
+  assert.match(j, /shard: \[1, 2, 3, 4\]/, 'four shards, matching the /4 of the command');
+  const u = job(t, 'unit');
+  assert.match(u, /^ {4}needs: unit-shard$/m, 'the unit job waits for every shard');
+  assert.match(u, /^ {4}name: unit tests with coverage \(ubuntu, node \$\{\{ matrix\.node \}\}\)$/m, 'the unit job keeps the name of the required check');
+  assert.match(u, /run: node scripts\/test-coverage\.ts --merge coverage\/lcov-\*\.info/);
   assert.ok(!/npm test|npm run mutate|npm run smoke/.test(j), 'npm test would run the suite a second time; the mutation run and smoke belong to their own jobs');
   assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts.test, 'node --test $(node scripts/ci-tests.ts nontiming) && node --test --test-concurrency=1 $(node scripts/ci-tests.ts timing)', 'local npm test: the non-timing files in parallel, then the timing files one at a time');
 });
 
-test('ci.yml: the mutation job is its own required job, ubuntu only, same Node and uv setup, 30 minute cap, never allowed to fail', () => {
+test('ci.yml: the mutation run is 3 slices on ubuntu, same Node and uv setup, 30 minute cap, never allowed to fail; `mutation` keeps the name of the required check', () => {
   const t = read('workflows', 'ci.yml');
-  const m = job(t, 'mutation');
+  const m = job(t, 'mutation-shard');
   assert.match(m, /^ {4}runs-on: ubuntu-26\.04$/m, 'mutation runs on ubuntu only, not the OS matrix');
-  assert.ok(!/matrix/.test(m) && !/strategy:/.test(m));
+  assert.match(m, /shard: \[1, 2, 3\]/, 'three slices, matching the /3 of the command');
   assert.ok(!/^ {4}needs:/m.test(m), 'it runs in parallel with the test job');
+  const agg = job(t, 'mutation');
+  assert.match(agg, /^ {4}needs: mutation-shard$/m, 'the check waits for every slice');
+  assert.match(agg, /^ {4}name: mutation$/m, 'and keeps its name');
   assert.ok(!/^ {4}if:/m.test(m), 'the job always runs and reports (a required check); only its steps are scoped');
   assert.match(m, /- id: scope/);
   assert.match(m, /\$GITHUB_EVENT_NAME" = pull_request/, 'only a pull request can skip');
@@ -291,7 +300,7 @@ test('ci.yml: the mutation job is its own required job, ubuntu only, same Node a
   assert.match(m, /^ {4}timeout-minutes: 30\b/m);
   assert.match(m, /actions\/setup-node@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+node-version: '26'/);
   assert.match(m, /astral-sh\/setup-uv@[0-9a-f]{40}/);
-  assert.match(m, /^ {6}- name: mutation run[^\n]*\n {8}if: steps\.scope\.outputs\.run == 'true'\n {8}run: npm run mutate$/m, 'a named step runs exactly `npm run mutate`');
+  assert.match(m, /^ {6}- name: mutation run[^\n]*\n {8}if: steps\.scope\.outputs\.run == 'true'\n {8}run: npm run mutate -- --shard \$\{\{ matrix\.shard \}\}\/3$/m, 'a named step runs one slice of `npm run mutate`');
   assert.doesNotMatch(m, /npm run mutate\s*(\|\||;|&)/, 'the step result is not swallowed');
   assert.ok(!/permissions:/.test(m), 'the mutation job inherits contents: read');
   assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts.mutate, 'node scripts/mutate.ts');
@@ -300,7 +309,7 @@ test('ci.yml: the mutation job is its own required job, ubuntu only, same Node a
 test('ci.yml: every job has a timeout; concurrency cancels superseded runs but never on main', () => {
   const t = read('workflows', 'ci.yml');
   assert.deepEqual(jobNames(t).filter((n) => !/^ {4}timeout-minutes: \d+\b/m.test(job(t, n))), [], 'a job without a timeout');
-  for (const [name, mins] of ([['unit', 45], ['slow', 30], ['static', 10], ['macos', 30], ['compat', 30], ['floor', 5], ['mutation', 30], ['secrets', 10], ['release-dry-run', 10]] as Array<[string, number]>)) {
+  for (const [name, mins] of ([['unit-shard', 30], ['unit', 10], ['slow', 30], ['static', 10], ['macos', 30], ['compat', 30], ['floor', 5], ['mutation-shard', 30], ['mutation', 5], ['secrets', 10], ['release-dry-run', 10], ['green', 5]] as Array<[string, number]>)) {
     assert.match(job(t, name), new RegExp(`^ {4}timeout-minutes: ${mins}\\b`, 'm'), `${name} timeout`);
   }
   assert.match(t, /^concurrency:\n {2}group: .+\n {2}cancel-in-progress: \$\{\{ github\.ref != 'refs\/heads\/main' \}\}$/m);
@@ -416,4 +425,15 @@ test('windows.yml: the full Windows suite is sharded, runs for every release, we
   assert.ok(!/^ {4}if:/m.test(job(r, 'windows')), 'the full Windows suite runs for every release');
   assert.match(job(r, 'release'), /needs: \[gate, verify, windows\]/);
   assert.match(job(r, 'release'), /needs\.windows\.result == 'success'/);
+});
+
+test('ci.yml green and release.yml gate: a pull request run records the tested tree, the gate accepts only that, from this repository', () => {
+  const ci = read('workflows', 'ci.yml'), g = job(ci, 'green');
+  assert.match(g, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/, 'a fork pull request records nothing');
+  assert.match(g, /name: ci-green-\$\{\{ steps\.tree\.outputs\.tree \}\}/, 'the artifact is named by the tree');
+  for (const n of ['unit', 'slow', 'static', 'compat', 'floor', 'mutation', 'secrets', 'windows-smoke', 'macos-smoke', 'release-dry-run']) assert.match(g, new RegExp(`needs: \\[[^\\]]*\\b${n}\\b`), `green waits for ${n}`);
+  const gate = job(read('workflows', 'release.yml'), 'gate');
+  assert.match(gate, /git\/commits\/\$GITHUB_SHA/, 'the tree of the tagged commit');
+  assert.match(gate, /artifacts\?name=ci-green-\$tree/);
+  assert.match(gate, /\.expired == false and \.workflow_run\.head_repository_id == \$repo_id/, 'unexpired and from this repository');
 });

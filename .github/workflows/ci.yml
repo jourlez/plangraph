@@ -16,14 +16,17 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
-  unit:
-    name: unit tests with coverage (ubuntu, node ${{ matrix.node }})
+  # The coverage group runs in 4 shards of about equal recorded duration (scripts/ci-tests.ts shardOf), one report each; `unit` merges them and applies the floors once
+  # (a slice alone covers less than the whole). `unit` keeps the name of the check that branch protection requires.
+  unit-shard:
+    name: unit tests, shard ${{ matrix.shard }}/4 (ubuntu, node ${{ matrix.node }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 45 # 18 to 30 minutes observed on shared runners and growing with the suite (the 3.10.0 run hit 30); the limit leaves room for a slow runner
+    timeout-minutes: 30 # a quarter of the 18 to 30 minutes the whole group took on one runner; the limit leaves room for a slow runner
     strategy:
       fail-fast: false
       matrix:
         node: ['26'] # the floor major (engines.node is >=26.0); add a newer major here to test it too
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,8 +39,37 @@ jobs:
       # test/types.test.ts runs tsc from node_modules
       - name: install dev-only tools (typescript, @types/node, biome, lefthook, knip; exact versions from package-lock.json)
         run: npm ci --ignore-scripts --no-fund
-      - name: unit tests with coverage ratchet (the coverage group; the floors live in scripts/test-coverage.ts, raise them when coverage rises, never lower)
-        run: node scripts/test-coverage.ts --group coverage
+      - name: one shard of the coverage group (no threshold here, the floors are checked on the merged report by the unit job)
+        run: node scripts/test-coverage.ts --group coverage --shard ${{ matrix.shard }}/4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-shard-${{ matrix.shard }}
+          path: coverage/lcov-${{ matrix.shard }}.info
+          if-no-files-found: error
+          retention-days: 3
+  unit:
+    name: unit tests with coverage (ubuntu, node ${{ matrix.node }})
+    needs: unit-shard
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['26']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-shard-*
+          merge-multiple: true
+          path: coverage
+      - name: unit tests with coverage ratchet (merge the shard reports, then the floors in scripts/test-coverage.ts, raise them when coverage rises and never lower)
+        run: node scripts/test-coverage.ts --merge coverage/lcov-*.info
   slow:
     name: solver, evals and icon tests, smoke (ubuntu, python ${{ matrix.python }})
     runs-on: ubuntu-26.04
@@ -223,7 +255,7 @@ jobs:
   macos-smoke:
     name: macos smoke (BSD userland, one job)
     runs-on: macos-15-intel
-    timeout-minutes: 15
+    timeout-minutes: 15 # the solver step inside is capped at 5 minutes by test/smoke.sh, so a hang there names its step
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -231,6 +263,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
+      # the solver step of the smoke uses uv (the locked, hash-pinned path every Linux job runs) instead of building a pip environment from the network on a fresh runner
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
       - name: smoke on macOS (the real binary on BSD userland; the full suite runs weekly in the macos job)
         run: npm run smoke
   windows-smoke:
@@ -333,10 +369,15 @@ jobs:
           grep -Eq '"instructions":"plangraph needs Node >= 26\.0 \(found v' "$out"
           grep -Fq '"tools":[]' "$out"
           test -z "$(git status --porcelain)"
-  mutation:
-    name: mutation
+  # The 273 mutants run in 3 slices balanced by the recorded duration of their tests (scripts/mutate.ts --shard); `mutation` below keeps the name of the required check.
+  mutation-shard:
+    name: mutation, slice ${{ matrix.shard }}/3
     runs-on: ubuntu-26.04
-    timeout-minutes: 30 # 9 to 13 minutes observed on shared runners: the unmutated baseline of every listed test file takes about 3 minutes (limit 10 in scripts/mutate.ts), then the mutants run on min(cores, 4) workers
+    timeout-minutes: 30 # 17 minutes observed for the whole list on one runner: about 3 minutes of unmutated baseline (limit 10 in scripts/mutate.ts), then the mutants on min(cores, 4) workers; a slice is a third of the mutants
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -363,7 +404,14 @@ jobs:
           enable-cache: false
       - name: mutation run (every listed mutant must be killed; exits non-zero on a survivor or a stale mutation)
         if: steps.scope.outputs.run == 'true'
-        run: npm run mutate
+        run: npm run mutate -- --shard ${{ matrix.shard }}/3
+  mutation:
+    name: mutation
+    needs: mutation-shard
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - run: echo "every slice of the mutation run killed all of its mutants"
   secrets:
     name: gitleaks
     runs-on: ubuntu-26.04
@@ -405,3 +453,26 @@ jobs:
         run: node scripts/check-package.ts
       - name: CycloneDX SBOM generates (nothing is published)
         run: node scripts/sbom.ts --out "$RUNNER_TEMP/plangraph-sbom.cdx.json"
+  # The release gate (release.yml) accepts a green run of the exact tree it is releasing. A pull request run is that proof: its tested merge commit has the tree the
+  # merge puts on main, so the post-merge run on main need not finish before a release. The artifact is named by the tree, so it proves nothing about any other content.
+  # Same-repository pull requests only: the gate also checks that the artifact came from this repository, never from a fork's own copy of this file.
+  green:
+    name: record the tested tree
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [unit, slow, static, macos-smoke, windows-smoke, compat, floor, mutation, secrets, release-dry-run]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: tree
+        run: |
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+          mkdir green
+          printf '%s\n' "$GITHUB_SHA" > green/sha
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-green-${{ steps.tree.outputs.tree }}
+          path: green/sha
+          retention-days: 14

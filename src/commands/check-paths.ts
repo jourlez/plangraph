@@ -5,16 +5,38 @@ import { closedTasks } from './done-source.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { repoFiles } from './evidence-io.ts';
 import { fenceBlock } from './shared.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { makeGit } from '../../lib/gitsafe.ts';
 import type { Ctx } from '../context.ts';
 
 type Rec = Record<string, unknown>;
 const SHOWN = 30;
 const dirsOf = (p: string): string[] => { const out: string[] = []; for (let i = p.lastIndexOf('/'); i > 0; i = p.lastIndexOf('/', i - 1)) out.push(p.slice(0, i)); return out; };
 
+/** A workspace folder that is not a git repository but holds repositories one level down: the files of each (`git ls-files`), listed as `REPO/path` and as the bare `path`, so a plan path written either way is found. null when no child folder is a repository. */
+function childRepoFiles(root: string): string[] | null {
+  let names: string[];
+  try { names = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules').map((e) => e.name).sort(); } catch { return null; }
+  const out: string[] = []; let repos = 0;
+  for (const n of names) {
+    const dir = path.join(root, n);
+    if (!fs.existsSync(path.join(dir, '.git'))) continue;
+    try {
+      const files = makeGit(dir)('ls-files', '-z').split('\0').filter(Boolean);
+      repos++;
+      for (const f of files) { out.push(`${n}/${f}`, f); }
+    } catch { /* an unreadable repository: skipped */ }
+  }
+  return repos ? out : null;
+}
+
 export function checkPaths(ctx: Ctx, verbose: boolean): number {
   const d = ctx.db(), repo = repoFiles(ctx);
-  if (repo === null) { ctx.io.out('paths: the repository files cannot be listed here (is this a git repository?)'); return 0; }
-  const present = new Set(repo.files.map((f) => f.path)), dirs = new Set(repo.files.flatMap((f) => dirsOf(f.path)));
+  const listed0 = repo === null ? childRepoFiles(ctx.root) : null;
+  if (repo === null && listed0 === null) { ctx.io.out('paths: the repository files cannot be listed here (this folder is not a git repository and no folder directly under it is one)'); return 0; }
+  const all = repo === null ? (listed0 as string[]) : repo.files.map((f) => f.path);
+  const present = new Set(all), dirs = new Set(all.flatMap((f) => dirsOf(f)));
   const { tasks: allTasks, closed } = closedTasks(ctx), open = new Set([...allTasks].filter((k) => !closed.has(k)));
   let listed = 0, here = 0, fresh = 0, suspect = 0, tasks = 0;
   const lines: string[] = [];

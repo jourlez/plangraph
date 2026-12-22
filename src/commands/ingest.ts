@@ -15,7 +15,7 @@ import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 import type { Node } from '../../lib/store2/pg.ts';
 
-type Opts = { as?: string; repo?: string; spec?: string; since?: number; full?: boolean; prune?: boolean; 'dry-run'?: boolean; strict?: boolean; verbose?: boolean; json?: boolean }; // verbose and json: the global options
+type Opts = { as?: string; repo?: string; spec?: string; since?: number; full?: boolean; prune?: boolean; 'dry-run'?: boolean; strict?: boolean; exclude?: string[]; verbose?: boolean; json?: boolean }; // verbose and json: the global options
 const REPO_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 
 const MAX_DOC_READ = 1024 * 1024;
@@ -514,6 +514,13 @@ async function census(ctx: Ctx, args: Args<Opts>): Promise<number> {
   needBrain(ctx);
   const C = await import('./census-io.ts'), L = await import('../../lib/ingest/census.ts');
   const files = C.listFiles(ctx.root, C.cachePaths(ctx).rel), rfs = C.repoFs(ctx.root);
+  // the repositories below the project folder are part of the workspace: each file is listed under its folder (`group/repo/src/a.ts`), so plans and documents there are seen
+  const { workspaceRepos } = await import('./workspace-repos.ts');
+  for (const dir of workspaceRepos(ctx.root, ctx.dir, args.values.exclude ?? []).repos) {
+    const rel = path.relative(ctx.root, dir).split(path.sep).join('/'), prefix = Buffer.from(`${rel}/`);
+    for (const f of C.listFiles(dir, C.cachePaths(ctx).rel)) files.push({ ...f, path: `${rel}/${f.path}`, raw: Buffer.concat([prefix, f.raw]) });
+  }
+  files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const mentions = C.readMentions(openStore(ctx), new Set(files.map((f) => f.path)));
   const { fenceBlock } = await import('./shared.ts'), CL = await import('../../lib/ingest/classify.ts'), docSets = CL.readDocumentSets((ctx.config() as { documents?: unknown }).documents), headOf = C.headReader(ctx.root, files, rfs);
   const built = L.buildCensus({ files, headOf, mentions: new Map([...mentions].map(([p, m]) => [p, { criteria: m.criteria.length, tasks: m.tasks.length, decisions: m.decisions.length }])) });
@@ -549,7 +556,7 @@ async function ingest(ctx: Ctx, args: Args<Opts>): Promise<number> {
 export const commands: CommandMap = {
   ingest: {
     run: ingest as never, positionals: [0, Infinity], writes: 'text', guard: 'strict',
-    options: { as: { type: 'string' }, repo: { type: 'string' }, since: { type: 'integer', min: 1, max: 36500 }, full: { type: 'boolean' }, prune: { type: 'boolean' }, spec: { type: 'string' }, 'dry-run': { type: 'boolean', with: 'trace' }, strict: { type: 'boolean', with: 'trace' } },
+    options: { exclude: { type: 'string', multiple: true, missing: '--exclude needs a folder whose repositories are left out' }, as: { type: 'string' }, repo: { type: 'string' }, since: { type: 'integer', min: 1, max: 36500 }, full: { type: 'boolean' }, prune: { type: 'boolean' }, spec: { type: 'string' }, 'dry-run': { type: 'boolean', with: 'trace' }, strict: { type: 'boolean', with: 'trace' } },
     summary: 'git [--repo ID] [--since DAYS] [--full]: mine git history into local module facts (cache/git.jsonl, 0600), a shallow clone is refused; links [--repo ID]: touches links from commit and pull request ticket keys (conf >= 0.5, lower as LOW_CONF); docs [PATH...] [--as decisions-list|adr]: decision nodes from ADRs (--as overrides the content test that tells a decisions-made list from an ADR); requirements DOC [DOC...] [--prune]: requirement nodes from documents; registers FILE...: open items and affects links from decision register tables; trace [--dry-run] [--strict] (the only dry run of ingest; --strict exits 1 on UNRESOLVED, AMBIGUOUS, DROPPED_REF, MIXED_REF or SPEC_UNKNOWN): satisfies links from plan task coverage to requirement criteria; census: a role for every file of the repository (spec, plan, code, test, config, generated, vendored, ...), counts per role and `unaccounted: N`, stored in the derived cache cache/census.json; errata FILE...: one conflict finding per errata row (E1 | spec line | correction) plus unresolved candidates; rules FILE...: cross-cutting rule requirements (RULE-n); docs also reads decisions-made lists (K1, D3); history-reqs [CRITERION [--spec STEM]] [--since DAYS]: revisions of every criterion from git history of the spec files into cache/req-history.json (added, reworded, moved, renumbered, removed), or one criterion\'s table',
   },
 };

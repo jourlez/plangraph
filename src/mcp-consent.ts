@@ -111,10 +111,10 @@ function siteOf(site: string): { sys: string; rest: string } {
 
 /** The folder must be the repository this server serves, given as its absolute, normalized path (no `..`, no trailing separator). */
 function checkFolder(folder: string, ctx: Ctx): void {
-  if (!path.isAbsolute(folder) || path.resolve(folder) !== folder) refuse(`folder must be the absolute path of this repository, ${ctx.root}`);
+  if (!path.isAbsolute(folder) || path.resolve(folder) !== folder) refuse(`folder must be the absolute path of this repository, ${ctx.root} (the git root: not a sub-folder, not the session folder)`);
   let a = '', b = '';
-  try { a = fs.realpathSync.native(folder); b = fs.realpathSync.native(ctx.root); } catch { refuse(`folder must be the absolute path of this repository, ${ctx.root}`); }
-  if (a !== b) refuse(`folder must be the absolute path of this repository, ${ctx.root}`);
+  try { a = fs.realpathSync.native(folder); b = fs.realpathSync.native(ctx.root); } catch { refuse(`folder must be the absolute path of this repository, ${ctx.root} (the git root: not a sub-folder, not the session folder)`); }
+  if (a !== b) refuse(`folder must be the absolute path of this repository, ${ctx.root} (the git root: not a sub-folder, not the session folder)`);
 }
 
 /** The connect options of a canonical site (the reverse of lib/consent/connect.ts connectSubject), checked to give back exactly that site. */

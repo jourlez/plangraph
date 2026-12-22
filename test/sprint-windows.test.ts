@@ -17,12 +17,13 @@ test('sameWindow: the same days match, a shifted day still does, the next sprint
   assert.equal(sameWindow(win(A), { start: 'x', end: 'y' }), false);
 });
 
-test('sprintWindows and sprintNumberOf: the lowest name number numbers a window of two boards; a plan row with dates wins; no dates means the name', () => {
+test('sprintWindows and sprintNumberOf: the lowest name number numbers a window of two boards; a plan row with dates wins; no dates: the board map, else the name', () => {
   const w = sprintWindows([], [A, B, C]);
   assert.deepEqual(w.map((x) => x.n), [9, 10]);
   assert.equal(sprintNumberOf(B, w), 9);
   assert.equal(sprintNumberOf(C, w), 10);
-  assert.equal(sprintNumberOf({ sprint_name: 'Sprint 77' }, w), 77, 'no dates: the number in the name');
+  assert.equal(sprintNumberOf({ sprint_name: 'Sprint 77' }, w), 9, 'no dates: the board that ran 77 on the days of plan sprint 9 gives that number to it');
+  assert.equal(sprintNumberOf({ sprint_name: 'Sprint 78' }, w), 78, 'no dates and no board entry: the number in the name');
   const planned = sprintWindows([{ n: 5, start: '2026-12-08', end: '2026-12-21' }], [A, B]);
   assert.deepEqual(planned.map((x) => x.n), [5]);
   assert.equal(sprintNumberOf(A, planned), 5);

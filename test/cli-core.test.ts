@@ -38,7 +38,7 @@ const io = () => { const o = { out: [] as string[], err: [] as string[] }; retur
 const ORACLE_SCHEMA = `
   CREATE TABLE ticket(key TEXT PRIMARY KEY, summary TEXT, epic TEXT, sp INTEGER, jira_status TEXT, owner TEXT, sprint INTEGER, verdict TEXT, verdict_source TEXT, first_verdict TEXT, impl_status TEXT, extra TEXT);
   CREATE TABLE schedule(version TEXT, key TEXT, owner TEXT, sprint INTEGER, extra TEXT, PRIMARY KEY(version,key));
-  CREATE TABLE edge(consumer TEXT, producer TEXT, kind TEXT, note TEXT, extra TEXT, PRIMARY KEY(consumer,producer));
+  CREATE TABLE edge(consumer TEXT, producer TEXT, kind TEXT, note TEXT, lag INTEGER, extra TEXT, PRIMARY KEY(consumer,producer));
   CREATE TABLE evidence(key TEXT, source TEXT, verdict TEXT, resolution TEXT, needs TEXT, extra TEXT);
   CREATE TABLE finding(key TEXT, kind TEXT, text TEXT, extra TEXT);
   CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT, extra TEXT);

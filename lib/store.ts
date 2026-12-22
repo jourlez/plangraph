@@ -42,7 +42,7 @@ const mk = (file: string, key: string[], order: string[], extra: Partial<Schema>
 const wholeRecord: KeyFn = (r) => sha(canonLine(r, { order: [], sets: [] }));
 export const SCHEMAS: Record<string, Schema> = {
   'tickets.jsonl': mk('tickets.jsonl', ['key'], ['key', 'summary', 'epic', 'sp', 'jira_status', 'owner', 'sprint', 'verdict', 'verdict_source', 'first_verdict', 'impl_status'], { defaults: { summary: '', epic: '', jira_status: '', verdict: '', verdict_source: '', first_verdict: '' } }),
-  'edges.jsonl': mk('edges.jsonl', ['consumer', 'producer'], ['consumer', 'producer', 'kind', 'note'], { defaults: { kind: 'plan_need', note: '' } }),
+  'edges.jsonl': mk('edges.jsonl', ['consumer', 'producer'], ['consumer', 'producer', 'kind', 'note', 'lag'], { defaults: { kind: 'plan_need', note: '' } }),
   'schedule.jsonl': mk('schedule.jsonl', ['version', 'key'], ['version', 'key', 'owner', 'sprint'], { defaults: { version: 'current' } }),
   // evidence has no natural unique key: identity is a content hash (a "change" is a delete plus an add; the file is a set)
   'evidence.jsonl': mk('evidence.jsonl', [], ['key', 'source', 'verdict', 'resolution', 'needs'], { defaults: { resolution: '', needs: '' }, id: evHash, sort: (r) => keyStr([r.key, r.source, evHash(r)]) }),

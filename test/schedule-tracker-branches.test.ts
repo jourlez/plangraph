@@ -100,3 +100,13 @@ test('a linked key whose task is not a ticket row, and an observation with no as
   assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /1 unmapped assignee/);
   assert.match(r.stdout, /dry run: nothing written; add --write to write 1 schedule row\(s\)\n/);
 });
+
+test('--sp reads story points stored as a number (the history tier writes numbers) as well as a numeric string, and says why when nothing is sized', () => {
+  const d = repo([T('sp:a/1'), T('sp:a/2'), T('sp:a/3')], [X('sp:a/1', 'PRJ-1'), X('sp:a/2', 'PRJ-2'), X('sp:a/3', 'PRJ-3')],
+    [obs('PRJ-1', { ...G, story_points: 3 as unknown as string }), obs('PRJ-2', { ...G, story_points: '5' }), obs('PRJ-3', { ...G })],
+    [{ version: 'current', key: 'sp:a/1', owner: 'alex', sprint: 5 }, { version: 'current', key: 'sp:a/2', owner: 'alex', sprint: 5 }, { version: 'current', key: 'sp:a/3', owner: 'alex', sprint: 5 }]);
+  const r = run(d, ['record', 'schedule', 'tracker', '--sp', '--write']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /size from tracker: 2 set \(only where the plan has none\); 1 unsized linked task\(s\) have no story points/);
+  assert.deepEqual(ticketsOf(d).map((t) => t.sp ?? null), [3, 5, null]);
+});

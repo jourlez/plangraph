@@ -69,7 +69,7 @@ export const CONTENT_KEY = 'content_digest';
 /** SQLite header stamp of every index this tool builds (PRAGMA application_id): 0x504C4752, "PLGR". Fixed for ever; docs/FORMAT.md section 5. */
 export const INDEX_APPLICATION_ID = 0x504C4752;
 /** The index schema number (PRAGMA user_version): the one place to raise when a table, column or view of the index changes. A different value is refused with a rebuild line: the index is derived. */
-export const INDEX_SCHEMA_VERSION = 1;
+export const INDEX_SCHEMA_VERSION = 2;
 const MAX_SOURCE_BYTES = 64 * 1024 * 1024;
 const IDENT = /^[a-z][a-z0-9_]*$/;
 /** Tables the solver does not read: the schema check and the content digest ignore them (bin/plangraph-solve has the same list). */
@@ -83,7 +83,7 @@ const OBS_FILE = 'cache/obs'; // the name of the table's source in TABLES; the r
 const DEFS: Array<[Kind | 'obs', string[], string[], boolean]> = [
   ['ticket', ['key'], ['sp', 'sprint'], false],
   ['schedule', ['version', 'key'], ['sprint'], false],
-  ['edge', ['consumer', 'producer'], [], false],
+  ['edge', ['consumer', 'producer'], ['lag'], false],
   ['evidence', [], [], false],
   ['finding', [], [], false],
   ['meta', ['k'], [], false],

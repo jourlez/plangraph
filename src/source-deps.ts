@@ -27,7 +27,8 @@ export function defaultSourceDeps(ctx: Ctx): SourceDeps {
       const client = makeClient({ baseConfig: base, creds, dcHosts, siteHosts, now: ctx.now, ...(ctx.fetch ? { fetchImpl: ctx.fetch } : {}) });
       const named = (ctx.config().jira as { tenant?: unknown } | undefined)?.tenant;
       const site = res.mode !== 'scoped' && typeof res.jira.base_url === 'string' && res.jira.base_url !== '' ? res.jira.base_url : undefined;
-      return { client, tenant: res.alias ?? (isAliasName(named) ? named : res.tenant), ...(site !== undefined ? { siteUrl: site } : {}) };
+      const jql = typeof res.jira.jql === 'string' ? res.jira.jql.trim() : ''; // the connected alias's query (or the committed one): the one scope both Jira readers use
+      return { client, tenant: res.alias ?? (isAliasName(named) ? named : res.tenant), ...(site !== undefined ? { siteUrl: site } : {}), ...(jql !== '' ? { jql } : {}) };
     },
   };
 }

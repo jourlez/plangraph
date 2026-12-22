@@ -20,6 +20,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The pull request run that tested this exact tree is proof enough (ci.yml `green` records it, named by the tree): the post-merge run on main need not finish.
+          # Only an artifact built by a run of this repository counts (never a fork's own copy of the workflow), and only while it has not expired.
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha 2>/dev/null || echo none)
+          repo_id=$(gh api "repos/$GITHUB_REPOSITORY" --jq .id 2>/dev/null || echo 0)
+          if [ "$tree" != none ]; then
+            hit=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-green-$tree&per_page=10" --jq "[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == $repo_id)] | length" 2>/dev/null || echo 0)
+            if [ "${hit:-0}" -ge 1 ]; then echo "green=true" >> "$GITHUB_OUTPUT"; echo "a pull request run of this repository already passed on tree $tree: CI not repeated"; exit 0; fi
+          fi
           # A tag pushed right after the merge finds main's CI still running: wait for it (up to 25 minutes) instead of running CI a second time.
           for _ in $(seq 1 50); do
             runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=20" --jq '[.workflow_runs[] | select(.head_branch == "main")]' 2>/dev/null || echo '[]')

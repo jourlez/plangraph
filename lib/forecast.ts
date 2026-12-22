@@ -1,7 +1,7 @@
 // Honest schedule-risk forecaster. Pure ES module, no I/O, no dependencies. See docs/FORECAST.md for formulas and limits.
 // Every output carries a state tag (REFUSED | PRIOR-ONLY | PROVISIONAL | CALIBRATED) and is "model-conditional, not a prediction".
 import { capOf } from './model.ts';
-import { handoffDelay } from './handoff.ts';
+import { linkGap } from './handoff.ts';
 import { isClosed } from './frozen.ts';
 import type { Model, PlanConfig } from './model.ts';
 import { sizeGate } from './sizegate.ts';
@@ -291,21 +291,21 @@ export function openWork(model: Model): { points: number; tickets: number; missi
 // mode 'capacity' (default): sprint delivery ratio m_t = max(0, D_t - A_t)/P_t resampled as whole sprints; ticket size sp/max(m,0.1) in the sprint it lands in.
 // mode 'ticket': m_t = max(0.1, 1 - A_t/P_t) (scope creep only) and correlated ticket noise exp(mu_c + b_person + g_sprint + e). Never both (would double count).
 export function simulatePlan(model: Model, records: readonly HistoryRecord[], opts: SimOpts = {}): SimResult {
-  const g = planGraph(model, opts), cfg = model.config || {}, hd = handoffDelay(cfg), runs = Math.max(opts.runs || 4000, 2000), mode = opts.mode || 'capacity', H = opts.horizon || 60, rnd = rng(opts.seed ?? 1);
+  const g = planGraph(model, opts), cfg = model.config || {}, runs = Math.max(opts.runs || 4000, 2000), mode = opts.mode || 'capacity', H = opts.horizon || 60, rnd = rng(opts.seed ?? 1);
   const recs = usable(records), L = opts.L ?? chooseBlock(recs.map((r) => r.done), opts).L, par = opts.noise || fitTicketModel([]);
   const planned = Math.max(0, ...g.keys.map((k) => (model.sched.get(k) as Slot).sprint)), start = opts.start ?? (recs.length ? (recs[recs.length - 1] as DoneRecord).sprint + 1 : 1); // plan-graph keys come from model.sched; recs.length is tested
   const ratio = recs.map((r) => (mode === 'ticket' ? Math.max(0.1, 1 - r.added / r.planned) : Math.max(0.1, Math.max(0, r.done - r.added) / r.planned)));
   const ends = new Array<number>(runs);
   // everything a run reads about a ticket that does not change between runs, resolved once: its position in g.order, owner, planned sprint, size, cap, producers
   const n = g.order.length, pos = new Map<string, number>(g.order.map((k, i) => [k, i] as const));
-  const ownerOf = new Array<unknown>(n), ownerId = new Array<number>(n), sprintOf = new Array<number>(n), spOf = new Array<number>(n), capAt = new Array<number>(n), muAt = new Array<number>(n), prodAt = new Array<number[]>(n), prodSame = new Array<boolean[]>(n);
+  const ownerOf = new Array<unknown>(n), ownerId = new Array<number>(n), sprintOf = new Array<number>(n), spOf = new Array<number>(n), capAt = new Array<number>(n), muAt = new Array<number>(n), prodAt = new Array<number[]>(n), prodGap = new Array<number[]>(n);
   const ids = new Map<string, number>(), caps = new Map<string, number>();
   g.order.forEach((k, i) => {
     const slot = model.sched.get(k) as Slot, o = slot.owner, name = String(o);
     let id = ids.get(name); if (id === undefined) { id = ids.size; ids.set(name, id); caps.set(name, capOf(cfg, o)); }
     ownerOf[i] = o; ownerId[i] = id; sprintOf[i] = Math.max(slot.sprint, start); spOf[i] = g.sp.get(k) as number; capAt[i] = caps.get(name) as number;
     muAt[i] = mode === 'ticket' ? par.mu[sizeClass(spOf[i] as number)] as number : 0;
-    const ps = g.prod.get(k) as string[]; prodAt[i] = ps.map((p) => pos.get(p) as number); prodSame[i] = ps.map((p) => String((model.sched.get(p) as Slot).owner) === name); // producers come first in g.order
+    const ps = g.prod.get(k) as string[]; prodAt[i] = ps.map((p) => pos.get(p) as number); prodGap[i] = ps.map((p) => linkGap(cfg as { handoff_delay?: unknown }, model.lags, k, p, String((model.sched.get(p) as Slot).owner) !== name)); // producers come first in g.order
   });
   const at = new Float64Array(n), used: Float64Array[] = []; // used[owner][s - start]: the size already placed in a sprint (plain arrays: the keys are small whole numbers below the horizon)
   for (let i = 0; i < ids.size; i++) used.push(new Float64Array(H));
@@ -313,9 +313,9 @@ export function simulatePlan(model: Model, records: readonly HistoryRecord[], op
     const next = makeSeq(recs.length, L, rnd), ms: number[] = [], fac = makeFactors(par, rnd); let last = 0, dead = false;
     for (let i = 0; i < used.length; i++) (used[i] as Float64Array).fill(0);
     for (let i = 0; i < n; i++) {
-      const o = ownerOf[i], uo = used[ownerId[i] as number] as Float64Array, cap = capAt[i] as number, sp = spOf[i] as number, ps = prodAt[i] as number[], same = prodSame[i] as boolean[];
+      const o = ownerOf[i], uo = used[ownerId[i] as number] as Float64Array, cap = capAt[i] as number, sp = spOf[i] as number, ps = prodAt[i] as number[], gaps = prodGap[i] as number[];
       let s = sprintOf[i] as number;
-      for (let j = 0; j < ps.length; j++) { const q = at[ps[j] as number] as number; s = Math.max(s, same[j] ? q : q + hd); }
+      for (let j = 0; j < ps.length; j++) { const q = at[ps[j] as number] as number; s = Math.max(s, q + (gaps[j] as number)); }
       const e = mode === 'ticket' ? par.se * normal(rnd) : 0, mu = muAt[i] as number;
       while (s < start + H) {
         const jx = s - start, u = uo[jx] as number, top = mode === 'ticket' ? sp * Math.exp(mu + fac.person(o) + fac.sprint(s) + e) : sp; // the factors draw before the ratio does, as the draw order of a seed is part of the output

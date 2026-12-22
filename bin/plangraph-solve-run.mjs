@@ -111,7 +111,7 @@ function main() {
       if (usable(py)) return run(py, [SCRIPT, ...args]);
     }
     const pyi = firstLine(probe(uv, ['python', 'find', process.env.UV_PYTHON || '>=3.10,<3.15'], { cwd: HERE }));
-    if (!usable(pyi)) fail('no Python 3.10-3.14 found by uv; run: uv python install 3.14');
+    if (!usable(pyi)) fail('no Python 3.10-3.14 found by uv; run: uv python install 3.14 (a prerelease such as 3.14.0rc1 does not count: update uv first, or install 3.13)');
     const xdg = process.env.XDG_CONFIG_HOME && path.isAbsolute(process.env.XDG_CONFIG_HOME) ? process.env.XDG_CONFIG_HOME : '';
     const cfg = xdg ? path.join(xdg, 'uv', 'uv.toml') : path.join(WIN ? (process.env.APPDATA ?? path.join(home, 'AppData', 'Roaming')) : path.join(home, '.config'), 'uv', 'uv.toml');
     const cfgArgs = !process.env.UV_CONFIG_FILE && fs.existsSync(cfg) ? ['--config-file', cfg] : [];

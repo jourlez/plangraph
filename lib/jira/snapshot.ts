@@ -7,6 +7,7 @@ import type { JsonlRecord } from '../jsonl.ts';
 import { JiraError } from './error.ts';
 import { redact } from './redact.ts';
 import { KEY_RE } from './types.ts';
+import { pickJiraFields } from '../fetch/jira.ts';
 import type {
   ImportResult, JiraIssue, JiraLink, JiraSprint, LegacyIssue, PullFailure, PullOptions, PullResult, PullSuccess, RawCustomField, RawFields, RawIssue,
   RawLink, RawSprint, Snapshot, SnapshotClient, SnapshotMeta, Unsummarized,
@@ -101,19 +102,26 @@ function boundedJql(jql: unknown): string {
   if (base.length > 20000) throw new JiraError('bad_jql', 'JQL is too long');
   return base;
 }
-function normalizeFields(fields: unknown, sprintField: string | undefined): string[] {
+function normalizeFields(fields: unknown, sprintField: string | undefined, storyPointsField?: string): string[] {
   const f = fields === undefined ? [...DEFAULT_FIELDS] : fields;
   if (!Array.isArray(f) || !f.length || !f.every((x) => typeof x === 'string' && /^[A-Za-z][A-Za-z0-9_.-]*$/.test(x))) throw new JiraError('bad_fields', 'fields must be an explicit non-empty list of field ids (no *all, no negations)');
   const set = new Set<string>(f); set.add('updated'); if (sprintField) set.add(sprintField);
+  if (storyPointsField) set.add(storyPointsField);
   return [...set].sort();
 }
 const hash = (issues: JiraIssue[]): string => crypto.createHash('sha256').update(JSON.stringify(issues)).digest('hex');
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 export async function pullSnapshot(client: SnapshotClient, opts: PullOptions = {}): Promise<PullResult> {
-  const { jql, previous = null, full = false, overlapMinutes = 5, fullReconcileEvery = 0, pageSize = 100, maxPages = 2000, sprintField, driftAbs = 5, driftPct = 0.02 } = opts;
-  const base = boundedJql(jql); const fields = normalizeFields(opts.fields, sprintField);
+  const { jql, previous = null, full = false, overlapMinutes = 5, fullReconcileEvery = 0, pageSize = 100, maxPages = 2000, driftAbs = 5, driftPct = 0.02 } = opts;
+  const base = boundedJql(jql); normalizeFields(opts.fields, opts.sprintField, opts.storyPointsField); // bad input is refused before any request
   const me = await client.verify(); // throws on 401 / anonymous: nothing is fetched
+  // the same two custom fields `ingest fetch` reads, so both readers give sprint and story points: configured ids win, else they are looked up once in the site's field list
+  let sprintField = opts.sprintField, storyPointsField = opts.storyPointsField;
+  if (opts.discoverFields && (sprintField === undefined || storyPointsField === undefined) && client.request) {
+    try { const found = pickJiraFields(await client.request('GET', '/rest/api/3/field')); sprintField ??= found.sprint; storyPointsField ??= found.points; } catch { /* no field list (Data Center, no permission): the snapshot says which fields it lacks */ }
+  }
+  const fields = normalizeFields(opts.fields, sprintField, storyPointsField);
   const prev = previous && previous.schema === SCHEMA && previous.meta && previous.meta.complete === true && previous.meta.jql === base && previous.meta.mode === client.mode
     && Object.entries(client.identity).every(([k, v]) => previous.meta[k] === v) && Array.isArray(previous.issues) ? previous : null;
   let reason = full ? 'flag' : !prev ? 'no-previous' : fullReconcileEvery > 0 && (prev.meta.delta_runs || 0) + 1 >= fullReconcileEvery ? 'reconcile' : '';
@@ -136,7 +144,7 @@ export async function pullSnapshot(client: SnapshotClient, opts: PullOptions = {
       const page = await client.search({ jql: queryJql, fields, pageSize, cursor });
       rows += page.issues.length;
       for (const raw of page.issues) {
-        const it = normalizeIssue(raw, { sprintField });
+        const it = normalizeIssue(raw, { sprintField, storyPointsField });
         if (!it) { dropped++; continue; }
         const old = got.get(it.key); if (!old || cmpTime(it.updated, old.updated) >= 0) got.set(it.key, it);
       }

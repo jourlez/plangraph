@@ -27,6 +27,8 @@ Pick by evidence, not by what the owner calls it. A repository with history and 
 ## Rules that hold on every path
 
 - Jira is optional. Use the Atlassian connector only when a tool matching `mcp__*Atlassian*__getJiraIssue` is in your tool list and `plangraph setup doctor` shows the project's tenant (its `jira:` lines name the tenant, whether credentials are bound and the one connector check to make). Otherwise the tickets are local `sp:` tickets from saved plans, or the owner exports Jira to a file and you import that file. Jira stays read-only here.
+- The consent tools (`init_workspace`, `connect_site`, `trust_site`, `approve_alias`) take `folder` as the absolute path of the **git root** of the project (`git rev-parse --show-toplevel`), never the session folder or a sub-folder: they refuse any other path.
+- If `plangraph setup init` fails with EPERM or EACCES, the sandbox or the folder permissions block `.plangraph/`: ask the owner to allow writes there, or use `init_workspace` from the git root.
 - Every write goes through a command. Never edit files under `nodes/`, event files or `.wolf/` by hand, never pass tracker, commit or document text to a shell command unquoted, and never put a token in a file or an argument.
 - Each write command prompts the owner once (`plangraph setup init`, `plangraph setup takeover`, `plangraph setup trust`, `plangraph ingest`, `plangraph record open-item`, `plangraph maintain build`). Never pre-approve them and never work around a denied prompt: use the fallback and say so.
 - A shallow clone is a stated gap, not something to repair with a fetch the owner did not ask for.

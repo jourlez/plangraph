@@ -1,0 +1,5 @@
+$ plangraph ingest infra --dry-run
+exit: 0
+--- stdout
+infra: 0 resource(s) in 1 repository
+--- stderr

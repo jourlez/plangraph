@@ -216,6 +216,7 @@ async function fetchTargets(ctx: Ctx, args: Args<Opts>): Promise<number> {
     else if (tenant !== null && canonicalTarget(`jira:${tenant}`) === null) undecided(tenant);
     else if (tenant !== null) jiraProof = gate(`jira:${tenant}`);
     if (tenant !== null && jiraProof !== null) {
+      say(`jira scope: query ${note(jql)}`);
       const target = `jira:${tenant}`, sysName = `jira:${alias}`, cur = full ? null : readCursor(ctx.dir, sysName, tracked);
       const changelog = isObj(fetchCfg.jira) && fetchCfg.jira.changelog === true
         ? openStore(ctx).readKind('ticket', { defaults: false }).map((t) => String(t.key)).filter((k) => KEY_RE.test(k)).sort().slice(0, MAX_CHANGELOG_KEYS) : undefined;

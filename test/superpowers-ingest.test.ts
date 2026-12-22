@@ -338,7 +338,7 @@ test('sp-ingest loud failures: exit 2, one error line, every file unchanged', ()
   fs.writeFileSync(renum, orig);
   const outside = tmp(); put(outside, 'p.md', PLAN);
   loud(root, ['ingest', 'plan', path.join(outside, 'p.md')], /outside the repository/);
-  loud(root, ['ingest', 'plan', 'docs'], /not a regular file/);
+  loud(root, ['ingest', 'plan', 'docs'], /docs holds no \.md plan file/); // a folder is a batch of its .md files (none directly in docs/)
   loud(root, ['ingest', 'plan', PLAN_REL, '--ledger', path.join(outside, 'p.md')], /outside the repository/);
 });
 

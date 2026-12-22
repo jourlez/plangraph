@@ -64,6 +64,15 @@ export async function discoverStoryPointsField(run: Runner, notes: string[], src
   return ids[0];
 }
 
+/** The Sprint and story point field ids of a site's field list (GET /rest/api/3/field), the same choice `discoverStoryPointsField` makes. */
+export function pickJiraFields(list: unknown): { sprint?: string; points?: string } {
+  const fields = (Array.isArray(list) ? list : []).filter((f): f is Obj => isObj(f) && typeof f.id === 'string' && isObj(f.schema));
+  const bySchema = (s: string) => fields.filter((f) => (f.schema as Obj).custom === s).map((f) => f.id as string).sort(byId);
+  const named = fields.filter((f) => (f.schema as Obj).type === 'number' && typeof f.name === 'string' && STORY_NAME.test(f.name)).map((f) => f.id as string).sort(byId);
+  const sprint = bySchema(SPRINT_SCHEMA)[0], points = bySchema(STORY_SCHEMA)[0] ?? named[0];
+  return { ...(sprint !== undefined ? { sprint } : {}), ...(points !== undefined ? { points } : {}) };
+}
+
 export async function fetchJira(run: Runner, o: JiraOpts): Promise<JiraResult> {
   const wm = o.watermark ?? '';
   const out: JiraResult = { status: 'ok', issues: [], nextWatermark: wm, transitions: null, notes: [] };

@@ -27,7 +27,7 @@ export interface SpTask {
   noteRefs?: string[]; // set only when refs appear on coverage lines only inside balanced `( ... )`: not coverage (sorted, unique, none of them in coverage)
   coverageSpecs?: Record<string, string[]>; // set only in a plan whose header names 2+ specs: a bare coverage ref -> the lowercase file stems of the specs that label every occurrence of it (rule R-b1, labelRefs)
   coverageWords?: Record<string, string[]>; // set only when a coverage ref follows a hyphenated word (`widget-ledger CA36`): ref -> the lowercase words before its mentions, '' for a mention without one (sorted); ingest trace uses a word that is a spec file stem
-  assignee?: string; sprint?: number; ticket?: string; repo?: string; requirements?: string[]; // set only when the plan names them
+  assignee?: string; sprint?: number; lag?: number; ticket?: string; repo?: string; requirements?: string[]; // set only when the plan names them
   extends?: string[]; // set only by an `**Extends:** sp:SLUG/N, ABC-12` line: the other plans' tasks and tracker keys this task builds on (valid tokens only)
 }
 /** A plan's header fields (a type alias, so the header-field loop can write it by name). */
@@ -63,7 +63,7 @@ export interface SpProblem { code: 'UNPLACED_ASSIGNEE' | 'XREF_DUPLICATE'; key: 
 /** ingestPlan's summary. */
 export interface SpIngestReport {
   key: string; format: string; tasks: number; edges: number; findings: number; statuses: number; ledger: boolean; kept: number; unclassified: number; firstUnclassified: number;
-  removed: number; seeded: number; seededPoints: number; seededWithPoints: number; orphanSchedule: number; links: number; xrefs: number; problems: SpProblem[]; warnings: string[]; planWarnings: string[]; ledgerWarnings: string[];
+  removed: number; moved: number; seeded: number; seededPoints: number; seededWithPoints: number; orphanSchedule: number; links: number; xrefs: number; problems: SpProblem[]; warnings: string[]; planWarnings: string[]; ledgerWarnings: string[];
 }
 /** ingestPlan's answer: the full desired content of each file, and a summary. */
 export interface IngestResult { tickets: Ticket[]; edges: Edge[]; findings: SpFinding[]; refs: RefsRow[]; schedule: ScheduleRow[]; links: GraphRow[]; xrefs: GraphRow[]; report: SpIngestReport }
@@ -184,8 +184,9 @@ const RX = {
   extends: /^\s*(?:[-*]\s+)?\*\*Extends:\*\*\s*(.*)$/i,
   ifaceItem: /^\s*[-*]\s+(?:\*\*)?(Consumes|Produces)(?:\*\*)?:(?:\*\*)?\s*(.*)$/i,
   step: /^\s*[-*]\s+\[([ xX])\]\s+(?:\*\*)?Step\s+\d+/,
-  points: /^\s*(?:[-*]\s+)?\*{0,2}Points:\*{0,2}\s*(\d+(?:\.\d+)?)\s*$/i,
-  meta: /^\s*(?:[-*]\s+)?\*\*(Assignee|Sprint|Ticket|Repo|Requirements):\*\*\s*(.*)$/i,
+  points: /^\s*(?:[-*]\s+)?\*{0,2}Points:\*{0,2}\s*(\d+(?:\.\d+)?)\s*(?:\([^)]{0,80}\)\s*)?$/i, // a number, or a number then one short note (one `\s*` before the optional group, none after it: two in a row backtrack quadratically): `8`, `8 (estimate)`
+  pointsAny: /^\s*(?:[-*]\s+)?\*{0,2}Points:\*{0,2}\s*(\S.*)$/i, // any other `Points:` line with a value: a warning, never a silent no-size
+  meta: /^\s*(?:[-*]\s+)?\*\*(Assignee|Sprint|Ticket|Repo|Requirements|Lag):\*\*\s*(.*)$/i,
   coverage: /^\s*(?:[-*]\s+)?\*\*Spec coverage(?:[ \t]*\([^)]{0,40}\))?:\*\*\s*(.*)$/i, // an optional `(...)` suffix: `**Spec coverage (this part):**`
   label: /^\*\*[A-Za-z][\w ]{0,30}:\*\*/,
   taskRef: new RegExp(`\\bTask\\s+(${ID})\\b`, 'g'),
@@ -625,13 +626,14 @@ const consumedSymbols = (texts: string[]): Set<string> => new Set(texts.flatMap(
 const REQ_ID = /^R-[0-9a-f]{6}(?:[0-9a-f]{2}){0,29}$/;
 const JIRA_KEY = /^[A-Z][A-Z0-9_]{0,23}-\d{1,9}$/;
 const REPO_ID = /^(?:repo:)?[a-z0-9][a-z0-9._-]{0,59}$/;
-const PERSON_ID = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,79}$/;
+const PERSON_ID = /^[\p{L}\p{N}][\p{L}\p{N}._ -]{0,79}$/u; // letters of any script (Josué, Zoë), digits, space, . _ -
 function setMeta(into: Partial<SpTask> & Partial<PlanLinks>, label: string, raw: string, where: string, warnings: string[]): void {
   const k = label.toLowerCase(), v = raw.trim().replace(/^`(.*)`$/, '$1').trim();
-  const bad = () => warnings.push(`${where}: ${label} value not recorded (not a valid ${label.toLowerCase()})`);
+  const bad = () => warnings.push(`${where}: ${label} value not recorded (not a valid ${label.toLowerCase()}: ${oneLine(v, 40)})`);
   if (!v) return;
   if (k === 'assignee') { if (where === 'plan') warnings.push('plan: Assignee on the plan header is ignored (give it on a task)'); else if (PERSON_ID.test(v)) into.assignee = v; else bad(); }
   else if (k === 'sprint') { if (/^\d{1,4}$/.test(v)) into.sprint = +v; else bad(); }
+  else if (k === 'lag') { if (/^[1-9]\d?$/.test(v)) (into as Partial<SpTask>).lag = +v; else bad(); }
   else if (k === 'ticket') { if (JIRA_KEY.test(v)) into.ticket = v; else bad(); }
   else if (k === 'repo') { if (REPO_ID.test(v)) into.repo = v.startsWith('repo:') ? v : `repo:${v}`; else bad(); }
   else { const ids = v.split(/[\s,]+/).filter(Boolean), good = ids.filter((x) => REQ_ID.test(x)); if (good.length !== ids.length) bad(); into.requirements = [...new Set([...(into.requirements ?? []), ...good])]; }
@@ -733,6 +735,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     const tm2 = RX.meta.exec(l);
     if (tm2) { mode = null; setMeta(task, tm2[1] as string, tm2[2] as string, where, warnings); continue; }
     const pts = RX.points.exec(l); if (pts) { task.points = Number(pts[1]); continue; }
+    const ptsBad = RX.pointsAny.exec(l); if (ptsBad) { warnings.push(`${where}: Points value not recorded (not a number: ${oneLine(ptsBad[1] as string, 40)})`); continue; }
     const fh = RX.filesHdr.exec(l);
     if (fh) { mode = 'files'; inFileGroup = false; const none = /^none\b[\s(:—–-]*(.*?)\)?\.?\s*$/i.exec(fh[1] as string); if (none !== null) task.noFiles = oneLine(none[1] as string, 200) || 'none'; for (const p of inlineFiles(fh[1])) { const c = cleanPath(p, where, warnings); if (c) task.files.push(c); } continue; }
     const ih = RX.ifaceHdr.exec(l);
@@ -1192,7 +1195,10 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
       else if (from.length > 1) warnings.push(`task ${t.id}: ${oneLine(s, 40)} is produced by ${from.length} earlier tasks (no edge)`);
     }
   }
-  const newEdges = [...pairs.values()].map((e): Edge => ({ consumer: keyOf(e.c), producer: keyOf(e.p), kind: EDGE_KIND, note: oneLine((e.names.size ? [...e.names] : [...e.refs]).sort(lt).join(', '), LIMITS.note) }));
+  // the solver schedules by points and blockers: a title that names a wait (`72-hour soak`, `60-day stabilisation`) with no `**Lag:**` would be squeezed into the sprints of its neighbours
+  for (const t of plan.tasks) if (!t.lag && /\b\d{1,4}[- ]?(?:hour|day|week|month)s?\b/i.test(t.title)) warnings.push(`task ${t.id}: its title names a duration and it has no **Lag:** (whole sprints after what it consumes); the schedule does not wait for it`);
+  const lagOf = new Map(plan.tasks.flatMap((t) => (t.lag ? [[t.id, t.lag] as const] : [])));
+  const newEdges = [...pairs.values()].map((e): Edge => ({ consumer: keyOf(e.c), producer: keyOf(e.p), ...(lagOf.has(e.c) ? { lag: lagOf.get(e.c) as number } : {}), kind: EDGE_KIND, note: oneLine((e.names.size ? [...e.names] : [...e.refs]).sort(lt).join(', '), LIMITS.note) }));
   const keys = new Set(tickets.map((t) => t.key));
   // Extends: a task builds on a task of another plan or on a tracker key. A key resolves through a stored node, else the xref table (a
   // tracked_by xref names the plan task that tracks it); otherwise it is UNRESOLVED, a warning with no edge.
@@ -1204,7 +1210,7 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
     const to = known.has(ref) ? ref : viaXref.get(ref);
     if (to === undefined || !known.has(to)) { warnings.push(`task ${t.id}: UNRESOLVED Extends ${oneLine(ref, 80)} (no such task or ticket; no edge)`); continue; }
     if (to === keyOf(t.id)) continue;
-    if (!crossEdges.some((e) => e.consumer === keyOf(t.id) && e.producer === to)) crossEdges.push({ consumer: keyOf(t.id), producer: to, kind: EDGE_KIND, note: 'Extends' });
+    if (!crossEdges.some((e) => e.consumer === keyOf(t.id) && e.producer === to)) crossEdges.push({ consumer: keyOf(t.id), producer: to, kind: EDGE_KIND, note: 'Extends', ...(t.lag ? { lag: t.lag } : {}) });
   }
   const replaced = replacedEdges(ex.edges), live = (e: Edge): boolean => !replaced.has(`${e.consumer}>${e.producer}`); // a split task's edge was replaced by edges between its parts (record split): the document still names the whole task
   const edges: Edge[] = [...ex.edges.filter((e) => !(owned(e.consumer) && e.kind === EDGE_KIND)), ...newEdges.filter(live), ...crossEdges.filter((c) => live(c) && !newEdges.some((n) => n.consumer === c.consumer && n.producer === c.producer))];
@@ -1252,7 +1258,7 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   const schedule: ScheduleRow[] = [...ex.schedule];
   const scheduled = new Set(ex.schedule.filter((r) => (r.version ?? 'current') === 'current').map((r) => r.key));
   const problems: SpProblem[] = [];
-  let seeded = 0, seededPoints = 0, seededWithPoints = 0;
+  let seeded = 0, seededPoints = 0, seededWithPoints = 0, moved = 0;
   for (const t of plan.tasks) {
     const key = keyOf(t.id), sp = t.sprint ?? plan.links?.sprint ?? sprint ?? null;
     if (t.assignee) {
@@ -1263,6 +1269,9 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
           if (!reassign) errors.push(`${key}: the plan names ${oneLine(t.assignee, 80)} but the schedule has ${oneLine(String(row.owner ?? ''), 80)} (re-ingest refused; pass --reassign to move it)`);
           else schedule[at] = { ...row, owner: t.assignee };
         }
+        // --reassign: the plan text also wins on the sprint, when the task or the plan header names one (a --sprint default never moves a placed task)
+        const named = t.sprint ?? plan.links?.sprint;
+        if (reassign && named != null && Number((schedule[at] as ScheduleRow).sprint) !== named) { schedule[at] = { ...(schedule[at] as ScheduleRow), sprint: named }; moved++; }
       } else if (sp == null) problems.push({ code: 'UNPLACED_ASSIGNEE', key, detail: `${oneLine(t.assignee, 80)} has no sprint (give the task or the plan a **Sprint:**, or pass --sprint)` });
       else { schedule.push({ version: 'current', key, owner: t.assignee, sprint: sp }); seeded++; if (t.points != null) { seededPoints += t.points; seededWithPoints++; } }
     } else if (owner && sprint != null && !scheduled.has(key)) {
@@ -1315,7 +1324,7 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
       statuses: ledger ? plan.tasks.filter((t) => status.has(t.id)).length : 0, ledger: !!ledger,
       kept: ledger ? 0 : tickets.filter((t) => t.key !== epic && t.impl_status !== undefined).length, // previous impl_status left in place
       unclassified: ledger?.unclassified || 0, firstUnclassified: ledger?.firstUnclassified || 0,
-      removed: prevOwned.filter((k) => !keys.has(k)).length, seeded, seededPoints, seededWithPoints, orphanSchedule,
+      removed: prevOwned.filter((k) => !keys.has(k)).length, moved, seeded, seededPoints, seededWithPoints, orphanSchedule,
       links: links.filter((l) => owned(l.from)).length, xrefs: xrefs.filter((x) => owned(x.id)).length, problems,
       warnings: [...warnings, ...(ledger?.warnings || [])], planWarnings: warnings, ledgerWarnings: ledger?.warnings || [],
     },

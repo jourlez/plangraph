@@ -123,8 +123,13 @@ ls .plangraph | grep -q "tmp-" && fail "failed build left a temp file"
 cat > .plangraph/config.json <<'E'
 {"first_sprint":1,"end_sprint":4,"caps":{"default":20},"min_per_sprint":{},"minimize_load_of":"Ben","ignore_link_kinds":[],"time_limit_seconds":20,"workers":2}
 E
-set +e; "$HERE/bin/plangraph-solve-run" --out solved.json --time 20 | tail -1; rc=${PIPESTATUS[0]}; set -e
-if [ "$rc" = "3" ]; then echo "skipped solver test (no uv and no python with ortools)"
+# The first run can build the solver environment (a download); an unbounded wait here once held a CI job to its 15 minute limit with no log (9 of 38 recent macOS smoke runs).
+# A wall-clock cap turns a hang into a failure that names the step, within minutes. SMOKE_SOLVER_CAP seconds (default 300); no cap where neither timeout nor perl exists.
+CAP="${SMOKE_SOLVER_CAP:-300}"
+if [ "${OS:-}" = "Windows_NT" ]; then CAPCMD=""; elif command -v timeout >/dev/null 2>&1; then CAPCMD="timeout $CAP"; elif command -v perl >/dev/null 2>&1; then CAPCMD="perl -e 'alarm $CAP; exec @ARGV' --"; else CAPCMD=""; fi
+set +e; eval "$CAPCMD" '"$HERE/bin/plangraph-solve-run"' --out solved.json --time 20 | tail -1; rc=${PIPESTATUS[0]}; set -e
+if [ "$rc" = "124" ] || [ "$rc" = "142" ] || [ "$rc" = "137" ]; then fail "solver step exceeded ${CAP}s (exit $rc): it hung or the solver environment could not be built"
+elif [ "$rc" = "3" ]; then echo "skipped solver test (no uv and no python with ortools)"
 else
   [ "$rc" = "0" ] || fail "solver exit code $rc"
   "$BRAIN" check --independent solved.json | grep -q "OK plan valid" || fail solver-output-verifies

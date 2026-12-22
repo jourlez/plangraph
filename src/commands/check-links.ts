@@ -7,6 +7,7 @@ import { closedStatuses } from '../../lib/frozen.ts';
 import { regexSafe } from '../../lib/regexsafe.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { newestObs, sysName } from './tracker-obs.ts';
+import { pointsOf } from '../../lib/status-derive.ts';
 import { closedTasks } from './done-source.ts';
 import { usage, fenceBlock } from './shared.ts';
 import type { Ctx } from '../context.ts';
@@ -39,7 +40,7 @@ export function linkReport(ctx: Ctx): LinkView {
   for (const o of observed.values()) {
     if (sysName(o.sys) !== 'jira') continue;
     const f = o.fields, pts = f.story_points;
-    issues.push({ key: o.xid, title: str(f.title) || str(f.summary), points: typeof pts === 'number' ? pts : null, status: str(f.status) });
+    issues.push({ key: o.xid, title: str(f.title) || str(f.summary), points: pointsOf(pts), status: str(f.status) });
   }
   const closed = closedStatuses(ctx.config()), opts = { ...linkOpts(ctx), closed }, r = suggestLinks(tasks, issues, opts);
   const done = closedTasks(ctx).closed;

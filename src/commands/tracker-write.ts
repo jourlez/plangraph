@@ -15,7 +15,7 @@ import { readCapped } from '../../lib/jsonl.ts';
 import { oneLine } from '../../lib/sanitize.ts';
 import { PlangraphError } from '../errors.ts';
 import { newestObs, newestPerTicket, sprintNo, sysName } from './tracker-obs.ts';
-import { historySprintRows } from '../../lib/status-derive.ts';
+import { historySprintRows, pointsOf } from '../../lib/status-derive.ts';
 import { resolve } from '../../lib/identity.ts';
 import { identityMapOf } from './shared.ts';
 import { reopenedAt, reopenStands, trackerStatuses, verifiedAt } from './done-source.ts';
@@ -78,9 +78,9 @@ function trackerStates(ctx: Ctx): { states: Map<string, TrackerIssueState>; spri
   }
   for (const o of newestPerTicket(observed)) {
     if (sysName(o.sys) !== 'jira') continue;
-    const f = o.fields, pts = Number(f.story_points), ids = str(f.sprint).split(',').map(Number).filter(Number.isSafeInteger);
+    const f = o.fields, pts = pointsOf(f.story_points), ids = str(f.sprint).split(',').map(Number).filter(Number.isSafeInteger);
     const sp = f.sprint === undefined ? undefined : ids.length ? numberOf(f) : null; // not carried: unknown, never diffed
-    states.set(o.xid, { key: o.xid, summary: str(f.summary) || str(f.title), status: str(f.status), assignee: ((who) => (who === '' ? '' : resolve(people, `${o.sys}:${who}`, who) ?? who))(str(f.assignee)), ...(f.parent !== undefined ? { parent: str(f.parent) || null } : {}), points: f.story_points !== undefined && Number.isFinite(pts) ? pts : undefined, sprint: sp, updated: str(f.updated) });
+    states.set(o.xid, { key: o.xid, summary: str(f.summary) || str(f.title), status: str(f.status), assignee: ((who) => (who === '' ? '' : resolve(people, `${o.sys}:${who}`, who) ?? who))(str(f.assignee)), ...(f.parent !== undefined ? { parent: str(f.parent) || null } : {}), points: pts ?? undefined, sprint: sp, updated: str(f.updated) });
   }
   return { states, sprintIds };
 }

@@ -9,6 +9,11 @@ export function handoffDelay(config: { handoff_delay?: unknown } | undefined | n
   return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= MAX_HANDOFF_DELAY ? v : DEFAULT_HANDOFF_DELAY;
 }
 
+/** Whole sprints a link's consumer must start after its producer: the handoff rule of the two owners, or the link's own `lag` (a soak, a stabilisation period) when that is longer. */
+export function linkGap(config: { handoff_delay?: unknown } | undefined | null, lags: ReadonlyMap<string, number> | undefined, consumer: string, producer: string, ownerDiffers: boolean): number {
+  return Math.max(lags?.get(`${consumer}\u0000${producer}`) ?? 0, ownerDiffers ? handoffDelay(config) : 0);
+}
+
 /** The one-line warning for a `handoff_delay` that is set and not a whole number from 0 to 3 (it reads as the default), else null. `check` prints it. */
 export function handoffDelayProblem(config: { handoff_delay?: unknown } | undefined | null): string | null {
   const v = config?.handoff_delay;

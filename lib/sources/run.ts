@@ -27,6 +27,8 @@ export interface Prepared {
   isDelta(unit: SourceUnit, run: SourceRun | null): boolean;
   /** lines to print first: targets this source was not allowed to read (not trusted), each with the command that trusts it; each counts as a refusal */
   refusals?: readonly string[];
+  /** a line to print first: the scope this source reads */
+  note?: string;
   /** called after a unit loaded without throwing: the caller stores the next watermark */
   after?(unit: SourceUnit, run: SourceRun): void;
 }
@@ -100,6 +102,7 @@ export async function runIngest(input: IngestInput): Promise<IngestResult> {
     const prepared = await step.prepare();
     if ('skipped' in prepared) { result.skipped.push({ source: step.id, reason: prepared.skipped, kind: prepared.kind, lines: prepared.lines ?? [] }); continue; }
     for (const line of prepared.refusals ?? []) result.refusals.push({ source: step.id, line });
+    if (prepared.note !== undefined) say(prepared.note);
     const started = now().toISOString();
     let units: SourceUnit[];
     try { units = await prepared.source.plan(sctx); } catch (e) {

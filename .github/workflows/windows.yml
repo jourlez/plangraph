@@ -36,7 +36,7 @@ jobs:
         run: npm ci --ignore-scripts --no-fund
       - name: portable test group, one shard (the portable group minus the POSIX-only files listed in scripts/ci-tests.ts)
         run: |
-          files=$(node scripts/ci-tests.ts windows --shard ${{ matrix.shard }}/10)
+          files=$(node scripts/ci-tests.ts windows --shard ${{ matrix.shard }}/10 --overhead 50)
           test -n "$files"
           # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
           # --test-timeout: a test that hangs (a child process waiting for input) fails and is named in the log, instead of the job being cancelled at its time limit with no output

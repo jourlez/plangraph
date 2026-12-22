@@ -42,9 +42,12 @@ import { commands as commitKey } from './commit-key.ts';
 import { commands as takeover } from './takeover.ts';
 import { commands as uninstall } from './uninstall.ts';
 import { commands as scheduleTracker } from './schedule-tracker.ts';
+import { commands as trackerAdopt } from './tracker-adopt.ts';
+import { commands as ingestInfra } from './ingest-infra.ts';
+import { commands as checkAudit } from './check-audit.ts';
 import { commands as trackerWrite } from './tracker-write.ts';
 import { commands as historyDerive } from './history-derive.ts';
 import { commands as velocity } from './velocity.ts';
 
-const GROUPS = Object.freeze({ velocity, queries, plan, audit, openItems, analysis, integrations, report, explain, repo, graph, importObs, sync, fmt, resolve, compact, docs, docsBuild, ingest, verdictIo, syncFetch, trust, connect, identity, identityMap, flow, flowClaim, flowProgress, flowDone, flowLink, map, context, refresh, hookPrompt, consent, githooksInstall, commitKey, takeover, uninstall, scheduleTracker, trackerWrite, historyDerive });
+const GROUPS = Object.freeze({ velocity, queries, plan, audit, openItems, analysis, integrations, report, explain, repo, graph, importObs, sync, fmt, resolve, compact, docs, docsBuild, ingest, verdictIo, syncFetch, trust, connect, identity, identityMap, flow, flowClaim, flowProgress, flowDone, flowLink, map, context, refresh, hookPrompt, consent, githooksInstall, commitKey, takeover, uninstall, scheduleTracker, trackerAdopt, ingestInfra, checkAudit, trackerWrite, historyDerive });
 export const IMPL: CommandMap = Object.freeze(Object.assign(Object.create(null), ...Object.values(GROUPS)));

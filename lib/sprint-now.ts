@@ -1,11 +1,11 @@
 // lib/sprint-now.ts: which sprints are over, which one is current, and the dates of each. Pure: rows in, answers out; today is passed in.
 import { closedSprintRow } from './graph/blockers.ts';
 import { frozenTest } from './frozen.ts';
-import { sprintNumber } from './graph/sprint.ts';
+import { sprintNumber, sprintBoard } from './graph/sprint.ts';
 import type { Model } from './model.ts';
 
 export type SprintState = 'closed' | 'active' | 'future';
-export interface SprintRow { n: number; state?: unknown; start?: unknown; end?: unknown; name?: unknown }
+export interface SprintRow { n: number; state?: unknown; start?: unknown; end?: unknown; name?: unknown; boards?: unknown }
 const SPRINT_LENGTH_DEFAULT = 14;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const stateOf = (x: unknown): SprintState | null => { const s = String(x ?? '').trim().toLowerCase(); return s === 'closed' || s === 'active' || s === 'future' ? s : null; };
@@ -42,25 +42,35 @@ export function sprintDates(rows: readonly SprintRow[], n: number, len: number):
 }
 
 const RANK: Record<SprintState, number> = { future: 1, closed: 2, active: 3 };
-export function trackerSprintStates(fieldsOf: Iterable<Record<string, unknown>>, numberOf: (f: Record<string, unknown>) => number | null = (f) => sprintNumber(typeof f.sprint_name === 'string' ? f.sprint_name : '')): Map<number, { state: SprintState; id: string | null }> {
-  const out = new Map<number, { state: SprintState; id: string | null }>();
+export function trackerSprintStates(fieldsOf: Iterable<Record<string, unknown>>, numberOf: (f: Record<string, unknown>) => number | null = (f) => sprintNumber(typeof f.sprint_name === 'string' ? f.sprint_name : '')): Map<number, { state: SprintState; id: string | null; boards?: Record<string, number> }> {
+  const out = new Map<number, { state: SprintState; id: string | null; boards?: Record<string, number> }>();
+  const clash = new Map<number, Set<string>>(), boards = new Map<number, Record<string, number>>(); // plan sprint -> the number each board gives it (ST 78 and SE 10 are plan sprint 10)
   for (const f of fieldsOf) {
     const n = numberOf(f), state = stateOf(f.sprint_state);
     if (n === null || state === null) continue;
+    const nm = typeof f.sprint_name === 'string' ? f.sprint_name : '', bd = sprintBoard(nm), own = sprintNumber(nm);
+    if (bd !== '' && own !== null) {
+      const cur = boards.get(n) ?? {}, bad = clash.get(n) ?? new Set<string>(); clash.set(n, bad);
+      if (!bad.has(bd)) { if (cur[bd] === undefined) boards.set(n, { ...cur, [bd]: own }); else if (cur[bd] !== own) { bad.add(bd); const { [bd]: _gone, ...rest } = cur; boards.set(n, rest); } } // one label, two numbers: not a board
+    }
     const id = String(f.sprint ?? '').split(',').pop()?.trim() ?? '', cand = { state, id: /^\d{1,12}$/.test(id) ? id : null };
     const old = out.get(n), a = cand.id === null ? -1 : Number(cand.id), b = old === undefined ? -2 : old.id === null ? -1 : Number(old.id);
     if (old === undefined || a > b || (a === b && RANK[cand.state] > RANK[old.state])) out.set(n, cand);
   }
-  return new Map([...out].sort((x, y) => x[0] - y[0]));
+  // only a board whose number differs from the plan sprint's is worth a row entry: a name that already ends in the plan number resolves without one
+  const differing = (k: number): Record<string, number> => Object.fromEntries(Object.entries(boards.get(k) ?? {}).filter(([, own]) => own !== k));
+  return new Map([...out].sort((x, y) => x[0] - y[0]).map(([k, v]) => [k, Object.keys(differing(k)).length ? { ...v, boards: differing(k) } : v]));
 }
 
-export function mergeSprintRows(existing: readonly SprintRow[], seen: ReadonlyMap<number, { state: SprintState }>): { rows: SprintRow[]; added: number; changed: number } {
+export function mergeSprintRows(existing: readonly SprintRow[], seen: ReadonlyMap<number, { state: SprintState; boards?: Record<string, number> }>): { rows: SprintRow[]; added: number; changed: number } {
   const by = new Map(existing.filter((r) => whole(r.n)).map((r) => [r.n, r])), rows: SprintRow[] = [];
   let added = 0, changed = 0;
   for (const [n, s] of seen) {
     const old = by.get(n);
-    if (!old) { rows.push({ n, state: s.state }); added++; }
-    else if (stateOf(old.state) !== s.state) { rows.push({ ...old, state: s.state }); changed++; }
+    const oldBoards = old && old.boards !== null && typeof old.boards === 'object' && !Array.isArray(old.boards) ? (old.boards as Record<string, number>) : {};
+    const merged = { ...oldBoards, ...(s.boards ?? {}) }, boardsChanged = JSON.stringify(merged) !== JSON.stringify(oldBoards) && Object.keys(merged).length > 0;
+    if (!old) { rows.push({ n, state: s.state, ...(boardsChanged ? { boards: merged } : {}) }); added++; }
+    else if (stateOf(old.state) !== s.state || boardsChanged) { rows.push({ ...old, state: s.state, ...(boardsChanged ? { boards: merged } : {}) }); changed++; }
   }
   return { rows, added, changed };
 }

@@ -79,3 +79,33 @@ test('mutate.ts: --list prints one line per mutant and runs nothing; a bad --job
   assert.equal(b.status, 2);
   assert.match(b.stderr, /--jobs/);
 });
+
+// ---- selecting mutants: --files and --shard ----
+import { parseSelect, selectMutants } from '../scripts/mutate-pool.ts';
+
+const M = (file: string, n: number, tests: string[]): [string, string, string, string[]] => [file, `from${n}`, `to${n}`, tests];
+const MUTANTS = [M('lib/a.ts', 1, ['test/a.test.ts']), M('lib/a.ts', 2, ['test/a.test.ts']), M('lib/b.ts', 3, ['test/big.test.ts']), M('lib/c.ts', 4, ['test/c.test.ts']), M('lib/d.ts', 5, ['test/c.test.ts', 'test/a.test.ts']), M('lib/e.ts', 6, ['test/new.test.ts'])];
+const TIMES = { 'test/a.test.ts': 2, 'test/big.test.ts': 100, 'test/c.test.ts': 5 };
+
+test('selectMutants: --files keeps the mutants of those files, in order', () => {
+  assert.deepEqual(selectMutants(MUTANTS, { files: ['lib/a.ts', 'lib/d.ts'] }).map((m) => m[1]), ['from1', 'from2', 'from5']);
+  assert.deepEqual(selectMutants(MUTANTS, { files: ['lib/none.ts'] }), []);
+  assert.equal(selectMutants(MUTANTS, {}).length, MUTANTS.length);
+});
+
+test('selectMutants: the shards are disjoint, together exactly the mutants of the full run, and balanced by test time', () => {
+  for (const total of [2, 3, 4]) {
+    const slices = Array.from({ length: total }, (_, i) => selectMutants(MUTANTS, { shard: { index: i + 1, total }, timings: TIMES }));
+    const all = slices.flat().map((m) => m[1]).sort();
+    assert.deepEqual(all, MUTANTS.map((m) => m[1]).sort(), `${total} shards cover each mutant once`);
+    assert.deepEqual(slices.map((s) => s.map((m) => m[1])), slices.map((_, i) => selectMutants(MUTANTS, { shard: { index: i + 1, total }, timings: TIMES }).map((m) => m[1])), 'deterministic');
+  }
+  const heavy = selectMutants(MUTANTS, { shard: { index: 1, total: 2 }, timings: TIMES }).map((m) => m[1]);
+  assert.deepEqual(heavy, ['from3'], 'the 100 s mutant sits alone against all the others (about 17 s)');
+});
+
+test('parseSelect: --files and --shard values are checked', () => {
+  assert.deepEqual(parseSelect(['--files', 'lib/a.ts, lib/b.ts', '--shard', '2/3']), { files: ['lib/a.ts', 'lib/b.ts'], shard: { index: 2, total: 3 } });
+  assert.deepEqual(parseSelect([]), { files: null, shard: null });
+  for (const bad of [['--files'], ['--files', '--shard'], ['--shard', '0/2'], ['--shard', '3/2'], ['--shard', 'x'], ['--shard']]) assert.throws(() => parseSelect(bad), /--files|--shard/);
+});
