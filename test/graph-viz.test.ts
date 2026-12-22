@@ -13,6 +13,7 @@ import { buildModel } from '../lib/model.ts';
 import { readySet } from '../lib/ready.ts';
 import { buildVizModel } from '../lib/graph/viz-model.ts';
 import type { VizModel } from '../lib/graph/viz-model.ts';
+import { forceLayout } from '../lib/graph/viz-force.ts';
 import { countCrossings, layoutBoard } from '../lib/graph/viz-layout.ts';
 import type { Unit } from '../lib/graph/viz-layout.ts';
 import { embedJson, layoutSource, renderVizHtml } from '../lib/graph/viz-html.ts';
@@ -79,6 +80,26 @@ test('layout: an empty plan and a link to nowhere are harmless', () => {
   assert.equal(B.pos.length, 1);
 });
 
+test('force layout: deterministic, finite, linked tasks end up closer than unlinked ones, lone tasks sit in a grid apart', () => {
+  const n = 120, edges: Array<[number, number]> = [];
+  for (let i = 0; i < 100; i++) edges.push([i, (i * 7 + 1) % 100]); // one tangled cluster of 100; 20 tasks have no link
+  const group = Array.from({ length: n }, (_, i) => i % 5);
+  const a = forceLayout(n, edges, group, 120), b = forceLayout(n, edges, group, 120);
+  assert.deepEqual(a, b);
+  assert.ok([...a.x, ...a.y].every(Number.isFinite));
+  const dist = (i: number, j: number) => Math.hypot((a.x[i] as number) - (a.x[j] as number), (a.y[i] as number) - (a.y[j] as number));
+  const linked = edges.filter(([p, q]) => p !== q).reduce((s, [p, q]) => s + dist(p, q), 0) / edges.length;
+  let far = 0, cnt = 0; for (let i = 0; i < 100; i++) for (let j = i + 1; j < 100; j += 7) { far += dist(i, j); cnt++; }
+  assert.ok(linked < far / cnt, `linked ${linked.toFixed(0)} against ${(far / cnt).toFixed(0)} for any pair`);
+  assert.ok(a.iso !== null);
+  const [, iy] = a.iso as number[];
+  for (let i = 100; i < n; i++) assert.ok((a.y[i] as number) > (iy as number), 'a lone task is under the cluster');
+  assert.equal(new Set(Array.from({ length: 20 }, (_, k) => `${a.x[100 + k]}|${a.y[100 + k]}`)).size, 20, 'no two lone tasks on one spot');
+  const all = forceLayout(3, [[0, 1], [1, 2], [2, 2], [0, 9]], [-1, -1, -1], 20);
+  assert.equal(all.iso, null);
+  assert.deepEqual(forceLayout(0, [], [], 10), { x: [], y: [], iso: null });
+});
+
 const html = (m: VizModel = viz()) => renderVizHtml(m);
 const part = (h: string, tag: string) => (new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(h) as RegExpExecArray)[1] as string;
 
@@ -119,6 +140,8 @@ test('performance: a 2,000 task plan with 6,000 links is built, laid out and ren
   const units: Unit[] = v.tasks.map((t) => unit(((t.s ?? 1) - 1), Math.max(0, t.o), t.e + 1));
   const B = layoutBoard(units, v.links.map(([a, b]) => [b, a] as [number, number]), 14, 4, 5, 30, 20);
   const ms = Date.now() - t0;
+  const f0 = Date.now(); forceLayout(2000, v.links, v.tasks.map((t) => t.e), 300);
+  assert.ok(Date.now() - f0 < 8000, `the force layout of 2,000 tasks took ${Date.now() - f0} ms`);
   assert.ok(ms < 8000, `build, render and layout took ${ms} ms`);
   assert.ok(h.length < 2_000_000, `${h.length} bytes`);
   assert.equal(B.pos.length, 2000);

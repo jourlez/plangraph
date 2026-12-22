@@ -8,7 +8,7 @@ var NS = 'http://www.w3.org/2000/svg', SLOT = 30, PER = 5;
 var T = D.tasks, N = T.length, need = [], by = [];
 for (var i = 0; i < N; i++) { need.push([]); by.push([]); }
 D.links.forEach(function (l) { need[l[0]].push(l[1]); by[l[1]].push(l[0]); });
-var S = { view: 'net', esel: -2, q: '', epic: -2, person: -2, sprint: -2, on: [1, 1, 1, 1, 1], sel: -1, focus: 0, collapseAll: false, collapsed: {}, hand: false, t: { k: 1, x: 0, y: 0 } };
+var S = { view: 'graph', gt: null, esel: -2, q: '', epic: -2, person: -2, sprint: -2, on: [1, 1, 1, 1, 1], sel: -1, focus: 0, collapseAll: false, collapsed: {}, hand: false, t: { k: 1, x: 0, y: 0 } };
 var $ = function (id) { return document.getElementById(id); };
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
 function fmt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
@@ -79,6 +79,98 @@ var tip = $('tip');
 function showTip(e, html) { tip.innerHTML = html; tip.hidden = false; var w = tip.offsetWidth, x = Math.min(e.clientX + 14, window.innerWidth - w - 8); tip.style.left = x + 'px'; tip.style.top = (e.clientY + 16) + 'px'; }
 function hideTip() { tip.hidden = true; }
 function taskTip(i) { var t = T[i]; return '<b>' + esc(lab(t.k)) + '</b> ' + esc(t.t) + '<br>' + ST[t.st][2] + ' ' + ST[t.st][1] + ' \u00B7 ' + esc(pname(t.o)) + ' \u00B7 ' + esc(sname(t.s)) + ' \u00B7 ' + t.p + ' pts'; }
+
+
+/* ---- graph: every task a node, every dependency a line; linked tasks pull together, epics cluster ---- */
+var FG = null;
+function graphLayout() {
+  if (FG) return FG;
+  var deg = []; for (var i = 0; i < N; i++) deg.push(0);
+  D.links.forEach(function (l) { deg[l[0]]++; deg[l[1]]++; });
+  var r = forceLayout(N, D.links, T.map(function (t) { return t.e; }), 300), x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (var j = 0; j < N; j++) { x0 = Math.min(x0, r.x[j]); x1 = Math.max(x1, r.x[j]); y0 = Math.min(y0, r.y[j]); y1 = Math.max(y1, r.y[j]); }
+  FG = { x: r.x, y: r.y, deg: deg, iso: r.iso, box: [x0 - 30, y0 - 30, x1 + 30, y1 + 30] };
+  return FG;
+}
+function css(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function nodeR(L, i) { return Math.min(36, 3.5 + 2.9 * Math.sqrt(L.deg[i])); }
+function renderGraph(stage) {
+  stage.textContent = '';
+  var vis = visibleSet(), on = []; for (var a = 0; a < N; a++) on.push(false);
+  vis.forEach(function (i) { on[i] = true; });
+  if (!vis.length) { stage.appendChild(el('div', 'empty', 'No tasks match the filters.')); return; }
+  var L = graphLayout(), cv = document.createElement('canvas'), dpr = window.devicePixelRatio || 1;
+  cv.className = 'gcv'; cv.tabIndex = 0; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Dependency graph: every task is a node and every dependency a line. The Table view lists the same tasks.');
+  stage.appendChild(cv);
+  var W = stage.clientWidth, H = stage.clientHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  var ctx = cv.getContext('2d');
+  function gfit() { var bw = L.box[2] - L.box[0], bh = L.box[3] - L.box[1], k = Math.min(W / bw, H / bh) * 0.96; S.gt = { k: k, x: (W - bw * k) / 2 - L.box[0] * k, y: (H - bh * k) / 2 - L.box[1] * k }; }
+  if (!S.gt) gfit();
+  gfitFn = function () { gfit(); draw(); };
+  gzoomFn = function (f, cx, cy) { var k = Math.max(0.05, Math.min(12, S.gt.k * f)), r = k / S.gt.k; S.gt = { k: k, x: cx - (cx - S.gt.x) * r, y: cy - (cy - S.gt.y) * r }; draw(); };
+  var col = { done: css('--done'), prog: css('--prog'), block: css('--block'), wait: css('--wait'), ink: css('--ink'), ink2: css('--ink2'), surf: css('--surface'), sel: css('--sel'), okt: css('--ok-text') };
+  var nb = {}; if (S.sel >= 0) { nb[S.sel] = 1; need[S.sel].concat(by[S.sel]).forEach(function (v) { nb[v] = 1; }); }
+  var hubs = {}; vis.slice().sort(function (p, q) { return L.deg[q] - L.deg[p] || p - q; }).slice(0, 12).forEach(function (i) { hubs[i] = 1; });
+  var raf = 0;
+  function draw() { if (!raf) raf = requestAnimationFrame(paint); }
+  function paint() {
+    raf = 0; var k = S.gt.k;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    ctx.translate(S.gt.x, S.gt.y); ctx.scale(k, k);
+    var hasSel = S.sel >= 0;
+    if (L.iso) { ctx.globalAlpha = 1; ctx.fillStyle = col.ink2; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.font = (12 / k) + 'px system-ui,sans-serif'; ctx.fillText('Not linked to any other task', L.iso[0], L.iso[1] - 2 / k); ctx.textAlign = 'center'; }
+    ctx.lineWidth = 0.8 / k; ctx.strokeStyle = col.ink2; ctx.globalAlpha = hasSel ? 0.05 : Math.min(0.42, 0.2 + k * 0.1);
+    ctx.beginPath();
+    D.links.forEach(function (l) { if (on[l[0]] && on[l[1]]) { ctx.moveTo(L.x[l[0]], L.y[l[0]]); ctx.lineTo(L.x[l[1]], L.y[l[1]]); } });
+    ctx.stroke();
+    if (hasSel) {
+      ctx.globalAlpha = 0.9; ctx.strokeStyle = col.ink; ctx.lineWidth = 1.6 / k; ctx.setLineDash([]); ctx.beginPath();
+      need[S.sel].forEach(function (p) { if (on[p]) { ctx.moveTo(L.x[S.sel], L.y[S.sel]); ctx.lineTo(L.x[p], L.y[p]); } }); ctx.stroke();
+      ctx.setLineDash([6 / k, 5 / k]); ctx.beginPath();
+      by[S.sel].forEach(function (c) { if (on[c]) { ctx.moveTo(L.x[S.sel], L.y[S.sel]); ctx.lineTo(L.x[c], L.y[c]); } }); ctx.stroke(); ctx.setLineDash([]);
+    }
+    var order = vis.slice().sort(function (p, q) { return L.deg[p] - L.deg[q] || p - q; });
+    order.forEach(function (i) {
+      var t = T[i], r = nodeR(L, i), x = L.x[i], y = L.y[i], dim = hasSel && !nb[i];
+      ctx.globalAlpha = dim ? 0.13 : 1; ctx.lineWidth = (t.st === 2 ? 2 : 1.4) / k;
+      var c = t.st === 0 ? col.done : t.st === 1 ? col.prog : t.st === 2 ? col.ink : t.st === 3 ? col.block : col.wait;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832);
+      ctx.fillStyle = t.st === 1 || t.st === 3 ? c : col.surf; ctx.fill();
+      if (t.st === 0 || t.st === 4) { ctx.globalAlpha = (dim ? 0.13 : 1) * (t.st === 0 ? 0.28 : 0.4); ctx.fillStyle = c; ctx.fill(); ctx.globalAlpha = dim ? 0.13 : 1; }
+      ctx.strokeStyle = i === S.sel ? col.sel : c; if (i === S.sel) ctx.lineWidth = 3.5 / k; ctx.stroke();
+      if (r * k >= 6.5) { ctx.fillStyle = t.st === 1 || t.st === 3 ? '#fff' : t.st === 0 ? col.okt : t.st === 2 ? col.ink : col.ink2; ctx.font = 'bold ' + (r * 1.05) + 'px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(ST[t.st][2], x, y + 0.5 / k); }
+    });
+    ctx.globalAlpha = 1; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.font = (11 / k) + 'px system-ui,sans-serif';
+    var boxes = [];
+    order.slice().reverse().forEach(function (i) {
+      var r = nodeR(L, i); if (!(r * k >= 13 || hubs[i] || (hasSel && nb[i] && k > 0.5 && (i === S.sel || vis.length < 400)))) return;
+      if (hasSel && !nb[i]) return;
+      var text = lab(T[i].k); text = text.length > 24 ? text.slice(0, 23) + '\u2026' : text;
+      var bw = ctx.measureText(text).width, bx = L.x[i] - bw / 2, by0 = L.y[i] + r, hit = false;
+      boxes.forEach(function (b) { if (bx < b[2] && bx + bw > b[0] && by0 < b[3] && by0 + 14 / k > b[1]) hit = true; });
+      if (hit && i !== S.sel) return;
+      boxes.push([bx, by0, bx + bw, by0 + 14 / k]);
+      ctx.lineWidth = 3 / k; ctx.strokeStyle = col.surf; ctx.strokeText(text, L.x[i], L.y[i] + r + 2 / k); ctx.fillStyle = col.ink; ctx.fillText(text, L.x[i], L.y[i] + r + 2 / k);
+    });
+  }
+  function pick(e) {
+    var rc = cv.getBoundingClientRect(), wx = (e.clientX - rc.left - S.gt.x) / S.gt.k, wy = (e.clientY - rc.top - S.gt.y) / S.gt.k, best = -1, bd = Infinity;
+    for (var q = 0; q < vis.length; q++) { var i = vis[q], dx = L.x[i] - wx, dy = L.y[i] - wy, d = Math.sqrt(dx * dx + dy * dy), r = nodeR(L, i) + 3 / S.gt.k; if (d <= r && d / r < bd) { bd = d / r; best = i; } }
+    return best;
+  }
+  var drag = null;
+  cv.addEventListener('wheel', function (e) { e.preventDefault(); var rc = cv.getBoundingClientRect(); gzoomFn(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - rc.left, e.clientY - rc.top); }, { passive: false });
+  cv.addEventListener('pointerdown', function (e) { drag = { x: e.clientX, y: e.clientY, t: S.gt, moved: false }; cv.setPointerCapture(e.pointerId); cv.classList.add('drag'); });
+  cv.addEventListener('pointermove', function (e) {
+    if (drag) { var dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true; S.gt = { k: drag.t.k, x: drag.t.x + dx, y: drag.t.y + dy }; draw(); hideTip(); return; }
+    var h = pick(e); if (h >= 0) showTip(e, taskTip(h)); else hideTip();
+  });
+  cv.addEventListener('pointerup', function (e) { var moved = drag && drag.moved; drag = null; cv.classList.remove('drag'); if (!moved) { var h = pick(e); select(h); } });
+  cv.addEventListener('pointerleave', hideTip);
+  cv.addEventListener('keydown', function (e) { if (e.key === 'Escape') select(-1); });
+  draw();
+}
+var gfitFn = null, gzoomFn = null;
 
 /* ---- the board: tasks in sprint columns and person lanes ---- */
 function renderNet(stage) {
@@ -306,7 +398,7 @@ function renderSide() {
     var kv = el('div', 'kv');
     ST.forEach(function (s, i) { kv.appendChild(el('span', '', s[2] + ' ' + s[1])); kv.appendChild(el('span', '', fmt(c[i]) + ' tasks \u00B7 ' + fmt(pts[i]) + ' pts')); });
     a.appendChild(kv);
-    a.appendChild(el('p', 't2', 'Click a task to see its owner, points, sprint, what it needs and what needs it. Drag to pan, wheel to zoom.'));
+    a.appendChild(el('p', 't2', 'Click a task to see its owner, points, sprint, what it needs and what needs it. Drag to pan, wheel to zoom. In the Graph, big nodes are the tasks with the most links.'));
     return;
   }
   var t = T[S.sel];
@@ -339,7 +431,7 @@ function render() {
   var stage = $('stage'); svg = null; vp = null;
   document.querySelectorAll('nav button').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-v') === S.view ? 'true' : 'false'); });
   $('note').textContent = S.view === 'load' ? 'The load board always counts the whole plan; filters do not apply.' : '';
-  if (S.view === 'net') renderNet(stage); else if (S.view === 'load') renderLoad(stage); else if (S.view === 'epics') renderEpics(stage); else renderTable(stage);
+  if (S.view === 'graph') renderGraph(stage); else if (S.view === 'net') renderNet(stage); else if (S.view === 'load') renderLoad(stage); else if (S.view === 'epics') renderEpics(stage); else renderTable(stage);
   $('zoom').hidden = !(S.view !== 'table');
   renderSide(); counts();
 }
@@ -359,11 +451,11 @@ function init() {
   $('co').addEventListener('click', function (e) { S.collapseAll = !S.collapseAll; S.collapsed = {}; e.target.setAttribute('aria-pressed', S.collapseAll ? 'true' : 'false'); render(); });
   $('ha').addEventListener('click', function (e) { S.hand = !S.hand; e.target.setAttribute('aria-pressed', S.hand ? 'true' : 'false'); render(); });
   $('reset').addEventListener('click', function () { location.reload(); });
-  document.querySelector('nav').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { S.view = b.getAttribute('data-v'); render(); } });
-  $('zin').addEventListener('click', function () { var r = svg.getBoundingClientRect(); zoomAt(1.3, r.width / 2, r.height / 2); });
-  $('zout').addEventListener('click', function () { var r = svg.getBoundingClientRect(); zoomAt(1 / 1.3, r.width / 2, r.height / 2); });
-  $('zfit').addEventListener('click', fit);
-  $('theme').addEventListener('click', function () { var d = document.documentElement, dark = d.getAttribute('data-theme') === 'dark' || (!d.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches); d.setAttribute('data-theme', dark ? 'light' : 'dark'); });
+  document.querySelector('nav').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { S.view = b.getAttribute('data-v'); S.gt = null; render(); } });
+  $('zin').addEventListener('click', function () { if (S.view === 'graph') { gzoomFn(1.3, $('stage').clientWidth / 2, $('stage').clientHeight / 2); return; } var r = svg.getBoundingClientRect(); zoomAt(1.3, r.width / 2, r.height / 2); });
+  $('zout').addEventListener('click', function () { if (S.view === 'graph') { gzoomFn(1 / 1.3, $('stage').clientWidth / 2, $('stage').clientHeight / 2); return; } var r = svg.getBoundingClientRect(); zoomAt(1 / 1.3, r.width / 2, r.height / 2); });
+  $('zfit').addEventListener('click', function () { if (S.view === 'graph') { if (gfitFn) gfitFn(); } else fit(); });
+  $('theme').addEventListener('click', function () { var d = document.documentElement, dark = d.getAttribute('data-theme') === 'dark' || (!d.getAttribute('data-theme') && matchMedia('(prefers-color-scheme: dark)').matches); d.setAttribute('data-theme', dark ? 'light' : 'dark'); if (S.view === 'graph') render(); });
   $('side').addEventListener('click', function (e) {
     var go = e.target.closest('[data-go]'); if (go) { select(+go.getAttribute('data-go')); return; }
     var eg = e.target.closest('[data-ego]'); if (eg) { S.esel = +eg.getAttribute('data-ego'); render(); return; }
@@ -374,9 +466,9 @@ function init() {
     else if (id === 'collapse') { var e1 = T[S.sel].e; if (S.collapsed[e1]) delete S.collapsed[e1]; else S.collapsed[e1] = 1; render(); }
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.sel >= 0 && e.target.tagName !== 'INPUT') select(-1); });
-  window.addEventListener('resize', function () { if (svg && S.view !== 'table') fit(); });
+  window.addEventListener('resize', function () { if (S.view === 'graph') { S.gt = null; render(); } else if (svg && S.view !== 'table') fit(); });
   var h = location.hash.replace('#', '').split(',');
-  h.forEach(function (w) { if (w === 'net' || w === 'load' || w === 'epics' || w === 'table') S.view = w; else if (w === 'collapse') { S.collapseAll = true; $('co').setAttribute('aria-pressed', 'true'); } else if (w === 'dark' || w === 'light') document.documentElement.setAttribute('data-theme', w); else if (/^task=/.test(w)) { var k = w.slice(5); for (var i = 0; i < N; i++) if (T[i].k === k) S.sel = i; } });
+  h.forEach(function (w) { if (w === 'graph' || w === 'net' || w === 'load' || w === 'epics' || w === 'table') S.view = w; else if (w === 'collapse') { S.collapseAll = true; $('co').setAttribute('aria-pressed', 'true'); } else if (w === 'dark' || w === 'light') document.documentElement.setAttribute('data-theme', w); else if (/^task=/.test(w)) { var k = w.slice(5); for (var i = 0; i < N; i++) if (T[i].k === k) S.sel = i; } });
   render();
 }
 init();

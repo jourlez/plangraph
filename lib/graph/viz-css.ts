@@ -33,6 +33,8 @@ input[type=search]{width:190px}
 .stage{flex:1;position:relative;background:var(--surface);border:1px solid var(--ring);border-radius:10px;overflow:hidden;min-width:0}
 .stage svg{width:100%;height:100%;display:block;cursor:grab;touch-action:none}
 .stage svg.drag{cursor:grabbing}
+.gcv{width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+.gcv.drag{cursor:grabbing}
 .scroll{overflow:auto;height:100%}
 .zoom{position:absolute;right:12px;bottom:12px;display:flex;gap:4px}
 .zoom[hidden]{display:none}

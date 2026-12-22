@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { VIZ_CSS } from './viz-css.ts';
 import { VIZ_JS } from './viz-js.ts';
+import { forceLayout } from './viz-force.ts';
 import { countCrossings, layoutBoard } from './viz-layout.ts';
 import type { VizModel } from './viz-model.ts';
 
@@ -12,14 +13,14 @@ export const embedJson = (v: unknown): string => JSON.stringify(v).replace(/[<>&
 const sha = (s: string): string => `'sha256-${createHash('sha256').update(s).digest('base64')}'`;
 
 /** The layout functions as page source: the very functions the tests run, with the type annotations already gone. */
-export const layoutSource = (): string => `${countCrossings.toString()}\n${layoutBoard.toString()}\n`;
+export const layoutSource = (): string => `${countCrossings.toString()}\n${layoutBoard.toString()}\n${forceLayout.toString()}\n`;
 
 const ICONS = ['\u2713', '\u25D0', '\u25B8', '\u2715', '\u00B7'], NAMES = ['Done', 'In progress', 'Ready', 'Blocked', 'Waiting'];
 
 export function renderVizHtml(m: VizModel): string {
   const script = `\n${layoutSource()}${VIZ_JS}`, css = VIZ_CSS;
   const csp = `default-src 'none'; script-src ${sha(script)}; style-src ${sha(css)}; base-uri 'none'; form-action 'none'`;
-  const legend = ICONS.map((ic, i) => `<span><b>${ic}</b> ${NAMES[i]}</span>`).join('') + '<span>Size: points</span><span>Solid line: needs. Dashed line: needed by.</span>';
+  const legend = ICONS.map((ic, i) => `<span><b>${ic}</b> ${NAMES[i]}</span>`).join('') + '<span>Board: size is points. Graph: size is connections.</span><span>Solid line: needs. Dashed line: needed by.</span>';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -32,7 +33,7 @@ export function renderVizHtml(m: VizModel): string {
 </head>
 <body>
 <header><h1>Plan map</h1><span class="sum" id="sum" aria-live="polite"></span><button type="button" id="theme">Light / dark</button></header>
-<nav aria-label="Views"><button type="button" data-v="net" aria-selected="true">Task network</button><button type="button" data-v="load" aria-selected="false">Load by person and sprint</button><button type="button" data-v="epics" aria-selected="false">Epics</button><button type="button" data-v="table" aria-selected="false">Table</button></nav>
+<nav aria-label="Views"><button type="button" data-v="graph" aria-selected="true">Graph</button><button type="button" data-v="net" aria-selected="false">Sprint board</button><button type="button" data-v="load" aria-selected="false">Load by person and sprint</button><button type="button" data-v="epics" aria-selected="false">Epics</button><button type="button" data-v="table" aria-selected="false">Table</button></nav>
 <div class="bar" role="search"><input type="search" id="q" placeholder="Search key or title" aria-label="Search key or title"><label>Epic <select id="fe"></select></label><label>Person <select id="fp"></select></label><label>Sprint <select id="fs"></select></label><span id="chips" class="bar" role="group" aria-label="Status filter"></span><button type="button" id="co" aria-pressed="false">Collapse epics</button><button type="button" id="ha" aria-pressed="false">Show handoffs</button><button type="button" id="reset">Reset</button></div>
 <div class="legend">${legend}</div>
 <div class="note" id="note"></div>
