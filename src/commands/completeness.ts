@@ -8,11 +8,12 @@ import type { Ctx } from '../context.ts';
 
 export interface Layer { name: string; count: number; fill: string }
 
-const stored = (ctx: Ctx, kind: Kind): number => { try { return openStore(ctx).readKind(kind, { defaults: false }).length; } catch { return 0; } };
-const history = (ctx: Ctx, kind: string): number => { try { return readHistory(ctx.dir, kind).length; } catch { return 0; } };
+const safe = (count: () => number): number => { try { return count(); } catch { return 0; } }; // an unreadable layer counts as empty, and the table says how to fill it
+const stored = (ctx: Ctx, kind: Kind): number => safe(() => openStore(ctx).readKind(kind, { defaults: false }).length);
+const history = (ctx: Ctx, kind: string): number => safe(() => readHistory(ctx.dir, kind).length);
 
 export function completeness(ctx: Ctx): Layer[] {
-  let modules = 0; try { modules = readModules(ctx.dir).length; } catch { /* unreadable: counted as none */ }
+  const modules = safe(() => readModules(ctx.dir).length);
   return [
     { name: 'plan tasks', count: stored(ctx, 'ticket'), fill: 'plangraph ingest adopt --all-open --write (from the tracker) or plangraph ingest plan DIR' },
     { name: 'blocker links', count: stored(ctx, 'edge'), fill: 'plangraph ingest adopt --all-open --write, or Consumes lines in the plan documents' },

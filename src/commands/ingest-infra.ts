@@ -17,7 +17,7 @@ import { isRepoDir } from './repo.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
 
-const MAX_FILES = 5000, FILE_BYTES = 1 << 20, SHOWN = 40;
+const MAX_FILES = 5000, FILE_BYTES = 1 << 20, SHOWN = 20;
 
 async function infra(ctx: Ctx, args: Args<{ 'dry-run'?: boolean; exclude?: string[] }>): Promise<number> {
   needBrain(ctx);
