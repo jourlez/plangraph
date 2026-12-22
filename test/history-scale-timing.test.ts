@@ -21,7 +21,9 @@ import { chunks, ACCEPTANCE, SEEN } from './helpers/history-gen.ts';
 
 const SLOW = process.env.CI_SLOW === '1';
 const skip = SLOW ? false : 'set CI_SLOW=1 to run the timing assertions';
-const BOUND = { write: 90_000, build: 30_000, incremental: 5_000, noop: 2_000, open: 1_000, peakRssMb: 800 }; // milliseconds, and megabytes for the build's peak RSS
+// write on macOS: the dataset is over 11,000 shard files and each is fsynced (durability is part of the write contract); macOS forces the drive cache on every fsync, so the
+// same write takes 360 to 390 s there against under 90 s on Linux (measured 2026-12-22: 77 s of a 90 s profile was fsync). The CI runners are Linux.
+const BOUND = { write: process.platform === 'darwin' ? 600_000 : 90_000, build: 30_000, incremental: 5_000, noop: 2_000, open: 1_000, peakRssMb: 800 }; // milliseconds, and megabytes for the build's peak RSS
 let dir = '', first: Record<string, unknown> | undefined;
 const ms = (t: number): number => performance.now() - t;
 
