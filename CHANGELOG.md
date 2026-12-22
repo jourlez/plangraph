@@ -4,6 +4,11 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.2.1] - 2026-12-22
+
+### Fixed
+- `ingest plan` brought a dropped task back. A task removed with `record drop` has a tombstone and no ticket, but its section stays in the plan document, so reading the document again created the ticket again (without story points, which also made the solver refuse the model). A tombstoned task is now skipped, and a ledger that still names it is no longer an error.
+
 ## [4.2.0] - 2026-12-22
 
 The plan can be seen: one offline page with the dependency network, the load of every person in every sprint, and the epics.

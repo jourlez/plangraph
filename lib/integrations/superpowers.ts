@@ -1133,11 +1133,15 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
   const ex: SpRecords = { tickets: [], edges: [], findings: [], refs: [], schedule: [], links: [], xrefs: [], ...existing };
   const epic = `sp:${plan.slug}`, keyOf = (id: string): string => `${epic}/${id}`;
   const owned = (k: unknown): boolean => k === epic || String(k).startsWith(epic + '/');
+  // a task dropped with `record drop` has a tombstone (a refs row in state dropped) and no ticket: the document may still hold its section, and re-reading the document must not bring it back
+  const tombstoned = new Set(ex.refs.filter((r) => (r as { state?: unknown }).state === 'dropped').map((r) => String(r.key)));
+  const inDocument = new Set(plan.tasks.map((t) => t.id)); // the ledger may still name a dropped task
+  if (tombstoned.size) plan = { ...plan, tasks: plan.tasks.filter((t) => !tombstoned.has(keyOf(t.id))) };
   const ids = new Set(plan.tasks.map((t) => t.id)), order = new Map(plan.tasks.map((t, i) => [t.id, i]));
   const errors: string[] = [];
   if (ledger) {
     if (ledger.plan && !ledgerNamesPlan(ledger.plan, plan.path)) errors.push(`foreign ledger: it names plan ${oneLine(ledger.plan, 80)}, not ${oneLine(plan.path, 80)}`);
-    for (const id of ledger.mentioned) if (!ids.has(id)) errors.push(`ledger names unknown task ${oneLine(id, LIMITS.idChars)}`);
+    for (const id of ledger.mentioned) if (!inDocument.has(id)) errors.push(`ledger names unknown task ${oneLine(id, LIMITS.idChars)}`);
   }
   // renumbering: an old key now carries a different title while another new key carries the old title
   const oldTitle = new Map(ex.tickets.filter((t) => String(t.key).startsWith(epic + '/')).map((t) => [String(t.key).slice(epic.length + 1), t.summary ?? '']));

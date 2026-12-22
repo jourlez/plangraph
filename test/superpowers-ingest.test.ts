@@ -1135,3 +1135,16 @@ test('suggestExtends: two plans listing one file yield a suggestion, none when a
   assert.equal(s[0]?.file, 'lib/shared.ts');
   assert.deepEqual(suggestExtends(b.refs, [{ consumer: 'sp:acme-b/1', producer: 'sp:acme-a/1', kind: 'sp_needs' }]), []);
 });
+
+test('a dropped task stays dropped: reading its plan document again does not bring it back', () => {
+  const first = ingest();
+  const gone = first.tickets.map((x) => String(x.key)).find((k) => k !== EPIC && k.startsWith(`${EPIC}/`)) as string;
+  const existing = asExisting(first);
+  const withTomb = { ...existing, tickets: existing.tickets.filter((x) => x.key !== gone), refs: [...existing.refs, { key: gone, state: 'dropped', dropped_at: '2026-12-22', dropped_reason: 'superseded' } as never] };
+  const again = ingest(PLAN, LEDGER, withTomb);
+  assert.ok(!again.tickets.some((x) => x.key === gone), 'the dropped task has no ticket after a second ingest');
+  assert.equal(again.tickets.length, first.tickets.length - 1, 'every other task is still there');
+  assert.ok(!again.edges.some((e) => e.consumer === gone || e.producer === gone), 'and no link names it');
+  const control = ingest(PLAN, LEDGER, { ...existing, tickets: existing.tickets.filter((x) => x.key !== gone) });
+  assert.ok(control.tickets.some((x) => x.key === gone), 'without the tombstone the same ingest does bring it back (the document still holds it)');
+});
