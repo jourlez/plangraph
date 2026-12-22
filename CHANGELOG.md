@@ -4,6 +4,16 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-22
+
+The plan can be seen: one offline page with the dependency network, the load of every person in every sprint, and the epics.
+
+### Added
+- `plangraph graph --html`: writes the whole plan as one self-contained HTML page on stdout (`plangraph graph --html > plan.html`). Four views: the task network (sprints as columns, people as lanes, a node per task coloured and marked by status and sized by points, the links of the selected task drawn on demand), the load board (points per person per sprint against the cap and the minimum, finished work hatched, over-cap and under-minimum cells flagged), the epic network and a table of the same tasks. Search, filter by epic, person, sprint and status, click a task for its owner, points, sprint, blockers and dependants, focus a neighbourhood, collapse an epic into one node, pan and zoom, light and dark. It needs no network and no library, carries a Content-Security-Policy that names the hash of its one script, treats every ticket text as data, never writes, and gives the same bytes for the same plan. See `docs/VISUALS.md`.
+
+### Fixed
+- A test that starts the Python solver on a slow Windows runner waited 15 seconds and failed; it now waits 60.
+
 ## [4.1.1] - 2026-12-21
 
 Plan documents are read more completely, a split task's dependencies follow its parts, and titles can be rewritten in bulk.

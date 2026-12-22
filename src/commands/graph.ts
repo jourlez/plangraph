@@ -14,7 +14,10 @@ import { nodeUri, parseNodeUri } from '../../lib/graph/uri.ts';
 import { toDot, toMermaid } from '../../lib/graph/export.ts';
 import type { ExportEdge } from '../../lib/graph/export.ts';
 import { PlangraphError } from '../errors.ts';
-import { fenceBlock, nextCommand, nextList, readItems, usage, verbose } from './shared.ts';
+import { fenceBlock, modelFromDb, nextCommand, nextList, readItems, usage, verbose } from './shared.ts';
+import { readySet } from '../../lib/ready.ts';
+import { buildVizModel } from '../../lib/graph/viz-model.ts';
+import { renderVizHtml } from '../../lib/graph/viz-html.ts';
 import { resolveKey } from './resolve-key.ts';
 import { trackedLine, unknownLine } from './context.ts';
 import type { Ctx, Args } from '../context.ts';
@@ -26,10 +29,24 @@ const KNOWN_RELS = [...RELATIONS, ...DERIVED_RELATIONS];
 const typeHelp = `${CORE_NODE_TYPES.join(', ')}, x-<sys>.<kind>`;
 const uriOf = (type: string, id: string): string | null => { try { return nodeUri(type, id); } catch { return null; } }; // an id outside the id rule has no URI
 
-type Values = { rel?: string; depth?: number; reverse?: boolean; type?: string; format?: string; json?: boolean };
+type Values = { rel?: string; depth?: number; reverse?: boolean; type?: string; format?: string; json?: boolean; html?: boolean };
 const FORMATS = ['text', 'mermaid', 'dot'];
 
+/** --html: the whole plan as one offline page (lib/graph/viz-*.ts) on stdout. Read-only, which is why there is no --out: `> plan.html` does the writing. */
+async function graphHtml(ctx: Ctx, args: Args<Values>): Promise<number> {
+  const v = args.values;
+  if (args.positionals.length) throw usage('--html draws the whole plan: give no KEY (filter inside the page)');
+  for (const o of ['rel', 'depth', 'reverse', 'type', 'format'] as const) if (v[o] !== undefined) throw usage(`--${o} does not apply to --html`);
+  const model = modelFromDb(ctx), { items } = await readItems(ctx);
+  const ready = readySet(model, items);
+  const epics = ctx.db().all('SELECT id, name FROM epic') as Array<{ id: unknown; name: unknown }>;
+  ctx.io.raw(renderVizHtml(buildVizModel(model, ready, epics)));
+  return 0;
+}
+
 async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
+  if (args.values.html) return graphHtml(ctx, args);
+  if (!args.positionals.length) throw usage('graph needs a KEY (or --html for the whole plan)');
   const raw = args.positionals[0] as string, v = args.values, out = ctx.io.out;
   const depth = v.depth ?? 1;
   if (!Number.isInteger(depth) || depth < 1 || depth > GRAPH_MAX_DEPTH) throw usage(`--depth must be a whole number from 1 to ${GRAPH_MAX_DEPTH}`);
@@ -106,7 +123,7 @@ async function graph(ctx: Ctx, args: Args<Values>): Promise<number> {
 const B = { type: 'boolean' };
 export const commands: CommandMap = {
   graph: {
-    run: graph as never, positionals: [1, 1], writes: 'none', guard: 'soft', options: { rel: { type: 'string' }, depth: { type: 'integer' }, reverse: B, type: { type: 'string' }, format: { type: 'string' } },
-    summary: 'KEY [--rel R,..] [--depth N] [--reverse] [--type T] [--format text|mermaid|dot]: nodes reachable from a key (id or pg: URI) with their relation path; current schedule version only',
+    run: graph as never, positionals: [0, 1], writes: 'none', guard: 'soft', options: { html: B, rel: { type: 'string' }, depth: { type: 'integer' }, reverse: B, type: { type: 'string' }, format: { type: 'string' } },
+    summary: 'KEY [--rel R,..] [--depth N] [--reverse] [--type T] [--format text|mermaid|dot]: nodes reachable from a key (id or pg: URI) with their relation path; current schedule version only. --html (no KEY): the whole plan as one offline page on stdout',
   },
 };

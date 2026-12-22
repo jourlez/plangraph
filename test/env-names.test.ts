@@ -31,7 +31,7 @@ test('the Python solver reads PLANGRAPH_DIR; the old variable is ignored', { ski
   const d = repo();
   const body = "import importlib.machinery, importlib.util, sys\nl = importlib.machinery.SourceFileLoader('s', sys.argv[1]); m = importlib.util.module_from_spec(importlib.util.spec_from_loader('s', l)); l.exec_module(m)\nprint(m.brain_dir())\n";
   const dirOf = (env: Record<string, string>) => {
-    const r = spawnSync('python3', ['-I', '-c', body, path.join(import.meta.dirname, '../bin/plangraph-solve')], { cwd: d, encoding: 'utf8', env: { PATH: process.env.PATH ?? '', ...env }, timeout: 15000 });
+    const r = spawnSync('python3', ['-I', '-c', body, path.join(import.meta.dirname, '../bin/plangraph-solve')], { cwd: d, encoding: 'utf8', env: { PATH: process.env.PATH ?? '', ...env }, timeout: 60000 });
     assert.equal(r.status, 0, r.stderr); return r.stdout.trim();
   };
   assert.equal(dirOf({ PLANGRAPH_DIR: 'custom' }), path.join(d, 'custom'));
@@ -95,7 +95,7 @@ test('the old SOLVE_LAUNCH variable does not force the uv run fallback (the shel
 test('the old SOLVE_WATCH_PARENT variable does not start the Python solver\'s parent watch', { skip: HAVE_PY3 ? false : 'no python3' }, () => {
   const body = "import importlib.machinery, importlib.util, sys, threading\nl = importlib.machinery.SourceFileLoader('s', sys.argv[1]); m = importlib.util.module_from_spec(importlib.util.spec_from_loader('s', l)); l.exec_module(m)\nm.watch_parent()\nprint('plangraph-solve-parent-watch' in [t.name for t in threading.enumerate()])\n";
   const watching = (env: Record<string, string>) => {
-    const r = spawnSync('python3', ['-I', '-c', body, path.join(import.meta.dirname, '../bin/plangraph-solve')], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', ...env }, timeout: 15000 });
+    const r = spawnSync('python3', ['-I', '-c', body, path.join(import.meta.dirname, '../bin/plangraph-solve')], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', ...env }, timeout: 60000 });
     assert.equal(r.status, 0, r.stderr); return r.stdout.trim();
   };
   assert.equal(watching({ PLANGRAPH_SOLVE_WATCH_PARENT: '1' }), 'True');
