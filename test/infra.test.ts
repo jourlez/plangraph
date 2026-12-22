@@ -28,3 +28,28 @@ test('paths: env is never guessed, vendored files are not candidates', () => {
   assert.equal(infraCandidate('node_modules/x/a.yaml'), false);
   assert.equal(infraCandidate('deploy/a.yaml'), true);
 });
+
+// ---- tickets and resources: only a commit that names the key and changes the file links them ----
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { writeHistoryRows, readHistory } from '../lib/history/shards.ts';
+
+test('ingest infra links a ticket to a resource through the commit that names it', () => {
+  const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'plangraph-infra-')));
+  const env = { ...process.env, PLANGRAPH_DIR: '', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', CLAUDE_PLUGIN_DATA: path.join(d, '.data') };
+  const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', ...a], { cwd: d, env });
+  const run = (...a: string[]) => spawnSync(process.execPath, [path.join(import.meta.dirname, '../bin/plangraph'), ...a], { cwd: d, env, encoding: 'utf8' });
+  git('init', '-q');
+  fs.writeFileSync(path.join(d, 'main.tf'), 'resource "aws_instance" "api" {\n}\n'); git('add', '-A'); git('commit', '-qm', 'PRJ-7 add the api host');
+  fs.writeFileSync(path.join(d, 'other.tf'), 'resource "aws_instance" "web" {\n}\n'); git('add', '-A'); git('commit', '-qm', 'add a host');
+  assert.equal(run('setup', 'init').status, 0);
+  writeHistoryRows(path.join(d, '.plangraph'), 'work_item', [{ v: 1, kind: 'work_item', id: 'jira:PRJ-7', src: { system: 'jira' }, tracker: 'jira', key: 'PRJ-7', project: 'PRJ', type: 'Task', summary: 'host', status: 'Done', status_category: 'done', created: '2026-11-01T00:00:00.000Z', updated: '2026-11-02T00:00:00.000Z', labels: [], components: [], sprints: [], links: [], fix_versions: [], subtasks: [], affects_versions: [], custom: {}, counts: { comments: 0, changes: 0, attachments: 0, worklogs: 0, remote_links: 0 } } as never], { seen: '2026-12-01T00:00:00.000Z' });
+  const r = run('ingest', 'infra');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /1 of them from tickets/);
+  const links = readHistory(path.join(d, '.plangraph'), 'edge').filter((e) => e.type === 'touches' && String(e.from).startsWith('jira:'));
+  assert.deepEqual(links.map((e) => [e.from, String(e.to).endsWith('/api')]), [['jira:PRJ-7', true]]);
+  fs.rmSync(d, { recursive: true, force: true });
+});

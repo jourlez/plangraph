@@ -7,6 +7,8 @@ import { checkDone } from './check-done.ts';
 import { commitFilesForKeys, repoFiles } from './evidence-io.ts';
 import { sysName } from './tracker-obs.ts';
 import { workspaceRepos } from './workspace-repos.ts';
+import { isRepoDir } from './repo.ts';
+import { gitBytes } from '../../lib/gitsafe.ts';
 import { requirementCounts } from '../../lib/flow/rtm.ts';
 import { openStore } from '../../lib/planstore.ts';
 import { oneLine } from '../../lib/sanitize.ts';
@@ -16,6 +18,22 @@ import type { CommandMap } from '../registry.ts';
 
 type Rec = Record<string, unknown>;
 const SHOWN = 20;
+
+/** Which of `refs` a test file or a commit message of any repository of the workspace names (whole word, fixed string). A repository git cannot read adds nothing. */
+function namedInRepos(ctx: Ctx, refs: readonly string[]): Set<string> {
+  const found = new Set<string>(), repos = [...(isRepoDir(ctx.root) ? [ctx.root] : []), ...workspaceRepos(ctx.root, ctx.dir).repos];
+  const word = (r: string): RegExp => new RegExp(`(?<![A-Za-z0-9_.-])${r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`);
+  const patterns = refs.map((r) => [r, word(r)] as const);
+  const take = (text: string): void => { for (const [r, re] of patterns) if (!found.has(r) && re.test(text)) found.add(r); };
+  for (const dir of repos) {
+    try { take(gitBytes(dir, ['log', '--all', '--format=%B', '--max-count=20000'], { timeoutMs: 60_000, stderr: 'ignore' }).toString('utf8')); } catch { /* no commit yet */ }
+    for (let i = 0; i < refs.length; i += 200) {
+      // exit 1 means no match
+      try { take(gitBytes(dir, ['grep', '-I', '-h', '-F', ...refs.slice(i, i + 200).flatMap((r) => ['-e', r]), '--', ':(icase,glob)**/*test*', ':(icase,glob)**/test*/**', ':(icase,glob)**/*spec.*'], { timeoutMs: 60_000, stderr: 'ignore' }).toString('utf8')); } catch { /* none */ }
+    }
+  }
+  return found;
+}
 
 async function audit(ctx: Ctx, args: Args<{ run?: boolean; verbose?: boolean }>): Promise<number> {
   needBrain(ctx);
@@ -55,6 +73,12 @@ async function audit(ctx: Ctx, args: Args<{ run?: boolean; verbose?: boolean }>)
     const bare = reqs.filter((r) => r.status !== 'dropped' && r.state === 'orphan' && r.crossCutting !== true).map((r) => oneLine(`${String(r.id)} ${String(r.text ?? '')}`, 160)); // no plan task covers it: work that is missing from the plan
     out(`${bare.length} criteria no task covers`);
     if (bare.length) ctx.io.outBlock(fenceBlock('audit-criteria', bare.slice(0, v ? 500 : SHOWN)));
+    // evidence in the code itself: a test file or a commit message that names the criterion's reference. What the code does is not judged here.
+    const refs = [...new Set(reqs.filter((r) => r.status !== 'dropped' && r.crossCutting !== true).map((r) => String(r.ref ?? r.id)))].sort();
+    const named = namedInRepos(ctx, refs);
+    const silent = refs.filter((r) => !named.has(r));
+    out(`${silent.length} of ${refs.length} criteria are named by no test file and no commit message`);
+    if (silent.length) ctx.io.outBlock(fenceBlock('audit-evidence', silent.slice(0, v ? 500 : SHOWN).map((x) => oneLine(x, 80))));
   }
   return 0;
 }

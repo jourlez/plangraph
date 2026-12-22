@@ -17,7 +17,9 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `ingest source jira` uses the connected alias's query when `sources.jira` is not set, so one scope drives it and `ingest fetch`; both print the scope. `ingest jira pull` looks up the Sprint and story point fields and returns both.
 - `ingest adopt` also reads blockers from the history tier.
 - `**Lag:** N` on a task: its links start N whole sprints after what it consumes (verifier, what-if, solver). A title that names a duration with no lag warns. The index gains a `lag` column (index schema 2: run `plangraph maintain build`).
-- `plangraph ingest infra`: Terraform, Kubernetes, Compose and CI environments of every repository as resource rows.
+- `plangraph ingest infra`: Terraform, Kubernetes, Compose and CI environments of every repository as resource rows. A ticket is linked to a resource when a commit that names its key changed the file.
+- `ingest adopt --criteria`: the acceptance criteria section of each issue's description (`ingest source jira`) becomes a document under the generated-documents folder and is loaded as requirements.
+- `check audit --run` also lists the criteria that no test file and no commit message names.
 - `plangraph check audit [--run]`: the plan against the code.
 - `setup takeover` derives modules, ticket-to-repository links and infrastructure, censuses every clone, and ends with a table of graph layers, each with the command that fills it when empty.
 - `plangraph ingest adopt (--epic KEY... | --all-open) [--include-closed] [--write]`: plan tasks from the fetched tracker issues the plan lacks. A preview unless `--write`. It creates `sp:adopt-<epic>/<KEY>` tasks under an epic ticket with the points, a tracked_by link, blocker edges between adopted tasks, the assignees as plan people (mapped), and the owner and sprint. Safe to run again.

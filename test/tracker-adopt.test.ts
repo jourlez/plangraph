@@ -80,3 +80,18 @@ test('adopt reads blockers from the history tier too (`ingest source jira` store
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.ok(rows(d, 'edges.jsonl').some((e) => e.consumer === 'sp:adopt-prj-1/PRJ-2' && e.producer === 'sp:adopt-prj-1/PRJ-3'), 'PRJ-3 blocks PRJ-2');
 });
+
+test('adopt --criteria turns a description\'s acceptance criteria into requirements; a second run adds none', () => {
+  const d = world(), p = path.join(d, '.plangraph');
+  writeHistoryRows(p, 'work_item_detail', [{ v: 1, kind: 'work_item_detail', id: 'jira:PRJ-2', src: { system: 'jira', tenant: 'eco' }, description: 'Why.\n\n## Acceptance criteria\n\n- CA1: the api answers 200\n- CA2: a bad key answers 401\n\n## Notes\n\n- not a criterion\n', comments: [], changelog: [], attachments: [], worklogs: [], remote_links: [] } as never], { seen: '2026-12-01T00:00:00.000Z' });
+  const preview = run(d, ['ingest', 'adopt', '--epic', 'PRJ-1', '--criteria']);
+  assert.match(preview.stdout, /criteria: 1 of 2 issue\(s\) in scope have/);
+  assert.equal(fs.existsSync(path.join(d, 'docs/plangraph/tracker/PRJ-2.md')), false, 'a preview writes nothing');
+  const r = run(d, ['ingest', 'adopt', '--epic', 'PRJ-1', '--criteria', '--write']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const texts = () => rows(d, 'requirements.jsonl').map((x) => String(x.text)).sort();
+  assert.equal(texts().length, 2, r.stdout);
+  assert.ok(!texts().some((t) => t.includes('not a criterion')));
+  assert.equal(run(d, ['ingest', 'adopt', '--epic', 'PRJ-1', '--criteria', '--write']).status, 0);
+  assert.equal(texts().length, 2);
+});

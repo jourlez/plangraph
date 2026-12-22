@@ -11,6 +11,11 @@ import { pointsOf } from '../../lib/status-derive.ts';
 import { newestObs, sysName } from './tracker-obs.ts';
 import { scheduleTracker } from './schedule-tracker.ts';
 import { scanHistory } from '../../lib/history/shards.ts';
+import path from 'node:path';
+import { checkOut } from '../../lib/docs/registry.ts';
+import { realFs } from '../../lib/docs/realfs.ts';
+import { acceptanceSection, criteriaDoc } from '../../lib/tracker-criteria.ts';
+import { commands as ingestCmds } from './ingest.ts';
 import { spErrors } from './integrations.ts';
 import type { Ctx, Args } from '../context.ts';
 import type { CommandMap } from '../registry.ts';
@@ -22,7 +27,24 @@ const SHOWN = 25;
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const slug = (s: string): string => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 59).replace(/-+$/, '');
 
-interface Adopt { epic?: string[]; 'all-open'?: boolean; 'include-closed'?: boolean; write?: boolean; sys?: string }
+interface Adopt { epic?: string[]; 'all-open'?: boolean; 'include-closed'?: boolean; write?: boolean; criteria?: boolean; sys?: string }
+
+/** The acceptance criteria of the issues in scope (history tier descriptions, `ingest source jira`), each written as a document under the generated-documents folder and loaded as requirements. */
+async function adoptCriteria(ctx: Ctx, issues: ReadonlyArray<{ xid: string; fields: Rec }>, write: boolean): Promise<void> {
+  const want = new Map(issues.map((o) => [`jira:${o.xid}`, o])), docs: Array<{ rel: string; text: string }> = [];
+  const out = checkOut(ctx.config());
+  scanHistory(ctx.dir, 'work_item_detail', (r) => {
+    const o = want.get(String(r.id)), section = o && typeof r.description === 'string' ? acceptanceSection(r.description) : '';
+    if (o && section !== '') docs.push({ rel: `${out}/tracker/${o.xid}.md`, text: criteriaDoc(o.xid, str(o.fields.title) || str(o.fields.summary), section) });
+  });
+  docs.sort((a, b) => (a.rel < b.rel ? -1 : 1));
+  ctx.io.out(`criteria: ${docs.length} of ${issues.length} issue(s) in scope have an acceptance criteria section`);
+  if (!write || !docs.length) return;
+  const fsx = realFs(ctx.root);
+  fsx.mkdirp(`${out}/tracker`);
+  for (const d of docs) fsx.write(d.rel, d.text);
+  await (ingestCmds.ingest as { run: (c: Ctx, a: unknown) => Promise<number> }).run(ctx, { positionals: ['requirements', ...docs.map((d) => path.join(ctx.root, d.rel))], values: {} });
+}
 
 async function adopt(ctx: Ctx, args: Args<Adopt>): Promise<number> {
   const v = args.values, out = ctx.io.out;
@@ -81,6 +103,7 @@ async function adopt(ctx: Ctx, args: Args<Adopt>): Promise<number> {
     if (wanted.size) ctx.io.outBlock(fenceBlock('people', [...wanted.values()].slice(0, SHOWN).map((w) => oneLine(`${w.name} as person ${w.id}`, 120))));
     if (fresh.length) ctx.io.outBlock(fenceBlock('adopt', fresh.slice(0, SHOWN).map((o) => oneLine(`${keyOf(o)} ${str(o.fields.title) || str(o.fields.summary)}`, 160))));
     if (fresh.length > SHOWN) out(`${fresh.length - SHOWN} more not shown`);
+    if (v.criteria) await adoptCriteria(ctx, scoped, Boolean(v.write));
     if (!fresh.length) return 0;
     if (!v.write) { out(`dry run: nothing written; add --write to adopt ${fresh.length} issue(s), add ${wanted.size} people and write their owner and sprint`); return 0; }
     const heading = new Map<string, string>();
@@ -108,7 +131,7 @@ async function adopt(ctx: Ctx, args: Args<Adopt>): Promise<number> {
 export const commands: CommandMap = {
   'ingest adopt': {
     run: adopt as never, positionals: [0, 0], writes: 'text', guard: 'strict',
-    options: { epic: { type: 'string', multiple: true, missing: '--epic needs a tracker key such as ABC-12' }, 'all-open': { type: 'boolean' }, 'include-closed': { type: 'boolean' }, write: { type: 'boolean' }, sys: { type: 'string', missing: '--sys needs a tracker system such as jira or jira:eco' } },
-    summary: '(--epic KEY... | --all-open) [--include-closed] [--write]: plan tasks from the fetched tracker issues the plan lacks (points, blockers, owner, sprint; people mapped); a preview unless --write; safe to repeat',
+    options: { criteria: { type: 'boolean' }, epic: { type: 'string', multiple: true, missing: '--epic needs a tracker key such as ABC-12' }, 'all-open': { type: 'boolean' }, 'include-closed': { type: 'boolean' }, write: { type: 'boolean' }, sys: { type: 'string', missing: '--sys needs a tracker system such as jira or jira:eco' } },
+    summary: '(--epic KEY... | --all-open) [--include-closed] [--criteria] [--write]: plan tasks from the fetched tracker issues the plan lacks (points, blockers, owner, sprint; people mapped); a preview unless --write; safe to repeat',
   },
 };
