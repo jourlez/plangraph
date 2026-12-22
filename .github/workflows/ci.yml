@@ -231,8 +231,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
+      # the smoke normally takes about a minute; some runs hang until the job limit and leave no log. The step limit makes a hang fail in minutes
+      # with the log kept, and SHELLOPTS=xtrace (bash -x for the script and its children) makes the last lines of that log name the command that stopped.
       - name: smoke on macOS (the real binary on BSD userland; the full suite runs weekly in the macos job)
-        run: npm run smoke
+        timeout-minutes: 5
+        run: SHELLOPTS=xtrace npm run smoke
   windows-smoke:
     name: windows smoke (the platform-specific tests, one job)
     # Windows is a supported platform (the owner's company runs only Windows). The full portable group runs there at release, weekly and on demand
