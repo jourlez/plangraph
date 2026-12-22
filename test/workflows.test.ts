@@ -119,7 +119,7 @@ test('ci.yml: macOS runs the portable group in shards that together cover every 
   const m = job(t, 'macos');
   assert.match(m, /^ {4}runs-on: macos-26$/m);
   assert.match(m, /^ {4}if: github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'$/m, 'the full macOS suite (10x minutes) is weekly and on demand only');
-  assert.match(job(read('workflows', 'ci.yml'), 'macos-smoke'), /^ {4}runs-on: macos-26$/m);
+  assert.match(job(read('workflows', 'ci.yml'), 'macos-smoke'), /^ {4}runs-on: macos-15-intel$/m);
   assert.match(job(read('workflows', 'ci.yml'), 'windows-smoke'), /^ {4}runs-on: windows-latest$/m, 'Windows is a supported platform: its platform-specific tests run on every push and pull request');
   const shards = /^ {8}shard: \[([^\]]*)\]$/m.exec(m)?.[1].split(',').map((x) => Number(x.trim()));
   const n = Number(/ci-tests\.ts portable --shard \$\{\{ matrix\.shard \}\}\/(\d+)\)$/m.exec(m)?.[1]); // balanced by recorded duration (scripts/test-timings.json), not by file count

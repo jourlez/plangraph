@@ -11,7 +11,7 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 ### Fixed
 - `ingest plan` brought a dropped task back (see 4.2.1): a task removed with `record drop` has a tombstone and no ticket, and re-reading its plan document created the ticket again. A tombstoned task is now skipped.
 - The speed check of the graph layout is a growth ratio (4x the tasks under 12x the time), not a fixed time that a loaded or coverage-instrumented runner could miss.
-- The macOS jobs run on `macos-26`: on 2026-12-22 the `macos-latest`, `macos-14` and `macos-15` labels were never given a runner (the job waited until its limit and was cancelled), while `macos-26` and `macos-15-intel` were.
+- The macOS smoke job runs on `macos-15-intel` and the weekly macOS suite on `macos-26`: on 2026-12-22 the `macos-latest`, `macos-14`, `macos-15` and (in the pull request run) `macos-26` labels were never given a runner, so the job waited until its limit and was cancelled; `macos-15-intel` was given one in a probe.
 
 ## [4.2.1] - 2026-12-22
 
