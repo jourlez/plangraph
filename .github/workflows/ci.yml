@@ -193,7 +193,7 @@ jobs:
     name: macos tests (shard ${{ matrix.shard }}/3, node 26)
     # macOS minutes cost 10x: the full suite (3 shards) runs weekly and on demand only; every push and pull request runs the macos-smoke job below
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 30 # one third of the portable group by recorded duration: a few minutes per shard; the limit leaves room for a slow runner
     strategy:
       fail-fast: false
@@ -222,7 +222,7 @@ jobs:
         run: npm run smoke
   macos-smoke:
     name: macos smoke (BSD userland, one job)
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
