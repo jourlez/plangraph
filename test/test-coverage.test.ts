@@ -14,11 +14,3 @@ test('main refuses an unknown group or argument with exit 2', async () => {
   assert.equal(await main(['--nope']), 2);
   assert.equal(await main(['--group']), 2);
 });
-
-test('main: --shard needs the coverage group and a whole I/N; --merge needs at least one report', async () => {
-  assert.equal(await main(['--shard', '1/2']), 2, 'the all group has no shards');
-  assert.equal(await main(['--group', 'coverage', '--shard', 'x']), 2);
-  assert.equal(await main(['--group', 'coverage', '--shard', '3/2']), 2, 'index above total');
-  assert.equal(await main(['--group', 'coverage', '--shard']), 2);
-  assert.equal(await main(['--merge']), 2);
-});

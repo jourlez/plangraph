@@ -16,17 +16,14 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
-  # The coverage group runs in 4 shards of about equal recorded duration (scripts/ci-tests.ts shardOf), one report each; `unit` merges them and applies the floors once
-  # (a slice alone covers less than the whole). `unit` keeps the name of the check that branch protection requires.
-  unit-shard:
-    name: unit tests, shard ${{ matrix.shard }}/4 (ubuntu, node ${{ matrix.node }})
+  unit:
+    name: unit tests with coverage (ubuntu, node ${{ matrix.node }})
     runs-on: ubuntu-26.04
-    timeout-minutes: 30 # a quarter of the 18 to 30 minutes the whole group took on one runner; the limit leaves room for a slow runner
+    timeout-minutes: 45 # 18 to 30 minutes observed on shared runners and growing with the suite (the 3.10.0 run hit 30); the limit leaves room for a slow runner
     strategy:
       fail-fast: false
       matrix:
         node: ['26'] # the floor major (engines.node is >=26.0); add a newer major here to test it too
-        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,37 +36,8 @@ jobs:
       # test/types.test.ts runs tsc from node_modules
       - name: install dev-only tools (typescript, @types/node, biome, lefthook, knip; exact versions from package-lock.json)
         run: npm ci --ignore-scripts --no-fund
-      - name: one shard of the coverage group (no threshold here, the floors are checked on the merged report by the unit job)
-        run: node scripts/test-coverage.ts --group coverage --shard ${{ matrix.shard }}/4
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-shard-${{ matrix.shard }}
-          path: coverage/lcov-${{ matrix.shard }}.info
-          if-no-files-found: error
-          retention-days: 3
-  unit:
-    name: unit tests with coverage (ubuntu, node ${{ matrix.node }})
-    needs: unit-shard
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ['26']
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ matrix.node }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: coverage-shard-*
-          merge-multiple: true
-          path: coverage
-      - name: unit tests with coverage ratchet (merge the shard reports, then the floors in scripts/test-coverage.ts, raise them when coverage rises and never lower)
-        run: node scripts/test-coverage.ts --merge coverage/lcov-*.info
+      - name: unit tests with coverage ratchet (the coverage group; the floors live in scripts/test-coverage.ts, raise them when coverage rises, never lower)
+        run: node scripts/test-coverage.ts --group coverage
   slow:
     name: solver, evals and icon tests, smoke (ubuntu, python ${{ matrix.python }})
     runs-on: ubuntu-26.04
