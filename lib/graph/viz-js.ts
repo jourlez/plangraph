@@ -85,13 +85,14 @@ function taskTip(i) { var t = T[i]; return '<b>' + esc(lab(t.k)) + '</b> ' + esc
 var FG = null;
 function graphLayout() {
   if (FG) return FG;
-  var deg = []; for (var i = 0; i < N; i++) deg.push(0);
-  D.links.forEach(function (l) { deg[l[0]]++; deg[l[1]]++; });
-  var r = forceLayout(N, D.links, T.map(function (t) { return t.e; }), 300), x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (var j = 0; j < N; j++) { x0 = Math.min(x0, r.x[j]); x1 = Math.max(x1, r.x[j]); y0 = Math.min(y0, r.y[j]); y1 = Math.max(y1, r.y[j]); }
-  var lone = 0, par = 0, eid = {}; D.epics.forEach(function (e) { eid[e.id] = 1; });
-  deg.forEach(function (d, i) { if (d === 0) { lone++; if (eid[T[i].k]) par++; } });
-  FG = { x: r.x, y: r.y, deg: deg, lone: lone, par: par, iso: r.iso, box: [x0 - 30, y0 - 30, x1 + 30, y1 + 30] };
+  var eid = {}; D.epics.forEach(function (e) { eid[e.id] = 1; });
+  var use = [], at = []; for (var i = 0; i < N; i++) { at.push(-1); if (!eid[T[i].k]) { at[i] = use.length; use.push(i); } }
+  var deg = []; for (var q = 0; q < N; q++) deg.push(0);
+  var links = []; D.links.forEach(function (l) { if (at[l[0]] >= 0 && at[l[1]] >= 0) { deg[l[0]]++; deg[l[1]]++; links.push([at[l[0]], at[l[1]]]); } });
+  var r = forceLayout(use.length, links, use.map(function (u) { return T[u].e; }), 300), x = [], y = [], x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, lone = 0;
+  for (var j = 0; j < N; j++) { x.push(0); y.push(0); }
+  use.forEach(function (u, k) { x[u] = r.x[k]; y[u] = r.y[k]; x0 = Math.min(x0, r.x[k]); x1 = Math.max(x1, r.x[k]); y0 = Math.min(y0, r.y[k]); y1 = Math.max(y1, r.y[k]); if (deg[u] === 0) lone++; });
+  FG = { x: x, y: y, deg: deg, lone: lone, par: N - use.length, skip: eid, iso: r.iso, box: [x0 - 30, y0 - 30, x1 + 30, y1 + 30] };
   return FG;
 }
 function css(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
@@ -99,9 +100,10 @@ function nodeR(L, i) { return Math.min(36, 3.5 + 2.9 * Math.sqrt(L.deg[i])); }
 function renderGraph(stage) {
   stage.textContent = '';
   var vis = visibleSet(), on = []; for (var a = 0; a < N; a++) on.push(false);
+  var L0 = graphLayout(); vis = vis.filter(function (i) { return !L0.skip[T[i].k]; });
   vis.forEach(function (i) { on[i] = true; });
   if (!vis.length) { stage.appendChild(el('div', 'empty', 'No tasks match the filters.')); return; }
-  var L = graphLayout(), cv = document.createElement('canvas'), dpr = window.devicePixelRatio || 1;
+  var L = L0, cv = document.createElement('canvas'), dpr = window.devicePixelRatio || 1;
   cv.className = 'gcv'; cv.tabIndex = 0; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Dependency graph: every task is a node and every dependency a line. The Table view lists the same tasks.');
   stage.appendChild(cv);
   var W = stage.clientWidth, H = stage.clientHeight; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
@@ -120,7 +122,7 @@ function renderGraph(stage) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
     ctx.translate(S.gt.x, S.gt.y); ctx.scale(k, k);
     var hasSel = S.sel >= 0;
-    if (L.iso) { ctx.globalAlpha = 1; ctx.fillStyle = col.ink2; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.font = (12 / k) + 'px system-ui,sans-serif'; ctx.fillText(L.lone + ' tasks with no dependency link (' + L.par + ' are epic parent tasks)', L.iso[0], L.iso[1] - 2 / k); ctx.textAlign = 'center'; }
+    if (L.iso) { ctx.globalAlpha = 1; ctx.fillStyle = col.ink2; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'; ctx.font = (12 / k) + 'px system-ui,sans-serif'; ctx.fillText(L.lone + ' tasks with no dependency link', L.iso[0], L.iso[1] - 2 / k); ctx.textAlign = 'center'; }
     ctx.lineWidth = 0.8 / k; ctx.strokeStyle = col.ink2; ctx.globalAlpha = hasSel ? 0.05 : Math.min(0.42, 0.2 + k * 0.1);
     ctx.beginPath();
     D.links.forEach(function (l) { if (on[l[0]] && on[l[1]]) { ctx.moveTo(L.x[l[0]], L.y[l[0]]); ctx.lineTo(L.x[l[1]], L.y[l[1]]); } });
@@ -400,7 +402,7 @@ function renderSide() {
     var kv = el('div', 'kv');
     ST.forEach(function (s, i) { kv.appendChild(el('span', '', s[2] + ' ' + s[1])); kv.appendChild(el('span', '', fmt(c[i]) + ' tasks \u00B7 ' + fmt(pts[i]) + ' pts')); });
     var nl = 0, np = 0, eid = {}, dg = []; D.epics.forEach(function (e) { eid[e.id] = 1; }); for (var q = 0; q < N; q++) dg.push(0); D.links.forEach(function (l) { dg[l[0]]++; dg[l[1]]++; }); dg.forEach(function (d, i) { if (d === 0) { nl++; if (eid[T[i].k]) np++; } });
-    kv.appendChild(el('span', '', 'No link')); kv.appendChild(el('span', '', fmt(nl) + ' tasks, ' + fmt(np) + ' of them epic parents'));
+    kv.appendChild(el('span', '', 'No link')); kv.appendChild(el('span', '', fmt(nl - np) + ' tasks (' + fmt(np) + ' epic parents not counted)'));
     a.appendChild(kv);
     a.appendChild(el('p', 't2', 'Click a task to see its owner, points, sprint, what it needs and what needs it. Drag to pan, wheel to zoom. In the Graph, big nodes are the tasks with the most links.'));
     return;
