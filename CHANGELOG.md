@@ -4,6 +4,14 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+### Fixed
+- `ingest adopt --criteria` loaded nothing: criteria written as bullets or checkboxes had no id. Each now gets a stable one (`PRJ-AC1201`), is linked to its task (also one adopted earlier), and one summary line replaces a warning per file.
+- `setup takeover --exclude` never reached the steps (only `--no-fetch` was passed on). The list is kept in `config.json` `workspace.exclude`, every step and reader honours it, and repositories an earlier run recorded from an excluded folder are removed.
+- Takeover no longer reads saved plan documents into a plan adopted from the tracker: they are listed with their task counts, and `--plans` reads them.
+- `ingest links` and `ingest modules` read every clone below the project folder, not only the project repository.
+- `check audit` finds a task's code through commits that name its tracker key, says how many tasks it could not check, and no longer counts cross-cutting rules as criteria.
+- The takeover `baseline` step failed on a rules document with criteria-like lines: rules documents are no longer re-read as requirement documents.
+
 ## [4.3.0] - 2026-12-22
 
 Setup reads the whole workspace, a plan can be adopted from tracker issues, the plan is audited against the code, and CI and releases are faster.

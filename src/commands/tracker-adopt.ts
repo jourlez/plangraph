@@ -29,21 +29,40 @@ const slug = (s: string): string => s.toLowerCase().normalize('NFD').replace(/[\
 
 interface Adopt { epic?: string[]; 'all-open'?: boolean; 'include-closed'?: boolean; write?: boolean; criteria?: boolean; sys?: string }
 
-/** The acceptance criteria of the issues in scope (history tier descriptions, `ingest source jira`), each written as a document under the generated-documents folder and loaded as requirements. */
+/** The acceptance criteria of the issues in scope (history tier descriptions, `ingest source jira`): each issue's become a document under the generated-documents folder, loaded as
+ * requirements and linked (`satisfies`) to the issue's task, whether it was adopted now or earlier. One summary line, never one warning per file. */
 async function adoptCriteria(ctx: Ctx, issues: ReadonlyArray<{ xid: string; fields: Rec }>, write: boolean): Promise<void> {
-  const want = new Map(issues.map((o) => [`jira:${o.xid}`, o])), docs: Array<{ rel: string; text: string }> = [];
+  const want = new Map(issues.map((o) => [`jira:${o.xid}`, o])), docs: Array<{ key: string; rel: string; text: string }> = [];
   const out = checkOut(ctx.config());
+  let sections = 0, bare = 0;
   scanHistory(ctx.dir, 'work_item_detail', (r) => {
     const o = want.get(String(r.id)), section = o && typeof r.description === 'string' ? acceptanceSection(r.description) : '';
-    if (o && section !== '') docs.push({ rel: `${out}/tracker/${o.xid}.md`, text: criteriaDoc(o.xid, str(o.fields.title) || str(o.fields.summary), section) });
+    if (!o || section === '') return;
+    sections++;
+    const text = criteriaDoc(o.xid, str(o.fields.title) || str(o.fields.summary), section);
+    if (text === '') bare++; else docs.push({ key: o.xid, rel: `${out}/tracker/${o.xid}.md`, text });
   });
   docs.sort((a, b) => (a.rel < b.rel ? -1 : 1));
-  ctx.io.out(`criteria: ${docs.length} of ${issues.length} issue(s) in scope have an acceptance criteria section`);
-  if (!write || !docs.length) return;
+  const without = bare ? `; ${bare} section(s) hold no bullet, checkbox or numbered line` : '';
+  if (!write || !docs.length) { ctx.io.out(`criteria: ${sections} of ${issues.length} issue(s) in scope have an acceptance criteria section${without}`); return; }
   const fsx = realFs(ctx.root);
   fsx.mkdirp(`${out}/tracker`);
   for (const d of docs) fsx.write(d.rel, d.text);
-  await (ingestCmds.ingest as { run: (c: Ctx, a: unknown) => Promise<number> }).run(ctx, { positionals: ['requirements', ...docs.map((d) => path.join(ctx.root, d.rel))], values: {} });
+  const quiet = { ...ctx, io: { ...ctx.io, out: () => {}, outBlock: () => {}, data: () => {} } } as Ctx;
+  await (ingestCmds.ingest as { run: (c: Ctx, a: unknown) => Promise<number> }).run(quiet, { positionals: ['requirements', ...docs.map((d) => path.join(ctx.root, d.rel))], values: {} });
+  const store = openStore(ctx), bySource = new Map(docs.map((d) => [d.rel, d.key]));
+  const taskOf = new Map(store.readKind('xref', { defaults: false }).filter((x) => x.type === 'ticket' && sysName(String(x.sys)) === 'jira').map((x) => [String(x.xid), String(x.id)]));
+  const links = store.readKind('link', { defaults: false }), have = new Set(links.map((l) => `${String(l.from)}\0${String(l.rel)}\0${String(l.to)}`)), add: Rec[] = [];
+  let loaded = 0;
+  for (const r of store.readKind('requirement', { defaults: false })) {
+    const key = bySource.get(String(r.source ?? '').split('#')[0] as string);
+    if (key === undefined || r.status === 'dropped') continue;
+    loaded++;
+    const task = taskOf.get(key);
+    if (task !== undefined && !have.has(`${task}\0satisfies\0${String(r.id)}`)) add.push({ from: task, from_type: 'ticket', rel: 'satisfies', to: String(r.id), to_type: 'requirement', attrs: { conf: 1, why: 'tracker' } });
+  }
+  if (add.length) store.addRows('link', add as never, { precheck: true });
+  ctx.io.out(`criteria: ${loaded} loaded from ${docs.length} issue(s), ${add.length} newly linked to their tasks${without}`);
 }
 
 async function adopt(ctx: Ctx, args: Args<Adopt>): Promise<number> {
@@ -103,7 +122,7 @@ async function adopt(ctx: Ctx, args: Args<Adopt>): Promise<number> {
     if (wanted.size) ctx.io.outBlock(fenceBlock('people', [...wanted.values()].slice(0, SHOWN).map((w) => oneLine(`${w.name} as person ${w.id}`, 120))));
     if (fresh.length) ctx.io.outBlock(fenceBlock('adopt', fresh.slice(0, SHOWN).map((o) => oneLine(`${keyOf(o)} ${str(o.fields.title) || str(o.fields.summary)}`, 160))));
     if (fresh.length > SHOWN) out(`${fresh.length - SHOWN} more not shown`);
-    if (v.criteria) await adoptCriteria(ctx, scoped, Boolean(v.write));
+    if (v.criteria && (!fresh.length || !v.write)) await adoptCriteria(ctx, scoped, Boolean(v.write));
     if (!fresh.length) return 0;
     if (!v.write) { out(`dry run: nothing written; add --write to adopt ${fresh.length} issue(s), add ${wanted.size} people and write their owner and sprint`); return 0; }
     const heading = new Map<string, string>();
@@ -123,6 +142,7 @@ async function adopt(ctx: Ctx, args: Args<Adopt>): Promise<number> {
     store.writeChangedWithDelta([{ kind: 'ticket', rows: [...tickets, ...newTickets], old: tickets }, { kind: 'edge', rows: [...edges, ...newEdges], old: edges }, { kind: 'xref', rows: [...xrefs, ...newX], old: xrefs }], undefined, { validate: true });
     out(`adopted ${fresh.length} task(s) under ${heading.size} epic(s), ${newEdges.length} edge(s), ${wanted.size} people`);
     await scheduleTracker(ctx, { ...args, values: { write: true, sp: true, ...(v.sys !== undefined ? { sys: v.sys } : {}) }, positionals: [] } as never);
+    if (v.criteria) await adoptCriteria(ctx, scoped, true); // after the tasks exist, so each criterion links to its task
     out(`next: plangraph maintain build, then plangraph check`);
   } catch (e) { spErrors(e); }
   return 0;

@@ -343,8 +343,11 @@ export const parseRequirements = (text: string, path: string, opts?: CriteriaOpt
  * the stored ones and only `ingest requirements` can bring them in. Pure: the caller does the I/O. */
 export function overlaySpecs(rows: readonly Record<string, unknown>[], read: (file: string) => string | null, opts: CriteriaOpts = {}): { rows: Record<string, unknown>[]; changed: string[] } {
   const fileOf = (r: Record<string, unknown>): string | undefined => (typeof r.source === 'string' && r.status !== 'dropped' ? r.source.split('#')[0] : undefined);
+  // a rules document is read by the rules reader, not this one: its criteria-like lines are not requirements of this reader, so they are never "new ids"
+  const rulesOnly = new Set(rows.map(fileOf).filter((f): f is string => f !== undefined));
+  for (const r of rows) { const f = fileOf(r); if (f && r.scope !== 'cross-cutting') rulesOnly.delete(f); }
   const stored = new Map<string, Set<string>>();
-  for (const r of rows) { const f = fileOf(r); if (f && typeof r.id === 'string') (stored.get(f) ?? stored.set(f, new Set()).get(f) as Set<string>).add(r.id); }
+  for (const r of rows) { const f = fileOf(r); if (f && !rulesOnly.has(f) && typeof r.id === 'string') (stored.get(f) ?? stored.set(f, new Set()).get(f) as Set<string>).add(r.id); }
   const fresh = new Map<string, Node>(), changed: string[] = [];
   for (const [file, ids] of [...stored].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
     const text = read(file);

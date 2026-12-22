@@ -41,6 +41,8 @@ async function git(ctx: Ctx, args: Args<Opts>): Promise<number> {
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const sorted = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+const slugOfName = (n: string): string => n.toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
+
 async function links(ctx: Ctx, args: Args<Opts>): Promise<number> {
   if (args.positionals.length !== 1) throw usage('usage: plangraph ingest links [--repo ID]');
   const { repo } = args.values;
@@ -51,7 +53,11 @@ async function links(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const tickets = new Set([...store.readKind('ticket', { defaults: false }), ...store.readKind('ref', { defaults: false })].map((t) => str(t.key)).filter(Boolean));
   const want = repo === undefined ? undefined : repo.startsWith('repo:') ? repo : `repo:${repo}`;
   const slug = path.basename(ctx.root).toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
-  const target = want ?? (repos.length === 1 ? repos[0]?.id : repos.find((r) => r.id === `repo:${slug}`)?.id);
+  // no --repo: every clone below the project folder (and the project repository) is read, each under its own id
+  const { workspaceRepos, cloneIds } = await import('./workspace-repos.ts');
+  const clones = want === undefined ? [...cloneIds(workspaceRepos(ctx.root, ctx.dir).repos)].map(([dir, id]) => ({ dir, id: `repo:${slugOfName(id)}` })).filter((c) => repos.some((r) => r.id === c.id)) : [];
+  const own = want ?? (repos.length === 1 ? repos[0]?.id : repos.find((r) => r.id === `repo:${slug}`)?.id);
+  const target = own ?? clones[0]?.id;
   if (!target) throw usage(repos.length ? 'several repositories in repos.jsonl: name one with --repo ID' : 'no repository in repos.jsonl: run `plangraph ingest repos` first, or name one with --repo ID');
   if (!repos.some((r) => r.id === target)) throw usage(`unknown repository ${oneLine(target, 80)}: not in repos.jsonl`);
 
@@ -71,7 +77,10 @@ async function links(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const { readLinkCommits } = await import('../../lib/history/git.ts');
   const { linkTickets } = await import('../../lib/history/link.ts');
   const { obsProblem } = await import('../../lib/graph/provider.ts');
-  const commits = await readLinkCommits(ctx, { since: new Date(ctx.now().getTime() - win * 86400000) });
+  const since = new Date(ctx.now().getTime() - win * 86400000);
+  const sources = [...(own !== undefined || !clones.length ? [{ dir: ctx.root, id: target }] : []), ...clones.filter((c) => c.id !== own)];
+  const commits: Array<Awaited<ReturnType<typeof readLinkCommits>>[number] & { repo: string }> = [];
+  for (const src of sources) for (const c of await readLinkCommits({ root: src.dir }, { since })) commits.push({ ...c, repo: src.id });
   const prs: Array<{ number: number; repo?: string; branch?: string; title?: string; body?: string; merged?: boolean }> = [];
   const gh = path.join(ctx.dir, 'cache', 'github.jsonl');
   let ghText = ''; try { ghText = readCapped(gh, 64 * 1024 * 1024, { follow: false }); } catch { /* no cache yet */ }
@@ -84,7 +93,7 @@ async function links(ctx: Ctx, args: Args<Opts>): Promise<number> {
     prRepo.set(number, own ?? target);
     prs.push({ number, repo: own ?? target, branch: str(f.branch), title: str(f.title), ...(typeof f.body === 'string' ? { body: f.body } : {}), merged: f.state === 'merged' });
   }
-  const res = linkTickets(commits.map((c) => ({ ...c, repo: target })), prs, keys, { repo: target });
+  const res = linkTickets(commits, prs, keys, { repo: target });
 
   const old = store.readKind('link', { defaults: false });
   const has = (from: string, to: string): boolean => old.some((l) => l.rel === 'touches' && l.from === from && l.to === to);
@@ -103,7 +112,7 @@ async function links(ctx: Ctx, args: Args<Opts>): Promise<number> {
   unknown += res.low.length - lows.length;
   const { linkEvidence } = await import('../../lib/history/link.ts');
   const cited = commits.filter((c) => linkEvidence({ commit: c.message }, keys).length > 0).length;
-  ctx.io.out(`linked ${add.length} new, ${already} already linked to ${oneLine(target, 80)} from ${commits.length} commits and ${prs.length} pull requests`);
+  ctx.io.out(`linked ${add.length} new, ${already} already linked to ${sources.length > 1 ? `${sources.length} repositories` : oneLine(target, 80)} from ${commits.length} commits and ${prs.length} pull requests`);
   ctx.io.out(`${cited} of ${commits.length} commits cite a ticket key`);
   for (const l of lows.slice(0, MAX_LINES)) ctx.io.out(`LOW_CONF ${oneLine(l.key, 40)} ${oneLine(l.repo, 80)} ${Math.round(l.conf * 100) / 100} (${l.sources.join('+')})`);
   if (lows.length > MAX_LINES) ctx.io.out(`truncated ${lows.length - MAX_LINES} LOW_CONF line(s)`);

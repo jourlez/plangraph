@@ -26,7 +26,7 @@ import { fenceBlock, identityMapOf, needBrain, usage, writeState } from './share
 import { openCounts } from '../../lib/openitems.ts';
 import { requirementCounts } from '../../lib/flow/rtm.ts';
 import { readConfig } from '../../lib/model.ts';
-import { workspaceRepos } from './workspace-repos.ts';
+import { cloneIds, excludedFolders, workspaceRepos } from './workspace-repos.ts';
 import { completeness, completenessLines } from './completeness.ts';
 import { commands as moduleCmds } from './ingest-modules.ts';
 import { commands as infraCmds } from './ingest-infra.ts';
@@ -77,7 +77,7 @@ const DOC_ROLES = ['doc', 'decision', 'errata', 'rule', 'source'];
 const liveCensus = (ctx: Ctx): CensusRow[] | undefined => { try { const r = readCensus(ctx); return r ?? undefined; } catch { return undefined; } };
 // biome-ignore lint/suspicious/noConfusingVoidType: a handler that returns nothing exits 0 (src/cli.ts), the registry's run type
 type Outcome = void | { skip: string } | { note: string } | typeof SKIP;
-type Opts = { from?: string; skip?: string[]; exclude?: string[]; 'no-fetch'?: boolean; redo?: boolean };
+type Opts = { from?: string; skip?: string[]; exclude?: string[]; plans?: boolean; 'no-fetch'?: boolean; redo?: boolean };
 /** Test seam, never set by the shell: a throw from afterStep aborts the run exactly as a kill would (the checkpoint of the finished step is already on disk). */
 type Hooks = { afterStep?: (step: string) => void; caps?: { docs?: number; plans?: number } };
 
@@ -171,13 +171,19 @@ const BODIES: Record<Step, Body> = {
   async detect({ ctx }) { must(await run(ctx, planCmds, 'setup init'), 'init'); },
   async scan({ ctx, state, opts }) {
     if (isRepoDir(ctx.root)) must(await run(ctx, repoCmds, 'repo', ['scan', ctx.root]), 'repo scan');
+    if (opts.exclude?.length) { // one list for every step and every later run
+      const file = path.join(ctx.dir, 'config.json'), cfg = readConfig(file) as Record<string, unknown>, all = [...new Set([...excludedFolders(ctx.dir), ...opts.exclude])].sort();
+      writeState(ctx, file, `${JSON.stringify({ ...cfg, workspace: { ...(cfg.workspace as object | undefined), exclude: all } }, null, 2)}\n`);
+    }
     const ws = (ctx as Ctx & { workspace?: WorkspaceRepos }).workspace ?? workspaceRepos(ctx.root, ctx.dir, opts.exclude ?? []);
-    const used = new Set<string>();
-    for (const dir of ws.repos) {
-      // the folder name is the id; two clones of different repositories with one folder name take their group folder as a prefix
-      const base = path.basename(dir); let id = base; if (used.has(id)) id = `${path.basename(path.dirname(dir))}-${base}`;
-      used.add(id);
+    for (const [dir, id] of cloneIds(ws.repos)) {
       must(await run(ctx, repoCmds, 'repo', ['scan', dir], { id }), `repo scan ${relOf(ctx, dir)}`);
+    }
+    if (ws.excluded.length) { // a repository an earlier run recorded from a folder now excluded leaves the plan
+      const gone = new Set(ws.excluded.flatMap((d) => [`repo:${slugOf(path.basename(d))}`, `repo:${slugOf(`${path.basename(path.dirname(d))}-${path.basename(d)}`)}`]));
+      for (const d of [ctx.root, ...ws.repos]) { gone.delete(`repo:${slugOf(path.basename(d))}`); }
+      const store = openStore(ctx), rows = store.readKind('repo', { defaults: false }), kept = rows.filter((r) => !gone.has(String(r.id)));
+      if (kept.length !== rows.length) store.writeKind('repo', kept, { precheck: true });
     }
     if (ws.repos.length) ctx.io.out(`repositories found below the project folder: ${ws.repos.length}: ${ws.repos.map((d) => oneLine(relOf(ctx, d), 80)).slice(0, 40).join(', ')}`);
     for (const d of ws.duplicates) (state.skipped ??= []).push({ step: 'scan', reason: `${oneLine(relOf(ctx, d.dir), 120)} is a second checkout of ${oneLine(relOf(ctx, d.of), 120)} (same origin): not read` });
@@ -244,6 +250,14 @@ const BODIES: Record<Step, Body> = {
     const hk = (ctx as Ctx & { takeoverHooks?: Hooks }).takeoverHooks?.caps, cap = hk?.plans ?? MAX_PLANS;
     const all = [ctx.root, ...workspaceRepos(ctx.root, ctx.dir, opts.exclude ?? []).repos].flatMap((d) => mdIn(path.join(d, 'docs', 'superpowers', 'plans'), /\.md$/i)), plans = all.slice(0, cap);
     if (!plans.length) return SKIP;
+    // a plan adopted from the tracker is the scope: saved documents (old and finished plans among them) widen it only when the owner says so
+    if (!opts.plans && openStore(ctx).readKind('ticket', { defaults: false }).some((t) => t.verdict_source === 'tracker-adopt')) {
+      const SP = await import('../../lib/integrations/superpowers.ts');
+      const listed = plans.map((f) => { let n = 0; try { n = SP.parsePlan(SP.readSpFile(f, { max: SP.LIMITS.planBytes }), relOf(ctx, f)).tasks.length; } catch { /* no task headings */ } return { f: relOf(ctx, f), n }; }).filter((p) => p.n > 0);
+      if (!listed.length) return SKIP;
+      ctx.io.outBlock(fenceBlock('saved-plans', listed.slice(0, 15).map((p) => oneLine(`${p.f} (${p.n} tasks)`, 200))));
+      return { skip: `${listed.length} saved plan(s) with ${listed.reduce((a, p) => a + p.n, 0)} task(s) not read: the plan was adopted from the tracker; read them with plangraph setup takeover --redo --plans` };
+    }
     let bad: string | undefined;
     for (const f of plans) {
       try { must(await run(ctx, integrationCmds, 'ingest plan', [relOf(ctx, f)]), 'sp-ingest'); } catch (e) {
@@ -277,14 +291,16 @@ const BODIES: Record<Step, Body> = {
     // every derivation that needs no new credential and writes inside the graph: product modules, ticket-to-repository links, infrastructure from the repository files; a failure is a gap, never a failed takeover. (The git and docs sources also write a coverage page into the workspace, so the table below names their command instead.)
     const derive: Array<[string, CommandMap, string, string[], object]> = [['ingest modules', moduleCmds, 'ingest modules', [], {}], ['record link repo --auto', repoCmds, 'repo', ['link'], { auto: true }], ['ingest infra', infraCmds, 'ingest infra', [], {}]];
     for (const [what, cmds, name, positionals, values] of derive) {
-      if (name === 'ingest modules' && !isRepoDir(ctx.root)) continue; // modules read the project repository
+      if (name === 'ingest modules' && !isRepoDir(ctx.root) && !workspaceRepos(ctx.root, ctx.dir).repos.length) continue; // no repository to read
       try { const r = await run(ctx, cmds, name, positionals, values); if (r.code !== 0) (state.skipped ??= []).push({ step: 'links', reason: `${what} exited ${r.code}: ${oneLine(r.errs[0] ?? r.lines.at(-1) ?? '', 160)}` }); } catch (e) { (state.skipped ??= []).push({ step: 'links', reason: `${what}: ${one(e)}` }); }
     }
     const st = openStore(ctx), repos = st.readKind('repo', { defaults: false }).map((x) => String(x.id));
     if (!repos.length || !(st.readKind('ticket', { defaults: false }).length + st.readKind('ref', { defaults: false }).length)) return SKIP;
+    // with clones below the folder every one is read; else the one repository the plan names
+    const many = workspaceRepos(ctx.root, ctx.dir).repos.length > 0;
     const id = repos.includes(repoId(ctx)) ? repoId(ctx) : repos.length === 1 ? repos[0] : undefined;
-    if (!id) return SKIP;
-    must(await run(ctx, ingestCmds, 'ingest', ['links'], { repo: id }), 'ingest links');
+    if (!many && !id) return SKIP;
+    must(await run(ctx, ingestCmds, 'ingest', ['links'], many ? {} : { repo: id as string }), 'ingest links');
   },
   async trace({ ctx }) {
     const st = openStore(ctx);
@@ -535,7 +551,7 @@ async function takeoverRun(ctx: Ctx, args: Args<Opts>): Promise<number> {
       state.failed.push({ step, reason: `needs ${need}` }); failedNow.add(step); line = `${step}: failed (needs ${need})`;
     } else {
       try {
-        const out = await BODIES[step]({ ctx, state, opts: { ...(noFetch ? { 'no-fetch': true } : {}) } });
+        const out = await BODIES[step]({ ctx, state, opts: { ...(noFetch ? { 'no-fetch': true } : {}), ...(args.values.exclude?.length ? { exclude: args.values.exclude } : {}), ...(args.values.plans ? { plans: true } : {}) } });
         state.done.push(step);
         if (out && out !== SKIP && 'skip' in out) { (state.skipped ??= []).push({ step, reason: out.skip }); line = `${step}: skipped (${out.skip})`; } else if (out && out !== SKIP) line = `${step}: ok (${out.note})`; else line = out === SKIP ? '' : `${step}: ok`;
       } catch (e) {
@@ -578,7 +594,7 @@ const B = { type: 'boolean' };
 export const commands: CommandMap = {
   'setup takeover': {
     run: takeover as never, positionals: [0, 0], writes: 'text', guard: 'none', // the format check is in takeoverRun: an older graph is rebuilt here, a newer or damaged one refused
-    options: { from: { type: 'string' }, skip: { type: 'string', multiple: true }, exclude: { type: 'string', multiple: true, missing: '--exclude needs a folder (relative to the project folder) whose repositories are left out' }, 'no-fetch': B, redo: B },
+    options: { from: { type: 'string' }, skip: { type: 'string', multiple: true }, exclude: { type: 'string', multiple: true, missing: '--exclude needs a folder (relative to the project folder) whose repositories are left out' }, 'no-fetch': B, plans: B, redo: B },
     summary: '[--from STEP] [--skip STEP] [--no-fetch] [--redo]: resumable pipeline (detect, scan, census, history, docs, plans, fetch, links, rules, trace, history-reqs, identities, baseline, build, check, map, docs-build, report) with checkpoints in cache/takeover.json (a finished run says so and runs nothing: --from STEP or --redo run again) and a gap report of every unknown plus the questions only the owner can answer',
   },
 };

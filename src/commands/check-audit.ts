@@ -56,9 +56,20 @@ async function audit(ctx: Ctx, args: Args<{ run?: boolean; verbose?: boolean }>)
   const tracker = new Map<string, string>();
   for (const x of d.all('SELECT "type", "id", sys, xid FROM xref ORDER BY "id"') as Rec[]) if (x.type === 'ticket' && sysName(String(x.sys)) === 'jira' && !tracker.has(String(x.id))) tracker.set(String(x.id), String(x.xid));
   const present = new Set(repoFiles(ctx)?.files.map((f) => f.path) ?? []);
-  const wanted = new Set(open.flatMap((k) => (tracker.has(k) ? [tracker.get(k) as string] : [])));
-  const { byKey, cut } = commitFilesForKeys(ctx.root, wanted);
-  const finished = open.filter((k) => { const f = files.get(k) ?? [], key = tracker.get(k); return f.length > 0 && key !== undefined && (byKey.get(key)?.length ?? 0) > 0 && f.every((p) => present.has(p)); });
+  // a task that lists no file is found by the commits that name its tracker key, in every repository of the workspace
+  const wanted = new Set([...tasks].flatMap((k) => (tracker.has(k) ? [tracker.get(k) as string] : [])));
+  const byKey = new Map<string, number>();
+  let cut = '';
+  for (const dir of [...(isRepoDir(ctx.root) ? [ctx.root] : []), ...workspaceRepos(ctx.root, ctx.dir).repos]) {
+    const got = commitFilesForKeys(dir, wanted);
+    if (got.cut) cut = got.cut;
+    for (const [k, f] of got.byKey) byKey.set(k, (byKey.get(k) ?? 0) + f.length);
+  }
+  const real = [...tasks].filter((k) => !/^sp:[^/]+$/.test(k)); // an epic groups tasks and has no code of its own
+  const bare = real.filter((k) => !(files.get(k)?.length));
+  const found = bare.filter((k) => (byKey.get(tracker.get(k) ?? '') ?? 0) > 0);
+  if (bare.length) out(`code found through commits naming the key: ${found.length} of ${bare.length} task(s); ${bare.length - found.length} could not be checked (no listed file, no commit names their key)`);
+  const finished = open.filter((k) => { const f = files.get(k) ?? [], key = tracker.get(k); return key !== undefined && (byKey.get(key) ?? 0) > 0 && f.every((p) => present.has(p)); });
   out(`${finished.length} open task(s) have a commit naming their key and every listed file present${cut ? `; ${cut}` : ''}`);
   if (finished.length) ctx.io.outBlock(fenceBlock('audit-finished', finished.slice(0, v ? 500 : SHOWN).map((k) => oneLine(`${k} ${tracker.get(k)}`, 200))));
   // blockers that contradict the statuses
@@ -70,11 +81,11 @@ async function audit(ctx: Ctx, args: Args<{ run?: boolean; verbose?: boolean }>)
   const reqs = openStore(ctx).readKind('requirement', { defaults: false });
   if (!reqs.length) out('no requirement is stored (plangraph ingest requirements DOC...)');
   else { const c = requirementCounts(reqs as never); out(`${c.live} requirement(s)${Object.entries(c.byState).map(([k, n]) => `, ${k} ${String(n)}`).join('')} (detail: plangraph spec gaps)`);
-    const bare = reqs.filter((r) => r.status !== 'dropped' && r.state === 'orphan' && r.crossCutting !== true).map((r) => oneLine(`${String(r.id)} ${String(r.text ?? '')}`, 160)); // no plan task covers it: work that is missing from the plan
+    const bare = reqs.filter((r) => r.status !== 'dropped' && r.state === 'orphan' && r.scope !== 'cross-cutting').map((r) => oneLine(`${String(r.id)} ${String(r.text ?? '')}`, 160)); // no plan task covers it: work that is missing from the plan
     out(`${bare.length} criteria no task covers`);
     if (bare.length) ctx.io.outBlock(fenceBlock('audit-criteria', bare.slice(0, v ? 500 : SHOWN)));
     // evidence in the code itself: a test file or a commit message that names the criterion's reference. What the code does is not judged here.
-    const refs = [...new Set(reqs.filter((r) => r.status !== 'dropped' && r.crossCutting !== true).map((r) => String(r.ref ?? r.id)))].sort();
+    const refs = [...new Set(reqs.filter((r) => r.status !== 'dropped' && r.scope !== 'cross-cutting').map((r) => String(r.ref ?? r.id)))].sort();
     const named = namedInRepos(ctx, refs);
     const silent = refs.filter((r) => !named.has(r));
     out(`${silent.length} of ${refs.length} criteria are named by no test file and no commit message`);

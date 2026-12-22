@@ -8,6 +8,8 @@ import { openStore } from '../../lib/planstore.ts';
 import { ticketKeys } from '../../lib/graph/github.ts';
 import { slugOf } from '../../lib/graph/repo.ts';
 import { filesByKey, readCommitFacts } from '../../lib/modules/evidence.ts';
+import { commitFilesForKeys } from './evidence-io.ts';
+import { cloneIds, workspaceRepos } from './workspace-repos.ts';
 import { deriveModules } from '../../lib/modules/derive.ts';
 import { linkTickets } from '../../lib/modules/links.ts';
 import { mergeModules, readModules, writeModules } from '../../lib/modules/store.ts';
@@ -62,22 +64,36 @@ async function modules(ctx: Ctx, args: Args<Opts>): Promise<number> {
   const repos = store.readKind('repo', { defaults: false }).map((r) => String(r.id));
   const want = repo === undefined ? undefined : repo.startsWith('repo:') ? repo : `repo:${repo}`;
   if (want !== undefined && !repos.includes(want)) throw usage(`unknown repository ${oneLine(want, 80)}: not in repos.jsonl (run plangraph ingest repos first)`);
-  if (!isRepoDir(ctx.root)) throw usage('the project folder is not a git repository');
-  const repoId = want ?? (repos.length === 1 ? repos[0] : repos.find((r) => r === `repo:${slugOf(path.basename(ctx.root))}`)) ?? '';
-  let scan: ReturnType<typeof readRepo>;
-  try { scan = readRepo(ctx.root); } catch { throw usage('cannot read the repository'); }
-  const manifests = new Map(scan.files.flatMap((f) => (f.text === undefined ? [] : [[f.path, f.text] as const])));
-  const codeowners = ['CODEOWNERS', '.github/CODEOWNERS', 'docs/CODEOWNERS'].map((p) => manifests.get(p) ?? '').join('\n');
+  // the project repository, and every clone below the folder under its own id; a clone's paths and module ids carry its folder and name, so two repositories never share a module
+  const clones = want === undefined ? [...cloneIds(workspaceRepos(ctx.root, ctx.dir).repos)].map(([dir, id]) => ({ dir, id: `repo:${slugOf(id)}`, slug: slugOf(id) ?? id, rel: `${path.relative(ctx.root, dir).split(path.sep).join('/')}/` })).filter((c) => repos.includes(c.id)) : [];
+  const rootId = want ?? (repos.length === 1 ? repos[0] : repos.find((r) => r === `repo:${slugOf(path.basename(ctx.root))}`)) ?? '';
+  if (!isRepoDir(ctx.root) && !clones.length) throw usage('the project folder is not a git repository');
+  const targets = [...(isRepoDir(ctx.root) ? [{ dir: ctx.root, id: rootId, slug: '', rel: '' }] : []), ...clones];
   const people = new Set(store.readKind('person', { defaults: false }).map((p) => p.id).filter((i): i is string => typeof i === 'string'));
   const commits = readCommitFacts(ctx);
-  const derived = deriveModules({ repo: repoId, paths: scan.paths, manifests, codeowners, people, ...(cochange ? { commits } : {}) });
+  const derived = targets.flatMap((t) => {
+    let scan: ReturnType<typeof readRepo>;
+    try { scan = readRepo(t.dir); } catch { throw usage('cannot read the repository'); }
+    const manifests = new Map(scan.files.flatMap((f) => (f.text === undefined ? [] : [[f.path, f.text] as const])));
+    const codeowners = ['CODEOWNERS', '.github/CODEOWNERS', 'docs/CODEOWNERS'].map((p) => manifests.get(p) ?? '').join('\n');
+    const mods = deriveModules({ repo: t.id, paths: scan.paths, manifests, codeowners, people, ...(cochange && t.rel === '' ? { commits } : {}) });
+    if (t.rel === '') return mods;
+    // a repository with no sub-module of its own is one product module of the workspace
+    if (!mods.length && scan.paths.length) return [{ id: `mod:${t.slug}`, name: t.slug, paths: [`${t.rel}**`], source: 'directory' as const, conf: 'medium' as const, owners: [], repo: t.id }];
+    return mods.map((m) => ({ ...m, id: m.id.replace(/^mod:/, `mod:${t.slug}-`), paths: m.paths.map((p) => `${t.rel}${p}`) }));
+  });
+  const cloneFiles = new Map<string, string[]>(); // the files of each clone's commits that name a tracked key, listed with the clone's folder
+  if (clones.length) {
+    const keys = new Set(store.readKind('xref', { defaults: false }).filter((x) => x.type === 'ticket').map((x) => str(x.xid)));
+    for (const c of clones) for (const [k, fl] of commitFilesForKeys(c.dir, keys).byKey) cloneFiles.set(k, [...(cloneFiles.get(k) ?? []), ...fl.map((f) => `${c.rel}${f}`)]);
+  }
   const merged = mergeModules(readModules(ctx.dir), derived);
   const by = (s: string): number => derived.filter((m) => m.source === s).length;
   const kept = merged.filter((m) => m.source === 'owner').length, stale = merged.filter((m) => m.stale === true).length;
   if (!dry) writeModules(ctx.dir, merged);
   const cfg = (ctx.config() as { modules?: { components?: unknown } }).modules?.components;
   const componentMap = cfg !== null && typeof cfg === 'object' && !Array.isArray(cfg) ? Object.fromEntries(Object.entries(cfg).filter((e): e is [string, string] => typeof e[1] === 'string')) : {};
-  const map = linkTickets({ modules: merged.filter((m) => m.stale !== true), tickets: ticketFacts(ctx, store, filesByKey(commits)), componentMap });
+  const map = linkTickets({ modules: merged.filter((m) => m.stale !== true), tickets: ticketFacts(ctx, store, new Map([...filesByKey(commits), ...cloneFiles])), componentMap });
   if (!dry) {
     const f = path.join(ctx.dir, 'cache', 'module-links.jsonl');
     precheckTargets(ctx, [f]);
