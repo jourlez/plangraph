@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-22
+
+Setup reads the whole workspace, a plan can be adopted from tracker issues, the plan is audited against the code, and CI and releases are faster.
+
 ### Changed (release speed)
 - Research basis: of the last 59 CI runs, 19 failed and a failed run took 48 minutes against 23 for a success, so failure costs more than any slow job. Ten of the 19 failed in the registry-wide tests (golden, explain budget, fuzz shapes, TOKENS.md, alignment, callers), found 25 to 48 minutes into CI; three in the mutation run; the macOS smoke job often ended at its time limit (4.2.2 found the cause: no `macos-latest` runner was given).
 - `scripts/related-tests.ts` (the pre-push hook) always runs the contract tests, uncapped, when a source, skill, hook, doc, README or package file is staged. They are found by content (a test that iterates the command registry, or checks exported functions for production callers), never by a name list. The 80-test fan-out cap used to sample them away, so they first failed in CI. Touching one command file now selects alignment, golden, json-envelope, hostile-fuzz, contract, readme, packaging, callers and surface-commands.
