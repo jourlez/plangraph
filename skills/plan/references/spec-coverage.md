@@ -88,3 +88,12 @@ Specified and ticketed say nothing about delivery. `plangraph status --spec` als
 
 - `plangraph status --spec` (per module: requirements, covered, partial, pending, no task, waived, fragments (waive candidates, counted), percent covered, percent done, delivered bounds, stage deadline, planned finish, LATE) and `plangraph spec gaps` (the requirements with no confirmed ticket, with line numbers).
 - `plangraph check --spec` fails on suspect links (the requirement text changed since the link was confirmed), orphan decisions and config problems. After reading the changed text: `plangraph spec accept REQ --suspect-ok`.
+
+## Does the code do what a criterion says
+
+`plangraph check audit --run` lists what is mechanical: missing files, Done without code, criteria no task covers and criteria no test or commit names. Whether the code does what a criterion says takes reading it, so do this only when the owner asks, and say first how many criteria it covers.
+
+1. For each criterion in scope: `plangraph find` and the task's listed files give the code; read it and its tests.
+2. Answer met, partly met or not met, with the file and line that shows it. Unsure is its own answer.
+3. A task whose criteria are all met and whose tracker status is behind: `plangraph record verify KEY --evidence "what was read, where"`. Report every not met or unsure criterion to the owner; change nothing for them.
+
