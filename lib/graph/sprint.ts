@@ -30,6 +30,15 @@ export function sameWindow(a: { start: unknown; end: unknown }, b: { start: unkn
   return shared > 0 && shared / union >= 0.8;
 }
 
+/** The sprint an issue is in now, out of every sprint its field lists (the history): the active one, else the earliest future one, else the latest closed one.
+ *  "Earlier" is by the start day, else the number in the name, else the id; the list's own order decides only when no entry has a known state (the last one). */
+export function currentSprint<T extends { id?: unknown; name?: unknown; state?: unknown; start?: unknown }>(list: readonly T[]): T | undefined {
+  const num = (s: T): number => sprintNumber(typeof s.name === 'string' ? s.name : null) ?? 0, id = (s: T): number => Number(String(s.id).replace(/^jira:/, '')) || 0;
+  const order = (a: T, b: T): number => { const x = dayOf(a.start), y = dayOf(b.start); return (x !== null && y !== null ? x - y : 0) || num(a) - num(b) || id(a) - id(b); };
+  const inState = (state: string): T[] => list.filter((s) => String(s.state).toLowerCase() === state).sort(order);
+  return inState('active').at(-1) ?? inState('future')[0] ?? inState('closed').at(-1) ?? list.at(-1);
+}
+
 /** The windows that decide a sprint number: the plan's sprint rows that carry dates (they win), then each window the tracker shows that matches none of them, numbered by the lowest number among its sprint names. */
 export function sprintWindows(planRows: ReadonlyArray<{ n: unknown; start?: unknown; end?: unknown; boards?: unknown }>, observed: Iterable<Record<string, unknown>>): SprintWindow[] {
   const out: SprintWindow[] = [];

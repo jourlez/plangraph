@@ -14,8 +14,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  ECO_JQL, BETA_JQL, PEOPLE, POINTS_FIELD, SPRINT_FIELD, connectAlias, expectedVelocity, generate, makeWorld, personId, sprintNumber, sprintWindow, touch, velocityLines, writePlan, addRows,
-} from './helpers/real-project.ts';
+  ECO_JQL, BETA_JQL, PEOPLE, POINTS_FIELD, SPRINT_FIELD, connectAlias, expectedVelocity, generate, makeWorld, personId, sprintNumber, sprintWindow, touch, velocityLines, writePlan, addRows, sprintNow } from './helpers/real-project.ts';
 import type { Issue, Model, PlanFacts, RunResult, World } from './helpers/real-project.ts';
 import { assertMode } from './helpers/posix-mode.ts';
 
@@ -26,7 +25,6 @@ const must = (r: RunResult, code = 0): RunResult => { assert.equal(r.code, code,
 const lines = (r: RunResult): string[] => r.out.split('\n');
 const fieldOf = (it: Issue, k: string): unknown => it.fields[k];
 const statusOf = (it: Issue): string => (it.fields.status as { name: string }).name;
-const lastSprint = (it: Issue): { id: number; name: string; state: string } | null => { const s = (fieldOf(it, SPRINT_FIELD) as Array<{ id: number; name: string; state: string }> | null) ?? []; return s.length ? s.reduce((a, b) => (b.id > a.id ? b : a)) : null; };
 const cacheFile = (w: World): string => path.join(w.repo, '.plangraph', 'cache', 'jira.jsonl');
 interface Obs { sys: string; xid: string; fields: Record<string, string>; seen: string }
 const cacheRows = (w: World): Obs[] => fs.readFileSync(cacheFile(w), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Obs);
@@ -77,11 +75,11 @@ describe('world A: the tester session on a 1500 ticket project', () => {
     assert.deepEqual(j.data.sprints.map((s) => [s.sprint, s.done, s.points, s.withoutPoints]), [...want].sort(([a], [b]) => a - b).map(([n, v]) => [n, v.done, v.pts, v.unsized]));
   });
 
-  test('the odd tickets are in the cache as the tracker holds them: last sprint by id, no sprint, no points, assignee as written', () => {
+  test('the odd tickets are in the cache as the tracker holds them: the current sprint, no sprint, no points, assignee as written', () => {
     const rows = new Map(cacheRows(A).map((o) => [o.xid, o.fields]));
     assert.equal(rows.size, N);
     for (const it of issues) {
-      const f = rows.get(it.key) as Record<string, string>, last = lastSprint(it), pts = fieldOf(it, POINTS_FIELD) as number | null, who = it.fields.assignee as { displayName: string } | null;
+      const f = rows.get(it.key) as Record<string, string>, last = sprintNow(it), pts = fieldOf(it, POINTS_FIELD) as number | null, who = it.fields.assignee as { displayName: string } | null;
       assert.equal(f.sprint_name ?? '', last?.name ?? '', `${it.key} sprint`);
       assert.equal(f.sprint_state ?? '', last?.state ?? '', `${it.key} sprint state`);
       assert.equal(f.story_points ?? '', pts === null ? '' : String(pts), `${it.key} points`);
@@ -95,8 +93,8 @@ describe('world A: the tester session on a 1500 ticket project', () => {
     must(A.cli(['ingest', 'fetch', '--sys', 'jira']));
     assert.equal(A.cacheRows(), N);
     assert.deepEqual(cacheState(A), before);
-    const reopened = keysWhere(issues, (it, i) => statusOf(it) === 'Done' && lastSprint(it)?.state === 'closed' && i % 40 === 0);
-    const moved = keysWhere(issues, (it, i) => lastSprint(it)?.state === 'closed' && statusOf(it) === 'Done' && i % 53 === 1);
+    const reopened = keysWhere(issues, (it, i) => statusOf(it) === 'Done' && sprintNow(it)?.state === 'closed' && i % 40 === 0);
+    const moved = keysWhere(issues, (it, i) => sprintNow(it)?.state === 'closed' && statusOf(it) === 'Done' && i % 53 === 1);
     const resized = keysWhere(issues, (it, i) => fieldOf(it, POINTS_FIELD) !== null && i % 61 === 2);
     assert.ok(reopened.length >= 20 && moved.length >= 15 && resized.length >= 15, `${reopened.length} ${moved.length} ${resized.length}`);
     change(reopened, () => ({ status: { name: 'In Progress' }, resolutiondate: null }), '2026-09-01T10:00:00.000+0000');
@@ -129,7 +127,7 @@ describe('world A: the tester session on a 1500 ticket project', () => {
 
   test('a) a status that changed in Jira since the fetch comes in through the snapshot; the sprint and points of the same rows are kept', () => {
     const before = cacheState(A), rows = new Map(cacheRows(A).map((o) => [o.xid, o.fields]));
-    const flip = keysWhere(issues, (it, i) => statusOf(it) === 'Done' && lastSprint(it)?.state === 'closed' && i % 31 === 3);
+    const flip = keysWhere(issues, (it, i) => statusOf(it) === 'Done' && sprintNow(it)?.state === 'closed' && i % 31 === 3);
     assert.ok(flip.length >= 30, `${flip.length}`);
     change(flip, () => ({ status: { name: 'To Do' }, resolutiondate: null }), '2026-09-10T10:00:00.000+0000');
     A.serve({ ...model, issues });

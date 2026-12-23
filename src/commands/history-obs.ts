@@ -14,7 +14,7 @@ const MAX_ROWS = 250_000;
 const memo = new WeakMap<Ctx, Obs[]>(), byKeyMemo = new WeakMap<Ctx, Map<string, Obs>>();
 
 /** One observation per Jira work_item of the history tier: sys `jira:<tenant>` (the alias it was ingested under; plain `jira` when that is not a valid system name), xid the issue key; fields status, updated, title, story_points, assignee (the display
- *  name), sprint_name and sprint_state (the active sprint of the issue, else its latest one). Empty when the graph has no history or no Jira rows. */
+ *  name), sprint_name and sprint_state (of the active sprint of the issue, else the earliest future one, else the latest closed one). Empty when the graph has no history or no Jira rows. */
 export function historyObs(ctx: Ctx): Obs[] {
   const hit = memo.get(ctx);
   if (hit) return hit;

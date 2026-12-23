@@ -10,6 +10,7 @@ import { parseLedger, parsePlan } from '../integrations/superpowers.ts';
 import { EXT_REL_RE, EXT_TYPE_RE, isNodeType, sysOk, xidOk } from './files.ts';
 import type { NodeType } from './files.ts';
 import { readGithub } from './github.ts';
+import { currentSprint } from './sprint.ts';
 import { FIELD_KEY, MAX_FIELDS, MAX_LINKS, TEXT } from './obs.ts';
 export { OBS_COLUMNS, obsProblem } from './obs.ts';
 
@@ -144,7 +145,8 @@ const jira: GraphProvider = {
     const pointsKnown = (typeof pf === 'string' && /^customfield_\d{1,9}$/.test(pf)) || r.snapshot.issues.some((i) => i.story_points !== undefined);
     for (const i of r.snapshot.issues) {
       const fields: Record<string, FieldValue> = { summary: text(i.summary), status: text(i.status), assignee: text(i.assignee), updated: text(i.updated), resolved: text(i.resolutiondate) };
-      if (i.sprint?.length) { fields.sprint = i.sprint.map((s) => s.id).join(','); fields.sprint_name = text(i.sprint[i.sprint.length - 1]?.name); fields.sprint_state = text(i.sprint[i.sprint.length - 1]?.state); }
+      const now = currentSprint(i.sprint ?? []); // listed last: readers take the last id of `sprint` as the one `sprint_name` and `sprint_state` describe
+      if (now !== undefined) { fields.sprint = [...(i.sprint ?? []).filter((s) => s !== now), now].map((s) => s.id).join(','); fields.sprint_name = text(now.name); fields.sprint_state = text(now.state); }
       if (i.story_points !== undefined) fields.story_points = text(String(i.story_points));
       // field-level merge: what this input cannot say stays as the cache holds it (a whole-row replacement would erase what ingest fetch stored)
       const was = opts.prev?.get(`${sys}\0${i.key}`)?.fields;
