@@ -35,7 +35,7 @@ export const POSIX_ONLY: Readonly<Record<string, string>> = Object.freeze({
 
 /** the test files that reach code which differs by platform; each is quick, and together they run in a few minutes on one Windows runner (every push and pull request; the full portable group runs at release) */
 export const WINDOWS_SMOKE: readonly string[] = Object.freeze([
-  'test/platform-fs.test.ts', 'test/solver-launcher-node.test.ts', 'test/child-env.test.ts', 'test/fetch-allowlist.test.ts', 'test/fetch-trust.test.ts',
+  'test/jira-windows-vault.test.ts', 'test/platform-fs.test.ts', 'test/solver-launcher-node.test.ts', 'test/child-env.test.ts', 'test/fetch-allowlist.test.ts', 'test/fetch-trust.test.ts',
   'test/store.test.ts', 'test/lock-bound.test.ts', 'test/store2-txn.test.ts', 'test/store2-batches.test.ts', 'test/jsonl-read.test.ts', 'test/config-read.test.ts',
   'test/consent-token.test.ts', 'test/consent-hook.test.ts', 'test/jira.test.ts', 'test/trust-kills-jira-credentials.test.ts', 'test/trust-kills-jsonl.test.ts',
   'test/mutation-kills-fsafe.test.ts', 'test/state-paths.test.ts', 'test/launchers.test.ts', 'test/githooks-install.test.ts', 'test/install-path.test.ts',

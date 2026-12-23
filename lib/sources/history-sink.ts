@@ -57,7 +57,7 @@ export function historySink(ctx: HistoryCtx, opts: HistorySinkOptions = {}): His
         draftRows.push(row as Row);
       }
       const r = await retryLocked(() => writeHistoryRows(ctx, kind, draftRows, { seen: o.seen }));
-      return { added: r.added, changed: r.changed, same: r.unchanged };
+      return { added: r.added, changed: r.changed, same: r.unchanged, ...(r.trimmed ? { trimmed: r.trimmed } : {}) };
     },
     async markGone(kind, ids, at): Promise<number> {
       const r = await retryLocked(() => writeHistoryRows(ctx, kind, [], { seen: at, gone: ids, locate: (k, which) => lookup.locate(k, which) }));

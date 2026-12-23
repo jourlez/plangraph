@@ -1,6 +1,7 @@
 // The Azure DevOps source (docs/sources/ADO.md): projects, repositories (with branch policies), pipelines (with 30 and 90 day run summaries
 // aggregated from builds) and pull requests (with threads, commits and work item links), as drafts of the history kinds. Read-only, through an
 // injected client; nothing here starts a process, reads a file or holds a secret. Units: one per project and one per repository for pull requests.
+import { limiter, pool } from '../../pool.ts';
 import { AzError } from '../../fetch/az.ts';
 import { validateRow } from '../../history/validate.ts';
 import type { HistoryRowDraft, HistorySink, OpenItemDraft, PutResult, Source, SourceContext, SourceRun, SourceUnit } from '../port.ts';
@@ -29,6 +30,12 @@ export interface AdoOptions {
   caps?: Partial<Caps>;
   /** Pages of builds read per project (1000 builds a page). Default 100. */
   maxBuildPages?: number;
+  /** Repositories read at the same time (default 4). */
+  unitConcurrency?: number;
+  /** Requests in flight at the same time, over all repositories (default 12), so parallel reads do not run into the organization's rate limit. */
+  maxInFlight?: number;
+  /** Pull requests read at the same time (default 6): their threads, commits and links are by far the most requests of a run. */
+  prConcurrency?: number;
   /** Read the branch statistics of every repository (one request each). Default true. */
   branchStats?: boolean;
   /** Read the YAML text of every pipeline definition (one request each). Default true. */
@@ -47,7 +54,8 @@ const NO_RUNS: RunStats = { windows: [{ window_days: 30, total: 0, succeeded: 0,
 type Reposet = { ok: true; repos: J[] } | { ok: false; err: unknown };
 
 export function adoSource(o: AdoOptions): AdoSource {
-  const api: AdoApi = makeAdoApi(o.org, o.get, o.apiVersion);
+  const inFlight = limiter(o.maxInFlight ?? 12);
+  const api: AdoApi = makeAdoApi(o.org, ((...args) => inFlight(() => o.get(...args))) as AdoOptions['get'], o.apiVersion);
   const org = o.org, caps: Caps = { ...DEFAULT_CAPS, ...(o.caps ?? {}) }, keys = o.keys ?? DEFAULT_KEYS;
   const denied = new Map<string, { status: number | undefined; what: string }>();
   let repoMemo = new Map<string, Promise<Reposet>>();
@@ -61,7 +69,7 @@ export function adoSource(o: AdoOptions): AdoSource {
   /** Collects what went wrong in one load, so a failing endpoint never crashes the load and never lets rows be marked gone. */
   function tracker(unitId: string) {
     const openItems: OpenItemDraft[] = [], errors: string[] = [], seen = new Set<string>();
-    const st = { partial: false };
+    const st = { partial: false, truncated: false };
     return {
       openItems, errors, st,
       /** Run `fn`; on an access error record an open item (once per subject and need), on a missing item (404) record a note only when `soft`, on anything else record an error. */
@@ -70,6 +78,9 @@ export function adoSource(o: AdoOptions): AdoSource {
           if (isAccess(e)) {
             st.partial = true;
             if (!seen.has(`${subject}|${needs}`)) { seen.add(`${subject}|${needs}`); openItems.push({ class: 'access', subject, text: `Azure DevOps ${what} for ${subject} answered ${e.status ?? e.code}; the rows that need it are left out.`, needs }); }
+          } else if (e instanceof AzError && e.code === 'too_large') {
+            st.truncated = true; // it will be as large next time: said once, never counted as a failure, and nothing is marked gone on it
+            openItems.push({ class: 'limit', subject, text: `Azure DevOps ${what} for ${subject} is larger than the answer size that is read; the rows that need it are left out.`, needs });
           } else if (e instanceof AzError && e.code === 'not_found' && soft) { /* a disabled repository answers 404: expected */ } else {
             st.partial = true;
             errors.push(`${unitId}: ${what}: ${e instanceof AzError ? `${e.code}${e.status !== undefined ? ` ${e.status}` : ''}` : 'unexpected error'}: ${(e as Error)?.message ?? ''}`.slice(0, 300));
@@ -147,7 +158,7 @@ export function adoSource(o: AdoOptions): AdoSource {
     const pRows = accept('pipeline', pipelineRows, excluded), rRows = accept('repo', repoRows, excluded);
     const expected = 1 + repos.length + defs.length;
     const fetched = projectRows.length + pRows.length + rRows.length;
-    const complete = !t.st.partial && excluded.length === 0;
+    const complete = !t.st.partial && !t.st.truncated && excluded.length === 0;
     await put('project', projectRows, false);
     await put('repo', rRows, complete);
     await put('pipeline', pRows, complete);
@@ -179,27 +190,36 @@ export function adoSource(o: AdoOptions): AdoSource {
         for (const status of ['completed', 'abandoned'] as const) listed.push(...((await t.guard(repoId, `the ${status} pull requests`, need, () => api.pullRequests(project, guid, { status, closedSince: since }))) ?? []));
       }
     }
+    const listCut = t.st.truncated; // a list that was too large: the watermark must not pass what it held
     const byId = new Map<number, J>();
     for (const p of listed) if (typeof p.pullRequestId === 'number') byId.set(p.pullRequestId, p);
     const prRows: (HistoryRowDraft | undefined)[] = [], edgeRows: HistoryRowDraft[] = [];
     if (guid !== undefined) {
-      for (const [n, pr] of [...byId.entries()].sort((a, b) => a[0] - b[0])) {
-        const sub = prIdOf(repoId, n), need = 'Read access to the code of the project';
-        // three independent reads of one pull request, together: by far the most requests of a run
-        const [threads = [], commits = [], links = []] = await Promise.all([
+      const todo = [...byId.entries()].sort((a, b) => a[0] - b[0]), need = 'Read access to the code of the project';
+      const read = ([n]: [number, J]) => {
+        const sub = prIdOf(repoId, n);
+        return Promise.all([
           t.guard(sub, 'the pull request threads', need, () => api.prThreads(project, guid, n)),
           t.guard(sub, 'the pull request commits', need, () => api.prCommits(project, guid, n)),
           t.guard(sub, 'the pull request work item links', need, () => api.prWorkItems(project, guid, n)),
         ]);
-        const m = mapPullRequest({ org, project, repoName, pr, threads, commits, links, person: ctx.person, keys, caps });
-        prRows.push(m?.pr);
-        if (m !== undefined) edgeRows.push(...m.edges);
+      };
+      // a slice at a time, mapped in number order, so the rows do not depend on which answer came first and only a slice of raw answers is held
+      const size = Math.max(1, o.prConcurrency ?? 6);
+      for (let from = 0; from < todo.length; from += size) {
+        const slice = todo.slice(from, from + size), answers = await pool(slice, size, read);
+        for (const [i, [, pr]] of slice.entries()) {
+          const [threads = [], commits = [], links = []] = answers[i] as Awaited<ReturnType<typeof read>>;
+          const m = mapPullRequest({ org, project, repoName, pr, threads, commits, links, person: ctx.person, keys, caps });
+          prRows.push(m?.pr);
+          if (m !== undefined) edgeRows.push(...m.edges);
+        }
       }
     }
     const rows = accept('pull_request', prRows, excluded), edges = accept('edge', edgeRows, excluded);
     const goodIds = new Set(rows.map((r) => r.id));
     const keepEdges = edges.filter((e) => goodIds.has(String(e.from)));
-    const complete = !t.st.partial && excluded.length === 0 && mode === 'full';
+    const complete = !t.st.partial && !t.st.truncated && excluded.length === 0 && mode === 'full';
     const clean = !t.st.partial && excluded.length === 0;
     if (rows.length > 0 || complete) written = addPut(written, await sink.put('pull_request', rows, { seen: at, source: SYSTEM, unit: unit.id, complete }));
     if (keepEdges.length > 0 || complete) written = addPut(written, await sink.put('edge', keepEdges, { seen: at, source: SYSTEM, unit: unit.id, complete }));
@@ -208,7 +228,7 @@ export function adoSource(o: AdoOptions): AdoSource {
       await reconcileGone(sink, 'edge', `references|${repoId}#`, new Set(keepEdges.map((e) => e.id)), at);
     }
     const overlap = o.overlapMs ?? 3_600_000;
-    return { source: SYSTEM, unit: unit.id, fetched: rows.length, written, expected: byId.size, excluded, openItems: t.openItems, errors: t.errors, complete: clean, mode, ...(clean ? { watermark: new Date(now.getTime() - overlap).toISOString() } : {}) };
+    return { source: SYSTEM, unit: unit.id, fetched: rows.length, written, expected: byId.size, excluded, openItems: t.openItems, errors: t.errors, complete: clean, mode, ...(clean && !listCut ? { watermark: new Date(now.getTime() - overlap).toISOString() } : {}) };
   }
 
   function loadDenied(unit: SourceUnit): AdoRun {
@@ -218,6 +238,7 @@ export function adoSource(o: AdoOptions): AdoSource {
   }
 
   return {
+    concurrency: o.unitConcurrency ?? 4,
     id: 'ado',
     kinds: Object.freeze(['project', 'repo', 'pipeline', 'pull_request', 'edge']),
     async plan(): Promise<SourceUnit[]> {

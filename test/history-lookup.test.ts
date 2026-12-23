@@ -139,7 +139,7 @@ test('markGone rewrites only the shards that hold the ids, the same bytes with a
   const ra = writeHistoryRows(a, 'commit_ref', [], { seen: LAST, gone: ids, locate: (k, w) => historyLookup(a).locate(k, w) });
   const rb = writeHistoryRows(b, 'commit_ref', [], { seen: LAST, gone: ids }); // the default: every shard read, only the holders written
   assert.deepEqual(ra, rb);
-  assert.deepEqual(ra, { added: 0, changed: 0, unchanged: 0, gone: 2, missing: 1, shards: holders });
+  assert.deepEqual(ra, { added: 0, changed: 0, unchanged: 0, gone: 2, missing: 1, trimmed: 0, shards: holders });
   const now = stat(a);
   for (const [rel, s] of before) if (!holders.includes(rel)) assert.equal(now.get(rel), s, `${rel} untouched`);
   for (const f of listHistoryFiles(a)) assert.equal(fs.readFileSync(path.join(a, f.rel), 'utf8'), fs.readFileSync(path.join(b, f.rel), 'utf8'), f.rel);

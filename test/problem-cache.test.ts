@@ -55,8 +55,10 @@ test('an added or removed file moves the key too', async () => {
 });
 
 test('a file touched within 2 seconds of the write is too new to trust', async () => {
-  const { dir } = await world();
-  buildProblemCache(dir); // the fixture files were just written: no backdating
+  const { dir, nodeFile } = await world();
+  // touched now, not when the fixture was made: on a slow runner that is already more than 2 seconds ago
+  const soon = new Date(Date.now() + 60_000); fs.utimesSync(nodeFile, soon, soon);
+  buildProblemCache(dir); // no backdating
   assert.equal(readProblemCache(dir), null);
 });
 

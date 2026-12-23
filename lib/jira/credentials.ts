@@ -9,16 +9,35 @@ import type { CredentialOptions, Exec, JiraCredentials, SiteEntry } from './type
 // ---------------------------------------------------------------- credentials
 /** The real helper runner for `env`: the child gets the allowlisted environment of its helper, never `env` itself. */
 const execWith = (env: Record<string, string | undefined>): Exec => (file, args) => {
-  return new Promise<string>((resolve, reject) => execFile(file, args, { env: childEnv(file, env), timeout: 10000, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));
+  return new Promise<string>((resolve, reject) => execFile(file, args, { env: childEnv(file, env), timeout: 30000, maxBuffer: 65536, windowsHide: true }, (e, out) => (e ? reject(new Error('helper failed')) : resolve(String(out)))));
 };
-// Windows Credential Manager through the PasswordVault of Windows PowerShell 5.1 (it ships with Windows; there is no console tool that prints a stored
-// secret). The service name is the vault resource (cmdkey / the Credential Manager app store it as a generic credential with that target). It is placed
-// inside a single-quoted PowerShell string, so only names that cannot end that string are accepted (a host name or `plangraph-jira:host`); anything
-// else gets no helper, and the lookup falls through to the next source.
+// Windows has two credential stores and Windows PowerShell 5.1 (it ships with Windows) reads both: the PasswordVault ("Web Credentials"), and the
+// generic "Windows Credentials" that cmdkey and the Credential Manager app create, which the vault cannot see and only CredRead (advapi32) returns. A
+// generic credential whose user name is an email answers `email:token`. The service name is placed inside a single-quoted PowerShell string, so only
+// names that cannot end that string are accepted (a host name or `plangraph-jira:host`); anything else gets no helper, and the lookup falls through
+// to the next source. The script holds no double quote (the C# literal is joined from [char]34), so no argument quoting can change it.
 const VAULT_NAME = /^[A-Za-z0-9._:@-]{1,200}$/;
+const CRED_READ = [
+  'using System; using System.Runtime.InteropServices;',
+  'public static class PgCred {',
+  '[StructLayout(LayoutKind.Sequential)] struct C { public int Flags; public int Type; public IntPtr Target; public IntPtr Comment; public long Written; public int Size; public IntPtr Blob; public int Persist; public int Count; public IntPtr Attributes; public IntPtr Alias; public IntPtr User; }',
+  '[DllImport(Qadvapi32.dllQ, CharSet = CharSet.Unicode)] static extern bool CredReadW(string target, int type, int flags, out IntPtr cred);',
+  '[DllImport(Qadvapi32.dllQ)] static extern void CredFree(IntPtr cred);',
+  'public static string Read(string target) { IntPtr p; if (!CredReadW(target, 1, 0, out p)) return String.Empty;',
+  'try { C c = (C)Marshal.PtrToStructure(p, typeof(C));',
+  'string pass = c.Size > 0 ? Marshal.PtrToStringUni(c.Blob, c.Size / 2) : String.Empty;',
+  'string user = c.User == IntPtr.Zero ? String.Empty : Marshal.PtrToStringUni(c.User);',
+  'return pass.Length > 0 && user.IndexOf((char)64) > 0 && pass.IndexOf((char)58) < 0 ? user + (char)58 + pass : pass; } finally { CredFree(p); } } }',
+].join(' ');
 function winVaultHelper(service: string | undefined): [string, string[]] | null {
   if (typeof service !== 'string' || !VAULT_NAME.test(service)) return null;
-  const script = `[void][Windows.Security.Credentials.PasswordVault,Windows.Security.Credentials,ContentType=WindowsRuntime]; $c = (New-Object Windows.Security.Credentials.PasswordVault).FindAllByResource('${service}') | Select-Object -First 1; $c.RetrievePassword(); [Console]::Out.Write($c.Password)`;
+  // plain .NET only, no cmdlet: the first cmdlet makes PowerShell search every module folder, which took 20 seconds and more per call
+  const script = [
+    `$PSModuleAutoLoadingPreference = 'None'`,
+    `try { [void][Windows.Security.Credentials.PasswordVault,Windows.Security.Credentials,ContentType=WindowsRuntime]; $c = [Windows.Security.Credentials.PasswordVault]::new().FindAllByResource('${service}')[0]; $c.RetrievePassword(); $s = $c.Password } catch { $s = '' }`,
+    `if (-not $s) { $o = [System.CodeDom.Compiler.CompilerParameters]::new(); $o.GenerateInMemory = $true; $r = [Microsoft.CSharp.CSharpCodeProvider]::new().CompileAssemblyFromSource($o, [string[]]@(('${CRED_READ}').Replace('Q', [string][char]34))); $s = $r.CompiledAssembly.GetType('PgCred').GetMethod('Read').Invoke($null, @('${service}')) }`,
+    '[Console]::Out.Write($s)',
+  ].join('; ');
   return ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]];
 }
 const EMAIL_RE = /^[^\s:@]+@[^\s:@]+$/, TOKEN_RE = /^[\x21-\x7e]{8,}$/;
@@ -49,7 +68,7 @@ export async function getCredentials({ env = {}, exec = execWith(env), platform 
     const c = take(String(out), 'op'); if (c) return c;
   }
   const helper: [string, string[]] | null = platform === 'darwin' ? ['security', ['find-generic-password', '-s', N.service, '-w']] : platform === 'linux' ? ['secret-tool', ['lookup', 'service', N.service]] : platform === 'win32' ? winVaultHelper(N.service) : null;
-  if (helper) { let out: string | null = null; try { out = await exec(helper[0], helper[1]); } catch { /* item not found: fall through */ } if (out != null) { const c = take(String(out), 'keychain'); if (c) return c; } }
+  if (helper) { let out: string | null = null; try { out = await exec(helper[0], helper[1]); } catch { /* item not found: fall through */ } if (out != null && String(out).trim()) { const c = take(String(out), 'keychain'); if (c) return c; } } // no output is no entry, not a bad one
   if (tokenOnly) return tokenOnly;
   throw new JiraError('no_credentials', 'no Jira credentials: set JIRA_EMAIL and JIRA_API_TOKEN, or JIRA_OP_REF, or store the token in the OS keychain (see docs/JIRA.md)');
 }

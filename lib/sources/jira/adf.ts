@@ -3,6 +3,7 @@
 // (ADF_CONV) go in `src.conv` of every row that holds converted text. Media nodes become the token `![media:<id>]` (docs/HISTORY.md, change 6);
 // the caller maps a media node to an attachment id through `resolveMedia`. Text is kept as written (no escaping of markdown characters):
 // the goal is readable, searchable text, not a round trip.
+import { escapePipes } from '../../sanitize.ts';
 
 /** The converter's name and version, recorded in `src.conv`. A change to any output of this module bumps the number. */
 export const ADF_CONV = 'adf-md/1';
@@ -93,7 +94,7 @@ function listItems(n: Node, c: Ctx, marker: (i: number, item: Node) => string): 
   }).join('\n');
 }
 function table(n: Node, c: Ctx): string {
-  const rows = kids(n).map((r) => kids(r).map((cell) => blocks(kids(cell), c).join(' ').replace(/\n/g, '<br>').replace(/\|/g, '\\|')));
+  const rows = kids(n).map((r) => kids(r).map((cell) => escapePipes(blocks(kids(cell), c).join(' ').replace(/\n/g, '<br>'))));
   if (!rows.length) return '';
   const width = Math.max(...rows.map((r) => r.length));
   const pad = (r: string[]) => `| ${[...r, ...Array(width - r.length).fill('')].join(' | ')} |`;

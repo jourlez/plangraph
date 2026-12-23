@@ -1,5 +1,6 @@
 // The coverage report (docs/plangraph/coverage.md): what was loaded, from where, as of when, what was excluded and why, and everything that could not be reached or checked,
 // each with the exact access or action needed. Pure: runs, counts and open items in, a plain model and deterministic markdown out; no clock, no I/O.
+import { escapePipes } from '../sanitize.ts';
 import type { Exclusion } from './reconcile.ts';
 import type { InsightOpenItem, OpenItemClass } from './openitems.ts';
 
@@ -53,7 +54,7 @@ export function buildCoverage(runs: readonly SourceRunInput[], counts: readonly 
   };
 }
 
-const cell = (s: string | number | null): string => (s === null ? '' : String(s).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|'));
+const cell = (s: string | number | null): string => (s === null ? '' : escapePipes(String(s).replace(/\r?\n/g, ' ')));
 const row = (cells: (string | number | null)[]): string => `| ${cells.map(cell).join(' | ')} |`;
 const table = (head: string[], rows: (string | number | null)[][]): string[] => (rows.length === 0 ? ['None.'] : [row(head), row(head.map(() => '---')), ...rows.map(row)]);
 const sentence = (s: string): string => s.replace(/\s+/g, ' ').trim().replace(/[.]+$/, '');

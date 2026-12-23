@@ -1,5 +1,6 @@
 // Regenerates the "Production native sign-in clients" tables from history rows only: per directory, the sign-in apps with their client id, the redirect
 // URI hosts with their host_kind and the user flows they are attached to. Pure: rows in, markdown out; no I/O, no clock, no source access.
+import { escapePipes } from '../../sanitize.ts';
 import { displayHost } from './classify.ts';
 
 /** A row as stored (or as an adapter drafts it): only the fields the tables read are looked at. */
@@ -21,7 +22,7 @@ interface SigninOptions {
 const by = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
-const cell = (s: string): string => s.replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ');
+const cell = (s: string): string => escapePipes(s).replace(/[\r\n]+/g, ' ');
 const live = (r: SigninRow): boolean => r.gone === undefined || r.gone === null;
 
 /** Whether the app signs people in: it has a redirect URI or native sign-in is enabled. Apps that only expose an API are not clients. */

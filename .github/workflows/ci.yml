@@ -149,6 +149,9 @@ jobs:
           test -n "$files"
           # shellcheck disable=SC2086 # the list is split on purpose: one argument per test file (no spaces in test file names)
           node --test --test-concurrency=1 $files
+      - name: exhaustive small-scope checks, reduced bounds (test/assure; the full bounds run with `npm run assure`)
+        if: matrix.leg == 'timing'
+        run: ASSURE_LEVEL=quick node --test "test/assure/*.test.{mjs,ts}"
       - name: slow group (every test file that reads CI_SLOW, found by content; the large-input and wall-clock tests, run alone and serially with CI_SLOW=1, no coverage)
         if: matrix.leg == 'slow'
         run: |

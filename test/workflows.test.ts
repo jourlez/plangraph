@@ -112,7 +112,7 @@ test('ci.yml: the parallel jobs, their commands and gates', () => {
   assert.match(job(t, 'unit'), /node-version: \$\{\{ matrix\.node \}\}\n/);
   assert.equal(/typecheck skipped|lint skipped|if \[ -f (tsconfig|biome)\.json \]/.test(t), false, 'typecheck and lint always run (their configs are committed)');
   // a step-level condition could hide a check; the only ones run the no-coverage and timing groups on one Python leg, and the macOS and Windows smoke once instead of on every shard
-  assert.deepEqual([...t.matchAll(/^ {8}if: (.+)$/gm)].map((m) => m[1]), ['always()', "matrix.leg == 'nocoverage'", "matrix.leg == 'nocoverage'", "matrix.leg == 'nocoverage'", "matrix.leg == 'timing'", "matrix.leg == 'slow'", 'matrix.shard == 1', 'always()', "steps.scope.outputs.run == 'true'"]); // the last: the mutation run step, scoped; its test counts all three scoped steps
+  assert.deepEqual([...t.matchAll(/^ {8}if: (.+)$/gm)].map((m) => m[1]), ['always()', "matrix.leg == 'nocoverage'", "matrix.leg == 'nocoverage'", "matrix.leg == 'nocoverage'", "matrix.leg == 'timing'", "matrix.leg == 'timing'", "matrix.leg == 'slow'", 'matrix.shard == 1', 'always()', "steps.scope.outputs.run == 'true'"]); // the last: the mutation run step, scoped; its test counts all three scoped steps
 });
 
 test('ci.yml: macOS runs the portable group in shards that together cover every file, without coverage', () => {

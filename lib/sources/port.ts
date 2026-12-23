@@ -14,7 +14,7 @@ export interface HistoryRowDraft {
 /** Only the rows a source wrote itself: the `src.system` of the stored row, and when given its `src.native_id`. Two sources that write the same kind use it so that one never marks the other's rows gone. */
 export interface Lane { system: string; native_id?: string }
 
-export interface PutResult { added: number; changed: number; same: number }
+export interface PutResult { added: number; changed: number; same: number; /** rows stored without a detail field to keep a shard under its limit */ trimmed?: number }
 
 /** Where rows go. `complete` is true when the batch is every row of the unit, so rows of the unit that are not in it may be marked gone. */
 export interface HistorySink {
@@ -49,6 +49,8 @@ export interface SourceContext { now: () => Date; person: (o: IdentityObservatio
 export interface Source {
   readonly id: string;
   readonly kinds: readonly string[];
+  /** Units that may load at the same time (default 1). A source that says more keeps its own loads independent; writes are still one at a time. */
+  readonly concurrency?: number;
   plan(ctx: SourceContext): Promise<SourceUnit[]>;
   load(unit: SourceUnit, sink: HistorySink, ctx: SourceContext): Promise<SourceRun>;
 }

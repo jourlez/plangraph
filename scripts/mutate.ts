@@ -284,7 +284,7 @@ const MUTATIONS: Array<[string, string, string, string[]]> = [
   ["lib/fetch/trust.ts", "if (realish(dir) === realish(fixed)) return { dir, problem: null };", "if (dir !== '') return { dir, problem: null };", ["test/trust-boundary.test.ts"]],
   ["lib/fetch/trust.ts", "if (c === null || !isTrusted(c, env, stat)) return null;", "if (c === null) return null;", ["test/trust-boundary.test.ts"]],
   ["src/fetch-runners.ts", "['api', '--hostname', 'github.com', ...argv.slice(1)], { env: childEnv('gh', env),", "[...argv], { env: { ...env },", ["test/child-env.test.ts"]],
-  ["lib/jira/credentials.ts", "{ env: childEnv(file, env), timeout: 10000,", "{ timeout: 10000,", ["test/child-env.test.ts"]],
+  ["lib/jira/credentials.ts", "{ env: childEnv(file, env), timeout: 30000,", "{ timeout: 30000,", ["test/child-env.test.ts"]],
   ["lib/trustenv.ts", "Boolean(env.CLAUDECODE) || Boolean(env.CLAUDE_CODE_ENTRYPOINT);", "Object.keys(env).some((k) => k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_'));", ["test/child-env.test.ts"]],
   ["src/jira-tenant.ts", "  if (intercept !== null) throw new JiraError('bad_config', intercept);\n", "", ["test/child-env.test.ts"]],
   ["src/commands/sync-fetch.ts", "if (sys !== undefined && !(SYSTEMS as readonly string[]).includes(sys)) throw usage(", "if (false) throw usage(", ["test/sync-fetch-command.test.ts"]],

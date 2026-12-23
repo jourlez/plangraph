@@ -72,7 +72,7 @@ export function assurePure(lvl: Level): { records: number; files: number } {
 const TABLES: Record<string, { base: (i: number) => Rec; ints: Record<string, string> }> = {
   'tickets.jsonl': { base: (i: number) => ({ key: `K${i}` }), ints: { sp: 'nonneg', sprint: 'num' } },
   'schedule.jsonl': { base: (i: number) => ({ key: `K${i}`, owner: 'Ana', sprint: 1 }), ints: { sprint: 'int' } },
-  'edges.jsonl': { base: (i: number) => ({ consumer: `C${i}`, producer: 'P' }), ints: {} },
+  'edges.jsonl': { base: (i: number) => ({ consumer: `C${i}`, producer: 'P' }), ints: { lag: 'lag' } },
   'evidence.jsonl': { base: (i: number) => ({ key: `K${i}`, source: 's', verdict: 'READY' }), ints: {} },
   'findings.jsonl': { base: (i: number) => ({ key: `K${i}`, kind: 'k', text: 't' }), ints: {} },
   'meta.jsonl': { base: (i: number) => ({ k: `k${i}`, v: 'x' }), ints: {} },
@@ -83,10 +83,12 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 // The expected data error for one field value, or null (stated from docs/FORMAT.md and the documented validators).
 function expectedError(file: string, f: string, v: unknown): string | null {
   if (v === ABSENT) return REQUIRED[file].includes(f) ? `missing "${f}"` : null;
+  if (file === 'tickets.jsonl' && f === 'jira_status') return null; // a status is derived, never stored: any value is dropped, not refused
   const kind = TABLES[file].ints[f];
   if (kind) {
     if (v === null) return null;
     if (!isNum(v)) return `"${f}" must be a number`;
+    if (kind === 'lag') return !Number.isSafeInteger(v) ? `"${f}" must be a whole number` : v < 0 ? `"${f}" must be a whole number from 0` : null;
     if (kind === 'int' && !Number.isSafeInteger(v)) return `"${f}" must be a whole number`;
     if (kind === 'nonneg' && v < 0) return `"${f}" must not be negative`;
     return null;
@@ -115,14 +117,16 @@ export async function assureBuildExport(lvl: Level): Promise<{ valid: number; in
         (err ? invalid : valid).push({ r, err, f });
       }
       // one build + export for all valid records of the table
-      const root = makeRepo(base, { 'format.json': '{"format_version":1,"min_reader":1}\n', [file]: valid.map((x) => x.r) });
+      // no tracker issues for stored statuses (track: false): format 6 stores none, and this check is about the fields it does store
+      const root = makeRepo(base, { 'format.json': '{"format_version":1,"min_reader":1}\n', [file]: valid.map((x) => x.r) }, { track: false });
       const b = await run(root, ['maintain', 'build']); counts.builds++;
       if (b.code !== 0) fail(`${file}: build of valid records failed`, { err: b.err, out: b.out });
       const e = await run(root, ['maintain', 'export']);
       if (e.code !== 0) fail(`${file}: export failed`, { err: e.err });
       const got = file === 'meta.jsonl' ? fs.readFileSync(path.join(root, '.plangraph', file), 'utf8') : readPlanFile(path.join(root, '.plangraph'), file); // meta.jsonl is the one plan file that stays a file
       // schedule: a row without `version` (absent, or null: model.ts and build both read it with `??`) comes back as "current"
-      const want = canonFile(valid.map((x) => (file === 'schedule.jsonl' && x.r.version == null ? { ...x.r, version: 'current' } : x.r)), schema);
+      // tickets: the plan stores no status of its own, so a `jira_status` does not come back
+      const want = canonFile(valid.map((x) => { if (file === 'schedule.jsonl' && x.r.version == null) return { ...x.r, version: 'current' }; if (file !== 'tickets.jsonl' || !('jira_status' in x.r)) return x.r; const { jira_status: _, ...rest } = x.r; return rest; }), schema);
       if (got !== want) {
         const gl = got.split('\n'), wl = want.split('\n'), d = wl.findIndex((l, k) => l !== gl[k]);
         fail(`${file}: build/export round trip differs`, { want: wl[d], got: gl[d] });

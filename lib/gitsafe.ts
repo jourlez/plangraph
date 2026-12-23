@@ -1,7 +1,7 @@
 // lib/gitsafe.ts: refs and paths that come from committed data are untrusted. Pure helpers, no I/O except makeGit.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 
 const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9_.\/@^~{}+-]*$/; // never starts with '-', no spaces, no ':' (path separator in `ref:path`)
 export type SafeRef = string & { readonly __brand: 'SafeRef' };
@@ -39,6 +39,16 @@ export interface GitRun { maxBuffer?: number; timeoutMs?: number; input?: string
  * a failure throws what execFileSync throws (its `code`, `status` and `stderr` fields). Stdin is closed unless `input` is given. */
 export function gitBytes(root: string, args: readonly string[], { maxBuffer = 1 << 28, timeoutMs, input, stderr = 'pipe', env = {} }: GitRun = {}): Buffer {
   return execFileSync('git', ['-C', root, ...GIT_SAFE_FLAGS, ...args], { maxBuffer, ...(timeoutMs ? { timeout: timeoutMs } : {}), stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', stderr], env: gitEnv(process.env, env), ...(input === undefined ? {} : { input }) });
+}
+/** gitBytes without blocking the process, so several clones are read at once. Same flags, environment and limits. */
+export function gitBytesAsync(root: string, args: readonly string[], { maxBuffer = 1 << 28, timeoutMs, input, env = {} }: GitRun = {}): Promise<Buffer> {
+  return new Promise<Buffer>((resolve, reject) => {
+    const child = execFile('git', ['-C', root, ...GIT_SAFE_FLAGS, ...args], { maxBuffer, encoding: 'buffer', ...(timeoutMs ? { timeout: timeoutMs } : {}), env: gitEnv(process.env, env) }, (error, stdout, stderr) => {
+      if (error) reject(Object.assign(error, { stderr })); else resolve(stdout);
+    });
+    child.stdin?.on('error', () => {}); // git may exit before it has read its stdin: the exit is the error that counts
+    child.stdin?.end(input ?? '');
+  });
 }
 export const makeGit = (root: string, { timeoutMs = 30000 }: { timeoutMs?: number } = {}): ((...args: string[]) => string) => (...args: string[]) =>
   gitBytes(root, args, { timeoutMs }).toString('utf8');

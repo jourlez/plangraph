@@ -145,11 +145,27 @@ export interface WriteOpts {
    * lib/history/lookup.ts answers from the index for the shards it holds unchanged. */
   locate?: (kind: string, ids: readonly string[]) => ReadonlyMap<string, string>;
 }
-export interface WriteResult { added: number; changed: number; unchanged: number; gone: number; missing: number; shards: string[] }
+export interface WriteResult { added: number; changed: number; unchanged: number; gone: number; missing: number; /** rows stored without their droppable field to keep a shard under its limit */ trimmed: number; shards: string[] }
 
 const byId = (a: Row, b: Row): number => (String(a.id) < String(b.id) ? -1 : 1); // the ids of one shard are unique
 const clean = (row: Row): Row => Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined));
 const rowBytes = (text: string): number => Buffer.byteLength(text, 'utf8');
+
+/** Drops the kind's droppable field from the largest rows of a shard that is over its limit, until it fits; the number of rows trimmed. */
+function trimToFit(next: Map<string, Row>, field: string): number {
+  const size = (r: Row): number => rowBytes(canonicalRow(r)) + 1;
+  let total = 0, trimmed = 0;
+  const big: Array<[number, string]> = [];
+  for (const [id, r] of next) { const n = size(r); total += n; if (r[field] !== undefined) big.push([n, id]); }
+  big.sort((a, b) => b[0] - a[0] || (a[1] < b[1] ? -1 : 1));
+  for (const [n, id] of big) {
+    if (total <= MAX_SHARD_BYTES) break;
+    const body = { ...next.get(id) } as Record<string, unknown>; delete body[field]; delete body.h;
+    const row = { ...body, h: contentHash(body) } as Row;
+    next.set(id, row); total -= n - size(row); trimmed++;
+  }
+  return trimmed;
+}
 
 /** Merges `rows` (drafts: the envelope without `seen`, `first_seen` and `h`) into the kind's shards by id and writes every shard that changed in one transaction.
  * A new row gets `first_seen` = `seen`; an existing row keeps its `first_seen`; `h` is recomputed; a row not mentioned stays as it is (a partial load never deletes). A row that comes back
@@ -169,7 +185,7 @@ export function writeHistoryRows(ctx: HistoryCtx, kind: string, rows: readonly R
     drafts.set(id, clean(r));
   });
   const goneIds = new Set(opts.gone ?? []);
-  const res: WriteResult = { added: 0, changed: 0, unchanged: 0, gone: 0, missing: 0, shards: [] };
+  const res: WriteResult = { added: 0, changed: 0, unchanged: 0, gone: 0, missing: 0, trimmed: 0, shards: [] };
   withTxn(dir, (tx) => {
     // the shards to merge into: those the drafts belong in, plus the shards that hold the ids marked gone (the first by path for each id, as a walk over every shard would find it)
     const targets = new Map<string, Row[]>(); // rel -> drafts
@@ -191,7 +207,14 @@ export function writeHistoryRows(ctx: HistoryCtx, kind: string, rows: readonly R
         const id = d.id as string, prev = existing.get(id);
         const body = d.gone === undefined || d.gone === null ? clean({ ...d, gone: undefined }) : d;
         const h = contentHash(body);
-        if (prev && prev.h === h && !opts.touch) { res.unchanged++; goneIds.delete(id); continue; }
+        let same = prev !== undefined && prev.h === h;
+        const field = kindOf(kind).droppable;
+        // a row stored without its droppable field is the same row when the rest matches: reading it again changes nothing
+        if (!same && prev && field !== undefined && prev[field] === undefined && (body as Record<string, unknown>)[field] !== undefined) {
+          const bare = { ...body } as Record<string, unknown>; delete bare[field];
+          if (contentHash(bare) === prev.h) { same = true; res.trimmed++; }
+        }
+        if (same && !opts.touch) { res.unchanged++; goneIds.delete(id); continue; }
         next.set(id, { ...body, first_seen: prev ? prev.first_seen : opts.seen, h, seen: opts.seen });
         if (prev) res.changed++; else res.added++;
         goneIds.delete(id); // a row in this load is by definition still there
@@ -205,7 +228,12 @@ export function writeHistoryRows(ctx: HistoryCtx, kind: string, rows: readonly R
         next.set(id, { ...body, h: contentHash(body), seen: opts.seen });
         res.gone++;
       }
-      const text = shardText([...next.values()].sort(byId));
+      let text = shardText([...next.values()].sort(byId));
+      const field = kindOf(kind).droppable;
+      if (field !== undefined && rowBytes(text) > MAX_SHARD_BYTES) {
+        res.trimmed += trimToFit(next, field);
+        text = shardText([...next.values()].sort(byId));
+      }
       if (text === oldText) continue;
       if (rowBytes(text) > MAX_SHARD_BYTES) throw new HistoryError('OVERSIZE', `${rel}: the shard would be ${rowBytes(text)} bytes, over the ${MAX_SHARD_BYTES} byte limit`);
       for (const r of next.values()) if (existing.get(r.id as string) !== r && rowBytes(canonicalRow(r)) > MAX_ROW_BYTES) throw new HistoryError('OVERSIZE', `${rel}: one row is larger than ${MAX_ROW_BYTES} bytes`);

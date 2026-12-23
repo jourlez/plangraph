@@ -113,3 +113,6 @@ export function guardOutput(text: unknown): string {
   }
   return out.join('\n');
 }
+
+/** Escapes `|` for a Markdown table cell. Backslashes right before a pipe are doubled, or they would take the escape for themselves and split the cell. */
+export const escapePipes = (s: string): string => s.replace(/(\\*)\|/g, (_, slashes: string) => `${slashes}${slashes}\\|`);
