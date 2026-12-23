@@ -22,7 +22,7 @@ test('the refusal codes that name the file', () => {
 test('a data file swapped between the check and the open is refused as a data error naming the file', (t) => {
   assert.deepEqual(readJsonl(file), [{ a: 1 }]);
   const real = fs.fstatSync;
-  t.mock.method(fs, 'fstatSync', (...a: unknown[]) => { const s = (real as (...x: unknown[]) => fs.Stats)(...a); return Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ino: Number(s.ino) + 1 }); });
+  t.mock.method(fs, 'fstatSync', (...a: unknown[]) => { const s = (real as (...x: unknown[]) => fs.Stats)(...a); return Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ino: Number(s.ino) + 4096 }); });
   assert.throws(() => readJsonl(file), (e: Error) => e.name === 'IngestError' && e.message === 'x.jsonl: file was replaced while it was opened');
 });
 
@@ -70,9 +70,10 @@ test('an open that fails with ELOOP or EMLINK is a symlink refusal for data file
   assert.throws(() => readCapped(file, 100, { follow: false, fsImpl: eacces }), (e: Error & { code?: string }) => e.code === 'EACCES');
 });
 
+// a delta of 4096, not 1: an NTFS file index can pass 2^53, where adding 1 to the number changes nothing and the "other" file is the same value
 test('a data file is SWAPPED when its device, inode or change time differs from the lstat, each on its own', () => {
   assert.equal(readCapped(file, 100, { follow: false }), '{"a":1}\n');
-  for (const patch of [{ dev: 1 + Number(fs.statSync(file).dev) }, { ino: 1 + Number(fs.statSync(file).ino) }, { ctimeMs: 1000 + fs.statSync(file).ctimeMs }].filter((p) => !IS_WINDOWS || 'ino' in p)) { // Windows: the file index alone is the identity (lib/platform-fs.ts sameFile)
+  for (const patch of [{ dev: 1 + Number(fs.statSync(file).dev) }, { ino: 4096 + Number(fs.statSync(file).ino) }, { ctimeMs: 1000 + fs.statSync(file).ctimeMs }].filter((p) => !IS_WINDOWS || 'ino' in p)) { // Windows: the file index alone is the identity (lib/platform-fs.ts sameFile)
     const fsImpl = wrapFs({ fstatSync: (fd: number) => withStat(fs.fstatSync(fd), patch) });
     assert.throws(() => readCapped(file, 100, { follow: false, fsImpl }), (e: Error & { code?: string }) => e.code === 'SWAPPED' && e.message === 'file was replaced while it was opened', JSON.stringify(patch));
     assert.equal(readCapped(file, 100, { follow: true, fsImpl }), '{"a":1}\n', 'a followed file is not compared with an lstat');
