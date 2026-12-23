@@ -16,11 +16,16 @@ import { touchesFor } from '../graph/touches.ts';
 import { RELATIONS } from '../graph/files.ts';
 import { DEFAULT_CRITERIA, ID_END } from '../ingest/requirements.ts';
 import { regexSafe } from '../regexsafe.ts';
+import { planNamed, planWords, plansWith, refIds, taskRefs, unquoted, type TaskRef } from './taskrefs.ts';
 
 /** One task of a parsed plan. */
 export interface SpTask {
   id: string; alias: string | null; title: string; level: number; line: number; files: string[]; consumes: string[]; produces: string[]; steps: number; ticked: number;
   refs: string[]; points: number | null;
+  /** references in Consumes or Depends on that a word before or after may tie to another plan (ingestPlan resolves them) */ named?: TaskRef[];
+  /** ids of `refs` and `named` that come from a `Depends on:` line only */ dependsOnly?: string[];
+  /** with opts.mentions only: every task reference of the section outside code fences, with its line */ mentions?: Array<TaskRef & { line: number }>;
+  /** `**Not needed:** Task N — reason`: the references `check --refs` is told to leave */ notNeeded?: TaskRef[];
   /** `**Files:** none (reason)`: the task declares it touches no file; the reason (or `none`) */ noFiles?: string;
   coverage: string[]; enabling: boolean; // criteria refs from `**Spec coverage:**` (sorted, unique; a spec-qualified ref is kept as `<spec-stem>:<ref>`); true for a `none directly (enabling: ...)` line
   noRefs?: true; // set only when a `**Spec coverage:**` line named no criteria (not even in a note) and was not an enabling line
@@ -189,7 +194,9 @@ const RX = {
   meta: /^\s*(?:[-*]\s+)?\*\*(Assignee|Sprint|Ticket|Repo|Requirements|Lag|Due):\*\*\s*(.*)$/i,
   coverage: /^\s*(?:[-*]\s+)?\*\*Spec coverage(?:[ \t]*\([^)]{0,40}\))?:\*\*\s*(.*)$/i, // an optional `(...)` suffix: `**Spec coverage (this part):**`
   label: /^\*\*[A-Za-z][\w ]{0,30}:\*\*/,
-  taskRef: new RegExp(`\\bTask\\s+(${ID})\\b`, 'g'),
+  depends: /^\s*(?:[-*]\s+)?(?:\*\*)?(?:(?:Depends on(?:[ \t]*\([^)]{0,80}\))?|Runs after)(?:\*\*)?\s*:(?:\*\*)?|Runs after(?=\s))\s*(.*)$/i,
+  notNeeded: /^\s*(?:[-*]\s+)?(?:\*\*)?Not needed(?:\*\*)?\s*:(?:\*\*)?\s*(.*)$/i,
+  splitFrom: /^Split from Task \S+: one plan task is one tracker issue\./, // written by `record split`: not a reference of the author's
   taskShaped: /^#{2,4}\s+\S+\s+[A-Za-z]?\d/,
 };
 // Criteria refs of one `**Spec coverage:**` line. A token scan: at each token start (after a non-alphanumeric) the criteria id pattern is tried
@@ -664,8 +671,9 @@ function planSlug(full: string): string {
  * opts.plainProbe: label words (letters only) to count in their plain form (`Spec CA1, CA2.`, `Covers: CA1`) on task-body lines that no coverage
  *   form read, when the first ref is one of opts.probeRefs (stored criteria refs); the counts come back in `plainLabels` (word -> lines), and the
  *   task-body lines in the bold form (`**Spec:** ...`) per word in `boldLabels`. `setup takeover` uses them to decide `requirements.coverage_labels`.
+ * opts.mentions: also give each task its `mentions`, every task reference of its section (`check --refs`).
  * Only inside a task body: the plan header's `**Spec:**` line stays the spec path even when `Spec` is a coverage label. */
-export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: string; coverageLabels?: string[]; boldLabels?: readonly string[]; plainProbe?: readonly string[]; probeRefs?: ReadonlySet<string> } = {}): ParsedPlan {
+export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: string; coverageLabels?: string[]; boldLabels?: readonly string[]; plainProbe?: readonly string[]; probeRefs?: ReadonlySet<string>; mentions?: boolean } = {}): ParsedPlan {
   const src = String(text ?? '').replace(/^﻿/, '');
   const base = path.posix.basename(String(name || '').replace(/\\/g, '/'));
   const full = base.replace(/\.md$/i, '');
@@ -684,6 +692,9 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   const probes = (opts.plainProbe ?? []).filter((w) => /^[A-Za-z]{1,20}$/.test(w)).map((w) => [w, new RegExp(`^\\s*(?:[-*]\\s+)?${w}(?=[ \\t:])`, 'i'), new RegExp(`^\\s*(?:[-*]\\s+)?\\*\\*${w}(?:[ \\t]*\\([^)]{0,40}\\))?:\\*\\*`, 'i')] as const), plainLabels: Record<string, number> = {}, boldSeen: Record<string, number> = {}, probeRefs = opts.probeRefs ?? new Set<string>();
   const covLines = new Map<SpTask, Array<{ text: string; refs: string[]; capped: boolean; words?: Record<string, string[]> }>>(); // the non-enabling coverage lines of each task, for rule R-b1 and coverageWords
   let inFileGroup = false; // inside a `- Create:` group of a Files section
+  const depends = new Map<SpTask, string[]>(), prose = new Map<SpTask, Array<[number, string]>>(); // the `Depends on` texts and the section lines of each task
+  let dependsBare = false; // the open `Depends on:` line had no value: unindented bullets under it belong to it
+  const listOf = <T>(m: Map<SpTask, T[]>, t: SpTask): T[] => m.get(t) ?? (m.set(t, []).get(t) as T[]);
   const closeTask = () => { if (task) tasks.push(task); task = null; mode = null; item = null; };
   for (let i = 0; i < lines.length; i++) {
     if (skip[i]) continue;
@@ -700,6 +711,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
       closeTask(); section = null;
       const tm = taskTitle(t.rest);
       task = { id, alias: tm.alias ? oneLine(tm.alias, 20) : null, title: oneLine(tm.title, LIMITS.summary), level, line: i + 1, files: [], consumes: [], produces: [], steps: 0, ticked: 0, refs: [], points: null, coverage: [], enabling: false };
+      listOf(prose, task).push([i + 1, tm.title]);
       continue;
     }
     const h = RX.heading.exec(l);
@@ -707,6 +719,7 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
       if (RX.taskShaped.test(l)) shaped.push(i + 1);
       if (task && (h[1] as string).length <= task.level) closeTask(); // group 1 of RX.heading is not optional
       const s = RX.section.exec(l); section = s ? (/^global/i.test(s[1] as string) ? globalConstraints : reviewFocus) : null; item = null; // group 1 of RX.section is not optional
+      if (task) listOf(prose, task).push([i + 1, l]);
       continue;
     }
     if (RX.hrule.test(l)) { section = null; item = null; if (!task) continue; }
@@ -729,6 +742,15 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
     }
     // inside a task
     const where = `task ${task.id}`;
+    const nn = RX.notNeeded.exec(l);
+    if (nn) { // the reason after the dash is free text: a task it names is neither silenced nor a mention
+      mode = null; const refs = taskRefs((nn[1] as string).split(/\s[—–-]\s|—|\(/)[0] as string).refs;
+      if (refs.length) task.notNeeded = [...(task.notNeeded ?? []), ...refs];
+      continue;
+    }
+    if (!RX.splitFrom.test(l)) listOf(prose, task).push([i + 1, l]);
+    const dp = RX.depends.exec(l);
+    if (dp) { mode = 'depends'; const arr = listOf(depends, task); arr.push(dp[1] as string); item = arr.length - 1; dependsBare = !(dp[1] as string).trim(); continue; }
     const st = RX.step.exec(l);
     if (st) { task.steps++; if (st[1] !== ' ') task.ticked++; mode = null; continue; }
     const ex2 = RX.extends.exec(l);
@@ -771,6 +793,13 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
       if (l.trim() && !/^\s/.test(l) && !RX.bullet.test(l)) mode = null;
       continue;
     }
+    if (mode === 'depends') {
+      const arr = listOf(depends, task);
+      if (RX.ifaceItem.test(l)) mode = 'iface';
+      else if (dependsBare && RX.bullet.test(l)) { arr.push((RX.bullet.exec(l) as RegExpExecArray)[2] as string); item = arr.length - 1; continue; }
+      else if (/^\s+\S/.test(l)) { arr[item as number] += ' ' + l.trim(); continue; }
+      else { if (l.trim() || (arr[item as number] as string).trim()) mode = null; continue; }
+    }
     if (mode === 'iface') {
       const ii = RX.ifaceItem.exec(l);
       if (ii) { const arr = /^c/i.test(ii[1] as string) ? task.consumes : task.produces; arr.push(ii[2] as string); item = [arr, arr.length - 1]; continue; } // both groups of RX.ifaceItem are not optional
@@ -787,7 +816,26 @@ export function parsePlan(text: unknown, name: unknown, opts: { idPattern?: stri
   if (dups.length) throw fail(dups);
   for (const t of tasks) {
     t.files = [...new Set(t.files)];
-    t.refs = [...new Set([...t.consumes.flatMap((c) => [...c.matchAll(RX.taskRef)].map((m) => m[1] as string).filter(hasDigit)), ...t.consumes.flatMap((c) => bareTaskIds(c, seen))])]; // group 1 of RX.taskRef is not optional
+    const read = (texts: readonly string[]): { plain: string[]; named: TaskRef[] } => {
+      const plain: string[] = [], named: TaskRef[] = [];
+      for (const text of texts) {
+        const r = taskRefs(text);
+        for (const x of r.refs) if (x.qual === undefined) for (const id of refIds(x, seen, LIMITS.tasks)) plain.push(id); else named.push(x);
+        for (const id of bareTaskIds(r.rest, seen)) plain.push(id);
+      }
+      return { plain, named };
+    };
+    const c = read(t.consumes), d = read(depends.get(t) ?? []);
+    t.refs = [...new Set([...c.plain, ...d.plain])];
+    if (c.named.length || d.named.length) t.named = [...c.named, ...d.named];
+    const mine = new Set([...c.plain, ...c.named.flatMap((x) => refIds(x, seen, LIMITS.tasks))]);
+    const only = [...new Set([...d.plain, ...d.named.flatMap((x) => refIds(x, seen, LIMITS.tasks))])].filter((id) => !mine.has(id));
+    if (only.length) t.dependsOnly = only;
+    const mentions = (opts.mentions ? prose.get(t) ?? [] : []).flatMap(([line, text]) => {
+      const r = taskRefs(unquoted(text));
+      return [...r.refs, ...bareTaskIds(r.rest, seen).map((id): TaskRef => ({ id }))].filter((x) => x.qual !== undefined || x.id !== t.id || x.to !== undefined).map((x) => ({ ...x, line }));
+    });
+    if (mentions.length) t.mentions = mentions;
     t.consumes = t.consumes.map((c) => oneLine(c, LIMITS.finding)); t.produces = t.produces.map((c) => oneLine(c, LIMITS.finding));
     if (t.noteRefs) { const cov = new Set(t.coverage), n = t.noteRefs.filter((r) => !cov.has(r)).sort(lt); if (n.length) t.noteRefs = n; else delete t.noteRefs; } // a ref covered on another line is not a note
   }
@@ -1179,18 +1227,36 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
     tickets.push(r);
   }
 
-  // edges: explicit `Task M` references in Consumes, and exact backticked names produced by exactly one earlier task
+  // edges: task references in Consumes and `Depends on:` lines (same plan or another), and exact backticked names produced by exactly one earlier task
   const producers = new Map<string, string[]>();
   for (const t of plan.tasks) for (const s of producedSymbols(t.produces)) { if (!producers.has(s)) producers.set(s, []); (producers.get(s) as string[]).push(t.id); } // set on the same line
   const pairs = new Map<string, { c: string; p: string; names: Set<string>; refs: Set<string> }>();
   const addEdge = (c: string, p: string, why: { kind: 'names' | 'refs'; v: string }) => { const k = `${c}\u0000${p}`; if (!pairs.has(k)) pairs.set(k, { c, p, names: new Set(), refs: new Set() }); (pairs.get(k) as { names: Set<string>; refs: Set<string> })[why.kind].add(why.v); }; // set on the same line
+  const later: Array<{ c: string; p: string; why: string }> = []; // a reference to a later task links unless it closes a cycle: decided once the other links are known
+  const slugs = new Map<string, string>(); // lowercase plan slug -> slug, of the stored plans and this one
+  for (const k of [...ex.tickets.map((t) => String(t.key)), epic]) if (k.startsWith('sp:')) { const slug = k.slice(3).split('/')[0] as string; slugs.set(slug.toLowerCase(), slug); }
+  const stored = new Set(ex.tickets.map((t) => String(t.key))), other: Array<{ c: string; key: string; why: string }> = [];
+  const words = new Map<string, Set<string>>([[plan.slug, planWords(plan.slug, plan.header.title)]]); // a word of another plan's name before `Task N` means that plan
+  for (const t of ex.tickets) { const m = /^sp:([^/]+)$/.exec(String(t.key)); if (m && m[1] !== plan.slug) words.set(m[1] as string, planWords(m[1] as string, String(t.summary ?? ''))); }
   for (const t of plan.tasks) {
     const i = order.get(t.id) as number; // every task id is in order
-    for (const r of t.refs) {
+    const from = (id: string): string => (t.dependsOnly?.includes(id) ? 'Depends on' : 'Consumes');
+    const local = [...t.refs];
+    for (const x of t.named ?? []) {
+      const slug = planNamed(x.qual as string, slugs, planSlug);
+      const like = slug === null ? plansWith(x.qual as string, words, plan.slug) : [];
+      if (slug === plan.slug || (slug === null && !x.strong && !like.length)) { local.push(...refIds(x, ids, LIMITS.tasks)); continue; }
+      for (const id of refIds(x, ids, LIMITS.tasks)) {
+        const key = slug === null ? null : `sp:${slug}/${id}`;
+        if (key !== null && stored.has(key)) other.push({ c: t.id, key, why: key });
+        else warnings.push(`task ${t.id}: ${from(id)} names another plan's task (${oneLine(x.sp ? `sp:${x.qual}/${id}` : `${x.qual} Task ${id}`, 80)}) that cannot be resolved (no edge; write it as ${like.length ? like.slice(0, 3).map((o) => `sp:${o}/${id}`).join(' or ') : 'sp:SLUG/N once that plan is ingested'})`);
+      }
+    }
+    for (const r of new Set(local)) {
       if (r === t.id) continue;
-      if (!ids.has(r)) { warnings.push(`task ${t.id}: Consumes names Task ${oneLine(r, LIMITS.idChars)}, which is not in this plan (no edge)`); continue; }
-      if ((order.get(r) as number) > i) { warnings.push(`task ${t.id}: Consumes names the later Task ${r} (no edge)`); continue; } // ids.has(r) was tested
-      addEdge(t.id, r, { kind: 'refs', v: `Task ${r}` });
+      if (!ids.has(r)) { warnings.push(`task ${t.id}: ${from(r)} names Task ${oneLine(r, LIMITS.idChars)}, which is not in this plan (no edge)`); continue; }
+      if ((order.get(r) as number) > i) later.push({ c: t.id, p: r, why: from(r) }); // ids.has(r) was tested
+      else addEdge(t.id, r, { kind: 'refs', v: `Task ${r}` });
     }
     for (const s of consumedSymbols(t.consumes)) {
       const from = (producers.get(s) || []).filter((p) => p !== t.id && (order.get(p) as number) < i); // producers are task ids
@@ -1229,12 +1295,20 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
     return rest as Edge;
   };
   const kept = ex.edges.filter((e) => !(owned(e.consumer) && e.kind === EDGE_KIND && !tombstoned.has(e.consumer)) && !restated.has(`${e.consumer}>${e.producer}`));
-  const edges: Edge[] = [...kept.map(relag), ...written];
+  let edges: Edge[] = [...kept.map(relag), ...written];
   for (const c of crossEdges) {
     const path = edgePath(edges, c.producer, c.consumer);
     if (path) errors.push(`dependency cycle across plans: ${[c.consumer, ...path].map((k) => oneLine(k, 80)).join(' -> ')} (Extends of ${oneLine(c.consumer, 80)} closes it; re-ingest refused)`);
   }
   if (errors.length) throw fail(errors);
+  let added = 0;
+  for (const x of [...later.map((l) => ({ c: l.c, to: keyOf(l.p), note: `Task ${l.p}`, why: `${l.why} Task ${l.p}` })), ...other.map((o) => ({ c: o.c, to: o.key, note: o.why, why: o.why }))]) {
+    const consumer = keyOf(x.c), e: Edge = { consumer, producer: x.to, ...(lagOf.has(x.c) ? { lag: lagOf.get(x.c) as number } : {}), kind: EDGE_KIND, note: oneLine(x.note, LIMITS.note) };
+    if (!live(e) || written.some((w) => w.consumer === consumer && w.producer === x.to)) continue;
+    if (edgePath(edges, x.to, consumer)) { warnings.push(`task ${x.c}: ${oneLine(x.why, 80)} would make a cycle between ${oneLine(consumer, 80)} and ${oneLine(x.to, 80)} (no edge)`); continue; }
+    edges = [...edges.filter((o) => o.consumer !== consumer || o.producer !== x.to), e]; // one pair, one row
+    written.push(e); added++;
+  }
 
   // findings: plan kinds are recomputed; ledger kinds are kept (they survive the ledger's deletion) and new ones added
   const f = (key: string, kind: string, text: string): SpFinding => ({ key, kind, text });
@@ -1335,7 +1409,7 @@ export function ingestPlan({ plan, ledger = null, existing = {}, owner, sprint, 
     tickets: [...ex.tickets.filter((t) => !owned(t.key)), ...tickets],
     edges, findings, refs, schedule, links, xrefs,
     report: {
-      key: epic, format: plan.format, tasks: plan.tasks.length, edges: newEdges.length,
+      key: epic, format: plan.format, tasks: plan.tasks.length, edges: newEdges.length + added,
       findings: findings.filter((x) => owned(x.key) && (PLAN_KINDS.includes(x.kind) || LEDGER_KINDS.includes(x.kind))).length,
       statuses: ledger ? plan.tasks.filter((t) => status.has(t.id)).length : 0, ledger: !!ledger,
       kept: ledger ? 0 : tickets.filter((t) => t.key !== epic && t.impl_status !== undefined).length, // previous impl_status left in place
@@ -1446,3 +1520,6 @@ export function findLedgers(root: string, { planSlug, planPath, worktrees = [], 
   }
   return [...out.filter((x) => x.layout === 'per-plan'), ...out.filter((x) => x.layout === 'flat')]; // root first, then worktrees in the order given
 }
+
+/** The key slug of a plan file name (the name without `.md`; a long one is shortened). */
+export const keySlug = (name: string): string => planSlug(name);

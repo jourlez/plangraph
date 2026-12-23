@@ -222,8 +222,8 @@ async function spIngestOne(ctx: Ctx, args: IngestArgs): Promise<number> {
     for (const w of discovery) out(`warning: ${oneLine(w, 300)}`);
     if (p.seededWithPoints && owner !== undefined && sprintArg !== undefined) out(`warning: seeded ${n(p.seeded, 'task')} for ${oneLine(owner, 80)} in sprint ${+(sprintArg as string)}: ${n(p.seededPoints, 'story point')} (capacity is not checked here)`); // seeded only when --sprint was given
     // Parser warnings quote plan and ledger text: untrusted, so printed only inside a fence (research section 6.3).
-    // A task hidden inside an HTML comment, or a **Assignee:**, **Points:**, ... value that was not recorded, is silent data loss: those warnings are always shown (with the task and the value); the rest only with -v.
-    const shownPlan = V ? p.planWarnings : p.planWarnings.filter((w) => /swallows a task heading| value not recorded|names a duration/.test(w));
+    // A reference that made no link (a cycle, another plan's task) is shown too. A task hidden inside an HTML comment, or a **Assignee:**, **Points:**, ... value that was not recorded, is silent data loss: those warnings are always shown (with the task and the value); the rest only with -v.
+    const shownPlan = V ? p.planWarnings : p.planWarnings.filter((w) => /swallows a task heading| value not recorded|names a duration|would make a cycle|names another plan/.test(w));
     if (shownPlan.length) ctx.io.outBlock(fenceBlock('sp-plan', shownPlan.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400)))); // fenceBlock gives the fence its nonce
     if (V && p.ledgerWarnings.length) ctx.io.outBlock(fenceBlock('sp-ledger', p.ledgerWarnings.slice(0, WARN_SHOWN).map((x) => oneLine(x, 400))));
   } catch (e) { spErrors(e); }
@@ -465,7 +465,7 @@ async function learn(ctx: Ctx, args: Args<{ 'from-wolf'?: string }>): Promise<nu
 export const commands: CommandMap = {
   integrations: { run: integrations, positionals: [0, 0], guard: 'none', summary: 'which companion tools are installed or active (files only)' },
   'ingest plan': {
-    run: spIngest, positionals: [0, Infinity], writes: 'text', summary: 'superpowers plan or a folder of plans (one index rebuild) + ledger -> tickets, edges, findings, refs (read-only on superpowers files)',
+    run: spIngest, positionals: [0, Infinity], writes: 'text', summary: 'superpowers plan or a folder of plans (one index rebuild) + ledger -> tickets, edges (from Consumes and `Depends on:` lines), findings, refs (read-only on superpowers files)',
     options: { ledger: { type: 'string', missing: '--ledger needs a file path or none' }, owner: { type: 'string', missing: '--owner needs a plain name (at most 80 characters)' }, sprint: { type: 'string', missing: '--sprint needs a whole number' }, reassign: { type: 'boolean' }, was: { type: 'string', missing: '--was needs the path of the old plan file' }, renumber: { type: 'string', missing: '--renumber needs a JSON file that maps old task ids to new ones' } },
   },
   'record split': { run: spSplit as never, positionals: [0, 0], writes: 'text', options: { from: { type: 'string', missing: '--from needs a JSON file in the repository' }, 'from-tracker': { type: 'boolean' }, files: { type: 'string', missing: '--files is inherit or none' }, write: { type: 'boolean' } }, summary: '--from FILE | --from-tracker [--files inherit|none] [--write]: split plan tasks (--from-tracker builds the list from the tracker issues titled `<title> (part n of m)`, with the step ranges their text names) so that one plan task is one tracker issue (FILE lists {task, parts: [{title, points, jira}]}); rewrites the plan documents, ingests them again, links each part to its tracker key, copies the schedule and adds a split edge from every consumer; a dry run unless --write' },

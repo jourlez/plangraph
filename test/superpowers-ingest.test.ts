@@ -904,8 +904,8 @@ test('Consumes names a task by its bare id only when the token is exactly a task
   assert.deepEqual(r.edges.map((e) => [e.consumer, e.producer, e.note]), [[`${EPIC}/GAD-2`, `${EPIC}/GAD-1`, 'Task GAD-1']]);
   assert.deepEqual(r.report.warnings, [], 'no warning for ordinary words or ids not in the plan');
   const later = ingestPlan({ plan: parsePlan(BARE('GAD-3.'), PLAN_REL) });
-  assert.deepEqual(later.edges, []);
-  assert.deepEqual(later.report.warnings, ['task GAD-2: Consumes names the later Task GAD-3 (no edge)'], 'the same warning as the Task form');
+  assert.deepEqual(later.edges.map((e) => [e.consumer, e.producer]), [[`${EPIC}/GAD-2`, `${EPIC}/GAD-3`]], 'a later task links, as the Task form does');
+  assert.deepEqual(later.report.warnings, []);
   const same = ingestPlan({ plan: parsePlan(BARE('Task GAD-1 and GAD-1'), PLAN_REL) });
   assert.equal(same.edges.length, 1, 'one edge for both forms');
   const numeric = parsePlan('# P\n\n### Task 1: a\n\n### Task 2: b\n\n**Interfaces:**\n- Consumes: 1 map from the store, 3 rows\n\n### Task 3: c\n', PLAN_REL);

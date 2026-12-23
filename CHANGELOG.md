@@ -4,6 +4,16 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- `check --refs` lists every open task whose plan section names another task with no link, direct or transitive, in either direction (one `UNLINKED_REF` per task and line, exit 1). A `**Not needed:** Task N — reason` line silences the pair. Plain `check` prints only the count.
+
+### Fixed
+
+- A plan no longer looks complete when its dependencies are not on `Consumes` lines: `**Depends on:**` / `Depends on:` lines are read, with lists and ranges (`Tasks 2, 6, 7`, `Tasks 3-5`).
+- A `Runs after` line links tasks in the same way as a `Depends on` line.
+- A reference to a later task links unless it would make a cycle; a reference to another plan's task (`sp:SLUG/N`, or the plan's name before `Task N`) links, and one that cannot be resolved is a warning, never a link within the same plan. Re-read the plans (`ingest plan`) to get these links.
+
 ## [4.5.0] - 2026-12-23
 
 ### Added

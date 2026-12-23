@@ -466,6 +466,10 @@ async function checkBody(ctx: Ctx, lots: boolean): Promise<number> {
   }
   // the verdict above comes first: the census lines, the coverage labels and the capacity note follow it
   for (const l of cn.lines) ctx.io.out(l);
+  { // task references in the plan documents that no link covers: a count only, never a failure here
+    const n = (await import('./check-refs.ts')).unlinkedRefs(ctx).rows.length;
+    if (n) ctx.io.out(`unlinked refs: ${n} line(s) in open tasks name a task with no link: plangraph check --refs lists them`);
+  }
   { // 2.7.1: the coverage label setting in use, and a hint when many criteria have no task while the default (bold-only) labels are in force
     const [reqs, links] = openStore(ctx).readKinds(['requirement', 'link'], { defaults: false }) as [Record<string, unknown>[], Record<string, unknown>[]];
     const crit = reqs.filter((r) => typeof r.ref === 'string' && r.ref !== '' && r.status !== 'dropped' && r.scope !== 'cross-cutting');
