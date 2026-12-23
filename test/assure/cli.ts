@@ -7,13 +7,13 @@ import { main } from '../../src/cli.ts';
 import { adoptOldLayout } from '../../lib/store2/adopt.ts';
 
 const line = (o: object): string => JSON.stringify(o);
-export function makeRepo(base: string, files: Record<string, string | object[]>): string {
+export function makeRepo(base: string, files: Record<string, string | object[]>, { track = true }: { track?: boolean } = {}): string {
   const root = fs.mkdtempSync(path.join(base, 'r-'));
   fs.mkdirSync(path.join(root, '.git'));
   const dir = path.join(root, '.plangraph');
   fs.mkdirSync(dir);
   for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), Array.isArray(content) ? content.map(line).join('\n') + (content.length ? '\n' : '') : content);
-  adoptOldLayout(dir); // the files above are old-layout JSONL: entity files and the format stamp (a row the entity layout cannot hold, such as one without its key, throws here)
+  adoptOldLayout(dir, { track }); // the files above are old-layout JSONL: entity files and the format stamp (a row the entity layout cannot hold, such as one without its key, throws here)
   return root;
 }
 export async function run(root: string, argv: string[]): Promise<{ code: number; out: string; err: string }> {

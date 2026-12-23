@@ -1,7 +1,7 @@
 // Open-items register: decisions and fixes owed by a named person before a ticket may start.
 // Pure core (plain data in, plain data or strings out). It executes nothing: findings from external checks arrive as JSONL through `parseFindings`.
 import { isoDay } from './clock.ts';
-import { sanitizeText, oneLine, guardOutput } from './sanitize.ts';
+import { sanitizeText, oneLine, guardOutput, escapePipes } from './sanitize.ts';
 import { parseJsonl } from './jsonl.ts';
 import { validators } from './schema.ts';
 import type { Model, PlanRecord } from './model.ts';
@@ -156,7 +156,7 @@ export function blocksReady(items: readonly OpenItem[], key: string, { findings 
 }
 
 // ---- rendering ----
-const cell = (s: unknown): string => squash(sanitizeText(s, { max: Infinity })).replace(/\|/g, '\\|'); // free text: no escape sequence or control character, one line
+const cell = (s: unknown): string => escapePipes(squash(sanitizeText(s, { max: Infinity }))); // free text: no escape sequence or control character, one line
 const id1 = (s: unknown, n: number = 120): string => cell(oneLine(s, n)); // keys, kinds, owners, dates: data, one sanitized line, no angle brackets
 const S = (n: number | null | undefined): string => (n == null ? '-' : 'S' + n);
 export function renderOpenItems(items: readonly OpenItem[], { byOwner = true }: { byOwner?: boolean } = {}): string {

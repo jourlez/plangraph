@@ -24,6 +24,8 @@
   "ignoreBinaries": [
     // test/helpers/private-path.ts finds git on a Windows PATH with the built-in `where`
     "where",
+    // Windows Credential Manager tool, only in the Windows-only test of the credential lookup
+    "cmdkey",
     // the plangraph shim test/consent-jql-quotes.test.ts writes into a temp PATH directory to run the consent hook the way Claude Code does
     "plangraph",
     // optional runtime for the Python solver: `plangraph doctor` probes for it and plangraph-solve-run falls back to a venv without it

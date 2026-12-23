@@ -11,8 +11,10 @@ const NAMED: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', a
 
 /** Storage-format markup to plain text: scripts, styles, comments and macros dropped, block tags become spaces, entities decoded once, capped with a visible marker. */
 export function toPlainText(markup: string, max: number): string {
-  const t = String(markup)
-    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+  // until nothing changes: removing an inner comment can close up an outer one
+  let bare = String(markup);
+  for (let before = ''; before !== bare; ) { before = bare; bare = bare.replace(/<!--[\s\S]*?(?:-->|$)/g, ''); }
+  const t = bare
     .replace(/<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
     .replace(/<(ac:[a-z-]+)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
     .replace(/<\/?(?:p|br|div|li|ul|ol|tr|td|th|h[1-6]|table|pre|blockquote)\b[^>]*>/gi, ' ')

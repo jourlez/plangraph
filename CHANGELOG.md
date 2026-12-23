@@ -12,8 +12,11 @@ All notable changes are listed here, newest first. The format follows Keep a Cha
 - `ingest source ado`: a pull request answer of more than 64 MiB failed the repository. Up to 256 MiB is read, and a larger one is a `limit` open item instead of an error.
 - `ingest source git`: a month with more commit detail than one history file holds (8 MB) failed the repository. The largest commits of that month are stored without file paths, and an open item says so.
 
+- A Markdown table cell from a source (open items, coverage, Entra and Jira tables) keeps its column when its text holds a backslash before a pipe, and Confluence comments nested in comments no longer leave text behind.
+
 ### Changed
 
+- CI runs the small-scope checks of `test/assure` with reduced bounds.
 - `ingest source git` reads up to 6 clones at a time, and `ingest source ado` 4 repositories and 6 pull requests each, with at most 12 requests in flight.
 
 ## [4.6.0] - 2026-12-23
